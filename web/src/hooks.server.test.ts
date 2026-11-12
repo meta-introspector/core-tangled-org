@@ -5,6 +5,7 @@ import { createSecureServer, type Http2Session } from "node:http2";
 import type { AddressInfo } from "node:net";
 import { Agent, fetch as undiciFetch } from "undici";
 import { handle, handleFetch, upstreamPool } from "./hooks.server";
+import { points, total } from "#lib/server/metrics.testing.ts";
 
 const config = vi.hoisted(() => ({
 	sitemapUrl: "",
@@ -183,7 +184,7 @@ describe("handle: sitemaps", () => {
 describe("handle: security headers", () => {
 	const page = async (response: Response) => {
 		const url = new URL("https://next.tangled.org/someone/repo");
-		const event = { url, request: new Request(url), platform: undefined };
+		const event = { url, route: { id: null }, request: new Request(url), platform: undefined };
 		const resolve = vi.fn(async () => response);
 		return handle({ event, resolve } as unknown as Parameters<typeof handle>[0]);
 	};
@@ -219,7 +220,7 @@ describe("handle: security headers", () => {
 describe("handle: page head", () => {
 	it("preconnects to the configured avatar and camo services", async () => {
 		const url = new URL("https://next.tangled.org/someone/repo");
-		const event = { url, request: new Request(url), platform: undefined };
+		const event = { url, route: { id: null }, request: new Request(url), platform: undefined };
 		const resolve = vi.fn(async (_: unknown, opts: ResolveOptions) => {
 			const html = '<link href="%tangled.avatar%" /><link href="%tangled.camo%" />';
 			return new Response(await opts.transformPageChunk?.({ html, done: true }));
@@ -228,6 +229,46 @@ describe("handle: page head", () => {
 		await expect(res.text()).resolves.toBe(
 			'<link href="https://avatar.test" /><link href="https://camo.test" />'
 		);
+	});
+});
+
+describe("handle: metrics", () => {
+	const inFlight = () => Number(points("svfe.http.in_flight")[0].asInt);
+
+	it("counts a page under its route class and status, and lets the request go", async () => {
+		const route = "/[handle]/[repo]/issues";
+		const labels = { route_class: route, status_class: "2xx" };
+		const before = total("svfe.http.requests", labels);
+		const base = inFlight();
+		const { res, resolve } = run("/alice/core/issues", undefined, route);
+		resolve.mockImplementation(async () => {
+			expect(inFlight()).toBe(base + 1);
+			return new Response("page");
+		});
+		await res;
+		expect(total("svfe.http.requests", labels)).toBe(before + 1);
+		expect(inFlight()).toBe(base);
+	});
+
+	it("counts a thrown redirect with its own status", async () => {
+		repos.resolveRepoByRepoDid.mockResolvedValue({ owner: "tangled.org", name: "core" });
+		const labels = { route_class: "unmatched", status_class: "3xx" };
+		const before = total("svfe.http.requests", labels);
+		const base = inFlight();
+		await expect(run("/did:plc:j5hmlfdrwkvtxm7cjmu7j2is/issues").res).rejects.toSatisfy(
+			isRedirect
+		);
+		expect(total("svfe.http.requests", labels)).toBe(before + 1);
+		expect(inFlight()).toBe(base);
+	});
+
+	it("counts a request that fails as a 500", async () => {
+		const labels = { route_class: "/boom", status_class: "5xx" };
+		const before = total("svfe.http.requests", labels);
+		const { res, resolve } = run("/boom", undefined, "/boom");
+		resolve.mockRejectedValue(new Error("boom"));
+		await expect(res).rejects.toThrow("boom");
+		expect(total("svfe.http.requests", labels)).toBe(before + 1);
 	});
 });
 
@@ -254,6 +295,28 @@ describe("handleFetch", () => {
 		expect(console.warn).toHaveBeenCalledWith(
 			"[hooks.server] bobbin.test/xrpc/x gave no answer in 15000 ms"
 		);
+	});
+
+	it("counts an answer, a failure and a give up as different outcomes", async () => {
+		const outcome = (name: string, status_class: string) =>
+			total("svfe.upstream.requests", { outcome: name, status_class });
+		const before = [outcome("ok", "5xx"), outcome("error", "none"), outcome("timeout", "none")];
+		await call(
+			new Request("https://knot.test/x"),
+			async () => new Response("", { status: 503 })
+		);
+		await expect(
+			call(new Request("https://knot.test/x"), async () => Promise.reject(new Error("reset")))
+		).rejects.toThrow("reset");
+		const out = call(new Request("https://bobbin.test/xrpc/x"), hanging);
+		const failed = expect(out).rejects.toThrow();
+		await vi.advanceTimersByTimeAsync(15_000);
+		await failed;
+		expect([
+			outcome("ok", "5xx"),
+			outcome("error", "none"),
+			outcome("timeout", "none")
+		]).toEqual(before.map((n) => n + 1));
 	});
 
 	it("leaves a body that is still streaming once the headers came", async () => {

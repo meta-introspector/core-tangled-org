@@ -1,13 +1,20 @@
 import { isDid, isHandle } from "@atcute/lexicons/syntax";
-import { redirect, type RequestEvent } from "@sveltejs/kit";
+import { isHttpError, isRedirect, redirect, type RequestEvent } from "@sveltejs/kit";
 import type { Handle, HandleFetch, HandleServerError, ServerInit } from "@sveltejs/kit/hooks";
 import { Agent, Client, Pool, setGlobalDispatcher } from "undici";
 import { ClientResponseError, createBobbinClient } from "#lib/api/client.ts";
 import { errorMessage, httpStatusFor } from "#lib/api/load.ts";
 import { resolveRepoByRepoDid } from "#lib/api/repo.ts";
 import { signAvatarSrcs } from "#lib/server/avatar.ts";
-import { getConfig } from "#lib/server/config.ts";
+import { getConfig, type WebConfig } from "#lib/server/config.ts";
 import { startLookups } from "#lib/server/lookupEvents.ts";
+import {
+	recordUpstream,
+	requestFinished,
+	requestStarted,
+	startMetrics,
+	upstreamHost
+} from "#lib/server/metrics.ts";
 import { setBlobUrl } from "#lib/markup/paths.ts";
 import { themeAttribute, themeFromCookies } from "#lib/theme.ts";
 import { decodeOrEmpty } from "#lib/uri.ts";
@@ -93,9 +100,8 @@ const multiplexOverH2Only = (origin: URL, options: object) => {
 	return client;
 };
 
-export const init: ServerInit = () => {
-	const config = getConfig();
-	const ours = new Set(
+const ownOrigins = (config: WebConfig): ReadonlySet<string> =>
+	new Set(
 		[
 			config.bobbinUrl,
 			config.deliberiUrl,
@@ -109,13 +115,23 @@ export const init: ServerInit = () => {
 			.filter(Boolean)
 			.map((url) => new URL(url).origin)
 	);
+
+let ours: ReadonlySet<string> = new Set();
+
+export const init: ServerInit = () => {
+	const config = getConfig();
+	ours = ownOrigins(config);
 	setGlobalDispatcher(new Agent({ factory: upstreamPool(ours) }));
 	startLookups(config);
+	startMetrics(config);
 };
 
 // a stalled upstream would hold the page and an instance's request slot until cloud run
 // gives up at 300 s. only the wait for headers is bounded. big bodies still stream
-export const handleFetch: HandleFetch = async ({ request, fetch }) => {
+const boundedFetch = async (
+	{ request, fetch }: Parameters<HandleFetch>[0],
+	onTimeout: () => void
+) => {
 	const { upstreamTimeoutMs } = getConfig();
 	if (request.method !== "GET" || upstreamTimeoutMs === 0) return fetch(request);
 	const timeout = new AbortController();
@@ -126,6 +142,7 @@ export const handleFetch: HandleFetch = async ({ request, fetch }) => {
 		);
 	} catch (error) {
 		if (timeout.signal.aborted) {
+			onTimeout();
 			const url = new URL(request.url);
 			console.warn(
 				`[hooks.server] ${url.host}${url.pathname} gave no answer in ${upstreamTimeoutMs} ms`
@@ -134,6 +151,20 @@ export const handleFetch: HandleFetch = async ({ request, fetch }) => {
 		throw error;
 	} finally {
 		clearTimeout(timer);
+	}
+};
+
+export const handleFetch: HandleFetch = async (input) => {
+	const startedAt = performance.now();
+	const host = upstreamHost(new URL(input.request.url), ours);
+	let timedOut = false;
+	try {
+		const response = await boundedFetch(input, () => (timedOut = true));
+		recordUpstream(host, "ok", response.status, startedAt);
+		return response;
+	} catch (error) {
+		recordUpstream(host, timedOut ? "timeout" : "error", undefined, startedAt);
+		throw error;
 	}
 };
 
@@ -155,7 +186,7 @@ export const handleError: HandleServerError = ({ kind, error, issues }) => {
 	}
 };
 
-export const handle: Handle = async ({ event, resolve }) => {
+const serve: Handle = async ({ event, resolve }) => {
 	setBlobUrl(getConfig().blobUrl);
 	const legacy = legacyRedirect(event.url);
 	if (legacy) return legacy;
@@ -211,4 +242,21 @@ export const handle: Handle = async ({ event, resolve }) => {
 		}
 	});
 	return withSecurityHeaders(response);
+};
+
+// counted to the response, not to the end of its body
+export const handle: Handle = async (input) => {
+	const startedAt = performance.now();
+	requestStarted();
+	let status = 500;
+	try {
+		const response = await serve(input);
+		status = response.status;
+		return response;
+	} catch (error) {
+		if (isHttpError(error) || isRedirect(error)) status = error.status;
+		throw error;
+	} finally {
+		requestFinished(input.event.route.id ?? "unmatched", status, startedAt);
+	}
 };
