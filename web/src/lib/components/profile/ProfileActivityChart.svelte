@@ -144,10 +144,10 @@
 			use:viewport
 			class="rounded-md border border-border-default {measured
 				? 'overflow-x-auto'
-				: 'overflow-hidden'}"
+				: 'flex justify-end overflow-hidden'}"
 		>
 			<div
-				class="relative bg-background-default"
+				class="relative shrink-0 bg-background-default"
 				style={`width:${layout.width}px;height:${layout.height}px`}
 				role="presentation"
 				onpointermove={trackPointer}
