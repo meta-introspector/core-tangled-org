@@ -7,4 +7,6 @@ mod lower;
 
 pub use ast::{Clause, Query, Sort, Span, Term, Text, TicketKind, TicketState};
 pub use error::{QueryError, QueryErrorKind, QueryErrors};
-pub use lower::{MAX_CLAUSES, MAX_QUERY_LEN, QUALIFIERS, parse, parse_lenient};
+pub use lower::{
+    MAX_CLAUSES, MAX_QUALIFIER_VALUES, MAX_QUERY_LEN, QUALIFIERS, parse, parse_lenient,
+};

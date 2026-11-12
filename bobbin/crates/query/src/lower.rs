@@ -5,8 +5,11 @@ use crate::ast::{Clause, Query, Sort, Span, Term, Text, TicketKind, TicketState}
 use crate::error::{QueryError, QueryErrorKind, QueryErrors};
 use crate::lex::{self, RawClause, RawKind, RawValue};
 
+use std::collections::HashSet;
+
 pub const MAX_QUERY_LEN: usize = 1024;
 pub const MAX_CLAUSES: usize = 64;
+pub const MAX_QUALIFIER_VALUES: usize = 16;
 
 const IS_EXPECTED: &str = "open, closed or merged";
 const TYPE_EXPECTED: &str = "issue or pull";
@@ -112,6 +115,17 @@ impl Lowering {
         if !ok {
             return None;
         }
+        if key != "sort" && values.len() > MAX_QUALIFIER_VALUES {
+            let overflow = Span::new(values[MAX_QUALIFIER_VALUES].span.start, span.end);
+            self.error(
+                overflow,
+                QueryErrorKind::TooManyQualifierValues {
+                    key: key.to_owned(),
+                    max: MAX_QUALIFIER_VALUES,
+                },
+            );
+            return None;
+        }
         match key {
             "is" => self
                 .each(key, &values, IS_EXPECTED, TicketState::parse)
@@ -144,7 +158,7 @@ impl Lowering {
         self.each(key, values, DID_EXPECTED, |v| Did::new_owned(v).ok())
     }
 
-    fn each<T>(
+    fn each<T: PartialEq>(
         &mut self,
         key: &str,
         values: &[RawValue],
@@ -155,7 +169,11 @@ impl Lowering {
         let mut bad = false;
         for v in values {
             match parse(v.text.trim()) {
-                Some(t) => out.push(t),
+                Some(t) => {
+                    if !out.contains(&t) {
+                        out.push(t);
+                    }
+                }
                 None => {
                     bad = true;
                     self.invalid(key, v, expected);
@@ -216,10 +234,15 @@ impl Lowering {
 }
 
 fn names(values: Vec<RawValue>) -> Vec<String> {
-    values
-        .into_iter()
-        .map(|v| v.text.trim().to_owned())
-        .collect()
+    let mut seen = HashSet::with_capacity(values.len());
+    let mut out = Vec::with_capacity(values.len());
+    for v in values {
+        let trimmed = v.text.trim();
+        if seen.insert(trimmed.to_lowercase()) {
+            out.push(trimmed.to_owned());
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -486,6 +509,34 @@ mod tests {
         assert_eq!(
             errs.into_iter().map(|e| e.kind).collect::<Vec<_>>(),
             vec![QueryErrorKind::TooManyClauses { max: MAX_CLAUSES }]
+        );
+
+        assert!(parse(&vec!["w"; 64].join(" ")).is_ok());
+        let ok_vals = format!(
+            "language:{}",
+            (0..MAX_QUALIFIER_VALUES)
+                .map(|i| format!("lang{i}"))
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        assert!(parse(&ok_vals).is_ok());
+        let many_vals = format!(
+            "language:{}",
+            vec!["Rust"; MAX_QUALIFIER_VALUES + 1].join(",")
+        );
+        assert_eq!(
+            errors(&many_vals),
+            vec![QueryErrorKind::TooManyQualifierValues {
+                key: "language".into(),
+                max: MAX_QUALIFIER_VALUES,
+            }]
+        );
+        assert_eq!(
+            terms("language:Rust,rust,Go is:open,open"),
+            vec![
+                (false, Term::Language(vec!["Rust".into(), "Go".into()])),
+                (false, Term::State(vec![TicketState::Open])),
+            ]
         );
     }
 

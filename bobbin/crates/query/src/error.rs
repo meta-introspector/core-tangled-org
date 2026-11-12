@@ -20,6 +20,8 @@ pub enum QueryErrorKind {
     },
     #[error("`{key}:` takes a single value")]
     TooManyValues { key: String },
+    #[error("`{key}:` takes at most {max} values")]
+    TooManyQualifierValues { key: String, max: usize },
     #[error("`{key}:` cannot be negated")]
     NotNegatable { key: String },
     #[error("only one `sort:` is allowed")]
