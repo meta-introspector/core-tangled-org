@@ -54,12 +54,16 @@ export const gitTarget = (
 export const tree = (target: GitTarget, params: { ref: string; path?: string }) =>
 	knotMirrorTree(target.ctx, { repo: target.repo, ...params });
 
-export const log = (target: GitTarget, params: { ref: string; limit: number; skip?: number }) =>
+export const log = (
+	target: GitTarget,
+	params: { ref: string; limit: number; skip?: number; path?: string }
+) =>
 	listCommitsByRef(target.ctx, {
 		repo: target.repo,
 		ranges: [params.ref],
 		limit: params.limit,
-		skip: params.skip
+		skip: params.skip,
+		path: params.path
 	});
 
 export const branch = (target: GitTarget, name: string) =>

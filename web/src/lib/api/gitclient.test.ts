@@ -71,6 +71,15 @@ describe("endpoint routing", () => {
 		expect(url.searchParams.get("repo")).toBe(repo.repoDid);
 		expect(url.searchParams.get("ranges")).toBe("main");
 		expect(url.searchParams.get("skip")).toBe("20");
+		expect(url.searchParams.has("path")).toBe(false);
+	});
+
+	it("sends a file's log with the path the commits must touch", async () => {
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(jsonResponse({ commits: [] }));
+
+		await log(mirrorTarget(fetchMock), { ref: "main", limit: 10, path: "src/app.css" });
+
+		expect(calledUrl(fetchMock).searchParams.get("path")).toBe("src/app.css");
 	});
 
 	it("sends tree to bobbin's getTree with the path param", async () => {

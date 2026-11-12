@@ -23,6 +23,7 @@ import type * as GetBlame from "#lib/api/lexicons/types/sh/tangled/git/temp2/get
 import type * as GetDiff from "#lib/api/lexicons/types/sh/tangled/git/temp2/getDiff.ts";
 import type * as GetInterdiff from "#lib/api/lexicons/types/sh/tangled/git/temp2/getInterdiff.ts";
 import type * as ListCommits from "#lib/api/lexicons/types/org/tangled/temp/git/listCommits.ts";
+import type * as ListCommitsByRef from "#lib/api/lexicons/types/org/tangled/temp/git/listCommitsByRef.ts";
 import type * as MergeCheck from "#lib/api/lexicons/types/sh/tangled/git/temp2/mergeCheck.ts";
 
 const TREE_NSID = nsidOf("org.tangled.temp.git.getTree");
@@ -268,9 +269,9 @@ export const listCommits = (
 
 export const listCommitsByRef = (
 	ctx: BobbinContext,
-	params: Omit<ListCommits.$params, "repos"> & { repo: Did },
+	params: Omit<ListCommitsByRef.$params, "repo"> & { repo: Did },
 	init?: XrpcRequestInit
-) => jsonGet<ListCommits.$output>(ctx, LIST_COMMITS_BY_REF_NSID, params, init);
+) => jsonGet<ListCommitsByRef.$output>(ctx, LIST_COMMITS_BY_REF_NSID, params, init);
 
 export const commitAtRef = async (
 	ctx: BobbinContext,
