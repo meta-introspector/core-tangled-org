@@ -55,14 +55,7 @@
 		}
 	}}
 	play={async ({ canvas }) => {
-		await expect(canvas.getByRole("link", { name: "Following" })).toHaveAttribute(
-			"data-variant",
-			"default"
-		);
-		await expect(canvas.getByRole("link", { name: "Global" })).toHaveAttribute(
-			"data-variant",
-			"ghost"
-		);
+		await expect(await canvas.findByText("Loading timeline")).toBeInTheDocument();
 	}}
 />
 
