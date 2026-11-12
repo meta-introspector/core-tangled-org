@@ -125,8 +125,11 @@ describe("createRequestCache", () => {
 
 describe("settle", () => {
 	// the instant window lives in module state, so every case starts from a fresh module
-	const fresh = async (): Promise<typeof import("#lib/api/load.ts").settle> =>
-		(await import("#lib/api/load.ts")).settle;
+	const fresh = async (): Promise<typeof import("#lib/api/load.ts").settle> => {
+		const load = await import("#lib/api/load.ts");
+		load.endNavigation();
+		return load.settle;
+	};
 	const freshEnd = async (): Promise<typeof import("#lib/api/load.ts").endNavigation> =>
 		(await import("#lib/api/load.ts")).endNavigation;
 
@@ -134,6 +137,16 @@ describe("settle", () => {
 	afterEach(() => {
 		vi.useRealTimers();
 		vi.resetModules();
+	});
+
+	it("hands every promise over as its value while the server-rendered page hydrates", async () => {
+		const { settle } = await import("#lib/api/load.ts");
+		const slow = new Promise<string>((resolve) => setTimeout(() => resolve("late"), 400));
+		const page = settle({ slow, plain: 2 });
+
+		await vi.advanceTimersByTimeAsync(400);
+
+		expect(await page).toEqual({ slow: "late", plain: 2 });
 	});
 
 	it("hands a promise that settled over as its value, so no boundary suspends on it", async () => {

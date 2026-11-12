@@ -56,8 +56,11 @@ const PATIENCE_MS = 200;
 // all loads in one navigation share the window
 let windowEnds: number | null = null;
 
+let hydrating = true;
+
 export const endNavigation = (): void => {
 	windowEnds = null;
+	hydrating = false;
 };
 
 const patience = (): number => {
@@ -138,7 +141,8 @@ export const settle = async <T extends Record<string, unknown>>(
 	data: T,
 	event?: DataEvent
 ): Promise<Settled<T>> => {
-	if (!browser && !event?.isDataRequest) return resolved(data);
+	const rendersWhole = browser ? hydrating : !event?.isDataRequest;
+	if (rendersWhole) return resolved(data);
 	return hold(data, event);
 };
 
