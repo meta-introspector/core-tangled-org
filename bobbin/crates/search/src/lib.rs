@@ -21,8 +21,8 @@ use jacquard_common::types::string::{AtUri, Did};
 use tantivy::collector::sort_key::{SortByStaticFastValue, SortByString};
 use tantivy::collector::{Count, TopDocs};
 use tantivy::query::{
-    AllQuery, BooleanQuery, BoostQuery, EmptyQuery, Occur, PhrasePrefixQuery, PhraseQuery, Query,
-    RangeQuery, TermQuery,
+    AllQuery, BooleanQuery, BoostQuery, ConstScoreQuery, EmptyQuery, Occur, PhrasePrefixQuery,
+    PhraseQuery, Query, RangeQuery, TermQuery, TermSetQuery,
 };
 use tantivy::schema::{
     FAST, Field, INDEXED, IndexRecordOption, STORED, STRING, Schema, TEXT, TextFieldIndexing,
@@ -49,6 +49,7 @@ const MAX_PREFIX_TERMS: usize = 3;
 const WRITE_QUEUE_CAPACITY: usize = 4096;
 const LABEL_DEFINITION_NSID: &str = "org.tangled.label.definition";
 const MAX_LABEL_DEFINITIONS: usize = 1_000;
+const TERM_SET_THRESHOLD: usize = 8;
 const CREATED_AT: &str = "created_at";
 const URI: &str = "uri";
 const SEARCHES_PER_CORE: usize = 2;
@@ -760,22 +761,32 @@ impl Inner {
         field: Field,
         values: impl IntoIterator<Item = &'v str>,
     ) -> Box<dyn Query> {
-        let mut terms: Vec<Box<dyn Query>> = values
+        let mut terms: Vec<Term> = values
             .into_iter()
-            .map(|v| {
-                Box::new(TermQuery::new(
-                    Term::from_field_text(field, v),
-                    IndexRecordOption::Basic,
-                )) as Box<dyn Query>
-            })
+            .map(|v| Term::from_field_text(field, v))
             .collect();
-        match terms.len() {
-            0 => Box::new(EmptyQuery),
-            1 => terms.remove(0),
-            _ => Box::new(BooleanQuery::new(
-                terms.into_iter().map(|q| (Occur::Should, q)).collect(),
+        terms.sort_unstable();
+        terms.dedup();
+        let filter: Box<dyn Query> = match terms.len() {
+            0 => return Box::new(EmptyQuery),
+            1 => Box::new(TermQuery::new(
+                terms.pop().unwrap(),
+                IndexRecordOption::Basic,
             )),
-        }
+            2..=TERM_SET_THRESHOLD => Box::new(BooleanQuery::new(
+                terms
+                    .into_iter()
+                    .map(|t| {
+                        (
+                            Occur::Should,
+                            Box::new(TermQuery::new(t, IndexRecordOption::Basic)) as Box<dyn Query>,
+                        )
+                    })
+                    .collect(),
+            )),
+            _ => Box::new(TermSetQuery::new(terms)),
+        };
+        Box::new(ConstScoreQuery::new(filter, 0.0))
     }
 
     /// since is inclusive and until is exclusive
