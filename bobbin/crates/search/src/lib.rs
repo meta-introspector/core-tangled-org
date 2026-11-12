@@ -45,6 +45,7 @@ const TITLE_BOOST: f32 = 4.0;
 const TOPIC_BOOST: f32 = 2.0;
 const PREFIX_WEIGHT: f32 = 0.5;
 const MIN_PREFIX_CHARS: usize = 2;
+const MAX_PREFIX_TERMS: usize = 3;
 const WRITE_QUEUE_CAPACITY: usize = 4096;
 const LABEL_DEFINITION_NSID: &str = "org.tangled.label.definition";
 const MAX_LABEL_DEFINITIONS: usize = 1_000;
@@ -634,30 +635,42 @@ impl Inner {
 
     /// returns the text clauses and true if one of them is positive
     fn text_clauses(&self, terms: &[TextTerm]) -> (Clauses, bool) {
-        let mut clauses = Clauses::new();
-        let mut positive = false;
+        let mut tokenized = Vec::with_capacity(terms.len());
         for t in terms {
-            let Some(q) = self.text_query(&t.text, t.prefix && !t.negated) else {
-                continue;
-            };
-            positive |= !t.negated;
-            clauses.push((occur(t.negated), q));
+            let words = self.tokenize(&t.text);
+            if !words.is_empty() {
+                tokenized.push((t.negated, t.prefix, words));
+            }
+        }
+        let prefix_from = tokenized.len().saturating_sub(MAX_PREFIX_TERMS);
+        let mut clauses = Clauses::with_capacity(tokenized.len());
+        let mut positive = false;
+        for (i, (negated, prefix, words)) in tokenized.into_iter().enumerate() {
+            let allow_prefix = i >= prefix_from
+                && prefix
+                && !negated
+                && words
+                    .last()
+                    .is_some_and(|w| w.chars().count() >= MIN_PREFIX_CHARS);
+            positive |= !negated;
+            clauses.push((occur(negated), self.words_query(&words, allow_prefix)));
         }
         (clauses, positive)
     }
 
-    fn text_query(&self, text: &str, prefix: bool) -> Option<Box<dyn Query>> {
+    fn tokenize(&self, text: &str) -> Vec<String> {
         let mut analyzer = self.analyzer.clone();
         let mut stream = analyzer.token_stream(text);
         let mut words = Vec::new();
         while stream.advance() {
             words.push(stream.token().text.clone());
         }
-        if words.is_empty() {
-            return None;
-        }
+        words
+    }
+
+    fn words_query(&self, words: &[String], prefix: bool) -> Box<dyn Query> {
         let in_field = |field: Field| -> Box<dyn Query> {
-            match words.as_slice() {
+            match words {
                 [word] => Box::new(TermQuery::new(
                     Term::from_field_text(field, word),
                     IndexRecordOption::WithFreqs,
@@ -669,10 +682,6 @@ impl Inner {
                 )),
             }
         };
-        let prefix = prefix
-            && words
-                .last()
-                .is_some_and(|w| w.chars().count() >= MIN_PREFIX_CHARS);
         let mut clauses: Clauses = Vec::new();
         for (field, boost) in [
             (self.fields.title, TITLE_BOOST),
@@ -700,7 +709,7 @@ impl Inner {
                 ));
             }
         }
-        Some(Box::new(BooleanQuery::new(clauses)))
+        Box::new(BooleanQuery::new(clauses))
     }
 
     /// applies all filters to the text clauses and can skip state facets
@@ -1278,6 +1287,35 @@ mod tests {
         assert!(
             repos(&idx.search(typed("k", true)).await.unwrap()).is_empty(),
             "a single letter is not a prefix"
+        );
+
+        let multi = |words: &[&str]| SearchRequest {
+            text: words
+                .iter()
+                .map(|w| TextTerm {
+                    text: (*w).into(),
+                    negated: false,
+                    prefix: true,
+                })
+                .collect(),
+            ..SearchRequest::new(10)
+        };
+        assert_eq!(
+            repos(&idx.search(multi(&["toy", "ker"])).await.unwrap()),
+            ["did:plc:phrase"]
+        );
+        assert_eq!(
+            repos(&idx.search(multi(&["to", "ker", "in"])).await.unwrap()),
+            ["did:plc:phrase"]
+        );
+        assert!(
+            repos(
+                &idx.search(multi(&["to", "kernel", "in", "c"]))
+                    .await
+                    .unwrap()
+            )
+            .is_empty(),
+            "words before the prefix tail must not prefix-expand"
         );
     }
 
