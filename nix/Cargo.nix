@@ -313,6 +313,16 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
+    "knot-cob2" = rec {
+      packageId = "knot-cob2";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "knot-cob2";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
     "knot-cobs" = rec {
       packageId = "knot-cobs";
       build = internal.buildRustCrateWithFeatures {
@@ -577,6 +587,16 @@ rec {
       packageId = "knot-types";
       build = internal.buildRustCrateWithFeatures {
         packageId = "knot-types";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
+    "knot-upgrade" = rec {
+      packageId = "knot-upgrade";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "knot-upgrade";
       };
 
       # Debug support which might change between releases.
@@ -18843,13 +18863,30 @@ rec {
         libName = "knot_bench";
         dependencies = [
           {
+            name = "chrono";
+            packageId = "chrono";
+            features = [ "serde" ];
+          }
+          {
             name = "gix";
             packageId = "gix";
             features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
           }
           {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
+          }
+          {
+            name = "jacquard-repo";
+            packageId = "jacquard-repo";
+          }
+          {
             name = "knot-cob";
             packageId = "knot-cob";
+          }
+          {
+            name = "knot-cob2";
+            packageId = "knot-cob2";
           }
           {
             name = "knot-cobs";
@@ -18884,8 +18921,17 @@ rec {
             packageId = "knot-types";
           }
           {
+            name = "serde_ipld_dagcbor";
+            packageId = "serde_ipld_dagcbor";
+          }
+          {
             name = "tempfile";
             packageId = "tempfile";
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
           }
         ];
         devDependencies = [
@@ -18999,6 +19045,79 @@ rec {
         features = {
         };
         resolvedDefaultFeatures = [ "instrument" ];
+      };
+      "knot-cob2" = rec {
+        crateName = "knot-cob2";
+        version = "0.0.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-cob2; };
+        libName = "knot_cob2";
+        dependencies = [
+          {
+            name = "bytes";
+            packageId = "bytes";
+          }
+          {
+            name = "chrono";
+            packageId = "chrono";
+            features = [ "serde" ];
+          }
+          {
+            name = "cid";
+            packageId = "cid";
+          }
+          {
+            name = "futures";
+            packageId = "futures";
+          }
+          {
+            name = "gix";
+            packageId = "gix";
+            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
+          }
+          {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
+          }
+          {
+            name = "jacquard-repo";
+            packageId = "jacquard-repo";
+          }
+          {
+            name = "serde";
+            packageId = "serde";
+            features = [ "derive" ];
+          }
+          {
+            name = "serde_bytes";
+            packageId = "serde_bytes";
+          }
+          {
+            name = "serde_ipld_dagcbor";
+            packageId = "serde_ipld_dagcbor";
+          }
+          {
+            name = "sha2";
+            packageId = "sha2 0.11.0";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "k256";
+            packageId = "k256";
+            features = [ "ecdsa" ];
+          }
+          {
+            name = "tempfile";
+            packageId = "tempfile";
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
+          }
+        ];
+
       };
       "knot-cobs" = rec {
         crateName = "knot-cobs";
@@ -19299,6 +19418,16 @@ rec {
             name = "tokio";
             packageId = "tokio";
             features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
+          }
+          {
+            name = "tracing";
+            packageId = "tracing";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "tempfile";
+            packageId = "tempfile";
           }
         ];
 
@@ -20326,10 +20455,6 @@ rec {
             packageId = "knot-atproto";
           }
           {
-            name = "knot-cob";
-            packageId = "knot-cob";
-          }
-          {
             name = "knot-git";
             packageId = "knot-git";
           }
@@ -20783,6 +20908,10 @@ rec {
           {
             name = "knot-types";
             packageId = "knot-types";
+          }
+          {
+            name = "knot-upgrade";
+            packageId = "knot-upgrade";
           }
           {
             name = "knot-xrpc";
@@ -21323,6 +21452,100 @@ rec {
           {
             name = "proptest";
             packageId = "proptest";
+          }
+        ];
+
+      };
+      "knot-upgrade" = rec {
+        crateName = "knot-upgrade";
+        version = "1.20.0";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-upgrade; };
+        libName = "knot_upgrade";
+        dependencies = [
+          {
+            name = "chrono";
+            packageId = "chrono";
+            features = [ "serde" ];
+          }
+          {
+            name = "futures";
+            packageId = "futures";
+          }
+          {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
+          }
+          {
+            name = "jacquard-repo";
+            packageId = "jacquard-repo";
+          }
+          {
+            name = "knot-cob";
+            packageId = "knot-cob";
+          }
+          {
+            name = "knot-cob2";
+            packageId = "knot-cob2";
+          }
+          {
+            name = "knot-cobs";
+            packageId = "knot-cobs";
+          }
+          {
+            name = "knot-git";
+            packageId = "knot-git";
+          }
+          {
+            name = "knot-record";
+            packageId = "knot-record";
+          }
+          {
+            name = "knot-runtime";
+            packageId = "knot-runtime";
+          }
+          {
+            name = "knot-types";
+            packageId = "knot-types";
+          }
+          {
+            name = "serde";
+            packageId = "serde";
+            features = [ "derive" ];
+          }
+          {
+            name = "serde_ipld_dagcbor";
+            packageId = "serde_ipld_dagcbor";
+          }
+          {
+            name = "serde_json";
+            packageId = "serde_json";
+            features = [ "raw_value" ];
+          }
+          {
+            name = "tempfile";
+            packageId = "tempfile";
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
+          }
+          {
+            name = "tokio-util";
+            packageId = "tokio-util";
+            features = [ "rt" ];
+          }
+          {
+            name = "tracing";
+            packageId = "tracing";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "test-util" ];
           }
         ];
 
