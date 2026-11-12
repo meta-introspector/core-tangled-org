@@ -237,6 +237,24 @@ impl PrivateIndex {
         self.spaces.write().remove(repo);
     }
 
+    pub fn origin(&self, repo: &Did<DefaultStr>) -> Option<Url> {
+        self.spaces
+            .read()
+            .get(repo)
+            .map(|space| space.origin.clone())
+    }
+
+    pub fn expired(&self, now: DateTime<Utc>) -> Vec<(Did<DefaultStr>, Url, DateTime<Utc>)> {
+        self.spaces
+            .read()
+            .iter()
+            .filter_map(|(repo, space)| {
+                let expiry = space.expires_at.filter(|expiry| *expiry <= now)?;
+                Some((repo.clone(), space.origin.clone(), expiry))
+            })
+            .collect()
+    }
+
     pub fn sweep_expired(&self, now: DateTime<Utc>) -> Vec<Did<DefaultStr>> {
         let mut spaces = self.spaces.write();
         let expired: Vec<Did<DefaultStr>> = spaces

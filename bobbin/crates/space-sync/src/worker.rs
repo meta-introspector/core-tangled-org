@@ -14,7 +14,7 @@ use bobbin_runtime::Clock;
 use bobbin_runtime::UnixMicros;
 use bobbin_types::record::RecordBody;
 use bytes::Bytes;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use futures::StreamExt;
 use http::HeaderMap;
 use jacquard_common::DefaultStr;
@@ -27,10 +27,11 @@ use jacquard_common::types::tid::Tid;
 use parking_lot::Mutex;
 use serde::Deserialize;
 use serde_json::Value;
-use tokio::sync::Notify;
+use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
+use url::Url;
 
 use crate::index::PrivateIndex;
 use crate::signer::ServiceSigner;
@@ -51,6 +52,12 @@ const NOT_HERE_CACHE_SIZE: usize = 65_536;
 const NOT_HERE_FIRST: Duration = Duration::from_secs(600);
 const NOT_HERE_MAX: Duration = Duration::from_secs(3600);
 const PROXY_HEADER: &str = "atproto-proxy";
+const NOTICE_QUEUE: usize = 1024;
+const LOOKUP_CONCURRENCY: usize = 16;
+// a knot blip shouldn't drop spaces, but a dead knot can't keep them long past their lease
+const UNREACHABLE_GRACE: TimeDelta = TimeDelta::hours(1);
+// only local checks, a knot is asked again just for leases that look run out
+const TICK: Duration = Duration::from_secs(60);
 
 #[derive(Debug, thiserror::Error)]
 enum SyncError {
@@ -195,6 +202,13 @@ struct Mirror {
     did: Did<DefaultStr>,
 }
 
+/// a knot notice the mirror passed on, by what it means for the spaces it names
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SpaceNotice {
+    Changed(Vec<Did<DefaultStr>>),
+    Gone(Vec<Did<DefaultStr>>),
+}
+
 pub struct SyncWorker {
     hydrant: HydrantClient,
     proxy: Arc<KnotProxy>,
@@ -208,7 +222,9 @@ pub struct SyncWorker {
     overflows: Mutex<HashMap<Did<DefaultStr>, UnixMicros>>,
     not_here: Mutex<HashMap<(KnotHost, Did<DefaultStr>), NotHere>>,
     mirror: Option<Mirror>,
-    wake: Arc<Notify>,
+    notices: mpsc::Sender<SpaceNotice>,
+    inbox: Option<mpsc::Receiver<SpaceNotice>>,
+    dirty: Mutex<HashSet<Did<DefaultStr>>>,
 }
 
 impl SyncWorker {
@@ -223,6 +239,7 @@ impl SyncWorker {
         poll_interval: Duration,
         scheme: Scheme,
     ) -> Self {
+        let (notices, inbox) = mpsc::channel(NOTICE_QUEUE);
         Self {
             hydrant,
             proxy,
@@ -236,7 +253,9 @@ impl SyncWorker {
             overflows: Mutex::new(HashMap::new()),
             not_here: Mutex::new(HashMap::new()),
             mirror: None,
-            wake: Arc::new(Notify::new()),
+            notices,
+            inbox: Some(inbox),
+            dirty: Mutex::new(HashSet::new()),
         }
     }
 
@@ -245,26 +264,76 @@ impl SyncWorker {
         self
     }
 
-    pub fn waker(&self) -> Arc<Notify> {
-        Arc::clone(&self.wake)
+    pub fn notices(&self) -> mpsc::Sender<SpaceNotice> {
+        self.notices.clone()
     }
 
-    pub fn spawn(self, cancel: CancellationToken) -> JoinHandle<()> {
+    pub fn spawn(mut self, cancel: CancellationToken) -> JoinHandle<()> {
+        let inbox = self.inbox.take().filter(|_| self.mirror.is_some());
         tokio::spawn(async move {
-            info!(
-                did = %self.signer.did(),
-                interval = ?self.poll_interval,
-                "polling knots for private spaces"
-            );
-            loop {
-                self.round().await;
-                tokio::select! {
-                    _ = cancel.cancelled() => break,
-                    _ = self.clock.sleep(self.poll_interval) => {}
-                    _ = self.wake.notified() => {}
-                }
+            match inbox {
+                Some(inbox) => self.follow(inbox, cancel).await,
+                None => self.poll(cancel).await,
             }
         })
+    }
+
+    // knots only notify the mirror, and without it every knot gets asked again each interval
+    async fn poll(&self, cancel: CancellationToken) {
+        info!(did = %self.signer.did(), interval = ?self.poll_interval, "polling knots for private spaces");
+        loop {
+            self.round().await;
+            tokio::select! {
+                _ = cancel.cancelled() => break,
+                _ = self.clock.sleep(self.poll_interval) => {}
+            }
+        }
+    }
+
+    async fn follow(&self, mut inbox: mpsc::Receiver<SpaceNotice>, cancel: CancellationToken) {
+        info!(did = %self.signer.did(), "syncing private spaces from the mirror's notices");
+        self.round().await;
+        let mut next_tick = self.clock.now_instant() + TICK;
+        loop {
+            tokio::select! {
+                _ = cancel.cancelled() => break,
+                notice = inbox.recv() => match notice {
+                    Some(notice) => {
+                        self.note(notice);
+                        while let Ok(notice) = inbox.try_recv() {
+                            self.note(notice);
+                        }
+                        self.catch_up().await;
+                    }
+                    None => break,
+                },
+                _ = self.clock.sleep_until(next_tick) => {
+                    self.tick().await;
+                    next_tick = self.clock.now_instant() + TICK;
+                }
+            }
+        }
+    }
+
+    pub async fn handle(&self, notice: SpaceNotice) {
+        self.note(notice);
+        self.catch_up().await;
+    }
+
+    fn note(&self, notice: SpaceNotice) {
+        match notice {
+            SpaceNotice::Changed(repos) => self.dirty.lock().extend(repos),
+            SpaceNotice::Gone(repos) => repos.iter().for_each(|repo| {
+                self.dirty.lock().remove(repo);
+                self.retire(repo);
+            }),
+        }
+    }
+
+    pub async fn tick(&self) {
+        self.retire_published();
+        self.refresh_expired().await;
+        self.catch_up().await;
     }
 
     pub async fn round(&self) {
@@ -287,12 +356,160 @@ impl SyncWorker {
         futures::stream::iter(hosts)
             .for_each_concurrent(HOST_CONCURRENCY, |host| self.sync_host(host))
             .await;
+        self.retire_published();
+    }
+
+    fn retire_published(&self) {
         self.index.space_dids().into_iter().for_each(|repo| {
             if self.claims.repo(&repo).is_some() {
                 info!(repo = %repo, "space ended up being published publicly, nuking the outdated private version");
                 self.retire(&repo);
             }
         });
+    }
+
+    // a space stays dirty until a sync of it works, which is how a failed one gets retried
+    async fn catch_up(&self) {
+        let dirty: Vec<_> = self.dirty.lock().iter().cloned().collect();
+        let unknown: Vec<_> = futures::stream::iter(dirty)
+            .map(|repo| async move {
+                let Some(origin) = self.index.origin(&repo) else {
+                    return Some(repo);
+                };
+                self.resync(&origin, &repo).await;
+                None
+            })
+            .buffer_unordered(HOST_CONCURRENCY)
+            .filter_map(std::future::ready)
+            .collect()
+            .await;
+        self.take(unknown).await;
+    }
+
+    async fn resync(&self, origin: &Url, repo: &Did<DefaultStr>) {
+        let synced = match self.knot_at(origin).await {
+            Ok(knot) if !self.backing_off(repo) => self.fill(&knot, repo).await,
+            Ok(_) => Ok(()),
+            Err(error) => Err(error),
+        };
+        match synced {
+            Ok(()) => {
+                self.dirty.lock().remove(repo);
+            }
+            Err(error) => {
+                debug!(repo = %repo, %error, "space sync incomplete, will try again next tick")
+            }
+        }
+    }
+
+    // a new space is only taken from the knot its did doc names
+    async fn take(&self, repos: Vec<Did<DefaultStr>>) {
+        let homes: Vec<_> = futures::stream::iter(repos)
+            .map(|repo| async move {
+                let home = self.hydrant.repo_knot(&repo).await;
+                (repo, home)
+            })
+            .buffer_unordered(LOOKUP_CONCURRENCY)
+            .collect()
+            .await;
+        let mut by_knot: HashMap<KnotHost, HashSet<Did<DefaultStr>>> = HashMap::new();
+        for (repo, home) in homes {
+            match home {
+                Ok(home) => {
+                    match home.and_then(|home| KnotHost::from_parts(self.scheme, &home).ok()) {
+                        Some(host) => {
+                            by_knot.entry(host).or_default().insert(repo);
+                        }
+                        None => {
+                            self.dirty.lock().remove(&repo);
+                        }
+                    }
+                }
+                Err(error) => {
+                    debug!(repo = %repo, %error, "couldn't look up the space's knot, will try again next tick")
+                }
+            }
+        }
+        for (host, wanted) in by_knot {
+            let spaces = match self.knot(host).await {
+                Ok(knot) => self.list_spaces(&knot).await.map(|spaces| (knot, spaces)),
+                Err(error) => Err(error),
+            };
+            let (knot, spaces) = match spaces {
+                Ok(listed) => listed,
+                Err(error) => {
+                    debug!(%error, "no spaces listing, will try again next tick");
+                    continue;
+                }
+            };
+            for space in spaces.iter().filter(|space| wanted.contains(&space.did)) {
+                if let Err(error) = self.sync_space(&knot, &space.did, space).await {
+                    debug!(repo = %space.did, %error, "space sync incomplete, will try again next tick");
+                    continue;
+                }
+                self.dirty.lock().remove(&space.did);
+            }
+            let listed: HashSet<_> = spaces.iter().map(|space| &space.did).collect();
+            let mut dirty = self.dirty.lock();
+            wanted
+                .iter()
+                .filter(|repo| !listed.contains(repo))
+                .for_each(|repo| {
+                    dirty.remove(repo);
+                });
+        }
+    }
+
+    // renewals never reach us, but the knot's listing has the new expiry
+    async fn refresh_expired(&self) {
+        let now = self.now();
+        type Lapsed = Vec<(Did<DefaultStr>, DateTime<Utc>)>;
+        let mut by_origin: HashMap<Url, Lapsed> = HashMap::new();
+        for (repo, origin, expiry) in self.index.expired(now) {
+            by_origin.entry(origin).or_default().push((repo, expiry));
+        }
+        for (origin, repos) in by_origin {
+            let listing = match self.knot_at(&origin).await {
+                Ok(knot) => self.list_spaces(&knot).await,
+                Err(error) => Err(error),
+            };
+            let listed: HashMap<_, _> = match listing {
+                Ok(spaces) => spaces
+                    .into_iter()
+                    .map(|space| (space.did, space.expires_at))
+                    .collect(),
+                Err(error) => {
+                    debug!(origin = %origin, %error, "no spaces listing for expired leases, will try again next tick");
+                    repos
+                        .iter()
+                        .filter(|(_, expiry)| *expiry + UNREACHABLE_GRACE <= now)
+                        .for_each(|(repo, _)| self.retire(repo));
+                    continue;
+                }
+            };
+            for (repo, _) in repos {
+                match listed.get(&repo) {
+                    Some(&expires_at) if expires_at.is_none_or(|expiry| expiry > now) => {
+                        self.index.note_space(origin.clone(), &repo, expires_at)
+                    }
+                    _ => {
+                        debug!(repo = %repo, "lease ran out and its knot didn't renew it, dropping the space");
+                        self.retire(&repo);
+                    }
+                }
+            }
+        }
+    }
+
+    async fn knot_at(&self, origin: &Url) -> Result<Knot, SyncError> {
+        let host =
+            KnotHost::parse(origin.as_str()).map_err(|e| SyncError::Decode(e.to_string()))?;
+        self.knot(host).await
+    }
+
+    async fn knot(&self, host: KnotHost) -> Result<Knot, SyncError> {
+        let did = self.knot_did(&host).await?;
+        Ok(Knot { host, did })
     }
 
     async fn sync_host(&self, hostname: String) {
@@ -303,16 +520,12 @@ impl SyncWorker {
             );
             return;
         };
-        let knot_did = match self.knot_did(&host).await {
-            Ok(did) => did,
+        let knot = match self.knot(host).await {
+            Ok(knot) => knot,
             Err(error) => {
                 debug!(hostname, %error, "no knot identity, skipping");
                 return;
             }
-        };
-        let knot = Knot {
-            host,
-            did: knot_did,
         };
         let spaces = match self.list_spaces(&knot).await {
             Ok(spaces) => spaces,
@@ -403,6 +616,11 @@ impl SyncWorker {
         }
         self.index
             .note_space(knot.host.url().clone(), repo, space.expires_at);
+        self.fill(knot, repo).await
+    }
+
+    // a SinceTooOld whose bootstrap failed leaves a space without a watermark
+    async fn fill(&self, knot: &Knot, repo: &Did<DefaultStr>) -> Result<(), SyncError> {
         if self.index.watermark(repo).is_none() {
             self.bootstrap_space(knot, repo).await?;
         }

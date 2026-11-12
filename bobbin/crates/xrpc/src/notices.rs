@@ -1,47 +1,54 @@
-use std::sync::Arc;
-
 use axum::extract::State;
 use axum::routing::post;
 use axum::{Json, Router};
+use bobbin_space_sync::SpaceNotice;
 use jacquard_axum::service_auth::{ExtractServiceAuth, VerifiedServiceAuth};
+use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
 use serde_json::{Value, json};
-use tokio::sync::Notify;
+use tokio::sync::mpsc;
 
 use crate::{AppState, XrpcError};
 
-const NOTICES: &[&str] = &[
-    "org.tangled.space.notifyWrite",
-    "org.tangled.space.notifySpaceDeleted",
-    "org.tangled.knot.notifyLeaseLapsed",
-    "org.tangled.knot.notifyLeaseGranted",
+type Kind = fn(Vec<Did<DefaultStr>>) -> SpaceNotice;
+
+const NOTICES: &[(&str, Kind)] = &[
+    ("org.tangled.space.notifyWrite", SpaceNotice::Changed),
+    ("org.tangled.knot.notifyLeaseGranted", SpaceNotice::Changed),
+    ("org.tangled.space.notifySpaceDeleted", SpaceNotice::Gone),
+    ("org.tangled.knot.notifyLeaseLapsed", SpaceNotice::Gone),
 ];
 
 #[derive(Clone)]
 pub(crate) struct MirrorNotices {
     pub(crate) mirror: Did,
-    pub(crate) wake: Arc<Notify>,
+    pub(crate) notices: mpsc::Sender<SpaceNotice>,
 }
 
 pub(crate) fn routes() -> Router<AppState> {
-    NOTICES.iter().fold(Router::new(), |router, &method| {
-        router.route(
-            &format!("/xrpc/{method}"),
-            post(
-                move |State(state): State<AppState>,
-                      ExtractServiceAuth(auth): ExtractServiceAuth| {
-                    notice(state, method, auth)
-                },
-            ),
-        )
-    })
+    NOTICES
+        .iter()
+        .fold(Router::new(), |router, &(method, kind)| {
+            router.route(
+                &format!("/xrpc/{method}"),
+                post(
+                    move |State(state): State<AppState>,
+                          ExtractServiceAuth(auth): ExtractServiceAuth,
+                          Json(body): Json<Value>| {
+                        notice(state, method, kind, auth, body)
+                    },
+                ),
+            )
+        })
 }
 
-// body is ignored, a notice only says when to look and the sync reads the knot itself
+// only the spaces a notice names are used, the records always come from the knot
 async fn notice(
     state: AppState,
     method: &str,
+    kind: Kind,
     auth: VerifiedServiceAuth<'static>,
+    body: Value,
 ) -> Result<Json<Value>, XrpcError> {
     let Some(notices) = state.mirror_notices.as_ref() else {
         return Err(XrpcError::NotImplemented(
@@ -59,6 +66,17 @@ async fn notice(
             "the token isn't for {method}"
         )));
     }
-    notices.wake.notify_one();
+    let spaces = match (&body["space"], &body["spaces"]) {
+        (space @ Value::String(_), _) => vec![space],
+        (_, Value::Array(spaces)) => spaces.iter().collect(),
+        _ => Vec::new(),
+    }
+    .into_iter()
+    .filter_map(|space| Did::new_owned(space.as_str()?).ok())
+    .collect();
+    // a 502 here fails the knot's call through the mirror, and the knot resends lease notices
+    notices.notices.try_send(kind(spaces)).map_err(|_| {
+        XrpcError::UpstreamUnavailable("private sync is behind on notices".to_owned())
+    })?;
     Ok(Json(json!({})))
 }

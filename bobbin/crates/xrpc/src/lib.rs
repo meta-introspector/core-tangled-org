@@ -410,8 +410,12 @@ impl AppState {
         self
     }
 
-    pub fn with_mirror_notices(mut self, mirror: Did, wake: Arc<tokio::sync::Notify>) -> Self {
-        self.mirror_notices = Some(notices::MirrorNotices { mirror, wake });
+    pub fn with_mirror_notices(
+        mut self,
+        mirror: Did,
+        notices: tokio::sync::mpsc::Sender<bobbin_space_sync::SpaceNotice>,
+    ) -> Self {
+        self.mirror_notices = Some(notices::MirrorNotices { mirror, notices });
         self
     }
 

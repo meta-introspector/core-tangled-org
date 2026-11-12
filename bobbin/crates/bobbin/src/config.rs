@@ -388,7 +388,8 @@ pub struct MirrorConfig {
     #[config(env = "BOBBIN_MIRROR_URL")]
     pub url: Option<Url>,
     /// did the mirror signs as. with it and `url` set, private sync reads knots through the
-    /// mirror and wakes on the knot notices it passes on. knots then only need to allow the mirror.
+    /// mirror and follows the knot notices it passes on instead of polling. knots then only need
+    /// to allow the mirror.
     #[config(env = "BOBBIN_MIRROR_DID")]
     pub did: Option<Did>,
 }
@@ -423,7 +424,7 @@ pub struct PrivateSyncConfig {
     #[config(env = "BOBBIN_PRIVATE_SYNC_SERVICE_ENDPOINT")]
     pub service_endpoint: Option<Url>,
 
-    /// Number of seconds that we wait between poll requests.
+    /// Number of seconds that we wait between poll requests. Unused when `mirror.did` is set.
     #[config(env = "BOBBIN_PRIVATE_SYNC_POLL_SECS", default = 60)]
     pub poll_secs: u64,
 

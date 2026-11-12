@@ -6,7 +6,7 @@ use bobbin_edge_index::ClaimIndex;
 use bobbin_knot_proxy::{KnotHttpConfig, KnotProxy, KnotProxyConfig, MirrorProxy, Scheme};
 use bobbin_resolver::HydrantClient;
 use bobbin_runtime::{Clock, OsEntropy, ReqwestHttp, RuntimeHasher, SleepFuture, SystemClock};
-use bobbin_space_sync::{PrivateHit, PrivateIndex, ServiceSigner, SyncWorker};
+use bobbin_space_sync::{PrivateHit, PrivateIndex, ServiceSigner, SpaceNotice, SyncWorker};
 use bobbin_testkit::{at, did, nsid, rkey};
 use chrono::Utc;
 use k256::ecdsa::SigningKey;
@@ -489,6 +489,70 @@ async fn since_being_too_old_should_not_rebuild_w_records_that_were_deleted_duri
 }
 
 #[tokio::test]
+async fn a_rebuild_that_failed_is_tried_again_instead_of_pulling_without_a_watermark() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+    let repo = did(REPO);
+
+    for (endpoint, status, error) in [
+        (LIST_OPS, 400, "SinceTooOld"),
+        (LIST_RECORDS, 502, "UpstreamFailed"),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(endpoint))
+            .respond_with(ResponseTemplate::new(status).set_body_json(json!({"error": error})))
+            .up_to_n_times(1)
+            .with_priority(1)
+            .mount(&fixture.server)
+            .await;
+    }
+    fixture
+        .worker
+        .handle(SpaceNotice::Changed(vec![repo.clone()]))
+        .await;
+    assert!(fixture.index.watermark(&repo).is_none());
+
+    fixture
+        .worker
+        .handle(SpaceNotice::Changed(vec![repo.clone()]))
+        .await;
+    assert!(fixture.index.watermark(&repo).is_some());
+    assert!(fixture.index.permits(&repo, Some(&did(OWNER))));
+}
+
+#[tokio::test]
+async fn an_unreachable_knot_keeps_its_expired_spaces_for_a_while() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+    let repo = did(REPO);
+
+    over(
+        &fixture.server,
+        LIST_SPACES,
+        None,
+        502,
+        json!({"error": "UpstreamFailed"}),
+        1,
+    )
+    .await;
+    fixture.clock.advance(Duration::from_secs(86_400 + 60));
+    fixture.worker.tick().await;
+    assert!(
+        fixture.index.contains(&repo),
+        "a knot blip shouldn't drop the space"
+    );
+
+    fixture.clock.advance(Duration::from_secs(3_600));
+    fixture.worker.tick().await;
+    assert!(
+        !fixture.index.contains(&repo),
+        "an hour past its lease the space goes anyway"
+    );
+}
+
+#[tokio::test]
 async fn tarpit_listing_should_disconn_and_back_off() {
     let fixture = fixture(live_space(), json!({"ops": []})).await;
     seed(&fixture.server).await;
@@ -571,37 +635,93 @@ async fn private_reads_go_through_the_mirror_naming_the_knot() {
     }
 }
 
-#[tokio::test]
-async fn a_wake_starts_the_next_round_before_the_poll_interval() {
-    let Fixture {
-        server,
-        worker,
-        index,
-        ..
-    } = fixture(live_space(), json!({"ops": []})).await;
-    seed(&server).await;
-    let wake = worker.waker();
-    let cancel = tokio_util::sync::CancellationToken::new();
-    let _running = worker.spawn(cancel.clone());
-    let repo = did(REPO);
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while !index.contains(&repo) {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("the first round runs at once");
+async fn hits(server: &MockServer, endpoint: &str) -> usize {
+    server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|request| request.url.path() == endpoint)
+        .count()
+}
 
-    over(&server, LIST_SPACES, None, 200, json!({"spaces": []}), 1).await;
-    wake.notify_one();
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while index.contains(&repo) {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("the woken round drops the space long before the minute is up");
-    cancel.cancel();
+#[tokio::test]
+async fn a_change_to_a_known_space_reads_only_that_space() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+    let (listings, ops) = (
+        hits(&fixture.server, LIST_SPACES).await,
+        hits(&fixture.server, LIST_OPS).await,
+    );
+
+    fixture
+        .worker
+        .handle(SpaceNotice::Changed(vec![did(REPO)]))
+        .await;
+    assert_eq!(hits(&fixture.server, LIST_SPACES).await, listings);
+    assert!(hits(&fixture.server, LIST_OPS).await > ops);
+}
+
+#[tokio::test]
+async fn a_change_to_a_new_space_takes_it_from_its_knot() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture
+        .worker
+        .handle(SpaceNotice::Changed(vec![did(REPO)]))
+        .await;
+    assert!(fixture.index.contains(&did(REPO)));
+}
+
+#[tokio::test]
+async fn a_gone_space_is_dropped() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+    fixture
+        .worker
+        .handle(SpaceNotice::Gone(vec![did(REPO)]))
+        .await;
+    assert!(!fixture.index.contains(&did(REPO)));
+}
+
+#[tokio::test]
+async fn a_change_that_failed_is_tried_again_on_the_next_tick() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    Mock::given(method("GET"))
+        .and(path(LIST_SPACES))
+        .respond_with(ResponseTemplate::new(500))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&fixture.server)
+        .await;
+    fixture
+        .worker
+        .handle(SpaceNotice::Changed(vec![did(REPO)]))
+        .await;
+    assert!(!fixture.index.contains(&did(REPO)));
+
+    fixture.worker.tick().await;
+    assert!(fixture.index.contains(&did(REPO)));
+}
+
+#[tokio::test]
+async fn a_lease_that_looks_run_out_stays_only_if_its_knot_renewed_it() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+
+    let renewed = json!({"spaces": [{"uri": REPO, "expiresAt": future(4 * 86_400)}]});
+    over(&fixture.server, LIST_SPACES, None, 200, renewed, 1).await;
+    fixture.clock.advance(Duration::from_secs(2 * 86_400));
+    fixture.worker.tick().await;
+    assert!(fixture.index.contains(&did(REPO)));
+
+    fixture.clock.advance(Duration::from_secs(3 * 86_400));
+    fixture.worker.tick().await;
+    assert!(!fixture.index.contains(&did(REPO)));
 }
 
 #[tokio::test]

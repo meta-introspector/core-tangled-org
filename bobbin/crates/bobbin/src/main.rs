@@ -332,7 +332,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
             let worker = match (mirror.as_ref(), cfg.mirror.did.as_ref()) {
                 (Some(mirror), Some(did)) => {
                     let worker = worker.with_mirror(Arc::clone(mirror), did.clone());
-                    mirror_notices = Some((did.clone(), worker.waker()));
+                    mirror_notices = Some((did.clone(), worker.notices()));
                     worker
                 }
                 _ => worker,
@@ -594,7 +594,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     .with_private(private)
     .with_signer(signer);
     let state = match mirror_notices {
-        Some((mirror, wake)) => state.with_mirror_notices(mirror, wake),
+        Some((mirror, notices)) => state.with_mirror_notices(mirror, notices),
         None => state,
     };
     let app = router(state).layer(axum::middleware::from_fn(metrics::xrpc));
