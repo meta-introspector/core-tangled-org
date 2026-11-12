@@ -76,6 +76,7 @@ function page(title: string, body: string): string {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${escapeHtml(title)} &middot; jobs at tangled</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="preload" href="/static/fonts/TimelessSansVF.woff2" as="font" type="font/woff2" crossorigin>
   <meta property="og:image" content="https://assets.tangled.network/jobs-og.png">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://assets.tangled.network/jobs-og.png">

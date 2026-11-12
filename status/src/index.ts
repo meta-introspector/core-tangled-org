@@ -271,6 +271,7 @@ function page(title: string, body: string, autoRefresh: boolean): string {
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <script>if (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.dataset.theme = 'dark';</script>
 <title>${escapeHtml(title)}</title>
+<link rel="preload" href="/static/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
 <style>
 ${twCss}
 </style>
