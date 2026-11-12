@@ -173,6 +173,7 @@ pub struct SyncWorker {
 }
 
 impl SyncWorker {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         hydrant: HydrantClient,
         proxy: Arc<KnotProxy>,
