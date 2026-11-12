@@ -484,14 +484,13 @@ impl Inner {
             return Ok(SearchPage::empty(req.state_counts));
         }
         let searcher = self.reader.searcher();
-        let base = self.query(&text, &req.filters, false);
-        let total = searcher.search(&base, &Count)? as u64;
         let state_counts = if req.state_counts {
             Some(self.state_counts(&searcher, &text, &req.filters)?)
         } else {
             None
         };
-        let (hits, next) = match req.sort {
+        let base = self.query(&text, &req.filters, false);
+        let (total, hits, next) = match req.sort {
             Sort::Relevance => self.by_score(&searcher, &base, offset, limit)?,
             Sort::CreatedDesc => self.by_created(&searcher, base, req, Order::Desc)?,
             Sort::CreatedAsc => self.by_created(&searcher, base, req, Order::Asc)?,
@@ -510,11 +509,11 @@ impl Inner {
         query: &dyn Query,
         offset: usize,
         limit: usize,
-    ) -> Result<(Vec<SearchHit>, Option<SearchCursor>), SearchError> {
+    ) -> Result<(u64, Vec<SearchHit>, Option<SearchCursor>), SearchError> {
         let collector = TopDocs::with_limit(limit + 1)
             .and_offset(offset)
             .order_by_score();
-        let raw = searcher.search(query, &collector)?;
+        let (total, raw) = searcher.search(query, &(Count, collector))?;
         let has_more = raw.len() > limit;
         let hits = raw
             .into_iter()
@@ -522,7 +521,7 @@ impl Inner {
             .map(|(score, addr)| self.hit(searcher, addr, score))
             .collect::<Result<Vec<_>, _>>()?;
         let next = next_cursor(offset, limit, has_more).map(SearchCursor::At);
-        Ok((hits, next))
+        Ok((total as u64, hits, next))
     }
 
     /// sorts by created time and then by uri
@@ -532,21 +531,26 @@ impl Inner {
         base: BooleanQuery,
         req: &SearchRequest,
         order: Order,
-    ) -> Result<(Vec<SearchHit>, Option<SearchCursor>), SearchError> {
+    ) -> Result<(u64, Vec<SearchHit>, Option<SearchCursor>), SearchError> {
         let limit = req.limit as usize;
         let offset = req.cursor.offset() as usize;
-        let query: Box<dyn Query> = match &req.cursor {
-            SearchCursor::After(key) => Box::new(BooleanQuery::new(vec![
-                (Occur::Must, Box::new(base) as Box<dyn Query>),
-                (Occur::Must, self.after(key, order)),
-            ])),
-            _ => Box::new(base),
-        };
         let collector = TopDocs::with_limit(limit + 1).and_offset(offset).order_by((
             (SortByStaticFastValue::<i64>::for_field(CREATED_AT), order),
             (SortByString::for_field(URI), Order::Asc),
         ));
-        let raw = searcher.search(&*query, &collector)?;
+        let (total, raw) = match &req.cursor {
+            SearchCursor::After(key) => {
+                let total = searcher.search(&base, &Count)?;
+                let after = BooleanQuery::new(vec![
+                    (Occur::Must, Box::new(base) as Box<dyn Query>),
+                    (Occur::Must, self.after(key, order)),
+                ]);
+                (total, searcher.search(&after, &collector)?)
+            }
+            SearchCursor::Start | SearchCursor::At(_) => {
+                searcher.search(&base, &(Count, collector))?
+            }
+        };
         let has_more = raw.len() > limit;
         let mut last = None;
         let mut hits = Vec::with_capacity(limit.min(raw.len()));
@@ -563,7 +567,7 @@ impl Inner {
             }
             (true, Some(_)) => next_cursor(offset, limit, true).map(SearchCursor::At),
         };
-        Ok((hits, next))
+        Ok((total as u64, hits, next))
     }
 
     fn after(&self, key: &SearchKey, order: Order) -> Box<dyn Query> {
