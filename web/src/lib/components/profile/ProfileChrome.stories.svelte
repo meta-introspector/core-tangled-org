@@ -159,7 +159,7 @@
 		};
 	};
 	const vouchesArrive = async ({ canvas }: PlayContext) => {
-		await Promise.all([...document.fonts].map((font) => font.load()));
+		await Promise.allSettled([...document.fonts].map((font) => font.load()));
 		await expect(window.innerWidth).toBeGreaterThanOrEqual(640);
 		const activity = await canvas.findByRole("heading", { name: "Activity" });
 		const follow = canvas.getByRole("button", { name: "Follow" });
@@ -181,7 +181,7 @@
 		expectSteady(tops);
 	};
 	const followAndVouchApart = async ({ canvas }: PlayContext) => {
-		await Promise.all([...document.fonts].map((font) => font.load()));
+		await Promise.allSettled([...document.fonts].map((font) => font.load()));
 		const vouch = canvas.getByTestId("vouchTrigger");
 		await waitFor(() => expect(vouch).toHaveAttribute("data-standing", "vouch"));
 		const follow = canvas.getByRole("button", { name: "Unfollow" });

@@ -22,7 +22,7 @@ export const expectSmoothArrival = async (
 ) => {
 	const canvas = within(canvasElement);
 	const neighbour = canvas.getAllByTestId(edge)[0]!;
-	await Promise.all([...document.fonts].map((font) => font.load()));
+	await Promise.allSettled([...document.fonts].map((font) => font.load()));
 	const frames: { height: number; top: number; edge: number }[] = [];
 	canvas.getByRole("button", { name: button }).click();
 	const start = performance.now();
