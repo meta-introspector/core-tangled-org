@@ -774,7 +774,7 @@ where
     let Some((handle, did_index)) = stream.next() else {
         return Ok(None);
     };
-    let handle = Handle::new_owned(String::from_utf8_lossy(handle).into_owned())
+    let handle = Handle::new_owned(String::from_utf8_lossy(handle))
         .map_err(|error| ActorIndexError::InvalidHandle(error.to_string()))?;
     Ok(Some((handle, did_index)))
 }
