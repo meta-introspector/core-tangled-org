@@ -181,6 +181,11 @@ impl SearchFilters {
             && self.until.is_none()
             && self.facets.is_empty()
     }
+
+    /// a facet that must match one of no values rules out every document
+    fn never_match(&self) -> bool {
+        self.facets.iter().any(|f| !f.negated && f.kind.is_empty())
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -216,6 +221,17 @@ pub enum FacetKind {
     Author(Vec<Did<DefaultStr>>),
     Assignee(Vec<Did<DefaultStr>>),
     Repo(Vec<Did<DefaultStr>>),
+}
+
+impl FacetKind {
+    fn is_empty(&self) -> bool {
+        match self {
+            Self::State(v) => v.is_empty(),
+            Self::Kind(v) => v.is_empty(),
+            Self::Label(v) => v.is_empty(),
+            Self::Author(v) | Self::Assignee(v) | Self::Repo(v) => v.is_empty(),
+        }
+    }
 }
 
 enum WriteOp {
@@ -341,6 +357,9 @@ impl SearchIndex {
     }
 
     pub async fn search(&self, request: SearchRequest) -> Result<SearchPage, SearchError> {
+        if request.filters.never_match() {
+            return Ok(SearchPage::empty(request.state_counts));
+        }
         let inner = Arc::clone(&self.inner);
         blocking(move || inner.search_blocking(&request)).await
     }
