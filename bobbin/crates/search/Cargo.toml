@@ -21,5 +21,12 @@ tokio = { workspace = true, features = ["rt", "sync", "time"] }
 tracing = { workspace = true }
 
 [dev-dependencies]
+bobbin-languages = { workspace = true }
 bobbin-testkit = { workspace = true }
+divan = { workspace = true }
+gix-hash = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
+
+[[bench]]
+name = "query_cost"
+harness = false

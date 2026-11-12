@@ -1004,10 +1004,13 @@ name = "bobbin-search"
 version = "0.0.1"
 dependencies = [
  "base32",
+ "bobbin-languages",
  "bobbin-query",
  "bobbin-runtime",
  "bobbin-testkit",
  "bobbin-types",
+ "divan",
+ "gix-hash",
  "jacquard-common",
  "levenshtein_automata",
  "parking_lot",
