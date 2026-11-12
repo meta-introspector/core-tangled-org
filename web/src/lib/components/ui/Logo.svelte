@@ -12,7 +12,9 @@
 
 {#if wordmark}
 	<svg
-		class={cn("h-8", className)}
+		class={cn("h-8 w-auto", className)}
+		width="117"
+		height="32"
 		viewBox="0 0 117 32"
 		fill="currentColor"
 		xmlns="http://www.w3.org/2000/svg"
@@ -27,6 +29,8 @@
 {:else}
 	<svg
 		class={cn("size-8", className)}
+		width="32"
+		height="32"
 		viewBox="0 0 32 32"
 		fill="currentColor"
 		xmlns="http://www.w3.org/2000/svg"

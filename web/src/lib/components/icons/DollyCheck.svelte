@@ -4,7 +4,14 @@
 	let { class: className = "size-4", ...rest }: SVGAttributes<SVGSVGElement> = $props();
 </script>
 
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1.6 -1.6 19.2 19.2" class={className} {...rest}>
+<svg
+	xmlns="http://www.w3.org/2000/svg"
+	width="1.2em"
+	height="1.2em"
+	viewBox="-1.6 -1.6 19.2 19.2"
+	class={className}
+	{...rest}
+>
 	<path
 		fill="currentColor"
 		fill-rule="evenodd"

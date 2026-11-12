@@ -4,7 +4,15 @@
 	let { class: className = "size-4", ...rest }: SVGAttributes<SVGSVGElement> = $props();
 </script>
 
-<svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 28 20" class={className} {...rest}>
+<svg
+	xmlns="http://www.w3.org/2000/svg"
+	role="img"
+	width="1.2em"
+	height="1.2em"
+	viewBox="0 0 28 20"
+	class={className}
+	{...rest}
+>
 	<title>Eye filled</title>
 	<path
 		fill-rule="evenodd"
