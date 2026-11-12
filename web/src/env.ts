@@ -42,6 +42,10 @@ export const variables = defineEnvVars({
 	POSTHOG_API_KEY: optional,
 	POSTHOG_HOST: optional,
 	POSTHOG_ENV: optional,
+	SVFE_OTLP_ENDPOINT: optional,
+	SVFE_OTLP_AUTH: optional,
+	SVFE_OTLP_SERVICE_NAME: optional,
+	OTEL_RESOURCE_ATTRIBUTES: optional,
 	// lib/server/github/env.ts
 	GITHUB_CLIENT_ID: optional,
 	GITHUB_CLIENT_SECRET: optional,

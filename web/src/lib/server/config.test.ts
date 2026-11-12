@@ -22,3 +22,25 @@ describe("resolveConfig fosterKnotUrl", () => {
 		}
 	);
 });
+
+describe("resolveConfig metrics export", () => {
+	it("is off unless an endpoint is set, and names the service svfe", () => {
+		expect(resolveConfig({})).toMatchObject({ otlpEndpoint: "", otlpServiceName: "svfe" });
+	});
+
+	it("reads the collector, its login and the resource from the env", () => {
+		expect(
+			resolveConfig({
+				SVFE_OTLP_ENDPOINT: "https://telemetry.test/",
+				SVFE_OTLP_AUTH: " user:pass ",
+				SVFE_OTLP_SERVICE_NAME: "svfe-prod",
+				OTEL_RESOURCE_ATTRIBUTES: "cloud.region=europe-north1"
+			})
+		).toMatchObject({
+			otlpEndpoint: "https://telemetry.test",
+			otlpAuth: "user:pass",
+			otlpServiceName: "svfe-prod",
+			otlpResourceAttributes: "cloud.region=europe-north1"
+		});
+	});
+});

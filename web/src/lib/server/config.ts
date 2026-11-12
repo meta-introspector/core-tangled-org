@@ -92,6 +92,13 @@ export type WebConfig = {
 	posthogApiKey: string;
 	posthogHost: string;
 	posthogEnv: string;
+	/** empty turns metrics export off */
+	otlpEndpoint: string;
+	/** `user:password` */
+	otlpAuth: string;
+	otlpServiceName: string;
+	/** `key=value,key=value`, where cloud run's region comes in */
+	otlpResourceAttributes: string;
 };
 
 export type PublicWebConfig = Pick<
@@ -153,6 +160,10 @@ type WebConfigEnv = {
 	POSTHOG_API_KEY?: string;
 	POSTHOG_HOST?: string;
 	POSTHOG_ENV?: string;
+	SVFE_OTLP_ENDPOINT?: string;
+	SVFE_OTLP_AUTH?: string;
+	SVFE_OTLP_SERVICE_NAME?: string;
+	OTEL_RESOURCE_ATTRIBUTES?: string;
 	/** diff payloads above this many bytes are not buffered through the ssr
 	 * worker; the page refetches them from the browser instead. "0" disables */
 	SSR_DIFF_MAX_BYTES?: string;
@@ -200,7 +211,11 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	liarMock: ["1", "true"].includes(values.LIAR_MOCK?.trim().toLowerCase() ?? ""),
 	posthogApiKey: values.POSTHOG_API_KEY?.trim() ?? "",
 	posthogHost: cleanUrl(values.POSTHOG_HOST, "https://eu.i.posthog.com"),
-	posthogEnv: values.POSTHOG_ENV?.trim() || "dev"
+	posthogEnv: values.POSTHOG_ENV?.trim() || "dev",
+	otlpEndpoint: cleanUrl(values.SVFE_OTLP_ENDPOINT, ""),
+	otlpAuth: values.SVFE_OTLP_AUTH?.trim() ?? "",
+	otlpServiceName: values.SVFE_OTLP_SERVICE_NAME?.trim() || "svfe",
+	otlpResourceAttributes: values.OTEL_RESOURCE_ATTRIBUTES?.trim() ?? ""
 });
 
 // every declared variable is present on $app/env/private, unset ones as undefined:
