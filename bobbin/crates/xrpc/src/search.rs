@@ -198,6 +198,8 @@ async fn build_request(state: &AppState, p: SearchParams) -> Result<SearchReques
     ticket_scoped |= query.targets_tickets();
     let repo_scoped = query.targets_repos();
     let mut text = Vec::new();
+    let mut languages: Vec<Vec<String>> = Vec::new();
+    let mut excluded_languages = Vec::new();
     for clause in query.clauses {
         let negated = clause.negated;
         match clause.term {
@@ -227,16 +229,23 @@ async fn build_request(state: &AppState, p: SearchParams) -> Result<SearchReques
                 negated,
                 kind: FacetKind::Assignee(ids),
             }),
-            Term::Language(names) => filters.facets.push(Facet {
-                negated,
-                kind: FacetKind::Repo(
-                    state
-                        .languages
-                        .repos_with_primary(names.iter().map(String::as_str)),
-                ),
-            }),
+            Term::Language(names) if negated => excluded_languages.extend(names),
+            Term::Language(names) => languages.push(names),
             Term::Sort(_) => {}
         }
+    }
+    if !languages.is_empty() {
+        let repos = state.languages.repos_with_primary_in_all(
+            languages
+                .iter()
+                .map(|names| names.iter().map(String::as_str)),
+        );
+        filters.facets.push(Facet::is(FacetKind::Repo(repos)));
+    }
+    if !excluded_languages.is_empty() {
+        filters
+            .facets
+            .push(Facet::not(primary_language(state, &excluded_languages)));
     }
 
     if !labels.is_empty() {
@@ -293,6 +302,14 @@ async fn build_request(state: &AppState, p: SearchParams) -> Result<SearchReques
         limit: limit.get(),
         state_counts: ticket_scoped,
     })
+}
+
+fn primary_language(state: &AppState, names: &[String]) -> FacetKind {
+    FacetKind::Repo(
+        state
+            .languages
+            .repos_with_primary(names.iter().map(String::as_str)),
+    )
 }
 
 fn label_rkeys(

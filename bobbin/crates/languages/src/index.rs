@@ -142,6 +142,30 @@ impl LanguageIndex {
         self.by_primary.read().repos(&ids).cloned().collect()
     }
 
+    /// repos whose primary language is named in every one of the lists
+    pub fn repos_with_primary_in_all<'a, L>(&self, lists: impl IntoIterator<Item = L>) -> Vec<Did>
+    where
+        L: IntoIterator<Item = &'a str>,
+    {
+        let ids: Vec<LanguageId> = {
+            let interner = self.interner.read();
+            let mut lists = lists.into_iter().map(|names| {
+                names
+                    .into_iter()
+                    .filter_map(|name| interner.named(name))
+                    .collect::<HashSet<_>>()
+            });
+            let Some(first) = lists.next() else {
+                return Vec::new();
+            };
+            lists
+                .fold(first, |kept, ids| &kept & &ids)
+                .into_iter()
+                .collect()
+        };
+        self.by_primary.read().repos(&ids).cloned().collect()
+    }
+
     pub fn get(&self, repo: &Did) -> Option<Arc<RepoLanguages>> {
         self.repos.read_sync(repo, |_, entry| Arc::clone(entry))
     }
@@ -239,6 +263,27 @@ mod tests {
         assert_eq!(index.repos_with_primary(["Rust"]), [did("c")]);
         assert!(index.remove(&did("c")));
         assert!(index.repos_with_primary(["Rust"]).is_empty());
+    }
+
+    #[test]
+    fn repos_are_found_by_a_primary_language_every_list_names() {
+        let index = LanguageIndex::new();
+        index.apply(&did("a"), oid('a'), [("Rust", 10)]);
+        index.apply(&did("b"), oid('b'), [("Go", 10)]);
+        assert_eq!(
+            index.repos_with_primary_in_all([["Rust", "Go"], ["go", "OCaml"]]),
+            [did("b")]
+        );
+        assert!(
+            index
+                .repos_with_primary_in_all([["Rust"], ["Go"]])
+                .is_empty()
+        );
+        assert_eq!(
+            index.repos_with_primary_in_all([["Nope", "RUST"]]),
+            [did("a")]
+        );
+        assert!(index.repos_with_primary_in_all([["Nope"]]).is_empty());
     }
 
     #[test]
