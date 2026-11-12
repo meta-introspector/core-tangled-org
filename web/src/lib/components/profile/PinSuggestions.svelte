@@ -71,7 +71,7 @@
 	};
 </script>
 
-{#if suggestions.loading || (suggestions.data && suggestions.data.length > 0)}
+{#if suggestions.error || (suggestions.data && suggestions.data.length > 0)}
 	<section class="@container space-y-xs" data-testid="pinSuggestions">
 		<div class="flex items-center justify-between gap-xs">
 			<h2 class="px-xs typography-paragraph-regular font-medium">
