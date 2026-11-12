@@ -197,3 +197,37 @@ async fn a_cross_repo_mirror_query_forwards_every_repo() {
         .collect();
     assert_eq!(repos, ["did:plc:fork", "did:plc:upstream"]);
 }
+
+#[tokio::test]
+async fn a_ref_log_forwards_the_path_it_is_filtered_by() {
+    let h = Harness::new().await;
+    Mock::given(method("GET"))
+        .and(path("/xrpc/org.tangled.temp.git.listCommitsByRef"))
+        .respond_with(ok_from_mirror())
+        .mount(&h.mirror)
+        .await;
+
+    let resp = router(h.state.clone())
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/xrpc/org.tangled.temp.git.listCommitsByRef?repo={REPO_DID}&ranges=main&path=src%2Fa%20b.rs"
+                ))
+                .extension(ConnectInfo(SOCKET))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .expect("router infallible");
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let sent = h.mirror.received_requests().await.unwrap();
+    let query: Vec<(String, String)> = sent
+        .last()
+        .expect("the mirror was asked")
+        .url
+        .query_pairs()
+        .into_owned()
+        .collect();
+    assert!(query.contains(&("path".to_owned(), "src/a b.rs".to_owned())));
+}
