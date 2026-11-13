@@ -324,12 +324,19 @@ func (c *Client) SignGit(ctx context.Context, cloneURL string) context.Context {
 		return ctx
 	}
 	return gitutil.WithHTTPHeader(ctx, cloneURL, func() string {
-		token, err := c.signer.Sign(repo, uploadPackNSID)
+		token, err := c.GitToken(repo)
 		if err != nil {
 			return ""
 		}
 		return "Authorization: Bearer " + token
 	})
+}
+
+func (c *Client) GitToken(repo syntax.DID) (string, error) {
+	if c.signer == nil {
+		return "", nil
+	}
+	return c.signer.Sign(repo, uploadPackNSID)
 }
 
 // aud is the repo did, not the knot's, which a foster knot can check too

@@ -11,6 +11,9 @@ import (
 // delivered like a secret, never through the CI env the workflow can name.
 const IDTokenEnvVar = "TANGLED_ID_TOKEN"
 
+// only the clone step reads it, from env so it stays out of the command text
+const CloneTokenEnvVar = "TANGLED_CLONE_TOKEN"
+
 // RunIdentity is the run-scoped identity the spindle vouches for in a minted ID
 // token. Ref stays empty unless the server resolved it: a pull request ref is
 // the caller's own claim, so it is never signed, and a manual ref is signed only

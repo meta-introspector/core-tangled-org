@@ -781,7 +781,11 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 						stepSpan.SetAttributes(attrs...)
 					}
 
-					err = eng.RunStep(stepCtx, wid, &w, stepIdx, stepSecrets, wfLogger)
+					runSecrets := stepSecrets
+					if _, clone := step.(models.CloneStep); clone && pipeline.MintCloneToken != nil && isTrustedRepo {
+						runSecrets = withCloneToken(stepCtx, wl, pipeline.MintCloneToken, stepSecrets, wfLogger)
+					}
+					err = eng.RunStep(stepCtx, wid, &w, stepIdx, runSecrets, wfLogger)
 
 					if wfLogger != nil {
 						wfLogger.
@@ -912,4 +916,20 @@ func archiveLogTo(l *slog.Logger, stores logStores, database *db.DB, logDir stri
 	if err := os.Remove(logPath); err != nil {
 		l.Warn("remove archived workflow log", "wid", wid, "err", err)
 	}
+}
+
+// a failed mint clones anonymously, which only breaks private repos
+func withCloneToken(ctx context.Context, l *slog.Logger, mint func(context.Context) (string, error), base []secrets.UnlockedSecret, wfLogger models.WorkflowLogger) []secrets.UnlockedSecret {
+	token, err := mint(ctx)
+	if err != nil {
+		l.WarnContext(ctx, "cloning without a token", "err", err)
+		return base
+	}
+	if token == "" {
+		return base
+	}
+	if fileLogger, ok := wfLogger.(*models.FileWorkflowLogger); ok {
+		fileLogger.AddSecretValues(token)
+	}
+	return slices.Concat(base, []secrets.UnlockedSecret{{Key: models.CloneTokenEnvVar, Value: token}})
 }

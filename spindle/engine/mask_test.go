@@ -68,6 +68,9 @@ type echoEngine struct {
 	ranClosed map[string]bool
 	order     []string
 	nixCache  map[string]*models.NixCacheGrant
+
+	cloneFirst bool
+	steps      map[string][][]secrets.UnlockedSecret
 }
 
 func newEchoEngine() *echoEngine {
@@ -76,6 +79,7 @@ func newEchoEngine() *echoEngine {
 		ran:       map[string]chan struct{}{},
 		ranClosed: map[string]bool{},
 		nixCache:  map[string]*models.NixCacheGrant{},
+		steps:     map[string][][]secrets.UnlockedSecret{},
 	}
 }
 
@@ -85,7 +89,11 @@ func (e *echoEngine) InitWorkflow(twf workflow.WorkflowSpec, _ workflow.Pipeline
 	if e.ran[twf.Name] == nil {
 		e.ran[twf.Name] = make(chan struct{})
 	}
-	return &models.Workflow{Name: twf.Name, Steps: []models.Step{echoStep{}}}, nil
+	steps := []models.Step{echoStep{}}
+	if e.cloneFirst {
+		steps = []models.Step{models.CloneStep{}, echoStep{}}
+	}
+	return &models.Workflow{Name: twf.Name, Steps: steps}, nil
 }
 
 func (e *echoEngine) AcquireWorkflowSlot(ctx context.Context, _ models.WorkflowId, wf *models.Workflow, _ AcquireMode) (WorkflowSlot, error) {
@@ -140,6 +148,7 @@ func (e *echoEngine) DestroyWorkflow(context.Context, models.WorkflowId) error {
 func (e *echoEngine) RunStep(_ context.Context, wid models.WorkflowId, w *models.Workflow, idx int, unlocked []secrets.UnlockedSecret, wfLogger models.WorkflowLogger) error {
 	e.mu.Lock()
 	e.secrets[wid.Name] = unlocked
+	e.steps[wid.Name] = append(e.steps[wid.Name], unlocked)
 	e.order = append(e.order, "steps:"+wid.Name)
 	if !e.ranClosed[wid.Name] {
 		e.ranClosed[wid.Name] = true

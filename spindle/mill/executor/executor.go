@@ -85,6 +85,7 @@ type Executor struct {
 
 	quotaClient *QuotaClient
 	debugKeys   *DebugKeyClient
+	gitTokens   *GitTokenClient
 
 	lifecycleCtx context.Context
 	jobsWG       sync.WaitGroup
@@ -153,6 +154,7 @@ func New(cfg *config.Config, engines map[string]models.Engine, d *db.DB, n *noti
 		active:         make(map[string]*reservation),
 		maxOutboxBytes: 10 * 1024 * 1024,
 		debugKeys:      NewDebugKeyClient(),
+		gitTokens:      NewGitTokenClient(),
 	}
 	if err := e.initOutbox(); err != nil {
 		return nil, fmt.Errorf("initialize executor outbox: %w", err)
@@ -281,6 +283,9 @@ func (e *Executor) runSession(ctx context.Context) error {
 	if e.debugKeys != nil {
 		e.debugKeys.SetSendFn(e.sendQuota)
 	}
+	if e.gitTokens != nil {
+		e.gitTokens.SetSendFn(e.sendQuota)
+	}
 	defer func() {
 		e.connMu.Lock()
 		e.enc = nil
@@ -291,6 +296,9 @@ func (e *Executor) runSession(ctx context.Context) error {
 		}
 		if e.debugKeys != nil {
 			e.debugKeys.OnDisconnect()
+		}
+		if e.gitTokens != nil {
+			e.gitTokens.OnDisconnect()
 		}
 	}()
 
@@ -372,6 +380,10 @@ func (e *Executor) dispatch(ctx context.Context, msg *millproto.Message) {
 	case msg.GetDebugKeyResp() != nil:
 		if e.debugKeys != nil {
 			e.debugKeys.HandleResponse(msg.GetDebugKeyResp())
+		}
+	case msg.GetGitTokenResp() != nil:
+		if e.gitTokens != nil {
+			e.gitTokens.HandleResponse(msg.GetGitTokenResp())
 		}
 	default:
 		e.l.Warn("unhandled incoming message", "type", fmt.Sprintf("%T", msg))
@@ -577,6 +589,9 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 			TrustedSource:   trustedSource,
 			TriggerMetadata: tpl.TriggerMetadata,
 		},
+	}
+	if e.gitTokens != nil {
+		res.pipeline.MintCloneToken = e.gitTokens.ForLease(res.leaseID)
 	}
 
 	e.snapshotMu.Lock()

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 )
 
@@ -41,7 +42,7 @@ type FileWorkflowLogger struct {
 	written      int64
 	maxBytes     int64
 	truncated    bool
-	mask         *SecretMask
+	mask         atomic.Pointer[SecretMask]
 	secretValues []string
 	dataWriters  []*dataWriter
 }
@@ -72,9 +73,9 @@ func NewFileWorkflowLogger(baseDir string, wid WorkflowId, secretValues []string
 	}
 	l := &FileWorkflowLogger{
 		file:         file,
-		mask:         NewSecretMask(secretValues),
 		secretValues: append([]string(nil), secretValues...),
 	}
+	l.mask.Store(NewSecretMask(secretValues))
 	l.encoder = json.NewEncoder(countingWriter{w: file, n: &l.written})
 	for _, opt := range opts {
 		opt(l)
@@ -83,11 +84,13 @@ func NewFileWorkflowLogger(baseDir string, wid WorkflowId, secretValues []string
 }
 
 // AddSecretValues registers values that only became known after the log was
-// opened, e.g. a credential minted once the workflow held its slot. Call it
-// before the first write so nothing reaches the file unmasked.
+// opened, e.g. a credential minted once the workflow held its slot. Lines
+// written before the call stay as they were.
 func (l *FileWorkflowLogger) AddSecretValues(values ...string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	l.secretValues = append(l.secretValues, values...)
-	l.mask = NewSecretMask(l.secretValues)
+	l.mask.Store(NewSecretMask(l.secretValues))
 }
 
 func LogFilePath(baseDir string, workflowID WorkflowId) string {
@@ -170,7 +173,7 @@ func (w *dataWriter) flushCompleteLines() error {
 		i := bytes.IndexByte(w.pending[w.scanned:], '\n')
 		if i < 0 {
 			w.scanned = len(w.pending)
-			if len(w.pending)-w.logger.mask.Window() < maxLogLine {
+			if len(w.pending)-w.logger.mask.Load().Window() < maxLogLine {
 				return nil
 			}
 			return w.emitLongRun()
@@ -188,8 +191,9 @@ func (w *dataWriter) flushCompleteLines() error {
 // mask before cutting, a raw cut can split a secret and let both halves through
 // the last window bytes stay held, a secret still arriving could start there
 func (w *dataWriter) emitLongRun() error {
-	masked := w.logger.mask.Mask(string(w.pending))
-	cut := len(masked) - w.logger.mask.Window()
+	mask := w.logger.mask.Load()
+	masked := mask.Mask(string(w.pending))
+	cut := len(masked) - mask.Window()
 	for cut > 0 && cut < len(masked) && !utf8.RuneStart(masked[cut]) {
 		cut--
 	}
@@ -216,8 +220,8 @@ func (w *dataWriter) flush() error {
 
 func (w *dataWriter) emit(p []byte) error {
 	line := strings.TrimRight(string(p), "\r\n")
-	if w.logger.mask != nil {
-		line = w.logger.mask.Mask(line)
+	if mask := w.logger.mask.Load(); mask != nil {
+		line = mask.Mask(line)
 	}
 	return w.write(line)
 }

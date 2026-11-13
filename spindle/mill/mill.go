@@ -84,6 +84,7 @@ type Mill struct {
 	metrics          *observability.Metrics
 	qm               *quota.Manager
 	debugKeys        DebugKeyChecker
+	gitTokens        GitTokenSigner
 	cache            storage.Storage
 	mu               sync.Mutex
 	quotaLifecycleMu sync.Mutex
@@ -1073,6 +1074,9 @@ func (m *Mill) commitAndWait(ctx context.Context, wf *models.Workflow, unlocked 
 	for i, s := range unlocked {
 		pbSecrets[i] = &millv1.Secret{Key: s.Key, Value: s.Value}
 	}
+	lease.mu.Lock()
+	lease.clonesOwnRepo = models.TrustedPipelineSource(st.RawPipeline.TriggerMetadata, wf.RepoDID)
+	lease.mu.Unlock()
 
 	traceparent, tracestate := observability.InjectToTraceparentAndTracestate(ctx)
 

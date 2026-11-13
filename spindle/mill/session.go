@@ -175,6 +175,8 @@ func (s *millSession) dispatch(m *Mill, msg *millproto.Message) error {
 		m.startNixCacheUsed(s, msg.GetNixCacheUsed())
 	case msg.GetDebugKeyReq() != nil:
 		go m.handleDebugKeyRequest(s, msg.GetDebugKeyReq())
+	case msg.GetGitTokenReq() != nil:
+		go m.handleGitTokenRequest(s, msg.GetGitTokenReq())
 	default:
 		s.l.Warn("session received unexpected message", "node", s.nodeID)
 	}

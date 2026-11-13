@@ -20,6 +20,8 @@ type Pipeline struct {
 	MintIDToken func(workflowTimeBudget time.Duration, audience, engine string) (string, error)
 	// minted after the slot is taken, like MintIDToken. nil when the spindle has no attic
 	GrantNixCache func(ctx context.Context, wid WorkflowId, workflowTimeBudget time.Duration) (*NixCacheGrant, error)
+	// the knot caps a token at five minutes, so mint it right before the clone
+	MintCloneToken func(ctx context.Context) (string, error)
 }
 
 func TrustedPipelineSource(metadata *workflow.TriggerMetadata, target string) bool {

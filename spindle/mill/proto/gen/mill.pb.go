@@ -1939,6 +1939,8 @@ type Message struct {
 	DebugKeyReq   *DebugKeyRequest       `protobuf:"bytes,16,opt,name=debug_key_req,json=debugKeyReq,proto3" json:"debug_key_req,omitempty"`
 	DebugKeyResp  *DebugKeyResponse      `protobuf:"bytes,17,opt,name=debug_key_resp,json=debugKeyResp,proto3" json:"debug_key_resp,omitempty"`
 	NixCacheUsed  *NixCacheUsed          `protobuf:"bytes,22,opt,name=nix_cache_used,json=nixCacheUsed,proto3" json:"nix_cache_used,omitempty"`
+	GitTokenReq   *GitTokenRequest       `protobuf:"bytes,23,opt,name=git_token_req,json=gitTokenReq,proto3" json:"git_token_req,omitempty"`
+	GitTokenResp  *GitTokenResponse      `protobuf:"bytes,24,opt,name=git_token_resp,json=gitTokenResp,proto3" json:"git_token_resp,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2095,6 +2097,20 @@ func (x *Message) GetDebugKeyResp() *DebugKeyResponse {
 func (x *Message) GetNixCacheUsed() *NixCacheUsed {
 	if x != nil {
 		return x.NixCacheUsed
+	}
+	return nil
+}
+
+func (x *Message) GetGitTokenReq() *GitTokenRequest {
+	if x != nil {
+		return x.GitTokenReq
+	}
+	return nil
+}
+
+func (x *Message) GetGitTokenResp() *GitTokenResponse {
+	if x != nil {
+		return x.GitTokenResp
 	}
 	return nil
 }
@@ -2552,6 +2568,119 @@ func (x *DebugKeyResponse) GetError() string {
 	return ""
 }
 
+// asked right before the clone, because a token sent with the commit can expire during the image pull
+type GitTokenRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	LeaseId       string                 `protobuf:"bytes,2,opt,name=lease_id,json=leaseId,proto3" json:"lease_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GitTokenRequest) Reset() {
+	*x = GitTokenRequest{}
+	mi := &file_spindle_mill_v1_mill_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GitTokenRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GitTokenRequest) ProtoMessage() {}
+
+func (x *GitTokenRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_spindle_mill_v1_mill_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GitTokenRequest.ProtoReflect.Descriptor instead.
+func (*GitTokenRequest) Descriptor() ([]byte, []int) {
+	return file_spindle_mill_v1_mill_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *GitTokenRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *GitTokenRequest) GetLeaseId() string {
+	if x != nil {
+		return x.LeaseId
+	}
+	return ""
+}
+
+type GitTokenResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Token         string                 `protobuf:"bytes,2,opt,name=token,proto3" json:"token,omitempty"`
+	Error         string                 `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GitTokenResponse) Reset() {
+	*x = GitTokenResponse{}
+	mi := &file_spindle_mill_v1_mill_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GitTokenResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GitTokenResponse) ProtoMessage() {}
+
+func (x *GitTokenResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_spindle_mill_v1_mill_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GitTokenResponse.ProtoReflect.Descriptor instead.
+func (*GitTokenResponse) Descriptor() ([]byte, []int) {
+	return file_spindle_mill_v1_mill_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *GitTokenResponse) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *GitTokenResponse) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+func (x *GitTokenResponse) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
 var File_spindle_mill_v1_mill_proto protoreflect.FileDescriptor
 
 const file_spindle_mill_v1_mill_proto_rawDesc = "" +
@@ -2701,8 +2830,7 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"\x06events\x18\x02 \x03(\v2\x16.spindle.mill.v1.EventB\b\xbaH\x05\x92\x01\x02\b\x01R\x06events\"D\n" +
 	"\x03Ack\x12\x1d\n" +
 	"\x05epoch\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x05epoch\x12\x1e\n" +
-	"\vup_to_seqno\x18\x02 \x01(\x04R\tupToSeqno\"\xd3\n" +
-	"\n" +
+	"\vup_to_seqno\x18\x02 \x01(\x04R\tupToSeqno\"\x81\f\n" +
 	"\aMessage\x12,\n" +
 	"\x05hello\x18\x01 \x01(\v2\x16.spindle.mill.v1.HelloR\x05hello\x12/\n" +
 	"\x06resume\x18\x02 \x01(\v2\x17.spindle.mill.v1.ResumeR\x06resume\x12B\n" +
@@ -2725,7 +2853,9 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"quota_resp\x18\x0f \x01(\v2\x1e.spindle.mill.v1.QuotaResponseR\tquotaResp\x12D\n" +
 	"\rdebug_key_req\x18\x10 \x01(\v2 .spindle.mill.v1.DebugKeyRequestR\vdebugKeyReq\x12G\n" +
 	"\x0edebug_key_resp\x18\x11 \x01(\v2!.spindle.mill.v1.DebugKeyResponseR\fdebugKeyResp\x12C\n" +
-	"\x0enix_cache_used\x18\x16 \x01(\v2\x1d.spindle.mill.v1.NixCacheUsedR\fnixCacheUsed:\xeb\x01\xbaH\xe7\x01\"\xe4\x01\n" +
+	"\x0enix_cache_used\x18\x16 \x01(\v2\x1d.spindle.mill.v1.NixCacheUsedR\fnixCacheUsed\x12D\n" +
+	"\rgit_token_req\x18\x17 \x01(\v2 .spindle.mill.v1.GitTokenRequestR\vgitTokenReq\x12G\n" +
+	"\x0egit_token_resp\x18\x18 \x01(\v2!.spindle.mill.v1.GitTokenResponseR\fgitTokenResp:\x8a\x02\xbaH\x86\x02\"\x83\x02\n" +
 	"\x05hello\n" +
 	"\x06resume\n" +
 	"\rnode_snapshot\n" +
@@ -2745,7 +2875,9 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"quota_resp\n" +
 	"\rdebug_key_req\n" +
 	"\x0edebug_key_resp\n" +
-	"\x0enix_cache_used\x10\x01J\x04\b\x12\x10\x16\"\xfd\x03\n" +
+	"\x0enix_cache_used\n" +
+	"\rgit_token_req\n" +
+	"\x0egit_token_resp\x10\x01J\x04\b\x12\x10\x16\"\xfd\x03\n" +
 	"\fQuotaRequest\x12)\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tB\n" +
@@ -2803,6 +2935,18 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"request_id\x18\x01 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\trequestId\x12\x18\n" +
 	"\aallowed\x18\x02 \x01(\bR\aallowed\x12\x1f\n" +
+	"\x05error\x18\x03 \x01(\tB\t\xbaH\x06r\x04(\x80\x80\x04R\x05error\"c\n" +
+	"\x0fGitTokenRequest\x12)\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\trequestId\x12%\n" +
+	"\blease_id\x18\x02 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\aleaseId\"\x7f\n" +
+	"\x10GitTokenResponse\x12)\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\trequestId\x12\x1f\n" +
+	"\x05token\x18\x02 \x01(\tB\t\xbaH\x06r\x04(\x80\x80\x01R\x05token\x12\x1f\n" +
 	"\x05error\x18\x03 \x01(\tB\t\xbaH\x06r\x04(\x80\x80\x04R\x05error*f\n" +
 	"\vRejectClass\x12\x1c\n" +
 	"\x18REJECT_CLASS_UNSPECIFIED\x10\x00\x12\x1a\n" +
@@ -2843,7 +2987,7 @@ func file_spindle_mill_v1_mill_proto_rawDescGZIP() []byte {
 }
 
 var file_spindle_mill_v1_mill_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_spindle_mill_v1_mill_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
+var file_spindle_mill_v1_mill_proto_msgTypes = make([]protoimpl.MessageInfo, 36)
 var file_spindle_mill_v1_mill_proto_goTypes = []any{
 	(RejectClass)(0),           // 0: spindle.mill.v1.RejectClass
 	(NonterminalStatus)(0),     // 1: spindle.mill.v1.NonterminalStatus
@@ -2880,16 +3024,18 @@ var file_spindle_mill_v1_mill_proto_goTypes = []any{
 	(*QuotaResponse)(nil),      // 32: spindle.mill.v1.QuotaResponse
 	(*DebugKeyRequest)(nil),    // 33: spindle.mill.v1.DebugKeyRequest
 	(*DebugKeyResponse)(nil),   // 34: spindle.mill.v1.DebugKeyResponse
-	nil,                        // 35: spindle.mill.v1.EngineAvailability.LoadEntry
-	nil,                        // 36: spindle.mill.v1.NodeSnapshot.EnginesEntry
-	nil,                        // 37: spindle.mill.v1.ReserveResult.QuotaResourcesEntry
-	nil,                        // 38: spindle.mill.v1.QuotaRequest.ResourcesEntry
+	(*GitTokenRequest)(nil),    // 35: spindle.mill.v1.GitTokenRequest
+	(*GitTokenResponse)(nil),   // 36: spindle.mill.v1.GitTokenResponse
+	nil,                        // 37: spindle.mill.v1.EngineAvailability.LoadEntry
+	nil,                        // 38: spindle.mill.v1.NodeSnapshot.EnginesEntry
+	nil,                        // 39: spindle.mill.v1.ReserveResult.QuotaResourcesEntry
+	nil,                        // 40: spindle.mill.v1.QuotaRequest.ResourcesEntry
 }
 var file_spindle_mill_v1_mill_proto_depIdxs = []int32{
-	35, // 0: spindle.mill.v1.EngineAvailability.load:type_name -> spindle.mill.v1.EngineAvailability.LoadEntry
-	36, // 1: spindle.mill.v1.NodeSnapshot.engines:type_name -> spindle.mill.v1.NodeSnapshot.EnginesEntry
+	37, // 0: spindle.mill.v1.EngineAvailability.load:type_name -> spindle.mill.v1.EngineAvailability.LoadEntry
+	38, // 1: spindle.mill.v1.NodeSnapshot.engines:type_name -> spindle.mill.v1.NodeSnapshot.EnginesEntry
 	0,  // 2: spindle.mill.v1.ReserveResult.reject_class:type_name -> spindle.mill.v1.RejectClass
-	37, // 3: spindle.mill.v1.ReserveResult.quota_resources:type_name -> spindle.mill.v1.ReserveResult.QuotaResourcesEntry
+	39, // 3: spindle.mill.v1.ReserveResult.quota_resources:type_name -> spindle.mill.v1.ReserveResult.QuotaResourcesEntry
 	11, // 4: spindle.mill.v1.CommitLease.secrets:type_name -> spindle.mill.v1.Secret
 	12, // 5: spindle.mill.v1.CommitLease.cache_bindings:type_name -> spindle.mill.v1.CacheBinding
 	14, // 6: spindle.mill.v1.CommitLease.nix_cache:type_name -> spindle.mill.v1.NixCacheGrant
@@ -2921,15 +3067,17 @@ var file_spindle_mill_v1_mill_proto_depIdxs = []int32{
 	33, // 32: spindle.mill.v1.Message.debug_key_req:type_name -> spindle.mill.v1.DebugKeyRequest
 	34, // 33: spindle.mill.v1.Message.debug_key_resp:type_name -> spindle.mill.v1.DebugKeyResponse
 	31, // 34: spindle.mill.v1.Message.nix_cache_used:type_name -> spindle.mill.v1.NixCacheUsed
-	4,  // 35: spindle.mill.v1.QuotaRequest.operation:type_name -> spindle.mill.v1.QuotaOperation
-	38, // 36: spindle.mill.v1.QuotaRequest.resources:type_name -> spindle.mill.v1.QuotaRequest.ResourcesEntry
-	30, // 37: spindle.mill.v1.QuotaRequest.nix_object:type_name -> spindle.mill.v1.NixObject
-	7,  // 38: spindle.mill.v1.NodeSnapshot.EnginesEntry.value:type_name -> spindle.mill.v1.EngineAvailability
-	39, // [39:39] is the sub-list for method output_type
-	39, // [39:39] is the sub-list for method input_type
-	39, // [39:39] is the sub-list for extension type_name
-	39, // [39:39] is the sub-list for extension extendee
-	0,  // [0:39] is the sub-list for field type_name
+	35, // 35: spindle.mill.v1.Message.git_token_req:type_name -> spindle.mill.v1.GitTokenRequest
+	36, // 36: spindle.mill.v1.Message.git_token_resp:type_name -> spindle.mill.v1.GitTokenResponse
+	4,  // 37: spindle.mill.v1.QuotaRequest.operation:type_name -> spindle.mill.v1.QuotaOperation
+	40, // 38: spindle.mill.v1.QuotaRequest.resources:type_name -> spindle.mill.v1.QuotaRequest.ResourcesEntry
+	30, // 39: spindle.mill.v1.QuotaRequest.nix_object:type_name -> spindle.mill.v1.NixObject
+	7,  // 40: spindle.mill.v1.NodeSnapshot.EnginesEntry.value:type_name -> spindle.mill.v1.EngineAvailability
+	41, // [41:41] is the sub-list for method output_type
+	41, // [41:41] is the sub-list for method input_type
+	41, // [41:41] is the sub-list for extension type_name
+	41, // [41:41] is the sub-list for extension extendee
+	0,  // [0:41] is the sub-list for field type_name
 }
 
 func init() { file_spindle_mill_v1_mill_proto_init() }
@@ -2949,7 +3097,7 @@ func file_spindle_mill_v1_mill_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_spindle_mill_v1_mill_proto_rawDesc), len(file_spindle_mill_v1_mill_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   34,
+			NumMessages:   36,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

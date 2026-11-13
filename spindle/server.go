@@ -845,6 +845,7 @@ func Run(ctx context.Context) error {
 		m.AttachCache(s.cache)
 		s.mill = m
 		s.mill.SetDebugKeyChecker(s)
+		s.mill.SetGitTokenSigner(s)
 		s.mill.RegisterMetrics(s.metrics)
 		if err := m.RestoreState(); err != nil {
 			return fmt.Errorf("restoring mill state: %w", err)
@@ -1530,7 +1531,14 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 		TriggerMetadata: job.Tpl.TriggerMetadata,
 		MintIDToken:     s.idTokenMinter(job, trustedSource),
 		GrantNixCache:   s.nixCacheGranter(job, trustedSource),
+		MintCloneToken: func(context.Context) (string, error) {
+			return s.GitToken(syntax.DID(job.RepoDid))
+		},
 	}, pipelineId)
+}
+
+func (s *Spindle) GitToken(repo syntax.DID) (string, error) {
+	return s.knots.GitToken(repo)
 }
 
 // only trusted source runs push to the repo's cache, and attic records the run as the uploader
