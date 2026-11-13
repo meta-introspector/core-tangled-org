@@ -19,8 +19,37 @@ const WaitDelay = 10 * time.Second
 // LC_ALL=C keeps git's messages in english, callers match on its stderr
 func Command(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	cmd.Env = append(append(os.Environ(), httpHeaderEnv(ctx)...), "LC_ALL=C")
 	return Contain(cmd)
+}
+
+type httpHeaderKey struct{}
+
+type httpHeader struct {
+	url    string
+	header func() string
+}
+
+// header runs per git command to keep a short lived token fresh.
+// env, not argv, because ps shows argv
+func WithHTTPHeader(ctx context.Context, url string, header func() string) context.Context {
+	return context.WithValue(ctx, httpHeaderKey{}, httpHeader{url, header})
+}
+
+func httpHeaderEnv(ctx context.Context) []string {
+	h, ok := ctx.Value(httpHeaderKey{}).(httpHeader)
+	if !ok {
+		return nil
+	}
+	value := h.header()
+	if value == "" {
+		return nil
+	}
+	return []string{
+		"GIT_CONFIG_COUNT=1",
+		"GIT_CONFIG_KEY_0=http." + h.url + ".extraHeader",
+		"GIT_CONFIG_VALUE_0=" + value,
+	}
 }
 
 // Contain is for sandbox-rebuilt commands and direct git binaries

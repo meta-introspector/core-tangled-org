@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/hashicorp/golang-lru/v2/expirable"
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/gitclient"
+	"tangled.org/core/gitutil"
 	"tangled.org/core/repoident"
 	"tangled.org/core/spindle/netguard"
 	"tangled.org/core/xrpc/serviceauth"
@@ -306,6 +308,28 @@ func (c *Client) ListRecordVersions(ctx context.Context, k Knot, repo syntax.DID
 // git reads go over smart http to the clone url, not xrpc
 func (c *Client) Git(k Knot, repo syntax.DID) *gitclient.Client {
 	return gitclient.New(c.toKnot(repo, uploadPackNSID), c.CloneURL(k, repo), maxResponseBody)
+}
+
+// a failed sign reads anonymously
+func (c *Client) SignGit(ctx context.Context, cloneURL string) context.Context {
+	if c.signer == nil {
+		return ctx
+	}
+	u, err := url.Parse(cloneURL)
+	if err != nil {
+		return ctx
+	}
+	repo, err := syntax.ParseDID(path.Base(u.Path))
+	if err != nil {
+		return ctx
+	}
+	return gitutil.WithHTTPHeader(ctx, cloneURL, func() string {
+		token, err := c.signer.Sign(repo, uploadPackNSID)
+		if err != nil {
+			return ""
+		}
+		return "Authorization: Bearer " + token
+	})
 }
 
 // aud is the repo did, not the knot's, which a foster knot can check too

@@ -11,6 +11,7 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
+	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/workflow"
 )
@@ -32,7 +33,7 @@ func TestRunPipelineAnswersNoIdForAPipelineItFailedToEnqueue(t *testing.T) {
 	}
 	cfg := &config.Config{}
 	cfg.Server.Admission = config.AdmissionOpen
-	s := &Spindle{db: d, cfg: cfg, l: slog.New(slog.NewTextHandler(io.Discard, nil)), rootCtx: context.Background()}
+	s := &Spindle{db: d, cfg: cfg, l: slog.New(slog.NewTextHandler(io.Discard, nil)), rootCtx: context.Background(), knots: knotclient.New(nil, nil, true)}
 
 	repoStr := repoDid.String()
 	trigger := workflow.TriggerMetadata{

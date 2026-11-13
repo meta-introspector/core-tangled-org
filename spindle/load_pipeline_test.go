@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"tangled.org/core/spindle/knotclient"
 )
 
 func gitInDir(t *testing.T, dir string, args ...string) string {
@@ -22,7 +24,7 @@ func loadPipelineAt(t *testing.T, source string) (names []string) {
 	t.Helper()
 	sha := gitInDir(t, source, "rev-parse", "HEAD")
 	checkout := filepath.Join(t.TempDir(), "checkout")
-	raw, commit, err := (&Spindle{}).loadPipeline(context.Background(), source, checkout, sha)
+	raw, commit, err := (&Spindle{knots: knotclient.New(nil, nil, true)}).loadPipeline(context.Background(), source, checkout, sha)
 	if err != nil {
 		t.Fatal(err)
 	}

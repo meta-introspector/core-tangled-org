@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"path/filepath"
 	"testing"
+
+	"tangled.org/core/spindle/knotclient"
 )
 
 func loadWorkflowFiles(t *testing.T, files int) error {
@@ -17,7 +19,7 @@ func loadWorkflowFiles(t *testing.T, files int) error {
 	}
 	commitEverything(t, src)
 	sha := gitInDir(t, src, "rev-parse", "HEAD")
-	_, _, err := (&Spindle{}).loadPipeline(context.Background(), src, filepath.Join(t.TempDir(), "checkout"), sha)
+	_, _, err := (&Spindle{knots: knotclient.New(nil, nil, true)}).loadPipeline(context.Background(), src, filepath.Join(t.TempDir(), "checkout"), sha)
 	return err
 }
 

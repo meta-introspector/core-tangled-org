@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/bluesky-social/indigo/atproto/atcrypto"
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
+	"tangled.org/core/gitutil"
 	"tangled.org/core/xrpc/serviceauth"
 )
 
@@ -251,6 +253,35 @@ func TestASignedClientAddressesEveryKnotReadToTheRepo(t *testing.T) {
 	_ = c.PdsRecord(ctx, Pds{Host: k.Host, Scheme: "http"}, testRepo, collection, ManifestRkey, nil)
 	if got := auth["/xrpc/com.atproto.repo.getRecord"]; got != "" {
 		t.Errorf("a pds read sent %q, want no knot token on it", got)
+	}
+}
+
+func TestSignGitGivesGitTheRepoToken(t *testing.T) {
+	key, err := atcrypto.GeneratePrivateKeyP256()
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := serviceauth.NewSigner("did:web:spindle.test", key.Multibase())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := New(nil, nil, false).SignedBy(signer)
+	cloneURL := c.CloneURL(Knot{Host: "knot.test"}, testRepo)
+
+	env := gitutil.Command(c.SignGit(context.Background(), cloneURL), "version").Env
+	key0 := "GIT_CONFIG_KEY_0=http." + cloneURL + ".extraHeader"
+	i := slices.Index(env, key0)
+	if i < 0 || !strings.HasPrefix(env[i+1], "GIT_CONFIG_VALUE_0=Authorization: ") {
+		t.Fatalf("env = %v, want a header for %s", env, cloneURL)
+	}
+	header, _ := strings.CutPrefix(env[i+1], "GIT_CONFIG_VALUE_0=Authorization: ")
+	if got := bearerClaims(t, header); got.Aud != testRepo.String() || got.Lxm != "org.tangled.git.uploadPack" {
+		t.Errorf("token = %+v, want one for the repo's uploadPack", got)
+	}
+
+	local := gitutil.Command(c.SignGit(context.Background(), "/srv/repos/source"), "version").Env
+	if slices.ContainsFunc(local, func(v string) bool { return strings.HasPrefix(v, "GIT_CONFIG_") }) {
+		t.Errorf("a local path got git config %v, want none", local)
 	}
 }
 

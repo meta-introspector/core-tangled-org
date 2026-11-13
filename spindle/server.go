@@ -1157,7 +1157,7 @@ func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, 
 	// a manual ref only becomes a signable claim once the server has seen the
 	// sha inside the ref's history
 	if refPtr != nil {
-		contains, err := gitutil.RefContainsCommit(ctx, repoCloneUri, ref, sha)
+		contains, err := gitutil.RefContainsCommit(s.knots.SignGit(ctx, repoCloneUri), repoCloneUri, ref, sha)
 		if err != nil {
 			return "", fmt.Errorf("checking ref %s: %w", ref, err)
 		}
@@ -1214,7 +1214,7 @@ func (s *Spindle) loadWorkflowDefinitions(ctx context.Context, repoDid syntax.DI
 // the host comes from a did doc the repo owner controls and git dials it unguarded, so
 // every knot fetch comes through here and git's stderr only goes to the log
 func (s *Spindle) syncRepo(ctx context.Context, cloneUri, repoPath, rev string) error {
-	err := s.guardedSync(ctx, cloneUri, repoPath, rev)
+	err := s.guardedSync(s.knots.SignGit(ctx, cloneUri), cloneUri, repoPath, rev)
 	if err != nil {
 		log.FromContext(ctx).Error("sync git repo", "uri", cloneUri, "err", err)
 		if refusedByKnot(err) {
