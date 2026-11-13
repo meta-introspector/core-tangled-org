@@ -37,13 +37,13 @@ func (m *Mill) handleDebugKeyRequest(s *millSession, req *millv1.DebugKeyRequest
 func (m *Mill) debugKeyAllowed(s *millSession, req *millv1.DebugKeyRequest) (bool, error) {
 	m.mu.Lock()
 	checker := m.debugKeys
-	lease := m.leases[req.GetLeaseId()]
 	m.mu.Unlock()
 	if checker == nil {
 		return false, errors.New("no debug key checker attached")
 	}
-	if lease == nil || lease.nodeID != s.nodeID || lease.epoch != s.epoch {
-		return false, fmt.Errorf("no live lease %q on this node with matching epoch", req.GetLeaseId())
+	lease, err := m.sessionLease(s, req.GetLeaseId())
+	if err != nil {
+		return false, err
 	}
 	lease.mu.Lock()
 	repo := lease.repoDID
@@ -57,4 +57,14 @@ func (m *Mill) debugKeyAllowed(s *millSession, req *millv1.DebugKeyRequest) (boo
 		return false, fmt.Errorf("bad public key: %w", err)
 	}
 	return checker.DebugKeyAllowed(s.ctx, repoDid, key), nil
+}
+
+func (m *Mill) sessionLease(s *millSession, leaseID string) (*RemoteLease, error) {
+	m.mu.Lock()
+	lease := m.leases[leaseID]
+	m.mu.Unlock()
+	if lease == nil || lease.nodeID != s.nodeID || lease.epoch != s.epoch {
+		return nil, fmt.Errorf("no live lease %q on this node with matching epoch", leaseID)
+	}
+	return lease, nil
 }
