@@ -57,6 +57,8 @@ func main() {
 		org_tangled.ReviewPatch_Source{},
 		org_tangled.SnippetString{},
 		org_tangled.SnippetString_TextFile{},
+		org_tangled.SpaceIndexerAllow{},
+		org_tangled.SpaceIndexerBlocks{},
 		org_tangled.TrackTicket{},
 		org_tangled.TrackUnspeccedMilestone{},
 	); err != nil {
