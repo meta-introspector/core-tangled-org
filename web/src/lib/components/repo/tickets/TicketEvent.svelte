@@ -22,9 +22,16 @@
 		subject?: "issue" | "pull";
 		variant?: "thread" | "discussion";
 		active?: boolean;
+		last?: boolean;
 	}
 
-	let { event, subject = "issue", variant = "thread", active = true }: Props = $props();
+	let {
+		event,
+		subject = "issue",
+		variant = "thread",
+		active = true,
+		last = false
+	}: Props = $props();
 
 	const noun = $derived(subject === "pull" ? "pull request" : "issue");
 
@@ -71,7 +78,15 @@
 	]}
 >
 	{#if variant === "thread"}
-		<div aria-hidden="true" class="absolute inset-y-0 left-6 w-px bg-border-default"></div>
+		<div
+			aria-hidden="true"
+			class={[
+				"absolute inset-y-0 left-6 w-px",
+				last
+					? "bg-linear-to-b from-border-default from-50% to-transparent"
+					: "bg-border-default"
+			]}
+		></div>
 	{/if}
 	<div
 		class="relative flex size-6.5 shrink-0 items-center justify-center rounded-full bg-background-canvas"

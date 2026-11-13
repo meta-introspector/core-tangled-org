@@ -57,7 +57,7 @@
 		<div class="flex flex-col">
 			{#each timeline as item, index (item.id)}
 				{#if item.kind === "event"}
-					<TicketEvent event={item.event} />
+					<TicketEvent event={item.event} last={index === timeline.length - 1} />
 				{:else}
 					{#if timeline[index - 1]?.kind !== "event"}
 						<div aria-hidden="true" class="relative h-md">
