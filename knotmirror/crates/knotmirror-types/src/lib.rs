@@ -22,7 +22,8 @@ pub fn backoff_us(retry_count: i32) -> i64 {
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct ProxiedService {
     pub did: jacquard_common::types::did::Did,
-    pub notify: Option<OpsEndpoint>,
+    #[serde(default)]
+    pub notify: Vec<OpsEndpoint>,
     pub lxm: Vec<jacquard_common::types::nsid::Nsid>,
 }
 

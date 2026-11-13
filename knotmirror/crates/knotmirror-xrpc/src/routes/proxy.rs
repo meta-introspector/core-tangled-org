@@ -14,7 +14,7 @@ use jacquard_axum::service_auth::ServiceAuthConfig;
 use jacquard_common::service_auth::ServiceAuthClaims;
 use jacquard_common::types::did::Did;
 use jacquard_identity::resolver::IdentityResolver as _;
-use knotmirror_types::{KnotPolicy, ProxiedService};
+use knotmirror_types::{KnotPolicy, OpsEndpoint, ProxiedService};
 use serde_json::{Value, json};
 use tangled_axum::atproto::{ClaimsPolicy, ExtractAnyServiceAuth};
 use tracing::warn;
@@ -144,12 +144,10 @@ impl Proxy {
     async fn tell(
         &self,
         service: &ProxiedService,
+        notify: &OpsEndpoint,
         method: &str,
         body: &Bytes,
     ) -> Result<(), String> {
-        let Some(notify) = service.notify.as_ref() else {
-            return Ok(());
-        };
         let url = notify.xrpc(method);
         let response = self
             .ops
@@ -334,7 +332,8 @@ async fn notice(
         proxy
             .services
             .iter()
-            .map(|service| proxy.tell(service, method, &body)),
+            .flat_map(|service| service.notify.iter().map(move |notify| (service, notify)))
+            .map(|(service, notify)| proxy.tell(service, notify, method, &body)),
     )
     .await
     .into_iter()
@@ -520,15 +519,15 @@ mod tests {
             Actor::new("bobbin", 2),
             Actor::new("knot", 3),
         );
-        let (stranger, other_knot, down_service) = (
+        let (stranger, other_knot, listed) = (
             Actor::new("stranger", 4),
             Actor::new("otherknot", 5),
-            Actor::new("down", 6),
+            Actor::new("listed", 6),
         );
         let (hosted, elsewhere) = (plc("hosted"), plc("elsewhere"));
         {
             let mut docs = docs.lock().unwrap();
-            for actor in [&mirror, &bobbin, &stranger, &down_service] {
+            for actor in [&mirror, &bobbin, &stranger, &listed] {
                 docs.insert(actor.did.clone(), actor.signer.did_document());
             }
             for (actor, url) in [(&knot, &knot_url), (&other_knot, &other_knot_url)] {
@@ -557,21 +556,25 @@ mod tests {
                         .to_owned(),
                 }),
         );
-        let mut services = vec![ProxiedService {
-            did: Did::new_owned(bobbin.did.as_str()).unwrap(),
-            notify: Some(OpsEndpoint::parse(&bobbin_url).unwrap()),
-            lxm: super::READS
-                .iter()
-                .map(|lxm| Nsid::new_owned(lxm).unwrap())
-                .collect(),
-        }];
+        let mut notify = vec![OpsEndpoint::parse(&bobbin_url).unwrap()];
         if down {
-            services.push(ProxiedService {
-                did: Did::new_owned(down_service.did.as_str()).unwrap(),
-                notify: Some(OpsEndpoint::parse(&down_url).unwrap()),
-                lxm: Vec::new(),
-            });
+            notify.push(OpsEndpoint::parse(&down_url).unwrap());
         }
+        let services = vec![
+            ProxiedService {
+                did: Did::new_owned(bobbin.did.as_str()).unwrap(),
+                notify,
+                lxm: super::READS
+                    .iter()
+                    .map(|lxm| Nsid::new_owned(lxm).unwrap())
+                    .collect(),
+            },
+            ProxiedService {
+                did: Did::new_owned(listed.did.as_str()).unwrap(),
+                notify: Vec::new(),
+                lxm: Vec::new(),
+            },
+        ];
         let repos = tempfile::tempdir().unwrap();
         let pool = sqlx::postgres::PgPoolOptions::new()
             .connect_lazy("postgres://localhost/unused")
@@ -754,9 +757,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_service_only_reads_what_it_was_given() {
-        let world = world(true).await;
-        let notified_only = Actor::new("down", 6);
-        let token = notified_only.token(&world.mirror.did, GET_RECORD);
+        let world = world(false).await;
+        let listed = Actor::new("listed", 6);
+        let token = listed.token(&world.mirror.did, GET_RECORD);
         let (status, body) = world.read(&token, Some(&world.proxy_to_knot())).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
         assert!(world.knot_heard.take().is_empty());
@@ -766,7 +769,7 @@ mod tests {
     fn a_method_the_mirror_doesnt_proxy_fails_at_boot() {
         let service = |lxm: &str| ProxiedService {
             did: Did::new_owned("did:web:bobbin.example").unwrap(),
-            notify: None,
+            notify: Vec::new(),
             lxm: vec![Nsid::new_owned(lxm).unwrap()],
         };
         assert!(super::check_lxm(&[service(GET_RECORD)]).is_ok());
@@ -813,7 +816,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_service_that_is_down_fails_the_notice_so_the_knot_sends_it_again() {
+    async fn a_url_that_is_down_fails_the_notice_so_the_knot_sends_it_again() {
         let world = world(true).await;
         assert_eq!(
             world.notify(&world.knot, &[&world.hosted]).await,
@@ -822,7 +825,7 @@ mod tests {
         assert_eq!(
             world.bobbin_heard.take().len(),
             1,
-            "the service that is up still heard it"
+            "the url that is up still heard it"
         );
     }
 
