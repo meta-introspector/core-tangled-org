@@ -4,6 +4,7 @@
 	import CircleCheck from "$icon/circle-check";
 	import CircleDot from "$icon/circle-dot";
 	import GitCommitHorizontal from "$icon/git-commit-horizontal";
+	import GitMerge from "$icon/git-merge";
 	import GitPullRequest from "$icon/git-pull-request";
 	import Pencil from "$icon/pencil";
 	import TagIcon from "$icon/tag";
@@ -18,9 +19,14 @@
 
 	interface Props {
 		event: TicketEvent;
+		subject?: "issue" | "pull";
+		variant?: "thread" | "discussion";
+		active?: boolean;
 	}
 
-	let { event }: Props = $props();
+	let { event, subject = "issue", variant = "thread", active = true }: Props = $props();
+
+	const noun = $derived(subject === "pull" ? "pull request" : "issue");
 
 	const icons = {
 		labeled: TagIcon,
@@ -34,12 +40,21 @@
 		referenced: GitCommitHorizontal
 	};
 
-	const Icon = $derived(icons[event.kind]);
+	const Icon = $derived(
+		event.kind === "completed" && subject === "pull" ? GitMerge : icons[event.kind]
+	);
 </script>
 
 {#snippet person(who: EventPerson)}
 	<ProfilePopover identifier={who.did}>
-		<User handle={who.handle} did={who.did} size="regular" link />
+		<User
+			handle={who.handle}
+			did={who.did}
+			size="regular"
+			link
+			avatarClass="hidden @sm:flex"
+			class={active ? undefined : "text-foreground-subtle"}
+		/>
 	</ProfilePopover>
 {/snippet}
 
@@ -53,15 +68,25 @@
 	{/each}
 {/snippet}
 
-<div class="relative flex items-center gap-xs px-sm py-xs">
-	<div aria-hidden="true" class="absolute inset-y-0 left-6 w-px bg-border-default"></div>
+<div
+	class={[
+		"@container relative flex items-center gap-xs py-xs",
+		variant === "thread" ? "px-sm" : "px-xs"
+	]}
+>
+	{#if variant === "thread"}
+		<div aria-hidden="true" class="absolute inset-y-0 left-6 w-px bg-border-default"></div>
+	{/if}
 	<div
 		class="relative flex size-6.5 shrink-0 items-center justify-center rounded-full bg-background-canvas"
 	>
 		<Icon class="size-3.5 text-foreground-subtle" aria-hidden="true" />
 	</div>
 	<div
-		class="flex min-w-0 flex-1 flex-wrap items-center gap-2xs py-2xs typography-paragraph-regular text-foreground-muted"
+		class={[
+			"flex min-w-0 flex-1 flex-wrap items-center gap-2xs py-2xs typography-paragraph-regular",
+			active ? "text-foreground-muted" : "text-foreground-subtle"
+		]}
 	>
 		{@render person(event.actor)}
 		{#if event.kind === "labeled"}
@@ -79,25 +104,36 @@
 		{:else if event.kind === "renamed"}
 			<span>changed the title</span>
 			<span class="flex min-w-0 basis-full flex-wrap items-center gap-2xs">
-				<del>{event.from}</del>
+				<del class="@lg:inline hidden">{event.from}</del>
 				<span>to</span>
-				<ins class="font-medium text-foreground-default no-underline">{event.to}</ins>
+				<ins
+					class={[
+						"font-medium no-underline",
+						active ? "text-foreground-default" : "text-foreground-subtle"
+					]}>{event.to}</ins
+				>
 				{@render time()}
 			</span>
 		{:else if event.kind === "closed"}
-			<span>closed this issue</span>
+			<span>closed this {noun}</span>
 		{:else if event.kind === "completed"}
-			<span>closed this as completed</span>
+			<span
+				>{subject === "pull"
+					? "merged this pull request"
+					: "closed this as completed"}</span
+			>
 		{:else if event.kind === "reopened"}
-			<span>reopened this issue</span>
+			<span>reopened this {noun}</span>
 		{:else if event.kind === "linked"}
 			<span>linked a pull request</span>
 			<Link href={event.pull.href as ResolvedPathname} variant="inherit" class="gap-2xs">
-				<span class="font-medium text-foreground-default">#{event.pull.number}</span>
-				<span>{event.pull.title}</span>
+				<span class={["font-medium", active && "text-foreground-default"]}
+					>#{event.pull.number}</span
+				>
+				<span class="@lg:inline hidden">{event.pull.title}</span>
 			</Link>
 		{:else if event.kind === "referenced"}
-			<span>referenced this issue in</span>
+			<span>referenced this {noun} in</span>
 			<Link href={event.commit.href as ResolvedPathname} variant="inherit">
 				<Tag color="inset">{event.commit.sha}</Tag>
 			</Link>
