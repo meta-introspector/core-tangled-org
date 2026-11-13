@@ -115,7 +115,6 @@
 
 	let open = $state(false);
 	let closing = $state(false);
-	let fixedTrigger = $state(false);
 	const classes = $derived(dropdown({ align, width }));
 	let triggerElement = $state<HTMLAnchorElement | HTMLButtonElement>();
 	let menuElement = $state<HTMLElement>();
@@ -200,13 +199,6 @@
 		};
 	});
 
-	const inFixedAncestor = (el: Element | undefined) => {
-		for (let node = el?.parentElement; node; node = node.parentElement) {
-			if (getComputedStyle(node).position === "fixed") return true;
-		}
-		return false;
-	};
-
 	const onTriggerKeydown = (event: KeyboardEvent) => {
 		if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
 			event.preventDefault();
@@ -264,12 +256,8 @@
 		data-align={align}
 		data-side={side}
 		data-match-trigger={matchTriggerWidth ? "" : undefined}
-		data-fixed={fixedTrigger ? "" : undefined}
 		data-closing={closing ? "" : undefined}
 		popover="manual"
-		onbeforetoggle={(event) => {
-			if (event.newState === "open") fixedTrigger = inFixedAncestor(triggerElement);
-		}}
 		ontoggle={onToggle}
 		class={classes.menu({ class: menuClass })}
 		role="menu"
@@ -355,13 +343,11 @@
 
 	@supports (position-area: bottom) and (position-try: flip-block) {
 		.dropdown-menu {
-			position: absolute;
 			margin-top: 0.5rem;
-			position-try: flip-block;
-		}
-
-		.dropdown-menu[data-fixed] {
-			position: fixed;
+			position-try:
+				most-height flip-block,
+				--dropdown-clamped,
+				--dropdown-clamped flip-block;
 		}
 
 		.dropdown-menu[data-align="left"] {
@@ -389,5 +375,12 @@
 		.dropdown-menu[data-match-trigger] {
 			width: anchor-size(width);
 		}
+	}
+
+	@position-try --dropdown-clamped {
+		top: 0;
+		bottom: 0.5rem;
+		height: auto;
+		align-self: stretch;
 	}
 </style>
