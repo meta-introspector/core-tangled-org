@@ -15,6 +15,7 @@ import (
 	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
+	"tangled.org/core/spindle/xrpc"
 	"tangled.org/core/tapc"
 )
 
@@ -74,20 +75,31 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 		return settle(func() (func() error, error) { return s.forgetRepo(ctx, repoDid, reason) })
 	}
 
-	// the knot says who owns it, but only the owner's pds can confirm that
-	declared, err := s.pdsDeclaredRepo(ctx, owner, rkey.String())
-	switch {
-	case errors.Is(err, knotclient.ErrNotFound):
-		// a rename can leave no declaration for a bit, and forgetting here loses the old name
-		l.Info("owner has no declaration for this repo yet, keeping it as it is", "owner", owner, "rkey", rkey)
-		return nil, nil
-	case err != nil:
-		return nil, fmt.Errorf("reading declaration %s/%s: %w", owner, rkey, err)
-	case declared != repoDid:
-		l.Warn("owner's declaration points at another repo", "owner", owner, "rkey", rkey, "declared", declared)
-		return settle(func() (func() error, error) {
-			return s.forgetRepo(ctx, repoDid, "owner's declaration points elsewhere")
-		})
+	// private repos have no pds declaration, the owner tells us with declareRepo
+	if isPrivate(&manifest) {
+		declarer, err := s.db.RepoDeclarer(repoDid)
+		if err != nil {
+			return nil, fmt.Errorf("reading who declared %s: %w", repoDid, err)
+		}
+		if declarer != owner {
+			l.Info("owner hasn't declared this private repo to us, keeping it as it is", "owner", owner, "declarer", declarer)
+			return nil, nil
+		}
+	} else {
+		declared, err := s.pdsDeclaredRepo(ctx, owner, rkey.String())
+		switch {
+		case errors.Is(err, knotclient.ErrNotFound):
+			// a rename can leave no declaration for a bit, forgetting would lose the old name
+			l.Info("owner has no declaration for this repo yet, keeping it as it is", "owner", owner, "rkey", rkey)
+			return nil, nil
+		case err != nil:
+			return nil, fmt.Errorf("reading declaration %s/%s: %w", owner, rkey, err)
+		case declared != repoDid:
+			l.Warn("owner's declaration points at another repo", "owner", owner, "rkey", rkey, "declared", declared)
+			return settle(func() (func() error, error) {
+				return s.forgetRepo(ctx, repoDid, "owner's declaration points elsewhere")
+			})
+		}
 	}
 
 	if ban, err := s.db.IsBanned(repoDid, owner); err != nil {
@@ -135,6 +147,10 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 	}
 	_, err = turn.apply(func() error { return s.applyCollaborators(repoDid, desired) })
 	return repo, err
+}
+
+func isPrivate(m *org_tangled.RepoManifest) bool {
+	return m.Visibility != nil && *m.Visibility == "private"
 }
 
 func manifestIdentity(m *org_tangled.RepoManifest) (owner syntax.DID, name string, rkey syntax.RecordKey, err error) {
@@ -357,6 +373,33 @@ func (s *Spindle) declaredRepoAt(ctx context.Context, pds knotclient.Pds, owner 
 		return "", err
 	}
 	return syntax.ParseDID(declaration.Repo)
+}
+
+// visibility isn't checked here, a declaration only counts while the repo is private
+func (s *Spindle) DeclareRepo(ctx context.Context, caller, repoDid syntax.DID) error {
+	k, err := s.knots.KnotOf(ctx, repoDid)
+	if err != nil {
+		return err
+	}
+	var manifest org_tangled.RepoManifest
+	if err := s.knots.GetRecord(ctx, k, repoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, &manifest); err != nil {
+		return err
+	}
+	if manifest.Spindle == nil || *manifest.Spindle != s.cfg.Server.Did().String() {
+		return xrpc.ErrOtherSpindle
+	}
+	owner, _, _, err := manifestIdentity(&manifest)
+	if err != nil {
+		return err
+	}
+	// strangers get the same not found as for no repo at all
+	if owner != caller {
+		return knotclient.ErrNotFound
+	}
+	if err := s.db.DeclareRepo(repoDid, owner); err != nil {
+		return err
+	}
+	return s.RefreshRepo(ctx, repoDid)
 }
 
 // always reads from the knot, for xrpc calls the firehose hasn't caught up to

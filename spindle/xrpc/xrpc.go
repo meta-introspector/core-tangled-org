@@ -44,6 +44,7 @@ var (
 	ErrDefinitionsBusy = errors.New("too many workflow definition reads for this repo, try again shortly")
 	ErrOwnerPaused     = errors.New("this owner isn't admitted on this spindle right now, so nothing runs or is sent for their repos")
 	ErrNotRetryable    = errors.New("the pipeline was never approved or was stored without a spec to rerun")
+	ErrOtherSpindle    = errors.New("the repo's manifest names another spindle")
 )
 
 func writeOwnerPaused(w http.ResponseWriter) {
@@ -103,6 +104,10 @@ type EventNotifier interface {
 	NotifyEvent(ctx context.Context, knot knotclient.Knot, repoDid syntax.DID, event *org_tangled.EventNotifyEvent_Input_Event) (NotifyResult, error)
 }
 
+type RepoDeclarer interface {
+	DeclareRepo(ctx context.Context, caller, repoDid syntax.DID) error
+}
+
 type RepoWiper interface {
 	WipeRepo(ctx context.Context, repoDid syntax.DID, reason string) error
 	WipeOwner(ctx context.Context, ownerDid syntax.DID, reason string) error
@@ -127,6 +132,7 @@ type Xrpc struct {
 	Knots          *knotclient.Client
 	Events         EventNotifier
 	Repos          RepoRefresher
+	Declarer       RepoDeclarer
 	Now            func() time.Time // defaults to time.Now
 
 	unknownOnce sync.Once
@@ -176,6 +182,7 @@ func (x *Xrpc) Router() http.Handler {
 			r.Post("/"+org_tangled.CiCancelPipelineNSID, x.handleOrgTangledCiCancelPipeline)
 			r.Post("/"+org_tangled.CiApprovePipelineNSID, x.handleOrgTangledCiApprovePipeline)
 			r.Post("/"+org_tangled.CiRetryPipelineNSID, x.handleOrgTangledCiRetryPipeline)
+			r.Post("/"+org_tangled.CiDeclareRepoNSID, x.handleOrgTangledCiDeclareRepo)
 			r.Post("/"+org_tangled.TempSpindleQuotaSetNSID, x.SetLimit)
 			r.Post("/"+org_tangled.TempSpindleQuotaUnsetNSID, x.UnsetLimit)
 			r.Get("/"+org_tangled.TempSpindleQuotaGetNSID, x.GetLimit)

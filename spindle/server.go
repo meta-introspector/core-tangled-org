@@ -983,6 +983,7 @@ func (s *Spindle) XrpcRouter() http.Handler {
 		Knots:          s.knots,
 		Events:         s,
 		Repos:          s,
+		Declarer:       s,
 	}
 
 	return x.Router()

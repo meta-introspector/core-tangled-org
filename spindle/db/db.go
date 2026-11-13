@@ -1398,6 +1398,18 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 	}); err != nil {
 		return err
 	}
+	if err := orm.RunMigration(conn, logger, "declared-repos", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`
+			-- private repos have no declaration on the owner's pds, the owner declares them to us
+			create table if not exists declared_repos (
+				repo_did text primary key,
+				owner    text not null
+			);
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 

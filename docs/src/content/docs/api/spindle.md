@@ -21,6 +21,19 @@ Errors:
 - `PipelineNotFound`: Pipeline not found
 - `PipelineNotBlocked`: Pipeline has no workflow waiting for approval
 
+## org.tangled.ci.declareRepo
+
+`POST`. Register a private repo with its spindle to enable CI. Service auth from the repo owner.
+
+Input:
+
+- `repo` (string, did, required)
+
+Errors:
+
+- `RepoNotFound`: No such repo, this spindle can't read it, or caller isn't the owner
+- `OtherSpindle`: The manifest names another spindle
+
 ## org.tangled.ci.getWorkflowDefinition
 
 `GET`.
