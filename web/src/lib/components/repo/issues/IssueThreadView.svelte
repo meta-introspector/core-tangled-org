@@ -61,6 +61,7 @@
 	import Card from "#lib/components/ui/Card.svelte";
 	import { setMentionPeople, type MentionPerson } from "#lib/components/ui/mentionPeople.ts";
 	import type { MarkupContext } from "#lib/markup/paths.ts";
+	import { mockTicketEvents } from "#lib/components/repo/issues/mockTicketEvents.ts";
 
 	interface Props {
 		issue: IssueData;
@@ -121,6 +122,18 @@
 	const hasLabels = $derived(
 		labels.definitions.some((definition) => labels.applied[definition.uri]?.length)
 	);
+
+	const events = $derived(
+		mockTicketEvents(
+			issue,
+			comments,
+			labels.definitions
+				.filter((definition) => labels.applied[definition.uri]?.length)
+				.map((definition) => definition.value.name),
+			props.repo
+		)
+	);
+	const timelineEmpty = $derived(!events.length && !comments.inputs.length);
 
 	const updateIssue = async ({
 		title,
@@ -304,12 +317,13 @@
 
 		<CommentSection
 			bind:comments
+			{events}
 			subjectUri={issue.uri}
 			subjectCid={issue.cid}
 			bobbinUrl={props.bobbinUrl}
 			markup={props.markup}
 			knot={props.repo.knot ? knot : undefined}
-			class="mt-md"
+			class={timelineEmpty || comments.cursor ? "mt-md" : undefined}
 		/>
 	</div>
 	<aside

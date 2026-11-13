@@ -15,9 +15,11 @@
 		type ThreadInput
 	} from "#lib/components/comment/comments.ts";
 	import type { MarkupContext } from "#lib/markup/paths.ts";
+	import type { TicketEvent } from "#lib/components/repo/tickets/ticketEvents.ts";
 
 	interface Props {
 		comments: CommentPage;
+		events?: TicketEvent[];
 		subjectUri: string;
 		subjectCid?: string;
 		markup: MarkupContext;
@@ -28,6 +30,7 @@
 
 	let {
 		comments = $bindable(),
+		events,
 		subjectUri,
 		subjectCid,
 		markup,
@@ -59,6 +62,7 @@
 	/>
 	<CommentList
 		{threads}
+		{events}
 		{subjectUri}
 		{subjectCid}
 		{markup}
