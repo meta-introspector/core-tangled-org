@@ -205,8 +205,9 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 	}
 
 	var id http.HandlerFunc
+	var signer *serviceauth.Signer
 	if cfg.Role != config.RoleExecutor && cfg.Server.KeyPath != "" {
-		id, err = identity.Load(cfg.Server.Hostname, cfg.Server.KeyPath)
+		id, signer, err = identity.Load(cfg.Server.Hostname, cfg.Server.KeyPath)
 		if err != nil {
 			return nil, fmt.Errorf("failed to load spindle identity: %w", err)
 		}
@@ -348,7 +349,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 
 	spindle.res = idresolver.DefaultResolver(cfg.Server.PlcUrl)
 	guarded := knotclient.HTTPClient(cfg.Server.Dev)
-	spindle.knots = knotclient.New(idresolver.DocumentDirectory(cfg.Server.PlcUrl), guarded, cfg.Server.Dev)
+	spindle.knots = knotclient.New(idresolver.DocumentDirectory(cfg.Server.PlcUrl), guarded, cfg.Server.Dev).SignedBy(signer)
 	spindle.scheduler = newPipelineScheduler(spindle)
 
 	err = e.AddSpindle(rbacDomain)

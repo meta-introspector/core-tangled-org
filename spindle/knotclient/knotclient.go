@@ -34,6 +34,8 @@ const (
 	// per-repo cooldown before KnotOfFresh purges the cache again
 	refreshCooldown = time.Minute
 	refreshTracked  = 10_000
+
+	uploadPackNSID = syntax.NSID("org.tangled.git.uploadPack")
 )
 
 var (
@@ -72,6 +74,7 @@ type Client struct {
 	http      *http.Client
 	dev       bool
 	refreshed *expirable.LRU[syntax.DID, struct{}]
+	signer    *serviceauth.Signer
 }
 
 // a did doc can point at any host, internal ones included, so refuse special addresses unless dev
@@ -87,6 +90,14 @@ func HTTPClient(dev bool) *http.Client {
 	return &http.Client{
 		Timeout:   timeout,
 		Transport: &http.Transport{DialContext: Dialer(dev).DialContext, TLSHandshakeTimeout: tlsTimeout},
+		// go keeps Authorization on same host redirects, even https to http
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			req.Header.Del("Authorization")
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			return nil
+		},
 	}
 }
 
@@ -101,6 +112,12 @@ func (c *Client) KnotOfFresh(ctx context.Context, repo syntax.DID) (Knot, error)
 		c.dir.Purge(ctx, repo.AtIdentifier())
 	}
 	return c.KnotOf(ctx, repo)
+}
+
+// without a signer private repos can't be read
+func (c *Client) SignedBy(signer *serviceauth.Signer) *Client {
+	c.signer = signer
+	return c
 }
 
 func (c *Client) KnotOf(ctx context.Context, repo syntax.DID) (Knot, error) {
@@ -131,7 +148,7 @@ func (c *Client) GetRecord(ctx context.Context, k Knot, repo syntax.DID, collect
 }
 
 func (c *Client) GetRecordAt(ctx context.Context, k Knot, repo syntax.DID, collection syntax.NSID, rkey, cid string, out any) error {
-	return getRecord(ctx, c.toKnot, c.base(k), repo, collection, rkey, cid, out)
+	return getRecord(ctx, c.toKnot(repo, "com.atproto.repo.getRecord"), c.base(k), repo, collection, rkey, cid, out)
 }
 
 // unsigned on purpose, a knot token never goes to a pds
@@ -170,7 +187,7 @@ func (c *Client) RepoDeleted(ctx context.Context, k Knot, repo syntax.DID) (bool
 		Active bool   `json:"active"`
 		Status string `json:"status"`
 	}
-	if err := c.get(ctx, k, "com.atproto.sync.getRepoStatus", q, &res); err != nil {
+	if err := c.get(ctx, k, repo, "com.atproto.sync.getRepoStatus", q, &res); err != nil {
 		return false, err
 	}
 	return !res.Active && res.Status == "deleted", nil
@@ -196,7 +213,7 @@ func (c *Client) ListRecordKeys(ctx context.Context, k Knot, repo syntax.DID, co
 			} `json:"records"`
 			Cursor string `json:"cursor"`
 		}
-		if err := c.get(ctx, k, "com.atproto.repo.listRecords", q, &res); err != nil {
+		if err := c.get(ctx, k, repo, "com.atproto.repo.listRecords", q, &res); err != nil {
 			return nil, err
 		}
 		for _, rec := range res.Records {
@@ -262,7 +279,7 @@ func (c *Client) ListRecordVersions(ctx context.Context, k Knot, repo syntax.DID
 			q.Set("cursor", cursor)
 		}
 		var out org_tangled.RepoListRecordVersions_Output
-		if err := c.get(ctx, k, org_tangled.RepoListRecordVersionsNSID, q, &out); err != nil {
+		if err := c.get(ctx, k, repo, org_tangled.RepoListRecordVersionsNSID, q, &out); err != nil {
 			return nil, err
 		}
 		for _, v := range out.Versions {
@@ -288,12 +305,21 @@ func (c *Client) ListRecordVersions(ctx context.Context, k Knot, repo syntax.DID
 
 // git reads go over smart http to the clone url, not xrpc
 func (c *Client) Git(k Knot, repo syntax.DID) *gitclient.Client {
-	return gitclient.New(doerFunc(c.toKnot), c.CloneURL(k, repo), maxResponseBody)
+	return gitclient.New(c.toKnot(repo, uploadPackNSID), c.CloneURL(k, repo), maxResponseBody)
 }
 
-// every request to a knot goes out here, xrpc and git alike
-func (c *Client) toKnot(req *http.Request) (*http.Response, error) {
-	return c.http.Do(req)
+// aud is the repo did, not the knot's, which a foster knot can check too
+func (c *Client) toKnot(repo syntax.DID, lxm syntax.NSID) doerFunc {
+	return func(req *http.Request) (*http.Response, error) {
+		if c.signer != nil {
+			token, err := c.signer.Sign(repo, lxm)
+			if err != nil {
+				return nil, fmt.Errorf("signing %s for %s: %w", lxm, repo, err)
+			}
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		return c.http.Do(req)
+	}
 }
 
 type doerFunc func(*http.Request) (*http.Response, error)
@@ -322,8 +348,8 @@ func hostScheme(dev bool, host string) string {
 	return "https"
 }
 
-func (c *Client) get(ctx context.Context, k Knot, method string, q url.Values, out any) error {
-	return getJSON(ctx, c.toKnot, c.base(k), method, q, out)
+func (c *Client) get(ctx context.Context, k Knot, repo syntax.DID, method string, q url.Values, out any) error {
+	return getJSON(ctx, c.toKnot(repo, syntax.NSID(method)), c.base(k), method, q, out)
 }
 
 func getJSON(ctx context.Context, send doerFunc, base, method string, q url.Values, out any) error {

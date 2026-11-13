@@ -16,7 +16,7 @@ const testHostname = "spindle.example.com"
 
 func TestServedDocument(t *testing.T) {
 	path, key := pemkeytest.WriteP256(t)
-	serve, err := Load(testHostname, path)
+	serve, _, err := Load(testHostname, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestServedDocument(t *testing.T) {
 
 func TestLoadFailsWithHowToMakeAKey(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "nope.pem")
-	_, err := Load(testHostname, missing)
+	_, _, err := Load(testHostname, missing)
 	if err == nil || !strings.Contains(err.Error(), "openssl ecparam -name prime256v1") {
 		t.Fatalf("err = %v, want a hint with the openssl command", err)
 	}

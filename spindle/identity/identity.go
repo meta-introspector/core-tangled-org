@@ -25,18 +25,18 @@ type document struct {
 }
 
 // spindle never mints a key, a missing file fails startup
-func Load(hostname, keyPath string) (http.HandlerFunc, error) {
+func Load(hostname, keyPath string) (http.HandlerFunc, *serviceauth.Signer, error) {
 	key, err := pemkey.Load(keyPath, "spindle signing key")
 	if err != nil {
-		return nil, fmt.Errorf("%w (make one with: openssl ecparam -name prime256v1 -genkey -noout -out %s)", err, keyPath)
+		return nil, nil, fmt.Errorf("%w (make one with: openssl ecparam -name prime256v1 -genkey -noout -out %s)", err, keyPath)
 	}
 	private, err := atcrypto.ParsePrivateBytesP256(key.D.FillBytes(make([]byte, 32)))
 	if err != nil {
-		return nil, fmt.Errorf("spindle signing key %s: %w", keyPath, err)
+		return nil, nil, fmt.Errorf("spindle signing key %s: %w", keyPath, err)
 	}
 	signer, err := serviceauth.NewSigner(serviceauth.DidWeb(hostname), private.Multibase())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	doc := signer.DIDDocument()
@@ -53,10 +53,10 @@ func Load(hostname, keyPath string) (http.HandlerFunc, error) {
 		DIDDocument: doc,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("encoding did document: %w", err)
+		return nil, nil, fmt.Errorf("encoding did document: %w", err)
 	}
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/did+json")
 		_, _ = w.Write(body)
-	}, nil
+	}, signer, nil
 }

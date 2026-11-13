@@ -23,7 +23,7 @@ import (
 func TestRouterServesADocumentDIDWebResolves(t *testing.T) {
 	keyPath, key := pemkeytest.WriteP256(t)
 	const hostname = "spindle.example.com"
-	id, err := identity.Load(hostname, keyPath)
+	id, _, err := identity.Load(hostname, keyPath)
 	if err != nil {
 		t.Fatal(err)
 	}
