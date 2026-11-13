@@ -65,6 +65,12 @@ const _mainSchema = /*#__PURE__*/ v.record(
       ),
     ),
     /**
+     * Absent means public. Private repos must set private. Setting public publishes the repo and cannot be undone.
+     */
+    visibility: /*#__PURE__*/ v.optional(
+      /*#__PURE__*/ v.string<"private" | "public" | (string & {})>(),
+    ),
+    /**
      * Any URI related to the repo
      */
     website: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.genericUriString()),

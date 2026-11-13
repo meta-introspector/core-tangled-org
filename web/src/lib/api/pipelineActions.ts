@@ -1,7 +1,9 @@
 import { ok } from "@atcute/client";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { spindleXrpc, type SpindleTarget } from "#lib/api/spindlewrite.ts";
+import type { Did } from "#lib/api/syntax.ts";
 import { mainSchema as approvePipelineSchema } from "#lib/api/lexicons/types/org/tangled/ci/approvePipeline.ts";
+import { mainSchema as declareRepoSchema } from "#lib/api/lexicons/types/org/tangled/ci/declareRepo.ts";
 import { mainSchema as retryPipelineSchema } from "#lib/api/lexicons/types/org/tangled/ci/retryPipeline.ts";
 import { mainSchema as notifyEventSchema } from "#lib/api/lexicons/types/org/tangled/event/notifyEvent.ts";
 
@@ -63,4 +65,17 @@ export const triggerManualPipeline = async (
 	const pipeline = out.ci?.pipelines?.[0];
 	if (!pipeline) throw new Error("The spindle accepted the run but returned no pipeline");
 	return pipeline;
+};
+
+// no knot on purpose, a knot switches the call to a repo token
+export const declareRepo = async (
+	agent: OAuthUserAgent,
+	spindle: URL,
+	repoDid: Did
+): Promise<void> => {
+	await ok(
+		(await spindleXrpc(agent, spindle, { repoDid })).call(declareRepoSchema, {
+			input: { repo: repoDid }
+		})
+	);
 };

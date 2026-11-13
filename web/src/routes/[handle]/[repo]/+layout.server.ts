@@ -66,6 +66,7 @@ export const load: LayoutServerLoad = async (event) => {
 			knot,
 			spindle: tryHostForKnot(record.spindle),
 			spindleNamed: record.spindle,
+			private: record.visibility === "private",
 			description: record.description,
 			createdAt: record.createdAt,
 			website: record.website,

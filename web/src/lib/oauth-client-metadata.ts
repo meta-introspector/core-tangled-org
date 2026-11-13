@@ -48,6 +48,7 @@ const scopes = [
 	"rpc:org.tangled.webhook.updateWebhook?aud=*",
 	"rpc:org.tangled.ci.approvePipeline?aud=*",
 	"rpc:org.tangled.ci.cancelPipeline?aud=*",
+	"rpc:org.tangled.ci.declareRepo?aud=*",
 	"rpc:org.tangled.ci.retryPipeline?aud=*",
 	"rpc:org.tangled.event.notifyEvent?aud=*",
 	"rpc:farm.tranquil.delegation.authorize?aud=*",

@@ -14,7 +14,7 @@ vi.mock("#lib/api/knot.ts", () => ({
 	knotCapabilities: async () => null
 }));
 
-const { approvePipeline, retryPipeline } = await import("#lib/api/pipelineActions.ts");
+const { approvePipeline, declareRepo, retryPipeline } = await import("#lib/api/pipelineActions.ts");
 const agent = { sub: "did:plc:nel" } as unknown as OAuthUserAgent;
 const target = { repoDid: didOf("did:plc:repoproof") };
 const spindle = new URL("https://spindle.test");
@@ -68,5 +68,15 @@ describe("pipeline actions", () => {
 			repo: target.repoDid,
 			pipeline: "3mpipeline"
 		});
+	});
+
+	it("declares a repo to its spindle with the owner's own token", async () => {
+		const fetch = answer(200);
+
+		await declareRepo(agent, spindle, target.repoDid);
+		const [url, init] = fetch.mock.calls[0];
+		expect(String(url)).toBe("https://spindle.test/xrpc/org.tangled.ci.declareRepo");
+		expect(new Headers(init?.headers).get("authorization")).toBe("Bearer token");
+		expect(JSON.parse(String(init?.body))).toEqual({ repo: target.repoDid });
 	});
 });

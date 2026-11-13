@@ -31,6 +31,11 @@ const _mainSchema = /*#__PURE__*/ v.procedure("org.tangled.repo.createRepo", {
        */
       name: /*#__PURE__*/ v.recordKeyString(),
       /**
+       * Only the owner and collaborators can see a private repository. It can't be changed after creation.
+       * @default false
+       */
+      private: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.boolean(), false),
+      /**
        * A source to clone from, populate this when forking or importing a repository.
        */
       get source() {

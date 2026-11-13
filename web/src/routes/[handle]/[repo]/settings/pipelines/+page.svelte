@@ -5,7 +5,9 @@
 	import { serviceUrlFor } from "#lib/api/_request.ts";
 	import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
 	import { editSavedServices, getPreferences } from "#lib/api/preferences.ts";
+	import { declareRepo } from "#lib/api/pipelineActions.ts";
 	import { editManifest } from "#lib/api/repoSettings.ts";
+	import { didOf } from "#lib/api/syntax.ts";
 	import { serviceDidForHost } from "#lib/auth/agent.ts";
 	import { spindleTargetOf } from "#lib/api/spindlewrite.ts";
 	import { listSecrets, removeSecret, type Secret } from "#lib/api/secrets.ts";
@@ -69,6 +71,13 @@
 		confirming = false;
 	};
 
+	// save is disabled once the picker is clean, a failed declare needs its own retry
+	const declare = createAction(async () => {
+		const agent = await agentActingAs(auth.agent, data.actAs);
+		if (!agent || !repo.spindle || !repo.repoDid) return;
+		await declareRepo(agent, new URL(serviceUrlFor(repo.spindle)), didOf(repo.repoDid));
+	});
+
 	const save = createAction(async () => {
 		const agent = await agentActingAs(auth.agent, data.actAs);
 		if (!agent) return;
@@ -88,6 +97,7 @@
 		});
 		await refreshAll();
 		reset();
+		if (repo.private) await declare.run();
 	});
 
 	const official = $derived(data.publicConfig.primarySpindleHostname);
@@ -139,7 +149,7 @@
 		{/snippet}
 	</SettingsHeader>
 
-	<ErrorAlert label={save.error ?? drop.error ?? secrets.error} />
+	<ErrorAlert label={save.error ?? declare.error ?? drop.error ?? secrets.error} />
 
 	<SettingsBlock
 		title="Spindle"
@@ -171,6 +181,11 @@
 					<span class="typography-monospace-regular font-normal text-foreground-default">
 						{current || "No spindle"}
 					</span>
+				{/if}
+				{#if owner && declare.error}
+					<Button loading={declare.loading} onclick={() => declare.run()}>
+						Try again
+					</Button>
 				{/if}
 			</SettingsRow>
 		</SettingsList>
