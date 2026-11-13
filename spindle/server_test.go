@@ -216,7 +216,7 @@ func TestExecutorShutdownDrainsBeforeDisconnecting(t *testing.T) {
 	}
 }
 
-func TestExecutorListenerFailureDrainsBeforeDisconnecting(t *testing.T) {
+func TestExecutorListenerFailureStopsBeforeConnecting(t *testing.T) {
 	exec := &drainTestExecutor{
 		connected:    make(chan struct{}),
 		connectCtx:   make(chan context.Context, 1),
@@ -226,7 +226,6 @@ func TestExecutorListenerFailureDrainsBeforeDisconnecting(t *testing.T) {
 	}
 	cfg := &config.Config{Role: config.RoleExecutor}
 	cfg.Server.ListenAddr = "127.0.0.1:-1"
-	cfg.Mill.DrainTimeout = 2 * time.Second
 	s := &Spindle{
 		cfg:     cfg,
 		exec:    exec,
@@ -238,30 +237,15 @@ func TestExecutorListenerFailureDrainsBeforeDisconnecting(t *testing.T) {
 	go func() {
 		done <- s.Start(context.Background())
 	}()
-	<-exec.connected
-	connectCtx := <-exec.connectCtx
-	select {
-	case <-exec.drainStarted:
-	case <-time.After(2 * time.Second):
-		t.Fatal("listener failure did not start executor drain")
-	}
-	if err := connectCtx.Err(); err != nil {
-		t.Fatalf("Connect context canceled during drain: %v", err)
-	}
-	select {
-	case <-exec.disconnected:
-		t.Fatal("executor disconnected before drain completed")
-	default:
-	}
-
-	exec.releaseDrain <- struct{}{}
 	select {
 	case err := <-done:
 		if err == nil {
 			t.Fatal("Start discarded the listener error")
 		}
+	case <-exec.connected:
+		t.Fatal("the executor connected before Start gave up on its listener")
 	case <-time.After(2 * time.Second):
-		t.Fatal("Start did not return after listener failure cleanup")
+		t.Fatal("Start did not return after the listener failed")
 	}
 }
 

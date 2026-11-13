@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -420,6 +421,15 @@ func (s *Spindle) Start(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("starting metrics listener: %w", err)
 	}
+
+	// knots fetch our did doc to check our tokens, so listen first.
+	// early connections wait in the backlog until Serve
+	ln, err := net.Listen("tcp", s.cfg.Server.ListenAddr)
+	if err != nil {
+		return fmt.Errorf("listening on %s: %w", s.cfg.Server.ListenAddr, err)
+	}
+	defer ln.Close()
+
 	if s.scheduler != nil {
 		s.scheduler.Start(runCtx)
 	}
@@ -511,7 +521,7 @@ func (s *Spindle) Start(ctx context.Context) error {
 	serverErr := make(chan error, 1)
 	go func() {
 		s.l.Info("starting spindle server", "address", s.cfg.Server.ListenAddr)
-		serverErr <- server.ListenAndServe()
+		serverErr <- server.Serve(ln)
 	}()
 
 	var listenErr error
