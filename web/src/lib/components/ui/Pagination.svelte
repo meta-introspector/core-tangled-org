@@ -132,19 +132,22 @@
 	aria-busy={disabled || undefined}
 	class={style.nav({ class: className })}
 >
+	{#snippet previousLabel()}
+		<span class={style.label()}>Previous</span>
+	{/snippet}
+	{#snippet nextLabel()}
+		<span class={style.label()}>Next</span>
+	{/snippet}
+
 	<Button
 		variant="ghost"
-		square={!labels}
 		icon={ChevronLeft}
 		aria-disabled={spent(current > 1)}
 		data-testid="previousPage"
 		aria-label="Previous page"
 		onclick={() => goTo(current - 1)}
-	>
-		{#if labels}
-			<span class={style.label()}>Previous</span>
-		{/if}
-	</Button>
+		children={labels ? previousLabel : undefined}
+	/>
 
 	<span class={style.compact()}>{current} / {count}</span>
 	<div class={style.track()} style="--slot: max(2.25rem, calc({digits} * 1ch + 0.75rem))">
@@ -185,18 +188,14 @@
 
 	<Button
 		variant="ghost"
-		square={!labels}
 		icon={ChevronRight}
 		iconSide="right"
 		aria-disabled={spent(current < count)}
 		data-testid="nextPage"
 		aria-label="Next page"
 		onclick={() => goTo(current + 1)}
-	>
-		{#if labels}
-			<span class={style.label()}>Next</span>
-		{/if}
-	</Button>
+		children={labels ? nextLabel : undefined}
+	/>
 
 	<span role="status" class="sr-only">{spoken}</span>
 </nav>
