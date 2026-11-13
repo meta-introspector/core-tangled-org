@@ -78,6 +78,11 @@ export type WebConfig = {
 	ssrDiffMaxBytes: number;
 	/** see UPSTREAM_TIMEOUT_MS */
 	upstreamTimeoutMs: number;
+	/** see SSR_MAX_IN_FLIGHT and its siblings */
+	ssrMaxInFlight: number;
+	ssrHeavyMaxInFlight: number;
+	ssrQueueMax: number;
+	ssrQueueWaitMs: number;
 	lookupCacheTtlMs: number;
 	hydrantSubscribeUrl: string;
 	migratorUrl: string;
@@ -169,6 +174,14 @@ type WebConfigEnv = {
 	SSR_DIFF_MAX_BYTES?: string;
 	/** how long a server side GET waits for an upstream's headers. "0" turns it off */
 	UPSTREAM_TIMEOUT_MS?: string;
+	/** how many page and data requests one server runs at once, the rest wait or get a 503. unset or "0" lets all in */
+	SSR_MAX_IN_FLIGHT?: string;
+	/** a smaller budget for tree, blob, raw, commit, history and compare paths. unset or "0" puts them under SSR_MAX_IN_FLIGHT */
+	SSR_HEAVY_MAX_IN_FLIGHT?: string;
+	/** how many requests may wait for a slot in each budget */
+	SSR_QUEUE_MAX?: string;
+	/** how long a request waits for a slot before its 503 */
+	SSR_QUEUE_WAIT_MS?: string;
 	/** how long a server keeps handle and repo name lookups for every request. "0" turns it off */
 	LOOKUP_CACHE_TTL_MS?: string;
 	/** the hydrant jetstream whose identity and repo events drop those lookups early */
@@ -200,6 +213,10 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	turnstileSiteKey: values.TURNSTILE_SITE_KEY?.trim() ?? "",
 	ssrDiffMaxBytes: limit(values.SSR_DIFF_MAX_BYTES, 5 * 1024 * 1024),
 	upstreamTimeoutMs: limit(values.UPSTREAM_TIMEOUT_MS, 15_000),
+	ssrMaxInFlight: limit(values.SSR_MAX_IN_FLIGHT, 0),
+	ssrHeavyMaxInFlight: limit(values.SSR_HEAVY_MAX_IN_FLIGHT, 0),
+	ssrQueueMax: limit(values.SSR_QUEUE_MAX, 64),
+	ssrQueueWaitMs: limit(values.SSR_QUEUE_WAIT_MS, 1_000),
 	lookupCacheTtlMs: limit(values.LOOKUP_CACHE_TTL_MS, 60_000),
 	hydrantSubscribeUrl: cleanUrl(
 		values.HYDRANT_SUBSCRIBE_URL,

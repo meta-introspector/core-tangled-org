@@ -5,6 +5,7 @@ import { Agent, Client, Pool, setGlobalDispatcher } from "undici";
 import { ClientResponseError, createBobbinClient } from "#lib/api/client.ts";
 import { errorMessage, httpStatusFor } from "#lib/api/load.ts";
 import { resolveRepoByRepoDid } from "#lib/api/repo.ts";
+import { admit } from "#lib/server/admission.ts";
 import { signAvatarSrcs } from "#lib/server/avatar.ts";
 import { getConfig, type WebConfig } from "#lib/server/config.ts";
 import { startLookups } from "#lib/server/lookupEvents.ts";
@@ -250,7 +251,7 @@ export const handle: Handle = async (input) => {
 	requestStarted();
 	let status = 500;
 	try {
-		const response = await serve(input);
+		const response = await admit(input.event, getConfig(), () => serve(input));
 		status = response.status;
 		return response;
 	} catch (error) {

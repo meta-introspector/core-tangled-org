@@ -12,7 +12,11 @@ const config = vi.hoisted(() => ({
 	bobbinUrl: "https://bobbin.test",
 	avatarUrl: "https://avatar.test",
 	camoUrl: "https://camo.test",
-	upstreamTimeoutMs: 15_000
+	upstreamTimeoutMs: 15_000,
+	ssrMaxInFlight: 0,
+	ssrHeavyMaxInFlight: 0,
+	ssrQueueMax: 0,
+	ssrQueueWaitMs: 0
 }));
 vi.mock("#lib/server/config.ts", () => ({ getConfig: () => config }));
 const repos = vi.hoisted(() => ({ resolveRepoByRepoDid: vi.fn() }));
@@ -269,6 +273,127 @@ describe("handle: metrics", () => {
 		resolve.mockRejectedValue(new Error("boom"));
 		await expect(res).rejects.toThrow("boom");
 		expect(total("svfe.http.requests", labels)).toBe(before + 1);
+	});
+});
+
+describe("handle: admission", () => {
+	afterEach(() => {
+		config.ssrMaxInFlight = 0;
+		config.ssrHeavyMaxInFlight = 0;
+	});
+
+	// the slot goes back when the body is read, as bun reads it
+	const status = async (res: Response | Promise<Response>) => {
+		const out = await res;
+		await out.text();
+		return out.status;
+	};
+
+	// a page whose load hasn't answered yet, holding its slot
+	const held = async (path: string, routeId: string) => {
+		const { res, resolve } = run(path, undefined, routeId);
+		let answer = () => {};
+		resolve.mockImplementation(
+			() =>
+				new Promise<Response>((done) => {
+					answer = () => done(new Response("page"));
+				})
+		);
+		await vi.waitFor(() => expect(resolve).toHaveBeenCalled());
+		return { res, answer: () => answer() };
+	};
+
+	it("lets every request in when no limit is set", async () => {
+		const first = await held("/alice/core", "/[handle]/[repo]");
+		const { res, resolve } = run("/alice/core/issues", undefined, "/[handle]/[repo]/issues");
+		expect(await status(res)).toBe(200);
+		expect(resolve).toHaveBeenCalled();
+		first.answer();
+		await status(first.res);
+	});
+
+	it("turns away a page past the limit with a 429 and serves the next once a slot frees", async () => {
+		config.ssrMaxInFlight = 1;
+		const before = total("svfe.http.shed", { gate: "page" });
+		const first = await held("/alice/core", "/[handle]/[repo]");
+
+		const shed = run("/alice/core/issues", undefined, "/[handle]/[repo]/issues");
+		const out = await shed.res;
+		expect([out.status, out.headers.get("retry-after")]).toEqual([429, "2"]);
+		expect(shed.resolve).not.toHaveBeenCalled();
+		expect(total("svfe.http.shed", { gate: "page" })).toBe(before + 1);
+
+		first.answer();
+		await status(first.res);
+		const next = run("/alice/core/issues", undefined, "/[handle]/[repo]/issues");
+		const served = await next.res;
+		expect([served.status, await served.text()]).toEqual([200, "page"]);
+	});
+
+	it("keeps the slot until the page's body is done", async () => {
+		config.ssrMaxInFlight = 1;
+		let finish: () => void = () => {};
+		const body = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(new TextEncoder().encode("head"));
+				finish = () => controller.close();
+			}
+		});
+		const { res, resolve } = run("/alice/core", undefined, "/[handle]/[repo]");
+		resolve.mockResolvedValue(new Response(body));
+		const streaming = (await res).text();
+
+		expect(
+			await status(run("/alice/core/pulls", undefined, "/[handle]/[repo]/pulls").res)
+		).toBe(429);
+		finish();
+		await expect(streaming).resolves.toBe("head");
+		expect(
+			await status(run("/alice/core/pulls", undefined, "/[handle]/[repo]/pulls").res)
+		).toBe(200);
+	});
+
+	it("gives heavy paths their own budget so pages still get in", async () => {
+		config.ssrMaxInFlight = 4;
+		config.ssrHeavyMaxInFlight = 1;
+		const tree = "/[handle]/[repo]/tree/[ref]/[...path]";
+		const first = await held(
+			"/alice/core/tree/0123456789abcdef0123456789abcdef01234567/src",
+			tree
+		);
+
+		const heavy = run(
+			"/alice/core/blob/main/README.md",
+			undefined,
+			"/[handle]/[repo]/blob/[ref]/[...path]"
+		);
+		expect(await status(heavy.res)).toBe(429);
+		expect(await status(run("/alice/core", undefined, "/[handle]/[repo]").res)).toBe(200);
+
+		first.answer();
+		await status(first.res);
+	});
+
+	it.each([
+		["the probe", "/oauth-client-metadata.json", "/oauth-client-metadata.json"],
+		["git", "/alice/core/info/refs", "/[handle]/[repo]/info/refs"],
+		["an unmatched path", "/nowhere/at/all", null]
+	])("never turns away %s", async (_, path, routeId) => {
+		config.ssrMaxInFlight = 1;
+		const first = await held("/alice/core", "/[handle]/[repo]");
+		const { res, resolve } = run(path, undefined, routeId);
+		expect(await status(res)).toBe(200);
+		expect(resolve).toHaveBeenCalled();
+		first.answer();
+		await status(first.res);
+	});
+
+	it("frees the slot when the page throws", async () => {
+		config.ssrMaxInFlight = 1;
+		const { res, resolve } = run("/boom", undefined, "/boom");
+		resolve.mockRejectedValue(new Error("boom"));
+		await expect(res).rejects.toThrow("boom");
+		expect(await status(run("/alice/core", undefined, "/[handle]/[repo]").res)).toBe(200);
 	});
 });
 

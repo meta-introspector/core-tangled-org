@@ -44,3 +44,30 @@ describe("resolveConfig metrics export", () => {
 		});
 	});
 });
+
+describe("resolveConfig admission", () => {
+	it("lets every request in when nothing is set", () => {
+		expect(resolveConfig({})).toMatchObject({
+			ssrMaxInFlight: 0,
+			ssrHeavyMaxInFlight: 0,
+			ssrQueueMax: 64,
+			ssrQueueWaitMs: 1_000
+		});
+	});
+
+	it("reads the budgets and the wait", () => {
+		expect(
+			resolveConfig({
+				SSR_MAX_IN_FLIGHT: "96",
+				SSR_HEAVY_MAX_IN_FLIGHT: "32",
+				SSR_QUEUE_MAX: "0",
+				SSR_QUEUE_WAIT_MS: "250"
+			})
+		).toMatchObject({
+			ssrMaxInFlight: 96,
+			ssrHeavyMaxInFlight: 32,
+			ssrQueueMax: 0,
+			ssrQueueWaitMs: 250
+		});
+	});
+});
