@@ -38,6 +38,7 @@
 		diffRows,
 		rowLine,
 		rowSide,
+		type DiffLineMatch,
 		type DiffMatch,
 		type DiffRow
 	} from "#lib/components/lines/diff.ts";
@@ -559,6 +560,20 @@
 				);
 	};
 
+	const pathElement = (key: string, path: string): HTMLElement | null => {
+		const header = headers.get(key)?.div;
+		if (!header) return null;
+		for (const element of header.querySelectorAll<HTMLElement>("[data-path]")) {
+			if (element.dataset.path === path) return element;
+		}
+		return null;
+	};
+
+	const matchElement = (match: DiffMatch): HTMLElement | null =>
+		match.kind === "path"
+			? pathElement(match.id, match.path)
+			: rowElement(match.id, rowsOf(match.id)?.[match.row], match.side);
+
 	const matchesById = $derived.by(() => {
 		const grouped: Record<string, { match: DiffMatch; index: number }[]> = {};
 		matches.forEach((match, index) => (grouped[match.id] ??= []).push({ match, index }));
@@ -575,11 +590,9 @@
 		const ranges: Range[] = [];
 		let active: Range | null = null;
 		for (const item of instance.getRenderedItems()) {
-			const rows = rowsOf(item.id);
-			if (!rows) continue;
 			for (const { match, index } of matchesById[item.id] ?? []) {
-				const row = rowElement(item.id, rows[match.row], match.side);
-				const range = row && textRange(row, match.start, match.end);
+				const element = matchElement(match);
+				const range = element && textRange(element, match.start, match.end);
 				if (!range) continue;
 				ranges.push(range);
 				if (index === current) active = range;
@@ -604,7 +617,7 @@
 		return box.top >= bounds.top && box.bottom <= bounds.bottom;
 	};
 
-	const matchTop = (match: DiffMatch): number | undefined => {
+	const matchTop = (match: DiffLineMatch): number | undefined => {
 		const top = view?.getTopForItem(match.id);
 		const rendered = view?.getRenderedItems().find((item) => item.id === match.id);
 		if (top == null || rendered?.type !== "diff" || !scroller) return undefined;
@@ -619,8 +632,12 @@
 	const nextFrame = () => new Promise((done) => requestAnimationFrame(done));
 
 	const revealMatch = async (match: DiffMatch) => {
+		if (match.kind === "path") {
+			if (!onScreen(matchElement(match))) scrollToFile(match.id);
+			return;
+		}
 		for (let attempt = 0; attempt < 4; attempt++) {
-			if (onScreen(rowElement(match.id, rowsOf(match.id)?.[match.row], match.side))) return;
+			if (onScreen(matchElement(match))) return;
 			const top = matchTop(match);
 			if (top !== undefined) {
 				scrollToOffset(top);

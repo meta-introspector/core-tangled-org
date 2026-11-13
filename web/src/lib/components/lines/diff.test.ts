@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { parseDiffFromFile, parsePatchFiles } from "@pierre/diffs";
-import { diffRows, findDiffMatches, rowLine, rowSide } from "#lib/components/lines/diff.ts";
+import {
+	diffRows,
+	findDiffMatches,
+	findPathMatches,
+	rowLine,
+	rowSide
+} from "#lib/components/lines/diff.ts";
 
 const patch = `diff --git a/a.ts b/a.ts
 --- a/a.ts
@@ -70,9 +76,16 @@ describe("diff rows", () => {
 describe("diff search", () => {
 	it("finds matches on the side each row belongs to", () => {
 		expect(findDiffMatches("a", rows, "three", 100)).toEqual([
-			{ id: "a", row: 1, line: 3, side: "deletions", start: 0, end: 5 },
-			{ id: "a", row: 2, line: 3, side: "additions", start: 0, end: 5 },
-			{ id: "a", row: 3, line: 4, side: "additions", start: 0, end: 5 }
+			{ kind: "line", id: "a", row: 1, line: 3, side: "deletions", start: 0, end: 5 },
+			{ kind: "line", id: "a", row: 2, line: 3, side: "additions", start: 0, end: 5 },
+			{ kind: "line", id: "a", row: 3, line: 4, side: "additions", start: 0, end: 5 }
+		]);
+	});
+
+	it("finds matches in each of a file's paths", () => {
+		expect(findPathMatches("a", ["src/lib.rs", "crates/lib.rs"], "lib.rs", 100)).toEqual([
+			{ kind: "path", id: "a", path: "src/lib.rs", start: 4, end: 10 },
+			{ kind: "path", id: "a", path: "crates/lib.rs", start: 7, end: 13 }
 		]);
 	});
 });

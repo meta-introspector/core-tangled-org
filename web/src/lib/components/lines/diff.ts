@@ -8,7 +8,8 @@ export interface DiffRow {
 	gap: boolean;
 }
 
-export interface DiffMatch {
+export interface DiffLineMatch {
+	kind: "line";
 	id: string;
 	row: number;
 	line: number;
@@ -16,6 +17,16 @@ export interface DiffMatch {
 	start: number;
 	end: number;
 }
+
+export interface DiffPathMatch {
+	kind: "path";
+	id: string;
+	path: string;
+	start: number;
+	end: number;
+}
+
+export type DiffMatch = DiffLineMatch | DiffPathMatch;
 
 const clean = (line: string | undefined): string => (line ?? "").replace(/\r?\n$/, "");
 
@@ -104,7 +115,7 @@ export const findDiffMatches = (
 	rows: readonly DiffRow[],
 	query: string,
 	limit: number
-): DiffMatch[] => {
+): DiffLineMatch[] => {
 	const visible = rows.flatMap((row, index) => (row.gap ? [] : [{ row, index }]));
 	return findMatches(
 		visible.map(({ row }) => row.text),
@@ -114,6 +125,7 @@ export const findDiffMatches = (
 		const { row, index } = visible[match.line - 1];
 		const side = rowSide(row);
 		return {
+			kind: "line",
 			id,
 			row: index,
 			line: rowLine(row, side)!,
@@ -123,3 +135,17 @@ export const findDiffMatches = (
 		};
 	});
 };
+
+export const findPathMatches = (
+	id: string,
+	paths: readonly string[],
+	query: string,
+	limit: number
+): DiffPathMatch[] =>
+	findMatches(paths, query, limit).map((match) => ({
+		kind: "path",
+		id,
+		path: paths[match.line - 1],
+		start: match.start,
+		end: match.end
+	}));

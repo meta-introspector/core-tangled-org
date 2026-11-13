@@ -37,10 +37,8 @@
 		data-path={name}
 		class="flex min-w-0 flex-1 items-center overflow-hidden"
 	>
-		<span class="min-w-0 truncate">{cut === -1 ? name : name.slice(0, cut)}</span>
-		{#if cut !== -1}
-			<span class="shrink-0">{name.slice(cut)}</span>
-		{/if}
+		<span class="min-w-0 truncate">{cut === -1 ? name : name.slice(0, cut)}</span
+		>{#if cut !== -1}<span class="shrink-0">{name.slice(cut)}</span>{/if}
 	</span>
 {/snippet}
 

@@ -14,7 +14,12 @@
 	import type { DiffStyle } from "#lib/components/repo/pierre.ts";
 	import type { DiffEntry } from "#lib/components/repo/fileDiff.ts";
 	import { createDiffQueue } from "#lib/components/repo/diffQueue.ts";
-	import { diffRows, findDiffMatches, type DiffMatch } from "#lib/components/lines/diff.ts";
+	import {
+		diffRows,
+		findDiffMatches,
+		findPathMatches,
+		type DiffMatch
+	} from "#lib/components/lines/diff.ts";
 	import { MATCH_LIMIT } from "#lib/components/lines/search.ts";
 
 	interface Props {
@@ -189,6 +194,12 @@
 		const found: DiffMatch[] = [];
 		if (query === "") return found;
 		for (const file of diff.files) {
+			const paths =
+				file.oldName && file.oldName !== file.name
+					? [file.oldName, file.name]
+					: [file.name];
+			found.push(...findPathMatches(file.key, paths, query, MATCH_LIMIT - found.length));
+			if (found.length >= MATCH_LIMIT) break;
 			const parsed = entries.get(file.key);
 			if (!isOpen(file.key) || !parsed || !("hunks" in parsed)) continue;
 			found.push(
