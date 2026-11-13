@@ -282,10 +282,18 @@ describe("handleFetch", () => {
 	const call = async (request: Request, fetch: (request: Request) => Promise<Response>) =>
 		handleFetch({ request, fetch } as unknown as Parameters<typeof handleFetch>[0]);
 
-	const hanging = (request: Request) =>
-		new Promise<Response>((_, reject) =>
+	// keep each request alive because node holds an AbortSignal.any weakly
+	const alive: Request[] = [];
+	afterEach(() => {
+		alive.length = 0;
+	});
+
+	const hanging = (request: Request) => {
+		alive.push(request);
+		return new Promise<Response>((_, reject) =>
 			request.signal.addEventListener("abort", () => reject(request.signal.reason))
 		);
+	};
 
 	it("gives up on a get that has no answer in time", async () => {
 		const out = call(new Request("https://bobbin.test/xrpc/x"), hanging);
