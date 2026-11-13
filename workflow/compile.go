@@ -6,7 +6,9 @@ import (
 )
 
 type RawWorkflow struct {
-	Name     string
+	Name string
+	// set when the workflow shares File with others under a workflows key
+	File     string
 	Contents []byte
 }
 
@@ -63,9 +65,7 @@ func (w Warning) String() string {
 	return fmt.Sprintf("warning: %s: %s: %s", w.Path, w.Type, w.Reason)
 }
 
-var (
-	MissingEngine error = errors.New("missing engine")
-)
+var MissingEngine error = errors.New("missing engine")
 
 type WarningKind string
 
@@ -77,12 +77,15 @@ var (
 func (compiler *Compiler) Parse(p RawPipeline) Pipeline {
 	var pp Pipeline
 
-	for _, w := range p {
+	expanded, diags := Expand(p)
+	compiler.Diagnostics.Combine(diags)
+	for _, w := range expanded {
 		wf, err := FromFile(w.Name, w.Contents)
 		if err != nil {
 			compiler.Diagnostics.AddError(w.Name, err)
 			continue
 		}
+		wf.File = w.File
 
 		pp = append(pp, wf)
 	}
@@ -140,6 +143,7 @@ func (compiler *Compiler) compileWorkflow(w Workflow) *WorkflowSpec {
 		Clone:  &o,
 		Engine: w.Engine,
 		Name:   w.Name,
+		File:   w.File,
 		Raw:    w.Raw,
 		RunsOn: w.RunsOn,
 	}

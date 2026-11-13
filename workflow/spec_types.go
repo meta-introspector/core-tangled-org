@@ -20,8 +20,10 @@ type WorkflowSpec struct {
 	Clone    *CloneSpec `json:"clone"`
 	Engine   string     `json:"engine"`
 	Name     string     `json:"name"`
-	Raw      string     `json:"raw"`
-	RunsOn   []string   `json:"runsOn,omitempty"`
+	// the file under .tangled/workflows it came from, empty when that's Name
+	File   string   `json:"file,omitempty"`
+	Raw    string   `json:"raw"`
+	RunsOn []string `json:"runsOn,omitempty"`
 }
 
 type TriggerPair struct {

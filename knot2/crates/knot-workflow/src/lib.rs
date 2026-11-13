@@ -109,11 +109,12 @@ pub struct Compiled {
 }
 
 pub fn compile(raw: &[RawWorkflow], trigger: &Trigger, changed: &ChangedFiles) -> Compiled {
-    let (workflows, diagnostics) = raw
+    let (expanded, expand_diag) = expand(raw);
+    let (workflows, diagnostics) = expanded
         .iter()
         .map(|workflow| compile_one(workflow, trigger, changed))
         .fold(
-            (Vec::new(), Diagnostics::default()),
+            (Vec::new(), expand_diag),
             |(mut workflows, diagnostics), (compiled, diag)| {
                 workflows.extend(compiled);
                 (workflows, diagnostics.combine(diag))
@@ -123,6 +124,108 @@ pub fn compile(raw: &[RawWorkflow], trigger: &Trigger, changed: &ChangedFiles) -
         workflows,
         diagnostics,
     }
+}
+
+// a file may hold several workflows under a top-level workflows key, each
+// named by its key and compiled as if it were a file of that name. mirrors
+// workflow.Expand in the spindle
+const WORKFLOWS_KEY: &str = "workflows";
+
+fn expand(raw: &[RawWorkflow]) -> (Vec<RawWorkflow>, Diagnostics) {
+    let mut diag = Diagnostics::default();
+    let mut out: Vec<RawWorkflow> = Vec::with_capacity(raw.len());
+    let mut seen: Vec<(String, String)> = Vec::with_capacity(raw.len());
+    for file in raw {
+        let workflows = match expand_file(file) {
+            Ok(workflows) => workflows,
+            Err(error) => {
+                diag.error(file.name.as_str(), error);
+                continue;
+            }
+        };
+        for workflow in workflows {
+            if let Some((_, other)) = seen.iter().find(|(name, _)| name == workflow.name.as_str()) {
+                diag.error(
+                    file.name.as_str(),
+                    format!(
+                        "workflow \"{}\" is already defined in {other}",
+                        workflow.name.as_str()
+                    ),
+                );
+                continue;
+            }
+            seen.push((
+                workflow.name.as_str().to_string(),
+                file.name.as_str().to_string(),
+            ));
+            out.push(workflow);
+        }
+    }
+    (out, diag)
+}
+
+fn expand_file(file: &RawWorkflow) -> Result<Vec<RawWorkflow>, String> {
+    let unchanged = || {
+        Ok(vec![RawWorkflow {
+            name: file.name.clone(),
+            contents: file.contents.clone(),
+        }])
+    };
+    // compile_one reports what's wrong with a file that doesn't parse, as it always has
+    let Ok(serde_norway::Value::Mapping(root)) =
+        serde_norway::from_slice::<serde_norway::Value>(&file.contents)
+    else {
+        return unchanged();
+    };
+    let Some(workflows) = root.get(WORKFLOWS_KEY) else {
+        return unchanged();
+    };
+    if root.len() != 1 {
+        return Err(format!(
+            "a file with {WORKFLOWS_KEY} can't have other top-level keys, put them in each workflow"
+        ));
+    }
+    let serde_norway::Value::Mapping(workflows) = workflows else {
+        return Err(format!(
+            "{WORKFLOWS_KEY} must map workflow names to workflows"
+        ));
+    };
+    if workflows.is_empty() {
+        return Err(format!(
+            "{WORKFLOWS_KEY} must map workflow names to workflows"
+        ));
+    }
+    workflows
+        .iter()
+        .map(|(name, body)| {
+            let name = match name {
+                serde_norway::Value::String(name) if is_workflow_key(name) => name,
+                other => {
+                    return Err(format!(
+                        "workflow name {other:?} must start with a letter or digit and use only letters, digits, '.', '_' and '-'"
+                    ));
+                }
+            };
+            if !body.is_mapping() {
+                return Err(format!("workflow \"{name}\" must be a mapping"));
+            }
+            let contents = serde_norway::to_string(body)
+                .map_err(|error| format!("workflow \"{name}\": {error}"))?;
+            let name = WorkflowName::new(name.clone()).map_err(|error| error.to_string())?;
+            Ok(RawWorkflow {
+                name,
+                contents: contents.into_bytes(),
+            })
+        })
+        .collect()
+}
+
+fn is_workflow_key(name: &str) -> bool {
+    let mut chars = name.chars();
+    let first_ok = chars.next().is_some_and(|c| c.is_ascii_alphanumeric());
+    first_ok
+        && name.len() <= 128
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
 fn compile_one(
@@ -520,5 +623,80 @@ mod tests {
                 ),
             }
         });
+    }
+
+    fn names(compiled: &Compiled) -> Vec<&str> {
+        compiled
+            .workflows
+            .iter()
+            .map(|workflow| workflow.name.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn each_workflow_in_a_file_compiles_as_if_it_were_its_own_file() {
+        let workflows = [
+            raw(
+                "ci.yml",
+                "workflows:\n  test:\n    engine: namespace\n    when: [{event: push, branch: main}]\n  lint:\n    engine: nixery\n    when: [{event: pull_request, branch: main}]\n",
+            ),
+            raw(
+                "docs.yml",
+                "engine: nixery\nwhen: [{event: push, branch: main}]\n",
+            ),
+        ];
+        let compiled = compile(&workflows, &push("refs/heads/main"), &ChangedFiles::none());
+        assert!(
+            compiled.diagnostics.errors.is_empty(),
+            "{:?}",
+            compiled.diagnostics.errors
+        );
+        assert_eq!(names(&compiled), ["test", "docs.yml"]);
+        assert!(
+            compiled
+                .diagnostics
+                .warnings
+                .iter()
+                .any(|w| w.starts_with("warning: lint:"))
+        );
+    }
+
+    #[test]
+    fn a_file_with_workflows_and_other_keys_is_refused() {
+        for contents in [
+            "engine: nixery\nworkflows:\n  a: {engine: dummy}\n",
+            "workflows: [a]\n",
+            "workflows: {}\n",
+            "workflows:\n  a: run\n",
+            "workflows:\n  a/b: {engine: dummy}\n",
+            "workflows:\n  .a: {engine: dummy}\n",
+        ] {
+            let compiled = compile(
+                &[raw("ci.yml", contents)],
+                &push("refs/heads/main"),
+                &ChangedFiles::none(),
+            );
+            assert!(compiled.workflows.is_empty(), "{contents}");
+            assert_eq!(
+                compiled.diagnostics.errors.len(),
+                1,
+                "{contents}: {:?}",
+                compiled.diagnostics.errors
+            );
+        }
+    }
+
+    #[test]
+    fn a_workflow_name_claimed_twice_keeps_the_first() {
+        let workflows = [
+            raw("a.yml", "workflows:\n  test: {engine: dummy}\n"),
+            raw("b.yml", "workflows:\n  test: {engine: nixery}\n"),
+        ];
+        let compiled = compile(&workflows, &push("refs/heads/main"), &ChangedFiles::none());
+        assert_eq!(names(&compiled), ["test"]);
+        assert_eq!(
+            compiled.diagnostics.errors,
+            ["error: b.yml: workflow \"test\" is already defined in a.yml"]
+        );
     }
 }
