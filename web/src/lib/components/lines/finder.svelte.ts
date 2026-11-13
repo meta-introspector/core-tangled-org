@@ -58,6 +58,7 @@ export class Finder<Match> {
 		const other = mac ? event.ctrlKey : event.metaKey;
 		if (!mod || other || event.altKey || event.shiftKey) return;
 		if (event.key.toLowerCase() !== "f") return;
+		if (this.open && this.input && document.activeElement === this.input) return;
 		event.preventDefault();
 		this.show();
 	};
