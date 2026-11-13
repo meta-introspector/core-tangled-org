@@ -11,11 +11,13 @@ pub static malloc_conf: &[u8] =
     b"background_thread:true,retain:false,dirty_decay_ms:0,muzzy_decay_ms:0\0";
 
 use std::collections::BTreeSet;
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use tokio::net::TcpStream;
 use tokio_util::sync::CancellationToken;
 
 use anyhow::Context;
@@ -29,7 +31,7 @@ use knot_config::HomepageSource;
 use knot_index::Index;
 use knot_runtime::{Clock, HttpTransport, OsEntropy, ReqwestHttp, SystemClock};
 use knot_secrets::{MasterKey, SealedStore};
-use knot_types::{ActorId, ObjectCount};
+use knot_types::{ActorId, KnotHostname, KnotServiceUrl, ObjectCount};
 use knot_xrpc::XrpcState;
 use tower_http::services::ServeFile;
 
@@ -37,6 +39,10 @@ const MAINTENANCE_SHUTDOWN_DRAIN: Duration = Duration::from_secs(30);
 const KEYFILL_SHUTDOWN_DRAIN: Duration = Duration::from_secs(10);
 const EDGE_SHUTDOWN_DRAIN: Duration = Duration::from_secs(40);
 const SEQ_PERSIST_INTERVAL_SECS: u64 = 10;
+
+// Let's see in practice if this needs some sorta auto-tune. For now KISS.
+const CRAWL_RETRY_PAUSE: Duration = Duration::from_secs(30);
+const EDGE_PROBE_PAUSE: Duration = Duration::from_millis(50);
 
 const DEFAULT_HOMEPAGE: &str = include_str!("homepage.html");
 
@@ -765,8 +771,9 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     };
     let app = knot_edge::RequiresFullHandshake::new(base_router);
     let scheme = if tls_setup.is_some() { "https" } else { "http" };
+    let edge_bind = knot_edge::PublicBind::new(http_addr);
     let edge_config = knot_edge::EdgeConfig {
-        http_addr: knot_edge::PublicBind::new(http_addr),
+        http_addr: edge_bind,
         limits: listen_limits,
         guards: edge_guards,
         tls: tls_setup,
@@ -840,23 +847,13 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         shutdown.clone(),
         liar_hydrant,
     ));
-    for crawler in config.crawlers() {
-        let url = format!("{}/xrpc/com.atproto.sync.requestCrawl", crawler.as_str());
-        let body = serde_json::json!({ "hostname": config.knot_hostname().as_str() });
-        tokio::spawn(async move {
-            let response = reqwest::Client::new()
-                .post(&url)
-                .timeout(Duration::from_secs(30))
-                .json(&body)
-                .send()
-                .await
-                .and_then(reqwest::Response::error_for_status);
-            match response {
-                Ok(_) => tracing::info!(crawler = %url, "requested crawl"),
-                Err(error) => tracing::warn!(crawler = %url, %error, "requestCrawl failed"),
-            }
-        });
-    }
+    tokio::spawn(request_crawls(
+        edge_bind,
+        config.crawlers().to_vec(),
+        config.knot_hostname().clone(),
+        shutdown.clone(),
+        CRAWL_RETRY_PAUSE,
+    ));
     let mut edge_task = tokio::spawn(knot_edge::serve(
         edge_config,
         app,
@@ -983,6 +980,98 @@ fn liar_pull(
         .map_err(|error| anyhow::anyhow!(error).context("social.foster_liar_hydrant_url"))
 }
 
+async fn request_crawls(
+    edge_bind: knot_edge::PublicBind,
+    crawlers: Vec<KnotServiceUrl>,
+    hostname: KnotHostname,
+    shutdown: CancellationToken,
+    retry_pause: Duration,
+) {
+    if crawlers.is_empty() {
+        return;
+    }
+    wait_for_edge(edge_bind, &shutdown).await;
+    crawlers.into_iter().for_each(|crawler| {
+        tokio::spawn(request_crawl_until_accepted(
+            crawler,
+            hostname.clone(),
+            shutdown.clone(),
+            retry_pause,
+        ));
+    });
+}
+
+async fn wait_for_edge(edge_bind: knot_edge::PublicBind, shutdown: &CancellationToken) {
+    let probe = match edge_bind.get() {
+        SocketAddr::V4(v4) if v4.ip().is_unspecified() => {
+            SocketAddr::from((Ipv4Addr::LOCALHOST, v4.port()))
+        }
+        SocketAddr::V6(v6) if v6.ip().is_unspecified() => {
+            SocketAddr::from((Ipv6Addr::LOCALHOST, v6.port()))
+        }
+        bound => bound,
+    };
+    loop {
+        tokio::select! {
+            connected = TcpStream::connect(probe) => {
+                if connected.is_ok() {
+                    return;
+                }
+            }
+            () = shutdown.cancelled() => return,
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(EDGE_PROBE_PAUSE) => {}
+            () = shutdown.cancelled() => return,
+        }
+    }
+}
+
+async fn request_crawl_until_accepted(
+    crawler: KnotServiceUrl,
+    hostname: KnotHostname,
+    shutdown: CancellationToken,
+    retry_pause: Duration,
+) {
+    let url = format!("{}/xrpc/com.atproto.sync.requestCrawl", crawler.as_str());
+    let body = serde_json::json!({ "hostname": hostname.as_str() });
+    let client = reqwest::Client::new();
+    loop {
+        let response = tokio::select! {
+            () = shutdown.cancelled() => return,
+            response = client
+                .post(&url)
+                .timeout(Duration::from_secs(30))
+                .json(&body)
+                .send() => response.and_then(reqwest::Response::error_for_status),
+        };
+        match response {
+            Ok(_) => {
+                tracing::info!(crawler = %url, "requested crawl");
+                return;
+            }
+            Err(error) => match error.status() {
+                Some(status)
+                    if status.is_client_error()
+                        && status != reqwest::StatusCode::TOO_MANY_REQUESTS =>
+                {
+                    tracing::error!(
+                        crawler = %url,
+                        %status,
+                        "requestCrawl got rejected! Hint taken, giving up on this specific endpoint"
+                    );
+                    return;
+                }
+                _ => tracing::warn!(crawler = %url, %error, "requestCrawl has failed"),
+            },
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(retry_pause) => {}
+            () = shutdown.cancelled() => return,
+        }
+    }
+}
+
 fn build_tls_setup(
     config: &knot_config::KnotConfig,
     hostname: &knot_types::KnotHostname,
@@ -1059,5 +1148,139 @@ async fn shutdown_signal() {
     tokio::select! {
         () = interrupt => {}
         () = terminate => {}
+    }
+}
+
+#[cfg(test)]
+mod crawl_tests {
+    use super::*;
+    use std::net::IpAddr;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use axum::extract::State;
+    use axum::http::StatusCode;
+    use axum::routing::post;
+
+    #[derive(Clone)]
+    struct CrawlerPlan {
+        statuses: Vec<u16>,
+        hits: Arc<AtomicUsize>,
+        bodies: Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    async fn request_crawl(State(plan): State<CrawlerPlan>, body: String) -> StatusCode {
+        let hit = plan.hits.fetch_add(1, Ordering::SeqCst);
+        plan.bodies.lock().unwrap().push(body);
+        StatusCode::from_u16(plan.statuses[hit.min(plan.statuses.len() - 1)]).unwrap()
+    }
+
+    async fn spawn_crawler(
+        statuses: Vec<u16>,
+    ) -> (
+        KnotServiceUrl,
+        Arc<AtomicUsize>,
+        Arc<std::sync::Mutex<Vec<String>>>,
+    ) {
+        let plan = CrawlerPlan {
+            statuses,
+            hits: Arc::new(AtomicUsize::new(0)),
+            bodies: Arc::new(std::sync::Mutex::new(Vec::new())),
+        };
+        let app = axum::Router::new()
+            .route("/xrpc/com.atproto.sync.requestCrawl", post(request_crawl))
+            .with_state(plan.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (
+            KnotServiceUrl::new(format!("http://{addr}")).unwrap(),
+            plan.hits,
+            plan.bodies,
+        )
+    }
+
+    async fn await_calls(counter: &Arc<AtomicUsize>, target: usize) {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while counter.load(Ordering::SeqCst) < target && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reqcrawl_waits_until_server_live_then_retries_all_crawlers_until_accept_or_reject() {
+        let shutdown = CancellationToken::new();
+        let (scripted, scripted_hits, scripted_bodies) = spawn_crawler(vec![429, 503, 200]).await;
+        let (down, down_hits, _) = spawn_crawler(vec![503]).await;
+        let (rejecting, rejecting_hits, _) = spawn_crawler(vec![404]).await;
+        let edge_port = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let edge_addr = edge_port.local_addr().unwrap();
+        drop(edge_port);
+
+        tokio::spawn(request_crawls(
+            knot_edge::PublicBind::new(edge_addr),
+            vec![scripted, down, rejecting],
+            KnotHostname::new("knot-repro.test").unwrap(),
+            shutdown.clone(),
+            Duration::from_millis(100),
+        ));
+
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        assert_eq!(scripted_hits.load(Ordering::SeqCst), 0);
+        assert_eq!(down_hits.load(Ordering::SeqCst), 0);
+        assert_eq!(rejecting_hits.load(Ordering::SeqCst), 0);
+
+        let edge_listener = tokio::net::TcpListener::bind(edge_addr).await.unwrap();
+
+        await_calls(&scripted_hits, 3).await;
+        assert_eq!(scripted_hits.load(Ordering::SeqCst), 3);
+        await_calls(&rejecting_hits, 1).await;
+        await_calls(&down_hits, 2).await;
+        assert!(down_hits.load(Ordering::SeqCst) >= 2);
+
+        let bodies = scripted_bodies.lock().unwrap().clone();
+        assert!(
+            bodies
+                .iter()
+                .all(|body| body.contains(r#"{"hostname":"knot-repro.test"}"#))
+        );
+        tokio::time::sleep(Duration::from_millis(350)).await;
+        assert_eq!(scripted_hits.load(Ordering::SeqCst), 3);
+        assert_eq!(rejecting_hits.load(Ordering::SeqCst), 1);
+
+        shutdown.cancel();
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        let frozen = down_hits.load(Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(350)).await;
+        assert_eq!(down_hits.load(Ordering::SeqCst), frozen);
+        drop(edge_listener);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn loopback_reqcrawl_still_works() {
+        let shutdown = CancellationToken::new();
+        for (loopback_bind, wildcard) in [
+            ("127.0.0.1:0", IpAddr::V4(Ipv4Addr::UNSPECIFIED)),
+            ("[::1]:0", IpAddr::V6(Ipv6Addr::UNSPECIFIED)),
+        ] {
+            let (crawler, hits, _) = spawn_crawler(vec![200]).await;
+
+            let edge_listener = tokio::net::TcpListener::bind(loopback_bind).await.unwrap();
+            let edge_bind = knot_edge::PublicBind::new(SocketAddr::new(
+                wildcard,
+                edge_listener.local_addr().unwrap().port(),
+            ));
+
+            tokio::spawn(request_crawls(
+                edge_bind,
+                vec![crawler],
+                KnotHostname::new("knot-repro.test").unwrap(),
+                shutdown.clone(),
+                Duration::from_millis(100),
+            ));
+
+            await_calls(&hits, 1).await;
+            assert_eq!(hits.load(Ordering::SeqCst), 1);
+        }
+        shutdown.cancel();
     }
 }
