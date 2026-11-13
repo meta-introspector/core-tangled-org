@@ -115,6 +115,9 @@
 
 	let open = $state(false);
 	let closing = $state(false);
+	let fixedTrigger = $state(false);
+	let placement = $state<"bottom" | "top">();
+	let maxHeight = $state<number>();
 	const classes = $derived(dropdown({ align, width }));
 	let triggerElement = $state<HTMLAnchorElement | HTMLButtonElement>();
 	let menuElement = $state<HTMLElement>();
@@ -154,9 +157,27 @@
 		menu.addEventListener("transitionend", done);
 	};
 
+	const place = (menu: HTMLElement) => {
+		if (!triggerElement) return;
+		const rect = triggerElement.getBoundingClientRect();
+		const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+		const room = { top: rect.top - rem, bottom: window.innerHeight - rect.bottom - rem };
+		const other = side === "top" ? "bottom" : "top";
+		const height = menu.scrollHeight;
+		placement =
+			height <= room[side]
+				? side
+				: height <= room[other] || room[other] > room[side]
+					? other
+					: side;
+		maxHeight = Math.max(0, room[placement]);
+	};
+
 	const show = () => {
 		closing = false;
-		if (!open) menuElement?.showPopover();
+		if (open || !menuElement) return;
+		menuElement.showPopover();
+		place(menuElement);
 	};
 
 	export function showMenu() {
@@ -198,6 +219,13 @@
 			document.removeEventListener("keydown", onKeydown);
 		};
 	});
+
+	const inFixedAncestor = (el: Element | undefined) => {
+		for (let node = el?.parentElement; node; node = node.parentElement) {
+			if (getComputedStyle(node).position === "fixed") return true;
+		}
+		return false;
+	};
 
 	const onTriggerKeydown = (event: KeyboardEvent) => {
 		if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
@@ -254,16 +282,21 @@
 		bind:this={menuElement}
 		id={menuId}
 		data-align={align}
-		data-side={side}
+		data-side={placement ?? side}
 		data-match-trigger={matchTriggerWidth ? "" : undefined}
+		data-fixed={fixedTrigger ? "" : undefined}
 		data-closing={closing ? "" : undefined}
 		popover="manual"
+		onbeforetoggle={(event) => {
+			if (event.newState === "open") fixedTrigger = inFixedAncestor(triggerElement);
+		}}
 		ontoggle={onToggle}
 		class={classes.menu({ class: menuClass })}
 		role="menu"
 		tabindex={-1}
 		onkeydown={onMenuKeydown}
 		style="position-anchor: {anchorName}; transform: translateX({xOffset}px)"
+		style:max-height={maxHeight === undefined ? undefined : `${maxHeight}px`}
 		{@attach popoverOrigin(
 			() => triggerElement,
 			() => origin
@@ -341,13 +374,14 @@
 		}
 	}
 
-	@supports (position-area: bottom) and (position-try: flip-block) {
+	@supports (position-area: bottom) {
 		.dropdown-menu {
+			position: absolute;
 			margin-top: 0.5rem;
-			position-try:
-				most-height flip-block,
-				--dropdown-clamped,
-				--dropdown-clamped flip-block;
+		}
+
+		.dropdown-menu[data-fixed] {
+			position: fixed;
 		}
 
 		.dropdown-menu[data-align="left"] {
@@ -361,7 +395,6 @@
 		.dropdown-menu[data-side="top"] {
 			margin-top: 0;
 			margin-bottom: 0.5rem;
-			position-try: none;
 		}
 
 		.dropdown-menu[data-side="top"][data-align="left"] {
@@ -375,12 +408,5 @@
 		.dropdown-menu[data-match-trigger] {
 			width: anchor-size(width);
 		}
-	}
-
-	@position-try --dropdown-clamped {
-		top: 0;
-		bottom: 0.5rem;
-		height: auto;
-		align-self: stretch;
 	}
 </style>
