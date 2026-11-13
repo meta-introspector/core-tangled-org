@@ -2,7 +2,7 @@
 	import { onMount } from "svelte";
 	import {
 		filterCommentsByCommit,
-		groupCommentsByVersion,
+		groupByVersion,
 		type CommentView
 	} from "#lib/components/comment/comments.ts";
 	import type { CommitSummary } from "#lib/components/repo/types.ts";
@@ -58,7 +58,7 @@
 	}: Props = $props();
 
 	const visible = $derived(filterCommentsByCommit(comments, commits, filter));
-	const groups = $derived(groupCommentsByVersion(visible, versions));
+	const groups = $derived(groupByVersion(visible, versions));
 
 	// versions on screen at mount stay put, one that arrives later slides in
 	let mounted = $state(false);
@@ -107,7 +107,7 @@
 						{/if}
 					</div>
 				{/if}
-				{#each group.comments as comment (comment.uri)}
+				{#each group.items as comment (comment.uri)}
 					<div in:revealComment={comment}>
 						<PullReviewComment
 							{comment}

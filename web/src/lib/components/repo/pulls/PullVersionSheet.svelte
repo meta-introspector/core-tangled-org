@@ -9,7 +9,7 @@
 		type Range,
 		type RowActions
 	} from "#lib/components/ui/RangeSelector.svelte";
-	import { groupCommentsByVersion, type CommentView } from "#lib/components/comment/comments.ts";
+	import { groupByVersion, type CommentView } from "#lib/components/comment/comments.ts";
 	import type { PullSubmission } from "#lib/api/index.ts";
 
 	interface Props {
@@ -29,10 +29,7 @@
 
 	const counts = $derived(
 		new Map(
-			groupCommentsByVersion(comments, versions).map((group) => [
-				group.version,
-				group.comments.length
-			])
+			groupByVersion(comments, versions).map((group) => [group.version, group.items.length])
 		)
 	);
 

@@ -88,10 +88,10 @@ function buildCommentThreads(inputs: ThreadInput[], complete = true): CommentThr
 	return list;
 }
 
-export interface CommentGroup {
+export interface VersionGroup<T> {
 	/** version this group follows; undefined for the comments that predate v0 */
 	version?: number;
-	comments: CommentView[];
+	items: T[];
 }
 
 /**
@@ -101,27 +101,26 @@ export interface CommentGroup {
  *
  * `versions` must be in chronological order, as `pull.versions` is.
  */
-export function groupCommentsByVersion(
-	comments: CommentView[],
+export function groupByVersion<T extends { createdAt: string }>(
+	items: T[],
 	versions: { createdAt: string }[]
-): CommentGroup[] {
+): VersionGroup<T>[] {
 	// slot 0 holds anything older than v0 and renders without a header
-	const groups: CommentGroup[] = [
-		{ comments: [] },
-		...versions.map((_, version) => ({ version, comments: [] }))
+	const groups: VersionGroup<T>[] = [
+		{ items: [] },
+		...versions.map((_, version) => ({ version, items: [] }))
 	];
 	// parsed rather than string-compared: a boundary must not turn on whether the
 	// two sides happen to share an offset or the same fractional precision
 	const at = (createdAt: string) => Date.parse(createdAt);
 	// both sides ascend, so one walk places every comment -- slot never goes back
 	let slot = 0;
-	for (const comment of [...comments].sort((a, b) => at(a.createdAt) - at(b.createdAt))) {
-		while (slot < versions.length && at(versions[slot].createdAt) <= at(comment.createdAt))
-			slot++;
-		groups[slot].comments.push(comment);
+	for (const item of [...items].sort((a, b) => at(a.createdAt) - at(b.createdAt))) {
+		while (slot < versions.length && at(versions[slot].createdAt) <= at(item.createdAt)) slot++;
+		groups[slot].items.push(item);
 	}
 	// v0 lands with the pull itself, so slot 0 is empty in practice -- drop it then
-	return groups.filter((group) => group.version !== undefined || group.comments.length);
+	return groups.filter((group) => group.version !== undefined || group.items.length);
 }
 
 export function countCommentsByCommit(comments: CommentView[]): Map<string, number> {

@@ -3,7 +3,7 @@ import {
 	commentModerationOf,
 	countCommentsByCommit,
 	filterCommentsByCommit,
-	groupCommentsByVersion,
+	groupByVersion,
 	threadsOf,
 	withOlderPage,
 	withRemoved,
@@ -37,12 +37,12 @@ const comment = (rkey: string, createdAt: string): CommentView => ({
 const versions = [{ createdAt: "2026-01-01T00:00:00Z" }, { createdAt: "2026-01-03T00:00:00Z" }];
 
 const layout = (comments: CommentView[]) =>
-	groupCommentsByVersion(comments, versions).map((group) => [
+	groupByVersion(comments, versions).map((group) => [
 		group.version,
-		group.comments.map((c) => c.rkey)
+		group.items.map((c) => c.rkey)
 	]);
 
-describe("groupCommentsByVersion", () => {
+describe("groupByVersion", () => {
 	it("files a comment under the newest version at or before it", () => {
 		// on the boundary belongs to that version, not the one before
 		expect(
@@ -85,8 +85,8 @@ describe("groupCommentsByVersion", () => {
 	});
 
 	it("has nothing to group without versions", () => {
-		expect(groupCommentsByVersion([comment("a", "2026-01-02T00:00:00Z")], [])).toEqual([
-			{ version: undefined, comments: [expect.objectContaining({ rkey: "a" })] }
+		expect(groupByVersion([comment("a", "2026-01-02T00:00:00Z")], [])).toEqual([
+			{ version: undefined, items: [expect.objectContaining({ rkey: "a" })] }
 		]);
 	});
 });
