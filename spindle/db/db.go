@@ -1410,6 +1410,17 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 	}); err != nil {
 		return err
 	}
+	if err := orm.RunMigration(conn, logger, "private-repos", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`
+			-- outlives the repo's rows, so runs from before it moved away stay closed
+			create table if not exists private_repos (
+				repo_did text primary key
+			);
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 

@@ -65,6 +65,10 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 	if err != nil {
 		return nil, fmt.Errorf("reading manifest of %s: %w", repoDid, err)
 	}
+	// before any forget below, a repo that moves away keeps its old runs closed
+	if err := s.db.SetRepoPrivate(repoDid, isPrivate(&manifest)); err != nil {
+		return nil, fmt.Errorf("recording visibility of %s: %w", repoDid, err)
+	}
 	if manifest.Spindle == nil || *manifest.Spindle != s.cfg.Server.Did().String() {
 		return settle(func() (func() error, error) { return s.forgetRepo(ctx, repoDid, "manifest names another spindle") })
 	}

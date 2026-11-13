@@ -27,6 +27,8 @@ const maxLogWorkflows = 100
 var wsUpgrader = websocket.Upgrader{
 	ReadBufferSize:  10_000,
 	WriteBufferSize: 10_000,
+	// browsers drop the socket unless a protocol is echoed. echo the marker, never the token
+	Subprotocols: []string{TokenProtocol},
 }
 
 func knownWorkflows(have []*models.PipelineWorkflow, asked []string) (unique []string, missing string) {

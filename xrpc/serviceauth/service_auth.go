@@ -126,6 +126,32 @@ func (d reportingDir) LookupDID(ctx context.Context, did syntax.DID) (*identity.
 	return ident, err
 }
 
+var ErrIssuerUnreachable = errors.New("couldn't resolve the token's issuer")
+
+func (sa *ServiceAuth) Verify(ctx context.Context, token string, lxm syntax.NSID) (syntax.DID, error) {
+	if err := checkClaims(token, sa.audienceDid, time.Now()); err != nil {
+		sa.logger.Debug("token rejected before resolving its issuer", "err", err)
+		return "", err
+	}
+
+	var lookupErr error
+	s := auth.ServiceAuthValidator{
+		Audience: sa.audienceDid,
+		Dir:      reportingDir{sa.dir, &lookupErr},
+	}
+	did, err := s.Validate(ctx, token, &lxm)
+	if err != nil && lookupErr != nil {
+		sa.logger.Warn("couldn't resolve the issuer", "err", lookupErr)
+		return "", fmt.Errorf("%w: %w", ErrIssuerUnreachable, err)
+	}
+	if err != nil {
+		sa.logger.Error("signature verification failed", "err", err)
+		return "", err
+	}
+	sa.logger.Debug("valid signature", "did", did)
+	return did, nil
+}
+
 func (sa *ServiceAuth) VerifyServiceAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := r.Header.Get("Authorization")
@@ -138,32 +164,16 @@ func (sa *ServiceAuth) VerifyServiceAuth(next http.Handler) http.Handler {
 			return
 		}
 
-		if err := checkClaims(token, sa.audienceDid, time.Now()); err != nil {
-			sa.logger.Debug("token rejected before resolving its issuer", "err", err)
-			writeError(w, xrpcerr.AuthError(err), http.StatusForbidden)
-			return
-		}
-
-		var lookupErr error
-		s := auth.ServiceAuthValidator{
-			Audience: sa.audienceDid,
-			Dir:      reportingDir{sa.dir, &lookupErr},
-		}
-
-		did, err := s.Validate(r.Context(), token, &lxm)
-		if err != nil && lookupErr != nil {
+		did, err := sa.Verify(r.Context(), token, lxm)
+		switch {
+		case errors.Is(err, ErrIssuerUnreachable):
 			// a 4xx makes the knot drop the event, a failed lookup gets a 503 instead
-			sa.logger.Warn("couldn't resolve the issuer", "err", lookupErr)
 			writeError(w, xrpcerr.GenericError(err), http.StatusServiceUnavailable)
 			return
-		}
-		if err != nil {
-			sa.logger.Error("signature verification failed", "err", err)
+		case err != nil:
 			writeError(w, xrpcerr.AuthError(err), http.StatusForbidden)
 			return
 		}
-
-		sa.logger.Debug("valid signature", "did", did)
 
 		ctx := context.WithValue(r.Context(), ActorDid, did)
 		if controller, ok := controllerOf(token); ok {
@@ -171,6 +181,20 @@ func (sa *ServiceAuth) VerifyServiceAuth(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// unverified, only good for turning tokens away
+func ClaimedIssuer(token string) (syntax.DID, bool) {
+	claims := jwt.MapClaims{}
+	if _, _, err := jwt.NewParser().ParseUnverified(token, claims); err != nil {
+		return "", false
+	}
+	iss, err := claims.GetIssuer()
+	if err != nil {
+		return "", false
+	}
+	did, err := syntax.ParseDID(iss)
+	return did, err == nil
 }
 
 func controllerOf(token string) (syntax.DID, bool) {

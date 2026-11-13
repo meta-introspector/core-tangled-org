@@ -67,3 +67,22 @@ func TestMovingAPrivateRepoAwayDropsItsDeclaration(t *testing.T) {
 		t.Fatal("moving back served the repo on the old declaration, want a new one")
 	}
 }
+
+func TestEnsureRepoRemembersAPrivateManifestEvenWhenItServesNothing(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.privateManifest("did:web:other.spindle.example")
+	if env.ensure(t) != nil {
+		t.Fatal("served a repo whose manifest names another spindle")
+	}
+	if private, err := env.s.db.IsRepoPrivate(testRepoDid); err != nil || !private {
+		t.Fatalf("private = %v, %v, want old runs kept closed", private, err)
+	}
+
+	env.serve("repo")
+	if env.ensure(t) == nil {
+		t.Fatal("didn't serve the repo once it went public")
+	}
+	if private, err := env.s.db.IsRepoPrivate(testRepoDid); err != nil || private {
+		t.Fatalf("private = %v, %v after the repo went public", private, err)
+	}
+}

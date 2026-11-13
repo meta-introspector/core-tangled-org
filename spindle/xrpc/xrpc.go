@@ -161,11 +161,14 @@ func (x *Xrpc) Router() http.Handler {
 	r.Use(limitBody)
 
 	r.Get("/"+org_tangled.SpindleDescribeSpindleNSID, x.handleOrgTangledSpindleDescribeSpindle)
-	r.Get("/"+org_tangled.CiGetWorkflowDefinitionNSID, x.handleOrgTangledCiGetWorkflowDefinition)
-	r.Get("/"+org_tangled.CiListWorkflowDefinitionsNSID, x.handleOrgTangledCiListWorkflowDefinitions)
-	r.Get("/"+org_tangled.CiSubscribePipelineLogsNSID, x.handleOrgTangledCiSubscribePipelineLogs)
-	r.Get("/"+org_tangled.CiQueryPipelinesNSID, x.handleOrgTangledCiQueryPipelines)
-	r.Get("/"+org_tangled.CiGetPipelineNSID, x.handleOrgTangledCiGetPipeline)
+	r.Group(func(r chi.Router) {
+		r.Use(x.privateReads)
+		r.Get("/"+org_tangled.CiGetWorkflowDefinitionNSID, x.handleOrgTangledCiGetWorkflowDefinition)
+		r.Get("/"+org_tangled.CiListWorkflowDefinitionsNSID, x.handleOrgTangledCiListWorkflowDefinitions)
+		r.Get("/"+org_tangled.CiSubscribePipelineLogsNSID, x.handleOrgTangledCiSubscribePipelineLogs)
+		r.Get("/"+org_tangled.CiQueryPipelinesNSID, x.handleOrgTangledCiQueryPipelines)
+		r.Get("/"+org_tangled.CiGetPipelineNSID, x.handleOrgTangledCiGetPipeline)
+	})
 
 	// authenticated endpoints
 	r.Group(func(r chi.Router) {
