@@ -7,8 +7,8 @@ use knot_types::{AccountDid, Indexers, RepoDid, ServiceDid, UnixSeconds, Visibil
 use tower::ServiceExt;
 
 use common::{
-    Answer, NO_DATE_OR_LENGTH, World, asked_as_missing, bearer_headers, declared, get_answer,
-    git_router, knot_service_did, name_spindle, nsid, owner, post_as,
+    Answer, NO_DATE_OR_LENGTH, World, asked_as_missing, bearer_headers, create_ticket, declared,
+    enable_chain, get_answer, git_router, knot_service_did, name_spindle, nsid, owner, post_as,
 };
 
 const LIST_REFS: &str = "org.tangled.git.listRefs";
@@ -38,6 +38,17 @@ async fn list_refs_as(world: &World, repo: &RepoDid, actor: &AccountDid) -> Answ
         NO_DATE_OR_LENGTH,
     )
     .await
+}
+
+async fn read_as(
+    world: &World,
+    lxm: &str,
+    query: &str,
+    repo: &RepoDid,
+    actor: &AccountDid,
+) -> Answer {
+    let path = format!("/xrpc/{lxm}?{query}");
+    get_answer(world, &path, bearer(lxm, actor), repo, NO_DATE_OR_LENGTH).await
 }
 
 async fn git_as(
@@ -82,6 +93,49 @@ async fn the_manifests_spindle_reads_a_private_repo_without_a_lease() {
         None,
         "the spindle needs no lease and its read makes none"
     );
+}
+
+#[tokio::test]
+async fn the_manifests_spindle_reads_a_private_repos_records() {
+    let world = World::new();
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
+    name_spindle(&world, &hidden, Some(&ci()));
+    enable_chain(&world, &hidden);
+    let (rkey, _) = create_ticket(&world, &hidden, "flaky", "ci is red").await;
+    let tickets = common::ticket_collection();
+    let reads = |repo: &RepoDid| {
+        [
+            (
+                "com.atproto.repo.getRecord",
+                format!("repo={repo}&collection={tickets}&rkey={rkey}"),
+            ),
+            (
+                "com.atproto.repo.listRecords",
+                format!("repo={repo}&collection={tickets}"),
+            ),
+            (
+                "org.tangled.repo.listRecordVersions",
+                format!("uri=at://{repo}/{tickets}/{rkey}"),
+            ),
+            ("com.atproto.sync.getRepoStatus", format!("did={repo}")),
+        ]
+    };
+
+    for (lxm, query) in reads(&hidden) {
+        let (status, _, body) = read_as(&world, lxm, &query, &hidden, &ci()).await;
+        assert_eq!(status, StatusCode::OK, "{lxm}: {body}");
+    }
+    for (index, (lxm, _)) in reads(&hidden).into_iter().enumerate() {
+        asked_as_missing(
+            &hidden,
+            async |did| {
+                let query = &reads(did)[index].1;
+                read_as(&world, lxm, query, did, &other_ci()).await
+            },
+            lxm,
+        )
+        .await;
+    }
 }
 
 #[tokio::test]

@@ -535,6 +535,9 @@ impl GitTarget {
 // listed by name because a prefix match would let a new git write method reach spindles
 const SPINDLE_READS: &[&str] = &[
     FETCH_NSID,
+    "com.atproto.repo.getRecord",
+    "com.atproto.repo.listRecords",
+    "com.atproto.sync.getRepoStatus",
     "org.tangled.git.getArchive",
     "org.tangled.git.getBlame",
     "org.tangled.git.getBlob",
@@ -548,6 +551,7 @@ const SPINDLE_READS: &[&str] = &[
     "org.tangled.git.listLanguages",
     "org.tangled.git.listRefs",
     "org.tangled.git.listTags",
+    "org.tangled.repo.listRecordVersions",
 ];
 
 fn spindle_reads(method: &Nsid) -> bool {
