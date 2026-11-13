@@ -2,31 +2,73 @@
 	"breakpoints": {
 		"375": {
 			"name": "bones-loadingprimitives--short-text",
-			"viewportWidth": 92,
-			"width": 92,
+			"viewportWidth": 99,
+			"width": 99,
 			"height": 20,
-			"bones": [[0, 2, 100, 16, 6]]
+			"bones": [[0, 4, 100, 14, 6]]
+		},
+		"480": {
+			"name": "bones-loadingprimitives--short-text",
+			"viewportWidth": 99,
+			"width": 99,
+			"height": 20,
+			"bones": [[0, 4, 100, 14, 6]]
+		},
+		"640": {
+			"name": "bones-loadingprimitives--short-text",
+			"viewportWidth": 99,
+			"width": 99,
+			"height": 20,
+			"bones": [[0, 4, 100, 14, 6]]
 		},
 		"768": {
 			"name": "bones-loadingprimitives--short-text",
-			"viewportWidth": 92,
-			"width": 92,
+			"viewportWidth": 99,
+			"width": 99,
 			"height": 20,
-			"bones": [[0, 2, 100, 16, 6]]
+			"bones": [[0, 4, 100, 14, 6]]
+		},
+		"896": {
+			"name": "bones-loadingprimitives--short-text",
+			"viewportWidth": 99,
+			"width": 99,
+			"height": 20,
+			"bones": [[0, 4, 100, 14, 6]]
 		},
 		"1024": {
 			"name": "bones-loadingprimitives--short-text",
-			"viewportWidth": 92,
-			"width": 92,
+			"viewportWidth": 99,
+			"width": 99,
 			"height": 20,
-			"bones": [[0, 2, 100, 16, 6]]
+			"bones": [[0, 4, 100, 14, 6]]
+		},
+		"1152": {
+			"name": "bones-loadingprimitives--short-text",
+			"viewportWidth": 99,
+			"width": 99,
+			"height": 20,
+			"bones": [[0, 4, 100, 14, 6]]
+		},
+		"1280": {
+			"name": "bones-loadingprimitives--short-text",
+			"viewportWidth": 99,
+			"width": 99,
+			"height": 20,
+			"bones": [[0, 4, 100, 14, 6]]
 		},
 		"1440": {
 			"name": "bones-loadingprimitives--short-text",
-			"viewportWidth": 92,
-			"width": 92,
+			"viewportWidth": 99,
+			"width": 99,
 			"height": 20,
-			"bones": [[0, 2, 100, 16, 6]]
+			"bones": [[0, 4, 100, 14, 6]]
+		},
+		"1920": {
+			"name": "bones-loadingprimitives--short-text",
+			"viewportWidth": 99,
+			"width": 99,
+			"height": 20,
+			"bones": [[0, 4, 100, 14, 6]]
 		}
 	},
 	"_hash": "be3858f696bb04067ffdf8c51217b41b"

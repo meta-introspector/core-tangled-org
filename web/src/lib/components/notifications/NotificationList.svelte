@@ -8,6 +8,7 @@
 	import NotificationItem from "#lib/components/notifications/NotificationItem.svelte";
 	import notificationsNotificationlistSkeletonFixture from "#lib/bones/notifications-notificationlist--skeleton-fixture.bones.json";
 	import notificationsSociallistSkeletonFixture from "#lib/bones/notifications-notificationlist--social-skeleton-fixture.bones.json";
+	import notificationsPlainlistSkeletonFixture from "#lib/bones/notifications-notificationlist--plain-skeleton-fixture.bones.json";
 	import Bones from "#lib/components/ui/Bones.svelte";
 	import { formatCount } from "#lib/format.ts";
 	import type { NotificationSummary, ReadFilter } from "#lib/components/notifications/types.ts";
@@ -39,7 +40,9 @@
 	<Bones
 		capture={title === "social"
 			? notificationsSociallistSkeletonFixture
-			: notificationsNotificationlistSkeletonFixture}
+			: title
+				? notificationsNotificationlistSkeletonFixture
+				: notificationsPlainlistSkeletonFixture}
 	/>
 {:else if title || unreadCount > 0}
 	<LayerCard as="section" class="self-start">

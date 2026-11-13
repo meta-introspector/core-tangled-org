@@ -113,6 +113,66 @@
 		}),
 		truncated: true
 	};
+	const skeletonIdentity = {
+		did: "did:plc:qfpnj4og54vl56wngdriaxug",
+		handle: "oppi.li"
+	} satisfies {
+		did: Did;
+		handle: Handle;
+	};
+	const skeletonProfile = {
+		$type: "org.tangled.actor.profile",
+		description: "tangled guy",
+		pronouns: "he/him",
+		location: "london <> bangalore",
+		links: ["https://oppi.li", "https://op.tngl.io"]
+	} as ProfileRecord;
+	const skeletonCounts: ProfileCounts = {
+		repos: 70,
+		stars: 791,
+		strings: 51,
+		followers: 722,
+		following: 193,
+		vouches: 0
+	};
+	const skeletonPinned: RepoCardData[] = [
+		{
+			name: "tarp",
+			description: "an infinite-canvas terminal multiplexer using gpui",
+			language: "Rust",
+			stars: 26,
+			forks: 1,
+			pulls: 7
+		},
+		{
+			name: "gpui-terminal",
+			description: "a libghostty-vt backed terminal component for gpui",
+			language: "Rust",
+			stars: 6
+		},
+		{
+			name: "stinkpot",
+			description: "sqlite-backed shell history",
+			language: "Go",
+			stars: 67,
+			forks: 7,
+			issues: 1
+		},
+		{
+			name: "pdsfs",
+			description: "mount an atproto PDS repository as a FUSE filesystem",
+			language: "Rust",
+			stars: 133,
+			forks: 6,
+			issues: 1
+		}
+	].map((repo) => ({
+		...repo,
+		repoDid: `did:plc:oppili${repo.name.replace(/[^a-z]/g, "")}`,
+		ownerHandle: skeletonIdentity.handle,
+		createdAt: "2026-03-02T12:00:00Z"
+	}));
+	const skeletonActivity: ProfileActivityData = { ...activity, truncated: false };
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 	const userOverview = async ({ canvas }: PlayContext) => {
 		await expect(
@@ -120,6 +180,15 @@
 		).toBeVisible();
 		await expect(canvas.getByRole("heading", { name: "Activity" })).toBeVisible();
 		await expect(canvas.getByText("1.3k")).toHaveTextContent("1.3k commits");
+		await expect(canvas.getByRole("heading", { name: "Pinned repositories" })).toBeVisible();
+	};
+	const skeletonOverview = async ({ canvas }: PlayContext) => {
+		await expect(
+			canvas.getByRole("heading", {
+				name: `${skeletonIdentity.handle} ${skeletonProfile.pronouns}`
+			})
+		).toBeVisible();
+		await expect(canvas.getByRole("heading", { name: "Activity" })).toBeVisible();
 		await expect(canvas.getByRole("heading", { name: "Pinned repositories" })).toBeVisible();
 	};
 	const organizationOverview = async ({ canvas }: PlayContext) => {
@@ -344,6 +413,15 @@
 	/>
 {/snippet}
 
+{#snippet skeletonContent()}
+	<OverviewTab
+		pinned={skeletonPinned}
+		activity={skeletonActivity}
+		handle={skeletonIdentity.handle}
+		actor={skeletonIdentity.handle}
+	/>
+{/snippet}
+
 {#snippet pinnedContent()}
 	<OverviewTab
 		pinned={repos.slice(0, 3)}
@@ -422,15 +500,29 @@
 	/>
 </Story>
 
-<Story name="Skeleton fixture" asChild play={userOverview} parameters={{ auth: true }}>
+<Story
+	name="Skeleton fixture"
+	asChild
+	play={skeletonOverview}
+	parameters={{
+		auth: true,
+		sveltekit_experimental: {
+			state: {
+				page: {
+					data: { publicConfig: { moderationServiceDid: "did:plc:moderation" } }
+				}
+			}
+		}
+	}}
+>
 	<ProfileChrome
-		{identity}
-		{profile}
-		loadedCounts={counts}
+		identity={skeletonIdentity}
+		profile={skeletonProfile}
+		loadedCounts={skeletonCounts}
 		notJoined={false}
 		bobbinUrl="https://bobbin.example.test"
 		activeTab="overview"
-		{content}
+		content={skeletonContent}
 	/>
 </Story>
 

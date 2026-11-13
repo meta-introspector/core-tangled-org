@@ -13,6 +13,9 @@
 	import { profileCard } from "#lib/seo/og.ts";
 	import Bones from "#lib/components/ui/Bones.svelte";
 	import profileProfilechromeSkeletonFixture from "#lib/bones/profile-profilechrome--skeleton-fixture.bones.json";
+	import bonesProfiletabsSkeletonFixture from "#lib/bones/bones-profiletabs--skeleton-fixture.bones.json";
+	import Card from "#lib/components/ui/Card.svelte";
+	import ProfileTabSkeleton from "#lib/components/profile/ProfileTabSkeleton.svelte";
 
 	let { children, data } = $props();
 
@@ -124,16 +127,27 @@
 	</Pending>
 {/if}
 
+{#snippet chromeSkeleton()}
+	{#if activeTab === "overview"}
+		<Bones capture={profileProfilechromeSkeletonFixture} />
+	{:else}
+		<Bones capture={bonesProfiletabsSkeletonFixture} />
+		<Card padding="none" class="overflow-hidden">
+			<div class="p-md"><ProfileTabSkeleton tab={activeTab} /></div>
+		</Card>
+	{/if}
+{/snippet}
+
 <section class="mx-auto w-full max-w-page py-xl max-sm:px-0.5">
 	<!-- remount on navigation, svelte only paints a pending snippet when the boundary is new -->
 	{#key page.params.handle}
 		<Pending>
 			{#snippet skeleton()}
-				<Bones capture={profileProfilechromeSkeletonFixture} />
+				{@render chromeSkeleton()}
 			{/snippet}
 			{#snippet failed(cause: unknown)}
 				{#if isRedirect(cause)}
-					<Bones capture={profileProfilechromeSkeletonFixture} />
+					{@render chromeSkeleton()}
 				{:else}
 					<div class="px-md py-2xl">
 						<Error size="large" label={failureLabel(cause)} />

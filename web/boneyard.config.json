@@ -1,7 +1,7 @@
 {
-	"breakpoints": [375, 768, 1024, 1440],
+	"breakpoints": [375, 480, 640, 768, 896, 1024, 1152, 1280, 1440, 1920],
 	"out": "./src/lib/bones",
-	"wait": 100,
+	"wait": 1000,
 	"animate": "pulse",
 	"skeletons": {
 		"bones-forklist--skeleton-fixture": {
@@ -13,6 +13,9 @@
 		"bones-loadingprimitives--short-text": {
 			"route": "/iframe.html?id=bones-loadingprimitives--short-text&viewMode=story"
 		},
+		"bones-profiletabs--skeleton-fixture": {
+			"route": "/iframe.html?id=bones-profiletabs--skeleton-fixture&viewMode=story"
+		},
 		"bones-radio--loading-row": {
 			"route": "/iframe.html?id=bones-radio--loading-row&viewMode=story"
 		},
@@ -22,17 +25,26 @@
 		"bones-treeview--skeleton-fixture": {
 			"route": "/iframe.html?id=bones-treeview--skeleton-fixture&viewMode=story"
 		},
+		"notifications-notificationlist--plain-skeleton-fixture": {
+			"route": "/iframe.html?id=notifications-notificationlist--plain-skeleton-fixture&viewMode=story"
+		},
+		"notifications-notificationlist--skeleton-fixture": {
+			"route": "/iframe.html?id=notifications-notificationlist--skeleton-fixture&viewMode=story"
+		},
+		"notifications-notificationlist--social-skeleton-fixture": {
+			"route": "/iframe.html?id=notifications-notificationlist--social-skeleton-fixture&viewMode=story"
+		},
 		"profile-followcard--bordered": {
 			"route": "/iframe.html?id=profile-followcard--bordered&viewMode=story"
 		},
 		"profile-networkvouches--many-vouches": {
 			"route": "/iframe.html?id=profile-networkvouches--many-vouches&viewMode=story"
 		},
-		"profile-profilechrome--skeleton-fixture": {
-			"route": "/iframe.html?id=profile-profilechrome--skeleton-fixture&viewMode=story"
-		},
 		"profile-overviewtab--skeleton-fixture": {
 			"route": "/iframe.html?id=profile-overviewtab--skeleton-fixture&viewMode=story"
+		},
+		"profile-profilechrome--skeleton-fixture": {
+			"route": "/iframe.html?id=profile-profilechrome--skeleton-fixture&viewMode=story"
 		},
 		"profile-stringcard--default": {
 			"route": "/iframe.html?id=profile-stringcard--default&viewMode=story"
@@ -52,11 +64,14 @@
 		"repo-commitview--full-commit": {
 			"route": "/iframe.html?id=repo-commitview--full-commit&viewMode=story"
 		},
+		"repo-diffview--skeleton-fixture": {
+			"route": "/iframe.html?id=repo-diffview--skeleton-fixture&viewMode=story"
+		},
+		"repo-diffview--skeleton-fixture-collapsed": {
+			"route": "/iframe.html?id=repo-diffview--skeleton-fixture-collapsed&viewMode=story"
+		},
 		"repo-filehistoryview--skeleton-fixture": {
 			"route": "/iframe.html?id=repo-filehistoryview--skeleton-fixture&viewMode=story"
-		},
-		"repo-repoforkform--skeleton-fixture": {
-			"route": "/iframe.html?id=repo-repoforkform--skeleton-fixture&viewMode=story"
 		},
 		"repo-issues-issueform--create": {
 			"route": "/iframe.html?id=repo-issues-issueform--create&viewMode=story"
@@ -79,14 +94,17 @@
 		"repo-pulls-pullviewpage--skeleton-fixture": {
 			"route": "/iframe.html?id=repo-pulls-pullviewpage--skeleton-fixture&viewMode=story"
 		},
-		"repo-readme--rendered-sanitized-html": {
-			"route": "/iframe.html?id=repo-readme--rendered-sanitized-html&viewMode=story"
+		"repo-readme--rendered-markdown": {
+			"route": "/iframe.html?id=repo-readme--rendered-markdown&viewMode=story"
 		},
 		"repo-repocard--with-star-button": {
 			"route": "/iframe.html?id=repo-repocard--with-star-button&viewMode=story"
 		},
 		"repo-repochrome--skeleton-fixture": {
 			"route": "/iframe.html?id=repo-repochrome--skeleton-fixture&viewMode=story"
+		},
+		"repo-repoforkform--skeleton-fixture": {
+			"route": "/iframe.html?id=repo-repoforkform--skeleton-fixture&viewMode=story"
 		},
 		"repo-repoheader--full-metadata": {
 			"route": "/iframe.html?id=repo-repoheader--full-metadata&viewMode=story"
@@ -115,38 +133,29 @@
 		"repo-tickets-tickettoolbar--pulls-open": {
 			"route": "/iframe.html?id=repo-tickets-tickettoolbar--pulls-open&viewMode=story"
 		},
-		"timeline-timeline--skeleton-fixture": {
-			"route": "/iframe.html?id=timeline-timeline--skeleton-fixture&viewMode=story"
-		},
 		"settings-settingspanel--content-skeleton-fixture": {
 			"route": "/iframe.html?id=settings-settingspanel--content-skeleton-fixture&viewMode=story"
-		},
-		"ui-toggle--checked": {
-			"route": "/iframe.html?id=ui-toggle--checked&viewMode=story"
-		},
-		"notifications-notificationlist--skeleton-fixture": {
-			"route": "/iframe.html?id=notifications-notificationlist--skeleton-fixture&viewMode=story"
-		},
-		"notifications-notificationlist--social-skeleton-fixture": {
-			"route": "/iframe.html?id=notifications-notificationlist--social-skeleton-fixture&viewMode=story"
-		},
-		"timeline-recentspreview--skeleton-fixture": {
-			"route": "/iframe.html?id=timeline-recentspreview--skeleton-fixture&viewMode=story"
-		},
-		"timeline-notificationspreview--skeleton-fixture": {
-			"route": "/iframe.html?id=timeline-notificationspreview--skeleton-fixture&viewMode=story"
-		},
-		"repo-diffview--skeleton-fixture": {
-			"route": "/iframe.html?id=repo-diffview--skeleton-fixture&viewMode=story"
-		},
-		"repo-diffview--skeleton-fixture-collapsed": {
-			"route": "/iframe.html?id=repo-diffview--skeleton-fixture-collapsed&viewMode=story"
 		},
 		"strings-stringview--code-file": {
 			"route": "/iframe.html?id=strings-stringview--code-file&viewMode=story"
 		},
 		"strings-stringview--markdown-skeleton-fixture": {
 			"route": "/iframe.html?id=strings-stringview--markdown-skeleton-fixture&viewMode=story"
+		},
+		"timeline-notificationspreview--skeleton-fixture": {
+			"route": "/iframe.html?id=timeline-notificationspreview--skeleton-fixture&viewMode=story"
+		},
+		"timeline-recentspreview--skeleton-fixture": {
+			"route": "/iframe.html?id=timeline-recentspreview--skeleton-fixture&viewMode=story"
+		},
+		"timeline-timeline--skeleton-fixture": {
+			"route": "/iframe.html?id=timeline-timeline--skeleton-fixture&viewMode=story"
+		},
+		"timeline-trendingreposlist--skeleton-fixture": {
+			"route": "/iframe.html?id=timeline-trendingreposlist--skeleton-fixture&viewMode=story"
+		},
+		"ui-toggle--checked": {
+			"route": "/iframe.html?id=ui-toggle--checked&viewMode=story"
 		}
 	}
 }

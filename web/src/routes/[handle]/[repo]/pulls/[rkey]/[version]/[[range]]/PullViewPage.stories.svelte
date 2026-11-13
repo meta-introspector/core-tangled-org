@@ -21,6 +21,7 @@
 		sourceBranch,
 		sourceRepoDid,
 		targetBranch,
+		type FixtureFile,
 		type PullFetchOptions
 	} from "#fixtures/pull.ts";
 	import { pullDatasets, type PullDatasetName } from "#fixtures/pullWorstCase.ts";
@@ -33,6 +34,8 @@
 	import type { PullView } from "#lib/api/pullRoute.ts";
 	import type { CommentView } from "#lib/components/comment/comments.ts";
 	import type { PipelineSummary } from "#lib/components/repo/types.ts";
+	import type { CommitSummary } from "#lib/api/repo.ts";
+	import type { ReactionGroup } from "#lib/components/reaction/reactions.ts";
 	import { serviceAuth } from "#storybook/respond.ts";
 
 	type PullViewRouteData = ComponentProps<typeof PullViewRoute>["data"];
@@ -258,6 +261,136 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		};
 	};
 
+	const mergedCommits: CommitSummary[] = [
+		{
+			hash: "ebf196a3c84d2e07b1f59a6d3c0e8b72f4a19d65",
+			shortHash: "ebf196a3",
+			subject:
+				"knot2/{knot-cobs,knot-xrpc},docs: let collaborators add, change and remove label definitions",
+			body: "Signed-off-by: dawn <dawn@tangled.org>",
+			authorName: "dawn",
+			authorEmail: "dawn@tangled.org",
+			when: "2026-11-11T10:00:00Z",
+			parent: "0f188a26d1b7e94c3a05f28e6b9d7c41a3e5f082",
+			changeId: "xtltpmvqzwkrsnyoulxmqpvtkzrwnsyo",
+			commentCount: 0,
+			stat: { insertions: 119, deletions: 11 }
+		},
+		{
+			hash: "0f188a26d1b7e94c3a05f28e6b9d7c41a3e5f082",
+			shortHash: "0f188a26",
+			subject:
+				"web/labels: let collaborators add and delete labels from the sidebar and settings",
+			body: "Signed-off-by: dawn <dawn@tangled.org>",
+			authorName: "dawn",
+			authorEmail: "dawn@tangled.org",
+			when: "2026-11-11T09:30:00Z",
+			parent: base,
+			changeId: "nyxxzxsolrkqwtpmvyzsnoxkrlqwmtpv",
+			commentCount: 0,
+			stat: { insertions: 53, deletions: 52 }
+		}
+	];
+
+	const changedFile = (
+		path: string,
+		row: number,
+		insertions: number,
+		deletions: number
+	): FixtureFile => {
+		const context = Array.from({ length: 6 }, (_, i) => `let field_${i} = read(${i});`);
+		const removed = Array.from({ length: deletions }, (_, i) => `let old_${i} = read(${i});`);
+		const added = Array.from({ length: insertions }, (_, i) => `let next_${i} = read(${i});`);
+		return {
+			path,
+			row,
+			old: [...context, ...removed, ...context].join("\n") + "\n",
+			next: [...context, ...added, ...context].join("\n") + "\n"
+		};
+	};
+
+	const mergedFiles: FixtureFile[] = [
+		changedFile("knot2/crates/knot-cobs/src/label.rs", 0, 1, 1),
+		changedFile("knot2/crates/knot-cobs/src/social.rs", 0, 54, 3),
+		changedFile("knot2/crates/knot-xrpc/src/social.rs", 0, 5, 2),
+		changedFile("knot2/crates/knot-xrpc/src/tests.rs", 0, 58, 4),
+		changedFile("web/src/lib/api/access.ts", 1, 4, 0),
+		changedFile("web/src/lib/api/labels.ts", 1, 1, 1),
+		changedFile("docs/src/content/docs/guides/access.md", 0, 1, 1),
+		changedFile("web/src/lib/components/repo/SubjectLabelPanel.svelte", 1, 1, 1),
+		changedFile("web/src/lib/components/settings/RepoGeneralForm.svelte", 1, 45, 48),
+		changedFile("web/src/routes/[handle]/[repo]/settings/labels/new/+page.ts", 1, 2, 2)
+	];
+
+	const mergedAuthor = { did: "did:plc:ptrpet" as Did, handle: "ptr.pet" };
+
+	const mergedComment = (rkey: string, did: string, handle: string, body: string) => ({
+		uri: `at://${did}/sh.tangled.feed.comment/${rkey}`,
+		rkey,
+		authorDid: did,
+		authorHandle: handle,
+		createdAt: "2026-11-11T11:00:00Z",
+		body
+	});
+
+	const skeletonData = pageData({
+		counts: { stars: 1400, issues: 337, pulls: 42, forks: 233 },
+		pull: {
+			rkey: "4743",
+			title: "let collaborators add, change and remove label definitions",
+			body: "Signed-off-by: dawn <dawn@tangled.org>",
+			state: "completed",
+			createdAt: "2026-11-11T10:30:00Z",
+			targetBranch: "master",
+			author: mergedAuthor,
+			source: { repo: repoDid as Did, branch: "dwn/collab-labeldef" },
+			versions: [{ base, head: mergedCommits[0].hash, createdAt: "2026-11-11T10:30:00Z" }],
+			reactions: [
+				{ kind: "👍", count: 3, users: [], isReacted: false }
+			] satisfies ReactionGroup[]
+		} as unknown as Partial<typeof pull>,
+		view: { mode: "diff", version: 0, base, head: mergedCommits[0].hash },
+		comments: [
+			mergedComment("3mlboltless", "did:plc:boltless", "boltless.me", "test"),
+			mergedComment("3mlptrpet", mergedAuthor.did, mergedAuthor.handle, "test"),
+			mergedComment("3mlanirudh", "did:plc:anirudh", "anirudh.fi", "g")
+		],
+		commits: mergedCommits
+	} as Overrides & { commits: CommitSummary[] });
+
+	const mergedPipeline: PipelineSummary = {
+		id: "3mlabeldef",
+		sha: mergedCommits[0].hash,
+		createdAt: "2026-11-11T10:31:00Z",
+		trigger: {
+			kind: "pull_request",
+			targetRef: "master",
+			sourceLabel: "dwn/collab-labeldef"
+		},
+		workflows: [
+			{ name: "commit-lint.yml", status: "success", duration: 25_000 },
+			{ name: "fmt.yml", status: "success", duration: 24_000 },
+			{ name: "test.yml", status: "success", duration: 108_000 }
+		]
+	};
+
+	const holdFileContents = () => {
+		const mocked = window.fetch;
+		window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+			const url = new URL(
+				String(input instanceof Request ? input.url : input),
+				location.href
+			);
+			const name = url.pathname.split(".").at(-1);
+			if (name === "getBlob" || name === "getEntry") return new Promise<Response>(() => {});
+			return mocked(input, init);
+		}) as typeof fetch;
+		const held = window.fetch;
+		return () => {
+			if (window.fetch === held) window.fetch = mocked;
+		};
+	};
+
 	const { Story } = defineMeta({
 		title: "Repo/Pulls/PullViewPage",
 		component: PullViewRoute,
@@ -268,13 +401,24 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	});
 </script>
 
-<Story name="Skeleton fixture" parameters={{ auth: false }} />
+<Story
+	name="Skeleton fixture"
+	args={{ data: skeletonData }}
+	parameters={{
+		auth: true,
+		pullFetch: {
+			pipeline: mergedPipeline,
+			dataset: { commits: mergedCommits, head: mergedCommits[0].hash, files: mergedFiles }
+		}
+	}}
+	beforeEach={holdFileContents}
+/>
 
 <Story
 	name="Pending"
 	args={{ data: { ...data, page: new Promise(() => {}) } }}
 	play={async ({ canvasElement }) => {
-		await expect(canvasElement.querySelector(".bone-pulse")).not.toBeNull();
+		await expect(canvasElement.querySelector(".bone-shimmer")).not.toBeNull();
 	}}
 />
 

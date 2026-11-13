@@ -51,7 +51,7 @@
 		makeIssue("3mrkgcxb4m424", "Dark mode contrast on the issue label panel", "closed", 7)
 	];
 
-	const pulls: PullSummary[] = Array.from({ length: 50 }, (_, index) => ({
+	const pulls: PullSummary[] = Array.from({ length: 30 }, (_, index) => ({
 		uri: `at://did:plc:author/sh.tangled.repo.pull/3pull${index}`,
 		rkey: `3pull${index}`,
 		title: [

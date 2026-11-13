@@ -1,6 +1,6 @@
 <script lang="ts">
-	import repoReadmeRenderedSanitizedHtml from "#lib/bones/repo-readme--rendered-sanitized-html.bones.json";
+	import repoReadmeRenderedMarkdown from "#lib/bones/repo-readme--rendered-markdown.bones.json";
 	import Bones from "#lib/components/ui/Bones.svelte";
 </script>
 
-<Bones class="mt-md" capture={repoReadmeRenderedSanitizedHtml} />
+<Bones class="mt-md" capture={repoReadmeRenderedMarkdown} />

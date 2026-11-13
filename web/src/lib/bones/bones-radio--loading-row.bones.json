@@ -2,42 +2,102 @@
 	"breakpoints": {
 		"375": {
 			"name": "bones-radio--loading-row",
-			"viewportWidth": 133,
-			"width": 133,
+			"viewportWidth": 142,
+			"width": 142,
 			"height": 23,
 			"bones": [
-				[0, 2, 11.992, 16, "50%"],
-				[17.9881, 2, 82.0119, 16, 6]
+				[0, 2, 11.28, 16, "50%"],
+				[16.92, 4, 83.08, 14, 6]
+			]
+		},
+		"480": {
+			"name": "bones-radio--loading-row",
+			"viewportWidth": 142,
+			"width": 142,
+			"height": 23,
+			"bones": [
+				[0, 2, 11.28, 16, "50%"],
+				[16.92, 4, 83.08, 14, 6]
+			]
+		},
+		"640": {
+			"name": "bones-radio--loading-row",
+			"viewportWidth": 142,
+			"width": 142,
+			"height": 23,
+			"bones": [
+				[0, 2, 11.28, 16, "50%"],
+				[16.92, 4, 83.08, 14, 6]
 			]
 		},
 		"768": {
 			"name": "bones-radio--loading-row",
-			"viewportWidth": 133,
-			"width": 133,
+			"viewportWidth": 142,
+			"width": 142,
 			"height": 23,
 			"bones": [
-				[0, 2, 11.992, 16, "50%"],
-				[17.9881, 2, 82.0119, 16, 6]
+				[0, 2, 11.28, 16, "50%"],
+				[16.92, 4, 83.08, 14, 6]
+			]
+		},
+		"896": {
+			"name": "bones-radio--loading-row",
+			"viewportWidth": 142,
+			"width": 142,
+			"height": 23,
+			"bones": [
+				[0, 2, 11.28, 16, "50%"],
+				[16.92, 4, 83.08, 14, 6]
 			]
 		},
 		"1024": {
 			"name": "bones-radio--loading-row",
-			"viewportWidth": 133,
-			"width": 133,
+			"viewportWidth": 142,
+			"width": 142,
 			"height": 23,
 			"bones": [
-				[0, 2, 11.992, 16, "50%"],
-				[17.9881, 2, 82.0119, 16, 6]
+				[0, 2, 11.28, 16, "50%"],
+				[16.92, 4, 83.08, 14, 6]
+			]
+		},
+		"1152": {
+			"name": "bones-radio--loading-row",
+			"viewportWidth": 142,
+			"width": 142,
+			"height": 23,
+			"bones": [
+				[0, 2, 11.28, 16, "50%"],
+				[16.92, 4, 83.08, 14, 6]
+			]
+		},
+		"1280": {
+			"name": "bones-radio--loading-row",
+			"viewportWidth": 142,
+			"width": 142,
+			"height": 23,
+			"bones": [
+				[0, 2, 11.28, 16, "50%"],
+				[16.92, 4, 83.08, 14, 6]
 			]
 		},
 		"1440": {
 			"name": "bones-radio--loading-row",
-			"viewportWidth": 133,
-			"width": 133,
+			"viewportWidth": 142,
+			"width": 142,
 			"height": 23,
 			"bones": [
-				[0, 2, 11.992, 16, "50%"],
-				[17.9881, 2, 82.0119, 16, 6]
+				[0, 2, 11.28, 16, "50%"],
+				[16.92, 4, 83.08, 14, 6]
+			]
+		},
+		"1920": {
+			"name": "bones-radio--loading-row",
+			"viewportWidth": 142,
+			"width": 142,
+			"height": 23,
+			"bones": [
+				[0, 2, 11.28, 16, "50%"],
+				[16.92, 4, 83.08, 14, 6]
 			]
 		}
 	},

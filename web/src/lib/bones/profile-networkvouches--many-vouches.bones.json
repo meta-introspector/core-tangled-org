@@ -2,48 +2,114 @@
 	"breakpoints": {
 		"375": {
 			"name": "profile-networkvouches--many-vouches",
-			"viewportWidth": 343,
-			"width": 343,
+			"viewportWidth": 328,
+			"width": 328,
 			"height": 39,
 			"bones": [
 				[0, 0, 100, 39, 8, true, 15, true],
-				[2.6239, 12, 42.0007, 16, 6],
-				[68.955, 9, 28.4211, 21, 6]
+				[2.7439, 16, 43.9215, 10, 6],
+				[67.1494, 14, 30.1067, 14, 6]
+			]
+		},
+		"480": {
+			"name": "profile-networkvouches--many-vouches",
+			"viewportWidth": 433,
+			"width": 433,
+			"height": 39,
+			"bones": [
+				[0, 0, 100, 39, 8, true, 15, true],
+				[2.0785, 16, 33.2708, 10, 6],
+				[75.1155, 14, 22.806, 14, 6]
+			]
+		},
+		"640": {
+			"name": "profile-networkvouches--many-vouches",
+			"viewportWidth": 593,
+			"width": 593,
+			"height": 39,
+			"bones": [
+				[0, 0, 100, 39, 8, true, 15, true],
+				[1.5177, 16, 24.2938, 10, 6],
+				[81.8297, 14, 16.6526, 14, 6]
 			]
 		},
 		"768": {
 			"name": "profile-networkvouches--many-vouches",
-			"viewportWidth": 736,
-			"width": 736,
+			"viewportWidth": 721,
+			"width": 721,
 			"height": 39,
 			"bones": [
 				[0, 0, 100, 39, 8, true, 15, true],
-				[1.2228, 12, 19.5737, 16, 6],
-				[85.532, 9, 13.2452, 21, 6]
+				[1.2483, 16, 19.9809, 10, 6],
+				[85.0555, 14, 13.6963, 14, 6]
+			]
+		},
+		"896": {
+			"name": "profile-networkvouches--many-vouches",
+			"viewportWidth": 849,
+			"width": 849,
+			"height": 39,
+			"bones": [
+				[0, 0, 100, 39, 8, true, 15, true],
+				[1.0601, 16, 16.9685, 10, 6],
+				[87.3086, 14, 11.6313, 14, 6]
 			]
 		},
 		"1024": {
 			"name": "profile-networkvouches--many-vouches",
-			"viewportWidth": 992,
-			"width": 992,
+			"viewportWidth": 977,
+			"width": 977,
 			"height": 39,
 			"bones": [
 				[0, 0, 100, 39, 8, true, 15, true],
-				[0.9073, 12, 14.5224, 16, 6],
-				[89.2657, 9, 9.8271, 21, 6]
+				[0.9212, 16, 14.7454, 10, 6],
+				[88.9713, 14, 10.1075, 14, 6]
+			]
+		},
+		"1152": {
+			"name": "profile-networkvouches--many-vouches",
+			"viewportWidth": 1105,
+			"width": 1105,
+			"height": 39,
+			"bones": [
+				[0, 0, 100, 39, 8, true, 15, true],
+				[0.8145, 16, 13.0373, 10, 6],
+				[90.2489, 14, 8.9367, 14, 6]
+			]
+		},
+		"1280": {
+			"name": "profile-networkvouches--many-vouches",
+			"viewportWidth": 1233,
+			"width": 1233,
+			"height": 39,
+			"bones": [
+				[0, 0, 100, 39, 8, true, 15, true],
+				[0.7299, 16, 11.6839, 10, 6],
+				[91.2612, 14, 8.0089, 14, 6]
 			]
 		},
 		"1440": {
 			"name": "profile-networkvouches--many-vouches",
-			"viewportWidth": 1408,
-			"width": 1408,
+			"viewportWidth": 1393,
+			"width": 1393,
 			"height": 39,
 			"bones": [
 				[0, 0, 100, 39, 8, true, 15, true],
-				[0.6392, 12, 10.2317, 16, 6],
-				[92.4372, 9, 6.9236, 21, 6]
+				[0.6461, 16, 10.3419, 10, 6],
+				[92.2649, 14, 7.089, 14, 6]
+			]
+		},
+		"1920": {
+			"name": "profile-networkvouches--many-vouches",
+			"viewportWidth": 1873,
+			"width": 1873,
+			"height": 39,
+			"bones": [
+				[0, 0, 100, 39, 8, true, 15, true],
+				[0.4805, 16, 7.6915, 10, 6],
+				[94.2472, 14, 5.2723, 14, 6]
 			]
 		}
 	},
-	"_hash": "3fa949795652cbd677e5604120e57996"
+	"_hash": "f4edb2812a4a486c14146b493ad87042"
 }

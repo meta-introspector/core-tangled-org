@@ -753,20 +753,69 @@
 	}
 }
 
-@utility bone-pulse {
-	/* fade-in has to be second so it overrides pulse during its 120ms */
-	animation:
-		var(--animate-pulse),
-		bone-fade-in 120ms ease-out;
+@utility bone-enter {
+	animation: bone-enter 200ms ease;
 
 	@media (prefers-reduced-motion: reduce) {
 		animation: none;
 	}
 }
 
-@keyframes bone-fade-in {
+@keyframes bone-enter {
 	from {
 		opacity: 0;
+	}
+}
+
+@utility bone-shimmer {
+	--bone-band: clamp(80px, 40vw, 320px);
+	--bone-shimmer-size: calc(var(--bone-band) * 2.6604);
+	background-image: repeating-linear-gradient(
+		110deg,
+		color-mix(in srgb, var(--bone-highlight) 0%, transparent) calc(var(--bone-band) * 0),
+		color-mix(in srgb, var(--bone-highlight) 1.7%, transparent) calc(var(--bone-band) * 0.0708),
+		color-mix(in srgb, var(--bone-highlight) 6.7%, transparent) calc(var(--bone-band) * 0.1417),
+		color-mix(in srgb, var(--bone-highlight) 14.6%, transparent) calc(var(--bone-band) * 0.2125),
+		color-mix(in srgb, var(--bone-highlight) 25%, transparent) calc(var(--bone-band) * 0.2833),
+		color-mix(in srgb, var(--bone-highlight) 37.1%, transparent) calc(var(--bone-band) * 0.3542),
+		color-mix(in srgb, var(--bone-highlight) 50%, transparent) calc(var(--bone-band) * 0.425),
+		color-mix(in srgb, var(--bone-highlight) 62.9%, transparent) calc(var(--bone-band) * 0.4958),
+		color-mix(in srgb, var(--bone-highlight) 75%, transparent) calc(var(--bone-band) * 0.5667),
+		color-mix(in srgb, var(--bone-highlight) 85.4%, transparent) calc(var(--bone-band) * 0.6375),
+		color-mix(in srgb, var(--bone-highlight) 93.3%, transparent) calc(var(--bone-band) * 0.7083),
+		color-mix(in srgb, var(--bone-highlight) 98.3%, transparent) calc(var(--bone-band) * 0.7792),
+		color-mix(in srgb, var(--bone-highlight) 100%, transparent) calc(var(--bone-band) * 0.85),
+		color-mix(in srgb, var(--bone-highlight) 98.3%, transparent) calc(var(--bone-band) * 0.8625),
+		color-mix(in srgb, var(--bone-highlight) 93.3%, transparent) calc(var(--bone-band) * 0.875),
+		color-mix(in srgb, var(--bone-highlight) 85.4%, transparent) calc(var(--bone-band) * 0.8875),
+		color-mix(in srgb, var(--bone-highlight) 75%, transparent) calc(var(--bone-band) * 0.9),
+		color-mix(in srgb, var(--bone-highlight) 62.9%, transparent) calc(var(--bone-band) * 0.9125),
+		color-mix(in srgb, var(--bone-highlight) 50%, transparent) calc(var(--bone-band) * 0.925),
+		color-mix(in srgb, var(--bone-highlight) 37.1%, transparent) calc(var(--bone-band) * 0.9375),
+		color-mix(in srgb, var(--bone-highlight) 25%, transparent) calc(var(--bone-band) * 0.95),
+		color-mix(in srgb, var(--bone-highlight) 14.6%, transparent) calc(var(--bone-band) * 0.9625),
+		color-mix(in srgb, var(--bone-highlight) 6.7%, transparent) calc(var(--bone-band) * 0.975),
+		color-mix(in srgb, var(--bone-highlight) 1.7%, transparent) calc(var(--bone-band) * 0.9875),
+		color-mix(in srgb, var(--bone-highlight) 0%, transparent) calc(var(--bone-band) * 1),
+		transparent calc(var(--bone-band) * 2.5)
+	);
+	background-size: var(--bone-shimmer-size) 100%;
+	background-repeat: repeat-x;
+	background-attachment: fixed;
+	animation: bone-shimmer var(--bone-shimmer-duration, 1490ms) linear infinite;
+
+	@media (prefers-reduced-motion: reduce) {
+		background-image: none;
+		animation: none;
+	}
+}
+
+@keyframes bone-shimmer {
+	from {
+		background-position-x: 0;
+	}
+	to {
+		background-position-x: var(--bone-shimmer-size);
 	}
 }
 
@@ -798,6 +847,7 @@
 		--text-swap-translate-y: 4px;
 		--text-swap-blur: 2px;
 		--text-swap-ease: ease-in-out;
+		--bone-highlight: rgb(255 255 255 / 0.6);
 	}
 }
 
@@ -805,6 +855,7 @@
    land: the theme layer in the app, unlayered in the docs */
 :root {
 	@variant dark {
+		--bone-highlight: rgb(255 255 255 / 0.1);
 		--color-background-default: #141414;
 		--color-background-subtle: #1a1a1a;
 		--color-background-inset: #1f1f1f;

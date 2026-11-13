@@ -4,44 +4,80 @@
 	import LastCommitPanel from "#lib/components/repo/LastCommitPanel.svelte";
 	import TreeHeader from "#lib/components/repo/TreeHeader.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
+	import type { TreeEntrySummary } from "#lib/components/repo/types.ts";
 
-	const entries = Array.from({ length: 24 }, (_, index) => ({
-		name:
-			index < 5
-				? ["components", "routes", "tests", "README.md", "package.json"][index]
-				: `module-${index}.ts`,
-		kind: index < 3 ? ("directory" as const) : ("file" as const),
-		size: index < 3 ? 0 : 128 + index * 71,
-		lastCommitHash: `${String(index).padStart(8, "0")}abcdef01234567`,
-		lastCommitWhen: "2026-08-19T12:00:00Z",
-		lastCommitMessage: [
-			"align generated skeleton geometry",
-			"preserve panel borders",
-			"update repository components"
-		][index % 3]
-	}));
+	const entries: TreeEntrySummary[] = [
+		{
+			name: "containerfiles",
+			kind: "directory",
+			size: 0,
+			lastCommitHash: "3406479f009c5963088664e0e99b3c1f4d720ae5",
+			lastCommitWhen: "2026-10-26T17:36:39+09:00",
+			lastCommitMessage:
+				"Cargo,nix,knotmirror/crates: rename `gitmirror*` crates to `knotmirror*`"
+		},
+		{
+			name: "crates",
+			kind: "directory",
+			size: 0,
+			lastCommitHash: "a79fd7d5816716090d1206187b71987d6c1eddc2",
+			lastCommitWhen: "2026-11-12T20:46:40+03:00",
+			lastCommitMessage: "bobbin/xrpc: let a test helper go unused in some test binaries"
+		},
+		{
+			name: "worker",
+			kind: "directory",
+			size: 0,
+			lastCommitHash: "ab09a8ee1d9278bb71ddeff249388130d3464e16",
+			lastCommitWhen: "2026-10-01T15:55:53+09:00",
+			lastCommitMessage: "bobbin: rename `mirror_v2` to `mirror`"
+		},
+		{
+			name: "default.nix",
+			kind: "file",
+			size: 550,
+			lastCommitHash: "2a93a241674a777cb8d898317ab805339580c1cb",
+			lastCommitWhen: "2026-05-28T10:02:02+03:00",
+			lastCommitMessage: "rustfmt: don't try to format autogened _lex"
+		},
+		{
+			name: "example.toml",
+			kind: "file",
+			size: 12545,
+			lastCommitHash: "b9b215be0347294c501fa721600b004237fae070",
+			lastCommitWhen: "2026-11-11T17:20:37+02:00",
+			lastCommitMessage:
+				"bobbin: sync future private git repos as an indexer, poll-only for now"
+		}
+	];
 	const commit = {
-		hash: "0123456789abcdef0123456789abcdef01234567",
-		shortHash: "01234567",
-		subject: "align generated skeleton geometry",
+		hash: "a79fd7d5816716090d1206187b71987d6c1eddc2",
+		shortHash: "a79fd7d5",
+		subject: "bobbin/xrpc: let a test helper go unused in some test binaries",
 		body: "",
-		authorName: "alice",
-		authorEmail: "alice@tangled.org",
-		when: "2026-08-19T12:00:00Z"
+		authorName: "dawn",
+		authorEmail: "dawn@tangled.org",
+		when: "2026-11-12T20:46:40+03:00"
 	};
 	const { Story } = defineMeta({ title: "Bones/TreeView" });
 </script>
 
 <Story name="Skeleton fixture" asChild>
 	<Card padding="none" class="relative mx-auto w-full p-md">
-		<TreeHeader ownerHandle="alice" repoName="tangled" ref="main" path="src/lib" {entries} />
-		<LastCommitPanel ownerHandle="alice" repoName="tangled" {commit} />
-		<FileTree
-			ownerHandle="alice"
-			repoName="tangled"
-			ref="main"
+		<TreeHeader
+			ownerHandle="tangled.org"
+			repoName="core"
+			ref="master"
+			path="bobbin"
 			{entries}
-			path="src/lib"
+		/>
+		<LastCommitPanel ownerHandle="tangled.org" repoName="core" {commit} />
+		<FileTree
+			ownerHandle="tangled.org"
+			repoName="core"
+			ref="master"
+			{entries}
+			path="bobbin"
 			withMessage
 		/>
 	</Card>

@@ -5,28 +5,70 @@
 			"viewportWidth": 23,
 			"width": 23,
 			"height": 20,
-			"bones": [[0, 3, 100, 15, 6]]
+			"bones": [[0, 7, 100, 10, 6]]
+		},
+		"480": {
+			"name": "bones-loadingprimitives--count",
+			"viewportWidth": 23,
+			"width": 23,
+			"height": 20,
+			"bones": [[0, 7, 100, 10, 6]]
+		},
+		"640": {
+			"name": "bones-loadingprimitives--count",
+			"viewportWidth": 23,
+			"width": 23,
+			"height": 20,
+			"bones": [[0, 7, 100, 10, 6]]
 		},
 		"768": {
 			"name": "bones-loadingprimitives--count",
 			"viewportWidth": 23,
 			"width": 23,
 			"height": 20,
-			"bones": [[0, 3, 100, 15, 6]]
+			"bones": [[0, 7, 100, 10, 6]]
+		},
+		"896": {
+			"name": "bones-loadingprimitives--count",
+			"viewportWidth": 23,
+			"width": 23,
+			"height": 20,
+			"bones": [[0, 7, 100, 10, 6]]
 		},
 		"1024": {
 			"name": "bones-loadingprimitives--count",
 			"viewportWidth": 23,
 			"width": 23,
 			"height": 20,
-			"bones": [[0, 3, 100, 15, 6]]
+			"bones": [[0, 7, 100, 10, 6]]
+		},
+		"1152": {
+			"name": "bones-loadingprimitives--count",
+			"viewportWidth": 23,
+			"width": 23,
+			"height": 20,
+			"bones": [[0, 7, 100, 10, 6]]
+		},
+		"1280": {
+			"name": "bones-loadingprimitives--count",
+			"viewportWidth": 23,
+			"width": 23,
+			"height": 20,
+			"bones": [[0, 7, 100, 10, 6]]
 		},
 		"1440": {
 			"name": "bones-loadingprimitives--count",
 			"viewportWidth": 23,
 			"width": 23,
 			"height": 20,
-			"bones": [[0, 3, 100, 15, 6]]
+			"bones": [[0, 7, 100, 10, 6]]
+		},
+		"1920": {
+			"name": "bones-loadingprimitives--count",
+			"viewportWidth": 23,
+			"width": 23,
+			"height": 20,
+			"bones": [[0, 7, 100, 10, 6]]
 		}
 	},
 	"_hash": "9290e072fec81f808ca79da5e6ea2f31"

@@ -12,10 +12,26 @@
 	export interface BonesCapture {
 		breakpoints: Record<string, Shot>;
 	}
+
+	const shimmerMsPerBand = (2.5 / Math.cos((20 * Math.PI) / 180)) * 1.75;
+
+	function shimmer(node: HTMLElement) {
+		const band = Math.min(Math.max(document.documentElement.clientWidth * 0.4, 80), 320);
+		node.style.setProperty(
+			"--bone-shimmer-duration",
+			`${Math.round(band * shimmerMsPerBand)}ms`
+		);
+		for (const animation of node.getAnimations({ subtree: true })) {
+			if (animation instanceof CSSAnimation && animation.animationName === "bone-shimmer") {
+				animation.startTime = 0;
+			}
+		}
+	}
 </script>
 
 <script lang="ts">
 	import { browser } from "$app/env";
+	import { skeletonExit, trackSkeleton } from "#lib/components/ui/skeletonExit.ts";
 
 	interface Props {
 		capture: BonesCapture;
@@ -48,7 +64,7 @@
 	const isContainer = (bone: RawBone) => bone[5] === true;
 
 	interface Layer {
-		pulse: boolean;
+		leaf: boolean;
 		bones: RawBone[];
 	}
 
@@ -65,18 +81,18 @@
 				bottom: y + (bone[3] as number)
 			};
 		};
-		const result: Layer[] = [{ pulse: false, bones: [] }];
+		const result: Layer[] = [{ leaf: false, bones: [] }];
 		const leaves: ReturnType<typeof box>[] = [];
 		for (const bone of shot.bones) {
 			const rect = box(bone);
 			const tail = result[result.length - 1];
 			if (!isContainer(bone)) {
 				leaves.push(rect);
-				if (tail.pulse) tail.bones.push(bone);
-				else result.push({ pulse: true, bones: [bone] });
+				if (tail.leaf) tail.bones.push(bone);
+				else result.push({ leaf: true, bones: [bone] });
 				continue;
 			}
-			if (bone[7] !== true && !bone[6]) continue;
+			if (!bone[7] && !bone[6]) continue;
 			const covers = leaves.some(
 				(leaf) =>
 					leaf.left < rect.right &&
@@ -85,7 +101,7 @@
 					rect.top < leaf.bottom
 			);
 			if (!covers) result[0].bones.push(bone);
-			else if (tail.pulse) result.push({ pulse: false, bones: [bone] });
+			else if (tail.leaf) result.push({ leaf: false, bones: [bone] });
 			else tail.bones.push(bone);
 		}
 		return result.filter((layer) => layer.bones.length > 0);
@@ -128,14 +144,16 @@
 		const h = bone[3] as number;
 		const radius = bone[4] as number | string;
 		const edges = (bone[6] as number) ?? 0;
-		const background = bone[7] === true;
+		const surface = bone[7];
 		// stretching an avatar to percentage width turns it into an oval
 		const circle = radius === "50%" && Math.abs((w / 100) * captured - h) < 4;
-		const fill = isContainer(bone)
-			? background
-				? "var(--color-background-default)"
-				: "transparent"
-			: "var(--color-background-muted)";
+		const fill = !isContainer(bone)
+			? "var(--color-background-muted)"
+			: typeof surface === "string"
+				? `var(--color-background-${surface})`
+				: surface === true
+					? "var(--color-background-default)"
+					: "transparent";
 		const border = (bit: number, side: string) =>
 			edges & bit ? `border-${side}:1px solid var(--color-border-default);` : "";
 		return [
@@ -153,14 +171,24 @@
 </script>
 
 {#if shot}
-	<div class={className} aria-hidden="true">
+	<div
+		class={["bone-enter", className]}
+		aria-hidden="true"
+		data-skeleton
+		{@attach shimmer}
+		{@attach trackSkeleton}
+		out:skeletonExit|global
+	>
 		{#each Array(repeat).keys() as index (index)}
 			<div class="relative w-full" style="height:{shot.height}px">
 				{#each layers as layer, l (l)}
-					<div class="absolute inset-0 {layer.pulse ? 'bone-pulse' : ''}">
+					<div class="absolute inset-0">
 						{#each layer.bones as bone, i (i)}
 							<div
-								class="absolute box-border overflow-hidden"
+								class={[
+									"absolute box-border overflow-hidden",
+									layer.leaf && "bone-shimmer"
+								]}
 								style={boneStyle(bone, shot.width)}
 							></div>
 						{/each}

@@ -11,7 +11,7 @@ overrides:
 patchedDependencies:
   '@pierre/diffs@1.6.1': 3e5f4b454dc1b27920ac06ec6b2a03eeac337333cebd93b896f01f7c3bcfcdf6
   '@sveltejs/adapter-bun@1.0.0': 7a4161ba8d719c64682bae85cfec228d726017b4217ca64b3758527625d972fb
-  boneyard-js@1.9.0: e9bda6b0720bed34eefee605bd041784ac2849ae4d27120d9815663d342f694f
+  boneyard-js@1.9.0: 0f8951096ab45c5931cedd214d298a3f190a597722f35658165750b3c4a9f24b
   cobe@2.0.1: 3b6a4b0984026f2dc3a5794e2542b83b483af86b03ee6531f396e9d6fd62e62d
   svelte@5.57.2: ea4cd117072ee1f738eef9403b73710aff64ede205564fb5b70173803dddb117
 
@@ -66,7 +66,7 @@ importers:
         version: 6.0.6
       boneyard-js:
         specifier: 1.9.0
-        version: 1.9.0(patch_hash=e9bda6b0720bed34eefee605bd041784ac2849ae4d27120d9815663d342f694f)(react@19.2.8)(svelte@5.57.2(patch_hash=ea4cd117072ee1f738eef9403b73710aff64ede205564fb5b70173803dddb117)(@typescript-eslint/types@8.64.0))(vite@8.3.4(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(yaml@2.9.0))
+        version: 1.9.0(patch_hash=0f8951096ab45c5931cedd214d298a3f190a597722f35658165750b3c4a9f24b)(react@19.2.8)(svelte@5.57.2(patch_hash=ea4cd117072ee1f738eef9403b73710aff64ede205564fb5b70173803dddb117)(@typescript-eslint/types@8.64.0))(vite@8.3.4(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(yaml@2.9.0))
       cobe:
         specifier: 2.0.1
         version: 2.0.1(patch_hash=3b6a4b0984026f2dc3a5794e2542b83b483af86b03ee6531f396e9d6fd62e62d)
@@ -5229,7 +5229,7 @@ snapshots:
 
   blake3-wasm@2.1.5: {}
 
-  boneyard-js@1.9.0(patch_hash=e9bda6b0720bed34eefee605bd041784ac2849ae4d27120d9815663d342f694f)(react@19.2.8)(svelte@5.57.2(patch_hash=ea4cd117072ee1f738eef9403b73710aff64ede205564fb5b70173803dddb117)(@typescript-eslint/types@8.64.0))(vite@8.3.4(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(yaml@2.9.0)):
+  boneyard-js@1.9.0(patch_hash=0f8951096ab45c5931cedd214d298a3f190a597722f35658165750b3c4a9f24b)(react@19.2.8)(svelte@5.57.2(patch_hash=ea4cd117072ee1f738eef9403b73710aff64ede205564fb5b70173803dddb117)(@typescript-eslint/types@8.64.0))(vite@8.3.4(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(yaml@2.9.0)):
     dependencies:
       playwright: 1.61.1
     optionalDependencies:

@@ -43,7 +43,7 @@
 	play={async ({ canvas }) => {
 		await expect(await canvas.findByText("28")).toBeVisible();
 		const open = canvas.getByRole("link", { name: "Open" });
-		await waitFor(() => expect(open.querySelector(".bone-pulse")).toBeVisible());
+		await waitFor(() => expect(open.querySelector(".bone-shimmer")).toBeVisible());
 		const closed = canvas.getByRole("link", { name: /^Closed/ });
 		await expect(open.offsetHeight).toBe(closed.offsetHeight);
 		await expect(canvas.getByRole("navigation").getBoundingClientRect().height).toBe(

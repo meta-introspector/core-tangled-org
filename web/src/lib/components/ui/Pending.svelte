@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { browser } from "$app/env";
 	import type { Snippet } from "svelte";
+	import { skeletonExit, trackSkeleton } from "#lib/components/ui/skeletonExit.ts";
 
 	interface Props {
 		/** omit to fill in silently, the boundary still owns the suspension */
@@ -35,6 +36,8 @@
 <!-- no delay here: load.ts already held the navigation for the window -->
 {#snippet gated()}
 	{#if skeleton}
-		{@render skeleton()}
+		<div class="contents" data-skeleton {@attach trackSkeleton} out:skeletonExit|global>
+			{@render skeleton()}
+		</div>
 	{/if}
 {/snippet}

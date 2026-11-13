@@ -1,5 +1,4 @@
 <script lang="ts">
-	import Users from "$icon/users";
 	import { profileIdentifier } from "#lib/api/identity.ts";
 	import OverviewTab from "#lib/components/profile/tabs/OverviewTab.svelte";
 	import PeopleTab from "#lib/components/profile/tabs/PeopleTab.svelte";
@@ -11,27 +10,11 @@
 	import OrganizationSettingsTab from "#routes/[handle]/settings/OrganizationSettingsTab.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Bones from "#lib/components/ui/Bones.svelte";
-	import PagedListSkeleton from "#lib/components/profile/PagedListSkeleton.svelte";
-	import RepoSearchForm from "#lib/components/profile/RepoSearchForm.svelte";
-	import { PROFILE_PAGE_LIMIT } from "#lib/components/profile/pages.ts";
-	import profileFollowcardBordered from "#lib/bones/profile-followcard--bordered.bones.json";
-	import profileNetworkvouchesManyVouches from "#lib/bones/profile-networkvouches--many-vouches.bones.json";
+	import ProfileTabSkeleton from "#lib/components/profile/ProfileTabSkeleton.svelte";
 	import profileOverviewtabSkeletonFixture from "#lib/bones/profile-overviewtab--skeleton-fixture.bones.json";
-	import profileStringcardDefault from "#lib/bones/profile-stringcard--default.bones.json";
-	import repoRepocardWithStarButton from "#lib/bones/repo-repocard--with-star-button.bones.json";
-	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 
 	let { data } = $props();
 </script>
-
-{#snippet peopleSkeleton(title: string)}
-	<PagedListSkeleton
-		{title}
-		icon={Users}
-		rowCapture={profileFollowcardBordered}
-		rows={PROFILE_PAGE_LIMIT}
-	/>
-{/snippet}
 
 {#if data.tab === "overview"}
 	<Pending>
@@ -58,16 +41,7 @@
 {:else if data.tab === "repos"}
 	<Pending key={data.repos}>
 		{#snippet skeleton()}
-			<PagedListSkeleton
-				title="Repositories"
-				switchable
-				rowCapture={repoRepocardWithStarButton}
-				rows={PROFILE_PAGE_LIMIT}
-			>
-				{#snippet header()}
-					<RepoSearchForm />
-				{/snippet}
-			</PagedListSkeleton>
+			<ProfileTabSkeleton tab="repos" />
 		{/snippet}
 		{@const identity = await data.identity}
 		{@const counts = await data.counts}
@@ -82,12 +56,7 @@
 {:else if data.tab === "starred"}
 	<Pending>
 		{#snippet skeleton()}
-			<PagedListSkeleton
-				title="Starred"
-				switchable
-				rowCapture={repoRepocardWithStarButton}
-				rows={PROFILE_PAGE_LIMIT}
-			/>
+			<ProfileTabSkeleton tab="starred" />
 		{/snippet}
 		{@const identity = await data.identity}
 		{@const counts = await data.counts}
@@ -101,12 +70,7 @@
 {:else if data.tab === "strings"}
 	<Pending>
 		{#snippet skeleton()}
-			<PagedListSkeleton
-				title="Strings"
-				switchable
-				rowCapture={profileStringcardDefault}
-				rows={PROFILE_PAGE_LIMIT}
-			/>
+			<ProfileTabSkeleton tab="strings" />
 		{/snippet}
 		{@const identity = await data.identity}
 		{@const counts = await data.counts}
@@ -121,7 +85,7 @@
 {:else if data.tab === "followers"}
 	<Pending>
 		{#snippet skeleton()}
-			{@render peopleSkeleton("Followers")}
+			<ProfileTabSkeleton tab="followers" />
 		{/snippet}
 		{@const identity = await data.identity}
 		{@const counts = await data.counts}
@@ -138,7 +102,7 @@
 {:else if data.tab === "following"}
 	<Pending>
 		{#snippet skeleton()}
-			{@render peopleSkeleton("Following")}
+			<ProfileTabSkeleton tab="following" />
 		{/snippet}
 		{@const identity = await data.identity}
 		{@const counts = await data.counts}
@@ -155,7 +119,7 @@
 {:else if data.tab === "vouches"}
 	<Pending>
 		{#snippet skeleton()}
-			<Bones capture={profileNetworkvouchesManyVouches} />
+			<ProfileTabSkeleton tab="vouches" />
 		{/snippet}
 		{@const identity = await data.identity}
 		<VouchTab did={identity.did} isSelf={await data.isSelf} profileHandle={identity.handle} />
@@ -163,7 +127,7 @@
 {:else if data.tab === "settings"}
 	<Pending>
 		{#snippet skeleton()}
-			<Bones capture={settingsSettingspanelContentSkeletonFixture} />
+			<ProfileTabSkeleton tab="settings" />
 		{/snippet}
 		<OrganizationSettingsTab
 			identity={await data.identity}

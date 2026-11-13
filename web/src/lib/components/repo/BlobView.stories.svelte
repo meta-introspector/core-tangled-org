@@ -107,10 +107,9 @@ The next-generation social coding platform.
 This monorepo contains the majority of Tangled's open source code. Notably, it
 includes:
 
-* the primary [appview](https://tangled.org/tangled.org/core/tree/master/appview) service,
-* [knotserver](https://tangled.org/tangled.org/core/tree/master/knotserver) for git hosting and operations,
+* [knot](https://tangled.org/tangled.org/core/tree/master/knot2) for git hosting and operations,
 * [spindle](https://tangled.org/tangled.org/core/tree/master/spindle) for continuous integration,
-* [bobbin](https://tangled.org/tangled.org/core/tree/master/bobbin), the API service,
+* [bobbin](https://tangled.org/tangled.org/core/tree/master/bobbin), the indexing service,
 
 ... and more.
 
@@ -144,12 +143,105 @@ The contents of this repository are licensed under MIT.
 
 	const markdownBlob: RepoBlobView = {
 		...codeBlob,
+		ref: "master",
 		path: "readme.md",
 		kind: "markup",
 		sizeLabel: "1.4 kB",
 		lines: markdownContents.trimEnd().split("\n").length,
 		contents: markdownContents,
-		defaultView: "rendered"
+		defaultView: "rendered",
+		lastCommit: {
+			hash: "a6c5b3055d2e8f41c7a9b0e3d6f12c84b7e9a015",
+			shortHash: "a6c5b305",
+			subject: "readme: update readme links",
+			body: "",
+			authorName: "Seongmin Lee",
+			authorEmail: "git@boltless.me",
+			when: "2026-10-30T12:00:00Z"
+		}
+	};
+
+	const flakeContents = `{
+  description = "atproto github";
+
+  inputs = {
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
+    microvm = {
+      url = "github:microvm-nix/microvm.nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    fenix = {
+      url = "github:nix-community/fenix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    gomod2nix = {
+      url = "github:nix-community/gomod2nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    flake-compat = {
+      url = "https://git.lix.systems/lix-project/flake-compat/archive/main.tar.gz";
+      flake = false;
+    };
+    indigo = {
+      url = "github:oppiliappan/indigo";
+      flake = false;
+    };
+    timeless-fonts-src = {
+      url = "https://media.timeless.co/type/Timeless-Type-Family-1.094.zip";
+      flake = false;
+    };
+    ibm-plex-mono-src = {
+      url = "https://github.com/IBM/plex/releases/download/%40ibm%2Fplex-mono%401.1.0/ibm-plex-mono.zip";
+      flake = false;
+    };
+    sqlite-lib-src = {
+      url = "https://sqlite.org/2024/sqlite-amalgamation-3450100.zip";
+      flake = false;
+    };
+    fetch-tangled = {
+      url = "git+https://tangled.org/isabelroses.com/fetch-tangled";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    # the stable pds refuses oauth when it shares a site with the web, as dev hostnames do
+    nixpkgs-pds.url = "github:nixos/nixpkgs/nixos-unstable";
+    # hydrant has to match go.mod, hydrant-dev follows main
+    hydrant-dev = {
+      url = "git+https://tangled.org/ptr.pet/hydrant";
+      flake = false;
+    };
+    hydrant = {
+      url = "git+https://tangled.org/ptr.pet/hydrant";
+      flake = false;
+    };
+  };
+
+  outputs = {
+    self,
+    nixpkgs,
+    fenix,
+    gomod2nix,
+    indigo,
+`;
+
+	const flakeBlob: RepoBlobView = {
+		ref: "master",
+		path: "flake.nix",
+		kind: "code",
+		sizeLabel: "33 kB",
+		lines: 864,
+		contents: flakeContents,
+		fileTooLarge: false,
+		defaultView: "code",
+		submodule: null,
+		lastCommit: {
+			hash: "e13c98e3a7d24f6b1c0e8a95d3f7b2c4e6a1d809",
+			shortHash: "e13c98e3",
+			subject: "nix: add rustc to cargo-nix app runtime inputs",
+			body: "",
+			authorName: "nasso",
+			authorEmail: "nasso@tangled.org",
+			when: "2026-11-09T12:00:00Z"
+		}
 	};
 
 	type PlayContext = Pick<
@@ -162,15 +254,13 @@ The contents of this repository are licensed under MIT.
 		canvasElement.querySelector("diffs-container")?.shadowRoot?.textContent ?? "";
 
 	const showsCode = async ({ canvas, canvasElement }: PlayContext) => {
-		await expect(canvas.getByText("main.ts")).toBeVisible();
-		await expect(canvas.getByText(`${codeLineCount} lines`)).toBeVisible();
-		await expect(canvas.getByTitle("main")).toHaveTextContent("main");
-		await expect(canvas.getByText("TypeScript")).toBeVisible();
+		await expect(canvas.getByText("flake.nix")).toBeVisible();
+		await expect(canvas.getByText("864 lines")).toBeVisible();
+		await expect(canvas.getByTitle("master")).toHaveTextContent("master");
+		await expect(canvas.getByText("Nix")).toBeVisible();
 		await expect(canvas.getByRole("link", { name: "Download" })).toBeVisible();
 		await waitFor(() =>
-			expect(shadowText(canvasElement)).toContain(
-				'onError: (error) => logger.error({ error }, "request failed")'
-			)
+			expect(shadowText(canvasElement)).toContain('description = "atproto github";')
 		);
 	};
 
@@ -189,7 +279,18 @@ The contents of this repository are licensed under MIT.
 	});
 </script>
 
-<Story name="Code file" play={showsCode} />
+<Story
+	name="Code file"
+	args={{
+		ownerHandle: "tangled.org",
+		repoName: "core",
+		rawHref: "/tangled.org/core/raw/master/flake.nix",
+		blob: flakeBlob,
+		markup: { repo: "tangled.org/core", ref: "master", host: "tangled.org" },
+		language: "Nix"
+	}}
+	play={showsCode}
+/>
 
 <Story
 	name="Find in file"
@@ -246,11 +347,11 @@ The contents of this repository are licensed under MIT.
 <Story name="Markdown skeleton fixture" asChild>
 	<div class="markdown-skeleton-fixture">
 		<BlobView
-			ownerHandle="alice"
-			repoName="tangled"
-			rawHref="/alice/tangled/raw/main/README.md"
+			ownerHandle="tangled.org"
+			repoName="core"
+			rawHref="/tangled.org/core/raw/master/readme.md"
 			blob={markdownBlob}
-			markup={{ repo: "alice/tangled", ref: "main", host: "tangled.org" }}
+			markup={{ repo: "tangled.org/core", ref: "master", host: "tangled.org" }}
 			language="Markdown"
 		/>
 	</div>

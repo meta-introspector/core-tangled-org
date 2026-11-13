@@ -2,44 +2,104 @@
 	"breakpoints": {
 		"375": {
 			"name": "ui-toggle--checked",
-			"viewportWidth": 343,
-			"width": 343,
+			"viewportWidth": 328,
+			"width": 328,
 			"height": 23,
 			"bones": [
-				[0, 2, 9.3294, 16, 9999],
-				[11.6618, 2, 9.5527, 16, 6]
+				[0, 2, 9.7561, 16, 9999],
+				[12.1951, 4, 10.7565, 14, 6]
+			]
+		},
+		"480": {
+			"name": "ui-toggle--checked",
+			"viewportWidth": 433,
+			"width": 433,
+			"height": 23,
+			"bones": [
+				[0, 2, 7.3903, 16, 9999],
+				[9.2379, 4, 8.1481, 14, 6]
+			]
+		},
+		"640": {
+			"name": "ui-toggle--checked",
+			"viewportWidth": 593,
+			"width": 593,
+			"height": 23,
+			"bones": [
+				[0, 2, 5.3963, 16, 9999],
+				[6.7454, 4, 5.9496, 14, 6]
 			]
 		},
 		"768": {
 			"name": "ui-toggle--checked",
-			"viewportWidth": 736,
-			"width": 736,
+			"viewportWidth": 721,
+			"width": 721,
 			"height": 23,
 			"bones": [
-				[0, 2, 4.3478, 16, 9999],
-				[5.4348, 2, 4.4519, 16, 6]
+				[0, 2, 4.4383, 16, 9999],
+				[5.5479, 4, 4.8934, 14, 6]
+			]
+		},
+		"896": {
+			"name": "ui-toggle--checked",
+			"viewportWidth": 849,
+			"width": 849,
+			"height": 23,
+			"bones": [
+				[0, 2, 3.7691, 16, 9999],
+				[4.7114, 4, 4.1556, 14, 6]
 			]
 		},
 		"1024": {
 			"name": "ui-toggle--checked",
-			"viewportWidth": 992,
-			"width": 992,
+			"viewportWidth": 977,
+			"width": 977,
 			"height": 23,
 			"bones": [
-				[0, 2, 3.2258, 16, 9999],
-				[4.0323, 2, 3.303, 16, 6]
+				[0, 2, 3.2753, 16, 9999],
+				[4.0942, 4, 3.6112, 14, 6]
+			]
+		},
+		"1152": {
+			"name": "ui-toggle--checked",
+			"viewportWidth": 1105,
+			"width": 1105,
+			"height": 23,
+			"bones": [
+				[0, 2, 2.8959, 16, 9999],
+				[3.6199, 4, 3.1929, 14, 6]
+			]
+		},
+		"1280": {
+			"name": "ui-toggle--checked",
+			"viewportWidth": 1233,
+			"width": 1233,
+			"height": 23,
+			"bones": [
+				[0, 2, 2.5953, 16, 9999],
+				[3.2441, 4, 2.8614, 14, 6]
 			]
 		},
 		"1440": {
 			"name": "ui-toggle--checked",
-			"viewportWidth": 1408,
-			"width": 1408,
+			"viewportWidth": 1393,
+			"width": 1393,
 			"height": 23,
 			"bones": [
-				[0, 2, 2.2727, 16, 9999],
-				[2.8409, 2, 2.3271, 16, 6]
+				[0, 2, 2.2972, 16, 9999],
+				[2.8715, 4, 2.5328, 14, 6]
+			]
+		},
+		"1920": {
+			"name": "ui-toggle--checked",
+			"viewportWidth": 1873,
+			"width": 1873,
+			"height": 23,
+			"bones": [
+				[0, 2, 1.7085, 16, 9999],
+				[2.1356, 4, 1.8837, 14, 6]
 			]
 		}
 	},
-	"_hash": "a4c49fda4822f43cb53625410600fe95"
+	"_hash": "0059cf32fb76efeb3870282f8e0036f2"
 }

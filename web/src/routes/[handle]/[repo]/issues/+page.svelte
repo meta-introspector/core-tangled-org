@@ -18,7 +18,7 @@
 			{#snippet toolbar()}
 				<Bones capture={repoTicketsTickettoolbarIssuesOpen} />
 			{/snippet}
-			<Bones capture={repoTicketsTicketlistIssues} repeat={17} class={listRows} />
+			<Bones capture={repoTicketsTicketlistIssues} repeat={10} class={listRows} />
 		</ListPanel>
 	{/snippet}
 	<!-- an await here suspends the whole navigation, so the awaits live below the boundary -->
@@ -42,7 +42,7 @@
 		<!-- not {#await}: a promise that already settled runs {:then} before the navigation lands, with the old page's data -->
 		<Pending>
 			{#snippet skeleton()}
-				<Bones capture={repoTicketsTicketlistIssues} repeat={17} class={listRows} />
+				<Bones capture={repoTicketsTicketlistIssues} repeat={10} class={listRows} />
 			{/snippet}
 			{@const issues = await data.issues}
 			<TicketList

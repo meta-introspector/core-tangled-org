@@ -11,6 +11,14 @@
 	let { name, class: className, children }: Props = $props();
 </script>
 
-<Skeleton {name} loading={false} class={className} snapshotConfig={{ captureBorders: true }}>
+<Skeleton
+	{name}
+	loading={false}
+	class={className}
+	snapshotConfig={{
+		captureBorders: true,
+		surfaceTokens: ["default", "subtle", "inset", "canvas", "strong"]
+	}}
+>
 	{@render children()}
 </Skeleton>

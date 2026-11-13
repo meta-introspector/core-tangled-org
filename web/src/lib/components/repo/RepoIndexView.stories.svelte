@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor, within } from "storybook/test";
-	import repoReadmeRenderedSanitizedHtml from "#lib/bones/repo-readme--rendered-sanitized-html.bones.json";
+	import repoReadmeRenderedMarkdown from "#lib/bones/repo-readme--rendered-markdown.bones.json";
 	import repoRepoindexviewPanelSkeletonFixture from "#lib/bones/repo-repoindexview--panel-skeleton-fixture.bones.json";
 	import type { loadRepoIndex } from "#lib/server/repoIndex.ts";
 	import { pipelinesByCommitHash } from "#fixtures/pipelines.ts";
@@ -96,47 +96,110 @@
 	// the tree column has to reach the bottom of the commit column, or the grid
 	// stretches it and the skeleton shows a hole under the last row
 	const skeletonFiles: IndexContent["files"] = [
-		{ name: "api", kind: "directory", size: 0 },
-		{ name: "appview", kind: "directory", size: 0 },
-		{ name: "bobbin", kind: "directory", size: 0 },
-		{ name: "cmd", kind: "directory", size: 0 },
-		{ name: "crates", kind: "directory", size: 0 },
-		{ name: "docs", kind: "directory", size: 0 },
-		{ name: "knotserver", kind: "directory", size: 0 },
-		{ name: "lexicons", kind: "directory", size: 0 },
-		{ name: "nix", kind: "directory", size: 0 },
-		{ name: "ogre", kind: "directory", size: 0 },
-		{ name: "spindle", kind: "directory", size: 0 },
-		{ name: "sqlite", kind: "directory", size: 0 },
-		{ name: "types", kind: "directory", size: 0 },
-		{ name: "web", kind: "directory", size: 0 },
-		{ name: ".gitignore", kind: "file", size: 142 },
-		{ name: "AGENTS.md", kind: "file", size: 1842 },
-		{ name: "Cargo.lock", kind: "file", size: 96430 },
-		{ name: "Cargo.toml", kind: "file", size: 1204 },
-		{ name: "LICENSE", kind: "file", size: 1067 },
-		{ name: "README.md", kind: "file", size: 4280 },
-		{ name: "buf.yaml", kind: "file", size: 331 },
-		{ name: "flake.lock", kind: "file", size: 12048 },
-		{ name: "flake.nix", kind: "file", size: 5327 },
-		{ name: "go.mod", kind: "file", size: 1860 },
-		{ name: "go.sum", kind: "file", size: 41122 },
-		{ name: "rust-toolchain.toml", kind: "file", size: 208 }
-	];
-	const skeletonCommits = Array.from({ length: 10 }, (_, index) => {
+		...[
+			".air",
+			".cargo",
+			".config",
+			".tangled",
+			"api",
+			"avatar",
+			"blog",
+			"bobbin",
+			"camo",
+			"cilogs",
+			"cmd",
+			"crates",
+			"crypto",
+			"deliberi",
+			"docs",
+			"e2e",
+			"email-did",
+			"filetree",
+			"gitclient",
+			"gitutil",
+			"hostutil",
+			"ico",
+			"icons",
+			"idresolver",
+			"jetstream",
+			"jobs",
+			"knot2",
+			"knotfeed",
+			"knotmirror",
+			"lexicons",
+			"nix",
+			"spindle",
+			"web"
+		].map((name) => ({ name, kind: "directory" as const, size: 0 })),
+		...[
+			".gitignore",
+			"Cargo.lock",
+			"Cargo.toml",
+			"LICENSE",
+			"flake.lock",
+			"flake.nix",
+			"go.mod",
+			"readme.md"
+		].map((name) => ({ name, kind: "file" as const, size: 1024 }))
+	].map((entry, index) => ({
+		...entry,
+		lastCommitHash: commits[0]!.hash,
+		lastCommitMessage: commits[index % commits.length]!.subject,
+		lastCommitWhen: ["2026-07-14T09:00:00Z", "2026-05-28T09:00:00Z", "2026-07-27T09:00:00Z"][
+			index % 3
+		]
+	}));
+	const skeletonCommits = Array.from({ length: 3 }, (_, index) => {
 		const commit = commits[index % commits.length]!;
 		const prefix = String(index).repeat(8);
 		return { ...commit, hash: `${prefix}${commit.hash}`.slice(0, 40), shortHash: prefix };
 	});
 	const skeletonBranches: IndexContent["branches"] = [
 		{
-			name: "main",
+			name: "master",
 			hash: skeletonCommits[0]!.hash,
 			when: skeletonCommits[0]!.when,
 			isDefault: true
+		},
+		{
+			name: "eti/ticket-events",
+			hash: skeletonCommits[1]!.hash,
+			when: skeletonCommits[1]!.when,
+			isDefault: false
+		},
+		{
+			name: "sl/knot-v1.21",
+			hash: skeletonCommits[2]!.hash,
+			when: skeletonCommits[2]!.when,
+			isDefault: false
 		}
 	];
-	const skeletonTags: IndexContent["tags"] = [];
+	const skeletonTags: IndexContent["tags"] = [
+		"v1.20.0",
+		"v1.16.1-alpha",
+		"v1.16.0-alpha",
+		"v1.15.0-alpha",
+		"v1.14.1-alpha"
+	].map((name, index) => ({ name, commitHash: skeletonCommits[index % 3]!.hash }));
+	const skeletonLanguages = [
+		["Rust", 38],
+		["Go", 25],
+		["TypeScript", 16],
+		["Svelte", 12],
+		["Nix", 7],
+		["CSS", 0.6],
+		["Shell", 0.4],
+		["HTML", 0.3],
+		["SQL", 0.3],
+		["JavaScript", 0.2],
+		["Just", 0.1],
+		["Dockerfile", 0.1]
+	].map(([name, share]) => ({
+		name: name as string,
+		size: Math.round((share as number) * 1000),
+		percentage: share as number,
+		share: share as number
+	}));
 	const skeletonReadme = `# Tangled
 
 A social-enabled git collaboration platform built on atproto. Tangled connects repositories, issues, pull requests, and continuous integration without giving one forge control of the network.
@@ -149,16 +212,23 @@ The web client, appview, knot, spindle, and bobbin live together so protocol and
 		files: skeletonFiles,
 		commits: skeletonCommits,
 		branches: skeletonBranches,
-		totalBranches: skeletonBranches.length,
+		totalBranches: 575,
 		tags: skeletonTags,
-		totalTags: skeletonTags.length,
-		refs: { branches: ["main"], tags: [] }
+		totalTags: 32,
+		totalCommits: 6500,
+		refs: {
+			branches: skeletonBranches.map((branch) => branch.name),
+			tags: skeletonTags.map((tag) => tag.name)
+		}
 	};
-	const skeletonData = indexData({
-		...skeletonContent,
-		readme: { filename: "README.md", contents: skeletonReadme }
-	});
-	const panelSkeletonData = indexData({ ...skeletonContent, readme: null });
+	const skeletonData = indexData(
+		{ ...skeletonContent, readme: { filename: "README.md", contents: skeletonReadme } },
+		{ languages: Promise.resolve(skeletonLanguages) }
+	);
+	const panelSkeletonData = indexData(
+		{ ...skeletonContent, readme: null },
+		{ languages: Promise.resolve(skeletonLanguages) }
+	);
 	let releasePanel!: () => void;
 	const stableTransitionData: IndexData = {
 		...indexData(),
@@ -245,12 +315,12 @@ The web client, appview, knot, spindle, and bobbin live together so protocol and
 	args={{ data: stableTransitionData }}
 	play={async ({ canvasElement }) => {
 		await waitFor(() =>
-			expect(canvasElement.querySelectorAll(".bone-pulse").length).toBeGreaterThan(0)
+			expect(canvasElement.querySelectorAll(".bone-shimmer").length).toBeGreaterThan(0)
 		);
 		const expectedHeight =
 			repoRepoindexviewPanelSkeletonFixture.breakpoints["1024"].height +
 			16 +
-			repoReadmeRenderedSanitizedHtml.breakpoints["1024"].height;
+			repoReadmeRenderedMarkdown.breakpoints["1024"].height;
 		const before = canvasElement.getBoundingClientRect().height;
 		const readmeBefore = canvasElement
 			.querySelector<HTMLElement>('[aria-hidden="true"].mt-md')

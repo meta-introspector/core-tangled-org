@@ -1,8 +1,25 @@
 diff --git a/bin/cli.js b/bin/cli.js
-index c1ff2ea660e419d328e7147b0d95a07e156a36a4..ea8c4cce06a955dbd20b480583bb8e4e7942866d 100755
+index c1ff2ea660e419d328e7147b0d95a07e156a36a4..c4732d2fa12fc0c74cc3632f28369a7d1f211a8e 100755
 --- a/bin/cli.js
 +++ b/bin/cli.js
-@@ -650,7 +650,7 @@ async function capturePage(pageUrl) {
+@@ -527,6 +527,16 @@ async function gotoPage(page, pageUrl) {
+   const effectiveWait = (typeof guidedWaitOverrides === 'object' && guidedWaitOverrides !== null && guidedWaitOverrides[pageUrl]) || waitMs
+   if (effectiveWait > 0) await page.waitForTimeout(effectiveWait)
+ 
++  let previous = null
++  let stable = 0
++  for (const deadline = Date.now() + 6000; stable < 3 && Date.now() < deadline;) {
++    const current = await page.evaluate(() =>
++      [...document.querySelectorAll('[data-boneyard]')].map(el => el.innerHTML).join('\0'))
++    stable = current === previous ? stable + 1 : 0
++    previous = current
++    await page.waitForTimeout(150)
++  }
++
+   return { redirected: wasRedirected }
+ }
+ 
+@@ -650,7 +660,7 @@ async function capturePage(pageUrl) {
        if (result.bones) {
          result.bones = result.bones.map(b => {
            const arr = [b.x, b.y, b.w, b.h, b.r]
@@ -12,7 +29,7 @@ index c1ff2ea660e419d328e7147b0d95a07e156a36a4..ea8c4cce06a955dbd20b480583bb8e4e
          })
        }
 diff --git a/dist/extract.js b/dist/extract.js
-index 030ae33b9698b5a5f1b8bb16449154c4c3446dfd..1aaf1ab168bb62be87a1538d2e61ebef351410b0 100644
+index 030ae33b9698b5a5f1b8bb16449154c4c3446dfd..8b37839706ef727e568c9e7cc73bec7ae617df13 100644
 --- a/dist/extract.js
 +++ b/dist/extract.js
 @@ -1,9 +1,9 @@
@@ -29,7 +46,7 @@ index 030ae33b9698b5a5f1b8bb16449154c4c3446dfd..1aaf1ab168bb62be87a1538d2e61ebef
   *
   *   const { bones, width, height } = snapshotBones(el, 'my-component', config)
   */
-@@ -11,78 +11,257 @@ export function snapshotBones(el, name = 'component', config) {
+@@ -11,78 +11,326 @@ export function snapshotBones(el, name = 'component', config) {
      const rootRect = el.getBoundingClientRect();
      const bones = [];
      const leafTags = config?.leafTags ? new Set([...DEFAULT_LEAF_TAGS, ...config.leafTags]) : DEFAULT_LEAF_TAGS;
@@ -40,6 +57,29 @@ index 030ae33b9698b5a5f1b8bb16449154c4c3446dfd..1aaf1ab168bb62be87a1538d2e61ebef
 +    const renderedChildren = node => [...(node.shadowRoot?.children ?? node.children)];
 +    const composedParent = node => node.parentElement ?? node.getRootNode().host ?? null;
 +    const isTransparent = color => color === 'rgba(0, 0, 0, 0)' || color === 'transparent';
++    const surfaceTokens = new Map();
++    {
++        const probe = document.createElement('div');
++        el.appendChild(probe);
++        for (const name of config?.surfaceTokens ?? []) {
++            probe.style.backgroundColor = `var(--color-background-${name})`;
++            const color = getComputedStyle(probe).backgroundColor;
++            if (!isTransparent(color) && !surfaceTokens.has(color))
++                surfaceTokens.set(color, name);
++        }
++        probe.remove();
++    }
++    const hasRing = style => {
++        for (const shadow of style.boxShadow.split(/,(?![^(]*\))/)) {
++            const color = shadow.match(/(?:rgba?|oklch|oklab|lab|lch|hsla?|color)\([^)]*\)/)?.[0] ?? '';
++            const lengths = shadow.replace(color, '').replace('inset', '').trim().split(/\s+/).map(parseFloat);
++            if (lengths.length === 4 && lengths[0] === 0 && lengths[1] === 0 && lengths[2] === 0 &&
++                lengths[3] > 0 && lengths[3] <= 2 && color && !isTransparent(color))
++                return true;
++        }
++        return style.outlineStyle !== 'none' && (parseFloat(style.outlineWidth) || 0) > 0 &&
++            !isTransparent(style.outlineColor);
++    };
 +    const cssPixels = (value, style) => {
 +        const number = parseFloat(value);
 +        if (!Number.isFinite(number))
@@ -92,15 +132,52 @@ index 030ae33b9698b5a5f1b8bb16449154c4c3446dfd..1aaf1ab168bb62be87a1538d2e61ebef
 +            _kind: container ? 'surface' : kind,
 +        });
 +    };
-+    const addTextBones = (node, style) => {
++    const fontMetrics = new Map();
++    let measureContext;
++    const metricsOf = style => {
++        const font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
++        if (fontMetrics.has(font))
++            return fontMetrics.get(font);
++        measureContext ??= document.createElement('canvas').getContext('2d');
++        let metrics = null;
++        if (measureContext) {
++            measureContext.font = font;
++            const sample = measureContext.measureText('H');
++            metrics = {
++                ascent: sample.fontBoundingBoxAscent,
++                descent: sample.fontBoundingBoxDescent,
++                ascender: measureContext.measureText('bdfhkl').actualBoundingBoxAscent,
++                descender: measureContext.measureText('gjpqy').actualBoundingBoxDescent,
++            };
++        }
++        fontMetrics.set(font, metrics);
++        return metrics;
++    };
++    const textBar = (rect, style) => {
++        const metrics = metricsOf(style);
++        if (!metrics)
++            return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, height: rect.bottom - rect.top };
++        const baseline = rect.top + (rect.bottom - rect.top - metrics.ascent - metrics.descent) / 2 + metrics.ascent;
++        const top = baseline - metrics.ascender;
++        const bottom = baseline + metrics.descender;
++        return { left: rect.left, right: rect.right, top, bottom, height: bottom - top };
++    };
++    const descendantTexts = function* (node) {
 +        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
++        for (let text = walker.nextNode(); text; text = walker.nextNode())
++            yield text;
++    };
++    const addTextBones = (node, style, texts = descendantTexts(node)) => {
 +        const range = document.createRange();
 +        const fragments = [];
-+        for (let text = walker.nextNode(); text; text = walker.nextNode()) {
++        for (const text of texts) {
 +            if (!text.textContent?.trim())
 +                continue;
 +            range.selectNodeContents(text);
-+            fragments.push(...[...range.getClientRects()].filter(rect => rect.width >= 8 && rect.height >= 1 && ownsCenter(node, rect)));
++            const textStyle = getComputedStyle(text.parentElement ?? node);
++            fragments.push(...[...range.getClientRects()]
++                .filter(rect => rect.width >= 8 && rect.height >= 1 && ownsCenter(node, rect))
++                .map(rect => textBar(rect, textStyle)));
 +        }
 +        range.detach();
 +        fragments.sort((a, b) => a.top - b.top || a.left - b.left);
@@ -230,7 +307,9 @@ index 030ae33b9698b5a5f1b8bb16449154c4c3446dfd..1aaf1ab168bb62be87a1538d2e61ebef
 +            (visibleBorder(style.borderTopWidth, style.borderTopColor) ? 1 : 0) |
 +            (visibleBorder(style.borderRightWidth, style.borderRightColor) ? 2 : 0) |
 +            (visibleBorder(style.borderBottomWidth, style.borderBottomColor) ? 4 : 0) |
-+            (visibleBorder(style.borderLeftWidth, style.borderLeftColor) ? 8 : 0);
++            (visibleBorder(style.borderLeftWidth, style.borderLeftColor) ? 8 : 0) |
++            (captureBorders && hasRing(style) ? 15 : 0);
++        const fill = hasDistinctBg ? surfaceTokens.get(bg) ?? true : hasBgImage;
 +        const hasVisualSurface = hasDistinctBg || hasBgImage || borderEdges > 0;
          const isTableNode = tag === 'tr' || tag === 'td' || tag === 'th' || tag === 'thead' || tag === 'tbody' || tag === 'table';
 +        const radius = isTableNode ? 0 : parseBorderRadius(style, node);
@@ -291,10 +370,14 @@ index 030ae33b9698b5a5f1b8bb16449154c4c3446dfd..1aaf1ab168bb62be87a1538d2e61ebef
 +        if (compactInline) {
 +            const left = Math.min(...childRects.map(rect => rect.left));
 +            const right = Math.max(...childRects.map(rect => rect.right));
-+            const top = Math.min(...childRects.map(rect => rect.top));
-+            const bottom = Math.max(...childRects.map(rect => rect.bottom));
++            const bar = textBar({
++                left,
++                right,
++                top: Math.min(...childRects.map(rect => rect.top)),
++                bottom: Math.max(...childRects.map(rect => rect.bottom)),
++            }, style);
 +            const textRadius = cssPixels(style.getPropertyValue('--radius-sm'), style) || 4;
-+            addBone(node, { left, right, top, bottom }, textRadius, false, 0, false, 'text');
++            addBone(node, bar, textRadius, false, 0, false, 'text');
              return;
          }
 -        // Container with visible background: emit a lighter bone (c: true) so that
@@ -312,10 +395,13 @@ index 030ae33b9698b5a5f1b8bb16449154c4c3446dfd..1aaf1ab168bb62be87a1538d2e61ebef
 -                    r: br,
 -                    c: true,
 -                });
-+                addBone(node, rect, radius, true, borderEdges, hasDistinctBg || hasBgImage);
++                addBone(node, rect, radius, true, borderEdges, fill);
              }
          }
 -        // Recurse into children regardless — their bones overlay the container bone
++        const ownTexts = [...node.childNodes].filter(child => child.nodeType === Node.TEXT_NODE && child.textContent?.trim());
++        if (ownTexts.length > 0)
++            addTextBones(node, style, ownTexts);
          for (const child of children) {
              walk(child);
          }
@@ -326,7 +412,7 @@ index 030ae33b9698b5a5f1b8bb16449154c4c3446dfd..1aaf1ab168bb62be87a1538d2e61ebef
          walk(child);
      }
      return {
-@@ -90,7 +269,7 @@ export function snapshotBones(el, name = 'component', config) {
+@@ -90,7 +338,7 @@ export function snapshotBones(el, name = 'component', config) {
          viewportWidth: Math.round(rootRect.width),
          width: Math.round(rootRect.width),
          height: Math.round(rootRect.height),
@@ -335,7 +421,7 @@ index 030ae33b9698b5a5f1b8bb16449154c4c3446dfd..1aaf1ab168bb62be87a1538d2e61ebef
      };
  }
  /**
-@@ -321,9 +500,8 @@ function parseBorderRadius(style, el) {
+@@ -321,9 +569,8 @@ function parseBorderRadius(style, el) {
      const tr = parseFloat(style.borderTopRightRadius) || 0;
      const br = parseFloat(style.borderBottomRightRadius) || 0;
      const bl = parseFloat(style.borderBottomLeftRadius) || 0;
@@ -346,7 +432,7 @@ index 030ae33b9698b5a5f1b8bb16449154c4c3446dfd..1aaf1ab168bb62be87a1538d2e61ebef
      // Detect if element is roughly square (circle candidate)
      const isSquarish = el ? (() => {
          const rect = el.getBoundingClientRect();
-@@ -338,9 +516,8 @@ function parseBorderRadius(style, el) {
+@@ -338,9 +585,8 @@ function parseBorderRadius(style, el) {
      if (maxCorner > 9998) {
          return isSquarish ? '50%' : 9999;
      }
@@ -378,10 +464,10 @@ index 6f8a382b44b1484dc0989da866f7f44df3ab74ae..be354dce42e08ab13e6e481dec9ef98e
  }
  export function isBuildMode() {
 diff --git a/dist/types.d.ts b/dist/types.d.ts
-index 2959d4273534869e38825946aa61f599b865cd60..e048ee8d72277a5133cf903b1b965f7e533ffbcb 100644
+index 2959d4273534869e38825946aa61f599b865cd60..5d7d76b7926c3f1176d374d58cf26056e33f36b5 100644
 --- a/dist/types.d.ts
 +++ b/dist/types.d.ts
-@@ -22,6 +22,11 @@ export interface SnapshotConfig {
+@@ -22,6 +22,12 @@ export interface SnapshotConfig {
       * Default: true
       */
      captureRoundedBorders?: boolean;
@@ -390,10 +476,11 @@ index 2959d4273534869e38825946aa61f599b865cd60..e048ee8d72277a5133cf903b1b965f7e
 +     * Defaults to captureRoundedBorders when omitted.
 +     */
 +    captureBorders?: boolean;
++    surfaceTokens?: string[];
      /**
       * HTML tags to skip entirely — no bone emitted, children not walked.
       * Useful for decorative elements, icons, or custom components you don't
-@@ -53,21 +58,24 @@ export interface Bone {
+@@ -53,21 +59,24 @@ export interface Bone {
      w: number;
      h: number;
      r: number | string;
@@ -403,7 +490,7 @@ index 2959d4273534869e38825946aa61f599b865cd60..e048ee8d72277a5133cf903b1b965f7e
 +    /** Visible border edges: top=1, right=2, bottom=4, left=8 */
 +    e?: number;
 +    /** True if this container has a visible background */
-+    f?: boolean;
++    f?: boolean | string;
  }
 -/** Compact bone format: [x, y, w, h, r, c?] — c is omitted if false */
 -export type CompactBone = [number, number, number, number, number | string] | [number, number, number, number, number | string, boolean];
