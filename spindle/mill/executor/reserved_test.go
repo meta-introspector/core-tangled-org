@@ -82,6 +82,7 @@ type fakeEngine struct {
 	setupCalled    bool
 	setupTrusted   bool
 	setupNixCache  *models.NixCacheGrant
+	setupPrivate   bool
 	runCalled      bool
 	destroyCalled  bool
 	acquireCalled  bool
@@ -103,6 +104,7 @@ func (e *fakeEngine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, w
 	e.setupCalled = true
 	e.setupTrusted = wf.TrustedSource
 	e.setupNixCache = wf.NixCache
+	e.setupPrivate = wf.RepoPrivate
 	return nil
 }
 func (e *fakeEngine) WorkflowTimeout() time.Duration { return 7 * time.Minute }
@@ -1828,7 +1830,7 @@ func TestHandleCommitHandsTheRunItsRepoCacheTokens(t *testing.T) {
 			}
 			e.active[res.leaseID] = res
 
-			e.handleCommit(context.Background(), &millv1.CommitLease{LeaseId: res.leaseID, NixCache: lease})
+			e.handleCommit(context.Background(), &millv1.CommitLease{LeaseId: res.leaseID, NixCache: lease, RepoPrivate: true})
 			<-enc.messages
 			select {
 			case <-inner.done:
@@ -1843,6 +1845,9 @@ func TestHandleCommitHandsTheRunItsRepoCacheTokens(t *testing.T) {
 			got := inner.setupNixCache
 			if got == nil || got.Cache != "plc-target" || got.PublicKey != lease.PublicKey || got.PullToken != "pull" || got.PushToken != tt.wantPush || got.MaxUploadBytes != 200 {
 				t.Fatalf("engine's cache = %+v, want plc-target with pull, push token %q and the upload cap", got, tt.wantPush)
+			}
+			if !inner.setupPrivate {
+				t.Fatal("the engine didn't hear the repo is private")
 			}
 		})
 	}

@@ -940,6 +940,7 @@ type CommitLease struct {
 	AcceptsAttemptOutcome bool `protobuf:"varint,7,opt,name=accepts_attempt_outcome,json=acceptsAttemptOutcome,proto3" json:"accepts_attempt_outcome,omitempty"`
 	// the grant's tokens never reach the guest
 	NixCache      *NixCacheGrant `protobuf:"bytes,8,opt,name=nix_cache,json=nixCache,proto3" json:"nix_cache,omitempty"`
+	RepoPrivate   bool           `protobuf:"varint,9,opt,name=repo_private,json=repoPrivate,proto3" json:"repo_private,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1028,6 +1029,13 @@ func (x *CommitLease) GetNixCache() *NixCacheGrant {
 		return x.NixCache
 	}
 	return nil
+}
+
+func (x *CommitLease) GetRepoPrivate() bool {
+	if x != nil {
+		return x.RepoPrivate
+	}
+	return false
 }
 
 type NixCacheGrant struct {
@@ -2754,7 +2762,7 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"\asave_id\x18\x06 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x06saveId\x12\"\n" +
 	"\bsave_key\x18\a \x01(\tB\a\xbaH\x04r\x02\x10\x01R\asaveKey\x12)\n" +
 	"\x10restore_checksum\x18\b \x01(\tR\x0frestoreChecksum\x12,\n" +
-	"\x12restore_size_bytes\x18\t \x01(\x03R\x10restoreSizeBytes\"\xa4\x03\n" +
+	"\x12restore_size_bytes\x18\t \x01(\x03R\x10restoreSizeBytes\"\xc7\x03\n" +
 	"\vCommitLease\x12\"\n" +
 	"\blease_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\aleaseId\x121\n" +
 	"\asecrets\x18\x02 \x03(\v2\x17.spindle.mill.v1.SecretR\asecrets\x12 \n" +
@@ -2765,7 +2773,8 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"\x1dmill_records_terminal_metrics\x18\x05 \x01(\bR\x1amillRecordsTerminalMetrics\x12D\n" +
 	"\x0ecache_bindings\x18\x06 \x03(\v2\x1d.spindle.mill.v1.CacheBindingR\rcacheBindings\x126\n" +
 	"\x17accepts_attempt_outcome\x18\a \x01(\bR\x15acceptsAttemptOutcome\x12;\n" +
-	"\tnix_cache\x18\b \x01(\v2\x1e.spindle.mill.v1.NixCacheGrantR\bnixCache\"\xac\x01\n" +
+	"\tnix_cache\x18\b \x01(\v2\x1e.spindle.mill.v1.NixCacheGrantR\bnixCache\x12!\n" +
+	"\frepo_private\x18\t \x01(\bR\vrepoPrivate\"\xac\x01\n" +
 	"\rNixCacheGrant\x12\x14\n" +
 	"\x05cache\x18\x01 \x01(\tR\x05cache\x12\x1d\n" +
 	"\n" +

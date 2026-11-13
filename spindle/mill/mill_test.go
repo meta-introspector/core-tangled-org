@@ -302,6 +302,7 @@ func TestCommitCarriesTheWorkflowsNixCacheGrant(t *testing.T) {
 	m := New(l, Config{BidTimeout: time.Second})
 	wf := testWorkflow("build")
 	wf.NixCache = &models.NixCacheGrant{Cache: "plc-target", PublicKey: "plc-target:AAAA=", PullToken: "pull", PushToken: "push", MaxUploadBytes: 200}
+	wf.RepoPrivate = true
 	lease := newLease("lease-1", "node-1", "inc-1", "dummy")
 	lease.wid = models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
 	wf.Data.(*millWorkflowState).Lease = lease
@@ -339,6 +340,9 @@ func TestCommitCarriesTheWorkflowsNixCacheGrant(t *testing.T) {
 	got := sent.GetNixCache()
 	if got.GetCache() != "plc-target" || got.GetPublicKey() != "plc-target:AAAA=" || got.GetPullToken() != "pull" || got.GetPushToken() != "push" || got.GetMaxUploadBytes() != 200 {
 		t.Fatalf("CommitLease nix cache = %+v", got)
+	}
+	if !sent.GetRepoPrivate() {
+		t.Fatal("the commit didn't say the repo is private")
 	}
 }
 

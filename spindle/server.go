@@ -744,6 +744,9 @@ func Run(ctx context.Context) error {
 	if cfg.SharesNixUploadWithOpenAdmission() {
 		logger.Warn("SPINDLE_NIX_CACHE_UPLOAD_URL is shared by every repository and admission is open; any workflow can poison it")
 	}
+	if strings.TrimSpace(cfg.NixCache.UploadURL) != "" {
+		logger.Warn("SPINDLE_NIX_CACHE_UPLOAD_URL is shared by every repository, so private repos' builds land in a cache every repo reads")
+	}
 
 	var engines map[string]models.Engine
 	var m *mill.Mill
@@ -1524,10 +1527,15 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 		workflows[eng] = append(workflows[eng], *ewf)
 	}
 
+	private, err := s.db.IsRepoPrivate(syntax.DID(job.RepoDid))
+	if err != nil {
+		l.Error("checking whether a repo is private", "repo", job.RepoDid, "err", err)
+	}
 	engine.StartWorkflows(l, s.vault, s.cfg, s.qm, s.stores, s.db, s.n, s.cache, s.cacheCtl, jobCtx, &models.Pipeline{
 		RepoDid:         syntax.DID(job.RepoDid),
 		Workflows:       workflows,
 		TrustedSource:   trustedSource,
+		RepoPrivate:     private,
 		TriggerMetadata: job.Tpl.TriggerMetadata,
 		MintIDToken:     s.idTokenMinter(job, trustedSource),
 		GrantNixCache:   s.nixCacheGranter(job, trustedSource),

@@ -109,6 +109,7 @@ message CommitLease {
   bool accepts_attempt_outcome = 7;
   // the grant's tokens never reach the guest
   NixCacheGrant nix_cache = 8;
+  bool repo_private = 9;
 }
 
 message NixCacheGrant {

@@ -14,6 +14,7 @@ type Pipeline struct {
 	Workflows map[Engine][]Workflow
 	// whether the code being ran was checked out from RepoDid itself
 	TrustedSource bool
+	RepoPrivate   bool
 	// used to resolve cache hash files against the checkout the workflow builds
 	TriggerMetadata *workflow.TriggerMetadata
 	// mint after slot acquisition, unrecordable runs return ("", nil), errors abort the workflow
@@ -76,6 +77,7 @@ type Workflow struct {
 	Audience       string
 	// whether the code being run was checked out from RepoDID itself
 	TrustedSource bool
+	RepoPrivate   bool
 	NixCache      *NixCacheGrant
 	EngineIDToken string
 }
