@@ -115,7 +115,7 @@ impl AppState {
             ops,
             self.knot_policy,
             self.clock.clone(),
-        )));
+        )?));
         Ok(self)
     }
 }

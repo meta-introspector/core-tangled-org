@@ -130,9 +130,9 @@ pub struct DeliberiConfig {
 
 #[derive(Debug, Config)]
 pub struct ProxyConfig {
-    /// services that read private repos through the mirror. each has a `did`, and a `notify`
-    /// base url if it wants the knot notices, e.g.
-    /// `{ did = "did:web:bobbin.example", notify = "https://bobbin-1.internal" }`.
+    /// services that read private repos through the mirror. each has a `did`, the read methods
+    /// it may call as `lxm`, and a `notify` base url if it wants the knot notices, e.g.
+    /// `{ did = "did:web:bobbin.example", lxm = ["org.tangled.space.listSpaces"] }`.
     /// the env var takes the same list as json. needs `service_auth.private_key`.
     #[config(env = "KNOTMIRROR_PROXY_SERVICES", parse_env = parse_services, default = [])]
     pub services: Vec<knotmirror_types::ProxiedService>,

@@ -71,8 +71,9 @@ impl Proxy {
         ops: reqwest::Client,
         knot_policy: KnotPolicy,
         clock: Arc<dyn Clock>,
-    ) -> Self {
-        Self {
+    ) -> Result<Self, String> {
+        check_lxm(&services)?;
+        Ok(Self {
             services,
             endpoint,
             auth,
@@ -81,7 +82,7 @@ impl Proxy {
             ops,
             knot_policy,
             clock,
-        }
+        })
     }
 
     pub(crate) fn indexer_service(&self) -> Option<Value> {
@@ -170,6 +171,23 @@ impl Proxy {
     }
 }
 
+// a typo should stop the mirror at boot, not turn up as a 401 later
+fn check_lxm(services: &[ProxiedService]) -> Result<(), String> {
+    for service in services {
+        if let Some(lxm) = service
+            .lxm
+            .iter()
+            .find(|lxm| !READS.contains(&lxm.as_str()))
+        {
+            return Err(format!(
+                "{} lists {lxm}, which the mirror doesn't proxy",
+                service.did
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn routes(router: Router<AppState>) -> Router<AppState> {
     let router = READS.iter().fold(router, |router, &method| {
         router.route(
@@ -210,13 +228,19 @@ async fn read(
 ) -> Result<Response, XrpcError> {
     let proxy = proxy(&state)?;
     proxy.admit(&claims, method).await?;
-    if !proxy
+    let service = proxy
         .services
         .iter()
-        .any(|service| service.did.as_str() == claims.iss.as_str())
-    {
+        .find(|service| service.did.as_str() == claims.iss.as_str())
+        .ok_or_else(|| {
+            XrpcError::Unauthorized(format!(
+                "{} doesn't read private repos through the mirror",
+                claims.iss
+            ))
+        })?;
+    if !service.lxm.iter().any(|lxm| lxm.as_str() == method) {
         return Err(XrpcError::Unauthorized(format!(
-            "{} doesn't read private repos through the mirror",
+            "{} can't call {method} through the mirror",
             claims.iss
         )));
     }
@@ -338,6 +362,7 @@ mod tests {
     use jacquard_common::deps::fluent_uri::Uri as BaseUri;
     use jacquard_common::service_auth::{PublicKey, parse_jwt, verify_signature};
     use jacquard_common::types::did::Did;
+    use jacquard_common::types::nsid::Nsid;
     use jacquard_identity::JacquardResolver;
     use jacquard_identity::resolver::PlcSource;
     use knotmirror_types::{KnotPolicy, OpsEndpoint, ProxiedService};
@@ -535,11 +560,16 @@ mod tests {
         let mut services = vec![ProxiedService {
             did: Did::new_owned(bobbin.did.as_str()).unwrap(),
             notify: Some(OpsEndpoint::parse(&bobbin_url).unwrap()),
+            lxm: super::READS
+                .iter()
+                .map(|lxm| Nsid::new_owned(lxm).unwrap())
+                .collect(),
         }];
         if down {
             services.push(ProxiedService {
                 did: Did::new_owned(down_service.did.as_str()).unwrap(),
                 notify: Some(OpsEndpoint::parse(&down_url).unwrap()),
+                lxm: Vec::new(),
             });
         }
         let repos = tempfile::tempdir().unwrap();
@@ -720,6 +750,27 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(git.status(), StatusCode::NOT_FOUND, "git isn't proxied");
+    }
+
+    #[tokio::test]
+    async fn a_service_only_reads_what_it_was_given() {
+        let world = world(true).await;
+        let notified_only = Actor::new("down", 6);
+        let token = notified_only.token(&world.mirror.did, GET_RECORD);
+        let (status, body) = world.read(&token, Some(&world.proxy_to_knot())).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+        assert!(world.knot_heard.take().is_empty());
+    }
+
+    #[test]
+    fn a_method_the_mirror_doesnt_proxy_fails_at_boot() {
+        let service = |lxm: &str| ProxiedService {
+            did: Did::new_owned("did:web:bobbin.example").unwrap(),
+            notify: None,
+            lxm: vec![Nsid::new_owned(lxm).unwrap()],
+        };
+        assert!(super::check_lxm(&[service(GET_RECORD)]).is_ok());
+        assert!(super::check_lxm(&[service("org.tangled.git.uploadPack")]).is_err());
     }
 
     #[tokio::test]
