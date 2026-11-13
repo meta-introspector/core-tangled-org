@@ -69,7 +69,7 @@ ref.
 
 **Settings → General → Rename** changes the display name of a
 repository. Old names will continue to work on the web as well as for
-clones, they will be simply be redirected. Git remotes will also
+clones, they will simply be redirected. Git remotes will also
 continue to work across renames.
 
 ## Deleting

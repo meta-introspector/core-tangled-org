@@ -129,7 +129,7 @@ HTTPS push takes an atproto service-auth token bound to
 usually from a git credential helper.
 
 After a push, git prints **push messages**: an acknowledgement, an "Open
-pull request" link for new branches, workflow compile diagnostics, and a
+pull request" link for new branches, workflow compile diagnostics, and
 whatever the repository's spindle answered about the pipeline it scheduled,
 such as how to follow its logs over SSH. The text comes from
 `[messages.*]` templates. Pass `-o skip-ci` to skip CI for a push.

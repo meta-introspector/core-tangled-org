@@ -19,7 +19,7 @@ their repos. However, Tangled is different from the rest:
 The individual servers talk to each other through public interfaces, so
 you can replace any of them with your own: people have written knots
 that store repositories on code.storage, or Cloudflare Artifacts, and
-spindles that runs CI on Buildkite or Tekton!
+spindles that run CI on Buildkite or Tekton!
 
 That being said, you don't need to run anything to use Tangled. Sign in,
 create a repository, and push. [Quick start](/docs/quick-start/) walks
@@ -45,8 +45,8 @@ privileged copy of your data: it all comes from accounts and knots.
 ## Hosted and self-hosted
 
 You can host with Tangled, or self-host. Tangled is federated: knots,
-spindles, accounts and web apps run by different people work together,
-so you can run all of it, some of it, or none of it.
+spindles, accounts and web apps run by different people working
+together, so you can run all of it, some of it, or none of it.
 
 | Component         | What we run                                     | You can run your own                                                         |
 | ----------------- | ----------------------------------------------- | -----------------------------------------------------------------------------|
