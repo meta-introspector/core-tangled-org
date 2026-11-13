@@ -46,7 +46,7 @@
 </script>
 
 {#snippet person(who: EventPerson)}
-	<ProfilePopover identifier={who.did}>
+	<ProfilePopover identifier={who.did} class="align-top">
 		<User
 			handle={who.handle}
 			did={who.did}
@@ -58,13 +58,9 @@
 	</ProfilePopover>
 {/snippet}
 
-{#snippet time()}
-	<span class="text-foreground-subtle">· <TimeAgo value={event.createdAt} /></span>
-{/snippet}
-
 {#snippet tags(names: string[])}
-	{#each names as name (name)}
-		<Tag>{name}</Tag>
+	{#each names as name, index (name)}
+		<Tag class={index ? "ms-2xs align-top" : "align-top"}>{name}</Tag>
 	{/each}
 {/snippet}
 
@@ -84,62 +80,53 @@
 	</div>
 	<div
 		class={[
-			"flex min-w-0 flex-1 flex-wrap items-center gap-2xs py-2xs typography-paragraph-regular",
+			"min-w-0 flex-1 py-2xs typography-paragraph-regular",
 			active ? "text-foreground-muted" : "text-foreground-subtle"
 		]}
 	>
 		{@render person(event.actor)}
 		{#if event.kind === "labeled"}
 			{#if event.added.length}
-				<span>added</span>
-				{@render tags(event.added)}
+				added {@render tags(event.added)}
 			{/if}
 			{#if event.removed.length}
-				<span>{event.added.length ? "and removed" : "removed"}</span>
+				{event.added.length ? "and removed" : "removed"}
 				{@render tags(event.removed)}
 			{/if}
 		{:else if event.kind === "assigned" || event.kind === "unassigned"}
-			<span>{event.kind}</span>
+			{event.kind}
 			{@render person(event.assignee)}
 		{:else if event.kind === "renamed"}
-			<span>changed the title</span>
-			<span class="flex min-w-0 basis-full flex-wrap items-center gap-2xs">
-				<del class="@lg:inline hidden">{event.from}</del>
-				<span>to</span>
-				<ins
-					class={[
-						"font-medium no-underline",
-						active ? "text-foreground-default" : "text-foreground-subtle"
-					]}>{event.to}</ins
-				>
-				{@render time()}
-			</span>
-		{:else if event.kind === "closed"}
-			<span>closed this {noun}</span>
-		{:else if event.kind === "completed"}
-			<span
-				>{subject === "pull"
-					? "merged this pull request"
-					: "closed this as completed"}</span
+			changed the title<span class="@lg:block hidden"></span>
+			<del class="@lg:inline hidden">{event.from}</del>
+			to
+			<ins
+				class={[
+					"font-medium no-underline",
+					active ? "text-foreground-default" : "text-foreground-subtle"
+				]}>{event.to}</ins
 			>
+		{:else if event.kind === "closed"}
+			closed this {noun}
+		{:else if event.kind === "completed"}
+			{subject === "pull" ? "merged this pull request" : "closed this as completed"}
 		{:else if event.kind === "reopened"}
-			<span>reopened this {noun}</span>
+			reopened this {noun}
 		{:else if event.kind === "linked"}
-			<span>linked a pull request</span>
-			<Link href={event.pull.href as ResolvedPathname} variant="inherit" class="gap-2xs">
+			linked a pull request
+			<Link href={event.pull.href as ResolvedPathname} variant="inherit" class="inline">
 				<span class={["font-medium", active && "text-foreground-default"]}
 					>#{event.pull.number}</span
-				>
-				<span class="@lg:inline hidden">{event.pull.title}</span>
+				><span class="@lg:inline hidden"> {event.pull.title}</span>
 			</Link>
 		{:else if event.kind === "referenced"}
-			<span>referenced this {noun} in</span>
-			<Link href={event.commit.href as ResolvedPathname} variant="inherit">
+			referenced this {noun} in
+			<Link href={event.commit.href as ResolvedPathname} variant="inherit" class="align-top">
 				<Tag color="inset">{event.commit.sha}</Tag>
 			</Link>
 		{/if}
-		{#if event.kind !== "renamed"}
-			{@render time()}
-		{/if}
+		<span class="whitespace-nowrap text-foreground-subtle"
+			>· <TimeAgo value={event.createdAt} /></span
+		>
 	</div>
 </div>
