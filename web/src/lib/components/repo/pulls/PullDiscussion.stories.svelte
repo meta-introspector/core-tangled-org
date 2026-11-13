@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import type { ResolvedPathname } from "$app/types";
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import type { ComponentProps } from "svelte";
 	import PullDiscussion from "#lib/components/repo/pulls/PullDiscussion.svelte";
@@ -140,6 +141,8 @@
 			markup: sampleMarkup,
 			currentVersion: 1,
 			versions,
+			versionHref: (version: number) =>
+				`/tangled.org/core/pulls/1/${version}` as ResolvedPathname,
 			comments,
 			commits,
 			onUpdateComment: async () => {}

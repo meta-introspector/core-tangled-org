@@ -1311,6 +1311,7 @@
 											markup={data.markup}
 											currentVersion={view.version}
 											versions={pull.versions}
+											versionHref={(version) => href(version)}
 											{comments}
 											{commits}
 											filter={commentFilter}

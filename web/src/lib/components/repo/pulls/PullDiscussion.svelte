@@ -19,6 +19,8 @@
 	import { revealHeight } from "#lib/motion/reveal.ts";
 	import { revealComment } from "#lib/components/comment/reveal.ts";
 	import { RAIL_DURATION, railEasing } from "#lib/motion/spring.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import type { ResolvedPathname } from "$app/types";
 
 	interface PullVersion {
 		base: string;
@@ -33,6 +35,7 @@
 		knot?: KnotOrigin;
 		currentVersion: number;
 		versions: PullVersion[];
+		versionHref: (version: number) => ResolvedPathname;
 		comments: CommentView[];
 		// the commits a comment's pin can name, so a filter sees the commit and not the oid
 		commits: CommitSummary[];
@@ -49,6 +52,7 @@
 		knot,
 		currentVersion,
 		versions,
+		versionHref,
 		comments,
 		commits,
 		pipelineStatuses,
@@ -67,7 +71,7 @@
 	});
 </script>
 
-<div class="space-y-md px-xs pt-xs pb-48 max-sm:pb-xs">
+<div class="space-y-md px-2xs pt-md pb-48 max-sm:pb-xs">
 	{#each groups as group (group.version ?? "pre")}
 		<div
 			in:revealHeight={{
@@ -79,11 +83,15 @@
 			{#if group.version && group.version > 0}
 				<Separator variant="line" />
 			{/if}
-			<div data-testid="roundGroup" data-version={group.version} class="space-y-xs">
+			<div
+				data-testid="roundGroup"
+				data-version={group.version}
+				class="group/version space-y-xs"
+			>
 				{#if group.version !== undefined}
 					{@const isActive = group.version === currentVersion}
 					{@const version = versions[group.version]}
-					<div class="flex h-6 items-center justify-between px-xs">
+					<div class="flex h-6 items-center justify-between gap-xs px-xs">
 						<div class="flex items-center gap-xs">
 							<span
 								data-testid="roundLabel"
@@ -92,19 +100,29 @@
 							>
 							<TimeAgo class="text-foreground-subtle" value={version.createdAt} />
 						</div>
-						{#if pipelineStatuses}
-							{#await pipelineStatuses then statuses}
-								{#if statuses[version.head]}
-									<PipelineWorkflows
-										{ownerHandle}
-										{repoName}
-										size="mini"
-										variant="symbol"
-										pipeline={statuses[version.head]}
-									/>
-								{/if}
-							{/await}
-						{/if}
+						<div class="flex items-center gap-xs">
+							{#if pipelineStatuses}
+								{#await pipelineStatuses then statuses}
+									{#if statuses[version.head]}
+										<PipelineWorkflows
+											{ownerHandle}
+											{repoName}
+											size="mini"
+											variant="symbol"
+											pipeline={statuses[version.head]}
+										/>
+									{/if}
+								{/await}
+							{/if}
+							{#if !isActive}
+								<Button
+									variant="ghost"
+									href={versionHref(group.version)}
+									class="opacity-0 transition-[opacity,scale,background-color,color] group-focus-within/version:opacity-100 group-hover/version:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100"
+									>View v{group.version}</Button
+								>
+							{/if}
+						</div>
 					</div>
 				{/if}
 				{#each group.comments as comment (comment.uri)}
