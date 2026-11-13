@@ -19,6 +19,8 @@
 	import { revealHeight } from "#lib/motion/reveal.ts";
 	import { revealComment } from "#lib/components/comment/reveal.ts";
 	import { RAIL_DURATION, railEasing } from "#lib/motion/spring.ts";
+	import TicketEvent from "#lib/components/repo/tickets/TicketEvent.svelte";
+	import type { TicketEvent as TicketEventData } from "#lib/components/repo/tickets/ticketEvents.ts";
 
 	interface PullVersion {
 		base: string;
@@ -34,6 +36,7 @@
 		currentVersion: number;
 		versions: PullVersion[];
 		comments: CommentView[];
+		events?: TicketEventData[];
 		// the commits a comment's pin can name, so a filter sees the commit and not the oid
 		commits: CommitSummary[];
 		pipelineStatuses?: Promise<CommitStatuses>;
@@ -50,6 +53,7 @@
 		currentVersion,
 		versions,
 		comments,
+		events = [],
 		commits,
 		pipelineStatuses,
 		filter,
@@ -58,7 +62,27 @@
 	}: Props = $props();
 
 	const visible = $derived(filterCommentsByCommit(comments, commits, filter));
-	const groups = $derived(groupByVersion(visible, versions));
+	const groups = $derived(
+		groupByVersion(
+			[
+				...visible.map((comment) => ({
+					kind: "comment" as const,
+					id: comment.uri,
+					createdAt: comment.createdAt,
+					comment
+				})),
+				...(filter
+					? []
+					: events.map((event) => ({
+							kind: "event" as const,
+							id: event.id,
+							createdAt: event.createdAt,
+							event
+						})))
+			],
+			versions
+		)
+	);
 
 	// versions on screen at mount stay put, one that arrives later slides in
 	let mounted = $state(false);
@@ -107,17 +131,26 @@
 						{/if}
 					</div>
 				{/if}
-				{#each group.items as comment (comment.uri)}
-					<div in:revealComment={comment}>
-						<PullReviewComment
-							{comment}
-							{markup}
-							{knot}
-							onedit={onUpdateComment}
-							ondelete={onDeleteComment}
+				{#each group.items as item (item.id)}
+					{#if item.kind === "event"}
+						<TicketEvent
+							event={item.event}
+							subject="pull"
+							variant="discussion"
 							active={group.version === currentVersion}
 						/>
-					</div>
+					{:else}
+						<div in:revealComment={item.comment}>
+							<PullReviewComment
+								comment={item.comment}
+								{markup}
+								{knot}
+								onedit={onUpdateComment}
+								ondelete={onDeleteComment}
+								active={group.version === currentVersion}
+							/>
+						</div>
+					{/if}
 				{/each}
 			</div>
 		</div>

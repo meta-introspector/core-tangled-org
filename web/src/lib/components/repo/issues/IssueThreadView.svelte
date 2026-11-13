@@ -61,7 +61,7 @@
 	import Card from "#lib/components/ui/Card.svelte";
 	import { setMentionPeople, type MentionPerson } from "#lib/components/ui/mentionPeople.ts";
 	import type { MarkupContext } from "#lib/markup/paths.ts";
-	import { mockTicketEvents } from "#lib/components/repo/issues/mockTicketEvents.ts";
+	import { mockTicketEvents } from "#lib/components/repo/tickets/mockTicketEvents.ts";
 
 	interface Props {
 		issue: IssueData;
@@ -124,14 +124,24 @@
 	);
 
 	const events = $derived(
-		mockTicketEvents(
-			issue,
-			comments,
-			labels.definitions
+		mockTicketEvents({
+			uri: issue.uri,
+			title: issue.title,
+			state: issue.state,
+			createdAt: issue.createdAt,
+			author: { did: issue.authorDid, handle: issue.authorHandle },
+			owner: { did: props.repo.ownerDid, handle: props.repo.ownerHandle },
+			assignee: issue.assignees[0]?.did
+				? { ...issue.assignees[0], did: issue.assignees[0].did }
+				: undefined,
+			labelNames: labels.definitions
 				.filter((definition) => labels.applied[definition.uri]?.length)
 				.map((definition) => definition.value.name),
-			props.repo
-		)
+			commentTimes: comments.inputs
+				.filter((input) => input.replyTo === null)
+				.map((input) => input.comment.createdAt),
+			repoPath: `/${props.repo.ownerHandle}/${props.repo.name}`
+		})
 	);
 	const timelineEmpty = $derived(!events.length && !comments.inputs.length);
 

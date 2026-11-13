@@ -74,6 +74,7 @@
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import DiffView from "#lib/components/repo/DiffView.svelte";
 	import PullDiscussion from "#lib/components/repo/pulls/PullDiscussion.svelte";
+	import { mockTicketEvents } from "#lib/components/repo/tickets/mockTicketEvents.ts";
 	import { setMentionPeople } from "#lib/components/ui/mentionPeople.ts";
 	import PullReviewCommentForm, {
 		type CommentFormApi
@@ -313,6 +314,24 @@
 	});
 
 	let mockAssignee = $state<Person | undefined>();
+
+	const events = $derived(
+		mockTicketEvents({
+			uri: pull.uri,
+			title: pull.title,
+			state: pull.state,
+			createdAt: pull.createdAt,
+			author: pull.author,
+			owner: { did: data.repo.ownerDid, handle: data.repo.ownerHandle },
+			assignee: mockAssignee?.did ? { ...mockAssignee, did: mockAssignee.did } : undefined,
+			labelNames: labels.definitions
+				.filter((definition) => labels.applied[definition.uri]?.length)
+				.map((definition) => definition.value.name),
+			commentTimes: comments.map((comment) => comment.createdAt),
+			repoPath: `/${data.repo.ownerHandle}/${data.repo.name}`,
+			pull: true
+		})
+	);
 
 	const targetBranches = createLoad(async () => {
 		if (!browser || auth.currentDid !== data.pull.author.did) return [];
@@ -759,7 +778,7 @@
 					const subject = `Merge pull request #${pull.rkey}`;
 					return { message: pull.title ? `${subject}\n\n${pull.title}` : subject };
 				}
-				return undefined
+				return undefined;
 			})()
 		}).catch((cause: unknown) => {
 			// a fresh target lookup reruns the check
@@ -1312,6 +1331,7 @@
 											currentVersion={view.version}
 											versions={pull.versions}
 											{comments}
+											{events}
 											{commits}
 											filter={commentFilter}
 											knot={data.repo.knot ? knot : undefined}

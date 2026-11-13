@@ -2,7 +2,7 @@ import type { CommentThread } from "#lib/components/comment/comments.ts";
 
 export interface EventPerson {
 	did: string;
-	handle: string;
+	handle?: string;
 }
 
 export type TicketEventChange =
