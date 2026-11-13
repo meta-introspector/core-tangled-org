@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"slices"
 	"sync"
 	"time"
@@ -111,7 +110,7 @@ func (s *Spindle) sshKeysOf(ctx context.Context, did syntax.DID) ([][]byte, erro
 	if err != nil {
 		return nil, err
 	}
-	records, err := s.knots.ListRecords(ctx, pds, did, org_tangled.KeySshKeyNSID, debugKeysPerHolder)
+	records, err := s.knots.PdsRecords(ctx, pds, did, org_tangled.KeySshKeyNSID, debugKeysPerHolder)
 	if err != nil {
 		return nil, fmt.Errorf("listing ssh keys of %s: %w", did, err)
 	}
@@ -135,22 +134,14 @@ func (s *Spindle) sshKeysOf(ctx context.Context, did syntax.DID) ([][]byte, erro
 	return keys, nil
 }
 
-func (s *Spindle) pdsOf(ctx context.Context, did syntax.DID) (knotclient.Knot, error) {
+func (s *Spindle) pdsOf(ctx context.Context, did syntax.DID) (knotclient.Pds, error) {
 	ident, err := s.res.ResolveIdent(ctx, did.String())
 	if err != nil {
-		return knotclient.Knot{}, fmt.Errorf("resolving %s: %w", did, err)
+		return knotclient.Pds{}, fmt.Errorf("resolving %s: %w", did, err)
 	}
-	pds, ok := knotAt(ident.PDSEndpoint())
+	pds, ok := knotclient.PdsAt(ident.PDSEndpoint())
 	if !ok {
-		return knotclient.Knot{}, fmt.Errorf("%s has no usable pds endpoint", did)
+		return knotclient.Pds{}, fmt.Errorf("%s has no usable pds endpoint", did)
 	}
 	return pds, nil
-}
-
-func knotAt(endpoint string) (knotclient.Knot, bool) {
-	u, err := url.Parse(endpoint)
-	if err != nil || u.Host == "" {
-		return knotclient.Knot{}, false
-	}
-	return knotclient.Knot{Host: u.Host, Scheme: u.Scheme}, true
 }

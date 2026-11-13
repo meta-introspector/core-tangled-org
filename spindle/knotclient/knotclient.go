@@ -1,4 +1,3 @@
-// Package knotclient reads a knot through the com.atproto repo calls.
 package knotclient
 
 import (
@@ -48,6 +47,24 @@ type Knot struct {
 	Host string     // host[:port], the form spindle's repos table keeps in Knot
 	// empty when only a host is known, then base picks one from dev and the host
 	Scheme string
+}
+
+// its own type so a knot read can't be pointed at a pds
+type Pds struct {
+	Host   string
+	Scheme string
+}
+
+func PdsAt(endpoint string) (Pds, bool) {
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+		return Pds{}, false
+	}
+	return Pds{Host: u.Host, Scheme: u.Scheme}, true
+}
+
+func (p Pds) base() string {
+	return p.Scheme + "://" + p.Host
 }
 
 type Client struct {
@@ -114,6 +131,15 @@ func (c *Client) GetRecord(ctx context.Context, k Knot, repo syntax.DID, collect
 }
 
 func (c *Client) GetRecordAt(ctx context.Context, k Knot, repo syntax.DID, collection syntax.NSID, rkey, cid string, out any) error {
+	return getRecord(ctx, c.toKnot, c.base(k), repo, collection, rkey, cid, out)
+}
+
+// unsigned on purpose, a knot token never goes to a pds
+func (c *Client) PdsRecord(ctx context.Context, p Pds, did syntax.DID, collection syntax.NSID, rkey string, out any) error {
+	return getRecord(ctx, c.http.Do, p.base(), did, collection, rkey, "", out)
+}
+
+func getRecord(ctx context.Context, send doerFunc, base string, repo syntax.DID, collection syntax.NSID, rkey, cid string, out any) error {
 	q := url.Values{}
 	q.Set("repo", repo.String())
 	q.Set("collection", collection.String())
@@ -124,7 +150,7 @@ func (c *Client) GetRecordAt(ctx context.Context, k Knot, repo syntax.DID, colle
 	var res struct {
 		Value json.RawMessage `json:"value"`
 	}
-	if err := c.get(ctx, k, "com.atproto.repo.getRecord", q, &res); err != nil {
+	if err := getJSON(ctx, send, base, "com.atproto.repo.getRecord", q, &res); err != nil {
 		return err
 	}
 	if out == nil {
@@ -184,12 +210,12 @@ func (c *Client) ListRecordKeys(ctx context.Context, k Knot, repo syntax.DID, co
 }
 
 // stops after max records, so a did with a huge collection can't turn one lookup into many requests
-func (c *Client) ListRecords(ctx context.Context, k Knot, repo syntax.DID, collection syntax.NSID, max int) ([]json.RawMessage, error) {
+func (c *Client) PdsRecords(ctx context.Context, p Pds, did syntax.DID, collection syntax.NSID, max int) ([]json.RawMessage, error) {
 	var values []json.RawMessage
 	cursor := ""
 	for page := 0; page < maxListPages && len(values) < max; page++ {
 		q := url.Values{}
-		q.Set("repo", repo.String())
+		q.Set("repo", did.String())
 		q.Set("collection", collection.String())
 		q.Set("limit", fmt.Sprint(min(pageSize, max-len(values))))
 		if cursor != "" {
@@ -201,7 +227,7 @@ func (c *Client) ListRecords(ctx context.Context, k Knot, repo syntax.DID, colle
 			} `json:"records"`
 			Cursor string `json:"cursor"`
 		}
-		if err := c.get(ctx, k, "com.atproto.repo.listRecords", q, &res); err != nil {
+		if err := getJSON(ctx, c.http.Do, p.base(), "com.atproto.repo.listRecords", q, &res); err != nil {
 			return nil, err
 		}
 		for _, rec := range res.Records {
@@ -262,7 +288,18 @@ func (c *Client) ListRecordVersions(ctx context.Context, k Knot, repo syntax.DID
 
 // git reads go over smart http to the clone url, not xrpc
 func (c *Client) Git(k Knot, repo syntax.DID) *gitclient.Client {
-	return gitclient.New(c.http, c.CloneURL(k, repo), maxResponseBody)
+	return gitclient.New(doerFunc(c.toKnot), c.CloneURL(k, repo), maxResponseBody)
+}
+
+// every request to a knot goes out here, xrpc and git alike
+func (c *Client) toKnot(req *http.Request) (*http.Response, error) {
+	return c.http.Do(req)
+}
+
+type doerFunc func(*http.Request) (*http.Response, error)
+
+func (f doerFunc) Do(req *http.Request) (*http.Response, error) {
+	return f(req)
 }
 
 func (c *Client) base(k Knot) string {
@@ -285,9 +322,12 @@ func hostScheme(dev bool, host string) string {
 	return "https"
 }
 
-// no service auth yet, so private repos would need it added here
 func (c *Client) get(ctx context.Context, k Knot, method string, q url.Values, out any) error {
-	body, err := c.fetch(ctx, k, method, q)
+	return getJSON(ctx, c.toKnot, c.base(k), method, q, out)
+}
+
+func getJSON(ctx context.Context, send doerFunc, base, method string, q url.Values, out any) error {
+	body, err := fetch(ctx, send, base, method, q)
 	if err != nil {
 		return err
 	}
@@ -295,13 +335,13 @@ func (c *Client) get(ctx context.Context, k Knot, method string, q url.Values, o
 	return json.NewDecoder(io.LimitReader(body, maxResponseBody)).Decode(out)
 }
 
-func (c *Client) fetch(ctx context.Context, k Knot, method string, q url.Values) (io.ReadCloser, error) {
-	u := fmt.Sprintf("%s/xrpc/%s?%s", c.base(k), method, q.Encode())
+func fetch(ctx context.Context, send doerFunc, base, method string, q url.Values) (io.ReadCloser, error) {
+	u := fmt.Sprintf("%s/xrpc/%s?%s", base, method, q.Encode())
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.http.Do(req)
+	resp, err := send(req)
 	if err != nil {
 		return nil, err
 	}
@@ -316,7 +356,7 @@ func (c *Client) fetch(ctx context.Context, k Knot, method string, q url.Values)
 	case "RecordNotFound", "RepoNotFound":
 		return nil, fmt.Errorf("%s: %w", method, ErrNotFound)
 	}
-	return nil, fmt.Errorf("%s on %s answered %s: %s", method, k.Host, resp.Status, body)
+	return nil, fmt.Errorf("%s on %s answered %s: %s", method, req.URL.Host, resp.Status, body)
 }
 
 func errorName(body []byte) string {

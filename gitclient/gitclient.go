@@ -27,8 +27,12 @@ var (
 // hex object id, sha1 or sha256 depending on the repo's object-format
 type Oid string
 
+type Doer interface {
+	Do(*http.Request) (*http.Response, error)
+}
+
 type Client struct {
-	http     *http.Client
+	http     Doer
 	url      string // repo base, e.g. https://knot.example/did:plc:abc
 	maxBytes int64  // cap on one fetch's pack
 
@@ -36,11 +40,8 @@ type Client struct {
 	caps *Caps
 }
 
-func New(httpClient *http.Client, repoURL string, maxBytes int64) *Client {
-	if httpClient == nil {
-		httpClient = http.DefaultClient
-	}
-	return &Client{http: httpClient, url: strings.TrimSuffix(repoURL, "/"), maxBytes: maxBytes}
+func New(doer Doer, repoURL string, maxBytes int64) *Client {
+	return &Client{http: doer, url: strings.TrimSuffix(repoURL, "/"), maxBytes: maxBytes}
 }
 
 type Caps struct {

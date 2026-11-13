@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -325,6 +326,14 @@ func (s *Spindle) dropIfStoredKnot(ctx context.Context, k knotclient.Knot, repoD
 	return s.claimWipeIfRows(ctx, repoDid, "repo deleted on the knot")
 }
 
+func knotAt(endpoint string) (knotclient.Knot, bool) {
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Host == "" {
+		return knotclient.Knot{}, false
+	}
+	return knotclient.Knot{Host: u.Host, Scheme: u.Scheme}, true
+}
+
 // a missing declaration comes back as knotclient.ErrNotFound
 func (s *Spindle) pdsDeclaredRepo(ctx context.Context, owner syntax.DID, rkey string) (syntax.DID, error) {
 	pds, err := s.pdsOf(ctx, owner)
@@ -333,7 +342,7 @@ func (s *Spindle) pdsDeclaredRepo(ctx context.Context, owner syntax.DID, rkey st
 	}
 	declared, err := s.declaredRepoAt(ctx, pds, owner, rkey)
 	if errors.Is(err, knotclient.ErrNotFound) && s.cfg.Server.LiarPds != "" {
-		liar, ok := knotAt(s.cfg.Server.LiarPds)
+		liar, ok := knotclient.PdsAt(s.cfg.Server.LiarPds)
 		if !ok {
 			return "", fmt.Errorf("liar pds %q isn't a usable url", s.cfg.Server.LiarPds)
 		}
@@ -342,9 +351,9 @@ func (s *Spindle) pdsDeclaredRepo(ctx context.Context, owner syntax.DID, rkey st
 	return declared, err
 }
 
-func (s *Spindle) declaredRepoAt(ctx context.Context, pds knotclient.Knot, owner syntax.DID, rkey string) (syntax.DID, error) {
+func (s *Spindle) declaredRepoAt(ctx context.Context, pds knotclient.Pds, owner syntax.DID, rkey string) (syntax.DID, error) {
 	var declaration org_tangled.RepoDeclaration
-	if err := s.knots.GetRecord(ctx, pds, owner, org_tangled.RepoDeclarationNSID, rkey, &declaration); err != nil {
+	if err := s.knots.PdsRecord(ctx, pds, owner, org_tangled.RepoDeclarationNSID, rkey, &declaration); err != nil {
 		return "", err
 	}
 	return syntax.ParseDID(declaration.Repo)

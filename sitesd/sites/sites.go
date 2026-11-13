@@ -37,7 +37,7 @@ func Deploy(
 	branch string,
 	deployDir string,
 ) error {
-	var client *http.Client
+	client := http.DefaultClient
 	if !config.Core.Dev {
 		client = knotHTTP
 	}
