@@ -1297,7 +1297,7 @@
 								{:else}
 									<!-- keeps the button above PullDiscussion inside the flex-col-reverse scroller -->
 									<div class="flex flex-col gap-xs">
-										<div class="px-xs pt-xs empty:hidden">
+										<div class="px-xs pt-xs not-has-[*]:hidden">
 											<OlderComments
 												subjectUri={data.uri}
 												cursor={olderCursor}
