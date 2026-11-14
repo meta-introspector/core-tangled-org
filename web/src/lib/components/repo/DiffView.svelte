@@ -26,7 +26,6 @@
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import Segment from "#lib/components/ui/Segment.svelte";
 	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
-	import Card from "#lib/components/ui/Card.svelte";
 	import Modal from "#lib/components/ui/Modal.svelte";
 	import Toggle from "#lib/components/ui/Toggle.svelte";
 	import DiffFileTree from "#lib/components/repo/DiffFileTree.svelte";
@@ -72,6 +71,7 @@
 		linkLines?: boolean;
 		onDiffStyle?: (style: DiffStyle) => void;
 		onQuoteLines?: (path: string, range: SelectedLineRange) => void;
+		class?: string;
 	}
 
 	let {
@@ -89,7 +89,8 @@
 		treeCollapsed = false,
 		linkLines = false,
 		onDiffStyle,
-		onQuoteLines
+		onQuoteLines,
+		class: className
 	}: Props = $props();
 
 	let treeOpen = $state(untrack(() => !treeCollapsed));
@@ -215,13 +216,11 @@
 {#if loading && !diff}
 	<Bones
 		capture={treeCollapsed ? repoDiffviewSkeletonFixtureCollapsed : repoDiffviewSkeletonFixture}
+		class={className}
 	/>
 {:else}
-	<div bind:this={shell} class:select-none={resizing}>
-		<Card
-			padding="none"
-			class="sticky top-0 flex max-h-[calc(100svh-var(--dock-bottom,0px))] px-xs py-px"
-		>
+	<div bind:this={shell} class:select-none={resizing} class={className}>
+		<div class="sticky top-0 flex max-h-[calc(100svh-var(--dock-bottom,0px))]">
 			<!-- file tree -->
 			{#if treeOpen && wide.current}
 				<div
@@ -236,7 +235,7 @@
 							class="flex min-h-0 w-(--tree-width) shrink-0 flex-col"
 							style:--tree-width="{treeWidth}px"
 						>
-							<div class="flex min-h-12 items-center bg-background-default py-xs">
+							<div class="flex min-h-12 items-center py-xs">
 								<Button
 									icon={PanelLeftClose}
 									title="Collapse file tree"
@@ -267,9 +266,7 @@
 			<!-- diffs: a sized flex column, so the scroller takes exactly the room the
 		     toolbar leaves -->
 			<div class="flex min-h-0 min-w-0 flex-1 flex-col">
-				<div
-					class="relative z-10 flex flex-col gap-sm bg-background-default py-xs sm:hidden"
-				>
+				<div class="relative z-10 flex flex-col gap-sm py-xs sm:hidden">
 					<div class="flex items-center justify-between gap-xs">
 						<div class="flex items-center gap-xs">
 							{#if diff}
@@ -319,7 +316,7 @@
 			     headers dock under. the button labels drop out below the width
 			     where the full toolbar still fits on that one line -->
 				<div
-					class="@container/toolbar relative z-10 flex min-h-12 flex-nowrap items-center justify-between gap-xs bg-background-default py-xs max-sm:hidden"
+					class="@container/toolbar relative z-10 flex min-h-12 flex-nowrap items-center justify-between gap-xs py-xs max-sm:hidden"
 				>
 					<div class={["flex items-center gap-sm", treeOpen && "pl-2xs"]}>
 						{#if !treeOpen}
@@ -424,7 +421,7 @@
 					</div>
 				{/if}
 			</div>
-		</Card>
+		</div>
 		<div aria-hidden="true" style:height="{diffScroll}px"></div>
 	</div>
 	{#if diff}

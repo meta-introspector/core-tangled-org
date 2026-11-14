@@ -1217,7 +1217,7 @@
 		{/if}
 		<!-- PR Diff -->
 		{#if !data.commitsFailed && pull.versions.length && (!narrow.current || tab === "files")}
-			<div class={[tab !== "files" && "max-sm:hidden"]}>
+			<div class={[tab !== "files" && "max-sm:hidden", "-mbs-xs"]}>
 				<DiffView
 					deps={diffDeps}
 					diff={shownDiff?.diff}

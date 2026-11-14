@@ -311,7 +311,7 @@
 	</div>
 {/snippet}
 
-<div class="flex flex-col gap-md">
+<div class="space-y-md">
 	<Card class="py-xl">
 		{#if view.prefillError}
 			<div
@@ -444,6 +444,7 @@
 			{patchUrl}
 			patch={patchStream}
 			treeCollapsed
+			class="-mt-md"
 		/>
 	{/if}
 </div>

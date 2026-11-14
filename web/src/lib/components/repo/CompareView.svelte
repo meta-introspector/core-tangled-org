@@ -135,7 +135,7 @@
 	</div>
 {/snippet}
 
-<div class="flex flex-col gap-md">
+<div class="space-y-md">
 	<Card class="flex flex-col gap-sm">
 		<div class="flex flex-col gap-3 sm:flex-row sm:items-end">
 			<Field label="Base" class="min-w-48">
@@ -220,6 +220,7 @@
 			treeCollapsed
 			diffStyle={urlDiffStyle()}
 			onDiffStyle={showDiffStyle}
+			class="-mt-md"
 		/>
 	{/if}
 </div>

@@ -126,7 +126,7 @@
 	const patch = $derived(browser && patchUrl ? getPatchStream(patchUrl) : undefined);
 </script>
 
-<div class="flex flex-col gap-xs pb-md">
+<div class="flex flex-col pb-md">
 	<Card>
 		<CommitHeader
 			{ownerHandle}
