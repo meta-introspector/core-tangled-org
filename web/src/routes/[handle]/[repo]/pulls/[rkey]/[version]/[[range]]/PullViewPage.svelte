@@ -759,7 +759,7 @@
 					const subject = `Merge pull request #${pull.rkey}`;
 					return { message: pull.title ? `${subject}\n\n${pull.title}` : subject };
 				}
-				return undefined
+				return undefined;
 			})()
 		}).catch((cause: unknown) => {
 			// a fresh target lookup reruns the check
