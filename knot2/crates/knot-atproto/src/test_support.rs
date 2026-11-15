@@ -43,6 +43,10 @@ pub(crate) fn member_method() -> Nsid {
     Nsid::new_owned(METHOD).unwrap()
 }
 
+pub(crate) fn slingshot() -> Option<crate::Slingshot> {
+    Some(crate::Slingshot::new(Url::parse("https://index.tangled.network").unwrap()).unwrap())
+}
+
 pub(crate) fn plc() -> crate::PlcDirectory {
     crate::PlcDirectory::new(Url::parse("https://plc.directory/").unwrap()).unwrap()
 }

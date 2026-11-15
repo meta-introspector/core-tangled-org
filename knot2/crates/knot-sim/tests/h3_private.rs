@@ -262,6 +262,9 @@ async fn cove() -> Cove {
         ManualClock::new(UnixMicros::new(1_000_000_000)),
         knot.clone(),
         knot_atproto::PlcDirectory::new(Url::parse("https://plc.directory/").unwrap()).unwrap(),
+        Some(
+            knot_atproto::Slingshot::new("https://index.tangled.network".parse().unwrap()).unwrap(),
+        ),
     ));
     let lfs_dir = scan.path().join("lfs");
     std::fs::create_dir_all(&lfs_dir).unwrap();

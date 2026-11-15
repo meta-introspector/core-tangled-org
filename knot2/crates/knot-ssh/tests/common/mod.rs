@@ -292,6 +292,10 @@ pub async fn launch_naming_indexers(
             ManualClock::new(UnixMicros::new(1_000_000_000)),
             KnotId::new("did:web:nel.pet").unwrap(),
             knot_atproto::PlcDirectory::new(Url::parse("https://plc.directory/").unwrap()).unwrap(),
+            Some(
+                knot_atproto::Slingshot::new("https://index.tangled.network".parse().unwrap())
+                    .unwrap(),
+            ),
         )
         .with_dns(Arc::new(fake_dns())),
     );

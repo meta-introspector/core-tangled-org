@@ -20,7 +20,7 @@ pub use jwt::{
 pub use plc::{PDS_SERVICE_TYPE, RepoTarget, update_operation};
 pub use pointer::PointerReceipt;
 pub use pubkeys::{KeyParseError, parse_authorized_key};
-pub use resolve::{Identity, PdsEndpoint, PlcDirectory, ResolveError};
+pub use resolve::{Identity, PdsEndpoint, PlcDirectory, ResolveError, Slingshot};
 
 fn retry_after_delay(value: &str, now: UnixMicros) -> Option<Duration> {
     value.parse().ok().map(Duration::from_secs).or_else(|| {
@@ -291,6 +291,7 @@ pub struct Atproto<H, C> {
     clock: C,
     knot_did: KnotId,
     plc_directory: PlcDirectory,
+    slingshot: Option<Slingshot>,
     dns: Arc<dyn DnsTxtResolver>,
     identities: MokaFuture<AccountDid, Cached<Resolution>>,
     handles: MokaFuture<Handle, Cached<HandleResolution>>,
@@ -300,12 +301,19 @@ pub struct Atproto<H, C> {
 }
 
 impl<H: HttpTransport, C: Clock> Atproto<H, C> {
-    pub fn new(http: H, clock: C, knot_did: KnotId, plc_directory: PlcDirectory) -> Self {
+    pub fn new(
+        http: H,
+        clock: C,
+        knot_did: KnotId,
+        plc_directory: PlcDirectory,
+        slingshot: Option<Slingshot>,
+    ) -> Self {
         Self {
             http,
             clock,
             knot_did,
             plc_directory,
+            slingshot,
             dns: Arc::new(SystemDns::new()),
             identities: MokaFuture::by_count(EntryCount::new(MAX_IDENTITY_CACHE as u64)),
             handles: MokaFuture::by_count(EntryCount::new(MAX_IDENTITY_CACHE as u64)),
@@ -1190,7 +1198,7 @@ mod tests {
     }
 
     fn resolver<T: HttpTransport>(dns: impl DnsTxtResolver, http: T) -> Atproto<T, ManualClock> {
-        Atproto::new(http, clock(), knot_did(KNOT), plc()).with_dns(Arc::new(dns))
+        Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot()).with_dns(Arc::new(dns))
     }
 
     #[tokio::test]
@@ -1200,7 +1208,7 @@ mod tests {
             assert_eq!(request.url.as_str(), "https://plc.directory/did:plc:squid");
             Ok(ok(squid_doc(&signing)))
         });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         let identity = atproto.resolve_identity(&did(SQUID)).await.unwrap();
         assert_eq!(
             identity.pds().unwrap().url().as_str(),
@@ -1218,7 +1226,7 @@ mod tests {
             counter.fetch_add(1, Ordering::SeqCst);
             Ok(ok(squid_doc(&signing)))
         });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         atproto.resolve_identity(&did(SQUID)).await.unwrap();
         atproto.resolve_identity(&did(SQUID)).await.unwrap();
         assert_eq!(hits.load(Ordering::SeqCst), 1);
@@ -1233,7 +1241,7 @@ mod tests {
             counter.fetch_add(1, Ordering::SeqCst);
             Ok(ok(squid_doc(&signing)))
         });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         atproto.resolve_identity(&did(SQUID)).await.unwrap();
         atproto
             .clock
@@ -1449,7 +1457,7 @@ mod tests {
             counter.fetch_add(1, Ordering::SeqCst);
             Ok(status(StatusCode::NOT_FOUND, Bytes::new()))
         });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         let first = atproto.resolve_identity(&did(SQUID)).await.unwrap_err();
         assert!(
             matches!(first, AtprotoError::Resolve(ResolveError::Gone { status, .. }) if status.get() == 404),
@@ -1476,7 +1484,7 @@ mod tests {
             counter.fetch_add(1, Ordering::SeqCst);
             Ok(status(StatusCode::SERVICE_UNAVAILABLE, Bytes::new()))
         });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         let _ = atproto.resolve_identity(&did(SQUID)).await.unwrap_err();
         let _ = atproto.resolve_identity(&did(SQUID)).await.unwrap_err();
         assert_eq!(
@@ -1553,7 +1561,7 @@ mod tests {
                 false => ok(Bytes::from_static(body.as_bytes())),
             })
         });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         notify(&atproto).await.unwrap()
     }
 
@@ -1600,7 +1608,7 @@ mod tests {
     #[tokio::test]
     async fn a_spindle_document_is_fetched_once_across_notifications() {
         let (fetches, http) = spindle_http(|| ok(spindle_doc("#tangled_spindle")));
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         for _ in 0..3 {
             assert!(matches!(
                 notify(&atproto).await.unwrap(),
@@ -1619,7 +1627,7 @@ mod tests {
     #[tokio::test]
     async fn a_spindle_without_a_service_is_negatively_cached() {
         let (fetches, http) = spindle_http(|| ok(spindle_doc("#tangled_knot")));
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         for _ in 0..2 {
             assert!(matches!(
                 notify(&atproto).await.unwrap_err(),
@@ -1639,7 +1647,7 @@ mod tests {
     async fn a_transient_spindle_document_failure_is_not_cached() {
         let (fetches, http) =
             spindle_http(|| status(StatusCode::SERVICE_UNAVAILABLE, Bytes::new()));
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         notify(&atproto).await.unwrap_err();
         notify(&atproto).await.unwrap_err();
         assert_eq!(fetches.load(Ordering::SeqCst), 2);
@@ -1653,7 +1661,7 @@ mod tests {
             0 => ok(spindle_doc("#tangled_spindle")),
             _ => status(StatusCode::SERVICE_UNAVAILABLE, Bytes::new()),
         });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         notify(&atproto).await.unwrap();
 
         atproto.clock.advance(DEFAULT_TTL + Duration::from_secs(1));
@@ -1684,7 +1692,7 @@ mod tests {
                 method: MethodKind::Multikey,
             })))
         });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         let error = atproto.resolve_identity(&did(SQUID)).await.unwrap_err();
         assert!(
             matches!(
@@ -1707,7 +1715,7 @@ mod tests {
                 method: MethodKind::Multikey,
             })))
         });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         let identity = atproto.resolve_identity(&did(SQUID)).await.unwrap();
         assert_eq!(
             identity.primary_handle().unwrap().as_str(),
@@ -1723,7 +1731,7 @@ mod tests {
             sink.lock().unwrap().push(request.url.clone());
             Ok(ok(Bytes::new()))
         });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         let error = atproto
             .resolve_identity(&did("did:web:169.254.169.254%3A6379"))
             .await
@@ -1775,7 +1783,7 @@ mod tests {
             };
             Ok(status(st, body))
         });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         let owner = did(SQUID);
         assert_eq!(
             atproto
@@ -1839,7 +1847,7 @@ mod tests {
             Some("pds.anemone.town") => Ok(ok(Bytes::new())),
             _ => Ok(status(StatusCode::BAD_REQUEST, missing.clone())),
         });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         (atproto, lookups)
     }
 
@@ -1909,7 +1917,7 @@ mod tests {
                 page_one.clone()
             }))
         });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         let keys = atproto.resolve_pubkeys(&did(SQUID)).await.unwrap();
         assert_eq!(keys.len(), 2);
         assert_eq!(list_hits.load(Ordering::SeqCst), 2);
@@ -1939,7 +1947,7 @@ mod tests {
             counter.fetch_add(1, Ordering::SeqCst);
             Ok(ok(body.clone()))
         });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
 
         let first = atproto.claimed_pubkeys(&did(SQUID)).await;
         assert!(
@@ -1978,7 +1986,7 @@ mod tests {
             counter.fetch_add(1, Ordering::SeqCst);
             Ok(status(*answered.lock().unwrap(), Bytes::new()))
         });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
 
         assert!(matches!(
             atproto.claimed_pubkeys(&did(SQUID)).await,
@@ -2024,7 +2032,7 @@ mod tests {
                 Ok(ok(list_body(&[], None)))
             }
         });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         let error = atproto.resolve_pubkeys(&did(SQUID)).await.unwrap_err();
         assert!(
             matches!(
@@ -2054,7 +2062,7 @@ mod tests {
                 Ok(ok(page.clone()))
             }
         });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         let keys = atproto.resolve_pubkeys(&did(SQUID)).await.unwrap();
         assert_eq!(
             keys.len(),
@@ -2068,7 +2076,7 @@ mod tests {
         let signing = signer(9);
         let doc = signing.clone();
         let http = FakeHttp::new(move |_| Ok(ok(squid_doc(&doc))));
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         let method = member_method();
         let claims = serde_json::json!({
             "iss": SQUID, "aud": KNOT, "exp": 1_001, "iat": 999,
@@ -2084,7 +2092,7 @@ mod tests {
         let real = signer(9);
         let impostor = signer(3);
         let http = FakeHttp::new(move |_| Ok(ok(squid_doc(&real))));
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         let method = member_method();
         let claims = serde_json::json!({
             "iss": SQUID, "aud": KNOT, "exp": 1_001, "iat": 999,
@@ -2105,7 +2113,7 @@ mod tests {
     async fn a_replayed_token_is_rejected() {
         let key = signer(9);
         let http = FakeHttp::new(move |_| Ok(ok(squid_doc(&key))));
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         let method = member_method();
         let claims = serde_json::json!({
             "iss": SQUID, "aud": KNOT, "exp": 1_001, "iat": 999,
@@ -2149,7 +2157,7 @@ mod tests {
                 Ok(ok(squid_doc(&sq)))
             }
         });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         let method = member_method();
         let squid = serde_json::json!({
             "iss": SQUID, "aud": KNOT, "exp": 1_001, "iat": 999,
@@ -2357,7 +2365,7 @@ mod tests {
                             Ok(ok(squid_doc(&doc_key)))
                         }
                     });
-                    let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+                    let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
                     let mut claims = serde_json::json!({
                         "iss": SQUID, "aud": KNOT, "exp": 1_001, "iat": 999,
                         "jti": "nonce-3a", "lxm": METHOD,
@@ -2398,7 +2406,7 @@ mod tests {
                 method: MethodKind::Multikey,
             })))
         });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         let method = member_method();
         let issuers = MAX_SEEN_JTI / MAX_JTI_PER_ISSUER;
         stream::iter(
@@ -2460,7 +2468,7 @@ mod tests {
                 })))
             }
         });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         let method = member_method();
         stream::iter(0..MAX_JTI_PER_ISSUER)
             .for_each(|i| {
@@ -2538,7 +2546,7 @@ mod tests {
                 method: MethodKind::Multikey,
             })))
         });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         let hot_did = did("did:web:hot.oyster.cafe");
         stream::iter(0..64)
             .for_each(|_| {
@@ -2620,7 +2628,7 @@ mod tests {
             calls: calls.clone(),
             gate: gate.clone(),
         };
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         let subject = did(SQUID);
         let resolves =
             futures::future::join_all((0..2000).map(|_| atproto.resolve_identity(&subject)));
@@ -2696,7 +2704,7 @@ mod tests {
             assert!(request.body.as_ref().is_some_and(|body| !body.is_empty()));
             Ok(ok(Bytes::new()))
         });
-        Atproto::new(http, clock(), knot_did(KNOT), plc())
+        Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot())
             .submit_plc_operation(&prepared.did.clone(), operation)
             .await
             .unwrap();
@@ -2709,7 +2717,7 @@ mod tests {
         .unwrap();
         let rejected_op = rejected.operation();
         let http = FakeHttp::new(move |_| Ok(status(StatusCode::BAD_REQUEST, Bytes::new())));
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         assert!(matches!(
             atproto.submit_plc_operation(&rejected.did.clone(), rejected_op).await,
             Err(AtprotoError::PlcSubmit { status, .. }) if status.get() == 400
@@ -2734,7 +2742,7 @@ mod tests {
                 method: MethodKind::Multikey,
             })))
         });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         atproto
             .verify_account_document(
                 &repo_did("did:web:limpet.olaren.dev"),
@@ -2754,7 +2762,7 @@ mod tests {
                 method: MethodKind::Multikey,
             })))
         });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         let error = atproto
             .verify_account_document(
                 &repo_did("did:web:limpet.olaren.dev"),
@@ -2779,7 +2787,7 @@ mod tests {
                 method: MethodKind::Multikey,
             })))
         });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         let error = atproto
             .verify_account_document(
                 &repo_did("did:web:limpet.olaren.dev"),
@@ -2794,7 +2802,7 @@ mod tests {
         ));
 
         let http = FakeHttp::new(|_| Ok(status(StatusCode::NOT_FOUND, Bytes::new())));
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         let error = atproto
             .verify_account_document(
                 &repo_did("did:web:limpet.olaren.dev"),
@@ -2854,7 +2862,7 @@ mod tests {
             });
             Ok(ok(Bytes::from(serde_json::to_vec(&receipt).unwrap())))
         });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         let rkey = Rkey::new_owned(POINTER_RKEY).unwrap();
         let receipt = atproto
             .publish_pointer(
@@ -2888,7 +2896,7 @@ mod tests {
             }
             Ok(status(st, Bytes::new()))
         });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         let rkey = Rkey::new_owned(POINTER_RKEY).unwrap();
         atproto
             .publish_pointer(
@@ -2934,7 +2942,7 @@ mod tests {
             }
             Ok(ok(Bytes::from_static(b"not json")))
         });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         let rkey = Rkey::new_owned(POINTER_RKEY).unwrap();
         let error = atproto
             .publish_pointer(
@@ -2965,7 +2973,7 @@ mod tests {
                 method: MethodKind::Multikey,
             })))
         });
-        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
         let rkey = Rkey::new_owned(POINTER_RKEY).unwrap();
         let error = atproto
             .publish_pointer(

@@ -284,6 +284,9 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         ManualClock::new(UnixMicros::new(1_000_000_000)),
         knot.clone(),
         knot_atproto::PlcDirectory::new(Url::parse("https://plc.directory/").unwrap()).unwrap(),
+        Some(
+            knot_atproto::Slingshot::new("https://index.tangled.network".parse().unwrap()).unwrap(),
+        ),
     ));
 
     let lfs_store_dir = scan.path().join("lfs");

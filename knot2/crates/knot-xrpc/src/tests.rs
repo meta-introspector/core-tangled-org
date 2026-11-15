@@ -346,6 +346,9 @@ fn state_from(
         knot.clone(),
         knot_atproto::PlcDirectory::new(url::Url::parse("https://plc.directory/").unwrap())
             .unwrap(),
+        Some(
+            knot_atproto::Slingshot::new("https://index.tangled.network".parse().unwrap()).unwrap(),
+        ),
     ));
     let secrets = Arc::new(
         SealedStore::open(

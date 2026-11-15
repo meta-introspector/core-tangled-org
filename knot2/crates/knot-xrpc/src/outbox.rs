@@ -807,6 +807,10 @@ mod tests {
             Arc::clone(&clock),
             KnotId::new("did:web:knot.test").unwrap(),
             PlcDirectory::new(url::Url::parse("https://plc.directory/").unwrap()).unwrap(),
+            Some(
+                knot_atproto::Slingshot::new("https://index.tangled.network".parse().unwrap())
+                    .unwrap(),
+            ),
         );
         Spindles {
             atproto,

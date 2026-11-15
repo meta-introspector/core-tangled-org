@@ -51,6 +51,8 @@ pub enum ResolveError {
     BadKnot { value: String },
     #[error("PLC directory {value:?} isn't valid http(s) base URL")]
     BadPlcDirectory { value: String },
+    #[error("slingshot {value:?} isn't valid http(s) base URL")]
+    BadSlingshot { value: String },
     #[error("identity {did} recently failed to resolve and is negatively cached")]
     RecentlyFailed { did: AccountDid },
     #[error("{did} doesn't have a DID document, the directory answered HTTP {status}")]
@@ -101,6 +103,7 @@ impl ResolveError {
             | ResolveError::MissingKnot
             | ResolveError::BadKnot { .. }
             | ResolveError::BadPlcDirectory { .. }
+            | ResolveError::BadSlingshot { .. }
             | ResolveError::RecentlyFailed { .. }
             | ResolveError::ExpectedKeyAbsent { .. }
             | ResolveError::HandleUnresolvable { .. }
@@ -141,6 +144,24 @@ impl PlcDirectory {
                 value: url.as_str().to_string(),
             }),
         }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Slingshot(Url);
+
+impl Slingshot {
+    pub fn new(url: Url) -> Result<Self, ResolveError> {
+        match http_base(&url) {
+            true => Ok(Self(url)),
+            false => Err(ResolveError::BadSlingshot {
+                value: url.as_str().to_string(),
+            }),
+        }
+    }
+
+    pub fn url(&self) -> &Url {
+        &self.0
     }
 }
 

@@ -196,6 +196,18 @@
 # Default value: 1
 #plc_sweep_width = 1
 
+# Read atproto records through slingshot.
+# When disabled, the knot reads them from each account's PDS directly.
+#
+# Can also be specified via environment variable `KNOT_SLINGSHOT_ENABLED`.
+#
+# Default value: true
+#slingshot_enabled = true
+
+# Can also be specified via environment variable `KNOT_SLINGSHOT_ENDPOINT`.
+# Default value: "https://index.tangled.network"
+#slingshot_endpoint = "https://index.tangled.network"
+
 # An archive of the per-repo signing keys,
 # that gotta get squished into the canonical key store here
 # at knot start time.

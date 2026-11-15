@@ -891,6 +891,9 @@ fn assemble_router(parts: StateParts) -> (Router, FakeState) {
         Arc::clone(&clock),
         knot.clone(),
         knot_atproto::PlcDirectory::new(plc).expect("plc directory"),
+        Some(
+            knot_atproto::Slingshot::new("https://index.tangled.network".parse().unwrap()).unwrap(),
+        ),
     ));
     let outbox = knot_xrpc::Outbox::open(&meta_path, Default::default());
     let state = Arc::new(XrpcState {
