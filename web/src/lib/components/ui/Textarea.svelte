@@ -10,7 +10,7 @@
 		slots: {
 			root: "relative flex items-start gap-2xs rounded-md bg-background-default edge-ring-inset transition-colors",
 			textarea:
-				"flex-1 self-stretch bg-transparent py-xs outline-none placeholder:text-foreground-placeholder read-only:resize-none disabled:cursor-not-allowed disabled:resize-none pointer-coarse:text-[1rem]"
+				"flex-1 self-stretch bg-transparent py-xs text-wrap outline-none placeholder:text-foreground-placeholder read-only:resize-none disabled:cursor-not-allowed disabled:resize-none pointer-coarse:text-[1rem]"
 		},
 		variants: {
 			// `regular` keeps textareaMinHeight above in sync — it's 2px shorter because the
