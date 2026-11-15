@@ -110,7 +110,9 @@ Run a `cilogs` server (`nixosModules.cilogs`) and set
 
 - **Nix binary cache:** microVM guests read from
   `SPINDLE_NIX_CACHE_READ_URLS` and upload to
-  `SPINDLE_NIX_CACHE_UPLOAD_URL`. An upload URL (`http(s)://`, `ssh://`,
+  `SPINDLE_NIX_CACHE_UPLOAD_URL`. Read URLs are http or https and replace
+  cache.nixos.org, so list `https://cache.nixos.org` too or guests build
+  everything from source. An upload URL (`http(s)://`, `ssh://`,
   `ssh-ng://`, `local` or `daemon`) is one cache shared by every
   repository, and a workflow can upload any content under any store path
   it names. Every later workflow that reads that cache trusts it, and a

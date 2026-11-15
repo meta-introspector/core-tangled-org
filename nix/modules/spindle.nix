@@ -396,8 +396,8 @@ in
             readUrls = mkOption {
               type = types.listOf types.str;
               default = [];
-              example = ["http://ncps.internal:8501" "ssh-ng://user@my-awesome-cache"];
-              description = "Nix binary cache URLs the Spindle guest should read from.";
+              example = ["https://cache.nixos.org" "http://ncps.internal:8501"];
+              description = "Nix binary cache URLs the Spindle guest should read from, http or https only. They replace cache.nixos.org, so list it too or guests build everything from source.";
             };
 
             trustedPublicKeys = mkOption {

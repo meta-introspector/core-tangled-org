@@ -120,7 +120,7 @@ Served by `org.tangled.spindle.describeSpindle`.
 
 | Variable                                   | Default | Description                                                                                                                                    |
 | ------------------------------------------ | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SPINDLE_NIX_CACHE_READ_URLS`              | unset   | Binary caches microVM guests read from.                                                                                                        |
+| `SPINDLE_NIX_CACHE_READ_URLS`              | unset   | Binary caches microVM guests read from (http or https). Replaces cache.nixos.org, so list it too or guests build all from source.              |
 | `SPINDLE_NIX_CACHE_TRUSTED_PUBLIC_KEYS`    | unset   | Trusted public keys for those caches.                                                                                                          |
 | `SPINDLE_NIX_CACHE_UPLOAD_URL`             | unset   | Shared binary cache that guest builds are uploaded to. Safe only with trusted owners; see [Self-hosting](/docs/spindles/self-hosting/#caches). |
 | `SPINDLE_NIX_CACHE_REQUIRE_SIGNED_UPLOADS` | `false` | Require uploaded narinfos to be signed by a trusted key. The key must reach only repositories you trust.                                       |
