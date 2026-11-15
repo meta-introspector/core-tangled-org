@@ -38,7 +38,7 @@ syntax (`5m`, `720h`) and lists are comma-separated.
 | `SPINDLE_SERVER_PRIORITY_KNOTS`            | unset                                             | Knot hosts or `did:web` DIDs that get reserved repo job workers and notify slots.                                         |
 | `SPINDLE_SERVER_PRIORITY_REPO_JOB_WORKERS` | `0`                                               | Repo job workers reserved for priority knots. `0` means a quarter of `SPINDLE_SERVER_REPO_JOB_WORKERS`.                   |
 | `SPINDLE_SERVER_PRIORITY_NOTIFY_SLOTS`     | `0`                                               | Notify slots reserved for priority knots. `0` means a quarter of `SPINDLE_SERVER_NOTIFY_SLOTS`.                           |
-| `SPINDLE_SERVER_DOCKER_SOCKET`             | unset                                             | Docker socket mounted into nixery workflow containers and set as their `DOCKER_HOST`.                                     |
+| `SPINDLE_SERVER_DOCKER_SOCKET`             | unset                                             | Docker socket mounted into nixery workflow containers and set as their `DOCKER_HOST`. Gives authors root on the host.     |
 | `SPINDLE_SERVER_CORS_ORIGINS`              | `*`                                               | Origins allowed to call XRPC from a browser. Set it empty to disable CORS.                                                |
 | `SPINDLE_SERVER_LOGS_ADDR`                 | unset                                             | `host:port` of a cilogs SSH server, returned to a knot whose push scheduled a pipeline.                                   |
 
