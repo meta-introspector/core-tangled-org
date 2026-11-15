@@ -187,6 +187,9 @@ async fn spawn(published_line: String) -> Server {
         ManualClock::new(UnixMicros::new(1_000_000_000)),
         knot_id(),
         knot_atproto::PlcDirectory::new(Url::parse("https://plc.directory/").unwrap()).unwrap(),
+        Some(
+            knot_atproto::Slingshot::new("https://index.tangled.network".parse().unwrap()).unwrap(),
+        ),
     ));
     let key_dir = scan.path().join("hostkey");
     std::fs::create_dir_all(&key_dir).unwrap();

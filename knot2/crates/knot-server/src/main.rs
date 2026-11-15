@@ -295,6 +295,12 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         knot_did.clone(),
         knot_atproto::PlcDirectory::new(config.atproto.plc_directory.clone())
             .context("atproto.plc_directory isn't a valid PLC base URL")?,
+        config
+            .atproto
+            .slingshot_enabled
+            .then(|| knot_atproto::Slingshot::new(config.atproto.slingshot_endpoint.clone()))
+            .transpose()
+            .context("atproto.slingshot_endpoint isn't a valid slingshot base URL")?,
     ));
     let admins: BTreeSet<_> = config.server.admins.iter().cloned().collect();
     let admission = config.acl.admission;

@@ -270,6 +270,15 @@ pub struct AtprotoConfig {
     /// How many PLC documents the reconciler sweep checks against the directory concurrently.
     #[config(env = "KNOT_PLC_SWEEP_WIDTH", default = 1)]
     pub plc_sweep_width: u32,
+    /// Read atproto records through slingshot.
+    /// When disabled, the knot reads them from each account's PDS directly.
+    #[config(env = "KNOT_SLINGSHOT_ENABLED", default = true)]
+    pub slingshot_enabled: bool,
+    #[config(
+        env = "KNOT_SLINGSHOT_ENDPOINT",
+        default = "https://index.tangled.network"
+    )]
+    pub slingshot_endpoint: Url,
 
     /// An archive of the per-repo signing keys,
     /// that gotta get squished into the canonical key store here
@@ -1435,6 +1444,8 @@ mod tests {
             atproto: AtprotoConfig {
                 plc_directory: Url::parse("https://plc.nel.pet/").unwrap(),
                 plc_sweep_width: 1,
+                slingshot_enabled: true,
+                slingshot_endpoint: Url::parse("https://index.tangled.network").unwrap(),
                 repo_signing_keys: None,
                 crawlers: Vec::new(),
             },

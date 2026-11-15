@@ -411,6 +411,10 @@ async fn spawn_server_core(
             ManualClock::new(UnixMicros::new(1_000_000_000)),
             KnotId::new("did:web:nel.pet").unwrap(),
             knot_atproto::PlcDirectory::new(Url::parse("https://plc.directory/").unwrap()).unwrap(),
+            Some(
+                knot_atproto::Slingshot::new("https://index.tangled.network".parse().unwrap())
+                    .unwrap(),
+            ),
         )
         .with_dns(Arc::new(fake_dns())),
     );
@@ -1359,6 +1363,9 @@ async fn launch(host_key_dir: &Path, layout: Layout, index: Arc<Index>, accounts
         ManualClock::new(UnixMicros::new(1_000_000_000)),
         KnotId::new("did:web:nel.pet").unwrap(),
         knot_atproto::PlcDirectory::new(Url::parse("https://plc.directory/").unwrap()).unwrap(),
+        Some(
+            knot_atproto::Slingshot::new("https://index.tangled.network".parse().unwrap()).unwrap(),
+        ),
     ));
     std::fs::create_dir_all(host_key_dir).unwrap();
     let host_key = knot_ssh::load_or_create_host_key(&host_key_dir.join("host")).unwrap();
