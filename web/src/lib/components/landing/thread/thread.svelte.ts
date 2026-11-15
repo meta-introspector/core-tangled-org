@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+// SPDX-License-Identifier: LicenseRef-Tangled-Brand
+
 import { getContext, setContext, untrack } from "svelte";
 import { MediaQuery } from "svelte/reactivity";
 

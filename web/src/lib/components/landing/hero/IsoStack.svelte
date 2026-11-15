@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+SPDX-License-Identifier: LicenseRef-Tangled-Brand
+-->
+
 <script lang="ts">
 	import "#lib/components/landing/iso-stack.css";
 	import { onMount, untrack } from "svelte";

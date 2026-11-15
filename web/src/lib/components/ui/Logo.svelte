@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+SPDX-License-Identifier: LicenseRef-Tangled-Brand
+-->
+
 <script lang="ts">
 	import { cn } from "tailwind-variants";
 	import { DOLLY, WORDMARK } from "#lib/components/ui/logotype.ts";

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+// SPDX-License-Identifier: LicenseRef-Tangled-Brand
+
 /*
  * The landing page's links: the navbar, the mobile menu and the footer. Internal paths are
  * resolved where they're rendered. Pages that don't exist yet (Changelog,

@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+SPDX-License-Identifier: LicenseRef-Tangled-Brand
+-->
+
 <script lang="ts">
 	import Guide from "#lib/components/landing/selfhost/electronics/Guide.svelte";
 	import Plate from "#lib/components/landing/selfhost/electronics/Plate.svelte";

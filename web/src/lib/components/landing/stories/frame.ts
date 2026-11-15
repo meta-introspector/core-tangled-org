@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+// SPDX-License-Identifier: LicenseRef-Tangled-Brand
+
 import type { ComponentProps } from "svelte";
 import LandingFrame from "#lib/components/landing/stories/LandingFrame.svelte";
 

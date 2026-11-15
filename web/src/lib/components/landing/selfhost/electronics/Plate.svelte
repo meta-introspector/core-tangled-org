@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+SPDX-License-Identifier: LicenseRef-Tangled-Brand
+-->
+
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import type { Insert } from "#lib/components/landing/selfhost/electronics/insert.svelte.ts";

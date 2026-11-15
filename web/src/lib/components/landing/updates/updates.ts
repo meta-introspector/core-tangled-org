@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+// SPDX-License-Identifier: LicenseRef-Tangled-Brand
+
 import { loadBlogFeed, type BlogFeedItem } from "#lib/blog.ts";
 import type { BobbinContext } from "#lib/api/client.ts";
 import { resolveMiniDoc } from "#lib/api/identity.ts";

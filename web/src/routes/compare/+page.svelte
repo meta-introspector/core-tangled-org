@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+SPDX-License-Identifier: LicenseRef-Tangled-Brand
+-->
+
 <script lang="ts">
 	import "#lib/components/landing/landing.css";
 	import "#lib/components/landing/material.css";
@@ -106,7 +111,7 @@
 					title: "Open source",
 					body: "Whether you can read, fork and run the code behind the platform.",
 					cells: [
-						["yes", "All of it, MIT"],
+						["yes", "All the code, MIT"],
 						["no", "Proprietary"],
 						["partial", "Open core"],
 						["yes", "Forgejo, GPL"]

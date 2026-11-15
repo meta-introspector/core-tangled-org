@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+// SPDX-License-Identifier: LicenseRef-Tangled-Brand
+
 // the shared web logo, so the wordmark has one source
 import { DOLLY, WORDMARK } from "../../web/src/lib/components/ui/logotype";
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+// SPDX-License-Identifier: LicenseRef-Tangled-Brand
+
 import type { APIRoute, GetStaticPaths } from "astro";
 import { getPosts, postMarkdown, type Post } from "../lib/posts";
 

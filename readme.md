@@ -40,4 +40,12 @@ here](https://tangled.org/docs/contributing/guide/#developer-certificate-of-orig
 
 ## Legal
 
-The contents of this repository are licensed under MIT.
+The contents of this repository are licensed under MIT, except for Tangled's
+brand assets (the name, the Dolly logo, the wordmark, the landing and
+marketing pages, and the blog), which are under `license-brand`. The paths
+are listed under "Exceptions" in `license`. You're welcome to use the Dolly
+logo and the Tangled logotype, unmodified, to refer to Tangled, for example
+in a blog post or as an icon; see section 3 of `license-brand`.
+
+Source files in those paths start with an
+`SPDX-License-Identifier: LicenseRef-Tangled-Brand` header.

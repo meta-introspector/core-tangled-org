@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+// SPDX-License-Identifier: LicenseRef-Tangled-Brand
+
 import dolly from "#static/logos/dolly.svg?raw";
 import { SVGPathData, SVGPathDataTransformer, type SVGCommand } from "svg-pathdata";
 

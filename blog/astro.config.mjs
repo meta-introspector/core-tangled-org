@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+// SPDX-License-Identifier: LicenseRef-Tangled-Brand
+
 // @ts-check
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "astro/config";

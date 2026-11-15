@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+// SPDX-License-Identifier: LicenseRef-Tangled-Brand
+
 import { mockActivity } from "#lib/components/landing/hero/mock.ts";
 import type { Notification } from "#lib/components/landing/hero/notifications.ts";
 import type { Update } from "#lib/components/landing/updates/updates.ts";

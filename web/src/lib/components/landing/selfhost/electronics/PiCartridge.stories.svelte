@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+SPDX-License-Identifier: LicenseRef-Tangled-Brand
+-->
+
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import PiCartridge from "#lib/components/landing/selfhost/electronics/PiCartridge.svelte";

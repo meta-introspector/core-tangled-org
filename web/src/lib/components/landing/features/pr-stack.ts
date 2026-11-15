@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+// SPDX-License-Identifier: LicenseRef-Tangled-Brand
+
 /**
  * One stacked pull request, pushed four times. Change IDs are jj's — they survive every
  * push — while the commit hashes are new each round. Content from the reference homepage

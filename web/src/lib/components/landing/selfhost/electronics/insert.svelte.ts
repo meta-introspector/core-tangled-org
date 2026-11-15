@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+// SPDX-License-Identifier: LicenseRef-Tangled-Brand
+
 import { play } from "#lib/components/landing/sound.ts";
 import { cubicIn, cubicOut } from "svelte/easing";
 import { Tween, prefersReducedMotion } from "svelte/motion";

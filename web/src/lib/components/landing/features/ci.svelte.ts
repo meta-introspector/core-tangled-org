@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+// SPDX-License-Identifier: LicenseRef-Tangled-Brand
+
 import type { Chain } from "#lib/components/landing/live.svelte.ts";
 
 /** A workflow step: waiting, running (its mark spins) or done (ticked off). */
