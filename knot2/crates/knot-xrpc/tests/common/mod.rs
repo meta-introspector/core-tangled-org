@@ -419,7 +419,10 @@ pub struct World {
     clock: Arc<ManualClock>,
     plc_pds: Arc<std::sync::Mutex<std::collections::HashMap<Did, KnotServiceUrl>>>,
     plc_knots: Arc<std::sync::Mutex<std::collections::HashMap<Did, String>>>,
+    declarations: Declarations,
 }
+
+type Declarations = Arc<std::sync::Mutex<std::collections::HashMap<(OwnerDid, RepoRkey), RepoDid>>>;
 
 struct WorldSetup {
     admins: BTreeSet<AccountDid>,
@@ -635,8 +638,29 @@ impl World {
         let plc_knots = Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
         let pds_of = Arc::clone(&plc_pds);
         let knots_of = Arc::clone(&plc_knots);
+        let declarations = Declarations::default();
+        let declared_by = Arc::clone(&declarations);
         let responder: Responder = Box::new(move |request| {
             let host = request.url.host_str().unwrap_or_default();
+            if host == "index.tangled.network" {
+                let query: std::collections::HashMap<_, _> = request.url.query_pairs().collect();
+                let declared = OwnerDid::new(query["repo"].as_ref())
+                    .ok()
+                    .zip(RepoRkey::new(query["rkey"].as_ref()).ok())
+                    .and_then(|key| declared_by.lock().unwrap().get(&key).cloned());
+                return Ok(match declared {
+                    Some(repo) => HttpResponse {
+                        status: StatusCode::OK,
+                        headers: http::HeaderMap::new(),
+                        body: Bytes::from(format!(r#"{{"value":{{"repo":"{repo}"}}}}"#)),
+                    },
+                    None => HttpResponse {
+                        status: StatusCode::NOT_FOUND,
+                        headers: http::HeaderMap::new(),
+                        body: Bytes::new(),
+                    },
+                });
+            }
             let did = match host {
                 "plc.directory" => Some(request.url.path().trim_start_matches('/').to_string()),
                 host if request.url.path().ends_with("/.well-known/did.json") => {
@@ -811,10 +835,15 @@ impl World {
             clock,
             plc_pds,
             plc_knots,
+            declarations,
         }
     }
 
     pub fn register(&self, did: &RepoDid, name: &RepoName, rkey: &RepoRkey) {
+        self.declarations
+            .lock()
+            .unwrap()
+            .insert((owner_did(), rkey.clone()), did.clone());
         let meta = Repo::open(&self.state.meta_path).unwrap();
         let store = CobStore::new(&meta);
         let home = CobHome::from(&self.state.knot_did);

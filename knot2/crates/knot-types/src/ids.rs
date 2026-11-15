@@ -494,7 +494,7 @@ impl PushOptions {
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum OwnerRef {
     Did(OwnerDid),
     Handle(Handle),
@@ -512,6 +512,19 @@ impl OwnerRef {
             }
             Err(_) => None,
         }
+    }
+
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Did(did) => did.as_str(),
+            Self::Handle(handle) => handle.as_str(),
+        }
+    }
+}
+
+impl std::fmt::Display for OwnerRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 
@@ -614,7 +627,7 @@ impl From<ServiceDid> for AccountDid {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ClonePath {
     rkeys: Vec<RepoRkey>,
     names: Vec<RepoName>,

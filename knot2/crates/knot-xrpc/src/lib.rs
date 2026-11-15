@@ -87,7 +87,7 @@ use knot_secrets::SealedStore;
 use knot_storage::{RepoKv, RepoKvKey, StorageError};
 use knot_types::{
     AccountDid, AdmissionPolicy, AppviewEndpoint, ClonePath, ContributionPolicy, KnotHostname,
-    KnotId, KnotServiceUrl, Nsid, OwnerDid, OwnerRef, RepoDid, UnixSeconds,
+    KnotId, KnotServiceUrl, Nsid, OwnerRef, RepoDid, UnixSeconds,
 };
 
 use base64::Engine;
@@ -837,29 +837,22 @@ pub(crate) async fn resolve_repo_named<H: HttpTransport, C: Clock>(
     owner: &OwnerSegment,
     name: &RepoNameSegment,
 ) -> Result<RepoDid, XrpcError> {
-    let owner = resolve_owner_segment(state, owner).await?;
-    let path = ClonePath::parse(name.as_str())
-        .ok_or_else(|| XrpcError::not_found("Repository not found"))?;
-    match state.index.resolve_clone_path(&owner, &path) {
-        Resolved::Ready(Some(did)) => Ok(did),
-        Resolved::Ready(None) => Err(XrpcError::not_found("Repository not found")),
-        Resolved::Warming => Err(crate::reads::warming()),
-    }
-}
-
-async fn resolve_owner_segment<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
-    owner: &OwnerSegment,
-) -> Result<OwnerDid, XrpcError> {
     let not_found = || XrpcError::not_found("Repository not found");
-    match OwnerRef::parse(owner.as_str()).ok_or_else(not_found)? {
-        OwnerRef::Did(did) => Ok(did),
-        OwnerRef::Handle(handle) => state
-            .atproto
-            .resolve_handle_to_did(&handle)
-            .await
-            .map(OwnerDid::from)
-            .map_err(|_| not_found()),
+    let owner = OwnerRef::parse(owner.as_str()).ok_or_else(not_found)?;
+    let path = ClonePath::parse(name.as_str()).ok_or_else(not_found)?;
+    let did = match state.atproto.try_find_declaration(&owner, &path).await {
+        Ok(Some(did)) => did,
+        Ok(None) => return Err(not_found()),
+        Err(error) => {
+            return Err(XrpcError::upstream_unavailable(format!(
+                "the repository's declaration wouldn't resolve: {error}"
+            )));
+        }
+    };
+    match state.index.owner_of(&did) {
+        Resolved::Ready(Some(_)) => Ok(did),
+        Resolved::Ready(None) => Err(not_found()),
+        Resolved::Warming => Err(crate::reads::warming()),
     }
 }
 

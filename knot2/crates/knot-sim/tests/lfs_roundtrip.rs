@@ -200,7 +200,9 @@ fn fake_http(
     FakeHttp::new(move |request: &knot_runtime::HttpRequest| {
         let host = request.url.host_str().unwrap_or_default().to_string();
         let path = request.url.path().to_string();
-        let body = if host == PDS_HOST {
+        let body = if host == "index.tangled.network" {
+            format!(r#"{{"value":{{"repo":"{}"}}}}"#, repo_did()).into_bytes()
+        } else if host == PDS_HOST {
             list_records_body(&published_line)
         } else if host == "plc.directory" && request.method == http::Method::POST {
             b"{}".to_vec()
