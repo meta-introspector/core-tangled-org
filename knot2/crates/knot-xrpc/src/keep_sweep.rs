@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use futures::StreamExt as _;
 use knot_acl::ReadGrant;
-use knot_record::pull::{PATCH_COLLECTION, patch_collection};
+use knot_record::pull::patch_collection;
 use knot_runtime::{Clock, HttpTransport};
 use knot_storage::{RepoKv as _, RepoKvKey, StorageError};
 use knot_types::{Oid, RecordAddress, RecordRkey, RepoDid};
@@ -149,7 +149,7 @@ async fn unpinned<H: HttpTransport, C: Clock>(
             grant: Some(grant.clone()),
         };
         let mut unpinned = Vec::new();
-        for (rkey, value) in crate::atproto::records_in(&found, PATCH_COLLECTION)? {
+        for (rkey, value) in crate::atproto::records_in(&found, &patch_collection())? {
             let Some(head) = value["head"]["oid"]
                 .as_str()
                 .and_then(|head| Oid::from_hex(head).ok())

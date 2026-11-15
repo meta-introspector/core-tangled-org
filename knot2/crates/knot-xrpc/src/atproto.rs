@@ -206,7 +206,7 @@ fn tip_of(repo: &Repo, did: &RepoDid) -> Result<ChainTip, XrpcError> {
 
 pub(crate) fn records_in(
     found: &AtprotoRepo,
-    collection: &str,
+    collection: &RecordCollection,
 ) -> Result<Vec<(UriRkey, Value)>, XrpcError> {
     let tip = tip_of(&found.repo, &found.did)?;
     let tree = chain::load_tree(&found.repo, &tip);
