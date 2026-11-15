@@ -1599,15 +1599,19 @@ pub(crate) async fn resolve_repo_named<H: HttpTransport, C: Clock>(
     name: &RepoNameSegment,
     viewer: &Viewer,
 ) -> Result<ReadGrant, XrpcError> {
-    let owner = resolve_owner_segment(state, owner).await?;
-    let path = ClonePath::parse(name.as_str())
-        .ok_or_else(|| XrpcError::not_found("Repository not found"))?;
-    git_grant(knot_acl::read_grant_by_path(
-        &state.index,
-        &owner,
-        &path,
-        viewer,
-    ))
+    let not_found = || XrpcError::not_found("Repository not found");
+    let owner = OwnerRef::parse(owner.as_str()).ok_or_else(not_found)?;
+    let path = ClonePath::parse(name.as_str()).ok_or_else(not_found)?;
+    let did = match state.atproto.try_find_declaration(&owner, &path).await {
+        Ok(Some(did)) => did,
+        Ok(None) => return Err(not_found()),
+        Err(error) => {
+            return Err(XrpcError::upstream_unavailable(format!(
+                "the repository's declaration wouldn't resolve: {error}"
+            )));
+        }
+    };
+    git_grant(knot_acl::read_grant(&state.index, did, viewer))
 }
 
 async fn resolve_owner_segment<H: HttpTransport, C: Clock>(

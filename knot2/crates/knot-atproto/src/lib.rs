@@ -99,8 +99,8 @@ use knot_runtime::{
     Clock, DnsTxtResolver, HttpRequest, HttpTransport, NetworkError, PublicKeyBytes, SystemDns,
 };
 use knot_types::{
-    AccountDid, Collection, Handle, HttpStatus, KnotId, Nsid, OfferedKey, RepoDid, RepoRkey, Rkey,
-    ServiceDid, UnixMicros, UnixSeconds,
+    AccountDid, ClonePath, Collection, Handle, HttpStatus, KnotId, Nsid, OfferedKey, OwnerRef,
+    RepoDid, RepoRkey, Rkey, ServiceDid, UnixMicros, UnixSeconds,
 };
 use pubkeys::Cursor;
 use serde::{Deserialize, Serialize};
@@ -166,10 +166,7 @@ pub enum AtprotoError {
         status: HttpStatus,
     },
     #[error("getRecord for {owner} returned HTTP {status}")]
-    GetRecord {
-        owner: AccountDid,
-        status: HttpStatus,
-    },
+    GetRecord { owner: OwnerRef, status: HttpStatus },
     #[error("Pointer record couldn't be encoded: {0}")]
     PointerEncode(String),
     #[error("putRecord response isn't a valid receipt: {0}")]
@@ -264,6 +261,47 @@ enum SpindleResolution {
 }
 
 #[derive(Clone)]
+enum DeclarationResolution {
+    Found(RepoDid),
+    Absent,
+    Failed(GetRecordError),
+}
+
+#[derive(Debug, Clone, thiserror::Error)]
+enum GetRecordError {
+    #[error(transparent)]
+    Resolve(#[from] ResolveError),
+    #[error("Network failure: {0}")]
+    Network(#[from] NetworkError),
+    #[error("PDS endpoint {pds:?} isn't a usable base URL")]
+    BadPdsEndpoint { pds: String },
+    #[error("getRecord for {owner} returned HTTP {status}")]
+    Status { owner: OwnerRef, status: HttpStatus },
+}
+
+impl GetRecordError {
+    fn is_transient(&self) -> bool {
+        match self {
+            GetRecordError::Resolve(error) => error.is_transient(),
+            GetRecordError::Network(_) => true,
+            GetRecordError::BadPdsEndpoint { .. } => false,
+            GetRecordError::Status { status, .. } => status.is_transient(),
+        }
+    }
+}
+
+impl From<GetRecordError> for AtprotoError {
+    fn from(error: GetRecordError) -> Self {
+        match error {
+            GetRecordError::Resolve(error) => AtprotoError::Resolve(error),
+            GetRecordError::Network(error) => AtprotoError::Network(error),
+            GetRecordError::BadPdsEndpoint { pds } => AtprotoError::BadPdsEndpoint { pds },
+            GetRecordError::Status { owner, status } => AtprotoError::GetRecord { owner, status },
+        }
+    }
+}
+
+#[derive(Clone)]
 struct Cached<R> {
     resolution: R,
     expires_at: UnixMicros,
@@ -297,6 +335,7 @@ pub struct Atproto<H, C> {
     handles: MokaFuture<Handle, Cached<HandleResolution>>,
     spindles: MokaFuture<ServiceDid, Cached<SpindleResolution>>,
     claimed: MokaFuture<AccountDid, Cached<ClaimedKeys>>,
+    declarations: MokaFuture<(OwnerRef, ClonePath), Cached<DeclarationResolution>>,
     seen_jti: Expiring<(AccountDid, JwtNonce), AccountDid, ()>,
 }
 
@@ -319,6 +358,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
             handles: MokaFuture::by_count(EntryCount::new(MAX_IDENTITY_CACHE as u64)),
             spindles: MokaFuture::by_count(EntryCount::new(MAX_IDENTITY_CACHE as u64)),
             claimed: MokaFuture::by_weight(Weight::new(MAX_PUBKEY_CACHE_BYTES), claimed_weight),
+            declarations: MokaFuture::by_count(EntryCount::new(MAX_IDENTITY_CACHE as u64)),
             seen_jti: Expiring::new(Quotas {
                 per_group: GroupQuota::new(MAX_JTI_PER_ISSUER),
                 total: TotalQuota::new(MAX_SEEN_JTI),
@@ -370,7 +410,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         }
     }
 
-    pub async fn resolve_handle_to_did(&self, handle: &Handle) -> Result<AccountDid, AtprotoError> {
+    pub async fn resolve_handle_to_did(&self, handle: &Handle) -> Result<AccountDid, ResolveError> {
         let now = self.clock.now_unix_micros();
         let filled = self
             .handles
@@ -383,12 +423,11 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         let fresh = filled.fresh;
         match filled.value.resolution {
             HandleResolution::Bound(did) => Ok(did),
-            HandleResolution::Transient(error) => Err(error.into()),
-            HandleResolution::Unbound(error) if fresh => Err(error.into()),
+            HandleResolution::Transient(error) => Err(error),
+            HandleResolution::Unbound(error) if fresh => Err(error),
             HandleResolution::Unbound(_) => Err(ResolveError::HandleRecentlyFailed {
                 handle: handle.clone(),
-            }
-            .into()),
+            }),
         }
     }
 
@@ -558,7 +597,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         method: &Nsid,
         body: bytes::Bytes,
     ) -> Result<bytes::Bytes, AtprotoError> {
-        let url = xrpc_url_at(base, method)?;
+        let url = xrpc_url(base, method)?;
         resolve::guard_fetch_url(&url)?;
         let mut request = json_post(url, body);
         let now = self.now().seconds();
@@ -699,6 +738,118 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
             settled => Ok(settled),
         }
     }
+
+    pub async fn try_find_declaration(
+        &self,
+        owner: &OwnerRef,
+        path: &ClonePath,
+    ) -> Result<Option<RepoDid>, AtprotoError> {
+        let now = self.clock.now_unix_micros();
+        let filled = self
+            .declarations
+            .get_or_fill_if(
+                (owner.clone(), path.clone()),
+                |cached: &Cached<DeclarationResolution>| cached.expires_at <= now,
+                self.fill_declaration(owner, path, now),
+            )
+            .await;
+        match filled.value.resolution {
+            DeclarationResolution::Found(did) => Ok(Some(did)),
+            DeclarationResolution::Absent => Ok(None),
+            DeclarationResolution::Failed(error) => Err(error.into()),
+        }
+    }
+
+    async fn fill_declaration(
+        &self,
+        owner: &OwnerRef,
+        path: &ClonePath,
+        now: UnixMicros,
+    ) -> Cached<DeclarationResolution> {
+        match self.fetch_declaration(owner, path).await {
+            Ok(Some(did)) => Cached {
+                resolution: DeclarationResolution::Found(did),
+                expires_at: expires(now, DEFAULT_TTL),
+            },
+            Ok(None) => Cached {
+                resolution: DeclarationResolution::Absent,
+                expires_at: expires(now, NEGATIVE_TTL),
+            },
+            Err(error) => Cached {
+                expires_at: match error.is_transient() {
+                    true => now,
+                    false => expires(now, NEGATIVE_TTL),
+                },
+                resolution: DeclarationResolution::Failed(error),
+            },
+        }
+    }
+
+    async fn fetch_declaration(
+        &self,
+        owner: &OwnerRef,
+        path: &ClonePath,
+    ) -> Result<Option<RepoDid>, GetRecordError> {
+        #[derive(Deserialize)]
+        struct GetRecordOutput {
+            value: Declaration,
+        }
+        #[derive(Deserialize)]
+        struct Declaration {
+            repo: RepoDid,
+        }
+        let (base, repo) = match &self.slingshot {
+            Some(slingshot) => (slingshot.url().clone(), owner.as_str().to_owned()),
+            None => match self.owner_pds(owner).await {
+                Ok((did, pds)) => {
+                    resolve::guard_fetch_url(pds.url())?;
+                    (pds.url().clone(), did.as_str().to_owned())
+                }
+                Err(error) if !error.is_transient() => return Ok(None),
+                Err(error) => return Err(error.into()),
+            },
+        };
+        let method: Nsid =
+            Nsid::new_static("com.atproto.repo.getRecord").expect("Literal NSID parses");
+        let endpoint = xrpc_url(&base, &method).map_err(|_| GetRecordError::BadPdsEndpoint {
+            pds: base.as_str().to_string(),
+        })?;
+        for rkey in path.rkeys() {
+            let mut url = endpoint.clone();
+            url.query_pairs_mut()
+                .append_pair("repo", &repo)
+                .append_pair("collection", repo_collection().as_str())
+                .append_pair("rkey", &rkey.as_str().to_lowercase());
+            let response = self.http.execute(HttpRequest::get(url)).await?;
+            match response.status {
+                status if status.is_success() => {
+                    if let Ok(declared) = serde_json::from_slice::<GetRecordOutput>(&response.body)
+                    {
+                        return Ok(Some(declared.value.repo));
+                    }
+                }
+                StatusCode::NOT_FOUND => {}
+                StatusCode::BAD_REQUEST if record_not_found(response.body.as_ref()) => {}
+                status => {
+                    return Err(GetRecordError::Status {
+                        owner: owner.clone(),
+                        status: HttpStatus::from(status),
+                    });
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    async fn owner_pds(&self, owner: &OwnerRef) -> Result<(AccountDid, PdsEndpoint), ResolveError> {
+        let did = match owner {
+            OwnerRef::Did(did) => AccountDid::from(did.clone()),
+            OwnerRef::Handle(handle) => self.resolve_handle_to_did(handle).await?,
+        };
+        let identity = self.identity(&did).await?.value;
+        Ok((did, identity.pds()?.clone()))
+    }
+
     async fn read_declared(
         &self,
         identity: &Identity,
@@ -734,7 +885,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
                 Ok(RecordPresence::Absent)
             }
             status => Err(AtprotoError::GetRecord {
-                owner: owner.clone(),
+                owner: OwnerRef::Did(owner.clone().into()),
                 status: HttpStatus::from(status),
             }),
         }
@@ -860,7 +1011,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         let identity = self.resolve_identity(subject).await?;
         let method = pointer::put_record_method();
         let pds = identity.pds()?;
-        let url = xrpc_url(pds, &method)?;
+        let url = xrpc_url(pds.url(), &method)?;
         resolve::guard_fetch_url(&url)?;
         let audience = pointer::pds_service_did(pds)?;
         let now = UnixSeconds::new((self.clock.now_unix_micros().get() / 1_000_000) as i64);
@@ -896,7 +1047,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
     ) -> Result<SpindleAnswer, AtprotoError> {
         let method =
             Nsid::new_static("org.tangled.event.notifyEvent").expect("Literal NSID parses");
-        let url = xrpc_url(&self.spindle_endpoint(spindle).await?, &method)?;
+        let url = xrpc_url(self.spindle_endpoint(spindle).await?.url(), &method)?;
         let now = UnixSeconds::new((self.clock.now_unix_micros().get() / 1_000_000) as i64);
         let mut request = json_post(url, body);
         authorizer.authorize(
@@ -1092,10 +1243,6 @@ fn json_post(url: Url, body: bytes::Bytes) -> HttpRequest {
     request
 }
 
-fn xrpc_url(pds: &PdsEndpoint, method: &Nsid) -> Result<Url, AtprotoError> {
-    xrpc_url_at(pds.url(), method)
-}
-
 pub fn notify_endpoint(endpoint: &str) -> Result<Url, AtprotoError> {
     let mut url = Url::parse(endpoint).map_err(|_| AtprotoError::BadNotifyEndpoint)?;
     if url.host().is_none()
@@ -1116,7 +1263,7 @@ pub fn notify_endpoint(endpoint: &str) -> Result<Url, AtprotoError> {
     Ok(url)
 }
 
-fn xrpc_url_at(base: &Url, method: &Nsid) -> Result<Url, AtprotoError> {
+fn xrpc_url(base: &Url, method: &Nsid) -> Result<Url, AtprotoError> {
     let mut url = base.clone();
     url.path_segments_mut()
         .map_err(|_| AtprotoError::BadPdsEndpoint {
@@ -1135,7 +1282,7 @@ fn list_records_url(
     let method: Nsid =
         Nsid::new_static("com.atproto.repo.listRecords").expect("Literal NSID parses");
     let collection: Nsid = Nsid::new_static("org.tangled.key.sshKey").expect("Literal NSID parses");
-    let mut url = xrpc_url(pds, &method)?;
+    let mut url = xrpc_url(pds.url(), &method)?;
     url.query_pairs_mut()
         .append_pair("repo", did.as_str())
         .append_pair("collection", collection.as_str())
@@ -1163,7 +1310,7 @@ fn get_record_url(
     rkey: &str,
 ) -> Result<Url, AtprotoError> {
     let method: Nsid = Nsid::new_static("com.atproto.repo.getRecord").expect("Literal NSID parses");
-    let mut url = xrpc_url(pds, &method)?;
+    let mut url = xrpc_url(pds.url(), &method)?;
     url.query_pairs_mut()
         .append_pair("repo", owner.as_str())
         .append_pair("collection", collection.as_str())
@@ -1337,7 +1484,7 @@ mod tests {
                 .resolve_handle_to_did(&handle("nel.pet"))
                 .await
                 .unwrap_err(),
-            AtprotoError::Resolve(ResolveError::HandleAmbiguous { .. })
+            ResolveError::HandleAmbiguous { .. }
         ));
 
         let signing = signer(9);
@@ -1350,8 +1497,107 @@ mod tests {
                 .resolve_handle_to_did(&handle("olaren.dev"))
                 .await
                 .unwrap_err(),
-            AtprotoError::Resolve(ResolveError::HandleMismatch { .. })
+            ResolveError::HandleMismatch { .. }
         ));
+    }
+
+    #[tokio::test]
+    async fn without_slingshot_a_declaration_is_read_from_the_owners_pds() {
+        let signing = signer(9);
+        let http = FakeHttp::new(move |request| match request.url.host_str() {
+            Some("plc.directory") => Ok(ok(squid_doc(&signing))),
+            Some("pds.oyster.cafe") => {
+                assert_eq!(request.url.path(), "/xrpc/com.atproto.repo.getRecord");
+                let query: std::collections::HashMap<_, _> = request.url.query_pairs().collect();
+                assert_eq!(query["repo"], SQUID);
+                Ok(match query["rkey"].as_ref() {
+                    "knot2" => ok(Bytes::from_static(br#"{"value":{"repo":"did:plc:loom"}}"#)),
+                    _ => status(
+                        StatusCode::BAD_REQUEST,
+                        Bytes::from_static(br#"{"error":"RecordNotFound"}"#),
+                    ),
+                })
+            }
+            Some("gone.oyster.cafe") => Ok(status(StatusCode::NOT_FOUND, Bytes::new())),
+            other => panic!("unexpected request to {other:?}"),
+        });
+        let dns = FakeDns::new(|name: &str| match name {
+            "_atproto.nel.pet" => Ok(vec!["did=did:plc:squid".to_string()]),
+            _ => Ok(Vec::new()),
+        });
+        let atproto =
+            Atproto::new(http, clock(), knot_did(KNOT), plc(), None).with_dns(Arc::new(dns));
+        let find = |owner: OwnerRef, name: &str| {
+            let path = ClonePath::parse(name).unwrap();
+            let atproto = &atproto;
+            async move { atproto.try_find_declaration(&owner, &path).await.unwrap() }
+        };
+
+        let by_handle = OwnerRef::Handle(handle("nel.pet"));
+        assert_eq!(
+            find(by_handle.clone(), "Knot2").await,
+            Some(repo_did("did:plc:loom"))
+        );
+        assert_eq!(find(by_handle, "loom").await, None);
+        assert_eq!(
+            find(OwnerRef::Did(owner_did(SQUID)), "knot2").await,
+            Some(repo_did("did:plc:loom"))
+        );
+        assert_eq!(
+            find(OwnerRef::Handle(handle("gone.oyster.cafe")), "knot2").await,
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn a_garbage_declaration_falls_through_to_the_next_rkey() {
+        let http = FakeHttp::new(|request| {
+            assert_eq!(request.url.host_str(), Some("index.tangled.network"));
+            assert_eq!(request.url.path(), "/xrpc/com.atproto.repo.getRecord");
+            let query: std::collections::HashMap<_, _> = request.url.query_pairs().collect();
+            Ok(match query["rkey"].as_ref() {
+                "knot2.git" => ok(Bytes::from_static(b"not json")),
+                "knot2" => ok(Bytes::from_static(br#"{"value":{"repo":"did:plc:loom"}}"#)),
+                other => panic!("unexpected rkey {other}"),
+            })
+        });
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
+        let path = ClonePath::parse("knot2.git").unwrap();
+        assert_eq!(
+            atproto
+                .try_find_declaration(&OwnerRef::Did(owner_did(SQUID)), &path)
+                .await
+                .unwrap(),
+            Some(repo_did("did:plc:loom"))
+        );
+    }
+
+    #[tokio::test]
+    async fn declaration_lookups_are_cached_found_or_not() {
+        let hits = Arc::new(AtomicUsize::new(0));
+        let counter = hits.clone();
+        let http = FakeHttp::new(move |request| {
+            counter.fetch_add(1, Ordering::SeqCst);
+            let query: std::collections::HashMap<_, _> = request.url.query_pairs().collect();
+            Ok(match query["rkey"].as_ref() {
+                "knot2" => ok(Bytes::from_static(br#"{"value":{"repo":"did:plc:loom"}}"#)),
+                _ => status(StatusCode::NOT_FOUND, Bytes::new()),
+            })
+        });
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc(), slingshot());
+        let owner = OwnerRef::Did(owner_did(SQUID));
+        for name in ["knot2", "loom"] {
+            let path = ClonePath::parse(name).unwrap();
+            let first = atproto.try_find_declaration(&owner, &path).await.unwrap();
+            let before = hits.load(Ordering::SeqCst);
+            let second = atproto.try_find_declaration(&owner, &path).await.unwrap();
+            assert_eq!(first, second);
+            assert_eq!(
+                hits.load(Ordering::SeqCst),
+                before,
+                "{name} is served from cache"
+            );
+        }
     }
 
     #[tokio::test]
@@ -1372,14 +1618,14 @@ mod tests {
                 .resolve_handle_to_did(&owner)
                 .await
                 .unwrap_err(),
-            AtprotoError::Resolve(ResolveError::HandleUnresolvable { .. })
+            ResolveError::HandleUnresolvable { .. }
         ));
         assert!(matches!(
             unresolvable
                 .resolve_handle_to_did(&owner)
                 .await
                 .unwrap_err(),
-            AtprotoError::Resolve(ResolveError::HandleRecentlyFailed { .. })
+            ResolveError::HandleRecentlyFailed { .. }
         ));
         assert_eq!(
             hits.load(Ordering::SeqCst),

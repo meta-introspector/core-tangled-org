@@ -496,6 +496,7 @@ pub struct World {
     held: Arc<Held>,
     sent: Arc<std::sync::Mutex<Vec<Sent>>>,
     limits: LimitConfig,
+    declarations: Declarations,
 }
 
 #[derive(Default)]
@@ -521,6 +522,8 @@ impl Drop for HeldHost {
         self.held.changed.notify_all();
     }
 }
+
+type Declarations = Arc<std::sync::Mutex<std::collections::HashMap<(OwnerDid, RepoRkey), RepoDid>>>;
 
 struct WorldSetup {
     admins: BTreeSet<AccountDid>,
@@ -948,8 +951,29 @@ impl World {
             Option<&'static str>,
         )>::new()));
         let replies = Arc::clone(&write_replies);
+        let declarations = Declarations::default();
+        let declared_by = Arc::clone(&declarations);
         let responder: Responder = Box::new(move |request| {
             let host = request.url.host_str().unwrap_or_default();
+            if host == "index.tangled.network" {
+                let query: std::collections::HashMap<_, _> = request.url.query_pairs().collect();
+                let declared = OwnerDid::new(query["repo"].as_ref())
+                    .ok()
+                    .zip(RepoRkey::new(query["rkey"].as_ref()).ok())
+                    .and_then(|key| declared_by.lock().unwrap().get(&key).cloned());
+                return Ok(match declared {
+                    Some(repo) => HttpResponse {
+                        status: StatusCode::OK,
+                        headers: http::HeaderMap::new(),
+                        body: Bytes::from(format!(r#"{{"value":{{"repo":"{repo}"}}}}"#)),
+                    },
+                    None => HttpResponse {
+                        status: StatusCode::NOT_FOUND,
+                        headers: http::HeaderMap::new(),
+                        body: Bytes::new(),
+                    },
+                });
+            }
             if request.method == http::Method::POST {
                 if down_of.lock().unwrap().contains(host) {
                     return Err(NetworkError::Connect(format!("{host} is down")));
@@ -1215,6 +1239,7 @@ impl World {
             held,
             sent,
             limits,
+            declarations,
         }
     }
 
@@ -1414,6 +1439,12 @@ impl World {
         rkey: &RepoRkey,
         visibility: knot_types::Visibility,
     ) {
+        if visibility == knot_types::Visibility::Public {
+            self.declarations
+                .lock()
+                .unwrap()
+                .insert((owner.clone(), rkey.clone()), did.clone());
+        }
         let meta = Repo::open(&self.state.meta_path).unwrap();
         let store = CobStore::new(&meta);
         let home = CobHome::from(&self.state.knot_did);
