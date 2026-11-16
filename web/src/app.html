@@ -13,8 +13,22 @@
 		/>
 		<meta name="author" content="Tangled" />
 		<link rel="icon" href="/logos/dolly.ico" sizes="48x48" />
-		<link rel="icon" href="/favicon.svg" sizes="any" type="image/svg+xml" />
-		<link rel="apple-touch-icon" href="/logos/dolly.png" />
+		<link id="favicon" rel="icon" href="/favicon-light.svg" sizes="any" type="image/svg+xml" />
+		<link rel="apple-touch-icon" sizes="180x180" href="/pwa-icons/ios/180.png" />
+		<link rel="apple-touch-icon" sizes="167x167" href="/pwa-icons/ios/167.png" />
+		<link rel="apple-touch-icon" sizes="152x152" href="/pwa-icons/ios/152.png" />
+		<link rel="manifest" href="/pwa-manifest.json" />
+		<script>
+			const favicon = document.getElementById("favicon");
+			const applyFavicon = () => {
+				const theme = document.documentElement.dataset.theme;
+				const dark = theme ? theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+				favicon.setAttribute("href", dark ? "/favicon-dark.svg" : "/favicon-light.svg");
+			};
+			applyFavicon();
+			matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyFavicon);
+			window.addEventListener("themechange", applyFavicon);
+		</script>
 		<link rel="preconnect" href="%tangled.avatar%" />
 		<link rel="preconnect" href="%tangled.camo%" />
 		<link
@@ -30,7 +44,7 @@
 				"@type": "Organization",
 				"name": "Tangled",
 				"url": "https://tangled.org",
-				"logo": "https://tangled.org/logos/dolly.png",
+				"logo": "https://tangled.org/pwa-icons/android/512.png",
 				"sameAs": [
 					"https://bsky.app/profile/tangled.org",
 					"https://x.com/tangled_org",

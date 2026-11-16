@@ -28,18 +28,20 @@ func main() {
 	var (
 		size         string
 		fillColor    string
+		background   string
+		padding      float64
 		output       string
 		templatePath string
 		kind         string
-		favicon      bool
 	)
 
 	flag.StringVar(&templatePath, "template", "", "Path to a dolly go-html template file, or a directory of templates")
 	flag.StringVar(&size, "size", "512", "Output size as WIDTH (height derived from aspect ratio, e.g., 512) or WIDTHxHEIGHT (e.g., 512x512)")
 	flag.StringVar(&fillColor, "color", "#000000", "Fill color in hex format (e.g., #FF5733)")
+	flag.StringVar(&background, "background", "", "Opaque background in hex format (e.g., #141414), raster output only")
+	flag.Float64Var(&padding, "padding", 0, "Margin around the mark as a percentage of the output size (e.g., 12.5), raster output only")
 	flag.StringVar(&output, "output", "dolly.svg", "Output file path (format detected from extension: .svg, .png, or .ico)")
 	flag.StringVar(&kind, "kind", "logo", "Asset to generate: logo (dolly only) or logotype (dolly + wordmark)")
-	flag.BoolVar(&favicon, "favicon", false, "Embed a prefers-color-scheme style block so the SVG reacts to dark mode (SVG output only)")
 	flag.Parse()
 
 	if templatePath == "" {
@@ -67,8 +69,27 @@ func main() {
 		os.Exit(1)
 	}
 
-	if fillColor != "currentColor" && !isValidHexColor(fillColor) {
-		fmt.Fprintf(os.Stderr, "Invalid color format: %s. Use hex format like #FF5733\n", fillColor)
+	if fillColor != "currentColor" {
+		if _, err := parseHexColor(fillColor); err != nil {
+			fmt.Fprintf(os.Stderr, "Invalid color format: %s. Use hex format like #FF5733\n", fillColor)
+			os.Exit(1)
+		}
+	}
+
+	if background != "" {
+		if _, err := parseHexColor(background); err != nil {
+			fmt.Fprintf(os.Stderr, "Invalid background format: %s. Use hex format like #141414\n", background)
+			os.Exit(1)
+		}
+	}
+
+	if padding < 0 || padding >= 50 {
+		fmt.Fprintf(os.Stderr, "Invalid padding: %g. Must be between 0 and 50\n", padding)
+		os.Exit(1)
+	}
+
+	if format == "svg" && (background != "" || padding != 0) {
+		fmt.Fprintf(os.Stderr, "-background and -padding are only supported for .png and .ico output\n")
 		os.Exit(1)
 	}
 
@@ -78,12 +99,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	if favicon && format != "svg" {
-		fmt.Fprintf(os.Stderr, "-favicon is only supported for .svg output\n")
-		os.Exit(1)
-	}
-
-	svgData, err := dolly(tpl, "fragments/dolly/"+kind, fillColor, favicon)
+	svgData, err := dolly(tpl, "fragments/dolly/"+kind, fillColor)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error generating SVG: %v\n", err)
 		os.Exit(1)
@@ -111,9 +127,9 @@ func main() {
 	case "svg":
 		err = saveSVG(svgData, output, width, height)
 	case "png":
-		err = savePNG(svgData, output, width, height)
+		err = savePNG(svgData, output, width, height, background, padding)
 	case "ico":
-		err = saveICO(svgData, output, width, height)
+		err = saveICO(svgData, output, width, height, background, padding)
 	}
 
 	if err != nil {
@@ -142,12 +158,11 @@ func loadTemplates(path string) (*template.Template, error) {
 	return template.ParseFiles(path)
 }
 
-func dolly(tpl *template.Template, name, hexColor string, favicon bool) ([]byte, error) {
+func dolly(tpl *template.Template, name, hexColor string) ([]byte, error) {
 	var svgData bytes.Buffer
 	if err := tpl.ExecuteTemplate(&svgData, name, map[string]any{
 		"FillColor": hexColor,
 		"Classes":   "",
-		"Favicon":   favicon,
 	}); err != nil {
 		return nil, err
 	}
@@ -155,15 +170,23 @@ func dolly(tpl *template.Template, name, hexColor string, favicon bool) ([]byte,
 	return svgData.Bytes(), nil
 }
 
-func svgToImage(svgData []byte, w, h int) (image.Image, error) {
+func svgToImage(svgData []byte, w, h int, background string, padding float64) (image.Image, error) {
 	icon, err := oksvg.ReadIconStream(bytes.NewReader(svgData))
 	if err != nil {
 		return nil, fmt.Errorf("error parsing SVG: %v", err)
 	}
 
-	icon.SetTarget(0, 0, float64(w), float64(h))
 	rgba := image.NewRGBA(image.Rect(0, 0, w, h))
-	draw.Draw(rgba, rgba.Bounds(), &image.Uniform{color.Transparent}, image.Point{}, draw.Src)
+	if background != "" {
+		bg, err := parseHexColor(background)
+		if err != nil {
+			return nil, err
+		}
+		draw.Draw(rgba, rgba.Bounds(), &image.Uniform{bg}, image.Point{}, draw.Src)
+	}
+
+	inset := float64(w) * padding / 100
+	icon.SetTarget(inset, inset, float64(w)-2*inset, float64(h)-2*inset)
 	scanner := rasterx.NewScannerGV(w, h, rgba, rgba.Bounds())
 	raster := rasterx.NewDasher(w, h, scanner)
 	icon.Draw(raster, 1.0)
@@ -220,20 +243,25 @@ func deriveHeight(svgData []byte, width int) (int, error) {
 	return int(math.Round(float64(width) * icon.ViewBox.H / icon.ViewBox.W)), nil
 }
 
-func isValidHexColor(hex string) bool {
+func parseHexColor(hex string) (color.RGBA, error) {
 	if len(hex) != 7 || hex[0] != '#' {
-		return false
+		return color.RGBA{}, fmt.Errorf("invalid hex color: %s", hex)
 	}
-	_, err := strconv.ParseUint(hex[1:], 16, 32)
-	return err == nil
+
+	v, err := strconv.ParseUint(hex[1:], 16, 32)
+	if err != nil {
+		return color.RGBA{}, fmt.Errorf("invalid hex color: %s", hex)
+	}
+
+	return color.RGBA{R: uint8(v >> 16), G: uint8(v >> 8), B: uint8(v), A: 0xff}, nil
 }
 
 func saveSVG(svgData []byte, filepath string, _, _ int) error {
 	return os.WriteFile(filepath, svgData, 0644)
 }
 
-func savePNG(svgData []byte, filepath string, width, height int) error {
-	img, err := svgToImage(svgData, width, height)
+func savePNG(svgData []byte, filepath string, width, height int, background string, padding float64) error {
+	img, err := svgToImage(svgData, width, height, background, padding)
 	if err != nil {
 		return err
 	}
@@ -247,8 +275,8 @@ func savePNG(svgData []byte, filepath string, width, height int) error {
 	return png.Encode(f, img)
 }
 
-func saveICO(svgData []byte, filepath string, width, height int) error {
-	img, err := svgToImage(svgData, width, height)
+func saveICO(svgData []byte, filepath string, width, height int, background string, padding float64) error {
+	img, err := svgToImage(svgData, width, height, background, padding)
 	if err != nil {
 		return err
 	}

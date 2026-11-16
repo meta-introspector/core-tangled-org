@@ -119,4 +119,5 @@ export const applyTheme = (theme: Theme): void => {
 		value === serializeTheme(DEFAULT_THEME)
 			? `${COOKIE}=; path=/; max-age=0; samesite=lax`
 			: `${COOKIE}=${value}; path=/; max-age=${YEAR}; samesite=lax`;
+	window.dispatchEvent(new Event("themechange"));
 };
