@@ -14,7 +14,7 @@ use jacquard_axum::service_auth::ServiceAuthConfig;
 use jacquard_common::service_auth::ServiceAuthClaims;
 use jacquard_common::types::did::Did;
 use jacquard_identity::resolver::IdentityResolver as _;
-use knotmirror_types::{KnotPolicy, OpsEndpoint, ProxiedService, ServiceSigner};
+use knotmirror_types::{KnotPolicy, OpsEndpoint, PrivateNotice, ProxiedService, ServiceSigner};
 use serde_json::{Value, json};
 use tangled_axum::atproto::{ClaimsPolicy, ExtractAnyServiceAuth};
 use tracing::warn;
@@ -35,11 +35,16 @@ const READS: &[&str] = &[
     "org.tangled.space.listSpaces",
 ];
 
-const NOTICES: &[&str] = &[
-    "org.tangled.space.notifyWrite",
-    "org.tangled.space.notifySpaceDeleted",
-    "org.tangled.knot.notifyLeaseLapsed",
-    "org.tangled.knot.notifyLeaseGranted",
+type Kind = fn(Vec<Did>) -> PrivateNotice;
+
+const NOTICES: &[(&str, Kind)] = &[
+    ("org.tangled.space.notifyWrite", PrivateNotice::Changed),
+    ("org.tangled.space.notifySpaceDeleted", PrivateNotice::Gone),
+    ("org.tangled.knot.notifyLeaseLapsed", PrivateNotice::Gone),
+    (
+        "org.tangled.knot.notifyLeaseGranted",
+        PrivateNotice::Changed,
+    ),
 ];
 
 const PROXY_HEADER: &str = "atproto-proxy";
@@ -197,12 +202,12 @@ pub(crate) fn routes(router: Router<AppState>) -> Router<AppState> {
             ),
         )
     });
-    NOTICES.iter().fold(router, |router, &method| {
+    NOTICES.iter().fold(router, |router, &(method, kind)| {
         router.route(
             &format!("/xrpc/{method}"),
             post(
                 move |State(state): State<AppState>, auth: ExtractAnyServiceAuth, body: Bytes| {
-                    notice(state, method, auth, body)
+                    notice(state, method, kind, auth, body)
                 },
             ),
         )
@@ -287,6 +292,7 @@ async fn read(
 async fn notice(
     state: AppState,
     method: &'static str,
+    kind: Kind,
     ExtractAnyServiceAuth(claims, _): ExtractAnyServiceAuth,
     body: Bytes,
 ) -> Result<Json<Value>, XrpcError> {
@@ -327,6 +333,12 @@ async fn notice(
         Bytes::from(notice.to_string())
     };
 
+    if let Some(private) = &state.private_notices {
+        private
+            .try_send(kind(hosted))
+            .map_err(|_| XrpcError::Upstream("the mirror is behind on notices".to_owned()))?;
+    }
+
     let failed: Vec<String> = futures::future::join_all(
         proxy
             .services
@@ -363,13 +375,14 @@ mod tests {
     use jacquard_common::types::nsid::Nsid;
     use jacquard_identity::JacquardResolver;
     use jacquard_identity::resolver::PlcSource;
-    use knotmirror_types::{KnotPolicy, OpsEndpoint, ProxiedService};
+    use knotmirror_types::{KnotPolicy, OpsEndpoint, PrivateNotice, ProxiedService};
     use serde_json::{Value, json};
 
     use crate::{AppState, ServiceSigner};
 
     const GET_RECORD: &str = "com.atproto.repo.getRecord";
     const GRANTED: &str = "org.tangled.knot.notifyLeaseGranted";
+    const PRIVATE_QUEUE: usize = 4;
 
     fn plc(name: &str) -> String {
         format!("did:plc:{name:x<24}")
@@ -482,6 +495,7 @@ mod tests {
         knot: Actor,
         knot_heard: Heard,
         bobbin_heard: Heard,
+        private: Mutex<tokio::sync::mpsc::Receiver<PrivateNotice>>,
         hosted: String,
         elsewhere: String,
         _repos: tempfile::TempDir,
@@ -575,6 +589,7 @@ mod tests {
             },
         ];
         let repos = tempfile::tempdir().unwrap();
+        let (private_notices, private) = tokio::sync::mpsc::channel(PRIVATE_QUEUE);
         let pool = sqlx::postgres::PgPoolOptions::new()
             .connect_lazy("postgres://localhost/unused")
             .unwrap();
@@ -593,6 +608,7 @@ mod tests {
             1 << 20,
         )
         .with_signer(Actor::new("mirror", 1).signer, None)
+        .with_private_notices(private_notices)
         .with_proxy(
             services,
             Some(reqwest::Url::parse("https://mirror.example").unwrap()),
@@ -606,6 +622,7 @@ mod tests {
             knot,
             knot_heard,
             bobbin_heard,
+            private: Mutex::new(private),
             hosted,
             elsewhere,
             _repos: repos,
@@ -637,14 +654,23 @@ mod tests {
         }
 
         async fn notify(&self, from: &Actor, spaces: &[&str]) -> StatusCode {
+            self.notify_with(GRANTED, from, spaces).await
+        }
+
+        async fn notify_with(&self, method: &str, from: &Actor, spaces: &[&str]) -> StatusCode {
             reqwest::Client::new()
-                .post(format!("{}/xrpc/{GRANTED}", self.url))
-                .bearer_auth(from.token(&self.mirror.did, GRANTED))
+                .post(format!("{}/xrpc/{method}", self.url))
+                .bearer_auth(from.token(&self.mirror.did, method))
                 .json(&json!({ "spaces": spaces }))
                 .send()
                 .await
                 .unwrap()
                 .status()
+        }
+
+        fn queued(&self) -> Vec<PrivateNotice> {
+            let mut private = self.private.lock().unwrap();
+            std::iter::from_fn(|| private.try_recv().ok()).collect()
         }
     }
 
@@ -826,6 +852,65 @@ mod tests {
             1,
             "the url that is up still heard it"
         );
+    }
+
+    #[tokio::test]
+    async fn a_notice_tells_the_mirrors_own_sync_what_changed() {
+        let world = world(false).await;
+        let hosted = Did::new_owned(world.hosted.as_str()).unwrap();
+        for (method, expected) in [
+            (
+                "org.tangled.space.notifyWrite",
+                PrivateNotice::Changed(vec![hosted.clone()]),
+            ),
+            (GRANTED, PrivateNotice::Changed(vec![hosted.clone()])),
+            (
+                "org.tangled.knot.notifyLeaseLapsed",
+                PrivateNotice::Gone(vec![hosted.clone()]),
+            ),
+            (
+                "org.tangled.space.notifySpaceDeleted",
+                PrivateNotice::Gone(vec![hosted.clone()]),
+            ),
+        ] {
+            let status = world
+                .notify_with(method, &world.knot, &[&world.hosted])
+                .await;
+            assert_eq!(status, StatusCode::OK, "{method}");
+            assert_eq!(world.queued(), vec![expected], "{method}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_mirrors_own_sync_only_hears_about_repos_the_sender_hosts() {
+        let world = world(false).await;
+        let hosted = Did::new_owned(world.hosted.as_str()).unwrap();
+
+        world
+            .notify(&world.knot, &[&world.hosted, &world.elsewhere])
+            .await;
+        assert_eq!(world.queued(), vec![PrivateNotice::Changed(vec![hosted])]);
+
+        world.notify(&world.knot, &[&world.elsewhere]).await;
+        let bobbin = Actor::new("bobbin", 2);
+        world.notify(&bobbin, &[&world.hosted]).await;
+        assert_eq!(world.queued(), vec![]);
+    }
+
+    #[tokio::test]
+    async fn a_sync_that_is_behind_fails_the_notice_so_the_knot_sends_it_again() {
+        let world = world(false).await;
+        for _ in 0..PRIVATE_QUEUE {
+            assert_eq!(
+                world.notify(&world.knot, &[&world.hosted]).await,
+                StatusCode::OK
+            );
+        }
+        assert_eq!(
+            world.notify(&world.knot, &[&world.hosted]).await,
+            StatusCode::BAD_GATEWAY
+        );
+        assert_eq!(world.queued().len(), PRIVATE_QUEUE);
     }
 
     #[tokio::test]

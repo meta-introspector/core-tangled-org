@@ -23,10 +23,12 @@ use jacquard_common::service_auth::ServiceAuthClaims;
 use jacquard_identity::JacquardResolver;
 use knotmirror_git::layout::{Layout, PrivateLayout};
 use tangled_axum::atproto::{AtprotoService, ClaimsPolicy, Verified};
+use tokio::sync::mpsc;
 
 use crate::committers::Committers;
 pub use crate::committers::Deliberi;
 use crate::routes::proxy::Proxy;
+use knotmirror_types::PrivateNotice;
 pub use knotmirror_types::ServiceSigner;
 
 pub(crate) type Directory = JacquardResolver<ReqwestHttp>;
@@ -48,6 +50,7 @@ pub struct AppState {
     pub(crate) signer: Option<Arc<ServiceSigner>>,
     pub(crate) committers: Arc<Committers>,
     pub(crate) proxy: Option<Arc<Proxy>>,
+    pub(crate) private_notices: Option<mpsc::Sender<PrivateNotice>>,
 }
 
 impl AppState {
@@ -79,6 +82,7 @@ impl AppState {
             signer: None,
             committers: Arc::new(Committers::new(None)),
             proxy: None,
+            private_notices: None,
         }
     }
 
@@ -87,12 +91,24 @@ impl AppState {
         self
     }
 
-    pub fn with_signer(mut self, signer: ServiceSigner, deliberi: Option<Deliberi>) -> Self {
-        let signer = Arc::new(signer);
+    pub fn with_signer(self, signer: ServiceSigner, deliberi: Option<Deliberi>) -> Self {
+        self.with_shared_signer(Arc::new(signer), deliberi)
+    }
+
+    pub fn with_shared_signer(
+        mut self,
+        signer: Arc<ServiceSigner>,
+        deliberi: Option<Deliberi>,
+    ) -> Self {
         self.committers = Arc::new(Committers::new(
             deliberi.map(|deliberi| (deliberi, signer.clone())),
         ));
         self.signer = Some(signer);
+        self
+    }
+
+    pub fn with_private_notices(mut self, notices: mpsc::Sender<PrivateNotice>) -> Self {
+        self.private_notices = Some(notices);
         self
     }
 
