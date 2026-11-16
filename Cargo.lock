@@ -6060,10 +6060,14 @@ dependencies = [
 name = "knotmirror-types"
 version = "0.0.1"
 dependencies = [
+ "base64 0.22.1",
  "bobbin-knot-proxy",
  "bobbin-runtime",
+ "bs58",
  "jacquard-common",
+ "k256",
  "serde",
+ "serde_json",
  "url",
 ]
 
@@ -6073,7 +6077,6 @@ version = "0.0.1"
 dependencies = [
  "anyhow",
  "axum",
- "base64 0.22.1",
  "bobbin-knot-proxy",
  "bobbin-runtime",
  "bs58",
@@ -6091,7 +6094,6 @@ dependencies = [
  "jacquard-axum",
  "jacquard-common",
  "jacquard-identity",
- "k256",
  "knot-cob",
  "knot-cobs",
  "knot-git",

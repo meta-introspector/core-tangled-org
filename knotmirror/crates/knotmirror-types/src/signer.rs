@@ -35,7 +35,7 @@ impl ServiceSigner {
         })
     }
 
-    pub(crate) fn token(&self, audience: &str, lxm: &str, now_secs: u64) -> String {
+    pub fn token(&self, audience: &str, lxm: &str, now_secs: u64) -> String {
         let jti = format!("{:x}", self.issued.fetch_add(1, Ordering::Relaxed));
         let claims = json!({
             "iss": self.did.as_str(),
@@ -54,7 +54,7 @@ impl ServiceSigner {
         format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature.to_bytes()))
     }
 
-    pub(crate) fn did_document(&self) -> Value {
+    pub fn did_document(&self) -> Value {
         let did = self.did.as_str();
         let mut key = SECP256K1_PUBLIC.to_vec();
         key.extend_from_slice(self.key.verifying_key().to_encoded_point(true).as_bytes());

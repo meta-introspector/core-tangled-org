@@ -14,14 +14,13 @@ use jacquard_axum::service_auth::ServiceAuthConfig;
 use jacquard_common::service_auth::ServiceAuthClaims;
 use jacquard_common::types::did::Did;
 use jacquard_identity::resolver::IdentityResolver as _;
-use knotmirror_types::{KnotPolicy, OpsEndpoint, ProxiedService};
+use knotmirror_types::{KnotPolicy, OpsEndpoint, ProxiedService, ServiceSigner};
 use serde_json::{Value, json};
 use tangled_axum::atproto::{ClaimsPolicy, ExtractAnyServiceAuth};
 use tracing::warn;
 
 use crate::did_ext::DidDocumentExt as _;
 use crate::error::XrpcError;
-use crate::signer::ServiceSigner;
 use crate::{AppState, Directory};
 
 // no git here, only the reads an indexer makes

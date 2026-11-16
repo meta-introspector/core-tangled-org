@@ -1,6 +1,8 @@
 pub mod jacquard_ext;
+mod signer;
 
 pub use bobbin_knot_proxy::KnotHost;
+pub use signer::ServiceSigner;
 
 use bobbin_runtime::Clock;
 

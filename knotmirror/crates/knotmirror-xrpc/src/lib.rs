@@ -9,7 +9,6 @@ mod last_commit;
 mod merge;
 pub mod metrics;
 mod routes;
-mod signer;
 mod sniff;
 
 use std::{path::PathBuf, sync::Arc};
@@ -28,7 +27,7 @@ use tangled_axum::atproto::{AtprotoService, ClaimsPolicy, Verified};
 use crate::committers::Committers;
 pub use crate::committers::Deliberi;
 use crate::routes::proxy::Proxy;
-pub use crate::signer::ServiceSigner;
+pub use knotmirror_types::ServiceSigner;
 
 pub(crate) type Directory = JacquardResolver<ReqwestHttp>;
 
