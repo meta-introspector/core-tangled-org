@@ -213,7 +213,7 @@ tantivy-fst = "0.5"
 levenshtein_automata = "0.2"
 nom = "7"
 parking_lot = "0.12"
-gengo-language = { git = "https://tangled.org/james.dad.town/gengo", rev = "8f775550b0ee86b4102ca5289d656eb0ac6f18db" }
+gengo-language = "0.15"
 regex = "1"
 globset = "0.4"
 rustix = { version = "1.1", features = ["process"] }

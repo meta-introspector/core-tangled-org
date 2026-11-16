@@ -173,6 +173,26 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
+    "bobbin-space-sync" = rec {
+      packageId = "bobbin-space-sync";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "bobbin-space-sync";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
+    "bobbin-testkit" = rec {
+      packageId = "bobbin-testkit";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "bobbin-testkit";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
     "bobbin-types" = rec {
       packageId = "bobbin-types";
       build = internal.buildRustCrateWithFeatures {
@@ -3156,6 +3176,10 @@ rec {
             packageId = "bobbin-slingshot-client";
           }
           {
+            name = "bobbin-space-sync";
+            packageId = "bobbin-space-sync";
+          }
+          {
             name = "bobbin-xrpc";
             packageId = "bobbin-xrpc";
           }
@@ -3406,6 +3430,10 @@ rec {
         ];
         devDependencies = [
           {
+            name = "bobbin-testkit";
+            packageId = "bobbin-testkit";
+          }
+          {
             name = "divan";
             packageId = "divan";
           }
@@ -3551,6 +3579,10 @@ rec {
         ];
         devDependencies = [
           {
+            name = "bobbin-testkit";
+            packageId = "bobbin-testkit";
+          }
+          {
             name = "criterion";
             packageId = "criterion";
             usesDefaultFeatures = false;
@@ -3661,6 +3693,10 @@ rec {
         ];
         devDependencies = [
           {
+            name = "bobbin-testkit";
+            packageId = "bobbin-testkit";
+          }
+          {
             name = "tokio";
             packageId = "tokio";
             features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "io-util" "macros" "net" "rt-multi-thread" "time" ];
@@ -3756,12 +3792,22 @@ rec {
         libName = "bobbin_query";
         dependencies = [
           {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
+          }
+          {
             name = "nom";
             packageId = "nom";
           }
           {
             name = "thiserror";
             packageId = "thiserror 2.0.18";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "bobbin-testkit";
+            packageId = "bobbin-testkit";
           }
         ];
 
@@ -3795,6 +3841,10 @@ rec {
           }
         ];
         devDependencies = [
+          {
+            name = "bobbin-testkit";
+            packageId = "bobbin-testkit";
+          }
           {
             name = "bytes";
             packageId = "bytes";
@@ -3880,6 +3930,10 @@ rec {
           }
         ];
         devDependencies = [
+          {
+            name = "bobbin-testkit";
+            packageId = "bobbin-testkit";
+          }
           {
             name = "serde_json";
             packageId = "serde_json";
@@ -4033,9 +4087,26 @@ rec {
         ];
         devDependencies = [
           {
+            name = "bobbin-languages";
+            packageId = "bobbin-languages";
+          }
+          {
+            name = "bobbin-testkit";
+            packageId = "bobbin-testkit";
+          }
+          {
+            name = "divan";
+            packageId = "divan";
+          }
+          {
+            name = "gix-hash";
+            packageId = "gix-hash";
+            features = [ "sha1" "sha256" ];
+          }
+          {
             name = "tokio";
             packageId = "tokio";
-            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "macros" "rt-multi-thread" ];
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "macros" "rt-multi-thread" "test-util" ];
           }
         ];
 
@@ -4211,6 +4282,10 @@ rec {
         ];
         devDependencies = [
           {
+            name = "bobbin-testkit";
+            packageId = "bobbin-testkit";
+          }
+          {
             name = "tokio";
             packageId = "tokio";
             features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "io-util" "macros" "net" "rt-multi-thread" ];
@@ -4218,6 +4293,142 @@ rec {
           {
             name = "wiremock";
             packageId = "wiremock";
+          }
+        ];
+
+      };
+      "bobbin-space-sync" = rec {
+        crateName = "bobbin-space-sync";
+        version = "0.0.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../bobbin/crates/space-sync; };
+        libName = "bobbin_space_sync";
+        dependencies = [
+          {
+            name = "base64";
+            packageId = "base64 0.22.1";
+          }
+          {
+            name = "bobbin-edge-index";
+            packageId = "bobbin-edge-index";
+          }
+          {
+            name = "bobbin-knot-proxy";
+            packageId = "bobbin-knot-proxy";
+          }
+          {
+            name = "bobbin-resolver";
+            packageId = "bobbin-resolver";
+          }
+          {
+            name = "bobbin-runtime";
+            packageId = "bobbin-runtime";
+          }
+          {
+            name = "bobbin-types";
+            packageId = "bobbin-types";
+          }
+          {
+            name = "bs58";
+            packageId = "bs58";
+          }
+          {
+            name = "bytes";
+            packageId = "bytes";
+          }
+          {
+            name = "chrono";
+            packageId = "chrono";
+            features = [ "serde" ];
+          }
+          {
+            name = "futures";
+            packageId = "futures";
+          }
+          {
+            name = "http";
+            packageId = "http";
+          }
+          {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
+          }
+          {
+            name = "k256";
+            packageId = "k256";
+            features = [ "ecdsa" ];
+          }
+          {
+            name = "parking_lot";
+            packageId = "parking_lot";
+          }
+          {
+            name = "serde";
+            packageId = "serde";
+            features = [ "derive" ];
+          }
+          {
+            name = "serde_json";
+            packageId = "serde_json";
+            features = [ "raw_value" ];
+          }
+          {
+            name = "thiserror";
+            packageId = "thiserror 2.0.18";
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "macros" "rt" "time" ];
+          }
+          {
+            name = "tokio-util";
+            packageId = "tokio-util";
+            features = [ "rt" ];
+          }
+          {
+            name = "tracing";
+            packageId = "tracing";
+          }
+          {
+            name = "url";
+            packageId = "url";
+            features = [ "serde" ];
+          }
+        ];
+        devDependencies = [
+          {
+            name = "bobbin-testkit";
+            packageId = "bobbin-testkit";
+          }
+          {
+            name = "reqwest";
+            packageId = "reqwest 0.13.5";
+            usesDefaultFeatures = false;
+            features = [ "rustls" "http2" "json" "gzip" "stream" ];
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "macros" "rt-multi-thread" "time" ];
+          }
+          {
+            name = "wiremock";
+            packageId = "wiremock";
+          }
+        ];
+
+      };
+      "bobbin-testkit" = rec {
+        crateName = "bobbin-testkit";
+        version = "0.0.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../bobbin/crates/testkit; };
+        libName = "bobbin_testkit";
+        dependencies = [
+          {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
           }
         ];
 
@@ -4263,6 +4474,12 @@ rec {
           {
             name = "thiserror";
             packageId = "thiserror 2.0.18";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "bobbin-testkit";
+            packageId = "bobbin-testkit";
           }
         ];
         features = {
@@ -4326,6 +4543,10 @@ rec {
           {
             name = "bobbin-slingshot-client";
             packageId = "bobbin-slingshot-client";
+          }
+          {
+            name = "bobbin-space-sync";
+            packageId = "bobbin-space-sync";
           }
           {
             name = "bobbin-types";
@@ -4434,8 +4655,25 @@ rec {
             packageId = "bobbin-runtime";
           }
           {
+            name = "bobbin-testkit";
+            packageId = "bobbin-testkit";
+          }
+          {
+            name = "bs58";
+            packageId = "bs58";
+          }
+          {
+            name = "bytes";
+            packageId = "bytes";
+          }
+          {
             name = "http";
             packageId = "http";
+          }
+          {
+            name = "k256";
+            packageId = "k256";
+            features = [ "ecdsa" ];
           }
           {
             name = "tokio";
@@ -9998,14 +10236,9 @@ rec {
       };
       "gengo-language" = rec {
         crateName = "gengo-language";
-        version = "0.14.3";
+        version = "0.15.0";
         edition = "2024";
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://tangled.org/james.dad.town/gengo";
-          rev = "8f775550b0ee86b4102ca5289d656eb0ac6f18db";
-          sha256 = "1hgkwx92vgm26yx83rrk91wjg23qmm46n8rs60c09wvlyd6731vz";
-        };
+        sha256 = "13vrrgx59mmi9fhsyjrvivw3rjh0s5bxcw3dcmfxfxb3g4v3ild3";
         libName = "gengo_language";
         dependencies = [
           {
@@ -20338,6 +20571,11 @@ rec {
             packageId = "tempfile";
           }
           {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "test-util" ];
+          }
+          {
             name = "walkdir";
             packageId = "walkdir";
           }
@@ -20716,6 +20954,10 @@ rec {
           {
             name = "parking_lot";
             packageId = "parking_lot";
+          }
+          {
+            name = "proptest";
+            packageId = "proptest";
           }
         ];
 
@@ -27976,9 +28218,9 @@ rec {
       };
       "regex" = rec {
         crateName = "regex";
-        version = "1.12.4";
+        version = "1.13.1";
         edition = "2021";
-        sha256 = "1fm6si2xpmhwqflabdqsakc0qkq718wx2ljl37nbj75fb5vjnagi";
+        sha256 = "1391a0a4100ik8cp7l577p3ip3haqq03rd9c5vdr7vcfdixj687h";
         authors = [
           "The Rust Project Developers"
           "Andrew Gallant <jamslam@gmail.com>"
@@ -28034,9 +28276,9 @@ rec {
       };
       "regex-automata" = rec {
         crateName = "regex-automata";
-        version = "0.4.14";
+        version = "0.4.18";
         edition = "2021";
-        sha256 = "13xf7hhn4qmgfh784llcp2kzrvljd13lb2b1ca0mwnf15w9d87bf";
+        sha256 = "1cml0rm0ssqfkibh9nh3gy4b6hbsbicj1rihpwf2a4v4nawm71dd";
         libName = "regex_automata";
         authors = [
           "The Rust Project Developers"

@@ -2913,8 +2913,9 @@ dependencies = [
 
 [[package]]
 name = "gengo-language"
-version = "0.14.3"
-source = "git+https://tangled.org/james.dad.town/gengo?rev=8f775550b0ee86b4102ca5289d656eb0ac6f18db#8f775550b0ee86b4102ca5289d656eb0ac6f18db"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a3d13836796375d75d656d70d657d100ca3cf88e3b4bafa14bb1d654facb798f"
 dependencies = [
  "glob",
  "indexmap",
@@ -7983,9 +7984,9 @@ dependencies = [
 
 [[package]]
 name = "regex"
-version = "1.12.4"
+version = "1.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f1292b7759ae1cb9ec195452d1390a074f0cd8541ab7a5a8c31cd6db45d4a6ba"
+checksum = "f020237b6c8eed93db2e2cb53c00c60a8e1bc73da7d073199a1180401450218d"
 dependencies = [
  "aho-corasick",
  "memchr",
@@ -7995,9 +7996,9 @@ dependencies = [
 
 [[package]]
 name = "regex-automata"
-version = "0.4.14"
+version = "0.4.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6e1dd4122fc1595e8162618945476892eefca7b88c52820e74af6262213cae8f"
+checksum = "ad8553b9b26413251cbf30e620595c7a41b3887f03da04579c0e6b0d6a06b4b2"
 dependencies = [
  "aho-corasick",
  "memchr",
