@@ -863,7 +863,7 @@ fn register_proxied<H, Fut>(
     handler: H,
 ) -> Router<AppState>
 where
-    H: Fn(AppState, HeaderMap, SocketPeer, ProxyParams, Nsid<DefaultStr>) -> Fut
+    H: Fn(AppState, HeaderMap, SocketPeer, ProxyParams, Nsid<DefaultStr>, bool) -> Fut
         + Clone
         + Send
         + Sync
@@ -888,8 +888,9 @@ where
     })
 }
 
-// the check lives here so a handler can't forget it, and so a private repo's answer is never
-// cacheable whatever the mirror says
+// the check lives here so a handler can't forget it. a refused viewer is forwarded as anyone
+// else is, so the mirror answers as it does for a repo it doesn't have. a private repo's answer
+// is never cacheable whatever the mirror says
 async fn guarded<H, Fut>(
     handler: H,
     state: AppState,
@@ -900,12 +901,12 @@ async fn guarded<H, Fut>(
     nsid: Nsid<DefaultStr>,
 ) -> Result<Response, XrpcError>
 where
-    H: Fn(AppState, HeaderMap, SocketPeer, ProxyParams, Nsid<DefaultStr>) -> Fut,
+    H: Fn(AppState, HeaderMap, SocketPeer, ProxyParams, Nsid<DefaultStr>, bool) -> Fut,
     Fut: Future<Output = Result<Response, XrpcError>>,
 {
-    check_private_repo(&state, &params, auth_did(&auth).as_ref())?;
-    let private = mirrors_private(&state, &params);
-    let response = handler(state, headers, socket, params, nsid).await?;
+    let private = check_private_repo(&state, &params, auth_did(&auth).as_ref()).is_ok()
+        && mirrors_private(&state, &params);
+    let response = handler(state, headers, socket, params, nsid, private).await?;
     Ok(if private {
         no_store(response)
     } else {
@@ -4154,8 +4155,9 @@ async fn proxy_mirror_handler(
     socket: SocketPeer,
     params: ProxyParams,
     nsid: Nsid<DefaultStr>,
+    private: bool,
 ) -> Result<Response, XrpcError> {
-    forward_to_mirror(&state, &headers, socket, &params, &nsid)
+    forward_to_mirror(&state, &headers, socket, &params, &nsid, private)
         .await
         .map(upstream_to_axum)
 }
@@ -4223,10 +4225,11 @@ async fn forward_to_mirror(
     socket: SocketPeer,
     params: &ProxyParams,
     nsid: &Nsid<DefaultStr>,
+    private: bool,
 ) -> Result<ProxyResponse, XrpcError> {
     let mirror = configured_mirror(state)?;
     let mut allowed = filter_request_headers(headers, socket, &state.client_address);
-    if mirrors_private(state, params) {
+    if private {
         let token = mirror_token(state, nsid, &[])?;
         allowed.insert(
             AUTHORIZATION,
@@ -4260,6 +4263,7 @@ async fn redirect_to_mirror(
     _socket: SocketPeer,
     params: ProxyParams,
     nsid: Nsid<DefaultStr>,
+    private: bool,
 ) -> Result<Response, XrpcError> {
     let mut location = configured_mirror(&state)?.host().xrpc_url(&nsid);
     let param = |name: &str| {
@@ -4268,7 +4272,7 @@ async fn redirect_to_mirror(
             .find(|(k, _)| k == name)
             .map(|(_, v)| v.as_str())
     };
-    let cache = if mirrors_private(&state, &params) {
+    let cache = if private {
         // the token pins the repo and ref because the mirror only sees this url, not the caller
         let (Some(repo), Some(rev)) = (param("repo"), param("ref")) else {
             return Err(XrpcError::InvalidParams("repo and ref are required".into()));
@@ -4311,12 +4315,13 @@ async fn list_tags_with_artifacts(
     socket: SocketPeer,
     params: ProxyParams,
     nsid: Nsid<DefaultStr>,
+    private: bool,
 ) -> Result<Response, XrpcError> {
     let repo = params
         .iter()
         .find(|(k, _)| k == "repo")
         .and_then(|(_, v)| Did::<DefaultStr>::new_owned(v).ok());
-    let upstream = forward_to_mirror(&state, &headers, socket, &params, &nsid).await?;
+    let upstream = forward_to_mirror(&state, &headers, socket, &params, &nsid, private).await?;
     let Some(repo) = repo.filter(|_| upstream.status().is_success()) else {
         return Ok(upstream_to_axum(upstream));
     };

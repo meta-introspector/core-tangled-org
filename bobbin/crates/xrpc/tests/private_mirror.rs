@@ -23,7 +23,7 @@ use tokio::sync::mpsc;
 use tower::ServiceExt;
 use url::Url;
 use wiremock::matchers::method;
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Match, Mock, MockServer, ResponseTemplate};
 
 mod common;
 use common::CID;
@@ -34,11 +34,17 @@ const OWNER: &str = "did:plc:nel";
 const STRANGER: &str = "did:plc:squid";
 const PRIVATE: &str = "did:plc:reef";
 const PUBLIC: &str = "did:plc:kelp";
+const UNKNOWN: &str = "did:plc:nobody";
 const MANIFEST: &str = "org.tangled.repo.manifest";
 const BRANCHES: &str = "org.tangled.temp.git.listBranches";
 const MERGE_BASE: &str = "org.tangled.temp.git.getMergeBase";
 const TAGS: &str = "org.tangled.temp.git.listTags";
 const ARCHIVE: &str = "org.tangled.temp.git.getArchive";
+const READS: &[&str] = &[
+    "org.tangled.temp.git.getTree",
+    "org.tangled.temp.git.getBlob",
+    "org.tangled.temp.git.listCommits",
+];
 const COMMIT: &str = "6f1d3a2b4c5d6e7f8091a2b3c4d5e6f708192a3b";
 
 fn signer(did: &str, seed: u8) -> ServiceSigner {
@@ -64,6 +70,18 @@ fn now() -> u64 {
 fn claims(token: &str) -> Value {
     let payload = token.split('.').nth(1).expect("a jwt has a payload");
     serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).unwrap()).unwrap()
+}
+
+struct Missing;
+
+impl Match for Missing {
+    fn matches(&self, request: &wiremock::Request) -> bool {
+        request.headers.get("authorization").is_none()
+            && request
+                .url
+                .query_pairs()
+                .any(|(_, v)| v.starts_with("did:") && v != PUBLIC)
+    }
 }
 
 struct World {
@@ -125,6 +143,14 @@ async fn world() -> World {
                 .insert_header("etag", "\"abc\"")
                 .set_body_raw(r#"{"tags":[]}"#, "application/json"),
         )
+        .mount(&km)
+        .await;
+    Mock::given(Missing)
+        .respond_with(ResponseTemplate::new(404).set_body_raw(
+            r#"{"error":"RepoNotFound","message":"repository not found"}"#,
+            "application/json",
+        ))
+        .with_priority(1)
         .mount(&km)
         .await;
     let clock = Arc::new(SystemClock::new());
@@ -272,29 +298,68 @@ async fn the_compare_routes_are_guarded_by_every_repo_they_name() {
         assert_eq!(response.headers()["cache-control"], "no-store", "{query}");
     }
     let asked = w.asked().await;
-    assert_eq!(asked.len(), queries.len());
-    assert!(asked.iter().all(|request| mirror_token(request).is_some()));
+    assert_eq!(asked.len(), queries.len() * 2);
+    for (i, request) in asked.iter().enumerate() {
+        assert_eq!(mirror_token(request).is_some(), i % 2 == 1, "{request:?}");
+    }
+}
+
+async fn snapshot(
+    response: Response<Body>,
+    repo: &str,
+) -> (StatusCode, Vec<(String, String)>, String) {
+    let mask = |text: &str| {
+        text.replace(repo, "<repo>")
+            .replace(&repo.replace(':', "%3A"), "<repo>")
+    };
+    let status = response.status();
+    let mut headers: Vec<_> = response
+        .headers()
+        .iter()
+        .map(|(k, v)| (k.to_string(), mask(v.to_str().unwrap())))
+        .collect();
+    headers.sort();
+    let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    (status, headers, mask(std::str::from_utf8(&body).unwrap()))
+}
+
+fn asks(repo: &str) -> Vec<(&'static str, String)> {
+    let mut asks: Vec<_> = [BRANCHES, TAGS]
+        .into_iter()
+        .chain(READS.iter().copied())
+        .map(|method| (method, format!("repo={repo}&repos={repo}&ref=main&path=a")))
+        .collect();
+    asks.push((
+        MERGE_BASE,
+        format!("repos={PUBLIC}&repos={repo}&base=a&head=b"),
+    ));
+    asks.push((
+        "sh.tangled.git.temp2.getDiff",
+        format!("baseRepo={PUBLIC}&baseCommit=a&headRepo={repo}&headCommit=b"),
+    ));
+    asks.push((
+        "sh.tangled.git.temp2.mergeCheck",
+        format!("targetRepo={repo}&targetCommit=a&sourceRepo={PUBLIC}&sourceCommit=b"),
+    ));
+    for rev in [COMMIT, "main"] {
+        asks.push((ARCHIVE, format!("repo={repo}&ref={rev}&prefix=x")));
+    }
+    asks
 }
 
 #[tokio::test]
-async fn nobody_else_reaches_the_mirror_for_a_private_repo() {
+async fn a_refused_private_repo_is_answered_as_a_missing_one() {
     let w = world().await;
-    for (method, query) in [
-        (BRANCHES, format!("repo={PRIVATE}")),
-        (TAGS, format!("repo={PRIVATE}")),
-        (
-            MERGE_BASE,
-            format!("repos={PUBLIC}&repos={PRIVATE}&base=a&head=b"),
-        ),
-        (ARCHIVE, format!("repo={PRIVATE}&ref={COMMIT}&prefix=x")),
-    ] {
-        for viewer in [None, Some(&w.stranger)] {
-            let response = w.get(method, &query, viewer).await;
-            assert_eq!(response.status(), StatusCode::NOT_FOUND, "{method}");
-            assert!(response.headers().get("cache-control").is_none());
+    for viewer in [None, Some(&w.stranger)] {
+        for ((method, private), (_, unknown)) in asks(PRIVATE).into_iter().zip(asks(UNKNOWN)) {
+            let refused = snapshot(w.get(method, &private, viewer).await, PRIVATE).await;
+            let missing = snapshot(w.get(method, &unknown, viewer).await, UNKNOWN).await;
+            assert_eq!(refused, missing, "{method} {private}");
         }
     }
-    assert!(w.asked().await.is_empty());
+    let asked = w.asked().await;
+    assert!(!asked.is_empty());
+    assert!(asked.iter().all(|request| mirror_token(request).is_none()));
 }
 
 #[tokio::test]
