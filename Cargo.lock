@@ -5162,7 +5162,7 @@ dependencies = [
 
 [[package]]
 name = "knot-acl"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "knot-cob",
  "knot-cobs",
@@ -5176,7 +5176,7 @@ dependencies = [
 
 [[package]]
 name = "knot-atproto"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "base32",
  "base64 0.22.1",
@@ -5202,7 +5202,7 @@ dependencies = [
 
 [[package]]
 name = "knot-bench"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "divan",
  "gix",
@@ -5220,7 +5220,7 @@ dependencies = [
 
 [[package]]
 name = "knot-cache"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "knot-runtime",
  "knot-types",
@@ -5233,7 +5233,7 @@ version = "0.0.1"
 
 [[package]]
 name = "knot-cob"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "gix",
  "gix-hash",
@@ -5252,7 +5252,7 @@ dependencies = [
 
 [[package]]
 name = "knot-cobs"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "gix",
  "knot-cob",
@@ -5269,7 +5269,7 @@ dependencies = [
 
 [[package]]
 name = "knot-config"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "base64 0.22.1",
  "confique",
@@ -5283,7 +5283,7 @@ dependencies = [
 
 [[package]]
 name = "knot-edge"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "arc-swap",
  "async-trait",
@@ -5320,7 +5320,7 @@ dependencies = [
 
 [[package]]
 name = "knot-events"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "bytes",
  "knot-runtime",
@@ -5330,14 +5330,14 @@ dependencies = [
 
 [[package]]
 name = "knot-fixtures"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "tempfile",
 ]
 
 [[package]]
 name = "knot-git"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -5361,7 +5361,7 @@ dependencies = [
 
 [[package]]
 name = "knot-index"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "knot-cob",
  "knot-cobs",
@@ -5383,7 +5383,7 @@ dependencies = [
 
 [[package]]
 name = "knot-keyfill"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "bytes",
  "futures",
@@ -5406,7 +5406,7 @@ dependencies = [
 
 [[package]]
 name = "knot-langs"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "gengo-language",
  "knot-git",
@@ -5416,7 +5416,7 @@ dependencies = [
 
 [[package]]
 name = "knot-lexicons"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "anyhow",
  "bytes",
@@ -5434,7 +5434,7 @@ dependencies = [
 
 [[package]]
 name = "knot-lfs"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "gix-packetline",
  "knot-git",
@@ -5454,7 +5454,7 @@ dependencies = [
 
 [[package]]
 name = "knot-maintenance"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "gix",
  "gix-hash",
@@ -5477,7 +5477,7 @@ dependencies = [
 
 [[package]]
 name = "knot-messages"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "confique",
  "thiserror 2.0.18",
@@ -5485,7 +5485,7 @@ dependencies = [
 
 [[package]]
 name = "knot-migrate"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -5511,7 +5511,7 @@ dependencies = [
 
 [[package]]
 name = "knot-pack"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "axum",
  "bytes",
@@ -5557,7 +5557,7 @@ dependencies = [
 
 [[package]]
 name = "knot-postreceive"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "knot-fixtures",
  "knot-git",
@@ -5574,7 +5574,7 @@ dependencies = [
 
 [[package]]
 name = "knot-receive"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "knot-atproto",
  "knot-cob",
@@ -5593,7 +5593,7 @@ dependencies = [
 
 [[package]]
 name = "knot-record"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "bytes",
  "chrono",
@@ -5621,7 +5621,7 @@ dependencies = [
 
 [[package]]
 name = "knot-resource"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "knot-types",
  "rustix",
@@ -5632,7 +5632,7 @@ dependencies = [
 
 [[package]]
 name = "knot-runtime"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "bytes",
  "futures",
@@ -5650,7 +5650,7 @@ dependencies = [
 
 [[package]]
 name = "knot-secrets"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "aes-gcm 0.11.0-rc.4",
  "base64 0.22.1",
@@ -5669,7 +5669,7 @@ dependencies = [
 
 [[package]]
 name = "knot-server"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -5714,7 +5714,7 @@ dependencies = [
 
 [[package]]
 name = "knot-sim"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -5759,7 +5759,7 @@ dependencies = [
 
 [[package]]
 name = "knot-ssh"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "bytes",
  "futures",
@@ -5800,7 +5800,7 @@ dependencies = [
 
 [[package]]
 name = "knot-storage"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "async-trait",
  "knot-types",
@@ -5811,7 +5811,7 @@ dependencies = [
 
 [[package]]
 name = "knot-types"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "cid",
  "gix-hash",
@@ -5830,7 +5830,7 @@ dependencies = [
 
 [[package]]
 name = "knot-workflow"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "globset",
  "knot-types",
@@ -5841,7 +5841,7 @@ dependencies = [
 
 [[package]]
 name = "knot-xrpc"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
