@@ -17,7 +17,7 @@ use knot_lfs::{
 };
 use knot_pack::{HaveOids, SocketPeer, WantOids};
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{AccountDid, ClonePath, HttpStatus, KnotServiceUrl, RepoDid};
+use knot_types::{AccountDid, ClonePath, HttpStatus, KnotServiceUrl, OwnerRef, RepoDid};
 use serde_json::json;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tower::ServiceExt;
@@ -177,12 +177,12 @@ impl Target<'_> {
     async fn git_target<H: HttpTransport, C: Clock>(self, state: &XrpcState<H, C>) -> GitTarget {
         match self {
             Target::Named(owner, name) => {
-                let owner = crate::resolve_owner_segment(state, owner).await.ok();
+                let owner = OwnerRef::parse(owner.as_str());
                 let path = ClonePath::parse(name.as_str());
-                match owner.zip(path) {
-                    Some((owner, path)) => state.path_target(&owner, &path),
-                    None => GitTarget::Path(None),
-                }
+                GitTarget::Path(match owner.zip(path) {
+                    Some((owner, path)) => crate::resolve_declared(state, &owner, &path).await.ok(),
+                    None => None,
+                })
             }
             Target::Did(did) => match did.repo_did() {
                 Some(did) => GitTarget::Did(did),

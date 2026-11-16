@@ -9,7 +9,7 @@ use cid::Cid;
 use http::{HeaderMap, StatusCode};
 use jacquard_common::types::tid::Ticker;
 use knot_acl::{ContributeGrant, KnotAcl, Member, ReadGrant, RepoAccess, Viewer};
-use knot_cob::{CobHome, WriteContext};
+use knot_cob::WriteContext;
 use knot_cobs::{
     Artifact, Comment, Editor, LabelDef, Manifest, Opening, Patch, Reaction, SocialBody, Stamp,
     StoredComment, StoredManifest, StoredTicket, Ticket,
@@ -700,8 +700,13 @@ pub(crate) async fn permission<H: HttpTransport, C: Clock>(
     grant: &ReadGrant,
 ) -> Result<ContributionPermission, XrpcError> {
     let repo = grant.repo();
-    let policy = ready(state.index.contribution_policy(repo), "registry")?
-        .ok_or_else(|| XrpcError::not_found("No such repository on this knot"))?;
+    let policy = ready(
+        state
+            .index
+            .contribution_policy(repo, state.contribution_policy),
+        "manifest",
+    )?
+    .ok_or_else(|| XrpcError::not_found("No such repository on this knot"))?;
     project_collaborators(state, repo).await?;
     let collaboration = state.index.collaboration_consent(repo, actor);
     let membership = state.index.member_status(actor);
@@ -988,18 +993,6 @@ pub(crate) struct Contributor {
     pub(crate) grant: ContributeGrant,
 }
 
-fn require_native<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
-    repo: &RepoDid,
-) -> Result<(), XrpcError> {
-    if ready(state.index.is_fostered(repo), "registry")? {
-        return Err(XrpcError::forbidden(
-            "this repo is only fostered here. its records change on its origin knot",
-        ));
-    }
-    Ok(())
-}
-
 pub(crate) async fn session<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     headers: &HeaderMap,
@@ -1009,7 +1002,6 @@ pub(crate) async fn session<H: HttpTransport, C: Clock>(
     let authed = state
         .authenticate_write_for_repo(headers, method, &repo)
         .await?;
-    require_native(state, &repo)?;
     let (actor, viewer) = crate::actor_and_viewer(authed);
     let grant = crate::reads::require_hosted(state, repo, &viewer)?;
     let permission = permission(state, &actor, &grant).await?;
@@ -1070,7 +1062,7 @@ pub(crate) fn erase_indexers_of_leaving_collaborator<H: HttpTransport, C: Clock>
     now: UnixSeconds,
 ) -> Result<(), XrpcError> {
     let repo = grant.repo();
-    if ready(state.index.visibility_of(repo), "registry")? != Some(Visibility::Private) {
+    if ready(state.index.visibility_of(repo), "manifest")? != Some(Visibility::Private) {
         return Ok(());
     }
     let index = state.repo_indexes.of(grant)?;
@@ -1175,13 +1167,24 @@ async fn creator_session<H: HttpTransport, C: Clock>(
 
 pub(crate) async fn open_manifest<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
-    actor: AccountDid,
-    viewer: &Viewer,
-    repo: RepoDid,
+    owner: AccountDid,
+    grant: ReadGrant,
     record: RecordBody,
     now: UnixSeconds,
 ) -> Result<(), XrpcError> {
-    let session = creator_session(state, actor, viewer, repo, now).await?;
+    // TODO(boltless): special-case the manifest record. every hosted repos *must* have the
+    // manifest record to resolve its owner.
+    let repo = grant.repo().clone();
+    let session = Session {
+        actor: owner,
+        grant,
+        permission: ContributionPermission::new(
+            Blocked::No,
+            knot_types::RepoRole::Owner,
+            state.contribution_policy,
+        ),
+        now,
+    };
     let address = RecordAddress::new(
         manifest_collection(),
         RecordRkey::new(MANIFEST_RKEY).expect("Manifest rkey is a valid record key"),
@@ -1194,31 +1197,9 @@ pub(crate) async fn open_manifest<H: HttpTransport, C: Clock>(
         Manifest::OPENING,
         |_, _| Ok(None),
     )
-    .await
-    .map(drop)
-}
-
-pub(crate) fn declared_policy<H: HttpTransport, C: Clock>(
-    state: &Arc<XrpcState<H, C>>,
-    git: &Repo,
-    grant: &ReadGrant,
-    signer: &dyn Signer,
-) -> Result<Option<ContributionPolicy>, XrpcError> {
-    let index = state.repo_indexes.of(grant)?;
-    let ledger = Ledger {
-        state,
-        git,
-        grant,
-        index: &index,
-        signer,
-        now: state.now(),
-    };
-    let address = RecordAddress::new(
-        manifest_collection(),
-        RecordRkey::new(MANIFEST_RKEY).expect("Manifest rkey is a valid record key"),
-    );
-    let live = standing(&ledger, &address)?;
-    Ok(decoded::<StoredManifest>(&live)?.contribution_policy)
+    .await?;
+    state.index.refresh_manifest(&repo);
+    Ok(())
 }
 
 async fn open<H, C, F>(
@@ -1994,7 +1975,6 @@ async fn grant_open<H: HttpTransport, C: Clock>(
             let authed = state
                 .authenticate_write_for_repo(headers, method, &repo)
                 .await?;
-            require_native(state, &repo)?;
             let (actor, viewer) = crate::actor_and_viewer(authed);
             crate::collaborators::collaborator_add(state, &actor, &viewer, &repo, subject).await
         }
@@ -2032,7 +2012,6 @@ async fn grant_erase<H: HttpTransport, C: Clock>(
             let authed = state
                 .authenticate_write_for_repo(headers, method, &repo)
                 .await?;
-            require_native(state, &repo)?;
             let (actor, viewer) = crate::actor_and_viewer(authed);
             crate::collaborators::collaborator_remove(state, &actor, &viewer, &repo, subject).await
         }
@@ -2215,27 +2194,16 @@ pub(crate) fn settings_authority(permission: ContributionPermission) -> Result<(
         .ok_or_else(|| XrpcError::forbidden(SETTINGS_DENIED))
 }
 
-#[derive(Default, Clone)]
-struct ManifestEffects {
-    rename: Option<(RepoRkey, RepoName)>,
-    policy: Option<ContributionPolicy>,
-    spindle: Option<Option<ServiceDid>>,
-    publish: bool,
-}
-
 struct ManifestPlan {
     /// The draft already matches the live record, so the plan has no effects
     /// and no write left to do.
     reply: Option<Written>,
-    effects: ManifestEffects,
+    publish: bool,
     from: RecordCid,
     record: RecordBody,
 }
 
-/// The settings write validates the whole draft against the live record
-/// before any of it takes effect: the rename and the policy are applied to
-/// the registry, and only then is the manifest record itself written with
-/// the new values.
+/// The settings write validates the whole draft against the live record before writing it.
 fn manifest_plan<H: HttpTransport, C: Clock>(
     ledger: &Ledger<'_, H, C>,
     cx: &WriteContext<'_>,
@@ -2253,46 +2221,23 @@ fn manifest_plan<H: HttpTransport, C: Clock>(
             stored.declaration.owner, draft.declaration.owner,
         )));
     }
-    let mut effects = ManifestEffects::default();
     if stored.declaration.name != draft.declaration.name {
-        let name = draft.declaration.name.clone();
-        let rkey = RepoRkey::new(name.as_str().to_lowercase())
+        RepoRkey::from_repo_name(&draft.declaration.name)
             .map_err(|error| XrpcError::invalid_request(error.to_string()))?;
-        match ready(
-            ledger
-                .state
-                .index
-                .resolve_repo(&stored.declaration.owner, &rkey),
-            "registry",
-        )? {
-            Some(existing) if existing != *ledger.repo() => {
-                return Err(XrpcError::conflict(format!(
-                    "the record key {rkey} already belongs to another repository"
-                )));
-            }
-            _ => effects.rename = Some((rkey, name)),
-        }
     }
-    if stored.spindle != draft.spindle {
-        effects.spindle = Some(draft.spindle.clone());
+    if stored.contribution_policy.is_some() && draft.contribution_policy.is_none() {
+        return Err(XrpcError::invalid_request(
+            "clearing the manifest's contributionPolicy isn't supported; set it to a policy",
+        ));
     }
-    match (stored.contribution_policy, draft.contribution_policy) {
-        (Some(_), None) => {
-            return Err(XrpcError::invalid_request(
-                "clearing the manifest's contributionPolicy isn't supported; set it to a policy",
-            ));
-        }
-        (old, Some(new)) if old != Some(new) => effects.policy = Some(new),
-        _ => {}
-    }
-    let visibility = ready(ledger.state.index.visibility_of(ledger.repo()), "registry")?;
-    match (visibility.unwrap_or_default(), draft.visibility) {
+    let mut publish = false;
+    match (stored.visibility, draft.visibility) {
         (Visibility::Private, None) => {
             return Err(XrpcError::invalid_request(
                 "a private repo's manifest has to say its visibility, and setting it to public publishes the repo",
             ));
         }
-        (Visibility::Private, Some(Visibility::Public)) => effects.publish = true,
+        (Visibility::Private, Some(Visibility::Public)) => publish = true,
         (Visibility::Public, Some(Visibility::Private)) => {
             return Err(XrpcError::invalid_request(
                 "a public repo can't be made private because its data is already out on the firehose",
@@ -2320,17 +2265,14 @@ fn manifest_plan<H: HttpTransport, C: Clock>(
     if live.cid() == produces && from == produces {
         return Ok(ManifestPlan {
             reply: Some(wrote(ledger.repo(), address, produces, &ledger.head()?)),
-            effects: ManifestEffects {
-                publish: effects.publish,
-                ..ManifestEffects::default()
-            },
+            publish,
             from,
             record,
         });
     }
     Ok(ManifestPlan {
         reply: None,
-        effects,
+        publish,
         from,
         record,
     })
@@ -2364,14 +2306,11 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
         now,
     } = session;
     let repo = grant.repo().clone();
-    let home = CobHome::from(&state.knot_did);
     let planned = address.clone();
     let written = run_blocking(move || -> Result<Written, XrpcError> {
         let _repo_guard = state.cob_locks.repo(&repo);
-        let _meta_guard = state.cob_locks.meta();
         let index = state.repo_indexes.of(&grant)?;
         let git = state.repos.open(&grant)?;
-        let meta = state.repos.open_meta(&state.knot_did)?;
         let ledger = Ledger {
             state: &state,
             git: &git,
@@ -2384,76 +2323,12 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
         let plan = manifest_plan(&ledger, &cx, &planned, from, draft)?;
         let ManifestPlan {
             reply,
-            effects,
+            publish,
             from,
             record,
         } = plan;
         if let Some(reply) = reply {
-            // a publish that died after writing the manifest still has to flip on the retry
-            if effects.publish {
-                go_public(&ledger, &cx, &meta, &home, &address, record)?;
-            }
             return Ok(reply);
-        }
-        let ManifestEffects {
-            rename,
-            policy,
-            spindle,
-            publish,
-        } = effects;
-        let spindle_updated = spindle.is_some();
-        if rename.is_some() || policy.is_some() || spindle_updated {
-            let owner = match state.index.owner_of(&repo) {
-                Resolved::Ready(Some(owner)) => owner,
-                Resolved::Ready(None) => {
-                    return Err(XrpcError::not_found("no such repository on this knot"));
-                }
-                Resolved::Warming => {
-                    return Err(XrpcError::warming(
-                        "registry projection is still warming, please retry shortly",
-                    ));
-                }
-            };
-            if let Some(policy) = policy {
-                crate::repos::set_policy_in_registry(
-                    &meta,
-                    &home,
-                    knot_cobs::Policy {
-                        owner: owner.clone(),
-                        repo: repo.clone(),
-                        policy,
-                    },
-                    &signer,
-                    now,
-                    None,
-                )?;
-            }
-            if let Some((rkey, name)) = rename {
-                crate::repos::rename_in_registry(
-                    &meta,
-                    &home,
-                    owner.clone(),
-                    &repo,
-                    rkey,
-                    name,
-                    &signer,
-                    now,
-                )?;
-            }
-            if let Some(spindle) = spindle {
-                crate::repos::set_spindle_in_registry(
-                    &meta,
-                    &home,
-                    knot_cobs::Spindle {
-                        owner,
-                        repo: repo.clone(),
-                        spindle,
-                    },
-                    &signer,
-                    now,
-                    None,
-                )?;
-            }
         }
         let produces = record.cid();
         let head = ledger.write(
@@ -2465,16 +2340,9 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
                 body: &record,
             },
         )?;
+        state.index.refresh_manifest(&repo);
         if publish {
-            go_public(&ledger, &cx, &meta, &home, &address, record)?;
-        }
-        state.index.refresh_registry().map_err(|error| {
-            XrpcError::internal(format!(
-                "repo {repo} took new settings but registry projection refresh failed: {error}"
-            ))
-        })?;
-        if spindle_updated {
-            state.index.finish_spindle_backfill(&repo);
+            go_public(&ledger, &cx, &address, record)?;
         }
         Ok(wrote(&repo, &address, produces, &head))
     })
@@ -2485,21 +2353,10 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
 fn go_public<H: HttpTransport, C: Clock>(
     ledger: &Ledger<'_, H, C>,
     cx: &WriteContext<'_>,
-    meta: &Repo,
-    home: &CobHome,
     address: &RecordAddress,
     record: RecordBody,
 ) -> Result<(), XrpcError> {
     let repo = ledger.repo();
-    let index = &ledger.state.index;
-    let owner = ready(index.owner_of(repo), "registry")?
-        .ok_or_else(|| XrpcError::not_found("no such repository on this knot"))?;
-    crate::repos::publish_in_registry(meta, home, owner, repo, ledger.signer, ledger.now)?;
-    index.refresh_registry().map_err(|error| {
-        XrpcError::internal(format!(
-            "repo {repo} went public but registry projection refresh failed: {error}"
-        ))
-    })?;
     let tip = {
         let index = ledger.index();
         match (index.store.tip()?, index.store.signed_tip()?) {
@@ -2789,7 +2646,7 @@ pub(crate) async fn list_record_versions<H: HttpTransport, C: Clock>(
     let viewer = state.reader(&headers, &method, &repo).await?;
     let grant = ready(
         knot_acl::read_grant(&state.index, repo.clone(), &viewer),
-        "registry",
+        "manifest",
     )?
     .ok_or_else(|| XrpcError::not_found("No such repository on this knot"))?;
     let listing = address.at_uri(&repo);

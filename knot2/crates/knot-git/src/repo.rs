@@ -215,6 +215,41 @@ impl Layout {
     pub fn bootstrap_meta(&self, knot: &KnotId) -> Result<Repo, GitError> {
         init_bare_idempotent(self.meta_path(knot)?)
     }
+
+    /// Every repo directory under the scan path, the reserved meta repo aside.
+    pub fn repos(&self) -> std::io::Result<Vec<RepoDid>> {
+        let mut repos = Vec::new();
+        for method in subdirs(&self.scan_path)? {
+            for shard in subdirs(&method)? {
+                for remainder in subdirs(&shard)? {
+                    let did = [&method, &shard, &remainder]
+                        .map(|dir| dir.file_name().unwrap_or_default().to_string_lossy());
+                    let Ok(did) = RepoDid::new(format!("did:{}:{}{}", did[0], did[1], did[2]))
+                    else {
+                        continue;
+                    };
+                    if self.guarded_path(&did).is_ok_and(|path| path == remainder) {
+                        repos.push(did);
+                    }
+                }
+            }
+        }
+        Ok(repos)
+    }
+}
+
+fn subdirs(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+    match std::fs::read_dir(dir) {
+        Ok(entries) => entries
+            .filter_map(|entry| {
+                entry
+                    .and_then(|entry| Ok(entry.file_type()?.is_dir().then(|| entry.path())))
+                    .transpose()
+            })
+            .collect(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(error),
+    }
 }
 
 // `worktree_stream` builds a `gix_filter::Pipeline`
@@ -1626,6 +1661,11 @@ mod tests {
         let ordinary = RepoDid::new("did:plc:squid").unwrap();
         assert!(layout.create(&ordinary).is_ok());
         assert!(layout.open(&ordinary).is_ok());
+        assert_eq!(
+            layout.repos().unwrap(),
+            [ordinary],
+            "the walk finds the hosted repo and skips the reserved meta repo"
+        );
     }
 
     #[test]

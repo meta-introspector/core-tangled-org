@@ -130,25 +130,29 @@ pub(crate) async fn run_exec<H: HttpTransport, C: Clock>(
             return fail(channel, &state.catalog.ssh.too_many_operations.text()).await;
         }
     };
-    let target = match repo_ref {
-        RepoRef::Did(did) => RepoTarget::Did(did),
-        RepoRef::OwnerPath(owner, candidates) => RepoTarget::OwnerPath(owner, candidates),
-        RepoRef::HandlePath(owner_handle, candidates) => {
+    let declared = match repo_ref {
+        RepoRef::Did(did) => Err(did),
+        RepoRef::OwnerPath(owner, path) => Ok((knot_types::OwnerRef::Did(owner), path)),
+        RepoRef::HandlePath(handle, path) => Ok((knot_types::OwnerRef::Handle(handle), path)),
+    };
+    let did = match declared {
+        Err(did) => did,
+        Ok((owner, path)) => {
             let Some(_lookup_permit) = state.lookup_slots.try_acquire() else {
                 tracing::warn!(
                     ?peer,
-                    "ssh exec rejected, the lookup budget can't resolve another handle"
+                    "ssh exec rejected, the lookup budget can't resolve another declaration"
                 );
                 return fail(channel, &state.catalog.ssh.too_many_operations.text()).await;
             };
-            match state
-                .atproto
-                .resolve_handle_to_did(&owner_handle)
-                .await
-                .ok()
-            {
-                Some(did) => RepoTarget::OwnerPath(did.into(), candidates),
-                None => {
+            match state.atproto.try_find_declaration(&owner, &path).await {
+                Ok(Some(did)) => did,
+                Ok(None) => {
+                    fail(channel, &state.catalog.ssh.repo_not_found.text()).await;
+                    return;
+                }
+                Err(error) => {
+                    tracing::warn!(%owner, %error, "the repository's declaration wouldn't resolve");
                     fail(channel, &state.catalog.ssh.repo_not_found.text()).await;
                     return;
                 }
@@ -156,7 +160,7 @@ pub(crate) async fn run_exec<H: HttpTransport, C: Clock>(
         }
     };
     let viewer = viewer_of(&state, &credential);
-    let grant = match RepoLookup::in_index(&state.index, &target, &viewer) {
+    let grant = match RepoLookup::in_index(&state.index, &RepoTarget::Did(did), &viewer) {
         RepoLookup::Hosted(grant) => grant,
         RepoLookup::Unhosted => {
             fail(channel, &state.catalog.ssh.repo_not_found.text()).await;

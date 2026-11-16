@@ -1150,8 +1150,8 @@ pub(crate) async fn sweep_non_readers(
         if !model.private[repo_idx] {
             continue;
         }
-        let rkey = match harness.index.rkey_of(did) {
-            knot_index::Resolved::Ready(Some(rkey)) => Some(rkey),
+        let name = match harness.index.manifest(did) {
+            knot_index::Resolved::Ready(Some(manifest)) => Some(manifest.declaration.name),
             _ => None,
         };
         for who in non_readers(harness, model, repo_idx) {
@@ -1207,12 +1207,12 @@ pub(crate) async fn sweep_non_readers(
                 seen.push(Seen::new(Some(did.clone()), hidden.body));
             }
 
-            if let Some(rkey) = &rkey {
+            if let Some(name) = &name {
                 slot += 1;
                 let token = token_for(harness, who, UPLOAD_PACK, round, slot);
                 let hidden_uri = format!(
                     "/{}/{}/info/refs?service=git-upload-pack",
-                    harness.admin.did, rkey
+                    harness.admin.did, name
                 );
                 let missing_uri = format!(
                     "/{}/{GHOST_NAME}/info/refs?service=git-upload-pack",

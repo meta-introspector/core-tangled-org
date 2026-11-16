@@ -74,15 +74,6 @@ impl Readers {
         });
     }
 
-    pub(crate) fn known_repos(&self) -> Vec<RepoKey> {
-        let mut repos = self.unknown_repos();
-        self.readers_of.iter_sync(|repo, _| {
-            repos.push(*repo);
-            true
-        });
-        repos
-    }
-
     pub(crate) fn unknown_repos(&self) -> Vec<RepoKey> {
         let mut repos = Vec::new();
         self.unknown.iter_sync(|repo| {

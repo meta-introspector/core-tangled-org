@@ -191,7 +191,7 @@ pub(crate) async fn remove_everywhere<H: HttpTransport, C: Clock>(
     let cob_locks = Arc::clone(&state.cob_locks);
     let (collaborating, mut failed) = run_blocking(move || {
         let (mut collaborating, mut failed) = (Vec::new(), None);
-        for repo in index.hosted_repos() {
+        for repo in index.hosted_repos()? {
             // under the lock, an add that's halfway through is either visible here or will see the ban
             let _guard = cob_locks.repo(&repo);
             if let Err(error) = index.ensure_collaborators(&repo) {

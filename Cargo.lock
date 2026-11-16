@@ -5859,6 +5859,7 @@ dependencies = [
  "knot-pack",
  "knot-postreceive",
  "knot-receive",
+ "knot-record",
  "knot-resource",
  "knot-runtime",
  "knot-secrets",

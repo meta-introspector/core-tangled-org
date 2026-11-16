@@ -30,7 +30,6 @@ impl<H: HttpTransport, C: Clock> ReadAuthenticator for GitReaders<H, C> {
         Box::pin(async move {
             let target = match target {
                 RepoTarget::Did(did) => GitTarget::Did(did.clone()),
-                RepoTarget::OwnerPath(owner, path) => self.state.path_target(owner, path),
             };
             self.state
                 .git_reader(peer, headers, &target, kind)

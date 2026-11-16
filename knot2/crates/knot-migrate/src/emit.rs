@@ -1,14 +1,11 @@
 use std::path::{Path, PathBuf};
 
 use knot_cob::{Checkpoint, CobError, CobHome, CobStore, Evaluate, KnotAuthored};
-use knot_cobs::{
-    CollaboratorsChange, CollaboratorsCob, Grant, MembersChange, MembersCob, Registration,
-    RegistrationField, RegistryChange, RegistryError, RepoRegistryCob,
-};
+use knot_cobs::{CollaboratorsChange, CollaboratorsCob, Grant, MembersChange, MembersCob};
 use knot_git::{GitError, Layout};
 use knot_runtime::Signer;
 use knot_secrets::{MasterKey, SecretsError};
-use knot_types::{AccountDid, ActorId, KnotHostname, KnotId, ObjectFormat, RepoDid, RepoName};
+use knot_types::{AccountDid, ActorId, KnotHostname, KnotId, ObjectFormat, RepoDid};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use url::Url;
@@ -22,19 +19,11 @@ pub enum EmitError {
     Meta(#[from] GitError),
     #[error("Open adopted repo {repo}: {source}")]
     OpenRepo { repo: RepoDid, source: GitError },
-    #[error("Registry record for {repo} has name {existing:?} and the mapping has {name:?}")]
-    RegistryNameChanged {
-        repo: RepoDid,
-        existing: RepoName,
-        name: RepoName,
-    },
     #[error("{cob} write failed: {source}")]
     Cob {
         cob: &'static str,
         source: Box<CobError>,
     },
-    #[error("Registry write failed: {0}")]
-    Registry(Box<RegistryError>),
     #[error("{cob} is split across {count} objects")]
     SplitObject { cob: &'static str, count: usize },
     #[error("Write {path}: {source}")]
@@ -75,7 +64,6 @@ pub struct GrantSetOutcome {
 
 pub struct CobSummary {
     pub members: GrantSetOutcome,
-    pub registrations: GrantSetOutcome,
     pub collaborators: GrantSetOutcome,
 }
 
@@ -97,7 +85,6 @@ pub fn write_cobs(
         signer,
         MembersChange::Add,
     )?;
-    let registrations = write_registry(&store, &home, &mapping.repos, signer)?;
     let collaborators =
         mapping
             .repos
@@ -112,7 +99,6 @@ pub fn write_cobs(
 
     Ok(CobSummary {
         members,
-        registrations,
         collaborators,
     })
 }
@@ -165,69 +151,6 @@ where
         |grant| make(to_grant(grant)),
         |grant| grant.created_at,
         |list, grant| list.contains(&grant.subject),
-        |_| Ok(()),
-    )
-}
-
-fn write_registry(
-    store: &CobStore,
-    home: &CobHome,
-    repos: &[AdoptRepo],
-    signer: &dyn Signer,
-) -> Result<GrantSetOutcome, EmitError> {
-    write_batch::<RepoRegistryCob, AdoptRepo>(
-        store,
-        home,
-        "registry",
-        repos,
-        signer,
-        |repo| RegistryChange::Register(registration(repo)),
-        |repo| repo.created_at,
-        |registry, repo| {
-            registry.record_of(&repo.did).is_some_and(|record| {
-                record.owner == repo.owner && record.rkey == repo.rkey && record.name == repo.name
-            })
-        },
-        |registry| {
-            repos.iter().try_for_each(|repo| {
-                match (
-                    registry.record_of(&repo.did),
-                    registry.resolve(&repo.owner, &repo.rkey),
-                ) {
-                    (Some(record), _) if record.owner != repo.owner => Err(EmitError::Registry(
-                        Box::new(RegistryError::AlreadyRegistered {
-                            repo: repo.did.clone(),
-                            owner: record.owner.clone(),
-                            rkey: record.rkey.clone(),
-                            field: RegistrationField::Owner,
-                        }),
-                    )),
-                    (Some(record), _) if record.rkey != repo.rkey => Err(EmitError::Registry(
-                        Box::new(RegistryError::AlreadyRegistered {
-                            repo: repo.did.clone(),
-                            owner: record.owner.clone(),
-                            rkey: record.rkey.clone(),
-                            field: RegistrationField::Rkey,
-                        }),
-                    )),
-                    (Some(record), _) if record.name != repo.name => {
-                        Err(EmitError::RegistryNameChanged {
-                            repo: repo.did.clone(),
-                            existing: record.name.clone(),
-                            name: repo.name.clone(),
-                        })
-                    }
-                    (None, Some(holder)) if holder != &repo.did => {
-                        Err(EmitError::Registry(Box::new(RegistryError::RkeyTaken {
-                            owner: repo.owner.clone(),
-                            rkey: repo.rkey.clone(),
-                            existing: holder.clone(),
-                        })))
-                    }
-                    _ => Ok(()),
-                }
-            })
-        },
     )
 }
 
@@ -241,7 +164,6 @@ fn write_batch<E, T>(
     make: impl Fn(&T) -> E::Change,
     stamp: impl Fn(&T) -> knot_types::UnixSeconds,
     present: impl Fn(&E::State, &T) -> bool,
-    precheck: impl Fn(&E::State) -> Result<(), EmitError>,
 ) -> Result<GrantSetOutcome, EmitError>
 where
     E: Checkpoint,
@@ -259,7 +181,6 @@ where
             let author = ActorId::from_secp256k1(signer.public_key().as_bytes());
             let change = make(first);
             let state = E::apply(E::initial(), change.clone(), &author);
-            precheck(&state)?;
             let created = store
                 .create(home, &change, signer, stamp(first))
                 .map_err(fail)?;
@@ -267,7 +188,6 @@ where
         }
         ([object], _) => {
             let (state, _) = store.materialize::<E>(*object).map_err(fail)?;
-            precheck(&state)?;
             (*object, state, 0)
         }
         (many, _) => {
@@ -311,19 +231,6 @@ where
             missing: count,
         }),
     }
-}
-
-fn registration(repo: &AdoptRepo) -> Registration {
-    Registration::new(
-        repo.owner.clone(),
-        repo.rkey.clone(),
-        repo.name.clone(),
-        repo.did.clone(),
-        repo.created_at,
-        knot_types::ContributionPolicy::default(),
-        knot_types::Visibility::default(),
-        None,
-    )
 }
 
 fn to_grant(grant: &MappedGrant) -> Grant {

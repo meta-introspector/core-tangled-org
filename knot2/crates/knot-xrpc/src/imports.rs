@@ -328,7 +328,7 @@ pub(crate) async fn replay_import<H: HttpTransport, C: Clock>(
         None if source.kind == SourceKind::Authenticated => {
             authenticated_upstream(&source.url, source.credentials.clone())?
         }
-        None => resolve_public_upstream(state, &source.url)?,
+        None => resolve_public_upstream(state, &source.url).await?,
     };
     let upstream = ForkSource::discover(state, &source.url, upstream)
         .await
@@ -509,7 +509,7 @@ pub(crate) async fn run_job<H: HttpTransport, C: Clock>(
         let upstream = match &job.private_source {
             Some(source) => private_upstream(state, source, grant).await?,
             None if authenticated => authenticated_upstream(origin, credentials)?,
-            None => resolve_public_upstream(state, origin)?,
+            None => resolve_public_upstream(state, origin).await?,
         };
         let source = match job.refs.take() {
             Some(refs) => ForkSource {

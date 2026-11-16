@@ -3,10 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use knot_git::{GitError, Layout, Repo};
 use knot_index::{Index, IndexError, PublicRepo, RepoIndex, Resolved};
-use knot_types::{
-    AccountDid, ClonePath, ContributionPermission, KnotId, ObjectFormat, OwnerDid, RepoDid,
-    Visibility,
-};
+use knot_types::{AccountDid, ContributionPermission, KnotId, ObjectFormat, RepoDid, Visibility};
 
 use crate::viewer::Who;
 use crate::{Acl, Viewer, can_push};
@@ -138,6 +135,10 @@ impl RepoIndexes {
         self.0.resident(grant.repo())
     }
 
+    pub fn forget(&self, repo: &RepoDid) {
+        self.0.forget(repo);
+    }
+
     pub fn save_all(&self) {
         self.0.save_all();
     }
@@ -241,19 +242,6 @@ pub fn can_attach_private_import(
                 .is_some()
     });
     private && readable
-}
-
-pub fn read_grant_by_path(
-    index: &Index,
-    owner: &OwnerDid,
-    path: &ClonePath,
-    viewer: &Viewer,
-) -> Resolved<Option<ReadGrant>> {
-    match index.resolve_clone_path(owner, path) {
-        Resolved::Ready(Some(repo)) => read_grant(index, repo, viewer),
-        Resolved::Ready(None) => Resolved::Ready(None),
-        Resolved::Warming => Resolved::Warming,
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

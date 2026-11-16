@@ -11,8 +11,6 @@ use tempfile::TempDir;
 use url::Url;
 
 use knot_atproto::{Atproto, knot_did_document};
-use knot_cob::{CobHome, CobStore};
-use knot_cobs::{Registration, RegistryChange};
 use knot_events::{EventLog, GlobalSubscriberLimit, PerPeerSubscriberLimit, SubscriberAdmission};
 use knot_git::{
     EntryKind, Identity, Layout, NewCommit, RefUpdate, Repo, StagedAction, StagedChange,
@@ -25,7 +23,7 @@ use knot_runtime::{
 use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
     AccountDid, AdmissionPolicy, AuthorName, Email, Indexers, KnotHostname, KnotId, KnotServiceUrl,
-    Oid, OwnerDid, RecordRkey, RefName, RepoDid, RepoName, RepoRkey, UnixSeconds,
+    Oid, OwnerDid, RecordRkey, RefName, RepoDid, RepoName, UnixSeconds,
 };
 use knot_xrpc::{
     BlobReadBudget, BodyLimit, Budgets, ByteLimits, CobLocks, GlobalInflight, GlobalQuota,
@@ -205,7 +203,15 @@ impl Harness {
 
         let seed_repo = RepoDid::new("did:plc:squid").expect("seed repo did");
         seed_on_disk(&layout, &seed_repo);
-        register_seed_repo(&meta_path, &knot, &secrets, &admin.did, &seed_repo);
+        seed_manifest(
+            &Index::new(meta_path.clone(), layout.clone())
+                .split_repo_indexes()
+                .1,
+            &secrets,
+            &knot,
+            &admin.did,
+            &seed_repo,
+        );
 
         let (index, repo_indexes) =
             Index::new(meta_path.clone(), layout.clone()).split_repo_indexes();
@@ -335,14 +341,14 @@ impl Harness {
         index.rebuild()?;
         index.warm_collaborators();
 
-        let mut hosted = index.hosted_repos();
+        let mut hosted = index.hosted_repos()?;
         hosted.sort();
         let rng = Rng::new(seed ^ SAMPLE_TAG);
         let owner_repos: Vec<(RepoDid, OwnerDid)> = SAMPLED_REPOS
             .sample(&hosted, &rng)
             .into_iter()
             .filter_map(|repo| match index.owner_of(&repo) {
-                Resolved::Ready(Some(owner)) => Some((repo, owner)),
+                Resolved::Ready(Some(owner)) => Some((repo.clone(), owner)),
                 _ => None,
             })
             .collect();
@@ -547,7 +553,10 @@ impl Harness {
             })
             .collect();
         let repo_list = {
-            let mut repos: Vec<RepoDid> = self.index.hosted_repos().to_vec();
+            let mut repos = self
+                .index
+                .hosted_repos()
+                .expect("the repo directories list");
             repos.sort();
             repos
         };
@@ -789,33 +798,38 @@ pub fn write_pull(repo: &Repo, did: &RepoDid) -> (Oid, Oid) {
     (base, head)
 }
 
-fn register_seed_repo(
-    meta_path: &std::path::Path,
-    knot: &KnotId,
+fn seed_manifest(
+    repo_indexes: &knot_index::RepoIndexes,
     secrets: &SealedStore,
+    knot: &KnotId,
     owner: &AccountDid,
     repo: &RepoDid,
 ) {
-    let meta = Repo::open(meta_path).expect("open meta");
-    let store = CobStore::new(&meta);
+    use knot_record::manifest::{MANIFEST_RKEY, ManifestMeta, ManifestRecord, manifest_collection};
+
+    let body = ManifestRecord::new(
+        OwnerDid::from(owner.clone()),
+        RepoName::new("anemone").expect("name"),
+        ManifestMeta::default(),
+        UnixSeconds::new(1),
+        owner.clone(),
+    )
+    .expect("manifest")
+    .body()
+    .expect("manifest body");
+    let address = knot_types::RecordAddress::new(
+        manifest_collection(),
+        RecordRkey::new(MANIFEST_RKEY).expect("manifest rkey"),
+    );
     let signer = secrets.signer(knot).expect("knot signer");
-    store
-        .create(
-            &CobHome::from(knot),
-            &RegistryChange::Register(Registration::new(
-                OwnerDid::from(owner.clone()),
-                RepoRkey::new("anemone").expect("rkey"),
-                RepoName::new("anemone").expect("name"),
-                repo.clone(),
-                UnixSeconds::new(1),
-                knot_types::ContributionPolicy::default(),
-                knot_types::Visibility::default(),
-                None,
-            )),
-            &signer,
-            UnixSeconds::new(1),
+    repo_indexes
+        .seed_record(
+            repo,
+            &address,
+            &body,
+            &knot_record::CommitSigner::new(&signer),
         )
-        .expect("register seed repo");
+        .expect("seed manifest");
 }
 
 fn subjects(resolved: Resolved<Vec<AccountDid>>) -> Vec<AccountDid> {

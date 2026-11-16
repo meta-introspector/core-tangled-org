@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use knot_types::{AccountDid, OwnerDid, RepoDid, RepoName, RepoRkey};
+use knot_types::{AccountDid, RepoDid};
 use lasso::{Spur, ThreadedRodeo};
 
 #[derive(Debug, Clone, Default)]
@@ -48,7 +48,4 @@ macro_rules! interned {
 interned! {
     AccountKey of AccountDid { intern_account, account, resolve_account, "account DID" }
     RepoKey of RepoDid { intern_repo, repo, resolve_repo, "repo DID" }
-    OwnerKey of OwnerDid { intern_owner, owner, resolve_owner, "owner DID" }
-    RkeyKey of RepoRkey { intern_rkey, rkey, resolve_rkey, "rkey" }
-    NameKey of RepoName { intern_name, name }
 }

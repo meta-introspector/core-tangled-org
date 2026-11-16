@@ -3,7 +3,7 @@ use knot_record::reaction::ReactionKind;
 use knot_record::ticket::TicketState;
 use knot_types::{
     AccountDid, AtUri, ContributionPolicy, Datetime, OwnerDid, RecordAddress, RecordCid, RepoName,
-    ServiceDid, UnixSeconds,
+    ServiceDid, UnixSeconds, Visibility,
 };
 use serde::Deserialize;
 
@@ -129,6 +129,8 @@ pub struct StoredManifest {
     pub spindle: Option<ServiceDid>,
     #[serde(rename = "contributionPolicy", default)]
     pub contribution_policy: Option<ContributionPolicy>,
+    #[serde(default)]
+    pub visibility: Visibility,
 }
 
 #[derive(Deserialize)]

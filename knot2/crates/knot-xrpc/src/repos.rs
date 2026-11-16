@@ -9,11 +9,6 @@ use serde::{Deserialize, Serialize};
 
 use knot_acl::{KnotAcl, Lfs, ReadGrant, Repos, Viewer, can_admin_knot, can_delete_repo};
 use knot_atproto::{PreparedRepoDid, RecordPresence};
-use knot_cob::{CobHome, CobStore};
-use knot_cobs::{
-    Registration, RegistryChange, Rename, RepoRef, RepoRegistryCob, mark_repo_deleted,
-    register_repo,
-};
 use knot_git::{GitError, Repo};
 use knot_index::Resolved;
 use knot_record::manifest::{
@@ -21,8 +16,8 @@ use knot_record::manifest::{
 };
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
-    AccountDid, ActorId, BranchName, CobId, ContributionPolicy, OwnerDid, RecordBody, RepoDid,
-    RepoName, RepoRkey, ServiceDid, UnixSeconds, Visibility,
+    AccountDid, ActorId, BranchName, ClonePath, ContributionPolicy, OwnerDid, OwnerRef, RecordBody,
+    RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds, Visibility,
 };
 
 use crate::body::{Source, SourceUrl};
@@ -118,18 +113,14 @@ pub(crate) async fn reserve_key<H: HttpTransport, C: Clock>(
                 "that repo DID is already hosted on this knot",
             ));
         }
-        Resolved::Warming => {
-            return Err(XrpcError::warming(
-                "registry projection is still warming, please retry shortly",
-            ));
-        }
+        Resolved::Warming => return Err(crate::reads::warming()),
         Resolved::Ready(None) => {}
     }
 
     let reserving = Arc::clone(&state);
     let did = repo_did.clone();
     let decision = crate::plc::with_meta(&state, move |meta| {
-        refuse_deleted(&reserving, meta, &did)?;
+        refuse_deleted(meta, &did)?;
         let now = reserving.now();
         reserving.reservations.prune(now);
         Ok(reserving.reservations.try_reserve(&did, &actor, now))
@@ -186,9 +177,8 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
 
     let input: CreateInput = decode(&body)?;
     if let Some(did) = &input.did {
-        let creating = Arc::clone(&state);
         let did = did.clone();
-        crate::plc::with_meta(&state, move |meta| refuse_deleted(&creating, meta, &did)).await?;
+        crate::plc::with_meta(&state, move |meta| refuse_deleted(meta, &did)).await?;
     }
     let head = input.default_branch;
     let visibility = if input.private {
@@ -230,43 +220,34 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
     };
 
     let owner = OwnerDid::from(actor.clone());
-    match state.index.resolve_repo(&owner, &rkey) {
-        Resolved::Ready(Some(existing)) => match state.index.rkey_of(&existing) {
-            Resolved::Ready(Some(canonical)) if canonical == rkey => {
-                if let Some(source) = &source
-                    && crate::imports::replay_import(
-                        &state,
-                        &crate::reads::require_hosted(&state, existing.clone(), &viewer)?,
-                        source,
-                        visibility,
-                    )
-                    .await?
-                {
-                    let public = state.secrets.public_key(&state.knot_did)?;
-                    let key = ActorId::from_secp256k1(public.as_bytes());
-                    return Ok((
-                        http::StatusCode::OK,
-                        Json(CreateOutput { did: existing, key }),
-                    )
-                        .into_response());
-                }
-                return Err(XrpcError::conflict(
-                    "repository with that record key already exists for this owner",
-                ));
-            }
-            Resolved::Warming => {
-                return Err(XrpcError::warming(
-                    "registry projection is still warming, please retry shortly",
-                ));
-            }
-            _ => {}
-        },
-        Resolved::Warming => {
-            return Err(XrpcError::warming(
-                "registry projection is still warming, please retry shortly",
-            ));
+    let declared = match ClonePath::parse(input.name.as_str()) {
+        // an unreadable declaration leaves the name to the owner's PDS, so creation goes on
+        Some(path) => crate::resolve_declared(&state, &OwnerRef::Did(owner.clone()), &path)
+            .await
+            .ok(),
+        None => None,
+    };
+    if let Some(existing) = declared {
+        if let Some(source) = &source
+            && crate::imports::replay_import(
+                &state,
+                &crate::reads::require_hosted(&state, existing.clone(), &viewer)?,
+                source,
+                visibility,
+            )
+            .await?
+        {
+            let public = state.secrets.public_key(&state.knot_did)?;
+            let key = ActorId::from_secp256k1(public.as_bytes());
+            return Ok((
+                http::StatusCode::OK,
+                Json(CreateOutput { did: existing, key }),
+            )
+                .into_response());
         }
-        Resolved::Ready(None) => {}
+        return Err(XrpcError::conflict(
+            "repository with that name already exists for this owner",
+        ));
     }
 
     if input.retry_import {
@@ -304,7 +285,6 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
         owner,
         input.name,
         meta,
-        rkey,
         repo_did,
         Seeding::Native { genesis },
         visibility,
@@ -340,7 +320,6 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
     owner: OwnerDid,
     name: RepoName,
     mut meta: ManifestMeta,
-    rkey: RepoRkey,
     repo_did: RepoDid,
     seeding: Seeding,
     visibility: Visibility,
@@ -351,27 +330,16 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
     let knot_signer = state.secrets.signer(&state.knot_did)?;
     let key = ActorId::from_secp256k1(knot_signer.public_key().as_bytes());
 
-    let policy = *meta.contribution_policy.get_or_insert(match visibility {
+    meta.contribution_policy.get_or_insert(match visibility {
         Visibility::Private => ContributionPolicy::Collaborators,
         Visibility::Public => state.contribution_policy,
     });
-    let spindle = meta.spindle.clone();
     let manifest = match &seeding {
         Seeding::Fostered { manifest, .. } => manifest.clone(),
-        _ => ManifestRecord::new(owner.clone(), name.clone(), meta, now, actor.clone())?.body()?,
+        _ => ManifestRecord::new(owner, name, meta, now, actor.clone())?.body()?,
     };
-    let mut registration = Registration::new(
-        owner,
-        rkey,
-        name,
-        repo_did.clone(),
-        now,
-        policy,
-        visibility,
-        spindle,
-    );
-    registration.fostered = matches!(seeding, Seeding::Fostered { .. });
-    let lists_indexers = visibility == Visibility::Private && !registration.fostered;
+    let lists_indexers =
+        visibility == Visibility::Private && matches!(seeding, Seeding::Native { .. });
 
     let lfs_store = state.lfs.store().clone();
     let object_format = match (&seeding, &fork) {
@@ -429,33 +397,19 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
     let knot = state.knot_did.clone();
     let placed = repo_did.clone();
     let lfs = lfs_store.clone();
-    let home = CobHome::from(&state.knot_did);
     run_blocking(move || {
         let _guard = cob_locks.meta();
-        let was_queued = matches!(seeding, Seeding::Native { genesis: Some(_) });
         let outcome = repos
             .open_meta(&knot)
             .map_err(XrpcError::from)
             .and_then(|meta| {
-                let queued = match seeding {
+                refuse_deleted(&meta, &placed)?;
+                match seeding {
                     Seeding::Native {
                         genesis: Some(entry),
                     } => crate::plc::enqueue_pending_genesis(&meta, entry),
                     _ => Ok(()),
-                };
-                let registered =
-                    queued.and_then(|()| register(&meta, &home, registration, &knot_signer, now));
-                if registered.is_err()
-                    && was_queued
-                    && let Err(cleanup) = crate::plc::drop_pending_genesis(&meta, &placed)
-                {
-                    tracing::warn!(
-                        repo = %placed,
-                        %cleanup,
-                        "DoA genesis rows remain queued along with the rolled back git repo"
-                    );
                 }
-                registered
             });
         if outcome.is_err() {
             rollback_local(&repos, &lfs, &placed);
@@ -466,7 +420,7 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
             tracing::error!(
                 repo = %placed,
                 %error,
-                "Git repo registration failed; the newly minted repo was rolled back"
+                "the genesis op wouldn't queue; the newly minted repo was rolled back"
             );
         }
         outcome
@@ -489,17 +443,6 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
     // the import sidecar is already queued on disk, so any error past this point
     // must wake the import queue instead of stranding a Queued job until restart
     let outcome: Result<(), XrpcError> = async {
-        let index = Arc::clone(&state.index);
-        let refreshed = repo_did.clone();
-        run_blocking(move || {
-            index.refresh_registry().map_err(|error| {
-                XrpcError::internal(format!(
-                    "repo {refreshed} was created and registered but registry projection refresh failed: {error}"
-                ))
-            })
-        })
-        .await?;
-
         let knot_signer = state.secrets.signer(&state.knot_did)?;
         let repos = state.repos.clone();
         let cob_locks = Arc::clone(&state.cob_locks);
@@ -548,8 +491,7 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
         })
         .await?;
         feed.publish_sync(&repo_did, &chunk.rev, &chunk.commit, now);
-        crate::social::open_manifest(state, actor.clone(), viewer, repo_did.clone(), manifest, now)
-            .await?;
+        crate::social::open_manifest(state, actor.clone(), created.clone(), manifest, now).await?;
         if lists_indexers {
             crate::social::open_indexer_lists(state, actor, viewer, repo_did.clone(), now).await?;
         }
@@ -724,11 +666,7 @@ async fn provision_repo_did<H: HttpTransport, C: Clock>(
                         "that repo DID is already hosted on this knot",
                     ));
                 }
-                Resolved::Warming => {
-                    return Err(XrpcError::warming(
-                        "registry projection is still warming, please retry shortly",
-                    ));
-                }
+                Resolved::Warming => return Err(crate::reads::warming()),
                 Resolved::Ready(None) => {}
             }
             if !state.reservations.holder_is(&did, actor, state.now()) {
@@ -769,59 +707,13 @@ fn stage_repo(repo: &Repo, head: Option<&BranchName>) -> Result<(), XrpcError> {
     Ok(())
 }
 
-pub(crate) fn registry_object(store: &CobStore) -> Result<Option<CobId>, XrpcError> {
-    match store
-        .list::<RepoRegistryCob>()
-        .map_err(XrpcError::from)?
-        .as_slice()
-    {
-        [] => Ok(None),
-        [object] => Ok(Some(*object)),
-        many => Err(XrpcError::internal(format!(
-            "{} repo registry objects share meta-repo",
-            many.len()
-        ))),
-    }
-}
-
-fn refuse_deleted(
-    state: &XrpcState<impl HttpTransport, impl Clock>,
-    meta: &Repo,
-    did: &RepoDid,
-) -> Result<(), XrpcError> {
-    match state.index.was_deleted(did) {
-        Resolved::Ready(true) => Err(knot_cobs::RegistryError::RepoDeleted.into()),
-        Resolved::Ready(false) => refuse_legacy_deletion(meta, did),
-        Resolved::Warming => Err(crate::reads::warming()),
-    }
-}
-
-// deletes from before the registry tracked them only live in the repo's deleted list
-fn refuse_legacy_deletion(meta: &Repo, did: &RepoDid) -> Result<(), XrpcError> {
+fn refuse_deleted(meta: &Repo, did: &RepoDid) -> Result<(), XrpcError> {
     if crate::plc::deleted_dids(meta)?.contains(did) {
-        return Err(knot_cobs::RegistryError::RepoDeleted.into());
+        return Err(XrpcError::conflict(
+            "this repo was deleted and its did can't be reused",
+        ));
     }
     Ok(())
-}
-
-fn register(
-    meta: &Repo,
-    home: &CobHome,
-    registration: Registration,
-    signer: &dyn Signer,
-    now: UnixSeconds,
-) -> Result<(), XrpcError> {
-    refuse_legacy_deletion(meta, &registration.repo)?;
-    let store = CobStore::new(meta);
-    match registry_object(&store)? {
-        None => store
-            .create(home, &RegistryChange::Register(registration), signer, now)
-            .map(|_| ())
-            .map_err(XrpcError::from),
-        Some(object) => register_repo(&store, home, object, registration, signer, now)
-            .map(|_| ())
-            .map_err(XrpcError::from),
-    }
 }
 
 pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
@@ -845,14 +737,10 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
     let repo_did = grant.into_repo();
     let feed = crate::firehose::feed_of(&state, &repo_did);
 
-    let RepoRef { owner: did, rkey } = match state.index.ownership_of(&repo_did) {
-        Resolved::Ready(Some(found)) => found,
+    let manifest = match state.index.manifest(&repo_did) {
+        Resolved::Ready(Some(manifest)) => manifest,
         Resolved::Ready(None) => return Ok(ok_empty()),
-        Resolved::Warming => {
-            return Err(XrpcError::warming(
-                "registry projection is still warming, please retry shortly",
-            ));
-        }
+        Resolved::Warming => return Err(crate::reads::warming()),
     };
 
     let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
@@ -869,7 +757,9 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
             ));
         }
     } else if knot_acl::publicly_readable(&state.index, &repo_did) {
-        let owner = AccountDid::from(did.clone());
+        let owner = AccountDid::from(manifest.declaration.owner);
+        let rkey = RepoRkey::from_repo_name(&manifest.declaration.name)
+            .map_err(|error| XrpcError::internal(error.to_string()))?;
         match state.atproto.repo_record_present(&owner, &rkey).await {
             Ok(RecordPresence::Present) => {
                 return Err(XrpcError::conflict(
@@ -887,16 +777,13 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
         }
     }
 
-    let now = state.now();
     let now_micros = state.atproto.now();
-    let knot_signer = state.secrets.signer(&state.knot_did)?;
     let repos = state.repos.clone();
     let index = Arc::clone(&state.index);
+    let repo_indexes = state.repo_indexes.clone();
     let cob_locks = Arc::clone(&state.cob_locks);
     let knot = state.knot_did.clone();
-    let target = RepoRef { owner: did, rkey };
     let deleted = repo_did.clone();
-    let home = CobHome::from(&state.knot_did);
     let lfs_store = state.lfs.store().clone();
     let tombstone = Arc::clone(&feed);
     let deleting = Arc::clone(&state);
@@ -914,16 +801,11 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
             })
             .collect();
         let meta = repos.open_meta(&knot)?;
-        let store = CobStore::new(&meta);
         tombstone.record_deletion(&meta, &deleted, now_micros)?;
         crate::plc::drop_pending_genesis(&meta, &deleted)?;
-        mark_deleted(&store, &home, target, &deleted, &knot_signer, now)?;
         let removal = repos.remove(&deleted);
-        index.refresh_registry().map_err(|error| {
-            XrpcError::internal(format!(
-                "repo {deleted} was deregistered but registry projection refresh failed: {error}"
-            ))
-        })?;
+        index.forget_repo(&deleted);
+        repo_indexes.forget(&deleted);
         if let Err(error) = lfs_store.remove(&deleted) {
             tracing::warn!(
                 repo = %deleted,
@@ -933,7 +815,7 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
         }
         removal.map_err(|error| {
             XrpcError::internal(format!(
-                "repo {deleted} was deregistered but its on-disk directory couldn't be removed: {error}"
+                "repo {deleted}'s on-disk directory couldn't be removed: {error}"
             ))
         })?;
         Ok(leased)
@@ -942,111 +824,4 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
 
     feed.publish_deleted(&repo_did, leased, state.now());
     Ok(ok_empty())
-}
-
-fn mark_deleted(
-    store: &CobStore,
-    home: &CobHome,
-    target: RepoRef,
-    expected: &RepoDid,
-    signer: &dyn Signer,
-    now: UnixSeconds,
-) -> Result<(), XrpcError> {
-    match registry_object(store)? {
-        None => Ok(()),
-        Some(object) => {
-            mark_repo_deleted(store, home, object, target, expected.clone(), signer, now)
-                .map(|_| ())
-                .map_err(XrpcError::from)
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn rename_in_registry(
-    meta: &Repo,
-    home: &CobHome,
-    owner: OwnerDid,
-    repo: &RepoDid,
-    rkey: RepoRkey,
-    name: RepoName,
-    signer: &dyn Signer,
-    now: UnixSeconds,
-) -> Result<(), XrpcError> {
-    let store = CobStore::new(meta);
-    let object = registry_object(&store)?
-        .ok_or_else(|| XrpcError::not_found("no repositories are registered on this knot"))?;
-    knot_cobs::rename_repo(
-        &store,
-        home,
-        object,
-        Rename {
-            owner,
-            rkey,
-            name,
-            repo: repo.clone(),
-        },
-        signer,
-        now,
-    )
-    .map(|_| ())
-    .map_err(XrpcError::from)
-}
-
-pub(crate) fn set_spindle_in_registry(
-    meta: &Repo,
-    home: &CobHome,
-    change: knot_cobs::Spindle,
-    signer: &dyn Signer,
-    now: UnixSeconds,
-    writer: Option<&mut knot_cob::CheckpointedWriter<RepoRegistryCob>>,
-) -> Result<(), XrpcError> {
-    let store = CobStore::new(meta);
-    let object = registry_object(&store)?
-        .ok_or_else(|| XrpcError::not_found("no repositories are registered on this knot"))?;
-    knot_cobs::set_repo_spindle(&store, home, object, change, signer, now, writer)
-        .map(|_| ())
-        .map_err(XrpcError::from)
-}
-
-pub(crate) fn publish_in_registry(
-    meta: &Repo,
-    home: &CobHome,
-    owner: OwnerDid,
-    repo: &RepoDid,
-    signer: &dyn Signer,
-    now: UnixSeconds,
-) -> Result<(), XrpcError> {
-    let store = CobStore::new(meta);
-    let object = registry_object(&store)?
-        .ok_or_else(|| XrpcError::not_found("no repositories are registered on this knot"))?;
-    knot_cobs::publish_repo(
-        &store,
-        home,
-        object,
-        knot_cobs::Publish {
-            owner,
-            repo: repo.clone(),
-        },
-        signer,
-        now,
-    )
-    .map(|_| ())
-    .map_err(XrpcError::from)
-}
-
-pub(crate) fn set_policy_in_registry(
-    meta: &Repo,
-    home: &CobHome,
-    change: knot_cobs::Policy,
-    signer: &dyn Signer,
-    now: UnixSeconds,
-    writer: Option<&mut knot_cob::CheckpointedWriter<RepoRegistryCob>>,
-) -> Result<(), XrpcError> {
-    let store = CobStore::new(meta);
-    let object = registry_object(&store)?
-        .ok_or_else(|| XrpcError::not_found("no repositories are registered on this knot"))?;
-    knot_cobs::set_repo_policy(&store, home, object, change, signer, now, writer)
-        .map(|_| ())
-        .map_err(XrpcError::from)
 }

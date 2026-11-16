@@ -54,29 +54,37 @@ struct IndexRepos(Arc<Index>);
 
 impl knot_maintenance::RepoSource for IndexRepos {
     fn repos(&self) -> Vec<knot_types::RepoDid> {
-        self.0.hosted_repos()
+        self.ready_repos().unwrap_or_default()
     }
 
     fn ready_repos(&self) -> Option<Vec<knot_types::RepoDid>> {
-        match self.0.coverage().registry {
-            knot_index::Coverage::Ready => Some(self.0.hosted_repos()),
-            knot_index::Coverage::Warming => None,
-        }
+        self.0
+            .hosted_repos()
+            .inspect_err(|error| tracing::error!(%error, "maintenance skips this pass"))
+            .ok()
     }
 }
 
-struct AtprotoHandleResolver<H, C> {
+struct AtprotoDeclarationResolver<H, C> {
     atproto: Arc<Atproto<H, C>>,
 }
 
-impl<H: HttpTransport, C: Clock> knot_pack::HandleResolver for AtprotoHandleResolver<H, C> {
+impl<H: HttpTransport, C: Clock> knot_pack::DeclarationResolver
+    for AtprotoDeclarationResolver<H, C>
+{
     fn resolve(
         &self,
-        handle: knot_types::Handle,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Option<knot_types::AccountDid>> + Send + '_>,
-    > {
-        Box::pin(async move { self.atproto.resolve_handle_to_did(&handle).await.ok() })
+        owner: knot_types::OwnerRef,
+        path: knot_types::ClonePath,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<knot_types::RepoDid>> + Send + '_>>
+    {
+        Box::pin(async move {
+            self.atproto
+                .try_find_declaration(&owner, &path)
+                .await
+                .ok()
+                .flatten()
+        })
     }
 }
 
@@ -105,19 +113,8 @@ async fn retry_unreadable(index: Arc<Index>) {
 }
 
 async fn materialize_surfaces<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) {
-    let boot = Arc::clone(&state);
     let _ =
-        tokio::task::spawn_blocking(move || knot_xrpc::materialize::enable_surfaces(&boot)).await;
-    loop {
-        tokio::time::sleep(UNREADABLE_RETRY).await;
-        let retry = Arc::clone(&state);
-        if let Ok(false) =
-            tokio::task::spawn_blocking(move || knot_xrpc::materialize::retry_spindles(&retry))
-                .await
-        {
-            return;
-        }
-    }
+        tokio::task::spawn_blocking(move || knot_xrpc::materialize::enable_surfaces(&state)).await;
 }
 
 fn persist_durable<H: HttpTransport, C: Clock>(state: &XrpcState<H, C>) {
@@ -756,7 +753,6 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             tracing::info!(swept, "legacy sh.tangled refs swept on boot");
         }
     }
-    index.defer_boot_spindles();
     tokio::spawn(materialize_surfaces(Arc::clone(&xrpc_state)));
     let seq_state = Arc::clone(&xrpc_state);
     knot_xrpc::load_leases(
@@ -767,13 +763,14 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     );
     let resolver = knot_pack::index_resolver(Arc::clone(&index));
     let receive_advertiser = knot_xrpc::receive_advertiser(Arc::clone(&xrpc_state));
-    let handle_resolver: Arc<dyn knot_pack::HandleResolver> = Arc::new(AtprotoHandleResolver {
-        atproto: Arc::clone(&atproto),
-    });
+    let declaration_resolver: Arc<dyn knot_pack::DeclarationResolver> =
+        Arc::new(AtprotoDeclarationResolver {
+            atproto: Arc::clone(&atproto),
+        });
     let (write_routes, early_data_safe) = knot_pack::edge_routes(knot_pack::EdgeConfig {
         receive: Some(receive_advertiser),
         authenticator: Some(knot_xrpc::read_authenticator(Arc::clone(&xrpc_state))),
-        handle_resolver: Some(handle_resolver),
+        declaration_resolver: Some(declaration_resolver),
         pack_slots: slots.pack.clone(),
         cache: pack_cache_config,
         catalog: Arc::clone(&catalog),
@@ -934,11 +931,6 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         Arc::clone(&xrpc_state),
         shutdown.clone(),
         sweep_width,
-    ));
-    tokio::spawn(knot_xrpc::foster::run_retire_gc(
-        Arc::clone(&xrpc_state),
-        shutdown.clone(),
-        liar_hydrant,
     ));
     tokio::spawn(request_crawls(
         edge_bind,
@@ -1279,9 +1271,14 @@ async fn shutdown_signal() {
 
 /// Pre-1.20 ref upgrades in every hosted repo; a repo that fails keeps its refs.
 fn legacy_repo_refs<H: HttpTransport, C: Clock>(state: &XrpcState<H, C>) -> usize {
-    state
-        .index
-        .hosted_repos()
+    let repos = match state.index.hosted_repos() {
+        Ok(repos) => repos,
+        Err(error) => {
+            tracing::error!(%error, "the legacy ref sweep left every repo alone");
+            return 0;
+        }
+    };
+    repos
         .into_iter()
         .map(|repo| {
             let swept = state

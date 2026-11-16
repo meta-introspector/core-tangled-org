@@ -300,10 +300,17 @@ pub async fn repair<H: HttpTransport, C: Clock>(
     Err(XrpcError::unsupported(HANDOVER_OFF))
 }
 
-/// [`repair`] over every native repo, logging each outcome.
+/// [`repair`] over every hosted repo, logging each outcome.
 pub async fn repair_all<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) {
     let (mut repaired, mut failed) = (0usize, 0usize);
-    for repo in state.index.native_repos() {
+    let hosted = match state.index.hosted_repos() {
+        Ok(hosted) => hosted,
+        Err(error) => {
+            tracing::error!(%error, "no settled handover repaired");
+            return;
+        }
+    };
+    for repo in hosted {
         match repair(&state, &repo).await {
             Ok(Some(records)) => {
                 repaired += 1;

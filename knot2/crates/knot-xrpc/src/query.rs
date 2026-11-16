@@ -1,6 +1,6 @@
 use axum::extract::{FromRequestParts, Query};
 use http::request::Parts;
-use knot_types::{OwnerDid, RepoDid, RepoPath, RepoRkey};
+use knot_types::RepoPath;
 use serde::de::{self, Deserialize, DeserializeOwned, Deserializer};
 
 use crate::error::XrpcError;
@@ -119,28 +119,6 @@ pub(crate) fn next_cursor<const DEFAULT: usize, const MAX: usize>(
         .checked_add(limit.get())
         .filter(|&end| end < total.get())
         .map(Cursor::new)
-}
-pub(crate) enum RepoArg {
-    Did(RepoDid),
-    OwnerRkey { owner: OwnerDid, rkey: RepoRkey },
-}
-
-impl<'de> Deserialize<'de> for RepoArg {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let raw = String::deserialize(deserializer)?;
-        if !raw.starts_with("did:") {
-            return Err(de::Error::custom(
-                "missing or invalid repo parameter, expected repo DID",
-            ));
-        }
-        Ok(match raw.split_once('/') {
-            None => RepoArg::Did(RepoDid::new(raw).map_err(de::Error::custom)?),
-            Some((owner, rkey)) => RepoArg::OwnerRkey {
-                owner: OwnerDid::new(owner).map_err(de::Error::custom)?,
-                rkey: RepoRkey::new(rkey).map_err(de::Error::custom)?,
-            },
-        })
-    }
 }
 
 const MAX_REVSPEC_BYTES: usize = 4096;

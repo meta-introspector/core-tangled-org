@@ -28,8 +28,7 @@ use knot_types::{
 use crate::error::XrpcError;
 use crate::out::{fold_subject, rfc3339};
 use crate::query::{
-    BranchArg, Limit, Offset, RepoArg, Revspec, TagArg, Total, TreePath, ValidatedQuery,
-    next_cursor,
+    BranchArg, Limit, Offset, Revspec, TagArg, Total, TreePath, ValidatedQuery, next_cursor,
 };
 use crate::{Method, ResponseLimit, XrpcState, run_blocking};
 
@@ -115,7 +114,7 @@ pub(crate) fn warming_for(projection: &str) -> XrpcError {
 }
 
 pub(crate) fn warming() -> XrpcError {
-    warming_for("registry")
+    warming_for("index")
 }
 
 pub(crate) fn require_hosted<H: HttpTransport, C: Clock>(
@@ -138,21 +137,6 @@ pub(crate) async fn require_readable<H: HttpTransport, C: Clock>(
 ) -> Result<ReadGrant, XrpcError> {
     let viewer = state.reader(headers, method, &repo).await?;
     require_hosted(state, repo, &viewer)
-}
-
-pub(crate) fn resolve_repo<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
-    repo: &RepoArg,
-    viewer: &Viewer,
-) -> Result<ReadGrant, XrpcError> {
-    match repo {
-        RepoArg::Did(did) => require_hosted(state, did.clone(), viewer),
-        RepoArg::OwnerRkey { owner, rkey } => match state.index.resolve_repo(owner, rkey) {
-            Resolved::Ready(Some(did)) => require_hosted(state, did, viewer),
-            Resolved::Ready(None) => Err(repo_not_found()),
-            Resolved::Warming => Err(warming()),
-        },
-    }
 }
 
 pub(crate) fn open(repos: &Repos, grant: &ReadGrant) -> Result<Repo, XrpcError> {

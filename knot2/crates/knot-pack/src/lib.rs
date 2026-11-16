@@ -29,9 +29,7 @@ use knot_git::Repo;
 use knot_messages::{Catalog, ErrorKey, FetchMessages};
 use knot_resource::{PackSlots, SlotPermit};
 use knot_runtime::Clock;
-use knot_types::{
-    AccountDid, ClonePath, Handle, KnotHostname, OwnerDid, OwnerRef, ParseError, RepoDid,
-};
+use knot_types::{ClonePath, KnotHostname, OwnerRef, ParseError, RepoDid};
 use std::sync::Arc;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
@@ -292,7 +290,6 @@ const MAX_REQUEST_BYTES: usize = 16 * 1024 * 1024;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RepoTarget {
     Did(RepoDid),
-    OwnerPath(OwnerDid, ClonePath),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -306,9 +303,6 @@ impl RepoLookup {
     pub fn in_index(index: &knot_index::Index, target: &RepoTarget, viewer: &Viewer) -> Self {
         match target {
             RepoTarget::Did(did) => knot_acl::read_grant(index, did.clone(), viewer),
-            RepoTarget::OwnerPath(owner, path) => {
-                knot_acl::read_grant_by_path(index, owner, path, viewer)
-            }
         }
         .into()
     }
@@ -334,11 +328,13 @@ pub fn index_resolver(index: Arc<knot_index::Index>) -> Arc<dyn RepoResolver> {
     })
 }
 
-pub trait HandleResolver: Send + Sync + 'static {
+/// The repo `owner`'s declaration at `path` names, wherever it's hosted.
+pub trait DeclarationResolver: Send + Sync + 'static {
     fn resolve(
         &self,
-        handle: Handle,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<AccountDid>> + Send + '_>>;
+        owner: OwnerRef,
+        path: ClonePath,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<RepoDid>> + Send + '_>>;
 }
 
 pub use knot_edge::{EarlyData, SocketPeer};
@@ -385,7 +381,7 @@ struct PackState {
     resolver: Arc<dyn RepoResolver>,
     receive: Option<Arc<dyn ReceiveAdvertiser>>,
     authenticator: Option<Arc<dyn ReadAuthenticator>>,
-    handle_resolver: Option<Arc<dyn HandleResolver>>,
+    declaration_resolver: Option<Arc<dyn DeclarationResolver>>,
     pack_slots: PackSlots,
     cache: Arc<cache::PackCache>,
     catalog: Arc<Catalog>,
@@ -398,7 +394,7 @@ pub struct EdgeConfig {
     pub resolver: Arc<dyn RepoResolver>,
     pub receive: Option<Arc<dyn ReceiveAdvertiser>>,
     pub authenticator: Option<Arc<dyn ReadAuthenticator>>,
-    pub handle_resolver: Option<Arc<dyn HandleResolver>>,
+    pub declaration_resolver: Option<Arc<dyn DeclarationResolver>>,
     pub pack_slots: PackSlots,
     pub cache: CacheConfig,
     pub catalog: Arc<Catalog>,
@@ -414,7 +410,7 @@ impl EdgeConfig {
             resolver,
             receive: None,
             authenticator: None,
-            handle_resolver: None,
+            declaration_resolver: None,
             pack_slots: PackSlots::new(knot_resource::threads().get()),
             cache: CacheConfig::default(),
             catalog: Arc::new(Catalog::defaults()),
@@ -458,7 +454,7 @@ fn pack_state(config: EdgeConfig) -> PackState {
         resolver,
         receive,
         authenticator,
-        handle_resolver,
+        declaration_resolver,
         pack_slots,
         cache,
         catalog,
@@ -471,7 +467,7 @@ fn pack_state(config: EdgeConfig) -> PackState {
         resolver,
         receive,
         authenticator,
-        handle_resolver,
+        declaration_resolver,
         pack_slots,
         cache: cache::PackCache::new(cache, clock),
         catalog,
@@ -559,21 +555,18 @@ fn bad_path(error: ParseError) -> PackError {
     PackError::BadPath(error.to_string())
 }
 
-async fn resolve_owner(state: &PackState, owner: &str) -> Result<OwnerDid, PackError> {
-    match OwnerRef::parse(owner).ok_or(PackError::NotFound)? {
-        OwnerRef::Did(did) => Ok(did),
-        OwnerRef::Handle(handle) => {
-            let resolver = state.handle_resolver.as_ref().ok_or(PackError::NotFound)?;
-            let did = resolver.resolve(handle).await.ok_or(PackError::NotFound)?;
-            Ok(did.into())
-        }
-    }
-}
-
 async fn named_target(state: &PackState, owner: &str, name: &str) -> Result<RepoTarget, PackError> {
-    let owner = resolve_owner(state, owner).await?;
+    let owner = OwnerRef::parse(owner).ok_or(PackError::NotFound)?;
     let path = ClonePath::parse(name).ok_or(PackError::NotFound)?;
-    Ok(RepoTarget::OwnerPath(owner, path))
+    let resolver = state
+        .declaration_resolver
+        .as_ref()
+        .ok_or(PackError::NotFound)?;
+    let did = resolver
+        .resolve(owner, path)
+        .await
+        .ok_or(PackError::NotFound)?;
+    Ok(RepoTarget::Did(did))
 }
 
 fn did_target(did: &str) -> Result<RepoTarget, PackError> {

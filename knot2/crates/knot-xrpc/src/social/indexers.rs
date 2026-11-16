@@ -186,7 +186,7 @@ pub(super) async fn allow_open<H: HttpTransport, C: Clock>(
     kind_matches(draft.kind.as_ref(), &collection)?;
     let indexer = drafted_indexer(did.clone(), draft, state.index.lease_bounds())?;
     let session = session(state, headers, method, repo).await?;
-    if ready(state.index.visibility_of(session.repo()), "registry")? != Some(Visibility::Private) {
+    if ready(state.index.visibility_of(session.repo()), "manifest")? != Some(Visibility::Private) {
         return Err(XrpcError::invalid_request(
             "only a private repo has indexers to allow",
         ));

@@ -9,14 +9,13 @@ use knot_index::Resolved;
 use knot_pack::{FetchError, HaveOids, MaxWireBytes, UpstreamRefs, WantOids};
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{
-    ObjectFormat, Oid, OriginUrl, OwnerDid, RefName, RepoDid, RepoName, RepoRkey, Visibility,
+    ClonePath, ObjectFormat, Oid, OriginUrl, OwnerDid, OwnerRef, RefName, RepoDid, Visibility,
 };
 
 use crate::body::{Source, SourceUrl};
 use crate::error::XrpcError;
 use crate::git_credentials::GitCredentials;
-use crate::query::RepoArg;
-use crate::reads::{repo_not_found, require_hosted, resolve_repo, warming};
+use crate::reads::{repo_not_found, require_hosted, warming};
 use crate::{XrpcState, run_blocking};
 
 #[derive(Clone)]
@@ -36,7 +35,7 @@ impl Upstream {
 
 enum LocalPath {
     Did(RepoDid),
-    Named { owner: OwnerDid, name: RepoName },
+    Named { owner: OwnerDid, path: ClonePath },
 }
 
 impl LocalPath {
@@ -53,32 +52,23 @@ impl LocalPath {
     }
 
     fn named(owner: OwnerDid, name: &str) -> Result<Self, &'static str> {
-        let name = name.strip_suffix(".git").unwrap_or(name);
-        RepoName::new(name)
-            .map(|name| Self::Named { owner, name })
-            .map_err(|_| "name segment isn't a valid repo name")
+        ClonePath::parse(name)
+            .map(|path| Self::Named { owner, path })
+            .ok_or("name segment isn't a valid repo name")
     }
 }
 
-pub(crate) fn resolve_by_name<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
-    owner: &OwnerDid,
-    name: &RepoName,
-    viewer: &Viewer,
-) -> Result<ReadGrant, XrpcError> {
-    let rkey = RepoRkey::new(name.as_str()).map_err(|_| repo_not_found())?;
-    let owner = owner.clone();
-    resolve_repo(state, &RepoArg::OwnerRkey { owner, rkey }, viewer)
-}
-
-fn resolve_local<H: HttpTransport, C: Clock>(
+async fn resolve_local<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     path: &LocalPath,
     viewer: &Viewer,
 ) -> Result<Upstream, XrpcError> {
     let grant = match path {
         LocalPath::Did(did) => require_hosted(state, did.clone(), viewer),
-        LocalPath::Named { owner, name } => resolve_by_name(state, owner, name, viewer),
+        LocalPath::Named { owner, path } => {
+            let did = crate::resolve_declared(state, &OwnerRef::Did(owner.clone()), path).await?;
+            require_hosted(state, did, viewer)
+        }
     }?;
     match state.index.visibility_of(grant.repo()) {
         Resolved::Ready(Some(visibility)) => Ok(Upstream::Local(grant, visibility)),
@@ -87,17 +77,17 @@ fn resolve_local<H: HttpTransport, C: Clock>(
     }
 }
 
-pub(crate) fn resolve_public_upstream<H: HttpTransport, C: Clock>(
+pub(crate) async fn resolve_public_upstream<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     source: &SourceUrl,
 ) -> Result<Upstream, XrpcError> {
-    match resolve_upstream(state, source, &Viewer::anonymous())? {
+    match resolve_upstream(state, source, &Viewer::anonymous()).await? {
         Upstream::Local(_, Visibility::Private) => Err(repo_not_found()),
         upstream => Ok(upstream),
     }
 }
 
-fn resolve_upstream<H: HttpTransport, C: Clock>(
+async fn resolve_upstream<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     source: &SourceUrl,
     viewer: &Viewer,
@@ -117,9 +107,9 @@ fn resolve_upstream<H: HttpTransport, C: Clock>(
             .path_segments()
             .map(|segments| segments.filter(|segment| !segment.is_empty()).collect())
             .unwrap_or_default();
-        return LocalPath::from_segments(&segments)
-            .map_err(|reason| XrpcError::invalid_request(format!("fork source {reason}")))
-            .and_then(|path| resolve_local(state, &path, viewer));
+        let path = LocalPath::from_segments(&segments)
+            .map_err(|reason| XrpcError::invalid_request(format!("fork source {reason}")))?;
+        return resolve_local(state, &path, viewer).await;
     }
     Ok(Upstream::Remote(url.clone(), None))
 }
@@ -153,8 +143,8 @@ impl ForkSource {
         destination: Visibility,
     ) -> Result<Self, XrpcError> {
         let upstream = match source.kind {
-            SourceKind::Fork => resolve_upstream(state, &source.url, viewer),
-            SourceKind::Import => resolve_public_upstream(state, &source.url),
+            SourceKind::Fork => resolve_upstream(state, &source.url, viewer).await,
+            SourceKind::Import => resolve_public_upstream(state, &source.url).await,
             SourceKind::Authenticated if destination == Visibility::Private => {
                 authenticated_upstream(&source.url, source.credentials.clone())
             }
@@ -385,7 +375,7 @@ pub(crate) async fn fetch_commit<H: HttpTransport, C: Clock>(
     )
     .await?
     .url;
-    let upstream = resolve_public_upstream(state, &origin)?;
+    let upstream = resolve_public_upstream(state, &origin).await?;
     let repos = state.repos.clone();
     let target = grant.clone();
     let (haves, object_format) = run_blocking(move || {

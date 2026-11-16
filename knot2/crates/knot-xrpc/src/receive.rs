@@ -88,9 +88,6 @@ fn resolve_target<H: HttpTransport, C: Clock>(
 ) -> Result<ReadGrant, XrpcError> {
     crate::git_grant(match target {
         RepoTarget::Did(did) => knot_acl::read_grant(&state.index, did.clone(), viewer),
-        RepoTarget::OwnerPath(owner, path) => {
-            knot_acl::read_grant_by_path(&state.index, owner, path, viewer)
-        }
     })
 }
 

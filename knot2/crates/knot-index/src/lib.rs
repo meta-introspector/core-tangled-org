@@ -29,11 +29,12 @@ use std::time::Duration;
 
 use knot_cob::{ChangePayload, CobStore, Evaluate};
 pub use knot_cobs::Entry;
-use knot_cobs::{BlocklistCob, MembersCob, RepoRef, RepoRegistryCob};
+use knot_cobs::{BlocklistCob, MembersCob, StoredManifest};
 use knot_git::{Layout, Repo};
+use knot_record::manifest::{MANIFEST_RKEY, manifest_collection};
 use knot_types::{
-    AccountDid, ClonePath, Indexer, Indexers, OfferedKey, OwnerDid, RepoDid, RepoPolicy, RepoRkey,
-    ServiceDid, UnixSeconds, Visibility,
+    AccountDid, ContributionPolicy, Indexer, Indexers, OfferedKey, OwnerDid, RecordAddress,
+    RecordRkey, RepoDid, RepoPolicy, ServiceDid, UnixSeconds, Visibility,
 };
 use tokio::sync::watch;
 
@@ -41,9 +42,7 @@ use generation::Generations;
 use indexer_lists::IndexerLists;
 use intern::{Interner, RepoKey};
 use leases::ReadLeases;
-use projections::{
-    CollaboratorsProjection, GrantSetProjection, KeyProjection, RegistryProjection, Touched,
-};
+use projections::{CollaboratorsProjection, GrantSetProjection, KeyProjection};
 use readers::Readers;
 
 pub struct Answer<'a, S> {
@@ -95,14 +94,14 @@ impl<'a> CollaborationConsent<'a> {
 pub(crate) enum Changed {
     Members,
     Blocklist,
-    Registry,
+    Manifest,
     Collaborators,
 }
 
 pub(crate) fn changed(generations: &Generations, what: Changed) {
     // no catch-all because every new change should decide which generation it bumps
     match what {
-        Changed::Members | Changed::Blocklist | Changed::Registry | Changed::Collaborators => {
+        Changed::Members | Changed::Blocklist | Changed::Manifest | Changed::Collaborators => {
             generations.bump_grant()
         }
     }
@@ -113,7 +112,6 @@ pub struct IndexCoverage {
     pub members: Coverage,
     pub blocklist: Coverage,
     pub collaborators: Coverage,
-    pub registry: Coverage,
     pub keys: Coverage,
 }
 
@@ -404,8 +402,6 @@ pub struct Index {
     members: GrantSetProjection<MembersCob>,
     blocklist: GrantSetProjection<BlocklistCob>,
     collaborators: CollaboratorsProjection,
-    registry: RegistryProjection,
-    pending_spindles: scc::HashSet<RepoKey>,
     keys: KeyProjection,
     leases: ReadLeases,
     lease_ttl: LeaseTtl,
@@ -429,8 +425,6 @@ impl Index {
             members: GrantSetProjection::new(),
             blocklist: GrantSetProjection::new(),
             collaborators: CollaboratorsProjection::new(),
-            registry: RegistryProjection::new(),
-            pending_spindles: scc::HashSet::new(),
             keys: KeyProjection::new(config.key_budget),
             leases: ReadLeases::new(config.lease_ttl.get().max(config.lease_bounds.max.get())),
             lease_ttl: config.lease_ttl,
@@ -459,12 +453,18 @@ impl Index {
     pub fn rebuild(&self) -> Result<(), IndexError> {
         self.refresh_members()?;
         self.refresh_blocklist()?;
-        self.refresh_registry()?;
         Ok(())
     }
 
     pub fn warm_collaborators(&self) -> usize {
-        self.hosted_repos()
+        let repos = match self.hosted_repos() {
+            Ok(repos) => repos,
+            Err(error) => {
+                tracing::error!(%error, "collaborators unread");
+                return 1;
+            }
+        };
+        repos
             .iter()
             .filter(|repo| match self.ensure_collaborators(repo) {
                 Ok(()) => false,
@@ -532,41 +532,21 @@ impl Index {
         Ok(())
     }
 
-    pub fn refresh_registry(&self) -> Result<(), IndexError> {
-        self.registry_refresh()
-            .inspect_err(|_| self.registry.warm())
+    pub fn forget_repo(&self, repo: &RepoDid) {
+        if let Some(key) = self.interner.repo(repo) {
+            self.collaborators.drop_repo(key);
+            let ticket = self.indexer_lists.ticket();
+            self.indexer_lists.set(&self.interner, key, ticket, None);
+            self.leases.drop_repo(key);
+            self.readers.drop_repo(key);
+            self.unreadable.remove_sync(&key);
+        }
+        changed(&self.generations, Changed::Manifest);
     }
 
-    fn registry_refresh(&self) -> Result<(), IndexError> {
-        let meta = Repo::open(&self.meta_path)?;
-        let store = CobStore::new(&meta);
-        let turn = match Self::sole_cob::<RepoRegistryCob>(&store)? {
-            None => self.registry.reset(&self.interner),
-            Some(object) => self.registry.refresh(&self.interner, &store, object)?,
-        };
-        turn.evacuated.iter().for_each(|repo| {
-            if let Some(key) = self.interner.repo(repo) {
-                self.collaborators.drop_repo(key);
-                let ticket = self.indexer_lists.ticket();
-                self.indexer_lists.set(&self.interner, key, ticket, None);
-                self.leases.drop_repo(key);
-                self.readers.drop_repo(key);
-                self.unreadable.remove_sync(&key);
-                self.pending_spindles.remove_sync(&key);
-            }
-        });
-        match turn.touched {
-            Touched::Everything => {
-                let known = self.readers.known_repos();
-                let gone = known.into_iter().map(|key| self.interner.resolve_repo(key));
-                let private = self.registry.private_repos(&self.interner);
-                gone.chain(private)
-                    .for_each(|repo| self.sync_readers(&repo));
-            }
-            Touched::Repos(repos) => repos.iter().for_each(|repo| self.sync_readers(repo)),
-        }
-        changed(&self.generations, Changed::Registry);
-        Ok(())
+    pub fn refresh_manifest(&self, repo: &RepoDid) {
+        self.sync_readers(repo);
+        changed(&self.generations, Changed::Manifest);
     }
 
     pub fn ensure_collaborators(&self, repo: &RepoDid) -> Result<(), IndexError> {
@@ -742,18 +722,16 @@ impl Index {
     }
 
     pub fn indexer_lists_ready(&self) -> bool {
-        self.registry.coverage() != Coverage::Warming
-            && self
-                .hosted_repos()
-                .iter()
-                .all(|repo| match self.visibility_of(repo) {
-                    Resolved::Ready(Some(Visibility::Private)) => self
-                        .interner
-                        .repo(repo)
-                        .is_some_and(|key| self.indexer_lists.contains(key)),
-                    Resolved::Ready(_) => true,
-                    Resolved::Warming => false,
-                })
+        self.hosted_repos().is_ok_and(|hosted| {
+            hosted.iter().all(|repo| match self.visibility_of(repo) {
+                Resolved::Ready(Some(Visibility::Private)) => self
+                    .interner
+                    .repo(repo)
+                    .is_some_and(|key| self.indexer_lists.contains(key)),
+                Resolved::Ready(_) => true,
+                Resolved::Warming => false,
+            })
+        })
     }
 
     pub fn repos_listing(&self, did: &AccountDid) -> Vec<RepoDid> {
@@ -892,98 +870,100 @@ impl Index {
         )
     }
 
-    pub fn resolve_repo(&self, owner: &OwnerDid, rkey: &RepoRkey) -> Resolved<Option<RepoDid>> {
-        self.registry.resolve(&self.interner, owner, rkey)
+    pub fn manifest(&self, repo: &RepoDid) -> Resolved<Option<StoredManifest>> {
+        if !self
+            .layout
+            .guarded_path(repo)
+            .is_ok_and(|path| path.exists())
+        {
+            return Resolved::Ready(None);
+        }
+        match self.read_manifest(repo) {
+            Ok(manifest) => Resolved::Ready(manifest),
+            Err(error) => {
+                tracing::warn!(repo = repo.as_str(), %error, "the manifest wouldn't read");
+                Resolved::Warming
+            }
+        }
     }
 
-    pub fn resolve_clone_path(
-        &self,
-        owner: &OwnerDid,
-        path: &ClonePath,
-    ) -> Resolved<Option<RepoDid>> {
-        self.registry
-            .resolve_clone_path(&self.interner, owner, path)
-    }
-
-    pub fn was_deleted(&self, repo: &RepoDid) -> Resolved<bool> {
-        self.registry.was_deleted(&self.interner, repo)
+    fn read_manifest(&self, repo: &RepoDid) -> Result<Option<StoredManifest>, IndexError> {
+        let git = self.layout.open(repo)?;
+        let address = RecordAddress::new(
+            manifest_collection(),
+            RecordRkey::new(MANIFEST_RKEY).expect("Manifest rkey is a valid record key"),
+        );
+        knot_cob2::Store::open(git.git().clone())
+            .record_bytes_at_tip(&chain_address(&address))?
+            .map(|bytes| {
+                serde_ipld_dagcbor::from_slice(&bytes)
+                    .map_err(|error| IndexError::Chain(format!("{repo}'s manifest: {error}")))
+            })
+            .transpose()
     }
 
     pub fn owner_of(&self, repo: &RepoDid) -> Resolved<Option<OwnerDid>> {
-        self.registry.owner_of(&self.interner, repo)
-    }
-    pub fn is_fostered(&self, repo: &RepoDid) -> Resolved<bool> {
-        self.registry.fostered_of(&self.interner, repo)
+        self.manifest(repo)
+            .map(|manifest| manifest.map(|manifest| manifest.declaration.owner))
     }
 
-    pub fn rkey_of(&self, repo: &RepoDid) -> Resolved<Option<RepoRkey>> {
-        self.registry.rkey_of(&self.interner, repo)
+    pub fn contribution_policy(
+        &self,
+        repo: &RepoDid,
+        default: ContributionPolicy,
+    ) -> Resolved<Option<RepoPolicy>> {
+        self.manifest(repo).map(|manifest| {
+            manifest.map(|manifest| {
+                RepoPolicy::new(
+                    repo.clone(),
+                    manifest.contribution_policy.unwrap_or(default),
+                )
+            })
+        })
     }
 
-    pub fn contribution_policy(&self, repo: &RepoDid) -> Resolved<Option<RepoPolicy>> {
-        self.registry
-            .policy_of(&self.interner, repo)
-            .map(|policy| policy.map(|policy| RepoPolicy::new(repo.clone(), policy)))
-    }
-
-    pub fn ownership_of(&self, repo: &RepoDid) -> Resolved<Option<RepoRef>> {
-        self.registry.ownership(&self.interner, repo)
-    }
-
-    pub fn hosted_repos(&self) -> Vec<RepoDid> {
-        self.registry.hosted_repos(&self.interner)
-    }
-
-    pub fn native_repos(&self) -> Vec<RepoDid> {
-        self.registry.native_repos(&self.interner)
+    pub fn hosted_repos(&self) -> Result<Vec<RepoDid>, IndexError> {
+        self.layout.repos().map_err(IndexError::Listing)
     }
 
     pub fn visibility_of(&self, repo: &RepoDid) -> Resolved<Option<Visibility>> {
-        self.registry.visibility_of(&self.interner, repo)
+        self.manifest(repo)
+            .map(|manifest| manifest.map(|manifest| manifest.visibility))
     }
 
     pub fn public_repo(&self, repo: &RepoDid) -> Resolved<Option<PublicRepo>> {
-        self.registry.public_repo(&self.interner, repo)
+        self.visibility_of(repo).map(|visibility| {
+            (visibility == Some(Visibility::Public)).then(|| PublicRepo::new(repo.clone()))
+        })
     }
 
     pub fn public_repos(&self) -> Resolved<Vec<PublicRepo>> {
-        self.registry.public_repos(&self.interner)
+        self.repos_with(Visibility::Public)
+            .map(|repos| repos.into_iter().map(PublicRepo::new).collect())
+    }
+
+    fn repos_with(&self, wanted: Visibility) -> Resolved<Vec<RepoDid>> {
+        let hosted = match self.hosted_repos() {
+            Ok(hosted) => hosted,
+            Err(error) => {
+                tracing::error!(%error, "the hosted repos wouldn't list");
+                return Resolved::Warming;
+            }
+        };
+        let mut repos = Vec::new();
+        for repo in hosted {
+            match self.visibility_of(&repo) {
+                Resolved::Ready(Some(visibility)) if visibility == wanted => repos.push(repo),
+                Resolved::Ready(_) => {}
+                Resolved::Warming => return Resolved::Warming,
+            }
+        }
+        Resolved::Ready(repos)
     }
 
     pub fn spindle_of(&self, repo: &RepoDid) -> Resolved<Option<ServiceDid>> {
-        let key = self.interner.repo(repo);
-        if key.is_some_and(|key| self.pending_spindles.contains_sync(&key)) {
-            return Resolved::Warming;
-        }
-        self.registry.spindle_of(key)
-    }
-
-    /// skips the pending spindle gate, so the stored row shows while warming
-    pub fn registry_spindle_of(&self, repo: &RepoDid) -> Resolved<Option<ServiceDid>> {
-        self.registry.spindle_of(self.interner.repo(repo))
-    }
-
-    pub fn defer_boot_spindles(&self) {
-        for repo in self.hosted_repos() {
-            let _ = self
-                .pending_spindles
-                .insert_sync(self.interner.intern_repo(&repo));
-        }
-    }
-
-    pub fn pending_spindles(&self) -> Vec<RepoDid> {
-        let mut pending = Vec::new();
-        self.pending_spindles.iter_sync(|key| {
-            pending.push(self.interner.resolve_repo(*key));
-            true
-        });
-        pending
-    }
-
-    pub fn finish_spindle_backfill(&self, repo: &RepoDid) {
-        if let Some(key) = self.interner.repo(repo) {
-            self.pending_spindles.remove_sync(&key);
-        }
+        self.manifest(repo)
+            .map(|manifest| manifest.and_then(|manifest| manifest.spindle))
     }
 
     pub fn lease_bounds(&self) -> LeaseBounds {
@@ -1042,9 +1022,6 @@ impl Index {
     }
 
     pub fn covered_pairs(&self, now: UnixSeconds) -> Resolved<CoveredPairs> {
-        if self.registry.coverage() == Coverage::Warming {
-            return Resolved::Warming;
-        }
         let mut live = Vec::new();
         let mut unknown = Vec::new();
         for ((repo, indexer), renewed_at) in self.leases.held() {
@@ -1083,9 +1060,6 @@ impl Index {
     }
 
     pub fn private_repos_of(&self, account: &AccountDid) -> Resolved<Vec<RepoDid>> {
-        if self.registry.coverage() == Coverage::Warming {
-            return Resolved::Warming;
-        }
         // skip unreadable repos or one bad repo would stall every private listing
         let unloaded = self.readers.unknown_repos().into_iter();
         if unloaded
@@ -1135,33 +1109,31 @@ impl Index {
     }
 
     fn push_grants(&self) -> Resolved<Granted> {
-        match self.registry.coverage() {
-            Coverage::Warming => Resolved::Warming,
-            Coverage::Ready => {
-                let repos: Vec<RepoGrants> = self
-                    .hosted_repos()
-                    .iter()
-                    .map(|repo| self.grants_of(repo))
-                    .collect();
-                let hosted = HostedCoverage::over(
-                    repos
-                        .iter()
-                        .filter(|repo| matches!(repo, RepoGrants::Pending))
-                        .count(),
-                );
-                let grants = repos
-                    .into_iter()
-                    .filter_map(RepoGrants::into_accounts)
-                    .fold(Vec::new(), |mut grants, accounts| {
-                        grants.extend(accounts);
-                        grants
-                    });
-                Resolved::Ready(Granted {
-                    subjects: sorted(grants),
-                    hosted,
-                })
+        let hosted = match self.hosted_repos() {
+            Ok(hosted) => hosted,
+            Err(error) => {
+                tracing::error!(%error, "push grants unread");
+                return Resolved::Warming;
             }
-        }
+        };
+        let repos: Vec<RepoGrants> = hosted.iter().map(|repo| self.grants_of(repo)).collect();
+        let hosted = HostedCoverage::over(
+            repos
+                .iter()
+                .filter(|repo| matches!(repo, RepoGrants::Pending))
+                .count(),
+        );
+        let grants = repos
+            .into_iter()
+            .filter_map(RepoGrants::into_accounts)
+            .fold(Vec::new(), |mut grants, accounts| {
+                grants.extend(accounts);
+                grants
+            });
+        Resolved::Ready(Granted {
+            subjects: sorted(grants),
+            hosted,
+        })
     }
 
     fn grants_of(&self, repo: &RepoDid) -> RepoGrants {
@@ -1199,7 +1171,6 @@ impl Index {
             members: self.members.coverage(),
             blocklist: self.blocklist.coverage(),
             collaborators: self.collaborators.coverage(),
-            registry: self.registry.coverage(),
             keys: self.keys.coverage(self.grant_generation()),
         }
     }

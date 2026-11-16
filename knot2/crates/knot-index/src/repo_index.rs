@@ -236,6 +236,40 @@ impl RepoIndexes {
         Ok(index)
     }
 
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn seed_record(
+        &self,
+        repo: &RepoDid,
+        address: &RecordAddress,
+        body: &RecordBody,
+        signer: &knot_record::CommitSigner<'_>,
+    ) -> Result<(), IndexError> {
+        let did = knot_types::Did::new_owned(repo.as_str())
+            .map_err(|error| IndexError::Chain(error.to_string()))?;
+        let index = self.ensure(repo)?;
+        let mut index = lock(&index);
+        let RepoIndex { store, mst, .. } = &mut *index;
+        futures::executor::block_on(async {
+            let mut tx = store.begin(mst).await?;
+            let address = chain_address(address);
+            let at = tx.cid_after_this_write(&address)?;
+            tx.put_bytes(address, at, body.as_bytes())?;
+            tx.commit(
+                &did,
+                signer,
+                |_| knot_types::Tid::now_0(),
+                &knot_types::Datetime::now(),
+            )
+            .await?;
+            Ok(())
+        })
+    }
+
+    pub fn forget(&self, repo: &RepoDid) {
+        self.residency.forget(repo);
+    }
+
     pub fn save_all(&self) {
         self.residency.save_all();
         let meta = lock(&self.meta).clone();
@@ -307,6 +341,10 @@ impl Residency {
         }
     }
 
+    fn forget(&self, repo: &RepoDid) {
+        lock(&self.resident).remove(repo);
+    }
+
     fn save_all(&self) {
         let resident: Vec<(RepoDid, Arc<Mutex<RepoIndex>>, PathBuf)> = lock(&self.resident)
             .iter()
@@ -345,6 +383,17 @@ mod tests {
     struct Subject {
         uri: String,
         cid: String,
+    }
+
+    #[test]
+    fn a_forgotten_repo_is_no_longer_resident() {
+        let dir = tempfile::tempdir().unwrap();
+        let git = Repo::create(dir.path().join("repo.git")).unwrap();
+        let repo = RepoDid::new("did:plc:repo").unwrap();
+        let residency = Residency::default();
+        residency.ensure(&repo, &git).unwrap();
+        residency.forget(&repo);
+        assert!(residency.get(&repo).is_none());
     }
 
     #[test]

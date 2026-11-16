@@ -95,7 +95,7 @@ use knot_secrets::SealedStore;
 use knot_storage::{RepoKv, RepoKvKey, StorageError};
 use knot_types::{
     AccountDid, AdmissionPolicy, AppviewEndpoint, ClonePath, ContributionPolicy, Indexers,
-    KnotHostname, KnotId, KnotServiceUrl, Nsid, OwnerDid, OwnerRef, RepoDid, UnixSeconds,
+    KnotHostname, KnotId, KnotServiceUrl, Nsid, OwnerRef, RepoDid, UnixSeconds,
 };
 
 use base64::Engine;
@@ -266,9 +266,8 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
     ) -> Result<Viewer, XrpcError> {
         let proof = match spindle_reads(method) {
             true => match NamedSpindle::admit(&self.index, named, proof) {
-                Resolved::Ready(Ok(spindle)) => return Ok(Viewer::repo_spindle(spindle)),
-                Resolved::Ready(Err(proof)) => proof,
-                Resolved::Warming => return Err(reads::warming_for("spindle")),
+                Ok(spindle) => return Ok(Viewer::repo_spindle(spindle)),
+                Err(proof) => proof,
             },
             false => proof,
         };
@@ -447,14 +446,6 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         let method = Nsid::new_owned(PUSH_NSID).expect("Push NSID is always a valid NSID");
         let proof = self.verify_reusable(&token, &method, None).await?;
         self.refuse_indexer(proof, &method)
-    }
-
-    pub(crate) fn path_target(&self, owner: &OwnerDid, path: &ClonePath) -> GitTarget {
-        GitTarget::Path(
-            self.index
-                .resolve_clone_path(owner, path)
-                .ready_or_default(),
-        )
     }
 
     pub(crate) async fn git_reader(
@@ -1600,7 +1591,17 @@ pub(crate) async fn resolve_repo_named<H: HttpTransport, C: Clock>(
     let not_found = || XrpcError::not_found("Repository not found");
     let owner = OwnerRef::parse(owner.as_str()).ok_or_else(not_found)?;
     let path = ClonePath::parse(name.as_str()).ok_or_else(not_found)?;
-    let did = match state.atproto.try_find_declaration(&owner, &path).await {
+    let did = resolve_declared(state, &owner, &path).await?;
+    git_grant(knot_acl::read_grant(&state.index, did, viewer))
+}
+
+pub(crate) async fn resolve_declared<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    owner: &OwnerRef,
+    path: &ClonePath,
+) -> Result<RepoDid, XrpcError> {
+    let not_found = || XrpcError::not_found("Repository not found");
+    let did = match state.atproto.try_find_declaration(owner, path).await {
         Ok(Some(did)) => did,
         Ok(None) => return Err(not_found()),
         Err(error) => {
@@ -1609,22 +1610,10 @@ pub(crate) async fn resolve_repo_named<H: HttpTransport, C: Clock>(
             )));
         }
     };
-    git_grant(knot_acl::read_grant(&state.index, did, viewer))
-}
-
-async fn resolve_owner_segment<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
-    owner: &OwnerSegment,
-) -> Result<OwnerDid, XrpcError> {
-    let not_found = || XrpcError::not_found("Repository not found");
-    match OwnerRef::parse(owner.as_str()).ok_or_else(not_found)? {
-        OwnerRef::Did(did) => Ok(did),
-        OwnerRef::Handle(handle) => state
-            .atproto
-            .resolve_handle_to_did(&handle)
-            .await
-            .map(OwnerDid::from)
-            .map_err(|_| not_found()),
+    match state.index.owner_of(&did) {
+        Resolved::Ready(Some(_)) => Ok(did),
+        Resolved::Ready(None) => Err(not_found()),
+        Resolved::Warming => Err(crate::reads::warming()),
     }
 }
 

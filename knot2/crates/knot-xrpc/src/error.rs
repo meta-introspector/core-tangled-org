@@ -315,23 +315,6 @@ impl From<knot_secrets::SecretsError> for XrpcError {
     }
 }
 
-impl From<knot_cobs::RegistryError> for XrpcError {
-    fn from(error: knot_cobs::RegistryError) -> Self {
-        use knot_cobs::RegistryError;
-        match error {
-            RegistryError::AlreadyRegistered { .. }
-            | RegistryError::RepoMismatch { .. }
-            | RegistryError::RkeyTaken { .. }
-            | RegistryError::OwnerMoved { .. }
-            | RegistryError::RepoDeleted => Self::conflict(error.to_string()),
-            RegistryError::NotRegistered { .. } | RegistryError::NotHosted { .. } => {
-                Self::not_found(error.to_string())
-            }
-            RegistryError::Cob(cob) => cob.into(),
-        }
-    }
-}
-
 impl From<knot_atproto::AtprotoError> for XrpcError {
     fn from(error: knot_atproto::AtprotoError) -> Self {
         use knot_atproto::AtprotoError;
