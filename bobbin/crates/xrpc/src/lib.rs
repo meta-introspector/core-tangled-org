@@ -4008,7 +4008,9 @@ fn map_proxy_error(err: KnotProxyError) -> XrpcError {
         }
         KnotProxyError::Redirect(e) => XrpcError::UpstreamUnavailable(format!("redirect: {e}")),
         KnotProxyError::Transport(e) => XrpcError::UpstreamUnavailable(format!("transport: {e}")),
-        KnotProxyError::Upstream(s) => XrpcError::UpstreamUnavailable(format!("status {s}")),
+        KnotProxyError::Upstream { status, .. } => {
+            XrpcError::UpstreamUnavailable(format!("status {status}"))
+        }
     }
 }
 

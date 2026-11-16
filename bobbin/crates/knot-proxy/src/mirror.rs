@@ -10,6 +10,7 @@ use url::Url;
 
 use crate::breaker::FailureThreshold;
 use crate::host::{KnotHost, KnotHostError};
+use crate::metrics::{MIRROR, Outcome};
 use crate::{KnotHttpConfig, KnotProxy, KnotProxyConfig, KnotProxyError, ProxyResponse};
 
 const MIRROR_HTTP: KnotHttpConfig = KnotHttpConfig {
@@ -30,6 +31,7 @@ pub enum MirrorProxyError {
 pub struct MirrorProxy {
     proxy: KnotProxy,
     host: KnotHost,
+    clock: Arc<dyn Clock>,
 }
 
 impl MirrorProxy {
@@ -59,6 +61,7 @@ impl MirrorProxy {
         match beyond_origin(url) {
             Some(extra) => Err(MirrorProxyError::NotAnOrigin(extra)),
             None => Ok(Self {
+                clock: Arc::clone(&clock),
                 proxy: KnotProxy::new(
                     KnotProxyConfig {
                         allow_private_hosts: true,
@@ -85,7 +88,42 @@ impl MirrorProxy {
         query: &[(&str, &str)],
         headers: HeaderMap,
     ) -> Result<ProxyResponse, KnotProxyError> {
-        self.proxy.forward(&self.host, nsid, query, headers).await
+        let call = MIRROR.start(nsid.as_str(), &*self.clock);
+        let result = self.proxy.forward(&self.host, nsid, query, headers).await;
+        let outcome = Outcome::of(&result);
+        if let Err(err) = &result {
+            self.log_failure(nsid, outcome, err);
+        }
+        call.finish(outcome);
+        result
+    }
+
+    fn log_failure(&self, nsid: &Nsid<DefaultStr>, outcome: Outcome, err: &KnotProxyError) {
+        let host = self.host.url().authority();
+        let (status, cf_ray) = match err {
+            KnotProxyError::Upstream { status, cf_ray } => {
+                (Some(status.as_u16()), cf_ray.as_deref())
+            }
+            _ => (None, None),
+        };
+        match err {
+            KnotProxyError::CircuitOpen => {
+                tracing::debug!(
+                    host,
+                    nsid = nsid.as_str(),
+                    "mirror call refused by open breaker"
+                );
+            }
+            _ => tracing::warn!(
+                host,
+                nsid = nsid.as_str(),
+                outcome = outcome.label(),
+                status,
+                cf_ray,
+                error = %err,
+                "mirror call failed",
+            ),
+        }
     }
 }
 

@@ -37,6 +37,7 @@ enum BreakerState {
 pub struct CircuitOpen;
 
 pub struct Breaker {
+    host: Box<str>,
     state: Mutex<BreakerState>,
     threshold: FailureThreshold,
     cooldown: Duration,
@@ -46,6 +47,7 @@ pub struct Breaker {
 impl std::fmt::Debug for Breaker {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Breaker")
+            .field("host", &self.host)
             .field("state", &self.state)
             .field("threshold", &self.threshold)
             .field("cooldown", &self.cooldown)
@@ -54,8 +56,14 @@ impl std::fmt::Debug for Breaker {
 }
 
 impl Breaker {
-    pub fn new(threshold: FailureThreshold, cooldown: Duration, clock: Arc<dyn Clock>) -> Self {
+    pub fn new(
+        host: &str,
+        threshold: FailureThreshold,
+        cooldown: Duration,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
         Self {
+            host: host.into(),
             state: Mutex::new(BreakerState::Closed { failures: 0 }),
             threshold,
             cooldown,
@@ -69,6 +77,7 @@ impl Breaker {
         match *state {
             BreakerState::Closed { .. } => Ok(BreakerPermit::new(Arc::clone(self), false)),
             BreakerState::Open { until } if now >= until => {
+                tracing::info!(host = &*self.host, "breaker admitting a trial call");
                 *state = BreakerState::HalfOpen;
                 Ok(BreakerPermit::new(Arc::clone(self), true))
             }
@@ -80,7 +89,7 @@ impl Breaker {
     fn settle(&self, trial: bool, outcome: Outcome) {
         let now = self.clock.now_instant();
         let mut state = self.state.lock().expect("breaker mutex poisoned");
-        *state = match (*state, trial, outcome) {
+        let next = match (*state, trial, outcome) {
             (BreakerState::HalfOpen, true, Outcome::Success) => {
                 BreakerState::Closed { failures: 0 }
             }
@@ -103,6 +112,27 @@ impl Breaker {
             }
             (unchanged, _, _) => unchanged,
         };
+        self.announce(&state, &next, outcome);
+        *state = next;
+    }
+
+    fn announce(&self, from: &BreakerState, to: &BreakerState, outcome: Outcome) {
+        let host = &*self.host;
+        match (from, to, outcome) {
+            (BreakerState::Closed { .. }, BreakerState::Open { .. }, _) => {
+                tracing::warn!(host, cooldown = ?self.cooldown, "breaker opened");
+            }
+            (BreakerState::HalfOpen, BreakerState::Open { .. }, Outcome::Abandoned) => {
+                tracing::debug!(host, "breaker trial abandoned");
+            }
+            (BreakerState::HalfOpen, BreakerState::Open { .. }, _) => {
+                tracing::warn!(host, cooldown = ?self.cooldown, "breaker trial failed, staying open");
+            }
+            (BreakerState::HalfOpen, BreakerState::Closed { .. }, _) => {
+                tracing::info!(host, "breaker closed");
+            }
+            _ => {}
+        }
     }
 }
 
@@ -198,6 +228,7 @@ mod tests {
             elapsed_millis: AtomicU64::new(0),
         });
         let breaker = Arc::new(Breaker::new(
+            "knot.test",
             FailureThreshold::new(threshold).unwrap(),
             COOLDOWN,
             clock.clone(),

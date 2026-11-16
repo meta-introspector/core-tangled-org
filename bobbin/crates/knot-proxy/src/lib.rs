@@ -9,7 +9,7 @@ use bobbin_runtime::{
 };
 use bytes::Bytes;
 use futures::{Stream, StreamExt};
-use http::{HeaderMap, StatusCode};
+use http::{HeaderMap, HeaderName, StatusCode};
 use jacquard_common::BosStr;
 use jacquard_common::types::nsid::Nsid;
 use reqwest::{Client, redirect::Policy};
@@ -20,6 +20,7 @@ use url::Url;
 mod breaker;
 mod dns;
 mod host;
+mod metrics;
 mod mirror;
 mod origins;
 
@@ -32,6 +33,7 @@ pub use origins::{FillConfig, TicketAuthors};
 const USER_AGENT: &str = concat!("bobbin/", env!("CARGO_PKG_VERSION"));
 const HTTPS_SCHEME: &str = "https";
 const DISCARD_BUDGET_BYTES: usize = 64 * 1024;
+const CF_RAY: HeaderName = HeaderName::from_static("cf-ray");
 
 #[derive(Clone, Debug)]
 pub struct KnotProxyConfig {
@@ -86,8 +88,11 @@ pub enum KnotProxyError {
     Redirect(String),
     #[error("transport: {0}")]
     Transport(String),
-    #[error("upstream returned status {0}")]
-    Upstream(StatusCode),
+    #[error("upstream returned status {status}")]
+    Upstream {
+        status: StatusCode,
+        cf_ray: Option<String>,
+    },
 }
 
 pub struct KnotProxy {
@@ -194,6 +199,7 @@ impl KnotProxy {
             entry
                 .or_insert_with(|| {
                     Arc::new(Breaker::new(
+                        host.url().authority(),
                         self.threshold,
                         self.cooldown,
                         self.clock.clone(),
@@ -307,9 +313,15 @@ fn classify(
 ) -> Result<ProxyResponse, KnotProxyError> {
     match outcome {
         Ok(head) if is_upstream_failure(head.status) => {
-            let status = head.status;
             permit.record_failure();
-            Err(KnotProxyError::Upstream(status))
+            Err(KnotProxyError::Upstream {
+                status: head.status,
+                cf_ray: head
+                    .headers
+                    .get(CF_RAY)
+                    .and_then(|v| v.to_str().ok())
+                    .map(str::to_owned),
+            })
         }
         Ok(head) => Ok(ProxyResponse {
             status: head.status,
@@ -444,11 +456,11 @@ mod tests {
         let r1 = proxy
             .forward(&host, &nsid("sh.tangled.repo.blob"), &[], HeaderMap::new())
             .await;
-        assert!(matches!(r1, Err(KnotProxyError::Upstream(_))));
+        assert!(matches!(r1, Err(KnotProxyError::Upstream { .. })));
         let r2 = proxy
             .forward(&host, &nsid("sh.tangled.repo.blob"), &[], HeaderMap::new())
             .await;
-        assert!(matches!(r2, Err(KnotProxyError::Upstream(_))));
+        assert!(matches!(r2, Err(KnotProxyError::Upstream { .. })));
         let r3 = proxy
             .forward(&host, &nsid("sh.tangled.repo.blob"), &[], HeaderMap::new())
             .await;
@@ -714,7 +726,7 @@ mod tests {
             .await
             .expect_err("302 must surface as upstream failure");
         assert!(
-            matches!(err, KnotProxyError::Upstream(s) if s.as_u16() == 302),
+            matches!(err, KnotProxyError::Upstream { status, .. } if status.as_u16() == 302),
             "got {err:?}",
         );
         let received = secondary.received_requests().await.unwrap();
