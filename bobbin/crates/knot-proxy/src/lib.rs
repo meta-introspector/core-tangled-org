@@ -102,6 +102,7 @@ pub struct KnotProxy {
     cooldown: Duration,
     allow_private_hosts: bool,
     require_https: bool,
+    gateway_timeout_fails: bool,
     clock: Arc<dyn Clock>,
 }
 
@@ -144,8 +145,16 @@ impl KnotProxy {
             cooldown: config.cooldown,
             allow_private_hosts: config.allow_private_hosts,
             require_https: config.require_https,
+            gateway_timeout_fails: true,
             clock,
         }
+    }
+
+    /// for an upstream that answers 504 itself when one request runs out of time, which says
+    /// nothing about whether the next request will work
+    pub fn answering_gateway_timeouts(mut self) -> Self {
+        self.gateway_timeout_fails = false;
+        self
     }
 
     pub fn allows_private_hosts(&self) -> bool {
@@ -170,7 +179,7 @@ impl KnotProxy {
             .map_err(|_: CircuitOpen| KnotProxyError::CircuitOpen)?;
         let url = build_xrpc_url(host, nsid, query);
         let outcome = self.http.execute(HttpRequest { url, headers }).await;
-        classify(outcome, permit)
+        classify(outcome, permit, self.gateway_timeout_fails)
     }
 
     fn guard_host(&self, host: &KnotHost) -> Result<(), KnotProxyError> {
@@ -310,9 +319,10 @@ fn build_xrpc_url<S: BosStr + AsRef<str>>(
 fn classify(
     outcome: Result<HttpResponseHead, NetworkError>,
     permit: BreakerPermit,
+    gateway_timeout_fails: bool,
 ) -> Result<ProxyResponse, KnotProxyError> {
     match outcome {
-        Ok(head) if is_upstream_failure(head.status) => {
+        Ok(head) if is_upstream_failure(head.status, gateway_timeout_fails) => {
             permit.record_failure();
             Err(KnotProxyError::Upstream {
                 status: head.status,
@@ -336,8 +346,9 @@ fn classify(
     }
 }
 
-fn is_upstream_failure(status: StatusCode) -> bool {
-    status.is_server_error() || is_unfollowable_redirect(status)
+fn is_upstream_failure(status: StatusCode, gateway_timeout_fails: bool) -> bool {
+    let answered = status == StatusCode::GATEWAY_TIMEOUT && !gateway_timeout_fails;
+    (status.is_server_error() && !answered) || is_unfollowable_redirect(status)
 }
 
 fn is_unfollowable_redirect(status: StatusCode) -> bool {
@@ -465,6 +476,41 @@ mod tests {
             .forward(&host, &nsid("sh.tangled.repo.blob"), &[], HeaderMap::new())
             .await;
         assert!(matches!(r3, Err(KnotProxyError::CircuitOpen)));
+    }
+
+    #[tokio::test]
+    async fn gateway_timeouts_open_breaker_unless_the_upstream_answers_them_itself() {
+        let server = server().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(504).set_body_string("DiffTimeout"))
+            .mount(&server)
+            .await;
+        let host = host_of(&server);
+        let blob = nsid("sh.tangled.repo.blob");
+
+        let strict = proxy_for_test();
+        for _ in 0..2 {
+            let err = strict
+                .forward(&host, &blob, &[], HeaderMap::new())
+                .await
+                .expect_err("504 fails by default");
+            assert!(matches!(err, KnotProxyError::Upstream { .. }));
+        }
+        assert!(matches!(
+            strict.forward(&host, &blob, &[], HeaderMap::new()).await,
+            Err(KnotProxyError::CircuitOpen),
+        ));
+
+        let lenient = proxy_for_test().answering_gateway_timeouts();
+        for _ in 0..3 {
+            let resp = lenient
+                .forward(&host, &blob, &[], HeaderMap::new())
+                .await
+                .expect("the 504 is an answer");
+            assert_eq!(resp.status(), 504);
+            let body = drain(resp.into_body_stream()).await.unwrap();
+            assert_eq!(&body[..], b"DiffTimeout");
+        }
     }
 
     #[tokio::test]
