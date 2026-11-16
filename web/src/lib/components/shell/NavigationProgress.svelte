@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { navigating } from "$app/state";
 
-	const DELAY_MS = 150;
+	const DELAY_MS = 250;
 
 	let visible = $state(false);
 
