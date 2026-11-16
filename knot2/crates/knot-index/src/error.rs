@@ -10,6 +10,8 @@ pub enum IndexError {
     Chain(String),
     #[error(transparent)]
     Git(#[from] GitError),
+    #[error("the repo directories wouldn't list: {0}")]
+    Listing(std::io::Error),
     #[error("expected at most one {type_name} object, found {count}")]
     Ambiguous { type_name: TypeName, count: usize },
     #[error("change {change} in {type_name} projection does not decode: {reason}")]

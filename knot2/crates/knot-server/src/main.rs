@@ -52,29 +52,37 @@ struct IndexRepos(Arc<Index>);
 
 impl knot_maintenance::RepoSource for IndexRepos {
     fn repos(&self) -> Vec<knot_types::RepoDid> {
-        self.0.hosted_repos()
+        self.ready_repos().unwrap_or_default()
     }
 
     fn ready_repos(&self) -> Option<Vec<knot_types::RepoDid>> {
-        match self.0.coverage().registry {
-            knot_index::Coverage::Ready => Some(self.0.hosted_repos()),
-            knot_index::Coverage::Warming => None,
-        }
+        self.0
+            .hosted_repos()
+            .inspect_err(|error| tracing::error!(%error, "maintenance skips this pass"))
+            .ok()
     }
 }
 
-struct AtprotoHandleResolver<H, C> {
+struct AtprotoDeclarationResolver<H, C> {
     atproto: Arc<Atproto<H, C>>,
 }
 
-impl<H: HttpTransport, C: Clock> knot_pack::HandleResolver for AtprotoHandleResolver<H, C> {
+impl<H: HttpTransport, C: Clock> knot_pack::DeclarationResolver
+    for AtprotoDeclarationResolver<H, C>
+{
     fn resolve(
         &self,
-        handle: knot_types::Handle,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Option<knot_types::AccountDid>> + Send + '_>,
-    > {
-        Box::pin(async move { self.atproto.resolve_handle_to_did(&handle).await.ok() })
+        owner: knot_types::OwnerRef,
+        path: knot_types::ClonePath,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<knot_types::RepoDid>> + Send + '_>>
+    {
+        Box::pin(async move {
+            self.atproto
+                .try_find_declaration(&owner, &path)
+                .await
+                .ok()
+                .flatten()
+        })
     }
 }
 
@@ -507,8 +515,13 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             .context("xrpc.events_replay_bytes must be greater than zero")?,
     );
     let firehose_floor = knot_git::Repo::open(&meta_path)
-        .map(|meta| knot_xrpc::firehose_floor(&meta, &layout, &index.hosted_repos()))
-        .context("open the meta repo to seed the firehose seq floor")?;
+        .context("open the meta repo to seed the firehose seq floor")
+        .and_then(|meta| {
+            let hosted = index
+                .hosted_repos()
+                .context("list repos for the firehose seq floor")?;
+            Ok(knot_xrpc::firehose_floor(&meta, &layout, &hosted))
+        })?;
     let firehose = Arc::new(
         knot_events::EventLog::new(SystemClock, replay_bounds)
             .with_frame_log(&meta_path.join("firehose"))
@@ -703,22 +716,24 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     let resolver: Arc<dyn knot_pack::RepoResolver> = {
         let index = Arc::clone(&index);
         Arc::new(move |target: &knot_pack::RepoTarget| match target {
-            knot_pack::RepoTarget::Did(did) => {
-                knot_pack::RepoLookup::from_resolved(index.owner_of(did), |_| did.clone())
-            }
-            knot_pack::RepoTarget::OwnerPath(owner, path) => knot_pack::RepoLookup::from_resolved(
-                index.resolve_clone_path(owner, path),
-                |found| found,
-            ),
+            knot_pack::RepoTarget::Did(did) => match index.owner_of(did) {
+                Ok(Some(_)) => knot_pack::RepoLookup::Hosted(did.clone()),
+                Ok(None) => knot_pack::RepoLookup::Unhosted,
+                Err(error) => {
+                    tracing::warn!(repo = %did, %error, "the repo's manifest wouldn't read");
+                    knot_pack::RepoLookup::Unavailable
+                }
+            },
         })
     };
     let receive_advertiser = knot_xrpc::receive_advertiser(Arc::clone(&xrpc_state));
-    let handle_resolver: Arc<dyn knot_pack::HandleResolver> = Arc::new(AtprotoHandleResolver {
-        atproto: Arc::clone(&atproto),
-    });
+    let declaration_resolver: Arc<dyn knot_pack::DeclarationResolver> =
+        Arc::new(AtprotoDeclarationResolver {
+            atproto: Arc::clone(&atproto),
+        });
     let (write_routes, early_data_safe) = knot_pack::edge_routes(knot_pack::EdgeConfig {
         receive: Some(receive_advertiser),
-        handle_resolver: Some(handle_resolver),
+        declaration_resolver: Some(declaration_resolver),
         pack_slots: slots.pack.clone(),
         cache: pack_cache_config,
         catalog: Arc::clone(&catalog),
@@ -861,11 +876,6 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         Arc::clone(&xrpc_state),
         shutdown.clone(),
         sweep_width,
-    ));
-    tokio::spawn(knot_xrpc::foster::run_retire_gc(
-        Arc::clone(&xrpc_state),
-        shutdown.clone(),
-        liar_hydrant,
     ));
     tokio::spawn(request_crawls(
         edge_bind,
@@ -1202,9 +1212,14 @@ async fn shutdown_signal() {
 
 /// Pre-1.20 ref upgrades in every hosted repo; a repo that fails keeps its refs.
 fn legacy_repo_refs<H: HttpTransport, C: Clock>(state: &XrpcState<H, C>) -> usize {
-    state
-        .index
-        .hosted_repos()
+    let repos = match state.index.hosted_repos() {
+        Ok(repos) => repos,
+        Err(error) => {
+            tracing::error!(%error, "the legacy ref sweep left every repo alone");
+            return 0;
+        }
+    };
+    repos
         .into_iter()
         .map(|repo| {
             let swept = state

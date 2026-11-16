@@ -823,10 +823,9 @@ pub(crate) fn resolve_repo_did<H: HttpTransport, C: Clock>(
     let raw = segment.as_str();
     let trimmed = raw.strip_suffix(".git").unwrap_or(raw);
     let did = RepoDid::new(trimmed).map_err(|_| XrpcError::not_found("Repository not found"))?;
-    match state.index.owner_of(&did) {
-        Resolved::Ready(Some(_)) => Ok(did),
-        Resolved::Ready(None) => Err(XrpcError::not_found("Repository not found")),
-        Resolved::Warming => Err(crate::reads::warming()),
+    match state.index.owner_of(&did)? {
+        Some(_) => Ok(did),
+        None => Err(XrpcError::not_found("Repository not found")),
     }
 }
 
@@ -838,7 +837,17 @@ pub(crate) async fn resolve_repo_named<H: HttpTransport, C: Clock>(
     let not_found = || XrpcError::not_found("Repository not found");
     let owner = OwnerRef::parse(owner.as_str()).ok_or_else(not_found)?;
     let path = ClonePath::parse(name.as_str()).ok_or_else(not_found)?;
-    let did = match state.atproto.try_find_declaration(&owner, &path).await {
+    resolve_declared(state, &owner, &path).await
+}
+
+/// The hosted repo `owner`'s declaration at `path` names.
+pub(crate) async fn resolve_declared<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    owner: &OwnerRef,
+    path: &ClonePath,
+) -> Result<RepoDid, XrpcError> {
+    let not_found = || XrpcError::not_found("Repository not found");
+    let did = match state.atproto.try_find_declaration(owner, path).await {
         Ok(Some(did)) => did,
         Ok(None) => return Err(not_found()),
         Err(error) => {
@@ -847,10 +856,9 @@ pub(crate) async fn resolve_repo_named<H: HttpTransport, C: Clock>(
             )));
         }
     };
-    match state.index.owner_of(&did) {
-        Resolved::Ready(Some(_)) => Ok(did),
-        Resolved::Ready(None) => Err(not_found()),
-        Resolved::Warming => Err(crate::reads::warming()),
+    match state.index.owner_of(&did)? {
+        Some(_) => Ok(did),
+        None => Err(not_found()),
     }
 }
 

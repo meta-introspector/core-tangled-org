@@ -1,4 +1,3 @@
-use std::path::Path;
 use std::sync::Arc;
 
 use axum::Router;
@@ -10,19 +9,14 @@ use axum::routing::post;
 use http::{HeaderMap, HeaderValue};
 use serde::{Deserialize, Serialize};
 
-use knot_cob::{CobHome, CobStore};
-use knot_cobs::{Registry, RepoRef, RepoRegistryCob, deregister_repo};
-use knot_git::Repo;
-use knot_index::Resolved;
 use knot_runtime::{Clock, HttpLimits, HttpRequest, HttpTransport, ReqwestHttp};
-use knot_storage::{RepoKv as _, RepoKvKey};
-use knot_types::{CobId, Nsid, RepoDid, ServiceDid};
+use knot_types::{Nsid, RepoDid, ServiceDid};
 use url::Url;
 
 use crate::XrpcState;
+use crate::enforce_pre_auth_limit;
 use crate::error::XrpcError;
 use crate::query::ValidatedQuery;
-use crate::{enforce_pre_auth_limit, run_blocking};
 
 pub const SEED_ROUTE: &str = "/xrpc/org.tangled.temp.server.seedRepo";
 pub const UPLOAD_BLOB_ROUTE: &str = "/xrpc/org.tangled.temp.server.uploadBlob";
@@ -33,7 +27,6 @@ const SEEDING_OFF: &str = "fostering is off while this knot moves to its new rec
 
 const LIAR_UNMARK_ROUTE: &str = "/xrpc/org.tangled.foster.adminUnmarkLiarAccount";
 const LIAR_UNMARK_LXM: &str = "org.tangled.foster.adminUnmarkLiarAccount";
-const LIAR_UNMARK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[derive(Clone, Debug)]
 pub struct LiarHydrant {
@@ -154,37 +147,14 @@ async fn upload_blob<H: HttpTransport, C: Clock>(
 ) -> Result<Response, XrpcError> {
     let state = &foster.state;
     state.legacy_admin_authorize(&headers)?;
-    match state.index.rkey_of(&params.repo_did) {
-        Resolved::Ready(Some(_)) => {}
-        Resolved::Ready(None) => {
-            return Err(XrpcError::not_found("No such repository on this knot"));
-        }
-        Resolved::Warming => return Err(warming()),
+    if state.index.owner_of(&params.repo_did)?.is_none() {
+        return Err(XrpcError::not_found("No such repository on this knot"));
     }
     crate::blobs::store_upload(state, params.repo_did, &headers, body).await
 }
 
 async fn ack_handover() -> Result<Response, XrpcError> {
     Err(XrpcError::unsupported(SEEDING_OFF))
-}
-
-fn with_registry<T>(
-    meta_path: &Path,
-    f: impl FnOnce(&CobStore, CobId, &Registry) -> Result<T, XrpcError>,
-) -> Result<Option<T>, XrpcError> {
-    let meta = Repo::open(meta_path)?;
-    let store = CobStore::new(&meta);
-    let Some(object) = crate::repos::registry_object(&store)? else {
-        return Ok(None);
-    };
-    let (registry, _) = store.materialize::<RepoRegistryCob>(object)?;
-    f(&store, object, &registry).map(Some)
-}
-
-fn warming() -> XrpcError {
-    XrpcError::warming(
-        "registry projection is still getting warmed by lewis' comforting hands, please retry shortly",
-    )
 }
 
 async fn remint_shadow<H: HttpTransport, C: Clock>(
@@ -195,104 +165,8 @@ async fn remint_shadow<H: HttpTransport, C: Clock>(
     Err(XrpcError::unsupported(SEEDING_OFF))
 }
 
-pub async fn run_retire_gc<H: HttpTransport, C: Clock>(
-    state: Arc<XrpcState<H, C>>,
-    shutdown: tokio_util::sync::CancellationToken,
-    liar: Option<LiarHydrant>,
-) {
-    let mut tick = tokio::time::interval(std::time::Duration::from_secs(5));
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    let _first = tick.tick().await;
-    loop {
-        tokio::select! {
-            () = shutdown.cancelled() => return,
-            _ = tick.tick() => gc_tick(&state, &liar).await,
-        }
-    }
-}
-
-pub async fn gc_tick<H: HttpTransport, C: Clock>(
-    state: &Arc<XrpcState<H, C>>,
-    liar: &Option<LiarHydrant>,
-) {
-    let now = state.now();
-    const RETIRE_GRACE_SECS: u64 = 3_600;
-    let meta_path = state.meta_path.clone();
-    let candidates = run_blocking(move || {
-        with_registry(&meta_path, |_, _, registry| {
-            Ok(registry
-                .records()
-                .filter_map(|(repo, record)| {
-                    record.retired_at.and_then(|at| {
-                        u64::try_from(now.get().saturating_sub(at.get()))
-                            .is_ok_and(|age| age >= RETIRE_GRACE_SECS)
-                            .then(|| repo.clone())
-                    })
-                })
-                .collect::<Vec<_>>())
-        })
-    })
-    .await
-    .unwrap_or_else(|error: XrpcError| {
-        tracing::error!(%error, "retire GC couldn't read the registry");
-        None
-    })
-    .unwrap_or_default();
-    for repo in candidates {
-        if let Some(liar) = liar
-            && !liar_released(state, liar, &repo).await
-        {
-            continue;
-        }
-        if let Err(error) = gc_repo(state, &repo).await {
-            tracing::error!(repo = %repo, %error, "retire GC couldn't remove the shadow");
-        }
-    }
-}
-
-async fn liar_released<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
-    liar: &LiarHydrant,
-    repo: &RepoDid,
-) -> bool {
-    if state
-        .repo_kv(repo)
-        .is_ok_and(|kv| crate::has(&kv, RepoKvKey::HandoverUnmarked))
-    {
-        return true;
-    }
-    match tokio::time::timeout(LIAR_UNMARK_TIMEOUT, release_liar(state, liar, repo)).await {
-        Ok(Ok(())) => {
-            if let Ok(kv) = state.repo_kv(repo)
-                && let Err(error) = kv.put(RepoKvKey::HandoverUnmarked, b"")
-            {
-                tracing::warn!(
-                    repo = %repo,
-                    %error,
-                    "the liar release marker wouldn't write, so the next sweep asks the liar hydrant again"
-                );
-            }
-            true
-        }
-        Ok(Err(error)) => {
-            tracing::warn!(
-                repo = %repo,
-                %error,
-                "the liar hydrant refused the unmark, so this shadow outlives its grace window"
-            );
-            false
-        }
-        Err(_) => {
-            tracing::warn!(
-                repo = %repo,
-                "the liar hydrant unmark timed out, so this shadow outlives its grace window"
-            );
-            false
-        }
-    }
-}
-
-async fn release_liar<H: HttpTransport, C: Clock>(
+/// Asks the liar hydrant to stop resolving `repo` to this knot.
+pub async fn release_liar<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     liar: &LiarHydrant,
     repo: &RepoDid,
@@ -326,51 +200,4 @@ async fn release_liar<H: HttpTransport, C: Clock>(
         .is_success()
         .then_some(())
         .ok_or_else(|| format!("the liar hydrant returned {}", response.status))
-}
-
-async fn gc_repo<H: HttpTransport, C: Clock>(
-    state: &Arc<XrpcState<H, C>>,
-    repo: &RepoDid,
-) -> Result<(), XrpcError> {
-    let signer = state.secrets.signer(&state.knot_did)?;
-    let layout = state.layout.clone();
-    let index = Arc::clone(&state.index);
-    let cob_locks = Arc::clone(&state.cob_locks);
-    let meta_path = state.meta_path.clone();
-    let lfs_store = Arc::clone(&state.lfs.handle.store);
-    let deleted = repo.clone();
-    let home = CobHome::from(&state.knot_did);
-    let now = state.now();
-    run_blocking(move || {
-        let _repo_guard = cob_locks.repo(&deleted);
-        let _meta_guard = cob_locks.meta();
-        with_registry(&meta_path, |store, object, registry| {
-            let record = registry
-                .record_of(&deleted)
-                .ok_or_else(|| XrpcError::not_found("the repo isn't registered on this knot"))?;
-            let target = RepoRef {
-                owner: record.owner.clone(),
-                rkey: record.rkey.clone(),
-            };
-            layout
-                .remove(&deleted)
-                .map_err(|error| XrpcError::internal(format!("repo {deleted} couldn't be removed from disk, so it stays registered for the next sweep: {error}")))?;
-            deregister_repo(store, &home, object, target, deleted.clone(), &signer, now)?;
-            index.refresh_registry().map_err(|error| {
-                XrpcError::internal(format!(
-                    "repo {deleted} was deregistered but registry projection refresh failed: {error}"
-                ))
-            })?;
-            if let Err(error) = lfs_store.remove_repo(&deleted) {
-                tracing::warn!(
-                    repo = %deleted,
-                    %error,
-                    "lfs prefix removal on retire GC failed, orphan sweep will reclaim"
-                );
-            }
-            Ok(())
-        })?
-        .ok_or_else(|| XrpcError::not_found("no git repos registered on this knot"))
-    })
-    .await
 }

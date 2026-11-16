@@ -5,7 +5,6 @@ use axum::response::Response;
 use knot_acl::{KnotAcl, can_manage_collaborators};
 use knot_cob::{CobHome, CobStore};
 use knot_cobs::{CollaboratorsChange, CollaboratorsCob, Grant, Removal};
-use knot_index::Resolved;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{AccountDid, RepoDid, UnixSeconds};
 
@@ -17,13 +16,10 @@ fn registered_owner<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     repo: &RepoDid,
 ) -> Result<knot_types::OwnerDid, XrpcError> {
-    match state.index.owner_of(repo) {
-        Resolved::Ready(Some(owner)) => Ok(owner),
-        Resolved::Ready(None) => Err(XrpcError::not_found(
-            "repository isn't registered on this knot",
-        )),
-        Resolved::Warming => Err(crate::reads::warming()),
-    }
+    state
+        .index
+        .owner_of(repo)?
+        .ok_or_else(|| XrpcError::not_found("repository isn't registered on this knot"))
 }
 
 fn require_owner<H: HttpTransport, C: Clock>(
@@ -108,8 +104,8 @@ fn owner_unmoved(
     repo: &RepoDid,
     owner: &knot_types::OwnerDid,
 ) -> Result<(), XrpcError> {
-    match index.owner_of(repo) {
-        Resolved::Ready(Some(current)) if current == *owner => Ok(()),
+    match index.owner_of(repo)? {
+        Some(current) if current == *owner => Ok(()),
         _ => Err(XrpcError::conflict(
             "repository is no longer registered to owner who authorized this request",
         )),

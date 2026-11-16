@@ -34,7 +34,8 @@ pub async fn run(config: &knot_config::Validated, command: MigrateCommand) -> an
     let index = Index::new(meta_path.clone(), layout.clone());
     index.rebuild().context("rebuild index from meta-repo")?;
     let mut targets: Vec<Target> = index
-        .native_repos()
+        .hosted_repos()
+        .context("list hosted repos")?
         .into_iter()
         .filter_map(|did| {
             let git_dir = layout.repo_path(&did).ok()?;

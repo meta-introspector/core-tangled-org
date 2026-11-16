@@ -46,7 +46,7 @@ use std::time::Duration;
 
 use knot_atproto::Atproto;
 use knot_git::{Layout, RefUpdate, Repo};
-use knot_index::{Index, Resolved};
+use knot_index::Index;
 use knot_maintenance::{MaintenanceHandle, PushBytes};
 use knot_messages::{Catalog, PushAckKey, count_refs};
 use knot_pack::{
@@ -57,7 +57,7 @@ use knot_postreceive::{Actor, OwnerLabel, PullLink, post_receive};
 use knot_resource::ResolveSlots;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{
-    AccountDid, AppviewEndpoint, Handle, KnotHostname, OwnerDid, PushOptions, RepoDid,
+    AccountDid, AppviewEndpoint, Handle, KnotHostname, OwnerDid, PushOptions, RepoDid, RepoRkey,
 };
 use tokio::sync::oneshot;
 
@@ -259,14 +259,9 @@ async fn resolve_pull_link<H: HttpTransport, C: Clock>(
     appview: &AppviewEndpoint,
     repo_did: &RepoDid,
 ) -> Option<PullLink> {
-    let owner = match index.owner_of(repo_did) {
-        Resolved::Ready(Some(owner)) => owner,
-        _ => return None,
-    };
-    let rkey = match index.rkey_of(repo_did) {
-        Resolved::Ready(Some(rkey)) => rkey,
-        _ => return None,
-    };
+    let declaration = index.manifest(repo_did).ok()??.declaration;
+    let owner = declaration.owner;
+    let rkey = RepoRkey::from_repo_name(&declaration.name).ok()?;
     Some(PullLink {
         appview: appview.clone(),
         owner: resolve_owner_label(atproto, resolve_slots, &owner).await,

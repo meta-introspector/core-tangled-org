@@ -251,6 +251,10 @@ impl RepoIndexes {
         }
     }
 
+    pub(crate) fn forget(&self, repo: &RepoDid) {
+        lock(&self.resident).remove(repo);
+    }
+
     pub(crate) fn save_all(&self) {
         let resident: Vec<(RepoDid, Arc<Mutex<RepoIndex>>, PathBuf)> = lock(&self.resident)
             .iter()
@@ -289,6 +293,17 @@ mod tests {
     struct Subject {
         uri: String,
         cid: String,
+    }
+
+    #[test]
+    fn a_forgotten_repo_is_no_longer_resident() {
+        let dir = tempfile::tempdir().unwrap();
+        let git = Repo::create(dir.path().join("repo.git")).unwrap();
+        let repo = RepoDid::new("did:plc:repo").unwrap();
+        let indexes = RepoIndexes::default();
+        indexes.ensure(&repo, &git).unwrap();
+        indexes.forget(&repo);
+        assert!(indexes.get(&repo).is_none());
     }
 
     #[test]

@@ -3,8 +3,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use knot_atproto::Atproto;
-use knot_cob::{CobHome, CobStore};
-use knot_cobs::{Registration, RegistryChange};
 use knot_git::{Layout, Repo};
 use knot_index::Index;
 use knot_runtime::{
@@ -12,7 +10,7 @@ use knot_runtime::{
 };
 use knot_types::{
     ActorId, AdmissionPolicy, Did, KnotHostname, KnotId, KnotServiceUrl, OwnerDid, RepoDid,
-    RepoName, RepoRkey, UnixSeconds,
+    RepoName, UnixSeconds,
 };
 use tokio::net::TcpListener;
 use url::Url;
@@ -168,27 +166,29 @@ async fn main() {
     layout.create(&repo_did).unwrap();
 
     let signer = K256Signer::generate(&SeededEntropy::new(2));
-    let meta = Repo::open(&meta_path).unwrap();
-    CobStore::new(&meta)
-        .create(
-            &CobHome::from(&KnotId::new("did:web:nel.pet").unwrap()),
-            &RegistryChange::Register(Registration {
-                owner: OwnerDid::new(OWNER_DID).unwrap(),
-                rkey: RepoRkey::new(REPO_NAME).unwrap(),
-                name: RepoName::new(REPO_NAME).unwrap(),
-                repo: repo_did.clone(),
-                created_at: UnixSeconds::new(1),
-                policy: knot_types::ContributionPolicy::default(),
-                fostered: false,
-
-                retired_at: None,
-            }),
-            &signer,
-            UnixSeconds::new(1),
+    let index = Arc::new(Index::new(meta_path, layout.clone()));
+    let owner = OwnerDid::new(OWNER_DID).unwrap();
+    let manifest = knot_record::manifest::ManifestRecord::new(
+        owner.clone(),
+        RepoName::new(REPO_NAME).unwrap(),
+        Default::default(),
+        UnixSeconds::new(1),
+        owner.into(),
+    )
+    .unwrap()
+    .body()
+    .unwrap();
+    index
+        .seed_record(
+            &repo_did,
+            &knot_types::RecordAddress::new(
+                knot_record::manifest::manifest_collection(),
+                knot_types::RecordRkey::new(knot_record::manifest::MANIFEST_RKEY).unwrap(),
+            ),
+            &manifest,
+            &knot_record::CommitSigner::new(&signer),
         )
         .unwrap();
-
-    let index = Arc::new(Index::new(meta_path, layout.clone()));
     index.rebuild().unwrap();
 
     let atproto = Arc::new(Atproto::new(

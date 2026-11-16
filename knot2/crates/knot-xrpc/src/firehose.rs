@@ -574,10 +574,13 @@ pub(crate) async fn subscribe_repos<H: HttpTransport, C: Clock>(
             close_with(socket, rejection).await;
         });
     }
-    let (meta_path, layout, hosted, log) = (
+    let hosted = match state.index.hosted_repos() {
+        Ok(hosted) => hosted,
+        Err(error) => return XrpcError::from(error).into_response(),
+    };
+    let (meta_path, layout, log) = (
         state.meta_path.clone(),
         state.layout.clone(),
-        state.index.hosted_repos(),
         Arc::clone(&state.firehose),
     );
     let frame_log = log.frame_log().map(Path::to_owned);

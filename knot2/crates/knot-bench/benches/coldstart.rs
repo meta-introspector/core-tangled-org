@@ -1,6 +1,6 @@
 use divan::Bencher;
 use divan::counter::ItemsCount;
-use knot_bench::{OpenLatency, RepoCount, build_registry, replay_boot};
+use knot_bench::{OpenLatency, RepoCount, build_repos, replay_boot};
 use knot_types::RepoDid;
 
 #[global_allocator]
@@ -34,33 +34,13 @@ fn main() {
 }
 
 #[divan::bench(args = repo_counts())]
-fn boot(bencher: Bencher, repos: u64) {
-    let registry = build_registry(RepoCount::new(repos));
-    bencher
-        .counter(ItemsCount::new(registry.dids().len()))
-        .bench_local(|| {
-            registry.clear_registry_checkpoint();
-            registry.index().rebuild().unwrap();
-        });
-}
-
-#[divan::bench(args = repo_counts())]
-fn boot_checkpointed(bencher: Bencher, repos: u64) {
-    let registry = build_registry(RepoCount::new(repos));
-    registry.index().rebuild().unwrap();
-    bencher
-        .counter(ItemsCount::new(registry.dids().len()))
-        .bench_local(|| registry.index().rebuild().unwrap());
-}
-
-#[divan::bench(args = repo_counts())]
 fn boot_fabric(bencher: Bencher, repos: u64) {
-    let registry = build_registry(RepoCount::new(repos));
-    let dids: Vec<RepoDid> = registry.dids().to_vec();
+    let repos = build_repos(RepoCount::new(repos));
+    let dids: Vec<RepoDid> = repos.dids().to_vec();
     bencher
         .counter(ItemsCount::new(dids.len()))
         .bench_local(|| {
-            let index = registry.index();
+            let index = repos.index();
             replay_boot(&index, &dids, OpenLatency::micros(FABRIC_OPEN_MICROS));
         });
 }

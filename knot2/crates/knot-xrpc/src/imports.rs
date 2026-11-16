@@ -6,7 +6,6 @@ use axum::extract::State;
 use axum::response::Response;
 use http::HeaderMap;
 use knot_git::RefRecord;
-use knot_index::Resolved;
 use knot_pack::UpstreamRefs;
 use knot_runtime::{Clock, HttpTransport};
 use knot_storage::{RepoKv, RepoKvKey, StorageError};
@@ -20,7 +19,7 @@ use crate::body::SourceUrl;
 use crate::error::XrpcError;
 use crate::forks::{ForkSource, SourceKind};
 use crate::query::ValidatedQuery;
-use crate::reads::{json, repo_not_found, warming};
+use crate::reads::{json, repo_not_found};
 
 pub(crate) const STATUS_ROUTE: &str = "/xrpc/org.tangled.repo.getImportStatus";
 
@@ -166,11 +165,7 @@ pub(crate) async fn import_status<H: HttpTransport, C: Clock>(
     ValidatedQuery(params): ValidatedQuery<StatusParams>,
 ) -> Result<Response, XrpcError> {
     let did = params.repo;
-    let owner = match state.index.owner_of(&did) {
-        Resolved::Ready(Some(owner)) => owner,
-        Resolved::Ready(None) => return Err(repo_not_found()),
-        Resolved::Warming => return Err(warming()),
-    };
+    let owner = state.index.owner_of(&did)?.ok_or_else(repo_not_found)?;
     let caller = state
         .authenticate_optional_for_repo(&headers, &method, &did)
         .await?;
@@ -318,8 +313,11 @@ fn fail(kv: &dyn RepoKv, job: &mut ImportJob, reason: String, now: UnixSeconds) 
     persist(job, kv);
 }
 
-pub(crate) fn hosted(state: &XrpcState<impl HttpTransport, impl Clock>, repo: &RepoDid) -> bool {
-    matches!(state.index.owner_of(repo), Resolved::Ready(Some(_)))
+pub(crate) fn hosted(
+    state: &XrpcState<impl HttpTransport, impl Clock>,
+    repo: &RepoDid,
+) -> Result<bool, XrpcError> {
+    Ok(state.index.owner_of(repo)?.is_some())
 }
 
 pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
@@ -331,8 +329,13 @@ pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
     };
     let mut job = {
         let _guard = state.cob_locks.repo(repo);
-        if !hosted(state, repo) {
-            return;
+        match hosted(state, repo) {
+            Ok(true) => {}
+            Ok(false) => return,
+            Err(error) => {
+                tracing::warn!(repo = %repo, %error, "the import waits, its repo wouldn't read");
+                return;
+            }
         }
         let mut job = match ImportJob::read(&kv) {
             Some(Ok(job)) => job,
@@ -363,11 +366,13 @@ pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
     };
     let source = job.source.clone();
     let upstream = match job.refs.take() {
-        Some(refs) => crate::forks::resolve_upstream(state, &source).map(|upstream| ForkSource {
-            origin: source.clone(),
-            upstream,
-            refs: refs.into(),
-        }),
+        Some(refs) => crate::forks::resolve_upstream(state, &source)
+            .await
+            .map(|upstream| ForkSource {
+                origin: source.clone(),
+                upstream,
+                refs: refs.into(),
+            }),
         None => ForkSource::resolve(state, &source).await,
     };
     let outcome = match upstream {
@@ -375,8 +380,13 @@ pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
         Err(error) => Err(error),
     };
     let _guard = state.cob_locks.repo(repo);
-    if !hosted(state, repo) {
-        return;
+    match hosted(state, repo) {
+        Ok(true) => {}
+        Ok(false) => return,
+        Err(error) => {
+            tracing::warn!(repo = %repo, %error, "the import's outcome is dropped, its repo wouldn't read");
+            return;
+        }
     }
     let now = state.now();
     let landed = match outcome {

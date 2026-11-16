@@ -302,9 +302,14 @@ pub(crate) async fn sweep_tick(
     sweep_width: usize,
 ) {
     let now_micros = state.atproto.now();
-    let candidates: Vec<RepoDid> = state
-        .index
-        .native_repos()
+    let hosted = match state.index.hosted_repos() {
+        Ok(hosted) => hosted,
+        Err(error) => {
+            tracing::error!(%error, "the plc sweep skips this tick");
+            return;
+        }
+    };
+    let candidates: Vec<RepoDid> = hosted
         .into_iter()
         .filter(RepoDid::is_plc)
         .filter(|did| !memory.settled.contains(did))

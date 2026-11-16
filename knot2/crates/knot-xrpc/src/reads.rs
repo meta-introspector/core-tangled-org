@@ -18,7 +18,6 @@ use knot_git::{
     FilePatch, GitError, Identity, Layout, LineOp, LogLimit, LogSkip, ObjectStore, ObjectType,
     PatchBody, PatchStatus, ReadLimit, RefClass, Repo, SizedEntry, TagInfo,
 };
-use knot_index::Resolved;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{
     AuthorName, BranchName, Email, Oid, RefName, RepoDid, RepoPath, TagName, UnixSeconds,
@@ -27,8 +26,7 @@ use knot_types::{
 use crate::error::XrpcError;
 use crate::out::{fold_subject, rfc3339};
 use crate::query::{
-    BranchArg, Limit, Offset, RepoArg, Revspec, TagArg, Total, TreePath, ValidatedQuery,
-    next_cursor,
+    BranchArg, Limit, Offset, Revspec, TagArg, Total, TreePath, ValidatedQuery, next_cursor,
 };
 use crate::{ResponseLimit, XrpcState, run_blocking};
 
@@ -113,10 +111,6 @@ pub(crate) fn warming_for(projection: &str) -> XrpcError {
     ))
 }
 
-pub(crate) fn warming() -> XrpcError {
-    warming_for("registry")
-}
-
 #[derive(Clone)]
 pub(crate) struct HostedRepo(RepoDid);
 
@@ -142,24 +136,9 @@ pub(crate) fn require_hosted<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     repo: RepoDid,
 ) -> Result<HostedRepo, XrpcError> {
-    match state.index.owner_of(&repo) {
-        Resolved::Ready(Some(_)) => Ok(HostedRepo::registered(repo)),
-        Resolved::Ready(None) => Err(repo_not_found()),
-        Resolved::Warming => Err(warming()),
-    }
-}
-
-pub(crate) fn resolve_repo<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
-    repo: &RepoArg,
-) -> Result<HostedRepo, XrpcError> {
-    match repo {
-        RepoArg::Did(did) => require_hosted(state, did.clone()),
-        RepoArg::OwnerRkey { owner, rkey } => match state.index.resolve_repo(owner, rkey) {
-            Resolved::Ready(Some(did)) => Ok(HostedRepo::registered(did)),
-            Resolved::Ready(None) => Err(repo_not_found()),
-            Resolved::Warming => Err(warming()),
-        },
+    match state.index.owner_of(&repo)? {
+        Some(_) => Ok(HostedRepo::registered(repo)),
+        None => Err(repo_not_found()),
     }
 }
 

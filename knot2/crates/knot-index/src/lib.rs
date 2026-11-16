@@ -16,15 +16,17 @@ use std::time::Duration;
 use knot_cob::{ChangePayload, CobStore, Evaluate};
 use knot_cob2::Snapshot;
 pub use knot_cobs::Entry;
-use knot_cobs::{BlocklistCob, CollaboratorsCob, MembersCob, RepoRef, RepoRegistryCob};
+use knot_cobs::{BlocklistCob, CollaboratorsCob, MembersCob, StoredManifest};
 use knot_git::{Layout, Repo};
+use knot_record::manifest::{MANIFEST_RKEY, manifest_collection};
 use knot_types::{
-    AccountDid, ClonePath, CobId, OfferedKey, OwnerDid, RepoDid, RepoPolicy, RepoRkey, UnixSeconds,
+    AccountDid, CobId, ContributionPolicy, OfferedKey, OwnerDid, RecordAddress, RecordRkey,
+    RepoDid, RepoPolicy, UnixSeconds,
 };
 use tokio::sync::watch;
 
 use intern::{Interner, RepoKey};
-use projections::{CollaboratorsProjection, GrantSetProjection, KeyProjection, RegistryProjection};
+use projections::{CollaboratorsProjection, GrantSetProjection, KeyProjection};
 
 pub struct Answer<'a, S> {
     scope: S,
@@ -80,7 +82,6 @@ pub struct IndexCoverage {
     pub members: Coverage,
     pub blocklist: Coverage,
     pub collaborators: Coverage,
-    pub registry: Coverage,
     pub keys: Coverage,
 }
 
@@ -354,7 +355,6 @@ pub struct Index {
     members: GrantSetProjection<MembersCob>,
     blocklist: GrantSetProjection<BlocklistCob>,
     collaborators: CollaboratorsProjection,
-    registry: RegistryProjection,
     repo_indexes: repo_index::RepoIndexes,
     keys: KeyProjection,
     unreadable: scc::HashSet<RepoKey>,
@@ -379,7 +379,6 @@ impl Index {
             members: GrantSetProjection::new(),
             blocklist: GrantSetProjection::new(),
             collaborators: CollaboratorsProjection::new(),
-            registry: RegistryProjection::new(),
             repo_indexes: repo_index::RepoIndexes::default(),
             keys: KeyProjection::new(budget),
             unreadable: scc::HashSet::new(),
@@ -404,12 +403,18 @@ impl Index {
     pub fn rebuild(&self) -> Result<(), IndexError> {
         self.refresh_members()?;
         self.refresh_blocklist()?;
-        self.refresh_registry()?;
         Ok(())
     }
 
     pub fn warm_collaborators(&self) -> usize {
-        self.hosted_repos()
+        let repos = match self.hosted_repos() {
+            Ok(repos) => repos,
+            Err(error) => {
+                tracing::error!(%error, "collaborators unread");
+                return 1;
+            }
+        };
+        repos
             .iter()
             .filter(|repo| match self.ensure_collaborators(repo) {
                 Ok(()) => false,
@@ -464,26 +469,14 @@ impl Index {
         Ok(())
     }
 
-    pub fn refresh_registry(&self) -> Result<(), IndexError> {
-        self.registry_refresh()
-            .inspect_err(|_| self.registry.warm())
-    }
-
-    fn registry_refresh(&self) -> Result<(), IndexError> {
-        let meta = Repo::open(&self.meta_path)?;
-        let store = CobStore::new(&meta);
-        let evacuated = match Self::sole_cob::<RepoRegistryCob>(&store)? {
-            None => self.registry.reset(&self.interner),
-            Some(object) => self.registry.refresh(&self.interner, &store, object)?,
-        };
-        evacuated.iter().for_each(|repo| {
-            if let Some(key) = self.interner.repo(repo) {
-                self.collaborators.drop_repo(key);
-                self.unreadable.remove_sync(&key);
-            }
-        });
+    /// Drops what the index holds for `repo` once its directory is gone.
+    pub fn forget_repo(&self, repo: &RepoDid) {
+        if let Some(key) = self.interner.repo(repo) {
+            self.collaborators.drop_repo(key);
+            self.unreadable.remove_sync(&key);
+        }
+        self.repo_indexes.forget(repo);
         self.bump_generation();
-        Ok(())
     }
 
     pub fn ensure_collaborators(&self, repo: &RepoDid) -> Result<(), IndexError> {
@@ -542,6 +535,37 @@ impl Index {
             false => self.layout.open(repo)?,
         };
         self.repo_indexes.ensure(repo, &git)
+    }
+
+    /// Commits `body` at `address` on `repo`'s chain, for seeding test fixtures.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn seed_record(
+        &self,
+        repo: &RepoDid,
+        address: &RecordAddress,
+        body: &knot_types::RecordBody,
+        signer: &knot_record::CommitSigner<'_>,
+    ) -> Result<(), IndexError> {
+        let did = knot_types::Did::new_owned(repo.as_str())
+            .map_err(|error| IndexError::Chain(error.to_string()))?;
+        let index = self.ensure_repo_index(repo)?;
+        let mut index = repo_index::lock(&index);
+        let RepoIndex { store, mst, .. } = &mut *index;
+        futures::executor::block_on(async {
+            let mut tx = store.begin(mst).await?;
+            let address = chain_address(address);
+            let at = tx.cid_after_this_write(&address)?;
+            tx.put_bytes(address, at, body.as_bytes())?;
+            tx.commit(
+                &did,
+                signer,
+                |_| knot_types::Tid::now_0(),
+                &knot_types::Datetime::now(),
+            )
+            .await?;
+            Ok(())
+        })
     }
 
     pub fn tip_snapshot(&self, repo: &RepoDid) -> Result<Option<Snapshot>, IndexError> {
@@ -615,46 +639,53 @@ impl Index {
         self.collaborators.subjects(&self.interner, repo)
     }
 
-    pub fn resolve_repo(&self, owner: &OwnerDid, rkey: &RepoRkey) -> Resolved<Option<RepoDid>> {
-        self.registry.resolve(&self.interner, owner, rkey)
+    /// `repo`'s manifest at its tip; `None` when the knot has no such repo or it has no manifest.
+    pub fn manifest(&self, repo: &RepoDid) -> Result<Option<StoredManifest>, IndexError> {
+        if !self
+            .layout
+            .guarded_path(repo)
+            .is_ok_and(|path| path.exists())
+        {
+            return Ok(None);
+        }
+        let index = self.ensure_repo_index(repo)?;
+        let index = repo_index::lock(&index);
+        let address = RecordAddress::new(
+            manifest_collection(),
+            RecordRkey::new(MANIFEST_RKEY).expect("Manifest rkey is a valid record key"),
+        );
+        index
+            .store
+            .record_bytes_at_tip(&chain_address(&address))?
+            .map(|bytes| {
+                serde_ipld_dagcbor::from_slice(&bytes)
+                    .map_err(|error| IndexError::Chain(format!("{repo}'s manifest: {error}")))
+            })
+            .transpose()
     }
 
-    pub fn resolve_clone_path(
+    pub fn owner_of(&self, repo: &RepoDid) -> Result<Option<OwnerDid>, IndexError> {
+        Ok(self
+            .manifest(repo)?
+            .map(|manifest| manifest.declaration.owner))
+    }
+
+    /// The manifest's policy, or `default` where the manifest names none.
+    pub fn contribution_policy(
         &self,
-        owner: &OwnerDid,
-        path: &ClonePath,
-    ) -> Resolved<Option<RepoDid>> {
-        self.registry
-            .resolve_clone_path(&self.interner, owner, path)
+        repo: &RepoDid,
+        default: ContributionPolicy,
+    ) -> Result<Option<RepoPolicy>, IndexError> {
+        Ok(self.manifest(repo)?.map(|manifest| {
+            RepoPolicy::new(
+                repo.clone(),
+                manifest.contribution_policy.unwrap_or(default),
+            )
+        }))
     }
 
-    pub fn owner_of(&self, repo: &RepoDid) -> Resolved<Option<OwnerDid>> {
-        self.registry.owner_of(&self.interner, repo)
-    }
-    pub fn is_fostered(&self, repo: &RepoDid) -> Resolved<bool> {
-        self.registry.fostered_of(&self.interner, repo)
-    }
-
-    pub fn rkey_of(&self, repo: &RepoDid) -> Resolved<Option<RepoRkey>> {
-        self.registry.rkey_of(&self.interner, repo)
-    }
-
-    pub fn contribution_policy(&self, repo: &RepoDid) -> Resolved<Option<RepoPolicy>> {
-        self.registry
-            .policy_of(&self.interner, repo)
-            .map(|policy| policy.map(|policy| RepoPolicy::new(repo.clone(), policy)))
-    }
-
-    pub fn ownership_of(&self, repo: &RepoDid) -> Resolved<Option<RepoRef>> {
-        self.registry.ownership(&self.interner, repo)
-    }
-
-    pub fn hosted_repos(&self) -> Vec<RepoDid> {
-        self.registry.hosted_repos(&self.interner)
-    }
-
-    pub fn native_repos(&self) -> Vec<RepoDid> {
-        self.registry.native_repos(&self.interner)
+    pub fn hosted_repos(&self) -> Result<Vec<RepoDid>, IndexError> {
+        self.layout.repos().map_err(IndexError::Listing)
     }
 
     pub fn owner_of_key(&self, key: &OfferedKey, now: UnixSeconds) -> Resolved<Option<AccountDid>> {
@@ -666,38 +697,40 @@ impl Index {
     }
 
     fn push_grants(&self) -> Resolved<Granted> {
-        match self.registry.coverage() {
-            Coverage::Warming => Resolved::Warming,
-            Coverage::Ready => {
-                let repos: Vec<RepoGrants> = self
-                    .hosted_repos()
-                    .iter()
-                    .map(|repo| self.grants_of(repo))
-                    .collect();
-                let hosted = HostedCoverage::over(
-                    repos
-                        .iter()
-                        .filter(|repo| matches!(repo, RepoGrants::Pending))
-                        .count(),
-                );
-                let grants = repos
-                    .into_iter()
-                    .filter_map(RepoGrants::into_accounts)
-                    .fold(Vec::new(), |mut grants, accounts| {
-                        grants.extend(accounts);
-                        grants
-                    });
-                Resolved::Ready(Granted {
-                    subjects: sorted(grants),
-                    hosted,
-                })
+        let hosted = match self.hosted_repos() {
+            Ok(hosted) => hosted,
+            Err(error) => {
+                tracing::error!(%error, "push grants unread");
+                return Resolved::Warming;
             }
-        }
+        };
+        let repos: Vec<RepoGrants> = hosted.iter().map(|repo| self.grants_of(repo)).collect();
+        let hosted = HostedCoverage::over(
+            repos
+                .iter()
+                .filter(|repo| matches!(repo, RepoGrants::Pending))
+                .count(),
+        );
+        let grants = repos
+            .into_iter()
+            .filter_map(RepoGrants::into_accounts)
+            .fold(Vec::new(), |mut grants, accounts| {
+                grants.extend(accounts);
+                grants
+            });
+        Resolved::Ready(Granted {
+            subjects: sorted(grants),
+            hosted,
+        })
     }
 
     fn grants_of(&self, repo: &RepoDid) -> RepoGrants {
         match (self.owner_of(repo), self.effective_collaborators(repo)) {
-            (Resolved::Ready(owner), Resolved::Ready(granted)) => RepoGrants::Ready(
+            (Err(error), _) => {
+                tracing::warn!(repo = repo.as_str(), %error, "the manifest wouldn't read");
+                RepoGrants::Unreadable
+            }
+            (Ok(owner), Resolved::Ready(granted)) => RepoGrants::Ready(
                 owner
                     .map(AccountDid::from)
                     .into_iter()
@@ -730,7 +763,6 @@ impl Index {
             members: self.members.coverage(),
             blocklist: self.blocklist.coverage(),
             collaborators: self.collaborators.coverage(),
-            registry: self.registry.coverage(),
             keys: self.keys.coverage(self.generation()),
         }
     }

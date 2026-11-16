@@ -193,11 +193,6 @@ impl Display for Report<'_> {
                 )?;
                 writeln!(
                     f,
-                    "registrations: {} appended, {} already present",
-                    cobs.registrations.appended, cobs.registrations.already_present
-                )?;
-                writeln!(
-                    f,
                     "collaborator grants: {} appended, {} already present",
                     cobs.collaborators.appended, cobs.collaborators.already_present
                 )

@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use knot_index::{CollaborationConsent, Index, MemberStatus, Resolved};
+use knot_index::{CollaborationConsent, Index, IndexError, MemberStatus, Resolved};
 use knot_types::{
     AccountDid, AdmissionPolicy, Blocked, ContributionPermission, ContributionPolicy, Membership,
     OwnerDid, RepoDid, RepoPolicy, RepoRole,
@@ -12,20 +12,16 @@ pub trait Acl {
     fn is_admin(&self, who: &AccountDid) -> bool;
     fn admission(&self) -> AdmissionPolicy;
     fn is_blocked(&self, who: &AccountDid) -> Resolved<bool>;
-    fn repo_owner(&self, repo: &RepoDid) -> Resolved<Option<OwnerDid>>;
+    fn repo_owner(&self, repo: &RepoDid) -> Result<Option<OwnerDid>, IndexError>;
 }
 
-fn confirmed(resolved: Resolved<bool>) -> bool {
-    matches!(resolved, Resolved::Ready(true))
-}
-
-fn ownership(acl: &impl Acl, who: &AccountDid, repo: &RepoDid) -> Resolved<bool> {
+fn ownership(acl: &impl Acl, who: &AccountDid, repo: &RepoDid) -> Result<bool, IndexError> {
     acl.repo_owner(repo)
         .map(|owner| owner.is_some_and(|owner| owner.is(who)))
 }
 
 fn owns_repo(acl: &impl Acl, who: &AccountDid, repo: &RepoDid) -> bool {
-    confirmed(ownership(acl, who, repo))
+    ownership(acl, who, repo).is_ok_and(|owns| owns)
 }
 
 fn not_blocked(acl: &impl Acl, who: &AccountDid) -> bool {
@@ -105,7 +101,7 @@ impl<'a> RepoAccess<'a> {
     }
 }
 
-pub fn repo_role(acl: &impl Acl, access: &RepoAccess) -> Resolved<RepoRole> {
+pub fn repo_role(acl: &impl Acl, access: &RepoAccess) -> Result<RepoRole, IndexError> {
     let who = access.subject();
     ownership(acl, who, access.repo()).map(|owns| {
         match (
@@ -123,7 +119,10 @@ pub fn repo_role(acl: &impl Acl, access: &RepoAccess) -> Resolved<RepoRole> {
     })
 }
 
-pub fn permission_of(acl: &impl Acl, access: &RepoAccess) -> Resolved<ContributionPermission> {
+pub fn permission_of(
+    acl: &impl Acl,
+    access: &RepoAccess,
+) -> Result<ContributionPermission, IndexError> {
     let blocked = if not_blocked(acl, access.subject()) {
         Blocked::No
     } else {
@@ -132,11 +131,11 @@ pub fn permission_of(acl: &impl Acl, access: &RepoAccess) -> Resolved<Contributi
     repo_role(acl, access).map(|role| ContributionPermission::new(blocked, role, access.policy()))
 }
 
-pub fn can_contribute(acl: &impl Acl, access: &RepoAccess) -> Resolved<Decision> {
+pub fn can_contribute(acl: &impl Acl, access: &RepoAccess) -> Result<Decision, IndexError> {
     permission_of(acl, access).map(ContributionPermission::contributes)
 }
 
-pub fn can_moderate(acl: &impl Acl, access: &RepoAccess) -> Resolved<Decision> {
+pub fn can_moderate(acl: &impl Acl, access: &RepoAccess) -> Result<Decision, IndexError> {
     permission_of(acl, access).map(ContributionPermission::moderates)
 }
 
@@ -173,7 +172,7 @@ impl Acl for KnotAcl<'_> {
         self.index.is_blocked(who)
     }
 
-    fn repo_owner(&self, repo: &RepoDid) -> Resolved<Option<OwnerDid>> {
+    fn repo_owner(&self, repo: &RepoDid) -> Result<Option<OwnerDid>, IndexError> {
         self.index.owner_of(repo)
     }
 }

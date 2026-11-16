@@ -22,9 +22,14 @@ pub async fn run<H: HttpTransport, C: Clock>(
     shutdown: CancellationToken,
     width: usize,
 ) {
-    let repos: Vec<RepoDid> = state
-        .index
-        .native_repos()
+    let hosted = match state.index.hosted_repos() {
+        Ok(hosted) => hosted,
+        Err(error) => {
+            tracing::error!(%error, "the keep sweep pinned nothing");
+            return;
+        }
+    };
+    let repos: Vec<RepoDid> = hosted
         .into_iter()
         .filter(|repo| {
             state

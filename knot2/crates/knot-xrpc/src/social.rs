@@ -9,13 +9,13 @@ use cid::Cid;
 use http::HeaderMap;
 use jacquard_common::types::tid::Ticker;
 use knot_acl::{KnotAcl, RepoAccess};
-use knot_cob::{CobHome, WriteContext};
+use knot_cob::WriteContext;
 use knot_cobs::{
     Artifact, Comment, Editor, LabelDef, Manifest, Opening, Patch, Reaction, SocialBody, Stamp,
     StoredComment, StoredManifest, StoredTicket, Ticket,
 };
 use knot_git::{CommitRange, Repo};
-use knot_index::{RepoIndex, Resolved};
+use knot_index::RepoIndex;
 use knot_record::Prose;
 use knot_record::artifact::{ArtifactBlob, ArtifactRecord, artifact_collection};
 use knot_record::chain;
@@ -641,21 +641,14 @@ fn any_target(uri: &AtUri<String>) -> Result<Target, XrpcError> {
     Ok(Target { repo, address })
 }
 
-fn ready<T>(resolved: Resolved<T>, projection: &'static str) -> Result<T, XrpcError> {
-    match resolved {
-        Resolved::Ready(value) => Ok(value),
-        Resolved::Warming => Err(XrpcError::warming(format!(
-            "{projection} projection is still warming, please retry shortly"
-        ))),
-    }
-}
-
 pub(crate) async fn permission<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     actor: &AccountDid,
     repo: &RepoDid,
 ) -> Result<ContributionPermission, XrpcError> {
-    let policy = ready(state.index.contribution_policy(repo), "registry")?
+    let policy = state
+        .index
+        .contribution_policy(repo, state.contribution_policy)?
         .ok_or_else(|| XrpcError::not_found("No such repository on this knot"))?;
     project_collaborators(state, repo).await?;
     let collaboration = state.index.collaboration_consent(repo, actor);
@@ -663,7 +656,7 @@ pub(crate) async fn permission<H: HttpTransport, C: Clock>(
     let access = RepoAccess::of(&collaboration, &membership, &policy)
         .ok_or_else(|| XrpcError::internal("Consents answered with mismatched subjects"))?;
     let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
-    ready(knot_acl::permission_of(&acl, &access), "grant list")
+    Ok(knot_acl::permission_of(&acl, &access)?)
 }
 
 struct Ledger<'a, H, C> {
@@ -906,18 +899,6 @@ pub(crate) struct Contributor {
     pub(crate) session: Session,
 }
 
-fn require_native<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
-    repo: &RepoDid,
-) -> Result<(), XrpcError> {
-    if ready(state.index.is_fostered(repo), "registry")? {
-        return Err(XrpcError::forbidden(
-            "this repo is only fostered here. its records change on its origin knot",
-        ));
-    }
-    Ok(())
-}
-
 pub(crate) async fn session<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     headers: &HeaderMap,
@@ -927,7 +908,6 @@ pub(crate) async fn session<H: HttpTransport, C: Clock>(
     let actor = state
         .authenticate_write_for_repo(headers, method, &repo)
         .await?;
-    require_native(state, &repo)?;
     let permission = permission(state, &actor, &repo).await?;
     Ok(Session {
         actor,
@@ -1036,16 +1016,21 @@ pub(crate) async fn create_record<H: HttpTransport, C: Clock>(
 
 pub(crate) async fn open_manifest<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
-    actor: AccountDid,
+    owner: AccountDid,
     repo: RepoDid,
     record: RecordBody,
     now: UnixSeconds,
 ) -> Result<(), XrpcError> {
-    let permission = permission(state, &actor, &repo).await?;
+    // TODO(boltless): special-case the manifest record. every hosted repos *must* have the
+    // manifest record to resolve its owner.
     let session = Session {
-        actor,
+        actor: owner,
         repo,
-        permission,
+        permission: ContributionPermission::new(
+            Blocked::No,
+            knot_types::RepoRole::Owner,
+            state.contribution_policy,
+        ),
         now,
     };
     let address = RecordAddress::new(
@@ -1062,29 +1047,6 @@ pub(crate) async fn open_manifest<H: HttpTransport, C: Clock>(
     )
     .await
     .map(drop)
-}
-
-pub(crate) fn declared_policy<H: HttpTransport, C: Clock>(
-    state: &Arc<XrpcState<H, C>>,
-    git: &Repo,
-    repo: &RepoDid,
-    signer: &dyn Signer,
-) -> Result<Option<ContributionPolicy>, XrpcError> {
-    let index = state.index.ensure_repo_index(repo)?;
-    let ledger = Ledger {
-        state,
-        git,
-        repo,
-        index: &index,
-        signer,
-        now: state.now(),
-    };
-    let address = RecordAddress::new(
-        manifest_collection(),
-        RecordRkey::new(MANIFEST_RKEY).expect("Manifest rkey is a valid record key"),
-    );
-    let live = standing(&ledger, &address)?;
-    Ok(decoded::<StoredManifest>(&live)?.contribution_policy)
 }
 
 async fn open<H, C, F>(
@@ -1882,7 +1844,6 @@ async fn grant_actor<H: HttpTransport, C: Clock>(
         let actor = state
             .authenticate_write_for_repo(headers, method, repo)
             .await?;
-        require_native(state, repo)?;
         Ok(actor)
     } else {
         on_this_knot(repo, &state.knot_repo, "record")?;
@@ -2047,25 +2008,15 @@ pub(crate) fn settings_authority(permission: ContributionPermission) -> Result<(
         .ok_or_else(|| XrpcError::forbidden(SETTINGS_DENIED))
 }
 
-#[derive(Default, Clone)]
-struct ManifestEffects {
-    rename: Option<(RepoRkey, RepoName)>,
-    policy: Option<ContributionPolicy>,
-}
-
 struct ManifestPlan {
     /// The draft already matches the live record, so the plan has no effects
     /// and no write left to do.
     reply: Option<Written>,
-    effects: ManifestEffects,
     from: RecordCid,
     record: RecordBody,
 }
 
-/// The settings write validates the whole draft against the live record
-/// before any of it takes effect: the rename and the policy are applied to
-/// the registry, and only then is the manifest record itself written with
-/// the new values.
+/// The settings write validates the whole draft against the live record before writing it.
 fn manifest_plan<H: HttpTransport, C: Clock>(
     ledger: &Ledger<'_, H, C>,
     cx: &WriteContext<'_>,
@@ -2083,34 +2034,14 @@ fn manifest_plan<H: HttpTransport, C: Clock>(
             stored.declaration.owner, draft.declaration.owner,
         )));
     }
-    let mut effects = ManifestEffects::default();
     if stored.declaration.name != draft.declaration.name {
-        let name = draft.declaration.name.clone();
-        let rkey = RepoRkey::new(name.as_str().to_lowercase())
+        RepoRkey::from_repo_name(&draft.declaration.name)
             .map_err(|error| XrpcError::invalid_request(error.to_string()))?;
-        match ready(
-            ledger
-                .state
-                .index
-                .resolve_repo(&stored.declaration.owner, &rkey),
-            "registry",
-        )? {
-            Some(existing) if existing != *ledger.repo => {
-                return Err(XrpcError::conflict(format!(
-                    "the record key {rkey} already belongs to another repository"
-                )));
-            }
-            _ => effects.rename = Some((rkey, name)),
-        }
     }
-    match (stored.contribution_policy, draft.contribution_policy) {
-        (Some(_), None) => {
-            return Err(XrpcError::invalid_request(
-                "clearing the manifest's contributionPolicy isn't supported; set it to a policy",
-            ));
-        }
-        (old, Some(new)) if old != Some(new) => effects.policy = Some(new),
-        _ => {}
+    if stored.contribution_policy.is_some() && draft.contribution_policy.is_none() {
+        return Err(XrpcError::invalid_request(
+            "clearing the manifest's contributionPolicy isn't supported; set it to a policy",
+        ));
     }
     let record = ManifestRecord::new(
         stored.declaration.owner.clone(),
@@ -2131,14 +2062,12 @@ fn manifest_plan<H: HttpTransport, C: Clock>(
     if live.cid() == produces && from == produces {
         return Ok(ManifestPlan {
             reply: Some(wrote(ledger.repo, address, produces, &ledger.head()?)),
-            effects: ManifestEffects::default(),
             from,
             record,
         });
     }
     Ok(ManifestPlan {
         reply: None,
-        effects,
         from,
         record,
     })
@@ -2171,14 +2100,11 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
         permission,
         now,
     } = session;
-    let home = CobHome::from(&state.knot_did);
     let planned = address.clone();
     let written = run_blocking(move || -> Result<Written, XrpcError> {
         let _repo_guard = state.cob_locks.repo(&repo);
-        let _meta_guard = state.cob_locks.meta();
         let index = state.index.ensure_repo_index(&repo)?;
         let git = state.layout.open(&repo)?;
-        let meta = Repo::open(&state.meta_path)?;
         let ledger = Ledger {
             state: &state,
             git: &git,
@@ -2191,43 +2117,11 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
         let plan = manifest_plan(&ledger, &cx, &planned, from, draft)?;
         let ManifestPlan {
             reply,
-            effects,
             from,
             record,
         } = plan;
         if let Some(reply) = reply {
             return Ok(reply);
-        }
-        let ManifestEffects { rename, policy } = effects;
-        if rename.is_some() || policy.is_some() {
-            let owner = match state.index.owner_of(&repo) {
-                Resolved::Ready(Some(owner)) => owner,
-                Resolved::Ready(None) => {
-                    return Err(XrpcError::not_found("no such repository on this knot"));
-                }
-                Resolved::Warming => {
-                    return Err(XrpcError::warming(
-                        "registry projection is still warming, please retry shortly",
-                    ));
-                }
-            };
-            if let Some((rkey, name)) = rename {
-                crate::repos::rename_in_registry(
-                    &meta,
-                    &home,
-                    owner.clone(),
-                    &repo,
-                    rkey,
-                    name,
-                    &signer,
-                    now,
-                )?;
-            }
-            if let Some(policy) = policy {
-                crate::repos::set_policy_in_registry(
-                    &meta, &home, owner, &repo, policy, &signer, now,
-                )?;
-            }
         }
         let produces = record.cid();
         let head = ledger.write(
@@ -2239,11 +2133,6 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
                 body: &record,
             },
         )?;
-        state.index.refresh_registry().map_err(|error| {
-            XrpcError::internal(format!(
-                "repo {repo} took new settings but registry projection refresh failed: {error}"
-            ))
-        })?;
         Ok(wrote(&repo, &address, produces, &head))
     })
     .await?;
@@ -2510,7 +2399,9 @@ pub(crate) async fn list_record_versions<H: HttpTransport, C: Clock>(
             "{collection} isn't a collection this knot keeps version chains for"
         )));
     }
-    ready(state.index.ownership_of(&repo), "registry")?
+    state
+        .index
+        .owner_of(&repo)?
         .ok_or_else(|| XrpcError::not_found("No such repository on this knot"))?;
     let listing = address.at_uri(&repo);
     let response_limit = state.byte_limits.response;

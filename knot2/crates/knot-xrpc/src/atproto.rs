@@ -14,7 +14,6 @@ use jacquard_repo::RepoError;
 use knot_cob2::index::RecordIndex;
 use knot_cob2::{Address, Snapshot, Store};
 use knot_git::Repo;
-use knot_index::Resolved;
 use knot_runtime::Signer as _;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{Handle, KnotHostname, Nsid, RecordCid, RecordCollection, RepoDid, Rkey, UriRkey};
@@ -161,13 +160,12 @@ pub(crate) fn resolve<H: HttpTransport, C: Clock>(
     let RepoSubject::Did(did) = subject else {
         return Err(repo_not_found(subject.as_str()));
     };
-    match state.index.ownership_of(did) {
-        Resolved::Ready(Some(_)) => Ok(AtprotoRepo {
+    match state.index.owner_of(did)? {
+        Some(_) => Ok(AtprotoRepo {
             did: did.clone(),
             repo: state.layout.open(did)?,
         }),
-        Resolved::Ready(None) => Err(repo_not_found(subject.as_str())),
-        Resolved::Warming => Err(crate::reads::warming()),
+        None => Err(repo_not_found(subject.as_str())),
     }
 }
 
@@ -361,14 +359,14 @@ pub(crate) async fn sync_list_repos<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     axum::extract::Query(params): axum::extract::Query<ListReposParams>,
 ) -> Result<Response, XrpcError> {
-    if matches!(
-        state.index.coverage().registry,
-        knot_index::Coverage::Warming
-    ) {
-        return Err(crate::reads::warming());
-    }
     let dids: Vec<RepoSubject> = std::iter::once(RepoSubject::Did(state.knot_repo.clone()))
-        .chain(state.index.hosted_repos().into_iter().map(RepoSubject::Did))
+        .chain(
+            state
+                .index
+                .hosted_repos()?
+                .into_iter()
+                .map(RepoSubject::Did),
+        )
         .collect();
     let cursor = crate::query::next_cursor(
         params.cursor,

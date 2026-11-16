@@ -7,7 +7,6 @@ use axum::extract::State;
 use axum::response::{IntoResponse, Response};
 use http::{HeaderMap, StatusCode};
 use knot_acl::{KnotAcl, can_admin_knot};
-use knot_index::Resolved;
 use knot_runtime::{Clock, HttpTransport};
 use knot_storage::{RepoKv, RepoKvKey, StorageError};
 use knot_types::{ActorId, RepoDid, UnixSeconds};
@@ -278,10 +277,17 @@ pub async fn repair<H: HttpTransport, C: Clock>(
     Err(XrpcError::unsupported(HANDOVER_OFF))
 }
 
-/// [`repair`] over every native repo, logging each outcome.
+/// [`repair`] over every hosted repo, logging each outcome.
 pub async fn repair_all<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) {
     let (mut repaired, mut failed) = (0usize, 0usize);
-    for repo in state.index.native_repos() {
+    let hosted = match state.index.hosted_repos() {
+        Ok(hosted) => hosted,
+        Err(error) => {
+            tracing::error!(%error, "no settled handover repaired");
+            return;
+        }
+    };
+    for repo in hosted {
         match repair(&state, &repo).await {
             Ok(Some(records)) => {
                 repaired += 1;
@@ -323,8 +329,7 @@ pub fn recover(state: &XrpcState<impl HttpTransport, impl Clock>) -> Vec<RepoDid
                     );
                     return None;
                 }
-                matches!(state.index.owner_of(&job.repo), Resolved::Ready(Some(_)))
-                    .then_some(job.repo)
+                Some(job.repo)
             }
             Some(Err(error)) => {
                 tracing::error!(path = %repo_path.display(), %error, "couldn't decode the handover sidecar; leaving it alone");

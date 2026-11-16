@@ -1,12 +1,11 @@
 use divan::Bencher;
 use divan::counter::ItemsCount;
-use knot_bench::{ChangeCount, RepoCount, build_linear_cob, build_registry_checkpointed};
+use knot_bench::{ChangeCount, build_linear_cob};
 
 #[global_allocator]
 static ALLOC: divan::AllocProfiler = divan::AllocProfiler::system();
 
 const GRADES: &[u32] = &[64, 512, 4096];
-const REPO_GRADES: &[u64] = &[256, 1024, 4096];
 
 fn main() {
     divan::main();
@@ -18,10 +17,4 @@ fn replay(bencher: Bencher, changes: u32) {
     bencher
         .counter(ItemsCount::new(changes as usize))
         .bench_local(|| cob.replay());
-}
-
-#[divan::bench(args = REPO_GRADES)]
-fn registry_write_checkpointed(bencher: Bencher, repos: u64) {
-    let writer = build_registry_checkpointed(RepoCount::new(repos));
-    bencher.bench_local(|| writer.probe());
 }

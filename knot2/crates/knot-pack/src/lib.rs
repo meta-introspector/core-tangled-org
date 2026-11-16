@@ -28,9 +28,7 @@ use knot_git::{Layout, Repo};
 use knot_messages::{Catalog, ErrorKey, FetchMessages};
 use knot_resource::{PackSlots, SlotPermit};
 use knot_runtime::Clock;
-use knot_types::{
-    AccountDid, ClonePath, Handle, KnotHostname, OwnerDid, OwnerRef, ParseError, RepoDid,
-};
+use knot_types::{ClonePath, KnotHostname, OwnerRef, ParseError, RepoDid};
 use std::sync::Arc;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
@@ -291,7 +289,6 @@ const MAX_REQUEST_BYTES: usize = 16 * 1024 * 1024;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RepoTarget {
     Did(RepoDid),
-    OwnerPath(OwnerDid, ClonePath),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -301,28 +298,17 @@ pub enum RepoLookup {
     Unavailable,
 }
 
-impl RepoLookup {
-    pub fn from_resolved<T>(
-        resolved: knot_index::Resolved<Option<T>>,
-        found: impl FnOnce(T) -> RepoDid,
-    ) -> RepoLookup {
-        match resolved {
-            knot_index::Resolved::Ready(Some(value)) => RepoLookup::Hosted(found(value)),
-            knot_index::Resolved::Ready(None) => RepoLookup::Unhosted,
-            knot_index::Resolved::Warming => RepoLookup::Unavailable,
-        }
-    }
-}
-
 pub trait RepoResolver: Send + Sync + 'static {
     fn resolve(&self, target: &RepoTarget) -> RepoLookup;
 }
 
-pub trait HandleResolver: Send + Sync + 'static {
+/// The repo `owner`'s declaration at `path` names, wherever it's hosted.
+pub trait DeclarationResolver: Send + Sync + 'static {
     fn resolve(
         &self,
-        handle: Handle,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<AccountDid>> + Send + '_>>;
+        owner: OwnerRef,
+        path: ClonePath,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<RepoDid>> + Send + '_>>;
 }
 
 pub use knot_edge::SocketPeer;
@@ -350,7 +336,7 @@ struct PackState {
     layout: Layout,
     resolver: Arc<dyn RepoResolver>,
     receive: Option<Arc<dyn ReceiveAdvertiser>>,
-    handle_resolver: Option<Arc<dyn HandleResolver>>,
+    declaration_resolver: Option<Arc<dyn DeclarationResolver>>,
     pack_slots: PackSlots,
     cache: Arc<cache::PackCache>,
     catalog: Arc<Catalog>,
@@ -362,7 +348,7 @@ pub struct EdgeConfig {
     pub layout: Layout,
     pub resolver: Arc<dyn RepoResolver>,
     pub receive: Option<Arc<dyn ReceiveAdvertiser>>,
-    pub handle_resolver: Option<Arc<dyn HandleResolver>>,
+    pub declaration_resolver: Option<Arc<dyn DeclarationResolver>>,
     pub pack_slots: PackSlots,
     pub cache: CacheConfig,
     pub catalog: Arc<Catalog>,
@@ -377,7 +363,7 @@ impl EdgeConfig {
             layout,
             resolver,
             receive: None,
-            handle_resolver: None,
+            declaration_resolver: None,
             pack_slots: PackSlots::new(knot_resource::threads().get()),
             cache: CacheConfig::default(),
             catalog: Arc::new(Catalog::defaults()),
@@ -420,7 +406,7 @@ fn pack_state(config: EdgeConfig) -> PackState {
         layout,
         resolver,
         receive,
-        handle_resolver,
+        declaration_resolver,
         pack_slots,
         cache,
         catalog,
@@ -432,7 +418,7 @@ fn pack_state(config: EdgeConfig) -> PackState {
         layout,
         resolver,
         receive,
-        handle_resolver,
+        declaration_resolver,
         pack_slots,
         cache: cache::PackCache::new(cache, clock),
         catalog,
@@ -467,9 +453,7 @@ fn advertisement_routes(state: PackState) -> knot_edge::ZeroRttRoutes {
                       headers: HeaderMap| {
                     let state = named_state.clone();
                     async move {
-                        let owner = resolve_owner(&state, &did).await?;
-                        let path = ClonePath::parse(&name).ok_or(PackError::NotFound)?;
-                        let repo_did = resolve_named_did(&state, &owner, &path)?;
+                        let repo_did = resolve_named_did(&state, &did, &name).await?;
                         read_advertisement(
                             &state,
                             repo_did,
@@ -519,35 +503,30 @@ fn bad_path(error: ParseError) -> PackError {
     PackError::BadPath(error.to_string())
 }
 
-async fn resolve_owner(state: &PackState, owner: &str) -> Result<OwnerDid, PackError> {
-    match OwnerRef::parse(owner).ok_or(PackError::NotFound)? {
-        OwnerRef::Did(did) => Ok(did),
-        OwnerRef::Handle(handle) => {
-            let resolver = state.handle_resolver.as_ref().ok_or(PackError::NotFound)?;
-            let did = resolver.resolve(handle).await.ok_or(PackError::NotFound)?;
-            Ok(did.into())
-        }
-    }
-}
-
-fn resolve_named_did(
+async fn resolve_named_did(
     state: &PackState,
-    owner: &OwnerDid,
-    path: &ClonePath,
+    owner: &str,
+    name: &str,
 ) -> Result<RepoDid, PackError> {
-    lookup_did(
-        state
-            .resolver
-            .resolve(&RepoTarget::OwnerPath(owner.clone(), path.clone())),
-    )
+    let owner = OwnerRef::parse(owner).ok_or(PackError::NotFound)?;
+    let path = ClonePath::parse(name).ok_or(PackError::NotFound)?;
+    let resolver = state
+        .declaration_resolver
+        .as_ref()
+        .ok_or(PackError::NotFound)?;
+    let did = resolver
+        .resolve(owner, path)
+        .await
+        .ok_or(PackError::NotFound)?;
+    resolve_did_did(state, &did)
 }
 
 fn resolve_did_did(state: &PackState, did: &RepoDid) -> Result<RepoDid, PackError> {
     lookup_did(state.resolver.resolve(&RepoTarget::Did(did.clone())))
 }
 
-fn open_named(state: &PackState, owner: &OwnerDid, path: &ClonePath) -> Result<Repo, PackError> {
-    let did = resolve_named_did(state, owner, path)?;
+async fn open_named(state: &PackState, owner: &str, name: &str) -> Result<Repo, PackError> {
+    let did = resolve_named_did(state, owner, name).await?;
     state.layout.open(&did).map_err(|_| PackError::NotFound)
 }
 
@@ -829,9 +808,7 @@ async fn upload_named(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, PackError> {
-    let owner = resolve_owner(&state, &did).await?;
-    let path = ClonePath::parse(&name).ok_or(PackError::NotFound)?;
-    let repo = open_named(&state, &owner, &path)?;
+    let repo = open_named(&state, &did, &name).await?;
     upload_dispatch(&state, repo, &decode_request(&headers, body)?).await
 }
 
@@ -886,9 +863,7 @@ async fn upload_archive_named(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, PackError> {
-    let owner = resolve_owner(&state, &did).await?;
-    let path = ClonePath::parse(&name).ok_or(PackError::NotFound)?;
-    let repo = open_named(&state, &owner, &path)?;
+    let repo = open_named(&state, &did, &name).await?;
     archive_dispatch(&state, repo, decode_request(&headers, body)?).await
 }
 

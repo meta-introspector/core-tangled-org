@@ -8,7 +8,7 @@ use futures::StreamExt;
 use knot_acl::{KnotAcl, can_push};
 use knot_index::Resolved;
 use knot_lfs::TransferOp;
-use knot_pack::{PackError, PackLimits, RepoLookup};
+use knot_pack::{PackError, PackLimits};
 use knot_resource::SubjectKey;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{AccountDid, ClonePath, ObjectFormat, OwnerDid, RepoDid};
@@ -58,11 +58,6 @@ enum RepoRef {
     HandlePath(knot_types::Handle, ClonePath),
 }
 
-enum ResolvedRef {
-    Did(RepoDid),
-    OwnerPath(OwnerDid, ClonePath),
-}
-
 fn parse_exec(command: &[u8]) -> Option<(Service, RepoRef)> {
     let text = std::str::from_utf8(command).ok()?.trim();
     if let Some(rest) = text.strip_prefix("git-lfs-transfer ") {
@@ -103,25 +98,6 @@ fn parse_repo_path(raw: &str) -> Option<RepoRef> {
     }
 }
 
-fn resolve_repo_ref<H: HttpTransport, C: Clock>(
-    state: &Arc<SshState<H, C>>,
-    repo_ref: ResolvedRef,
-) -> RepoLookup {
-    let candidate = match repo_ref {
-        ResolvedRef::Did(did) => RepoLookup::Hosted(did),
-        ResolvedRef::OwnerPath(owner, candidates) => RepoLookup::from_resolved(
-            state.index.resolve_clone_path(&owner, &candidates),
-            |found| found,
-        ),
-    };
-    match candidate {
-        RepoLookup::Hosted(did) => {
-            RepoLookup::from_resolved(state.index.owner_of(&did), |_| did.clone())
-        }
-        undecided => undecided,
-    }
-}
-
 pub(crate) async fn run_exec<H: HttpTransport, C: Clock>(
     state: Arc<SshState<H, C>>,
     credential: Credential,
@@ -149,38 +125,43 @@ pub(crate) async fn run_exec<H: HttpTransport, C: Clock>(
             return fail(channel, &state.catalog.ssh.too_many_operations.text()).await;
         }
     };
-    let resolved_ref = match repo_ref {
-        RepoRef::Did(did) => ResolvedRef::Did(did),
-        RepoRef::OwnerPath(owner, candidates) => ResolvedRef::OwnerPath(owner, candidates),
-        RepoRef::HandlePath(owner_handle, candidates) => {
+    let declared = match repo_ref {
+        RepoRef::Did(did) => Err(did),
+        RepoRef::OwnerPath(owner, path) => Ok((knot_types::OwnerRef::Did(owner), path)),
+        RepoRef::HandlePath(handle, path) => Ok((knot_types::OwnerRef::Handle(handle), path)),
+    };
+    let did = match declared {
+        Err(did) => did,
+        Ok((owner, path)) => {
             let Some(_lookup_permit) = state.lookup_slots.try_acquire() else {
                 tracing::warn!(
                     ?peer,
-                    "ssh exec rejected, the lookup budget can't resolve another handle"
+                    "ssh exec rejected, the lookup budget can't resolve another declaration"
                 );
                 return fail(channel, &state.catalog.ssh.too_many_operations.text()).await;
             };
-            match state
-                .atproto
-                .resolve_handle_to_did(&owner_handle)
-                .await
-                .ok()
-            {
-                Some(did) => ResolvedRef::OwnerPath(did.into(), candidates),
-                None => {
+            match state.atproto.try_find_declaration(&owner, &path).await {
+                Ok(Some(did)) => did,
+                Ok(None) => {
+                    fail(channel, &state.catalog.ssh.repo_not_found.text()).await;
+                    return;
+                }
+                Err(error) => {
+                    tracing::warn!(%owner, %error, "the repository's declaration wouldn't resolve");
                     fail(channel, &state.catalog.ssh.repo_not_found.text()).await;
                     return;
                 }
             }
         }
     };
-    let repo_did = match resolve_repo_ref(&state, resolved_ref) {
-        RepoLookup::Hosted(did) => did,
-        RepoLookup::Unhosted => {
+    let repo_did = match state.index.owner_of(&did) {
+        Ok(Some(_)) => did,
+        Ok(None) => {
             fail(channel, &state.catalog.ssh.repo_not_found.text()).await;
             return;
         }
-        RepoLookup::Unavailable => {
+        Err(error) => {
+            tracing::warn!(repo = %did, %error, "the repo's manifest wouldn't read");
             fail(channel, &state.catalog.ssh.index_warming.text()).await;
             return;
         }
@@ -880,8 +861,11 @@ async fn resolve_pusher<H: HttpTransport, C: Clock>(
         Credential::Offered(key) => key,
     };
     let owner = match state.index.owner_of(repo) {
-        Resolved::Ready(Some(owner)) => Some(AccountDid::from(owner)),
-        _ => None,
+        Ok(owner) => owner.map(AccountDid::from),
+        Err(error) => {
+            tracing::warn!(repo = %repo, %error, "the push check couldn't read the repo's manifest");
+            return PusherLookup::Unavailable;
+        }
     };
     {
         let index = Arc::clone(&state.index);
