@@ -4,7 +4,7 @@ ARG HYDRANT_REF=main
 RUN apk add --no-cache git \
     && git clone --depth 1 --branch "$HYDRANT_REF" "$HYDRANT_REPO" /hydrant
 
-FROM rust:1.96-slim-trixie AS builder
+FROM rust:1.99.0-slim-trixie AS builder
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates pkg-config perl make cmake clang mold \
     && rm -rf /var/lib/apt/lists/*

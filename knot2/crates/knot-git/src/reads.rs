@@ -782,7 +782,7 @@ fn parse_gitmodules(content: &str) -> Vec<Submodule> {
             if let Some(rest) = line.strip_prefix("[submodule \"")
                 && let Some(name) = rest.strip_suffix("\"]")
             {
-                done.extend(current.and_then(&finish));
+                done.extend(current.and_then(finish));
                 return (
                     done,
                     Some(Partial {
@@ -794,7 +794,7 @@ fn parse_gitmodules(content: &str) -> Vec<Submodule> {
                 );
             }
             if line.starts_with('[') {
-                done.extend(current.and_then(&finish));
+                done.extend(current.and_then(finish));
                 return (done, None);
             }
             let current = current.map(|mut partial| {
@@ -812,6 +812,6 @@ fn parse_gitmodules(content: &str) -> Vec<Submodule> {
             (done, current)
         },
     );
-    sections.extend(last.and_then(&finish));
+    sections.extend(last.and_then(finish));
     sections
 }

@@ -311,7 +311,7 @@ pub fn load_or_create_host_key(path: &Path) -> Result<PrivateKey, SshError> {
         message,
     };
     let load = || {
-        ensure_secure_perms(path).map_err(&report)?;
+        ensure_secure_perms(path).map_err(report)?;
         russh::keys::load_secret_key(path, None).map_err(|error| report(error.to_string()))
     };
     if path.exists() {

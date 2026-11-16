@@ -1110,7 +1110,7 @@ impl KeyProjection {
             false => false,
             true => {
                 self.swept_at
-                    .fetch_update(Ordering::AcqRel, Ordering::Acquire, |swept| {
+                    .try_update(Ordering::AcqRel, Ordering::Acquire, |swept| {
                         (now.get() >= due_at(swept)).then_some(now.get())
                     })
                     .is_ok()
@@ -1389,7 +1389,7 @@ impl KeyProjection {
 
     fn reserve_bytes(&self, growth: isize) -> bool {
         self.tracked_bytes
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |tracked| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |tracked| {
                 let next = tracked.saturating_add_signed(growth);
                 (growth <= 0 || next <= self.budget.get()).then_some(next)
             })
