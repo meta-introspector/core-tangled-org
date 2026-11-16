@@ -71,7 +71,7 @@
 	});
 </script>
 
-<div class="space-y-md px-2xs pt-md pb-48 max-sm:pb-xs">
+<div class="space-y-md px-2xs pt-md pb-xs">
 	{#each groups as group (group.version ?? "pre")}
 		<div
 			in:revealHeight={{
