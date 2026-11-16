@@ -9,6 +9,8 @@ export TANGLED_ZOEKT_ALLOW_HTTP=true
 # result links use this as their base, so it has to be the web app
 export TANGLED_ZOEKT_APPVIEW_URL=https://web.tngl.boltless.dev
 export TANGLED_ZOEKT_SERVER_LISTEN=127.0.0.1:$TNGL_ZOEKT_TNGL_INDEXSERVER_PORT
+export TANGLED_ZOEKT_JETSTREAM_ENDPOINT=wss://hydrant.tngl.boltless.dev/subscribe
+export TANGLED_ZOEKT_JETSTREAM_CURSOR_FILE=$TNGL_STATE/data/zoekt-tngl-indexserver/jetstream-cursor
 # local knots and plc use the dev ca, which the system store doesn't trust
 export SSL_CERT_FILE=$TNGL_CERTS/root.crt
 export GIT_SSL_CAINFO=$TNGL_CERTS/root.crt

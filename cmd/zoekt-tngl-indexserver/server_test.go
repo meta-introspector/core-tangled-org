@@ -1,12 +1,17 @@
 package main
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
+	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/jetstream"
 	"tangled.org/core/repoident"
 )
 
@@ -80,5 +85,66 @@ func TestRepoCloneURL(t *testing.T) {
 	const want = "https://knot.oyster.cafe/did:plc:limpet"
 	if got := repo.CloneURL(); got != want {
 		t.Errorf("CloneURL = %q, want %q", got, want)
+	}
+}
+
+func refsEvent(t *testing.T, op, rkey, defaultBranch string, refLines ...string) *jetstream.Event {
+	t.Helper()
+	return refsEventEncoded(t, base64.StdEncoding, op, rkey, defaultBranch, refLines...)
+}
+
+// hydrant pads $bytes, while atproto's own encoding leaves the padding off
+func refsEventEncoded(t *testing.T, enc *base64.Encoding, op, rkey, defaultBranch string, refLines ...string) *jetstream.Event {
+	t.Helper()
+	record, err := json.Marshal(map[string]any{
+		"$type":         org_tangled.GitRefsNSID,
+		"defaultBranch": defaultBranch,
+		"refs":          map[string]string{"$bytes": enc.EncodeToString([]byte(strings.Join(refLines, "\n") + "\n"))},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &jetstream.Event{Did: "did:plc:limpet", Kind: jetstream.EventKindCommit, Commit: &jetstream.Commit{
+		Operation:  op,
+		Collection: org_tangled.GitRefsNSID,
+		RKey:       rkey,
+		Record:     record,
+	}}
+}
+
+func TestRefsIndexRequest(t *testing.T) {
+	refs := []string{
+		sha1Oid + " refs/heads/main",
+		sha256Oid + " refs/heads/trunk",
+		strings.Repeat("c", 40) + " refs/tags/trunk",
+	}
+	trunk := []indexBranch{{Name: "trunk", Version: objectID(sha256Oid)}}
+	cases := map[string]struct {
+		evt  *jetstream.Event
+		want []indexBranch
+	}{
+		"update indexes the default branch":  {evt: refsEvent(t, jetstream.CommitOperationUpdate, "self", "trunk", refs...), want: trunk},
+		"create indexes the default branch":  {evt: refsEvent(t, jetstream.CommitOperationCreate, "self", "trunk", refs...), want: trunk},
+		"unpadded bytes are read too":        {evt: refsEventEncoded(t, base64.RawStdEncoding, jetstream.CommitOperationUpdate, "self", "trunk", refs...), want: trunk},
+		"delete is skipped":                  {evt: refsEvent(t, jetstream.CommitOperationDelete, "self", "trunk", refs...)},
+		"other rkey is skipped":              {evt: refsEvent(t, jetstream.CommitOperationUpdate, "other", "trunk", refs...)},
+		"unpushed default branch is skipped": {evt: refsEvent(t, jetstream.CommitOperationUpdate, "self", "dev", refs...)},
+		"tag named like the default branch":  {evt: refsEvent(t, jetstream.CommitOperationUpdate, "self", "trunk", refs[2])},
+		"bad sha on the default branch":      {evt: refsEvent(t, jetstream.CommitOperationUpdate, "self", "main", "--upload-pack=x refs/heads/main")},
+		"default branch is a git option":     {evt: refsEvent(t, jetstream.CommitOperationUpdate, "self", "-d", sha1Oid+" refs/heads/-d")},
+	}
+	for label, tc := range cases {
+		t.Run(label, func(t *testing.T) {
+			req, ok := refsIndexRequest(tc.evt)
+			if ok != (tc.want != nil) {
+				t.Fatalf("ok = %v, want %v (req %v)", ok, tc.want != nil, req)
+			}
+			if !ok {
+				return
+			}
+			if req.Repo != "did:plc:limpet" || !slices.Equal(req.Branches, tc.want) {
+				t.Errorf("req = %+v, want did:plc:limpet with %v", req, tc.want)
+			}
+		})
 	}
 }

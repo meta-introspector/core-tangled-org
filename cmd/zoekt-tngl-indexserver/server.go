@@ -34,10 +34,17 @@ func NewIndexServer(cfg *Config) *IndexServer {
 	}
 }
 
-func (s *IndexServer) Run(ctx context.Context) {
-	// // Start a goroutine which updates the queue with commits to index.
-	// go func() {
-	// }()
+func (s *IndexServer) Run(ctx context.Context) error {
+	var subscribed <-chan struct{}
+	if s.cfg.JetstreamEndpoint != "" {
+		done, err := s.subscribeRefs(ctx)
+		if err != nil {
+			return fmt.Errorf("subscribing to %s: %w", s.cfg.JetstreamEndpoint, err)
+		}
+		subscribed = done
+	} else {
+		log.Printf("no jetstream endpoint, only /admin requests trigger indexing")
+	}
 
 	for range s.cfg.IndexConcurrency {
 		go s.processQueue(ctx)
@@ -49,9 +56,19 @@ func (s *IndexServer) Run(ctx context.Context) {
 	mux.HandleFunc("/debug/queue", s.handleDebugQueue)
 	mux.HandleFunc("/admin/forceIndex", s.handleForceIndex)
 	mux.HandleFunc("/admin/enqueueIndex", s.handleEnqueueIndex)
-	if err := http.ListenAndServe(s.cfg.Listen, mux); err != nil {
-		log.Fatal(err)
+	go func() {
+		if err := http.ListenAndServe(s.cfg.Listen, mux); err != nil {
+			log.Fatal(err)
+		}
+	}()
+
+	<-ctx.Done()
+	if subscribed != nil {
+		// the final cursor save waits for held events, so let go of the ones still queued
+		s.queue.DropTickets()
+		<-subscribed
 	}
+	return ctx.Err()
 }
 
 func (s *IndexServer) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -137,7 +154,7 @@ func (s *IndexServer) handleEnqueueIndex(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if !s.queue.Enqueue(req) {
+	if !s.queue.Enqueue(req, nil) {
 		// queue full: reject so the producer retries later
 		http.Error(w, "index queue full", http.StatusServiceUnavailable)
 		s.incrementRequestsTotal(r.Method, route, http.StatusServiceUnavailable)
@@ -199,14 +216,21 @@ func (s *IndexServer) processQueue(ctx context.Context) {
 		default:
 		}
 
-		req, ok := s.queue.Pop()
+		item, ok := s.queue.Pop()
 		if !ok {
 			time.Sleep(time.Second)
 			continue
 		}
 
-		if err := gitIndex(ctx, s.cfg, s.dir, req); err != nil {
-			log.Printf("indexing repo %s failed: %v", req.Repo, err)
+		err := gitIndex(ctx, s.cfg, s.dir, item.req)
+		if err != nil && ctx.Err() != nil {
+			// shutdown cut it short, so the cursor stays before its event and the next start replays it
+			item.ticket.Drop()
+			continue
 		}
+		if err != nil {
+			log.Printf("indexing repo %s failed: %v", item.req.Repo, err)
+		}
+		item.ticket.Done()
 	}
 }

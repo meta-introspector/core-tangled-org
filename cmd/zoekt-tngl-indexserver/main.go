@@ -122,6 +122,16 @@ func run(args []string) error {
 					Usage:   "accept repo DIDs whose knot service endpoint is plaintext http.",
 					Sources: cli.EnvVars("TANGLED_ZOEKT_ALLOW_HTTP"),
 				},
+				&cli.StringFlag{
+					Name:    "jetstream-endpoint",
+					Usage:   "jetstream to subscribe for org.tangled.git.refs records",
+					Sources: cli.EnvVars("TANGLED_ZOEKT_JETSTREAM_ENDPOINT"),
+				},
+				&cli.StringFlag{
+					Name:    "jetstream-cursor-file",
+					Usage:   "file keeping the jetstream cursor, so a restart doesn't skip pushes. required with -jetstream-endpoint.",
+					Sources: cli.EnvVars("TANGLED_ZOEKT_JETSTREAM_CURSOR_FILE"),
+				},
 			},
 		},
 		{
@@ -159,6 +169,9 @@ type Config struct {
 	Listen     string
 
 	KnotScheme repoident.SchemePolicy
+
+	JetstreamEndpoint   string
+	JetstreamCursorFile string
 }
 
 func createMissingDirectories(cfg *Config) {
@@ -191,14 +204,16 @@ func runIndexServer(ctx context.Context, cmd *cli.Command) error {
 		AppviewUrl:       cmd.String("appview-url"),
 		Listen:           cmd.String("listen"),
 		KnotScheme:       repoident.SchemeFor(cmd.Bool("allow-http")),
+
+		JetstreamEndpoint:   cmd.String("jetstream-endpoint"),
+		JetstreamCursorFile: cmd.String("jetstream-cursor-file"),
+	}
+	if cfg.JetstreamEndpoint != "" && cfg.JetstreamCursorFile == "" {
+		return errors.New("-jetstream-cursor-file is required with -jetstream-endpoint")
 	}
 	createMissingDirectories(cfg)
 
-	server := NewIndexServer(cfg)
-	go server.Run(ctx)
-
-	<-ctx.Done()
-	return ctx.Err()
+	return NewIndexServer(cfg).Run(ctx)
 }
 
 // sub-process to index a fetched repository
