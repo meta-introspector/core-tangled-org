@@ -10236,9 +10236,9 @@ rec {
       };
       "gengo-language" = rec {
         crateName = "gengo-language";
-        version = "0.15.0";
+        version = "0.14.3";
         edition = "2024";
-        sha256 = "13vrrgx59mmi9fhsyjrvivw3rjh0s5bxcw3dcmfxfxb3g4v3ild3";
+        sha256 = "10jccrfsi69szr2akpjh0k5shgx5xhvd4v96s4jrca6rw0ssrx5r";
         libName = "gengo_language";
         dependencies = [
           {
@@ -28218,9 +28218,9 @@ rec {
       };
       "regex" = rec {
         crateName = "regex";
-        version = "1.13.1";
+        version = "1.12.4";
         edition = "2021";
-        sha256 = "1391a0a4100ik8cp7l577p3ip3haqq03rd9c5vdr7vcfdixj687h";
+        sha256 = "1fm6si2xpmhwqflabdqsakc0qkq718wx2ljl37nbj75fb5vjnagi";
         authors = [
           "The Rust Project Developers"
           "Andrew Gallant <jamslam@gmail.com>"
@@ -28276,9 +28276,9 @@ rec {
       };
       "regex-automata" = rec {
         crateName = "regex-automata";
-        version = "0.4.18";
+        version = "0.4.14";
         edition = "2021";
-        sha256 = "1cml0rm0ssqfkibh9nh3gy4b6hbsbicj1rihpwf2a4v4nawm71dd";
+        sha256 = "13xf7hhn4qmgfh784llcp2kzrvljd13lb2b1ca0mwnf15w9d87bf";
         libName = "regex_automata";
         authors = [
           "The Rust Project Developers"
