@@ -1,0 +1,996 @@
+//! a private repo only opens through a `Reader`, nothing else can reach the private layout
+
+use std::convert::Infallible;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use axum::extract::{FromRequestParts, MatchedPath, Query, Request};
+use axum::http::HeaderValue;
+use axum::http::header::{AUTHORIZATION, CACHE_CONTROL};
+use axum::http::request::Parts;
+use axum::middleware::Next;
+use axum::response::Response;
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use jacquard_common::service_auth::{parse_jwt, verify_signature};
+use jacquard_common::types::did::Did;
+use knotmirror_git::layout::{Layout, PrivateLayout};
+use knotmirror_git::scratch::TempRepository;
+use serde_json::Value;
+use tangled_axum::atproto::{AtprotoService as _, ClaimsPolicy, resolve_signing_key};
+
+use crate::AppState;
+use crate::error::XrpcError;
+
+const GET_ARCHIVE: &str = "org.tangled.temp.git.getArchive";
+const LINK_TOKEN_PARAM: &str = "token";
+
+#[derive(Clone, Default)]
+pub(crate) struct PrivateRepos(Option<Arc<PrivateLayout>>);
+
+impl PrivateRepos {
+    pub(crate) fn new(layout: PrivateLayout) -> Self {
+        Self(Some(Arc::new(layout)))
+    }
+
+    fn layout(&self) -> Option<&PrivateLayout> {
+        self.0.as_deref()
+    }
+}
+
+pub(crate) enum Repo {
+    Plain(gix::Repository),
+    Scratch(TempRepository),
+}
+
+impl std::ops::Deref for Repo {
+    type Target = gix::Repository;
+    fn deref(&self) -> &gix::Repository {
+        match self {
+            Self::Plain(repo) => repo,
+            Self::Scratch(repo) => repo,
+        }
+    }
+}
+
+pub(crate) enum Source<'a> {
+    Public(&'a Layout),
+    Private(&'a PrivateLayout),
+}
+
+fn not_found(detail: impl ToString) -> XrpcError {
+    XrpcError::RepoNotFound {
+        detail: detail.to_string(),
+    }
+}
+
+impl Source<'_> {
+    pub(crate) fn repo_path(&self, repo: &Did) -> PathBuf {
+        match self {
+            Self::Public(layout) => layout.repo_path(repo),
+            Self::Private(layout) => layout.repo_path(repo),
+        }
+    }
+
+    pub(crate) fn open(&self, repo: &Did) -> Result<gix::Repository, XrpcError> {
+        match self {
+            Self::Public(layout) => layout.open(repo),
+            Self::Private(layout) => layout.open(repo),
+        }
+        .map_err(not_found)
+    }
+
+    pub(crate) fn open_capped(&self, repo: &Did, limit: u64) -> Result<gix::Repository, XrpcError> {
+        gix::open_opts(
+            self.repo_path(repo),
+            gix::open::Options::default()
+                .config_overrides([format!("gitoxide.objects.allocLimit={limit}")]),
+        )
+        .map_err(not_found)
+    }
+
+    pub(crate) fn open_repos(&self, repos: &[&Did]) -> Result<Repo, XrpcError> {
+        let span = tracing::Span::current();
+        match (self, repos) {
+            (_, [repo]) => {
+                span.record("repo", repo.as_str());
+                self.open(repo).map(Repo::Plain)
+            }
+            (Self::Private(_), [repo, other]) if repo == other => {
+                span.record("repo", repo.as_str());
+                self.open(repo).map(Repo::Plain)
+            }
+            // the gate never gives a private source two different repos
+            (Self::Private(_), _) => Err(not_found("no such repo")),
+            (Self::Public(layout), [repo, other]) => {
+                span.record("repo", repo.as_str());
+                span.record("base_repo", other.as_str());
+                Ok(Repo::Scratch(layout.open_scratch(&[*repo, *other])?))
+            }
+            (Self::Public(_), _) => Err(XrpcError::InvalidRequest(
+                "repos must name one or two repositories".to_owned(),
+            )),
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+struct Touched(Arc<AtomicBool>);
+
+pub(crate) async fn no_store_private(mut request: Request, next: Next) -> Response {
+    let touched = Touched::default();
+    request.extensions_mut().insert(touched.clone());
+    let mut response = next.run(request).await;
+    if touched.0.load(Ordering::Relaxed) {
+        response
+            .headers_mut()
+            .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    response
+}
+
+/// tokens are only checked once a private repo is asked for, public reads skip it
+pub(crate) struct Reader {
+    method: Option<String>,
+    bearer: Option<String>,
+    link: Option<String>,
+    touched: Option<Touched>,
+}
+
+impl FromRequestParts<AppState> for Reader {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _: &AppState) -> Result<Self, Infallible> {
+        let method = parts
+            .extensions
+            .get::<MatchedPath>()
+            .and_then(|path| path.as_str().strip_prefix("/xrpc/"))
+            .map(str::to_owned);
+        let bearer = parts
+            .headers
+            .get(AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.strip_prefix("Bearer "))
+            .map(str::to_owned);
+        let link = Query::<Vec<(String, String)>>::try_from_uri(&parts.uri)
+            .ok()
+            .and_then(|Query(pairs)| {
+                pairs
+                    .into_iter()
+                    .find_map(|(name, value)| (name == LINK_TOKEN_PARAM).then_some(value))
+            });
+        Ok(Self {
+            method,
+            bearer,
+            link,
+            touched: parts.extensions.get::<Touched>().cloned(),
+        })
+    }
+}
+
+impl Reader {
+    pub(crate) async fn source<'a>(&self, state: &'a AppState, repos: &[&Did]) -> Source<'a> {
+        self.source_at(state, repos, None).await
+    }
+
+    /// an archive link is only tried with a rev, and must name that rev
+    pub(crate) async fn source_at<'a>(
+        &self,
+        state: &'a AppState,
+        repos: &[&Did],
+        rev: Option<&str>,
+    ) -> Source<'a> {
+        // a mixed pair reads from the public layout, where a private repo is missing
+        let private = match (repos, state.private.layout()) {
+            ([repo, rest @ ..], Some(private))
+                if rest.iter().all(|other| other == repo) && private.repo_path(repo).exists() =>
+            {
+                Some((*repo, private))
+            }
+            _ => None,
+        };
+        let Some((repo, private)) = private else {
+            return Source::Public(&state.layout);
+        };
+        match self.admitted(state, repo, rev).await {
+            Some(touched) => {
+                touched.0.store(true, Ordering::Relaxed);
+                Source::Private(private)
+            }
+            None => Source::Public(&state.layout),
+        }
+    }
+
+    // nobody gets in without the marker, because the answer couldn't be made no-store
+    async fn admitted(&self, state: &AppState, repo: &Did, rev: Option<&str>) -> Option<&Touched> {
+        let (method, touched) = self.method.as_deref().zip(self.touched.as_ref())?;
+        let header = self.bearer.as_deref().map(|token| (token, false));
+        let link = self
+            .link
+            .as_deref()
+            .filter(|_| method == GET_ARCHIVE && rev.is_some())
+            .map(|token| (token, true));
+        for (token, linked) in header.into_iter().chain(link) {
+            if accepts(state, token, linked, method, repo, rev).await {
+                return Some(touched);
+            }
+        }
+        None
+    }
+}
+
+// a configured service, signing for this method and for the repo and ref the link was made for.
+// the cheap checks go first so a stranger's token never makes us resolve a did
+async fn accepts(
+    state: &AppState,
+    token: &str,
+    linked: bool,
+    method: &str,
+    repo: &Did,
+    rev: Option<&str>,
+) -> bool {
+    let Ok(parsed) = parse_jwt(token) else {
+        return false;
+    };
+    let claims = parsed.claims();
+    let served = state
+        .proxy
+        .as_deref()
+        .is_some_and(|proxy| proxy.serves(claims.iss.as_str()));
+    let for_method = claims
+        .lxm
+        .as_ref()
+        .is_some_and(|lxm| lxm.as_str() == method);
+    if !served || !for_method || !names(token, linked, repo, rev) {
+        return false;
+    }
+    let Ok(key) = resolve_signing_key(state.resolver(), &claims.iss).await else {
+        return false;
+    };
+    verify_signature(&parsed, &key).is_ok()
+        && ClaimsPolicy::from(&state.service_auth)
+            .check(claims, state.clock.now_unix_micros())
+            .await
+            .is_ok()
+}
+
+// a link has to name its repo and ref. a header token can skip them but can't name other ones
+fn names(token: &str, linked: bool, repo: &Did, rev: Option<&str>) -> bool {
+    let payload: Option<Value> = token
+        .split('.')
+        .nth(1)
+        .and_then(|payload| URL_SAFE_NO_PAD.decode(payload).ok())
+        .and_then(|payload| serde_json::from_slice(&payload).ok());
+    let Some(payload) = payload else {
+        return false;
+    };
+    let claim = |name: &str| payload.get(name).map(|value| value.as_str());
+    let agrees = |claimed: Option<Option<&str>>, wanted: Option<&str>| match claimed {
+        Some(claimed) => claimed.is_some() && claimed == wanted,
+        None => !linked,
+    };
+    agrees(claim("repo"), Some(repo.as_str())) && agrees(claim("ref"), rev)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, HashMap};
+    use std::path::Path;
+    use std::process::Command;
+    use std::sync::{Arc, Mutex};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use axum::Router;
+    use axum::extract::{Path as UrlPath, State};
+    use axum::http::StatusCode;
+    use axum::routing::get;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use bobbin_runtime::{OsEntropy, ReqwestHttp, SystemClock};
+    use jacquard_axum::service_auth::ServiceAuthConfig;
+    use jacquard_common::deps::fluent_uri::Uri as BaseUri;
+    use jacquard_identity::JacquardResolver;
+    use jacquard_identity::resolver::PlcSource;
+    use k256::ecdsa::{Signature, SigningKey, signature::Signer as _};
+    use knotmirror_git::layout::PrivateLayout;
+    use knotmirror_types::{KnotPolicy, ProxiedService, ServiceSigner};
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    const ARCHIVE: &str = "org.tangled.temp.git.getArchive";
+    const PUSH: &str = "org.tangled.git.receivePack";
+    const PRIVATE: &str = "did:plc:vault";
+    const OTHER_PRIVATE: &str = "did:plc:cellar";
+    const PUBLIC: &str = "did:plc:garden";
+    const MISSING: &str = "did:plc:nobody";
+
+    fn now() -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    }
+
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@t")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@t")
+            .output()
+            .expect("run git");
+        assert!(out.status.success(), "git {args:?} failed");
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    }
+
+    struct Actor {
+        did: String,
+        seed: u8,
+        signer: ServiceSigner,
+    }
+
+    impl Actor {
+        fn new(name: &str, seed: u8) -> Self {
+            let did = format!("did:plc:{name:x<24}");
+            let mut key = vec![0x81, 0x26];
+            key.extend_from_slice(&[seed; 32]);
+            let encoded = format!("z{}", bs58::encode(key).into_string());
+            let signer =
+                ServiceSigner::new(Did::new_owned(did.as_str()).unwrap(), &encoded, &OsEntropy)
+                    .unwrap();
+            Self { did, seed, signer }
+        }
+
+        fn claims(&self, audience: &str, lxm: &str) -> Value {
+            json!({
+                "iss": self.did,
+                "aud": audience,
+                "lxm": lxm,
+                "iat": now(),
+                "exp": now() + 60,
+                "jti": format!("{:x}", rand_id()),
+            })
+        }
+
+        fn sign(&self, claims: &Value) -> String {
+            sign_with(self.seed, claims)
+        }
+    }
+
+    fn rand_id() -> u64 {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn sign_with(seed: u8, claims: &Value) -> String {
+        let key = SigningKey::from_slice(&[seed; 32]).unwrap();
+        let input = format!(
+            "{}.{}",
+            URL_SAFE_NO_PAD.encode(br#"{"alg":"ES256K","typ":"JWT"}"#),
+            URL_SAFE_NO_PAD.encode(claims.to_string()),
+        );
+        let signature: Signature = key.sign(input.as_bytes());
+        format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature.to_bytes()))
+    }
+
+    async fn serve(router: Router) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, router).await });
+        url
+    }
+
+    #[derive(Debug, PartialEq)]
+    struct Answer {
+        status: StatusCode,
+        headers: BTreeMap<String, String>,
+        body: Vec<u8>,
+    }
+
+    impl Answer {
+        fn no_store(&self) -> bool {
+            self.headers.get("cache-control").map(String::as_str) == Some("no-store")
+        }
+    }
+
+    struct World {
+        url: String,
+        mirror: Actor,
+        bobbin: Actor,
+        stranger: Actor,
+        base: String,
+        head: String,
+        _root: tempfile::TempDir,
+    }
+
+    async fn world(with_private_root: bool) -> World {
+        let root = tempfile::tempdir().unwrap();
+        let work = root.path().join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        git(&work, &["init", "-q", "-b", "main"]);
+        let mut commits = Vec::new();
+        for n in 0..2 {
+            std::fs::write(work.join("file.txt"), format!("{n}\n")).unwrap();
+            git(&work, &["add", "."]);
+            git(&work, &["commit", "-q", "-m", &format!("change {n}")]);
+            commits.push(git(&work, &["rev-parse", "HEAD"]));
+        }
+        let (public_root, private_root) = (root.path().join("public"), root.path().join("private"));
+        for (dir, did) in [
+            (&private_root, PRIVATE),
+            (&private_root, OTHER_PRIVATE),
+            (&public_root, PUBLIC),
+        ] {
+            std::fs::create_dir_all(dir).unwrap();
+            let bare = dir.join(did);
+            git(
+                root.path(),
+                &[
+                    "clone",
+                    "-q",
+                    "--bare",
+                    work.to_str().unwrap(),
+                    bare.to_str().unwrap(),
+                ],
+            );
+        }
+
+        let (mirror, bobbin, stranger) = (
+            Actor::new("mirror", 1),
+            Actor::new("bobbin", 2),
+            Actor::new("stranger", 4),
+        );
+        let docs: Arc<Mutex<HashMap<String, Value>>> = Arc::default();
+        for actor in [&mirror, &bobbin, &stranger] {
+            docs.lock()
+                .unwrap()
+                .insert(actor.did.clone(), actor.signer.did_document());
+        }
+        let plc_url = serve(
+            Router::new()
+                .route(
+                    "/{did}",
+                    get(
+                        |State(docs): State<Arc<Mutex<HashMap<String, Value>>>>,
+                         UrlPath(did): UrlPath<String>| async move {
+                            docs.lock()
+                                .unwrap()
+                                .get(&did)
+                                .cloned()
+                                .map(axum::Json)
+                                .ok_or(StatusCode::NOT_FOUND)
+                        },
+                    ),
+                )
+                .with_state(docs),
+        )
+        .await;
+        let http = reqwest::Client::new();
+        let directory = Arc::new(
+            JacquardResolver::new(ReqwestHttp::new(http.clone()), Default::default())
+                .with_plc_source(PlcSource::PlcDirectory {
+                    base: BaseUri::parse(format!("{plc_url}/").as_str())
+                        .unwrap()
+                        .to_owned(),
+                }),
+        );
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://localhost/unused")
+            .unwrap();
+        let state = AppState::new(
+            knotmirror_db::Db::from_pool(pool),
+            Arc::new(public_root),
+            http.clone(),
+            ServiceAuthConfig::new(Did::new_owned(mirror.did.as_str()).unwrap(), directory)
+                .disable_replay_protection(),
+            KnotPolicy {
+                allow_private: true,
+                require_https: false,
+            },
+            Arc::new(SystemClock::new()),
+            None,
+            1 << 20,
+            1 << 20,
+        )
+        .with_signer(Actor::new("mirror", 1).signer, None)
+        .with_proxy(
+            vec![ProxiedService {
+                did: Did::new_owned(bobbin.did.as_str()).unwrap(),
+                notify: Vec::new(),
+                lxm: Vec::new(),
+            }],
+            None,
+            http,
+        )
+        .unwrap();
+        let state = match with_private_root {
+            true => state.with_private(PrivateLayout::new(private_root)),
+            false => state,
+        };
+        World {
+            url: serve(crate::router(state)).await,
+            mirror,
+            bobbin,
+            stranger,
+            base: commits[0].clone(),
+            head: commits[1].clone(),
+            _root: root,
+        }
+    }
+
+    const REPO_PARAMS: &[&str] = &[
+        "repo",
+        "repos",
+        "baseRepo",
+        "headRepo",
+        "targetRepo",
+        "sourceRepo",
+    ];
+
+    struct Route {
+        nsid: &'static str,
+        params: Vec<(&'static str, String)>,
+    }
+
+    impl Route {
+        fn on(&self, repos: &[&str]) -> Vec<(&'static str, String)> {
+            let mut next = 0;
+            let mut params = Vec::new();
+            for (name, value) in &self.params {
+                match *name {
+                    "repos" => params.extend(repos.iter().map(|repo| (*name, (*repo).to_owned()))),
+                    name if REPO_PARAMS.contains(&name) => {
+                        params.push((name, repos[next.min(repos.len() - 1)].to_owned()));
+                        next += 1;
+                    }
+                    name => params.push((name, value.clone())),
+                }
+            }
+            params
+        }
+    }
+
+    impl World {
+        fn routes(&self) -> Vec<Route> {
+            let (c1, c2) = (self.base.clone(), self.head.clone());
+            let social = knot_cobs::social_collections()[0].as_str().to_owned();
+            let route = |nsid, params: &[(&'static str, &str)]| Route {
+                nsid,
+                params: params.iter().map(|(k, v)| (*k, (*v).to_owned())).collect(),
+            };
+            vec![
+                route(
+                    "org.tangled.temp.git.getMergeBase",
+                    &[("repos", PRIVATE), ("base", &c1), ("head", &c2)],
+                ),
+                route(
+                    "org.tangled.temp.git.getEntry",
+                    &[("repo", PRIVATE), ("ref", &c2), ("path", "file.txt")],
+                ),
+                route(
+                    "org.tangled.temp.git.getTree",
+                    &[("repo", PRIVATE), ("ref", "main")],
+                ),
+                route(
+                    "org.tangled.temp.git.getBlob",
+                    &[("repo", PRIVATE), ("ref", &c2), ("path", "file.txt")],
+                ),
+                route("org.tangled.temp.git.listBranches", &[("repo", PRIVATE)]),
+                route("org.tangled.temp.git.listTags", &[("repo", PRIVATE)]),
+                route(
+                    "org.tangled.temp.git.getRef",
+                    &[("repo", PRIVATE), ("ref", "refs/heads/main")],
+                ),
+                route(
+                    ARCHIVE,
+                    &[("repo", PRIVATE), ("ref", &c2), ("prefix", "src")],
+                ),
+                route(
+                    "org.tangled.temp.git.formatPatch",
+                    &[("repo", PRIVATE), ("from", &c1), ("to", &c2)],
+                ),
+                route(
+                    "sh.tangled.git.temp2.getBlame",
+                    &[("repo", PRIVATE), ("ref", "main"), ("path", "file.txt")],
+                ),
+                route(
+                    "sh.tangled.git.temp2.getDiff",
+                    &[
+                        ("baseRepo", PRIVATE),
+                        ("baseCommit", &c1),
+                        ("headRepo", PRIVATE),
+                        ("headCommit", &c2),
+                    ],
+                ),
+                route(
+                    "sh.tangled.git.temp2.getInterdiff",
+                    &[
+                        ("baseRepo", PRIVATE),
+                        ("baseCommit1", &c1),
+                        ("baseCommit2", &c2),
+                        ("headRepo", PRIVATE),
+                        ("headCommit1", &c1),
+                        ("headCommit2", &c2),
+                    ],
+                ),
+                route(
+                    "sh.tangled.git.temp2.mergeCheck",
+                    &[
+                        ("targetRepo", PRIVATE),
+                        ("targetCommit", &c1),
+                        ("sourceRepo", PRIVATE),
+                        ("sourceCommit", &c2),
+                    ],
+                ),
+                route("org.tangled.temp.git.listCommits", &[("repos", PRIVATE)]),
+                route(
+                    "org.tangled.temp.git.listCommitsByRef",
+                    &[("repo", PRIVATE), ("ranges", "main")],
+                ),
+                route(
+                    "org.tangled.temp.repo.listRecordOrigins",
+                    &[("repo", PRIVATE), ("collection", &social)],
+                ),
+                route(
+                    "sh.tangled.repo.listCobVersions",
+                    &[("uri", &format!("at://{PRIVATE}/{social}/abc"))],
+                ),
+            ]
+        }
+
+        async fn ask(&self, nsid: &str, params: &[(&str, String)], token: Option<&str>) -> Answer {
+            let url = reqwest::Url::parse_with_params(&format!("{}/xrpc/{nsid}", self.url), params)
+                .unwrap();
+            let mut request = reqwest::Client::new().get(url);
+            if let Some(token) = token {
+                request = request.bearer_auth(token);
+            }
+            let response = request.send().await.unwrap();
+            Answer {
+                status: response.status(),
+                headers: response
+                    .headers()
+                    .iter()
+                    .filter(|(name, _)| *name != "date")
+                    .map(|(name, value)| (name.to_string(), value.to_str().unwrap().to_owned()))
+                    .collect(),
+                body: response.bytes().await.unwrap().to_vec(),
+            }
+        }
+
+        fn token(&self, from: &Actor, lxm: &str) -> String {
+            from.sign(&from.claims(&self.mirror.did, lxm))
+        }
+
+        async fn missing(&self, route: &Route) -> Answer {
+            self.ask(route.nsid, &route.on(&[MISSING]), None).await
+        }
+    }
+
+    #[tokio::test]
+    async fn a_private_repo_is_missing_to_everyone_but_a_service_with_the_method() {
+        let w = world(true).await;
+        for route in w.routes() {
+            let nsid = route.nsid;
+            let missing = w.missing(&route).await;
+            assert_eq!(missing.status, StatusCode::NOT_FOUND, "{nsid}: {missing:?}");
+            let params = route.on(&[PRIVATE]);
+
+            let other_method = match nsid {
+                "org.tangled.temp.git.listBranches" => "org.tangled.temp.git.getTree",
+                _ => "org.tangled.temp.git.listBranches",
+            };
+            let wrong_audience = w.bobbin.sign(&w.bobbin.claims(&w.stranger.did, nsid));
+            let expired = {
+                let mut claims = w.bobbin.claims(&w.mirror.did, nsid);
+                claims["exp"] = json!(now() - 10);
+                w.bobbin.sign(&claims)
+            };
+            let no_method = {
+                let mut claims = w.bobbin.claims(&w.mirror.did, nsid);
+                claims.as_object_mut().unwrap().remove("lxm");
+                w.bobbin.sign(&claims)
+            };
+            let forged = sign_with(9, &w.bobbin.claims(&w.mirror.did, nsid));
+            for (who, token) in [
+                ("no token", None),
+                ("a stranger", Some(w.token(&w.stranger, nsid))),
+                ("the mirror itself", Some(w.token(&w.mirror, nsid))),
+                ("another method", Some(w.token(&w.bobbin, other_method))),
+                ("another audience", Some(wrong_audience)),
+                ("expired", Some(expired)),
+                ("no method", Some(no_method)),
+                ("someone else's key", Some(forged)),
+            ] {
+                let answer = w.ask(nsid, &params, token.as_deref()).await;
+                assert_eq!(answer, missing, "{nsid} for {who}");
+            }
+
+            let link = {
+                let mut claims = w.bobbin.claims(&w.mirror.did, nsid);
+                claims["repo"] = json!(PRIVATE);
+                claims["ref"] = json!(w.head);
+                w.bobbin.sign(&claims)
+            };
+            let mut linked = params.clone();
+            linked.push(("token", link));
+            if nsid != ARCHIVE {
+                let answer = w.ask(nsid, &linked, None).await;
+                assert_eq!(answer, missing, "{nsid} through a token in the url");
+            }
+
+            let token = w.token(&w.bobbin, nsid);
+            let answer = w.ask(nsid, &params, Some(&token)).await;
+            assert!(answer.no_store(), "{nsid}: {:?}", answer.headers);
+            assert_ne!(answer, missing, "{nsid} should be open to the service");
+            assert!(
+                !String::from_utf8_lossy(&answer.body).contains("repository not found"),
+                "{nsid}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn the_routes_that_read_git_open_for_the_service() {
+        let w = world(true).await;
+        let cob = [
+            "org.tangled.temp.repo.listRecordOrigins",
+            "sh.tangled.repo.listCobVersions",
+        ];
+        for route in w.routes().iter().filter(|r| !cob.contains(&r.nsid)) {
+            let token = w.token(&w.bobbin, route.nsid);
+            let answer = w.ask(route.nsid, &route.on(&[PRIVATE]), Some(&token)).await;
+            assert_eq!(
+                answer.status,
+                StatusCode::OK,
+                "{}: {:?}",
+                route.nsid,
+                answer
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn without_a_private_root_nothing_private_is_served() {
+        let w = world(false).await;
+        for route in w.routes() {
+            let missing = w.missing(&route).await;
+            let token = w.token(&w.bobbin, route.nsid);
+            let answer = w.ask(route.nsid, &route.on(&[PRIVATE]), Some(&token)).await;
+            assert_eq!(answer, missing, "{}", route.nsid);
+        }
+    }
+
+    // a pair of repos means a scratch repo, which only sees the public layout
+    #[tokio::test]
+    async fn a_private_repo_is_never_read_together_with_another_repo() {
+        let w = world(true).await;
+        let compares = [
+            "org.tangled.temp.git.getMergeBase",
+            "org.tangled.temp.git.listCommits",
+            "sh.tangled.git.temp2.getDiff",
+            "sh.tangled.git.temp2.getInterdiff",
+            "sh.tangled.git.temp2.mergeCheck",
+        ];
+        for route in w.routes().iter().filter(|r| compares.contains(&r.nsid)) {
+            let token = w.token(&w.bobbin, route.nsid);
+            for (pair, gone) in [
+                ([PUBLIC, PRIVATE], [PUBLIC, MISSING]),
+                ([PRIVATE, PUBLIC], [MISSING, PUBLIC]),
+                ([PRIVATE, OTHER_PRIVATE], [MISSING, MISSING]),
+            ] {
+                let answer = w.ask(route.nsid, &route.on(&pair), Some(&token)).await;
+                let missing = w.ask(route.nsid, &route.on(&gone), None).await;
+                assert_eq!(answer, missing, "{} on {pair:?}", route.nsid);
+                assert!(!answer.no_store(), "{} on {pair:?}", route.nsid);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_public_repo_is_served_as_before_with_or_without_a_token() {
+        let w = world(true).await;
+        let route = Route {
+            nsid: "org.tangled.temp.git.getBlob",
+            params: vec![
+                ("repo", PUBLIC.to_owned()),
+                ("ref", w.head.clone()),
+                ("path", "file.txt".to_owned()),
+            ],
+        };
+        let token = w.token(&w.bobbin, route.nsid);
+        for token in [None, Some(token.as_str()), Some("not a token")] {
+            let answer = w.ask(route.nsid, &route.on(&[PUBLIC]), token).await;
+            assert_eq!(answer.status, StatusCode::OK);
+            assert_eq!(
+                answer.headers["cache-control"],
+                "public, max-age=31536000, immutable"
+            );
+        }
+    }
+
+    fn archive_link(w: &World, edit: impl FnOnce(&mut Value)) -> String {
+        let mut claims = w.bobbin.claims(&w.mirror.did, ARCHIVE);
+        claims["repo"] = json!(PRIVATE);
+        claims["ref"] = json!(w.head);
+        edit(&mut claims);
+        w.bobbin.sign(&claims)
+    }
+
+    fn archive_route(w: &World) -> Route {
+        w.routes().into_iter().find(|r| r.nsid == ARCHIVE).unwrap()
+    }
+
+    async fn through_link(w: &World, repo: &str, rev: &str, token: &str) -> Answer {
+        let mut params = archive_route(w).on(&[repo]);
+        params.iter_mut().find(|(k, _)| *k == "ref").unwrap().1 = rev.to_owned();
+        params.push(("token", token.to_owned()));
+        w.ask(ARCHIVE, &params, None).await
+    }
+
+    #[tokio::test]
+    async fn an_archive_link_opens_the_repo_and_ref_it_names_and_is_no_store() {
+        let w = world(true).await;
+        let link = archive_link(&w, |_| {});
+        let answer = through_link(&w, PRIVATE, &w.head, &link).await;
+        assert_eq!(answer.status, StatusCode::OK, "{answer:?}");
+        assert!(answer.no_store(), "{:?}", answer.headers);
+        assert_eq!(answer.headers["content-type"], "application/gzip");
+    }
+
+    #[tokio::test]
+    async fn an_archive_link_is_missing_for_another_repo_ref_or_a_broken_token() {
+        let w = world(true).await;
+        let route = archive_route(&w);
+        let missing = w.missing(&route).await;
+        let other_repo = archive_link(&w, |c| c["repo"] = json!(OTHER_PRIVATE));
+        let other_ref = archive_link(&w, |c| c["ref"] = json!(w.base));
+        let no_repo = archive_link(&w, |c| {
+            c.as_object_mut().unwrap().remove("repo");
+        });
+        let no_ref = archive_link(&w, |c| {
+            c.as_object_mut().unwrap().remove("ref");
+        });
+        let expired = archive_link(&w, |c| c["exp"] = json!(now() - 10));
+        let other_method = archive_link(&w, |c| c["lxm"] = json!("org.tangled.temp.git.getBlob"));
+        let wrong_audience = archive_link(&w, |c| c["aud"] = json!(w.stranger.did));
+        let not_listed = {
+            let mut claims = w.stranger.claims(&w.mirror.did, ARCHIVE);
+            claims["repo"] = json!(PRIVATE);
+            claims["ref"] = json!(w.head);
+            w.stranger.sign(&claims)
+        };
+        let resigned = {
+            let mut claims = w.bobbin.claims(&w.mirror.did, ARCHIVE);
+            claims["repo"] = json!(PRIVATE);
+            claims["ref"] = json!(w.head);
+            sign_with(9, &claims)
+        };
+        let swapped_signature = {
+            let good = archive_link(&w, |_| {});
+            let other = archive_link(&w, |c| c["ref"] = json!(w.base));
+            let signature = other.rsplit('.').next().unwrap();
+            let (signed, _) = good.rsplit_once('.').unwrap();
+            format!("{signed}.{signature}")
+        };
+        let swapped_payload = {
+            let good = archive_link(&w, |_| {});
+            let other = archive_link(&w, |c| c["repo"] = json!(OTHER_PRIVATE));
+            let mut parts: Vec<&str> = good.split('.').collect();
+            parts[1] = other.split('.').nth(1).unwrap();
+            parts.join(".")
+        };
+        for (what, link) in [
+            ("a link for another repo", other_repo),
+            ("a link for another ref", other_ref),
+            ("a link with no repo", no_repo),
+            ("a link with no ref", no_ref),
+            ("an expired link", expired),
+            ("a link for another method", other_method),
+            ("a link for another audience", wrong_audience),
+            ("a link from a service we don't list", not_listed),
+            ("a link signed by someone else's key", resigned),
+            ("a link with another link's signature", swapped_signature),
+            ("a link with another link's payload", swapped_payload),
+            (
+                "a service token with nothing bound",
+                w.token(&w.bobbin, ARCHIVE),
+            ),
+            ("garbage", "a.b.c".to_owned()),
+        ] {
+            let answer = through_link(&w, PRIVATE, &w.head, &link).await;
+            assert_eq!(answer, missing, "{what}");
+        }
+        let link = archive_link(&w, |_| {});
+        let answer = through_link(&w, PRIVATE, &w.base, &link).await;
+        assert_eq!(answer, missing, "the link's ref isn't the request's");
+        let answer = through_link(&w, OTHER_PRIVATE, &w.head, &link).await;
+        assert_eq!(answer, missing, "the link's repo isn't the request's");
+    }
+
+    #[tokio::test]
+    async fn a_private_answer_that_fails_is_no_store_too() {
+        let w = world(true).await;
+        let token = w.token(&w.bobbin, "org.tangled.temp.git.getEntry");
+        let params = [
+            ("repo", PRIVATE.to_owned()),
+            ("ref", w.head.clone()),
+            ("path", "nothing.txt".to_owned()),
+        ];
+        let answer = w
+            .ask("org.tangled.temp.git.getEntry", &params, Some(&token))
+            .await;
+        assert_eq!(answer.status, StatusCode::NOT_FOUND);
+        assert!(answer.no_store(), "{:?}", answer.headers);
+    }
+
+    #[tokio::test]
+    async fn language_stats_stay_public_only() {
+        let w = world(true).await;
+        let nsid = "sh.tangled.git.temp.listLanguages";
+        let route = Route {
+            nsid,
+            params: vec![("repo", PRIVATE.to_owned())],
+        };
+        let token = w.token(&w.bobbin, nsid);
+        let answer = w.ask(nsid, &route.on(&[PRIVATE]), Some(&token)).await;
+        assert_eq!(answer, w.missing(&route).await);
+    }
+
+    async fn post(w: &World, nsid: &str, body: Value, token: &str) -> Answer {
+        let response = reqwest::Client::new()
+            .post(format!("{}/xrpc/{nsid}", w.url))
+            .bearer_auth(token)
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        Answer {
+            status: response.status(),
+            headers: BTreeMap::new(),
+            body: response.bytes().await.unwrap().to_vec(),
+        }
+    }
+
+    // writes don't go through the gate, they only open the public layout
+    #[tokio::test]
+    async fn a_write_to_a_private_repo_answers_like_a_missing_repo() {
+        let w = world(true).await;
+        let bodies = |repo: &str, source: &str| {
+            [
+                (
+                    "org.tangled.temp.git.deleteBranch",
+                    json!({ "repo": repo, "branch": "main" }),
+                ),
+                (
+                    "org.tangled.temp.git.syncFork",
+                    json!({ "repo": repo, "source": source, "branch": "main" }),
+                ),
+                (
+                    "org.tangled.temp.git.mergeCommit",
+                    json!({
+                        "target": { "repo": repo, "branch": "main", "commit": w.base },
+                        "source": { "repo": source, "commit": w.head },
+                        "style": "merge",
+                    }),
+                ),
+            ]
+        };
+        for who in [&w.bobbin, &w.stranger] {
+            let token = who.sign(&who.claims(&w.mirror.did, PUSH));
+            for ((nsid, private), (_, missing)) in bodies(PRIVATE, PRIVATE)
+                .into_iter()
+                .zip(bodies(MISSING, MISSING))
+            {
+                let answer = post(&w, nsid, private, &token).await;
+                assert_eq!(answer, post(&w, nsid, missing, &token).await, "{nsid}");
+                assert_eq!(answer.status, StatusCode::NOT_FOUND, "{nsid}");
+            }
+        }
+    }
+}

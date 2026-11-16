@@ -4,6 +4,7 @@ mod did_ext;
 mod diff;
 mod error;
 mod format_patch;
+mod gate;
 mod git_transport;
 mod last_commit;
 mod merge;
@@ -37,7 +38,7 @@ pub(crate) type Directory = JacquardResolver<ReqwestHttp>;
 pub struct AppState {
     pub(crate) db: knotmirror_db::Db,
     pub(crate) layout: Arc<Layout>,
-    pub(crate) private: Option<Arc<PrivateLayout>>,
+    pub(crate) private: gate::PrivateRepos,
     pub(crate) http: reqwest::Client,
     pub(crate) service_auth: service_auth::ServiceAuthConfig<Arc<Directory>>,
     pub(crate) knot_policy: KnotPolicy,
@@ -70,7 +71,7 @@ impl AppState {
         Self {
             db,
             layout,
-            private: None,
+            private: gate::PrivateRepos::default(),
             http,
             service_auth,
             knot_policy,
@@ -87,7 +88,7 @@ impl AppState {
     }
 
     pub fn with_private(mut self, private: PrivateLayout) -> Self {
-        self.private = Some(Arc::new(private));
+        self.private = gate::PrivateRepos::new(private);
         self
     }
 
@@ -193,6 +194,7 @@ pub fn router(state: AppState) -> Router {
         None => router,
     };
     router
+        .layer(axum::middleware::from_fn(gate::no_store_private))
         .layer(axum::middleware::from_fn(metrics::metrics_middleware))
         .with_state(state)
 }

@@ -6084,6 +6084,7 @@ version = "0.0.1"
 dependencies = [
  "anyhow",
  "axum",
+ "base64 0.22.1",
  "bobbin-knot-proxy",
  "bobbin-runtime",
  "bs58",
@@ -6101,6 +6102,7 @@ dependencies = [
  "jacquard-axum",
  "jacquard-common",
  "jacquard-identity",
+ "k256",
  "knot-cob",
  "knot-cobs",
  "knot-git",

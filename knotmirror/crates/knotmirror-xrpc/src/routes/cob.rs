@@ -14,7 +14,7 @@ use knot_types::{ChangeId, CobId, Oid, SubjectNumber, TypeName, UnixSeconds};
 use lexicons::org_tangled::temp::repo::list_record_origins;
 use lexicons::sh_tangled::repo::list_cob_versions;
 
-use crate::{AppState, error::XrpcError, metrics::BlockingKind};
+use crate::{AppState, error::XrpcError, gate::Reader, metrics::BlockingKind};
 
 const DEFAULT_LIMIT: i64 = 100;
 const MAX_LIMIT: i64 = 500;
@@ -27,6 +27,7 @@ fn internal(e: impl std::fmt::Display) -> XrpcError {
 
 pub(crate) async fn list_cob_versions(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<list_cob_versions::ListCobVersionsRequest>,
 ) -> Result<XrpcResponse<list_cob_versions::ListCobVersionsRequest>, XrpcError> {
     let uri = args.uri;
@@ -63,7 +64,7 @@ pub(crate) async fn list_cob_versions(
         })
         .transpose()?
         .unwrap_or(0);
-    let path = state.layout.repo_path(&did);
+    let path = reader.source(&state, &[&did]).await.repo_path(&did);
     if !path.exists() {
         return Err(XrpcError::RepoNotFound {
             detail: format!("no mirror at {}", path.display()),
@@ -115,6 +116,7 @@ pub(crate) async fn list_cob_versions(
 
 pub(crate) async fn list_record_origins(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<list_record_origins::ListRecordOriginsRequest>,
 ) -> Result<XrpcResponse<list_record_origins::ListRecordOriginsRequest>, XrpcError> {
     let did = Did::new_owned(args.repo.as_str())
@@ -136,7 +138,7 @@ pub(crate) async fn list_record_origins(
                 .map_err(|_| XrpcError::InvalidRequest(format!("invalid cursor {cursor:?}")))
         })
         .transpose()?;
-    let path = state.layout.repo_path(&did);
+    let path = reader.source(&state, &[&did]).await.repo_path(&did);
 
     crate::metrics::blocking(BlockingKind::Git, move || {
         let (page, more) = origins_page(&path, &type_name, limit as usize, after.as_deref())?;

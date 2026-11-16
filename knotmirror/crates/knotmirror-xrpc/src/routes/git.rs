@@ -31,7 +31,7 @@ use tokio::time::timeout;
 use tracing::{info, warn};
 
 use crate::did_ext::DidDocumentExt as _;
-use crate::routes::reads::open_repos;
+use crate::gate::Reader;
 use crate::{AppState, diff, error::XrpcError, last_commit, metrics::BlockingKind};
 use knotmirror_types::KnotRepoUrl as _;
 
@@ -574,10 +574,12 @@ fn get_blame_inner(
 
 pub(crate) async fn get_blame(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<get_blame::GetBlameRequest>,
 ) -> Result<XrpcResponse<get_blame::GetBlameRequest>, XrpcError> {
     tracing::Span::current().record("repo", args.repo.as_str());
-    let repo_path = state.layout.repo_path(&args.repo);
+    let source = reader.source(&state, &[&args.repo]).await;
+    let repo_path = source.repo_path(&args.repo);
     let deadline = Instant::now() + BLAME_TIMEOUT;
     let task = crate::metrics::blocking(BlockingKind::Git, move || {
         get_blame_inner(
@@ -620,14 +622,15 @@ fn get_diff_inner(
 #[axum::debug_handler]
 pub(crate) async fn get_diff(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<get_diff::GetDiffRequest>,
 ) -> Result<XrpcResponse<get_diff::GetDiffRequest>, XrpcError> {
     let span = tracing::Span::current();
     span.record("repo", args.head_repo.as_str());
     span.record("base_repo", args.base_repo.as_str());
-    let scratch = state
-        .layout
-        .open_scratch(&[&args.head_repo, &args.base_repo])?;
+    let repos = [&args.head_repo, &args.base_repo];
+    let source = reader.source(&state, &repos).await;
+    let scratch = source.open_repos(&repos)?;
     let base = find_diff_base(&scratch, args.base_commit.as_ref())?;
     let head = find_commit(&scratch, args.head_commit.as_ref())?;
 
@@ -669,6 +672,7 @@ fn get_interdiff_inner(
 #[axum::debug_handler]
 pub(crate) async fn get_interdiff(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<get_interdiff::GetInterdiffRequest>,
 ) -> Result<XrpcResponse<get_interdiff::GetInterdiffRequest>, XrpcError> {
     let span = tracing::Span::current();
@@ -683,9 +687,9 @@ pub(crate) async fn get_interdiff(
     let to_head_id = ObjectId::from_hex(args.head_commit2.as_bytes())
         .map_err(|e| XrpcError::InvalidRequest(e.to_string()))?;
 
-    let scratch = state
-        .layout
-        .open_scratch(&[&args.head_repo, &args.base_repo])?;
+    let repos = [&args.head_repo, &args.base_repo];
+    let source = reader.source(&state, &repos).await;
+    let scratch = source.open_repos(&repos)?;
 
     let limits = DiffLimits::starting_now();
     let task = crate::metrics::blocking(BlockingKind::Git, move || {
@@ -871,9 +875,12 @@ fn list_commits_inner(
 #[axum::debug_handler]
 pub(crate) async fn list_commits(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<list_commits::ListCommitsRequest>,
 ) -> Result<XrpcResponse<list_commits::ListCommitsRequest>, XrpcError> {
-    let repo = open_repos(&state, &args.repos)?;
+    let repos: Vec<_> = args.repos.iter().collect();
+    let source = reader.source(&state, &repos).await;
+    let repo = source.open_repos(&repos)?;
     let stats = state.stats.clone();
     crate::metrics::blocking(BlockingKind::Git, move || {
         list_commits_inner(&repo, &stats, args, None)
@@ -914,9 +921,11 @@ fn resolve_ref_ranges(
 #[axum::debug_handler]
 pub(crate) async fn list_commits_by_ref(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<list_commits_by_ref::ListCommitsByRefRequest>,
 ) -> Result<XrpcResponse<list_commits_by_ref::ListCommitsByRefRequest>, XrpcError> {
-    let repo = open_repos(&state, std::slice::from_ref(&args.repo))?;
+    let source = reader.source(&state, &[&args.repo]).await;
+    let repo = source.open_repos(&[&args.repo])?;
     let stats = state.stats.clone();
     crate::metrics::blocking(BlockingKind::Git, move || {
         let ranges = resolve_ref_ranges(&repo, args.ranges.as_deref().unwrap_or_default())?;
@@ -951,14 +960,15 @@ pub(crate) async fn list_commits_by_ref(
 #[axum::debug_handler]
 pub(crate) async fn merge_check(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(params): ExtractXrpc<merge_check::MergeCheckRequest>,
 ) -> Result<XrpcResponse<merge_check::MergeCheckRequest>, XrpcError> {
     let span = tracing::Span::current();
     span.record("repo", params.target_repo.as_str());
     span.record("base_repo", params.source_repo.as_str());
-    let scratch = state
-        .layout
-        .open_scratch(&[&params.target_repo, &params.source_repo])?;
+    let repos = [&params.target_repo, &params.source_repo];
+    let source = reader.source(&state, &repos).await;
+    let scratch = source.open_repos(&repos)?;
     let target = find_commit(&scratch, params.target_commit.as_ref())?;
     let source = find_commit(&scratch, params.source_commit.as_ref())?;
 

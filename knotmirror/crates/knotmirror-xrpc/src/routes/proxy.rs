@@ -99,6 +99,12 @@ impl Proxy {
         })
     }
 
+    pub(crate) fn serves(&self, did: &str) -> bool {
+        self.services
+            .iter()
+            .any(|service| service.did.as_str() == did)
+    }
+
     fn now_secs(&self) -> u64 {
         self.clock.now_unix_micros().raw() / 1_000_000
     }

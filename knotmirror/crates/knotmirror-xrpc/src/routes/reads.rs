@@ -12,7 +12,6 @@ use gix::objs::tree::EntryKind;
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
 use jacquard_common::ToSmolStr;
 use jacquard_common::deps::smol_str::SmolStr;
-use jacquard_common::types::did::Did;
 use lexicons::org_tangled;
 use lexicons::org_tangled::temp::git::{
     format_patch, get_archive, get_blob, get_entry, get_merge_base, get_ref, get_tree,
@@ -22,6 +21,7 @@ use lexicons::sh_tangled::git::temp::{list_indexed_languages, list_languages};
 use sha2::{Digest as _, Sha256};
 use tracing::{error, warn};
 
+use crate::gate::{Reader, Source};
 use crate::routes::git::{GixSignature, allocation_limited, find_commit};
 use crate::{AppState, archive, error::XrpcError, last_commit, metrics::BlockingKind, sniff};
 
@@ -79,59 +79,6 @@ fn cache_control(refs: &[&str]) -> &'static str {
 
 fn cache_header(value: &'static str) -> [(header::HeaderName, &'static str); 1] {
     [(header::CACHE_CONTROL, value)]
-}
-
-fn open(state: &AppState, repo: &Did) -> Result<gix::Repository, XrpcError> {
-    state
-        .layout
-        .open(repo)
-        .map_err(|e| XrpcError::RepoNotFound {
-            detail: e.to_string(),
-        })
-}
-
-pub(crate) enum Repo {
-    Plain(gix::Repository),
-    Scratch(knotmirror_git::scratch::TempRepository),
-}
-
-impl std::ops::Deref for Repo {
-    type Target = gix::Repository;
-    fn deref(&self) -> &gix::Repository {
-        match self {
-            Self::Plain(repo) => repo,
-            Self::Scratch(repo) => repo,
-        }
-    }
-}
-
-pub(crate) fn open_repos(state: &AppState, repos: &[Did]) -> Result<Repo, XrpcError> {
-    let span = tracing::Span::current();
-    match repos {
-        [repo] => {
-            span.record("repo", repo.as_str());
-            open(state, repo).map(Repo::Plain)
-        }
-        [repo, other] => {
-            span.record("repo", repo.as_str());
-            span.record("base_repo", other.as_str());
-            Ok(Repo::Scratch(state.layout.open_scratch(&[repo, other])?))
-        }
-        _ => Err(XrpcError::InvalidRequest(
-            "repos must name one or two repositories".to_owned(),
-        )),
-    }
-}
-
-fn open_capped(state: &AppState, repo: &Did, limit: u64) -> Result<gix::Repository, XrpcError> {
-    gix::open_opts(
-        state.layout.repo_path(repo),
-        gix::open::Options::default()
-            .config_overrides([format!("gitoxide.objects.allocLimit={limit}")]),
-    )
-    .map_err(|e| XrpcError::RepoNotFound {
-        detail: e.to_string(),
-    })
 }
 
 fn resolve_commit(repo: &gix::Repository, refspec: &str) -> Result<ObjectId, XrpcError> {
@@ -236,6 +183,7 @@ async fn last_commits(
 }
 pub(crate) async fn get_merge_base(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<get_merge_base::GetMergeBaseRequest>,
 ) -> Result<
     (
@@ -244,7 +192,9 @@ pub(crate) async fn get_merge_base(
     ),
     XrpcError,
 > {
-    let repo = open_repos(&state, &args.repos)?;
+    let repos: Vec<_> = args.repos.iter().collect();
+    let source = reader.source(&state, &repos).await;
+    let repo = source.open_repos(&repos)?;
     let (base, head) = (args.base.to_string(), args.head.to_string());
     let commit = crate::metrics::blocking(BlockingKind::Git, move || {
         merge_base_inner(&repo, &base, &head)
@@ -339,6 +289,7 @@ fn submodule_at(
 
 pub(crate) async fn get_entry(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<get_entry::GetEntryRequest>,
 ) -> Result<
     (
@@ -348,7 +299,8 @@ pub(crate) async fn get_entry(
     XrpcError,
 > {
     tracing::Span::current().record("repo", args.repo.as_str());
-    let repo = open(&state, &args.repo)?;
+    let source = reader.source(&state, &[&args.repo]).await;
+    let repo = source.open(&args.repo)?;
     let refspec = args.r#ref.as_deref().unwrap_or("HEAD").to_owned();
     let cache = cache_control(&[&refspec]);
     let path = args.path.to_string();
@@ -407,6 +359,7 @@ pub(crate) async fn get_entry(
 
 pub(crate) async fn get_tree(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<get_tree::GetTreeRequest>,
 ) -> Result<
     (
@@ -416,7 +369,8 @@ pub(crate) async fn get_tree(
     XrpcError,
 > {
     tracing::Span::current().record("repo", args.repo.as_str());
-    let repo = open(&state, &args.repo)?;
+    let source = reader.source(&state, &[&args.repo]).await;
+    let repo = source.open(&args.repo)?;
     let refspec = args.r#ref.as_deref().unwrap_or("HEAD").to_owned();
     let cache = cache_control(&[&refspec]);
     let tree_path = args
@@ -525,12 +479,14 @@ fn etag_matches(headers: &HeaderMap, etag: &str) -> bool {
 
 pub(crate) async fn get_blob(
     State(state): State<AppState>,
+    reader: Reader,
     headers: HeaderMap,
     ExtractXrpc(args): ExtractXrpc<get_blob::GetBlobRequest>,
 ) -> Result<Response, XrpcError> {
     tracing::Span::current().record("repo", args.repo.as_str());
     let limit = state.max_blob_bytes;
-    let repo = open_capped(&state, &args.repo, limit)?;
+    let source = reader.source(&state, &[&args.repo]).await;
+    let repo = source.open_capped(&args.repo, limit)?;
     let refspec = args.r#ref.as_deref().unwrap_or("HEAD").to_owned();
     let cache = cache_control(&[&refspec]);
     let path = args.path.to_string();
@@ -667,10 +623,12 @@ fn summarize(
 
 pub(crate) async fn list_branches(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<list_branches::ListBranchesRequest>,
 ) -> Result<XrpcResponse<list_branches::ListBranchesRequest>, XrpcError> {
     tracing::Span::current().record("repo", args.repo.as_str());
-    let repo = open(&state, &args.repo)?;
+    let source = reader.source(&state, &[&args.repo]).await;
+    let repo = source.open(&args.repo)?;
     let (offset, limit) = page(args.limit, args.cursor.as_deref())?;
 
     crate::metrics::blocking(BlockingKind::Git, move || {
@@ -786,10 +744,12 @@ fn tag_info(
 
 pub(crate) async fn list_tags(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<list_tags::ListTagsRequest>,
 ) -> Result<XrpcResponse<list_tags::ListTagsRequest>, XrpcError> {
     tracing::Span::current().record("repo", args.repo.as_str());
-    let repo = open(&state, &args.repo)?;
+    let source = reader.source(&state, &[&args.repo]).await;
+    let repo = source.open(&args.repo)?;
     let (offset, limit) = page(args.limit, args.cursor.as_deref())?;
 
     crate::metrics::blocking(BlockingKind::Git, move || {
@@ -819,11 +779,13 @@ pub(crate) async fn list_tags(
 #[axum::debug_handler]
 pub(crate) async fn get_ref(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<get_ref::GetRefRequest>,
 ) -> Result<XrpcResponse<get_ref::GetRefRequest>, XrpcError> {
     tracing::Span::current().record("repo", args.repo.as_str());
-    let repo = open(&state, &args.repo)?;
-    let path = state.layout.repo_path(&args.repo);
+    let source = reader.source(&state, &[&args.repo]).await;
+    let repo = source.open(&args.repo)?;
+    let path = source.repo_path(&args.repo);
     let name = args.r#ref.to_string();
 
     crate::metrics::blocking(BlockingKind::Git, move || {
@@ -960,11 +922,15 @@ fn stream_body(
 
 pub(crate) async fn get_archive(
     State(state): State<AppState>,
+    reader: Reader,
     headers: HeaderMap,
     ExtractXrpc(args): ExtractXrpc<get_archive::GetArchiveRequest>,
 ) -> Result<Response, XrpcError> {
     tracing::Span::current().record("repo", args.repo.as_str());
-    let repo = open(&state, &args.repo)?;
+    let source = reader
+        .source_at(&state, &[&args.repo], Some(args.r#ref.as_ref()))
+        .await;
+    let repo = source.open(&args.repo)?;
     let format = args.format.as_deref().unwrap_or("tar.gz").to_owned();
     if format != "tar.gz" && format != "zip" {
         return Err(XrpcError::InvalidRequest(format!(
@@ -1036,10 +1002,12 @@ pub(crate) async fn get_archive(
 
 pub(crate) async fn format_patch(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<format_patch::FormatPatchRequest>,
 ) -> Result<Response, XrpcError> {
     tracing::Span::current().record("repo", args.repo.as_str());
-    let repo = open(&state, &args.repo)?;
+    let source = reader.source(&state, &[&args.repo]).await;
+    let repo = source.open(&args.repo)?;
     let (from, to) = (args.from.to_string(), args.to.to_string());
     let cache = cache_control(&[&from, &to]);
     let max_blob_bytes = state.max_blob_bytes;
@@ -1085,7 +1053,7 @@ pub(crate) async fn list_languages(
     ExtractXrpc(args): ExtractXrpc<list_languages::ListLanguagesRequest>,
 ) -> Result<XrpcResponse<list_languages::ListLanguagesRequest>, XrpcError> {
     tracing::Span::current().record("repo", args.repo.as_str());
-    let repo = open(&state, &args.repo)?;
+    let repo = Source::Public(&state.layout).open(&args.repo)?;
     let refspec = args.r#ref.as_deref().unwrap_or("HEAD").to_owned();
 
     let spec = refspec.clone();
