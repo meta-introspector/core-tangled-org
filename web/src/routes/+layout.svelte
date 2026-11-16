@@ -145,7 +145,7 @@
 					? "flex grow justify-center px-7 py-5xl"
 					: page.status === 404
 						? "flex grow flex-col"
-						: "grow pb-2xl"
+						: "grow pb-2xl has-data-flush-bottom:pb-none"
 			]}
 		>
 			{#if migrating}

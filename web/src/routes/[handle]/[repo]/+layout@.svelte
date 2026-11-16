@@ -275,8 +275,9 @@
 	class={standalone
 		? "contents"
 		: fullWidth
-			? `w-full pt-xs ${bare ? "sm:pl-xs" : "sm:px-xs"}`
+			? `w-full pt-xs ${bare ? "sm:pl-xs" : "pb-xs sm:px-xs"}`
 			: "mx-auto w-full max-w-page py-xl"}
+	data-flush-bottom={fullWidth && !bare ? "" : undefined}
 >
 	<!-- remount on navigation, svelte only paints a pending snippet when the boundary is new -->
 	{#key `${page.params.handle}/${page.params.repo}`}
