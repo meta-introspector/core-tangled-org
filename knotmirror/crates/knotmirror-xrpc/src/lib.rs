@@ -11,6 +11,8 @@ mod merge;
 pub mod metrics;
 mod routes;
 mod sniff;
+#[cfg(test)]
+mod test_db;
 
 use std::{path::PathBuf, sync::Arc};
 

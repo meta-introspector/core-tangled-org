@@ -2,13 +2,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::{Body, Bytes};
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::{HeaderMap, Uri, header};
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use bobbin_knot_proxy::KnotHost;
 use bobbin_runtime::Clock;
+use chrono::SecondsFormat;
 use futures::StreamExt as _;
 use jacquard_axum::service_auth::ServiceAuthConfig;
 use jacquard_common::service_auth::ServiceAuthClaims;
@@ -48,6 +49,7 @@ const NOTICES: &[(&str, Kind)] = &[
     ),
 ];
 
+const LIST_PRIVATE_REPOS: &str = "org.tangled.temp.repo.listPrivateRepos";
 const PROXY_HEADER: &str = "atproto-proxy";
 const KNOT_SERVICE: &str = "tangled_knot";
 // well under the 10s the knot waits, because our answer waits on every service
@@ -183,11 +185,11 @@ impl Proxy {
 // a typo should stop the mirror at boot, not turn up as a 401 later
 fn check_lxm(services: &[ProxiedService]) -> Result<(), String> {
     for service in services {
-        if let Some(lxm) = service
-            .lxm
-            .iter()
-            .find(|lxm| !READS.contains(&lxm.as_str()) && !GATED.contains(&lxm.as_str()))
-        {
+        if let Some(lxm) = service.lxm.iter().find(|lxm| {
+            !READS.contains(&lxm.as_str())
+                && !GATED.contains(&lxm.as_str())
+                && lxm.as_str() != LIST_PRIVATE_REPOS
+        }) {
             return Err(format!(
                 "{} lists {lxm}, which the mirror doesn't proxy",
                 service.did
@@ -209,6 +211,10 @@ pub(crate) fn routes(router: Router<AppState>) -> Router<AppState> {
             ),
         )
     });
+    let router = router.route(
+        &format!("/xrpc/{LIST_PRIVATE_REPOS}"),
+        get(list_private_repos),
+    );
     NOTICES.iter().fold(router, |router, &(method, kind)| {
         router.route(
             &format!("/xrpc/{method}"),
@@ -293,6 +299,58 @@ async fn read(
     }
     response
         .body(Body::from_stream(upstream.bytes_stream()))
+        .map_err(|e| XrpcError::Internal(e.to_string()))
+}
+
+// services hold their private repos in memory only, which is why they call this after a restart
+async fn list_private_repos(
+    State(state): State<AppState>,
+    ExtractAnyServiceAuth(claims, _): ExtractAnyServiceAuth,
+    Query(params): Query<Vec<(String, String)>>,
+) -> Result<Response, XrpcError> {
+    let proxy = proxy(&state)?;
+    proxy.admit(&claims, LIST_PRIVATE_REPOS).await?;
+    if !proxy.allows(claims.iss.as_str(), LIST_PRIVATE_REPOS) {
+        return Err(XrpcError::Unauthorized(format!(
+            "{} can't list the mirror's private repos",
+            claims.iss
+        )));
+    }
+    let param = |name: &str| {
+        params
+            .iter()
+            .find_map(|(key, value)| (key == name).then_some(value.as_str()))
+    };
+    let limit = match param("limit") {
+        Some(raw) => raw
+            .parse::<i64>()
+            .map_err(|_| XrpcError::InvalidRequest("limit isn't a number".to_owned()))?,
+        None => 500,
+    }
+    .clamp(1, 1000);
+    let rows = state
+        .db
+        .private_repos_after(param("cursor"), limit)
+        .await
+        .map_err(|e| XrpcError::Internal(e.to_string()))?;
+    let spaces: Vec<Value> = rows
+        .iter()
+        .map(|row| {
+            let mut space = json!({ "uri": row.did.as_str() });
+            if let Some(expiry) = row.lease_expires_at {
+                space["expiresAt"] = json!(expiry.to_rfc3339_opts(SecondsFormat::Secs, true));
+            }
+            space
+        })
+        .collect();
+    let mut body = json!({ "spaces": spaces });
+    if let Some(last) = rows.last().filter(|_| rows.len() as i64 == limit) {
+        body["cursor"] = json!(last.did.as_str());
+    }
+    Response::builder()
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(Body::from(body.to_string()))
         .map_err(|e| XrpcError::Internal(e.to_string()))
 }
 
@@ -385,6 +443,7 @@ mod tests {
     use knotmirror_types::{KnotPolicy, OpsEndpoint, PrivateNotice, ProxiedService};
     use serde_json::{Value, json};
 
+    use crate::test_db::test_db;
     use crate::{AppState, ServiceSigner};
 
     const GET_RECORD: &str = "com.atproto.repo.getRecord";
@@ -509,6 +568,10 @@ mod tests {
     }
 
     async fn world(down: bool) -> World {
+        world_on(down, None).await
+    }
+
+    async fn world_on(down: bool, db: Option<knotmirror_db::Db>) -> World {
         let docs: Arc<Mutex<HashMap<String, Value>>> = Arc::default();
         let plc_url = serve(
             Router::new()
@@ -586,6 +649,7 @@ mod tests {
                 notify,
                 lxm: super::READS
                     .iter()
+                    .chain([&super::LIST_PRIVATE_REPOS])
                     .map(|lxm| Nsid::new_owned(lxm).unwrap())
                     .collect(),
             },
@@ -597,11 +661,14 @@ mod tests {
         ];
         let repos = tempfile::tempdir().unwrap();
         let (private_notices, private) = tokio::sync::mpsc::channel(PRIVATE_QUEUE);
-        let pool = sqlx::postgres::PgPoolOptions::new()
-            .connect_lazy("postgres://localhost/unused")
-            .unwrap();
+        let db = db.unwrap_or_else(|| {
+            let pool = sqlx::postgres::PgPoolOptions::new()
+                .connect_lazy("postgres://localhost/unused")
+                .unwrap();
+            knotmirror_db::Db::from_pool(pool)
+        });
         let state = AppState::new(
-            knotmirror_db::Db::from_pool(pool),
+            db,
             Arc::new(repos.path().to_owned()),
             http.clone(),
             ServiceAuthConfig::new(Did::new_owned(mirror.did.as_str()).unwrap(), directory),
@@ -673,6 +740,30 @@ mod tests {
                 .await
                 .unwrap()
                 .status()
+        }
+
+        async fn list_private(
+            &self,
+            token: &str,
+            query: &[(&str, &str)],
+        ) -> (StatusCode, Option<String>, Value) {
+            let url = reqwest::Url::parse_with_params(
+                &format!("{}/xrpc/{}", self.url, super::LIST_PRIVATE_REPOS),
+                query,
+            )
+            .unwrap();
+            let response = reqwest::Client::new()
+                .get(url)
+                .bearer_auth(token)
+                .send()
+                .await
+                .unwrap();
+            let status = response.status();
+            let cache = response
+                .headers()
+                .get("cache-control")
+                .map(|value| value.to_str().unwrap().to_owned());
+            (status, cache, response.json().await.unwrap_or(Value::Null))
         }
 
         fn queued(&self) -> Vec<PrivateNotice> {
@@ -785,6 +876,76 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(git.status(), StatusCode::NOT_FOUND, "git isn't proxied");
+    }
+
+    #[tokio::test]
+    async fn only_a_service_that_lists_the_method_learns_the_private_repos() {
+        // a request past the checks would 500 here, because the db is a lazy pool to an unused url
+        let world = world(false).await;
+        let list = super::LIST_PRIVATE_REPOS;
+        let (stranger, listed) = (Actor::new("stranger", 4), Actor::new("listed", 6));
+        let cases = [
+            ("a stranger", stranger.token(&world.mirror.did, list)),
+            (
+                "a service without it in its lxm",
+                listed.token(&world.mirror.did, list),
+            ),
+            (
+                "a token for another method",
+                world.bobbin.token(&world.mirror.did, GET_RECORD),
+            ),
+            (
+                "a token meant for the knot",
+                world.bobbin.token(&world.knot.did, list),
+            ),
+        ];
+        for (name, token) in cases {
+            let (status, _, body) = world.list_private(&token, &[]).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{name}: {body}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_listed_service_pages_through_every_private_repo_uncached() {
+        let Some(db) = test_db().await else { return };
+        let expiry = chrono::DateTime::from_timestamp(4_000_000_000, 0).unwrap();
+        let held = [plc("a"), plc("b"), plc("c")];
+        for (i, repo) in held.iter().enumerate() {
+            db.upsert_private_repo(
+                &Did::new_owned(repo.as_str()).unwrap(),
+                "https://knot.example",
+                (i == 0).then_some(expiry),
+            )
+            .await
+            .unwrap();
+        }
+        let world = world_on(false, Some(db)).await;
+
+        let mut spaces = Vec::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..held.len() + 1 {
+            let token = world
+                .bobbin
+                .token(&world.mirror.did, super::LIST_PRIVATE_REPOS);
+            let mut query = vec![("limit", "2")];
+            query.extend(cursor.as_deref().map(|cursor| ("cursor", cursor)));
+            let (status, cache, body) = world.list_private(&token, &query).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(cache.as_deref(), Some("no-store"));
+            spaces.extend(body["spaces"].as_array().unwrap().iter().cloned());
+            cursor = body["cursor"].as_str().map(str::to_owned);
+            if cursor.is_none() {
+                break;
+            }
+        }
+        assert_eq!(
+            spaces,
+            vec![
+                json!({ "uri": held[0], "expiresAt": "2096-10-02T07:06:40Z" }),
+                json!({ "uri": held[1] }),
+                json!({ "uri": held[2] }),
+            ]
+        );
     }
 
     #[tokio::test]

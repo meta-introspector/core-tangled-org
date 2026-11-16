@@ -93,6 +93,30 @@ impl Db {
             .collect())
     }
 
+    pub async fn private_repos_after(
+        &self,
+        cursor: Option<&str>,
+        limit: i64,
+    ) -> Result<Vec<PrivateRepoRow>, DbError> {
+        let rows = sqlx::query!(
+            "select did, knot, version, retry_count, lease_expires_at
+             from private_repos
+             where did > coalesce($1, '')
+             order by did
+             limit $2",
+            cursor,
+            limit,
+        )
+        .fetch_all(&self.0)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|r| {
+                private_row(r.did, r.knot, r.version, r.retry_count, r.lease_expires_at)
+            })
+            .collect())
+    }
+
     pub async fn has_private_repo(&self, did: &Did) -> Result<bool, DbError> {
         let held = sqlx::query_scalar!("select 1 from private_repos where did = $1", did.as_str(),)
             .fetch_optional(&self.0)
