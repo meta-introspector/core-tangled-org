@@ -77,17 +77,20 @@
 	});
 </script>
 
-<Card padding="none" class="flex flex-col gap-xs p-md">
-	<PipelineCardContent {ownerHandle} {repoName} pipeline={currentPipeline} link={true}>
-		{#snippet actions()}
-			{#if retry && isFinished(currentPipeline)}
-				<PipelineRetryButton retry={retryToNewRun} />
-			{/if}
-		{/snippet}
-	</PipelineCardContent>
-</Card>
+<div class="flex min-h-0 grow flex-col gap-xs">
+	<Card
+		padding="small"
+		class="shrink-0 px-md md:flex md:flex-row md:items-center md:justify-between"
+	>
+		<PipelineCardContent {ownerHandle} {repoName} pipeline={currentPipeline} plain={true}>
+			{#snippet actions()}
+				{#if retry && isFinished(currentPipeline)}
+					<PipelineRetryButton retry={retryToNewRun} />
+				{/if}
+			{/snippet}
+		</PipelineCardContent>
+	</Card>
 
-<div class="mt-xs">
 	<WorkflowView
 		{ownerHandle}
 		{repoName}

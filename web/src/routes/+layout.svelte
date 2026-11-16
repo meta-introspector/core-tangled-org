@@ -14,6 +14,7 @@
 	import { restoreAvatarVersions } from "#lib/avatar.ts";
 	import { setBlobUrl } from "#lib/markup/paths.ts";
 	import { setSsrBudget } from "#lib/ssr/render.ts";
+	import { fillsViewport } from "#lib/components/repo/pipelines/fillViewport.ts";
 	import { onMount, setContext, untrack } from "svelte";
 	import "../app.css";
 
@@ -100,6 +101,9 @@
 	const isNotFoundShell = $derived(!signedIn && page.status === 404);
 	const migrating = $derived(data.migrationPending && !isBareShell);
 	const isShowcaseShell = $derived(page.url.pathname.startsWith("/dev/components"));
+	// a viewport-tall page measures against the visible area, not the window a phone hides
+	// its url bar inside
+	const viewportPage = $derived(fillsViewport(page.route.id));
 </script>
 
 <svelte:head>
@@ -115,12 +119,15 @@
 	<div
 		class={isBareShell
 			? "flex min-h-screen flex-col bg-background-default text-foreground-default dark:bg-background-canvas"
-			: "flex min-h-screen flex-col bg-background-canvas text-foreground-default"}
+			: [
+					"flex flex-col bg-background-canvas text-foreground-default",
+					viewportPage ? "h-dvh" : "min-h-screen"
+				]}
 	>
 		{#if !isBareShell && !isWelcomeShell && !migrating}
 			<header
 				data-topbar
-				class="top-0 z-20 w-full bg-background-default pt-[env(safe-area-inset-top)]"
+				class="top-0 z-20 w-full shrink-0 bg-background-default pt-[env(safe-area-inset-top)]"
 			>
 				<Topbar
 					user={auth.currentUser}
@@ -145,7 +152,7 @@
 					? "flex grow justify-center px-7 py-5xl"
 					: page.status === 404
 						? "flex grow flex-col"
-						: "grow pb-2xl has-data-flush-bottom:pb-none"
+						: "grow pb-2xl has-data-fill-viewport:flex has-data-fill-viewport:min-h-0 has-data-fill-viewport:flex-col has-data-flush-bottom:pb-none"
 			]}
 		>
 			{#if migrating}

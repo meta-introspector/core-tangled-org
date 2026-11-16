@@ -63,4 +63,4 @@
 	]);
 </script>
 
-<Tabs {tabs} {active} label="repository sections" />
+<Tabs {tabs} {active} label="repository sections" class="shrink-0" />

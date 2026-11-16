@@ -32,7 +32,7 @@
 />
 <Story name="With steps">
 	{#snippet template(args)}
-		<div class="w-60">
+		<div class="w-60 bg-background-subtle dark:bg-background-default">
 			<WorkflowSidebar {...args}>
 				{#snippet activeExtra()}
 					<WorkflowSteps steps={runningWorkflowLog} workflowStatus="running" />
@@ -50,7 +50,7 @@
 	}}
 >
 	{#snippet template(args)}
-		<div class="w-60">
+		<div class="w-60 bg-background-subtle dark:bg-background-default">
 			<WorkflowSidebar {...args}>
 				{#snippet activeExtra()}
 					<WorkflowSteps steps={workflowLog} workflowStatus="success" />

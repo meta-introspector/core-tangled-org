@@ -4,7 +4,8 @@
 
 	export const workflowLogs = tv({
 		slots: {
-			viewport: "min-h-0 flex-1 overflow-y-auto rounded-md typography-monospace-regular",
+			viewport:
+				"min-h-0 flex-1 scrollbar-gutter-stable overflow-y-auto typography-monospace-regular",
 			sizer: "relative w-full",
 			row: "absolute top-0 left-0 flex w-full",
 			header: "sticky top-0 z-10 flex w-full cursor-pointer items-center gap-xs rounded-t-md border-x border-t border-border-default bg-background-default px-sm text-left font-sans typography-paragraph-regular",
@@ -14,19 +15,20 @@
 			body: "w-full min-w-0 border-x border-border-default bg-background-default px-sm",
 			command: "break-all whitespace-pre-wrap text-foreground-info",
 			line: "break-all whitespace-pre-wrap text-foreground-default",
-			topCap: "pointer-events-none sticky top-0 z-30 w-full rounded-t-md border-x border-t border-border-default bg-background-default",
-			bottomCap:
-				"pointer-events-none sticky bottom-0 z-10 -mt-2 h-2 w-full rounded-b-md border-x border-b border-border-default bg-background-default",
-			empty: "flex items-center justify-center gap-xs rounded-md border border-border-default bg-background-default p-4xl typography-paragraph-large text-foreground-muted italic",
+			empty: "flex min-h-0 grow items-center justify-center gap-xs p-4xl typography-paragraph-large text-foreground-muted italic",
 			status: "flex items-center gap-xs px-2xs py-xs text-foreground-muted"
 		},
 		variants: {
+			// only the headers still below the pinned copy ride over it, so an arriving
+			// card covers the one on its way out while the copy keeps the edge for itself
+			incoming: { true: { row: "z-30" }, false: {} },
 			// closed step rounds both ends
 			collapsed: { true: { header: "rounded-b-md border-b" }, false: { header: "border-b" } },
-			first: { true: { body: "pt-1.5" }, false: {} },
-			closed: { true: { topCap: "rounded-b-md border-b" }, false: {} },
-			// last row rounds bottom corners
-			last: { true: { body: "rounded-b-md border-b pb-1.5" }, false: {} },
+			// the room under a step header matches the room over the next one: the body's
+			// top padding adds up to the same distance as its bottom padding and the gap
+			first: { true: { body: "pt-sm" }, false: {} },
+			// last row rounds the bottom corners and leaves the gap's share of room
+			last: { true: { body: "rounded-b-md border-b pb-2xs" }, false: {} },
 			stepStatus: {
 				pending: { name: "text-foreground-muted" },
 				active: { name: "font-medium" },
@@ -48,14 +50,14 @@
 
 	const END_SLACK = 8;
 
+	const END_PADDING = remToPx(0.5);
+
 	const NEAR_END = 70;
 
 	const distanceFromEnd = (scroller: HTMLElement): number =>
 		scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
 
 	const OFFSET_SLACK = 1;
-
-	const TOP_CAP = remToPx(0.5);
 </script>
 
 <script lang="ts">
@@ -118,7 +120,6 @@
 
 	let viewport = $state<HTMLDivElement | null>(null);
 	let scrollTop = $state(0);
-	let viewportHeight = $state(0);
 	let detached = $state(false);
 	let selecting = $state(false);
 	let pressing = $state(false);
@@ -181,6 +182,7 @@
 		estimateSize: () => ROW_HEIGHT.line,
 		measureElement: (element) => Math.round(element.getBoundingClientRect().height),
 		overscan: 24,
+		paddingEnd: END_PADDING,
 		rangeExtractor,
 		scrollToFn,
 		scrollEndThreshold: NEAR_END,
@@ -216,6 +218,19 @@
 		if (!instance.scrollElement) return;
 		openedAtTail = true;
 		instance.scrollToEnd();
+	});
+
+	// a pane that changes size under a rider moves the tail without firing a scroll, so the
+	// bottom is pinned again whenever the box grows or shrinks
+	$effect(() => {
+		const scroller = viewport;
+		if (!scroller) return;
+		const observer = new ResizeObserver(() => {
+			if (!following) return;
+			untrack(() => $virtualizer).scrollToEnd();
+		});
+		observer.observe(scroller);
+		return () => observer.disconnect();
 	});
 
 	$effect(() => {
@@ -317,6 +332,26 @@
 
 	const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
+	// rows that have never been painted are laid out from a single-line estimate, so a far
+	// jump lands wherever the wrapped lines in between happened to put it. scroll, then
+	// correct against the header's real position until the step sits at the top.
+	const alignStep = async (index: number) => {
+		const scroller = viewport;
+		if (!scroller) return null;
+		for (let pass = 0; pass < 3; pass++) {
+			$virtualizer.scrollToIndex(index, { align: "start" });
+			await frame();
+			await tick();
+			const header = scroller.querySelector<HTMLElement>(`[data-index="${index}"] button`);
+			if (!header) continue;
+			const delta = header.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+			if (Math.abs(delta) <= 1) break;
+			scroller.scrollTop += delta;
+			ownedOffset = scroller.scrollTop;
+		}
+		return scroller.querySelector<HTMLElement>(`[data-index="${index}"] button`);
+	};
+
 	const revealStep = async (id: number) => {
 		if (!steps.some((step) => step.id === id)) return;
 		detached = true;
@@ -324,10 +359,7 @@
 		await tick();
 		const index = rows.findIndex((row) => row.kind === "step" && row.step.id === id);
 		if (index === -1) return;
-		$virtualizer.scrollToIndex(index, { align: "start" });
-		await frame();
-		await tick();
-		const header = viewport?.querySelector<HTMLElement>(`[data-index="${index}"] button`);
+		const header = await alignStep(index);
 		header?.focus({ preventScroll: true });
 	};
 
@@ -360,57 +392,25 @@
 
 	const stickyInfo = $derived.by(() => {
 		if (scrollTop <= 0) return null;
-		const virtualItems = $virtualizer.getVirtualItems();
-		let activeStep: { step: LogStep; index: number; start: number } | null = null;
-		let sectionEnd: number | null = null;
-		let previous: (typeof virtualItems)[number] | undefined;
-
-		for (const item of virtualItems) {
-			const row = rows[item.index];
-			if (row?.kind === "step") {
-				if (item.start <= scrollTop) {
-					activeStep = { step: row.step, index: item.index, start: item.start };
-				} else if (activeStep && sectionEnd === null) {
-					const gapBefore =
-						previous?.index === item.index - 1 && rows[previous.index]?.kind === "gap";
-					sectionEnd = gapBefore && previous ? previous.start : item.start;
-					break;
-				}
-			}
-			previous = item;
-		}
-
-		if (!activeStep) return null;
-		const offset =
-			sectionEnd !== null ? Math.min(0, sectionEnd - ROW_HEIGHT.step - scrollTop) : 0;
-		return { ...activeStep, offset };
-	});
-
-	const cutAt = (edge: number) =>
-		$virtualizer
-			.getVirtualItems()
-			.find(
-				(candidate) =>
-					candidate.start < edge &&
-					candidate.end > edge &&
-					rows[candidate.index]?.kind !== "gap"
-			);
-
-	const topCapHeight = $derived.by(() => {
-		if (stickyInfo && stickyInfo.offset === 0) return null;
-		const cut = cutAt(scrollTop);
-		if (!cut) return null;
-		let end = cut.end;
+		// the deepest step header that has crossed the top edge. the copy holds that spot
+		// until the next header reaches it, so nothing is ever sliced in half at the edge
+		let active: { step: LogStep; index: number; start: number } | null = null;
+		let incoming: number | null = null;
 		for (const item of $virtualizer.getVirtualItems()) {
-			if (item.index <= cut.index) continue;
-			const kind = rows[item.index]?.kind;
-			if (kind === "gap" || kind === "step") break;
-			end = item.end;
+			const row = rows[item.index];
+			if (row?.kind !== "step") continue;
+			if (item.start <= scrollTop) {
+				if (!active || item.start > active.start) {
+					active = { step: row.step, index: item.index, start: item.start };
+				}
+			} else if (incoming === null || item.start < incoming) {
+				incoming = item.start;
+			}
 		}
-		return Math.min(TOP_CAP, end - scrollTop);
+		if (!active) return null;
+		const overlap = incoming === null ? 0 : ROW_HEIGHT.step - (incoming - scrollTop);
+		return { ...active, covered: Math.min(1, Math.max(0, overlap / ROW_HEIGHT.step)) };
 	});
-
-	const cutAtBottom = $derived(cutAt(scrollTop + viewportHeight) !== undefined);
 
 	const visibleStep = $derived.by(() => {
 		if (stickyInfo) return stickyInfo.step.id;
@@ -546,9 +546,7 @@
 		{/if}
 	</div>
 {:else}
-	<div
-		class="sticky top-xs flex h-[min(70dvh,60rem)] max-h-[calc(100dvh-2*var(--spacing-xs))] grow flex-col"
-	>
+	<div class="relative flex min-h-0 grow flex-col px-xs pt-xs">
 		{#if finder.open}
 			<LineSearch
 				label="Find in logs"
@@ -561,95 +559,90 @@
 				class="mb-xs rounded-sm border border-border-default bg-background-default p-xs"
 			/>
 		{/if}
-		<div
-			bind:this={viewport}
-			bind:clientHeight={viewportHeight}
-			{onscroll}
-			{onwheel}
-			class={classes().viewport()}
-		>
-			{#if topCapHeight !== null}
-				<div
-					class={classes().topCap({ closed: topCapHeight < TOP_CAP })}
-					style="height: {topCapHeight}px; margin-bottom: -{topCapHeight}px"
-				></div>
-			{/if}
-			{#if stickyInfo}
-				{@const slots = classes({
-					collapsed: collapsed.has(stickyInfo.step.id),
-					first: rows[stickyInfo.index - 1]?.kind === "step",
-					last: isLastRow(rows, stickyInfo.index),
-					stepStatus: statusById.get(stickyInfo.step.id)
-				})}
-				<!-- the negative margin is one whole step row, so this copy lands exactly over
+		<div class="flex min-h-0 grow flex-col overflow-hidden rounded-t-md">
+			<div bind:this={viewport} {onscroll} {onwheel} class={classes().viewport()}>
+				{#if stickyInfo}
+					{@const slots = classes({
+						collapsed: collapsed.has(stickyInfo.step.id),
+						first: rows[stickyInfo.index - 1]?.kind === "step",
+						last: isLastRow(rows, stickyInfo.index),
+						stepStatus: statusById.get(stickyInfo.step.id)
+					})}
+					{@const edge = ROW_HEIGHT.step * (1 - stickyInfo.covered)}
+					{@const mask = `mask-image: linear-gradient(to bottom, #000 ${edge - 16}px, transparent ${edge}px)`}
+					<!-- the negative margin is one whole step row, so this copy lands exactly over
 				     the real one. it only stays right while ROW_HEIGHT.step is 2.75rem -->
-				<div
-					class="pointer-events-auto sticky top-0 z-20 -mb-11 w-full"
-					style="transform: translateY({stickyInfo.offset}px)"
-				>
-					<button
-						type="button"
-						class={slots.header()}
-						style="min-height: {ROW_HEIGHT.step}px"
-						aria-expanded={!collapsed.has(stickyInfo.step.id)}
-						aria-current={statusById.get(stickyInfo.step.id) === "active"
-							? "step"
-							: undefined}
-						onclick={() => toggle(stickyInfo.step.id)}
-					>
-						{@render headerContent(stickyInfo.step, slots)}
-					</button>
-				</div>
-			{/if}
-			<div class={classes().sizer()} style="height: {$virtualizer.getTotalSize()}px">
-				{#each $virtualizer.getVirtualItems() as item (item.key)}
-					{@const row = rows[item.index]}
-					{#if row}
-						{@const slots = classes({
-							collapsed: row.kind === "step" && collapsed.has(row.step.id),
-							first: rows[item.index - 1]?.kind === "step",
-							last: isLastRow(rows, item.index),
-							stepStatus:
-								row.kind === "step" ? statusById.get(row.step.id) : undefined
-						})}
-						<div
-							class={slots.row()}
-							style="transform: translateY({item.start}px)"
-							data-index={item.index}
-							use:measure={$virtualizer}
+					<div class="pointer-events-auto sticky top-0 z-20 -mb-11 w-full">
+						<button
+							type="button"
+							class={slots.header()}
+							style="min-height: {ROW_HEIGHT.step}px"
+							aria-expanded={!collapsed.has(stickyInfo.step.id)}
+							aria-current={statusById.get(stickyInfo.step.id) === "active"
+								? "step"
+								: undefined}
+							onclick={() => toggle(stickyInfo.step.id)}
 						>
-							{#if row.kind === "step"}
-								<button
-									type="button"
-									class="{slots.header()} pointer-events-auto"
-									style="position: sticky; top: 0; min-height: {ROW_HEIGHT.step}px"
-									aria-expanded={!collapsed.has(row.step.id)}
-									aria-current={statusById.get(row.step.id) === "active"
-										? "step"
-										: undefined}
-									onclick={() => toggle(row.step.id)}
-								>
-									{@render headerContent(row.step, slots)}
-								</button>
-							{:else if row.kind === "command"}
-								<div class={slots.body()}>
-									<div class={slots.command()}>{row.command}</div>
-								</div>
-							{:else if row.kind === "line"}
-								<div class={slots.body()} data-log-line={rowKey(row)}>
-									<!-- eslint-disable-next-line svelte/no-at-html-tags -- ansi_up escapes the log text; the only markup is its own spans -->
-									<div class={slots.line()}>{@html row.html}</div>
-								</div>
-							{:else if row.kind === "gap"}
-								<div style="height: {ROW_HEIGHT.gap}px" class="w-full"></div>
-							{/if}
-						</div>
-					{/if}
-				{/each}
+							<!-- the incoming card is an opaque edge crossing this title, so the line
+						     dissolves just above it instead of being sliced by its border -->
+							<div
+								class="flex w-full items-center gap-xs self-stretch"
+								style={stickyInfo.covered > 0 ? mask : undefined}
+							>
+								{@render headerContent(stickyInfo.step, slots)}
+							</div>
+						</button>
+					</div>
+				{/if}
+				<div class={classes().sizer()} style="height: {$virtualizer.getTotalSize()}px">
+					{#each $virtualizer.getVirtualItems() as item (item.key)}
+						{@const row = rows[item.index]}
+						{#if row}
+							{@const slots = classes({
+								incoming:
+									row.kind === "step" && item.index > (stickyInfo?.index ?? -1),
+								collapsed: row.kind === "step" && collapsed.has(row.step.id),
+								first: rows[item.index - 1]?.kind === "step",
+								last: isLastRow(rows, item.index),
+								stepStatus:
+									row.kind === "step" ? statusById.get(row.step.id) : undefined
+							})}
+							<div
+								class={slots.row()}
+								style="transform: translateY({item.start}px)"
+								data-index={item.index}
+								use:measure={$virtualizer}
+							>
+								{#if row.kind === "step"}
+									<button
+										type="button"
+										class="{slots.header()} pointer-events-auto"
+										style="position: sticky; top: 0; min-height: {ROW_HEIGHT.step}px"
+										aria-expanded={!collapsed.has(row.step.id)}
+										aria-current={statusById.get(row.step.id) === "active"
+											? "step"
+											: undefined}
+										onclick={() => toggle(row.step.id)}
+									>
+										{@render headerContent(row.step, slots)}
+									</button>
+								{:else if row.kind === "command"}
+									<div class={slots.body()}>
+										<div class={slots.command()}>{row.command}</div>
+									</div>
+								{:else if row.kind === "line"}
+									<div class={slots.body()} data-log-line={rowKey(row)}>
+										<!-- eslint-disable-next-line svelte/no-at-html-tags -- ansi_up escapes the log text; the only markup is its own spans -->
+										<div class={slots.line()}>{@html row.html}</div>
+									</div>
+								{:else if row.kind === "gap"}
+									<div style="height: {ROW_HEIGHT.gap}px" class="w-full"></div>
+								{/if}
+							</div>
+						{/if}
+					{/each}
+				</div>
 			</div>
-			{#if cutAtBottom}
-				<div class={classes().bottomCap()}></div>
-			{/if}
 		</div>
 		{#if behindTail}
 			<div class="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
