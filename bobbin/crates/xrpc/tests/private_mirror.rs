@@ -1,0 +1,350 @@
+use std::sync::Arc;
+
+use axum::body::{Body, to_bytes};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use bobbin_edge_index::{CoverageWatch, EdgeStore};
+use bobbin_record_lru::{CacheCapacity, LruRecordStore};
+use bobbin_resolver::RepoIdResolver;
+use bobbin_runtime::{OsEntropy, ReqwestHttp, RuntimeHasher, SystemClock};
+use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
+use bobbin_slingshot_client::SlingshotClient;
+use bobbin_space_sync::{PrivateIndex, ServiceSigner};
+use bobbin_xrpc::{AppState, router};
+use http::{Request, Response, StatusCode};
+use jacquard_common::DefaultStr;
+use jacquard_common::deps::fluent_uri::Uri;
+use jacquard_common::types::did::Did;
+use jacquard_common::types::nsid::Nsid;
+use jacquard_identity::JacquardResolver;
+use jacquard_identity::resolver::PlcSource;
+use k256::ecdsa::SigningKey;
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+use tower::ServiceExt;
+use url::Url;
+use wiremock::matchers::method;
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+mod common;
+use common::CID;
+
+const BOBBIN: &str = "did:web:bobbin.example";
+const MIRROR: &str = "did:web:mirror.example";
+const OWNER: &str = "did:plc:nel";
+const STRANGER: &str = "did:plc:squid";
+const PRIVATE: &str = "did:plc:reef";
+const PUBLIC: &str = "did:plc:kelp";
+const MANIFEST: &str = "org.tangled.repo.manifest";
+const BRANCHES: &str = "org.tangled.temp.git.listBranches";
+const MERGE_BASE: &str = "org.tangled.temp.git.getMergeBase";
+const TAGS: &str = "org.tangled.temp.git.listTags";
+const ARCHIVE: &str = "org.tangled.temp.git.getArchive";
+const COMMIT: &str = "6f1d3a2b4c5d6e7f8091a2b3c4d5e6f708192a3b";
+
+fn signer(did: &str, seed: u8) -> ServiceSigner {
+    let key = SigningKey::from_slice(&[seed; 32]).unwrap();
+    let mut bytes = vec![0x81, 0x26];
+    bytes.extend_from_slice(&key.to_bytes());
+    ServiceSigner::new(
+        Did::new_owned(did).unwrap(),
+        &format!("z{}", bs58::encode(bytes).into_string()),
+        None,
+        &OsEntropy,
+    )
+    .unwrap()
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+fn claims(token: &str) -> Value {
+    let payload = token.split('.').nth(1).expect("a jwt has a payload");
+    serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).unwrap()).unwrap()
+}
+
+struct World {
+    app: axum::Router,
+    km: MockServer,
+    owner: ServiceSigner,
+    stranger: ServiceSigner,
+    _plc: MockServer,
+}
+
+fn private_index() -> PrivateIndex {
+    let index = PrivateIndex::new();
+    let reef = Did::<DefaultStr>::new_owned(PRIVATE).unwrap();
+    index.note_space(Url::parse("https://knot.oyster.cafe").unwrap(), &reef, None);
+    index.put_record(
+        &reef,
+        bobbin_types::record::RecordBody {
+            uri: jacquard_common::types::string::AtUri::<DefaultStr>::from_parts_owned(
+                PRIVATE, MANIFEST, "self",
+            )
+            .unwrap(),
+            cid: jacquard_common::types::string::Cid::<DefaultStr>::new_owned(CID.as_bytes())
+                .unwrap(),
+            value: bytes::Bytes::from(
+                json!({
+                    "$type": MANIFEST,
+                    "declaration": {"owner": OWNER, "name": "Shell-Cove"},
+                    "createdAt": "2026-11-10T00:00:00Z"
+                })
+                .to_string(),
+            ),
+        },
+    );
+    index
+}
+
+async fn world() -> World {
+    let plc = MockServer::start().await;
+    let (owner, stranger) = (signer(OWNER, 3), signer(STRANGER, 4));
+    for (did, who) in [(OWNER, &owner), (STRANGER, &stranger)] {
+        Mock::given(method("GET"))
+            .and(wiremock::matchers::path(format!("/{did}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(who.did_document()))
+            .mount(&plc)
+            .await;
+    }
+    let directory =
+        JacquardResolver::new(ReqwestHttp::new(reqwest::Client::new()), Default::default())
+            .with_plc_source(PlcSource::PlcDirectory {
+                base: Uri::parse(format!("{}/", plc.uri()).as_str())
+                    .unwrap()
+                    .to_owned(),
+            });
+    let km = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("cache-control", "public, max-age=31536000, immutable")
+                .insert_header("etag", "\"abc\"")
+                .set_body_raw(r#"{"tags":[]}"#, "application/json"),
+        )
+        .mount(&km)
+        .await;
+    let clock = Arc::new(SystemClock::new());
+    let mirror = bobbin_knot_proxy::MirrorProxy::new(
+        &Url::parse(&km.uri()).unwrap(),
+        clock.clone(),
+        RuntimeHasher::default(),
+    )
+    .unwrap();
+    let (notices, _inbox) = mpsc::channel(1);
+    let state = AppState::new(
+        Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024))),
+        SlingshotClient::with_default_http(Url::parse("http://127.0.0.1:1").unwrap()).unwrap(),
+        Arc::new(EdgeStore::new(RuntimeHasher::default())),
+        Arc::new(CoverageWatch::new()),
+        Arc::new(SearchIndex::new(DEFAULT_WRITER_HEAP_BYTES, clock).unwrap())
+            as Arc<dyn SearchReader>,
+        Arc::new(RepoIdResolver::detached(RuntimeHasher::default())),
+        Arc::new(directory),
+    )
+    .with_service_did(Did::new_owned(BOBBIN).unwrap())
+    .with_private(Arc::new(private_index()))
+    .with_signer(Some(Arc::new(signer(BOBBIN, 5))))
+    .with_mirror(Some(Arc::new(mirror)))
+    .with_mirror_notices(Did::new_owned(MIRROR).unwrap(), notices);
+    World {
+        app: router(state),
+        km,
+        owner,
+        stranger,
+        _plc: plc,
+    }
+}
+
+impl World {
+    async fn get(
+        &self,
+        method: &str,
+        query: &str,
+        viewer: Option<&ServiceSigner>,
+    ) -> Response<Body> {
+        let mut request = Request::get(format!("/xrpc/{method}?{query}"));
+        if let Some(viewer) = viewer {
+            let token = viewer.token(
+                &Did::new_owned(BOBBIN).unwrap(),
+                &Nsid::new_owned(method).unwrap(),
+                now(),
+            );
+            request = request.header("authorization", format!("Bearer {token}"));
+        }
+        self.app
+            .clone()
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+    }
+
+    async fn asked(&self) -> Vec<wiremock::Request> {
+        self.km.received_requests().await.unwrap()
+    }
+}
+
+fn mirror_token(request: &wiremock::Request) -> Option<String> {
+    request.headers.get("authorization").map(|value| {
+        value
+            .to_str()
+            .unwrap()
+            .strip_prefix("Bearer ")
+            .unwrap()
+            .to_owned()
+    })
+}
+
+#[tokio::test]
+async fn a_viewer_of_a_private_repo_is_forwarded_with_a_token_for_that_method() {
+    let w = world().await;
+    let response = w
+        .get(BRANCHES, &format!("repo={PRIVATE}"), Some(&w.owner))
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let asked = w.asked().await;
+    let token = mirror_token(asked.last().expect("the mirror was asked")).expect("a token");
+    let claims = claims(&token);
+    assert_eq!(claims["iss"], BOBBIN);
+    assert_eq!(claims["aud"], MIRROR);
+    assert_eq!(claims["lxm"], BRANCHES);
+    assert!(claims["exp"].as_u64().unwrap() <= now() + 61);
+}
+
+#[tokio::test]
+async fn a_public_repo_is_forwarded_without_a_token_and_keeps_the_mirror_headers() {
+    let w = world().await;
+    let response = w
+        .get(BRANCHES, &format!("repo={PUBLIC}"), Some(&w.owner))
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()["cache-control"],
+        "public, max-age=31536000, immutable"
+    );
+    assert!(mirror_token(&w.asked().await[0]).is_none());
+}
+
+#[tokio::test]
+async fn a_private_answer_is_no_store_whatever_the_mirror_says() {
+    let w = world().await;
+    for (method, query) in [
+        (BRANCHES, format!("repo={PRIVATE}")),
+        (TAGS, format!("repo={PRIVATE}")),
+        (
+            MERGE_BASE,
+            format!("repos={PUBLIC}&repos={PRIVATE}&base=a&head=b"),
+        ),
+    ] {
+        let response = w.get(method, &query, Some(&w.owner)).await;
+        assert_eq!(response.status(), StatusCode::OK, "{method}");
+        assert_eq!(response.headers()["cache-control"], "no-store", "{method}");
+    }
+}
+
+#[tokio::test]
+async fn the_compare_routes_are_guarded_by_every_repo_they_name() {
+    let w = world().await;
+    let diff = "sh.tangled.git.temp2.getDiff";
+    let merge_check = "sh.tangled.git.temp2.mergeCheck";
+    let queries = [
+        (
+            diff,
+            format!("baseRepo={PRIVATE}&baseCommit=a&headRepo={PRIVATE}&headCommit=b"),
+        ),
+        (
+            diff,
+            format!("baseRepo={PUBLIC}&baseCommit=a&headRepo={PRIVATE}&headCommit=b"),
+        ),
+        (
+            merge_check,
+            format!("targetRepo={PRIVATE}&targetCommit=a&sourceRepo={PUBLIC}&sourceCommit=b"),
+        ),
+    ];
+    for (method, query) in &queries {
+        let response = w.get(method, query, Some(&w.stranger)).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{query}");
+        let response = w.get(method, query, Some(&w.owner)).await;
+        assert_eq!(response.status(), StatusCode::OK, "{query}");
+        assert_eq!(response.headers()["cache-control"], "no-store", "{query}");
+    }
+    let asked = w.asked().await;
+    assert_eq!(asked.len(), queries.len());
+    assert!(asked.iter().all(|request| mirror_token(request).is_some()));
+}
+
+#[tokio::test]
+async fn nobody_else_reaches_the_mirror_for_a_private_repo() {
+    let w = world().await;
+    for (method, query) in [
+        (BRANCHES, format!("repo={PRIVATE}")),
+        (TAGS, format!("repo={PRIVATE}")),
+        (
+            MERGE_BASE,
+            format!("repos={PUBLIC}&repos={PRIVATE}&base=a&head=b"),
+        ),
+        (ARCHIVE, format!("repo={PRIVATE}&ref={COMMIT}&prefix=x")),
+    ] {
+        for viewer in [None, Some(&w.stranger)] {
+            let response = w.get(method, &query, viewer).await;
+            assert_eq!(response.status(), StatusCode::NOT_FOUND, "{method}");
+            assert!(response.headers().get("cache-control").is_none());
+        }
+    }
+    assert!(w.asked().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_private_archive_redirect_names_its_repo_and_ref_and_is_no_store() {
+    let w = world().await;
+    for rev in [COMMIT, "main"] {
+        let query = format!("repo={PRIVATE}&ref={rev}&format=zip&prefix=src");
+        let response = w.get(ARCHIVE, &query, Some(&w.owner)).await;
+        assert_eq!(response.status(), StatusCode::FOUND, "{rev}");
+        assert_eq!(response.headers()["cache-control"], "no-store", "{rev}");
+        let location = Url::parse(response.headers()["location"].to_str().unwrap()).unwrap();
+        let pairs: Vec<(String, String)> = location.query_pairs().into_owned().collect();
+        let token = &pairs.iter().find(|(k, _)| k == "token").expect("a token").1;
+        let claims = claims(token);
+        assert_eq!(claims["iss"], BOBBIN);
+        assert_eq!(claims["aud"], MIRROR);
+        assert_eq!(claims["lxm"], ARCHIVE);
+        assert_eq!(claims["repo"], PRIVATE);
+        assert_eq!(claims["ref"], rev);
+        assert_eq!(
+            claims["exp"].as_u64().unwrap() - claims["iat"].as_u64().unwrap(),
+            60
+        );
+        assert_eq!(pairs.len(), 5, "{pairs:?}");
+    }
+    assert!(w.asked().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_client_supplied_token_param_never_rides_a_private_redirect() {
+    let w = world().await;
+    let query = format!("repo={PRIVATE}&ref=main&prefix=x&token=forged");
+    let response = w.get(ARCHIVE, &query, Some(&w.owner)).await;
+    let location = Url::parse(response.headers()["location"].to_str().unwrap()).unwrap();
+    let tokens: Vec<_> = location
+        .query_pairs()
+        .filter(|(k, _)| k == "token")
+        .collect();
+    assert_eq!(tokens.len(), 1);
+    assert_ne!(tokens[0].1, "forged");
+}
+
+#[tokio::test]
+async fn a_public_archive_redirect_carries_no_token() {
+    let w = world().await;
+    let query = format!("repo={PUBLIC}&ref={COMMIT}&prefix=x");
+    let response = w.get(ARCHIVE, &query, None).await;
+    assert_eq!(response.status(), StatusCode::FOUND);
+    assert_eq!(response.headers()["cache-control"], "public, max-age=86400");
+    let location = Url::parse(response.headers()["location"].to_str().unwrap()).unwrap();
+    assert!(location.query_pairs().all(|(k, _)| k != "token"));
+    let _ = to_bytes(response.into_body(), 1024).await;
+}

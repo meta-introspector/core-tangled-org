@@ -33,7 +33,7 @@ use bobbin_knot_proxy::{FillConfig, KnotProxyError, MirrorProxy, ProxyResponse, 
 use bobbin_languages::LanguageIndex;
 use bobbin_record_lru::RecordStore;
 use bobbin_resolver::{HydrantClient, IdentityResolveError, IdentityResolver, RepoIdResolver};
-use bobbin_runtime::{ReqwestHttp, UnixMicros};
+use bobbin_runtime::{Clock, ReqwestHttp, UnixMicros};
 use bobbin_search::{ActorIndex, ActorIndexError, SearchReader};
 use bobbin_slingshot_client::{SlingshotClient, SlingshotError};
 use bobbin_space_sync::{PrivateHit, PrivateIndex, ServiceSigner};
@@ -235,6 +235,7 @@ pub struct AppState {
     pub hydrant: Option<HydrantClient>,
     pub private: Arc<PrivateIndex>,
     pub signer: Option<Arc<ServiceSigner>>,
+    clock: Arc<dyn Clock>,
     mirror_notices: Option<notices::MirrorNotices>,
     cors: Cors,
     service_auth_config: service_auth::ServiceAuthConfig<Arc<Directory>>,
@@ -293,6 +294,7 @@ impl AppState {
             hydrant: None,
             private: Arc::new(PrivateIndex::new()),
             signer: None,
+            clock: Arc::new(bobbin_runtime::SystemClock::new()),
             mirror_notices: None,
             cors: Cors::Off,
             service_auth_config: ServiceAuthConfig::new(
@@ -417,6 +419,11 @@ impl AppState {
     ) -> Self {
         self.mirror_notices = Some(notices::MirrorNotices { mirror, notices });
         self
+    }
+
+    /// none until `with_mirror_notices` is called
+    fn mirror_did(&self) -> Option<&Did> {
+        self.mirror_notices.as_ref().map(|notices| &notices.mirror)
     }
 
     /// for internal xrpc dispatch [`enrich`]
@@ -856,14 +863,7 @@ fn register_proxied<H, Fut>(
     handler: H,
 ) -> Router<AppState>
 where
-    H: Fn(
-            AppState,
-            Option<VerifiedServiceAuth<'static>>,
-            HeaderMap,
-            SocketPeer,
-            ProxyParams,
-            Nsid<DefaultStr>,
-        ) -> Fut
+    H: Fn(AppState, HeaderMap, SocketPeer, ProxyParams, Nsid<DefaultStr>) -> Fut
         + Clone
         + Send
         + Sync
@@ -881,10 +881,35 @@ where
                       headers: HeaderMap,
                       socket: SocketPeer,
                       Query(params): Query<ProxyParams>| {
-                    handler(state, auth, headers, socket, params, nsid.clone())
+                    guarded(handler, state, auth, headers, socket, params, nsid.clone())
                 },
             ),
         )
+    })
+}
+
+// the check lives here so a handler can't forget it, and so a private repo's answer is never
+// cacheable whatever the mirror says
+async fn guarded<H, Fut>(
+    handler: H,
+    state: AppState,
+    auth: Option<VerifiedServiceAuth<'static>>,
+    headers: HeaderMap,
+    socket: SocketPeer,
+    params: ProxyParams,
+    nsid: Nsid<DefaultStr>,
+) -> Result<Response, XrpcError>
+where
+    H: Fn(AppState, HeaderMap, SocketPeer, ProxyParams, Nsid<DefaultStr>) -> Fut,
+    Fut: Future<Output = Result<Response, XrpcError>>,
+{
+    check_private_repo(&state, &params, auth_did(&auth).as_ref())?;
+    let private = mirrors_private(&state, &params);
+    let response = handler(state, headers, socket, params, nsid).await?;
+    Ok(if private {
+        no_store(response)
+    } else {
+        response
     })
 }
 
@@ -4125,16 +4150,31 @@ fn upstream_to_axum(resp: ProxyResponse) -> Response {
 
 async fn proxy_mirror_handler(
     state: AppState,
-    auth: Option<VerifiedServiceAuth<'static>>,
     headers: HeaderMap,
     socket: SocketPeer,
     params: ProxyParams,
     nsid: Nsid<DefaultStr>,
 ) -> Result<Response, XrpcError> {
-    check_private_repo(&state, &params, auth_did(&auth).as_ref())?;
     forward_to_mirror(&state, &headers, socket, &params, &nsid)
         .await
         .map(upstream_to_axum)
+}
+
+// a repo param name not in this list skips the private check
+const REPO_PARAMS: &[&str] = &[
+    "repo",
+    "repos",
+    "baseRepo",
+    "headRepo",
+    "sourceRepo",
+    "targetRepo",
+];
+
+fn repo_params(params: &ProxyParams) -> impl Iterator<Item = Did<DefaultStr>> + '_ {
+    params
+        .iter()
+        .filter(|(k, _)| REPO_PARAMS.contains(&k.as_str()))
+        .filter_map(|(_, v)| Did::<DefaultStr>::new_owned(v).ok())
 }
 
 fn check_private_repo(
@@ -4142,11 +4182,18 @@ fn check_private_repo(
     params: &ProxyParams,
     verified: Option<&Did<DefaultStr>>,
 ) -> Result<(), XrpcError> {
-    params
-        .iter()
-        .find(|(k, _)| k == "repo")
-        .and_then(|(_, v)| Did::<DefaultStr>::new_owned(v).ok())
-        .map_or(Ok(()), |repo| check_private_subject(state, &repo, verified))
+    repo_params(params).try_for_each(|repo| check_private_subject(state, &repo, verified))
+}
+
+fn mirrors_private(state: &AppState, params: &ProxyParams) -> bool {
+    repo_params(params).any(|repo| state.private.contains(&repo))
+}
+
+fn no_store(mut response: Response) -> Response {
+    response
+        .headers_mut()
+        .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
 fn configured_mirror(state: &AppState) -> Result<&MirrorProxy, XrpcError> {
@@ -4154,6 +4201,20 @@ fn configured_mirror(state: &AppState) -> Result<&MirrorProxy, XrpcError> {
         .mirror
         .as_deref()
         .ok_or_else(|| XrpcError::UpstreamUnavailable("mirror.url is unset".into()))
+}
+
+fn mirror_token(
+    state: &AppState,
+    nsid: &Nsid<DefaultStr>,
+    bound: &[(&str, &str)],
+) -> Result<String, XrpcError> {
+    let (Some(signer), Some(mirror)) = (state.signer.as_deref(), state.mirror_did()) else {
+        return Err(XrpcError::UpstreamUnavailable(
+            "mirror.did and private_sync.private_key are unset".into(),
+        ));
+    };
+    let now = state.clock.now_unix_micros().raw() / 1_000_000;
+    Ok(signer.bound_token(mirror, nsid, now, bound))
 }
 
 async fn forward_to_mirror(
@@ -4164,7 +4225,15 @@ async fn forward_to_mirror(
     nsid: &Nsid<DefaultStr>,
 ) -> Result<ProxyResponse, XrpcError> {
     let mirror = configured_mirror(state)?;
-    let allowed = filter_request_headers(headers, socket, &state.client_address);
+    let mut allowed = filter_request_headers(headers, socket, &state.client_address);
+    if mirrors_private(state, params) {
+        let token = mirror_token(state, nsid, &[])?;
+        allowed.insert(
+            AUTHORIZATION,
+            HeaderValue::from_str(&format!("Bearer {token}"))
+                .map_err(|e| XrpcError::UpstreamUnavailable(format!("mirror token: {e}")))?,
+        );
+    }
     let forward: Vec<(&str, &str)> = params
         .iter()
         .map(|(k, v)| (k.as_str(), v.as_str()))
@@ -4178,6 +4247,7 @@ async fn forward_to_mirror(
 const GET_ARCHIVE: &str = "org.tangled.temp.git.getArchive";
 // the archive behind the redirect never changes. only the mirror's url can
 const PINNED_REDIRECT_CACHE: &str = "public, max-age=86400";
+const ARCHIVE_TOKEN_PARAM: &str = "token";
 
 fn is_object_id(rev: &str) -> bool {
     matches!(rev.len(), 40 | 64) && rev.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
@@ -4186,20 +4256,41 @@ fn is_object_id(rev: &str) -> bool {
 // archives can run to a gigabyte. the client fetches them from the mirror itself
 async fn redirect_to_mirror(
     state: AppState,
-    auth: Option<VerifiedServiceAuth<'static>>,
     _headers: HeaderMap,
     _socket: SocketPeer,
     params: ProxyParams,
     nsid: Nsid<DefaultStr>,
 ) -> Result<Response, XrpcError> {
-    check_private_repo(&state, &params, auth_did(&auth).as_ref())?;
     let mut location = configured_mirror(&state)?.host().xrpc_url(&nsid);
-    location.query_pairs_mut().extend_pairs(&params);
-    let pinned = params.iter().any(|(k, v)| k == "ref" && is_object_id(v));
-    let cache = if pinned {
-        PINNED_REDIRECT_CACHE
+    let param = |name: &str| {
+        params
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    };
+    let cache = if mirrors_private(&state, &params) {
+        // the token pins the repo and ref because the mirror only sees this url, not the caller
+        let (Some(repo), Some(rev)) = (param("repo"), param("ref")) else {
+            return Err(XrpcError::InvalidParams("repo and ref are required".into()));
+        };
+        let token = mirror_token(&state, &nsid, &[("repo", repo), ("ref", rev)])?;
+        location.query_pairs_mut().extend_pairs(
+            params
+                .iter()
+                .filter(|(k, _)| k != ARCHIVE_TOKEN_PARAM)
+                .map(|(k, v)| (k.as_str(), v.as_str())),
+        );
+        location
+            .query_pairs_mut()
+            .append_pair(ARCHIVE_TOKEN_PARAM, &token);
+        "no-store"
     } else {
-        "no-cache"
+        location.query_pairs_mut().extend_pairs(&params);
+        let pinned = params.iter().any(|(k, v)| k == "ref" && is_object_id(v));
+        match pinned {
+            true => PINNED_REDIRECT_CACHE,
+            false => "no-cache",
+        }
     };
     Ok((
         StatusCode::FOUND,
@@ -4216,13 +4307,11 @@ const MAX_TAGS_BYTES: usize = 4 * 1024 * 1024;
 
 async fn list_tags_with_artifacts(
     state: AppState,
-    auth: Option<VerifiedServiceAuth<'static>>,
     headers: HeaderMap,
     socket: SocketPeer,
     params: ProxyParams,
     nsid: Nsid<DefaultStr>,
 ) -> Result<Response, XrpcError> {
-    check_private_repo(&state, &params, auth_did(&auth).as_ref())?;
     let repo = params
         .iter()
         .find(|(k, _)| k == "repo")
