@@ -55,6 +55,11 @@
 			.slice(0, PREVIEW_LIMIT)
 	);
 
+	let hasNotifications = $state(false);
+	$effect(() => {
+		if (previewLoad.data) hasNotifications = preview.length > 0;
+	});
+
 	const dismiss = (event: MouseEvent & { currentTarget: HTMLAnchorElement }) => {
 		const popover = event.currentTarget.closest("[popover]");
 		if (popover instanceof HTMLElement) popover.hidePopover();
@@ -113,11 +118,14 @@
 			<NotificationToolbar
 				{readFilter}
 				{categoryFilter}
-				hasNotifications={preview.length > 0}
+				{hasNotifications}
 				preferences={false}
+				labels={false}
 				onReadFilter={(filter) => (readFilter = filter)}
 				onCategoryFilter={(filter) => (categoryFilter = filter)}
 				onMarkAllRead={shared.markAllRead}
+				refreshing={previewLoad.loading}
+				onRefresh={() => previewLoad.run()}
 			/>
 		</div>
 

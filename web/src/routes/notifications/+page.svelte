@@ -43,6 +43,11 @@
 	);
 
 	const showSocial = $derived(social.length > 0);
+
+	let hasNotifications = $state(false);
+	$effect(() => {
+		if (loaded.data) hasNotifications = visible.length > 0;
+	});
 </script>
 
 <Meta noindex title="Notifications" />
@@ -52,8 +57,10 @@
 
 	<NotificationToolbar
 		readFilter={data.readFilter}
-		hasNotifications={loading ? false : visible.length > 0}
+		{hasNotifications}
 		onMarkAllRead={shared.markAllRead}
+		refreshing={loaded.loading}
+		onRefresh={() => loaded.run()}
 	/>
 
 	<ErrorAlert label={loaded.error} />

@@ -4,6 +4,7 @@
 	import Cog from "$icon/cog";
 	import Glasses from "$icon/glasses";
 	import Inbox from "$icon/inbox";
+	import RefreshCw from "$icon/refresh-cw";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Segment from "#lib/components/ui/Segment.svelte";
 	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
@@ -14,9 +15,12 @@
 		categoryFilter?: CategoryFilter;
 		hasNotifications?: boolean;
 		preferences?: boolean;
+		labels?: boolean;
+		refreshing?: boolean;
 		onReadFilter?: (filter: ReadFilter) => void;
 		onCategoryFilter?: (filter: CategoryFilter) => void;
 		onMarkAllRead?: () => void;
+		onRefresh?: () => void;
 	}
 
 	let {
@@ -24,9 +28,12 @@
 		categoryFilter = "all",
 		hasNotifications = true,
 		preferences = true,
+		labels = true,
+		refreshing = false,
 		onReadFilter,
 		onCategoryFilter,
-		onMarkAllRead
+		onMarkAllRead,
+		onRefresh
 	}: Props = $props();
 
 	const pageQuery = (read: ReadFilter, category: CategoryFilter) =>
@@ -36,7 +43,25 @@
 		resolve(`/notifications?${pageQuery(read, category)}` as "/");
 
 	const categories: CategoryFilter[] = ["all", "work", "social"];
+
+	let spinning = $state(false);
+	const refresh = () => {
+		spinning = true;
+		onRefresh?.();
+	};
+	const settle = () => {
+		if (!refreshing) spinning = false;
+	};
+	const spinClass = "[&_svg]:motion-safe:animate-spin [&_svg]:motion-reduce:animate-pulse";
 </script>
+
+{#snippet markAllReadLabel()}
+	<span class="hidden sm:inline" aria-hidden="true">Mark all read</span>
+{/snippet}
+
+{#snippet refreshLabel()}
+	<span class="hidden sm:inline" aria-hidden="true">Refresh</span>
+{/snippet}
 
 <div class="flex flex-wrap items-center justify-between gap-xs">
 	<div class="flex flex-wrap items-center gap-xs">
@@ -59,9 +84,21 @@
 				icon={CheckCheck}
 				onclick={() => onMarkAllRead?.()}
 				aria-label="Mark all read"
-			>
-				<span class="hidden sm:inline" aria-hidden="true">Mark all read</span>
-			</Button>
+				children={labels ? markAllReadLabel : undefined}
+			/>
+		{/if}
+
+		{#if onRefresh}
+			<Button
+				variant="ghost"
+				icon={RefreshCw}
+				class={spinning ? spinClass : undefined}
+				aria-busy={refreshing}
+				onclick={refresh}
+				onanimationiteration={settle}
+				aria-label="Refresh"
+				children={labels ? refreshLabel : undefined}
+			/>
 		{/if}
 	</div>
 
