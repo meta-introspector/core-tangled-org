@@ -9,6 +9,7 @@ import { highlightCodeblocks } from "#lib/markup/highlight.ts";
 import { renderMermaidBlocks } from "#lib/markup/mermaid.ts";
 import { sanitizeMarkup } from "#lib/markup/sanitize.ts";
 import type { MarkupContext } from "#lib/markup/paths.ts";
+import { isTicketRefLabel, parseTicketUrl, ticketRefLabel } from "#lib/markup/ticketRef.ts";
 
 // github's heading slugs, that is what fragment links in a readme are written
 // against
@@ -86,6 +87,32 @@ const commitLinks =
 		});
 	};
 
+interface RenderEnv {
+	repo: string;
+}
+
+const ticketRefs =
+	(host: string) =>
+	(md: MarkdownIt): void => {
+		md.core.ruler.push("ticket_ref", (state) => {
+			const { repo } = state.env as RenderEnv;
+			for (const token of state.tokens) {
+				const children = token.type === "inline" ? token.children : null;
+				if (!children) continue;
+				children.forEach((child, i) => {
+					const text = children[i + 1];
+					if (child.type !== "link_open" || text?.type !== "text") return;
+					if (children[i + 2]?.type !== "link_close") return;
+					const target = parseTicketUrl(child.attrGet("href") ?? "", host);
+					if (!target) return;
+					if (child.info === "auto") text.content = ticketRefLabel(target, repo);
+					else if (!isTicketRefLabel(text.content, target)) return;
+					child.attrSet("class", "ticket-ref");
+				});
+			}
+		});
+	};
+
 const sourceLines = (md: MarkdownIt): void => {
 	md.core.ruler.push("source_line", (state) => {
 		for (const token of state.tokens) {
@@ -127,7 +154,7 @@ const build = (host: string, lines: boolean): MarkdownIt => {
 		.use(mentions)
 		.use(mermaid);
 
-	if (host) md.use(commitLinks(host));
+	if (host) md.use(commitLinks(host)).use(ticketRefs(host));
 	if (lines) md.use(sourceLines);
 	return md;
 };
@@ -146,7 +173,8 @@ const rendererFor = (host: string, lines: boolean): MarkdownIt => {
 };
 
 export const renderMarkdown = async (source: string, ctx: MarkupContext): Promise<string> => {
-	const raw = rendererFor(ctx.host ?? "", !!ctx.sourceLines).render(source);
+	const env: RenderEnv = { repo: ctx.repo };
+	const raw = rendererFor(ctx.host ?? "", !!ctx.sourceLines).render(source, env);
 	// sanitize before highlighting and drawing so the allowlist doesn't have to allow spans or svg
 	const clean = sanitizeMarkup(raw, ctx);
 	return highlightCodeblocks(

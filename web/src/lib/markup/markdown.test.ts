@@ -163,6 +163,55 @@ describe("renderMarkdown", () => {
 		expect(await render(url)).not.toContain("<code>");
 	});
 
+	it("shows a bare ticket url inline, labelled with its reference", async () => {
+		for (const source of [
+			"see https://tangled.org/ada.test/infra/issues/2321 first",
+			"see <https://tangled.org/ada.test/infra/issues/2321> first"
+		]) {
+			expect(await render(source)).toContain(
+				'<a href="https://tangled.org/ada.test/infra/issues/2321" class="ticket-ref" rel="nofollow noopener noreferrer">#2321</a> first'
+			);
+		}
+	});
+
+	it("shows a link labelled with its ticket reference inline", async () => {
+		const html = await render(
+			"see [#2321](https://tangled.org/ada.test/infra/issues/2321) first"
+		);
+		expect(html).toContain(
+			'class="ticket-ref" rel="nofollow noopener noreferrer">#2321</a> first'
+		);
+	});
+
+	it("labels another repo's ticket with its repo", async () => {
+		for (const source of [
+			"https://tangled.org/bob.test/web/issues/12",
+			"[bob.test/web#12](https://tangled.org/bob.test/web/issues/12)"
+		]) {
+			expect(await render(source)).toContain(
+				'class="ticket-ref" rel="nofollow noopener noreferrer">bob.test/web#12</a>'
+			);
+		}
+	});
+
+	it("reads a pull round url as the pull", async () => {
+		expect(await render("https://tangled.org/ada.test/infra/pulls/7/latest")).toContain(
+			'class="ticket-ref" rel="nofollow noopener noreferrer">#7</a>'
+		);
+	});
+
+	it("leaves otherwise labelled, anchored and foreign ticket links as links", async () => {
+		for (const source of [
+			"[the bug](https://tangled.org/ada.test/infra/issues/2321)",
+			"[#2322](https://tangled.org/ada.test/infra/issues/2321)",
+			"https://tangled.org/ada.test/infra/issues/2321#comment-1",
+			"https://github.com/ada/infra/issues/2321",
+			"https://tangled.org/ada.test/infra/issues/2321/edit"
+		]) {
+			expect(await render(source)).not.toContain("ticket-ref");
+		}
+	});
+
 	it("renders task lists as disabled checkboxes", async () => {
 		const html = await render("- [x] done\n- [ ] not");
 		expect(html).toContain('type="checkbox"');

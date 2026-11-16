@@ -96,7 +96,7 @@ const ALLOWED_ATTRIBUTES: sanitizeHtml.IOptions["allowedAttributes"] = {
 
 // classes are allowlisted per tag, so a readme cannot reach the app's own styles
 const ALLOWED_CLASSES: sanitizeHtml.IOptions["allowedClasses"] = {
-	a: ["anchor", "mention", "footnote-ref", "footnote-backref", "footnote-anchor"],
+	a: ["anchor", "mention", "ticket-ref", "footnote-ref", "footnote-backref", "footnote-anchor"],
 	sup: ["footnote-ref"],
 	hr: ["footnotes-sep"],
 	section: ["footnotes"],

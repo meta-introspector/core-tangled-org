@@ -100,7 +100,7 @@ const ticket = (
 		title: item.value.title.text,
 		rkey,
 		createdAt: item.value.createdAt,
-		insert: `[#${rkey}](${repo.url}/${isPull ? "pulls" : "issues"}/${rkey}) `
+		insert: `${repo.url}/${isPull ? "pulls" : "issues"}/${rkey} `
 	};
 };
 

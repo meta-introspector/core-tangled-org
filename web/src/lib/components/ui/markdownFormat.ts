@@ -229,21 +229,24 @@ export const markdownLink = (label: string, url: string): string =>
 export interface Trigger {
 	char: "@" | "#";
 	query: string;
+	repo?: string;
 	from: number;
 	to: number;
 }
 
-const TRIGGER_PATTERN = /(?:^|[\s(])([@#])([\w.-]*)$/;
+const TRIGGER_PATTERN = /(?:^|[\s(])((?:[\w.:-]+\/[\w.-]+)?)([@#])([\w.-]*)$/;
 
 export const findTrigger = (value: string, caret: number): Trigger | null => {
 	const lineStart = value.lastIndexOf("\n", caret - 1) + 1;
 	const match = TRIGGER_PATTERN.exec(value.slice(lineStart, caret));
 	if (!match) return null;
-	const query = match[2];
+	const [, repo, char, query] = match;
+	if (repo && char !== "#") return null;
 	return {
-		char: match[1] as Trigger["char"],
+		char: char as Trigger["char"],
 		query,
-		from: caret - query.length - 1,
+		...(repo ? { repo } : {}),
+		from: caret - query.length - 1 - repo.length,
 		to: caret
 	};
 };

@@ -185,6 +185,20 @@ describe("findTrigger", () => {
 		expect(findTrigger("one\n#12", 7)).toEqual({ char: "#", query: "12", from: 4, to: 7 });
 	});
 
+	it("finds a reference to another repo's ticket", () => {
+		expect(findTrigger("see bob.test/web#1", 18)).toEqual({
+			char: "#",
+			query: "1",
+			repo: "bob.test/web",
+			from: 4,
+			to: 18
+		});
+	});
+
+	it("does not read a path before a mention as a repo", () => {
+		expect(findTrigger("see bob.test/web@ada", 20)).toBeNull();
+	});
+
 	it("ignores markers glued to other text", () => {
 		expect(findTrigger("mail@ada", 8)).toBeNull();
 		expect(findTrigger("##", 2)).toBeNull();

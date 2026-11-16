@@ -60,14 +60,14 @@ describe("recommendUsers", () => {
 });
 
 describe("loadTickets", () => {
-	it("links each ticket by its number", async () => {
+	it("inserts each ticket's url", async () => {
 		const tickets = await loadTickets({} as BobbinContext, {
 			did: "did:plc:repo",
 			url: "/alice.test/repo"
 		});
 		expect(tickets.map((ticket) => ticket.insert)).toEqual([
-			"[#34](/alice.test/repo/pulls/34) ",
-			"[#12](/alice.test/repo/issues/12) "
+			"/alice.test/repo/pulls/34 ",
+			"/alice.test/repo/issues/12 "
 		]);
 	});
 });

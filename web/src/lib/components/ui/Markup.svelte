@@ -3,6 +3,7 @@
 	import { browser } from "$app/env";
 	import { codeblockToolbars } from "#lib/components/ui/codeblockToolbars.ts";
 	import { mermaidDiagrams } from "#lib/components/ui/mermaidDiagrams.ts";
+	import { ticketRefs } from "#lib/components/repo/tickets/ticketRefs.ts";
 	import { renderPreview, type MarkupContext } from "#lib/markup/index.ts";
 	import { getSsrBudget, PLAIN_PREVIEW_CHARS, renderOnServer } from "#lib/ssr/render.ts";
 
@@ -93,6 +94,7 @@
 		{...attributes}
 		use:codeblockToolbars={shown}
 		use:mermaidDiagrams={shown}
+		use:ticketRefs={shown}
 	>
 		<!-- svelte-ignore hydration_html_changed -->
 		<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->

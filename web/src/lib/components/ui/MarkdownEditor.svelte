@@ -123,6 +123,7 @@
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import { codeblockToolbars } from "#lib/components/ui/codeblockToolbars.ts";
 	import { mermaidDiagrams } from "#lib/components/ui/mermaidDiagrams.ts";
+	import { ticketRefs } from "#lib/components/repo/tickets/ticketRefs.ts";
 	import { isMac, keyLabel } from "#lib/components/ui/keyLabels.ts";
 
 	interface Tool {
@@ -527,6 +528,7 @@
 						data-preview-ready
 						use:codeblockToolbars={html}
 						use:mermaidDiagrams={html}
+						use:ticketRefs={html}
 						{@attach localImages(html)}
 					>
 						<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
