@@ -33,7 +33,6 @@ documentation = "https://git-scm.com/docs/commit-graph"
 readme = false
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/GitoxideLabs/gitoxide"
-resolver = "2"
 
 [package.metadata.docs.rs]
 all-features = true

@@ -3653,6 +3653,12 @@ rec {
             packageId = "jacquard-common";
           }
           {
+            name = "opentelemetry";
+            packageId = "opentelemetry";
+            usesDefaultFeatures = false;
+            features = [ "logs" "metrics" ];
+          }
+          {
             name = "reqwest";
             packageId = "reqwest 0.13.5";
             usesDefaultFeatures = false;
@@ -3697,9 +3703,20 @@ rec {
             packageId = "bobbin-testkit";
           }
           {
+            name = "opentelemetry_sdk";
+            packageId = "opentelemetry_sdk";
+            usesDefaultFeatures = false;
+            features = [ "logs" "metrics" "testing" ];
+          }
+          {
             name = "tokio";
             packageId = "tokio";
             features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "io-util" "macros" "net" "rt-multi-thread" "time" ];
+          }
+          {
+            name = "tracing-subscriber";
+            packageId = "tracing-subscriber";
+            features = [ "env-filter" "fmt" "json" ];
           }
           {
             name = "wiremock";
