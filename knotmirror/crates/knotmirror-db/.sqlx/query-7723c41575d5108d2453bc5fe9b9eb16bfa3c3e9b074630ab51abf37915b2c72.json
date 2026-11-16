@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into private_repos (did, knot, lease_expires_at)\n             values ($1, $2, $3)\n             on conflict (did) do update set\n                 knot = excluded.knot,\n                 lease_expires_at = excluded.lease_expires_at,\n                 updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7723c41575d5108d2453bc5fe9b9eb16bfa3c3e9b074630ab51abf37915b2c72"
+}

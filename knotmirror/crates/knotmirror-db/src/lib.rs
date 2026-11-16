@@ -9,6 +9,10 @@ use std::time::Duration;
 use thiserror::Error;
 use tracing::{debug, warn};
 
+mod private;
+
+pub use private::PrivateRepoRow;
+
 #[derive(Debug, Error)]
 pub enum DbError {
     #[error("query failed: {0}")]

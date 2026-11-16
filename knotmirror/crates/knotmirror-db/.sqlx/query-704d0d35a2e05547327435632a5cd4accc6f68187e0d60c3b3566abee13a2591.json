@@ -1,0 +1,77 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select did, knot, version, retry_count, lease_expires_at\n             from private_repos\n             where state <> 'active'\n               and (retry_after_us is null or retry_after_us <= $1)\n             order by retry_after_us nulls first, updated_at\n             limit $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "did",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "private_repos",
+            "name": "did"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "knot",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "private_repos",
+            "name": "knot"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "private_repos",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "retry_count",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "private_repos",
+            "name": "retry_count"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "lease_expires_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "private_repos",
+            "name": "lease_expires_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "704d0d35a2e05547327435632a5cd4accc6f68187e0d60c3b3566abee13a2591"
+}
