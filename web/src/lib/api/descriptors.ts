@@ -92,3 +92,8 @@ export const FOLLOWING_DOCS: DocDescriptor = {
 	source: "org.tangled.graph.follow:subject",
 	type: TYPE_MINIDOC
 };
+
+export const COMMENT_COUNT: CountDescriptor = {
+	source: "org.tangled.feed.comment:subject",
+	type: TYPE_COUNT
+};

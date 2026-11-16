@@ -3,6 +3,7 @@
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import MarkdownEditor from "#lib/components/ui/MarkdownEditor.svelte";
 	import { isMac } from "#lib/components/ui/keyLabels.ts";
+	import { installFetch } from "#storybook/installFetch.ts";
 	import type { PlayContext } from "#storybook/play.ts";
 
 	const { Story } = defineMeta({
@@ -18,6 +19,62 @@
 
 	const textareaOf = (canvas: PlayContext["canvas"]) =>
 		canvas.getByPlaceholderText<HTMLTextAreaElement>(/describe your issue/i);
+
+	const REPO_DID = "did:plc:core";
+
+	const ticketItem = (rkey: string, state: string, title: string, createdAt: string) => ({
+		uri: `at://${REPO_DID}/org.tangled.track.ticket/${rkey}`,
+		state,
+		value: { title: { text: title }, createdAt }
+	});
+
+	const installTicketFetch = () =>
+		installFetch((url) => {
+			if (url.pathname.endsWith("org.tangled.repo.listIssues")) {
+				return Response.json({
+					items: [
+						ticketItem(
+							"4780",
+							"open",
+							"Show more repositories on the trending page",
+							"2026-11-10T09:12:00Z"
+						),
+						ticketItem(
+							"4702",
+							"completed",
+							"Trending page loads slowly",
+							"2026-11-02T11:00:00Z"
+						)
+					]
+				});
+			}
+			if (url.pathname.endsWith("org.tangled.repo.listPulls")) {
+				return Response.json({
+					items: [
+						ticketItem(
+							"4774",
+							"completed",
+							"web: rank trending repositories by recent stars",
+							"2026-11-08T16:40:00Z"
+						)
+					]
+				});
+			}
+			return undefined;
+		});
+
+	const ticketPage = {
+		sveltekit_experimental: {
+			state: {
+				page: {
+					data: {
+						publicConfig: { bobbinUrl: "https://bobbin.example.test" },
+						repo: { repoDid: REPO_DID, ownerHandle: "tangled.org", name: "core" }
+					}
+				}
+			}
+		}
+	};
 
 	const content = "## Hello\n\nThis is a `MarkdownEditor` with some **content**.\n\n- one\n- two";
 </script>
@@ -260,5 +317,19 @@
 		} finally {
 			window.fetch = original;
 		}
+	}}
+/>
+<Story
+	name="Ticket references"
+	parameters={ticketPage}
+	beforeEach={installTicketFetch}
+	play={async ({ canvas }) => {
+		const textarea = textareaOf(canvas);
+		await userEvent.type(textarea, "Ships with #47");
+		const suggestions = canvas.getByRole("listbox", { name: "Suggestions" });
+		await waitFor(() => expect(within(suggestions).getAllByRole("option")).toHaveLength(3));
+		await expect(canvas.queryByRole("listbox", { name: "Show reference as" })).toBeNull();
+		await userEvent.keyboard("{Enter}");
+		await expect(textarea).toHaveValue("Ships with #4780 ");
 	}}
 />

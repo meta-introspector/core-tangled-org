@@ -1,12 +1,20 @@
 <script lang="ts">
 	import { onDestroy, tick } from "svelte";
+	import { SvelteMap } from "svelte/reactivity";
 	import getCaretCoordinates from "textarea-caret";
+	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { listCollaborators } from "#lib/api/collaborators.ts";
+	import { resolveMiniDoc } from "#lib/api/identity.ts";
+	import { resolveRepoByName } from "#lib/api/repo.ts";
+	import { didFromUri } from "#lib/api/uri.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import type { RepoInfo } from "#lib/components/repo/types.ts";
-	import { TICKET_STATE_ICONS } from "#lib/components/repo/tickets/TicketStatePill.svelte";
+	import {
+		TICKET_STATE_ICONS,
+		TICKET_STATE_TEXT
+	} from "#lib/components/repo/tickets/TicketStatePill.svelte";
 	import User from "#lib/components/ui/User.svelte";
 	import { tagInput } from "#lib/components/ui/TagInput.svelte";
 	import { applyEdit, findTrigger, type Trigger } from "#lib/components/ui/markdownFormat.ts";
@@ -14,7 +22,9 @@
 	import { matchCommands, type Tool } from "#lib/components/ui/markdownTools.ts";
 	import {
 		filterTickets,
+		linkTicket,
 		loadTickets,
+		mentionTicket,
 		recommendPeople,
 		suggestUsers,
 		type Suggestion,
@@ -23,18 +33,6 @@
 
 	const VIEWPORT_INSET = 8;
 	const PANEL_GAP = 4;
-	const TICKET_TONES = {
-		issue: {
-			open: "text-foreground-success",
-			closed: "text-foreground-muted",
-			completed: "text-foreground-info"
-		},
-		pull: {
-			open: "text-foreground-success",
-			closed: "text-foreground-danger",
-			completed: "text-foreground-info"
-		}
-	} as const;
 	const SEARCH_DELAY = 150;
 
 	interface CommandItem {
@@ -70,7 +68,7 @@
 	let dismissedAt = -1;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let request: AbortController | undefined;
-	let tickets: Promise<TicketSuggestion[]> | undefined;
+	const tickets = new SvelteMap<string, Promise<TicketSuggestion[]>>();
 	let collaborators: Promise<MentionPerson[]> | undefined;
 
 	const open = $derived(
@@ -91,15 +89,34 @@
 		status = "ready";
 	};
 
-	const ticketList = () => {
-		tickets ??= Promise.resolve(repo).then((info) => {
-			if (!info?.repoDid || !bobbin) return [];
-			return loadTickets(bobbin, { did: info.repoDid });
-		});
-		tickets.catch(() => {
-			tickets = undefined;
-		});
-		return tickets;
+	const currentRepoTickets = async () => {
+		const info = await repo;
+		if (!info?.repoDid || !bobbin) return [];
+		return loadTickets(bobbin, info.repoDid, mentionTicket);
+	};
+
+	const otherRepoTickets = async (slug: string) => {
+		const [owner, name] = slug.split("/");
+		if (!bobbin) return [];
+		const doc = await resolveMiniDoc(bobbin, owner);
+		const view = await resolveRepoByName(bobbin, doc.did, name);
+		if (!view) return [];
+		return loadTickets(
+			bobbin,
+			didFromUri(view.uri),
+			linkTicket(slug, `${page.url.origin}${resolve(`/${owner}/${name}` as "/")}`)
+		);
+	};
+
+	const ticketList = (slug?: string) => {
+		const key = slug?.toLowerCase() ?? "";
+		let list = tickets.get(key);
+		if (!list) {
+			list = slug ? otherRepoTickets(slug) : currentRepoTickets();
+			tickets.set(key, list);
+			list.catch(() => tickets.delete(key));
+		}
+		return list;
 	};
 
 	const collaboratorList = () => {
@@ -146,7 +163,7 @@
 			status = "loading";
 			void settle(
 				controller,
-				ticketList().then((all) => filterTickets(all, next.query))
+				ticketList(next.repo).then((all) => filterTickets(all, next.query))
 			);
 			return;
 		}
@@ -168,9 +185,9 @@
 		);
 	};
 
-	const place = (next: Trigger) => {
+	const place = (from: number) => {
 		if (!textarea) return;
-		const caret = getCaretCoordinates(textarea, next.from);
+		const caret = getCaretCoordinates(textarea, from);
 		const rect = textarea.getBoundingClientRect();
 		const caretTop = rect.top + caret.top - textarea.scrollTop;
 		const caretBottom = caretTop + caret.height;
@@ -200,7 +217,7 @@
 			next &&
 			(next.char === "/"
 				? commands !== undefined
-				: next.char === "#"
+				: next.char === "#" && !next.repo
 					? repo !== undefined
 					: bobbin !== undefined);
 		if (!next || !available || next.from === dismissedAt) {
@@ -208,10 +225,13 @@
 			if (trigger) close();
 			return;
 		}
-		const changed = trigger?.char !== next.char || trigger.query !== next.query;
+		const changed =
+			trigger?.char !== next.char ||
+			trigger.query !== next.query ||
+			trigger.repo !== next.repo;
 		trigger = next;
 		if (changed) search(next);
-		place(next);
+		place(next.from);
 	};
 
 	const select = (item: Item) => {
@@ -228,9 +248,10 @@
 			oncommand?.(item.tool);
 			return;
 		}
-		const caret = trigger.from + item.insert.length;
+		const from = trigger.from;
+		const caret = from + item.insert.length;
 		applyEdit(textarea, {
-			from: trigger.from,
+			from,
 			to: trigger.to,
 			insert: item.insert,
 			selectionStart: caret,
@@ -288,11 +309,11 @@
 	});
 
 	$effect(() => {
-		if (!open || !trigger) return;
+		const from = trigger?.from;
+		if (!open || from === undefined) return;
 		void items.length;
-		const current = trigger;
-		place(current);
-		const reposition = () => place(current);
+		place(from);
+		const reposition = () => place(from);
 		window.addEventListener("scroll", reposition, true);
 		window.addEventListener("resize", reposition);
 		return () => {
@@ -310,7 +331,9 @@
 	style:left="{position.left}px"
 	style:top={position.top === undefined ? "auto" : `${position.top}px`}
 	style:bottom={position.bottom === undefined ? "auto" : `${position.bottom}px`}
-	class={slots.panel({ class: "typography-paragraph-regular shadow-regular dark:shadow-none" })}
+	class={slots.panel({
+		class: "typography-paragraph-regular shadow-regular dark:shadow-none"
+	})}
 >
 	<div
 		id={listId}
@@ -342,7 +365,7 @@
 						{@const kind = item.isPull ? "pull" : "issue"}
 						{@const Icon = TICKET_STATE_ICONS[kind][item.state]}
 						<Icon
-							class="size-3.5 shrink-0 {TICKET_TONES[kind][item.state]}"
+							class="size-3.5 shrink-0 {TICKET_STATE_TEXT[kind][item.state]}"
 							aria-hidden="true"
 						/>
 						<span class={slots.optionLabel()}>{item.title}</span>

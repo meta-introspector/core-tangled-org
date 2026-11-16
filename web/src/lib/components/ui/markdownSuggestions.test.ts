@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import type { BobbinContext } from "#lib/api/client.ts";
-import { loadTickets, recommendUsers } from "#lib/components/ui/markdownSuggestions.ts";
+import {
+	linkTicket,
+	loadTickets,
+	mentionTicket,
+	recommendUsers
+} from "#lib/components/ui/markdownSuggestions.ts";
 
 const record = (collection: string, rkey: string, createdAt: string) => ({
 	uri: `at://did:plc:owner/${collection}/${rkey}`,
@@ -60,10 +65,20 @@ describe("recommendUsers", () => {
 });
 
 describe("loadTickets", () => {
-	it("completes each ticket as plain text", async () => {
-		const tickets = await loadTickets({} as BobbinContext, {
-			did: "did:plc:repo"
-		});
+	it("completes the current repo's tickets as mentions", async () => {
+		const tickets = await loadTickets({} as BobbinContext, "did:plc:repo", mentionTicket);
 		expect(tickets.map((ticket) => ticket.insert)).toEqual(["#34 ", "#12 "]);
+	});
+
+	it("completes another repo's tickets as labelled links", async () => {
+		const tickets = await loadTickets(
+			{} as BobbinContext,
+			"did:plc:repo",
+			linkTicket("alice.test/repo", "/alice.test/repo")
+		);
+		expect(tickets.map((ticket) => ticket.insert)).toEqual([
+			"[alice.test/repo#34](/alice.test/repo/pulls/34) ",
+			"[alice.test/repo#12](/alice.test/repo/issues/12) "
+		]);
 	});
 });

@@ -29,10 +29,6 @@ export interface TicketSuggestion {
 
 export type Suggestion = UserSuggestion | TicketSuggestion;
 
-export interface TicketRepo {
-	did: string;
-}
-
 const SUGGESTION_LIMIT = 8;
 const RECOMMENDATION_LIMIT = 5;
 const TICKET_FETCH_LIMIT = 100;
@@ -85,7 +81,17 @@ export const recommendPeople = async (
 	return recommendUsers([...known, ...others], exclude);
 };
 
+export type TicketInsert = (rkey: string, isPull: boolean) => string;
+
+export const mentionTicket: TicketInsert = (rkey) => `#${rkey} `;
+
+export const linkTicket =
+	(slug: string, repoUrl: string): TicketInsert =>
+	(rkey, isPull) =>
+		`[${slug}#${rkey}](${repoUrl}/${isPull ? "pulls" : "issues"}/${rkey}) `;
+
 const ticket = (
+	insert: TicketInsert,
 	isPull: boolean,
 	item: { uri: string; state: TicketState; value: { title: { text: string }; createdAt: string } }
 ): TicketSuggestion => {
@@ -98,21 +104,22 @@ const ticket = (
 		title: item.value.title.text,
 		rkey,
 		createdAt: item.value.createdAt,
-		insert: `#${rkey} `
+		insert: insert(rkey, isPull)
 	};
 };
 
 export const loadTickets = async (
 	ctx: BobbinContext,
-	repo: TicketRepo
+	did: string,
+	insert: TicketInsert
 ): Promise<TicketSuggestion[]> => {
 	const [issues, pulls] = await Promise.all([
-		listIssues(ctx, didOf(repo.did), { limit: TICKET_FETCH_LIMIT }),
-		listPulls(ctx, repo.did, { limit: TICKET_FETCH_LIMIT })
+		listIssues(ctx, didOf(did), { limit: TICKET_FETCH_LIMIT }),
+		listPulls(ctx, did, { limit: TICKET_FETCH_LIMIT })
 	]);
 	return [
-		...issues.items.map((item) => ticket(false, item)),
-		...pulls.items.map((item) => ticket(true, item))
+		...issues.items.map((item) => ticket(insert, false, item)),
+		...pulls.items.map((item) => ticket(insert, true, item))
 	].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 };
 
