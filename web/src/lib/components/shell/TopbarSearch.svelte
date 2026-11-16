@@ -135,6 +135,7 @@
 	<Input
 		bind:element={input}
 		bind:value
+		data-testid="topbarSearch"
 		name="q"
 		type="search"
 		placeholder="Search"

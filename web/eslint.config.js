@@ -28,7 +28,7 @@ const relativeRoute = {
 };
 
 export default defineConfig(
-	{ ignores: ["src/lib/api/lexicons/"] },
+	{ ignores: ["src/lib/api/lexicons/", "static/"] },
 	includeIgnoreFile(gitignorePath),
 	js.configs.recommended,
 	ts.configs.recommended,
