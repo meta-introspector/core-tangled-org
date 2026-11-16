@@ -20,11 +20,16 @@ gix-object = { workspace = true }
 gix-pack = { workspace = true }
 gix-protocol = { workspace = true }
 gix-transport = { workspace = true, features = ["http-client-reqwest-rust-tls"] }
+chrono = { workspace = true }
+futures = { workspace = true }
 jacquard-common = { workspace = true }
 jacquard-identity = { workspace = true }
 metrics = { workspace = true }
 reqwest = { workspace = true }
 scc = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
@@ -32,8 +37,12 @@ tracing = { workspace = true }
 url = { workspace = true }
 
 [dev-dependencies]
+axum = { workspace = true }
+base64 = { workspace = true }
+bs58 = { workspace = true }
+# the insecure feature is for tests talking to a knot over plain http, keep it out of normal deps
+gix-transport = { workspace = true, features = ["http-client-insecure-credentials"] }
 sqlx = { workspace = true }
-tempfile = { workspace = true }
 
 [lints]
 workspace = true

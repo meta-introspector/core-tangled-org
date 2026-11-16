@@ -21,6 +21,13 @@ pub fn backoff_us(retry_count: i32) -> i64 {
     (1i64 << shift).min(MAX_BACKOFF_SECS) * 1_000_000
 }
 
+/// gone means the mirror drops its copy, which a lapsed lease does too
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PrivateNotice {
+    Changed(Vec<jacquard_common::types::did::Did>),
+    Gone(Vec<jacquard_common::types::did::Did>),
+}
+
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct ProxiedService {
     pub did: jacquard_common::types::did::Did,

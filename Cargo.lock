@@ -6029,7 +6029,12 @@ dependencies = [
 name = "knotmirror-sync"
 version = "0.0.1"
 dependencies = [
+ "axum",
+ "base64 0.22.1",
  "bobbin-runtime",
+ "bs58",
+ "chrono",
+ "futures",
  "gix",
  "gix-hash",
  "gix-negotiate",
@@ -6047,6 +6052,8 @@ dependencies = [
  "metrics",
  "reqwest 0.13.5",
  "scc",
+ "serde",
+ "serde_json",
  "sqlx",
  "tempfile",
  "thiserror 2.0.18",

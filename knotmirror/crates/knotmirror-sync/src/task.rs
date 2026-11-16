@@ -62,6 +62,10 @@ pub enum BackfillGitError {
     LsRefs(#[from] gix_protocol::ls_refs::Error),
     #[error("fetch repo: {0}")]
     Fetch(#[from] gix_protocol::fetch::Error),
+    #[error("authenticate: {0}")]
+    Authenticate(#[from] gix_transport::client::Error),
+    #[error("configure transport: {0}")]
+    Configure(Box<dyn std::error::Error + Send + Sync>),
     #[error("unsupported object format: {0}")]
     ObjectFormat(String),
     #[error("object format mismatch: local {local}, knot {remote}")]
@@ -103,10 +107,11 @@ pub async fn did_task(
     let url = knot.repo_url(repo.did.as_str());
     let path = layout.repo_path(&repo.did);
     let refs = repo.refs.refs.clone();
-    let default_branch_commit =
-        tokio::task::spawn_blocking(move || fetch_into(&url, &path, &refs, default_branch))
-            .await
-            .map_err(|_| BackfillError::Panicked)??;
+    let default_branch_commit = tokio::task::spawn_blocking(move || {
+        fetch_into(&url, &path, Some(&refs), default_branch, None)
+    })
+    .await
+    .map_err(|_| BackfillError::Panicked)??;
 
     Ok(TaskDisposition::Finished {
         default_branch_commit,
@@ -114,7 +119,7 @@ pub async fn did_task(
 }
 
 /// The repo's own knot, from its DID document. Re-resolved every task: a repo can migrate.
-async fn knot_host(
+pub(crate) async fn knot_host(
     directory: &Directory,
     did: &Did,
     policy: KnotPolicy,
@@ -163,11 +168,12 @@ fn parse_refs(
     Ok(refs)
 }
 
-fn fetch_into(
+pub(crate) fn fetch_into(
     url: &str,
     path: &Path,
-    refs: &[u8],
+    refs: Option<&[u8]>,
     default_branch: FullName,
+    token: Option<&str>,
 ) -> Result<Option<ObjectId>, BackfillError> {
     let mut transport = gix_transport::client::blocking_io::connect::connect(
         url,
@@ -178,6 +184,9 @@ fn fetch_into(
         },
     )
     .map_err(BackfillGitError::from)?;
+    if let Some(token) = token {
+        authenticate(&mut transport, token)?;
+    }
 
     let mut progress = gix::progress::Discard;
     let should_interrupt = AtomicBool::new(false);
@@ -206,7 +215,7 @@ fn fetch_into(
     };
 
     // TODO(pre-1.0): restore this just before the release
-    let _refs = parse_refs(refs, object_hash)?;
+    let _refs = refs.map(|refs| parse_refs(refs, object_hash)).transpose()?;
     let mut refs: Vec<(ObjectId, FullName)> = Vec::new();
     // cob and keep refs aren't in the refs record; the knot lists them only on an explicit ref-prefix
     let mut prefixes = gix_protocol::ls_refs::RefPrefixes::new();
@@ -318,6 +327,29 @@ fn fetch_into(
 
     debug!(refs = refs.len(), "fetched and updated refs");
     Ok(default_branch_commit)
+}
+
+/// knots never challenge for a private repo, which is why the token goes with the first request.
+/// redirects stay off or the token follows them to another host
+fn authenticate(
+    transport: &mut impl gix_transport::client::TransportWithoutIO,
+    token: &str,
+) -> Result<(), BackfillGitError> {
+    use gix_transport::client::blocking_io::http;
+
+    transport.set_identity(gix_transport::client::Account {
+        username: "knotmirror".into(),
+        password: token.into(),
+        oauth_refresh_token: None,
+    })?;
+    let options = http::Options {
+        follow_redirects: http::options::FollowRedirects::None,
+        ..Default::default()
+    };
+    transport
+        .configure(&options)
+        .map_err(BackfillGitError::Configure)?;
+    Ok(())
 }
 
 fn packed_refs(

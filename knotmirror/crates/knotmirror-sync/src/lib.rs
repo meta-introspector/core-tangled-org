@@ -21,7 +21,10 @@ use tokio_util::sync::CancellationToken;
 use tracing::{Instrument as _, error, info, warn};
 
 mod admission;
+mod private;
 mod task;
+
+pub use private::{PrivateRuntime, PrivateWorker};
 
 /// The identity resolver, same concrete type the XRPC side uses.
 pub type Directory = jacquard_identity::JacquardResolver<bobbin_runtime::ReqwestHttp>;
@@ -49,6 +52,7 @@ pub const DEFAULT_CONCURRENCY: usize = 8;
 pub const DEFAULT_PER_KNOT_CONCURRENCY: usize = 4;
 pub const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(5);
 
+#[derive(Clone)]
 pub struct SyncConfig {
     pub concurrency: usize,
     pub per_knot_concurrency: usize,

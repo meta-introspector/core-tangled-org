@@ -1,0 +1,1047 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::{Path as UrlPath, Query, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse as _, Response};
+use axum::routing::{get, post};
+use base64::Engine as _;
+use bobbin_runtime::{OsEntropy, ReqwestHttp, SystemClock};
+use jacquard_common::deps::fluent_uri::Uri as BaseUri;
+use jacquard_common::service_auth::{PublicKey, parse_jwt, verify_signature};
+use jacquard_identity::JacquardResolver;
+use jacquard_identity::resolver::PlcSource;
+use knotmirror_db::{GitRefs, RefsUpsert};
+use serde_json::{Value, json};
+
+use super::*;
+
+const GET_RECORD_LXM: &str = "com.atproto.repo.getRecord";
+
+fn plc(name: &str) -> String {
+    format!("did:plc:{name:x<24}")
+}
+
+fn did(name: &str) -> Did {
+    Did::new_owned(plc(name)).unwrap()
+}
+
+async fn serve(router: Router) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    url
+}
+
+async fn test_db() -> Option<Db> {
+    let Ok(url) = std::env::var("KNOTMIRROR_TEST_DATABASE_URL") else {
+        return None;
+    };
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let name = format!(
+        "private_sync_{}_{}",
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_micros(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    );
+    let admin = Db::connect(&url, 1).await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!("create database {name}")))
+        .execute(admin.pool())
+        .await
+        .unwrap();
+    let mut url = Url::parse(&url).unwrap();
+    url.set_path(&name);
+    let db = Db::connect(url.as_str(), 4).await.unwrap();
+    db.migrate().await.unwrap();
+    Some(db)
+}
+
+fn signer(name: &str, seed: u8) -> (String, ServiceSigner) {
+    let did = plc(name);
+    let mut key = vec![0x81, 0x26];
+    key.extend_from_slice(&[seed; 32]);
+    let encoded = format!("z{}", bs58::encode(key).into_string());
+    let signer =
+        ServiceSigner::new(Did::new_owned(did.as_str()).unwrap(), &encoded, &OsEntropy).unwrap();
+    (did, signer)
+}
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .env("GIT_AUTHOR_NAME", "t")
+        .env("GIT_AUTHOR_EMAIL", "t@example.com")
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@example.com")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+fn source_repo(root: &Path, name: &str) -> (PathBuf, String) {
+    let dir = root.join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    git(&dir, &["init", "-q", "-b", "main"]);
+    let tip = commit(&dir);
+    (dir, tip)
+}
+
+fn commit(dir: &Path) -> String {
+    git(dir, &["commit", "-q", "--allow-empty", "-m", "work"]);
+    git(dir, &["rev-parse", "HEAD"])
+}
+
+type Claims = (String, String, String);
+
+#[derive(Clone, Debug)]
+struct Heard {
+    path: String,
+    /// `None` also covers a bad signature or a missing `lxm`, not just no header
+    claims: Option<Claims>,
+}
+
+struct Leased {
+    git_dir: PathBuf,
+    expires_at: Option<String>,
+    listed: bool,
+    allows_fetch: bool,
+}
+
+struct KnotState {
+    did: String,
+    mirror_did: String,
+    mirror_key: PublicKey,
+    repos: Mutex<HashMap<String, Leased>>,
+    heard: Mutex<Vec<Heard>>,
+    gate: tokio::sync::watch::Sender<bool>,
+    /// each fetch that hits a closed gate uses one up, then the rest wait
+    passing: AtomicUsize,
+    fetches: tokio::sync::watch::Sender<usize>,
+}
+
+#[derive(Clone)]
+struct TestKnot {
+    url: String,
+    state: Arc<KnotState>,
+}
+
+impl KnotState {
+    fn claims(&self, token: &str) -> Option<Claims> {
+        let jwt = parse_jwt(token).ok()?;
+        verify_signature(&jwt, &self.mirror_key).ok()?;
+        let claims = jwt.claims();
+        Some((
+            claims.iss.as_str().to_owned(),
+            claims.aud.as_str().to_owned(),
+            claims.lxm.as_ref()?.as_str().to_owned(),
+        ))
+    }
+
+    fn bearer(&self, headers: &HeaderMap, path: &str) -> Option<Claims> {
+        let claims = headers
+            .get(header::AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.strip_prefix("Bearer "))
+            .and_then(|token| self.claims(token));
+        self.heard.lock().unwrap().push(Heard {
+            path: path.to_owned(),
+            claims: claims.clone(),
+        });
+        claims
+    }
+
+    fn basic(&self, headers: &HeaderMap, path: &str) -> Option<Claims> {
+        let claims = headers
+            .get(header::AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.strip_prefix("Basic "))
+            .and_then(|value| base64::engine::general_purpose::STANDARD.decode(value).ok())
+            .and_then(|value| String::from_utf8(value).ok())
+            .and_then(|value| value.split_once(':').map(|(_, token)| token.to_owned()))
+            .and_then(|token| self.claims(&token));
+        self.heard.lock().unwrap().push(Heard {
+            path: path.to_owned(),
+            claims: claims.clone(),
+        });
+        claims
+    }
+
+    fn git_repo(&self, did: &str, headers: &HeaderMap, path: &str) -> Option<PathBuf> {
+        let claims = self.basic(headers, path)?;
+        let wanted = (self.mirror_did.clone(), did.to_owned(), FETCH.to_owned());
+        let repos = self.repos.lock().unwrap();
+        let repo = repos.get(did)?;
+        (claims == wanted && repo.allows_fetch).then(|| repo.git_dir.clone())
+    }
+}
+
+fn run_git(dir: &Path, args: &[&str], protocol: Option<String>, input: Bytes) -> Vec<u8> {
+    let mut command = Command::new("git");
+    command
+        .args(args)
+        .arg(dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    if let Some(protocol) = protocol {
+        command.env("GIT_PROTOCOL", protocol);
+    }
+    let mut child = command.spawn().unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let writer = std::thread::spawn(move || {
+        use std::io::Write as _;
+        let _ = stdin.write_all(&input);
+    });
+    let out = child.wait_with_output().unwrap();
+    writer.join().unwrap();
+    out.stdout
+}
+
+fn protocol(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get("git-protocol")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned)
+}
+
+fn not_found() -> Response {
+    (StatusCode::NOT_FOUND, "not found").into_response()
+}
+
+async fn info_refs(
+    State(knot): State<Arc<KnotState>>,
+    UrlPath(did): UrlPath<String>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(dir) = knot.git_repo(&did, &headers, "info/refs") else {
+        return not_found();
+    };
+    let out = tokio::task::spawn_blocking(move || {
+        run_git(
+            &dir.join(".git"),
+            &["upload-pack", "--stateless-rpc", "--advertise-refs"],
+            protocol(&headers),
+            Bytes::new(),
+        )
+    })
+    .await
+    .unwrap();
+    (
+        [(
+            header::CONTENT_TYPE,
+            "application/x-git-upload-pack-advertisement",
+        )],
+        out,
+    )
+        .into_response()
+}
+
+async fn upload_pack(
+    State(knot): State<Arc<KnotState>>,
+    UrlPath(did): UrlPath<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let Some(dir) = knot.git_repo(&did, &headers, "git-upload-pack") else {
+        return not_found();
+    };
+    knot.fetches.send_modify(|count| *count += 1);
+    let closed = !*knot.gate.borrow();
+    let waits = closed
+        && knot
+            .passing
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .is_err();
+    if waits {
+        let _ = knot.gate.subscribe().wait_for(|open| *open).await;
+    }
+    let out = tokio::task::spawn_blocking(move || {
+        run_git(
+            &dir.join(".git"),
+            &["upload-pack", "--stateless-rpc"],
+            protocol(&headers),
+            body,
+        )
+    })
+    .await
+    .unwrap();
+    (
+        [(header::CONTENT_TYPE, "application/x-git-upload-pack-result")],
+        out,
+    )
+        .into_response()
+}
+
+async fn describe_knot(State(knot): State<Arc<KnotState>>) -> axum::Json<Value> {
+    axum::Json(json!({ "did": knot.did }))
+}
+
+async fn list_spaces(State(knot): State<Arc<KnotState>>, headers: HeaderMap) -> Response {
+    let wanted = (
+        knot.mirror_did.clone(),
+        knot.did.clone(),
+        LIST_SPACES.to_owned(),
+    );
+    if knot.bearer(&headers, "listSpaces") != Some(wanted) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let mut spaces: Vec<_> = knot
+        .repos
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(_, repo)| repo.listed)
+        .map(|(did, repo)| match &repo.expires_at {
+            Some(at) => json!({ "uri": did, "expiresAt": at }),
+            None => json!({ "uri": did }),
+        })
+        .collect();
+    spaces.sort_by_key(|space| space["uri"].as_str().unwrap().to_owned());
+    axum::Json(json!({ "spaces": spaces })).into_response()
+}
+
+async fn get_record(
+    State(knot): State<Arc<KnotState>>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Response {
+    let repo = query.get("repo").cloned().unwrap_or_default();
+    let wanted = (
+        knot.mirror_did.clone(),
+        repo.clone(),
+        GET_RECORD_LXM.to_owned(),
+    );
+    if knot.bearer(&headers, "getRecord") != Some(wanted)
+        || !knot
+            .repos
+            .lock()
+            .unwrap()
+            .get(&repo)
+            .is_some_and(|r| r.listed)
+    {
+        return not_found();
+    }
+    axum::Json(json!({ "value": { "defaultBranch": "main" } })).into_response()
+}
+
+impl TestKnot {
+    async fn start(mirror_did: &str, mirror: &ServiceSigner) -> Self {
+        let document = mirror.did_document();
+        let multikey = document["verificationMethod"][0]["publicKeyMultibase"]
+            .as_str()
+            .unwrap();
+        let bytes = bs58::decode(multikey.strip_prefix('z').unwrap())
+            .into_vec()
+            .unwrap();
+        let mirror_key =
+            PublicKey::from_k256_bytes(bytes.strip_prefix(&[0xe7, 0x01]).unwrap()).unwrap();
+        let state = Arc::new(KnotState {
+            did: plc("knot"),
+            mirror_did: mirror_did.to_owned(),
+            mirror_key,
+            repos: Mutex::default(),
+            heard: Mutex::default(),
+            gate: tokio::sync::watch::channel(true).0,
+            passing: AtomicUsize::new(0),
+            fetches: tokio::sync::watch::channel(0).0,
+        });
+        let router = Router::new()
+            .route("/xrpc/org.tangled.knot.describeKnot", get(describe_knot))
+            .route("/xrpc/org.tangled.space.listSpaces", get(list_spaces))
+            .route("/xrpc/com.atproto.repo.getRecord", get(get_record))
+            .route("/{did}/info/refs", get(info_refs))
+            .route("/{did}/git-upload-pack", post(upload_pack))
+            .with_state(state.clone());
+        Self {
+            url: serve(router).await,
+            state,
+        }
+    }
+
+    fn lease(&self, did: &str, git_dir: &Path, expires_at: Option<&str>) {
+        self.state.repos.lock().unwrap().insert(
+            did.to_owned(),
+            Leased {
+                git_dir: git_dir.to_owned(),
+                expires_at: expires_at.map(str::to_owned),
+                listed: true,
+                allows_fetch: true,
+            },
+        );
+    }
+
+    fn edit(&self, did: &str, change: impl FnOnce(&mut Leased)) {
+        change(self.state.repos.lock().unwrap().get_mut(did).unwrap());
+    }
+
+    fn unlease(&self, did: &str) {
+        self.state.repos.lock().unwrap().remove(did);
+    }
+
+    fn heard(&self) -> Vec<Heard> {
+        std::mem::take(&mut *self.state.heard.lock().unwrap())
+    }
+
+    fn fetches(&self) -> usize {
+        *self.state.fetches.borrow()
+    }
+
+    async fn fetch_after(&self, seen: usize) {
+        let mut fetches = self.state.fetches.subscribe();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            fetches.wait_for(|count| *count > seen),
+        )
+        .await
+        .expect("the knot saw no fetch")
+        .unwrap();
+    }
+
+    fn hold_fetches(&self) {
+        self.hold_fetches_after(0);
+    }
+
+    fn hold_fetches_after(&self, passing: usize) {
+        self.state.passing.store(passing, Ordering::SeqCst);
+        self.state.gate.send_replace(false);
+    }
+
+    fn release_fetches(&self) {
+        self.state.gate.send_replace(true);
+    }
+
+    fn host(&self) -> String {
+        self.url.strip_prefix("http://").unwrap().to_owned()
+    }
+}
+
+struct World {
+    worker: PrivateWorker,
+    db: Db,
+    knot: TestKnot,
+    layout: PrivateLayout,
+    mirror: String,
+    sources: tempfile::TempDir,
+    notices: mpsc::Sender<PrivateNotice>,
+    _dirs: tempfile::TempDir,
+}
+
+async fn world() -> Option<World> {
+    let db = test_db().await?;
+    let (mirror, signer) = signer("mirror", 1);
+    let knot = TestKnot::start(&mirror, &signer).await;
+    let other_knot = TestKnot::start(&mirror, &signer).await;
+
+    let docs: Arc<Mutex<HashMap<String, Value>>> = Arc::default();
+    let plc_url = serve(
+        Router::new()
+            .route(
+                "/{did}",
+                get(
+                    |State(docs): State<Arc<Mutex<HashMap<String, Value>>>>,
+                     UrlPath(did): UrlPath<String>| async move {
+                        docs.lock()
+                            .unwrap()
+                            .get(&did)
+                            .cloned()
+                            .map(axum::Json)
+                            .ok_or(StatusCode::NOT_FOUND)
+                    },
+                ),
+            )
+            .with_state(docs.clone()),
+    )
+    .await;
+    for (name, home) in [
+        ("reef", &knot),
+        ("kelp", &knot),
+        ("tide", &knot),
+        ("foreign", &other_knot),
+    ] {
+        docs.lock().unwrap().insert(
+            plc(name),
+            json!({
+                "@context": ["https://www.w3.org/ns/did/v1"],
+                "id": plc(name),
+                "service": [{
+                    "id": "#tangled_knot",
+                    "type": "TangledKnot",
+                    "serviceEndpoint": home.url,
+                }],
+            }),
+        );
+    }
+    let hosts = vec![knot.host(), other_knot.host()];
+    let hydrant = serve(Router::new().route(
+        "/xrpc/com.atproto.sync.listHosts",
+        get(move || {
+            let hosts = hosts.clone();
+            async move {
+                axum::Json(json!({
+                    "hosts": hosts.iter().map(|host| json!({ "hostname": host })).collect::<Vec<_>>(),
+                }))
+            }
+        }),
+    ))
+    .await;
+
+    let dirs = tempfile::tempdir().unwrap();
+    let layout = PrivateLayout::new(dirs.path().join("private"));
+    layout.create_root().unwrap();
+    let http = reqwest::Client::new();
+    let directory = Arc::new(
+        JacquardResolver::new(ReqwestHttp::new(http.clone()), Default::default()).with_plc_source(
+            PlcSource::PlcDirectory {
+                base: BaseUri::parse(format!("{plc_url}/").as_str())
+                    .unwrap()
+                    .to_owned(),
+            },
+        ),
+    );
+    let (notices, inbox) = mpsc::channel(16);
+    let worker = PrivateWorker::new(
+        PrivateRuntime {
+            db: db.clone(),
+            clock: Arc::new(SystemClock::new()),
+            cancel: CancellationToken::new(),
+            http: http.clone(),
+            ops: http,
+            hydrant: Url::parse(&hydrant).unwrap(),
+            directory,
+            layout: layout.clone(),
+            knot_policy: KnotPolicy {
+                allow_private: true,
+                require_https: false,
+            },
+            knot_scheme: "http",
+            signer: Arc::new(signer),
+            notices: inbox,
+        },
+        SyncConfig::default(),
+    );
+    Some(World {
+        worker,
+        db,
+        knot,
+        layout,
+        mirror,
+        sources: tempfile::tempdir().unwrap(),
+        notices,
+        _dirs: dirs,
+    })
+}
+
+impl World {
+    fn leased(&self, name: &str) -> (Did, PathBuf, String) {
+        let (dir, tip) = source_repo(self.sources.path(), name);
+        self.knot.lease(&plc(name), &dir, None);
+        (did(name), dir, tip)
+    }
+
+    async fn synced(&mut self) {
+        self.worker.spawn_due().await.unwrap();
+        self.worker.idle().await;
+    }
+
+    fn tip(&self, did: &Did, reference: &str) -> String {
+        self.layout
+            .open(did)
+            .unwrap()
+            .find_reference(reference)
+            .unwrap()
+            .id()
+            .to_string()
+    }
+
+    fn private_dirs(&self) -> Vec<String> {
+        let mut names: Vec<_> = std::fs::read_dir(self.layout.root())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+fn changed(name: &str) -> PrivateNotice {
+    PrivateNotice::Changed(vec![did(name)])
+}
+
+fn gone(name: &str) -> PrivateNotice {
+    PrivateNotice::Gone(vec![did(name)])
+}
+
+#[tokio::test]
+async fn a_lease_notice_fetches_the_repo_with_a_token_into_the_private_root() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (reef, _, tip) = world.leased("reef");
+
+    world.worker.handle(changed("reef")).await;
+    world.synced().await;
+
+    assert_eq!(world.tip(&reef, "refs/heads/main"), tip);
+    let held = world.db.private_repos().await.unwrap();
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].knot, format!("{}/", world.knot.url));
+    assert!(
+        world
+            .db
+            .pending_private_repos(i64::MAX, 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    let signed_by_the_mirror =
+        |lxm: &str, aud: &str| Some((world.mirror.clone(), aud.to_owned(), lxm.to_owned()));
+    let heard = world.knot.heard();
+    for (path, claims) in [
+        (
+            "listSpaces",
+            signed_by_the_mirror(LIST_SPACES, &plc("knot")),
+        ),
+        (
+            "getRecord",
+            signed_by_the_mirror(GET_RECORD_LXM, reef.as_str()),
+        ),
+        ("info/refs", signed_by_the_mirror(FETCH, reef.as_str())),
+        (
+            "git-upload-pack",
+            signed_by_the_mirror(FETCH, reef.as_str()),
+        ),
+    ] {
+        assert!(
+            heard.iter().any(|h| h.path == path && h.claims == claims),
+            "{path} wasn't called with {claims:?}: {heard:?}"
+        );
+    }
+    assert!(
+        heard.iter().all(|h| h.claims.is_some()),
+        "a request went out without a token: {heard:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_repo_only_shows_up_once_it_is_fully_synced() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    world.leased("reef");
+    // the first upload-pack post is ls-refs, the pack post is the one that waits
+    world.knot.hold_fetches_after(1);
+
+    world.worker.handle(changed("reef")).await;
+    world.worker.spawn_due().await.unwrap();
+    world.knot.fetch_after(1).await;
+    assert!(
+        world
+            .private_dirs()
+            .iter()
+            .all(|name| name.starts_with('.')),
+        "{:?}",
+        world.private_dirs()
+    );
+
+    world.knot.release_fetches();
+    world.worker.idle().await;
+    assert_eq!(world.private_dirs(), vec![plc("reef")]);
+}
+
+#[tokio::test]
+async fn a_mirror_the_knot_doesnt_lease_to_gets_nothing() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (reef, ..) = world.leased("reef");
+    world.knot.edit(&plc("reef"), |repo| repo.listed = false);
+
+    world.worker.handle(changed("reef")).await;
+    world.synced().await;
+
+    assert!(world.db.private_repos().await.unwrap().is_empty());
+    assert!(world.private_dirs().is_empty());
+    assert!(world.layout.open(&reef).is_err());
+    assert!(world.worker.shared.wanted().is_empty());
+}
+
+#[tokio::test]
+async fn an_entry_that_leaves_out_fetching_leaves_no_repo() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    world.leased("reef");
+    world
+        .knot
+        .edit(&plc("reef"), |repo| repo.allows_fetch = false);
+
+    world.worker.handle(changed("reef")).await;
+    world.synced().await;
+
+    assert!(world.private_dirs().is_empty());
+    let held = world.db.private_repos().await.unwrap();
+    assert_eq!(held.len(), 1);
+    let retry = world.db.pending_private_repos(i64::MAX, 10).await.unwrap();
+    assert_eq!(retry[0].retry_count, 1);
+}
+
+#[tokio::test]
+async fn a_fetch_without_a_token_is_refused() {
+    let Some(world) = world().await else { return };
+    let (dir, _) = source_repo(world.sources.path(), "reef");
+    world.knot.lease(&plc("reef"), &dir, None);
+    let scratch = tempfile::tempdir().unwrap();
+
+    let url = format!("{}/{}", world.knot.url, plc("reef"));
+    let target = scratch.path().join("repo");
+    let branch = FullName::try_from("refs/heads/main").unwrap();
+    let anonymous = {
+        let (url, target, branch) = (url.clone(), target.clone(), branch.clone());
+        tokio::task::spawn_blocking(move || fetch_into(&url, &target, None, branch, None))
+            .await
+            .unwrap()
+    };
+    assert!(anonymous.is_err(), "an anonymous fetch got through");
+    assert!(!target.exists());
+    let heard = world.knot.heard();
+    assert!(heard.iter().all(|h| h.claims.is_none()), "{heard:?}");
+}
+
+#[tokio::test]
+async fn a_push_notice_brings_new_commits() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (reef, dir, first) = world.leased("reef");
+    world.worker.handle(changed("reef")).await;
+    world.synced().await;
+    assert_eq!(world.tip(&reef, "refs/heads/main"), first);
+
+    let second = commit(&dir);
+    world.worker.handle(changed("reef")).await;
+    world.synced().await;
+
+    assert_eq!(world.tip(&reef, "refs/heads/main"), second);
+}
+
+#[tokio::test]
+async fn a_lapse_notice_removes_the_repo_and_its_row() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (reef, ..) = world.leased("reef");
+    world.worker.handle(changed("reef")).await;
+    world.synced().await;
+    assert!(world.layout.open(&reef).is_ok());
+
+    world.worker.handle(gone("reef")).await;
+
+    assert!(world.layout.open(&reef).is_err());
+    assert!(world.private_dirs().is_empty());
+    assert!(world.db.private_repos().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_lapse_during_the_first_sync_leaves_nothing_behind() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    world.leased("reef");
+    world.worker.handle(changed("reef")).await;
+    world.knot.hold_fetches();
+    world.worker.spawn_due().await.unwrap();
+    world.knot.fetch_after(0).await;
+
+    world.worker.handle(gone("reef")).await;
+    world.knot.release_fetches();
+    world.worker.idle().await;
+
+    assert!(
+        world.private_dirs().is_empty(),
+        "{:?}",
+        world.private_dirs()
+    );
+    assert!(world.db.private_repos().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_lapse_during_a_resync_leaves_nothing_behind() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (reef, dir, _) = world.leased("reef");
+    world.worker.handle(changed("reef")).await;
+    world.synced().await;
+    commit(&dir);
+    let seen = world.knot.fetches();
+    world.knot.hold_fetches();
+    world.worker.handle(changed("reef")).await;
+    world.worker.spawn_due().await.unwrap();
+    world.knot.fetch_after(seen).await;
+
+    world.worker.handle(gone("reef")).await;
+    world.knot.release_fetches();
+    world.worker.idle().await;
+
+    assert!(world.layout.open(&reef).is_err());
+    assert!(
+        world.private_dirs().is_empty(),
+        "{:?}",
+        world.private_dirs()
+    );
+    assert!(world.db.private_repos().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_notice_during_a_sync_gets_another_sync() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (reef, dir, _) = world.leased("reef");
+    world.worker.handle(changed("reef")).await;
+    world.knot.hold_fetches();
+    world.worker.spawn_due().await.unwrap();
+    world.knot.fetch_after(0).await;
+
+    let newer = commit(&dir);
+    world.worker.handle(changed("reef")).await;
+    world.knot.release_fetches();
+    world.worker.idle().await;
+    assert_eq!(
+        world
+            .db
+            .pending_private_repos(i64::MAX, 10)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+
+    world.synced().await;
+    assert_eq!(world.tip(&reef, "refs/heads/main"), newer);
+    assert!(
+        world
+            .db
+            .pending_private_repos(i64::MAX, 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn a_published_repo_drops_its_private_copy() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (reef, ..) = world.leased("reef");
+    world.worker.handle(changed("reef")).await;
+    world.synced().await;
+
+    world
+        .db
+        .upsert_refs(RefsUpsert {
+            did: &reef,
+            refs_cid: "bafyrefs",
+            refs: &GitRefs {
+                default_branch: "main".into(),
+                refs: Default::default(),
+            },
+        })
+        .await
+        .unwrap();
+    world.worker.tick().await;
+
+    assert!(world.layout.open(&reef).is_err());
+    assert!(world.db.private_repos().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_restart_takes_what_the_knots_still_lease() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (reef, ..) = world.leased("reef");
+    let (kelp, ..) = world.leased("kelp");
+    world.worker.handle(changed("reef")).await;
+    world.worker.handle(changed("kelp")).await;
+    world.synced().await;
+    world.knot.unlease(&plc("reef"));
+    world.leased("tide");
+
+    world.worker.round().await;
+    world.synced().await;
+
+    assert!(
+        world.layout.open(&reef).is_err(),
+        "a repo the knot dropped stayed"
+    );
+    assert!(world.layout.open(&kelp).is_ok());
+    assert!(world.layout.open(&did("tide")).is_ok());
+}
+
+#[tokio::test]
+async fn a_knot_can_only_lease_repos_its_did_document_gives_it() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    // `foreign`'s did doc names the other knot, but this one leases it
+    let (dir, _) = source_repo(world.sources.path(), "foreign");
+    world.knot.lease(&plc("foreign"), &dir, None);
+
+    world.worker.round().await;
+    assert!(world.db.private_repos().await.unwrap().is_empty());
+    world.worker.handle(changed("foreign")).await;
+    assert!(world.db.private_repos().await.unwrap().is_empty());
+
+    world.synced().await;
+    assert!(world.private_dirs().is_empty());
+}
+
+#[tokio::test]
+async fn a_repo_that_moved_to_another_knot_is_dropped_at_its_next_sync() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (dir, _) = source_repo(world.sources.path(), "foreign");
+    // a stale row, `foreign`'s did doc names the other knot
+    world
+        .db
+        .upsert_private_repo(&did("foreign"), &format!("{}/", world.knot.url), None)
+        .await
+        .unwrap();
+    world.db.queue_private_repo(&did("foreign")).await.unwrap();
+    world.knot.lease(&plc("foreign"), &dir, None);
+
+    world.synced().await;
+
+    assert!(world.db.private_repos().await.unwrap().is_empty());
+    assert!(world.private_dirs().is_empty());
+    assert!(
+        world
+            .knot
+            .heard()
+            .iter()
+            .all(|h| h.path != "git-upload-pack")
+    );
+}
+
+#[tokio::test]
+async fn a_restart_drops_files_nothing_holds() {
+    let Some(world) = world().await else { return };
+    let stray = did("stray");
+    gix::init_bare(world.layout.repo_path(&stray)).unwrap();
+
+    world.worker.round().await;
+
+    assert!(world.layout.open(&stray).is_err());
+    assert!(world.private_dirs().is_empty());
+}
+
+#[tokio::test]
+async fn a_lease_the_knot_renewed_stays_and_one_it_didnt_goes() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (reef, ..) = world.leased("reef");
+    let (kelp, ..) = world.leased("kelp");
+    world.worker.handle(changed("reef")).await;
+    world.worker.handle(changed("kelp")).await;
+    world.synced().await;
+    let past = Utc::now() - TimeDelta::hours(2);
+    for repo in [&reef, &kelp] {
+        world.db.set_private_lease(repo, Some(past)).await.unwrap();
+    }
+    let renewed = (Utc::now() + TimeDelta::days(3)).to_rfc3339();
+    world
+        .knot
+        .edit(&plc("reef"), |repo| repo.expires_at = Some(renewed.clone()));
+    world.knot.unlease(&plc("kelp"));
+
+    world.worker.tick().await;
+
+    assert!(world.layout.open(&reef).is_ok());
+    assert!(world.layout.open(&kelp).is_err());
+    let held = world.db.private_repos().await.unwrap();
+    assert_eq!(held.len(), 1);
+    assert!(held[0].lease_expires_at.unwrap() > Utc::now());
+}
+
+#[tokio::test]
+async fn an_expired_lease_in_the_listing_drops_the_repo() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (reef, dir, _) = world.leased("reef");
+    world.worker.handle(changed("reef")).await;
+    world.synced().await;
+    let past = (Utc::now() - TimeDelta::hours(1)).to_rfc3339();
+    world.knot.lease(&plc("reef"), &dir, Some(past.as_str()));
+
+    world.worker.round().await;
+
+    assert!(world.layout.open(&reef).is_err());
+    assert!(world.db.private_repos().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn the_notice_queue_reaches_the_running_worker() {
+    let Some(world) = world().await else { return };
+    let (reef, ..) = world.leased("reef");
+    let World {
+        worker,
+        layout,
+        notices,
+        ..
+    } = world;
+    let cancel = worker.shared.cancel.clone();
+    let task = tokio::spawn(worker.run());
+
+    notices.send(changed("reef")).await.unwrap();
+    eventually(|| layout.open(&reef).is_ok()).await;
+    notices.send(gone("reef")).await.unwrap();
+    eventually(|| layout.open(&reef).is_err()).await;
+
+    cancel.cancel();
+    task.await.unwrap().unwrap();
+}
+
+async fn eventually(mut done: impl FnMut() -> bool) {
+    for _ in 0..200 {
+        if done() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("didn't happen in 10 seconds");
+}
+
+#[tokio::test]
+async fn a_drop_waits_for_a_sync_that_is_moving_its_repo_into_place() {
+    let Some(world) = world().await else { return };
+    let commit = world.worker.shared.commit.lock().await;
+
+    let reef = did("reef");
+    let retire = world.worker.shared.retire(&reef);
+    let waited = tokio::time::timeout(std::time::Duration::from_millis(200), retire).await;
+    assert!(
+        waited.is_err(),
+        "the drop went ahead while a sync held the lock"
+    );
+    drop(commit);
+
+    world.worker.shared.retire(&reef).await;
+}
