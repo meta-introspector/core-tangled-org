@@ -110,6 +110,7 @@
 	let newSheetOpen = $state(false);
 	let searchSheetOpen = $state(false);
 	let profileSheetOpen = $state(false);
+	let aboutSheetOpen = $state(false);
 	let aboutOpen = $state(false);
 	let mainHeight = $state<number>();
 	let aboutHeight = $state<number>();
@@ -120,6 +121,7 @@
 	setContext("dropdown-close", () => {
 		newSheetOpen = false;
 		profileSheetOpen = false;
+		aboutSheetOpen = false;
 	});
 
 	const slide = (x: string) => ({
@@ -137,6 +139,21 @@
 
 	const style = $derived(topbar({ variant }));
 </script>
+
+{#snippet aboutLinks()}
+	{#each siteLinkSections as section (section.title)}
+		<DropdownGroup label={section.title} icon={section.icon}>
+			{#each section.links as link (link.href)}
+				<DropdownItem
+					href={siteLinkHref(link)}
+					target={link.newTab ? "_blank" : undefined}
+					rel={link.internal ? undefined : "external noopener noreferrer"}
+					>{link.label}{#if link.status}<StatusDot />{/if}</DropdownItem
+				>
+			{/each}
+		</DropdownGroup>
+	{/each}
+{/snippet}
 
 <nav class={style.nav()} aria-label="main">
 	<div class={style.row()}>
@@ -250,23 +267,6 @@
 							<span class={style.bar()} aria-hidden="true"></span>
 						</div>
 					{:else if user}
-						{#snippet aboutLinks()}
-							{#each siteLinkSections as section (section.title)}
-								<DropdownGroup label={section.title} icon={section.icon}>
-									{#each section.links as link (link.href)}
-										<DropdownItem
-											href={siteLinkHref(link)}
-											target={link.newTab ? "_blank" : undefined}
-											rel={link.internal
-												? undefined
-												: "external noopener noreferrer"}
-											>{link.label}{#if link.status}<StatusDot
-												/>{/if}</DropdownItem
-										>
-									{/each}
-								</DropdownGroup>
-							{/each}
-						{/snippet}
 						{#snippet profileItems(current: CurrentUser, about: Snippet)}
 							{@const actor = profileIdentifier(
 								isHandle(current.handle) ? current.handle : undefined,
@@ -398,6 +398,36 @@
 						{/if}
 					{:else}
 						<div class={style.identity({ class: "gap-xs" })}>
+							{#if mobile.current}
+								<Button
+									variant="ghost"
+									icon={Info}
+									size="small"
+									aria-label="About"
+									aria-haspopup="dialog"
+									aria-expanded={aboutSheetOpen}
+									onclick={() => (aboutSheetOpen = true)}
+								/>
+								<Modal drawer bind:open={aboutSheetOpen}>
+									<div class={style.sheet()}>{@render aboutLinks()}</div>
+								</Modal>
+							{:else}
+								<Dropdown
+									id="about-menu"
+									group="topbar"
+									align="right"
+									variant="button"
+									buttonVariant="ghost"
+									size="small"
+									label="About"
+								>
+									{#snippet trigger()}
+										<span>About</span>
+									{/snippet}
+									{@render aboutLinks()}
+								</Dropdown>
+							{/if}
+							<Separator orientation="vertical" />
 							<Button
 								data-testid="login"
 								variant="ghost"
