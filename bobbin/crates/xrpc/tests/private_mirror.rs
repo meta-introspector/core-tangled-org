@@ -26,7 +26,7 @@ use wiremock::matchers::method;
 use wiremock::{Match, Mock, MockServer, ResponseTemplate};
 
 mod common;
-use common::CID;
+use common::{CID, seed_edge, ticket};
 
 const BOBBIN: &str = "did:web:bobbin.example";
 const MIRROR: &str = "did:web:mirror.example";
@@ -35,11 +35,25 @@ const STRANGER: &str = "did:plc:squid";
 const PRIVATE: &str = "did:plc:reef";
 const PUBLIC: &str = "did:plc:kelp";
 const UNKNOWN: &str = "did:plc:nobody";
+const HELPER: &str = "did:plc:helper";
 const MANIFEST: &str = "org.tangled.repo.manifest";
+const COLLABORATOR: &str = "org.tangled.graph.collaborator";
+const TICKET: &str = "org.tangled.track.ticket";
 const BRANCHES: &str = "org.tangled.temp.git.listBranches";
 const MERGE_BASE: &str = "org.tangled.temp.git.getMergeBase";
 const TAGS: &str = "org.tangled.temp.git.listTags";
 const ARCHIVE: &str = "org.tangled.temp.git.getArchive";
+const REPO_READS: &[&str] = &[
+    "org.tangled.repo.countIssues",
+    "org.tangled.repo.listIssues",
+    "org.tangled.repo.countPulls",
+    "org.tangled.repo.listPulls",
+    "org.tangled.repo.listCollaborators",
+    "org.tangled.repo.countCollaborators",
+    "org.tangled.repo.countForks",
+    "org.tangled.repo.listForks",
+    "org.tangled.temp.notification.listRecipients",
+];
 const READS: &[&str] = &[
     "org.tangled.temp.git.getTree",
     "org.tangled.temp.git.getBlob",
@@ -96,25 +110,33 @@ fn private_index() -> PrivateIndex {
     let index = PrivateIndex::new();
     let reef = Did::<DefaultStr>::new_owned(PRIVATE).unwrap();
     index.note_space(Url::parse("https://knot.oyster.cafe").unwrap(), &reef, None);
-    index.put_record(
-        &reef,
-        bobbin_types::record::RecordBody {
-            uri: jacquard_common::types::string::AtUri::<DefaultStr>::from_parts_owned(
-                PRIVATE, MANIFEST, "self",
-            )
-            .unwrap(),
-            cid: jacquard_common::types::string::Cid::<DefaultStr>::new_owned(CID.as_bytes())
+    for (collection, rkey, value) in [
+        (
+            MANIFEST,
+            "self",
+            json!({
+                "$type": MANIFEST,
+                "declaration": {"owner": OWNER, "name": "Shell-Cove"},
+                "createdAt": "2026-11-10T00:00:00Z"
+            }),
+        ),
+        (COLLABORATOR, HELPER, json!({"$type": COLLABORATOR})),
+        (TICKET, "i1", ticket(false)),
+        (TICKET, "p1", ticket(true)),
+    ] {
+        index.put_record(
+            &reef,
+            bobbin_types::record::RecordBody {
+                uri: jacquard_common::types::string::AtUri::<DefaultStr>::from_parts_owned(
+                    PRIVATE, collection, rkey,
+                )
                 .unwrap(),
-            value: bytes::Bytes::from(
-                json!({
-                    "$type": MANIFEST,
-                    "declaration": {"owner": OWNER, "name": "Shell-Cove"},
-                    "createdAt": "2026-11-10T00:00:00Z"
-                })
-                .to_string(),
-            ),
-        },
-    );
+                cid: jacquard_common::types::string::Cid::<DefaultStr>::new_owned(CID.as_bytes())
+                    .unwrap(),
+                value: bytes::Bytes::from(value.to_string()),
+            },
+        );
+    }
     index
 }
 
@@ -135,6 +157,14 @@ async fn world() -> World {
                     .unwrap()
                     .to_owned(),
             });
+    let edges = Arc::new(EdgeStore::new(RuntimeHasher::default()));
+    seed_edge(&edges, "sh.tangled.repo.source", PRIVATE, "did:plc:forker");
+    seed_edge(
+        &edges,
+        "org.tangled.feed.subscription",
+        PRIVATE,
+        "did:plc:watcher",
+    );
     let km = MockServer::start().await;
     Mock::given(method("GET"))
         .respond_with(
@@ -164,7 +194,7 @@ async fn world() -> World {
     let state = AppState::new(
         Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024))),
         SlingshotClient::with_default_http(Url::parse("http://127.0.0.1:1").unwrap()).unwrap(),
-        Arc::new(EdgeStore::new(RuntimeHasher::default())),
+        edges,
         Arc::new(CoverageWatch::new()),
         Arc::new(SearchIndex::new(DEFAULT_WRITER_HEAP_BYTES, clock).unwrap())
             as Arc<dyn SearchReader>,
@@ -412,4 +442,22 @@ async fn a_public_archive_redirect_carries_no_token() {
     let location = Url::parse(response.headers()["location"].to_str().unwrap()).unwrap();
     assert!(location.query_pairs().all(|(k, _)| k != "token"));
     let _ = to_bytes(response.into_body(), 1024).await;
+}
+
+#[tokio::test]
+async fn a_refused_viewer_reads_what_an_unknown_repo_has_and_the_owner_reads_more() {
+    let w = world().await;
+    for route in REPO_READS {
+        let query = |repo: &str| format!("subject={repo}");
+        let unknown = w.get(route, &query(UNKNOWN), Some(&w.stranger)).await;
+        let unknown = snapshot(unknown, UNKNOWN).await;
+        let refused = w.get(route, &query(PRIVATE), Some(&w.stranger)).await;
+        assert_eq!(snapshot(refused, PRIVATE).await, unknown, "{route}");
+        let admitted = w.get(route, &query(PRIVATE), Some(&w.owner)).await;
+        let admitted = snapshot(admitted, PRIVATE).await;
+        assert_ne!(admitted, unknown, "{route}");
+        if route.contains(".count") {
+            assert_eq!(admitted.2, r#"{"count":1,"distinctAuthors":1}"#, "{route}");
+        }
+    }
 }

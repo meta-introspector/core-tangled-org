@@ -13,7 +13,6 @@ use bobbin_xrpc::{AppState, router};
 use bytes::Bytes;
 use http::{Request, StatusCode};
 use jacquard_common::DefaultStr;
-use jacquard_common::types::nsid::Nsid;
 use k256::ecdsa::SigningKey;
 use serde_json::json;
 use tower::ServiceExt;
@@ -22,13 +21,16 @@ use wiremock::MockServer;
 mod common;
 
 use bobbin_testkit::did;
-use common::CID;
+use bobbin_types::edges::{TICKET_ISSUE_KIND, TICKET_PULL_KIND};
+use common::{CID, seed_edge, ticket};
 
 const OWNER: &str = "did:plc:nel";
 const PEER: &str = "did:plc:squid";
 const REPO: &str = "did:plc:reef";
 const MANIFEST: &str = "org.tangled.repo.manifest";
 const COLLABORATOR: &str = "org.tangled.graph.collaborator";
+const TICKET: &str = "org.tangled.track.ticket";
+const UNKNOWN: &str = "did:plc:nobody";
 
 fn signer() -> ServiceSigner {
     let key = SigningKey::from_slice(&[5u8; 32]).unwrap();
@@ -72,6 +74,8 @@ async fn seeded_app() -> (AppState, MockServer) {
             }),
         ),
         (COLLABORATOR, PEER, json!({"$type": COLLABORATOR})),
+        (TICKET, "i1", ticket(false)),
+        (TICKET, "p1", ticket(true)),
     ] {
         let record = bobbin_types::record::RecordBody {
             uri: jacquard_common::types::string::AtUri::<DefaultStr>::from_parts_owned(
@@ -107,20 +111,6 @@ async fn get(state: &AppState, target: &str) -> (StatusCode, Bytes) {
     (status, body)
 }
 
-fn seed_edge(state: &AppState, kind: &str, subject: &str, source: &str) {
-    let source = jacquard_common::types::string::AtUri::<DefaultStr>::new_owned(format!(
-        "at://{source}/org.tangled.repo.manifest/self"
-    ))
-    .unwrap();
-    let edge = bobbin_types::edges::Edge {
-        kind: Nsid::new_owned(kind).unwrap(),
-        subject: bobbin_types::ids::SubjectRef::Did(did(subject)),
-        source: source.clone(),
-        sort_micros: 0,
-    };
-    state.edges.upsert_source(&source, vec![edge]);
-}
-
 #[tokio::test]
 async fn private_stuff_is_definitely_not_relayable() {
     let (state, server) = seeded_app().await;
@@ -129,25 +119,12 @@ async fn private_stuff_is_definitely_not_relayable() {
         .expect(0)
         .mount(&server)
         .await;
-    seed_edge(&state, "sh.tangled.repo.source", REPO, "did:plc:forker");
-    seed_edge(
-        &state,
-        "org.tangled.feed.subscription",
-        REPO,
-        "did:plc:subscriber",
-    );
     for target in [
         format!("/xrpc/org.tangled.repo.getRepoByRepoDid?repoDid={REPO}"),
         format!("/xrpc/org.tangled.repo.getRepoByName?owner={OWNER}&name=Shell-Cove"),
         format!(
             "/xrpc/org.tangled.track.getTicket?uri=at://{REPO}/org.tangled.track.ticket/3zzzzzzzzzzz2"
         ),
-        format!("/xrpc/org.tangled.repo.countIssues?subject={REPO}"),
-        format!("/xrpc/org.tangled.repo.listIssues?subject={REPO}"),
-        format!("/xrpc/org.tangled.repo.listCollaborators?subject={REPO}"),
-        format!("/xrpc/org.tangled.repo.countForks?subject={REPO}"),
-        format!("/xrpc/org.tangled.repo.listForks?subject={REPO}"),
-        format!("/xrpc/org.tangled.temp.notification.listRecipients?subject={REPO}"),
     ] {
         assert_eq!(
             get(&state, &target).await.0,
@@ -164,6 +141,41 @@ async fn private_stuff_is_definitely_not_relayable() {
         private.as_ref(),
         b"{\"error\":\"RecordNotFound\",\"message\":\"record not found\"}"
     );
+}
+
+// public records still point at the private repo, and the answers can't reveal it
+#[tokio::test]
+async fn a_refused_viewer_reads_a_private_repo_as_an_unknown_one() {
+    let (state, _server) = seeded_app().await;
+    for (kind, source) in [
+        ("sh.tangled.repo.source", "did:plc:forker"),
+        ("org.tangled.feed.subscription", "did:plc:subscriber"),
+        (TICKET_ISSUE_KIND, "did:plc:opener"),
+        (TICKET_PULL_KIND, "did:plc:opener"),
+        (COLLABORATOR, "did:plc:owner"),
+    ] {
+        seed_edge(&state.edges, kind, REPO, source);
+    }
+    for route in [
+        "repo.countIssues",
+        "repo.listIssues",
+        "repo.countPulls",
+        "repo.listPulls",
+        "repo.listCollaborators",
+        "repo.countCollaborators",
+        "repo.countForks",
+        "repo.listForks",
+        "temp.notification.listRecipients",
+    ] {
+        let private = get(&state, &format!("/xrpc/org.tangled.{route}?subject={REPO}")).await;
+        let unknown = get(
+            &state,
+            &format!("/xrpc/org.tangled.{route}?subject={UNKNOWN}"),
+        )
+        .await;
+        assert_eq!(unknown.0, StatusCode::OK, "{route}");
+        assert_eq!(private, unknown, "{route}");
+    }
 }
 
 #[tokio::test]
@@ -203,13 +215,13 @@ async fn did_doc_advertises_xrpc_with_or_without_a_signer() {
 async fn public_stuff_is_being_served_normally_regardless() {
     let (state, _server) = seeded_app().await;
     seed_edge(
-        &state,
+        &state.edges,
         "sh.tangled.repo.source",
         "did:plc:shore",
         "did:plc:forker",
     );
     seed_edge(
-        &state,
+        &state.edges,
         "org.tangled.feed.subscription",
         "did:plc:shore",
         "did:plc:subscriber",

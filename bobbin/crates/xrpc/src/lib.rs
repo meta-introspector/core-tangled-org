@@ -208,6 +208,7 @@ pub struct AppState {
     pub records: Arc<dyn RecordStore>,
     pub slingshot: SlingshotClient,
     pub edges: Arc<EdgeStore>,
+    empty_edges: Arc<EdgeStore>,
     pub coverage: Arc<CoverageWatch>,
     pub mirror: Option<Arc<MirrorProxy>>,
     pub search: Arc<dyn SearchReader>,
@@ -266,6 +267,7 @@ impl AppState {
             records,
             slingshot,
             edges,
+            empty_edges: Arc::new(EdgeStore::new(bobbin_runtime::RuntimeHasher::default())),
             coverage,
             mirror: None,
             search,
@@ -306,6 +308,18 @@ impl AppState {
             commit_stats_cache: Arc::new(commit_stats::CommitStatsCache::default()),
             change_ids: Arc::new(change_ids::ChangeIdCache::default()),
         }
+    }
+
+    // refused viewers get empty lists, same as a repo that isn't indexed
+    fn seen_by(
+        mut self,
+        subject: Option<&Did<DefaultStr>>,
+        viewer: Option<&Did<DefaultStr>>,
+    ) -> Self {
+        if subject.is_some_and(|did| private_refuses(&self, did, viewer)) {
+            self.edges = self.empty_edges.clone();
+        }
+        self
     }
 
     pub fn with_actors(mut self, actors: Arc<ActorIndex>) -> Self {
@@ -904,7 +918,7 @@ where
     H: Fn(AppState, HeaderMap, SocketPeer, ProxyParams, Nsid<DefaultStr>, bool) -> Fut,
     Fut: Future<Output = Result<Response, XrpcError>>,
 {
-    let private = check_private_repo(&state, &params, auth_did(&auth).as_ref()).is_ok()
+    let private = !refuses_any_repo(&state, &params, auth_did(&auth).as_ref())
         && mirrors_private(&state, &params);
     let response = handler(state, headers, socket, params, nsid, private).await?;
     Ok(if private {
@@ -918,6 +932,15 @@ where
 pub enum SubjectQuery {
     Did(Did<DefaultStr>),
     Uri(AtUri<DefaultStr>),
+}
+
+impl SubjectQuery {
+    fn did(&self) -> Option<&Did<DefaultStr>> {
+        match self {
+            Self::Did(did) => Some(did),
+            Self::Uri(_) => None,
+        }
+    }
 }
 
 impl<'de> Deserialize<'de> for SubjectQuery {
@@ -1705,14 +1728,12 @@ fn repo_did(
         .or_else(|| private.repo_by_name(owner, &name, verified))
 }
 
-fn check_private_subject(
+fn private_refuses(
     state: &AppState,
     did: &Did<DefaultStr>,
     verified: Option<&Did<DefaultStr>>,
-) -> Result<(), XrpcError> {
-    (!state.private.contains(did) || state.private.permits(did, verified))
-        .then_some(())
-        .ok_or(XrpcError::NotFound)
+) -> bool {
+    state.private.contains(did) && !state.private.permits(did, verified)
 }
 
 #[derive(Serialize)]
@@ -2560,6 +2581,7 @@ async fn list_issues(
     XrpcQuery(q): XrpcQuery<TypedListQuery<IssueFilter>>,
 ) -> Result<Response, XrpcError> {
     let verified = auth_did(&auth);
+    let state = state.seen_by(q.subject.did(), verified.as_ref());
     if let Some(response) = ticket_list(
         &state,
         verified.as_ref(),
@@ -2580,6 +2602,7 @@ async fn count_issues(
     XrpcQuery(q): XrpcQuery<TypedCountQuery<IssueFilter>>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     let verified = auth_did(&auth);
+    let state = state.seen_by(q.subject.did(), verified.as_ref());
     if let Some(count) = ticket_count(&state, verified.as_ref(), &q.subject, false, q.filter.state)?
     {
         return Ok(Json(count));
@@ -2593,6 +2616,7 @@ async fn list_pulls(
     XrpcQuery(q): XrpcQuery<TypedListQuery<PullFilter>>,
 ) -> Result<Response, XrpcError> {
     let verified = auth_did(&auth);
+    let state = state.seen_by(q.subject.did(), verified.as_ref());
     if let Some(response) = ticket_list(
         &state,
         verified.as_ref(),
@@ -2613,6 +2637,7 @@ async fn count_pulls(
     XrpcQuery(q): XrpcQuery<TypedCountQuery<PullFilter>>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     let verified = auth_did(&auth);
+    let state = state.seen_by(q.subject.did(), verified.as_ref());
     if let Some(count) = ticket_count(&state, verified.as_ref(), &q.subject, true, q.filter.status)?
     {
         return Ok(Json(count));
@@ -2625,18 +2650,8 @@ fn records(
     verified: Option<&Did<DefaultStr>>,
     subject: &SubjectQuery,
     collection: &Nsid<DefaultStr>,
-) -> Result<Option<Vec<Arc<RecordBody>>>, XrpcError> {
-    let SubjectQuery::Did(did) = subject else {
-        return Ok(None);
-    };
-    if !state.private.contains(did) {
-        return Ok(None);
-    }
-    state
-        .private
-        .records(did, verified, collection)
-        .map(Some)
-        .ok_or(XrpcError::NotFound)
+) -> Option<Vec<Arc<RecordBody>>> {
+    state.private.records(subject.did()?, verified, collection)
 }
 
 fn page<T>(
@@ -2681,7 +2696,7 @@ fn ticket_list(
     cursor: Option<&str>,
     limit: Option<u32>,
 ) -> Result<Option<Response>, XrpcError> {
-    let Some(records) = records(state, verified, subject, &nsid_static(TicketRecord::NSID))? else {
+    let Some(records) = records(state, verified, subject, &nsid_static(TicketRecord::NSID)) else {
         return Ok(None);
     };
     let rows = tickets(records, pulls, state_filter)?;
@@ -2701,7 +2716,7 @@ fn ticket_count(
     pulls: bool,
     state_filter: Option<TicketState>,
 ) -> Result<Option<CountResponse>, XrpcError> {
-    let Some(records) = records(state, verified, subject, &nsid_static(TicketRecord::NSID))? else {
+    let Some(records) = records(state, verified, subject, &nsid_static(TicketRecord::NSID)) else {
         return Ok(None);
     };
     let count = tickets(records, pulls, state_filter)?.len() as u64;
@@ -2830,6 +2845,7 @@ async fn list_collaborators(
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
 ) -> Result<Response, XrpcError> {
     let verified = auth_did(&auth);
+    let state = state.seen_by(q.subject.did(), verified.as_ref());
     if let Some(response) = collaborator_list(
         &state,
         verified.as_ref(),
@@ -2849,12 +2865,13 @@ async fn count_collaborators(
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     let verified = auth_did(&auth);
+    let state = state.seen_by(q.subject.did(), verified.as_ref());
     if let Some(records) = records(
         &state,
         verified.as_ref(),
         &q.subject,
         &nsid_static(CollaboratorRecord::NSID),
-    )? {
+    ) {
         let count = records.len() as u64;
         return Ok(Json(CountResponse {
             count,
@@ -2876,8 +2893,7 @@ fn collaborator_list(
         verified,
         subject,
         &nsid_static(CollaboratorRecord::NSID),
-    )?
-    else {
+    ) else {
         return Ok(None);
     };
     let total = records.len() as u64;
@@ -2924,10 +2940,8 @@ async fn count_forks(
     ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
+    let state = state.seen_by(q.subject.did(), auth_did(&auth).as_ref());
     let subject = parse_subject(&q.subject, FORK_SUBJECT_SHAPE)?;
-    if let SubjectRef::Did(did) = &subject {
-        check_private_subject(&state, did, auth_did(&auth).as_ref())?;
-    }
     let key = EdgeKey::new(nsid_static(REPO_SOURCE_EDGE_KIND), subject);
     Ok(Json(CountResponse {
         count: state.edges.count(&key),
@@ -2940,9 +2954,7 @@ async fn list_forks(
     ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
 ) -> Result<Response, XrpcError> {
-    if let SubjectQuery::Did(did) = &q.subject {
-        check_private_subject(&state, did, auth_did(&auth).as_ref())?;
-    }
+    let state = state.seen_by(q.subject.did(), auth_did(&auth).as_ref());
     let (page, nsid) =
         record_edge_page_of::<ManifestRecord, NoFilter>(&state, &q, REPO_SOURCE_EDGE_KIND)?;
     record_list_response::<Manifest<DefaultStr>>(&state, page, nsid)
@@ -4017,9 +4029,7 @@ async fn list_recipients(
         SubjectRef::Uri(uri) => owner_did_from_aturi(uri),
         SubjectRef::Global => None,
     };
-    if let Some(did) = &subject_did {
-        check_private_subject(&state, did, auth_did(&auth).as_ref())?;
-    }
+    let state = state.seen_by(subject_did.as_ref(), auth_did(&auth).as_ref());
 
     let key = EdgeKey::new(nsid_static(SubscriptionRecord::NSID), subject_ref);
     let sources = state.edges.sources_for(&key);
@@ -4179,12 +4189,12 @@ fn repo_params(params: &ProxyParams) -> impl Iterator<Item = Did<DefaultStr>> + 
         .filter_map(|(_, v)| Did::<DefaultStr>::new_owned(v).ok())
 }
 
-fn check_private_repo(
+fn refuses_any_repo(
     state: &AppState,
     params: &ProxyParams,
     verified: Option<&Did<DefaultStr>>,
-) -> Result<(), XrpcError> {
-    repo_params(params).try_for_each(|repo| check_private_subject(state, &repo, verified))
+) -> bool {
+    repo_params(params).any(|repo| private_refuses(state, &repo, verified))
 }
 
 fn mirrors_private(state: &AppState, params: &ProxyParams) -> bool {
