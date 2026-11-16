@@ -12,14 +12,11 @@
 	import {
 		QUICK_SEARCH_DELAY,
 		QUICK_SEARCH_LIMIT,
-		moveActive,
-		shortcutLabel
+		moveActive
 	} from "#lib/components/shell/topbarSearch.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import { combobox } from "#lib/components/ui/Combobox.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
-	import { kbd } from "#lib/components/ui/Kbd.svelte";
-	import { isMac } from "#lib/components/ui/keyLabels.ts";
 
 	interface Props {
 		sheet?: boolean;
@@ -40,7 +37,6 @@
 	let activeIndex = $state(-1);
 	let outcome = $state<{ query: string; result: RepoSearchOutcome } | null>(null);
 	let input = $state<HTMLInputElement>();
-	let mac = $state<boolean>();
 
 	const query = $derived(value.trim());
 	const items = $derived(outcome?.result.result?.items ?? []);
@@ -49,7 +45,6 @@
 	const repoHref = (repo: RepoCardData) => resolve(`/${repo.ownerHandle}/${repo.name}` as "/");
 
 	$effect(() => {
-		mac = isMac();
 		if (sheet) requestAnimationFrame(() => input?.focus());
 	});
 
@@ -142,8 +137,6 @@
 		label="Search"
 		iconLeft={Search}
 		{loading}
-		suffix={!sheet && mac !== undefined && !focused && !value ? shortcutLabel(mac) : undefined}
-		suffixClass={kbd()}
 		class={sheet ? "w-full" : "w-80"}
 		size={sheet ? "regular" : "small"}
 		autocomplete="off"

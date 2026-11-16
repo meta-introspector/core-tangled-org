@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { moveActive, shortcutLabel } from "#lib/components/shell/topbarSearch.ts";
+import { moveActive } from "#lib/components/shell/topbarSearch.ts";
 
 describe("moveActive", () => {
 	it("steps through the results without wrapping", () => {
@@ -15,12 +15,5 @@ describe("moveActive", () => {
 
 	it("stays on the input when there are no results", () => {
 		expect(moveActive(-1, 1, 0)).toBe(-1);
-	});
-});
-
-describe("shortcutLabel", () => {
-	it("names the platform's modifier", () => {
-		expect(shortcutLabel(true)).toBe("⌘K");
-		expect(shortcutLabel(false)).toBe("Ctrl+K");
 	});
 });
