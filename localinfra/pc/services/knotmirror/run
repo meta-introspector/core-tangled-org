@@ -9,8 +9,11 @@ export KNOTMIRROR_SCAN_PATH=$data/repos
 export KNOTMIRROR_PRIVATE_PATH=$data/private
 export KNOTMIRROR_SERVICE_DID=did:web:mirror.tngl.boltless.dev
 export KNOTMIRROR_SERVICE_PRIVATE_KEY=${KNOTMIRROR_SERVICE_PRIVATE_KEY:-z3vLgcS7nyy1AjRN93bVFrTgNR3R9HhMrb1s7HYxKHCEB6kv}
-# bobbin reads private repos through the mirror and hears knot notices at its notify url
-export KNOTMIRROR_PROXY_SERVICES="[{\"did\":\"did:web:bobbin.tngl.boltless.dev\",\"lxm\":[\"com.atproto.repo.describeRepo\",\"com.atproto.repo.getRecord\",\"com.atproto.repo.listRecords\",\"org.tangled.space.listRepoOps\",\"org.tangled.space.listSpaces\"],\"notify\":[\"http://127.0.0.1:$TNGL_BOBBIN_PORT\"]}]"
+# bobbin reads private repos through the mirror and gets knot notices at its notify url.
+# it reads a private repo's git only with the methods in its lxm list
+reads='"com.atproto.repo.describeRepo","com.atproto.repo.getRecord","com.atproto.repo.listRecords","org.tangled.space.listRepoOps","org.tangled.space.listSpaces"'
+git='"org.tangled.temp.git.formatPatch","org.tangled.temp.git.getArchive","org.tangled.temp.git.getBlob","org.tangled.temp.git.getEntry","org.tangled.temp.git.getMergeBase","org.tangled.temp.git.getRef","org.tangled.temp.git.getTree","org.tangled.temp.git.listBranches","org.tangled.temp.git.listCommits","org.tangled.temp.git.listCommitsByRef","org.tangled.temp.git.listTags","sh.tangled.git.temp2.getBlame","sh.tangled.git.temp2.getDiff","sh.tangled.git.temp2.getInterdiff","sh.tangled.git.temp2.mergeCheck"'
+export KNOTMIRROR_PROXY_SERVICES='[{"did":"did:web:bobbin.tngl.boltless.dev","lxm":['$reads,$git'],"notify":["http://127.0.0.1:'$TNGL_BOBBIN_PORT'"]}]'
 export KNOTMIRROR_PROXY_ENDPOINT=https://mirror.tngl.boltless.dev
 export KNOTMIRROR_PLC_URL=$TNGL_PLC_URL
 export KNOTMIRROR_REDIS_URL=redis://127.0.0.1:$TNGL_REDIS_PORT

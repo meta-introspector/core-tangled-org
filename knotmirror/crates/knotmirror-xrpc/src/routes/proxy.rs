@@ -21,6 +21,7 @@ use tracing::warn;
 
 use crate::did_ext::DidDocumentExt as _;
 use crate::error::XrpcError;
+use crate::gate::GATED;
 use crate::{AppState, Directory};
 
 // no git here, only the reads an indexer makes
@@ -99,10 +100,10 @@ impl Proxy {
         })
     }
 
-    pub(crate) fn serves(&self, did: &str) -> bool {
-        self.services
-            .iter()
-            .any(|service| service.did.as_str() == did)
+    pub(crate) fn allows(&self, did: &str, method: &str) -> bool {
+        self.services.iter().any(|service| {
+            service.did.as_str() == did && service.lxm.iter().any(|lxm| lxm.as_str() == method)
+        })
     }
 
     fn now_secs(&self) -> u64 {
@@ -185,7 +186,7 @@ fn check_lxm(services: &[ProxiedService]) -> Result<(), String> {
         if let Some(lxm) = service
             .lxm
             .iter()
-            .find(|lxm| !READS.contains(&lxm.as_str()))
+            .find(|lxm| !READS.contains(&lxm.as_str()) && !GATED.contains(&lxm.as_str()))
         {
             return Err(format!(
                 "{} lists {lxm}, which the mirror doesn't proxy",
@@ -804,7 +805,9 @@ mod tests {
             lxm: vec![Nsid::new_owned(lxm).unwrap()],
         };
         assert!(super::check_lxm(&[service(GET_RECORD)]).is_ok());
+        assert!(super::check_lxm(&[service("org.tangled.temp.git.getTree")]).is_ok());
         assert!(super::check_lxm(&[service("org.tangled.git.uploadPack")]).is_err());
+        assert!(super::check_lxm(&[service("sh.tangled.git.temp.listLanguages")]).is_err());
     }
 
     #[tokio::test]

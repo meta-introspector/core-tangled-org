@@ -24,6 +24,27 @@ use crate::AppState;
 use crate::error::XrpcError;
 
 const GET_ARCHIVE: &str = "org.tangled.temp.git.getArchive";
+
+/// the methods a service can list in its `lxm` for private repos, checked at boot
+pub(crate) const GATED: &[&str] = &[
+    "org.tangled.temp.git.formatPatch",
+    "org.tangled.temp.git.getArchive",
+    "org.tangled.temp.git.getBlob",
+    "org.tangled.temp.git.getEntry",
+    "org.tangled.temp.git.getMergeBase",
+    "org.tangled.temp.git.getRef",
+    "org.tangled.temp.git.getTree",
+    "org.tangled.temp.git.listBranches",
+    "org.tangled.temp.git.listCommits",
+    "org.tangled.temp.git.listCommitsByRef",
+    "org.tangled.temp.git.listTags",
+    "org.tangled.temp.repo.listRecordOrigins",
+    "sh.tangled.git.temp2.getBlame",
+    "sh.tangled.git.temp2.getDiff",
+    "sh.tangled.git.temp2.getInterdiff",
+    "sh.tangled.git.temp2.mergeCheck",
+    "sh.tangled.repo.listCobVersions",
+];
 const LINK_TOKEN_PARAM: &str = "token";
 
 #[derive(Clone, Default)]
@@ -220,8 +241,7 @@ impl Reader {
     }
 }
 
-// a configured service, signing for this method and for the repo and ref the link was made for.
-// the cheap checks go first so a stranger's token never makes us resolve a did
+// cheap checks go first because a stranger's token shouldn't make us resolve a did
 async fn accepts(
     state: &AppState,
     token: &str,
@@ -234,15 +254,15 @@ async fn accepts(
         return false;
     };
     let claims = parsed.claims();
-    let served = state
+    let listed = state
         .proxy
         .as_deref()
-        .is_some_and(|proxy| proxy.serves(claims.iss.as_str()));
+        .is_some_and(|proxy| proxy.allows(claims.iss.as_str(), method));
     let for_method = claims
         .lxm
         .as_ref()
         .is_some_and(|lxm| lxm.as_str() == method);
-    if !served || !for_method || !names(token, linked, repo, rev) {
+    if !listed || !for_method || !names(token, linked, repo, rev) {
         return false;
     }
     let Ok(key) = resolve_signing_key(state.resolver(), &claims.iss).await else {
@@ -289,6 +309,7 @@ mod tests {
     use bobbin_runtime::{OsEntropy, ReqwestHttp, SystemClock};
     use jacquard_axum::service_auth::ServiceAuthConfig;
     use jacquard_common::deps::fluent_uri::Uri as BaseUri;
+    use jacquard_common::types::nsid::Nsid;
     use jacquard_identity::JacquardResolver;
     use jacquard_identity::resolver::PlcSource;
     use k256::ecdsa::{Signature, SigningKey, signature::Signer as _};
@@ -409,6 +430,10 @@ mod tests {
     }
 
     async fn world(with_private_root: bool) -> World {
+        world_listing(with_private_root, GATED).await
+    }
+
+    async fn world_listing(with_private_root: bool, listed: &[&str]) -> World {
         let root = tempfile::tempdir().unwrap();
         let work = root.path().join("work");
         std::fs::create_dir_all(&work).unwrap();
@@ -502,7 +527,7 @@ mod tests {
             vec![ProxiedService {
                 did: Did::new_owned(bobbin.did.as_str()).unwrap(),
                 notify: Vec::new(),
-                lxm: Vec::new(),
+                lxm: listed.iter().map(|m| Nsid::new_owned(m).unwrap()).collect(),
             }],
             None,
             http,
@@ -992,5 +1017,44 @@ mod tests {
                 assert_eq!(answer.status, StatusCode::NOT_FOUND, "{nsid}");
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_service_is_missing_a_private_repo_for_a_method_it_does_not_list() {
+        let listed = "org.tangled.temp.git.listBranches";
+        let w = world_listing(true, &[listed]).await;
+        for route in w.routes() {
+            let token = w.token(&w.bobbin, route.nsid);
+            let answer = w.ask(route.nsid, &route.on(&[PRIVATE]), Some(&token)).await;
+            match route.nsid == listed {
+                true => assert_eq!(answer.status, StatusCode::OK, "{}", route.nsid),
+                false => assert_eq!(answer, w.missing(&route).await, "{}", route.nsid),
+            }
+        }
+        let link = archive_link(&w, |_| {});
+        let answer = through_link(&w, PRIVATE, &w.head, &link).await;
+        assert_eq!(
+            answer,
+            w.missing(&archive_route(&w)).await,
+            "a link for a method it doesn't list"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_service_that_lists_the_archive_may_use_its_links() {
+        let w = world_listing(true, &[ARCHIVE]).await;
+        let link = archive_link(&w, |_| {});
+        let answer = through_link(&w, PRIVATE, &w.head, &link).await;
+        assert_eq!(answer.status, StatusCode::OK, "{answer:?}");
+    }
+
+    #[tokio::test]
+    async fn the_listed_methods_are_the_routes_that_take_the_gate() {
+        let routes = world(false).await.routes();
+        let mut gated: Vec<_> = routes.iter().map(|route| route.nsid).collect();
+        gated.sort_unstable();
+        let mut listed = GATED.to_vec();
+        listed.sort_unstable();
+        assert_eq!(gated, listed);
     }
 }

@@ -140,7 +140,7 @@ pub struct DeliberiConfig {
 #[derive(Debug, Config)]
 pub struct ProxyConfig {
     /// services that read private repos through the mirror. each has a `did`, the read methods
-    /// it may call (`lxm`), and the base url of each instance that wants the knot notices
+    /// it may call (`lxm`, knot reads and the git reads of a private repo), and the base url of each instance that wants the knot notices
     /// (`notify`), e.g.
     ///
     /// ```toml
