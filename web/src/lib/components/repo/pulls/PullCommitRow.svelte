@@ -95,7 +95,7 @@
 		{/if}
 		{#if hasBody}
 			<CommitBodyToggle
-				class="pointer-events-auto hidden sm:block"
+				class="pointer-events-auto hidden sm:inline-flex"
 				{expanded}
 				onclick={() => (expanded = !expanded)}
 			/>
