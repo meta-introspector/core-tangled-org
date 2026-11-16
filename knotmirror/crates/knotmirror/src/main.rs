@@ -24,8 +24,11 @@ mod config;
 use config::MirrorConfig;
 use knotmirror_git::layout::{Layout, PrivateLayout};
 use knotmirror_ingest::{IngestRuntime, run as run_ingest};
-use knotmirror_sync::{BackfillWorker, Directory, SyncRuntime};
+use knotmirror_sync::{BackfillWorker, Directory, PrivateRuntime, PrivateWorker, SyncRuntime};
 use knotmirror_xrpc::{AppState, Deliberi, KnotPolicy, ServiceSigner, router};
+
+/// past this many notices the notify call gets a 502 and the knot sends it again
+const PRIVATE_NOTICE_QUEUE: usize = 1024;
 
 #[derive(Parser)]
 #[command(name = "knotmirror", about = "KnotMirror service")]
@@ -190,6 +193,19 @@ fn ops_client() -> reqwest::Result<reqwest::Client> {
         .build()
 }
 
+fn http_base(hydrant: &url::Url) -> anyhow::Result<url::Url> {
+    let mut base = hydrant.clone();
+    let scheme = match base.scheme() {
+        "ws" => "http",
+        "wss" => "https",
+        other => other,
+    }
+    .to_owned();
+    base.set_scheme(&scheme)
+        .map_err(|()| anyhow!("{hydrant} can't be reached over http"))?;
+    Ok(base)
+}
+
 fn directory(http: &reqwest::Client, plc_url: &str) -> anyhow::Result<Arc<Directory>> {
     Ok(Arc::new(
         JacquardResolver::new(ReqwestHttp::new(http.clone()), Default::default())
@@ -225,7 +241,8 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
         .as_deref()
         .map(|key| ServiceSigner::new(cfg.service_auth.did.clone(), key, &OsEntropy))
         .transpose()
-        .map_err(|e| anyhow!(e))?;
+        .map_err(|e| anyhow!(e))?
+        .map(Arc::new);
     let deliberi = match (cfg.deliberi.url, cfg.deliberi.did) {
         (Some(url), Some(did)) => Some(Deliberi { url, did }),
         (None, None) => None,
@@ -233,6 +250,9 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
     };
     if signer.is_none() && deliberi.is_some() {
         return Err(anyhow!("calling deliberi needs a service private key"));
+    }
+    if signer.is_none() && private.is_some() {
+        return Err(anyhow!("syncing private repos needs a service private key"));
     }
     let redis = cfg
         .redis
@@ -251,6 +271,41 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
     let sync_notify = Arc::new(tokio::sync::Notify::new());
     let layout = Layout::new(cfg.repo.scan_path.clone());
 
+    let knot_policy = knotmirror_types::KnotPolicy {
+        allow_private: cfg.knot.allow_private,
+        require_https: cfg.knot.require_https,
+    };
+    let sync_config = knotmirror_sync::SyncConfig {
+        concurrency: cfg.sync.concurrency,
+        per_knot_concurrency: cfg.sync.per_knot_concurrency,
+        poll_interval: Duration::from_secs(cfg.sync.poll_interval_secs),
+    };
+    let private_sync_runs = private.is_some();
+    let (private_notices, private_sync) = match (&private, &signer) {
+        (Some(layout), Some(signer)) => {
+            let (notices, inbox) = tokio::sync::mpsc::channel(PRIVATE_NOTICE_QUEUE);
+            let worker = PrivateWorker::new(
+                PrivateRuntime {
+                    db: db.clone(),
+                    clock: clock.clone(),
+                    cancel: cancel.clone(),
+                    http: http.clone(),
+                    ops: ops_http.clone(),
+                    hydrant: http_base(&cfg.ingest.hydrant_url)?,
+                    directory: directory.clone(),
+                    layout: layout.clone(),
+                    knot_policy,
+                    knot_scheme: "https",
+                    signer: signer.clone(),
+                    notices: inbox,
+                },
+                sync_config.clone(),
+            );
+            (Some(notices), Some(worker))
+        }
+        _ => (None, None),
+    };
+
     let worker = BackfillWorker::new(
         SyncRuntime {
             db: db.clone(),
@@ -259,18 +314,11 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
             directory,
             http: http.clone(),
             layout: layout.clone(),
-            knot_policy: knotmirror_types::KnotPolicy {
-                allow_private: cfg.knot.allow_private,
-                require_https: cfg.knot.require_https,
-            },
+            knot_policy,
             index_notify: index_notify.clone(),
             notify: sync_notify.clone(),
         },
-        knotmirror_sync::SyncConfig {
-            concurrency: cfg.sync.concurrency,
-            per_knot_concurrency: cfg.sync.per_knot_concurrency,
-            poll_interval: Duration::from_secs(cfg.sync.poll_interval_secs),
-        },
+        sync_config,
     );
     let ingest_cfg = knotmirror_ingest::IngestConfig {
         hydrant_url: cfg.ingest.hydrant_url.clone(),
@@ -337,6 +385,14 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
         ("ingest", res.map_err(anyhow::Error::from))
     });
     tasks.spawn(async move { ("sync", worker.run().await.map_err(anyhow::Error::from)) });
+    if let Some(private_sync) = private_sync {
+        tasks.spawn(async move {
+            (
+                "private-sync",
+                private_sync.run().await.map_err(anyhow::Error::from),
+            )
+        });
+    }
     let activity_poll = index_cfg.poll_interval;
     tasks.spawn(async move {
         let res = knotmirror_index::run(index_cfg, index_runtime).await;
@@ -370,12 +426,15 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
         max_archive_bytes,
     );
     if let Some(signer) = signer {
-        state = state.with_signer(signer, deliberi);
+        state = state.with_shared_signer(signer, deliberi);
     }
     if let Some(private) = private {
         state = state.with_private(private);
     }
-    if !cfg.proxy.services.is_empty() {
+    if let Some(notices) = private_notices {
+        state = state.with_private_notices(notices);
+    }
+    if !cfg.proxy.services.is_empty() || private_sync_runs {
         state = state
             .with_proxy(cfg.proxy.services, cfg.proxy.endpoint, ops_http.clone())
             .map_err(|e| anyhow!(e))?;
