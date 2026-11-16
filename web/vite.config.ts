@@ -98,6 +98,8 @@ export default defineConfig({
 			// defaults to the build's clock, which makes every build of the same source
 			// differ. the deploys pass the web tree's git hash, so it only changes with the app
 			version: { name: process.env.APP_VERSION || undefined },
+			// only the busy page prerenders, and app.html's markers in it are not links to follow
+			prerender: { crawl: false },
 			paths: {
 				// GFE is evil and rewrites // to /
 				// so we do this to have /_app/ be at root always which means it doesnt break

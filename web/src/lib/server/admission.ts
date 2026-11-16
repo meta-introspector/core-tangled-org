@@ -1,5 +1,7 @@
 import type { RequestEvent } from "@sveltejs/kit";
+import { busyHtml } from "#lib/server/busyPage.ts";
 import { recordShed } from "#lib/server/metrics.ts";
+import { stampPage, type PageHosts } from "#lib/server/page.ts";
 
 type Release = () => void;
 
@@ -147,17 +149,25 @@ const releasingBody = (response: Response, release: Release): Response => {
 	return new Response(body, response);
 };
 
-// 429 keeps intentional sheds out of 5xx error alerts
-const shedResponse = () =>
-	new Response("Tangled is busy right now. Try again in a moment.", {
+// 429 keeps intentional sheds out of 5xx error alerts. a browser gets the prerendered
+// busy page, anything else (data requests, curl) the plain line
+const shedResponse = (request: Request, hosts: PageHosts) => {
+	const headers = { "retry-after": "2", "cache-control": "no-store" };
+	if (busyHtml && request.headers.get("accept")?.includes("text/html"))
+		return new Response(stampPage(busyHtml, request, hosts), {
+			status: 429,
+			headers: { ...headers, "content-type": "text/html; charset=utf-8" }
+		});
+	return new Response("Tangled is busy right now. Try again in a moment.", {
 		status: 429,
-		headers: { "retry-after": "2", "cache-control": "no-store", "content-type": "text/plain" }
+		headers: { ...headers, "content-type": "text/plain" }
 	});
+};
 
 // past its budget and a short wait, a request is turned away at once instead of holding a slot
 export const admit = async (
 	event: AdmissionEvent,
-	config: AdmissionConfig,
+	config: AdmissionConfig & PageHosts,
 	serve: () => Response | Promise<Response>
 ): Promise<Response> => {
 	const picked = pickGate(gateKind(event), config);
@@ -165,7 +175,7 @@ export const admit = async (
 	const release = await picked.gate.enter();
 	if (!release) {
 		recordShed(picked.name);
-		return shedResponse();
+		return shedResponse(event.request, config);
 	}
 	try {
 		return releasingBody(await serve(), release);

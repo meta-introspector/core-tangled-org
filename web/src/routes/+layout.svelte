@@ -79,6 +79,7 @@
 	const isBareShell = $derived(
 		page.url.pathname === "/login" ||
 			page.url.pathname === "/oauth/callback" ||
+			page.url.pathname === "/_internal/busy" ||
 			page.url.pathname.startsWith("/signup")
 	);
 	// email verification lands mid-onboarding without app chrome

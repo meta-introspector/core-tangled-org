@@ -19,13 +19,28 @@ const config = vi.hoisted(() => ({
 	ssrQueueWaitMs: 0
 }));
 vi.mock("#lib/server/config.ts", () => ({ getConfig: () => config }));
+// tests have no build; a shed stays plain text unless a test sets a page
+const busy = vi.hoisted(() => ({ html: undefined as string | undefined }));
+vi.mock("#lib/server/busyPage.ts", () => ({
+	get busyHtml() {
+		return busy.html;
+	}
+}));
+const env = vi.hoisted(() => ({ building: false }));
+vi.mock("$app/env", async (original) => ({
+	...(await original<typeof import("$app/env")>()),
+	get building() {
+		return env.building;
+	}
+}));
 const repos = vi.hoisted(() => ({ resolveRepoByRepoDid: vi.fn() }));
 vi.mock("#lib/api/repo.ts", () => repos);
 
 const run = (
 	path: string,
 	binding?: (request: Request) => Promise<Response>,
-	routeId: string | null = null
+	routeId: string | null = null,
+	headers?: HeadersInit
 ) => {
 	const resolve = vi.fn(async () => new Response("page"));
 	const url = new URL(`https://next.tangled.org${path}`);
@@ -33,7 +48,7 @@ const run = (
 		url,
 		route: { id: routeId },
 		fetch: vi.fn(),
-		request: new Request(url),
+		request: new Request(url, { headers }),
 		platform: binding ? { env: { SITEMAP: { fetch: binding } } } : undefined
 	};
 	return { res: handle({ event, resolve } as unknown as Parameters<typeof handle>[0]), resolve };
@@ -44,7 +59,10 @@ beforeEach(() => {
 	repos.resolveRepoByRepoDid.mockReset().mockResolvedValue(null);
 	vi.spyOn(console, "warn").mockImplementation(() => {});
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+	vi.unstubAllGlobals();
+	env.building = false;
+});
 
 describe("handle: legacy redirects", () => {
 	it.each([
@@ -234,6 +252,18 @@ describe("handle: page head", () => {
 			'<link href="https://avatar.test" /><link href="https://camo.test" />'
 		);
 	});
+
+	it("leaves the markers alone while prerendering, for a shed to fill", async () => {
+		env.building = true;
+		const url = new URL("https://next.tangled.org/_internal/busy");
+		const event = { url, route: { id: null }, request: new Request(url), platform: undefined };
+		const html = '<html %tangled.theme%><link href="%tangled.avatar%" />';
+		const resolve = vi.fn(async (_: unknown, opts: ResolveOptions) => {
+			return new Response(await opts.transformPageChunk?.({ html, done: true }));
+		});
+		const res = await handle({ event, resolve } as unknown as Parameters<typeof handle>[0]);
+		await expect(res.text()).resolves.toBe(html);
+	});
 });
 
 describe("handle: metrics", () => {
@@ -328,6 +358,52 @@ describe("handle: admission", () => {
 		const next = run("/alice/core/issues", undefined, "/[handle]/[repo]/issues");
 		const served = await next.res;
 		expect([served.status, await served.text()]).toEqual([200, "page"]);
+	});
+
+	describe("the 429 body", () => {
+		const shed = async (headers?: HeadersInit) => {
+			config.ssrMaxInFlight = 1;
+			const first = await held("/alice/core", "/[handle]/[repo]");
+			const out = await run(
+				"/alice/core/issues",
+				undefined,
+				"/[handle]/[repo]/issues",
+				headers
+			).res;
+			first.answer();
+			await status(first.res);
+			return out;
+		};
+
+		afterEach(() => {
+			busy.html = undefined;
+		});
+
+		it("is the prerendered page for a browser, stamped for the request", async () => {
+			busy.html = '<html lang="en" %tangled.theme%><link href="%tangled.avatar%">busy';
+			const out = await shed({ accept: "text/html,*/*;q=0.8", cookie: "theme=ash" });
+			expect([out.status, out.headers.get("retry-after")]).toEqual([429, "2"]);
+			expect(out.headers.get("cache-control")).toBe("no-store");
+			expect(out.headers.get("content-type")).toBe("text/html; charset=utf-8");
+			expect(await out.text()).toBe(
+				'<html lang="en"  data-theme="dark" data-palette="ash"><link href="https://avatar.test">busy'
+			);
+		});
+
+		it.each([
+			["a caller that wants no html", { accept: "application/json" }],
+			["a caller that names no type", undefined]
+		])("stays one plain line for %s", async (_, headers) => {
+			busy.html = "<html>busy</html>";
+			const out = await shed(headers);
+			expect(out.headers.get("content-type")).toBe("text/plain");
+			expect(await out.text()).toBe("Tangled is busy right now. Try again in a moment.");
+		});
+
+		it("is plain text for a browser when the build has no page", async () => {
+			const out = await shed({ accept: "text/html" });
+			expect([out.status, out.headers.get("content-type")]).toEqual([429, "text/plain"]);
+		});
 	});
 
 	it("keeps the slot until the page's body is done", async () => {
