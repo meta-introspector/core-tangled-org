@@ -48,8 +48,19 @@ impl ServiceSigner {
     }
 
     pub fn token(&self, audience: &Did, lxm: &Nsid<DefaultStr>, now_secs: u64) -> String {
+        self.bound_token(audience, lxm, now_secs, &[])
+    }
+
+    /// a name in `bound` replaces a standard claim like `aud` or `exp`
+    pub fn bound_token(
+        &self,
+        audience: &Did,
+        lxm: &Nsid<DefaultStr>,
+        now_secs: u64,
+        bound: &[(&str, &str)],
+    ) -> String {
         let jti = format!("{:x}", self.minted.fetch_add(1, Ordering::Relaxed));
-        let claims = json!({
+        let mut claims = json!({
             "iss": self.did.as_str(),
             "aud": audience,
             "lxm": lxm,
@@ -57,6 +68,9 @@ impl ServiceSigner {
             "exp": now_secs + TOKEN_TTL_SECS,
             "jti": jti,
         });
+        for (name, value) in bound {
+            claims[name] = json!(value);
+        }
         let input = format!(
             "{}.{}",
             URL_SAFE_NO_PAD.encode(br#"{"alg":"ES256K","typ":"JWT"}"#),
@@ -110,6 +124,11 @@ mod tests {
         .unwrap()
     }
 
+    fn claims_of(token: &str) -> Value {
+        let claims = token.split('.').nth(1).unwrap();
+        serde_json::from_slice(&URL_SAFE_NO_PAD.decode(claims).unwrap()).unwrap()
+    }
+
     fn jti(token: &str) -> String {
         let claims = token.split('.').nth(1).unwrap();
         let claims = URL_SAFE_NO_PAD.decode(claims).unwrap();
@@ -119,6 +138,21 @@ mod tests {
             .and_then(Value::as_str)
             .unwrap()
             .to_owned()
+    }
+
+    #[test]
+    fn a_bound_token_carries_its_claims_next_to_the_standard_ones() {
+        let minted = signer(1).bound_token(
+            &did("did:web:mirror"),
+            &nsid("org.tangled.temp.git.getArchive"),
+            1_000,
+            &[("repo", "did:plc:reef"), ("ref", "main")],
+        );
+        let claims = claims_of(&minted);
+        assert_eq!(claims["repo"], "did:plc:reef");
+        assert_eq!(claims["ref"], "main");
+        assert_eq!(claims["aud"], "did:web:mirror");
+        assert_eq!(claims["exp"], 1_060);
     }
 
     #[test]
