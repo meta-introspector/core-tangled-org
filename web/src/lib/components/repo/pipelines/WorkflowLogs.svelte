@@ -4,7 +4,7 @@
 
 	export const workflowLogs = tv({
 		slots: {
-			viewport: "overflow-y-auto rounded-md typography-monospace-regular",
+			viewport: "min-h-0 flex-1 overflow-y-auto rounded-md typography-monospace-regular",
 			sizer: "relative w-full",
 			row: "absolute top-0 left-0 flex w-full",
 			header: "sticky top-0 z-10 flex w-full cursor-pointer items-center gap-xs rounded-t-md border-x border-t border-border-default bg-background-default px-sm text-left font-sans typography-paragraph-regular",
@@ -546,7 +546,9 @@
 		{/if}
 	</div>
 {:else}
-	<div class="relative">
+	<div
+		class="sticky top-xs flex h-[min(70dvh,60rem)] max-h-[calc(100dvh-2*var(--spacing-xs))] grow flex-col"
+	>
 		{#if finder.open}
 			<LineSearch
 				label="Find in logs"
@@ -565,7 +567,6 @@
 			{onscroll}
 			{onwheel}
 			class={classes().viewport()}
-			style="height: min(70dvh, 60rem)"
 		>
 			{#if topCapHeight !== null}
 				<div

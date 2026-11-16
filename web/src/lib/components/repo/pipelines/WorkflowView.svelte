@@ -60,7 +60,7 @@
 	<!-- stacked on mobile, the workflow list and the run's steps are both lists of bordered
 	     rows and read as one; the rule splits them, the side-by-side layout doesn't need it -->
 	<Separator class="lg:hidden" />
-	<div class="min-w-0">
+	<div class="flex min-w-0 flex-col">
 		{#if workflow.error}
 			<!-- same danger surface as the Error component -->
 			<div
