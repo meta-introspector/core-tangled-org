@@ -35,7 +35,7 @@ export KNOT_TLS_HTTP3=false
 export KNOT_CONTRIBUTION_POLICY=anyone
 export KNOT_ADMISSION=open
 # new private repos allow the mirror, which reads them for bobbin
-export KNOT_SYNC_INDEXERS='[{"did":"did:web:mirror.tngl.boltless.dev","lxm":["com.atproto.repo.describeRepo","com.atproto.repo.getRecord","com.atproto.repo.listRecords","org.tangled.space.listRepoOps","org.tangled.space.listSpaces"]}]'
+export KNOT_SYNC_INDEXERS='[{"did":"did:web:mirror.tngl.boltless.dev","lxm":["com.atproto.repo.describeRepo","com.atproto.repo.getRecord","com.atproto.repo.listRecords","org.tangled.space.listRepoOps","org.tangled.space.listSpaces","org.tangled.git.uploadPack"]}]'
 export RUST_LOG=${RUST_LOG:-info}
 
 default='exec "$KNOT2_BIN"'
