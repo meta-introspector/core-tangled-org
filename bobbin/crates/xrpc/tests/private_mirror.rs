@@ -43,16 +43,49 @@ const BRANCHES: &str = "org.tangled.temp.git.listBranches";
 const MERGE_BASE: &str = "org.tangled.temp.git.getMergeBase";
 const TAGS: &str = "org.tangled.temp.git.listTags";
 const ARCHIVE: &str = "org.tangled.temp.git.getArchive";
-const REPO_READS: &[&str] = &[
-    "org.tangled.repo.countIssues",
-    "org.tangled.repo.listIssues",
-    "org.tangled.repo.countPulls",
-    "org.tangled.repo.listPulls",
-    "org.tangled.repo.listCollaborators",
-    "org.tangled.repo.countCollaborators",
-    "org.tangled.repo.countForks",
-    "org.tangled.repo.listForks",
-    "org.tangled.temp.notification.listRecipients",
+const PRIVATE_READS: &[(&str, &str)] = &[
+    ("org.tangled.repo.countIssues", "subject={repo}"),
+    ("org.tangled.repo.listIssues", "subject={repo}"),
+    ("org.tangled.repo.countPulls", "subject={repo}"),
+    ("org.tangled.repo.listPulls", "subject={repo}"),
+    ("org.tangled.repo.listCollaborators", "subject={repo}"),
+    ("org.tangled.repo.countCollaborators", "subject={repo}"),
+    ("org.tangled.repo.countForks", "subject={repo}"),
+    ("org.tangled.repo.listForks", "subject={repo}"),
+    (
+        "org.tangled.temp.notification.listRecipients",
+        "subject={repo}",
+    ),
+    (
+        "org.tangled.repo.getRepo",
+        "repo=at://{repo}/org.tangled.repo.manifest/self",
+    ),
+    ("org.tangled.repo.getRepoByRepoDid", "repoDid={repo}"),
+    (
+        "org.tangled.repo.getRepoByName",
+        "owner=did:plc:nel&name={name}",
+    ),
+    (
+        "org.tangled.temp.repo.getRepoByName",
+        "owner=did:plc:nel&name={name}",
+    ),
+    (
+        "org.tangled.repo.getRepos",
+        "repos=at://{repo}/org.tangled.repo.manifest/self",
+    ),
+    ("org.tangled.repo.getReposByRepoDids", "dids={repo}"),
+    (
+        "org.tangled.track.getTicket",
+        "uri=at://{repo}/org.tangled.track.ticket/i1",
+    ),
+    (
+        "org.tangled.track.getTicketView",
+        "uri=at://{repo}/org.tangled.track.ticket/i1",
+    ),
+    (
+        "org.tangled.track.getTickets",
+        "uris=at://{repo}/org.tangled.track.ticket/i1",
+    ),
 ];
 const READS: &[&str] = &[
     "org.tangled.temp.git.getTree",
@@ -104,6 +137,7 @@ struct World {
     owner: ServiceSigner,
     stranger: ServiceSigner,
     _plc: MockServer,
+    _slingshot: MockServer,
 }
 
 fn private_index() -> PrivateIndex {
@@ -165,6 +199,7 @@ async fn world() -> World {
         PRIVATE,
         "did:plc:watcher",
     );
+    let slingshot = MockServer::start().await;
     let km = MockServer::start().await;
     Mock::given(method("GET"))
         .respond_with(
@@ -193,7 +228,7 @@ async fn world() -> World {
     let (notices, _inbox) = mpsc::channel(1);
     let state = AppState::new(
         Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024))),
-        SlingshotClient::with_default_http(Url::parse("http://127.0.0.1:1").unwrap()).unwrap(),
+        SlingshotClient::with_default_http(Url::parse(&slingshot.uri()).unwrap()).unwrap(),
         edges,
         Arc::new(CoverageWatch::new()),
         Arc::new(SearchIndex::new(DEFAULT_WRITER_HEAP_BYTES, clock).unwrap())
@@ -212,6 +247,7 @@ async fn world() -> World {
         owner,
         stranger,
         _plc: plc,
+        _slingshot: slingshot,
     }
 }
 
@@ -445,17 +481,34 @@ async fn a_public_archive_redirect_carries_no_token() {
 }
 
 #[tokio::test]
-async fn a_refused_viewer_reads_what_an_unknown_repo_has_and_the_owner_reads_more() {
+async fn a_refused_viewer_reads_what_an_unknown_repo_has_and_the_owner_reads_it_uncached() {
     let w = world().await;
-    for route in REPO_READS {
-        let query = |repo: &str| format!("subject={repo}");
-        let unknown = w.get(route, &query(UNKNOWN), Some(&w.stranger)).await;
+    for (route, template) in PRIVATE_READS {
+        let query =
+            |repo: &str, name: &str| template.replace("{repo}", repo).replace("{name}", name);
+        let unknown = w
+            .get(route, &query(UNKNOWN, "Nope"), Some(&w.stranger))
+            .await;
         let unknown = snapshot(unknown, UNKNOWN).await;
-        let refused = w.get(route, &query(PRIVATE), Some(&w.stranger)).await;
+        let refused = w
+            .get(route, &query(PRIVATE, "Shell-Cove"), Some(&w.stranger))
+            .await;
         assert_eq!(snapshot(refused, PRIVATE).await, unknown, "{route}");
-        let admitted = w.get(route, &query(PRIVATE), Some(&w.owner)).await;
+        let admitted = w
+            .get(route, &query(PRIVATE, "Shell-Cove"), Some(&w.owner))
+            .await;
         let admitted = snapshot(admitted, PRIVATE).await;
         assert_ne!(admitted, unknown, "{route}");
+        assert!(
+            admitted
+                .1
+                .contains(&("cache-control".into(), "no-store".into())),
+            "{route} {admitted:?}"
+        );
+        assert!(
+            !unknown.1.iter().any(|(k, _)| k == "cache-control"),
+            "{route}"
+        );
         if route.contains(".count") {
             assert_eq!(admitted.2, r#"{"count":1,"distinctAuthors":1}"#, "{route}");
         }

@@ -8,7 +8,7 @@ use bobbin_resolver::{NormalizeRepoRefs, normalize_record_fields};
 use axum::{
     Router,
     body::{Body, Bytes},
-    extract::{FromRequestParts, Query, RawQuery, State, rejection::QueryRejection},
+    extract::{FromRequestParts, Query, RawQuery, Request, State, rejection::QueryRejection},
     http::{
         HeaderMap, HeaderName, HeaderValue, Method, StatusCode,
         header::{
@@ -19,6 +19,7 @@ use axum::{
         },
         request::Parts,
     },
+    middleware::{self, Next},
     response::{IntoResponse, Json, Response},
     routing::get,
 };
@@ -36,7 +37,7 @@ use bobbin_resolver::{HydrantClient, IdentityResolveError, IdentityResolver, Rep
 use bobbin_runtime::{Clock, ReqwestHttp, UnixMicros};
 use bobbin_search::{ActorIndex, ActorIndexError, SearchReader};
 use bobbin_slingshot_client::{SlingshotClient, SlingshotError};
-use bobbin_space_sync::{PrivateHit, PrivateIndex, ServiceSigner};
+use bobbin_space_sync::{PrivateHit, PrivateIndex, ServiceSigner, track_served};
 use bobbin_types::edges::{
     REPO_SOURCE_EDGE_KIND, SUBSCRIPTION_IGNORE_KIND, normalize_legacy_titles,
 };
@@ -702,6 +703,7 @@ pub fn router(state: AppState) -> Router {
         .route("/.well-known/did.json", get(did_document))
         .merge(mirror_routes())
         .merge(notices::routes())
+        .layer(middleware::from_fn(no_store_served))
         .layer(
             TraceLayer::new_for_http()
                 .make_span_with(DefaultMakeSpan::new().level(Level::INFO))
@@ -902,9 +904,8 @@ where
     })
 }
 
-// the check lives here so a handler can't forget it. a refused viewer is forwarded as anyone
-// else is, so the mirror answers as it does for a repo it doesn't have. a private repo's answer
-// is never cacheable whatever the mirror says
+// the check is here because a handler could forget it. a refused viewer is forwarded with no
+// token, and the mirror answers like the repo doesn't exist
 async fn guarded<H, Fut>(
     handler: H,
     state: AppState,
@@ -920,12 +921,7 @@ where
 {
     let private = !refuses_any_repo(&state, &params, auth_did(&auth).as_ref())
         && mirrors_private(&state, &params);
-    let response = handler(state, headers, socket, params, nsid, private).await?;
-    Ok(if private {
-        no_store(response)
-    } else {
-        response
-    })
+    handler(state, headers, socket, params, nsid, private).await
 }
 
 #[derive(Clone, Debug)]
@@ -2031,6 +2027,15 @@ where
     K: Send + 'static,
     V: serde::de::DeserializeOwned + Serialize + NormalizeRepoRefs + Send + 'static,
 {
+    // the permit has to be here because no-store is decided before the records resolve
+    if let Some(viewer) = &verified {
+        for did in items
+            .iter()
+            .filter_map(|(_, item)| owner_did_from_aturi(&item.uri))
+        {
+            state.private.permits(&did, Some(viewer));
+        }
+    }
     let owned = state.clone();
     hydrate_stream(items, move |(key, item)| {
         let owned = owned.clone();
@@ -4199,6 +4204,12 @@ fn refuses_any_repo(
 
 fn mirrors_private(state: &AppState, params: &ProxyParams) -> bool {
     repo_params(params).any(|repo| state.private.contains(&repo))
+}
+
+// routes that let a viewer in get no-store here because permits sets the flag
+async fn no_store_served(request: Request, next: Next) -> Response {
+    let (response, served) = track_served(next.run(request)).await;
+    if served { no_store(response) } else { response }
 }
 
 fn no_store(mut response: Response) -> Response {

@@ -12,6 +12,8 @@ use jacquard_common::types::tid::Tid;
 use parking_lot::RwLock;
 use url::Url;
 
+use crate::served::mark_served;
+
 const MAX_RECORDS_PER_SPACE: usize = 10_000;
 const MAX_RECORDS_TOTAL: usize = 100_000;
 
@@ -47,12 +49,17 @@ impl PrivateSpace {
         }
     }
 
+    // letting a viewer in marks the request, and a marked request is answered no-store
     fn permits(&self, viewer: Option<&Did<DefaultStr>>) -> bool {
-        match viewer.zip(self.owner.as_ref()) {
+        let permitted = match viewer.zip(self.owner.as_ref()) {
             Some((viewer, owner)) if viewer == owner => true,
             Some((viewer, _)) => self.collaborators.contains(viewer),
             None => false,
+        };
+        if permitted {
+            mark_served();
         }
+        permitted
     }
 
     fn derive(&mut self, collection: &Nsid<DefaultStr>, rkey: &Rkey<DefaultStr>, value: &[u8]) {
