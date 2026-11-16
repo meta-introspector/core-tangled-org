@@ -276,11 +276,10 @@ type Schedule struct {
 // runs a workflow in a Namespace workspace its repo's owner trusts this
 // spindle's OIDC issuer in, so the spindle holds no Namespace credential
 type NamespacePipelines struct {
-	Enabled                bool   `env:"ENABLED, default=false"`
-	WorkflowTimeout        string `env:"WORKFLOW_TIMEOUT, default=30m"`
-	MaxConcurrentWorkflows int    `env:"MAX_CONCURRENT_WORKFLOWS, default=16"`
-	DefaultMachine         string `env:"DEFAULT_MACHINE, default=linux/amd64:2x4"`
-	ComputeEndpoint        string `env:"COMPUTE_ENDPOINT, default=https://us.compute.namespaceapis.com"`
+	Enabled         bool   `env:"ENABLED, default=false"`
+	WorkflowTimeout string `env:"WORKFLOW_TIMEOUT, default=30m"`
+	DefaultMachine  string `env:"DEFAULT_MACHINE, default=linux/amd64:2x4"`
+	ComputeEndpoint string `env:"COMPUTE_ENDPOINT, default=https://us.compute.namespaceapis.com"`
 	// for workflows that set no image; it needs bash and git, and nix for dependencies
 	DefaultImage string `env:"DEFAULT_IMAGE, default=docker.io/nixos/nix:latest"`
 	// where a run's oidc token is exchanged for a workspace token

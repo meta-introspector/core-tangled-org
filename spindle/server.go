@@ -1345,11 +1345,37 @@ func (s *Spindle) StartJobWorkers(ctx context.Context) {
 					continue
 				}
 				s.metrics.RecordJobQueueActivity("dequeue")
+				if s.queuesItself(job) {
+					s.finishJob(job.Owner)
+					// the worker's own count keeps the group above zero, so this add can't race shutdown's Wait
+					s.jobWorkers.Add(1)
+					go func() {
+						defer s.jobWorkers.Done()
+						s.runJob(ctx, job)
+					}()
+					continue
+				}
 				s.runJob(ctx, job)
 				s.finishJob(job.Owner)
 			}
 		}()
 	}
+}
+
+// a pipeline that only waits on engines queuing for themselves holds no job worker.
+// one that mixes in another engine keeps its worker, so MAX_JOB_COUNT still bounds that engine
+func (s *Spindle) queuesItself(job *db.JobRow) bool {
+	queued := false
+	for _, w := range job.Tpl.Workflows {
+		if w == nil {
+			continue
+		}
+		if _, ok := s.engs[w.Engine].(engine.QueuingEngine); !ok {
+			return false
+		}
+		queued = true
+	}
+	return queued
 }
 
 func (s *Spindle) dequeueJob(ctx context.Context) (*db.JobRow, error) {

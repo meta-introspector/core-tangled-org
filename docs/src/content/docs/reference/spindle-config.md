@@ -32,7 +32,7 @@ syntax (`5m`, `720h`) and lists are comma-separated.
 | `SPINDLE_SERVER_DEV_EXTRA_HOSTS`           | unset                                             | Hostnames mapped to `host-gateway` in nixery workflow containers.                                                         |
 | `SPINDLE_SERVER_LOG_DIR`                   | `/var/log/spindle`                                | Directory of workflow log files. In standalone, the disk artifact store when `SPINDLE_ARTIFACT_STORES_DISK_DIR` is unset. |
 | `SPINDLE_SERVER_LOG_MAX_BYTES`             | `33554432`                                        | Maximum size of one workflow's stored log, in bytes. Output past it is dropped. `0` means no cap.                         |
-| `SPINDLE_SERVER_MAX_JOB_COUNT`             | `2`                                               | Pipelines that run at once.                                                                                               |
+| `SPINDLE_SERVER_MAX_JOB_COUNT`             | `2`                                               | Pipelines that run at once, not counting those whose workflows all run on Namespace.                                      |
 | `SPINDLE_SERVER_REPO_JOB_WORKERS`          | `256`                                             | Repos refreshed at once, shared between knots. Must be greater than zero.                                                 |
 | `SPINDLE_SERVER_NOTIFY_SLOTS`              | `64`                                              | Knot notify events processed at once, shared between knots. Must be greater than zero.                                    |
 | `SPINDLE_SERVER_PRIORITY_KNOTS`            | unset                                             | Knot hosts or `did:web` DIDs that get reserved repo job workers and notify slots.                                         |
@@ -122,11 +122,15 @@ Runs workflows in the repo owner's own [Namespace](https://namespace.so)
 workspace. The spindle stores no Namespace credential: each run signs in
 with its [OIDC](#oidc) token, so `SPINDLE_OIDC_ISSUER` is required.
 
+The spindle doesn't limit how many Namespace workflows run at once. When the
+workspace is full, a run waits in its "Start a Namespace instance" step until
+an instance ends. Pipelines whose workflows all use Namespace don't count
+towards `SPINDLE_SERVER_MAX_JOB_COUNT`.
+
 | Variable                                               | Default                                        | Description                                                                                       |
 | ------------------------------------------------------ | ---------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | `SPINDLE_NAMESPACE_PIPELINES_ENABLED`                  | `false`                                        | Offer `engine: namespace`.                                                                        |
 | `SPINDLE_NAMESPACE_PIPELINES_WORKFLOW_TIMEOUT`         | `30m`                                          | Default workflow timeout.                                                                         |
-| `SPINDLE_NAMESPACE_PIPELINES_MAX_CONCURRENT_WORKFLOWS` | `16`                                           | Workflows running at once.                                                                        |
 | `SPINDLE_NAMESPACE_PIPELINES_DEFAULT_MACHINE`          | `linux/amd64:2x4`                              | Machine for workflows that set no `namespace.machine`.                                            |
 | `SPINDLE_NAMESPACE_PIPELINES_DEFAULT_IMAGE`            | `docker.io/nixos/nix:latest`                   | Image for Linux workflows that set no `image`. Needs `bash` and `git`, and `nix` for `dependencies`. |
 | `SPINDLE_NAMESPACE_PIPELINES_COMPUTE_ENDPOINT`         | `https://us.compute.namespaceapis.com`         | Namespace compute API.                                                                            |

@@ -138,11 +138,10 @@ func newTestEngine(t *testing.T, cloud *fakeCloud) *Engine {
 	cfg := &config.Config{}
 	cfg.OIDC.Issuer = "https://tokens.spindle.example"
 	cfg.NamespacePipelines = config.NamespacePipelines{
-		Enabled:                true,
-		DefaultImage:           "registry.example/tangled/nixos:base",
-		WorkflowTimeout:        "20m",
-		MaxConcurrentWorkflows: 2,
-		DefaultMachine:         "linux/amd64:2x4",
+		Enabled:         true,
+		DefaultImage:    "registry.example/tangled/nixos:base",
+		WorkflowTimeout: "20m",
+		DefaultMachine:  "linux/amd64:2x4",
 	}
 	e := New(slog.New(slog.NewTextHandler(io.Discard, nil)), cfg)
 	e.cloud = cloud

@@ -188,6 +188,14 @@ type OwnerBilledEngine interface {
 	OwnerBilled()
 }
 
+// for engines whose provider queues runs for the machines it has, like
+// Namespace answering that a workspace is full. the spindle gives their
+// pipelines no job worker to wait in, so one waiting on the provider never
+// holds back another
+type QueuingEngine interface {
+	QueuesItself()
+}
+
 type metricEngineNamer interface {
 	MetricEngineName() string
 }

@@ -81,12 +81,11 @@ var hosts = map[string]host{
 }
 
 type Engine struct {
-	l       *slog.Logger
-	cfg     config.NamespacePipelines
-	issuer  string
-	dev     bool
-	cloud   cloud
-	slotter *engine.SemaphoreSlotter
+	l      *slog.Logger
+	cfg    config.NamespacePipelines
+	issuer string
+	dev    bool
+	cloud  cloud
 	// between tries at a container that isn't up yet
 	readyInterval time.Duration
 	// between tries at a workspace that's full
@@ -129,7 +128,6 @@ func New(l *slog.Logger, cfg *config.Config) *Engine {
 		issuer:           cfg.OIDC.Issuer,
 		dev:              cfg.Server.Dev,
 		cloud:            newAPICloud(cfg.NamespacePipelines.IAMEndpoint, cfg.NamespacePipelines.ComputeEndpoint),
-		slotter:          engine.NewSemaphoreSlotter(cfg.NamespacePipelines.MaxConcurrentWorkflows),
 		readyInterval:    defaultReadyInterval,
 		capacityInterval: defaultCapacityInterval,
 		runs:             map[string]run{},
@@ -139,13 +137,15 @@ func New(l *slog.Logger, cfg *config.Config) *Engine {
 func (e *Engine) MetricEngineName() string      { return "namespace" }
 func (e *Engine) EngineIDTokenAudience() string { return Audience }
 func (e *Engine) OwnerBilled()                  {}
+func (e *Engine) QueuesItself()                 {}
 
 func (e *Engine) QuotaResources(*models.Workflow) quota.Resources {
 	return quota.Resources{quota.ResourceWorkflows: 1}
 }
 
-func (e *Engine) AcquireWorkflowSlot(ctx context.Context, wid models.WorkflowId, wf *models.Workflow, mode engine.AcquireMode) (engine.WorkflowSlot, error) {
-	return e.slotter.AcquireWorkflowSlot(ctx, wid, wf, mode)
+// the workspace's room is the only limit, createWhenThereIsRoom waits for it
+func (e *Engine) AcquireWorkflowSlot(context.Context, models.WorkflowId, *models.Workflow, engine.AcquireMode) (engine.WorkflowSlot, error) {
+	return engine.NoopSlot{}, nil
 }
 
 func (e *Engine) WorkflowTimeout() time.Duration {
