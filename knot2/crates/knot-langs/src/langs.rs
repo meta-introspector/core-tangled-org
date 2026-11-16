@@ -3,7 +3,7 @@ use std::ops::ControlFlow;
 use std::time::Instant;
 
 use gengo_language::{Category, Language};
-use knot_git::{EntryKind, GitError, MAX_TREE_DEPTH, Repo, SizedEntry};
+use knot_reads::{EntryKind, MAX_TREE_DEPTH, Reads, ReadsError, SizedEntry, TreeOid};
 use knot_types::{LanguageBytes, Oid};
 
 use crate::linguist;
@@ -24,28 +24,28 @@ fn category_of(name: &'static str, fallback: Category) -> Category {
 }
 
 pub fn analyze(
-    repo: &Repo,
+    reads: &Reads,
     commit: Oid,
     deadline: Option<Instant>,
-) -> Result<HashMap<LanguageName, LanguageBytes>, GitError> {
+) -> Result<HashMap<LanguageName, LanguageBytes>, ReadsError> {
     let mut sizes: HashMap<LanguageName, LanguageBytes> = HashMap::new();
-    let root = repo.peel_to_tree(commit)?;
-    let _budget = walk(repo, root, "", 0, deadline, &mut sizes)?;
+    let root = reads.peel_to_tree(commit)?;
+    let _budget = scan(reads, root, "", 0, deadline, &mut sizes)?;
     Ok(sizes)
 }
 
-fn walk(
-    repo: &Repo,
-    tree: Oid,
+fn scan(
+    reads: &Reads,
+    tree: TreeOid,
     dir: &str,
     depth: usize,
     deadline: Option<Instant>,
     sizes: &mut HashMap<LanguageName, LanguageBytes>,
-) -> Result<ControlFlow<()>, GitError> {
+) -> Result<ControlFlow<()>, ReadsError> {
     if depth > MAX_TREE_DEPTH || deadline.is_some_and(|deadline| Instant::now() >= deadline) {
         return Ok(ControlFlow::Break(()));
     }
-    let entries = repo.tree_entries(tree)?;
+    let entries = reads.tree_entries(tree)?;
     entries
         .iter()
         .try_fold(ControlFlow::Continue(()), |flow, entry| {
@@ -57,13 +57,16 @@ fn walk(
                 false => format!("{dir}/{}", entry.name),
             };
             match entry.kind {
-                EntryKind::Tree => match linguist::is_vendor_dir(&path) {
-                    true => Ok(ControlFlow::Continue(())),
-                    false => walk(repo, entry.oid, &path, depth + 1, deadline, sizes),
+                EntryKind::Tree => match (linguist::is_vendor_dir(&path), entry.tree()) {
+                    (true, _) => Ok(ControlFlow::Continue(())),
+                    (false, Some(subtree)) => {
+                        scan(reads, subtree, &path, depth + 1, deadline, sizes)
+                    }
+                    (false, None) => Ok(ControlFlow::Continue(())),
                 },
                 EntryKind::Blob | EntryKind::BlobExecutable => {
                     if !linguist::is_skipped_path(&path) {
-                        tally(repo, entry, &path, sizes)?;
+                        tally(reads, entry, &path, sizes)?;
                     }
                     Ok(ControlFlow::Continue(()))
                 }
@@ -73,22 +76,20 @@ fn walk(
 }
 
 fn tally(
-    repo: &Repo,
+    reads: &Reads,
     entry: &SizedEntry,
     path: &str,
     sizes: &mut HashMap<LanguageName, LanguageBytes>,
-) -> Result<(), GitError> {
-    let content = match entry.size <= SIZE_LIMIT {
-        true => {
-            let blob = repo.read_blob(entry.oid)?;
-            blob[..blob.len().min(READ_LIMIT)].to_vec()
-        }
+) -> Result<(), ReadsError> {
+    let blob = match entry.size <= SIZE_LIMIT {
+        true => reads.read_blob(entry.oid)?,
         false => Vec::new(),
     };
-    if looks_binary(&content) {
+    let content = &blob[..blob.len().min(READ_LIMIT)];
+    if looks_binary(content) {
         return Ok(());
     }
-    let Some(language) = Language::pick(path, &content, READ_LIMIT) else {
+    let Some(language) = Language::pick(path, content, READ_LIMIT) else {
         return Ok(());
     };
     let name = LanguageName::new(linguist::group(language.name()));

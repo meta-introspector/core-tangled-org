@@ -7,7 +7,7 @@ use super::reader::Bitmaps;
 use super::revindex::RevIndex;
 use super::{BitPosition, IndexPosition};
 use crate::error::GitError;
-use crate::objects::{MAX_TAG_DEPTH, MAX_TREE_DEPTH, Peeled};
+use crate::objects::{MAX_TREE_DEPTH, Peeled};
 use crate::repo::Repo;
 
 pub(super) struct Resolved {
@@ -41,7 +41,7 @@ impl Reach {
     }
 }
 
-struct Walk<'a> {
+struct Closure<'a> {
     repo: &'a Repo,
     rev: &'a RevIndex,
     maps: &'a Bitmaps<'a>,
@@ -56,7 +56,7 @@ pub(super) fn reach(
     roots: &[Oid],
     seen: Option<&Reach>,
 ) -> Result<Reach, GitError> {
-    let mut walk = Walk {
+    let mut closure = Closure {
         repo,
         rev,
         maps,
@@ -70,42 +70,40 @@ pub(super) fn reach(
     let mut trees = Vec::new();
     roots.iter().try_for_each(|root| {
         let mut tags = Vec::new();
-        let peeled = repo.peel(root.object_id(), &mut tags, MAX_TAG_DEPTH)?;
+        let peeled = repo.peel(root.object_id(), &mut tags)?;
         tags.into_iter()
-            .try_for_each(|tag| walk.mark(tag).map(drop))?;
+            .try_for_each(|tag| closure.mark(tag).map(drop))?;
         match peeled {
-            Peeled::Commit(commit) => commits.push(Oid::from(commit)),
-            Peeled::Direct(direct) => match object_kind(repo, direct)? {
-                gix::object::Kind::Tree => trees.push(direct),
-                _ => {
-                    walk.mark(Oid::from(direct))?;
-                }
-            },
+            Peeled::Commit(commit) => commits.push(commit.oid()),
+            Peeled::Tree(tree) => trees.push(tree.object_id()),
+            Peeled::Blob(blob) => {
+                closure.mark(blob)?;
+            }
         }
         Ok::<_, GitError>(())
     })?;
     while let Some(commit) = commits.pop() {
         let located = rev.locate(commit)?;
-        if walk.marked(located.map(|(_, bit)| bit), commit) {
+        if closure.marked(located.map(|(_, bit)| bit), commit) {
             continue;
         }
         if let Some((position, _)) = located
-            && walk.union_bitmap(position)?
+            && closure.union_bitmap(position)?
         {
             continue;
         }
-        walk.set(located.map(|(_, bit)| bit), commit);
+        closure.set(located.map(|(_, bit)| bit), commit);
         let (tree, parents) = repo.commit_tree_and_parents(commit)?;
         trees.push(tree);
         commits.extend(parents.into_iter().map(Oid::from));
     }
     trees
         .into_iter()
-        .try_for_each(|tree| walk.fill_tree(tree, MAX_TREE_DEPTH))?;
-    Ok(walk.out)
+        .try_for_each(|tree| closure.fill_tree(tree, MAX_TREE_DEPTH))?;
+    Ok(closure.out)
 }
 
-impl Walk<'_> {
+impl Closure<'_> {
     fn marked(&self, bit: Option<BitPosition>, oid: Oid) -> bool {
         self.out.has(bit, oid) || self.seen.is_some_and(|seen| seen.has(bit, oid))
     }
@@ -166,14 +164,4 @@ impl Walk<'_> {
             }
         })
     }
-}
-
-fn object_kind(repo: &Repo, oid: gix::ObjectId) -> Result<gix::object::Kind, GitError> {
-    repo.git()
-        .find_header(oid)
-        .map(|header| header.kind())
-        .map_err(|error| GitError::Corrupt {
-            oid: Oid::from(oid),
-            message: error.to_string(),
-        })
 }

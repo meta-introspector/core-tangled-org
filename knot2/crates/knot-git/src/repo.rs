@@ -13,7 +13,7 @@ use knot_storage::{
 use knot_types::{BranchName, KnotId, ObjectFormat, Oid, OriginUrl, RefName, RepoDid, UnixSeconds};
 
 use crate::error::GitError;
-use crate::objects::{Haves, Walked, Wants};
+use crate::objects::{Accumulator, Haves, Wants};
 
 const REFLOG_COMMITTER_NAME: &str = "knot";
 const REFLOG_COMMITTER_EMAIL: &str = "noreply@knot";
@@ -33,6 +33,7 @@ fn assembled(git: gix::Repository, path: PathBuf) -> Repo {
         git: tuned(git),
         path,
         commit_graph: OnceLock::new(),
+        reads: OnceLock::new(),
     }
 }
 
@@ -291,6 +292,7 @@ pub struct Repo {
     git: gix::Repository,
     path: PathBuf,
     commit_graph: OnceLock<Option<gix::commitgraph::Graph>>,
+    reads: OnceLock<knot_reads::Reads>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -393,6 +395,36 @@ impl Repo {
 
     pub fn objects_dir(&self) -> PathBuf {
         self.git.git_dir().join("objects")
+    }
+
+    pub fn reads(&self) -> &knot_reads::Reads {
+        self.reads.get_or_init(|| {
+            let objects: Arc<dyn knot_storage::ObjectStore> = Arc::new(self.object_store());
+            let shallow = self
+                .git
+                .shallow_commits()
+                .map_err(|error| knot_reads::ReadsError::Decode(format!("shallow file: {error}")))
+                .map(|commits| {
+                    commits
+                        .map(|list| list.iter().copied().map(Oid::from).collect::<Arc<[Oid]>>())
+                        .unwrap_or_else(|| Arc::from(Vec::new()))
+                });
+            knot_reads::Reads::new(objects)
+                .with_graph_loader(self.graph_loader())
+                .with_shallow(shallow)
+        })
+    }
+
+    fn graph_loader(&self) -> Option<knot_reads::GraphLoader> {
+        let enabled = self
+            .git
+            .config_snapshot()
+            .boolean("core.commitGraph")
+            .unwrap_or(true);
+        enabled.then(|| {
+            let info = self.objects_dir().join("info");
+            Arc::new(move || gix_commitgraph::at(&info).ok()) as knot_reads::GraphLoader
+        })
     }
 
     pub fn set_reference(&self, name: &RefName, target: Oid) -> Result<(), GitError> {
@@ -528,7 +560,7 @@ impl Repo {
             !in_graph(record.target)
                 && self
                     .peel_to_commit(record.target)
-                    .is_ok_and(|tip| !in_graph(tip))
+                    .is_ok_and(|tip| !in_graph(tip.oid()))
         }))
     }
 
@@ -793,16 +825,16 @@ impl Repo {
             .unwrap_or_default())
     }
 
-    pub fn rev_walk(&self, wants: Wants, haves: Haves) -> Result<Vec<Oid>, GitError> {
-        let mut walked = Walked::new(PackBudget::unbounded());
-        self.rev_walk_each(wants, haves, &mut walked)
+    pub fn rev_list(&self, wants: Wants, haves: Haves) -> Result<Vec<Oid>, GitError> {
+        let mut accumulator = Accumulator::new(PackBudget::unbounded());
+        self.rev_list_each(wants, haves, &mut accumulator)
     }
 
-    pub(crate) fn rev_walk_each(
+    pub(crate) fn rev_list_each(
         &self,
         wants: Wants<'_>,
         haves: Haves<'_>,
-        walked: &mut Walked,
+        accumulator: &mut Accumulator,
     ) -> Result<Vec<Oid>, GitError> {
         let present: Vec<gix::ObjectId> = haves
             .as_slice()
@@ -811,36 +843,37 @@ impl Repo {
             .filter(|oid| self.contains(*oid))
             .map(Oid::object_id)
             .collect();
-        let mut probe = *walked;
+        let mut probe = *accumulator;
         let collected = self
             .git
             .rev_walk(wants.as_slice().iter().copied().map(Oid::object_id))
             .with_hidden(present.iter().copied())
             .all()
             .ok()
-            .and_then(|walk| {
-                walk.map(|info| {
-                    probe.tick()?;
-                    info.map(|info| Oid::from(info.id))
-                        .map_err(|error| GitError::RevWalk(error.to_string()))
-                })
-                .collect::<Result<Vec<Oid>, _>>()
-                .ok()
+            .and_then(|listing| {
+                listing
+                    .map(|info| {
+                        probe.tick()?;
+                        info.map(|info| Oid::from(info.id))
+                            .map_err(|error| GitError::RevList(error.to_string()))
+                    })
+                    .collect::<Result<Vec<Oid>, _>>()
+                    .ok()
             });
         match collected {
             Some(commits) => {
-                *walked = probe;
+                *accumulator = probe;
                 Ok(commits)
             }
-            None => self.rev_walk_lenient(wants.as_slice(), &present, walked),
+            None => self.rev_list_lenient(wants.as_slice(), &present, accumulator),
         }
     }
 
-    fn rev_walk_lenient(
+    fn rev_list_lenient(
         &self,
         wants: &[Oid],
         hidden_tips: &[gix::ObjectId],
-        walked: &mut Walked,
+        accumulator: &mut Accumulator,
     ) -> Result<Vec<Oid>, GitError> {
         let mut hidden: HashSet<gix::ObjectId> = HashSet::new();
         let mut stack = hidden_tips.to_vec();
@@ -858,7 +891,7 @@ impl Repo {
             if hidden.contains(&oid) || !visited.insert(oid) {
                 continue;
             }
-            walked.tick()?;
+            accumulator.tick()?;
             let (_, parents) = self.commit_tree_and_parents(Oid::from(oid))?;
             commits.push(Oid::from(oid));
             stack.extend(parents);
@@ -970,7 +1003,7 @@ impl Repo {
             .map_err(|error| backend(error.to_string()))?
             .prefixed(directory)
         {
-            Ok(walk) => Ok(walk
+            Ok(listing) => Ok(listing
                 .filter_map(Result::ok)
                 .map(|reference| reference.name().as_bstr().to_string())
                 .find(|leaf| !deletes.contains(leaf.as_str()))),
@@ -1242,6 +1275,8 @@ pub fn rename_updates(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{LogLimit, LogSkip};
+    use knot_storage::{ObjectStore, ObjectType};
 
     const A: &str = "1111111111111111111111111111111111111111";
     const B: &str = "2222222222222222222222222222222222222222";
@@ -1287,6 +1322,102 @@ mod tests {
         let (dir, layout, did) = repo();
         let refs = RepoRefs::shared(layout.create(&did).unwrap());
         (dir, layout, did, refs)
+    }
+
+    fn commit_bytes(tree: Oid, parent: Option<Oid>, when: u32, message: &str) -> Vec<u8> {
+        let signature = |role| format!("{role} nel <nel@oyster.cafe> {when} +0000\n");
+        format!(
+            "tree {}\n{}{}{}\n{message}\n",
+            tree.object_id(),
+            parent
+                .map(|parent| format!("parent {}\n", parent.object_id()))
+                .unwrap_or_default(),
+            signature("author"),
+            signature("committer"),
+        )
+        .into_bytes()
+    }
+
+    #[test]
+    fn bad_shallow_file_makes_knot_scream() {
+        let (_dir, layout, did) = repo();
+        let repo = layout.create(&did).unwrap();
+        let store = repo.object_store();
+        let empty_tree = store.put(ObjectType::Tree, b"").unwrap();
+        let root = store
+            .put(
+                ObjectType::Commit,
+                &commit_bytes(empty_tree, None, 10, "root"),
+            )
+            .unwrap();
+        let second = store
+            .put(
+                ObjectType::Commit,
+                &commit_bytes(empty_tree, Some(root), 20, "second"),
+            )
+            .unwrap();
+        let head = store
+            .put(
+                ObjectType::Commit,
+                &commit_bytes(empty_tree, Some(second), 30, "head"),
+            )
+            .unwrap();
+        repo.update_ref(&create(head_ref(), &head.to_string()))
+            .unwrap();
+        let head_commit = repo.peel_to_commit(head).unwrap();
+        let window = |repo: &Repo| {
+            repo.log_window(head_commit, LogSkip::new(0), LogLimit::new(50))
+                .unwrap()
+                .0
+                .iter()
+                .map(|commit| commit.id.oid())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(window(&repo), vec![head, second, root]);
+
+        let info = repo.objects_dir().join("info");
+        std::fs::create_dir_all(&info).unwrap();
+        gix_commitgraph::write::write_to_info_dir(
+            &repo.git().objects.clone(),
+            &info,
+            None,
+            [head.object_id()],
+            gix_commitgraph::write::Options {
+                object_hash: repo.git().object_hash(),
+                bloom_settings: None,
+                max_new_filters: None,
+                thread_limit: None,
+                split: gix_commitgraph::write::Split::No,
+            },
+            None,
+        )
+        .unwrap()
+        .expect("3-commit chain constructs a graph");
+        assert!(gix_commitgraph::at(&info).is_ok());
+
+        assert_eq!(
+            window(&repo),
+            vec![head, second, root],
+            "repo listed once already, uses graph anyway"
+        );
+        assert_eq!(
+            window(&layout.open(&did).unwrap()),
+            vec![head, second, root],
+            "repo that gets opened after writing should list graph"
+        );
+        assert_eq!(
+            layout.open(&did).unwrap().commit_tree(head_commit).unwrap(),
+            empty_tree.object_id()
+        );
+
+        std::fs::write(repo.path().join("shallow"), b"not an oid\n").unwrap();
+        assert!(matches!(
+            layout
+                .open(&did)
+                .unwrap()
+                .log_window(head_commit, LogSkip::new(0), LogLimit::new(50)),
+            Err(GitError::Decode(message)) if message.starts_with("shallow file:")
+        ));
     }
 
     #[test]

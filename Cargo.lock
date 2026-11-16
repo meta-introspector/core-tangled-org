@@ -5329,11 +5329,13 @@ dependencies = [
  "flate2",
  "gix",
  "gix-archive",
+ "gix-commitgraph",
  "gix-hash",
  "gix-odb",
  "gix-pack",
  "knot-cache",
  "knot-fixtures",
+ "knot-reads",
  "knot-resource",
  "knot-storage",
  "knot-types",
@@ -5395,7 +5397,7 @@ name = "knot-langs"
 version = "1.20.1"
 dependencies = [
  "gengo-language",
- "knot-git",
+ "knot-reads",
  "knot-types",
  "regex",
 ]
@@ -5554,6 +5556,22 @@ dependencies = [
  "serde_json",
  "tempfile",
  "url",
+]
+
+[[package]]
+name = "knot-reads"
+version = "1.20.1"
+dependencies = [
+ "gix-actor",
+ "gix-commitgraph",
+ "gix-diff",
+ "gix-hash",
+ "gix-object",
+ "gix-revision",
+ "gix-traverse",
+ "knot-storage",
+ "knot-types",
+ "thiserror 2.0.18",
 ]
 
 [[package]]
@@ -5845,6 +5863,7 @@ dependencies = [
  "knot-maintenance",
  "knot-messages",
  "knot-pack",
+ "knot-reads",
  "knot-receive",
  "knot-record",
  "knot-resource",

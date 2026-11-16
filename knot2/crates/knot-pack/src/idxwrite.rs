@@ -75,14 +75,14 @@ impl Spool {
         Ok(fanout)
     }
 
-    fn visit_sorted(
+    fn each_sorted(
         &self,
-        mut visit: impl FnMut(&Record) -> Result<(), PackError>,
+        mut emit: impl FnMut(&Record) -> Result<(), PackError>,
     ) -> Result<(), PackError> {
         self.buckets.iter().try_for_each(|cell| {
             let mut records = self.read_bucket(cell)?;
             records.sort_unstable_by_key(|record| record.id);
-            records.iter().try_for_each(&mut visit)
+            records.iter().try_for_each(&mut emit)
         })
     }
 
@@ -138,12 +138,11 @@ pub(crate) fn write_v2_index(
         .cumulative_fanout()?
         .iter()
         .try_for_each(|count| feed(out, &mut hasher, &count.to_be_bytes()))?;
-    records.visit_sorted(|record| Ok(feed(out, &mut hasher, record.id.as_slice())?))?;
-    records
-        .visit_sorted(|record| Ok(feed(out, &mut hasher, &record.crc32.get().to_be_bytes())?))?;
+    records.each_sorted(|record| Ok(feed(out, &mut hasher, record.id.as_slice())?))?;
+    records.each_sorted(|record| Ok(feed(out, &mut hasher, &record.crc32.get().to_be_bytes())?))?;
 
     let mut large_offsets = Vec::<u64>::new();
-    records.visit_sorted(|record| {
+    records.each_sorted(|record| {
         let encoded = if record.offset.get() > LARGE_OFFSET_THRESHOLD {
             let position = large_offsets.len() as u32;
             large_offsets.push(record.offset.get());

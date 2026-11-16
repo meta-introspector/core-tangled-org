@@ -2,8 +2,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{BufRead, Read};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gix::objs::{Find as _, FindHeader as _, Write as _};
@@ -11,14 +11,16 @@ use gix::objs::{Find as _, FindHeader as _, Write as _};
 use knot_storage::{
     ByteSource, Filter, ObjectStore, ObjectType, PackBudget, ReadLimit, StorageError, TreeDepth,
 };
-use knot_types::{AuthorName, Email, Oid, ParseError, RepoPath, UnixSeconds};
+use knot_types::{Oid, RepoPath, UnixSeconds};
+
+pub use knot_reads::{
+    Commit, CommitChangeId, CommitOid, CommitRange, EntryKind, Identity, MAX_TREE_DEPTH, Peeled,
+    StorageObjects, Tree, TreeEntry, TreeOid, map_kind,
+};
+use knot_reads::{object_kind, object_type};
 
 use crate::error::{GitError, SelectionLimit};
 use crate::repo::Repo;
-
-// why? idk. should we let this be deeper
-pub const MAX_TREE_DEPTH: usize = 1024;
-pub(crate) const MAX_TAG_DEPTH: usize = 32;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Wants<'a>(&'a [Oid]);
@@ -59,130 +61,6 @@ impl<'a> ShallowCommits<'a> {
     }
 }
 
-pub(crate) enum Peeled {
-    Commit(gix::ObjectId),
-    Direct(gix::ObjectId),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Identity {
-    pub name: AuthorName,
-    pub email: Email,
-    pub time: UnixSeconds,
-    pub offset_seconds: i32,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Commit {
-    pub id: Oid,
-    pub tree: Oid,
-    pub parents: Vec<Oid>,
-    pub author: Identity,
-    pub committer: Identity,
-    pub message: String,
-    pub pgp_signature: Option<String>,
-    pub merge_tag: Option<String>,
-    pub extra_headers: Vec<(String, Vec<u8>)>,
-}
-
-impl Commit {
-    pub fn change_id(&self) -> Option<CommitChangeId> {
-        self.extra_headers
-            .iter()
-            .find(|(name, _)| name == "change-id")
-            .and_then(|(_, value)| std::str::from_utf8(value).ok())
-            .and_then(|value| CommitChangeId::new(value).ok())
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CommitChangeId(String);
-
-impl CommitChangeId {
-    pub fn new(value: impl Into<String>) -> Result<Self, ParseError> {
-        let value = value.into();
-        let valid =
-            !value.is_empty() && value.len() <= 100 && value.chars().all(|c| c.is_ascii_graphic());
-        match valid {
-            true => Ok(Self(value)),
-            false => Err(ParseError::Invalid {
-                kind: "commit change-id",
-                value,
-            }),
-        }
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl std::fmt::Display for CommitChangeId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.pad(&self.0)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EntryKind {
-    Tree,
-    Blob,
-    BlobExecutable,
-    Link,
-    Commit,
-}
-
-impl EntryKind {
-    pub fn mode_octal(self) -> &'static str {
-        match self {
-            EntryKind::Tree => "0040000",
-            EntryKind::Blob => "0100644",
-            EntryKind::BlobExecutable => "0100755",
-            EntryKind::Link => "0120000",
-            EntryKind::Commit => "0160000",
-        }
-    }
-
-    pub fn is_file(self) -> bool {
-        matches!(self, EntryKind::Blob | EntryKind::BlobExecutable)
-    }
-
-    pub fn from_git_mode(mode: &str) -> Option<EntryKind> {
-        match mode.trim() {
-            "100644" | "100664" => Some(EntryKind::Blob),
-            "100755" => Some(EntryKind::BlobExecutable),
-            "120000" => Some(EntryKind::Link),
-            "160000" => Some(EntryKind::Commit),
-            "040000" | "40000" => Some(EntryKind::Tree),
-            _ => None,
-        }
-    }
-}
-
-impl From<EntryKind> for gix::objs::tree::EntryKind {
-    fn from(kind: EntryKind) -> Self {
-        match kind {
-            EntryKind::Tree => Self::Tree,
-            EntryKind::Blob => Self::Blob,
-            EntryKind::BlobExecutable => Self::BlobExecutable,
-            EntryKind::Link => Self::Link,
-            EntryKind::Commit => Self::Commit,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TreeEntry {
-    pub name: String,
-    pub oid: Oid,
-    pub kind: EntryKind,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Tree {
-    pub entries: Vec<TreeEntry>,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileChange {
     Added {
@@ -210,12 +88,6 @@ pub enum FileChange {
 pub struct Comparison {
     pub commits: Vec<Oid>,
     pub changes: Vec<FileChange>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct CommitRange {
-    pub base: Oid,
-    pub head: Oid,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -259,13 +131,13 @@ pub struct PackSelection {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Walked {
+pub(crate) struct Accumulator {
     budget: PackBudget,
     count: usize,
     deadline: Option<Instant>,
 }
 
-impl Walked {
+impl Accumulator {
     pub(crate) fn new(budget: PackBudget) -> Self {
         Self {
             budget,
@@ -298,14 +170,14 @@ const MAX_LOOSE_HEADER: usize = 64;
 
 const PARALLEL_SELECT_MIN: usize = 4096;
 
-struct SharedWalk<'a> {
+struct SharedAccumulator<'a> {
     counter: &'a AtomicUsize,
     max_objects: usize,
     stall: Option<Duration>,
     deadline: Option<Instant>,
 }
 
-impl<'a> SharedWalk<'a> {
+impl<'a> SharedAccumulator<'a> {
     fn new(counter: &'a AtomicUsize, budget: &PackBudget) -> Self {
         Self {
             counter,
@@ -330,18 +202,6 @@ fn loose_object_path(objects_dir: &Path, oid: Oid) -> PathBuf {
     objects_dir.join(shard).join(rest)
 }
 
-pub(crate) fn identity(signature: gix::actor::SignatureRef<'_>) -> Result<Identity, GitError> {
-    let time = signature
-        .time()
-        .map_err(|error| GitError::Decode(error.to_string()))?;
-    Ok(Identity {
-        name: AuthorName::new(signature.name.to_string()),
-        email: Email::new(signature.email.to_string()),
-        time: UnixSeconds::new(time.seconds),
-        offset_seconds: time.offset,
-    })
-}
-
 pub(crate) fn signature(identity: &Identity) -> gix::actor::Signature {
     let clean = |raw: &str| raw.replace(['<', '>'], "").trim().to_string();
     gix::actor::Signature {
@@ -354,17 +214,12 @@ pub(crate) fn signature(identity: &Identity) -> gix::actor::Signature {
     }
 }
 
-pub(crate) fn map_kind(kind: gix::objs::tree::EntryKind) -> EntryKind {
-    use gix::objs::tree::EntryKind as Source;
-    match kind {
-        Source::Tree => EntryKind::Tree,
-        Source::Blob => EntryKind::Blob,
-        Source::BlobExecutable => EntryKind::BlobExecutable,
-        Source::Link => EntryKind::Link,
-        Source::Commit => EntryKind::Commit,
-    }
+reads_delegates! {
+    find_commit(oid: CommitOid) -> Commit,
+    find_tree(oid: TreeOid) -> Tree,
+    read_blob(oid: Oid) -> Vec<u8>,
+    peeled_target(oid: Oid) -> Option<Oid>,
 }
-
 impl Repo {
     fn load_object(&self, oid: Oid) -> Result<gix::Object<'_>, GitError> {
         #[cfg(feature = "instrument")]
@@ -379,95 +234,13 @@ impl Repo {
         }
     }
 
-    pub fn find_commit(&self, oid: Oid) -> Result<Commit, GitError> {
-        let object = self.load_object(oid)?;
-        let commit = object.try_into_commit().map_err(|_| GitError::ObjectType {
-            oid,
-            expected: "commit",
-        })?;
-        let tree = Oid::from(
-            commit
-                .tree_id()
-                .map_err(|error| GitError::Decode(error.to_string()))?
-                .detach(),
-        );
-        let parents = commit
-            .parent_ids()
-            .map(|id| Oid::from(id.detach()))
-            .collect();
-        let author = identity(
-            commit
-                .author()
-                .map_err(|error| GitError::Decode(error.to_string()))?,
-        )?;
-        let committer = identity(
-            commit
-                .committer()
-                .map_err(|error| GitError::Decode(error.to_string()))?,
-        )?;
-        let message = commit
-            .message_raw()
-            .map_err(|error| GitError::Decode(error.to_string()))?
-            .to_string();
-        let decoded = commit
-            .decode()
-            .map_err(|error| GitError::Decode(error.to_string()))?;
-        let (mut pgp_signature, mut merge_tag) = (None, None);
-        let extra_headers = decoded
-            .extra_headers
-            .iter()
-            .filter_map(|(name, value)| match name.to_string().as_str() {
-                "gpgsig" => {
-                    pgp_signature = Some(value.to_string());
-                    None
-                }
-                "mergetag" => {
-                    merge_tag = Some(value.to_string());
-                    None
-                }
-                other => Some((other.to_string(), value.to_vec())),
-            })
-            .collect();
-        Ok(Commit {
-            id: oid,
-            tree,
-            parents,
-            author,
-            committer,
-            message,
-            pgp_signature,
-            merge_tag,
-            extra_headers,
-        })
-    }
-
-    pub fn find_tree(&self, oid: Oid) -> Result<Tree, GitError> {
-        let object = self.load_object(oid)?;
-        let tree = object.try_into_tree().map_err(|_| GitError::ObjectType {
-            oid,
-            expected: "tree",
-        })?;
-        let decoded = tree
-            .decode()
-            .map_err(|error| GitError::Decode(error.to_string()))?;
-        let entries = decoded
-            .entries
-            .iter()
-            .map(|entry| TreeEntry {
-                name: entry.filename.to_string(),
-                oid: Oid::from(entry.oid.to_owned()),
-                kind: map_kind(entry.mode.kind()),
-            })
-            .collect();
-        Ok(Tree { entries })
-    }
-
     pub fn blob_size(&self, oid: Oid) -> Result<u64, GitError> {
         match self.git().try_find_header(oid.object_id()) {
             Ok(Some(header)) if header.kind() == gix::object::Kind::Blob => Ok(header.size()),
-            Ok(Some(_)) => Err(GitError::ObjectType {
+            Ok(Some(header)) => Err(GitError::ObjectType {
                 oid,
-                expected: "blob",
+                expected: ObjectType::Blob,
+                actual: object_type(header.kind()),
             }),
             Ok(None) => Err(GitError::ObjectNotFound(oid)),
             Err(error) => Err(GitError::Corrupt {
@@ -475,15 +248,6 @@ impl Repo {
                 message: error.to_string(),
             }),
         }
-    }
-
-    pub fn read_blob(&self, oid: Oid) -> Result<Vec<u8>, GitError> {
-        let object = self.load_object(oid)?;
-        let mut blob = object.try_into_blob().map_err(|_| GitError::ObjectType {
-            oid,
-            expected: "blob",
-        })?;
-        Ok(blob.take_data())
     }
 
     fn loose_object_path(&self, oid: Oid) -> PathBuf {
@@ -517,27 +281,16 @@ impl Repo {
         Some((tree, parents))
     }
 
-    pub(crate) fn commit_tree(&self, commit: Oid) -> Result<gix::ObjectId, GitError> {
-        if let Some(node) = self
-            .commit_graph()
-            .and_then(|graph| graph.commit_by_id(commit.object_id()))
-        {
-            return Ok(node.root_tree_id().to_owned());
-        }
-        let object = self.load_object(commit)?;
-        let commit_object = object.try_into_commit().map_err(|_| GitError::ObjectType {
-            oid: commit,
-            expected: "commit",
-        })?;
-        Ok(commit_object
-            .tree_id()
-            .map_err(|error| GitError::Decode(error.to_string()))?
-            .detach())
+    pub(crate) fn commit_tree(&self, commit: CommitOid) -> Result<gix::ObjectId, GitError> {
+        self.reads()
+            .commit_tree(commit)
+            .map(TreeOid::object_id)
+            .map_err(GitError::from)
     }
 
     pub fn diff(&self, range: CommitRange) -> Result<Vec<FileChange>, GitError> {
-        let old_tree_oid = self.commit_tree(range.base)?;
-        let new_tree_oid = self.commit_tree(range.head)?;
+        let old_tree_oid = self.commit_tree(self.peel_to_commit(range.base)?)?;
+        let new_tree_oid = self.commit_tree(self.peel_to_commit(range.head)?)?;
         let old_tree = self
             .load_object(Oid::from(old_tree_oid))?
             .try_into_tree()
@@ -641,49 +394,15 @@ impl Repo {
     }
 
     pub fn compare(&self, range: CommitRange) -> Result<Comparison, GitError> {
-        let commits = self.rev_walk(Wants::new(&[range.head]), Haves::new(&[range.base]))?;
+        let commits = self.rev_list(Wants::new(&[range.head]), Haves::new(&[range.base]))?;
         let changes = self.diff(range)?;
         Ok(Comparison { commits, changes })
     }
 
-    pub(crate) fn peel(
-        &self,
-        oid: gix::ObjectId,
-        tags: &mut Vec<Oid>,
-        depth: usize,
-    ) -> Result<Peeled, GitError> {
-        if depth == 0 {
-            return Err(GitError::DepthExceeded("annotated tag chain"));
-        }
-        let object = self.load_object(Oid::from(oid))?;
-        match object.kind {
-            gix::object::Kind::Commit => Ok(Peeled::Commit(oid)),
-            gix::object::Kind::Tree | gix::object::Kind::Blob => Ok(Peeled::Direct(oid)),
-            gix::object::Kind::Tag => {
-                tags.push(Oid::from(oid));
-                let target = object
-                    .try_into_tag()
-                    .map_err(|error| GitError::Decode(error.to_string()))?
-                    .target_id()
-                    .map_err(|error| GitError::Decode(error.to_string()))?
-                    .detach();
-                self.peel(target, tags, depth - 1)
-            }
-        }
-    }
-
-    pub fn peeled_target(&self, oid: Oid) -> Result<Option<Oid>, GitError> {
-        let object = self.load_object(oid)?;
-        match object.kind {
-            gix::object::Kind::Tag => {
-                let mut tags = Vec::new();
-                let peeled = match self.peel(oid.object_id(), &mut tags, MAX_TAG_DEPTH)? {
-                    Peeled::Commit(id) | Peeled::Direct(id) => Oid::from(id),
-                };
-                Ok(Some(peeled))
-            }
-            _ => Ok(None),
-        }
+    pub(crate) fn peel(&self, oid: gix::ObjectId, tags: &mut Vec<Oid>) -> Result<Peeled, GitError> {
+        self.reads()
+            .peel(Oid::from(oid), tags)
+            .map_err(GitError::from)
     }
 
     pub(crate) fn commit_tree_and_parents(
@@ -694,10 +413,13 @@ impl Repo {
             return Ok(found);
         }
         let object = self.load_object(commit)?;
-        let commit_object = object.try_into_commit().map_err(|_| GitError::ObjectType {
-            oid: commit,
-            expected: "commit",
-        })?;
+        let commit_object = object
+            .try_into_commit()
+            .map_err(|error| GitError::ObjectType {
+                oid: commit,
+                expected: ObjectType::Commit,
+                actual: object_type(error.actual),
+            })?;
         let tree = commit_object
             .tree_id()
             .map_err(|error| GitError::Decode(error.to_string()))?
@@ -724,14 +446,14 @@ impl Repo {
         }
     }
 
-    fn walk_tree(
+    fn scan_tree(
         &self,
         tree: gix::ObjectId,
         seen: &mut HashSet<gix::ObjectId>,
-        visit: &mut dyn FnMut(Oid),
+        emit: &mut dyn FnMut(Oid),
         filter: Filter,
         nesting: usize,
-        walked: &mut Walked,
+        accumulator: &mut Accumulator,
     ) -> Result<(), GitError> {
         if nesting == 0 {
             return Err(GitError::DepthExceeded("tree nesting"));
@@ -742,8 +464,8 @@ impl Repo {
         if !seen.insert(tree) {
             return Ok(());
         }
-        visit(Oid::from(tree));
-        walked.tick()?;
+        emit(Oid::from(tree));
+        accumulator.tick()?;
         let object = self.load_object(Oid::from(tree))?;
         let decoded = object
             .try_into_tree()
@@ -755,14 +477,14 @@ impl Repo {
             let oid = entry.oid.to_owned();
             match entry.mode.kind() {
                 gix::objs::tree::EntryKind::Tree => {
-                    self.walk_tree(oid, seen, visit, filter, nesting - 1, walked)
+                    self.scan_tree(oid, seen, emit, filter, nesting - 1, accumulator)
                 }
                 gix::objs::tree::EntryKind::Commit => Ok(()),
                 _ => {
                     if !seen.contains(&oid) && self.blob_kept(oid, filter)? {
                         seen.insert(oid);
-                        visit(Oid::from(oid));
-                        walked.tick()?;
+                        emit(Oid::from(oid));
+                        accumulator.tick()?;
                     }
                     Ok(())
                 }
@@ -771,15 +493,15 @@ impl Repo {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn walk_tree_depth(
+    fn scan_tree_depth(
         &self,
         tree: gix::ObjectId,
         remaining: TreeDepth,
         seen: &mut HashSet<gix::ObjectId>,
         expanded: &mut HashMap<gix::ObjectId, TreeDepth>,
-        visit: &mut dyn FnMut(Oid),
+        emit: &mut dyn FnMut(Oid),
         nesting: usize,
-        walked: &mut Walked,
+        accumulator: &mut Accumulator,
     ) -> Result<(), GitError> {
         if nesting == 0 {
             return Err(GitError::DepthExceeded("tree nesting"));
@@ -795,8 +517,8 @@ impl Repo {
         }
         expanded.insert(tree, remaining);
         if seen.insert(tree) {
-            visit(Oid::from(tree));
-            walked.tick()?;
+            emit(Oid::from(tree));
+            accumulator.tick()?;
         }
         let object = self.load_object(Oid::from(tree))?;
         let decoded = object
@@ -810,13 +532,13 @@ impl Repo {
             let oid = entry.oid.to_owned();
             match entry.mode.kind() {
                 gix::objs::tree::EntryKind::Tree => {
-                    self.walk_tree_depth(oid, next, seen, expanded, visit, nesting - 1, walked)
+                    self.scan_tree_depth(oid, next, seen, expanded, emit, nesting - 1, accumulator)
                 }
                 gix::objs::tree::EntryKind::Commit => Ok(()),
                 _ => {
                     if !next.is_exhausted() && seen.insert(oid) {
-                        visit(Oid::from(oid));
-                        walked.tick()?;
+                        emit(Oid::from(oid));
+                        accumulator.tick()?;
                     }
                     Ok(())
                 }
@@ -824,30 +546,30 @@ impl Repo {
         })
     }
 
-    fn walk_root_tree(
+    fn scan_root_tree(
         &self,
         tree: gix::ObjectId,
         seen: &mut HashSet<gix::ObjectId>,
         expanded: &mut HashMap<gix::ObjectId, TreeDepth>,
-        visit: &mut dyn FnMut(Oid),
+        emit: &mut dyn FnMut(Oid),
         filter: Filter,
-        walked: &mut Walked,
+        accumulator: &mut Accumulator,
     ) -> Result<(), GitError> {
         match filter {
             Filter::TreeDepth(max) => {
-                self.walk_tree_depth(tree, max, seen, expanded, visit, MAX_TREE_DEPTH, walked)
+                self.scan_tree_depth(tree, max, seen, expanded, emit, MAX_TREE_DEPTH, accumulator)
             }
-            _ => self.walk_tree(tree, seen, visit, filter, MAX_TREE_DEPTH, walked),
+            _ => self.scan_tree(tree, seen, emit, filter, MAX_TREE_DEPTH, accumulator),
         }
     }
 
-    fn walk_tree_shared(
+    fn scan_tree_shared(
         &self,
         tree: gix::ObjectId,
         seen: &scc::HashSet<gix::ObjectId>,
         out: &mut Vec<Oid>,
         nesting: usize,
-        walk: &mut SharedWalk,
+        accumulator: &mut SharedAccumulator,
     ) -> Result<(), GitError> {
         if nesting == 0 {
             return Err(GitError::DepthExceeded("tree nesting"));
@@ -859,7 +581,7 @@ impl Repo {
             return Ok(());
         }
         out.push(Oid::from(tree));
-        walk.tick()?;
+        accumulator.tick()?;
         let object = self.load_object(Oid::from(tree))?;
         let decoded = object
             .try_into_tree()
@@ -871,13 +593,13 @@ impl Repo {
             let oid = entry.oid.to_owned();
             match entry.mode.kind() {
                 gix::objs::tree::EntryKind::Tree => {
-                    self.walk_tree_shared(oid, seen, out, nesting - 1, walk)
+                    self.scan_tree_shared(oid, seen, out, nesting - 1, accumulator)
                 }
                 gix::objs::tree::EntryKind::Commit => Ok(()),
                 _ => {
                     if seen.insert_sync(oid).is_ok() {
                         out.push(Oid::from(oid));
-                        walk.tick()?;
+                        accumulator.tick()?;
                     }
                     Ok(())
                 }
@@ -885,7 +607,7 @@ impl Repo {
         })
     }
 
-    fn walk_send_trees(
+    fn scan_send_trees(
         &self,
         send: &[(Oid, gix::ObjectId, Vec<gix::ObjectId>)],
         seen: HashSet<gix::ObjectId>,
@@ -895,61 +617,87 @@ impl Repo {
         let seen: scc::HashSet<gix::ObjectId> = seen.into_iter().collect();
         let counter = AtomicUsize::new(out.len());
         let path = self.path().to_owned();
-        let walk =
+        let scan_batch =
             |batch: &[(Oid, gix::ObjectId, Vec<gix::ObjectId>)]| -> Result<Vec<Oid>, GitError> {
                 let local = Repo::open(&path)?;
-                let mut walk = SharedWalk::new(&counter, &budget);
+                let mut accumulator = SharedAccumulator::new(&counter, &budget);
                 batch.iter().try_fold(
                     Vec::new(),
                     |mut acc, (commit, tree, _)| -> Result<Vec<Oid>, GitError> {
                         if seen.insert_sync(commit.object_id()).is_ok() {
                             acc.push(*commit);
                         }
-                        local.walk_tree_shared(
+                        local.scan_tree_shared(
                             *tree,
                             &seen,
                             &mut acc,
                             MAX_TREE_DEPTH,
-                            &mut walk,
+                            &mut accumulator,
                         )?;
                         Ok(acc)
                     },
                 )
             };
-        out.extend(knot_resource::map_chunks(send, walk)?);
+        out.extend(knot_resource::map_chunks(send, scan_batch)?);
         Ok(out)
     }
+    fn collect_tree(
+        &self,
+        tree: Oid,
+        seen: &mut HashSet<gix::ObjectId>,
+        expanded: &mut HashMap<gix::ObjectId, TreeDepth>,
+        emit: &mut dyn FnMut(Oid),
+        filter: Filter,
+        accumulator: &mut Accumulator,
+    ) -> Result<(), GitError> {
+        match filter {
+            Filter::TreeDepth(max) => self.scan_tree_depth(
+                tree.object_id(),
+                max.deeper(),
+                seen,
+                expanded,
+                emit,
+                MAX_TREE_DEPTH,
+                accumulator,
+            ),
+            _ => self.scan_tree(
+                tree.object_id(),
+                seen,
+                emit,
+                filter,
+                MAX_TREE_DEPTH,
+                accumulator,
+            ),
+        }
+    }
+    fn collect_blob(
+        &self,
+        blob: Oid,
+        seen: &mut HashSet<gix::ObjectId>,
+        emit: &mut dyn FnMut(Oid),
+        accumulator: &mut Accumulator,
+    ) -> Result<(), GitError> {
+        if seen.insert(blob.object_id()) {
+            emit(blob);
+            accumulator.tick()?;
+        }
+        Ok(())
+    }
 
-    fn collect_direct(
+    fn collect_object(
         &self,
         oid: Oid,
         seen: &mut HashSet<gix::ObjectId>,
         expanded: &mut HashMap<gix::ObjectId, TreeDepth>,
-        visit: &mut dyn FnMut(Oid),
+        emit: &mut dyn FnMut(Oid),
         filter: Filter,
-        walked: &mut Walked,
+        accumulator: &mut Accumulator,
     ) -> Result<(), GitError> {
-        let object = self.load_object(oid)?;
-        match (object.kind, filter) {
-            (gix::object::Kind::Tree, Filter::TreeDepth(max)) => self.walk_tree_depth(
-                oid.object_id(),
-                max.deeper(),
-                seen,
-                expanded,
-                visit,
-                MAX_TREE_DEPTH,
-                walked,
-            ),
-            (gix::object::Kind::Tree, _) => {
-                self.walk_tree(oid.object_id(), seen, visit, filter, MAX_TREE_DEPTH, walked)
+        match self.load_object(oid)?.kind {
+            gix::object::Kind::Tree => {
+                self.collect_tree(oid, seen, expanded, emit, filter, accumulator)
             }
-            _ => {
-                if seen.insert(oid.object_id()) {
-                    visit(oid);
-                    walked.tick()?;
-                }
-                Ok(())
-            }
+            _ => self.collect_blob(oid, seen, emit, accumulator),
         }
     }
 
@@ -961,11 +709,14 @@ impl Repo {
             return Ok(UnixSeconds::new(node.committer_timestamp() as i64));
         }
         let object = self.load_object(Oid::from(commit))?;
-        let commit = object.try_into_commit().map_err(|_| GitError::ObjectType {
-            oid: Oid::from(commit),
-            expected: "commit",
-        })?;
-        let time = commit
+        let commit_object = object
+            .try_into_commit()
+            .map_err(|error| GitError::ObjectType {
+                oid: Oid::from(commit),
+                expected: ObjectType::Commit,
+                actual: object_type(error.actual),
+            })?;
+        let time = commit_object
             .committer()
             .map_err(|error| GitError::Decode(error.to_string()))?
             .time()
@@ -973,7 +724,7 @@ impl Repo {
         Ok(UnixSeconds::new(time.seconds))
     }
 
-    pub fn shallow_walk(
+    pub fn shallow_scan(
         &self,
         wants: Wants<'_>,
         deepen: &Deepen,
@@ -982,19 +733,19 @@ impl Repo {
         let want_commits: Vec<gix::ObjectId> = wants
             .as_slice()
             .iter()
-            .map(|want| self.peel(want.object_id(), &mut Vec::new(), MAX_TAG_DEPTH))
+            .map(|want| self.peel(want.object_id(), &mut Vec::new()))
             .collect::<Result<Vec<_>, _>>()?
             .into_iter()
             .filter_map(|peeled| match peeled {
-                Peeled::Commit(commit) => Some(commit),
-                Peeled::Direct(_) => None,
+                Peeled::Commit(commit) => Some(commit.object_id()),
+                Peeled::Tree(_) | Peeled::Blob(_) => None,
             })
             .collect();
 
         let excluded: HashSet<gix::ObjectId> = if deepen.not.is_empty() {
             HashSet::new()
         } else {
-            self.rev_walk(Wants::new(&deepen.not), Haves::new(&[]))?
+            self.rev_list(Wants::new(&deepen.not), Haves::new(&[]))?
                 .into_iter()
                 .map(Oid::object_id)
                 .collect()
@@ -1086,7 +837,7 @@ impl Repo {
         let wants = wants.as_slice();
         let commits = commits.as_slice();
         let haves = haves.as_slice();
-        let mut walked = Walked::new(budget);
+        let mut accumulator = Accumulator::new(budget);
         let mut seen: HashSet<gix::ObjectId> = HashSet::new();
         let mut expanded: HashMap<gix::ObjectId, TreeDepth> = HashMap::new();
         let mut have_commits: Vec<gix::ObjectId> = Vec::new();
@@ -1094,27 +845,30 @@ impl Repo {
             .iter()
             .filter(|have| self.contains(**have))
             .try_for_each(|have| -> Result<(), GitError> {
-                match self.peel(have.object_id(), &mut Vec::new(), MAX_TAG_DEPTH)? {
+                match self.peel(have.object_id(), &mut Vec::new())? {
                     Peeled::Commit(commit) => {
-                        have_commits.push(commit);
-                        let tree = self.commit_tree(Oid::from(commit))?;
-                        self.walk_tree(
+                        have_commits.push(commit.object_id());
+                        let tree = self.commit_tree(commit)?;
+                        self.scan_tree(
                             tree,
                             &mut seen,
                             &mut |_| {},
                             Filter::None,
                             MAX_TREE_DEPTH,
-                            &mut walked,
+                            &mut accumulator,
                         )
                     }
-                    Peeled::Direct(direct) => self.collect_direct(
-                        Oid::from(direct),
+                    Peeled::Tree(tree) => self.collect_tree(
+                        tree.oid(),
                         &mut seen,
                         &mut expanded,
                         &mut |_| {},
                         Filter::None,
-                        &mut walked,
+                        &mut accumulator,
                     ),
+                    Peeled::Blob(blob) => {
+                        self.collect_blob(blob, &mut seen, &mut |_| {}, &mut accumulator)
+                    }
                 }
             })?;
         let client_has: HashSet<Oid> = seen
@@ -1126,8 +880,7 @@ impl Repo {
 
         let mut want_tags = Vec::new();
         wants.iter().try_for_each(|want| -> Result<(), GitError> {
-            self.peel(want.object_id(), &mut want_tags, MAX_TAG_DEPTH)
-                .map(|_| ())
+            self.peel(want.object_id(), &mut want_tags).map(|_| ())
         })?;
 
         let mut out: Vec<Oid> = Vec::new();
@@ -1136,7 +889,7 @@ impl Repo {
             .try_for_each(|tag| -> Result<(), GitError> {
                 if seen.insert(tag.object_id()) {
                     out.push(*tag);
-                    walked.tick()?;
+                    accumulator.tick()?;
                 }
                 Ok(())
             })?;
@@ -1145,16 +898,16 @@ impl Repo {
             .try_for_each(|commit| -> Result<(), GitError> {
                 if seen.insert(commit.object_id()) {
                     out.push(*commit);
-                    walked.tick()?;
+                    accumulator.tick()?;
                 }
-                let tree = self.commit_tree(*commit)?;
-                self.walk_root_tree(
+                let (tree, _) = self.commit_tree_and_parents(*commit)?;
+                self.scan_root_tree(
                     tree,
                     &mut seen,
                     &mut expanded,
                     &mut |oid| out.push(oid),
                     filter,
-                    &mut walked,
+                    &mut accumulator,
                 )
             })?;
         Ok(PackSelection {
@@ -1169,19 +922,20 @@ impl Repo {
     }
 
     pub fn clone_roots(&self, wants: &[Oid], budget: PackBudget) -> Result<Vec<Oid>, GitError> {
-        let mut walked = Walked::new(budget);
+        let mut accumulator = Accumulator::new(budget);
         let mut want_tags = Vec::new();
         let mut want_commits = Vec::new();
         let mut want_direct = Vec::new();
         wants.iter().try_for_each(|want| -> Result<(), GitError> {
-            match self.peel(want.object_id(), &mut want_tags, MAX_TAG_DEPTH)? {
-                Peeled::Commit(commit) => want_commits.push(Oid::from(commit)),
-                Peeled::Direct(direct) => want_direct.push(Oid::from(direct)),
+            match self.peel(want.object_id(), &mut want_tags)? {
+                Peeled::Commit(commit) => want_commits.push(commit.oid()),
+                Peeled::Tree(tree) => want_direct.push(tree.oid()),
+                Peeled::Blob(blob) => want_direct.push(blob),
             }
             Ok(())
         })?;
         let commits =
-            self.rev_walk_each(Wants::new(&want_commits), Haves::new(&[]), &mut walked)?;
+            self.rev_list_each(Wants::new(&want_commits), Haves::new(&[]), &mut accumulator)?;
         Ok(want_tags
             .into_iter()
             .chain(commits)
@@ -1194,14 +948,14 @@ impl Repo {
         tips: &[Oid],
         budget: PackBudget,
     ) -> Result<HashSet<Oid>, GitError> {
-        let mut walked = Walked::new(budget);
+        let mut accumulator = Accumulator::new(budget);
         let commits: Vec<Oid> = self
             .peel_to_commits(tips.iter().copied())?
             .into_iter()
             .map(Oid::from)
             .collect();
         Ok(self
-            .rev_walk_each(Wants::new(&commits), Haves::new(&[]), &mut walked)?
+            .rev_list_each(Wants::new(&commits), Haves::new(&[]), &mut accumulator)?
             .into_iter()
             .collect())
     }
@@ -1210,10 +964,10 @@ impl Repo {
         &self,
         oids: impl Iterator<Item = Oid>,
     ) -> Result<Vec<gix::ObjectId>, GitError> {
-        oids.map(|oid| self.peel(oid.object_id(), &mut Vec::new(), MAX_TAG_DEPTH))
+        oids.map(|oid| self.peel(oid.object_id(), &mut Vec::new()))
             .filter_map(|peeled| match peeled {
-                Ok(Peeled::Commit(commit)) => Some(Ok(commit)),
-                Ok(Peeled::Direct(_)) => None,
+                Ok(Peeled::Commit(commit)) => Some(Ok(commit.object_id())),
+                Ok(Peeled::Tree(_)) | Ok(Peeled::Blob(_)) => None,
                 Err(error) => Some(Err(error)),
             })
             .collect()
@@ -1293,15 +1047,16 @@ impl Repo {
     ) -> Result<PackSelection, GitError> {
         let wants = wants.as_slice();
         let haves = haves.as_slice();
-        let mut walked = Walked::new(budget);
+        let mut accumulator = Accumulator::new(budget);
         let mut expanded: HashMap<gix::ObjectId, TreeDepth> = HashMap::new();
         let mut want_tags = Vec::new();
         let mut want_commits = Vec::new();
         let mut want_direct = Vec::new();
         wants.iter().try_for_each(|want| -> Result<(), GitError> {
-            match self.peel(want.object_id(), &mut want_tags, MAX_TAG_DEPTH)? {
-                Peeled::Commit(commit) => want_commits.push(Oid::from(commit)),
-                Peeled::Direct(direct) => want_direct.push(Oid::from(direct)),
+            match self.peel(want.object_id(), &mut want_tags)? {
+                Peeled::Commit(commit) => want_commits.push(commit.oid()),
+                Peeled::Tree(tree) => want_direct.push(tree.oid()),
+                Peeled::Blob(blob) => want_direct.push(blob),
             }
             Ok(())
         })?;
@@ -1313,9 +1068,10 @@ impl Repo {
             .iter()
             .filter(|have| self.contains(**have))
             .try_for_each(|have| -> Result<(), GitError> {
-                match self.peel(have.object_id(), &mut have_tags, MAX_TAG_DEPTH)? {
-                    Peeled::Commit(commit) => have_commits.push(Oid::from(commit)),
-                    Peeled::Direct(direct) => have_direct.push(Oid::from(direct)),
+                match self.peel(have.object_id(), &mut have_tags)? {
+                    Peeled::Commit(commit) => have_commits.push(commit.oid()),
+                    Peeled::Tree(tree) => have_direct.push(tree.oid()),
+                    Peeled::Blob(blob) => have_direct.push(blob),
                 }
                 Ok(())
             })?;
@@ -1331,10 +1087,10 @@ impl Repo {
                 Ok((commit, tree, parents))
             };
         let send: Vec<(Oid, gix::ObjectId, Vec<gix::ObjectId>)> = if client_shallow.is_empty() {
-            self.rev_walk_each(
+            self.rev_list_each(
                 Wants::new(&want_commits),
                 Haves::new(&have_commits),
-                &mut walked,
+                &mut accumulator,
             )?
             .into_iter()
             .map(with_grafted_parents)
@@ -1345,7 +1101,7 @@ impl Repo {
                 &have_commits,
                 client_shallow,
                 &grafts,
-                &mut walked,
+                &mut accumulator,
             )?
         };
         let send_set: HashSet<gix::ObjectId> = send
@@ -1367,24 +1123,24 @@ impl Repo {
         boundary_commits
             .iter()
             .try_for_each(|commit| -> Result<(), GitError> {
-                let tree = self.commit_tree(Oid::from(*commit))?;
-                self.walk_tree(
+                let (tree, _) = self.commit_tree_and_parents(Oid::from(*commit))?;
+                self.scan_tree(
                     tree,
                     &mut uninteresting,
                     &mut |_| {},
                     Filter::None,
                     MAX_TREE_DEPTH,
-                    &mut walked,
+                    &mut accumulator,
                 )
             })?;
         have_direct.iter().try_for_each(|direct| {
-            self.collect_direct(
+            self.collect_object(
                 *direct,
                 &mut uninteresting,
                 &mut expanded,
                 &mut |_| {},
                 Filter::None,
-                &mut walked,
+                &mut accumulator,
             )
         })?;
         let client_has: HashSet<Oid> = uninteresting
@@ -1401,7 +1157,7 @@ impl Repo {
             .try_for_each(|tag| -> Result<(), GitError> {
                 if seen.insert(tag.object_id()) {
                     out.push(*tag);
-                    walked.tick()?;
+                    accumulator.tick()?;
                 }
                 Ok(())
             })?;
@@ -1409,30 +1165,30 @@ impl Repo {
             && want_direct.is_empty()
             && send.len() >= PARALLEL_SELECT_MIN
         {
-            out = self.walk_send_trees(&send, seen, out, walked.budget)?;
+            out = self.scan_send_trees(&send, seen, out, accumulator.budget)?;
         } else {
             send.iter()
                 .try_for_each(|(commit, tree, _)| -> Result<(), GitError> {
                     if seen.insert(commit.object_id()) {
                         out.push(*commit);
                     }
-                    self.walk_root_tree(
+                    self.scan_root_tree(
                         *tree,
                         &mut seen,
                         &mut expanded,
                         &mut |oid| out.push(oid),
                         filter,
-                        &mut walked,
+                        &mut accumulator,
                     )
                 })?;
             want_direct.iter().try_for_each(|direct| {
-                self.collect_direct(
+                self.collect_object(
                     *direct,
                     &mut seen,
                     &mut expanded,
                     &mut |oid| out.push(oid),
                     filter,
-                    &mut walked,
+                    &mut accumulator,
                 )
             })?;
         }
@@ -1448,7 +1204,7 @@ impl Repo {
         have_commits: &[Oid],
         client_shallow: &[Oid],
         grafts: &HashSet<gix::ObjectId>,
-        walked: &mut Walked,
+        accumulator: &mut Accumulator,
     ) -> Result<Vec<(Oid, gix::ObjectId, Vec<gix::ObjectId>)>, GitError> {
         let shields: HashSet<gix::ObjectId> =
             client_shallow.iter().map(|oid| oid.object_id()).collect();
@@ -1458,7 +1214,7 @@ impl Repo {
             if !uninteresting.insert(commit.object_id()) {
                 continue;
             }
-            walked.tick()?;
+            accumulator.tick()?;
             if shields.contains(&commit.object_id()) || grafts.contains(&commit.object_id()) {
                 continue;
             }
@@ -1473,7 +1229,7 @@ impl Repo {
             if uninteresting.contains(&commit.object_id()) || !seen.insert(commit.object_id()) {
                 continue;
             }
-            walked.tick()?;
+            accumulator.tick()?;
             let (tree, parents) = self.commit_tree_and_parents(commit)?;
             let parents = match grafts.contains(&commit.object_id()) {
                 true => Vec::new(),
@@ -1537,24 +1293,6 @@ impl RepoObjects {
             return Err(corrupt("loose obj header isn't normal".to_string()));
         }
         Ok(Some(stream))
-    }
-}
-
-fn object_kind(kind: ObjectType) -> gix::object::Kind {
-    match kind {
-        ObjectType::Blob => gix::object::Kind::Blob,
-        ObjectType::Tree => gix::object::Kind::Tree,
-        ObjectType::Commit => gix::object::Kind::Commit,
-        ObjectType::Tag => gix::object::Kind::Tag,
-    }
-}
-
-fn object_type(kind: gix::object::Kind) -> ObjectType {
-    match kind {
-        gix::object::Kind::Blob => ObjectType::Blob,
-        gix::object::Kind::Tree => ObjectType::Tree,
-        gix::object::Kind::Commit => ObjectType::Commit,
-        gix::object::Kind::Tag => ObjectType::Tag,
     }
 }
 
@@ -1631,56 +1369,10 @@ impl ObjectStore for RepoObjects {
     }
 }
 
-pub struct StorageObjects {
-    objects: Arc<dyn ObjectStore>,
-}
-impl StorageObjects {
-    pub fn new(objects: Arc<dyn ObjectStore>) -> Self {
-        Self { objects }
-    }
-}
-
-impl gix::objs::FindHeader for StorageObjects {
-    fn try_header(
-        &self,
-        id: &gix::hash::oid,
-    ) -> Result<Option<gix::objs::Header>, gix::objs::find::Error> {
-        self.objects
-            .header(&Oid::from(id.to_owned()))
-            .map(|found| {
-                found.map(|(kind, size)| gix::objs::Header {
-                    kind: object_kind(kind),
-                    size,
-                })
-            })
-            .map_err(|error| Box::new(error) as gix::objs::find::Error)
-    }
-}
-
-impl gix::objs::Find for StorageObjects {
-    fn try_find<'a>(
-        &self,
-        id: &gix::hash::oid,
-        buffer: &'a mut Vec<u8>,
-    ) -> Result<Option<gix::objs::Data<'a>>, gix::objs::find::Error> {
-        match self
-            .objects
-            .find_into(&Oid::from(id.to_owned()), buffer)
-            .map_err(|error| Box::new(error) as gix::objs::find::Error)?
-        {
-            Some(kind) => Ok(Some(gix::objs::Data {
-                kind: object_kind(kind),
-                data: &buffer[..],
-                object_hash: id.kind(),
-            })),
-            None => Ok(None),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
+    use std::sync::Arc;
 
     use knot_types::RepoDid;
 

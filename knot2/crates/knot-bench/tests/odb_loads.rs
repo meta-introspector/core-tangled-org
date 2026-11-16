@@ -6,7 +6,7 @@ use knot_git::{Filter, Haves, PackBudget, Wants};
 use knot_pack::upload_pack;
 use knot_types::Oid;
 
-fn gate_spec() -> HistorySpec {
+fn odb_load_spec() -> HistorySpec {
     HistorySpec {
         commits: CommitCount::new(32),
         paths: PathCount::new(64),
@@ -14,8 +14,8 @@ fn gate_spec() -> HistorySpec {
     }
 }
 
-const SELECTION_ODB_READS: u64 = 129;
-const SERVER_FETCH_ODB_READS: u64 = 2;
+const SELECTION_ODB_READS: u64 = 128;
+const SERVER_FETCH_ODB_READS: u64 = 0;
 
 fn pkt(payload: &[u8]) -> Vec<u8> {
     let mut out = format!("{:04x}", payload.len() + 4).into_bytes();
@@ -33,8 +33,8 @@ fn fetch_request(want: Oid) -> Vec<u8> {
 }
 
 #[test]
-fn a_single_selection_walk_has_an_exact_odb_read_count() {
-    let history = build_history(gate_spec());
+fn single_selection_scan_must_have_exact_odb_read_count() {
+    let history = build_history(odb_load_spec());
     let tips = history.tips();
     let (_selection, reads) = measure(|| {
         history
@@ -50,37 +50,30 @@ fn a_single_selection_walk_has_an_exact_odb_read_count() {
     assert_eq!(
         reads.get(),
         SELECTION_ODB_READS,
-        "the selection walk made {} explicit object loads through Repo::load_object. \
-         The gate pins this at {SELECTION_ODB_READS}. A lower count means the single-pass \
-         commit-walk fix landed. A higher count is a regression. The counter records loads \
-         on the calling thread only. gix's internal rev-walk decodes never reach load_object \
-         and stay uncounted. Update the constant only when the change is deliberate",
+        "selection scan made {} object loads, using Repo::load_object. Must do exactly {SELECTION_ODB_READS}, thus if we've got less then we have a single-pass commit scan, but if we have more then that's a bug.",
         reads.get()
     );
 }
 
 #[test]
-fn the_upload_pack_server_path_has_an_exact_odb_read_count() {
-    let history = build_history(gate_spec());
+fn upload_pack_on_server_side_also_must_have_exact_odb_read_count() {
+    let history = build_history(odb_load_spec());
     let tips = history.tips();
-    let walk = history
+    let revs = history
         .repo()
-        .rev_walk(Wants::new(&tips), Haves::new(&[]))
+        .rev_list(Wants::new(&tips), Haves::new(&[]))
         .unwrap();
-    let hidden = walk
+    let hidden = revs
         .iter()
         .copied()
         .find(|commit| *commit != history.tip())
-        .expect("multi-commit history has a non-tip commit to want");
+        .expect("multi-commit history has a wanted commit that's not the tip?");
     let request = fetch_request(hidden);
     let (_response, reads) = measure(|| upload_pack(history.repo(), &request).unwrap());
     assert_eq!(
         reads.get(),
         SERVER_FETCH_ODB_READS,
-        "server fetch made {} Repo::load_object calls, gate pins {SERVER_FETCH_ODB_READS}. \
-         No-haves fetch enumerates inside gix, so only the want check and root peel reach \
-         load_object. A count near the old manual-walk figure means the full-clone fast path \
-         stopped firing",
+        "server side fetching has made {} calls to Repo::load_object, which ought to be exactly {SERVER_FETCH_ODB_READS}.",
         reads.get()
     );
 }

@@ -2946,24 +2946,24 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
     Ok(Json(written).into_response())
 }
 
-fn require_commit<H: HttpTransport, C: Clock>(
-    ledger: &Ledger<'_, H, C>,
+fn require_commit(
+    git: &knot_git::Repo,
     oid: Oid,
     what: &str,
-) -> Result<(), XrpcError> {
-    ledger.git.find_commit(oid).map(|_| ()).map_err(|_| {
+) -> Result<knot_git::CommitOid, XrpcError> {
+    git.peel_to_commit(oid).map_err(|_| {
         XrpcError::invalid_request(format!(
             "the patch's {what} {oid} isn't a commit in this repository"
         ))
     })
 }
 
-fn require_ancestor<H: HttpTransport, C: Clock>(
-    ledger: &Ledger<'_, H, C>,
-    base: Oid,
-    head: Oid,
+fn require_ancestor(
+    git: &knot_git::Repo,
+    base: knot_git::CommitOid,
+    head: knot_git::CommitOid,
 ) -> Result<(), XrpcError> {
-    if ledger.git.merge_base(base, head).map_err(XrpcError::from)? != Some(base) {
+    if git.merge_base(base, head).map_err(XrpcError::from)? != Some(base) {
         return Err(XrpcError::invalid_request(format!(
             "a patch is the range {}..{}, and its base isn't an ancestor of its head",
             base, head,
@@ -2973,18 +2973,19 @@ fn require_ancestor<H: HttpTransport, C: Clock>(
 }
 
 // the branch may have moved past the head since, but the head has to be on it
-fn require_on_branch<H: HttpTransport, C: Clock>(
-    ledger: &Ledger<'_, H, C>,
+fn require_on_branch(
+    git: &knot_git::Repo,
     branch: &BranchName,
     head: Oid,
 ) -> Result<(), XrpcError> {
-    let tip = ledger.git.find_ref(&branch.head_ref())?.ok_or_else(|| {
+    let tip = git.find_ref(&branch.head_ref())?.ok_or_else(|| {
         XrpcError::invalid_request(format!(
             "the patch's source branch {branch} isn't a branch of this repository"
         ))
     })?;
-    require_commit(ledger, head, "head")?;
-    if ledger.git.merge_base(head, tip).map_err(XrpcError::from)? != Some(head) {
+    let head = require_commit(git, head, "head")?;
+    let tip = git.peel_to_commit(tip).map_err(XrpcError::from)?;
+    if git.merge_base(head, tip).map_err(XrpcError::from)? != Some(head) {
         return Err(XrpcError::invalid_request(format!(
             "the patch's head {head} isn't on its source branch {branch}"
         )));
@@ -3094,9 +3095,9 @@ async fn open_patch<H: HttpTransport, C: Clock>(
             },
             Err(missing) if missing.status() == http::StatusCode::NOT_FOUND => {
                 patch_ticket(ledger, &ticket_address)?;
-                require_commit(ledger, parsed.range.base, "base")?;
-                require_commit(ledger, parsed.range.head, "head")?;
-                require_ancestor(ledger, parsed.range.base, parsed.range.head)?;
+                let base = require_commit(ledger.git, parsed.range.base, "base")?;
+                let head = require_commit(ledger.git, parsed.range.head, "head")?;
+                require_ancestor(ledger.git, base, head)?;
                 pinned(ledger, &address, parsed.range);
                 Ok(None)
             }
@@ -3150,12 +3151,12 @@ pub(crate) async fn submit_patch<H: HttpTransport, C: Clock>(
     let source_branch = patch.source_branch.clone();
     let should_fetch = in_ledger(&state, session.clone(), move |ledger, _| {
         patch_ticket(ledger, &ticket_address)?;
-        require_commit(ledger, range.base, "base")?;
+        require_commit(ledger.git, range.base, "base")?;
         if !same_repo {
             return Ok(!ledger.git.contains(range.head));
         }
         if let Some(branch) = &source_branch {
-            require_on_branch(ledger, branch, range.head)?;
+            require_on_branch(ledger.git, branch, range.head)?;
         }
         Ok(false)
     })

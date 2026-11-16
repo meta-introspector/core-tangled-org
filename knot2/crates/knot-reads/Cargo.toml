@@ -1,0 +1,18 @@
+[package]
+name = "knot-reads"
+version = "1.20.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+knot-types = { workspace = true }
+knot-storage = { workspace = true }
+gix-hash = { workspace = true }
+gix-actor = { workspace = true }
+gix-object = { workspace = true }
+gix-traverse = { workspace = true }
+gix-revision = { workspace = true }
+gix-commitgraph = { workspace = true }
+gix-diff = { workspace = true }
+thiserror = { workspace = true }

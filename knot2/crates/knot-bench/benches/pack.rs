@@ -151,7 +151,7 @@ fn fetch(bencher: Bencher, commits: u32) {
     let tips = history.tips();
     let walk = history
         .repo()
-        .rev_walk(Wants::new(&tips), Haves::new(&[]))
+        .rev_list(Wants::new(&tips), Haves::new(&[]))
         .unwrap();
     let haves = HaveOids::new(vec![walk[walk.len() / 2]]);
     let wants = WantOids::new(tips);
@@ -176,7 +176,7 @@ fn push(bencher: Bencher, commits: u32) {
     .unwrap();
     let walk = history
         .repo()
-        .rev_walk(Wants::new(&tips), Haves::new(&[]))
+        .rev_list(Wants::new(&tips), Haves::new(&[]))
         .unwrap();
     let stride = walk.len().max(1) / 8 + 1;
     let branch_tips: Vec<Oid> = walk.iter().step_by(stride).copied().collect();

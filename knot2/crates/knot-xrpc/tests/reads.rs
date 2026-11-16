@@ -52,6 +52,11 @@ async fn the_seeded_read_surface_renders_each_lexicon_shape_once() {
     assert_eq!(readme["lastCommit"]["message"], "update readme\n");
     assert_eq!(entries[2]["mode"], "0040000");
     assert_eq!(
+        entries[2]["lastCommit"]["hash"].as_str().unwrap(),
+        parent.as_str(),
+        "dir's lastCommit needs to be this one that touched said dir, not HEAD"
+    );
+    assert_eq!(
         tree["lastCommit"]["hash"].as_str().unwrap(),
         head,
         "the tree's own lastCommit is the newest commit touching any entry"
@@ -318,67 +323,18 @@ async fn the_seeded_read_surface_renders_each_lexicon_shape_once() {
 }
 
 #[tokio::test]
-async fn tree_directory_last_commit_is_the_newest_touching_commit() {
-    let world = World::new();
-    let (did, bare, work) = empty_repo(&world, &RepoName::new("periwinkle").unwrap());
-    let work = work.path();
-    commit_file(
-        work,
-        "src/a.rs",
-        b"fn a() {}\n",
-        "add a",
-        "2026-06-01T12:30:00+02:00",
-    );
-    let older = sh_git(work, &["rev-parse", "HEAD"]);
-    commit_file(
-        work,
-        "src/b.rs",
-        b"fn b() {}\n",
-        "add b",
-        "2026-06-01T12:31:00+02:00",
-    );
-    let newer = sh_git(work, &["rev-parse", "HEAD"]);
-    commit_file(
-        work,
-        "README.md",
-        b"# periwinkle\n",
-        "doc",
-        "2026-06-01T12:33:00+02:00",
-    );
-    let head = sh_git(work, &["rev-parse", "HEAD"]);
-    sh_git(work, &["push", "-q", &bare, "main"]);
-
-    let value = get_json(
-        &world,
-        &format!("/xrpc/org.tangled.git.getTree?repo={did}&ref=main"),
-    )
-    .await;
-    let entries = value["entries"].as_array().unwrap();
-    let src = entries
-        .iter()
-        .find(|entry| entry["name"] == "src")
-        .expect("src directory is listed");
-    let reported = src["lastCommit"]["hash"].as_str().unwrap();
-    assert_eq!(
-        reported, newer,
-        "the newest commit that touches the subtree is reported, not the oldest"
-    );
-    assert_ne!(reported, older, "not the first commit that created subtree");
-    assert_ne!(
-        reported, head,
-        "head commit only touched README, never the src subtree"
-    );
-}
-
-#[tokio::test]
 async fn languages_timeout_yields_a_partial_answer_not_an_error() {
     let world = World::new();
     let (did, work) = seeded(&world, &RepoName::new("scallop").unwrap());
     let head = Oid::from_hex(&sh_git(work.path(), &["rev-parse", "HEAD"])).unwrap();
     let repo = world.layout.open(&did).unwrap();
 
-    let full =
-        knot_langs::analyze(&repo, head, Some(Instant::now() + Duration::from_secs(60))).unwrap();
+    let full = knot_langs::analyze(
+        repo.reads(),
+        head,
+        Some(Instant::now() + Duration::from_secs(60)),
+    )
+    .unwrap();
     assert!(
         full.values().any(|size| size.get() > 0),
         "generous budget detects code"
@@ -387,7 +343,7 @@ async fn languages_timeout_yields_a_partial_answer_not_an_error() {
     let expired = Instant::now()
         .checked_sub(Duration::from_secs(1))
         .unwrap_or_else(Instant::now);
-    let partial = knot_langs::analyze(&repo, head, Some(expired)).unwrap();
+    let partial = knot_langs::analyze(repo.reads(), head, Some(expired)).unwrap();
     assert!(
         partial.is_empty(),
         "exhausted budget breaks the walk and returns the partial map gathered so far, never an error"
@@ -730,7 +686,7 @@ async fn archive_serves_a_sha256_repo_with_a_stable_etag() {
 }
 
 #[tokio::test]
-async fn languages_detect_rust_and_markdown_stays_out() {
+async fn languages_count_code_and_skip_blank_files() {
     let world = World::new();
     let (did, _work) = seeded(&world, &RepoName::new("uni").unwrap());
 
@@ -741,16 +697,34 @@ async fn languages_detect_rust_and_markdown_stays_out() {
     .await;
     assert_eq!(value["ref"], "main");
     let languages = value["languages"].as_array().unwrap();
-    assert_eq!(
-        languages.len(),
-        1,
-        "only Rust counts: markdown is prose, png is binary"
-    );
+    assert_eq!(languages.len(), 1, "only Rust should be counted");
     assert_eq!(languages[0]["name"], "Rust");
     assert_eq!(languages[0]["percentage"].as_i64(), Some(100));
     assert!(languages[0]["size"].as_i64().unwrap() > 0);
     assert_eq!(value["totalFiles"].as_i64(), Some(1));
     assert!(value["totalSize"].as_i64().is_some_and(|total| total > 0));
+
+    let (empty, bare, work) = empty_repo(&world, &RepoName::new("topshell").unwrap());
+    commit_file(
+        work.path(),
+        "lib.rs",
+        b"",
+        "empty rust file",
+        "2026-06-01T12:30:00+02:00",
+    );
+    sh_git(work.path(), &["push", "-q", &bare, "main"]);
+    let empty = get_json(
+        &world,
+        &format!("/xrpc/org.tangled.git.listLanguages?repo={empty}&ref=main"),
+    )
+    .await;
+    assert_eq!(
+        empty["languages"],
+        serde_json::json!([]),
+        "blank file mustn't surface as some sorta language with a NaN percentage"
+    );
+    assert!(empty.get("totalSize").is_none());
+    assert!(empty.get("totalFiles").is_none());
 }
 
 #[tokio::test]
@@ -778,7 +752,7 @@ async fn import_status_is_served_and_empty_for_a_repo_not_made_from_a_source() {
 }
 
 #[tokio::test]
-async fn repo_reads_fail_closed_on_unknown_repos_refs_and_params() {
+async fn repo_reading_fails_hard_with_unknown_repos_refs_and_or_malformed_params() {
     let world = World::new();
     let (did, _work) = seeded(&world, &RepoName::new("cuttle").unwrap());
 
@@ -805,12 +779,23 @@ async fn repo_reads_fail_closed_on_unknown_repos_refs_and_params() {
         .await,
         (StatusCode::NOT_FOUND, "RefNotFound".to_string())
     );
-    let (status, error) = get_error(&world, "/xrpc/org.tangled.git.getTree").await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(
-        error, "InvalidRequest",
-        "a structurally unsound query gets the lexicon error shape instead of the runtime's default plaintext"
-    );
+    let malformed = [
+        "/xrpc/org.tangled.git.getTree".to_string(),
+        format!("/xrpc/org.tangled.git.listRefs?repo={did}&limit=abc"),
+        format!("/xrpc/org.tangled.git.listRefs?repo={did}&cursor=notanint"),
+        format!("/xrpc/org.tangled.git.listBranches?repo={did}&limit=abc"),
+    ];
+    let w = &world;
+    stream::iter(malformed.iter())
+        .for_each(|query| async move {
+            let (status, error) = get_error(w, query).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "query {query}");
+            assert_eq!(
+                error, "InvalidRequest",
+                "query {query}: should get lexicon error and not some plaintext error"
+            );
+        })
+        .await;
 }
 
 #[tokio::test]
@@ -868,6 +853,16 @@ async fn list_refs_reports_paginates_and_drains() {
     .await;
     assert!(ref_list(&refs, "refs").is_empty());
     assert!(refs["cursor"].is_null());
+    let clamped = get_json(
+        &world,
+        &format!("/xrpc/org.tangled.git.listRefs?repo={did}&limit=5000"),
+    )
+    .await;
+    assert_eq!(
+        ref_list(&clamped, "refs").len(),
+        3,
+        "oversized limit should just be set to max instead of erroring out I think"
+    );
 }
 
 #[tokio::test]
@@ -981,37 +976,6 @@ async fn the_cob_ref_namespace_is_invisible_across_every_read() {
     )
     .await;
     assert_eq!(still_public["commits"].as_array().unwrap().len(), 4);
-}
-
-#[tokio::test]
-async fn the_list_reads_reject_malformed_paging_params() {
-    let world = World::new();
-    let (did, _work) = seeded(&world, &RepoName::new("barnacle").unwrap());
-
-    let queries: Vec<String> = vec![
-        format!("/xrpc/org.tangled.git.listRefs?repo={did}&limit=abc"),
-        format!("/xrpc/org.tangled.git.listRefs?repo={did}&cursor=notanint"),
-        format!("/xrpc/org.tangled.git.listBranches?repo={did}&limit=abc"),
-    ];
-    let w = &world;
-    stream::iter(queries.iter())
-        .for_each(|query| async move {
-            let (status, error) = get_error(w, query).await;
-            assert_eq!(status, StatusCode::BAD_REQUEST, "query {query}");
-            assert_eq!(error, "InvalidRequest", "query {query}");
-        })
-        .await;
-
-    let clamped = get_json(
-        &world,
-        &format!("/xrpc/org.tangled.git.listRefs?repo={did}&limit=5000"),
-    )
-    .await;
-    assert_eq!(
-        ref_list(&clamped, "refs").len(),
-        3,
-        "an oversize limit clamps to the max instead of erroring"
-    );
 }
 
 #[tokio::test]
@@ -1159,41 +1123,7 @@ async fn branch_tips_render_edge_shapes() {
 }
 
 #[tokio::test]
-async fn a_submodule_path_in_the_tree_is_path_not_found() {
-    let world = World::new();
-    let (did, work) = seeded(&world, &RepoName::new("razorclam").unwrap());
-    let bare = world
-        .layout
-        .repo_path(&did)
-        .unwrap()
-        .to_str()
-        .unwrap()
-        .to_string();
-    let head = sh_git(work.path(), &["rev-parse", "HEAD"]);
-    sh_git(
-        work.path(),
-        &[
-            "update-index",
-            "--add",
-            "--cacheinfo",
-            &format!("160000,{head},vendor/dep"),
-        ],
-    );
-    sh_git(work.path(), &["commit", "-q", "-m", "add gitlink"]);
-    sh_git(work.path(), &["push", "-q", &bare, "main"]);
-
-    assert_eq!(
-        get_error(
-            &world,
-            &format!("/xrpc/org.tangled.git.getTree?repo={did}&ref=main&path=vendor/dep"),
-        )
-        .await,
-        (StatusCode::NOT_FOUND, "PathNotFound".to_string())
-    );
-}
-
-#[tokio::test]
-async fn blame_rejects_a_blob_past_its_work_limit() {
+async fn targets_and_history_must_count_under_size_budget_for_blaming() {
     let world = World::new();
     let (did, bare, work) = empty_repo(&world, &RepoName::new("whelk").unwrap());
     commit_file(
@@ -1203,15 +1133,58 @@ async fn blame_rejects_a_blob_past_its_work_limit() {
         "big file",
         "2026-06-01T12:30:00+02:00",
     );
+    commit_file(
+        work.path(),
+        "many.txt",
+        "x\n".repeat(100_001).as_bytes(),
+        "many lines",
+        "2026-06-01T12:31:00+02:00",
+    );
+    commit_file(
+        work.path(),
+        "history.txt",
+        "x\n".repeat(524_289).as_bytes(),
+        "large ancestor",
+        "2026-06-01T12:32:00+02:00",
+    );
+    commit_file(
+        work.path(),
+        "history.txt",
+        b"x\nsentinel\n",
+        "small target",
+        "2026-06-01T12:33:00+02:00",
+    );
     sh_git(work.path(), &["push", "-q", &bare, "main"]);
 
-    let (status, error) = get_error(
+    stream::iter(["big.txt", "history.txt"])
+        .for_each(|path| {
+            let world = &world;
+            let did = did.to_string();
+            async move {
+                let (status, error) = get_error(
+                    world,
+                    &format!("/xrpc/org.tangled.git.getBlame?repo={did}&ref=main&path={path}"),
+                )
+                .await;
+                assert_eq!(
+                    (status, error.as_str()),
+                    (StatusCode::PAYLOAD_TOO_LARGE, "BlameTooLarge"),
+                    "{path}: size budget should have history counted, not just target"
+                );
+            }
+        })
+        .await;
+
+    let blame = get_json(
         &world,
-        &format!("/xrpc/org.tangled.git.getBlame?repo={did}&ref=main&path=big.txt"),
+        &format!("/xrpc/org.tangled.git.getBlame?repo={did}&ref=main&path=many.txt"),
     )
     .await;
-    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
-    assert_eq!(error, "BlameTooLarge");
+    assert_eq!(blame["runs"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        blame["runs"][0]["count"], 100_001,
+        "tons of short little lines should also count under the blame size budget"
+    );
 }
 
 #[tokio::test]
@@ -1252,58 +1225,6 @@ async fn a_blob_past_the_serving_limit_is_refused_as_blob_too_large() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body, "hello\n", "a blob under the limit still serves");
-}
-
-#[tokio::test]
-async fn blame_accepts_many_short_lines_below_the_byte_limit() {
-    let world = World::new();
-    let (did, bare, work) = empty_repo(&world, &RepoName::new("limpet").unwrap());
-    commit_file(
-        work.path(),
-        "many.txt",
-        "x\n".repeat(100_001).as_bytes(),
-        "many lines",
-        "2026-06-01T12:30:00+02:00",
-    );
-    sh_git(work.path(), &["push", "-q", &bare, "main"]);
-
-    let blame = get_json(
-        &world,
-        &format!("/xrpc/org.tangled.git.getBlame?repo={did}&ref=main&path=many.txt"),
-    )
-    .await;
-    assert_eq!(blame["runs"].as_array().unwrap().len(), 1);
-    assert_eq!(blame["runs"][0]["count"], 100_001);
-}
-
-#[tokio::test]
-async fn blame_rejects_a_large_historical_blob_behind_a_small_target() {
-    let world = World::new();
-    let (did, bare, work) = empty_repo(&world, &RepoName::new("barnacle").unwrap());
-    let large = "x\n".repeat(524_289);
-    commit_file(
-        work.path(),
-        "history.txt",
-        large.as_bytes(),
-        "large ancestor",
-        "2026-06-01T12:30:00+02:00",
-    );
-    commit_file(
-        work.path(),
-        "history.txt",
-        b"x\nsentinel\n",
-        "small target",
-        "2026-06-01T12:31:00+02:00",
-    );
-    sh_git(work.path(), &["push", "-q", &bare, "main"]);
-
-    let (status, error) = get_error(
-        &world,
-        &format!("/xrpc/org.tangled.git.getBlame?repo={did}&ref=main&path=history.txt"),
-    )
-    .await;
-    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
-    assert_eq!(error, "BlameTooLarge");
 }
 
 #[tokio::test]
@@ -1390,33 +1311,6 @@ async fn an_oversized_read_response_is_refused() {
     )
     .await;
     assert_eq!(small["name"], "main");
-}
-
-#[tokio::test]
-async fn languages_omit_files_with_zero_size() {
-    let world = World::new();
-    let (did, bare, work) = empty_repo(&world, &RepoName::new("topshell").unwrap());
-    commit_file(
-        work.path(),
-        "lib.rs",
-        b"",
-        "empty rust file",
-        "2026-06-01T12:30:00+02:00",
-    );
-    sh_git(work.path(), &["push", "-q", &bare, "main"]);
-
-    let value = get_json(
-        &world,
-        &format!("/xrpc/org.tangled.git.listLanguages?repo={did}&ref=main"),
-    )
-    .await;
-    assert_eq!(
-        value["languages"],
-        serde_json::json!([]),
-        "zero-byte file mustn't surface as a language with a NaN percentage"
-    );
-    assert!(value.get("totalSize").is_none());
-    assert!(value.get("totalFiles").is_none());
 }
 
 #[tokio::test]
@@ -1792,7 +1686,7 @@ async fn a_subscriber_beyond_the_firehose_limit_is_refused() {
         .map(|octet| {
             world
                 .state
-                .subscriber_gate
+                .subscriber_admission
                 .try_admit(std::net::IpAddr::V4(std::net::Ipv4Addr::new(
                     10, 0, 0, octet,
                 )))

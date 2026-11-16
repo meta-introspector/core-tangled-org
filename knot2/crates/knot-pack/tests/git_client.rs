@@ -477,7 +477,10 @@ async fn http_upload_archive_serves_a_framed_tar_and_guards_refuse_cob_raw_oids_
 
     let repo = layout.open(&did).unwrap();
     let head = repo.head().expect("seeded head").target;
-    let tree = repo.find_commit(head).unwrap().tree;
+    let tree = repo
+        .find_commit(repo.peel_to_commit(head).unwrap())
+        .unwrap()
+        .tree;
     let archive = |args: &[&str]| {
         let mut request = Vec::new();
         args.iter()

@@ -75,7 +75,7 @@ fn parse_arguments(request: &[u8]) -> Result<Vec<String>, PackError> {
         .collect())
 }
 
-fn interpret(args: &[String]) -> Result<Request, PackError> {
+fn parse_request(args: &[String]) -> Result<Request, PackError> {
     let format = args
         .iter()
         .find_map(|arg| arg.strip_prefix("--format="))
@@ -114,7 +114,7 @@ fn format_from(value: &str) -> ArchiveFormat {
 }
 
 fn build(repo: &Repo, args: &[String], limit: ArchiveLimit) -> Result<std::fs::File, PackError> {
-    let request = interpret(args)?;
+    let request = parse_request(args)?;
     let id = repo
         .resolve_revision(&request.treeish)
         .ok_or_else(|| PackError::Protocol(format!("cannot resolve {}", request.treeish)))?;
@@ -142,7 +142,7 @@ fn ensure_public_commit(repo: &Repo, id: Oid) -> Result<Oid, PackError> {
         || PackError::Protocol("tree-ish is not reachable from public ref".to_string());
     let commit = repo.peel_to_commit(id).map_err(|_| unreachable())?;
     match repo.reachable_from_public(commit) {
-        Ok(true) => Ok(commit),
+        Ok(true) => Ok(commit.oid()),
         Ok(false) => Err(unreachable()),
         Err(error) => Err(PackError::Pack(error.to_string())),
     }

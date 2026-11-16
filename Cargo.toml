@@ -58,6 +58,7 @@ knot-lexicons = { path = "knot2/crates/knot-lexicons" }
 knot-types = { path = "knot2/crates/knot-types" }
 knot-storage = { path = "knot2/crates/knot-storage" }
 knot-resource = { path = "knot2/crates/knot-resource" }
+knot-reads = { path = "knot2/crates/knot-reads" }
 knot-config = { path = "knot2/crates/knot-config" }
 knot-runtime = { path = "knot2/crates/knot-runtime" }
 knot-git = { path = "knot2/crates/knot-git" }
@@ -116,6 +117,9 @@ gix-merge = "0.17"
 gix-negotiate = "0.32"
 gix-object = "0.61"
 gix-ref = "0.64"
+gix-revision = "0.46"
+gix-traverse = "0.58"
+gix-commitgraph = "0.37"
 # `AsyncWriteExt` for the raw writer `gix-transport` hands back from `RequestWriter::into_parts()`.
 futures-lite = "2"
 flate2 = "1"

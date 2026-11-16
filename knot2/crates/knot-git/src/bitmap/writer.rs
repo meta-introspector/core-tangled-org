@@ -182,7 +182,7 @@ pub(super) fn selected_entries<R: Order>(
     let tips: HashSet<Oid> = repo
         .references()?
         .into_iter()
-        .filter_map(|record| repo.peel_to_commit(record.target).ok())
+        .filter_map(|record| repo.peel_to_commit(record.target).ok().map(|tip| tip.oid()))
         .filter(|commit| rev.index_of(*commit).is_some())
         .collect();
     let commits: Vec<Oid> = categories

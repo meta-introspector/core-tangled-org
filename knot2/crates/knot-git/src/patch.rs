@@ -1,13 +1,11 @@
-use std::convert::Infallible;
 use std::fmt::Write as _;
 use std::io::Write;
-use std::ops::ControlFlow;
 
 use flate2::Compression;
 use flate2::write::ZlibEncoder;
 use gix::diff::blob::unified_diff::{ConsumeHunk, ContextSize, DiffLineKind, HunkHeader};
 use gix::diff::blob::{Algorithm, Diff, InternedInput, UnifiedDiff};
-use knot_types::{ChangedFiles, ChangedFilesBudget, Listing, Oid, RepoPath};
+use knot_types::{ChangedFiles, Oid, RepoPath};
 
 use crate::base85;
 use crate::error::{GitError, backend};
@@ -32,11 +30,7 @@ pub struct HunkLine {
     pub text: Vec<u8>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct PatchRange {
-    pub base: Option<Oid>,
-    pub head: Oid,
-}
+pub use crate::PatchRange;
 
 // Just making sure a count in a start slot doesn't even compile.
 knot_types::scalar_newtype! {
@@ -300,6 +294,9 @@ pub fn subproject_line(oid: Oid) -> Vec<u8> {
     format!("Subproject commit {}\n", oid.to_hex()).into_bytes()
 }
 
+reads_delegates! {
+    changed_paths(range: PatchRange) -> ChangedFiles,
+}
 impl Repo {
     fn patch_content(&self, side: &Side) -> Result<Vec<u8>, GitError> {
         match side {
@@ -386,68 +383,12 @@ impl Repo {
             base: old_commit,
             head: new_commit,
         } = range;
-        let new_tree = self.root_tree(self.peel_to_commit(new_commit)?)?;
+        let new_tree = self.root_tree(new_commit)?;
         let old_tree = match old_commit {
-            Some(commit) => self.root_tree(self.peel_to_commit(commit)?)?,
+            Some(commit) => self.root_tree(commit)?,
             None => self.git().empty_tree(),
         };
         Ok((old_tree, new_tree))
-    }
-
-    pub fn changed_paths(&self, range: PatchRange) -> Result<ChangedFiles, GitError> {
-        let (old_tree, new_tree) = self.diff_trees(range)?;
-        let mut budget = ChangedFilesBudget::new();
-        let walked = old_tree
-            .changes()
-            .map_err(backend)?
-            .options(|options| {
-                options.track_rewrites(None);
-            })
-            .for_each_to_obtain_tree(&new_tree, |change| -> Result<ControlFlow<()>, Infallible> {
-                use gix::object::tree::diff::Change;
-                let (location, is_tree) = match change {
-                    Change::Addition {
-                        location,
-                        entry_mode,
-                        ..
-                    }
-                    | Change::Deletion {
-                        location,
-                        entry_mode,
-                        ..
-                    } => (location, entry_mode.is_tree()),
-                    Change::Modification {
-                        location,
-                        previous_entry_mode,
-                        entry_mode,
-                        ..
-                    } => (
-                        location,
-                        previous_entry_mode.is_tree() || entry_mode.is_tree(),
-                    ),
-                    Change::Rewrite { .. } => return Ok(ControlFlow::Continue(())),
-                };
-                match (is_tree, RepoPath::new(location.to_string())) {
-                    (true, _) => Ok(ControlFlow::Continue(())),
-                    (false, Ok(path)) => Ok(budget.admit(path)),
-                    (false, Err(_)) => Ok(budget.truncate()),
-                }
-            });
-        let changed = budget.finish();
-        // When the above gives us `Break`,
-        // gix doesn't return partial-success
-        // but instead `Error::Cancelled`.
-        // So if the listing comes out truncated,
-        // the "error" in `walked` is our own stop-sign given
-        // back at us and we ignore it on purpose.
-        // If the listing is complete,
-        // nothing ever asked to stop
-        // and when `walked` errors out it's actually
-        // from the diff itself that we should believe.
-        match changed.listing() {
-            Listing::Truncated => Ok(changed),
-            Listing::Complete => walked.map(|_| changed).map_err(backend),
-        }
     }
 
     pub fn commit_patches(

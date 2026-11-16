@@ -552,7 +552,7 @@ pub(crate) async fn subscribe_repos<H: HttpTransport, C: Clock>(
         },
     };
     let peer = state.proxy_trust.client_peer_of(&headers, socket_peer.ip());
-    let Some(permit) = state.subscriber_gate.try_admit(peer) else {
+    let Some(permit) = state.subscriber_admission.try_admit(peer) else {
         return XrpcError::overloaded(
             "knot is serving its maximum number of event subscribers, retry shortly",
         )

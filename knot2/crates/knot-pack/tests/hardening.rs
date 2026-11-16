@@ -1196,7 +1196,13 @@ fn ref_delta_with_in_pack_base_is_resolved() {
     );
     let reopened = layout.open(&did).unwrap();
     assert!(
-        reopened.find_commit(Oid::from_hex(&tip).unwrap()).is_ok(),
+        reopened
+            .find_commit(
+                reopened
+                    .peel_to_commit(Oid::from_hex(&tip).unwrap())
+                    .unwrap()
+            )
+            .is_ok(),
         "every resolved object must be readable from the odb after push"
     );
 }

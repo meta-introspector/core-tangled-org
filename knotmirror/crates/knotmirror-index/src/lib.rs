@@ -156,7 +156,7 @@ async fn index_languages(
     tokio::task::spawn_blocking(move || {
         let repo = knot_git::Repo::open(path).map_err(|e| e.to_string())?;
         let started = Instant::now();
-        let sizes = knot_langs::analyze(&repo, commit, Some(started + timeout))
+        let sizes = knot_langs::analyze(repo.reads(), commit, Some(started + timeout))
             .map_err(|e| e.to_string())?;
         debug!(elapsed = ?started.elapsed(), langs = sizes.len(), "analyzed languages");
         Ok(sizes

@@ -364,7 +364,7 @@ fn plan_v2_fetch(repo: &Repo, lines: &[&[u8]]) -> Result<UploadOutcome, PackErro
     }
 
     let shallow_commits = if deepen.is_shallow_request() || repo.is_shallow() {
-        let plan = repo.shallow_walk(
+        let plan = repo.shallow_scan(
             Wants::new(wants.as_slice()),
             &deepen,
             ShallowCommits::new(&client_shallow),
@@ -571,7 +571,7 @@ fn plan_v0(repo: &Repo, body: &[u8]) -> Result<UploadOutcome, PackError> {
 
     let mut preamble = Vec::new();
     let shallow_commits = if deepen.is_shallow_request() || repo.is_shallow() {
-        let plan = repo.shallow_walk(
+        let plan = repo.shallow_scan(
             Wants::new(wants.as_slice()),
             &deepen,
             ShallowCommits::new(&client_shallow),

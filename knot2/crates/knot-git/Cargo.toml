@@ -11,12 +11,14 @@ instrument = []
 [dependencies]
 knot-types = { workspace = true }
 knot-storage = { workspace = true }
+knot-reads = { workspace = true }
 knot-resource = { workspace = true }
 gix = { workspace = true }
 gix-archive = { workspace = true }
 gix-pack = { workspace = true }
 gix-odb = { workspace = true }
 gix-hash = { workspace = true }
+gix-commitgraph = { workspace = true }
 flate2 = { workspace = true }
 knot-cache = { workspace = true }
 scc = { workspace = true }

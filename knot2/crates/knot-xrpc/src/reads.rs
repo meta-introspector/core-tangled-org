@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -14,9 +14,9 @@ use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
 use knot_git::{
-    ArchiveFormat, BinaryBudget, BinaryDiff, BranchInfo, BranchTip, Commit, EntryKind, FilePatch,
-    GitError, Identity, Layout, LineOp, LogLimit, LogSkip, ObjectStore, ObjectType, PatchBody,
-    PatchStatus, ReadLimit, RefClass, Repo, SizedEntry, TagInfo,
+    ArchiveFormat, BinaryBudget, BinaryDiff, BranchInfo, BranchTip, Commit, CommitOid, EntryKind,
+    FilePatch, GitError, Identity, Layout, LineOp, LogLimit, LogSkip, ObjectStore, ObjectType,
+    PatchBody, PatchStatus, ReadLimit, RefClass, Repo, SizedEntry, TagInfo,
 };
 use knot_index::Resolved;
 use knot_runtime::{Clock, HttpTransport};
@@ -169,7 +169,7 @@ pub(crate) fn open(layout: &Layout, did: &RepoDid) -> Result<Repo, XrpcError> {
         .map_err(|error| XrpcError::internal(format!("cannot open repository: {error}")))
 }
 
-fn commit_for(repo: &Repo, refspec: &Revspec) -> Result<Oid, XrpcError> {
+fn commit_for(repo: &Repo, refspec: &Revspec) -> Result<CommitOid, XrpcError> {
     let refspec = refspec.as_str();
     if names_reserved(refspec) {
         return Err(ref_not_found());
@@ -268,16 +268,16 @@ struct CommitOut {
 impl CommitOut {
     fn of(commit: &Commit) -> Self {
         Self {
-            hash: commit.id,
+            hash: commit.id.oid(),
             author: SignatureOut::of(&commit.author),
             committer: SignatureOut::of(&commit.committer),
             message: commit.message.clone(),
-            tree: commit.tree,
+            tree: commit.tree.oid(),
         }
     }
 }
 
-fn commit_out_of(repo: &Repo, id: Oid) -> Option<CommitOut> {
+fn commit_out_of(repo: &Repo, id: CommitOid) -> Option<CommitOut> {
     repo.find_commit(id)
         .ok()
         .map(|commit| CommitOut::of(&commit))
@@ -334,6 +334,14 @@ pub(crate) async fn repo_tree<H: HttpTransport, C: Clock>(
         let attributed = repo
             .last_commits(commit, dir, &names, tree_deadline)
             .unwrap_or_default();
+        let mut decoded: HashMap<CommitOid, Option<Commit>> = HashMap::new();
+        let mut commit_at = |repo: &Repo, id: CommitOid| -> Option<CommitOut> {
+            decoded
+                .entry(id)
+                .or_insert_with(|| repo.find_commit(id).ok())
+                .as_ref()
+                .map(CommitOut::of)
+        };
         let files: Vec<TreeEntryOut> = entries
             .iter()
             .map(|entry| TreeEntryOut {
@@ -342,11 +350,11 @@ pub(crate) async fn repo_tree<H: HttpTransport, C: Clock>(
                 size: entry.size as i64,
                 last_commit: attributed
                     .get(&entry.name)
-                    .and_then(|last| commit_out_of(&repo, last.id)),
+                    .and_then(|last| commit_at(&repo, last.id)),
             })
             .collect();
         let newest = attributed.values().max_by_key(|last| (last.time, last.id));
-        let last_commit = newest.and_then(|last| commit_out_of(&repo, last.id));
+        let last_commit = newest.and_then(|last| commit_at(&repo, last.id));
         json(
             TreeOut {
                 entries: files,
@@ -444,10 +452,10 @@ pub(crate) async fn repo_log<H: HttpTransport, C: Clock>(
                 LogLimit::new(limit.saturating_add(1)),
             )?,
             Some(cursor) => {
-                let resume = repo.find_commit(cursor).map_err(|_| {
+                let resume = repo.peel_to_commit(cursor).map_err(|_| {
                     XrpcError::invalid_request("cursor must be a commit id of this repository")
                 })?;
-                repo.log_past_bounded(start, resume.id, LogLimit::new(limit.saturating_add(1)))?
+                repo.log_past_bounded(start, resume, LogLimit::new(limit.saturating_add(1)))?
                     .ok_or_else(|| {
                         XrpcError::invalid_request(
                             "cursor must sit in the ref's history, not beside it",
@@ -466,7 +474,7 @@ pub(crate) async fn repo_log<H: HttpTransport, C: Clock>(
                 commits
                     .last()
                     .map(|last| last.hash)
-                    .or_else(|| candidates.get(limit - 1).map(|commit| commit.id))
+                    .or_else(|| candidates.get(limit - 1).map(|commit| commit.id.oid()))
             })
             .flatten();
         json(LogOut { commits, cursor }, response_limit)
@@ -497,7 +505,7 @@ impl BranchInfoOut {
         match &branch.tip {
             BranchTip::Commit(commit) => Self {
                 name: branch.name.clone(),
-                oid: commit.id,
+                oid: commit.id.oid(),
                 message: commit.message.clone(),
                 author: SignatureOut::of(&commit.author),
                 committer: SignatureOut::of(&commit.committer),
@@ -600,10 +608,13 @@ pub(crate) async fn repo_branch<H: HttpTransport, C: Clock>(
             .ok()
             .flatten()
             .ok_or_else(branch_not_found)?;
-        let commit = repo.find_commit(target).map_err(|_| branch_not_found())?;
+        let tip = repo
+            .peel_to_commit(target)
+            .map_err(|_| branch_not_found())?;
+        let commit = repo.find_commit(tip).map_err(|_| branch_not_found())?;
         // a zero-width window still walks the graph once and returns
         // the full count, without decoding a single commit
-        let (_, total_commits) = repo.log_window(target, LogSkip::new(0), LogLimit::new(0))?;
+        let (_, total_commits) = repo.log_window(tip, LogSkip::new(0), LogLimit::new(0))?;
         json(
             BranchOut {
                 name,
@@ -662,7 +673,11 @@ impl TagInfoOut {
             .ok()
             .and_then(|oid| repo.find_commit(oid).ok())
         {
-            Some(commit) => (commit.id, commit.message, SignatureOut::of(&commit.author)),
+            Some(commit) => (
+                commit.id.oid(),
+                commit.message,
+                SignatureOut::of(&commit.author),
+            ),
             None => (info.id, info.message.clone(), SignatureOut::zero()),
         };
         Ok(Self {
@@ -1039,7 +1054,8 @@ pub(crate) async fn repo_blame<H: HttpTransport, C: Clock>(
             }
 
             let hunks =
-                match repo.blame_file_bounded(target, path, MAX_BLAME_OBJECT_BYTES, deadline) {
+                match repo.blame_file_bounded(target.oid(), path, MAX_BLAME_OBJECT_BYTES, deadline)
+                {
                     Ok(hunks) => hunks,
                     Err(GitError::BlameObjectTooLarge { .. }) => return Err(blame_too_large()),
                     Err(GitError::BlameTimedOut) => return Err(blame_timeout()),
@@ -1057,9 +1073,10 @@ pub(crate) async fn repo_blame<H: HttpTransport, C: Clock>(
                     if Instant::now() >= deadline {
                         return Err(blame_timeout());
                     }
-                    let commit = repo.find_commit(id)?;
+                    let found = repo.peel_to_commit(id).map_err(XrpcError::from)?;
+                    let commit = repo.find_commit(found)?;
                     Ok(BlameCommitOut {
-                        sha: commit.id,
+                        sha: commit.id.oid(),
                         subject: fold_subject(&commit.message),
                         authored_at: rfc3339(commit.author.time, commit.author.offset_seconds),
                         author: BlameAuthorOut {
@@ -1079,7 +1096,7 @@ pub(crate) async fn repo_blame<H: HttpTransport, C: Clock>(
                 .collect();
             json(
                 BlameOut {
-                    commit: target,
+                    commit: target.oid(),
                     commits,
                     runs,
                 },
@@ -1591,7 +1608,12 @@ pub(crate) async fn repo_archive<H: HttpTransport, C: Clock>(
         )
     };
 
-    let etag = archive_etag(&did, resolved, format.format(), archive_prefix.as_str());
+    let etag = archive_etag(
+        &did,
+        resolved.oid(),
+        format.format(),
+        archive_prefix.as_str(),
+    );
     let disposition = content_disposition(&format!("{}.{format_name}", archive_prefix.as_str()));
     if etag_matches(request.headers(), &etag) {
         return Ok((
@@ -1612,7 +1634,7 @@ pub(crate) async fn repo_archive<H: HttpTransport, C: Clock>(
         let tree_prefix = archive_prefix.into_tree_prefix();
         move || {
             let repo = open(&layout, &did)?;
-            let tree = repo.peel_to_tree(resolved)?;
+            let tree = repo.peel_to_tree(resolved.oid())?;
             let temp = tempfile::NamedTempFile::new()
                 .map_err(|error| XrpcError::internal(format!("cannot spool archive: {error}")))?;
             let mut file = temp
@@ -1705,7 +1727,7 @@ pub(crate) async fn repo_languages<H: HttpTransport, C: Clock>(
     run_blocking(move || {
         let repo = open(&layout, &did)?;
         let commit = commit_for(&repo, &params.refspec)?;
-        let sizes = knot_langs::analyze(&repo, commit, languages_deadline)?;
+        let sizes = knot_langs::analyze(repo.reads(), commit.oid(), languages_deadline)?;
         let total: u64 = sizes.values().map(|size| size.get()).sum();
         let mut languages: Vec<LanguageOut> = sizes
             .iter()

@@ -22,6 +22,17 @@ pub enum ObjectType {
     Tag,
 }
 
+impl std::fmt::Display for ObjectType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            ObjectType::Commit => "commit",
+            ObjectType::Tree => "tree",
+            ObjectType::Blob => "blob",
+            ObjectType::Tag => "tag",
+        })
+    }
+}
+
 pub struct ByteSource(Box<dyn Read + Send>);
 
 impl ByteSource {

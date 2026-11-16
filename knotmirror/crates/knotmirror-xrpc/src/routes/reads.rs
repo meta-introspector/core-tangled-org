@@ -1110,7 +1110,7 @@ pub(crate) async fn list_languages(
             crate::metrics::blocking(BlockingKind::Git, move || {
                 let repo = knot_git::Repo::open(path).map_err(internal)?;
                 let sizes = knot_langs::analyze(
-                    &repo,
+                    repo.reads(),
                     knot_types::Oid::from(commit),
                     Some(Instant::now() + LANGUAGES_BUDGET),
                 )

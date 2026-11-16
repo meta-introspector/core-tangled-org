@@ -5,7 +5,7 @@ use knot_storage::{ObjectStore as _, ObjectType};
 use knot_types::{Oid, RepoPath};
 
 use crate::error::{GitError, backend};
-use crate::objects::{EntryKind, Identity, signature};
+use crate::objects::{CommitOid, EntryKind, Identity, signature};
 use crate::patch::{Hunk, LineOp, MAX_DIFF_BLOB_BYTES, subproject_line};
 use crate::patch_parse::{FileIntent, ParsedFile, PatchPayload};
 use crate::repo::Repo;
@@ -223,7 +223,7 @@ struct FoundFile {
 
 struct StepView<'r, 'a> {
     repo: &'r Repo,
-    base: Oid,
+    base: CommitOid,
     accumulated: &'a BTreeMap<RepoPath, OverlayEntry>,
     step: BTreeMap<RepoPath, OverlayEntry>,
 }
@@ -488,12 +488,12 @@ fn evolved(
 
 pub struct PatchApplier<'r> {
     repo: &'r Repo,
-    base: Oid,
+    base: CommitOid,
     accumulated: BTreeMap<RepoPath, OverlayEntry>,
 }
 
 impl<'r> PatchApplier<'r> {
-    pub fn new(repo: &'r Repo, base_commit: Oid) -> Self {
+    pub fn new(repo: &'r Repo, base_commit: CommitOid) -> Self {
         Self {
             repo,
             base: base_commit,

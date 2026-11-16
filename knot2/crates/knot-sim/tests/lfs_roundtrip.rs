@@ -416,7 +416,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
                 knot_events::ReplayBytes::new(16 << 20).unwrap(),
             ),
         )),
-        subscriber_gate: Arc::new(knot_events::SubscriberGate::new(
+        subscriber_admission: Arc::new(knot_events::SubscriberAdmission::new(
             knot_events::GlobalSubscriberLimit::new(16),
             knot_events::PerPeerSubscriberLimit::new(4),
         )),
