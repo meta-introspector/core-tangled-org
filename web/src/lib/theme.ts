@@ -40,22 +40,43 @@ const PRESETS = {
 } as const satisfies Record<string, { label: string; mode: Mode; swatch: Swatch }>;
 
 export type Preset = keyof typeof PRESETS;
-export type Theme = "auto" | Preset;
+export type Theme =
+	{ system: true; light: Preset; dark: Preset } | { system: false; preset: Preset };
 
 export const PRESET_NAMES = Object.keys(PRESETS) as Preset[];
-export const THEMES: Theme[] = ["auto", ...PRESET_NAMES];
+export const DEFAULT_THEME: Theme = { system: true, light: "light", dark: "dark" };
+export const THEME_ATTRIBUTES = ["data-theme", "data-palette-light", "data-palette-dark"];
 
 const COOKIE = "theme";
 const YEAR = 60 * 60 * 24 * 365;
 
-export const themeLabel = (theme: Theme): string =>
-	theme === "auto" ? "System" : PRESETS[theme].label;
+export const themeLabel = (preset: Preset): string => PRESETS[preset].label;
 
-export const themeSwatch = (theme: Theme, systemDark: boolean): Swatch =>
-	PRESETS[theme === "auto" ? (systemDark ? "dark" : "light") : theme].swatch;
+export const themeSwatch = (preset: Preset): Swatch => PRESETS[preset].swatch;
 
-export const parseTheme = (raw: string | null | undefined): Theme =>
-	raw && Object.hasOwn(PRESETS, raw) ? (raw as Preset) : "auto";
+export const presetMode = (preset: Preset): Mode => PRESETS[preset].mode;
+
+export const presetsFor = (mode: Mode): Preset[] =>
+	PRESET_NAMES.filter((preset) => PRESETS[preset].mode === mode);
+
+const isPreset = (raw: string, mode?: Mode): raw is Preset =>
+	Object.hasOwn(PRESETS, raw) && (!mode || PRESETS[raw as Preset].mode === mode);
+
+// a lone preset is a fixed theme, light:dark follows the system
+export const serializeTheme = (theme: Theme): string =>
+	theme.system ? `${theme.light}:${theme.dark}` : theme.preset;
+
+export const parseTheme = (raw: string | null | undefined): Theme => {
+	if (!raw) return DEFAULT_THEME;
+	const [first, second] = raw.split(":");
+	if (second === undefined)
+		return isPreset(first) ? { system: false, preset: first } : DEFAULT_THEME;
+	return {
+		system: true,
+		light: isPreset(first, "light") ? first : DEFAULT_THEME.light,
+		dark: isPreset(second, "dark") ? second : DEFAULT_THEME.dark
+	};
+};
 
 // the server reads the raw header so the hook works on any request shape
 export const themeFromCookies = (header: string | null): Theme => {
@@ -63,34 +84,39 @@ export const themeFromCookies = (header: string | null): Theme => {
 		const [name, value] = part.trim().split("=");
 		if (name === COOKIE) return parseTheme(value);
 	}
-	return "auto";
+	return DEFAULT_THEME;
 };
 
-const themeMode = (theme: Theme): Mode | undefined =>
-	theme === "auto" ? undefined : PRESETS[theme].mode;
+// the default presets are the base tokens, so they have no palette
+const palette = (preset: Preset, mode: Mode): Preset | undefined =>
+	preset !== mode && PRESETS[preset].mode === mode ? preset : undefined;
 
-const themePalette = (theme: Theme): Preset | undefined =>
-	theme === "auto" || theme === themeMode(theme) ? undefined : theme;
-
-// auto has no data-theme, so the dark variant uses prefers-color-scheme
-export const themeAttribute = (theme: Theme): string => {
-	const mode = themeMode(theme);
-	const palette = themePalette(theme);
-	return (mode ? ` data-theme="${mode}"` : "") + (palette ? ` data-palette="${palette}"` : "");
+// a system theme has no data-theme, so the dark variant uses prefers-color-scheme
+const themeAttributes = (theme: Theme): [string, string | undefined][] => {
+	const [light, dark] = theme.system ? [theme.light, theme.dark] : [theme.preset, theme.preset];
+	return [
+		["data-theme", theme.system ? undefined : PRESETS[theme.preset].mode],
+		["data-palette-light", palette(light, "light")],
+		["data-palette-dark", palette(dark, "dark")]
+	];
 };
+
+export const themeAttribute = (theme: Theme): string =>
+	themeAttributes(theme)
+		.map(([name, value]) => (value ? ` ${name}="${value}"` : ""))
+		.join("");
 
 export const readTheme = (): Theme => themeFromCookies(document.cookie);
 
 export const applyTheme = (theme: Theme): void => {
 	const root = document.documentElement;
-	const mode = themeMode(theme);
-	const palette = themePalette(theme);
-	if (mode) root.dataset.theme = mode;
-	else root.removeAttribute("data-theme");
-	if (palette) root.dataset.palette = palette;
-	else root.removeAttribute("data-palette");
+	for (const [name, value] of themeAttributes(theme)) {
+		if (value) root.setAttribute(name, value);
+		else root.removeAttribute(name);
+	}
+	const value = serializeTheme(theme);
 	document.cookie =
-		theme === "auto"
+		value === serializeTheme(DEFAULT_THEME)
 			? `${COOKIE}=; path=/; max-age=0; samesite=lax`
-			: `${COOKIE}=${theme}; path=/; max-age=${YEAR}; samesite=lax`;
+			: `${COOKIE}=${value}; path=/; max-age=${YEAR}; samesite=lax`;
 };

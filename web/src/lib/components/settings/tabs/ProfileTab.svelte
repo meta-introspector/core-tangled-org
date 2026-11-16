@@ -12,7 +12,13 @@
 	import SettingsSection from "#lib/components/settings/SettingsSection.svelte";
 	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
 	import ThemePicker from "#lib/components/settings/ThemePicker.svelte";
-	import { applyTheme, readTheme, type Theme } from "#lib/theme.ts";
+	import {
+		applyTheme,
+		DEFAULT_THEME,
+		readTheme,
+		serializeTheme,
+		type Theme
+	} from "#lib/theme.ts";
 	import Key from "$icon/key";
 	import Trash from "$icon/trash-2";
 
@@ -29,10 +35,10 @@
 		profile.update(() => record);
 	};
 
-	let savedTheme = $state<Theme>(browser ? readTheme() : "auto");
+	let savedTheme = $state<Theme>(browser ? readTheme() : DEFAULT_THEME);
 	let theme = $state(savedTheme);
 	const themeDraft = $derived({
-		dirty: theme !== savedTheme,
+		dirty: serializeTheme(theme) !== serializeTheme(savedTheme),
 		save: () => {
 			applyTheme(theme);
 			savedTheme = theme;

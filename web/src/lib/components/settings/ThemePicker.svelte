@@ -1,31 +1,87 @@
 <script lang="ts">
+	import { MediaQuery } from "svelte/reactivity";
 	import Dropdown from "#lib/components/ui/Dropdown.svelte";
+	import Toggle from "#lib/components/ui/Toggle.svelte";
 	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
 	import ThemeChip from "#lib/components/settings/ThemeChip.svelte";
 	import ThemeOption from "#lib/components/settings/ThemeOption.svelte";
 	import ChevronDown from "$icon/chevron-down";
-	import { PRESET_NAMES, themeLabel, type Theme } from "#lib/theme.ts";
+	import {
+		DEFAULT_THEME,
+		presetMode,
+		presetsFor,
+		themeLabel,
+		type Preset,
+		type Theme
+	} from "#lib/theme.ts";
 
 	interface Props {
 		value?: Theme;
 	}
 
-	let { value = $bindable("auto") }: Props = $props();
+	let { value = $bindable(DEFAULT_THEME) }: Props = $props();
 
-	const select = (theme: Theme) => (value = theme);
+	const systemDark = new MediaQuery("(prefers-color-scheme: dark)");
+
+	const setSystem = (system: boolean) => {
+		if (system === value.system) return;
+		if (value.system) {
+			value = { system: false, preset: systemDark.current ? value.dark : value.light };
+		} else {
+			value = { ...DEFAULT_THEME, [presetMode(value.preset)]: value.preset };
+		}
+	};
 </script>
 
-<SettingsRow title="Interface theme" description="Select a color scheme for the interface.">
-	<Dropdown variant="button" align="right" label="Interface theme" menuClass="w-56">
+{#snippet picker(
+	label: string,
+	selected: Preset,
+	options: Preset[],
+	onselect: (preset: Preset) => void
+)}
+	<Dropdown variant="button" align="right" group="theme" {label} menuClass="w-56">
 		{#snippet trigger()}
-			<ThemeChip theme={value} />
-			<span>{themeLabel(value)}</span>
+			<ThemeChip theme={selected} />
+			<span>{themeLabel(selected)}</span>
 			<ChevronDown class="size-3.5 text-foreground-subtle" aria-hidden="true" />
 		{/snippet}
-		<ThemeOption theme="auto" selected={value === "auto"} onselect={select} />
-		<hr class="border-border-default" />
-		{#each PRESET_NAMES as theme (theme)}
-			<ThemeOption {theme} selected={value === theme} onselect={select} />
+		{#each options as theme (theme)}
+			<ThemeOption {theme} selected={selected === theme} {onselect} />
 		{/each}
 	</Dropdown>
+{/snippet}
+
+<SettingsRow title="Sync with system" description="Match your device's light or dark mode.">
+	<Toggle bind:checked={() => value.system, setSystem} aria-label="Sync with system" />
 </SettingsRow>
+
+{#if value.system}
+	{@const system = value}
+	<SettingsRow title="Theme" description="Select a color scheme for each mode." align="start">
+		<div class="grid grid-cols-[auto_auto] items-center justify-end gap-x-sm gap-y-xs">
+			<span class="typography-paragraph-regular text-foreground-muted">Light</span>
+			{@render picker(
+				"Light theme",
+				value.light,
+				presetsFor("light"),
+				(light) => (value = { ...system, light })
+			)}
+			<span class="typography-paragraph-regular text-foreground-muted">Dark</span>
+			{@render picker(
+				"Dark theme",
+				value.dark,
+				presetsFor("dark"),
+				(dark) => (value = { ...system, dark })
+			)}
+		</div>
+	</SettingsRow>
+{:else}
+	<SettingsRow title="Theme" description="Select a color scheme for the interface.">
+		{@render picker(
+			"Theme",
+			value.preset,
+			[...presetsFor("light"), ...presetsFor("dark")],
+			(preset) => (value = { system: false, preset })
+		)}
+	</SettingsRow>
+{/if}

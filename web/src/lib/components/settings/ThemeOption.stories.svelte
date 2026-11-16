@@ -4,14 +4,14 @@
 	import Dropdown from "#lib/components/ui/Dropdown.svelte";
 	import ThemeOption from "#lib/components/settings/ThemeOption.svelte";
 	import ChevronDown from "$icon/chevron-down";
-	import { THEMES } from "#lib/theme.ts";
+	import { PRESET_NAMES } from "#lib/theme.ts";
 
 	const { Story } = defineMeta({
 		title: "Settings/ThemeOption",
 		component: ThemeOption,
 		tags: ["autodocs"],
 		argTypes: {
-			theme: { control: { type: "select" }, options: THEMES },
+			theme: { control: { type: "select" }, options: PRESET_NAMES },
 			selected: { control: "boolean" }
 		},
 		args: { theme: "dark", selected: false, onselect: fn() }
@@ -29,7 +29,7 @@
 
 <Story name="In a menu" asChild>
 	<Dropdown variant="button" label="Theme" menuClass="w-56" {trigger}>
-		{#each THEMES as theme (theme)}
+		{#each PRESET_NAMES as theme (theme)}
 			<ThemeOption {theme} selected={theme === "ash"} />
 		{/each}
 	</Dropdown>
