@@ -6,11 +6,11 @@ use bobbin_runtime::Clock;
 use jacquard_common::types::did::Did;
 use knotmirror_db::{Db, DbError, IndexRow};
 use knotmirror_git::layout::Layout;
-use knotmirror_types::{OpsEndpoint, backoff_us, now_us};
+use knotmirror_types::{backoff_us, now_us};
 use thiserror::Error;
 use tokio::sync::{Notify, Semaphore};
 use tokio_util::sync::CancellationToken;
-use tracing::{Instrument as _, debug, error, info, warn};
+use tracing::{Instrument as _, debug, error, info};
 
 pub mod activity;
 
@@ -21,14 +21,12 @@ pub struct IndexConfig {
     pub concurrency: usize,
     pub poll_interval: Duration,
     pub langs_timeout: Duration,
-    pub zoekt_url: Option<OpsEndpoint>,
 }
 
 pub struct IndexRuntime {
     pub db: Db,
     pub clock: Arc<dyn Clock>,
     pub cancel: CancellationToken,
-    pub http: reqwest::Client,
     pub layout: Layout,
     pub notify: Arc<Notify>,
 }
@@ -42,10 +40,8 @@ pub enum IndexError {
 struct Job {
     db: Db,
     clock: Arc<dyn Clock>,
-    http: reqwest::Client,
     layout: Layout,
     langs_timeout: Duration,
-    zoekt_url: Option<OpsEndpoint>,
 }
 
 struct InFlightGuard {
@@ -65,10 +61,8 @@ pub async fn run(config: IndexConfig, rt: IndexRuntime) -> Result<(), IndexError
     let job = Arc::new(Job {
         db: rt.db.clone(),
         clock: rt.clock.clone(),
-        http: rt.http.clone(),
         layout: rt.layout.clone(),
         langs_timeout: config.langs_timeout,
-        zoekt_url: config.zoekt_url.clone(),
     });
     let semaphore = Arc::new(Semaphore::new(config.concurrency));
     let in_flight: Arc<scc::HashSet<Did>> = Arc::new(scc::HashSet::new());
@@ -128,22 +122,6 @@ impl Job {
     async fn run(&self, row: IndexRow) {
         let commit = row.default_branch_commit.as_deref();
 
-        // trigger zoekt code index
-        // TODO(post-1.0): zoekt can sync on its own, not relying on here.
-        if let (Some(url), Some(commit)) = (&self.zoekt_url, commit) {
-            tokio::spawn(
-                request_zoekt(
-                    self.http.clone(),
-                    url.admin("enqueueIndex"),
-                    serde_json::json!({
-                        "repo": row.did.as_str(),
-                        "branches": [{ "name": row.default_branch.as_str(), "version": commit }],
-                    }),
-                )
-                .in_current_span(),
-            );
-        }
-
         let langs = match commit {
             Some(commit) => {
                 index_languages(self.layout.repo_path(&row.did), commit, self.langs_timeout).await
@@ -193,12 +171,4 @@ async fn index_languages(
     })
     .await
     .map_err(|_| "language index task panicked".to_owned())?
-}
-
-async fn request_zoekt(http: reqwest::Client, url: String, body: serde_json::Value) {
-    match http.post(&url).json(&body).send().await {
-        Ok(resp) if resp.status().is_success() => debug!("requested zoekt index"),
-        Ok(resp) => warn!(status = %resp.status(), "zoekt index request rejected"),
-        Err(e) => warn!(error = %e, "zoekt index request failed"),
-    }
 }

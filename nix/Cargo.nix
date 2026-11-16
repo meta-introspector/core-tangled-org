@@ -21645,19 +21645,8 @@ rec {
             packageId = "knotmirror-types";
           }
           {
-            name = "reqwest";
-            packageId = "reqwest 0.13.5";
-            usesDefaultFeatures = false;
-            features = [ "rustls" "http2" "json" "gzip" "stream" ];
-          }
-          {
             name = "scc";
             packageId = "scc";
-          }
-          {
-            name = "serde_json";
-            packageId = "serde_json";
-            features = [ "raw_value" ];
           }
           {
             name = "thiserror";

@@ -88,10 +88,6 @@ impl OpsEndpoint {
     pub fn xrpc(&self, nsid: &str) -> String {
         self.joined(&format!("xrpc/{nsid}"))
     }
-
-    pub fn admin(&self, path: &str) -> String {
-        self.joined(&format!("admin/{path}"))
-    }
 }
 
 impl<'de> serde::Deserialize<'de> for OpsEndpoint {
@@ -116,8 +112,8 @@ mod ops_endpoint_tests {
         assert_eq!(
             OpsEndpoint::parse("http://ops.example/")
                 .unwrap()
-                .admin("enqueueIndex"),
-            "http://ops.example/admin/enqueueIndex"
+                .xrpc("a.b.c"),
+            "http://ops.example/xrpc/a.b.c"
         );
     }
 

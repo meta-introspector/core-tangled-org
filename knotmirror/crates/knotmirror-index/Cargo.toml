@@ -16,9 +16,7 @@ knot-types = { workspace = true }
 
 gix = { workspace = true }
 jacquard-common = { workspace = true }
-reqwest = { workspace = true }
 scc = { workspace = true }
-serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
