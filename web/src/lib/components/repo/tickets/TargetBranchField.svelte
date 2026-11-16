@@ -35,6 +35,7 @@
 	{#snippet children({ id })}
 		<Select
 			{id}
+			testid="targetBranch"
 			rich
 			{options}
 			{disabled}

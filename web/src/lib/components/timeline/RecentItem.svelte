@@ -69,7 +69,7 @@
 	href={resolve(recentPath(item) as "/")}
 	data-testid="recentItem"
 	data-kind={item.kind}
-	class="relative grid grid-cols-[--spacing(5.25)_1fr_auto] grid-rows-2 gap-x-sm overflow-hidden rounded-[calc(var(--radius-md)-var(--spacing-2xs))] px-xs py-xs typography-paragraph-small no-underline hover:bg-background-canvas hover:no-underline dark:hover:bg-background-inset"
+	class="relative grid grid-cols-[--spacing(5.25)_1fr_auto] grid-rows-2 gap-x-sm overflow-hidden rounded-[calc(var(--radius-md)-var(--spacing-2xs))] p-xs typography-paragraph-small no-underline hover:bg-background-canvas hover:no-underline dark:hover:bg-background-inset"
 >
 	{#if item.kind === "repo"}
 		<span class="relative z-10 col-start-1 row-span-2 row-start-1 self-center">

@@ -42,7 +42,7 @@
 				small: {
 					icon: "ml-0.75",
 					spinner: "m-0.75",
-					chip: "h-5 gap-1.5 pr-0.5 pl-1.5 typography-paragraph-mini leading-4",
+					chip: "h-5 gap-1.5 pr-0.5 pl-1.5 text-xs/4",
 					remove: "size-3.5",
 					list: "gap-2xs",
 					// basis, not min-width: a wrapping flex line only pushes an item to the next
@@ -54,7 +54,7 @@
 				regular: {
 					icon: "ml-1.25",
 					spinner: "m-1.25",
-					chip: "h-6 gap-2.5 pr-0.75 pl-2 typography-paragraph-small leading-4",
+					chip: "h-6 gap-2.5 pr-0.75 pl-2 text-xs/4",
 					remove: "size-3.5",
 					list: "gap-1.5",
 					draftItem: "basis-20",
@@ -64,7 +64,7 @@
 				large: {
 					icon: "ml-1.5",
 					spinner: "m-1.5",
-					chip: "h-7 gap-2.5 pr-1 pl-2.5 typography-paragraph-regular leading-5",
+					chip: "h-7 gap-2.5 pr-1 pl-2.5 text-sm/5",
 					remove: "size-4",
 					list: "gap-1.5",
 					draftItem: "basis-24",

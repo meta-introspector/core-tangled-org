@@ -386,7 +386,7 @@ describe("handle: admission", () => {
 			expect(out.headers.get("cache-control")).toBe("no-store");
 			expect(out.headers.get("content-type")).toBe("text/html; charset=utf-8");
 			expect(await out.text()).toBe(
-				'<html lang="en"  data-theme="dark" data-palette="ash"><link href="https://avatar.test">busy'
+				'<html lang="en"  data-theme="dark" data-palette-dark="ash"><link href="https://avatar.test">busy'
 			);
 		});
 
