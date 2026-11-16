@@ -22,7 +22,7 @@ use bobbin_runtime::{Clock, ReqwestHttp};
 use jacquard_axum::service_auth::{self, ServiceAuthError};
 use jacquard_common::service_auth::ServiceAuthClaims;
 use jacquard_identity::JacquardResolver;
-use knotmirror_git::layout::Layout;
+use knotmirror_git::layout::{Layout, PrivateLayout};
 use tangled_axum::atproto::{AtprotoService, ClaimsPolicy, Verified};
 
 use crate::committers::Committers;
@@ -36,6 +36,7 @@ pub(crate) type Directory = JacquardResolver<ReqwestHttp>;
 pub struct AppState {
     pub(crate) db: knotmirror_db::Db,
     pub(crate) layout: Arc<Layout>,
+    pub(crate) private: Option<Arc<PrivateLayout>>,
     pub(crate) http: reqwest::Client,
     pub(crate) service_auth: service_auth::ServiceAuthConfig<Arc<Directory>>,
     pub(crate) knot_policy: KnotPolicy,
@@ -67,6 +68,7 @@ impl AppState {
         Self {
             db,
             layout,
+            private: None,
             http,
             service_auth,
             knot_policy,
@@ -79,6 +81,11 @@ impl AppState {
             committers: Arc::new(Committers::new(None)),
             proxy: None,
         }
+    }
+
+    pub fn with_private(mut self, private: PrivateLayout) -> Self {
+        self.private = Some(Arc::new(private));
+        self
     }
 
     pub fn with_signer(mut self, signer: ServiceSigner, deliberi: Option<Deliberi>) -> Self {

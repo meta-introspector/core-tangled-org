@@ -22,7 +22,7 @@ use tracing_subscriber::{
 mod config;
 
 use config::MirrorConfig;
-use knotmirror_git::layout::Layout;
+use knotmirror_git::layout::{Layout, PrivateLayout};
 use knotmirror_ingest::{IngestRuntime, run as run_ingest};
 use knotmirror_sync::{BackfillWorker, Directory, SyncRuntime};
 use knotmirror_xrpc::{AppState, Deliberi, KnotPolicy, ServiceSigner, router};
@@ -206,6 +206,13 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
         .with_context(|| format!("create {}", cfg.repo.scan_path.display()))?;
     let swept = knot_pack::sweep_incoming(&cfg.repo.scan_path);
     tracing::info!(swept, "swept stale staging dirs");
+    let private = cfg.repo.private_path.clone().map(PrivateLayout::new);
+    if let Some(private) = &private {
+        private
+            .create_root()
+            .with_context(|| format!("create {}", private.root().display()))?;
+        knot_pack::sweep_incoming(private.root());
+    }
 
     let http = http_client(cfg.knot.allow_private)?;
     let ops_http = ops_client()?;
@@ -364,6 +371,9 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
     );
     if let Some(signer) = signer {
         state = state.with_signer(signer, deliberi);
+    }
+    if let Some(private) = private {
+        state = state.with_private(private);
     }
     if !cfg.proxy.services.is_empty() {
         state = state

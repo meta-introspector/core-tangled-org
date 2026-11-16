@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use itertools::Itertools as _;
 use jacquard_common::types::did::Did;
@@ -22,6 +22,47 @@ pub enum Error {
     Init(#[from] gix::init::Error),
     #[error("open scratch repo: {0}")]
     Open(#[from] gix::open::Error),
+}
+
+/// kept off the public layout's path, which joins a did from a request straight onto it
+#[derive(Debug, Clone)]
+pub struct PrivateLayout {
+    root: PathBuf,
+}
+
+impl PrivateLayout {
+    pub fn new(root: PathBuf) -> Self {
+        Self { root }
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn create_root(&self) -> std::io::Result<()> {
+        use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
+
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&self.root)?;
+        std::fs::set_permissions(&self.root, std::fs::Permissions::from_mode(0o700))
+    }
+
+    pub fn repo_path(&self, repo: &Did) -> PathBuf {
+        self.root.join(repo.as_str())
+    }
+
+    pub fn open(&self, repo: &Did) -> Result<gix::Repository, gix::open::Error> {
+        gix::open(self.repo_path(repo))
+    }
+
+    pub fn remove(&self, repo: &Did) -> std::io::Result<()> {
+        match std::fs::remove_dir_all(self.repo_path(repo)) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            other => other,
+        }
+    }
 }
 
 impl Layout {
@@ -69,5 +110,53 @@ impl Layout {
         std::fs::write(info_dir.join("alternates"), alternates)?;
 
         Ok(TempRepository::open(scratch)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use super::*;
+
+    fn did(s: &str) -> Did {
+        Did::new_owned(s).unwrap()
+    }
+
+    #[test]
+    fn the_private_root_is_created_for_its_owner_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = PrivateLayout::new(dir.path().join("a").join("private"));
+        layout.create_root().unwrap();
+        layout.create_root().unwrap();
+        let mode = std::fs::metadata(layout.root())
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o700);
+    }
+
+    #[test]
+    fn the_public_layout_cannot_open_a_private_repo() {
+        let dir = tempfile::tempdir().unwrap();
+        let public = Layout::new(dir.path().join("public"));
+        let private = PrivateLayout::new(dir.path().join("private"));
+        private.create_root().unwrap();
+        let owner = did("did:plc:owner");
+        gix::init_bare(private.repo_path(&owner)).unwrap();
+
+        assert!(private.open(&owner).is_ok());
+        assert!(public.open(&owner).is_err());
+    }
+
+    #[test]
+    fn removing_a_private_repo_is_idempotent() {
+        let dir = tempfile::tempdir().unwrap();
+        let private = PrivateLayout::new(dir.path().to_path_buf());
+        let owner = did("did:plc:owner");
+        private.remove(&owner).unwrap();
+        gix::init_bare(private.repo_path(&owner)).unwrap();
+        private.remove(&owner).unwrap();
+        assert!(private.open(&owner).is_err());
     }
 }
