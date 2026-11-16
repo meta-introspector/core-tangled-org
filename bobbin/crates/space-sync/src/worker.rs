@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use bobbin_edge_index::ClaimIndex;
@@ -42,6 +43,7 @@ const DESCRIBE_KNOT: &str = "org.tangled.knot.describeKnot";
 const DESCRIBE_REPO: &str = "com.atproto.repo.describeRepo";
 const LIST_RECORDS: &str = "com.atproto.repo.listRecords";
 const GET_RECORD: &str = "com.atproto.repo.getRecord";
+const LIST_PRIVATE_REPOS: &str = "org.tangled.temp.repo.listPrivateRepos";
 const PAGE_LIMIT: usize = 100;
 const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
 const HOST_CONCURRENCY: usize = 4;
@@ -225,6 +227,7 @@ pub struct SyncWorker {
     notices: mpsc::Sender<SpaceNotice>,
     inbox: Option<mpsc::Receiver<SpaceNotice>>,
     dirty: Mutex<HashSet<Did<DefaultStr>>>,
+    recalled: AtomicBool,
 }
 
 impl SyncWorker {
@@ -256,6 +259,7 @@ impl SyncWorker {
             notices,
             inbox: Some(inbox),
             dirty: Mutex::new(HashSet::new()),
+            recalled: AtomicBool::new(false),
         }
     }
 
@@ -292,7 +296,7 @@ impl SyncWorker {
 
     async fn follow(&self, mut inbox: mpsc::Receiver<SpaceNotice>, cancel: CancellationToken) {
         info!(did = %self.signer.did(), "syncing private spaces from the mirror's notices");
-        self.round().await;
+        self.recall().await;
         let mut next_tick = self.clock.now_instant() + TICK;
         loop {
             tokio::select! {
@@ -331,9 +335,55 @@ impl SyncWorker {
     }
 
     pub async fn tick(&self) {
+        if !self.recalled.load(Ordering::Relaxed) {
+            self.recall().await;
+        }
         self.retire_published();
         self.refresh_expired().await;
         self.catch_up().await;
+    }
+
+    // the index is in memory and empty after a restart, but the mirror still leases what we read
+    pub async fn recall(&self) {
+        match self.held_by_mirror().await {
+            Ok(repos) => {
+                self.recalled.store(true, Ordering::Relaxed);
+                self.note(SpaceNotice::Changed(repos));
+                self.catch_up().await;
+            }
+            Err(error) => {
+                warn!(%error, "the mirror didn't list its private repos, asking again next tick")
+            }
+        }
+    }
+
+    async fn held_by_mirror(&self) -> Result<Vec<Did<DefaultStr>>, SyncError> {
+        let Some(mirror) = &self.mirror else {
+            return Ok(Vec::new());
+        };
+        let nsid = Nsid::<DefaultStr>::new_owned(LIST_PRIVATE_REPOS)
+            .map_err(|e| SyncError::Decode(e.to_string()))?;
+        let mut repos = Vec::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..PAGE_LIMIT {
+            let mut query = vec![("limit", "1000")];
+            if let Some(cursor) = cursor.as_deref() {
+                query.push(("cursor", cursor));
+            }
+            let mut headers = HeaderMap::new();
+            headers.insert(
+                http::header::AUTHORIZATION,
+                self.bearer(&mirror.did, &nsid)?,
+            );
+            let response = mirror.proxy.forward_raw(&nsid, &query, headers).await?;
+            let page = self.read_json::<SpacesPage>(response).await?;
+            repos.extend(page.spaces.into_iter().map(|space| space.did));
+            cursor = page.cursor;
+            if cursor.is_none() {
+                return Ok(repos);
+            }
+        }
+        Err(SyncError::Truncated(PAGE_LIMIT))
     }
 
     pub async fn round(&self) {
@@ -900,33 +950,38 @@ impl SyncWorker {
     ) -> Result<T, SyncError> {
         let nsid =
             Nsid::<DefaultStr>::new_owned(nsid).map_err(|e| SyncError::Decode(e.to_string()))?;
-        let now = self.clock.now_unix_micros().raw() / 1_000_000;
-        let header = |value: String| {
-            http::HeaderValue::from_str(&value).map_err(|e| SyncError::Read(e.to_string()))
-        };
-        let bearer = |audience: &Did<DefaultStr>| {
-            header(format!(
-                "Bearer {}",
-                self.signer.token(audience, &nsid, now)
-            ))
-        };
         let mut headers = HeaderMap::new();
         let response = match (auth, self.mirror.as_ref()) {
             (None, _) => self.proxy.forward(host, &nsid, query, headers).await?,
             (Some(auth), None) => {
-                headers.insert(http::header::AUTHORIZATION, bearer(auth.audience)?);
+                headers.insert(
+                    http::header::AUTHORIZATION,
+                    self.bearer(auth.audience, &nsid)?,
+                );
                 self.proxy.forward(host, &nsid, query, headers).await?
             }
             (Some(auth), Some(mirror)) => {
-                headers.insert(http::header::AUTHORIZATION, bearer(&mirror.did)?);
+                headers.insert(
+                    http::header::AUTHORIZATION,
+                    self.bearer(&mirror.did, &nsid)?,
+                );
                 headers.insert(
                     http::HeaderName::from_static(PROXY_HEADER),
-                    header(format!("{}#tangled_knot", auth.knot))?,
+                    header_value(format!("{}#tangled_knot", auth.knot))?,
                 );
                 mirror.proxy.forward_raw(&nsid, query, headers).await?
             }
         };
         self.read_json(response).await
+    }
+
+    fn bearer(
+        &self,
+        audience: &Did<DefaultStr>,
+        nsid: &Nsid<DefaultStr>,
+    ) -> Result<http::HeaderValue, SyncError> {
+        let now = self.clock.now_unix_micros().raw() / 1_000_000;
+        header_value(format!("Bearer {}", self.signer.token(audience, nsid, now)))
     }
 
     async fn read_json<T: serde::de::DeserializeOwned>(
@@ -951,6 +1006,10 @@ impl SyncWorker {
         }
         serde_json::from_slice(&body).map_err(|e| SyncError::Decode(e.to_string()))
     }
+}
+
+fn header_value(value: String) -> Result<http::HeaderValue, SyncError> {
+    http::HeaderValue::from_str(&value).map_err(|e| SyncError::Read(e.to_string()))
 }
 
 fn lookback_tid(now_unix_micros: u64) -> Tid {

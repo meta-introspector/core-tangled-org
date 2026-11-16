@@ -32,6 +32,8 @@ const LIST_OPS: &str = "/xrpc/org.tangled.space.listRepoOps";
 const DESCRIBE_REPO: &str = "/xrpc/com.atproto.repo.describeRepo";
 const LIST_RECORDS: &str = "/xrpc/com.atproto.repo.listRecords";
 const GET_RECORD: &str = "/xrpc/com.atproto.repo.getRecord";
+const LIST_HOSTS: &str = "/xrpc/com.atproto.sync.listHosts";
+const LIST_PRIVATE: &str = "/xrpc/org.tangled.temp.repo.listPrivateRepos";
 
 fn signer() -> ServiceSigner {
     let key = SigningKey::from_slice(&[9u8; 32]).unwrap();
@@ -97,11 +99,7 @@ async fn fixture(spaces: Value, ops: Value) -> Fixture {
     let server = MockServer::start().await;
     let hostname = format!("127.0.0.1:{}", server.address().port());
     for (path, key, body) in [
-        (
-            "/xrpc/com.atproto.sync.listHosts",
-            None,
-            json!({"hosts": [{"hostname": hostname}]}),
-        ),
+        (LIST_HOSTS, None, json!({"hosts": [{"hostname": hostname}]})),
         (
             "/xrpc/org.tangled.knot.describeKnot",
             None,
@@ -598,17 +596,8 @@ async fn private_reads_go_through_the_mirror_naming_the_knot() {
         index,
         ..
     } = fixture(json!({"spaces": []}), json!({"ops": []})).await;
-    let mirror = MockServer::start().await;
-    mount(&mirror, LIST_SPACES, None, live_space()).await;
-    mount(&mirror, LIST_OPS, Some(("space", REPO)), json!({"ops": []})).await;
-    seed(&mirror).await;
-    let proxy = MirrorProxy::new(
-        &Url::parse(&mirror.uri()).unwrap(),
-        Arc::new(SystemClock::new()),
-        RuntimeHasher::default(),
-    )
-    .unwrap();
-    let worker = worker.with_mirror(Arc::new(proxy), did(MIRROR_DID));
+    let mirror = mirror_holding_the_space().await;
+    let worker = through(&mirror, worker);
 
     worker.round().await;
     assert!(index.contains(&did(REPO)));
@@ -633,6 +622,88 @@ async fn private_reads_go_through_the_mirror_naming_the_knot() {
         );
         assert_eq!(audience(request), MIRROR_DID);
     }
+}
+
+async fn mirror_holding_the_space() -> MockServer {
+    let mirror = MockServer::start().await;
+    mount(&mirror, LIST_SPACES, None, live_space()).await;
+    mount(&mirror, LIST_OPS, Some(("space", REPO)), json!({"ops": []})).await;
+    mount(
+        &mirror,
+        LIST_PRIVATE,
+        None,
+        json!({"spaces": [{"uri": REPO}]}),
+    )
+    .await;
+    seed(&mirror).await;
+    mirror
+}
+
+fn through(mirror: &MockServer, worker: SyncWorker) -> SyncWorker {
+    let proxy = MirrorProxy::new(
+        &Url::parse(&mirror.uri()).unwrap(),
+        Arc::new(SystemClock::new()),
+        RuntimeHasher::default(),
+    )
+    .unwrap();
+    worker.with_mirror(Arc::new(proxy), did(MIRROR_DID))
+}
+
+#[tokio::test]
+async fn a_restart_takes_back_the_spaces_the_mirror_holds() {
+    let Fixture {
+        server: knot,
+        worker,
+        index,
+        ..
+    } = fixture(json!({"spaces": []}), json!({"ops": []})).await;
+    let mirror = mirror_holding_the_space().await;
+    let worker = through(&mirror, worker);
+
+    worker.recall().await;
+    assert!(index.contains(&did(REPO)));
+    assert_eq!(hits(&knot, LIST_HOSTS).await, 0, "no knot needs finding");
+    let asked: Vec<_> = mirror
+        .received_requests()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|request| request.url.path() == LIST_PRIVATE)
+        .collect();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(audience(&asked[0]), MIRROR_DID);
+    assert!(!asked[0].headers.contains_key("atproto-proxy"));
+}
+
+#[tokio::test]
+async fn a_mirror_that_didnt_answer_is_asked_again_on_the_next_tick() {
+    // keep `_knot` bound, dropped servers go back to wiremock's pool and the mirror can get one
+    let Fixture {
+        server: _knot,
+        worker,
+        index,
+        ..
+    } = fixture(json!({"spaces": []}), json!({"ops": []})).await;
+    let mirror = mirror_holding_the_space().await;
+    Mock::given(method("GET"))
+        .and(path(LIST_PRIVATE))
+        .respond_with(ResponseTemplate::new(503))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&mirror)
+        .await;
+    let worker = through(&mirror, worker);
+
+    worker.recall().await;
+    assert!(!index.contains(&did(REPO)));
+    worker.tick().await;
+    assert!(index.contains(&did(REPO)));
+    worker.tick().await;
+    assert_eq!(
+        hits(&mirror, LIST_PRIVATE).await,
+        2,
+        "once the mirror answered it isn't asked again"
+    );
 }
 
 async fn hits(server: &MockServer, endpoint: &str) -> usize {
