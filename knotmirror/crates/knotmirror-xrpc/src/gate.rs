@@ -329,7 +329,11 @@ fn names(token: &str, needs_ref: bool, repo: &Did, rev: Option<&str>) -> bool {
         Some(claimed) => claimed.is_some() && claimed == rev,
         None => !needs_ref,
     };
-    claim("repo") == Some(Some(repo.as_str())) && ref_agrees
+    let repos = payload
+        .get("repos")
+        .and_then(Value::as_array)
+        .and_then(|repos| repos.iter().map(Value::as_str).collect::<Option<Vec<_>>>());
+    repos.is_some_and(|repos| repos.contains(&repo.as_str())) && ref_agrees
 }
 
 #[cfg(test)]
@@ -745,7 +749,7 @@ mod tests {
 
         fn claims_on(&self, from: &Actor, lxm: &str, repo: &str) -> Value {
             let mut claims = from.claims(&self.mirror.did, lxm);
-            claims["repo"] = json!(repo);
+            claims["repos"] = json!([repo]);
             claims
         }
 
@@ -788,11 +792,11 @@ mod tests {
                 c.as_object_mut().unwrap().remove("lxm");
             });
             let no_repo = on_private(&|c| {
-                c.as_object_mut().unwrap().remove("repo");
+                c.as_object_mut().unwrap().remove("repos");
             });
-            let other_repo = on_private(&|c| c["repo"] = json!(OTHER_PRIVATE));
-            let public_repo = on_private(&|c| c["repo"] = json!(PUBLIC));
-            let repo_not_a_string = on_private(&|c| c["repo"] = json!([PRIVATE]));
+            let other_repo = on_private(&|c| c["repos"] = json!([OTHER_PRIVATE]));
+            let public_repo = on_private(&|c| c["repos"] = json!([PUBLIC]));
+            let repos_not_a_list = on_private(&|c| c["repos"] = json!(PRIVATE));
             let forged = sign_with(9, &w.claims_on(&w.bobbin, nsid, PRIVATE));
             for (who, token) in [
                 ("no token", None),
@@ -809,7 +813,7 @@ mod tests {
                 ("no repo", Some(no_repo)),
                 ("another private repo", Some(other_repo)),
                 ("a public repo", Some(public_repo)),
-                ("a repo that isn't a string", Some(repo_not_a_string)),
+                ("repos that isn't a list", Some(repos_not_a_list)),
                 (
                     "nothing bound",
                     Some(w.bobbin.sign(&w.bobbin.claims(&w.mirror.did, nsid))),
@@ -955,10 +959,10 @@ mod tests {
         let w = world(true).await;
         let route = archive_route(&w);
         let missing = w.missing(&route).await;
-        let other_repo = archive_link(&w, |c| c["repo"] = json!(OTHER_PRIVATE));
+        let other_repo = archive_link(&w, |c| c["repos"] = json!([OTHER_PRIVATE]));
         let other_ref = archive_link(&w, |c| c["ref"] = json!(w.base));
         let no_repo = archive_link(&w, |c| {
-            c.as_object_mut().unwrap().remove("repo");
+            c.as_object_mut().unwrap().remove("repos");
         });
         let no_ref = archive_link(&w, |c| {
             c.as_object_mut().unwrap().remove("ref");
@@ -977,7 +981,7 @@ mod tests {
         };
         let swapped_payload = {
             let good = archive_link(&w, |_| {});
-            let other = archive_link(&w, |c| c["repo"] = json!(OTHER_PRIVATE));
+            let other = archive_link(&w, |c| c["repos"] = json!([OTHER_PRIVATE]));
             let mut parts: Vec<&str> = good.split('.').collect();
             parts[1] = other.split('.').nth(1).unwrap();
             parts.join(".")
@@ -1445,20 +1449,20 @@ mod tests {
                 (
                     "a link with no repo",
                     Some(edited(&|c| {
-                        c.as_object_mut().unwrap().remove("repo");
+                        c.as_object_mut().unwrap().remove("repos");
                     })),
                 ),
                 (
                     "a link for another private repo",
-                    Some(edited(&|c| c["repo"] = json!(OTHER_PRIVATE))),
+                    Some(edited(&|c| c["repos"] = json!([OTHER_PRIVATE]))),
                 ),
                 (
                     "a link for a public repo",
-                    Some(edited(&|c| c["repo"] = json!(PUBLIC))),
+                    Some(edited(&|c| c["repos"] = json!([PUBLIC]))),
                 ),
                 (
-                    "a link whose repo isn't a string",
-                    Some(edited(&|c| c["repo"] = json!([PRIVATE]))),
+                    "a link whose repos isn't a list",
+                    Some(edited(&|c| c["repos"] = json!(PRIVATE))),
                 ),
                 (
                     "a link that names a ref",
@@ -1499,6 +1503,72 @@ mod tests {
                 post(&w, nsid, &missing, &push, None).await,
                 "{nsid}"
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_token_opens_a_private_repo_only_when_its_repos_list_names_it() {
+        type Edit = fn(&mut Value);
+        const LIST_BRANCHES: &str = "org.tangled.temp.git.listBranches";
+        let w = world(true).await;
+        let push = w.owner.sign(&w.owner.claims(&w.mirror.did, PUSH));
+        let read = Route {
+            nsid: LIST_BRANCHES,
+            params: vec![("repo", PRIVATE.to_owned())],
+        };
+        let delete = delete_body(PRIVATE, "main");
+        let missing_read = w.missing(&read).await;
+        let missing_archive = w.missing(&archive_route(&w)).await;
+        let missing_write = post(&w, DELETE, &delete_body(MISSING, "main"), &push, None).await;
+
+        let ask = async |edit: Edit| {
+            let mut header = w.claims_on(&w.bobbin, LIST_BRANCHES, PRIVATE);
+            edit(&mut header);
+            let header = w.bobbin.sign(&header);
+            let read = w
+                .ask(LIST_BRANCHES, &read.on(&[PRIVATE]), Some(&header))
+                .await;
+            let archive = through_link(&w, PRIVATE, &w.head, &archive_link(&w, edit)).await;
+            let mut write = w.claims_on(&w.bobbin, DELETE, PRIVATE);
+            edit(&mut write);
+            let write = post(&w, DELETE, &delete, &push, Some(&w.bobbin.sign(&write))).await;
+            [read, archive, write]
+        };
+        let missing = [missing_read, missing_archive, missing_write];
+
+        let refused: [(&str, Edit); 6] = [
+            ("no repos", |c| {
+                c.as_object_mut().unwrap().remove("repos");
+            }),
+            ("only the old repo string", |c| {
+                c.as_object_mut().unwrap().remove("repos");
+                c["repo"] = json!(PRIVATE);
+            }),
+            ("an empty list", |c| c["repos"] = json!([])),
+            ("a list without the repo", |c| {
+                c["repos"] = json!([OTHER_PRIVATE])
+            }),
+            ("a list that isn't all strings", |c| {
+                c["repos"] = json!([PRIVATE, 7])
+            }),
+            ("a list of lists", |c| c["repos"] = json!([[PRIVATE]])),
+        ];
+        for (what, edit) in refused {
+            for (answer, missing) in ask(edit).await.iter().zip(&missing) {
+                assert_eq!(answer, missing, "{what}");
+            }
+        }
+        let served: [(&str, Edit); 2] = [
+            ("the repo alone", |c| c["repos"] = json!([PRIVATE])),
+            ("the repo next to another", |c| {
+                c["repos"] = json!([OTHER_PRIVATE, PRIVATE]);
+            }),
+        ];
+        for (what, edit) in served {
+            for (answer, missing) in ask(edit).await.iter().zip(&missing) {
+                assert_ne!(answer, missing, "{what}");
+                assert!(answer.no_store(), "{what}: {:?}", answer.headers);
+            }
         }
     }
 
