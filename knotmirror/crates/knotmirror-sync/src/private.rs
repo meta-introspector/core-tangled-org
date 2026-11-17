@@ -278,7 +278,7 @@ impl PrivateWorker {
 
     /// anything that waits on a knot goes in a job, or the loop stalls
     async fn step(&mut self) -> Result<bool, crate::SyncError> {
-        self.spawn_due().await?;
+        self.runner.spawn_due().await?;
         tokio::select! {
             () = self.shared.cancel.cancelled() => return Ok(false),
             notice = self.inbox.recv() => match notice {
@@ -303,7 +303,7 @@ impl PrivateWorker {
         Ok(true)
     }
 
-    pub async fn handle(&self, notice: PrivateNotice) {
+    async fn handle(&self, notice: PrivateNotice) {
         match notice {
             PrivateNotice::Changed(repos) => {
                 let wanted = self.shared.want(repos).await;
@@ -320,19 +320,6 @@ impl PrivateWorker {
         }
     }
 
-    pub async fn round(&self) {
-        self.shared.round().await;
-    }
-
-    pub async fn tick(&self) {
-        self.shared.tick().await;
-    }
-
-    pub async fn spawn_due(&self) -> Result<(), crate::SyncError> {
-        self.runner.spawn_due().await?;
-        Ok(())
-    }
-
     fn spawn_job<F, Fut>(&self, job: F)
     where
         F: FnOnce(Arc<Shared>) -> Fut,
@@ -344,16 +331,6 @@ impl PrivateWorker {
             job.await;
             shared.jobs_done.notify_one();
         });
-    }
-
-    pub async fn idle(&self) {
-        self.runner.idle().await;
-    }
-
-    pub async fn settled(&self) {
-        self.jobs.close();
-        self.jobs.wait().await;
-        self.jobs.reopen();
     }
 }
 
@@ -389,17 +366,6 @@ impl Shared {
         let mut wanted = self.wanted();
         unheld.retain(|repo| wanted.insert(repo.clone()));
         unheld
-    }
-
-    async fn tick(&self) {
-        self.retire_published().await;
-        self.refresh_expired().await;
-        self.take_wanted().await;
-    }
-
-    async fn round(&self) {
-        self.forget_orphans().await;
-        self.sync_hosts().await;
     }
 
     async fn sync_hosts(&self) {

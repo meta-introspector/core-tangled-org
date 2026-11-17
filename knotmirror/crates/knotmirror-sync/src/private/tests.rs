@@ -565,6 +565,31 @@ async fn world() -> Option<World> {
     })
 }
 
+impl Shared {
+    async fn round(&self) {
+        self.forget_orphans().await;
+        self.sync_hosts().await;
+    }
+
+    async fn tick(&self) {
+        self.retire_published().await;
+        self.refresh_expired().await;
+        self.take_wanted().await;
+    }
+}
+
+impl PrivateWorker {
+    async fn idle(&self) {
+        self.runner.idle().await;
+    }
+
+    async fn settled(&self) {
+        self.jobs.close();
+        self.jobs.wait().await;
+        self.jobs.reopen();
+    }
+}
+
 impl World {
     fn leased(&self, name: &str) -> (Did, PathBuf, String) {
         let (dir, tip) = source_repo(self.sources.path(), name);
@@ -590,7 +615,7 @@ impl World {
     }
 
     async fn synced(&mut self) {
-        self.worker.spawn_due().await.unwrap();
+        self.worker.runner.spawn_due().await.unwrap();
         self.worker.idle().await;
     }
 
@@ -684,7 +709,7 @@ async fn a_repo_only_shows_up_once_it_is_fully_synced() {
     world.knot.hold_fetches_after(1);
 
     world.notify(changed("reef")).await;
-    world.worker.spawn_due().await.unwrap();
+    world.worker.runner.spawn_due().await.unwrap();
     world.knot.fetch_after(1).await;
     assert!(
         world
@@ -801,7 +826,7 @@ async fn a_lapse_during_the_first_sync_leaves_nothing_behind() {
     world.leased("reef");
     world.notify(changed("reef")).await;
     world.knot.hold_fetches();
-    world.worker.spawn_due().await.unwrap();
+    world.worker.runner.spawn_due().await.unwrap();
     world.knot.fetch_after(0).await;
 
     world.notify(gone("reef")).await;
@@ -828,7 +853,7 @@ async fn a_lapse_during_a_resync_leaves_nothing_behind() {
     let seen = world.knot.fetches();
     world.knot.hold_fetches();
     world.notify(changed("reef")).await;
-    world.worker.spawn_due().await.unwrap();
+    world.worker.runner.spawn_due().await.unwrap();
     world.knot.fetch_after(seen).await;
 
     world.notify(gone("reef")).await;
@@ -857,7 +882,7 @@ async fn a_lapse_during_a_resync_that_then_fails_leaves_nothing_behind() {
     world.knot.hold_fetches();
     world.knot.fail_packs();
     world.notify(changed("reef")).await;
-    world.worker.spawn_due().await.unwrap();
+    world.worker.runner.spawn_due().await.unwrap();
     world.knot.fetch_after(seen).await;
 
     world.notify(gone("reef")).await;
@@ -881,7 +906,7 @@ async fn a_notice_during_a_sync_gets_another_sync() {
     let (reef, dir, _) = world.leased("reef");
     world.notify(changed("reef")).await;
     world.knot.hold_fetches();
-    world.worker.spawn_due().await.unwrap();
+    world.worker.runner.spawn_due().await.unwrap();
     world.knot.fetch_after(0).await;
 
     let newer = commit(&dir);
@@ -931,7 +956,7 @@ async fn a_published_repo_drops_its_private_copy() {
         })
         .await
         .unwrap();
-    world.worker.tick().await;
+    world.worker.shared.tick().await;
 
     assert!(world.layout.open(&reef).is_err());
     assert!(world.db.private_repos().await.unwrap().is_empty());
@@ -950,7 +975,7 @@ async fn a_restart_takes_what_the_knots_still_lease() {
     world.knot.unlease(&plc("reef"));
     world.leased("tide");
 
-    world.worker.round().await;
+    world.worker.shared.round().await;
     world.synced().await;
 
     assert!(
@@ -970,7 +995,7 @@ async fn a_knot_can_only_lease_repos_its_did_document_gives_it() {
     let (dir, _) = source_repo(world.sources.path(), "foreign");
     world.knot.lease(&plc("foreign"), &dir, None);
 
-    world.worker.round().await;
+    world.worker.shared.round().await;
     assert!(world.db.private_repos().await.unwrap().is_empty());
     world.notify(changed("foreign")).await;
     assert!(world.db.private_repos().await.unwrap().is_empty());
@@ -1013,7 +1038,7 @@ async fn a_restart_drops_files_nothing_holds() {
     let stray = did("stray");
     gix::init_bare(world.layout.repo_path(&stray)).unwrap();
 
-    world.worker.round().await;
+    world.worker.shared.round().await;
 
     assert!(world.layout.open(&stray).is_err());
     assert!(world.private_dirs().is_empty());
@@ -1038,7 +1063,7 @@ async fn a_lease_the_knot_renewed_stays_and_one_it_didnt_goes() {
         .edit(&plc("reef"), |repo| repo.expires_at = Some(renewed.clone()));
     world.knot.unlease(&plc("kelp"));
 
-    world.worker.tick().await;
+    world.worker.shared.tick().await;
 
     assert!(world.layout.open(&reef).is_ok());
     assert!(world.layout.open(&kelp).is_err());
@@ -1058,7 +1083,7 @@ async fn an_expired_lease_in_the_listing_drops_the_repo() {
     let past = (Utc::now() - TimeDelta::hours(1)).to_rfc3339();
     world.knot.lease(&plc("reef"), &dir, Some(past.as_str()));
 
-    world.worker.round().await;
+    world.worker.shared.round().await;
 
     assert!(world.layout.open(&reef).is_err());
     assert!(world.db.private_repos().await.unwrap().is_empty());

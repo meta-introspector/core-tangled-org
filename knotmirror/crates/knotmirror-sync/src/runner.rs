@@ -162,6 +162,7 @@ impl<Q: Queue> Runner<Q> {
         Ok(spawned)
     }
 
+    #[cfg(test)]
     pub(crate) async fn idle(&self) {
         self.tasks.close();
         self.tasks.wait().await;
