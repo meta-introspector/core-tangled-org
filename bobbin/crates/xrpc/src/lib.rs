@@ -4276,12 +4276,6 @@ async fn redirect_to_mirror(
     private: bool,
 ) -> Result<Response, XrpcError> {
     let mut location = configured_mirror(&state)?.host().xrpc_url(&nsid);
-    let param = |name: &str| {
-        params
-            .iter()
-            .find(|(k, _)| k == name)
-            .map(|(_, v)| v.as_str())
-    };
     location.query_pairs_mut().extend_pairs(
         params
             .iter()
@@ -4289,10 +4283,14 @@ async fn redirect_to_mirror(
     );
     let cache = if private {
         // the token pins the repo and ref because the mirror only sees this url, not the caller
-        let (Some(repo), Some(rev)) = (param("repo"), param("ref")) else {
+        let rev = params
+            .iter()
+            .find(|(k, _)| k == "ref")
+            .map(|(_, v)| v.as_str());
+        let (Some(repo), Some(rev)) = (sole_repo(&params), rev) else {
             return Err(XrpcError::InvalidParams("repo and ref are required".into()));
         };
-        let token = mirror_token(&state, &nsid, &[("repo", repo), ("ref", rev)])?;
+        let token = mirror_token(&state, &nsid, &[("repo", repo.as_str()), ("ref", rev)])?;
         location
             .query_pairs_mut()
             .append_pair(ARCHIVE_TOKEN_PARAM, &token);

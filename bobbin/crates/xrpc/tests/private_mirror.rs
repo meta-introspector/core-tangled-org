@@ -530,3 +530,12 @@ async fn a_private_repo_named_next_to_the_viewers_own_reads_as_a_missing_one() {
         assert_eq!(refused, missing, "{method} {hidden}");
     }
 }
+
+#[tokio::test]
+async fn a_private_archive_link_is_only_made_for_one_repo() {
+    let w = world().await;
+    let query = format!("repo={PUBLIC}&repo={PRIVATE}&ref=main");
+    let response = w.get(ARCHIVE, &query, Some(&w.owner)).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(response.headers().get("location").is_none());
+}
