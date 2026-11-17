@@ -1,6 +1,6 @@
 import { createBobbinClient } from "#lib/api/client.ts";
 import { NUDGE_COOKIE } from "#lib/auth/onboarding.ts";
-import { cookieDiffStyle } from "#lib/components/repo/diffStyle.svelte.ts";
+import { cookieDiffStyle } from "#lib/components/repo/diffStyle.ts";
 import { migrationPending } from "#lib/migration/status.ts";
 import { getPublicConfig } from "#lib/server/config.ts";
 import type { LayoutServerLoad } from "./$types";
