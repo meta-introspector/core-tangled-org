@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select month as \"month!\", repo_did as \"repo_did!\", commits as \"commits!\",\n                      month_repos as \"month_repos!\"\n               from (\n                   select month, repo_did, count(*) as commits,\n                          count(*) over (partition by month) as month_repos,\n                          row_number() over (partition by month order by count(*) desc, repo_did) as rank\n                   from seen_commits\n                   where committer = any($1) and month >= $2 and month < $3\n                     and repo_did is not null\n                   group by month, repo_did\n               ) ranked\n               where rank <= $4\n               order by month desc, commits desc, repo_did",
+  "query": "select month as \"month!\", repo_did as \"repo_did!\", commits as \"commits!\",\n                      month_repos as \"month_repos!\"\n               from (\n                   select month, repo_did, count(*) as commits,\n                          count(*) over (partition by month) as month_repos,\n                          row_number() over (partition by month order by count(*) desc, repo_did) as rank\n                   from seen_commits\n                   where author = any($1) and month >= $2 and month < $3\n                     and repo_did is not null\n                   group by month, repo_did\n               ) ranked\n               where rank <= $4\n               order by month desc, commits desc, repo_did",
   "describe": {
     "columns": [
       {
@@ -53,5 +53,5 @@
       null
     ]
   },
-  "hash": "4769374e65426651dab469ed5eb3e4c393f0abb3a46aeda2b361f9e3333de7bf"
+  "hash": "35a2a817d9c221a80e754258bad44fb0456015b0b4c64f70d9a04e94133d3f4a"
 }

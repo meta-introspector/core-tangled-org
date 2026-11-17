@@ -15,7 +15,7 @@ use crate::IndexError;
 
 const BATCH_SIZE: i64 = 64;
 const SAVE_CHUNK: usize = 1_000;
-const MAX_COMMITTER_LEN: usize = 2_048;
+const MAX_AUTHOR_LEN: usize = 2_048;
 const MAX_SUBJECT_CHARS: usize = 200;
 const PRUNE_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -144,18 +144,18 @@ pub fn scan(
         for info in walk {
             let info = info.map_err(|e| e.to_string())?;
             let commit = info.object().map_err(|e| e.to_string())?;
-            let committer = commit.committer().map_err(|e| e.to_string())?;
-            let Some((seconds, month)) = committer
+            let author = commit.author().map_err(|e| e.to_string())?;
+            let Some((seconds, month)) = author
                 .time()
                 .ok()
                 .and_then(|time| Some((time.seconds, window.month_of(time.seconds)?)))
             else {
                 continue;
             };
-            let Some(committed_at) = DateTime::from_timestamp(seconds, 0) else {
+            let Some(authored_at) = DateTime::from_timestamp(seconds, 0) else {
                 continue;
             };
-            let Some(committer) = normalize_committer(&committer.email.to_string()) else {
+            let Some(author) = normalize_author(&author.email.to_string()) else {
                 continue;
             };
             let subject = commit
@@ -165,8 +165,8 @@ pub fn scan(
             commits.push(CommitActivity {
                 oid: info.id.as_bytes().to_vec(),
                 repo: did.clone(),
-                committer,
-                committed_at,
+                author,
+                authored_at,
                 month,
                 subject,
             });
@@ -189,9 +189,9 @@ fn subject_of(summary: &str) -> String {
 }
 
 /// dids keep their case and emails get lowercased
-fn normalize_committer(email: &str) -> Option<String> {
+fn normalize_author(email: &str) -> Option<String> {
     let email = email.trim();
-    if email.is_empty() || email.len() > MAX_COMMITTER_LEN {
+    if email.is_empty() || email.len() > MAX_AUTHOR_LEN {
         return None;
     }
     Some(match Did::new(email) {
@@ -221,19 +221,24 @@ mod tests {
         assert!(out.status.success(), "git {args:?}: {out:?}");
     }
 
-    fn commit(dir: &Path, file: &str, committer: &str, at: NaiveDate) {
+    fn commit(dir: &Path, file: &str, author: &str, at: NaiveDate) {
         std::fs::write(dir.join(file), file).unwrap();
         git(dir, &[], &["add", file]);
         let date = at.and_hms_opt(12, 0, 0).unwrap().and_utc().to_rfc3339();
+        let committed = (at + Days::new(3))
+            .and_hms_opt(12, 0, 0)
+            .unwrap()
+            .and_utc()
+            .to_rfc3339();
         git(
             dir,
             &[
                 ("GIT_AUTHOR_NAME", "author"),
-                ("GIT_AUTHOR_EMAIL", "not-the-committer@example.com"),
+                ("GIT_AUTHOR_EMAIL", author),
                 ("GIT_AUTHOR_DATE", &date),
                 ("GIT_COMMITTER_NAME", "committer"),
-                ("GIT_COMMITTER_EMAIL", committer),
-                ("GIT_COMMITTER_DATE", &date),
+                ("GIT_COMMITTER_EMAIL", "not-the-author@example.com"),
+                ("GIT_COMMITTER_DATE", &committed),
             ],
             &["commit", "-q", "-m", file],
         );
@@ -277,13 +282,8 @@ mod tests {
             .unwrap()
         }
 
-        fn commit(&self, file: &str, committer: &str) {
-            commit(
-                self.dir.path(),
-                file,
-                committer,
-                self.current + Days::new(2),
-            );
+        fn commit(&self, file: &str, author: &str) {
+            commit(self.dir.path(), file, author, self.current + Days::new(2));
         }
     }
 
@@ -291,14 +291,14 @@ mod tests {
         let mut counted: Vec<_> = scan
             .commits
             .iter()
-            .map(|c| (c.committer.clone(), c.month))
+            .map(|c| (c.author.clone(), c.month))
             .collect();
         counted.sort();
         counted
     }
 
     #[test]
-    fn every_branch_counts_under_its_committer_and_utc_month() {
+    fn every_branch_counts_under_its_author_and_utc_month() {
         let fixture = Fixture::new();
         let scan = fixture.scan(&[]);
         let month = |months| fixture.current - Months::new(months);
@@ -336,7 +336,7 @@ mod tests {
             .expect("main commit scanned");
         assert_eq!(main.repo.as_str(), "did:plc:repo");
         assert_eq!(
-            main.committed_at.date_naive(),
+            main.authored_at.date_naive(),
             fixture.current + Days::new(1)
         );
     }

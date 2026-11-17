@@ -33,12 +33,12 @@ async fn test_db() -> Option<Db> {
     Some(db)
 }
 
-fn commit(oid: u8, committer: &str, month: NaiveDate) -> CommitActivity {
+fn commit(oid: u8, author: &str, month: NaiveDate) -> CommitActivity {
     CommitActivity {
         oid: vec![oid; 20],
         repo: Did::new_static("did:plc:repo").unwrap(),
-        committer: committer.to_owned(),
-        committed_at: month.and_hms_opt(0, 0, 0).unwrap().and_utc()
+        author: author.to_owned(),
+        authored_at: month.and_hms_opt(0, 0, 0).unwrap().and_utc()
             + chrono::TimeDelta::seconds(oid.into()),
         month,
         subject: format!("commit {oid:02x}"),
@@ -82,14 +82,14 @@ async fn a_commit_counts_once_however_often_it_is_seen() {
     assert_eq!(db.save_commit_activity(&commits).await.unwrap(), 3);
     assert_eq!(db.save_commit_activity(&commits).await.unwrap(), 0);
 
-    let committers = [ACTOR.to_owned(), "person@example.com".to_owned()];
+    let authors = [ACTOR.to_owned(), "person@example.com".to_owned()];
     let counts = db
-        .commit_counts(&committers, month, month + Months::new(1), 24)
+        .commit_counts(&authors, month, month + Months::new(1), 24)
         .await
         .unwrap();
     assert_eq!(counts, [(month, 3)]);
     let counts = db
-        .commit_counts(&committers[1..], month, month + Months::new(1), 24)
+        .commit_counts(&authors[1..], month, month + Months::new(1), 24)
         .await
         .unwrap();
     assert_eq!(counts, [(month, 2)]);
@@ -108,16 +108,14 @@ async fn details_fill_in_without_counting_again() {
     let commits = [commit(0xaa, ACTOR, month), commit(0xbb, ACTOR, month)];
     assert_eq!(db.save_commit_activity(&commits).await.unwrap(), 1);
 
-    let committers = [ACTOR.to_owned()];
+    let authors = [ACTOR.to_owned()];
     let before = month + Months::new(1);
     assert_eq!(
-        db.commit_counts(&committers, month, before, 24)
-            .await
-            .unwrap(),
+        db.commit_counts(&authors, month, before, 24).await.unwrap(),
         [(month, 1)]
     );
     let recent = db
-        .recent_commits(&committers, month, before, 50)
+        .recent_commits(&authors, month, before, 50)
         .await
         .unwrap();
     assert_eq!(
@@ -144,10 +142,10 @@ async fn commits_group_by_repo_and_keep_the_newest_per_repo() {
     .await
     .unwrap();
 
-    let committers = [ACTOR.to_owned()];
+    let authors = [ACTOR.to_owned()];
     let before = month + Months::new(1);
     let counts = db
-        .repo_commit_counts(&committers, month, before, 10)
+        .repo_commit_counts(&authors, month, before, 10)
         .await
         .unwrap();
     assert_eq!(
@@ -158,7 +156,7 @@ async fn commits_group_by_repo_and_keep_the_newest_per_repo() {
         [("did:plc:core", 2, 2), ("did:plc:hop", 1, 2)]
     );
     let busiest = db
-        .repo_commit_counts(&committers, month, before, 1)
+        .repo_commit_counts(&authors, month, before, 1)
         .await
         .unwrap();
     assert_eq!(
@@ -168,10 +166,7 @@ async fn commits_group_by_repo_and_keep_the_newest_per_repo() {
             .collect::<Vec<_>>(),
         [("did:plc:core", 2, 2)]
     );
-    let recent = db
-        .recent_commits(&committers, month, before, 1)
-        .await
-        .unwrap();
+    let recent = db.recent_commits(&authors, month, before, 1).await.unwrap();
     assert_eq!(
         recent
             .iter()
