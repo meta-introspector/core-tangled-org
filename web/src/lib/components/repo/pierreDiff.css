@@ -116,8 +116,16 @@
 	border-radius: 0;
 }
 
-[data-separator-content] {
-	justify-content: center;
+[data-unmodified-lines] {
+	position: absolute;
+	inset-inline: 0;
+	padding-inline: 1ch;
+	text-align: center;
+	pointer-events: none;
+}
+
+[data-expand-index] [data-separator-content]:hover [data-unmodified-lines] {
+	text-decoration: underline;
 }
 
 [data-separator="simple"] {
