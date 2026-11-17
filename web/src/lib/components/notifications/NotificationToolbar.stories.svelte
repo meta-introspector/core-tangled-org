@@ -7,7 +7,7 @@
 		title: "Notifications/NotificationToolbar",
 		component: NotificationToolbar,
 		tags: ["autodocs"],
-		args: { onRefresh: fn() }
+		args: { onMarkAllRead: fn() }
 	});
 </script>
 

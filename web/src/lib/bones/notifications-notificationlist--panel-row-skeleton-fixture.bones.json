@@ -1,0 +1,61 @@
+{
+	"breakpoints": {
+		"375": {
+			"name": "notifications-notificationlist--panel-row-skeleton-fixture",
+			"viewportWidth": 328,
+			"width": 328,
+			"height": 60,
+			"bones": [
+				[0, 0, 100, 60, 0, true, 0, true],
+				[2.439, 14, 9.7561, 32, "50%"],
+				[9.1463, 36, 3.6585, 12, 0],
+				[17.0732, 12, 62.1951, 16, 6],
+				[17.0732, 32, 62.1951, 16, 6],
+				[84.1463, 32, 13.4146, 15, 6]
+			]
+		},
+		"768": {
+			"name": "notifications-notificationlist--panel-row-skeleton-fixture",
+			"viewportWidth": 576,
+			"width": 576,
+			"height": 60,
+			"bones": [
+				[0, 0, 100, 60, 0, true, 0, true],
+				[2.0833, 14, 5.5556, 32, "50%"],
+				[5.9028, 36, 2.0833, 12, 0],
+				[10.4167, 12, 56.5972, 16, 6],
+				[10.4167, 32, 63.5417, 16, 6],
+				[90.2778, 32, 7.6389, 15, 6]
+			]
+		},
+		"1024": {
+			"name": "notifications-notificationlist--panel-row-skeleton-fixture",
+			"viewportWidth": 576,
+			"width": 576,
+			"height": 60,
+			"bones": [
+				[0, 0, 100, 60, 0, true, 0, true],
+				[2.0833, 14, 5.5556, 32, "50%"],
+				[5.9028, 36, 2.0833, 12, 0],
+				[10.4167, 12, 56.5972, 16, 6],
+				[10.4167, 32, 63.5417, 16, 6],
+				[90.2778, 32, 7.6389, 15, 6]
+			]
+		},
+		"1440": {
+			"name": "notifications-notificationlist--panel-row-skeleton-fixture",
+			"viewportWidth": 576,
+			"width": 576,
+			"height": 60,
+			"bones": [
+				[0, 0, 100, 60, 0, true, 0, true],
+				[2.0833, 14, 5.5556, 32, "50%"],
+				[5.9028, 36, 2.0833, 12, 0],
+				[10.4167, 12, 56.5972, 16, 6],
+				[10.4167, 32, 63.5417, 16, 6],
+				[90.2778, 32, 7.6389, 15, 6]
+			]
+		}
+	},
+	"_hash": "1593e5b5c0ac7b7e7ff69a7f0b7d4aa2"
+}

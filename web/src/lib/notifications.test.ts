@@ -1,7 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getUnreadCount, hydrateNotifications, listNotifications } from "#lib/api/notifications.ts";
+import {
+	getUnreadCount,
+	hydrateNotifications,
+	listNotifications,
+	updateNotificationSeen
+} from "#lib/api/notifications.ts";
 import type { Auth } from "#lib/auth.svelte.ts";
-import { createFixtureNotifications, createNotifications } from "#lib/notifications.svelte.ts";
+import {
+	createFixtureNotifications,
+	createNotifications,
+	retainRows
+} from "#lib/notifications.svelte.ts";
 import { notifications } from "#lib/components/notifications/mock.ts";
 import type { NotificationSummary } from "#lib/components/notifications/types.ts";
 
@@ -95,5 +104,77 @@ describe("list", () => {
 
 		expect(mockedCount).toHaveBeenCalledTimes(2);
 		expect(service.unread).toBe(1);
+	});
+
+	it("keeps the read state it just changed while the write is in flight", async () => {
+		const service = create();
+		vi.mocked(hydrateNotifications).mockResolvedValueOnce(rows);
+		await service.list();
+		expect(service.unread).toBe(3);
+
+		let release!: () => void;
+		vi.mocked(updateNotificationSeen).mockReturnValueOnce(
+			new Promise<void>((resolve) => (release = resolve))
+		);
+
+		const marking = service.setRead(unreadRow.uri, true);
+		await vi.waitFor(() => expect(updateNotificationSeen).toHaveBeenCalled());
+		expect(service.unread).toBe(2);
+
+		vi.mocked(hydrateNotifications).mockResolvedValueOnce(rows);
+		await service.list();
+
+		expect(service.unread).toBe(2);
+		expect(readOf(service, unreadRow.uri)).toBe(true);
+
+		release();
+		await marking;
+	});
+
+	it("ignores a snapshot that was already in flight when a write landed", async () => {
+		const service = create();
+		let resolveHydration!: (rows: NotificationSummary[]) => void;
+		vi.mocked(hydrateNotifications).mockReturnValueOnce(
+			new Promise<NotificationSummary[]>((resolve) => (resolveHydration = resolve))
+		);
+
+		const listing = service.list();
+		await vi.waitFor(() => expect(hydrateNotifications).toHaveBeenCalled());
+
+		vi.mocked(updateNotificationSeen).mockResolvedValueOnce(undefined);
+		await service.setRead(unreadRow.uri, true);
+
+		resolveHydration(rows);
+		await listing;
+
+		expect(service.unread).toBe(0);
+		expect(readOf(service, unreadRow.uri)).toBe(true);
+	});
+});
+
+describe("retainRows", () => {
+	const row = (uri: string, createdAt: string, read = false): NotificationSummary => ({
+		uri,
+		type: "followed",
+		read,
+		createdAt,
+		actor: { did: "did:plc:actor", handle: "actor.test" }
+	});
+
+	it("keeps the rows a newer snapshot no longer carries, newest first", () => {
+		const current = [
+			row("b", "2026-01-01T02:00:00.000Z"),
+			row("a", "2026-01-01T01:00:00.000Z")
+		];
+		const incoming = [row("c", "2026-01-01T03:00:00.000Z")];
+
+		expect(retainRows(current, incoming).map((n) => n.uri)).toEqual(["c", "b", "a"]);
+	});
+
+	it("takes the incoming read state for a uri both snapshots carry", () => {
+		const current = [row("a", "2026-01-01T01:00:00.000Z")];
+		const incoming = [row("a", "2026-01-01T01:00:00.000Z", true)];
+
+		expect(retainRows(current, incoming)[0].read).toBe(true);
 	});
 });

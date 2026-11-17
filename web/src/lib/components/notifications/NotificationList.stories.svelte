@@ -2,6 +2,7 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { fn } from "storybook/test";
 	import NotificationList from "#lib/components/notifications/NotificationList.svelte";
+	import NotificationItem from "#lib/components/notifications/NotificationItem.svelte";
 	import { notificationCategory } from "#lib/components/notifications/notification.ts";
 	import { notifications } from "#lib/components/notifications/mock.ts";
 
@@ -54,6 +55,39 @@
 <Story
 	name="Social skeleton fixture"
 	args={{ notifications: social.slice(0, 6), title: "social", unreadCount: 0 }}
+	parameters={{
+		bones: {
+			class: "w-full max-w-120"
+		}
+	}}
+>
+	{#snippet template(args)}
+		<NotificationList {...args} />
+	{/snippet}
+</Story>
+
+<Story
+	name="Panel row skeleton fixture"
+	parameters={{
+		bones: {
+			class: "w-full max-w-144"
+		}
+	}}
+>
+	{#snippet template()}
+		<div class="bg-background-default">
+			<div
+				class="grid h-fit grid-cols-[auto_minmax(0,1fr)_auto] content-start gap-x-md [--notification-radius:calc(var(--radius-md)-1px-var(--spacing-2xs))]"
+			>
+				<NotificationItem notification={notifications[0]} />
+			</div>
+		</div>
+	{/snippet}
+</Story>
+
+<Story
+	name="List skeleton fixture"
+	args={{ notifications: notifications.slice(0, 5) }}
 	parameters={{
 		bones: {
 			class: "w-full max-w-120"

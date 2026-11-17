@@ -33,6 +33,8 @@
 
 	const resumed = untrack(() => resumeSignIn(auth, page.url.pathname));
 
+	onMount(() => notifications.start());
+
 	// closing the window on commit gives the next navigation its own
 	afterNavigate(endNavigation);
 
