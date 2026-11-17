@@ -673,6 +673,7 @@ impl Shared {
         if host.url().as_str() != row.knot {
             debug!(repo = %row.did, "repo moved to another knot, dropping it");
             self.retire(&row.did).await;
+            self.wanted().insert(row.did.clone());
             return Ok(Outcome::Dropped);
         }
         let Some(_knot_permit) = admission.try_acquire(host.url()).await else {

@@ -1033,6 +1033,31 @@ async fn a_repo_that_moved_to_another_knot_is_dropped_at_its_next_sync() {
 }
 
 #[tokio::test]
+async fn a_repo_that_moved_to_another_knot_is_taken_from_the_new_one() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (dir, tip) = source_repo(world.sources.path(), "foreign");
+    world
+        .db
+        .upsert_private_repo(&did("foreign"), &world.knot_url(), None)
+        .await
+        .unwrap();
+    world.db.queue_private_repo(&did("foreign")).await.unwrap();
+    world.other_knot.lease(&plc("foreign"), &dir, None);
+
+    world.synced().await;
+    assert!(world.db.private_repos().await.unwrap().is_empty());
+
+    world.worker.shared.tick().await;
+    let held = world.db.private_repos().await.unwrap();
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].knot, format!("{}/", world.other_knot.url));
+    world.synced().await;
+    assert_eq!(world.tip(&did("foreign"), "refs/heads/main"), tip);
+}
+
+#[tokio::test]
 async fn a_restart_drops_files_nothing_holds() {
     let Some(world) = world().await else { return };
     let stray = did("stray");
