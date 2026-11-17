@@ -894,8 +894,10 @@ where
                       Query(params): Query<ProxyParams>| {
                     // the check is here because a handler could forget it. a refused viewer is
                     // forwarded with no token, and the mirror answers like the repo doesn't exist
-                    let private = !refuses_any_repo(&state, &params, auth_did(&auth).as_ref())
-                        && mirrors_private(&state, &params);
+                    let verified = auth_did(&auth);
+                    let private =
+                        !refuses_any_repo(&state, repo_params(&params), verified.as_ref())
+                            && mirrors_private(&state, repo_params(&params));
                     handler(state, headers, socket, params, nsid.clone(), private)
                 },
             ),
@@ -4177,25 +4179,25 @@ fn repo_params(params: &ProxyParams) -> impl Iterator<Item = Did<DefaultStr>> + 
 }
 
 // a token can only name one repo. a request naming two different ones gets none
-fn sole_repo(params: &ProxyParams) -> Option<Did<DefaultStr>> {
-    let mut repos = repo_params(params);
+fn sole_repo(repos: impl IntoIterator<Item = Did<DefaultStr>>) -> Option<Did<DefaultStr>> {
+    let mut repos = repos.into_iter();
     let first = repos.next()?;
     repos.all(|repo| repo == first).then_some(first)
 }
 
 fn refuses_any_repo(
     state: &AppState,
-    params: &ProxyParams,
+    repos: impl IntoIterator<Item = Did<DefaultStr>>,
     verified: Option<&Did<DefaultStr>>,
 ) -> bool {
     // no early stop, because a refusal must not keep permits from marking the repos after it
-    repo_params(params).fold(false, |refused, repo| {
+    repos.into_iter().fold(false, |refused, repo| {
         private_refuses(state, &repo, verified) | refused
     })
 }
 
-fn mirrors_private(state: &AppState, params: &ProxyParams) -> bool {
-    repo_params(params).any(|repo| state.private.contains(&repo))
+fn mirrors_private(state: &AppState, repos: impl IntoIterator<Item = Did<DefaultStr>>) -> bool {
+    repos.into_iter().any(|repo| state.private.contains(&repo))
 }
 
 // routes that let a viewer in get no-store here because permits sets the flag
@@ -4242,7 +4244,7 @@ async fn forward_to_mirror(
 ) -> Result<ProxyResponse, XrpcError> {
     let mirror = configured_mirror(state)?;
     let mut allowed = filter_request_headers(headers, socket, &state.client_address);
-    if let Some(repo) = sole_repo(params).filter(|_| private) {
+    if let Some(repo) = sole_repo(repo_params(params)).filter(|_| private) {
         let token = mirror_token(state, nsid, &[("repo", repo.as_str())])?;
         allowed.insert(
             AUTHORIZATION,
@@ -4290,7 +4292,7 @@ async fn redirect_to_mirror(
             .iter()
             .find(|(k, _)| k == "ref")
             .map(|(_, v)| v.as_str());
-        let (Some(repo), Some(rev)) = (sole_repo(&params), rev) else {
+        let (Some(repo), Some(rev)) = (sole_repo(repo_params(&params)), rev) else {
             return Err(XrpcError::InvalidParams("repo and ref are required".into()));
         };
         let token = mirror_token(&state, &nsid, &[("repo", repo.as_str()), ("ref", rev)])?;
