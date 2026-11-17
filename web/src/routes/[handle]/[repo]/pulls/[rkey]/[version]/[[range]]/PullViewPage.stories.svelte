@@ -67,7 +67,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		createdAt: "2026-08-16T09:00:00Z",
 		targetBranch,
 		author: pullAuthor,
-		assignees: [pullAuthor],
+		assignees: [] as { did: string; handle: string }[],
 		repo: {
 			did: repoDid,
 			slug: "core",
@@ -328,6 +328,37 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	play={async ({ canvas }) => {
 		await expect(canvas.getByRole("button", { name: "Close" })).toBeEnabled();
 		await expect(canvas.queryByRole("button", { name: /rebase & merge/i })).toBeNull();
+	}}
+/>
+
+<Story
+	name="No assignees"
+	args={{ data }}
+	parameters={{ auth: false }}
+	play={async ({ canvas }) => {
+		await expect(await canvas.findByText("opened by")).toBeVisible();
+		await expect(canvas.queryByTestId("assignees")).toBeNull();
+		await expect(canvas.queryByText("opened by and assigned to")).toBeNull();
+	}}
+/>
+
+<Story
+	name="Assigned to the author"
+	args={{ data: pageData({ pull: { assignees: [pullAuthor] } }) }}
+	parameters={{ auth: false }}
+	play={async ({ canvas }) => {
+		await expect(await canvas.findByText("opened by and assigned to")).toBeVisible();
+		await expect(canvas.queryByTestId("assignees")).toBeNull();
+	}}
+/>
+
+<Story
+	name="Assigned to a reviewer"
+	args={{ data: pageData({ pull: { assignees: [pullCollaborator] } }) }}
+	parameters={{ auth: false }}
+	play={async ({ canvas }) => {
+		await expect(await canvas.findByTestId("assignees")).toHaveTextContent("charlie.tngl.sh");
+		await expect(canvas.queryByText("opened by and assigned to")).toBeNull();
 	}}
 />
 
