@@ -440,10 +440,10 @@ mod tests {
     use jacquard_common::types::nsid::Nsid;
     use jacquard_identity::JacquardResolver;
     use jacquard_identity::resolver::PlcSource;
+    use knotmirror_db::test_support::test_db;
     use knotmirror_types::{KnotPolicy, OpsEndpoint, PrivateNotice, ProxiedService};
     use serde_json::{Value, json};
 
-    use crate::test_db::test_db;
     use crate::{AppState, ServiceSigner};
 
     const GET_RECORD: &str = "com.atproto.repo.getRecord";

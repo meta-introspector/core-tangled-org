@@ -3,15 +3,15 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use knotmirror_db::{Db, DbError};
+use crate::{Db, DbError};
 
-pub(crate) async fn test_db() -> Option<Db> {
+pub async fn test_db() -> Option<Db> {
     let Ok(url) = std::env::var("KNOTMIRROR_TEST_DATABASE_URL") else {
         return None;
     };
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let name = format!(
-        "knotmirror_xrpc_{}_{}",
+        "knotmirror_test_{}_{}",
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
@@ -23,7 +23,7 @@ pub(crate) async fn test_db() -> Option<Db> {
         .execute(admin.pool())
         .await
         .unwrap();
-    let mut url = reqwest::Url::parse(&url).unwrap();
+    let mut url = url::Url::parse(&url).unwrap();
     url.set_path(&name);
     let db = connect_with_retry(url.as_str(), 4).await;
     db.migrate().await.unwrap();

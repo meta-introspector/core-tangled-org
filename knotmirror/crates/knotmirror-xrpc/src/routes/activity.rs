@@ -134,10 +134,10 @@ mod tests {
     use jacquard_common::service_auth::{PublicKey, parse_jwt, verify_signature};
     use jacquard_common::types::did::Did;
     use jacquard_identity::JacquardResolver;
+    use knotmirror_db::test_support::test_db;
     use knotmirror_db::{ACTIVITY_MONTHS, CommitActivity, Db, MonthWindow};
     use serde_json::{Value, json};
 
-    use crate::test_db::test_db;
     use crate::{AppState, Deliberi, KnotPolicy, ServiceSigner};
 
     const ACTOR: &str = "did:plc:profileactor";

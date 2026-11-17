@@ -10,6 +10,8 @@ use thiserror::Error;
 use tracing::{debug, warn};
 
 mod private;
+#[cfg(feature = "test-support")]
+pub mod test_support;
 
 pub use private::PrivateRepoRow;
 

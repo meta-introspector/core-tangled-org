@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::Router;
 use axum::body::Bytes;
@@ -17,6 +16,7 @@ use jacquard_common::deps::fluent_uri::Uri as BaseUri;
 use jacquard_common::service_auth::{PublicKey, parse_jwt, verify_signature};
 use jacquard_identity::JacquardResolver;
 use jacquard_identity::resolver::PlcSource;
+use knotmirror_db::test_support::test_db;
 use knotmirror_db::{GitRefs, RefsUpsert};
 use serde_json::{Value, json};
 
@@ -37,31 +37,6 @@ async fn serve(router: Router) -> String {
     let url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, router).await });
     url
-}
-
-async fn test_db() -> Option<Db> {
-    let Ok(url) = std::env::var("KNOTMIRROR_TEST_DATABASE_URL") else {
-        return None;
-    };
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let name = format!(
-        "private_sync_{}_{}",
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_micros(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    );
-    let admin = Db::connect(&url, 1).await.unwrap();
-    sqlx::query(sqlx::AssertSqlSafe(format!("create database {name}")))
-        .execute(admin.pool())
-        .await
-        .unwrap();
-    let mut url = Url::parse(&url).unwrap();
-    url.set_path(&name);
-    let db = Db::connect(url.as_str(), 4).await.unwrap();
-    db.migrate().await.unwrap();
-    Some(db)
 }
 
 fn signer(name: &str, seed: u8) -> (String, ServiceSigner) {

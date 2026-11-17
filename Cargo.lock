@@ -5951,6 +5951,7 @@ version = "0.0.1"
 dependencies = [
  "chrono",
  "jacquard-common",
+ "knotmirror-db",
  "sqlx",
  "thiserror 2.0.18",
  "tokio",
