@@ -291,7 +291,9 @@ async fn read(
         .await
         .map_err(|e| XrpcError::Upstream(format!("{knot_did}: {e}")))?;
 
-    let mut response = Response::builder().status(upstream.status());
+    let mut response = Response::builder()
+        .status(upstream.status())
+        .header(header::CACHE_CONTROL, "no-store");
     for name in [header::CONTENT_TYPE, header::CONTENT_LENGTH] {
         if let Some(value) = upstream.headers().get(&name) {
             response = response.header(name, value);
@@ -559,6 +561,7 @@ mod tests {
         mirror: Actor,
         bobbin: Actor,
         knot: Actor,
+        down_knot: Actor,
         knot_heard: Heard,
         bobbin_heard: Heard,
         private: Mutex<tokio::sync::mpsc::Receiver<PrivateNotice>>,
@@ -607,13 +610,18 @@ mod tests {
             Actor::new("otherknot", 5),
             Actor::new("listed", 6),
         );
+        let down_knot = Actor::new("downknot", 7);
         let (hosted, elsewhere) = (plc("hosted"), plc("elsewhere"));
         {
             let mut docs = docs.lock().unwrap();
             for actor in [&mirror, &bobbin, &stranger, &listed] {
                 docs.insert(actor.did.clone(), actor.signer.did_document());
             }
-            for (actor, url) in [(&knot, &knot_url), (&other_knot, &other_knot_url)] {
+            for (actor, url) in [
+                (&knot, &knot_url),
+                (&other_knot, &other_knot_url),
+                (&down_knot, &down_url),
+            ] {
                 let mut document = actor.signer.did_document();
                 document["service"] = knot_service(url);
                 docs.insert(actor.did.clone(), document);
@@ -694,6 +702,7 @@ mod tests {
             mirror,
             bobbin,
             knot,
+            down_knot,
             knot_heard,
             bobbin_heard,
             private: Mutex::new(private),
@@ -709,6 +718,12 @@ mod tests {
         }
 
         async fn read(&self, token: &str, proxy: Option<&str>) -> (StatusCode, Value) {
+            let response = self.read_response(token, proxy).await;
+            let status = response.status();
+            (status, response.json().await.unwrap_or(Value::Null))
+        }
+
+        async fn read_response(&self, token: &str, proxy: Option<&str>) -> reqwest::Response {
             let url = reqwest::Url::parse_with_params(
                 &format!("{}/xrpc/{GET_RECORD}", self.url),
                 [
@@ -722,9 +737,7 @@ mod tests {
             if let Some(proxy) = proxy {
                 request = request.header("atproto-proxy", proxy);
             }
-            let response = request.send().await.unwrap();
-            let status = response.status();
-            (status, response.json().await.unwrap_or(Value::Null))
+            request.send().await.unwrap()
         }
 
         async fn notify(&self, from: &Actor, spaces: &[&str]) -> StatusCode {
@@ -876,6 +889,21 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(git.status(), StatusCode::NOT_FOUND, "git isn't proxied");
+    }
+
+    #[tokio::test]
+    async fn a_proxied_read_is_never_cacheable_even_when_the_knot_fails() {
+        let world = world(false).await;
+        for (knot, status) in [
+            (&world.knot, StatusCode::OK),
+            (&world.down_knot, StatusCode::SERVICE_UNAVAILABLE),
+        ] {
+            let token = world.bobbin.token(&world.mirror.did, GET_RECORD);
+            let proxy = format!("{}#tangled_knot", knot.did);
+            let response = world.read_response(&token, Some(&proxy)).await;
+            assert_eq!(response.status(), status);
+            assert_eq!(response.headers()["cache-control"], "no-store", "{status}");
+        }
     }
 
     #[tokio::test]
