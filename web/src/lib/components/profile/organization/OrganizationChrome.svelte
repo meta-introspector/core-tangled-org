@@ -25,6 +25,7 @@
 	import Card from "#lib/components/ui/Card.svelte";
 	import LayerCard from "#lib/components/ui/LayerCard.svelte";
 	import LayerCardPrimary from "#lib/components/ui/LayerCardPrimary.svelte";
+	import MemberGrid from "#lib/components/profile/organization/MemberGrid.svelte";
 	import { lightbox } from "#lib/lightbox.svelte.ts";
 
 	interface Props {
@@ -101,6 +102,9 @@
 {#if activeTab === "overview"}
 	<LayerCard as="section" class="relative text-foreground-default">
 		<div class="relative h-[calc(9.5rem-var(--layer-gap)-1px)]">
+			{#if !gate.masked}
+				<MemberGrid did={identity.did} />
+			{/if}
 			<button
 				type="button"
 				class={[

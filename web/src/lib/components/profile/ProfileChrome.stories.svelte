@@ -116,7 +116,7 @@
 		}),
 		truncated: true
 	};
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
+	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas" | "canvasElement">;
 	const userOverview = async ({ canvas }: PlayContext) => {
 		await expect(
 			canvas.getByRole("heading", { name: `${identity.handle} ${profile.pronouns}` })
@@ -125,6 +125,7 @@
 		await expect(canvas.getByText("1.3k")).toHaveTextContent("1.3k commits");
 		await expect(canvas.getByRole("heading", { name: "Pinned repositories" })).toBeVisible();
 	};
+	const memberDids = Array.from({ length: 86 }, (_, index) => `did:plc:member${index}`);
 	const members: PersonData[] = [
 		{
 			did: "did:plc:3p7ejjxnufohsygt5vbyxb2i" as Did,
@@ -147,12 +148,17 @@
 			following: 31
 		}
 	];
-	const organizationOverview = async ({ canvas }: PlayContext) => {
+	const organizationOverview = async ({ canvas, canvasElement }: PlayContext) => {
 		await expect(canvas.getByRole("heading", { name: identity.handle })).toBeVisible();
 		await expect(canvas.getByRole("link", { name: /Repositories/ })).toBeVisible();
 		const membersTab = canvas.getByRole("link", { name: /Members/ });
 		await expect(membersTab).toHaveAttribute("href", `/${identity.handle}?tab=members`);
 		await expect(membersTab).toHaveTextContent(String(counts.members));
+		await waitFor(async () =>
+			expect(
+				canvasElement.querySelectorAll('[data-testid="memberGrid"] > span')
+			).toHaveLength(memberDids.length)
+		);
 		await expect(canvas.getByRole("heading", { name: "Pinned repositories" })).toBeVisible();
 	};
 	const organizationAsVisitor = async (context: PlayContext) => {
@@ -183,6 +189,17 @@
 		const original = window.fetch;
 		window.fetch = (async (input, init) => {
 			const url = String(input instanceof Request ? input.url : input);
+			if (new URL(url).pathname === "/xrpc/org.tangled.graph.listMembers") {
+				const subject = new URL(url).searchParams.get("subject");
+				const items = subject === identity.did ? memberDids : [];
+				return Response.json({
+					items: items.map((did) => ({
+						subject: did,
+						createdAt: "2026-01-01T00:00:00.000Z",
+						uri: `at://${identity.did}/org.tangled.graph.member/${did}`
+					}))
+				});
+			}
 			if (new URL(url).pathname === "/xrpc/org.tangled.bobbin.awaitRecord")
 				return Response.json({ status: "indexed" });
 			if (new URL(url).pathname === "/xrpc/org.tangled.query.enrichResponse") {
@@ -552,6 +569,7 @@
 		for (const member of members) {
 			await expect(canvas.getAllByRole("link", { name: member.handle })[0]).toBeVisible();
 		}
+		await expect(canvas.queryByTestId("memberGrid")).not.toBeInTheDocument();
 	}}
 	parameters={{ auth: true }}
 >
