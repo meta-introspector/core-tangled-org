@@ -95,11 +95,12 @@
 	} from "#lib/components/repo/pulls/mirrorBehind.ts";
 	import PullApproveCi from "#lib/components/repo/pulls/PullApproveCi.svelte";
 	import PullCommitListHeader from "#lib/components/repo/pulls/PullCommitListHeader.svelte";
-	import PullCommitList, {
+	import PullCommitList from "#lib/components/repo/pulls/PullCommitList.svelte";
+	import {
 		selectAll,
 		selectsAll,
 		type PullCommitSelection
-	} from "#lib/components/repo/pulls/PullCommitList.svelte";
+	} from "#lib/components/repo/pulls/pullCommitSelection.ts";
 	import PullVersionSheet from "#lib/components/repo/pulls/PullVersionSheet.svelte";
 	import SubjectLabelPanel from "#lib/components/repo/SubjectLabelPanel.svelte";
 	import type { PageData } from "./$types";

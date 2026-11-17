@@ -32,9 +32,8 @@
 	import Spinner from "#lib/components/ui/Spinner.svelte";
 	import StepMarker from "#lib/components/ui/StepMarker.svelte";
 	import DiffView from "#lib/components/repo/DiffView.svelte";
-	import PullCommitList, {
-		type PullCommitSelection
-	} from "#lib/components/repo/pulls/PullCommitList.svelte";
+	import PullCommitList from "#lib/components/repo/pulls/PullCommitList.svelte";
+	import type { PullCommitSelection } from "#lib/components/repo/pulls/pullCommitSelection.ts";
 	import PullCommitListHeader from "#lib/components/repo/pulls/PullCommitListHeader.svelte";
 	import { knotFor, type BranchSummary } from "#lib/api/repo.ts";
 	import type { Range } from "#lib/components/ui/RangeSelector.svelte";

@@ -2,6 +2,7 @@
   stdenv,
   nodejs,
   pnpm,
+  nodejs_26,
   fetchPnpmDeps,
   pnpmConfigHook,
   buildGoApplication,
@@ -19,6 +20,7 @@ stdenv.mkDerivation (finalAttrs: {
 
   pnpmDeps = fetchPnpmDeps {
     inherit (finalAttrs) pname version src sourceRoot;
+    pnpm = pnpm.override {nodejs = nodejs_26;};
     fetcherVersion = 3;
     hash = "sha256-P82ZqkEffUuSdWzYJfVFvm9s9RBozsd2bTq9VIqaxgU=";
   };
