@@ -1779,6 +1779,8 @@ pub fn upsert_record_indexes(
             ),
         ),
         Record::Declaration(d) => apply_claims(edges, claims.upsert_declaration(source, &d.repo)),
+        Record::Member(_) => apply_claims(edges, claims.upsert_member(source, record_edges)),
+        Record::Membership(_) => apply_claims(edges, claims.upsert_membership(source)),
         _ => {
             edges.upsert_source(source, record_edges);
             Vec::new()
@@ -1812,7 +1814,10 @@ pub fn delete_record_indexes(
 ) {
     edges.remove_source(source);
     match nsid.as_ref() {
-        "org.tangled.repo.manifest" | "org.tangled.repo.declaration" => {
+        "org.tangled.repo.manifest"
+        | "org.tangled.repo.declaration"
+        | "org.tangled.graph.member"
+        | "org.tangled.graph.membership" => {
             apply_claims(edges, claims.delete(source));
         }
         "org.tangled.track.ticket" => edges.refresh_ticket_counts(source, TicketStateKind::Open),

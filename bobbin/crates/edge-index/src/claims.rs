@@ -6,7 +6,7 @@
 //! Records are stored regardless of claim state. Every write returns the edge rewrites the caller must apply to the
 //! `EdgeStore`: a claimed source gets its candidate edges, an unclaimed one gets none.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use bobbin_types::edges::Edge;
 use jacquard_common::DefaultStr;
@@ -18,8 +18,11 @@ use parking_lot::Mutex;
 
 const MANIFEST: &str = "org.tangled.repo.manifest";
 const DECLARATION: &str = "org.tangled.repo.declaration";
+const MEMBER: &str = "org.tangled.graph.member";
+const MEMBERSHIP: &str = "org.tangled.graph.membership";
 
 type Ident = (Did<DefaultStr>, String);
+type Pair = (Did<DefaultStr>, Did<DefaultStr>);
 
 #[derive(Debug, Default)]
 pub struct ClaimDelta {
@@ -57,9 +60,21 @@ struct Inner {
     last_claimed: HashMap<Did<DefaultStr>, Ident>,
 }
 
+struct Grant {
+    source: AtUri<DefaultStr>,
+    edges: Vec<Edge>,
+}
+
+#[derive(Default)]
+struct Memberships {
+    grants: HashMap<Pair, Grant>,
+    accepted: HashSet<Pair>,
+}
+
 #[derive(Default)]
 pub struct ClaimIndex {
     inner: Mutex<Inner>,
+    memberships: Mutex<Memberships>,
 }
 
 impl ClaimIndex {
@@ -112,6 +127,51 @@ impl ClaimIndex {
         delta
     }
 
+    pub fn upsert_member(&self, source: &AtUri<DefaultStr>, edges: Vec<Edge>) -> ClaimDelta {
+        let Some((org, member)) = pair_of(source) else {
+            return ClaimDelta::default();
+        };
+        let mut memberships = self.memberships.lock();
+        let pair = (org, member);
+        let accepted = memberships.accepted.contains(&pair);
+        memberships.grants.insert(
+            pair,
+            Grant {
+                source: source.clone(),
+                edges: edges.clone(),
+            },
+        );
+        ClaimDelta {
+            rewrites: vec![Rewrite {
+                source: source.clone(),
+                edges: if accepted { edges } else { Vec::new() },
+            }],
+            transitions: Vec::new(),
+        }
+    }
+
+    pub fn upsert_membership(&self, source: &AtUri<DefaultStr>) -> ClaimDelta {
+        let Some((member, org)) = pair_of(source) else {
+            return ClaimDelta::default();
+        };
+        let mut memberships = self.memberships.lock();
+        let pair = (org, member);
+        let rewrites = memberships
+            .grants
+            .get(&pair)
+            .map(|grant| Rewrite {
+                source: grant.source.clone(),
+                edges: grant.edges.clone(),
+            })
+            .into_iter()
+            .collect();
+        memberships.accepted.insert(pair);
+        ClaimDelta {
+            rewrites,
+            transitions: Vec::new(),
+        }
+    }
+
     pub fn delete(&self, source: &AtUri<DefaultStr>) -> ClaimDelta {
         let (AtIdentifier::Did(authority), Some(collection), Some(rkey)) =
             (source.authority(), source.collection(), source.rkey())
@@ -135,6 +195,29 @@ impl ClaimIndex {
                 if let Some(repo) = inner.declarations.remove(&key) {
                     inner.recheck_repo(&repo, &mut delta);
                 }
+            }
+            MEMBER | MEMBERSHIP => {
+                let Ok(other) = Did::new_owned(rkey.as_ref()) else {
+                    return delta;
+                };
+                let mut memberships = self.memberships.lock();
+                let granted = if collection.as_ref() == MEMBER {
+                    memberships
+                        .grants
+                        .remove(&(authority, other))
+                        .map(|grant| grant.source)
+                } else {
+                    let pair = (other, authority);
+                    memberships.accepted.remove(&pair);
+                    memberships
+                        .grants
+                        .get(&pair)
+                        .map(|grant| grant.source.clone())
+                };
+                delta.rewrites.extend(granted.map(|source| Rewrite {
+                    source,
+                    edges: Vec::new(),
+                }));
             }
             _ => {}
         }
@@ -163,6 +246,14 @@ impl ClaimIndex {
             _ => false,
         }
     }
+}
+
+fn pair_of(source: &AtUri<DefaultStr>) -> Option<Pair> {
+    let (AtIdentifier::Did(authority), Some(rkey)) = (source.authority(), source.rkey()) else {
+        return None;
+    };
+    let other = Did::new_owned(rkey.as_ref()).ok()?;
+    Some((authority.into_static(), other))
 }
 
 impl Inner {
@@ -328,6 +419,76 @@ mod tests {
         let d = idx.upsert_declaration(&decl_uri(ALICE, "foo"), &did(R));
         assert!(d.transitions.is_empty());
         assert!(idx.is_claimed(&m));
+    }
+
+    const ORG: &str = "did:plc:org";
+
+    fn member_uri(org: &str, member: &str) -> AtUri<DefaultStr> {
+        at(&format!("at://{org}/{MEMBER}/{member}"))
+    }
+
+    fn membership_uri(member: &str, org: &str) -> AtUri<DefaultStr> {
+        at(&format!("at://{member}/{MEMBERSHIP}/{org}"))
+    }
+
+    #[test]
+    fn member_then_membership() {
+        let idx = ClaimIndex::new();
+        let m = member_uri(ORG, ALICE);
+        let d = idx.upsert_member(&m, edge(&m, ORG));
+        assert_eq!(d.rewrites, vec![rewrite(&m, vec![])]);
+        let d = idx.upsert_membership(&membership_uri(ALICE, ORG));
+        assert_eq!(d.rewrites, vec![rewrite(&m, edge(&m, ORG))]);
+    }
+
+    #[test]
+    fn membership_then_member() {
+        let idx = ClaimIndex::new();
+        let d = idx.upsert_membership(&membership_uri(ALICE, ORG));
+        assert!(d.rewrites.is_empty());
+        let m = member_uri(ORG, ALICE);
+        let d = idx.upsert_member(&m, edge(&m, ORG));
+        assert_eq!(d.rewrites, vec![rewrite(&m, edge(&m, ORG))]);
+    }
+
+    #[test]
+    fn membership_for_another_org_does_not_accept() {
+        let idx = ClaimIndex::new();
+        idx.upsert_membership(&membership_uri(ALICE, "did:plc:other"));
+        let m = member_uri(ORG, ALICE);
+        let d = idx.upsert_member(&m, edge(&m, ORG));
+        assert_eq!(d.rewrites, vec![rewrite(&m, vec![])]);
+    }
+
+    #[test]
+    fn membership_delete_clears_member_edges() {
+        let idx = ClaimIndex::new();
+        let m = member_uri(ORG, ALICE);
+        idx.upsert_member(&m, edge(&m, ORG));
+        idx.upsert_membership(&membership_uri(ALICE, ORG));
+        let d = idx.delete(&membership_uri(ALICE, ORG));
+        assert_eq!(d.rewrites, vec![rewrite(&m, vec![])]);
+        let d = idx.upsert_membership(&membership_uri(ALICE, ORG));
+        assert_eq!(d.rewrites, vec![rewrite(&m, edge(&m, ORG))]);
+    }
+
+    #[test]
+    fn member_delete_forgets_the_grant() {
+        let idx = ClaimIndex::new();
+        let m = member_uri(ORG, ALICE);
+        idx.upsert_member(&m, edge(&m, ORG));
+        idx.upsert_membership(&membership_uri(ALICE, ORG));
+        let d = idx.delete(&m);
+        assert_eq!(d.rewrites, vec![rewrite(&m, vec![])]);
+        let d = idx.upsert_membership(&membership_uri(ALICE, ORG));
+        assert!(d.rewrites.is_empty());
+    }
+
+    #[test]
+    fn member_with_a_non_did_rkey_is_ignored() {
+        let idx = ClaimIndex::new();
+        let m = at(&format!("at://{ORG}/{MEMBER}/self"));
+        assert!(idx.upsert_member(&m, edge(&m, ORG)).rewrites.is_empty());
     }
 
     #[test]

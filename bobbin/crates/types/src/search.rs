@@ -101,6 +101,8 @@ impl SearchableRecord {
             | Record::SshKey(_)
             | Record::RepoArtifact(_)
             | Record::Collaborator(_)
+            | Record::Member(_)
+            | Record::Membership(_)
             | Record::Declaration(_)
             | Record::GitRefs(_)
             | Record::Patch(_) => None,

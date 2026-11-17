@@ -2540,6 +2540,82 @@ async fn collaborator_lists_by_repo_and_by_subject() {
 }
 
 #[tokio::test]
+async fn members_list_only_when_both_sides_agree() {
+    let h = Harness::new().await;
+    let org = did("did:plc:reef");
+    let member_nsid = nsid("org.tangled.graph.member");
+    let value =
+        |collection: &str| json!({ "$type": collection, "createdAt": "2026-06-03T12:00:00Z" });
+    let index = |uri: &str, collection: &str| {
+        let uri = at(uri);
+        let record =
+            bobbin_types::edges::Record::from_json_value(&nsid(collection), value(collection))
+                .unwrap();
+        let edges = record.extract_edges(&uri).unwrap();
+        bobbin_edge_index::upsert_record_indexes(&h.edges, &h.state.claims, &uri, edges, &record);
+    };
+    index(
+        "at://did:plc:reef/org.tangled.graph.member/did:plc:nel",
+        "org.tangled.graph.member",
+    );
+    index(
+        "at://did:plc:nel/org.tangled.graph.membership/did:plc:reef",
+        "org.tangled.graph.membership",
+    );
+    index(
+        "at://did:plc:reef/org.tangled.graph.member/did:plc:olaren",
+        "org.tangled.graph.member",
+    );
+    index(
+        "at://did:plc:limpet/org.tangled.graph.membership/did:plc:reef",
+        "org.tangled.graph.membership",
+    );
+    for member in ["did:plc:nel", "did:plc:olaren"] {
+        h.mount(
+            &org,
+            &member_nsid,
+            &rkey(member),
+            value("org.tangled.graph.member"),
+        )
+        .await;
+    }
+    h.promote_ready(1, 1);
+
+    let list = || async {
+        let (status, body) = json_response(
+            router(h.state.clone())
+                .oneshot(list_request(
+                    "org.tangled.graph.listMembers",
+                    org.as_ref(),
+                    &[],
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        body["items"].as_array().expect("items array").clone()
+    };
+    let items = list().await;
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["subject"], json!("did:plc:nel"));
+    assert_eq!(
+        items[0]["uri"],
+        json!("at://did:plc:reef/org.tangled.graph.member/did:plc:nel")
+    );
+    assert_eq!(items[0]["cid"], CID);
+    assert_eq!(items[0]["createdAt"], json!("2026-06-03T12:00:00Z"));
+
+    bobbin_edge_index::delete_record_indexes(
+        &h.edges,
+        &h.state.claims,
+        &at("at://did:plc:nel/org.tangled.graph.membership/did:plc:reef"),
+        &nsid("org.tangled.graph.membership"),
+    );
+    assert!(list().await.is_empty());
+}
+
+#[tokio::test]
 async fn list_recipients_entity_subject_returns_subscriber_dids() {
     let h = Harness::new().await;
     let entity = at("at://did:plc:repo/org.tangled.track.ticket/abc");

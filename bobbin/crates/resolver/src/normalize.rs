@@ -34,6 +34,8 @@ use bobbin_types::org_tangled::feed::star::Star;
 use bobbin_types::org_tangled::git::refs::Refs;
 use bobbin_types::org_tangled::graph::collaborator::Collaborator;
 use bobbin_types::org_tangled::graph::follow::Follow;
+use bobbin_types::org_tangled::graph::member::Member;
+use bobbin_types::org_tangled::graph::membership::Membership;
 use bobbin_types::org_tangled::graph::vouch::Vouch;
 use bobbin_types::org_tangled::key::ssh_key::SshKey;
 use bobbin_types::org_tangled::label::definition::Definition as LabelDefinition;
@@ -57,6 +59,8 @@ identity_normalize!(
     Declaration<DefaultStr>,
     Refs<DefaultStr>,
     Collaborator<DefaultStr>,
+    Member<DefaultStr>,
+    Membership<DefaultStr>,
     Ticket<DefaultStr>,
     Patch<DefaultStr>,
     SnippetString<DefaultStr>,

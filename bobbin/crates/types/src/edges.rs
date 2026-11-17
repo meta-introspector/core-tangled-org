@@ -21,6 +21,8 @@ use crate::org_tangled::feed::subscription::Subscription;
 use crate::org_tangled::git::refs::Refs;
 use crate::org_tangled::graph::collaborator::Collaborator;
 use crate::org_tangled::graph::follow::Follow;
+use crate::org_tangled::graph::member::Member;
+use crate::org_tangled::graph::membership::Membership;
 use crate::org_tangled::graph::vouch::Vouch;
 use crate::org_tangled::key::ssh_key::SshKey;
 use crate::org_tangled::label::definition::Definition as LabelDefinitionRecord;
@@ -65,6 +67,8 @@ pub enum Record {
     GitRefs(Refs<DefaultStr>),
     RepoArtifact(RepoArtifact<DefaultStr>),
     Collaborator(Collaborator<DefaultStr>),
+    Member(Member<DefaultStr>),
+    Membership(Membership<DefaultStr>),
     Ticket(Ticket<DefaultStr>),
     Patch(Patch<DefaultStr>),
     SnippetString(SnippetString<DefaultStr>),
@@ -138,6 +142,8 @@ impl Record {
             "org.tangled.repo.declaration" => parse!(Declaration),
             "org.tangled.git.refs" => parse!(GitRefs),
             "org.tangled.graph.collaborator" => parse!(Collaborator),
+            "org.tangled.graph.member" => parse!(Member),
+            "org.tangled.graph.membership" => parse!(Membership),
             "org.tangled.repo.artifact" => parse!(RepoArtifact),
             "org.tangled.track.ticket" => parse!(Ticket),
             "org.tangled.review.patch" => parse!(Patch),
@@ -176,6 +182,8 @@ impl Record {
             Self::Declaration(r) => r.validate(),
             Self::GitRefs(r) => r.validate(),
             Self::Collaborator(r) => r.validate(),
+            Self::Member(r) => r.validate(),
+            Self::Membership(r) => r.validate(),
             Self::RepoArtifact(r) => r.validate(),
             Self::Ticket(r) => {
                 r.validate()?;
@@ -209,6 +217,8 @@ impl Record {
             Self::Declaration(_) => "org.tangled.repo.declaration",
             Self::GitRefs(_) => "org.tangled.git.refs",
             Self::Collaborator(_) => "org.tangled.graph.collaborator",
+            Self::Member(_) => "org.tangled.graph.member",
+            Self::Membership(_) => "org.tangled.graph.membership",
             Self::RepoArtifact(_) => "org.tangled.repo.artifact",
             Self::Ticket(_) => "org.tangled.track.ticket",
             Self::Patch(_) => "org.tangled.review.patch",
@@ -260,6 +270,8 @@ impl Record {
             Self::Declaration(r) => Some(&r.created_at),
             Self::RepoArtifact(r) => Some(&r.created_at),
             Self::Collaborator(r) => Some(&r.created_at),
+            Self::Member(r) => Some(&r.created_at),
+            Self::Membership(r) => Some(&r.created_at),
             Self::Ticket(r) => Some(&r.created_at),
             Self::Patch(r) => Some(&r.created_at),
             Self::SnippetString(r) => Some(&r.created_at),
@@ -285,6 +297,7 @@ impl Record {
             Self::Follow(r) => follow_edges(source, r),
             Self::RepoArtifact(_) => Ok(owner_self_edges("org.tangled.repo.artifact", source)),
             Self::Collaborator(_) => Ok(collaborator_edges(source)),
+            Self::Member(_) => Ok(owner_self_edges("org.tangled.graph.member", source)),
             // owned by the repo, so the repo is the authority
             Self::Ticket(r) => Ok(owner_self_edges(ticket_kind(r), source)),
             Self::Patch(r) => patch_edges(source, r),
@@ -295,7 +308,9 @@ impl Record {
             Self::Repo(r) => Ok(repo_edges(source, r)),
             Self::SnippetString(_) => Ok(owner_self_edges("org.tangled.snippet.string", source)),
             Self::Vouch(r) => vouch_edges(source, r),
-            Self::Profile(_) | Self::Declaration(_) | Self::GitRefs(_) => Ok(Vec::new()),
+            Self::Profile(_) | Self::Declaration(_) | Self::GitRefs(_) | Self::Membership(_) => {
+                Ok(Vec::new())
+            }
         }
     }
 }
@@ -644,6 +659,29 @@ mod tests {
             body["source"] = upstream;
         }
         body
+    }
+
+    #[test]
+    fn member_keys_on_org_and_membership_has_no_edges() {
+        let member = extract_full(
+            "org.tangled.graph.member",
+            "at://did:plc:reef/org.tangled.graph.member/did:plc:nel",
+            json!({ "$type": "org.tangled.graph.member", "createdAt": "2026-05-01T00:00:00Z" }),
+        );
+        let keys: Vec<(&str, &SubjectRef)> = member
+            .iter()
+            .map(|e| (e.kind.as_ref(), &e.subject))
+            .collect();
+        assert_eq!(
+            keys,
+            vec![("org.tangled.graph.member", &did_subj("did:plc:reef"))]
+        );
+        let membership = extract_full(
+            "org.tangled.graph.membership",
+            "at://did:plc:nel/org.tangled.graph.membership/did:plc:reef",
+            json!({ "$type": "org.tangled.graph.membership", "createdAt": "2026-05-01T00:00:00Z" }),
+        );
+        assert!(membership.is_empty());
     }
 
     #[test]

@@ -52,6 +52,7 @@ use bobbin_types::org_tangled::feed::subscription::SubscriptionRecord;
 use bobbin_types::org_tangled::git::refs::{Refs, RefsRecord};
 use bobbin_types::org_tangled::graph::collaborator::{Collaborator, CollaboratorRecord};
 use bobbin_types::org_tangled::graph::follow::{Follow, FollowRecord};
+use bobbin_types::org_tangled::graph::member::{Member, MemberRecord};
 use bobbin_types::org_tangled::graph::vouch::{Vouch, VouchRecord};
 use bobbin_types::org_tangled::key::ssh_key::{SshKey, SshKeyGetRecordOutput, SshKeyRecord};
 use bobbin_types::org_tangled::label::definition::{
@@ -515,6 +516,7 @@ pub fn router(state: AppState) -> Router {
         .route("/xrpc/org.tangled.graph.listFollows", get(list_follows))
         .route("/xrpc/org.tangled.graph.countFollows", get(count_follows))
         .route("/xrpc/org.tangled.graph.getFollow", get(get_follow))
+        .route("/xrpc/org.tangled.graph.listMembers", get(list_members))
         .route("/xrpc/org.tangled.repo.listIssues", get(list_issues))
         .route("/xrpc/org.tangled.repo.countIssues", get(count_issues))
         .route("/xrpc/org.tangled.repo.listPulls", get(list_pulls))
@@ -1152,6 +1154,16 @@ struct CollaboratorListItem {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct MemberListItem {
+    subject: Did<DefaultStr>,
+    created_at: Datetime,
+    uri: AtUri<DefaultStr>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cid: Option<Cid<DefaultStr>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct StatefulItem<V> {
     #[serde(flatten)]
     view: RecordView<V>,
@@ -1296,6 +1308,7 @@ edge_kinds! {
     "org.tangled.repo.manifest" => ManifestRecord, SubjectShape::BareDid;
     "org.tangled.repo.artifact" => ArtifactRecord, SubjectShape::BareDid, mirror ArtifactBy;
     "org.tangled.graph.collaborator" => CollaboratorRecord, SubjectShape::BareDid, mirror CollaboratorBy;
+    "org.tangled.graph.member" => MemberRecord, SubjectShape::BareDid;
     "org.tangled.snippet.string" => SnippetStringRecord, SubjectShape::BareDid;
     "org.tangled.feed.subscription" => SubscriptionRecord, SubjectShape::BareDidOrAnyAtUri;
     "org.tangled.review.patch" => PatchRecord, SubjectShape::Collection("org.tangled.track.ticket");
@@ -2239,6 +2252,35 @@ fn collaborator_list_response(
     )
     .try_filter_map(|view| async move { collaborator_list_item(view) });
     Ok(json_stream::<CollaboratorListItem, _>(
+        "items",
+        views,
+        paged_tail(page.next.map(PageToken::encode_token), page.total),
+        permit,
+    ))
+}
+
+async fn list_members(
+    State(state): State<AppState>,
+    XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
+) -> Result<Response, XrpcError> {
+    let (page, nsid) = record_edge_page::<MemberRecord, NoFilter>(&state, &q)?;
+    let permit = state.heavy_permit()?;
+    let views = hydrate_record_stream::<Member<DefaultStr>>(
+        &state,
+        None,
+        nsid,
+        page.items,
+        HitProvenance::Indexed,
+    )
+    .try_filter_map(|RecordView { uri, cid, value }| async move {
+        Ok(rkey_did(&uri).map(|subject| MemberListItem {
+            subject,
+            created_at: value.created_at,
+            uri,
+            cid,
+        }))
+    });
+    Ok(json_stream::<MemberListItem, _>(
         "items",
         views,
         paged_tail(page.next.map(PageToken::encode_token), page.total),

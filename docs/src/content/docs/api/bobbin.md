@@ -388,6 +388,24 @@ Output:
 - `cursor` (string)
 - `total` (integer): Total items in the full list; omitted for filtered or merged views
 
+## org.tangled.graph.listMembers
+
+`GET`. List an organization's members. A member appears only while both the organization's org.tangled.graph.member record and the member's org.tangled.graph.membership record exist.
+
+Params:
+
+- `subject` (string, did, required): Organization DID whose members to list.
+- `cursor` (string): Pagination cursor
+- `offset` (integer): Absolute offset for random-access pagination. Mutually exclusive with cursor; offsets drift under concurrent writes, so follow up with the returned cursor.
+- `limit` (integer, default `50`, 1 to 1000)
+- `order` (string, known values `asc`, `desc`, default `"desc"`): Sort direction by createdAt.
+
+Output:
+
+- `items` (array of `listItem`, required)
+- `cursor` (string)
+- `total` (integer): Total items in the full list; omitted for filtered or merged views
+
 ## org.tangled.graph.listNetworkVouches
 
 `GET`. List vouches involving one or more actors as seen through a viewer's vouch network: vouches the viewer's network placed on an actor, and vouches an actor placed on the viewer's network. Requires authentication.
