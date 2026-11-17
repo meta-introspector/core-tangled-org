@@ -109,8 +109,8 @@
 	class="group grid grid-cols-[auto_minmax(0,1fr)] gap-x-1.5 p-xs defer-render-28 {active
 		? 'text-foreground-default'
 		: outdated} {comment.embed?.commit
-		? ''
-		: 'rounded-md border border-background-info-subtle-hover bg-background-info-subtle/30'}"
+		? 'rounded-md border border-background-info-subtle-hover bg-background-info-subtle/30'
+		: ''}"
 >
 	<div class="row-span-2 self-start">
 		<ProfilePopover identifier={comment.authorDid}>
