@@ -1,0 +1,38 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.temp.viewer.createSession",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Set bobbin's own `tangled.api.viewer` cookie, which names the caller as the viewer of reads from a browser page on an origin bobbin lists for viewers. The cookie counts only on GET requests with an allowed `Origin` and no `Authorization` header. Needs one of those origins as `Origin`.",
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "expiresAt"
+          ],
+          "properties": {
+            "expiresAt": {
+              "type": "string",
+              "format": "datetime"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AuthenticationRequired"
+        },
+        {
+          "name": "InvalidRequest",
+          "description": "`Origin` is not an allowed viewer origin."
+        },
+        {
+          "name": "MethodNotImplemented",
+          "description": "No viewer token signing key is configured."
+        }
+      ]
+    }
+  }
+}

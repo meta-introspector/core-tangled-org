@@ -1,0 +1,23 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.temp.viewer.deleteSession",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Clear bobbin's `tangled.api.viewer` cookie. Needs an `Origin` bobbin lists for viewers, no auth.",
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      "errors": [
+        {
+          "name": "InvalidRequest",
+          "description": "`Origin` is not an allowed viewer origin."
+        }
+      ]
+    }
+  }
+}
