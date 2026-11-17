@@ -4,23 +4,21 @@ use axum::body::Body;
 use bobbin_edge_index::{CoverageWatch, EdgeStore};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore};
 use bobbin_resolver::RepoIdResolver;
-use bobbin_runtime::{OsEntropy, ReqwestHttp, RuntimeHasher, SystemClock};
+use bobbin_runtime::{RuntimeHasher, SystemClock};
 use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
 use bobbin_space_sync::{ServiceSigner, SpaceNotice};
 use bobbin_xrpc::{AppState, router};
 use http::{Request, StatusCode};
-use jacquard_common::deps::fluent_uri::Uri;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
-use jacquard_identity::JacquardResolver;
-use jacquard_identity::resolver::PlcSource;
-use k256::ecdsa::SigningKey;
 use tokio::sync::mpsc;
 use tower::ServiceExt;
 use url::Url;
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::MockServer;
+
+mod common;
+use common::{now, plc_directory, signer};
 
 const BOBBIN: &str = "did:web:bobbin.example";
 const MIRROR: &str = "did:plc:mirrorxxxxxxxxxxxxxxxxxx";
@@ -29,26 +27,6 @@ const GRANTED: &str = "org.tangled.knot.notifyLeaseGranted";
 const WRITE: &str = "org.tangled.space.notifyWrite";
 const LAPSED: &str = "org.tangled.knot.notifyLeaseLapsed";
 const REEF: &str = "did:plc:reef";
-
-fn signer(did: &str, seed: u8) -> ServiceSigner {
-    let key = SigningKey::from_slice(&[seed; 32]).unwrap();
-    let mut bytes = vec![0x81, 0x26];
-    bytes.extend_from_slice(&key.to_bytes());
-    ServiceSigner::new(
-        Did::new_owned(did).unwrap(),
-        &format!("z{}", bs58::encode(bytes).into_string()),
-        None,
-        &OsEntropy,
-    )
-    .unwrap()
-}
-
-fn now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
-}
 
 struct World {
     app: axum::Router,
@@ -59,22 +37,8 @@ struct World {
 }
 
 async fn world() -> World {
-    let plc = MockServer::start().await;
-    let (mirror, stranger) = (signer(MIRROR, 3), signer(STRANGER, 4));
-    for (did, signer) in [(MIRROR, &mirror), (STRANGER, &stranger)] {
-        Mock::given(method("GET"))
-            .and(path(format!("/{did}")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(signer.did_document()))
-            .mount(&plc)
-            .await;
-    }
-    let directory =
-        JacquardResolver::new(ReqwestHttp::new(reqwest::Client::new()), Default::default())
-            .with_plc_source(PlcSource::PlcDirectory {
-                base: Uri::parse(format!("{}/", plc.uri()).as_str())
-                    .unwrap()
-                    .to_owned(),
-            });
+    let (mirror, stranger) = (signer(MIRROR, 3, None), signer(STRANGER, 4, None));
+    let (plc, directory) = plc_directory(&[&mirror, &stranger]).await;
     let base = Url::parse("http://127.0.0.1:1").unwrap();
     let (notices, inbox) = mpsc::channel(8);
     let state = AppState::new(

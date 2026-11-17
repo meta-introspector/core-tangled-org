@@ -1,9 +1,19 @@
 use bobbin_edge_index::EdgeStore;
-use bobbin_xrpc::AppState;
+use bobbin_runtime::{OsEntropy, ReqwestHttp};
+use bobbin_space_sync::{PrivateIndex, ServiceSigner};
+use bobbin_xrpc::{AppState, Directory};
 use jacquard_common::DefaultStr;
+use jacquard_common::deps::fluent_uri::Uri;
+use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
-use jacquard_common::types::string::AtUri;
+use jacquard_common::types::string::{AtUri, Cid};
+use jacquard_identity::JacquardResolver;
+use jacquard_identity::resolver::PlcSource;
+use k256::ecdsa::SigningKey;
 use serde_json::{Value, json};
+use url::Url;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use bobbin_testkit::{at, did};
 
@@ -46,4 +56,84 @@ pub fn ticket(pull: bool) -> Value {
         ticket["targetBranch"] = json!("main");
     }
     ticket
+}
+
+#[allow(dead_code)]
+pub fn signer(did: &str, seed: u8, endpoint: Option<&str>) -> ServiceSigner {
+    let key = SigningKey::from_slice(&[seed; 32]).unwrap();
+    let mut bytes = vec![0x81, 0x26];
+    bytes.extend_from_slice(&key.to_bytes());
+    ServiceSigner::new(
+        Did::new_owned(did).unwrap(),
+        &format!("z{}", bs58::encode(bytes).into_string()),
+        endpoint.map(|endpoint| Url::parse(endpoint).unwrap()),
+        &OsEntropy,
+    )
+    .unwrap()
+}
+
+#[allow(dead_code)]
+pub fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+#[allow(dead_code)]
+pub async fn plc_directory(signers: &[&ServiceSigner]) -> (MockServer, Directory) {
+    let plc = MockServer::start().await;
+    for signer in signers {
+        Mock::given(method("GET"))
+            .and(path(format!("/{}", signer.did())))
+            .respond_with(ResponseTemplate::new(200).set_body_json(signer.did_document()))
+            .mount(&plc)
+            .await;
+    }
+    let directory =
+        JacquardResolver::new(ReqwestHttp::new(reqwest::Client::new()), Default::default())
+            .with_plc_source(PlcSource::PlcDirectory {
+                base: Uri::parse(format!("{}/", plc.uri()).as_str())
+                    .unwrap()
+                    .to_owned(),
+            });
+    (plc, directory)
+}
+
+#[allow(dead_code)]
+pub fn private_index(repo: &str, owner: &str, collaborator: &str) -> PrivateIndex {
+    let index = PrivateIndex::new();
+    index.note_space(
+        Url::parse("https://knot.oyster.cafe").unwrap(),
+        &did(repo),
+        None,
+    );
+    for (collection, rkey, value) in [
+        (
+            "org.tangled.repo.manifest",
+            "self",
+            json!({
+                "$type": "org.tangled.repo.manifest",
+                "declaration": {"owner": owner, "name": "Shell-Cove"},
+                "createdAt": "2026-11-10T00:00:00Z"
+            }),
+        ),
+        (
+            "org.tangled.graph.collaborator",
+            collaborator,
+            json!({"$type": "org.tangled.graph.collaborator"}),
+        ),
+        ("org.tangled.track.ticket", "i1", ticket(false)),
+        ("org.tangled.track.ticket", "p1", ticket(true)),
+    ] {
+        index.put_record(
+            &did(repo),
+            bobbin_types::record::RecordBody {
+                uri: AtUri::<DefaultStr>::from_parts_owned(repo, collection, rkey).unwrap(),
+                cid: Cid::<DefaultStr>::new_owned(CID.as_bytes()).unwrap(),
+                value: bytes::Bytes::from(value.to_string()),
+            },
+        );
+    }
+    index
 }

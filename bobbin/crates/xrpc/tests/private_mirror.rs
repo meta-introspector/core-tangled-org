@@ -5,20 +5,15 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bobbin_edge_index::{CoverageWatch, EdgeStore};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore};
 use bobbin_resolver::RepoIdResolver;
-use bobbin_runtime::{OsEntropy, ReqwestHttp, RuntimeHasher, SystemClock};
+use bobbin_runtime::{RuntimeHasher, SystemClock};
 use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
-use bobbin_space_sync::{PrivateIndex, ServiceSigner};
+use bobbin_space_sync::ServiceSigner;
 use bobbin_xrpc::{AppState, router};
 use http::{Request, Response, StatusCode};
-use jacquard_common::DefaultStr;
-use jacquard_common::deps::fluent_uri::Uri;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
-use jacquard_identity::JacquardResolver;
-use jacquard_identity::resolver::PlcSource;
-use k256::ecdsa::SigningKey;
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::sync::mpsc;
 use tower::ServiceExt;
 use url::Url;
@@ -26,7 +21,7 @@ use wiremock::matchers::method;
 use wiremock::{Match, Mock, MockServer, ResponseTemplate};
 
 mod common;
-use common::{CID, seed_edge, ticket};
+use common::{now, plc_directory, private_index, seed_edge, signer};
 
 const BOBBIN: &str = "did:web:bobbin.example";
 const MIRROR: &str = "did:web:mirror.example";
@@ -36,9 +31,6 @@ const PRIVATE: &str = "did:plc:reef";
 const PUBLIC: &str = "did:plc:kelp";
 const UNKNOWN: &str = "did:plc:nobody";
 const HELPER: &str = "did:plc:helper";
-const MANIFEST: &str = "org.tangled.repo.manifest";
-const COLLABORATOR: &str = "org.tangled.graph.collaborator";
-const TICKET: &str = "org.tangled.track.ticket";
 const BRANCHES: &str = "org.tangled.temp.git.listBranches";
 const MERGE_BASE: &str = "org.tangled.temp.git.getMergeBase";
 const TAGS: &str = "org.tangled.temp.git.listTags";
@@ -94,26 +86,6 @@ const READS: &[&str] = &[
 ];
 const COMMIT: &str = "6f1d3a2b4c5d6e7f8091a2b3c4d5e6f708192a3b";
 
-fn signer(did: &str, seed: u8) -> ServiceSigner {
-    let key = SigningKey::from_slice(&[seed; 32]).unwrap();
-    let mut bytes = vec![0x81, 0x26];
-    bytes.extend_from_slice(&key.to_bytes());
-    ServiceSigner::new(
-        Did::new_owned(did).unwrap(),
-        &format!("z{}", bs58::encode(bytes).into_string()),
-        None,
-        &OsEntropy,
-    )
-    .unwrap()
-}
-
-fn now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
-}
-
 fn claims(token: &str) -> Value {
     let payload = token.split('.').nth(1).expect("a jwt has a payload");
     serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).unwrap()).unwrap()
@@ -140,57 +112,9 @@ struct World {
     _slingshot: MockServer,
 }
 
-fn private_index() -> PrivateIndex {
-    let index = PrivateIndex::new();
-    let reef = Did::<DefaultStr>::new_owned(PRIVATE).unwrap();
-    index.note_space(Url::parse("https://knot.oyster.cafe").unwrap(), &reef, None);
-    for (collection, rkey, value) in [
-        (
-            MANIFEST,
-            "self",
-            json!({
-                "$type": MANIFEST,
-                "declaration": {"owner": OWNER, "name": "Shell-Cove"},
-                "createdAt": "2026-11-10T00:00:00Z"
-            }),
-        ),
-        (COLLABORATOR, HELPER, json!({"$type": COLLABORATOR})),
-        (TICKET, "i1", ticket(false)),
-        (TICKET, "p1", ticket(true)),
-    ] {
-        index.put_record(
-            &reef,
-            bobbin_types::record::RecordBody {
-                uri: jacquard_common::types::string::AtUri::<DefaultStr>::from_parts_owned(
-                    PRIVATE, collection, rkey,
-                )
-                .unwrap(),
-                cid: jacquard_common::types::string::Cid::<DefaultStr>::new_owned(CID.as_bytes())
-                    .unwrap(),
-                value: bytes::Bytes::from(value.to_string()),
-            },
-        );
-    }
-    index
-}
-
 async fn world() -> World {
-    let plc = MockServer::start().await;
-    let (owner, stranger) = (signer(OWNER, 3), signer(STRANGER, 4));
-    for (did, who) in [(OWNER, &owner), (STRANGER, &stranger)] {
-        Mock::given(method("GET"))
-            .and(wiremock::matchers::path(format!("/{did}")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(who.did_document()))
-            .mount(&plc)
-            .await;
-    }
-    let directory =
-        JacquardResolver::new(ReqwestHttp::new(reqwest::Client::new()), Default::default())
-            .with_plc_source(PlcSource::PlcDirectory {
-                base: Uri::parse(format!("{}/", plc.uri()).as_str())
-                    .unwrap()
-                    .to_owned(),
-            });
+    let (owner, stranger) = (signer(OWNER, 3, None), signer(STRANGER, 4, None));
+    let (plc, directory) = plc_directory(&[&owner, &stranger]).await;
     let edges = Arc::new(EdgeStore::new(RuntimeHasher::default()));
     seed_edge(&edges, "sh.tangled.repo.source", PRIVATE, "did:plc:forker");
     seed_edge(
@@ -237,8 +161,8 @@ async fn world() -> World {
         Arc::new(directory),
     )
     .with_service_did(Did::new_owned(BOBBIN).unwrap())
-    .with_private(Arc::new(private_index()))
-    .with_signer(Some(Arc::new(signer(BOBBIN, 5))))
+    .with_private(Arc::new(private_index(PRIVATE, OWNER, HELPER)))
+    .with_signer(Some(Arc::new(signer(BOBBIN, 5, None))))
     .with_mirror(Some(Arc::new(mirror)))
     .with_mirror_notices(Did::new_owned(MIRROR).unwrap(), notices);
     World {

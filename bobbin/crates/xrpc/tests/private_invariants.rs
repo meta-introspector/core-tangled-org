@@ -5,45 +5,26 @@ use bobbin_edge_index::{CoverageWatch, EdgeStore};
 use bobbin_knot_proxy::MirrorProxy;
 use bobbin_record_lru::{CacheCapacity, LruRecordStore};
 use bobbin_resolver::RepoIdResolver;
-use bobbin_runtime::{OsEntropy, RuntimeHasher, SystemClock};
+use bobbin_runtime::{RuntimeHasher, SystemClock};
 use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
-use bobbin_space_sync::{PrivateIndex, ServiceSigner};
 use bobbin_xrpc::{AppState, router};
 use bytes::Bytes;
 use http::{Request, StatusCode};
-use jacquard_common::DefaultStr;
-use k256::ecdsa::SigningKey;
 use serde_json::json;
 use tower::ServiceExt;
 use url::Url;
 use wiremock::MockServer;
 mod common;
 
-use bobbin_testkit::did;
 use bobbin_types::edges::{TICKET_ISSUE_KIND, TICKET_PULL_KIND};
-use common::{CID, seed_edge, ticket};
+use common::{private_index, seed_edge, signer};
 
 const OWNER: &str = "did:plc:nel";
 const PEER: &str = "did:plc:squid";
 const REPO: &str = "did:plc:reef";
-const MANIFEST: &str = "org.tangled.repo.manifest";
 const COLLABORATOR: &str = "org.tangled.graph.collaborator";
-const TICKET: &str = "org.tangled.track.ticket";
 const UNKNOWN: &str = "did:plc:nobody";
-
-fn signer() -> ServiceSigner {
-    let key = SigningKey::from_slice(&[5u8; 32]).unwrap();
-    let mut bytes = vec![0x81, 0x26];
-    bytes.extend_from_slice(&key.to_bytes());
-    ServiceSigner::new(
-        did("did:web:indexer"),
-        &format!("z{}", bs58::encode(bytes).into_string()),
-        Some(Url::parse("https://indexer.oyster.cafe").unwrap()),
-        &OsEntropy,
-    )
-    .unwrap()
-}
 
 async fn seeded_app() -> (AppState, MockServer) {
     let server = MockServer::start().await;
@@ -57,39 +38,8 @@ async fn seeded_app() -> (AppState, MockServer) {
         Arc::new(RepoIdResolver::detached(RuntimeHasher::default())),
         Arc::new(bobbin_xrpc::default_directory()),
     );
-    let index = PrivateIndex::new();
-    index.note_space(
-        Url::parse("https://knot.oyster.cafe").unwrap(),
-        &did(REPO),
-        None,
-    );
-    for (collection, rkey, value) in [
-        (
-            MANIFEST,
-            "self",
-            json!({
-                "$type": MANIFEST,
-                "declaration": {"owner": OWNER, "name": "Shell-Cove"},
-                "createdAt": "2026-11-10T00:00:00Z"
-            }),
-        ),
-        (COLLABORATOR, PEER, json!({"$type": COLLABORATOR})),
-        (TICKET, "i1", ticket(false)),
-        (TICKET, "p1", ticket(true)),
-    ] {
-        let record = bobbin_types::record::RecordBody {
-            uri: jacquard_common::types::string::AtUri::<DefaultStr>::from_parts_owned(
-                REPO, collection, rkey,
-            )
-            .unwrap(),
-            cid: jacquard_common::types::string::Cid::<DefaultStr>::new_owned(CID.as_bytes())
-                .unwrap(),
-            value: bytes::Bytes::from(value.to_string()),
-        };
-        index.put_record(&did(REPO), record);
-    }
     let state = state
-        .with_private(Arc::new(index))
+        .with_private(Arc::new(private_index(REPO, OWNER, PEER)))
         .with_mirror(Some(Arc::new(
             MirrorProxy::new(
                 &Url::parse(&server.uri()).unwrap(),
@@ -181,7 +131,7 @@ async fn a_refused_viewer_reads_a_private_repo_as_an_unknown_one() {
 #[tokio::test]
 async fn did_doc_advertises_xrpc_with_or_without_a_signer() {
     let (state, _server) = seeded_app().await;
-    let signer = signer();
+    let signer = signer("did:web:indexer", 5, Some("https://indexer.oyster.cafe"));
     let state = state.with_service_did(signer.did().clone());
     let expected = json!({
         "id": "#tangled_bobbin",
