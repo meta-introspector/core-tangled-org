@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -129,6 +129,8 @@ struct KnotState {
     /// each fetch that hits a closed gate uses one up, then the rest wait
     passing: AtomicUsize,
     fetches: tokio::sync::watch::Sender<usize>,
+    /// pack requests fail only once the fetch gate lets them through
+    fails_packs: AtomicBool,
 }
 
 #[derive(Clone)]
@@ -267,6 +269,10 @@ async fn upload_pack(
     if waits {
         let _ = knot.gate.subscribe().wait_for(|open| *open).await;
     }
+    let wants_pack = body.windows(13).any(|window| window == b"command=fetch");
+    if wants_pack && knot.fails_packs.load(Ordering::SeqCst) {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
     let out = tokio::task::spawn_blocking(move || {
         run_git(
             &dir.join(".git"),
@@ -356,6 +362,7 @@ impl TestKnot {
             gate: tokio::sync::watch::channel(true).0,
             passing: AtomicUsize::new(0),
             fetches: tokio::sync::watch::channel(0).0,
+            fails_packs: AtomicBool::new(false),
         });
         let router = Router::new()
             .route("/xrpc/org.tangled.knot.describeKnot", get(describe_knot))
@@ -416,6 +423,10 @@ impl TestKnot {
     fn hold_fetches_after(&self, passing: usize) {
         self.state.passing.store(passing, Ordering::SeqCst);
         self.state.gate.send_replace(false);
+    }
+
+    fn fail_packs(&self) {
+        self.state.fails_packs.store(true, Ordering::SeqCst);
     }
 
     fn release_fetches(&self) {
@@ -788,6 +799,35 @@ async fn a_lapse_during_a_resync_leaves_nothing_behind() {
     commit(&dir);
     let seen = world.knot.fetches();
     world.knot.hold_fetches();
+    world.worker.handle(changed("reef")).await;
+    world.worker.spawn_due().await.unwrap();
+    world.knot.fetch_after(seen).await;
+
+    world.worker.handle(gone("reef")).await;
+    world.knot.release_fetches();
+    world.worker.idle().await;
+
+    assert!(world.layout.open(&reef).is_err());
+    assert!(
+        world.private_dirs().is_empty(),
+        "{:?}",
+        world.private_dirs()
+    );
+    assert!(world.db.private_repos().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_lapse_during_a_resync_that_then_fails_leaves_nothing_behind() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (reef, dir, _) = world.leased("reef");
+    world.worker.handle(changed("reef")).await;
+    world.synced().await;
+    commit(&dir);
+    let seen = world.knot.fetches();
+    world.knot.hold_fetches();
+    world.knot.fail_packs();
     world.worker.handle(changed("reef")).await;
     world.worker.spawn_due().await.unwrap();
     world.knot.fetch_after(seen).await;

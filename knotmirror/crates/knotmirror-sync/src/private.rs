@@ -578,16 +578,19 @@ impl Shared {
         let target = staging
             .as_ref()
             .map_or_else(|| live.clone(), |dir| dir.path().to_owned());
-        tokio::task::spawn_blocking(move || fetch_into(&url, &target, None, branch, Some(&token)))
-            .await
-            .map_err(|_| PrivateError::Panicked)??;
+        let fetched = tokio::task::spawn_blocking(move || {
+            fetch_into(&url, &target, None, branch, Some(&token))
+        })
+        .await
+        .map_err(|_| PrivateError::Panicked)?;
 
         let _commit = self.commit.lock().await;
         if !self.db.has_private_repo(&row.did).await? {
-            // a fetch into an existing repo can put files back after a drop
+            // a fetch into a live repo can put files back after a drop, failed or not
             self.layout.remove(&row.did)?;
             return Ok(Synced::Dropped);
         }
+        fetched?;
         if let Some(staging) = staging {
             std::fs::rename(staging.path(), &live)?;
         }
