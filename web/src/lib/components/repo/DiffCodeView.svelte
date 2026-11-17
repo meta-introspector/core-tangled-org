@@ -66,6 +66,8 @@
 		diffStyle?: DiffStyle;
 		wrap?: boolean;
 		isOpen?: (key: string) => boolean;
+		/** whether this file's contents may be fetched in the background */
+		loadContents?: (key: string) => boolean;
 		onSetOpen?: (key: string, open: boolean) => void;
 		onWant?: (key: string) => void;
 		onFocus?: (key: string) => void;
@@ -86,6 +88,7 @@
 		diffStyle = "unified",
 		wrap = false,
 		isOpen,
+		loadContents,
 		onSetOpen,
 		onWant,
 		onFocus,
@@ -358,7 +361,7 @@
 			Math.max(0, first - LOOKAHEAD_ITEMS),
 			last + LOOKAHEAD_ITEMS
 		)) {
-			if (!entry(file.key) && (isOpen?.(file.key) ?? true)) onWant(file.key);
+			if (!entry(file.key) && (loadContents?.(file.key) ?? true)) onWant(file.key);
 		}
 	};
 

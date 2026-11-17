@@ -405,14 +405,14 @@
 								{blobUrl}
 								{diffStyle}
 								{wrap}
-								{patch}
-								deferPatch={!allOpen}
+								patch={allOpen ? patch : undefined}
 								{dockTop}
 								onScrollExtent={(max) => (diffScroll = max)}
 								bind:this={files}
 								{isOpen}
+								loadContents={(key) => !foldedFiles.has(key)}
 								onSetOpen={(key, open) => (openStates[key] = open)}
-								patchUrl={patchUrl ?? downloadUrls?.diff}
+								patchUrl={allOpen ? (patchUrl ?? downloadUrls?.diff) : undefined}
 								{linkLines}
 								{onQuoteLines}
 								matches={finder.matches}

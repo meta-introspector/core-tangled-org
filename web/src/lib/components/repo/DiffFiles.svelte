@@ -30,12 +30,12 @@
 		wrap?: boolean;
 		isOpen?: (key: string) => boolean;
 		onSetOpen?: (key: string, open: boolean) => void;
+		/** whether this file's contents may be fetched in the background */
+		loadContents?: (key: string) => boolean;
 		/** the whole diff in one request, when the route knows where to get it */
 		patchUrl?: string;
 		/** a patch already streaming in parallel with this diff's file list */
 		patch?: PatchStream;
-		/** holds the patch back until the page has gone idle */
-		deferPatch?: boolean;
 		dockTop?: () => number;
 		onScrollExtent?: (max: number) => void;
 		linkLines?: boolean;
@@ -52,9 +52,9 @@
 		wrap = false,
 		isOpen = () => true,
 		onSetOpen,
+		loadContents,
 		patchUrl,
 		patch,
-		deferPatch = false,
 		dockTop,
 		onScrollExtent,
 		linkLines = false,
@@ -77,23 +77,7 @@
 	// the page one card at a time. flipped the moment the patch settles - what it
 	// did not carry (an interdiff's rebased side, a root commit, a mirror that
 	// refused) is fetched per file, which is what this queue is for
-	let released = $state(untrack(() => !deferPatch));
-	let patchExpected = $state(untrack(() => released && Boolean(patch ?? patchUrl)));
-
-	$effect(() => {
-		if (released) return;
-		if (!deferPatch) {
-			released = true;
-			return;
-		}
-		const release = () => (released = true);
-		if ("requestIdleCallback" in window) {
-			const handle = requestIdleCallback(release, { timeout: 2000 });
-			return () => cancelIdleCallback(handle);
-		}
-		const handle = setTimeout(release, 500);
-		return () => clearTimeout(handle);
-	});
+	let patchExpected = $state(untrack(() => Boolean(patch ?? patchUrl)));
 
 	const queue = createDiffQueue({
 		deps: () => deps,
@@ -131,7 +115,6 @@
 	};
 
 	$effect(() => {
-		if (!released) return;
 		const stream = patch;
 		const url = patchUrl;
 		const controller = new AbortController();
@@ -247,6 +230,7 @@
 		{diffStyle}
 		{wrap}
 		{isOpen}
+		{loadContents}
 		onSetOpen={(key, open) => {
 			if (open) queue.prioritize(key);
 			onSetOpen?.(key, open);
