@@ -201,6 +201,8 @@
 		owner?: string;
 		// pending images, uploaded to owner when the record is saved
 		pending?: PendingImage[];
+		// the underlying field, for callers that size it or insert text themselves
+		element?: HTMLTextAreaElement;
 	}
 
 	let {
@@ -221,7 +223,8 @@
 		trailing,
 		testid,
 		owner,
-		pending = $bindable([])
+		pending = $bindable([]),
+		element: textareaEl = $bindable()
 	}: Props = $props();
 
 	const uid = $props.id();
@@ -230,7 +233,6 @@
 	const listId = `${uid}-suggestions`;
 	const classes = $derived(markdownEditor({ transparent, compact, layered, disabled }));
 
-	let textareaEl = $state<HTMLTextAreaElement>();
 	let typeahead = $state<ReturnType<typeof MarkdownTypeahead>>();
 	let mac = $state(false);
 	let listOpen = $state(false);
