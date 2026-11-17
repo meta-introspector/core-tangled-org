@@ -139,10 +139,10 @@ pub struct DeliberiConfig {
 
 #[derive(Debug, Config)]
 pub struct ProxyConfig {
-    /// services that read private repos through the mirror. each has a `did`, the read methods
-    /// it may call (`lxm`, knot reads, git reads of a private repo, and
-    /// `org.tangled.temp.repo.listPrivateRepos`), and the base url of each instance that wants
-    /// knot notices (`notify`), e.g.
+    /// services that reach private repos through the mirror. each has a `did`, the methods it
+    /// may call (`lxm`: knot reads, git reads of a private repo, merging and deleting branches
+    /// in one, and `org.tangled.temp.repo.listPrivateRepos`), and the base url of each instance
+    /// that wants knot notices (`notify`), e.g.
     ///
     /// ```toml
     /// { did = "did:web:bobbin.example", lxm = ["org.tangled.space.listSpaces"],

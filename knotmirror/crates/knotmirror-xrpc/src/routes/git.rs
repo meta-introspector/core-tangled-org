@@ -984,12 +984,15 @@ pub(crate) async fn merge_check(
 #[axum::debug_handler]
 pub(crate) async fn merge_commit(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractAnyServiceAuth(auth, token): ExtractAnyServiceAuth,
     ExtractXrpc(input): ExtractXrpc<merge_commit::MergeCommitRequest>,
 ) -> Result<XrpcResponse<merge_commit::MergeCommitRequest>, XrpcError> {
     let span = tracing::Span::current();
     span.record("repo", input.target.repo.as_str());
     span.record("base_repo", input.source.repo.as_str());
+    let repos = [&input.target.repo, &input.source.repo];
+    let source = reader.source(&state, &repos).await;
     require_push_token(&auth)?;
 
     // 1. validate inputs
@@ -999,9 +1002,7 @@ pub(crate) async fn merge_commit(
     let target_branch = head_ref(input.target.branch.as_str())?;
 
     // 2. load target & source repos as scratch repo.
-    let scratch = state
-        .layout
-        .open_scratch(&[&input.target.repo, &input.source.repo])?;
+    let scratch = source.open_scratch(&repos)?;
     let source_commit_id = find_commit(&scratch, input.source.commit.as_str())?;
     let target_commit_id = find_commit(&scratch, input.target.commit.as_str())?;
 
@@ -1111,20 +1112,17 @@ pub(crate) async fn merge_commit(
 #[axum::debug_handler]
 pub(crate) async fn delete_branch(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractAnyServiceAuth(auth, token): ExtractAnyServiceAuth,
     ExtractXrpc(input): ExtractXrpc<delete_branch::DeleteBranchRequest>,
 ) -> Result<XrpcResponse<delete_branch::DeleteBranchRequest>, XrpcError> {
     tracing::Span::current().record("repo", input.repo.as_str());
+    let source = reader.source(&state, &[&input.repo]).await;
     require_push_token(&auth)?;
     let refname = head_ref(input.branch.as_str())?;
 
     let expected_old = {
-        let repo = state
-            .layout
-            .open(&input.repo)
-            .map_err(|e| XrpcError::RepoNotFound {
-                detail: e.to_string(),
-            })?;
+        let repo = source.open(&input.repo)?;
         let reference = repo
             .try_find_reference(refname.as_ref().as_partial_name())
             .map_err(|e| XrpcError::Internal(e.to_string()))?
