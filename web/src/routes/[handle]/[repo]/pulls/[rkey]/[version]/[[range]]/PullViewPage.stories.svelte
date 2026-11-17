@@ -112,6 +112,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 			viewerAccess: Promise.resolve(accessFor(viewerCanPush ? "collaborator" : "none")),
 			labels: Promise.resolve(NO_SUBJECT_LABELS),
 			discussionWidth: DISCUSSION_WIDTH,
+			panels: { treeOpen: false, discussionOpen: true },
 			repo,
 			uri: pullUri,
 			markup: { repo: "tangled.org/core", ref: "main", host: "tangled.org" },

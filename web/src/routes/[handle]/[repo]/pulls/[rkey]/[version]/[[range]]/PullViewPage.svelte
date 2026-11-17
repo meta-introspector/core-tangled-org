@@ -87,6 +87,7 @@
 		DISCUSSION_WIDTH,
 		saveDiscussionWidth
 	} from "#lib/components/repo/pulls/discussionWidth.ts";
+	import { saveDiscussionOpen, saveTreeOpen } from "#lib/components/repo/pulls/pullPanels.ts";
 	import {
 		explainMirrorBehind,
 		isMirrorBehind,
@@ -526,7 +527,18 @@
 		);
 	};
 
-	let discussionOpen = $state(true);
+	let discussionOpen = $state(untrack(() => data.panels.discussionOpen));
+	let treeOpen = $state(untrack(() => data.panels.treeOpen));
+
+	const setDiscussionOpen = (open: boolean) => {
+		discussionOpen = open;
+		saveDiscussionOpen(open);
+	};
+
+	const setTreeOpen = (open: boolean) => {
+		treeOpen = open;
+		saveTreeOpen(open);
+	};
 	let discussionWidth = $state(untrack(() => data.discussionWidth));
 
 	const setDiscussionWidth = (width: number) => {
@@ -1118,7 +1130,7 @@
 								icon={MessagesSquare}
 								class="max-sm:hidden"
 								aria-label="Show comments"
-								onclick={() => (discussionOpen = true)}
+								onclick={() => setDiscussionOpen(true)}
 							/>
 						{/if}
 					{/snippet}
@@ -1230,7 +1242,7 @@
 					loading={diff.loading}
 					patchUrl={shownDiff ? shownDiff.patchUrl : patchUrl}
 					patch={shownDiff ? shownDiff.patch : patch}
-					treeOpen={false}
+					bind:treeOpen={() => treeOpen, setTreeOpen}
 					diffStyle={urlDiffStyle()}
 					onDiffStyle={showDiffStyle}
 					onQuoteLines={auth.currentUser && !data.commentsFailed ? quoteLines : undefined}
@@ -1288,7 +1300,7 @@
 										variant="ghost"
 										icon={PanelRightClose}
 										aria-label="Hide comments"
-										onclick={() => (discussionOpen = false)}
+										onclick={() => setDiscussionOpen(false)}
 									/>
 								</div>
 							</header>

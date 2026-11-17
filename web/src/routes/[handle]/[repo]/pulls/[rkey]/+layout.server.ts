@@ -12,6 +12,7 @@ import {
 	DISCUSSION_WIDTH_COOKIE,
 	parseDiscussionWidth
 } from "#lib/components/repo/pulls/discussionWidth.ts";
+import { cookiePullPanels } from "#lib/components/repo/pulls/pullPanels.ts";
 import { early, httpStatusFor, settle, stream, toHttpError } from "#lib/api/load.ts";
 import type { MarkupContext } from "#lib/markup/index.ts";
 import { summarize } from "#lib/markup/text.ts";
@@ -151,7 +152,8 @@ export const load: LayoutServerLoad = async (event) => {
 			pullPage,
 			labels: stream(labels),
 			ogStat,
-			discussionWidth: parseDiscussionWidth(event.cookies.get(DISCUSSION_WIDTH_COOKIE))
+			discussionWidth: parseDiscussionWidth(event.cookies.get(DISCUSSION_WIDTH_COOKIE)),
+			panels: cookiePullPanels(event.cookies)
 		},
 		event
 	);
