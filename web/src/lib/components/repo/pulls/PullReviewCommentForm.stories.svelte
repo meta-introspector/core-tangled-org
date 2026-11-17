@@ -10,6 +10,7 @@
 		tags: ["autodocs"],
 		args: {
 			currentCommit: "9a925efef6a0e6dfcd2d4317b4a1eee8752928b8",
+			markup: { repo: "tangled.org/core", ref: "main", host: "tangled.org" },
 			onsubmit: () => {}
 		}
 	});

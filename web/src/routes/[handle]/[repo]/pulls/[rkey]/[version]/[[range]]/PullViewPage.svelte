@@ -1112,6 +1112,7 @@
 		<PullReviewCommentForm
 			bind:this={commentForms[slot]}
 			{currentCommit}
+			markup={data.markup}
 			pinToCommit={currentCommit !== head}
 			onsubmit={insertComment}
 			disabled={data.commentsFailed}
