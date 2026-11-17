@@ -29,6 +29,7 @@
 	import { spindleTargetOf } from "#lib/api/spindlewrite.ts";
 	import { statusCounts } from "#lib/components/repo/pipelines/pipeline.ts";
 	import { createPatch, deleteBranch, mergeCommit } from "#lib/api/pull.ts";
+	import { INVALID_HANDLE } from "#lib/api/identity.ts";
 	import {
 		editTicket,
 		eraseTicket,
@@ -736,8 +737,16 @@
 			...pull,
 			cid: saved.cid,
 			assignees: people.flatMap((person) =>
-				person.did && person.handle && isHandle(person.handle)
-					? [{ did: didOf(person.did), handle: person.handle }]
+				person.did
+					? [
+							{
+								did: didOf(person.did),
+								handle:
+									person.handle && isHandle(person.handle)
+										? person.handle
+										: INVALID_HANDLE
+							}
+						]
 					: []
 			)
 		};
