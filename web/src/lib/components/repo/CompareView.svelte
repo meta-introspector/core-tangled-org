@@ -20,9 +20,8 @@
 	import Select from "#lib/components/ui/Select.svelte";
 	import DiffView from "#lib/components/repo/DiffView.svelte";
 	import { showDiffStyle, urlDiffStyle } from "#lib/components/repo/diffStyle.svelte.ts";
-	import PullCommitList, {
-		type PullCommitSelection
-	} from "#lib/components/repo/pulls/PullCommitList.svelte";
+	import PullCommitList from "#lib/components/repo/pulls/PullCommitList.svelte";
+	import type { PullCommitSelection } from "#lib/components/repo/pulls/pullCommitSelection.ts";
 	import PullCommitListHeader from "#lib/components/repo/pulls/PullCommitListHeader.svelte";
 	import type { Range } from "#lib/components/ui/RangeSelector.svelte";
 	import type { SelectOption } from "#lib/components/ui/selectField.ts";
