@@ -180,6 +180,11 @@ const withViewer = (request: Request, token: string | null): Request => {
 	return next;
 };
 
+// kit's fetch hands every cookie the browser sent us to a subdomain, and api.tangled.org is
+// one. workerd ignores a request's credentials, so these skip kit's fetch instead
+const onSubdomain = (url: URL, page: URL) =>
+	url.hostname !== page.hostname && `.${url.hostname}`.endsWith(`.${page.hostname}`);
+
 const isBobbin = (url: URL) => url.origin === new URL(getConfig().bobbinUrl).origin;
 
 export const handleFetch: HandleFetch = async (input) => {
@@ -190,9 +195,10 @@ export const handleFetch: HandleFetch = async (input) => {
 	const token = toBobbin ? viewerToken(input.event.cookies) : null;
 	if (token) input.event.locals.viewerForwarded = true;
 	const request = toBobbin ? withViewer(input.request, token) : input.request;
+	const fetch = toBobbin && onSubdomain(url, input.event.url) ? globalThis.fetch : input.fetch;
 	let timedOut = false;
 	try {
-		const response = await boundedFetch({ ...input, request }, () => (timedOut = true));
+		const response = await boundedFetch({ ...input, request, fetch }, () => (timedOut = true));
 		if (toBobbin && /\bno-store\b/i.test(response.headers.get("cache-control") ?? ""))
 			input.event.locals.bobbinNoStore = true;
 		recordUpstream(host, "ok", response.status, startedAt);

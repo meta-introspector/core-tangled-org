@@ -511,7 +511,7 @@ describe("handleFetch", () => {
 
 	const call = async (request: Request, fetch: (request: Request) => Promise<Response>) =>
 		handleFetch({
-			event: { cookies: jar({}), locals: {} },
+			event: { cookies: jar({}), locals: {}, url: new URL("https://next.tangled.org/") },
 			request,
 			fetch
 		} as unknown as Parameters<typeof handleFetch>[0]);
@@ -606,7 +606,7 @@ describe("the viewer cookie", () => {
 	const sent = async (request: Request, cookies: ReturnType<typeof jar>) => {
 		const fetch = vi.fn(async (_: Request) => new Response("ok"));
 		await handleFetch({
-			event: { cookies, locals: {} },
+			event: { cookies, locals: {}, url: new URL("https://next.tangled.org/") },
 			request,
 			fetch
 		} as unknown as Parameters<typeof handleFetch>[0]);
@@ -643,11 +643,51 @@ describe("the viewer cookie", () => {
 		expect(await sent(request, cookies)).toBe(cookies.get("tangled.viewer") ?? null);
 	});
 
+	describe("on a subdomain of the page's host", () => {
+		afterEach(() => {
+			config.bobbinUrl = "https://bobbin.test";
+			vi.unstubAllGlobals();
+		});
+
+		const sentBy = async (bobbinUrl: string) => {
+			config.bobbinUrl = bobbinUrl;
+			const kit = vi.fn(async (_: Request) => new Response("ok"));
+			const platform = vi.fn(async (_: Request) => new Response("ok"));
+			vi.stubGlobal("fetch", platform);
+			await handleFetch({
+				event: {
+					cookies: signedIn(alice),
+					locals: {},
+					url: new URL("https://tangled.test/")
+				},
+				request: new Request(`${bobbinUrl}/xrpc/x`),
+				fetch: kit
+			} as unknown as Parameters<typeof handleFetch>[0]);
+			return kit.mock.calls.length > 0 ? "kit" : "platform";
+		};
+
+		it("goes to bobbin past kit's fetch, which would add the page's cookies", async () => {
+			expect(await sentBy("https://api.tangled.test")).toBe("platform");
+		});
+
+		it("leaves a bobbin on another host to kit", async () => {
+			expect(await sentBy("https://bobbin.test")).toBe("kit");
+		});
+
+		it("leaves a bobbin on the page's own host to kit", async () => {
+			expect(await sentBy("https://tangled.test")).toBe("kit");
+		});
+	});
+
 	it("keeps a post's body", async () => {
 		const fetch = vi.fn(async (request: Request) => new Response(await request.text()));
 		const request = new Request("https://bobbin.test/xrpc/x", { method: "POST", body: "hi" });
 		const out = await handleFetch({
-			event: { cookies: signedIn(alice), locals: {} },
+			event: {
+				cookies: signedIn(alice),
+				locals: {},
+				url: new URL("https://next.tangled.org/")
+			},
 			request,
 			fetch
 		} as unknown as Parameters<typeof handleFetch>[0]);
