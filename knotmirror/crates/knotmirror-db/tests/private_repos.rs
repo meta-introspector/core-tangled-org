@@ -156,3 +156,22 @@ async fn a_repo_with_a_live_public_record_counts_as_published() {
     db.mark_deleted(&did).await.unwrap();
     assert!(db.published_private_repos().await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn a_knot_can_only_drop_or_renew_what_it_still_holds() {
+    let Some(db) = test_db().await else { return };
+    let did = held(&db).await;
+    let elsewhere = "https://other.example/";
+    let lease = chrono::DateTime::from_timestamp(chrono::Utc::now().timestamp() + 86_400, 0);
+
+    assert!(!db.drop_private_repo_from(&did, elsewhere).await.unwrap());
+    assert!(!db.renew_private_repo(&did, elsewhere, lease).await.unwrap());
+    let row = db.private_repos().await.unwrap().remove(0);
+    assert_eq!(row.lease_expires_at, None);
+
+    assert!(db.renew_private_repo(&did, KNOT, lease).await.unwrap());
+    let row = db.private_repos().await.unwrap().remove(0);
+    assert_eq!(row.lease_expires_at, lease);
+    assert!(db.drop_private_repo_from(&did, KNOT).await.unwrap());
+    assert!(db.private_repos().await.unwrap().is_empty());
+}

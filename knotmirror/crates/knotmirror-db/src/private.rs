@@ -124,25 +124,39 @@ impl Db {
         Ok(held.is_some())
     }
 
-    pub async fn set_private_lease(
-        &self,
-        did: &Did,
-        lease_expires_at: Option<DateTime<Utc>>,
-    ) -> Result<(), DbError> {
-        sqlx::query!(
-            "update private_repos set lease_expires_at = $2 where did = $1",
-            did.as_str(),
-            lease_expires_at,
-        )
-        .execute(&self.0)
-        .await?;
-        Ok(())
-    }
-
     pub async fn drop_private_repo(&self, did: &Did) -> Result<bool, DbError> {
         let done = sqlx::query!("delete from private_repos where did = $1", did.as_str())
             .execute(&self.0)
             .await?;
+        Ok(done.rows_affected() > 0)
+    }
+
+    pub async fn drop_private_repo_from(&self, did: &Did, knot: &str) -> Result<bool, DbError> {
+        let done = sqlx::query!(
+            "delete from private_repos where did = $1 and knot = $2",
+            did.as_str(),
+            knot,
+        )
+        .execute(&self.0)
+        .await?;
+        Ok(done.rows_affected() > 0)
+    }
+
+    pub async fn renew_private_repo(
+        &self,
+        did: &Did,
+        knot: &str,
+        lease_expires_at: Option<DateTime<Utc>>,
+    ) -> Result<bool, DbError> {
+        let done = sqlx::query!(
+            "update private_repos set lease_expires_at = $3, updated_at = now()
+             where did = $1 and knot = $2",
+            did.as_str(),
+            knot,
+            lease_expires_at,
+        )
+        .execute(&self.0)
+        .await?;
         Ok(done.rows_affected() > 0)
     }
 

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from private_repos where did = $1 and knot = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "556e4f4005ea546b8a347311c296d2bf929b44e1beb520a4e5ee2f6e978839e2"
+}

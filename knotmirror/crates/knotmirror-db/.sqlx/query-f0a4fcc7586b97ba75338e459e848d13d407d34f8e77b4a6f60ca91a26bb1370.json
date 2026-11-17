@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update private_repos set lease_expires_at = $3, updated_at = now()\n             where did = $1 and knot = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f0a4fcc7586b97ba75338e459e848d13d407d34f8e77b4a6f60ca91a26bb1370"
+}

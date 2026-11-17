@@ -343,6 +343,20 @@ impl Shared {
         if let Err(error) = self.db.drop_private_repo(did).await {
             warn!(repo = %did, %error, "dropping the repo's row failed");
         }
+        self.remove_files(did);
+    }
+
+    /// for drops a knot's listing asks for, which can be older than a move to another knot
+    async fn retire_from(&self, did: &Did, knot: &str) {
+        let _commit = self.commit.lock().await;
+        match self.db.drop_private_repo_from(did, knot).await {
+            Ok(true) => self.remove_files(did),
+            Ok(false) => {}
+            Err(error) => warn!(repo = %did, %error, "dropping the repo's row failed"),
+        }
+    }
+
+    fn remove_files(&self, did: &Did) {
         if let Err(error) = self.layout.remove(did) {
             warn!(repo = %did, %error, "removing the repo's files failed");
         }
@@ -372,7 +386,7 @@ impl Shared {
                 }
             };
             for space in spaces.iter().filter(|space| repos.contains(&space.did)) {
-                if self.hold(&host, space).await {
+                if self.hold(&host, space, false).await {
                     self.wanted().remove(&space.did);
                 }
             }
@@ -387,15 +401,27 @@ impl Shared {
         }
     }
 
-    async fn hold(&self, host: &KnotHost, space: &Space) -> bool {
+    /// renewing instead of upserting keeps a repo that moved to another knot where it is
+    async fn hold(&self, host: &KnotHost, space: &Space, held_here: bool) -> bool {
         if space.expires_at.is_some_and(|expiry| expiry <= self.now()) {
-            self.retire(&space.did).await;
+            self.retire_from(&space.did, host.url().as_str()).await;
             return false;
         }
+        let knot = host.url().as_str();
         let held = async {
-            self.db
-                .upsert_private_repo(&space.did, host.url().as_str(), space.expires_at)
-                .await?;
+            if held_here {
+                if !self
+                    .db
+                    .renew_private_repo(&space.did, knot, space.expires_at)
+                    .await?
+                {
+                    return Ok(false);
+                }
+            } else {
+                self.db
+                    .upsert_private_repo(&space.did, knot, space.expires_at)
+                    .await?;
+            }
             self.db.queue_private_repo(&space.did).await
         }
         .await;
@@ -437,16 +463,17 @@ impl Shared {
             .collect();
         let mut listed = HashSet::new();
         for space in &spaces {
+            let held_here = here.contains(&space.did);
             // any knot can list any repo, but only the one its did doc names can hand us a new one
-            if !here.contains(&space.did) && !self.lives_on(&host, &space.did).await {
+            if !held_here && !self.lives_on(&host, &space.did).await {
                 continue;
             }
             listed.insert(&space.did);
-            self.hold(&host, space).await;
+            self.hold(&host, space, held_here).await;
         }
         for repo in here.difference(&listed) {
             debug!(repo = %repo, "the knot stopped listing the repo, dropping it");
-            self.retire(repo).await;
+            self.retire_from(repo, host.url().as_str()).await;
         }
     }
 
@@ -492,7 +519,7 @@ impl Shared {
                     debug!(knot, %error, "no spaces listing for expired leases, trying again next tick");
                     for (repo, expiry) in repos {
                         if expiry + UNREACHABLE_GRACE <= now {
-                            self.retire(&repo).await;
+                            self.retire_from(&repo, &knot).await;
                         }
                     }
                     continue;
@@ -501,13 +528,15 @@ impl Shared {
             for (repo, _) in repos {
                 match listed.get(&repo) {
                     Some(&expires_at) if expires_at.is_none_or(|expiry| expiry > now) => {
-                        if let Err(error) = self.db.set_private_lease(&repo, expires_at).await {
+                        if let Err(error) =
+                            self.db.renew_private_repo(&repo, &knot, expires_at).await
+                        {
                             warn!(%repo, %error, "recording the renewed lease failed");
                         }
                     }
                     _ => {
                         debug!(%repo, "lease ran out and its knot didn't renew it, dropping the repo");
-                        self.retire(&repo).await;
+                        self.retire_from(&repo, &knot).await;
                     }
                 }
             }

@@ -129,6 +129,8 @@ struct KnotState {
     /// each fetch that hits a closed gate uses one up, then the rest wait
     passing: AtomicUsize,
     fetches: tokio::sync::watch::Sender<usize>,
+    list_gate: tokio::sync::watch::Sender<bool>,
+    listings: tokio::sync::watch::Sender<usize>,
     /// pack requests fail only once the fetch gate lets them through
     fails_packs: AtomicBool,
 }
@@ -303,6 +305,8 @@ async fn list_spaces(State(knot): State<Arc<KnotState>>, headers: HeaderMap) -> 
     if knot.bearer(&headers, "listSpaces") != Some(wanted) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
+    knot.listings.send_modify(|count| *count += 1);
+    let _ = knot.list_gate.subscribe().wait_for(|open| *open).await;
     let mut spaces: Vec<_> = knot
         .repos
         .lock()
@@ -362,6 +366,8 @@ impl TestKnot {
             gate: tokio::sync::watch::channel(true).0,
             passing: AtomicUsize::new(0),
             fetches: tokio::sync::watch::channel(0).0,
+            list_gate: tokio::sync::watch::channel(true).0,
+            listings: tokio::sync::watch::channel(0).0,
             fails_packs: AtomicBool::new(false),
         });
         let router = Router::new()
@@ -425,6 +431,29 @@ impl TestKnot {
         self.state.gate.send_replace(false);
     }
 
+    fn hold_listings(&self) {
+        self.state.list_gate.send_replace(false);
+    }
+
+    fn release_listings(&self) {
+        self.state.list_gate.send_replace(true);
+    }
+
+    fn listings(&self) -> usize {
+        *self.state.listings.borrow()
+    }
+
+    async fn listing_after(&self, seen: usize) {
+        let mut listings = self.state.listings.subscribe();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            listings.wait_for(|count| *count > seen),
+        )
+        .await
+        .expect("the knot saw no listing")
+        .unwrap();
+    }
+
     fn fail_packs(&self) {
         self.state.fails_packs.store(true, Ordering::SeqCst);
     }
@@ -442,6 +471,7 @@ struct World {
     worker: PrivateWorker,
     db: Db,
     knot: TestKnot,
+    other_knot: TestKnot,
     layout: PrivateLayout,
     mirror: String,
     sources: tempfile::TempDir,
@@ -480,6 +510,7 @@ async fn world() -> Option<World> {
         ("kelp", &knot),
         ("tide", &knot),
         ("foreign", &other_knot),
+        ("drift", &other_knot),
     ] {
         docs.lock().unwrap().insert(
             plc(name),
@@ -546,6 +577,7 @@ async fn world() -> Option<World> {
         worker,
         db,
         knot,
+        other_knot,
         layout,
         mirror,
         sources: tempfile::tempdir().unwrap(),
@@ -559,6 +591,18 @@ impl World {
         let (dir, tip) = source_repo(self.sources.path(), name);
         self.knot.lease(&plc(name), &dir, None);
         (did(name), dir, tip)
+    }
+
+    fn knot_url(&self) -> String {
+        format!("{}/", self.knot.url)
+    }
+
+    async fn expire(&self, repo: &Did) {
+        let past = Utc::now() - TimeDelta::hours(2);
+        self.db
+            .renew_private_repo(repo, &self.knot_url(), Some(past))
+            .await
+            .unwrap();
     }
 
     async fn synced(&mut self) {
@@ -1001,9 +1045,8 @@ async fn a_lease_the_knot_renewed_stays_and_one_it_didnt_goes() {
     world.worker.handle(changed("reef")).await;
     world.worker.handle(changed("kelp")).await;
     world.synced().await;
-    let past = Utc::now() - TimeDelta::hours(2);
     for repo in [&reef, &kelp] {
-        world.db.set_private_lease(repo, Some(past)).await.unwrap();
+        world.expire(repo).await;
     }
     let renewed = (Utc::now() + TimeDelta::days(3)).to_rfc3339();
     world
@@ -1084,4 +1127,76 @@ async fn a_drop_waits_for_a_sync_that_is_moving_its_repo_into_place() {
     drop(commit);
 
     world.worker.shared.retire(&reef).await;
+}
+
+#[tokio::test]
+async fn a_repo_that_moved_during_the_round_stays_with_its_new_knot() {
+    let Some(world) = world().await else {
+        return;
+    };
+    for name in ["foreign", "drift"] {
+        let (dir, _) = source_repo(world.sources.path(), name);
+        world.other_knot.lease(&plc(name), &dir, None);
+        if name == "foreign" {
+            world.knot.lease(&plc(name), &dir, None);
+        }
+        world
+            .db
+            .upsert_private_repo(&did(name), &world.knot_url(), None)
+            .await
+            .unwrap();
+    }
+    let held = world.db.private_repos().await.unwrap();
+
+    // the new knot's move has to survive a stale old-knot sync
+    let shared = &world.worker.shared;
+    shared.sync_host(world.other_knot.host(), &held).await;
+    shared.sync_host(world.knot.host(), &held).await;
+
+    let rows = world.db.private_repos().await.unwrap();
+    let knots: Vec<_> = rows
+        .iter()
+        .map(|row| (row.did.as_str(), &*row.knot))
+        .collect();
+    let new_url = format!("{}/", world.other_knot.url);
+    assert_eq!(
+        knots,
+        vec![
+            (plc("drift").as_str(), &*new_url),
+            (plc("foreign").as_str(), &*new_url)
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_repo_that_moved_during_a_lease_check_stays_with_its_new_knot() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (reef, ..) = world.leased("reef");
+    world.worker.handle(changed("reef")).await;
+    world.synced().await;
+    world.expire(&reef).await;
+    world.knot.unlease(&plc("reef"));
+    world.knot.hold_listings();
+    let seen = world.knot.listings();
+    let new_url = format!("{}/", world.other_knot.url);
+
+    let check = world.worker.shared.refresh_expired();
+    let moved = async {
+        world.knot.listing_after(seen).await;
+        let future = Utc::now() + TimeDelta::days(3);
+        world
+            .db
+            .upsert_private_repo(&reef, &new_url, Some(future))
+            .await
+            .unwrap();
+        world.knot.release_listings();
+    };
+    tokio::join!(check, moved);
+
+    let rows = world.db.private_repos().await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].knot, new_url);
+    assert!(world.layout.open(&reef).is_ok());
 }
