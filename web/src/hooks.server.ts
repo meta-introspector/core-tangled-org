@@ -10,6 +10,7 @@ import { admit } from "#lib/server/admission.ts";
 import { signAvatarSrcs } from "#lib/server/avatar.ts";
 import { stampPage } from "#lib/server/page.ts";
 import { getConfig, type WebConfig } from "#lib/server/config.ts";
+import { VIEWER_HEADER, viewerToken } from "#lib/server/viewer.ts";
 import { startLookups } from "#lib/server/lookupEvents.ts";
 import {
 	recordUpstream,
@@ -158,12 +159,27 @@ const boundedFetch = async (
 	}
 };
 
+// only our own server names the viewer, never a header the browser sent
+const withViewer = (request: Request, token: string | null): Request => {
+	if (!token && !request.headers.has(VIEWER_HEADER)) return request;
+	const next = new Request(request);
+	next.headers.delete(VIEWER_HEADER);
+	if (token) next.headers.set(VIEWER_HEADER, token);
+	return next;
+};
+
+const isBobbin = (url: URL) => url.origin === new URL(getConfig().bobbinUrl).origin;
+
 export const handleFetch: HandleFetch = async (input) => {
 	const startedAt = performance.now();
-	const host = upstreamHost(new URL(input.request.url), ours);
+	const url = new URL(input.request.url);
+	const host = upstreamHost(url, ours);
+	const request = isBobbin(url)
+		? withViewer(input.request, viewerToken(input.event.cookies))
+		: input.request;
 	let timedOut = false;
 	try {
-		const response = await boundedFetch(input, () => (timedOut = true));
+		const response = await boundedFetch({ ...input, request }, () => (timedOut = true));
 		recordUpstream(host, "ok", response.status, startedAt);
 		return response;
 	} catch (error) {
@@ -203,7 +219,7 @@ const serve: Handle = async ({ event, resolve }) => {
 		if (bobbin) {
 			const upstream = new URL(event.request.url);
 			upstream.hostname = "bobbin.internal";
-			return bobbin.fetch(new Request(upstream, event.request));
+			return bobbin.fetch(withViewer(new Request(upstream, event.request), null));
 		}
 	}
 

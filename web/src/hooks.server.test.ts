@@ -54,6 +54,16 @@ const run = (
 	return { res: handle({ event, resolve } as unknown as Parameters<typeof handle>[0]), resolve };
 };
 
+const jar = (values: Record<string, string>) => ({ get: (name: string) => values[name] });
+
+const alice = "did:plc:alice";
+const bob = "did:plc:bob";
+const viewerJwt = (sub: string) =>
+	[{ alg: "ES256K" }, { sub, iat: 1_700_000_000, exp: 1_700_604_800 }]
+		.map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
+		.concat("sig")
+		.join(".");
+
 beforeEach(() => {
 	config.sitemapUrl = "";
 	repos.resolveRepoByRepoDid.mockReset().mockResolvedValue(null);
@@ -481,7 +491,9 @@ describe("handleFetch", () => {
 	});
 
 	const call = async (request: Request, fetch: (request: Request) => Promise<Response>) =>
-		handleFetch({ request, fetch } as unknown as Parameters<typeof handleFetch>[0]);
+		handleFetch({ event: { cookies: jar({}) }, request, fetch } as unknown as Parameters<
+			typeof handleFetch
+		>[0]);
 
 	// keep each request alive because node holds an AbortSignal.any weakly
 	const alive: Request[] = [];
@@ -563,6 +575,84 @@ describe("handleFetch", () => {
 		);
 		await vi.advanceTimersByTimeAsync(60_000);
 		expect(settled).toBe(false);
+	});
+});
+
+describe("the viewer cookie", () => {
+	const signedIn = (viewer: string, current = viewer) =>
+		jar({ "tangled.viewer": viewerJwt(viewer), "tangled.currentDid": current });
+
+	const sent = async (request: Request, cookies: ReturnType<typeof jar>) => {
+		const fetch = vi.fn(async (_: Request) => new Response("ok"));
+		await handleFetch({ event: { cookies }, request, fetch } as unknown as Parameters<
+			typeof handleFetch
+		>[0]);
+		return fetch.mock.calls[0][0].headers.get("x-tangled-viewer");
+	};
+
+	it("goes to bobbin as a header", async () => {
+		const request = new Request("https://bobbin.test/xrpc/x");
+		expect(await sent(request, signedIn(alice))).toBe(viewerJwt(alice));
+	});
+
+	it("goes nowhere but bobbin", async () => {
+		const request = new Request("https://knot.test/xrpc/x");
+		expect(await sent(request, signedIn(alice))).toBeNull();
+	});
+
+	it("stays home when it names another account than the page renders as", async () => {
+		const request = new Request("https://bobbin.test/xrpc/x");
+		expect(await sent(request, signedIn(alice, bob))).toBeNull();
+	});
+
+	it("stays home when nobody is signed in", async () => {
+		const request = new Request("https://bobbin.test/xrpc/x");
+		expect(await sent(request, jar({ "tangled.viewer": viewerJwt(alice) }))).toBeNull();
+	});
+
+	it.each([
+		["a signed-out", jar({})],
+		["a signed-in", signedIn(alice)]
+	])("replaces a header already on %s request", async (_, cookies) => {
+		const request = new Request("https://bobbin.test/xrpc/x", {
+			headers: { "x-tangled-viewer": viewerJwt(bob) }
+		});
+		expect(await sent(request, cookies)).toBe(cookies.get("tangled.viewer") ?? null);
+	});
+
+	it("keeps a post's body", async () => {
+		const fetch = vi.fn(async (request: Request) => new Response(await request.text()));
+		const request = new Request("https://bobbin.test/xrpc/x", { method: "POST", body: "hi" });
+		const out = await handleFetch({
+			event: { cookies: signedIn(alice) },
+			request,
+			fetch
+		} as unknown as Parameters<typeof handleFetch>[0]);
+		await expect(out.text()).resolves.toBe("hi");
+	});
+
+	describe("through the bobbin binding", () => {
+		const proxied = async (cookies: ReturnType<typeof jar>, headers?: HeadersInit) => {
+			const binding = vi.fn(async (_: Request) => new Response("bound"));
+			const url = new URL("https://next.tangled.org/xrpc/x");
+			const event = {
+				url,
+				route: { id: null },
+				cookies,
+				request: new Request(url, { headers }),
+				platform: { env: { BOBBIN: { fetch: binding } } }
+			};
+			await handle({ event, resolve: vi.fn() } as unknown as Parameters<typeof handle>[0]);
+			return binding.mock.calls[0][0].headers.get("x-tangled-viewer");
+		};
+
+		it("isn't added to a call the browser made", async () => {
+			expect(await proxied(signedIn(alice))).toBeNull();
+		});
+
+		it("never lets the browser name a viewer", async () => {
+			expect(await proxied(jar({}), { "x-tangled-viewer": viewerJwt(bob) })).toBeNull();
+		});
 	});
 });
 
