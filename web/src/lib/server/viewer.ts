@@ -1,4 +1,5 @@
 import type { Cookies } from "@sveltejs/kit";
+import { getRequestEvent } from "$app/server";
 import { CURRENT_DID_KEY } from "#lib/auth/accounts.ts";
 import { jwtPayload } from "#lib/server/github/session.ts";
 
@@ -24,4 +25,13 @@ export const viewerToken = (cookies: Cookies): string | null => {
 	const token = cookies.get(VIEWER_COOKIE);
 	const did = cookies.get(CURRENT_DID_KEY);
 	return token && did && viewerClaims(token)?.did === did ? token : null;
+};
+
+// outside a request nobody can say who is asking and nothing gets shared
+export const sendsNoViewer = (): boolean => {
+	try {
+		return viewerToken(getRequestEvent().cookies) === null;
+	} catch {
+		return false;
+	}
 };

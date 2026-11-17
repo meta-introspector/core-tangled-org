@@ -1,5 +1,6 @@
 import { Agent } from "undici";
 import { didTag, handleTag, lookups, type LookupCache } from "#lib/api/lookupCache.ts";
+import { sendsNoViewer } from "#lib/server/viewer.ts";
 
 // identity and account events always arrive. these two add a repo's own records
 export const LOOKUP_COLLECTIONS = ["org.tangled.repo.manifest", "org.tangled.git.refs"];
@@ -130,7 +131,7 @@ export const subscribeLookupEvents = ({
 };
 
 export const startLookups = (config: { lookupCacheTtlMs: number; hydrantSubscribeUrl: string }) => {
-	lookups.configure(config.lookupCacheTtlMs);
+	lookups.configure(config.lookupCacheTtlMs, sendsNoViewer);
 	if (config.lookupCacheTtlMs === 0) return;
 	const events = subscribeLookupEvents({ url: config.hydrantSubscribeUrl });
 	setInterval(() => {

@@ -1,6 +1,6 @@
 import { isDid } from "@atcute/lexicons/syntax";
 
-type Entry = { value: Promise<unknown>; expires: number; tags: Set<string> };
+type Entry = { value: Promise<unknown>; expires: number; tags: Set<string>; settled: boolean };
 
 export interface LookupStats {
 	hits: number;
@@ -19,6 +19,7 @@ export const identifierTag = (identifier: string) =>
 // shared by every request on the server. does nothing until configure() sets a ttl
 export class LookupCache {
 	#ttlMs: number;
+	#shareable: () => boolean = () => true;
 	readonly #entries = new Map<string, Entry>();
 	readonly #tagged = new Map<string, Set<string>>();
 	stats: LookupStats = { hits: 0, misses: 0, evictions: 0, clears: 0 };
@@ -31,8 +32,10 @@ export class LookupCache {
 		return this.#entries.size;
 	}
 
-	configure(ttlMs: number): void {
+	// shareable says whether the current request's answers may be shown to anyone
+	configure(ttlMs: number, shareable: () => boolean = () => true): void {
 		this.#ttlMs = ttlMs;
+		this.#shareable = shareable;
 		this.clear();
 	}
 
@@ -45,16 +48,21 @@ export class LookupCache {
 	): Promise<T> {
 		if (this.#ttlMs <= 0) return load();
 		const now = Date.now();
+		const shareable = this.#shareable();
 		const hit = this.#entries.get(key);
 		if (hit && hit.expires > now) {
-			this.stats.hits++;
-			return hit.value as Promise<T>;
-		}
-		if (hit) this.#drop(key);
+			// an entry still loading may turn out to be a stranger's miss
+			if (hit.settled || shareable) {
+				this.stats.hits++;
+				return hit.value as Promise<T>;
+			}
+		} else if (hit) this.#drop(key);
 		this.stats.misses++;
+		// a stranger arriving while it loads would share the promise
+		if (!shareable) return load();
 
 		const value = load();
-		const entry: Entry = { value, expires: now + this.#ttlMs, tags: new Set() };
+		const entry: Entry = { value, expires: now + this.#ttlMs, tags: new Set(), settled: false };
 		this.#entries.set(key, entry);
 		for (const tag of tags) this.#tag(key, entry, tag);
 		if (this.#entries.size > MAX_ENTRIES) {
@@ -67,7 +75,10 @@ export class LookupCache {
 				if (this.#entries.get(key) !== entry) return;
 				const more = tagsOf(loaded);
 				if (more === undefined) this.#drop(key);
-				else for (const tag of more) this.#tag(key, entry, tag);
+				else {
+					for (const tag of more) this.#tag(key, entry, tag);
+					entry.settled = true;
+				}
 			},
 			() => {
 				if (this.#entries.get(key) === entry) this.#drop(key);
