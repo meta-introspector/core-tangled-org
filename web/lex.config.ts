@@ -50,6 +50,7 @@ export default defineLexiconConfig({
 			"../lexicons/org/tangled/temp/actor/*.json",
 			"../lexicons/org/tangled/temp/git/*.json",
 			"../lexicons/org/tangled/temp/server/*.json",
+			"../lexicons/org/tangled/temp/viewer/*.json",
 			"../lexicons/org/tangled/temp/webhook/*.json",
 			"../lexicons/pipeline/**/*.json",
 			"../lexicons/publicKey/**/*.json",
