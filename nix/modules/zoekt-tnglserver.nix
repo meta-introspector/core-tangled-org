@@ -85,7 +85,7 @@ in
         serviceConfig = {
           LogsDirectory = "zoekt-webserver";
           StateDirectory = "zoekt-webserver";
-          ExecStart = "${getExe cfg.zoekt-webserver-package} -index ${cfg.indexDir} -rpc";
+          ExecStart = "${getExe cfg.zoekt-webserver-package} -index ${cfg.indexDir} -rpc -listen ${cfg.webListenAddr}";
         };
       };
 
@@ -102,6 +102,7 @@ in
           StateDirectory = "zoekt-tngl-indexserver";
           Environment = [
             "TANGLED_ZOEKT_INDEX_DIR=${cfg.indexDir}"
+            "TANGLED_ZOEKT_SERVER_LISTEN=${cfg.listenAddr}"
             "TANGLED_ZOEKT_INDEX_CONCURRENCY=${toString cfg.indexConcurrency}"
             "TANGLED_ZOEKT_INDEX_QUEUE_SIZE=${toString cfg.indexQueueSize}"
             "TANGLED_ZOEKT_PLC_URL=${cfg.atpPlcUrl}"
