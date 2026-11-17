@@ -4185,7 +4185,10 @@ fn refuses_any_repo(
     params: &ProxyParams,
     verified: Option<&Did<DefaultStr>>,
 ) -> bool {
-    repo_params(params).any(|repo| private_refuses(state, &repo, verified))
+    // no early stop, because a refusal must not keep permits from marking the repos after it
+    repo_params(params).fold(false, |refused, repo| {
+        private_refuses(state, &repo, verified) | refused
+    })
 }
 
 fn mirrors_private(state: &AppState, params: &ProxyParams) -> bool {

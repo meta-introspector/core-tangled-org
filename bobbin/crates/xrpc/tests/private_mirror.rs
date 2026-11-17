@@ -30,6 +30,7 @@ const STRANGER: &str = "did:plc:squid";
 const PRIVATE: &str = "did:plc:reef";
 const PUBLIC: &str = "did:plc:kelp";
 const UNKNOWN: &str = "did:plc:nobody";
+const HIDDEN: &str = "did:plc:cellar";
 const HELPER: &str = "did:plc:helper";
 const BRANCHES: &str = "org.tangled.temp.git.listBranches";
 const MERGE_BASE: &str = "org.tangled.temp.git.getMergeBase";
@@ -149,6 +150,12 @@ async fn world() -> World {
         RuntimeHasher::default(),
     )
     .unwrap();
+    let private = private_index(PRIVATE, OWNER, HELPER);
+    private.note_space(
+        Url::parse("https://knot.oyster.cafe").unwrap(),
+        &Did::new_owned(HIDDEN).unwrap(),
+        None,
+    );
     let (notices, _inbox) = mpsc::channel(1);
     let state = AppState::new(
         Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024))),
@@ -161,7 +168,7 @@ async fn world() -> World {
         Arc::new(directory),
     )
     .with_service_did(Did::new_owned(BOBBIN).unwrap())
-    .with_private(Arc::new(private_index(PRIVATE, OWNER, HELPER)))
+    .with_private(Arc::new(private))
     .with_signer(Some(Arc::new(signer(BOBBIN, 5, None))))
     .with_mirror(Some(Arc::new(mirror)))
     .with_mirror_notices(Did::new_owned(MIRROR).unwrap(), notices);
@@ -481,5 +488,45 @@ async fn a_refused_viewer_reads_what_an_unknown_repo_has_and_the_owner_reads_it_
         if route.contains(".count") {
             assert_eq!(admitted.2, r#"{"count":1,"distinctAuthors":1}"#, "{route}");
         }
+    }
+}
+
+#[tokio::test]
+async fn a_private_repo_named_next_to_the_viewers_own_reads_as_a_missing_one() {
+    let w = world().await;
+    let diff = "sh.tangled.git.temp2.getDiff";
+    let merge_check = "sh.tangled.git.temp2.mergeCheck";
+    let asks = |other: &str| {
+        [
+            (
+                diff,
+                format!("baseRepo={other}&baseCommit=a&headRepo={PRIVATE}&headCommit=b"),
+            ),
+            (
+                diff,
+                format!("baseRepo={PRIVATE}&baseCommit=a&headRepo={other}&headCommit=b"),
+            ),
+            (
+                merge_check,
+                format!("targetRepo={other}&targetCommit=a&sourceRepo={PRIVATE}&sourceCommit=b"),
+            ),
+            (
+                merge_check,
+                format!("targetRepo={PRIVATE}&targetCommit=a&sourceRepo={other}&sourceCommit=b"),
+            ),
+            (
+                MERGE_BASE,
+                format!("repos={other}&repos={PRIVATE}&base=a&head=b"),
+            ),
+            (
+                MERGE_BASE,
+                format!("repos={PRIVATE}&repos={other}&base=a&head=b"),
+            ),
+        ]
+    };
+    for ((method, hidden), (_, unknown)) in asks(HIDDEN).into_iter().zip(asks(UNKNOWN)) {
+        let refused = snapshot(w.get(method, &hidden, Some(&w.owner)).await, HIDDEN).await;
+        let missing = snapshot(w.get(method, &unknown, Some(&w.owner)).await, UNKNOWN).await;
+        assert_eq!(refused, missing, "{method} {hidden}");
     }
 }
