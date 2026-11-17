@@ -4194,6 +4194,13 @@ fn repo_params(params: &ProxyParams) -> impl Iterator<Item = Did<DefaultStr>> + 
         .filter_map(|(_, v)| Did::<DefaultStr>::new_owned(v).ok())
 }
 
+// a token can only name one repo. a request naming two different ones gets none
+fn sole_repo(params: &ProxyParams) -> Option<Did<DefaultStr>> {
+    let mut repos = repo_params(params);
+    let first = repos.next()?;
+    repos.all(|repo| repo == first).then_some(first)
+}
+
 fn refuses_any_repo(
     state: &AppState,
     params: &ProxyParams,
@@ -4250,8 +4257,8 @@ async fn forward_to_mirror(
 ) -> Result<ProxyResponse, XrpcError> {
     let mirror = configured_mirror(state)?;
     let mut allowed = filter_request_headers(headers, socket, &state.client_address);
-    if private {
-        let token = mirror_token(state, nsid, &[])?;
+    if let Some(repo) = sole_repo(params).filter(|_| private) {
+        let token = mirror_token(state, nsid, &[("repo", repo.as_str())])?;
         allowed.insert(
             AUTHORIZATION,
             HeaderValue::from_str(&format!("Bearer {token}"))

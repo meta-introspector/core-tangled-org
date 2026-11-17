@@ -303,7 +303,38 @@ async fn a_viewer_of_a_private_repo_is_forwarded_with_a_token_for_that_method() 
     assert_eq!(claims["iss"], BOBBIN);
     assert_eq!(claims["aud"], MIRROR);
     assert_eq!(claims["lxm"], BRANCHES);
+    assert_eq!(claims["repo"], PRIVATE);
     assert!(claims["exp"].as_u64().unwrap() <= now() + 61);
+}
+
+#[tokio::test]
+async fn a_request_naming_two_repos_is_forwarded_without_a_token() {
+    let w = world().await;
+    let queries = [
+        (
+            MERGE_BASE,
+            format!("repos={PRIVATE}&repos={PUBLIC}&base=a&head=b"),
+        ),
+        (
+            MERGE_BASE,
+            format!("repos={PUBLIC}&repos={PRIVATE}&base=a&head=b"),
+        ),
+        (
+            "sh.tangled.git.temp2.getDiff",
+            format!("baseRepo={PUBLIC}&baseCommit=a&headRepo={PRIVATE}&headCommit=b"),
+        ),
+    ];
+    for (method, query) in &queries {
+        let response = w.get(method, query, Some(&w.owner)).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{query}");
+    }
+    let same = format!("repos={PRIVATE}&repos={PRIVATE}&base=a&head=b");
+    w.get(MERGE_BASE, &same, Some(&w.owner)).await;
+    let asked = w.asked().await;
+    let (alone, pairs) = asked.split_last().unwrap();
+    assert!(pairs.iter().all(|request| mirror_token(request).is_none()));
+    let token = mirror_token(alone).expect("a repo twice is one repo");
+    assert_eq!(claims(&token)["repo"], PRIVATE);
 }
 
 #[tokio::test]
@@ -328,7 +359,7 @@ async fn a_private_answer_is_no_store_whatever_the_mirror_says() {
         (TAGS, format!("repo={PRIVATE}")),
         (
             MERGE_BASE,
-            format!("repos={PUBLIC}&repos={PRIVATE}&base=a&head=b"),
+            format!("repos={PRIVATE}&repos={PRIVATE}&base=a&head=b"),
         ),
     ] {
         let response = w.get(method, &query, Some(&w.owner)).await;
@@ -346,27 +377,41 @@ async fn the_compare_routes_are_guarded_by_every_repo_they_name() {
         (
             diff,
             format!("baseRepo={PRIVATE}&baseCommit=a&headRepo={PRIVATE}&headCommit=b"),
+            true,
         ),
         (
             diff,
             format!("baseRepo={PUBLIC}&baseCommit=a&headRepo={PRIVATE}&headCommit=b"),
+            false,
         ),
         (
             merge_check,
             format!("targetRepo={PRIVATE}&targetCommit=a&sourceRepo={PUBLIC}&sourceCommit=b"),
+            false,
         ),
     ];
-    for (method, query) in &queries {
+    for (method, query, one_repo) in &queries {
         let response = w.get(method, query, Some(&w.stranger)).await;
         assert_eq!(response.status(), StatusCode::NOT_FOUND, "{query}");
         let response = w.get(method, query, Some(&w.owner)).await;
-        assert_eq!(response.status(), StatusCode::OK, "{query}");
+        let expected = if *one_repo {
+            StatusCode::OK
+        } else {
+            StatusCode::NOT_FOUND
+        };
+        assert_eq!(response.status(), expected, "{query}");
         assert_eq!(response.headers()["cache-control"], "no-store", "{query}");
     }
     let asked = w.asked().await;
     assert_eq!(asked.len(), queries.len() * 2);
     for (i, request) in asked.iter().enumerate() {
-        assert_eq!(mirror_token(request).is_some(), i % 2 == 1, "{request:?}");
+        let (_, _, one_repo) = queries[i / 2];
+        let viewer_gets_token = i % 2 == 1 && one_repo;
+        assert_eq!(
+            mirror_token(request).is_some(),
+            viewer_gets_token,
+            "{request:?}"
+        );
     }
 }
 
