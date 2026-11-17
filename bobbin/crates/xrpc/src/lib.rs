@@ -21,7 +21,7 @@ use axum::{
     },
     middleware::{self, Next},
     response::{IntoResponse, Json, Response},
-    routing::get,
+    routing::{MethodRouter, get},
 };
 pub use bobbin_codesearch::{CodeSearch, CodeSearchError};
 use bobbin_edge_index::{
@@ -474,6 +474,11 @@ impl service_auth::ServiceAuth for AppState {
 }
 
 pub fn router(state: AppState) -> Router {
+    router_and_served(state).0
+}
+
+/// the served list is built from the same routes as the router, which keeps it from going stale
+pub fn router_and_served(state: AppState) -> (Router, Vec<String>) {
     let cors = match &state.cors {
         Cors::Off => None,
         Cors::Any => Some(AllowOrigin::any()),
@@ -501,7 +506,7 @@ pub fn router(state: AppState) -> Router {
             ])
             .max_age(Duration::from_secs(86400))
     });
-    let router = Router::new()
+    let routes = Routes::default()
         .route("/xrpc/org.tangled.repo.getRepo", get(get_repo))
         .route("/xrpc/org.tangled.repo.getRepos", get(get_repos))
         .route(
@@ -699,7 +704,10 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/.well-known/did.json", get(did_document))
         .merge(mirror_routes())
-        .merge(notices::routes())
+        .merge(notices::routes());
+    let served = routes.nsids();
+    let router = routes
+        .router
         .layer(middleware::from_fn(no_store_served))
         .layer(
             TraceLayer::new_for_http()
@@ -712,7 +720,34 @@ pub fn router(state: AppState) -> Router {
         Some(cors) => router.layer(cors),
         None => router,
     };
-    router.with_state(state)
+    (router.with_state(state), served)
+}
+
+#[derive(Default)]
+pub(crate) struct Routes {
+    router: Router<AppState>,
+    paths: Vec<String>,
+}
+
+impl Routes {
+    pub(crate) fn route(mut self, path: &str, method_router: MethodRouter<AppState>) -> Self {
+        self.paths.push(path.to_owned());
+        self.router = self.router.route(path, method_router);
+        self
+    }
+
+    fn merge(mut self, other: Routes) -> Self {
+        self.paths.extend(other.paths);
+        self.router = self.router.merge(other.router);
+        self
+    }
+
+    fn nsids(&self) -> Vec<String> {
+        self.paths
+            .iter()
+            .filter_map(|path| Some(path.strip_prefix("/xrpc/")?.to_owned()))
+            .collect()
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -849,14 +884,18 @@ const RANGE_OR_CONDITIONAL_HEADERS: &[&HeaderName] =
 
 type ProxyParams = Vec<(String, String)>;
 
-fn mirror_routes() -> Router<AppState> {
-    let reads = register_proxied(Router::new(), MIRROR_PROXIED_NSIDS, proxy_mirror_handler);
+fn mirror_routes() -> Routes {
+    let reads = register_proxied(
+        Routes::default(),
+        MIRROR_PROXIED_NSIDS,
+        proxy_mirror_handler,
+    );
     let reads = register_proxied(reads, &[LIST_TAGS], list_tags_with_artifacts);
     let reads = register_proxied(reads, &[GET_ARCHIVE], redirect_to_mirror);
     register_mirror_writes(reads)
 }
 
-fn register_mirror_writes(router: Router<AppState>) -> Router<AppState> {
+fn register_mirror_writes(router: Routes) -> Routes {
     MIRROR_WRITE_NSIDS.iter().fold(router, |router, &nsid_lit| {
         let nsid = nsid_static(nsid_lit);
         router.route(
@@ -870,11 +909,7 @@ fn register_mirror_writes(router: Router<AppState>) -> Router<AppState> {
     })
 }
 
-fn register_proxied<H, Fut>(
-    router: Router<AppState>,
-    nsids: &[&'static str],
-    handler: H,
-) -> Router<AppState>
+fn register_proxied<H, Fut>(router: Routes, nsids: &[&'static str], handler: H) -> Routes
 where
     H: Fn(AppState, HeaderMap, SocketPeer, ProxyParams, Nsid<DefaultStr>, bool) -> Fut
         + Clone

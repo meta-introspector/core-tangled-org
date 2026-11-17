@@ -1,6 +1,6 @@
+use axum::Json;
 use axum::extract::State;
 use axum::routing::post;
-use axum::{Json, Router};
 use bobbin_space_sync::SpaceNotice;
 use jacquard_axum::service_auth::{ExtractServiceAuth, VerifiedServiceAuth};
 use jacquard_common::DefaultStr;
@@ -8,7 +8,7 @@ use jacquard_common::types::did::Did;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-use crate::{AppState, XrpcError};
+use crate::{AppState, Routes, XrpcError};
 
 type Kind = fn(Vec<Did<DefaultStr>>) -> SpaceNotice;
 
@@ -25,10 +25,10 @@ pub(crate) struct MirrorNotices {
     pub(crate) notices: mpsc::Sender<SpaceNotice>,
 }
 
-pub(crate) fn routes() -> Router<AppState> {
+pub(crate) fn routes() -> Routes {
     NOTICES
         .iter()
-        .fold(Router::new(), |router, &(method, kind)| {
+        .fold(Routes::default(), |router, &(method, kind)| {
             router.route(
                 &format!("/xrpc/{method}"),
                 post(
