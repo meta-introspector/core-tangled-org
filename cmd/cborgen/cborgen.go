@@ -35,6 +35,8 @@ func main() {
 		org_tangled.GraphAttestation{},
 		org_tangled.GraphCollaborator{},
 		org_tangled.GraphFollow{},
+		org_tangled.GraphMember{},
+		org_tangled.GraphMembership{},
 		org_tangled.GraphVouch{},
 		org_tangled.KeySshKey{},
 		org_tangled.KeyUnspeccedGpgKey{},

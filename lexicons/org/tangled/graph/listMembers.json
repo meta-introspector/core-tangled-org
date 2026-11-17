@@ -1,0 +1,86 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.graph.listMembers",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "List an organization's members. A member appears only while both the organization's org.tangled.graph.member record and the member's org.tangled.graph.membership record exist.",
+      "parameters": {
+        "type": "params",
+        "required": ["subject"],
+        "properties": {
+          "subject": {
+            "type": "string",
+            "format": "did",
+            "description": "Organization DID whose members to list."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Pagination cursor"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Absolute offset for random-access pagination. Mutually exclusive with cursor; offsets drift under concurrent writes, so follow up with the returned cursor."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50
+          },
+          "order": {
+            "type": "string",
+            "knownValues": ["asc", "desc"],
+            "default": "desc",
+            "description": "Sort direction by createdAt."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["items"],
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": { "type": "ref", "ref": "#listItem" }
+            },
+            "cursor": { "type": "string" },
+            "total": {
+              "type": "integer",
+              "description": "Total items in the full list; omitted for filtered or merged views"
+            }
+          }
+        }
+      }
+    },
+    "listItem": {
+      "type": "object",
+      "required": ["subject", "createdAt", "uri"],
+      "properties": {
+        "subject": {
+          "type": "string",
+          "format": "did",
+          "description": "DID of the member"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "datetime",
+          "description": "When the organization granted membership"
+        },
+        "uri": {
+          "type": "string",
+          "format": "at-uri",
+          "description": "AT-URI of the organization's member record"
+        },
+        "cid": {
+          "type": "string",
+          "format": "cid",
+          "description": "CID of the organization's member record"
+        }
+      }
+    }
+  }
+}

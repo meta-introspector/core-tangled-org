@@ -1,0 +1,23 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.graph.membership",
+  "defs": {
+    "main": {
+      "type": "record",
+      "description": "Acceptance of membership in the organization whose DID is the rkey. Listed only while that organization holds a matching org.tangled.graph.member record.",
+      "key": "any",
+      "record": {
+        "type": "object",
+        "required": [
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    }
+  }
+}

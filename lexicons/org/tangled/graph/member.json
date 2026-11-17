@@ -1,0 +1,23 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.graph.member",
+  "defs": {
+    "main": {
+      "type": "record",
+      "description": "Organization membership granted to the DID in the rkey. Listed only while that DID holds a matching org.tangled.graph.membership record.",
+      "key": "any",
+      "record": {
+        "type": "object",
+        "required": [
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    }
+  }
+}
