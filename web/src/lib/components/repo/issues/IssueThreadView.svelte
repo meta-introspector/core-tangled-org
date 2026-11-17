@@ -142,23 +142,32 @@
 		issue = { ...issue, cid: written.cid, title, body };
 	};
 
+	let assigneeDraft = $derived(issue.assignees);
+
 	const assign = async (people: Person[]) => {
-		const agent = auth.agent;
-		if (!agent) throw new Error("Sign in to assign this issue.");
-		const written = await setTicketAssignees(
-			agent,
-			knot,
-			cobRefOf(issue),
-			people.flatMap((person) => (person.did ? [didOf(person.did)] : []))
-		);
-		issue = { ...issue, cid: written.cid, assignees: people };
-		if (props.bobbinUrl) {
-			await awaitIndexedOrSaved(createBobbinClient({ serviceUrl: props.bobbinUrl }), written);
+		try {
+			const agent = auth.agent;
+			if (!agent) throw new Error("Sign in to assign this issue.");
+			const written = await setTicketAssignees(
+				agent,
+				knot,
+				cobRefOf(issue),
+				people.flatMap((person) => (person.did ? [didOf(person.did)] : []))
+			);
+			issue = { ...issue, cid: written.cid, assignees: people };
+			if (props.bobbinUrl) {
+				await awaitIndexedOrSaved(
+					createBobbinClient({ serviceUrl: props.bobbinUrl }),
+					written
+				);
+			}
+		} catch (cause) {
+			assigneeDraft = issue.assignees;
+			throw cause;
 		}
 	};
 
 	const assigning = createAction(assign);
-	let assigneeDraft = $derived(issue.assignees);
 
 	const canChangeState = $derived(
 		Boolean(auth.currentDid) && (auth.currentDid === issue.authorDid || Boolean(props.canPush))
