@@ -1,16 +1,19 @@
 <script lang="ts">
+	import { resolve } from "$app/paths";
+	import { page } from "$app/state";
+	import ServicePicker from "#lib/components/repo/ServicePicker.svelte";
 	import Field from "#lib/components/ui/Field.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
-	import Radio from "#lib/components/ui/Radio.svelte";
 
 	interface Props {
 		name: string;
 		description: string;
-		knots: string[];
-		knot: string;
+		knots: Promise<string[]>;
+		knotChoice: string;
+		knotAddress: string;
+		rememberKnot: boolean;
 		onName: (v: string) => void;
 		onDescription: (v: string) => void;
-		onKnot: (v: string) => void;
 		disabled?: boolean;
 	}
 
@@ -18,20 +21,13 @@
 		name,
 		description,
 		knots,
-		knot,
+		knotChoice = $bindable(),
+		knotAddress = $bindable(),
+		rememberKnot = $bindable(),
 		onName,
 		onDescription,
-		onKnot,
 		disabled = false
 	}: Props = $props();
-
-	// mirror knot through local state for Radio bind:group
-	let selectedKnot = $derived(knot);
-	$effect(() => {
-		if (selectedKnot !== undefined && selectedKnot !== knot) onKnot(selectedKnot);
-	});
-
-	const groupId = $props.id();
 </script>
 
 <div class="flex flex-col gap-md" class:opacity-50={disabled} inert={disabled}>
@@ -58,13 +54,18 @@
 			/>
 		{/snippet}
 	</Field>
-	<Field label="Select a knot to migrate into">
-		<div class="flex flex-col gap-xs typography-paragraph-small">
-			{#each knots as option (option)}
-				<Radio bind:group={selectedKnot} value={option} name={groupId} {disabled}
-					>{option}</Radio
-				>
-			{/each}
-		</div>
+	<Field label="Select a knot" group>
+		<ServicePicker
+			kind="knot"
+			hosts={knots}
+			official={page.data.publicConfig?.primaryKnotHostname ?? ""}
+			bind:choice={knotChoice}
+			bind:address={knotAddress}
+			bind:remember={rememberKnot}
+		/>
+		{#snippet subtitle()}
+			A knot hosts repository data and handles Git operations. You can also
+			<a href={resolve("/settings/knots")} class="underline">register your own knot</a>.
+		{/snippet}
 	</Field>
 </div>

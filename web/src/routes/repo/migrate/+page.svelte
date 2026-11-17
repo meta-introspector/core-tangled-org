@@ -3,21 +3,16 @@
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import GitHubImporter from "#lib/components/import/GitHubImporter.svelte";
 	import MethodPicker from "#lib/components/import/MethodPicker.svelte";
-	import MigrationStep, { type MigrationItem } from "#lib/components/import/MigrationStep.svelte";
-	import UrlRepoImporter, {
-		type UrlMigration
-	} from "#lib/components/import/UrlRepoImporter.svelte";
+	import UrlImporter from "#lib/components/import/UrlImporter.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
 	import FormStep from "#lib/components/ui/FormStep.svelte";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
-	import { migrationRunning } from "#lib/api/migrator.ts";
 	import { getPreferences } from "#lib/api/preferences.ts";
 	import type { PageData } from "./$types";
 
 	let { data }: { data: PageData } = $props();
 	let source = $state<"github" | "url">("github");
-	let urlMigration = $state<UrlMigration>({ status: "idle" });
 
 	const auth = getAuth();
 	const user = $derived(auth.currentUser);
@@ -33,25 +28,6 @@
 			...new Set([data.publicConfig.primaryKnotHostname ?? "", ...saved].filter(Boolean))
 		];
 	});
-
-	const urlRunning = $derived(
-		urlMigration.status === "submitting" ||
-			(urlMigration.status === "success" && migrationRunning(urlMigration.jobStatus))
-	);
-	const urlMigrationItems = $derived<MigrationItem[]>(
-		urlMigration.status === "idle"
-			? []
-			: [
-					{
-						id: "url-migration",
-						name:
-							urlMigration.status === "success"
-								? urlMigration.task.name
-								: "Git repository",
-						migration: urlMigration
-					}
-				]
-	);
 </script>
 
 {#snippet methodStep()}
@@ -82,27 +58,15 @@
 			<GitHubImporter
 				{knots}
 				migratorUrl={data.publicConfig.migratorUrl}
+				delegationDid={data.publicConfig.delegationDid}
 				method={methodStep}
 			/>
 		{:else}
-			{@render methodStep()}
-			<FormStep
-				step={2}
-				title="Details"
-				description="Point at the repository and choose where it should live."
-			>
-				<UrlRepoImporter
-					{knots}
-					migratorUrl={data.publicConfig.migratorUrl}
-					bind:migration={urlMigration}
-				/>
-			</FormStep>
-			<MigrationStep
-				number={3}
-				title="Migration"
-				items={urlMigrationItems}
-				running={urlRunning}
-				userHandle={user?.handle}
+			<UrlImporter
+				{knots}
+				migratorUrl={data.publicConfig.migratorUrl}
+				delegationDid={data.publicConfig.delegationDid}
+				method={methodStep}
 			/>
 		{/if}
 	</Card>
