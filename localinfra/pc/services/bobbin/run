@@ -16,6 +16,9 @@ export BOBBIN_PRIVATE_SYNC_ALLOW_PRIVATE_HOSTS=true
 export BOBBIN_POCKET_URL=https://pocket.tngl.boltless.dev
 export BOBBIN_CODESEARCH_ZOEKT_URL=https://zoekt.tngl.boltless.dev
 export BOBBIN_LOG=${BOBBIN_LOG:-info}
+export BOBBIN_CORS_ORIGINS='*'
+# the web through caddy and a bare `pnpm dev`
+export BOBBIN_VIEWER_ORIGINS=https://web.tngl.boltless.dev,http://127.0.0.1:5173
 export BOBBIN_INGEST_IDLE_PROMOTE_MIN_EVENTS=1
 export BOBBIN_MODERATION_LABELER_DID=did:plc:zu6y5f5sbudyxhv5ytiirkjx
 export BOBBIN_MODERATION_LABELER_URL=https://ozone.tngl.boltless.dev
