@@ -245,4 +245,20 @@ describe("the viewer cookies", () => {
 		page(viewerFor(alice));
 		expect(await credentialsOnARead()).toBeUndefined();
 	});
+
+	it.each([
+		["switches accounts", bob],
+		["signs out", null]
+	])("are dropped and the page reloads when another tab %s", async (_, newValue) => {
+		await signIn();
+		listeners.get("storage")?.({ key: "tangled.currentDid", newValue });
+		expect(await credentialsOnARead()).toBeUndefined();
+		expect(reload).toHaveBeenCalledOnce();
+	});
+
+	it("stay when another tab writes the same account", async () => {
+		await signIn();
+		listeners.get("storage")?.({ key: "tangled.currentDid", newValue: alice });
+		expect(reload).not.toHaveBeenCalled();
+	});
 });

@@ -24,6 +24,7 @@ import { loginScope, loopbackClientId, loopbackScope } from "#lib/oauth-client-m
 import { sendViewerCookie } from "#lib/api/client.ts";
 import {
 	type AuthAccount,
+	CURRENT_DID_KEY,
 	clearActive,
 	dropAccount,
 	loadAccounts,
@@ -366,6 +367,15 @@ export const createAuth = (
 			webViewer = bobbinViewer = null;
 			await endViewer(bobbinUrl);
 		});
+
+	if (browser) {
+		// another tab switched accounts, and the cookies follow it
+		window.addEventListener("storage", (event) => {
+			if (event.key !== CURRENT_DID_KEY || event.newValue === currentDid()) return;
+			sendViewerCookie(null);
+			location.reload();
+		});
+	}
 
 	const resetLoggedOut = (message?: string) => {
 		clearActive();
