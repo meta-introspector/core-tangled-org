@@ -6,6 +6,7 @@ const _commitSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
     /*#__PURE__*/ v.literal("sh.tangled.git.temp2.getCommitStats#commit"),
   ),
+  authoredAt: /*#__PURE__*/ v.datetimeString(),
   sha: /*#__PURE__*/ v.string(),
   /**
    * @maxLength 1000
@@ -13,6 +14,29 @@ const _commitSchema = /*#__PURE__*/ v.object({
   subject: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.string(), [
     /*#__PURE__*/ v.stringLength(0, 1000),
   ]),
+});
+const _commitGroupSchema = /*#__PURE__*/ v.object({
+  $type: /*#__PURE__*/ v.optional(
+    /*#__PURE__*/ v.literal("sh.tangled.git.temp2.getCommitStats#commitGroup"),
+  ),
+  /**
+   * @minimum 0
+   */
+  commits: /*#__PURE__*/ v.integer(),
+  /**
+   * Most recent of these commits.
+   */
+  get recent() {
+    return /*#__PURE__*/ v.array(commitSchema);
+  },
+  /**
+   * Every repo these commits were found in.
+   * @minLength 1
+   */
+  repos: /*#__PURE__*/ v.constrain(
+    /*#__PURE__*/ v.array(/*#__PURE__*/ v.didString()),
+    [/*#__PURE__*/ v.arrayLength(1)],
+  ),
 });
 const _mainSchema = /*#__PURE__*/ v.query(
   "sh.tangled.git.temp2.getCommitStats",
@@ -59,17 +83,12 @@ const _monthSchema = /*#__PURE__*/ v.object({
    */
   commits: /*#__PURE__*/ v.integer(),
   /**
-   * Repos the actor committed to during this month.
-   * @minimum 0
+   * The month's commits grouped by the set of repos they were found in, busiest first.
+   * @maxLength 30
    */
-  repoCount: /*#__PURE__*/ v.integer(),
-  /**
-   * The ten repos the actor committed to most this month, busiest first.
-   * @maxLength 10
-   */
-  get repos() {
-    return /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.array(repoCommitsSchema), [
-      /*#__PURE__*/ v.arrayLength(0, 10),
+  get groups() {
+    return /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.array(commitGroupSchema), [
+      /*#__PURE__*/ v.arrayLength(0, 30),
     ]);
   },
   /**
@@ -77,44 +96,25 @@ const _monthSchema = /*#__PURE__*/ v.object({
    */
   start: /*#__PURE__*/ v.datetimeString(),
 });
-const _repoCommitsSchema = /*#__PURE__*/ v.object({
-  $type: /*#__PURE__*/ v.optional(
-    /*#__PURE__*/ v.literal("sh.tangled.git.temp2.getCommitStats#repoCommits"),
-  ),
-  /**
-   * @minimum 0
-   */
-  commits: /*#__PURE__*/ v.integer(),
-  /**
-   * Most recent commits in this repo during the month.
-   */
-  get recent() {
-    return /*#__PURE__*/ v.array(commitSchema);
-  },
-  /**
-   * DID of the repo the commits were first seen in.
-   */
-  repo: /*#__PURE__*/ v.didString(),
-});
 
 type commit$schematype = typeof _commitSchema;
+type commitGroup$schematype = typeof _commitGroupSchema;
 type main$schematype = typeof _mainSchema;
 type month$schematype = typeof _monthSchema;
-type repoCommits$schematype = typeof _repoCommitsSchema;
 
 export interface commitSchema extends commit$schematype {}
+export interface commitGroupSchema extends commitGroup$schematype {}
 export interface mainSchema extends main$schematype {}
 export interface monthSchema extends month$schematype {}
-export interface repoCommitsSchema extends repoCommits$schematype {}
 
 export const commitSchema = _commitSchema as commitSchema;
+export const commitGroupSchema = _commitGroupSchema as commitGroupSchema;
 export const mainSchema = _mainSchema as mainSchema;
 export const monthSchema = _monthSchema as monthSchema;
-export const repoCommitsSchema = _repoCommitsSchema as repoCommitsSchema;
 
 export interface Commit extends v.InferInput<typeof commitSchema> {}
+export interface CommitGroup extends v.InferInput<typeof commitGroupSchema> {}
 export interface Month extends v.InferInput<typeof monthSchema> {}
-export interface RepoCommits extends v.InferInput<typeof repoCommitsSchema> {}
 
 export interface $params extends v.InferInput<mainSchema["params"]> {}
 export interface $output extends v.InferXRPCBodyInput<mainSchema["output"]> {}

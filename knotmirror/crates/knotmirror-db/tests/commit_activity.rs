@@ -96,83 +96,62 @@ async fn a_commit_counts_once_however_often_it_is_seen() {
 }
 
 #[tokio::test]
-async fn details_fill_in_without_counting_again() {
-    let Some(db) = test_db().await else { return };
-    let month = NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
-    sqlx::query("insert into seen_commits (oid, month) values ($1, $2)")
-        .bind(vec![0xaa_u8; 20])
-        .bind(month)
-        .execute(db.pool())
-        .await
-        .unwrap();
-    let commits = [commit(0xaa, ACTOR, month), commit(0xbb, ACTOR, month)];
-    assert_eq!(db.save_commit_activity(&commits).await.unwrap(), 1);
-
-    let authors = [ACTOR.to_owned()];
-    let before = month + Months::new(1);
-    assert_eq!(
-        db.commit_counts(&authors, month, before, 24).await.unwrap(),
-        [(month, 1)]
-    );
-    let recent = db
-        .recent_commits(&authors, month, before, 50)
-        .await
-        .unwrap();
-    assert_eq!(
-        recent.iter().map(|c| c.oid[0]).collect::<Vec<_>>(),
-        [0xbb, 0xaa]
-    );
-    assert_eq!(recent[0].subject, "commit bb");
-}
-
-#[tokio::test]
-async fn commits_group_by_repo_and_keep_the_newest_per_repo() {
+async fn commits_group_by_the_repos_they_were_found_in() {
     let Some(db) = test_db().await else { return };
     let month = NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
     let in_repo = |oid, repo: &'static str| CommitActivity {
         repo: Did::new_static(repo).unwrap(),
         ..commit(oid, ACTOR, month)
     };
-    db.save_commit_activity(&[
-        in_repo(1, "did:plc:core"),
-        in_repo(2, "did:plc:core"),
-        in_repo(3, "did:plc:hop"),
-        commit(4, "someone@else.example", month),
-    ])
-    .await
-    .unwrap();
+    let saved = db
+        .save_commit_activity(&[
+            in_repo(1, "did:plc:core"),
+            in_repo(2, "did:plc:core"),
+            in_repo(5, "did:plc:core"),
+            commit(4, "someone@else.example", month),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(saved, 4);
+    let saved = db
+        .save_commit_activity(&[in_repo(2, "did:plc:fork"), in_repo(3, "did:plc:fork")])
+        .await
+        .unwrap();
+    assert_eq!(saved, 1, "a commit already seen in another repo is not new");
 
     let authors = [ACTOR.to_owned()];
     let before = month + Months::new(1);
-    let counts = db
-        .repo_commit_counts(&authors, month, before, 10)
-        .await
-        .unwrap();
     assert_eq!(
-        counts
-            .iter()
-            .map(|c| (c.repo.as_str(), c.commits, c.month_repos))
-            .collect::<Vec<_>>(),
-        [("did:plc:core", 2, 2), ("did:plc:hop", 1, 2)]
+        db.commit_counts(&authors, month, before, 24).await.unwrap(),
+        [(month, 4)]
     );
-    let busiest = db
-        .repo_commit_counts(&authors, month, before, 1)
-        .await
-        .unwrap();
+    let repos = |dids: &[Did]| dids.iter().map(Did::as_str).collect::<Vec<_>>().join(",");
+    let groups = db.commit_groups(&authors, month, before, 10).await.unwrap();
     assert_eq!(
-        busiest
+        groups
             .iter()
-            .map(|c| (c.repo.as_str(), c.commits, c.month_repos))
+            .map(|g| (repos(&g.repos), g.commits))
             .collect::<Vec<_>>(),
-        [("did:plc:core", 2, 2)]
+        [
+            ("did:plc:core".to_owned(), 2),
+            ("did:plc:core,did:plc:fork".to_owned(), 1),
+            ("did:plc:fork".to_owned(), 1),
+        ]
     );
+    let busiest = db.commit_groups(&authors, month, before, 1).await.unwrap();
+    assert_eq!(busiest.len(), 1);
+    assert_eq!(repos(&busiest[0].repos), "did:plc:core");
     let recent = db.recent_commits(&authors, month, before, 1).await.unwrap();
     assert_eq!(
         recent
             .iter()
-            .map(|c| (c.repo.as_str(), c.oid[0]))
+            .map(|c| (repos(&c.repos), c.oid[0]))
             .collect::<Vec<_>>(),
-        [("did:plc:hop", 3), ("did:plc:core", 2)]
+        [
+            ("did:plc:core".to_owned(), 5),
+            ("did:plc:fork".to_owned(), 3),
+            ("did:plc:core,did:plc:fork".to_owned(), 2),
+        ]
     );
 }
 

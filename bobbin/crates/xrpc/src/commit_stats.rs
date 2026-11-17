@@ -14,7 +14,7 @@ use tokio::sync::{Notify, Semaphore};
 
 const COMMIT_STATS_NSID: &str = "sh.tangled.git.temp2.getCommitStats";
 const FETCH_MONTHS: u32 = 12;
-const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
+const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 const DEFAULT_CAPACITY: usize = 4_096;
 const DEFAULT_FRESHNESS: Duration = Duration::from_secs(30);
 const FAILURE_RETRY: Duration = Duration::from_secs(5);
@@ -24,9 +24,7 @@ const MAX_CONCURRENT_REFRESHES: usize = 16;
 struct CommitMonth {
     start: String,
     commits: i64,
-    #[serde(rename = "repoCount")]
-    repo_count: i64,
-    repos: Vec<RepoCommits>,
+    groups: Vec<CommitGroup>,
 }
 
 pub(crate) type CommitStats = BTreeMap<i32, MonthCommits>;
@@ -34,13 +32,12 @@ pub(crate) type CommitStats = BTreeMap<i32, MonthCommits>;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct MonthCommits {
     pub(crate) commits: i64,
-    pub(crate) repo_count: i64,
-    pub(crate) repos: Vec<RepoCommits>,
+    pub(crate) groups: Vec<CommitGroup>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-pub(crate) struct RepoCommits {
-    pub(crate) repo: Did<DefaultStr>,
+pub(crate) struct CommitGroup {
+    pub(crate) repos: Vec<Did<DefaultStr>>,
     pub(crate) commits: i64,
     pub(crate) recent: Vec<Commit>,
 }
@@ -49,6 +46,8 @@ pub(crate) struct RepoCommits {
 pub(crate) struct Commit {
     pub(crate) sha: String,
     pub(crate) subject: String,
+    #[serde(rename = "authoredAt")]
+    pub(crate) authored_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -364,15 +363,14 @@ async fn fetch_commit_stats(
             let start = DateTime::parse_from_rfc3339(&month.start)
                 .map_err(|error| format!("invalid month start: {error}"))?
                 .with_timezone(&Utc);
-            if month.commits < 0 || month.repo_count < 0 {
+            if month.commits < 0 || month.groups.iter().any(|group| group.commits < 0) {
                 return Err("mirror returned a negative commit count".to_owned());
             }
             counts.insert(
                 month_number(start),
                 MonthCommits {
                     commits: month.commits,
-                    repo_count: month.repo_count,
-                    repos: month.repos,
+                    groups: month.groups,
                 },
             );
             Ok(counts)
@@ -414,7 +412,7 @@ mod tests {
             .and(query_param("actor", actor().as_ref()))
             .and(query_param("months", "12"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "months": [{"start": "2026-09-01T00:00:00Z", "commits": 7, "repoCount": 0, "repos": []}]
+                "months": [{"start": "2026-09-01T00:00:00Z", "commits": 7, "groups": []}]
             })))
             .expect(1)
             .mount(&server)
@@ -438,7 +436,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn keeps_each_months_repos() {
+    async fn keeps_each_months_groups() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/xrpc/sh.tangled.git.temp2.getCommitStats"))
@@ -446,13 +444,13 @@ mod tests {
                 "months": [{
                     "start": "2026-09-01T00:00:00Z",
                     "commits": 2,
-                    "repoCount": 1,
-                    "repos": [{
-                        "repo": "did:plc:repo",
+                    "groups": [{
+                        "repos": ["did:plc:repo", "did:plc:fork"],
                         "commits": 2,
                         "recent": [{
                             "sha": "a".repeat(40),
                             "subject": "Fix the build",
+                            "authoredAt": "2026-09-02T10:00:00Z",
                         }],
                     }],
                 }]
@@ -463,11 +461,11 @@ mod tests {
         let stats = fetch_commit_stats(&mirror(&server), &actor())
             .await
             .unwrap();
-        let repos = &stats[&(2026 * 12 + 8)].repos;
-        assert_eq!(stats[&(2026 * 12 + 8)].repo_count, 1);
-        assert_eq!(repos.len(), 1);
-        assert_eq!(repos[0].commits, 2);
-        assert_eq!(repos[0].recent[0].subject, "Fix the build");
+        let groups = &stats[&(2026 * 12 + 8)].groups;
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].repos.len(), 2);
+        assert_eq!(groups[0].commits, 2);
+        assert_eq!(groups[0].recent[0].subject, "Fix the build");
     }
 
     #[tokio::test]
@@ -480,8 +478,7 @@ mod tests {
                     .map(|month| json!({
                         "start": format!("2024-{:02}-01T00:00:00Z", month % 12 + 1),
                         "commits": 1,
-                        "repoCount": 0,
-                        "repos": [],
+                        "groups": [],
                     }))
                     .collect::<Vec<_>>()
             })))
@@ -503,7 +500,7 @@ mod tests {
                 ResponseTemplate::new(200)
                     .set_delay(Duration::from_millis(25))
                     .set_body_json(json!({
-                        "months": [{"start": "2026-09-01T00:00:00Z", "commits": 7, "repoCount": 0, "repos": []}]
+                        "months": [{"start": "2026-09-01T00:00:00Z", "commits": 7, "groups": []}]
                     })),
             )
             .expect(1)
@@ -724,8 +721,7 @@ mod tests {
                 2026 * 12 + 8,
                 MonthCommits {
                     commits: 5,
-                    repo_count: 0,
-                    repos: Vec::new(),
+                    groups: Vec::new(),
                 },
             )]),
             Some(Instant::now()),

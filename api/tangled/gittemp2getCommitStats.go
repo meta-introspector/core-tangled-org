@@ -16,18 +16,26 @@ const (
 
 // GitTemp2GetCommitStats_Commit is a "commit" in the sh.tangled.git.temp2.getCommitStats schema.
 type GitTemp2GetCommitStats_Commit struct {
-	Sha     string `json:"sha" cborgen:"sha"`
-	Subject string `json:"subject" cborgen:"subject"`
+	AuthoredAt string `json:"authoredAt" cborgen:"authoredAt"`
+	Sha        string `json:"sha" cborgen:"sha"`
+	Subject    string `json:"subject" cborgen:"subject"`
+}
+
+// GitTemp2GetCommitStats_CommitGroup is a "commitGroup" in the sh.tangled.git.temp2.getCommitStats schema.
+type GitTemp2GetCommitStats_CommitGroup struct {
+	Commits int64 `json:"commits" cborgen:"commits"`
+	// recent: Most recent of these commits.
+	Recent []*GitTemp2GetCommitStats_Commit `json:"recent" cborgen:"recent"`
+	// repos: Every repo these commits were found in.
+	Repos []string `json:"repos" cborgen:"repos"`
 }
 
 // GitTemp2GetCommitStats_Month is a "month" in the sh.tangled.git.temp2.getCommitStats schema.
 type GitTemp2GetCommitStats_Month struct {
 	// commits: Commits attributed to the actor during this month.
 	Commits int64 `json:"commits" cborgen:"commits"`
-	// repoCount: Repos the actor committed to during this month.
-	RepoCount int64 `json:"repoCount" cborgen:"repoCount"`
-	// repos: The ten repos the actor committed to most this month, busiest first.
-	Repos []*GitTemp2GetCommitStats_RepoCommits `json:"repos" cborgen:"repos"`
+	// groups: The month's commits grouped by the set of repos they were found in, busiest first.
+	Groups []*GitTemp2GetCommitStats_CommitGroup `json:"groups" cborgen:"groups"`
 	// start: Start of this UTC calendar month.
 	Start string `json:"start" cborgen:"start"`
 }
@@ -35,15 +43,6 @@ type GitTemp2GetCommitStats_Month struct {
 // GitTemp2GetCommitStats_Output is the output of a sh.tangled.git.temp2.getCommitStats call.
 type GitTemp2GetCommitStats_Output struct {
 	Months []*GitTemp2GetCommitStats_Month `json:"months" cborgen:"months"`
-}
-
-// GitTemp2GetCommitStats_RepoCommits is a "repoCommits" in the sh.tangled.git.temp2.getCommitStats schema.
-type GitTemp2GetCommitStats_RepoCommits struct {
-	Commits int64 `json:"commits" cborgen:"commits"`
-	// recent: Most recent commits in this repo during the month.
-	Recent []*GitTemp2GetCommitStats_Commit `json:"recent" cborgen:"recent"`
-	// repo: DID of the repo the commits were first seen in.
-	Repo string `json:"repo" cborgen:"repo"`
 }
 
 // GitTemp2GetCommitStats calls the XRPC method "sh.tangled.git.temp2.getCommitStats".
