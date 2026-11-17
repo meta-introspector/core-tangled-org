@@ -8,219 +8,814 @@ syntax (`5m`, `720h`) and lists are comma-separated.
 
 ## Role
 
-| Variable             | Default      | Description                                                                                                                           |
-| -------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `SPINDLE_ROLE`       | `standalone` | `standalone` ingests events and runs jobs, `mill` ingests events and places jobs on executors, `executor` dials a mill and runs jobs. |
-| `SPINDLE_LOG_FORMAT` | `text`       | Format of logs on stderr: `text` or `json`.                                                                                           |
+### `SPINDLE_ROLE`
+
+`standalone` ingests events and runs jobs, `mill` ingests events and places jobs on executors, `executor` dials a mill and runs jobs.
+
+- Default: `standalone`
+
+### `SPINDLE_LOG_FORMAT`
+
+Format of logs on stderr: `text` or `json`.
+
+- Default: `text`
 
 ## Server
 
-| Variable                                   | Default                                           | Description                                                                                                               |
-| ------------------------------------------ | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `SPINDLE_SERVER_HOSTNAME`                  | required                                          | Public hostname. The spindle DID is `did:web:<hostname>`.                                                                 |
-| `SPINDLE_SERVER_OWNER`                     | required in standalone and mill                   | DID of the spindle owner, always an admin.                                                                                |
-| `SPINDLE_SERVER_ADMINS`                    | unset                                             | DIDs of additional admins. Each entry must be a valid DID.                                                                |
-| `SPINDLE_SERVER_ADMISSION`                 | `closed`                                          | `closed` serves admins and the allow-list, `open` serves anyone who is not banned.                                        |
-| `SPINDLE_SERVER_KEY_PATH`                  | required in standalone and mill                   | PEM file with the EC P-256 private key behind `/.well-known/did.json`.                                                    |
-| `SPINDLE_SERVER_LISTEN_ADDR`               | `0.0.0.0:6555`                                    | HTTP listen address.                                                                                                      |
-| `SPINDLE_SERVER_METRICS_LISTEN_ADDR`       | `127.0.0.1:9091`                                  | Prometheus metrics listen address.                                                                                        |
-| `SPINDLE_SERVER_DB_PATH`                   | `spindle.db`                                      | SQLite database path. Also the default `--db` of the admin subcommands.                                                   |
-| `SPINDLE_SERVER_REPO_DIR`                  | `repos`                                           | Directory of per-repo checkouts.                                                                                          |
-| `SPINDLE_SERVER_JETSTREAM_ENDPOINT`        | `wss://jetstream1.us-west.bsky.network/subscribe` | Jetstream endpoint for live events.                                                                                       |
-| `SPINDLE_SERVER_PLC_URL`                   | `https://plc.directory`                           | PLC directory for DID resolution.                                                                                         |
-| `SPINDLE_SERVER_DEV`                       | `false`                                           | Development mode: allows plain HTTP and private-network addresses for knots, webhooks, clones and backfill.               |
-| `SPINDLE_SERVER_DEV_EXTRA_HOSTS`           | unset                                             | Hostnames mapped to `host-gateway` in nixery workflow containers.                                                         |
-| `SPINDLE_SERVER_LOG_DIR`                   | `/var/log/spindle`                                | Directory of workflow log files. In standalone, the disk artifact store when `SPINDLE_ARTIFACT_STORES_DISK_DIR` is unset. |
-| `SPINDLE_SERVER_LOG_MAX_BYTES`             | `33554432`                                        | Maximum size of one workflow's stored log, in bytes. Output past it is dropped. `0` means no cap.                         |
-| `SPINDLE_SERVER_MAX_JOB_COUNT`             | `2`                                               | Pipelines that run at once.                                                                                               |
-| `SPINDLE_SERVER_REPO_JOB_WORKERS`          | `256`                                             | Repos refreshed at once, shared between knots. Must be greater than zero.                                                 |
-| `SPINDLE_SERVER_NOTIFY_SLOTS`              | `64`                                              | Knot notify events processed at once, shared between knots. Must be greater than zero.                                    |
-| `SPINDLE_SERVER_PRIORITY_KNOTS`            | unset                                             | Knot hosts or `did:web` DIDs that get reserved repo job workers and notify slots.                                         |
-| `SPINDLE_SERVER_PRIORITY_REPO_JOB_WORKERS` | `0`                                               | Repo job workers reserved for priority knots. `0` means a quarter of `SPINDLE_SERVER_REPO_JOB_WORKERS`.                   |
-| `SPINDLE_SERVER_PRIORITY_NOTIFY_SLOTS`     | `0`                                               | Notify slots reserved for priority knots. `0` means a quarter of `SPINDLE_SERVER_NOTIFY_SLOTS`.                           |
-| `SPINDLE_SERVER_DOCKER_SOCKET`             | unset                                             | Docker socket mounted into nixery workflow containers and set as their `DOCKER_HOST`. Gives authors root on the host.     |
-| `SPINDLE_SERVER_CORS_ORIGINS`              | `*`                                               | Origins allowed to call XRPC from a browser. Set it empty to disable CORS.                                                |
-| `SPINDLE_SERVER_LOGS_ADDR`                 | unset                                             | `host:port` of a cilogs SSH server, returned to a knot whose push scheduled a pipeline.                                   |
+### `SPINDLE_SERVER_HOSTNAME`
+
+Public hostname. The spindle DID is `did:web:<hostname>`.
+
+- Default: required
+
+### `SPINDLE_SERVER_OWNER`
+
+DID of the spindle owner, always an admin.
+
+- Default: required in standalone and mill
+
+### `SPINDLE_SERVER_ADMINS`
+
+DIDs of additional admins. Each entry must be a valid DID.
+
+- Default: unset
+
+### `SPINDLE_SERVER_ADMISSION`
+
+`closed` serves admins and the allow-list, `open` serves anyone who is not banned.
+
+- Default: `closed`
+
+### `SPINDLE_SERVER_KEY_PATH`
+
+PEM file with the EC P-256 private key behind `/.well-known/did.json`.
+
+- Default: required in standalone and mill
+
+### `SPINDLE_SERVER_LISTEN_ADDR`
+
+HTTP listen address.
+
+- Default: `0.0.0.0:6555`
+
+### `SPINDLE_SERVER_METRICS_LISTEN_ADDR`
+
+Prometheus metrics listen address.
+
+- Default: `127.0.0.1:9091`
+
+### `SPINDLE_SERVER_DB_PATH`
+
+SQLite database path. Also the default `--db` of the admin subcommands.
+
+- Default: `spindle.db`
+
+### `SPINDLE_SERVER_REPO_DIR`
+
+Directory of per-repo checkouts.
+
+- Default: `repos`
+
+### `SPINDLE_SERVER_JETSTREAM_ENDPOINT`
+
+Jetstream endpoint for live events.
+
+- Default: `wss://jetstream1.us-west.bsky.network/subscribe`
+
+### `SPINDLE_SERVER_PLC_URL`
+
+PLC directory for DID resolution.
+
+- Default: `https://plc.directory`
+
+### `SPINDLE_SERVER_DEV`
+
+Development mode: allows plain HTTP and private-network addresses for knots, webhooks, clones and backfill.
+
+- Default: `false`
+
+### `SPINDLE_SERVER_DEV_EXTRA_HOSTS`
+
+Hostnames mapped to `host-gateway` in nixery workflow containers.
+
+- Default: unset
+
+### `SPINDLE_SERVER_LOG_DIR`
+
+Directory of workflow log files. In standalone, the disk artifact store when `SPINDLE_ARTIFACT_STORES_DISK_DIR` is unset.
+
+- Default: `/var/log/spindle`
+
+### `SPINDLE_SERVER_LOG_MAX_BYTES`
+
+Maximum size of one workflow's stored log, in bytes. Output past it is dropped. `0` means no cap.
+
+- Default: `33554432`
+
+### `SPINDLE_SERVER_MAX_JOB_COUNT`
+
+Pipelines that run at once.
+
+- Default: `2`
+
+### `SPINDLE_SERVER_REPO_JOB_WORKERS`
+
+Repos refreshed at once, shared between knots. Must be greater than zero.
+
+- Default: `256`
+
+### `SPINDLE_SERVER_NOTIFY_SLOTS`
+
+Knot notify events processed at once, shared between knots. Must be greater than zero.
+
+- Default: `64`
+
+### `SPINDLE_SERVER_PRIORITY_KNOTS`
+
+Knot hosts or `did:web` DIDs that get reserved repo job workers and notify slots.
+
+- Default: unset
+
+### `SPINDLE_SERVER_PRIORITY_REPO_JOB_WORKERS`
+
+Repo job workers reserved for priority knots. `0` means a quarter of `SPINDLE_SERVER_REPO_JOB_WORKERS`.
+
+- Default: `0`
+
+### `SPINDLE_SERVER_PRIORITY_NOTIFY_SLOTS`
+
+Notify slots reserved for priority knots. `0` means a quarter of `SPINDLE_SERVER_NOTIFY_SLOTS`.
+
+- Default: `0`
+
+### `SPINDLE_SERVER_DOCKER_SOCKET`
+
+Docker socket mounted into nixery workflow containers and set as their `DOCKER_HOST`. Gives authors root on the host.
+
+- Default: unset
+
+### `SPINDLE_SERVER_CORS_ORIGINS`
+
+Origins allowed to call XRPC from a browser. Set it empty to disable CORS.
+
+- Default: `*`
+
+### `SPINDLE_SERVER_LOGS_ADDR`
+
+`host:port` of a cilogs SSH server, returned to a knot whose push scheduled a pipeline.
+
+- Default: unset
 
 ## Contact and links
 
 Served by `org.tangled.spindle.describeSpindle`.
 
-| Variable                         | Default                         | Description                       |
-| -------------------------------- | ------------------------------- | --------------------------------- |
-| `SPINDLE_CONTACT_EMAIL`          | required in standalone and mill | Operator contact email.           |
-| `SPINDLE_LINKS_PRIVACY_POLICY`   | unset                           | Privacy policy URL. Absolute.     |
-| `SPINDLE_LINKS_TERMS_OF_SERVICE` | unset                           | Terms of service URL. Absolute.   |
+### `SPINDLE_CONTACT_EMAIL`
+
+Operator contact email.
+
+- Default: required in standalone and mill
+
+### `SPINDLE_LINKS_PRIVACY_POLICY`
+
+Privacy policy URL. Absolute.
+
+- Default: unset
+
+### `SPINDLE_LINKS_TERMS_OF_SERVICE`
+
+Terms of service URL. Absolute.
+
+- Default: unset
 
 ## Backfill
 
-| Variable                     | Default   | Description                                                                        |
-| ---------------------------- | --------- | ---------------------------------------------------------------------------------- |
-| `SPINDLE_SERVER_HYDRANT_DIR` | `hydrant` | Directory of the embedded hydrant database, its API socket and the spindle cursor. |
+### `SPINDLE_SERVER_HYDRANT_DIR`
+
+Directory of the embedded hydrant database, its API socket and the spindle cursor.
+
+- Default: `hydrant`
 
 ## Secrets
 
-| Variable                                    | Default                 | Description                                                                       |
-| ------------------------------------------- | ----------------------- | --------------------------------------------------------------------------------- |
-| `SPINDLE_SERVER_SECRETS_PROVIDER`           | `sqlite`                | `sqlite` stores secrets in the spindle database, `openbao` uses an OpenBao Proxy. |
-| `SPINDLE_SERVER_SECRETS_OPENBAO_PROXY_ADDR` | `http://127.0.0.1:8200` | OpenBao Proxy address.                                                            |
-| `SPINDLE_SERVER_SECRETS_OPENBAO_MOUNT`      | `spindle`               | KV v2 mount.                                                                      |
+### `SPINDLE_SERVER_SECRETS_PROVIDER`
+
+`sqlite` stores secrets in the spindle database, `openbao` uses an OpenBao Proxy.
+
+- Default: `sqlite`
+
+### `SPINDLE_SERVER_SECRETS_OPENBAO_PROXY_ADDR`
+
+OpenBao Proxy address.
+
+- Default: `http://127.0.0.1:8200`
+
+### `SPINDLE_SERVER_SECRETS_OPENBAO_MOUNT`
+
+KV v2 mount.
+
+- Default: `spindle`
 
 ## Nixery engine
 
-| Variable                                            | Default             | Description                                  |
-| --------------------------------------------------- | ------------------- | -------------------------------------------- |
-| `SPINDLE_NIXERY_PIPELINES_NIXERY`                   | `nixery.tangled.sh` | Nixery host that builds workflow images.     |
-| `SPINDLE_NIXERY_PIPELINES_WORKFLOW_TIMEOUT`         | `5m`                | Default workflow timeout.                    |
-| `SPINDLE_NIXERY_PIPELINES_MAX_JOB_MEMORY_MB`        | `6144`              | Memory limit per workflow container, in MiB. |
-| `SPINDLE_NIXERY_PIPELINES_MAX_CONCURRENT_WORKFLOWS` | `8`                 | Workflow containers running at once.         |
+### `SPINDLE_NIXERY_PIPELINES_NIXERY`
+
+Nixery host that builds workflow images.
+
+- Default: `nixery.tangled.sh`
+
+### `SPINDLE_NIXERY_PIPELINES_WORKFLOW_TIMEOUT`
+
+Default workflow timeout.
+
+- Default: `5m`
+
+### `SPINDLE_NIXERY_PIPELINES_MAX_JOB_MEMORY_MB`
+
+Memory limit per workflow container, in MiB.
+
+- Default: `6144`
+
+### `SPINDLE_NIXERY_PIPELINES_MAX_CONCURRENT_WORKFLOWS`
+
+Workflow containers running at once.
+
+- Default: `8`
 
 ## MicroVM engine
 
-| Variable                                            | Default         | Description                                                                   |
-| --------------------------------------------------- | --------------- | ----------------------------------------------------------------------------- |
-| `SPINDLE_MICROVM_PIPELINES_IMAGE_DIR`               | unset           | Directory of microVM images. Required by microVM workflows.                   |
-| `SPINDLE_MICROVM_PIPELINES_OVERLAY_DIR`             | system temp dir | Directory of per-workflow temporary disks.                                    |
-| `SPINDLE_MICROVM_PIPELINES_DEFAULT_IMAGE`           | `nixos-x86_64`  | Image used when a workflow sets no `image`.                                   |
-| `SPINDLE_MICROVM_PIPELINES_AGENT_PORT`              | `10240`         | vsock port of the guest agent.                                                |
-| `SPINDLE_MICROVM_PIPELINES_ENABLE_KVM`              | `true`          | Use KVM acceleration.                                                         |
-| `SPINDLE_MICROVM_PIPELINES_WORKFLOW_TIMEOUT`        | `5m`            | Default workflow timeout.                                                     |
-| `SPINDLE_MICROVM_PIPELINES_AGING_THRESHOLD`         | `30s`           | Queue time after which smaller requests can no longer go ahead of a workflow. |
-| `SPINDLE_MICROVM_PIPELINES_MAX_TOTAL_MEMORY_MIB`    | `0`             | Memory across all running microVMs, in MiB. `0` means unlimited.              |
-| `SPINDLE_MICROVM_PIPELINES_MAX_TOTAL_VCPUS`         | `0`             | vCPUs across all running microVMs. `0` means unlimited.                       |
-| `SPINDLE_MICROVM_PIPELINES_MAX_TOTAL_DISK_MIB`      | `0`             | Disk across all running microVMs, in MiB. `0` means unlimited.                |
-| `SPINDLE_MICROVM_PIPELINES_MAX_WORKFLOW_MEMORY_MIB` | `0`             | Memory one workflow may request, in MiB. `0` means unlimited.                 |
-| `SPINDLE_MICROVM_PIPELINES_MAX_WORKFLOW_VCPUS`      | `0`             | vCPUs one workflow may request. `0` means unlimited.                          |
-| `SPINDLE_MICROVM_PIPELINES_MAX_WORKFLOW_DISK_MIB`   | `0`             | Disk one workflow may request, in MiB. `0` means unlimited.                   |
+### `SPINDLE_MICROVM_PIPELINES_IMAGE_DIR`
+
+Directory of microVM images. Required by microVM workflows.
+
+- Default: unset
+
+### `SPINDLE_MICROVM_PIPELINES_OVERLAY_DIR`
+
+Directory of per-workflow temporary disks.
+
+- Default: system temp dir
+
+### `SPINDLE_MICROVM_PIPELINES_DEFAULT_IMAGE`
+
+Image used when a workflow sets no `image`.
+
+- Default: `nixos-x86_64`
+
+### `SPINDLE_MICROVM_PIPELINES_AGENT_PORT`
+
+vsock port of the guest agent.
+
+- Default: `10240`
+
+### `SPINDLE_MICROVM_PIPELINES_ENABLE_KVM`
+
+Use KVM acceleration.
+
+- Default: `true`
+
+### `SPINDLE_MICROVM_PIPELINES_WORKFLOW_TIMEOUT`
+
+Default workflow timeout.
+
+- Default: `5m`
+
+### `SPINDLE_MICROVM_PIPELINES_AGING_THRESHOLD`
+
+Queue time after which smaller requests can no longer go ahead of a workflow.
+
+- Default: `30s`
+
+### `SPINDLE_MICROVM_PIPELINES_MAX_TOTAL_MEMORY_MIB`
+
+Memory across all running microVMs, in MiB. `0` means unlimited.
+
+- Default: `0`
+
+### `SPINDLE_MICROVM_PIPELINES_MAX_TOTAL_VCPUS`
+
+vCPUs across all running microVMs. `0` means unlimited.
+
+- Default: `0`
+
+### `SPINDLE_MICROVM_PIPELINES_MAX_TOTAL_DISK_MIB`
+
+Disk across all running microVMs, in MiB. `0` means unlimited.
+
+- Default: `0`
+
+### `SPINDLE_MICROVM_PIPELINES_MAX_WORKFLOW_MEMORY_MIB`
+
+Memory one workflow may request, in MiB. `0` means unlimited.
+
+- Default: `0`
+
+### `SPINDLE_MICROVM_PIPELINES_MAX_WORKFLOW_VCPUS`
+
+vCPUs one workflow may request. `0` means unlimited.
+
+- Default: `0`
+
+### `SPINDLE_MICROVM_PIPELINES_MAX_WORKFLOW_DISK_MIB`
+
+Disk one workflow may request, in MiB. `0` means unlimited.
+
+- Default: `0`
 
 ### Cgroups
 
-| Variable                                                     | Default | Description                                                                                             |
-| ------------------------------------------------------------ | ------- | ------------------------------------------------------------------------------------------------------- |
-| `SPINDLE_MICROVM_PIPELINES_ENABLE_CGROUPS`                   | `false` | Run each workflow's processes in a per-workflow cgroup.                                                 |
-| `SPINDLE_MICROVM_PIPELINES_CGROUP_PARENT`                    | `self`  | Parent cgroup. `self` is the spindle process's own cgroup.                                              |
-| `SPINDLE_MICROVM_PIPELINES_CGROUP_PIDS_MAX`                  | `4096`  | Process limit per workflow cgroup.                                                                      |
-| `SPINDLE_MICROVM_PIPELINES_CGROUP_SWAP_MAX_MIB`              | unset   | Swap limit per workflow cgroup, in MiB.                                                                 |
-| `SPINDLE_MICROVM_PIPELINES_CGROUP_CPU_MAX_PERCENT`           | `0`     | CPU quota as a percentage of one core. `0` caps each VM at its vCPU count, negative disables the limit. |
-| `SPINDLE_MICROVM_PIPELINES_CGROUP_IO_WEIGHT`                 | `0`     | IO weight, 1 to 10000. `0` leaves IO unlimited.                                                         |
-| `SPINDLE_MICROVM_PIPELINES_CGROUP_SUPERVISOR_MEMORY_MIN_MIB` | `512`   | `memory.min` of the spindle supervisor cgroup, in MiB.                                                  |
+#### `SPINDLE_MICROVM_PIPELINES_ENABLE_CGROUPS`
+
+Run each workflow's processes in a per-workflow cgroup.
+
+- Default: `false`
+
+#### `SPINDLE_MICROVM_PIPELINES_CGROUP_PARENT`
+
+Parent cgroup. `self` is the spindle process's own cgroup.
+
+- Default: `self`
+
+#### `SPINDLE_MICROVM_PIPELINES_CGROUP_PIDS_MAX`
+
+Process limit per workflow cgroup.
+
+- Default: `4096`
+
+#### `SPINDLE_MICROVM_PIPELINES_CGROUP_SWAP_MAX_MIB`
+
+Swap limit per workflow cgroup, in MiB.
+
+- Default: unset
+
+#### `SPINDLE_MICROVM_PIPELINES_CGROUP_CPU_MAX_PERCENT`
+
+CPU quota as a percentage of one core. `0` caps each VM at its vCPU count, negative disables the limit.
+
+- Default: `0`
+
+#### `SPINDLE_MICROVM_PIPELINES_CGROUP_IO_WEIGHT`
+
+IO weight, 1 to 10000. `0` leaves IO unlimited.
+
+- Default: `0`
+
+#### `SPINDLE_MICROVM_PIPELINES_CGROUP_SUPERVISOR_MEMORY_MIN_MIB`
+
+`memory.min` of the spindle supervisor cgroup, in MiB.
+
+- Default: `512`
 
 ### Debug SSH
 
-| Variable                                            | Default        | Description                                                 |
-| --------------------------------------------------- | -------------- | ----------------------------------------------------------- |
-| `SPINDLE_MICROVM_PIPELINES_DEBUG_SSH_ENABLED`       | `false`        | Allow SSH into the VM of a failed workflow.                 |
-| `SPINDLE_MICROVM_PIPELINES_DEBUG_SSH_LISTEN_ADDR`   | `0.0.0.0:2222` | Debug SSH listen address.                                   |
-| `SPINDLE_MICROVM_PIPELINES_DEBUG_SSH_HOST`          | unset          | Host in the printed SSH command.                            |
-| `SPINDLE_MICROVM_PIPELINES_DEBUG_SSH_JUMP_HOST`     | unset          | Jump host in the printed SSH command.                       |
-| `SPINDLE_MICROVM_PIPELINES_DEBUG_SSH_HOST_KEY_PATH` | unset          | Host private key. Unset generates one next to the database. |
-| `SPINDLE_MICROVM_PIPELINES_DEBUG_SSH_GRACE_PERIOD`  | `5m`           | Time a failed workflow's VM stays up after failure.         |
+#### `SPINDLE_MICROVM_PIPELINES_DEBUG_SSH_ENABLED`
+
+Allow SSH into the VM of a failed workflow.
+
+- Default: `false`
+
+#### `SPINDLE_MICROVM_PIPELINES_DEBUG_SSH_LISTEN_ADDR`
+
+Debug SSH listen address.
+
+- Default: `0.0.0.0:2222`
+
+#### `SPINDLE_MICROVM_PIPELINES_DEBUG_SSH_HOST`
+
+Host in the printed SSH command.
+
+- Default: unset
+
+#### `SPINDLE_MICROVM_PIPELINES_DEBUG_SSH_JUMP_HOST`
+
+Jump host in the printed SSH command.
+
+- Default: unset
+
+#### `SPINDLE_MICROVM_PIPELINES_DEBUG_SSH_HOST_KEY_PATH`
+
+Host private key. Unset generates one next to the database.
+
+- Default: unset
+
+#### `SPINDLE_MICROVM_PIPELINES_DEBUG_SSH_GRACE_PERIOD`
+
+Time a failed workflow's VM stays up after failure.
+
+- Default: `5m`
 
 ## Nix cache
 
-| Variable                                   | Default | Description                                                                                                                                    |
-| ------------------------------------------ | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SPINDLE_NIX_CACHE_READ_URLS`              | unset   | Binary caches microVM guests read from (http or https). Replaces cache.nixos.org, so list it too or guests build all from source.              |
-| `SPINDLE_NIX_CACHE_TRUSTED_PUBLIC_KEYS`    | unset   | Trusted public keys for those caches.                                                                                                          |
-| `SPINDLE_NIX_CACHE_UPLOAD_URL`             | unset   | Shared binary cache that guest builds are uploaded to. Safe only with trusted owners; see [Self-hosting](/docs/spindles/self-hosting/#caches). |
-| `SPINDLE_NIX_CACHE_REQUIRE_SIGNED_UPLOADS` | `false` | Require uploaded narinfos to be signed by a trusted key. The key must reach only repositories you trust.                                       |
-| `SPINDLE_NIX_CACHE_ATTIC_URL`              | unset   | atticd URL. Every repository gets its own cache there. Cannot be set with the upload URL. Executors set it too. Reach it over loopback or TLS. |
-| `SPINDLE_NIX_CACHE_ATTIC_KEY_PATH`         | unset   | PEM file with the RSA private key that signs attic tokens. Set with the attic URL on a standalone spindle or mill; executors ignore it.        |
-| `SPINDLE_NIX_CACHE_RUN_UPLOAD_MIB`         | `32768` | Raw NAR MiB one run may upload to a repository cache without a limit; with one, twice the limit. Zero is no cap.                               |
-| `SPINDLE_NIX_CACHE_MAX_MIB`                | `0`     | MiB all repository caches in attic may hold together, by uncompressed size. Past it, least recently used paths are evicted. Zero is no cap.    |
-| `SPINDLE_NIX_CACHE_RETENTION`              | `336h`  | Evict repository cache paths unused for this long. Zero turns it off.                                                                          |
-| `SPINDLE_NIX_CACHE_MAX_STAGED_MIB`         | `5120`  | Upload staging limit, in MiB. Must be greater than zero.                                                                                       |
-| `SPINDLE_NIX_CACHE_MAX_STAGED_OBJECTS`     | `1024`  | Upload staging object limit. Must be greater than zero.                                                                                        |
+### `SPINDLE_NIX_CACHE_READ_URLS`
+
+Binary caches microVM guests read from (http or https). Replaces cache.nixos.org, so list it too or guests build all from source.
+
+- Default: unset
+
+### `SPINDLE_NIX_CACHE_TRUSTED_PUBLIC_KEYS`
+
+Trusted public keys for those caches.
+
+- Default: unset
+
+### `SPINDLE_NIX_CACHE_UPLOAD_URL`
+
+Shared binary cache that guest builds are uploaded to. Safe only with trusted owners; see [Self-hosting](/docs/spindles/self-hosting/#caches).
+
+- Default: unset
+
+### `SPINDLE_NIX_CACHE_REQUIRE_SIGNED_UPLOADS`
+
+Require uploaded narinfos to be signed by a trusted key. The key must reach only repositories you trust.
+
+- Default: `false`
+
+### `SPINDLE_NIX_CACHE_ATTIC_URL`
+
+atticd URL. Every repository gets its own cache there. Cannot be set with the upload URL. Executors set it too. Reach it over loopback or TLS.
+
+- Default: unset
+
+### `SPINDLE_NIX_CACHE_ATTIC_KEY_PATH`
+
+PEM file with the RSA private key that signs attic tokens. Set with the attic URL on a standalone spindle or mill; executors ignore it.
+
+- Default: unset
+
+### `SPINDLE_NIX_CACHE_RUN_UPLOAD_MIB`
+
+Raw NAR MiB one run may upload to a repository cache without a limit; with one, twice the limit. Zero is no cap.
+
+- Default: `32768`
+
+### `SPINDLE_NIX_CACHE_MAX_MIB`
+
+MiB all repository caches in attic may hold together, by uncompressed size. Past it, least recently used paths are evicted. Zero is no cap.
+
+- Default: `0`
+
+### `SPINDLE_NIX_CACHE_RETENTION`
+
+Evict repository cache paths unused for this long. Zero turns it off.
+
+- Default: `336h`
+
+### `SPINDLE_NIX_CACHE_MAX_STAGED_MIB`
+
+Upload staging limit, in MiB. Must be greater than zero.
+
+- Default: `5120`
+
+### `SPINDLE_NIX_CACHE_MAX_STAGED_OBJECTS`
+
+Upload staging object limit. Must be greater than zero.
+
+- Default: `1024`
 
 ## CI cache
 
-| Variable                              | Default                      | Description                                                                                                                                                             |
-| ------------------------------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SPINDLE_CACHE_BACKEND`               | unset                        | `disk` or `s3`. Unset disables the cache.                                                                                                                               |
-| `SPINDLE_CACHE_DISK_DIR`              | `cache` next to the database | Directory of the `disk` backend.                                                                                                                                        |
-| `SPINDLE_CACHE_S3_BUCKET`             | unset                        | Unversioned bucket of the `s3` backend.                                                                                                                                 |
-| `SPINDLE_CACHE_S3_PREFIX`             | `spindle/cache`              | Key prefix in the bucket.                                                                                                                                               |
-| `SPINDLE_CACHE_STORE_ID`              | unset                        | Identity of a shared cache store. A mill places cached workflows only on executors with the same value; unset on a mill disables the cache.                             |
-| `SPINDLE_CACHE_RETENTION`             | `720h`                       | Time since last use after which an entry is deleted. `0` keeps entries forever.                                                                                         |
-| `SPINDLE_CACHE_PRUNE_INTERVAL`        | `1h`                         | Interval between prunes of expired entries, of entries past `SPINDLE_CACHE_MAX_BYTES`, of repository nix caches, and of users and repos over their cache storage quota. |
-| `SPINDLE_CACHE_MAX_ENTRIES_PER_OWNER` | `1000`                       | Entries across all repos of one owner. `0` means unlimited.                                                                                                             |
-| `SPINDLE_CACHE_MAX_BYTES`             | `0`                          | Bytes stored across the whole cache. Past it, the least recently used entries not being restored are evicted. `0` means unlimited.                                      |
+### `SPINDLE_CACHE_BACKEND`
+
+`disk` or `s3`. Unset disables the cache.
+
+- Default: unset
+
+### `SPINDLE_CACHE_DISK_DIR`
+
+Directory of the `disk` backend.
+
+- Default: `cache` next to the database
+
+### `SPINDLE_CACHE_S3_BUCKET`
+
+Unversioned bucket of the `s3` backend.
+
+- Default: unset
+
+### `SPINDLE_CACHE_S3_PREFIX`
+
+Key prefix in the bucket.
+
+- Default: `spindle/cache`
+
+### `SPINDLE_CACHE_STORE_ID`
+
+Identity of a shared cache store. A mill places cached workflows only on executors with the same value; unset on a mill disables the cache.
+
+- Default: unset
+
+### `SPINDLE_CACHE_RETENTION`
+
+Time since last use after which an entry is deleted. `0` keeps entries forever.
+
+- Default: `720h`
+
+### `SPINDLE_CACHE_PRUNE_INTERVAL`
+
+Interval between prunes of expired entries, of entries past `SPINDLE_CACHE_MAX_BYTES`, of repository nix caches, and of users and repos over their cache storage quota.
+
+- Default: `1h`
+
+### `SPINDLE_CACHE_MAX_ENTRIES_PER_OWNER`
+
+Entries across all repos of one owner. `0` means unlimited.
+
+- Default: `1000`
+
+### `SPINDLE_CACHE_MAX_BYTES`
+
+Bytes stored across the whole cache. Past it, the least recently used entries not being restored are evicted. `0` means unlimited.
+
+- Default: `0`
 
 ## Artifact stores
 
-| Variable                            | Default     | Description                                              |
-| ----------------------------------- | ----------- | -------------------------------------------------------- |
-| `SPINDLE_ARTIFACT_STORES_DISK_DIR`  | unset       | Directory of the disk store.                             |
-| `SPINDLE_ARTIFACT_STORES_S3_BUCKET` | unset       | Bucket of the S3 store.                                  |
-| `SPINDLE_ARTIFACT_STORES_S3_REGION` | `us-east-1` | Region of the S3 store.                                  |
-| `SPINDLE_S3_LOG_BUCKET`             | unset       | Deprecated alias of `SPINDLE_ARTIFACT_STORES_S3_BUCKET`. |
+### `SPINDLE_ARTIFACT_STORES_DISK_DIR`
+
+Directory of the disk store.
+
+- Default: unset
+
+### `SPINDLE_ARTIFACT_STORES_S3_BUCKET`
+
+Bucket of the S3 store.
+
+- Default: unset
+
+### `SPINDLE_ARTIFACT_STORES_S3_REGION`
+
+Region of the S3 store.
+
+- Default: `us-east-1`
+
+### `SPINDLE_S3_LOG_BUCKET`
+
+Deprecated alias of `SPINDLE_ARTIFACT_STORES_S3_BUCKET`.
+
+- Default: unset
 
 ## Quotas
 
-| Variable                                        | Default                         | Description                                                                                                                                                                                                                              |
-| ----------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SPINDLE_QUOTA_{USER,REPO}_WORKFLOWS`           | `0`                             | Concurrent workflows. `0` means unlimited, negative is rejected.                                                                                                                                                                         |
-| `SPINDLE_QUOTA_{USER,REPO}_VCPUS`               | `0`                             | Concurrent vCPUs. `0` means unlimited, negative is rejected.                                                                                                                                                                             |
-| `SPINDLE_QUOTA_{USER,REPO}_MEMORY_MIB`          | `0`                             | Concurrent memory, in MiB. A microVM workflow counts its image's memory. `0` means unlimited, negative is rejected.                                                                                                                      |
-| `SPINDLE_QUOTA_{USER,REPO}_DISK_MIB`            | `0`                             | Concurrent disk, in MiB. `0` means unlimited, negative is rejected.                                                                                                                                                                      |
-| `SPINDLE_QUOTA_{USER,REPO}_CACHE_STORAGE_MIB`   | `5120` for users, `0` for repos | Cache storage, in MiB, for repository nix cache paths and `cache:` entries together. Up to twice the limit is accepted, and the prune evicts the least recently used of either back under it. `0` means unlimited, negative is rejected. |
-| `SPINDLE_QUOTA_{USER,REPO}_WEBHOOKS`            | `0`                             | Webhooks. `0` means unlimited, negative is rejected.                                                                                                                                                                                     |
-| `SPINDLE_QUOTA_{USER,REPO}_CI_MINUTES_MONTHLY`  | `0`                             | CI minutes per calendar month. `0` means unlimited, negative is rejected.                                                                                                                                                                |
-| `SPINDLE_QUOTA_{USER,REPO}_WORKFLOW_VCPUS`      | `0`                             | vCPUs a single workflow may request. A bigger one is refused rather than queued. `0` means unlimited, negative is rejected.                                                                                                              |
-| `SPINDLE_QUOTA_{USER,REPO}_WORKFLOW_MEMORY_MIB` | `0`                             | Memory a single workflow may request, in MiB. A bigger one is refused rather than queued. `0` means unlimited, negative is rejected.                                                                                                     |
-| `SPINDLE_QUOTA_{USER,REPO}_WORKFLOW_DISK_MIB`   | `0`                             | Disk a single workflow may request, in MiB. A bigger one is refused rather than queued. `0` means unlimited, negative is rejected.                                                                                                       |
+### `SPINDLE_QUOTA_{USER,REPO}_WORKFLOWS`
+
+Concurrent workflows. `0` means unlimited, negative is rejected.
+
+- Default: `0`
+
+### `SPINDLE_QUOTA_{USER,REPO}_VCPUS`
+
+Concurrent vCPUs. `0` means unlimited, negative is rejected.
+
+- Default: `0`
+
+### `SPINDLE_QUOTA_{USER,REPO}_MEMORY_MIB`
+
+Concurrent memory, in MiB. A microVM workflow counts its image's memory. `0` means unlimited, negative is rejected.
+
+- Default: `0`
+
+### `SPINDLE_QUOTA_{USER,REPO}_DISK_MIB`
+
+Concurrent disk, in MiB. `0` means unlimited, negative is rejected.
+
+- Default: `0`
+
+### `SPINDLE_QUOTA_{USER,REPO}_CACHE_STORAGE_MIB`
+
+Cache storage, in MiB, for repository nix cache paths and `cache:` entries together. Up to twice the limit is accepted, and the prune evicts the least recently used of either back under it. `0` means unlimited, negative is rejected.
+
+- Default: `5120` for users, `0` for repos
+
+### `SPINDLE_QUOTA_{USER,REPO}_WEBHOOKS`
+
+Webhooks. `0` means unlimited, negative is rejected.
+
+- Default: `0`
+
+### `SPINDLE_QUOTA_{USER,REPO}_CI_MINUTES_MONTHLY`
+
+CI minutes per calendar month. `0` means unlimited, negative is rejected.
+
+- Default: `0`
+
+### `SPINDLE_QUOTA_{USER,REPO}_WORKFLOW_VCPUS`
+
+vCPUs a single workflow may request. A bigger one is refused rather than queued. `0` means unlimited, negative is rejected.
+
+- Default: `0`
+
+### `SPINDLE_QUOTA_{USER,REPO}_WORKFLOW_MEMORY_MIB`
+
+Memory a single workflow may request, in MiB. A bigger one is refused rather than queued. `0` means unlimited, negative is rejected.
+
+- Default: `0`
+
+### `SPINDLE_QUOTA_{USER,REPO}_WORKFLOW_DISK_MIB`
+
+Disk a single workflow may request, in MiB. A bigger one is refused rather than queued. `0` means unlimited, negative is rejected.
+
+- Default: `0`
 
 ## OIDC
 
-| Variable                | Default        | Description                                                                    |
-| ----------------------- | -------------- | ------------------------------------------------------------------------------ |
-| `SPINDLE_OIDC_ISSUER`   | unset          | `iss` claim of workflow ID tokens. Must be set with `SPINDLE_OIDC_KEY_PATH`.   |
-| `SPINDLE_OIDC_KEY_PATH` | unset          | PEM file with an EC P-256 private key. Must be set with `SPINDLE_OIDC_ISSUER`. |
-| `SPINDLE_OIDC_KEY_ID`   | key thumbprint | `kid` header. Defaults to the RFC 7638 thumbprint of the key.                  |
+### `SPINDLE_OIDC_ISSUER`
+
+`iss` claim of workflow ID tokens. Must be set with `SPINDLE_OIDC_KEY_PATH`.
+
+- Default: unset
+
+### `SPINDLE_OIDC_KEY_PATH`
+
+PEM file with an EC P-256 private key. Must be set with `SPINDLE_OIDC_ISSUER`.
+
+- Default: unset
+
+### `SPINDLE_OIDC_KEY_ID`
+
+`kid` header. Defaults to the RFC 7638 thumbprint of the key.
+
+- Default: key thumbprint
 
 ## Mill and executors
 
-| Variable                               | Default | Role           | Description                                                                                                     |
-| -------------------------------------- | ------- | -------------- | --------------------------------------------------------------------------------------------------------------- |
-| `SPINDLE_MILL_URL`                     | unset   | executor       | Mill websocket endpoint. Required in executor, rejected in other roles.                                         |
-| `SPINDLE_MILL_SHARED_SECRET`           | unset   | executor       | Executor token for the mill. Required in executor.                                                              |
-| `SPINDLE_MILL_SEATS`                   | `4`     | executor       | Seats advertised to the mill.                                                                                   |
-| `SPINDLE_MILL_LABELS`                  | unset   | executor       | Capability labels advertised to the mill.                                                                       |
-| `SPINDLE_MILL_ARTIFACT_STORE`          | unset   | mill, executor | Name of the artifact store shared by the mill and its executors. Optional when exactly one store is configured. |
-| `SPINDLE_MILL_MAX_PENDING`             | `100`   | mill           | Pending job queue limit.                                                                                        |
-| `SPINDLE_MILL_RECONNECT_GRACE`         | `45s`   | mill           | Reconnect window of an executor before its leases fail.                                                         |
-| `SPINDLE_MILL_CANCEL_ACK_TIMEOUT`      | `10s`   | mill           | Wait for an executor to acknowledge a cancel.                                                                   |
-| `SPINDLE_MILL_CANCEL_TEARDOWN_TIMEOUT` | `10m`   | mill           | Wait for a cancelled job to tear down.                                                                          |
-| `SPINDLE_MILL_DRAIN_TIMEOUT`           | `20m`   | all            | Drain time on shutdown. Must be greater than zero.                                                              |
-| `SPINDLE_MILL_JUMP_LISTEN_ADDR`        | unset   | mill           | SSH jump listen address for debug sessions on executors. Requires `SPINDLE_MILL_JUMP_HOST_KEY_PATH`.            |
-| `SPINDLE_MILL_JUMP_HOST_KEY_PATH`      | unset   | mill           | Host key of the jump listener.                                                                                  |
-| `SPINDLE_MILL_DEBUG_EXECUTOR_PORT`     | `2223`  | mill           | Executor debug SSH port that the jump host forwards to.                                                         |
-| `SPINDLE_MILL_MAX_JUMP_CONNECTIONS`    | `128`   | mill           | Concurrent jump connections. Must be greater than zero when the jump listener is set.                           |
+### `SPINDLE_MILL_URL`
+
+Mill websocket endpoint. Required in executor, rejected in other roles.
+
+- Default: unset
+- Role: executor
+
+### `SPINDLE_MILL_SHARED_SECRET`
+
+Executor token for the mill. Required in executor.
+
+- Default: unset
+- Role: executor
+
+### `SPINDLE_MILL_SEATS`
+
+Seats advertised to the mill.
+
+- Default: `4`
+- Role: executor
+
+### `SPINDLE_MILL_LABELS`
+
+Capability labels advertised to the mill.
+
+- Default: unset
+- Role: executor
+
+### `SPINDLE_MILL_ARTIFACT_STORE`
+
+Name of the artifact store shared by the mill and its executors. Optional when exactly one store is configured.
+
+- Default: unset
+- Role: mill, executor
+
+### `SPINDLE_MILL_MAX_PENDING`
+
+Pending job queue limit.
+
+- Default: `100`
+- Role: mill
+
+### `SPINDLE_MILL_RECONNECT_GRACE`
+
+Reconnect window of an executor before its leases fail.
+
+- Default: `45s`
+- Role: mill
+
+### `SPINDLE_MILL_CANCEL_ACK_TIMEOUT`
+
+Wait for an executor to acknowledge a cancel.
+
+- Default: `10s`
+- Role: mill
+
+### `SPINDLE_MILL_CANCEL_TEARDOWN_TIMEOUT`
+
+Wait for a cancelled job to tear down.
+
+- Default: `10m`
+- Role: mill
+
+### `SPINDLE_MILL_DRAIN_TIMEOUT`
+
+Drain time on shutdown. Must be greater than zero.
+
+- Default: `20m`
+- Role: all
+
+### `SPINDLE_MILL_JUMP_LISTEN_ADDR`
+
+SSH jump listen address for debug sessions on executors. Requires `SPINDLE_MILL_JUMP_HOST_KEY_PATH`.
+
+- Default: unset
+- Role: mill
+
+### `SPINDLE_MILL_JUMP_HOST_KEY_PATH`
+
+Host key of the jump listener.
+
+- Default: unset
+- Role: mill
+
+### `SPINDLE_MILL_DEBUG_EXECUTOR_PORT`
+
+Executor debug SSH port that the jump host forwards to.
+
+- Default: `2223`
+- Role: mill
+
+### `SPINDLE_MILL_MAX_JUMP_CONNECTIONS`
+
+Concurrent jump connections. Must be greater than zero when the jump listener is set.
+
+- Default: `128`
+- Role: mill
 
 ## Scheduled workflows
 
-| Variable                            | Default | Description                                                             |
-| ----------------------------------- | ------- | ----------------------------------------------------------------------- |
-| `SPINDLE_SCHEDULE_MINIMUM_INTERVAL` | `5m`    | Shortest schedule interval. Must be a positive whole number of minutes. |
-| `SPINDLE_SCHEDULE_CONCURRENCY`      | `4`     | Scheduled runs started at once. Must be greater than zero.              |
+### `SPINDLE_SCHEDULE_MINIMUM_INTERVAL`
+
+Shortest schedule interval. Must be a positive whole number of minutes.
+
+- Default: `5m`
+
+### `SPINDLE_SCHEDULE_CONCURRENCY`
+
+Scheduled runs started at once. Must be greater than zero.
+
+- Default: `4`
 
 ## cilogs
 
-| Variable               | Default                 | Description                                                     |
-| ---------------------- | ----------------------- | --------------------------------------------------------------- |
-| `CILOGS_LISTEN_ADDR`   | `0.0.0.0:3333`          | SSH listen address.                                             |
-| `CILOGS_HOST_KEY_PATH` | unset                   | Host key path, created when missing. Unset uses `./id_ed25519`. |
-| `CILOGS_PLC_URL`       | `https://plc.directory` | PLC directory for DID resolution.                               |
-| `CILOGS_DEV`           | unset                   | `true` allows plain HTTP and private-network addresses.         |
+### `CILOGS_LISTEN_ADDR`
+
+SSH listen address.
+
+- Default: `0.0.0.0:3333`
+
+### `CILOGS_HOST_KEY_PATH`
+
+Host key path, created when missing. Unset uses `./id_ed25519`.
+
+- Default: unset
+
+### `CILOGS_PLC_URL`
+
+PLC directory for DID resolution.
+
+- Default: `https://plc.directory`
+
+### `CILOGS_DEV`
+
+`true` allows plain HTTP and private-network addresses.
+
+- Default: unset
 
 ## Telemetry
 
-| Variable                       | Default   | Description                                              |
-| ------------------------------ | --------- | -------------------------------------------------------- |
-| `SPINDLE_TRACING_ENDPOINT`     | unset     | OTLP/HTTP endpoint for traces. Unset disables tracing.   |
-| `SPINDLE_TRACING_SERVICE_NAME` | `spindle` | Service name on traces.                                  |
-| `SPINDLE_TRACING_SAMPLE_RATIO` | `1`       | Sampling ratio, 0 to 1.                                  |
-| `SPINDLE_TRACING_INSECURE`     | `false`   | Use plain HTTP to the collector.                         |
-| `SPINDLE_LOGGING_ENDPOINT`     | unset     | OTLP/HTTP endpoint for logs. Unset keeps logs on stderr. |
-| `SPINDLE_LOGGING_SERVICE_NAME` | `spindle` | Service name on logs.                                    |
-| `SPINDLE_LOGGING_INSECURE`     | `false`   | Use plain HTTP to the collector.                         |
+### `SPINDLE_TRACING_ENDPOINT`
+
+OTLP/HTTP endpoint for traces. Unset disables tracing.
+
+- Default: unset
+
+### `SPINDLE_TRACING_SERVICE_NAME`
+
+Service name on traces.
+
+- Default: `spindle`
+
+### `SPINDLE_TRACING_SAMPLE_RATIO`
+
+Sampling ratio, 0 to 1.
+
+- Default: `1`
+
+### `SPINDLE_TRACING_INSECURE`
+
+Use plain HTTP to the collector.
+
+- Default: `false`
+
+### `SPINDLE_LOGGING_ENDPOINT`
+
+OTLP/HTTP endpoint for logs. Unset keeps logs on stderr.
+
+- Default: unset
+
+### `SPINDLE_LOGGING_SERVICE_NAME`
+
+Service name on logs.
+
+- Default: `spindle`
+
+### `SPINDLE_LOGGING_INSECURE`
+
+Use plain HTTP to the collector.
+
+- Default: `false`

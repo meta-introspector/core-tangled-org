@@ -5,7 +5,9 @@ description: Run a spindle, the server that runs CI for your repositories.
 
 A spindle runs CI pipelines for your repositories. You do not need your
 own spindle to use CI. Run one if you want CI on your own machines, or
-secrets that stay on them.
+secrets that stay on them. This page is the quick-start guide. If you
+run into problems or need a more advanced setup, read the detailed
+[spindle self-hosting guide](/docs/spindles/self-hosting/).
 
 ## Before you start
 
@@ -58,8 +60,55 @@ Add the Tangled flake and enable the `spindle` module:
 }
 ```
 
-The spindle listens on port 6555. Point your reverse proxy at it. The
-proxy must also pass websocket upgrades.
+The spindle listens on port 6555. Put it behind a
+[reverse proxy](#reverse-proxy).
+
+## Reverse proxy
+
+The proxy terminates TLS and forwards requests to port 6555. It must
+pass websocket upgrades.
+
+### Caddy
+
+Caddy gets a certificate for the hostname and passes websocket
+upgrades automatically.
+
+```text
+spindle.example.com {
+	reverse_proxy 127.0.0.1:6555
+}
+```
+
+### Nginx
+
+```nginx
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name spindle.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/spindle.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/spindle.example.com/privkey.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:6555;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_buffering off;
+        proxy_read_timeout 1h;
+    }
+}
+```
 
 ## Let people use it
 

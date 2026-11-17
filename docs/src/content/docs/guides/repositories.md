@@ -22,7 +22,7 @@ organization instead. The name becomes the URL:
 The knot holds the git data, the issues and pull requests. When creating
 a repository, you can choose a knot to host the repository on:
 
-- **Host with Tangled** on `knot1.tangled.sh`, the default.
+- **Host with Tangled**, the default.
 - **Self-host your own knot** to keep the data on a server you control.
   See [Run a knot](/docs/self-hosting/knot/).
 

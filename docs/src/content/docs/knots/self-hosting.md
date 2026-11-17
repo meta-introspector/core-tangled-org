@@ -9,8 +9,9 @@ Run your own knot to keep your repositories on a server you control.
 The web app still shows them, and people can still open issues and pull
 requests against them. The knot is a single Rust binary,
 `knot-server`, with no database: git is the only store, plus a sealed
-key file. [Run a knot](/docs/self-hosting/knot/) is the short version of
-this page.
+key file. This page is the detailed guide. Read it if you run into
+problems or need a more advanced setup. For a quick start, read
+[Run a knot](/docs/self-hosting/knot/).
 
 If you already run the Go knot, follow
 [Golang to Rust knot migration guide](/docs/upgrading/knot-2/) instead.
@@ -34,8 +35,8 @@ printf 'KNOT_MASTER_KEY=%s\n' "$(openssl rand -base64 32)" > knot.env
 
 :::caution
 
-Back up the master key away from the knot. Without it, the knot loses
-control of every repository's identity.
+Keep a backup copy of the master key on a different machine. If you
+lose it, the knot cannot control your repositories.
 
 :::
 
@@ -84,11 +85,12 @@ come from a `KNOT_*` environment variable.
 
 :::note
 
-New repositories use SHA-256. If your users mirror from SHA-1 hosts
-such as GitHub, set `git.object_format = "sha1"` before anyone creates a
-repository.
+New repositories use SHA-256. SHA-256 repositories cannot push to or
+fetch from SHA-1 hosts such as GitHub. If you mirror from those hosts,
+set `git.object_format = "sha1"` before you make the first repository.
+The setting does not change repositories that already exist.
 
-::::
+:::
 
 ## Install on NixOS
 
@@ -135,6 +137,42 @@ It runs the knot as `git` (well remember this is just for fun, not because we *h
 
 Add `xrpc.trusted_proxies = ["fd00:1::4", "10.89.0.4"]` for example, one entry per address that the proxy connects from, so the knot honors that header from the proxy alone & ratelimits anyone else by the address they connected from. A CIDR block will work too, `["173.245.48.0/20"]` covers a whole provider's edge. If several proxies you control are in the path, list them all. Mister knot will read the chain right -> left, iterate over every entry the list covers, and take the first entry it doesn't. It will read 32 entries at most, and the knot will ratelimit by the address the request connected from when the list covers all 32.
 
+### Caddy
+
+Caddy passes websocket upgrades automatically, so the config is quite
+straight forward:
+
+```text
+knot.example.com {
+	reverse_proxy 127.0.0.1:5555
+}
+```
+
+### Nginx
+
+With nginx, you will need to permit websocket connections as well:
+
+```nginx
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    location / {
+        proxy_pass http://127.0.0.1:5555;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+    }
+}
+```
+
+### Without a reverse proxy
+
 The knot can also terminate TLS itself (and that's the only way to get its HTTP3 support) because a plain TCP frontend can't proxy QUIC. Using a certificate the operator already manages:
 
 ```toml
@@ -160,54 +198,32 @@ acme_contact = "nel@oyster.cafe"
 
 ACME here uses the TLS-ALPN-01 challenge, so the knot has to be the receiver (in the phone sense) ponging on 443 for the configured hostname. Set `acme_staging = true` while testing such that a typo doesn't nuke the Let's Encrypt ratelimit. Leave `trusted_proxy_header` unset in this mode, and open 443/udp in the firewall if one wants HTTP3 to be reachable.
 
-### Configuring Nginx as a reverse proxy
-
-[Nginx](https://nginx.org) is a well-known HTTP server implementation that is commonly leveraged as a reverse proxy. Configuring it is usually straightforward, but knots rely on the [WebSocket protocol][https://www.rfc-editor.org/info/rfc6455/] which calls for a bit of a more specific configuration as explained in the [Nginx docs](https://nginx.org/en/docs/http/websocket.html). An example configuration proxying requests to a Knot listening on `localhost:5555` would look like
-
-```
-http {
-    # Set the Connection header based on the request's Upgrade header
-    map $http_upgrade $connection_upgrade {
-        default upgrade;
-        ''      close;
-    }
-
-    server {
-        # Listen over IPv4 and IPv6, accepting SSL connections
-        listen 443 ssl;
-        listen [::]:443 ssl;
-
-        # Serve requests for example.com
-        server_name  example.com;
-
-        # Configure the SSL certificate and key
-        ssl_certificate     /path/to/cert.pem;
-        ssl_certificate_key /path/to/key.pem;
-
-        # Proxy all requests
-        location / {
-            # Set the specified headers; note the X-Forwarded-For header explained above.
-            proxy_set_header HOST $host;
-            proxy_set_header X-Forwarded-Proto $scheme;
-            proxy_set_header X-Real-IP $remote_addr;
-            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-
-            # Proxy WebSocket-specific headers
-            proxy_http_version 1.1;
-            proxy_set_header Upgrade $http_upgrade;
-            proxy_set_header Connection $connection_upgrade;
-
-            # Proxy the request to the Knot
-            proxy_pass http://localhost:5555;
-        }
-    }
-}
-```
-
 ## First run
 
 ```sh
 curl https://knot.example.com/xrpc/_health
+```
+
+`knot-server doctor` checks that relays can crawl the knot:
+
+```sh
+knot-server --config /etc/knot/config.toml doctor
+```
+
+You can expect to see an output like so:
+
+```text
+[ OK ] https://index.tangled.network: status=active seq=… repoCount=…
+[FAIL] https://europe.firehose.network: …
+```
+
+If you notice that a relay has not picked up your knot, verify that your
+reverse proxy is setup correctly, and request a recrawl like so:
+
+```sh
+curl -X POST https://index.tangled.network/xrpc/com.atproto.sync.requestCrawl \
+  -H 'Content-Type: application/json' \
+  -d '{"hostname":"knot.example.com"}'
 ```
 
 Then add the knot under Settings → Knots in the web app.
@@ -251,8 +267,9 @@ Stop the knot, replace the binary or image, and start it again. Read
 [Upgrading knots and spindles](/docs/upgrading/knots-and-spindles/)
 first.
 
-Pre-built images are at `atcr.io/tangled.org/knot:latest`,
-with `knot-server` and `knot-migrate` in them.
+Pre-built images are at `atcr.io/tangled.org/knot:2`,
+with `knot-server` and `knot-migrate` in them. The `latest` tag is the
+Go knot, so do not use it.
 The image comes from [@tangled.org/knot-docker](https://tangled.org/did:plc:f5s5la5wlofsxidb3zemdune)
 instead of the `knot2/Containerfile` in this repo.
 

@@ -1,13 +1,12 @@
 ---
 title: What is Tangled
-description:
-  Tangled is a git forge built on the AT Protocol that you can use
+description: Tangled is a git forge built on the AT Protocol that you can use
   hosted, or self-host in part or in full.
 ---
 
 Tangled is a social code forge: you can host git repositories,
 collaborate on issues and pull requests, follow other devs and star
-their repos. However, Tangled is different from the rest: 
+their repos. However, Tangled is different from the rest:
 
 - It is federated: you can self-host a server and still interact with
   the broader network
@@ -30,7 +29,7 @@ through it.
 Your account lives with an **account provider** (a PDS, or Personal Data
 Server), the same kind of account you might already use for Bluesky. It
 holds your profile, follows, stars, SSH public keys, and a small entry
-for each repository you own. 
+for each repository you own.
 
 Git data lives on a **knot**, a git server. Each repository has its own
 identity (a DID), and its issues, pull requests, comments, reactions and
@@ -48,12 +47,12 @@ You can host with Tangled, or self-host. Tangled is federated: knots,
 spindles, accounts and web apps run by different people working
 together, so you can run all of it, some of it, or none of it.
 
-| Component         | What we run                                     | You can run your own                                                         |
-| ----------------- | ----------------------------------------------- | -----------------------------------------------------------------------------|
-| Account (PDS)     | Signup gives you a `<name>.tngl.sh` account     | Any atproto PDS works                                                        |
-| Knot              | Shared knots, the default is `knot1.tangled.sh` | See [Run a knot](/docs/self-hosting/knot/)                              |
-| Spindle           | `spindle.tangled.sh`                            | See [Run a spindle](/docs/self-hosting/spindle/)                        |
-| Web app and index | The website at `tangled.org`                    | See [Run an index](/docs/self-hosting/indexer/) and [Run a frontend](/docs/self-hosting/frontend/) |
+| Component         | What we run                                 | You can run your own                                                                               |
+| ----------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Account (PDS)     | Signup gives you a `<name>.tngl.sh` account | Any atproto PDS works                                                                              |
+| Knot              | The default knot                            | See [Run a knot](/docs/self-hosting/knot/)                                                         |
+| Spindle           | The default spindle                         | See [Run a spindle](/docs/self-hosting/spindle/)                                                   |
+| Web app and index | The website at `tangled.org`                | See [Run an index](/docs/self-hosting/indexer/) and [Run a frontend](/docs/self-hosting/frontend/) |
 
 Typically, users self-host a knot: your code then lives on a machine you
 control, while the web app still shows it and accepts issues and pull
