@@ -10,6 +10,7 @@ import {
 	toMirrorCommitDetail
 } from "#lib/api/knotmirror.ts";
 import { getPatchStream } from "#lib/api/patchStream.ts";
+import { preferredDiffFold } from "#lib/components/repo/diffFold.svelte.ts";
 import { errorMessage, settle, stream, toHttpError } from "#lib/api/load.ts";
 import {
 	cappedFetch,
@@ -45,7 +46,7 @@ export const load: PageLoad = async (event) => {
 		// the patch describes the same commit as the diff below, so it downloads
 		// alongside it instead of after it. the component picks up whichever files
 		// have already parsed by the time it mounts
-		if (browser && parentRef) {
+		if (browser && parentRef && preferredDiffFold(parent.diffFold) === "expanded") {
 			getPatchStream(
 				formatPatchUrl(parent.publicConfig.bobbinUrl, {
 					repo: repoDid,

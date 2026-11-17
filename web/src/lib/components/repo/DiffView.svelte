@@ -49,6 +49,8 @@
 	import type { DiffMatch } from "#lib/components/lines/diff.ts";
 	import { tick, untrack } from "svelte";
 	import { preferredDiffStyle, saveDiffStyle } from "#lib/components/repo/diffStyle.svelte.ts";
+	import { foldsByDefault } from "#lib/components/repo/diffFold.ts";
+	import { preferredDiffFold, saveDiffFold } from "#lib/components/repo/diffFold.svelte.ts";
 
 	interface Props {
 		deps: RepoDiffDeps;
@@ -68,7 +70,7 @@
 		patchUrl?: string;
 		/** a patch already streaming in parallel with the file list */
 		patch?: PatchStream;
-		treeCollapsed?: boolean;
+		treeOpen?: boolean;
 		linkLines?: boolean;
 		onDiffStyle?: (style: DiffStyle) => void;
 		onQuoteLines?: (path: string, range: SelectedLineRange) => void;
@@ -86,13 +88,12 @@
 		downloadUrls,
 		patchUrl,
 		patch,
-		treeCollapsed = false,
+		treeOpen = $bindable(true),
 		linkLines = false,
 		onDiffStyle,
 		onQuoteLines
 	}: Props = $props();
 
-	let treeOpen = $state(untrack(() => !treeCollapsed));
 	let treeSheetOpen = $state(false);
 	const wide = new MediaQuery("width >= 40rem", true);
 	const TREE_WIDTH = 250;
@@ -148,9 +149,13 @@
 	};
 
 	let openStates = $state<Record<string, boolean>>({});
-	const isOpen = (key: string) => openStates[key] ?? true;
-	const allOpen = $derived((diff?.files ?? []).every((file) => isOpen(file.key)));
+	const allOpen = $derived(preferredDiffFold() === "expanded");
+	const foldedFiles = $derived(
+		new Set((diff?.files ?? []).filter(foldsByDefault).map((file) => file.key))
+	);
+	const isOpen = (key: string) => openStates[key] ?? (allOpen && !foldedFiles.has(key));
 	const setAllOpen = (open: boolean) => {
+		saveDiffFold(open ? "expanded" : "collapsed");
 		openStates = Object.fromEntries((diff?.files ?? []).map((file) => [file.key, open]));
 	};
 </script>
@@ -214,7 +219,7 @@
 
 {#if loading && !diff}
 	<Bones
-		capture={treeCollapsed ? repoDiffviewSkeletonFixtureCollapsed : repoDiffviewSkeletonFixture}
+		capture={treeOpen ? repoDiffviewSkeletonFixture : repoDiffviewSkeletonFixtureCollapsed}
 	/>
 {:else}
 	<div bind:this={shell} class:select-none={resizing}>
@@ -401,6 +406,7 @@
 								{diffStyle}
 								{wrap}
 								{patch}
+								deferPatch={!allOpen}
 								{dockTop}
 								onScrollExtent={(max) => (diffScroll = max)}
 								bind:this={files}

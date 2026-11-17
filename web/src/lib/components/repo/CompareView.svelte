@@ -27,6 +27,8 @@
 	import type { Range } from "#lib/components/ui/RangeSelector.svelte";
 	import type { SelectOption } from "#lib/components/ui/selectField.ts";
 	import type { GitRepoInfo } from "#lib/components/repo/types.ts";
+	import { preferredDiffFold } from "#lib/components/repo/diffFold.svelte.ts";
+	import { untrack } from "svelte";
 
 	interface Props {
 		repo: GitRepoInfo;
@@ -116,7 +118,11 @@
 				})
 			: undefined
 	);
-	const patchStream = $derived(browser && patchUrl ? getPatchStream(patchUrl) : undefined);
+	const patchStream = $derived(
+		browser && patchUrl && untrack(preferredDiffFold) === "expanded"
+			? getPatchStream(patchUrl)
+			: undefined
+	);
 
 	const refSearch = {
 		rich: true,
@@ -217,7 +223,7 @@
 			loading={diff.loading}
 			{patchUrl}
 			patch={patchStream}
-			treeCollapsed
+			treeOpen={false}
 			diffStyle={urlDiffStyle()}
 			onDiffStyle={showDiffStyle}
 		/>

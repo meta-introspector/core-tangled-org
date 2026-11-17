@@ -30,7 +30,7 @@
 
 <Story name="Skeleton fixture" args={{ deps, diff: skeletonDiff }} />
 
-<Story name="Skeleton fixture collapsed" args={{ deps, diff: skeletonDiff, treeCollapsed: true }} />
+<Story name="Skeleton fixture collapsed" args={{ deps, diff: skeletonDiff, treeOpen: false }} />
 
 <Story
 	name="Failed to load"

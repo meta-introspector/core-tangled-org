@@ -91,6 +91,19 @@ describe("createDiffQueue", () => {
 		expect(entries).toEqual({});
 	});
 
+	it("fetches a prioritized file without waiting for the patch", async () => {
+		fetchSides.mockResolvedValue({ note: "unreadable" });
+		const run = harness(diffOf(file("a.ts"), file("b.ts")));
+		run.expectPatch(true);
+
+		run.queue.want("a.ts→a.ts");
+		run.queue.prioritize("b.ts→b.ts");
+		await settle();
+
+		expect(fetchSides).toHaveBeenCalledTimes(1);
+		expect(run.entries).toEqual({ "b.ts→b.ts": { note: "unreadable" } });
+	});
+
 	it("fetches what the patch never carried once it settles", async () => {
 		fetchSides.mockResolvedValue({ note: "binary" });
 		const held = harness(diffOf(file("a.ts")));

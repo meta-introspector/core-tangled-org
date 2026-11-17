@@ -253,6 +253,14 @@
 		return file.note ?? (parsed && "note" in parsed ? parsed.note : undefined);
 	};
 
+	const markPending = (rendered: { id: string; element: HTMLElement }) => {
+		const file = files.find((candidate) => candidate.key === rendered.id);
+		rendered.element.toggleAttribute(
+			"data-pending",
+			(isOpen?.(rendered.id) ?? true) && !entry(rendered.id) && !(file && noteOf(file))
+		);
+	};
+
 	const bumpVersion = (key: string): number => {
 		const version = (versions.get(key) ?? 0) + 1;
 		versions.set(key, version);
@@ -306,11 +314,7 @@
 					for (const id of [...headers.keys()]) if (!live.has(id)) dropHeader(id);
 					for (const rendered of items) {
 						if (!headers.has(rendered.id)) mountHeader(rendered);
-						const file = files.find((candidate) => candidate.key === rendered.id);
-						rendered.element.toggleAttribute(
-							"data-pending",
-							!entry(rendered.id) && !(file && noteOf(file))
-						);
+						markPending(rendered);
 					}
 					paintSelection();
 					painted++;
@@ -354,7 +358,7 @@
 			Math.max(0, first - LOOKAHEAD_ITEMS),
 			last + LOOKAHEAD_ITEMS
 		)) {
-			if (!entry(file.key)) onWant(file.key);
+			if (!entry(file.key) && (isOpen?.(file.key) ?? true)) onWant(file.key);
 		}
 	};
 
@@ -424,6 +428,10 @@
 			window.scrollTo({ top: dockTop() + pinTo, behavior: "instant" });
 			syncScroll();
 		}
+		untrack(() => {
+			for (const rendered of instance.getRenderedItems()) markPending(rendered);
+			requestContents();
+		});
 	});
 
 	$effect(() => {

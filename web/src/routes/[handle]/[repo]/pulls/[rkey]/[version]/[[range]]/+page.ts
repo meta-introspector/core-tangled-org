@@ -2,6 +2,7 @@ import { browser } from "$app/env";
 import { redirect } from "@sveltejs/kit";
 import { formatPatchUrl } from "#lib/api/knotmirror.ts";
 import { getPatchStream } from "#lib/api/patchStream.ts";
+import { preferredDiffFold } from "#lib/components/repo/diffFold.svelte.ts";
 import { isRedirect, parseDiffRoute, parseInterdiffRoute } from "#lib/api/pullRoute.ts";
 import { settle, stream } from "#lib/api/load.ts";
 import type { Did } from "@atcute/lexicons/syntax";
@@ -63,6 +64,7 @@ export const load: PageLoad = async (event) => {
 				rowOf(route.base, commits.length) - rowOf(route.head, 0) === 1;
 			if (
 				browser &&
+				preferredDiffFold(parent.diffFold) === "expanded" &&
 				!versionPage.commitsFailed &&
 				route.mode === "diff" &&
 				oneCommit &&

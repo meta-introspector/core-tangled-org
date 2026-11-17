@@ -22,6 +22,8 @@ export interface DiffQueueHost {
 export interface DiffQueue {
 	focus: (key: string) => void;
 	want: (key: string) => void;
+	/** fetches this file ahead of everything else, without waiting for a patch */
+	prioritize: (key: string) => void;
 	/** re-pumps files parked while a patch was expected; call when it settles */
 	drain: () => void;
 	applyPatch: (url: string, signal: AbortSignal) => Promise<void>;
@@ -36,6 +38,7 @@ const CONCURRENCY = 6;
 export const createDiffQueue = (host: DiffQueueHost): DiffQueue => {
 	let running = 0;
 	const pending = new Set<string>();
+	const urgent = new Set<string>();
 	const inFlight = new Set<string>();
 	const replacing = new Set<string>();
 	const tried = new Set<string>();
@@ -75,10 +78,11 @@ export const createDiffQueue = (host: DiffQueueHost): DiffQueue => {
 		// one patch request beats two blob fetches per file, so while one is on its
 		// way the wanted files wait for it. what the patch does not carry stays
 		// queued and is fetched the moment it settles, either way
-		if (host.patchExpected?.()) return;
 		while (running < CONCURRENCY) {
-			const key = nextKey();
+			const key =
+				urgent.values().next().value ?? (host.patchExpected?.() ? undefined : nextKey());
 			if (!key) return;
+			urgent.delete(key);
 			pending.delete(key);
 			const file = byKey().get(key)?.file;
 			if (file) void fill(file);
@@ -142,6 +146,7 @@ export const createDiffQueue = (host: DiffQueueHost): DiffQueue => {
 	return {
 		destroy: () => {
 			pending.clear();
+			urgent.clear();
 		},
 		focus: (key) => {
 			focusIndex = byKey().get(key)?.index ?? focusIndex;
@@ -150,6 +155,12 @@ export const createDiffQueue = (host: DiffQueueHost): DiffQueue => {
 			if (host.entry(key) || pending.has(key) || inFlight.has(key)) return;
 			if (!byKey().get(key)?.file.sides) return;
 			pending.add(key);
+			pump();
+		},
+		prioritize: (key) => {
+			if (host.entry(key) || inFlight.has(key)) return;
+			if (!byKey().get(key)?.file.sides) return;
+			urgent.add(key);
 			pump();
 		},
 		drain: () => pump(),

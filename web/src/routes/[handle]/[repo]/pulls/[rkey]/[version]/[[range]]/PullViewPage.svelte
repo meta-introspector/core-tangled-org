@@ -111,6 +111,7 @@
 	} from "#lib/motion/spring.ts";
 	import { revealWidth } from "#lib/motion/reveal.ts";
 	import { plural } from "#lib/format.ts";
+	import { preferredDiffFold } from "#lib/components/repo/diffFold.svelte.ts";
 
 	type PullViewData = PageData &
 		Exclude<Awaited<PageData["page"]>, { redirectTo: string }> & {
@@ -475,7 +476,11 @@
 			: undefined
 	);
 	// Lookup rather than effect to avoid an undefined frame triggering duplicate fetches.
-	const patch = $derived(browser && patchUrl ? getPatchStream(patchUrl) : undefined);
+	const patch = $derived(
+		browser && patchUrl && untrack(preferredDiffFold) === "expanded"
+			? getPatchStream(patchUrl)
+			: undefined
+	);
 
 	// a reload keeps the last diff on screen until the next one lands. its patch stays
 	// with it, so the old files never take text from the new version
@@ -1225,7 +1230,7 @@
 					loading={diff.loading}
 					patchUrl={shownDiff ? shownDiff.patchUrl : patchUrl}
 					patch={shownDiff ? shownDiff.patch : patch}
-					treeCollapsed
+					treeOpen={false}
 					diffStyle={urlDiffStyle()}
 					onDiffStyle={showDiffStyle}
 					onQuoteLines={auth.currentUser && !data.commentsFailed ? quoteLines : undefined}

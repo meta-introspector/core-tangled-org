@@ -42,6 +42,7 @@
 	import SourceSelector from "#lib/components/repo/SourceSelector.svelte";
 	import type { GitRepoInfo } from "#lib/components/repo/types.ts";
 	import type { MarkupContext } from "#lib/markup/index.ts";
+	import { preferredDiffFold } from "#lib/components/repo/diffFold.svelte.ts";
 
 	/** everything the route's load derived, passed through whole */
 	interface Props {
@@ -244,7 +245,11 @@
 				})
 			: undefined
 	);
-	const patchStream = $derived(browser && patchUrl ? getPatchStream(patchUrl) : undefined);
+	const patchStream = $derived(
+		browser && patchUrl && untrack(preferredDiffFold) === "expanded"
+			? getPatchStream(patchUrl)
+			: undefined
+	);
 
 	const save = createAction(async (event: SubmitEvent) => {
 		event.preventDefault();
@@ -443,7 +448,7 @@
 			loading={diff.loading}
 			{patchUrl}
 			patch={patchStream}
-			treeCollapsed
+			treeOpen={false}
 		/>
 	{/if}
 </div>

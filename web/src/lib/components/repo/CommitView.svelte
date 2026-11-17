@@ -23,6 +23,7 @@
 	import type { DiffStyle } from "#lib/components/repo/pierre.ts";
 	import Card from "#lib/components/ui/Card.svelte";
 	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
+	import { preferredDiffFold } from "#lib/components/repo/diffFold.svelte.ts";
 
 	interface Props {
 		ownerHandle: string;
@@ -123,7 +124,11 @@
 	);
 
 	// Lookup rather than effect to avoid transient undefined triggering duplicate fetch.
-	const patch = $derived(browser && patchUrl ? getPatchStream(patchUrl) : undefined);
+	const patch = $derived(
+		browser && patchUrl && untrack(preferredDiffFold) === "expanded"
+			? getPatchStream(patchUrl)
+			: undefined
+	);
 </script>
 
 <div class="flex flex-col gap-xs pb-md">
