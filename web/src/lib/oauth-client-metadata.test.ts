@@ -32,6 +32,13 @@ describe("oauth client scope", () => {
 		}
 	});
 
+	it.each(["org.tangled.temp.viewer.createToken", "org.tangled.temp.viewer.createSession"])(
+		"grants rpc:%s?aud=* for the viewer cookies",
+		(lxm) => {
+			expect(metadata.scope.split(" ")).toContain(`rpc:${lxm}?aud=*`);
+		}
+	);
+
 	it("grants repo scope over org.tangled.graph.attestation", () => {
 		expect(metadata.scope.split(" ")).toContain("repo:org.tangled.graph.attestation");
 	});
