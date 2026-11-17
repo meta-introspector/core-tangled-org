@@ -1,3 +1,4 @@
+import { browser } from "$app/env";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { createBobbinClient, ok, withCredentials } from "#lib/api/client.ts";
 import { mainSchema as createSessionSchema } from "#lib/api/lexicons/types/org/tangled/temp/viewer/createSession.ts";
@@ -63,6 +64,37 @@ export const startBobbinViewer = async (
 	const viewer = { did: agent.sub, issuedAt, expiresAt: Date.parse(expiresAt) };
 	localStorage.setItem(BOBBIN_VIEWER_KEY, JSON.stringify(viewer));
 	return viewer;
+};
+
+export type ViewerHalf = "web" | "bobbin";
+
+// a refusal holds until the next sign in, which may bring the grants a mint needs.
+// retrying on every page load would spend the account's rate limit on its pds
+const REFUSED_KEY = "tangled.viewerRefused";
+
+type Refusals = Record<string, ViewerHalf[]>;
+
+const refusals = (): Refusals => {
+	try {
+		return (JSON.parse(sessionStorage.getItem(REFUSED_KEY) ?? "null") as Refusals | null) ?? {};
+	} catch {
+		return {};
+	}
+};
+
+export const isRefused = (did: string, half: ViewerHalf): boolean =>
+	refusals()[did]?.includes(half) ?? false;
+
+export const refuse = (did: string, half: ViewerHalf): void => {
+	const all = refusals();
+	sessionStorage.setItem(
+		REFUSED_KEY,
+		JSON.stringify({ ...all, [did]: [...(all[did] ?? []), half] })
+	);
+};
+
+export const forgetRefusals = (): void => {
+	if (browser) sessionStorage.removeItem(REFUSED_KEY);
 };
 
 export const endViewer = async (bobbinUrl: string): Promise<void> => {

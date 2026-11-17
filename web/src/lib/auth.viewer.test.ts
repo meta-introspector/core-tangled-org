@@ -1,6 +1,10 @@
 import type { Did } from "@atcute/lexicons/syntax";
 import type { Session } from "@atcute/oauth-browser-client";
-import { getSession, listStoredSessions } from "@atcute/oauth-browser-client";
+import {
+	finalizeAuthorization,
+	getSession,
+	listStoredSessions
+} from "@atcute/oauth-browser-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { jsonGet } from "#lib/api/_request.ts";
 import { createBobbinClient } from "#lib/api/client.ts";
@@ -28,6 +32,7 @@ vi.mock("@atcute/oauth-browser-client", async (importOriginal) => {
 		OAuthUserAgent: MockOAuthUserAgent,
 		configureOAuth: vi.fn(),
 		getSession: vi.fn(),
+		finalizeAuthorization: vi.fn(),
 		listStoredSessions: vi.fn(() => []),
 		deleteStoredSession: vi.fn()
 	};
@@ -36,7 +41,11 @@ vi.mock("@atcute/oauth-browser-client", async (importOriginal) => {
 // the pds token names who it is for, the fakes below read it back
 vi.mock("#lib/auth/agent.ts", async (original) => ({
 	...(await original<typeof import("#lib/auth/agent.ts")>()),
-	mintServiceAuth: vi.fn(async (agent: { sub: string }) => agent.sub)
+	mintServiceAuth: vi.fn(async (agent: { sub: string }, { lxm }: { lxm: string }) => {
+		network.mints.push(lxm);
+		if (network.pdsRefuses) throw new Error("scope not granted");
+		return agent.sub;
+	})
 }));
 
 vi.mock("#lib/auth/orgSessions.ts", () => ({
@@ -55,6 +64,8 @@ const viewerFor = (did: Did, issuedAt = Date.now()): Viewer => ({
 });
 
 const network = {
+	pdsRefuses: false,
+	mints: [] as string[],
 	webRefuses: false,
 	bobbinRefuses: false,
 	gate: null as Promise<void> | null,
@@ -106,6 +117,8 @@ let storage: Map<string, string>;
 beforeEach(() => {
 	vi.clearAllMocks();
 	Object.assign(network, {
+		pdsRefuses: false,
+		mints: [],
 		webRefuses: false,
 		bobbinRefuses: false,
 		gate: null,
@@ -114,12 +127,14 @@ beforeEach(() => {
 		ended: []
 	});
 	listeners.clear();
-	storage = new Map();
-	vi.stubGlobal("localStorage", {
-		getItem: (key: string) => storage.get(key) ?? null,
-		setItem: (key: string, value: string) => storage.set(key, value),
-		removeItem: (key: string) => storage.delete(key)
+	const fakeStorage = (map: Map<string, string>) => ({
+		getItem: (key: string) => map.get(key) ?? null,
+		setItem: (key: string, value: string) => map.set(key, value),
+		removeItem: (key: string) => map.delete(key)
 	});
+	storage = new Map();
+	vi.stubGlobal("localStorage", fakeStorage(storage));
+	vi.stubGlobal("sessionStorage", fakeStorage(new Map()));
 	vi.stubGlobal("document", { cookie: "" });
 	vi.stubGlobal("location", { protocol: "https:", pathname: "/", search: "", reload });
 	vi.stubGlobal("window", {
@@ -186,17 +201,48 @@ describe("the viewer cookies", () => {
 		expect(await credentialsOnARead()).toBeUndefined();
 	});
 
-	it("keep the web's half when bobbin refuses, and bobbin's when the web does", async () => {
+	it("keep bobbin's half when the web refuses", async () => {
+		network.webRefuses = true;
+		await signIn();
+		await vi.waitFor(async () => expect(await credentialsOnARead()).toBe("include"));
+		expect(network.sessions).toEqual([alice]);
+	});
+
+	it("aren't asked for again in this tab after the pds refused, until the next sign in", async () => {
+		network.pdsRefuses = true;
+		await page(null).refresh();
+		await vi.waitFor(() => expect(network.mints).toHaveLength(2));
+		await page(null).refresh();
+		await page(null).refresh();
+		await Promise.resolve();
+		expect(network.mints).toHaveLength(2);
+
+		network.pdsRefuses = false;
+		vi.mocked(finalizeAuthorization).mockResolvedValue({
+			session: { info: { sub: alice } },
+			state: null
+		} as unknown as Awaited<ReturnType<typeof finalizeAuthorization>>);
+		await page(null).completePendingSignIn("#state=s&code=c");
+		expect(network.mints).toHaveLength(4);
+		expect(await credentialsOnARead()).toBe("include");
+	});
+
+	it("aren't asked of bobbin again in this tab after it refused, but the web's still renews", async () => {
 		network.bobbinRefuses = true;
 		await signIn();
-		expect(await credentialsOnARead()).toBeUndefined();
+		await page(null).refresh();
+		await vi.waitFor(() => expect(network.web).toEqual([alice, alice]));
+		expect(network.sessions).toEqual([alice]);
+	});
 
-		network.bobbinRefuses = false;
-		network.webRefuses = true;
-		await page(viewerFor(alice)).refresh();
-		await vi.waitFor(() => expect(network.sessions).toEqual([alice, alice]));
-		expect(network.web).toEqual([alice]);
-		await vi.waitFor(async () => expect(await credentialsOnARead()).toBe("include"));
+	it("stay refused for an account after a switch away and back, which brings no grants", async () => {
+		network.pdsRefuses = true;
+		const auth = page(null);
+		await auth.refresh();
+		await auth.switchAccount(bob);
+		const minted = network.mints.length;
+		await auth.switchAccount(alice);
+		expect(network.mints).toHaveLength(minted);
 	});
 
 	it("stay off on a page whose bobbin cookie names another account", async () => {

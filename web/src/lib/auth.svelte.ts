@@ -43,11 +43,15 @@ import { safeReturnTo } from "#lib/auth/returnTo.ts";
 import { isDeadSessionError } from "#lib/auth/session.ts";
 import {
 	endViewer,
+	forgetRefusals,
+	isRefused,
 	loadBobbinViewer,
+	refuse,
 	renewAt,
 	startBobbinViewer,
 	startWebViewer,
-	type Viewer
+	type Viewer,
+	type ViewerHalf
 } from "#lib/auth/viewer.ts";
 import { handleResolverFor, handleResolverUrls } from "#lib/auth/handleResolver.ts";
 import { sentence } from "#lib/format.ts";
@@ -336,19 +340,30 @@ export const createAuth = (
 	let viewerTimer: ReturnType<typeof setTimeout> | undefined;
 	// one at a time because both cookies have to end up naming the account adopted last
 	let viewerWork = Promise.resolve();
-	const queueViewer = (work: () => Promise<void>) => (viewerWork = viewerWork.then(work));
+	const queueViewer = (work: () => Promise<void>) =>
+		(viewerWork = viewerWork.then(work).catch(() => {}));
+
+	const keepHalf = async (
+		half: ViewerHalf,
+		viewer: Viewer | null,
+		did: Did,
+		start: () => Promise<Viewer>
+	): Promise<Viewer | null> => {
+		if (!due(viewer, did)) return viewer;
+		if (isRefused(did, half)) return null;
+		return start().catch(() => {
+			refuse(did, half);
+			return null;
+		});
+	};
 
 	const keepViewer = (agent: OAuthUserAgent, did: Did) =>
 		queueViewer(async () => {
 			clearTimeout(viewerTimer);
 			if (!live(bobbinViewer, did)) sendViewerCookie(null);
 			[webViewer, bobbinViewer] = await Promise.all([
-				due(webViewer, did)
-					? startWebViewer(agent, bobbinUrl).catch(() => null)
-					: webViewer,
-				due(bobbinViewer, did)
-					? startBobbinViewer(agent, bobbinUrl).catch(() => null)
-					: bobbinViewer
+				keepHalf("web", webViewer, did, () => startWebViewer(agent, bobbinUrl)),
+				keepHalf("bobbin", bobbinViewer, did, () => startBobbinViewer(agent, bobbinUrl))
 			]);
 			sendViewerCookie(live(bobbinViewer, did) ? bobbinUrl : null);
 			const renewals = [webViewer, bobbinViewer].flatMap((viewer) =>
@@ -595,6 +610,7 @@ export const createAuth = (
 			deleteStoredSession(session.info.sub);
 			throw new Error("The PDS signed in a different account than the one just created.");
 		}
+		forgetRefusals();
 		adoptSession(session);
 		reportSignIn();
 	};
@@ -609,6 +625,7 @@ export const createAuth = (
 			history.replaceState(null, "", location.pathname + location.search);
 
 			const { session, state } = await finalizeAuthorization(params);
+			forgetRefusals();
 			adoptSession(session);
 			reportSignIn();
 			await viewerWork;
@@ -629,6 +646,7 @@ export const createAuth = (
 		pendingExchange = exchange;
 		try {
 			const { session } = await exchange;
+			forgetRefusals();
 			adoptSession(session);
 			reportSignIn();
 			await viewerWork;
