@@ -10,7 +10,7 @@ use bobbin_types::org_tangled::actor::get_profile_activity::{
     ActivityMonth, CommitActivity, CommitRepoActivity, GetProfileActivityOutput, IssueActivity,
     PullActivity, RepoActivity, RepoActivityKind, RepoRef,
 };
-use bobbin_types::org_tangled::repo::manifest::{Manifest, ManifestRecord};
+use bobbin_types::org_tangled::repo::manifest::{Manifest, ManifestRecord, ManifestSource};
 use bobbin_types::org_tangled::track::ticket::{Ticket, TicketRecord, TicketTitle};
 use chrono::{DateTime, TimeZone, Utc};
 use futures::{StreamExt, stream};
@@ -21,7 +21,7 @@ use serde::Deserialize;
 
 use crate::{
     AppState, XrpcError, XrpcQuery, authority_did,
-    commit_stats::{CommitStats, RepoCommits, month_number},
+    commit_stats::{Commit, CommitGroup, CommitStats, month_number},
     fetch,
     view::{build_profile_basic, manifest_uri},
 };
@@ -31,6 +31,8 @@ const MAX_MONTHS: u32 = 12;
 const PAGE_SIZE: u32 = 1_000;
 const MAX_ACTIVITY_ITEMS: usize = 1_000;
 const HYDRATE_CONCURRENCY: usize = 8;
+const REPOS_PER_MONTH: usize = 10;
+const RECENT_PER_REPO: usize = 5;
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct GetProfileActivityQuery {
@@ -48,6 +50,7 @@ enum RawActivity {
     Repo {
         months_ago: usize,
         repo: RepoRef<DefaultStr>,
+        source: Option<Did<DefaultStr>>,
         kind: RepoActivityKind<DefaultStr>,
         description: Option<DefaultStr>,
     },
@@ -202,6 +205,7 @@ async fn hydrate_activity(
                 Ok(RawActivity::Repo {
                     months_ago: item.months_ago,
                     repo,
+                    source: fork_source(&record),
                     kind,
                     description: record.description.clone(),
                 })
@@ -267,12 +271,14 @@ async fn assemble_months(
     let current_month = month_number(now);
     let window = (current_month - (count as i32 - 1))..=current_month;
     let mut refs = HashMap::<String, RepoRef<DefaultStr>>::new();
+    let mut sources = HashMap::<String, Option<Did<DefaultStr>>>::new();
     let mut targets = BTreeMap::<String, Did<DefaultStr>>::new();
     for item in &activity {
-        if let RawActivity::Repo { repo, .. } = item
+        if let RawActivity::Repo { repo, source, .. } = item
             && let Some(did) = &repo.did
         {
             refs.insert(did.to_string(), repo.clone());
+            sources.insert(did.to_string(), source.clone());
         }
     }
     for item in &activity {
@@ -283,9 +289,9 @@ async fn assemble_months(
         }
     }
     for (_, month) in commit_stats.range(window) {
-        for repo in &month.repos {
-            if !refs.contains_key(repo.repo.as_ref()) {
-                targets.insert(repo.repo.to_string(), repo.repo.clone());
+        for repo in month.groups.iter().flat_map(|group| &group.repos) {
+            if !refs.contains_key(repo.as_ref()) {
+                targets.insert(repo.to_string(), repo.clone());
             }
         }
     }
@@ -299,8 +305,9 @@ async fn assemble_months(
     .await;
     for (did, result) in hydrated {
         match result {
-            Ok(repo) => {
+            Ok((repo, source)) => {
                 refs.insert(did.to_string(), repo);
+                sources.insert(did.to_string(), source);
             }
             Err(error) => {
                 tracing::warn!(repo = %did, %error, "skipping unresolved profile activity repo")
@@ -312,12 +319,14 @@ async fn assemble_months(
         .map(|months_ago| {
             let month = current_month - months_ago as i32;
             let stats = commit_stats.get(&month);
+            let (commit_repo_count, commit_repos) = stats.map_or_else(Default::default, |stats| {
+                commit_repos(&stats.groups, &refs, &sources)
+            });
             ActivityMonth {
                 start: Datetime::from(month_start(month).fixed_offset()),
                 commits: stats.map_or(0, |stats| stats.commits),
-                commit_repo_count: stats.map_or(0, |stats| stats.repo_count),
-                commit_repos: stats
-                    .map_or_else(Vec::new, |stats| commit_repos(&stats.repos, &refs)),
+                commit_repo_count,
+                commit_repos,
                 repos: Vec::new(),
                 issues: Vec::new(),
                 pulls: Vec::new(),
@@ -333,6 +342,7 @@ async fn assemble_months(
                 repo,
                 kind,
                 description,
+                ..
             } => months[months_ago].repos.push(RepoActivity {
                 repo,
                 kind,
@@ -396,18 +406,39 @@ async fn assemble_months(
 }
 
 fn commit_repos(
-    repos: &[RepoCommits],
+    groups: &[CommitGroup],
     refs: &HashMap<String, RepoRef<DefaultStr>>,
-) -> Vec<CommitRepoActivity<DefaultStr>> {
-    repos
-        .iter()
-        .filter_map(|repo| {
+    sources: &HashMap<String, Option<Did<DefaultStr>>>,
+) -> (i64, Vec<CommitRepoActivity<DefaultStr>>) {
+    let mut merged = HashMap::<&str, (i64, Vec<&Commit>)>::new();
+    for group in groups {
+        let Some(repo) = original_repo(&group.repos, sources) else {
+            continue;
+        };
+        let (commits, recent) = merged.entry(repo.as_ref()).or_default();
+        *commits += group.commits;
+        recent.extend(&group.recent);
+    }
+    let repo_count = merged.len() as i64;
+    let mut merged = merged.into_iter().collect::<Vec<_>>();
+    merged.sort_by(|(a, (a_commits, _)), (b, (b_commits, _))| {
+        b_commits.cmp(a_commits).then_with(|| a.cmp(b))
+    });
+    let repos = merged
+        .into_iter()
+        .filter_map(|(did, (commits, mut recent))| {
+            let repo = refs.get(did)?.clone();
+            recent.sort_by(|a, b| {
+                b.authored_at
+                    .cmp(&a.authored_at)
+                    .then_with(|| a.sha.cmp(&b.sha))
+            });
             Some(CommitRepoActivity {
-                repo: refs.get(repo.repo.as_ref())?.clone(),
-                commits: repo.commits,
-                recent: repo
-                    .recent
-                    .iter()
+                repo,
+                commits,
+                recent: recent
+                    .into_iter()
+                    .take(RECENT_PER_REPO)
                     .map(|commit| CommitActivity {
                         sha: DefaultStr::from(commit.sha.as_str()),
                         subject: DefaultStr::from(commit.subject.as_str()),
@@ -417,16 +448,44 @@ fn commit_repos(
                 extra_data: None,
             })
         })
-        .collect()
+        .take(REPOS_PER_MONTH)
+        .collect();
+    (repo_count, repos)
+}
+
+fn original_repo<'a>(
+    repos: &'a [Did<DefaultStr>],
+    sources: &HashMap<String, Option<Did<DefaultStr>>>,
+) -> Option<&'a Did<DefaultStr>> {
+    let resolved = repos
+        .iter()
+        .filter_map(|repo| Some((repo, sources.get(repo.as_ref())?.as_ref())))
+        .collect::<Vec<_>>();
+    resolved
+        .iter()
+        .filter(|(_, source)| {
+            source.is_none_or(|source| !resolved.iter().any(|(repo, _)| *repo == source))
+        })
+        .min_by_key(|(_, source)| source.is_some())
+        .map(|(repo, _)| *repo)
+        .or_else(|| repos.first())
+}
+
+fn fork_source(record: &Manifest<DefaultStr>) -> Option<Did<DefaultStr>> {
+    match &record.source {
+        Some(ManifestSource::SourceTangled(upstream)) => Some(upstream.did.clone()),
+        _ => None,
+    }
 }
 
 async fn repo_ref_by_did(
     state: &AppState,
     did: &Did<DefaultStr>,
-) -> Result<RepoRef<DefaultStr>, XrpcError> {
+) -> Result<(RepoRef<DefaultStr>, Option<Did<DefaultStr>>), XrpcError> {
     let uri = manifest_uri(did);
     let (_, record) = fetch::<ManifestRecord, Manifest<DefaultStr>>(state, None, &uri).await?;
-    repo_ref_from_record(state, &uri, &record).await
+    let repo = repo_ref_from_record(state, &uri, &record).await?;
+    Ok((repo, fork_source(&record)))
 }
 
 async fn repo_ref_from_record(
@@ -459,6 +518,28 @@ mod tests {
     use bobbin_runtime::RuntimeHasher;
     use bobbin_testkit::did;
     use bobbin_types::edges::Edge;
+
+    #[test]
+    fn shared_commits_go_to_the_repo_the_others_were_forked_from() {
+        let core = did("did:plc:core");
+        let fork = did("did:plc:fork");
+        let nested = did("did:plc:nested");
+        let gone = did("did:plc:gone");
+        let sources = HashMap::from([
+            (core.to_string(), None),
+            (fork.to_string(), Some(core.clone())),
+            (nested.to_string(), Some(fork.clone())),
+        ]);
+        let original = |repos: &[&Did<DefaultStr>]| {
+            let repos = repos.iter().map(|&repo| repo.clone()).collect::<Vec<_>>();
+            original_repo(&repos, &sources).cloned()
+        };
+        assert_eq!(original(&[&fork, &core, &nested]), Some(core.clone()));
+        assert_eq!(original(&[&nested, &fork]), Some(fork.clone()));
+        assert_eq!(original(&[&nested]), Some(nested.clone()));
+        assert_eq!(original(&[&gone, &fork]), Some(fork.clone()));
+        assert_eq!(original(&[&gone]), Some(gone.clone()));
+    }
 
     #[test]
     fn skeleton_merges_kinds_and_stops_at_month_cutoff() {

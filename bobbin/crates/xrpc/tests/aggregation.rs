@@ -2127,6 +2127,7 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
     let mut h = Harness::new().await;
     let actor = did("did:plc:lyna");
     let created_repo_did = did("did:plc:freshrepo");
+    let fork_repo_did = did("did:plc:freshfork");
     let created_repo_uri = at(&format!(
         "at://{}/org.tangled.repo.manifest/self",
         created_repo_did.as_ref(),
@@ -2139,18 +2140,27 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "months": [{
                 "start": Utc::now().format("%Y-%m-01T00:00:00Z").to_string(),
-                "commits": 3,
-                "repoCount": 2,
-                "repos": [
+                "commits": 4,
+                "groups": [
                     {
-                        "repo": created_repo_did.as_ref(),
-                        "commits": 3,
+                        "repos": [created_repo_did.as_ref()],
+                        "commits": 2,
                         "recent": [{
                             "sha": "a".repeat(40),
                             "subject": "Add the activity panel",
+                            "authoredAt": "2026-05-02T00:00:00Z",
                         }],
                     },
-                    { "repo": "did:plc:unresolvable", "commits": 1, "recent": [] },
+                    {
+                        "repos": [fork_repo_did.as_ref(), created_repo_did.as_ref()],
+                        "commits": 1,
+                        "recent": [{
+                            "sha": "b".repeat(40),
+                            "subject": "Sketch the activity panel",
+                            "authoredAt": "2026-05-01T00:00:00Z",
+                        }],
+                    },
+                    { "repos": ["did:plc:unresolvable"], "commits": 1, "recent": [] },
                 ],
             }]
         })))
@@ -2180,6 +2190,21 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
             "$type": "org.tangled.repo.manifest",
             "declaration": { "owner": actor.as_ref(), "name": "fresh" },
             "description": "A fresh repository",
+            "createdAt": Utc::now().to_rfc3339(),
+        }),
+    )
+    .await;
+    h.mount(
+        &fork_repo_did,
+        &nsid("org.tangled.repo.manifest"),
+        &rkey("self"),
+        json!({
+            "$type": "org.tangled.repo.manifest",
+            "declaration": { "owner": actor.as_ref(), "name": "fresh-fork" },
+            "source": {
+                "$type": "org.tangled.repo.defs#sourceTangled",
+                "did": created_repo_did.as_ref(),
+            },
             "createdAt": Utc::now().to_rfc3339(),
         }),
     )
@@ -2245,7 +2270,7 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
     assert_eq!(body["truncated"], false);
     let months = body["months"].as_array().expect("months array");
     assert_eq!(months.len(), 1);
-    assert_eq!(months[0]["commits"], 3);
+    assert_eq!(months[0]["commits"], 4);
     assert_eq!(months[0]["repos"][0]["kind"], "created");
     assert_eq!(months[0]["repos"][0]["repo"]["name"], "fresh");
     assert_eq!(months[0]["repos"][0]["description"], "A fresh repository");
@@ -2253,10 +2278,17 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
     assert_eq!(commit_repos.len(), 1, "unresolved repos are skipped");
     assert_eq!(months[0]["commitRepoCount"], 2);
     assert_eq!(commit_repos[0]["repo"]["name"], "fresh");
-    assert_eq!(commit_repos[0]["commits"], 3);
+    assert_eq!(
+        commit_repos[0]["commits"], 3,
+        "commits shared with a fork go to its source"
+    );
     assert_eq!(
         commit_repos[0]["recent"][0]["subject"],
         "Add the activity panel"
+    );
+    assert_eq!(
+        commit_repos[0]["recent"][1]["subject"],
+        "Sketch the activity panel"
     );
     let issue = &months[0]["issues"][0];
     assert_eq!(issue["title"], "Activity panel overflows");

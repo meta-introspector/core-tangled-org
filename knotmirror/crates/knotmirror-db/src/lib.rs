@@ -121,10 +121,14 @@ impl MonthWindow {
     }
 }
 
-fn parse_repo_did(did: &str) -> Option<Did> {
-    Did::new_owned(did)
-        .inspect_err(|e| warn!(did, error = %e, "unparseable did in seen_commits"))
-        .ok()
+fn parse_repo_dids(dids: &[String]) -> Vec<Did> {
+    dids.iter()
+        .filter_map(|did| {
+            Did::new_owned(did)
+                .inspect_err(|e| warn!(%did, error = %e, "unparseable did in commit_repos"))
+                .ok()
+        })
+        .collect()
 }
 
 fn month_start(date: NaiveDate) -> NaiveDate {
@@ -151,19 +155,19 @@ pub struct CommitActivity {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RepoCommitCount {
+pub struct CommitGroup {
     pub month: NaiveDate,
-    pub repo: Did,
+    pub repos: Vec<Did>,
     pub commits: i64,
-    pub month_repos: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecentCommit {
     pub month: NaiveDate,
-    pub repo: Did,
+    pub repos: Vec<Did>,
     pub oid: Vec<u8>,
     pub subject: String,
+    pub authored_at: DateTime<Utc>,
 }
 
 #[derive(Debug)]
@@ -662,25 +666,22 @@ impl Db {
         }
         let inserted = sqlx::query_scalar!(
             r#"with input as (
-                   select distinct on (oid) oid, repo_did, author, authored_at, month, subject
+                   select oid, repo_did, author, authored_at, month, subject
                    from unnest($1::bytea[], $2::text[], $3::text[], $4::timestamptz[], $5::date[], $6::text[])
                        as t(oid, repo_did, author, authored_at, month, subject)
-               ), written as (
-                   insert into seen_commits (oid, month, repo_did, author, authored_at, subject)
-                   select oid, month, repo_did, author, authored_at, subject from input
-                   on conflict (oid) do update
-                       set repo_did = excluded.repo_did,
-                           author = excluded.author,
-                           authored_at = excluded.authored_at,
-                           subject = excluded.subject
-                       where seen_commits.repo_did is null
-                   returning oid, xmax = 0 as fresh
                ), inserted as (
-                   select oid from written where fresh
+                   insert into seen_commits (oid, month, author, authored_at, subject)
+                   select distinct on (oid) oid, month, author, authored_at, subject from input
+                   on conflict (oid) do nothing
+                   returning oid, author, month
+               ), linked as (
+                   insert into commit_repos (oid, repo_did)
+                   select distinct oid, repo_did from input
+                   on conflict do nothing
                ), counted as (
                    insert into commit_counts (author, month, commits)
                    select author, month, count(*)
-                   from input join inserted using (oid)
+                   from inserted
                    group by author, month
                    on conflict (author, month) do update
                        set commits = commit_counts.commits + excluded.commits
@@ -780,27 +781,30 @@ impl Db {
         Ok(rows.into_iter().map(|r| (r.month, r.commits)).collect())
     }
 
-    pub async fn repo_commit_counts(
+    pub async fn commit_groups(
         &self,
         authors: &[String],
         since: NaiveDate,
         before: NaiveDate,
         per_month: i64,
-    ) -> Result<Vec<RepoCommitCount>, DbError> {
+    ) -> Result<Vec<CommitGroup>, DbError> {
         let rows = sqlx::query!(
-            r#"select month as "month!", repo_did as "repo_did!", commits as "commits!",
-                      month_repos as "month_repos!"
+            r#"select month as "month!", repos as "repos!", commits as "commits!"
                from (
-                   select month, repo_did, count(*) as commits,
-                          count(*) over (partition by month) as month_repos,
-                          row_number() over (partition by month order by count(*) desc, repo_did) as rank
-                   from seen_commits
-                   where author = any($1) and month >= $2 and month < $3
-                     and repo_did is not null
-                   group by month, repo_did
+                   select month, repos, count(*) as commits,
+                          row_number() over (partition by month order by count(*) desc, repos) as rank
+                   from (
+                       select seen_commits.month,
+                              array_agg(commit_repos.repo_did order by commit_repos.repo_did) as repos
+                       from seen_commits join commit_repos using (oid)
+                       where seen_commits.author = any($1)
+                         and seen_commits.month >= $2 and seen_commits.month < $3
+                       group by seen_commits.oid
+                   ) commits
+                   group by month, repos
                ) ranked
                where rank <= $4
-               order by month desc, commits desc, repo_did"#,
+               order by month desc, commits desc, repos"#,
             authors,
             since,
             before,
@@ -810,13 +814,10 @@ impl Db {
         .await?;
         Ok(rows
             .into_iter()
-            .filter_map(|r| {
-                Some(RepoCommitCount {
-                    month: r.month,
-                    repo: parse_repo_did(&r.repo_did)?,
-                    commits: r.commits,
-                    month_repos: r.month_repos,
-                })
+            .map(|r| CommitGroup {
+                month: r.month,
+                repos: parse_repo_dids(&r.repos),
+                commits: r.commits,
             })
             .collect())
     }
@@ -826,35 +827,41 @@ impl Db {
         authors: &[String],
         since: NaiveDate,
         before: NaiveDate,
-        per_repo: i64,
+        per_group: i64,
     ) -> Result<Vec<RecentCommit>, DbError> {
         let rows = sqlx::query!(
-            r#"select month as "month!", repo_did as "repo_did!", oid as "oid!", subject as "subject!"
+            r#"select month as "month!", repos as "repos!", oid as "oid!", subject as "subject!",
+                      authored_at as "authored_at!"
                from (
-                   select month, repo_did, oid, subject, authored_at,
-                          row_number() over (partition by month, repo_did order by authored_at desc, oid) as rank
-                   from seen_commits
-                   where author = any($1) and month >= $2 and month < $3
-                     and repo_did is not null
+                   select month, repos, oid, subject, authored_at,
+                          row_number() over (partition by month, repos order by authored_at desc, oid) as rank
+                   from (
+                       select seen_commits.oid, seen_commits.month, seen_commits.subject,
+                              seen_commits.authored_at,
+                              array_agg(commit_repos.repo_did order by commit_repos.repo_did) as repos
+                       from seen_commits join commit_repos using (oid)
+                       where seen_commits.author = any($1)
+                         and seen_commits.month >= $2 and seen_commits.month < $3
+                       group by seen_commits.oid
+                   ) commits
                ) ranked
                where rank <= $4
                order by month desc, authored_at desc, oid"#,
             authors,
             since,
             before,
-            per_repo,
+            per_group,
         )
         .fetch_all(&self.0)
         .await?;
         Ok(rows
             .into_iter()
-            .filter_map(|r| {
-                Some(RecentCommit {
-                    month: r.month,
-                    repo: parse_repo_did(&r.repo_did)?,
-                    oid: r.oid,
-                    subject: r.subject,
-                })
+            .map(|r| RecentCommit {
+                month: r.month,
+                repos: parse_repo_dids(&r.repos),
+                oid: r.oid,
+                subject: r.subject,
+                authored_at: r.authored_at,
             })
             .collect())
     }
