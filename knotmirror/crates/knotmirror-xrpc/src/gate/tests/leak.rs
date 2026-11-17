@@ -149,12 +149,14 @@ fn callers(keys: &Arc<Keys>) -> Vec<Caller> {
         })
         .collect();
     let keys = keys.clone();
-    // a write's header is the push token's, and the gate takes a service token from a header
     callers.push(Caller::new(
-        "bobbin's token in the url",
-        move |request, for_| match WRITES.contains(&for_.nsid) {
-            true => keys.carry(request, None),
-            false => request.query(LINK_TOKEN_PARAM, &keys.bobbin(for_.nsid, for_.repo, |_| {})),
+        "bobbin's token in the other place",
+        move |request, for_| {
+            let token = keys.bobbin(for_.nsid, for_.repo, |_| {});
+            match WRITES.contains(&for_.nsid) {
+                true => request.bearer(&token),
+                false => request.query(LINK_TOKEN_PARAM, &token),
+            }
         },
     ));
     callers

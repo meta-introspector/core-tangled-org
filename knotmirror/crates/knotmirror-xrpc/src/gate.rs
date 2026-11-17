@@ -262,7 +262,12 @@ impl Reader {
     // nobody gets in without the marker, because the answer couldn't be made no-store
     async fn admitted(&self, state: &AppState, repo: &Did, rev: Option<&str>) -> Option<&Touched> {
         let (method, touched) = self.method.as_deref().zip(self.touched.as_ref())?;
-        let header = self.bearer.as_deref().map(|token| (token, false));
+        // a write's header is the user's push token, a service vouches for it in the url
+        let header = self
+            .bearer
+            .as_deref()
+            .filter(|_| !WRITES.contains(&method))
+            .map(|token| (token, false));
         let link = self
             .link
             .as_deref()
