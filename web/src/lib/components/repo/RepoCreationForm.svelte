@@ -52,7 +52,7 @@
 		OTHER_SERVICE,
 		chosenHost
 	} from "#lib/components/repo/ServicePicker.svelte";
-	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import User from "#lib/components/ui/User.svelte";
 	import Button, { buttonIcon } from "#lib/components/ui/Button.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import Field from "#lib/components/ui/Field.svelte";
@@ -271,8 +271,7 @@
 							<div
 								class="hidden min-w-0 items-center gap-2xs self-stretch px-xs typography-paragraph-small text-foreground-muted md:flex md:max-w-[55%] md:rounded-s md:border md:border-e-0 md:border-border-default md:bg-background-inset"
 							>
-								<Avatar did={user?.did} handle={user?.handle} size="regular" />
-								<span class="truncate">{user?.handle ?? "…"}</span>
+								<User did={user?.did} handle={user?.handle} size="small" />
 							</div>
 						{/if}
 						<Input

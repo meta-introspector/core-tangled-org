@@ -8,7 +8,7 @@
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import type { RepoInfo } from "#lib/components/repo/types.ts";
 	import { TICKET_STATE_ICONS } from "#lib/components/repo/tickets/TicketStatePill.svelte";
-	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import User from "#lib/components/ui/User.svelte";
 	import { tagInput } from "#lib/components/ui/TagInput.svelte";
 	import { applyEdit, findTrigger, type Trigger } from "#lib/components/ui/markdownFormat.ts";
 	import { getMentionPeople, type MentionPerson } from "#lib/components/ui/mentionPeople.ts";
@@ -283,8 +283,7 @@
 					onclick={() => select(item)}
 				>
 					{#if item.kind === "user"}
-						<Avatar did={item.did} handle={item.handle} size="regular" />
-						<span class={slots.optionLabel()}>{item.handle}</span>
+						<User did={item.did} handle={item.handle} class="flex-1" />
 					{:else}
 						{@const kind = item.isPull ? "pull" : "issue"}
 						{@const Icon = TICKET_STATE_ICONS[kind][item.state]}

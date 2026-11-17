@@ -3,7 +3,7 @@
 	import { searchActorsTypeahead, type ActorSuggestion } from "#lib/api/search.ts";
 	import { normalizeHandle } from "#lib/handle.ts";
 	import { onDestroy, type ComponentProps } from "svelte";
-	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import User from "#lib/components/ui/User.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
 	import { tagInput } from "#lib/components/ui/TagInput.svelte";
 
@@ -251,8 +251,7 @@
 						onpointermove={() => (activeIndex = index)}
 						onclick={() => selectActor(actor)}
 					>
-						<Avatar did={actor.did} handle={actor.handle} size="regular" />
-						<span class={slots.optionLabel()}>{actor.handle}</span>
+						<User did={actor.did} handle={actor.handle} class="flex-1" />
 					</button>
 				{/each}
 			{:else if status === "loading"}
