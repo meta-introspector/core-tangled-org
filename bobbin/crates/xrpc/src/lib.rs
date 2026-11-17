@@ -37,7 +37,7 @@ use bobbin_resolver::{HydrantClient, IdentityResolveError, IdentityResolver, Rep
 use bobbin_runtime::{Clock, ReqwestHttp, UnixMicros};
 use bobbin_search::{ActorIndex, ActorIndexError, SearchReader};
 use bobbin_slingshot_client::{SlingshotClient, SlingshotError};
-use bobbin_space_sync::{PrivateHit, PrivateIndex, ServedScope, ServiceSigner, track_served};
+use bobbin_space_sync::{PrivateHit, PrivateReader, ServedScope, ServiceSigner, track_served};
 use bobbin_types::edges::{
     REPO_SOURCE_EDGE_KIND, SUBSCRIPTION_IGNORE_KIND, normalize_legacy_titles,
 };
@@ -237,7 +237,7 @@ pub struct AppState {
     pub stream_health: Option<Arc<StreamHealth>>,
     pub moderation: Option<Moderation>,
     pub hydrant: Option<HydrantClient>,
-    pub private: Arc<PrivateIndex>,
+    pub private: PrivateReader,
     pub signer: Option<Arc<ServiceSigner>>,
     clock: Arc<dyn Clock>,
     mirror_notices: Option<notices::MirrorNotices>,
@@ -297,7 +297,7 @@ impl AppState {
             stream_health: None,
             moderation: None,
             hydrant: None,
-            private: Arc::new(PrivateIndex::new()),
+            private: PrivateReader::default(),
             signer: None,
             clock: Arc::new(bobbin_runtime::SystemClock::new()),
             mirror_notices: None,
@@ -319,7 +319,7 @@ impl AppState {
         subject: Option<&Did<DefaultStr>>,
         viewer: Option<&Did<DefaultStr>>,
     ) -> Self {
-        if subject.is_some_and(|did| private_refuses(&self, did, viewer)) {
+        if subject.is_some_and(|did| self.private.refuses(did, viewer)) {
             self.edges = self.empty_edges.clone();
         }
         self
@@ -419,7 +419,7 @@ impl AppState {
         self
     }
 
-    pub fn with_private(mut self, private: Arc<PrivateIndex>) -> Self {
+    pub fn with_private(mut self, private: PrivateReader) -> Self {
         self.private = private;
         self
     }
@@ -899,7 +899,7 @@ where
                     let verified = auth_did(&auth);
                     let private =
                         !refuses_any_repo(&state, repo_params(&params), verified.as_ref())
-                            && mirrors_private(&state, repo_params(&params));
+                            && admits_any_repo(&state, repo_params(&params), verified.as_ref());
                     handler(state, headers, socket, params, nsid.clone(), private)
                 },
             ),
@@ -1696,7 +1696,7 @@ fn auth_did(auth: &Option<VerifiedServiceAuth<'static>>) -> Option<Did<DefaultSt
 
 fn repo_did(
     claims: &ClaimIndex,
-    private: &PrivateIndex,
+    private: &PrivateReader,
     owner: &Did<DefaultStr>,
     name: &str,
     verified: Option<&Did<DefaultStr>>,
@@ -1705,14 +1705,6 @@ fn repo_did(
     claims
         .repo_by_name(owner, &name)
         .or_else(|| private.repo_by_name(owner, &name, verified))
-}
-
-fn private_refuses(
-    state: &AppState,
-    did: &Did<DefaultStr>,
-    verified: Option<&Did<DefaultStr>>,
-) -> bool {
-    state.private.contains(did) && !state.private.permits(did, verified)
 }
 
 #[derive(Serialize)]
@@ -3212,7 +3204,7 @@ mod repo_name_tests {
     #[test]
     fn a_mixed_case_lookup_should_work_fine_w_lowercase_claims_index() {
         let claims = ClaimIndex::new();
-        let private = PrivateIndex::new();
+        let private = PrivateReader::default();
         let owner = Did::<DefaultStr>::new_owned("did:plc:nel").unwrap();
         claims.upsert_manifest(
             &AtUri::<DefaultStr>::new_owned("at://did:plc:reef/org.tangled.repo.manifest/self")
@@ -4194,12 +4186,18 @@ fn refuses_any_repo(
 ) -> bool {
     // no early stop, because a refusal must not keep permits from marking the repos after it
     repos.into_iter().fold(false, |refused, repo| {
-        private_refuses(state, &repo, verified) | refused
+        state.private.refuses(&repo, verified) | refused
     })
 }
 
-fn mirrors_private(state: &AppState, repos: impl IntoIterator<Item = Did<DefaultStr>>) -> bool {
-    repos.into_iter().any(|repo| state.private.contains(&repo))
+fn admits_any_repo(
+    state: &AppState,
+    repos: impl IntoIterator<Item = Did<DefaultStr>>,
+    verified: Option<&Did<DefaultStr>>,
+) -> bool {
+    repos
+        .into_iter()
+        .any(|repo| state.private.permits(&repo, verified))
 }
 
 // routes that let a viewer in get no-store here because permits sets the flag
@@ -4491,7 +4489,7 @@ async fn vouch_for_write(
     let pusher = pusher(state, push).await;
     let repos = written_repos(body);
     if refuses_any_repo(state, repos.clone(), pusher.as_ref())
-        || !mirrors_private(state, repos.clone())
+        || !admits_any_repo(state, repos.clone(), pusher.as_ref())
     {
         return Ok(None);
     }

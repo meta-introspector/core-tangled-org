@@ -184,7 +184,7 @@ async fn world() -> World {
         Arc::new(directory),
     )
     .with_service_did(Did::new_owned(BOBBIN).unwrap())
-    .with_private(Arc::new(private))
+    .with_private(Arc::new(private).reader())
     .with_signer(Some(Arc::new(signer(BOBBIN, 5, None))))
     .with_mirror(Some(Arc::new(mirror)))
     .with_mirror_notices(Did::new_owned(MIRROR).unwrap(), notices);

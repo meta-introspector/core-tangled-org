@@ -98,6 +98,10 @@ impl PrivateIndex {
         Self::default()
     }
 
+    pub fn reader(self: &Arc<Self>) -> PrivateReader {
+        PrivateReader(Arc::clone(self))
+    }
+
     pub fn contains(&self, repo: &Did<DefaultStr>) -> bool {
         self.spaces.read().contains_key(repo)
     }
@@ -302,6 +306,52 @@ impl PrivateIndex {
 
     pub fn space_dids(&self) -> Vec<Did<DefaultStr>> {
         self.spaces.read().keys().cloned().collect()
+    }
+}
+
+/// what a request may ask of the index. every question says who is asking
+#[derive(Clone, Default)]
+pub struct PrivateReader(Arc<PrivateIndex>);
+
+impl PrivateReader {
+    pub fn permits(&self, repo: &Did<DefaultStr>, viewer: Option<&Did<DefaultStr>>) -> bool {
+        self.0.permits(repo, viewer)
+    }
+
+    pub fn refuses(&self, repo: &Did<DefaultStr>, viewer: Option<&Did<DefaultStr>>) -> bool {
+        self.0
+            .spaces
+            .read()
+            .get(repo)
+            .is_some_and(|space| !space.permits(viewer))
+    }
+
+    pub fn resolve(
+        &self,
+        repo: &Did<DefaultStr>,
+        viewer: Option<&Did<DefaultStr>>,
+        collection: &Nsid<DefaultStr>,
+        rkey: &Rkey<DefaultStr>,
+    ) -> Option<PrivateHit> {
+        self.0.resolve(repo, viewer, collection, rkey)
+    }
+
+    pub fn repo_by_name(
+        &self,
+        owner: &Did<DefaultStr>,
+        slug: &str,
+        viewer: Option<&Did<DefaultStr>>,
+    ) -> Option<Did<DefaultStr>> {
+        self.0.repo_by_name(owner, slug, viewer)
+    }
+
+    pub fn records(
+        &self,
+        repo: &Did<DefaultStr>,
+        viewer: Option<&Did<DefaultStr>>,
+        collection: &Nsid<DefaultStr>,
+    ) -> Option<Vec<Arc<RecordBody>>> {
+        self.0.records(repo, viewer, collection)
     }
 }
 

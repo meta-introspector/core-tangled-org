@@ -591,7 +591,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     .with_avatars(avatars)
     .with_stream_health(stream_health)
     .with_moderation(moderation)
-    .with_private(private)
+    .with_private(private.reader())
     .with_signer(signer);
     let state = match mirror_notices {
         Some((mirror, notices)) => state.with_mirror_notices(mirror, notices),

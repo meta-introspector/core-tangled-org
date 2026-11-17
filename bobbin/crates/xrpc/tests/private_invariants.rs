@@ -39,7 +39,7 @@ async fn seeded_app() -> (AppState, MockServer) {
         Arc::new(bobbin_xrpc::default_directory()),
     );
     let state = state
-        .with_private(Arc::new(private_index(REPO, OWNER, PEER)))
+        .with_private(Arc::new(private_index(REPO, OWNER, PEER)).reader())
         .with_mirror(Some(Arc::new(
             MirrorProxy::new(
                 &Url::parse(&server.uri()).unwrap(),

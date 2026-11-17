@@ -340,7 +340,7 @@ pub async fn enrich(
             match descriptor.ty.as_str() {
                 TYPE_COUNT | TYPE_DISTINCT_AUTHORS | TYPE_VIEWER => {
                     let private =
-                        repo_did(&subject).is_some_and(|did| state.private.contains(&did));
+                        repo_did(&subject).is_some_and(|did| state.private.refuses(&did, None));
                     let kind = edge_kind(&descriptor.source)?;
                     let key = EdgeKey::new(kind, subject.clone());
                     let result = match (private, descriptor.ty.as_str()) {
