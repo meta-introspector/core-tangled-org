@@ -1,8 +1,7 @@
 use std::time::Duration;
 
 use axum::extract::State;
-use axum::http::header::{ORIGIN, SET_COOKIE};
-use axum::http::request::Parts;
+use axum::http::header::{AUTHORIZATION, COOKIE, ORIGIN, SET_COOKIE};
 use axum::http::{HeaderMap, HeaderValue, Method};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::post;
@@ -33,13 +32,29 @@ pub(crate) fn browser_routes() -> Routes {
 }
 
 // the token names no method, which is why it can't count on a write
-pub(crate) fn from_header(parts: &Parts, state: &AppState) -> Option<Did> {
-    if parts.method != Method::GET {
+pub(crate) fn named(method: &Method, headers: &HeaderMap, state: &AppState) -> Option<Did> {
+    if method != Method::GET || headers.contains_key(AUTHORIZATION) {
         return None;
     }
-    let token = parts.headers.get(X_TANGLED_VIEWER)?.to_str().ok()?;
+    let token = match headers.get(X_TANGLED_VIEWER) {
+        Some(header) => header.to_str().ok()?,
+        // pages on other origins send the cookie too, and img tags send no origin at all
+        None => {
+            viewer_origin(headers, state)?;
+            cookie(headers)?
+        }
+    };
     let now = state.clock.now_unix_micros().raw() / 1_000_000;
     state.signer.as_deref()?.viewer(token, now)
+}
+
+fn cookie(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get_all(COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(';'))
+        .find_map(|pair| pair.trim().strip_prefix(COOKIE_NAME)?.strip_prefix('='))
 }
 
 /// the token and when it expires

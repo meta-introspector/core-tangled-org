@@ -15,15 +15,15 @@ pub(crate) struct OptionalAuth(pub(crate) Option<Viewer>);
 
 pub(crate) enum Viewer {
     Service(VerifiedServiceAuth<'static>),
-    /// from `x-tangled-viewer`, which counts only when there's no authorization header
-    Header(Did),
+    /// from `x-tangled-viewer` or bobbin's cookie, never next to an authorization header
+    Token(Did),
 }
 
 impl Viewer {
     pub(crate) fn did(&self) -> Did<&str> {
         match self {
             Self::Service(auth) => auth.did(),
-            Self::Header(did) => did.borrow(),
+            Self::Token(did) => did.borrow(),
         }
     }
 }
@@ -41,7 +41,8 @@ impl FromRequestParts<AppState> for OptionalAuth {
         let ExtractOptionalServiceAuth(auth) =
             ExtractOptionalServiceAuth::from_request_parts(parts, state).await?;
         let Some(auth) = auth else {
-            return Ok(Self(viewer::from_header(parts, state).map(Viewer::Header)));
+            let viewer = viewer::named(&parts.method, &parts.headers, state);
+            return Ok(Self(viewer.map(Viewer::Token)));
         };
         for_route(parts, &auth)?;
         Ok(Self(Some(Viewer::Service(auth))))

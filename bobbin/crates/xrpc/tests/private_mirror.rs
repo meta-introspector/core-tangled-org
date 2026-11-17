@@ -237,11 +237,12 @@ impl World {
             .unwrap()
     }
 
-    async fn viewing(&self, method: &str, query: &str, cookie: &str) -> Response<Body> {
-        let request = Request::get(format!("/xrpc/{method}?{query}"))
-            .header(VIEWER_HEADER, cookie)
-            .body(Body::empty())
-            .unwrap();
+    async fn viewing(&self, method: &str, query: &str, headers: &[(&str, &str)]) -> Response<Body> {
+        let mut request = Request::get(format!("/xrpc/{method}?{query}"));
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let request = request.body(Body::empty()).unwrap();
         self.app.clone().oneshot(request).await.unwrap()
     }
 
@@ -662,27 +663,40 @@ async fn a_viewer_token_is_only_minted_for_this_method_and_audience() {
 }
 
 #[tokio::test]
-async fn the_owner_reads_their_private_repo_through_the_viewer_header_like_with_a_token() {
-    // twin worlds because a read drops an edge whose record it can't fetch
-    let (w, twin) = (world().await, world().await);
-    let cookie = twin.cookie(&twin.owner).await;
-    let reads = PRIVATE_READS
+async fn the_owner_reads_their_private_repo_with_a_viewer_token_like_with_a_pds_token() {
+    let reads: Vec<_> = PRIVATE_READS
         .iter()
         .map(|(route, template)| {
             let query = template.replace("{repo}", PRIVATE);
             (*route, query.replace("{name}", "Shell-Cove"))
         })
-        .chain([BRANCHES, TAGS].map(|route| (route, format!("repo={PRIVATE}"))));
-    for (route, query) in reads {
-        let token = snapshot(w.get(route, &query, Some(&w.owner)).await, PRIVATE).await;
-        let header = snapshot(twin.viewing(route, &query, &cookie).await, PRIVATE).await;
-        assert_eq!(header, token, "{route}");
-        assert!(
-            header
-                .1
-                .contains(&("cache-control".into(), "no-store".into())),
-            "{route} {header:?}"
-        );
+        .chain([BRANCHES, TAGS].map(|route| (route, format!("repo={PRIVATE}"))))
+        .collect();
+    for by_cookie in [false, true] {
+        // twin worlds because a read drops an edge whose record it can't fetch
+        let (w, twin) = (world().await, world().await);
+        let token = twin.cookie(&twin.owner).await;
+        let cookie = format!("tangled.api.viewer={token}");
+        let (viewer, origin) = match by_cookie {
+            false => ((VIEWER_HEADER, token.as_str()), None),
+            true => (("cookie", cookie.as_str()), Some(("origin", WEB))),
+        };
+        for (route, query) in &reads {
+            let bearer = format!("Bearer {}", viewer_token(&w.owner, BOBBIN, route));
+            let mut asked = vec![("authorization", bearer.as_str())];
+            let mut viewed = vec![viewer];
+            asked.extend(origin);
+            viewed.extend(origin);
+            let asked = snapshot(w.viewing(route, query, &asked).await, PRIVATE).await;
+            let viewed = snapshot(twin.viewing(route, query, &viewed).await, PRIVATE).await;
+            assert_eq!(viewed, asked, "{route} {viewer:?}");
+            assert!(
+                viewed
+                    .1
+                    .contains(&("cache-control".into(), "no-store".into())),
+                "{route} {viewed:?}"
+            );
+        }
     }
 }
 
