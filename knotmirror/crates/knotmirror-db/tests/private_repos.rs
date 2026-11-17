@@ -68,6 +68,21 @@ async fn a_dropped_repo_stays_dropped_when_its_sync_finishes() {
 }
 
 #[tokio::test]
+async fn a_sync_from_before_a_drop_does_not_count_once_the_repo_is_held_again() {
+    let Some(db) = test_db().await else { return };
+    let did = held(&db).await;
+    db.queue_private_repo(&did).await.unwrap();
+    let started = only_pending(&db).await;
+
+    db.drop_private_repo(&did).await.unwrap();
+    held(&db).await;
+    db.queue_private_repo(&did).await.unwrap();
+
+    assert!(!db.mark_private_synced(&started, "main").await.unwrap());
+    assert_eq!(only_pending(&db).await.did, did);
+}
+
+#[tokio::test]
 async fn queueing_a_repo_that_is_not_held_holds_nothing() {
     let Some(db) = test_db().await else { return };
     assert!(!db.queue_private_repo(&owner()).await.unwrap());

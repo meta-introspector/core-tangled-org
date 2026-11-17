@@ -24,9 +24,10 @@ impl Db {
         knot: &str,
         lease_expires_at: Option<DateTime<Utc>>,
     ) -> Result<(), DbError> {
+        // versions start at the clock. a repo dropped and held again can't match an older sync
         sqlx::query!(
-            "insert into private_repos (did, knot, lease_expires_at)
-             values ($1, $2, $3)
+            "insert into private_repos (did, knot, lease_expires_at, version)
+             values ($1, $2, $3, (extract(epoch from now()) * 1000000)::bigint)
              on conflict (did) do update set
                  knot = excluded.knot,
                  lease_expires_at = excluded.lease_expires_at,
