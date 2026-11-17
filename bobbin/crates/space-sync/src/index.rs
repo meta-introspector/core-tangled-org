@@ -12,7 +12,7 @@ use jacquard_common::types::tid::Tid;
 use parking_lot::RwLock;
 use url::Url;
 
-use crate::served::mark_served;
+use crate::served::admit;
 
 const MAX_RECORDS_PER_SPACE: usize = 10_000;
 const MAX_RECORDS_TOTAL: usize = 100_000;
@@ -56,10 +56,7 @@ impl PrivateSpace {
             Some((viewer, _)) => self.collaborators.contains(viewer),
             None => false,
         };
-        if permitted {
-            mark_served();
-        }
-        permitted
+        permitted && admit()
     }
 
     fn derive(&mut self, collection: &Nsid<DefaultStr>, rkey: &Rkey<DefaultStr>, value: &[u8]) {

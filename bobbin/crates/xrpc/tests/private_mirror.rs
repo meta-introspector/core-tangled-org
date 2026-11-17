@@ -539,3 +539,29 @@ async fn a_private_archive_link_is_only_made_for_one_repo() {
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     assert!(response.headers().get("location").is_none());
 }
+
+#[tokio::test]
+async fn the_owner_reads_their_private_records_through_the_streamed_routes() {
+    let w = world().await;
+    for (route, query) in [
+        (
+            "org.tangled.repo.getRepos",
+            format!("repos=at://{PRIVATE}/org.tangled.repo.manifest/self"),
+        ),
+        (
+            "org.tangled.repo.getReposByRepoDids",
+            format!("dids={PRIVATE}"),
+        ),
+        (
+            "org.tangled.track.getTickets",
+            format!("uris=at://{PRIVATE}/org.tangled.track.ticket/i1"),
+        ),
+    ] {
+        let response = w.get(route, &query, Some(&w.owner)).await;
+        assert_eq!(response.headers()["cache-control"], "no-store", "{route}");
+        let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        let items = body.as_object().unwrap().values().find_map(Value::as_array);
+        assert_eq!(items.map(Vec::len), Some(1), "{route} {body}");
+    }
+}

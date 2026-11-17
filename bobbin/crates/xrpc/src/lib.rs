@@ -37,7 +37,7 @@ use bobbin_resolver::{HydrantClient, IdentityResolveError, IdentityResolver, Rep
 use bobbin_runtime::{Clock, ReqwestHttp, UnixMicros};
 use bobbin_search::{ActorIndex, ActorIndexError, SearchReader};
 use bobbin_slingshot_client::{SlingshotClient, SlingshotError};
-use bobbin_space_sync::{PrivateHit, PrivateIndex, ServiceSigner, track_served};
+use bobbin_space_sync::{PrivateHit, PrivateIndex, ServedScope, ServiceSigner, track_served};
 use bobbin_types::edges::{
     REPO_SOURCE_EDGE_KIND, SUBSCRIPTION_IGNORE_KIND, normalize_legacy_titles,
 };
@@ -1989,8 +1989,11 @@ fn hydrate_stream<T, Fut, V>(
 where
     Fut: Future<Output = Result<Option<V>, XrpcError>>,
 {
+    // the items are polled after the handler returns, in the scope it ran in
+    let scope = ServedScope::current();
     stream::iter(items)
         .map(produce)
+        .map(move |item| scope.clone().carry(item))
         .buffered(FETCH_CONCURRENCY)
         .try_filter_map(|view| async move { Ok(view) })
 }
@@ -2006,7 +2009,7 @@ where
     K: Send + 'static,
     V: serde::de::DeserializeOwned + Serialize + NormalizeRepoRefs + Send + 'static,
 {
-    // the permit has to be here because no-store is decided before the records resolve
+    // the records resolve after no-store is decided, and only an answer marked here lets them in
     if let Some(viewer) = &verified {
         for did in items
             .iter()

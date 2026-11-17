@@ -6,7 +6,9 @@ use bobbin_edge_index::ClaimIndex;
 use bobbin_knot_proxy::{KnotHttpConfig, KnotProxy, KnotProxyConfig, MirrorProxy, Scheme};
 use bobbin_resolver::HydrantClient;
 use bobbin_runtime::{Clock, OsEntropy, ReqwestHttp, RuntimeHasher, SleepFuture, SystemClock};
-use bobbin_space_sync::{PrivateHit, PrivateIndex, ServiceSigner, SpaceNotice, SyncWorker};
+use bobbin_space_sync::{
+    PrivateHit, PrivateIndex, ServiceSigner, SpaceNotice, SyncWorker, track_served,
+};
 use bobbin_testkit::{at, did, nsid, rkey};
 use chrono::Utc;
 use k256::ecdsa::SigningKey;
@@ -255,6 +257,11 @@ fn live_space() -> Value {
     json!({"spaces": [{"uri": REPO, "expiresAt": future(86_400)}]})
 }
 
+// the index only lets a viewer in inside a request's served scope
+async fn viewed<R>(read: impl FnOnce() -> R) -> R {
+    track_served(async { read() }).await.0
+}
+
 fn future(secs: u64) -> String {
     (Utc::now() + Duration::from_secs(secs)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
@@ -267,34 +274,40 @@ async fn bootstrap_space_w_applied_ops() {
 
     fixture.worker.round().await;
     assert!(fixture.index.contains(&repo));
-    assert!(fixture.index.permits(&repo, Some(&did(OWNER))));
-    assert!(fixture.index.permits(&repo, Some(&did(PEER))));
-    assert!(!fixture.index.permits(&repo, Some(&did("did:plc:crab"))));
+    assert!(viewed(|| fixture.index.permits(&repo, Some(&did(OWNER)))).await);
+    assert!(viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await);
+    assert!(!viewed(|| fixture.index.permits(&repo, Some(&did("did:plc:crab")))).await);
     assert!(matches!(
-        fixture
+        viewed(|| fixture
             .index
-            .resolve(&repo, Some(&did(OWNER)), &nsid(MANIFEST), &rkey("self")),
+            .resolve(&repo, Some(&did(OWNER)), &nsid(MANIFEST), &rkey("self")))
+        .await,
         Some(PrivateHit::Serve(_))
     ));
     assert!(matches!(
-        fixture.index.resolve(
+        viewed(|| fixture.index.resolve(
             &repo,
             Some(&did("did:plc:crab")),
             &nsid(MANIFEST),
             &rkey("self")
-        ),
+        ))
+        .await,
         Some(PrivateHit::Deny)
     ));
     assert_eq!(
-        fixture
+        viewed(|| fixture
             .index
-            .repo_by_name(&did(OWNER), "shell-cove", Some(&did(PEER))),
+            .repo_by_name(&did(OWNER), "shell-cove", Some(&did(PEER))))
+        .await,
         Some(repo.clone())
     );
     assert_eq!(
-        fixture
-            .index
-            .repo_by_name(&did(OWNER), "shell-cove", Some(&did("did:plc:crab"))),
+        viewed(|| fixture.index.repo_by_name(
+            &did(OWNER),
+            "shell-cove",
+            Some(&did("did:plc:crab"))
+        ))
+        .await,
         None
     );
 
@@ -307,10 +320,13 @@ async fn bootstrap_space_w_applied_ops() {
     ticket(&fixture.server, REV).await;
     ticket(&fixture.server, LATE_RKEY).await;
     fixture.worker.round().await;
-    let tickets = fixture
-        .index
-        .records(&repo, Some(&did(OWNER)), &nsid(TICKET))
-        .unwrap();
+    let tickets = viewed(|| {
+        fixture
+            .index
+            .records(&repo, Some(&did(OWNER)), &nsid(TICKET))
+    })
+    .await
+    .unwrap();
     assert_eq!(tickets.len(), 2);
     assert_eq!(
         tickets[0].uri.rkey().map(|r| r.as_ref().to_owned()),
@@ -335,11 +351,12 @@ async fn bootstrap_space_w_applied_ops() {
     .await;
     fixture.worker.round().await;
     assert_eq!(
-        fixture
+        viewed(|| fixture
             .index
-            .records(&repo, Some(&did(OWNER)), &nsid(TICKET))
-            .unwrap()
-            .len(),
+            .records(&repo, Some(&did(OWNER)), &nsid(TICKET)))
+        .await
+        .unwrap()
+        .len(),
         2
     );
     assert_eq!(fixture.index.watermark(&repo).unwrap().as_ref(), REV);
@@ -351,8 +368,8 @@ async fn bootstrap_space_w_applied_ops() {
     )
     .await;
     fixture.worker.round().await;
-    assert!(!fixture.index.permits(&repo, Some(&did(PEER))));
-    assert!(fixture.index.permits(&repo, Some(&did(OWNER))));
+    assert!(!viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await);
+    assert!(viewed(|| fixture.index.permits(&repo, Some(&did(OWNER)))).await);
 
     over(
         &fixture.server,
@@ -463,7 +480,7 @@ async fn since_being_too_old_should_not_rebuild_w_records_that_were_deleted_duri
     seed(&fixture.server).await;
     fixture.worker.round().await;
     let repo = did(REPO);
-    assert!(fixture.index.permits(&repo, Some(&did(PEER))));
+    assert!(viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await);
 
     listing(&fixture.server, COLLABORATOR, json!({"records": []}), 2).await;
     over(
@@ -479,10 +496,10 @@ async fn since_being_too_old_should_not_rebuild_w_records_that_were_deleted_duri
 
     assert!(fixture.index.contains(&repo));
     assert!(
-        !fixture.index.permits(&repo, Some(&did(PEER))),
+        !viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await,
         "this collaborator that was removed while we were behind is now gone after rebuild"
     );
-    assert!(fixture.index.permits(&repo, Some(&did(OWNER))));
+    assert!(viewed(|| fixture.index.permits(&repo, Some(&did(OWNER)))).await);
     assert!(fixture.index.watermark(&repo).is_some());
 }
 
@@ -516,7 +533,7 @@ async fn a_rebuild_that_failed_is_tried_again_instead_of_pulling_without_a_water
         .handle(SpaceNotice::Changed(vec![repo.clone()]))
         .await;
     assert!(fixture.index.watermark(&repo).is_some());
-    assert!(fixture.index.permits(&repo, Some(&did(OWNER))));
+    assert!(viewed(|| fixture.index.permits(&repo, Some(&did(OWNER)))).await);
 }
 
 #[tokio::test]
