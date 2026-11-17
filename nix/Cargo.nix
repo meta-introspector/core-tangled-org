@@ -683,10 +683,30 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
+    "leak-testkit" = rec {
+      packageId = "leak-testkit";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "leak-testkit";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
     "lexicons" = rec {
       packageId = "lexicons";
       build = internal.buildRustCrateWithFeatures {
         packageId = "lexicons";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
+    "service-jwt" = rec {
+      packageId = "service-jwt";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "service-jwt";
       };
 
       # Debug support which might change between releases.
@@ -4326,10 +4346,6 @@ rec {
         libName = "bobbin_space_sync";
         dependencies = [
           {
-            name = "base64";
-            packageId = "base64 0.22.1";
-          }
-          {
             name = "bobbin-edge-index";
             packageId = "bobbin-edge-index";
           }
@@ -4394,6 +4410,10 @@ rec {
             features = [ "raw_value" ];
           }
           {
+            name = "service-jwt";
+            packageId = "service-jwt";
+          }
+          {
             name = "thiserror";
             packageId = "thiserror 2.0.18";
           }
@@ -4418,6 +4438,10 @@ rec {
           }
         ];
         devDependencies = [
+          {
+            name = "base64";
+            packageId = "base64 0.22.1";
+          }
           {
             name = "bobbin-testkit";
             packageId = "bobbin-testkit";
@@ -4629,6 +4653,14 @@ rec {
             features = [ "raw_value" ];
           }
           {
+            name = "service-jwt";
+            packageId = "service-jwt";
+          }
+          {
+            name = "tangled-axum";
+            packageId = "tangled-axum";
+          }
+          {
             name = "thiserror";
             packageId = "thiserror 2.0.18";
           }
@@ -4695,6 +4727,10 @@ rec {
             name = "k256";
             packageId = "k256";
             features = [ "ecdsa" ];
+          }
+          {
+            name = "leak-testkit";
+            packageId = "leak-testkit";
           }
           {
             name = "tokio";
@@ -13681,7 +13717,7 @@ rec {
           "reqwest" = [ "dep:reqwest" ];
           "serde" = [ "dep:serde" "bstr/serde" ];
         };
-        resolvedDefaultFeatures = [ "async-client" "async-trait" "base64" "blocking-client" "default" "futures-io" "futures-lite" "gix-credentials" "http-client" "http-client-reqwest" "http-client-reqwest-rust-tls" "pin-project-lite" "reqwest" ];
+        resolvedDefaultFeatures = [ "async-client" "async-trait" "base64" "blocking-client" "default" "futures-io" "futures-lite" "gix-credentials" "http-client" "http-client-insecure-credentials" "http-client-reqwest" "http-client-reqwest-rust-tls" "pin-project-lite" "reqwest" ];
       };
       "gix-traverse" = rec {
         crateName = "gix-traverse";
@@ -18485,8 +18521,24 @@ rec {
         libName = "knot_acl";
         dependencies = [
           {
+            name = "knot-atproto";
+            packageId = "knot-atproto";
+          }
+          {
+            name = "knot-git";
+            packageId = "knot-git";
+          }
+          {
             name = "knot-index";
             packageId = "knot-index";
+          }
+          {
+            name = "knot-lfs";
+            packageId = "knot-lfs";
+          }
+          {
+            name = "knot-messages";
+            packageId = "knot-messages";
           }
           {
             name = "knot-types";
@@ -18501,10 +18553,6 @@ rec {
           {
             name = "knot-cobs";
             packageId = "knot-cobs";
-          }
-          {
-            name = "knot-git";
-            packageId = "knot-git";
           }
           {
             name = "knot-index";
@@ -18592,6 +18640,10 @@ rec {
             name = "serde_json";
             packageId = "serde_json";
             features = [ "raw_value" ];
+          }
+          {
+            name = "service-jwt";
+            packageId = "service-jwt";
           }
           {
             name = "sha2";
@@ -18890,6 +18942,16 @@ rec {
           {
             name = "knot-types";
             packageId = "knot-types";
+          }
+          {
+            name = "serde";
+            packageId = "serde";
+            features = [ "derive" ];
+          }
+          {
+            name = "serde_json";
+            packageId = "serde_json";
+            features = [ "raw_value" ];
           }
           {
             name = "tempfile";
@@ -19221,6 +19283,10 @@ rec {
             packageId = "knot-git";
           }
           {
+            name = "knot-record";
+            packageId = "knot-record";
+          }
+          {
             name = "knot-resource";
             packageId = "knot-resource";
           }
@@ -19252,10 +19318,6 @@ rec {
           }
         ];
         devDependencies = [
-          {
-            name = "knot-record";
-            packageId = "knot-record";
-          }
           {
             name = "knot-runtime";
             packageId = "knot-runtime";
@@ -19813,6 +19875,10 @@ rec {
             features = [ "blocking-io" ];
           }
           {
+            name = "knot-acl";
+            packageId = "knot-acl";
+          }
+          {
             name = "knot-cache";
             packageId = "knot-cache";
           }
@@ -20091,6 +20157,10 @@ rec {
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-receive; };
         libName = "knot_receive";
         dependencies = [
+          {
+            name = "knot-acl";
+            packageId = "knot-acl";
+          }
           {
             name = "knot-atproto";
             packageId = "knot-atproto";
@@ -20467,6 +20537,10 @@ rec {
             features = [ "derive" "env" ];
           }
           {
+            name = "knot-acl";
+            packageId = "knot-acl";
+          }
+          {
             name = "knot-atproto";
             packageId = "knot-atproto";
           }
@@ -20656,12 +20730,20 @@ rec {
             packageId = "bytes";
           }
           {
+            name = "cid";
+            packageId = "cid";
+          }
+          {
             name = "futures";
             packageId = "futures";
           }
           {
             name = "http";
             packageId = "http";
+          }
+          {
+            name = "knot-acl";
+            packageId = "knot-acl";
           }
           {
             name = "knot-atproto";
@@ -20706,6 +20788,10 @@ rec {
           {
             name = "knot-pack";
             packageId = "knot-pack";
+          }
+          {
+            name = "knot-record";
+            packageId = "knot-record";
           }
           {
             name = "knot-resource";
@@ -20777,10 +20863,6 @@ rec {
           {
             name = "knot-fixtures";
             packageId = "knot-fixtures";
-          }
-          {
-            name = "knot-record";
-            packageId = "knot-record";
           }
           {
             name = "knot-ssh";
@@ -21242,6 +21324,10 @@ rec {
             features = [ "raw_value" ];
           }
           {
+            name = "service-jwt";
+            packageId = "service-jwt";
+          }
+          {
             name = "sha2";
             packageId = "sha2 0.11.0";
           }
@@ -21312,12 +21398,21 @@ rec {
             packageId = "knot-fixtures";
           }
           {
+            name = "knot-index";
+            packageId = "knot-index";
+            features = [ "test-support" ];
+          }
+          {
             name = "parking_lot";
             packageId = "parking_lot";
           }
           {
             name = "proptest";
             packageId = "proptest";
+          }
+          {
+            name = "service-jwt";
+            packageId = "service-jwt";
           }
           {
             name = "sha2";
@@ -21477,6 +21572,11 @@ rec {
             features = [ "aws_lc_rs" "prefer-post-quantum" ];
           }
           {
+            name = "serde_json";
+            packageId = "serde_json";
+            features = [ "raw_value" ];
+          }
+          {
             name = "socket2";
             packageId = "socket2";
           }
@@ -21509,6 +21609,12 @@ rec {
             features = [ "serde" ];
           }
         ];
+        devDependencies = [
+          {
+            name = "tempfile";
+            packageId = "tempfile";
+          }
+        ];
 
       };
       "knotmirror-db" = rec {
@@ -21538,23 +21644,38 @@ rec {
             packageId = "thiserror 2.0.18";
           }
           {
+            name = "tokio";
+            packageId = "tokio";
+            optional = true;
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "time" ];
+          }
+          {
             name = "tracing";
             packageId = "tracing";
           }
+          {
+            name = "url";
+            packageId = "url";
+            optional = true;
+            features = [ "serde" ];
+          }
         ];
         devDependencies = [
+          {
+            name = "knotmirror-db";
+            packageId = "knotmirror-db";
+            features = [ "test-support" ];
+          }
           {
             name = "tokio";
             packageId = "tokio";
             features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "macros" "rt-multi-thread" ];
           }
-          {
-            name = "url";
-            packageId = "url";
-            features = [ "serde" ];
-          }
         ];
-
+        features = {
+          "test-support" = [ "dep:tokio" "dep:url" ];
+        };
+        resolvedDefaultFeatures = [ "test-support" ];
       };
       "knotmirror-git" = rec {
         crateName = "knotmirror-git";
@@ -21563,6 +21684,11 @@ rec {
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knotmirror/crates/knotmirror-git; };
         libName = "knotmirror_git";
         dependencies = [
+          {
+            name = "chrono";
+            packageId = "chrono";
+            features = [ "serde" ];
+          }
           {
             name = "gix";
             packageId = "gix";
@@ -21794,6 +21920,15 @@ rec {
             packageId = "bobbin-runtime";
           }
           {
+            name = "chrono";
+            packageId = "chrono";
+            features = [ "serde" ];
+          }
+          {
+            name = "futures";
+            packageId = "futures";
+          }
+          {
             name = "gix";
             packageId = "gix";
             features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
@@ -21873,6 +22008,20 @@ rec {
             packageId = "scc";
           }
           {
+            name = "serde";
+            packageId = "serde";
+            features = [ "derive" ];
+          }
+          {
+            name = "serde_json";
+            packageId = "serde_json";
+            features = [ "raw_value" ];
+          }
+          {
+            name = "tempfile";
+            packageId = "tempfile";
+          }
+          {
             name = "thiserror";
             packageId = "thiserror 2.0.18";
           }
@@ -21898,14 +22047,34 @@ rec {
         ];
         devDependencies = [
           {
+            name = "axum";
+            packageId = "axum";
+            features = [ "macros" ];
+          }
+          {
+            name = "base64";
+            packageId = "base64 0.22.1";
+          }
+          {
+            name = "bs58";
+            packageId = "bs58";
+          }
+          {
+            name = "gix-transport";
+            packageId = "gix-transport";
+            usesDefaultFeatures = false;
+            features = [ "http-client-insecure-credentials" ];
+          }
+          {
+            name = "knotmirror-db";
+            packageId = "knotmirror-db";
+            features = [ "test-support" ];
+          }
+          {
             name = "sqlx";
             packageId = "sqlx";
             usesDefaultFeatures = false;
             features = [ "runtime-tokio" "tls-rustls-aws-lc-rs" "postgres" "chrono" "macros" "migrate" ];
-          }
-          {
-            name = "tempfile";
-            packageId = "tempfile";
           }
         ];
 
@@ -21926,13 +22095,31 @@ rec {
             packageId = "bobbin-runtime";
           }
           {
+            name = "bs58";
+            packageId = "bs58";
+          }
+          {
             name = "jacquard-common";
             packageId = "jacquard-common";
+          }
+          {
+            name = "k256";
+            packageId = "k256";
+            features = [ "ecdsa" ];
           }
           {
             name = "serde";
             packageId = "serde";
             features = [ "derive" ];
+          }
+          {
+            name = "serde_json";
+            packageId = "serde_json";
+            features = [ "raw_value" ];
+          }
+          {
+            name = "service-jwt";
+            packageId = "service-jwt";
           }
           {
             name = "url";
@@ -21971,10 +22158,6 @@ rec {
             packageId = "bobbin-runtime";
           }
           {
-            name = "bs58";
-            packageId = "bs58";
-          }
-          {
             name = "chrono";
             packageId = "chrono";
             features = [ "serde" ];
@@ -21986,6 +22169,10 @@ rec {
           {
             name = "fixedbitset";
             packageId = "fixedbitset";
+          }
+          {
+            name = "futures";
+            packageId = "futures";
           }
           {
             name = "futures-lite";
@@ -22032,11 +22219,6 @@ rec {
             name = "jacquard-identity";
             packageId = "jacquard-identity";
             features = [ "cache" ];
-          }
-          {
-            name = "k256";
-            packageId = "k256";
-            features = [ "ecdsa" ];
           }
           {
             name = "knot-cob";
@@ -22112,6 +22294,10 @@ rec {
             features = [ "raw_value" ];
           }
           {
+            name = "service-jwt";
+            packageId = "service-jwt";
+          }
+          {
             name = "sha2";
             packageId = "sha2 0.11.0";
           }
@@ -22145,6 +22331,15 @@ rec {
         ];
         devDependencies = [
           {
+            name = "bs58";
+            packageId = "bs58";
+          }
+          {
+            name = "k256";
+            packageId = "k256";
+            features = [ "ecdsa" ];
+          }
+          {
             name = "knot-record";
             packageId = "knot-record";
           }
@@ -22153,8 +22348,21 @@ rec {
             packageId = "knot-runtime";
           }
           {
+            name = "knotmirror-db";
+            packageId = "knotmirror-db";
+            features = [ "test-support" ];
+          }
+          {
+            name = "leak-testkit";
+            packageId = "leak-testkit";
+          }
+          {
             name = "serde_ipld_dagcbor";
             packageId = "serde_ipld_dagcbor";
+          }
+          {
+            name = "service-jwt";
+            packageId = "service-jwt";
           }
           {
             name = "sqlx";
@@ -22247,6 +22455,39 @@ rec {
           "spin_no_std" = [ "spin" ];
         };
         resolvedDefaultFeatures = [ "spin" "spin_no_std" ];
+      };
+      "leak-testkit" = rec {
+        crateName = "leak-testkit";
+        version = "0.0.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../crates/leak-testkit; };
+        libName = "leak_testkit";
+        dependencies = [
+          {
+            name = "reqwest";
+            packageId = "reqwest 0.13.5";
+            usesDefaultFeatures = false;
+            features = [ "rustls" "http2" "json" "gzip" "stream" ];
+          }
+          {
+            name = "serde_json";
+            packageId = "serde_json";
+            features = [ "raw_value" ];
+          }
+        ];
+        devDependencies = [
+          {
+            name = "axum";
+            packageId = "axum";
+            features = [ "macros" ];
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
+          }
+        ];
+
       };
       "left-right" = rec {
         crateName = "left-right";
@@ -31451,6 +31692,85 @@ rec {
         };
         resolvedDefaultFeatures = [ "alloc" ];
       };
+      "service-jwt" = rec {
+        crateName = "service-jwt";
+        version = "0.0.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../crates/service-jwt; };
+        libName = "service_jwt";
+        dependencies = [
+          {
+            name = "axum";
+            packageId = "axum";
+            optional = true;
+            features = [ "macros" ];
+          }
+          {
+            name = "base64";
+            packageId = "base64 0.22.1";
+          }
+          {
+            name = "bs58";
+            packageId = "bs58";
+          }
+          {
+            name = "http";
+            packageId = "http";
+          }
+          {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
+          }
+          {
+            name = "k256";
+            packageId = "k256";
+            features = [ "ecdsa" ];
+          }
+          {
+            name = "p256";
+            packageId = "p256 0.13.2";
+            features = [ "ecdsa" ];
+          }
+          {
+            name = "serde";
+            packageId = "serde";
+            features = [ "derive" ];
+          }
+          {
+            name = "serde_json";
+            packageId = "serde_json";
+            features = [ "raw_value" ];
+          }
+          {
+            name = "sha2";
+            packageId = "sha2 0.11.0";
+          }
+          {
+            name = "thiserror";
+            packageId = "thiserror 2.0.18";
+          }
+          {
+            name = "url";
+            packageId = "url";
+            features = [ "serde" ];
+          }
+        ];
+        devDependencies = [
+          {
+            name = "proptest";
+            packageId = "proptest";
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
+          }
+        ];
+        features = {
+          "axum" = [ "dep:axum" ];
+        };
+        resolvedDefaultFeatures = [ "axum" ];
+      };
       "sha1 0.10.6" = rec {
         crateName = "sha1";
         version = "0.10.6";
@@ -33877,8 +34197,35 @@ rec {
             packageId = "jacquard-identity";
             features = [ "cache" ];
           }
+          {
+            name = "serde_json";
+            packageId = "serde_json";
+            features = [ "raw_value" ];
+          }
+          {
+            name = "service-jwt";
+            packageId = "service-jwt";
+          }
+          {
+            name = "thiserror";
+            packageId = "thiserror 2.0.18";
+          }
+          {
+            name = "tracing";
+            packageId = "tracing";
+          }
         ];
         devDependencies = [
+          {
+            name = "chrono";
+            packageId = "chrono";
+            features = [ "serde" ];
+          }
+          {
+            name = "k256";
+            packageId = "k256";
+            features = [ "ecdsa" ];
+          }
           {
             name = "tokio";
             packageId = "tokio";
@@ -36525,6 +36872,10 @@ rec {
             name = "serde_json";
             packageId = "serde_json";
             features = [ "raw_value" ];
+          }
+          {
+            name = "service-jwt";
+            packageId = "service-jwt";
           }
           {
             name = "tangled-axum";
