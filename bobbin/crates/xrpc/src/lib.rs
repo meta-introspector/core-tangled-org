@@ -4284,29 +4284,25 @@ async fn redirect_to_mirror(
             .find(|(k, _)| k == name)
             .map(|(_, v)| v.as_str())
     };
+    location.query_pairs_mut().extend_pairs(
+        params
+            .iter()
+            .filter(|(k, _)| !private || k != ARCHIVE_TOKEN_PARAM),
+    );
     let cache = if private {
         // the token pins the repo and ref because the mirror only sees this url, not the caller
         let (Some(repo), Some(rev)) = (param("repo"), param("ref")) else {
             return Err(XrpcError::InvalidParams("repo and ref are required".into()));
         };
         let token = mirror_token(&state, &nsid, &[("repo", repo), ("ref", rev)])?;
-        location.query_pairs_mut().extend_pairs(
-            params
-                .iter()
-                .filter(|(k, _)| k != ARCHIVE_TOKEN_PARAM)
-                .map(|(k, v)| (k.as_str(), v.as_str())),
-        );
         location
             .query_pairs_mut()
             .append_pair(ARCHIVE_TOKEN_PARAM, &token);
         "no-store"
+    } else if params.iter().any(|(k, v)| k == "ref" && is_object_id(v)) {
+        PINNED_REDIRECT_CACHE
     } else {
-        location.query_pairs_mut().extend_pairs(&params);
-        let pinned = params.iter().any(|(k, v)| k == "ref" && is_object_id(v));
-        match pinned {
-            true => PINNED_REDIRECT_CACHE,
-            false => "no-cache",
-        }
+        "no-cache"
     };
     Ok((
         StatusCode::FOUND,
