@@ -1,7 +1,11 @@
 import { page } from "$app/state";
+import { untrack } from "svelte";
 import { SvelteSet } from "svelte/reactivity";
 import { isDid, type Did } from "@atcute/lexicons/syntax";
-import { getAuth } from "#lib/auth.svelte.ts";
+import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
+import { getAuth, type AuthAccount, type CurrentUser } from "#lib/auth.svelte.ts";
+import { authorizeMigratorAs } from "#lib/api/migratorGrant.ts";
+import { createMigrationOwners } from "#lib/components/import/migrationOwners.svelte.ts";
 import { hostForServiceDid, serviceDidForHost } from "#lib/auth/agent.ts";
 import { validateRepoName } from "#lib/api/repoCreate.ts";
 import { githubErrorMessage, type GitHubAccount, type GitHubRepo } from "#lib/github.ts";
@@ -55,6 +59,7 @@ interface GitHubImporterOptions {
 	knots: () => readonly string[] | Promise<readonly string[]>;
 	migratorUrl: () => string;
 	fetcher?: () => Fetch | undefined;
+	delegationDid?: () => string | undefined;
 }
 
 type MigrationJob = MigrationTask["jobs"][number];
@@ -67,6 +72,7 @@ const POLL_MAX_MS = 60_000;
 
 const STASH_KEY = "tangled.import.github";
 const GRANT_KEY = "tangled.import.github.grant_confirmed";
+const OWNER_KEY = "tangled.import.github.owner";
 const TRANSPORT_PARAMS = ["return_to", "oauth_error", "migrator"] as const;
 
 const messageOf = (cause: unknown): string =>
@@ -145,14 +151,19 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 	const expanded = new SvelteSet<number>();
 	let errorMessage = $state("");
 	let fetchedKnots = $state<readonly string[]>([]);
-	let grantConfirmed = $state(false);
+	const grantedDids = new SvelteSet<Did>();
 	let loadedTasks = $state<MigrationTask[]>([]);
 	let grantAsked = $state(false);
-	let grantedNow = $state(false);
+	let grantedNowDid = $state<Did | null>(null);
 	let running = $state(false);
 	let sessionTaskCreated = $state(false);
+	let authorizing = $state(false);
+	let orgGrantError = $state<{ did: Did; message: string } | null>(null);
+	const ownership = createMigrationOwners(() => options.delegationDid?.());
 
 	let accountDid: string | undefined;
+	let taskOwnerDid: Did | undefined;
+	let taskListed = false;
 	let consumedTransport = false;
 	let destroyed = false;
 	let generation = 0;
@@ -161,10 +172,11 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 	let stash: Stash | undefined;
 	let statusTimer: ReturnType<typeof setTimeout> | undefined;
 
-	const grantLatch = createRememberedGrant(
-		typeof sessionStorage === "undefined" ? null : sessionStorage,
-		GRANT_KEY
-	);
+	const grantLatch = (did: Did) =>
+		createRememberedGrant(
+			typeof sessionStorage === "undefined" ? null : sessionStorage,
+			`${GRANT_KEY}:${did}`
+		);
 	const runGuard = createRunGuard();
 
 	const loadKnots = async (): Promise<readonly string[]> => {
@@ -192,6 +204,23 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 			if (!drafts[Number(id)].knot) updateDraft(Number(id), { knot: defaultKnot });
 		}
 	});
+
+	const owners = $derived(ownership.owners);
+	const target = $derived(ownership.target);
+	const grantConfirmed = $derived(
+		!!target && (grantedDids.has(target.did) || grantLatch(target.did).restore())
+	);
+	const grantedNow = $derived(!!target && grantedNowDid === target.did);
+	const targetIsOrg = $derived(ownership.targetIsOrg);
+	const listsTasks = $derived(
+		!!target &&
+			(!targetIsOrg ||
+				ownership.organizations.some(
+					(org) => org.did === target.did && org.role === "owner"
+				))
+	);
+	const targetMoved = (did: Did): boolean => target?.did !== did;
+	const agentForTarget = ownership.agentFor;
 
 	const repos = $derived(account?.repos ?? []);
 	const selected = $derived(repos.filter((repo) => drafts[repo.id]?.selected));
@@ -396,12 +425,13 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 			updateDraft(repo.id, { migration: { status: "error", error: message } });
 	};
 
-	const loadTasks = async (ownerDid: string, version: number) => {
+	const loadTasks = async (ownerDid: Did, version: number) => {
+		const moved = () => stale(version) || targetMoved(ownerDid);
 		try {
-			const agent = await auth.agentFor(ownerDid as Did, { relogin: false });
-			if (stale(version)) return;
+			const agent = await agentForTarget(ownerDid, { relogin: false });
+			if (moved()) return;
 			const tasks = await listMigrationTasks(agent, options.migratorUrl(), { limit: 20 });
-			if (stale(version)) return;
+			if (moved()) return;
 			loadedTasks = tasks;
 			syncTasksToDrafts(tasks);
 			if (tasks.some((task) => task.jobs.some((job) => migrationRunning(job.status)))) {
@@ -443,18 +473,37 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 			loadedTasks = [];
 			running = false;
 			expanded.clear();
-			grantConfirmed = false;
+			grantedDids.clear();
 			sessionTaskCreated = false;
 			grantAsked = false;
-			grantedNow = false;
+			grantedNowDid = null;
 		}
-		if (did) {
-			void loadAccount(did, version);
-			void loadTasks(did, version);
-		}
+		if (did) void loadAccount(did, version);
+	});
+
+	$effect(() => {
+		const did = target?.did;
+		const listed = listsTasks;
+		if (did === taskOwnerDid && listed === taskListed) return;
+		const switched = taskOwnerDid !== undefined && did !== taskOwnerDid;
+		taskOwnerDid = did;
+		taskListed = listed;
+		untrack(() => {
+			if (switched) {
+				loadedTasks = [];
+				sessionTaskCreated = false;
+				grantAsked = false;
+				for (const id of Object.keys(drafts))
+					updateDraft(Number(id), { migration: { status: "idle" } });
+			}
+			if (did && listed) void loadTasks(did, generation);
+		});
 	});
 
 	const readStashedPicks = () => {
+		const owner = sessionStorage.getItem(OWNER_KEY);
+		sessionStorage.removeItem(OWNER_KEY);
+		if (owner && isDid(owner)) ownership.select(owner);
 		const raw = sessionStorage.getItem(STASH_KEY);
 		if (!raw) return;
 		sessionStorage.removeItem(STASH_KEY);
@@ -463,18 +512,18 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 		} catch {}
 	};
 
+	const confirmGrant = (did: Did) => {
+		grantedDids.add(did);
+		grantedNowDid = did;
+		grantAsked = false;
+		grantLatch(did).confirm();
+	};
+
 	const settleGrantLatch = (oauthError: string | null) => {
-		if (page.url.searchParams.get("migrator") === "granted" && !oauthError) {
-			grantConfirmed = true;
-			grantedNow = true;
-			grantLatch.confirm();
-			return;
-		}
-		if (oauthError) {
-			grantLatch.clear();
-			return;
-		}
-		if (grantLatch.restore()) grantConfirmed = true;
+		const did = ownership.selected ?? auth.currentUser?.did;
+		if (!did) return;
+		if (oauthError) grantLatch(did).clear();
+		else if (page.url.searchParams.get("migrator") === "granted") confirmGrant(did);
 	};
 
 	const stripTransportParams = (params: Pick<URLSearchParams, "has">) => {
@@ -510,7 +559,8 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 			const response = await fetchFn("/_internal/github", { method: "DELETE" });
 			if (!response.ok) throw new Error("Unable to disconnect GitHub. Try again.");
 			invalidateGitHubAccount(options.fetcher?.());
-			grantLatch.clear();
+			for (const owner of owners) grantLatch(owner.did).clear();
+			grantedDids.clear();
 			generation++;
 			account = null;
 			errorMessage = "";
@@ -530,6 +580,7 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 			};
 		});
 		sessionStorage.setItem(STASH_KEY, JSON.stringify(payload));
+		if (target) sessionStorage.setItem(OWNER_KEY, target.did);
 	};
 
 	const redirectToGrant = (startUrl: string | null, picked: GitHubRepo[]) => {
@@ -556,11 +607,43 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 		grantAsked = true;
 	};
 
+	const authorizeOrg = async (controllerDid: Did, orgDid: Did) => {
+		const version = generation;
+		authorizing = true;
+		orgGrantError = null;
+		try {
+			const controller = await auth.agentFor(controllerDid);
+			await authorizeMigratorAs(controller, orgDid, options.fetcher?.());
+			if (!stale(version)) confirmGrant(orgDid);
+		} catch (cause) {
+			if (!stale(version)) orgGrantError = { did: orgDid, message: messageOf(cause) };
+		} finally {
+			authorizing = false;
+		}
+	};
+
+	const orgGrantFailure = $derived(
+		targetIsOrg && orgGrantError?.did === target?.did ? orgGrantError.message : null
+	);
+
+	$effect(() => {
+		if (!targetIsOrg || !target || !user) return;
+		if (authorizing || running || orgGrantFailure !== null) return;
+		if (grantConfirmed && !grantNeeded) return;
+		const controllerDid = user.did;
+		const orgDid = target.did;
+		untrack(() => void authorizeOrg(controllerDid, orgDid));
+	});
+
 	const authorize = () => {
-		if (running) return;
-		const did = auth.currentUser?.did;
-		if (!did) {
+		if (running || authorizing) return;
+		const did = target?.did;
+		if (!did || !user) {
 			errorMessage = "Sign in to Tangled to authorize the migrator.";
+			return;
+		}
+		if (targetIsOrg) {
+			void authorizeOrg(user.did, did);
 			return;
 		}
 		redirectToGrant(startUrlFrom(options.migratorUrl(), did), migratable);
@@ -570,7 +653,7 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 		for (const repo of picked) updateDraft(repo.id, { migration: { status: "submitting" } });
 	};
 
-	const migrationInputs = (picked: GitHubRepo[], owner: NonNullable<typeof user>) =>
+	const migrationInputs = (picked: GitHubRepo[], owner: AuthAccount) =>
 		picked.map((repo) => ({
 			ownerDid: owner.did,
 			ownerHandle: owner.handle,
@@ -582,8 +665,9 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 
 	// the migrator takes at most MAX_JOBS_PER_TASK repos per task, so picks go out in batches
 	const submitBatch = async (
-		agent: Awaited<ReturnType<typeof auth.agentFor>>,
-		owner: NonNullable<typeof user>,
+		agent: OAuthUserAgent,
+		owner: CurrentUser,
+		into: AuthAccount,
 		version: number,
 		publicOrigin: string,
 		picked: GitHubRepo[],
@@ -600,6 +684,8 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 				{ fetch: options.fetcher?.(), bobbinUrl: auth.bobbinUrl }
 			);
 			assertOwner(owner.did, version);
+			if (targetMoved(into.did))
+				throw new Error("The account to migrate into changed. Try again.");
 			sessionTaskCreated = true;
 			loadedTasks = [task, ...loadedTasks.filter((t) => t.id !== task.id)];
 			for (const repo of batch) adoptSubmittedJob(task, repo);
@@ -617,9 +703,10 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 	};
 
 	const runQueue = async (picked: GitHubRepo[]) => {
-		if (!account || !user || running || !picked.length) return;
+		if (!account || !user || !target || running || !picked.length) return;
 		const runToken = runGuard.begin();
 		const owner = { ...user };
+		const into = { ...target };
 		const version = generation;
 		const publicOrigin = account.publicOrigin;
 		try {
@@ -627,14 +714,15 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 			running = true;
 			errorMessage = "";
 			grantAsked = false;
-			const agent = await auth.agentFor(owner.did);
+			const agent = await agentForTarget(into.did);
 			assertOwner(owner.did, version);
 			markSubmitting(picked);
-			const inputs = migrationInputs(picked, owner);
+			const inputs = migrationInputs(picked, into);
 			for (let start = 0; start < inputs.length; start += MAX_JOBS_PER_TASK) {
 				const outcome = await submitBatch(
 					agent,
 					owner,
+					into,
 					version,
 					publicOrigin,
 					picked,
@@ -701,23 +789,24 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 	};
 
 	const refreshStatuses = async () => {
-		const owner = auth.currentUser;
+		const owner = target;
 		if (!owner || running || destroyed) return;
 		const version = generation;
 		const watched = runningTaskIds();
 		if (!watched.length) return;
 		const before = statusFingerprint();
 
-		let agent: Awaited<ReturnType<typeof auth.agentFor>>;
+		let agent: OAuthUserAgent;
 		try {
-			agent = await auth.agentFor(owner.did, { relogin: false });
+			agent = await agentForTarget(owner.did, { relogin: false });
 		} catch {
 			return;
 		}
+		if (targetMoved(owner.did)) return;
 
 		let reached = 0;
 		for (const taskId of watched.filter((id, i) => watched.indexOf(id) === i)) {
-			if (stale(version)) return;
+			if (stale(version) || targetMoved(owner.did)) return;
 			try {
 				const task = await getMigrationTask(agent, options.migratorUrl(), taskId);
 				reached++;
@@ -769,13 +858,31 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 			return connectError;
 		},
 		get userHandle() {
-			return user?.handle;
+			return target?.handle;
+		},
+		get owners() {
+			return owners;
+		},
+		get targetDid() {
+			return target?.did ?? "";
+		},
+		set targetDid(did: string) {
+			if (!running && !authorizing && isDid(did)) ownership.select(did);
 		},
 		get authorized() {
 			return authorized;
 		},
 		get grantNeeded() {
 			return grantNeeded;
+		},
+		get authorizing() {
+			return authorizing;
+		},
+		get autoAuthorizes() {
+			return targetIsOrg;
+		},
+		get orgGrantFailure() {
+			return orgGrantFailure;
 		},
 		authorize,
 		disconnect,

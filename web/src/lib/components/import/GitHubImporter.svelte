@@ -3,6 +3,7 @@
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import GitHubConnectStep from "#lib/components/import/GitHubConnectStep.svelte";
 	import GitHubAuthorizeStep from "#lib/components/import/GitHubAuthorizeStep.svelte";
+	import OwnerStep from "#lib/components/import/OwnerStep.svelte";
 	import GitHubRepoSelectStep from "#lib/components/import/GitHubRepoSelectStep.svelte";
 	import MigrationStep from "#lib/components/import/MigrationStep.svelte";
 	import { createGitHubImporter } from "#lib/components/import/gitHubImportState.svelte.ts";
@@ -12,22 +13,34 @@
 	interface Props {
 		knots: readonly string[] | Promise<readonly string[]>;
 		migratorUrl: string;
+		delegationDid?: string;
 		fetcher?: Fetch;
 		method?: Snippet;
 		prefix?: Snippet;
 		onError?: (message: string) => void;
 	}
 
-	let { knots, migratorUrl, fetcher = fetch, method, prefix, onError }: Props = $props();
+	let {
+		knots,
+		migratorUrl,
+		delegationDid,
+		fetcher = fetch,
+		method,
+		prefix,
+		onError
+	}: Props = $props();
 
 	const importer = createGitHubImporter({
 		knots: () => knots,
 		migratorUrl: () => migratorUrl,
-		fetcher: () => fetcher
+		fetcher: () => fetcher,
+		delegationDid: () => delegationDid
 	});
 
 	const leadingStep = $derived(prefix ?? method);
 	const firstStep = $derived(leadingStep ? 2 : 1);
+	const choosesOwner = $derived(importer.owners.length > 1);
+	const authorizeStep = $derived(firstStep + (choosesOwner ? 2 : 1));
 	const ownError = $derived(importer.errorMessage || (importer.connectError ?? ""));
 
 	$effect(() => {
@@ -49,15 +62,31 @@
 		connectUrl={importer.connectUrl}
 		onDisconnect={importer.disconnect}
 	/>
+	{#if choosesOwner}
+		<OwnerStep
+			number={firstStep + 1}
+			accounts={importer.owners}
+			bind:value={importer.targetDid}
+			group="github-import-owner"
+			disabled={isAuthorizeGated({
+				account: importer.account,
+				disabled: importer.disabled || importer.authorizing
+			})}
+		/>
+	{/if}
 	<GitHubAuthorizeStep
-		number={firstStep + 1}
+		number={authorizeStep}
 		authorized={importer.authorized}
 		again={importer.grantNeeded}
+		handle={choosesOwner ? importer.userHandle : undefined}
 		disabled={isAuthorizeGated({ account: importer.account, disabled: importer.disabled })}
+		pending={importer.authorizing}
+		auto={importer.autoAuthorizes}
+		failure={importer.orgGrantFailure}
 		onAuthorize={importer.authorize}
 	/>
 	<GitHubRepoSelectStep
-		number={firstStep + 2}
+		number={authorizeStep + 1}
 		account={importer.account}
 		authorized={importer.authorized}
 		repos={importer.repos}
@@ -75,7 +104,7 @@
 		onMigrate={importer.migrate}
 	/>
 	<MigrationStep
-		number={firstStep + 3}
+		number={authorizeStep + 2}
 		title="Migrations"
 		disabled={!importer.account && importer.migrationItems.length === 0}
 		items={importer.migrationItems}

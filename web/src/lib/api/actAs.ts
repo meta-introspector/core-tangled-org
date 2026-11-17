@@ -18,6 +18,7 @@ import { MANAGE_ACCOUNT_SCOPE } from "#lib/oauth-client-metadata.ts";
 interface ConsentScope {
 	scope: string;
 	restricted?: boolean;
+	effective_scope?: string | null;
 }
 
 interface ConsentPermissionSet {
@@ -25,7 +26,7 @@ interface ConsentPermissionSet {
 	restricted?: boolean;
 }
 
-interface ConsentData {
+export interface ConsentData {
 	scopes: ConsentScope[];
 	permission_sets?: ConsentPermissionSet[];
 }
@@ -83,7 +84,7 @@ const createAuthorizationRequest = async (
 	return authorizationUrl;
 };
 
-const bindAuthorizationRequest = async (
+export const bindAuthorizationRequest = async (
 	controllerAgent: OAuthUserAgent,
 	delegatedDid: Did,
 	requestUri: string,
@@ -106,7 +107,7 @@ const bindAuthorizationRequest = async (
 
 const consentEndpoint = (pds: URL): URL => new URL("/oauth/authorize/consent", pds);
 
-const loadConsent = async (pds: URL, requestUri: string): Promise<ConsentData> => {
+export const loadConsent = async (pds: URL, requestUri: string): Promise<ConsentData> => {
 	const url = consentEndpoint(pds);
 	url.searchParams.set("request_uri", requestUri);
 	const response = await fetch(url);
@@ -114,7 +115,7 @@ const loadConsent = async (pds: URL, requestUri: string): Promise<ConsentData> =
 	return response.json();
 };
 
-const approveConsent = async (
+export const approveConsent = async (
 	pds: URL,
 	requestUri: string,
 	consent: ConsentData
@@ -137,7 +138,7 @@ const approveConsent = async (
 	return data.redirect_uri;
 };
 
-const callbackParams = (intermediateRedirect: string, issuer: string): URLSearchParams => {
+export const callbackParams = (intermediateRedirect: string, issuer: string): URLSearchParams => {
 	const intermediate = new URL(intermediateRedirect);
 	const code = intermediate.searchParams.get("code");
 	if (!code) throw new Error("tranquil did not return an authorization code.");

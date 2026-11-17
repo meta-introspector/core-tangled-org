@@ -1,9 +1,8 @@
 <script lang="ts">
-	import Check from "$icon/check";
 	import Github from "$icon/github";
 	import LogOut from "$icon/log-out";
 	import Button from "#lib/components/ui/Button.svelte";
-	import Spinner from "#lib/components/ui/Spinner.svelte";
+	import StatusText from "#lib/components/ui/StatusText.svelte";
 
 	interface Props {
 		connected: boolean;
@@ -26,19 +25,9 @@
 			Connect to your GitHub account
 		</Button>
 		{#if pending}
-			<span
-				role="status"
-				class="flex items-center gap-xs typography-paragraph-small text-foreground-muted"
-			>
-				<Spinner class="size-4" />Loading…
-			</span>
+			<StatusText state="pending">Loading…</StatusText>
 		{:else if connected}
-			<span
-				data-testid="githubConnectedStatus"
-				class="flex items-center gap-2xs typography-paragraph-small text-foreground-success"
-			>
-				<Check class="size-4" aria-hidden="true" />Connected
-			</span>
+			<StatusText state="done" data-testid="githubConnectedStatus">Connected</StatusText>
 		{/if}
 	</div>
 	{#if connected}
