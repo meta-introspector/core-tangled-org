@@ -148,3 +148,50 @@ func TestRefsIndexRequest(t *testing.T) {
 		})
 	}
 }
+
+func TestQueueNeverRunsARepoTwice(t *testing.T) {
+	repo := func(s string) repoident.RepoDid {
+		did, err := repoident.NewRepoDid(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return did
+	}
+	limpet, barnacle := repo("did:plc:limpet"), repo("did:plc:barnacle")
+	at := func(did repoident.RepoDid, oid string) indexRequest {
+		return indexRequest{Repo: did, Branches: []indexBranch{{Name: "main", Version: objectID(oid)}}}
+	}
+	pop := func(q *Queue) indexRequest {
+		t.Helper()
+		item, ok := q.Pop()
+		if !ok {
+			t.Fatal("Pop found nothing to run")
+		}
+		return item.req
+	}
+
+	q := NewQueue(10)
+	q.Enqueue(at(limpet, sha1Oid), nil)
+	if got := pop(q); got.Repo != limpet {
+		t.Fatalf("first pop = %s, want limpet", got.Repo)
+	}
+
+	// pushed while its first job runs, then pushed again
+	q.Enqueue(at(limpet, strings.Repeat("c", 40)), nil)
+	q.Enqueue(at(limpet, strings.Repeat("d", 40)), nil)
+	q.Enqueue(at(barnacle, sha1Oid), nil)
+	if got := pop(q); got.Repo != barnacle {
+		t.Fatalf("pop while limpet runs = %s, want barnacle", got.Repo)
+	}
+	if item, ok := q.Pop(); ok {
+		t.Fatalf("limpet handed out twice: %+v", item.req)
+	}
+	if q.Start(limpet) {
+		t.Fatal("forceIndex got limpet while its job runs")
+	}
+
+	q.Finish(limpet)
+	if got := pop(q); got.Repo != limpet || got.Branches[0].Version != objectID(strings.Repeat("d", 40)) {
+		t.Fatalf("after finish = %+v, want limpet at its newest push", got)
+	}
+}

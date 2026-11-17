@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"sync"
 
 	"tangled.org/core/jetstream"
@@ -12,6 +13,7 @@ type Queue struct {
 	mu      sync.Mutex
 	order   []repoident.RepoDid
 	pending map[repoident.RepoDid]queued
+	running map[repoident.RepoDid]struct{}
 	size    int
 }
 
@@ -24,6 +26,7 @@ type queued struct {
 func NewQueue(size int) *Queue {
 	return &Queue{
 		pending: make(map[repoident.RepoDid]queued),
+		running: make(map[repoident.RepoDid]struct{}),
 		size:    size,
 	}
 }
@@ -57,19 +60,38 @@ func (q *Queue) Pop() (queued, bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
-	if len(q.order) == 0 {
-		return queued{}, false
+	for i, did := range q.order {
+		if _, busy := q.running[did]; busy {
+			continue
+		}
+		q.order = slices.Delete(q.order, i, i+1)
+		if len(q.order) == 0 {
+			q.order = nil
+		}
+		item := q.pending[did]
+		delete(q.pending, did)
+		q.running[did] = struct{}{}
+		return item, true
 	}
+	return queued{}, false
+}
 
-	did := q.order[0]
-	q.order = q.order[1:]
-	if len(q.order) == 0 {
-		q.order = nil // release the backing array
+func (q *Queue) Start(did repoident.RepoDid) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	if _, busy := q.running[did]; busy {
+		return false
 	}
+	q.running[did] = struct{}{}
+	return true
+}
 
-	item, ok := q.pending[did]
-	delete(q.pending, did)
-	return item, ok
+func (q *Queue) Finish(did repoident.RepoDid) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	delete(q.running, did)
 }
 
 // DropTickets lets shutdown save the cursor before every queued event, so the next start replays them

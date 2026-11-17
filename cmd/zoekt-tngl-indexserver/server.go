@@ -175,6 +175,13 @@ func (s *IndexServer) handleForceIndex(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !s.queue.Start(req.Repo) {
+		http.Error(w, "repo is being indexed", http.StatusConflict)
+		s.incrementRequestsTotal(r.Method, route, http.StatusConflict)
+		return
+	}
+	defer s.queue.Finish(req.Repo)
+
 	if err := gitIndex(r.Context(), s.cfg, s.dir, req); err != nil {
 		s.respondWithError(w, r.Method, route, err)
 		return
@@ -223,6 +230,7 @@ func (s *IndexServer) processQueue(ctx context.Context) {
 		}
 
 		err := gitIndex(ctx, s.cfg, s.dir, item.req)
+		s.queue.Finish(item.req.Repo)
 		if err != nil && ctx.Err() != nil {
 			// shutdown cut it short, so the cursor stays before its event and the next start replays it
 			item.ticket.Drop()
