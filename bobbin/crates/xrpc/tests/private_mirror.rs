@@ -89,6 +89,7 @@ const PUSH: &str = "org.tangled.git.receivePack";
 const KNOT: &str = "did:web:knot.example";
 const CREATE_VIEWER_TOKEN: &str = "org.tangled.temp.viewer.createToken";
 const WEEK: u64 = 7 * 24 * 60 * 60;
+const VIEWER_HEADER: &str = "x-tangled-viewer";
 
 fn claims(token: &str) -> Value {
     let payload = token.split('.').nth(1).expect("a jwt has a payload");
@@ -228,6 +229,22 @@ impl World {
             .oneshot(request.body(Body::empty()).unwrap())
             .await
             .unwrap()
+    }
+
+    async fn viewing(&self, method: &str, query: &str, cookie: &str) -> Response<Body> {
+        let request = Request::get(format!("/xrpc/{method}?{query}"))
+            .header(VIEWER_HEADER, cookie)
+            .body(Body::empty())
+            .unwrap();
+        self.app.clone().oneshot(request).await.unwrap()
+    }
+
+    async fn cookie(&self, viewer: &ServiceSigner) -> String {
+        let mint = viewer_token(viewer, BOBBIN, CREATE_VIEWER_TOKEN);
+        let response = self.post(CREATE_VIEWER_TOKEN, "", "", Some(&mint)).await;
+        let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        body["token"].as_str().unwrap().to_owned()
     }
 
     async fn post(
@@ -618,6 +635,31 @@ async fn a_viewer_token_is_only_minted_for_this_method_and_audience() {
     ] {
         let response = w.post(CREATE_VIEWER_TOKEN, "", "", token.as_deref()).await;
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{token:?}");
+    }
+}
+
+#[tokio::test]
+async fn the_owner_reads_their_private_repo_through_the_viewer_header_like_with_a_token() {
+    // twin worlds because a read drops an edge whose record it can't fetch
+    let (w, twin) = (world().await, world().await);
+    let cookie = twin.cookie(&twin.owner).await;
+    let reads = PRIVATE_READS
+        .iter()
+        .map(|(route, template)| {
+            let query = template.replace("{repo}", PRIVATE);
+            (*route, query.replace("{name}", "Shell-Cove"))
+        })
+        .chain([BRANCHES, TAGS].map(|route| (route, format!("repo={PRIVATE}"))));
+    for (route, query) in reads {
+        let token = snapshot(w.get(route, &query, Some(&w.owner)).await, PRIVATE).await;
+        let header = snapshot(twin.viewing(route, &query, &cookie).await, PRIVATE).await;
+        assert_eq!(header, token, "{route}");
+        assert!(
+            header
+                .1
+                .contains(&("cache-control".into(), "no-store".into())),
+            "{route} {header:?}"
+        );
     }
 }
 

@@ -71,7 +71,7 @@ use bobbin_types::record::RecordBody;
 
 use futures::Stream;
 use futures::stream::{self, StreamExt, TryStreamExt};
-use jacquard_axum::service_auth::{self, ServiceAuthConfig, VerifiedServiceAuth};
+use jacquard_axum::service_auth::{self, ServiceAuthConfig};
 use jacquard_common::service_auth::{parse_jwt, verify_signature};
 use jacquard_common::types::datetime::Datetime;
 use jacquard_common::types::did::Did;
@@ -1768,7 +1768,7 @@ async fn get_repo_by_name(
     get_manifest(&state, verified.as_ref(), view::manifest_uri(&repo_did)).await
 }
 
-fn auth_did(auth: &Option<VerifiedServiceAuth<'static>>) -> Option<Did<DefaultStr>> {
+fn auth_did(auth: &Option<auth::Viewer>) -> Option<Did<DefaultStr>> {
     auth.as_ref().map(|auth| auth.did().into_static())
 }
 

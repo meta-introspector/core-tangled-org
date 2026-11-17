@@ -4,13 +4,29 @@ use jacquard_axum::service_auth::{
     ExtractOptionalServiceAuth, ExtractServiceAuth, ServiceAuthError, VerifiedServiceAuth,
 };
 use jacquard_common::service_auth::ServiceAuthError as ClaimsError;
+use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
 
-use crate::AppState;
+use crate::{AppState, viewer};
 
 /// the caller, if there is one. a token made for another method is refused the same way as one
 /// made for another audience
-pub(crate) struct OptionalAuth(pub(crate) Option<VerifiedServiceAuth<'static>>);
+pub(crate) struct OptionalAuth(pub(crate) Option<Viewer>);
+
+pub(crate) enum Viewer {
+    Service(VerifiedServiceAuth<'static>),
+    /// from `x-tangled-viewer`, which counts only when there's no authorization header
+    Header(Did),
+}
+
+impl Viewer {
+    pub(crate) fn did(&self) -> Did<&str> {
+        match self {
+            Self::Service(auth) => auth.did(),
+            Self::Header(did) => did.borrow(),
+        }
+    }
+}
 
 /// the caller, whose token has to be for this route
 pub(crate) struct Auth(pub(crate) VerifiedServiceAuth<'static>);
@@ -24,10 +40,11 @@ impl FromRequestParts<AppState> for OptionalAuth {
     ) -> Result<Self, Self::Rejection> {
         let ExtractOptionalServiceAuth(auth) =
             ExtractOptionalServiceAuth::from_request_parts(parts, state).await?;
-        if let Some(auth) = &auth {
-            for_route(parts, auth)?;
-        }
-        Ok(Self(auth))
+        let Some(auth) = auth else {
+            return Ok(Self(viewer::from_header(parts, state).map(Viewer::Header)));
+        };
+        for_route(parts, &auth)?;
+        Ok(Self(Some(Viewer::Service(auth))))
     }
 }
 
