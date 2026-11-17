@@ -16,7 +16,7 @@ use std::{path::PathBuf, sync::Arc};
 
 use axum::{
     Router,
-    routing::{get, post},
+    routing::{MethodRouter, get, post},
 };
 use bobbin_runtime::{Clock, ReqwestHttp};
 use jacquard_axum::service_auth::{self, ServiceAuthError};
@@ -154,35 +154,42 @@ impl AtprotoService for AppState {
 }
 
 #[rustfmt::skip]
-pub fn router(state: AppState) -> Router {
+fn xrpc_routes() -> Vec<(&'static str, MethodRouter<AppState>)> {
     use routes::*;
-    let router = Router::new()
-        .route("/.well-known/did.json", get(activity::did_document))
-        .route("/xrpc/sh.tangled.git.temp2.getBlame", get(git::get_blame))
-        .route("/xrpc/sh.tangled.git.temp2.getCommitStats", get(activity::get_commit_stats))
-        .route("/xrpc/sh.tangled.git.temp2.getDiff", get(git::get_diff))
-        .route("/xrpc/sh.tangled.git.temp2.getInterdiff", get(git::get_interdiff))
-        .route("/xrpc/sh.tangled.git.temp2.mergeCheck", get(git::merge_check))
-        .route("/xrpc/sh.tangled.git.mergeCommit", post(git::merge_commit))
-        .route("/xrpc/sh.tangled.git.temp.listIndexedLanguages", get(reads::list_indexed_languages))
-        .route("/xrpc/sh.tangled.git.temp.listLanguages", get(reads::list_languages))
-        .route("/xrpc/sh.tangled.repo.listCobVersions", get(cob::list_cob_versions))
-        .route("/xrpc/org.tangled.temp.repo.listRecordOrigins", get(cob::list_record_origins))
-        .route("/xrpc/org.tangled.temp.git.deleteBranch", post(git::delete_branch))
-        .route("/xrpc/org.tangled.temp.git.formatPatch", get(reads::format_patch))
-        .route("/xrpc/org.tangled.temp.git.getArchive", get(reads::get_archive))
-        .route("/xrpc/org.tangled.temp.git.getBlob", get(reads::get_blob))
-        .route("/xrpc/org.tangled.temp.git.getEntry", get(reads::get_entry))
-        .route("/xrpc/org.tangled.temp.git.getMergeBase", get(reads::get_merge_base))
-        .route("/xrpc/org.tangled.temp.git.getRef", get(reads::get_ref))
-        .route("/xrpc/org.tangled.temp.git.getTree", get(reads::get_tree))
-        .route("/xrpc/org.tangled.temp.git.listBranches", get(reads::list_branches))
-        .route("/xrpc/org.tangled.temp.git.listCommits", get(git::list_commits))
-        .route("/xrpc/org.tangled.temp.git.listCommitsByRef", get(git::list_commits_by_ref))
-        .route("/xrpc/org.tangled.temp.git.listTags", get(reads::list_tags))
-        .route("/xrpc/org.tangled.temp.git.syncFork", post(git::sync_fork));
+    vec![
+        ("sh.tangled.git.temp2.getBlame", get(git::get_blame)),
+        ("sh.tangled.git.temp2.getCommitStats", get(activity::get_commit_stats)),
+        ("sh.tangled.git.temp2.getDiff", get(git::get_diff)),
+        ("sh.tangled.git.temp2.getInterdiff", get(git::get_interdiff)),
+        ("sh.tangled.git.temp2.mergeCheck", get(git::merge_check)),
+        ("sh.tangled.git.mergeCommit", post(git::merge_commit)),
+        ("sh.tangled.git.temp.listIndexedLanguages", get(reads::list_indexed_languages)),
+        ("sh.tangled.git.temp.listLanguages", get(reads::list_languages)),
+        ("sh.tangled.repo.listCobVersions", get(cob::list_cob_versions)),
+        ("org.tangled.temp.repo.listRecordOrigins", get(cob::list_record_origins)),
+        ("org.tangled.temp.git.deleteBranch", post(git::delete_branch)),
+        ("org.tangled.temp.git.formatPatch", get(reads::format_patch)),
+        ("org.tangled.temp.git.getArchive", get(reads::get_archive)),
+        ("org.tangled.temp.git.getBlob", get(reads::get_blob)),
+        ("org.tangled.temp.git.getEntry", get(reads::get_entry)),
+        ("org.tangled.temp.git.getMergeBase", get(reads::get_merge_base)),
+        ("org.tangled.temp.git.getRef", get(reads::get_ref)),
+        ("org.tangled.temp.git.getTree", get(reads::get_tree)),
+        ("org.tangled.temp.git.listBranches", get(reads::list_branches)),
+        ("org.tangled.temp.git.listCommits", get(git::list_commits)),
+        ("org.tangled.temp.git.listCommitsByRef", get(git::list_commits_by_ref)),
+        ("org.tangled.temp.git.listTags", get(reads::list_tags)),
+        ("org.tangled.temp.git.syncFork", post(git::sync_fork)),
+    ]
+}
+
+pub fn router(state: AppState) -> Router {
+    let router = xrpc_routes().into_iter().fold(
+        Router::new().route("/.well-known/did.json", get(routes::activity::did_document)),
+        |router, (nsid, handler)| router.route(&format!("/xrpc/{nsid}"), handler),
+    );
     let router = match state.proxy {
-        Some(_) => proxy::routes(router),
+        Some(_) => routes::proxy::routes(router),
         None => router,
     };
     router

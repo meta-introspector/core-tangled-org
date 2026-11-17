@@ -6114,6 +6114,7 @@ dependencies = [
  "knotmirror-db",
  "knotmirror-git",
  "knotmirror-types",
+ "leak-testkit",
  "lexicons",
  "line-numbers",
  "metrics",

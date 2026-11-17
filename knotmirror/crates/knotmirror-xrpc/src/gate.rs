@@ -364,6 +364,8 @@ mod tests {
 
     use super::*;
 
+    mod leak;
+
     const ARCHIVE: &str = "org.tangled.temp.git.getArchive";
     const PUSH: &str = "org.tangled.git.receivePack";
     const MERGE: &str = "sh.tangled.git.mergeCommit";
@@ -569,7 +571,9 @@ mod tests {
                         .to_owned(),
                 }),
         );
+        // there's no database, and the short timeout makes a route that reads one fail fast
         let pool = sqlx::postgres::PgPoolOptions::new()
+            .acquire_timeout(std::time::Duration::from_millis(10))
             .connect_lazy("postgres://localhost/unused")
             .unwrap();
         let state = AppState::new(

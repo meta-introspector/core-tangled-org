@@ -199,6 +199,15 @@ fn check_lxm(services: &[ProxiedService]) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(test)]
+pub(crate) fn nsids() -> impl Iterator<Item = &'static str> {
+    READS
+        .iter()
+        .copied()
+        .chain([LIST_PRIVATE_REPOS])
+        .chain(NOTICES.iter().map(|(method, _)| *method))
+}
+
 pub(crate) fn routes(router: Router<AppState>) -> Router<AppState> {
     let router = READS.iter().fold(router, |router, &method| {
         router.route(
