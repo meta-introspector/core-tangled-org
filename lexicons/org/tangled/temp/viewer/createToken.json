@@ -1,0 +1,38 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.temp.viewer.createToken",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Mint a viewer token for a server that renders pages for the caller. Send it as the `x-tangled-viewer` header on optional-auth reads. A request with an `Authorization` header ignores it.",
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "token",
+            "expiresAt"
+          ],
+          "properties": {
+            "token": {
+              "type": "string"
+            },
+            "expiresAt": {
+              "type": "string",
+              "format": "datetime"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AuthenticationRequired"
+        },
+        {
+          "name": "MethodNotImplemented",
+          "description": "No viewer token signing key is configured."
+        }
+      ]
+    }
+  }
+}
