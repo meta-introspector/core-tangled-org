@@ -7,6 +7,7 @@
 	import LineSquiggle from "$icon/line-squiggle";
 	import Shield from "$icon/shield";
 	import Settings from "$icon/settings";
+	import UsersRound from "$icon/users-round";
 	import Tabs, { type TabDef } from "#lib/components/ui/Tabs.svelte";
 	import type { ProfileCounts } from "#lib/components/profile/types.ts";
 
@@ -53,6 +54,13 @@
 						icon: BookMarked,
 						count: counts.repos,
 						href: hrefFor("repos")
+					},
+					{
+						id: "members",
+						label: "Members",
+						icon: UsersRound,
+						count: counts.members,
+						href: hrefFor("members")
 					},
 					...(settings
 						? [

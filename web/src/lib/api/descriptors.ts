@@ -92,3 +92,12 @@ export const FOLLOWING_DOCS: DocDescriptor = {
 	source: "org.tangled.graph.follow:subject",
 	type: TYPE_MINIDOC
 };
+
+export const MEMBER_COUNT: CountDescriptor = {
+	source: "org.tangled.graph.member:subject",
+	type: TYPE_COUNT
+};
+export const MEMBER_DOCS: DocDescriptor = {
+	source: "org.tangled.graph.member:subject",
+	type: TYPE_MINIDOC
+};

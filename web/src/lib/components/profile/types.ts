@@ -7,6 +7,7 @@ export interface ProfileCounts {
 	followers: number;
 	following: number;
 	vouches: number;
+	members: number;
 }
 
 export interface RepoCardData {

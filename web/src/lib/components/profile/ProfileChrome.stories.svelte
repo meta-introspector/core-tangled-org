@@ -9,6 +9,8 @@
 	import { installPendingOnboarding } from "#storybook/pendingOnboarding.ts";
 	import { expectSteady, frame } from "#storybook/arrival.ts";
 	import OverviewTab from "#lib/components/profile/tabs/OverviewTab.svelte";
+	import PeopleTab from "#lib/components/profile/tabs/PeopleTab.svelte";
+	import type { PersonData } from "#lib/components/profile/types.ts";
 	import RepoListTab from "#lib/components/profile/tabs/RepoListTab.svelte";
 	import {
 		sparseCounts,
@@ -45,7 +47,8 @@
 		strings: 18,
 		followers: 523,
 		following: 206,
-		vouches: 12
+		vouches: 12,
+		members: 86
 	};
 	const repos: RepoCardData[] = Array.from({ length: 30 }, (_, index) => ({
 		name: `repository-${index}`,
@@ -122,10 +125,34 @@
 		await expect(canvas.getByText("1.3k")).toHaveTextContent("1.3k commits");
 		await expect(canvas.getByRole("heading", { name: "Pinned repositories" })).toBeVisible();
 	};
+	const members: PersonData[] = [
+		{
+			did: "did:plc:3p7ejjxnufohsygt5vbyxb2i" as Did,
+			handle: "erin.tngl.sh" as Handle,
+			description: "Rust, TUIs, and the occasional git plumbing yak-shave.",
+			followers: 128,
+			following: 87
+		},
+		{
+			did: "did:plc:frank" as Did,
+			handle: "frank.tngl.sh" as Handle,
+			description: "Knots, spindles and the CI that runs on them.",
+			followers: 64,
+			following: 12
+		},
+		{
+			did: "did:plc:alice" as Did,
+			handle: "alice.tngl.sh" as Handle,
+			followers: 9,
+			following: 31
+		}
+	];
 	const organizationOverview = async ({ canvas }: PlayContext) => {
 		await expect(canvas.getByRole("heading", { name: identity.handle })).toBeVisible();
 		await expect(canvas.getByRole("link", { name: /Repositories/ })).toBeVisible();
-		await expect(canvas.queryByRole("link", { name: /Members/ })).not.toBeInTheDocument();
+		const membersTab = canvas.getByRole("link", { name: /Members/ });
+		await expect(membersTab).toHaveAttribute("href", `/${identity.handle}?tab=members`);
+		await expect(membersTab).toHaveTextContent(String(counts.members));
 		await expect(canvas.getByRole("heading", { name: "Pinned repositories" })).toBeVisible();
 	};
 	const organizationAsVisitor = async (context: PlayContext) => {
@@ -353,6 +380,18 @@
 	/>
 {/snippet}
 
+{#snippet organizationMembersContent()}
+	<PeopleTab
+		initialPage={1}
+		initial={members}
+		total={members.length}
+		did={identity.did}
+		list="members"
+		title="Members"
+		emptyMessage="No public members yet."
+	/>
+{/snippet}
+
 {#snippet organizationContent()}
 	<OrganizationOverviewTab
 		pinned={repos.slice(0, 4)}
@@ -499,6 +538,33 @@
 		delegationDid={tranquilDid}
 		activeTab="overview"
 		content={organizationContent}
+	/>
+</Story>
+
+<Story
+	name="Organization members"
+	asChild
+	play={async ({ canvas }) => {
+		await expect(canvas.getByRole("link", { name: /Members/ })).toHaveAttribute(
+			"aria-current",
+			"page"
+		);
+		for (const member of members) {
+			await expect(canvas.getAllByRole("link", { name: member.handle })[0]).toBeVisible();
+		}
+	}}
+	parameters={{ auth: true }}
+>
+	<ProfileChrome
+		{identity}
+		profile={organizationProfile}
+		loadedCounts={counts}
+		viewerFollowRkey={null}
+		notJoined={false}
+		bobbinUrl="https://bobbin.example.test"
+		delegationDid={tranquilDid}
+		activeTab="members"
+		content={organizationMembersContent}
 	/>
 </Story>
 

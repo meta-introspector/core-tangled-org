@@ -13,6 +13,7 @@ import {
 	FOLLOWER_COUNT,
 	FOLLOWING_COUNT,
 	FOLLOW_VIEWER,
+	MEMBER_COUNT,
 	REPO_COUNT,
 	STARRED_COUNT,
 	STRING_COUNT,
@@ -31,7 +32,8 @@ const PROFILE_COUNTS = [
 	STARRED_COUNT,
 	FOLLOWER_COUNT,
 	FOLLOWING_COUNT,
-	VOUCH_COUNT
+	VOUCH_COUNT,
+	MEMBER_COUNT
 ];
 
 export const load: LayoutLoad = async (event) => {
@@ -77,7 +79,8 @@ export const load: LayoutLoad = async (event) => {
 			stars: countOf(enriched.data, did, STARRED_COUNT),
 			followers: countOf(enriched.data, did, FOLLOWER_COUNT),
 			following: countOf(enriched.data, did, FOLLOWING_COUNT),
-			vouches: countOf(enriched.data, did, VOUCH_COUNT)
+			vouches: countOf(enriched.data, did, VOUCH_COUNT),
+			members: countOf(enriched.data, did, MEMBER_COUNT)
 		};
 
 		return {

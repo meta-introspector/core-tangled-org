@@ -376,19 +376,21 @@ describe("fetchStarredPage", () => {
 	});
 
 	it.each([
-		["followers" as const, "items[].uri"],
-		["following" as const, "items[].subject"]
-	])("targets %s identities and stats", async (direction, expectedTarget) => {
+		["followers" as const, "org.tangled.graph.listFollows", "items[].uri"],
+		["following" as const, "org.tangled.graph.listFollowsBy", "items[].subject"],
+		["members" as const, "org.tangled.graph.listMembers", "items[].subject"]
+	])("targets %s identities and stats", async (list, expectedXrpc, expectedTarget) => {
 		const fetchMock = vi.fn<Fetch>().mockResolvedValue(enriched());
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 
 		await fetchPeoplePage(ctx, {
 			did: "did:plc:alice",
 			viewerDid: "did:plc:viewer",
-			direction
+			list
 		});
 
 		const body = requestBody(fetchMock);
+		expect(body.xrpc).toBe(expectedXrpc);
 		expect(body.enrich).toHaveLength(4);
 		expect(body.enrich.every((descriptor) => descriptor.targets?.[0] === expectedTarget)).toBe(
 			true
@@ -414,7 +416,7 @@ describe("fetchStarredPage", () => {
 
 		const page = await fetchPeoplePage(ctx, {
 			did: "did:plc:alice",
-			direction: "followers"
+			list: "followers"
 		});
 
 		expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -450,7 +452,7 @@ describe("fetchStarredPage", () => {
 		});
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 
-		const page = await fetchPeoplePage(ctx, { did: "did:plc:me", direction: "followers" });
+		const page = await fetchPeoplePage(ctx, { did: "did:plc:me", list: "followers" });
 
 		expect(page.items.map((person) => person.avatarCid)).toEqual([picture.ref.$link, null]);
 	});
@@ -475,7 +477,7 @@ describe("fetchStarredPage", () => {
 		});
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 
-		const page = await fetchPeoplePage(ctx, { did: "did:plc:me", direction: "followers" });
+		const page = await fetchPeoplePage(ctx, { did: "did:plc:me", list: "followers" });
 
 		expect(page.items[0].avatarCid).toBeUndefined();
 	});

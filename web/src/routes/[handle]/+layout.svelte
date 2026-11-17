@@ -18,9 +18,16 @@
 
 	const tabParam = $derived(page.url.searchParams.get("tab") ?? "overview");
 	const activeTab = $derived(
-		["repos", "starred", "strings", "vouches", "followers", "following", "settings"].includes(
-			tabParam
-		)
+		[
+			"repos",
+			"starred",
+			"strings",
+			"vouches",
+			"followers",
+			"following",
+			"members",
+			"settings"
+		].includes(tabParam)
 			? tabParam
 			: "overview"
 	);

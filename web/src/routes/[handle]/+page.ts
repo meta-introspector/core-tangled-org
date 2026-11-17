@@ -21,6 +21,7 @@ const TABS = [
 	"strings",
 	"followers",
 	"following",
+	"members",
 	"vouches",
 	"settings"
 ] as const;
@@ -71,13 +72,14 @@ export const load: PageLoad = async (event) => {
 			return settle({ tab: "strings" as const, page, strings: stream(strings) });
 		}
 		case "followers":
-		case "following": {
+		case "following":
+		case "members": {
 			const people = identity.then(({ did }) =>
 				cached(`profile:${viewerDid}:${did}:${tab}:${page}`, 30_000, () =>
 					fetchPeoplePage(ctx, {
 						did: did as Did,
 						viewerDid,
-						direction: tab,
+						list: tab,
 						offset
 					}).then((page) => page.items)
 				)

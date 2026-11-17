@@ -25,7 +25,8 @@ export const createProfileCounts = (
 		strings: counter("strings"),
 		followers: counter("followers"),
 		following: counter("following"),
-		vouches: counter("vouches")
+		vouches: counter("vouches"),
+		members: counter("members")
 	};
 
 	return {
@@ -39,7 +40,8 @@ export const createProfileCounts = (
 				strings: counts.strings.value,
 				followers: counts.followers.value,
 				following: counts.following.value,
-				vouches: counts.vouches.value
+				vouches: counts.vouches.value,
+				members: counts.members.value
 			};
 		},
 		adjust(subjectDid, name, delta) {

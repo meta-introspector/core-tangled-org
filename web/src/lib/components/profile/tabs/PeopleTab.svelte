@@ -5,7 +5,11 @@
 	import FollowCard from "#lib/components/profile/FollowCard.svelte";
 	import PagedList from "#lib/components/profile/PagedList.svelte";
 	import { createOffsetPager, pageCount } from "#lib/components/profile/pagination.svelte.ts";
-	import { PROFILE_PAGE_LIMIT, fetchPeoplePage } from "#lib/components/profile/pages.ts";
+	import {
+		PROFILE_PAGE_LIMIT,
+		fetchPeoplePage,
+		type PeopleList
+	} from "#lib/components/profile/pages.ts";
 	import profileFollowcardBordered from "#lib/bones/profile-followcard--bordered.bones.json";
 	import type { PersonData } from "#lib/components/profile/types.ts";
 
@@ -14,12 +18,12 @@
 		initial: PersonData[];
 		total: number;
 		did: string;
-		direction: "followers" | "following";
+		list: PeopleList;
 		title: string;
 		emptyMessage: string;
 	}
 
-	let { initialPage, initial, total, did, direction, title, emptyMessage }: Props = $props();
+	let { initialPage, initial, total, did, list, title, emptyMessage }: Props = $props();
 
 	const auth = getAuth();
 
@@ -31,7 +35,7 @@
 			return fetchPeoplePage(ctx, {
 				did,
 				viewerDid: auth.currentDid ?? undefined,
-				direction,
+				list,
 				offset
 			}).then((p) => p.items);
 		}

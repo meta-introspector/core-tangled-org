@@ -124,7 +124,7 @@
 			initial={await data.people}
 			total={counts.followers}
 			did={identity.did}
-			direction="followers"
+			list="followers"
 			title="Followers"
 			emptyMessage="No followers yet."
 		/>
@@ -141,9 +141,26 @@
 			initial={await data.people}
 			total={counts.following}
 			did={identity.did}
-			direction="following"
+			list="following"
 			title="Following"
 			emptyMessage="Not following anyone yet."
+		/>
+	</Pending>
+{:else if data.tab === "members"}
+	<Pending>
+		{#snippet skeleton()}
+			{@render peopleSkeleton("Members")}
+		{/snippet}
+		{@const identity = await data.identity}
+		{@const counts = await data.counts}
+		<PeopleTab
+			initialPage={data.page}
+			initial={await data.people}
+			total={counts.members}
+			did={identity.did}
+			list="members"
+			title="Members"
+			emptyMessage="No public members yet."
 		/>
 	</Pending>
 {:else if data.tab === "vouches"}

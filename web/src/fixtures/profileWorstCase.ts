@@ -44,7 +44,8 @@ export const worstCaseCounts: ProfileCounts = {
 	strings: 0,
 	followers: 1,
 	following: 1284,
-	vouches: 999_999
+	vouches: 999_999,
+	members: 1284
 };
 
 export const sparseCounts: ProfileCounts = {
@@ -53,7 +54,8 @@ export const sparseCounts: ProfileCounts = {
 	strings: 0,
 	followers: 0,
 	following: 0,
-	vouches: 0
+	vouches: 0,
+	members: 0
 };
 
 const repo = (fields: Partial<RepoCardData> & { name: string }, index: number): RepoCardData => ({

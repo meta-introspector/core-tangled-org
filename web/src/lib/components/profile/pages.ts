@@ -19,6 +19,7 @@ import {
 	FOLLOWING_COUNT,
 	FOLLOWING_DOCS,
 	FOLLOW_VIEWER,
+	MEMBER_DOCS,
 	REPO_OWNER_DOCS,
 	REPO_VIEW,
 	STAR_SUBJECT_DOCS
@@ -58,6 +59,7 @@ import { didFromUri, rkeyFromUri } from "#lib/api/uri.ts";
 import type { VouchRecord } from "#lib/api/graph.ts";
 import type * as OrgTangledFeedStar from "#lib/api/lexicons/types/org/tangled/feed/star.ts";
 import type * as OrgTangledGraphListFollows from "#lib/api/lexicons/types/org/tangled/graph/listFollows.ts";
+import type * as OrgTangledGraphListMembers from "#lib/api/lexicons/types/org/tangled/graph/listMembers.ts";
 import type {
 	RepoCardData,
 	StringCardData,
@@ -435,33 +437,42 @@ export const fetchStarredPage = async (
 	};
 };
 
+const PEOPLE_LISTS = {
+	followers: { xrpc: "org.tangled.graph.listFollows", docs: FOLLOWER_DOCS, path: "items[].uri" },
+	following: {
+		xrpc: "org.tangled.graph.listFollowsBy",
+		docs: FOLLOWING_DOCS,
+		path: "items[].subject"
+	},
+	members: { xrpc: "org.tangled.graph.listMembers", docs: MEMBER_DOCS, path: "items[].subject" }
+} as const;
+
+export type PeopleList = keyof typeof PEOPLE_LISTS;
+
 export interface PeoplePageOptions {
 	did: string;
 	viewerDid?: string;
-	direction: "followers" | "following";
+	list: PeopleList;
 	offset?: number;
 	limit?: number;
 }
 
 export const fetchPeoplePage = async (
 	ctx: BobbinContext,
-	{ did, viewerDid, direction, offset, limit = PROFILE_PAGE_LIMIT }: PeoplePageOptions
+	{ did, viewerDid, list, offset, limit = PROFILE_PAGE_LIMIT }: PeoplePageOptions
 ): Promise<ListPage<PersonData>> => {
-	const docs = direction === "followers" ? FOLLOWER_DOCS : FOLLOWING_DOCS;
-	const targets = direction === "followers" ? ["items[].uri"] : ["items[].subject"];
-	const enriched = await enrich<OrgTangledGraphListFollows.$output>(ctx, {
-		xrpc:
-			direction === "followers"
-				? "org.tangled.graph.listFollows"
-				: "org.tangled.graph.listFollowsBy",
+	const { xrpc, docs, path } = PEOPLE_LISTS[list];
+	const enriched = await enrich<
+		OrgTangledGraphListFollows.$output | OrgTangledGraphListMembers.$output
+	>(ctx, {
+		xrpc,
 		params: { subject: did, limit, offset },
-		enrich: targetAll([...FOLLOW_STATS, docs], targets),
+		enrich: targetAll([...FOLLOW_STATS, docs], [path]),
 		viewer: viewerDid
 	});
-	const dids =
-		direction === "followers"
-			? enriched.output.items.map((item) => didFromUri(item.uri))
-			: enriched.output.items.map((item) => item.subject);
+	const dids = enriched.output.items.map((item) =>
+		list === "followers" ? didFromUri(item.uri) : item.subject
+	);
 	// the enrich minidocs give handles but not bio/pronouns, so pull the profile
 	// records for this page's dids and merge them in. getProfiles takes the profile
 	// record at-uris, not bare dids
