@@ -196,6 +196,10 @@
 		@apply cursor-pointer font-medium;
 	}
 
+	.markup :not(details) > summary {
+		@apply block cursor-auto;
+	}
+
 	.markup ul.task-list-container {
 		@apply list-none pl-none;
 	}
