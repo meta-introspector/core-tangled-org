@@ -1152,6 +1152,7 @@ dependencies = [
  "jacquard-common",
  "jacquard-identity",
  "k256",
+ "leak-testkit",
  "lexicons",
  "quick_cache",
  "reqwest 0.13.5",

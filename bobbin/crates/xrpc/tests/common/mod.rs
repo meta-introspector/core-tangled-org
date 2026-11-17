@@ -121,19 +121,27 @@ pub fn private_index(repo: &str, owner: &str, collaborator: &str) -> PrivateInde
         (
             "org.tangled.graph.collaborator",
             collaborator,
-            json!({"$type": "org.tangled.graph.collaborator"}),
+            json!({
+                "$type": "org.tangled.graph.collaborator",
+                "createdAt": "2026-11-10T00:00:00Z"
+            }),
         ),
         ("org.tangled.track.ticket", "i1", ticket(false)),
         ("org.tangled.track.ticket", "p1", ticket(true)),
     ] {
-        index.put_record(
-            &did(repo),
-            bobbin_types::record::RecordBody {
-                uri: AtUri::<DefaultStr>::from_parts_owned(repo, collection, rkey).unwrap(),
-                cid: Cid::<DefaultStr>::new_owned(CID.as_bytes()).unwrap(),
-                value: bytes::Bytes::from(value.to_string()),
-            },
-        );
+        put_private(&index, repo, collection, rkey, value);
     }
     index
+}
+
+#[allow(dead_code)]
+pub fn put_private(index: &PrivateIndex, repo: &str, collection: &str, rkey: &str, value: Value) {
+    index.put_record(
+        &did(repo),
+        bobbin_types::record::RecordBody {
+            uri: AtUri::<DefaultStr>::from_parts_owned(repo, collection, rkey).unwrap(),
+            cid: Cid::<DefaultStr>::new_owned(CID.as_bytes()).unwrap(),
+            value: bytes::Bytes::from(value.to_string()),
+        },
+    );
 }

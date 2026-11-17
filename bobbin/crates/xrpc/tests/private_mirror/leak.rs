@@ -1,0 +1,592 @@
+use std::path::Path;
+
+use bobbin_types::edges::Record;
+use jacquard_common::DefaultStr;
+use jacquard_common::types::string::AtUri;
+use leak_testkit::{Caller, Lexicons, Pool, Request, Service};
+use serde_json::json;
+use tokio::net::TcpListener;
+
+use super::*;
+
+/// `CRAB`'s own private repo. owning one private repo must not get a caller into another
+const OWN: &str = "did:plc:moss";
+const CRAB: &str = "did:plc:crab";
+/// not a member. their public star, watch and comments point at the private repo
+const FAN: &str = "did:plc:fan";
+/// the same length as `PRIVATE`, otherwise content-length differs between the two answers
+const TWIN: &str = "did:plc:twin";
+const WRITES: &[&str] = &[
+    "sh.tangled.git.mergeCommit",
+    "org.tangled.temp.git.mergeCommit",
+    "org.tangled.temp.git.deleteBranch",
+    "org.tangled.temp.git.syncFork",
+];
+/// what the fake mirror serves for the private repo. none of it may reach a non-member
+const GIT: &[&str] = &[
+    "anemone-garden",
+    "the octopus sleeps under the third rock",
+    "feed the hermit crabs",
+];
+
+fn git_answer() -> String {
+    json!({
+        "tags": [],
+        "branches": [{ "name": GIT[0] }],
+        "content": GIT[1],
+        "message": GIT[2],
+    })
+    .to_string()
+}
+
+/// stands in for knotmirror. only a token for this method that names the private repo gets the
+/// git content, everything else is answered the way knotmirror answers a repo it can't open
+fn mirror_answer(request: &wiremock::Request) -> ResponseTemplate {
+    let get = request.method.as_str() == "GET";
+    let token = match get {
+        true => mirror_token(request),
+        false => request
+            .url
+            .query_pairs()
+            .find(|(k, _)| k == "token")
+            .map(|(_, v)| v.into_owned()),
+    };
+    let method = request.url.path().trim_start_matches("/xrpc/");
+    let repos = token
+        .map(|token| peek(&token))
+        .filter(|claims| claims["lxm"] == method)
+        .map(|claims| claims["repos"].clone());
+    let pushed = get || mirror_token(request).is_some_and(|push| peek(&push)["aud"] == KNOT);
+    let names = |did: &str| {
+        request.url.query_pairs().any(|(_, v)| v == did)
+            || String::from_utf8_lossy(&request.body).contains(did)
+    };
+    match repos {
+        Some(repos) if pushed && repos == json!([PRIVATE]) => {
+            ResponseTemplate::new(200).set_body_raw(git_answer(), "application/json")
+        }
+        Some(repos) if pushed && repos == json!([OWN]) => {
+            ResponseTemplate::new(200).set_body_raw(r#"{"tags":[]}"#, "application/json")
+        }
+        _ if names(PUBLIC) => {
+            ResponseTemplate::new(200).set_body_raw(r#"{"tags":[]}"#, "application/json")
+        }
+        _ => ResponseTemplate::new(404).set_body_raw(
+            r#"{"error":"RepoNotFound","message":"repository not found"}"#,
+            "application/json",
+        ),
+    }
+}
+
+/// null when the token isn't a jwt, because on a write the bearer is whatever the client sent
+fn peek(token: &str) -> Value {
+    token
+        .split('.')
+        .nth(1)
+        .and_then(|claims| URL_SAFE_NO_PAD.decode(claims).ok())
+        .and_then(|claims| serde_json::from_slice(&claims).ok())
+        .unwrap_or_default()
+}
+
+async fn public_record(slingshot: &MockServer, uri: &str, value: Value) {
+    let parts: Vec<_> = uri.trim_start_matches("at://").split('/').collect();
+    Mock::given(method("GET"))
+        .and(wiremock::matchers::path("/xrpc/com.atproto.repo.getRecord"))
+        .and(wiremock::matchers::query_param("repo", parts[0]))
+        .and(wiremock::matchers::query_param("collection", parts[1]))
+        .and(wiremock::matchers::query_param("rkey", parts[2]))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "uri": uri, "cid": common::CID, "value": value })),
+        )
+        .mount(slingshot)
+        .await;
+}
+
+/// uses ingest's own edge extraction because the by-author routes need the edges it derives
+async fn public_edge(edges: &EdgeStore, slingshot: &MockServer, source: &str, value: Value) {
+    let uri = AtUri::<DefaultStr>::new_owned(source).unwrap();
+    let record = Record::from_json_value(&uri.collection().unwrap(), value.clone()).unwrap();
+    edges.upsert_source(&uri, record.extract_edges(&uri).unwrap());
+    public_record(slingshot, source, value).await;
+}
+
+struct Leaky {
+    base: String,
+    served: Vec<String>,
+    keys: Arc<Keys>,
+    _km: MockServer,
+    _plc: MockServer,
+    _slingshot: MockServer,
+}
+
+async fn leaky() -> Leaky {
+    let (owner, stranger, crab) = (
+        signer(OWNER, 3, None),
+        signer(STRANGER, 4, None),
+        signer(CRAB, 6, None),
+    );
+    let (plc, directory) = plc_directory(&[&owner, &stranger, &crab]).await;
+    let edges = Arc::new(EdgeStore::new(RuntimeHasher::default()));
+    seed_edge(&edges, "sh.tangled.repo.source", PRIVATE, "did:plc:forker");
+    seed_edge(
+        &edges,
+        "org.tangled.graph.collaborator",
+        PRIVATE,
+        "did:plc:owner",
+    );
+    seed_edge(&edges, "org.tangled.repo.manifest", OWNER, PUBLIC);
+
+    let slingshot = MockServer::start().await;
+    public_record(
+        &slingshot,
+        &format!("at://{PUBLIC}/org.tangled.repo.manifest/self"),
+        json!({
+            "$type": "org.tangled.repo.manifest",
+            "declaration": { "owner": OWNER, "name": "kelp-forest" },
+            "createdAt": "2026-11-10T00:00:00Z",
+        }),
+    )
+    .await;
+    let star = |repo: &str| {
+        json!({
+            "$type": "org.tangled.feed.star",
+            "subject": { "$type": "org.tangled.feed.star#repo", "identity": repo },
+            "createdAt": "2026-11-10T00:00:00Z",
+        })
+    };
+    let issue = format!("at://{PRIVATE}/org.tangled.track.ticket/i1");
+    let on_issue = json!({ "uri": issue, "cid": common::CID });
+    for (source, value) in [
+        (
+            format!("at://{OWNER}/org.tangled.feed.star/3kstar"),
+            star(PUBLIC),
+        ),
+        (
+            format!("at://{OWNER}/org.tangled.feed.star/3kmine"),
+            star(PRIVATE),
+        ),
+        (
+            format!("at://{FAN}/org.tangled.feed.star/3kfan"),
+            star(PRIVATE),
+        ),
+        (
+            format!("at://{FAN}/org.tangled.feed.subscription/3kwatch"),
+            json!({
+                "$type": "org.tangled.feed.subscription",
+                "subject": { "$type": "org.tangled.feed.subscription#repo", "did": PRIVATE },
+                "createdAt": "2026-11-10T00:00:00Z",
+            }),
+        ),
+    ]
+    .into_iter()
+    .chain([FAN, OWNER].into_iter().flat_map(|author| {
+        [
+            (
+                format!("at://{author}/org.tangled.feed.reaction/3kreact"),
+                json!({
+                    "$type": "org.tangled.feed.reaction",
+                    "subject": on_issue,
+                    "reaction": "\u{1f440}",
+                    "createdAt": "2026-11-10T00:00:00Z",
+                }),
+            ),
+            (
+                format!("at://{author}/org.tangled.feed.comment/3kcomment"),
+                json!({
+                    "$type": "org.tangled.feed.comment",
+                    "subject": on_issue,
+                    "body": { "$type": "org.tangled.markup.markdown", "text": "lovely rocks" },
+                    "createdAt": "2026-11-10T00:00:00Z",
+                }),
+            ),
+        ]
+    })) {
+        public_edge(&edges, &slingshot, &source, value).await;
+    }
+    // public copies that shouldn't exist, a lying record or a bug upstream
+    for (rkey, pull) in [("3kold", false), ("3koldpull", true)] {
+        let source = format!("at://{PRIVATE}/org.tangled.track.ticket/{rkey}");
+        public_edge(&edges, &slingshot, &source, common::ticket(pull)).await;
+    }
+
+    let km = MockServer::start().await;
+    Mock::given(wiremock::matchers::any())
+        .respond_with(mirror_answer)
+        .mount(&km)
+        .await;
+
+    let private = private_index(PRIVATE, OWNER, HELPER);
+    private.note_space(
+        Url::parse("https://knot.oyster.cafe").unwrap(),
+        &Did::new_owned(OWN).unwrap(),
+        None,
+    );
+    common::put_private(
+        &private,
+        OWN,
+        "org.tangled.repo.manifest",
+        "self",
+        json!({
+            "$type": "org.tangled.repo.manifest",
+            "declaration": { "owner": CRAB, "name": "Moss-Den" },
+            "createdAt": "2026-11-10T00:00:00Z",
+        }),
+    );
+    let state = state(&km, &slingshot, directory, edges, private);
+    common::claim(&state, PUBLIC, OWNER, "kelp-forest");
+    let (app, served) = bobbin_xrpc::router_and_served(state);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    Leaky {
+        base,
+        served,
+        keys: Arc::new(Keys {
+            owner,
+            stranger,
+            crab,
+            forged: signer(OWNER, 9, None),
+            bobbin: signer(BOBBIN, 5, None),
+        }),
+        _km: km,
+        _plc: plc,
+        _slingshot: slingshot,
+    }
+}
+
+fn nsid(nsid: &str) -> Nsid<DefaultStr> {
+    Nsid::new_owned(nsid).unwrap()
+}
+
+fn read(who: &ServiceSigner, lxm: &str, bound: &[(&str, Value)]) -> String {
+    who.bound_token(&Did::new_owned(BOBBIN).unwrap(), &nsid(lxm), now(), bound)
+}
+
+fn pushed(who: &ServiceSigner, bound: &[(&str, Value)]) -> String {
+    who.bound_token(&Did::new_owned(KNOT).unwrap(), &nsid(PUSH), now(), bound)
+}
+
+fn credential(who: &ServiceSigner, lxm: &str, bound: &[(&str, Value)]) -> String {
+    match WRITES.contains(&lxm) {
+        true => pushed(who, bound),
+        false => read(who, lxm, bound),
+    }
+}
+
+struct Keys {
+    owner: ServiceSigner,
+    stranger: ServiceSigner,
+    crab: ServiceSigner,
+    /// the owner's did with a key that isn't theirs
+    forged: ServiceSigner,
+    bobbin: ServiceSigner,
+}
+
+fn bobbins(keys: &Keys, lxm: &str) -> String {
+    keys.bobbin.bound_token(
+        &Did::new_owned(MIRROR).unwrap(),
+        &nsid(lxm),
+        now(),
+        &[("repos", json!([PRIVATE]))],
+    )
+}
+
+fn callers(keys: &Arc<Keys>) -> Vec<Caller> {
+    type Mint = fn(&Keys, &str) -> Option<String>;
+    let minted: [(&str, Mint); 9] = [
+        ("nobody", |_, _| None),
+        ("a stranger", |k, lxm| {
+            Some(credential(&k.stranger, lxm, &[]))
+        }),
+        ("the owner of another private repo", |k, lxm| {
+            Some(credential(&k.crab, lxm, &[]))
+        }),
+        ("the owner, expired", |k, lxm| {
+            Some(credential(&k.owner, lxm, &[("exp", json!(now() - 10))]))
+        }),
+        // a push token's audience is the mirror's to check. a write gets a stranger's token here
+        ("a token for another audience", |k, lxm| {
+            let who = match WRITES.contains(&lxm) {
+                true => &k.stranger,
+                false => &k.owner,
+            };
+            Some(credential(who, lxm, &[("aud", json!(MIRROR))]))
+        }),
+        ("the owner, for another method", |k, lxm| {
+            let other = match lxm {
+                "org.tangled.repo.getRepo" => "org.tangled.repo.getRepos",
+                _ if WRITES.contains(&lxm) => lxm,
+                _ => "org.tangled.repo.getRepo",
+            };
+            Some(credential(&k.owner, lxm, &[("lxm", json!(other))]))
+        }),
+        ("the owner's did under another key", |k, lxm| {
+            Some(credential(&k.forged, lxm, &[]))
+        }),
+        ("bobbin's mirror token for the private repo", |k, lxm| {
+            Some(bobbins(k, lxm))
+        }),
+        ("garbage", |_, _| Some("a.b.c".to_owned())),
+    ];
+    let mut callers: Vec<Caller> = minted
+        .into_iter()
+        .map(|(name, mint)| {
+            let keys = keys.clone();
+            Caller::new(name, move |request, for_| {
+                if let Some(token) = mint(&keys, for_.nsid) {
+                    request.bearer(&token);
+                }
+            })
+        })
+        .collect();
+    let keys = keys.clone();
+    // a replayed token is the same bytes on both requests of a pair
+    let at = now();
+    callers.push(Caller::new(
+        "a stranger sending bobbin's token in the url",
+        move |request, for_| {
+            let token = keys.bobbin.bound_token(
+                &Did::new_owned(MIRROR).unwrap(),
+                &nsid(for_.nsid),
+                at,
+                &[("repos", json!([PRIVATE])), ("jti", json!("replayed"))],
+            );
+            request.query("token", &token);
+            request.bearer(&credential(&keys.stranger, for_.nsid, &[]));
+        },
+    ));
+    callers
+}
+
+fn owner(keys: &Arc<Keys>) -> Caller {
+    let keys = keys.clone();
+    Caller::new("the owner", move |request: &mut Request, for_| {
+        request.bearer(&credential(&keys.owner, for_.nsid, &[]))
+    })
+}
+
+/// a minimal lexicon for a route that has no lexicon file
+fn query(id: &str, params: Value) -> Value {
+    let required: Vec<_> = params.as_object().unwrap().keys().cloned().collect();
+    json!({
+        "lexicon": 1,
+        "id": id,
+        "defs": { "main": {
+            "type": "query",
+            "parameters": { "type": "params", "required": required, "properties": params },
+        } },
+    })
+}
+
+fn did_param() -> Value {
+    json!({ "type": "string", "format": "did" })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
+    let w = leaky().await;
+    // the routes about a user are only scanned for canaries, which says nothing if they're empty
+    for route in ["listRepos", "countRepos"] {
+        let url = format!("{}/xrpc/org.tangled.repo.{route}?subject={OWNER}", w.base);
+        let body = reqwest::get(url).await.unwrap().text().await.unwrap();
+        assert!(
+            body.contains(PUBLIC) || body.contains(r#""count":1"#),
+            "{route} {body}"
+        );
+    }
+
+    let lexicons = Lexicons::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../lexicons"));
+    let pool = Pool {
+        private: PRIVATE.to_owned(),
+        own: Some(OWN.to_owned()),
+        public: PUBLIC.to_owned(),
+        made_up: UNKNOWN.to_owned(),
+        twin: TWIN.to_owned(),
+        user: Some(OWNER.to_owned()),
+    };
+    let uri = json!({ "type": "string", "format": "at-uri" });
+    let mut service = Service::new(&w.base, lexicons, pool, owner(&w.keys), w.served.clone());
+    for caller in callers(&w.keys) {
+        service = service.caller(caller);
+    }
+    for canary in ["Shell-Cove", "shell-cove", "tide pools", HELPER]
+        .iter()
+        .chain(GIT)
+    {
+        service = service.canary(canary);
+    }
+    let published = "the record is public on the author's pds, the web is what keeps people from \
+                     writing these for private repos, and it goes away when private repos move \
+                     to atproto spaces with subscriptions";
+    for nsid in [
+        "org.tangled.feed.listStarsBy",
+        "org.tangled.feed.listReactionsBy",
+        "org.tangled.feed.listCommentsBy",
+    ] {
+        service = service.published(nsid, published);
+    }
+    let notice =
+        "a notice answers {} whatever space it names, mirror_notices.rs checks who may send one";
+    for nsid in [
+        "org.tangled.space.notifyWrite",
+        "org.tangled.space.notifySpaceDeleted",
+        "org.tangled.knot.notifyLeaseGranted",
+        "org.tangled.knot.notifyLeaseLapsed",
+    ] {
+        service = service.nothing_private(nsid, notice);
+    }
+    let report = service
+        .names(|did| {
+            match did {
+                PRIVATE => "Shell-Cove",
+                TWIN => "Shell-Dune",
+                OWN => "Moss-Den",
+                PUBLIC => "kelp-forest",
+                _ => "no-such-repo",
+            }
+            .to_owned()
+        })
+        .lexicon(query("org.tangled.track.getTicket", json!({ "uri": uri })))
+        .lexicon(query(
+            "org.tangled.track.getTickets",
+            json!({ "uris": { "type": "array", "items": uri } }),
+        ))
+        .lexicon(query("org.tangled.bobbin.getCoverage", json!({})))
+        .lexicon(query(
+            "org.tangled.feed.subscription.getForActor",
+            json!({ "subject": { "type": "string" }, "actor": did_param() }),
+        ))
+        .lexicon(query(
+            "blue.microcosm.identity.resolveMiniDoc",
+            json!({ "identifier": { "type": "string", "format": "at-identifier" } }),
+        ))
+        .lexicon(query(
+            "sh.tangled.git.temp2.getBlob",
+            json!({ "repo": did_param(), "ref": { "type": "string" }, "path": { "type": "string" } }),
+        ))
+        .lexicon(query(
+            "sh.tangled.git.temp.formatPatch",
+            json!({ "repo": did_param(), "from": { "type": "string" }, "to": { "type": "string" } }),
+        ))
+        .slot("org.tangled.repo.getRepo#repo", "at://{repo}/org.tangled.repo.manifest/self")
+        .slot("org.tangled.repo.getRepos#repos", "at://{repo}/org.tangled.repo.manifest/self")
+        .list("repos", 2)
+        .list("dids", 2)
+        .user("org.tangled.repo.getRepoByName#owner")
+        .slot("org.tangled.repo.getRepoByName#name", "{name}")
+        .user("org.tangled.temp.repo.getRepoByName#owner")
+        .slot("org.tangled.temp.repo.getRepoByName#name", "{name}")
+        .slot("org.tangled.actor.getProfile#actor", "at://{user}/sh.tangled.actor.profile/self")
+        .slot("org.tangled.actor.getProfiles#actors", "at://{user}/sh.tangled.actor.profile/self")
+        .slot("uri", "at://{repo}/org.tangled.track.ticket/i1")
+        .slot("uris", "at://{repo}/org.tangled.track.ticket/i1")
+        .slot("ticket", "at://{repo}/org.tangled.track.ticket/p1")
+        .slot("org.tangled.feed.listStars#subject", "{repo}")
+        .slot("org.tangled.feed.countStars#subject", "{repo}")
+        .slot("org.tangled.feed.getStar#subject", "{repo}")
+        .user("org.tangled.feed.getStar#actor")
+        .slot("org.tangled.feed.listComments#subject", "at://{repo}/org.tangled.track.ticket/i1")
+        .slot("org.tangled.feed.countComments#subject", "at://{repo}/org.tangled.track.ticket/i1")
+        .slot("org.tangled.feed.listReactions#subject", "at://{repo}/org.tangled.track.ticket/i1")
+        .slot("org.tangled.feed.countReactions#subject", "at://{repo}/org.tangled.track.ticket/i1")
+        .slot("org.tangled.label.listDefinitions#subject", "{repo}")
+        .slot("org.tangled.label.countDefinitions#subject", "{repo}")
+        .slot("org.tangled.repo.listArtifacts#subject", "{repo}")
+        .slot("org.tangled.repo.countArtifacts#subject", "{repo}")
+        .slot("org.tangled.temp.notification.listRecipients#subject", "{repo}")
+        .slot("org.tangled.feed.subscription.getForActor#subject", "{repo}")
+        .slot("org.tangled.feed.subscription.getForActor#actor", FAN)
+        .slot("org.tangled.string.listStrings#subject", "{user}")
+        .slot("org.tangled.string.countStrings#subject", "{user}")
+        .slot("org.tangled.string.getString#uri", "at://{user}/sh.tangled.string/3kstr")
+        .slot("publicKey", "at://{user}/sh.tangled.publicKey/3kkey")
+        .omit("author")
+        .user("org.tangled.repo.listRepos#subject")
+        .user("org.tangled.repo.countRepos#subject")
+        .user("actor")
+        .user("viewer")
+        .user("actors")
+        .user("identifier")
+        .user("org.tangled.graph.listFollows#subject")
+        .user("org.tangled.graph.countFollows#subject")
+        .user("org.tangled.graph.getFollow#subject")
+        .user("org.tangled.publicKey.listKeys#subject")
+        .user("org.tangled.publicKey.countKeys#subject")
+        .user("org.tangled.feed.listStarsBy#subject")
+        .user("org.tangled.feed.countStarsBy#subject")
+        .user("org.tangled.feed.listReactionsBy#subject")
+        .user("org.tangled.feed.countReactionsBy#subject")
+        .user("org.tangled.graph.listFollowsBy#subject")
+        .user("org.tangled.graph.countFollowsBy#subject")
+        .user("org.tangled.repo.listCollaboratorInvitesBy#subject")
+        .user("org.tangled.repo.listArtifactsBy#subject")
+        .user("org.tangled.repo.countArtifactsBy#subject")
+        .user("org.tangled.repo.listCollaboratorsBy#subject")
+        .user("org.tangled.repo.countCollaboratorsBy#subject")
+        .user("org.tangled.feed.listCommentsBy#subject")
+        .user("org.tangled.feed.countCommentsBy#subject")
+        .value("q", json!("tide"))
+        .value("ref", json!("main"))
+        .value("path", json!("README.md"))
+        .value("prefix", json!("shell"))
+        .value("tag", json!("v1"))
+        .value("org.tangled.temp.git.getBranch#name", json!("main"))
+        .value("from", json!(COMMIT))
+        .value("to", json!(COMMIT))
+        .value("base", json!(COMMIT))
+        .value("head", json!(COMMIT))
+        .value("baseCommit", json!(COMMIT))
+        .value("headCommit", json!(COMMIT))
+        .value("baseCommit1", json!(COMMIT))
+        .value("baseCommit2", json!(COMMIT))
+        .value("headCommit1", json!(COMMIT))
+        .value("headCommit2", json!(COMMIT))
+        .value("targetCommit", json!(COMMIT))
+        .value("sourceCommit", json!(COMMIT))
+        .value("target.commit", json!(COMMIT))
+        .value("source.commit", json!(COMMIT))
+        .value("branch", json!("main"))
+        .value("org.tangled.temp.git.deleteBranch#branch", json!("feature"))
+        .value("style", json!("merge"))
+        .value("rev", json!("3jzfcijpj2z2a"))
+        .value("ops", json!([]))
+        .value("blocks", json!({ "$bytes": "" }))
+        .nothing_private(
+            "org.tangled.search.query",
+            "the search index only takes records from the public firehose",
+        )
+        .nothing_private(
+            "org.tangled.temp.git.syncFork",
+            "a private repo can't be forked",
+        )
+        .skip(
+            "org.tangled.bobbin.awaitRecord",
+            "it waits for the firehose to settle a record and answers only the settlement, \
+             private records never come through the firehose",
+        )
+        .skip(
+            "org.tangled.temp.search.searchCode",
+            "code search is a separate service this world doesn't run",
+        )
+        .skip(
+            "org.tangled.query.enrichResponse",
+            "it runs the routes checked here through the router itself, enrich.rs checks its \
+             private payloads",
+        )
+        .skip(
+            "org.tangled.foster.unmarkLiarAccount",
+            "names no repo, hydrant checks the caller",
+        )
+        .skip(
+            "com.bad-example.pocket.getPreferences",
+            "the caller's own preferences at the pocket service, names no repo",
+        )
+        .skip(
+            "com.bad-example.pocket.putPreferences",
+            "the caller's own preferences at the pocket service, names no repo",
+        )
+        .check()
+        .await;
+    report.assert_clean();
+}

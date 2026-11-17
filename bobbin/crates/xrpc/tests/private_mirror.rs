@@ -8,8 +8,8 @@ use bobbin_resolver::RepoIdResolver;
 use bobbin_runtime::{RuntimeHasher, SystemClock};
 use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
-use bobbin_space_sync::ServiceSigner;
-use bobbin_xrpc::{AppState, router};
+use bobbin_space_sync::{PrivateIndex, ServiceSigner};
+use bobbin_xrpc::{AppState, Directory, router};
 use http::{Request, Response, StatusCode};
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
@@ -21,6 +21,8 @@ use wiremock::matchers::method;
 use wiremock::{Match, Mock, MockServer, ResponseTemplate};
 
 mod common;
+#[path = "private_mirror/leak.rs"]
+mod leak;
 use common::{now, plc_directory, private_index, seed_edge, signer};
 
 const BOBBIN: &str = "did:web:bobbin.example";
@@ -159,6 +161,30 @@ async fn world() -> World {
         .with_priority(1)
         .mount(&km)
         .await;
+    let private = private_index(PRIVATE, OWNER, HELPER);
+    private.note_space(
+        Url::parse("https://knot.oyster.cafe").unwrap(),
+        &Did::new_owned(HIDDEN).unwrap(),
+        None,
+    );
+    let state = state(&km, &slingshot, directory, edges, private);
+    World {
+        app: router(state),
+        km,
+        owner,
+        stranger,
+        _plc: plc,
+        _slingshot: slingshot,
+    }
+}
+
+fn state(
+    km: &MockServer,
+    slingshot: &MockServer,
+    directory: Directory,
+    edges: Arc<EdgeStore>,
+    private: PrivateIndex,
+) -> AppState {
     let clock = Arc::new(SystemClock::new());
     let mirror = bobbin_knot_proxy::MirrorProxy::new(
         &Url::parse(&km.uri()).unwrap(),
@@ -166,14 +192,8 @@ async fn world() -> World {
         RuntimeHasher::default(),
     )
     .unwrap();
-    let private = private_index(PRIVATE, OWNER, HELPER);
-    private.note_space(
-        Url::parse("https://knot.oyster.cafe").unwrap(),
-        &Did::new_owned(HIDDEN).unwrap(),
-        None,
-    );
     let (notices, _inbox) = mpsc::channel(1);
-    let state = AppState::new(
+    AppState::new(
         Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024))),
         SlingshotClient::with_default_http(Url::parse(&slingshot.uri()).unwrap()).unwrap(),
         edges,
@@ -187,15 +207,7 @@ async fn world() -> World {
     .with_private(Arc::new(private).reader())
     .with_signer(Some(Arc::new(signer(BOBBIN, 5, None))))
     .with_mirror(Some(Arc::new(mirror)))
-    .with_mirror_notices(Did::new_owned(MIRROR).unwrap(), notices);
-    World {
-        app: router(state),
-        km,
-        owner,
-        stranger,
-        _plc: plc,
-        _slingshot: slingshot,
-    }
+    .with_mirror_notices(Did::new_owned(MIRROR).unwrap(), notices)
 }
 
 impl World {
