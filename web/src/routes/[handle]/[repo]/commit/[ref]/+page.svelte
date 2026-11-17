@@ -70,11 +70,15 @@
 	/>
 	{#if patchPreload}
 		<!-- In body because svelte:head cannot be placed inside conditional blocks. -->
+		<!-- a preload only serves a fetch with the same credentials. the server can't see bobbin's
+		     half and guesses from the web's, so a refused bobbin half costs a second download -->
 		<link
 			rel="preload"
 			href={patchPreload}
 			as="fetch"
-			crossorigin="anonymous"
+			crossorigin={data.viewer && data.viewer.did === data.auth?.did
+				? "use-credentials"
+				: "anonymous"}
 			fetchpriority="high"
 		/>
 	{/if}
