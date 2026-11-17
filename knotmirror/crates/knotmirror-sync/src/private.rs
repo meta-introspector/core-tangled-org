@@ -83,11 +83,6 @@ pub struct PrivateRuntime {
     pub notices: mpsc::Receiver<PrivateNotice>,
 }
 
-struct Knot {
-    host: KnotHost,
-    did: String,
-}
-
 struct Space {
     did: Did,
     expires_at: Option<DateTime<Utc>>,
@@ -524,9 +519,12 @@ impl Shared {
     }
 
     async fn take_from(&self, host: KnotHost, repos: Vec<Did>) {
-        let (spaces, run) = match self.list(&host).await {
-            Ok(Some(listing)) => listing,
-            Ok(None) => return,
+        let Some(run) = self.listings.begin(host.url().as_str()) else {
+            debug!(knot = %host.url(), "already listing the knot");
+            return;
+        };
+        let spaces = match self.list_spaces(&host).await {
+            Ok(spaces) => spaces,
             Err(error) => {
                 debug!(knot = %host.url(), %error, "no spaces listing, trying again next tick");
                 return;
@@ -545,21 +543,6 @@ impl Shared {
             .for_each(|repo| {
                 wanted.remove(repo);
             });
-    }
-
-    /// `None` means another listing of this knot is running, not that it has no spaces
-    async fn list(&self, host: &KnotHost) -> Result<Option<(Vec<Space>, Run)>, PrivateError> {
-        let Some(run) = self.listings.begin(host.url().as_str()) else {
-            debug!(knot = %host.url(), "already listing the knot");
-            return Ok(None);
-        };
-        let spaces = self.fetch_spaces(host).await?;
-        Ok(Some((spaces, run)))
-    }
-
-    async fn fetch_spaces(&self, host: &KnotHost) -> Result<Vec<Space>, PrivateError> {
-        let knot = self.knot(host.clone()).await?;
-        self.list_spaces(&knot).await
     }
 
     /// renewing instead of upserting keeps a repo that moved to another knot where it is
@@ -611,7 +594,7 @@ impl Shared {
             }
         };
         let run = self.listings.begin_when_free(host.url().as_str()).await;
-        let spaces = match self.fetch_spaces(&host).await {
+        let spaces = match self.list_spaces(&host).await {
             Ok(spaces) => spaces,
             Err(error) => {
                 debug!(hostname, %error, "no spaces listing, skipping the host");
@@ -678,7 +661,7 @@ impl Shared {
             return;
         };
         let listing = match KnotHost::parse(&knot) {
-            Ok(host) => self.fetch_spaces(&host).await,
+            Ok(host) => self.list_spaces(&host).await,
             Err(error) => Err(PrivateError::Request {
                 url: knot.clone(),
                 error: error.to_string(),
@@ -794,19 +777,11 @@ impl Shared {
         Ok(record.value.default_branch)
     }
 
-    async fn knot(&self, host: KnotHost) -> Result<Knot, PrivateError> {
+    async fn list_spaces(&self, host: &KnotHost) -> Result<Vec<Space>, PrivateError> {
         #[derive(serde::Deserialize)]
         struct Described {
             did: String,
         }
-        let described: Described = self.get_json(&host, DESCRIBE_KNOT, &[], None).await?;
-        Ok(Knot {
-            host,
-            did: described.did,
-        })
-    }
-
-    async fn list_spaces(&self, knot: &Knot) -> Result<Vec<Space>, PrivateError> {
         #[derive(serde::Deserialize)]
         struct Page {
             #[serde(default)]
@@ -819,6 +794,7 @@ impl Shared {
             #[serde(rename = "expiresAt")]
             expires_at: Option<String>,
         }
+        let knot: Described = self.get_json(host, DESCRIBE_KNOT, &[], None).await?;
         let mut spaces = Vec::new();
         let mut cursor: Option<String> = None;
         for _ in 0..PAGE_LIMIT {
@@ -829,7 +805,7 @@ impl Shared {
             // the token audience is the knot's did because listSpaces names no repo
             let token = self.signer.token(&knot.did, LIST_SPACES, self.now_secs());
             let page: Page = self
-                .get_json(&knot.host, LIST_SPACES, &query, Some(token))
+                .get_json(host, LIST_SPACES, &query, Some(token))
                 .await?;
             spaces.extend(page.spaces.into_iter().filter_map(|view| {
                 Some(Space {
