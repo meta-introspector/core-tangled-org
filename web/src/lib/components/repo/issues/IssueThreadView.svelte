@@ -25,10 +25,13 @@
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import Ban from "$icon/ban";
+	import ChevronDown from "$icon/chevron-down";
+	import CircleCheck from "$icon/circle-check";
 	import CircleDot from "$icon/circle-dot";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { cobRefOf } from "#lib/api/cob.ts";
 	import type { Blob } from "@atcute/lexicons/interfaces";
+	import type { TicketState } from "#lib/api/records.ts";
 	import StaleReload from "#lib/components/ui/StaleReload.svelte";
 	import {
 		editTicket,
@@ -56,7 +59,10 @@
 	import ProfilePopover from "#lib/components/profile/ProfilePopover.svelte";
 	import EntitySubscribeButton from "#lib/components/repo/EntitySubscribeButton.svelte";
 	import type { RepoInfo } from "#lib/components/repo/types.ts";
-	import Button from "#lib/components/ui/Button.svelte";
+	import Button, { buttonIcon } from "#lib/components/ui/Button.svelte";
+	import ButtonGroup from "#lib/components/ui/ButtonGroup.svelte";
+	import Dropdown from "#lib/components/ui/Dropdown.svelte";
+	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
 	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
 	import { mobile } from "#lib/mobile.svelte.ts";
 	import Spinner from "#lib/components/ui/Spinner.svelte";
@@ -173,10 +179,9 @@
 		Boolean(auth.currentDid) && (auth.currentDid === issue.authorDid || Boolean(props.canPush))
 	);
 
-	const changeState = createAction(async () => {
+	const changeState = createAction(async (next: TicketState) => {
 		const agent = auth.agent;
 		if (!agent) return;
-		const next = issue.state === "open" ? "closed" : "open";
 		const written = await setTicketState(agent, knot, cobRefOf(issue), next);
 		// the next write needs this cid, so take it before bobbin catches up
 		issue = { ...issue, state: next, cid: written.cid };
@@ -190,15 +195,20 @@
 	const assigneeHeadingId = `${baseId}-assignees`;
 
 	let closeConfirmOpen = $state(false);
+	let closeTarget = $state<Extract<TicketState, "closed" | "completed">>("closed");
 
-	const requestStateChange = () => {
-		if (issue.state === "open" && mobile.current) closeConfirmOpen = true;
-		else changeState.run();
+	const requestClose = (state: Extract<TicketState, "closed" | "completed">) => {
+		if (mobile.current) {
+			closeTarget = state;
+			closeConfirmOpen = true;
+		} else {
+			changeState.run(state);
+		}
 	};
 
 	const confirmClose = () => {
 		closeConfirmOpen = false;
-		changeState.run();
+		changeState.run(closeTarget);
 	};
 
 	const removeIssue = async () => {
@@ -237,15 +247,36 @@
 
 {#snippet stateChange(full: boolean)}
 	{#if canChangeState}
-		<Button
-			icon={changeState.loading ? Spinner : issue.state === "open" ? Ban : CircleDot}
-			disabled={changeState.loading}
-			onclick={requestStateChange}
-			data-state={issue.state}
-			class={full ? "w-full" : "shrink-0"}
-		>
-			{issue.state === "open" ? "Close issue" : "Reopen issue"}
-		</Button>
+		{#if issue.state === "open"}
+			<ButtonGroup class={full ? "w-full" : "shrink-0"}>
+				<Button
+					class="flex-1"
+					icon={Ban}
+					disabled={changeState.loading}
+					loading={changeState.loading}
+					onclick={() => requestClose("closed")}
+				>
+					Close issue
+				</Button>
+				<Dropdown variant="button" square align="right" label="Close options">
+					{#snippet trigger()}
+						<ChevronDown class={buttonIcon()} />
+					{/snippet}
+					<DropdownItem icon={CircleCheck} onclick={() => requestClose("completed")}>
+						Mark as completed
+					</DropdownItem>
+				</Dropdown>
+			</ButtonGroup>
+		{:else}
+			<Button
+				icon={changeState.loading ? Spinner : CircleDot}
+				disabled={changeState.loading}
+				onclick={() => changeState.run("open")}
+				class={full ? "w-full" : "shrink-0"}
+			>
+				Reopen issue
+			</Button>
+		{/if}
 		{#if changeState.error}
 			<span
 				data-testid="stateChangeError"
@@ -311,9 +342,11 @@
 		{/if}
 		<ConfirmModal
 			bind:open={closeConfirmOpen}
-			title="Close this issue?"
+			title={closeTarget === "completed"
+				? "Mark this issue as completed?"
+				: "Close this issue?"}
 			description="You can reopen it at any time."
-			confirmLabel="Close issue"
+			confirmLabel={closeTarget === "completed" ? "Mark as completed" : "Close issue"}
 			onconfirm={confirmClose}
 		/>
 

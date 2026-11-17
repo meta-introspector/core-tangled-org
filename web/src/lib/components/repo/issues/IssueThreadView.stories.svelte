@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import { expect, userEvent, within } from "storybook/test";
+	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import { sampleMarkup, sampleCommentPage } from "#fixtures/comments.ts";
 	import IssueThreadView, {
 		type IssueData
@@ -103,4 +103,19 @@
 		markup={sampleMarkup}
 		{repo}
 	/>
+</Story>
+
+<Story
+	name="Close offers completed"
+	asChild
+	parameters={{ auth: true, notifications: true }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: "Close options" }));
+		const completed = await canvas.findByRole("menuitem", { name: "Mark as completed" });
+		await waitFor(() => expect(completed).toBeVisible());
+		await expect(canvas.getAllByRole("menuitem")).toHaveLength(1);
+	}}
+>
+	<IssueThreadView {issue} comments={sampleCommentPage} markup={sampleMarkup} {repo} canPush />
 </Story>
