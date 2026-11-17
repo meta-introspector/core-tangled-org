@@ -897,31 +897,15 @@ where
                       headers: HeaderMap,
                       socket: SocketPeer,
                       Query(params): Query<ProxyParams>| {
-                    guarded(handler, state, auth, headers, socket, params, nsid.clone())
+                    // the check is here because a handler could forget it. a refused viewer is
+                    // forwarded with no token, and the mirror answers like the repo doesn't exist
+                    let private = !refuses_any_repo(&state, &params, auth_did(&auth).as_ref())
+                        && mirrors_private(&state, &params);
+                    handler(state, headers, socket, params, nsid.clone(), private)
                 },
             ),
         )
     })
-}
-
-// the check is here because a handler could forget it. a refused viewer is forwarded with no
-// token, and the mirror answers like the repo doesn't exist
-async fn guarded<H, Fut>(
-    handler: H,
-    state: AppState,
-    auth: Option<VerifiedServiceAuth<'static>>,
-    headers: HeaderMap,
-    socket: SocketPeer,
-    params: ProxyParams,
-    nsid: Nsid<DefaultStr>,
-) -> Result<Response, XrpcError>
-where
-    H: Fn(AppState, HeaderMap, SocketPeer, ProxyParams, Nsid<DefaultStr>, bool) -> Fut,
-    Fut: Future<Output = Result<Response, XrpcError>>,
-{
-    let private = !refuses_any_repo(&state, &params, auth_did(&auth).as_ref())
-        && mirrors_private(&state, &params);
-    handler(state, headers, socket, params, nsid, private).await
 }
 
 #[derive(Clone, Debug)]
