@@ -63,6 +63,10 @@ impl PrivateLayout {
             other => other,
         }
     }
+
+    pub fn open_scratch(&self, repo: &Did) -> Result<TempRepository, Error> {
+        open_scratch(&[self.repo_path(repo)])
+    }
 }
 
 impl Layout {
@@ -80,37 +84,40 @@ impl Layout {
     }
 
     pub fn open_scratch(&self, dids: &[&Did]) -> Result<TempRepository, Error> {
-        if dids.is_empty() {
-            return Err(Error::NotEnoughRepos);
-        }
-        let alternates = dids
-            .iter()
-            .copied()
-            .unique()
-            .map(|did| {
-                std::fs::canonicalize(self.repo_path(did).join("objects"))
-                    .map(|dir| format!("{}\n", dir.display()))
-                    .map_err(|_| Error::RepoNotFound)
-            })
-            .collect::<Result<String, _>>()?;
-
-        let object_hash = self.open(dids[0])?.object_hash();
-        let scratch = tempfile::tempdir()?;
-        gix::ThreadSafeRepository::init(
-            scratch.path(),
-            gix::create::Kind::Bare,
-            gix::create::Options {
-                object_hash: Some(object_hash),
-                ..Default::default()
-            },
-        )?;
-
-        let info_dir = scratch.path().join("objects").join("info");
-        std::fs::create_dir_all(&info_dir)?;
-        std::fs::write(info_dir.join("alternates"), alternates)?;
-
-        Ok(TempRepository::open(scratch)?)
+        let repos = dids.iter().copied().unique().map(|did| self.repo_path(did));
+        open_scratch(&repos.collect::<Vec<_>>())
     }
+}
+
+fn open_scratch(repos: &[PathBuf]) -> Result<TempRepository, Error> {
+    let Some(first) = repos.first() else {
+        return Err(Error::NotEnoughRepos);
+    };
+    let alternates = repos
+        .iter()
+        .map(|repo| {
+            std::fs::canonicalize(repo.join("objects"))
+                .map(|dir| format!("{}\n", dir.display()))
+                .map_err(|_| Error::RepoNotFound)
+        })
+        .collect::<Result<String, _>>()?;
+
+    let object_hash = gix::open(first)?.object_hash();
+    let scratch = tempfile::tempdir()?;
+    gix::ThreadSafeRepository::init(
+        scratch.path(),
+        gix::create::Kind::Bare,
+        gix::create::Options {
+            object_hash: Some(object_hash),
+            ..Default::default()
+        },
+    )?;
+
+    let info_dir = scratch.path().join("objects").join("info");
+    std::fs::create_dir_all(&info_dir)?;
+    std::fs::write(info_dir.join("alternates"), alternates)?;
+
+    Ok(TempRepository::open(scratch)?)
 }
 
 #[cfg(test)]
@@ -147,6 +154,26 @@ mod tests {
 
         assert!(private.open(&owner).is_ok());
         assert!(public.open(&owner).is_err());
+    }
+
+    #[test]
+    fn a_private_scratch_repo_reads_the_private_repo_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let public = Layout::new(dir.path().join("public"));
+        let private = PrivateLayout::new(dir.path().join("private"));
+        private.create_root().unwrap();
+        let owner = did("did:plc:owner");
+        gix::init_bare(private.repo_path(&owner)).unwrap();
+
+        let scratch = private.open_scratch(&owner).unwrap();
+        let alternates =
+            std::fs::read_to_string(scratch.git_dir().join("objects/info/alternates")).unwrap();
+        let objects = std::fs::canonicalize(private.repo_path(&owner).join("objects")).unwrap();
+        assert_eq!(alternates, format!("{}\n", objects.display()));
+        assert!(matches!(
+            public.open_scratch(&[&owner]),
+            Err(Error::RepoNotFound)
+        ));
     }
 
     #[test]
