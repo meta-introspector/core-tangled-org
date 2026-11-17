@@ -44,19 +44,31 @@ const SECURITY_HEADERS: [string, string][] = [
 	["content-security-policy", "frame-ancestors 'none'"]
 ];
 
-const withSecurityHeaders = (res: Response): Response => {
-	const missing = SECURITY_HEADERS.filter(([name]) => !res.headers.has(name));
-	if (missing.length === 0) return res;
+const withHeaders = (res: Response, headers: [string, string][]): Response => {
+	if (headers.length === 0) return res;
 	try {
-		for (const [name, value] of missing) res.headers.set(name, value);
+		for (const [name, value] of headers) res.headers.set(name, value);
 		return res;
 	} catch {
 		// an upstream fetch's response handed back as is has immutable headers
 		const copy = new Response(res.body, res);
-		for (const [name, value] of missing) copy.headers.set(name, value);
+		for (const [name, value] of headers) copy.headers.set(name, value);
 		return copy;
 	}
 };
+
+const withSecurityHeaders = (res: Response): Response =>
+	withHeaders(
+		res,
+		SECURITY_HEADERS.filter(([name]) => !res.headers.has(name))
+	);
+
+// private data in a streamed promise can arrive after the headers went out.
+// a route that set its own caching keeps it unless bobbin said no-store
+const withViewerCaching = (res: Response, locals: App.Locals): Response =>
+	locals.bobbinNoStore || (locals.viewerForwarded && !res.headers.has("cache-control"))
+		? withHeaders(res, [["cache-control", "private, no-store"]])
+		: res;
 
 const firstSegment = (url: URL) => /^\/([^/]*)(.*)$/.exec(url.pathname) ?? [];
 
@@ -174,12 +186,15 @@ export const handleFetch: HandleFetch = async (input) => {
 	const startedAt = performance.now();
 	const url = new URL(input.request.url);
 	const host = upstreamHost(url, ours);
-	const request = isBobbin(url)
-		? withViewer(input.request, viewerToken(input.event.cookies))
-		: input.request;
+	const toBobbin = isBobbin(url);
+	const token = toBobbin ? viewerToken(input.event.cookies) : null;
+	if (token) input.event.locals.viewerForwarded = true;
+	const request = toBobbin ? withViewer(input.request, token) : input.request;
 	let timedOut = false;
 	try {
 		const response = await boundedFetch({ ...input, request }, () => (timedOut = true));
+		if (toBobbin && /\bno-store\b/i.test(response.headers.get("cache-control") ?? ""))
+			input.event.locals.bobbinNoStore = true;
 		recordUpstream(host, "ok", response.status, startedAt);
 		return response;
 	} catch (error) {
@@ -261,7 +276,7 @@ const serve: Handle = async ({ event, resolve }) => {
 			return name === "content-type" || name === "content-length";
 		}
 	});
-	return withSecurityHeaders(response);
+	return withSecurityHeaders(withViewerCaching(response, event.locals));
 };
 
 // counted to the response, not to the end of its body

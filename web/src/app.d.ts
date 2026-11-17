@@ -35,6 +35,11 @@ declare global {
 			diffFold?: DiffFold;
 		}
 
+		interface Locals {
+			viewerForwarded?: boolean;
+			bobbinNoStore?: boolean;
+		}
+
 		interface Platform {
 			// the worker's execution context, only present on Cloudflare
 			ctx?: { waitUntil(promise: Promise<unknown>): void };
