@@ -5,7 +5,7 @@
 	export const workflowLogs = tv({
 		slots: {
 			viewport:
-				"min-h-0 flex-1 scrollbar-gutter-stable overflow-y-auto typography-monospace-regular",
+				"min-h-0 flex-1 scrollbar-gutter-stable overflow-y-auto typography-monospace-regular [overflow-anchor:none]",
 			sizer: "relative w-full",
 			row: "absolute top-0 left-0 flex w-full",
 			header: "sticky top-0 z-10 flex w-full cursor-pointer items-center gap-xs rounded-t-md border-x border-t border-border-default bg-background-default px-sm text-left font-sans typography-paragraph-regular",
@@ -56,8 +56,6 @@
 
 	const distanceFromEnd = (scroller: HTMLElement): number =>
 		scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
-
-	const OFFSET_SLACK = 1;
 </script>
 
 <script lang="ts">
@@ -66,9 +64,7 @@
 	import {
 		createVirtualizer,
 		defaultRangeExtractor,
-		elementScroll,
-		type SvelteVirtualizer,
-		type VirtualizerOptions
+		type SvelteVirtualizer
 	} from "@tanstack/svelte-virtual";
 	import ArrowDownToLine from "$icon/arrow-down-to-line";
 	import ChevronDown from "$icon/chevron-down";
@@ -114,23 +110,23 @@
 
 	let { steps, status, workflowStatus, error = null, onready, onvisiblestep }: Props = $props();
 
-	const live = $derived(isLive(workflowStatus));
-
 	const animate = untrack(() => isLive(workflowStatus));
+
+	const live = $derived(
+		isLive(workflowStatus) || (animate && (status === "connecting" || status === "streaming"))
+	);
 
 	let viewport = $state<HTMLDivElement | null>(null);
 	let scrollTop = $state(0);
 	let detached = $state(false);
 	let selecting = $state(false);
 	let pressing = $state(false);
-	let ownedOffset: number | null = null;
-	let openedAtTail = false;
+	let touching = $state(false);
 	const opened = new SvelteMap<number, boolean>();
 	const autoFolded = new SvelteSet<number>();
-	let foldedOnLoad = false;
 	const lastStatus: Record<number, StepStatus> = {};
 
-	const holding = $derived(selecting || pressing);
+	const holding = $derived(selecting || pressing || touching);
 	const following = $derived(live && !detached && !holding);
 
 	const statuses = $derived(stepStatuses(steps, workflowStatus));
@@ -142,38 +138,32 @@
 		const stepStatus = statuses[index];
 		const open =
 			stepStatus === "error" || stepStatus === "active" || index === steps.length - 1;
-		return !open && (step.system || autoFolded.has(step.id));
+		return (
+			!open && (step.system || autoFolded.has(step.id) || (!animate && stepStatus === "done"))
+		);
 	};
 	const collapsed = $derived(new Set(steps.filter(folds).map((step) => step.id)));
 	const rows = $derived(toRows(steps, collapsed));
+	const headerAbove = (index: number): number => {
+		for (let i = Math.min(index, rows.length - 1); i >= 0; i--) {
+			if (rows[i]?.kind === "step") return i;
+		}
+		return -1;
+	};
+
 	const rangeExtractor = (range: Parameters<typeof defaultRangeExtractor>[0]) => {
 		const indexes = defaultRangeExtractor(range);
-		let activeHeader = -1;
-		for (let i = Math.min(range.startIndex, rows.length - 1); i >= 0; i--) {
-			if (rows[i]?.kind === "step") {
-				activeHeader = i;
-				break;
-			}
+		let top = range.startIndex;
+		if (following) {
+			const span = range.endIndex - range.startIndex + 1 + range.overscan;
+			top = Math.max(0, range.count - span);
+			for (let i = top; i < range.count; i++) indexes.push(i);
 		}
-		if (activeHeader !== -1 && !indexes.includes(activeHeader)) {
-			indexes.unshift(activeHeader);
+		for (const from of [range.startIndex, top]) {
+			const header = headerAbove(from);
+			if (header !== -1) indexes.push(header);
 		}
-		return indexes;
-	};
-
-	const scrollToFn: VirtualizerOptions<HTMLDivElement, HTMLElement>["scrollToFn"] = (
-		offset,
-		options,
-		instance
-	) => {
-		ownedOffset = offset;
-		elementScroll(offset, options, instance);
-	};
-
-	const ownsViewport = (scroller: HTMLElement): boolean => {
-		if (ownedOffset === null) return false;
-		if (Math.abs(scroller.scrollTop - ownedOffset) <= OFFSET_SLACK) return true;
-		return ownedOffset > scroller.scrollTop && distanceFromEnd(scroller) <= OFFSET_SLACK;
+		return indexes.sort((a, b) => a - b).filter((index, i, sorted) => index !== sorted[i - 1]);
 	};
 
 	const virtualizer = createVirtualizer<HTMLDivElement, HTMLElement>({
@@ -183,17 +173,12 @@
 		measureElement: (element) => Math.round(element.getBoundingClientRect().height),
 		overscan: 24,
 		paddingEnd: END_PADDING,
-		rangeExtractor,
-		scrollToFn,
-		scrollEndThreshold: NEAR_END,
-		followOnAppend: false
+		rangeExtractor
 	});
 
 	$effect.pre(() => {
 		const current = rows;
 		const scroller = viewport;
-		const follow = following;
-		const anchor = follow ? "end" : "start";
 		untrack(() =>
 			$virtualizer.setOptions({
 				count: current.length,
@@ -201,23 +186,21 @@
 				estimateSize: (index) =>
 					current[index] ? ROW_HEIGHT[current[index].kind] : ROW_HEIGHT.line,
 				getItemKey: (index) => (current[index] ? rowKey(current[index]) : index),
-				rangeExtractor,
-				// riding the tail holds the bottom edge still through a remeasure. reading
-				// holds the top edge, or a corrected estimate drifts the text downward
-				anchorTo: anchor,
-				followOnAppend: follow
+				rangeExtractor
 			})
 		);
 	});
 
+	const pin = (scroller: HTMLElement) => {
+		if (distanceFromEnd(scroller) >= 1) scroller.scrollTop = scroller.scrollHeight;
+		scrollTop = scroller.scrollTop;
+	};
+
 	$effect(() => {
-		const instance = $virtualizer;
-		if (openedAtTail || !live || !viewport || rows.length === 0) return;
-		// the virtualizer takes the scroll element on its next update, and a scroll it
-		// cannot see yet goes nowhere
-		if (!instance.scrollElement) return;
-		openedAtTail = true;
-		instance.scrollToEnd();
+		void $virtualizer.getTotalSize();
+		const scroller = viewport;
+		if (!scroller || !following) return;
+		pin(scroller);
 	});
 
 	// a pane that changes size under a rider moves the tail without firing a scroll, so the
@@ -226,26 +209,10 @@
 		const scroller = viewport;
 		if (!scroller) return;
 		const observer = new ResizeObserver(() => {
-			if (!following) return;
-			untrack(() => $virtualizer).scrollToEnd();
+			if (following) pin(scroller);
 		});
 		observer.observe(scroller);
 		return () => observer.disconnect();
-	});
-
-	$effect(() => {
-		const current = steps;
-		const settled = !live;
-		const currentStatuses = statuses;
-		if (foldedOnLoad || current.length === 0) return;
-		foldedOnLoad = true;
-		if (!settled) return;
-		untrack(() => {
-			current.forEach((step, index) => {
-				if (index === current.length - 1) return;
-				if (currentStatuses[index] === "done") autoFolded.add(step.id);
-			});
-		});
 	});
 
 	$effect(() => {
@@ -268,11 +235,8 @@
 		if (!scroller) return;
 		const previous = scrollTop;
 		scrollTop = scroller.scrollTop;
-		if (ownsViewport(scroller)) return;
-		// only an upward move is a takeover: the browser can clamp a scroll we asked
-		// for, and reading that short landing as the reader would stop the tail itself
 		if (scrollTop < previous) {
-			detached = true;
+			if (holding) detached = true;
 			return;
 		}
 		if (distanceFromEnd(scroller) <= END_SLACK) detached = false;
@@ -313,21 +277,8 @@
 			scroller.contains(selection.anchorNode);
 	};
 
-	let wasHolding = false;
-	$effect(() => {
-		if (holding) {
-			wasHolding = true;
-			return;
-		}
-		if (!wasHolding) return;
-		wasHolding = false;
-		if (!live || detached) return;
-		untrack(() => $virtualizer).scrollToEnd();
-	});
-
 	const jumpToTail = () => {
 		detached = false;
-		$virtualizer.scrollToEnd();
 	};
 
 	const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -347,7 +298,6 @@
 			const delta = header.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
 			if (Math.abs(delta) <= 1) break;
 			scroller.scrollTop += delta;
-			ownedOffset = scroller.scrollTop;
 		}
 		return scroller.querySelector<HTMLElement>(`[data-index="${index}"] button`);
 	};
@@ -365,7 +315,6 @@
 
 	const revealLine = async (id: number, number: number) => {
 		detached = true;
-		openedAtTail = true;
 		opened.set(id, true);
 		await tick();
 		const index = rows.findIndex(
@@ -386,7 +335,7 @@
 	// firing a scroll event
 	const behindTail = $derived.by(() => {
 		const scroller = viewport;
-		if (!live || !scroller) return false;
+		if (!live || following || !scroller) return false;
 		return $virtualizer.getTotalSize() - scroller.clientHeight - scrollTop > NEAR_END;
 	});
 
@@ -541,6 +490,8 @@
 	<div class={classes().empty()}>
 		{#if status === "connecting"}
 			<Spinner class="size-4" /> Waiting for the spindle
+		{:else if status === "dropped"}
+			<TriangleAlert class="size-4" aria-hidden="true" /> Lost the connection to the spindle
 		{:else}
 			<TriangleAlert class="size-4" aria-hidden="true" /> No logs for this workflow
 		{/if}
@@ -560,7 +511,15 @@
 			/>
 		{/if}
 		<div class="flex min-h-0 grow flex-col overflow-hidden rounded-t-md">
-			<div bind:this={viewport} {onscroll} {onwheel} class={classes().viewport()}>
+			<div
+				bind:this={viewport}
+				{onscroll}
+				{onwheel}
+				ontouchstart={() => (touching = true)}
+				ontouchend={() => (touching = false)}
+				ontouchcancel={() => (touching = false)}
+				class={classes().viewport()}
+			>
 				{#if stickyInfo}
 					{@const slots = classes({
 						collapsed: collapsed.has(stickyInfo.step.id),
@@ -661,6 +620,8 @@
 
 {#if error}
 	<Error label={error} class="mt-xs" />
+{:else if status === "dropped" && steps.length > 0}
+	<Error label="Lost the connection to the spindle" class="mt-xs" />
 {:else if status === "connecting" && steps.length > 0}
 	<div class={classes().status()}><Spinner class="size-3.5" /> Reconnecting to the spindle</div>
 {/if}

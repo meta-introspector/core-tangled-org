@@ -56,7 +56,7 @@
 			repo: repoDid,
 			pipeline: pipeline.id,
 			workflow: workflow.name,
-			live: isLive(workflow.status)
+			settled: () => !isLive(currentWorkflow.status)
 		})
 	);
 

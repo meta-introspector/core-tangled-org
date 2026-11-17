@@ -8,10 +8,9 @@ export interface LogStreamTarget {
 	repo: string;
 	pipeline: string;
 	workflow: string;
-	live: boolean;
+	settled: () => boolean;
 }
 
-// reconnects replay from line one, so keep retries short
 const RETRY_DELAYS = [1_000, 2_000, 4_000];
 
 // workflow live log subscription state
@@ -21,7 +20,8 @@ export class LogStream {
 	error = $state<string | null>(null);
 
 	readonly #target: LogStreamTarget;
-	#accumulator = createLogAccumulator();
+	readonly #accumulator = createLogAccumulator();
+	#applied = 0;
 	#close: (() => void) | null = null;
 	#flush: number | undefined;
 	#retry: number | undefined;
@@ -33,26 +33,38 @@ export class LogStream {
 	}
 
 	open(): void {
-		const { host, repo, pipeline, workflow, live } = this.#target;
+		const { host, repo, pipeline, workflow, settled } = this.#target;
+		const resume = this.#applied;
+		let replayed = 0;
 		this.#close = subscribePipelineLogs(host, repo, pipeline, [workflow], {
 			onFrame: (frame) => {
-				if (this.status === "connecting") this.status = "streaming";
 				if (frame.kind === "error") {
 					this.error = frame.message || frame.error;
+					if (this.status === "connecting") this.status = "streaming";
 					return;
 				}
 				// ignore frames for other workflows
 				const name =
 					frame.kind === "control" ? frame.control.workflow : frame.data.workflow;
 				if (name !== workflow) return;
+				replayed += 1;
+				if (replayed < resume) return;
+				if (this.status === "connecting") this.status = "streaming";
+				if (replayed === resume) return;
+				this.#applied += 1;
+				this.#attempt = 0;
 				this.#dirty = this.#accumulator.push(frame) || this.#dirty;
 				this.#schedule();
 			},
-			onClose: (clean) => {
+			onClose: (code) => {
 				this.#close = null;
 				this.#render();
-				if (clean || !live || this.#attempt >= RETRY_DELAYS.length) {
-					this.status = clean || !live ? "done" : "dropped";
+				if (code === 1000 || this.error !== null || settled()) {
+					this.status = "done";
+					return;
+				}
+				if (this.#attempt >= RETRY_DELAYS.length) {
+					this.status = "dropped";
 					return;
 				}
 				this.#reconnect();
@@ -76,9 +88,6 @@ export class LogStream {
 		this.status = "connecting";
 		this.#retry = window.setTimeout(() => {
 			this.#retry = undefined;
-			// clear accumulator before replay
-			this.#accumulator = createLogAccumulator();
-			this.steps = [];
 			this.open();
 		}, delay);
 	}
