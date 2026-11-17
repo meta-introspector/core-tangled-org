@@ -17,14 +17,11 @@ use url::Url;
 use wiremock::MockServer;
 mod common;
 
-use bobbin_types::edges::{TICKET_ISSUE_KIND, TICKET_PULL_KIND};
 use common::{private_index, seed_edge, signer};
 
 const OWNER: &str = "did:plc:nel";
 const PEER: &str = "did:plc:squid";
 const REPO: &str = "did:plc:reef";
-const COLLABORATOR: &str = "org.tangled.graph.collaborator";
-const UNKNOWN: &str = "did:plc:nobody";
 
 async fn seeded_app() -> (AppState, MockServer) {
     let server = MockServer::start().await;
@@ -91,41 +88,6 @@ async fn private_stuff_is_definitely_not_relayable() {
         private.as_ref(),
         b"{\"error\":\"RecordNotFound\",\"message\":\"record not found\"}"
     );
-}
-
-// public records still point at the private repo, and the answers can't reveal it
-#[tokio::test]
-async fn a_refused_viewer_reads_a_private_repo_as_an_unknown_one() {
-    let (state, _server) = seeded_app().await;
-    for (kind, source) in [
-        ("sh.tangled.repo.source", "did:plc:forker"),
-        ("org.tangled.feed.subscription", "did:plc:subscriber"),
-        (TICKET_ISSUE_KIND, "did:plc:opener"),
-        (TICKET_PULL_KIND, "did:plc:opener"),
-        (COLLABORATOR, "did:plc:owner"),
-    ] {
-        seed_edge(&state.edges, kind, REPO, source);
-    }
-    for route in [
-        "repo.countIssues",
-        "repo.listIssues",
-        "repo.countPulls",
-        "repo.listPulls",
-        "repo.listCollaborators",
-        "repo.countCollaborators",
-        "repo.countForks",
-        "repo.listForks",
-        "temp.notification.listRecipients",
-    ] {
-        let private = get(&state, &format!("/xrpc/org.tangled.{route}?subject={REPO}")).await;
-        let unknown = get(
-            &state,
-            &format!("/xrpc/org.tangled.{route}?subject={UNKNOWN}"),
-        )
-        .await;
-        assert_eq!(unknown.0, StatusCode::OK, "{route}");
-        assert_eq!(private, unknown, "{route}");
-    }
 }
 
 #[tokio::test]

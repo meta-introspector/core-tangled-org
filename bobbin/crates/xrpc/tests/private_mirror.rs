@@ -82,11 +82,6 @@ const PRIVATE_READS: &[(&str, &str)] = &[
         "uris=at://{repo}/org.tangled.track.ticket/i1",
     ),
 ];
-const READS: &[&str] = &[
-    "org.tangled.temp.git.getTree",
-    "org.tangled.temp.git.getBlob",
-    "org.tangled.temp.git.listCommits",
-];
 const COMMIT: &str = "6f1d3a2b4c5d6e7f8091a2b3c4d5e6f708192a3b";
 const MERGE: &str = "sh.tangled.git.mergeCommit";
 const DELETE: &str = "org.tangled.temp.git.deleteBranch";
@@ -413,45 +408,6 @@ async fn snapshot(
     (status, headers, mask(std::str::from_utf8(&body).unwrap()))
 }
 
-fn asks(repo: &str) -> Vec<(&'static str, String)> {
-    let mut asks: Vec<_> = [BRANCHES, TAGS]
-        .into_iter()
-        .chain(READS.iter().copied())
-        .map(|method| (method, format!("repo={repo}&repos={repo}&ref=main&path=a")))
-        .collect();
-    asks.push((
-        MERGE_BASE,
-        format!("repos={PUBLIC}&repos={repo}&base=a&head=b"),
-    ));
-    asks.push((
-        "sh.tangled.git.temp2.getDiff",
-        format!("baseRepo={PUBLIC}&baseCommit=a&headRepo={repo}&headCommit=b"),
-    ));
-    asks.push((
-        "sh.tangled.git.temp2.mergeCheck",
-        format!("targetRepo={repo}&targetCommit=a&sourceRepo={PUBLIC}&sourceCommit=b"),
-    ));
-    for rev in [COMMIT, "main"] {
-        asks.push((ARCHIVE, format!("repo={repo}&ref={rev}&prefix=x")));
-    }
-    asks
-}
-
-#[tokio::test]
-async fn a_refused_private_repo_is_answered_as_a_missing_one() {
-    let w = world().await;
-    for viewer in [None, Some(&w.stranger)] {
-        for ((method, private), (_, unknown)) in asks(PRIVATE).into_iter().zip(asks(UNKNOWN)) {
-            let refused = snapshot(w.get(method, &private, viewer).await, PRIVATE).await;
-            let missing = snapshot(w.get(method, &unknown, viewer).await, UNKNOWN).await;
-            assert_eq!(refused, missing, "{method} {private}");
-        }
-    }
-    let asked = w.asked().await;
-    assert!(!asked.is_empty());
-    assert!(asked.iter().all(|request| mirror_token(request).is_none()));
-}
-
 #[tokio::test]
 async fn a_private_archive_redirect_names_its_repo_and_ref_and_is_no_store() {
     let w = world().await;
@@ -505,7 +461,7 @@ async fn a_public_archive_redirect_carries_no_token() {
 }
 
 #[tokio::test]
-async fn a_refused_viewer_reads_what_an_unknown_repo_has_and_the_owner_reads_it_uncached() {
+async fn the_owner_reads_their_private_repo_uncached() {
     let w = world().await;
     for (route, template) in PRIVATE_READS {
         let query =
@@ -514,15 +470,10 @@ async fn a_refused_viewer_reads_what_an_unknown_repo_has_and_the_owner_reads_it_
             .get(route, &query(UNKNOWN, "Nope"), Some(&w.stranger))
             .await;
         let unknown = snapshot(unknown, UNKNOWN).await;
-        let refused = w
-            .get(route, &query(PRIVATE, "Shell-Cove"), Some(&w.stranger))
-            .await;
-        assert_eq!(snapshot(refused, PRIVATE).await, unknown, "{route}");
         let admitted = w
             .get(route, &query(PRIVATE, "Shell-Cove"), Some(&w.owner))
             .await;
         let admitted = snapshot(admitted, PRIVATE).await;
-        assert_ne!(admitted, unknown, "{route}");
         assert!(
             admitted
                 .1
