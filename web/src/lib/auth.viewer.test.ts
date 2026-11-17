@@ -1,0 +1,248 @@
+import type { Did } from "@atcute/lexicons/syntax";
+import type { Session } from "@atcute/oauth-browser-client";
+import { getSession, listStoredSessions } from "@atcute/oauth-browser-client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { jsonGet } from "#lib/api/_request.ts";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { createAuth, type Auth } from "#lib/auth.svelte.ts";
+import type { Viewer } from "#lib/auth/viewer.ts";
+import type { Fetch } from "#lib/fetch.ts";
+
+vi.mock("$app/env", async (original) => ({
+	...(await original<typeof import("$app/env")>()),
+	browser: true
+}));
+
+vi.mock("@atcute/oauth-browser-client", async (importOriginal) => {
+	const mod = await importOriginal<Record<string, unknown>>();
+	class MockOAuthUserAgent {
+		readonly sub: string;
+		getSession = vi.fn(async () => this.session);
+		signOut = vi.fn(async () => {});
+		constructor(readonly session: { info: { sub: string } }) {
+			this.sub = session.info.sub;
+		}
+	}
+	return {
+		...mod,
+		OAuthUserAgent: MockOAuthUserAgent,
+		configureOAuth: vi.fn(),
+		getSession: vi.fn(),
+		listStoredSessions: vi.fn(() => []),
+		deleteStoredSession: vi.fn()
+	};
+});
+
+// the pds token names who it is for, the fakes below read it back
+vi.mock("#lib/auth/agent.ts", async (original) => ({
+	...(await original<typeof import("#lib/auth/agent.ts")>()),
+	mintServiceAuth: vi.fn(async (agent: { sub: string }) => agent.sub)
+}));
+
+vi.mock("#lib/auth/orgSessions.ts", () => ({
+	revokeOrgSessionsFor: vi.fn(async () => {}),
+	revokeAllOrgSessions: vi.fn(async () => {})
+}));
+
+const bobbinUrl = "https://bobbin.test";
+const alice = "did:plc:alice" as Did;
+const bob = "did:plc:bob" as Did;
+const hour = 3600_000;
+const viewerFor = (did: Did, issuedAt = Date.now()): Viewer => ({
+	did,
+	issuedAt,
+	expiresAt: issuedAt + 2 * hour
+});
+
+const network = {
+	webRefuses: false,
+	bobbinRefuses: false,
+	gate: null as Promise<void> | null,
+	web: [] as string[],
+	sessions: [] as string[],
+	ended: [] as string[]
+};
+
+const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+	const request = new Request(
+		new URL(String(input instanceof Request ? input.url : input), "https://web.test"),
+		init
+	);
+	const path = new URL(request.url).pathname;
+	if (path === "/_internal/viewer" && request.method === "POST") {
+		const { token } = (await request.json()) as { token: Did };
+		network.web.push(token);
+		if (network.webRefuses) return new Response(null, { status: 403 });
+		return Response.json(viewerFor(token));
+	}
+	if (path === "/_internal/viewer") return (network.ended.push("web"), Response.json({}));
+	if (path === "/xrpc/org.tangled.temp.viewer.createSession") {
+		await network.gate;
+		const did = request.headers.get("authorization")!.replace("Bearer ", "");
+		network.sessions.push(did);
+		if (network.bobbinRefuses)
+			return Response.json({ error: "InvalidRequest" }, { status: 400 });
+		return Response.json({ expiresAt: new Date(Date.now() + 2 * hour).toISOString() });
+	}
+	if (path === "/xrpc/blue.microcosm.identity.resolveMiniDoc") {
+		const did = new URL(request.url).searchParams.get("identifier");
+		return Response.json({ did, handle: did === bob ? "bob.test" : "alice.test" });
+	}
+	if (path === "/xrpc/org.tangled.temp.viewer.deleteSession")
+		return (network.ended.push("bobbin"), Response.json({}));
+	return new Response(null, { status: 404 });
+};
+
+const credentialsOnARead = async () => {
+	const fetch = vi.fn<Fetch>(async () => Response.json({}));
+	await jsonGet(createBobbinClient({ serviceUrl: bobbinUrl, fetch }), "sh.tangled.x");
+	return fetch.mock.calls[0][1]?.credentials;
+};
+
+const listeners = new Map<string, (event: unknown) => void>();
+const reload = vi.fn();
+let storage: Map<string, string>;
+
+beforeEach(() => {
+	vi.clearAllMocks();
+	Object.assign(network, {
+		webRefuses: false,
+		bobbinRefuses: false,
+		gate: null,
+		web: [],
+		sessions: [],
+		ended: []
+	});
+	listeners.clear();
+	storage = new Map();
+	vi.stubGlobal("localStorage", {
+		getItem: (key: string) => storage.get(key) ?? null,
+		setItem: (key: string, value: string) => storage.set(key, value),
+		removeItem: (key: string) => storage.delete(key)
+	});
+	vi.stubGlobal("document", { cookie: "" });
+	vi.stubGlobal("location", { protocol: "https:", pathname: "/", search: "", reload });
+	vi.stubGlobal("window", {
+		addEventListener: (type: string, listener: (event: unknown) => void) =>
+			listeners.set(type, listener)
+	});
+	vi.stubGlobal("fetch", vi.fn(fakeFetch));
+	vi.mocked(getSession).mockImplementation(
+		async (did) => ({ info: { sub: did } }) as unknown as Session
+	);
+	vi.mocked(listStoredSessions).mockReturnValue([alice, bob]);
+});
+
+const pages: Auth[] = [];
+
+// a profile still loading writes to localStorage once it lands
+afterEach(async () => {
+	await vi.waitFor(() =>
+		expect(pages.filter((auth) => auth.state.kind === "profile-loading")).toEqual([])
+	);
+	pages.length = 0;
+	vi.unstubAllGlobals();
+	vi.useRealTimers();
+});
+
+const page = (viewer: Viewer | null, seed = { did: alice, handle: "alice.test" }) => {
+	const auth = createAuth(bobbinUrl, seed, { initialViewer: viewer });
+	pages.push(auth);
+	return auth;
+};
+
+// the first page signs in, the next one comes with whatever cookies that left
+const signIn = async () => {
+	const auth = page(null);
+	await auth.refresh();
+	await vi.waitFor(() => expect(network.sessions.length + network.web.length).toBe(2));
+	return auth;
+};
+
+describe("the viewer cookies", () => {
+	it("are both set at sign in and the browser's reads send bobbin's", async () => {
+		await signIn();
+		await vi.waitFor(async () => expect(await credentialsOnARead()).toBe("include"));
+		expect([network.web, network.sessions]).toEqual([[alice], [alice]]);
+	});
+
+	it("go to bobbin from the first read of the next page", async () => {
+		await signIn();
+		page(viewerFor(alice));
+		expect(await credentialsOnARead()).toBe("include");
+	});
+
+	it("aren't minted again while they're fresh", async () => {
+		await signIn();
+		await page(viewerFor(alice)).refresh();
+		await Promise.resolve();
+		expect([network.web, network.sessions]).toEqual([[alice], [alice]]);
+	});
+
+	it("stay off on the next page when bobbin refused its half", async () => {
+		network.bobbinRefuses = true;
+		await signIn();
+		page(viewerFor(alice));
+		expect(await credentialsOnARead()).toBeUndefined();
+	});
+
+	it("keep the web's half when bobbin refuses, and bobbin's when the web does", async () => {
+		network.bobbinRefuses = true;
+		await signIn();
+		expect(await credentialsOnARead()).toBeUndefined();
+
+		network.bobbinRefuses = false;
+		network.webRefuses = true;
+		await page(viewerFor(alice)).refresh();
+		await vi.waitFor(() => expect(network.sessions).toEqual([alice, alice]));
+		expect(network.web).toEqual([alice]);
+		await vi.waitFor(async () => expect(await credentialsOnARead()).toBe("include"));
+	});
+
+	it("stay off on a page whose bobbin cookie names another account", async () => {
+		await signIn();
+		page(viewerFor(alice), { did: bob, handle: "bob.test" });
+		expect(await credentialsOnARead()).toBeUndefined();
+	});
+
+	it("follow a switch before it returns, and stay off while they move", async () => {
+		const auth = await signIn();
+		const gate = Promise.withResolvers<void>();
+		network.gate = gate.promise;
+
+		const switching = auth.switchAccount(bob);
+		await vi.waitFor(() => expect(network.web).toEqual([alice, bob]));
+		expect(await credentialsOnARead()).toBeUndefined();
+		let done = false;
+		void switching.then(() => (done = true));
+		await Promise.resolve();
+		expect(done).toBe(false);
+
+		gate.resolve();
+		await expect(switching).resolves.toBe(true);
+		expect(network.sessions).toEqual([alice, bob]);
+		expect(await credentialsOnARead()).toBe("include");
+	});
+
+	it("are renewed halfway through their life", async () => {
+		vi.useFakeTimers();
+		await signIn();
+		await vi.advanceTimersByTimeAsync(hour - 1000);
+		expect(network.sessions).toEqual([alice]);
+		await vi.advanceTimersByTimeAsync(2000);
+		expect([network.web, network.sessions]).toEqual([
+			[alice, alice],
+			[alice, alice]
+		]);
+	});
+
+	it("are cleared at sign out before it returns", async () => {
+		const auth = await signIn();
+		vi.mocked(listStoredSessions).mockReturnValue([]);
+		await auth.signOut();
+		expect(network.ended.sort()).toEqual(["bobbin", "web"]);
+		expect(await credentialsOnARead()).toBeUndefined();
+		page(viewerFor(alice));
+		expect(await credentialsOnARead()).toBeUndefined();
+	});
+});

@@ -4,6 +4,7 @@ import { cookieDiffFold } from "#lib/components/repo/diffFold.ts";
 import { cookieDiffStyle } from "#lib/components/repo/diffStyle.ts";
 import { migrationPending } from "#lib/migration/status.ts";
 import { getPublicConfig } from "#lib/server/config.ts";
+import { VIEWER_COOKIE, viewerClaims } from "#lib/server/viewer.ts";
 import type { LayoutServerLoad } from "./$types";
 
 export const load: LayoutServerLoad = async ({ cookies, fetch, platform }) => {
@@ -23,6 +24,7 @@ export const load: LayoutServerLoad = async ({ cookies, fetch, platform }) => {
 	return {
 		publicConfig,
 		auth: did ? { did, handle: handle ?? did } : null,
+		viewer: viewerClaims(cookies.get(VIEWER_COOKIE)),
 		migrationPending: pending,
 		onboardingNudge: did !== undefined && cookies.get(NUDGE_COOKIE) === did,
 		diffStyle: cookieDiffStyle(cookies),

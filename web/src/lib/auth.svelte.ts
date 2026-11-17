@@ -21,6 +21,7 @@ import { getContext, untrack } from "svelte";
 import { SvelteMap, SvelteURL, SvelteURLSearchParams } from "svelte/reactivity";
 import { DEFAULT_POCKET_DID } from "#lib/auth/services.ts";
 import { loginScope, loopbackClientId, loopbackScope } from "#lib/oauth-client-metadata.ts";
+import { sendViewerCookie } from "#lib/api/client.ts";
 import {
 	type AuthAccount,
 	clearActive,
@@ -39,6 +40,14 @@ import { revokeAllOrgSessions, revokeOrgSessionsFor } from "#lib/auth/orgSession
 import { consumePendingCallback, writePendingLogin } from "#lib/auth/pending.ts";
 import { safeReturnTo } from "#lib/auth/returnTo.ts";
 import { isDeadSessionError } from "#lib/auth/session.ts";
+import {
+	endViewer,
+	loadBobbinViewer,
+	renewAt,
+	startBobbinViewer,
+	startWebViewer,
+	type Viewer
+} from "#lib/auth/viewer.ts";
 import { handleResolverFor, handleResolverUrls } from "#lib/auth/handleResolver.ts";
 import { sentence } from "#lib/format.ts";
 import { normalizeHandle } from "#lib/handle.ts";
@@ -252,13 +261,17 @@ const returnToFromState = (state: object | null): string => {
 	return "/";
 };
 
+// setTimeout fires at once past this
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+
 export const createAuth = (
 	bobbinUrl: string,
 	initial?: { did: string; handle: string } | null,
 	{
 		oauthClientAssertion = false,
 		pocketServiceDid = DEFAULT_POCKET_DID,
-		oauthLoginScope = () => loginScope
+		oauthLoginScope = () => loginScope,
+		initialViewer = null as Viewer | null
 	} = {}
 ): Auth => {
 	const oauthScope = () =>
@@ -312,8 +325,51 @@ export const createAuth = (
 		profile: currentProfile() ?? undefined
 	});
 
+	let webViewer = initialViewer ?? null;
+	let bobbinViewer = browser ? loadBobbinViewer() : null;
+	const live = (viewer: Viewer | null, did: string | undefined) =>
+		!!viewer && viewer.did === did && Date.now() < viewer.expiresAt;
+	const due = (viewer: Viewer | null, did: Did) =>
+		viewer?.did !== did || Date.now() >= renewAt(viewer);
+	if (browser) sendViewerCookie(live(bobbinViewer, seed?.did) ? bobbinUrl : null);
+	let viewerTimer: ReturnType<typeof setTimeout> | undefined;
+	// one at a time because both cookies have to end up naming the account adopted last
+	let viewerWork = Promise.resolve();
+	const queueViewer = (work: () => Promise<void>) => (viewerWork = viewerWork.then(work));
+
+	const keepViewer = (agent: OAuthUserAgent, did: Did) =>
+		queueViewer(async () => {
+			clearTimeout(viewerTimer);
+			if (!live(bobbinViewer, did)) sendViewerCookie(null);
+			[webViewer, bobbinViewer] = await Promise.all([
+				due(webViewer, did)
+					? startWebViewer(agent, bobbinUrl).catch(() => null)
+					: webViewer,
+				due(bobbinViewer, did)
+					? startBobbinViewer(agent, bobbinUrl).catch(() => null)
+					: bobbinViewer
+			]);
+			sendViewerCookie(live(bobbinViewer, did) ? bobbinUrl : null);
+			const renewals = [webViewer, bobbinViewer].flatMap((viewer) =>
+				viewer?.did === did ? [renewAt(viewer)] : []
+			);
+			if (renewals.length === 0) return;
+			const wait = Math.min(Math.min(...renewals) - Date.now(), MAX_TIMEOUT_MS);
+			viewerTimer = setTimeout(() => void keepViewer(agent, did), wait);
+		});
+
+	const dropViewer = () =>
+		queueViewer(async () => {
+			clearTimeout(viewerTimer);
+			sendViewerCookie(null);
+			if (!webViewer && !bobbinViewer) return;
+			webViewer = bobbinViewer = null;
+			await endViewer(bobbinUrl);
+		});
+
 	const resetLoggedOut = (message?: string) => {
 		clearActive();
+		void dropViewer();
 		state = message ? { kind: "failed", message } : { kind: "logged-out" };
 		syncAccounts();
 	};
@@ -361,6 +417,7 @@ export const createAuth = (
 			profile: handle ? { did, handle } : null
 		};
 		persistActive(did, handle ?? did);
+		void keepViewer(nextAgent, did);
 		syncAccounts();
 		void hydrateProfile(did, nextAgent);
 	};
@@ -544,6 +601,7 @@ export const createAuth = (
 			const { session, state } = await finalizeAuthorization(params);
 			adoptSession(session);
 			reportSignIn();
+			await viewerWork;
 
 			return returnToFromState(state);
 		} catch (cause) {
@@ -563,6 +621,7 @@ export const createAuth = (
 			const { session } = await exchange;
 			adoptSession(session);
 			reportSignIn();
+			await viewerWork;
 		} catch (cause) {
 			// the callback already seeded cookies for a login that didn't happen
 			resetLoggedOut();
@@ -575,7 +634,10 @@ export const createAuth = (
 	const switchAccount = async (did: Did, returnTo = "/") => {
 		if (!browser) return false;
 		configure();
-		if (await activate(did)) return true;
+		if (await activate(did)) {
+			await viewerWork;
+			return true;
+		}
 		syncAccounts();
 		await signIn(did, returnTo);
 		return false;
@@ -615,6 +677,7 @@ export const createAuth = (
 		} else {
 			resetLoggedOut();
 		}
+		await viewerWork;
 	};
 
 	const signOutAll = async () => {
@@ -629,6 +692,7 @@ export const createAuth = (
 		}
 		saveAccounts([]);
 		resetLoggedOut();
+		await viewerWork;
 	};
 
 	const auth: Auth = {

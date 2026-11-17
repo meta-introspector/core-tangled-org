@@ -30,7 +30,8 @@
 	const auth = untrack(() =>
 		authFor(data.publicConfig.bobbinUrl, data.auth, {
 			...data.publicConfig,
-			oauthLoginScope: () => oauthLoginScope(data.publicConfig)
+			oauthLoginScope: () => oauthLoginScope(data.publicConfig),
+			initialViewer: data.viewer
 		})
 	);
 	setContext(AUTH_KEY, auth);
@@ -60,7 +61,8 @@
 			void whenShown().then(() => auth.refresh());
 			return;
 		}
-		void resumed.done.catch(async (cause) => {
+		// the page rendered before the viewer cookies existed
+		void resumed.done.then(refreshAll, async (cause) => {
 			// a previous account may still be live, recover it first
 			await auth.refresh();
 			await loginErrorRedirect(

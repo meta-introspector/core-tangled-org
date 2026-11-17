@@ -1,0 +1,74 @@
+import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
+import { createBobbinClient, ok, withCredentials } from "#lib/api/client.ts";
+import { mainSchema as createSessionSchema } from "#lib/api/lexicons/types/org/tangled/temp/viewer/createSession.ts";
+import { mainSchema as createTokenSchema } from "#lib/api/lexicons/types/org/tangled/temp/viewer/createToken.ts";
+import { mainSchema as deleteSessionSchema } from "#lib/api/lexicons/types/org/tangled/temp/viewer/deleteSession.ts";
+import { nsidOf } from "#lib/api/syntax.ts";
+import { mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
+import type { ViewerClaims } from "#lib/server/viewer.ts";
+
+export type Viewer = ViewerClaims;
+
+// bobbin's cookie is http-only on bobbin's host and this is the only sign that it was set
+const BOBBIN_VIEWER_KEY = "tangled.bobbinViewer";
+
+export const renewAt = ({ issuedAt, expiresAt }: Viewer): number =>
+	issuedAt + (expiresAt - issuedAt) / 2;
+
+const isViewer = (value: unknown): value is Viewer =>
+	!!value &&
+	typeof (value as Viewer).did === "string" &&
+	typeof (value as Viewer).issuedAt === "number" &&
+	typeof (value as Viewer).expiresAt === "number";
+
+const credentialedBobbin = (bobbinUrl: string) =>
+	createBobbinClient({ serviceUrl: bobbinUrl, fetch: withCredentials(globalThis.fetch) });
+
+const mint = (agent: OAuthUserAgent, bobbinUrl: string, schema: { nsid: string }) =>
+	mintServiceAuth(agent, { aud: serviceDidForHost(bobbinUrl), lxm: nsidOf(schema.nsid) });
+
+// a cookie names one host. bobbin keeps its own for the browser's calls and the web keeps
+// one for the pages its server renders, and either can be refused without the other
+export const startWebViewer = async (agent: OAuthUserAgent, bobbinUrl: string): Promise<Viewer> => {
+	const token = await mint(agent, bobbinUrl, createTokenSchema);
+	const response = await fetch("/_internal/viewer", {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({ token })
+	});
+	if (!response.ok) throw new Error(`The web refused the viewer cookie (${response.status})`);
+	return (await response.json()) as Viewer;
+};
+
+export const loadBobbinViewer = (): Viewer | null => {
+	try {
+		const value: unknown = JSON.parse(localStorage.getItem(BOBBIN_VIEWER_KEY) ?? "null");
+		return isViewer(value) ? value : null;
+	} catch {
+		return null;
+	}
+};
+
+export const startBobbinViewer = async (
+	agent: OAuthUserAgent,
+	bobbinUrl: string
+): Promise<Viewer> => {
+	const issuedAt = Date.now();
+	const token = await mint(agent, bobbinUrl, createSessionSchema);
+	const { expiresAt } = await ok(
+		credentialedBobbin(bobbinUrl).xrpc.call(createSessionSchema, {
+			headers: { authorization: `Bearer ${token}` }
+		})
+	);
+	const viewer = { did: agent.sub, issuedAt, expiresAt: Date.parse(expiresAt) };
+	localStorage.setItem(BOBBIN_VIEWER_KEY, JSON.stringify(viewer));
+	return viewer;
+};
+
+export const endViewer = async (bobbinUrl: string): Promise<void> => {
+	localStorage.removeItem(BOBBIN_VIEWER_KEY);
+	await Promise.allSettled([
+		fetch("/_internal/viewer", { method: "DELETE" }),
+		ok(credentialedBobbin(bobbinUrl).xrpc.call(deleteSessionSchema, {}))
+	]);
+};
