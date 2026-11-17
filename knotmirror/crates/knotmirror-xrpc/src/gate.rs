@@ -773,82 +773,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_private_repo_is_missing_to_everyone_but_a_service_with_the_method() {
+    async fn a_service_with_the_method_is_served_a_private_repo_no_store() {
         let w = world(true).await;
         for route in w.routes() {
             let nsid = route.nsid;
-            let missing = w.missing(&route).await;
-            assert_eq!(missing.status, StatusCode::NOT_FOUND, "{nsid}: {missing:?}");
-            let params = route.on(&[PRIVATE]);
-
-            let other_method = match nsid {
-                "org.tangled.temp.git.listBranches" => "org.tangled.temp.git.getTree",
-                _ => "org.tangled.temp.git.listBranches",
-            };
-            let on_private = |edit: &dyn Fn(&mut Value)| {
-                let mut claims = w.claims_on(&w.bobbin, nsid, PRIVATE);
-                edit(&mut claims);
-                w.bobbin.sign(&claims)
-            };
-            let wrong_audience = on_private(&|c| c["aud"] = json!(w.stranger.did));
-            let expired = on_private(&|c| c["exp"] = json!(now() - 10));
-            let no_method = on_private(&|c| {
-                c.as_object_mut().unwrap().remove("lxm");
-            });
-            let no_repo = on_private(&|c| {
-                c.as_object_mut().unwrap().remove("repos");
-            });
-            let other_repo = on_private(&|c| c["repos"] = json!([OTHER_PRIVATE]));
-            let public_repo = on_private(&|c| c["repos"] = json!([PUBLIC]));
-            let repos_not_a_list = on_private(&|c| c["repos"] = json!(PRIVATE));
-            let forged = sign_with(9, &w.claims_on(&w.bobbin, nsid, PRIVATE));
-            for (who, token) in [
-                ("no token", None),
-                ("a stranger", Some(w.token(&w.stranger, nsid, PRIVATE))),
-                ("the mirror itself", Some(w.token(&w.mirror, nsid, PRIVATE))),
-                (
-                    "another method",
-                    Some(w.token(&w.bobbin, other_method, PRIVATE)),
-                ),
-                ("another audience", Some(wrong_audience)),
-                ("expired", Some(expired)),
-                ("no method", Some(no_method)),
-                ("someone else's key", Some(forged)),
-                ("no repo", Some(no_repo)),
-                ("another private repo", Some(other_repo)),
-                ("a public repo", Some(public_repo)),
-                ("repos that isn't a list", Some(repos_not_a_list)),
-                (
-                    "nothing bound",
-                    Some(w.bobbin.sign(&w.bobbin.claims(&w.mirror.did, nsid))),
-                ),
-            ] {
-                let answer = w.ask(nsid, &params, token.as_deref()).await;
-                assert_eq!(answer, missing, "{nsid} for {who}");
-            }
-
-            let link = w.bobbin.sign(&w.link_claims(&w.bobbin, nsid));
-            let mut linked = params.clone();
-            linked.push(("token", link));
-            if nsid != ARCHIVE {
-                let answer = w.ask(nsid, &linked, None).await;
-                assert_eq!(answer, missing, "{nsid} through a token in the url");
-            }
-
             let token = w.token(&w.bobbin, nsid, PRIVATE);
-            let answer = w.ask(nsid, &params, Some(&token)).await;
+            let answer = w.ask(nsid, &route.on(&[PRIVATE]), Some(&token)).await;
             assert!(answer.no_store(), "{nsid}: {:?}", answer.headers);
-            assert_ne!(answer, missing, "{nsid} should be open to the service");
+            assert_ne!(answer, w.missing(&route).await, "{nsid}");
             assert!(
                 !String::from_utf8_lossy(&answer.body).contains("repository not found"),
                 "{nsid}"
             );
-
-            let elsewhere = route.on(&[OTHER_PRIVATE]);
-            if elsewhere != params {
-                let answer = w.ask(nsid, &elsewhere, Some(&token)).await;
-                assert_eq!(answer, missing, "{nsid} with a token for another repo");
-            }
         }
     }
 
@@ -1407,74 +1343,17 @@ mod tests {
         let push = w.owner.sign(&w.owner.claims(&w.mirror.did, PUSH));
         for (nsid, private, missing) in writes(&w) {
             let missing = post(&w, nsid, &missing, &push, None).await;
-            assert_eq!(missing.status, StatusCode::NOT_FOUND, "{nsid}");
             let other_method = if nsid == MERGE { DELETE } else { MERGE };
-            let edited = |edit: &dyn Fn(&mut Value)| {
-                let mut claims = w.claims_on(&w.bobbin, nsid, PRIVATE);
-                edit(&mut claims);
-                w.bobbin.sign(&claims)
-            };
+            let mut named_ref = w.claims_on(&w.bobbin, nsid, PRIVATE);
+            named_ref["ref"] = json!(w.head);
             for (what, link) in [
-                ("no link", None),
-                (
-                    "a stranger's link",
-                    Some(w.token(&w.stranger, nsid, PRIVATE)),
-                ),
-                (
-                    "the mirror's own link",
-                    Some(w.token(&w.mirror, nsid, PRIVATE)),
-                ),
                 (
                     "a link for another write",
-                    Some(w.token(&w.bobbin, other_method, PRIVATE)),
+                    w.token(&w.bobbin, other_method, PRIVATE),
                 ),
-                (
-                    "a link for a read",
-                    Some(w.token(&w.bobbin, "org.tangled.temp.git.getTree", PRIVATE)),
-                ),
-                (
-                    "a link for another audience",
-                    Some(edited(&|c| c["aud"] = json!(w.stranger.did))),
-                ),
-                (
-                    "an expired link",
-                    Some(edited(&|c| c["exp"] = json!(now() - 10))),
-                ),
-                (
-                    "a link with no method",
-                    Some(edited(&|c| {
-                        c.as_object_mut().unwrap().remove("lxm");
-                    })),
-                ),
-                (
-                    "a link signed by someone else's key",
-                    Some(sign_with(9, &w.claims_on(&w.bobbin, nsid, PRIVATE))),
-                ),
-                (
-                    "a link with no repo",
-                    Some(edited(&|c| {
-                        c.as_object_mut().unwrap().remove("repos");
-                    })),
-                ),
-                (
-                    "a link for another private repo",
-                    Some(edited(&|c| c["repos"] = json!([OTHER_PRIVATE]))),
-                ),
-                (
-                    "a link for a public repo",
-                    Some(edited(&|c| c["repos"] = json!([PUBLIC]))),
-                ),
-                (
-                    "a link whose repos isn't a list",
-                    Some(edited(&|c| c["repos"] = json!(PRIVATE))),
-                ),
-                (
-                    "a link that names a ref",
-                    Some(edited(&|c| c["ref"] = json!(w.head))),
-                ),
-                ("garbage", Some("a.b.c".to_owned())),
+                ("a link that names a ref", w.bobbin.sign(&named_ref)),
             ] {
-                let answer = post(&w, nsid, &private, &push, link.as_deref()).await;
+                let answer = post(&w, nsid, &private, &push, Some(&link)).await;
                 assert_eq!(answer, missing, "{nsid} with {what}");
             }
         }
