@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select month as \"month!\", repo_did as \"repo_did!\", oid as \"oid!\", subject as \"subject!\"\n               from (\n                   select month, repo_did, oid, subject, committed_at,\n                          row_number() over (partition by month, repo_did order by committed_at desc, oid) as rank\n                   from seen_commits\n                   where committer = any($1) and month >= $2 and month < $3\n                     and repo_did is not null\n               ) ranked\n               where rank <= $4\n               order by month desc, committed_at desc, oid",
+  "query": "select month as \"month!\", repo_did as \"repo_did!\", oid as \"oid!\", subject as \"subject!\"\n               from (\n                   select month, repo_did, oid, subject, authored_at,\n                          row_number() over (partition by month, repo_did order by authored_at desc, oid) as rank\n                   from seen_commits\n                   where author = any($1) and month >= $2 and month < $3\n                     and repo_did is not null\n               ) ranked\n               where rank <= $4\n               order by month desc, authored_at desc, oid",
   "describe": {
     "columns": [
       {
@@ -63,5 +63,5 @@
       true
     ]
   },
-  "hash": "840104a5b6d048df084feb9253d92612ef4917a93599fc891df5f163b8920f68"
+  "hash": "19aab345ce671235253778039528b87792a01acba1964a4f581308373757592f"
 }

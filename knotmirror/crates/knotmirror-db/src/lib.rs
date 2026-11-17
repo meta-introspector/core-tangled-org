@@ -144,8 +144,8 @@ pub struct ActivityRow {
 pub struct CommitActivity {
     pub oid: Vec<u8>,
     pub repo: Did,
-    pub committer: String,
-    pub committed_at: DateTime<Utc>,
+    pub author: String,
+    pub authored_at: DateTime<Utc>,
     pub month: NaiveDate,
     pub subject: String,
 }
@@ -648,48 +648,48 @@ impl Db {
     pub async fn save_commit_activity(&self, commits: &[CommitActivity]) -> Result<u64, DbError> {
         let mut oids = Vec::with_capacity(commits.len());
         let mut repos = Vec::with_capacity(commits.len());
-        let mut committers = Vec::with_capacity(commits.len());
-        let mut committed = Vec::with_capacity(commits.len());
+        let mut authors = Vec::with_capacity(commits.len());
+        let mut authored = Vec::with_capacity(commits.len());
         let mut months = Vec::with_capacity(commits.len());
         let mut subjects = Vec::with_capacity(commits.len());
         for c in commits {
             oids.push(c.oid.as_slice());
             repos.push(c.repo.as_str());
-            committers.push(c.committer.as_str());
-            committed.push(c.committed_at);
+            authors.push(c.author.as_str());
+            authored.push(c.authored_at);
             months.push(c.month);
             subjects.push(c.subject.as_str());
         }
         let inserted = sqlx::query_scalar!(
             r#"with input as (
-                   select distinct on (oid) oid, repo_did, committer, committed_at, month, subject
+                   select distinct on (oid) oid, repo_did, author, authored_at, month, subject
                    from unnest($1::bytea[], $2::text[], $3::text[], $4::timestamptz[], $5::date[], $6::text[])
-                       as t(oid, repo_did, committer, committed_at, month, subject)
+                       as t(oid, repo_did, author, authored_at, month, subject)
                ), written as (
-                   insert into seen_commits (oid, month, repo_did, committer, committed_at, subject)
-                   select oid, month, repo_did, committer, committed_at, subject from input
+                   insert into seen_commits (oid, month, repo_did, author, authored_at, subject)
+                   select oid, month, repo_did, author, authored_at, subject from input
                    on conflict (oid) do update
                        set repo_did = excluded.repo_did,
-                           committer = excluded.committer,
-                           committed_at = excluded.committed_at,
+                           author = excluded.author,
+                           authored_at = excluded.authored_at,
                            subject = excluded.subject
                        where seen_commits.repo_did is null
                    returning oid, xmax = 0 as fresh
                ), inserted as (
                    select oid from written where fresh
                ), counted as (
-                   insert into commit_counts (committer, month, commits)
-                   select committer, month, count(*)
+                   insert into commit_counts (author, month, commits)
+                   select author, month, count(*)
                    from input join inserted using (oid)
-                   group by committer, month
-                   on conflict (committer, month) do update
+                   group by author, month
+                   on conflict (author, month) do update
                        set commits = commit_counts.commits + excluded.commits
                )
                select count(*) as "count!" from inserted"#,
             &oids as &[&[u8]],
             &repos as &[&str],
-            &committers as &[&str],
-            &committed,
+            &authors as &[&str],
+            &authored,
             &months,
             &subjects as &[&str],
         )
@@ -758,7 +758,7 @@ impl Db {
 
     pub async fn commit_counts(
         &self,
-        committers: &[String],
+        authors: &[String],
         since: NaiveDate,
         before: NaiveDate,
         limit: i64,
@@ -766,11 +766,11 @@ impl Db {
         let rows = sqlx::query!(
             r#"select month, sum(commits)::bigint as "commits!"
                from commit_counts
-               where committer = any($1) and month >= $2 and month < $3
+               where author = any($1) and month >= $2 and month < $3
                group by month
                order by month desc
                limit $4"#,
-            committers,
+            authors,
             since,
             before,
             limit,
@@ -782,7 +782,7 @@ impl Db {
 
     pub async fn repo_commit_counts(
         &self,
-        committers: &[String],
+        authors: &[String],
         since: NaiveDate,
         before: NaiveDate,
         per_month: i64,
@@ -795,13 +795,13 @@ impl Db {
                           count(*) over (partition by month) as month_repos,
                           row_number() over (partition by month order by count(*) desc, repo_did) as rank
                    from seen_commits
-                   where committer = any($1) and month >= $2 and month < $3
+                   where author = any($1) and month >= $2 and month < $3
                      and repo_did is not null
                    group by month, repo_did
                ) ranked
                where rank <= $4
                order by month desc, commits desc, repo_did"#,
-            committers,
+            authors,
             since,
             before,
             per_month,
@@ -823,7 +823,7 @@ impl Db {
 
     pub async fn recent_commits(
         &self,
-        committers: &[String],
+        authors: &[String],
         since: NaiveDate,
         before: NaiveDate,
         per_repo: i64,
@@ -831,15 +831,15 @@ impl Db {
         let rows = sqlx::query!(
             r#"select month as "month!", repo_did as "repo_did!", oid as "oid!", subject as "subject!"
                from (
-                   select month, repo_did, oid, subject, committed_at,
-                          row_number() over (partition by month, repo_did order by committed_at desc, oid) as rank
+                   select month, repo_did, oid, subject, authored_at,
+                          row_number() over (partition by month, repo_did order by authored_at desc, oid) as rank
                    from seen_commits
-                   where committer = any($1) and month >= $2 and month < $3
+                   where author = any($1) and month >= $2 and month < $3
                      and repo_did is not null
                ) ranked
                where rank <= $4
-               order by month desc, committed_at desc, oid"#,
-            committers,
+               order by month desc, authored_at desc, oid"#,
+            authors,
             since,
             before,
             per_repo,

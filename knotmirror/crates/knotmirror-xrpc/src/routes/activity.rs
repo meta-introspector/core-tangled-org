@@ -311,11 +311,11 @@ mod tests {
     async fn seed(db: &Db) -> [String; 2] {
         let window = MonthWindow::ending_at(Utc::now().timestamp_micros(), ACTIVITY_MONTHS);
         let current = window.before - Months::new(1);
-        let commit = |oid: u8, committer: &str, months_back| CommitActivity {
+        let commit = |oid: u8, author: &str, months_back| CommitActivity {
             oid: vec![oid; 20],
             repo: Did::new_static("did:plc:repo").unwrap(),
-            committer: committer.to_owned(),
-            committed_at: (current - Months::new(months_back))
+            author: author.to_owned(),
+            authored_at: (current - Months::new(months_back))
                 .and_hms_opt(0, 0, oid.into())
                 .unwrap()
                 .and_utc(),
