@@ -779,6 +779,10 @@ pub fn router_and_served(state: AppState) -> (Router, Vec<String>) {
     let router = routes
         .router
         .layer(middleware::from_fn(no_store_served))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            private_for_viewer,
+        ))
         .layer(trace.clone());
     let router = match (cors, viewer_cors) {
         (cors, Some(viewer_cors)) => {
@@ -4353,6 +4357,23 @@ fn admits_any_repo(
 async fn no_store_served(request: Request, next: Next) -> Response {
     let (response, served) = track_served(next.run(request)).await;
     if served { no_store(response) } else { response }
+}
+
+// shared caches skip requests with authorization but not ones naming the viewer another way.
+// answers that set their own cache-control only use the viewer to pick no-store
+async fn private_for_viewer(
+    State(state): State<AppState>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let named = viewer::named(request.method(), request.headers(), &state).is_some();
+    let mut response = next.run(request).await;
+    if named && !response.headers().contains_key(CACHE_CONTROL) {
+        response
+            .headers_mut()
+            .insert(CACHE_CONTROL, HeaderValue::from_static("private"));
+    }
+    response
 }
 
 fn no_store(mut response: Response) -> Response {

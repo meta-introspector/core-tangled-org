@@ -700,6 +700,37 @@ async fn the_owner_reads_their_private_repo_with_a_viewer_token_like_with_a_pds_
     }
 }
 
+#[tokio::test]
+async fn a_personal_answer_to_a_token_viewer_is_private() {
+    let w = world().await;
+    let cookie = w.cookie(&w.owner).await;
+    let api_cookie = format!("tangled.api.viewer={cookie}");
+    for (route, query) in [
+        (
+            "org.tangled.feed.getTimeline",
+            "followingOnly=true".to_owned(),
+        ),
+        (
+            "org.tangled.graph.listNetworkVouches",
+            format!("actors={STRANGER}"),
+        ),
+    ] {
+        let anonymous = w.viewing(route, &query, &[]).await;
+        assert!(
+            anonymous.headers().get("cache-control").is_none(),
+            "{route}"
+        );
+        for headers in [
+            vec![(VIEWER_HEADER, cookie.as_str())],
+            vec![("cookie", api_cookie.as_str()), ("origin", WEB)],
+        ] {
+            let response = w.viewing(route, &query, &headers).await;
+            assert_eq!(response.status(), StatusCode::OK, "{route}");
+            assert_eq!(response.headers()["cache-control"], "private", "{route}");
+        }
+    }
+}
+
 fn set_cookie(response: &Response<Body>) -> Option<String> {
     let cookie = response.headers().get("set-cookie")?;
     Some(cookie.to_str().unwrap().to_owned())
