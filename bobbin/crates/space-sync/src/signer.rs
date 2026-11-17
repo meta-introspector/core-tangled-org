@@ -5,13 +5,15 @@ use bobbin_runtime::Entropy;
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
-use k256::ecdsa::{Signature, SigningKey, signature::Signer as _};
+use k256::ecdsa::signature::{Signer as _, Verifier as _};
+use k256::ecdsa::{Signature, SigningKey};
 use serde_json::{Value, json};
 use url::Url;
 
 const SECP256K1_PRIVATE: [u8; 2] = [0x81, 0x26];
 const SECP256K1_PUBLIC: [u8; 2] = [0xe7, 0x01];
 const TOKEN_TTL_SECS: u64 = 60;
+const VIEWER_SCOPE: &str = "org.tangled.viewer";
 
 pub struct ServiceSigner {
     did: Did,
@@ -71,6 +73,39 @@ impl ServiceSigner {
         for (name, value) in bound {
             claims[name] = value.clone();
         }
+        self.sign(&claims)
+    }
+
+    /// no `lxm`, which keeps service auth from ever taking it
+    pub fn viewer_token(&self, viewer: &Did, now_secs: u64, ttl_secs: u64) -> String {
+        self.sign(&json!({
+            "iss": self.did.as_str(),
+            "aud": self.did.as_str(),
+            "sub": viewer.as_str(),
+            "iat": now_secs,
+            "exp": now_secs + ttl_secs,
+            "scope": VIEWER_SCOPE,
+        }))
+    }
+
+    pub fn viewer(&self, token: &str, now_secs: u64) -> Option<Did> {
+        let (input, signature) = token.rsplit_once('.')?;
+        let signature = Signature::from_slice(&URL_SAFE_NO_PAD.decode(signature).ok()?).ok()?;
+        self.key
+            .verifying_key()
+            .verify(input.as_bytes(), &signature)
+            .ok()?;
+        let claims = URL_SAFE_NO_PAD.decode(input.split_once('.')?.1).ok()?;
+        let claims: Value = serde_json::from_slice(&claims).ok()?;
+        let ours = |name: &str| claims[name] == self.did.as_str();
+        let live = claims["exp"].as_u64().is_some_and(|exp| exp > now_secs);
+        if !(ours("iss") && ours("aud") && claims["scope"] == VIEWER_SCOPE && live) {
+            return None;
+        }
+        Did::new_owned(claims["sub"].as_str()?).ok()
+    }
+
+    fn sign(&self, claims: &Value) -> String {
         let input = format!(
             "{}.{}",
             URL_SAFE_NO_PAD.encode(br#"{"alg":"ES256K","typ":"JWT"}"#),
@@ -146,6 +181,27 @@ mod tests {
         assert_eq!(claims["ref"], "main");
         assert_eq!(claims["aud"], "did:web:mirror");
         assert_eq!(claims["exp"], 1_060);
+    }
+
+    #[test]
+    fn a_viewer_token_names_its_viewer_until_it_expires() {
+        let signer = signer(1);
+        let minted = signer.viewer_token(&did("did:plc:nel"), 1_000, 60);
+        assert!(claims_of(&minted).get("lxm").is_none());
+        assert_eq!(signer.viewer(&minted, 1_059), Some(did("did:plc:nel")));
+        assert_eq!(signer.viewer(&minted, 1_060), None);
+    }
+
+    #[test]
+    fn a_service_token_to_ourselves_names_no_viewer() {
+        let signer = signer(1);
+        let minted = signer.bound_token(
+            &did("did:web:indexer"),
+            &nsid("org.tangled.repo.getRepo"),
+            1_000,
+            &[("sub", json!("did:plc:nel"))],
+        );
+        assert_eq!(signer.viewer(&minted, 1_001), None);
     }
 
     #[test]
