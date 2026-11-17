@@ -17,7 +17,7 @@ const X_TANGLED_VIEWER: &str = "x-tangled-viewer";
 const CREATE_TOKEN: &str = "org.tangled.temp.viewer.createToken";
 pub(crate) const DEFAULT_TTL: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
-pub(crate) fn routes() -> Routes {
+pub(crate) fn server_routes() -> Routes {
     Routes::default().route(&format!("/xrpc/{CREATE_TOKEN}"), post(create_token))
 }
 

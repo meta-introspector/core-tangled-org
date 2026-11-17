@@ -712,23 +712,25 @@ pub fn router_and_served(state: AppState) -> (Router, Vec<String>) {
         )
         .route("/.well-known/did.json", get(did_document))
         .merge(mirror_routes())
-        .merge(notices::routes())
-        .merge(viewer::routes());
-    let served = routes.nsids();
+        .merge(notices::routes());
+    let servers = viewer::server_routes();
+    let mut served = routes.nsids();
+    served.extend(servers.nsids());
+    let trace = TraceLayer::new_for_http()
+        .make_span_with(DefaultMakeSpan::new().level(Level::INFO))
+        .on_request(())
+        .on_response(LatencyFreeTrace)
+        .on_failure(LatencyFreeTrace);
     let router = routes
         .router
         .layer(middleware::from_fn(no_store_served))
-        .layer(
-            TraceLayer::new_for_http()
-                .make_span_with(DefaultMakeSpan::new().level(Level::INFO))
-                .on_request(())
-                .on_response(LatencyFreeTrace)
-                .on_failure(LatencyFreeTrace),
-        );
+        .layer(trace.clone());
     let router = match cors {
         Some(cors) => router.layer(cors),
         None => router,
     };
+    // outside the cors layer because a browser page must never read a viewer token
+    let router = router.merge(servers.router.layer(trace));
     (router.with_state(state), served)
 }
 

@@ -206,7 +206,36 @@ async fn allowed_origin_preflight_lists_methods_and_headers() {
             "{allowed}"
         );
     }
+    assert!(
+        !allowed
+            .split(',')
+            .any(|entry| entry.trim() == "x-tangled-viewer"),
+        "{allowed}"
+    );
     assert_eq!(headers.get("access-control-max-age").unwrap(), "86400");
+}
+
+#[tokio::test]
+async fn a_browser_page_gets_no_cors_answer_for_a_viewer_token() {
+    let path = "/xrpc/org.tangled.temp.viewer.createToken";
+    let mut preflight = preflight(WEB_ORIGIN);
+    *preflight.uri_mut() = path.parse().unwrap();
+    let post = Request::post(path)
+        .header("origin", WEB_ORIGIN)
+        .body(Body::empty())
+        .unwrap();
+    for request in [preflight, post] {
+        let h = Harness::new().await;
+        let response = router(cors_state(h.state)).oneshot(request).await.unwrap();
+        assert!(
+            !response
+                .headers()
+                .keys()
+                .any(|name| name.as_str().starts_with("access-control-")),
+            "{:?}",
+            response.headers()
+        );
+    }
 }
 
 #[tokio::test]
