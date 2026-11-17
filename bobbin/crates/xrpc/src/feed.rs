@@ -29,8 +29,8 @@ use jacquard_common::{DefaultStr, IntoStatic as _};
 use crate::auth::OptionalAuth;
 use crate::view::{avatar_cid, build_repo_view_basic, build_repo_view_basic_from_record};
 use crate::{
-    AppState, HasSubject, HitProvenance, RecordView, SubjectQuery, XrpcError, XrpcQuery, fetch,
-    hydrate_record_stream, json_stream, paged_tail, parse_cursor, parse_limit, parse_start,
+    AppState, HasSubject, HitProvenance, RecordView, Seen, SubjectQuery, XrpcError, XrpcQuery,
+    fetch, hydrate_record_stream, json_stream, paged_tail, parse_cursor, parse_limit, parse_start,
     parse_subject,
 };
 
@@ -43,7 +43,7 @@ const FOLLOW_BY_NSID: &str = "org.tangled.graph.follow.by";
 const HYDRATE_CONCURRENCY: usize = 8;
 
 pub(crate) async fn list_comments(
-    State(state): State<AppState>,
+    Seen(state): Seen,
     XrpcQuery(q): XrpcQuery<ListComments>,
 ) -> Result<Response, XrpcError> {
     let subject = parse_subject(&SubjectQuery::Uri(q.subject), CommentRecord::SHAPE)?;

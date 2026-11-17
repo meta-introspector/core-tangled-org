@@ -942,6 +942,40 @@ where
     })
 }
 
+// routes about a repo's stars, comments and the like name the repo, or a record in it, in these
+const SUBJECT_PARAMS: &[&str] = &["subject", "ticket"];
+
+/// the app state, with its edges emptied when the request is about a private repo the viewer
+/// can't see
+pub(crate) struct Seen(AppState);
+
+impl FromRequestParts<AppState> for Seen {
+    type Rejection = service_auth::ServiceAuthError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let OptionalAuth(auth) = OptionalAuth::from_request_parts(parts, state).await?;
+        let repo = Query::<ProxyParams>::try_from_uri(&parts.uri)
+            .ok()
+            .and_then(|Query(params)| {
+                params
+                    .into_iter()
+                    .find(|(name, _)| SUBJECT_PARAMS.contains(&name.as_str()))
+            })
+            .and_then(|(_, subject)| match Did::new_owned(&subject) {
+                Ok(did) => Some(did),
+                Err(_) => owner_did_from_aturi(&AtUri::new_owned(&subject).ok()?),
+            });
+        Ok(Self(
+            state
+                .clone()
+                .seen_by(repo.as_ref(), auth_did(&auth).as_ref()),
+        ))
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum SubjectQuery {
     Did(Did<DefaultStr>),
@@ -2522,21 +2556,21 @@ fn count_mirror<M: MirrorOf>(state: &AppState, q: CountQuery) -> Result<CountRes
 }
 
 async fn list_stars(
-    State(state): State<AppState>,
+    Seen(state): Seen,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
 ) -> Result<Response, XrpcError> {
     list_records_by_distinct_author::<StarRecord, Star<DefaultStr>>(&state, q).await
 }
 
 async fn count_stars(
-    State(state): State<AppState>,
+    Seen(state): Seen,
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     count_for::<StarRecord>(&state, q).map(Json)
 }
 
 async fn get_star(
-    State(state): State<AppState>,
+    Seen(state): Seen,
     XrpcQuery(q): XrpcQuery<GetEdgeQuery>,
 ) -> Result<Json<EdgeUriResponse>, XrpcError> {
     get_for::<StarRecord>(&state, q).map(Json)
@@ -2549,7 +2583,7 @@ struct SubscriptionForActorResponse {
 }
 
 async fn get_subscription_for_actor(
-    State(state): State<AppState>,
+    Seen(state): Seen,
     XrpcQuery(q): XrpcQuery<GetEdgeQuery>,
 ) -> Result<Json<SubscriptionForActorResponse>, XrpcError> {
     let subject = parse_subject(&q.subject, SubscriptionRecord::SHAPE)?;
@@ -2812,21 +2846,21 @@ async fn list_feed_comments(
 
 // todo: distinctAuthors arent really distinct because right now authors are just the repo
 async fn count_feed_comments(
-    State(state): State<AppState>,
+    Seen(state): Seen,
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     count_for::<FeedCommentRecord>(&state, q).map(Json)
 }
 
 async fn list_reactions(
-    State(state): State<AppState>,
+    Seen(state): Seen,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
 ) -> Result<Response, XrpcError> {
     list_records::<ReactionRecord, Reaction<DefaultStr>, _>(&state, q).await
 }
 
 async fn count_reactions(
-    State(state): State<AppState>,
+    Seen(state): Seen,
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     count_for::<ReactionRecord>(&state, q).map(Json)
@@ -2843,7 +2877,7 @@ struct PatchListQuery {
 }
 
 async fn list_patches(
-    State(state): State<AppState>,
+    Seen(state): Seen,
     XrpcQuery(q): XrpcQuery<PatchListQuery>,
 ) -> Result<Response, XrpcError> {
     let q = TypedListQuery {
@@ -3859,28 +3893,28 @@ async fn count_feed_comments_by(
 }
 
 async fn list_label_definitions(
-    State(state): State<AppState>,
+    Seen(state): Seen,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
 ) -> Result<Response, XrpcError> {
     list_records::<LabelDefinitionRecord, LabelDefinition<DefaultStr>, _>(&state, q).await
 }
 
 async fn count_label_definitions(
-    State(state): State<AppState>,
+    Seen(state): Seen,
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     count_for::<LabelDefinitionRecord>(&state, q).map(Json)
 }
 
 async fn list_artifacts(
-    State(state): State<AppState>,
+    Seen(state): Seen,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
 ) -> Result<Response, XrpcError> {
     list_records::<ArtifactRecord, Artifact<DefaultStr>, _>(&state, q).await
 }
 
 async fn count_artifacts(
-    State(state): State<AppState>,
+    Seen(state): Seen,
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     count_for::<ArtifactRecord>(&state, q).map(Json)
