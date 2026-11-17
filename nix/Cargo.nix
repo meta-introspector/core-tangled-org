@@ -3711,7 +3711,7 @@ rec {
           {
             name = "tokio";
             packageId = "tokio";
-            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "io-util" "macros" "net" "rt-multi-thread" "time" ];
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "io-util" "macros" "net" "rt-multi-thread" "test-util" "time" ];
           }
           {
             name = "tracing-subscriber";
