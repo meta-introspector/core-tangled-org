@@ -13,7 +13,7 @@
 		ownerHandle: string;
 		repoName: string;
 		commit: CommitSummary;
-		pipelineStatuses?: Promise<CommitStatuses>;
+		pipelineStatuses?: CommitStatuses;
 		showAvatar?: boolean;
 		/** reserve the change id column even when this commit has none */
 		showChangeId?: boolean;
@@ -100,20 +100,16 @@
 				onclick={() => (expanded = !expanded)}
 			/>
 		{/if}
-		{#if pipelineStatuses}
-			{#await pipelineStatuses then statuses}
-				{#if statuses[commit.hash]}
-					<div class="pointer-events-auto hidden shrink-0 sm:block">
-						<PipelineWorkflows
-							{ownerHandle}
-							{repoName}
-							size="mini"
-							variant="symbol"
-							pipeline={statuses[commit.hash]}
-						/>
-					</div>
-				{/if}
-			{/await}
+		{#if pipelineStatuses?.[commit.hash]}
+			<div class="pointer-events-auto hidden shrink-0 sm:block">
+				<PipelineWorkflows
+					{ownerHandle}
+					{repoName}
+					size="mini"
+					variant="symbol"
+					pipeline={pipelineStatuses[commit.hash]}
+				/>
+			</div>
 		{/if}
 	</div>
 	<div

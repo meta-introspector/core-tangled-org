@@ -173,9 +173,7 @@
 <Story
 	name="With pipeline status per version"
 	args={{
-		pipelineStatuses: Promise.resolve(
-			pipelinesByCommitHash(versions.map((version) => version.head))
-		)
+		pipelineStatuses: pipelinesByCommitHash(versions.map((version) => version.head))
 	}}
 />
 

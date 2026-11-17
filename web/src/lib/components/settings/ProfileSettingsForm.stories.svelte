@@ -116,7 +116,8 @@
 	play={async ({ canvas }) => {
 		await expect(canvas.getByRole("textbox", { name: "Link 1" })).toHaveValue("");
 		await expect(canvas.queryByRole("textbox", { name: "Link 2" })).not.toBeInTheDocument();
-		await expect(canvas.getByText(/Nothing pinned/)).toBeVisible();
+		await expect(canvas.getByRole("button", { name: "Pin a repository" })).toBeVisible();
+		await expect(canvas.queryAllByTestId("pinnedRepo")).toHaveLength(0);
 	}}
 />
 

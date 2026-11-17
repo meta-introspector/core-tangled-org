@@ -39,7 +39,7 @@
 		comments: CommentView[];
 		// the commits a comment's pin can name, so a filter sees the commit and not the oid
 		commits: CommitSummary[];
-		pipelineStatuses?: Promise<CommitStatuses>;
+		pipelineStatuses?: CommitStatuses;
 		filter?: (commit: CommitSummary) => boolean;
 		onUpdateComment: (edited: CommentView, blobs: Blob[]) => Promise<void>;
 		onDeleteComment: (comment: CommentView) => Promise<void>;
@@ -101,18 +101,14 @@
 							<TimeAgo class="text-foreground-subtle" value={version.createdAt} />
 						</div>
 						<div class="flex items-center gap-xs">
-							{#if pipelineStatuses}
-								{#await pipelineStatuses then statuses}
-									{#if statuses[version.head]}
-										<PipelineWorkflows
-											{ownerHandle}
-											{repoName}
-											size="mini"
-											variant="symbol"
-											pipeline={statuses[version.head]}
-										/>
-									{/if}
-								{/await}
+							{#if pipelineStatuses?.[version.head]}
+								<PipelineWorkflows
+									{ownerHandle}
+									{repoName}
+									size="mini"
+									variant="symbol"
+									pipeline={pipelineStatuses[version.head]}
+								/>
 							{/if}
 							{#if !isActive}
 								<Button

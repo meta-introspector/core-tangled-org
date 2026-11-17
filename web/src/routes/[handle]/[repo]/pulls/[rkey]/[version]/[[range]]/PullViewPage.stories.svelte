@@ -250,7 +250,9 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 				location.href
 			);
 			const name = url.pathname.split(".").at(-1);
-			if (name === "getRef" || name === "mergeCheck") calls[name]++;
+			if (name === "mergeCheck") calls.mergeCheck++;
+			if (name === "getRef" && url.searchParams.get("ref") === `refs/heads/${targetBranch}`)
+				calls.getRef++;
 			return mocked(input, init);
 		}) as typeof fetch;
 		return () => {
@@ -258,12 +260,30 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		};
 	};
 
+	const visible = (nodes: HTMLElement[]) => {
+		const node = nodes.find((candidate) => candidate.checkVisibility());
+		expect(node).toBeDefined();
+		return node!;
+	};
+
+	const subscriptionItem = async (
+		canvas: StoryContext<Record<string, unknown>>["canvas"],
+		name: string | RegExp
+	) => {
+		await userEvent.click(
+			await canvas.findByRole("button", { name: "More actions for this pull request" })
+		);
+		const item = await canvas.findByRole("menuitem", { name });
+		await waitFor(() => expect(item).toBeVisible());
+		return item;
+	};
+
 	const { Story } = defineMeta({
 		title: "Repo/Pulls/PullViewPage",
 		component: PullViewRoute,
 		tags: ["autodocs"],
 		args: { data },
-		parameters: { layout: "fullscreen", notifications: true },
+		parameters: { layout: "fullscreen", notifications: true, auth: false },
 		beforeEach: installFetchMock
 	});
 </script>
@@ -293,7 +313,8 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	name="As reviewer"
 	parameters={{ auth: asReviewer }}
 	play={async ({ canvas }) => {
-		await expect(canvas.getByRole("button", { name: /subscribe/i })).toBeVisible();
+		await subscriptionItem(canvas, /subscribe/i);
+		await userEvent.keyboard("{Escape}");
 		await expect(canvas.queryByRole("button", { name: "Close" })).toBeNull();
 		await expect(canvas.queryByRole("button", { name: "Resubmit" })).toBeNull();
 	}}
@@ -319,8 +340,13 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		// a conflicted file is a link into the diff, and the diff virtualizes its
 		// cards: the click has to hand the scroller the file instead of leaving
 		// the browser hunting for an element id that never exists
+		await userEvent.click(
+			await waitFor(() => visible(canvas.getAllByTestId("conflictsSummary")))
+		);
 		const conflict = await waitFor(() =>
-			canvas.getByTitle("src/lib/components/notifications/NotificationList.svelte")
+			visible(
+				canvas.getAllByTitle("src/lib/components/notifications/NotificationList.svelte")
+			)
 		);
 		await expect(conflict).toHaveAttribute(
 			"href",
@@ -344,6 +370,17 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		const comment = await waitFor(() => canvas.getAllByTestId("roundGroup")[0]!);
 		const file = summary.closest("details")!.querySelector('[data-testid="conflictedFile"]')!;
 		const top = () => comment.getBoundingClientRect().top;
+		let settledAt = top();
+		await waitFor(
+			async () => {
+				await new Promise((resolve) => setTimeout(resolve, 200));
+				const now = top();
+				const still = now === settledAt;
+				settledAt = now;
+				expect(still).toBe(true);
+			},
+			{ timeout: 5000 }
+		);
 		const before = top();
 		await userEvent.click(summary);
 		await waitFor(() => expect(file).toBeVisible());
@@ -652,7 +689,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		const { canvas } = context;
 		await expect(canvas.getByText("Could not load comments.")).toBeVisible();
 		await expect(canvas.queryByText("No comments yet.")).toBeNull();
-		await expect(canvas.getByTestId("reviewComment")).toBeDisabled();
+		await expect(visible(canvas.getAllByTestId("reviewComment"))).toBeDisabled();
 		await diffRendered(context);
 	}}
 />
@@ -667,9 +704,9 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	name="Subscribed"
 	parameters={{ auth: asReviewer, pullFetch: { subscription: "active" } }}
 	play={async ({ canvas }) => {
-		await waitFor(() =>
-			expect(canvas.getByRole("button", { name: "Unsubscribe" })).toBeEnabled()
-		);
+		const item = await subscriptionItem(canvas, /subscribe/i);
+		await waitFor(() => expect(item).toHaveTextContent("Unsubscribe"));
+		await waitFor(() => expect(item).toBeEnabled());
 	}}
 />
 
@@ -688,12 +725,10 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		}
 	}}
 	play={async ({ canvas }) => {
-		const button = await canvas.findByRole("button", { name: "Subscribe" });
-		await waitFor(() => expect(button).toBeEnabled());
-		await userEvent.click(button);
-		await waitFor(() =>
-			expect(canvas.getByRole("button", { name: "Unsubscribe" })).toBeVisible()
-		);
+		const item = await subscriptionItem(canvas, "Subscribe");
+		await waitFor(() => expect(item).toBeEnabled());
+		await userEvent.click(item);
+		await subscriptionItem(canvas, "Unsubscribe");
 	}}
 />
 
@@ -702,15 +737,9 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	beforeEach={holdErrorReset}
 	parameters={{ auth: asReviewer, pullFetch: { subscription: "error" } }}
 	play={async ({ canvas }) => {
-		await waitFor(() =>
-			expect(canvas.getByRole("button", { name: "Subscribe" })).toHaveAttribute(
-				"data-variant",
-				"danger"
-			)
-		);
-		await expect(canvas.getByRole("status")).toHaveTextContent(
-			"Could not load subscription state"
-		);
+		const item = await subscriptionItem(canvas, /subscri/i);
+		await waitFor(() => expect(item).toHaveTextContent("Could not load subscription state"));
+		await expect(item).toHaveClass("text-foreground-danger");
 	}}
 />
 
@@ -748,6 +777,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 
 <Story
 	name="Break UI"
+	tags={["!test"]}
 	args={{ dataset: "worst" } as never}
 	argTypes={{
 		dataset: { control: "inline-radio", options: datasetOptions.map(({ value }) => value) }

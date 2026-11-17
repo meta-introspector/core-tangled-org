@@ -176,8 +176,9 @@
 				: undefined
 	);
 
-	const canPush = $derived((await data.viewerAccess).canPush);
-	const canAdminister = $derived((await data.viewerAccess).canAdminister);
+	const access = $derived(await data.viewerAccess);
+	const canPush = $derived(access.canPush);
+	const canAdminister = $derived(access.canAdminister);
 	const labels = $derived(await data.labels);
 	const ogStat = $derived(await data.ogStat);
 	const hasLabels = $derived(
@@ -787,11 +788,10 @@
 		sourceHead.update(() => undefined);
 	});
 
-	const statuses = $derived(await pipelineStatuses);
 	// stays set after approving. the confirmation outlives the poll that sees the run start
 	let approvedPipeline = $state<string>();
 	const blockedPipeline = $derived.by(() => {
-		const pipeline = head ? statuses[head] : undefined;
+		const pipeline = head ? pipelineStatuses[head] : undefined;
 		// the run is the latest round's. an older round can't vouch for it
 		const latestRound = view.version === pull.versions.length - 1;
 		if (!canPush || pullState !== "open" || !pipeline || !latestRound) return undefined;

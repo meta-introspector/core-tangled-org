@@ -18,7 +18,7 @@
 		commit: CommitSummary;
 		changeIds?: string[];
 		tagsByCommit?: Record<string, string[]> | Promise<Record<string, string[]>>;
-		pipelineStatuses?: Promise<CommitStatuses | undefined>;
+		pipelineStatuses?: CommitStatuses;
 		class?: string;
 	}
 
@@ -82,21 +82,16 @@
 				{/each}
 			{/if}
 		</Pending>
-		{#if pipelineStatuses}
-			<Pending>
-				{@const pipeline = (await pipelineStatuses)?.[commit.hash]}
-				{#if pipeline}
-					<span class="relative">
-						<PipelineWorkflows
-							{ownerHandle}
-							{repoName}
-							size="mini"
-							{pipeline}
-							variant="symbol"
-						/>
-					</span>
-				{/if}
-			</Pending>
+		{#if pipelineStatuses?.[commit.hash]}
+			<span class="relative">
+				<PipelineWorkflows
+					{ownerHandle}
+					{repoName}
+					size="mini"
+					pipeline={pipelineStatuses[commit.hash]}
+					variant="symbol"
+				/>
+			</span>
 		{/if}
 		<div class="relative ml-auto flex items-center gap-xs">
 			<CommitShaButton

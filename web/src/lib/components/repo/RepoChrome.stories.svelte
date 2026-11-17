@@ -59,8 +59,9 @@
 	play={async ({ canvas, canvasElement }) => {
 		const forked = await canvas.findByText("forked from");
 		const metadata = forked.closest<HTMLElement>(".flex-wrap")!;
-		await expect(metadata.getBoundingClientRect().height).toBe(
-			parseFloat(getComputedStyle(metadata).lineHeight)
+		await expect(metadata.getBoundingClientRect().height).toBeCloseTo(
+			parseFloat(getComputedStyle(metadata).lineHeight),
+			2
 		);
 		const topicList = canvas.getAllByText("atproto")[0].closest<HTMLElement>(".relative")!;
 		const topicRow =

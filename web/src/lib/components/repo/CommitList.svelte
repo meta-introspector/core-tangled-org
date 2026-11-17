@@ -8,7 +8,7 @@
 		repoName: string;
 		commits: CommitSummary[];
 		tagsByCommit?: Record<string, string[]>;
-		pipelineStatuses?: Promise<CommitStatuses | undefined>;
+		pipelineStatuses?: CommitStatuses;
 	}
 
 	let { ownerHandle, repoName, commits, tagsByCommit, pipelineStatuses }: Props = $props();

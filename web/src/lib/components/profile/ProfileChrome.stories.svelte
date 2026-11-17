@@ -194,7 +194,9 @@
 	};
 
 	const VOUCH_DELAY = 400;
+	let releaseVouches = () => {};
 	const installLateVouches = (viewerKind: "vouch" | "denounce") => () => {
+		const released = new Promise<void>((resolve) => (releaseVouches = resolve));
 		const vouchers = [
 			{ did: "did:plc:erin", handle: "erin.tngl.sh", kind: "vouch" },
 			{ did: "did:plc:frank", handle: "frank.tngl.sh", kind: "vouch" },
@@ -205,7 +207,7 @@
 		window.fetch = (async (input, init) => {
 			const url = new URL(String(input instanceof Request ? input.url : input));
 			if (url.pathname === "/xrpc/org.tangled.graph.listNetworkVouches") {
-				await new Promise((resolve) => setTimeout(resolve, VOUCH_DELAY));
+				await released;
 				return Response.json({
 					items: vouchers.map((voucher) => ({
 						actor: identity.did,
@@ -230,15 +232,18 @@
 		};
 	};
 	const vouchesArrive = async ({ canvas }: PlayContext) => {
-		await Promise.all([...document.fonts].map((font) => font.load()));
+		await Promise.allSettled([...document.fonts].map((font) => font.load()));
 		await expect(window.innerWidth).toBeGreaterThanOrEqual(640);
 		const activity = await canvas.findByRole("heading", { name: "Activity" });
 		const follow = canvas.getByRole("button", { name: "Follow" });
 		const tops: number[] = [];
+		const times: number[] = [];
 		const lefts: number[] = [];
 		const start = performance.now();
 		while (performance.now() - start < VOUCH_DELAY + 800) {
 			await frame();
+			if (performance.now() - start >= VOUCH_DELAY) releaseVouches();
+			times.push(performance.now());
 			tops.push(activity.getBoundingClientRect().top);
 			lefts.push(follow.getBoundingClientRect().left);
 		}
@@ -249,10 +254,11 @@
 		);
 		expect(Math.max(...lefts) - Math.min(...lefts)).toBeLessThan(0.5);
 		expect(tops.at(-1)).toBeGreaterThan(tops[0]!);
-		expectSteady(tops);
+		expectSteady(tops, times);
 	};
 	const followAndVouchApart = async ({ canvas }: PlayContext) => {
-		await Promise.all([...document.fonts].map((font) => font.load()));
+		releaseVouches();
+		await Promise.allSettled([...document.fonts].map((font) => font.load()));
 		const vouch = canvas.getByTestId("vouchTrigger");
 		await waitFor(() => expect(vouch).toHaveAttribute("data-standing", "vouch"));
 		const follow = canvas.getByRole("button", { name: "Unfollow" });

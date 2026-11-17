@@ -66,7 +66,7 @@
 	name="With tags and pipeline"
 	args={{
 		tagsByCommit: { [commit.hash]: ["v1.0.0"] },
-		pipelineStatuses: Promise.resolve(pipelinesByCommitHash([commit.hash]))
+		pipelineStatuses: pipelinesByCommitHash([commit.hash])
 	}}
 />
 

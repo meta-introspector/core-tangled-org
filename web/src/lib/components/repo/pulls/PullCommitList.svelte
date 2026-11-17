@@ -33,7 +33,7 @@
 		ownerHandle: string;
 		repoName: string;
 		commits: CommitSummary[];
-		pipelineStatuses?: Promise<CommitStatuses>;
+		pipelineStatuses?: CommitStatuses;
 		selection: PullCommitSelection;
 	}
 

@@ -128,8 +128,8 @@
 		stopDrag?.();
 	});
 
-	let items: HTMLElement[] = [];
-	let grips: Record<string, HTMLElement | undefined> = {};
+	let items = $state<HTMLElement[]>([]);
+	let grips = $state<Record<string, HTMLElement | undefined>>({});
 	let status = $state("");
 	let drag = $state<{ from: number; to: number; x: number; y: number; slots: Slot[] }>();
 

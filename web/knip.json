@@ -1,6 +1,13 @@
 {
 	"$schema": "https://unpkg.com/knip@5/schema.json",
-	"entry": ["lex.config.ts", "scripts/**/*.{ts,js,sh}"],
-	"ignore": ["src/lib/api/lexicons/**"],
-	"ignoreUnresolved": ["^\\$icon/", "^\\./(server|router|logger)$"]
+	"entry": [
+		"lex.config.ts",
+		"scripts/**/*.{ts,js,sh}",
+		"src/params.ts",
+		"src/fontsBase.mjs",
+		".storybook/mocks/*.ts"
+	],
+	"ignore": ["src/lib/api/lexicons/**", "src/lib/components/icons/DollyCheck.svelte"],
+	"ignoreIssues": { "tsconfig.json": ["unlisted"] },
+	"ignoreUnresolved": ["^\\$icon/", "^#lib/components/repo/(server|router|logger)$"]
 }

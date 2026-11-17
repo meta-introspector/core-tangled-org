@@ -35,8 +35,9 @@
 		profile.update(() => record);
 	};
 
-	let savedTheme = $state<Theme>(browser ? readTheme() : DEFAULT_THEME);
-	let theme = $state(savedTheme);
+	const storedTheme: Theme = browser ? readTheme() : DEFAULT_THEME;
+	let savedTheme = $state(storedTheme);
+	let theme = $state(storedTheme);
 	const themeDraft = $derived({
 		dirty: serializeTheme(theme) !== serializeTheme(savedTheme),
 		save: () => {

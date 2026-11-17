@@ -14,7 +14,7 @@
 		ref: string;
 		commits: CommitSummary[];
 		tagsByCommit?: Record<string, string[]> | Promise<Record<string, string[]>>;
-		pipelineStatuses?: Promise<CommitStatuses>;
+		pipelineStatuses?: CommitStatuses;
 		hasCi?: boolean;
 		page: number;
 		pageCount: number;

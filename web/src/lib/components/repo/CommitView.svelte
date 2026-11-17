@@ -45,7 +45,7 @@
 		};
 		// side-by-side or stacked
 		diffStyle?: DiffStyle;
-		pipelineStatuses?: Promise<CommitStatuses>;
+		pipelineStatuses?: CommitStatuses;
 		refNames?: string[] | Promise<string[]>;
 	}
 

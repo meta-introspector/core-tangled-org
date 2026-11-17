@@ -1,5 +1,6 @@
 import {
 	bobbin,
+	component,
 	type Ctx,
 	exactLink,
 	flow,
@@ -12,7 +13,8 @@ import {
 	target,
 	testid,
 	through,
-	where
+	where,
+	within
 } from "../harness/flow";
 import { stamp, until } from "../harness/net";
 
@@ -65,7 +67,7 @@ twoRepos("clearing the profile's repo search brings the whole list back")
 	.sees(exactLink((ctx) => ctx.repo.name))
 	.sees(exactLink(() => firstRepo));
 
-const topbarSearch = testid("topbarSearch");
+const topbarSearch = within(component("TopbarSearch"), testid("q"));
 const repoResult = target("the repo in the results", (tab, ctx) =>
 	tab.getByRole("link", { name: ctx.repo.path.slice(1), exact: true })
 );

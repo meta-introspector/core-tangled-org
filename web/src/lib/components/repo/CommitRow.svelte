@@ -25,7 +25,7 @@
 		commit: CommitSummary;
 		changeIds?: string[];
 		tagsByCommit?: Record<string, string[]> | Promise<Record<string, string[]>>;
-		pipelineStatuses?: Promise<CommitStatuses>;
+		pipelineStatuses?: CommitStatuses;
 		hasCi?: boolean;
 		class?: string;
 	}
@@ -121,17 +121,14 @@
 			<span
 				class={["relative z-1 flex min-h-9 items-center", hasCi && "min-w-24 justify-end"]}
 			>
-				<Pending>
-					{@const status = (await pipelineStatuses)[commit.hash]}
-					{#if status}
-						<PipelineWorkflows
-							{ownerHandle}
-							{repoName}
-							pipeline={status}
-							size="regular"
-						/>
-					{/if}
-				</Pending>
+				{#if pipelineStatuses[commit.hash]}
+					<PipelineWorkflows
+						{ownerHandle}
+						{repoName}
+						pipeline={pipelineStatuses[commit.hash]}
+						size="regular"
+					/>
+				{/if}
 			</span>
 		{/if}
 		<TimeAgo

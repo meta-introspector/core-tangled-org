@@ -247,15 +247,6 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 			animation: none;
 		}
 	}
-	/* The lead and body at the feature beats' title and copy sizes (features.css). */
-	.lead {
-		margin: 0 0 24px;
-		font-size: 1.125rem;
-		font-weight: 590;
-		line-height: 1.4;
-		letter-spacing: -0.01em;
-		color: var(--text);
-	}
 	.body {
 		max-width: 421px;
 		margin: 0 0 40px;
@@ -328,9 +319,6 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 	}
 
 	@media (width >= 48rem) {
-		.lead {
-			font-size: 1.25rem;
-		}
 		.hero :global(.hero-grid) {
 			grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 			align-items: center;
