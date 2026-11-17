@@ -3,12 +3,14 @@ import type { Did } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
+import { showMembership } from "#lib/api/membership.ts";
 import { provisionDelegate } from "#lib/api/delegation.ts";
 import { createOrg, createOrgAccount, ORG_PROFILE_MARKER } from "#lib/api/orgCreate.ts";
 import { ensureProfile } from "#lib/api/profile.ts";
 
 vi.mock("#lib/api/delegation.ts", () => ({ provisionDelegate: vi.fn() }));
 vi.mock("#lib/api/actAs.ts", () => ({ getOrCreateDelegatedSession: vi.fn() }));
+vi.mock("#lib/api/membership.ts", () => ({ showMembership: vi.fn() }));
 vi.mock("#lib/api/profile.ts", () => ({
 	PROFILE_COLLECTION: "org.tangled.actor.profile",
 	ensureProfile: vi.fn()
@@ -67,6 +69,7 @@ describe("createOrg", () => {
 		expect(provisionDelegate).toHaveBeenCalledWith(controller, fullHandle, service);
 		expect(getOrCreateDelegatedSession).toHaveBeenCalledWith(controller, orgDid);
 		expect(ensureProfile).toHaveBeenCalledWith(orgAgent, ORG_PROFILE_MARKER);
+		expect(showMembership).toHaveBeenCalledWith(controller, orgDid, orgAgent);
 		expect(ORG_PROFILE_MARKER).toEqual({
 			$type: "org.tangled.actor.profile",
 			isOrganization: true
@@ -119,6 +122,16 @@ describe("createOrg", () => {
 			"Unable to save the organization's profile (scope missing)."
 		]);
 		expect(log).toHaveBeenCalledWith(expect.stringContaining("profile write"), orgDid, cause);
+	});
+
+	it("names the membership step when listing the creator fails", async () => {
+		vi.mocked(showMembership).mockRejectedValue(new Error("Forbidden"));
+
+		const org = await createOrg(controller, orgLabel, service);
+
+		expect(org.warnings).toEqual([
+			"Unable to list you as a member of the organization (Forbidden)."
+		]);
 	});
 
 	it("shows a PDS error's description rather than its code", async () => {

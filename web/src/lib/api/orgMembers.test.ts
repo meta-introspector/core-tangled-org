@@ -2,6 +2,7 @@ import type { Did } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
+import { grantMembership, revokeMembership } from "#lib/api/membership.ts";
 import {
 	inviteOrganizationMembers,
 	listOrganizationMembers,
@@ -16,6 +17,10 @@ import {
 } from "#lib/api/tranquil.ts";
 
 vi.mock("#lib/api/actAs.ts", () => ({ getOrCreateDelegatedSession: vi.fn() }));
+vi.mock("#lib/api/membership.ts", () => ({
+	grantMembership: vi.fn(),
+	revokeMembership: vi.fn()
+}));
 vi.mock("#lib/api/repoSettings.ts", () => ({
 	addCollaborator: vi.fn(),
 	removeCollaborator: vi.fn()
@@ -103,6 +108,10 @@ describe("inviteOrganizationMembers", () => {
 			[orgAgent, { controllerDid: aliceDid, grantedScopes: EDITOR_SCOPES }],
 			[orgAgent, { controllerDid: bobDid, grantedScopes: EDITOR_SCOPES }]
 		]);
+		expect(vi.mocked(grantMembership).mock.calls).toEqual([
+			[orgAgent, aliceDid],
+			[orgAgent, bobDid]
+		]);
 	});
 
 	it("refuses when the PDS has no editor preset", async () => {
@@ -120,6 +129,7 @@ describe("removeOrganizationMember", () => {
 		await removeOrganizationMember(controller, orgDid, bobDid);
 
 		expect(removeController).toHaveBeenCalledWith(orgAgent, bobDid);
+		expect(revokeMembership).toHaveBeenCalledWith(orgAgent, bobDid);
 		expect(removeCollaborator).not.toHaveBeenCalled();
 	});
 

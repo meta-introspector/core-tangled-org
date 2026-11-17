@@ -2,6 +2,7 @@ import { ClientResponseError } from "@atcute/client";
 import type { Did } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
+import { showMembership } from "#lib/api/membership.ts";
 import { provisionDelegate, type DelegationService } from "#lib/api/delegation.ts";
 import { ensureProfile, PROFILE_COLLECTION } from "#lib/api/profile.ts";
 import type { ProfileRecord } from "#lib/api/records.ts";
@@ -50,7 +51,8 @@ export const createOrgAccount = async (
 
 const SETUP_FAILURES = {
 	"organization session": "Unable to sign in to the organization account",
-	"profile write": "Unable to save the organization's profile"
+	"profile write": "Unable to save the organization's profile",
+	membership: "Unable to list you as a member of the organization"
 } as const;
 
 const detailOf = (cause: unknown): string => {
@@ -77,6 +79,8 @@ export const createOrg = async (
 		);
 		step = "profile write";
 		await ensureProfile(orgAgent, ORG_PROFILE_MARKER);
+		step = "membership";
+		await showMembership(controllerAgent, org.did, orgAgent);
 	} catch (cause) {
 		console.error(`organization setup failed at ${step}`, org.did, cause);
 		return {

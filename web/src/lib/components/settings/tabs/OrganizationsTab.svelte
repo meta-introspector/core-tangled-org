@@ -9,6 +9,7 @@
 	import SettingsIcon from "$icon/settings";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
+	import { hideMembership, isMembershipShown, showMembership } from "#lib/api/membership.ts";
 	import {
 		leaveOrganization,
 		listUserOrganizations,
@@ -26,6 +27,7 @@
 	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
+	import Toggle from "#lib/components/ui/Toggle.svelte";
 
 	interface Props {
 		delegationDid?: string;
@@ -40,6 +42,28 @@
 		if (!agent) return [];
 		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
 		return listUserOrganizations(agent, ctx, delegationDid);
+	});
+
+	const shown = createLoad(async (): Promise<string[]> => {
+		const agent = auth.agent;
+		const organizations = loaded.data;
+		if (!agent || !organizations) return [];
+		const flags = await Promise.all(
+			organizations.map((organization) => isMembershipShown(agent, organization.did as Did))
+		);
+		return organizations.filter((_, index) => flags[index]).map(({ did }) => did);
+	});
+
+	const setShown = createAction(async (organization: UserOrganization, visible: boolean) => {
+		const agent = auth.agent;
+		if (!agent) return;
+		const did = organization.did as Did;
+		await (visible ? showMembership(agent, did) : hideMembership(agent, did));
+		shown.update((dids) =>
+			visible
+				? [...dids.filter((shownDid) => shownDid !== did), did]
+				: dids.filter((shownDid) => shownDid !== did)
+		);
 	});
 
 	const leave = createAction(async (organization: UserOrganization) => {
@@ -103,6 +127,8 @@
 
 	<ErrorAlert label={loaded.error} />
 	<ErrorAlert label={leave.error} />
+	<ErrorAlert label={shown.error} />
+	<ErrorAlert label={setShown.error} />
 
 	{#if loaded.loading}
 		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
@@ -124,6 +150,15 @@
 					href={`/${actor}`}
 					description={organization.role === "owner" ? "Owner" : "Member"}
 				>
+					<Toggle
+						size="small"
+						checked={shown.data?.includes(organization.did) ?? false}
+						disabled={shown.loading || setShown.loading}
+						onchange={(event) =>
+							setShown.run(organization, event.currentTarget.checked)}
+					>
+						Public
+					</Toggle>
 					{#if organization.role === "member"}
 						<Button
 							variant="ghost"

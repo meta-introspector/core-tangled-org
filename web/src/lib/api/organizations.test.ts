@@ -2,6 +2,7 @@ import type { Did } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
+import { hideMembership } from "#lib/api/membership.ts";
 import { cached, invalidate } from "#lib/api/cache.ts";
 import type { BobbinContext } from "#lib/api/client.ts";
 import { listDelegatedAccounts } from "#lib/api/delegation.ts";
@@ -15,6 +16,7 @@ import { removeController } from "#lib/api/tranquil.ts";
 import { forgetOrgDid } from "#lib/auth/accounts.ts";
 
 vi.mock("#lib/api/actAs.ts", () => ({ getOrCreateDelegatedSession: vi.fn() }));
+vi.mock("#lib/api/membership.ts", () => ({ hideMembership: vi.fn() }));
 vi.mock("#lib/api/delegation.ts", () => ({ listDelegatedAccounts: vi.fn() }));
 vi.mock("#lib/api/tranquil.ts", () => ({ removeController: vi.fn() }));
 vi.mock("#lib/auth/accounts.ts", () => ({ forgetOrgDid: vi.fn() }));
@@ -173,6 +175,7 @@ describe("leaveOrganization", () => {
 		await leaveOrganization(controller, tangledDid, tranquilDid);
 
 		expect(getOrCreateDelegatedSession).toHaveBeenCalledWith(controller, tangledDid);
+		expect(hideMembership).toHaveBeenCalledWith(controller, tangledDid);
 		expect(removeController).toHaveBeenCalledWith(expect.anything(), controllerDid);
 		expect(signOut).toHaveBeenCalled();
 		expect(forgetOrgDid).toHaveBeenCalledWith(tangledDid);

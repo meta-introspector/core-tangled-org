@@ -27,6 +27,35 @@
 
 	const tranquilDid = "did:web:tranquil.example";
 
+	const deletedRecords: { collection: string; rkey: string }[] = [];
+
+	const respond = (pathname: string, init: RequestInit) => {
+		if (pathname.includes("com.atproto.repo.getRecord")) {
+			const rkey = decodeURIComponent(
+				new URL(pathname, "https://pds.test").searchParams.get("rkey") ?? ""
+			);
+			return rkey === accounts[0].did
+				? Response.json({
+						uri: `at://did:plc:alice/org.tangled.graph.membership/${rkey}`,
+						cid: "bafyreibfko5xzzdptcimcaql4tmsaffgr6jhreyjz3tv6nlh34si6k4u7e",
+						value: {
+							$type: "org.tangled.graph.membership",
+							createdAt: "2025-01-14T09:00:00.000Z"
+						}
+					})
+				: Response.json({ error: "RecordNotFound" }, { status: 400 });
+		}
+		if (pathname.includes("com.atproto.repo.deleteRecord")) {
+			const { collection, rkey } = JSON.parse(String(init.body)) as {
+				collection: string;
+				rkey: string;
+			};
+			deletedRecords.push({ collection, rkey });
+			return Response.json({});
+		}
+		return serviceAuth(pathname);
+	};
+
 	const installFetchMock = ({ parameters }: { parameters: Record<string, unknown> }) => {
 		clearCache();
 		return installFetch((url) =>
@@ -40,7 +69,7 @@
 		title: "Settings/OrganizationsTab",
 		component: OrganizationsTab,
 		args: { delegationDid: tranquilDid },
-		parameters: { auth: { respond: serviceAuth }, accounts },
+		parameters: { auth: { respond }, accounts },
 		beforeEach: installFetchMock
 	});
 </script>
@@ -102,6 +131,25 @@
 			expect(within(document.body).queryByRole("dialog")).not.toBeInTheDocument()
 		);
 		await expect(canvas.getByText("erin.tngl.sh")).toBeVisible();
+	}}
+/>
+
+<Story
+	name="Public membership"
+	play={async ({ canvas, userEvent }) => {
+		deletedRecords.length = 0;
+		await waitFor(async () =>
+			expect(canvas.getAllByRole("switch", { name: "Public" })).toHaveLength(accounts.length)
+		);
+		const [tangled, erin] = canvas.getAllByRole("switch", { name: "Public" });
+		await waitFor(async () => expect(tangled).toBeChecked());
+		await expect(erin).not.toBeChecked();
+		await userEvent.click(tangled);
+		await waitFor(async () => expect(tangled).not.toBeChecked());
+		await expect(deletedRecords).toEqual([
+			{ collection: "org.tangled.graph.membership", rkey: accounts[0].did }
+		]);
+		await expect(canvas.queryByRole("alert")).not.toBeInTheDocument();
 	}}
 />
 

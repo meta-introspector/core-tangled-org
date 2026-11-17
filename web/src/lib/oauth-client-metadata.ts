@@ -17,6 +17,8 @@ const scopes = [
 	"repo:org.tangled.key.unspecced.gpgKey",
 	"repo:org.tangled.git.refs",
 	"repo:org.tangled.graph.collaborator",
+	"repo:org.tangled.graph.member",
+	"repo:org.tangled.graph.membership",
 	"repo:org.tangled.knot.member",
 	"repo:org.tangled.knot.block",
 	"repo:org.tangled.label.definition",

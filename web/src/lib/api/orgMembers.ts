@@ -1,6 +1,7 @@
 import type { Did } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
+import { grantMembership, revokeMembership } from "#lib/api/membership.ts";
 import type { BobbinContext } from "#lib/api/client.ts";
 import { organizationRole, type OrganizationRole } from "#lib/api/organizations.ts";
 import { collect } from "#lib/api/pagination.ts";
@@ -47,6 +48,7 @@ export const inviteOrganizationMembers = async (
 	if (!editor) throw new Error("The organization's PDS does not offer an editor role.");
 	for (const did of dids) {
 		await addController(orgAgent, { controllerDid: did, grantedScopes: editor.scopes });
+		await grantMembership(orgAgent, did);
 	}
 };
 
@@ -88,6 +90,7 @@ export const removeOrganizationMember = async (
 ): Promise<MemberCollaboration[]> => {
 	const orgAgent = await getOrCreateDelegatedSession(controllerAgent, orgDid);
 	await removeController(orgAgent, memberDid);
+	await revokeMembership(orgAgent, memberDid);
 	const failed: MemberCollaboration[] = [];
 	for (const collaboration of collaborations) {
 		await removeCollaborator(
