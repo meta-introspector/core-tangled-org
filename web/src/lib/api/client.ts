@@ -109,6 +109,24 @@ export const withNormalizedHandles = (base: Fetch): Fetch => {
 	};
 };
 
+// off until bobbin has set its viewer cookie, because a credentialed call fails outright
+// against a `*` cors answer
+let credentialedOrigin: string | null = null;
+
+export const sendViewerCookie = (serviceUrl: string | null): void => {
+	credentialedOrigin = serviceUrl && new URL(serviceUrl).origin;
+};
+
+export const withCredentials =
+	(base: Fetch): Fetch =>
+	(input, init) =>
+		base(input, { ...init, credentials: "include" });
+
+const withViewerCookie =
+	(base: Fetch, origin: string): Fetch =>
+	(input, init) =>
+		credentialedOrigin === origin ? withCredentials(base)(input, init) : base(input, init);
+
 export const createBobbinClient = ({
 	serviceUrl,
 	fetch,
@@ -118,7 +136,10 @@ export const createBobbinClient = ({
 	normalizeHandles = true
 }: CreateBobbinOptions): BobbinContext => {
 	const origin = serviceUrl.replace(/\/+$/, "");
-	const rawFetch = fetch ?? globalThis.fetch;
+	const rawFetch = withViewerCookie(
+		fetch ?? globalThis.fetch,
+		URL.parse(origin)?.origin ?? origin
+	);
 	const authenticated = agent
 		? withServiceAuth(rawFetch, agent, origin, fixedService, pocketServiceDid)
 		: rawFetch;

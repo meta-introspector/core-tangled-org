@@ -1,6 +1,11 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { ClientResponseError, createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
+import {
+	ClientResponseError,
+	createBobbinClient,
+	sendViewerCookie,
+	type BobbinContext
+} from "#lib/api/client.ts";
 import { jsonGet, rawGet } from "#lib/api/_request.ts";
 import type { Fetch } from "#lib/fetch.ts";
 
@@ -20,6 +25,27 @@ describe("createBobbinClient", () => {
 	it("normalizes trailing slashes off the service url", () => {
 		const ctx = makeCtx(vi.fn(), "https://bobbin.test///");
 		expect(ctx.serviceUrl).toBe("https://bobbin.test");
+	});
+});
+
+describe("bobbin's viewer cookie", () => {
+	const credentials = async (serviceUrl: string) => {
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(jsonResponse({ ok: 1 }));
+		await jsonGet(makeCtx(fetchMock, serviceUrl), "sh.tangled.x");
+		return fetchMock.mock.calls[0][1]?.credentials;
+	};
+
+	it("goes along to bobbin once it exists", async () => {
+		sendViewerCookie("https://bobbin.test/");
+		expect(await credentials("https://bobbin.test")).toBe("include");
+		sendViewerCookie(null);
+		expect(await credentials("https://bobbin.test")).toBeUndefined();
+	});
+
+	it("goes to nobody else", async () => {
+		sendViewerCookie("https://bobbin.test");
+		expect(await credentials("https://knot.test")).toBeUndefined();
+		sendViewerCookie(null);
 	});
 });
 
