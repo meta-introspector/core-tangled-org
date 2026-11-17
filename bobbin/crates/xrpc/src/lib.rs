@@ -4225,7 +4225,8 @@ fn configured_mirror(state: &AppState) -> Result<&MirrorProxy, XrpcError> {
 fn mirror_token(
     state: &AppState,
     nsid: &Nsid<DefaultStr>,
-    bound: &[(&str, &str)],
+    repo: &Did<DefaultStr>,
+    rev: Option<&str>,
 ) -> Result<String, XrpcError> {
     let (Some(signer), Some(notices)) = (state.signer.as_deref(), &state.mirror_notices) else {
         return Err(XrpcError::UpstreamUnavailable(
@@ -4233,7 +4234,9 @@ fn mirror_token(
         ));
     };
     let now = state.clock.now_unix_micros().raw() / 1_000_000;
-    Ok(signer.bound_token(&notices.mirror, nsid, now, bound))
+    let mut bound = vec![("repos", serde_json::json!([repo.as_str()]))];
+    bound.extend(rev.map(|rev| ("ref", serde_json::json!(rev))));
+    Ok(signer.bound_token(&notices.mirror, nsid, now, &bound))
 }
 
 async fn forward_to_mirror(
@@ -4247,7 +4250,7 @@ async fn forward_to_mirror(
     let mirror = configured_mirror(state)?;
     let mut allowed = filter_request_headers(headers, socket, &state.client_address);
     if let Some(repo) = sole_repo(repo_params(params)).filter(|_| private) {
-        let token = mirror_token(state, nsid, &[("repo", repo.as_str())])?;
+        let token = mirror_token(state, nsid, &repo, None)?;
         allowed.insert(
             AUTHORIZATION,
             HeaderValue::from_str(&format!("Bearer {token}"))
@@ -4297,7 +4300,7 @@ async fn redirect_to_mirror(
         let (Some(repo), Some(rev)) = (sole_repo(repo_params(&params)), rev) else {
             return Err(XrpcError::InvalidParams("repo and ref are required".into()));
         };
-        let token = mirror_token(&state, &nsid, &[("repo", repo.as_str()), ("ref", rev)])?;
+        let token = mirror_token(&state, &nsid, &repo, Some(rev))?;
         location
             .query_pairs_mut()
             .append_pair(ARCHIVE_TOKEN_PARAM, &token);
@@ -4493,7 +4496,7 @@ async fn vouch_for_write(
         return Ok(None);
     }
     sole_repo(repos)
-        .map(|repo| mirror_token(state, nsid, &[("repo", repo.as_str())]))
+        .map(|repo| mirror_token(state, nsid, &repo, None))
         .transpose()
 }
 

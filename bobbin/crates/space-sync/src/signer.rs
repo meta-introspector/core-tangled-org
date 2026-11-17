@@ -57,7 +57,7 @@ impl ServiceSigner {
         audience: &Did,
         lxm: &Nsid<DefaultStr>,
         now_secs: u64,
-        bound: &[(&str, &str)],
+        bound: &[(&str, Value)],
     ) -> String {
         let jti = format!("{:x}", self.minted.fetch_add(1, Ordering::Relaxed));
         let mut claims = json!({
@@ -69,7 +69,7 @@ impl ServiceSigner {
             "jti": jti,
         });
         for (name, value) in bound {
-            claims[name] = json!(value);
+            claims[name] = value.clone();
         }
         let input = format!(
             "{}.{}",
@@ -139,10 +139,10 @@ mod tests {
             &did("did:web:mirror"),
             &nsid("org.tangled.temp.git.getArchive"),
             1_000,
-            &[("repo", "did:plc:reef"), ("ref", "main")],
+            &[("repos", json!(["did:plc:reef"])), ("ref", json!("main"))],
         );
         let claims = claims_of(&minted);
-        assert_eq!(claims["repo"], "did:plc:reef");
+        assert_eq!(claims["repos"], json!(["did:plc:reef"]));
         assert_eq!(claims["ref"], "main");
         assert_eq!(claims["aud"], "did:web:mirror");
         assert_eq!(claims["exp"], 1_060);

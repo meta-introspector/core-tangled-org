@@ -269,7 +269,8 @@ async fn a_viewer_of_a_private_repo_is_forwarded_with_a_token_for_that_method() 
     assert_eq!(claims["iss"], BOBBIN);
     assert_eq!(claims["aud"], MIRROR);
     assert_eq!(claims["lxm"], BRANCHES);
-    assert_eq!(claims["repo"], PRIVATE);
+    assert_eq!(claims["repos"], serde_json::json!([PRIVATE]));
+    assert!(claims.get("repo").is_none());
     assert!(claims["exp"].as_u64().unwrap() <= now() + 61);
 }
 
@@ -300,7 +301,7 @@ async fn a_request_naming_two_repos_is_forwarded_without_a_token() {
     let (alone, pairs) = asked.split_last().unwrap();
     assert!(pairs.iter().all(|request| mirror_token(request).is_none()));
     let token = mirror_token(alone).expect("a repo twice is one repo");
-    assert_eq!(claims(&token)["repo"], PRIVATE);
+    assert_eq!(claims(&token)["repos"], serde_json::json!([PRIVATE]));
 }
 
 #[tokio::test]
@@ -454,7 +455,7 @@ async fn a_private_archive_redirect_names_its_repo_and_ref_and_is_no_store() {
         assert_eq!(claims["iss"], BOBBIN);
         assert_eq!(claims["aud"], MIRROR);
         assert_eq!(claims["lxm"], ARCHIVE);
-        assert_eq!(claims["repo"], PRIVATE);
+        assert_eq!(claims["repos"], serde_json::json!([PRIVATE]));
         assert_eq!(claims["ref"], rev);
         assert_eq!(
             claims["exp"].as_u64().unwrap() - claims["iat"].as_u64().unwrap(),
@@ -653,7 +654,7 @@ async fn the_owners_private_write_reaches_the_mirror_with_a_token_for_that_repo_
         assert_eq!(claims["iss"], BOBBIN);
         assert_eq!(claims["aud"], MIRROR);
         assert_eq!(claims["lxm"], method);
-        assert_eq!(claims["repo"], PRIVATE);
+        assert_eq!(claims["repos"], serde_json::json!([PRIVATE]));
         assert!(claims["exp"].as_u64().unwrap() <= now() + 61);
     }
 }
