@@ -64,7 +64,7 @@ export const pipelineLogsUrl = (
 
 export interface LogStreamHandlers {
 	onFrame: (frame: LogFrame) => void;
-	onClose?: (clean: boolean) => void;
+	onClose?: (code: number) => void;
 }
 
 // opens log subscription, returns teardown function
@@ -88,7 +88,7 @@ export const subscribePipelineLogs = (
 	socket.onclose = (event: CloseEvent) => {
 		if (!live) return;
 		live = false;
-		handlers.onClose?.(event.wasClean);
+		handlers.onClose?.(event.code);
 	};
 
 	// refused upgrades trigger an error then close, close handler handles it
