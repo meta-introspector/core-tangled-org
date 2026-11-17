@@ -14,7 +14,7 @@ use axum::{
         header::{
             ACCEPT_RANGES, AUTHORIZATION, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_ENCODING,
             CONTENT_LENGTH, CONTENT_RANGE, CONTENT_SECURITY_POLICY, CONTENT_TYPE, ETAG,
-            IF_MODIFIED_SINCE, IF_NONE_MATCH, IF_RANGE, LAST_MODIFIED, LOCATION, RANGE,
+            IF_MODIFIED_SINCE, IF_NONE_MATCH, IF_RANGE, LAST_MODIFIED, LOCATION, ORIGIN, RANGE,
             X_CONTENT_TYPE_OPTIONS,
         },
         request::Parts,
@@ -90,6 +90,7 @@ use thiserror::Error;
 use tokio::time::Instant;
 use url::form_urlencoded;
 
+use tower::{Layer as _, ServiceExt as _};
 use tower_http::classify::ServerErrorsFailureClass;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::trace::{DefaultMakeSpan, OnFailure, OnResponse, TraceLayer};
@@ -203,6 +204,36 @@ impl<'de> Deserialize<'de> for Cors {
     }
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct ViewerOrigins(Vec<HeaderValue>);
+
+impl ViewerOrigins {
+    pub fn parse_env(raw: &str) -> Result<Self, CorsOriginError> {
+        Cors::parse_env(raw).and_then(Self::exact)
+    }
+
+    fn exact(cors: Cors) -> Result<Self, CorsOriginError> {
+        match cors {
+            Cors::Off => Ok(Self::default()),
+            Cors::Origins(origins) => Ok(Self(origins)),
+            Cors::Any => Err(CorsOriginError(
+                "viewer origins have to be exact origins, not `*`".into(),
+            )),
+        }
+    }
+
+    fn contains(&self, origin: &HeaderValue) -> bool {
+        self.0.contains(origin)
+    }
+}
+
+impl<'de> Deserialize<'de> for ViewerOrigins {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Cors::deserialize(deserializer)
+            .and_then(|cors| Self::exact(cors).map_err(serde::de::Error::custom))
+    }
+}
+
 pub fn default_directory() -> Directory {
     JacquardResolver::new(ReqwestHttp::new(reqwest::Client::new()), Default::default())
 }
@@ -244,6 +275,7 @@ pub struct AppState {
     clock: Arc<dyn Clock>,
     mirror_notices: Option<notices::MirrorNotices>,
     cors: Cors,
+    viewer_origins: ViewerOrigins,
     service_auth_config: service_auth::ServiceAuthConfig<Arc<Directory>>,
     enrich_router: Arc<std::sync::OnceLock<Router>>,
     trending_cache: Arc<tokio::sync::Mutex<Option<(Instant, actor::TrendingCandidates)>>>,
@@ -305,6 +337,7 @@ impl AppState {
             clock: Arc::new(bobbin_runtime::SystemClock::new()),
             mirror_notices: None,
             cors: Cors::Off,
+            viewer_origins: ViewerOrigins::default(),
             service_auth_config: ServiceAuthConfig::new(
                 Did::new_static("did:web:localhost").unwrap(),
                 directory,
@@ -417,6 +450,11 @@ impl AppState {
         self
     }
 
+    pub fn with_viewer_origins(mut self, origins: ViewerOrigins) -> Self {
+        self.viewer_origins = origins;
+        self
+    }
+
     pub fn with_service_did(mut self, did: Did) -> Self {
         self.service_auth_config = ServiceAuthConfig::new(did, self.directory.clone());
         self
@@ -485,6 +523,40 @@ pub fn router(state: AppState) -> Router {
     router_and_served(state).0
 }
 
+// one stock layer can't answer `*` to most origins and credentials to a few
+async fn cors_or_not(cors: Option<CorsLayer>, request: Request, next: Next) -> Response {
+    match cors {
+        Some(cors) => {
+            let Ok(response) = cors.layer(next).oneshot(request).await;
+            response
+        }
+        None => next.run(request).await,
+    }
+}
+
+fn cors_layer(origins: AllowOrigin) -> CorsLayer {
+    CorsLayer::new()
+        .allow_origin(origins)
+        .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
+        .allow_headers([
+            AUTHORIZATION,
+            CONTENT_TYPE,
+            HeaderName::from_static("atproto-proxy"),
+            HeaderName::from_static("atproto-accept-labelers"),
+            HeaderName::from_static("range"),
+            HeaderName::from_static("if-range"),
+            HeaderName::from_static("if-none-match"),
+            HeaderName::from_static("if-modified-since"),
+        ])
+        .expose_headers([
+            CONTENT_TYPE,
+            HeaderName::from_static("ratelimit-limit"),
+            HeaderName::from_static("ratelimit-remaining"),
+            HeaderName::from_static("ratelimit-reset"),
+        ])
+        .max_age(Duration::from_secs(86400))
+}
+
 /// the served list is built from the same routes as the router, which keeps it from going stale
 pub fn router_and_served(state: AppState) -> (Router, Vec<String>) {
     let cors = match &state.cors {
@@ -492,27 +564,9 @@ pub fn router_and_served(state: AppState) -> (Router, Vec<String>) {
         Cors::Any => Some(AllowOrigin::any()),
         Cors::Origins(origins) => Some(AllowOrigin::list(origins.clone())),
     }
-    .map(|origins| {
-        CorsLayer::new()
-            .allow_origin(origins)
-            .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
-            .allow_headers([
-                AUTHORIZATION,
-                CONTENT_TYPE,
-                HeaderName::from_static("atproto-proxy"),
-                HeaderName::from_static("atproto-accept-labelers"),
-                HeaderName::from_static("range"),
-                HeaderName::from_static("if-range"),
-                HeaderName::from_static("if-none-match"),
-                HeaderName::from_static("if-modified-since"),
-            ])
-            .expose_headers([
-                CONTENT_TYPE,
-                HeaderName::from_static("ratelimit-limit"),
-                HeaderName::from_static("ratelimit-remaining"),
-                HeaderName::from_static("ratelimit-reset"),
-            ])
-            .max_age(Duration::from_secs(86400))
+    .map(cors_layer);
+    let viewer_cors = (!state.viewer_origins.0.is_empty()).then(|| {
+        cors_layer(AllowOrigin::list(state.viewer_origins.0.clone())).allow_credentials(true)
     });
     let routes = Routes::default()
         .route("/xrpc/org.tangled.repo.getRepo", get(get_repo))
@@ -712,7 +766,8 @@ pub fn router_and_served(state: AppState) -> (Router, Vec<String>) {
         )
         .route("/.well-known/did.json", get(did_document))
         .merge(mirror_routes())
-        .merge(notices::routes());
+        .merge(notices::routes())
+        .merge(viewer::browser_routes());
     let servers = viewer::server_routes();
     let mut served = routes.nsids();
     served.extend(servers.nsids());
@@ -725,9 +780,23 @@ pub fn router_and_served(state: AppState) -> (Router, Vec<String>) {
         .router
         .layer(middleware::from_fn(no_store_served))
         .layer(trace.clone());
-    let router = match cors {
-        Some(cors) => router.layer(cors),
-        None => router,
+    let router = match (cors, viewer_cors) {
+        (cors, Some(viewer_cors)) => {
+            let origins = state.viewer_origins.clone();
+            router.layer(middleware::from_fn(move |request: Request, next: Next| {
+                let viewer = request
+                    .headers()
+                    .get(ORIGIN)
+                    .is_some_and(|o| origins.contains(o));
+                let cors = match viewer {
+                    true => Some(viewer_cors.clone()),
+                    false => cors.clone(),
+                };
+                cors_or_not(cors, request, next)
+            }))
+        }
+        (Some(cors), None) => router.layer(cors),
+        (None, None) => router,
     };
     // outside the cors layer because a browser page must never read a viewer token
     let router = router.merge(servers.router.layer(trace));

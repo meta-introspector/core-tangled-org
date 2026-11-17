@@ -8,7 +8,7 @@ use anyhow::{Context, anyhow};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as Base64;
 use bobbin_knot_proxy::Scheme;
-use bobbin_xrpc::Cors;
+use bobbin_xrpc::{Cors, ViewerOrigins};
 use confique::Config;
 use jacquard_common::types::did::Did;
 use serde::Deserialize;
@@ -24,6 +24,7 @@ const KNOWN_KEYS: &[&str] = &[
     "server.debug_bind",
     "server.trusted_proxies",
     "server.cors_origins",
+    "server.viewer_origins",
     "hydrant.url",
     "hydrant.start_cursor",
     "hydrant.chunks",
@@ -74,6 +75,7 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_DEBUG_BIND",
     "BOBBIN_TRUSTED_PROXIES",
     "BOBBIN_CORS_ORIGINS",
+    "BOBBIN_VIEWER_ORIGINS",
     "BOBBIN_HYDRANT_URL",
     "BOBBIN_START_CURSOR",
     "BOBBIN_HYDRANT_CHUNKS",
@@ -211,6 +213,11 @@ pub struct ServerConfig {
     /// Empty disables CORS. When using as an env var, comma-separated.
     #[config(env = "BOBBIN_CORS_ORIGINS", parse_env = Cors::parse_env, default = [])]
     pub cors_origins: Cors,
+
+    /// Exact browser origins whose pages may sign their viewer in with bobbin's own cookie.
+    /// Empty means no cookie ever counts. When using as an env var, comma-separated.
+    #[config(env = "BOBBIN_VIEWER_ORIGINS", parse_env = ViewerOrigins::parse_env, default = [])]
+    pub viewer_origins: ViewerOrigins,
 }
 
 impl ServerConfig {
@@ -353,7 +360,8 @@ pub struct ServiceAuthConfig {
     #[config(env = "BOBBIN_SERVICE_DID")]
     pub did: Did,
 
-    /// How long a token from `org.tangled.temp.viewer.createToken` names its viewer.
+    /// How long a viewer token names its viewer, from `org.tangled.temp.viewer.createToken` or
+    /// as the `org.tangled.temp.viewer.createSession` cookie.
     #[config(env = "BOBBIN_VIEWER_TTL_SECS", default = 604_800)]
     pub viewer_ttl_secs: u64,
 }

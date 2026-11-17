@@ -49,6 +49,14 @@
 # Default value: []
 #cors_origins = []
 
+# Exact browser origins whose pages may sign their viewer in with bobbin's own cookie.
+# Empty means no cookie ever counts. When using as an env var, comma-separated.
+#
+# Can also be specified via environment variable `BOBBIN_VIEWER_ORIGINS`.
+#
+# Default value: []
+#viewer_origins = []
+
 [hydrant]
 # Base URL of the hydrant instance - the cursor-replayable /stream lives
 # under this. Use `ws://` or `wss://` - `http://` and `https://`
@@ -242,7 +250,8 @@
 # Required! This value must be specified.
 #did =
 
-# How long a token from `org.tangled.temp.viewer.createToken` names its viewer.
+# How long a viewer token names its viewer, from `org.tangled.temp.viewer.createToken` or
+# as the `org.tangled.temp.viewer.createSession` cookie.
 #
 # Can also be specified via environment variable `BOBBIN_VIEWER_TTL_SECS`.
 #

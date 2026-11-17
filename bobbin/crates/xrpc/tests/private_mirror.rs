@@ -9,7 +9,7 @@ use bobbin_runtime::{RuntimeHasher, SystemClock};
 use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
 use bobbin_space_sync::{PrivateIndex, ServiceSigner};
-use bobbin_xrpc::{AppState, Directory, router};
+use bobbin_xrpc::{AppState, Cors, Directory, ViewerOrigins, router};
 use http::{Request, Response, StatusCode};
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
@@ -90,6 +90,10 @@ const KNOT: &str = "did:web:knot.example";
 const CREATE_VIEWER_TOKEN: &str = "org.tangled.temp.viewer.createToken";
 const WEEK: u64 = 7 * 24 * 60 * 60;
 const VIEWER_HEADER: &str = "x-tangled-viewer";
+const CREATE_SESSION: &str = "org.tangled.temp.viewer.createSession";
+const DELETE_SESSION: &str = "org.tangled.temp.viewer.deleteSession";
+const WEB: &str = "https://tangled.example";
+const DEV: &str = "http://localhost:5173";
 
 fn claims(token: &str) -> Value {
     let payload = token.split('.').nth(1).expect("a jwt has a payload");
@@ -206,6 +210,8 @@ fn state(
     .with_signer(Some(Arc::new(signer(BOBBIN, 5, None))))
     .with_mirror(Some(Arc::new(mirror)))
     .with_mirror_notices(Did::new_owned(MIRROR).unwrap(), notices)
+    .with_cors(Cors::Any)
+    .with_viewer_origins(ViewerOrigins::parse_env(&format!("{WEB},{DEV}")).unwrap())
 }
 
 impl World {
@@ -245,6 +251,23 @@ impl World {
         let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
         let body: Value = serde_json::from_slice(&body).unwrap();
         body["token"].as_str().unwrap().to_owned()
+    }
+
+    async fn session(
+        &self,
+        method: &str,
+        origin: Option<&str>,
+        push: Option<&str>,
+    ) -> Response<Body> {
+        let mut request = Request::post(format!("/xrpc/{method}"));
+        if let Some(origin) = origin {
+            request = request.header("origin", origin);
+        }
+        if let Some(push) = push {
+            request = request.header("authorization", format!("Bearer {push}"));
+        }
+        let request = request.body(Body::empty()).unwrap();
+        self.app.clone().oneshot(request).await.unwrap()
     }
 
     async fn post(
@@ -660,6 +683,81 @@ async fn the_owner_reads_their_private_repo_through_the_viewer_header_like_with_
                 .contains(&("cache-control".into(), "no-store".into())),
             "{route} {header:?}"
         );
+    }
+}
+
+fn set_cookie(response: &Response<Body>) -> Option<String> {
+    let cookie = response.headers().get("set-cookie")?;
+    Some(cookie.to_str().unwrap().to_owned())
+}
+
+#[tokio::test]
+async fn the_owner_starts_a_viewer_session_from_a_listed_origin() {
+    let w = world().await;
+    let mint = viewer_token(&w.owner, BOBBIN, CREATE_SESSION);
+    let response = w.session(CREATE_SESSION, Some(WEB), Some(&mint)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let headers = response.headers();
+    assert_eq!(headers["cache-control"], "no-store");
+    assert_eq!(headers["access-control-allow-origin"], WEB);
+    assert_eq!(headers["access-control-allow-credentials"], "true");
+    let cookie = set_cookie(&response).unwrap();
+    let (token, attributes) = cookie
+        .strip_prefix("tangled.api.viewer=")
+        .and_then(|cookie| cookie.split_once("; "))
+        .unwrap();
+    assert_eq!(
+        attributes,
+        format!("HttpOnly; SameSite=Lax; Path=/xrpc; Max-Age={WEEK}; Secure")
+    );
+    assert_eq!(claims(token)["sub"], OWNER);
+    let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body.as_object().unwrap().len(), 1, "{body}");
+    let expires_at = chrono::DateTime::parse_from_rfc3339(body["expiresAt"].as_str().unwrap());
+    assert_eq!(
+        expires_at.unwrap().timestamp(),
+        claims(token)["exp"].as_i64().unwrap()
+    );
+}
+
+#[tokio::test]
+async fn ending_a_viewer_session_clears_the_cookie_it_set() {
+    let w = world().await;
+    for (origin, secure) in [(WEB, "; Secure"), (DEV, "")] {
+        let mint = viewer_token(&w.owner, BOBBIN, CREATE_SESSION);
+        let set = set_cookie(&w.session(CREATE_SESSION, Some(origin), Some(&mint)).await).unwrap();
+        let response = w.session(DELETE_SESSION, Some(origin), None).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        let cleared = set_cookie(&response).unwrap();
+        let attributes = format!("HttpOnly; SameSite=Lax; Path=/xrpc; Max-Age=0{secure}");
+        assert_eq!(cleared, format!("tangled.api.viewer=; {attributes}"));
+        let (_, set) = set.split_once("; ").unwrap();
+        assert_eq!(
+            set.replace(&format!("Max-Age={WEEK}"), "Max-Age=0"),
+            attributes
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_viewer_session_is_only_set_or_cleared_for_a_listed_origin() {
+    let w = world().await;
+    for origin in [None, Some("https://elsewhere.example")] {
+        let mint = viewer_token(&w.owner, BOBBIN, CREATE_SESSION);
+        for (method, push) in [
+            (CREATE_SESSION, Some(mint.as_str())),
+            (DELETE_SESSION, None),
+        ] {
+            let response = w.session(method, origin, push).await;
+            assert_eq!(
+                response.status(),
+                StatusCode::BAD_REQUEST,
+                "{method} {origin:?}"
+            );
+            assert_eq!(set_cookie(&response), None, "{method} {origin:?}");
+        }
     }
 }
 

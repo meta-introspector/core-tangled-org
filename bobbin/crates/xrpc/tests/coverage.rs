@@ -7,7 +7,7 @@ use bobbin_resolver::RepoIdResolver;
 use bobbin_runtime::{RuntimeHasher, SystemClock, UnixMicros};
 use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
-use bobbin_xrpc::{AppState, Cors, router};
+use bobbin_xrpc::{AppState, Cors, ViewerOrigins, router};
 use http::{Request, StatusCode};
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -215,26 +215,92 @@ async fn allowed_origin_preflight_lists_methods_and_headers() {
     assert_eq!(headers.get("access-control-max-age").unwrap(), "86400");
 }
 
+const VIEWER_ORIGIN: &str = "https://tangled.org";
+
+fn get_from(origin: &str) -> Request<Body> {
+    Request::builder()
+        .uri(COVERAGE_PATH)
+        .header("origin", origin)
+        .body(Body::empty())
+        .unwrap()
+}
+
+async fn cors_headers(state: AppState, request: Request<Body>) -> http::HeaderMap {
+    router(state)
+        .oneshot(request)
+        .await
+        .unwrap()
+        .headers()
+        .clone()
+}
+
+fn with_viewers(state: AppState) -> AppState {
+    state
+        .with_cors(Cors::Any)
+        .with_viewer_origins(ViewerOrigins::parse_env(VIEWER_ORIGIN).unwrap())
+}
+
+#[tokio::test]
+async fn viewer_origins_leave_every_other_origin_as_it_was() {
+    for request in [preflight, get_from] {
+        let h = Harness::new().await;
+        let before = cors_headers(h.state.clone().with_cors(Cors::Any), request(WEB_ORIGIN)).await;
+        let after = cors_headers(with_viewers(h.state), request(WEB_ORIGIN)).await;
+        assert_eq!(after, before);
+        assert_eq!(after["access-control-allow-origin"], "*");
+        assert!(after.get("access-control-allow-credentials").is_none());
+    }
+}
+
+#[tokio::test]
+async fn a_viewer_origin_is_answered_with_itself_and_credentials() {
+    for request in [preflight, get_from] {
+        let h = Harness::new().await;
+        let headers = cors_headers(with_viewers(h.state), request(VIEWER_ORIGIN)).await;
+        assert_eq!(headers["access-control-allow-origin"], VIEWER_ORIGIN);
+        assert_eq!(headers["access-control-allow-credentials"], "true");
+        let vary: Vec<_> = headers.get_all("vary").iter().collect();
+        assert!(
+            vary.iter()
+                .any(|vary| vary.to_str().unwrap().contains("origin")),
+            "{vary:?}"
+        );
+    }
+    let h = Harness::new().await;
+    let headers = cors_headers(with_viewers(h.state), preflight(VIEWER_ORIGIN)).await;
+    let allowed = headers["access-control-allow-headers"].to_str().unwrap();
+    assert!(
+        allowed.contains("authorization") && allowed.contains("content-type"),
+        "{allowed}"
+    );
+    let methods = headers["access-control-allow-methods"].to_str().unwrap();
+    assert!(methods.contains("POST"), "{methods}");
+}
+
 #[tokio::test]
 async fn a_browser_page_gets_no_cors_answer_for_a_viewer_token() {
     let path = "/xrpc/org.tangled.temp.viewer.createToken";
-    let mut preflight = preflight(WEB_ORIGIN);
-    *preflight.uri_mut() = path.parse().unwrap();
-    let post = Request::post(path)
-        .header("origin", WEB_ORIGIN)
-        .body(Body::empty())
-        .unwrap();
-    for request in [preflight, post] {
-        let h = Harness::new().await;
-        let response = router(cors_state(h.state)).oneshot(request).await.unwrap();
-        assert!(
-            !response
-                .headers()
-                .keys()
-                .any(|name| name.as_str().starts_with("access-control-")),
-            "{:?}",
-            response.headers()
-        );
+    type Setup = fn(AppState) -> AppState;
+    let setups: [(Setup, &str); 2] = [(cors_state, WEB_ORIGIN), (with_viewers, VIEWER_ORIGIN)];
+    for (setup, origin) in setups {
+        let mut preflight = preflight(origin);
+        *preflight.uri_mut() = path.parse().unwrap();
+        let post = Request::post(path)
+            .header("origin", origin)
+            .body(Body::empty())
+            .unwrap();
+        for request in [preflight, post] {
+            let h = Harness::new().await;
+            let response = router(setup(h.state)).oneshot(request).await.unwrap();
+            assert!(
+                !response
+                    .headers()
+                    .keys()
+                    .any(|name| name.as_str().starts_with("access-control-")),
+                "{:?}",
+                response.headers()
+            );
+        }
     }
 }
 
