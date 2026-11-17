@@ -130,14 +130,7 @@ mod tests {
     }
 
     fn jti(token: &str) -> String {
-        let claims = token.split('.').nth(1).unwrap();
-        let claims = URL_SAFE_NO_PAD.decode(claims).unwrap();
-        serde_json::from_slice::<Value>(&claims)
-            .unwrap()
-            .get("jti")
-            .and_then(Value::as_str)
-            .unwrap()
-            .to_owned()
+        claims_of(token)["jti"].as_str().unwrap().to_owned()
     }
 
     #[test]
