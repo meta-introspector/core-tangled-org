@@ -15,6 +15,7 @@
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import TicketBody from "#lib/components/repo/tickets/TicketBody.svelte";
 	import TicketForm from "#lib/components/repo/tickets/TicketForm.svelte";
+	import { sameAssignees } from "#lib/components/repo/tickets/AssigneeField.svelte";
 	import TicketInfoBar from "#lib/components/repo/tickets/TicketInfoBar.svelte";
 	import { createAction } from "#lib/action.svelte.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
@@ -52,10 +53,10 @@
 		source?: PullSource;
 		branches?: string[];
 		defaultBranch?: string;
-		assignee?: Person;
+		assignees?: Person[];
 		assigneeOptions?: Person[];
 		canEditAssignee?: boolean;
-		onAssigneeChange?: (assignee: Person) => unknown;
+		onAssigneesChange?: (assignees: Person[]) => unknown;
 		onedit?: (input: {
 			title: string;
 			body: string;
@@ -81,10 +82,10 @@
 		source,
 		branches,
 		defaultBranch,
-		assignee,
+		assignees = [],
 		assigneeOptions,
 		canEditAssignee = false,
-		onAssigneeChange,
+		onAssigneesChange,
 		onedit,
 		ondelete,
 		canDelete = false,
@@ -196,7 +197,7 @@
 				targetBranch={ticket.targetBranch}
 				{targetBranchHref}
 				{source}
-				{assignee}
+				{assignees}
 				openedBy
 				stacked
 				{extraInfo}
@@ -212,10 +213,10 @@
 				targetBranch={ticket.targetBranch}
 				{branches}
 				{defaultBranch}
-				{assignee}
+				{assignees}
 				{assigneeOptions}
 				{canEditAssignee}
-				onsubmit={async ({ assignee: picked, pending, ...input }) => {
+				onsubmit={async ({ assignees: picked, pending, ...input }) => {
 					const blobs =
 						pending.length && auth.agent
 							? await uploadPending(
@@ -227,8 +228,7 @@
 								)
 							: [];
 					await onedit({ ...input, blobs });
-					if (picked?.did && picked.did !== assignee?.did)
-						await onAssigneeChange?.(picked);
+					if (!sameAssignees(picked, assignees)) await onAssigneesChange?.(picked);
 					editing = false;
 				}}
 				oncancel={() => (editing = false)}

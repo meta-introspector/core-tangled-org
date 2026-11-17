@@ -29,7 +29,12 @@
 	import { spindleTargetOf } from "#lib/api/spindlewrite.ts";
 	import { statusCounts } from "#lib/components/repo/pipelines/pipeline.ts";
 	import { createPatch, deleteBranch, mergeCommit } from "#lib/api/pull.ts";
-	import { editTicket, eraseTicket, setTicketState } from "#lib/api/ticket.ts";
+	import {
+		editTicket,
+		eraseTicket,
+		setTicketAssignees,
+		setTicketState
+	} from "#lib/api/ticket.ts";
 	import { gitTarget, hasGit } from "#lib/api/gitclient.ts";
 	import { readTargetFor } from "#lib/api/knot.ts";
 	import { repoBranches } from "#lib/api/repoIndex.ts";
@@ -57,7 +62,7 @@
 	import Ticket from "#lib/components/repo/tickets/Ticket.svelte";
 	import type { Person, PullSource } from "#lib/components/repo/tickets/TicketInfoBar.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
-	import type { Did } from "@atcute/lexicons/syntax";
+	import { isHandle, type Did } from "@atcute/lexicons/syntax";
 	import { cobRefOf, readFresh, StaleEditError } from "#lib/api/cob.ts";
 	import type { Blob } from "@atcute/lexicons/interfaces";
 	import StaleReload from "#lib/components/ui/StaleReload.svelte";
@@ -314,8 +319,6 @@
 		}
 		return people;
 	});
-
-	let mockAssignee = $state<Person | undefined>();
 
 	const targetBranches = createLoad(async () => {
 		if (!browser || auth.currentDid !== data.pull.author.did) return [];
@@ -716,6 +719,30 @@
 		// mockTargetBranch = targetBranch === pull.targetBranch ? undefined : targetBranch;
 	};
 
+	const assignPull = async (people: Person[]) => {
+		const agent = auth.agent;
+		if (!agent) return;
+		const saved = await setTicketAssignees(
+			agent,
+			knot,
+			cobRefOf(pull),
+			people.flatMap((person) => (person.did ? [didOf(person.did)] : []))
+		);
+		if (data.publicConfig?.bobbinUrl) {
+			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
+			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
+		}
+		pull = {
+			...pull,
+			cid: saved.cid,
+			assignees: people.flatMap((person) =>
+				person.did && person.handle && isHandle(person.handle)
+					? [{ did: didOf(person.did), handle: person.handle }]
+					: []
+			)
+		};
+	};
+
 	const removePull = async () => {
 		const agent = auth.agent;
 		if (!agent) return;
@@ -1110,10 +1137,10 @@
 					{source}
 					branches={targetBranches.data?.map((branch) => branch.name)}
 					defaultBranch={targetBranches.data?.find((branch) => branch.isDefault)?.name}
-					assignee={mockAssignee ?? pull.author}
+					assignees={pull.assignees}
 					assigneeOptions={participants}
 					canEditAssignee={canPush}
-					onAssigneeChange={(person) => (mockAssignee = person)}
+					onAssigneesChange={assignPull}
 					onedit={updatePull}
 					ondelete={removePull}
 					canDelete={canPush}

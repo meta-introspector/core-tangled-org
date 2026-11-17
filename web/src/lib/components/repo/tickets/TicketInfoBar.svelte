@@ -31,7 +31,7 @@
 		targetBranch?: string;
 		targetBranchHref?: ResolvedPathname;
 		source?: PullSource;
-		assignee?: Person;
+		assignees?: Person[];
 		openedBy?: boolean;
 		stacked?: boolean;
 		compact?: boolean;
@@ -48,7 +48,7 @@
 		targetBranch,
 		targetBranchHref,
 		source,
-		assignee,
+		assignees = [],
 		openedBy = false,
 		stacked = false,
 		compact = false,
@@ -59,7 +59,8 @@
 	const row = $derived(
 		compact ? "contents" : "flex flex-wrap items-center gap-x-xs gap-y-1.5 sm:contents"
 	);
-	const assignedToAuthor = $derived(assignee?.did !== undefined && assignee.did === authorDid);
+	const assignedToAuthor = $derived(assignees.some((person) => person.did === authorDid));
+	const otherAssignees = $derived(assignees.filter((person) => person.did !== authorDid));
 </script>
 
 {#snippet person(who: Person)}
@@ -161,21 +162,22 @@
 		>
 			{#if openedBy}
 				<span class="whitespace-nowrap">
-					{assignee && assignedToAuthor ? "opened by and assigned to" : "opened by"}
+					{assignedToAuthor ? "opened by and assigned to" : "opened by"}
 				</span>
 			{/if}
 			{@render person({ did: authorDid, handle: authorHandle })}
 		</span>
 	</span>
 
-	{#if assignee && !assignedToAuthor}
+	{#if otherAssignees.length > 0}
 		<span
-			data-testid="assignee"
-			data-handle={assignee.handle}
+			data-testid="assignees"
 			class="flex max-w-full min-w-0 flex-wrap items-center gap-1.5"
 		>
 			<span class="whitespace-nowrap">assigned to</span>
-			{@render person(assignee)}
+			{#each otherAssignees as assignee (assignee.did ?? assignee.handle)}
+				{@render person(assignee)}
+			{/each}
 		</span>
 	{/if}
 

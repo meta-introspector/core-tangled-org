@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { expect, userEvent, within } from "storybook/test";
 	import { sampleMarkup, sampleCommentPage } from "#fixtures/comments.ts";
 	import IssueThreadView, {
 		type IssueData
@@ -41,6 +42,13 @@
 		...issue,
 		moderation: { level: "hide", target: ISSUE_AUTHOR }
 	};
+	const assignedIssue: IssueData = {
+		...issue,
+		assignees: [
+			{ did: "did:plc:alice", handle: "alice.tngl.sh" },
+			{ did: "did:plc:charlie", handle: "charlie.tngl.sh" }
+		]
+	};
 	const { Story } = defineMeta({ title: "Repo/Issues/IssueThreadView" });
 </script>
 
@@ -60,6 +68,37 @@
 <Story name="Hidden author" asChild parameters={{ auth: true, notifications: true }}>
 	<IssueThreadView
 		issue={hiddenAuthorIssue}
+		comments={sampleCommentPage}
+		markup={sampleMarkup}
+		{repo}
+	/>
+</Story>
+
+<Story
+	name="Multiple assignees"
+	asChild
+	parameters={{ auth: true, notifications: true }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const field = canvas.getByRole("button", { name: "Assignees" });
+		await expect(field).toHaveTextContent("alice.tngl.sh, charlie.tngl.sh");
+		await userEvent.click(field);
+		const options = await canvas.findAllByRole("option");
+		await expect(options.filter((option) => option.ariaSelected === "true")).toHaveLength(2);
+	}}
+>
+	<IssueThreadView
+		issue={assignedIssue}
+		comments={sampleCommentPage}
+		markup={sampleMarkup}
+		{repo}
+		canPush
+	/>
+</Story>
+
+<Story name="Multiple assignees read-only" asChild parameters={{ auth: true, notifications: true }}>
+	<IssueThreadView
+		issue={assignedIssue}
 		comments={sampleCommentPage}
 		markup={sampleMarkup}
 		{repo}

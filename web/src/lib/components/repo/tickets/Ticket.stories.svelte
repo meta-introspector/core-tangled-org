@@ -122,7 +122,7 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 		<Ticket
 			{...args}
 			ticket={{ ...args.ticket, targetBranch: "master" }}
-			assignee={args.ticket.author}
+			assignees={[args.ticket.author]}
 			assigneeOptions={mockAccounts}
 			canEditAssignee
 			source={{ kind: "branch", branch: "sl/knot2-keepcommit", href: sourceBranchHref }}
@@ -145,7 +145,7 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 		<Ticket
 			{...args}
 			ticket={{ ...args.ticket, targetBranch: "master" }}
-			assignee={args.ticket.author}
+			assignees={[args.ticket.author]}
 			source={{ kind: "patch" }}
 		/>
 	{/snippet}
@@ -156,7 +156,7 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 		<Ticket
 			{...args}
 			ticket={{ ...args.ticket, targetBranch: "master" }}
-			assignee={otherAuthor}
+			assignees={[otherAuthor]}
 			assigneeOptions={mockAccounts}
 			canEditAssignee
 			{targetBranchHref}
@@ -165,17 +165,44 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 </Story>
 
 <Story
-	name="Pull Request Editing Assignee"
+	name="Pull Request Assigned to Several People"
+	parameters={{ auth: true }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const [assignees] = canvas.getAllByTestId("assignees");
+		expect(assignees).toHaveTextContent("bob.tngl.sh");
+		expect(assignees).toHaveTextContent("charlie.tngl.sh");
+		expect(assignees).not.toHaveTextContent("alice.tngl.sh");
+	}}
+>
+	{#snippet template(args)}
+		<Ticket
+			{...args}
+			ticket={{ ...args.ticket, targetBranch: "master" }}
+			assignees={mockAccounts}
+			{targetBranchHref}
+		/>
+	{/snippet}
+</Story>
+
+<Story
+	name="Pull Request Editing Assignees"
 	parameters={{ auth: true }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button", { name: /more actions for/i }));
 		await userEvent.click(await canvas.findByRole("menuitem", { name: "Edit" }));
-		await userEvent.click(await canvas.findByRole("button", { name: "Assignee" }));
+		await userEvent.click(await canvas.findByRole("button", { name: "Assignees" }));
 		await userEvent.click(await canvas.findByRole("option", { name: /charlie\.tngl\.sh/ }));
 		await waitFor(() =>
-			expect(canvas.getByRole("button", { name: "Assignee" })).toHaveTextContent(
-				"charlie.tngl.sh"
+			expect(canvas.getByRole("button", { name: "Assignees" })).toHaveTextContent(
+				"alice.tngl.sh, charlie.tngl.sh"
+			)
+		);
+		await userEvent.click(canvas.getByRole("option", { name: /alice\.tngl\.sh/ }));
+		await waitFor(() =>
+			expect(canvas.getByRole("button", { name: "Assignees" })).toHaveTextContent(
+				/^charlie\.tngl\.sh$/
 			)
 		);
 	}}
@@ -184,7 +211,7 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 		<Ticket
 			{...args}
 			ticket={{ ...args.ticket, targetBranch: "master" }}
-			assignee={args.ticket.author}
+			assignees={[args.ticket.author]}
 			assigneeOptions={mockAccounts}
 			canEditAssignee
 			onedit={async () => undefined}

@@ -49,7 +49,9 @@
 	import { NO_SUBJECT_LABELS, type SubjectLabels } from "#lib/api/labels.ts";
 	import SubjectLabelPanel from "#lib/components/repo/SubjectLabelPanel.svelte";
 	import Ticket from "#lib/components/repo/tickets/Ticket.svelte";
-	import AssigneeField from "#lib/components/repo/tickets/AssigneeField.svelte";
+	import AssigneeField, {
+		sameAssignees
+	} from "#lib/components/repo/tickets/AssigneeField.svelte";
 	import User from "#lib/components/ui/User.svelte";
 	import ProfilePopover from "#lib/components/profile/ProfilePopover.svelte";
 	import EntitySubscribeButton from "#lib/components/repo/EntitySubscribeButton.svelte";
@@ -140,19 +142,23 @@
 		issue = { ...issue, cid: written.cid, title, body };
 	};
 
-	const assign = async (person: Person) => {
+	const assign = async (people: Person[]) => {
 		const agent = auth.agent;
 		if (!agent) throw new Error("Sign in to assign this issue.");
-		const written = await setTicketAssignees(agent, knot, cobRefOf(issue), [
-			didOf(person.did ?? "")
-		]);
-		issue = { ...issue, cid: written.cid, assignees: [person] };
+		const written = await setTicketAssignees(
+			agent,
+			knot,
+			cobRefOf(issue),
+			people.flatMap((person) => (person.did ? [didOf(person.did)] : []))
+		);
+		issue = { ...issue, cid: written.cid, assignees: people };
 		if (props.bobbinUrl) {
 			await awaitIndexedOrSaved(createBobbinClient({ serviceUrl: props.bobbinUrl }), written);
 		}
 	};
 
 	const assigning = createAction(assign);
+	let assigneeDraft = $derived(issue.assignees);
 
 	const canChangeState = $derived(
 		Boolean(auth.currentDid) && (auth.currentDid === issue.authorDid || Boolean(props.canPush))
@@ -172,7 +178,7 @@
 
 	const baseId = $props.id();
 	const actionsHeadingId = `${baseId}-actions`;
-	const assigneeHeadingId = `${baseId}-assignee`;
+	const assigneeHeadingId = `${baseId}-assignees`;
 
 	let closeConfirmOpen = $state(false);
 
@@ -282,10 +288,10 @@
 					knot={props.repo.knot ? knot : undefined}
 					reactions={issue.reactions}
 					reactionsAlwaysShow
-					assignee={issue.assignees[0]}
+					assignees={issue.assignees}
 					assigneeOptions={participants}
 					canEditAssignee={props.canPush && narrow.current}
-					onAssigneeChange={assign}
+					onAssigneesChange={assign}
 					onedit={updateIssue}
 					ondelete={removeIssue}
 					canDelete={props.canPush}
@@ -321,19 +327,17 @@
 				id={assigneeHeadingId}
 				class="pr-xs typography-paragraph-small font-medium text-foreground-muted"
 			>
-				Assignee
+				Assignees
 			</h3>
 			{#if props.canPush}
 				<AssigneeField
-					bind:value={
-						() => issue.assignees[0],
-						(person) =>
-							person?.did !== issue.assignees[0]?.did &&
-							person &&
-							assigning.run(person)
-					}
+					bind:value={assigneeDraft}
 					people={participants}
 					disabled={assigning.loading}
+					onclose={() => {
+						if (!sameAssignees(assigneeDraft, issue.assignees))
+							void assigning.run(assigneeDraft);
+					}}
 				/>
 				{#if assigning.error}
 					<span role="status" class="typography-paragraph-small text-foreground-danger"
@@ -341,15 +345,19 @@
 					>
 				{/if}
 				<StaleReload cause={assigning.cause} />
-			{:else if issue.assignees[0]?.did}
-				<ProfilePopover identifier={issue.assignees[0].did}>
-					<User
-						handle={issue.assignees[0].handle}
-						did={issue.assignees[0].did}
-						link
-						class="max-w-full"
-					/>
-				</ProfilePopover>
+			{:else if issue.assignees.length > 0}
+				{#each issue.assignees as assignee (assignee.did ?? assignee.handle)}
+					{#if assignee.did}
+						<ProfilePopover identifier={assignee.did}>
+							<User
+								handle={assignee.handle}
+								did={assignee.did}
+								link
+								class="max-w-full"
+							/>
+						</ProfilePopover>
+					{/if}
+				{/each}
 			{:else}
 				<span class="typography-paragraph-small text-foreground-muted">No one assigned</span
 				>

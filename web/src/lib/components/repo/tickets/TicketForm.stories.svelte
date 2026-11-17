@@ -47,7 +47,10 @@
 		branches: ["master", "dev", "release/1.x"],
 		defaultBranch: "master",
 		canEditAssignee: true,
-		assignee: { did: "did:plc:wshs7t2adsemcrrd4snkeqli", handle: "alice.tngl.sh" }
+		assignees: [
+			{ did: "did:plc:wshs7t2adsemcrrd4snkeqli", handle: "alice.tngl.sh" },
+			{ did: "did:plc:bob", handle: "bob.tngl.sh" }
+		]
 	}}
 />
 

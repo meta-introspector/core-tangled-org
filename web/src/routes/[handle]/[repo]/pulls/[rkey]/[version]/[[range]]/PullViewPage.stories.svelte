@@ -67,6 +67,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		createdAt: "2026-08-16T09:00:00Z",
 		targetBranch,
 		author: pullAuthor,
+		assignees: [pullAuthor],
 		repo: {
 			did: repoDid,
 			slug: "core",

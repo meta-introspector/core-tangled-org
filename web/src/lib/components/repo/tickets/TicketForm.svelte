@@ -27,7 +27,7 @@
 		targetBranch?: string;
 		branches?: string[];
 		defaultBranch?: string; // undefined when repo doesn't support git.
-		assignee?: Person;
+		assignees?: Person[];
 		assigneeOptions?: Person[];
 		canEditAssignee?: boolean;
 		submitLabel?: string;
@@ -35,7 +35,7 @@
 			title: string;
 			body: string;
 			targetBranch?: string;
-			assignee?: Person;
+			assignees: Person[];
 			pending: PendingImage[];
 		}) => Promise<void>;
 		oncancel: () => void;
@@ -51,7 +51,7 @@
 		targetBranch: initialTargetBranch,
 		branches = [],
 		defaultBranch,
-		assignee: initialAssignee,
+		assignees: initialAssignees = [],
 		assigneeOptions = [],
 		canEditAssignee = false,
 		submitLabel,
@@ -63,14 +63,14 @@
 	let body = $state(untrack(() => initialBody));
 	let pending = $state<PendingImage[]>([]);
 	let targetBranch = $state(untrack(() => initialTargetBranch));
-	let assignee = $state(untrack(() => initialAssignee));
+	let assignees = $state(untrack(() => initialAssignees));
 	const submitText = $derived(submitLabel ?? (mode === "edit" ? "Save" : "Create ticket"));
 	const editing = $derived(mode === "edit");
 
 	const save = createAction(async (event: SubmitEvent) => {
 		event.preventDefault();
 		if (title.trim() === "") return;
-		await onsubmit({ title, body, targetBranch, assignee, pending });
+		await onsubmit({ title, body, targetBranch, assignees, pending });
 	});
 	const canSubmit = $derived(title.trim() !== "" && !save.loading);
 </script>
@@ -85,11 +85,11 @@
 	{#if canEditAssignee || targetBranch}
 		<div class="flex flex-col gap-md sm:flex-row">
 			{#if canEditAssignee}
-				<Field label="Assignee" for="ticket-assignee" class="min-w-0 flex-1">
+				<Field label="Assignees" for="ticket-assignees" class="min-w-0 flex-1">
 					{#snippet children({ id })}
 						<AssigneeField
 							{id}
-							bind:value={assignee}
+							bind:value={assignees}
 							people={assigneeOptions}
 							disabled={save.loading}
 						/>
