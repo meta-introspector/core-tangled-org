@@ -100,6 +100,7 @@ impl MirrorProxy {
                     require_https: false,
                     failure_threshold,
                     cooldown,
+                    ..KnotProxyConfig::default()
                 },
                 http,
                 Arc::clone(&clock),
@@ -210,6 +211,7 @@ mod tests {
     }
 
     async fn get(mirror: &MirrorProxy, endpoint: &str) -> Result<ProxyResponse, KnotProxyError> {
+        tokio::time::sleep(KnotProxyConfig::default().burst_window).await;
         mirror
             .forward_raw(&nsid(endpoint), &[], HeaderMap::new())
             .await

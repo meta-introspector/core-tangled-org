@@ -27,9 +27,21 @@ impl FailureThreshold {
 
 #[derive(Clone, Copy, Debug)]
 enum BreakerState {
-    Closed { failures: u32 },
-    Open { until: Instant },
+    Closed {
+        failures: u32,
+        struck: Option<Instant>,
+    },
+    Open {
+        until: Instant,
+    },
     HalfOpen,
+}
+
+impl BreakerState {
+    const FRESH: Self = Self::Closed {
+        failures: 0,
+        struck: None,
+    };
 }
 
 #[derive(Clone, Copy, Debug, Error)]
@@ -41,6 +53,7 @@ pub struct Breaker {
     state: Mutex<BreakerState>,
     threshold: FailureThreshold,
     cooldown: Duration,
+    burst_window: Duration,
     clock: Arc<dyn Clock>,
 }
 
@@ -51,6 +64,7 @@ impl std::fmt::Debug for Breaker {
             .field("state", &self.state)
             .field("threshold", &self.threshold)
             .field("cooldown", &self.cooldown)
+            .field("burst_window", &self.burst_window)
             .finish_non_exhaustive()
     }
 }
@@ -60,13 +74,15 @@ impl Breaker {
         host: &str,
         threshold: FailureThreshold,
         cooldown: Duration,
+        burst_window: Duration,
         clock: Arc<dyn Clock>,
     ) -> Self {
         Self {
             host: host.into(),
-            state: Mutex::new(BreakerState::Closed { failures: 0 }),
+            state: Mutex::new(BreakerState::FRESH),
             threshold,
             cooldown,
+            burst_window,
             clock,
         }
     }
@@ -90,24 +106,30 @@ impl Breaker {
         let now = self.clock.now_instant();
         let mut state = self.state.lock().expect("breaker mutex poisoned");
         let next = match (*state, trial, outcome) {
-            (BreakerState::HalfOpen, true, Outcome::Success) => {
-                BreakerState::Closed { failures: 0 }
-            }
+            (BreakerState::HalfOpen, true, Outcome::Success) => BreakerState::FRESH,
             (BreakerState::HalfOpen, true, Outcome::Failure) => BreakerState::Open {
                 until: now + self.cooldown,
             },
             (BreakerState::HalfOpen, true, Outcome::Abandoned) => BreakerState::Open { until: now },
-            (BreakerState::Closed { .. }, false, Outcome::Success) => {
-                BreakerState::Closed { failures: 0 }
-            }
-            (BreakerState::Closed { failures }, false, Outcome::Failure) => {
+            (BreakerState::Closed { .. }, false, Outcome::Success) => BreakerState::FRESH,
+            (
+                unchanged @ BreakerState::Closed {
+                    struck: Some(at), ..
+                },
+                false,
+                Outcome::Failure,
+            ) if now.saturating_duration_since(at) < self.burst_window => unchanged,
+            (BreakerState::Closed { failures, .. }, false, Outcome::Failure) => {
                 let bumped = failures.saturating_add(1);
                 if bumped >= self.threshold.get() {
                     BreakerState::Open {
                         until: now + self.cooldown,
                     }
                 } else {
-                    BreakerState::Closed { failures: bumped }
+                    BreakerState::Closed {
+                        failures: bumped,
+                        struck: Some(now),
+                    }
                 }
             }
             (unchanged, _, _) => unchanged,
@@ -223,6 +245,13 @@ mod tests {
     }
 
     fn breaker(threshold: u32) -> (Arc<Breaker>, Arc<TestClock>) {
+        breaker_with_window(threshold, Duration::ZERO)
+    }
+
+    fn breaker_with_window(
+        threshold: u32,
+        burst_window: Duration,
+    ) -> (Arc<Breaker>, Arc<TestClock>) {
         let clock = Arc::new(TestClock {
             base: Instant::now(),
             elapsed_millis: AtomicU64::new(0),
@@ -231,6 +260,7 @@ mod tests {
             "knot.test",
             FailureThreshold::new(threshold).unwrap(),
             COOLDOWN,
+            burst_window,
             clock.clone(),
         ));
         (breaker, clock)
@@ -243,6 +273,15 @@ mod tests {
     fn trip(breaker: &Arc<Breaker>, threshold: u32) {
         (0..threshold).for_each(|_| fail(breaker));
         assert!(breaker.try_acquire().is_err(), "must be open");
+    }
+
+    const BURST: Duration = Duration::from_millis(50);
+
+    fn fail_together(breaker: &Arc<Breaker>, calls: usize) {
+        let permits: Vec<_> = (0..calls)
+            .map(|_| breaker.try_acquire().expect("admitted"))
+            .collect();
+        permits.into_iter().for_each(BreakerPermit::record_failure);
     }
 
     #[test]
@@ -400,5 +439,38 @@ mod tests {
         );
         trial.record_success();
         assert!(b.try_acquire().is_ok());
+    }
+
+    #[test]
+    fn calls_failing_together_are_one_strike() {
+        let (b, _) = breaker_with_window(2, BURST);
+        fail_together(&b, 5);
+        assert!(
+            b.try_acquire().is_ok(),
+            "five calls lost to one reset must not reach a threshold of two",
+        );
+    }
+
+    #[test]
+    fn a_second_burst_after_the_window_is_a_second_strike() {
+        let (b, clock) = breaker_with_window(2, BURST);
+        fail_together(&b, 3);
+        clock.advance(BURST);
+        fail_together(&b, 3);
+        assert!(b.try_acquire().is_err(), "two bursts are two strikes");
+    }
+
+    #[test]
+    fn the_window_runs_from_the_strike_not_the_last_failure() {
+        let (b, clock) = breaker_with_window(2, BURST);
+        fail(&b);
+        clock.advance(BURST - Duration::from_millis(1));
+        fail(&b);
+        clock.advance(Duration::from_millis(1));
+        fail(&b);
+        assert!(
+            b.try_acquire().is_err(),
+            "a trickle of failures must not keep extending one burst",
+        );
     }
 }

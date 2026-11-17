@@ -1,7 +1,7 @@
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 
-use bobbin_knot_proxy::{KnotProxyError, MirrorProxy};
+use bobbin_knot_proxy::{KnotProxyConfig, KnotProxyError, MirrorProxy};
 use bobbin_runtime::{RuntimeHasher, SystemClock};
 use bobbin_testkit::nsid;
 use http::HeaderMap;
@@ -55,6 +55,7 @@ async fn a_failing_mirror_is_logged_with_where_it_went_and_what_came_back() {
     );
 
     for _ in 0..3 {
+        tokio::time::sleep(KnotProxyConfig::default().burst_window).await;
         let err = mirror
             .forward_raw(&nsid("org.tangled.temp.git.getTree"), &[], HeaderMap::new())
             .await

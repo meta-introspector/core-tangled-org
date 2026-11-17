@@ -24,6 +24,6 @@ url = { workspace = true }
 [dev-dependencies]
 bobbin-testkit = { workspace = true }
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
-tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "test-util", "time"] }
 tracing-subscriber = { workspace = true }
 wiremock = { workspace = true }
