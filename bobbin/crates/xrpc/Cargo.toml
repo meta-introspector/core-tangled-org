@@ -22,6 +22,7 @@ bobbin-space-sync = { workspace = true }
 jacquard-axum = { workspace = true }
 jacquard-common = { workspace = true }
 jacquard-identity = { workspace = true }
+tangled-axum = { workspace = true }
 
 axum = { workspace = true }
 chrono = { workspace = true }

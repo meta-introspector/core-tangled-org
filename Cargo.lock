@@ -1158,6 +1158,7 @@ dependencies = [
  "scc",
  "serde",
  "serde_json",
+ "tangled-axum",
  "thiserror 2.0.18",
  "tokio",
  "tokio-util",

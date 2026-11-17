@@ -86,6 +86,10 @@ const READS: &[&str] = &[
     "org.tangled.temp.git.listCommits",
 ];
 const COMMIT: &str = "6f1d3a2b4c5d6e7f8091a2b3c4d5e6f708192a3b";
+const MERGE: &str = "sh.tangled.git.mergeCommit";
+const DELETE: &str = "org.tangled.temp.git.deleteBranch";
+const PUSH: &str = "org.tangled.git.receivePack";
+const KNOT: &str = "did:web:knot.example";
 
 fn claims(token: &str) -> Value {
     let payload = token.split('.').nth(1).expect("a jwt has a payload");
@@ -133,6 +137,18 @@ async fn world() -> World {
                 .insert_header("etag", "\"abc\"")
                 .set_body_raw(r#"{"tags":[]}"#, "application/json"),
         )
+        .mount(&km)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(|request: &wiremock::Request| {
+            match request.url.query_pairs().any(|(k, _)| k == "token") {
+                true => ResponseTemplate::new(200).set_body_raw("{}", "application/json"),
+                false => ResponseTemplate::new(404).set_body_raw(
+                    r#"{"error":"RepoNotFound","message":"repository not found"}"#,
+                    "application/json",
+                ),
+            }
+        })
         .mount(&km)
         .await;
     Mock::given(Missing)
@@ -201,6 +217,25 @@ impl World {
         self.app
             .clone()
             .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+    }
+
+    async fn post(
+        &self,
+        method: &str,
+        query: &str,
+        body: &str,
+        push: Option<&str>,
+    ) -> Response<Body> {
+        let mut request = Request::post(format!("/xrpc/{method}?{query}"))
+            .header("content-type", "application/json");
+        if let Some(push) = push {
+            request = request.header("authorization", format!("Bearer {push}"));
+        }
+        self.app
+            .clone()
+            .oneshot(request.body(Body::from(body.to_owned())).unwrap())
             .await
             .unwrap()
     }
@@ -564,4 +599,173 @@ async fn the_owner_reads_their_private_records_through_the_streamed_routes() {
         let items = body.as_object().unwrap().values().find_map(Value::as_array);
         assert_eq!(items.map(Vec::len), Some(1), "{route} {body}");
     }
+}
+
+fn push(who: &ServiceSigner, lxm: &str, at: u64) -> String {
+    who.token(
+        &Did::new_owned(KNOT).unwrap(),
+        &Nsid::new_owned(lxm).unwrap(),
+        at,
+    )
+}
+
+fn merge_of(target: &str, source: &str) -> String {
+    serde_json::json!({
+        "target": {"repo": target, "branch": "main", "commit": "a"},
+        "source": {"repo": source, "commit": "b"},
+        "style": "merge"
+    })
+    .to_string()
+}
+
+fn delete_of(repo: &str) -> String {
+    serde_json::json!({"repo": repo, "branch": "tide"}).to_string()
+}
+
+fn vouched(request: &wiremock::Request) -> Vec<String> {
+    request
+        .url
+        .query_pairs()
+        .filter(|(k, _)| k == "token")
+        .map(|(_, v)| v.into_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn the_owners_private_write_reaches_the_mirror_with_a_token_for_that_repo_and_method() {
+    let w = world().await;
+    let owner = push(&w.owner, PUSH, now());
+    for (method, body) in [
+        (MERGE, merge_of(PRIVATE, PRIVATE)),
+        (DELETE, delete_of(PRIVATE)),
+    ] {
+        let response = w.post(method, "", &body, Some(&owner)).await;
+        assert_eq!(response.status(), StatusCode::OK, "{method}");
+        assert_eq!(response.headers()["cache-control"], "no-store", "{method}");
+        let asked = w.asked().await;
+        let request = asked.last().unwrap();
+        assert_eq!(request.url.path(), format!("/xrpc/{method}"));
+        assert_eq!(request.headers["authorization"], format!("Bearer {owner}"));
+        assert_eq!(request.body, body.as_bytes());
+        let tokens = vouched(request);
+        assert_eq!(tokens.len(), 1, "{method}");
+        let claims = claims(&tokens[0]);
+        assert_eq!(claims["iss"], BOBBIN);
+        assert_eq!(claims["aud"], MIRROR);
+        assert_eq!(claims["lxm"], method);
+        assert_eq!(claims["repo"], PRIVATE);
+        assert!(claims["exp"].as_u64().unwrap() <= now() + 61);
+    }
+}
+
+#[tokio::test]
+async fn a_refused_private_write_is_answered_as_one_to_an_unknown_repo() {
+    let w = world().await;
+    let owner = push(&w.owner, PUSH, now());
+    let stranger = push(&w.stranger, PUSH, now());
+    let mut forged: Vec<&str> = owner.splitn(3, '.').take(2).collect();
+    forged.push(stranger.rsplit('.').next().unwrap());
+    let forged = forged.join(".");
+    let pushes = [
+        Some(stranger.clone()),
+        Some(forged),
+        Some(push(&w.owner, PUSH, now() - 3600)),
+        Some(push(&w.owner, "org.tangled.git.uploadPack", now())),
+        Some("not a jwt".to_owned()),
+        None,
+    ];
+    let writes = [
+        (
+            MERGE,
+            merge_of(PRIVATE, PRIVATE),
+            merge_of(UNKNOWN, UNKNOWN),
+        ),
+        (DELETE, delete_of(PRIVATE), delete_of(UNKNOWN)),
+    ];
+    for push in &pushes {
+        for (method, private, unknown) in &writes {
+            let private = w.post(method, "", private, push.as_deref()).await;
+            let unknown = w.post(method, "", unknown, push.as_deref()).await;
+            assert_eq!(
+                snapshot(private, PRIVATE).await,
+                snapshot(unknown, UNKNOWN).await,
+                "{method} {push:?}"
+            );
+        }
+    }
+    let asked = w.asked().await;
+    assert!(!asked.is_empty());
+    assert!(asked.iter().all(|request| vouched(request).is_empty()));
+}
+
+#[tokio::test]
+async fn a_client_sent_token_never_rides_a_write() {
+    let w = world().await;
+    let body = delete_of(PRIVATE);
+    w.post(
+        DELETE,
+        "token=forged",
+        &body,
+        Some(&push(&w.owner, PUSH, now())),
+    )
+    .await;
+    w.post(
+        DELETE,
+        "token=forged",
+        &body,
+        Some(&push(&w.stranger, PUSH, now())),
+    )
+    .await;
+    let asked = w.asked().await;
+    let tokens: Vec<_> = asked.iter().map(vouched).collect();
+    assert_eq!(tokens[0].len(), 1);
+    assert_ne!(tokens[0][0], "forged");
+    assert!(tokens[1].is_empty());
+}
+
+#[tokio::test]
+async fn a_write_that_isnt_within_one_private_repo_carries_no_token() {
+    let w = world().await;
+    let owner = push(&w.owner, PUSH, now());
+    for (method, body) in [
+        (MERGE, merge_of(PRIVATE, PUBLIC)),
+        (MERGE, merge_of(PUBLIC, PRIVATE)),
+        ("org.tangled.temp.git.syncFork", delete_of(PRIVATE)),
+    ] {
+        w.post(method, "", &body, Some(&owner)).await;
+    }
+    assert!(
+        w.asked()
+            .await
+            .iter()
+            .all(|request| vouched(request).is_empty())
+    );
+}
+
+#[tokio::test]
+async fn a_public_write_is_forwarded_as_it_came() {
+    let w = world().await;
+    let owner = push(&w.owner, PUSH, now());
+    let body = merge_of(PUBLIC, PUBLIC);
+    let response = w.post(MERGE, "", &body, Some(&owner)).await;
+    assert!(response.headers().get("cache-control").is_none());
+    let asked = w.asked().await;
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].url.query(), None);
+    assert_eq!(asked[0].headers["authorization"], format!("Bearer {owner}"));
+    assert_eq!(asked[0].body, body.as_bytes());
+}
+
+async fn did_lookups(repo: &str) -> usize {
+    let w = world().await;
+    let stranger = push(&w.stranger, PUSH, now());
+    w.post(DELETE, "", &delete_of(repo), Some(&stranger)).await;
+    w._plc.received_requests().await.unwrap().len()
+}
+
+#[tokio::test]
+async fn a_write_costs_the_same_did_lookups_whether_its_repo_is_private_or_unknown() {
+    let unknown = did_lookups(UNKNOWN).await;
+    assert_eq!(did_lookups(PRIVATE).await, unknown);
+    assert!(unknown > 0);
 }

@@ -74,6 +74,7 @@ use futures::stream::{self, StreamExt, TryStreamExt};
 use jacquard_axum::service_auth::{
     self, ExtractOptionalServiceAuth, ServiceAuthConfig, VerifiedServiceAuth,
 };
+use jacquard_common::service_auth::{parse_jwt, verify_signature};
 use jacquard_common::types::datetime::Datetime;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::handle::Handle;
@@ -86,6 +87,7 @@ use jacquard_identity::JacquardResolver;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::convert::Infallible;
 use std::time::Duration;
+use tangled_axum::atproto::resolve_signing_key;
 use thiserror::Error;
 use tokio::time::Instant;
 use url::form_urlencoded;
@@ -4451,6 +4453,68 @@ async fn unmark_liar_account(
     Ok(response)
 }
 
+const PRIVATE_WRITE_NSIDS: &[&str] = &[
+    "sh.tangled.git.mergeCommit",
+    "org.tangled.temp.git.mergeCommit",
+    "org.tangled.temp.git.deleteBranch",
+];
+const PUSH_LXM: &str = "org.tangled.git.receivePack";
+
+fn written_repos(body: &[u8]) -> Vec<Did<DefaultStr>> {
+    let Ok(body) = serde_json::from_slice::<serde_json::Value>(body) else {
+        return Vec::new();
+    };
+    [
+        &body["repo"],
+        &body["target"]["repo"],
+        &body["source"]["repo"],
+    ]
+    .into_iter()
+    .filter_map(|repo| Did::new_owned(repo.as_str()?).ok())
+    .collect()
+}
+
+// the push token only says who asks. the mirror needs bobbin's word that they may see the repo
+async fn vouch_for_write(
+    state: &AppState,
+    push: &HeaderValue,
+    body: &[u8],
+    nsid: &Nsid<DefaultStr>,
+) -> Result<Option<String>, XrpcError> {
+    if !PRIVATE_WRITE_NSIDS.contains(&nsid.as_str()) {
+        return Ok(None);
+    }
+    // checked for an unknown repo too, otherwise the time it takes gives a private repo away
+    let pusher = pusher(state, push).await;
+    let repos = written_repos(body);
+    if refuses_any_repo(state, repos.clone(), pusher.as_ref())
+        || !mirrors_private(state, repos.clone())
+    {
+        return Ok(None);
+    }
+    sole_repo(repos)
+        .map(|repo| mirror_token(state, nsid, &[("repo", repo.as_str())]))
+        .transpose()
+}
+
+// cheap checks first, a stranger's token shouldn't make us resolve a did
+async fn pusher(state: &AppState, push: &HeaderValue) -> Option<Did<DefaultStr>> {
+    let token = push.to_str().ok()?.strip_prefix("Bearer ")?;
+    let parsed = parse_jwt(token).ok()?;
+    let claims = parsed.claims();
+    let now = state.clock.now_unix_micros().raw() / 1_000_000;
+    let live = u64::try_from(claims.exp).is_ok_and(|exp| exp > now);
+    let lxm = claims.lxm.as_ref().map(|lxm| lxm.as_str());
+    if !live || lxm != Some(PUSH_LXM) {
+        return None;
+    }
+    let key = resolve_signing_key(&*state.directory, &claims.iss)
+        .await
+        .ok()?;
+    verify_signature(&parsed, &key).ok()?;
+    Did::new_owned(claims.iss.as_str()).ok()
+}
+
 async fn proxy_mirror_write_handler(
     state: AppState,
     headers: HeaderMap,
@@ -4463,6 +4527,10 @@ async fn proxy_mirror_write_handler(
         .ok_or_else(|| XrpcError::AuthRequired("the mirror needs a service-auth token".into()))?;
 
     let url = format!("{}xrpc/{nsid}", mirror.host().url().as_str(),);
+    let url = match vouch_for_write(&state, token, &body, &nsid).await? {
+        Some(vouched) => format!("{url}?{ARCHIVE_TOKEN_PARAM}={vouched}"),
+        None => url,
+    };
     let request = reqwest::Client::new()
         .post(url)
         .header(AUTHORIZATION, token)
