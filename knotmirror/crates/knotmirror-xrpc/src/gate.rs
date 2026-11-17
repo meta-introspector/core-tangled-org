@@ -437,6 +437,19 @@ mod tests {
         }
     }
 
+    async fn answer(response: reqwest::Response) -> Answer {
+        Answer {
+            status: response.status(),
+            headers: response
+                .headers()
+                .iter()
+                .filter(|(name, _)| *name != "date")
+                .map(|(name, value)| (name.to_string(), value.to_str().unwrap().to_owned()))
+                .collect(),
+            body: response.bytes().await.unwrap().to_vec(),
+        }
+    }
+
     struct World {
         url: String,
         state: AppState,
@@ -695,17 +708,7 @@ mod tests {
             if let Some(token) = token {
                 request = request.bearer_auth(token);
             }
-            let response = request.send().await.unwrap();
-            Answer {
-                status: response.status(),
-                headers: response
-                    .headers()
-                    .iter()
-                    .filter(|(name, _)| *name != "date")
-                    .map(|(name, value)| (name.to_string(), value.to_str().unwrap().to_owned()))
-                    .collect(),
-                body: response.bytes().await.unwrap().to_vec(),
-            }
+            answer(request.send().await.unwrap()).await
         }
 
         fn claims_on(&self, from: &Actor, lxm: &str, repo: &str) -> Value {
@@ -1016,11 +1019,7 @@ mod tests {
             .send()
             .await
             .unwrap();
-        Answer {
-            status: response.status(),
-            headers: BTreeMap::new(),
-            body: response.bytes().await.unwrap().to_vec(),
-        }
+        answer(response).await
     }
 
     // writes don't go through the gate, they only open the public layout
@@ -1038,7 +1037,7 @@ mod tests {
                     json!({ "repo": repo, "source": source, "branch": "main" }),
                 ),
                 (
-                    "org.tangled.temp.git.mergeCommit",
+                    "sh.tangled.git.mergeCommit",
                     json!({
                         "target": { "repo": repo, "branch": "main", "commit": w.base },
                         "source": { "repo": source, "commit": w.head },
@@ -1056,6 +1055,11 @@ mod tests {
                 let answer = post(&w, nsid, private, &token).await;
                 assert_eq!(answer, post(&w, nsid, missing, &token).await, "{nsid}");
                 assert_eq!(answer.status, StatusCode::NOT_FOUND, "{nsid}");
+                let body = String::from_utf8_lossy(&answer.body);
+                assert!(
+                    body.contains("RepoNotFound"),
+                    "{nsid} wasn't answered by its route: {body}"
+                );
             }
         }
     }
