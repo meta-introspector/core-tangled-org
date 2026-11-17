@@ -114,6 +114,7 @@ mod recordpath;
 mod repo;
 mod search;
 mod view;
+mod viewer;
 
 use auth::OptionalAuth;
 pub use backpressure::{
@@ -239,6 +240,7 @@ pub struct AppState {
     pub hydrant: Option<HydrantClient>,
     pub private: PrivateReader,
     pub signer: Option<Arc<ServiceSigner>>,
+    viewer_ttl: Duration,
     clock: Arc<dyn Clock>,
     mirror_notices: Option<notices::MirrorNotices>,
     cors: Cors,
@@ -299,6 +301,7 @@ impl AppState {
             hydrant: None,
             private: PrivateReader::default(),
             signer: None,
+            viewer_ttl: viewer::DEFAULT_TTL,
             clock: Arc::new(bobbin_runtime::SystemClock::new()),
             mirror_notices: None,
             cors: Cors::Off,
@@ -426,6 +429,11 @@ impl AppState {
 
     pub fn with_signer(mut self, signer: Option<Arc<ServiceSigner>>) -> Self {
         self.signer = signer;
+        self
+    }
+
+    pub fn with_viewer_ttl(mut self, ttl: Duration) -> Self {
+        self.viewer_ttl = ttl;
         self
     }
 
@@ -704,7 +712,8 @@ pub fn router_and_served(state: AppState) -> (Router, Vec<String>) {
         )
         .route("/.well-known/did.json", get(did_document))
         .merge(mirror_routes())
-        .merge(notices::routes());
+        .merge(notices::routes())
+        .merge(viewer::routes());
     let served = routes.nsids();
     let router = routes
         .router

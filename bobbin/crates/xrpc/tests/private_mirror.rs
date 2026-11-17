@@ -87,6 +87,8 @@ const MERGE: &str = "sh.tangled.git.mergeCommit";
 const DELETE: &str = "org.tangled.temp.git.deleteBranch";
 const PUSH: &str = "org.tangled.git.receivePack";
 const KNOT: &str = "did:web:knot.example";
+const CREATE_VIEWER_TOKEN: &str = "org.tangled.temp.viewer.createToken";
+const WEEK: u64 = 7 * 24 * 60 * 60;
 
 fn claims(token: &str) -> Value {
     let payload = token.split('.').nth(1).expect("a jwt has a payload");
@@ -583,6 +585,56 @@ async fn a_token_for_another_method_is_refused_like_one_for_another_audience() {
     assert_eq!(answer(other_method).await, elsewhere);
     let this_method = answer(viewer_token(&w.owner, BOBBIN, route)).await;
     assert_eq!(this_method.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn the_owner_mints_a_viewer_token_with_a_token_for_that_method() {
+    let w = world().await;
+    let mint = viewer_token(&w.owner, BOBBIN, CREATE_VIEWER_TOKEN);
+    let response = w.post(CREATE_VIEWER_TOKEN, "", "", Some(&mint)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    let claims = claims(body["token"].as_str().unwrap());
+    assert_eq!(claims["iss"], BOBBIN);
+    assert_eq!(claims["aud"], BOBBIN);
+    assert_eq!(claims["sub"], OWNER);
+    assert_eq!(claims["scope"], "org.tangled.viewer");
+    assert!(claims.get("lxm").is_none());
+    let exp = claims["exp"].as_i64().unwrap();
+    assert_eq!(exp - claims["iat"].as_i64().unwrap(), WEEK as i64);
+    let expires_at = chrono::DateTime::parse_from_rfc3339(body["expiresAt"].as_str().unwrap());
+    assert_eq!(expires_at.unwrap().timestamp(), exp);
+}
+
+#[tokio::test]
+async fn a_viewer_token_is_only_minted_for_this_method_and_audience() {
+    let w = world().await;
+    for token in [
+        Some(viewer_token(&w.owner, BOBBIN, "org.tangled.repo.getRepo")),
+        Some(viewer_token(&w.owner, MIRROR, CREATE_VIEWER_TOKEN)),
+        None,
+    ] {
+        let response = w.post(CREATE_VIEWER_TOKEN, "", "", token.as_deref()).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{token:?}");
+    }
+}
+
+#[tokio::test]
+async fn no_viewer_token_is_minted_without_a_service_key() {
+    let owner = signer(OWNER, 3, None);
+    let (_plc, directory) = plc_directory(&[&owner]).await;
+    let (km, slingshot) = (MockServer::start().await, MockServer::start().await);
+    let edges = Arc::new(EdgeStore::new(RuntimeHasher::default()));
+    let state = state(&km, &slingshot, directory, edges, PrivateIndex::new()).with_signer(None);
+    let mint = viewer_token(&owner, BOBBIN, CREATE_VIEWER_TOKEN);
+    let request = Request::post(format!("/xrpc/{CREATE_VIEWER_TOKEN}"))
+        .header("authorization", format!("Bearer {mint}"))
+        .body(Body::empty())
+        .unwrap();
+    let response = router(state).oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
 }
 
 fn viewer_token(viewer: &ServiceSigner, audience: &str, lxm: &str) -> String {

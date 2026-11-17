@@ -242,6 +242,13 @@
 # Required! This value must be specified.
 #did =
 
+# How long a token from `org.tangled.temp.viewer.createToken` names its viewer.
+#
+# Can also be specified via environment variable `BOBBIN_VIEWER_TTL_SECS`.
+#
+# Default value: 604800
+#viewer_ttl_secs = 604800
+
 [record_cache]
 # Bound of bytes on the in-process record LRU. Records evict on a weighted
 # LRU policy keyed on URI plus payload length.

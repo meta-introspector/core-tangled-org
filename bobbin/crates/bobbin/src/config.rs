@@ -42,6 +42,7 @@ const KNOWN_KEYS: &[&str] = &[
     "slingshot.url",
     "slingshot.http2",
     "service_auth.did",
+    "service_auth.viewer_ttl_secs",
     "record_cache.lru_bytes",
     "search.heap_bytes",
     "codesearch.zoekt_url",
@@ -91,6 +92,7 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_SLINGSHOT_URL",
     "BOBBIN_SLINGSHOT_HTTP2",
     "BOBBIN_SERVICE_DID",
+    "BOBBIN_VIEWER_TTL_SECS",
     "BOBBIN_RECORD_LRU_BYTES",
     "BOBBIN_SEARCH_HEAP_BYTES",
     "BOBBIN_CODESEARCH_ZOEKT_URL",
@@ -350,6 +352,10 @@ pub struct SlingshotConfig {
 pub struct ServiceAuthConfig {
     #[config(env = "BOBBIN_SERVICE_DID")]
     pub did: Did,
+
+    /// How long a token from `org.tangled.temp.viewer.createToken` names its viewer.
+    #[config(env = "BOBBIN_VIEWER_TTL_SECS", default = 604_800)]
+    pub viewer_ttl_secs: u64,
 }
 
 #[derive(Debug, Config)]
