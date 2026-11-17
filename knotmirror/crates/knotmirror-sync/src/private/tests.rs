@@ -305,8 +305,6 @@ async fn list_spaces(State(knot): State<Arc<KnotState>>, headers: HeaderMap) -> 
     if knot.bearer(&headers, "listSpaces") != Some(wanted) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    knot.listings.send_modify(|count| *count += 1);
-    let _ = knot.list_gate.subscribe().wait_for(|open| *open).await;
     let mut spaces: Vec<_> = knot
         .repos
         .lock()
@@ -319,6 +317,8 @@ async fn list_spaces(State(knot): State<Arc<KnotState>>, headers: HeaderMap) -> 
         })
         .collect();
     spaces.sort_by_key(|space| space["uri"].as_str().unwrap().to_owned());
+    knot.listings.send_modify(|count| *count += 1);
+    let _ = knot.list_gate.subscribe().wait_for(|open| *open).await;
     axum::Json(json!({ "spaces": spaces })).into_response()
 }
 
@@ -472,6 +472,7 @@ struct World {
     db: Db,
     knot: TestKnot,
     other_knot: TestKnot,
+    hosts: Arc<Mutex<Vec<String>>>,
     layout: PrivateLayout,
     mirror: String,
     sources: tempfile::TempDir,
@@ -525,18 +526,20 @@ async fn world() -> Option<World> {
             }),
         );
     }
-    let hosts = vec![knot.host(), other_knot.host()];
-    let hydrant = serve(Router::new().route(
-        "/xrpc/com.atproto.sync.listHosts",
-        get(move || {
-            let hosts = hosts.clone();
-            async move {
-                axum::Json(json!({
-                    "hosts": hosts.iter().map(|host| json!({ "hostname": host })).collect::<Vec<_>>(),
-                }))
-            }
-        }),
-    ))
+    let hosts = Arc::new(Mutex::new(vec![knot.host(), other_knot.host()]));
+    let hydrant = serve(
+        Router::new()
+            .route(
+                "/xrpc/com.atproto.sync.listHosts",
+                get(|State(hosts): State<Arc<Mutex<Vec<String>>>>| async move {
+                    let hosts = hosts.lock().unwrap().clone();
+                    axum::Json(json!({
+                        "hosts": hosts.iter().map(|host| json!({ "hostname": host })).collect::<Vec<_>>(),
+                    }))
+                }),
+            )
+            .with_state(hosts.clone()),
+    )
     .await;
 
     let dirs = tempfile::tempdir().unwrap();
@@ -578,6 +581,7 @@ async fn world() -> Option<World> {
         db,
         knot,
         other_knot,
+        hosts,
         layout,
         mirror,
         sources: tempfile::tempdir().unwrap(),
@@ -603,6 +607,11 @@ impl World {
             .renew_private_repo(repo, &self.knot_url(), Some(past))
             .await
             .unwrap();
+    }
+
+    async fn notify(&self, notice: PrivateNotice) {
+        self.worker.handle(notice).await;
+        self.worker.settled().await;
     }
 
     async fn synced(&mut self) {
@@ -645,7 +654,7 @@ async fn a_lease_notice_fetches_the_repo_with_a_token_into_the_private_root() {
     };
     let (reef, _, tip) = world.leased("reef");
 
-    world.worker.handle(changed("reef")).await;
+    world.notify(changed("reef")).await;
     world.synced().await;
 
     assert_eq!(world.tip(&reef, "refs/heads/main"), tip);
@@ -699,7 +708,7 @@ async fn a_repo_only_shows_up_once_it_is_fully_synced() {
     // the first upload-pack post is ls-refs, the pack post is the one that waits
     world.knot.hold_fetches_after(1);
 
-    world.worker.handle(changed("reef")).await;
+    world.notify(changed("reef")).await;
     world.worker.spawn_due().await.unwrap();
     world.knot.fetch_after(1).await;
     assert!(
@@ -724,7 +733,7 @@ async fn a_mirror_the_knot_doesnt_lease_to_gets_nothing() {
     let (reef, ..) = world.leased("reef");
     world.knot.edit(&plc("reef"), |repo| repo.listed = false);
 
-    world.worker.handle(changed("reef")).await;
+    world.notify(changed("reef")).await;
     world.synced().await;
 
     assert!(world.db.private_repos().await.unwrap().is_empty());
@@ -743,7 +752,7 @@ async fn an_entry_that_leaves_out_fetching_leaves_no_repo() {
         .knot
         .edit(&plc("reef"), |repo| repo.allows_fetch = false);
 
-    world.worker.handle(changed("reef")).await;
+    world.notify(changed("reef")).await;
     world.synced().await;
 
     assert!(world.private_dirs().is_empty());
@@ -781,12 +790,12 @@ async fn a_push_notice_brings_new_commits() {
         return;
     };
     let (reef, dir, first) = world.leased("reef");
-    world.worker.handle(changed("reef")).await;
+    world.notify(changed("reef")).await;
     world.synced().await;
     assert_eq!(world.tip(&reef, "refs/heads/main"), first);
 
     let second = commit(&dir);
-    world.worker.handle(changed("reef")).await;
+    world.notify(changed("reef")).await;
     world.synced().await;
 
     assert_eq!(world.tip(&reef, "refs/heads/main"), second);
@@ -798,11 +807,11 @@ async fn a_lapse_notice_removes_the_repo_and_its_row() {
         return;
     };
     let (reef, ..) = world.leased("reef");
-    world.worker.handle(changed("reef")).await;
+    world.notify(changed("reef")).await;
     world.synced().await;
     assert!(world.layout.open(&reef).is_ok());
 
-    world.worker.handle(gone("reef")).await;
+    world.notify(gone("reef")).await;
 
     assert!(world.layout.open(&reef).is_err());
     assert!(world.private_dirs().is_empty());
@@ -815,12 +824,12 @@ async fn a_lapse_during_the_first_sync_leaves_nothing_behind() {
         return;
     };
     world.leased("reef");
-    world.worker.handle(changed("reef")).await;
+    world.notify(changed("reef")).await;
     world.knot.hold_fetches();
     world.worker.spawn_due().await.unwrap();
     world.knot.fetch_after(0).await;
 
-    world.worker.handle(gone("reef")).await;
+    world.notify(gone("reef")).await;
     world.knot.release_fetches();
     world.worker.idle().await;
 
@@ -838,16 +847,16 @@ async fn a_lapse_during_a_resync_leaves_nothing_behind() {
         return;
     };
     let (reef, dir, _) = world.leased("reef");
-    world.worker.handle(changed("reef")).await;
+    world.notify(changed("reef")).await;
     world.synced().await;
     commit(&dir);
     let seen = world.knot.fetches();
     world.knot.hold_fetches();
-    world.worker.handle(changed("reef")).await;
+    world.notify(changed("reef")).await;
     world.worker.spawn_due().await.unwrap();
     world.knot.fetch_after(seen).await;
 
-    world.worker.handle(gone("reef")).await;
+    world.notify(gone("reef")).await;
     world.knot.release_fetches();
     world.worker.idle().await;
 
@@ -866,17 +875,17 @@ async fn a_lapse_during_a_resync_that_then_fails_leaves_nothing_behind() {
         return;
     };
     let (reef, dir, _) = world.leased("reef");
-    world.worker.handle(changed("reef")).await;
+    world.notify(changed("reef")).await;
     world.synced().await;
     commit(&dir);
     let seen = world.knot.fetches();
     world.knot.hold_fetches();
     world.knot.fail_packs();
-    world.worker.handle(changed("reef")).await;
+    world.notify(changed("reef")).await;
     world.worker.spawn_due().await.unwrap();
     world.knot.fetch_after(seen).await;
 
-    world.worker.handle(gone("reef")).await;
+    world.notify(gone("reef")).await;
     world.knot.release_fetches();
     world.worker.idle().await;
 
@@ -895,13 +904,13 @@ async fn a_notice_during_a_sync_gets_another_sync() {
         return;
     };
     let (reef, dir, _) = world.leased("reef");
-    world.worker.handle(changed("reef")).await;
+    world.notify(changed("reef")).await;
     world.knot.hold_fetches();
     world.worker.spawn_due().await.unwrap();
     world.knot.fetch_after(0).await;
 
     let newer = commit(&dir);
-    world.worker.handle(changed("reef")).await;
+    world.notify(changed("reef")).await;
     world.knot.release_fetches();
     world.worker.idle().await;
     assert_eq!(
@@ -932,7 +941,7 @@ async fn a_published_repo_drops_its_private_copy() {
         return;
     };
     let (reef, ..) = world.leased("reef");
-    world.worker.handle(changed("reef")).await;
+    world.notify(changed("reef")).await;
     world.synced().await;
 
     world
@@ -960,8 +969,8 @@ async fn a_restart_takes_what_the_knots_still_lease() {
     };
     let (reef, ..) = world.leased("reef");
     let (kelp, ..) = world.leased("kelp");
-    world.worker.handle(changed("reef")).await;
-    world.worker.handle(changed("kelp")).await;
+    world.notify(changed("reef")).await;
+    world.notify(changed("kelp")).await;
     world.synced().await;
     world.knot.unlease(&plc("reef"));
     world.leased("tide");
@@ -988,7 +997,7 @@ async fn a_knot_can_only_lease_repos_its_did_document_gives_it() {
 
     world.worker.round().await;
     assert!(world.db.private_repos().await.unwrap().is_empty());
-    world.worker.handle(changed("foreign")).await;
+    world.notify(changed("foreign")).await;
     assert!(world.db.private_repos().await.unwrap().is_empty());
 
     world.synced().await;
@@ -1042,8 +1051,8 @@ async fn a_lease_the_knot_renewed_stays_and_one_it_didnt_goes() {
     };
     let (reef, ..) = world.leased("reef");
     let (kelp, ..) = world.leased("kelp");
-    world.worker.handle(changed("reef")).await;
-    world.worker.handle(changed("kelp")).await;
+    world.notify(changed("reef")).await;
+    world.notify(changed("kelp")).await;
     world.synced().await;
     for repo in [&reef, &kelp] {
         world.expire(repo).await;
@@ -1069,7 +1078,7 @@ async fn an_expired_lease_in_the_listing_drops_the_repo() {
         return;
     };
     let (reef, dir, _) = world.leased("reef");
-    world.worker.handle(changed("reef")).await;
+    world.notify(changed("reef")).await;
     world.synced().await;
     let past = (Utc::now() - TimeDelta::hours(1)).to_rfc3339();
     world.knot.lease(&plc("reef"), &dir, Some(past.as_str()));
@@ -1174,7 +1183,7 @@ async fn a_repo_that_moved_during_a_lease_check_stays_with_its_new_knot() {
         return;
     };
     let (reef, ..) = world.leased("reef");
-    world.worker.handle(changed("reef")).await;
+    world.notify(changed("reef")).await;
     world.synced().await;
     world.expire(&reef).await;
     world.knot.unlease(&plc("reef"));
@@ -1199,4 +1208,295 @@ async fn a_repo_that_moved_during_a_lease_check_stays_with_its_new_knot() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].knot, new_url);
     assert!(world.layout.open(&reef).is_ok());
+}
+
+async fn drive(worker: &mut PrivateWorker, mut done: impl FnMut() -> bool) {
+    while !done() {
+        tokio::time::timeout(std::time::Duration::from_secs(10), worker.step())
+            .await
+            .expect("the loop is stuck")
+            .unwrap();
+    }
+}
+
+/// only start lists the hanging knot in hydrant, the other two reach it later
+#[derive(Clone, Copy, PartialEq)]
+enum Hang {
+    Start,
+    Notice,
+    Tick,
+}
+
+async fn serve_around_a_hanging_knot(hang: Hang) {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (kelp, ..) = world.leased("kelp");
+    let (reef, ..) = world.leased("reef");
+    let (tide, ..) = world.leased("tide");
+    let (dir, _) = source_repo(world.sources.path(), "drift");
+    world.other_knot.lease(&plc("drift"), &dir, None);
+    world.notify(changed("kelp")).await;
+    world.synced().await;
+    world
+        .db
+        .upsert_private_repo(&tide, &world.knot_url(), None)
+        .await
+        .unwrap();
+    if hang == Hang::Tick {
+        let (dir, _) = source_repo(world.sources.path(), "foreign");
+        world.other_knot.lease(&plc("foreign"), &dir, None);
+        let lapsed = Utc::now() - TimeDelta::hours(2);
+        let other = format!("{}/", world.other_knot.url);
+        world
+            .db
+            .upsert_private_repo(&did("foreign"), &other, Some(lapsed))
+            .await
+            .unwrap();
+    }
+
+    *world.hosts.lock().unwrap() = match hang {
+        Hang::Start => vec![world.other_knot.host()],
+        _ => vec![],
+    };
+    world.other_knot.hold_listings();
+    let (layout, db, notices) = (
+        world.layout.clone(),
+        world.db.clone(),
+        world.notices.clone(),
+    );
+    let other_knot = world.other_knot.clone();
+    let mut worker = world.worker;
+    worker.poll_interval = std::time::Duration::from_secs(3600);
+    if hang == Hang::Tick {
+        worker.next_tick = tokio::time::Instant::now();
+    }
+    tokio::time::timeout(std::time::Duration::from_secs(10), worker.start())
+        .await
+        .expect("starting waits on a knot");
+
+    if hang != Hang::Tick {
+        notices.send(changed("drift")).await.unwrap();
+    }
+    notices.send(changed("reef")).await.unwrap();
+    notices.send(gone("kelp")).await.unwrap();
+    drive(&mut worker, || {
+        layout.open(&reef).is_ok() && layout.open(&tide).is_ok() && layout.open(&kelp).is_err()
+    })
+    .await;
+
+    let held = db.private_repos().await.unwrap();
+    assert!(held.iter().any(|row| row.did == reef), "{held:?}");
+    other_knot.release_listings();
+    worker.settled().await;
+}
+
+#[tokio::test]
+async fn a_knot_that_hangs_its_listing_at_start_doesnt_stop_notices_or_syncs() {
+    serve_around_a_hanging_knot(Hang::Start).await;
+}
+
+#[tokio::test]
+async fn a_knot_that_hangs_on_a_notice_doesnt_stop_notices_or_syncs() {
+    serve_around_a_hanging_knot(Hang::Notice).await;
+}
+
+#[tokio::test]
+async fn a_knot_that_hangs_on_a_tick_doesnt_stop_notices_or_syncs() {
+    serve_around_a_hanging_knot(Hang::Tick).await;
+}
+
+#[tokio::test]
+async fn a_listing_that_began_before_a_drop_cant_take_the_repo_back() {
+    let Some(world) = world().await else {
+        return;
+    };
+    world.leased("reef");
+    world.knot.hold_listings();
+    let seen = world.knot.listings();
+    world.worker.handle(changed("reef")).await;
+    world.knot.listing_after(seen).await;
+
+    world.worker.handle(gone("reef")).await;
+    world.knot.release_listings();
+    world.worker.settled().await;
+
+    assert!(world.db.private_repos().await.unwrap().is_empty());
+    assert!(world.private_dirs().is_empty());
+    assert!(world.worker.shared.wanted().is_empty());
+}
+
+#[test]
+fn a_knot_is_listed_one_run_at_a_time() {
+    let listings = Arc::new(Listings::default());
+    let first = listings.begin("https://a.example/").unwrap();
+
+    assert!(listings.begin("https://a.example/").is_none());
+    assert!(listings.begin("https://b.example/").is_some());
+    drop(first);
+    assert!(listings.begin("https://a.example/").is_some());
+}
+
+#[test]
+fn a_drop_is_only_remembered_for_the_listings_that_began_before_it() {
+    let listings = Arc::new(Listings::default());
+    let (reef, kelp) = (did("reef"), did("kelp"));
+    listings.dropped(&reef);
+    let early = listings.begin("https://a.example/").unwrap();
+    listings.dropped(&kelp);
+    let late = listings.begin("https://b.example/").unwrap();
+    listings.dropped(&reef);
+
+    assert!(listings.dropped_since(&kelp, early.started));
+    assert!(!listings.dropped_since(&kelp, late.started));
+    drop(early);
+    assert!(listings.dropped_since(&reef, late.started));
+    assert_eq!(listings.state().dropped.len(), 1);
+}
+
+#[test]
+fn drops_are_forgotten_once_no_listing_is_running() {
+    let listings = Arc::new(Listings::default());
+    let run = listings.begin("https://a.example/").unwrap();
+    listings.dropped(&did("reef"));
+    listings.named(&did("kelp"));
+    assert!(listings.named_since(&did("kelp"), run.started));
+    assert!(!listings.state().dropped.is_empty());
+
+    drop(run);
+    assert!(listings.state().dropped.is_empty());
+    assert!(listings.state().named.is_empty());
+    listings.dropped(&did("reef"));
+    listings.named(&did("kelp"));
+    assert!(listings.state().dropped.is_empty());
+    assert!(listings.state().named.is_empty());
+}
+
+#[tokio::test]
+async fn the_host_round_waits_for_a_knot_already_being_listed() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (kelp, ..) = world.leased("kelp");
+    let (reef, ..) = world.leased("reef");
+    world.notify(changed("kelp")).await;
+    world.synced().await;
+    world.knot.unlease(&plc("kelp"));
+    world.knot.hold_listings();
+    let seen = world.knot.listings();
+    world.worker.handle(changed("reef")).await;
+    world.knot.listing_after(seen).await;
+
+    let shared = world.worker.shared.clone();
+    let round = tokio::spawn(async move { shared.round().await });
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert!(!round.is_finished());
+    world.knot.release_listings();
+    round.await.unwrap();
+    world.worker.settled().await;
+
+    let held: Vec<_> = world
+        .db
+        .private_repos()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|row| row.did)
+        .collect();
+    assert_eq!(held, vec![reef]);
+    assert!(world.layout.open(&kelp).is_err());
+}
+
+#[derive(Clone, Copy)]
+enum Case {
+    LeaseCheck,
+    Stopped,
+    ExpiredEntry,
+}
+
+/// the listing was built before the lease came back, which is why it misses reef
+async fn a_notice_during_a_listing(case: Case, notice: bool) {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (reef, dir, tip) = world.leased("reef");
+    world.notify(changed("reef")).await;
+    world.synced().await;
+    match case {
+        Case::LeaseCheck => world.expire(&reef).await,
+        Case::Stopped => {}
+        Case::ExpiredEntry => world.knot.edit(&plc("reef"), |repo| {
+            repo.expires_at = Some((Utc::now() - TimeDelta::hours(2)).to_rfc3339())
+        }),
+    }
+    if !matches!(case, Case::ExpiredEntry) {
+        world.knot.unlease(&plc("reef"));
+    }
+    world.knot.hold_listings();
+    let seen = world.knot.listings();
+    let held = world.db.private_repos().await.unwrap();
+    let shared = &world.worker.shared;
+
+    let check = async {
+        match case {
+            Case::LeaseCheck => shared.refresh_expired().await,
+            _ => shared.sync_host(world.knot.host(), &held).await,
+        }
+    };
+    let meanwhile = async {
+        world.knot.listing_after(seen).await;
+        if notice {
+            world.worker.handle(changed("reef")).await;
+        }
+        world.knot.lease(&plc("reef"), &dir, None);
+        world.knot.release_listings();
+    };
+    tokio::join!(check, meanwhile);
+
+    if !notice {
+        assert!(world.db.private_repos().await.unwrap().is_empty());
+        assert!(world.layout.open(&reef).is_err());
+        return;
+    }
+    assert_eq!(world.db.private_repos().await.unwrap().len(), 1);
+    assert!(world.layout.open(&reef).is_ok());
+    assert!(world.worker.shared.wanted().contains(&reef));
+
+    world.worker.shared.take_wanted().await;
+    world.synced().await;
+    assert!(world.worker.shared.wanted().is_empty());
+    let held = world.db.private_repos().await.unwrap();
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].lease_expires_at, None);
+    assert_eq!(world.tip(&reef, "refs/heads/main"), tip);
+}
+
+#[tokio::test]
+async fn a_notice_during_a_lease_check_keeps_the_repo_for_a_fresh_listing() {
+    a_notice_during_a_listing(Case::LeaseCheck, true).await;
+}
+
+#[tokio::test]
+async fn a_notice_during_a_round_keeps_a_repo_the_listing_stopped_naming() {
+    a_notice_during_a_listing(Case::Stopped, true).await;
+}
+
+#[tokio::test]
+async fn a_notice_during_a_round_keeps_a_repo_the_listing_calls_expired() {
+    a_notice_during_a_listing(Case::ExpiredEntry, true).await;
+}
+
+#[tokio::test]
+async fn without_a_notice_the_stale_lease_check_drops_the_repo() {
+    a_notice_during_a_listing(Case::LeaseCheck, false).await;
+}
+
+#[tokio::test]
+async fn without_a_notice_the_round_drops_a_repo_the_listing_stopped_naming() {
+    a_notice_during_a_listing(Case::Stopped, false).await;
+}
+
+#[tokio::test]
+async fn without_a_notice_the_round_drops_a_repo_the_listing_calls_expired() {
+    a_notice_during_a_listing(Case::ExpiredEntry, false).await;
 }

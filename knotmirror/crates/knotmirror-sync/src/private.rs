@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -17,6 +18,7 @@ use thiserror::Error;
 use tokio::sync::{Notify, Semaphore, mpsc};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 use tracing::{debug, info, warn};
 use url::Url;
 
@@ -93,6 +95,116 @@ struct Space {
     expires_at: Option<DateTime<Utc>>,
 }
 
+/// drops and notices that come after a listing began beat what the listing says
+#[derive(Default)]
+struct Listings {
+    state: Mutex<ListingState>,
+    freed: Notify,
+}
+
+#[derive(Default)]
+struct ListingState {
+    seq: u64,
+    dropped: HashMap<Did, u64>,
+    named: HashMap<Did, u64>,
+    started: Vec<u64>,
+    knots: HashSet<String>,
+}
+
+struct Run {
+    listings: Arc<Listings>,
+    knot: String,
+    started: u64,
+}
+
+impl Listings {
+    fn state(&self) -> std::sync::MutexGuard<'_, ListingState> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// a second listing of a knot would only sit waiting on the same slow answer
+    fn begin(self: &Arc<Self>, knot: &str) -> Option<Run> {
+        let mut state = self.state();
+        if !state.knots.insert(knot.to_owned()) {
+            return None;
+        }
+        let started = state.seq;
+        state.started.push(started);
+        Some(Run {
+            listings: self.clone(),
+            knot: knot.to_owned(),
+            started,
+        })
+    }
+
+    /// unlike `begin` this waits for a busy knot, because the host round must reach every knot
+    async fn begin_when_free(self: &Arc<Self>, knot: &str) -> Run {
+        loop {
+            let freed = self.freed.notified();
+            tokio::pin!(freed);
+            freed.as_mut().enable();
+            if let Some(run) = self.begin(knot) {
+                return run;
+            }
+            freed.await;
+        }
+    }
+
+    fn dropped(&self, did: &Did) {
+        let mut state = self.state();
+        state.seq += 1;
+        if !state.started.is_empty() {
+            let seq = state.seq;
+            state.dropped.insert(did.clone(), seq);
+        }
+    }
+
+    fn named(&self, did: &Did) {
+        let mut state = self.state();
+        state.seq += 1;
+        if !state.started.is_empty() {
+            let seq = state.seq;
+            state.named.insert(did.clone(), seq);
+        }
+    }
+
+    fn dropped_since(&self, did: &Did, started: u64) -> bool {
+        self.state()
+            .dropped
+            .get(did)
+            .is_some_and(|seq| *seq > started)
+    }
+
+    fn named_since(&self, did: &Did, started: u64) -> bool {
+        self.state()
+            .named
+            .get(did)
+            .is_some_and(|seq| *seq > started)
+    }
+}
+
+impl Drop for Run {
+    fn drop(&mut self) {
+        let mut state = self.listings.state();
+        state.knots.remove(&self.knot);
+        if let Some(at) = state.started.iter().position(|s| *s == self.started) {
+            state.started.swap_remove(at);
+        }
+        match state.started.iter().min().copied() {
+            Some(oldest) => {
+                state.dropped.retain(|_, seq| *seq > oldest);
+                state.named.retain(|_, seq| *seq > oldest);
+            }
+            None => {
+                state.dropped.clear();
+                state.named.clear();
+            }
+        }
+        drop(state);
+        self.listings.freed.notify_waiters();
+    }
+}
+
 struct Shared {
     db: Db,
     clock: Arc<dyn Clock>,
@@ -109,6 +221,7 @@ struct Shared {
     commit: tokio::sync::Mutex<()>,
     /// repos a notice named that we couldn't take yet, asked for again every tick
     wanted: Mutex<HashSet<Did>>,
+    listings: Arc<Listings>,
     in_flight: scc::HashSet<Did>,
     admission: BackfillAdmission,
     semaphore: Arc<Semaphore>,
@@ -120,6 +233,8 @@ pub struct PrivateWorker {
     inbox: mpsc::Receiver<PrivateNotice>,
     poll_interval: Duration,
     tasks: JoinSet<()>,
+    jobs: TaskTracker,
+    next_tick: tokio::time::Instant,
 }
 
 enum Synced {
@@ -144,50 +259,77 @@ impl PrivateWorker {
             signer: rt.signer,
             commit: tokio::sync::Mutex::new(()),
             wanted: Mutex::new(HashSet::new()),
+            listings: Arc::default(),
             in_flight: scc::HashSet::new(),
             admission: BackfillAdmission::new(config.concurrency, config.per_knot_concurrency),
             semaphore: Arc::new(Semaphore::new(config.concurrency)),
             drained: Notify::new(),
         };
         Self {
+            next_tick: shared.clock.now_instant() + TICK,
             shared: Arc::new(shared),
             inbox: rt.notices,
             poll_interval: config.poll_interval,
             tasks: JoinSet::new(),
+            jobs: TaskTracker::new(),
         }
     }
 
     pub async fn run(mut self) -> Result<(), crate::SyncError> {
         info!("private sync started");
-        self.round().await;
-        let mut next_tick = self.shared.clock.now_instant() + TICK;
-        loop {
-            self.spawn_due().await?;
-            tokio::select! {
-                () = self.shared.cancel.cancelled() => break,
-                notice = self.inbox.recv() => match notice {
-                    Some(notice) => {
-                        self.handle(notice).await;
-                        while let Ok(notice) = self.inbox.try_recv() {
-                            self.handle(notice).await;
-                        }
-                    }
-                    None => break,
-                },
-                () = self.shared.drained.notified() => {}
-                () = self.shared.clock.sleep_until(next_tick) => {
-                    self.tick().await;
-                    next_tick = self.shared.clock.now_instant() + TICK;
-                }
-                () = self.shared.clock.sleep(self.poll_interval) => {}
-            }
-        }
+        self.start().await;
+        while self.step().await? {}
         info!("private sync stopped");
         Ok(())
     }
 
+    async fn start(&self) {
+        // runs before the loop, or a repo synced in the meantime looks like an orphan
+        self.shared.forget_orphans().await;
+        self.spawn_job(|shared| async move { shared.sync_hosts().await });
+    }
+
+    /// anything that waits on a knot goes in a job, or the loop stalls
+    async fn step(&mut self) -> Result<bool, crate::SyncError> {
+        self.spawn_due().await?;
+        tokio::select! {
+            () = self.shared.cancel.cancelled() => return Ok(false),
+            notice = self.inbox.recv() => match notice {
+                Some(notice) => {
+                    self.handle(notice).await;
+                    while let Ok(notice) = self.inbox.try_recv() {
+                        self.handle(notice).await;
+                    }
+                }
+                None => return Ok(false),
+            },
+            () = self.shared.drained.notified() => {}
+            () = self.shared.clock.sleep_until(self.next_tick) => {
+                self.shared.retire_published().await;
+                self.spawn_job(|shared| async move { shared.refresh_expired().await });
+                self.spawn_job(|shared| async move { shared.take_wanted().await });
+                self.next_tick = self.shared.clock.now_instant() + TICK;
+            }
+            () = self.shared.clock.sleep(self.poll_interval) => {}
+        }
+        Ok(true)
+    }
+
     pub async fn handle(&self, notice: PrivateNotice) {
-        self.shared.handle(notice).await;
+        match notice {
+            PrivateNotice::Changed(repos) => {
+                let wanted = self.shared.want(repos).await;
+                if !wanted.is_empty() {
+                    self.spawn_job(|shared| async move { shared.take(wanted).await });
+                }
+            }
+            PrivateNotice::Gone(repos) => {
+                for repo in repos {
+                    self.shared.wanted().remove(&repo);
+                    self.shared.retire(&repo).await;
+                }
+            }
+        }
     }
 
     pub async fn round(&self) {
@@ -224,8 +366,27 @@ impl PrivateWorker {
         Ok(())
     }
 
+    fn spawn_job<F, Fut>(&self, job: F)
+    where
+        F: FnOnce(Arc<Shared>) -> Fut,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
+        let shared = self.shared.clone();
+        let job = job(shared.clone());
+        self.jobs.spawn(async move {
+            job.await;
+            shared.drained.notify_one();
+        });
+    }
+
     pub async fn idle(&mut self) {
         while self.tasks.join_next().await.is_some() {}
+    }
+
+    pub async fn settled(&self) {
+        self.jobs.close();
+        self.jobs.wait().await;
+        self.jobs.reopen();
     }
 }
 
@@ -243,30 +404,24 @@ impl Shared {
         self.wanted.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    async fn handle(&self, notice: PrivateNotice) {
-        match notice {
-            PrivateNotice::Changed(repos) => {
-                for repo in repos {
-                    match self.db.queue_private_repo(&repo).await {
-                        Ok(true) => {}
-                        Ok(false) => {
-                            self.wanted().insert(repo);
-                        }
-                        Err(error) => {
-                            warn!(%repo, %error, "queueing a sync failed");
-                            self.wanted().insert(repo);
-                        }
-                    }
-                }
-                self.take_wanted().await;
-            }
-            PrivateNotice::Gone(repos) => {
-                for repo in repos {
-                    self.wanted().remove(&repo);
-                    self.retire(&repo).await;
+    async fn want(&self, repos: Vec<Did>) -> Vec<Did> {
+        let mut unheld = Vec::new();
+        for repo in repos {
+            // a drop takes this same lock and can't land between the notice and the queue
+            let _commit = self.commit.lock().await;
+            self.listings.named(&repo);
+            match self.db.queue_private_repo(&repo).await {
+                Ok(true) => {}
+                Ok(false) => unheld.push(repo),
+                Err(error) => {
+                    warn!(%repo, %error, "queueing a sync failed");
+                    unheld.push(repo);
                 }
             }
         }
+        let mut wanted = self.wanted();
+        unheld.retain(|repo| wanted.insert(repo.clone()));
+        unheld
     }
 
     async fn tick(&self) {
@@ -277,6 +432,10 @@ impl Shared {
 
     async fn round(&self) {
         self.forget_orphans().await;
+        self.sync_hosts().await;
+    }
+
+    async fn sync_hosts(&self) {
         let hosts = match self.list_hosts().await {
             Ok(hosts) => hosts,
             Err(error) => {
@@ -343,14 +502,22 @@ impl Shared {
         if let Err(error) = self.db.drop_private_repo(did).await {
             warn!(repo = %did, %error, "dropping the repo's row failed");
         }
+        self.listings.dropped(did);
         self.remove_files(did);
     }
 
-    /// for drops a knot's listing asks for, which can be older than a move to another knot
-    async fn retire_from(&self, did: &Did, knot: &str) {
+    /// a repo named since the listing began gets asked for again, because the listing can be stale
+    async fn retire_from(&self, did: &Did, knot: &str, run: &Run) {
         let _commit = self.commit.lock().await;
+        if self.listings.named_since(did, run.started) {
+            self.wanted().insert(did.clone());
+            return;
+        }
         match self.db.drop_private_repo_from(did, knot).await {
-            Ok(true) => self.remove_files(did),
+            Ok(true) => {
+                self.listings.dropped(did);
+                self.remove_files(did);
+            }
             Ok(false) => {}
             Err(error) => warn!(repo = %did, %error, "dropping the repo's row failed"),
         }
@@ -364,8 +531,12 @@ impl Shared {
 
     async fn take_wanted(&self) {
         let wanted: Vec<Did> = self.wanted().iter().cloned().collect();
+        self.take(wanted).await;
+    }
+
+    async fn take(&self, repos: Vec<Did>) {
         let mut by_knot: HashMap<KnotHost, Vec<Did>> = HashMap::new();
-        for repo in wanted {
+        for repo in repos {
             match knot_host(&self.directory, &repo, self.policy).await {
                 Ok(host) => by_knot.entry(host).or_default().push(repo),
                 Err(error) => {
@@ -373,41 +544,63 @@ impl Shared {
                 }
             }
         }
-        for (host, repos) in by_knot {
-            let spaces = match self.knot(host.clone()).await {
-                Ok(knot) => self.list_spaces(&knot).await,
-                Err(error) => Err(error),
-            };
-            let spaces = match spaces {
-                Ok(spaces) => spaces,
-                Err(error) => {
-                    debug!(knot = %host.url(), %error, "no spaces listing, trying again next tick");
-                    continue;
-                }
-            };
-            for space in spaces.iter().filter(|space| repos.contains(&space.did)) {
-                if self.hold(&host, space, false).await {
-                    self.wanted().remove(&space.did);
-                }
+        futures::stream::iter(by_knot)
+            .for_each_concurrent(HOST_CONCURRENCY, |(host, repos)| {
+                self.take_from(host, repos)
+            })
+            .await;
+    }
+
+    async fn take_from(&self, host: KnotHost, repos: Vec<Did>) {
+        let (spaces, run) = match self.list(&host).await {
+            Ok(Some(listing)) => listing,
+            Ok(None) => return,
+            Err(error) => {
+                debug!(knot = %host.url(), %error, "no spaces listing, trying again next tick");
+                return;
             }
-            let listed: HashSet<&Did> = spaces.iter().map(|space| &space.did).collect();
-            let mut wanted = self.wanted();
-            repos
-                .iter()
-                .filter(|repo| !listed.contains(repo))
-                .for_each(|repo| {
-                    wanted.remove(repo);
-                });
+        };
+        for space in spaces.iter().filter(|space| repos.contains(&space.did)) {
+            if self.hold(&host, space, false, &run).await {
+                self.wanted().remove(&space.did);
+            }
         }
+        let listed: HashSet<&Did> = spaces.iter().map(|space| &space.did).collect();
+        let mut wanted = self.wanted();
+        repos
+            .iter()
+            .filter(|repo| !listed.contains(repo))
+            .for_each(|repo| {
+                wanted.remove(repo);
+            });
+    }
+
+    /// `None` means another listing of this knot is running, not that it has no spaces
+    async fn list(&self, host: &KnotHost) -> Result<Option<(Vec<Space>, Run)>, PrivateError> {
+        let Some(run) = self.listings.begin(host.url().as_str()) else {
+            debug!(knot = %host.url(), "already listing the knot");
+            return Ok(None);
+        };
+        let spaces = self.fetch_spaces(host).await?;
+        Ok(Some((spaces, run)))
+    }
+
+    async fn fetch_spaces(&self, host: &KnotHost) -> Result<Vec<Space>, PrivateError> {
+        let knot = self.knot(host.clone()).await?;
+        self.list_spaces(&knot).await
     }
 
     /// renewing instead of upserting keeps a repo that moved to another knot where it is
-    async fn hold(&self, host: &KnotHost, space: &Space, held_here: bool) -> bool {
+    async fn hold(&self, host: &KnotHost, space: &Space, held_here: bool, run: &Run) -> bool {
         if space.expires_at.is_some_and(|expiry| expiry <= self.now()) {
-            self.retire_from(&space.did, host.url().as_str()).await;
+            self.retire_from(&space.did, host.url().as_str(), run).await;
             return false;
         }
         let knot = host.url().as_str();
+        let _commit = self.commit.lock().await;
+        if self.listings.dropped_since(&space.did, run.started) {
+            return false;
+        }
         let held = async {
             if held_here {
                 if !self
@@ -445,11 +638,8 @@ impl Shared {
                 return;
             }
         };
-        let spaces = match self.knot(host.clone()).await {
-            Ok(knot) => self.list_spaces(&knot).await,
-            Err(error) => Err(error),
-        };
-        let spaces = match spaces {
+        let run = self.listings.begin_when_free(host.url().as_str()).await;
+        let spaces = match self.fetch_spaces(&host).await {
             Ok(spaces) => spaces,
             Err(error) => {
                 debug!(hostname, %error, "no spaces listing, skipping the host");
@@ -469,11 +659,11 @@ impl Shared {
                 continue;
             }
             listed.insert(&space.did);
-            self.hold(&host, space, held_here).await;
+            self.hold(&host, space, held_here, &run).await;
         }
         for repo in here.difference(&listed) {
             debug!(repo = %repo, "the knot stopped listing the repo, dropping it");
-            self.retire_from(repo, host.url().as_str()).await;
+            self.retire_from(repo, host.url().as_str(), &run).await;
         }
     }
 
@@ -499,45 +689,55 @@ impl Shared {
                 by_knot.entry(row.knot).or_default().push((row.did, expiry));
             }
         }
-        for (knot, repos) in by_knot {
-            let listing = match KnotHost::parse(&knot) {
-                Ok(host) => match self.knot(host).await {
-                    Ok(knot) => self.list_spaces(&knot).await,
-                    Err(error) => Err(error),
-                },
-                Err(error) => Err(PrivateError::Request {
-                    url: knot.clone(),
-                    error: error.to_string(),
-                }),
-            };
-            let listed: HashMap<Did, Option<DateTime<Utc>>> = match listing {
-                Ok(spaces) => spaces
-                    .into_iter()
-                    .map(|space| (space.did, space.expires_at))
-                    .collect(),
-                Err(error) => {
-                    debug!(knot, %error, "no spaces listing for expired leases, trying again next tick");
-                    for (repo, expiry) in repos {
-                        if expiry + UNREACHABLE_GRACE <= now {
-                            self.retire_from(&repo, &knot).await;
-                        }
+        futures::stream::iter(by_knot)
+            .for_each_concurrent(HOST_CONCURRENCY, |(knot, repos)| {
+                self.refresh_knot(knot, repos, now)
+            })
+            .await;
+    }
+
+    async fn refresh_knot(
+        &self,
+        knot: String,
+        repos: Vec<(Did, DateTime<Utc>)>,
+        now: DateTime<Utc>,
+    ) {
+        let Some(run) = self.listings.begin(&knot) else {
+            return;
+        };
+        let listing = match KnotHost::parse(&knot) {
+            Ok(host) => self.fetch_spaces(&host).await,
+            Err(error) => Err(PrivateError::Request {
+                url: knot.clone(),
+                error: error.to_string(),
+            }),
+        };
+        let spaces = match listing {
+            Ok(spaces) => spaces,
+            Err(error) => {
+                debug!(knot, %error, "no spaces listing for expired leases, trying again next tick");
+                for (repo, expiry) in repos {
+                    if expiry + UNREACHABLE_GRACE <= now {
+                        self.retire_from(&repo, &knot, &run).await;
                     }
-                    continue;
                 }
-            };
-            for (repo, _) in repos {
-                match listed.get(&repo) {
-                    Some(&expires_at) if expires_at.is_none_or(|expiry| expiry > now) => {
-                        if let Err(error) =
-                            self.db.renew_private_repo(&repo, &knot, expires_at).await
-                        {
-                            warn!(%repo, %error, "recording the renewed lease failed");
-                        }
+                return;
+            }
+        };
+        let listed: HashMap<Did, Option<DateTime<Utc>>> = spaces
+            .into_iter()
+            .map(|space| (space.did, space.expires_at))
+            .collect();
+        for (repo, _) in repos {
+            match listed.get(&repo) {
+                Some(&expires_at) if expires_at.is_none_or(|expiry| expiry > now) => {
+                    if let Err(error) = self.db.renew_private_repo(&repo, &knot, expires_at).await {
+                        warn!(%repo, %error, "recording the renewed lease failed");
                     }
-                    _ => {
-                        debug!(%repo, "lease ran out and its knot didn't renew it, dropping the repo");
-                        self.retire_from(&repo, &knot).await;
-                    }
+                }
+                _ => {
+                    debug!(%repo, "lease ran out and its knot didn't renew it, dropping the repo");
+                    self.retire_from(&repo, &knot, &run).await;
                 }
             }
         }
