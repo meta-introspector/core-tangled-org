@@ -30,7 +30,7 @@ export const sessionToken = async (
 	platform?: App.Platform
 ): Promise<string | null> => (await sessionActor(cookies, platform))?.token ?? null;
 
-const jwtPayload = (jwt: string): Record<string, unknown> | null => {
+export const jwtPayload = (jwt: string): Record<string, unknown> | null => {
 	const parts = jwt.split(".");
 	if (parts.length !== 3) return null;
 	try {
