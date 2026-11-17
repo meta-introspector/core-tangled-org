@@ -426,7 +426,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
         max_archive_bytes,
     );
     if let Some(signer) = signer {
-        state = state.with_shared_signer(signer, deliberi);
+        state = state.with_signer(signer, deliberi);
     }
     if let Some(private) = private {
         state = state.with_private(private);

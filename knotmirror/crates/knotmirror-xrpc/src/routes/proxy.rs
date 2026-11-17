@@ -681,7 +681,7 @@ mod tests {
             1 << 20,
             1 << 20,
         )
-        .with_signer(Actor::new("mirror", 1).signer, None)
+        .with_signer(Arc::new(Actor::new("mirror", 1).signer), None)
         .with_private_notices(private_notices)
         .with_proxy(
             services,

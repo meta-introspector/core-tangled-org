@@ -522,7 +522,7 @@ mod tests {
             1 << 20,
             1 << 20,
         )
-        .with_signer(Actor::new("mirror", 1).signer, None)
+        .with_signer(Arc::new(Actor::new("mirror", 1).signer), None)
         .with_proxy(
             vec![ProxiedService {
                 did: Did::new_owned(bobbin.did.as_str()).unwrap(),

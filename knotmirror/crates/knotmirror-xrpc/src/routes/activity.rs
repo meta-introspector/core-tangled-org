@@ -249,7 +249,7 @@ mod tests {
             1 << 20,
         )
         .with_signer(
-            signer,
+            Arc::new(signer),
             Some(Deliberi {
                 url: knotmirror_types::OpsEndpoint::parse(&deliberi).unwrap(),
                 did: Did::new_owned(DELIBERI).unwrap(),

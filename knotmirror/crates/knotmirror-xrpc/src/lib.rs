@@ -94,15 +94,7 @@ impl AppState {
         self
     }
 
-    pub fn with_signer(self, signer: ServiceSigner, deliberi: Option<Deliberi>) -> Self {
-        self.with_shared_signer(Arc::new(signer), deliberi)
-    }
-
-    pub fn with_shared_signer(
-        mut self,
-        signer: Arc<ServiceSigner>,
-        deliberi: Option<Deliberi>,
-    ) -> Self {
+    pub fn with_signer(mut self, signer: Arc<ServiceSigner>, deliberi: Option<Deliberi>) -> Self {
         self.committers = Arc::new(Committers::new(
             deliberi.map(|deliberi| (deliberi, signer.clone())),
         ));
