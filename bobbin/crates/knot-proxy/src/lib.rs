@@ -234,6 +234,7 @@ impl KnotProxy {
 pub struct ProxyResponse {
     status: StatusCode,
     headers: HeaderMap,
+    content_length: Option<u64>,
     body: InnerBodyStream,
     permit: BreakerPermit,
 }
@@ -257,7 +258,7 @@ impl ProxyResponse {
     }
 
     pub fn into_body_stream(self) -> BodyStream {
-        BodyStream::new(self.body, self.permit)
+        BodyStream::new(self.body, self.permit, self.content_length)
     }
 
     pub async fn discard(self) {
@@ -275,13 +276,15 @@ impl ProxyResponse {
 pub struct BodyStream {
     inner: InnerBodyStream,
     permit: Option<BreakerPermit>,
+    unread: Option<u64>,
 }
 
 impl BodyStream {
-    fn new(inner: InnerBodyStream, permit: BreakerPermit) -> Self {
+    fn new(inner: InnerBodyStream, permit: BreakerPermit, content_length: Option<u64>) -> Self {
         Self {
             inner,
             permit: Some(permit),
+            unread: content_length,
         }
     }
 
@@ -305,11 +308,23 @@ impl Stream for BodyStream {
             Poll::Ready(item) => item,
         };
         match &next {
-            Some(Ok(_)) => {}
+            Some(Ok(chunk)) => {
+                let len = u64::try_from(chunk.len()).unwrap_or(u64::MAX);
+                self.unread = self.unread.map(|unread| unread.saturating_sub(len));
+            }
             Some(Err(_)) => self.resolve(false),
             None => self.resolve(true),
         }
         Poll::Ready(next)
+    }
+}
+
+// hyper drops a body once it writes content-length bytes without polling for None
+impl Drop for BodyStream {
+    fn drop(&mut self) {
+        if self.unread == Some(0) {
+            self.resolve(true);
+        }
     }
 }
 
@@ -348,6 +363,7 @@ fn classify(
         Ok(head) => Ok(ProxyResponse {
             status: head.status,
             headers: head.headers,
+            content_length: head.content_length,
             body: head.body,
             permit,
         }),
@@ -867,6 +883,7 @@ mod tests {
     }
 
     const BLOB: &str = "sh.tangled.repo.blob";
+    const OK_BODY: &[u8] = b"hello";
 
     struct SocketReset(AtomicBool);
 
@@ -886,8 +903,8 @@ mod tests {
                 Ok(HttpResponseHead {
                     status: StatusCode::OK,
                     headers: HeaderMap::new(),
-                    content_length: None,
-                    body: Box::pin(futures::stream::empty()),
+                    content_length: Some(OK_BODY.len() as u64),
+                    body: Box::pin(futures::stream::iter([Ok(Bytes::from_static(OK_BODY))])),
                 })
             })
         }
@@ -958,6 +975,30 @@ mod tests {
             .await
             .remove(0)
             .expect("a trial that finished closes the breaker");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_body_read_to_its_content_length_settles_without_waiting_for_the_end() {
+        let (proxy, link, host) = proxy_over_resets();
+        link.set(true);
+        call_together(&proxy, &host, 1).await;
+        tokio::time::advance(KnotProxyConfig::default().burst_window).await;
+        call_together(&proxy, &host, 1).await;
+        link.set(false);
+        tokio::time::advance(config_for_test().cooldown).await;
+
+        let trial = call_together(&proxy, &host, 1).await.remove(0);
+        let mut body = trial.expect("trial after the cooldown").into_body_stream();
+        body.next().await.unwrap().unwrap();
+        drop(body);
+
+        assert!(
+            call_together(&proxy, &host, 2)
+                .await
+                .iter()
+                .all(Result::is_ok),
+            "a trial that delivered every byte it promised must close the breaker",
+        );
     }
 
     pub(crate) const OFFERS_HTTP1_ONLY: &[u8] = b"\x00\x10\x00\x0b\x00\x09\x08http/1.1";
