@@ -205,13 +205,13 @@ impl World {
         query: &str,
         viewer: Option<&ServiceSigner>,
     ) -> Response<Body> {
+        let token = viewer.map(|viewer| viewer_token(viewer, BOBBIN, method));
+        self.bearing(method, query, token.as_deref()).await
+    }
+
+    async fn bearing(&self, method: &str, query: &str, token: Option<&str>) -> Response<Body> {
         let mut request = Request::get(format!("/xrpc/{method}?{query}"));
-        if let Some(viewer) = viewer {
-            let token = viewer.token(
-                &Did::new_owned(BOBBIN).unwrap(),
-                &Nsid::new_owned(method).unwrap(),
-                now(),
-            );
+        if let Some(token) = token {
             request = request.header("authorization", format!("Bearer {token}"));
         }
         self.app
@@ -600,6 +600,34 @@ async fn the_owner_reads_their_private_records_through_the_streamed_routes() {
         let items = body.as_object().unwrap().values().find_map(Value::as_array);
         assert_eq!(items.map(Vec::len), Some(1), "{route} {body}");
     }
+}
+
+#[tokio::test]
+async fn a_token_for_another_method_is_refused_like_one_for_another_audience() {
+    let w = world().await;
+    let route = "org.tangled.repo.countIssues";
+    let query = format!("subject={PRIVATE}");
+    let answer = async |token: String| {
+        let response = w.bearing(route, &query, Some(&token)).await;
+        let status = response.status();
+        let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        (status, body["error"].clone())
+    };
+    let elsewhere = answer(viewer_token(&w.owner, MIRROR, route)).await;
+    assert_eq!(elsewhere.0, StatusCode::UNAUTHORIZED);
+    let other_method = viewer_token(&w.owner, BOBBIN, "org.tangled.repo.getRepo");
+    assert_eq!(answer(other_method).await, elsewhere);
+    let this_method = answer(viewer_token(&w.owner, BOBBIN, route)).await;
+    assert_eq!(this_method.0, StatusCode::OK);
+}
+
+fn viewer_token(viewer: &ServiceSigner, audience: &str, lxm: &str) -> String {
+    viewer.token(
+        &Did::new_owned(audience).unwrap(),
+        &Nsid::new_owned(lxm).unwrap(),
+        now(),
+    )
 }
 
 fn push(who: &ServiceSigner, lxm: &str, at: u64) -> String {

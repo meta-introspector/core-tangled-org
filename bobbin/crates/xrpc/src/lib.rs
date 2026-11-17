@@ -71,9 +71,7 @@ use bobbin_types::record::RecordBody;
 
 use futures::Stream;
 use futures::stream::{self, StreamExt, TryStreamExt};
-use jacquard_axum::service_auth::{
-    self, ExtractOptionalServiceAuth, ServiceAuthConfig, VerifiedServiceAuth,
-};
+use jacquard_axum::service_auth::{self, ServiceAuthConfig, VerifiedServiceAuth};
 use jacquard_common::service_auth::{parse_jwt, verify_signature};
 use jacquard_common::types::datetime::Datetime;
 use jacquard_common::types::did::Did;
@@ -98,6 +96,7 @@ use tower_http::trace::{DefaultMakeSpan, OnFailure, OnResponse, TraceLayer};
 use tracing::{Level, Span};
 
 mod actor;
+mod auth;
 mod authors;
 mod backpressure;
 mod change_ids;
@@ -116,6 +115,7 @@ mod repo;
 mod search;
 mod view;
 
+use auth::OptionalAuth;
 pub use backpressure::{
     AwaitLimiter, AwaitPermit, HeavyLimiter, HeavyPermit, MaxAwaiting, MaxInFlight,
     PerRequestAnonBytes, PressureVerdict, ReservedFloor,
@@ -925,7 +925,7 @@ where
             &format!("/xrpc/{nsid_lit}"),
             get(
                 move |State(state): State<AppState>,
-                      ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
+                      OptionalAuth(auth): OptionalAuth,
                       headers: HeaderMap,
                       socket: SocketPeer,
                       Query(params): Query<ProxyParams>| {
@@ -1692,7 +1692,7 @@ where
 
 async fn get_repo(
     State(state): State<AppState>,
-    ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
+    OptionalAuth(auth): OptionalAuth,
     XrpcQuery(q): XrpcQuery<GetRepoQuery>,
 ) -> Result<Json<Deduped<RepoOutput>>, XrpcError> {
     let verified = auth_did(&auth);
@@ -1701,7 +1701,7 @@ async fn get_repo(
 
 async fn get_repo_by_repo_did(
     State(state): State<AppState>,
-    ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
+    OptionalAuth(auth): OptionalAuth,
     XrpcQuery(q): XrpcQuery<GetRepoByRepoDidQuery>,
 ) -> Result<Json<Deduped<RepoOutput>>, XrpcError> {
     let verified = auth_did(&auth);
@@ -1710,7 +1710,7 @@ async fn get_repo_by_repo_did(
 
 async fn get_repo_by_name(
     State(state): State<AppState>,
-    ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
+    OptionalAuth(auth): OptionalAuth,
     XrpcQuery(q): XrpcQuery<GetRepoByNameQuery>,
 ) -> Result<Json<Deduped<RepoOutput>>, XrpcError> {
     let verified = auth_did(&auth);
@@ -1801,7 +1801,7 @@ async fn get_profile(
 
 async fn get_ticket(
     State(state): State<AppState>,
-    ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
+    OptionalAuth(auth): OptionalAuth,
     XrpcQuery(q): XrpcQuery<GetTicketQuery>,
 ) -> Result<Json<Deduped<TicketGetRecordOutput<DefaultStr>>>, XrpcError> {
     let verified = auth_did(&auth);
@@ -1816,7 +1816,7 @@ async fn get_ticket(
 
 async fn get_string(
     State(state): State<AppState>,
-    ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
+    OptionalAuth(auth): OptionalAuth,
     XrpcQuery(q): XrpcQuery<GetStringQuery>,
 ) -> Result<Json<Deduped<SnippetStringGetRecordOutput<DefaultStr>>>, XrpcError> {
     let verified = auth_did(&auth);
@@ -1845,7 +1845,7 @@ async fn get_public_key(
 
 async fn get_repos(
     State(state): State<AppState>,
-    ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
+    OptionalAuth(auth): OptionalAuth,
     RawQuery(query): RawQuery,
 ) -> Result<Response, XrpcError> {
     let verified = auth_did(&auth);
@@ -1855,7 +1855,7 @@ async fn get_repos(
 
 async fn get_repos_by_repo_dids(
     State(state): State<AppState>,
-    ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
+    OptionalAuth(auth): OptionalAuth,
     RawQuery(query): RawQuery,
 ) -> Result<Response, XrpcError> {
     let verified = auth_did(&auth);
@@ -1889,7 +1889,7 @@ async fn get_profiles(
 
 async fn get_tickets(
     State(state): State<AppState>,
-    ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
+    OptionalAuth(auth): OptionalAuth,
     RawQuery(query): RawQuery,
 ) -> Result<Response, XrpcError> {
     let verified = auth_did(&auth);
@@ -2595,7 +2595,7 @@ async fn get_follow(
 
 async fn list_issues(
     State(state): State<AppState>,
-    ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
+    OptionalAuth(auth): OptionalAuth,
     XrpcQuery(q): XrpcQuery<TypedListQuery<IssueFilter>>,
 ) -> Result<Response, XrpcError> {
     let verified = auth_did(&auth);
@@ -2616,7 +2616,7 @@ async fn list_issues(
 
 async fn count_issues(
     State(state): State<AppState>,
-    ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
+    OptionalAuth(auth): OptionalAuth,
     XrpcQuery(q): XrpcQuery<TypedCountQuery<IssueFilter>>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     let verified = auth_did(&auth);
@@ -2630,7 +2630,7 @@ async fn count_issues(
 
 async fn list_pulls(
     State(state): State<AppState>,
-    ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
+    OptionalAuth(auth): OptionalAuth,
     XrpcQuery(q): XrpcQuery<TypedListQuery<PullFilter>>,
 ) -> Result<Response, XrpcError> {
     let verified = auth_did(&auth);
@@ -2651,7 +2651,7 @@ async fn list_pulls(
 
 async fn count_pulls(
     State(state): State<AppState>,
-    ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
+    OptionalAuth(auth): OptionalAuth,
     XrpcQuery(q): XrpcQuery<TypedCountQuery<PullFilter>>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     let verified = auth_did(&auth);
@@ -2859,7 +2859,7 @@ async fn list_patches(
 
 async fn list_collaborators(
     State(state): State<AppState>,
-    ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
+    OptionalAuth(auth): OptionalAuth,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
 ) -> Result<Response, XrpcError> {
     let verified = auth_did(&auth);
@@ -2879,7 +2879,7 @@ async fn list_collaborators(
 
 async fn count_collaborators(
     State(state): State<AppState>,
-    ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
+    OptionalAuth(auth): OptionalAuth,
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     let verified = auth_did(&auth);
@@ -2955,7 +2955,7 @@ async fn count_repos(
 // kind instead of a collection
 async fn count_forks(
     State(state): State<AppState>,
-    ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
+    OptionalAuth(auth): OptionalAuth,
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     let state = state.seen_by(q.subject.did(), auth_did(&auth).as_ref());
@@ -2969,7 +2969,7 @@ async fn count_forks(
 
 async fn list_forks(
     State(state): State<AppState>,
-    ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
+    OptionalAuth(auth): OptionalAuth,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
 ) -> Result<Response, XrpcError> {
     let state = state.seen_by(q.subject.did(), auth_did(&auth).as_ref());
@@ -3665,7 +3665,7 @@ mod legacy_title_tests {
 
 async fn list_network_vouches(
     State(state): State<AppState>,
-    ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
+    OptionalAuth(auth): OptionalAuth,
     RawQuery(query): RawQuery,
 ) -> Result<Response, XrpcError> {
     let q = parse_network_vouch_query(query.as_deref())?;
@@ -4028,7 +4028,7 @@ struct ListRecipientsResponse {
 
 async fn list_recipients(
     State(state): State<AppState>,
-    ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
+    OptionalAuth(auth): OptionalAuth,
     XrpcQuery(q): XrpcQuery<ListRecipientsQuery>,
 ) -> Result<Json<ListRecipientsResponse>, XrpcError> {
     use std::collections::BTreeSet;

@@ -1,3 +1,4 @@
+use crate::auth::OptionalAuth;
 use crate::{
     AppState, XrpcError, authors, fetch,
     view::{self, build_profile_basic, build_repo_view_basic},
@@ -20,14 +21,13 @@ use bobbin_types::{
         },
     },
 };
-use jacquard_axum::service_auth::ExtractOptionalServiceAuth;
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
 use jacquard_common::types::did::Did;
 use jacquard_common::types::value::to_data;
 
 pub(crate) async fn get_repo_by_name(
     State(state): State<AppState>,
-    ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
+    OptionalAuth(auth): OptionalAuth,
     ExtractXrpc(params): ExtractXrpc<get_repo_by_name::GetRepoByNameRequest>,
 ) -> Result<XrpcResponse<get_repo_by_name::GetRepoByNameRequest>, XrpcError> {
     let verified = crate::auth_did(&auth);
@@ -82,7 +82,7 @@ fn repo_languages(state: &AppState, repo_did: &Did) -> Option<Vec<Language>> {
 
 pub(crate) async fn get_ticket_view(
     State(state): State<AppState>,
-    ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
+    OptionalAuth(auth): OptionalAuth,
     ExtractXrpc(params): ExtractXrpc<get_ticket_view::GetTicketViewRequest>,
 ) -> Result<XrpcResponse<get_ticket_view::GetTicketViewRequest>, XrpcError> {
     let verified = crate::auth_did(&auth);

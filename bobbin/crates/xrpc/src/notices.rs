@@ -2,12 +2,13 @@ use axum::Json;
 use axum::extract::State;
 use axum::routing::post;
 use bobbin_space_sync::SpaceNotice;
-use jacquard_axum::service_auth::{ExtractServiceAuth, VerifiedServiceAuth};
+use jacquard_axum::service_auth::VerifiedServiceAuth;
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
+use crate::auth::Auth;
 use crate::{AppState, Routes, XrpcError};
 
 type Kind = fn(Vec<Did<DefaultStr>>) -> SpaceNotice;
@@ -33,9 +34,9 @@ pub(crate) fn routes() -> Routes {
                 &format!("/xrpc/{method}"),
                 post(
                     move |State(state): State<AppState>,
-                          ExtractServiceAuth(auth): ExtractServiceAuth,
+                          Auth(auth): Auth,
                           Json(body): Json<Value>| {
-                        notice(state, method, kind, auth, body)
+                        notice(state, kind, auth, body)
                     },
                 ),
             )
@@ -45,7 +46,6 @@ pub(crate) fn routes() -> Routes {
 // only the spaces a notice names are used, the records always come from the knot
 async fn notice(
     state: AppState,
-    method: &str,
     kind: Kind,
     auth: VerifiedServiceAuth<'static>,
     body: Value,
@@ -59,11 +59,6 @@ async fn notice(
         return Err(XrpcError::AuthRequired(format!(
             "notices come from the mirror, not {}",
             auth.did()
-        )));
-    }
-    if auth.lxm().is_none_or(|lxm| lxm.as_str() != method) {
-        return Err(XrpcError::AuthRequired(format!(
-            "the token isn't for {method}"
         )));
     }
     let spaces = match (&body["space"], &body["spaces"]) {
