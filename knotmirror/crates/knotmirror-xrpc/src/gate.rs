@@ -694,6 +694,12 @@ mod tests {
             claims
         }
 
+        fn link_claims(&self, from: &Actor, lxm: &str) -> Value {
+            let mut claims = self.claims_on(from, lxm, PRIVATE);
+            claims["ref"] = json!(self.head);
+            claims
+        }
+
         fn token(&self, from: &Actor, lxm: &str, repo: &str) -> String {
             from.sign(&self.claims_on(from, lxm, repo))
         }
@@ -758,12 +764,7 @@ mod tests {
                 assert_eq!(answer, missing, "{nsid} for {who}");
             }
 
-            let link = {
-                let mut claims = w.bobbin.claims(&w.mirror.did, nsid);
-                claims["repo"] = json!(PRIVATE);
-                claims["ref"] = json!(w.head);
-                w.bobbin.sign(&claims)
-            };
+            let link = w.bobbin.sign(&w.link_claims(&w.bobbin, nsid));
             let mut linked = params.clone();
             linked.push(("token", link));
             if nsid != ARCHIVE {
@@ -868,9 +869,7 @@ mod tests {
     }
 
     fn archive_link(w: &World, edit: impl FnOnce(&mut Value)) -> String {
-        let mut claims = w.bobbin.claims(&w.mirror.did, ARCHIVE);
-        claims["repo"] = json!(PRIVATE);
-        claims["ref"] = json!(w.head);
+        let mut claims = w.link_claims(&w.bobbin, ARCHIVE);
         edit(&mut claims);
         w.bobbin.sign(&claims)
     }
@@ -912,18 +911,8 @@ mod tests {
         let expired = archive_link(&w, |c| c["exp"] = json!(now() - 10));
         let other_method = archive_link(&w, |c| c["lxm"] = json!("org.tangled.temp.git.getBlob"));
         let wrong_audience = archive_link(&w, |c| c["aud"] = json!(w.stranger.did));
-        let not_listed = {
-            let mut claims = w.stranger.claims(&w.mirror.did, ARCHIVE);
-            claims["repo"] = json!(PRIVATE);
-            claims["ref"] = json!(w.head);
-            w.stranger.sign(&claims)
-        };
-        let resigned = {
-            let mut claims = w.bobbin.claims(&w.mirror.did, ARCHIVE);
-            claims["repo"] = json!(PRIVATE);
-            claims["ref"] = json!(w.head);
-            sign_with(9, &claims)
-        };
+        let not_listed = w.stranger.sign(&w.link_claims(&w.stranger, ARCHIVE));
+        let resigned = sign_with(9, &w.link_claims(&w.bobbin, ARCHIVE));
         let swapped_signature = {
             let good = archive_link(&w, |_| {});
             let other = archive_link(&w, |c| c["ref"] = json!(w.base));
