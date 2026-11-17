@@ -86,7 +86,15 @@ const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 		if (network.webRefuses) return new Response(null, { status: 403 });
 		return Response.json(viewerFor(token));
 	}
-	if (path === "/_internal/viewer") return (network.ended.push("web"), Response.json({}));
+	// kit takes a DELETE without a json body for a cross-site form
+	if (path === "/_internal/viewer") {
+		if (request.headers.get("content-type") !== "application/json")
+			return new Response("Cross-site DELETE form submissions are forbidden", {
+				status: 403
+			});
+		network.ended.push("web");
+		return Response.json({});
+	}
 	if (path === "/xrpc/org.tangled.temp.viewer.createSession") {
 		await network.gate;
 		const did = request.headers.get("authorization")!.replace("Bearer ", "");

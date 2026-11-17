@@ -100,7 +100,10 @@ export const forgetRefusals = (): void => {
 export const endViewer = async (bobbinUrl: string): Promise<void> => {
 	localStorage.removeItem(BOBBIN_VIEWER_KEY);
 	await Promise.allSettled([
-		fetch("/_internal/viewer", { method: "DELETE" }),
+		fetch("/_internal/viewer", {
+			method: "DELETE",
+			headers: { "content-type": "application/json" }
+		}),
 		ok(credentialedBobbin(bobbinUrl).xrpc.call(deleteSessionSchema, {}))
 	]);
 };
