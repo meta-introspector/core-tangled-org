@@ -275,7 +275,7 @@ async fn accepts(
             .is_ok()
 }
 
-// a link has to name its repo and ref. a header token can skip them but can't name other ones
+// a token in the url has to name the ref. a header token can leave it out
 fn names(token: &str, linked: bool, repo: &Did, rev: Option<&str>) -> bool {
     let payload: Option<Value> = token
         .split('.')
@@ -286,11 +286,11 @@ fn names(token: &str, linked: bool, repo: &Did, rev: Option<&str>) -> bool {
         return false;
     };
     let claim = |name: &str| payload.get(name).map(|value| value.as_str());
-    let agrees = |claimed: Option<Option<&str>>, wanted: Option<&str>| match claimed {
-        Some(claimed) => claimed.is_some() && claimed == wanted,
+    let ref_agrees = match claim("ref") {
+        Some(claimed) => claimed.is_some() && claimed == rev,
         None => !linked,
     };
-    agrees(claim("repo"), Some(repo.as_str())) && agrees(claim("ref"), rev)
+    claim("repo") == Some(Some(repo.as_str())) && ref_agrees
 }
 
 #[cfg(test)]
@@ -688,8 +688,14 @@ mod tests {
             }
         }
 
-        fn token(&self, from: &Actor, lxm: &str) -> String {
-            from.sign(&from.claims(&self.mirror.did, lxm))
+        fn claims_on(&self, from: &Actor, lxm: &str, repo: &str) -> Value {
+            let mut claims = from.claims(&self.mirror.did, lxm);
+            claims["repo"] = json!(repo);
+            claims
+        }
+
+        fn token(&self, from: &Actor, lxm: &str, repo: &str) -> String {
+            from.sign(&self.claims_on(from, lxm, repo))
         }
 
         async fn missing(&self, route: &Route) -> Answer {
@@ -710,27 +716,43 @@ mod tests {
                 "org.tangled.temp.git.listBranches" => "org.tangled.temp.git.getTree",
                 _ => "org.tangled.temp.git.listBranches",
             };
-            let wrong_audience = w.bobbin.sign(&w.bobbin.claims(&w.stranger.did, nsid));
-            let expired = {
-                let mut claims = w.bobbin.claims(&w.mirror.did, nsid);
-                claims["exp"] = json!(now() - 10);
+            let on_private = |edit: &dyn Fn(&mut Value)| {
+                let mut claims = w.claims_on(&w.bobbin, nsid, PRIVATE);
+                edit(&mut claims);
                 w.bobbin.sign(&claims)
             };
-            let no_method = {
-                let mut claims = w.bobbin.claims(&w.mirror.did, nsid);
-                claims.as_object_mut().unwrap().remove("lxm");
-                w.bobbin.sign(&claims)
-            };
-            let forged = sign_with(9, &w.bobbin.claims(&w.mirror.did, nsid));
+            let wrong_audience = on_private(&|c| c["aud"] = json!(w.stranger.did));
+            let expired = on_private(&|c| c["exp"] = json!(now() - 10));
+            let no_method = on_private(&|c| {
+                c.as_object_mut().unwrap().remove("lxm");
+            });
+            let no_repo = on_private(&|c| {
+                c.as_object_mut().unwrap().remove("repo");
+            });
+            let other_repo = on_private(&|c| c["repo"] = json!(OTHER_PRIVATE));
+            let public_repo = on_private(&|c| c["repo"] = json!(PUBLIC));
+            let repo_not_a_string = on_private(&|c| c["repo"] = json!([PRIVATE]));
+            let forged = sign_with(9, &w.claims_on(&w.bobbin, nsid, PRIVATE));
             for (who, token) in [
                 ("no token", None),
-                ("a stranger", Some(w.token(&w.stranger, nsid))),
-                ("the mirror itself", Some(w.token(&w.mirror, nsid))),
-                ("another method", Some(w.token(&w.bobbin, other_method))),
+                ("a stranger", Some(w.token(&w.stranger, nsid, PRIVATE))),
+                ("the mirror itself", Some(w.token(&w.mirror, nsid, PRIVATE))),
+                (
+                    "another method",
+                    Some(w.token(&w.bobbin, other_method, PRIVATE)),
+                ),
                 ("another audience", Some(wrong_audience)),
                 ("expired", Some(expired)),
                 ("no method", Some(no_method)),
                 ("someone else's key", Some(forged)),
+                ("no repo", Some(no_repo)),
+                ("another private repo", Some(other_repo)),
+                ("a public repo", Some(public_repo)),
+                ("a repo that isn't a string", Some(repo_not_a_string)),
+                (
+                    "nothing bound",
+                    Some(w.bobbin.sign(&w.bobbin.claims(&w.mirror.did, nsid))),
+                ),
             ] {
                 let answer = w.ask(nsid, &params, token.as_deref()).await;
                 assert_eq!(answer, missing, "{nsid} for {who}");
@@ -749,7 +771,7 @@ mod tests {
                 assert_eq!(answer, missing, "{nsid} through a token in the url");
             }
 
-            let token = w.token(&w.bobbin, nsid);
+            let token = w.token(&w.bobbin, nsid, PRIVATE);
             let answer = w.ask(nsid, &params, Some(&token)).await;
             assert!(answer.no_store(), "{nsid}: {:?}", answer.headers);
             assert_ne!(answer, missing, "{nsid} should be open to the service");
@@ -757,6 +779,12 @@ mod tests {
                 !String::from_utf8_lossy(&answer.body).contains("repository not found"),
                 "{nsid}"
             );
+
+            let elsewhere = route.on(&[OTHER_PRIVATE]);
+            if elsewhere != params {
+                let answer = w.ask(nsid, &elsewhere, Some(&token)).await;
+                assert_eq!(answer, missing, "{nsid} with a token for another repo");
+            }
         }
     }
 
@@ -768,7 +796,7 @@ mod tests {
             "sh.tangled.repo.listCobVersions",
         ];
         for route in w.routes().iter().filter(|r| !cob.contains(&r.nsid)) {
-            let token = w.token(&w.bobbin, route.nsid);
+            let token = w.token(&w.bobbin, route.nsid, PRIVATE);
             let answer = w.ask(route.nsid, &route.on(&[PRIVATE]), Some(&token)).await;
             assert_eq!(
                 answer.status,
@@ -785,7 +813,7 @@ mod tests {
         let w = world(false).await;
         for route in w.routes() {
             let missing = w.missing(&route).await;
-            let token = w.token(&w.bobbin, route.nsid);
+            let token = w.token(&w.bobbin, route.nsid, PRIVATE);
             let answer = w.ask(route.nsid, &route.on(&[PRIVATE]), Some(&token)).await;
             assert_eq!(answer, missing, "{}", route.nsid);
         }
@@ -803,7 +831,7 @@ mod tests {
             "sh.tangled.git.temp2.mergeCheck",
         ];
         for route in w.routes().iter().filter(|r| compares.contains(&r.nsid)) {
-            let token = w.token(&w.bobbin, route.nsid);
+            let token = w.token(&w.bobbin, route.nsid, PRIVATE);
             for (pair, gone) in [
                 ([PUBLIC, PRIVATE], [PUBLIC, MISSING]),
                 ([PRIVATE, PUBLIC], [MISSING, PUBLIC]),
@@ -828,7 +856,7 @@ mod tests {
                 ("path", "file.txt".to_owned()),
             ],
         };
-        let token = w.token(&w.bobbin, route.nsid);
+        let token = w.token(&w.bobbin, route.nsid, PUBLIC);
         for token in [None, Some(token.as_str()), Some("not a token")] {
             let answer = w.ask(route.nsid, &route.on(&[PUBLIC]), token).await;
             assert_eq!(answer.status, StatusCode::OK);
@@ -924,7 +952,11 @@ mod tests {
             ("a link with another link's payload", swapped_payload),
             (
                 "a service token with nothing bound",
-                w.token(&w.bobbin, ARCHIVE),
+                w.bobbin.sign(&w.bobbin.claims(&w.mirror.did, ARCHIVE)),
+            ),
+            (
+                "a service token for the repo but no ref",
+                w.token(&w.bobbin, ARCHIVE, PRIVATE),
             ),
             ("garbage", "a.b.c".to_owned()),
         ] {
@@ -941,7 +973,7 @@ mod tests {
     #[tokio::test]
     async fn a_private_answer_that_fails_is_no_store_too() {
         let w = world(true).await;
-        let token = w.token(&w.bobbin, "org.tangled.temp.git.getEntry");
+        let token = w.token(&w.bobbin, "org.tangled.temp.git.getEntry", PRIVATE);
         let params = [
             ("repo", PRIVATE.to_owned()),
             ("ref", w.head.clone()),
@@ -962,7 +994,7 @@ mod tests {
             nsid,
             params: vec![("repo", PRIVATE.to_owned())],
         };
-        let token = w.token(&w.bobbin, nsid);
+        let token = w.token(&w.bobbin, nsid, PRIVATE);
         let answer = w.ask(nsid, &route.on(&[PRIVATE]), Some(&token)).await;
         assert_eq!(answer, w.missing(&route).await);
     }
@@ -1024,7 +1056,7 @@ mod tests {
         let listed = "org.tangled.temp.git.listBranches";
         let w = world_listing(true, &[listed]).await;
         for route in w.routes() {
-            let token = w.token(&w.bobbin, route.nsid);
+            let token = w.token(&w.bobbin, route.nsid, PRIVATE);
             let answer = w.ask(route.nsid, &route.on(&[PRIVATE]), Some(&token)).await;
             match route.nsid == listed {
                 true => assert_eq!(answer.status, StatusCode::OK, "{}", route.nsid),
