@@ -3,7 +3,7 @@ use std::path::Path;
 use bobbin_types::edges::Record;
 use jacquard_common::DefaultStr;
 use jacquard_common::types::string::AtUri;
-use leak_testkit::{Caller, Lexicons, Pool, Request, Service};
+use leak_testkit::{Caller, Lexicons, Method, Pool, Request, Service};
 use serde_json::json;
 use tokio::net::TcpListener;
 
@@ -248,6 +248,7 @@ async fn leaky() -> Leaky {
             crab,
             forged: signer(OWNER, 9, None),
             bobbin: signer(BOBBIN, 5, None),
+            not_bobbin: signer(BOBBIN, 7, None),
         }),
         _km: km,
         _plc: plc,
@@ -281,6 +282,8 @@ struct Keys {
     /// the owner's did with a key that isn't theirs
     forged: ServiceSigner,
     bobbin: ServiceSigner,
+    /// bobbin's did under a key that isn't bobbin's
+    not_bobbin: ServiceSigner,
 }
 
 fn bobbins(keys: &Keys, lxm: &str) -> String {
@@ -359,6 +362,121 @@ fn callers(keys: &Arc<Keys>) -> Vec<Caller> {
     callers
 }
 
+fn viewer(who: &ServiceSigner, did: &str, at: u64) -> String {
+    who.viewer_token(&Did::new_owned(did).unwrap(), at, WEEK)
+}
+
+/// the owner's viewer token with `bound` over its claims
+fn bent(keys: &Keys, bound: &[(&str, Value)]) -> String {
+    let mut claims = vec![
+        ("lxm", Value::Null),
+        ("jti", Value::Null),
+        ("sub", json!(OWNER)),
+        ("scope", json!("org.tangled.viewer")),
+        ("exp", json!(now() + WEEK)),
+    ];
+    claims.extend(bound.iter().cloned());
+    let bobbin = Did::new_owned(BOBBIN).unwrap();
+    keys.bobbin
+        .bound_token(&bobbin, &nsid(CREATE_VIEWER_TOKEN), now(), &claims)
+}
+
+fn cookie(request: &mut Request, token: &str, origin: Option<&str>) {
+    request.header("cookie", &format!("tangled.api.viewer={token}"));
+    if let Some(origin) = origin {
+        request.header("origin", origin);
+    }
+}
+
+/// callers that name a viewer without a pds token. none of them may count as the owner
+fn viewers(keys: &Arc<Keys>) -> Vec<Caller> {
+    type Dress = fn(&Keys, &mut Request, &str);
+    let dressed: [(&str, Dress); 16] = [
+        ("a stranger's viewer token", |k, request, _| {
+            request.header(VIEWER_HEADER, &viewer(&k.bobbin, STRANGER, now()))
+        }),
+        (
+            "the owner's viewer token under another key",
+            |k, request, _| request.header(VIEWER_HEADER, &viewer(&k.not_bobbin, OWNER, now())),
+        ),
+        ("the owner's viewer token, expired", |k, request, _| {
+            request.header(VIEWER_HEADER, &viewer(&k.bobbin, OWNER, now() - WEEK - 10))
+        }),
+        (
+            "the owner's viewer token for another audience",
+            |k, request, _| request.header(VIEWER_HEADER, &bent(k, &[("aud", json!(MIRROR))])),
+        ),
+        (
+            "the owner's viewer token without its scope",
+            |k, request, _| request.header(VIEWER_HEADER, &bent(k, &[("scope", Value::Null)])),
+        ),
+        ("the owner's viewer token on a write", |k, request, _| {
+            if request.method == Method::Post {
+                request.header(VIEWER_HEADER, &viewer(&k.bobbin, OWNER, now()))
+            }
+        }),
+        ("the owner's viewer token as the bearer", |k, request, _| {
+            request.bearer(&viewer(&k.bobbin, OWNER, now()))
+        }),
+        (
+            "the owner's viewer token next to a stranger's",
+            |k, request, lxm| {
+                request.header(VIEWER_HEADER, &viewer(&k.bobbin, OWNER, now()));
+                request.bearer(&credential(&k.stranger, lxm, &[]));
+            },
+        ),
+        ("the owner's cookie with no origin", |k, request, _| {
+            cookie(request, &viewer(&k.bobbin, OWNER, now()), None)
+        }),
+        ("the owner's cookie from another origin", |k, request, _| {
+            cookie(
+                request,
+                &viewer(&k.bobbin, OWNER, now()),
+                Some("https://elsewhere.example"),
+            )
+        }),
+        ("the owner's cookie on a write", |k, request, _| {
+            if request.method == Method::Post {
+                cookie(request, &viewer(&k.bobbin, OWNER, now()), Some(WEB))
+            }
+        }),
+        ("a stranger's cookie", |k, request, _| {
+            cookie(request, &viewer(&k.bobbin, STRANGER, now()), Some(WEB))
+        }),
+        ("the owner's cookie under another key", |k, request, _| {
+            cookie(request, &viewer(&k.not_bobbin, OWNER, now()), Some(WEB))
+        }),
+        ("the owner's cookie, expired", |k, request, _| {
+            cookie(
+                request,
+                &viewer(&k.bobbin, OWNER, now() - WEEK - 10),
+                Some(WEB),
+            )
+        }),
+        (
+            "the owner's cookie next to a broken viewer token",
+            |k, request, _| {
+                cookie(request, &viewer(&k.bobbin, OWNER, now()), Some(WEB));
+                request.header(VIEWER_HEADER, "a.b.c");
+            },
+        ),
+        (
+            "the owner's cookie next to a stranger's token",
+            |k, request, lxm| {
+                cookie(request, &viewer(&k.bobbin, OWNER, now()), Some(WEB));
+                request.bearer(&credential(&k.stranger, lxm, &[]));
+            },
+        ),
+    ];
+    dressed
+        .into_iter()
+        .map(|(name, dress)| {
+            let keys = keys.clone();
+            Caller::new(name, move |request, for_| dress(&keys, request, for_.nsid))
+        })
+        .collect()
+}
+
 fn owner(keys: &Arc<Keys>) -> Caller {
     let keys = keys.clone();
     Caller::new("the owner", move |request: &mut Request, for_| {
@@ -407,7 +525,7 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
     };
     let uri = json!({ "type": "string", "format": "at-uri" });
     let mut service = Service::new(&w.base, lexicons, pool, owner(&w.keys), w.served.clone());
-    for caller in callers(&w.keys) {
+    for caller in callers(&w.keys).into_iter().chain(viewers(&w.keys)) {
         service = service.caller(caller);
     }
     for canary in ["Shell-Cove", "shell-cove", "tide pools", HELPER]
