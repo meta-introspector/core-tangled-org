@@ -436,11 +436,6 @@ impl AppState {
         self
     }
 
-    /// none until `with_mirror_notices` is called
-    fn mirror_did(&self) -> Option<&Did> {
-        self.mirror_notices.as_ref().map(|notices| &notices.mirror)
-    }
-
     /// for internal xrpc dispatch [`enrich`]
     pub fn self_router(&self) -> Router {
         self.enrich_router
@@ -4222,13 +4217,13 @@ fn mirror_token(
     nsid: &Nsid<DefaultStr>,
     bound: &[(&str, &str)],
 ) -> Result<String, XrpcError> {
-    let (Some(signer), Some(mirror)) = (state.signer.as_deref(), state.mirror_did()) else {
+    let (Some(signer), Some(notices)) = (state.signer.as_deref(), &state.mirror_notices) else {
         return Err(XrpcError::UpstreamUnavailable(
             "mirror.did and private_sync.private_key are unset".into(),
         ));
     };
     let now = state.clock.now_unix_micros().raw() / 1_000_000;
-    Ok(signer.bound_token(mirror, nsid, now, bound))
+    Ok(signer.bound_token(&notices.mirror, nsid, now, bound))
 }
 
 async fn forward_to_mirror(
