@@ -122,10 +122,14 @@ export const withCredentials =
 	(input, init) =>
 		base(input, { ...init, credentials: "include" });
 
+// for a call to bobbin that doesn't go through createBobbinClient
+export const viewerCredentials = (url: string): RequestCredentials | undefined =>
+	URL.parse(url)?.origin === credentialedOrigin ? "include" : undefined;
+
 const withViewerCookie =
-	(base: Fetch, origin: string): Fetch =>
+	(base: Fetch, serviceUrl: string): Fetch =>
 	(input, init) =>
-		credentialedOrigin === origin ? withCredentials(base)(input, init) : base(input, init);
+		viewerCredentials(serviceUrl) ? withCredentials(base)(input, init) : base(input, init);
 
 export const createBobbinClient = ({
 	serviceUrl,
@@ -136,10 +140,7 @@ export const createBobbinClient = ({
 	normalizeHandles = true
 }: CreateBobbinOptions): BobbinContext => {
 	const origin = serviceUrl.replace(/\/+$/, "");
-	const rawFetch = withViewerCookie(
-		fetch ?? globalThis.fetch,
-		URL.parse(origin)?.origin ?? origin
-	);
+	const rawFetch = withViewerCookie(fetch ?? globalThis.fetch, origin);
 	const authenticated = agent
 		? withServiceAuth(rawFetch, agent, origin, fixedService, pocketServiceDid)
 		: rawFetch;

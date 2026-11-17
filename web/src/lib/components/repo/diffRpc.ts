@@ -1,4 +1,5 @@
 import type { FileContents, FileDiffMetadata } from "@pierre/diffs";
+import { viewerCredentials } from "#lib/api/client.ts";
 import DiffWorker from "#lib/components/repo/diffWorker.ts?worker";
 import type { DiffWorkerRequest, DiffWorkerResponse } from "#lib/components/repo/diffWorker.ts";
 
@@ -107,9 +108,10 @@ export const streamPatchInWorker = async (
 	signal?: AbortSignal
 ): Promise<void> => {
 	// Fetch on main thread to reuse <link rel="preload"> cache (worker has separate cache).
+	const credentials = viewerCredentials(url);
 	let body: ReadableStream<Uint8Array> | undefined;
 	try {
-		const response = await fetch(url, { signal });
+		const response = await fetch(url, { signal, credentials });
 		if (!response.ok) throw new Error(`patch ${response.status}`);
 		body = response.body ?? undefined;
 	} catch (cause) {
@@ -133,7 +135,7 @@ export const streamPatchInWorker = async (
 		});
 		const request: DiffWorkerRequest = body
 			? { id, kind: "stream", body }
-			: { id, kind: "stream", url };
+			: { id, kind: "stream", url, credentials };
 		worker.postMessage(request, body ? [body] : []);
 
 		// leaving the page stops the parse too: without this the worker keeps
