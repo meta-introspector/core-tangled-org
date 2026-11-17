@@ -122,6 +122,11 @@ func run(args []string) error {
 					Usage:   "accept repo DIDs whose knot service endpoint is plaintext http.",
 					Sources: cli.EnvVars("TANGLED_ZOEKT_ALLOW_HTTP"),
 				},
+				&cli.BoolFlag{
+					Name:    "allow-private-networks",
+					Usage:   "reach PDSes on private or loopback addresses.",
+					Sources: cli.EnvVars("TANGLED_ZOEKT_ALLOW_PRIVATE_NETWORKS"),
+				},
 				&cli.StringFlag{
 					Name:    "jetstream-endpoint",
 					Usage:   "jetstream to subscribe for org.tangled.git.refs records",
@@ -168,7 +173,8 @@ type Config struct {
 	AppviewUrl string
 	Listen     string
 
-	KnotScheme repoident.SchemePolicy
+	KnotScheme           repoident.SchemePolicy
+	AllowPrivateNetworks bool
 
 	JetstreamEndpoint   string
 	JetstreamCursorFile string
@@ -204,6 +210,8 @@ func runIndexServer(ctx context.Context, cmd *cli.Command) error {
 		AppviewUrl:       cmd.String("appview-url"),
 		Listen:           cmd.String("listen"),
 		KnotScheme:       repoident.SchemeFor(cmd.Bool("allow-http")),
+
+		AllowPrivateNetworks: cmd.Bool("allow-private-networks"),
 
 		JetstreamEndpoint:   cmd.String("jetstream-endpoint"),
 		JetstreamCursorFile: cmd.String("jetstream-cursor-file"),
