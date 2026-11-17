@@ -10,21 +10,19 @@ use gix::refs::FullName;
 use jacquard_common::types::did::Did;
 use knotmirror_db::{Db, DbError, PrivateRepoRow};
 use knotmirror_git::layout::PrivateLayout;
-use knotmirror_types::{
-    KnotHost, KnotPolicy, KnotRepoUrl as _, PrivateNotice, ServiceSigner, backoff_us, now_us,
-};
+use knotmirror_types::{KnotHost, KnotPolicy, KnotRepoUrl as _, PrivateNotice, ServiceSigner};
 use serde::de::DeserializeOwned;
 use thiserror::Error;
-use tokio::sync::{Notify, Semaphore, mpsc};
-use tokio::task::JoinSet;
+use tokio::sync::{Notify, OwnedSemaphorePermit, mpsc};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use tracing::{debug, info, warn};
 use url::Url;
 
 use crate::admission::BackfillAdmission;
+use crate::runner::{Outcome, Queue, Runner};
 use crate::task::{BackfillError, fetch_into, knot_host};
-use crate::{BATCH_SIZE, DEFER_HOLD_US, Directory, SyncConfig};
+use crate::{Directory, SyncConfig};
 
 const DESCRIBE_KNOT: &str = "org.tangled.knot.describeKnot";
 const LIST_SPACES: &str = "org.tangled.space.listSpaces";
@@ -222,25 +220,16 @@ struct Shared {
     /// repos a notice named that we couldn't take yet, asked for again every tick
     wanted: Mutex<HashSet<Did>>,
     listings: Arc<Listings>,
-    in_flight: scc::HashSet<Did>,
-    admission: BackfillAdmission,
-    semaphore: Arc<Semaphore>,
-    drained: Notify,
+    jobs_done: Notify,
 }
 
 pub struct PrivateWorker {
     shared: Arc<Shared>,
+    runner: Runner<Shared>,
     inbox: mpsc::Receiver<PrivateNotice>,
     poll_interval: Duration,
-    tasks: JoinSet<()>,
     jobs: TaskTracker,
     next_tick: tokio::time::Instant,
-}
-
-enum Synced {
-    Landed,
-    Deferred,
-    Dropped,
 }
 
 impl PrivateWorker {
@@ -260,17 +249,20 @@ impl PrivateWorker {
             commit: tokio::sync::Mutex::new(()),
             wanted: Mutex::new(HashSet::new()),
             listings: Arc::default(),
-            in_flight: scc::HashSet::new(),
-            admission: BackfillAdmission::new(config.concurrency, config.per_knot_concurrency),
-            semaphore: Arc::new(Semaphore::new(config.concurrency)),
-            drained: Notify::new(),
+            jobs_done: Notify::new(),
         };
+        let shared = Arc::new(shared);
         Self {
             next_tick: shared.clock.now_instant() + TICK,
-            shared: Arc::new(shared),
+            runner: Runner::new(
+                shared.clone(),
+                shared.clock.clone(),
+                config.concurrency,
+                config.per_knot_concurrency,
+            ),
+            shared,
             inbox: rt.notices,
             poll_interval: config.poll_interval,
-            tasks: JoinSet::new(),
             jobs: TaskTracker::new(),
         }
     }
@@ -303,7 +295,8 @@ impl PrivateWorker {
                 }
                 None => return Ok(false),
             },
-            () = self.shared.drained.notified() => {}
+            () = self.runner.drained().notified() => {}
+            () = self.shared.jobs_done.notified() => {}
             () = self.shared.clock.sleep_until(self.next_tick) => {
                 self.shared.retire_published().await;
                 self.spawn_job(|shared| async move { shared.refresh_expired().await });
@@ -340,29 +333,8 @@ impl PrivateWorker {
         self.shared.tick().await;
     }
 
-    pub async fn spawn_due(&mut self) -> Result<(), crate::SyncError> {
-        while self.tasks.try_join_next().is_some() {}
-        let due = self
-            .shared
-            .db
-            .pending_private_repos(now_us(&*self.shared.clock), BATCH_SIZE)
-            .await?;
-        for row in due {
-            if self.shared.in_flight.contains_sync(&row.did) {
-                continue;
-            }
-            let Ok(permit) = self.shared.semaphore.clone().try_acquire_owned() else {
-                break;
-            };
-            if self.shared.in_flight.insert_sync(row.did.clone()).is_err() {
-                break;
-            }
-            let shared = self.shared.clone();
-            self.tasks.spawn(async move {
-                let _permit = permit;
-                shared.sync(row).await;
-            });
-        }
+    pub async fn spawn_due(&self) -> Result<(), crate::SyncError> {
+        self.runner.spawn_due().await?;
         Ok(())
     }
 
@@ -375,12 +347,12 @@ impl PrivateWorker {
         let job = job(shared.clone());
         self.jobs.spawn(async move {
             job.await;
-            shared.drained.notify_one();
+            shared.jobs_done.notify_one();
         });
     }
 
-    pub async fn idle(&mut self) {
-        while self.tasks.join_next().await.is_some() {}
+    pub async fn idle(&self) {
+        self.runner.idle().await;
     }
 
     pub async fn settled(&self) {
@@ -743,50 +715,19 @@ impl Shared {
         }
     }
 
-    async fn sync(self: Arc<Self>, row: PrivateRepoRow) {
-        let outcome = self.sync_repo(&row).await;
-        let outcome = match outcome {
-            Ok(Synced::Landed) => "landed",
-            Ok(Synced::Deferred) => {
-                self.record(
-                    self.db
-                        .defer_private_repo(&row, now_us(&*self.clock) + DEFER_HOLD_US)
-                        .await,
-                );
-                "deferred"
-            }
-            Ok(Synced::Dropped) => "dropped",
-            Err(error) => {
-                info!(repo = %row.did, %error, "private sync failed");
-                let retry_after = now_us(&*self.clock) + backoff_us(row.retry_count);
-                self.record(
-                    self.db
-                        .mark_private_failed(&row, &error.to_string(), retry_after)
-                        .await,
-                );
-                "failed"
-            }
-        };
-        debug!(repo = %row.did, outcome, "private sync finished");
-        let _ = self.in_flight.remove_sync(&row.did);
-        self.drained.notify_one();
-    }
-
-    fn record(&self, written: Result<(), DbError>) {
-        if let Err(error) = written {
-            warn!(%error, "recording the sync outcome failed");
-        }
-    }
-
-    async fn sync_repo(&self, row: &PrivateRepoRow) -> Result<Synced, PrivateError> {
+    async fn sync_repo(
+        &self,
+        row: &PrivateRepoRow,
+        admission: &BackfillAdmission,
+    ) -> Result<Outcome<()>, PrivateError> {
         let host = knot_host(&self.directory, &row.did, self.policy).await?;
         if host.url().as_str() != row.knot {
             debug!(repo = %row.did, "repo moved to another knot, dropping it");
             self.retire(&row.did).await;
-            return Ok(Synced::Dropped);
+            return Ok(Outcome::Dropped);
         }
-        let Some(_knot_permit) = self.admission.try_acquire(host.url()).await else {
-            return Ok(Synced::Deferred);
+        let Some(_knot_permit) = admission.try_acquire(host.url()).await else {
+            return Ok(Outcome::Deferred);
         };
 
         let default_branch = self.default_branch(&host, &row.did).await?;
@@ -817,14 +758,14 @@ impl Shared {
         if !self.db.has_private_repo(&row.did).await? {
             // a fetch into a live repo can put files back after a drop, failed or not
             self.layout.remove(&row.did)?;
-            return Ok(Synced::Dropped);
+            return Ok(Outcome::Dropped);
         }
         fetched?;
         if let Some(staging) = staging {
             std::fs::rename(staging.path(), &live)?;
         }
         self.db.mark_private_synced(row, &default_branch).await?;
-        Ok(Synced::Landed)
+        Ok(Outcome::Landed(()))
     }
 
     async fn default_branch(&self, host: &KnotHost, did: &Did) -> Result<String, PrivateError> {
@@ -1000,6 +941,67 @@ impl Shared {
             url: url.to_owned(),
             error: e.to_string(),
         })
+    }
+}
+
+impl Queue for Shared {
+    type Row = PrivateRepoRow;
+    type Landed = ();
+    type Error = PrivateError;
+
+    fn did(row: &PrivateRepoRow) -> &Did {
+        &row.did
+    }
+
+    fn retry_count(row: &PrivateRepoRow) -> i32 {
+        row.retry_count
+    }
+
+    async fn due(&self, now_us: i64, limit: i64) -> Result<Vec<PrivateRepoRow>, DbError> {
+        self.db.pending_private_repos(now_us, limit).await
+    }
+
+    async fn sync(
+        &self,
+        row: &PrivateRepoRow,
+        admission: &BackfillAdmission,
+        _permit: OwnedSemaphorePermit,
+    ) -> Result<Outcome<()>, PrivateError> {
+        self.sync_repo(row, admission).await
+    }
+
+    /// the row is marked in `sync_repo`, because the rename and the mark share the commit lock
+    async fn landed(&self, _row: &PrivateRepoRow, _landed: &()) -> Result<(), DbError> {
+        Ok(())
+    }
+
+    async fn deferred(&self, row: &PrivateRepoRow, retry_after_us: i64) -> Result<(), DbError> {
+        self.db.defer_private_repo(row, retry_after_us).await
+    }
+
+    async fn failed(
+        &self,
+        row: &PrivateRepoRow,
+        error: &str,
+        retry_after_us: i64,
+    ) -> Result<(), DbError> {
+        self.db
+            .mark_private_failed(row, error, retry_after_us)
+            .await
+    }
+
+    fn finished(
+        &self,
+        row: &PrivateRepoRow,
+        result: Result<&Outcome<()>, &PrivateError>,
+        _elapsed: Duration,
+    ) {
+        match result {
+            Ok(Outcome::Landed(())) => debug!(repo = %row.did, "private sync landed"),
+            Ok(Outcome::Deferred) => debug!(repo = %row.did, "private sync deferred"),
+            Ok(Outcome::Dropped) => debug!(repo = %row.did, "private sync dropped"),
+            Err(error) => info!(repo = %row.did, %error, "private sync failed"),
+        }
     }
 }
 

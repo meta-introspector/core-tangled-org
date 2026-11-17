@@ -701,7 +701,7 @@ async fn a_lease_notice_fetches_the_repo_with_a_token_into_the_private_root() {
 
 #[tokio::test]
 async fn a_repo_only_shows_up_once_it_is_fully_synced() {
-    let Some(mut world) = world().await else {
+    let Some(world) = world().await else {
         return;
     };
     world.leased("reef");
@@ -820,7 +820,7 @@ async fn a_lapse_notice_removes_the_repo_and_its_row() {
 
 #[tokio::test]
 async fn a_lapse_during_the_first_sync_leaves_nothing_behind() {
-    let Some(mut world) = world().await else {
+    let Some(world) = world().await else {
         return;
     };
     world.leased("reef");
