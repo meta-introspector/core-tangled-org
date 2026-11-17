@@ -3,7 +3,7 @@
 use std::convert::Infallible;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use axum::extract::{FromRequestParts, MatchedPath, Query, Request};
 use axum::http::HeaderValue;
@@ -136,14 +136,35 @@ impl Source<'_> {
     }
 }
 
+const UNTOUCHED: u8 = 0;
+const TOUCHED: u8 = 1;
+const SEALED: u8 = 2;
+
+/// sealed once the layer has read it. a reader kept past its answer can't open a private repo
 #[derive(Clone, Default)]
-struct Touched(Arc<AtomicBool>);
+struct Touched(Arc<AtomicU8>);
+
+impl Touched {
+    fn touch(&self) -> bool {
+        matches!(
+            self.0
+                .compare_exchange(UNTOUCHED, TOUCHED, Ordering::AcqRel, Ordering::Acquire),
+            Ok(_) | Err(TOUCHED)
+        )
+    }
+
+    fn seal(&self) -> bool {
+        self.0
+            .compare_exchange(UNTOUCHED, SEALED, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+    }
+}
 
 pub(crate) async fn no_store_private(mut request: Request, next: Next) -> Response {
     let touched = Touched::default();
     request.extensions_mut().insert(touched.clone());
     let mut response = next.run(request).await;
-    if touched.0.load(Ordering::Relaxed) {
+    if touched.seal() {
         response
             .headers_mut()
             .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -215,11 +236,8 @@ impl Reader {
             return Source::Public(&state.layout);
         };
         match self.admitted(state, repo, rev).await {
-            Some(touched) => {
-                touched.0.store(true, Ordering::Relaxed);
-                Source::Private(private)
-            }
-            None => Source::Public(&state.layout),
+            Some(touched) if touched.touch() => Source::Private(private),
+            _ => Source::Public(&state.layout),
         }
     }
 
@@ -421,6 +439,7 @@ mod tests {
 
     struct World {
         url: String,
+        state: AppState,
         mirror: Actor,
         bobbin: Actor,
         stranger: Actor,
@@ -538,7 +557,8 @@ mod tests {
             false => state,
         };
         World {
-            url: serve(crate::router(state)).await,
+            url: serve(crate::router(state.clone())).await,
+            state,
             mirror,
             bobbin,
             stranger,
@@ -1067,6 +1087,54 @@ mod tests {
         let link = archive_link(&w, |_| {});
         let answer = through_link(&w, PRIVATE, &w.head, &link).await;
         assert_eq!(answer.status, StatusCode::OK, "{answer:?}");
+    }
+
+    // a reader kept past the handler, like one moved into a lazily polled body
+    async fn kept_reader(w: &World, touch: bool) -> (bool, Reader) {
+        const LIST_BRANCHES: &str = "org.tangled.temp.git.listBranches";
+        let (kept, mut readers) = tokio::sync::mpsc::unbounded_channel();
+        let handler = move |State(state): State<AppState>, reader: Reader| async move {
+            if touch {
+                let private = Did::new_owned(PRIVATE).unwrap();
+                reader.source(&state, &[&private]).await;
+            }
+            kept.send(reader).unwrap();
+        };
+        let router = Router::new()
+            .route(&format!("/xrpc/{LIST_BRANCHES}"), get(handler))
+            .layer(axum::middleware::from_fn(no_store_private))
+            .with_state(w.state.clone());
+        let url = serve(router).await;
+        let response = reqwest::Client::new()
+            .get(format!("{url}/xrpc/{LIST_BRANCHES}"))
+            .bearer_auth(w.token(&w.bobbin, LIST_BRANCHES, PRIVATE))
+            .send()
+            .await
+            .unwrap();
+        let no_store = response
+            .headers()
+            .get("cache-control")
+            .is_some_and(|value| value == "no-store");
+        (no_store, readers.recv().await.unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_reader_kept_past_its_answer_only_opens_what_the_answer_covered() {
+        let w = world(true).await;
+        let private = Did::new_owned(PRIVATE).unwrap();
+
+        let (no_store, late) = kept_reader(&w, false).await;
+        assert!(!no_store);
+        let source = late.source(&w.state, &[&private]).await;
+        assert!(
+            matches!(source, Source::Public(_)),
+            "a late reader was admitted"
+        );
+
+        let (no_store, admitted) = kept_reader(&w, true).await;
+        assert!(no_store);
+        let source = admitted.source(&w.state, &[&private]).await;
+        assert!(matches!(source, Source::Private(_)));
     }
 
     #[tokio::test]
