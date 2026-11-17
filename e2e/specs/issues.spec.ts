@@ -191,7 +191,8 @@ flow("the comment count on the issue list follows comments and their erase")
 	.ticket(ticketId, { title: countMe })
 
 	.open(page.issues)
-	.sees(testid("commentCount", { count: 0 }))
+	.sees(link(countMe))
+	.sees(not(testid("commentCount")))
 
 	.open(page.issue(ticketId))
 	.fill(within(testid("commentEditor", { mode: "new" }), testid("body")), note)
@@ -206,7 +207,8 @@ flow("the comment count on the issue list follows comments and their erase")
 	.use(deletesComment)
 	.sees(not(within(testid("commentBody"), text(note))))
 	.open(page.issues)
-	.sees(testid("commentCount", { count: 0 }));
+	.sees(link(countMe))
+	.sees(not(testid("commentCount")));
 
 const title = "the build is broken";
 const body = "it says no";

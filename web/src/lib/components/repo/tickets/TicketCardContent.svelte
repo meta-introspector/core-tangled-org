@@ -32,25 +32,29 @@
 	</a>
 </div>
 
-<TicketInfoBar
-	{isPull}
-	state={ticket.state}
-	authorHandle={ticket.authorHandle}
-	authorDid={ticket.authorDid}
-	createdAt={ticket.createdAt}
-	labels={ticket.labels}
-	compact
->
-	{#snippet extraInfo()}
+<div class="flex items-end gap-sm">
+	<div class="@container min-w-0 flex-1">
+		<TicketInfoBar
+			{isPull}
+			state={ticket.state}
+			authorHandle={ticket.authorHandle}
+			authorDid={ticket.authorDid}
+			createdAt={ticket.createdAt}
+			labels={ticket.labels}
+			compact
+		/>
+	</div>
+
+	{#if ticket.commentCount > 0}
 		<span
 			data-testid="commentCount"
 			data-count={ticket.commentCount}
-			class="flex shrink-0 items-center gap-2xs whitespace-nowrap text-foreground-muted"
+			class="flex h-6 shrink-0 items-center gap-2xs whitespace-nowrap text-foreground-muted"
 		>
-			<MessageSquare class="size-3.5 sm:hidden" aria-hidden="true" />
-			{formatCount(ticket.commentCount)}<span class="max-sm:sr-only"
+			{formatCount(ticket.commentCount)}<span class="sr-only"
 				>{` ${plural(ticket.commentCount, "comment", "comments")}`}</span
 			>
+			<MessageSquare class="size-3.5" aria-hidden="true" />
 		</span>
-	{/snippet}
-</TicketInfoBar>
+	{/if}
+</div>
