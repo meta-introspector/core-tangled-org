@@ -61,6 +61,8 @@ impl Default for KnotProxyConfig {
 pub struct KnotHttpConfig {
     pub connect_timeout: Duration,
     pub read_timeout: Duration,
+    /// keeps each connection to one request because http/2 fails every stream on a reset
+    pub http1_only: bool,
 }
 
 impl Default for KnotHttpConfig {
@@ -68,6 +70,7 @@ impl Default for KnotHttpConfig {
         Self {
             connect_timeout: Duration::from_secs(5),
             read_timeout: Duration::from_secs(60),
+            http1_only: false,
         }
     }
 }
@@ -118,7 +121,7 @@ impl KnotProxy {
         hasher: RuntimeHasher,
     ) -> Result<Self, reqwest::Error> {
         let resolver = Arc::new(dns::PrivateAddressFilter::new(config.allow_private_hosts));
-        let client = Client::builder()
+        let mut builder = Client::builder()
             .user_agent(USER_AGENT)
             .connect_timeout(http.connect_timeout)
             .read_timeout(http.read_timeout)
@@ -126,8 +129,11 @@ impl KnotProxy {
             .no_gzip()
             .no_brotli()
             .no_deflate()
-            .dns_resolver(resolver)
-            .build()?;
+            .dns_resolver(resolver);
+        if http.http1_only {
+            builder = builder.http1_only();
+        }
+        let client = builder.build()?;
         Ok(Self::with_transport(
             ReqwestHttp::shared(client),
             config,
@@ -379,8 +385,10 @@ mod tests {
     use bobbin_runtime::{HttpResponseFuture, SimClock, UnixMicros};
     use bobbin_testkit::nsid;
     use futures::stream::TryStreamExt;
+    use std::future::Future;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use tokio::io::AsyncWriteExt;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
     use wiremock::matchers::{method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -398,6 +406,7 @@ mod tests {
         KnotHttpConfig {
             connect_timeout: Duration::from_millis(500),
             read_timeout: Duration::from_secs(2),
+            http1_only: false,
         }
     }
 
@@ -949,5 +958,48 @@ mod tests {
             .await
             .remove(0)
             .expect("a trial that finished closes the breaker");
+    }
+
+    pub(crate) const OFFERS_HTTP1_ONLY: &[u8] = b"\x00\x10\x00\x0b\x00\x09\x08http/1.1";
+    pub(crate) const OFFERS_H2: &[u8] = b"\x00\x10\x00\x0e\x00\x0c\x02h2\x08http/1.1";
+
+    /// reads the opening tls client hello from a socket before closing it
+    pub(crate) async fn client_hello<F: Future>(listener: TcpListener, dial: F) -> Vec<u8> {
+        let accept = async {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0; 4096];
+            let read = socket.read(&mut buf).await.unwrap();
+            buf.truncate(read);
+            buf
+        };
+        tokio::join!(accept, dial).0
+    }
+
+    #[tokio::test]
+    async fn http1_only_keeps_h2_out_of_the_handshake() {
+        for (http1_only, offered) in [(true, OFFERS_HTTP1_ONLY), (false, OFFERS_H2)] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let host =
+                KnotHost::parse(&format!("https://{}", listener.local_addr().unwrap())).unwrap();
+            let proxy = KnotProxy::new(
+                config_for_test(),
+                KnotHttpConfig {
+                    http1_only,
+                    ..http_config_for_test()
+                },
+                Arc::new(SystemClock::new()),
+                RuntimeHasher::default(),
+            )
+            .unwrap();
+            let hello = client_hello(
+                listener,
+                proxy.forward(&host, &nsid(BLOB), &[], HeaderMap::new()),
+            )
+            .await;
+            assert!(
+                hello.windows(offered.len()).any(|w| w == offered),
+                "http1_only={http1_only} must offer {offered:?}",
+            );
+        }
     }
 }

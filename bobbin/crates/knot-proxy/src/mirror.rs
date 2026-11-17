@@ -16,6 +16,7 @@ use crate::{KnotHttpConfig, KnotProxy, KnotProxyConfig, KnotProxyError, ProxyRes
 const MIRROR_HTTP: KnotHttpConfig = KnotHttpConfig {
     connect_timeout: Duration::from_secs(3),
     read_timeout: Duration::from_secs(5),
+    http1_only: true,
 };
 
 // knotmirror lets getDiff and getInterdiff run for 10s and getBlame for 5s before it answers 504.
@@ -23,6 +24,7 @@ const MIRROR_HTTP: KnotHttpConfig = KnotHttpConfig {
 const COMPUTE_HTTP: KnotHttpConfig = KnotHttpConfig {
     connect_timeout: Duration::from_secs(3),
     read_timeout: Duration::from_secs(15),
+    http1_only: true,
 };
 
 const COMPUTE_NSIDS: [&str; 3] = [
@@ -186,8 +188,10 @@ fn beyond_origin(url: &Url) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::{OFFERS_HTTP1_ONLY, client_hello};
     use bobbin_runtime::SystemClock;
     use bobbin_testkit::nsid;
+    use tokio::net::TcpListener;
     use wiremock::matchers::path;
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -198,6 +202,7 @@ mod tests {
         let http = |ms| KnotHttpConfig {
             connect_timeout: Duration::from_millis(500),
             read_timeout: Duration::from_millis(ms),
+            http1_only: true,
         };
         MirrorProxy::with_timeouts(
             &Url::parse(&server.uri()).unwrap(),
@@ -348,5 +353,20 @@ mod tests {
             get(&mirror, TREE).await,
             Err(KnotProxyError::CircuitOpen),
         ));
+    }
+
+    #[tokio::test]
+    async fn a_mirror_speaks_http1_so_one_reset_takes_one_call() {
+        for endpoint in [TREE, DIFF] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let mirror = mirror_at(&format!("https://{}", listener.local_addr().unwrap())).unwrap();
+            let hello = client_hello(listener, get(&mirror, endpoint)).await;
+            assert!(
+                hello
+                    .windows(OFFERS_HTTP1_ONLY.len())
+                    .any(|w| w == OFFERS_HTTP1_ONLY),
+                "{endpoint} must go out over a client that only offers http/1.1",
+            );
+        }
     }
 }
