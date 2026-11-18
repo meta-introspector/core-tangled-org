@@ -1,81 +1,163 @@
 package xrpc
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/bluesky-social/indigo/atproto/auth"
 	"github.com/bluesky-social/indigo/atproto/syntax"
+	"github.com/go-chi/chi/v5"
 	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/xrpc/serviceauth"
 )
 
-type repoRoute struct {
-	name    string
-	handler func(*Xrpc) http.HandlerFunc
-	method  string
-	target  func(repo syntax.DID) string
-	body    func(repo syntax.DID) map[string]any
+type privacyKind int
+
+const (
+	noRepo privacyKind = iota
+	privateRead
+	repoPrincipal
+	decidedElsewhere
+)
+
+type privacyClass struct {
+	kind   privacyKind
+	fields map[string]any
+	query  string
+	body   func(repo syntax.DID) map[string]any
+	reason string
 }
 
-func repoRoutes() []repoRoute {
-	post := func(nsid string, fields map[string]any) (func(syntax.DID) string, func(syntax.DID) map[string]any) {
-		return func(syntax.DID) string { return "/" + nsid },
-			func(repo syntax.DID) map[string]any {
-				body := map[string]any{"repo": repo.String()}
-				for k, v := range fields {
-					body[k] = v
-				}
-				return body
-			}
-	}
-	get := func(nsid, query string) func(syntax.DID) string {
-		return func(repo syntax.DID) string { return "/" + nsid + "?repo=" + repo.String() + query }
-	}
-	var routes []repoRoute
-	add := func(name, method string, handler func(*Xrpc) http.HandlerFunc, target func(syntax.DID) string, body func(syntax.DID) map[string]any) {
-		routes = append(routes, repoRoute{name, handler, method, target, body})
-	}
+func privacyClasses() map[string]privacyClass {
 	pipeline := map[string]any{"pipeline": "3lzzzzzzzzzzz"}
 	webhook := map[string]any{"webhook": "1"}
-	for _, r := range []struct {
-		nsid    string
-		handler func(*Xrpc) http.HandlerFunc
-		fields  map[string]any
-	}{
-		{org_tangled.CiApprovePipelineNSID, func(x *Xrpc) http.HandlerFunc { return x.handleOrgTangledCiApprovePipeline }, pipeline},
-		{org_tangled.CiCancelPipelineNSID, func(x *Xrpc) http.HandlerFunc { return x.handleOrgTangledCiCancelPipeline }, pipeline},
-		{org_tangled.CiRetryPipelineNSID, func(x *Xrpc) http.HandlerFunc { return x.handleOrgTangledCiRetryPipeline }, pipeline},
-		{org_tangled.SecretAddSecretNSID, func(x *Xrpc) http.HandlerFunc { return x.handleOrgTangledSecretAddSecret }, map[string]any{"key": "KEY", "value": "v"}},
-		{org_tangled.SecretRemoveSecretNSID, func(x *Xrpc) http.HandlerFunc { return x.handleOrgTangledSecretRemoveSecret }, map[string]any{"key": "KEY"}},
-		{org_tangled.WebhookCreateWebhookNSID, func(x *Xrpc) http.HandlerFunc { return x.WebhookCreate }, map[string]any{"url": "https://example.com/hook", "events": []string{"push"}}},
-		{org_tangled.WebhookUpdateWebhookNSID, func(x *Xrpc) http.HandlerFunc { return x.WebhookUpdate }, webhook},
-		{org_tangled.WebhookDeleteWebhookNSID, func(x *Xrpc) http.HandlerFunc { return x.WebhookDelete }, webhook},
-		{org_tangled.WebhookRetryWebhookDeliveryNSID, func(x *Xrpc) http.HandlerFunc { return x.WebhookRetryDelivery }, map[string]any{"webhook": "1", "delivery": "1"}},
-	} {
-		target, body := post(r.nsid, r.fields)
-		add(r.nsid, http.MethodPost, r.handler, target, body)
-	}
+	admin := privacyClass{kind: noRepo, reason: "spindle admins only, and it takes no repo"}
 	manual := func(repo syntax.DID) map[string]any {
 		var body map[string]any
 		json.Unmarshal(triggerInput(repo), &body)
 		return body
 	}
-	add("notifyEvent manual", http.MethodPost, func(x *Xrpc) http.HandlerFunc { return x.handleOrgTangledEventNotifyEvent }, func(syntax.DID) string { return "/" + org_tangled.EventNotifyEventNSID }, manual)
-	add(org_tangled.SecretListSecretsNSID, http.MethodGet, func(x *Xrpc) http.HandlerFunc { return x.handleOrgTangledSecretListSecrets }, get(org_tangled.SecretListSecretsNSID, ""), nil)
-	add(org_tangled.WebhookListWebhooksNSID, http.MethodGet, func(x *Xrpc) http.HandlerFunc { return x.WebhookList }, get(org_tangled.WebhookListWebhooksNSID, ""), nil)
-	add(org_tangled.WebhookListWebhookDeliveriesNSID, http.MethodGet, func(x *Xrpc) http.HandlerFunc { return x.WebhookGetDeliveriesForWebhooks }, get(org_tangled.WebhookListWebhookDeliveriesNSID, "&webhooks=1"), nil)
+	return map[string]privacyClass{
+		org_tangled.SpindleDescribeSpindleNSID: {kind: noRepo, reason: "describes the spindle"},
+
+		org_tangled.CiGetWorkflowDefinitionNSID:   {kind: privateRead},
+		org_tangled.CiListWorkflowDefinitionsNSID: {kind: privateRead},
+		org_tangled.CiSubscribePipelineLogsNSID:   {kind: privateRead},
+		org_tangled.CiQueryPipelinesNSID:          {kind: privateRead},
+		org_tangled.CiGetPipelineNSID:             {kind: privateRead},
+
+		org_tangled.EventNotifyEventNSID:             {kind: repoPrincipal, body: manual},
+		org_tangled.CiApprovePipelineNSID:            {kind: repoPrincipal, fields: pipeline},
+		org_tangled.CiCancelPipelineNSID:             {kind: repoPrincipal, fields: pipeline},
+		org_tangled.CiRetryPipelineNSID:              {kind: repoPrincipal, fields: pipeline},
+		org_tangled.SecretAddSecretNSID:              {kind: repoPrincipal, fields: map[string]any{"key": "KEY", "value": "v"}},
+		org_tangled.SecretRemoveSecretNSID:           {kind: repoPrincipal, fields: map[string]any{"key": "KEY"}},
+		org_tangled.SecretListSecretsNSID:            {kind: repoPrincipal},
+		org_tangled.WebhookCreateWebhookNSID:         {kind: repoPrincipal, fields: map[string]any{"url": "https://example.com/hook", "events": []string{"push"}}},
+		org_tangled.WebhookUpdateWebhookNSID:         {kind: repoPrincipal, fields: webhook},
+		org_tangled.WebhookDeleteWebhookNSID:         {kind: repoPrincipal, fields: webhook},
+		org_tangled.WebhookRetryWebhookDeliveryNSID:  {kind: repoPrincipal, fields: map[string]any{"webhook": "1", "delivery": "1"}},
+		org_tangled.WebhookListWebhooksNSID:          {kind: repoPrincipal},
+		org_tangled.WebhookListWebhookDeliveriesNSID: {kind: repoPrincipal, query: "&webhooks=1"},
+
+		org_tangled.CiDeclareRepoNSID: {kind: decidedElsewhere, reason: "only the owner the private manifest names can declare, anyone else gets knotclient.ErrNotFound (spindle/declare_repo_test.go)"},
+
+		org_tangled.TempSpindleQuotaSetNSID:           admin,
+		org_tangled.TempSpindleQuotaUnsetNSID:         admin,
+		org_tangled.TempSpindleQuotaGetNSID:           admin,
+		org_tangled.TempSpindleQuotaListNSID:          admin,
+		org_tangled.TempSpindleQuotaUsageNSID:         admin,
+		org_tangled.TempSpindleQuotaReleaseNarsNSID:   admin,
+		org_tangled.TempSpindleModerationBanNSID:      admin,
+		org_tangled.TempSpindleModerationUnbanNSID:    admin,
+		org_tangled.TempSpindleModerationGetBanNSID:   admin,
+		org_tangled.TempSpindleModerationListBansNSID: admin,
+		org_tangled.TempSpindleAllowListAddNSID:       admin,
+		org_tangled.TempSpindleAllowListRemoveNSID:    admin,
+		org_tangled.TempSpindleAllowListListNSID:      admin,
+		org_tangled.TempServerCreateInviteCodeNSID:    admin,
+		org_tangled.TempServerRedeemInviteCodeNSID:    {kind: noRepo, reason: "takes an invite code"},
+	}
+}
+
+type walkedRoute struct{ method, nsid string }
+
+func walkRoutes(t *testing.T, router http.Handler) []walkedRoute {
+	t.Helper()
+	var routes []walkedRoute
+	walk := func(method, path string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		routes = append(routes, walkedRoute{method, strings.TrimPrefix(path, "/")})
+		return nil
+	}
+	if err := chi.Walk(router.(chi.Routes), walk); err != nil {
+		t.Fatal(err)
+	}
 	return routes
 }
 
-func (f *repoPrincipalFixture) answer(route repoRoute, actor, repo syntax.DID) string {
-	var body []byte
-	if route.body != nil {
-		body, _ = json.Marshal(route.body(repo))
+func TestEveryRouteHasAPrivacyClass(t *testing.T) {
+	f := newRepoPrincipalFixture(t)
+	_, dir := newKeyDirectory(t)
+	f.x.ServiceAuth = serviceauth.NewServiceAuth(slog.Default(), dir, bannedTestAudience)
+	classes := privacyClasses()
+	walked := map[string]bool{}
+	for _, route := range walkRoutes(t, f.x.Router()) {
+		walked[route.nsid] = true
+		if _, ok := classes[route.nsid]; !ok {
+			t.Errorf("%s %s has no privacy class", route.method, route.nsid)
+		}
 	}
-	w := f.call(route.handler(f.x), route.method, route.target(repo), actor, body)
+	for nsid := range classes {
+		if !walked[nsid] {
+			t.Errorf("%s has a privacy class but isn't on the router", nsid)
+		}
+	}
+}
+
+func (f *repoPrincipalFixture) strangerAnswer(t *testing.T, router http.Handler, sign func(string) string, route walkedRoute, class privacyClass, repo syntax.DID) string {
+	t.Helper()
+	target := "/" + route.nsid
+	var body []byte
+	switch {
+	case route.method == http.MethodGet:
+		target += "?repo=" + repo.String() + class.query
+	case class.body != nil:
+		body, _ = json.Marshal(class.body(repo))
+	default:
+		fields := map[string]any{"repo": repo.String()}
+		maps.Copy(fields, class.fields)
+		body, _ = json.Marshal(fields)
+	}
+	req := httptest.NewRequest(route.method, target, bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+sign(route.nsid))
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
 	return fmt.Sprintf("%d %v %s", w.Code, w.Header(), w.Body.String())
+}
+
+func strangerRouter(t *testing.T, f *repoPrincipalFixture) (http.Handler, func(nsid string) string) {
+	t.Helper()
+	const stranger = syntax.DID("did:plc:stranger")
+	priv, dir := newKeyDirectory(t, stranger)
+	f.x.ServiceAuth = serviceauth.NewServiceAuth(slog.Default(), dir, bannedTestAudience)
+	sign := func(nsid string) string {
+		t.Helper()
+		lxm := syntax.NSID(nsid)
+		token, err := auth.SignServiceAuth(stranger, bannedTestAudience, time.Minute, &lxm, priv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	return f.x.Router(), sign
 }
 
 func TestAStrangerOnAPrivateRepoGetsWhatAMissingRepoGets(t *testing.T) {
@@ -83,24 +165,32 @@ func TestAStrangerOnAPrivateRepoGetsWhatAMissingRepoGets(t *testing.T) {
 	if err := f.d.SetRepoPrivate(f.repoDid, true); err != nil {
 		t.Fatal(err)
 	}
-	const stranger, ghost = syntax.DID("did:plc:stranger"), syntax.DID("did:plc:zzzzzzzzzzzzzzzzzzzzzzzz")
-	routes := repoRoutes()
-	if len(routes) != 13 {
-		t.Fatalf("%d routes, want 13", len(routes))
-	}
-	for _, route := range routes {
-		want := f.answer(route, stranger, ghost)
-		if got := f.answer(route, stranger, f.repoDid); got != want {
-			t.Errorf("%s: a stranger on a private repo got %s, a missing repo gets %s", route.name, got, want)
+	const ghost = syntax.DID("did:plc:zzzzzzzzzzzzzzzzzzzzzzzz")
+	router, sign := strangerRouter(t, f)
+	classes := privacyClasses()
+	for _, route := range walkRoutes(t, router) {
+		class := classes[route.nsid]
+		if class.kind != repoPrincipal {
+			continue
+		}
+		want := f.strangerAnswer(t, router, sign, route, class, ghost)
+		if got := f.strangerAnswer(t, router, sign, route, class, f.repoDid); got != want {
+			t.Errorf("%s: a stranger on a private repo got %s, a missing repo gets %s", route.nsid, got, want)
 		}
 	}
 }
 
 func TestAStrangerOnAPublicRepoIsStillRefused(t *testing.T) {
 	f := newRepoPrincipalFixture(t)
-	for _, route := range repoRoutes() {
-		if got := f.answer(route, "did:plc:stranger", f.repoDid); got[:3] != "403" {
-			t.Errorf("%s: a stranger on a public repo got %s, want a 403", route.name, got)
+	router, sign := strangerRouter(t, f)
+	classes := privacyClasses()
+	for _, route := range walkRoutes(t, router) {
+		class := classes[route.nsid]
+		if class.kind != repoPrincipal {
+			continue
+		}
+		if got := f.strangerAnswer(t, router, sign, route, class, f.repoDid); got[:3] != "403" {
+			t.Errorf("%s: a stranger on a public repo got %s, want a 403", route.nsid, got)
 		}
 	}
 }

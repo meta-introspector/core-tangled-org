@@ -133,13 +133,16 @@ func TestARefusedPrivateReadLooksLikeARepoSpindleNeverHeardOf(t *testing.T) {
 		body, _ := io.ReadAll(resp.Body)
 		return fmt.Sprintf("%d %s", resp.StatusCode, body)
 	}
-	for _, nsid := range []string{
-		org_tangled.CiGetPipelineNSID,
-		org_tangled.CiQueryPipelinesNSID,
-		org_tangled.CiGetWorkflowDefinitionNSID,
-		org_tangled.CiListWorkflowDefinitionsNSID,
-		org_tangled.CiSubscribePipelineLogsNSID,
-	} {
+	var reads []string
+	for nsid, class := range privacyClasses() {
+		if class.kind == privateRead {
+			reads = append(reads, nsid)
+		}
+	}
+	if len(reads) == 0 {
+		t.Fatal("no private reads in the privacy classes")
+	}
+	for _, nsid := range reads {
 		query := q + "&workflow=ci.yml"
 		want := answer(nsid, strings.Replace(query, repo.String(), ghost, 1), "")
 		for name, token := range map[string]string{
