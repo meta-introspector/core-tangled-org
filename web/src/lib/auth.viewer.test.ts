@@ -89,6 +89,10 @@ const network = {
 	bobbinRefuses: false,
 	// a 5xx, which says nothing about grants
 	down: false,
+	// every call fails before it reaches anyone
+	offline: false,
+	// bobbin's calls fail the same way, as a credentialed call against a `*` answer does
+	bobbinOffline: false,
 	// bobbin takes calls and never answers
 	hang: false,
 	hung: 0,
@@ -106,6 +110,9 @@ const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 		init
 	);
 	const path = new URL(request.url).pathname;
+	if (network.offline) throw new TypeError("Failed to fetch");
+	if (network.bobbinOffline && request.url.startsWith(bobbinUrl))
+		throw new TypeError("Failed to fetch");
 	if (path === "/_internal/viewer") {
 		// a browser marks its own same-origin calls
 		request.headers.set("sec-fetch-site", "same-origin");
@@ -169,6 +176,8 @@ beforeEach(() => {
 		webRefuses: false,
 		bobbinRefuses: false,
 		down: false,
+		offline: false,
+		bobbinOffline: false,
 		hang: false,
 		hung: 0,
 		skew: 0,
@@ -211,7 +220,10 @@ afterEach(async () => {
 	vi.useRealTimers();
 });
 
-const page = (viewer: ViewerClaims | null, seed = { did: alice, handle: "alice.test" }) => {
+const page = (
+	viewer: ViewerClaims | null,
+	seed: { did: Did; handle: string } | null = { did: alice, handle: "alice.test" }
+) => {
 	const auth = createAuth(bobbinUrl, seed, { initialViewer: viewer });
 	pages.push(auth);
 	return auth;
@@ -369,6 +381,92 @@ describe("the viewer cookies", () => {
 		expect(await credentialsOnARead()).toBeUndefined();
 		page(viewerFor(alice));
 		expect(await credentialsOnARead()).toBeUndefined();
+	});
+
+	it("aren't cleared on a signed-out page load that knows of none", async () => {
+		vi.mocked(listStoredSessions).mockReturnValue([]);
+		await page(null, null).refresh();
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(globalThis.fetch).not.toHaveBeenCalled();
+	});
+
+	it("are cleared on a signed-out page load that came with one", async () => {
+		vi.mocked(listStoredSessions).mockReturnValue([]);
+		await page(viewerFor(alice), null).refresh();
+		await vi.waitFor(() => expect(network.ended.sort()).toEqual(["bobbin", "web"]));
+	});
+
+	it("stay on in a later page after a renewal was refused while the cookie still lives", async () => {
+		vi.useFakeTimers();
+		await signIn();
+		network.bobbinRefuses = true;
+		await vi.advanceTimersByTimeAsync(hour + 1000);
+		await page(null).refresh();
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(await credentialsOnARead()).toBe("include");
+	});
+
+	it("are cleared even when the tab lost track of them", async () => {
+		const auth = page(null);
+		vi.mocked(listStoredSessions).mockReturnValue([]);
+		await auth.signOut();
+		expect(network.ended.sort()).toEqual(["bobbin", "web"]);
+	});
+
+	it("of the account signed out of are cleared when the next account's mint is refused", async () => {
+		const auth = await signIn();
+		network.pdsRefuses = true;
+		vi.mocked(listStoredSessions).mockReturnValue([bob]);
+		await auth.removeAccount(alice);
+		expect(network.ended.sort()).toEqual(["bobbin", "web"]);
+	});
+
+	it("are cleared on the next page load when sign out couldn't reach anyone", async () => {
+		const auth = await signIn();
+		network.offline = true;
+		vi.mocked(listStoredSessions).mockReturnValue([]);
+		await auth.signOut();
+		network.offline = false;
+		expect(network.ended).toEqual([]);
+		page(null);
+		await vi.waitFor(() => expect(network.ended.sort()).toEqual(["bobbin", "web"]));
+	});
+
+	it("owe bobbin nothing at sign out when bobbin never set its half", async () => {
+		network.bobbinRefuses = true;
+		const auth = await signIn();
+		network.bobbinOffline = true;
+		vi.mocked(listStoredSessions).mockReturnValue([]);
+		await auth.signOut();
+		const [ended, mints] = [[...network.ended], network.mints.length];
+		page(null);
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect([network.ended, network.mints.length]).toEqual([ended, mints]);
+	});
+
+	it("retry only bobbin's clear on the next page load when only bobbin was unreachable", async () => {
+		const auth = await signIn();
+		network.bobbinOffline = true;
+		vi.mocked(listStoredSessions).mockReturnValue([]);
+		await auth.signOut();
+		expect(network.ended).toEqual(["web"]);
+		network.bobbinOffline = false;
+		page(null);
+		await vi.waitFor(() => expect(network.ended).toEqual(["web", "bobbin"]));
+	});
+
+	it("owe their clear as soon as a sign out is asked for, before an earlier renewal is done", async () => {
+		vi.useFakeTimers();
+		const auth = await signIn();
+		const held = Promise.withResolvers<void>();
+		network.gate = held.promise;
+		await vi.advanceTimersByTimeAsync(hour + 1000);
+		vi.mocked(listStoredSessions).mockReturnValue([]);
+		const out = auth.signOut();
+		await vi.advanceTimersByTimeAsync(10);
+		expect(storage.get("tangled.viewerClears")).toBeDefined();
+		held.resolve();
+		await out;
 	});
 
 	it("let sign out return when bobbin never answers", async () => {

@@ -49,6 +49,7 @@ export const startWebViewer = async (
 		signal: patience()
 	});
 	if (!response.ok) throw await toResponseError(response);
+	settle("web");
 	return (await response.json()) as ViewerClaims;
 };
 
@@ -75,6 +76,7 @@ export const startBobbinViewer = async (
 	);
 	const viewer = { did: agent.sub, issuedAt, expiresAt: Date.parse(expiresAt) };
 	localStorage.setItem(BOBBIN_VIEWER_KEY, JSON.stringify(viewer));
+	settle("bobbin");
 	return viewer;
 };
 
@@ -109,14 +111,65 @@ export const forgetRefusals = (): void => {
 	if (browser) sessionStorage.removeItem(REFUSED_KEY);
 };
 
-export const endViewer = async (bobbinUrl: string): Promise<void> => {
-	localStorage.removeItem(BOBBIN_VIEWER_KEY);
-	await Promise.allSettled([
-		fetch("/_internal/viewer", {
-			method: "DELETE",
-			headers: { "content-type": "application/json" },
-			signal: patience()
-		}),
-		ok(credentialedBobbin(bobbinUrl).xrpc.call(deleteSessionSchema, { signal: patience() }))
-	]);
+// a clear that didn't get through is tried again on the next page load, until the cookie
+// it was for would have run out anyway. only a cookie known to exist is owed one
+const CLEARS_KEY = "tangled.viewerClears";
+
+type Clears = Partial<Record<ViewerHalf, number>>;
+
+const owedClears = (): Clears => {
+	try {
+		return (JSON.parse(localStorage.getItem(CLEARS_KEY) ?? "null") as Clears | null) ?? {};
+	} catch {
+		return {};
+	}
+};
+
+const owe = (clears: Clears) => {
+	const owed = Object.entries(clears).filter(([, until]) => until > Date.now());
+	if (owed.length > 0) localStorage.setItem(CLEARS_KEY, JSON.stringify(Object.fromEntries(owed)));
+	else localStorage.removeItem(CLEARS_KEY);
+};
+
+// a new cookie replaces the one a clear was owed for
+const settle = (half: ViewerHalf) => owe({ ...owedClears(), [half]: 0 });
+
+export const owedHalves = (): ViewerHalf[] => {
+	const clears = owedClears();
+	return (["web", "bobbin"] as const).filter((half) => (clears[half] ?? 0) > Date.now());
+};
+
+export const oweClears = (known: Clears, halves: readonly ViewerHalf[] = ["web", "bobbin"]) => {
+	const owed = owedClears();
+	for (const half of halves) owed[half] = Math.max(owed[half] ?? 0, known[half] ?? 0);
+	owe(owed);
+};
+
+export const endViewer = async (
+	bobbinUrl: string,
+	known: Clears,
+	halves: readonly ViewerHalf[] = ["web", "bobbin"]
+): Promise<void> => {
+	if (halves.includes("bobbin")) localStorage.removeItem(BOBBIN_VIEWER_KEY);
+	oweClears(known, halves);
+	const clear = {
+		web: async () => {
+			const response = await fetch("/_internal/viewer", {
+				method: "DELETE",
+				headers: { "content-type": "application/json" },
+				signal: patience()
+			});
+			if (!response.ok) throw new Error(`viewer ${response.status}`);
+		},
+		bobbin: () =>
+			ok(credentialedBobbin(bobbinUrl).xrpc.call(deleteSessionSchema, { signal: patience() }))
+	};
+	await Promise.all(
+		halves.map((half) =>
+			clear[half]().then(
+				() => settle(half),
+				() => {}
+			)
+		)
+	);
 };

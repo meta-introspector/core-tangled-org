@@ -47,6 +47,8 @@ import {
 	forgetRefusals,
 	isRefused,
 	loadBobbinViewer,
+	owedHalves,
+	oweClears,
 	refuse,
 	renewAt,
 	startBobbinViewer,
@@ -350,7 +352,7 @@ export const createAuth = (
 		start: () => Promise<ViewerClaims>
 	): Promise<ViewerClaims | null> => {
 		if (!due(viewer, did)) return viewer;
-		if (isRefused(did, half)) return null;
+		if (isRefused(did, half)) return live(viewer, did) ? viewer : null;
 		return start().catch((cause: unknown) => {
 			// a 5xx or a dropped connection says nothing about grants
 			if (cause instanceof ClientResponseError && cause.status < 500) refuse(did, half);
@@ -358,10 +360,29 @@ export const createAuth = (
 		});
 	};
 
+	const knownViewers = () => ({
+		web: webViewer?.expiresAt ?? 0,
+		bobbin: bobbinViewer?.expiresAt ?? 0
+	});
+	const endViewers = async () => {
+		const known = knownViewers();
+		webViewer = bobbinViewer = null;
+		await endViewer(bobbinUrl, known);
+	};
+	const owed = browser ? owedHalves() : [];
+	if (owed.length > 0) {
+		// the web cookie this page came with is the one its clear is owed for
+		if (owed.includes("web")) webViewer = null;
+		void queueViewer(() => endViewer(bobbinUrl, {}, owed));
+	}
+
 	const keepViewer = (agent: OAuthUserAgent, did: Did) =>
 		queueViewer(async () => {
 			clearTimeout(viewerTimer);
 			if (!live(bobbinViewer, did)) sendViewerCookie(null);
+			// a failed mint below must not leave the previous account's cookies behind
+			if ([webViewer, bobbinViewer].some((viewer) => viewer && viewer.did !== did))
+				await endViewers();
 			[webViewer, bobbinViewer] = await Promise.all([
 				keepHalf("web", webViewer, did, () => startWebViewer(agent, bobbinUrl)),
 				keepHalf("bobbin", bobbinViewer, did, () => startBobbinViewer(agent, bobbinUrl))
@@ -379,14 +400,16 @@ export const createAuth = (
 			viewerTimer = setTimeout(() => void keepViewer(agent, did), wait);
 		});
 
-	const dropViewer = () =>
-		queueViewer(async () => {
+	// a sign out someone asked for clears both, even ones this tab lost track of. the debt is
+	// written before it waits its turn, so closing the tab right after can't lose it
+	const dropViewer = (asked: boolean) => {
+		if (browser) oweClears(knownViewers());
+		return queueViewer(async () => {
 			clearTimeout(viewerTimer);
 			sendViewerCookie(null);
-			if (!webViewer && !bobbinViewer) return;
-			webViewer = bobbinViewer = null;
-			await endViewer(bobbinUrl);
+			if (asked || webViewer || bobbinViewer) await endViewers();
 		});
+	};
 
 	if (browser) {
 		// another tab switched accounts, and the cookies follow it
@@ -397,9 +420,9 @@ export const createAuth = (
 		});
 	}
 
-	const resetLoggedOut = (message?: string) => {
+	const resetLoggedOut = (message?: string, asked = false) => {
 		clearActive();
-		void dropViewer();
+		void dropViewer(asked);
 		state = message ? { kind: "failed", message } : { kind: "logged-out" };
 		syncAccounts();
 	};
@@ -699,7 +722,7 @@ export const createAuth = (
 			for (const account of accounts) {
 				if (await activate(account.did)) return;
 			}
-			resetLoggedOut();
+			resetLoggedOut(undefined, true);
 		}
 	};
 
@@ -708,7 +731,7 @@ export const createAuth = (
 		if (did) {
 			await removeAccount(did);
 		} else {
-			resetLoggedOut();
+			resetLoggedOut(undefined, true);
 		}
 		await viewerWork;
 	};
@@ -724,7 +747,7 @@ export const createAuth = (
 			for (const did of listStoredSessions()) deleteStoredSession(did);
 		}
 		saveAccounts([]);
-		resetLoggedOut();
+		resetLoggedOut(undefined, true);
 		await viewerWork;
 	};
 
