@@ -63,10 +63,11 @@ const withSecurityHeaders = (res: Response): Response =>
 		SECURITY_HEADERS.filter(([name]) => !res.headers.has(name))
 	);
 
-// private data in a streamed promise can arrive after the headers went out.
-// a route that set its own caching keeps it unless bobbin said no-store
-const withViewerCaching = (res: Response, locals: App.Locals): Response =>
-	locals.bobbinNoStore || (locals.viewerForwarded && !res.headers.has("cache-control"))
+// a signed-in page may show private repos, some of them streamed in after the headers
+// went out. a route that set its own caching keeps it unless bobbin said it was personal
+const withViewerCaching = (res: Response, event: RequestEvent): Response =>
+	event.locals.bobbinNoStore ||
+	(viewerToken(event.cookies) !== null && !res.headers.has("cache-control"))
 		? withHeaders(res, [["cache-control", "private, no-store"]])
 		: res;
 
@@ -193,13 +194,12 @@ export const handleFetch: HandleFetch = async (input) => {
 	const host = upstreamHost(url, ours);
 	const toBobbin = isBobbin(url);
 	const token = toBobbin ? viewerToken(input.event.cookies) : null;
-	if (token) input.event.locals.viewerForwarded = true;
 	const request = toBobbin ? withViewer(input.request, token) : input.request;
 	const fetch = toBobbin && onSubdomain(url, input.event.url) ? globalThis.fetch : input.fetch;
 	let timedOut = false;
 	try {
 		const response = await boundedFetch({ ...input, request, fetch }, () => (timedOut = true));
-		if (toBobbin && /\bno-store\b/i.test(response.headers.get("cache-control") ?? ""))
+		if (toBobbin && /\b(no-store|private)\b/i.test(response.headers.get("cache-control") ?? ""))
 			input.event.locals.bobbinNoStore = true;
 		recordUpstream(host, "ok", response.status, startedAt);
 		return response;
@@ -282,7 +282,7 @@ const serve: Handle = async ({ event, resolve }) => {
 			return name === "content-type" || name === "content-length";
 		}
 	});
-	return withSecurityHeaders(withViewerCaching(response, event.locals));
+	return withSecurityHeaders(withViewerCaching(response, event));
 };
 
 // counted to the response, not to the end of its body

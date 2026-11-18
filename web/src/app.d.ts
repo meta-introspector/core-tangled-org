@@ -36,7 +36,6 @@ declare global {
 		}
 
 		interface Locals {
-			viewerForwarded?: boolean;
 			bobbinNoStore?: boolean;
 		}
 

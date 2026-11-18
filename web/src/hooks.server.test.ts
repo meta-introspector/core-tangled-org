@@ -50,7 +50,8 @@ const run = (
 		fetch: vi.fn(),
 		request: new Request(url, { headers }),
 		platform: binding ? { env: { SITEMAP: { fetch: binding } } } : undefined,
-		locals: {}
+		locals: {},
+		cookies: jar({})
 	};
 	return { res: handle({ event, resolve } as unknown as Parameters<typeof handle>[0]), resolve };
 };
@@ -222,7 +223,8 @@ describe("handle: security headers", () => {
 			route: { id: null },
 			request: new Request(url),
 			platform: undefined,
-			locals: {}
+			locals: {},
+			cookies: jar({})
 		};
 		const resolve = vi.fn(async () => response);
 		return handle({ event, resolve } as unknown as Parameters<typeof handle>[0]);
@@ -264,7 +266,8 @@ describe("handle: page head", () => {
 			route: { id: null },
 			request: new Request(url),
 			platform: undefined,
-			locals: {}
+			locals: {},
+			cookies: jar({})
 		};
 		const resolve = vi.fn(async (_: unknown, opts: ResolveOptions) => {
 			const html = '<link href="%tangled.avatar%" /><link href="%tangled.camo%" />';
@@ -284,7 +287,8 @@ describe("handle: page head", () => {
 			route: { id: null },
 			request: new Request(url),
 			platform: undefined,
-			locals: {}
+			locals: {},
+			cookies: jar({})
 		};
 		const html = '<html %tangled.theme%><link href="%tangled.avatar%" />';
 		const resolve = vi.fn(async (_: unknown, opts: ResolveOptions) => {
@@ -731,10 +735,23 @@ describe("caching a response that went to bobbin as the viewer", () => {
 		const res = await handle({ event, resolve } as unknown as Parameters<typeof handle>[0]);
 		return res.headers.get("cache-control");
 	};
-	const signedIn = jar({ "tangled.viewer": viewerJwt(alice), "tangled.currentDid": alice });
 
 	it("keeps a page out of every shared cache", async () => {
-		expect(await render(signedIn, () => new Response("{}"))).toBe("private, no-store");
+		expect(await render(signedIn(alice), () => new Response("{}"))).toBe("private, no-store");
+	});
+
+	it("keeps a signed-in page private before any bobbin call has gone out", async () => {
+		const url = new URL("https://next.tangled.org/alice/secret");
+		const event = {
+			url,
+			route: { id: null },
+			cookies: signedIn(alice),
+			locals: {},
+			request: new Request(url)
+		};
+		const resolve = vi.fn(async () => new Response("page"));
+		const res = await handle({ event, resolve } as unknown as Parameters<typeof handle>[0]);
+		expect(res.headers.get("cache-control")).toBe("private, no-store");
 	});
 
 	it("leaves a signed-out page alone", async () => {
@@ -743,18 +760,24 @@ describe("caching a response that went to bobbin as the viewer", () => {
 
 	it("leaves a route's own caching when bobbin didn't say no-store", async () => {
 		const own = "public, max-age=60";
-		expect(await render(signedIn, () => new Response("{}"), { own })).toBe(own);
+		expect(await render(signedIn(alice), () => new Response("{}"), { own })).toBe(own);
 	});
 
 	it("overrides a route's own caching when bobbin said no-store", async () => {
 		const own = "public, max-age=86400";
-		expect(await render(signedIn, noStore, { own })).toBe("private, no-store");
+		expect(await render(signedIn(alice), noStore, { own })).toBe("private, no-store");
+	});
+
+	it("overrides a route's own caching when bobbin said private", async () => {
+		const own = "public, max-age=86400";
+		const personal = () => new Response("{}", { headers: { "cache-control": "private" } });
+		expect(await render(signedIn(alice), personal, { own })).toBe("private, no-store");
 	});
 
 	it("doesn't count a no-store from somewhere else", async () => {
 		const own = "public, max-age=60";
 		const upstream = "https://knot.test/xrpc/x";
-		expect(await render(signedIn, noStore, { upstream, own })).toBe(own);
+		expect(await render(signedIn(alice), noStore, { upstream, own })).toBe(own);
 	});
 });
 
