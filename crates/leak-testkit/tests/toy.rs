@@ -7,7 +7,7 @@ use axum::extract::{RawQuery, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse as _, Response};
 use axum::routing::{get, post};
-use leak_testkit::{Caller, Lexicons, Pool, Report, Service};
+use leak_testkit::{Caller, Lexicons, Method, Pool, Report, Request, Service};
 use serde_json::{Value, json};
 
 const PRIVATE: &str = "did:plc:private1";
@@ -217,6 +217,22 @@ async fn hidden() -> Response {
     axum::Json(json!({})).into_response()
 }
 
+fn wrapped_repos(body: &Value) -> Vec<String> {
+    params(body["query"].as_str().map(str::to_owned), "repo")
+}
+
+// runs test.repo.get for the query it carries, as whoever asks
+async fn wrap(headers: HeaderMap, axum::Json(body): axum::Json<Value>) -> Response {
+    answer(&headers, &wrapped_repos(&body))
+}
+
+// runs it as the owner, whoever asks
+async fn wrap_loose(axum::Json(body): axum::Json<Value>) -> Response {
+    let mut owner = HeaderMap::new();
+    owner.insert(header::AUTHORIZATION, "Bearer owner".parse().unwrap());
+    answer(&owner, &wrapped_repos(&body))
+}
+
 async fn write(headers: HeaderMap, axum::Json(body): axum::Json<Value>) -> Response {
     let repo = body["target"]["repo"]
         .as_str()
@@ -244,6 +260,8 @@ async fn toy() -> String {
         .route("/xrpc/test.repo.listAll", get(list_all))
         .route("/xrpc/test.repo.hidden", get(hidden))
         .route("/xrpc/test.repo.post", post(write))
+        .route("/xrpc/test.repo.wrap", post(wrap))
+        .route("/xrpc/test.repo.wrapLoose", post(wrap_loose))
         .with_state(Cache::default());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -273,6 +291,8 @@ const ROUTES: &[&str] = &[
     "test.repo.listAll",
     "test.repo.hidden",
     "test.repo.post",
+    "test.repo.wrap",
+    "test.repo.wrapLoose",
 ];
 
 /// checks `checking` and skips every other route in `served`
@@ -598,4 +618,51 @@ async fn a_lexicon_handed_over_is_used() {
         .await;
     report.assert_clean();
     assert_eq!(report.checked, ["test.repo.hidden"]);
+}
+
+fn wrapping(nsid: &'static str) -> impl Fn(&Request) -> Request + Send + Sync + 'static {
+    move |inner: &Request| {
+        let query: Vec<_> = inner
+            .query
+            .iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect();
+        Request {
+            nsid: nsid.to_owned(),
+            method: Method::Post,
+            query: Vec::new(),
+            body: Some(json!({ "query": query.join("&") })),
+            headers: Vec::new(),
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_wrapper_that_runs_a_query_as_its_caller_passes() {
+    let report = service(&["test.repo.get"])
+        .await
+        .wrapper("test.repo.wrap", wrapping("test.repo.wrap"))
+        .check()
+        .await;
+    report.assert_clean();
+    assert_eq!(report.checked, ["test.repo.get", "test.repo.wrap"]);
+}
+
+#[tokio::test]
+async fn a_wrapper_that_runs_a_query_as_someone_else_fails() {
+    let report = service(&["test.repo.get"])
+        .await
+        .wrapper("test.repo.wrapLoose", wrapping("test.repo.wrapLoose"))
+        .check()
+        .await;
+    let failures = failures(&report);
+    assert!(
+        failures.contains(
+            "test.repo.get through test.repo.wrapLoose: nobody tells the private repo from a made \
+             up one\n  slots: [\"P\"]\n  order: Cold\n  status: 200 for the private repo, 404 \
+             for the made up one"
+        ),
+        "{failures}"
+    );
+    assert!(!failures.contains("test.repo.get: "), "{failures}");
 }

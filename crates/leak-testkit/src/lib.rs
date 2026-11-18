@@ -60,6 +60,7 @@ pub struct For<'a> {
 }
 
 type Dress = Box<dyn Fn(&mut Request, &For<'_>) + Send + Sync>;
+type Wrap = Box<dyn Fn(&Request) -> Request + Send + Sync>;
 type Names = dyn Fn(&str) -> String + Send + Sync;
 
 pub struct Caller {
@@ -107,6 +108,7 @@ pub struct Service {
     quiet: BTreeMap<String, String>,
     refused: BTreeMap<String, String>,
     published: BTreeMap<String, String>,
+    wrappers: Vec<(String, Wrap)>,
     fallback: fn(u16, &[u8]) -> bool,
 }
 
@@ -184,6 +186,7 @@ impl Service {
             quiet: BTreeMap::new(),
             refused: BTreeMap::new(),
             published: BTreeMap::new(),
+            wrappers: Vec::new(),
             fallback: |status, body| status == 404 && body.is_empty(),
         }
     }
@@ -266,6 +269,17 @@ impl Service {
     /// someone published a record naming it. every other canary still holds
     pub fn published(mut self, nsid: &str, reason: &str) -> Self {
         self.published.insert(nsid.to_owned(), reason.to_owned());
+        self
+    }
+
+    /// a route that runs a query inside its own request. every query's requests go through it
+    /// too, which checks it in place of a lexicon
+    pub fn wrapper(
+        mut self,
+        nsid: &str,
+        wrap: impl Fn(&Request) -> Request + Send + Sync + 'static,
+    ) -> Self {
+        self.wrappers.push((nsid.to_owned(), Box::new(wrap)));
         self
     }
 
@@ -375,6 +389,7 @@ impl<'a> Run<'a> {
         }
         let listed = service.skips.keys().chain(service.quiet.keys());
         let listed = listed.chain(service.refused.keys());
+        let listed = listed.chain(service.wrappers.iter().map(|(nsid, _)| nsid));
         for listed in listed.chain(service.published.keys()) {
             if !service.served.contains(listed) {
                 self.fail(format!(
@@ -383,6 +398,10 @@ impl<'a> Run<'a> {
             }
         }
         for nsid in &service.served {
+            if service.wrappers.iter().any(|(wrapper, _)| wrapper == nsid) {
+                self.report.checked.push(nsid.clone());
+                continue;
+            }
             if service.skips.contains_key(nsid) {
                 self.report.skipped.push(nsid.clone());
                 continue;
@@ -557,36 +576,40 @@ impl<'a> Run<'a> {
         let service = self.service;
         let (private, stand_in) = (service.pool.private.as_str(), service.pool.twin.as_str());
         let warm = matches!(order, Order::AfterOwner);
-        for caller in &service.callers {
-            // an answer may carry the time, which is why a pair has to differ twice to count
-            let mut answers = None;
-            let mut heard = Vec::new();
-            for _ in 0..2 {
-                if warm {
-                    self.dressed(&service.owner, request, private).await;
+        let asks = self.wrapped(nsid, request);
+        for ((label, ask), (_, twin_ask)) in asks.into_iter().zip(self.wrapped(nsid, twin_request))
+        {
+            for caller in &service.callers {
+                // an answer may carry the time, which is why a pair has to differ twice to count
+                let mut answers = None;
+                let mut heard = Vec::new();
+                for _ in 0..2 {
+                    if warm {
+                        self.dressed(&service.owner, request, private).await;
+                    }
+                    let asked = self.dressed(caller, &ask, private).await;
+                    if warm {
+                        self.dressed(&service.owner, twin_request, stand_in).await;
+                    }
+                    let made = self.dressed(caller, &twin_ask, stand_in).await;
+                    heard.extend(self.canaries_in(&asked, &ask));
+                    heard.extend(self.canaries_in(&made, &twin_ask));
+                    let made = self.back(made);
+                    answers = (asked != made).then_some((asked, made));
+                    if answers.is_none() {
+                        break;
+                    }
                 }
-                let asked = self.dressed(caller, request, private).await;
-                if warm {
-                    self.dressed(&service.owner, twin_request, stand_in).await;
+                if let Some((asked, made)) = answers {
+                    self.fail(format!(
+                        "{label}: {} tells the private repo from a made up one\n  slots: \
+                         {names:?}\n  order: {order:?}\n{}",
+                        caller.name,
+                        diff(&asked, &made)
+                    ));
                 }
-                let made = self.dressed(caller, twin_request, stand_in).await;
-                heard.extend(self.canaries_in(&asked, request));
-                heard.extend(self.canaries_in(&made, twin_request));
-                let made = self.back(made);
-                answers = (asked != made).then_some((asked, made));
-                if answers.is_none() {
-                    break;
-                }
+                self.heard(nsid, &label, caller, names, order, heard);
             }
-            if let Some((asked, made)) = answers {
-                self.fail(format!(
-                    "{nsid}: {} tells the private repo from a made up one\n  slots: {names:?}\n  \
-                     order: {order:?}\n{}",
-                    caller.name,
-                    diff(&asked, &made)
-                ));
-            }
-            self.heard(nsid, caller, names, order, heard);
         }
     }
 
@@ -597,17 +620,30 @@ impl<'a> Run<'a> {
         let Some(request) = self.build(shape, &[]) else {
             return false;
         };
-        for order in [Order::Cold, Order::AfterOwner] {
-            for caller in &service.callers {
-                if matches!(order, Order::AfterOwner) {
-                    self.dressed(&service.owner, &request, private).await;
+        for (label, ask) in self.wrapped(&shape.nsid, &request) {
+            for order in [Order::Cold, Order::AfterOwner] {
+                for caller in &service.callers {
+                    if matches!(order, Order::AfterOwner) {
+                        self.dressed(&service.owner, &request, private).await;
+                    }
+                    let answer = self.dressed(caller, &ask, private).await;
+                    let heard = self.canaries_in(&answer, &ask);
+                    self.heard(&shape.nsid, &label, caller, &[], order, heard);
                 }
-                let answer = self.dressed(caller, &request, private).await;
-                let heard = self.canaries_in(&answer, &request);
-                self.heard(&shape.nsid, caller, &[], order, heard);
             }
         }
         true
+    }
+
+    /// the request, then the same request through each wrapper when it's a query
+    fn wrapped(&self, nsid: &str, request: &Request) -> Vec<(String, Request)> {
+        let mut asks = vec![(nsid.to_owned(), request.clone())];
+        if request.method == Method::Get {
+            for (wrapper, wrap) in &self.service.wrappers {
+                asks.push((format!("{nsid} through {wrapper}"), wrap(request)));
+            }
+        }
+        asks
     }
 
     /// the private repo's did counts too, unless the request named it, since an error may
@@ -644,9 +680,11 @@ impl<'a> Run<'a> {
         heard
     }
 
+    /// `label` says how the route was asked, through a wrapper or not
     fn heard(
         &mut self,
         nsid: &str,
+        label: &str,
         caller: &Caller,
         names: &[&str],
         order: Order,
@@ -663,7 +701,7 @@ impl<'a> Run<'a> {
         }
         for canary in heard {
             self.fail(format!(
-                "{nsid}: {} got {canary:?}, which only the private repo holds\n  slots: \
+                "{label}: {} got {canary:?}, which only the private repo holds\n  slots: \
                  {names:?}\n  order: {order:?}",
                 caller.name
             ));
