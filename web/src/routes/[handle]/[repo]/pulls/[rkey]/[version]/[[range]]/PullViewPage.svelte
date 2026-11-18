@@ -1122,12 +1122,14 @@
 	>
 		Show header when scrolling
 	</DropdownToggle>
-	<EntitySubscribeButton
-		{entityUri}
-		{notifiedByDefault}
-		bobbinUrl={data.publicConfig?.bobbinUrl}
-		variant="menuitem"
-	/>
+	{#if !data.repo.private}
+		<EntitySubscribeButton
+			{entityUri}
+			{notifiedByDefault}
+			bobbinUrl={data.publicConfig?.bobbinUrl}
+			variant="menuitem"
+		/>
+	{/if}
 {/snippet}
 
 {#snippet commitActions()}

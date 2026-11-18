@@ -36,17 +36,20 @@
 
 {#snippet repoActions(className: string, itemClass: string | undefined)}
 	<div class={className}>
-		<StarButton
-			subject={{
-				kind: "repo",
-				did: repo.repoDid ?? "",
-				ownerHandle: repo.ownerHandle,
-				name: repo.name
-			}}
-			initialCount={counts}
-			initialRkey={viewerStarRkey}
-			class={itemClass ?? "flex-1"}
-		/>
+		<!-- a star or a watch is a public record naming the repo -->
+		{#if !repo.private}
+			<StarButton
+				subject={{
+					kind: "repo",
+					did: repo.repoDid ?? "",
+					ownerHandle: repo.ownerHandle,
+					name: repo.name
+				}}
+				initialCount={counts}
+				initialRkey={viewerStarRkey}
+				class={itemClass ?? "flex-1"}
+			/>
+		{/if}
 		<ButtonGroup class={itemClass ?? "flex-1"}>
 			<Button
 				href={resolve(`${base}/fork` as "/")}
@@ -74,11 +77,13 @@
 				{/if}
 			</Button>
 		</ButtonGroup>
-		<SubscribeButton
-			repoDid={repo.repoDid ?? ""}
-			initialRkey={viewerSubscriptionRkey}
-			class={itemClass}
-		/>
+		{#if !repo.private}
+			<SubscribeButton
+				repoDid={repo.repoDid ?? ""}
+				initialRkey={viewerSubscriptionRkey}
+				class={itemClass}
+			/>
+		{/if}
 	</div>
 {/snippet}
 

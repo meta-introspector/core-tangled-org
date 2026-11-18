@@ -40,6 +40,13 @@
 		expect(starredBy.getAttribute("href")).toBe("/alice.test/tangled/stars");
 	};
 
+	// both write a public record naming the repo
+	const offersNoPublicRecord = async ({ canvas }: PlayContext) => {
+		await canvas.findAllByRole("link", { name: "Fork" });
+		await expect(canvas.queryAllByTitle("Starred by")).toEqual([]);
+		await expect(canvas.queryAllByTestId("watch")).toEqual([]);
+	};
+
 	const fullMetadata = async (context: PlayContext) => {
 		await groupsShareAHeight(context);
 		await signedOutStars(context);
@@ -98,6 +105,12 @@
 	name="Signed in, starred"
 	args={{ counts: largeCounts, viewerStarRkey: "3jzstar", viewerSubscriptionRkey: "3lksub" }}
 	parameters={{ auth: true }}
+/>
+<Story
+	name="Private, signed in"
+	args={{ repo: { ...repo, private: true }, viewerStarRkey: null, viewerSubscriptionRkey: null }}
+	parameters={{ auth: true }}
+	play={offersNoPublicRecord}
 />
 <Story name="Knot needs an upgrade" args={{ knotInfo: { needsUpgrade: "foster-knot" } }} />
 <Story

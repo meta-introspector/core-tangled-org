@@ -206,21 +206,25 @@
 						class="w-full sm:w-80"
 					/>
 				</SettingsRow>
-				<SettingsRow
-					title="Pin to profile"
-					description="Show this repository in the pinned repositories on @{repo.ownerHandle}."
-					stack
-				>
-					<div class="flex flex-col items-end gap-xs">
-						<Toggle
-							checked={pinDraft ?? pinned}
-							disabled={(!ownerProfile.data && ownerProfile.loading) || save.loading}
-							aria-label="Pin to profile"
-							onchange={(event) => (pinDraft = event.currentTarget.checked)}
-						/>
-						<ErrorAlert label={ownerProfile.error} />
-					</div>
-				</SettingsRow>
+				<!-- a pin is a public record naming the repo -->
+				{#if !repo.private}
+					<SettingsRow
+						title="Pin to profile"
+						description="Show this repository in the pinned repositories on @{repo.ownerHandle}."
+						stack
+					>
+						<div class="flex flex-col items-end gap-xs">
+							<Toggle
+								checked={pinDraft ?? pinned}
+								disabled={(!ownerProfile.data && ownerProfile.loading) ||
+									save.loading}
+								aria-label="Pin to profile"
+								onchange={(event) => (pinDraft = event.currentTarget.checked)}
+							/>
+							<ErrorAlert label={ownerProfile.error} />
+						</div>
+					</SettingsRow>
+				{/if}
 			</SettingsList>
 		{/if}
 

@@ -123,6 +123,8 @@
 	const issuesBase = $derived(`/${props.repo.ownerHandle}/${props.repo.name}/issues`);
 
 	const target = $derived(cobTarget(props.repo));
+	// a subscription is a public record naming the ticket
+	const subscribable = $derived(!props.repo.private);
 
 	const narrow = new MediaQuery("width <= 45rem");
 	const labels = $derived(props.labels ?? NO_SUBJECT_LABELS);
@@ -336,7 +338,7 @@
 					ondelete={removeIssue}
 					canDelete={props.canPush}
 					actionTrail={narrow.current ? trail : undefined}
-					menuItems={narrow.current ? subscribeItem : undefined}
+					menuItems={narrow.current && subscribable ? subscribeItem : undefined}
 				/>
 			</Card>
 		{/if}
@@ -405,7 +407,7 @@
 				>
 			{/if}
 		</section>
-		{#if canChangeState || auth.currentDid}
+		{#if canChangeState || (auth.currentDid && subscribable)}
 			<section aria-labelledby={actionsHeadingId} class="flex w-full flex-col gap-xs">
 				<h3
 					id={actionsHeadingId}
@@ -413,12 +415,14 @@
 				>
 					Actions
 				</h3>
-				<EntitySubscribeButton
-					{entityUri}
-					{notifiedByDefault}
-					bobbinUrl={props.bobbinUrl}
-					variant="block"
-				/>
+				{#if subscribable}
+					<EntitySubscribeButton
+						{entityUri}
+						{notifiedByDefault}
+						bobbinUrl={props.bobbinUrl}
+						variant="block"
+					/>
+				{/if}
 				{@render stateChange(true)}
 			</section>
 		{/if}
