@@ -10,7 +10,7 @@ use lexicons::org_tangled::temp::search::search_code::{
     self, Chunk, FileResult, Highlight, SearchCodeOutput,
 };
 
-use crate::auth::Auth;
+use crate::auth::{Auth, Viewer};
 use crate::{AppState, FETCH_CONCURRENCY, XrpcError, view::build_repo_view_basic};
 
 const DEFAULT_LIMIT: i64 = 50;
@@ -22,6 +22,7 @@ pub(crate) async fn search_code(
     ExtractXrpc(params): ExtractXrpc<search_code::SearchCodeRequest>,
 ) -> Result<XrpcResponse<search_code::SearchCodeRequest>, XrpcError> {
     let viewer = auth.did().into_static();
+    let state = state.seen_by(Some(&Viewer::Service(auth).verified()));
     search_code_inner(&state, Some(&viewer), params).await
 }
 
@@ -136,7 +137,7 @@ async fn hydrate_repos(
         .collect();
 
     stream::iter(dids.into_iter().map(|did| async move {
-        match build_repo_view_basic(&state.anonymous(), viewer, &did).await {
+        match build_repo_view_basic(state, viewer, &did).await {
             Ok(view) => Some((did, view)),
             Err(err) => {
                 tracing::warn!(%did, error = %err, "skipping code search result, repo hydration failed");

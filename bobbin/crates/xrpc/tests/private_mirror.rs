@@ -12,7 +12,7 @@ use bobbin_slingshot_client::SlingshotClient;
 use bobbin_space_sync::{PrivateIndex, ServiceSigner};
 use bobbin_types::edges::Record;
 use bobbin_types::ids::{EdgeKey, SubjectRef};
-use bobbin_xrpc::{AppState, Cors, Directory, ViewerOrigins, router};
+use bobbin_xrpc::{AppState, CodeSearch, Cors, Directory, ViewerOrigins, router};
 use http::{Request, Response, StatusCode};
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
@@ -42,6 +42,7 @@ const HELPER: &str = "did:plc:helper";
 const BRANCHES: &str = "org.tangled.temp.git.listBranches";
 const MERGE_BASE: &str = "org.tangled.temp.git.getMergeBase";
 const TAGS: &str = "org.tangled.temp.git.listTags";
+const SEARCH_CODE: &str = "org.tangled.temp.search.searchCode";
 const ARCHIVE: &str = "org.tangled.temp.git.getArchive";
 const PRIVATE_READS: &[(&str, &str)] = &[
     ("org.tangled.repo.countIssues", "subject={repo}"),
@@ -1453,6 +1454,56 @@ async fn a_viewer_session_is_only_set_or_cleared_for_a_listed_origin() {
             );
             assert_eq!(set_cookie(&response), None, "{method} {origin:?}");
         }
+    }
+}
+
+#[tokio::test]
+async fn a_member_finds_code_in_a_private_repo_and_nobody_else_does() {
+    let (owner, stranger) = (signer(OWNER, 3, None), signer(STRANGER, 4, None));
+    let (_plc, directory) = plc_directory(&[&owner, &stranger]).await;
+    let (km, slingshot, zoekt) = (
+        MockServer::start().await,
+        MockServer::start().await,
+        MockServer::start().await,
+    );
+    let template = format!("https://tangled.org/{PRIVATE}/blob/{{{{.Version}}}}/{{{{.Path}}}}");
+    let reply = json!({ "Result": {
+        "Files": [{ "FileName": "README.md", "Repository": "reef", "ChunkMatches": [] }],
+        "RepoURLs": { "reef": template },
+    } });
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(reply))
+        .mount(&zoekt)
+        .await;
+    let edges = Arc::new(EdgeStore::new(RuntimeHasher::default()));
+    let private = Arc::new(private_index(PRIVATE, OWNER, HELPER));
+    let search = CodeSearch::new(&Url::parse(&zoekt.uri()).unwrap()).unwrap();
+    let state =
+        state(&km, &slingshot, directory, edges, private).with_codesearch(Some(Arc::new(search)));
+    for (who, found) in [(&owner, true), (&stranger, false)] {
+        let token = viewer_token(who, BOBBIN, SEARCH_CODE);
+        let request = Request::get(format!("/xrpc/{SEARCH_CODE}?q=tide"))
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+        let response = router(state.clone()).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        let repos: Vec<_> = body["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|result| result["repo"]["did"].clone())
+            .collect();
+        assert_eq!(
+            repos,
+            found
+                .then(|| json!(PRIVATE))
+                .into_iter()
+                .collect::<Vec<_>>(),
+            "{body}"
+        );
     }
 }
 
