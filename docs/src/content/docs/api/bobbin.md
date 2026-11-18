@@ -481,14 +481,14 @@ Output:
 
 ## org.tangled.query.enrichResponse
 
-`POST`. Run an XRPC query and hydrate its response with a data sidecar: typed payloads for every did / at-uri / strong-ref found in the response.
+`POST`. Run an XRPC query and hydrate its response with a data sidecar: typed payloads for every did / at-uri / strong-ref found in the response. The query runs as the viewer that `x-tangled-viewer` or the viewer cookie names, under the same rules as a GET, never as the `Authorization` caller.
 
 Input:
 
 - `xrpc` (string, nsid, required): NSID of the inner query to run, e.g. org.tangled.repo.listRepos.
 - `params` (unknown): Parameters for the inner query, exactly as it declares them.
 - `enrich` (array of `linkDescriptor`, required): Payloads to compute for each found reference.
-- `viewer` (string, did): DID whose own relation to each reference is looked up for viewer payloads and views. Required when any descriptor requests a viewer payload.
+- `viewer` (string, did): DID whose own relation to each reference is looked up for viewer payloads and views. Required when any descriptor requests a viewer payload. Does not reveal private repos.
 
 Output:
 

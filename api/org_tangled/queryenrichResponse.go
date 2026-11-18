@@ -21,7 +21,7 @@ type QueryEnrichResponse_Input struct {
 	Enrich []*QueryEnrichResponse_LinkDescriptor `json:"enrich" cborgen:"enrich"`
 	// params: Parameters for the inner query, exactly as it declares them.
 	Params *util.LexiconTypeDecoder `json:"params,omitempty" cborgen:"params,omitempty"`
-	// viewer: DID whose own relation to each reference is looked up for viewer payloads and views. Required when any descriptor requests a viewer payload.
+	// viewer: DID whose own relation to each reference is looked up for viewer payloads and views. Required when any descriptor requests a viewer payload. Does not reveal private repos.
 	Viewer *string `json:"viewer,omitempty" cborgen:"viewer,omitempty"`
 	// xrpc: NSID of the inner query to run, e.g. org.tangled.repo.listRepos.
 	Xrpc string `json:"xrpc" cborgen:"xrpc"`
