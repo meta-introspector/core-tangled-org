@@ -13,6 +13,7 @@ use axum::middleware::Next;
 use axum::response::Response;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use chrono::DateTime;
 use jacquard_common::service_auth::{parse_jwt, verify_signature};
 use jacquard_common::types::did::Did;
 use knotmirror_git::layout::{Layout, PrivateLayout};
@@ -242,9 +243,13 @@ impl Reader {
         rev: Option<&str>,
     ) -> Source<'a> {
         // a mixed pair reads from the public layout, where a private repo is missing
+        let now = DateTime::from_timestamp_micros(state.clock.now_unix_micros().raw() as i64)
+            .unwrap_or_default();
         let private = match (repos, state.private.layout()) {
             ([repo, rest @ ..], Some(private))
-                if rest.iter().all(|other| other == repo) && private.repo_path(repo).exists() =>
+                if rest.iter().all(|other| other == repo)
+                    && private.leased(repo, now)
+                    && private.repo_path(repo).exists() =>
             {
                 Some((*repo, private))
             }
@@ -612,8 +617,13 @@ mod tests {
             http,
         )
         .unwrap();
+        let private = PrivateLayout::new(private_root.clone());
+        for did in [PRIVATE, OTHER_PRIVATE] {
+            let until = chrono::Utc::now() + chrono::TimeDelta::days(1);
+            private.set_lease(&Did::new_owned(did).unwrap(), Some(until));
+        }
         let state = match with_private_root {
-            true => state.with_private(PrivateLayout::new(private_root.clone())),
+            true => state.with_private(private),
             false => state,
         };
         World {
@@ -795,6 +805,22 @@ mod tests {
                 !String::from_utf8_lossy(&answer.body).contains("repository not found"),
                 "{nsid}"
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_private_repo_whose_lease_ran_out_reads_as_missing() {
+        let w = world(true).await;
+        let lapsed = chrono::Utc::now() - chrono::TimeDelta::seconds(1);
+        w.state
+            .private
+            .layout()
+            .unwrap()
+            .set_lease(&Did::new_owned(PRIVATE).unwrap(), Some(lapsed));
+        for route in w.routes() {
+            let token = w.token(&w.bobbin, route.nsid, PRIVATE);
+            let answer = w.ask(route.nsid, &route.on(&[PRIVATE]), Some(&token)).await;
+            assert_eq!(answer, w.missing(&route).await, "{}", route.nsid);
         }
     }
 
