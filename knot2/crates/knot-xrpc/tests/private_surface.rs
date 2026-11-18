@@ -1184,6 +1184,39 @@ async fn a_private_repo_reads_like_a_missing_one_on_every_route_to_every_viewer_
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_collaborator_gets_the_owners_answer_on_every_route() {
+    let rig = rig(Mode::Full, Depth::Rich).await;
+    let hidden = &rig.hidden;
+    let mut compared = BTreeSet::new();
+    for route in ROUTES.iter().filter(is_read_surface) {
+        if !the_controlled_surface().contains(&(route.method, route.path)) {
+            continue;
+        }
+        let lxm = route.lxm.unwrap();
+        for probe in probes_of(route, &hidden.facts)
+            .into_iter()
+            .filter(|probe| probe.control)
+        {
+            let form = &forms_of(route)[0];
+            let target = Target::of(&hidden.did, hidden.name, form.name_suffix);
+            let as_who = |who: &AccountDid| Some(jwt(lxm, who, &knot_audience(), LIVE));
+            // the first fetch streams the pack and later ones come from the cache with a
+            // content-length, so warm it first
+            send(&rig.router, &probe, form, &target, as_who(&owner())).await;
+            let owned = send(&rig.router, &probe, form, &target, as_who(&owner())).await;
+            let helped = send(&rig.router, &probe, form, &target, as_who(&helper())).await;
+            assert_eq!(
+                helped, owned,
+                "{} {} ({}): the collaborator vs the owner",
+                route.method, route.path, probe.label
+            );
+            compared.insert((route.method, route.path));
+        }
+    }
+    assert_eq!(compared, the_controlled_surface());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_indexer_with_a_live_lease_is_the_one_outsider_that_reads_the_private_repo() {
     let rig = rig(Mode::Full, Depth::Rich).await;
     assert_eq!(
