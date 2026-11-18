@@ -695,12 +695,20 @@ export const createAuth = (
 		signOut,
 		signOutAll
 	};
-	if (browser) browserAuth = auth;
 	return auth;
 };
 
-// load functions run outside component context, the browser only ever has one auth
 let browserAuth: Auth | null = null;
+
+export const authFor = (
+	bobbinUrl: string,
+	initial?: { did: string; handle: string } | null,
+	options?: Parameters<typeof createAuth>[2]
+): Auth => {
+	if (!browser) return createAuth(bobbinUrl, initial, options);
+	browserAuth ??= createAuth(bobbinUrl, initial, options);
+	return browserAuth;
+};
 
 export const getBrowserAuth = (): Auth | null => browserAuth;
 

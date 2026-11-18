@@ -6,7 +6,7 @@
 	import type { Did } from "@atcute/lexicons/syntax";
 	import { AuthorizationError } from "@atcute/oauth-browser-client";
 	import { oauthLoginScope } from "#lib/oauth-client-metadata.ts";
-	import { createAuth, resumeSignIn, AUTH_KEY } from "#lib/auth.svelte.ts";
+	import { authFor, resumeSignIn, AUTH_KEY } from "#lib/auth.svelte.ts";
 	import { createNotifications, NOTIFICATIONS_KEY } from "#lib/notifications.svelte.ts";
 	import { registerRefreshWorker } from "#lib/auth/registerRefreshWorker.ts";
 	import { whenShown } from "#lib/visibility.ts";
@@ -27,7 +27,7 @@
 	setSsrBudget();
 
 	const auth = untrack(() =>
-		createAuth(data.publicConfig.bobbinUrl, data.auth, {
+		authFor(data.publicConfig.bobbinUrl, data.auth, {
 			...data.publicConfig,
 			oauthLoginScope: () => oauthLoginScope(data.publicConfig)
 		})
