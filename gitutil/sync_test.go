@@ -68,6 +68,43 @@ func TestSparseSync(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(path, ".tangled", "workflows", "ci.yml")); err != nil {
 			t.Fatalf("%s: sparse file missing from the checkout: %v", stage, err)
 		}
+		if err := os.WriteFile(filepath.Join(src, ".tangled", "workflows", stage+".yml"), []byte("when: []\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		run("add", ".")
+		run("commit", "-m", stage)
+		rev = run("rev-parse", "HEAD")
+	}
+	if _, err := os.Stat(filepath.Join(path, ".tangled", "workflows", "clone.yml")); err != nil {
+		t.Fatalf("fetch: the second commit's file is missing from the checkout: %v", err)
+	}
+}
+
+func TestSparseSyncSkipsTheFetchForACommitAlreadyCheckedOut(t *testing.T) {
+	src, run := newGitRepo(t)
+	rev := commitWorkflow(t, src, run)
+
+	path := filepath.Join(t.TempDir(), "repo")
+	if err := SparseSync(context.Background(), src, path, rev, testSparseDir); err != nil {
+		t.Fatal(err)
+	}
+	// dead origin fails any fetch that is not skipped
+	dead := filepath.Join(t.TempDir(), "gone")
+	if _, err := Output(context.Background(), "-C", path, "remote", "set-url", "origin", dead); err != nil {
+		t.Fatal(err)
+	}
+	if err := SparseSync(context.Background(), dead, path, rev, testSparseDir); err != nil {
+		t.Fatalf("resync of the checked out commit fetched anyway: %v", err)
+	}
+
+	if err := os.WriteFile(filepath.Join(src, "next"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run("add", ".")
+	run("commit", "-m", "next")
+	next := run("rev-parse", "HEAD")
+	if err := SparseSync(context.Background(), dead, path, next, testSparseDir); err == nil {
+		t.Fatal("sync of a different commit skipped its fetch")
 	}
 }
 

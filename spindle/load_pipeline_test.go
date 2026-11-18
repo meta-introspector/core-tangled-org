@@ -113,3 +113,24 @@ func TestLoadPipelineIgnoresSymlinkedWorkflowDirs(t *testing.T) {
 		}
 	})
 }
+
+func TestLoadPipelineAfterASyncOfTheSameCommitDoesNotFetchAgain(t *testing.T) {
+	src := newSourceRepo(t, "sha1")
+	writeTestFile(t, filepath.Join(src, ".tangled/workflows/ci.yaml"), "when: []\n")
+	commitEverything(t, src)
+	sha := gitInDir(t, src, "rev-parse", "HEAD")
+	checkout := filepath.Join(t.TempDir(), "checkout")
+	s := &Spindle{}
+
+	if err := s.syncRepo(context.Background(), src, checkout, sha); err != nil {
+		t.Fatal(err)
+	}
+	gone := filepath.Join(t.TempDir(), "gone")
+	raw, commit, err := s.loadPipeline(context.Background(), gone, checkout, sha)
+	if err != nil {
+		t.Fatalf("loading the commit the push just synced went back to the knot: %v", err)
+	}
+	if commit != sha || len(raw) != 1 {
+		t.Fatalf("loaded %d workflows at %s, want ci.yaml at %s", len(raw), commit, sha)
+	}
+}
