@@ -5,7 +5,6 @@ use axum::http::HeaderValue;
 use axum::http::request::Parts;
 use bobbin_edge_index::{ParsedCid, Watch};
 use bobbin_space_sync::{PrivateHit, PrivateReader};
-use bobbin_types::record::RecordBody;
 use jacquard_axum::service_auth::{
     ExtractOptionalServiceAuth, ExtractServiceAuth, ServiceAuthError, VerifiedServiceAuth,
 };
@@ -92,15 +91,6 @@ impl Private {
         viewer: Option<&Verified>,
     ) -> Option<Did<DefaultStr>> {
         self.0.repo_by_name(owner, slug, viewer.map(Verified::did))
-    }
-
-    pub(crate) fn records(
-        &self,
-        repo: &Did<DefaultStr>,
-        viewer: Option<&Verified>,
-        collection: &Nsid<DefaultStr>,
-    ) -> Option<Vec<Arc<RecordBody>>> {
-        self.0.records(repo, viewer.map(Verified::did), collection)
     }
 
     pub(crate) fn copy(

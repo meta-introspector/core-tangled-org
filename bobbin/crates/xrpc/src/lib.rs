@@ -1053,15 +1053,6 @@ pub enum SubjectQuery {
     Uri(AtUri<DefaultStr>),
 }
 
-impl SubjectQuery {
-    fn did(&self) -> Option<&Did<DefaultStr>> {
-        match self {
-            Self::Did(did) => Some(did),
-            Self::Uri(_) => None,
-        }
-    }
-}
-
 impl<'de> Deserialize<'de> for SubjectQuery {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
@@ -2479,7 +2470,7 @@ fn collaborator_list_response(
     let permit = state.heavy_permit()?;
     let views = hydrate_record_stream::<Collaborator<DefaultStr>>(
         state,
-        None,
+        state.edges.viewer(),
         nsid,
         page.items,
         HitProvenance::Indexed,
@@ -2744,48 +2735,6 @@ async fn count_pulls(
     count_typed_of::<TicketRecord, _>(&state, q, TICKET_PULL_KIND).map(Json)
 }
 
-fn records(
-    state: &AppState,
-    verified: Option<&Verified>,
-    subject: &SubjectQuery,
-    collection: &Nsid<DefaultStr>,
-) -> Option<Vec<Arc<RecordBody>>> {
-    state.private.records(subject.did()?, verified, collection)
-}
-
-fn page<T>(
-    items: Vec<T>,
-    cursor: Option<&str>,
-    limit: Option<u32>,
-    rkey: impl Fn(&T) -> Option<String>,
-) -> Result<(Vec<T>, Option<String>), XrpcError> {
-    let total = items.len();
-    let limit = parse_limit(limit)?.get() as usize;
-    let start = cursor
-        .map(|cursor| items.partition_point(|item| rkey(item).is_some_and(|r| r.as_str() > cursor)))
-        .unwrap_or(0);
-    let page: Vec<T> = items.into_iter().skip(start).take(limit).collect();
-    let next = (start + limit < total)
-        .then(|| page.last().and_then(rkey))
-        .flatten();
-    Ok((page, next))
-}
-
-fn stream<T: Serialize + Send + 'static>(
-    state: &AppState,
-    page: Vec<T>,
-    next: Option<String>,
-    total: u64,
-) -> Result<Response, XrpcError> {
-    let permit = state.heavy_permit()?;
-    Ok(json_stream::<T, _>(
-        "items",
-        futures::stream::iter(page.into_iter().map(Ok)),
-        paged_tail(next, Some(TotalCount::new(total))),
-        permit,
-    ))
-}
-
 fn list_tickets<F: ListFilter>(
     state: &AppState,
     q: &TypedListQuery<F>,
@@ -2879,17 +2828,7 @@ async fn list_collaborators(
     OptionalAuth(auth): OptionalAuth,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
 ) -> Result<Response, XrpcError> {
-    let verified = auth_did(&auth);
-    let state = state.seen_by(verified.as_ref());
-    if let Some(response) = collaborator_list(
-        &state,
-        verified.as_ref(),
-        &q.subject,
-        q.cursor.as_deref(),
-        q.limit,
-    )? {
-        return Ok(response);
-    }
+    let state = state.seen_by(auth_did(&auth).as_ref());
     let (page, nsid) = record_edge_page::<CollaboratorRecord, NoFilter>(&state, &q)?;
     collaborator_list_response(&state, page, nsid)
 }
@@ -2899,59 +2838,8 @@ async fn count_collaborators(
     OptionalAuth(auth): OptionalAuth,
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
-    let verified = auth_did(&auth);
-    let state = state.seen_by(verified.as_ref());
-    if let Some(records) = records(
-        &state,
-        verified.as_ref(),
-        &q.subject,
-        &nsid_static(CollaboratorRecord::NSID),
-    ) {
-        let count = records.len() as u64;
-        return Ok(Json(CountResponse {
-            count,
-            distinct_authors: count,
-        }));
-    }
+    let state = state.seen_by(auth_did(&auth).as_ref());
     count_for::<CollaboratorRecord>(&state, q).map(Json)
-}
-
-fn collaborator_list(
-    state: &AppState,
-    verified: Option<&Verified>,
-    subject: &SubjectQuery,
-    cursor: Option<&str>,
-    limit: Option<u32>,
-) -> Result<Option<Response>, XrpcError> {
-    let Some(records) = records(
-        state,
-        verified,
-        subject,
-        &nsid_static(CollaboratorRecord::NSID),
-    ) else {
-        return Ok(None);
-    };
-    let total = records.len() as u64;
-    let (window, next) = page(records, cursor, limit, |body| {
-        body.uri.rkey().map(|r| r.as_str().to_owned())
-    })?;
-    let page: Vec<CollaboratorListItem> = window
-        .iter()
-        .map(|body| {
-            let value = deserialize_record::<Collaborator<DefaultStr>>(&body.value)?;
-            collaborator_list_item(RecordView {
-                uri: body.uri.clone(),
-                cid: Some(body.cid.clone()),
-                value,
-            })
-        })
-        .collect::<Result<Vec<_>, XrpcError>>()?
-        .into_iter()
-        .flatten()
-        .collect();
-    Ok(Some(stream::<CollaboratorListItem>(
-        state, page, next, total,
-    )?))
 }
 
 async fn list_repos(
