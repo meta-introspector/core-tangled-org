@@ -78,7 +78,7 @@ describe("pull writes on the knot", () => {
 
 		const opened = await pull.openPull(
 			agent,
-			knot,
+			{ knot, private: false },
 			repo,
 			{ title: "kelp", body: "" },
 			"main",
@@ -117,7 +117,15 @@ describe("pull writes on the knot", () => {
 		]);
 
 		const thrown = await pull
-			.openPull(agent, knot, repo, { title: "kelp", body: "" }, "main", range, source)
+			.openPull(
+				agent,
+				{ knot, private: false },
+				repo,
+				{ title: "kelp", body: "" },
+				"main",
+				range,
+				source
+			)
 			.catch((cause) => cause);
 
 		expect(thrown).toBeInstanceOf(Error);

@@ -3,7 +3,7 @@
 	import { resolve } from "$app/paths";
 	import { createAction } from "#lib/action.svelte.ts";
 	import { createRepoLabel } from "#lib/api/labels.ts";
-	import { knotFor } from "#lib/api/repo.ts";
+	import { cobTarget } from "#lib/api/repo.ts";
 	import { didOf } from "#lib/api/syntax.ts";
 	import { agentActingAs } from "#lib/api/actAs.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
@@ -52,7 +52,7 @@
 		if (!repo.repoDid) throw new Error("This repository has no DID on its knot yet.");
 		await createRepoLabel(
 			agent,
-			knotFor(repo.knot),
+			cobTarget(repo),
 			didOf(repo.repoDid),
 			data.publicConfig.bobbinUrl,
 			{ name: name.trim(), color }

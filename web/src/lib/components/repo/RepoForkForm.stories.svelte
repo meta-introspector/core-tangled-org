@@ -11,6 +11,7 @@
 		ownerHandle: "alice.tngl.sh",
 		repoDid: "did:plc:meow",
 		knot: "knot1.tangled.sh",
+		private: false,
 		description: "a small repository",
 		git: { defaultBranch: "main", isEmpty: false }
 	};

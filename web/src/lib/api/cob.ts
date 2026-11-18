@@ -97,16 +97,22 @@ const changeOf = (saved: KnotWrite) => {
 	}
 };
 
+// private repos skip attestations because they are public pds records naming the repo
+export interface CobTarget {
+	knot: KnotOrigin;
+	private: boolean;
+}
+
 // every create and edit comes through here, so call sites never attest themselves
-export const attested = (agent: OAuthUserAgent, knot: KnotOrigin, saved: KnotWrite): CobRef => {
+export const attested = (agent: OAuthUserAgent, target: CobTarget, saved: KnotWrite): CobRef => {
 	const ref = { uri: atUriOf(saved.uri), cid: cidOf(saved.cid) };
-	attest(agent, ref, knot, changeOf(saved));
+	if (!target.private) attest(agent, ref, target.knot, changeOf(saved));
 	return ref;
 };
 
 export const createCob = async <T extends { $type: string }>(
 	agent: OAuthUserAgent,
-	knot: KnotOrigin,
+	target: CobTarget,
 	repo: Did,
 	collection: Nsid,
 	record: T,
@@ -114,8 +120,8 @@ export const createCob = async <T extends { $type: string }>(
 ): Promise<CobRef> =>
 	attested(
 		agent,
-		knot,
-		await knotProcedure<KnotWrite>(agent, knot, repo, CREATE_NSID, {
+		target,
+		await knotProcedure<KnotWrite>(agent, target.knot, repo, CREATE_NSID, {
 			collection,
 			...(rkey ? { rkey } : {}),
 			record
@@ -124,7 +130,7 @@ export const createCob = async <T extends { $type: string }>(
 
 export const editCob = async <T extends { $type: string }>(
 	agent: OAuthUserAgent,
-	knot: KnotOrigin,
+	target: CobTarget,
 	from: CobRef,
 	record: T
 ): Promise<CobRef> => {
@@ -137,18 +143,18 @@ export const editCob = async <T extends { $type: string }>(
 	};
 	return attested(
 		agent,
-		knot,
-		await knotProcedure<KnotWrite>(agent, knot, didOf(repo), PUT_NSID, input)
+		target,
+		await knotProcedure<KnotWrite>(agent, target.knot, didOf(repo), PUT_NSID, input)
 	);
 };
 
 export const eraseCob = async (
 	agent: OAuthUserAgent,
-	knot: KnotOrigin,
+	target: CobTarget,
 	from: CobRef
 ): Promise<void> => {
 	const { repo, collection, rkey } = parseCanonicalResourceUri(from.uri);
-	await knotProcedure(agent, knot, didOf(repo), DELETE_NSID, {
+	await knotProcedure(agent, target.knot, didOf(repo), DELETE_NSID, {
 		collection: nsidOf(collection),
 		rkey: recordKeyOf(rkey),
 		swapRecord: from.cid
@@ -280,18 +286,18 @@ export const readFresh = async <T>(
 // a bare uri edits whatever the knot has, last write wins
 export const updateCob = async <T extends { $type: string }>(
 	agent: OAuthUserAgent,
-	knot: KnotOrigin,
+	target: CobTarget,
 	from: AtUri | CobRef,
 	mutate: (current: T) => T
 ): Promise<CobRecord<T>> => {
 	const current =
 		typeof from === "string"
-			? await readCob<T>(knot, from, agent)
-			: await readFresh<T>(knot, from, agent);
+			? await readCob<T>(target.knot, from, agent)
+			: await readFresh<T>(target.knot, from, agent);
 	const { [EDITOR_FIELD]: _, ...stored } = current.value as T & { [EDITOR_FIELD]?: string };
 	const value = mutate(stored as T);
 	try {
-		return { ...(await editCob(agent, knot, current, value)), value };
+		return { ...(await editCob(agent, target, current, value)), value };
 	} catch (cause) {
 		throw isStaleSwap(cause) ? new StaleEditError() : cause;
 	}

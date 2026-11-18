@@ -6,7 +6,7 @@
 		type CommentFilter,
 		type CommentView
 	} from "#lib/components/comment/comments.ts";
-	import type { KnotOrigin } from "#lib/api/syntax.ts";
+	import type { CobTarget } from "#lib/api/cob.ts";
 	import type { Blob } from "@atcute/lexicons/interfaces";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
@@ -32,7 +32,7 @@
 		ownerHandle: string;
 		repoName: string;
 		markup: MarkupContext;
-		knot?: KnotOrigin;
+		target?: CobTarget;
 		currentVersion: number;
 		versions: PullVersion[];
 		versionHref: (version: number) => ResolvedPathname;
@@ -48,7 +48,7 @@
 		ownerHandle,
 		repoName,
 		markup,
-		knot,
+		target,
 		currentVersion,
 		versions,
 		versionHref,
@@ -130,7 +130,7 @@
 						<PullReviewComment
 							{comment}
 							{markup}
-							{knot}
+							{target}
 							onedit={onUpdateComment}
 							ondelete={onDeleteComment}
 							active={group.version === currentVersion}

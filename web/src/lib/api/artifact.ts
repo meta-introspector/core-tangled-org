@@ -1,11 +1,17 @@
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import * as v from "@atcute/lexicons/validations";
 import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
-import { createCob, eraseCob, uploadBlobToKnot, type CobRef } from "#lib/api/cob.ts";
+import {
+	createCob,
+	eraseCob,
+	uploadBlobToKnot,
+	type CobRef,
+	type CobTarget
+} from "#lib/api/cob.ts";
 import { jsonGet } from "#lib/api/_request.ts";
 import * as RepoArtifact from "#lib/api/lexicons/types/org/tangled/repo/artifact.ts";
 import type * as ListArtifacts from "#lib/api/lexicons/types/org/tangled/repo/listArtifacts.ts";
-import { datetimeOf, nsidOf, type Did, type KnotOrigin } from "#lib/api/syntax.ts";
+import { datetimeOf, nsidOf, type Did } from "#lib/api/syntax.ts";
 
 export const ARTIFACT_COLLECTION = nsidOf("org.tangled.repo.artifact");
 export const MAX_ARTIFACT_BYTES = 52_428_800;
@@ -71,14 +77,14 @@ export const listArtifacts = async (
 
 export const uploadArtifact = async (
 	agent: OAuthUserAgent,
-	knot: KnotOrigin,
+	target: CobTarget,
 	repo: Did,
 	{ file, oid }: { file: File; oid: string }
 ): Promise<CobRef & { summary: ArtifactSummary }> => {
 	if (file.size > MAX_ARTIFACT_BYTES) throw new Error("Artifacts can be at most 50 MB.");
 	const blob = await uploadBlobToKnot(
 		agent,
-		knot,
+		target.knot,
 		repo,
 		await file.arrayBuffer(),
 		file.type || "application/octet-stream"
@@ -90,7 +96,7 @@ export const uploadArtifact = async (
 		artifact: blob,
 		createdAt: datetimeOf(new Date().toISOString())
 	};
-	const ref = await createCob(agent, knot, repo, ARTIFACT_COLLECTION, record);
+	const ref = await createCob(agent, target, repo, ARTIFACT_COLLECTION, record);
 	return {
 		...ref,
 		summary: {
@@ -105,5 +111,5 @@ export const uploadArtifact = async (
 	};
 };
 
-export const deleteArtifact = (agent: OAuthUserAgent, knot: KnotOrigin, artifact: CobRef) =>
-	eraseCob(agent, knot, artifact);
+export const deleteArtifact = (agent: OAuthUserAgent, target: CobTarget, artifact: CobRef) =>
+	eraseCob(agent, target, artifact);

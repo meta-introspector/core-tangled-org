@@ -1,6 +1,7 @@
 <script lang="ts">
 	import InlineMarkdown from "#lib/components/ui/InlineMarkdown.svelte";
-	import { didOf, type KnotOrigin } from "#lib/api/syntax.ts";
+	import type { CobTarget } from "#lib/api/cob.ts";
+	import { didOf } from "#lib/api/syntax.ts";
 	import type { Blob } from "@atcute/lexicons/interfaces";
 	import { uploadPending } from "#lib/api/markupBlobs.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
@@ -40,7 +41,7 @@
 		};
 		markup: MarkupContext;
 		reactions?: ReactionGroup[];
-		knot?: KnotOrigin;
+		target?: CobTarget;
 		reactionsAlwaysShow?: boolean;
 		reactionsSummary?: "phone" | "always";
 		targetBranchHref?: ResolvedPathname;
@@ -71,7 +72,7 @@
 		ticket,
 		markup,
 		reactions = [],
-		knot,
+		target,
 		reactionsAlwaysShow = false,
 		reactionsSummary = "phone",
 		targetBranchHref,
@@ -206,7 +207,7 @@
 						{reactions}
 						subjectUri={ticket.uri}
 						subjectCid={ticket.cid}
-						{knot}
+						{target}
 						alwaysShow={reactionsAlwaysShow}
 						summarize={reactionsSummary}
 						class="shrink-0"

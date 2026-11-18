@@ -1,7 +1,7 @@
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 import { createBobbinClient, type BobbinContext, type XrpcRequestInit } from "#lib/api/client.ts";
-import { createCob, eraseCob, readCob } from "#lib/api/cob.ts";
+import { createCob, eraseCob, readCob, type CobTarget } from "#lib/api/cob.ts";
 import type * as OrgTangledLabelDefinition from "#lib/api/lexicons/types/org/tangled/label/definition.ts";
 import type * as OrgTangledLabelDefs from "#lib/api/lexicons/types/org/tangled/label/defs.ts";
 import { collect } from "#lib/api/pagination.ts";
@@ -17,7 +17,6 @@ import {
 	recordKeyOf,
 	type AtUri,
 	type Did,
-	type KnotOrigin,
 	type LabelKey
 } from "#lib/api/syntax.ts";
 
@@ -67,7 +66,7 @@ const labelSlugOf = (name: string): LabelKey =>
 // an erased key can't be used again
 export const createRepoLabel = async (
 	agent: OAuthUserAgent,
-	knot: KnotOrigin,
+	target: CobTarget,
 	repoDid: Did,
 	bobbinUrl: string,
 	{ name, color }: CustomLabelInput
@@ -80,7 +79,7 @@ export const createRepoLabel = async (
 	};
 	const written = await createCob(
 		agent,
-		knot,
+		target,
 		repoDid,
 		LABEL_DEFINITION_COLLECTION,
 		value,
@@ -92,12 +91,12 @@ export const createRepoLabel = async (
 
 export const deleteRepoLabel = async (
 	agent: OAuthUserAgent,
-	knot: KnotOrigin,
+	target: CobTarget,
 	bobbinUrl: string,
 	uri: string
 ): Promise<void> => {
-	const current = await readCob<LabelDefinition>(knot, atUriOf(uri), agent);
-	await eraseCob(agent, knot, current);
+	const current = await readCob<LabelDefinition>(target.knot, atUriOf(uri), agent);
+	await eraseCob(agent, target, current);
 	await awaitDeletedRecord(createBobbinClient({ serviceUrl: bobbinUrl }), current.uri);
 };
 

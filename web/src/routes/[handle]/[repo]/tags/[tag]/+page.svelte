@@ -33,7 +33,7 @@
 				oid={tag.commitHash}
 				base={`/${repo.ownerHandle}/${repo.name}`}
 				repoDid={repo.repoDid}
-				knot={repo.knot}
+				{repo}
 				canPush={access.canPush}
 			/>
 		</TagCard>

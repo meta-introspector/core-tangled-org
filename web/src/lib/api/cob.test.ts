@@ -8,6 +8,7 @@ import type * as Cob from "#lib/api/cob.ts";
 
 const agent = { sub: "did:plc:limpet" } as unknown as OAuthUserAgent;
 const knot = knotOf("knot.example.com");
+const target = { knot, private: false };
 const repo = didOf("did:plc:barnacle");
 const collection = nsidOf("org.tangled.track.ticket");
 const record = { $type: "org.tangled.track.ticket", title: { text: "kelp" } };
@@ -52,7 +53,7 @@ describe("cob writes go to the repo's knot", () => {
 	it("creates without an rkey and returns what the knot minted", async () => {
 		const { cob, minted, calls, sent } = await load();
 
-		const result = await cob.createCob(agent, knot, repo, collection, record);
+		const result = await cob.createCob(agent, target, repo, collection, record);
 
 		expect(result).toEqual(written);
 		expect(calls[0].url).toBe(`https://${knot}/xrpc/com.atproto.repo.createRecord`);
@@ -69,7 +70,7 @@ describe("cob writes go to the repo's knot", () => {
 
 		await cob.createCob(
 			agent,
-			knot,
+			target,
 			repo,
 			nsidOf("org.tangled.label.definition"),
 			label,
@@ -87,7 +88,7 @@ describe("cob writes go to the repo's knot", () => {
 	it("edits the record the ref names, against its cid", async () => {
 		const { cob, minted, sent } = await load();
 
-		await cob.editCob(agent, knot, from, record);
+		await cob.editCob(agent, target, from, record);
 
 		expect(sent()).toEqual({ repo, collection, rkey: "3lk", swapRecord: readCid, record });
 		expect(minted[0]).toEqual({ aud: repo, lxm: "com.atproto.repo.putRecord" });
@@ -96,7 +97,7 @@ describe("cob writes go to the repo's knot", () => {
 	it("erases the record the ref names, against its cid", async () => {
 		const { cob, minted, sent } = await load(() => Response.json({ commit: {} }));
 
-		await cob.eraseCob(agent, knot, from);
+		await cob.eraseCob(agent, target, from);
 
 		expect(sent()).toEqual({ repo, collection, rkey: "3lk", swapRecord: readCid });
 		expect(minted[0].lxm).toBe("com.atproto.repo.deleteRecord");
@@ -110,9 +111,9 @@ describe("cob writes go to the repo's knot", () => {
 			() => Response.json({ commit: {} })
 		);
 
-		await cob.createCob(agent, knot, repo, collection, record);
-		await cob.editCob(agent, knot, from, record);
-		await cob.eraseCob(agent, knot, from);
+		await cob.createCob(agent, target, repo, collection, record);
+		await cob.editCob(agent, target, from, record);
+		await cob.eraseCob(agent, target, from);
 
 		expect(attested).toStrictEqual([
 			{ agent, subject: written, knot, change },
@@ -125,7 +126,7 @@ describe("cob writes go to the repo's knot", () => {
 			Response.json({ ...written, "x-tngl-change": "not-an-oid" })
 		);
 
-		const result = await cob.createCob(agent, knot, repo, collection, record);
+		const result = await cob.createCob(agent, target, repo, collection, record);
 
 		expect(result).toEqual(written);
 		expect(attested).toStrictEqual([{ agent, subject: written, knot, change: undefined }]);
@@ -136,7 +137,7 @@ describe("cob writes go to the repo's knot", () => {
 			Response.json({ error: "Forbidden" }, { status: 403 })
 		);
 
-		await cob.createCob(agent, knot, repo, collection, record).catch(() => {});
+		await cob.createCob(agent, target, repo, collection, record).catch(() => {});
 
 		expect(attested).toEqual([]);
 	});
@@ -146,7 +147,7 @@ describe("cob writes go to the repo's knot", () => {
 		const read = vi.fn().mockResolvedValue("stale");
 
 		await cache.cached("issues:did:plc:barnacle:open:", 30_000, read);
-		await cob.createCob(agent, knot, repo, collection, record);
+		await cob.createCob(agent, target, repo, collection, record);
 		await cache.cached("issues:did:plc:barnacle:open:", 30_000, read);
 
 		expect(read).toHaveBeenCalledTimes(2);
@@ -159,7 +160,7 @@ describe("cob writes go to the repo's knot", () => {
 		const read = vi.fn().mockResolvedValue("fresh");
 
 		await cache.cached("issues:did:plc:barnacle:open:", 30_000, read);
-		const thrown = await cob.createCob(agent, knot, repo, collection, record).catch((e) => e);
+		const thrown = await cob.createCob(agent, target, repo, collection, record).catch((e) => e);
 		await cache.cached("issues:did:plc:barnacle:open:", 30_000, read);
 
 		expect(thrown).toBeInstanceOf(ClientResponseError);
@@ -216,7 +217,13 @@ describe("cob writes go to the repo's knot", () => {
 
 	it("accepts validated origin strings in place of URLs", async () => {
 		const { cob, calls } = await load();
-		await cob.createCob(agent, knotOf("knot.example.com"), repo, collection, record);
+		await cob.createCob(
+			agent,
+			{ knot: knotOf("knot.example.com"), private: false },
+			repo,
+			collection,
+			record
+		);
 		expect(calls[0].url).toBe("https://knot.example.com/xrpc/com.atproto.repo.createRecord");
 	});
 });
@@ -236,7 +243,7 @@ describe("updateCob edits the version the knot holds", () => {
 
 		const result = await cob.updateCob(
 			agent,
-			knot,
+			target,
 			uri,
 			(current: typeof record & { body?: string }) => ({ ...current, body: "new" })
 		);
@@ -261,7 +268,7 @@ describe("updateCob edits the version the knot holds", () => {
 	it("swaps against the version the page loaded", async () => {
 		const { cob, sent } = await load(() => Response.json(stored));
 
-		await cob.updateCob(agent, knot, loaded, touch);
+		await cob.updateCob(agent, target, loaded, touch);
 
 		expect(sent(1).swapRecord).toBe(storedCid);
 	});
@@ -269,7 +276,7 @@ describe("updateCob edits the version the knot holds", () => {
 	it("sends nothing when the knot moved past the loaded version", async () => {
 		const { cob, calls } = await load(() => Response.json(stored));
 
-		await expect(cob.updateCob(agent, knot, from, touch)).rejects.toBeInstanceOf(
+		await expect(cob.updateCob(agent, target, from, touch)).rejects.toBeInstanceOf(
 			cob.StaleEditError
 		);
 		expect(calls).toHaveLength(1);
@@ -279,15 +286,37 @@ describe("updateCob edits the version the knot holds", () => {
 		const refusal = (error: string) => () =>
 			Response.json({ error, message: "no" }, { status: 409 });
 		const swapped = await load(() => Response.json(stored), refusal("InvalidSwap"));
-		await expect(swapped.cob.updateCob(agent, knot, loaded, touch)).rejects.toBeInstanceOf(
+		await expect(swapped.cob.updateCob(agent, target, loaded, touch)).rejects.toBeInstanceOf(
 			swapped.cob.StaleEditError
 		);
 
 		const conflict = await load(() => Response.json(stored), refusal("Conflict"));
-		await expect(conflict.cob.updateCob(agent, knot, loaded, touch)).rejects.toMatchObject({
+		await expect(conflict.cob.updateCob(agent, target, loaded, touch)).rejects.toMatchObject({
 			status: 409,
 			error: "Conflict"
 		});
+	});
+});
+
+describe("attestations follow the repo's visibility", () => {
+	const at = (isPrivate: boolean) => ({ knot, private: isPrivate });
+
+	it("attests nothing for a private repo's create or edit", async () => {
+		const { cob, attested } = await load();
+
+		await cob.createCob(agent, at(true), repo, collection, record);
+		await cob.editCob(agent, at(true), from, record);
+
+		expect(attested).toEqual([]);
+	});
+
+	it("still attests a public repo's", async () => {
+		const { cob, attested } = await load();
+
+		await cob.createCob(agent, at(false), repo, collection, record);
+		await cob.editCob(agent, at(false), from, record);
+
+		expect(attested.map((call) => call.knot)).toEqual([knot, knot]);
 	});
 });
 
@@ -313,7 +342,7 @@ describe("reading a private repo's record", () => {
 	it("edits it the same way", async () => {
 		const { cob, sent } = await load(hidden, () => Response.json(stored));
 
-		await cob.updateCob(agent, knot, loaded, (current: typeof record) => current);
+		await cob.updateCob(agent, target, loaded, (current: typeof record) => current);
 
 		expect(sent(2).swapRecord).toBe(storedCid);
 	});

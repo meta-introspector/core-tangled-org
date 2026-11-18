@@ -4,8 +4,8 @@
 	import Pencil from "$icon/pencil";
 	import Trash2 from "$icon/trash-2";
 	import { deleteComment, eraseComment } from "#lib/api/comment.ts";
-	import { cobRefOf } from "#lib/api/cob.ts";
-	import { atUriOf, recordKeyOf, type KnotOrigin } from "#lib/api/syntax.ts";
+	import { cobRefOf, type CobTarget } from "#lib/api/cob.ts";
+	import { atUriOf, recordKeyOf } from "#lib/api/syntax.ts";
 	import { awaitDeletedRecord } from "#lib/api/awaitRecord.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
@@ -38,14 +38,22 @@
 		subjectUri: string;
 		subjectCid?: string;
 		markup: MarkupContext;
-		knot?: KnotOrigin;
+		target?: CobTarget;
 		onsubmitted?: (submitted: ThreadInput) => void;
 		onedited?: (edited: ThreadInput) => void;
 		ondeleted?: (uri: string) => void;
 	}
 
-	let { thread, subjectUri, subjectCid, markup, knot, onsubmitted, onedited, ondeleted }: Props =
-		$props();
+	let {
+		thread,
+		subjectUri,
+		subjectCid,
+		markup,
+		target,
+		onsubmitted,
+		onedited,
+		ondeleted
+	}: Props = $props();
 
 	const auth = getAuth();
 	const currentUser = $derived(auth?.currentUser ?? null);
@@ -73,9 +81,9 @@
 	const deleteSelected = createAction(async (comment: CommentView) => {
 		if (!auth) return;
 		// the knot checks permission itself, but a pds write has to come from the owner
-		const agent = knot ? auth.agent : await auth.agentFor(comment.authorDid as Did);
+		const agent = target ? auth.agent : await auth.agentFor(comment.authorDid as Did);
 		if (!agent) return;
-		if (knot) await eraseComment(agent, knot, cobRefOf(comment));
+		if (target) await eraseComment(agent, target, cobRefOf(comment));
 		else await deleteComment(agent, recordKeyOf(comment.rkey));
 		await awaitDeletedRecord(
 			createBobbinClient({ serviceUrl: auth.bobbinUrl }),
@@ -110,7 +118,7 @@
 			<ReactionPicker
 				subjectUri={comment.uri}
 				subjectCid={comment.cid}
-				{knot}
+				{target}
 				groups={held.of(comment.uri)}
 				onchange={(next) => held.set(comment.uri, next)}
 				dropdownOrigin="tr"
@@ -174,7 +182,7 @@
 		createdAt={comment.createdAt}
 		body={comment.body}
 		{markup}
-		{knot}
+		{target}
 		rows={4}
 		placeholder="Edit your comment. Markdown is supported."
 		submitLabel="Save"
@@ -218,7 +226,7 @@
 			reactions={held.of(thread.self.uri)}
 			subjectUri={thread.self.uri}
 			subjectCid={thread.self.cid}
-			{knot}
+			{target}
 			onreactionschange={(next) => held.set(thread.self.uri, next)}
 			editor={editingUri === thread.self.uri ? selfEditor : undefined}
 			actions={thread.self.deleted ? undefined : selfActions}
@@ -251,7 +259,7 @@
 						reactions={held.of(reply.uri)}
 						subjectUri={reply.uri}
 						subjectCid={reply.cid}
-						{knot}
+						{target}
 						onreactionschange={(next) => held.set(reply.uri, next)}
 						editor={editingUri === reply.uri ? replyEditor : undefined}
 						actions={replyActions}
@@ -280,7 +288,7 @@
 				authorDid={currentUser.did}
 				authorHandle={currentUser.handle}
 				{markup}
-				{knot}
+				{target}
 				{onsubmitted}
 			/>
 		</div>

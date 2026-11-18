@@ -1,8 +1,15 @@
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { createCob, eraseCob, updateCob, type CobRecord, type CobRef } from "#lib/api/cob.ts";
+import {
+	createCob,
+	eraseCob,
+	updateCob,
+	type CobRecord,
+	type CobRef,
+	type CobTarget
+} from "#lib/api/cob.ts";
 import { filterBlobsFromMarkdown } from "#lib/api/markupBlobs.ts";
 import type { Blob } from "@atcute/lexicons/interfaces";
-import { datetimeOf, nsidOf, type Did, type KnotOrigin, type LabelKey } from "#lib/api/syntax.ts";
+import { datetimeOf, nsidOf, type Did, type LabelKey } from "#lib/api/syntax.ts";
 import type { TicketRecord, TicketState } from "#lib/api/records.ts";
 
 // a pull is a ticket with a target branch
@@ -43,7 +50,7 @@ const labelsOf = (keys: readonly LabelKey[]) =>
 
 export const createTicket = async (
 	agent: OAuthUserAgent,
-	knot: KnotOrigin,
+	target: CobTarget,
 	repo: Did,
 	{ title, body, blobs, targetBranch, tangledLabels }: TicketProse
 ): Promise<CobRecord<TicketRecord>> => {
@@ -56,17 +63,17 @@ export const createTicket = async (
 		...(tangledLabels ? { tangledLabels: labelsOf(tangledLabels) } : {}),
 		createdAt: datetimeOf(new Date().toISOString())
 	};
-	return { ...(await createCob(agent, knot, repo, TICKET_COLLECTION, record)), value: record };
+	return { ...(await createCob(agent, target, repo, TICKET_COLLECTION, record)), value: record };
 };
 
 // a put replaces everything, so start from the stored record
 export const editTicket = (
 	agent: OAuthUserAgent,
-	knot: KnotOrigin,
+	target: CobTarget,
 	from: CobRef,
 	{ title, body, blobs, targetBranch, tangledLabels }: TicketProse
 ): Promise<CobRecord<TicketRecord>> =>
-	updateCob<TicketRecord>(agent, knot, from, (current) => ({
+	updateCob<TicketRecord>(agent, target, from, (current) => ({
 		...current,
 		title: titleOf(title),
 		body: bodyOf(body, blobs, current.body),
@@ -76,33 +83,36 @@ export const editTicket = (
 
 export const setTicketState = (
 	agent: OAuthUserAgent,
-	knot: KnotOrigin,
+	target: CobTarget,
 	from: CobRef,
 	state: TicketState
 ): Promise<CobRecord<TicketRecord>> =>
-	updateCob<TicketRecord>(agent, knot, from, (current) => ({ ...current, state }));
+	updateCob<TicketRecord>(agent, target, from, (current) => ({ ...current, state }));
 
 export const setTicketLabels = (
 	agent: OAuthUserAgent,
-	knot: KnotOrigin,
+	target: CobTarget,
 	from: CobRef,
 	keys: readonly LabelKey[]
 ): Promise<CobRecord<TicketRecord>> =>
-	updateCob<TicketRecord>(agent, knot, from, (current) => ({
+	updateCob<TicketRecord>(agent, target, from, (current) => ({
 		...current,
 		tangledLabels: labelsOf(keys)
 	}));
 
 export const setTicketAssignees = (
 	agent: OAuthUserAgent,
-	knot: KnotOrigin,
+	target: CobTarget,
 	from: CobRef,
 	assignees: readonly Did[]
 ): Promise<CobRecord<TicketRecord>> =>
-	updateCob<TicketRecord>(agent, knot, from, (current) => ({
+	updateCob<TicketRecord>(agent, target, from, (current) => ({
 		...current,
 		assignees: assignees.length ? [...assignees] : undefined
 	}));
 
-export const eraseTicket = (agent: OAuthUserAgent, knot: KnotOrigin, from: CobRef): Promise<void> =>
-	eraseCob(agent, knot, from);
+export const eraseTicket = (
+	agent: OAuthUserAgent,
+	target: CobTarget,
+	from: CobRef
+): Promise<void> => eraseCob(agent, target, from);

@@ -33,7 +33,7 @@
 		<IssueForm
 			{markup}
 			repoDid={repo.repoDid ?? ""}
-			knot={repo.knot}
+			{repo}
 			bobbinUrl={data.publicConfig?.bobbinUrl}
 			onsaved={handleSaved}
 			oncancel={handleCancel}

@@ -1,3 +1,4 @@
+import { now } from "@atcute/tid";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import type { AttestationSubject } from "#lib/api/attestation.ts";
@@ -257,6 +258,20 @@ describe("attest and flushAttestations", () => {
 
 		expect(writes[0]?.record.change).toBe(change);
 		expect(asked).not.toHaveBeenCalled();
+	});
+
+	it("drops an entry queued before it recorded that the repo is public", async () => {
+		const rkey = now();
+		store.set(
+			`tangled:attestations:did:plc:writer:${rkey}`,
+			JSON.stringify({ rkey, subject, createdAt: new Date().toISOString() })
+		);
+		const { attestation, attempts, queued } = await loadWith(succeed);
+
+		await attestation.flushAttestations(agent);
+		await queued(0);
+
+		expect(attempts.count).toBe(0);
 	});
 
 	it("dismissal mid-flush drops queued entries and lets in-flight writes finish", async () => {

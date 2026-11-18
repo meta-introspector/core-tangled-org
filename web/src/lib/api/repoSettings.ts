@@ -10,7 +10,7 @@ import { mainSchema as deleteRepoSchema } from "#lib/api/lexicons/types/org/tang
 import type { $output as SetDefaultBranchOutput } from "#lib/api/lexicons/types/org/tangled/git/setDefaultBranch.ts";
 import type { Main as DeclarationRecord } from "#lib/api/lexicons/types/org/tangled/repo/declaration.ts";
 import type { RepoRecord } from "#lib/api/records.ts";
-import { knotFor } from "#lib/api/repo.ts";
+import { cobTarget, knotFor } from "#lib/api/repo.ts";
 import { atUriOf, didOf, nsidOf, recordKeyOf } from "#lib/api/syntax.ts";
 import { createRecord, deleteRecord, readRecord } from "#lib/api/write.ts";
 
@@ -41,6 +41,7 @@ export const editedManifest = (manifest: RepoRecord, edit: ManifestEdit): RepoRe
 export interface RepoHome {
 	uri: string;
 	knot: string;
+	private: boolean;
 }
 
 const saveManifest = async (
@@ -49,12 +50,7 @@ const saveManifest = async (
 	repo: RepoHome,
 	mutate: (manifest: RepoRecord) => RepoRecord
 ): Promise<CobRef> => {
-	const written = await updateCob<RepoRecord>(
-		agent,
-		knotFor(repo.knot),
-		atUriOf(repo.uri),
-		mutate
-	);
+	const written = await updateCob<RepoRecord>(agent, cobTarget(repo), atUriOf(repo.uri), mutate);
 	await awaitIndexedRecord(createBobbinClient({ serviceUrl: bobbinUrl }), written);
 	return written;
 };

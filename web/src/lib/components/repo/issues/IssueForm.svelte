@@ -6,7 +6,8 @@
 	import X from "$icon/x";
 	import { page } from "$app/state";
 	import { createTicket, editTicket } from "#lib/api/ticket.ts";
-	import { knotFor } from "#lib/api/repo.ts";
+	import { cobTarget } from "#lib/api/repo.ts";
+	import type { RepoInfo } from "#lib/components/repo/types.ts";
 	import { didOf } from "#lib/api/syntax.ts";
 	import { cobRefOf, type CobRecord } from "#lib/api/cob.ts";
 	import { uploadPending, type PendingImage } from "#lib/api/markupBlobs.ts";
@@ -30,7 +31,7 @@
 
 	interface Props {
 		repoDid: string;
-		knot: string;
+		repo: Pick<RepoInfo, "knot" | "private">;
 		markup: MarkupContext;
 		mode?: "create" | "edit";
 		authorDid?: string;
@@ -48,7 +49,7 @@
 
 	let {
 		repoDid,
-		knot,
+		repo,
 		markup,
 		mode = "create",
 		authorDid,
@@ -94,7 +95,7 @@
 			return;
 		}
 		const agent = await auth.agentFor(actingDid as Did);
-		const knotOrigin = knotFor(knot);
+		const target = cobTarget(repo);
 		const editing = uri ? cobRefOf({ uri, cid }) : created?.saved;
 		const upload = () =>
 			uploadPending(
@@ -108,12 +109,12 @@
 			created && created.title === title && created.body === body
 				? created.saved
 				: editing
-					? await editTicket(agent, knotOrigin, editing, {
+					? await editTicket(agent, target, editing, {
 							title,
 							body,
 							blobs: await upload()
 						})
-					: await createTicket(agent, knotOrigin, didOf(repoDid), {
+					: await createTicket(agent, target, didOf(repoDid), {
 							title,
 							body,
 							blobs: await upload()

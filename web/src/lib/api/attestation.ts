@@ -42,6 +42,8 @@ export interface PendingAttestation {
 	subject: AttestationSubject;
 	knot?: KnotOrigin;
 	change?: GitOid;
+	// stored entries missing this may belong to a private repo
+	public?: true;
 	createdAt: Datetime;
 	failedAt?: Datetime;
 }
@@ -54,7 +56,15 @@ const parsePending = (raw: string | null): PendingAttestation | undefined => {
 		return undefined;
 	}
 	if (typeof value !== "object" || value === null) return undefined;
-	const { rkey, subject, knot, change, createdAt, failedAt } = value as Record<string, unknown>;
+	const {
+		rkey,
+		subject,
+		knot,
+		change,
+		createdAt,
+		failedAt,
+		public: open
+	} = value as Record<string, unknown>;
 	const typed = subject as Record<string, unknown> | null;
 	if (typeof rkey !== "string" || typeof createdAt !== "string") return undefined;
 	if (typeof typed?.uri !== "string" || typeof typed.cid !== "string") return undefined;
@@ -64,6 +74,7 @@ const parsePending = (raw: string | null): PendingAttestation | undefined => {
 			subject: { uri: atUriOf(typed.uri), cid: cidOf(typed.cid) },
 			...(typeof knot === "string" ? { knot: knotOf(knot) } : {}),
 			...(typeof change === "string" ? { change: gitOidOf(change) } : {}),
+			...(open === true ? { public: true as const } : {}),
 			createdAt: datetimeOf(createdAt),
 			...(typeof failedAt === "string" ? { failedAt: datetimeOf(failedAt) } : {})
 		};
@@ -208,7 +219,7 @@ export const flushAttestations = async (agent: OAuthUserAgent): Promise<string[]
 				attempted.add(entry.rkey);
 				try {
 					if (!read(did).some((live) => live.rkey === entry.rkey)) continue;
-					if (isSettled(did, entry)) {
+					if (isSettled(did, entry) || !entry.public) {
 						guarded(() => {
 							localStorage.removeItem(`${under(STORAGE_PREFIX, did)}${entry.rkey}`);
 							announce();
@@ -256,6 +267,7 @@ export const attest = (
 		subject,
 		...(knot ? { knot } : {}),
 		...(change ? { change } : {}),
+		public: true,
 		createdAt: datetimeOf(new Date().toISOString())
 	});
 	void flushAttestations(agent).catch(() => undefined);

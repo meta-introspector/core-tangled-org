@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { getAuth } from "#lib/auth.svelte.ts";
-	import type { KnotOrigin } from "#lib/api/syntax.ts";
+	import type { CobTarget } from "#lib/api/cob.ts";
 	import CommentBox from "#lib/components/comment/CommentBox.svelte";
 	import CommentList from "#lib/components/comment/CommentList.svelte";
 	import OlderComments from "#lib/components/comment/OlderComments.svelte";
@@ -21,7 +21,7 @@
 		subjectUri: string;
 		subjectCid?: string;
 		markup: MarkupContext;
-		knot?: KnotOrigin;
+		target?: CobTarget;
 		bobbinUrl?: string;
 		class?: string;
 	}
@@ -31,7 +31,7 @@
 		subjectUri,
 		subjectCid,
 		markup,
-		knot,
+		target,
 		bobbinUrl,
 		class: className = ""
 	}: Props = $props();
@@ -62,7 +62,7 @@
 		{subjectUri}
 		{subjectCid}
 		{markup}
-		{knot}
+		{target}
 		{onsubmitted}
 		{onedited}
 		{ondeleted}
@@ -75,7 +75,7 @@
 			authorDid={auth.currentDid}
 			authorHandle={auth.currentUser?.handle ?? ""}
 			{markup}
-			{knot}
+			{target}
 			{onsubmitted}
 		/>
 	{:else}

@@ -7,7 +7,7 @@
 	import { deleteRepoLabel, type LabelView } from "#lib/api/labels.ts";
 	import { setRepositoryPinned } from "#lib/api/pinning.ts";
 	import { loadProfile } from "#lib/api/profileSettings.ts";
-	import { knotFor } from "#lib/api/repo.ts";
+	import { cobTarget } from "#lib/api/repo.ts";
 	import type { RecordView, RepoRecord } from "#lib/api/records.ts";
 	import { deleteRepo, editManifest, setDefaultBranch } from "#lib/api/repoSettings.ts";
 	import { agentActingAs } from "#lib/api/actAs.ts";
@@ -144,7 +144,7 @@
 		const agent = await agentActingAs(auth.agent, actAs);
 		if (!agent) return;
 		try {
-			await deleteRepoLabel(agent, knotFor(repo.knot), bobbinUrl, label.uri);
+			await deleteRepoLabel(agent, cobTarget(repo), bobbinUrl, label.uri);
 		} finally {
 			await refreshAll();
 		}

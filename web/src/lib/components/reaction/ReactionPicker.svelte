@@ -2,7 +2,7 @@
 	import { page } from "$app/state";
 	import SmilePlus from "$icon/smile-plus";
 	import { createAction } from "#lib/action.svelte.ts";
-	import type { KnotOrigin } from "#lib/api/syntax.ts";
+	import type { CobTarget } from "#lib/api/cob.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
@@ -20,7 +20,7 @@
 	interface Props {
 		subjectUri: string;
 		subjectCid?: string;
-		knot?: KnotOrigin;
+		target?: CobTarget;
 		groups: ReactionGroup[];
 		onchange: (next: ReactionGroup[]) => void;
 		dropdownAlign?: DropdownVariants["align"];
@@ -31,7 +31,7 @@
 	let {
 		subjectUri,
 		subjectCid,
-		knot,
+		target,
 		groups,
 		onchange,
 		dropdownAlign,
@@ -57,7 +57,7 @@
 		const bobbinUrl = page.data.publicConfig?.bobbinUrl;
 		await toggleReaction({
 			agent,
-			knot,
+			target,
 			subject: { uri: subjectUri, cid: subjectCid },
 			kind,
 			viewer,

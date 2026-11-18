@@ -35,7 +35,7 @@
 	import PullCommitList from "#lib/components/repo/pulls/PullCommitList.svelte";
 	import type { PullCommitSelection } from "#lib/components/repo/pulls/pullCommitSelection.ts";
 	import PullCommitListHeader from "#lib/components/repo/pulls/PullCommitListHeader.svelte";
-	import { knotFor, type BranchSummary } from "#lib/api/repo.ts";
+	import { cobTarget, type BranchSummary } from "#lib/api/repo.ts";
 	import type { Range } from "#lib/components/ui/RangeSelector.svelte";
 	import type { SelectOption } from "#lib/components/ui/selectField.ts";
 	import SourceSelector from "#lib/components/repo/SourceSelector.svelte";
@@ -275,7 +275,7 @@
 
 		const saved = await openPull(
 			agent,
-			knotFor(repo.knot),
+			cobTarget(repo),
 			didOf(repoDid),
 			{ title, body, blobs },
 			view.targetBranch,

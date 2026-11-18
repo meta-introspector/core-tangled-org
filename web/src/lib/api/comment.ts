@@ -7,7 +7,6 @@ import {
 	type Datetime,
 	type Did,
 	type GitOid,
-	type KnotOrigin,
 	type Rkey,
 	type RawResourceUri
 } from "#lib/api/syntax.ts";
@@ -15,7 +14,14 @@ import { parseCanonicalResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
 import { jsonGet } from "#lib/api/_request.ts";
-import { createCob, eraseCob, updateCob, type CobRecord, type CobRef } from "#lib/api/cob.ts";
+import {
+	createCob,
+	eraseCob,
+	updateCob,
+	type CobRecord,
+	type CobRef,
+	type CobTarget
+} from "#lib/api/cob.ts";
 import { filterBlobsFromMarkdown } from "#lib/api/markupBlobs.ts";
 import type { Blob } from "@atcute/lexicons/interfaces";
 import type { RecordView } from "#lib/api/records.ts";
@@ -79,25 +85,25 @@ export const deleteComment = async (agent: OAuthUserAgent, rkey: Rkey): Promise<
 
 export const createComment = async (
 	agent: OAuthUserAgent,
-	knot: KnotOrigin,
+	target: CobTarget,
 	draft: CommentDraft
 ): Promise<CobRecord<CommentRecord>> => {
 	const record = commentRecord(draft);
 	const { repo } = parseCanonicalResourceUri(draft.subject.uri);
 	return {
-		...(await createCob(agent, knot, didOf(repo), COMMENT_COLLECTION, record)),
+		...(await createCob(agent, target, didOf(repo), COMMENT_COLLECTION, record)),
 		value: record
 	};
 };
 
 export const editComment = (
 	agent: OAuthUserAgent,
-	knot: KnotOrigin,
+	target: CobTarget,
 	from: CobRef,
 	text: string,
 	blobs?: readonly Blob[]
 ): Promise<CobRecord<CommentRecord>> =>
-	updateCob<CommentRecord>(agent, knot, from, (current) => ({
+	updateCob<CommentRecord>(agent, target, from, (current) => ({
 		...current,
 		body: {
 			...current.body,
@@ -108,9 +114,9 @@ export const editComment = (
 
 export const eraseComment = (
 	agent: OAuthUserAgent,
-	knot: KnotOrigin,
+	target: CobTarget,
 	from: CobRef
-): Promise<void> => eraseCob(agent, knot, from);
+): Promise<void> => eraseCob(agent, target, from);
 
 export interface CommentListPage {
 	cursor?: string | null;

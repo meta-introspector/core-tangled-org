@@ -32,6 +32,7 @@
 		ownerHandle: "bob.test",
 		repoDid: "did:plc:repo",
 		knot: "knot1.tangled.sh",
+		private: false,
 		git: { defaultBranch: "main", isEmpty: false }
 	};
 	const flaggedIssue: IssueData = {

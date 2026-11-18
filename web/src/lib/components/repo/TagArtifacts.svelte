@@ -15,7 +15,8 @@
 	import { formatBytes } from "#lib/api/blob.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { cobRefOf } from "#lib/api/cob.ts";
-	import { knotFor } from "#lib/api/repo.ts";
+	import { cobTarget } from "#lib/api/repo.ts";
+	import type { RepoInfo } from "#lib/components/repo/types.ts";
 	import { didOf } from "#lib/api/syntax.ts";
 	import { rkeyFromUri } from "#lib/api/uri.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
@@ -32,11 +33,11 @@
 		oid: string;
 		base: string;
 		repoDid?: string;
-		knot?: string;
+		repo?: Pick<RepoInfo, "knot" | "private">;
 		canPush?: boolean;
 	}
 
-	let { artifacts, oid, base, repoDid, knot, canPush = false }: Props = $props();
+	let { artifacts, oid, base, repoDid, repo, canPush = false }: Props = $props();
 
 	const auth = getAuth();
 
@@ -45,14 +46,14 @@
 	const items = $derived(
 		[...added, ...artifacts].filter((artifact) => !removed.includes(artifact.uri))
 	);
-	const writable = $derived(canPush && Boolean(repoDid && knot && auth.agent));
+	const writable = $derived(canPush && Boolean(repoDid && repo?.knot && auth.agent));
 
 	let input = $state<HTMLInputElement>();
 	let phase = $state<"uploading" | "indexing">();
 
 	const upload = createAction(async (file: File) => {
 		const agent = auth.agent;
-		if (!agent || !repoDid || !knot) return;
+		if (!agent || !repoDid || !repo) return;
 		if (file.size > MAX_ARTIFACT_BYTES) {
 			throw new Error(
 				`${file.name} is ${formatBytes(file.size)}, artifacts can be at most 50 MB.`
@@ -65,7 +66,7 @@
 		}
 		try {
 			phase = "uploading";
-			const created = await uploadArtifact(agent, knotFor(knot), didOf(repoDid), {
+			const created = await uploadArtifact(agent, cobTarget(repo), didOf(repoDid), {
 				file,
 				oid
 			});
@@ -86,10 +87,10 @@
 
 	const remove = createAction(async (artifact: ArtifactSummary) => {
 		const agent = auth.agent;
-		if (!agent || !knot) return;
+		if (!agent || !repo) return;
 		await deleteArtifact(
 			agent,
-			knotFor(knot),
+			cobTarget(repo),
 			cobRefOf({ uri: artifact.uri, cid: artifact.recordCid })
 		);
 		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });

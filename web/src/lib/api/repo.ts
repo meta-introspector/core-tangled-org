@@ -4,6 +4,7 @@ import type { LineStat } from "#lib/api/diff.ts";
 import { REPO_OWNER_DOCS } from "#lib/api/descriptors.ts";
 import { enrich, handleOf, target, type Sidecar } from "#lib/api/enrich.ts";
 import { buildUrl, hostForKnot, toResponseError } from "#lib/api/_request.ts";
+import type { CobTarget } from "#lib/api/cob.ts";
 import { didOf, knotOf, nsidOf, type Did, type KnotOrigin } from "#lib/api/syntax.ts";
 import {
 	getRepoByName,
@@ -44,6 +45,11 @@ export const knotFor = (knot: string): KnotOrigin => {
 	if (!knot) throw new Error("This repository doesn't have a knot yet.");
 	return knotOf(hostForKnot(knot));
 };
+
+export const cobTarget = (repo: { knot: string; private: boolean }): CobTarget => ({
+	knot: knotFor(repo.knot),
+	private: repo.private
+});
 
 export const resolveRepoKnot = async (
 	ctx: BobbinContext,

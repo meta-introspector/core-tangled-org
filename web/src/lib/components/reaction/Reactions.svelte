@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from "$app/state";
 	import { SvelteSet } from "svelte/reactivity";
-	import type { KnotOrigin } from "#lib/api/syntax.ts";
+	import type { CobTarget } from "#lib/api/cob.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import Reaction from "#lib/components/reaction/Reaction.svelte";
@@ -26,7 +26,7 @@
 		subjectUri: string;
 		subjectCid?: string;
 		// unset on strings because they live on the pds
-		knot?: KnotOrigin;
+		target?: CobTarget;
 		class?: string;
 		onchange?: (next: ReactionGroup[]) => void;
 		showPicker?: boolean;
@@ -38,7 +38,7 @@
 		reactions,
 		subjectUri,
 		subjectCid,
-		knot,
+		target,
 		class: className = "",
 		onchange,
 		showPicker = true,
@@ -99,7 +99,7 @@
 		try {
 			await toggleReaction({
 				agent,
-				knot,
+				target,
 				subject: { uri: subjectUri, cid: subjectCid },
 				kind,
 				viewer,
@@ -120,7 +120,7 @@
 </script>
 
 {#snippet picker()}
-	<ReactionPicker {subjectUri} {subjectCid} {knot} {groups} onchange={commit} />
+	<ReactionPicker {subjectUri} {subjectCid} {target} {groups} onchange={commit} />
 {/snippet}
 
 {#if groups.length || pickerAlways}

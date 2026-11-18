@@ -7,8 +7,8 @@
 		type LabelView,
 		type SubjectLabels
 	} from "#lib/api/labels.ts";
-	import { didOf, labelKeyOf, type KnotOrigin } from "#lib/api/syntax.ts";
-	import { cobRefOf } from "#lib/api/cob.ts";
+	import { didOf, labelKeyOf } from "#lib/api/syntax.ts";
+	import { cobRefOf, type CobTarget } from "#lib/api/cob.ts";
 	import { setTicketLabels } from "#lib/api/ticket.ts";
 	import StaleReload from "#lib/components/ui/StaleReload.svelte";
 	import { didFromUri, rkeyFromUri } from "#lib/api/uri.ts";
@@ -21,7 +21,7 @@
 		subjectCid?: string | null;
 		// on a knot repo the uri authority is the repo did, not the owner
 		isOwner: boolean;
-		knot?: KnotOrigin;
+		target?: CobTarget;
 		labels: SubjectLabels;
 		listHref: string;
 		settingsHref: string;
@@ -34,7 +34,7 @@
 		subject,
 		subjectCid,
 		isOwner,
-		knot,
+		target,
 		labels,
 		listHref,
 		settingsHref,
@@ -63,7 +63,7 @@
 
 	const change = async (keys: string[]) => {
 		const agent = auth.agent;
-		if (!agent || !knot) return;
+		if (!agent || !target) return;
 		const before = applied;
 		const current = picked.map((label) => label.key);
 		const add = keys.filter((key) => !current.includes(key));
@@ -77,7 +77,7 @@
 		try {
 			const written = await setTicketLabels(
 				agent,
-				knot,
+				target,
 				cobRefOf({ uri: subject, cid: subjectCid }),
 				keys.map((key) => labelKeyOf(rkeyFromUri(key)))
 			);
@@ -90,9 +90,9 @@
 
 	const createLabel = async (name: string, color: string) => {
 		const agent = auth.agent;
-		if (!agent || !knot) return;
+		if (!agent || !target) return;
 		const repoDid = didOf(didFromUri(subject));
-		const label = await createRepoLabel(agent, knot, repoDid, auth.bobbinUrl, {
+		const label = await createRepoLabel(agent, target, repoDid, auth.bobbinUrl, {
 			name,
 			color
 		}).catch(() => null);

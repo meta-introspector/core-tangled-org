@@ -40,7 +40,7 @@
 		setTicketState
 	} from "#lib/api/ticket.ts";
 	import { didOf } from "#lib/api/syntax.ts";
-	import { knotFor } from "#lib/api/repo.ts";
+	import { cobTarget } from "#lib/api/repo.ts";
 	import { createAction } from "#lib/action.svelte.ts";
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
@@ -122,7 +122,7 @@
 
 	const issuesBase = $derived(`/${props.repo.ownerHandle}/${props.repo.name}/issues`);
 
-	const knot = $derived(knotFor(props.repo.knot));
+	const target = $derived(cobTarget(props.repo));
 
 	const narrow = new MediaQuery("width <= 45rem");
 	const labels = $derived(props.labels ?? NO_SUBJECT_LABELS);
@@ -141,7 +141,7 @@
 	}) => {
 		const agent = auth.agent;
 		if (!agent) throw new Error("Sign in to edit this issue.");
-		const written = await editTicket(agent, knot, cobRefOf(issue), { title, body, blobs });
+		const written = await editTicket(agent, target, cobRefOf(issue), { title, body, blobs });
 		if (props.bobbinUrl) {
 			await awaitIndexedOrSaved(createBobbinClient({ serviceUrl: props.bobbinUrl }), written);
 		}
@@ -156,7 +156,7 @@
 			if (!agent) throw new Error("Sign in to assign this issue.");
 			const written = await setTicketAssignees(
 				agent,
-				knot,
+				target,
 				cobRefOf(issue),
 				people.flatMap((person) => (person.did ? [didOf(person.did)] : []))
 			);
@@ -182,7 +182,7 @@
 	const changeState = createAction(async (next: TicketState) => {
 		const agent = auth.agent;
 		if (!agent) return;
-		const written = await setTicketState(agent, knot, cobRefOf(issue), next);
+		const written = await setTicketState(agent, target, cobRefOf(issue), next);
 		// the next write needs this cid, so take it before bobbin catches up
 		issue = { ...issue, state: next, cid: written.cid };
 		if (props.bobbinUrl) {
@@ -215,7 +215,7 @@
 		const agent = auth.agent;
 		if (!agent) throw new Error("Sign in to delete this issue.");
 		const from = cobRefOf(issue);
-		await eraseTicket(agent, knot, from);
+		await eraseTicket(agent, target, from);
 		if (props.bobbinUrl) {
 			await awaitDeletedRecord(createBobbinClient({ serviceUrl: props.bobbinUrl }), from.uri);
 		}
@@ -236,7 +236,7 @@
 		subject={issue.uri}
 		subjectCid={issue.cid}
 		isOwner={auth.currentDid === props.repo.ownerDid}
-		knot={props.repo.knot ? knot : undefined}
+		target={props.repo.knot ? target : undefined}
 		{labels}
 		listHref={issuesBase}
 		settingsHref={`/${props.repo.ownerHandle}/${props.repo.name}/settings#labels`}
@@ -325,7 +325,7 @@
 						targetBranch: undefined
 					}}
 					markup={props.markup}
-					knot={props.repo.knot ? knot : undefined}
+					target={props.repo.knot ? target : undefined}
 					reactions={issue.reactions}
 					reactionsAlwaysShow
 					assignees={issue.assignees}
@@ -356,7 +356,7 @@
 			subjectCid={issue.cid}
 			bobbinUrl={props.bobbinUrl}
 			markup={props.markup}
-			knot={props.repo.knot ? knot : undefined}
+			target={props.repo.knot ? target : undefined}
 			class="mt-md"
 		/>
 	</div>

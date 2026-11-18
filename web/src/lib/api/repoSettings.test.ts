@@ -75,7 +75,7 @@ const api = await import("./repoSettings");
 
 const agent = { sub: "did:plc:owner" } as unknown as OAuthUserAgent;
 const bobbin = "https://bobbin.test";
-const repo = { uri: manifestUri, knot: "knot.test", rkey: "core" };
+const repo = { uri: manifestUri, knot: "knot.test", private: false, rkey: "core" };
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -108,7 +108,7 @@ describe("editManifest", () => {
 
 		expect(updateCob).toHaveBeenCalledWith(
 			agent,
-			"knot.test",
+			{ knot: "knot.test", private: false },
 			manifestUri,
 			expect.any(Function)
 		);

@@ -3,7 +3,7 @@ import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { INVALID_HANDLE } from "#lib/api/identity.ts";
 import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 import type { BobbinContext } from "#lib/api/client.ts";
-import { cobRefOf, type CobRef } from "#lib/api/cob.ts";
+import { cobRefOf, type CobRef, type CobTarget } from "#lib/api/cob.ts";
 import {
 	react,
 	unreact,
@@ -12,7 +12,6 @@ import {
 	type ViewerReaction
 } from "#lib/api/reaction.ts";
 import type { RecordView } from "#lib/api/records.ts";
-import type { KnotOrigin } from "#lib/api/syntax.ts";
 import { authorDidOf } from "#lib/api/uri.ts";
 import { REACTION_AUTHOR_DOCS, REACTIONS, REACTOR_DOCS } from "#lib/api/descriptors.ts";
 import { enrich, handleOf, reactionsOf, target, type Sidecar } from "#lib/api/enrich.ts";
@@ -231,7 +230,7 @@ export const removeViewerReaction = (
 
 interface ToggleReaction {
 	agent: OAuthUserAgent;
-	knot?: KnotOrigin;
+	target?: CobTarget;
 	subject: { uri: string; cid?: string };
 	kind: ReactionKind;
 	viewer: { did: Did; handle: string };
@@ -243,7 +242,7 @@ interface ToggleReaction {
 // commits the change before the write and puts it back if the write throws
 export async function toggleReaction({
 	agent,
-	knot,
+	target,
 	subject,
 	kind,
 	viewer,
@@ -255,7 +254,7 @@ export async function toggleReaction({
 	if (existing) {
 		commit(removeViewerReaction(groups(), kind, viewer.did));
 		try {
-			await unreact(agent, knot, existing);
+			await unreact(agent, target, existing);
 		} catch (cause) {
 			commit(upsertViewerReaction(groups(), kind, reactorOf(viewer), existing));
 			throw cause;
@@ -272,7 +271,7 @@ export async function toggleReaction({
 	commit(upsertViewerReaction(groups(), kind, reactorOf(viewer)));
 	let mine: CobRef;
 	try {
-		mine = await react(agent, knot, ref, kind);
+		mine = await react(agent, target, ref, kind);
 	} catch (cause) {
 		commit(removeViewerReaction(groups(), kind, viewer.did));
 		throw cause;

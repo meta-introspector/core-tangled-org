@@ -18,7 +18,7 @@ export interface RepoInfo {
 	spindle?: string;
 	// raw manifest value, shown when spindle is undefined
 	spindleNamed?: string;
-	private?: boolean;
+	private: boolean;
 	description?: string;
 	website?: string;
 	topics?: string[];

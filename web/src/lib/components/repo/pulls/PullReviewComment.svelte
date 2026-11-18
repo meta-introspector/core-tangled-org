@@ -2,7 +2,8 @@
 	import Globe from "$icon/globe";
 	import Pencil from "$icon/pencil";
 	import Trash2 from "$icon/trash-2";
-	import { didOf, type KnotOrigin } from "#lib/api/syntax.ts";
+	import type { CobTarget } from "#lib/api/cob.ts";
+	import { didOf } from "#lib/api/syntax.ts";
 	import type { Blob } from "@atcute/lexicons/interfaces";
 	import { uploadPending, type PendingImage } from "#lib/api/markupBlobs.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
@@ -34,7 +35,7 @@
 		// interdiff use change-id pins
 		preferChangeId?: boolean;
 		reactions?: ReactionGroup[];
-		knot?: KnotOrigin;
+		target?: CobTarget;
 		markup: MarkupContext;
 		onedit: (edited: CommentView, blobs: Blob[]) => Promise<void>;
 		ondelete: (comment: CommentView) => Promise<void>;
@@ -50,7 +51,7 @@
 		active = false,
 		preferChangeId = false,
 		reactions,
-		knot,
+		target,
 		markup,
 		onedit,
 		ondelete,
@@ -166,7 +167,7 @@
 					<ReactionPicker
 						subjectUri={comment.uri}
 						subjectCid={comment.cid}
-						{knot}
+						{target}
 						{groups}
 						onchange={setGroups}
 						dropdownOrigin="tr"
@@ -240,7 +241,7 @@
 			reactions={groups}
 			subjectUri={comment.uri}
 			subjectCid={comment.cid}
-			{knot}
+			{target}
 			onchange={setGroups}
 			class="mt-2xs"
 		/>
