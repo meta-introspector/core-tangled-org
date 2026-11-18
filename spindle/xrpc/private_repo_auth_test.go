@@ -16,6 +16,7 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/go-chi/chi/v5"
 	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/rbac"
 	"tangled.org/core/xrpc/serviceauth"
 )
 
@@ -122,7 +123,7 @@ func TestEveryRouteHasAPrivacyClass(t *testing.T) {
 	}
 }
 
-func (f *repoPrincipalFixture) strangerAnswer(t *testing.T, router http.Handler, sign func(string) string, route walkedRoute, class privacyClass, repo syntax.DID) string {
+func (f *repoPrincipalFixture) answerAs(t *testing.T, router http.Handler, sign func(string) string, route walkedRoute, class privacyClass, repo syntax.DID) string {
 	t.Helper()
 	target := "/" + route.nsid
 	var body []byte
@@ -145,13 +146,17 @@ func (f *repoPrincipalFixture) strangerAnswer(t *testing.T, router http.Handler,
 
 func strangerRouter(t *testing.T, f *repoPrincipalFixture) (http.Handler, func(nsid string) string) {
 	t.Helper()
-	const stranger = syntax.DID("did:plc:stranger")
-	priv, dir := newKeyDirectory(t, stranger)
+	return routerAs(t, f, "did:plc:stranger")
+}
+
+func routerAs(t *testing.T, f *repoPrincipalFixture, actor syntax.DID) (http.Handler, func(nsid string) string) {
+	t.Helper()
+	priv, dir := newKeyDirectory(t, actor)
 	f.x.ServiceAuth = serviceauth.NewServiceAuth(slog.Default(), dir, bannedTestAudience)
 	sign := func(nsid string) string {
 		t.Helper()
 		lxm := syntax.NSID(nsid)
-		token, err := auth.SignServiceAuth(stranger, bannedTestAudience, time.Minute, &lxm, priv)
+		token, err := auth.SignServiceAuth(actor, bannedTestAudience, time.Minute, &lxm, priv)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -173,9 +178,61 @@ func TestAStrangerOnAPrivateRepoGetsWhatAMissingRepoGets(t *testing.T) {
 		if class.kind != repoPrincipal {
 			continue
 		}
-		want := f.strangerAnswer(t, router, sign, route, class, ghost)
-		if got := f.strangerAnswer(t, router, sign, route, class, f.repoDid); got != want {
+		want := f.answerAs(t, router, sign, route, class, ghost)
+		if got := f.answerAs(t, router, sign, route, class, f.repoDid); got != want {
 			t.Errorf("%s: a stranger on a private repo got %s, a missing repo gets %s", route.nsid, got, want)
+		}
+	}
+}
+
+func TestARemovedCollaboratorOnAPrivateRepoGetsWhatAMissingRepoGets(t *testing.T) {
+	const removed, ghost = syntax.DID("did:plc:removed"), syntax.DID("did:plc:zzzzzzzzzzzzzzzzzzzzzzzz")
+	f := newRepoPrincipalFixture(t)
+	if err := f.d.SetRepoPrivate(f.repoDid, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.x.Enforcer.AddCollaborator(removed.String(), rbac.ThisServer, f.repoDid.String()); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.x.Enforcer.RemoveCollaborator(removed.String(), rbac.ThisServer, f.repoDid.String()); err != nil {
+		t.Fatal(err)
+	}
+	router, sign := routerAs(t, f, removed)
+	classes := privacyClasses()
+	for _, route := range walkRoutes(t, router) {
+		class := classes[route.nsid]
+		if class.kind != repoPrincipal {
+			continue
+		}
+		want := f.answerAs(t, router, sign, route, class, ghost)
+		if got := f.answerAs(t, router, sign, route, class, f.repoDid); got != want {
+			t.Errorf("%s: a removed collaborator on a private repo got %s, a missing repo gets %s", route.nsid, got, want)
+		}
+	}
+}
+
+func TestACollaboratorOnAPrivateRepoGetsTheOwnersAnswers(t *testing.T) {
+	answer := func(as func(*repoPrincipalFixture) syntax.DID, route walkedRoute, class privacyClass) string {
+		f := newRepoPrincipalFixture(t)
+		if err := f.d.SetRepoPrivate(f.repoDid, true); err != nil {
+			t.Fatal(err)
+		}
+		router, sign := routerAs(t, f, as(f))
+		return f.answerAs(t, router, sign, route, class, f.repoDid)
+	}
+	owner := func(f *repoPrincipalFixture) syntax.DID { return f.ownerDid }
+	collaborator := func(f *repoPrincipalFixture) syntax.DID { return f.pusherDid }
+	f := newRepoPrincipalFixture(t)
+	router, _ := strangerRouter(t, f)
+	classes := privacyClasses()
+	for _, route := range walkRoutes(t, router) {
+		class := classes[route.nsid]
+		if class.kind != repoPrincipal {
+			continue
+		}
+		want := answer(owner, route, class)
+		if got := answer(collaborator, route, class); got != want {
+			t.Errorf("%s: a collaborator got %s, the owner gets %s", route.nsid, got, want)
 		}
 	}
 }
@@ -189,7 +246,7 @@ func TestAStrangerOnAPublicRepoIsStillRefused(t *testing.T) {
 		if class.kind != repoPrincipal {
 			continue
 		}
-		if got := f.strangerAnswer(t, router, sign, route, class, f.repoDid); got[:3] != "403" {
+		if got := f.answerAs(t, router, sign, route, class, f.repoDid); got[:3] != "403" {
 			t.Errorf("%s: a stranger on a public repo got %s, want a 403", route.nsid, got)
 		}
 	}
