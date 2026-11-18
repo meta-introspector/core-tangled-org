@@ -125,8 +125,7 @@ pub use backpressure::{
 use client_address::X_FORWARDED_FOR;
 pub use client_address::{ClientAddress, SocketPeer};
 use filter::{
-    CountFilter, IssueFilter, ListFilter, NoFilter, PullFilter, StateViewQuery, TicketState,
-    VouchNetworkFilter,
+    CountFilter, IssueFilter, ListFilter, NoFilter, PullFilter, StateViewQuery, VouchNetworkFilter,
 };
 pub use labels::Moderation;
 pub use pocket::PocketProxy;
@@ -2714,19 +2713,7 @@ async fn list_issues(
     OptionalAuth(auth): OptionalAuth,
     XrpcQuery(q): XrpcQuery<TypedListQuery<IssueFilter>>,
 ) -> Result<Response, XrpcError> {
-    let verified = auth_did(&auth);
-    let state = state.seen_by(verified.as_ref());
-    if let Some(response) = ticket_list(
-        &state,
-        verified.as_ref(),
-        &q.subject,
-        false,
-        q.filter.state,
-        q.cursor.as_deref(),
-        q.limit,
-    )? {
-        return Ok(response);
-    }
+    let state = state.seen_by(auth_did(&auth).as_ref());
     list_tickets(&state, &q, TICKET_ISSUE_KIND)
 }
 
@@ -2735,12 +2722,7 @@ async fn count_issues(
     OptionalAuth(auth): OptionalAuth,
     XrpcQuery(q): XrpcQuery<TypedCountQuery<IssueFilter>>,
 ) -> Result<Json<CountResponse>, XrpcError> {
-    let verified = auth_did(&auth);
-    let state = state.seen_by(verified.as_ref());
-    if let Some(count) = ticket_count(&state, verified.as_ref(), &q.subject, false, q.filter.state)?
-    {
-        return Ok(Json(count));
-    }
+    let state = state.seen_by(auth_did(&auth).as_ref());
     count_typed_of::<TicketRecord, _>(&state, q, TICKET_ISSUE_KIND).map(Json)
 }
 
@@ -2749,19 +2731,7 @@ async fn list_pulls(
     OptionalAuth(auth): OptionalAuth,
     XrpcQuery(q): XrpcQuery<TypedListQuery<PullFilter>>,
 ) -> Result<Response, XrpcError> {
-    let verified = auth_did(&auth);
-    let state = state.seen_by(verified.as_ref());
-    if let Some(response) = ticket_list(
-        &state,
-        verified.as_ref(),
-        &q.subject,
-        true,
-        q.filter.status,
-        q.cursor.as_deref(),
-        q.limit,
-    )? {
-        return Ok(response);
-    }
+    let state = state.seen_by(auth_did(&auth).as_ref());
     list_tickets(&state, &q, TICKET_PULL_KIND)
 }
 
@@ -2770,12 +2740,7 @@ async fn count_pulls(
     OptionalAuth(auth): OptionalAuth,
     XrpcQuery(q): XrpcQuery<TypedCountQuery<PullFilter>>,
 ) -> Result<Json<CountResponse>, XrpcError> {
-    let verified = auth_did(&auth);
-    let state = state.seen_by(verified.as_ref());
-    if let Some(count) = ticket_count(&state, verified.as_ref(), &q.subject, true, q.filter.status)?
-    {
-        return Ok(Json(count));
-    }
+    let state = state.seen_by(auth_did(&auth).as_ref());
     count_typed_of::<TicketRecord, _>(&state, q, TICKET_PULL_KIND).map(Json)
 }
 
@@ -2821,71 +2786,6 @@ fn stream<T: Serialize + Send + 'static>(
     ))
 }
 
-fn ticket_list(
-    state: &AppState,
-    verified: Option<&Verified>,
-    subject: &SubjectQuery,
-    pulls: bool,
-    state_filter: Option<TicketState>,
-    cursor: Option<&str>,
-    limit: Option<u32>,
-) -> Result<Option<Response>, XrpcError> {
-    let Some(records) = records(state, verified, subject, &nsid_static(TicketRecord::NSID)) else {
-        return Ok(None);
-    };
-    let rows = tickets(records, pulls, state_filter)?;
-    let total = rows.len() as u64;
-    let (page, next) = page(rows, cursor, limit, |item| {
-        item.view.uri.rkey().map(|r| r.as_str().to_owned())
-    })?;
-    Ok(Some(stream::<StatefulItem<Ticket<DefaultStr>>>(
-        state, page, next, total,
-    )?))
-}
-
-fn ticket_count(
-    state: &AppState,
-    verified: Option<&Verified>,
-    subject: &SubjectQuery,
-    pulls: bool,
-    state_filter: Option<TicketState>,
-) -> Result<Option<CountResponse>, XrpcError> {
-    let Some(records) = records(state, verified, subject, &nsid_static(TicketRecord::NSID)) else {
-        return Ok(None);
-    };
-    let count = tickets(records, pulls, state_filter)?.len() as u64;
-    Ok(Some(CountResponse {
-        count,
-        distinct_authors: u64::from(count > 0),
-    }))
-}
-
-fn tickets(
-    records: Vec<Arc<RecordBody>>,
-    pulls: bool,
-    state_filter: Option<TicketState>,
-) -> Result<Vec<StatefulItem<Ticket<DefaultStr>>>, XrpcError> {
-    let mut tickets = Vec::new();
-    for body in records {
-        let ticket: Ticket<DefaultStr> = deserialize_record(&body.value)?;
-        let state = TicketStateKind::from_ticket(ticket.state.as_ref()).unwrap_or_default();
-        let wanted = state_filter.map(TicketStateKind::from);
-        if ticket.target_branch.is_some() == pulls && wanted.is_none_or(|wanted| wanted == state) {
-            tickets.push(StatefulItem {
-                view: RecordView {
-                    uri: body.uri.clone(),
-                    cid: Some(body.cid.clone()),
-                    value: ticket,
-                },
-                state: state.wire(),
-                comment_count: 0,
-                author: None,
-            });
-        }
-    }
-    Ok(tickets)
-}
-
 fn list_tickets<F: ListFilter>(
     state: &AppState,
     q: &TypedListQuery<F>,
@@ -2894,6 +2794,7 @@ fn list_tickets<F: ListFilter>(
     let (page, nsid) = record_edge_page_of::<TicketRecord, _>(state, q, kind)?;
     let permit = state.heavy_permit()?;
     let owned = state.clone();
+    let scope = ServedScope::current();
     let items = hydrate_record_stream::<Ticket<DefaultStr>>(
         state,
         state.edges.viewer(),
@@ -2903,12 +2804,12 @@ fn list_tickets<F: ListFilter>(
     )
     .then(move |view| {
         let owned = owned.clone();
-        async move {
+        scope.clone().carry(async move {
             match view {
                 Ok(v) => Ok(enrich_ticket_view(&owned, v).await),
                 Err(e) => Err(e),
             }
-        }
+        })
     });
     Ok(json_stream::<StatefulItem<Ticket<DefaultStr>>, _>(
         "items",

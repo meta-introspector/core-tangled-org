@@ -967,6 +967,29 @@ async fn a_member_sees_the_artifacts_on_a_private_repos_tags() {
 }
 
 #[tokio::test]
+async fn a_member_lists_a_private_repos_tickets_like_a_public_ones() {
+    let w = world().await;
+    let route = "org.tangled.repo.listIssues";
+    let response = w
+        .get(route, &format!("subject={PRIVATE}"), Some(&w.owner))
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    let issue = format!("at://{PRIVATE}/org.tangled.track.ticket/i1");
+    assert_eq!(body["items"][0]["uri"], json!(issue));
+    assert_eq!(body["items"][0]["commentCount"], json!(1));
+    let response = w
+        .get(
+            route,
+            &format!("subject={PRIVATE}&cursor=!"),
+            Some(&w.owner),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn a_member_searches_a_private_repo_and_anyone_else_finds_nothing() {
     let w = world().await;
     let search = |repo: &str| {
