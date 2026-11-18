@@ -35,7 +35,8 @@
 	} = $props();
 
 	const auth = getAuth();
-	const showStar = $derived(starButton && Boolean(auth.currentDid));
+	// a star is a public record naming the repo
+	const showStar = $derived(starButton && Boolean(auth.currentDid) && !repo.private);
 
 	const starCount = createOptimisticCount({
 		key: () => repo.repoDid,

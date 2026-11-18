@@ -1,3 +1,4 @@
+import type { Handle } from "@atcute/lexicons/syntax";
 import { describe, expect, it, vi } from "vitest";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { TYPE_MINIDOC, TYPE_REPO_VIEW } from "#lib/api/enrich.ts";
@@ -5,6 +6,7 @@ import {
 	fetchPeoplePage,
 	fetchForksPage,
 	fetchPinned,
+	fetchPinSuggestions,
 	fetchProfileActivity,
 	fetchReposPage,
 	fetchStarredPage
@@ -550,6 +552,48 @@ describe("fetchStarredPage", () => {
 		expect(result.items[0].repoDid).toBe("did:plc:repo-one");
 		expect(result.items[0].name).toBe("repo-one-dup");
 		expect(result.items[1].repoDid).toBe("did:plc:repo-two");
+	});
+});
+
+describe("a private repo's card", () => {
+	const manifest = (name: string, visibility?: string) => ({
+		uri: `at://did:plc:${name}/org.tangled.repo.manifest/self`,
+		value: {
+			declaration: { owner: "did:plc:alice", name },
+			createdAt: "2026-08-01T00:00:00Z",
+			...(visibility ? { visibility } : {})
+		}
+	});
+	const ctx = () =>
+		createBobbinClient({
+			serviceUrl: "https://bobbin.test",
+			fetch: vi.fn<Fetch>().mockImplementation(async (_, init) => {
+				if (!init?.body) return Response.json({ items: [] });
+				const { xrpc } = JSON.parse(String(init.body)) as { xrpc: string };
+				const items =
+					xrpc === "org.tangled.repo.listRepos"
+						? [manifest("open"), manifest("secret", "private")]
+						: [];
+				return Response.json({ output: { items }, data: {} });
+			})
+		});
+	const options = {
+		did: "did:plc:alice",
+		handle: "alice.test" as Handle,
+		viewerDid: "did:plc:alice"
+	};
+
+	it("says it's private, from the record", async () => {
+		const { items } = await fetchReposPage(ctx(), options);
+		expect(items.map((card) => [card.name, card.private])).toEqual([
+			["open", false],
+			["secret", true]
+		]);
+	});
+
+	it("is never suggested for pinning, since a pin is a public record naming it", async () => {
+		const cards = await fetchPinSuggestions(ctx(), { ...options, limit: 4 });
+		expect(cards.map((card) => card.name)).toEqual(["open"]);
 	});
 });
 

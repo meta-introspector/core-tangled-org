@@ -31,6 +31,13 @@
 		await waitFor(() => expect(canvas.getByText("43")).toBeVisible());
 	};
 
+	const offersNoStar = async ({
+		canvas
+	}: Pick<StoryContext<Record<string, unknown>>, "canvas">) => {
+		await canvas.findByText(`${repo.ownerHandle}/${repo.name}`);
+		await expect(canvas.queryByRole("button", { name: "Star" })).toBeNull();
+	};
+
 	const { Story } = defineMeta({
 		title: "Repo/RepoCard",
 		component: RepoCard,
@@ -63,6 +70,17 @@
 >
 	{#snippet template(args)}
 		<RepoCard {...args} starButton uniformHeight />
+	{/snippet}
+</Story>
+
+<Story
+	name="Private, with star button"
+	args={{ repo: { ...repo, private: true } }}
+	parameters={{ auth: true }}
+	play={offersNoStar}
+>
+	{#snippet template(args)}
+		<RepoCard {...args} starButton />
 	{/snippet}
 </Story>
 

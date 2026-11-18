@@ -102,7 +102,8 @@ const toRepoCard = (item: ListItem, ownerHandle: string): RepoCardData => {
 		repoDid: didFromUri(view.uri),
 		ownerHandle,
 		description: value.description,
-		createdAt: value.createdAt
+		createdAt: value.createdAt,
+		private: value.visibility === "private"
 	};
 };
 
@@ -603,7 +604,8 @@ export const fetchPinSuggestions = async (
 	];
 	const shared = keys.length > 0 ? await fetchPinned(ctx, { keys, did, handle, viewerDid }) : [];
 	const cards = new Map<string, RepoCardData>();
-	for (const card of [...own.items, ...shared]) cards.set(repoKey(card), card);
+	// a pin is a public record naming the repo
+	for (const card of [...own.items, ...shared]) if (!card.private) cards.set(repoKey(card), card);
 	return [...cards.values()].slice(0, limit);
 };
 
