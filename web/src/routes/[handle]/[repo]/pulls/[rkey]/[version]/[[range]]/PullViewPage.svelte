@@ -77,7 +77,7 @@
 	import Toggle from "#lib/components/ui/Toggle.svelte";
 	import SettingsList from "#lib/components/settings/SettingsList.svelte";
 	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
-	import Funnel from "$icon/funnel";
+	import ListFilter from "$icon/list-filter";
 	import Segment from "#lib/components/ui/Segment.svelte";
 	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
 	import EntitySubscribeButton from "#lib/components/repo/EntitySubscribeButton.svelte";
@@ -1352,7 +1352,7 @@
 											: ''}"
 									>
 										{#snippet trigger()}
-											<Funnel
+											<ListFilter
 												class={buttonIcon({ size: "small" })}
 												aria-hidden="true"
 											/>
