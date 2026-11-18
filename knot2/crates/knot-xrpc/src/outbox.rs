@@ -44,7 +44,7 @@ impl Default for OutboxLimits {
             max_per_repo: 100,
             // about an hour at the backoff cap, and only if the spindle takes other repos' events meanwhile
             give_up_after: 60,
-            max_in_flight_per_spindle: 4,
+            max_in_flight_per_spindle: 64,
             // longer than the http client's own timeouts because it only catches what slips past them
             delivery_timeout: Duration::from_secs(120),
         }

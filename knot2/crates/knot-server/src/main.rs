@@ -571,7 +571,13 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     let foster_ack_skip_knot_service = config.social.foster_ack_skip_knot_service;
     let foster_ack_skip_origin_checks = config.social.foster_ack_skip_origin_checks;
 
-    let outbox = knot_xrpc::Outbox::open(&meta_path, Default::default());
+    let outbox = knot_xrpc::Outbox::open(
+        &meta_path,
+        knot_xrpc::OutboxLimits {
+            max_in_flight_per_spindle: config.xrpc.outbox_max_in_flight_per_spindle as usize,
+            ..Default::default()
+        },
+    );
     let blob_views = Arc::new(knot_xrpc::BlobViews::default());
     let (maintenance_scheduler, maintenance_handle) = if maintenance_enabled {
         let (scheduler, handle) = knot_maintenance::Scheduler::new(

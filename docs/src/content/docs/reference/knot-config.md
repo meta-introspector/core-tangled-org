@@ -520,6 +520,13 @@ Maximum `subscribeRepos` subscriptions per peer.
 - Env var: `KNOT_XRPC_EVENTS_MAX_PER_PEER`
 - Default: `8`
 
+### `xrpc.outbox_max_in_flight_per_spindle`
+
+Push events the knot has in flight to one spindle at once. Each waits on the spindle syncing the push, and the default matches the spindle's default notify slots.
+
+- Env var: `KNOT_XRPC_OUTBOX_MAX_IN_FLIGHT_PER_SPINDLE`
+- Default: `64`
+
 ## `[maintenance]`
 
 ### `maintenance.enabled`

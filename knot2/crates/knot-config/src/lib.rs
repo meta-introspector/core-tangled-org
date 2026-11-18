@@ -408,6 +408,12 @@ pub struct XrpcConfig {
 
     #[config(env = "KNOT_XRPC_EVENTS_MAX_PER_PEER", default = 8)]
     pub events_max_per_peer: u32,
+
+    /// Push events the knot has in flight to one spindle at once.
+    /// Each waits on the spindle syncing the push, and the default matches
+    /// the spindle's default notify slots.
+    #[config(env = "KNOT_XRPC_OUTBOX_MAX_IN_FLIGHT_PER_SPINDLE", default = 64)]
+    pub outbox_max_in_flight_per_spindle: u32,
 }
 
 #[derive(Debug, Config)]
@@ -857,6 +863,10 @@ impl KnotConfig {
             check(
                 self.xrpc.events_max_subscribers >= self.xrpc.events_max_per_peer,
                 "xrpc.events_max_subscribers must be at least xrpc.events_max_per_peer",
+            ),
+            check(
+                self.xrpc.outbox_max_in_flight_per_spindle > 0,
+                "xrpc.outbox_max_in_flight_per_spindle must be greater than zero",
             ),
             check(
                 (1..=MAX_KEYFILL_BUDGET_MIB).contains(&self.keyfill.key_budget_mib),
@@ -1453,6 +1463,7 @@ mod tests {
                 events_replay_bytes: 67_108_864,
                 events_max_subscribers: 256,
                 events_max_per_peer: 8,
+                outbox_max_in_flight_per_spindle: 64,
             },
             maintenance: MaintenanceConfig {
                 enabled: true,
@@ -1827,6 +1838,11 @@ mod tests {
                 "zero_events_max_per_peer",
                 |config| config.xrpc.events_max_per_peer = 0,
                 "events_max_per_peer",
+            ),
+            (
+                "zero_outbox_max_in_flight_per_spindle",
+                |config| config.xrpc.outbox_max_in_flight_per_spindle = 0,
+                "outbox_max_in_flight_per_spindle",
             ),
             (
                 "a_per_peer_limit_above_the_global_limit",

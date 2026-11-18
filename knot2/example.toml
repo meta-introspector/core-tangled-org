@@ -358,6 +358,15 @@
 # Default value: 8
 #events_max_per_peer = 8
 
+# Push events the knot has in flight to one spindle at once.
+# Each waits on the spindle syncing the push, and the default matches
+# the spindle's default notify slots.
+#
+# Can also be specified via environment variable `KNOT_XRPC_OUTBOX_MAX_IN_FLIGHT_PER_SPINDLE`.
+#
+# Default value: 64
+#outbox_max_in_flight_per_spindle = 64
+
 [maintenance]
 # Can also be specified via environment variable `KNOT_MAINTENANCE_ENABLED`.
 # Default value: true
