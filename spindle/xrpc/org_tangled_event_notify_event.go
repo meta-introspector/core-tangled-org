@@ -108,6 +108,9 @@ func (x *Xrpc) handleOrgTangledEventNotifyEvent(w http.ResponseWriter, r *http.R
 		return
 	}
 	knot, err := x.Knots.KnotOf(r.Context(), repo)
+	if err == nil && issuer != knot.Did {
+		knot, err = x.Knots.KnotOfFresh(r.Context(), repo)
+	}
 	if err != nil {
 		x.Logger.Warn("cannot find the knot of a notified repo", "repo", repo, "err", err)
 		// 503 lets the knot retry, while a 4xx makes it drop the event

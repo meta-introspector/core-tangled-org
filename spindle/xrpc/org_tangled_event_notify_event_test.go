@@ -327,6 +327,44 @@ func TestNotifyEventRefusesTokensItCannotTrack(t *testing.T) {
 	}
 }
 
+type movedDir struct {
+	identity.Directory
+	moved identity.Identity
+	stale *identity.Identity
+}
+
+func (d *movedDir) LookupDID(ctx context.Context, did syntax.DID) (*identity.Identity, error) {
+	if did == d.moved.DID {
+		return d.stale, nil
+	}
+	return d.Directory.LookupDID(ctx, did)
+}
+
+func (d *movedDir) Purge(context.Context, syntax.AtIdentifier) error {
+	d.stale = &d.moved
+	return nil
+}
+
+func TestNotifyEventFromTheKnotARepoMovedToDropsTheStaleDocument(t *testing.T) {
+	f := newNotifyFixture(t)
+	old, err := f.dir.LookupDID(context.Background(), notifyRepo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := identity.Identity{DID: notifyRepo, Services: map[string]identity.ServiceEndpoint{
+		"tangled_knot": {Type: "TangledKnot", URL: "https://other-knot.test"},
+	}}
+	f.x.Knots = knotclient.New(&movedDir{Directory: f.dir, moved: moved, stale: old}, http.DefaultClient, false)
+
+	token := f.token(t, notifyOtherKnot, notifySpindleDid, org_tangled.EventNotifyEventNSID, time.Minute)
+	if w := f.post(t, token, pushBody(notifyRepo)); w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 from the knot the document now names: %s", w.Code, w.Body.String())
+	}
+	if len(f.ev.calls) != 1 || f.ev.calls[0].knot.Did != notifyOtherKnot {
+		t.Fatalf("calls = %+v, want one for %s", f.ev.calls, notifyOtherKnot)
+	}
+}
+
 func TestNotifyEventFromANonKnotIssuerResolvesNothing(t *testing.T) {
 	f := newNotifyFixture(t)
 	repoLookups := &countingDir{Directory: f.dir, did: notifyRepo}
