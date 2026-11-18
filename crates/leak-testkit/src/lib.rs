@@ -92,7 +92,7 @@ pub struct Pool {
     /// another one, standing in for the private repo in every twin. it has to be as long as
     /// the private one because lengths in an answer have to match
     pub twin: String,
-    /// the owner's own did, for fields that name a user
+    /// the owner's own did, for fields that point to a user
     pub user: Option<String>,
 }
 
@@ -101,6 +101,7 @@ pub struct Service {
     lexicons: Lexicons,
     pool: Pool,
     owner: Caller,
+    members: Vec<Caller>,
     callers: Vec<Caller>,
     values: HashMap<String, Value>,
     slots: HashMap<String, String>,
@@ -181,6 +182,7 @@ impl Service {
             lexicons,
             pool,
             owner,
+            members: Vec::new(),
             callers: Vec::new(),
             values: HashMap::new(),
             slots: HashMap::new(),
@@ -205,16 +207,21 @@ impl Service {
         self
     }
 
-    /// a value for a field that names no repo. `field` is a name, a dotted body path, or
+    pub fn member(mut self, caller: Caller) -> Self {
+        self.members.push(caller);
+        self
+    }
+
+    /// a value for a field that doesn't hold a repo. `field` is a name, a dotted body path, or
     /// `nsid#field` for one route
     pub fn value(mut self, field: &str, value: Value) -> Self {
         self.values.insert(field.to_owned(), value);
         self
     }
 
-    /// a field that names the repo some other way than its did, `{repo}` for the did,
+    /// a field that points to the repo some other way than its did, `{repo}` for the did,
     /// `{name}` for the repo's name and `{user}` for `Pool::user`. one slot per entry of an
-    /// array, and none when the template names only the user
+    /// array, and none when the template only points to the user
     pub fn slot(mut self, field: &str, template: &str) -> Self {
         self.slots.insert(field.to_owned(), template.to_owned());
         self
@@ -227,7 +234,7 @@ impl Service {
         self
     }
 
-    /// a did field that names a user, filled with `Pool::user` instead of a repo
+    /// a did field for a user, filled with `Pool::user` instead of a repo
     pub fn user(self, field: &str) -> Self {
         self.slot(field, "{user}")
     }
@@ -275,7 +282,7 @@ impl Service {
     }
 
     /// checked like any route, but the private repo's did may show up in its answers, since
-    /// someone published a record naming it. every other canary still holds
+    /// someone published a record that mentions it. every other canary still holds
     pub fn published(mut self, nsid: &str, reason: &str) -> Self {
         self.published.insert(nsid.to_owned(), reason.to_owned());
         self
@@ -588,11 +595,46 @@ impl<'a> Run<'a> {
             )),
             _ => {}
         }
+        if !service.quiet.contains_key(nsid) {
+            for member in &service.members {
+                self.alike(nsid, member, &owned, private).await;
+            }
+        }
         for (names, request, twin_request) in &pairs {
             self.pair(nsid, names, Order::AfterOwner, request, twin_request)
                 .await;
         }
         true
+    }
+
+    async fn alike(&mut self, nsid: &str, member: &Caller, request: &Request, private: &str) {
+        let owner = &self.service.owner;
+        let mut answers = None;
+        for _ in 0..2 {
+            let owners = self.dressed(owner, request, private).await;
+            let theirs = self.dressed(member, request, private).await;
+            // fresh tokens and timestamps change between calls
+            let again = self.dressed(owner, request, private).await;
+            let differs = match owners == again {
+                true => theirs != owners,
+                false => theirs.status != owners.status,
+            };
+            answers = differs.then_some((theirs, owners));
+            if answers.is_none() {
+                break;
+            }
+        }
+        if let Some((theirs, owners)) = answers {
+            self.fail(format!(
+                "{nsid}: {} gets another answer than the owner\n{}",
+                member.name,
+                diff(
+                    &(theirs, Footprint::new()),
+                    &(owners, Footprint::new()),
+                    ["them", "the owner"]
+                )
+            ));
+        }
     }
 
     async fn pair(
@@ -635,7 +677,7 @@ impl<'a> Run<'a> {
                         "{label}: {} tells the private repo from a made up one\n  slots: \
                          {names:?}\n  order: {order:?}\n{}",
                         caller.name,
-                        diff(&asked, &made)
+                        diff(&asked, &made, ["the private repo", "the made up one"])
                     ));
                 }
                 self.heard(nsid, &label, caller, names, order, heard);
@@ -680,7 +722,7 @@ impl<'a> Run<'a> {
         asks
     }
 
-    /// the private repo's did counts too, unless the request named it, since an error may
+    /// the private repo's did counts too, unless the request mentioned it, since an error may
     /// echo the repo it was asked about
     fn canaries_in(&self, answer: &Answer, request: &Request) -> Vec<String> {
         let carries = |canary: &str| {
@@ -811,7 +853,7 @@ impl<'a> Run<'a> {
         })
     }
 
-    /// `Err` names what the template needs that the service didn't give
+    /// `Err` says what the template needs that the service didn't give
     fn filled(&self, template: &str, repo: Option<&str>) -> Result<String, &'static str> {
         let service = self.service;
         let mut filled = template.to_owned();
@@ -1024,6 +1066,7 @@ fn insert(body: &mut Map<String, Value>, path: &str, value: Value) {
 fn diff(
     (asked, asked_cost): &(Answer, Footprint),
     (made, made_cost): &(Answer, Footprint),
+    [this, that]: [&str; 2],
 ) -> String {
     let mut out = String::new();
     let upstreams: BTreeSet<_> = asked_cost.keys().chain(made_cost.keys()).collect();
@@ -1032,7 +1075,7 @@ fn diff(
         if a != m {
             let _ = writeln!(
                 out,
-                "  upstream {upstream}: {} requests for the private repo, {} for the made up one",
+                "  upstream {upstream}: {} requests for {this}, {} for {that}",
                 a.unwrap_or(&0),
                 m.unwrap_or(&0)
             );
@@ -1041,7 +1084,7 @@ fn diff(
     if asked.status != made.status {
         let _ = writeln!(
             out,
-            "  status: {} for the private repo, {} for the made up one",
+            "  status: {} for {this}, {} for {that}",
             asked.status, made.status
         );
     }
@@ -1055,8 +1098,8 @@ fn diff(
     }
     if asked.body != made.body {
         let show = |body: &[u8]| String::from_utf8_lossy(&body[..body.len().min(400)]).into_owned();
-        let _ = writeln!(out, "  body for the private repo: {}", show(&asked.body));
-        let _ = writeln!(out, "  body for the made up one:  {}", show(&made.body));
+        let _ = writeln!(out, "  body for {this}: {}", show(&asked.body));
+        let _ = writeln!(out, "  body for {that}: {}", show(&made.body));
     }
     out
 }

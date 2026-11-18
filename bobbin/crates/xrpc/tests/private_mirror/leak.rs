@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bobbin_search::SearchKey;
 use jacquard_common::DefaultStr;
+use jacquard_common::types::recordkey::Rkey;
 use leak_testkit::{Caller, Footprint, Lexicons, Method, Pool, Request, Service};
 use serde_json::json;
 use tokio::net::TcpListener;
@@ -15,6 +16,7 @@ const CRAB: &str = "did:plc:crab";
 /// not a member. their public star, watch and comments point at the private repo
 const FAN: &str = "did:plc:fan";
 const HERMIT: &str = "did:plc:hermit";
+const FORMER: &str = "did:plc:former";
 /// the same length as `PRIVATE`, otherwise content-length differs between the two answers
 const TWIN: &str = "did:plc:twin";
 const WRITES: &[&str] = &[
@@ -129,12 +131,14 @@ fn missing_ticket_lookup(request: &wiremock::Request) -> bool {
 }
 
 async fn leaky() -> Leaky {
-    let (owner, stranger, crab) = (
+    let (owner, stranger, crab, helper, former) = (
         signer(OWNER, 3, None),
         signer(STRANGER, 4, None),
         signer(CRAB, 6, None),
+        signer(HELPER, 8, None),
+        signer(FORMER, 10, None),
     );
-    let (plc, directory) = plc_directory(&[&owner, &stranger, &crab]).await;
+    let (plc, directory) = plc_directory(&[&owner, &stranger, &crab, &helper, &former]).await;
     let edges = Arc::new(EdgeStore::new(RuntimeHasher::default()));
     seed_edge(&edges, "sh.tangled.repo.source", PRIVATE, "did:plc:forker");
     seed_edge(
@@ -226,6 +230,22 @@ async fn leaky() -> Leaky {
 
     let private = private_index(PRIVATE, OWNER, HELPER);
     common::seed_activity(&private, PRIVATE, HERMIT);
+    let collaborator = "org.tangled.graph.collaborator";
+    common::put_private(
+        &private,
+        PRIVATE,
+        collaborator,
+        FORMER,
+        json!({
+            "$type": collaborator,
+            "createdAt": "2026-11-10T00:00:00Z",
+        }),
+    );
+    private.delete_record(
+        &Did::new_owned(PRIVATE).unwrap(),
+        &nsid(collaborator),
+        &Rkey::new_owned(FORMER).unwrap(),
+    );
     private.note_space(
         Url::parse("https://knot.oyster.cafe").unwrap(),
         &Did::new_owned(OWN).unwrap(),
@@ -256,6 +276,8 @@ async fn leaky() -> Leaky {
             owner,
             stranger,
             crab,
+            helper,
+            former,
             forged: signer(OWNER, 9, None),
             bobbin: signer(BOBBIN, 5, None),
             not_bobbin: signer(BOBBIN, 7, None),
@@ -303,6 +325,8 @@ struct Keys {
     owner: ServiceSigner,
     stranger: ServiceSigner,
     crab: ServiceSigner,
+    helper: ServiceSigner,
+    former: ServiceSigner,
     /// the owner's did with a key that isn't theirs
     forged: ServiceSigner,
     bobbin: ServiceSigner,
@@ -321,13 +345,16 @@ fn bobbins(keys: &Keys, lxm: &str) -> String {
 
 fn callers(keys: &Arc<Keys>) -> Vec<Caller> {
     type Mint = fn(&Keys, &str) -> Option<String>;
-    let minted: [(&str, Mint); 9] = [
+    let minted: [(&str, Mint); 10] = [
         ("nobody", |_, _| None),
         ("a stranger", |k, lxm| {
             Some(credential(&k.stranger, lxm, &[]))
         }),
         ("the owner of another private repo", |k, lxm| {
             Some(credential(&k.crab, lxm, &[]))
+        }),
+        ("a removed collaborator", |k, lxm| {
+            Some(credential(&k.former, lxm, &[]))
         }),
         ("the owner, expired", |k, lxm| {
             Some(credential(&k.owner, lxm, &[("exp", json!(now() - 10))]))
@@ -598,10 +625,10 @@ fn viewers(keys: &Arc<Keys>) -> Vec<Caller> {
         .collect()
 }
 
-fn owner(keys: &Arc<Keys>) -> Caller {
+fn member(keys: &Arc<Keys>, name: &str, who: fn(&Keys) -> &ServiceSigner) -> Caller {
     let keys = keys.clone();
-    Caller::new("the owner", move |request: &mut Request, for_| {
-        request.bearer(&credential(&keys.owner, for_.nsid, &[]))
+    Caller::new(name, move |request: &mut Request, for_| {
+        request.bearer(&credential(who(&keys), for_.nsid, &[]))
     })
 }
 
@@ -645,7 +672,9 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
         user: Some(OWNER.to_owned()),
     };
     let uri = json!({ "type": "string", "format": "at-uri" });
-    let mut service = Service::new(&w.base, lexicons, pool, owner(&w.keys), w.served.clone());
+    let owner = member(&w.keys, "the owner", |k| &k.owner);
+    let mut service = Service::new(&w.base, lexicons, pool, owner, w.served.clone())
+        .member(member(&w.keys, "a collaborator", |k| &k.helper));
     let upstreams = w.upstreams.clone();
     for caller in callers(&w.keys).into_iter().chain(viewers(&w.keys)) {
         service = service.caller(caller);

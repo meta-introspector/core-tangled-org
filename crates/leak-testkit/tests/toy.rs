@@ -35,6 +35,7 @@ fn may(headers: &HeaderMap, repo: &str) -> bool {
         .and_then(|value| value.strip_prefix("Bearer "));
     repo == PUBLIC
         || (repo, who) == (PRIVATE, Some("owner"))
+        || (repo, who) == (PRIVATE, Some("collaborator"))
         || (repo, who) == (OWN, Some("member"))
 }
 
@@ -73,6 +74,17 @@ fn answer(headers: &HeaderMap, repos: &[String]) -> Response {
 
 async fn repo(headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
     answer(&headers, &params(query, "repo"))
+}
+
+async fn owned(headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
+    let repos = params(query, "repo");
+    let collaborator = headers
+        .get(header::AUTHORIZATION)
+        .is_some_and(|value| value == "Bearer collaborator");
+    if collaborator && repos.iter().any(|repo| repo == PRIVATE) {
+        return missing(PRIVATE);
+    }
+    answer(&headers, &repos)
 }
 
 async fn compare(headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
@@ -160,7 +172,7 @@ async fn by_name(headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
     }
 }
 
-// repos named by at-uris that carry no did format
+// repos pointed to by at-uris that carry no did format
 async fn many(headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
     let repos: Vec<_> = params(query, "uris")
         .iter()
@@ -183,7 +195,7 @@ async fn archive(headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
     (StatusCode::FOUND, [(header::LOCATION, location)]).into_response()
 }
 
-// shows everyone the private repo in a url, and names none
+// shows everyone the private repo in a url, and mentions none
 async fn trending() -> Response {
     let next = format!("/elsewhere?repo={}", PRIVATE.replace(':', "%3A"));
     axum::Json(json!({ "next": next })).into_response()
@@ -271,6 +283,7 @@ async fn toy() -> (String, Upstream) {
     let upstream = Upstream::default();
     let router = Router::new()
         .route("/xrpc/test.repo.get", get(repo))
+        .route("/xrpc/test.repo.owned", get(owned))
         .route("/xrpc/test.repo.compare", get(compare))
         .route("/xrpc/test.repo.compareLoose", get(compare_loose))
         .route("/xrpc/test.repo.marked", get(marked))
@@ -305,6 +318,7 @@ fn bearer(token: &'static str) -> Caller {
 
 const ROUTES: &[&str] = &[
     "test.repo.get",
+    "test.repo.owned",
     "test.repo.compare",
     "test.repo.compareLoose",
     "test.repo.marked",
@@ -410,6 +424,24 @@ async fn a_service_that_answers_like_missing_passes() {
     // owner
     let user = 3 + 3 * 2;
     assert_eq!(report.requests, probes + owner + cold + warm + user);
+}
+
+#[tokio::test]
+async fn a_route_that_refuses_a_member_the_owner_reads_fails() {
+    let report = service(&["test.repo.get", "test.repo.owned"])
+        .await
+        .member(bearer("collaborator"))
+        .check()
+        .await;
+    let failures = failures(&report);
+    assert!(
+        failures.contains(
+            "test.repo.owned: collaborator gets another answer than the owner\n  status: 404 for \
+             them, 200 for the owner"
+        ),
+        "{failures}"
+    );
+    assert!(!failures.contains("test.repo.get"), "{failures}");
 }
 
 #[tokio::test]
