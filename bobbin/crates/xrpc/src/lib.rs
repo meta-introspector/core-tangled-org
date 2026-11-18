@@ -1026,6 +1026,7 @@ where
                     let private =
                         !refuses_any_repo(&state, repo_params(&params), verified.as_ref())
                             && admits_any_repo(&state, repo_params(&params), verified.as_ref());
+                    let state = state.seen_by(verified.as_ref());
                     handler(state, headers, socket, params, nsid.clone(), private)
                 },
             ),

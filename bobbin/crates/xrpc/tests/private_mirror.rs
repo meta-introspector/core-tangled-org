@@ -28,7 +28,7 @@ use wiremock::{Match, Mock, MockServer, ResponseTemplate};
 mod common;
 #[path = "private_mirror/leak.rs"]
 mod leak;
-use common::{converse, now, plc_directory, private_index, put_private, seed_edge, signer};
+use common::{TAGGED, converse, now, plc_directory, private_index, put_private, seed_edge, signer};
 
 const BOBBIN: &str = "did:web:bobbin.example";
 const MIRROR: &str = "did:web:mirror.example";
@@ -933,6 +933,37 @@ async fn awaited(w: &World, repo: &str, viewer: Option<&ServiceSigner>) -> Respo
     let query = format!("uri=at://{repo}/org.tangled.track.ticket/3knew");
     w.get("org.tangled.bobbin.awaitRecord", &query, viewer)
         .await
+}
+
+#[tokio::test]
+async fn a_member_sees_the_artifacts_on_a_private_repos_tags() {
+    let w = world().await;
+    let tags = json!({ "tags": [{ "name": "v1", "oid": TAGGED }] });
+    Mock::given(method("GET"))
+        .and(wiremock::matchers::path(format!("/xrpc/{TAGS}")))
+        .and(wiremock::matchers::header_exists("authorization"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(tags))
+        .with_priority(1)
+        .mount(&w.km)
+        .await;
+    let response = w
+        .get(TAGS, &format!("repo={PRIVATE}"), Some(&w.owner))
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    let artifacts: Vec<_> = body["tags"][0]["artifacts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|artifact| artifact["uri"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        artifacts,
+        [format!(
+            "at://{PRIVATE}/org.tangled.repo.artifact/3kartifact"
+        )]
+    );
 }
 
 #[tokio::test]

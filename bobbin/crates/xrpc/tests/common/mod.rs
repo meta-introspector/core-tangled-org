@@ -134,14 +134,16 @@ pub fn private_index(repo: &str, owner: &str, collaborator: &str) -> PrivateInde
     index
 }
 
-/// what the knot writes into the private repo about its tickets
+#[allow(dead_code)]
+pub const TAGGED: &str = "0123456789abcdef0123456789abcdef01234567";
+
 #[allow(dead_code)]
 pub fn converse(private: &PrivateIndex, repo: &str, editor: &str) {
     let on = |rkey: &str| {
         let uri = format!("at://{repo}/org.tangled.track.ticket/{rkey}");
         json!({ "uri": uri, "cid": CID })
     };
-    let oid = json!({ "oid": "0123456789abcdef0123456789abcdef01234567" });
+    let oid = json!({ "oid": TAGGED });
     for (collection, rkey, value) in [
         (
             "org.tangled.feed.comment",
@@ -173,6 +175,24 @@ pub fn converse(private: &PrivateIndex, repo: &str, editor: &str) {
                 "ticket": "p1",
                 "base": oid,
                 "head": oid,
+                "createdAt": "2026-11-10T00:00:00Z",
+            }),
+        ),
+        (
+            "org.tangled.repo.artifact",
+            "3kartifact",
+            json!({
+                "$type": "org.tangled.repo.artifact",
+                "subject": { "$type": "org.tangled.git.oid", "oid": TAGGED },
+                "name": "shells.tar.gz",
+                "artifact": {
+                    "$type": "blob",
+                    "ref": {
+                        "$link": "bafkreigh2akiscaildc7gnvtklbsfhdgwz72eolmpckbqr5ej26byp3uli"
+                    },
+                    "mimeType": "application/gzip",
+                    "size": 12
+                },
                 "createdAt": "2026-11-10T00:00:00Z",
             }),
         ),
