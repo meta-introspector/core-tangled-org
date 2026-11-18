@@ -215,6 +215,13 @@ enum HandleResolution {
 }
 
 #[derive(Clone)]
+enum SpindleResolution {
+    Found(PdsEndpoint),
+    Failed(ResolveError),
+    Transient(ResolveError),
+}
+
+#[derive(Clone)]
 struct Cached<R> {
     resolution: R,
     expires_at: UnixMicros,
@@ -245,6 +252,7 @@ pub struct Atproto<H, C> {
     dns: Arc<dyn DnsTxtResolver>,
     identities: MokaFuture<AccountDid, Cached<Resolution>>,
     handles: MokaFuture<Handle, Cached<HandleResolution>>,
+    spindles: MokaFuture<ServiceDid, Cached<SpindleResolution>>,
     claimed: MokaFuture<AccountDid, Cached<ClaimedKeys>>,
     seen_jti: Expiring<(AccountDid, JwtNonce), AccountDid, ()>,
 }
@@ -259,6 +267,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
             dns: Arc::new(SystemDns::new()),
             identities: MokaFuture::by_count(EntryCount::new(MAX_IDENTITY_CACHE as u64)),
             handles: MokaFuture::by_count(EntryCount::new(MAX_IDENTITY_CACHE as u64)),
+            spindles: MokaFuture::by_count(EntryCount::new(MAX_IDENTITY_CACHE as u64)),
             claimed: MokaFuture::by_weight(Weight::new(MAX_PUBKEY_CACHE_BYTES), claimed_weight),
             seen_jti: Expiring::new(Quotas {
                 per_group: GroupQuota::new(MAX_JTI_PER_ISSUER),
@@ -791,7 +800,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
     ) -> Result<SpindleAnswer, AtprotoError> {
         let method =
             Nsid::new_static("org.tangled.event.notifyEvent").expect("Literal NSID parses");
-        let url = self.spindle_xrpc_url(spindle, &method).await?;
+        let url = xrpc_url(&self.spindle_endpoint(spindle).await?, &method)?;
         let now = UnixSeconds::new((self.clock.now_unix_micros().get() / 1_000_000) as i64);
         let mut request = json_post(url, body);
         authorizer.authorize(
@@ -836,32 +845,71 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         })
     }
 
-    async fn spindle_xrpc_url(
+    async fn spindle_endpoint(&self, spindle: &ServiceDid) -> Result<PdsEndpoint, ResolveError> {
+        let now = self.clock.now_unix_micros();
+        let filled = self
+            .spindles
+            .get_or_fill_if(
+                spindle.clone(),
+                |cached: &Cached<SpindleResolution>| cached.expires_at <= now,
+                self.fill_spindle(spindle, now),
+            )
+            .await;
+        match filled.value.resolution {
+            SpindleResolution::Found(endpoint) => Ok(endpoint),
+            SpindleResolution::Failed(error) | SpindleResolution::Transient(error) => Err(error),
+        }
+    }
+
+    async fn fill_spindle(
         &self,
         spindle: &ServiceDid,
-        method: &Nsid,
-    ) -> Result<Url, AtprotoError> {
-        let did = AccountDid::from(spindle.clone());
-        let url = self.document_url(&did)?;
+        now: UnixMicros,
+    ) -> Cached<SpindleResolution> {
+        match self.fetch_spindle_endpoint(spindle).await {
+            Ok(endpoint) => Cached {
+                resolution: SpindleResolution::Found(endpoint),
+                expires_at: expires(now, DEFAULT_TTL),
+            },
+            Err(error) if error.is_transient() => match self.spindles.get(spindle).await {
+                // moka keeps the prior entry readable while this init runs
+                Some(Cached {
+                    resolution: SpindleResolution::Found(endpoint),
+                    ..
+                }) => Cached {
+                    resolution: SpindleResolution::Found(endpoint),
+                    expires_at: expires(now, STALE_TTL),
+                },
+                _ => Cached {
+                    resolution: SpindleResolution::Transient(error),
+                    expires_at: now,
+                },
+            },
+            Err(error) => Cached {
+                resolution: SpindleResolution::Failed(error),
+                expires_at: expires(now, NEGATIVE_TTL),
+            },
+        }
+    }
+
+    async fn fetch_spindle_endpoint(
+        &self,
+        spindle: &ServiceDid,
+    ) -> Result<PdsEndpoint, ResolveError> {
+        let url = self.document_url(&AccountDid::from(spindle.clone()))?;
         resolve::guard_fetch_url(&url)?;
-        let response = self
-            .http
-            .execute(HttpRequest::get(url))
-            .await
-            .map_err(ResolveError::from)?;
+        let response = self.http.execute(HttpRequest::get(url)).await?;
         if !response.status.is_success() {
             return Err(ResolveError::Status {
                 status: HttpStatus::from(response.status),
-            }
-            .into());
+            });
         }
         let endpoint = resolve::spindle_endpoint(spindle, &response.body)?;
         let base = PdsEndpoint::new(endpoint.clone()).map_err(|_| ResolveError::BadSpindle {
             value: endpoint.to_string(),
         })?;
-        let url = xrpc_url(&base, method)?;
-        resolve::guard_fetch_url(&url)?;
-        Ok(url)
+        resolve::guard_fetch_url(base.url())?;
+        Ok(base)
     }
 
     pub async fn verify_account_document(
@@ -1009,7 +1057,9 @@ mod tests {
     use bytes::Bytes;
     use futures::StreamExt;
     use http::StatusCode;
-    use knot_runtime::{DnsTxtResolver, FakeDns, FakeHttp, ManualClock, NetworkError};
+    use knot_runtime::{
+        DnsTxtResolver, FakeDns, FakeHttp, HttpResponse, ManualClock, NetworkError,
+    };
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
 
@@ -1318,6 +1368,141 @@ mod tests {
             2,
             "a transient 503 is re-fetched instead of negatively cached"
         );
+    }
+
+    struct NoAuth;
+
+    impl PointerAuthorizer for NoAuth {
+        fn authorize(
+            &self,
+            _request: &mut HttpRequest,
+            _ctx: &PointerAuth<'_>,
+        ) -> Result<(), AtprotoError> {
+            Ok(())
+        }
+    }
+
+    const SPINDLE: &str = "did:web:spindle.test";
+
+    fn spindle_doc(service: &str) -> Bytes {
+        Bytes::from(
+            serde_json::json!({
+                "id": SPINDLE,
+                "service": [{
+                    "id": service,
+                    "type": "TangledSpindle",
+                    "serviceEndpoint": "https://spindle.test",
+                }],
+            })
+            .to_string(),
+        )
+    }
+
+    fn spindle_http(
+        document: impl Fn() -> HttpResponse + Send + Sync + 'static,
+    ) -> (Arc<AtomicUsize>, impl HttpTransport) {
+        let fetches = Arc::new(AtomicUsize::new(0));
+        let counter = fetches.clone();
+        let http = FakeHttp::new(move |request| {
+            if request.method == http::Method::GET {
+                assert_eq!(
+                    request.url.as_str(),
+                    "https://spindle.test/.well-known/did.json"
+                );
+                counter.fetch_add(1, Ordering::SeqCst);
+                return Ok(document());
+            }
+            assert_eq!(
+                request.url.as_str(),
+                "https://spindle.test/xrpc/org.tangled.event.notifyEvent"
+            );
+            Ok(ok(Bytes::from_static(br#"{"ci":{"pipelines":["3kabc"]}}"#)))
+        });
+        (fetches, http)
+    }
+
+    async fn notify<T: HttpTransport>(
+        atproto: &Atproto<T, ManualClock>,
+    ) -> Result<SpindleAnswer, AtprotoError> {
+        let spindle = ServiceDid::new(SPINDLE).unwrap();
+        atproto
+            .notify_spindle(&NoAuth, &spindle, Bytes::from_static(b"{}"))
+            .await
+    }
+
+    #[tokio::test]
+    async fn a_spindle_document_is_fetched_once_across_notifications() {
+        let (fetches, http) = spindle_http(|| ok(spindle_doc("#tangled_spindle")));
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        for _ in 0..3 {
+            assert!(matches!(
+                notify(&atproto).await.unwrap(),
+                SpindleAnswer::Scheduled { .. }
+            ));
+        }
+        assert_eq!(fetches.load(Ordering::SeqCst), 1);
+
+        atproto
+            .clock
+            .advance(DEFAULT_TTL + Duration::from_micros(1));
+        notify(&atproto).await.unwrap();
+        assert_eq!(fetches.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn a_spindle_without_a_service_is_negatively_cached() {
+        let (fetches, http) = spindle_http(|| ok(spindle_doc("#tangled_knot")));
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        for _ in 0..2 {
+            assert!(matches!(
+                notify(&atproto).await.unwrap_err(),
+                AtprotoError::Resolve(ResolveError::MissingSpindle)
+            ));
+        }
+        assert_eq!(fetches.load(Ordering::SeqCst), 1);
+
+        atproto
+            .clock
+            .advance(NEGATIVE_TTL + Duration::from_micros(1));
+        notify(&atproto).await.unwrap_err();
+        assert_eq!(fetches.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn a_transient_spindle_document_failure_is_not_cached() {
+        let (fetches, http) =
+            spindle_http(|| status(StatusCode::SERVICE_UNAVAILABLE, Bytes::new()));
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        notify(&atproto).await.unwrap_err();
+        notify(&atproto).await.unwrap_err();
+        assert_eq!(fetches.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn a_spindle_outage_serves_the_last_good_endpoint() {
+        let outage = Arc::new(AtomicUsize::new(0));
+        let switch = outage.clone();
+        let (fetches, http) = spindle_http(move || match switch.load(Ordering::SeqCst) {
+            0 => ok(spindle_doc("#tangled_spindle")),
+            _ => status(StatusCode::SERVICE_UNAVAILABLE, Bytes::new()),
+        });
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        notify(&atproto).await.unwrap();
+
+        atproto.clock.advance(DEFAULT_TTL + Duration::from_secs(1));
+        outage.store(1, Ordering::SeqCst);
+        notify(&atproto).await.unwrap();
+        notify(&atproto).await.unwrap();
+        assert_eq!(
+            fetches.load(Ordering::SeqCst),
+            2,
+            "the stale endpoint is served for a while instead of refetching a failing document"
+        );
+
+        atproto.clock.advance(STALE_TTL + Duration::from_secs(1));
+        outage.store(0, Ordering::SeqCst);
+        notify(&atproto).await.unwrap();
+        assert_eq!(fetches.load(Ordering::SeqCst), 3);
     }
 
     #[tokio::test]
