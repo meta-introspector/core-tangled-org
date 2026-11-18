@@ -205,6 +205,15 @@ async fn user_feed() -> Response {
     axum::Json(json!({ "feed": ["the secret"] })).into_response()
 }
 
+async fn deep(headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
+    let repos = params(query.clone(), "repo");
+    match params(query, "offset").is_empty() {
+        true => answer(&headers, &repos),
+        false if repos.iter().all(|repo| exists(repo)) => found(&[]),
+        false => missing(&repos[0]),
+    }
+}
+
 async fn stats() -> Response {
     (StatusCode::BAD_REQUEST, "no").into_response()
 }
@@ -259,6 +268,7 @@ async fn toy() -> String {
         .route("/xrpc/test.repo.stats", get(stats))
         .route("/xrpc/test.repo.listAll", get(list_all))
         .route("/xrpc/test.repo.hidden", get(hidden))
+        .route("/xrpc/test.repo.deep", get(deep))
         .route("/xrpc/test.repo.post", post(write))
         .route("/xrpc/test.repo.wrap", post(wrap))
         .route("/xrpc/test.repo.wrapLoose", post(wrap_loose))
@@ -290,6 +300,7 @@ const ROUTES: &[&str] = &[
     "test.repo.stats",
     "test.repo.listAll",
     "test.repo.hidden",
+    "test.repo.deep",
     "test.repo.post",
     "test.repo.wrap",
     "test.repo.wrapLoose",
@@ -665,4 +676,31 @@ async fn a_wrapper_that_runs_a_query_as_someone_else_fails() {
         "{failures}"
     );
     assert!(!failures.contains("test.repo.get: "), "{failures}");
+}
+
+fn deeper(request: &Request) -> Request {
+    let mut deeper = request.clone();
+    deeper.query.push(("offset".to_owned(), "100".to_owned()));
+    deeper
+}
+
+#[tokio::test]
+async fn a_route_that_tells_only_past_the_first_page_fails_its_variant() {
+    let report = service(&["test.repo.deep"]).await.check().await;
+    report.assert_clean();
+    let report = service(&["test.repo.deep"])
+        .await
+        .variant("test.repo.deep", "past the first page", deeper)
+        .check()
+        .await;
+    let failures = failures(&report);
+    assert!(
+        failures.contains(
+            "test.repo.deep past the first page: nobody tells the private repo from a made up \
+             one\n  slots: [\"P\"]\n  order: Cold\n  status: 200 for the private repo, 404 \
+             for the made up one"
+        ),
+        "{failures}"
+    );
+    assert!(!failures.contains("test.repo.deep: "), "{failures}");
 }

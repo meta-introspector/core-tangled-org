@@ -109,6 +109,7 @@ pub struct Service {
     refused: BTreeMap<String, String>,
     published: BTreeMap<String, String>,
     wrappers: Vec<(String, Wrap)>,
+    variants: Vec<(String, String, Wrap)>,
     fallback: fn(u16, &[u8]) -> bool,
 }
 
@@ -187,6 +188,7 @@ impl Service {
             refused: BTreeMap::new(),
             published: BTreeMap::new(),
             wrappers: Vec::new(),
+            variants: Vec::new(),
             fallback: |status, body| status == 404 && body.is_empty(),
         }
     }
@@ -280,6 +282,17 @@ impl Service {
         wrap: impl Fn(&Request) -> Request + Send + Sync + 'static,
     ) -> Self {
         self.wrappers.push((nsid.to_owned(), Box::new(wrap)));
+        self
+    }
+
+    pub fn variant(
+        mut self,
+        nsid: &str,
+        label: &str,
+        change: impl Fn(&Request) -> Request + Send + Sync + 'static,
+    ) -> Self {
+        self.variants
+            .push((nsid.to_owned(), label.to_owned(), Box::new(change)));
         self
     }
 
@@ -390,6 +403,7 @@ impl<'a> Run<'a> {
         let listed = service.skips.keys().chain(service.quiet.keys());
         let listed = listed.chain(service.refused.keys());
         let listed = listed.chain(service.wrappers.iter().map(|(nsid, _)| nsid));
+        let listed = listed.chain(service.variants.iter().map(|(nsid, _, _)| nsid));
         for listed in listed.chain(service.published.keys()) {
             if !service.served.contains(listed) {
                 self.fail(format!(
@@ -635,9 +649,13 @@ impl<'a> Run<'a> {
         true
     }
 
-    /// the request, then the same request through each wrapper when it's a query
     fn wrapped(&self, nsid: &str, request: &Request) -> Vec<(String, Request)> {
         let mut asks = vec![(nsid.to_owned(), request.clone())];
+        for (of, label, change) in &self.service.variants {
+            if of == nsid {
+                asks.push((format!("{nsid} {label}"), change(request)));
+            }
+        }
         if request.method == Method::Get {
             for (wrapper, wrap) in &self.service.wrappers {
                 asks.push((format!("{nsid} through {wrapper}"), wrap(request)));
