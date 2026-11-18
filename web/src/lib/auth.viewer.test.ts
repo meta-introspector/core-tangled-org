@@ -81,6 +81,8 @@ const network = {
 	mints: [] as string[],
 	webRefuses: false,
 	bobbinRefuses: false,
+	// how far this browser's clock runs ahead of bobbin's
+	skew: 0,
 	gate: null as Promise<void> | null,
 	web: [] as string[],
 	sessions: [] as string[],
@@ -106,7 +108,7 @@ const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 		const did = request.headers.get("authorization")!.replace("Bearer ", "") as Did;
 		network.web.push(did);
 		if (network.webRefuses) return Response.json({ error: "Forbidden" }, { status: 403 });
-		const { issuedAt, expiresAt } = viewerFor(did);
+		const { issuedAt, expiresAt } = viewerFor(did, Date.now() - network.skew);
 		const token = viewerJwt(did, issuedAt, expiresAt);
 		return Response.json({ token, expiresAt: new Date(expiresAt).toISOString() });
 	}
@@ -116,7 +118,8 @@ const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 		network.sessions.push(did);
 		if (network.bobbinRefuses)
 			return Response.json({ error: "InvalidRequest" }, { status: 400 });
-		return Response.json({ expiresAt: new Date(Date.now() + 2 * hour).toISOString() });
+		const expiresAt = Date.now() - network.skew + 2 * hour;
+		return Response.json({ expiresAt: new Date(expiresAt).toISOString() });
 	}
 	if (path === "/xrpc/blue.microcosm.identity.resolveMiniDoc") {
 		const did = new URL(request.url).searchParams.get("identifier");
@@ -144,6 +147,7 @@ beforeEach(() => {
 		mints: [],
 		webRefuses: false,
 		bobbinRefuses: false,
+		skew: 0,
 		gate: null,
 		web: [],
 		sessions: [],
@@ -298,11 +302,20 @@ describe("the viewer cookies", () => {
 		await signIn();
 		await vi.advanceTimersByTimeAsync(hour - 1000);
 		expect(network.sessions).toEqual([alice]);
-		await vi.advanceTimersByTimeAsync(2000);
+		// the two halves come due a moment apart, the second waits out the floor
+		await vi.advanceTimersByTimeAsync(62_000);
 		expect([network.web, network.sessions]).toEqual([
 			[alice, alice],
 			[alice, alice]
 		]);
+	});
+
+	it("wait a while to renew when this clock runs far ahead of bobbin's", async () => {
+		vi.useFakeTimers();
+		network.skew = 1.5 * hour;
+		await signIn();
+		await vi.advanceTimersByTimeAsync(10_000);
+		expect(network.web).toEqual([alice]);
 	});
 
 	it("are cleared at sign out before it returns", async () => {

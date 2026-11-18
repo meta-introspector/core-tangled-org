@@ -370,7 +370,11 @@ export const createAuth = (
 				viewer?.did === did ? [renewAt(viewer)] : []
 			);
 			if (renewals.length === 0) return;
-			const wait = Math.min(Math.min(...renewals) - Date.now(), MAX_TIMEOUT_MS);
+			// a clock far ahead of bobbin's puts the renewal in the past
+			const wait = Math.min(
+				Math.max(Math.min(...renewals) - Date.now(), 60_000),
+				MAX_TIMEOUT_MS
+			);
 			viewerTimer = setTimeout(() => void keepViewer(agent, did), wait);
 		});
 
