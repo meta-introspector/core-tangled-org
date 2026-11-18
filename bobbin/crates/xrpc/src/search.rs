@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use axum::extract::{RawQuery, State};
 use axum::response::Response;
@@ -7,7 +7,7 @@ use bobbin_query::{Term, Text};
 use bobbin_resolver::{NormalizeRepoRefs, decode_record};
 use bobbin_search::{
     Facet, FacetKind, RepoIndex, SearchCursor, SearchError, SearchFilters, SearchHit, SearchOffset,
-    SearchPage, SearchRequest, Sort, StateCounts, TextTerm, TicketKind,
+    SearchRequest, Sort, StateCounts, TextTerm, TicketKind,
 };
 use bobbin_types::edges::ticket_editor;
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static};
@@ -123,7 +123,7 @@ pub(crate) async fn search_query(
     let request = build_request(&state, &scope, params).await?;
     let page = match &scope {
         Scope::Shared => state.search.search(request).await.map_err(map_search_err)?,
-        Scope::Refused => SearchPage::empty(request.state_counts),
+        Scope::Refused => nothing().search(&request).map_err(map_search_err)?,
         Scope::Copy(copy) => {
             let copy = Arc::clone(copy);
             blocking(move || index_of(&copy)?.search(&request).map_err(map_search_err)).await?
@@ -175,6 +175,13 @@ impl Scope {
         blocking(move || index_of(&built).map(|_| ())).await?;
         Ok(Self::Copy(copy))
     }
+}
+
+/// a refused viewer searches an index that holds nothing, which fails every check a missing
+/// repo's search fails
+fn nothing() -> &'static RepoIndex {
+    static NOTHING: OnceLock<RepoIndex> = OnceLock::new();
+    NOTHING.get_or_init(|| RepoIndex::build([]).expect("an empty index builds"))
 }
 
 /// the first search after a private repo's records change builds its index

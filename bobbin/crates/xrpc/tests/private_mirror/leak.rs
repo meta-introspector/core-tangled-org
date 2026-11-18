@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use bobbin_search::SearchKey;
 use jacquard_common::DefaultStr;
 use leak_testkit::{Caller, Lexicons, Method, Pool, Request, Service};
 use serde_json::json;
@@ -232,6 +233,12 @@ async fn leaky() -> Leaky {
         _plc: plc,
         _slingshot: slingshot,
     }
+}
+
+fn asking(request: &Request, name: &str, value: &str) -> Request {
+    let mut asked = request.clone();
+    asked.query.push((name.to_owned(), value.to_owned()));
+    asked
 }
 
 fn nsid(nsid: &str) -> Nsid<DefaultStr> {
@@ -745,6 +752,20 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
         .value("rev", json!("3jzfcijpj2z2a"))
         .value("ops", json!([]))
         .value("blocks", json!({ "$bytes": "" }))
+        .variant(
+            "org.tangled.search.query",
+            "past the last page",
+            |request| asking(request, "offset", "10000"),
+        )
+        .variant(
+            "org.tangled.search.query",
+            "with a cursor relevance can't take",
+            |request| {
+                let uri = AtUri::new_owned(format!("at://{OWNER}/org.tangled.track.ticket/i1"));
+                let key = SearchKey { created_at: 0, uri: uri.unwrap() };
+                asking(request, "cursor", &key.encode_token())
+            },
+        )
         .nothing_private(
             "org.tangled.temp.git.syncFork",
             "a private repo can't be forked",

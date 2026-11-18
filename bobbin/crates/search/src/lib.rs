@@ -39,7 +39,7 @@ use tokio::sync::{Semaphore, mpsc, oneshot};
 use tracing::warn;
 
 pub const DEFAULT_WRITER_HEAP_BYTES: usize = 50_000_000;
-/// sizes the repo writer's first hash table, it grows past this instead of flushing
+/// only sizes the initial hash table because `single_segment_index_writer` grows instead of flushing
 const REPO_WRITER_BYTES: usize = 1 << 20;
 /// the maximum of offset plus limit
 pub const MAX_WINDOW: usize = 10_000;
@@ -76,7 +76,7 @@ pub struct SearchPage {
 }
 
 impl SearchPage {
-    pub fn empty(state_counts: bool) -> Self {
+    fn empty(state_counts: bool) -> Self {
         Self {
             hits: Vec::new(),
             next: None,
@@ -264,7 +264,6 @@ struct Inner {
     tx: mpsc::Sender<WriteOp>,
 }
 
-/// one repo's records in an index of their own, built in one go and thrown away when they change
 pub struct RepoIndex {
     engine: Engine,
     searcher: Searcher,
@@ -274,7 +273,7 @@ impl RepoIndex {
     pub fn build(docs: impl IntoIterator<Item = SearchDoc>) -> Result<Self, SearchError> {
         let (schema, fields) = schema();
         let mut docs = docs.into_iter().peekable();
-        // a segment with no documents panics on the first query, no segment at all doesn't
+        // tantivy panics querying a zero-doc segment, but an index with no segments works
         let index = match docs.peek() {
             None => Index::builder().schema(schema).create_in_ram()?,
             Some(_) => {
@@ -316,7 +315,6 @@ impl RepoIndex {
     }
 }
 
-/// builds and runs queries against any index with the schema
 struct Engine {
     fields: Fields,
     analyzer: TextAnalyzer,
