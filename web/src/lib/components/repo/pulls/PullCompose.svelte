@@ -18,6 +18,7 @@
 	import { rkeyFromUri } from "#lib/api/uri.ts";
 	import { pingIndexNow } from "#lib/api/indexnow.ts";
 	import { createEntitySubscription } from "#lib/api/graph.ts";
+	import { ifPublic } from "#lib/api/public.ts";
 	import { composeQuery, loadCompose, type ComposeData } from "#lib/api/pullCompose.ts";
 	import { loadDiff, type RepoDiffDeps, type RepoDiffSpec } from "#lib/api/repoDiff.ts";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
@@ -287,8 +288,9 @@
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
 		}
 		// auto-subscribe the creator to notifications on this PR
-		if (!repo.private)
-			createEntitySubscription(agent, saved.uri).catch((err) => {
+		const opened = ifPublic({ uri: saved.uri, private: repo.private });
+		if (opened)
+			createEntitySubscription(agent, opened).catch((err) => {
 				console.error("Failed to auto-subscribe to pull:", err);
 			});
 

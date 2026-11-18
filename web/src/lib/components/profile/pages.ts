@@ -1,4 +1,5 @@
 import type { BobbinContext } from "#lib/api/client.ts";
+import { ifPublic } from "#lib/api/public.ts";
 import { isDid, isResourceUri, type Did } from "@atcute/lexicons/syntax";
 import {
 	enrich,
@@ -606,8 +607,8 @@ export const fetchPinSuggestions = async (
 	];
 	const shared = keys.length > 0 ? await fetchPinned(ctx, { keys, did, handle, viewerDid }) : [];
 	const cards = new Map<string, RepoCardData>();
-	// a pin is a public record naming the repo
-	for (const card of [...own.items, ...shared]) if (!card.private) cards.set(repoKey(card), card);
+	for (const card of [...own.items, ...shared])
+		if (ifPublic(card)) cards.set(repoKey(card), card);
 	return [...cards.values()].slice(0, limit);
 };
 

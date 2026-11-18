@@ -7,7 +7,10 @@ import {
 	pinnedWith,
 	removePinned
 } from "#lib/api/pinning.ts";
+import type { Public } from "#lib/api/public.ts";
 import type { ProfileRecord } from "#lib/api/records.ts";
+
+const pin = <K extends string>(key: K) => ({ key }) as Public<{ key: K }>;
 
 const profile = {
 	$type: "org.tangled.actor.profile",
@@ -18,22 +21,26 @@ const profile = {
 
 describe("pinnedWith", () => {
 	it("appends a pinned repository and keeps the rest of the profile", () => {
-		expect(pinnedWith(profile, "did:plc:b", true)).toEqual({
+		expect(pinnedWith(profile, pin("did:plc:b"), true)).toEqual({
 			...profile,
 			pinnedRepositories: ["did:plc:a", "did:plc:b"]
 		});
 	});
 
 	it("does not pin the same repository twice", () => {
-		expect(pinnedWith(profile, "did:plc:a", true).pinnedRepositories).toEqual(["did:plc:a"]);
+		expect(pinnedWith(profile, pin("did:plc:a"), true).pinnedRepositories).toEqual([
+			"did:plc:a"
+		]);
 	});
 
 	it("drops the field when the last repository is unpinned", () => {
-		expect(pinnedWith(profile, "did:plc:a", false)).not.toHaveProperty("pinnedRepositories");
+		expect(pinnedWith(profile, pin("did:plc:a"), false)).not.toHaveProperty(
+			"pinnedRepositories"
+		);
 	});
 
 	it("starts a profile record when there is none", () => {
-		expect(pinnedWith(null, "did:plc:a", true)).toEqual({
+		expect(pinnedWith(null, pin("did:plc:a"), true)).toEqual({
 			$type: "org.tangled.actor.profile",
 			pinnedRepositories: ["did:plc:a"]
 		});
@@ -44,20 +51,22 @@ describe("pinnedWith", () => {
 			...profile,
 			pinnedRepositories: Array.from({ length: PINNED_LIMIT }, (_, i) => `did:plc:${i}`)
 		} as ProfileRecord;
-		expect(() => pinnedWith(full, "did:plc:new", true)).toThrow("Unpin a repository first.");
+		expect(() => pinnedWith(full, pin("did:plc:new"), true)).toThrow(
+			"Unpin a repository first."
+		);
 	});
 });
 
 describe("addPinned", () => {
 	it("appends and moves an existing key to the end", () => {
-		expect(addPinned(["a", "b"], "c")).toEqual(["a", "b", "c"]);
-		expect(addPinned(["a", "b"], "a")).toEqual(["b", "a"]);
+		expect(addPinned(["a", "b"], pin("c"))).toEqual(["a", "b", "c"]);
+		expect(addPinned(["a", "b"], pin("a"))).toEqual(["b", "a"]);
 	});
 
 	it("refuses past the limit but allows re-adding a pinned key", () => {
 		const full = Array.from({ length: PINNED_LIMIT }, (_, i) => `k${i}`);
-		expect(() => addPinned(full, "new")).toThrow("Unpin a repository first.");
-		expect(addPinned(full, "k0")).toHaveLength(PINNED_LIMIT);
+		expect(() => addPinned(full, pin("new"))).toThrow("Unpin a repository first.");
+		expect(addPinned(full, pin("k0"))).toHaveLength(PINNED_LIMIT);
 	});
 });
 

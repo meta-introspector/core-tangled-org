@@ -16,6 +16,7 @@
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { pingIndexNow } from "#lib/api/indexnow.ts";
 	import { createEntitySubscription } from "#lib/api/graph.ts";
+	import { ifPublic } from "#lib/api/public.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import AccountSelector from "#lib/components/auth/AccountSelector.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
@@ -126,8 +127,9 @@
 		}
 		// auto-subscribe the creator to notifications on this issue (create only)
 		if (mode === "create") {
-			if (!repo.private)
-				createEntitySubscription(agent, saved.uri).catch((err) => {
+			const issue = ifPublic({ uri: saved.uri, private: repo.private });
+			if (issue)
+				createEntitySubscription(agent, issue).catch((err) => {
 					console.error("Failed to auto-subscribe to issue:", err);
 				});
 

@@ -24,6 +24,7 @@
 	import { ClientResponseError, createBobbinClient } from "#lib/api/client.ts";
 	import { httpStatusFor } from "#lib/api/load.ts";
 	import { ensureEntitySubscription } from "#lib/api/graph.ts";
+	import { ifPublic } from "#lib/api/public.ts";
 	import { createComment, editComment, eraseComment } from "#lib/api/comment.ts";
 	import { liveCommitStatuses } from "#lib/api/liveCommitStatuses.svelte.ts";
 	import { approvePipeline } from "#lib/api/pipelineActions.ts";
@@ -215,6 +216,7 @@
 	const head = $derived(pull.versions.at(-1)?.head);
 
 	const entityUri = $derived(pull.uri);
+	const subscription = $derived(ifPublic({ uri: entityUri, private: data.repo.private }));
 
 	$effect(() => {
 		void notifications.markEntityVisited(entityUri);
@@ -751,8 +753,9 @@
 		const subscribeCtx = data.publicConfig?.bobbinUrl
 			? createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl })
 			: null;
-		if (subscribeCtx && !data.repo.private) {
-			ensureEntitySubscription(agent, subscribeCtx, user.did, data.uri).catch((err) => {
+		const thread = ifPublic({ uri: data.uri, private: data.repo.private });
+		if (subscribeCtx && thread) {
+			ensureEntitySubscription(agent, subscribeCtx, user.did, thread).catch((err) => {
 				console.error("Failed to auto-subscribe via PR comment:", err);
 			});
 		}
@@ -1122,9 +1125,9 @@
 	>
 		Show header when scrolling
 	</DropdownToggle>
-	{#if !data.repo.private}
+	{#if subscription}
 		<EntitySubscribeButton
-			{entityUri}
+			entity={subscription}
 			{notifiedByDefault}
 			bobbinUrl={data.publicConfig?.bobbinUrl}
 			variant="menuitem"

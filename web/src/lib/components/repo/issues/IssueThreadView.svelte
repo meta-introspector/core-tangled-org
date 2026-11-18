@@ -41,6 +41,7 @@
 	} from "#lib/api/ticket.ts";
 	import { didOf } from "#lib/api/syntax.ts";
 	import { cobTarget } from "#lib/api/repo.ts";
+	import { ifPublic } from "#lib/api/public.ts";
 	import { createAction } from "#lib/action.svelte.ts";
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
@@ -123,8 +124,7 @@
 	const issuesBase = $derived(`/${props.repo.ownerHandle}/${props.repo.name}/issues`);
 
 	const target = $derived(cobTarget(props.repo));
-	// a subscription is a public record naming the ticket
-	const subscribable = $derived(!props.repo.private);
+	const subscription = $derived(ifPublic({ uri: entityUri, private: props.repo.private }));
 
 	const narrow = new MediaQuery("width <= 45rem");
 	const labels = $derived(props.labels ?? NO_SUBJECT_LABELS);
@@ -291,12 +291,14 @@
 {/snippet}
 
 {#snippet subscribeItem()}
-	<EntitySubscribeButton
-		{entityUri}
-		{notifiedByDefault}
-		bobbinUrl={props.bobbinUrl}
-		variant="menuitem"
-	/>
+	{#if subscription}
+		<EntitySubscribeButton
+			entity={subscription}
+			{notifiedByDefault}
+			bobbinUrl={props.bobbinUrl}
+			variant="menuitem"
+		/>
+	{/if}
 {/snippet}
 
 {#snippet trail()}
@@ -338,7 +340,7 @@
 					ondelete={removeIssue}
 					canDelete={props.canPush}
 					actionTrail={narrow.current ? trail : undefined}
-					menuItems={narrow.current && subscribable ? subscribeItem : undefined}
+					menuItems={narrow.current && subscription ? subscribeItem : undefined}
 				/>
 			</Card>
 		{/if}
@@ -407,7 +409,7 @@
 				>
 			{/if}
 		</section>
-		{#if canChangeState || (auth.currentDid && subscribable)}
+		{#if canChangeState || (auth.currentDid && subscription)}
 			<section aria-labelledby={actionsHeadingId} class="flex w-full flex-col gap-xs">
 				<h3
 					id={actionsHeadingId}
@@ -415,9 +417,9 @@
 				>
 					Actions
 				</h3>
-				{#if subscribable}
+				{#if subscription}
 					<EntitySubscribeButton
-						{entityUri}
+						entity={subscription}
 						{notifiedByDefault}
 						bobbinUrl={props.bobbinUrl}
 						variant="block"

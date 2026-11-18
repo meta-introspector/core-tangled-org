@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, screen, userEvent, waitFor } from "storybook/test";
+	import type { Public } from "#lib/api/public.ts";
 	import SubscribeButton from "#lib/components/repo/SubscribeButton.svelte";
 	import { holdErrorReset } from "#storybook/holdErrorReset.ts";
 	import type { PlayContext } from "#storybook/play.ts";
@@ -84,7 +85,7 @@
 		title: "Repo/SubscribeButton",
 		component: SubscribeButton,
 		tags: ["autodocs"],
-		args: { repoDid: "did:plc:repo", initialRkey: null },
+		args: { repo: { did: "did:plc:repo" } as Public<{ did: string }>, initialRkey: null },
 		parameters: {
 			sveltekit_experimental: {
 				state: { page: { data: { publicConfig: { bobbinUrl: BOBBIN_URL } } } }

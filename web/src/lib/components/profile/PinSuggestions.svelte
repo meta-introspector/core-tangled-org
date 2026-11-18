@@ -6,6 +6,7 @@
 	import { createLoad } from "#lib/action.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { pinKeyOf, setRepositoryPinned, type PinnedKey } from "#lib/api/pinning.ts";
+	import { ifPublic } from "#lib/api/public.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import repoRepocardWithStarButton from "#lib/bones/repo-repocard--with-star-button.bones.json";
 	import { fetchPinSuggestions } from "#lib/components/profile/pages.ts";
@@ -45,15 +46,16 @@
 
 	const toggle = (repo: RepoCardData) => {
 		const agent = auth.agent;
-		if (!agent) return;
-		const key = pinKeyOf(repo);
+		const pin = ifPublic({ key: pinKeyOf(repo), private: repo.private });
+		if (!agent || !pin) return;
+		const key = pin.key;
 		const pinned = !isPinned(key);
 		pending[key] = pinned;
 		edit.cards[key] = repo;
 		edit.suggesting = true;
 		writes = writes.then(async () => {
 			try {
-				const record = await setRepositoryPinned(ctx, agent, edit.did as Did, key, pinned);
+				const record = await setRepositoryPinned(ctx, agent, edit.did as Did, pin, pinned);
 				edit.saved = record.pinnedRepositories ?? [];
 				error = undefined;
 			} catch (cause) {

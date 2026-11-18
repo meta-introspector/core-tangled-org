@@ -1,6 +1,7 @@
 <script lang="ts">
 	import InlineMarkdown from "#lib/components/ui/InlineMarkdown.svelte";
 	import { resolve } from "$app/paths";
+	import { ifPublic } from "#lib/api/public.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import BookMarked from "$icon/book-marked";
 	import Star from "$icon/star";
@@ -35,8 +36,17 @@
 	} = $props();
 
 	const auth = getAuth();
-	// a star is a public record naming the repo
-	const showStar = $derived(starButton && Boolean(auth.currentDid) && !repo.private);
+	const starSubject = $derived(
+		starButton && auth.currentDid
+			? ifPublic({
+					kind: "repo" as const,
+					did: repo.repoDid,
+					ownerHandle: repo.ownerHandle,
+					name: repo.name,
+					private: repo.private
+				})
+			: null
+	);
 
 	const starCount = createOptimisticCount({
 		key: () => repo.repoDid,
@@ -89,15 +99,10 @@
 				</span>
 			{/if}
 		</div>
-		{#if showStar}
+		{#if starSubject}
 			<div class={["ml-md shrink-0", layout === "row" && "sm:order-last"]} data-vt="move">
 				<StarButton
-					subject={{
-						kind: "repo",
-						did: repo.repoDid,
-						ownerHandle: repo.ownerHandle,
-						name: repo.name
-					}}
+					subject={starSubject}
 					initialCount={repo.stars}
 					initialRkey={repo.viewerStarRkey}
 					count="never"

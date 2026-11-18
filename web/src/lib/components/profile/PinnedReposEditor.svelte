@@ -14,6 +14,7 @@
 		removePinned,
 		type PinnedKey
 	} from "#lib/api/pinning.ts";
+	import { ifPublic } from "#lib/api/public.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { fetchPinnedByKey, fetchReposPage } from "#lib/components/profile/pages.ts";
 	import { dropIndex, shiftFor, type Slot } from "#lib/components/profile/pinnedReorder.ts";
@@ -30,7 +31,8 @@
 		name: "placeholder",
 		repoDid: "",
 		ownerHandle: "",
-		createdAt: ""
+		createdAt: "",
+		private: false
 	};
 
 	interface Props {
@@ -83,13 +85,15 @@
 	let latest = 0;
 
 	const full = $derived(keys.length >= PINNED_LIMIT);
-	// a pin is a public record naming the repo
+	const pinOf = (repo: RepoCardData) =>
+		ifPublic({ key: asPinnedKey(pinKeyOf(repo)), private: repo.private });
 	const options = $derived(
-		results
-			.filter((repo) => !repo.private)
-			.map((repo) => ({ repo, key: pinKeyOf(repo) }))
-			.filter(({ key }) => !keys.includes(key))
-			.map(({ repo, key }) => ({ value: key, label: repo.name, hint: repo.knot }))
+		results.flatMap((repo) => {
+			const pin = pinOf(repo);
+			return pin && !keys.includes(pin.key)
+				? [{ value: pin.key, label: repo.name, hint: repo.knot }]
+				: [];
+		})
 	);
 
 	const search = (query: string) => {
@@ -118,8 +122,11 @@
 
 	const pin = (key: string) => {
 		const repo = results.find((candidate) => pinKeyOf(candidate) === key);
-		if (repo) cards[key] = repo;
-		keys = addPinned(keys, asPinnedKey(key));
+		const chosen = repo && pinOf(repo);
+		if (repo && chosen) {
+			cards[key] = repo;
+			keys = addPinned(keys, chosen);
+		}
 		picked = "";
 	};
 

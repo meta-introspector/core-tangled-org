@@ -6,6 +6,7 @@
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { deleteRepoLabel, type LabelView } from "#lib/api/labels.ts";
 	import { setRepositoryPinned } from "#lib/api/pinning.ts";
+	import { ifPublic } from "#lib/api/public.ts";
 	import { loadProfile } from "#lib/api/profileSettings.ts";
 	import { cobTarget } from "#lib/api/repo.ts";
 	import type { RecordView, RepoRecord } from "#lib/api/records.ts";
@@ -84,6 +85,7 @@
 	const branchDirty = $derived(form.defaultBranch !== saved.defaultBranch);
 
 	const pinKey = $derived(repo.repoDid ?? repo.uri);
+	const pin = $derived(ifPublic({ key: pinKey, private: repo.private }));
 	const ownerProfile = createLoad(() =>
 		loadProfile(createBobbinClient({ serviceUrl: bobbinUrl }), repo.ownerDid)
 	);
@@ -118,12 +120,12 @@
 					form.defaultBranch
 				);
 			}
-			if (pinDirty && pinDraft !== null) {
+			if (pin && pinDirty && pinDraft !== null) {
 				const record = await setRepositoryPinned(
 					createBobbinClient({ serviceUrl: bobbinUrl }),
 					agent,
 					repo.ownerDid as Did,
-					pinKey,
+					pin,
 					pinDraft
 				);
 				ownerProfile.update(() => record);
@@ -206,8 +208,7 @@
 						class="w-full sm:w-80"
 					/>
 				</SettingsRow>
-				<!-- a pin is a public record naming the repo -->
-				{#if !repo.private}
+				{#if pin}
 					<SettingsRow
 						title="Pin to profile"
 						description="Show this repository in the pinned repositories on @{repo.ownerHandle}."

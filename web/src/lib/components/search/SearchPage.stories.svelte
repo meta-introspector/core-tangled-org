@@ -53,6 +53,7 @@
 		ownerHandle: owners[i % owners.length],
 		description: descriptions[i % descriptions.length],
 		createdAt: "2026-08-19T12:00:00Z",
+		private: false,
 		language: ["Go", "Rust", "TypeScript", "OCaml", "Haskell", undefined][i % 6],
 		stars: (i * 37) % 400,
 		forks: i % 7,

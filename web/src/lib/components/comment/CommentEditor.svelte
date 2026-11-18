@@ -14,6 +14,7 @@
 	import { awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { ensureEntitySubscription } from "#lib/api/graph.ts";
+	import { ifPublic } from "#lib/api/public.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import AccountSelector from "#lib/components/auth/AccountSelector.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
@@ -136,9 +137,10 @@
 		}
 		// new comments subscribe the author to the entity; editing must not, the
 		// commenter may have unsubscribed since
-		if (rkey === undefined && bobbinUrl && !target?.private) {
+		const thread = ifPublic({ uri: subjectUri, private: target?.private ?? false });
+		if (rkey === undefined && bobbinUrl && thread) {
 			const ctx = createBobbinClient({ serviceUrl: bobbinUrl });
-			ensureEntitySubscription(agent, ctx, acting.did, subjectUri).catch((err) => {
+			ensureEntitySubscription(agent, ctx, acting.did, thread).catch((err) => {
 				console.error("Failed to auto-subscribe via comment:", err);
 			});
 		}

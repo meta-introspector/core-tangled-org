@@ -10,6 +10,7 @@
 		ownerHandle: "tangled.org",
 		description: "The knot server, appview, and everything that makes tangled tick.",
 		createdAt: "2025-06-01T10:30:00Z",
+		private: false,
 		language: "Go",
 		stars: 42,
 		forks: 7,

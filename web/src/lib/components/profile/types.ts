@@ -25,7 +25,7 @@ export interface RepoCardData {
 	issues?: number;
 	pulls?: number;
 	viewerStarRkey?: string | null;
-	private?: boolean;
+	private: boolean;
 }
 
 // legacy repos have no repoDid

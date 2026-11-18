@@ -2,6 +2,7 @@ import { is } from "@atcute/lexicons/validations";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { describe, expect, it, vi } from "vitest";
 import { createBobbinClient } from "#lib/api/client.ts";
+import type { Public } from "#lib/api/public.ts";
 import {
 	createEntitySubscription,
 	ENTITY_SUBSCRIBED,
@@ -70,14 +71,16 @@ describe("network vouches", () => {
 });
 
 describe("entity subscriptions", () => {
+	const ticket = "at://did:plc:bob/org.tangled.track.ticket/3l7xyz";
+	const thread = { uri: ticket } as Public<{ uri: string }>;
+
 	it("writes a record the subscription lexicon accepts", async () => {
 		const agent = { sub: "did:plc:alice" } as unknown as OAuthUserAgent;
-		await createEntitySubscription(agent, "at://did:plc:bob/org.tangled.track.ticket/3l7xyz");
+		await createEntitySubscription(agent, thread);
 		const [, , record] = vi.mocked(createRecord).mock.calls[0];
 		expect(is(subscriptionSchema, record)).toBe(true);
 	});
 
-	const ticket = "at://did:plc:bob/org.tangled.track.ticket/3l7xyz";
 	const agent = { sub: "did:plc:alice" } as unknown as OAuthUserAgent;
 	const bobbinWith = (found: { ignore?: boolean } | null) =>
 		createBobbinClient({
@@ -107,7 +110,7 @@ describe("entity subscriptions", () => {
 			agent,
 			bobbinWith({ ignore: false }),
 			"did:plc:alice",
-			ticket,
+			thread,
 			false
 		);
 		const [, , rkey, record] = vi.mocked(putRecord).mock.calls.at(-1)!;
@@ -118,7 +121,7 @@ describe("entity subscriptions", () => {
 
 	it("creates a mute when there is no record yet", async () => {
 		vi.mocked(createRecord).mockClear();
-		await setEntitySubscribed(agent, bobbinWith(null), "did:plc:alice", ticket, false);
+		await setEntitySubscribed(agent, bobbinWith(null), "did:plc:alice", thread, false);
 		const [, , record] = vi.mocked(createRecord).mock.calls[0];
 		expect(record).toMatchObject({ ignore: true });
 	});
@@ -128,7 +131,7 @@ describe("entity subscriptions", () => {
 			agent,
 			bobbinWith({ ignore: true }),
 			"did:plc:alice",
-			ticket,
+			thread,
 			true
 		);
 		const [, , rkey, record] = vi.mocked(putRecord).mock.calls.at(-1)!;
@@ -142,14 +145,14 @@ describe("entity subscriptions", () => {
 			agent,
 			bobbinWith({ ignore: false }),
 			"did:plc:alice",
-			ticket
+			thread
 		);
 		expect(putRecord).not.toHaveBeenCalled();
 		await ensureEntitySubscription(
 			agent,
 			bobbinWith({ ignore: true }),
 			"did:plc:alice",
-			ticket
+			thread
 		);
 		expect(vi.mocked(putRecord).mock.calls[0][3]).not.toHaveProperty("ignore");
 	});
@@ -166,7 +169,7 @@ describe("entity subscriptions", () => {
 				agent,
 				bobbinWith({ ignore: true }),
 				"did:plc:alice",
-				ticket
+				thread
 			);
 			expect(seen).toEqual([{ entityUri: ticket, rkey: "3lsub" }]);
 			seen.length = 0;
@@ -174,7 +177,7 @@ describe("entity subscriptions", () => {
 				agent,
 				bobbinWith({ ignore: false }),
 				"did:plc:alice",
-				ticket
+				thread
 			);
 			expect(seen).toEqual([]);
 		} finally {

@@ -14,6 +14,7 @@
 	import StarButton from "#lib/components/repo/StarButton.svelte";
 	import type { KnotInfo, RepoCounts, RepoInfo, RepoSource } from "#lib/components/repo/types.ts";
 	import SubscribeButton from "#lib/components/repo/SubscribeButton.svelte";
+	import { ifPublic } from "#lib/api/public.ts";
 	import { formatCount } from "#lib/format.ts";
 	import { safeHref } from "#lib/safeHref.ts";
 	interface Props {
@@ -29,6 +30,15 @@
 		$props();
 
 	const base = $derived(`/${repo.ownerHandle}/${repo.name}`);
+	const shared = $derived(
+		ifPublic({
+			kind: "repo" as const,
+			did: repo.repoDid ?? "",
+			ownerHandle: repo.ownerHandle,
+			name: repo.name,
+			private: repo.private
+		})
+	);
 	const website = $derived(safeHref(repo.website));
 	const trimScheme = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 	const topics = $derived([...new Set(repo.topics ?? [])]);
@@ -36,15 +46,9 @@
 
 {#snippet repoActions(className: string, itemClass: string | undefined)}
 	<div class={className}>
-		<!-- a star or a watch is a public record naming the repo, and the knot refuses a fork -->
-		{#if !repo.private}
+		{#if shared}
 			<StarButton
-				subject={{
-					kind: "repo",
-					did: repo.repoDid ?? "",
-					ownerHandle: repo.ownerHandle,
-					name: repo.name
-				}}
+				subject={shared}
 				initialCount={counts}
 				initialRkey={viewerStarRkey}
 				class={itemClass ?? "flex-1"}
@@ -76,11 +80,7 @@
 					{/if}
 				</Button>
 			</ButtonGroup>
-			<SubscribeButton
-				repoDid={repo.repoDid ?? ""}
-				initialRkey={viewerSubscriptionRkey}
-				class={itemClass}
-			/>
+			<SubscribeButton repo={shared} initialRkey={viewerSubscriptionRkey} class={itemClass} />
 		{/if}
 	</div>
 {/snippet}
