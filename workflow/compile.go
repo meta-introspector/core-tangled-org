@@ -110,6 +110,8 @@ func (compiler *Compiler) Compile(p Pipeline) PipelineSpec {
 }
 
 func (compiler *Compiler) compileWorkflow(w Workflow) *WorkflowSpec {
+	compiler.analyzeWhen(w)
+
 	matched, err := w.Match(compiler.Trigger, compiler.ChangedFiles)
 	if err != nil {
 		compiler.Diagnostics.AddError(
@@ -148,6 +150,25 @@ func (compiler *Compiler) compileWorkflow(w Workflow) *WorkflowSpec {
 	}
 
 	return cw
+}
+
+// empty branch and tag slices in def.go never match any ref
+func (compiler *Compiler) analyzeWhen(w Workflow) {
+	warn := func(i int, event, missing string) {
+		compiler.Diagnostics.AddWarning(
+			w.Name,
+			InvalidConfiguration,
+			fmt.Sprintf("when[%d] listens for %s without %s and won't match any ref", i, event, missing),
+		)
+	}
+	for i, c := range w.When {
+		if c.MatchEvent(string(TriggerKindPush)) && len(c.Branch) == 0 && len(c.Tag) == 0 {
+			warn(i, "push", "branch or tag")
+		}
+		if c.MatchEvent(string(TriggerKindPullRequest)) && len(c.Branch) == 0 {
+			warn(i, "pull_request", "branch")
+		}
+	}
 }
 
 func (compiler *Compiler) analyzeCloneOptions(w Workflow) {

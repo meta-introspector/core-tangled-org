@@ -372,3 +372,52 @@ func TestCompileWorkflow_MultipleBranchAndTag(t *testing.T) {
 		})
 	}
 }
+
+func TestCompileWorkflow_ConstraintsWithoutRefsWarn(t *testing.T) {
+	tests := []struct {
+		name string
+		when []Constraint
+		want []string
+	}{
+		{"no constraints", nil, nil},
+		{"push with a branch", []Constraint{{Event: []string{"push"}, Branch: []string{"main"}}}, nil},
+		{"push with a tag", []Constraint{{Event: []string{"push"}, Tag: []string{"v*"}}}, nil},
+		{"pull request with a branch", []Constraint{{Event: []string{"pull_request"}, Branch: []string{"main"}}}, nil},
+		{"manual and schedule need no refs", []Constraint{{Event: []string{"manual"}}, {Event: []string{"schedule"}}}, nil},
+		{
+			"push without refs",
+			[]Constraint{{Event: []string{"push"}}},
+			[]string{"when[0] listens for push without branch or tag and won't match any ref"},
+		},
+		{
+			"pull request without a branch",
+			[]Constraint{{Event: []string{"pull_request"}, Tag: []string{"v*"}}},
+			[]string{"when[0] listens for pull_request without branch and won't match any ref"},
+		},
+		{
+			"each constraint is judged on its own",
+			[]Constraint{
+				{Event: []string{"push"}, Branch: []string{"main"}},
+				{Event: []string{"push", "pull_request"}},
+			},
+			[]string{
+				"when[1] listens for push without branch or tag and won't match any ref",
+				"when[1] listens for pull_request without branch and won't match any ref",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := Compiler{Trigger: trigger}
+			c.Compile([]Workflow{{Name: "ci.yml", Engine: "nixery", When: tt.when}})
+
+			var got []string
+			for _, w := range c.Diagnostics.Warnings {
+				if w.Type == InvalidConfiguration {
+					got = append(got, w.Reason)
+				}
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
