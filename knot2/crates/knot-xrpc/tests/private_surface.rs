@@ -1067,6 +1067,57 @@ fn the_swept_surface() -> BTreeSet<(&'static str, &'static str)> {
         .collect()
 }
 
+// skips `KnotAdmin` below because `RouteKind::Open` includes admin routes
+fn open_probe(route: &RouteSpec) -> Probe {
+    let post = route.method == "POST";
+    Probe {
+        label: "open".to_string(),
+        method: route.method,
+        path: route.path.to_string(),
+        query: pairs(&[("repo", "{did}"), ("did", "{did}")]),
+        body: match post {
+            true => json!({ "repo": "{did}", "repoDid": "{did}", "did": "{did}" })
+                .to_string()
+                .into_bytes(),
+            false => Vec::new(),
+        },
+        content_type: post.then_some("application/json"),
+        control: false,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_open_route_answers_a_private_repo_like_a_missing_one() {
+    let rig = rig(Mode::Full, Depth::Rich).await;
+    let form = &forms_of(&ROUTES[0])[0];
+    let here = Target::of(&rig.hidden.did, rig.hidden.name, "");
+    let missing = Target::of(&ghost(), "ghost", "");
+    let open: Vec<&RouteSpec> = ROUTES
+        .iter()
+        .filter(|route| route.kind == RouteKind::Open)
+        .collect();
+    for route in &open {
+        let lxm = route
+            .lxm
+            .unwrap_or_else(|| route.path.trim_start_matches("/xrpc/"));
+        let probe = open_probe(route);
+        for viewer in Viewer::all(Phase::NoLease, Mode::Full) {
+            if viewer == Viewer::KnotAdmin {
+                continue;
+            }
+            let ask = |target: &Target| viewer.token(lxm, &target.did);
+            let private = send(&rig.router, &probe, form, &here, ask(&here)).await;
+            let absent = send(&rig.router, &probe, form, &missing, ask(&missing)).await;
+            assert_eq!(
+                private, absent,
+                "{viewer:?} on {} {} vs a missing repo",
+                route.method, route.path
+            );
+        }
+    }
+    assert!(open.len() >= 16, "{} open routes", open.len());
+}
+
 #[test]
 fn the_route_table_names_each_route_once() {
     let unique: BTreeSet<_> = ROUTES
