@@ -208,7 +208,8 @@ tempfile = "3"
 proptest = "1"
 divan = "0.1.21"
 
-tantivy = "0.26"
+# the repo index uses tantivy's hidden single segment writer
+tantivy = "=0.26.1"
 tantivy-fst = "0.5"
 levenshtein_automata = "0.2"
 nom = "7"

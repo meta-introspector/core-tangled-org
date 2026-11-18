@@ -20,6 +20,7 @@ use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::types::string::{AtUri, Did};
 use tantivy::collector::sort_key::{SortByStaticFastValue, SortByString};
 use tantivy::collector::{Count, TopDocs};
+use tantivy::directory::RamDirectory;
 use tantivy::query::{
     AllQuery, BooleanQuery, BoostQuery, ConstScoreQuery, EmptyQuery, Occur, PhrasePrefixQuery,
     PhraseQuery, Query, RangeQuery, TermQuery, TermSetQuery,
@@ -38,6 +39,8 @@ use tokio::sync::{Semaphore, mpsc, oneshot};
 use tracing::warn;
 
 pub const DEFAULT_WRITER_HEAP_BYTES: usize = 50_000_000;
+/// sizes the repo writer's first hash table, it grows past this instead of flushing
+const REPO_WRITER_BYTES: usize = 1 << 20;
 /// the maximum of offset plus limit
 pub const MAX_WINDOW: usize = 10_000;
 const BATCH_INTERVAL: Duration = Duration::from_millis(250);
@@ -259,6 +262,58 @@ struct Inner {
     engine: Engine,
     reader: IndexReader,
     tx: mpsc::Sender<WriteOp>,
+}
+
+/// one repo's records in an index of their own, built in one go and thrown away when they change
+pub struct RepoIndex {
+    engine: Engine,
+    searcher: Searcher,
+}
+
+impl RepoIndex {
+    pub fn build(docs: impl IntoIterator<Item = SearchDoc>) -> Result<Self, SearchError> {
+        let (schema, fields) = schema();
+        let mut docs = docs.into_iter().peekable();
+        // a segment with no documents panics on the first query, no segment at all doesn't
+        let index = match docs.peek() {
+            None => Index::builder().schema(schema).create_in_ram()?,
+            Some(_) => {
+                let mut writer = Index::builder()
+                    .schema(schema)
+                    .single_segment_index_writer::<TantivyDocument>(
+                        RamDirectory::create(),
+                        REPO_WRITER_BYTES,
+                    )?;
+                for doc in docs {
+                    writer.add_document(document(fields, &doc))?;
+                }
+                writer.finalize()?
+            }
+        };
+        let reader: IndexReader = index
+            .reader_builder()
+            .reload_policy(ReloadPolicy::Manual)
+            .try_into()?;
+        Ok(Self {
+            engine: Engine::of(&index, fields)?,
+            searcher: reader.searcher(),
+        })
+    }
+
+    pub fn search(&self, request: &SearchRequest) -> Result<SearchPage, SearchError> {
+        if request.filters.never_match() {
+            return Ok(SearchPage::empty(request.state_counts));
+        }
+        self.engine.search(&self.searcher, request)
+    }
+
+    pub fn label_keys(
+        &self,
+        repo: &Did<DefaultStr>,
+        names: &[String],
+    ) -> Result<HashMap<String, Vec<Rkey<DefaultStr>>>, SearchError> {
+        self.engine.label_keys(&self.searcher, repo, names)
+    }
 }
 
 /// builds and runs queries against any index with the schema
@@ -1161,6 +1216,70 @@ mod tests {
 
     fn build() -> SearchIndex {
         SearchIndex::new(DEFAULT_WRITER_HEAP_BYTES, Arc::new(SystemClock::new())).unwrap()
+    }
+
+    #[test]
+    fn a_repo_index_of_nothing_answers_a_query() {
+        let index = RepoIndex::build([]).unwrap();
+        let page = index.search(&SearchRequest::words("kelp", 10)).unwrap();
+        assert_eq!((page.total, page.hits.len()), (0, 0));
+        let deep = SearchRequest {
+            cursor: SearchCursor::At(SearchOffset::new(MAX_WINDOW as u32)),
+            ..SearchRequest::words("kelp", 10)
+        };
+        assert!(matches!(
+            index.search(&deep),
+            Err(SearchError::WindowTooLarge)
+        ));
+    }
+
+    #[test]
+    fn a_repo_index_answers_like_the_shared_one() {
+        let bug = format!("at://{REPO}/{LABEL_DEFINITION_NSID}/3lbug");
+        let label = SearchDoc {
+            repo: Some(did(REPO)),
+            ..doc(at(&bug), nsid(LABEL_DEFINITION_NSID), "Bug", "")
+        };
+        let index = RepoIndex::build([
+            ticket(T {
+                rkey: "a",
+                title: "kelp forest",
+                labels: &["3lbug"],
+                ..T::default()
+            }),
+            ticket(T {
+                rkey: "b",
+                title: "kelp bed",
+                state: "closed",
+                ..T::default()
+            }),
+            ticket(T {
+                rkey: "c",
+                title: "tide pools",
+                ..T::default()
+            }),
+            label,
+        ])
+        .unwrap();
+        let mut request = SearchRequest::words("kelp", 10);
+        request.filters.repo = Some(did(REPO));
+        request.filters.facets = vec![Facet::is(FacetKind::State(vec![TicketState::Open]))];
+        request.state_counts = true;
+        let page = index.search(&request).unwrap();
+        let found: Vec<_> = page.hits.iter().map(|hit| hit.uri.as_ref()).collect();
+        assert_eq!(found, [format!("at://{REPO}/{TICKET}/a")]);
+        assert_eq!(
+            page.state_counts,
+            Some(StateCounts {
+                open: 1,
+                closed: 1,
+                completed: 0
+            })
+        );
+        assert_eq!(
+            index.label_keys(&did(REPO), &["bug".to_owned()]).unwrap(),
+            HashMap::from([("bug".to_owned(), vec![rkey("3lbug")])])
+        );
     }
 
     #[tokio::test(start_paused = true)]
