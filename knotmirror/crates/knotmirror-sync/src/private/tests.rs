@@ -1159,6 +1159,35 @@ async fn a_lease_the_knot_renewed_stays_and_one_it_didnt_goes() {
 }
 
 #[tokio::test]
+async fn a_lease_about_to_run_out_is_renewed_before_it_does() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (reef, ..) = world.leased("reef");
+    world.notify(changed("reef")).await;
+    world.synced().await;
+    let soon = Utc::now() + TimeDelta::seconds(30);
+    world
+        .db
+        .renew_private_repo(&reef, &world.knot_url(), Some(soon))
+        .await
+        .unwrap();
+    let renewed = (Utc::now() + TimeDelta::days(3)).to_rfc3339();
+    world
+        .knot
+        .edit(&plc("reef"), |repo| repo.expires_at = Some(renewed.clone()));
+
+    world.worker.shared.tick().await;
+
+    let held = world.db.private_repos().await.unwrap();
+    assert!(
+        held[0].lease_expires_at.unwrap() > Utc::now() + TimeDelta::days(1),
+        "the lease still ends at {:?}",
+        held[0].lease_expires_at
+    );
+}
+
+#[tokio::test]
 async fn an_expired_lease_in_the_listing_drops_the_repo() {
     let Some(mut world) = world().await else {
         return;

@@ -38,6 +38,7 @@ const PAGE_LIMIT: usize = 100;
 const TICK: Duration = Duration::from_secs(60);
 // a knot that won't answer keeps repos past the lease, because one blip shouldn't drop them
 const UNREACHABLE_GRACE: TimeDelta = TimeDelta::hours(1);
+const RENEW_AHEAD: TimeDelta = TimeDelta::minutes(10);
 
 #[derive(Debug, Error)]
 enum PrivateError {
@@ -607,7 +608,7 @@ impl Shared {
             .is_ok_and(|home| &home == host)
     }
 
-    /// expired leases are checked with the knot, because renewals never send a notice
+    /// knots send no notice when a lease renews
     async fn refresh_expired(&self) {
         let now = self.now();
         let rows = match self.db.private_repos().await {
@@ -619,7 +620,10 @@ impl Shared {
         };
         let mut by_knot: HashMap<String, Vec<(Did, DateTime<Utc>)>> = HashMap::new();
         for row in rows {
-            if let Some(expiry) = row.lease_expires_at.filter(|expiry| *expiry <= now) {
+            if let Some(expiry) = row
+                .lease_expires_at
+                .filter(|expiry| *expiry <= now + RENEW_AHEAD)
+            {
                 by_knot.entry(row.knot).or_default().push((row.did, expiry));
             }
         }
