@@ -5,6 +5,7 @@ import {
 	getSession,
 	listStoredSessions
 } from "@atcute/oauth-browser-client";
+import { ClientResponseError } from "@atcute/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { jsonGet } from "#lib/api/_request.ts";
 import { createBobbinClient } from "#lib/api/client.ts";
@@ -44,7 +45,12 @@ vi.mock("#lib/auth/agent.ts", async (original) => ({
 	...(await original<typeof import("#lib/auth/agent.ts")>()),
 	mintServiceAuth: vi.fn(async (agent: { sub: string }, { lxm }: { lxm: string }) => {
 		network.mints.push(lxm);
-		if (network.pdsRefuses) throw new Error("scope not granted");
+		if (network.pdsRefuses)
+			throw new ClientResponseError({
+				status: 403,
+				headers: new Headers(),
+				data: { error: "ScopeMissingError" }
+			});
 		return agent.sub;
 	})
 }));
@@ -81,6 +87,8 @@ const network = {
 	mints: [] as string[],
 	webRefuses: false,
 	bobbinRefuses: false,
+	// a 5xx, which says nothing about grants
+	down: false,
 	// how far this browser's clock runs ahead of bobbin's
 	skew: 0,
 	gate: null as Promise<void> | null,
@@ -107,6 +115,7 @@ const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 	if (path === "/xrpc/org.tangled.temp.viewer.createToken") {
 		const did = request.headers.get("authorization")!.replace("Bearer ", "") as Did;
 		network.web.push(did);
+		if (network.down) return Response.json({ error: "Unavailable" }, { status: 502 });
 		if (network.webRefuses) return Response.json({ error: "Forbidden" }, { status: 403 });
 		const { issuedAt, expiresAt } = viewerFor(did, Date.now() - network.skew);
 		const token = viewerJwt(did, issuedAt, expiresAt);
@@ -116,6 +125,7 @@ const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 		await network.gate;
 		const did = request.headers.get("authorization")!.replace("Bearer ", "");
 		network.sessions.push(did);
+		if (network.down) return Response.json({ error: "Unavailable" }, { status: 502 });
 		if (network.bobbinRefuses)
 			return Response.json({ error: "InvalidRequest" }, { status: 400 });
 		const expiresAt = Date.now() - network.skew + 2 * hour;
@@ -147,6 +157,7 @@ beforeEach(() => {
 		mints: [],
 		webRefuses: false,
 		bobbinRefuses: false,
+		down: false,
 		skew: 0,
 		gate: null,
 		web: [],
@@ -270,6 +281,25 @@ describe("the viewer cookies", () => {
 		const minted = network.mints.length;
 		await auth.switchAccount(alice);
 		expect(network.mints).toHaveLength(minted);
+	});
+
+	it("are asked for again on the next page after a failure that wasn't a refusal", async () => {
+		network.down = true;
+		await page(null).refresh();
+		await vi.waitFor(() => expect(network.web).toEqual([alice]));
+		network.down = false;
+		await page(null).refresh();
+		await vi.waitFor(() => expect(network.sessions).toEqual([alice, alice]));
+		expect(network.web).toEqual([alice, alice]);
+	});
+
+	it("stay on when a renewal fails without a refusal", async () => {
+		vi.useFakeTimers();
+		await signIn();
+		network.down = true;
+		await vi.advanceTimersByTimeAsync(hour + 1000);
+		expect(network.sessions).toEqual([alice, alice]);
+		expect(await credentialsOnARead()).toBe("include");
 	});
 
 	it("stay off on a page whose bobbin cookie names another account", async () => {

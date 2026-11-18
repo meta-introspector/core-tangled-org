@@ -1,5 +1,6 @@
 import { browser } from "$app/env";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
+import { toResponseError } from "#lib/api/_request.ts";
 import { createBobbinClient, ok, withCredentials } from "#lib/api/client.ts";
 import { mainSchema as createSessionSchema } from "#lib/api/lexicons/types/org/tangled/temp/viewer/createSession.ts";
 import { mainSchema as createTokenSchema } from "#lib/api/lexicons/types/org/tangled/temp/viewer/createToken.ts";
@@ -38,7 +39,7 @@ export const startWebViewer = async (
 		headers: { "content-type": "application/json" },
 		body: JSON.stringify({ token })
 	});
-	if (!response.ok) throw new Error(`The web refused the viewer cookie (${response.status})`);
+	if (!response.ok) throw await toResponseError(response);
 	return (await response.json()) as ViewerClaims;
 };
 

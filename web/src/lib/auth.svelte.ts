@@ -21,7 +21,7 @@ import { getContext, untrack } from "svelte";
 import { SvelteMap, SvelteURL, SvelteURLSearchParams } from "svelte/reactivity";
 import { DEFAULT_POCKET_DID } from "#lib/auth/services.ts";
 import { loginScope, loopbackClientId, loopbackScope } from "#lib/oauth-client-metadata.ts";
-import { sendViewerCookie } from "#lib/api/client.ts";
+import { ClientResponseError, sendViewerCookie } from "#lib/api/client.ts";
 import type { ViewerClaims } from "#lib/server/viewer.ts";
 import {
 	type AuthAccount,
@@ -351,9 +351,10 @@ export const createAuth = (
 	): Promise<ViewerClaims | null> => {
 		if (!due(viewer, did)) return viewer;
 		if (isRefused(did, half)) return null;
-		return start().catch(() => {
-			refuse(did, half);
-			return null;
+		return start().catch((cause: unknown) => {
+			// a 5xx or a dropped connection says nothing about grants
+			if (cause instanceof ClientResponseError && cause.status < 500) refuse(did, half);
+			return live(viewer, did) ? viewer : null;
 		});
 	};
 
