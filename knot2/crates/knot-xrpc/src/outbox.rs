@@ -479,7 +479,7 @@ pub(crate) async fn deliver<H: HttpTransport, C: Clock>(
         .notify_spindle(auth, &entry.spindle, entry.body.to_string().into())
         .await?;
     let (pipelines, message) = match answer {
-        SpindleAnswer::Scheduled { pipelines, message } => (pipelines, message),
+        SpindleAnswer::Answered { pipelines, message } => (pipelines, message),
         SpindleAnswer::Nothing => (Vec::new(), None),
         SpindleAnswer::Malformed(problem) => {
             tracing::warn!(
@@ -681,16 +681,22 @@ mod tests {
         attempts: Arc<AtomicUsize>,
         taken: Arc<Mutex<Vec<(String, String)>>>,
         clock: Arc<ManualClock>,
+        answer: Arc<Mutex<Option<serde_json::Value>>>,
     }
 
     fn spindles(failures: usize, down_host: Option<&'static str>) -> Spindles {
         let attempts = Arc::new(AtomicUsize::new(0));
         let taken = Arc::new(Mutex::new(Vec::new()));
+        let answer = Arc::new(Mutex::new(None));
         let clock = Arc::new(ManualClock::new(UnixMicros::new(
             START_SECS as u64 * 1_000_000,
         )));
         let responder: Responder = {
-            let (attempts, taken) = (Arc::clone(&attempts), Arc::clone(&taken));
+            let (attempts, taken, answer) = (
+                Arc::clone(&attempts),
+                Arc::clone(&taken),
+                Arc::clone(&answer),
+            );
             Box::new(move |request| {
                 let host = request.url.host_str().unwrap().to_string();
                 if request.method == http::Method::GET {
@@ -703,7 +709,9 @@ mod tests {
                 let body: serde_json::Value =
                     serde_json::from_slice(request.body.as_ref().unwrap()).unwrap();
                 let ref_name = body["event"]["ref"].as_str().unwrap().to_string();
-                let answer = serde_json::json!({ "ci": { "pipelines": ["3kabc"], "message": format!("follow {ref_name}") } });
+                let answer = answer.lock().unwrap().clone().unwrap_or_else(|| {
+                    serde_json::json!({ "ci": { "pipelines": ["3kabc"], "message": format!("follow {ref_name}") } })
+                });
                 taken.lock().unwrap().push((host, ref_name));
                 Ok(reply(200, answer.to_string()))
             })
@@ -719,6 +727,7 @@ mod tests {
             attempts,
             taken,
             clock,
+            answer,
         }
     }
 
@@ -763,6 +772,34 @@ mod tests {
             Some("follow refs/heads/main".to_string())
         );
         assert_eq!(world.taken.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_pusher_hears_a_spindle_that_scheduled_nothing_but_has_something_to_say() {
+        let dir = tempfile::tempdir().unwrap();
+        let outbox = outbox(dir.path());
+        let world = spindles(0, None);
+        let said = [
+            (
+                serde_json::json!({ "ci": { "message": "error: ci.yml: missing engine" } }),
+                Some("error: ci.yml: missing engine"),
+            ),
+            (
+                serde_json::json!({ "ci": { "pipelines": [], "message": "no pipelines to compile" } }),
+                Some("no pipelines to compile"),
+            ),
+            (serde_json::json!({ "ci": { "pipelines": [] } }), None),
+            (serde_json::json!({}), None),
+        ];
+        for (answer, expected) in said {
+            *world.answer.lock().unwrap() = Some(answer);
+            let mut replies = enqueue_all(&outbox, SPINDLE, &["refs/heads/main"], START_SECS);
+            pump(&outbox, &world, Instant::now()).await;
+            assert_eq!(
+                replies.remove(0).await.unwrap(),
+                expected.map(str::to_string)
+            );
+        }
     }
 
     #[tokio::test]

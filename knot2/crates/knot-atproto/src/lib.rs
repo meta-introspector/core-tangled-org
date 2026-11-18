@@ -185,8 +185,8 @@ impl AtprotoError {
 /// What a spindle said back to `notifyEvent`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpindleAnswer {
-    /// The spindle-local ids of the pipelines it scheduled, and any text it has for the pusher.
-    Scheduled {
+    /// Scheduled spindle-local pipeline ids, empty when the spindle only sent text.
+    Answered {
         pipelines: Vec<String>,
         message: Option<String>,
     },
@@ -835,13 +835,14 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         };
         Ok(match ci {
             None => SpindleAnswer::Nothing,
-            Some(CiOutput { pipelines, .. }) if pipelines.is_empty() => SpindleAnswer::Nothing,
+            Some(CiOutput {
+                pipelines,
+                message: None,
+            }) if pipelines.is_empty() => SpindleAnswer::Nothing,
             Some(CiOutput { pipelines, .. }) if !pipelines.iter().all(|id| is_pipeline_id(id)) => {
                 SpindleAnswer::Malformed(format!("pipeline ids {pipelines:?} aren't usable"))
             }
-            Some(CiOutput { pipelines, message }) => {
-                SpindleAnswer::Scheduled { pipelines, message }
-            }
+            Some(CiOutput { pipelines, message }) => SpindleAnswer::Answered { pipelines, message },
         })
     }
 
@@ -1430,6 +1431,57 @@ mod tests {
             .await
     }
 
+    async fn answer_to(body: &'static str) -> SpindleAnswer {
+        let http = FakeHttp::new(move |request| {
+            Ok(match request.method == http::Method::GET {
+                true => ok(spindle_doc("#tangled_spindle")),
+                false => ok(Bytes::from_static(body.as_bytes())),
+            })
+        });
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        notify(&atproto).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_spindles_text_survives_when_it_scheduled_no_pipeline() {
+        let said = |message: &str| SpindleAnswer::Answered {
+            pipelines: Vec::new(),
+            message: Some(message.to_string()),
+        };
+        for (body, expected) in [
+            ("{}", SpindleAnswer::Nothing),
+            (r#"{"ci":{}}"#, SpindleAnswer::Nothing),
+            (r#"{"ci":{"pipelines":[]}}"#, SpindleAnswer::Nothing),
+            (
+                r#"{"ci":{"message":"no pipelines to compile"}}"#,
+                said("no pipelines to compile"),
+            ),
+            (
+                r#"{"ci":{"pipelines":[],"message":"error: ci.yml: missing engine"}}"#,
+                said("error: ci.yml: missing engine"),
+            ),
+            (
+                r#"{"ci":{"pipelines":["3kabc"]}}"#,
+                SpindleAnswer::Answered {
+                    pipelines: vec!["3kabc".to_string()],
+                    message: None,
+                },
+            ),
+        ] {
+            assert_eq!(answer_to(body).await, expected, "{body}");
+        }
+        for body in [
+            r#"{"ci":{"pipelines":["a\nb"],"message":"kept out"}}"#,
+            r#"{"ci":{"pipelines":[""],"message":"kept out"}}"#,
+            "not json",
+        ] {
+            assert!(
+                matches!(answer_to(body).await, SpindleAnswer::Malformed(_)),
+                "{body}"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn a_spindle_document_is_fetched_once_across_notifications() {
         let (fetches, http) = spindle_http(|| ok(spindle_doc("#tangled_spindle")));
@@ -1437,7 +1489,7 @@ mod tests {
         for _ in 0..3 {
             assert!(matches!(
                 notify(&atproto).await.unwrap(),
-                SpindleAnswer::Scheduled { .. }
+                SpindleAnswer::Answered { .. }
             ));
         }
         assert_eq!(fetches.load(Ordering::SeqCst), 1);
