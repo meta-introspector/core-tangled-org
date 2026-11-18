@@ -46,8 +46,11 @@ struct Keys {
     stranger: Key,
     knot: Key,
     other_knot: Key,
+    removed: Key,
     /// the owner's. every write carries it, which leaves the gate as the only thing refusing
     push: String,
+    collaborator_push: String,
+    removed_push: String,
 }
 
 impl Keys {
@@ -64,11 +67,15 @@ impl Keys {
     /// a write carries the user's push token and bobbin's in the url, everything else
     /// carries the service's in the header
     fn carry(&self, request: &mut Request, token: Option<String>) {
+        self.carry_pushing(request, &self.push, token);
+    }
+
+    fn carry_pushing(&self, request: &mut Request, push: &str, token: Option<String>) {
         if READS.contains(&request.nsid.as_str()) {
             request.header("atproto-proxy", &format!("{}#tangled_knot", self.knot.did));
         }
         if WRITES.contains(&request.nsid.as_str()) {
-            request.bearer(&self.push);
+            request.bearer(push);
             if let Some(token) = token {
                 request.query(LINK_TOKEN_PARAM, &token);
             }
@@ -152,6 +159,14 @@ fn callers(keys: &Arc<Keys>) -> Vec<Caller> {
             })
         })
         .collect();
+    let removed = keys.clone();
+    callers.push(Caller::new(
+        "a removed collaborator",
+        move |request, for_| {
+            let token = removed.from(&removed.removed, for_.nsid, for_.repo);
+            removed.carry_pushing(request, &removed.removed_push, Some(token));
+        },
+    ));
     let keys = keys.clone();
     callers.push(Caller::new(
         "bobbin's token in the other place",
@@ -166,14 +181,14 @@ fn callers(keys: &Arc<Keys>) -> Vec<Caller> {
     callers
 }
 
-fn owner(keys: &Arc<Keys>) -> Caller {
+fn member(keys: &Arc<Keys>, name: &str, push: fn(&Keys) -> &str) -> Caller {
     let keys = keys.clone();
-    Caller::new("the owner", move |request, for_| {
+    Caller::new(name, move |request, for_| {
         let token = match notice(for_.nsid) {
             true => keys.from(&keys.knot, for_.nsid, for_.repo),
             false => keys.bobbin(for_.nsid, for_.repo, |_| {}),
         };
-        keys.carry(request, Some(token));
+        keys.carry_pushing(request, push(&keys), Some(token));
     })
 }
 
@@ -200,6 +215,7 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
     let quince = w.branch("quince", &w.head, "quince.txt", "medlar jelly\n");
     let (fake_knot, audience) = w.knot().await;
     let (knot, other_knot) = (Actor::new("knot", 7), Actor::new("otherknot", 8));
+    let (collaborator, removed) = (Actor::new("collaborator", 10), Actor::new("removed", 11));
     {
         let mut docs = w.docs.lock().unwrap();
         let knot_url = docs[PRIVATE]["service"][0]["serviceEndpoint"].clone();
@@ -222,6 +238,9 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
             hosting(other_knot.signer.did_document(), &elsewhere),
         );
         docs.insert(OTHER_PRIVATE.to_owned(), hosting(cellar, &elsewhere));
+        for actor in [&collaborator, &removed] {
+            docs.insert(actor.did.clone(), actor.signer.did_document());
+        }
     }
     let keys = Arc::new(Keys {
         mirror: Key::of(&w.mirror),
@@ -229,7 +248,10 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
         stranger: Key::of(&w.stranger),
         knot: Key::of(&knot),
         other_knot: Key::of(&other_knot),
+        removed: Key::of(&removed),
         push: w.owner.sign(&w.owner.claims(&audience, PUSH)),
+        collaborator_push: collaborator.sign(&collaborator.claims(&audience, PUSH)),
+        removed_push: removed.sign(&removed.claims(&audience, PUSH)),
     });
 
     let lexicons = Lexicons::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../lexicons"));
@@ -248,7 +270,9 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
     let social = knot_cobs::social_collections()[0].as_str().to_owned();
     let passed_on = "the mirror passes it to the knot the atproto-proxy header names without \
                      reading the repo, what comes back is the knot's to decide";
-    let mut service = Service::new(&w.url, lexicons, pool, owner(&keys), served);
+    let owner = member(&keys, "the owner", |k| &k.push);
+    let mut service = Service::new(&w.url, lexicons, pool, owner, served);
+    service = service.member(member(&keys, "a collaborator", |k| &k.collaborator_push));
     for caller in callers(&keys) {
         service = service.caller(caller);
     }
