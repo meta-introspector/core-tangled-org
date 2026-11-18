@@ -86,8 +86,8 @@ const legacyRedirect = (url: URL): Response | undefined => {
 };
 
 // a repo did permalink goes to the repo's url with whatever path follows, even one no
-// route matches. thrown, so a client navigation's data request gets it as data
-const repoDidRedirect = async (event: RequestEvent) => {
+// route matches. data requests need kit's redirect, which already sends no-store
+const repoDidRedirect = async (event: RequestEvent): Promise<Response | undefined> => {
 	const [, first = "", rest = ""] = firstSegment(event.url);
 	// kit answers a malformed uri with a 400 once it routes, so don't throw before that
 	const did = decodeOrEmpty(first);
@@ -95,7 +95,10 @@ const repoDidRedirect = async (event: RequestEvent) => {
 	if (!isDid(did) || event.route.id === "/[handle]/info/refs") return;
 	const ctx = createBobbinClient({ serviceUrl: getConfig().bobbinUrl, fetch: event.fetch });
 	const repo = await resolveRepoByRepoDid(ctx, did);
-	if (repo) redirect(307, `/${repo.owner}/${repo.name}${rest}${event.url.search}`);
+	if (!repo) return;
+	const location = `/${repo.owner}/${repo.name}${rest}${event.url.search}`;
+	if (event.isDataRequest) redirect(307, location);
+	return new Response(null, { status: 307, headers: { location } });
 };
 
 // our own services get a few shared http/2 connections instead of one per call in flight.
@@ -230,7 +233,9 @@ const serve: Handle = async ({ event, resolve }) => {
 	setBlobUrl(getConfig().blobUrl);
 	const legacy = legacyRedirect(event.url);
 	if (legacy) return legacy;
-	await repoDidRedirect(event);
+	// private repo redirects put the name in location and need no-store
+	const permalink = await repoDidRedirect(event);
+	if (permalink) return withSecurityHeaders(withViewerCaching(permalink, event));
 
 	// Keep bobbin off the public network. In Cloudflare this is a Worker
 	// service binding; the browser only ever sees the web origin.

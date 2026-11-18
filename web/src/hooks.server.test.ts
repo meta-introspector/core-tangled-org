@@ -40,7 +40,8 @@ const run = (
 	path: string,
 	binding?: (request: Request) => Promise<Response>,
 	routeId: string | null = null,
-	headers?: HeadersInit
+	headers?: HeadersInit,
+	extra: { cookies?: ReturnType<typeof jar>; isDataRequest?: boolean } = {}
 ) => {
 	const resolve = vi.fn(async () => new Response("page"));
 	const url = new URL(`https://next.tangled.org${path}`);
@@ -51,7 +52,8 @@ const run = (
 		request: new Request(url, { headers }),
 		platform: binding ? { env: { SITEMAP: { fetch: binding } } } : undefined,
 		locals: {},
-		cookies: jar({})
+		cookies: extra.cookies ?? jar({}),
+		isDataRequest: extra.isDataRequest ?? false
 	};
 	return { res: handle({ event, resolve } as unknown as Parameters<typeof handle>[0]), resolve };
 };
@@ -120,7 +122,8 @@ describe("handle: repo did permalinks", () => {
 	const repoDid = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
 	const redirected = async (res: ReturnType<typeof handle>) => {
 		try {
-			await res;
+			const out = await res;
+			if (out.headers.has("location")) return [out.status, out.headers.get("location")];
 		} catch (thrown) {
 			if (isRedirect(thrown)) return [thrown.status, thrown.location];
 			throw thrown;
@@ -159,6 +162,27 @@ describe("handle: repo did permalinks", () => {
 		expect(await redirected(res)).toBeNull();
 		expect(resolve).toHaveBeenCalled();
 		expect(repos.resolveRepoByRepoDid).not.toHaveBeenCalled();
+	});
+
+	it("keeps a signed-in permalink out of caches, since a private repo's url is in it", async () => {
+		const { res } = run(`/${repoDid}`, undefined, null, undefined, {
+			cookies: signedIn(alice)
+		});
+		const out = await res;
+		expect([out.status, out.headers.get("location"), out.headers.get("cache-control")]).toEqual(
+			[307, "/tangled.org/core", "private, no-store"]
+		);
+	});
+
+	it("leaves a data request's redirect to kit, which keeps it out of caches itself", async () => {
+		const { res } = run(`/${repoDid}/issues`, undefined, null, undefined, {
+			cookies: signedIn(alice),
+			isDataRequest: true
+		});
+		await expect(res).rejects.toMatchObject({
+			status: 307,
+			location: "/tangled.org/core/issues"
+		});
 	});
 
 	it("doesn't look up a handle", async () => {
@@ -322,9 +346,16 @@ describe("handle: metrics", () => {
 		const labels = { route_class: "unmatched", status_class: "3xx" };
 		const before = total("svfe.http.requests", labels);
 		const base = inFlight();
-		await expect(run("/did:plc:j5hmlfdrwkvtxm7cjmu7j2is/issues").res).rejects.toSatisfy(
-			isRedirect
+		const { res } = run(
+			"/did:plc:j5hmlfdrwkvtxm7cjmu7j2is/issues",
+			undefined,
+			null,
+			undefined,
+			{
+				isDataRequest: true
+			}
 		);
+		await expect(res).rejects.toSatisfy(isRedirect);
 		expect(total("svfe.http.requests", labels)).toBe(before + 1);
 		expect(inFlight()).toBe(base);
 	});
