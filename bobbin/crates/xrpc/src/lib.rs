@@ -1224,6 +1224,8 @@ pub enum XrpcError {
     // Auth(#[from] jacquard_common::service_auth::ServiceAuthError),
     #[error("record not found")]
     NotFound,
+    #[error("record not found")]
+    Refused,
     #[error("upstream unavailable: {0}")]
     UpstreamUnavailable(String),
     #[error("upstream gone: {0}")]
@@ -1260,7 +1262,7 @@ impl IntoResponse for XrpcError {
             Self::InvalidParams(_) => (StatusCode::BAD_REQUEST, "InvalidRequest"),
             Self::InvalidQuery(_) => (StatusCode::BAD_REQUEST, "InvalidQuery"),
             Self::AuthRequired(_) => (StatusCode::UNAUTHORIZED, "AuthenticationRequired"),
-            Self::NotFound => (StatusCode::NOT_FOUND, "RecordNotFound"),
+            Self::NotFound | Self::Refused => (StatusCode::NOT_FOUND, "RecordNotFound"),
             Self::UpstreamUnavailable(_) => (StatusCode::BAD_GATEWAY, "UpstreamFailed"),
             Self::UpstreamGone(_) => (StatusCode::BAD_GATEWAY, "UpstreamGone"),
             Self::InvalidRecord(_) => (StatusCode::BAD_GATEWAY, "InvalidRecord"),
@@ -1690,7 +1692,8 @@ async fn resolve(
         &rkey.clone().into_static(),
     ) {
         Some(PrivateHit::Serve(body)) => return Ok((body, did)),
-        Some(PrivateHit::Deny) => return Err(XrpcError::NotFound),
+        Some(PrivateHit::Deny) => return Err(XrpcError::Refused),
+        Some(PrivateHit::Missing) => return Err(XrpcError::NotFound),
         None => {}
     }
 
@@ -2068,6 +2071,7 @@ fn drop_unhydratable<V>(
             );
             Ok(None)
         }
+        Err(XrpcError::Refused) => Ok(None),
         Err(err @ XrpcError::UpstreamUnavailable(_)) => {
             tracing::warn!(
                 uri = %uri,

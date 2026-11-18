@@ -294,6 +294,13 @@ async fn bootstrap_space_w_applied_ops() {
         .await,
         Some(PrivateHit::Deny)
     ));
+    assert!(matches!(
+        viewed(|| fixture
+            .index
+            .resolve(&repo, Some(&did(OWNER)), &nsid(MANIFEST), &rkey("other")))
+        .await,
+        Some(PrivateHit::Missing)
+    ));
     assert_eq!(
         viewed(|| fixture
             .index

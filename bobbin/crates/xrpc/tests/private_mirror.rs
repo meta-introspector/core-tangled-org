@@ -10,6 +10,7 @@ use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
 use bobbin_space_sync::{PrivateIndex, ServiceSigner};
 use bobbin_types::edges::Record;
+use bobbin_types::ids::{EdgeKey, SubjectRef};
 use bobbin_xrpc::{AppState, Cors, Directory, ViewerOrigins, router};
 use http::{Request, Response, StatusCode};
 use jacquard_common::DefaultStr;
@@ -181,6 +182,7 @@ impl Match for Missing {
 
 struct World {
     app: axum::Router,
+    edges: Arc<EdgeStore>,
     km: MockServer,
     owner: ServiceSigner,
     stranger: ServiceSigner,
@@ -255,9 +257,10 @@ async fn world() -> World {
         &Did::new_owned(HIDDEN).unwrap(),
         None,
     );
-    let state = state(&km, &slingshot, directory, edges, private);
+    let state = state(&km, &slingshot, directory, edges.clone(), private);
     World {
         app: router(state),
+        edges,
         km,
         owner,
         stranger,
@@ -829,6 +832,29 @@ async fn the_owner_reads_their_private_repo_through_enrich_like_directly() {
             assert_eq!(caching.as_deref(), Some("no-store"), "{route} {viewer:?}");
         }
     }
+}
+
+#[tokio::test]
+async fn a_refused_read_leaves_the_index_as_it_was() {
+    let w = world().await;
+    seed_edge(&w.edges, "sh.tangled.repo.source", PUBLIC, PRIVATE);
+    let forks = EdgeKey::new(
+        Nsid::new_owned("sh.tangled.repo.source").unwrap(),
+        SubjectRef::Did(Did::new_owned(PUBLIC).unwrap()),
+    );
+    let fork = format!("at://{PRIVATE}/org.tangled.repo.manifest/self");
+    let fork = AtUri::<DefaultStr>::new_owned(fork).unwrap();
+    let response = w
+        .get(
+            "org.tangled.repo.listForks",
+            &format!("subject={PUBLIC}"),
+            Some(&w.stranger),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    // the records resolve while the body streams
+    to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    assert_eq!(w.edges.sources_for(&forks), vec![fork]);
 }
 
 #[tokio::test]

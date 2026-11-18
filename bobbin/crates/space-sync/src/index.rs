@@ -21,6 +21,7 @@ const MAX_RECORDS_TOTAL: usize = 100_000;
 pub enum PrivateHit {
     Serve(Arc<RecordBody>),
     Deny,
+    Missing,
 }
 
 #[derive(Debug)]
@@ -131,7 +132,7 @@ impl PrivateIndex {
                 .get(collection)
                 .and_then(|tier| tier.get(rkey))
                 .map(|body| PrivateHit::Serve(Arc::clone(body)))
-                .unwrap_or(PrivateHit::Deny),
+                .unwrap_or(PrivateHit::Missing),
         )
     }
 
