@@ -814,6 +814,7 @@ async fn hydrates_repo_views_by_repo_did() {
         view["viewer"]["star"],
         json!("at://did:plc:b/org.tangled.feed.star/s1")
     );
+    assert!(view.get("private").is_none(), "{view}");
 }
 
 #[tokio::test]

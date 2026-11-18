@@ -31,7 +31,8 @@
         "openPullCount": { "type": "integer" },
         "primaryLanguage": { "type": "string", "description": "Largest language on the default branch, by bytes." },
         "viewer": { "type": "ref", "ref": "#viewerState" },
-        "isStarred": { "type": "boolean" }
+        "isStarred": { "type": "boolean" },
+        "private": { "type": "boolean", "description": "Set when the repo lives in a private space, which only its members can see." }
       }
     },
     "language": {

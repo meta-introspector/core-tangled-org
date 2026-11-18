@@ -815,6 +815,18 @@ async fn the_owner_reads_their_private_repo_with_a_viewer_token_like_with_a_pds_
 }
 
 #[tokio::test]
+async fn a_member_sees_that_a_private_repo_is_private() {
+    let w = world().await;
+    let route = "org.tangled.track.getTicketView";
+    let query = format!("uri=at://{PRIVATE}/org.tangled.track.ticket/i1");
+    let response = w.get(route, &query, Some(&w.owner)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["repo"]["private"], json!(true), "{body}");
+}
+
+#[tokio::test]
 async fn the_owner_reads_their_private_repo_through_enrich_like_directly() {
     for by_cookie in [false, true] {
         // twin worlds because a read drops an edge whose record it can't fetch

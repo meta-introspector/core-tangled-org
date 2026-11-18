@@ -30,6 +30,10 @@ const _repoViewBasicSchema = /*#__PURE__*/ v.object({
    * Largest language on the default branch, by bytes.
    */
   primaryLanguage: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
+  /**
+   * True for a private repo. Only the owner and collaborators can see the repo.
+   */
+  private: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.boolean()),
   slug: /*#__PURE__*/ v.string(),
   starCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
   get viewer() {
