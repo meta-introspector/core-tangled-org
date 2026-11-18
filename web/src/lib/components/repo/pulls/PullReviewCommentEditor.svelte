@@ -48,7 +48,7 @@
 		{markup}
 		transparent
 		fit
-		toolbar={false}
+		toolbar="selection"
 		bind:value={body}
 		{owner}
 		bind:pending
