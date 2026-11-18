@@ -9,10 +9,13 @@ use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
 use bobbin_xrpc::{AppState, Cors, ViewerOrigins, router};
 use http::{Request, StatusCode};
+use jacquard_common::types::did::Did;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use url::Url;
 use wiremock::MockServer;
+
+mod common;
 
 struct Harness {
     coverage: Arc<CoverageWatch>,
@@ -275,6 +278,26 @@ async fn a_viewer_origin_is_answered_with_itself_and_credentials() {
     );
     let methods = headers["access-control-allow-methods"].to_str().unwrap();
     assert!(methods.contains("POST"), "{methods}");
+}
+
+#[tokio::test]
+async fn without_viewer_origins_a_typed_in_url_names_no_viewer() {
+    let signer = Arc::new(common::signer("did:web:bobbin.example", 5, None));
+    let viewer = Did::new_static("did:plc:nel").unwrap();
+    let cookie = signer.viewer_token(&viewer, common::now(), 60);
+    let typed = || {
+        Request::builder()
+            .uri(COVERAGE_PATH)
+            .header("cookie", format!("tangled.api.viewer={cookie}"))
+            .header("sec-fetch-site", "none")
+            .body(Body::empty())
+            .unwrap()
+    };
+    let state = Harness::new().await.state.with_signer(Some(signer));
+    let named = cors_headers(with_viewers(state.clone()), typed()).await;
+    assert_eq!(named["cache-control"], "private");
+    let unnamed = cors_headers(state.with_cors(Cors::Any), typed()).await;
+    assert!(unnamed.get("cache-control").is_none());
 }
 
 #[tokio::test]

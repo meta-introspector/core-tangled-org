@@ -225,6 +225,17 @@ impl ViewerOrigins {
     fn contains(&self, origin: &HeaderValue) -> bool {
         self.0.contains(origin)
     }
+
+    /// the request's origin, when it's one of these and the only one
+    fn of<'a>(&self, headers: &'a HeaderMap) -> Option<&'a HeaderValue> {
+        let mut origins = headers.get_all(ORIGIN).iter();
+        let origin = origins.next().filter(|origin| self.contains(origin))?;
+        origins.next().is_none().then_some(origin)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
 }
 
 impl<'de> Deserialize<'de> for ViewerOrigins {
@@ -565,7 +576,7 @@ pub fn router_and_served(state: AppState) -> (Router, Vec<String>) {
         Cors::Origins(origins) => Some(AllowOrigin::list(origins.clone())),
     }
     .map(cors_layer);
-    let viewer_cors = (!state.viewer_origins.0.is_empty()).then(|| {
+    let viewer_cors = (!state.viewer_origins.is_empty()).then(|| {
         cors_layer(AllowOrigin::list(state.viewer_origins.0.clone())).allow_credentials(true)
     });
     let routes = Routes::default()
@@ -788,11 +799,7 @@ pub fn router_and_served(state: AppState) -> (Router, Vec<String>) {
         (cors, Some(viewer_cors)) => {
             let origins = state.viewer_origins.clone();
             router.layer(middleware::from_fn(move |request: Request, next: Next| {
-                let viewer = request
-                    .headers()
-                    .get(ORIGIN)
-                    .is_some_and(|o| origins.contains(o));
-                let cors = match viewer {
+                let cors = match origins.of(request.headers()).is_some() {
                     true => Some(viewer_cors.clone()),
                     false => cors.clone(),
                 };

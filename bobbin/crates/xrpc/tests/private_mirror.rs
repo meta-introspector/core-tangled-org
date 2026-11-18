@@ -246,7 +246,7 @@ impl World {
         self.app.clone().oneshot(request).await.unwrap()
     }
 
-    async fn cookie(&self, viewer: &ServiceSigner) -> String {
+    async fn minted(&self, viewer: &ServiceSigner) -> String {
         let mint = viewer_token(viewer, BOBBIN, CREATE_VIEWER_TOKEN);
         let response = self.post(CREATE_VIEWER_TOKEN, "", "", Some(&mint)).await;
         let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
@@ -675,7 +675,7 @@ async fn the_owner_reads_their_private_repo_with_a_viewer_token_like_with_a_pds_
     for by_cookie in [false, true] {
         // twin worlds because a read drops an edge whose record it can't fetch
         let (w, twin) = (world().await, world().await);
-        let token = twin.cookie(&twin.owner).await;
+        let token = twin.minted(&twin.owner).await;
         let cookie = format!("tangled.api.viewer={token}");
         let (viewer, origin) = match by_cookie {
             false => ((VIEWER_HEADER, token.as_str()), None),
@@ -701,10 +701,41 @@ async fn the_owner_reads_their_private_repo_with_a_viewer_token_like_with_a_pds_
 }
 
 #[tokio::test]
+async fn a_link_counts_the_cookie_only_from_a_viewer_page_or_the_address_bar() {
+    let w = world().await;
+    let cookie = format!("tangled.api.viewer={}", w.minted(&w.owner).await);
+    let page = format!("{WEB}/nel/shell-cove");
+    let page = ("referer", page.as_str());
+    let cases: [(&[(&str, &str)], bool); 3] = [
+        (&[("sec-fetch-site", "none")], true),
+        (&[("sec-fetch-site", "same-site"), page], true),
+        (&[], false),
+    ];
+    let query = format!("repoDid={PRIVATE}");
+    for (sent, admitted) in cases {
+        let mut headers = vec![("cookie", cookie.as_str())];
+        headers.extend_from_slice(sent);
+        let response = w
+            .viewing("org.tangled.repo.getRepoByRepoDid", &query, &headers)
+            .await;
+        let read = response.status() == StatusCode::OK;
+        let no_store = response
+            .headers()
+            .get("cache-control")
+            .map(|v| v == "no-store");
+        assert_eq!(
+            (read, no_store),
+            (admitted, admitted.then_some(true)),
+            "{sent:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_personal_answer_to_a_token_viewer_is_private() {
     let w = world().await;
-    let cookie = w.cookie(&w.owner).await;
-    let api_cookie = format!("tangled.api.viewer={cookie}");
+    let token = w.minted(&w.owner).await;
+    let cookie = format!("tangled.api.viewer={token}");
     for (route, query) in [
         (
             "org.tangled.feed.getTimeline",
@@ -721,8 +752,8 @@ async fn a_personal_answer_to_a_token_viewer_is_private() {
             "{route}"
         );
         for headers in [
-            vec![(VIEWER_HEADER, cookie.as_str())],
-            vec![("cookie", api_cookie.as_str()), ("origin", WEB)],
+            vec![(VIEWER_HEADER, token.as_str())],
+            vec![("cookie", cookie.as_str()), ("origin", WEB)],
         ] {
             let response = w.viewing(route, &query, &headers).await;
             assert_eq!(response.status(), StatusCode::OK, "{route}");

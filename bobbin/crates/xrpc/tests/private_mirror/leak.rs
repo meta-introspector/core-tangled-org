@@ -388,10 +388,18 @@ fn cookie(request: &mut Request, token: &str, origin: Option<&str>) {
     }
 }
 
+fn link(request: &mut Request, token: &str, site: &str, referer: Option<&str>) {
+    request.header("cookie", &format!("tangled.api.viewer={token}"));
+    request.header("sec-fetch-site", site);
+    if let Some(referer) = referer {
+        request.header("referer", referer);
+    }
+}
+
 /// callers that name a viewer without a pds token. none of them may count as the owner
 fn viewers(keys: &Arc<Keys>) -> Vec<Caller> {
     type Dress = fn(&Keys, &mut Request, &str);
-    let dressed: [(&str, Dress); 16] = [
+    let dressed: [(&str, Dress); 22] = [
         ("a stranger's viewer token", |k, request, _| {
             request.header(VIEWER_HEADER, &viewer(&k.bobbin, STRANGER, now()))
         }),
@@ -465,6 +473,57 @@ fn viewers(keys: &Arc<Keys>) -> Vec<Caller> {
             |k, request, lxm| {
                 cookie(request, &viewer(&k.bobbin, OWNER, now()), Some(WEB));
                 request.bearer(&credential(&k.stranger, lxm, &[]));
+            },
+        ),
+        (
+            "the owner's cookie on a link from another site",
+            |k, request, _| {
+                link(
+                    request,
+                    &viewer(&k.bobbin, OWNER, now()),
+                    "cross-site",
+                    Some(WEB),
+                )
+            },
+        ),
+        (
+            "the owner's cookie on a link from another subdomain",
+            |k, request, _| {
+                link(
+                    request,
+                    &viewer(&k.bobbin, OWNER, now()),
+                    "same-site",
+                    Some("https://sites.tangled.example/a/page"),
+                )
+            },
+        ),
+        (
+            "the owner's cookie on a link that hides its page",
+            |k, request, _| link(request, &viewer(&k.bobbin, OWNER, now()), "same-site", None),
+        ),
+        (
+            "the owner's cookie from one of bobbin's own pages",
+            |k, request, _| {
+                link(
+                    request,
+                    &viewer(&k.bobbin, OWNER, now()),
+                    "same-origin",
+                    Some(WEB),
+                )
+            },
+        ),
+        (
+            "the owner's cookie from another origin that says nobody sent it",
+            |k, request, _| {
+                link(request, &viewer(&k.bobbin, OWNER, now()), "none", None);
+                request.header("origin", "https://elsewhere.example");
+            },
+        ),
+        (
+            "the owner's cookie from a viewer origin next to another origin",
+            |k, request, _| {
+                cookie(request, &viewer(&k.bobbin, OWNER, now()), Some(WEB));
+                request.header("origin", "https://elsewhere.example");
             },
         ),
     ];
