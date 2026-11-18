@@ -22,6 +22,7 @@ import { SvelteMap, SvelteURL, SvelteURLSearchParams } from "svelte/reactivity";
 import { DEFAULT_POCKET_DID } from "#lib/auth/services.ts";
 import { loginScope, loopbackClientId, loopbackScope } from "#lib/oauth-client-metadata.ts";
 import { sendViewerCookie } from "#lib/api/client.ts";
+import type { ViewerClaims } from "#lib/server/viewer.ts";
 import {
 	type AuthAccount,
 	CURRENT_DID_KEY,
@@ -50,7 +51,6 @@ import {
 	renewAt,
 	startBobbinViewer,
 	startWebViewer,
-	type Viewer,
 	type ViewerHalf
 } from "#lib/auth/viewer.ts";
 import { handleResolverFor, handleResolverUrls } from "#lib/auth/handleResolver.ts";
@@ -276,7 +276,7 @@ export const createAuth = (
 		oauthClientAssertion = false,
 		pocketServiceDid = DEFAULT_POCKET_DID,
 		oauthLoginScope = () => loginScope,
-		initialViewer = null as Viewer | null
+		initialViewer = null as ViewerClaims | null
 	} = {}
 ): Auth => {
 	const oauthScope = () =>
@@ -332,9 +332,9 @@ export const createAuth = (
 
 	let webViewer = initialViewer ?? null;
 	let bobbinViewer = browser ? loadBobbinViewer() : null;
-	const live = (viewer: Viewer | null, did: string | undefined) =>
+	const live = (viewer: ViewerClaims | null, did: string | undefined) =>
 		!!viewer && viewer.did === did && Date.now() < viewer.expiresAt;
-	const due = (viewer: Viewer | null, did: Did) =>
+	const due = (viewer: ViewerClaims | null, did: Did) =>
 		viewer?.did !== did || Date.now() >= renewAt(viewer);
 	if (browser) sendViewerCookie(live(bobbinViewer, seed?.did) ? bobbinUrl : null);
 	let viewerTimer: ReturnType<typeof setTimeout> | undefined;
@@ -345,10 +345,10 @@ export const createAuth = (
 
 	const keepHalf = async (
 		half: ViewerHalf,
-		viewer: Viewer | null,
+		viewer: ViewerClaims | null,
 		did: Did,
-		start: () => Promise<Viewer>
-	): Promise<Viewer | null> => {
+		start: () => Promise<ViewerClaims>
+	): Promise<ViewerClaims | null> => {
 		if (!due(viewer, did)) return viewer;
 		if (isRefused(did, half)) return null;
 		return start().catch(() => {

@@ -8,19 +8,17 @@ import { nsidOf } from "#lib/api/syntax.ts";
 import { mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
 import type { ViewerClaims } from "#lib/server/viewer.ts";
 
-export type Viewer = ViewerClaims;
-
 // bobbin's cookie is http-only on bobbin's host and this is the only sign that it was set
 const BOBBIN_VIEWER_KEY = "tangled.bobbinViewer";
 
-export const renewAt = ({ issuedAt, expiresAt }: Viewer): number =>
+export const renewAt = ({ issuedAt, expiresAt }: ViewerClaims): number =>
 	issuedAt + (expiresAt - issuedAt) / 2;
 
-const isViewer = (value: unknown): value is Viewer =>
+const isViewer = (value: unknown): value is ViewerClaims =>
 	!!value &&
-	typeof (value as Viewer).did === "string" &&
-	typeof (value as Viewer).issuedAt === "number" &&
-	typeof (value as Viewer).expiresAt === "number";
+	typeof (value as ViewerClaims).did === "string" &&
+	typeof (value as ViewerClaims).issuedAt === "number" &&
+	typeof (value as ViewerClaims).expiresAt === "number";
 
 const credentialedBobbin = (bobbinUrl: string) =>
 	createBobbinClient({ serviceUrl: bobbinUrl, fetch: withCredentials(globalThis.fetch) });
@@ -30,7 +28,10 @@ const mint = (agent: OAuthUserAgent, bobbinUrl: string, schema: { nsid: string }
 
 // a cookie names one host. bobbin keeps its own for the browser's calls and the web keeps
 // one for the pages its server renders, and either can be refused without the other
-export const startWebViewer = async (agent: OAuthUserAgent, bobbinUrl: string): Promise<Viewer> => {
+export const startWebViewer = async (
+	agent: OAuthUserAgent,
+	bobbinUrl: string
+): Promise<ViewerClaims> => {
 	const token = await mint(agent, bobbinUrl, createTokenSchema);
 	const response = await fetch("/_internal/viewer", {
 		method: "POST",
@@ -38,10 +39,10 @@ export const startWebViewer = async (agent: OAuthUserAgent, bobbinUrl: string): 
 		body: JSON.stringify({ token })
 	});
 	if (!response.ok) throw new Error(`The web refused the viewer cookie (${response.status})`);
-	return (await response.json()) as Viewer;
+	return (await response.json()) as ViewerClaims;
 };
 
-export const loadBobbinViewer = (): Viewer | null => {
+export const loadBobbinViewer = (): ViewerClaims | null => {
 	try {
 		const value: unknown = JSON.parse(localStorage.getItem(BOBBIN_VIEWER_KEY) ?? "null");
 		return isViewer(value) ? value : null;
@@ -53,7 +54,7 @@ export const loadBobbinViewer = (): Viewer | null => {
 export const startBobbinViewer = async (
 	agent: OAuthUserAgent,
 	bobbinUrl: string
-): Promise<Viewer> => {
+): Promise<ViewerClaims> => {
 	const issuedAt = Date.now();
 	const token = await mint(agent, bobbinUrl, createSessionSchema);
 	const { expiresAt } = await ok(

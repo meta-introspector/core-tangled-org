@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { jsonGet } from "#lib/api/_request.ts";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { createAuth, type Auth } from "#lib/auth.svelte.ts";
-import type { Viewer } from "#lib/auth/viewer.ts";
+import type { ViewerClaims } from "#lib/server/viewer.ts";
 import type { Fetch } from "#lib/fetch.ts";
 
 vi.mock("$app/env", async (original) => ({
@@ -57,7 +57,7 @@ const bobbinUrl = "https://bobbin.test";
 const alice = "did:plc:alice" as Did;
 const bob = "did:plc:bob" as Did;
 const hour = 3600_000;
-const viewerFor = (did: Did, issuedAt = Date.now()): Viewer => ({
+const viewerFor = (did: Did, issuedAt = Date.now()): ViewerClaims => ({
 	did,
 	issuedAt,
 	expiresAt: issuedAt + 2 * hour
@@ -168,7 +168,7 @@ afterEach(async () => {
 	vi.useRealTimers();
 });
 
-const page = (viewer: Viewer | null, seed = { did: alice, handle: "alice.test" }) => {
+const page = (viewer: ViewerClaims | null, seed = { did: alice, handle: "alice.test" }) => {
 	const auth = createAuth(bobbinUrl, seed, { initialViewer: viewer });
 	pages.push(auth);
 	return auth;
