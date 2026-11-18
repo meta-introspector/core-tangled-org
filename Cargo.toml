@@ -63,7 +63,6 @@ knot-runtime = { path = "knot2/crates/knot-runtime" }
 knot-git = { path = "knot2/crates/knot-git" }
 knot-langs = { path = "knot2/crates/knot-langs" }
 knot-lfs = { path = "knot2/crates/knot-lfs" }
-knot-workflow = { path = "knot2/crates/knot-workflow" }
 knot-pack = { path = "knot2/crates/knot-pack" }
 knot-cob = { path = "knot2/crates/knot-cob" }
 knot-cobs = { path = "knot2/crates/knot-cobs" }
@@ -143,7 +142,6 @@ ipld-core = { version = "0.4", features = ["serde"] }
 serde_bytes = "0.11"
 tar = "0.4"
 object_store = { version = "0.12", features = ["aws"] }
-serde_norway = "0.9"
 
 chrono = { version = "0.4", features = ["serde"] }
 cid = "0.11"
@@ -212,7 +210,6 @@ nom = "7"
 parking_lot = "0.12"
 gengo-language = "0.14"
 regex = "1"
-globset = "0.4"
 rustix = { version = "1.1", features = ["process"] }
 tikv-jemallocator = "0.7"
 tikv-jemalloc-ctl = "0.7"

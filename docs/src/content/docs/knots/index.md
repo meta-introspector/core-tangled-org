@@ -129,10 +129,10 @@ HTTPS push takes an atproto service-auth token bound to
 usually from a git credential helper.
 
 After a push, git prints **push messages**: an acknowledgement, an "Open
-pull request" link for new branches, workflow compile diagnostics, and
-whatever the repository's spindle answered about the pipeline it scheduled,
-such as how to follow its logs over SSH. The text comes from
-`[messages.*]` templates. Pass `-o skip-ci` to skip CI for a push.
+pull request" link for new branches, and whatever the repository's spindle
+answered about the push, such as workflow diagnostics or how to follow the
+logs of the pipeline it scheduled over SSH. The first two come from
+`[messages.*]` templates. Pass `-o skip-ci` to skip CI for a push, or `-o verbose-ci` for a fuller report.
 
 A Knot won't allow any pushes to the following reserved refs: `refs/cobs/*`,
 `refs/cob-checkpoints/*`, `refs/hidden/*` and `refs/atproto/*`. On the flip-side, `refs/cobs/*` will be fetchable read-only when using an explicit ref-prefix. There

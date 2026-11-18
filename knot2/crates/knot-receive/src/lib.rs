@@ -2,8 +2,8 @@
 //!
 //! `land` will run the pack ingest and the pull-link lookup at the same time,
 //! then will merge both into a single post-receive pass. Whatever the repo's
-//! spindle says about the push comes last, and we only wait
-//! `SPINDLE_REPLY_WAIT` for it.
+//! spindle says about the push, like workflow diagnostics, comes last, and we
+//! only wait `SPINDLE_REPLY_WAIT` for it.
 //! The pack receiver seals each applied ref-update while the ref lock is held,
 //! so post-receive sees exactly the updates that moved a ref, in ref order.
 //!
@@ -24,8 +24,6 @@
 //!   any refs applied? no -> no messages
 //!     | yes
 //!   owner & rkey for this repo-DID
-//!     |
-//!   ci flags from push options
 //!     |
 //!     +---- spawn -------------------> ack lines
 //!     |                                  |
@@ -56,7 +54,7 @@ use knot_pack::{
     PackError, PackLimits, PushGuard, ReceiveOutcome, ReceivedPack, frame_report,
     receive_pack_guarded_streamed, receive_preflight,
 };
-use knot_postreceive::{Actor, Ci, OwnerLabel, PullLink, post_receive};
+use knot_postreceive::{Actor, OwnerLabel, PullLink, post_receive};
 use knot_resource::ResolveSlots;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{
@@ -168,7 +166,6 @@ pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<Ve
     let (mut messages, replies) = match applied.is_empty() {
         true => (Vec::new(), Vec::new()),
         false => {
-            let ci = ci_from_push_options(&outcome.push_options);
             let push_options = outcome.push_options.clone();
             let did = repo_did.clone();
             let catalog = Arc::clone(&catalog);
@@ -193,7 +190,6 @@ pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<Ve
                     &repo,
                     &actor,
                     &applied,
-                    &ci,
                     pull.as_ref(),
                     &catalog.push,
                 ));
@@ -215,36 +211,6 @@ pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<Ve
     messages.extend(spindle_messages(replies).await);
     maintenance.note_push(repo_did, PushBytes::new(body_len as u64));
     Ok(frame_report(&outcome.report, &messages, outcome.side_band))
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PushDirective {
-    SkipCi,
-    VerboseCi,
-}
-
-impl PushDirective {
-    fn parse(option: &str) -> Option<Self> {
-        match option {
-            "skip-ci" | "ci-skip" => Some(Self::SkipCi),
-            "verbose-ci" | "ci-verbose" => Some(Self::VerboseCi),
-            _ => None,
-        }
-    }
-}
-
-pub fn ci_from_push_options(options: &PushOptions) -> Ci {
-    let directives: Vec<PushDirective> = options
-        .as_slice()
-        .iter()
-        .filter_map(|option| PushDirective::parse(option.as_str()))
-        .collect();
-    match directives.contains(&PushDirective::SkipCi) {
-        true => Ci::Skip,
-        false => Ci::Compile {
-            verbose: directives.contains(&PushDirective::VerboseCi),
-        },
-    }
 }
 
 /// a spindle can send anything, keep only plain printable lines before it reaches a terminal

@@ -573,16 +573,6 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
-    "knot-workflow" = rec {
-      packageId = "knot-workflow";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "knot-workflow";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
     "knot-xrpc" = rec {
       packageId = "knot-xrpc";
       build = internal.buildRustCrateWithFeatures {
@@ -14010,52 +14000,6 @@ rec {
         ];
 
       };
-      "globset" = rec {
-        crateName = "globset";
-        version = "0.4.18";
-        edition = "2024";
-        sha256 = "1qsp3wg0mgxzmshcgymdlpivqlc1bihm6133pl6dx2x4af8w3psj";
-        authors = [
-          "Andrew Gallant <jamslam@gmail.com>"
-        ];
-        dependencies = [
-          {
-            name = "aho-corasick";
-            packageId = "aho-corasick";
-          }
-          {
-            name = "bstr";
-            packageId = "bstr";
-            usesDefaultFeatures = false;
-            features = [ "std" ];
-          }
-          {
-            name = "log";
-            packageId = "log";
-            optional = true;
-          }
-          {
-            name = "regex-automata";
-            packageId = "regex-automata";
-            usesDefaultFeatures = false;
-            features = [ "std" "perf" "syntax" "meta" "nfa" "hybrid" ];
-          }
-          {
-            name = "regex-syntax";
-            packageId = "regex-syntax";
-            usesDefaultFeatures = false;
-            features = [ "std" ];
-          }
-        ];
-        features = {
-          "arbitrary" = [ "dep:arbitrary" ];
-          "default" = [ "log" ];
-          "log" = [ "dep:log" ];
-          "serde" = [ "dep:serde" ];
-          "serde1" = [ "serde" ];
-        };
-        resolvedDefaultFeatures = [ "default" "log" ];
-      };
       "gloo-storage" = rec {
         crateName = "gloo-storage";
         version = "0.3.0";
@@ -20021,14 +19965,6 @@ rec {
             packageId = "knot-types";
           }
           {
-            name = "knot-workflow";
-            packageId = "knot-workflow";
-          }
-          {
-            name = "tracing";
-            packageId = "tracing";
-          }
-          {
             name = "url";
             packageId = "url";
             features = [ "serde" ];
@@ -21044,40 +20980,6 @@ rec {
           {
             name = "proptest";
             packageId = "proptest";
-          }
-        ];
-
-      };
-      "knot-workflow" = rec {
-        crateName = "knot-workflow";
-        version = "1.20.1";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-workflow; };
-        libName = "knot_workflow";
-        dependencies = [
-          {
-            name = "globset";
-            packageId = "globset";
-          }
-          {
-            name = "knot-types";
-            packageId = "knot-types";
-          }
-          {
-            name = "serde";
-            packageId = "serde";
-            features = [ "derive" ];
-          }
-          {
-            name = "serde_norway";
-            packageId = "serde_norway";
-          }
-        ];
-        devDependencies = [
-          {
-            name = "serde_json";
-            packageId = "serde_json";
-            features = [ "raw_value" ];
           }
         ];
 
@@ -28339,7 +28241,7 @@ rec {
           "unicode-script" = [ "regex-syntax?/unicode-script" ];
           "unicode-segment" = [ "regex-syntax?/unicode-segment" ];
         };
-        resolvedDefaultFeatures = [ "alloc" "dfa-build" "dfa-onepass" "dfa-search" "hybrid" "meta" "nfa" "nfa-backtrack" "nfa-pikevm" "nfa-thompson" "perf" "perf-inline" "perf-literal" "perf-literal-multisubstring" "perf-literal-substring" "std" "syntax" "unicode" "unicode-age" "unicode-bool" "unicode-case" "unicode-gencat" "unicode-perl" "unicode-script" "unicode-segment" "unicode-word-boundary" ];
+        resolvedDefaultFeatures = [ "alloc" "dfa-build" "dfa-onepass" "dfa-search" "hybrid" "meta" "nfa-backtrack" "nfa-pikevm" "nfa-thompson" "perf-inline" "perf-literal" "perf-literal-multisubstring" "perf-literal-substring" "std" "syntax" "unicode" "unicode-age" "unicode-bool" "unicode-case" "unicode-gencat" "unicode-perl" "unicode-script" "unicode-segment" "unicode-word-boundary" ];
       };
       "regex-lite" = rec {
         crateName = "regex-lite";
@@ -31157,39 +31059,6 @@ rec {
           "std" = [ "memchr/std" "serde_core/std" ];
         };
         resolvedDefaultFeatures = [ "alloc" "default" "raw_value" "std" ];
-      };
-      "serde_norway" = rec {
-        crateName = "serde_norway";
-        version = "0.9.42";
-        edition = "2021";
-        sha256 = "130nx1r3nwydglq1yrrcydavd6w5zj219zsimc7m1zdmi6ag4274";
-        authors = [
-          "Christina Sørensen <christina@cafkafk.com>"
-          "David Tolnay <dtolnay@gmail.com>"
-        ];
-        dependencies = [
-          {
-            name = "indexmap";
-            packageId = "indexmap";
-          }
-          {
-            name = "itoa";
-            packageId = "itoa";
-          }
-          {
-            name = "ryu";
-            packageId = "ryu";
-          }
-          {
-            name = "serde";
-            packageId = "serde";
-          }
-          {
-            name = "unsafe-libyaml-norway";
-            packageId = "unsafe-libyaml-norway";
-          }
-        ];
-
       };
       "serde_path_to_error" = rec {
         crateName = "serde_path_to_error";
@@ -37130,19 +36999,6 @@ rec {
         sha256 = "0qdq69ffl3v5pzx9kzxbghzn0fzn266i1xn70y88maybz9csqfk7";
         libName = "unsafe_libyaml";
         authors = [
-          "David Tolnay <dtolnay@gmail.com>"
-        ];
-
-      };
-      "unsafe-libyaml-norway" = rec {
-        crateName = "unsafe-libyaml-norway";
-        version = "0.2.15";
-        edition = "2021";
-        crateBin = [];
-        sha256 = "0111lbq845fwqv8cn89m02v7bjd2lq2jvd814dziqlijpxcvv6mk";
-        libName = "unsafe_libyaml_norway";
-        authors = [
-          "Christina Sørensen <christina@cafkafk.com>"
           "David Tolnay <dtolnay@gmail.com>"
         ];
 
