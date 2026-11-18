@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { decodeLogFrame, pipelineLogsUrl } from "#lib/api/spindleLogs.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { decodeLogFrame, pipelineLogsUrl, subscribePipelineLogs } from "#lib/api/spindleLogs.ts";
 
 // captured off the spindle's own serializer: CiSubscribePipelineLogs_Event
 // .Serialize in api/tangled/cisubscribePipelineLogs_ext.go, hex-dumped
@@ -85,5 +85,41 @@ describe("pipelineLogsUrl", () => {
 		expect(pipelineLogsUrl("localhost:6555", "did:plc:thisrepo", "3lz", ["build"])).toBe(
 			"ws://localhost:6555/xrpc/org.tangled.ci.subscribePipelineLogs?repo=did%3Aplc%3Athisrepo&pipeline=3lz&workflows=build"
 		);
+	});
+});
+
+describe("subscribePipelineLogs", () => {
+	const opened: unknown[][] = [];
+	class FakeSocket {
+		binaryType = "";
+		constructor(...args: unknown[]) {
+			opened.push(args);
+		}
+		close() {}
+	}
+	afterEach(() => {
+		opened.length = 0;
+		vi.unstubAllGlobals();
+	});
+
+	it("offers a private repo's read token as a subprotocol, since a browser socket has no headers", () => {
+		vi.stubGlobal("WebSocket", FakeSocket);
+		subscribePipelineLogs(
+			"spindle.test",
+			"did:plc:repo",
+			"3lz",
+			["build"],
+			{ onFrame: () => {} },
+			"read-token"
+		);
+		expect(opened[0][1]).toEqual(["tangled.token", "read-token"]);
+	});
+
+	it("offers nothing for a public repo", () => {
+		vi.stubGlobal("WebSocket", FakeSocket);
+		subscribePipelineLogs("spindle.test", "did:plc:repo", "3lz", ["build"], {
+			onFrame: () => {}
+		});
+		expect(opened[0]).toHaveLength(1);
 	});
 });

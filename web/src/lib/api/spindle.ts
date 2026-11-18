@@ -1,8 +1,12 @@
+import { browser } from "$app/env";
 import { createBobbinClient, type BobbinContext, type QueryValue } from "#lib/api/client.ts";
 import type { XrpcRequestInit } from "#lib/api/client.ts";
 import { hostForKnot, jsonGet } from "#lib/api/_request.ts";
 import { didFromUri, rkeyFromUri } from "#lib/api/uri.ts";
 import { publicOnly } from "#lib/publicFetch.ts";
+import { repoReadFetch, repoReadToken, spindleTargetOf } from "#lib/api/spindlewrite.ts";
+import type { Nsid } from "#lib/api/syntax.ts";
+import { browserAuthReady } from "#lib/auth.svelte.ts";
 import type * as GetPipeline from "#lib/api/lexicons/types/org/tangled/ci/getPipeline.ts";
 import type * as ListWorkflowDefinitions from "#lib/api/lexicons/types/org/tangled/ci/listWorkflowDefinitions.ts";
 import type * as CiDefs from "#lib/api/lexicons/types/org/tangled/ci/defs.ts";
@@ -25,6 +29,53 @@ export const spindleUrl = (host: string): string => {
 // refused one rejects like an unreachable spindle, which every caller already handles
 export const createSpindleClient = (host: string, fetch: Fetch): BobbinContext =>
 	createBobbinClient({ serviceUrl: spindleUrl(host), fetch: publicOnly(fetch) });
+
+export const SPINDLE_IN_BROWSER = "tangled:spindle-in-browser";
+
+interface SpindleRepo {
+	repoDid?: string;
+	knot?: string;
+	private: boolean;
+}
+
+export class SpindleSignIn extends Error {
+	constructor() {
+		super("Sign in to see this repository's pipelines.");
+		this.name = "SpindleSignIn";
+	}
+}
+
+const privateReading = async (spindle: string, repo: SpindleRepo) => {
+	const auth = await browserAuthReady();
+	const target = spindleTargetOf(repo);
+	if (!auth.currentDid || !target?.knot) throw new SpindleSignIn();
+	return {
+		agent: await auth.agentFor(auth.currentDid, { relogin: false }),
+		target: { knot: target.knot, repoDid: target.repoDid },
+		url: new URL(spindleUrl(spindle))
+	};
+};
+
+export const spindleReader = async (
+	spindle: string,
+	repo: SpindleRepo,
+	fetch: Fetch
+): Promise<BobbinContext | null> => {
+	if (!repo.private) return createSpindleClient(spindle, fetch);
+	if (!browser) return null;
+	const { agent, target, url } = await privateReading(spindle, repo);
+	return createSpindleClient(spindle, repoReadFetch(agent, target, url, fetch));
+};
+
+export const spindleReadToken = async (
+	spindle: string,
+	repo: SpindleRepo,
+	lxm: Nsid
+): Promise<string | undefined> => {
+	if (!repo.private) return undefined;
+	const { agent, target, url } = await privateReading(spindle, repo);
+	return repoReadToken(agent, target, url, lxm);
+};
 
 // queryPipelines filters by trigger nsid
 const TRIGGER_NSIDS = {

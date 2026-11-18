@@ -9,7 +9,7 @@
 	import { serviceUrlFor } from "#lib/api/_request.ts";
 	import { triggerManualPipeline } from "#lib/api/pipelineActions.ts";
 	import type { BranchSummary } from "#lib/api/repo.ts";
-	import { createSpindleClient, listWorkflowDefinitions } from "#lib/api/spindle.ts";
+	import { listWorkflowDefinitions, spindleReader } from "#lib/api/spindle.ts";
 	import { spindleTargetOf } from "#lib/api/spindlewrite.ts";
 	import type * as CiDefs from "#lib/api/lexicons/types/org/tangled/ci/defs.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
@@ -38,7 +38,7 @@
 		open?: boolean;
 		ownerHandle: string;
 		repoName: string;
-		repo: { repoDid?: string; knot?: string };
+		repo: { repoDid?: string; knot?: string; private: boolean };
 		spindle: string;
 		loadBranches: () => Promise<BranchSummary[]>;
 	}
@@ -70,7 +70,9 @@
 	);
 
 	const definitions = createAction(async (ref: string): Promise<CiDefs.Workflow[]> => {
-		const out = await listWorkflowDefinitions(createSpindleClient(spindle, fetch), {
+		const reader = await spindleReader(spindle, repo, fetch);
+		if (!reader) throw new Error("Couldn't reach this repository's spindle");
+		const out = await listWorkflowDefinitions(reader, {
 			repo: repo.repoDid as Did,
 			ref
 		});

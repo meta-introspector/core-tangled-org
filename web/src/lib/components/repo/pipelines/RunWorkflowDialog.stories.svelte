@@ -112,7 +112,7 @@
 			open: true,
 			ownerHandle: "tangled.org",
 			repoName: "core",
-			repo: { repoDid },
+			repo: { repoDid, private: false },
 			spindle,
 			loadBranches: () => Promise.resolve(branches)
 		}

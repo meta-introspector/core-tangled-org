@@ -9,6 +9,7 @@ export interface LogStreamTarget {
 	pipeline: string;
 	workflow: string;
 	live: boolean;
+	token?: () => Promise<string | undefined>;
 }
 
 // reconnects replay from line one, so keep retries short
@@ -27,40 +28,60 @@ export class LogStream {
 	#retry: number | undefined;
 	#attempt = 0;
 	#dirty = false;
+	#destroyed = false;
 
 	constructor(target: LogStreamTarget) {
 		this.#target = target;
 	}
 
 	open(): void {
-		const { host, repo, pipeline, workflow, live } = this.#target;
-		this.#close = subscribePipelineLogs(host, repo, pipeline, [workflow], {
-			onFrame: (frame) => {
-				if (this.status === "connecting") this.status = "streaming";
-				if (frame.kind === "error") {
-					this.error = frame.message || frame.error;
-					return;
+		void this.#connect();
+	}
+
+	async #connect(): Promise<void> {
+		const { host, repo, pipeline, workflow, live, token } = this.#target;
+		let offered: string | undefined;
+		try {
+			offered = await token?.();
+		} catch {
+			this.status = "dropped";
+			return;
+		}
+		if (this.#destroyed) return;
+		this.#close = subscribePipelineLogs(
+			host,
+			repo,
+			pipeline,
+			[workflow],
+			{
+				onFrame: (frame) => {
+					if (this.status === "connecting") this.status = "streaming";
+					if (frame.kind === "error") {
+						this.error = frame.message || frame.error;
+						return;
+					}
+					const name =
+						frame.kind === "control" ? frame.control.workflow : frame.data.workflow;
+					if (name !== workflow) return;
+					this.#dirty = this.#accumulator.push(frame) || this.#dirty;
+					this.#schedule();
+				},
+				onClose: (clean) => {
+					this.#close = null;
+					this.#render();
+					if (clean || !live || this.#attempt >= RETRY_DELAYS.length) {
+						this.status = clean || !live ? "done" : "dropped";
+						return;
+					}
+					this.#reconnect();
 				}
-				// ignore frames for other workflows
-				const name =
-					frame.kind === "control" ? frame.control.workflow : frame.data.workflow;
-				if (name !== workflow) return;
-				this.#dirty = this.#accumulator.push(frame) || this.#dirty;
-				this.#schedule();
 			},
-			onClose: (clean) => {
-				this.#close = null;
-				this.#render();
-				if (clean || !live || this.#attempt >= RETRY_DELAYS.length) {
-					this.status = clean || !live ? "done" : "dropped";
-					return;
-				}
-				this.#reconnect();
-			}
-		});
+			offered
+		);
 	}
 
 	destroy(): void {
+		this.#destroyed = true;
 		this.#close?.();
 		this.#close = null;
 		clearTimeout(this.#retry);

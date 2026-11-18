@@ -824,10 +824,13 @@ export const createAuth = (
 		signOut,
 		signOutAll
 	};
+	if (browser) authBuilt(auth);
 	return auth;
 };
 
 let browserAuth: Auth | null = null;
+let authBuilt: (auth: Auth) => void;
+const built = new Promise<Auth>((resolve) => (authBuilt = resolve));
 
 export const authFor = (
 	bobbinUrl: string,
@@ -840,6 +843,9 @@ export const authFor = (
 };
 
 export const getBrowserAuth = (): Auth | null => browserAuth;
+
+// the root layout builds auth after the loads, so a load that awaits this directly never finishes
+export const browserAuthReady = (): Promise<Auth> => built;
 
 export const getAuth = () => getContext<Auth>(AUTH_KEY);
 

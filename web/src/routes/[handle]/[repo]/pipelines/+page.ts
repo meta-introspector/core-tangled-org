@@ -1,8 +1,10 @@
 import {
-	createSpindleClient,
 	queryPipelines,
+	spindleReader,
 	toPipelineSummary,
-	triggersOf
+	triggersOf,
+	SpindleSignIn,
+	SPINDLE_IN_BROWSER
 } from "#lib/api/spindle.ts";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { resolveForkRepoLabels } from "#lib/api/repo.ts";
@@ -20,6 +22,7 @@ const PIPELINE_LIMIT = 30;
 const MAX_FETCH = 250;
 
 const spindleErrorOf = (cause: unknown, spindle: string): string => {
+	if (cause instanceof SpindleSignIn) return cause.message;
 	if (!(cause instanceof ClientResponseError)) return `Could not reach ${spindle}`;
 	if (cause.error === "RepoNotFound") return `${spindle} has not indexed this repository yet`;
 	return `${spindle} couldn't list this repository's pipelines`;
@@ -35,20 +38,22 @@ export const load: PageLoad = async (event) => {
 	// spindle queryPipelines has no offset and caps at 250, so fetch up to the requested page
 	const fetchLimit = Math.min(MAX_FETCH, page * PIPELINE_LIMIT);
 
+	event.depends(SPINDLE_IN_BROWSER);
 	const queryResult = repo.then(async (repo) => {
 		const { spindle, repoDid } = repo;
-		if (!spindle || !repoDid) return { page: null, spindleError: null };
+		if (!spindle || !repoDid) return { page: null, spindleError: null, inBrowser: false };
 
-		const ctx = createSpindleClient(spindle, event.fetch);
 		try {
+			const ctx = await spindleReader(spindle, repo, event.fetch);
+			if (!ctx) return { page: null, spindleError: null, inBrowser: true };
 			const spindlePage = await queryPipelines(ctx, {
 				repo: repoDid as Did,
 				triggers: triggersOf(filter),
 				limit: fetchLimit
 			});
-			return { page: spindlePage, spindleError: null };
+			return { page: spindlePage, spindleError: null, inBrowser: false };
 		} catch (cause) {
-			return { page: null, spindleError: spindleErrorOf(cause, spindle) };
+			return { page: null, spindleError: spindleErrorOf(cause, spindle), inBrowser: false };
 		}
 	});
 
@@ -111,6 +116,7 @@ export const load: PageLoad = async (event) => {
 	});
 
 	const spindleError = queryResult.then(({ spindleError }) => spindleError);
+	const spindleInBrowser = queryResult.then(({ inBrowser }) => inBrowser);
 
 	return settle({
 		filter,
@@ -121,6 +127,7 @@ export const load: PageLoad = async (event) => {
 		forkLabels: stream(forkLabels),
 		total: stream(total),
 		filtered: stream(filtered),
-		spindleError: stream(spindleError)
+		spindleError: stream(spindleError),
+		spindleInBrowser: stream(spindleInBrowser)
 	});
 };

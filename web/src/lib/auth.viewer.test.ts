@@ -239,6 +239,17 @@ const signIn = async () => {
 
 const viewerSettled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+describe("browserAuthReady", () => {
+	it("hands a full load's early browser loads the auth once the layout builds it", async () => {
+		vi.resetModules();
+		const fresh = await import("#lib/auth.svelte.ts");
+		const ready = fresh.browserAuthReady();
+		const auth = fresh.createAuth(bobbinUrl, null);
+		expect(await ready).toBe(auth);
+		expect(await fresh.browserAuthReady()).toBe(auth);
+	});
+});
+
 describe("the viewer cookies", () => {
 	it("are both set at sign in and the browser's reads send bobbin's", async () => {
 		await signIn();

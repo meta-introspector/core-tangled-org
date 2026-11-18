@@ -54,6 +54,40 @@ const mintRepoToken = async (
 	return token;
 };
 
+const READ_TOKEN_REUSE_MS = 40_000;
+const readTokens = new Map<string, { token: Promise<string>; at: number }>();
+
+export const repoReadToken = (
+	agent: OAuthUserAgent,
+	target: { knot: KnotOrigin; repoDid: Did },
+	spindle: URL,
+	lxm: Nsid
+): Promise<string> => {
+	const key = [agent.sub, target.repoDid, spindle.host, lxm].join(" ");
+	const held = readTokens.get(key);
+	if (held && Date.now() - held.at < READ_TOKEN_REUSE_MS) return held.token;
+	const token = mintRepoToken(agent, target.knot, target.repoDid, spindle, lxm);
+	readTokens.set(key, { token, at: Date.now() });
+	token.catch(() => readTokens.delete(key));
+	return token;
+};
+
+// private reads on spindle need a knot-minted token, never a user token
+export const repoReadFetch =
+	(
+		agent: OAuthUserAgent,
+		target: { knot: KnotOrigin; repoDid: Did },
+		spindle: URL,
+		base: Fetch
+	): Fetch =>
+	async (input, init) => {
+		const lxm = nsidFromUrl(input);
+		if (!lxm) return base(input, init);
+		const headers = new Headers(init?.headers);
+		headers.set("authorization", `Bearer ${await repoReadToken(agent, target, spindle, lxm)}`);
+		return base(input, { ...init, headers });
+	};
+
 const withRepoToken = (
 	base: Fetch,
 	agent: OAuthUserAgent,
