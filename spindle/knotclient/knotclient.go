@@ -51,9 +51,9 @@ type Knot struct {
 }
 
 type Client struct {
-	dir  identity.Directory
-	http *http.Client
-	dev  bool
+	dir       identity.Directory
+	http      *http.Client
+	dev       bool
 	refreshed *expirable.LRU[syntax.DID, struct{}]
 }
 

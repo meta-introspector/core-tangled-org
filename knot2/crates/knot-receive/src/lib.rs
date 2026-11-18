@@ -68,7 +68,7 @@ type Applied = Vec<RefUpdate>;
 
 pub type SpindleReply = oneshot::Receiver<Option<String>>;
 
-const SPINDLE_REPLY_WAIT: Duration = Duration::from_secs(2);
+const SPINDLE_REPLY_WAIT: Duration = Duration::from_secs(3);
 const MAX_SPINDLE_LINES: usize = 10;
 const MAX_SPINDLE_CHARS: usize = 1000;
 
