@@ -25,7 +25,6 @@ export interface RepoCardData {
 	issues?: number;
 	pulls?: number;
 	viewerStarRkey?: string | null;
-	// undefined from a repo view, which doesn't say
 	private?: boolean;
 }
 

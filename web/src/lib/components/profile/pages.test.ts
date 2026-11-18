@@ -1,6 +1,7 @@
 import type { Handle } from "@atcute/lexicons/syntax";
 import { describe, expect, it, vi } from "vitest";
 import { createBobbinClient } from "#lib/api/client.ts";
+import { REPO_VIEW } from "#lib/api/descriptors.ts";
 import { TYPE_MINIDOC, TYPE_REPO_VIEW } from "#lib/api/enrich.ts";
 import {
 	fetchPeoplePage,
@@ -564,7 +565,7 @@ describe("a private repo's card", () => {
 			...(visibility ? { visibility } : {})
 		}
 	});
-	const ctx = () =>
+	const ctx = (data = {}) =>
 		createBobbinClient({
 			serviceUrl: "https://bobbin.test",
 			fetch: vi.fn<Fetch>().mockImplementation(async (_, init) => {
@@ -574,7 +575,7 @@ describe("a private repo's card", () => {
 					xrpc === "org.tangled.repo.listRepos"
 						? [manifest("open"), manifest("secret", "private")]
 						: [];
-				return Response.json({ output: { items }, data: {} });
+				return Response.json({ output: { items }, data });
 			})
 		});
 	const options = {
@@ -585,6 +586,30 @@ describe("a private repo's card", () => {
 
 	it("says it's private, from the record", async () => {
 		const { items } = await fetchReposPage(ctx(), options);
+		expect(items.map((card) => [card.name, card.private])).toEqual([
+			["open", false],
+			["secret", true]
+		]);
+	});
+
+	it("stays private when bobbin's view of it doesn't say", async () => {
+		const view = (name: string) => ({
+			[REPO_VIEW.source]: {
+				[TYPE_REPO_VIEW]: {
+					did: `did:plc:${name}`,
+					slug: name,
+					createdAt: "2026-08-01T00:00:00Z",
+					owner: { did: "did:plc:alice", handle: "alice.test" }
+				}
+			}
+		});
+		const { items } = await fetchReposPage(
+			ctx({
+				"at://did:plc:open/org.tangled.repo.manifest/self": view("open"),
+				"at://did:plc:secret/org.tangled.repo.manifest/self": view("secret")
+			}),
+			options
+		);
 		expect(items.map((card) => [card.name, card.private])).toEqual([
 			["open", false],
 			["secret", true]

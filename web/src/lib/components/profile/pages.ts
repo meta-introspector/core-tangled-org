@@ -118,7 +118,9 @@ const resolveRepoCard = (item: ListItem, ownerHandle: string, data: Sidecar): Re
 		...repo,
 		...card,
 		ownerHandle,
-		viewerStarRkey: view.viewer ? card.viewerStarRkey : undefined
+		viewerStarRkey: view.viewer ? card.viewerStarRkey : undefined,
+		// bobbin only sets view.private for members, but the record has it for everyone
+		private: repo.private || card.private
 	};
 };
 
