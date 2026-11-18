@@ -24,6 +24,7 @@ export SPINDLE_SERVER_LOGS_ADDR=spindle.tngl.boltless.dev:3333
 # schedules default to a 5m minimum, too slow for the cron e2e flow
 export SPINDLE_SCHEDULE_MINIMUM_INTERVAL=1m
 export SSL_CERT_FILE=$TNGL_CERTS/root.crt
+export GIT_SSL_CAINFO=$TNGL_CERTS/root.crt
 
 # 0 is the off switch for these quotas, compose does the same
 for scope in USER REPO; do
