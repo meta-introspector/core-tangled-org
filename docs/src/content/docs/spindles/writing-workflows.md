@@ -46,8 +46,9 @@ git push
 The push starts the first run. Open the repository's **Pipelines** tab
 to watch it.
 
-If a workflow file has a problem, `git push` prints it. Add
-`-o verbose-ci` to see the report when there is no problem.
+If a workflow file has an error, or a `when` condition can never match,
+`git push` prints it. Add `-o verbose-ci` to also see the workflows that were
+skipped, or a note that everything compiled cleanly.
 
 A workflow has four main parts:
 

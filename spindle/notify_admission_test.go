@@ -51,12 +51,12 @@ func TestNotifyEventRemembersReposItDoesNotServe(t *testing.T) {
 	stranger := syntax.DID("did:plc:stranger")
 	push := faultPush("refs/heads/main", zeroSha, strings.Repeat("a", 40))
 
-	if uri, err := e.n.s.NotifyEvent(context.Background(), e.w.knotRef(), stranger, push); err != nil || uri != "" {
-		t.Fatalf("first notify answered %q, %v, want an empty answer", uri, err)
+	if result, err := e.n.s.NotifyEvent(context.Background(), e.w.knotRef(), stranger, push); err != nil || result.Pipeline != "" {
+		t.Fatalf("first notify answered %q, %v, want an empty answer", result.Pipeline, err)
 	}
 	before := e.w.traffic()
-	if uri, err := e.n.s.NotifyEvent(context.Background(), e.w.knotRef(), stranger, push); err != nil || uri != "" {
-		t.Fatalf("second notify answered %q, %v, want an empty answer", uri, err)
+	if result, err := e.n.s.NotifyEvent(context.Background(), e.w.knotRef(), stranger, push); err != nil || result.Pipeline != "" {
+		t.Fatalf("second notify answered %q, %v, want an empty answer", result.Pipeline, err)
 	}
 	if got := e.w.traffic() - before; got != 0 {
 		t.Fatalf("second notify of an unknown repo made %d knot requests, want 0", got)

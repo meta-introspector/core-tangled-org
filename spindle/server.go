@@ -1027,7 +1027,7 @@ func (s *Spindle) resolveSourceRepoInfo(ctx context.Context, repoDid syntax.DID)
 	return s.buildTriggerRepoFrom(ctx, k.Host, owner.String(), rkey.String(), repoDid.String()), nil
 }
 
-func (s *Spindle) runPipeline(ctx context.Context, pipelineId models.PipelineId, repoDid syntax.DID, trigger workflow.TriggerMetadata, changedFiles []string, repoCloneUri, repoPath, rev string, only []string, sourceRepo *workflow.TriggerRepo, blocked bool) (models.PipelineId, error) {
+func (s *Spindle) runPipeline(ctx context.Context, pipelineId models.PipelineId, repoDid syntax.DID, compiler *workflow.Compiler, repoCloneUri, repoPath, rev string, only []string, sourceRepo *workflow.TriggerRepo, blocked bool) (models.PipelineId, error) {
 	l := log.FromContext(ctx)
 
 	// all triggers go through this gate, not just pushes
@@ -1036,11 +1036,6 @@ func (s *Spindle) runPipeline(ctx context.Context, pipelineId models.PipelineId,
 	} else if gate.Paused {
 		l.Info("owner isn't admitted, starting nothing for their repo", "repo", repoDid)
 		return "", nil
-	}
-
-	compiler := workflow.Compiler{
-		ChangedFiles: changedFiles,
-		Trigger:      trigger,
 	}
 
 	rawPipeline, _, err := s.loadPipeline(ctx, repoCloneUri, repoPath, rev)
@@ -1154,7 +1149,7 @@ func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, 
 		}
 	}
 
-	pipelineId, err := s.runPipeline(ctx, models.PipelineId(tid.TID()), repoDid, trigger, nil, repoCloneUri, repoPath, sha, workflows, triggerRepo, false)
+	pipelineId, err := s.runPipeline(ctx, models.PipelineId(tid.TID()), repoDid, &workflow.Compiler{Trigger: trigger}, repoCloneUri, repoPath, sha, workflows, triggerRepo, false)
 	if err != nil {
 		return "", err
 	}

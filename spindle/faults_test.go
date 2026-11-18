@@ -384,7 +384,8 @@ func faultPush(ref, oldSha, newSha string) *org_tangled.EventNotifyEvent_Input_E
 var zeroSha = strings.Repeat("0", 40)
 
 func (e *pushEnv) notify(s *Spindle, event *org_tangled.EventNotifyEvent_Input_Event) (models.PipelineId, error) {
-	return s.NotifyEvent(context.Background(), e.w.knotRef(), testRepoDid, event)
+	result, err := s.NotifyEvent(context.Background(), e.w.knotRef(), testRepoDid, event)
+	return result.Pipeline, err
 }
 
 func (e *pushEnv) firstPush(t *testing.T) *org_tangled.EventNotifyEvent_Input_Event {
@@ -421,8 +422,8 @@ type notifyAnswer struct {
 func (e *pushEnv) notifyAsync(ctx context.Context, s *Spindle, event *org_tangled.EventNotifyEvent_Input_Event) <-chan notifyAnswer {
 	answers := make(chan notifyAnswer, 1)
 	go func() {
-		uri, err := s.NotifyEvent(ctx, e.w.knotRef(), testRepoDid, event)
-		answers <- notifyAnswer{uri, err}
+		result, err := s.NotifyEvent(ctx, e.w.knotRef(), testRepoDid, event)
+		answers <- notifyAnswer{result.Pipeline, err}
 	}()
 	return answers
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -238,11 +239,11 @@ func (a *notifyAdmission) miss(did syntax.DID) {
 	a.memory().Add(did, struct{}{})
 }
 
-// an error makes the knot retry, an empty id means nothing ran
-func (s *Spindle) NotifyEvent(ctx context.Context, k knotclient.Knot, repoDid syntax.DID, event *org_tangled.EventNotifyEvent_Input_Event) (models.PipelineId, error) {
+// an error makes the knot retry, an empty pipeline means nothing ran
+func (s *Spindle) NotifyEvent(ctx context.Context, k knotclient.Knot, repoDid syntax.DID, event *org_tangled.EventNotifyEvent_Input_Event) (xrpc.NotifyResult, error) {
 	push := event.EventPush
 	if push == nil {
-		return "", errors.New("only push events come from a knot")
+		return xrpc.NotifyResult{}, errors.New("only push events come from a knot")
 	}
 
 	key := fmt.Sprintf("%s %s %s %s", repoDid, push.Ref, push.OldSha, push.NewSha)
@@ -260,10 +261,10 @@ func (s *Spindle) NotifyEvent(ctx context.Context, k knotclient.Knot, repoDid sy
 	})
 	select {
 	case r := <-res:
-		pipeline, _ := r.Val.(models.PipelineId)
-		return pipeline, r.Err
+		result, _ := r.Val.(xrpc.NotifyResult)
+		return result, r.Err
 	case <-ctx.Done():
-		return "", ctx.Err()
+		return xrpc.NotifyResult{}, ctx.Err()
 	}
 }
 
@@ -291,7 +292,7 @@ func (s *Spindle) notifyLimits() slotLimits {
 	return slotLimits{pool: pool, reserve: slotReserve(pool), dedicated: dedicated, priority: s.notifyPriorityHosts}
 }
 
-func (s *Spindle) runPush(ctx context.Context, k knotclient.Knot, repoDid syntax.DID, push *org_tangled.EventPush) (pipeline models.PipelineId, err error) {
+func (s *Spindle) runPush(ctx context.Context, k knotclient.Knot, repoDid syntax.DID, push *org_tangled.EventPush) (result xrpc.NotifyResult, err error) {
 	defer func() {
 		if err != nil && !errors.Is(err, xrpc.ErrNotifyBusy) {
 			log.FromContext(ctx).Error("notify event failed", "repo", repoDid, "err", err)
@@ -301,11 +302,11 @@ func (s *Spindle) runPush(ctx context.Context, k knotclient.Knot, repoDid syntax
 
 	repo, err := s.repoForPush(ctx, k, repoDid)
 	if err != nil || repo == nil {
-		return "", err
+		return xrpc.NotifyResult{}, err
 	}
 	release, ok := s.acquireNotifySlot(k.Host)
 	if !ok {
-		return "", xrpc.ErrNotifyBusy
+		return xrpc.NotifyResult{}, xrpc.ErrNotifyBusy
 	}
 	defer release()
 
@@ -348,49 +349,49 @@ func refusedAsStatus(err error) error {
 	return err
 }
 
-func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Repo, push *org_tangled.EventPush) (models.PipelineId, error) {
+func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Repo, push *org_tangled.EventPush) (xrpc.NotifyResult, error) {
 	l := log.FromContext(ctx).With("repo", repo.RepoDid, "ref", push.Ref)
 
 	if !isMaterializedRef(push.Ref) {
 		l.Info("skipping push outside heads and tags")
-		return "", nil
+		return xrpc.NotifyResult{}, nil
 	}
 	oldSha, oldOk := knotfeed.ParseObjectID(push.OldSha)
 	newSha, newOk := knotfeed.ParseObjectID(push.NewSha)
 	if !oldOk || !newOk {
 		// this 422 is final since a retry sends the same shas
-		return "", notifyStatus{http.StatusUnprocessableEntity, fmt.Errorf("push shas %q and %q are not object ids", push.OldSha, push.NewSha)}
+		return xrpc.NotifyResult{}, notifyStatus{http.StatusUnprocessableEntity, fmt.Errorf("push shas %q and %q are not object ids", push.OldSha, push.NewSha)}
 	}
 	if newSha.IsZero() {
 		l.Info("ref deleted, nothing to trigger")
-		return "", nil
+		return xrpc.NotifyResult{}, nil
 	}
 	// bans apply even when the repo isn't banned, because the knot names the pusher
 	if ban, err := s.db.GetBan(syntax.DID(*push.Actor)); err != nil {
-		return "", fmt.Errorf("checking bans: %w", err)
+		return xrpc.NotifyResult{}, fmt.Errorf("checking bans: %w", err)
 	} else if ban != nil {
 		l.Warn("push by a banned user, running nothing", "actor", *push.Actor)
-		return "", nil
+		return xrpc.NotifyResult{}, nil
 	}
 	// the ban check runs before the fetch, so a banned repo costs no git work
 	if gate, err := s.db.Gate(&s.cfg.Server, repo.RepoDid); err != nil {
-		return "", fmt.Errorf("checking admission: %w", err)
+		return xrpc.NotifyResult{}, fmt.Errorf("checking admission: %w", err)
 	} else if gate.Banned || gate.Paused {
 		l.Info("repo is banned or its owner isn't admitted, running nothing for the push")
-		return "", nil
+		return xrpc.NotifyResult{}, nil
 	}
 
 	fire := func() {
 		s.wh.FirePush(context.WithoutCancel(ctx), repo, *push.Actor, push.Ref, oldSha.String(), newSha.String())
 	}
 	if id, done, err := s.admitPush(l, repo, push, oldSha, newSha, fire); done || err != nil {
-		return id, err
+		return xrpc.NotifyResult{Pipeline: id}, err
 	}
 
 	repoCloneUri := s.knots.CloneURL(k, repo.RepoDid)
 	repoPath := s.newRepoPath(repo.RepoDid)
 	if err := s.syncRepo(ctx, repoCloneUri, repoPath, newSha.String()); err != nil {
-		return "", err
+		return xrpc.NotifyResult{}, err
 	}
 	l.Info("synced git repo")
 
@@ -398,7 +399,7 @@ func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Re
 
 	triggerRepo, err := s.buildTriggerRepo(ctx, repo)
 	if err != nil {
-		return "", fmt.Errorf("building trigger repo: %w", err)
+		return xrpc.NotifyResult{}, fmt.Errorf("building trigger repo: %w", err)
 	}
 	if s.scheduler != nil && push.Ref == "refs/heads/"+triggerRepo.DefaultBranch {
 		if err := s.scheduler.RefreshRepo(ctx, *repo); err != nil {
@@ -407,20 +408,44 @@ func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Re
 	}
 
 	trigger := pushTrigger(triggerRepo, push, oldSha, newSha)
-	pipelineId, err := s.runPipeline(ctx, models.PipelineId(tid.TID()), repo.RepoDid, trigger, changedFiles, repoCloneUri, repoPath, newSha.String(), nil, triggerRepo, false)
+	compiler := &workflow.Compiler{Trigger: trigger, ChangedFiles: changedFiles}
+	pipelineId, err := s.runPipeline(ctx, models.PipelineId(tid.TID()), repo.RepoDid, compiler, repoCloneUri, repoPath, newSha.String(), nil, triggerRepo, false)
 	if errors.Is(err, db.ErrBannedSubject) {
 		l.Warn("dropping push for banned repo")
-		return "", nil
+		return xrpc.NotifyResult{}, nil
 	}
 	if err != nil {
-		return "", err
+		return xrpc.NotifyResult{}, err
 	}
+	report := pushReport(compiler.Diagnostics, pipelineId != "", hasVerboseCIPushOption(push.PushOptions))
 	if pipelineId == "" {
 		l.Info("no workflow matched 'push' trigger, skipping the event")
-		return "", nil
+		return xrpc.NotifyResult{Report: report}, nil
 	}
 	l.Info("pipeline triggered", "pipeline", pipelineId)
-	return pipelineId, nil
+	return xrpc.NotifyResult{Pipeline: pipelineId, Report: report}, nil
+}
+
+// skips stay quiet unless verbose-ci is set, misconfigurations always surface
+func pushReport(diagnostics workflow.Diagnostics, scheduled, verbose bool) []string {
+	var report []string
+	for _, e := range diagnostics.Errors {
+		report = append(report, e.String())
+	}
+	for _, w := range diagnostics.Warnings {
+		if verbose || w.Type != workflow.WorkflowSkipped {
+			report = append(report, w.String())
+		}
+	}
+	if verbose {
+		switch {
+		case !scheduled:
+			report = append(report, "no pipelines to compile")
+		case diagnostics.IsEmpty():
+			report = append(report, "pipeline compiled with no diagnostics")
+		}
+	}
+	return report
 }
 
 // the lock covers only db reads and the webhook since a fetch can hang on a knot
@@ -454,13 +479,15 @@ func (s *Spindle) admitPush(l *slog.Logger, repo *db.Repo, push *org_tangled.Eve
 }
 
 func hasSkipCIPushOption(pushOptions []string) bool {
-	for _, opt := range pushOptions {
-		switch opt {
-		case "skip-ci", "ci-skip":
-			return true
-		}
-	}
-	return false
+	return hasPushOption(pushOptions, "skip-ci", "ci-skip")
+}
+
+func hasVerboseCIPushOption(pushOptions []string) bool {
+	return hasPushOption(pushOptions, "verbose-ci", "ci-verbose")
+}
+
+func hasPushOption(pushOptions []string, names ...string) bool {
+	return slices.ContainsFunc(pushOptions, func(opt string) bool { return slices.Contains(names, opt) })
 }
 
 func pushTrigger(repo *workflow.TriggerRepo, push *org_tangled.EventPush, oldSha, newSha knotfeed.ObjectID) workflow.TriggerMetadata {

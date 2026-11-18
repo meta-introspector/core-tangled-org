@@ -77,7 +77,8 @@ func newHookEnv(t *testing.T) *hookEnv {
 }
 
 func (h *hookEnv) notifyErr(event *org_tangled.EventNotifyEvent_Input_Event) (models.PipelineId, error) {
-	return h.s.NotifyEvent(context.Background(), h.k, testRepoDid, event)
+	result, err := h.s.NotifyEvent(context.Background(), h.k, testRepoDid, event)
+	return result.Pipeline, err
 }
 
 func (h *hookEnv) notify(t *testing.T, event *org_tangled.EventNotifyEvent_Input_Event) string {
@@ -343,9 +344,9 @@ func TestNotifyEventIgnoresUnservedRepos(t *testing.T) {
 	env.manifest("repo", "did:web:other.example.com")
 	env.knot.declare(testOwner, "repo", testRepoDid)
 
-	pipeline, err := env.s.NotifyEvent(context.Background(), env.k, testRepoDid, pushEvent("refs/heads/main"))
-	if err != nil || pipeline != "" {
-		t.Fatalf("got pipeline %q, err %v, want an empty answer", pipeline, err)
+	result, err := env.s.NotifyEvent(context.Background(), env.k, testRepoDid, pushEvent("refs/heads/main"))
+	if err != nil || result.Pipeline != "" {
+		t.Fatalf("got pipeline %q, err %v, want an empty answer", result.Pipeline, err)
 	}
 	if rows := env.rows(t); len(rows) != 0 {
 		t.Errorf("unserved repo was recorded: %+v", rows)

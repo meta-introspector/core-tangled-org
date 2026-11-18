@@ -162,9 +162,10 @@ most 10) and to spindle.
 git push -o skip-ci origin main
 ```
 
-| Option                 | Effect                                                                    |
-| ---------------------- | ------------------------------------------------------------------------- |
-| `skip-ci` or `ci-skip` | Spindle does not start pipelines for this push. Push webhooks still fire. |
+| Option                       | Effect                                                                                                              |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `skip-ci` or `ci-skip`       | Spindle does not start pipelines for this push. Push webhooks still fire.                                           |
+| `verbose-ci` or `ci-verbose` | Spindle also reports skipped workflows, and says when the workflows compile cleanly or there is nothing to compile. |
 
 [Workflow Reference](/docs/spindles/workflows/) describes how pushes trigger
 pipelines.

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/golang-jwt/jwt/v5"
@@ -138,7 +139,7 @@ func (x *Xrpc) handleOrgTangledEventNotifyEvent(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	pipeline, err := x.Events.NotifyEvent(r.Context(), knot, repo, input.Event)
+	result, err := x.Events.NotifyEvent(r.Context(), knot, repo, input.Event)
 	if errors.Is(err, ErrNotifyBusy) {
 		writeError(w, xrpcerr.GenericError(err), http.StatusServiceUnavailable)
 		return
@@ -152,23 +153,99 @@ func (x *Xrpc) handleOrgTangledEventNotifyEvent(w http.ResponseWriter, r *http.R
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
 	}
+	logsAddr := ""
+	if x.Config != nil {
+		logsAddr = x.Config.Server.LogsAddr
+	}
 	var out org_tangled.EventNotifyEvent_Output
-	if pipeline != "" {
-		out.Ci = &org_tangled.EventNotifyEvent_CiOutput{Pipelines: []string{pipeline.String()}}
-		if push := input.Event.EventPush; push != nil && x.Config != nil {
-			out.Ci.Message = pushMessage(x.Config.Server.LogsAddr, push)
-		}
+	message := notifyMessage(logsAddr, input.Event.EventPush, result)
+	if result.Pipeline != "" || message != nil {
+		out.Ci = &org_tangled.EventNotifyEvent_CiOutput{Message: message}
+	}
+	if result.Pipeline != "" {
+		out.Ci.Pipelines = []string{result.Pipeline.String()}
 	}
 	x.writeResponse(w, r, http.StatusOK, out)
 }
 
-func pushMessage(logsAddr string, push *org_tangled.EventPush) *string {
+const (
+	// the lexicon caps the message at 1000 bytes and the knot prints 10 lines of it
+	notifyMessageBytes = 1000
+	notifyMessageLines = 10
+	// room for the note that says how many report lines were left out
+	notifyOmittedBytes = 32
+)
+
+func logsHint(logsAddr string, push *org_tangled.EventPush) []string {
 	host, port, err := net.SplitHostPort(logsAddr)
 	if err != nil {
 		return nil
 	}
-	message := fmt.Sprintf("-> Browse CI logs in your terminal:\n   ssh -t -p %s %s %s %s", port, host, push.Repo, push.NewSha)
+	return []string{
+		"-> Browse CI logs in your terminal:",
+		fmt.Sprintf("   ssh -t -p %s %s %s %s", port, host, push.Repo, push.NewSha),
+	}
+}
+
+// the report gives way to the logs hint when the two don't fit
+func notifyMessage(logsAddr string, push *org_tangled.EventPush, result NotifyResult) *string {
+	var hint []string
+	if result.Pipeline != "" {
+		hint = logsHint(logsAddr, push)
+	}
+	room := notifyMessageBytes - len(strings.Join(hint, "\n"))
+	lines := append(boundReport(result.Report, notifyMessageLines-len(hint), room-1), hint...)
+	if len(lines) == 0 {
+		return nil
+	}
+	message := strings.Join(lines, "\n")
 	return &message
+}
+
+// yaml parse errors include multi-line source excerpts that would burn the line budget
+func boundReport(report []string, maxLines, maxBytes int) []string {
+	if len(report) == 0 || maxLines <= 0 || maxBytes <= 0 {
+		return nil
+	}
+	lines := make([]string, len(report))
+	for i, entry := range report {
+		first, _, _ := strings.Cut(entry, "\n")
+		lines[i] = clipBytes(first, maxBytes-notifyOmittedBytes)
+	}
+	if fitting(lines, maxLines, maxBytes) == len(lines) {
+		return lines
+	}
+	kept := fitting(lines, maxLines-1, maxBytes-notifyOmittedBytes)
+	omitted := fmt.Sprintf("... %d more not shown", len(lines)-kept)
+	if len(omitted) > maxBytes {
+		return nil
+	}
+	return append(lines[:kept:kept], omitted)
+}
+
+func fitting(lines []string, maxLines, maxBytes int) int {
+	used := 0
+	for i, line := range lines {
+		used += len(line)
+		if i > 0 {
+			used++
+		}
+		if i >= maxLines || used > maxBytes {
+			return i
+		}
+	}
+	return len(lines)
+}
+
+func clipBytes(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	n = max(n, 0)
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 func (x *Xrpc) notifyManual(w http.ResponseWriter, r *http.Request, repo string, manual *org_tangled.CiTriggerManual) {
