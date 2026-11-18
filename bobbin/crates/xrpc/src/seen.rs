@@ -105,9 +105,14 @@ impl Edges {
         self.viewer.clone()
     }
 
-    /// for ingest, eviction and tests. nothing read from it is checked
-    pub fn raw_for_writes(&self) -> &Arc<EdgeStore> {
+    /// for tests that seed the index. nothing read from it is checked
+    pub fn unchecked_for_seeding(&self) -> &Arc<EdgeStore> {
         &self.store
+    }
+
+    /// drops the edges of a record that turned out to be gone
+    pub(crate) fn forget(&self, source: &AtUri<DefaultStr>) {
+        self.store.remove_source(source);
     }
 
     pub(crate) fn count(&self, key: &EdgeKey) -> u64 {

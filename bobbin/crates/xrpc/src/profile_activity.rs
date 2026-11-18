@@ -547,7 +547,7 @@ mod tests {
     #[test]
     fn skeleton_merges_kinds_and_stops_at_month_cutoff() {
         let edges = Edges::new(Arc::new(EdgeStore::new(RuntimeHasher::default())));
-        let store = edges.raw_for_writes();
+        let store = edges.unchecked_for_seeding();
         let actor = did("did:plc:profileactor");
         let now = Utc.with_ymd_and_hms(2026, 9, 15, 0, 0, 0).single().unwrap();
         let samples = [
@@ -599,7 +599,7 @@ mod tests {
             [(MAX_ACTIVITY_ITEMS, false), (MAX_ACTIVITY_ITEMS + 1, true)]
         {
             let edges = Edges::new(Arc::new(EdgeStore::new(RuntimeHasher::default())));
-            let store = edges.raw_for_writes();
+            let store = edges.unchecked_for_seeding();
             for index in 0..item_count {
                 store.add(Edge {
                     kind: nsid_static(ManifestRecord::NSID),

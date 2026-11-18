@@ -2165,7 +2165,7 @@ where
                 && let Err(err) = &result
                 && is_index_evictable(err)
             {
-                owned.edges.raw_for_writes().remove_source(&uri);
+                owned.edges.forget(&uri);
             }
             drop_unhydratable(provenance, &nsid, &uri, result)
                 .map(|view| view.map(|view| (key, view)))
@@ -3195,7 +3195,7 @@ mod vouch_pagination_tests {
         let edges = Edges::new(Arc::new(EdgeStore::new(RuntimeHasher::from_seeds(
             1, 2, 3, 4,
         ))));
-        let store = edges.raw_for_writes();
+        let store = edges.unchecked_for_seeding();
         let subject = did("did:plc:subject");
         (0..=PageLimit::MAX as usize).for_each(|author| {
             store.add(edge(
@@ -3223,7 +3223,7 @@ mod vouch_pagination_tests {
         let edges = Edges::new(Arc::new(EdgeStore::new(RuntimeHasher::from_seeds(
             1, 2, 3, 4,
         ))));
-        let store = edges.raw_for_writes();
+        let store = edges.unchecked_for_seeding();
         let subject = did("did:plc:subject");
         store.add(edge("org.tangled.graph.vouch", &subject, 1, 42));
         store.add(edge("org.tangled.graph.vouch.by", &subject, 2, 42));
@@ -3358,7 +3358,7 @@ mod vouch_pagination_tests {
         let edges = Edges::new(Arc::new(EdgeStore::new(RuntimeHasher::from_seeds(
             1, 2, 3, 4,
         ))));
-        let store = edges.raw_for_writes();
+        let store = edges.unchecked_for_seeding();
         let viewer = did("did:plc:viewer");
         let actor = did("did:plc:actor");
         store.add(vouch_edge(
@@ -3386,7 +3386,7 @@ mod vouch_pagination_tests {
         let edges = Edges::new(Arc::new(EdgeStore::new(RuntimeHasher::from_seeds(
             1, 2, 3, 4,
         ))));
-        let store = edges.raw_for_writes();
+        let store = edges.unchecked_for_seeding();
         let actor = did("did:plc:actor");
         let member = did("did:plc:member");
         let outsider = did("did:plc:outsider");
@@ -3422,7 +3422,7 @@ mod vouch_pagination_tests {
         let edges = Edges::new(Arc::new(EdgeStore::new(RuntimeHasher::from_seeds(
             1, 2, 3, 4,
         ))));
-        let store = edges.raw_for_writes();
+        let store = edges.unchecked_for_seeding();
         let first = did("did:plc:first");
         let second = did("did:plc:second");
         let authors = [
