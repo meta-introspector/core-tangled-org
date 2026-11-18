@@ -115,7 +115,11 @@ impl Proxy {
 
     // the extractor doesn't check aud, but private reads need a token for us, for this method,
     // used once
-    async fn admit(&self, claims: &ServiceAuthClaims, method: &str) -> Result<(), XrpcError> {
+    pub(crate) async fn admit(
+        &self,
+        claims: &ServiceAuthClaims,
+        method: &str,
+    ) -> Result<(), XrpcError> {
         ClaimsPolicy::from(&self.auth)
             .check(claims, self.clock.now_unix_micros())
             .await

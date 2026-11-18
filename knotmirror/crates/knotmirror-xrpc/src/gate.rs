@@ -298,25 +298,34 @@ async fn accepts(
         return false;
     };
     let claims = parsed.claims();
-    let listed = state
+    let Some(proxy) = state
         .proxy
         .as_deref()
-        .is_some_and(|proxy| proxy.allows(claims.iss.as_str(), method));
+        .filter(|proxy| proxy.allows(claims.iss.as_str(), method))
+    else {
+        return false;
+    };
     let for_method = claims
         .lxm
         .as_ref()
         .is_some_and(|lxm| lxm.as_str() == method);
-    if !listed || !for_method || !names(token, needs_ref, repo, rev) {
+    if !for_method || !names(token, needs_ref, repo, rev) {
         return false;
     }
     let Ok(key) = resolve_signing_key(state.resolver(), &claims.iss).await else {
         return false;
     };
-    verify_signature(&parsed, &key).is_ok()
-        && ClaimsPolicy::from(&state.service_auth)
+    if verify_signature(&parsed, &key).is_err() {
+        return false;
+    }
+    // proxy.admit checks jti once on writes. reads skip replay because browsers retry archive links
+    match WRITES.contains(&method) {
+        true => proxy.admit(claims, method).await.is_ok(),
+        false => ClaimsPolicy::from(&state.service_auth)
             .check(claims, state.clock.now_unix_micros())
             .await
-            .is_ok()
+            .is_ok(),
+    }
 }
 
 // an archive link has to name the ref and a write link can't. a header token may leave it out
@@ -1329,9 +1338,26 @@ mod tests {
         assert!(answer.no_store(), "{:?}", answer.headers);
 
         let not_for_the_knot = w.owner.sign(&w.owner.claims(&w.mirror.did, PUSH));
+        let link = w.token(&w.bobbin, MERGE, PRIVATE);
         let answer = post(&w, MERGE, &merge, &not_for_the_knot, Some(&link)).await;
         assert_eq!(answer.status, StatusCode::UNAUTHORIZED, "{answer:?}");
         assert!(!String::from_utf8_lossy(&answer.body).contains("file.txt"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_link_for_a_write_opens_it_only_once() {
+        let w = world(true).await;
+        let clash = w.branch("clash", &w.base, "file.txt", "clash\n");
+        let (_knot, audience) = w.knot().await;
+        let push = w.owner.sign(&w.owner.claims(&audience, PUSH));
+        let missing = merge_body(MISSING, MISSING, &w.head, &clash);
+        let missing = post(&w, MERGE, &missing, &push, None).await;
+
+        let merge = merge_body(PRIVATE, PRIVATE, &w.head, &clash);
+        let link = w.token(&w.bobbin, MERGE, PRIVATE);
+        let answer = post(&w, MERGE, &merge, &push, Some(&link)).await;
+        assert_eq!(answer.status, StatusCode::CONFLICT, "{answer:?}");
+        assert_eq!(post(&w, MERGE, &merge, &push, Some(&link)).await, missing);
     }
 
     fn writes(w: &World) -> [(&'static str, Value, Value); 2] {
