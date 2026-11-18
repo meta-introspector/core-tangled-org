@@ -256,10 +256,61 @@ pub struct SearchIndex {
 }
 
 struct Inner {
-    fields: Fields,
+    engine: Engine,
     reader: IndexReader,
-    analyzer: TextAnalyzer,
     tx: mpsc::Sender<WriteOp>,
+}
+
+/// builds and runs queries against any index with the schema
+struct Engine {
+    fields: Fields,
+    analyzer: TextAnalyzer,
+}
+
+impl Engine {
+    fn of(index: &Index, fields: Fields) -> Result<Self, SearchError> {
+        let analyzer = index.tokenizer_for_field(fields.title)?;
+        Ok(Self { fields, analyzer })
+    }
+}
+
+fn schema() -> (Schema, Fields) {
+    let mut sb = Schema::builder();
+    let uri = sb.add_text_field(URI, STRING | STORED | FAST);
+    let nsid = sb.add_text_field("nsid", STRING | STORED);
+    let title_indexing = TextFieldIndexing::default()
+        .set_tokenizer("default")
+        .set_index_option(IndexRecordOption::WithFreqsAndPositions);
+    let title_opts = TextOptions::default()
+        .set_indexing_options(title_indexing)
+        .set_stored();
+    let title = sb.add_text_field("title", title_opts);
+    let body = sb.add_text_field("body", TEXT);
+    let topics = sb.add_text_field("topics", TEXT);
+    let website = sb.add_text_field("website", TEXT);
+    let author = sb.add_text_field("author", STRING | STORED);
+    let created_at = sb.add_i64_field(CREATED_AT, INDEXED | FAST | STORED);
+    let repo = sb.add_text_field("repo", STRING | STORED);
+    let kind = sb.add_text_field("kind", STRING);
+    let state = sb.add_text_field("state", STRING);
+    let label = sb.add_text_field("label", STRING);
+    let assignee = sb.add_text_field("assignee", STRING);
+    let fields = Fields {
+        uri,
+        nsid,
+        title,
+        body,
+        topics,
+        website,
+        author,
+        created_at,
+        repo,
+        kind,
+        state,
+        label,
+        assignee,
+    };
+    (sb.build(), fields)
 }
 
 #[derive(Clone, Copy)]
@@ -281,60 +332,20 @@ struct Fields {
 
 impl SearchIndex {
     pub fn new(heap_bytes: usize, clock: Arc<dyn Clock>) -> Result<Self, SearchError> {
-        let mut sb = Schema::builder();
-        let uri = sb.add_text_field(URI, STRING | STORED | FAST);
-        let nsid = sb.add_text_field("nsid", STRING | STORED);
-        let title_indexing = TextFieldIndexing::default()
-            .set_tokenizer("default")
-            .set_index_option(IndexRecordOption::WithFreqsAndPositions);
-        let title_opts = TextOptions::default()
-            .set_indexing_options(title_indexing)
-            .set_stored();
-        let title = sb.add_text_field("title", title_opts);
-        let body = sb.add_text_field("body", TEXT);
-        let topics = sb.add_text_field("topics", TEXT);
-        let website = sb.add_text_field("website", TEXT);
-        let author = sb.add_text_field("author", STRING | STORED);
-        let created_at = sb.add_i64_field(CREATED_AT, INDEXED | FAST | STORED);
-        let repo = sb.add_text_field("repo", STRING | STORED);
-        let kind = sb.add_text_field("kind", STRING);
-        let state = sb.add_text_field("state", STRING);
-        let label = sb.add_text_field("label", STRING);
-        let assignee = sb.add_text_field("assignee", STRING);
-        let schema = sb.build();
+        let (schema, fields) = schema();
         let index = Index::create_in_ram(schema);
-        let analyzer = index.tokenizer_for_field(title)?;
+        let engine = Engine::of(&index, fields)?;
         let writer: IndexWriter = index.writer(heap_bytes)?;
         let reader = index
             .reader_builder()
             .reload_policy(ReloadPolicy::Manual)
             .try_into()?;
-        let fields = Fields {
-            uri,
-            nsid,
-            title,
-            body,
-            topics,
-            website,
-            author,
-            created_at,
-            repo,
-            kind,
-            state,
-            label,
-            assignee,
-        };
         let (tx, rx) = mpsc::channel(WRITE_QUEUE_CAPACITY);
         let writer_reader = reader.clone();
         tokio::spawn(writer_loop(writer, fields, writer_reader, rx, clock));
         let slots = std::thread::available_parallelism().map_or(1, |n| n.get()) * SEARCHES_PER_CORE;
         Ok(Self {
-            inner: Arc::new(Inner {
-                fields,
-                reader,
-                analyzer,
-                tx,
-            }),
+            inner: Arc::new(Inner { engine, reader, tx }),
             slots: Arc::new(Semaphore::new(slots)),
         })
     }
@@ -379,7 +390,7 @@ impl SearchIndex {
         // the blocking task keeps running after the caller hangs up and holds the slot until it's done
         blocking(move || {
             let _slot = slot;
-            inner.search_blocking(&request)
+            inner.engine.search(&inner.reader.searcher(), &request)
         })
         .await
     }
@@ -391,7 +402,11 @@ impl SearchIndex {
         names: Vec<String>,
     ) -> Result<HashMap<String, Vec<Rkey<DefaultStr>>>, SearchError> {
         let inner = Arc::clone(&self.inner);
-        blocking(move || inner.label_keys_blocking(&repo, &names)).await
+        blocking(move || {
+            let searcher = inner.reader.searcher();
+            inner.engine.label_keys(&searcher, &repo, &names)
+        })
+        .await
     }
 }
 
@@ -471,8 +486,8 @@ impl SearchReader for SearchIndex {
 
 type Clauses = Vec<(Occur, Box<dyn Query>)>;
 
-impl Inner {
-    fn search_blocking(&self, req: &SearchRequest) -> Result<SearchPage, SearchError> {
+impl Engine {
+    fn search(&self, searcher: &Searcher, req: &SearchRequest) -> Result<SearchPage, SearchError> {
         let limit = req.limit as usize;
         let offset = req.cursor.offset() as usize;
         if offset.saturating_add(limit) > MAX_WINDOW {
@@ -487,17 +502,16 @@ impl Inner {
         if !positive && req.filters.is_empty() {
             return Ok(SearchPage::empty(req.state_counts));
         }
-        let searcher = self.reader.searcher();
         let state_counts = if req.state_counts {
-            Some(self.state_counts(&searcher, &text, &req.filters)?)
+            Some(self.state_counts(searcher, &text, &req.filters)?)
         } else {
             None
         };
         let base = self.query(&text, &req.filters, false);
         let (total, hits, next) = match req.sort {
-            Sort::Relevance => self.by_score(&searcher, &base, offset, limit)?,
-            Sort::CreatedDesc => self.by_created(&searcher, base, req, Order::Desc)?,
-            Sort::CreatedAsc => self.by_created(&searcher, base, req, Order::Asc)?,
+            Sort::Relevance => self.by_score(searcher, &base, offset, limit)?,
+            Sort::CreatedDesc => self.by_created(searcher, base, req, Order::Desc)?,
+            Sort::CreatedAsc => self.by_created(searcher, base, req, Order::Asc)?,
         };
         Ok(SearchPage {
             hits,
@@ -816,8 +830,9 @@ impl Inner {
         Box::new(RangeQuery::new(lower, upper))
     }
 
-    fn label_keys_blocking(
+    fn label_keys(
         &self,
+        searcher: &Searcher,
         repo: &Did<DefaultStr>,
         names: &[String],
     ) -> Result<HashMap<String, Vec<Rkey<DefaultStr>>>, SearchError> {
@@ -833,7 +848,6 @@ impl Inner {
             ),
             (Occur::Must, self.any_of(self.fields.repo, [repo.as_str()])),
         ]);
-        let searcher = self.reader.searcher();
         let collector = TopDocs::with_limit(MAX_LABEL_DEFINITIONS).order_by_score();
         for (_, addr) in searcher.search(&query, &collector)? {
             let doc: TantivyDocument = searcher.doc(addr)?;
@@ -942,6 +956,12 @@ enum RecvOutcome {
 fn apply_upsert(writer: &mut IndexWriter, fields: Fields, doc: SearchDoc) {
     let uri_term = Term::from_field_text(fields.uri, doc.uri.as_ref());
     writer.delete_term(uri_term);
+    if let Err(e) = writer.add_document(document(fields, &doc)) {
+        warn!(?e, "search add_document failed");
+    }
+}
+
+fn document(fields: Fields, doc: &SearchDoc) -> TantivyDocument {
     let mut td = TantivyDocument::default();
     td.add_text(fields.uri, doc.uri.as_ref());
     td.add_text(fields.nsid, doc.nsid.as_ref());
@@ -974,9 +994,7 @@ fn apply_upsert(writer: &mut IndexWriter, fields: Fields, doc: SearchDoc) {
             td.add_text(fields.assignee, assignee.as_ref());
         }
     }
-    if let Err(e) = writer.add_document(td) {
-        warn!(?e, "search add_document failed");
-    }
+    td
 }
 
 fn apply_remove(writer: &mut IndexWriter, fields: Fields, uri: &AtUri<DefaultStr>) {
