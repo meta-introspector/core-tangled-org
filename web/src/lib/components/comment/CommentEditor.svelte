@@ -136,7 +136,7 @@
 		}
 		// new comments subscribe the author to the entity; editing must not, the
 		// commenter may have unsubscribed since
-		if (rkey === undefined && bobbinUrl) {
+		if (rkey === undefined && bobbinUrl && !target?.private) {
 			const ctx = createBobbinClient({ serviceUrl: bobbinUrl });
 			ensureEntitySubscription(agent, ctx, acting.did, subjectUri).catch((err) => {
 				console.error("Failed to auto-subscribe via comment:", err);

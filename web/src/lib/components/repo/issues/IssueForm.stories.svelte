@@ -1,10 +1,42 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import { expect, userEvent, waitFor, within } from "storybook/test";
+	import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+	import { installFetch } from "#storybook/installFetch.ts";
 	import IssueForm from "#lib/components/repo/issues/IssueForm.svelte";
 
 	// no-ops; submitting is inert here (needs an authed agent context)
 	const noop = () => undefined;
+
+	const created: string[] = [];
+	const pds = (pathname: string, init: RequestInit) => {
+		if (pathname.includes("getServiceAuth"))
+			return Response.json({ token: "service-auth-jwt" });
+		if (!pathname.includes("createRecord")) return new Response(null, { status: 404 });
+		const { collection } = JSON.parse(String(init.body)) as { collection: string };
+		created.push(collection);
+		return Response.json({
+			uri: `at://did:plc:alice/${collection}/3lknew`,
+			cid: "bafyreibfko5xzzdptcimcaql4tmsaffgr6jhreyjz3tv6nlh34si6k4u7e"
+		});
+	};
+	const knot = () => {
+		created.length = 0;
+		return installFetch((url) => {
+			if (url.pathname === "/_internal/indexnow") return new Response(null, { status: 204 });
+			if (url.host !== "knot1.tangled.sh") return undefined;
+			return Response.json({
+				uri: "at://did:plc:wshs7t2adsemcrrd4snkeqli/org.tangled.track.ticket/3lkissue",
+				cid: "bafyreibfko5xzzdptcimcaql4tmsaffgr6jhreyjz3tv6nlh34si6k4u7e"
+			});
+		});
+	};
+
+	const createIssue = async (canvasElement: HTMLElement, onsaved: unknown) => {
+		const canvas = within(canvasElement);
+		await userEvent.type(canvas.getByLabelText(/^title/i), "Something broke");
+		await userEvent.click(canvas.getByRole("button", { name: "Create issue" }));
+		await waitFor(() => expect(onsaved).toHaveBeenCalled());
+	};
 
 	const { Story } = defineMeta({
 		title: "Repo/Issues/IssueForm",
@@ -34,6 +66,29 @@
 		mode: "edit",
 		title: "Add a full trending repositories view",
 		body: "I'd like a `/trending` view that shows more than the five repositories in the sidebar."
+	}}
+/>
+
+<Story
+	name="Created, subscribing the author"
+	args={{ onsaved: fn() }}
+	parameters={{ auth: { respond: pds } }}
+	beforeEach={knot}
+	play={async ({ canvasElement, args }) => {
+		await createIssue(canvasElement, args.onsaved!);
+		await waitFor(() => expect(created).toContain("org.tangled.feed.subscription"));
+	}}
+/>
+
+<Story
+	name="Created in a private repo, subscribing nobody"
+	args={{ onsaved: fn(), repo: { knot: "knot1.tangled.sh", private: true } }}
+	parameters={{ auth: { respond: pds } }}
+	beforeEach={knot}
+	play={async ({ canvasElement, args }) => {
+		await createIssue(canvasElement, args.onsaved!);
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		await expect(created).toEqual([]);
 	}}
 />
 

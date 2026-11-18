@@ -126,9 +126,10 @@
 		}
 		// auto-subscribe the creator to notifications on this issue (create only)
 		if (mode === "create") {
-			createEntitySubscription(agent, saved.uri).catch((err) => {
-				console.error("Failed to auto-subscribe to issue:", err);
-			});
+			if (!repo.private)
+				createEntitySubscription(agent, saved.uri).catch((err) => {
+					console.error("Failed to auto-subscribe to issue:", err);
+				});
 
 			if (typeof window !== "undefined") {
 				const issuePath = window.location.pathname.replace(

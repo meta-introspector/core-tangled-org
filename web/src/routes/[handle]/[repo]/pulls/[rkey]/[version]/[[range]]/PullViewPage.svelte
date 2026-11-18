@@ -751,7 +751,7 @@
 		const subscribeCtx = data.publicConfig?.bobbinUrl
 			? createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl })
 			: null;
-		if (subscribeCtx) {
+		if (subscribeCtx && !data.repo.private) {
 			ensureEntitySubscription(agent, subscribeCtx, user.did, data.uri).catch((err) => {
 				console.error("Failed to auto-subscribe via PR comment:", err);
 			});

@@ -287,9 +287,10 @@
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
 		}
 		// auto-subscribe the creator to notifications on this PR
-		createEntitySubscription(agent, saved.uri).catch((err) => {
-			console.error("Failed to auto-subscribe to pull:", err);
-		});
+		if (!repo.private)
+			createEntitySubscription(agent, saved.uri).catch((err) => {
+				console.error("Failed to auto-subscribe to pull:", err);
+			});
 
 		if (typeof window !== "undefined") {
 			const pullPath = window.location.pathname.replace(
