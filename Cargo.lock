@@ -9486,6 +9486,7 @@ dependencies = [
  "jacquard-axum",
  "jacquard-common",
  "jacquard-identity",
+ "serde_json",
  "tokio",
 ]
 

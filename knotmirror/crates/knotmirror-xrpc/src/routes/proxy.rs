@@ -17,7 +17,7 @@ use jacquard_common::types::did::Did;
 use jacquard_identity::resolver::IdentityResolver as _;
 use knotmirror_types::{KnotPolicy, OpsEndpoint, PrivateNotice, ProxiedService, ServiceSigner};
 use serde_json::{Value, json};
-use tangled_axum::atproto::{ClaimsPolicy, ExtractAnyServiceAuth};
+use tangled_axum::atproto::{ClaimsPolicy, ExtractAnyServiceAuth, Method};
 use tracing::warn;
 
 use crate::did_ext::DidDocumentExt as _;
@@ -121,15 +121,10 @@ impl Proxy {
         method: &str,
     ) -> Result<(), XrpcError> {
         ClaimsPolicy::from(&self.auth)
-            .check(claims, self.clock.now_unix_micros())
+            .check(claims, Method::Is(method), self.clock.now_unix_micros())
             .await
-            .map_err(|error| XrpcError::Unauthorized(error.to_string()))?;
-        match claims.lxm.as_ref().map(|lxm| lxm.as_str()) {
-            Some(lxm) if lxm == method => Ok(()),
-            _ => Err(XrpcError::Unauthorized(format!(
-                "the token isn't for {method}"
-            ))),
-        }
+            .map(|_| ())
+            .map_err(|error| XrpcError::Unauthorized(error.to_string()))
     }
 
     async fn knot_of(&self, did: &Did) -> Result<KnotHost, XrpcError> {

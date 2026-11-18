@@ -21,7 +21,9 @@ use std::{
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use tangled_axum::atproto::{AtprotoService, ClaimsPolicy, ExtractAnyServiceAuth, Verified};
+use tangled_axum::atproto::{
+    AtprotoService, ClaimsPolicy, ExtractAnyServiceAuth, Method, Verified,
+};
 
 const OWNER: &str = "atproto repo:* blob:*/* rpc:* identity:* account:*?action=manage transition:generic transition:chat.bsky transition:email";
 type Directory = JacquardResolver<ReqwestHttp>;
@@ -105,13 +107,13 @@ impl AtprotoService for App {
         &self,
         claims: &ServiceAuthClaims,
     ) -> Result<Verified, ServiceAuthError> {
-        if claims.lxm.as_ref().map(|v| v.as_str()) != Some("farm.tranquil.delegation.createAccount")
-        {
-            return Err(ServiceAuthError::MethodBindingRequired);
-        }
         ClaimsPolicy::from(&self.auth)
             .require_lxm(true)
-            .check(claims, UnixMicros::new(now() * 1_000_000))
+            .check(
+                claims,
+                Method::Is("farm.tranquil.delegation.createAccount"),
+                UnixMicros::new(now() * 1_000_000),
+            )
             .await
     }
 }

@@ -18,7 +18,7 @@ use jacquard_common::types::did::Did;
 use knotmirror_git::layout::{Layout, PrivateLayout};
 use knotmirror_git::scratch::TempRepository;
 use serde_json::Value;
-use tangled_axum::atproto::{AtprotoService as _, ClaimsPolicy, resolve_signing_key};
+use tangled_axum::atproto::{AtprotoService as _, ClaimsPolicy, Method, resolve_signing_key};
 
 use crate::AppState;
 use crate::error::XrpcError;
@@ -305,11 +305,7 @@ async fn accepts(
     else {
         return false;
     };
-    let for_method = claims
-        .lxm
-        .as_ref()
-        .is_some_and(|lxm| lxm.as_str() == method);
-    if !for_method || !names(token, needs_ref, repo, rev) {
+    if !names(token, needs_ref, repo, rev) {
         return false;
     }
     let Ok(key) = resolve_signing_key(state.resolver(), &claims.iss).await else {
@@ -322,7 +318,7 @@ async fn accepts(
     match WRITES.contains(&method) {
         true => proxy.admit(claims, method).await.is_ok(),
         false => ClaimsPolicy::from(&state.service_auth)
-            .check(claims, state.clock.now_unix_micros())
+            .check(claims, Method::Is(method), state.clock.now_unix_micros())
             .await
             .is_ok(),
     }

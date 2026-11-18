@@ -8,10 +8,10 @@ use jacquard_axum::service_auth::{
     ReplayKey, ReplayStore, ServiceAuth, ServiceAuthConfig, ServiceAuthError,
 };
 use jacquard_common::IntoStatic as _;
-use jacquard_common::SmolStr;
 use jacquard_common::service_auth;
 use jacquard_common::types::crypto::KeyCodec;
-use jacquard_common::types::string::{Did, DidService};
+use jacquard_common::types::string::{Did, DidService, Nsid};
+use jacquard_common::{CowStr, SmolStr};
 use jacquard_identity::resolver::IdentityResolver;
 
 pub trait AtprotoService: Send + Sync {
@@ -28,6 +28,12 @@ pub trait AtprotoService: Send + Sync {
 /// Proof that claims passed a [`ClaimsPolicy`].
 #[derive(Debug)]
 pub struct Verified(());
+
+#[derive(Clone, Copy, Debug)]
+pub enum Method<'a> {
+    Is(&'a str),
+    Any,
+}
 
 pub struct ClaimsPolicy<'a> {
     audience: Option<Did<&'a str>>,
@@ -50,6 +56,7 @@ impl<'a> ClaimsPolicy<'a> {
     pub async fn check(
         &self,
         claims: &service_auth::ServiceAuthClaims,
+        method: Method<'_>,
         now: UnixMicros,
     ) -> Result<Verified, ServiceAuthError> {
         if let Some(expected) = self.audience.as_ref() {
@@ -87,6 +94,12 @@ impl<'a> ClaimsPolicy<'a> {
 
         if self.require_lxm && claims.lxm.is_none() {
             return Err(ServiceAuthError::MethodBindingRequired);
+        }
+
+        if let Method::Is(expected) = method {
+            let expected = Nsid::new(CowStr::Borrowed(expected))
+                .map_err(|_| ServiceAuthError::MethodBindingRequired)?;
+            claims.require_method(&expected)?;
         }
 
         if let Some(store) = self.replay {
@@ -176,4 +189,48 @@ fn bearer_token_from_parts(parts: &Parts) -> Result<Option<&str>, ServiceAuthErr
         .strip_prefix("Bearer ")
         .ok_or(ServiceAuthError::InvalidAuthHeader)?;
     Ok(Some(token))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn claims(lxm: &str) -> service_auth::ServiceAuthClaims {
+        serde_json::from_value(serde_json::json!({
+            "iss": "did:web:caller.example",
+            "aud": "did:web:service.example",
+            "exp": i64::MAX / 1_000_000,
+            "iat": 0,
+            "lxm": lxm,
+        }))
+        .unwrap()
+    }
+
+    fn policy() -> ClaimsPolicy<'static> {
+        ClaimsPolicy {
+            audience: Some(Did::new("did:web:service.example").unwrap()),
+            allowed_services: &[],
+            require_lxm: true,
+            replay: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_token_is_only_good_for_the_method_it_names() {
+        let now = UnixMicros::new(1_000_000);
+        let read = claims("com.example.read");
+        assert!(
+            policy()
+                .check(&read, Method::Is("com.example.read"), now)
+                .await
+                .is_ok()
+        );
+        assert!(
+            policy()
+                .check(&read, Method::Is("com.example.write"), now)
+                .await
+                .is_err()
+        );
+        assert!(policy().check(&read, Method::Any, now).await.is_ok());
+    }
 }
