@@ -418,8 +418,8 @@ fn viewers(keys: &Arc<Keys>) -> Vec<Caller> {
             "the owner's viewer token without its scope",
             |k, request, _| request.header(VIEWER_HEADER, &bent(k, &[("scope", Value::Null)])),
         ),
-        ("the owner's viewer token on a write", |k, request, _| {
-            if request.method == Method::Post {
+        ("the owner's viewer token on a write", |k, request, lxm| {
+            if request.method == Method::Post && lxm != ENRICH {
                 request.header(VIEWER_HEADER, &viewer(&k.bobbin, OWNER, now()))
             }
         }),
@@ -443,8 +443,8 @@ fn viewers(keys: &Arc<Keys>) -> Vec<Caller> {
                 Some("https://elsewhere.example"),
             )
         }),
-        ("the owner's cookie on a write", |k, request, _| {
-            if request.method == Method::Post {
+        ("the owner's cookie on a write", |k, request, lxm| {
+            if request.method == Method::Post && lxm != ENRICH {
                 cookie(request, &viewer(&k.bobbin, OWNER, now()), Some(WEB))
             }
         }),
@@ -784,11 +784,13 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
             "org.tangled.temp.search.searchCode",
             "code search is a separate service this world doesn't run",
         )
-        .skip(
-            "org.tangled.query.enrichResponse",
-            "it runs the routes checked here through the router itself, enrich.rs checks its \
-             private payloads",
-        )
+        .wrapper(ENRICH, |inner| Request {
+            nsid: ENRICH.to_owned(),
+            method: Method::Post,
+            query: Vec::new(),
+            body: Some(enriched(&inner.nsid, inner.query.iter().cloned())),
+            headers: Vec::new(),
+        })
         .skip(
             "org.tangled.foster.unmarkLiarAccount",
             "names no repo, hydrant checks the caller",
