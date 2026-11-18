@@ -1,12 +1,13 @@
 import { browser } from "$app/env";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { toResponseError } from "#lib/api/_request.ts";
-import { createBobbinClient, ok, withCredentials } from "#lib/api/client.ts";
+import { createBobbinClient, ok, sendViewerCookie, withCredentials } from "#lib/api/client.ts";
 import { mainSchema as createSessionSchema } from "#lib/api/lexicons/types/org/tangled/temp/viewer/createSession.ts";
 import { mainSchema as createTokenSchema } from "#lib/api/lexicons/types/org/tangled/temp/viewer/createToken.ts";
 import { mainSchema as deleteSessionSchema } from "#lib/api/lexicons/types/org/tangled/temp/viewer/deleteSession.ts";
 import { nsidOf } from "#lib/api/syntax.ts";
 import { mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
+import { readActiveDid } from "#lib/auth/accounts.ts";
 import type { ViewerClaims } from "#lib/server/viewer.ts";
 
 // bobbin's cookie is http-only on bobbin's host and this is the only sign that it was set
@@ -35,7 +36,7 @@ const mint = (agent: OAuthUserAgent, bobbinUrl: string, schema: { nsid: string }
 		signal: patience()
 	});
 
-// a cookie names one host. bobbin keeps its own for the browser's calls and the web keeps
+// a cookie is for one host. bobbin keeps its own for the browser's calls and the web keeps
 // one for the pages its server renders, and either can be refused without the other
 export const startWebViewer = async (
 	agent: OAuthUserAgent,
@@ -62,6 +63,18 @@ export const loadBobbinViewer = (): ViewerClaims | null => {
 	}
 };
 
+// full page loads run browser load() before +layout.svelte builds auth
+export const restoreViewerCookie = (): void => {
+	const stored = loadBobbinViewer() as (ViewerClaims & { bobbinUrl?: unknown }) | null;
+	if (
+		stored &&
+		typeof stored.bobbinUrl === "string" &&
+		stored.did === readActiveDid() &&
+		Date.now() < stored.expiresAt
+	)
+		sendViewerCookie(stored.bobbinUrl);
+};
+
 export const startBobbinViewer = async (
 	agent: OAuthUserAgent,
 	bobbinUrl: string
@@ -75,7 +88,7 @@ export const startBobbinViewer = async (
 		})
 	);
 	const viewer = { did: agent.sub, issuedAt, expiresAt: Date.parse(expiresAt) };
-	localStorage.setItem(BOBBIN_VIEWER_KEY, JSON.stringify(viewer));
+	localStorage.setItem(BOBBIN_VIEWER_KEY, JSON.stringify({ ...viewer, bobbinUrl }));
 	settle("bobbin");
 	return viewer;
 };

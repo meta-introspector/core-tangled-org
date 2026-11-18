@@ -8,8 +8,9 @@ import {
 import { ClientResponseError } from "@atcute/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { jsonGet } from "#lib/api/_request.ts";
-import { createBobbinClient } from "#lib/api/client.ts";
+import { createBobbinClient, sendViewerCookie } from "#lib/api/client.ts";
 import { createAuth, type Auth } from "#lib/auth.svelte.ts";
+import { restoreViewerCookie } from "#lib/auth/viewer.ts";
 import type { ViewerClaims } from "#lib/server/viewer.ts";
 import type { Fetch } from "#lib/fetch.ts";
 import { DELETE, POST } from "#routes/_internal/viewer/+server.ts";
@@ -268,6 +269,27 @@ describe("the viewer cookies", () => {
 		await page(viewerFor(alice)).refresh();
 		await Promise.resolve();
 		expect([network.web, network.sessions]).toEqual([[alice], [alice]]);
+	});
+
+	it("go to bobbin from the first load, before the layout builds auth", async () => {
+		await signIn();
+		sendViewerCookie(null);
+		restoreViewerCookie();
+		expect(await credentialsOnARead()).toBe("include");
+	});
+
+	it("stay off before auth when this browser holds none", async () => {
+		sendViewerCookie(null);
+		restoreViewerCookie();
+		expect(await credentialsOnARead()).toBeUndefined();
+	});
+
+	it("stay off before auth when the one held names another account than the active one", async () => {
+		await signIn();
+		sendViewerCookie(null);
+		storage.set("tangled.currentDid", bob);
+		restoreViewerCookie();
+		expect(await credentialsOnARead()).toBeUndefined();
 	});
 
 	it("refresh the page once when a restore mints them after it rendered without", async () => {
