@@ -50,16 +50,8 @@ func (x *Xrpc) authorizeRepoPrincipal(r *http.Request, repoDid syntax.DID, check
 	}
 
 	repo, err := x.lookupRepo(r.Context(), repoDid)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		x.Logger.WarnContext(r.Context(), "This repo isn't enrolled on this spindle: request rejected.", "authPath", path, "actor", actor, "repo", repoDid)
-		return xrpcerr.RepoNotFoundError, false
-	case errors.Is(err, errLookupBusy):
-		x.Logger.WarnContext(r.Context(), "Too many unknown repos are being looked up: request rejected.", "authPath", path, "actor", actor, "repo", repoDid)
-		return xrpcerr.XrpcError{Tag: "Busy", Message: err.Error()}, false
-	case err != nil:
-		x.Logger.ErrorContext(r.Context(), "Enrollment lookup failed; rejecting this request.", "authPath", path, "actor", actor, "repo", repoDid, "err", err)
-		return xrpcerr.GenericError(err), false
+	if err != nil {
+		return x.lookupRefusal(r, path, actor, repoDid, err), false
 	}
 
 	if actor == repoDid {
@@ -77,10 +69,31 @@ func (x *Xrpc) authorizeRepoPrincipal(r *http.Request, repoDid syntax.DID, check
 		return xrpcerr.GenericError(err), false
 	} else if !allowed {
 		x.Logger.WarnContext(r.Context(), "User token rejected: this actor has no access.", "authPath", path, "actor", actor, "repo", repoDid)
+		private, err := x.Db.IsRepoPrivate(repoDid)
+		if err != nil {
+			return xrpcerr.GenericError(err), false
+		}
+		if private {
+			return x.lookupRefusal(r, path, actor, repoDid, x.asIfMissing(r.Context(), repoDid)), false
+		}
 		return xrpcerr.AccessControlError(actor.String()), false
 	}
 	x.Logger.InfoContext(r.Context(), "Repo request authorized.", "authPath", path, "actor", actor, "repo", repoDid)
 	return xrpcerr.XrpcError{}, true
+}
+
+func (x *Xrpc) lookupRefusal(r *http.Request, path principalPath, actor, repoDid syntax.DID, err error) xrpcerr.XrpcError {
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		x.Logger.WarnContext(r.Context(), "This repo isn't enrolled on this spindle: request rejected.", "authPath", path, "actor", actor, "repo", repoDid)
+		return xrpcerr.RepoNotFoundError
+	case errors.Is(err, errLookupBusy):
+		x.Logger.WarnContext(r.Context(), "Too many unknown repos are being looked up: request rejected.", "authPath", path, "actor", actor, "repo", repoDid)
+		return xrpcerr.XrpcError{Tag: "Busy", Message: err.Error()}
+	default:
+		x.Logger.ErrorContext(r.Context(), "Enrollment lookup failed; rejecting this request.", "authPath", path, "actor", actor, "repo", repoDid, "err", err)
+		return xrpcerr.GenericError(err)
+	}
 }
 
 func repoRequestStatus(xerr xrpcerr.XrpcError) int {
