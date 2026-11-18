@@ -211,6 +211,12 @@ struct InlineEncoding<'a> {
 }
 
 #[derive(Serialize)]
+#[serde(tag = "$type", rename = "org.tangled.label.defs#labelToken")]
+struct LabelTokenEncoding<'a> {
+    key: &'a knot_types::LabelKey,
+}
+
+#[derive(Serialize)]
 struct TicketEncoding<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     body: Option<MarkdownEncoding<'a>>,
@@ -219,7 +225,7 @@ struct TicketEncoding<'a> {
     title: InlineEncoding<'a>,
     state: &'a TicketState,
     #[serde(skip_serializing_if = "Option::is_none", rename = "tangledLabels")]
-    tangled_labels: &'a Option<Vec<crate::label::LabelToken>>,
+    tangled_labels: Option<Vec<LabelTokenEncoding<'a>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     assignees: &'a Option<Vec<AccountDid>>,
     #[serde(skip_serializing_if = "Option::is_none", rename = "targetBranch")]
@@ -243,7 +249,12 @@ impl Serialize for TicketRecord {
                 text: &self.title,
             },
             state: &self.state,
-            tangled_labels: &self.tangled_labels,
+            tangled_labels: self.tangled_labels.as_ref().map(|tokens| {
+                tokens
+                    .iter()
+                    .map(|token| LabelTokenEncoding { key: token.key() })
+                    .collect()
+            }),
             assignees: &self.assignees,
             target_branch: &self.target_branch,
             created_at: &self.created_at,
@@ -307,6 +318,29 @@ mod tests {
         let bytes = record.body().unwrap();
         let value: serde_json::Value = serde_ipld_dagcbor::from_slice(bytes.as_bytes()).unwrap();
         assert_eq!(value.get("body"), None);
+    }
+
+    #[test]
+    fn label_tokens_name_their_union_type() {
+        let record = TicketRecord::new(
+            prose(None),
+            TicketState::Open,
+            Some(vec![crate::label::LabelToken::new(
+                knot_types::LabelKey::new("wontfix").unwrap(),
+            )]),
+            None,
+            None,
+            None,
+            UnixSeconds::new(1_755_090_096),
+            editor(),
+        )
+        .unwrap();
+        let bytes = record.body().unwrap();
+        let value: serde_json::Value = serde_ipld_dagcbor::from_slice(bytes.as_bytes()).unwrap();
+        assert_eq!(
+            value["tangledLabels"][0],
+            serde_json::json!({ "$type": "org.tangled.label.defs#labelToken", "key": "wontfix" })
+        );
     }
 
     #[test]

@@ -2,7 +2,7 @@ use knot_git::CommitRange;
 use knot_types::{
     AccountDid, BranchName, Oid, RecordBody, RecordBodyError, RecordRkey, RepoDid, UnixSeconds,
 };
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Serialize, Serializer};
 
 use crate::{CreatedAt, RecordError, encoded};
 
@@ -14,8 +14,7 @@ collection!(
     "Patch collection is valid nsid"
 );
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PatchSource {
     pub repo: RepoDid,
     pub branch: BranchName,
@@ -53,8 +52,16 @@ impl PatchRecord {
 }
 
 #[derive(Serialize)]
+#[serde(tag = "$type", rename = "org.tangled.git.oid")]
 struct OidEncoding<'a> {
     oid: &'a Oid,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "$type", rename = "org.tangled.review.patch#source")]
+struct PatchSourceEncoding<'a> {
+    repo: &'a RepoDid,
+    branch: &'a BranchName,
 }
 
 #[derive(Serialize)]
@@ -65,7 +72,7 @@ struct PatchEncoding<'a> {
     base: OidEncoding<'a>,
     head: OidEncoding<'a>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    source: Option<&'a PatchSource>,
+    source: Option<PatchSourceEncoding<'a>>,
     #[serde(rename = "createdAt")]
     created_at: &'a CreatedAt,
     #[serde(rename = "x-tngl-editor")]
@@ -83,7 +90,10 @@ impl Serialize for PatchRecord {
             head: OidEncoding {
                 oid: &self.range.head,
             },
-            source: self.source.as_ref(),
+            source: self.source.as_ref().map(|source| PatchSourceEncoding {
+                repo: &source.repo,
+                branch: &source.branch,
+            }),
             created_at: &self.created_at,
             editor: &self.editor,
         }
@@ -96,7 +106,7 @@ mod tests {
     use super::*;
     use crate::frozen;
 
-    const PATCH: &str = "a66462617365a1636f69647828616161616161616161616161616161616161616161616161616161616161616161616161616161616468656164a1636f696478286262626262626262626262626262626262626262626262626262626262626262626262626262626265247479706578186f72672e74616e676c65642e7265766965772e7061746368667469636b65746d336c75627270747835376432326963726561746564417474313937302d30312d30315430303a30303a30315a6d782d746e676c2d656469746f7278206469643a706c633a3366776563646e76746373636a6e72783270346e37616c7a";
+    const PATCH: &str = "a66462617365a2636f6964782861616161616161616161616161616161616161616161616161616161616161616161616161616161652474797065736f72672e74616e676c65642e6769742e6f69646468656164a2636f6964782862626262626262626262626262626262626262626262626262626262626262626262626262626262652474797065736f72672e74616e676c65642e6769742e6f696465247479706578186f72672e74616e676c65642e7265766965772e7061746368667469636b65746d336c75627270747835376432326963726561746564417474313937302d30312d30315430303a30303a30315a6d782d746e676c2d656469746f7278206469643a706c633a3366776563646e76746373636a6e72783270346e37616c7a";
 
     fn editor() -> AccountDid {
         AccountDid::new("did:plc:3fwecdnvtcscjnrx2p4n7alz").unwrap()

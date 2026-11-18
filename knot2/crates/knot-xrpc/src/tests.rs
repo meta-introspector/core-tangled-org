@@ -2474,7 +2474,7 @@ async fn an_edit_echoing_the_live_state_still_writes() {
     let served = ok(record_at(&world, &repo, &uri, None).await);
     assert_eq!(
         served["value"]["tangledLabels"],
-        json!([{ "key": "wontfix" }]),
+        json!([{ "$type": "org.tangled.label.defs#labelToken", "key": "wontfix" }]),
         "a record echoing the live state can still change the rest"
     );
 
@@ -7014,7 +7014,7 @@ async fn comment_embeds_a_commit_in_its_repo() {
         json!({
             "$type": "org.tangled.embed.commit",
             "repo": repo.as_str(),
-            "commit": { "oid": "a".repeat(40) },
+            "commit": { "$type": "org.tangled.git.oid", "oid": "a".repeat(40) },
         })
     );
 }

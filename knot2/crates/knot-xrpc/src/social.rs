@@ -552,6 +552,8 @@ impl GrantDraft {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct OidDraft {
+    #[serde(rename = "$type", default)]
+    _kind: Option<serde::de::IgnoredAny>,
     oid: Oid,
 }
 
@@ -2653,6 +2655,8 @@ async fn label_def_put<H: HttpTransport, C: Clock>(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ManifestDeclaration {
+    #[serde(rename = "$type", default)]
+    _kind: Option<serde::de::IgnoredAny>,
     owner: OwnerDid,
     name: RepoName,
 }
