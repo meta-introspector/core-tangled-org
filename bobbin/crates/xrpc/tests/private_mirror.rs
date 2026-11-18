@@ -830,6 +830,26 @@ async fn a_member_sees_that_a_private_repo_is_private() {
 }
 
 #[tokio::test]
+async fn a_member_sees_a_private_repo_syncing_until_it_caught_up() {
+    let w = world().await;
+    let route = "org.tangled.track.getTicketView";
+    let query = format!("uri=at://{PRIVATE}/org.tangled.track.ticket/i1");
+    let mut syncing = Vec::new();
+    for caught_up in [false, true] {
+        if caught_up {
+            let tip = jacquard_common::types::tid::Tid::new("3kzzzzzzzzzz2").unwrap();
+            w.private
+                .set_watermark(&Did::new_owned(PRIVATE).unwrap(), tip);
+        }
+        let response = w.get(route, &query, Some(&w.owner)).await;
+        let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        syncing.push(body["repo"].get("syncing").cloned());
+    }
+    assert_eq!(syncing, [Some(json!(true)), None]);
+}
+
+#[tokio::test]
 async fn the_owner_reads_their_private_repo_through_enrich_like_directly() {
     for by_cookie in [false, true] {
         // twin worlds because a read drops an edge whose record it can't fetch

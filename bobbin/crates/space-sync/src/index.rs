@@ -125,6 +125,10 @@ impl<'a> Member<'a> {
     fn derived(&self) -> &'a Derived {
         &self.0.derived
     }
+
+    fn syncing(&self) -> bool {
+        self.0.watermark.is_none()
+    }
 }
 
 #[derive(Default)]
@@ -152,6 +156,14 @@ impl PrivateIndex {
             .read()
             .get(repo)
             .is_some_and(|space| space.member(viewer).is_some())
+    }
+
+    pub fn syncing(&self, repo: &Did<DefaultStr>, viewer: Option<&Did<DefaultStr>>) -> bool {
+        self.spaces
+            .read()
+            .get(repo)
+            .and_then(|space| space.member(viewer))
+            .is_some_and(|member| member.syncing())
     }
 
     pub fn resolve(
@@ -420,6 +432,10 @@ pub struct PrivateReader(Arc<PrivateIndex>);
 impl PrivateReader {
     pub fn permits(&self, repo: &Did<DefaultStr>, viewer: Option<&Did<DefaultStr>>) -> bool {
         self.0.permits(repo, viewer)
+    }
+
+    pub fn syncing(&self, repo: &Did<DefaultStr>, viewer: Option<&Did<DefaultStr>>) -> bool {
+        self.0.syncing(repo, viewer)
     }
 
     pub fn refuses(&self, repo: &Did<DefaultStr>, viewer: Option<&Did<DefaultStr>>) -> bool {

@@ -80,6 +80,10 @@ impl Private {
         self.0.permits(repo, viewer.map(Verified::did))
     }
 
+    pub(crate) fn syncing(&self, repo: &Did<DefaultStr>, viewer: Option<&Verified>) -> bool {
+        self.0.syncing(repo, viewer.map(Verified::did))
+    }
+
     pub(crate) fn refuses(&self, repo: &Did<DefaultStr>, viewer: Option<&Verified>) -> bool {
         self.0.refuses(repo, viewer.map(Verified::did))
     }

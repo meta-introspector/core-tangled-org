@@ -36,6 +36,10 @@ const _repoViewBasicSchema = /*#__PURE__*/ v.object({
   private: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.boolean()),
   slug: /*#__PURE__*/ v.string(),
   starCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+  /**
+   * True while a private repo is still syncing and may be incomplete. Only the owner and collaborators see it.
+   */
+  syncing: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.boolean()),
   get viewer() {
     return /*#__PURE__*/ v.optional(viewerStateSchema);
   },

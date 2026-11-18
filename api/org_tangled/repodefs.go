@@ -25,11 +25,13 @@ type RepoDefs_RepoViewBasic struct {
 	Owner          *ActorDefs_ProfileViewBasic `json:"owner" cborgen:"owner"`
 	// primaryLanguage: Largest language on the default branch, by bytes.
 	PrimaryLanguage *string `json:"primaryLanguage,omitempty" cborgen:"primaryLanguage,omitempty"`
-	// private: Set when the repo lives in a private space, which only its members can see.
-	Private   *bool                 `json:"private,omitempty" cborgen:"private,omitempty"`
-	Slug      string                `json:"slug" cborgen:"slug"`
-	StarCount *int64                `json:"starCount,omitempty" cborgen:"starCount,omitempty"`
-	Viewer    *RepoDefs_ViewerState `json:"viewer,omitempty" cborgen:"viewer,omitempty"`
+	// private: True for a private repo. Only the owner and collaborators can see the repo.
+	Private   *bool  `json:"private,omitempty" cborgen:"private,omitempty"`
+	Slug      string `json:"slug" cborgen:"slug"`
+	StarCount *int64 `json:"starCount,omitempty" cborgen:"starCount,omitempty"`
+	// syncing: True while a private repo is still syncing and may be incomplete. Only the owner and collaborators see it.
+	Syncing *bool                 `json:"syncing,omitempty" cborgen:"syncing,omitempty"`
+	Viewer  *RepoDefs_ViewerState `json:"viewer,omitempty" cborgen:"viewer,omitempty"`
 }
 
 // RepoDefs_SourceExternal is a "sourceExternal" in the org.tangled.repo.defs schema.
