@@ -50,6 +50,25 @@
 	}}
 />
 <Story
+	name="Selection toolbar blocks"
+	args={{ toolbar: "selection", rows: 3 }}
+	play={async ({ canvas, canvasElement }) => {
+		const textarea = textareaOf(canvas);
+		const bar = () =>
+			canvasElement.ownerDocument.querySelector<HTMLElement>('[role="toolbar"][popover]')!;
+		await userEvent.type(textarea, "one{Enter}two");
+		textarea.setSelectionRange(0, 7);
+		textarea.dispatchEvent(new Event("select"));
+		await waitFor(() => expect(bar()).toBeVisible());
+		await userEvent.click(within(bar()).getByRole("button", { name: "Bulleted list" }));
+		await expect(textarea).toHaveValue("- one\n- two");
+		await userEvent.click(within(bar()).getByRole("button", { name: "Quote" }));
+		await expect(textarea).toHaveValue("> - one\n> - two");
+		await userEvent.click(within(bar()).getByRole("button", { name: "Quote" }));
+		await expect(textarea).toHaveValue("- one\n- two");
+	}}
+/>
+<Story
 	name="Slash commands"
 	args={{ toolbar: "selection", rows: 3 }}
 	play={async ({ canvas }) => {

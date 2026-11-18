@@ -99,6 +99,8 @@ export const QUOTE: Tool = {
 	aliases: ["blockquote"]
 };
 
+export const SELECTION_BLOCK_TOOLS: Tool[] = [...LIST_TOOLS, QUOTE];
+
 export const SLASH_COMMANDS: Tool[] = [
 	{ label: "Heading 1", icon: Heading1, format: (s) => heading(s, 1), aliases: ["h1", "title"] },
 	{ label: "Heading 2", icon: Heading2, format: (s) => heading(s, 2), aliases: ["h2"] },
