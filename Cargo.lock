@@ -3405,7 +3405,7 @@ name = "gix-imara-diff"
 version = "0.2.2"
 dependencies = [
  "bstr",
- "hashbrown 0.17.1",
+ "hashbrown 0.16.1",
 ]
 
 [[package]]
@@ -4731,7 +4731,7 @@ checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 [[package]]
 name = "jacquard"
 version = "0.12.1"
-source = "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#bb32de36f1cc2727954fba6377e0433c391d34f3"
+source = "git+https://tangled.org/boltless.me/jacquard?rev=e9727173926bf4e78aa5863aaec65e61b78b9111#e9727173926bf4e78aa5863aaec65e61b78b9111"
 dependencies = [
  "bytes",
  "getrandom 0.2.17",
@@ -4759,7 +4759,7 @@ dependencies = [
 [[package]]
 name = "jacquard-api"
 version = "0.12.1"
-source = "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#bb32de36f1cc2727954fba6377e0433c391d34f3"
+source = "git+https://tangled.org/boltless.me/jacquard?rev=e9727173926bf4e78aa5863aaec65e61b78b9111#e9727173926bf4e78aa5863aaec65e61b78b9111"
 dependencies = [
  "jacquard-common",
  "jacquard-derive",
@@ -4772,7 +4772,7 @@ dependencies = [
 [[package]]
 name = "jacquard-axum"
 version = "0.12.1"
-source = "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#bb32de36f1cc2727954fba6377e0433c391d34f3"
+source = "git+https://tangled.org/boltless.me/jacquard?rev=e9727173926bf4e78aa5863aaec65e61b78b9111#e9727173926bf4e78aa5863aaec65e61b78b9111"
 dependencies = [
  "axum",
  "axum-extra",
@@ -4798,7 +4798,7 @@ dependencies = [
 [[package]]
 name = "jacquard-common"
 version = "0.12.1"
-source = "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#bb32de36f1cc2727954fba6377e0433c391d34f3"
+source = "git+https://tangled.org/boltless.me/jacquard?rev=e9727173926bf4e78aa5863aaec65e61b78b9111#e9727173926bf4e78aa5863aaec65e61b78b9111"
 dependencies = [
  "base64 0.22.1",
  "bon",
@@ -4850,7 +4850,7 @@ dependencies = [
 [[package]]
 name = "jacquard-derive"
 version = "0.12.1"
-source = "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#bb32de36f1cc2727954fba6377e0433c391d34f3"
+source = "git+https://tangled.org/boltless.me/jacquard?rev=e9727173926bf4e78aa5863aaec65e61b78b9111#e9727173926bf4e78aa5863aaec65e61b78b9111"
 dependencies = [
  "heck",
  "jacquard-lexicon",
@@ -4862,7 +4862,7 @@ dependencies = [
 [[package]]
 name = "jacquard-identity"
 version = "0.12.1"
-source = "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#bb32de36f1cc2727954fba6377e0433c391d34f3"
+source = "git+https://tangled.org/boltless.me/jacquard?rev=e9727173926bf4e78aa5863aaec65e61b78b9111#e9727173926bf4e78aa5863aaec65e61b78b9111"
 dependencies = [
  "bon",
  "bytes",
@@ -4884,7 +4884,7 @@ dependencies = [
 [[package]]
 name = "jacquard-lexicon"
 version = "0.12.1"
-source = "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#bb32de36f1cc2727954fba6377e0433c391d34f3"
+source = "git+https://tangled.org/boltless.me/jacquard?rev=e9727173926bf4e78aa5863aaec65e61b78b9111#e9727173926bf4e78aa5863aaec65e61b78b9111"
 dependencies = [
  "cid",
  "dashmap",
@@ -4911,7 +4911,7 @@ dependencies = [
 [[package]]
 name = "jacquard-oauth"
 version = "0.12.1"
-source = "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#bb32de36f1cc2727954fba6377e0433c391d34f3"
+source = "git+https://tangled.org/boltless.me/jacquard?rev=e9727173926bf4e78aa5863aaec65e61b78b9111#e9727173926bf4e78aa5863aaec65e61b78b9111"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -6478,7 +6478,7 @@ dependencies = [
 [[package]]
 name = "mini-moka-wasm"
 version = "0.10.99"
-source = "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#bb32de36f1cc2727954fba6377e0433c391d34f3"
+source = "git+https://tangled.org/boltless.me/jacquard?rev=e9727173926bf4e78aa5863aaec65e61b78b9111#e9727173926bf4e78aa5863aaec65e61b78b9111"
 dependencies = [
  "crossbeam-channel",
  "crossbeam-utils",

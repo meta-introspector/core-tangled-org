@@ -238,14 +238,14 @@ gix-commitgraph = { path = "crates/gix-commitgraph" }
 gix-imara-diff = { path = "knot2/third_party/gix-imara-diff" }
 gix-pack = { path = "knot2/third_party/gix-pack" }
 
-jacquard = { git = "https://tangled.org/oppi.li/jacquard", rev = "bb32de36f1cc2727954fba6377e0433c391d34f3" }
-jacquard-api = { git = "https://tangled.org/oppi.li/jacquard", rev = "bb32de36f1cc2727954fba6377e0433c391d34f3" }
-jacquard-axum = { git = "https://tangled.org/oppi.li/jacquard", rev = "bb32de36f1cc2727954fba6377e0433c391d34f3" }
-jacquard-common = { git = "https://tangled.org/oppi.li/jacquard", rev = "bb32de36f1cc2727954fba6377e0433c391d34f3" }
-jacquard-derive = { git = "https://tangled.org/oppi.li/jacquard", rev = "bb32de36f1cc2727954fba6377e0433c391d34f3" }
-jacquard-identity = { git = "https://tangled.org/oppi.li/jacquard", rev = "bb32de36f1cc2727954fba6377e0433c391d34f3" }
-jacquard-lexicon = { git = "https://tangled.org/oppi.li/jacquard", rev = "bb32de36f1cc2727954fba6377e0433c391d34f3" }
-jacquard-oauth = { git = "https://tangled.org/oppi.li/jacquard", rev = "bb32de36f1cc2727954fba6377e0433c391d34f3" }
+jacquard = { git = "https://tangled.org/boltless.me/jacquard", rev = "e9727173926bf4e78aa5863aaec65e61b78b9111" }
+jacquard-api = { git = "https://tangled.org/boltless.me/jacquard", rev = "e9727173926bf4e78aa5863aaec65e61b78b9111" }
+jacquard-axum = { git = "https://tangled.org/boltless.me/jacquard", rev = "e9727173926bf4e78aa5863aaec65e61b78b9111" }
+jacquard-common = { git = "https://tangled.org/boltless.me/jacquard", rev = "e9727173926bf4e78aa5863aaec65e61b78b9111" }
+jacquard-derive = { git = "https://tangled.org/boltless.me/jacquard", rev = "e9727173926bf4e78aa5863aaec65e61b78b9111" }
+jacquard-identity = { git = "https://tangled.org/boltless.me/jacquard", rev = "e9727173926bf4e78aa5863aaec65e61b78b9111" }
+jacquard-lexicon = { git = "https://tangled.org/boltless.me/jacquard", rev = "e9727173926bf4e78aa5863aaec65e61b78b9111" }
+jacquard-oauth = { git = "https://tangled.org/boltless.me/jacquard", rev = "e9727173926bf4e78aa5863aaec65e61b78b9111" }
 
 [profile.dev]
 opt-level = 1

@@ -12,11 +12,13 @@ use serde::Serialize;
 use crate::edges::{ExtractError, Record, TICKET_PULL_KIND, ticket_editor, ticket_kind};
 use crate::ids::nsid_static;
 use crate::org_tangled::actor::profile::Profile;
-use crate::org_tangled::feed::comment::Comment as FeedCommentRecord;
+use crate::org_tangled::feed::comment::{Comment as FeedCommentRecord, CommentBody};
 use crate::org_tangled::label::definition::Definition as LabelDefinitionRecord;
 use crate::org_tangled::repo::manifest::Manifest;
-use crate::org_tangled::snippet::string::SnippetString;
-use crate::org_tangled::track::ticket::Ticket;
+use crate::org_tangled::snippet::string::{SnippetString, SnippetStringSnippet};
+use crate::org_tangled::track::ticket::{
+    Ticket, TicketBody, TicketTangledLabelsItem, TicketTitle,
+};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SearchDoc {
@@ -229,14 +231,24 @@ fn ticket_doc(source: &AtUri<DefaultStr>, r: &Ticket<DefaultStr>) -> SearchDoc {
     let body = r
         .body
         .as_ref()
-        .map(|b| Vec::from([b.text.as_str().to_owned()]))
+        .and_then(|b| match b {
+            TicketBody::Markdown(b) => Some(Vec::from([b.text.as_str().to_owned()])),
+            _ => None,
+        })
         .unwrap_or_default();
     let labels = r
         .tangled_labels
         .iter()
         .flatten()
-        .map(|t| t.key.0.clone())
+        .filter_map(|t| match t {
+            TicketTangledLabelsItem::LabelToken(t) => Some(t.key.0.clone()),
+            _ => None,
+        })
         .collect();
+    let title = match &r.title {
+        TicketTitle::MarkdownInline(t) => t.text.as_str(),
+        _ => "",
+    };
     SearchDoc {
         ticket: Some(TicketFacets {
             kind: ticket_facet_kind(ticket_kind(r) == TICKET_PULL_KIND),
@@ -249,7 +261,7 @@ fn ticket_doc(source: &AtUri<DefaultStr>, r: &Ticket<DefaultStr>) -> SearchDoc {
         ..doc(
             source,
             "org.tangled.track.ticket",
-            r.title.text.as_str(),
+            title,
             body,
             Some(r.created_at.timestamp()),
             author_of(source),
@@ -262,7 +274,10 @@ fn feed_comment_doc(source: &AtUri<DefaultStr>, r: &FeedCommentRecord<DefaultStr
         source,
         "org.tangled.feed.comment",
         "",
-        Vec::from([r.body.text.as_str().to_owned()]),
+        match &r.body {
+            CommentBody::Markdown(b) => Vec::from([b.text.as_str().to_owned()]),
+            _ => Vec::new(),
+        },
         Some(r.created_at.timestamp()),
         None,
     )
@@ -272,7 +287,10 @@ fn string_doc(source: &AtUri<DefaultStr>, r: &SnippetString<DefaultStr>) -> Sear
     doc(
         source,
         "org.tangled.snippet.string",
-        r.snippet.name.as_str(),
+        match &r.snippet {
+            SnippetStringSnippet::TextFile(f) => f.name.as_str(),
+            _ => "",
+        },
         r.description
             .iter()
             .map(|d| d.as_str().to_owned())

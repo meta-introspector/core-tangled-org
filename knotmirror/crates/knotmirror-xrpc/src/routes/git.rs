@@ -183,8 +183,9 @@ impl TryFrom<GixCommit<'_>> for list_commits::Commit {
 
 /// verifies the commit's ssh signature against the key embedded in it, so it only proves
 /// the commit is intact.
-fn ssh_signature(commit: &gix::Commit<'_>) -> Option<list_commits::SshSignature> {
+fn ssh_signature(commit: &gix::Commit<'_>) -> Option<list_commits::CommitSignature> {
     ssh_signature_of(&commit.data, commit.id.kind())
+        .map(|s| list_commits::CommitSignature::SshSignature(Box::new(s)))
 }
 
 fn ssh_signature_of(raw: &[u8], kind: gix::hash::Kind) -> Option<list_commits::SshSignature> {
@@ -194,14 +195,7 @@ fn ssh_signature_of(raw: &[u8], kind: gix::hash::Kind) -> Option<list_commits::S
     key.verify("git", &payload, &signature).ok()?;
     Some(list_commits::SshSignature {
         fingerprint: key.fingerprint(ssh_key::HashAlg::Sha256).to_smolstr(),
-        // HACK: jacquard doesn't encode `$type` in single-variant union
-        extra_data: Some(
-            [(
-                "$type".into(),
-                "org.tangled.temp.git.listCommits#sshSignature".into(),
-            )]
-            .into(),
-        ),
+        extra_data: Default::default(),
     })
 }
 
@@ -2465,7 +2459,10 @@ mod ssh_signature_tests {
             let raw = signed_commit(&unsigned, &unsigned, "git", header);
             let got = ssh_signature_of(raw.as_bytes(), kind).unwrap();
             assert_eq!(
-                serde_json::to_value(&got).unwrap()["$type"],
+                serde_json::to_value(list_commits::CommitSignature::SshSignature(Box::new(
+                    got.clone()
+                )))
+                .unwrap()["$type"],
                 "org.tangled.temp.git.listCommits#sshSignature"
             );
             assert_eq!(

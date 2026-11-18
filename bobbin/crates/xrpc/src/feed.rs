@@ -12,8 +12,10 @@ use bobbin_types::edges::editor_in;
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
 use bobbin_types::org_tangled::actor::{ProfileViewBasic, ProfileViewDetailed, ViewerState};
 use bobbin_types::org_tangled::embed::commit::View as CommitEmbedView;
-use bobbin_types::org_tangled::feed::CommentView;
-use bobbin_types::org_tangled::feed::comment::{Comment, CommentRecord};
+use bobbin_types::org_tangled::feed::comment::{
+    Comment, CommentBody, CommentEmbed, CommentRecord, CommentSubject,
+};
+use bobbin_types::org_tangled::feed::{CommentView, CommentViewBody, CommentViewEmbed};
 use bobbin_types::org_tangled::feed::get_timeline::{
     FollowEvent, RepoEvent, StarEvent, TimelineItem, TimelineItemEvent,
 };
@@ -101,7 +103,14 @@ async fn comment_view(
     view: RecordView<Comment<DefaultStr>>,
 ) -> Option<CommentView<DefaultStr>> {
     let RecordView { uri, cid, value } = view;
-    let embed = OptionFuture::from(value.embed.map(|commit| async {
+    let CommentSubject::StrongRef(subject) = value.subject else {
+        return None;
+    };
+    let embed = OptionFuture::from(value.embed.map(|embed| async {
+        let commit = match embed {
+            CommentEmbed::Commit(commit) => commit,
+            CommentEmbed::Unknown(d) => return CommentViewEmbed::Unknown(d),
+        };
         let change = state
             .change_ids
             .get(
@@ -110,22 +119,25 @@ async fn comment_view(
                 commit.commit.oid.as_ref(),
             )
             .await;
-        CommitEmbedView {
+        CommentViewEmbed::CommitView(Box::new(CommitEmbedView {
             change,
             commit: commit.commit.oid,
             repo: commit.repo,
             extra_data: None,
-        }
+        }))
     }))
     .await;
     Some(CommentView {
-        body: value.body,
+        body: match value.body {
+            CommentBody::Markdown(b) => CommentViewBody::Markdown(b),
+            CommentBody::Unknown(d) => CommentViewBody::Unknown(d),
+        },
         cid: cid?,
         created_at: value.created_at,
         editor: editor_in(value.extra_data.as_ref()),
         embed,
         reply_to: value.reply_to,
-        subject: value.subject,
+        subject: *subject,
         uri,
         extra_data: None,
     })

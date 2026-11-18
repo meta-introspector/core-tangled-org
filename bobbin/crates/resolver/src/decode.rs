@@ -165,11 +165,14 @@ mod tests {
 
     #[test]
     fn try_decode_recovers_canon_ticket_with_duplicate_dollar_type() {
+        use bobbin_types::org_tangled::track::ticket::TicketTitle;
         let json = br#"{"$type":"org.tangled.track.ticket","createdAt":"2026-05-01T00:00:00Z","title":{"$type":"org.tangled.markup.markdown#inline","text":"meow"},"state":"open","$type":"org.tangled.track.ticket"}"#;
         let decoded = decode_record(&nsid("org.tangled.track.ticket"), json)
             .expect("duplicate $type ticket must normalize-recover");
         match decoded {
-            Record::Ticket(t) => assert_eq!(t.title.text.as_str(), "meow"),
+            Record::Ticket(t) => assert!(
+                matches!(&t.title, TicketTitle::MarkdownInline(title) if title.text.as_str() == "meow")
+            ),
             other => panic!("expected ticket, got {other:?}"),
         }
     }

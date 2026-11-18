@@ -57,7 +57,7 @@ use bobbin_types::org_tangled::key::ssh_key::{SshKey, SshKeyGetRecordOutput, Ssh
 use bobbin_types::org_tangled::label::definition::{
     Definition as LabelDefinition, DefinitionRecord as LabelDefinitionRecord,
 };
-use bobbin_types::org_tangled::repo::artifact::{Artifact, ArtifactRecord};
+use bobbin_types::org_tangled::repo::artifact::{Artifact, ArtifactRecord, ArtifactSubject};
 use bobbin_types::org_tangled::repo::manifest::{
     Manifest, ManifestGetRecordOutput, ManifestRecord,
 };
@@ -3525,10 +3525,13 @@ mod legacy_title_tests {
 
     #[test]
     fn an_origin_legacy_title_survives_the_serve_boundary() {
-        use bobbin_types::org_tangled::track::ticket::Ticket;
+        use bobbin_types::org_tangled::track::ticket::{Ticket, TicketTitle};
         let legacy = br#"{"$type":"org.tangled.track.ticket","title":"Notice to akai","state":"open","createdAt":"2026-10-23T12:04:35+03:00"}"#;
         let ticket: Ticket<DefaultStr> = deserialize_record(legacy).unwrap();
-        assert_eq!(ticket.title.text.as_str(), "Notice to akai");
+        let TicketTitle::MarkdownInline(title) = &ticket.title else {
+            panic!("expected inline title")
+        };
+        assert_eq!(title.text.as_str(), "Notice to akai");
         let err = deserialize_record::<Ticket<DefaultStr>>(
             br#"{"$type":"org.tangled.track.ticket","title":17,"state":"open","createdAt":"2026-10-23T12:04:35+03:00"}"#,
         )
@@ -4207,10 +4210,12 @@ async fn artifacts_by_oid(
     .fold(
         std::collections::HashMap::<String, Vec<RecordView<Artifact<DefaultStr>>>>::new(),
         |mut by_oid, view: RecordView<Artifact<DefaultStr>>| async move {
-            by_oid
-                .entry(AsRef::<str>::as_ref(&view.value.subject.oid).to_owned())
-                .or_default()
-                .push(view);
+            if let ArtifactSubject::Oid(subject) = &view.value.subject {
+                by_oid
+                    .entry(AsRef::<str>::as_ref(&subject.oid).to_owned())
+                    .or_default()
+                    .push(view);
+            }
             by_oid
         },
     )

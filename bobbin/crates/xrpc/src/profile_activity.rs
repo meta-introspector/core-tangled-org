@@ -11,7 +11,7 @@ use bobbin_types::org_tangled::actor::get_profile_activity::{
     RepoActivityKind, RepoRef,
 };
 use bobbin_types::org_tangled::repo::manifest::{Manifest, ManifestRecord};
-use bobbin_types::org_tangled::track::ticket::{Ticket, TicketRecord};
+use bobbin_types::org_tangled::track::ticket::{Ticket, TicketRecord, TicketTitle};
 use chrono::{DateTime, TimeZone, Utc};
 use futures::{StreamExt, stream};
 use jacquard_common::DefaultStr;
@@ -206,7 +206,12 @@ async fn hydrate_activity(
                 let repo_did = authority_did(&uri).ok_or_else(|| {
                     XrpcError::InvalidRecord("ticket uri has no did authority".into())
                 })?;
-                let title = record.title.text.clone();
+                let TicketTitle::MarkdownInline(title) = &record.title else {
+                    return Err(XrpcError::InvalidRecord(
+                        "ticket title has an unknown $type".into(),
+                    ));
+                };
+                let title = title.text.clone();
                 Ok(if ticket_kind(&record) == TICKET_PULL_KIND {
                     RawActivity::Pull {
                         months_ago: item.months_ago,
