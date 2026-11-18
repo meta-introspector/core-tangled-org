@@ -8,7 +8,7 @@ import { delegatedScope, missingPermissions, type Permission } from "#lib/auth/s
 import metadata, {
 	loginScope,
 	loopbackClientId,
-	loopbackScope,
+	loopbackScopeFor,
 	MANAGE_ACCOUNT_SCOPE
 } from "#lib/oauth-client-metadata.ts";
 
@@ -90,7 +90,7 @@ describe("loopbackClientId", () => {
 		const url = new URL("https://tngl.sh/oauth/authorize");
 		url.searchParams.set(
 			"client_id",
-			loopbackClientId("http://127.0.0.1:5173/oauth/callback", loopbackScope)
+			loopbackClientId("http://127.0.0.1:5173/oauth/callback", loopbackScopeFor())
 		);
 		url.searchParams.set(
 			"request_uri",
@@ -101,11 +101,11 @@ describe("loopbackClientId", () => {
 
 	it("registers account management on top of the login scope", () => {
 		const clientId = new URL(
-			loopbackClientId("http://127.0.0.1:5173/oauth/callback", loopbackScope)
+			loopbackClientId("http://127.0.0.1:5173/oauth/callback", loopbackScopeFor())
 		);
 		const registered = clientId.searchParams.get("scope")!.split(" ");
 		expect(registered).toContain(MANAGE_ACCOUNT_SCOPE);
-		expect(loopbackScope.split(" ")).not.toContain(MANAGE_ACCOUNT_SCOPE);
+		expect(loopbackScopeFor().split(" ")).not.toContain(MANAGE_ACCOUNT_SCOPE);
 	});
 });
 

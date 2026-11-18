@@ -1,6 +1,6 @@
 import { ClientResponseError, ok } from "@atcute/client";
 import type { Datetime } from "@atcute/lexicons/syntax";
-import type { BobbinContext } from "#lib/api/client.ts";
+import { RECENTS_PREF, type BobbinContext } from "#lib/api/client.ts";
 import { mainSchema as getPreferencesSchema } from "#lib/api/lexicons/types/com/bad-example/pocket/getPreferences.ts";
 import { mainSchema as putPreferencesSchema } from "#lib/api/lexicons/types/com/bad-example/pocket/putPreferences.ts";
 import type { RecentsPref } from "#lib/api/lexicons/types/org/tangled/temp/actor/defs.ts";
@@ -159,8 +159,6 @@ export const dismissOnboardingNudge = (ctx: BobbinContext) =>
 	editOnboarding(ctx, (current, now) =>
 		current && !current.nudgeDismissedAt ? { ...current, nudgeDismissedAt: now } : current
 	);
-
-const RECENTS_PREF = "org.tangled.temp.actor.defs#recentsPref";
 
 export type RecentPref = RecentsPref["items"][number];
 

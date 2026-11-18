@@ -8,8 +8,7 @@ export const createClient = (agent: OAuthUserAgent, proxy?: AtprotoAudience): Cl
 	new Client({ handler: agent, proxy: proxy ?? null });
 
 export interface ServiceAuthOptions {
-	// service did for the jwt aud claim
-	aud: Did;
+	aud: Did | AtprotoAudience;
 	lxm: Nsid;
 	// clamped to at least 60s, matching appview's service client.
 	expiresInSeconds?: number;

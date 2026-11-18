@@ -13,7 +13,7 @@ use bobbin_xrpc::{AppState, Cors, Directory, ViewerOrigins, router};
 use http::{Request, Response, StatusCode};
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tower::ServiceExt;
 use url::Url;
@@ -95,6 +95,43 @@ const DELETE_SESSION: &str = "org.tangled.temp.viewer.deleteSession";
 const WEB: &str = "https://tangled.example";
 const HOST_COOKIE: &str = "__Host-tangled.api.viewer";
 const DEV: &str = "http://localhost:5173";
+const ENRICH: &str = "org.tangled.query.enrichResponse";
+
+/// every read of the private repo, the way its owner asks
+fn owner_reads() -> Vec<(&'static str, String)> {
+    PRIVATE_READS
+        .iter()
+        .map(|(route, template)| {
+            let query = template.replace("{repo}", PRIVATE);
+            (*route, query.replace("{name}", "Shell-Cove"))
+        })
+        .chain([BRANCHES, TAGS].map(|route| (route, format!("repo={PRIVATE}"))))
+        .collect()
+}
+
+/// a read run through enrich, with the payloads that look at who the viewer is
+fn enriched(route: &str, query: impl IntoIterator<Item = (String, String)>) -> Value {
+    let mut params = serde_json::Map::new();
+    for (name, value) in query {
+        let values = params.entry(name).or_insert_with(|| json!([]));
+        values.as_array_mut().unwrap().push(json!(value));
+    }
+    let (view, star) = (
+        "org.tangled.repo.manifest:.",
+        "org.tangled.feed.star:subject",
+    );
+    json!({
+        "xrpc": route,
+        "params": params,
+        "enrich": [
+            { "source": view, "type": "org.tangled.repo.defs#repoViewBasic" },
+            { "source": star, "type": "org.tangled.query.enrichResponse#count" },
+            { "source": star, "type": "org.tangled.query.enrichResponse#viewer" },
+        ],
+        // a claim anyone can make, which lets nobody in
+        "viewer": OWNER,
+    })
+}
 
 fn claims(token: &str) -> Value {
     let payload = token.split('.').nth(1).expect("a jwt has a payload");
@@ -245,6 +282,26 @@ impl World {
         }
         let request = request.body(Body::empty()).unwrap();
         self.app.clone().oneshot(request).await.unwrap()
+    }
+
+    async fn enriching(
+        &self,
+        route: &str,
+        query: &str,
+        headers: &[(&str, &str)],
+    ) -> Response<Body> {
+        let query = url::form_urlencoded::parse(query.as_bytes()).into_owned();
+        let mut request =
+            Request::post(format!("/xrpc/{ENRICH}")).header("content-type", "application/json");
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let body = Body::from(enriched(route, query).to_string());
+        self.app
+            .clone()
+            .oneshot(request.body(body).unwrap())
+            .await
+            .unwrap()
     }
 
     async fn minted(&self, viewer: &ServiceSigner) -> String {
@@ -665,14 +722,7 @@ async fn a_viewer_token_is_only_minted_for_this_method_and_audience() {
 
 #[tokio::test]
 async fn the_owner_reads_their_private_repo_with_a_viewer_token_like_with_a_pds_token() {
-    let reads: Vec<_> = PRIVATE_READS
-        .iter()
-        .map(|(route, template)| {
-            let query = template.replace("{repo}", PRIVATE);
-            (*route, query.replace("{name}", "Shell-Cove"))
-        })
-        .chain([BRANCHES, TAGS].map(|route| (route, format!("repo={PRIVATE}"))))
-        .collect();
+    let reads = owner_reads();
     for by_cookie in [false, true] {
         // twin worlds because a read drops an edge whose record it can't fetch
         let (w, twin) = (world().await, world().await);
@@ -698,6 +748,60 @@ async fn the_owner_reads_their_private_repo_with_a_viewer_token_like_with_a_pds_
                 "{route} {viewed:?}"
             );
         }
+    }
+}
+
+#[tokio::test]
+async fn the_owner_reads_their_private_repo_through_enrich_like_directly() {
+    for by_cookie in [false, true] {
+        // twin worlds because a read drops an edge whose record it can't fetch
+        let (w, twin) = (world().await, world().await);
+        let token = twin.minted(&twin.owner).await;
+        let cookie = format!("{HOST_COOKIE}={token}");
+        let viewer = match by_cookie {
+            false => vec![(VIEWER_HEADER, token.as_str())],
+            true => vec![("cookie", cookie.as_str()), ("origin", WEB)],
+        };
+        for (route, query) in owner_reads() {
+            let bearer = format!("Bearer {}", viewer_token(&w.owner, BOBBIN, route));
+            let direct = w
+                .viewing(route, &query, &[("authorization", bearer.as_str())])
+                .await;
+            let direct = to_bytes(direct.into_body(), 1 << 20).await.unwrap();
+            let direct: Value = serde_json::from_slice(&direct).unwrap();
+            let response = twin.enriching(route, &query, &viewer).await;
+            assert_eq!(response.status(), StatusCode::OK, "{route} {viewer:?}");
+            let caching = response
+                .headers()
+                .get("cache-control")
+                .map(|value| value.to_str().unwrap().to_owned());
+            let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(body["output"], direct, "{route} {viewer:?}");
+            assert_eq!(caching.as_deref(), Some("no-store"), "{route} {viewer:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn enrich_reads_as_nobody_for_a_pds_token() {
+    let w = world().await;
+    let (route, query) = (
+        "org.tangled.repo.getRepoByRepoDid",
+        format!("repoDid={PRIVATE}"),
+    );
+    let anonymous = snapshot(w.enriching(route, &query, &[]).await, PRIVATE).await;
+    let bearer = format!("Bearer {}", viewer_token(&w.owner, BOBBIN, ENRICH));
+    let token = w.minted(&w.owner).await;
+    for headers in [
+        vec![("authorization", bearer.as_str())],
+        vec![
+            ("authorization", bearer.as_str()),
+            (VIEWER_HEADER, token.as_str()),
+        ],
+    ] {
+        let asked = snapshot(w.enriching(route, &query, &headers).await, PRIVATE).await;
+        assert_eq!(asked, anonymous, "{headers:?}");
     }
 }
 

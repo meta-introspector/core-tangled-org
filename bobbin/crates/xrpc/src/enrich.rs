@@ -4,8 +4,8 @@ use axum::{
     Json,
     body::{Body, to_bytes},
     extract::State,
-    http::{Request, StatusCode},
-    response::Response,
+    http::{HeaderMap, Request, StatusCode},
+    response::{IntoResponse as _, Response},
 };
 use bobbin_types::edges::REACTION_KIND;
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
@@ -26,7 +26,10 @@ use tower::ServiceExt;
 
 use crate::recordpath::{RecordPath, walk_path};
 use crate::view::build_repo_view_basic;
-use crate::{AppState, FETCH_CONCURRENCY, SubjectShape, XrpcError, mirror_kind, subject_shape};
+use crate::{
+    AppState, FETCH_CONCURRENCY, SubjectShape, XrpcError, mirror_kind, no_store, subject_shape,
+    viewer,
+};
 
 pub const TYPE_COUNT: &str = "org.tangled.query.enrichResponse#count";
 pub const TYPE_DISTINCT_AUTHORS: &str = "org.tangled.query.enrichResponse#distinctAuthors";
@@ -247,8 +250,22 @@ pub struct EnrichInput {
 
 pub async fn enrich(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(input): Json<EnrichInput>,
-) -> Result<Json<Value>, XrpcError> {
+) -> Result<Response, XrpcError> {
+    let reader = viewer::reader(&headers, &state);
+    let named = reader.is_some();
+    let answer = Json(enriched(state, reader, input).await?).into_response();
+    // the inner answer's cache-control is gone, and anything run as a viewer may be theirs alone
+    Ok(if named { no_store(answer) } else { answer })
+}
+
+async fn enriched(
+    state: AppState,
+    reader: Option<(&str, Did)>,
+    input: EnrichInput,
+) -> Result<Value, XrpcError> {
+    let (token, verified) = reader.unzip();
     let mut seen_descriptors = HashSet::new();
     let mut descriptors = Vec::new();
     for (descriptor_index, descriptor) in input.enrich.iter().enumerate() {
@@ -290,9 +307,9 @@ pub async fn enrich(
 
     let nsid =
         Nsid::new_owned(&input.xrpc).map_err(|e| XrpcError::InvalidParams(format!("xrpc: {e}")))?;
-    let inner = run_inner(&state, &nsid, input.params.unwrap_or_default()).await?;
+    let inner = run_inner(&state, &nsid, input.params.unwrap_or_default(), token).await?;
     if descriptors.is_empty() {
-        return Ok(Json(json!({ "output": inner, "data": {} })));
+        return Ok(json!({ "output": inner, "data": {} }));
     }
 
     let mut data = Map::new();
@@ -339,8 +356,8 @@ pub async fn enrich(
             };
             match descriptor.ty.as_str() {
                 TYPE_COUNT | TYPE_DISTINCT_AUTHORS | TYPE_VIEWER => {
-                    let private =
-                        repo_did(&subject).is_some_and(|did| state.private.refuses(&did, None));
+                    let private = repo_did(&subject)
+                        .is_some_and(|did| state.private.refuses(&did, verified.as_ref()));
                     let kind = edge_kind(&descriptor.source)?;
                     let key = EdgeKey::new(kind, subject.clone());
                     let result = match (private, descriptor.ty.as_str()) {
@@ -410,10 +427,11 @@ pub async fn enrich(
     }
 
     let viewer = input.viewer.as_ref();
+    let verified = verified.as_ref();
     let views: Vec<_> = stream::iter(view_targets.into_iter().map(|(subject, asked)| {
         let state = &state;
         async move {
-            let view = hydrate_repo_view(state, viewer, &subject).await?;
+            let view = hydrate_repo_view(state, viewer, verified, &subject).await?;
             Some((subject, asked, view))
         }
     }))
@@ -461,7 +479,7 @@ pub async fn enrich(
         }
     }
 
-    Ok(Json(json!({ "output": inner, "data": data })))
+    Ok(json!({ "output": inner, "data": data }))
 }
 
 fn push_unique<T: PartialEq + Clone>(items: &mut Vec<T>, item: &T) {
@@ -576,12 +594,15 @@ fn cached_minidocs(
 async fn hydrate_repo_view(
     state: &AppState,
     viewer: Option<&Did<DefaultStr>>,
+    verified: Option<&Did<DefaultStr>>,
     subject: &SubjectRef,
 ) -> Option<Value> {
     let view = match subject {
-        SubjectRef::Did(did) => build_repo_view_basic(state, viewer, None, did).await.ok()?,
+        SubjectRef::Did(did) => build_repo_view_basic(state, viewer, verified, did)
+            .await
+            .ok()?,
         SubjectRef::Uri(uri) if view_type(&uri.collection()?).is_some() => {
-            build_repo_view_basic(state, viewer, None, &owner_did_from_aturi(uri)?)
+            build_repo_view_basic(state, viewer, verified, &owner_did_from_aturi(uri)?)
                 .await
                 .ok()?
         }
@@ -781,16 +802,20 @@ fn discover_refs(value: &Value, refs: &mut Vec<SubjectRef>, seen: &mut HashSet<S
     }
 }
 
+// a cookie's token goes in as the header because the inner request never leaves the process
 async fn run_inner(
     state: &AppState,
     nsid: &Nsid<DefaultStr>,
     params: Map<String, Value>,
+    token: Option<&str>,
 ) -> Result<Value, XrpcError> {
     let qs = encode_params(&params);
     let uri = format!("/xrpc/{nsid}?{qs}");
-    let request = Request::builder()
-        .method("GET")
-        .uri(&uri)
+    let mut request = Request::builder().method("GET").uri(&uri);
+    if let Some(token) = token {
+        request = request.header(viewer::X_TANGLED_VIEWER, token);
+    }
+    let request = request
         .body(Body::empty())
         .map_err(|e| XrpcError::Internal(format!("inner request: {e}")))?;
     let response = state

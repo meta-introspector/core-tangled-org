@@ -15,7 +15,7 @@ use url::Url;
 use crate::auth::Auth;
 use crate::{AppState, Routes, XrpcError, no_store, rfc3339_millis};
 
-const X_TANGLED_VIEWER: &str = "x-tangled-viewer";
+pub(crate) const X_TANGLED_VIEWER: &str = "x-tangled-viewer";
 const COOKIE_NAME: &str = "tangled.api.viewer";
 // a browser refuses this prefix with a domain, which keeps a sibling subdomain from planting one
 const HOST_COOKIE_NAME: &str = "__Host-tangled.api.viewer";
@@ -37,7 +37,15 @@ pub(crate) fn browser_routes() -> Routes {
 
 // the token names no method, which is why it can't count on a write
 pub(crate) fn named(method: &Method, headers: &HeaderMap, state: &AppState) -> Option<Did> {
-    if method != Method::GET || headers.contains_key(AUTHORIZATION) {
+    if method != Method::GET {
+        return None;
+    }
+    reader(headers, state).map(|(_, did)| did)
+}
+
+/// who a read is for and the token naming them. enrich takes it too because it only reads
+pub(crate) fn reader<'a>(headers: &'a HeaderMap, state: &AppState) -> Option<(&'a str, Did)> {
+    if headers.contains_key(AUTHORIZATION) {
         return None;
     }
     let token = match headers.get(X_TANGLED_VIEWER) {
@@ -45,7 +53,8 @@ pub(crate) fn named(method: &Method, headers: &HeaderMap, state: &AppState) -> O
         None => cookie(headers, cookie_for_the_page(headers, state)?)?,
     };
     let now = state.clock.now_unix_micros().raw() / 1_000_000;
-    state.signer.as_deref()?.viewer(token, now)
+    let did = state.signer.as_deref()?.viewer(token, now)?;
+    Some((token, did))
 }
 
 // every page sends the cookie, so the browser's word on who asked decides. a fetch names its page

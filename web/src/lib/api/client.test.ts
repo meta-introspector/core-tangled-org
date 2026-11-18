@@ -35,17 +35,12 @@ describe("bobbin's viewer cookie", () => {
 		return fetchMock.mock.calls[0][1]?.credentials;
 	};
 
-	it("goes along to bobbin once it exists", async () => {
+	it("sends credentials only to bobbin once the cookie exists", async () => {
 		sendViewerCookie("https://bobbin.test/");
 		expect(await credentials("https://bobbin.test")).toBe("include");
-		sendViewerCookie(null);
-		expect(await credentials("https://bobbin.test")).toBeUndefined();
-	});
-
-	it("goes to nobody else", async () => {
-		sendViewerCookie("https://bobbin.test");
 		expect(await credentials("https://knot.test")).toBeUndefined();
 		sendViewerCookie(null);
+		expect(await credentials("https://bobbin.test")).toBeUndefined();
 	});
 });
 
@@ -159,7 +154,10 @@ describe("service auth aud", () => {
 		const { calls, headers } = await minted("com.bad-example.pocket.getPreferences");
 
 		expect(calls).toEqual([
-			{ aud: "did:web:tangled.org", lxm: "com.bad-example.pocket.getPreferences" }
+			{
+				aud: "did:web:tangled.org#tangled_pocket",
+				lxm: "com.bad-example.pocket.getPreferences"
+			}
 		]);
 		expect(headers.get("authorization")).toBe("Bearer jwt");
 	});
@@ -167,7 +165,7 @@ describe("service auth aud", () => {
 	it("putting them lands on the same aud", async () => {
 		const { calls } = await minted("com.bad-example.pocket.putPreferences");
 
-		expect(calls[0].aud).toBe("did:web:tangled.org");
+		expect(calls[0].aud).toBe("did:web:tangled.org#tangled_pocket");
 	});
 
 	it("every other method is still minted for the service it is sent to", async () => {
@@ -186,12 +184,6 @@ describe("fixed service proxy", () => {
 			"org.tangled.feed.getTimeline",
 			"did:web:bobbin.test%23tangled_bobbin",
 			"did:web:bobbin.test#tangled_bobbin"
-		],
-		[
-			"bobbin",
-			"com.bad-example.pocket.getPreferences",
-			"did:web:app.test%23tangled_pocket",
-			"did:web:app.test#tangled_pocket"
 		],
 		[
 			"deliberi",

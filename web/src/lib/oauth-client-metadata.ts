@@ -1,7 +1,12 @@
 import { didOf } from "#lib/api/syntax.ts";
 import { serviceDidForHost } from "#lib/auth/agent.ts";
 import type { Did } from "@atcute/lexicons/syntax";
-import { rpcServices, serviceAudience, type FixedService } from "#lib/auth/services.ts";
+import {
+	DEFAULT_POCKET_DID,
+	rpcServices,
+	serviceAudience,
+	type FixedService
+} from "#lib/auth/services.ts";
 
 const scopes = [
 	"atproto",
@@ -64,24 +69,28 @@ const scopes = [
 	"rpc:org.tangled.git.receivePack?aud=*"
 ];
 
+const scopedRpc = (lxm: string, audience: string) =>
+	`rpc:${lxm}?aud=${audience.replace(/[%#]/g, encodeURIComponent)}`;
+
 export const loginScopeFor = (dids: Partial<Record<FixedService, Did>>): string =>
 	[
 		...scopes,
 		...Object.entries(rpcServices).flatMap(([lxm, service]) => {
 			if (!service) return [];
 			const did = dids[service];
-			return did
-				? [
-						`rpc:${lxm}?aud=${serviceAudience(service, did).replace(/[%#]/g, encodeURIComponent)}`
-					]
-				: [];
+			return did ? [scopedRpc(lxm, serviceAudience(service, did))] : [];
 		})
 	].join(" ");
 
-export const loginScope = [
-	...scopes,
-	...Object.keys(rpcServices).map((lxm) => `rpc:${lxm}?aud=*`)
-].join(" ");
+export const fallbackLoginScope = (pocketServiceDid = DEFAULT_POCKET_DID): string =>
+	[
+		...scopes,
+		...Object.entries(rpcServices).map(([lxm, service]) =>
+			scopedRpc(lxm, service === "pocket" ? serviceAudience(service, pocketServiceDid) : "*")
+		)
+	].join(" ");
+
+export const loginScope = fallbackLoginScope();
 
 // only org sessions request it, and the controller's grant decides whether they get it
 export const MANAGE_ACCOUNT_SCOPE = "account:*?action=manage";
@@ -101,16 +110,16 @@ export default {
 
 const rpcAnyAudience = /^rpc:(.+)\?aud=\*$/;
 
-export const loopbackScope = (() => {
+export const loopbackScopeFor = (pocketServiceDid = DEFAULT_POCKET_DID): string => {
 	const lxm: string[] = [];
 	const rest: string[] = [];
-	for (const scope of loginScope.split(" ")) {
+	for (const scope of fallbackLoginScope(pocketServiceDid).split(" ")) {
 		const match = rpcAnyAudience.exec(scope);
 		if (match) lxm.push(match[1]);
 		else if (!scope.startsWith("repo:")) rest.push(scope);
 	}
 	return [...rest, "repo:*", `rpc?${lxm.map((nsid) => `lxm=${nsid}`).join("&")}&aud=*`].join(" ");
-})();
+};
 
 const queryValue = (value: string) =>
 	value.replace(/[%&=+# ]/g, (char) => (char === " " ? "+" : encodeURIComponent(char)));

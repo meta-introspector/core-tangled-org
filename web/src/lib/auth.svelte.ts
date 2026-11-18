@@ -20,7 +20,11 @@ import {
 import { getContext, untrack } from "svelte";
 import { SvelteMap, SvelteURL, SvelteURLSearchParams } from "svelte/reactivity";
 import { DEFAULT_POCKET_DID } from "#lib/auth/services.ts";
-import { loginScope, loopbackClientId, loopbackScope } from "#lib/oauth-client-metadata.ts";
+import {
+	fallbackLoginScope,
+	loopbackClientId,
+	loopbackScopeFor
+} from "#lib/oauth-client-metadata.ts";
 import { ClientResponseError, sendViewerCookie } from "#lib/api/client.ts";
 import type { ViewerClaims } from "#lib/server/viewer.ts";
 import {
@@ -161,23 +165,24 @@ type MiniDoc = {
 type OAuthSession = ConstructorParameters<typeof OAuthUserAgent>[0];
 
 const ENV_OAUTH_SCOPE = import.meta.env.VITE_OAUTH_SCOPE as string | undefined;
-const DEV_CLIENT_ID = loopbackClientId(DEV_REDIRECT_URI, ENV_OAUTH_SCOPE ?? loopbackScope);
+const ENV_OAUTH_CLIENT_ID = import.meta.env.VITE_OAUTH_CLIENT_ID as string | undefined;
 const ENV_OAUTH_REDIRECT_URI = import.meta.env.VITE_OAUTH_REDIRECT_URI as string | undefined;
 const HAS_LOCALHOST_REDIRECT = ENV_OAUTH_REDIRECT_URI?.includes("://localhost") ?? false;
-const OAUTH_CLIENT_ID = HAS_LOCALHOST_REDIRECT
-	? DEV_CLIENT_ID
-	: ((import.meta.env.VITE_OAUTH_CLIENT_ID as string | undefined) ?? DEV_CLIENT_ID);
+const NAMED_CLIENT_ID =
+	HAS_LOCALHOST_REDIRECT || ENV_OAUTH_CLIENT_ID?.startsWith("http://localhost?")
+		? undefined
+		: ENV_OAUTH_CLIENT_ID;
 const OAUTH_REDIRECT_URI = HAS_LOCALHOST_REDIRECT
 	? DEV_REDIRECT_URI
 	: (ENV_OAUTH_REDIRECT_URI ?? DEV_REDIRECT_URI);
 
-const configure = () => {
+const configureClient = (scope: () => string) => {
 	if (!browser || configured) return;
 
 	configureOAuth({
 		...refreshTransport,
 		metadata: {
-			client_id: OAUTH_CLIENT_ID,
+			client_id: NAMED_CLIENT_ID || loopbackClientId(OAUTH_REDIRECT_URI, scope()),
 			redirect_uri: OAUTH_REDIRECT_URI
 		},
 		identityResolver,
@@ -277,13 +282,14 @@ export const createAuth = (
 	{
 		oauthClientAssertion = false,
 		pocketServiceDid = DEFAULT_POCKET_DID,
-		oauthLoginScope = () => loginScope,
+		oauthLoginScope = () => fallbackLoginScope(pocketServiceDid),
 		initialViewer = null as ViewerClaims | null
 	} = {}
 ): Auth => {
 	const oauthScope = () =>
 		ENV_OAUTH_SCOPE ??
-		(OAUTH_CLIENT_ID.startsWith("http://localhost?") ? loopbackScope : oauthLoginScope());
+		(NAMED_CLIENT_ID ? oauthLoginScope() : loopbackScopeFor(pocketServiceDid));
+	const configure = () => configureClient(oauthScope);
 	const seed = initial ?? null;
 	const bobbinUrlValue = bobbinUrl;
 	handleBobbinUrl = bobbinUrl;

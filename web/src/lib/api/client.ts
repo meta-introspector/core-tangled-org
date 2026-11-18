@@ -42,9 +42,37 @@ export const nsidFromUrl = (input: RequestInfo | URL): Nsid | null => {
 };
 
 // pocket keys stored preferences by the token's `aud`
+const POCKET_GET_PREFERENCES = nsidOf("com.bad-example.pocket.getPreferences");
+const POCKET_PUT_PREFERENCES = nsidOf("com.bad-example.pocket.putPreferences");
+export const RECENTS_PREF = "org.tangled.temp.actor.defs#recentsPref";
+
 export const PREFERENCES_LXMS = Object.keys(rpcServices)
 	.filter((lxm) => rpcServices[lxm] === "pocket")
 	.map(nsidOf);
+
+const canProxy = (lxm: Nsid, body: BodyInit | null | undefined): boolean => {
+	// even a caller asking for public prefs gets the whole list
+	if (lxm === POCKET_GET_PREFERENCES) return false;
+	if (lxm !== POCKET_PUT_PREFERENCES) return true;
+	// any edit can send back recents from private repos
+	if (typeof body !== "string") return false;
+	try {
+		const { preferences } = JSON.parse(body) as { preferences?: unknown };
+		return (
+			Array.isArray(preferences) &&
+			preferences.every(
+				(pref: unknown) =>
+					pref !== null &&
+					typeof pref === "object" &&
+					"$type" in pref &&
+					typeof pref.$type === "string" &&
+					pref.$type !== RECENTS_PREF
+			)
+		);
+	} catch {
+		return false;
+	}
+};
 
 export const withServiceAuth = (
 	base: Fetch,
@@ -64,11 +92,15 @@ export const withServiceAuth = (
 			(!service || (service !== fixedService && !(fixedService === "bobbin" && isPocket)))
 		)
 			return base(input, init);
-		const aud = isPocket ? didOf(pocketServiceDid) : serviceDidForHost(origin);
-		const proxy = fixedService && service ? serviceAudience(service, aud) : undefined;
+		const did = isPocket ? didOf(pocketServiceDid) : serviceDidForHost(origin);
+		const proxy = fixedService && service ? serviceAudience(service, did) : undefined;
+		const aud = isPocket ? serviceAudience("pocket", did) : did;
 		const headers = new Headers(init?.headers);
-		// old and loopback sessions have wildcard grants and keep calling services directly
-		if (proxy && hasPinnedRpc(agent.session?.token.scope ?? "", lxm, proxy)) {
+		if (
+			proxy &&
+			hasPinnedRpc(agent.session?.token.scope ?? "", lxm, proxy) &&
+			canProxy(lxm, init?.body)
+		) {
 			const url = new URL(input instanceof Request ? input.url : input);
 			headers.set("atproto-proxy", proxy);
 			return agent.handle(url.pathname + url.search, { ...init, headers });
