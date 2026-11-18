@@ -28,7 +28,9 @@ use wiremock::{Match, Mock, MockServer, ResponseTemplate};
 mod common;
 #[path = "private_mirror/leak.rs"]
 mod leak;
-use common::{TAGGED, converse, now, plc_directory, private_index, put_private, seed_edge, signer};
+use common::{
+    TAGGED, now, plc_directory, private_index, put_private, seed_activity, seed_edge, signer,
+};
 
 const BOBBIN: &str = "did:web:bobbin.example";
 const MIRROR: &str = "did:web:mirror.example";
@@ -255,7 +257,7 @@ async fn world() -> World {
         .mount(&km)
         .await;
     let private = Arc::new(private_index(PRIVATE, OWNER, HELPER));
-    converse(&private, PRIVATE, OWNER);
+    seed_activity(&private, PRIVATE, OWNER);
     private.note_space(
         Url::parse("https://knot.oyster.cafe").unwrap(),
         &Did::new_owned(HIDDEN).unwrap(),

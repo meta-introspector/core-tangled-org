@@ -138,7 +138,7 @@ pub fn private_index(repo: &str, owner: &str, collaborator: &str) -> PrivateInde
 pub const TAGGED: &str = "0123456789abcdef0123456789abcdef01234567";
 
 #[allow(dead_code)]
-pub fn converse(private: &PrivateIndex, repo: &str, editor: &str) {
+pub fn seed_activity(private: &PrivateIndex, repo: &str, editor: &str) {
     let on = |rkey: &str| {
         let uri = format!("at://{repo}/org.tangled.track.ticket/{rkey}");
         json!({ "uri": uri, "cid": CID })

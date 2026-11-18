@@ -225,7 +225,7 @@ async fn leaky() -> Leaky {
         .await;
 
     let private = private_index(PRIVATE, OWNER, HELPER);
-    common::converse(&private, PRIVATE, HERMIT);
+    common::seed_activity(&private, PRIVATE, HERMIT);
     private.note_space(
         Url::parse("https://knot.oyster.cafe").unwrap(),
         &Did::new_owned(OWN).unwrap(),
@@ -274,7 +274,7 @@ async fn leaky() -> Leaky {
     }
 }
 
-fn asking(request: &Request, name: &str, value: &str) -> Request {
+fn with_param(request: &Request, name: &str, value: &str) -> Request {
     let mut asked = request.clone();
     asked.query.push((name.to_owned(), value.to_owned()));
     asked
@@ -795,7 +795,7 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
         .variant(
             "org.tangled.search.query",
             "past the last page",
-            |request| asking(request, "offset", "10000"),
+            |request| with_param(request, "offset", "10000"),
         )
         .variant(
             "org.tangled.search.query",
@@ -803,7 +803,7 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
             |request| {
                 let uri = AtUri::new_owned(format!("at://{OWNER}/org.tangled.track.ticket/i1"));
                 let key = SearchKey { created_at: 0, uri: uri.unwrap() };
-                asking(request, "cursor", &key.encode_token())
+                with_param(request, "cursor", &key.encode_token())
             },
         )
         .nothing_private(
