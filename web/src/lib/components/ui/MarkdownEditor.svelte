@@ -63,28 +63,16 @@
 </script>
 
 <script lang="ts">
-	import { onMount, untrack, type Component, type Snippet } from "svelte";
+	import { onMount, untrack, type Snippet } from "svelte";
 	import type { Attachment } from "svelte/attachments";
 	import type {
 		ClipboardEventHandler,
 		DragEventHandler,
-		KeyboardEventHandler,
-		SvelteHTMLElements
+		KeyboardEventHandler
 	} from "svelte/elements";
-	import Bold from "$icon/bold";
 	import ChevronDown from "$icon/chevron-down";
-	import Code from "$icon/code";
 	import Eye from "$icon/eye";
-	import Image from "$icon/image";
-	import Italic from "$icon/italic";
-	import Link from "$icon/link";
 	import List from "$icon/list";
-	import ListOrdered from "$icon/list-ordered";
-	import ListTodo from "$icon/list-todo";
-	import SeparatorHorizontal from "$icon/separator-horizontal";
-	import SquareCode from "$icon/square-code";
-	import Strikethrough from "$icon/strikethrough";
-	import Table from "$icon/table";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Dropdown from "#lib/components/ui/Dropdown.svelte";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
@@ -98,20 +86,18 @@
 	import Tooltip from "#lib/components/ui/Tooltip.svelte";
 	import {
 		applyEdit,
-		code,
-		codeBlock,
-		image,
-		link,
-		list,
 		pasteLink,
-		separator,
 		uploadedImage,
-		table,
-		wrap,
 		type Edit,
-		type ListKind,
 		type Selection
 	} from "#lib/components/ui/markdownFormat.ts";
+	import {
+		BLOCK_TOOLS,
+		INLINE_TOOLS,
+		LIST_TOOLS,
+		SELECTION_TOOLS,
+		type Tool
+	} from "#lib/components/ui/markdownTools.ts";
 	import {
 		blobLink,
 		loadMarkup,
@@ -125,44 +111,6 @@
 	import { codeblockToolbars } from "#lib/components/ui/codeblockToolbars.ts";
 	import { mermaidDiagrams } from "#lib/components/ui/mermaidDiagrams.ts";
 	import { isMac, keyLabel } from "#lib/components/ui/keyLabels.ts";
-
-	interface Tool {
-		label: string;
-		icon: Component<SvelteHTMLElements["svg"]>;
-		format: (selection: Selection) => Edit;
-		key?: string;
-		shift?: boolean;
-		pick?: boolean;
-	}
-
-	const INLINE_TOOLS: Tool[] = [
-		{ label: "Bold", icon: Bold, key: "b", format: (s) => wrap(s, "**") },
-		{ label: "Italic", icon: Italic, key: "i", format: (s) => wrap(s, "_") },
-		{
-			label: "Strikethrough",
-			icon: Strikethrough,
-			key: "x",
-			shift: true,
-			format: (s) => wrap(s, "~~")
-		},
-		{ label: "Code", icon: Code, key: "e", format: code },
-		{ label: "Link", icon: Link, key: "k", format: link },
-		{ label: "Image", icon: Image, format: image, pick: true }
-	];
-
-	const SELECTION_TOOLS = INLINE_TOOLS.filter((tool) => !tool.pick);
-
-	const BLOCK_TOOLS: Tool[] = [
-		{ label: "Code block", icon: SquareCode, format: codeBlock },
-		{ label: "Table", icon: Table, format: table },
-		{ label: "Separator", icon: SeparatorHorizontal, format: separator }
-	];
-
-	const LISTS: { kind: ListKind; label: string; icon: Tool["icon"] }[] = [
-		{ kind: "bullet", label: "Bulleted list", icon: List },
-		{ kind: "ordered", label: "Numbered list", icon: ListOrdered },
-		{ kind: "task", label: "Task list", icon: ListTodo }
-	];
 
 	const TOOLBAR: { label: string; tool?: Tool }[] = [
 		...INLINE_TOOLS.map((tool) => ({ label: tool.label, tool })),
@@ -452,9 +400,9 @@
 </script>
 
 {#snippet listItems()}
-	{#each LISTS as entry (entry.kind)}
-		<DropdownItem icon={entry.icon} onclick={() => apply((s) => list(s, entry.kind))}>
-			{entry.label}
+	{#each LIST_TOOLS as tool (tool.label)}
+		<DropdownItem icon={tool.icon} onclick={() => apply(tool.format)}>
+			{tool.label}
 		</DropdownItem>
 	{/each}
 {/snippet}
