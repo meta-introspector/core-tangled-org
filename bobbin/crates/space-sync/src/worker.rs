@@ -824,7 +824,7 @@ impl SyncWorker {
                 Some("SpaceNotFound") => {
                     debug!(repo = %repo, "the knot doesn't list this space anymore, thus dropping it");
                     self.retire(repo);
-                    Ok(())
+                    Err(error)
                 }
                 Some("SinceTooOld") => {
                     warn!(repo = %repo, "oplog further ahead than the knot's window, re-bootstrapping");

@@ -654,6 +654,54 @@ async fn an_oplog_longer_than_a_sync_is_pulled_on_from_where_it_stopped() {
     );
 }
 
+#[tokio::test]
+async fn a_space_that_moved_knots_is_taken_from_its_new_one() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+    let repo = did(REPO);
+
+    let moved = MockServer::start().await;
+    mount(
+        &moved,
+        "/xrpc/org.tangled.knot.describeKnot",
+        None,
+        json!({"did": "did:web:moved"}),
+    )
+    .await;
+    mount(&moved, LIST_SPACES, None, live_space()).await;
+    mount(&moved, LIST_OPS, Some(("space", REPO)), json!({"ops": []})).await;
+    seed(&moved).await;
+    let elsewhere = json!({"did": REPO, "didDoc": doc(&moved.uri())});
+    over(
+        &fixture.server,
+        DESCRIBE_REPO,
+        Some(("repo", REPO)),
+        200,
+        elsewhere,
+        1,
+    )
+    .await;
+    over(
+        &fixture.server,
+        LIST_OPS,
+        Some(("space", REPO)),
+        400,
+        json!({"error": "SpaceNotFound"}),
+        1,
+    )
+    .await;
+    fixture
+        .worker
+        .handle(SpaceNotice::Changed(vec![repo.clone()]))
+        .await;
+    fixture.worker.tick().await;
+    assert_eq!(
+        fixture.index.origin(&repo),
+        Some(Url::parse(&moved.uri()).unwrap())
+    );
+}
+
 fn audience(request: &wiremock::Request) -> String {
     use base64::Engine as _;
     let token = request.headers["authorization"]
