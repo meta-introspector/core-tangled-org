@@ -38,12 +38,7 @@ func (x *Xrpc) privateReads(next http.Handler) http.Handler {
 			return
 		}
 
-		err = x.verifyReader(r, repo)
-		if errors.Is(err, serviceauth.ErrIssuerUnreachable) {
-			writeError(w, xrpcerr.GenericError(err), http.StatusServiceUnavailable)
-			return
-		}
-		if err != nil {
+		if err := x.verifyReader(r, repo); err != nil {
 			// any error of our own here would show the repo is private
 			r = r.Clone(r.Context())
 			q := r.URL.Query()
@@ -54,7 +49,7 @@ func (x *Xrpc) privateReads(next http.Handler) http.Handler {
 	})
 }
 
-// claimed issuer first, or an unresolvable issuer gets a 503 that shows the repo exists
+// claimed issuer first, so only a token naming this repo costs a did lookup
 func (x *Xrpc) verifyReader(r *http.Request, repo syntax.DID) error {
 	token := tokenOf(r)
 	if claimed, ok := serviceauth.ClaimedIssuer(token); !ok || claimed != repo || x.ServiceAuth == nil {

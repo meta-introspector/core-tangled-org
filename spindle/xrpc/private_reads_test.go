@@ -1,6 +1,7 @@
 package xrpc
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/auth"
+	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/gorilla/websocket"
 	"tangled.org/core/api/org_tangled"
@@ -146,5 +148,54 @@ func TestARefusedPrivateReadLooksLikeARepoSpindleNeverHeardOf(t *testing.T) {
 				t.Errorf("%s with %s = %s, want what an unknown repo gets: %s", nsid, name, got, want)
 			}
 		}
+	}
+}
+
+type downDirectory struct {
+	*identity.MockDirectory
+	down syntax.DID
+}
+
+func (d *downDirectory) LookupDID(ctx context.Context, did syntax.DID) (*identity.Identity, error) {
+	if did == d.down {
+		return nil, identity.ErrDIDResolutionFailed
+	}
+	return d.MockDirectory.LookupDID(ctx, did)
+}
+
+func TestAPrivateReadWithAnUnreachableRepoDidLooksLikeAMissingRepo(t *testing.T) {
+	x, id, repo := newOrgPipelineXrpc(t)
+	priv, dir := newKeyDirectory(t)
+	x.Config = &config.Config{}
+	x.Config.Server.LogDir = t.TempDir()
+	x.ServiceAuth = serviceauth.NewServiceAuth(slog.Default(), &downDirectory{MockDirectory: dir, down: syntax.DID(repo)}, bannedTestAudience)
+	if err := x.Db.SetRepoPrivate(syntax.DID(repo), true); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(x.Router())
+	t.Cleanup(srv.Close)
+	get := org_tangled.CiGetPipelineNSID
+	nsid := syntax.NSID(get)
+	token, err := auth.SignServiceAuth(syntax.DID(repo), bannedTestAudience, time.Minute, &nsid, priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer := func(repo, token string) string {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodGet, srv.URL+"/"+get+"?repo="+repo+"&pipeline="+id.String(), nil)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		return fmt.Sprintf("%d %s", resp.StatusCode, body)
+	}
+	want := answer("did:plc:zzzzzzzzzzzzzzzzzzzzzzzz", "")
+	if got := answer(repo, token); got != want {
+		t.Fatalf("a token from an unreachable repo did = %s, want what an unknown repo gets: %s", got, want)
 	}
 }
