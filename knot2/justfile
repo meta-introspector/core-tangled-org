@@ -42,7 +42,7 @@ t55xx *tests:
 
 ci: fmt-check clippy test checks instrument-tests fuzz-ci
 
-checks: require-tools check-no-subprocess (check-no-banned-deps "no-sql" "an embedded database" "rusqlite|libsqlite3-sys|sqlx|sqlx-core|sled|fjall|redb") (check-no-banned-deps "no-native-git" "a native git or TLS shim" "git2|libgit2-sys|openssl-sys|zlib-ng|zlib-ng-sys") check-no-string-ids check-no-unguarded-receive check-no-raw-repo-open check-no-forged-viewer check-no-internal-grant check-routes-enumerated check-fuzz-targets-enumerated check-workflow-toolchain
+checks: require-tools check-no-subprocess (check-no-banned-deps "no-sql" "an embedded database" "rusqlite|libsqlite3-sys|sqlx|sqlx-core|sled|fjall|redb") (check-no-banned-deps "no-native-git" "a native git or TLS shim" "git2|libgit2-sys|openssl-sys|zlib-ng|zlib-ng-sys") check-no-string-ids check-no-unguarded-receive check-no-raw-repo-open check-no-forged-viewer check-no-internal-grant check-direct-visibility-ratchet check-routes-enumerated check-fuzz-targets-enumerated check-workflow-toolchain
 
 require-tools:
     #!/usr/bin/env bash
@@ -177,6 +177,28 @@ check-routes-enumerated:
         exit 1
     fi
     echo "ok: every route in knot-xrpc and knot-pack is in the ROUTES table"
+
+check-direct-visibility-ratchet:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    allowed=12
+    hits=$(find crates/*/src -name '*.rs' ! -name tests.rs ! -path 'crates/knot-acl/*' ! -path 'crates/knot-index/*' -exec awk '
+        FNR == 1 { test = 0 }
+        test && /^mod [a-z_]+ \{/ { nextfile }
+        { test = /^#\[cfg\(test\)\]/ }
+        /\.(visibility_of|can_access)\(/ { print FILENAME ":" FNR ": " $0 }
+    ' {} +)
+    count=$(printf '%s' "$hits" | grep -c . || [ $? = 1 ])
+    if [ "$count" -gt "$allowed" ]; then
+        echo "direct-visibility ratchet failed: $count direct visibility_of/can_access calls outside knot-acl, the limit is $allowed. decide through knot_acl::read_grant or a grant next to it" >&2
+        echo "$hits" >&2
+        exit 1
+    fi
+    if [ "$count" -lt "$allowed" ]; then
+        echo "direct-visibility ratchet failed: only $count direct calls are left, lower allowed to $count in this recipe" >&2
+        exit 1
+    fi
+    echo "ok: $count direct visibility_of/can_access calls outside knot-acl, none new"
 
 check-no-internal-grant:
     #!/usr/bin/env bash
