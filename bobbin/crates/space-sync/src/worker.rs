@@ -42,12 +42,12 @@ const LIST_REPO_OPS: &str = "org.tangled.space.listRepoOps";
 const DESCRIBE_KNOT: &str = "org.tangled.knot.describeKnot";
 const DESCRIBE_REPO: &str = "com.atproto.repo.describeRepo";
 const LIST_RECORDS: &str = "com.atproto.repo.listRecords";
+const GET_LATEST_COMMIT: &str = "com.atproto.sync.getLatestCommit";
 const GET_RECORD: &str = "com.atproto.repo.getRecord";
 const LIST_PRIVATE_REPOS: &str = "org.tangled.temp.repo.listPrivateRepos";
 const PAGE_LIMIT: usize = 100;
 const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
 const HOST_CONCURRENCY: usize = 4;
-const DEFAULT_LOOKBACK: Duration = Duration::from_secs(3600);
 const KNOT_RETRY_TTL: Duration = Duration::from_secs(600);
 const OVERFLOW_BACKOFF: Duration = Duration::from_secs(3600);
 const NOT_HERE_CACHE_SIZE: usize = 65_536;
@@ -134,6 +134,11 @@ enum Action {
     Delete,
     #[serde(other)]
     Other,
+}
+
+#[derive(Deserialize)]
+struct LatestCommit {
+    rev: Tid,
 }
 
 #[derive(Deserialize)]
@@ -725,6 +730,15 @@ impl SyncWorker {
     }
 
     async fn bootstrap_space(&self, knot: &Knot, repo: &Did<DefaultStr>) -> Result<(), SyncError> {
+        // fetch tip before listing or `pull_ops` misses writes made during bootstrap
+        let tip = self
+            .call_json::<LatestCommit>(
+                &knot.host,
+                GET_LATEST_COMMIT,
+                Some(knot.auth(repo)),
+                &[("did", repo.as_str())],
+            )
+            .await?;
         let described = self
             .call_json::<DescribedRepo>(
                 &knot.host,
@@ -767,8 +781,7 @@ impl SyncWorker {
                 return Err(self.over_capacity(repo));
             }
         }
-        self.index
-            .set_watermark(repo, lookback_tid(self.clock.now_unix_micros().raw()));
+        self.index.set_watermark(repo, tip.rev);
         debug!(repo = %repo, "space is bootstrapped");
         Ok(())
     }
@@ -1012,11 +1025,6 @@ impl SyncWorker {
 
 fn header_value(value: String) -> Result<http::HeaderValue, SyncError> {
     http::HeaderValue::from_str(&value).map_err(|e| SyncError::Read(e.to_string()))
-}
-
-fn lookback_tid(now_unix_micros: u64) -> Tid {
-    let lookback = DEFAULT_LOOKBACK.as_micros() as u64;
-    Tid::from_time(now_unix_micros.saturating_sub(lookback), 0)
 }
 
 fn record_body(

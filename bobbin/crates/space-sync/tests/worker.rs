@@ -36,6 +36,8 @@ const LIST_RECORDS: &str = "/xrpc/com.atproto.repo.listRecords";
 const GET_RECORD: &str = "/xrpc/com.atproto.repo.getRecord";
 const LIST_HOSTS: &str = "/xrpc/com.atproto.sync.listHosts";
 const LIST_PRIVATE: &str = "/xrpc/org.tangled.temp.repo.listPrivateRepos";
+const LATEST_COMMIT: &str = "/xrpc/com.atproto.sync.getLatestCommit";
+const TIP: &str = "3kzzzzzzzzzz2";
 
 fn signer() -> ServiceSigner {
     let key = SigningKey::from_slice(&[9u8; 32]).unwrap();
@@ -202,6 +204,13 @@ async fn listing(server: &MockServer, collection: &str, body: Value, priority: u
 }
 
 async fn seed(server: &MockServer) {
+    mount(
+        server,
+        LATEST_COMMIT,
+        Some(("did", REPO)),
+        json!({"cid": CID, "rev": TIP}),
+    )
+    .await;
     mount(
         server,
         DESCRIBE_REPO,
@@ -392,7 +401,7 @@ async fn bootstrap_space_w_applied_ops() {
 }
 
 #[tokio::test]
-async fn since_starts_one_hour_ago_not_epoch() {
+async fn since_starts_at_the_commit_the_listing_was_taken_at() {
     let fixture = fixture(live_space(), json!({"ops": []})).await;
     seed(&fixture.server).await;
     fixture.worker.round().await;
@@ -412,17 +421,7 @@ async fn since_starts_one_hour_ago_not_epoch() {
                 .map(|(_, value)| value.to_string())
         })
         .collect();
-    assert!(!sinces.is_empty(), "worker must poll op log");
-    let now = SystemClock::new().now_unix_micros().raw();
-    for since in sinces {
-        let tid = jacquard_common::types::tid::Tid::new(&since)
-            .unwrap_or_else(|e| panic!("since {since} isn't a TID: {e}"));
-        let age = now.saturating_sub(tid.timestamp());
-        assert!(
-            age <= 2 * 3_600 * 1_000_000,
-            "since {since} is {age}us in the past; the lookback time is a whole hour"
-        );
-    }
+    assert_eq!(sinces, [TIP]);
 }
 
 #[tokio::test]
@@ -507,7 +506,7 @@ async fn since_being_too_old_should_not_rebuild_w_records_that_were_deleted_duri
         "this collaborator that was removed while we were behind is now gone after rebuild"
     );
     assert!(viewed(|| fixture.index.permits(&repo, Some(&did(OWNER)))).await);
-    assert!(fixture.index.watermark(&repo).is_some());
+    assert_eq!(fixture.index.watermark(&repo).unwrap().as_ref(), TIP);
 }
 
 #[tokio::test]
