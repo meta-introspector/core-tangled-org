@@ -89,6 +89,7 @@
 	import Dropdown from "#lib/components/ui/Dropdown.svelte";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
 	import Kbd from "#lib/components/ui/Kbd.svelte";
+	import MarkdownSelectionToolbar from "#lib/components/ui/MarkdownSelectionToolbar.svelte";
 	import MarkdownTypeahead from "#lib/components/ui/MarkdownTypeahead.svelte";
 	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
@@ -149,6 +150,8 @@
 		{ label: "Image", icon: Image, format: image, pick: true }
 	];
 
+	const SELECTION_TOOLS = INLINE_TOOLS.filter((tool) => !tool.pick);
+
 	const BLOCK_TOOLS: Tool[] = [
 		{ label: "Code block", icon: SquareCode, format: codeBlock },
 		{ label: "Table", icon: Table, format: table },
@@ -184,7 +187,7 @@
 		value?: string;
 		markup: MarkupContext;
 		preview?: boolean;
-		toolbar?: boolean;
+		toolbar?: boolean | "selection";
 		id?: string;
 		name?: string;
 		rows?: number;
@@ -201,7 +204,6 @@
 		owner?: string;
 		// pending images, uploaded to owner when the record is saved
 		pending?: PendingImage[];
-		// the underlying field, for callers that size it or insert text themselves
 		element?: HTMLTextAreaElement;
 	}
 
@@ -234,6 +236,7 @@
 	const classes = $derived(markdownEditor({ transparent, compact, layered, disabled }));
 
 	let typeahead = $state<ReturnType<typeof MarkdownTypeahead>>();
+	let selectionBar = $state<ReturnType<typeof MarkdownSelectionToolbar>>();
 	let mac = $state(false);
 	let listOpen = $state(false);
 	let toolRow = $state<HTMLElement>();
@@ -334,6 +337,11 @@
 
 	const handleKeydown: KeyboardEventHandler<HTMLTextAreaElement> = (event) => {
 		if (typeahead?.keydown(event)) return;
+		if (event.key === "Escape" && selectionBar?.dismiss()) {
+			event.preventDefault();
+			event.stopPropagation();
+			return;
+		}
 		if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
 		if (event.key === "Enter") {
 			event.preventDefault();
@@ -507,6 +515,17 @@
 			onblur={() => typeahead?.close()}
 			class={classes.field()}
 		/>
+		{#if toolbar === "selection"}
+			<MarkdownSelectionToolbar
+				bind:this={selectionBar}
+				textarea={textareaEl}
+				disabled={disabled || preview}
+			>
+				{#each SELECTION_TOOLS as tool (tool.label)}
+					{@render toolButton(tool)}
+				{/each}
+			</MarkdownSelectionToolbar>
+		{/if}
 		{#if trailing}
 			<div class="shrink-0">
 				{@render trailing()}
@@ -539,7 +558,7 @@
 		{/if}
 	</div>
 
-	{#if !compact && toolbar}
+	{#if !compact && toolbar === true}
 		<div class={classes.toolbar()}>
 			<div
 				bind:this={toolRow}

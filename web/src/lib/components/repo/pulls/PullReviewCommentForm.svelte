@@ -65,14 +65,12 @@
 		await onsubmit?.(body, pinToCommit ? currentCommit : undefined);
 		// cleared only once the handler resolves, so a failed write doesn't eat what was typed
 		value = "";
-		preview = false;
 	});
 
 	const pinnable = $derived(allowPinToCommit && references.length === 0);
 	const framed = $derived(references.length > 0 || pinnable);
 
 	let field = $state<HTMLTextAreaElement>();
-	let preview = $state(false);
 
 	$effect(() => {
 		const el = field;
@@ -137,14 +135,13 @@
 {/snippet}
 
 {#snippet composer()}
-	<!-- the field sizes itself to the draft, so a drag handle would only be undone by the next keystroke -->
 	<div class="@container [&_textarea]:resize-none">
 		<MarkdownEditor
 			testid="reviewComment"
 			{markup}
 			{placeholder}
 			bind:value
-			bind:preview
+			toolbar="selection"
 			bind:element={field}
 			disabled={disabled || publish.loading}
 			trailing={actions}
