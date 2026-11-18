@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Set bobbin's own `tangled.api.viewer` cookie, which names the caller as the viewer of reads from a browser page on an origin bobbin lists for viewers. The cookie counts only on GET requests to routes where auth is optional, with no `Authorization` or `x-tangled-viewer` header, when it comes from one of those pages or the address bar: an `Origin` bobbin lists, a URL typed in, or a same-site link whose `Referer` is one of those pages. Needs one of those origins as `Origin`.",
+      "description": "Set the viewer cookie (`__Host-tangled.api.viewer` for HTTPS, `tangled.api.viewer` for HTTP) for optional-auth reads when `Authorization` and `x-tangled-viewer` are absent. Requires service auth and an allowed `Origin`, and applies only to requests from allowed origins, same-site `Referer`s, or direct navigation.",
       "output": {
         "encoding": "application/json",
         "schema": {

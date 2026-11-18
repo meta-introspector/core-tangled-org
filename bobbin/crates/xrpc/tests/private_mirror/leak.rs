@@ -382,14 +382,14 @@ fn bent(keys: &Keys, bound: &[(&str, Value)]) -> String {
 }
 
 fn cookie(request: &mut Request, token: &str, origin: Option<&str>) {
-    request.header("cookie", &format!("tangled.api.viewer={token}"));
+    request.header("cookie", &format!("{HOST_COOKIE}={token}"));
     if let Some(origin) = origin {
         request.header("origin", origin);
     }
 }
 
 fn link(request: &mut Request, token: &str, site: &str, referer: Option<&str>) {
-    request.header("cookie", &format!("tangled.api.viewer={token}"));
+    request.header("cookie", &format!("{HOST_COOKIE}={token}"));
     request.header("sec-fetch-site", site);
     if let Some(referer) = referer {
         request.header("referer", referer);
@@ -399,7 +399,7 @@ fn link(request: &mut Request, token: &str, site: &str, referer: Option<&str>) {
 /// callers that name a viewer without a pds token. none of them may count as the owner
 fn viewers(keys: &Arc<Keys>) -> Vec<Caller> {
     type Dress = fn(&Keys, &mut Request, &str);
-    let dressed: [(&str, Dress); 22] = [
+    let dressed: [(&str, Dress); 26] = [
         ("a stranger's viewer token", |k, request, _| {
             request.header(VIEWER_HEADER, &viewer(&k.bobbin, STRANGER, now()))
         }),
@@ -519,6 +519,44 @@ fn viewers(keys: &Arc<Keys>) -> Vec<Caller> {
                 request.header("origin", "https://elsewhere.example");
             },
         ),
+        (
+            "the owner's cookie under the http name from an https page",
+            |k, request, _| {
+                let owner = viewer(&k.bobbin, OWNER, now());
+                request.header("cookie", &format!("tangled.api.viewer={owner}"));
+                request.header("origin", WEB);
+            },
+        ),
+        (
+            "the owner's cookie under the http name typed in",
+            |k, request, _| {
+                let owner = viewer(&k.bobbin, OWNER, now());
+                request.header("cookie", &format!("tangled.api.viewer={owner}"));
+                request.header("sec-fetch-site", "none");
+            },
+        ),
+        ("two cookies, a stranger's first", |k, request, _| {
+            let (owner, stranger) = (
+                viewer(&k.bobbin, OWNER, now()),
+                viewer(&k.bobbin, STRANGER, now()),
+            );
+            request.header(
+                "cookie",
+                &format!("{HOST_COOKIE}={stranger}; {HOST_COOKIE}={owner}"),
+            );
+            request.header("origin", WEB);
+        }),
+        ("two cookies, the owner's first", |k, request, _| {
+            let (owner, stranger) = (
+                viewer(&k.bobbin, OWNER, now()),
+                viewer(&k.bobbin, STRANGER, now()),
+            );
+            request.header(
+                "cookie",
+                &format!("{HOST_COOKIE}={owner}; {HOST_COOKIE}={stranger}"),
+            );
+            request.header("origin", WEB);
+        }),
         (
             "the owner's cookie from a viewer origin next to another origin",
             |k, request, _| {

@@ -288,7 +288,7 @@ async fn without_viewer_origins_a_typed_in_url_names_no_viewer() {
     let typed = || {
         Request::builder()
             .uri(COVERAGE_PATH)
-            .header("cookie", format!("tangled.api.viewer={cookie}"))
+            .header("cookie", format!("__Host-tangled.api.viewer={cookie}"))
             .header("sec-fetch-site", "none")
             .body(Body::empty())
             .unwrap()

@@ -17,6 +17,8 @@ use crate::{AppState, Routes, XrpcError, no_store, rfc3339_millis};
 
 const X_TANGLED_VIEWER: &str = "x-tangled-viewer";
 const COOKIE_NAME: &str = "tangled.api.viewer";
+// a browser refuses this prefix with a domain, which keeps a sibling subdomain from planting one
+const HOST_COOKIE_NAME: &str = "__Host-tangled.api.viewer";
 const SEC_FETCH_SITE: &str = "sec-fetch-site";
 const CREATE_TOKEN: &str = "org.tangled.temp.viewer.createToken";
 const CREATE_SESSION: &str = "org.tangled.temp.viewer.createSession";
@@ -40,10 +42,7 @@ pub(crate) fn named(method: &Method, headers: &HeaderMap, state: &AppState) -> O
     }
     let token = match headers.get(X_TANGLED_VIEWER) {
         Some(header) => header.to_str().ok()?,
-        None => {
-            sent_by_a_viewer_page(headers, state).then_some(())?;
-            cookie(headers)?
-        }
+        None => cookie(headers, cookie_for_the_page(headers, state)?)?,
     };
     let now = state.clock.now_unix_micros().raw() / 1_000_000;
     state.signer.as_deref()?.viewer(token, now)
@@ -52,18 +51,26 @@ pub(crate) fn named(method: &Method, headers: &HeaderMap, state: &AppState) -> O
 // every page sends the cookie, so the browser's word on who asked decides. a fetch names its page
 // in origin. a link or an img sends none, and there a page can hide its referer but can't make
 // one up. bobbin's own pages never count because they show repo content
-fn sent_by_a_viewer_page(headers: &HeaderMap, state: &AppState) -> bool {
+fn cookie_for_the_page(headers: &HeaderMap, state: &AppState) -> Option<&'static str> {
     let origins = &state.viewer_origins;
     if headers.contains_key(ORIGIN) {
-        return origins.of(headers).is_some();
+        return origins.of(headers).map(cookie_name);
     }
     match headers.get(SEC_FETCH_SITE).map(HeaderValue::as_bytes) {
-        // the address bar or a bookmark
-        Some(b"none") => !origins.is_empty(),
-        Some(b"same-site") => {
-            referer_origin(headers).is_some_and(|origin| origins.contains(&origin))
-        }
-        _ => false,
+        // the address bar or a bookmark, with no page to tell http dev from prod
+        Some(b"none") => (!origins.is_empty()).then_some(HOST_COOKIE_NAME),
+        Some(b"same-site") => referer_origin(headers)
+            .filter(|origin| origins.contains(origin))
+            .map(|origin| cookie_name(&origin)),
+        _ => None,
+    }
+}
+
+fn cookie_name(origin: &HeaderValue) -> &'static str {
+    if origin.as_bytes().starts_with(b"https://") {
+        HOST_COOKIE_NAME
+    } else {
+        COOKIE_NAME
     }
 }
 
@@ -72,13 +79,16 @@ fn referer_origin(headers: &HeaderMap) -> Option<HeaderValue> {
     HeaderValue::from_str(&referer.origin().ascii_serialization()).ok()
 }
 
-fn cookie(headers: &HeaderMap) -> Option<&str> {
-    headers
+// two of the same name mean one was planted, and nothing tells which
+fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    let mut values = headers
         .get_all(COOKIE)
         .iter()
         .filter_map(|value| value.to_str().ok())
         .flat_map(|value| value.split(';'))
-        .find_map(|pair| pair.trim().strip_prefix(COOKIE_NAME)?.strip_prefix('='))
+        .filter_map(|pair| pair.trim().strip_prefix(name)?.strip_prefix('='));
+    let value = values.next()?;
+    values.next().is_none().then_some(value)
 }
 
 /// the token and when it expires
@@ -114,14 +124,14 @@ fn session(
     let origin = state.viewer_origins.of(headers).ok_or_else(|| {
         XrpcError::InvalidParams("a viewer session needs one of bobbin's viewer origins".into())
     })?;
-    let secure = if origin.as_bytes().starts_with(b"https://") {
-        "; Secure"
-    } else {
-        ""
+    let cookie = match cookie_name(origin) {
+        HOST_COOKIE_NAME => format!(
+            "{HOST_COOKIE_NAME}={token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age={max_age}"
+        ),
+        _ => {
+            format!("{COOKIE_NAME}={token}; HttpOnly; SameSite=Lax; Path=/xrpc; Max-Age={max_age}")
+        }
     };
-    let cookie = format!(
-        "{COOKIE_NAME}={token}; HttpOnly; SameSite=Lax; Path=/xrpc; Max-Age={max_age}{secure}"
-    );
     let cookie = HeaderValue::from_str(&cookie)
         .map_err(|e| XrpcError::Internal(format!("viewer cookie: {e}")))?;
     let mut response = no_store(Json(body).into_response());

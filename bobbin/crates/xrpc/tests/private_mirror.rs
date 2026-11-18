@@ -93,6 +93,7 @@ const VIEWER_HEADER: &str = "x-tangled-viewer";
 const CREATE_SESSION: &str = "org.tangled.temp.viewer.createSession";
 const DELETE_SESSION: &str = "org.tangled.temp.viewer.deleteSession";
 const WEB: &str = "https://tangled.example";
+const HOST_COOKIE: &str = "__Host-tangled.api.viewer";
 const DEV: &str = "http://localhost:5173";
 
 fn claims(token: &str) -> Value {
@@ -676,7 +677,7 @@ async fn the_owner_reads_their_private_repo_with_a_viewer_token_like_with_a_pds_
         // twin worlds because a read drops an edge whose record it can't fetch
         let (w, twin) = (world().await, world().await);
         let token = twin.minted(&twin.owner).await;
-        let cookie = format!("tangled.api.viewer={token}");
+        let cookie = format!("{HOST_COOKIE}={token}");
         let (viewer, origin) = match by_cookie {
             false => ((VIEWER_HEADER, token.as_str()), None),
             true => (("cookie", cookie.as_str()), Some(("origin", WEB))),
@@ -703,7 +704,7 @@ async fn the_owner_reads_their_private_repo_with_a_viewer_token_like_with_a_pds_
 #[tokio::test]
 async fn a_link_counts_the_cookie_only_from_a_viewer_page_or_the_address_bar() {
     let w = world().await;
-    let cookie = format!("tangled.api.viewer={}", w.minted(&w.owner).await);
+    let cookie = format!("{HOST_COOKIE}={}", w.minted(&w.owner).await);
     let page = format!("{WEB}/nel/shell-cove");
     let page = ("referer", page.as_str());
     let cases: [(&[(&str, &str)], bool); 3] = [
@@ -732,10 +733,32 @@ async fn a_link_counts_the_cookie_only_from_a_viewer_page_or_the_address_bar() {
 }
 
 #[tokio::test]
+async fn the_cookie_that_counts_follows_the_scheme_of_the_page() {
+    let w = world().await;
+    let (owner, stranger) = (w.minted(&w.owner).await, w.minted(&w.stranger).await);
+    let planted = format!("tangled.api.viewer={stranger}; {HOST_COOKIE}={owner}");
+    let plain = format!("tangled.api.viewer={owner}");
+    let host = format!("{HOST_COOKIE}={owner}");
+    let query = format!("repoDid={PRIVATE}");
+    for (origin, cookie, admitted) in [
+        (WEB, &planted, true),
+        (DEV, &plain, true),
+        (DEV, &host, false),
+    ] {
+        let headers = [("cookie", cookie.as_str()), ("origin", origin)];
+        let response = w
+            .viewing("org.tangled.repo.getRepoByRepoDid", &query, &headers)
+            .await;
+        let read = response.status() == StatusCode::OK;
+        assert_eq!(read, admitted, "{origin} {cookie}");
+    }
+}
+
+#[tokio::test]
 async fn a_personal_answer_to_a_token_viewer_is_private() {
     let w = world().await;
     let token = w.minted(&w.owner).await;
-    let cookie = format!("tangled.api.viewer={token}");
+    let cookie = format!("{HOST_COOKIE}={token}");
     for (route, query) in [
         (
             "org.tangled.feed.getTimeline",
@@ -779,12 +802,12 @@ async fn the_owner_starts_a_viewer_session_from_a_listed_origin() {
     assert_eq!(headers["access-control-allow-credentials"], "true");
     let cookie = set_cookie(&response).unwrap();
     let (token, attributes) = cookie
-        .strip_prefix("tangled.api.viewer=")
+        .strip_prefix("__Host-tangled.api.viewer=")
         .and_then(|cookie| cookie.split_once("; "))
         .unwrap();
     assert_eq!(
         attributes,
-        format!("HttpOnly; SameSite=Lax; Path=/xrpc; Max-Age={WEEK}; Secure")
+        format!("HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age={WEEK}")
     );
     assert_eq!(claims(token)["sub"], OWNER);
     let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
@@ -800,16 +823,26 @@ async fn the_owner_starts_a_viewer_session_from_a_listed_origin() {
 #[tokio::test]
 async fn ending_a_viewer_session_clears_the_cookie_it_set() {
     let w = world().await;
-    for (origin, secure) in [(WEB, "; Secure"), (DEV, "")] {
+    for (origin, cleared_as) in [
+        (
+            WEB,
+            "__Host-tangled.api.viewer=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0",
+        ),
+        (
+            DEV,
+            "tangled.api.viewer=; HttpOnly; SameSite=Lax; Path=/xrpc; Max-Age=0",
+        ),
+    ] {
         let mint = viewer_token(&w.owner, BOBBIN, CREATE_SESSION);
         let set = set_cookie(&w.session(CREATE_SESSION, Some(origin), Some(&mint)).await).unwrap();
         let response = w.session(DELETE_SESSION, Some(origin), None).await;
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()["cache-control"], "no-store");
         let cleared = set_cookie(&response).unwrap();
-        let attributes = format!("HttpOnly; SameSite=Lax; Path=/xrpc; Max-Age=0{secure}");
-        assert_eq!(cleared, format!("tangled.api.viewer=; {attributes}"));
-        let (_, set) = set.split_once("; ").unwrap();
+        assert_eq!(cleared, cleared_as);
+        let (pair, set) = set.split_once("; ").unwrap();
+        let (_, attributes) = cleared_as.split_once("; ").unwrap();
+        assert_eq!(pair.split('=').next(), cleared_as.split('=').next());
         assert_eq!(
             set.replace(&format!("Max-Age={WEEK}"), "Max-Age=0"),
             attributes

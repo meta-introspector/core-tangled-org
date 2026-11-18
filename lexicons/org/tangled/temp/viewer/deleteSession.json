@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Clear bobbin's `tangled.api.viewer` cookie. Needs an `Origin` bobbin lists for viewers, no auth.",
+      "description": "Clear the viewer cookie (`__Host-tangled.api.viewer` for HTTPS, `tangled.api.viewer` for HTTP). Requires an allowed `Origin`, no auth.",
       "output": {
         "encoding": "application/json",
         "schema": {
