@@ -83,8 +83,10 @@
 	let latest = 0;
 
 	const full = $derived(keys.length >= PINNED_LIMIT);
+	// a pin is a public record naming the repo
 	const options = $derived(
 		results
+			.filter((repo) => !repo.private)
 			.map((repo) => ({ repo, key: pinKeyOf(repo) }))
 			.filter(({ key }) => !keys.includes(key))
 			.map(({ repo, key }) => ({ value: key, label: repo.name, hint: repo.knot }))
