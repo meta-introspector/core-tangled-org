@@ -40,11 +40,11 @@
 		expect(starredBy.getAttribute("href")).toBe("/alice.test/tangled/stars");
 	};
 
-	// both write a public record naming the repo
 	const offersNoPublicRecord = async ({ canvas }: PlayContext) => {
-		await canvas.findAllByRole("link", { name: "Fork" });
+		await canvas.findByRole("link", { name: repo.name });
 		await expect(canvas.queryAllByTitle("Starred by")).toEqual([]);
 		await expect(canvas.queryAllByTestId("watch")).toEqual([]);
+		await expect(canvas.queryAllByRole("link", { name: "Fork" })).toEqual([]);
 	};
 
 	const fullMetadata = async (context: PlayContext) => {

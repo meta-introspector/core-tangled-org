@@ -36,7 +36,7 @@
 
 {#snippet repoActions(className: string, itemClass: string | undefined)}
 	<div class={className}>
-		<!-- a star or a watch is a public record naming the repo -->
+		<!-- a star or a watch is a public record naming the repo, and the knot refuses a fork -->
 		{#if !repo.private}
 			<StarButton
 				subject={{
@@ -49,35 +49,33 @@
 				initialRkey={viewerStarRkey}
 				class={itemClass ?? "flex-1"}
 			/>
-		{/if}
-		<ButtonGroup class={itemClass ?? "flex-1"}>
-			<Button
-				href={resolve(`${base}/fork` as "/")}
-				variant="default"
-				icon={GitFork}
-				disabled={!repo.git}
-				title={repo.git ? undefined : "This repository doesn't support git"}
-				class="flex-1 px-md!"
-			>
-				Fork
-			</Button>
-			<Button href={resolve(`${base}/forks` as "/")} variant="ghost" title="Forked by">
-				{#if typeof counts === "object" && counts !== null && "then" in counts}
-					<Pending>
-						{#snippet skeleton()}
-							<Bones
-								capture={bonesLoadingprimitivesCount}
-								class="inline-block w-8 align-middle"
-							/>
-						{/snippet}
-						{formatCount((await counts).forks)}
-					</Pending>
-				{:else}
-					{formatCount(counts.forks)}
-				{/if}
-			</Button>
-		</ButtonGroup>
-		{#if !repo.private}
+			<ButtonGroup class={itemClass ?? "flex-1"}>
+				<Button
+					href={resolve(`${base}/fork` as "/")}
+					variant="default"
+					icon={GitFork}
+					disabled={!repo.git}
+					title={repo.git ? undefined : "This repository doesn't support git"}
+					class="flex-1 px-md!"
+				>
+					Fork
+				</Button>
+				<Button href={resolve(`${base}/forks` as "/")} variant="ghost" title="Forked by">
+					{#if typeof counts === "object" && counts !== null && "then" in counts}
+						<Pending>
+							{#snippet skeleton()}
+								<Bones
+									capture={bonesLoadingprimitivesCount}
+									class="inline-block w-8 align-middle"
+								/>
+							{/snippet}
+							{formatCount((await counts).forks)}
+						</Pending>
+					{:else}
+						{formatCount(counts.forks)}
+					{/if}
+				</Button>
+			</ButtonGroup>
 			<SubscribeButton
 				repoDid={repo.repoDid ?? ""}
 				initialRkey={viewerSubscriptionRkey}
