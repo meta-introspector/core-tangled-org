@@ -95,7 +95,7 @@ use knot_secrets::SealedStore;
 use knot_storage::{RepoKv, RepoKvKey, StorageError};
 use knot_types::{
     AccountDid, AdmissionPolicy, AppviewEndpoint, ClonePath, ContributionPolicy, Indexers,
-    KnotHostname, KnotId, KnotServiceUrl, Nsid, OwnerRef, RepoDid, UnixSeconds,
+    KnotHostname, KnotId, KnotServiceUrl, Nsid, OwnerDid, OwnerRef, RepoDid, RepoRkey, UnixSeconds,
 };
 
 use base64::Engine;
@@ -1622,20 +1622,43 @@ pub(crate) async fn resolve_declared<H: HttpTransport, C: Clock>(
     path: &ClonePath,
 ) -> Result<RepoDid, XrpcError> {
     let not_found = || XrpcError::not_found("Repository not found");
-    let did = match state.atproto.try_find_declaration(owner, path).await {
-        Ok(Some(did)) => did,
-        Ok(None) => return Err(not_found()),
-        Err(error) => {
-            return Err(XrpcError::upstream_unavailable(format!(
-                "the repository's declaration wouldn't resolve: {error}"
-            )));
-        }
+    let did = match lookup_repo_local(state, owner, path).await {
+        Some(did) => did,
+        None => match state.atproto.try_find_declaration(owner, path).await {
+            Ok(Some(did)) => did,
+            Ok(None) => return Err(not_found()),
+            Err(error) => {
+                return Err(XrpcError::upstream_unavailable(format!(
+                    "the repository's declaration wouldn't resolve: {error}"
+                )));
+            }
+        },
     };
     match state.index.owner_of(&did) {
         Resolved::Ready(Some(_)) => Ok(did),
         Resolved::Ready(None) => Err(not_found()),
         Resolved::Warming => Err(crate::reads::warming()),
     }
+}
+
+async fn lookup_repo_local<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    owner: &OwnerRef,
+    path: &ClonePath,
+) -> Option<RepoDid> {
+    let owner: OwnerDid = match owner {
+        OwnerRef::Did(did) => did.clone(),
+        OwnerRef::Handle(handle) => state
+            .atproto
+            .resolve_handle_to_did(handle)
+            .await
+            .ok()?
+            .into(),
+    };
+    path.rkeys().find_map(|rkey| {
+        let slug = RepoRkey::new(rkey.as_str().to_lowercase()).ok()?;
+        state.index.lookup_repo(&owner, &slug)
+    })
 }
 
 #[cfg(test)]

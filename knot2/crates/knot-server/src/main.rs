@@ -67,6 +67,7 @@ impl knot_maintenance::RepoSource for IndexRepos {
 
 struct AtprotoDeclarationResolver<H, C> {
     atproto: Arc<Atproto<H, C>>,
+    index: Arc<Index>,
 }
 
 impl<H: HttpTransport, C: Clock> knot_pack::DeclarationResolver
@@ -79,6 +80,24 @@ impl<H: HttpTransport, C: Clock> knot_pack::DeclarationResolver
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<knot_types::RepoDid>> + Send + '_>>
     {
         Box::pin(async move {
+            let owner_did = match &owner {
+                knot_types::OwnerRef::Did(did) => Some(did.clone()),
+                knot_types::OwnerRef::Handle(handle) => self
+                    .atproto
+                    .resolve_handle_to_did(handle)
+                    .await
+                    .ok()
+                    .map(Into::into),
+            };
+            let local = owner_did.and_then(|owner| {
+                path.rkeys().find_map(|rkey| {
+                    let slug = knot_types::RepoRkey::new(rkey.as_str().to_lowercase()).ok()?;
+                    self.index.lookup_repo(&owner, &slug)
+                })
+            });
+            if local.is_some() {
+                return local;
+            }
             self.atproto
                 .try_find_declaration(&owner, &path)
                 .await
@@ -325,6 +344,8 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     let warm = Arc::clone(&index);
     tokio::task::spawn_blocking(move || warm.warm_collaborators());
     tokio::spawn(retry_unreadable(Arc::clone(&index)));
+    let warm = Arc::clone(&index);
+    tokio::task::spawn_blocking(move || warm.warm_declarations());
 
     let http = ReqwestHttp::new(config.http_limits()).context("build outbound HTTP client")?;
     let git_http: Arc<dyn knot_runtime::HttpTransport> = Arc::new(
@@ -773,6 +794,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     let declaration_resolver: Arc<dyn knot_pack::DeclarationResolver> =
         Arc::new(AtprotoDeclarationResolver {
             atproto: Arc::clone(&atproto),
+            index: Arc::clone(&index),
         });
     let (write_routes, early_data_safe) = knot_pack::edge_routes(knot_pack::EdgeConfig {
         receive: Some(receive_advertiser),

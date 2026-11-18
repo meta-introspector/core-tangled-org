@@ -145,17 +145,35 @@ pub(crate) async fn run_exec<H: HttpTransport, C: Clock>(
                 );
                 return fail(channel, &state.catalog.ssh.too_many_operations.text()).await;
             };
-            match state.atproto.try_find_declaration(&owner, &path).await {
-                Ok(Some(did)) => did,
-                Ok(None) => {
-                    fail(channel, &state.catalog.ssh.repo_not_found.text()).await;
-                    return;
-                }
-                Err(error) => {
-                    tracing::warn!(%owner, %error, "the repository's declaration wouldn't resolve");
-                    fail(channel, &state.catalog.ssh.repo_not_found.text()).await;
-                    return;
-                }
+            let owner_did = match &owner {
+                knot_types::OwnerRef::Did(did) => Some(did.clone()),
+                knot_types::OwnerRef::Handle(handle) => state
+                    .atproto
+                    .resolve_handle_to_did(handle)
+                    .await
+                    .ok()
+                    .map(OwnerDid::from),
+            };
+            let local = owner_did.and_then(|owner| {
+                path.rkeys().find_map(|rkey| {
+                    let slug = knot_types::RepoRkey::new(rkey.as_str().to_lowercase()).ok()?;
+                    state.index.lookup_repo(&owner, &slug)
+                })
+            });
+            match local {
+                Some(did) => did,
+                None => match state.atproto.try_find_declaration(&owner, &path).await {
+                    Ok(Some(did)) => did,
+                    Ok(None) => {
+                        fail(channel, &state.catalog.ssh.repo_not_found.text()).await;
+                        return;
+                    }
+                    Err(error) => {
+                        tracing::warn!(%owner, %error, "the repository's declaration wouldn't resolve");
+                        fail(channel, &state.catalog.ssh.repo_not_found.text()).await;
+                        return;
+                    }
+                },
             }
         }
     };

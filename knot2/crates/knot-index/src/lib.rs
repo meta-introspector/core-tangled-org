@@ -1,4 +1,5 @@
 mod coverage;
+mod declared;
 mod error;
 mod generation;
 mod indexer_lists;
@@ -28,13 +29,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use knot_cob::{ChangePayload, CobStore, Evaluate};
+use knot_cob2::Store;
 pub use knot_cobs::Entry;
 use knot_cobs::{BlocklistCob, MembersCob, StoredManifest};
 use knot_git::{Layout, Repo};
 use knot_record::manifest::{MANIFEST_RKEY, manifest_collection};
 use knot_types::{
     AccountDid, ContributionPolicy, Indexer, Indexers, OfferedKey, OwnerDid, RecordAddress,
-    RecordRkey, RepoDid, RepoPolicy, ServiceDid, UnixSeconds, Visibility,
+    RecordBody, RecordRkey, RepoDid, RepoPolicy, RepoRkey, ServiceDid, UnixSeconds, Visibility,
 };
 use tokio::sync::watch;
 
@@ -372,6 +374,23 @@ enum Recheck {
     Everything,
 }
 
+fn manifest_address() -> RecordAddress {
+    RecordAddress::new(
+        manifest_collection(),
+        RecordRkey::new(MANIFEST_RKEY).expect("Manifest rkey is a valid record key"),
+    )
+}
+
+fn manifest_in(repo: &RepoDid, store: &Store) -> Result<Option<StoredManifest>, IndexError> {
+    store
+        .record_bytes_at_tip(&chain_address(&manifest_address()))?
+        .map(|bytes| {
+            serde_ipld_dagcbor::from_slice(&bytes)
+                .map_err(|error| IndexError::Chain(format!("{repo}'s manifest: {error}")))
+        })
+        .transpose()
+}
+
 fn sorted(mut subjects: Vec<AccountDid>) -> Vec<AccountDid> {
     subjects.sort();
     subjects.dedup();
@@ -401,6 +420,7 @@ pub struct Index {
     interner: Interner,
     members: GrantSetProjection<MembersCob>,
     blocklist: GrantSetProjection<BlocklistCob>,
+    declared: declared::DeclaredIndex,
     collaborators: CollaboratorsProjection,
     keys: KeyProjection,
     leases: ReadLeases,
@@ -424,6 +444,7 @@ impl Index {
             interner: Interner::new(),
             members: GrantSetProjection::new(),
             blocklist: GrantSetProjection::new(),
+            declared: declared::DeclaredIndex::default(),
             collaborators: CollaboratorsProjection::new(),
             keys: KeyProjection::new(config.key_budget),
             leases: ReadLeases::new(config.lease_ttl.get().max(config.lease_bounds.max.get())),
@@ -493,6 +514,53 @@ impl Index {
             .count()
     }
 
+    pub fn warm_declarations(&self) -> usize {
+        let repos = match self.hosted_repos() {
+            Ok(repos) => repos,
+            Err(error) => {
+                tracing::error!(%error, "declarations unread");
+                return 1;
+            }
+        };
+        repos
+            .iter()
+            .filter(|repo| {
+                let read = self
+                    .layout
+                    .open(repo)
+                    .map_err(IndexError::from)
+                    .and_then(|git| manifest_in(repo, &Store::open(git.git().clone())));
+                match read {
+                    Ok(manifest) => {
+                        self.declared.warm(repo, manifest.as_ref());
+                        false
+                    }
+                    Err(error) => {
+                        tracing::warn!(repo = repo.as_str(), %error, "the manifest wouldn't read");
+                        true
+                    }
+                }
+            })
+            .count()
+    }
+
+    pub fn lookup_repo(&self, owner: &OwnerDid, slug: &RepoRkey) -> Option<RepoDid> {
+        self.declared.lookup(owner, slug)
+    }
+
+    pub fn record_written(&self, repo: &RepoDid, address: &RecordAddress, body: &RecordBody) {
+        if *address != manifest_address() {
+            return;
+        }
+        match serde_ipld_dagcbor::from_slice::<StoredManifest>(body.as_bytes()) {
+            Ok(manifest) => self.declared.set(repo, &manifest),
+            Err(error) => {
+                tracing::warn!(repo = repo.as_str(), %error, "the written manifest wouldn't parse");
+                self.declared.forget(repo);
+            }
+        }
+    }
+
     fn unreadable_repo(&self, repo: &RepoDid) -> bool {
         self.interner
             .repo(repo)
@@ -533,6 +601,7 @@ impl Index {
     }
 
     pub fn forget_repo(&self, repo: &RepoDid) {
+        self.declared.forget(repo);
         if let Some(key) = self.interner.repo(repo) {
             self.collaborators.drop_repo(key);
             let ticket = self.indexer_lists.ticket();
@@ -888,18 +957,7 @@ impl Index {
     }
 
     fn read_manifest(&self, repo: &RepoDid) -> Result<Option<StoredManifest>, IndexError> {
-        let git = self.layout.open(repo)?;
-        let address = RecordAddress::new(
-            manifest_collection(),
-            RecordRkey::new(MANIFEST_RKEY).expect("Manifest rkey is a valid record key"),
-        );
-        knot_cob2::Store::open(git.git().clone())
-            .record_bytes_at_tip(&chain_address(&address))?
-            .map(|bytes| {
-                serde_ipld_dagcbor::from_slice(&bytes)
-                    .map_err(|error| IndexError::Chain(format!("{repo}'s manifest: {error}")))
-            })
-            .transpose()
+        manifest_in(repo, &Store::open(self.layout.open(repo)?.git().clone()))
     }
 
     pub fn owner_of(&self, repo: &RepoDid) -> Resolved<Option<OwnerDid>> {
