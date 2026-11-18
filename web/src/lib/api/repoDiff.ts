@@ -271,6 +271,7 @@ const buildDiff = (diffs: MirrorFileDiff[], contents: ContentsSource): RepoDiff 
 		}
 		return { ...base, sides: { lhs: file.lhsSrc, rhs: file.rhsSrc } };
 	});
+	files.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
 	return { files, stat, contents };
 };
