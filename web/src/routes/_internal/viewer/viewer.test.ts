@@ -52,7 +52,7 @@ describe("POST /_internal/viewer", () => {
 		expect(String(url)).toBe("https://bobbin.test/xrpc/org.tangled.temp.viewer.createToken");
 		expect(new Headers(init?.headers).get("authorization")).toBe("Bearer pds-token");
 		expect(cookies.set).toHaveBeenCalledWith(
-			"tangled.viewer",
+			"__Host-tangled.viewer",
 			viewer,
 			expect.objectContaining({ httpOnly: true, secure: true, sameSite: "lax", path: "/" })
 		);
@@ -67,11 +67,12 @@ describe("POST /_internal/viewer", () => {
 		});
 	});
 
-	it("leaves secure off on plain http", async () => {
+	it("leaves secure and the host prefix off on plain http", async () => {
 		const { cookies } = await post(
 			{ origin: "http://127.0.0.1:5173", "content-type": "application/json" },
 			"http://127.0.0.1:5173"
 		);
+		expect(cookies.set.mock.calls[0][0]).toBe("tangled.viewer");
 		expect(cookies.set.mock.calls[0][2].secure).toBe(false);
 	});
 
@@ -105,7 +106,7 @@ describe("DELETE /_internal/viewer", () => {
 		const { response, cookies } = await call(DELETE, { method: "DELETE", headers: sameOrigin });
 		expect(response.status).toBe(200);
 		expect(cookies.delete).toHaveBeenCalledWith(
-			"tangled.viewer",
+			"__Host-tangled.viewer",
 			expect.objectContaining({ path: "/" })
 		);
 	});

@@ -4,10 +4,10 @@ import { cookieDiffFold } from "#lib/components/repo/diffFold.ts";
 import { cookieDiffStyle } from "#lib/components/repo/diffStyle.ts";
 import { migrationPending } from "#lib/migration/status.ts";
 import { getPublicConfig } from "#lib/server/config.ts";
-import { VIEWER_COOKIE, viewerClaims } from "#lib/server/viewer.ts";
+import { viewerClaims, viewerCookie } from "#lib/server/viewer.ts";
 import type { LayoutServerLoad } from "./$types";
 
-export const load: LayoutServerLoad = async ({ cookies, fetch, platform }) => {
+export const load: LayoutServerLoad = async ({ cookies, fetch, platform, url, request }) => {
 	const did = cookies.get("tangled.currentDid");
 	const handle = cookies.get("tangled.currentHandle");
 	const publicConfig = getPublicConfig(platform);
@@ -24,7 +24,7 @@ export const load: LayoutServerLoad = async ({ cookies, fetch, platform }) => {
 	return {
 		publicConfig,
 		auth: did ? { did, handle: handle ?? did } : null,
-		viewer: viewerClaims(cookies.get(VIEWER_COOKIE)),
+		viewer: viewerClaims(cookies.get(viewerCookie({ url, request }))),
 		migrationPending: pending,
 		onboardingNudge: did !== undefined && cookies.get(NUDGE_COOKIE) === did,
 		diffStyle: cookieDiffStyle(cookies),

@@ -4,7 +4,7 @@ import { mainSchema as createTokenSchema } from "#lib/api/lexicons/types/org/tan
 import { errorMessage, httpStatusFor } from "#lib/api/load.ts";
 import { getConfig } from "#lib/server/config.ts";
 import { isSecureRequest, noStore, requestOrigin } from "#lib/server/github/http.ts";
-import { VIEWER_COOKIE, viewerClaims } from "#lib/server/viewer.ts";
+import { viewerClaims, viewerCookie } from "#lib/server/viewer.ts";
 import type { RequestEvent, RequestHandler } from "./$types";
 
 // another site must not plant its own viewer in someone's browser. json can't come
@@ -24,7 +24,7 @@ const cookieOptions = ({ request, url }: RequestEvent, maxAge: number) => ({
 
 const forbidden = () => json({ error: "forbidden" }, { status: 403, headers: noStore() });
 
-// takes a pds token the browser minted for bobbin's createToken
+// accepts a pds token the browser minted for bobbin's createToken
 export const POST: RequestHandler = async (event) => {
 	const { request, cookies, fetch } = event;
 	if (!allowed(event)) return forbidden();
@@ -50,12 +50,12 @@ export const POST: RequestHandler = async (event) => {
 	if (!claims) return json({ error: "bad token" }, { status: 502, headers: noStore() });
 
 	const maxAge = Math.floor((claims.expiresAt - Date.now()) / 1000);
-	cookies.set(VIEWER_COOKIE, token, cookieOptions(event, maxAge));
+	cookies.set(viewerCookie(event), token, cookieOptions(event, maxAge));
 	return json(claims, { headers: noStore() });
 };
 
 export const DELETE: RequestHandler = async (event) => {
 	if (!allowed(event)) return forbidden();
-	event.cookies.delete(VIEWER_COOKIE, cookieOptions(event, 0));
+	event.cookies.delete(viewerCookie(event), cookieOptions(event, 0));
 	return json({ ok: true }, { headers: noStore() });
 };

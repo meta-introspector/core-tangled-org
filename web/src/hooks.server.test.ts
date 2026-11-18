@@ -515,7 +515,12 @@ describe("handleFetch", () => {
 
 	const call = async (request: Request, fetch: (request: Request) => Promise<Response>) =>
 		handleFetch({
-			event: { cookies: jar({}), locals: {}, url: new URL("https://next.tangled.org/") },
+			event: {
+				cookies: jar({}),
+				locals: {},
+				url: new URL("https://next.tangled.org/"),
+				request: new Request("https://next.tangled.org/")
+			},
 			request,
 			fetch
 		} as unknown as Parameters<typeof handleFetch>[0]);
@@ -604,18 +609,23 @@ describe("handleFetch", () => {
 });
 
 const signedIn = (viewer: string, current = viewer) =>
-	jar({ "tangled.viewer": viewerJwt(viewer), "tangled.currentDid": current });
+	jar({ "__Host-tangled.viewer": viewerJwt(viewer), "tangled.currentDid": current });
 
 describe("the viewer cookie", () => {
+	const page = new URL("https://next.tangled.org/");
 	const sent = async (request: Request, cookies: ReturnType<typeof jar>) => {
 		const fetch = vi.fn(async (_: Request) => new Response("ok"));
 		await handleFetch({
-			event: { cookies, locals: {}, url: new URL("https://next.tangled.org/") },
+			event: { cookies, locals: {}, url: page, request: new Request(page) },
 			request,
 			fetch
 		} as unknown as Parameters<typeof handleFetch>[0]);
 		return fetch.mock.calls[0][0].headers.get("x-tangled-viewer");
 	};
+	it("isn't read under its plain name on https, where a sibling subdomain could set it", async () => {
+		const tossed = jar({ "tangled.viewer": viewerJwt(bob), "tangled.currentDid": bob });
+		expect(await sent(new Request("https://bobbin.test/xrpc/x"), tossed)).toBeNull();
+	});
 
 	it("goes to bobbin as a header", async () => {
 		const request = new Request("https://bobbin.test/xrpc/x");
@@ -634,7 +644,7 @@ describe("the viewer cookie", () => {
 
 	it("stays home when nobody is signed in", async () => {
 		const request = new Request("https://bobbin.test/xrpc/x");
-		expect(await sent(request, jar({ "tangled.viewer": viewerJwt(alice) }))).toBeNull();
+		expect(await sent(request, jar({ "__Host-tangled.viewer": viewerJwt(alice) }))).toBeNull();
 	});
 
 	describe("on a subdomain of the page's host", () => {
@@ -652,7 +662,8 @@ describe("the viewer cookie", () => {
 				event: {
 					cookies: signedIn(alice),
 					locals: {},
-					url: new URL("https://tangled.test/")
+					url: new URL("https://tangled.test/"),
+					request: new Request("https://tangled.test/")
 				},
 				request: new Request(`${bobbinUrl}/xrpc/x`),
 				fetch: kit
@@ -680,7 +691,8 @@ describe("the viewer cookie", () => {
 			event: {
 				cookies: signedIn(alice),
 				locals: {},
-				url: new URL("https://next.tangled.org/")
+				url: new URL("https://next.tangled.org/"),
+				request: new Request("https://next.tangled.org/")
 			},
 			request,
 			fetch

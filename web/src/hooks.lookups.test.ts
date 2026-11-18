@@ -54,14 +54,18 @@ const bobbin = async (request: Request) => {
 	);
 };
 
-const signedIn = (did: string) => ({ "tangled.viewer": viewerJwt(did), "tangled.currentDid": did });
+const signedIn = (did: string) => ({
+	"__Host-tangled.viewer": viewerJwt(did),
+	"tangled.currentDid": did
+});
 
 // one page request on the server, resolving the repo the way the repo layout does
 const resolveAs = (cookies: Record<string, string>, name = "secret") => {
 	const event = {
 		cookies: { get: (name: string) => cookies[name] },
 		locals: {},
-		url: new URL("https://tangled.test/alice/secret")
+		url: new URL("https://tangled.test/alice/secret"),
+		request: new Request("https://tangled.test/alice/secret")
 	};
 	const ctx = createBobbinClient({
 		serviceUrl: "https://bobbin.test",

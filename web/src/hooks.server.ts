@@ -66,8 +66,7 @@ const withSecurityHeaders = (res: Response): Response =>
 // a signed-in page may show private repos, some of them streamed in after the headers
 // went out. a route that set its own caching keeps it unless bobbin said it was personal
 const withViewerCaching = (res: Response, event: RequestEvent): Response =>
-	event.locals.bobbinNoStore ||
-	(viewerToken(event.cookies) !== null && !res.headers.has("cache-control"))
+	event.locals.bobbinNoStore || (viewerToken(event) !== null && !res.headers.has("cache-control"))
 		? withHeaders(res, [["cache-control", "private, no-store"]])
 		: res;
 
@@ -193,7 +192,7 @@ export const handleFetch: HandleFetch = async (input) => {
 	const url = new URL(input.request.url);
 	const host = upstreamHost(url, ours);
 	const toBobbin = isBobbin(url);
-	const token = toBobbin ? viewerToken(input.event.cookies) : null;
+	const token = toBobbin ? viewerToken(input.event) : null;
 	const request = toBobbin ? withViewer(input.request, token) : input.request;
 	const fetch = toBobbin && onSubdomain(url, input.event.url) ? globalThis.fetch : input.fetch;
 	let timedOut = false;
