@@ -72,7 +72,6 @@ use bobbin_types::record::RecordBody;
 use futures::Stream;
 use futures::stream::{self, StreamExt, TryStreamExt};
 use jacquard_axum::service_auth::{self, ServiceAuthConfig};
-use jacquard_common::service_auth::{parse_jwt, verify_signature};
 use jacquard_common::types::datetime::Datetime;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::handle::Handle;
@@ -85,7 +84,6 @@ use jacquard_identity::JacquardResolver;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::convert::Infallible;
 use std::time::Duration;
-use tangled_axum::atproto::resolve_signing_key;
 use thiserror::Error;
 use tokio::time::Instant;
 use url::form_urlencoded;
@@ -117,7 +115,7 @@ mod search;
 mod view;
 mod viewer;
 
-use auth::OptionalAuth;
+use auth::{OptionalAuth, Private, Verified};
 pub use backpressure::{
     AwaitLimiter, AwaitPermit, HeavyLimiter, HeavyPermit, MaxAwaiting, MaxInFlight,
     PerRequestAnonBytes, PressureVerdict, ReservedFloor,
@@ -280,7 +278,7 @@ pub struct AppState {
     pub stream_health: Option<Arc<StreamHealth>>,
     pub moderation: Option<Moderation>,
     pub hydrant: Option<HydrantClient>,
-    pub private: PrivateReader,
+    private: Private,
     pub signer: Option<Arc<ServiceSigner>>,
     viewer_ttl: Duration,
     clock: Arc<dyn Clock>,
@@ -342,7 +340,7 @@ impl AppState {
             stream_health: None,
             moderation: None,
             hydrant: None,
-            private: PrivateReader::default(),
+            private: Private::default(),
             signer: None,
             viewer_ttl: viewer::DEFAULT_TTL,
             clock: Arc::new(bobbin_runtime::SystemClock::new()),
@@ -361,11 +359,7 @@ impl AppState {
     }
 
     // refused viewers get empty lists, same as a repo that isn't indexed
-    fn seen_by(
-        mut self,
-        subject: Option<&Did<DefaultStr>>,
-        viewer: Option<&Did<DefaultStr>>,
-    ) -> Self {
+    fn seen_by(mut self, subject: Option<&Did<DefaultStr>>, viewer: Option<&Verified>) -> Self {
         if subject.is_some_and(|did| self.private.refuses(did, viewer)) {
             self.edges = self.empty_edges.clone();
         }
@@ -472,7 +466,7 @@ impl AppState {
     }
 
     pub fn with_private(mut self, private: PrivateReader) -> Self {
-        self.private = private;
+        self.private = Private::new(private);
         self
     }
 
@@ -1663,7 +1657,7 @@ pub(crate) fn parse_limit(raw: Option<u32>) -> Result<PageLimit, XrpcError> {
 
 async fn resolve_for_view(
     state: &AppState,
-    verified: Option<&Did<DefaultStr>>,
+    verified: Option<&Verified>,
     expected_nsid: &Nsid<DefaultStr>,
     uri: AtUri<DefaultStr>,
 ) -> Result<Arc<RecordBody>, XrpcError> {
@@ -1684,7 +1678,7 @@ async fn resolve_for_view(
 
 async fn resolve(
     state: &AppState,
-    verified: Option<&Did<DefaultStr>>,
+    verified: Option<&Verified>,
     expected: ExpectedNsid,
     uri: AtUri<DefaultStr>,
 ) -> Result<(Arc<RecordBody>, Did<DefaultStr>), XrpcError> {
@@ -1785,7 +1779,7 @@ where
 
 async fn fetch_from_uri<R, V>(
     state: &AppState,
-    verified: Option<&Did<DefaultStr>>,
+    verified: Option<&Verified>,
     uri: AtUri<DefaultStr>,
 ) -> Result<(Arc<RecordBody>, V), XrpcError>
 where
@@ -1805,7 +1799,7 @@ where
 
 pub(crate) async fn fetch<R, V>(
     state: &AppState,
-    verified: Option<&Did<DefaultStr>>,
+    verified: Option<&Verified>,
     uri: &AtUri<DefaultStr>,
 ) -> Result<(Arc<RecordBody>, V), XrpcError>
 where
@@ -1850,16 +1844,16 @@ async fn get_repo_by_name(
     get_manifest(&state, verified.as_ref(), view::manifest_uri(&repo_did)).await
 }
 
-fn auth_did(auth: &Option<auth::Viewer>) -> Option<Did<DefaultStr>> {
-    auth.as_ref().map(|auth| auth.did().into_static())
+fn auth_did(auth: &Option<auth::Viewer>) -> Option<Verified> {
+    auth.as_ref().map(auth::Viewer::verified)
 }
 
 fn repo_did(
     claims: &ClaimIndex,
-    private: &PrivateReader,
+    private: &Private,
     owner: &Did<DefaultStr>,
     name: &str,
-    verified: Option<&Did<DefaultStr>>,
+    verified: Option<&Verified>,
 ) -> Option<Did<DefaultStr>> {
     let name = name.to_ascii_lowercase();
     claims
@@ -1879,7 +1873,7 @@ struct RepoOutput {
 
 async fn get_manifest(
     state: &AppState,
-    verified: Option<&Did<DefaultStr>>,
+    verified: Option<&Verified>,
     uri: AtUri<DefaultStr>,
 ) -> Result<Json<Deduped<RepoOutput>>, XrpcError> {
     let repo_did = owner_did_from_aturi(&uri);
@@ -2039,7 +2033,7 @@ fn collect_repeated(query: Option<&str>, key: &str) -> Vec<String> {
 
 async fn hydrate_record_view<V>(
     state: &AppState,
-    verified: Option<&Did<DefaultStr>>,
+    verified: Option<&Verified>,
     nsid: &Nsid<DefaultStr>,
     uri: AtUri<DefaultStr>,
 ) -> Result<Option<RecordView<V>>, XrpcError>
@@ -2156,7 +2150,7 @@ where
 
 fn hydrate_keyed_record_stream<K, V>(
     state: &AppState,
-    verified: Option<Did<DefaultStr>>,
+    verified: Option<Verified>,
     nsid: Nsid<DefaultStr>,
     items: Vec<(K, EdgeItem)>,
     provenance: HitProvenance,
@@ -2197,7 +2191,7 @@ where
 
 fn hydrate_record_stream<V>(
     state: &AppState,
-    verified: Option<Did<DefaultStr>>,
+    verified: Option<Verified>,
     nsid: Nsid<DefaultStr>,
     items: Vec<EdgeItem>,
     provenance: HitProvenance,
@@ -2313,7 +2307,7 @@ where
 
 async fn bulk_fetch<R, V>(
     state: &AppState,
-    verified: Option<Did<DefaultStr>>,
+    verified: Option<Verified>,
     uris: Vec<String>,
 ) -> Result<Response, XrpcError>
 where
@@ -2348,7 +2342,7 @@ where
 
 fn bulk_stream<R, V>(
     state: &AppState,
-    verified: Option<Did<DefaultStr>>,
+    verified: Option<Verified>,
     parsed: Vec<AtUri<DefaultStr>>,
 ) -> Result<Response, XrpcError>
 where
@@ -2790,7 +2784,7 @@ async fn count_pulls(
 
 fn records(
     state: &AppState,
-    verified: Option<&Did<DefaultStr>>,
+    verified: Option<&Verified>,
     subject: &SubjectQuery,
     collection: &Nsid<DefaultStr>,
 ) -> Option<Vec<Arc<RecordBody>>> {
@@ -2832,7 +2826,7 @@ fn stream<T: Serialize + Send + 'static>(
 
 fn ticket_list(
     state: &AppState,
-    verified: Option<&Did<DefaultStr>>,
+    verified: Option<&Verified>,
     subject: &SubjectQuery,
     pulls: bool,
     state_filter: Option<TicketState>,
@@ -2854,7 +2848,7 @@ fn ticket_list(
 
 fn ticket_count(
     state: &AppState,
-    verified: Option<&Did<DefaultStr>>,
+    verified: Option<&Verified>,
     subject: &SubjectQuery,
     pulls: bool,
     state_filter: Option<TicketState>,
@@ -3026,7 +3020,7 @@ async fn count_collaborators(
 
 fn collaborator_list(
     state: &AppState,
-    verified: Option<&Did<DefaultStr>>,
+    verified: Option<&Verified>,
     subject: &SubjectQuery,
     cursor: Option<&str>,
     limit: Option<u32>,
@@ -3364,7 +3358,7 @@ mod repo_name_tests {
     #[test]
     fn a_mixed_case_lookup_should_work_fine_w_lowercase_claims_index() {
         let claims = ClaimIndex::new();
-        let private = PrivateReader::default();
+        let private = Private::default();
         let owner = Did::<DefaultStr>::new_owned("did:plc:nel").unwrap();
         claims.upsert_manifest(
             &AtUri::<DefaultStr>::new_owned("at://did:plc:reef/org.tangled.repo.manifest/self")
@@ -4342,7 +4336,7 @@ fn sole_repo(repos: impl IntoIterator<Item = Did<DefaultStr>>) -> Option<Did<Def
 fn refuses_any_repo(
     state: &AppState,
     repos: impl IntoIterator<Item = Did<DefaultStr>>,
-    verified: Option<&Did<DefaultStr>>,
+    verified: Option<&Verified>,
 ) -> bool {
     // no early stop, because a refusal must not keep permits from marking the repos after it
     repos.into_iter().fold(false, |refused, repo| {
@@ -4353,7 +4347,7 @@ fn refuses_any_repo(
 fn admits_any_repo(
     state: &AppState,
     repos: impl IntoIterator<Item = Did<DefaultStr>>,
-    verified: Option<&Did<DefaultStr>>,
+    verified: Option<&Verified>,
 ) -> bool {
     repos
         .into_iter()
@@ -4636,7 +4630,6 @@ const PRIVATE_WRITE_NSIDS: &[&str] = &[
     "org.tangled.temp.git.mergeCommit",
     "org.tangled.temp.git.deleteBranch",
 ];
-const PUSH_LXM: &str = "org.tangled.git.receivePack";
 
 fn written_repos(body: &[u8]) -> Vec<Did<DefaultStr>> {
     let Ok(body) = serde_json::from_slice::<serde_json::Value>(body) else {
@@ -4663,7 +4656,7 @@ async fn vouch_for_write(
         return Ok(None);
     }
     // checked for an unknown repo too, otherwise the time it takes gives a private repo away
-    let pusher = pusher(state, push).await;
+    let pusher = auth::pusher(state, push).await;
     let repos = written_repos(body);
     if refuses_any_repo(state, repos.clone(), pusher.as_ref())
         || !admits_any_repo(state, repos.clone(), pusher.as_ref())
@@ -4673,24 +4666,6 @@ async fn vouch_for_write(
     sole_repo(repos)
         .map(|repo| mirror_token(state, nsid, &repo, None))
         .transpose()
-}
-
-// cheap checks first, a stranger's token shouldn't make us resolve a did
-async fn pusher(state: &AppState, push: &HeaderValue) -> Option<Did<DefaultStr>> {
-    let token = push.to_str().ok()?.strip_prefix("Bearer ")?;
-    let parsed = parse_jwt(token).ok()?;
-    let claims = parsed.claims();
-    let now = state.clock.now_unix_micros().raw() / 1_000_000;
-    let live = u64::try_from(claims.exp).is_ok_and(|exp| exp > now);
-    let lxm = claims.lxm.as_ref().map(|lxm| lxm.as_str());
-    if !live || lxm != Some(PUSH_LXM) {
-        return None;
-    }
-    let key = resolve_signing_key(&*state.directory, &claims.iss)
-        .await
-        .ok()?;
-    verify_signature(&parsed, &key).ok()?;
-    Did::new_owned(claims.iss.as_str()).ok()
 }
 
 async fn proxy_mirror_write_handler(

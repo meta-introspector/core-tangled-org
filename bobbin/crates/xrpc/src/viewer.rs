@@ -8,11 +8,10 @@ use axum::routing::post;
 use bobbin_runtime::UnixMicros;
 use jacquard_axum::service_auth::VerifiedServiceAuth;
 use jacquard_common::IntoStatic as _;
-use jacquard_common::types::did::Did;
 use serde_json::json;
 use url::Url;
 
-use crate::auth::Auth;
+use crate::auth::{Auth, Verified, signed_viewer};
 use crate::{AppState, Routes, XrpcError, no_store, rfc3339_millis};
 
 pub(crate) const X_TANGLED_VIEWER: &str = "x-tangled-viewer";
@@ -36,15 +35,15 @@ pub(crate) fn browser_routes() -> Routes {
 }
 
 // the token names no method, which is why it can't count on a write
-pub(crate) fn named(method: &Method, headers: &HeaderMap, state: &AppState) -> Option<Did> {
+pub(crate) fn named(method: &Method, headers: &HeaderMap, state: &AppState) -> Option<Verified> {
     if method != Method::GET {
         return None;
     }
-    reader(headers, state).map(|(_, did)| did)
+    reader(headers, state).map(|(_, viewer)| viewer)
 }
 
 /// who a read is for and the token naming them. enrich takes it too because it only reads
-pub(crate) fn reader<'a>(headers: &'a HeaderMap, state: &AppState) -> Option<(&'a str, Did)> {
+pub(crate) fn reader<'a>(headers: &'a HeaderMap, state: &AppState) -> Option<(&'a str, Verified)> {
     if headers.contains_key(AUTHORIZATION) {
         return None;
     }
@@ -52,9 +51,7 @@ pub(crate) fn reader<'a>(headers: &'a HeaderMap, state: &AppState) -> Option<(&'
         Some(header) => header.to_str().ok()?,
         None => cookie(headers, cookie_for_the_page(headers, state)?)?,
     };
-    let now = state.clock.now_unix_micros().raw() / 1_000_000;
-    let did = state.signer.as_deref()?.viewer(token, now)?;
-    Some((token, did))
+    Some((token, signed_viewer(state, token)?))
 }
 
 // every page sends the cookie, so the browser's word on who asked decides. a fetch names its page

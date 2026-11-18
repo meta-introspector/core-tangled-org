@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tower::ServiceExt;
 
+use crate::auth::Verified;
 use crate::recordpath::{RecordPath, walk_path};
 use crate::view::build_repo_view_basic;
 use crate::{
@@ -262,7 +263,7 @@ pub async fn enrich(
 
 async fn enriched(
     state: AppState,
-    reader: Option<(&str, Did)>,
+    reader: Option<(&str, Verified)>,
     input: EnrichInput,
 ) -> Result<Value, XrpcError> {
     let (token, verified) = reader.unzip();
@@ -594,7 +595,7 @@ fn cached_minidocs(
 async fn hydrate_repo_view(
     state: &AppState,
     viewer: Option<&Did<DefaultStr>>,
-    verified: Option<&Did<DefaultStr>>,
+    verified: Option<&Verified>,
     subject: &SubjectRef,
 ) -> Option<Value> {
     let view = match subject {
