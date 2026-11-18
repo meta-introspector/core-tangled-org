@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy } from "svelte";
+	import { onDestroy, tick } from "svelte";
 	import getCaretCoordinates from "textarea-caret";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
@@ -204,16 +204,23 @@
 	export const activeDescendant = () =>
 		open && items[activeIndex] ? `${listId}-${activeIndex}` : undefined;
 
+	const revealActive = async () => {
+		await tick();
+		document.getElementById(`${listId}-${activeIndex}`)?.scrollIntoView({ block: "nearest" });
+	};
+
 	export const keydown = (event: KeyboardEvent): boolean => {
 		if (!open || !trigger) return false;
 		switch (event.key) {
 			case "ArrowDown":
 				if (items.length === 0) return false;
 				activeIndex = (activeIndex + 1) % items.length;
+				void revealActive();
 				break;
 			case "ArrowUp":
 				if (items.length === 0) return false;
 				activeIndex = (activeIndex - 1 + items.length) % items.length;
+				void revealActive();
 				break;
 			case "Enter":
 			case "Tab": {
