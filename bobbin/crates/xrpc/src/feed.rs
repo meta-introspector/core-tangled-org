@@ -78,7 +78,7 @@ pub(crate) async fn list_comments(
     let owned = state.clone();
     let items = hydrate_record_stream::<Comment<DefaultStr>>(
         &state,
-        None,
+        state.edges.viewer(),
         nsid,
         page.items,
         HitProvenance::Indexed,

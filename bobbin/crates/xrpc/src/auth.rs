@@ -15,6 +15,7 @@ use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::{DefaultStr, IntoStatic as _};
 use tangled_axum::atproto::resolve_signing_key;
 
+use crate::copy::PrivateCopy;
 use crate::{AppState, viewer};
 
 const PUSH_LXM: &str = "org.tangled.git.receivePack";
@@ -98,6 +99,15 @@ impl Private {
         collection: &Nsid<DefaultStr>,
     ) -> Option<Vec<Arc<RecordBody>>> {
         self.0.records(repo, viewer.map(Verified::did), collection)
+    }
+
+    pub(crate) fn copy(
+        &self,
+        repo: &Did<DefaultStr>,
+        viewer: Option<&Verified>,
+    ) -> Option<Arc<PrivateCopy>> {
+        self.0
+            .derived(repo, viewer.map(Verified::did), PrivateCopy::new)
     }
 }
 

@@ -102,6 +102,7 @@ mod change_ids;
 mod client_address;
 mod codesearch;
 mod commit_stats;
+mod copy;
 mod enrich;
 mod feed;
 mod filter;
@@ -2401,7 +2402,13 @@ where
     V: serde::de::DeserializeOwned + Serialize + NormalizeRepoRefs + Send + 'static,
 {
     let permit = state.heavy_permit()?;
-    let views = hydrate_record_stream::<V>(state, None, nsid, page.items, HitProvenance::Indexed);
+    let views = hydrate_record_stream::<V>(
+        state,
+        state.edges.viewer(),
+        nsid,
+        page.items,
+        HitProvenance::Indexed,
+    );
     Ok(json_stream::<RecordView<V>, _>(
         "items",
         views,
@@ -2881,7 +2888,7 @@ fn list_tickets<F: ListFilter>(
     let owned = state.clone();
     let items = hydrate_record_stream::<Ticket<DefaultStr>>(
         state,
-        None,
+        state.edges.viewer(),
         nsid,
         page.items,
         HitProvenance::Indexed,
@@ -4538,7 +4545,7 @@ async fn artifacts_by_oid(
         .list(&key, PageCursor::Start, limit, SortDir::Desc);
     hydrate_record_stream::<Artifact<DefaultStr>>(
         state,
-        None,
+        state.edges.viewer(),
         nsid_static(kind),
         page.items,
         HitProvenance::Indexed,

@@ -6,12 +6,27 @@ use bobbin_edge_index::{
     ReactionSummary, SortDir, TicketStateKind,
 };
 use bobbin_runtime::RuntimeHasher;
+use bobbin_types::edges::{PATCH_KIND, REACTION_KIND, TICKET_ISSUE_KIND, TICKET_PULL_KIND};
 use bobbin_types::ids::{EdgeKey, SubjectRef, owner_did_from_aturi};
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::string::AtUri;
 
 use crate::auth::{Private, Verified};
+
+/// kinds a knot writes into the repo itself, so inside a private repo they only exist in its
+/// copy. a pds can publish a comment or reaction about a private repo too, but that is the writer
+/// making it public or lying, never the repo's history, since no repo goes from public to private
+const SPACE_KINDS: &[&str] = &[
+    TICKET_ISSUE_KIND,
+    TICKET_PULL_KIND,
+    PATCH_KIND,
+    "org.tangled.feed.comment",
+    REACTION_KIND,
+    "org.tangled.label.definition",
+    "org.tangled.graph.collaborator",
+    "org.tangled.repo.artifact",
+];
 
 /// the edge index the way one viewer may read it. a key or a source inside a private repo they
 /// aren't in reads like nothing indexed, and with no viewer bound that is every private repo
@@ -62,11 +77,20 @@ impl Edges {
         page
     }
 
-    fn store_for(&self, key: &EdgeKey) -> &EdgeStore {
-        match self.refuses(key) {
-            true => &self.empty,
-            false => &self.store,
+    /// a member reads what lives in a private repo from its own copy
+    fn store_for(&self, key: &EdgeKey) -> Arc<EdgeStore> {
+        let Some(repo) = repo_did(&key.subject) else {
+            return Arc::clone(&self.store);
+        };
+        if self.private.refuses(&repo, self.viewer.as_ref()) {
+            return Arc::clone(&self.empty);
         }
+        if SPACE_KINDS.contains(&key.kind.as_str())
+            && let Some(copy) = self.private.copy(&repo, self.viewer.as_ref())
+        {
+            return copy.edges();
+        }
+        Arc::clone(&self.store)
     }
 
     fn visible(&self, keys: &[EdgeKey]) -> Vec<EdgeKey> {
@@ -74,6 +98,11 @@ impl Edges {
             .filter(|key| !self.refuses(key))
             .cloned()
             .collect()
+    }
+
+    /// the viewer the reads are checked against, for resolving what they list
+    pub(crate) fn viewer(&self) -> Option<Verified> {
+        self.viewer.clone()
     }
 
     /// for ingest, eviction and tests. nothing read from it is checked
@@ -158,7 +187,21 @@ impl Edges {
         keys: &[EdgeKey],
         viewer: &Did<DefaultStr>,
     ) -> HashMap<EdgeKey, Vec<(ReactionKind, AtUri<DefaultStr>)>> {
-        let mut reactions = self.store.viewer_reactions(&self.visible(keys), viewer);
+        let mut stores: Vec<(Arc<EdgeStore>, Vec<EdgeKey>)> = Vec::new();
+        for key in self.visible(keys) {
+            let store = self.store_for(&key);
+            match stores
+                .iter_mut()
+                .find(|(seen, _)| Arc::ptr_eq(seen, &store))
+            {
+                Some((_, keys)) => keys.push(key),
+                None => stores.push((store, vec![key])),
+            }
+        }
+        let mut reactions: HashMap<_, _> = stores
+            .into_iter()
+            .flat_map(|(store, keys)| store.viewer_reactions(&keys, viewer))
+            .collect();
         for own in reactions.values_mut() {
             own.retain(|(_, source)| self.shows(source));
         }

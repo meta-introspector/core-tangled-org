@@ -134,6 +134,62 @@ pub fn private_index(repo: &str, owner: &str, collaborator: &str) -> PrivateInde
     index
 }
 
+/// what the knot writes into the private repo about its tickets
+#[allow(dead_code)]
+pub fn converse(private: &PrivateIndex, repo: &str, editor: &str) {
+    let on = |rkey: &str| {
+        let uri = format!("at://{repo}/org.tangled.track.ticket/{rkey}");
+        json!({ "uri": uri, "cid": CID })
+    };
+    let oid = json!({ "oid": "0123456789abcdef0123456789abcdef01234567" });
+    for (collection, rkey, value) in [
+        (
+            "org.tangled.feed.comment",
+            "3kcomment",
+            json!({
+                "$type": "org.tangled.feed.comment",
+                "subject": on("i1"),
+                "body": { "$type": "org.tangled.markup.markdown", "text": "tide pools" },
+                "createdAt": "2026-11-10T00:00:00Z",
+                "x-tngl-editor": editor,
+            }),
+        ),
+        (
+            "org.tangled.feed.reaction",
+            "3kknot",
+            json!({
+                "$type": "org.tangled.feed.reaction",
+                "subject": on("i1"),
+                "reaction": "\u{1f440}",
+                "createdAt": "2026-11-10T00:00:00Z",
+                "x-tngl-editor": editor,
+            }),
+        ),
+        (
+            "org.tangled.review.patch",
+            "3kpatch",
+            json!({
+                "$type": "org.tangled.review.patch",
+                "ticket": "p1",
+                "base": oid,
+                "head": oid,
+                "createdAt": "2026-11-10T00:00:00Z",
+            }),
+        ),
+        (
+            "org.tangled.label.definition",
+            "bug",
+            json!({
+                "$type": "org.tangled.label.definition",
+                "name": "bug",
+                "createdAt": "2026-11-10T00:00:00Z",
+            }),
+        ),
+    ] {
+        put_private(private, repo, collection, rkey, value);
+    }
+}
+
 #[allow(dead_code)]
 pub fn put_private(index: &PrivateIndex, repo: &str, collection: &str, rkey: &str, value: Value) {
     index.put_record(

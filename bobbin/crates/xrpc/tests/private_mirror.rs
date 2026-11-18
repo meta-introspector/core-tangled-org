@@ -27,7 +27,7 @@ use wiremock::{Match, Mock, MockServer, ResponseTemplate};
 mod common;
 #[path = "private_mirror/leak.rs"]
 mod leak;
-use common::{now, plc_directory, private_index, seed_edge, signer};
+use common::{converse, now, plc_directory, private_index, seed_edge, signer};
 
 const BOBBIN: &str = "did:web:bobbin.example";
 const MIRROR: &str = "did:web:mirror.example";
@@ -252,6 +252,7 @@ async fn world() -> World {
         .mount(&km)
         .await;
     let private = private_index(PRIVATE, OWNER, HELPER);
+    converse(&private, PRIVATE, OWNER);
     private.note_space(
         Url::parse("https://knot.oyster.cafe").unwrap(),
         &Did::new_owned(HIDDEN).unwrap(),
@@ -879,6 +880,80 @@ async fn a_source_inside_a_private_repo_shows_only_to_its_members() {
 }
 
 #[tokio::test]
+async fn a_member_reads_the_conversation_inside_a_private_repo() {
+    let w = world().await;
+    let (ticket, pull) = (
+        format!("at://{PRIVATE}/org.tangled.track.ticket/i1"),
+        format!("at://{PRIVATE}/org.tangled.track.ticket/p1"),
+    );
+    let reads = [
+        (
+            "org.tangled.feed.listComments",
+            format!("subject={ticket}"),
+            "org.tangled.feed.comment/3kcomment",
+        ),
+        (
+            "org.tangled.feed.listReactions",
+            format!("subject={ticket}"),
+            "org.tangled.feed.reaction/3kknot",
+        ),
+        (
+            "org.tangled.temp.review.listPatches",
+            format!("ticket={pull}"),
+            "org.tangled.review.patch/3kpatch",
+        ),
+        (
+            "org.tangled.label.listDefinitions",
+            format!("subject={PRIVATE}"),
+            "org.tangled.label.definition/bug",
+        ),
+    ];
+    let counts = [
+        (
+            "org.tangled.feed.countComments",
+            format!("subject={ticket}"),
+        ),
+        (
+            "org.tangled.feed.countReactions",
+            format!("subject={ticket}"),
+        ),
+        (
+            "org.tangled.label.countDefinitions",
+            format!("subject={PRIVATE}"),
+        ),
+    ];
+    for (viewer, member) in [
+        (Some(&w.owner), true),
+        (Some(&w.stranger), false),
+        (None, false),
+    ] {
+        for (route, query, record) in &reads {
+            let response = w.get(route, query, viewer).await;
+            assert_eq!(response.status(), StatusCode::OK, "{route}");
+            let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            let listed: Vec<_> = body["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|item| item["uri"].as_str().unwrap().to_owned())
+                .collect();
+            let shown: Vec<_> = member
+                .then(|| format!("at://{PRIVATE}/{record}"))
+                .into_iter()
+                .collect();
+            assert_eq!(listed, shown, "{route} {member}");
+        }
+        for (route, query) in &counts {
+            let response = w.get(route, query, viewer).await;
+            let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(body["count"], json!(u64::from(member)), "{route} {member}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_reaction_inside_a_private_repo_shows_only_to_its_members() {
     let w = world().await;
     let (owner, stranger) = (w.minted(&w.owner).await, w.minted(&w.stranger).await);
@@ -911,17 +986,27 @@ async fn a_reaction_inside_a_private_repo_shows_only_to_its_members() {
         let body: Value = serde_json::from_slice(&body).unwrap();
         let payloads = |subject: &str| {
             let payloads = &body["data"][subject][source];
-            let own = &payloads[reactions]["reactions"][0]["viewer"]["uri"];
-            (payloads[count].as_u64(), own.as_str().map(str::to_owned))
+            let own = &payloads[reactions]["reactions"][0]["viewer"];
+            let text = |field: &str| own[field].as_str().map(str::to_owned);
+            (payloads[count].as_u64(), text("uri"), text("cid"))
         };
+        let knot = format!("at://{PRIVATE}/org.tangled.feed.reaction/3kknot");
         assert_eq!(
             payloads(&ticket),
-            (Some(u64::from(member)), member.then(|| mine("3kprivate"))),
+            (
+                Some(u64::from(member)),
+                member.then_some(knot),
+                member.then(|| common::CID.to_owned())
+            ),
             "{viewer:?}"
         );
         assert_eq!(
             payloads(&string),
-            (Some(1), Some(mine("3kpublic"))),
+            (
+                Some(1),
+                Some(mine("3kpublic")),
+                Some(common::CID.to_owned())
+            ),
             "{viewer:?}"
         );
     }

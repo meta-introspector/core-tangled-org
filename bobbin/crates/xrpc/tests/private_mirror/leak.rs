@@ -193,6 +193,7 @@ async fn leaky() -> Leaky {
         .await;
 
     let private = private_index(PRIVATE, OWNER, HELPER);
+    common::converse(&private, PRIVATE, HERMIT);
     private.note_space(
         Url::parse("https://knot.oyster.cafe").unwrap(),
         &Did::new_owned(OWN).unwrap(),

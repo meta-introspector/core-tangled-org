@@ -521,10 +521,13 @@ async fn reactions(
         .flatten()
         .map(|(_, uri)| uri.clone())
         .collect();
+    // a reaction inside a private repo resolves only for the member it was read for
+    let reader = state.edges.viewer();
+    let reader = reader.as_ref();
     let cids: HashMap<AtUri<DefaultStr>, Cid<DefaultStr>> =
         stream::iter(own_uris.into_iter().map(|uri| async move {
             let expected = crate::ExpectedNsid::from_static(REACTION_KIND);
-            let (body, _) = crate::resolve(state, None, expected, uri.clone())
+            let (body, _) = crate::resolve(state, reader, expected, uri.clone())
                 .await
                 .ok()?;
             Some((uri, body.cid.clone()))
