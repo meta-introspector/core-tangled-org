@@ -393,8 +393,23 @@ async fn notice(
     .collect();
     let count = named.len();
 
-    // anyone with a did can sign a notice, but only a repo's own knot speaks for it
-    let hosted = proxy.hosted_on(&knot, named).await;
+    // drops fall back to our db because a deleted repo's did doc can already be gone
+    let mut hosted = proxy.hosted_on(&knot, named.clone()).await;
+    if matches!(kind(Vec::new()), PrivateNotice::Gone(_)) {
+        let unhosted: Vec<Did> = named
+            .into_iter()
+            .filter(|space| !hosted.contains(space))
+            .collect();
+        for space in unhosted {
+            let held = state
+                .db
+                .has_private_repo_from(&space, knot.url().as_str())
+                .await;
+            if held.unwrap_or(false) {
+                hosted.push(space);
+            }
+        }
+    }
     if hosted.is_empty() {
         return Err(XrpcError::Unauthorized(format!(
             "{} hosts none of the repos the notice names",
@@ -581,6 +596,7 @@ mod tests {
         private: Mutex<tokio::sync::mpsc::Receiver<PrivateNotice>>,
         hosted: String,
         elsewhere: String,
+        knot_url: String,
         _repos: tempfile::TempDir,
     }
 
@@ -722,6 +738,7 @@ mod tests {
             private: Mutex::new(private),
             hosted,
             elsewhere,
+            knot_url: format!("{knot_url}/"),
             _repos: repos,
         }
     }
@@ -1148,6 +1165,43 @@ mod tests {
         world.notify(&world.knot, &[&world.elsewhere]).await;
         let bobbin = Actor::new("bobbin", 2);
         world.notify(&bobbin, &[&world.hosted]).await;
+        assert_eq!(world.queued(), vec![]);
+    }
+
+    #[tokio::test]
+    async fn a_drop_reaches_the_sync_from_the_knot_it_holds_the_repo_from_once_the_did_is_gone() {
+        let Some(db) = test_db().await else { return };
+        let deleted = plc("deleted");
+        let did = Did::new_owned(deleted.as_str()).unwrap();
+        let world = world_on(false, Some(db.clone())).await;
+        db.upsert_private_repo(&did, &world.knot_url, None)
+            .await
+            .unwrap();
+
+        for method in [
+            "org.tangled.space.notifySpaceDeleted",
+            "org.tangled.knot.notifyLeaseLapsed",
+        ] {
+            let status = world.notify_with(method, &world.knot, &[&deleted]).await;
+            assert_eq!(status, StatusCode::OK, "{method}");
+            assert_eq!(world.queued(), vec![PrivateNotice::Gone(vec![did.clone()])]);
+        }
+
+        let other_knot = Actor::new("otherknot", 5);
+        let status = world
+            .notify_with(
+                "org.tangled.knot.notifyLeaseLapsed",
+                &other_knot,
+                &[&deleted],
+            )
+            .await;
+        assert_eq!(
+            status,
+            StatusCode::UNAUTHORIZED,
+            "another knot can't drop it"
+        );
+        let status = world.notify(&world.knot, &[&deleted]).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "nor can a grant name it");
         assert_eq!(world.queued(), vec![]);
     }
 
