@@ -899,6 +899,67 @@ async fn a_lapse_during_a_resync_that_then_fails_leaves_nothing_behind() {
 }
 
 #[tokio::test]
+async fn a_repo_that_moved_during_its_first_sync_keeps_nothing_from_the_old_knot() {
+    let Some(world) = world().await else {
+        return;
+    };
+    let (reef, ..) = world.leased("reef");
+    world.notify(changed("reef")).await;
+    world.knot.hold_fetches();
+    world.worker.runner.spawn_due().await.unwrap();
+    world.knot.fetch_after(0).await;
+
+    let new_url = format!("{}/", world.other_knot.url);
+    world
+        .db
+        .upsert_private_repo(&reef, &new_url, None)
+        .await
+        .unwrap();
+    world.db.queue_private_repo(&reef).await.unwrap();
+    world.knot.release_fetches();
+    world.worker.idle().await;
+
+    assert!(
+        world.layout.open(&reef).is_err(),
+        "the old knot's fetch landed: {:?}",
+        world.private_dirs()
+    );
+    let pending = world.db.pending_private_repos(i64::MAX, 10).await.unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].knot, new_url);
+}
+
+#[tokio::test]
+async fn a_lapse_and_a_new_lease_during_a_resync_start_the_repo_over() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (reef, dir, _) = world.leased("reef");
+    world.notify(changed("reef")).await;
+    world.synced().await;
+    let newer = commit(&dir);
+    let seen = world.knot.fetches();
+    world.knot.hold_fetches();
+    world.notify(changed("reef")).await;
+    world.worker.runner.spawn_due().await.unwrap();
+    world.knot.fetch_after(seen).await;
+
+    world.notify(gone("reef")).await;
+    world.notify(changed("reef")).await;
+    assert_eq!(world.db.private_repos().await.unwrap().len(), 1);
+    world.knot.release_fetches();
+    world.worker.idle().await;
+
+    assert!(
+        world.layout.open(&reef).is_err(),
+        "a fetch into the dropped repo stayed: {:?}",
+        world.private_dirs()
+    );
+    world.synced().await;
+    assert_eq!(world.tip(&reef, "refs/heads/main"), newer);
+}
+
+#[tokio::test]
 async fn a_notice_during_a_sync_gets_another_sync() {
     let Some(mut world) = world().await else {
         return;

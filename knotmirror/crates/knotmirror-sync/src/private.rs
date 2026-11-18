@@ -106,7 +106,7 @@ struct ListingState {
 
 struct Run {
     listings: Arc<Listings>,
-    knot: String,
+    knot: Option<String>,
     started: u64,
 }
 
@@ -125,9 +125,20 @@ impl Listings {
         state.started.push(started);
         Some(Run {
             listings: self.clone(),
-            knot: knot.to_owned(),
+            knot: Some(knot.to_owned()),
             started,
         })
+    }
+
+    fn watch(self: &Arc<Self>) -> Run {
+        let mut state = self.state();
+        let started = state.seq;
+        state.started.push(started);
+        Run {
+            listings: self.clone(),
+            knot: None,
+            started,
+        }
     }
 
     /// unlike `begin` this waits for a busy knot, because the host round must reach every knot
@@ -179,7 +190,9 @@ impl Listings {
 impl Drop for Run {
     fn drop(&mut self) {
         let mut state = self.listings.state();
-        state.knots.remove(&self.knot);
+        if let Some(knot) = &self.knot {
+            state.knots.remove(knot);
+        }
         if let Some(at) = state.started.iter().position(|s| *s == self.started) {
             state.started.swap_remove(at);
         }
@@ -669,6 +682,7 @@ impl Shared {
         row: &PrivateRepoRow,
         admission: &BackfillAdmission,
     ) -> Result<Outcome<()>, PrivateError> {
+        let sync = self.listings.watch();
         let host = knot_host(&self.directory, &row.did, self.policy).await?;
         if host.url().as_str() != row.knot {
             debug!(repo = %row.did, "repo moved to another knot, dropping it");
@@ -705,7 +719,10 @@ impl Shared {
         .map_err(|_| PrivateError::Panicked)?;
 
         let _commit = self.commit.lock().await;
-        if !self.db.has_private_repo(&row.did).await? {
+        // a drop and a new hold on the same knot still pass the db check
+        if !self.db.has_private_repo_from(&row.did, &row.knot).await?
+            || self.listings.dropped_since(&row.did, sync.started)
+        {
             // a fetch into a live repo can put files back after a drop, failed or not
             self.layout.remove(&row.did)?;
             return Ok(Outcome::Dropped);

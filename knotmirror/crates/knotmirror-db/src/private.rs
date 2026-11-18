@@ -118,10 +118,14 @@ impl Db {
             .collect())
     }
 
-    pub async fn has_private_repo(&self, did: &Did) -> Result<bool, DbError> {
-        let held = sqlx::query_scalar!("select 1 from private_repos where did = $1", did.as_str(),)
-            .fetch_optional(&self.0)
-            .await?;
+    pub async fn has_private_repo_from(&self, did: &Did, knot: &str) -> Result<bool, DbError> {
+        let held = sqlx::query_scalar!(
+            "select 1 from private_repos where did = $1 and knot = $2",
+            did.as_str(),
+            knot,
+        )
+        .fetch_optional(&self.0)
+        .await?;
         Ok(held.is_some())
     }
 

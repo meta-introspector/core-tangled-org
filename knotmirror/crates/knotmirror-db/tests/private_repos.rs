@@ -62,7 +62,7 @@ async fn a_dropped_repo_stays_dropped_when_its_sync_finishes() {
     assert!(db.drop_private_repo(&did).await.unwrap());
     assert!(!db.mark_private_synced(&started, "main").await.unwrap());
 
-    assert!(!db.has_private_repo(&did).await.unwrap());
+    assert!(!db.has_private_repo_from(&did, KNOT).await.unwrap());
     assert!(db.private_repos().await.unwrap().is_empty());
     assert!(!db.drop_private_repo(&did).await.unwrap());
 }
@@ -117,7 +117,7 @@ async fn the_public_workers_never_see_a_private_repo() {
     assert!(db.pending_index(i64::MAX, 10).await.unwrap().is_empty());
     assert!(db.pending_activity(i64::MAX, 10).await.unwrap().is_empty());
     assert!(db.repo_state_counts(i64::MAX, 12).await.unwrap().is_empty());
-    assert!(db.has_private_repo(&did).await.unwrap());
+    assert!(db.has_private_repo_from(&did, KNOT).await.unwrap());
 }
 
 #[tokio::test]
