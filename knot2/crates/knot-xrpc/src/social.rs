@@ -818,6 +818,7 @@ impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
             &crate::out::datetime_of(self.now),
         ))?;
         social.put(address, old.as_ref(), &body);
+        self.state.index.record_written(self.repo, address, &body);
         let blocks = futures::executor::block_on(committed.firehose_blocks())?;
         let key = address.mst_key();
         let chunk = chain::CommitChunk {

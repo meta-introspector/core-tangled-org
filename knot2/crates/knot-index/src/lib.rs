@@ -1,4 +1,5 @@
 mod coverage;
+mod declared;
 mod error;
 mod intern;
 mod projections;
@@ -14,14 +15,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use knot_cob::{ChangePayload, CobStore, Evaluate};
-use knot_cob2::Snapshot;
+use knot_cob2::{Snapshot, Store};
 pub use knot_cobs::Entry;
 use knot_cobs::{BlocklistCob, CollaboratorsCob, MembersCob, StoredManifest};
 use knot_git::{Layout, Repo};
 use knot_record::manifest::{MANIFEST_RKEY, manifest_collection};
 use knot_types::{
-    AccountDid, CobId, ContributionPolicy, OfferedKey, OwnerDid, RecordAddress, RecordRkey,
-    RepoDid, RepoPolicy, UnixSeconds,
+    AccountDid, CobId, ContributionPolicy, OfferedKey, OwnerDid, RecordAddress, RecordBody,
+    RecordRkey, RepoDid, RepoPolicy, RepoRkey, UnixSeconds,
 };
 use tokio::sync::watch;
 
@@ -342,6 +343,23 @@ enum Recheck {
     Everything,
 }
 
+fn manifest_address() -> RecordAddress {
+    RecordAddress::new(
+        manifest_collection(),
+        RecordRkey::new(MANIFEST_RKEY).expect("Manifest rkey is a valid record key"),
+    )
+}
+
+fn manifest_in(repo: &RepoDid, store: &Store) -> Result<Option<StoredManifest>, IndexError> {
+    store
+        .record_bytes_at_tip(&chain_address(&manifest_address()))?
+        .map(|bytes| {
+            serde_ipld_dagcbor::from_slice(&bytes)
+                .map_err(|error| IndexError::Chain(format!("{repo}'s manifest: {error}")))
+        })
+        .transpose()
+}
+
 fn sorted(mut subjects: Vec<AccountDid>) -> Vec<AccountDid> {
     subjects.sort();
     subjects.dedup();
@@ -354,6 +372,7 @@ pub struct Index {
     interner: Interner,
     members: GrantSetProjection<MembersCob>,
     blocklist: GrantSetProjection<BlocklistCob>,
+    declared: declared::DeclaredIndex,
     collaborators: CollaboratorsProjection,
     repo_indexes: repo_index::RepoIndexes,
     keys: KeyProjection,
@@ -378,6 +397,7 @@ impl Index {
             interner: Interner::new(),
             members: GrantSetProjection::new(),
             blocklist: GrantSetProjection::new(),
+            declared: declared::DeclaredIndex::default(),
             collaborators: CollaboratorsProjection::new(),
             repo_indexes: repo_index::RepoIndexes::default(),
             keys: KeyProjection::new(budget),
@@ -430,6 +450,53 @@ impl Index {
             .count()
     }
 
+    pub fn warm_declarations(&self) -> usize {
+        let repos = match self.hosted_repos() {
+            Ok(repos) => repos,
+            Err(error) => {
+                tracing::error!(%error, "declarations unread");
+                return 1;
+            }
+        };
+        repos
+            .iter()
+            .filter(|repo| {
+                let read = self
+                    .layout
+                    .open(repo)
+                    .map_err(IndexError::from)
+                    .and_then(|git| manifest_in(repo, &Store::open(git.git().clone())));
+                match read {
+                    Ok(manifest) => {
+                        self.declared.warm(repo, manifest.as_ref());
+                        false
+                    }
+                    Err(error) => {
+                        tracing::warn!(repo = repo.as_str(), %error, "the manifest wouldn't read");
+                        true
+                    }
+                }
+            })
+            .count()
+    }
+
+    pub fn lookup_repo(&self, owner: &OwnerDid, slug: &RepoRkey) -> Option<RepoDid> {
+        self.declared.lookup(owner, slug)
+    }
+
+    pub fn record_written(&self, repo: &RepoDid, address: &RecordAddress, body: &RecordBody) {
+        if *address != manifest_address() {
+            return;
+        }
+        match serde_ipld_dagcbor::from_slice::<StoredManifest>(body.as_bytes()) {
+            Ok(manifest) => self.declared.set(repo, &manifest),
+            Err(error) => {
+                tracing::warn!(repo = repo.as_str(), %error, "the written manifest wouldn't parse");
+                self.declared.forget(repo);
+            }
+        }
+    }
+
     fn unreadable_repo(&self, repo: &RepoDid) -> bool {
         self.interner
             .repo(repo)
@@ -471,6 +538,7 @@ impl Index {
 
     /// Drops what the index holds for `repo` once its directory is gone.
     pub fn forget_repo(&self, repo: &RepoDid) {
+        self.declared.forget(repo);
         if let Some(key) = self.interner.repo(repo) {
             self.collaborators.drop_repo(key);
             self.unreadable.remove_sync(&key);
@@ -554,9 +622,8 @@ impl Index {
         let RepoIndex { store, mst, .. } = &mut *index;
         futures::executor::block_on(async {
             let mut tx = store.begin(mst).await?;
-            let address = chain_address(address);
-            let at = tx.cid_after_this_write(&address)?;
-            tx.put_bytes(address, at, body.as_bytes())?;
+            let at = tx.cid_after_this_write(&chain_address(address))?;
+            tx.put_bytes(chain_address(address), at, body.as_bytes())?;
             tx.commit(
                 &did,
                 signer,
@@ -564,8 +631,10 @@ impl Index {
                 &knot_types::Datetime::now(),
             )
             .await?;
-            Ok(())
-        })
+            Ok::<_, IndexError>(())
+        })?;
+        self.record_written(repo, address, body);
+        Ok(())
     }
 
     pub fn tip_snapshot(&self, repo: &RepoDid) -> Result<Option<Snapshot>, IndexError> {
@@ -648,20 +717,7 @@ impl Index {
         {
             return Ok(None);
         }
-        let index = self.ensure_repo_index(repo)?;
-        let index = repo_index::lock(&index);
-        let address = RecordAddress::new(
-            manifest_collection(),
-            RecordRkey::new(MANIFEST_RKEY).expect("Manifest rkey is a valid record key"),
-        );
-        index
-            .store
-            .record_bytes_at_tip(&chain_address(&address))?
-            .map(|bytes| {
-                serde_ipld_dagcbor::from_slice(&bytes)
-                    .map_err(|error| IndexError::Chain(format!("{repo}'s manifest: {error}")))
-            })
-            .transpose()
+        manifest_in(repo, &Store::open(self.open_git(repo)?.git().clone()))
     }
 
     pub fn owner_of(&self, repo: &RepoDid) -> Result<Option<OwnerDid>, IndexError> {
