@@ -532,8 +532,9 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             .context("xrpc.events_replay_bytes must be greater than zero")?,
     );
     let firehose_floor = knot_git::Repo::open(&meta_path)
-        .map(|meta| knot_xrpc::firehose_floor(&meta, &repos, &index.hosted_repos()))
-        .context("open the meta repo to seed the firehose seq floor")?;
+        .map(|meta| knot_xrpc::firehose_floor(&meta, &repos, &index))
+        .context("open the meta repo to seed the firehose seq floor")?
+        .context("the rebuilt index doesn't know which repos are public")?;
     let subscriber_admission = Arc::new(knot_events::SubscriberAdmission::new(
         knot_events::GlobalSubscriberLimit::new(config.xrpc.events_max_subscribers as usize),
         knot_events::PerPeerSubscriberLimit::new(config.xrpc.events_max_per_peer as usize),

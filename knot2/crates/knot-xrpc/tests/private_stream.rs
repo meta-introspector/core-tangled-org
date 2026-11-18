@@ -532,3 +532,29 @@ async fn listing_repos_hides_private_ones_on_every_page_boundary_without_skippin
     }
     assert_eq!(private.len(), 5);
 }
+
+#[tokio::test]
+async fn a_restart_floors_the_firehose_seq_at_public_writes_only() {
+    let world = World::administered();
+    world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
+    let public = create_repo(&world, "reef", false).await;
+    world.advance(Duration::from_secs(60));
+    let private = create_repo(&world, PRIVATE_NAME, true).await;
+    let tip = |did: &RepoDid| {
+        chain::tip(&world.layout.open(did).unwrap())
+            .unwrap()
+            .unwrap()
+            .rev
+            .timestamp()
+    };
+    assert!(tip(&private) > tip(&public));
+
+    let meta = world.state.repos.open_meta(&world.state.knot_did).unwrap();
+    let floor = knot_xrpc::firehose_floor(&meta, &world.state.repos, &world.state.index).unwrap();
+    assert!(
+        floor.get() < tip(&private),
+        "the floor {} shows the private write at {}",
+        floor.get(),
+        tip(&private)
+    );
+}

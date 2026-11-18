@@ -16,7 +16,7 @@ use knot_events::{
     BatchEnd, EventCursor, EventLog, ReplayBounds, ReplayBytes, ReplayEvents, Replayed,
 };
 use knot_git::{GitError, RefUpdate, Repo};
-use knot_index::{PublicRepo, Resolved};
+use knot_index::{Index, PublicRepo, Resolved};
 use knot_record::chain::{self, CommitChunk, Emit, MAX_COMMIT_BLOCKS_BYTES, Op, blocks_bytes};
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
@@ -1297,7 +1297,16 @@ fn seq_ref() -> RefName {
     RefName::new(SEQ_REF).expect("the seq ref name is a valid ref name")
 }
 
-pub fn replay_floor(meta: &Repo, repos: &Repos, hosted: &[RepoDid]) -> UnixMicros {
+// a private write never takes a seq, and its time on the floor would show when it happened
+pub fn boot_floor(meta: &Repo, repos: &Repos, index: &Index) -> Option<UnixMicros> {
+    let Resolved::Ready(public) = index.public_repos() else {
+        return None;
+    };
+    let public: Vec<RepoDid> = public.iter().map(|repo| repo.repo().clone()).collect();
+    Some(replay_floor(meta, repos, &public))
+}
+
+fn replay_floor(meta: &Repo, repos: &Repos, hosted: &[RepoDid]) -> UnixMicros {
     let mut floor = read_seq(meta).unwrap_or_else(|error| {
         tracing::warn!(%error, "the seq floor wouldn't read, so the firehose starts at the chains");
         UnixMicros::new(0)
