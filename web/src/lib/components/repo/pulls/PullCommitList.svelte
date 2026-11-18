@@ -3,9 +3,13 @@
 		selectsAll,
 		type PullCommitSelection
 	} from "#lib/components/repo/pulls/pullCommitSelection.ts";
-	import RangeSelector, { type RowActions } from "#lib/components/ui/RangeSelector.svelte";
+	import RangeSelector, {
+		type Range,
+		type RowActions
+	} from "#lib/components/ui/RangeSelector.svelte";
 	import GraphCell, { type Band } from "#lib/components/ui/GraphCell.svelte";
 	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
+	import type { CommitSummary } from "#lib/api/repo.ts";
 	import PullCommitRow from "#lib/components/repo/pulls/PullCommitRow.svelte";
 
 	interface Props {

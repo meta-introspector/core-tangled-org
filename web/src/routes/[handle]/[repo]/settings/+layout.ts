@@ -5,7 +5,7 @@ import { createBobbinClient } from "#lib/api/client.ts";
 import { settle } from "#lib/api/load.ts";
 import { viewerOwnsOrganization } from "#lib/api/organizations.ts";
 import { getRepo } from "#lib/api/records.ts";
-import { getBrowserAuth } from "#lib/auth.svelte.ts";
+import { type Auth, authFor } from "#lib/auth.svelte.ts";
 import { loginWithReturn } from "#lib/auth/guards.ts";
 import type { LayoutLoad } from "./$types";
 
@@ -13,12 +13,12 @@ import type { LayoutLoad } from "./$types";
 export const ssr = false;
 
 const ownsOrganization = async (
+	auth: Auth,
 	viewerDid: string | undefined,
 	orgDid: string,
 	serviceDid: string
 ): Promise<boolean> => {
-	const auth = getBrowserAuth();
-	if (!auth || !viewerDid || !serviceDid || viewerDid === orgDid) return false;
+	if (!viewerDid || !serviceDid || viewerDid === orgDid) return false;
 	try {
 		const agent = await auth.agentFor(viewerDid as Did, { relogin: false });
 		return await viewerOwnsOrganization(agent, serviceDid, orgDid);
@@ -45,7 +45,15 @@ export const load: LayoutLoad = async (event) => {
 	let actAs: Did | null = null;
 	if (!access.canAdminister) {
 		const { ownerDid } = await parent.repo;
-		if (await ownsOrganization(parent.auth?.did, ownerDid, parent.publicConfig.delegationDid)) {
+		const auth = authFor(parent.publicConfig.bobbinUrl, parent.auth);
+		if (
+			await ownsOrganization(
+				auth,
+				parent.auth?.did,
+				ownerDid,
+				parent.publicConfig.delegationDid
+			)
+		) {
 			access = accessFor("owner");
 			actAs = ownerDid as Did;
 		}
