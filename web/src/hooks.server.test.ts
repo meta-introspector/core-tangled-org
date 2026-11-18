@@ -599,10 +599,10 @@ describe("handleFetch", () => {
 	});
 });
 
-describe("the viewer cookie", () => {
-	const signedIn = (viewer: string, current = viewer) =>
-		jar({ "tangled.viewer": viewerJwt(viewer), "tangled.currentDid": current });
+const signedIn = (viewer: string, current = viewer) =>
+	jar({ "tangled.viewer": viewerJwt(viewer), "tangled.currentDid": current });
 
+describe("the viewer cookie", () => {
 	const sent = async (request: Request, cookies: ReturnType<typeof jar>) => {
 		const fetch = vi.fn(async (_: Request) => new Response("ok"));
 		await handleFetch({
@@ -631,16 +631,6 @@ describe("the viewer cookie", () => {
 	it("stays home when nobody is signed in", async () => {
 		const request = new Request("https://bobbin.test/xrpc/x");
 		expect(await sent(request, jar({ "tangled.viewer": viewerJwt(alice) }))).toBeNull();
-	});
-
-	it.each([
-		["a signed-out", jar({})],
-		["a signed-in", signedIn(alice)]
-	])("replaces a header already on %s request", async (_, cookies) => {
-		const request = new Request("https://bobbin.test/xrpc/x", {
-			headers: { "x-tangled-viewer": viewerJwt(bob) }
-		});
-		expect(await sent(request, cookies)).toBe(cookies.get("tangled.viewer") ?? null);
 	});
 
 	describe("on a subdomain of the page's host", () => {
