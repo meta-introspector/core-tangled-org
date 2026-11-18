@@ -285,6 +285,7 @@ impl PrivateWorker {
     }
 
     async fn start(&self) {
+        self.shared.remember_leases().await;
         // runs before the loop, or a repo synced in the meantime looks like an orphan
         self.shared.forget_orphans().await;
         self.spawn_job(|shared| async move { shared.sync_hosts().await });
@@ -403,6 +404,15 @@ impl Shared {
         self.retire_published().await;
     }
 
+    async fn remember_leases(&self) {
+        match self.db.private_repos().await {
+            Ok(rows) => rows
+                .iter()
+                .for_each(|row| self.layout.set_lease(&row.did, row.lease_expires_at)),
+            Err(error) => warn!(%error, "listing held repos failed, nothing private is served"),
+        }
+    }
+
     /// a crash between the row drop and the file removal in `retire` leaves files behind
     async fn forget_orphans(&self) {
         let held: HashSet<Did> = match self.db.private_repos().await {
@@ -450,6 +460,7 @@ impl Shared {
             warn!(repo = %did, %error, "dropping the repo's row failed");
         }
         self.listings.dropped(did);
+        self.layout.set_lease(did, None);
         self.remove_files(did);
     }
 
@@ -463,6 +474,7 @@ impl Shared {
         match self.db.drop_private_repo_from(did, knot).await {
             Ok(true) => {
                 self.listings.dropped(did);
+                self.layout.set_lease(did, None);
                 self.remove_files(did);
             }
             Ok(false) => {}
@@ -550,6 +562,7 @@ impl Shared {
                     .upsert_private_repo(&space.did, knot, space.expires_at)
                     .await?;
             }
+            self.layout.set_lease(&space.did, space.expires_at);
             self.db.queue_private_repo(&space.did).await
         }
         .await;
@@ -669,8 +682,10 @@ impl Shared {
         for (repo, _) in repos {
             match listed.get(&repo) {
                 Some(&expires_at) if expires_at.is_none_or(|expiry| expiry > now) => {
-                    if let Err(error) = self.db.renew_private_repo(&repo, &knot, expires_at).await {
-                        warn!(%repo, %error, "recording the renewed lease failed");
+                    match self.db.renew_private_repo(&repo, &knot, expires_at).await {
+                        Ok(true) => self.layout.set_lease(&repo, expires_at),
+                        Ok(false) => {}
+                        Err(error) => warn!(%repo, %error, "recording the renewed lease failed"),
                     }
                 }
                 _ => {

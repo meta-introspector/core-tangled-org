@@ -1,5 +1,8 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
 
+use chrono::{DateTime, Utc};
 use itertools::Itertools as _;
 use jacquard_common::types::did::Did;
 
@@ -24,15 +27,37 @@ pub enum Error {
     Open(#[from] gix::open::Error),
 }
 
-/// kept off the public layout's path, which joins a did from a request straight onto it
 #[derive(Debug, Clone)]
 pub struct PrivateLayout {
     root: PathBuf,
+    leases: Arc<RwLock<HashMap<Did, DateTime<Utc>>>>,
 }
 
 impl PrivateLayout {
     pub fn new(root: PathBuf) -> Self {
-        Self { root }
+        Self {
+            root,
+            leases: Arc::default(),
+        }
+    }
+
+    pub fn set_lease(&self, repo: &Did, until: Option<DateTime<Utc>>) {
+        let mut leases = self
+            .leases
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match until {
+            Some(until) => leases.insert(repo.clone(), until),
+            None => leases.remove(repo),
+        };
+    }
+
+    pub fn leased(&self, repo: &Did, now: DateTime<Utc>) -> bool {
+        self.leases
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(repo)
+            .is_some_and(|until| *until > now)
     }
 
     pub fn root(&self) -> &Path {

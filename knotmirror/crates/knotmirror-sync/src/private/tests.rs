@@ -1188,6 +1188,32 @@ async fn a_lease_about_to_run_out_is_renewed_before_it_does() {
 }
 
 #[tokio::test]
+async fn the_layout_knows_a_held_repos_lease_until_it_is_dropped() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (reef, ..) = world.leased("reef");
+    let until = Utc::now() + TimeDelta::days(3);
+    world.knot.edit(&plc("reef"), |repo| {
+        repo.expires_at = Some(until.to_rfc3339())
+    });
+    world.notify(changed("reef")).await;
+    world.synced().await;
+    assert!(world.layout.leased(&reef, Utc::now()));
+    assert!(!world.layout.leased(&reef, until + TimeDelta::seconds(1)));
+
+    world.layout.set_lease(&reef, None);
+    world.worker.shared.remember_leases().await;
+    assert!(
+        world.layout.leased(&reef, Utc::now()),
+        "a restart forgot the lease"
+    );
+
+    world.notify(gone("reef")).await;
+    assert!(!world.layout.leased(&reef, Utc::now()));
+}
+
+#[tokio::test]
 async fn an_expired_lease_in_the_listing_drops_the_repo() {
     let Some(mut world) = world().await else {
         return;

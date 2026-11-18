@@ -5965,6 +5965,7 @@ dependencies = [
 name = "knotmirror-git"
 version = "0.0.1"
 dependencies = [
+ "chrono",
  "gix",
  "gix-rebase",
  "itertools 0.14.0",
