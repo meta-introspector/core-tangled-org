@@ -23,7 +23,6 @@ use jacquard_common::{
 };
 use tracing::error;
 
-use crate::auth::Verified;
 use crate::{AppState, Edges, XrpcError, fetch};
 
 pub(crate) async fn build_profile_basic(
@@ -111,11 +110,10 @@ pub(crate) fn refs_uri(repo_did: &Did) -> AtUri<DefaultStr> {
 pub(crate) async fn build_repo_view_basic(
     state: &AppState,
     viewer: Option<&Did>,
-    verified: Option<&Verified>,
     did: &Did,
 ) -> Result<repo::RepoViewBasic, XrpcError> {
     let (_, repo) =
-        fetch::<ManifestRecord, Manifest<DefaultStr>>(state, verified, &manifest_uri(did)).await?;
+        fetch::<ManifestRecord, Manifest<DefaultStr>>(state, &manifest_uri(did)).await?;
     build_repo_view_basic_from_record(state, viewer, &repo, did.clone()).await
 }
 

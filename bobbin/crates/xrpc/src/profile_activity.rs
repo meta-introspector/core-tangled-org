@@ -195,7 +195,7 @@ async fn hydrate_activity(
         match collection.as_ref().map(|value| value.as_ref()) {
             Some(ManifestRecord::NSID) => {
                 let (_, record) =
-                    fetch::<ManifestRecord, Manifest<DefaultStr>>(state, None, &uri).await?;
+                    fetch::<ManifestRecord, Manifest<DefaultStr>>(&state.anonymous(), &uri).await?;
                 let kind = if record.source.is_some() {
                     RepoActivityKind::Forked
                 } else {
@@ -212,7 +212,7 @@ async fn hydrate_activity(
             }
             Some(TicketRecord::NSID) => {
                 let (_, record) =
-                    fetch::<TicketRecord, Ticket<DefaultStr>>(state, None, &uri).await?;
+                    fetch::<TicketRecord, Ticket<DefaultStr>>(&state.anonymous(), &uri).await?;
                 let repo_did = authority_did(&uri).ok_or_else(|| {
                     XrpcError::InvalidRecord("ticket uri has no did authority".into())
                 })?;
@@ -483,7 +483,8 @@ async fn repo_ref_by_did(
     did: &Did<DefaultStr>,
 ) -> Result<(RepoRef<DefaultStr>, Option<Did<DefaultStr>>), XrpcError> {
     let uri = manifest_uri(did);
-    let (_, record) = fetch::<ManifestRecord, Manifest<DefaultStr>>(state, None, &uri).await?;
+    let (_, record) =
+        fetch::<ManifestRecord, Manifest<DefaultStr>>(&state.anonymous(), &uri).await?;
     let repo = repo_ref_from_record(state, &uri, &record).await?;
     Ok((repo, fork_source(&record)))
 }

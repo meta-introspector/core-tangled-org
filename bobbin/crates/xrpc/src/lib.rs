@@ -365,6 +365,10 @@ impl AppState {
         self
     }
 
+    pub(crate) fn anonymous(&self) -> Self {
+        self.clone().seen_by(None)
+    }
+
     pub fn with_actors(mut self, actors: Arc<ActorIndex>) -> Self {
         self.actors = actors;
         self
@@ -1636,28 +1640,21 @@ pub(crate) fn parse_limit(raw: Option<u32>) -> Result<PageLimit, XrpcError> {
 
 async fn resolve_for_view(
     state: &AppState,
-    verified: Option<&Verified>,
     expected_nsid: &Nsid<DefaultStr>,
     uri: AtUri<DefaultStr>,
 ) -> Result<Arc<RecordBody>, XrpcError> {
     let raw = uri.as_ref().to_owned();
-    resolve(
-        state,
-        verified,
-        ExpectedNsid::new(expected_nsid.clone()),
-        uri,
-    )
-    .await
-    .map(|(body, _did)| body)
-    .map_err(|e| match e {
-        XrpcError::NotFound => XrpcError::UpstreamGone(raw),
-        other => other,
-    })
+    resolve(state, ExpectedNsid::new(expected_nsid.clone()), uri)
+        .await
+        .map(|(body, _did)| body)
+        .map_err(|e| match e {
+            XrpcError::NotFound => XrpcError::UpstreamGone(raw),
+            other => other,
+        })
 }
 
 async fn resolve(
     state: &AppState,
-    verified: Option<&Verified>,
     expected: ExpectedNsid,
     uri: AtUri<DefaultStr>,
 ) -> Result<(Arc<RecordBody>, Did<DefaultStr>), XrpcError> {
@@ -1686,7 +1683,7 @@ async fn resolve(
 
     match state.private.resolve(
         &did,
-        verified,
+        state.edges.viewer().as_ref(),
         &collection.clone().into_static(),
         &rkey.clone().into_static(),
     ) {
@@ -1759,7 +1756,6 @@ where
 
 async fn fetch_from_uri<R, V>(
     state: &AppState,
-    verified: Option<&Verified>,
     uri: AtUri<DefaultStr>,
 ) -> Result<(Arc<RecordBody>, V), XrpcError>
 where
@@ -1768,7 +1764,7 @@ where
 {
     let raw = uri.as_str().to_owned();
     let nsid = nsid_static(R::NSID);
-    let (body, _did) = resolve(state, verified, ExpectedNsid::new(nsid.clone()), uri).await?;
+    let (body, _did) = resolve(state, ExpectedNsid::new(nsid.clone()), uri).await?;
     let value: V = deserialize_record(&body.value)?;
     let value = value
         .normalize(&state.resolver)
@@ -1779,49 +1775,36 @@ where
 
 pub(crate) async fn fetch<R, V>(
     state: &AppState,
-    verified: Option<&Verified>,
     uri: &AtUri<DefaultStr>,
 ) -> Result<(Arc<RecordBody>, V), XrpcError>
 where
     R: XrpcResp,
     V: serde::de::DeserializeOwned + NormalizeRepoRefs,
 {
-    fetch_from_uri::<R, V>(state, verified, uri.clone()).await
+    fetch_from_uri::<R, V>(state, uri.clone()).await
 }
 
 async fn get_repo(
-    State(state): State<AppState>,
-    OptionalAuth(auth): OptionalAuth,
+    Seen(state): Seen,
     XrpcQuery(q): XrpcQuery<GetRepoQuery>,
 ) -> Result<Json<Deduped<RepoOutput>>, XrpcError> {
-    let verified = auth_did(&auth);
-    get_manifest(&state, verified.as_ref(), q.repo).await
+    get_manifest(&state, q.repo).await
 }
 
 async fn get_repo_by_repo_did(
-    State(state): State<AppState>,
-    OptionalAuth(auth): OptionalAuth,
+    Seen(state): Seen,
     XrpcQuery(q): XrpcQuery<GetRepoByRepoDidQuery>,
 ) -> Result<Json<Deduped<RepoOutput>>, XrpcError> {
-    let verified = auth_did(&auth);
-    get_manifest(&state, verified.as_ref(), view::manifest_uri(&q.repo_did)).await
+    get_manifest(&state, view::manifest_uri(&q.repo_did)).await
 }
 
 async fn get_repo_by_name(
-    State(state): State<AppState>,
-    OptionalAuth(auth): OptionalAuth,
+    Seen(state): Seen,
     XrpcQuery(q): XrpcQuery<GetRepoByNameQuery>,
 ) -> Result<Json<Deduped<RepoOutput>>, XrpcError> {
-    let verified = auth_did(&auth);
-    let repo_did = repo_did(
-        &state.claims,
-        &state.private,
-        &q.owner,
-        &q.name,
-        verified.as_ref(),
-    )
-    .ok_or(XrpcError::NotFound)?;
-    get_manifest(&state, verified.as_ref(), view::manifest_uri(&repo_did)).await
+    let repo_did =
+        repo_did(&state.claims, &state.edges, &q.owner, &q.name).ok_or(XrpcError::NotFound)?;
+    get_manifest(&state, view::manifest_uri(&repo_did)).await
 }
 
 fn auth_did(auth: &Option<auth::Viewer>) -> Option<Verified> {
@@ -1830,15 +1813,14 @@ fn auth_did(auth: &Option<auth::Viewer>) -> Option<Verified> {
 
 fn repo_did(
     claims: &ClaimIndex,
-    private: &Private,
+    edges: &Edges,
     owner: &Did<DefaultStr>,
     name: &str,
-    verified: Option<&Verified>,
 ) -> Option<Did<DefaultStr>> {
     let name = name.to_ascii_lowercase();
     claims
         .repo_by_name(owner, &name)
-        .or_else(|| private.repo_by_name(owner, &name, verified))
+        .or_else(|| edges.private_repo_by_name(owner, &name))
 }
 
 #[derive(Serialize)]
@@ -1853,15 +1835,15 @@ struct RepoOutput {
 
 async fn get_manifest(
     state: &AppState,
-    verified: Option<&Verified>,
     uri: AtUri<DefaultStr>,
 ) -> Result<Json<Deduped<RepoOutput>>, XrpcError> {
+    let viewer = state.edges.viewer();
     // only a repo that answers looks up its knot and refs, since a refused private repo answers
     // from memory and a made up one taking a network round trip would tell them apart
     let repo_did = owner_did_from_aturi(&uri)
-        .filter(|did| state.claims.is_claimed(&uri) || state.private.permits(did, verified));
+        .filter(|did| state.claims.is_claimed(&uri) || state.private.permits(did, viewer.as_ref()));
     let (fetched, knot, default_branch) = tokio::join!(
-        fetch_from_uri::<ManifestRecord, Manifest<DefaultStr>>(state, verified, uri),
+        fetch_from_uri::<ManifestRecord, Manifest<DefaultStr>>(state, uri),
         async {
             match &repo_did {
                 Some(did) => state.identity.repo_knot(did).await,
@@ -1871,7 +1853,7 @@ async fn get_manifest(
         async {
             let did = repo_did.as_ref()?;
             let refs = view::refs_uri(did);
-            let (_, value) = fetch_from_uri::<RefsRecord, Refs<DefaultStr>>(state, verified, refs)
+            let (_, value) = fetch_from_uri::<RefsRecord, Refs<DefaultStr>>(state, refs)
                 .await
                 .ok()?;
             Some(value.default_branch.to_string())
@@ -1893,7 +1875,8 @@ async fn get_profile(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<GetProfileQuery>,
 ) -> Result<Json<Deduped<ProfileGetRecordOutput<DefaultStr>>>, XrpcError> {
-    let (body, value) = fetch::<ProfileRecord, Profile<DefaultStr>>(&state, None, &q.actor).await?;
+    let (body, value) =
+        fetch::<ProfileRecord, Profile<DefaultStr>>(&state.anonymous(), &q.actor).await?;
     Ok(Json(Deduped(ProfileGetRecordOutput {
         cid: Some(body.cid.clone()),
         uri: body.uri.clone(),
@@ -1902,13 +1885,10 @@ async fn get_profile(
 }
 
 async fn get_ticket(
-    State(state): State<AppState>,
-    OptionalAuth(auth): OptionalAuth,
+    Seen(state): Seen,
     XrpcQuery(q): XrpcQuery<GetTicketQuery>,
 ) -> Result<Json<Deduped<TicketGetRecordOutput<DefaultStr>>>, XrpcError> {
-    let verified = auth_did(&auth);
-    let (body, value) =
-        fetch::<TicketRecord, Ticket<DefaultStr>>(&state, verified.as_ref(), &q.uri).await?;
+    let (body, value) = fetch::<TicketRecord, Ticket<DefaultStr>>(&state, &q.uri).await?;
     Ok(Json(Deduped(TicketGetRecordOutput {
         cid: Some(body.cid.clone()),
         uri: body.uri.clone(),
@@ -1917,14 +1897,11 @@ async fn get_ticket(
 }
 
 async fn get_string(
-    State(state): State<AppState>,
-    OptionalAuth(auth): OptionalAuth,
+    Seen(state): Seen,
     XrpcQuery(q): XrpcQuery<GetStringQuery>,
 ) -> Result<Json<Deduped<SnippetStringGetRecordOutput<DefaultStr>>>, XrpcError> {
-    let verified = auth_did(&auth);
     let (body, value) =
-        fetch::<SnippetStringRecord, SnippetString<DefaultStr>>(&state, verified.as_ref(), &q.uri)
-            .await?;
+        fetch::<SnippetStringRecord, SnippetString<DefaultStr>>(&state, &q.uri).await?;
     Ok(Json(Deduped(SnippetStringGetRecordOutput {
         cid: Some(body.cid.clone()),
         uri: body.uri.clone(),
@@ -1937,7 +1914,7 @@ async fn get_public_key(
     XrpcQuery(q): XrpcQuery<GetPublicKeyQuery>,
 ) -> Result<Json<Deduped<SshKeyGetRecordOutput<DefaultStr>>>, XrpcError> {
     let (body, value) =
-        fetch::<SshKeyRecord, SshKey<DefaultStr>>(&state, None, &q.public_key).await?;
+        fetch::<SshKeyRecord, SshKey<DefaultStr>>(&state.anonymous(), &q.public_key).await?;
     Ok(Json(Deduped(SshKeyGetRecordOutput {
         cid: Some(body.cid.clone()),
         uri: body.uri.clone(),
@@ -1945,22 +1922,15 @@ async fn get_public_key(
     })))
 }
 
-async fn get_repos(
-    State(state): State<AppState>,
-    OptionalAuth(auth): OptionalAuth,
-    RawQuery(query): RawQuery,
-) -> Result<Response, XrpcError> {
-    let verified = auth_did(&auth);
+async fn get_repos(Seen(state): Seen, RawQuery(query): RawQuery) -> Result<Response, XrpcError> {
     let uris = collect_repeated(query.as_deref(), BULK_REPOS_KEY);
-    bulk_fetch::<ManifestRecord, Manifest<DefaultStr>>(&state, verified, uris).await
+    bulk_fetch::<ManifestRecord, Manifest<DefaultStr>>(&state, uris).await
 }
 
 async fn get_repos_by_repo_dids(
-    State(state): State<AppState>,
-    OptionalAuth(auth): OptionalAuth,
+    Seen(state): Seen,
     RawQuery(query): RawQuery,
 ) -> Result<Response, XrpcError> {
-    let verified = auth_did(&auth);
     let dids = collect_repeated(query.as_deref(), BULK_REPO_DIDS_KEY);
     if dids.is_empty() {
         return Err(XrpcError::InvalidParams("at least one did required".into()));
@@ -1978,7 +1948,7 @@ async fn get_repos_by_repo_dids(
         })
         .collect::<Result<Vec<_>, _>>()?;
     let uris = dids.iter().map(view::manifest_uri).collect();
-    bulk_stream::<ManifestRecord, Manifest<DefaultStr>>(&state, verified, uris)
+    bulk_stream::<ManifestRecord, Manifest<DefaultStr>>(&state, uris)
 }
 
 async fn get_profiles(
@@ -1986,17 +1956,12 @@ async fn get_profiles(
     RawQuery(query): RawQuery,
 ) -> Result<Response, XrpcError> {
     let uris = collect_repeated(query.as_deref(), BULK_PROFILES_KEY);
-    bulk_fetch::<ProfileRecord, Profile<DefaultStr>>(&state, None, uris).await
+    bulk_fetch::<ProfileRecord, Profile<DefaultStr>>(&state.anonymous(), uris).await
 }
 
-async fn get_tickets(
-    State(state): State<AppState>,
-    OptionalAuth(auth): OptionalAuth,
-    RawQuery(query): RawQuery,
-) -> Result<Response, XrpcError> {
-    let verified = auth_did(&auth);
+async fn get_tickets(Seen(state): Seen, RawQuery(query): RawQuery) -> Result<Response, XrpcError> {
     let uris = collect_repeated(query.as_deref(), BULK_TICKETS_KEY);
-    bulk_fetch::<TicketRecord, Ticket<DefaultStr>>(&state, verified, uris).await
+    bulk_fetch::<TicketRecord, Ticket<DefaultStr>>(&state, uris).await
 }
 
 const BULK_REPOS_KEY: &str = "repos";
@@ -2016,14 +1981,13 @@ fn collect_repeated(query: Option<&str>, key: &str) -> Vec<String> {
 
 async fn hydrate_record_view<V>(
     state: &AppState,
-    verified: Option<&Verified>,
     nsid: &Nsid<DefaultStr>,
     uri: AtUri<DefaultStr>,
 ) -> Result<Option<RecordView<V>>, XrpcError>
 where
     V: serde::de::DeserializeOwned + NormalizeRepoRefs,
 {
-    let body = resolve_for_view(state, verified, nsid, uri).await?;
+    let body = resolve_for_view(state, nsid, uri).await?;
     let value: V = deserialize_record::<V>(&body.value)?;
     let Some(value) = value.normalize(&state.resolver).await else {
         return Ok(None);
@@ -2134,7 +2098,6 @@ where
 
 fn hydrate_keyed_record_stream<K, V>(
     state: &AppState,
-    verified: Option<Verified>,
     nsid: Nsid<DefaultStr>,
     items: Vec<(K, EdgeItem)>,
     provenance: HitProvenance,
@@ -2144,7 +2107,7 @@ where
     V: serde::de::DeserializeOwned + Serialize + NormalizeRepoRefs + Send + 'static,
 {
     // the records resolve after no-store is decided, and only an answer marked here lets them in
-    if let Some(viewer) = &verified {
+    if let Some(viewer) = &state.edges.viewer() {
         for did in items
             .iter()
             .filter_map(|(_, item)| owner_did_from_aturi(&item.uri))
@@ -2155,12 +2118,10 @@ where
     let owned = state.clone();
     hydrate_stream(items, move |(key, item)| {
         let owned = owned.clone();
-        let verified = verified.clone();
         let nsid = nsid.clone();
         async move {
             let EdgeItem { uri, .. } = item;
-            let result =
-                hydrate_record_view::<V>(&owned, verified.as_ref(), &nsid, uri.clone()).await;
+            let result = hydrate_record_view::<V>(&owned, &nsid, uri.clone()).await;
             if matches!(provenance, HitProvenance::Indexed)
                 && let Err(err) = &result
                 && is_index_evictable(err)
@@ -2175,7 +2136,6 @@ where
 
 fn hydrate_record_stream<V>(
     state: &AppState,
-    verified: Option<Verified>,
     nsid: Nsid<DefaultStr>,
     items: Vec<EdgeItem>,
     provenance: HitProvenance,
@@ -2185,7 +2145,6 @@ where
 {
     hydrate_keyed_record_stream(
         state,
-        verified,
         nsid,
         items.into_iter().map(|item| ((), item)).collect(),
         provenance,
@@ -2289,11 +2248,7 @@ where
         .into_response()
 }
 
-async fn bulk_fetch<R, V>(
-    state: &AppState,
-    verified: Option<Verified>,
-    uris: Vec<String>,
-) -> Result<Response, XrpcError>
+async fn bulk_fetch<R, V>(state: &AppState, uris: Vec<String>) -> Result<Response, XrpcError>
 where
     R: XrpcResp,
     V: serde::de::DeserializeOwned + Serialize + NormalizeRepoRefs + Send + 'static,
@@ -2321,12 +2276,11 @@ where
             bad.as_ref()
         )));
     }
-    bulk_stream::<R, V>(state, verified, parsed)
+    bulk_stream::<R, V>(state, parsed)
 }
 
 fn bulk_stream<R, V>(
     state: &AppState,
-    verified: Option<Verified>,
     parsed: Vec<AtUri<DefaultStr>>,
 ) -> Result<Response, XrpcError>
 where
@@ -2343,8 +2297,7 @@ where
             sort_source: 0,
         })
         .collect();
-    let views =
-        hydrate_record_stream::<V>(state, verified, nsid, items, HitProvenance::ClientSupplied);
+    let views = hydrate_record_stream::<V>(state, nsid, items, HitProvenance::ClientSupplied);
     Ok(json_stream::<RecordView<V>, _>(
         "items",
         views,
@@ -2403,13 +2356,7 @@ where
     V: serde::de::DeserializeOwned + Serialize + NormalizeRepoRefs + Send + 'static,
 {
     let permit = state.heavy_permit()?;
-    let views = hydrate_record_stream::<V>(
-        state,
-        state.edges.viewer(),
-        nsid,
-        page.items,
-        HitProvenance::Indexed,
-    );
+    let views = hydrate_record_stream::<V>(state, nsid, page.items, HitProvenance::Indexed);
     Ok(json_stream::<RecordView<V>, _>(
         "items",
         views,
@@ -2431,7 +2378,8 @@ fn follow_list_response(
     subject: Option<Did<DefaultStr>>,
 ) -> Result<Response, XrpcError> {
     let permit = state.heavy_permit()?;
-    let items = hydrate_record_stream(state, None, nsid, page.items, HitProvenance::Indexed)
+    let public = state.anonymous();
+    let items = hydrate_record_stream(&public, nsid, page.items, HitProvenance::Indexed)
         .try_filter_map(move |view| {
             let subject = subject.clone().or_else(|| rkey_did(&view.uri));
             async move { Ok(subject.map(|subject| FollowListItem { subject, view })) }
@@ -2473,7 +2421,6 @@ fn collaborator_list_response(
     let permit = state.heavy_permit()?;
     let views = hydrate_record_stream::<Collaborator<DefaultStr>>(
         state,
-        state.edges.viewer(),
         nsid,
         page.items,
         HitProvenance::Indexed,
@@ -2611,8 +2558,12 @@ where
 {
     let (page, record_nsid) = mirror_edge_page::<M, F>(state, &q)?;
     let permit = state.heavy_permit()?;
-    let views =
-        hydrate_record_stream::<V>(state, None, record_nsid, page.items, HitProvenance::Indexed);
+    let views = hydrate_record_stream::<V>(
+        &state.anonymous(),
+        record_nsid,
+        page.items,
+        HitProvenance::Indexed,
+    );
     Ok(json_stream::<RecordView<V>, _>(
         "items",
         views,
@@ -2749,7 +2700,6 @@ fn list_tickets<F: ListFilter>(
     let scope = ServedScope::current();
     let items = hydrate_record_stream::<Ticket<DefaultStr>>(
         state,
-        state.edges.viewer(),
         nsid,
         page.items,
         HitProvenance::Indexed,
@@ -2975,6 +2925,7 @@ async fn vouch_network(
     actor: &Did<DefaultStr>,
 ) -> std::collections::HashSet<String> {
     let nsid = nsid_static("org.tangled.graph.vouch");
+    let public = &state.anonymous();
     let sources = state.edges.sources_for(&EdgeKey::new(
         nsid_static("org.tangled.graph.vouch.by"),
         SubjectRef::Did(actor.clone()),
@@ -2984,7 +2935,7 @@ async fn vouch_network(
             let nsid = nsid.clone();
             async move {
                 let subject = uri.rkey().map(|rkey| rkey.as_ref().to_owned())?;
-                let view = hydrate_record_view::<Vouch<DefaultStr>>(state, None, &nsid, uri)
+                let view = hydrate_record_view::<Vouch<DefaultStr>>(public, &nsid, uri)
                     .await
                     .ok()??;
                 (AsRef::<str>::as_ref(&view.value.kind) == VOUCH_KIND_VOUCH).then_some(subject)
@@ -3147,7 +3098,9 @@ mod repo_name_tests {
     #[test]
     fn a_mixed_case_lookup_should_work_fine_w_lowercase_claims_index() {
         let claims = ClaimIndex::new();
-        let private = Private::default();
+        let edges = Edges::new(Arc::new(EdgeStore::new(
+            bobbin_runtime::RuntimeHasher::default(),
+        )));
         let owner = Did::<DefaultStr>::new_owned("did:plc:nel").unwrap();
         claims.upsert_manifest(
             &AtUri::<DefaultStr>::new_owned("at://did:plc:reef/org.tangled.repo.manifest/self")
@@ -3164,7 +3117,7 @@ mod repo_name_tests {
             &Did::<DefaultStr>::new_owned("did:plc:reef").unwrap(),
         );
         assert_eq!(
-            repo_did(&claims, &private, &owner, "Shell-Cove", None),
+            repo_did(&claims, &edges, &owner, "Shell-Cove"),
             Some(Did::<DefaultStr>::new_owned("did:plc:reef").unwrap())
         );
     }
@@ -3604,8 +3557,7 @@ async fn list_network_vouches(
         None => (Vec::new(), None),
     };
     let views = hydrate_keyed_record_stream::<_, Vouch<DefaultStr>>(
-        &state,
-        None,
+        &state.anonymous(),
         vouch_nsid,
         page_items,
         HitProvenance::Indexed,
@@ -4351,7 +4303,6 @@ async fn artifacts_by_oid(
         .list(&key, PageCursor::Start, limit, SortDir::Desc);
     hydrate_record_stream::<Artifact<DefaultStr>>(
         state,
-        state.edges.viewer(),
         nsid_static(kind),
         page.items,
         HitProvenance::Indexed,

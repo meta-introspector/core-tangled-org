@@ -425,11 +425,10 @@ async fn enriched(
     }
 
     let viewer = input.viewer.as_ref();
-    let verified = verified.as_ref();
     let views: Vec<_> = stream::iter(view_targets.into_iter().map(|(subject, asked)| {
         let state = &state;
         async move {
-            let view = hydrate_repo_view(state, viewer, verified, &subject).await?;
+            let view = hydrate_repo_view(state, viewer, &subject).await?;
             Some((subject, asked, view))
         }
     }))
@@ -521,15 +520,10 @@ async fn reactions(
         .flatten()
         .map(|(_, uri)| uri.clone())
         .collect();
-    // a reaction inside a private repo resolves only for the member it was read for
-    let reader = state.edges.viewer();
-    let reader = reader.as_ref();
     let cids: HashMap<AtUri<DefaultStr>, Cid<DefaultStr>> =
         stream::iter(own_uris.into_iter().map(|uri| async move {
             let expected = crate::ExpectedNsid::from_static(REACTION_KIND);
-            let (body, _) = crate::resolve(state, reader, expected, uri.clone())
-                .await
-                .ok()?;
+            let (body, _) = crate::resolve(state, expected, uri.clone()).await.ok()?;
             Some((uri, body.cid.clone()))
         }))
         .buffer_unordered(FETCH_CONCURRENCY)
@@ -595,15 +589,12 @@ fn cached_minidocs(
 async fn hydrate_repo_view(
     state: &AppState,
     viewer: Option<&Did<DefaultStr>>,
-    verified: Option<&Verified>,
     subject: &SubjectRef,
 ) -> Option<Value> {
     let view = match subject {
-        SubjectRef::Did(did) => build_repo_view_basic(state, viewer, verified, did)
-            .await
-            .ok()?,
+        SubjectRef::Did(did) => build_repo_view_basic(state, viewer, did).await.ok()?,
         SubjectRef::Uri(uri) if view_type(&uri.collection()?).is_some() => {
-            build_repo_view_basic(state, viewer, verified, &owner_did_from_aturi(uri)?)
+            build_repo_view_basic(state, viewer, &owner_did_from_aturi(uri)?)
                 .await
                 .ok()?
         }

@@ -14,9 +14,8 @@ use jacquard_common::types::string::AtUri;
 
 use crate::auth::{Private, Verified};
 
-/// kinds a knot writes into the repo itself, so inside a private repo they only exist in its
-/// copy. a pds can publish a comment or reaction about a private repo too, but that is the writer
-/// making it public or lying, never the repo's history, since no repo goes from public to private
+/// private repos read these only from their copy. no repo goes from public to private,
+/// and a pds record about a private repo isn't part of it
 const SPACE_KINDS: &[&str] = &[
     TICKET_ISSUE_KIND,
     TICKET_PULL_KIND,
@@ -28,8 +27,6 @@ const SPACE_KINDS: &[&str] = &[
     "org.tangled.repo.artifact",
 ];
 
-/// the edge index the way one viewer may read it. a key or a source inside a private repo they
-/// aren't in reads like nothing indexed, and with no viewer bound that is every private repo
 #[derive(Clone)]
 pub struct Edges {
     store: Arc<EdgeStore>,
@@ -63,7 +60,6 @@ impl Edges {
         self.refuses_repo(repo_did(&key.subject))
     }
 
-    // a source inside a private repo under a key outside it is a lying record or a reused did
     fn shows(&self, source: &AtUri<DefaultStr>) -> bool {
         !self.refuses_repo(owner_did_from_aturi(source))
     }
@@ -77,7 +73,6 @@ impl Edges {
         page
     }
 
-    /// a member reads what lives in a private repo from its own copy
     fn store_for(&self, key: &EdgeKey) -> Arc<EdgeStore> {
         let Some(repo) = repo_did(&key.subject) else {
             return Arc::clone(&self.store);
@@ -100,17 +95,22 @@ impl Edges {
             .collect()
     }
 
-    /// the viewer the reads are checked against, for resolving what they list
     pub(crate) fn viewer(&self) -> Option<Verified> {
         self.viewer.clone()
     }
 
-    /// for tests that seed the index. nothing read from it is checked
+    pub(crate) fn private_repo_by_name(
+        &self,
+        owner: &Did<DefaultStr>,
+        slug: &str,
+    ) -> Option<Did<DefaultStr>> {
+        self.private.repo_by_name(owner, slug, self.viewer.as_ref())
+    }
+
     pub fn unchecked_for_seeding(&self) -> &Arc<EdgeStore> {
         &self.store
     }
 
-    /// drops the edges of a record that turned out to be gone
     pub(crate) fn forget(&self, source: &AtUri<DefaultStr>) {
         self.store.remove_source(source);
     }
@@ -240,7 +240,6 @@ impl Edges {
     }
 }
 
-/// the repo a subject lives in: a did is its own repo, a record lives in its authority's
 pub(crate) fn repo_did(subject: &SubjectRef) -> Option<Did<DefaultStr>> {
     match subject {
         SubjectRef::Did(did) => Some(did.clone()),

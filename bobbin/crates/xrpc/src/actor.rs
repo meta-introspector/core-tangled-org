@@ -69,7 +69,7 @@ pub(crate) async fn get_trending(
         .map({
             let state = &state;
             move |did| async move {
-                let result = build_repo_view_basic(state, None, None, &did).await;
+                let result = build_repo_view_basic(&state.anonymous(), None, &did).await;
                 (did, result)
             }
         })

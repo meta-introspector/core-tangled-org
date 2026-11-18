@@ -136,7 +136,7 @@ async fn hydrate_repos(
         .collect();
 
     stream::iter(dids.into_iter().map(|did| async move {
-        match build_repo_view_basic(state, viewer, None, &did).await {
+        match build_repo_view_basic(&state.anonymous(), viewer, &did).await {
             Ok(view) => Some((did, view)),
             Err(err) => {
                 tracing::warn!(%did, error = %err, "skipping code search result, repo hydration failed");

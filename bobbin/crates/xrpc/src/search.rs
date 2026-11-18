@@ -131,28 +131,24 @@ pub(crate) async fn search_query(
     };
     let next = page.next.as_ref().and_then(SearchCursor::encode_token);
     let tail = search_tail(next.as_deref(), page.total, page.state_counts);
-    // only a private repo's own hits resolve as the viewer, the shared index stays public
+    // drop the viewer outside Scope::Copy because hits hydrate after no-store is decided
     let reader = verified.filter(|_| matches!(scope, Scope::Copy(_)));
     let owned = state.seen_by(reader.as_ref());
     let hits = hydrate_stream(page.hits, move |hit| {
         let owned = owned.clone();
-        let reader = reader.clone();
         let uri = hit.uri.clone();
         let nsid = hit.nsid.clone();
         async move {
-            let result = hydrate_search_hit(&owned, reader.as_ref(), hit).await;
+            let result = hydrate_search_hit(&owned, hit).await;
             drop_unhydratable(HitProvenance::Indexed, &nsid, &uri, result)
         }
     });
     Ok(json_stream::<SearchHitView, _>("hits", hits, tail, permit))
 }
 
-/// the index a search reads
 enum Scope {
     Shared,
-    /// a private repo the viewer isn't in, which answers like a repo nobody indexed
     Refused,
-    /// a private repo the viewer is in, searched over its own records
     Copy(Arc<PrivateCopy>),
 }
 
@@ -177,14 +173,12 @@ impl Scope {
     }
 }
 
-/// a refused viewer searches an index that holds nothing, which fails every check a missing
-/// repo's search fails
+/// refused searches use an empty index to match a missing repo's errors
 fn nothing() -> &'static RepoIndex {
     static NOTHING: OnceLock<RepoIndex> = OnceLock::new();
     NOTHING.get_or_init(|| RepoIndex::build([]).expect("an empty index builds"))
 }
 
-/// the first search after a private repo's records change builds its index
 fn index_of(copy: &PrivateCopy) -> Result<&RepoIndex, XrpcError> {
     copy.search()
         .map_err(|e| XrpcError::Internal(format!("search: {e}")))
@@ -464,11 +458,10 @@ struct SearchHitView {
 
 async fn hydrate_search_hit(
     state: &AppState,
-    reader: Option<&Verified>,
     hit: SearchHit,
 ) -> Result<Option<SearchHitView>, XrpcError> {
     let SearchHit { uri, nsid, score } = hit;
-    let body = resolve_for_view(state, reader, &nsid, uri).await?;
+    let body = resolve_for_view(state, &nsid, uri).await?;
     let record = decode_record(&nsid, &body.value)
         .map_err(|err| XrpcError::InvalidRecord(err.to_string()))?;
     let Some(value) = SearchableRecord::try_from_record(record) else {
