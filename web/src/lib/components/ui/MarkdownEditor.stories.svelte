@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import { expect, userEvent, waitFor } from "storybook/test";
+	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import MarkdownEditor from "#lib/components/ui/MarkdownEditor.svelte";
 	import type { PlayContext } from "#storybook/play.ts";
 
@@ -26,6 +26,29 @@
 <Story name="Preview" args={{ value: content, preview: true }} />
 <Story name="Disabled" args={{ value: content, disabled: true }} />
 <Story name="Without toolbar" args={{ value: content, toolbar: false }} />
+<Story
+	name="Selection toolbar"
+	args={{ toolbar: "selection", rows: 3 }}
+	play={async ({ canvas, canvasElement }) => {
+		const textarea = textareaOf(canvas);
+		const bar = () =>
+			canvasElement.ownerDocument.querySelector<HTMLElement>('[role="toolbar"][popover]')!;
+		await userEvent.type(textarea, "hello world");
+		await expect(canvas.queryByRole("switch", { name: "Preview" })).toBeNull();
+		await expect(bar()).not.toBeVisible();
+		textarea.setSelectionRange(0, 5);
+		textarea.dispatchEvent(new Event("select"));
+		await waitFor(() => expect(bar()).toBeVisible());
+		await userEvent.click(within(bar()).getByRole("button", { name: "Bold" }));
+		await expect(textarea).toHaveValue("**hello** world");
+		await expect(textarea).toHaveFocus();
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(bar()).not.toBeVisible());
+		textarea.setSelectionRange(0, 0);
+		textarea.dispatchEvent(new Event("select"));
+		await waitFor(() => expect(bar()).not.toBeVisible());
+	}}
+/>
 <Story
 	name="Formatting"
 	play={async ({ canvas }) => {
