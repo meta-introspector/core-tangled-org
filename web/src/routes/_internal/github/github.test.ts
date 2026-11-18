@@ -24,7 +24,7 @@ type TestEvent = { -readonly [K in keyof RequestEvent]: RequestEvent[K] } & {
 };
 
 const fixture = (path: string, initial: Record<string, string> = {}) => {
-	const jar = new Map(Object.entries({ "tangled.currentDid": did, ...initial }));
+	const jar = new Map(Object.entries({ "__Host-tangled.currentDid": did, ...initial }));
 	const cookies = {
 		get: (key: string) => jar.get(key),
 		set: vi.fn((key: string, value: string) => {
@@ -136,7 +136,7 @@ describe("github connection handlers", () => {
 
 	it("redirects a signed-out browser back to the importer", async () => {
 		const f = fixture("/_internal/github/connect?return_to=/repo/import/github");
-		f.jar.delete("tangled.currentDid");
+		f.jar.delete("__Host-tangled.currentDid");
 		const response = await connect(f.event as Parameters<typeof connect>[0]);
 		expect(response.status).toBe(302);
 		expect(response.headers.get("location")).toBe(
@@ -158,7 +158,7 @@ describe("github connection handlers", () => {
 			const f = fixture("/_internal/github/callback" + query, {
 				[GITHUB_STATE_COOKIE]: cookie
 			});
-			if (kind === "switched") f.jar.set("tangled.currentDid", "did:plc:bob");
+			if (kind === "switched") f.jar.set("__Host-tangled.currentDid", "did:plc:bob");
 			const response = await callback(f.event as Parameters<typeof callback>[0]);
 			expect(response.status).toBe(302);
 			expect(response.headers.get("location")).toContain("github_error=");
@@ -207,8 +207,8 @@ describe("github connection handlers", () => {
 				exp: kind === "expired" ? Date.now() - 1 : Date.now() + 60_000
 			});
 			const f = fixture("/_internal/github", { [GITHUB_TOKEN_COOKIE]: token });
-			if (kind === "switched") f.jar.set("tangled.currentDid", "did:plc:bob");
-			if (kind === "signed-out") f.jar.delete("tangled.currentDid");
+			if (kind === "switched") f.jar.set("__Host-tangled.currentDid", "did:plc:bob");
+			if (kind === "signed-out") f.jar.delete("__Host-tangled.currentDid");
 			f.fetch.mockImplementation(async () =>
 				Response.json({ message: "bad credentials" }, { status: 401 })
 			);
@@ -323,8 +323,8 @@ describe("github app install", () => {
 			const f = fixture(
 				`/_internal/github/install/callback?state=${encodeURIComponent(state)}`
 			);
-			if (kind === "switched") f.jar.set("tangled.currentDid", "did:plc:bob");
-			if (kind === "signed-out") f.jar.delete("tangled.currentDid");
+			if (kind === "switched") f.jar.set("__Host-tangled.currentDid", "did:plc:bob");
+			if (kind === "signed-out") f.jar.delete("__Host-tangled.currentDid");
 			const response = await install(f.event as Parameters<typeof install>[0]);
 			expect(response.status).toBe(302);
 			expect(response.headers.get("location")).toContain("github_error=");

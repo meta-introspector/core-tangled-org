@@ -10,7 +10,7 @@ import {
 } from "#lib/server/github/index.ts";
 
 export const GET: RequestHandler = async ({ cookies, platform, fetch, url, request }) => {
-	const token = await sessionToken(cookies, platform);
+	const token = await sessionToken({ cookies, url, request }, platform);
 	if (!token) return json({ error: "unauthorized" }, { status: 401, headers: noStore() });
 	try {
 		return json(await account(githubEnv(platform), token, fetch), { headers: noStore() });

@@ -1,16 +1,16 @@
 import { json } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
 import { submitToIndexNow, DEFAULT_INDEXNOW_HOST } from "#lib/server/indexnow.ts";
-import { CURRENT_DID_KEY } from "#lib/auth/accounts.ts";
+import { currentAccount } from "#lib/server/account.ts";
 
 /**
  * Internal proxy endpoint for IndexNow pings.
  * Guards:
- * 1. Require same-origin call or an active authenticated session (CURRENT_DID_KEY / authorization).
+ * 1. Require same-origin call or an active authenticated session (current account cookie / authorization).
  * 2. Strict URL validation: every URL must strictly belong to https://tangled.org/ (prevent SSRF & relay).
  */
 export const POST: RequestHandler = async (event) => {
-	const did = event.cookies.get(CURRENT_DID_KEY);
+	const did = currentAccount(event)?.did;
 	const authHeader = event.request.headers.get("authorization");
 	const secFetchSite = event.request.headers.get("sec-fetch-site");
 	const origin = event.request.headers.get("origin");

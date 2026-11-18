@@ -1,6 +1,6 @@
 import type { RequestEvent } from "@sveltejs/kit";
 import { getRequestEvent } from "$app/server";
-import { CURRENT_DID_KEY } from "#lib/auth/accounts.ts";
+import { currentAccount } from "#lib/server/account.ts";
 import { isSecureRequest } from "#lib/server/github/http.ts";
 import { jwtPayload } from "#lib/server/github/session.ts";
 
@@ -27,7 +27,7 @@ export const viewerClaims = (token: string | undefined): ViewerClaims | null => 
 // a page renders as the current account and must never get another account's private data
 export const viewerToken = (event: Pick<RequestEvent, "cookies" | "url" | "request">) => {
 	const token = event.cookies.get(viewerCookie(event));
-	const did = event.cookies.get(CURRENT_DID_KEY);
+	const did = currentAccount(event)?.did;
 	return token && did && viewerClaims(token)?.did === did ? token : null;
 };
 

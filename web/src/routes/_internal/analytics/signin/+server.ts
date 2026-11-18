@@ -1,5 +1,5 @@
 import { isDid } from "@atcute/lexicons/syntax";
-import { CURRENT_DID_KEY } from "#lib/auth/accounts.ts";
+import { currentAccount } from "#lib/server/account.ts";
 import { getConfig } from "#lib/server/config.ts";
 import { capture } from "#lib/server/posthog.ts";
 import type { RequestHandler } from "./$types";
@@ -8,7 +8,7 @@ import type { RequestHandler } from "./$types";
 // server sends it on to posthog, keeping the key off the client. the did comes from
 // the cookie sign-in just set
 export const POST: RequestHandler = async ({ cookies, request, url, platform }) => {
-	const did = cookies.get(CURRENT_DID_KEY);
+	const did = currentAccount({ cookies, url, request })?.did;
 	const sameOrigin =
 		request.headers.get("sec-fetch-site") === "same-origin" ||
 		request.headers.get("origin") === url.origin;

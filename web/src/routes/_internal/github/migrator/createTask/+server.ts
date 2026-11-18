@@ -9,7 +9,7 @@ const object = (value: unknown): Record<string, unknown> | null =>
 		? (value as Record<string, unknown>)
 		: null;
 
-export const POST: RequestHandler = async ({ request, cookies, platform, fetch }) => {
+export const POST: RequestHandler = async ({ request, url, cookies, platform, fetch }) => {
 	const authorization = request.headers.get("authorization");
 	if (!authorization) return json({ error: "Unauthorized" }, { status: 401, headers: noStore() });
 
@@ -23,7 +23,7 @@ export const POST: RequestHandler = async ({ request, cookies, platform, fetch }
 			{ status: 400, headers: noStore() }
 		);
 
-	const session = await sessionActor(cookies, platform);
+	const session = await sessionActor({ cookies, url, request }, platform);
 	const hasPrivate =
 		Array.isArray(input.jobs) && input.jobs.some((job) => object(job)?.private === true);
 	const githubToken =

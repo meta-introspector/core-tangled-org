@@ -640,7 +640,7 @@ describe("handleFetch", () => {
 });
 
 const signedIn = (viewer: string, current = viewer) =>
-	jar({ "__Host-tangled.viewer": viewerJwt(viewer), "tangled.currentDid": current });
+	jar({ "__Host-tangled.viewer": viewerJwt(viewer), "__Host-tangled.currentDid": current });
 
 describe("the viewer cookie", () => {
 	const page = new URL("https://next.tangled.org/");
@@ -655,6 +655,11 @@ describe("the viewer cookie", () => {
 	};
 	it("isn't read under its plain name on https, where a sibling subdomain could set it", async () => {
 		const tossed = jar({ "tangled.viewer": viewerJwt(bob), "tangled.currentDid": bob });
+		expect(await sent(new Request("https://bobbin.test/xrpc/x"), tossed)).toBeNull();
+	});
+
+	it("isn't sent for a plain current account cookie on https", async () => {
+		const tossed = jar({ "__Host-tangled.viewer": viewerJwt(bob), "tangled.currentDid": bob });
 		expect(await sent(new Request("https://bobbin.test/xrpc/x"), tossed)).toBeNull();
 	});
 

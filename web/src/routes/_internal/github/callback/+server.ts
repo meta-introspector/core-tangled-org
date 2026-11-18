@@ -16,7 +16,7 @@ import {
 	type GitHubState,
 	type Landing
 } from "#lib/server/github/index.ts";
-import { CURRENT_DID_KEY } from "#lib/auth/accounts.ts";
+import { currentAccount } from "#lib/server/account.ts";
 import type { GitHubError } from "#lib/github.ts";
 
 const failure = (landing: Landing, error: GitHubError) => redirectTo(landingHref(landing, error));
@@ -29,7 +29,7 @@ export const GET: RequestHandler = async ({ url, request, cookies, platform, fet
 	const stateCookie = jar.state.read();
 	const saved = await open<GitHubState>(stateCookie, env.secret);
 	jar.state.clear();
-	const did = cookies.get(CURRENT_DID_KEY);
+	const did = currentAccount({ cookies, url, request })?.did;
 	const landing = saved?.landing ?? HOME_LANDING;
 	if (
 		!saved ||

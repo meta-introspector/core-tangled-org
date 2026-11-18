@@ -56,7 +56,7 @@ const bobbin = async (request: Request) => {
 
 const signedIn = (did: string) => ({
 	"__Host-tangled.viewer": viewerJwt(did),
-	"tangled.currentDid": did
+	"__Host-tangled.currentDid": did
 });
 
 // one page request on the server, resolving the repo the way the repo layout does
