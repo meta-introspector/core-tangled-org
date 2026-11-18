@@ -509,10 +509,9 @@ async fn blocking_an_indexer_ends_its_lease_and_tells_it_at_once_and_unblocking_
     assert_eq!(sent[0].body, json!({ "spaces": [hidden] }));
 
     knot_xrpc::notify::sweep(&world.state, &mut memory).await;
-    assert!(
-        lapses_now(&world).is_empty(),
-        "the sweep doesn't tell bobbin twice"
-    );
+    assert_eq!(lapses(&world).await.len(), 1);
+    knot_xrpc::notify::sweep(&world.state, &mut memory).await;
+    assert!(lapses_now(&world).is_empty(), "then it stops");
 
     let (status, answer) = put_blocks(&world, &owner(), &hidden, json!([])).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
@@ -529,6 +528,38 @@ async fn blocking_an_indexer_ends_its_lease_and_tells_it_at_once_and_unblocking_
     let answer = refresh(&world, &hidden).await;
     assert_eq!(answer["leases"].as_array().unwrap().len(), 2);
     assert!(leased(&world, &hidden, &bobbin).is_some());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_blocked_indexer_that_missed_its_lapse_hears_it_from_the_sweep() {
+    let world = world();
+    let hidden = create_repo(&world, "vault", true).await;
+    refresh(&world, &hidden).await;
+    let mut memory = knot_xrpc::notify::SweepMemory::default();
+    knot_xrpc::notify::sweep(&world.state, &mut memory).await;
+    let bobbin = common::bobbin().to_string();
+
+    world.set_host_down("bobbin.example", true);
+    let (status, answer) = put_blocks(&world, &owner(), &hidden, json!([bobbin])).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert!(lapses_now(&world).is_empty(), "bobbin was down");
+    world.set_host_down("bobbin.example", false);
+
+    knot_xrpc::notify::sweep(&world.state, &mut memory).await;
+    let sent = lapses(&world).await;
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        sent[0].url.as_str(),
+        format!("https://bobbin.example/xrpc/{LAPSED}")
+    );
+    assert_eq!(sent[0].body, json!({ "spaces": [hidden] }));
+
+    knot_xrpc::notify::sweep(&world.state, &mut memory).await;
+    assert!(
+        lapses_now(&world).is_empty(),
+        "once bobbin has it the sweep stops"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -445,16 +445,17 @@ fn write_covered(
     crate::plc::store(&meta, &covered_ref(), Some(&pairs)).map_err(|error| error.to_string())
 }
 
-// public repos don't lapse, blocked ones were already told and deleted ones hear a deletion. an
-// entry whose editor lost access still counts here, because nobody told that indexer it stopped
+// a blocked indexer heard the block only once, and one whose editor lost access never heard anything
 fn lapse_notice_for(state: &XrpcState<impl HttpTransport, impl Clock>, pair: &Covered) -> bool {
-    state.index.visibility_of(&pair.space) == Resolved::Ready(Some(Visibility::Private))
-        && matches!(
-            state
-                .index
-                .indexer_entry(&pair.space, &AccountDid::from(&pair.indexer)),
+    let index = &state.index;
+    index.visibility_of(&pair.space) == Resolved::Ready(Some(Visibility::Private))
+        && (matches!(
+            index.indexer_entry(&pair.space, &AccountDid::from(&pair.indexer)),
             Resolved::Ready(Some(_))
-        )
+        ) || matches!(
+            index.blocked_indexers(&pair.space),
+            Resolved::Ready(blocked) if blocked.contains(&pair.indexer)
+        ))
 }
 
 fn per_indexer<'a>(
