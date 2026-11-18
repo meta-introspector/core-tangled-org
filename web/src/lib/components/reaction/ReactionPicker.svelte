@@ -2,7 +2,7 @@
 	import { page } from "$app/state";
 	import SmilePlus from "$icon/smile-plus";
 	import { createAction } from "#lib/action.svelte.ts";
-	import type { CobTarget } from "#lib/api/cob.ts";
+	import type { Home } from "#lib/api/cob.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
@@ -20,7 +20,7 @@
 	interface Props {
 		subjectUri: string;
 		subjectCid?: string;
-		target?: CobTarget;
+		target: Home;
 		groups: ReactionGroup[];
 		onchange: (next: ReactionGroup[]) => void;
 		dropdownAlign?: DropdownVariants["align"];

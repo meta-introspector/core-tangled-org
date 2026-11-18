@@ -1,6 +1,6 @@
 <script lang="ts">
 	import MessageSquarePlus from "$icon/message-square-plus";
-	import type { CobTarget } from "#lib/api/cob.ts";
+	import type { Home } from "#lib/api/cob.ts";
 	import Reply from "$icon/reply";
 	import { type MarkupContext } from "#lib/markup/index.ts";
 	import CommentEditor from "#lib/components/comment/CommentEditor.svelte";
@@ -14,7 +14,7 @@
 		authorDid: string;
 		authorHandle: string;
 		markup: MarkupContext;
-		target?: CobTarget;
+		target: Home;
 		// "thread" tucks the box into a comment card, matching its canvas background
 		variant?: "default" | "thread";
 		onsubmitted?: (submitted: ThreadInput) => void;

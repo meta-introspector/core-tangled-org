@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import { PDS } from "#lib/api/cob.ts";
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 	import { installFetch } from "#storybook/installFetch.ts";
@@ -78,7 +79,8 @@
 			rows: 4,
 			placeholder: "Add to the discussion. Markdown is supported.",
 			submitLabel: "Comment",
-			submitIcon: MessageSquarePlus
+			submitIcon: MessageSquarePlus,
+			target: PDS
 		}
 	});
 </script>

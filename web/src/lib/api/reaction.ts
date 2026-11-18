@@ -5,7 +5,7 @@ import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
 import { jsonGet } from "#lib/api/_request.ts";
 import type { RecordView } from "#lib/api/records.ts";
-import { cobRefOf, createCob, eraseCob, type CobRef, type CobTarget } from "#lib/api/cob.ts";
+import { cobRefOf, createCob, eraseCob, PDS, type CobRef, type Home } from "#lib/api/cob.ts";
 import { rkeyFromUri } from "#lib/api/uri.ts";
 import { deleteRecord, putRecord } from "#lib/api/write.ts";
 import type * as OrgTangledFeedReaction from "#lib/api/lexicons/types/org/tangled/feed/reaction.ts";
@@ -18,10 +18,9 @@ export interface ViewerReaction {
 	cid?: string;
 }
 
-// without a knot this is a string reaction on the writer's pds
 export const react = async (
 	agent: OAuthUserAgent,
-	target: CobTarget | undefined,
+	target: Home,
 	subject: CobRef,
 	reaction: ReactionRecord["reaction"]
 ): Promise<CobRef> => {
@@ -31,17 +30,17 @@ export const react = async (
 		reaction,
 		createdAt: datetimeOf(new Date().toISOString())
 	};
-	if (!target) return putRecord(agent, REACTION_COLLECTION, recordKeyOf(tidNow()), record);
+	if (target === PDS) return putRecord(agent, REACTION_COLLECTION, recordKeyOf(tidNow()), record);
 	const { repo } = parseCanonicalResourceUri(subject.uri);
 	return createCob(agent, target, didOf(repo), REACTION_COLLECTION, record);
 };
 
 export const unreact = async (
 	agent: OAuthUserAgent,
-	target: CobTarget | undefined,
+	target: Home,
 	mine: ViewerReaction
 ): Promise<void> => {
-	if (!target) return deleteRecord(agent, REACTION_COLLECTION, rkeyFromUri(mine.uri));
+	if (target === PDS) return deleteRecord(agent, REACTION_COLLECTION, rkeyFromUri(mine.uri));
 	await eraseCob(agent, target, cobRefOf(mine));
 };
 

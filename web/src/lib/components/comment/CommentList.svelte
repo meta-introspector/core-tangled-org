@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { type MarkupContext } from "#lib/markup/index.ts";
-	import type { CobTarget } from "#lib/api/cob.ts";
+	import type { Home } from "#lib/api/cob.ts";
 	import CommentCard from "#lib/components/comment/CommentCard.svelte";
 	import type { CommentThread, ThreadInput } from "#lib/components/comment/comments.ts";
 	import { revealComment } from "#lib/components/comment/reveal.ts";
@@ -10,7 +10,7 @@
 		subjectUri: string;
 		subjectCid?: string;
 		markup: MarkupContext;
-		target?: CobTarget;
+		target: Home;
 		onsubmitted?: (submitted: ThreadInput) => void;
 		onedited?: (edited: ThreadInput) => void;
 		ondeleted?: (uri: string) => void;

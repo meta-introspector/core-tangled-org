@@ -2,7 +2,7 @@
 	import Globe from "$icon/globe";
 	import Pencil from "$icon/pencil";
 	import Trash2 from "$icon/trash-2";
-	import type { CobTarget } from "#lib/api/cob.ts";
+	import type { Home } from "#lib/api/cob.ts";
 	import { didOf } from "#lib/api/syntax.ts";
 	import type { Blob } from "@atcute/lexicons/interfaces";
 	import { uploadPending, type PendingImage } from "#lib/api/markupBlobs.ts";
@@ -35,7 +35,7 @@
 		// interdiff use change-id pins
 		preferChangeId?: boolean;
 		reactions?: ReactionGroup[];
-		target?: CobTarget;
+		target: Home;
 		markup: MarkupContext;
 		onedit: (edited: CommentView, blobs: Blob[]) => Promise<void>;
 		ondelete: (comment: CommentView) => Promise<void>;

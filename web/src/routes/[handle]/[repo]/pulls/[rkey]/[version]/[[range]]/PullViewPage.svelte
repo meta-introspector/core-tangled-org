@@ -69,7 +69,7 @@
 	import { NO_ACCESS } from "#lib/api/access.ts";
 	import SignupPrompt from "#lib/components/ui/SignupPrompt.svelte";
 	import { isHandle, type Did } from "@atcute/lexicons/syntax";
-	import { cobRefOf, readFresh, StaleEditError } from "#lib/api/cob.ts";
+	import { cobRefOf, PDS, readFresh, StaleEditError } from "#lib/api/cob.ts";
 	import type { Blob } from "@atcute/lexicons/interfaces";
 	import StaleReload from "#lib/components/ui/StaleReload.svelte";
 	import type { TicketState } from "#lib/api/records.ts";
@@ -714,6 +714,7 @@
 
 	const knot = $derived(knotFor(data.repo.knot));
 	const repoTarget = $derived(cobTarget(data.repo));
+	const repoHome = $derived(data.repo.knot ? repoTarget : PDS);
 	const pullUri = $derived(atUriOf(data.uri));
 
 	const insertComment = async (
@@ -1077,7 +1078,7 @@
 			subject={data.uri}
 			subjectCid={pull.cid}
 			isOwner={canAdminister}
-			target={data.repo.knot ? repoTarget : undefined}
+			target={repoHome}
 			{labels}
 			listHref={pullsBase}
 			settingsHref={`/${data.repo.ownerHandle}/${data.repo.name}/settings#labels`}
@@ -1328,7 +1329,7 @@
 				<Ticket
 					ticket={pull}
 					markup={data.markup}
-					target={data.repo.knot ? repoTarget : undefined}
+					target={repoHome}
 					{targetBranchHref}
 					{source}
 					branches={targetBranches.data?.map((branch) => branch.name)}
@@ -1611,7 +1612,7 @@
 											{comments}
 											filter={{ selected, hideGeneral, showOtherCommits }}
 											preferChangeId={view.mode === "interdiff"}
-											target={data.repo.knot ? repoTarget : undefined}
+											target={repoHome}
 											onUpdateComment={updateComment}
 											onDeleteComment={removeComment}
 										/>

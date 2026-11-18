@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from "$app/state";
 	import { SvelteSet } from "svelte/reactivity";
-	import type { CobTarget } from "#lib/api/cob.ts";
+	import type { Home } from "#lib/api/cob.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import Reaction from "#lib/components/reaction/Reaction.svelte";
@@ -25,8 +25,7 @@
 		reactions: ReactionGroup[];
 		subjectUri: string;
 		subjectCid?: string;
-		// unset on strings because they live on the pds
-		target?: CobTarget;
+		target: Home;
 		class?: string;
 		onchange?: (next: ReactionGroup[]) => void;
 		showPicker?: boolean;

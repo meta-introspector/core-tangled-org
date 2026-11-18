@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import { PDS } from "#lib/api/cob.ts";
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import CommentCard from "#lib/components/comment/CommentCard.svelte";
@@ -79,7 +80,8 @@
 			thread: soloThread,
 			subjectUri: sampleSubjectUri,
 			subjectCid: sampleSubjectCid,
-			markup: sampleMarkup
+			markup: sampleMarkup,
+			target: PDS
 		}
 	});
 </script>
@@ -277,6 +279,7 @@
 		subjectUri={sampleSubjectUri}
 		subjectCid={sampleSubjectCid}
 		markup={sampleMarkup}
+		target={PDS}
 	/>
 	<button onclick={() => (read = { self: { ...thumbed }, replies: [] })}>Re-read</button>
 </Story>
@@ -292,6 +295,7 @@
 		subjectUri={sampleSubjectUri}
 		subjectCid={sampleSubjectCid}
 		markup={sampleMarkup}
+		target={PDS}
 	/>
 	<button onclick={() => (readBare = { ...soloThread, self: { ...soloThread.self } })}
 		>Re-read</button

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { getAuth } from "#lib/auth.svelte.ts";
-	import type { CobTarget } from "#lib/api/cob.ts";
+	import type { Home } from "#lib/api/cob.ts";
 	import CommentBox from "#lib/components/comment/CommentBox.svelte";
 	import CommentList from "#lib/components/comment/CommentList.svelte";
 	import OlderComments from "#lib/components/comment/OlderComments.svelte";
@@ -21,7 +21,7 @@
 		subjectUri: string;
 		subjectCid?: string;
 		markup: MarkupContext;
-		target?: CobTarget;
+		target: Home;
 		bobbinUrl?: string;
 		class?: string;
 	}

@@ -6,7 +6,7 @@
 	import X from "$icon/x";
 	import { page } from "$app/state";
 	import { createComment, editComment, putComment } from "#lib/api/comment.ts";
-	import { cobRefOf, type CobTarget } from "#lib/api/cob.ts";
+	import { cobRefOf, PDS, type Home } from "#lib/api/cob.ts";
 	import { uploadPending, type PendingImage } from "#lib/api/markupBlobs.ts";
 	import StaleReload from "#lib/components/ui/StaleReload.svelte";
 	import { datetimeOf, didOf, recordKeyOf } from "#lib/api/syntax.ts";
@@ -31,8 +31,7 @@
 		// when set, the comment strongRefs this parent comment (threaded reply)
 		replyToUri?: string;
 		replyToCid?: string;
-		// unset on strings because they live on the pds
-		target?: CobTarget;
+		target: Home;
 		authorDid: string;
 		authorHandle: string;
 		uri?: string;
@@ -98,7 +97,7 @@
 	let pending = $state<PendingImage[]>([]);
 	// whose account the comment lives in: the repo's on a ticket, the author's on a string
 	const owner = $derived(
-		didOf(uri ? didFromUri(uri) : target ? didFromUri(subjectUri) : acting.did)
+		didOf(uri ? didFromUri(uri) : target === PDS ? acting.did : didFromUri(subjectUri))
 	);
 
 	const publish = createAction(async (event: SubmitEvent) => {
@@ -106,7 +105,7 @@
 		if (!auth?.currentDid || body.trim() === "") return;
 		if (!subjectCid) throw new Error("Cannot comment: the subject record is missing a cid.");
 		// the knot checks permission itself, so a maintainer edits as themselves
-		const agent = target && uri ? auth.agent : await auth.agentFor(acting.did as Did);
+		const agent = target !== PDS && uri ? auth.agent : await auth.agentFor(acting.did as Did);
 		if (!agent) return;
 		const blobs = await uploadPending(
 			agent,
@@ -119,7 +118,7 @@
 		const subject = { uri: subjectUri, cid: subjectCid };
 		const replyTo = replyToUri && replyToCid ? { uri: replyToUri, cid: replyToCid } : undefined;
 		const write = () => {
-			if (target && uri)
+			if (target !== PDS && uri)
 				return editComment(agent, target, cobRefOf({ uri, cid }), body, blobs);
 			const draft = {
 				subject: cobRefOf(subject),
@@ -127,7 +126,7 @@
 				text: body,
 				blobs
 			};
-			if (target) return createComment(agent, target, draft);
+			if (target !== PDS) return createComment(agent, target, draft);
 			return putComment(agent, recordKeyOf(rkey || tidNow()), draft, createdAtValue);
 		};
 		const saved = await write();
@@ -137,7 +136,7 @@
 		}
 		// new comments subscribe the author to the entity; editing must not, the
 		// commenter may have unsubscribed since
-		const thread = ifPublic({ uri: subjectUri, private: target?.private ?? false });
+		const thread = ifPublic({ uri: subjectUri, private: target !== PDS && target.private });
 		if (rkey === undefined && bobbinUrl && thread) {
 			const ctx = createBobbinClient({ serviceUrl: bobbinUrl });
 			ensureEntitySubscription(agent, ctx, acting.did, thread).catch((err) => {

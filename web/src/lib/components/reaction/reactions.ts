@@ -3,7 +3,7 @@ import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { INVALID_HANDLE } from "#lib/api/identity.ts";
 import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 import type { BobbinContext } from "#lib/api/client.ts";
-import { cobRefOf, type CobRef, type CobTarget } from "#lib/api/cob.ts";
+import { cobRefOf, type CobRef, type Home } from "#lib/api/cob.ts";
 import {
 	react,
 	unreact,
@@ -230,7 +230,7 @@ export const removeViewerReaction = (
 
 interface ToggleReaction {
 	agent: OAuthUserAgent;
-	target?: CobTarget;
+	target: Home;
 	subject: { uri: string; cid?: string };
 	kind: ReactionKind;
 	viewer: { did: Did; handle: string };

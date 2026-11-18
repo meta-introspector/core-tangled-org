@@ -103,6 +103,9 @@ export interface CobTarget {
 	private: boolean;
 }
 
+export const PDS = "pds" as const;
+export type Home = CobTarget | typeof PDS;
+
 // every create and edit comes through here, so call sites never attest themselves
 export const attested = (agent: OAuthUserAgent, target: CobTarget, saved: KnotWrite): CobRef => {
 	const ref = { uri: atUriOf(saved.uri), cid: cidOf(saved.cid) };

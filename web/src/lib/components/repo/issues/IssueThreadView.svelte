@@ -29,7 +29,7 @@
 	import CircleCheck from "$icon/circle-check";
 	import CircleDot from "$icon/circle-dot";
 	import { createBobbinClient } from "#lib/api/client.ts";
-	import { cobRefOf } from "#lib/api/cob.ts";
+	import { cobRefOf, PDS } from "#lib/api/cob.ts";
 	import type { Blob } from "@atcute/lexicons/interfaces";
 	import type { TicketState } from "#lib/api/records.ts";
 	import StaleReload from "#lib/components/ui/StaleReload.svelte";
@@ -124,6 +124,7 @@
 	const issuesBase = $derived(`/${props.repo.ownerHandle}/${props.repo.name}/issues`);
 
 	const target = $derived(cobTarget(props.repo));
+	const home = $derived(props.repo.knot ? target : PDS);
 	const subscription = $derived(ifPublic({ uri: entityUri, private: props.repo.private }));
 
 	const narrow = new MediaQuery("width <= 45rem");
@@ -238,7 +239,7 @@
 		subject={issue.uri}
 		subjectCid={issue.cid}
 		isOwner={auth.currentDid === props.repo.ownerDid}
-		target={props.repo.knot ? target : undefined}
+		target={home}
 		{labels}
 		listHref={issuesBase}
 		settingsHref={`/${props.repo.ownerHandle}/${props.repo.name}/settings#labels`}
@@ -329,7 +330,7 @@
 						targetBranch: undefined
 					}}
 					markup={props.markup}
-					target={props.repo.knot ? target : undefined}
+					target={home}
 					reactions={issue.reactions}
 					reactionsAlwaysShow
 					assignees={issue.assignees}
@@ -360,7 +361,7 @@
 			subjectCid={issue.cid}
 			bobbinUrl={props.bobbinUrl}
 			markup={props.markup}
-			target={props.repo.knot ? target : undefined}
+			target={home}
 			class="mt-md"
 		/>
 	</div>

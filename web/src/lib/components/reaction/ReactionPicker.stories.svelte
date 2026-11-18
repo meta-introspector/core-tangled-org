@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import { PDS } from "#lib/api/cob.ts";
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { fn } from "storybook/test";
 	import { reactionSubjectUri } from "#fixtures/reactions.ts";
@@ -9,7 +10,7 @@
 		title: "Reaction/ReactionPicker",
 		component: ReactionPicker,
 		tags: ["autodocs"],
-		args: { subjectUri: reactionSubjectUri, groups: [], onchange: fn() }
+		args: { subjectUri: reactionSubjectUri, groups: [], onchange: fn(), target: PDS }
 	});
 
 	const reacted = (kind: ReactionGroup["kind"], rkey: string): ReactionGroup => ({

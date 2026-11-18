@@ -39,7 +39,7 @@
 	import type { Snippet } from "svelte";
 	import type { Attachment } from "svelte/attachments";
 	import type { Moderation } from "#lib/api/moderationLabels.ts";
-	import type { CobTarget } from "#lib/api/cob.ts";
+	import type { Home } from "#lib/api/cob.ts";
 	import TriangleAlert from "$icon/triangle-alert";
 	import ModerationNotice from "#lib/components/moderation/ModerationNotice.svelte";
 	import {
@@ -72,7 +72,7 @@
 		reactions?: ReactionGroup[];
 		subjectUri: string;
 		subjectCid?: string;
-		target?: CobTarget;
+		target: Home;
 		onreactionschange?: (next: ReactionGroup[]) => void;
 		editor?: Snippet;
 		actions?: Snippet;

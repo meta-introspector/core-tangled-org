@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import { PDS } from "#lib/api/cob.ts";
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import CommentList from "#lib/components/comment/CommentList.svelte";
@@ -24,7 +25,8 @@
 			threads: sampleThreads,
 			subjectUri: sampleSubjectUri,
 			subjectCid: sampleSubjectCid,
-			markup: sampleMarkup
+			markup: sampleMarkup,
+			target: PDS
 		}
 	});
 </script>

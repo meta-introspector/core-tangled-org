@@ -4,7 +4,7 @@
 	import Pencil from "$icon/pencil";
 	import Trash2 from "$icon/trash-2";
 	import { deleteComment, eraseComment } from "#lib/api/comment.ts";
-	import { cobRefOf, type CobTarget } from "#lib/api/cob.ts";
+	import { cobRefOf, PDS, type Home } from "#lib/api/cob.ts";
 	import { atUriOf, recordKeyOf } from "#lib/api/syntax.ts";
 	import { awaitDeletedRecord } from "#lib/api/awaitRecord.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
@@ -38,7 +38,7 @@
 		subjectUri: string;
 		subjectCid?: string;
 		markup: MarkupContext;
-		target?: CobTarget;
+		target: Home;
 		onsubmitted?: (submitted: ThreadInput) => void;
 		onedited?: (edited: ThreadInput) => void;
 		ondeleted?: (uri: string) => void;
@@ -81,9 +81,9 @@
 	const deleteSelected = createAction(async (comment: CommentView) => {
 		if (!auth) return;
 		// the knot checks permission itself, but a pds write has to come from the owner
-		const agent = target ? auth.agent : await auth.agentFor(comment.authorDid as Did);
+		const agent = target === PDS ? await auth.agentFor(comment.authorDid as Did) : auth.agent;
 		if (!agent) return;
-		if (target) await eraseComment(agent, target, cobRefOf(comment));
+		if (target !== PDS) await eraseComment(agent, target, cobRefOf(comment));
 		else await deleteComment(agent, recordKeyOf(comment.rkey));
 		await awaitDeletedRecord(
 			createBobbinClient({ serviceUrl: auth.bobbinUrl }),

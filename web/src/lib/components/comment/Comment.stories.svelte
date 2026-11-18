@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import { PDS } from "#lib/api/cob.ts";
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor, within } from "storybook/test";
 	import Comment from "#lib/components/comment/Comment.svelte";
@@ -20,7 +21,8 @@
 			body: erin.body,
 			markup: { repo: "tangled.org/core", ref: "main", host: "tangled.org" },
 			subjectUri: erin.uri,
-			variant: "top"
+			variant: "top",
+			target: PDS
 		}
 	});
 </script>

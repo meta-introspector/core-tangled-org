@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import { PDS } from "#lib/api/cob.ts";
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { resolve } from "$app/paths";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
@@ -29,7 +30,8 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 				createdAt: "2025-06-01T10:30:00Z",
 				targetBranch: undefined
 			},
-			markup: { repo: "tangled.org/core", ref: "main", host: "tangled.org" }
+			markup: { repo: "tangled.org/core", ref: "main", host: "tangled.org" },
+			target: PDS
 		}
 	});
 </script>

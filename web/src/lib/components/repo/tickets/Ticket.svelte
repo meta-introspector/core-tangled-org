@@ -1,6 +1,6 @@
 <script lang="ts">
 	import InlineMarkdown from "#lib/components/ui/InlineMarkdown.svelte";
-	import type { CobTarget } from "#lib/api/cob.ts";
+	import type { Home } from "#lib/api/cob.ts";
 	import { didOf } from "#lib/api/syntax.ts";
 	import type { Blob } from "@atcute/lexicons/interfaces";
 	import { uploadPending } from "#lib/api/markupBlobs.ts";
@@ -41,7 +41,7 @@
 		};
 		markup: MarkupContext;
 		reactions?: ReactionGroup[];
-		target?: CobTarget;
+		target: Home;
 		reactionsAlwaysShow?: boolean;
 		reactionsSummary?: "phone" | "always";
 		targetBranchHref?: ResolvedPathname;

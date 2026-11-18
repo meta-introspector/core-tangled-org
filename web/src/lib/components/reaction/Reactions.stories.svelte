@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import { PDS } from "#lib/api/cob.ts";
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, screen, userEvent, waitFor } from "storybook/test";
 	import {
@@ -123,11 +124,11 @@
 </script>
 
 <Story name="Signed out" parameters={{ auth: false }} asChild>
-	<Reactions {reactions} {subjectUri} />
+	<Reactions target={PDS} {reactions} {subjectUri} />
 </Story>
 
 <Story name="Signed in" parameters={{ auth: true }} asChild>
-	<Reactions {reactions} {subjectUri} />
+	<Reactions target={PDS} {reactions} {subjectUri} />
 </Story>
 
 <Story name="Reactor drawer" asChild>
@@ -142,7 +143,7 @@
 	play={pickerCloses}
 	asChild
 >
-	<Reactions {reactions} {subjectUri} {subjectCid} />
+	<Reactions target={PDS} {reactions} {subjectUri} {subjectCid} />
 </Story>
 
 <Story
@@ -151,7 +152,7 @@
 	play={pickerReacts}
 	asChild
 >
-	<Reactions {reactions} {subjectUri} {subjectCid} />
+	<Reactions target={PDS} {reactions} {subjectUri} {subjectCid} />
 </Story>
 
 <Story
@@ -161,7 +162,7 @@
 	play={pickerFails}
 	asChild
 >
-	<Reactions {reactions} {subjectUri} {subjectCid} />
+	<Reactions target={PDS} {reactions} {subjectUri} {subjectCid} />
 </Story>
 
 <Story
@@ -170,7 +171,7 @@
 	play={chipReacts}
 	asChild
 >
-	<Reactions {reactions} {subjectUri} {subjectCid} />
+	<Reactions target={PDS} {reactions} {subjectUri} {subjectCid} />
 </Story>
 
 <Story
@@ -179,7 +180,7 @@
 	play={chipUnreacts}
 	asChild
 >
-	<Reactions reactions={withMine} {subjectUri} {subjectCid} />
+	<Reactions target={PDS} reactions={withMine} {subjectUri} {subjectCid} />
 </Story>
 
 <Story
@@ -188,7 +189,7 @@
 	play={chipTogglesTwice}
 	asChild
 >
-	<Reactions {reactions} {subjectUri} {subjectCid} />
+	<Reactions target={PDS} {reactions} {subjectUri} {subjectCid} />
 </Story>
 
 <Story
@@ -198,7 +199,7 @@
 	play={chipFails}
 	asChild
 >
-	<Reactions {reactions} {subjectUri} {subjectCid} />
+	<Reactions target={PDS} {reactions} {subjectUri} {subjectCid} />
 </Story>
 
 <!-- the parent hands back what bobbin had before the write landed -->
@@ -208,7 +209,7 @@
 	play={staleRead}
 	asChild
 >
-	<Reactions reactions={read} {subjectUri} {subjectCid} />
+	<Reactions target={PDS} reactions={read} {subjectUri} {subjectCid} />
 	<button onclick={() => (read = [...reactions])}>Re-read</button>
 </Story>
 
@@ -218,6 +219,11 @@
 	play={subjectMoves}
 	asChild
 >
-	<Reactions {reactions} subjectUri={otherSubject ? `${subjectUri}2` : subjectUri} {subjectCid} />
+	<Reactions
+		target={PDS}
+		{reactions}
+		subjectUri={otherSubject ? `${subjectUri}2` : subjectUri}
+		{subjectCid}
+	/>
 	<button onclick={() => (otherSubject = true)}>Next issue</button>
 </Story>
