@@ -1146,11 +1146,11 @@ mod tests {
         out.stdout
     }
 
-    /// a knot that takes pushes into its own copy of each repo and keeps the bearer it was sent
     #[derive(Clone)]
     struct Knot {
         root: PathBuf,
         heard: Arc<Mutex<Vec<String>>>,
+        read: Arc<Mutex<Vec<String>>>,
     }
 
     impl Knot {
@@ -1199,12 +1199,18 @@ mod tests {
         ([(header::CONTENT_TYPE, kind)], report)
     }
 
+    async fn proxied_read(State(knot): State<Knot>, uri: axum::http::Uri) -> axum::Json<Value> {
+        knot.read.lock().unwrap().push(uri.path().to_owned());
+        axum::Json(json!({ "from": "the knot" }))
+    }
+
     impl World {
         /// returns the knot and the audience a push token for it carries
         async fn knot(&self) -> (Knot, String) {
             let knot = Knot {
                 root: self.private_root.with_file_name("knot"),
                 heard: Arc::default(),
+                read: Arc::default(),
             };
             std::fs::create_dir_all(&knot.root).unwrap();
             let private = self.private_root.join(PRIVATE);
@@ -1216,6 +1222,7 @@ mod tests {
                 Router::new()
                     .route("/{did}/info/refs", get(advertise))
                     .route("/{did}/git-receive-pack", axum::routing::post(receive))
+                    .fallback(proxied_read)
                     .with_state(knot.clone()),
             )
             .await;

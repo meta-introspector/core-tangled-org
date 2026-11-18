@@ -26,7 +26,7 @@ use crate::gate::GATED;
 use crate::{AppState, Directory};
 
 // no git here, only the reads an indexer makes
-const READS: &[&str] = &[
+pub(crate) const READS: &[&str] = &[
     "com.atproto.repo.describeRepo",
     "com.atproto.repo.getRecord",
     "com.atproto.repo.listRecords",

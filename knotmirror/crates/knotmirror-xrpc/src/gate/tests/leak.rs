@@ -4,6 +4,7 @@ use std::sync::Arc;
 use leak_testkit::{Caller, Lexicons, Pool, Request, Service};
 
 use super::*;
+use crate::routes::proxy::READS;
 
 /// the same length as `PRIVATE`, otherwise content-length differs between the two answers
 const TWIN: &str = "did:plc:twins";
@@ -63,6 +64,9 @@ impl Keys {
     /// a write carries the user's push token and bobbin's in the url, everything else
     /// carries the service's in the header
     fn carry(&self, request: &mut Request, token: Option<String>) {
+        if READS.contains(&request.nsid.as_str()) {
+            request.header("atproto-proxy", &format!("{}#tangled_knot", self.knot.did));
+        }
         if WRITES.contains(&request.nsid.as_str()) {
             request.bearer(&self.push);
             if let Some(token) = token {
@@ -191,9 +195,10 @@ fn atproto(id: &str, repo: &str) -> Value {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
-    let w = world(true).await;
+    let listed: Vec<&str> = GATED.iter().chain(READS).copied().collect();
+    let w = world_listing(true, &listed).await;
     let quince = w.branch("quince", &w.head, "quince.txt", "medlar jelly\n");
-    let (_knot, audience) = w.knot().await;
+    let (fake_knot, audience) = w.knot().await;
     let (knot, other_knot) = (Actor::new("knot", 7), Actor::new("otherknot", 8));
     {
         let mut docs = w.docs.lock().unwrap();
@@ -320,4 +325,24 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
         .check()
         .await;
     report.assert_clean();
+
+    let read = fake_knot.read.lock().unwrap().clone();
+    for method in READS
+        .iter()
+        .filter(|method| !method.ends_with("listSpaces"))
+    {
+        assert!(
+            read.contains(&format!("/xrpc/{method}")),
+            "no read of {method} reached the knot: {read:?}"
+        );
+        let answer = reqwest::Client::new()
+            .get(format!("{}/xrpc/{method}?repo={PRIVATE}", w.url))
+            .bearer_auth(keys.bobbin(method, PRIVATE, |_| {}))
+            .header("atproto-proxy", format!("{}#tangled_knot", knot.did))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status(), StatusCode::OK, "{method}");
+        assert_eq!(answer.headers()["cache-control"], "no-store", "{method}");
+    }
 }
