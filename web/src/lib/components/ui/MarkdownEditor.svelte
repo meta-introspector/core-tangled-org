@@ -95,6 +95,7 @@
 		BLOCK_TOOLS,
 		INLINE_TOOLS,
 		LIST_TOOLS,
+		SELECTION_BLOCK_TOOLS,
 		SELECTION_TOOLS,
 		SLASH_COMMANDS,
 		type Tool
@@ -471,6 +472,10 @@
 				disabled={disabled || preview}
 			>
 				{#each SELECTION_TOOLS as tool (tool.label)}
+					{@render toolButton(tool)}
+				{/each}
+				<div role="separator" class="mx-3xs h-4 w-px bg-border-default"></div>
+				{#each SELECTION_BLOCK_TOOLS as tool (tool.label)}
 					{@render toolButton(tool)}
 				{/each}
 			</MarkdownSelectionToolbar>
