@@ -215,6 +215,10 @@
 		@apply mr-2xs translate-y-0.5;
 	}
 
+	.markup label {
+		@apply cursor-text;
+	}
+
 	/* a footnote you jump to lands mid screen rather than up against the top */
 	.markup :is(a.footnote-anchor, li.footnote-item)[id] {
 		scroll-margin-top: 48vh;
