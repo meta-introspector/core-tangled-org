@@ -19,6 +19,10 @@ use crate::served::admit;
 
 const MAX_RECORDS_PER_SPACE: usize = 10_000;
 const MAX_RECORDS_TOTAL: usize = 100_000;
+pub(crate) const MEMBERSHIP: [&str; 2] = [
+    "org.tangled.repo.manifest",
+    "org.tangled.graph.collaborator",
+];
 
 #[derive(Clone, Debug)]
 pub enum PrivateHit {

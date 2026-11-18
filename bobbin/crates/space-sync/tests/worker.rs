@@ -275,6 +275,66 @@ fn future(secs: u64) -> String {
     (Utc::now() + Duration::from_secs(secs)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
+async fn slow_tickets(server: &MockServer) {
+    let collections = [TICKET, MANIFEST, COLLABORATOR];
+    let described = json!({"did": REPO, "collections": collections, "didDoc": doc(&server.uri())});
+    over(
+        server,
+        DESCRIBE_REPO,
+        Some(("repo", REPO)),
+        200,
+        described,
+        1,
+    )
+    .await;
+    Mock::given(method("GET"))
+        .and(path(LIST_RECORDS))
+        .and(query_param("collection", TICKET))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"records": []}))
+                .set_delay(Duration::from_millis(500)),
+        )
+        .with_priority(1)
+        .mount(server)
+        .await;
+}
+
+async fn permitted_while_syncing(fixture: &Fixture) -> bool {
+    let repo = did(REPO);
+    let syncing = async {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await
+    };
+    tokio::join!(fixture.worker.round(), syncing).1
+}
+
+#[tokio::test]
+async fn a_bootstrapping_space_knows_its_members_before_its_other_records() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    slow_tickets(&fixture.server).await;
+    assert!(permitted_while_syncing(&fixture).await);
+}
+
+#[tokio::test]
+async fn a_rebuilding_space_knows_its_members_before_its_other_records() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+    slow_tickets(&fixture.server).await;
+    over(
+        &fixture.server,
+        LIST_OPS,
+        Some(("space", REPO)),
+        400,
+        json!({"error": "SinceTooOld"}),
+        1,
+    )
+    .await;
+    assert!(permitted_while_syncing(&fixture).await);
+}
+
 #[tokio::test]
 async fn bootstrap_space_w_applied_ops() {
     let fixture = fixture(live_space(), json!({"ops": []})).await;

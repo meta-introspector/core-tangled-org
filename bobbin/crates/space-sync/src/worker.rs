@@ -34,7 +34,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 use url::Url;
 
-use crate::index::PrivateIndex;
+use crate::index::{MEMBERSHIP, PrivateIndex};
 use crate::signer::ServiceSigner;
 
 const LIST_SPACES: &str = "org.tangled.space.listSpaces";
@@ -747,7 +747,10 @@ impl SyncWorker {
                 &[("repo", repo.as_str())],
             )
             .await?;
-        for collection in described.collections {
+        let mut collections = described.collections;
+        // members first, so they can read a big space while the rest of it still syncs
+        collections.sort_by_key(|collection| !MEMBERSHIP.contains(&collection.as_str()));
+        for collection in collections {
             let mut cursor: Option<String> = None;
             for _ in 0..PAGE_LIMIT {
                 let mut query = vec![
