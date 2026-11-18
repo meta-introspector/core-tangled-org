@@ -96,6 +96,7 @@
 		INLINE_TOOLS,
 		LIST_TOOLS,
 		SELECTION_TOOLS,
+		SLASH_COMMANDS,
 		type Tool
 	} from "#lib/components/ui/markdownTools.ts";
 	import {
@@ -594,4 +595,10 @@
 	<ErrorAlert label={imageError} class="mt-xs" />
 {/if}
 
-<MarkdownTypeahead bind:this={typeahead} textarea={textareaEl} {listId} />
+<MarkdownTypeahead
+	bind:this={typeahead}
+	textarea={textareaEl}
+	{listId}
+	commands={toolbar === "selection" ? SLASH_COMMANDS : undefined}
+	oncommand={activate}
+/>

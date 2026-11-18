@@ -177,14 +177,21 @@ const LIST_MATCH: Record<ListKind, RegExp> = {
 	task: /^- \[[ xX]\] /
 };
 
-export const list = ({ value, start, end }: Selection, kind: ListKind): Edit => {
+const prefixLines = (
+	{ value, start, end }: Selection,
+	match: RegExp,
+	prefix: (index: number) => string,
+	strip?: RegExp
+): Edit => {
 	const from = value.lastIndexOf("\n", start - 1) + 1;
 	const lineEnd = value.indexOf("\n", end);
 	const to = lineEnd === -1 ? value.length : lineEnd;
 	const lines = value.slice(from, to).split("\n");
-	const listed = lines.every((line) => LIST_MATCH[kind].test(line));
+	const prefixed = lines.every((line) => match.test(line));
 	const next = lines.map((line, index) =>
-		listed ? line.replace(LIST_MATCH[kind], "") : `${LIST_PREFIX[kind](index)}${line}`
+		prefixed
+			? line.replace(match, "")
+			: `${prefix(index)}${strip ? line.replace(strip, "") : line}`
 	);
 	const insert = next.join("\n");
 	if (lines.length === 1) {
@@ -199,6 +206,16 @@ export const list = ({ value, start, end }: Selection, kind: ListKind): Edit => 
 	}
 	return { from, to, insert, selectionStart: from, selectionEnd: from + insert.length };
 };
+
+export const list = (selection: Selection, kind: ListKind): Edit =>
+	prefixLines(selection, LIST_MATCH[kind], LIST_PREFIX[kind]);
+
+export const quote = (selection: Selection): Edit => prefixLines(selection, /^> /, () => "> ");
+
+export type HeadingLevel = 1 | 2 | 3;
+
+export const heading = (selection: Selection, level: HeadingLevel): Edit =>
+	prefixLines(selection, new RegExp(`^#{${level}} `), () => `${"#".repeat(level)} `, /^#{1,6} /);
 
 export const insertInline = ({ value, start, end }: Selection, text: string): Edit => {
 	const before = value.slice(0, start);
@@ -227,13 +244,13 @@ export const markdownLink = (label: string, url: string): string =>
 	`[${label}](<${url.replace(/[<>\r\n]/g, encodeURIComponent)}>)`;
 
 export interface Trigger {
-	char: "@" | "#";
+	char: "@" | "#" | "/";
 	query: string;
 	from: number;
 	to: number;
 }
 
-const TRIGGER_PATTERN = /(?:^|[\s(])([@#])([\w.-]*)$/;
+const TRIGGER_PATTERN = /(?:^|[\s(])([@#/])([\w.-]*)$/;
 
 export const findTrigger = (value: string, caret: number): Trigger | null => {
 	const lineStart = value.lastIndexOf("\n", caret - 1) + 1;
