@@ -76,7 +76,7 @@ pub struct SearchPage {
 }
 
 impl SearchPage {
-    fn empty(state_counts: bool) -> Self {
+    pub fn empty(state_counts: bool) -> Self {
         Self {
             hits: Vec::new(),
             next: None,

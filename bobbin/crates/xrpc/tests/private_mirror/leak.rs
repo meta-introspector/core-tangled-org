@@ -745,10 +745,6 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
         .value("ops", json!([]))
         .value("blocks", json!({ "$bytes": "" }))
         .nothing_private(
-            "org.tangled.search.query",
-            "the search index only takes records from the public firehose",
-        )
-        .nothing_private(
             "org.tangled.temp.git.syncFork",
             "a private repo can't be forked",
         )

@@ -880,6 +880,40 @@ async fn a_source_inside_a_private_repo_shows_only_to_its_members() {
 }
 
 #[tokio::test]
+async fn a_member_searches_a_private_repo_and_anyone_else_finds_nothing() {
+    let w = world().await;
+    let search = |repo: &str| {
+        format!("repo={repo}&nsid=org.tangled.track.ticket&kind=issue&q=tide%20is%3Aopen")
+    };
+    let route = "org.tangled.search.query";
+    let response = w.get(route, &search(PRIVATE), Some(&w.owner)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    let found: Vec<_> = body["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|hit| hit["uri"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        found,
+        [format!("at://{PRIVATE}/org.tangled.track.ticket/i1")]
+    );
+    assert_eq!(body["hits"][0]["commentCount"], json!(1));
+    assert_eq!(
+        body["stateCounts"],
+        json!({ "open": 1, "closed": 0, "completed": 0 })
+    );
+    for viewer in [Some(&w.stranger), None] {
+        let refused = snapshot(w.get(route, &search(PRIVATE), viewer).await, PRIVATE).await;
+        let missing = snapshot(w.get(route, &search(UNKNOWN), viewer).await, UNKNOWN).await;
+        assert_eq!(refused, missing);
+    }
+}
+
+#[tokio::test]
 async fn a_member_reads_the_conversation_inside_a_private_repo() {
     let w = world().await;
     let (ticket, pull) = (
