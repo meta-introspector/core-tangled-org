@@ -32,8 +32,8 @@ include them.
 
 ## running
 
-it needs cgo, sqlite and the hydrant ffi like the normal spindle tests, so go through the
-repo's nix shell if your machine doesn't have those.
+it needs cgo, sqlite and the hydrant ffi like the normal spindle tests, so go through
+`nix develop .#spindle`, the repo's shell plus the ffi.
 
 ```sh
 go test -tags 'torture libsqlite3' -c -o /tmp/torture.test ./spindle/

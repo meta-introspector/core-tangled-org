@@ -583,8 +583,9 @@
           fi
         '';
         env.CGO_ENABLED = 1;
-        # spindle embeds hydrant, so anything that links it needs the staticlib
-        env.CGO_LDFLAGS = "-L${packages'.hydrant-ffi}/lib";
+      };
+      spindle = self.devShells.${system}.default.overrideAttrs {
+        CGO_LDFLAGS = "-L${packages'.hydrant-ffi}/lib";
       };
     });
     apps = forAllSystems (system: let
