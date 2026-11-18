@@ -37,6 +37,7 @@ const scopes = [
 	"repo:org.tangled.track.unspecced.milestone",
 	"rpc:com.atproto.repo.createRecord?aud=*",
 	"rpc:com.atproto.repo.deleteRecord?aud=*",
+	"rpc:com.atproto.repo.getRecord?aud=*",
 	"rpc:com.atproto.repo.putRecord?aud=*",
 	"rpc:com.atproto.repo.uploadBlob?aud=*",
 	"rpc:com.atproto.server.describeServer?aud=*",

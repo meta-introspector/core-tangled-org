@@ -96,7 +96,7 @@ export const deleteRepoLabel = async (
 	bobbinUrl: string,
 	uri: string
 ): Promise<void> => {
-	const current = await readCob<LabelDefinition>(knot, atUriOf(uri));
+	const current = await readCob<LabelDefinition>(knot, atUriOf(uri), agent);
 	await eraseCob(agent, knot, current);
 	await awaitDeletedRecord(createBobbinClient({ serviceUrl: bobbinUrl }), current.uri);
 };

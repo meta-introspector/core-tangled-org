@@ -896,7 +896,7 @@
 			throw new Error("This repo's knot needs an upgrade, so the pull can't be merged yet.");
 		// merges can't be undone, but this check and the merge are two calls, so it's still racy
 		try {
-			await readFresh(knot, cobRefOf(pull));
+			await readFresh(knot, cobRefOf(pull), agent);
 		} catch (cause) {
 			if (cause instanceof ClientResponseError && httpStatusFor(cause) === 404)
 				throw new Error(

@@ -180,15 +180,25 @@ export const eraseGrant = async (
 	await knotProcedure(agent, knot, repo, DELETE_NSID, { collection, rkey: subject });
 };
 
-export const readCob = async <T>(knot: KnotOrigin, uri: AtUri): Promise<CobRecord<T>> => {
+// private repos answer unauthenticated reads with RepoNotFound
+export const readCob = async <T>(
+	knot: KnotOrigin,
+	uri: AtUri,
+	agent?: OAuthUserAgent
+): Promise<CobRecord<T>> => {
 	const { repo, collection, rkey } = parseCanonicalResourceUri(uri);
-	const response = await fetch(
-		buildUrl(`https://${knot}`, GET_NSID, { repo, collection, rkey }),
-		{
-			headers: { accept: "application/json" }
-		}
-	);
-	if (!response.ok) throw await toResponseError(response);
+	const get = (authorization?: string) =>
+		fetch(buildUrl(`https://${knot}`, GET_NSID, { repo, collection, rkey }), {
+			headers: { accept: "application/json", ...(authorization ? { authorization } : {}) }
+		});
+	let response = await get();
+	if (!response.ok) {
+		const refused = await toResponseError(response);
+		if (!agent || refused.error !== "RepoNotFound") throw refused;
+		const token = await mintServiceAuth(agent, { aud: didOf(repo), lxm: GET_NSID });
+		response = await get(`Bearer ${token}`);
+		if (!response.ok) throw await toResponseError(response);
+	}
 	const read = (await response.json()) as { uri: string; cid?: string; value: T };
 	return {
 		uri: atUriOf(read.uri),
@@ -257,8 +267,12 @@ const isStaleSwap = (cause: unknown) =>
 	cause instanceof ClientResponseError && cause.status === 409 && cause.error === "InvalidSwap";
 
 // from is the version the page showed, a newer one on the knot is someone else's write
-export const readFresh = async <T>(knot: KnotOrigin, from: CobRef): Promise<CobRecord<T>> => {
-	const current = await readCob<T>(knot, from.uri);
+export const readFresh = async <T>(
+	knot: KnotOrigin,
+	from: CobRef,
+	agent?: OAuthUserAgent
+): Promise<CobRecord<T>> => {
+	const current = await readCob<T>(knot, from.uri, agent);
 	if (current.cid !== from.cid) throw new StaleEditError();
 	return current;
 };
@@ -271,7 +285,9 @@ export const updateCob = async <T extends { $type: string }>(
 	mutate: (current: T) => T
 ): Promise<CobRecord<T>> => {
 	const current =
-		typeof from === "string" ? await readCob<T>(knot, from) : await readFresh<T>(knot, from);
+		typeof from === "string"
+			? await readCob<T>(knot, from, agent)
+			: await readFresh<T>(knot, from, agent);
 	const { [EDITOR_FIELD]: _, ...stored } = current.value as T & { [EDITOR_FIELD]?: string };
 	const value = mutate(stored as T);
 	try {

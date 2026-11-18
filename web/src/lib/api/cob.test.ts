@@ -291,7 +291,52 @@ describe("updateCob edits the version the knot holds", () => {
 	});
 });
 
+describe("reading a private repo's record", () => {
+	const stored = { uri, cid: storedCid, value: record };
+	const loaded = { uri, cid: cidOf(storedCid) };
+	const hidden = () =>
+		Response.json({ error: "RepoNotFound", message: "repo not found" }, { status: 400 });
+
+	it("asks again as the signed-in member when the knot hides it from everyone else", async () => {
+		const { cob, minted, calls } = await load(hidden, () => Response.json(stored));
+
+		expect(await cob.readFresh(knot, loaded, agent)).toEqual({ ...loaded, value: record });
+
+		expect(calls[0].init.headers).not.toHaveProperty("authorization");
+		expect(calls[1].url).toBe(calls[0].url);
+		expect(new Headers(calls[1].init.headers).get("authorization")).toBe(
+			`Bearer token-for-${repo}`
+		);
+		expect(minted).toEqual([{ aud: repo, lxm: "com.atproto.repo.getRecord" }]);
+	});
+
+	it("edits it the same way", async () => {
+		const { cob, sent } = await load(hidden, () => Response.json(stored));
+
+		await cob.updateCob(agent, knot, loaded, (current: typeof record) => current);
+
+		expect(sent(2).swapRecord).toBe(storedCid);
+	});
+
+	it("doesn't ask again for a record that is missing", async () => {
+		const { cob, minted, calls } = await load(() =>
+			Response.json({ error: "RecordNotFound", message: "no" }, { status: 404 })
+		);
+
+		await expect(cob.readFresh(knot, loaded, agent)).rejects.toMatchObject({ status: 404 });
+		expect([calls.length, minted]).toEqual([1, []]);
+	});
+});
+
 describe("the client metadata covers writes addressed to a repo did", () => {
+	it("grants getRecord, which private repos' reads need", () => {
+		const wanted = [
+			{ resource: "rpc", lxm: nsidOf("com.atproto.repo.getRecord"), aud: repo }
+		] as const;
+
+		expect(missingPermissions(oauthMetadata.scope, wanted)).toEqual([]);
+	});
+
 	it.each(["createRecord", "putRecord", "deleteRecord"])("grants %s", (method) => {
 		const wanted = [
 			{ resource: "rpc", lxm: nsidOf(`com.atproto.repo.${method}`), aud: repo }
