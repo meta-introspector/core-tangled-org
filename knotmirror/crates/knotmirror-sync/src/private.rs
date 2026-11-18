@@ -309,7 +309,7 @@ impl PrivateWorker {
             () = self.shared.jobs_done.notified() => {}
             () = self.shared.clock.sleep_until(self.next_tick) => {
                 self.shared.retire_published().await;
-                self.spawn_job(|shared| async move { shared.refresh_expired().await });
+                self.spawn_job(|shared| async move { shared.refresh_expiring().await });
                 self.spawn_job(|shared| async move { shared.take_wanted().await });
                 self.next_tick = self.shared.clock.now_instant() + TICK;
             }
@@ -622,7 +622,7 @@ impl Shared {
     }
 
     /// knots send no notice when a lease renews
-    async fn refresh_expired(&self) {
+    async fn refresh_expiring(&self) {
         let now = self.now();
         let rows = match self.db.private_repos().await {
             Ok(rows) => rows,

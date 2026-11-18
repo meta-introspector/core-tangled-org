@@ -573,7 +573,7 @@ impl Shared {
 
     async fn tick(&self) {
         self.retire_published().await;
-        self.refresh_expired().await;
+        self.refresh_expiring().await;
         self.take_wanted().await;
     }
 }
@@ -1332,7 +1332,7 @@ async fn a_repo_that_moved_during_a_lease_check_stays_with_its_new_knot() {
     let seen = world.knot.listings();
     let new_url = format!("{}/", world.other_knot.url);
 
-    let check = world.worker.shared.refresh_expired();
+    let check = world.worker.shared.refresh_expiring();
     let moved = async {
         world.knot.listing_after(seen).await;
         let future = Utc::now() + TimeDelta::days(3);
@@ -1580,7 +1580,7 @@ async fn a_notice_during_a_listing(case: Case, notice: bool) {
 
     let check = async {
         match case {
-            Case::LeaseCheck => shared.refresh_expired().await,
+            Case::LeaseCheck => shared.refresh_expiring().await,
             _ => shared.sync_host(world.knot.host(), &held).await,
         }
     };
