@@ -1688,26 +1688,43 @@ async fn resolve(
         &rkey.clone().into_static(),
     ) {
         Some(PrivateHit::Serve(body)) => return Ok((body, did)),
-        Some(PrivateHit::Deny) => return Err(XrpcError::Refused),
         Some(PrivateHit::Missing) => return Err(XrpcError::NotFound),
+        // answer here so slingshot never sees a private uri, and a refusal keeps its edge
+        Some(PrivateHit::Deny) => return Err(XrpcError::Refused),
         None => {}
     }
+    public_record(state, &expected, uri)
+        .await
+        .map(|body| (body, did))
+}
 
+async fn public_record(
+    state: &AppState,
+    expected: &ExpectedNsid,
+    uri: AtUri<DefaultStr>,
+) -> Result<Arc<RecordBody>, XrpcError> {
     // unclaimed repos don't exist as far as xrpc is concerned
     if expected.as_str() == ManifestRecord::NSID && !state.claims.is_claimed(&uri) {
         return Err(XrpcError::NotFound);
     }
     if let Some(hit) = state.records.get(&uri) {
-        return Ok((hit, did));
+        return Ok(hit);
     }
+    let (AtIdentifier::Did(did), Some(collection), Some(rkey)) =
+        (uri.authority(), uri.collection(), uri.rkey())
+    else {
+        return Err(XrpcError::InvalidParams(
+            "uri must name a record by did".into(),
+        ));
+    };
     let body = state
         .slingshot
-        .get_record(&did_ref, &collection, &rkey)
+        .get_record(&did, &collection, &rkey)
         .await
         .map_err(map_slingshot)?;
-    verify_type_tag(&body, &expected)?;
+    verify_type_tag(&body, expected)?;
     state.records.put(uri, body.clone());
-    Ok((body, did))
+    Ok(body)
 }
 
 #[derive(Deserialize)]
@@ -1838,8 +1855,7 @@ async fn get_manifest(
     uri: AtUri<DefaultStr>,
 ) -> Result<Json<Deduped<RepoOutput>>, XrpcError> {
     let viewer = state.edges.viewer();
-    // only a repo that answers looks up its knot and refs, since a refused private repo answers
-    // from memory and a made up one taking a network round trip would tell them apart
+    // gate knot and refs on claimed or permitted so refused and made up repos both skip upstream
     let repo_did = owner_did_from_aturi(&uri)
         .filter(|did| state.claims.is_claimed(&uri) || state.private.permits(did, viewer.as_ref()));
     let (fetched, knot, default_branch) = tokio::join!(

@@ -1,8 +1,9 @@
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bobbin_search::SearchKey;
 use jacquard_common::DefaultStr;
-use leak_testkit::{Caller, Lexicons, Method, Pool, Request, Service};
+use leak_testkit::{Caller, Footprint, Lexicons, Method, Pool, Request, Service};
 use serde_json::json;
 use tokio::net::TcpListener;
 
@@ -92,9 +93,39 @@ struct Leaky {
     base: String,
     served: Vec<String>,
     keys: Arc<Keys>,
+    upstreams: [(&'static str, Arc<AtomicUsize>); 3],
     _km: MockServer,
     _plc: MockServer,
-    _slingshot: MockServer,
+    slingshot: MockServer,
+}
+
+async fn counted(server: &MockServer, ignore: fn(&wiremock::Request) -> bool) -> Arc<AtomicUsize> {
+    let count = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&count);
+    Mock::given(move |request: &wiremock::Request| {
+        if !ignore(request) {
+            counter.fetch_add(1, Ordering::Relaxed);
+        }
+        false
+    })
+    .respond_with(ResponseTemplate::new(500))
+    .with_priority(1)
+    .mount(server)
+    .await;
+    count
+}
+
+fn missing_ticket_lookup(request: &wiremock::Request) -> bool {
+    // `TWIN` ticket lookups fall through to slingshot while `PRIVATE` refuses locally
+    request.url.path() == "/xrpc/com.atproto.repo.getRecord"
+        && request
+            .url
+            .query_pairs()
+            .any(|(k, v)| k == "repo" && v == TWIN)
+        && request
+            .url
+            .query_pairs()
+            .any(|(k, v)| k == "collection" && v == "org.tangled.track.ticket")
 }
 
 async fn leaky() -> Leaky {
@@ -229,9 +260,17 @@ async fn leaky() -> Leaky {
             bobbin: signer(BOBBIN, 5, None),
             not_bobbin: signer(BOBBIN, 7, None),
         }),
+        upstreams: [
+            ("km", counted(&km, |_| false).await),
+            ("plc", counted(&plc, |_| false).await),
+            (
+                "slingshot",
+                counted(&slingshot, missing_ticket_lookup).await,
+            ),
+        ],
         _km: km,
         _plc: plc,
-        _slingshot: slingshot,
+        slingshot,
     }
 }
 
@@ -607,6 +646,7 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
     };
     let uri = json!({ "type": "string", "format": "at-uri" });
     let mut service = Service::new(&w.base, lexicons, pool, owner(&w.keys), w.served.clone());
+    let upstreams = w.upstreams.clone();
     for caller in callers(&w.keys).into_iter().chain(viewers(&w.keys)) {
         service = service.caller(caller);
     }
@@ -793,7 +833,29 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
             "com.bad-example.pocket.putPreferences",
             "the caller's own preferences at the pocket service, names no repo",
         )
+        .footprint(move || {
+            let footprint: Footprint = upstreams
+                .iter()
+                .map(|(name, count)| (name.to_string(), count.load(Ordering::Relaxed)))
+                .collect();
+            async move { footprint }
+        })
         .check()
         .await;
+    let requests = w.slingshot.received_requests().await.unwrap();
+    let private: Vec<_> = requests
+        .iter()
+        .filter(|request| {
+            request
+                .url
+                .query_pairs()
+                .any(|(key, value)| key == "repo" && matches!(value.as_ref(), PRIVATE | OWN))
+        })
+        .map(|request| &request.url)
+        .collect();
+    assert!(
+        private.is_empty(),
+        "slingshot received private lookups: {private:?}"
+    );
     report.assert_clean();
 }

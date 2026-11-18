@@ -1080,6 +1080,27 @@ async fn a_member_lists_a_private_repos_collaborators_like_a_public_ones() {
 }
 
 #[tokio::test]
+async fn a_refused_private_record_is_not_sent_to_slingshot() {
+    let w = world().await;
+    let query = |repo| format!("uri=at://{repo}/org.tangled.track.ticket/i1");
+    let route = "org.tangled.track.getTicket";
+    let refused = w.get(route, &query(PRIVATE), Some(&w.stranger)).await;
+    let missing = w.get(route, &query(UNKNOWN), Some(&w.stranger)).await;
+    let requests = w.slingshot.received_requests().await.unwrap();
+    let sent: Vec<_> = requests
+        .iter()
+        .flat_map(|request| request.url.query_pairs())
+        .filter_map(|(key, value)| (key == "repo").then_some(value))
+        .collect();
+    assert_eq!(sent, [UNKNOWN], "Slingshot received {:?}", requests);
+    assert_eq!(refused.status(), StatusCode::NOT_FOUND);
+    assert_eq!(
+        snapshot(refused, PRIVATE).await,
+        snapshot(missing, UNKNOWN).await
+    );
+}
+
+#[tokio::test]
 async fn a_repo_nobody_may_see_answers_without_leaving_bobbin() {
     let w = world().await;
     let route = "org.tangled.repo.getRepoByRepoDid";

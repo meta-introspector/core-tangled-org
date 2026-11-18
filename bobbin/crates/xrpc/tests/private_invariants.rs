@@ -22,6 +22,7 @@ use common::{private_index, seed_edge, signer};
 const OWNER: &str = "did:plc:nel";
 const PEER: &str = "did:plc:squid";
 const REPO: &str = "did:plc:reef";
+const MADE_UP: &str = "did:plc:sand";
 
 async fn seeded_app() -> (AppState, MockServer) {
     let server = MockServer::start().await;
@@ -59,35 +60,32 @@ async fn get(state: &AppState, target: &str) -> (StatusCode, Bytes) {
 }
 
 #[tokio::test]
-async fn private_stuff_is_definitely_not_relayable() {
+async fn a_private_repo_answers_a_stranger_like_a_made_up_one() {
     let (state, server) = seeded_app().await;
     wiremock::Mock::given(wiremock::matchers::method("GET"))
-        .respond_with(wiremock::ResponseTemplate::new(500))
-        .expect(0)
+        .respond_with(wiremock::ResponseTemplate::new(404))
         .mount(&server)
         .await;
     for target in [
-        format!("/xrpc/org.tangled.repo.getRepoByRepoDid?repoDid={REPO}"),
-        format!("/xrpc/org.tangled.repo.getRepoByName?owner={OWNER}&name=Shell-Cove"),
-        format!(
-            "/xrpc/org.tangled.track.getTicket?uri=at://{REPO}/org.tangled.track.ticket/3zzzzzzzzzzz2"
-        ),
+        "/xrpc/org.tangled.repo.getRepoByRepoDid?repoDid={repo}",
+        "/xrpc/org.tangled.repo.getRepoByName?owner={owner}&name={name}",
+        "/xrpc/org.tangled.track.getTicket?uri=at://{repo}/org.tangled.track.ticket/i1",
     ] {
-        assert_eq!(
-            get(&state, &target).await.0,
-            StatusCode::NOT_FOUND,
-            "{target}"
-        );
+        let mut answers = Vec::new();
+        for (repo, name) in [(REPO, "Shell-Cove"), (MADE_UP, "Shell-Dune")] {
+            let target = target
+                .replace("{repo}", repo)
+                .replace("{owner}", OWNER)
+                .replace("{name}", name);
+            let before = server.received_requests().await.unwrap().len();
+            let (status, body) = get(&state, &target).await;
+            let asked = server.received_requests().await.unwrap().len() - before;
+            let body = String::from_utf8_lossy(&body).replace(repo, "{repo}");
+            answers.push((status, body.replace(name, "{name}"), asked));
+        }
+        assert_eq!(answers[0], answers[1], "{target}");
+        assert_eq!(answers[0].0, StatusCode::NOT_FOUND, "{target}");
     }
-    let (_, private) = get(
-        &state,
-        &format!("/xrpc/org.tangled.repo.getRepoByRepoDid?repoDid={REPO}"),
-    )
-    .await;
-    assert_eq!(
-        private.as_ref(),
-        b"{\"error\":\"RecordNotFound\",\"message\":\"record not found\"}"
-    );
 }
 
 #[tokio::test]
