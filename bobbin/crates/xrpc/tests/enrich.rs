@@ -559,7 +559,7 @@ async fn viewer_aggregation_uses_explicit_viewer_param() {
 
     // the viewer already starred this repo, for the checks below
     let subject = SubjectRef::Did(repo_did.clone());
-    h.state.edges.add(Edge {
+    h.state.edges.raw_for_writes().add(Edge {
         kind: nsid("org.tangled.feed.star"),
         subject,
         source: at("at://did:plc:nel/org.tangled.feed.star/r99"),

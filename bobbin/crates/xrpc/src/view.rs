@@ -1,4 +1,4 @@
-use bobbin_edge_index::{EdgeStore, TicketStateKind};
+use bobbin_edge_index::TicketStateKind;
 use bobbin_types::{
     edges::{REPO_SOURCE_EDGE_KIND, TICKET_ISSUE_KIND, TICKET_PULL_KIND},
     ids::{EdgeKey, SubjectRef, nsid_static},
@@ -24,7 +24,7 @@ use jacquard_common::{
 use tracing::error;
 
 use crate::auth::Verified;
-use crate::{AppState, XrpcError, fetch};
+use crate::{AppState, Edges, XrpcError, fetch};
 
 pub(crate) async fn build_profile_basic(
     state: &AppState,
@@ -76,7 +76,7 @@ pub(crate) async fn build_profile_detailed(
         .build()
 }
 
-fn build_actor_viewer_state(edges: &EdgeStore, viewer: &Did, subject: &Did) -> actor::ViewerState {
+fn build_actor_viewer_state(edges: &Edges, viewer: &Did, subject: &Did) -> actor::ViewerState {
     let following = edges.viewer_source(
         &EdgeKey::new(
             nsid_static(FollowRecord::NSID),

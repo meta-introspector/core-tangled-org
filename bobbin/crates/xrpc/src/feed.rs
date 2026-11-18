@@ -6,7 +6,7 @@ use lexicons::org_tangled::feed::list_comments::ListComments;
 use serde::Deserialize;
 
 use bobbin_edge_index::{
-    EdgeItem, EdgePage, EdgeStore, PageCursor, PageLimit, PageOffset, PageToken, SortDir,
+    EdgeItem, EdgePage, PageCursor, PageLimit, PageOffset, PageToken, SortDir,
 };
 use bobbin_types::edges::editor_in;
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
@@ -29,9 +29,9 @@ use jacquard_common::{DefaultStr, IntoStatic as _};
 use crate::auth::OptionalAuth;
 use crate::view::{avatar_cid, build_repo_view_basic, build_repo_view_basic_from_record};
 use crate::{
-    AppState, HasSubject, HitProvenance, RecordView, Seen, SubjectQuery, XrpcError, XrpcQuery,
-    fetch, hydrate_record_stream, json_stream, paged_tail, parse_cursor, parse_limit, parse_start,
-    parse_subject,
+    AppState, Edges, HasSubject, HitProvenance, RecordView, Seen, SubjectQuery, XrpcError,
+    XrpcQuery, fetch, hydrate_record_stream, json_stream, paged_tail, parse_cursor, parse_limit,
+    parse_start, parse_subject,
 };
 
 const REPO_NSID: &str = "org.tangled.repo.manifest";
@@ -388,7 +388,7 @@ async fn build_profile_detailed(
 }
 
 fn build_actor_viewer_state(
-    edges: &EdgeStore,
+    edges: &Edges,
     viewer: Option<&Did<DefaultStr>>,
     subject: &Did<DefaultStr>,
 ) -> Option<ViewerState<DefaultStr>> {

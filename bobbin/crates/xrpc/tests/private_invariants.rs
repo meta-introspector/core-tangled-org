@@ -127,13 +127,13 @@ async fn did_doc_advertises_xrpc_with_or_without_a_signer() {
 async fn public_stuff_is_being_served_normally_regardless() {
     let (state, _server) = seeded_app().await;
     seed_edge(
-        &state.edges,
+        state.edges.raw_for_writes(),
         "sh.tangled.repo.source",
         "did:plc:shore",
         "did:plc:forker",
     );
     seed_edge(
-        &state.edges,
+        state.edges.raw_for_writes(),
         "org.tangled.feed.subscription",
         "did:plc:shore",
         "did:plc:subscriber",

@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use axum::{extract::State, response::Json};
-use bobbin_edge_index::{EdgeItem, EdgeStore, PageCursor, PageLimit, SortDir};
+use bobbin_edge_index::{EdgeItem, PageCursor, PageLimit, SortDir};
 use bobbin_types::edges::{
     TICKET_ISSUE_BY_KIND, TICKET_PULL_BY_KIND, TICKET_PULL_KIND, ticket_kind,
 };
@@ -20,7 +20,7 @@ use jacquard_common::xrpc::XrpcResp;
 use serde::Deserialize;
 
 use crate::{
-    AppState, XrpcError, XrpcQuery, authority_did,
+    AppState, Edges, XrpcError, XrpcQuery, authority_did,
     commit_stats::{Commit, CommitGroup, CommitStats, month_number},
     fetch,
     view::{build_profile_basic, manifest_uri},
@@ -135,7 +135,7 @@ fn activity_keys(subject: &Did<DefaultStr>) -> [EdgeKey; 3] {
 }
 
 fn collect_skeleton(
-    edges: &EdgeStore,
+    edges: &Edges,
     subject: &Did<DefaultStr>,
     now: DateTime<Utc>,
     months: u32,
@@ -515,6 +515,9 @@ fn month_start(value: i32) -> DateTime<Utc> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+
+    use bobbin_edge_index::EdgeStore;
     use bobbin_runtime::RuntimeHasher;
     use bobbin_testkit::did;
     use bobbin_types::edges::Edge;
@@ -543,7 +546,8 @@ mod tests {
 
     #[test]
     fn skeleton_merges_kinds_and_stops_at_month_cutoff() {
-        let store = EdgeStore::new(RuntimeHasher::default());
+        let edges = Edges::new(Arc::new(EdgeStore::new(RuntimeHasher::default())));
+        let store = edges.raw_for_writes();
         let actor = did("did:plc:profileactor");
         let now = Utc.with_ymd_and_hms(2026, 9, 15, 0, 0, 0).single().unwrap();
         let samples = [
@@ -574,7 +578,7 @@ mod tests {
             });
         }
 
-        let (items, truncated) = collect_skeleton(&store, &actor, now, 7);
+        let (items, truncated) = collect_skeleton(&edges, &actor, now, 7);
         assert!(!truncated);
         assert_eq!(
             items.iter().map(|item| item.months_ago).collect::<Vec<_>>(),
@@ -594,7 +598,8 @@ mod tests {
         for (item_count, expected_truncated) in
             [(MAX_ACTIVITY_ITEMS, false), (MAX_ACTIVITY_ITEMS + 1, true)]
         {
-            let store = EdgeStore::new(RuntimeHasher::default());
+            let edges = Edges::new(Arc::new(EdgeStore::new(RuntimeHasher::default())));
+            let store = edges.raw_for_writes();
             for index in 0..item_count {
                 store.add(Edge {
                     kind: nsid_static(ManifestRecord::NSID),
@@ -607,7 +612,7 @@ mod tests {
                 });
             }
 
-            let (items, truncated) = collect_skeleton(&store, &actor, now, 7);
+            let (items, truncated) = collect_skeleton(&edges, &actor, now, 7);
             assert_eq!(truncated, expected_truncated, "item count {item_count}");
             assert_eq!(items.len(), MAX_ACTIVITY_ITEMS);
         }

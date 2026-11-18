@@ -112,6 +112,7 @@ mod profile_activity;
 mod recordpath;
 mod repo;
 mod search;
+mod seen;
 mod view;
 mod viewer;
 
@@ -128,6 +129,7 @@ use filter::{
 };
 pub use labels::Moderation;
 pub use pocket::PocketProxy;
+pub use seen::Edges;
 use trusted_proxies::TrustedProxies;
 
 const DEFAULT_LIMIT: u32 = 50;
@@ -251,7 +253,7 @@ pub fn default_directory() -> Directory {
 pub struct AppState {
     pub records: Arc<dyn RecordStore>,
     pub slingshot: SlingshotClient,
-    pub edges: Arc<EdgeStore>,
+    pub edges: Edges,
     empty_edges: Arc<EdgeStore>,
     pub coverage: Arc<CoverageWatch>,
     pub mirror: Option<Arc<MirrorProxy>>,
@@ -312,7 +314,7 @@ impl AppState {
         Self {
             records,
             slingshot,
-            edges,
+            edges: Edges::new(edges),
             empty_edges: Arc::new(EdgeStore::new(bobbin_runtime::RuntimeHasher::default())),
             coverage,
             mirror: None,
@@ -361,7 +363,7 @@ impl AppState {
     // refused viewers get empty lists, same as a repo that isn't indexed
     fn seen_by(mut self, subject: Option<&Did<DefaultStr>>, viewer: Option<&Verified>) -> Self {
         if subject.is_some_and(|did| self.private.refuses(did, viewer)) {
-            self.edges = self.empty_edges.clone();
+            self.edges = Edges::new(self.empty_edges.clone());
         }
         self
     }
@@ -2181,7 +2183,7 @@ where
                 && let Err(err) = &result
                 && is_index_evictable(err)
             {
-                owned.edges.remove_source(&uri);
+                owned.edges.raw_for_writes().remove_source(&uri);
             }
             drop_unhydratable(provenance, &nsid, &uri, result)
                 .map(|view| view.map(|view| (key, view)))
@@ -3214,7 +3216,7 @@ enum VouchList {
     Sent,
 }
 
-fn vouch_page(edges: &EdgeStore, key: &EdgeKey, list: VouchList, cursor: PageCursor) -> EdgePage {
+fn vouch_page(edges: &Edges, key: &EdgeKey, list: VouchList, cursor: PageCursor) -> EdgePage {
     let limit = PageLimit::new(PageLimit::MAX).unwrap();
     match list {
         VouchList::Received => edges.list_distinct_authors(key, cursor, limit, SortDir::Desc),
@@ -3223,7 +3225,7 @@ fn vouch_page(edges: &EdgeStore, key: &EdgeKey, list: VouchList, cursor: PageCur
 }
 
 fn vouch_items(
-    edges: &EdgeStore,
+    edges: &Edges,
     key: EdgeKey,
     list: VouchList,
     start: PageCursor,
@@ -3302,7 +3304,7 @@ fn paginate_vouches(
 }
 
 fn network_vouch_page(
-    edges: &EdgeStore,
+    edges: &Edges,
     actor: &Did<DefaultStr>,
     network: &VouchNetworkFilter,
     start: PageCursor,
@@ -3332,7 +3334,7 @@ fn network_vouch_page(
 }
 
 fn network_vouch_pages(
-    edges: &EdgeStore,
+    edges: &Edges,
     actors: &[Did<DefaultStr>],
     network: &VouchNetworkFilter,
     start: PageCursor,
@@ -3403,7 +3405,10 @@ mod vouch_pagination_tests {
 
     #[test]
     fn received_filter_reaches_beyond_the_first_candidate_page() {
-        let store = EdgeStore::new(RuntimeHasher::from_seeds(1, 2, 3, 4));
+        let edges = Edges::new(Arc::new(EdgeStore::new(RuntimeHasher::from_seeds(
+            1, 2, 3, 4,
+        ))));
+        let store = edges.raw_for_writes();
         let subject = did("did:plc:subject");
         (0..=PageLimit::MAX as usize).for_each(|author| {
             store.add(edge(
@@ -3417,7 +3422,7 @@ mod vouch_pagination_tests {
             nsid_static("org.tangled.graph.vouch"),
             SubjectRef::Did(subject),
         );
-        let candidates = vouch_items(&store, key, VouchList::Received, PageCursor::Start)
+        let candidates = vouch_items(&edges, key, VouchList::Received, PageCursor::Start)
             .filter(|item| item.uri.as_ref().starts_with("at://did:plc:author0/"));
         let (items, cursor) = paginate_vouches(candidates, PageLimit::new(1).unwrap());
 
@@ -3428,7 +3433,10 @@ mod vouch_pagination_tests {
 
     #[test]
     fn cursor_walk_keeps_every_timestamp_tie() {
-        let store = EdgeStore::new(RuntimeHasher::from_seeds(1, 2, 3, 4));
+        let edges = Edges::new(Arc::new(EdgeStore::new(RuntimeHasher::from_seeds(
+            1, 2, 3, 4,
+        ))));
+        let store = edges.raw_for_writes();
         let subject = did("did:plc:subject");
         store.add(edge("org.tangled.graph.vouch", &subject, 1, 42));
         store.add(edge("org.tangled.graph.vouch.by", &subject, 2, 42));
@@ -3446,8 +3454,8 @@ mod vouch_pagination_tests {
 
         loop {
             let candidates = merge_vouches(
-                vouch_items(&store, received.clone(), VouchList::Received, start),
-                vouch_items(&store, sent.clone(), VouchList::Sent, start),
+                vouch_items(&edges, received.clone(), VouchList::Received, start),
+                vouch_items(&edges, sent.clone(), VouchList::Sent, start),
             );
             let (items, cursor) = paginate_vouches(candidates, PageLimit::new(1).unwrap());
             uris.extend(items.into_iter().map(|item| item.uri));
@@ -3560,7 +3568,10 @@ mod vouch_pagination_tests {
 
     #[test]
     fn viewer_authored_direct_vouch_is_returned() {
-        let store = EdgeStore::new(RuntimeHasher::from_seeds(1, 2, 3, 4));
+        let edges = Edges::new(Arc::new(EdgeStore::new(RuntimeHasher::from_seeds(
+            1, 2, 3, 4,
+        ))));
+        let store = edges.raw_for_writes();
         let viewer = did("did:plc:viewer");
         let actor = did("did:plc:actor");
         store.add(vouch_edge(
@@ -3572,7 +3583,7 @@ mod vouch_pagination_tests {
         ));
         let network = VouchNetworkFilter::new(network_of(&viewer, Vec::new()));
         let (items, _) = network_vouch_page(
-            &store,
+            &edges,
             &actor,
             &network,
             PageCursor::Start,
@@ -3585,7 +3596,10 @@ mod vouch_pagination_tests {
 
     #[test]
     fn sent_vouches_match_their_record_subject_against_the_network() {
-        let store = EdgeStore::new(RuntimeHasher::from_seeds(1, 2, 3, 4));
+        let edges = Edges::new(Arc::new(EdgeStore::new(RuntimeHasher::from_seeds(
+            1, 2, 3, 4,
+        ))));
+        let store = edges.raw_for_writes();
         let actor = did("did:plc:actor");
         let member = did("did:plc:member");
         let outsider = did("did:plc:outsider");
@@ -3605,7 +3619,7 @@ mod vouch_pagination_tests {
         ));
         let network = VouchNetworkFilter::new(HashSet::from([member.as_ref().to_owned()]));
         let (items, _) = network_vouch_page(
-            &store,
+            &edges,
             &actor,
             &network,
             PageCursor::Start,
@@ -3618,7 +3632,10 @@ mod vouch_pagination_tests {
 
     #[test]
     fn batch_tags_each_actor_and_applies_the_limit_per_actor() {
-        let store = EdgeStore::new(RuntimeHasher::from_seeds(1, 2, 3, 4));
+        let edges = Edges::new(Arc::new(EdgeStore::new(RuntimeHasher::from_seeds(
+            1, 2, 3, 4,
+        ))));
+        let store = edges.raw_for_writes();
         let first = did("did:plc:first");
         let second = did("did:plc:second");
         let authors = [
@@ -3650,7 +3667,7 @@ mod vouch_pagination_tests {
                 .collect(),
         );
         let (items, cursor) =
-            network_vouch_pages(&store, &query.actors, &network, query.start, query.limit);
+            network_vouch_pages(&edges, &query.actors, &network, query.start, query.limit);
 
         assert_eq!(
             items
