@@ -67,7 +67,7 @@ func (x *Xrpc) verifyReader(r *http.Request, repo syntax.DID) error {
 }
 
 func tokenOf(r *http.Request) string {
-	if token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "); token != "" {
+	if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok && token != "" {
 		return token
 	}
 	offered := websocket.Subprotocols(r)

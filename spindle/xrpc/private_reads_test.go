@@ -199,3 +199,15 @@ func TestAPrivateReadWithAnUnreachableRepoDidLooksLikeAMissingRepo(t *testing.T)
 		t.Fatalf("a token from an unreachable repo did = %s, want what an unknown repo gets: %s", got, want)
 	}
 }
+
+func TestALogStreamFindsItsTokenPastAnotherAuthorizationScheme(t *testing.T) {
+	srv, q, sign := newPrivateReadsServer(t, true)
+	url := "ws" + strings.TrimPrefix(srv.URL, "http") + "/" + org_tangled.CiSubscribePipelineLogsNSID + q
+	token := sign("did:plc:orgpipelinerepo", org_tangled.CiSubscribePipelineLogsNSID)
+	dialer := websocket.Dialer{Subprotocols: []string{TokenProtocol, token}}
+	conn, resp, err := dialer.Dial(url, http.Header{"Authorization": {"Basic dXNlcjpwYXNz"}})
+	if err != nil {
+		t.Fatalf("with a read token and basic auth: %v, %v", resp, err)
+	}
+	conn.Close()
+}
