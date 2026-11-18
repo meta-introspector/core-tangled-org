@@ -16,6 +16,9 @@
 	import MigrationLanding from "#lib/components/migration/MigrationLanding.svelte";
 	import { lightbox, zoomMarkupImages } from "#lib/lightbox.svelte.ts";
 	import { restoreAvatarVersions } from "#lib/avatar.ts";
+	import { keepLeases, stopLeases } from "#lib/api/leases.ts";
+	import { getPreferences } from "#lib/api/preferences.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
 	import { setBlobUrl } from "#lib/markup/paths.ts";
 	import { setSsrBudget } from "#lib/ssr/render.ts";
 	import { fillsViewport } from "#lib/components/repo/pipelines/fillViewport.ts";
@@ -53,6 +56,16 @@
 
 	onMount(zoomMarkupImages);
 	onMount(restoreAvatarVersions);
+
+	$effect(() => {
+		const agent = auth.agent;
+		if (!agent) return stopLeases();
+		const { bobbinUrl, primaryKnotHostname } = untrack(() => data.publicConfig);
+		void getPreferences(createBobbinClient({ serviceUrl: bobbinUrl, agent }))
+			.then((saved) => saved.knots)
+			.catch(() => [])
+			.then((knots) => keepLeases(agent, [primaryKnotHostname, ...knots]));
+	});
 
 	onMount(() => {
 		if (page.url.pathname === "/oauth/callback") return;

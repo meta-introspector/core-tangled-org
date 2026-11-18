@@ -22,6 +22,8 @@
 	import { toLanguageSlices } from "#lib/api/repoIndex.ts";
 	import { fillsViewport } from "#lib/components/repo/pipelines/fillViewport.ts";
 	import type { RepoCounts, RepoInfo } from "#lib/components/repo/types.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { keepLeaseOn } from "#lib/api/leases.ts";
 
 	const CUSTOM_OG_ROUTES = [
 		"/issues/[rkey]",
@@ -71,6 +73,11 @@
 		};
 	});
 	const resolvedRepo = $derived(asyncRepo ?? synchronousRepo);
+
+	const auth = getAuth();
+	$effect(() => {
+		if (auth.agent && resolvedRepo) keepLeaseOn(auth.agent, resolvedRepo);
+	});
 
 	const resolvedCounts = $derived(data.counts instanceof Promise ? null : data.counts);
 	const ogLanguages = $derived(

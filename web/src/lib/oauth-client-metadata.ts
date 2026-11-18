@@ -66,6 +66,8 @@ const scopes = [
 	"rpc:org.tangled.repo.deleteRepo?aud=*",
 	"rpc:org.tangled.repo.mintToken?aud=*",
 	"rpc:org.tangled.review.submitPatch?aud=*",
+	"rpc:org.tangled.space.listSpaces?aud=*",
+	"rpc:org.tangled.space.refreshLease?aud=*",
 	"rpc:org.tangled.git.setDefaultBranch?aud=*",
 	"rpc:org.tangled.git.receivePack?aud=*"
 ];
