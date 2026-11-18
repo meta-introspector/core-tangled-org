@@ -1327,7 +1327,7 @@
 							{@attach !narrow.current && fitToViewport}
 						>
 							<header class="h-11 border-b border-border-default max-sm:hidden">
-								<div class="flex h-full items-center justify-between px-xs">
+								<div class="flex h-full items-center justify-between gap-2xs px-xs">
 									<h2
 										class="flex items-center gap-xs px-sm typography-paragraph-regular"
 									>
@@ -1341,16 +1341,21 @@
 										variant="button"
 										buttonVariant="ghost"
 										square
+										size="small"
 										align="right"
 										label="Filter comments"
 										menuClass="w-80 p-md"
 										class="ml-auto"
-										triggerClass={hideGeneral || showOtherCommits
-											? "bg-background-info-subtle text-foreground-info"
-											: undefined}
+										triggerClass="hit-area-x-0.5 overflow-visible {hideGeneral ||
+										showOtherCommits
+											? 'bg-background-info-subtle text-foreground-info'
+											: ''}"
 									>
 										{#snippet trigger()}
-											<Funnel class={buttonIcon()} aria-hidden="true" />
+											<Funnel
+												class={buttonIcon({ size: "small" })}
+												aria-hidden="true"
+											/>
 										{/snippet}
 										<h3
 											class="typography-paragraph-small font-medium text-foreground-default"
@@ -1380,7 +1385,9 @@
 									</Dropdown>
 									<Button
 										variant="ghost"
+										size="small"
 										icon={PanelRightClose}
+										class="hit-area-x-0.5 overflow-visible"
 										aria-label="Hide comments"
 										onclick={() => setDiscussionOpen(false)}
 									/>
