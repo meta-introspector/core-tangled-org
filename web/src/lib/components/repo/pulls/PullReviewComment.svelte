@@ -100,13 +100,15 @@
 	};
 	// markup colours its headings, links, quotes and code itself, so an outdated
 	// round has to flatten every descendant onto the one dimmed colour
-	const outdatedMarkup = "text-foreground-subtle [&_*]:!text-inherit";
+	const outdatedMarkup =
+		"text-foreground-subtle transition-colors group-hover:text-foreground-default not-group-hover:[&_*]:!text-inherit [&_*]:transition-colors";
+	const outdated = "text-foreground-subtle transition-colors group-hover:text-foreground-default";
 </script>
 
 <div
 	class="group grid grid-cols-[auto_minmax(0,1fr)] gap-x-1.5 p-xs defer-render-28 {active
 		? 'text-foreground-default'
-		: 'text-foreground-subtle'} {comment.embed?.commit
+		: outdated} {comment.embed?.commit
 		? ''
 		: 'rounded-md border border-background-info-subtle-hover bg-background-info-subtle/30'}"
 >
@@ -125,7 +127,7 @@
 					link
 					showImage={false}
 					handleClass="font-semibold"
-					class={active ? undefined : "text-foreground-subtle"}
+					class={active ? undefined : outdated}
 				/>
 			</ProfilePopover>
 			{#if comment.embed}
@@ -134,7 +136,7 @@
 					<Tag
 						class="py-2xs typography-monospace-small font-normal {active
 							? ''
-							: 'text-foreground-subtle'}"
+							: outdated}"
 						>{((preferChangeId && comment.embed.change) || comment.embed.commit).slice(
 							0,
 							8
@@ -147,7 +149,7 @@
 				href="#comment-{comment.rkey}"
 				class="shrink-0 no-underline hover:underline {active
 					? 'text-foreground-muted'
-					: 'text-foreground-subtle'}"
+					: 'text-foreground-subtle transition-colors group-hover:text-foreground-muted'}"
 			>
 				{#if comment.editedAt && !comment.deleted}
 					Edited <TimeAgo value={comment.editedAt} />
