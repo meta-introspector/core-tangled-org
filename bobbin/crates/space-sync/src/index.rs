@@ -2,6 +2,7 @@ use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, OnceLock};
 
+use bobbin_edge_index::{ParsedCid, RecordOutcome, Settlement, Settlements, Watch};
 use bobbin_types::{ids::nsid_static, record::RecordBody};
 use chrono::{DateTime, Utc};
 use jacquard_common::DefaultStr;
@@ -9,6 +10,7 @@ use jacquard_common::IntoStatic;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::recordkey::Rkey;
+use jacquard_common::types::string::AtUri;
 use jacquard_common::types::tid::Tid;
 use parking_lot::RwLock;
 use url::Url;
@@ -97,6 +99,8 @@ impl PrivateSpace {
 #[derive(Default)]
 pub struct PrivateIndex {
     spaces: RwLock<HashMap<Did<DefaultStr>, PrivateSpace>>,
+    /// kept off the shared `Settlements` because non-members watch it
+    settlements: Arc<Settlements>,
 }
 
 impl PrivateIndex {
@@ -214,6 +218,40 @@ impl PrivateIndex {
         )
     }
 
+    pub fn watch(
+        &self,
+        repo: &Did<DefaultStr>,
+        viewer: Option<&Did<DefaultStr>>,
+        uri: &AtUri<DefaultStr>,
+        cid: Option<ParsedCid>,
+    ) -> Option<Watch> {
+        let collection = uri.collection().map(Nsid::into_static)?;
+        let rkey = uri.rkey().map(|r| r.convert::<DefaultStr>())?;
+        let held = {
+            let spaces = self.spaces.read();
+            let space = spaces.get(repo)?;
+            if !space.permits(viewer) {
+                return None;
+            }
+            space
+                .records
+                .get(&collection)
+                .and_then(|tier| tier.get(&rkey))
+                .and_then(|body| body.cid.to_ipld().ok())
+                .map(ParsedCid::from)
+                .filter(|held| cid.is_none_or(|want| *held == want))
+        };
+        Some(match held {
+            Some(held) => Watch::Settled(Settlement {
+                source: uri.clone(),
+                cid: Some(held),
+                outcome: RecordOutcome::Indexed,
+            }),
+            // writes in the unlocked gap still hit because `Settlements` buffers recent ones
+            None => self.settlements.watch(uri, cid),
+        })
+    }
+
     pub fn watermark(&self, repo: &Did<DefaultStr>) -> Option<Tid> {
         self.spaces
             .read()
@@ -248,6 +286,11 @@ impl PrivateIndex {
         let Some(rkey) = body.uri.rkey().map(|r| r.convert::<DefaultStr>()) else {
             return;
         };
+        let settlement = Settlement {
+            source: body.uri.clone(),
+            cid: body.cid.to_ipld().ok().map(ParsedCid::from),
+            outcome: RecordOutcome::Indexed,
+        };
         if let Some(space) = self.spaces.write().get_mut(repo) {
             space.derive(&collection, &rkey, &body.value);
             space.derived = Derived::default();
@@ -260,6 +303,7 @@ impl PrivateIndex {
             {
                 space.count += 1;
             }
+            self.settlements.settle(settlement);
         }
     }
 
@@ -269,6 +313,7 @@ impl PrivateIndex {
         collection: &Nsid<DefaultStr>,
         rkey: &Rkey<DefaultStr>,
     ) {
+        let source = AtUri::<DefaultStr>::from_parts_owned(repo, collection, rkey);
         if let Some(space) = self.spaces.write().get_mut(repo) {
             space.underive(collection, rkey);
             space.derived = Derived::default();
@@ -276,6 +321,13 @@ impl PrivateIndex {
                 && tier.remove(rkey).is_some()
             {
                 space.count -= 1;
+            }
+            if let Ok(source) = source {
+                self.settlements.settle(Settlement {
+                    source,
+                    cid: None,
+                    outcome: RecordOutcome::Deleted,
+                });
             }
         }
     }
@@ -402,6 +454,16 @@ impl PrivateReader {
     ) -> Option<Arc<T>> {
         self.0.derived(repo, viewer, build)
     }
+
+    pub fn watch(
+        &self,
+        repo: &Did<DefaultStr>,
+        viewer: Option<&Did<DefaultStr>>,
+        uri: &AtUri<DefaultStr>,
+        cid: Option<ParsedCid>,
+    ) -> Option<Watch> {
+        self.0.watch(repo, viewer, uri, cid)
+    }
 }
 
 #[cfg(test)]
@@ -488,5 +550,39 @@ mod tests {
         assert_eq!(builds.load(Ordering::Relaxed), 2);
         index.drop_space(&did(REPO));
         assert_eq!(derive(&index, OWNER, &builds).await, None);
+    }
+
+    #[tokio::test]
+    async fn a_member_hears_a_record_land_and_nobody_else_does() {
+        let index = PrivateIndex::new();
+        index.note_space(
+            Url::parse("https://knot.oyster.cafe").unwrap(),
+            &did(REPO),
+            None,
+        );
+        let manifest = serde_json::json!({"declaration": {"owner": OWNER, "name": "cove"}});
+        index.put_record(
+            &did(REPO),
+            body("org.tangled.repo.manifest", "self", manifest),
+        );
+        let ticket = body("org.tangled.track.ticket", "3kelp", serde_json::json!({}));
+        let uri = ticket.uri.clone();
+        let cid = ticket.cid.to_ipld().ok().map(ParsedCid::from);
+        let (index, uri) = (&index, &uri);
+        let watch = |viewer: &str| {
+            let viewer = did(viewer);
+            track_served(async move { index.watch(&did(REPO), Some(&viewer), uri, cid) })
+        };
+        assert!(watch("did:plc:stranger").await.0.is_none());
+        let Some(Watch::Waiting(_waiting, landed)) = watch(OWNER).await.0 else {
+            panic!("the record hasn't landed yet");
+        };
+        index.put_record(&did(REPO), ticket);
+        assert_eq!(landed.await.unwrap().outcome, RecordOutcome::Indexed);
+        let Some(Watch::Settled(held)) = watch(OWNER).await.0 else {
+            panic!("the space holds the record");
+        };
+        assert_eq!(held.cid, cid);
+        assert!(watch("did:plc:stranger").await.0.is_none());
     }
 }
