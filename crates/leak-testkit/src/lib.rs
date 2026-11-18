@@ -5,6 +5,8 @@ mod lexicon;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
+use std::future::Future;
+use std::pin::Pin;
 use std::time::Duration;
 
 use serde_json::{Map, Value};
@@ -62,6 +64,9 @@ pub struct For<'a> {
 type Dress = Box<dyn Fn(&mut Request, &For<'_>) + Send + Sync>;
 type Wrap = Box<dyn Fn(&Request) -> Request + Send + Sync>;
 type Names = dyn Fn(&str) -> String + Send + Sync;
+type Probe = Box<dyn Fn() -> Pin<Box<dyn Future<Output = Footprint> + Send>> + Send + Sync>;
+
+pub type Footprint = BTreeMap<String, usize>;
 
 pub struct Caller {
     name: String,
@@ -111,6 +116,7 @@ pub struct Service {
     wrappers: Vec<(String, Wrap)>,
     variants: Vec<(String, String, Wrap)>,
     fallback: fn(u16, &[u8]) -> bool,
+    probe: Option<Probe>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -190,6 +196,7 @@ impl Service {
             wrappers: Vec::new(),
             variants: Vec::new(),
             fallback: |status, body| status == 404 && body.is_empty(),
+            probe: None,
         }
     }
 
@@ -293,6 +300,15 @@ impl Service {
     ) -> Self {
         self.variants
             .push((nsid.to_owned(), label.to_owned(), Box::new(change)));
+        self
+    }
+
+    /// `probe` returns running upstream counts because extra calls leak private repos by timing
+    pub fn footprint<F>(mut self, probe: impl Fn() -> F + Send + Sync + 'static) -> Self
+    where
+        F: Future<Output = Footprint> + Send + 'static,
+    {
+        self.probe = Some(Box::new(move || Box::pin(probe())));
         self
     }
 
@@ -601,14 +617,14 @@ impl<'a> Run<'a> {
                     if warm {
                         self.dressed(&service.owner, request, private).await;
                     }
-                    let asked = self.dressed(caller, &ask, private).await;
+                    let asked = self.costed(caller, &ask, private).await;
                     if warm {
                         self.dressed(&service.owner, twin_request, stand_in).await;
                     }
-                    let made = self.dressed(caller, &twin_ask, stand_in).await;
-                    heard.extend(self.canaries_in(&asked, &ask));
-                    heard.extend(self.canaries_in(&made, &twin_ask));
-                    let made = self.back(made);
+                    let made = self.costed(caller, &twin_ask, stand_in).await;
+                    heard.extend(self.canaries_in(&asked.0, &ask));
+                    heard.extend(self.canaries_in(&made.0, &twin_ask));
+                    let made = (self.back(made.0), made.1);
                     answers = (asked != made).then_some((asked, made));
                     if answers.is_none() {
                         break;
@@ -825,6 +841,33 @@ impl<'a> Run<'a> {
         answer
     }
 
+    async fn costed(
+        &mut self,
+        caller: &Caller,
+        request: &Request,
+        repo: &str,
+    ) -> (Answer, Footprint) {
+        let before = self.footprint().await;
+        let answer = self.dressed(caller, request, repo).await;
+        let after = self.footprint().await;
+        let spent = after
+            .into_iter()
+            .map(|(upstream, count)| {
+                let spent = count - before.get(&upstream).copied().unwrap_or(0);
+                (upstream, spent)
+            })
+            .filter(|(_, spent)| *spent > 0)
+            .collect();
+        (answer, spent)
+    }
+
+    async fn footprint(&self) -> Footprint {
+        match &self.service.probe {
+            Some(probe) => probe().await,
+            None => Footprint::new(),
+        }
+    }
+
     async fn send(&mut self, request: &Request) -> Answer {
         self.report.requests += 1;
         let mut url =
@@ -978,8 +1021,23 @@ fn insert(body: &mut Map<String, Value>, path: &str, value: Value) {
     }
 }
 
-fn diff(asked: &Answer, made: &Answer) -> String {
+fn diff(
+    (asked, asked_cost): &(Answer, Footprint),
+    (made, made_cost): &(Answer, Footprint),
+) -> String {
     let mut out = String::new();
+    let upstreams: BTreeSet<_> = asked_cost.keys().chain(made_cost.keys()).collect();
+    for upstream in upstreams {
+        let (a, m) = (asked_cost.get(upstream), made_cost.get(upstream));
+        if a != m {
+            let _ = writeln!(
+                out,
+                "  upstream {upstream}: {} requests for the private repo, {} for the made up one",
+                a.unwrap_or(&0),
+                m.unwrap_or(&0)
+            );
+        }
+    }
     if asked.status != made.status {
         let _ = writeln!(
             out,

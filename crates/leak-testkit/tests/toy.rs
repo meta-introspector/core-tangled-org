@@ -1,12 +1,13 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use axum::Router;
 use axum::extract::{RawQuery, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse as _, Response};
 use axum::routing::{get, post};
+use axum::{Extension, Router};
 use leak_testkit::{Caller, Lexicons, Method, Pool, Report, Request, Service};
 use serde_json::{Value, json};
 
@@ -25,6 +26,7 @@ const NAMES: [(&str, &str); 5] = [
 ];
 
 type Cache = Arc<Mutex<HashMap<String, String>>>;
+type Upstream = Arc<AtomicUsize>;
 
 fn may(headers: &HeaderMap, repo: &str) -> bool {
     let who = headers
@@ -214,6 +216,21 @@ async fn deep(headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
     }
 }
 
+async fn lookup(
+    Extension(upstream): Extension<Upstream>,
+    headers: HeaderMap,
+    RawQuery(query): RawQuery,
+) -> Response {
+    let repos = params(query, "repo");
+    if repos.is_empty() {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    if !exists(&repos[0]) {
+        upstream.fetch_add(1, Ordering::Relaxed);
+    }
+    answer(&headers, &repos)
+}
+
 async fn stats() -> Response {
     (StatusCode::BAD_REQUEST, "no").into_response()
 }
@@ -250,7 +267,8 @@ async fn write(headers: HeaderMap, axum::Json(body): axum::Json<Value>) -> Respo
     answer(&headers, &[repo])
 }
 
-async fn toy() -> String {
+async fn toy() -> (String, Upstream) {
+    let upstream = Upstream::default();
     let router = Router::new()
         .route("/xrpc/test.repo.get", get(repo))
         .route("/xrpc/test.repo.compare", get(compare))
@@ -269,14 +287,16 @@ async fn toy() -> String {
         .route("/xrpc/test.repo.listAll", get(list_all))
         .route("/xrpc/test.repo.hidden", get(hidden))
         .route("/xrpc/test.repo.deep", get(deep))
+        .route("/xrpc/test.repo.lookup", get(lookup))
         .route("/xrpc/test.repo.post", post(write))
         .route("/xrpc/test.repo.wrap", post(wrap))
         .route("/xrpc/test.repo.wrapLoose", post(wrap_loose))
+        .layer(Extension(Arc::clone(&upstream)))
         .with_state(Cache::default());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    url
+    (url, upstream)
 }
 
 fn bearer(token: &'static str) -> Caller {
@@ -301,6 +321,7 @@ const ROUTES: &[&str] = &[
     "test.repo.listAll",
     "test.repo.hidden",
     "test.repo.deep",
+    "test.repo.lookup",
     "test.repo.post",
     "test.repo.wrap",
     "test.repo.wrapLoose",
@@ -317,28 +338,27 @@ async fn serving(checking: &[&str], served: &[&str]) -> Service {
         twin: TWIN.to_owned(),
         user: Some(ALICE.to_owned()),
     };
-    let mut service = Service::new(
-        &toy().await,
-        lexicons,
-        pool,
-        bearer("owner"),
-        served.to_vec(),
-    )
-    .caller(Caller::new("nobody", |_, _| {}))
-    .caller(bearer("stranger"))
-    .caller(bearer("member"))
-    .list("repos", 2)
-    .list("uris", 2)
-    .slot("uris", "at://{repo}/test.repo/{name}")
-    .value("branch", json!("main"))
-    .names(|did| {
-        let (_, name) = NAMES.iter().find(|(repo, _)| *repo == did).unwrap();
-        name.to_string()
-    })
-    .slot("name", "{name}")
-    .user("user")
-    .user("test.repo.byName#owner")
-    .omit("author");
+    let (url, upstream) = toy().await;
+    let mut service = Service::new(&url, lexicons, pool, bearer("owner"), served.to_vec())
+        .caller(Caller::new("nobody", |_, _| {}))
+        .caller(bearer("stranger"))
+        .caller(bearer("member"))
+        .list("repos", 2)
+        .list("uris", 2)
+        .slot("uris", "at://{repo}/test.repo/{name}")
+        .value("branch", json!("main"))
+        .names(|did| {
+            let (_, name) = NAMES.iter().find(|(repo, _)| *repo == did).unwrap();
+            name.to_string()
+        })
+        .slot("name", "{name}")
+        .user("user")
+        .user("test.repo.byName#owner")
+        .omit("author")
+        .footprint(move || {
+            let sent = upstream.load(Ordering::Relaxed);
+            async move { BTreeMap::from([("origin".to_owned(), sent)]) }
+        });
     for route in served {
         if !checking.contains(route) {
             service = service.skip(route, "another test checks it");
@@ -703,4 +723,19 @@ async fn a_route_that_tells_only_past_the_first_page_fails_its_variant() {
         "{failures}"
     );
     assert!(!failures.contains("test.repo.deep: "), "{failures}");
+}
+
+#[tokio::test]
+async fn a_refusal_that_skips_the_upstream_a_missing_repo_asks_fails() {
+    let report = service(&["test.repo.lookup"]).await.check().await;
+    let failures = failures(&report);
+    assert!(
+        failures.contains(
+            "test.repo.lookup: nobody tells the private repo from a made up one\n  slots: \
+             [\"P\"]\n  order: Cold\n  upstream origin: 0 requests for the private repo, 1 \
+             for the made up one"
+        ),
+        "{failures}"
+    );
+    assert!(!failures.contains("status:"), "{failures}");
 }
