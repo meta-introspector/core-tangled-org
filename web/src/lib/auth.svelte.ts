@@ -139,7 +139,7 @@ export interface Auth {
 	bobbinUrl: string;
 	readonly pocketServiceDid: Did;
 	readonly oauthScope: string;
-	refresh(): Promise<void>;
+	refresh(onViewerStarted?: () => void): Promise<void>;
 	adoptHandle(handle: string): void;
 	signIn(identifier: string, returnTo?: string): Promise<void>;
 	addAccount(identifier: string, returnTo?: string): Promise<void>;
@@ -382,18 +382,21 @@ export const createAuth = (
 		void queueViewer(() => endViewer(bobbinUrl, {}, owed));
 	}
 
-	const keepViewer = (agent: OAuthUserAgent, did: Did) =>
+	const keepViewer = (agent: OAuthUserAgent, did: Did, onStarted?: () => void) =>
 		queueViewer(async () => {
 			clearTimeout(viewerTimer);
 			if (!live(bobbinViewer, did)) sendViewerCookie(null);
 			// a failed mint below must not leave the previous account's cookies behind
 			if ([webViewer, bobbinViewer].some((viewer) => viewer && viewer.did !== did))
 				await endViewers();
+			const before = [live(webViewer, did), live(bobbinViewer, did)];
 			[webViewer, bobbinViewer] = await Promise.all([
 				keepHalf("web", webViewer, did, () => startWebViewer(agent, bobbinUrl)),
 				keepHalf("bobbin", bobbinViewer, did, () => startBobbinViewer(agent, bobbinUrl))
 			]);
 			sendViewerCookie(live(bobbinViewer, did) ? bobbinUrl : null);
+			const after = [live(webViewer, did), live(bobbinViewer, did)];
+			if (after.some((now, half) => now && !before[half])) onStarted?.();
 			const renewals = [webViewer, bobbinViewer].flatMap((viewer) =>
 				viewer?.did === did ? [renewAt(viewer)] : []
 			);
@@ -462,7 +465,7 @@ export const createAuth = (
 		persistActive(did, handle);
 	};
 
-	const adoptSession = (session: OAuthSession) => {
+	const adoptSession = (session: OAuthSession, onViewerStarted?: () => void) => {
 		const nextAgent = new OAuthUserAgent(session);
 		const did = nextAgent.sub as Did;
 		otherAgents.delete(did);
@@ -476,7 +479,7 @@ export const createAuth = (
 			profile: handle ? { did, handle } : null
 		};
 		persistActive(did, handle ?? did);
-		void keepViewer(nextAgent, did);
+		void keepViewer(nextAgent, did, onViewerStarted);
 		syncAccounts();
 		void hydrateProfile(did, nextAgent);
 	};
@@ -489,10 +492,10 @@ export const createAuth = (
 		void revokeOrgSessionsFor(did);
 	};
 
-	const activate = async (did: Did): Promise<boolean> => {
+	const activate = async (did: Did, onViewerStarted?: () => void): Promise<boolean> => {
 		try {
 			const session = await getSession(did);
-			adoptSession(session);
+			adoptSession(session, onViewerStarted);
 			return true;
 		} catch (cause) {
 			if (isDeadSessionError(cause)) {
@@ -549,7 +552,7 @@ export const createAuth = (
 		}
 	};
 
-	const refresh = async () => {
+	const refresh = async (onViewerStarted?: () => void) => {
 		if (!browser) return;
 		configure();
 		const previousDid = currentDid();
@@ -566,7 +569,7 @@ export const createAuth = (
 
 		let lastFailure: string | undefined;
 		for (const candidate of candidates) {
-			if (await activate(candidate)) return;
+			if (await activate(candidate, onViewerStarted)) return;
 			const nextState = state as AuthState;
 			if (nextState.kind === "failed") lastFailure = nextState.message;
 		}

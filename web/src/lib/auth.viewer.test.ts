@@ -237,6 +237,8 @@ const signIn = async () => {
 	return auth;
 };
 
+const viewerSettled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
 describe("the viewer cookies", () => {
 	it("are both set at sign in and the browser's reads send bobbin's", async () => {
 		await signIn();
@@ -255,6 +257,39 @@ describe("the viewer cookies", () => {
 		await page(viewerFor(alice)).refresh();
 		await Promise.resolve();
 		expect([network.web, network.sessions]).toEqual([[alice], [alice]]);
+	});
+
+	it("refresh the page once when a restore mints them after it rendered without", async () => {
+		const reloadData = vi.fn();
+		await page(null).refresh(reloadData);
+		await vi.waitFor(() => expect(reloadData).toHaveBeenCalledOnce());
+	});
+
+	it("don't refresh the page when it rendered with them", async () => {
+		await signIn();
+		const reloadData = vi.fn();
+		await page(viewerFor(alice)).refresh(reloadData);
+		await viewerSettled();
+		expect(reloadData).not.toHaveBeenCalled();
+	});
+
+	it("don't refresh the page when nothing could be minted", async () => {
+		network.pdsRefuses = true;
+		const reloadData = vi.fn();
+		await page(null).refresh(reloadData);
+		await vi.waitFor(() => expect(network.mints).toHaveLength(2));
+		await viewerSettled();
+		expect(reloadData).not.toHaveBeenCalled();
+	});
+
+	it("don't refresh the page again on a renewal", async () => {
+		vi.useFakeTimers();
+		const reloadData = vi.fn();
+		await page(null).refresh(reloadData);
+		await vi.waitFor(() => expect(reloadData).toHaveBeenCalledOnce());
+		await vi.advanceTimersByTimeAsync(hour + 1000);
+		expect(network.sessions).toEqual([alice, alice]);
+		expect(reloadData).toHaveBeenCalledOnce();
 	});
 
 	it("stay off on the next page when bobbin refused its half", async () => {

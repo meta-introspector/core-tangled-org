@@ -71,7 +71,7 @@
 		if (page.url.pathname === "/oauth/callback") return;
 		if (!resumed) {
 			// a prerender or background tab can be dropped mid-refresh after spending the token
-			void whenShown().then(() => auth.refresh());
+			void whenShown().then(() => auth.refresh(() => void refreshAll()));
 			return;
 		}
 		// the page rendered before the viewer cookies existed
