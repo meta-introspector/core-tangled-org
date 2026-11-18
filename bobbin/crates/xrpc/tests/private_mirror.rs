@@ -189,7 +189,7 @@ struct World {
     owner: ServiceSigner,
     stranger: ServiceSigner,
     _plc: MockServer,
-    _slingshot: MockServer,
+    slingshot: MockServer,
 }
 
 async fn world() -> World {
@@ -269,7 +269,7 @@ async fn world() -> World {
         owner,
         stranger,
         _plc: plc,
-        _slingshot: slingshot,
+        slingshot,
     }
 }
 
@@ -1014,6 +1014,26 @@ async fn a_member_lists_a_private_repos_collaborators_like_a_public_ones() {
         )
         .await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn a_repo_nobody_may_see_answers_without_leaving_bobbin() {
+    let w = world().await;
+    let route = "org.tangled.repo.getRepoByRepoDid";
+    for (repo, viewer) in [
+        (UNKNOWN, None),
+        (PRIVATE, None),
+        (PRIVATE, Some(&w.stranger)),
+    ] {
+        let response = w.get(route, &format!("repoDid={repo}"), viewer).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{repo}");
+    }
+    let asked = w.slingshot.received_requests().await.unwrap();
+    let asked: Vec<_> = asked
+        .iter()
+        .map(|request| request.url.to_string())
+        .collect();
+    assert_eq!(asked, Vec::<String>::new());
 }
 
 #[tokio::test]

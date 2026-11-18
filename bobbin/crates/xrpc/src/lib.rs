@@ -1856,7 +1856,10 @@ async fn get_manifest(
     verified: Option<&Verified>,
     uri: AtUri<DefaultStr>,
 ) -> Result<Json<Deduped<RepoOutput>>, XrpcError> {
-    let repo_did = owner_did_from_aturi(&uri);
+    // only a repo that answers looks up its knot and refs, since a refused private repo answers
+    // from memory and a made up one taking a network round trip would tell them apart
+    let repo_did = owner_did_from_aturi(&uri)
+        .filter(|did| state.claims.is_claimed(&uri) || state.private.permits(did, verified));
     let (fetched, knot, default_branch) = tokio::join!(
         fetch_from_uri::<ManifestRecord, Manifest<DefaultStr>>(state, verified, uri),
         async {
