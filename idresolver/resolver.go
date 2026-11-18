@@ -62,6 +62,18 @@ func DefaultResolver(plcUrl string) *Resolver {
 	}
 }
 
+// handleless dids have no alsoKnownAs, which makes the stock cache treat them as invalid
+// handles and re-fetch every invalidHandleTTL
+const documentTTL = time.Hour
+
+// DocumentDirectory holds did documents for documentTTL with handle verification off.
+// call LookupDID only.
+func DocumentDirectory(plcUrl string) identity.Directory {
+	base := BaseDirectory(plcUrl)
+	base.SkipHandleVerification = true
+	return identity.NewCacheDirectory(base, 250_000, documentTTL, time.Minute*2, documentTTL)
+}
+
 func RedisDirectory(base *identity.BaseDirectory, url string) (identity.Directory, error) {
 	hitTTL := time.Hour * 24
 	errTTL := time.Second * 30
