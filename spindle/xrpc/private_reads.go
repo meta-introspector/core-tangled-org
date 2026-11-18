@@ -49,7 +49,6 @@ func (x *Xrpc) privateReads(next http.Handler) http.Handler {
 	})
 }
 
-// claimed issuer first, so only a token naming this repo costs a did lookup
 func (x *Xrpc) verifyReader(r *http.Request, repo syntax.DID) error {
 	token := tokenOf(r)
 	if claimed, ok := serviceauth.ClaimedIssuer(token); !ok || claimed != repo || x.ServiceAuth == nil {
@@ -59,7 +58,7 @@ func (x *Xrpc) verifyReader(r *http.Request, repo syntax.DID) error {
 	if err != nil {
 		return err
 	}
-	issuer, err := x.ServiceAuth.Verify(r.Context(), token, lxm)
+	issuer, err := x.ServiceAuth.VerifyHeld(r.Context(), token, lxm)
 	if err == nil && issuer != repo {
 		return errors.New("token is for another repo")
 	}

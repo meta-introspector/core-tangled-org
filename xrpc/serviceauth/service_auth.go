@@ -55,8 +55,9 @@ const claimLeeway = 5 * time.Second
 
 // a bad signature makes the validator drop the issuer's cached keys and refetch, which needs a cap
 const (
-	purgeWindow  = time.Minute
-	purgeTracked = 4096
+	purgeWindow    = time.Minute
+	purgeTracked   = 4096
+	refreshTimeout = 30 * time.Second
 )
 
 // runs before the validator, otherwise junk tokens cost a did lookup
@@ -86,21 +87,66 @@ type purgeLimited struct {
 }
 
 func (d *purgeLimited) Purge(ctx context.Context, id syntax.AtIdentifier) error {
-	d.mu.Lock()
-	seen := d.recent.Contains(id.String())
-	if !seen {
-		d.recent.Add(id.String(), struct{}{})
-	}
-	d.mu.Unlock()
-	if seen {
+	if !d.due(id) {
 		return nil
 	}
 	return d.Directory.Purge(ctx, id)
 }
 
+func (d *purgeLimited) due(id syntax.AtIdentifier) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.recent.Contains(id.String()) {
+		return false
+	}
+	d.recent.Add(id.String(), struct{}{})
+	return true
+}
+
+func (d *purgeLimited) refreshLater(did syntax.DID) {
+	if !d.due(did.AtIdentifier()) {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), refreshTimeout)
+		defer cancel()
+		d.Directory.Purge(ctx, did.AtIdentifier())
+		d.Directory.LookupDID(ctx, did)
+	}()
+}
+
+// a done context only gets the cache's answer, never the network.
+// Validate's retry after a bad signature gets the keys it saw first, not the refreshed ones
+type heldOnly struct {
+	*purgeLimited
+	seen *identity.Identity
+}
+
+func (d *heldOnly) LookupDID(ctx context.Context, did syntax.DID) (*identity.Identity, error) {
+	if d.seen != nil && d.seen.DID == did {
+		return d.seen, nil
+	}
+	done, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	cancel()
+	ident, err := d.purgeLimited.LookupDID(done, did)
+	if err != nil {
+		d.refreshLater(did)
+		return nil, err
+	}
+	d.seen = ident
+	return ident, nil
+}
+
+func (d *heldOnly) Purge(_ context.Context, id syntax.AtIdentifier) error {
+	if did, err := id.AsDID(); err == nil {
+		d.refreshLater(did)
+	}
+	return nil
+}
+
 type ServiceAuth struct {
 	logger      *slog.Logger
-	dir         identity.Directory
+	dir         *purgeLimited
 	audienceDid string
 }
 
@@ -150,6 +196,16 @@ func (sa *ServiceAuth) Verify(ctx context.Context, token string, lxm syntax.NSID
 	}
 	sa.logger.Debug("valid signature", "did", did)
 	return did, nil
+}
+
+// checks cached keys only because network lookups leak whether the issuer exists. dir must cache
+// in memory, and misses or bad signatures refresh in the background
+func (sa *ServiceAuth) VerifyHeld(ctx context.Context, token string, lxm syntax.NSID) (syntax.DID, error) {
+	if err := checkClaims(token, sa.audienceDid, time.Now()); err != nil {
+		return "", err
+	}
+	s := auth.ServiceAuthValidator{Audience: sa.audienceDid, Dir: &heldOnly{purgeLimited: sa.dir}}
+	return s.Validate(ctx, token, &lxm)
 }
 
 func (sa *ServiceAuth) VerifyServiceAuth(next http.Handler) http.Handler {
