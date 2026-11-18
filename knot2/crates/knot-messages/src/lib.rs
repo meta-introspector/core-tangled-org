@@ -153,8 +153,6 @@ message_group! {
             " {url}",
             ""
         ],
-        pipeline_clean: Lines<NoKeys> @ "KNOT_MESSAGES_PUSH_PIPELINE_CLEAN" = ["pipeline compiled with no diagnostics"],
-        pipeline_none: Lines<NoKeys> @ "KNOT_MESSAGES_PUSH_PIPELINE_NONE" = ["no pipelines to compile"],
     }
 }
 

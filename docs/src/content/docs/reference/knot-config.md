@@ -854,20 +854,6 @@ Multi-line. Placeholders: `{url}`.
 - Env var: `KNOT_MESSAGES_PUSH_PULL_REQUEST`
 - Default: `["", "-> Open pull request for this branch:", " {url}", ""]`
 
-#### `messages.push.pipeline_clean`
-
-Multi-line. Placeholders: none.
-
-- Env var: `KNOT_MESSAGES_PUSH_PIPELINE_CLEAN`
-- Default: `["pipeline compiled with no diagnostics"]`
-
-#### `messages.push.pipeline_none`
-
-Multi-line. Placeholders: none.
-
-- Env var: `KNOT_MESSAGES_PUSH_PIPELINE_NONE`
-- Default: `["no pipelines to compile"]`
-
 ### `[messages.fetch]`
 
 #### `messages.fetch.motd`
