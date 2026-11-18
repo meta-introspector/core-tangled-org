@@ -2,17 +2,20 @@ use std::sync::Arc;
 
 use axum::body::{Body, to_bytes};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use bobbin_edge_index::{CoverageWatch, EdgeStore};
+use bobbin_edge_index::{ClaimIndex, CoverageWatch, EdgeStore, upsert_record_indexes};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore};
 use bobbin_resolver::RepoIdResolver;
 use bobbin_runtime::{RuntimeHasher, SystemClock};
 use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
 use bobbin_space_sync::{PrivateIndex, ServiceSigner};
+use bobbin_types::edges::Record;
 use bobbin_xrpc::{AppState, Cors, Directory, ViewerOrigins, router};
 use http::{Request, Response, StatusCode};
+use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
+use jacquard_common::types::string::AtUri;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tower::ServiceExt;
@@ -116,9 +119,10 @@ fn enriched(route: &str, query: impl IntoIterator<Item = (String, String)>) -> V
         let values = params.entry(name).or_insert_with(|| json!([]));
         values.as_array_mut().unwrap().push(json!(value));
     }
-    let (view, star) = (
+    let (view, star, reaction) = (
         "org.tangled.repo.manifest:.",
         "org.tangled.feed.star:subject",
+        "org.tangled.feed.reaction:subject",
     );
     json!({
         "xrpc": route,
@@ -127,6 +131,8 @@ fn enriched(route: &str, query: impl IntoIterator<Item = (String, String)>) -> V
             { "source": view, "type": "org.tangled.repo.defs#repoViewBasic" },
             { "source": star, "type": "org.tangled.query.enrichResponse#count" },
             { "source": star, "type": "org.tangled.query.enrichResponse#viewer" },
+            { "source": reaction, "type": "org.tangled.query.enrichResponse#count" },
+            { "source": reaction, "type": "org.tangled.query.enrichResponse#reactions" },
         ],
         // a claim anyone can make, which lets nobody in
         "viewer": OWNER,
@@ -136,6 +142,29 @@ fn enriched(route: &str, query: impl IntoIterator<Item = (String, String)>) -> V
 fn claims(token: &str) -> Value {
     let payload = token.split('.').nth(1).expect("a jwt has a payload");
     serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).unwrap()).unwrap()
+}
+
+async fn public_record(slingshot: &MockServer, uri: &str, value: Value) {
+    let parts: Vec<_> = uri.trim_start_matches("at://").split('/').collect();
+    Mock::given(method("GET"))
+        .and(wiremock::matchers::path("/xrpc/com.atproto.repo.getRecord"))
+        .and(wiremock::matchers::query_param("repo", parts[0]))
+        .and(wiremock::matchers::query_param("collection", parts[1]))
+        .and(wiremock::matchers::query_param("rkey", parts[2]))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "uri": uri, "cid": common::CID, "value": value })),
+        )
+        .mount(slingshot)
+        .await;
+}
+
+async fn public_edge(edges: &EdgeStore, slingshot: &MockServer, source: &str, value: Value) {
+    let uri = AtUri::<DefaultStr>::new_owned(source).unwrap();
+    let record = Record::from_json_value(&uri.collection().unwrap(), value.clone()).unwrap();
+    let derived = record.extract_edges(&uri).unwrap();
+    upsert_record_indexes(edges, &ClaimIndex::new(), &uri, derived, &record);
+    public_record(slingshot, source, value).await;
 }
 
 struct Missing;
@@ -171,6 +200,25 @@ async fn world() -> World {
         "did:plc:watcher",
     );
     let slingshot = MockServer::start().await;
+    for (rkey, subject) in [
+        (
+            "3kprivate",
+            format!("at://{PRIVATE}/org.tangled.track.ticket/i1"),
+        ),
+        (
+            "3kpublic",
+            format!("at://{STRANGER}/org.tangled.snippet.string/3kstr"),
+        ),
+    ] {
+        let reaction = json!({
+            "$type": "org.tangled.feed.reaction",
+            "subject": { "uri": subject, "cid": common::CID },
+            "reaction": "\u{1f440}",
+            "createdAt": "2026-11-10T00:00:00Z",
+        });
+        let source = format!("at://{OWNER}/org.tangled.feed.reaction/{rkey}");
+        public_edge(&edges, &slingshot, &source, reaction).await;
+    }
     let km = MockServer::start().await;
     Mock::given(method("GET"))
         .respond_with(
@@ -780,6 +828,55 @@ async fn the_owner_reads_their_private_repo_through_enrich_like_directly() {
             assert_eq!(body["output"], direct, "{route} {viewer:?}");
             assert_eq!(caching.as_deref(), Some("no-store"), "{route} {viewer:?}");
         }
+    }
+}
+
+#[tokio::test]
+async fn a_reaction_inside_a_private_repo_shows_only_to_its_members() {
+    let w = world().await;
+    let (owner, stranger) = (w.minted(&w.owner).await, w.minted(&w.stranger).await);
+    let ticket = format!("at://{PRIVATE}/org.tangled.track.ticket/i1");
+    let string = format!("at://{STRANGER}/org.tangled.snippet.string/3kstr");
+    let mine = |rkey: &str| format!("at://{OWNER}/org.tangled.feed.reaction/{rkey}");
+    let (source, count, reactions) = (
+        "org.tangled.feed.reaction:subject",
+        "org.tangled.query.enrichResponse#count",
+        "org.tangled.query.enrichResponse#reactions",
+    );
+    for (viewer, member) in [
+        (Some(&owner), true),
+        (Some(&stranger), false),
+        (None, false),
+    ] {
+        let headers: Vec<_> = viewer
+            .map(|token| (VIEWER_HEADER, token.as_str()))
+            .into_iter()
+            .collect();
+        let response = w
+            .enriching(
+                "org.tangled.feed.listReactionsBy",
+                &format!("subject={OWNER}"),
+                &headers,
+            )
+            .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        let payloads = |subject: &str| {
+            let payloads = &body["data"][subject][source];
+            let own = &payloads[reactions]["reactions"][0]["viewer"]["uri"];
+            (payloads[count].as_u64(), own.as_str().map(str::to_owned))
+        };
+        assert_eq!(
+            payloads(&ticket),
+            (Some(u64::from(member)), member.then(|| mine("3kprivate"))),
+            "{viewer:?}"
+        );
+        assert_eq!(
+            payloads(&string),
+            (Some(1), Some(mine("3kpublic"))),
+            "{viewer:?}"
+        );
     }
 }
 

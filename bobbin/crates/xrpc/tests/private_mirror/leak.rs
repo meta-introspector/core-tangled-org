@@ -1,8 +1,6 @@
 use std::path::Path;
 
-use bobbin_types::edges::Record;
 use jacquard_common::DefaultStr;
-use jacquard_common::types::string::AtUri;
 use leak_testkit::{Caller, Lexicons, Method, Pool, Request, Service};
 use serde_json::json;
 use tokio::net::TcpListener;
@@ -14,6 +12,7 @@ const OWN: &str = "did:plc:moss";
 const CRAB: &str = "did:plc:crab";
 /// not a member. their public star, watch and comments point at the private repo
 const FAN: &str = "did:plc:fan";
+const HERMIT: &str = "did:plc:hermit";
 /// the same length as `PRIVATE`, otherwise content-length differs between the two answers
 const TWIN: &str = "did:plc:twin";
 const WRITES: &[&str] = &[
@@ -88,29 +87,6 @@ fn peek(token: &str) -> Value {
         .unwrap_or_default()
 }
 
-async fn public_record(slingshot: &MockServer, uri: &str, value: Value) {
-    let parts: Vec<_> = uri.trim_start_matches("at://").split('/').collect();
-    Mock::given(method("GET"))
-        .and(wiremock::matchers::path("/xrpc/com.atproto.repo.getRecord"))
-        .and(wiremock::matchers::query_param("repo", parts[0]))
-        .and(wiremock::matchers::query_param("collection", parts[1]))
-        .and(wiremock::matchers::query_param("rkey", parts[2]))
-        .respond_with(
-            ResponseTemplate::new(200)
-                .set_body_json(json!({ "uri": uri, "cid": common::CID, "value": value })),
-        )
-        .mount(slingshot)
-        .await;
-}
-
-/// uses ingest's own edge extraction because the by-author routes need the edges it derives
-async fn public_edge(edges: &EdgeStore, slingshot: &MockServer, source: &str, value: Value) {
-    let uri = AtUri::<DefaultStr>::new_owned(source).unwrap();
-    let record = Record::from_json_value(&uri.collection().unwrap(), value.clone()).unwrap();
-    edges.upsert_source(&uri, record.extract_edges(&uri).unwrap());
-    public_record(slingshot, source, value).await;
-}
-
 struct Leaky {
     base: String,
     served: Vec<String>,
@@ -180,7 +156,7 @@ async fn leaky() -> Leaky {
         ),
     ]
     .into_iter()
-    .chain([FAN, OWNER].into_iter().flat_map(|author| {
+    .chain([FAN, OWNER, HERMIT].into_iter().flat_map(|author| {
         [
             (
                 format!("at://{author}/org.tangled.feed.reaction/3kreact"),
@@ -625,7 +601,7 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
     for caller in callers(&w.keys).into_iter().chain(viewers(&w.keys)) {
         service = service.caller(caller);
     }
-    for canary in ["Shell-Cove", "shell-cove", "tide pools", HELPER]
+    for canary in ["Shell-Cove", "shell-cove", "tide pools", HELPER, HERMIT]
         .iter()
         .chain(GIT)
     {

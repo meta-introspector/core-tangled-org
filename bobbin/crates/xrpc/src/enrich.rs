@@ -15,7 +15,6 @@ use bobbin_types::org_tangled::query::enrich_response::{
 use futures::stream::{self, StreamExt as _};
 use jacquard_common::Bos;
 use jacquard_common::DefaultStr;
-use jacquard_common::IntoStatic;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::ident::AtIdentifier;
 use jacquard_common::types::nsid::Nsid;
@@ -26,6 +25,7 @@ use tower::ServiceExt;
 
 use crate::auth::Verified;
 use crate::recordpath::{RecordPath, walk_path};
+use crate::seen::repo_did;
 use crate::view::build_repo_view_basic;
 use crate::{
     AppState, FETCH_CONCURRENCY, SubjectShape, XrpcError, mirror_kind, no_store, subject_shape,
@@ -267,6 +267,7 @@ async fn enriched(
     input: EnrichInput,
 ) -> Result<Value, XrpcError> {
     let (token, verified) = reader.unzip();
+    let state = state.seen_by(verified.as_ref());
     let mut seen_descriptors = HashSet::new();
     let mut descriptors = Vec::new();
     for (descriptor_index, descriptor) in input.enrich.iter().enumerate() {
@@ -357,18 +358,14 @@ async fn enriched(
             };
             match descriptor.ty.as_str() {
                 TYPE_COUNT | TYPE_DISTINCT_AUTHORS | TYPE_VIEWER => {
-                    let private = repo_did(&subject)
-                        .is_some_and(|did| state.private.refuses(&did, verified.as_ref()));
                     let kind = edge_kind(&descriptor.source)?;
                     let key = EdgeKey::new(kind, subject.clone());
-                    let result = match (private, descriptor.ty.as_str()) {
-                        (true, TYPE_VIEWER) => Value::Null,
-                        (true, _) => Value::from(0u64),
-                        (false, TYPE_COUNT) => Value::from(state.edges.count(&key)),
-                        (false, TYPE_DISTINCT_AUTHORS) => {
+                    let result = match descriptor.ty.as_str() {
+                        TYPE_COUNT => Value::from(state.edges.count(&key)),
+                        TYPE_DISTINCT_AUTHORS => {
                             Value::from(state.edges.count_distinct_authors(&key))
                         }
-                        (false, _) => {
+                        _ => {
                             let viewer = input.viewer.as_ref().expect("viewer param present");
                             match state.edges.viewer_source(&key, viewer) {
                                 Some(uri) => Value::String(uri.to_string()),
@@ -675,17 +672,6 @@ fn validate_source(source: &LinkSource, ty: &PayloadType) -> Result<(), XrpcErro
         SourcePath::Repo => mirror_kind(&source.collection)
             .map(|_| ())
             .ok_or_else(|| descriptor_error(source, "collection has no author index")),
-    }
-}
-
-fn repo_did(reference: &SubjectRef) -> Option<Did<DefaultStr>> {
-    match reference {
-        SubjectRef::Did(did) => Some(did.clone()),
-        SubjectRef::Uri(uri) => match uri.authority() {
-            AtIdentifier::Did(did) => Some(did.clone().into_static()),
-            AtIdentifier::Handle(_) => None,
-        },
-        SubjectRef::Global => None,
     }
 }
 

@@ -162,6 +162,7 @@ pub(crate) async fn get_timeline(
     let cursor = parse_cursor(q.cursor.as_deref())?;
     let permit = state.heavy_permit()?;
     let viewer = auth.as_ref().map(|auth| auth.did().into_static());
+    let state = state.seen_by(crate::auth_did(&auth).as_ref());
 
     // Prepare timeline skeleton
     let page = if q.following_only {

@@ -86,6 +86,7 @@ pub(crate) async fn get_ticket_view(
     ExtractXrpc(params): ExtractXrpc<get_ticket_view::GetTicketViewRequest>,
 ) -> Result<XrpcResponse<get_ticket_view::GetTicketViewRequest>, XrpcError> {
     let verified = crate::auth_did(&auth);
+    let state = state.seen_by(verified.as_ref());
     let (body, ticket) =
         fetch::<TicketRecord, Ticket>(&state, verified.as_ref(), &params.uri).await?;
 

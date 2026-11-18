@@ -254,7 +254,6 @@ pub struct AppState {
     pub records: Arc<dyn RecordStore>,
     pub slingshot: SlingshotClient,
     pub edges: Edges,
-    empty_edges: Arc<EdgeStore>,
     pub coverage: Arc<CoverageWatch>,
     pub mirror: Option<Arc<MirrorProxy>>,
     pub search: Arc<dyn SearchReader>,
@@ -315,7 +314,6 @@ impl AppState {
             records,
             slingshot,
             edges: Edges::new(edges),
-            empty_edges: Arc::new(EdgeStore::new(bobbin_runtime::RuntimeHasher::default())),
             coverage,
             mirror: None,
             search,
@@ -360,11 +358,8 @@ impl AppState {
         }
     }
 
-    // refused viewers get empty lists, same as a repo that isn't indexed
-    fn seen_by(mut self, subject: Option<&Did<DefaultStr>>, viewer: Option<&Verified>) -> Self {
-        if subject.is_some_and(|did| self.private.refuses(did, viewer)) {
-            self.edges = Edges::new(self.empty_edges.clone());
-        }
+    fn seen_by(mut self, viewer: Option<&Verified>) -> Self {
+        self.edges = self.edges.seen_by(viewer);
         self
     }
 
@@ -469,6 +464,7 @@ impl AppState {
 
     pub fn with_private(mut self, private: PrivateReader) -> Self {
         self.private = Private::new(private);
+        self.edges = self.edges.with_private(self.private.clone());
         self
     }
 
@@ -1029,11 +1025,6 @@ where
     })
 }
 
-// routes about a repo's stars, comments and the like name the repo, or a record in it, in these
-const SUBJECT_PARAMS: &[&str] = &["subject", "ticket"];
-
-/// the app state, with its edges emptied when the request is about a private repo the viewer
-/// can't see
 pub(crate) struct Seen(AppState);
 
 impl FromRequestParts<AppState> for Seen {
@@ -1044,22 +1035,7 @@ impl FromRequestParts<AppState> for Seen {
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
         let OptionalAuth(auth) = OptionalAuth::from_request_parts(parts, state).await?;
-        let repo = Query::<ProxyParams>::try_from_uri(&parts.uri)
-            .ok()
-            .and_then(|Query(params)| {
-                params
-                    .into_iter()
-                    .find(|(name, _)| SUBJECT_PARAMS.contains(&name.as_str()))
-            })
-            .and_then(|(_, subject)| match Did::new_owned(&subject) {
-                Ok(did) => Some(did),
-                Err(_) => owner_did_from_aturi(&AtUri::new_owned(&subject).ok()?),
-            });
-        Ok(Self(
-            state
-                .clone()
-                .seen_by(repo.as_ref(), auth_did(&auth).as_ref()),
-        ))
+        Ok(Self(state.clone().seen_by(auth_did(&auth).as_ref())))
     }
 }
 
@@ -2720,7 +2696,7 @@ async fn list_issues(
     XrpcQuery(q): XrpcQuery<TypedListQuery<IssueFilter>>,
 ) -> Result<Response, XrpcError> {
     let verified = auth_did(&auth);
-    let state = state.seen_by(q.subject.did(), verified.as_ref());
+    let state = state.seen_by(verified.as_ref());
     if let Some(response) = ticket_list(
         &state,
         verified.as_ref(),
@@ -2741,7 +2717,7 @@ async fn count_issues(
     XrpcQuery(q): XrpcQuery<TypedCountQuery<IssueFilter>>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     let verified = auth_did(&auth);
-    let state = state.seen_by(q.subject.did(), verified.as_ref());
+    let state = state.seen_by(verified.as_ref());
     if let Some(count) = ticket_count(&state, verified.as_ref(), &q.subject, false, q.filter.state)?
     {
         return Ok(Json(count));
@@ -2755,7 +2731,7 @@ async fn list_pulls(
     XrpcQuery(q): XrpcQuery<TypedListQuery<PullFilter>>,
 ) -> Result<Response, XrpcError> {
     let verified = auth_did(&auth);
-    let state = state.seen_by(q.subject.did(), verified.as_ref());
+    let state = state.seen_by(verified.as_ref());
     if let Some(response) = ticket_list(
         &state,
         verified.as_ref(),
@@ -2776,7 +2752,7 @@ async fn count_pulls(
     XrpcQuery(q): XrpcQuery<TypedCountQuery<PullFilter>>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     let verified = auth_did(&auth);
-    let state = state.seen_by(q.subject.did(), verified.as_ref());
+    let state = state.seen_by(verified.as_ref());
     if let Some(count) = ticket_count(&state, verified.as_ref(), &q.subject, true, q.filter.status)?
     {
         return Ok(Json(count));
@@ -2984,7 +2960,7 @@ async fn list_collaborators(
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
 ) -> Result<Response, XrpcError> {
     let verified = auth_did(&auth);
-    let state = state.seen_by(q.subject.did(), verified.as_ref());
+    let state = state.seen_by(verified.as_ref());
     if let Some(response) = collaborator_list(
         &state,
         verified.as_ref(),
@@ -3004,7 +2980,7 @@ async fn count_collaborators(
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     let verified = auth_did(&auth);
-    let state = state.seen_by(q.subject.did(), verified.as_ref());
+    let state = state.seen_by(verified.as_ref());
     if let Some(records) = records(
         &state,
         verified.as_ref(),
@@ -3079,7 +3055,7 @@ async fn count_forks(
     OptionalAuth(auth): OptionalAuth,
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
-    let state = state.seen_by(q.subject.did(), auth_did(&auth).as_ref());
+    let state = state.seen_by(auth_did(&auth).as_ref());
     let subject = parse_subject(&q.subject, FORK_SUBJECT_SHAPE)?;
     let key = EdgeKey::new(nsid_static(REPO_SOURCE_EDGE_KIND), subject);
     Ok(Json(CountResponse {
@@ -3093,7 +3069,7 @@ async fn list_forks(
     OptionalAuth(auth): OptionalAuth,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
 ) -> Result<Response, XrpcError> {
-    let state = state.seen_by(q.subject.did(), auth_did(&auth).as_ref());
+    let state = state.seen_by(auth_did(&auth).as_ref());
     let (page, nsid) =
         record_edge_page_of::<ManifestRecord, NoFilter>(&state, &q, REPO_SOURCE_EDGE_KIND)?;
     record_list_response::<Manifest<DefaultStr>>(&state, page, nsid)
@@ -3805,6 +3781,7 @@ async fn list_network_vouches(
     RawQuery(query): RawQuery,
 ) -> Result<Response, XrpcError> {
     let q = parse_network_vouch_query(query.as_deref())?;
+    let state = state.seen_by(auth_did(&auth).as_ref());
     let permit = state.heavy_permit()?;
     let vouch_nsid = nsid_static("org.tangled.graph.vouch");
     let (page_items, next_cursor) = match auth.as_ref() {
@@ -4178,12 +4155,7 @@ async fn list_recipients(
             "subject must be an at-uri or did".into(),
         ));
     };
-    let subject_did = match &subject_ref {
-        SubjectRef::Did(did) => Some(did.clone()),
-        SubjectRef::Uri(uri) => owner_did_from_aturi(uri),
-        SubjectRef::Global => None,
-    };
-    let state = state.seen_by(subject_did.as_ref(), auth_did(&auth).as_ref());
+    let state = state.seen_by(auth_did(&auth).as_ref());
 
     let key = EdgeKey::new(nsid_static(SubscriptionRecord::NSID), subject_ref);
     let sources = state.edges.sources_for(&key);
