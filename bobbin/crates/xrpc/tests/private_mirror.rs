@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use axum::body::{Body, to_bytes};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -27,7 +28,7 @@ use wiremock::{Match, Mock, MockServer, ResponseTemplate};
 mod common;
 #[path = "private_mirror/leak.rs"]
 mod leak;
-use common::{converse, now, plc_directory, private_index, seed_edge, signer};
+use common::{converse, now, plc_directory, private_index, put_private, seed_edge, signer};
 
 const BOBBIN: &str = "did:web:bobbin.example";
 const MIRROR: &str = "did:web:mirror.example";
@@ -183,6 +184,7 @@ impl Match for Missing {
 struct World {
     app: axum::Router,
     edges: Arc<EdgeStore>,
+    private: Arc<PrivateIndex>,
     km: MockServer,
     owner: ServiceSigner,
     stranger: ServiceSigner,
@@ -251,17 +253,18 @@ async fn world() -> World {
         .with_priority(1)
         .mount(&km)
         .await;
-    let private = private_index(PRIVATE, OWNER, HELPER);
+    let private = Arc::new(private_index(PRIVATE, OWNER, HELPER));
     converse(&private, PRIVATE, OWNER);
     private.note_space(
         Url::parse("https://knot.oyster.cafe").unwrap(),
         &Did::new_owned(HIDDEN).unwrap(),
         None,
     );
-    let state = state(&km, &slingshot, directory, edges.clone(), private);
+    let state = state(&km, &slingshot, directory, edges.clone(), private.clone());
     World {
         app: router(state),
         edges,
+        private,
         km,
         owner,
         stranger,
@@ -275,7 +278,7 @@ fn state(
     slingshot: &MockServer,
     directory: Directory,
     edges: Arc<EdgeStore>,
-    private: PrivateIndex,
+    private: Arc<PrivateIndex>,
 ) -> AppState {
     let clock = Arc::new(SystemClock::new());
     let mirror = bobbin_knot_proxy::MirrorProxy::new(
@@ -296,7 +299,7 @@ fn state(
         Arc::new(directory),
     )
     .with_service_did(Did::new_owned(BOBBIN).unwrap())
-    .with_private(Arc::new(private).reader())
+    .with_private(private.reader())
     .with_signer(Some(Arc::new(signer(BOBBIN, 5, None))))
     .with_mirror(Some(Arc::new(mirror)))
     .with_mirror_notices(Did::new_owned(MIRROR).unwrap(), notices)
@@ -880,6 +883,59 @@ async fn a_source_inside_a_private_repo_shows_only_to_its_members() {
 }
 
 #[tokio::test]
+async fn a_member_hears_a_private_record_land_and_anyone_else_waits_like_for_a_missing_one() {
+    let w = world().await;
+    let started = Instant::now();
+    let (answer, ()) = tokio::join!(awaited(&w, PRIVATE, Some(&w.owner)), async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let ticket = common::ticket(false);
+        put_private(
+            &w.private,
+            PRIVATE,
+            "org.tangled.track.ticket",
+            "3knew",
+            ticket,
+        );
+    });
+    assert_eq!(answer.status(), StatusCode::OK);
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert_eq!(answer.headers()["cache-control"], "no-store");
+    let body = to_bytes(answer.into_body(), 1 << 20).await.unwrap();
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body, json!({ "status": "indexed", "cid": common::CID }));
+
+    let ([stranger, missing], [nobody, unknown]) = tokio::join!(
+        async {
+            let (private, missing) = tokio::join!(
+                awaited(&w, PRIVATE, Some(&w.stranger)),
+                awaited(&w, UNKNOWN, Some(&w.stranger)),
+            );
+            [
+                snapshot(private, PRIVATE).await,
+                snapshot(missing, UNKNOWN).await,
+            ]
+        },
+        async {
+            let (private, missing) =
+                tokio::join!(awaited(&w, PRIVATE, None), awaited(&w, UNKNOWN, None));
+            [
+                snapshot(private, PRIVATE).await,
+                snapshot(missing, UNKNOWN).await,
+            ]
+        },
+    );
+    assert_eq!(stranger.0, StatusCode::GATEWAY_TIMEOUT);
+    assert_eq!(stranger, missing);
+    assert_eq!(nobody, unknown);
+}
+
+async fn awaited(w: &World, repo: &str, viewer: Option<&ServiceSigner>) -> Response<Body> {
+    let query = format!("uri=at://{repo}/org.tangled.track.ticket/3knew");
+    w.get("org.tangled.bobbin.awaitRecord", &query, viewer)
+        .await
+}
+
+#[tokio::test]
 async fn a_member_searches_a_private_repo_and_anyone_else_finds_nothing() {
     let w = world().await;
     let search = |repo: &str| {
@@ -1243,7 +1299,8 @@ async fn no_viewer_token_is_minted_without_a_service_key() {
     let (_plc, directory) = plc_directory(&[&owner]).await;
     let (km, slingshot) = (MockServer::start().await, MockServer::start().await);
     let edges = Arc::new(EdgeStore::new(RuntimeHasher::default()));
-    let state = state(&km, &slingshot, directory, edges, PrivateIndex::new()).with_signer(None);
+    let private = Arc::new(PrivateIndex::new());
+    let state = state(&km, &slingshot, directory, edges, private).with_signer(None);
     let mint = viewer_token(&owner, BOBBIN, CREATE_VIEWER_TOKEN);
     let request = Request::post(format!("/xrpc/{CREATE_VIEWER_TOKEN}"))
         .header("authorization", format!("Bearer {mint}"))

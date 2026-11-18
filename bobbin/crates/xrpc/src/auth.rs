@@ -3,6 +3,7 @@ use std::sync::Arc;
 use axum::extract::{FromRequestParts, MatchedPath};
 use axum::http::HeaderValue;
 use axum::http::request::Parts;
+use bobbin_edge_index::{ParsedCid, Watch};
 use bobbin_space_sync::{PrivateHit, PrivateReader};
 use bobbin_types::record::RecordBody;
 use jacquard_axum::service_auth::{
@@ -12,6 +13,7 @@ use jacquard_common::service_auth::{ServiceAuthError as ClaimsError, parse_jwt, 
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::recordkey::Rkey;
+use jacquard_common::types::string::AtUri;
 use jacquard_common::{DefaultStr, IntoStatic as _};
 use tangled_axum::atproto::resolve_signing_key;
 
@@ -108,6 +110,16 @@ impl Private {
     ) -> Option<Arc<PrivateCopy>> {
         self.0
             .derived(repo, viewer.map(Verified::did), PrivateCopy::new)
+    }
+
+    pub(crate) fn watch(
+        &self,
+        repo: &Did<DefaultStr>,
+        viewer: Option<&Verified>,
+        uri: &AtUri<DefaultStr>,
+        cid: Option<ParsedCid>,
+    ) -> Option<Watch> {
+        self.0.watch(repo, viewer.map(Verified::did), uri, cid)
     }
 }
 

@@ -210,7 +210,8 @@ async fn leaky() -> Leaky {
             "createdAt": "2026-11-10T00:00:00Z",
         }),
     );
-    let state = state(&km, &slingshot, directory, edges, private);
+    let state = state(&km, &slingshot, directory, edges, Arc::new(private))
+        .with_await_timeout(Duration::from_millis(50));
     common::claim(&state, PUBLIC, OWNER, "kelp-forest");
     let (app, served) = bobbin_xrpc::router_and_served(state);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -747,11 +748,6 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
         .nothing_private(
             "org.tangled.temp.git.syncFork",
             "a private repo can't be forked",
-        )
-        .skip(
-            "org.tangled.bobbin.awaitRecord",
-            "it waits for the firehose to settle a record and answers only the settlement, \
-             private records never come through the firehose",
         )
         .skip(
             "org.tangled.temp.search.searchCode",

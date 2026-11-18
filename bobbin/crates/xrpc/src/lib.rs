@@ -269,6 +269,7 @@ pub struct AppState {
     pub directory: Arc<Directory>,
     pub limiter: Option<Arc<HeavyLimiter>>,
     pub awaiting: Arc<AwaitLimiter>,
+    await_timeout: Duration,
     pub client_address: Arc<ClientAddress>,
     pub settlements: Arc<Settlements>,
     pub invites: Arc<InviteIndex>,
@@ -326,6 +327,7 @@ impl AppState {
             directory: directory.clone(),
             limiter: None,
             awaiting: Arc::new(AwaitLimiter::new(MaxAwaiting::default())),
+            await_timeout: AWAIT_RECORD_TIMEOUT,
             client_address: Arc::new(ClientAddress::default()),
             settlements: Arc::new(Settlements::new()),
             invites: Arc::new(InviteIndex::new()),
@@ -375,6 +377,11 @@ impl AppState {
 
     pub fn with_max_awaiting(mut self, max: MaxAwaiting) -> Self {
         self.awaiting = Arc::new(AwaitLimiter::new(max));
+        self
+    }
+
+    pub fn with_await_timeout(mut self, timeout: Duration) -> Self {
+        self.await_timeout = timeout;
         self
     }
 
@@ -4101,6 +4108,7 @@ impl From<Settlement> for AwaitRecordResponse {
 
 async fn await_record(
     State(state): State<AppState>,
+    OptionalAuth(auth): OptionalAuth,
     XrpcQuery(q): XrpcQuery<AwaitRecordQuery>,
 ) -> Result<Json<AwaitRecordResponse>, XrpcError> {
     let Some((collection, _)) = q.uri.collection().zip(q.uri.rkey()) else {
@@ -4116,26 +4124,31 @@ async fn await_record(
         )));
     }
     // records are only ever indexed under their did, a handle would wait forever
-    if authority_did(&q.uri).is_none() {
+    let Some(repo) = authority_did(&q.uri) else {
         return Err(XrpcError::InvalidParams(
             "uri authority must be a did, not a handle".into(),
         ));
-    }
+    };
     // Drop releases the await slot when the handler returns
     let _awaiting = state.awaiting.try_enter()?;
-    let settled = match state.settlements.watch(&q.uri, q.cid) {
+    // non-members wait on the firehose to time out like a made up repo. private records aren't on it
+    let watch = state
+        .private
+        .watch(&repo, auth_did(&auth).as_ref(), &q.uri, q.cid)
+        .unwrap_or_else(|| state.settlements.watch(&q.uri, q.cid));
+    let settled = match watch {
         Watch::Settled(s) => s,
         // Drop removes the waiter from the list when the handler returns,
         // so a timeout won't leave a channel no one is waiting on
         Watch::Waiting(_registration, rx) => {
-            match tokio::time::timeout(AWAIT_RECORD_TIMEOUT, rx).await {
+            match tokio::time::timeout(state.await_timeout, rx).await {
                 Ok(Ok(s)) => s,
                 Ok(Err(_)) | Err(_) => return Err(XrpcError::NotSettled),
             }
         }
     };
     // search commits in batches, so settled alone doesn't mean a listing sees it
-    let _ = tokio::time::timeout(AWAIT_RECORD_TIMEOUT, state.search.committed()).await;
+    let _ = tokio::time::timeout(state.await_timeout, state.search.committed()).await;
     Ok(Json(settled.into()))
 }
 #[derive(Deserialize)]
