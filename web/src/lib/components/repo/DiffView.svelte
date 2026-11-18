@@ -421,7 +421,10 @@
 						</div>
 					{/key}
 				{:else if diff}
-					<EmptyState class="mb-xs min-h-32" message="No change between two revisions." />
+					<EmptyState
+						class="mt-px mb-xs min-h-32"
+						message="No change between two revisions."
+					/>
 				{:else}
 					<div
 						class="mb-xs flex min-h-32 items-center justify-center text-foreground-subtle"

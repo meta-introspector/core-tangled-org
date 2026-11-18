@@ -8,6 +8,7 @@
 	} from "#lib/api/knotmirror.ts";
 	import type { RepoDiff, RepoDiffDeps } from "#lib/api/repoDiff.ts";
 	import CommitView from "#lib/components/repo/CommitView.svelte";
+	import { emptyDiff } from "#fixtures/diff.ts";
 
 	const commit: MirrorCommit = {
 		oid: "0123456789abcdef0123456789abcdef01234567",
@@ -144,3 +145,11 @@ export const palette: Palette = {
 <Story name="Split" args={{ diffStyle: "split" }} />
 
 <Story name="Branch ref" args={{ ref: "main" }} play={hidesDownloadsForShortRef} />
+
+<Story
+	name="Empty diff"
+	args={{ mirror: { deps, diff: emptyDiff } }}
+	play={async ({ canvas }) => {
+		await expect(canvas.getByText("No change between two revisions.")).toBeVisible();
+	}}
+/>
