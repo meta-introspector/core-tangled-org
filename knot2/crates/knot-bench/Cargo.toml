@@ -49,5 +49,11 @@ harness = false
 name = "blame"
 harness = false
 
-[lints]
-workspace = true
+[lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[lints.clippy]
+dbg_macro = "warn"
+disallowed_methods = "deny"
+todo = "warn"
