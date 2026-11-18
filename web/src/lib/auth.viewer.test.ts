@@ -89,6 +89,9 @@ const network = {
 	bobbinRefuses: false,
 	// a 5xx, which says nothing about grants
 	down: false,
+	// bobbin takes calls and never answers
+	hang: false,
+	hung: 0,
 	// how far this browser's clock runs ahead of bobbin's
 	skew: 0,
 	gate: null as Promise<void> | null,
@@ -135,8 +138,16 @@ const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 		const did = new URL(request.url).searchParams.get("identifier");
 		return Response.json({ did, handle: did === bob ? "bob.test" : "alice.test" });
 	}
-	if (path === "/xrpc/org.tangled.temp.viewer.deleteSession")
-		return (network.ended.push("bobbin"), Response.json({}));
+	if (path === "/xrpc/org.tangled.temp.viewer.deleteSession") {
+		if (network.hang) {
+			network.hung++;
+			await new Promise((_, reject) =>
+				request.signal.addEventListener("abort", () => reject(request.signal.reason))
+			);
+		}
+		network.ended.push("bobbin");
+		return Response.json({});
+	}
 	return new Response(null, { status: 404 });
 };
 
@@ -158,6 +169,8 @@ beforeEach(() => {
 		webRefuses: false,
 		bobbinRefuses: false,
 		down: false,
+		hang: false,
+		hung: 0,
 		skew: 0,
 		gate: null,
 		web: [],
@@ -356,6 +369,19 @@ describe("the viewer cookies", () => {
 		expect(await credentialsOnARead()).toBeUndefined();
 		page(viewerFor(alice));
 		expect(await credentialsOnARead()).toBeUndefined();
+	});
+
+	it("let sign out return when bobbin never answers", async () => {
+		const auth = await signIn();
+		network.hang = true;
+		const timeout = new AbortController();
+		const spy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeout.signal);
+		vi.mocked(listStoredSessions).mockReturnValue([]);
+		const out = auth.signOut();
+		await vi.waitFor(() => expect(network.hung).toBe(1));
+		timeout.abort(new DOMException("timed out", "TimeoutError"));
+		await expect(out).resolves.toBeUndefined();
+		spy.mockRestore();
 	});
 
 	it.each([

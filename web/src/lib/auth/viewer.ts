@@ -24,8 +24,16 @@ const isViewer = (value: unknown): value is ViewerClaims =>
 const credentialedBobbin = (bobbinUrl: string) =>
 	createBobbinClient({ serviceUrl: bobbinUrl, fetch: withCredentials(globalThis.fetch) });
 
+// sign in, switch and sign out wait for these calls, and a host that never answers must not
+// hang them
+const patience = () => AbortSignal.timeout(5_000);
+
 const mint = (agent: OAuthUserAgent, bobbinUrl: string, schema: { nsid: string }) =>
-	mintServiceAuth(agent, { aud: serviceDidForHost(bobbinUrl), lxm: nsidOf(schema.nsid) });
+	mintServiceAuth(agent, {
+		aud: serviceDidForHost(bobbinUrl),
+		lxm: nsidOf(schema.nsid),
+		signal: patience()
+	});
 
 // a cookie names one host. bobbin keeps its own for the browser's calls and the web keeps
 // one for the pages its server renders, and either can be refused without the other
@@ -37,7 +45,8 @@ export const startWebViewer = async (
 	const response = await fetch("/_internal/viewer", {
 		method: "POST",
 		headers: { "content-type": "application/json" },
-		body: JSON.stringify({ token })
+		body: JSON.stringify({ token }),
+		signal: patience()
 	});
 	if (!response.ok) throw await toResponseError(response);
 	return (await response.json()) as ViewerClaims;
@@ -60,7 +69,8 @@ export const startBobbinViewer = async (
 	const token = await mint(agent, bobbinUrl, createSessionSchema);
 	const { expiresAt } = await ok(
 		credentialedBobbin(bobbinUrl).xrpc.call(createSessionSchema, {
-			headers: { authorization: `Bearer ${token}` }
+			headers: { authorization: `Bearer ${token}` },
+			signal: patience()
 		})
 	);
 	const viewer = { did: agent.sub, issuedAt, expiresAt: Date.parse(expiresAt) };
@@ -104,8 +114,9 @@ export const endViewer = async (bobbinUrl: string): Promise<void> => {
 	await Promise.allSettled([
 		fetch("/_internal/viewer", {
 			method: "DELETE",
-			headers: { "content-type": "application/json" }
+			headers: { "content-type": "application/json" },
+			signal: patience()
 		}),
-		ok(credentialedBobbin(bobbinUrl).xrpc.call(deleteSessionSchema, {}))
+		ok(credentialedBobbin(bobbinUrl).xrpc.call(deleteSessionSchema, { signal: patience() }))
 	]);
 };
