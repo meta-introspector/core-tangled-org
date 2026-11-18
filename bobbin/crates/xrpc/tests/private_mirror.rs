@@ -287,6 +287,13 @@ fn state(
         RuntimeHasher::default(),
     )
     .unwrap();
+    let mirror = Arc::new(mirror);
+    let authors = bobbin_knot_proxy::TicketAuthors::new(
+        Some(mirror.clone()),
+        clock.clone(),
+        RuntimeHasher::default(),
+        bobbin_knot_proxy::FillConfig::default(),
+    );
     let (notices, _inbox) = mpsc::channel(1);
     AppState::new(
         Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024))),
@@ -301,7 +308,8 @@ fn state(
     .with_service_did(Did::new_owned(BOBBIN).unwrap())
     .with_private(private.reader())
     .with_signer(Some(Arc::new(signer(BOBBIN, 5, None))))
-    .with_mirror(Some(Arc::new(mirror)))
+    .with_mirror(Some(mirror))
+    .with_ticket_authors(authors)
     .with_mirror_notices(Did::new_owned(MIRROR).unwrap(), notices)
     .with_cors(Cors::Any)
     .with_viewer_origins(ViewerOrigins::parse_env(&format!("{WEB},{DEV}")).unwrap())
@@ -987,6 +995,48 @@ async fn a_member_lists_a_private_repos_tickets_like_a_public_ones() {
         )
         .await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn a_member_lists_tickets_without_asking_the_mirror_who_opened_them() {
+    let w = world().await;
+    let mut edited = common::ticket(false);
+    edited["x-tngl-editor"] = json!(OWNER);
+    put_private(
+        &w.private,
+        PRIVATE,
+        "org.tangled.track.ticket",
+        "i2",
+        edited,
+    );
+    let response = w
+        .get(
+            "org.tangled.repo.listIssues",
+            &format!("subject={PRIVATE}"),
+            Some(&w.owner),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    let i2 = format!("at://{PRIVATE}/org.tangled.track.ticket/i2");
+    let item = body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["uri"] == json!(i2));
+    assert_eq!(
+        item.map(|item| &item["author"]),
+        Some(&json!(OWNER)),
+        "{body}"
+    );
+    let asked = w.km.received_requests().await.unwrap();
+    let origins: Vec<_> = asked
+        .iter()
+        .filter(|request| request.url.path().ends_with("listRecordOrigins"))
+        .map(|request| request.url.to_string())
+        .collect();
+    assert_eq!(origins, Vec::<String>::new());
 }
 
 #[tokio::test]

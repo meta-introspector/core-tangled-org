@@ -23,7 +23,9 @@ pub(crate) async fn ticket_author(
     let Some(editor) = editor else {
         return Some(repo);
     };
-    if authors.kick(&repo) {
+    // knotmirror 404s unsigned requests on private repos. members get `editor`
+    let viewer = state.edges.viewer();
+    if !state.private.permits(&repo, viewer.as_ref()) && authors.kick(&repo) {
         authors.wait(&repo, FILL_WAIT).await;
         if let Some(author) = authors.get(uri) {
             return Some(author);
