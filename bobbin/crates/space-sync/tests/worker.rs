@@ -624,6 +624,36 @@ async fn an_overflowing_space_is_taken_again_once_its_backoff_ends() {
     );
 }
 
+#[tokio::test]
+async fn an_oplog_longer_than_a_sync_is_pulled_on_from_where_it_stopped() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+    let repo = did(REPO);
+
+    ticket(&fixture.server, REV).await;
+    ops_page(
+        &fixture.server,
+        json!({"ops": [op("create", TICKET, REV)], "cursor": REV}),
+        2,
+    )
+    .await;
+    fixture
+        .worker
+        .handle(SpaceNotice::Changed(vec![repo.clone()]))
+        .await;
+    assert_eq!(fixture.index.watermark(&repo).unwrap().as_ref(), REV);
+
+    ops_page(&fixture.server, json!({"ops": []}), 1).await;
+    let pulled = hits(&fixture.server, LIST_OPS).await;
+    fixture.worker.tick().await;
+    assert_eq!(
+        hits(&fixture.server, LIST_OPS).await,
+        pulled + 1,
+        "the rest of the oplog is still owed"
+    );
+}
+
 fn audience(request: &wiremock::Request) -> String {
     use base64::Engine as _;
     let token = request.headers["authorization"]

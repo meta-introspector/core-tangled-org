@@ -811,29 +811,29 @@ impl SyncWorker {
                 break;
             }
         }
+        if let Some(rev) = last_rev {
+            self.index.set_watermark(repo, rev);
+        }
         match failure {
-            None if cursor.is_some() => warn!(
-                repo = %repo,
-                "oplog borked, resuming from new watermark"
-            ),
-            None => {}
+            None if cursor.is_some() => {
+                warn!(repo = %repo, "oplog didn't end in one sync, pulling the rest next time");
+                Err(SyncError::Truncated(PAGE_LIMIT))
+            }
+            None => Ok(()),
             Some(error) => match error.error_name() {
                 Some("SpaceNotFound") => {
                     debug!(repo = %repo, "the knot doesn't list this space anymore, thus dropping it");
                     self.retire(repo);
+                    Ok(())
                 }
                 Some("SinceTooOld") => {
                     warn!(repo = %repo, "oplog further ahead than the knot's window, re-bootstrapping");
                     self.index.reset_space(repo);
-                    self.bootstrap_space(knot, repo).await?;
+                    self.bootstrap_space(knot, repo).await
                 }
-                _ => return Err(error),
+                _ => Err(error),
             },
         }
-        if let Some(rev) = last_rev {
-            self.index.set_watermark(repo, rev);
-        }
-        Ok(())
     }
 
     async fn apply_op(
