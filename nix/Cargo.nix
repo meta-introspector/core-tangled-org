@@ -3115,6 +3115,14 @@ rec {
           }
         ];
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../bobbin/crates/bobbin; };
+        authors = [
+          "Lewis <lewis@tangled.org>"
+          "Seongmin Lee <git@boltless.me>"
+          "oppiliappan <me@oppi.li>"
+          "Anirudh Oppiliappan <anirudh@tangled.org>"
+          "eti <eti@eti.tf>"
+          "dawn <dawn@tangled.org>"
+        ];
         dependencies = [
           {
             name = "anyhow";
@@ -4151,10 +4159,6 @@ rec {
           {
             name = "bobbin-runtime";
             packageId = "bobbin-runtime";
-          }
-          {
-            name = "bobbin-search";
-            packageId = "bobbin-search";
           }
           {
             name = "bobbin-slingshot-client";
@@ -12083,7 +12087,7 @@ rec {
           }
           {
             name = "hashbrown";
-            packageId = "hashbrown 0.17.1";
+            packageId = "hashbrown 0.16.1";
             usesDefaultFeatures = false;
             features = [ "default-hasher" "inline-more" ];
           }
@@ -16582,8 +16586,8 @@ rec {
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
-          url = "https://tangled.org/oppi.li/jacquard";
-          rev = "bb32de36f1cc2727954fba6377e0433c391d34f3";
+          url = "https://tangled.org/boltless.me/jacquard";
+          rev = "e9727173926bf4e78aa5863aaec65e61b78b9111";
           sha256 = "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj";
         };
         authors = [
@@ -16761,8 +16765,8 @@ rec {
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
-          url = "https://tangled.org/oppi.li/jacquard";
-          rev = "bb32de36f1cc2727954fba6377e0433c391d34f3";
+          url = "https://tangled.org/boltless.me/jacquard";
+          rev = "e9727173926bf4e78aa5863aaec65e61b78b9111";
           sha256 = "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj";
         };
         libName = "jacquard_api";
@@ -16877,8 +16881,8 @@ rec {
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
-          url = "https://tangled.org/oppi.li/jacquard";
-          rev = "bb32de36f1cc2727954fba6377e0433c391d34f3";
+          url = "https://tangled.org/boltless.me/jacquard";
+          rev = "e9727173926bf4e78aa5863aaec65e61b78b9111";
           sha256 = "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj";
         };
         libName = "jacquard_axum";
@@ -17022,8 +17026,8 @@ rec {
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
-          url = "https://tangled.org/oppi.li/jacquard";
-          rev = "bb32de36f1cc2727954fba6377e0433c391d34f3";
+          url = "https://tangled.org/boltless.me/jacquard";
+          rev = "e9727173926bf4e78aa5863aaec65e61b78b9111";
           sha256 = "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj";
         };
         libName = "jacquard_common";
@@ -17355,8 +17359,8 @@ rec {
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
-          url = "https://tangled.org/oppi.li/jacquard";
-          rev = "bb32de36f1cc2727954fba6377e0433c391d34f3";
+          url = "https://tangled.org/boltless.me/jacquard";
+          rev = "e9727173926bf4e78aa5863aaec65e61b78b9111";
           sha256 = "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj";
         };
         procMacro = true;
@@ -17401,8 +17405,8 @@ rec {
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
-          url = "https://tangled.org/oppi.li/jacquard";
-          rev = "bb32de36f1cc2727954fba6377e0433c391d34f3";
+          url = "https://tangled.org/boltless.me/jacquard";
+          rev = "e9727173926bf4e78aa5863aaec65e61b78b9111";
           sha256 = "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj";
         };
         libName = "jacquard_identity";
@@ -17501,8 +17505,8 @@ rec {
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
-          url = "https://tangled.org/oppi.li/jacquard";
-          rev = "bb32de36f1cc2727954fba6377e0433c391d34f3";
+          url = "https://tangled.org/boltless.me/jacquard";
+          rev = "e9727173926bf4e78aa5863aaec65e61b78b9111";
           sha256 = "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj";
         };
         libName = "jacquard_lexicon";
@@ -17620,8 +17624,8 @@ rec {
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
-          url = "https://tangled.org/oppi.li/jacquard";
-          rev = "bb32de36f1cc2727954fba6377e0433c391d34f3";
+          url = "https://tangled.org/boltless.me/jacquard";
+          rev = "e9727173926bf4e78aa5863aaec65e61b78b9111";
           sha256 = "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj";
         };
         libName = "jacquard_oauth";
@@ -19642,82 +19646,100 @@ rec {
           {
             name = "base64";
             packageId = "base64 0.22.1";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "chrono";
             packageId = "chrono";
+            target = { target, features }: ("linux" == target."os" or null);
             features = [ "serde" ];
           }
           {
             name = "knot-cob";
             packageId = "knot-cob";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "knot-cobs";
             packageId = "knot-cobs";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "knot-config";
             packageId = "knot-config";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "knot-git";
             packageId = "knot-git";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "knot-runtime";
             packageId = "knot-runtime";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "knot-secrets";
             packageId = "knot-secrets";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "knot-types";
             packageId = "knot-types";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "rusqlite";
             packageId = "rusqlite";
+            target = { target, features }: ("linux" == target."os" or null);
             features = [ "bundled" ];
           }
           {
             name = "rustix";
             packageId = "rustix";
+            target = { target, features }: ("linux" == target."os" or null);
             features = [ "process" "fs" ];
           }
           {
             name = "serde";
             packageId = "serde";
+            target = { target, features }: ("linux" == target."os" or null);
             features = [ "derive" ];
           }
           {
             name = "serde_json";
             packageId = "serde_json";
+            target = { target, features }: ("linux" == target."os" or null);
             features = [ "raw_value" ];
           }
           {
             name = "ssh-key";
             packageId = "ssh-key";
             usesDefaultFeatures = false;
+            target = { target, features }: ("linux" == target."os" or null);
             features = [ "std" "ed25519" "ecdsa" ];
           }
           {
             name = "thiserror";
             packageId = "thiserror 2.0.18";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "url";
             packageId = "url";
+            target = { target, features }: ("linux" == target."os" or null);
             features = [ "serde" ];
           }
           {
             name = "walkdir";
             packageId = "walkdir";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "zeroize";
             packageId = "zeroize";
+            target = { target, features }: ("linux" == target."os" or null);
             features = [ "derive" ];
           }
         ];
@@ -19725,10 +19747,12 @@ rec {
           {
             name = "knot-index";
             packageId = "knot-index";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "tempfile";
             packageId = "tempfile";
+            target = { target, features }: ("linux" == target."os" or null);
           }
         ];
 
@@ -21035,10 +21059,6 @@ rec {
             features = [ "serde" ];
           }
           {
-            name = "jacquard-axum";
-            packageId = "jacquard-axum";
-          }
-          {
             name = "jacquard-common";
             packageId = "jacquard-common";
           }
@@ -21129,10 +21149,6 @@ rec {
           {
             name = "knot-types";
             packageId = "knot-types";
-          }
-          {
-            name = "lexicons";
-            packageId = "lexicons";
           }
           {
             name = "serde";
@@ -23230,8 +23246,8 @@ rec {
         edition = "2018";
         workspace_member = null;
         src = pkgs.fetchgit {
-          url = "https://tangled.org/oppi.li/jacquard";
-          rev = "bb32de36f1cc2727954fba6377e0433c391d34f3";
+          url = "https://tangled.org/boltless.me/jacquard";
+          rev = "e9727173926bf4e78aa5863aaec65e61b78b9111";
           sha256 = "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj";
         };
         libName = "mini_moka_wasm";
@@ -31665,70 +31681,86 @@ rec {
           {
             name = "anyhow";
             packageId = "anyhow";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "base64";
             packageId = "base64 0.22.1";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "libc";
             packageId = "libc";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "nix";
             packageId = "nix";
+            target = { target, features }: ("linux" == target."os" or null);
             features = [ "fs" "process" "reboot" "signal" "term" "user" ];
           }
           {
             name = "once_cell";
             packageId = "once_cell";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "prost";
             packageId = "prost";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "prost-protovalidate";
             packageId = "prost-protovalidate";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "prost-reflect";
             packageId = "prost-reflect";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "pty-process";
             packageId = "pty-process";
+            target = { target, features }: ("linux" == target."os" or null);
             features = [ "async" ];
           }
           {
             name = "serde";
             packageId = "serde";
+            target = { target, features }: ("linux" == target."os" or null);
             features = [ "derive" ];
           }
           {
             name = "serde_json";
             packageId = "serde_json";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "tempfile";
             packageId = "tempfile";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "tokio";
             packageId = "tokio";
+            target = { target, features }: ("linux" == target."os" or null);
             features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "fs" "net" "process" ];
           }
           {
             name = "tokio-vsock";
             packageId = "tokio-vsock";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "tracing";
             packageId = "tracing";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "tracing-subscriber";
             packageId = "tracing-subscriber";
+            target = { target, features }: ("linux" == target."os" or null);
             features = [ "env-filter" ];
           }
         ];
