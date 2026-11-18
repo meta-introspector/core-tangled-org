@@ -7,6 +7,7 @@ import {
 	resolveRepoByName,
 	resolveRepoByRepoDid,
 	resolveRepoKnot,
+	repoSyncing,
 	sortTreeEntries,
 	toBranchSummary,
 	toTagSummary,
@@ -406,5 +407,39 @@ describe("resolveRepoKnot", () => {
 		await expect(
 			resolveRepoKnot(makeCtx(fetchMock), didOf("did:plc:urchin"))
 		).resolves.toBeUndefined();
+	});
+});
+
+describe("repoSyncing", () => {
+	const secret = { repoDid: "did:plc:secret", private: true };
+	const answer = (view: Record<string, unknown>) =>
+		vi.fn<Fetch>(async () =>
+			jsonResponse({
+				output: { items: [{ uri: "at://did:plc:secret/org.tangled.repo.manifest/self" }] },
+				data: {
+					"at://did:plc:secret/org.tangled.repo.manifest/self": {
+						"org.tangled.repo.manifest:.": {
+							"org.tangled.repo.defs#repoViewBasic": view
+						}
+					}
+				}
+			})
+		);
+
+	it("says so while bobbin is still syncing the member's private copy", async () => {
+		const fetchMock = answer({ private: true, syncing: true });
+		await expect(repoSyncing(makeCtx(fetchMock), secret, "did:plc:alice")).resolves.toBe(true);
+		const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+		expect(body).toMatchObject({
+			xrpc: "org.tangled.repo.getReposByRepoDids",
+			params: { dids: ["did:plc:secret"] },
+			viewer: "did:plc:alice"
+		});
+	});
+
+	it("doesn't once the view leaves it out", async () => {
+		await expect(
+			repoSyncing(makeCtx(answer({ private: true })), secret, "did:plc:alice")
+		).resolves.toBe(false);
 	});
 });

@@ -25,6 +25,7 @@
 		topics: ["atproto", "git", "svelte"]
 	};
 	const counts: RepoCounts = { stars: 128, issues: 7, pulls: 17, forks: 12 };
+	const secret: RepoInfo = { ...repo, private: true };
 	const source: RepoSource = { ownerHandle: "upstream", name: "tangled" };
 
 	const { Story } = defineMeta({
@@ -71,5 +72,23 @@
 		await expect(canvasElement.getBoundingClientRect().height - topicRow).toBe(
 			repoRepochromeSkeletonFixture.breakpoints["1024"].height
 		);
+	}}
+/>
+
+<Story
+	name="Private, still syncing"
+	args={{ repo: secret, syncing: Promise.resolve(true) }}
+	play={async ({ canvas }) => {
+		await expect(await canvas.findByRole("status")).toHaveTextContent(/still syncing/i);
+		await expect(canvas.getByRole("link", { name: /^Issues/ })).toBeVisible();
+	}}
+/>
+
+<Story
+	name="Private, synced"
+	args={{ repo: secret, syncing: false }}
+	play={async ({ canvas }) => {
+		await canvas.findByRole("link", { name: /^Issues/ });
+		await expect(canvas.queryByRole("status")).toBeNull();
 	}}
 />

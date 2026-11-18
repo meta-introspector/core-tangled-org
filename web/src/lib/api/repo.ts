@@ -1,8 +1,8 @@
 import { isDid, type Handle } from "@atcute/lexicons/syntax";
 import { ClientResponseError, type BobbinContext, type XrpcRequestInit } from "#lib/api/client.ts";
 import type { LineStat } from "#lib/api/diff.ts";
-import { REPO_OWNER_DOCS } from "#lib/api/descriptors.ts";
-import { enrich, handleOf, target, type Sidecar } from "#lib/api/enrich.ts";
+import { REPO_OWNER_DOCS, REPO_VIEW } from "#lib/api/descriptors.ts";
+import { enrich, handleOf, repoViewOf, target, type Sidecar } from "#lib/api/enrich.ts";
 import { buildUrl, hostForKnot, toResponseError } from "#lib/api/_request.ts";
 import type { CobTarget } from "#lib/api/cob.ts";
 import { didOf, knotOf, nsidOf, type Did, type KnotOrigin } from "#lib/api/syntax.ts";
@@ -88,6 +88,27 @@ export const resolveRepoByName = (
 		() => fetchRepoByName(ctx, ownerDid, name, init),
 		(view) => (view ? [didTag(didFromUri(view.uri))] : undefined)
 	);
+
+export const repoSyncing = async (
+	ctx: BobbinContext,
+	repo: { repoDid?: string; private: boolean },
+	viewerDid: string | undefined,
+	init?: XrpcRequestInit
+): Promise<boolean> => {
+	if (!repo.private || !repo.repoDid || !viewerDid) return false;
+	const page = await enrich<RecordList<RepoRecord>>(
+		ctx,
+		{
+			xrpc: "org.tangled.repo.getReposByRepoDids",
+			params: { dids: [repo.repoDid] },
+			enrich: [target(REPO_VIEW, ["items[].uri"])],
+			viewer: viewerDid
+		},
+		init
+	).catch(() => null);
+	const uri = page?.output.items?.[0]?.uri;
+	return page ? repoViewOf(page.data, uri, REPO_VIEW)?.syncing === true : false;
+};
 
 // bulk did -> `owner/name` for pipeline runs that came from a fork. repos that
 // resolve to nothing are left out, the card falls back to the bare branch

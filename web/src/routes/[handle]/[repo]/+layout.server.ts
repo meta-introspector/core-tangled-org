@@ -7,7 +7,7 @@ import { getStarRkey, getSubscriptionRkey } from "#lib/api/graph.ts";
 import { canonicalHandle, profileIdentifier, resolveMiniDoc } from "#lib/api/identity.ts";
 import { early, hold, orNull, settle, stream, toHttpError } from "#lib/api/load.ts";
 import type { RepoRecord } from "#lib/api/records.ts";
-import { resolveRepoByName, resolveRepoByRepoDid } from "#lib/api/repo.ts";
+import { repoSyncing, resolveRepoByName, resolveRepoByRepoDid } from "#lib/api/repo.ts";
 import { loadRepoCounts } from "#lib/api/repoCounts.ts";
 import { didFromUri } from "#lib/api/uri.ts";
 import type { BobbinContext } from "#lib/api/client.ts";
@@ -120,6 +120,8 @@ export const load: LayoutServerLoad = async (event) => {
 
 	const sourcePromise = stream(resolved.then(({ record }) => resolveSource(ctx, record.source)));
 
+	const syncingPromise = stream(resolved.then(({ repo }) => repoSyncing(ctx, repo, viewerDid)));
+
 	const viewerAccessPromise = stream(
 		resolved.then(({ repo }) => resolveRepoAccess(ctx, repo, viewerDid).catch(() => NO_ACCESS))
 	);
@@ -152,7 +154,8 @@ export const load: LayoutServerLoad = async (event) => {
 				counts: counts ?? countsPromise,
 				...viewer,
 				viewerAccess: viewerAccessPromise,
-				source: sourcePromise
+				source: sourcePromise,
+				syncing: syncingPromise
 			},
 			event
 		);
@@ -168,7 +171,8 @@ export const load: LayoutServerLoad = async (event) => {
 			viewerStarRkey: viewerStarPromise,
 			viewerSubscriptionRkey: viewerSubscriptionPromise,
 			viewerAccess: viewerAccessPromise,
-			source: sourcePromise
+			source: sourcePromise,
+			syncing: syncingPromise
 		},
 		event
 	);

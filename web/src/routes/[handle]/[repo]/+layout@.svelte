@@ -317,6 +317,7 @@
 					{access}
 					{activeTab}
 					showTabs={!bare}
+					syncing={data.syncing}
 				/>
 			</Pending>
 		{/if}

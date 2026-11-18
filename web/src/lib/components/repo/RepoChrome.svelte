@@ -15,6 +15,7 @@
 		access: RepoAccess | Promise<RepoAccess>;
 		activeTab: string;
 		showTabs?: boolean;
+		syncing?: Promise<boolean> | boolean;
 	}
 
 	let {
@@ -26,13 +27,25 @@
 		knotInfo,
 		access,
 		activeTab,
-		showTabs = true
+		showTabs = true,
+		syncing = false
 	}: Props = $props();
 
 	const repo = $derived(await repoField);
 </script>
 
 <RepoHeader {repo} {counts} {viewerStarRkey} {viewerSubscriptionRkey} {source} {knotInfo} />
+{#await syncing then still}
+	{#if still}
+		<p
+			class="border-b border-border-warning bg-background-subtle px-md py-2xs text-center typography-paragraph-small text-foreground-default"
+			role="status"
+		>
+			This private repository is still syncing, so what's shown here is only part of it so
+			far.
+		</p>
+	{/if}
+{/await}
 {#if showTabs}
 	<RepoTabs {repo} {counts} {access} active={activeTab} />
 {/if}
