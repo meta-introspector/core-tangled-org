@@ -252,6 +252,7 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
         ("com.atproto.repo.getRecord", "repo"),
         ("com.atproto.repo.listRecords", "repo"),
         ("com.atproto.sync.getBlocks", "did"),
+        ("com.atproto.sync.getLatestCommit", "did"),
         ("com.atproto.sync.getRecord", "did"),
         ("com.atproto.sync.getRepo", "did"),
     ] {

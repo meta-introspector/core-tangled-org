@@ -31,6 +31,7 @@ const READS: &[&str] = &[
     "com.atproto.repo.getRecord",
     "com.atproto.repo.listRecords",
     "com.atproto.sync.getBlocks",
+    "com.atproto.sync.getLatestCommit",
     "com.atproto.sync.getRecord",
     "com.atproto.sync.getRepo",
     "org.tangled.space.listRepoOps",
@@ -819,6 +820,48 @@ mod tests {
                 world.knot.did.clone(),
                 GET_RECORD.to_owned()
             )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_listed_service_reads_a_private_spaces_latest_commit_from_the_knot() {
+        const LATEST: &str = "com.atproto.sync.getLatestCommit";
+        let world = world(false).await;
+        let stranger = Actor::new("stranger", 4);
+        let latest = async |token: String, repo: &str| {
+            let response = reqwest::Client::new()
+                .get(format!("{}/xrpc/{LATEST}?did={repo}", world.url))
+                .bearer_auth(token)
+                .header("atproto-proxy", world.proxy_to_knot())
+                .send()
+                .await
+                .unwrap();
+            let status = response.status();
+            (status, response.text().await.unwrap())
+        };
+
+        let (status, body) =
+            latest(world.bobbin.token(&world.mirror.did, LATEST), &world.hosted).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(body.contains("from the knot"), "{body}");
+        let heard = world.knot_heard.take();
+        assert_eq!(heard.len(), 1);
+        assert_eq!(heard[0].0, format!("/xrpc/{LATEST}?did={}", world.hosted));
+        assert_eq!(
+            world.mirror.signed(&heard[0].1),
+            (
+                world.mirror.did.clone(),
+                world.knot.did.clone(),
+                LATEST.to_owned()
+            )
+        );
+
+        let missing = latest(stranger.token(&world.mirror.did, LATEST), &plc("missing")).await;
+        let private = latest(stranger.token(&world.mirror.did, LATEST), &world.hosted).await;
+        assert_eq!(private, missing);
+        assert!(
+            world.knot_heard.take().is_empty(),
+            "a stranger's read reached the knot"
         );
     }
 
