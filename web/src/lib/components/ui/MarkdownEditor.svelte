@@ -71,18 +71,17 @@
 		KeyboardEventHandler
 	} from "svelte/elements";
 	import ChevronDown from "$icon/chevron-down";
-	import Eye from "$icon/eye";
 	import List from "$icon/list";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Dropdown from "#lib/components/ui/Dropdown.svelte";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
 	import Kbd from "#lib/components/ui/Kbd.svelte";
+	import MarkdownPreviewToggle from "#lib/components/ui/MarkdownPreviewToggle.svelte";
 	import MarkdownSelectionToolbar from "#lib/components/ui/MarkdownSelectionToolbar.svelte";
 	import MarkdownTypeahead from "#lib/components/ui/MarkdownTypeahead.svelte";
 	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Textarea from "#lib/components/ui/Textarea.svelte";
-	import Toggle from "#lib/components/ui/Toggle.svelte";
 	import Tooltip from "#lib/components/ui/Tooltip.svelte";
 	import {
 		applyEdit,
@@ -181,7 +180,6 @@
 
 	const uid = $props.id();
 	const textareaId = $derived(id ?? `${uid}-textarea`);
-	const previewId = `${uid}-preview`;
 	const listId = `${uid}-suggestions`;
 	const classes = $derived(markdownEditor({ transparent, compact, layered, disabled }));
 
@@ -570,16 +568,8 @@
 					</div>
 				{/if}
 			</div>
-			<div class="flex shrink-0 items-center gap-xs px-xs">
-				<label
-					for={previewId}
-					class="flex items-center gap-1.5 typography-paragraph-regular"
-				>
-					<Eye class="size-3.5 shrink-0" aria-hidden="true" />
-					<span class="max-sm:sr-only">Preview</span>
-				</label>
-				<Toggle
-					id={previewId}
+			<div class="px-xs">
+				<MarkdownPreviewToggle
 					bind:checked={preview}
 					disabled={disabled || (!preview && !hasContent)}
 				/>
