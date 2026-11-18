@@ -21,8 +21,6 @@ use crate::{AppState, viewer};
 
 const PUSH_LXM: &str = "org.tangled.git.receivePack";
 
-/// a viewer a signature vouched for. only this module makes one, so a did someone merely
-/// claims, like enrich's body `viewer`, can't reach a private check
 #[derive(Clone, Debug)]
 pub(crate) struct Verified(Did<DefaultStr>);
 
@@ -32,14 +30,16 @@ impl Verified {
     }
 }
 
-/// bobbin's own viewer token, checked with its service key
 pub(crate) fn signed_viewer(state: &AppState, token: &str) -> Option<Verified> {
     let now = state.clock.now_unix_micros().raw() / 1_000_000;
     state.signer.as_deref()?.viewer(token, now).map(Verified)
 }
 
-// cheap checks first, a stranger's token shouldn't make us resolve a did
-pub(crate) async fn pusher(state: &AppState, push: &HeaderValue) -> Option<Verified> {
+pub(crate) async fn pusher(
+    state: &AppState,
+    push: &HeaderValue,
+    repos: &[Did<DefaultStr>],
+) -> Option<Verified> {
     let token = push.to_str().ok()?.strip_prefix("Bearer ")?;
     let parsed = parse_jwt(token).ok()?;
     let claims = parsed.claims();
@@ -53,10 +53,21 @@ pub(crate) async fn pusher(state: &AppState, push: &HeaderValue) -> Option<Verif
         .await
         .ok()?;
     verify_signature(&parsed, &key).ok()?;
+    // check audience after `verify_signature` or `state.private.knot` timing leaks private repos
+    let audience = claims.aud.audience();
+    let aimed = |repo: &Did<DefaultStr>| {
+        audience.as_str() == repo.as_str()
+            || state
+                .private
+                .knot(repo)
+                .is_none_or(|knot| audience.as_str().eq_ignore_ascii_case(&knot))
+    };
+    if !repos.iter().all(aimed) {
+        return None;
+    }
     Did::new_owned(claims.iss.as_str()).ok().map(Verified)
 }
 
-/// the private index, asked only on behalf of a verified viewer
 #[derive(Clone, Default)]
 pub(crate) struct Private(PrivateReader);
 
@@ -82,6 +93,15 @@ impl Private {
     ) -> Option<PrivateHit> {
         self.0
             .resolve(repo, viewer.map(Verified::did), collection, rkey)
+    }
+
+    pub(crate) fn knot(&self, repo: &Did<DefaultStr>) -> Option<String> {
+        let origin = self.0.origin(repo)?;
+        let host = origin.host_str()?;
+        Some(match origin.port() {
+            Some(port) => format!("did:web:{host}%3A{port}"),
+            None => format!("did:web:{host}"),
+        })
     }
 
     pub(crate) fn repo_by_name(

@@ -4461,9 +4461,9 @@ async fn vouch_for_write(
     if !PRIVATE_WRITE_NSIDS.contains(&nsid.as_str()) {
         return Ok(None);
     }
-    // checked for an unknown repo too, otherwise the time it takes gives a private repo away
-    let pusher = auth::pusher(state, push).await;
     let repos = written_repos(body);
+    // checked for an unknown repo too, otherwise the time it takes gives a private repo away
+    let pusher = auth::pusher(state, push, &repos).await;
     if refuses_any_repo(state, repos.clone(), pusher.as_ref())
         || !admits_any_repo(state, repos.clone(), pusher.as_ref())
     {

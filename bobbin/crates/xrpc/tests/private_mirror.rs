@@ -91,7 +91,7 @@ const COMMIT: &str = "6f1d3a2b4c5d6e7f8091a2b3c4d5e6f708192a3b";
 const MERGE: &str = "sh.tangled.git.mergeCommit";
 const DELETE: &str = "org.tangled.temp.git.deleteBranch";
 const PUSH: &str = "org.tangled.git.receivePack";
-const KNOT: &str = "did:web:knot.example";
+const KNOT: &str = "did:web:knot.oyster.cafe";
 const CREATE_VIEWER_TOKEN: &str = "org.tangled.temp.viewer.createToken";
 const WEEK: u64 = 7 * 24 * 60 * 60;
 const VIEWER_HEADER: &str = "x-tangled-viewer";
@@ -1477,6 +1477,14 @@ fn push(who: &ServiceSigner, lxm: &str, at: u64) -> String {
     )
 }
 
+fn aimed(who: &ServiceSigner, audience: &str) -> String {
+    who.token(
+        &Did::new_owned(audience).unwrap(),
+        &Nsid::new_owned(PUSH).unwrap(),
+        now(),
+    )
+}
+
 fn merge_of(target: &str, source: &str) -> String {
     serde_json::json!({
         "target": {"repo": target, "branch": "main", "commit": "a"},
@@ -1539,6 +1547,7 @@ async fn a_refused_private_write_is_answered_as_one_to_an_unknown_repo() {
         Some(forged),
         Some(push(&w.owner, PUSH, now() - 3600)),
         Some(push(&w.owner, "org.tangled.git.uploadPack", now())),
+        Some(aimed(&w.owner, "did:web:knot.example")),
         Some("not a jwt".to_owned()),
         None,
     ];
@@ -1564,6 +1573,17 @@ async fn a_refused_private_write_is_answered_as_one_to_an_unknown_repo() {
     let asked = w.asked().await;
     assert!(!asked.is_empty());
     assert!(asked.iter().all(|request| vouched(request).is_empty()));
+}
+
+#[tokio::test]
+async fn a_push_aimed_at_the_repo_itself_is_vouched_for_like_one_at_its_knot() {
+    let w = world().await;
+    for audience in [KNOT, "did:web:KNOT.oyster.cafe", PRIVATE] {
+        let token = aimed(&w.owner, audience);
+        w.post(DELETE, "", &delete_of(PRIVATE), Some(&token)).await;
+        let asked = w.asked().await;
+        assert_eq!(vouched(asked.last().unwrap()).len(), 1, "{audience}");
+    }
 }
 
 #[tokio::test]

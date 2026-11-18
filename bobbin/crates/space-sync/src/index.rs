@@ -464,6 +464,10 @@ impl PrivateReader {
     ) -> Option<Watch> {
         self.0.watch(repo, viewer, uri, cid)
     }
+
+    pub fn origin(&self, repo: &Did<DefaultStr>) -> Option<Url> {
+        self.0.origin(repo)
+    }
 }
 
 #[cfg(test)]
