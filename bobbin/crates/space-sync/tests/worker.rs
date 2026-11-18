@@ -596,6 +596,34 @@ async fn tarpit_listing_should_disconn_and_back_off() {
     );
 }
 
+#[tokio::test]
+async fn an_overflowing_space_is_taken_again_once_its_backoff_ends() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    listing(
+        &fixture.server,
+        MANIFEST,
+        json!({"records": [], "cursor": "always-more"}),
+        2,
+    )
+    .await;
+    let repo = did(REPO);
+    fixture
+        .worker
+        .handle(SpaceNotice::Changed(vec![repo.clone()]))
+        .await;
+    fixture.worker.tick().await;
+    assert!(!fixture.index.contains(&repo));
+
+    listing(&fixture.server, MANIFEST, json!({"records": []}), 1).await;
+    fixture.clock.advance(Duration::from_secs(3_601));
+    fixture.worker.tick().await;
+    assert!(
+        fixture.index.contains(&repo),
+        "a space past its backoff is still owed a sync"
+    );
+}
+
 fn audience(request: &wiremock::Request) -> String {
     use base64::Engine as _;
     let token = request.headers["authorization"]

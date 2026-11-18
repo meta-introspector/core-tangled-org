@@ -423,6 +423,9 @@ impl SyncWorker {
         let dirty: Vec<_> = self.dirty.lock().iter().cloned().collect();
         let unknown: Vec<_> = futures::stream::iter(dirty)
             .map(|repo| async move {
+                if self.backing_off(&repo) {
+                    return None;
+                }
                 let Some(origin) = self.index.origin(&repo) else {
                     return Some(repo);
                 };
@@ -438,8 +441,7 @@ impl SyncWorker {
 
     async fn resync(&self, origin: &Url, repo: &Did<DefaultStr>) {
         let synced = match self.knot_at(origin).await {
-            Ok(knot) if !self.backing_off(repo) => self.fill(&knot, repo).await,
-            Ok(_) => Ok(()),
+            Ok(knot) => self.fill(&knot, repo).await,
             Err(error) => Err(error),
         };
         match synced {
