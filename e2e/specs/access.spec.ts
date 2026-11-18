@@ -31,35 +31,33 @@ import {
 	refusal,
 	refusedTicketId,
 	subscriptionId,
-	target,
 	testid,
 	text,
 	through,
 	ticketId,
-	where,
 	within
 } from "../harness/flow";
 import { lsRemote, push } from "../harness/git";
 import { partsOf, selfUri, until, xrpc } from "../harness/net";
 import {
+	access,
+	addCollaboratorForm,
+	addsCollaborator,
 	base,
 	branches,
+	collaboratorHandle,
 	merges,
 	onBranches,
 	recall,
 	remember,
+	removeCollaborator,
+	removesCollaborator,
 	targetTookTheFeature
 } from "../harness/shared";
 
 const COLLABORATOR = collaboratorId.nsid;
 const ADD = "com.atproto.repo.createRecord";
 const REMOVE = "com.atproto.repo.deleteRecord";
-
-const access = where("the access settings", (ctx) => `${ctx.repo.path}/settings/access`);
-const addCollaboratorForm = where(
-	"the add collaborator form",
-	(ctx) => `${ctx.repo.path}/settings/access/new`
-);
 
 const collaboration = (nsid: string, subject: (ctx: Ctx) => string) => (ctx: Ctx) =>
 	knotReply(ctx.actor, ctx.repo.did, nsid, {
@@ -117,12 +115,7 @@ const knotListing = (label: string, wanted: boolean) =>
 const bobbinListing = (label: string, wanted: boolean) =>
 	listing("bobbin", bobbinSubjects, label, wanted);
 
-const helperHandle = target("the helper's handle", (page, ctx) =>
-	testid("collaboratorHandle", { handle: recall(ctx, "helper").handle }).locate(page, ctx)
-);
-const suggestion = target("the helper in the suggestions", (page, ctx) =>
-	testid("selectActor", { handle: recall(ctx, "helper").handle }).locate(page, ctx)
-);
+const helperHandle = collaboratorHandle("helper");
 
 // only the knot's own refusals count, and it words them two ways depending on whether it knows whose key it is
 const pushRefused = (label: string, branch: string) => async (ctx: Ctx) => {
@@ -147,48 +140,24 @@ flow("the owner adds a collaborator from the access page")
 	.actor("helper")
 	.step("remember the helper", remember("helper"))
 	.actor("owner")
-
-	.open(access)
-	.click(testid("addCollaborator"))
-	.at(addCollaboratorForm)
-	.fill(testid("collaborator"), (ctx) => recall(ctx, "helper").handle)
-	.click(suggestion)
-	.click(testid("invite"))
-	.sends(
-		collaboratorId,
-		knot,
-		(ctx) => ({ repo: ctx.repo.did, rkey: recall(ctx, "helper").did }),
-		"create"
-	)
-	.accepted(collaboratorId)
-	.at(access)
+	.use(addsCollaborator("helper"))
 	.step(...knotListing("helper", true))
 	.step(...bobbinListing("helper", true))
 	.reload()
 	.sees(helperHandle)
-	.sees(testid("remove", { standing: "collaborator" }));
+	.sees(removeCollaborator);
 
 flow("the owner removes a collaborator from the access page")
 	.actor("owner")
 	.repo()
 	.use(withHelper)
 	.step(...knotListing("helper", true))
-
-	.open(access)
-	.sees(helperHandle)
-	.click(testid("remove", { standing: "collaborator" }))
-	.sends(
-		collaboratorId,
-		knot,
-		(ctx) => ({ repo: ctx.repo.did, rkey: recall(ctx, "helper").did }),
-		"delete"
-	)
-	.accepted(collaboratorId)
+	.use(removesCollaborator("helper"))
 	.step(...knotListing("helper", false))
 	.step(...bobbinListing("helper", false))
 	.reload()
 	.sees(not(helperHandle))
-	.sees(not(testid("remove", { standing: "collaborator" })));
+	.sees(not(removeCollaborator));
 
 flow("a collaborator pushes a branch to the owner's repo")
 	.actor("owner")

@@ -17,7 +17,11 @@ const attestationBy = ({ name }: Account) => {
 	return slot;
 };
 
-export const isAttested = (held: Held) => held.host === knot.host && held.method !== "delete";
+const unattested = new Set<string>();
+export const attestsNothingFor = (repoDid: string) => void unattested.add(repoDid);
+
+export const isAttested = (held: Held) =>
+	held.host === knot.host && held.method !== "delete" && !unattested.has(held.body?.repo);
 
 // the page attests every knot write by itself, so tracing one has to claim that put too
 export const claimAttestation = async (run: Run, written: Written) => {

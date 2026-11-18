@@ -82,6 +82,10 @@ const send = (
 
 const orgSessionOnly = "account:*?action=manage";
 
+const accountCookie = (name: string) =>
+	new URL(config.webUrl).protocol === "https:" ? `__Host-${name}` : name;
+export const currentDidCookie = accountCookie("tangled.currentDid");
+
 const clientMetadata = once(async () => {
 	const client = ok(
 		"the web's client metadata",
@@ -354,8 +358,8 @@ export const mintSession = async (account: Account): Promise<StorageState> => {
 	return {
 		cookies: [
 			...cookies,
-			webCookie("tangled.currentDid", encodeURIComponent(account.did)),
-			webCookie("tangled.currentHandle", account.handle)
+			webCookie(currentDidCookie, encodeURIComponent(account.did)),
+			webCookie(accountCookie("tangled.currentHandle"), account.handle)
 		],
 		origins: [
 			{

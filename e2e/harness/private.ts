@@ -1,0 +1,187 @@
+import { knotReply, pulls, repos, spindlePost, tickets, tokenFor } from "./api";
+import { attestsNothingFor } from "./attestations";
+import { config, type Account } from "./config";
+import { push, pushAnnotatedTag } from "./git";
+import { ok, request, stamp, until, xrpc } from "./net";
+import type { ReadToken } from "./services";
+import { patchId, pullId, ticketId, type Ctx } from "./vocabulary";
+
+const CREATE_TOKEN = "org.tangled.temp.viewer.createToken";
+const bobbinDid = `did:web:${new URL(config.bobbinUrl).host}`;
+
+const viewerToken = async (who: Account) => {
+	const minted = await request(xrpc(config.bobbinUrl, CREATE_TOKEN), {
+		method: "POST",
+		token: await tokenFor(who, bobbinDid, CREATE_TOKEN)
+	});
+	return ok("bobbin createToken", minted).token as string;
+};
+
+const shows = (
+	token: string,
+	what: string,
+	nsid: string,
+	params: Record<string, string>,
+	done: (body: any) => boolean = () => true
+) =>
+	until(`bobbin should show the owner ${what}`, 60_000, async () => {
+		const { status, body } = await request(xrpc(config.bobbinUrl, nsid, params), {
+			headers: { "x-tangled-viewer": token }
+		});
+		return [status === 200 && done(body), `${nsid} answered ${status} ${JSON.stringify(body)}`];
+	});
+
+export interface PrivateRepo {
+	files: Record<string, string>;
+	tag: string;
+	issue: string;
+	spindle?: string;
+}
+
+const declareRepo = async (owner: Account, repo: string) =>
+	until("spindle should take the private repo's declaration", 30_000, async () => {
+		const reply = await spindlePost(owner, "org.tangled.ci.declareRepo", { repo });
+		return [
+			reply.status === 200,
+			`declareRepo answered ${reply.status} ${JSON.stringify(reply.body)}`
+		];
+	});
+
+export const ownsPrivateRepo =
+	({ files, tag, issue, spindle }: PrivateRepo) =>
+	async (ctx: Ctx) => {
+		const owner = ctx.actor;
+		const made = await repos.create(owner, `e2e-${stamp()}`, { private: true, spindle });
+		ctx.adoptRepo(made);
+		attestsNothingFor(made.did);
+		// createRepo starts no lease, and signing in already listed this knot,
+		// which the web does at most hourly
+		await ctx.page.evaluate(
+			(did) => localStorage.removeItem(`tangled.leases.${did}`),
+			owner.did
+		);
+		const refreshed = ctx.page.waitForResponse(
+			(response) =>
+				response.url().endsWith("/org.tangled.space.refreshLease") && response.ok(),
+			{ timeout: 60_000 }
+		);
+		await ctx.page.goto("/");
+		await refreshed;
+		if (spindle) await declareRepo(owner, made.did);
+		const pushed = await push(owner, made.did, files);
+		ctx.pushed = { ...pushed, branch: "main" };
+		ctx.repo.heads.main = pushed.sha;
+		await pushAnnotatedTag(owner, made.did, tag, `release ${tag}`);
+		ctx.set(ticketId, await tickets.open(owner, made.did, issue));
+
+		const token = await viewerToken(owner);
+		await shows(token, "the repo", "org.tangled.temp.repo.getRepoByName", {
+			owner: owner.did,
+			name: made.name
+		});
+		await shows(
+			token,
+			"main at the push",
+			"org.tangled.temp.git.getRef",
+			{ repo: made.did, ref: "refs/heads/main" },
+			(body) => body.oid === ctx.repo.heads.main
+		);
+		await shows(
+			token,
+			`the tag ${tag}`,
+			"org.tangled.temp.git.listTags",
+			{ repo: made.did, limit: "100" },
+			(body) => (body.tags ?? []).some((one: { name: string }) => one.name === tag)
+		);
+		await shows(token, "the issue", "org.tangled.track.getTicketView", {
+			uri: ctx.get(ticketId).uri
+		});
+	};
+
+export const bobbinLetsIn = (who: (ctx: Ctx) => Account, allowed: boolean) => async (ctx: Ctx) => {
+	const token = await viewerToken(who(ctx));
+	const ask = (name: string) =>
+		request(
+			xrpc(config.bobbinUrl, "org.tangled.temp.repo.getRepoByName", {
+				owner: ctx.actor.did,
+				name
+			}),
+			{ headers: { "x-tangled-viewer": token } }
+		);
+	const missing = await ask(`e2e-missing-${stamp()}`);
+	const verb = allowed ? "show" : "hide";
+	await until(`bobbin should ${verb} the repo to ${who(ctx).name}`, 60_000, async () => {
+		const { status, body } = await ask(ctx.repo.name);
+		const hidden = status === missing.status && body?.error === missing.body?.error;
+		return [
+			allowed ? status === 200 : hidden,
+			`getRepoByName answered ${status} ${JSON.stringify(body)}`
+		];
+	});
+};
+
+export const mintReadToken = (who: Account, repo: string, lxm: string) =>
+	knotReply(who, repo, "org.tangled.repo.mintToken", {
+		aud: config.spindleDid,
+		lxm,
+		exp: Math.floor(Date.now() / 1000) + 55
+	});
+
+export const spindleReadTokens = (who: Account, repo: string): ReadToken => {
+	const minted = new Map<string, { token: string; until: number }>();
+	return async (lxm) => {
+		const held = minted.get(lxm);
+		if (held && held.until > Date.now()) return held.token;
+		const reply = await mintReadToken(who, repo, lxm);
+		const token = ok(`the knot minting ${who.name} a read token`, reply).token as string;
+		minted.set(lxm, { token, until: Date.now() + 45_000 });
+		return token;
+	};
+};
+
+export interface PrivatePull {
+	branch: string;
+	files: Record<string, string>;
+	title: string;
+}
+
+export const opensPrivatePull =
+	({ branch, files, title }: PrivatePull) =>
+	async (ctx: Ctx) => {
+		const { actor: owner, repo } = ctx;
+		repo.heads[branch] = (await push(owner, repo.did, files, { branch, base: "main" })).sha;
+		const opened = await pulls.open(
+			owner,
+			repo.did,
+			title,
+			"main",
+			{ base: repo.heads.main, head: repo.heads[branch] },
+			branch
+		);
+		ctx.set(pullId, opened.ticket);
+		ctx.set(patchId, opened.patch);
+
+		const token = await viewerToken(owner);
+		await shows(
+			token,
+			`${branch} at the push`,
+			"org.tangled.temp.git.getRef",
+			{ repo: repo.did, ref: `refs/heads/${branch}` },
+			(body) => body.oid === repo.heads[branch]
+		);
+		await shows(
+			token,
+			"the pull's patch",
+			"org.tangled.temp.review.listPatches",
+			{ ticket: opened.ticket.uri, order: "asc", limit: "500" },
+			(body) => (body.items ?? []).length > 0
+		);
+		await shows(
+			token,
+			"the pull in a search of its repo",
+			"org.tangled.search.query",
+			{ repo: repo.did, nsid: "org.tangled.track.ticket", kind: "pull", limit: "100" },
+			(body) =>
+				(body.hits ?? []).some((hit: { uri: string }) => hit.uri === opened.ticket.uri)
+		);
+	};

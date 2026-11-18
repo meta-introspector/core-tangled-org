@@ -226,6 +226,16 @@ class Flow {
 		return this.add(`sends no ${slot.nsid}`, (run) => run.expectNoWrite(slot));
 	}
 
+	sendsNothingNaming(to: { name: string; host: string }, word: Lazy<string>) {
+		return this.add(`sends nothing naming it to the ${to.name}`, async (run) => {
+			const named = resolve(word, run);
+			const naming = (await run.sentTo(to.host))
+				.filter((write) => JSON.stringify(write.body).includes(named))
+				.map((write) => `${write.method} ${write.collection}`);
+			expect(naming, `no write to the ${to.name} should name ${named}`).toEqual([]);
+		});
+	}
+
 	trace(slot: Slot, hops: Hop[]) {
 		return this.add(`trace ${slot.nsid} through ${route(hops)}`, async (run) => {
 			const held = await run.hold(slot);

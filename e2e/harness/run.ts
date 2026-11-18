@@ -192,6 +192,10 @@ export class Run implements Ctx {
 		return this.tabs.expectNoWrite(this.actor, slot);
 	}
 
+	sentTo(host: string) {
+		return this.tabs.sentTo(host);
+	}
+
 	get = (slot: Slot) => {
 		const written = this.slots.get(slot);
 		if (!written) throw new Error(`nothing has filled the ${slot.nsid} slot yet`);

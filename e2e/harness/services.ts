@@ -7,7 +7,7 @@ import { config, type Account } from "./config";
 import { lsRemote } from "./git";
 import { knotFirehose, pdsFirehose, type Firehose } from "./firehose";
 import type { PocketPreferences } from "./lexicons";
-import { get, partsOf, recordUrl, until, xrpc, type Reply, type Written } from "./net";
+import { get, partsOf, recordUrl, request, until, xrpc, type Reply, type Written } from "./net";
 import { checkStream, streamCarries, watcher } from "./stream";
 import type { Held } from "./tabs";
 import { checkVersions, isCob, versionsBefore, type Version } from "./versions";
@@ -381,16 +381,22 @@ interface Workflow {
 }
 const FINISHED = ["success", "failed", "cancelled", "timeout"];
 
-const finishedRun = (repoDid: string, sha: string) =>
+export type ReadToken = (lxm: string) => Promise<string>;
+
+const spindleRead = async (lxm: string, params: Record<string, string>, readToken?: ReadToken) =>
+	request(xrpc(config.spindleUrl, lxm, params), {
+		token: readToken && (await readToken(lxm))
+	});
+
+const finishedRun = (repoDid: string, sha: string, readToken?: ReadToken) =>
 	until<{ pipeline: string; workflow: Workflow }>(
 		"spindle should finish the workflow",
 		120_000,
 		async () => {
-			const { status, body } = await get(
-				xrpc(config.spindleUrl, "org.tangled.ci.queryPipelines", {
-					repo: repoDid,
-					commits: sha
-				})
+			const { status, body } = await spindleRead(
+				"org.tangled.ci.queryPipelines",
+				{ repo: repoDid, commits: sha },
+				readToken
 			);
 			const runs: { pipeline: string; workflow: Workflow }[] = (
 				body?.pipelines ?? []
@@ -433,7 +439,11 @@ export const spindle = {
 		),
 	finishedRun,
 	finishedWorkflow: async (repoDid: string, sha: string) =>
-		(await finishedRun(repoDid, sha)).workflow
+		(await finishedRun(repoDid, sha)).workflow,
+	pipeline: (repo: string, pipeline: string, readToken?: ReadToken) =>
+		spindleRead("org.tangled.ci.getPipeline", { repo, pipeline }, readToken),
+	logs: (repo: string, pipeline: string, readToken?: ReadToken) =>
+		spindleRead("org.tangled.ci.subscribePipelineLogs", { repo, pipeline }, readToken)
 };
 
 export const settle = async (

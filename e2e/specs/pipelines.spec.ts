@@ -16,8 +16,6 @@ import {
 	through,
 	target,
 	testid,
-	text,
-	where,
 	within
 } from "../harness/flow";
 import { get, stamp, until, xrpc } from "../harness/net";
@@ -26,9 +24,13 @@ import { WEBHOOKS } from "../harness/webhooks";
 import {
 	acceptConfirm,
 	finished,
+	finishedRunOf,
+	finishedWorkflow,
+	loggedCommand,
 	manifestOf,
 	pipelineFor,
 	saveFinishes,
+	succeeds,
 	workflow,
 	workflowPath
 } from "../harness/shared";
@@ -42,25 +44,12 @@ flow("pushing a workflow makes a pipeline for the push")
 		pipelineFor("push", (ctx) => ctx.pushed.sha)
 	);
 
-const runs = new WeakMap<Ctx, Awaited<ReturnType<typeof spindle.finishedRun>>>();
-const succeeds = async (ctx: Ctx) => {
-	const run = await spindle.finishedRun(ctx.repo.did, ctx.pushed.sha);
-	runs.set(ctx, run);
-	expect(run.workflow.status, JSON.stringify(run.workflow)).toBe("success");
-};
-const finishedWorkflow = where("the finished workflow", (ctx) => {
-	const { pipeline, workflow } = runs.get(ctx)!;
-	return `${ctx.repo.path}/pipelines/${pipeline}/workflow/${workflow.id}`;
-});
-// the dummy engine prints each step as "$ <command>"
-const loggedCommand = text('$ echo "build ok"');
-
 // without s3 the archive is the log file itself, so removing it loses the log
 flow("a finished workflow's log still shows once spindle has archived it")
 	.actor("owner")
 	.repo({ spindle: config.spindleDid })
 	.push({ [workflowPath]: workflow })
-	.step("spindle runs the workflow to success", succeeds)
+	.step("spindle runs the workflow to success", succeeds())
 	.open(finishedWorkflow)
 	.sees(loggedCommand)
 	.reload()
@@ -77,7 +66,7 @@ const ranAgain = (ctx: Ctx) =>
 			})
 		);
 		const ids: string[] = (body.pipelines ?? []).map((p: { id: string }) => p.id);
-		const first = runs.get(ctx)!.pipeline;
+		const first = finishedRunOf(ctx).pipeline;
 		const landed = ids.find(
 			(id) => id !== first && ctx.page.url().includes(`/pipelines/${id}/`)
 		);
@@ -91,7 +80,7 @@ flow("retrying a finished pipeline runs it again and opens the new run")
 	.actor("owner")
 	.repo({ spindle: config.spindleDid })
 	.push({ [workflowPath]: workflow })
-	.step("spindle runs the workflow to success", succeeds)
+	.step("spindle runs the workflow to success", succeeds())
 	.open(finishedWorkflow)
 	.click(retryButton)
 	.step("the page moves to a second run of the commit", ranAgain)
@@ -101,37 +90,33 @@ flow("someone without push access can't retry a pipeline")
 	.actor("owner")
 	.repo({ spindle: config.spindleDid })
 	.push({ [workflowPath]: workflow })
-	.step("spindle runs the workflow to success", succeeds)
+	.step("spindle runs the workflow to success", succeeds())
 	.actor("author")
 	.open(finishedWorkflow)
 	.sees(loggedCommand)
 	.sees(not(retryButton));
 
-const pipelineOf = (repo: string, pipeline: string) =>
-	get(xrpc(config.spindleUrl, "org.tangled.ci.getPipeline", { repo, pipeline }));
-const logsOf = (repo: string, pipeline: string) =>
-	get(xrpc(config.spindleUrl, "org.tangled.ci.subscribePipelineLogs", { repo, pipeline }));
 const firstRepo = new WeakMap<Ctx, string>();
 
 flow("a pipeline isn't found under a repo it doesn't belong to")
 	.actor("owner")
 	.repo({ spindle: config.spindleDid })
 	.push({ [workflowPath]: workflow })
-	.step("spindle runs the workflow to success", succeeds)
+	.step("spindle runs the workflow to success", succeeds())
 	.step("spindle answers for the pipeline under its own repo", async (ctx) => {
 		firstRepo.set(ctx, ctx.repo.did);
-		const reply = await pipelineOf(ctx.repo.did, runs.get(ctx)!.pipeline);
+		const reply = await spindle.pipeline(ctx.repo.did, finishedRunOf(ctx).pipeline);
 		expect(reply.status, JSON.stringify(reply.body)).toBe(200);
 	})
 	.repo({ spindle: config.spindleDid })
 	.rejects(
 		"reading the first repo's pipeline under the second",
-		(ctx) => pipelineOf(ctx.repo.did, runs.get(ctx)!.pipeline),
+		(ctx) => spindle.pipeline(ctx.repo.did, finishedRunOf(ctx).pipeline),
 		404
 	)
 	.rejects(
 		"following the first repo's pipeline logs under the second",
-		(ctx) => logsOf(ctx.repo.did, runs.get(ctx)!.pipeline),
+		(ctx) => spindle.logs(ctx.repo.did, finishedRunOf(ctx).pipeline),
 		404
 	)
 	.rejects(
@@ -139,12 +124,12 @@ flow("a pipeline isn't found under a repo it doesn't belong to")
 		(ctx) =>
 			spindlePost(ctx.actor, "org.tangled.ci.cancelPipeline", {
 				repo: ctx.repo.did,
-				pipeline: runs.get(ctx)!.pipeline
+				pipeline: finishedRunOf(ctx).pipeline
 			}),
 		404
 	)
 	.step("the pipeline is still the first repo's", async (ctx) => {
-		const reply = await pipelineOf(firstRepo.get(ctx)!, runs.get(ctx)!.pipeline);
+		const reply = await spindle.pipeline(firstRepo.get(ctx)!, finishedRunOf(ctx).pipeline);
 		expect(reply.status, JSON.stringify(reply.body)).toBe(200);
 	});
 

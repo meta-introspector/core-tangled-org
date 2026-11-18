@@ -19,7 +19,16 @@ import {
 import { dispatcher, get, stamp, until, xrpc } from "../harness/net";
 import { bobbin, hydrant, spindle } from "../harness/services";
 import { serviceDo } from "../harness/api";
-import { base, pipelineFor, recall, remember, workflow, workflowPath } from "../harness/shared";
+import {
+	base,
+	pipelineFor,
+	pipelinesPage,
+	pushedPipeline,
+	recall,
+	remember,
+	workflow,
+	workflowPath
+} from "../harness/shared";
 import { delivers, dropsHook, hookId, hookOn } from "../harness/webhooks";
 
 const shas = new WeakMap<Ctx, Record<string, string>>();
@@ -225,12 +234,8 @@ flow("the pipelines page shows the push's workflow in the status spindle ended i
 	.step("spindle finishes the workflow", async (ctx) => {
 		finished.set(ctx, await spindle.finishedWorkflow(ctx.repo.did, ctx.pushed.sha));
 	})
-	.open(where("the pipelines page", (ctx) => `${ctx.repo.path}/pipelines`))
-	.sees(
-		target("the push's commit on a pipeline card", (tab, ctx) =>
-			tab.locator(`[data-testid="commitHref"][href$="/commit/${ctx.pushed.sha}"]`).first()
-		)
-	)
+	.open(pipelinesPage)
+	.sees(pushedPipeline)
 	.click(
 		target("the pipeline's workflows", (tab, ctx) =>
 			testid("dropdown").locate(tab, ctx).first()

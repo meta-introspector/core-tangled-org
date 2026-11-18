@@ -25,13 +25,15 @@ interface Options {
 	token?: string;
 	json?: unknown;
 	basic?: string;
+	headers?: Record<string, string>;
 }
 
 export const request = async (
 	url: string,
-	{ method = "GET", token, json, basic }: Options = {}
+	{ method = "GET", token, json, basic, headers: extra }: Options = {}
 ): Promise<Reply> => {
 	const headers: Record<string, string> = {
+		...extra,
 		...(token ? { authorization: `Bearer ${token}` } : {}),
 		...(basic ? { authorization: `Basic ${Buffer.from(basic).toString("base64")}` } : {}),
 		...(json === undefined ? {} : { "content-type": "application/json" })

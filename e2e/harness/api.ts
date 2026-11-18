@@ -19,6 +19,7 @@ export interface RepoOptions {
 	spindle?: string;
 	forkOf?: string;
 	importFrom?: string;
+	private?: boolean;
 }
 
 const sessions = new Map<string, Promise<string>>();
@@ -266,6 +267,7 @@ export const repos = {
 			name: repoName,
 			createdAt,
 			...(options.spindle ? { spindle: options.spindle } : {}),
+			...(options.private ? { private: true } : {}),
 			...(options.forkOf
 				? { source: { $type: "org.tangled.repo.defs#sourceTangled", did: options.forkOf } }
 				: {}),

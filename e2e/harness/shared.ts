@@ -14,10 +14,12 @@ import {
 	pds,
 	refsNaming,
 	spindle,
-	type Hop
+	type Hop,
+	type ReadToken
 } from "./services";
 import {
 	alerts,
+	collaboratorId,
 	commentId,
 	commentMenu,
 	declarationId,
@@ -66,6 +68,47 @@ export const recall = (ctx: Ctx, label: string) => {
 	if (!who) throw new Error(`no ${label} was remembered`);
 	return who;
 };
+
+export const access = where("the access settings", (ctx) => `${ctx.repo.path}/settings/access`);
+export const addCollaboratorForm = where(
+	"the add collaborator form",
+	(ctx) => `${ctx.repo.path}/settings/access/new`
+);
+
+export const collaboratorHandle = (label: string) =>
+	target(`the ${label}'s handle`, (page, ctx) =>
+		testid("collaboratorHandle", { handle: recall(ctx, label).handle }).locate(page, ctx)
+	);
+const suggested = (label: string) =>
+	target(`the ${label} in the suggestions`, (page, ctx) =>
+		testid("selectActor", { handle: recall(ctx, label).handle }).locate(page, ctx)
+	);
+export const removeCollaborator = testid("remove", { standing: "collaborator" });
+
+const collaboratorWrite = (label: string) => (ctx: Ctx) => ({
+	repo: ctx.repo.did,
+	rkey: recall(ctx, label).did
+});
+
+export const addsCollaborator = (label: string) => (flow: Flow) =>
+	flow
+		.open(access)
+		.click(testid("addCollaborator"))
+		.at(addCollaboratorForm)
+		.fill(testid("collaborator"), (ctx) => recall(ctx, label).handle)
+		.click(suggested(label))
+		.click(testid("invite"))
+		.sends(collaboratorId, knot, collaboratorWrite(label), "create")
+		.accepted(collaboratorId)
+		.at(access);
+
+export const removesCollaborator = (label: string) => (flow: Flow) =>
+	flow
+		.open(access)
+		.sees(collaboratorHandle(label))
+		.click(removeCollaborator)
+		.sends(collaboratorId, knot, collaboratorWrite(label), "delete")
+		.accepted(collaboratorId);
 
 // the login lives in cookies and web storage, so both have to go
 export const forgetTheLogin = async (ctx: Ctx) => {
@@ -273,6 +316,32 @@ export const waitsForApproval =
 export const pipelineFor =
 	(event: "push" | "pullRequest", sha: (ctx: Ctx) => string) => (ctx: Ctx) =>
 		spindle.hasPipeline(ctx.repo.did, sha(ctx), event);
+
+type FinishedRun = Awaited<ReturnType<typeof spindle.finishedRun>>;
+const finishedRuns = new WeakMap<Ctx, FinishedRun>();
+export const finishedRunOf = (ctx: Ctx) => {
+	const run = finishedRuns.get(ctx);
+	if (!run) throw new Error("no workflow finished yet, use succeeds first");
+	return run;
+};
+
+export const succeeds = (readToken?: (ctx: Ctx) => ReadToken) => async (ctx: Ctx) => {
+	const run = await spindle.finishedRun(ctx.repo.did, ctx.pushed.sha, readToken?.(ctx));
+	finishedRuns.set(ctx, run);
+	expect(run.workflow.status, JSON.stringify(run.workflow)).toBe("success");
+};
+
+export const finishedWorkflow = where("the finished workflow", (ctx) => {
+	const { pipeline, workflow } = finishedRunOf(ctx);
+	return `${ctx.repo.path}/pipelines/${pipeline}/workflow/${workflow.id}`;
+});
+// spindle's dummy engine logs "$ <command>" without running it
+export const loggedCommand = text('$ echo "build ok"');
+
+export const pipelinesPage = where("the pipelines page", (ctx) => `${ctx.repo.path}/pipelines`);
+export const pushedPipeline = target("the push's commit on a pipeline card", (tab, ctx) =>
+	tab.locator(`[data-testid="commitHref"][href$="/commit/${ctx.pushed.sha}"]`).first()
+);
 
 export const base = { "e2e/base.txt": "base\n" };
 
