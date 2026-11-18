@@ -58,13 +58,13 @@ impl PrivateSpace {
     }
 
     // letting a viewer in marks the request, and a marked request is answered no-store
-    fn permits(&self, viewer: Option<&Did<DefaultStr>>) -> bool {
+    fn member(&self, viewer: Option<&Did<DefaultStr>>) -> Option<Member<'_>> {
         let permitted = match viewer.zip(self.owner.as_ref()) {
             Some((viewer, owner)) if viewer == owner => true,
             Some((viewer, _)) => self.collaborators.contains(viewer),
             None => false,
         };
-        permitted && admit()
+        (permitted && admit()).then_some(Member(self))
     }
 
     fn derive(&mut self, collection: &Nsid<DefaultStr>, rkey: &Rkey<DefaultStr>, value: &[u8]) {
@@ -96,6 +96,33 @@ impl PrivateSpace {
     }
 }
 
+struct Member<'a>(&'a PrivateSpace);
+
+impl<'a> Member<'a> {
+    fn record(
+        &self,
+        collection: &Nsid<DefaultStr>,
+        rkey: &Rkey<DefaultStr>,
+    ) -> Option<&'a Arc<RecordBody>> {
+        self.0.records.get(collection)?.get(rkey)
+    }
+
+    fn collection(
+        &self,
+        collection: &Nsid<DefaultStr>,
+    ) -> Option<&'a HashMap<Rkey<DefaultStr>, Arc<RecordBody>>> {
+        self.0.records.get(collection)
+    }
+
+    fn records(&self) -> impl Iterator<Item = &'a Arc<RecordBody>> + use<'a> {
+        self.0.records.values().flat_map(HashMap::values)
+    }
+
+    fn derived(&self) -> &'a Derived {
+        &self.0.derived
+    }
+}
+
 #[derive(Default)]
 pub struct PrivateIndex {
     spaces: RwLock<HashMap<Did<DefaultStr>, PrivateSpace>>,
@@ -120,7 +147,7 @@ impl PrivateIndex {
         self.spaces
             .read()
             .get(repo)
-            .is_some_and(|space| space.permits(viewer))
+            .is_some_and(|space| space.member(viewer).is_some())
     }
 
     pub fn resolve(
@@ -131,15 +158,12 @@ impl PrivateIndex {
         rkey: &Rkey<DefaultStr>,
     ) -> Option<PrivateHit> {
         let spaces = self.spaces.read();
-        let space = spaces.get(repo)?;
-        if !space.permits(viewer) {
+        let Some(member) = spaces.get(repo)?.member(viewer) else {
             return Some(PrivateHit::Deny);
-        }
+        };
         Some(
-            space
-                .records
-                .get(collection)
-                .and_then(|tier| tier.get(rkey))
+            member
+                .record(collection, rkey)
                 .map(|body| PrivateHit::Serve(Arc::clone(body)))
                 .unwrap_or(PrivateHit::Missing),
         )
@@ -157,7 +181,7 @@ impl PrivateIndex {
             .filter(|(_, space)| {
                 space.owner.as_ref() == Some(owner) && space.slug.as_deref() == Some(slug)
             })
-            .find(|(_, space)| space.permits(viewer))
+            .find(|(_, space)| space.member(viewer).is_some())
             .map(|(repo, _)| repo)
             .cloned()
     }
@@ -169,14 +193,10 @@ impl PrivateIndex {
         collection: &Nsid<DefaultStr>,
     ) -> Option<Vec<Arc<RecordBody>>> {
         let spaces = self.spaces.read();
-        let space = spaces.get(repo)?;
-        if !space.permits(viewer) {
-            return None;
-        }
+        let member = spaces.get(repo)?.member(viewer)?;
         Some(
-            space
-                .records
-                .get(collection)
+            member
+                .collection(collection)
                 .map(|tier| {
                     let mut rows: Vec<(&Rkey<DefaultStr>, &Arc<RecordBody>)> =
                         tier.iter().collect();
@@ -195,20 +215,12 @@ impl PrivateIndex {
     ) -> Option<Arc<T>> {
         let (slot, records) = {
             let spaces = self.spaces.read();
-            let space = spaces.get(repo)?;
-            if !space.permits(viewer) {
-                return None;
-            }
-            let records = match space.derived.get() {
+            let member = spaces.get(repo)?.member(viewer)?;
+            let records = match member.derived().get() {
                 Some(_) => Vec::new(),
-                None => space
-                    .records
-                    .values()
-                    .flat_map(HashMap::values)
-                    .cloned()
-                    .collect(),
+                None => member.records().cloned().collect(),
             };
-            (Arc::clone(&space.derived), records)
+            (Arc::clone(member.derived()), records)
         };
         let made = slot.get_or_init(|| Arc::new(build(records)));
         Some(
@@ -229,14 +241,10 @@ impl PrivateIndex {
         let rkey = uri.rkey().map(|r| r.convert::<DefaultStr>())?;
         let held = {
             let spaces = self.spaces.read();
-            let space = spaces.get(repo)?;
-            if !space.permits(viewer) {
-                return None;
-            }
-            space
-                .records
-                .get(&collection)
-                .and_then(|tier| tier.get(&rkey))
+            spaces
+                .get(repo)?
+                .member(viewer)?
+                .record(&collection, &rkey)
                 .and_then(|body| body.cid.to_ipld().ok())
                 .map(ParsedCid::from)
                 .filter(|held| cid.is_none_or(|want| *held == want))
@@ -415,7 +423,7 @@ impl PrivateReader {
             .spaces
             .read()
             .get(repo)
-            .is_some_and(|space| !space.permits(viewer))
+            .is_some_and(|space| space.member(viewer).is_none())
     }
 
     pub fn resolve(
