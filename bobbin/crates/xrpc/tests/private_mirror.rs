@@ -844,17 +844,38 @@ async fn a_refused_read_leaves_the_index_as_it_was() {
     );
     let fork = format!("at://{PRIVATE}/org.tangled.repo.manifest/self");
     let fork = AtUri::<DefaultStr>::new_owned(fork).unwrap();
-    let response = w
-        .get(
-            "org.tangled.repo.listForks",
-            &format!("subject={PUBLIC}"),
-            Some(&w.stranger),
-        )
-        .await;
-    assert_eq!(response.status(), StatusCode::OK);
-    // the records resolve while the body streams
-    to_bytes(response.into_body(), 1 << 20).await.unwrap();
-    assert_eq!(w.edges.sources_for(&forks), vec![fork]);
+    for viewer in [&w.stranger, &w.owner] {
+        let response = w
+            .get(
+                "org.tangled.repo.listForks",
+                &format!("subject={PUBLIC}"),
+                Some(viewer),
+            )
+            .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        // draining the body runs record resolution
+        to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        assert_eq!(w.edges.sources_for(&forks), vec![fork.clone()]);
+    }
+}
+
+#[tokio::test]
+async fn a_source_inside_a_private_repo_shows_only_to_its_members() {
+    let w = world().await;
+    seed_edge(&w.edges, "org.tangled.feed.subscription", PUBLIC, PRIVATE);
+    let route = "org.tangled.temp.notification.listRecipients";
+    for (viewer, member) in [
+        (Some(&w.owner), true),
+        (Some(&w.stranger), false),
+        (None, false),
+    ] {
+        let response = w.get(route, &format!("subject={PUBLIC}"), viewer).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        let shown = member.then_some(PRIVATE).into_iter().collect::<Vec<_>>();
+        assert_eq!(body["dids"], json!(shown), "{member}");
+    }
 }
 
 #[tokio::test]

@@ -13,8 +13,8 @@ use jacquard_common::types::string::AtUri;
 
 use crate::auth::{Private, Verified};
 
-/// the edge index the way one viewer may read it. a key inside a private repo they aren't in
-/// reads like a repo nobody indexed, and with no viewer bound that is every private repo
+/// the edge index the way one viewer may read it. a key or a source inside a private repo they
+/// aren't in reads like nothing indexed, and with no viewer bound that is every private repo
 #[derive(Clone)]
 pub struct Edges {
     store: Arc<EdgeStore>,
@@ -45,7 +45,21 @@ impl Edges {
     }
 
     fn refuses(&self, key: &EdgeKey) -> bool {
-        repo_did(&key.subject).is_some_and(|repo| self.private.refuses(&repo, self.viewer.as_ref()))
+        self.refuses_repo(repo_did(&key.subject))
+    }
+
+    // a source inside a private repo under a key outside it is a lying record or a reused did
+    fn shows(&self, source: &AtUri<DefaultStr>) -> bool {
+        !self.refuses_repo(owner_did_from_aturi(source))
+    }
+
+    fn refuses_repo(&self, repo: Option<Did<DefaultStr>>) -> bool {
+        repo.is_some_and(|repo| self.private.refuses(&repo, self.viewer.as_ref()))
+    }
+
+    fn shown(&self, mut page: EdgePage) -> EdgePage {
+        page.items.retain(|item| self.shows(&item.uri));
+        page
     }
 
     fn store_for(&self, key: &EdgeKey) -> &EdgeStore {
@@ -86,7 +100,7 @@ impl Edges {
         limit: PageLimit,
         dir: SortDir,
     ) -> EdgePage {
-        self.store_for(key).list(key, start, limit, dir)
+        self.shown(self.store_for(key).list(key, start, limit, dir))
     }
 
     pub(crate) fn list_multi(
@@ -96,8 +110,10 @@ impl Edges {
         limit: PageLimit,
         dir: SortDir,
     ) -> EdgePage {
-        self.store
-            .list_multi(&self.visible(keys), cursor, limit, dir)
+        self.shown(
+            self.store
+                .list_multi(&self.visible(keys), cursor, limit, dir),
+        )
     }
 
     pub(crate) fn list_distinct_authors(
@@ -107,8 +123,10 @@ impl Edges {
         limit: PageLimit,
         dir: SortDir,
     ) -> EdgePage {
-        self.store_for(key)
-            .list_distinct_authors(key, start, limit, dir)
+        self.shown(
+            self.store_for(key)
+                .list_distinct_authors(key, start, limit, dir),
+        )
     }
 
     pub(crate) fn page_ticket_state(
@@ -119,8 +137,10 @@ impl Edges {
         limit: PageLimit,
         dir: SortDir,
     ) -> EdgePage {
-        self.store_for(key)
-            .page_ticket_state(key, kind, start, limit, dir)
+        self.shown(
+            self.store_for(key)
+                .page_ticket_state(key, kind, start, limit, dir),
+        )
     }
 
     pub(crate) fn viewer_source(
@@ -128,7 +148,9 @@ impl Edges {
         key: &EdgeKey,
         viewer: &Did<DefaultStr>,
     ) -> Option<AtUri<DefaultStr>> {
-        self.store_for(key).viewer_source(key, viewer)
+        self.store_for(key)
+            .viewer_source(key, viewer)
+            .filter(|source| self.shows(source))
     }
 
     pub(crate) fn viewer_reactions(
@@ -136,7 +158,11 @@ impl Edges {
         keys: &[EdgeKey],
         viewer: &Did<DefaultStr>,
     ) -> HashMap<EdgeKey, Vec<(ReactionKind, AtUri<DefaultStr>)>> {
-        self.store.viewer_reactions(&self.visible(keys), viewer)
+        let mut reactions = self.store.viewer_reactions(&self.visible(keys), viewer);
+        for own in reactions.values_mut() {
+            own.retain(|(_, source)| self.shows(source));
+        }
+        reactions
     }
 
     pub(crate) fn reaction_summaries(
@@ -148,7 +174,9 @@ impl Edges {
     }
 
     pub(crate) fn sources_for(&self, key: &EdgeKey) -> Vec<AtUri<DefaultStr>> {
-        self.store_for(key).sources_for(key)
+        let mut sources = self.store_for(key).sources_for(key);
+        sources.retain(|source| self.shows(source));
+        sources
     }
 
     pub(crate) fn most_followed(&self, limit: usize) -> Vec<Did<DefaultStr>> {
