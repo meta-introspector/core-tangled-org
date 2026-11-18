@@ -19,3 +19,6 @@ knot-runtime = { workspace = true }
 knot-fixtures = { workspace = true }
 tempfile = { workspace = true }
 serde_json = { workspace = true }
+
+[lints]
+workspace = true

@@ -21,3 +21,6 @@ tempfile = { workspace = true }
 gix = { workspace = true }
 serde_ipld_dagcbor = { workspace = true }
 proptest = { workspace = true }
+
+[lints]
+workspace = true

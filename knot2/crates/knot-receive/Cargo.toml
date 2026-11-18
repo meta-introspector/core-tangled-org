@@ -19,3 +19,6 @@ knot-messages = { workspace = true }
 knot-runtime = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
+
+[lints]
+workspace = true

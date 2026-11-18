@@ -49,7 +49,6 @@ bobbin-languages = { path = "bobbin/crates/languages" }
 bobbin-runtime = { path = "bobbin/crates/runtime" }
 bobbin-search = { path = "bobbin/crates/search" }
 bobbin-query = { path = "bobbin/crates/query" }
-bobbin-sim = { path = "bobbin/crates/bobbin-sim" }
 bobbin-space-sync = { path = "bobbin/crates/space-sync" }
 bobbin-xrpc = { path = "bobbin/crates/xrpc" }
 bobbin-testkit = { path = "bobbin/crates/testkit" }
@@ -83,7 +82,6 @@ knot-events = { path = "knot2/crates/knot-events" }
 knot-xrpc = { path = "knot2/crates/knot-xrpc" }
 knot-bench = { path = "knot2/crates/knot-bench" }
 knot-maintenance = { path = "knot2/crates/knot-maintenance" }
-knot-sim = { path = "knot2/crates/knot-sim" }
 knot-edge = { path = "knot2/crates/knot-edge" }
 
 knotmirror-db = { path = "knotmirror/crates/knotmirror-db" }
@@ -97,7 +95,6 @@ knotmirror-xrpc = { path = "knotmirror/crates/knotmirror-xrpc" }
 
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "postgres", "chrono", "macros", "migrate"] }
 
-jacquard-api = "0.12.1"
 jacquard-axum = "0.12.1"
 jacquard-common = "0.12.1"
 jacquard-derive = "0.12.1"

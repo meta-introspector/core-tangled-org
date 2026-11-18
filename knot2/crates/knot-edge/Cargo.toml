@@ -39,3 +39,6 @@ tracing = { workspace = true }
 proptest = { workspace = true }
 rcgen = { workspace = true }
 tempfile = { workspace = true }
+
+[lints]
+workspace = true

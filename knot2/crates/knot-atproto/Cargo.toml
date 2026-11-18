@@ -28,3 +28,6 @@ k256 = { workspace = true }
 knot-lexicons = { workspace = true }
 tokio = { workspace = true }
 proptest = { workspace = true }
+
+[lints]
+workspace = true

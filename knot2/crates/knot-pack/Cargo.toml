@@ -55,3 +55,6 @@ rcgen = { workspace = true }
 tokio-util = { workspace = true }
 http = { workspace = true }
 bytes = { workspace = true }
+
+[lints]
+workspace = true
