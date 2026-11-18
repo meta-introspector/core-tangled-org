@@ -473,6 +473,12 @@ Shared binary cache that guest builds are uploaded to. Safe only with trusted ow
 
 - Default: unset
 
+### `SPINDLE_NIX_CACHE_SHARE_PRIVATE_BUILDS`
+
+Upload private repositories' builds to the upload URL too. Every repository reads that cache, so they can all read those builds.
+
+- Default: `false`
+
 ### `SPINDLE_NIX_CACHE_REQUIRE_SIGNED_UPLOADS`
 
 Require uploaded narinfos to be signed by a trusted key. The key must reach only repositories you trust.

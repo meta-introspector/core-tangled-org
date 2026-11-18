@@ -407,9 +407,6 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 	}
 	state.Substituter = substituter
 	uploadURL := e.workflowUploadURL(wf)
-	if uploadURL != "" && wf.RepoPrivate {
-		fmt.Fprintf(wfLogger.DataWriter(-1, "stdout"), "this repo is private, but this spindle shares one nix cache between all its repos, so they can read this repo's builds\n")
-	}
 	atticGrant := e.atticPushGrant(wf)
 	if uploadURL != "" || atticGrant != nil {
 		if state.OwnerDID == "" || state.RepoDID == "" {
@@ -528,7 +525,7 @@ func (e *Engine) workflowUploadURL(wf *models.Workflow) string {
 	if !wf.TrustedSource {
 		return ""
 	}
-	return strings.TrimSpace(e.cfg.NixCache.UploadURL)
+	return e.cfg.NixCache.UploadURLFor(wf.RepoPrivate)
 }
 
 func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.Workflow, idx int, secrets []secrets.UnlockedSecret, wfLogger models.WorkflowLogger) error {

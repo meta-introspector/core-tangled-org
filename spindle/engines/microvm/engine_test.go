@@ -80,6 +80,13 @@ func TestWorkflowUploadURLOnlyForTrustedWorkflows(t *testing.T) {
 	if got := e.workflowUploadURL(&models.Workflow{}); got != "" {
 		t.Fatalf("untrusted upload URL = %q, want none", got)
 	}
+	if got := e.workflowUploadURL(&models.Workflow{TrustedSource: true, RepoPrivate: true}); got != "" {
+		t.Fatalf("private repo upload URL = %q, want none until the operator shares private builds", got)
+	}
+	e.cfg.NixCache.SharePrivateBuilds = true
+	if got := e.workflowUploadURL(&models.Workflow{TrustedSource: true, RepoPrivate: true}); got != "ssh-ng://cache" {
+		t.Fatalf("shared private repo upload URL = %q, want ssh-ng://cache", got)
+	}
 }
 
 func TestNewDefersAgentHubUntilWorkflowSetup(t *testing.T) {

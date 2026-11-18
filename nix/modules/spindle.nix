@@ -452,6 +452,12 @@ in
               description = "Optional cache upload URL used by live cache import paths.";
             };
 
+            sharePrivateBuilds = mkOption {
+              type = types.bool;
+              default = false;
+              description = "Upload private repositories' builds to uploadUrl too. Every repository reads that cache, so this shows a private repository's builds to all of them.";
+            };
+
             requireSignedUploads = mkOption {
               type = types.bool;
               default = false;
@@ -909,6 +915,7 @@ in
         "SPINDLE_NIX_CACHE_READ_URLS=${concatStringsSep "," instance.pipelines.nixCache.readUrls}"
         "SPINDLE_NIX_CACHE_TRUSTED_PUBLIC_KEYS=${concatStringsSep "," instance.pipelines.nixCache.trustedPublicKeys}"
         "SPINDLE_NIX_CACHE_UPLOAD_URL=${instance.pipelines.nixCache.uploadUrl}"
+        "SPINDLE_NIX_CACHE_SHARE_PRIVATE_BUILDS=${lib.boolToString instance.pipelines.nixCache.sharePrivateBuilds}"
         "SPINDLE_NIX_CACHE_REQUIRE_SIGNED_UPLOADS=${lib.boolToString instance.pipelines.nixCache.requireSignedUploads}"
         "SPINDLE_NIX_CACHE_ATTIC_URL=${instance.pipelines.nixCache.attic.url}"
         "SPINDLE_QUOTA_USER_CACHE_STORAGE_MIB=${toString instance.quota.user.cacheStorageMiB}"

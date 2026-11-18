@@ -744,8 +744,8 @@ func Run(ctx context.Context) error {
 	if cfg.SharesNixUploadWithOpenAdmission() {
 		logger.Warn("SPINDLE_NIX_CACHE_UPLOAD_URL is shared by every repository and admission is open; any workflow can poison it")
 	}
-	if strings.TrimSpace(cfg.NixCache.UploadURL) != "" {
-		logger.Warn("SPINDLE_NIX_CACHE_UPLOAD_URL is shared by every repository, so private repos' builds land in a cache every repo reads")
+	if cfg.NixCache.SharePrivateBuilds && strings.TrimSpace(cfg.NixCache.UploadURL) != "" {
+		logger.Warn("SPINDLE_NIX_CACHE_SHARE_PRIVATE_BUILDS is on, so private repos' builds land in a cache every repo reads")
 	}
 
 	var engines map[string]models.Engine

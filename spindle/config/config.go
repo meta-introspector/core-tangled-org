@@ -204,7 +204,8 @@ type NixCache struct {
 	// total for all repo caches, counted in logical nar sizes. zero is no cap
 	MaxMiB int64 `env:"MAX_MIB, default=0"`
 	// paths unused this long get evicted. zero keeps them until a cache limit needs the room
-	Retention time.Duration `env:"RETENTION, default=336h"`
+	Retention          time.Duration `env:"RETENTION, default=336h"`
+	SharePrivateBuilds bool          `env:"SHARE_PRIVATE_BUILDS, default=false"`
 }
 
 type ScopeQuota struct {
@@ -303,6 +304,13 @@ type Config struct {
 	Schedule           Schedule           `env:",prefix=SPINDLE_SCHEDULE_"`
 	Links              Links              `env:",prefix=SPINDLE_LINKS_"`
 	Contact            Contact            `env:",prefix=SPINDLE_CONTACT_"`
+}
+
+func (n NixCache) UploadURLFor(private bool) string {
+	if private && !n.SharePrivateBuilds {
+		return ""
+	}
+	return strings.TrimSpace(n.UploadURL)
 }
 
 // executors don't know the mill's admission
