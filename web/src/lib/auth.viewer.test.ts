@@ -11,6 +11,7 @@ import { createBobbinClient } from "#lib/api/client.ts";
 import { createAuth, type Auth } from "#lib/auth.svelte.ts";
 import type { ViewerClaims } from "#lib/server/viewer.ts";
 import type { Fetch } from "#lib/fetch.ts";
+import { DELETE, POST } from "#routes/_internal/viewer/+server.ts";
 
 vi.mock("$app/env", async (original) => ({
 	...(await original<typeof import("$app/env")>()),
@@ -48,6 +49,10 @@ vi.mock("#lib/auth/agent.ts", async (original) => ({
 	})
 }));
 
+vi.mock("#lib/server/config.ts", () => ({
+	getConfig: () => ({ bobbinUrl: "https://bobbin.test" })
+}));
+
 vi.mock("#lib/auth/orgSessions.ts", () => ({
 	revokeOrgSessionsFor: vi.fn(async () => {}),
 	revokeAllOrgSessions: vi.fn(async () => {})
@@ -62,6 +67,14 @@ const viewerFor = (did: Did, issuedAt = Date.now()): ViewerClaims => ({
 	issuedAt,
 	expiresAt: issuedAt + 2 * hour
 });
+
+const viewerJwt = (sub: Did, issuedAt: number, expiresAt: number) =>
+	[{ alg: "ES256K" }, { sub, iat: issuedAt / 1000, exp: expiresAt / 1000 }]
+		.map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
+		.concat("sig")
+		.join(".");
+
+const webCookies = { set: vi.fn(), delete: vi.fn() };
 
 const network = {
 	pdsRefuses: false,
@@ -80,20 +93,22 @@ const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 		init
 	);
 	const path = new URL(request.url).pathname;
-	if (path === "/_internal/viewer" && request.method === "POST") {
-		const { token } = (await request.json()) as { token: Did };
-		network.web.push(token);
-		if (network.webRefuses) return new Response(null, { status: 403 });
-		return Response.json(viewerFor(token));
-	}
-	// kit takes a DELETE without a json body for a cross-site form
 	if (path === "/_internal/viewer") {
-		if (request.headers.get("content-type") !== "application/json")
-			return new Response("Cross-site DELETE form submissions are forbidden", {
-				status: 403
-			});
-		network.ended.push("web");
-		return Response.json({});
+		// a browser marks its own same-origin calls
+		request.headers.set("sec-fetch-site", "same-origin");
+		const event = { request, url: new URL(request.url), cookies: webCookies, fetch: fakeFetch };
+		const handler = request.method === "POST" ? POST : DELETE;
+		const response = await handler(event as unknown as Parameters<typeof POST>[0]);
+		if (request.method === "DELETE" && response.ok) network.ended.push("web");
+		return response;
+	}
+	if (path === "/xrpc/org.tangled.temp.viewer.createToken") {
+		const did = request.headers.get("authorization")!.replace("Bearer ", "") as Did;
+		network.web.push(did);
+		if (network.webRefuses) return Response.json({ error: "Forbidden" }, { status: 403 });
+		const { issuedAt, expiresAt } = viewerFor(did);
+		const token = viewerJwt(did, issuedAt, expiresAt);
+		return Response.json({ token, expiresAt: new Date(expiresAt).toISOString() });
 	}
 	if (path === "/xrpc/org.tangled.temp.viewer.createSession") {
 		await network.gate;
