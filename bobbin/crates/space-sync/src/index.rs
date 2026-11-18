@@ -1,5 +1,6 @@
+use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use bobbin_types::{ids::nsid_static, record::RecordBody};
 use chrono::{DateTime, Utc};
@@ -24,6 +25,8 @@ pub enum PrivateHit {
     Missing,
 }
 
+type Derived = Arc<OnceLock<Arc<dyn Any + Send + Sync>>>;
+
 #[derive(Debug)]
 struct PrivateSpace {
     origin: Url,
@@ -34,6 +37,7 @@ struct PrivateSpace {
     collaborators: BTreeSet<Did<DefaultStr>>,
     owner: Option<Did<DefaultStr>>,
     slug: Option<String>,
+    derived: Derived,
 }
 
 impl PrivateSpace {
@@ -47,6 +51,7 @@ impl PrivateSpace {
             collaborators: BTreeSet::new(),
             owner: None,
             slug: None,
+            derived: Derived::default(),
         }
     }
 
@@ -178,6 +183,37 @@ impl PrivateIndex {
         )
     }
 
+    pub fn derived<T: Any + Send + Sync>(
+        &self,
+        repo: &Did<DefaultStr>,
+        viewer: Option<&Did<DefaultStr>>,
+        build: impl FnOnce(Vec<Arc<RecordBody>>) -> T,
+    ) -> Option<Arc<T>> {
+        let (slot, records) = {
+            let spaces = self.spaces.read();
+            let space = spaces.get(repo)?;
+            if !space.permits(viewer) {
+                return None;
+            }
+            let records = match space.derived.get() {
+                Some(_) => Vec::new(),
+                None => space
+                    .records
+                    .values()
+                    .flat_map(HashMap::values)
+                    .cloned()
+                    .collect(),
+            };
+            (Arc::clone(&space.derived), records)
+        };
+        let made = slot.get_or_init(|| Arc::new(build(records)));
+        Some(
+            Arc::clone(made)
+                .downcast()
+                .expect("a space's records only ever derive one type"),
+        )
+    }
+
     pub fn watermark(&self, repo: &Did<DefaultStr>) -> Option<Tid> {
         self.spaces
             .read()
@@ -214,6 +250,7 @@ impl PrivateIndex {
         };
         if let Some(space) = self.spaces.write().get_mut(repo) {
             space.derive(&collection, &rkey, &body.value);
+            space.derived = Derived::default();
             if space
                 .records
                 .entry(collection)
@@ -234,6 +271,7 @@ impl PrivateIndex {
     ) {
         if let Some(space) = self.spaces.write().get_mut(repo) {
             space.underive(collection, rkey);
+            space.derived = Derived::default();
             if let Some(tier) = space.records.get_mut(collection)
                 && tier.remove(rkey).is_some()
             {
@@ -285,6 +323,7 @@ impl PrivateIndex {
             space.owner = None;
             space.slug = None;
             space.watermark = None;
+            space.derived = Derived::default();
         }
     }
 
@@ -354,16 +393,29 @@ impl PrivateReader {
     ) -> Option<Vec<Arc<RecordBody>>> {
         self.0.records(repo, viewer, collection)
     }
+
+    pub fn derived<T: Any + Send + Sync>(
+        &self,
+        repo: &Did<DefaultStr>,
+        viewer: Option<&Did<DefaultStr>>,
+        build: impl FnOnce(Vec<Arc<RecordBody>>) -> T,
+    ) -> Option<Arc<T>> {
+        self.0.derived(repo, viewer, build)
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use super::*;
+    use crate::served::track_served;
     use bobbin_testkit::did;
     use bytes::Bytes;
     use jacquard_common::types::string::AtUri;
 
     const REPO: &str = "did:plc:reef";
+    const OWNER: &str = "did:plc:nel";
 
     fn body(collection: &str, rkey: &str, value: serde_json::Value) -> RecordBody {
         RecordBody {
@@ -397,5 +449,44 @@ mod tests {
         }
         assert!(index.past_record_limits(&did(REPO)));
         assert!(!index.past_record_limits(&did("did:plc:absent")));
+    }
+
+    async fn derive(index: &PrivateIndex, viewer: &str, builds: &AtomicUsize) -> Option<usize> {
+        let read = async {
+            index.derived(&did(REPO), Some(&did(viewer)), |records| {
+                builds.fetch_add(1, Ordering::Relaxed);
+                records.len()
+            })
+        };
+        track_served(read).await.0.map(|count| *count)
+    }
+
+    #[tokio::test]
+    async fn a_copy_is_built_once_until_the_records_change() {
+        let index = PrivateIndex::new();
+        let builds = AtomicUsize::new(0);
+        index.note_space(
+            Url::parse("https://knot.oyster.cafe").unwrap(),
+            &did(REPO),
+            None,
+        );
+        let manifest = serde_json::json!({"declaration": {"owner": OWNER, "name": "cove"}});
+        index.put_record(
+            &did(REPO),
+            body("org.tangled.repo.manifest", "self", manifest),
+        );
+        assert_eq!(derive(&index, OWNER, &builds).await, Some(1));
+        assert_eq!(derive(&index, OWNER, &builds).await, Some(1));
+        assert_eq!(derive(&index, "did:plc:stranger", &builds).await, None);
+        assert_eq!(builds.load(Ordering::Relaxed), 1);
+        let ticket = serde_json::json!({"title": "kelp"});
+        index.put_record(
+            &did(REPO),
+            body("org.tangled.track.ticket", "3kelp", ticket),
+        );
+        assert_eq!(derive(&index, OWNER, &builds).await, Some(2));
+        assert_eq!(builds.load(Ordering::Relaxed), 2);
+        index.drop_space(&did(REPO));
+        assert_eq!(derive(&index, OWNER, &builds).await, None);
     }
 }
