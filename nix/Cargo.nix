@@ -16588,7 +16588,7 @@ rec {
         src = pkgs.fetchgit {
           url = "https://tangled.org/boltless.me/jacquard";
           rev = "e9727173926bf4e78aa5863aaec65e61b78b9111";
-          sha256 = "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj";
+          sha256 = "0jw1dvm13lczqpxla402shz3ld8qxi95nl5jzlcps7all00prf3y";
         };
         authors = [
           "Orual <orual@nonbinary.computer>"
@@ -16767,7 +16767,7 @@ rec {
         src = pkgs.fetchgit {
           url = "https://tangled.org/boltless.me/jacquard";
           rev = "e9727173926bf4e78aa5863aaec65e61b78b9111";
-          sha256 = "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj";
+          sha256 = "0jw1dvm13lczqpxla402shz3ld8qxi95nl5jzlcps7all00prf3y";
         };
         libName = "jacquard_api";
         authors = [
@@ -16883,7 +16883,7 @@ rec {
         src = pkgs.fetchgit {
           url = "https://tangled.org/boltless.me/jacquard";
           rev = "e9727173926bf4e78aa5863aaec65e61b78b9111";
-          sha256 = "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj";
+          sha256 = "0jw1dvm13lczqpxla402shz3ld8qxi95nl5jzlcps7all00prf3y";
         };
         libName = "jacquard_axum";
         authors = [
@@ -17028,7 +17028,7 @@ rec {
         src = pkgs.fetchgit {
           url = "https://tangled.org/boltless.me/jacquard";
           rev = "e9727173926bf4e78aa5863aaec65e61b78b9111";
-          sha256 = "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj";
+          sha256 = "0jw1dvm13lczqpxla402shz3ld8qxi95nl5jzlcps7all00prf3y";
         };
         libName = "jacquard_common";
         authors = [
@@ -17361,7 +17361,7 @@ rec {
         src = pkgs.fetchgit {
           url = "https://tangled.org/boltless.me/jacquard";
           rev = "e9727173926bf4e78aa5863aaec65e61b78b9111";
-          sha256 = "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj";
+          sha256 = "0jw1dvm13lczqpxla402shz3ld8qxi95nl5jzlcps7all00prf3y";
         };
         procMacro = true;
         libName = "jacquard_derive";
@@ -17407,7 +17407,7 @@ rec {
         src = pkgs.fetchgit {
           url = "https://tangled.org/boltless.me/jacquard";
           rev = "e9727173926bf4e78aa5863aaec65e61b78b9111";
-          sha256 = "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj";
+          sha256 = "0jw1dvm13lczqpxla402shz3ld8qxi95nl5jzlcps7all00prf3y";
         };
         libName = "jacquard_identity";
         authors = [
@@ -17507,7 +17507,7 @@ rec {
         src = pkgs.fetchgit {
           url = "https://tangled.org/boltless.me/jacquard";
           rev = "e9727173926bf4e78aa5863aaec65e61b78b9111";
-          sha256 = "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj";
+          sha256 = "0jw1dvm13lczqpxla402shz3ld8qxi95nl5jzlcps7all00prf3y";
         };
         libName = "jacquard_lexicon";
         authors = [
@@ -17626,7 +17626,7 @@ rec {
         src = pkgs.fetchgit {
           url = "https://tangled.org/boltless.me/jacquard";
           rev = "e9727173926bf4e78aa5863aaec65e61b78b9111";
-          sha256 = "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj";
+          sha256 = "0jw1dvm13lczqpxla402shz3ld8qxi95nl5jzlcps7all00prf3y";
         };
         libName = "jacquard_oauth";
         authors = [
@@ -23248,7 +23248,7 @@ rec {
         src = pkgs.fetchgit {
           url = "https://tangled.org/boltless.me/jacquard";
           rev = "e9727173926bf4e78aa5863aaec65e61b78b9111";
-          sha256 = "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj";
+          sha256 = "0jw1dvm13lczqpxla402shz3ld8qxi95nl5jzlcps7all00prf3y";
         };
         libName = "mini_moka_wasm";
         dependencies = [
