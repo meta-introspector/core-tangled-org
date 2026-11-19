@@ -11,6 +11,7 @@ import (
 	"tangled.org/core/api/org_tangled"
 	deldb "tangled.org/core/deliberi/db"
 	"tangled.org/core/jetstream"
+	"tangled.org/core/sets"
 )
 
 // the part of the mirror client the sync reads through
@@ -74,18 +75,30 @@ func (s *privateSync) bootstrap(ctx context.Context, space syntax.DID) error {
 	if err := deldb.MarkPrivate(s.ing.db, space.String()); err != nil {
 		return err
 	}
+	listed := sets.New[string]()
 	for _, collection := range spaceCollections {
 		if !slices.Contains(held, collection) {
 			continue
 		}
-		if err := s.list(ctx, knot, space, collection, tip); err != nil {
+		if err := s.list(ctx, knot, space, collection, tip, listed); err != nil {
 			return err
 		}
 	}
-	return deldb.SaveWatermark(s.ing.db, space.String(), tip)
+	// the repo was listed to the end, so what it no longer has can go. a half-listed one
+	// would take members' notices with it, so a failure above never gets here
+	prune := func(x deldb.Execer) error {
+		// no owner means no manifest was listed, and nobody would count as a member
+		if deldb.GetRepoOwner(x, space.String()) != "" {
+			if err := deldb.PruneNonMembers(x, space.String()); err != nil {
+				return err
+			}
+		}
+		return deldb.PruneGone(x, space.String(), listed)
+	}
+	return s.ing.commit(prune, func(x deldb.Execer) error { return deldb.SaveWatermark(x, space.String(), tip) })
 }
 
-func (s *privateSync) list(ctx context.Context, knot, space syntax.DID, collection, tip string) error {
+func (s *privateSync) list(ctx context.Context, knot, space syntax.DID, collection, tip string, listed sets.Set[string]) error {
 	for cursor := ""; ; {
 		page, err := s.mirror.Records(ctx, knot, space, collection, cursor)
 		if err != nil {
@@ -96,6 +109,7 @@ func (s *privateSync) list(ctx context.Context, knot, space syntax.DID, collecti
 			if err != nil {
 				return fmt.Errorf("listing %s of %s: %w", collection, space, err)
 			}
+			listed.Insert(rec.Uri)
 			e, err := spaceEvent(space, tip, jetstream.CommitOperationCreate, collection, uri.RecordKey().String(), rec.Cid, rec.Value, false)
 			if err != nil {
 				return err

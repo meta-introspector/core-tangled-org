@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
+
+	"tangled.org/core/sets"
 )
 
 func MarkPrivate(e Execer, repoDid string) error {
@@ -103,6 +106,43 @@ func PruneNonMembers(e Execer, repoDid string) error {
 		repoDid,
 	)
 	return err
+}
+
+// the rows of a private repo about a record the mirror no longer lists. listed holds every uri
+// of the repo it does list, so it has to be complete
+func PruneGone(e Execer, repoDid string, listed sets.Set[string]) error {
+	prefix := "at://" + repoDid + "/"
+	rows, err := e.Query(`select id, at_uri, entity_at from notifications where repo_did = ?`, repoDid)
+	if err != nil {
+		return err
+	}
+	var gone []int64
+	for rows.Next() {
+		var id int64
+		var atUri, entityAt string
+		if err := rows.Scan(&id, &atUri, &entityAt); err != nil {
+			rows.Close()
+			return err
+		}
+		// state changes are keyed "<ticket>#<rev>"
+		record, _, _ := strings.Cut(atUri, "#")
+		for _, uri := range []string{record, entityAt} {
+			if strings.HasPrefix(uri, prefix) && !listed.Contains(uri) {
+				gone = append(gone, id)
+				break
+			}
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range gone {
+		if _, err := e.Exec(`delete from notifications where id = ?`, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // only a private repo's members may hear of it

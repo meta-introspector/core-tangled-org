@@ -53,6 +53,11 @@ func (m *fakeSpaceMirror) put(collection, rkey, value string) mirrorRecord {
 	return rec
 }
 
+func (m *fakeSpaceMirror) drop(collection, rkey string) {
+	uri := "at://" + repoDid + "/" + collection + "/" + rkey
+	m.records[collection] = slices.DeleteFunc(m.records[collection], func(r mirrorRecord) bool { return r.Uri == uri })
+}
+
 func (m *fakeSpaceMirror) KnotOf(context.Context, syntax.DID) (syntax.DID, error) {
 	return spaceKnot, m.knotErr
 }
@@ -244,4 +249,68 @@ func TestHalfListedBootstrapHoldsNothingAndRetries(t *testing.T) {
 		t.Errorf("watermark = %q, want the tip", got)
 	}
 	wantRecipients(t, w.ing)
+}
+
+const secondTicketUri = "at://" + repoDid + "/" + ticketNSID + "/2"
+
+// carol has a notice about the second ticket, and bob has that one and one about a comment on the first
+func (w *spaceWorld) busy(t *testing.T) {
+	t.Helper()
+	ctx := context.Background()
+	w.fill()
+	if err := w.bootstrap(ctx, repoDid); err != nil {
+		t.Fatal(err)
+	}
+	w.mirror.put(ticketNSID, "2", ticketJSON("open", editorDid, ""))
+	w.mirror.put(commentNSID, "c2", commentJSON(ticketUri, "", otherDid))
+	for _, e := range []*jetstream.Event{
+		frame(repoDid, jetstream.CommitOperationCreate, ticketNSID, "2", nextRev(), ticketJSON("open", editorDid, "")),
+		frame(repoDid, jetstream.CommitOperationCreate, commentNSID, "c2", nextRev(), commentJSON(ticketUri, "", otherDid)),
+	} {
+		if err := w.ing.applyPrivate(ctx, e, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(notifsFor(t, w.ing, ownerDid)) != 2 || len(notifsFor(t, w.ing, collabDid)) != 1 {
+		t.Fatalf("setup: owner has %d notices and carol %d", len(notifsFor(t, w.ing, ownerDid)), len(notifsFor(t, w.ing, collabDid)))
+	}
+	if err := deldb.LapsePrivateRepo(w.ing.db, repoDid); err != nil {
+		t.Fatal(err)
+	}
+	w.mirror.drop(collaboratorNSID, collabDid)
+	w.mirror.drop(ticketNSID, "2")
+	w.mirror.tip = nextRev()
+}
+
+func TestRebootstrapDropsNoticesOfWhoLeftAndOfWhatWasDeleted(t *testing.T) {
+	w := newSpaceWorld(t)
+	w.busy(t)
+
+	if err := w.bootstrap(context.Background(), repoDid); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := notifsFor(t, w.ing, collabDid); len(got) != 0 {
+		t.Errorf("carol still has %d notices", len(got))
+	}
+	got := notifsFor(t, w.ing, ownerDid)
+	if len(got) != 1 || got[0].AtUri != "at://"+repoDid+"/"+commentNSID+"/c2" {
+		t.Errorf("owner's notices = %+v, want only the one about the comment", got)
+	}
+	wantRecipients(t, w.ing, ownerDid)
+}
+
+func TestHalfListedRebootstrapDeletesNothing(t *testing.T) {
+	w := newSpaceWorld(t)
+	w.busy(t)
+	// the manifest is page 1 and the collaborators page 2
+	w.mirror.failRecordsPage = w.mirror.recordPages + 2
+
+	if err := w.bootstrap(context.Background(), repoDid); err == nil {
+		t.Fatal("a failed page went unnoticed")
+	}
+
+	if len(notifsFor(t, w.ing, collabDid)) != 1 || len(notifsFor(t, w.ing, ownerDid)) != 2 {
+		t.Errorf("a half-listed repo cost notices: owner %d, carol %d", len(notifsFor(t, w.ing, ownerDid)), len(notifsFor(t, w.ing, collabDid)))
+	}
 }
