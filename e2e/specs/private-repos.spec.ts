@@ -1,6 +1,8 @@
+import type { Did } from "@atcute/lexicons/syntax";
 import { expect, test, type Response } from "@playwright/test";
 
-import { config, seeded } from "../harness/config";
+import { collaborators, knotReadAs, repos } from "../harness/api";
+import { config, seeded, type Account } from "../harness/config";
 import {
 	bobbin,
 	branchesTab,
@@ -25,17 +27,20 @@ import {
 	type Where,
 	within
 } from "../harness/flow";
-import { stamp, type Reply } from "../harness/net";
+import { ok, sleep, stamp, until, type Reply } from "../harness/net";
 import {
+	bobbinAs,
 	bobbinLetsIn,
+	declaresRepo,
 	mintReadToken,
 	opensPrivatePull,
 	ownsPrivateRepo,
 	spindleReadTokens
 } from "../harness/private";
-import { spindle } from "../harness/services";
+import { privateKnotsOf, spindle } from "../harness/services";
 import {
 	addsCollaborator,
+	answerWith,
 	finishedRunOf,
 	finishedWorkflow,
 	forgetTheLogin,
@@ -270,8 +275,17 @@ const readsItAll = (flow: Flow) =>
 		.sees(not(testid("toggleSubscription")))
 		.step("the pull's patch is the branch's change", patchIsTheChange);
 
+const findsNothingAt = (pages: Where[]) => (flow: Flow) =>
+	pages
+		.reduce(
+			(chain, at) => chain.step(`${at.describe} answers 404`, missing(at)).sees(notFound),
+			flow
+		)
+		.step("the permalink stays put and names nothing in the repo", namesNothing)
+		.sees(not(link("secret.txt")));
+
 const findsNothing = (flow: Flow) =>
-	[
+	findsNothingAt([
 		page.repo,
 		page.issues,
 		page.issue(ticketId),
@@ -283,13 +297,7 @@ const findsNothing = (flow: Flow) =>
 		commitsTab,
 		tagsTab,
 		blob
-	]
-		.reduce(
-			(chain, at) => chain.step(`${at.describe} answers 404`, missing(at)).sees(notFound),
-			flow
-		)
-		.step("the permalink stays put and names nothing in the repo", namesNothing)
-		.sees(not(link("secret.txt")))
+	])(flow)
 		.step("the raw link answers 404", missing(raw))
 		.step("the pull's patch answers 404", missing(patch))
 		.step(
@@ -489,3 +497,287 @@ flow("a returning session opens its private repo without a reload")
 		await expect(link("secret.txt").locate(ctx.page, ctx)).toBeVisible({ timeout: 15_000 });
 	})
 	.step("both viewer cookies were set", holdsViewerCookies);
+
+const unclaimedPages = [
+	page.repo,
+	page.issues,
+	page.issue(ticketId),
+	issuesSearched,
+	branchesTab,
+	commitsTab,
+	tagsTab,
+	blob
+];
+
+// bobbin doubles a 1m backoff per missed claim and rechecks on its 1m tick
+const CLAIM_BACKOFF_MS = 60_000;
+const CLAIM_TICK_MS = 60_000;
+
+const untilBobbinAsksAgain = (sinceMs: number) => {
+	let ask = 0;
+	for (let backoff = CLAIM_BACKOFF_MS; ask <= sinceMs; backoff *= 2) {
+		ask += backoff + CLAIM_TICK_MS;
+	}
+	return ask - sinceMs;
+};
+
+const repoMadeAt = new WeakMap<Ctx, number>();
+
+const notesTheTime = async (ctx: Ctx) => {
+	repoMadeAt.set(ctx, Date.now());
+};
+
+const bobbinShowsOwnerOnceItAsksAgain = async (ctx: Ctx) => {
+	const wait = untilBobbinAsksAgain(Date.now() - (repoMadeAt.get(ctx) ?? 0)) + CLAIM_TICK_MS;
+	test.setTimeout(test.info().timeout + wait);
+	await bobbinLetsIn((ctx) => ctx.actor, true, wait)(ctx);
+};
+
+flow("a private repo whose owner never declared it is missing to everyone until they do")
+	.step("leave room for four readers", async () => {
+		test.setTimeout(test.info().timeout + 90_000);
+	})
+	.actor("bob")
+	.step("remember bob", remember("bob"))
+	.actor("owner")
+	.member()
+	.open(page.profile)
+	.step("note the time", notesTheTime)
+	.step(
+		"the owner makes a private repo on the knot and never declares it in pocket",
+		ownsPrivateRepo({
+			files: { "secret.txt": contents },
+			tag,
+			issue: issueTitle,
+			unclaimed: true
+		})
+	)
+	.step("the owner makes bob a collaborator through the knot", async (ctx) => {
+		await collaborators.add(ctx.actor, ctx.repo.did, bob(ctx));
+	})
+	// can't poll for sync because unclaimed and unsynced repos answer alike
+	.step("bobbin has had time to sync the repo", () => sleep(5_000))
+	.use(findsNothingAt(unclaimedPages))
+	.step(
+		"bobbin hides it from the owner",
+		bobbinLetsIn((ctx) => ctx.actor, false)
+	)
+	.step("bobbin hides it from bob", bobbinLetsIn(bob, false))
+
+	.actor("bob")
+	.open(page.profile)
+	.step("bob has viewer cookies of his own", holdsViewerCookies)
+	.use(findsNothingAt(unclaimedPages))
+
+	.actor(seeded.charlie)
+	.open(page.profile)
+	.use(findsNothingAt(unclaimedPages))
+	.step("signs out", forgetTheLogin)
+	.use(findsNothingAt(unclaimedPages))
+
+	.actor("owner")
+	.step("the owner declares the repo in pocket", declaresRepo)
+	.step("bobbin shows the owner the repo", bobbinShowsOwnerOnceItAsksAgain)
+	.step("bobbin shows bob the repo", bobbinLetsIn(bob, true))
+	.open(page.repo)
+	.step("the repo page renders privately", rendersPrivately(page.repo))
+	.sees(link("secret.txt"))
+
+	.actor("bob")
+	.open(page.repo)
+	.step("the repo page renders privately", rendersPrivately(page.repo))
+	.sees(link("secret.txt"))
+
+	.actor(seeded.charlie)
+	.open(page.profile)
+	.use(findsNothingAt(unclaimedPages))
+	.sendsNothingNaming(pds, (ctx) => ctx.repo.did);
+
+const ownersRepos = where(
+	"the owner's repositories",
+	(ctx) => `/${recall(ctx, "owner").handle}?tab=repos`
+);
+const repoLink = exactLink((ctx) => ctx.repo.name);
+const lock = text("Private repository");
+const noRepos = text("No repositories found.");
+
+const indexNowPings = new WeakMap<Ctx, string[]>();
+
+const makesPrivateInTheForm = async (ctx: Ctx) => {
+	const name = `e2e-${stamp()}`;
+	const pinged: string[] = [];
+	ctx.page.on("request", (request) => {
+		if (request.url().includes("/_internal/indexnow")) pinged.push(request.url());
+	});
+	indexNowPings.set(ctx, pinged);
+	const created = ctx.page.waitForResponse((response) =>
+		response.url().includes("/xrpc/org.tangled.repo.createRepo")
+	);
+	await testid("name").locate(ctx.page, ctx).fill(name);
+	await ctx.page.getByRole("radio", { name: "Private" }).check();
+	await testid("submit").locate(ctx.page, ctx).click();
+	const { did } = (await (await created).json()) as { did: Did };
+	ctx.adoptRepo({ did, name, private: true });
+};
+
+const declarationIsInPocket = async (ctx: Ctx) => {
+	const reply = await repos.declaration(ctx.actor, ctx.repo.name);
+	expect(ok("pocket getRecord", reply).value).toMatchObject({ repo: ctx.repo.did });
+};
+
+const knotHost = new URL(config.knotUrl).host;
+
+const pocketNamesTheKnot = (ctx: Ctx) =>
+	until(`pocket should list ${knotHost} among the private knots`, 30_000, async () => {
+		const knots = await privateKnotsOf(ctx.actor);
+		return [knots.includes(knotHost), `it lists ${JSON.stringify(knots)}`];
+	});
+
+const viewersOf = (ctx: Ctx): (Account | undefined)[] => [
+	recall(ctx, "owner"),
+	bob(ctx),
+	undefined,
+	seeded.charlie
+];
+
+const countsOf = (ctx: Ctx) =>
+	Promise.all(
+		viewersOf(ctx).flatMap((viewer) => [
+			bobbinAs(viewer, "org.tangled.repo.countRepos", { subject: recall(ctx, "owner").did }),
+			bobbinAs(viewer, "org.tangled.repo.countCollaboratorsBy", { subject: bob(ctx).did })
+		])
+	).then((replies) => replies.map((reply) => ok("a count", reply).count as number));
+
+const counted = new WeakMap<Ctx, number[]>();
+
+const notesTheCounts = async (ctx: Ctx) => {
+	counted.set(ctx, await countsOf(ctx));
+};
+
+const countsHaveNotMoved = async (ctx: Ctx) => {
+	expect(await countsOf(ctx)).toEqual(counted.get(ctx));
+};
+
+const listsTheRepo =
+	(viewer: (ctx: Ctx) => Account | undefined, shown: boolean) => async (ctx: Ctx) => {
+		const who = viewer(ctx);
+		const ofRepo = (uris: string[]) =>
+			uris.filter((uri) => uri.startsWith(`at://${ctx.repo.did}/`));
+		const listed = async (nsid: string, subject: Account) =>
+			ofRepo(
+				ok(
+					nsid,
+					await bobbinAs(who, nsid, { subject: subject.did, limit: "100" })
+				).items.map((item: { uri: string }) => item.uri)
+			);
+		await until(
+			`${who?.name ?? "a signed-out visitor"} should ${shown ? "" : "not "}see the repo listed`,
+			30_000,
+			async () => {
+				const found = [
+					...(await listed("org.tangled.repo.listRepos", recall(ctx, "owner"))),
+					...(await listed("org.tangled.repo.listCollaboratorsBy", bob(ctx)))
+				];
+				return [found.length === (shown ? 2 : 0), `it lists ${JSON.stringify(found)}`];
+			}
+		);
+	};
+
+flow("a private repo made in the form is listed with a lock to its members and to nobody else")
+	.step("leave room for four readers", async () => {
+		test.setTimeout(test.info().timeout + 150_000);
+	})
+	.actor("bob")
+	.step("remember bob", remember("bob"))
+	.actor("owner")
+	.step("remember the owner", remember("owner"))
+	.member()
+	.step("note what the counts say", notesTheCounts)
+	.open(page.newRepo)
+	.step("the owner makes a private repo in the form", makesPrivateInTheForm)
+	.at(page.repo, 45_000)
+	.step("the owner's pocket holds the declaration", declarationIsInPocket)
+	.step("pocket remembers which knot holds a private repo", pocketNamesTheKnot)
+	.step(
+		"bobbin shows the owner the repo",
+		bobbinLetsIn((ctx) => ctx.actor, true)
+	)
+	.use(addsCollaborator("bob"))
+	.step("bobbin shows bob the repo", bobbinLetsIn(bob, true))
+	.open(ownersRepos)
+	.sees(repoLink)
+	.sees(lock)
+	.step(
+		"bobbin lists it to the owner",
+		listsTheRepo((ctx) => ctx.actor, true)
+	)
+
+	.actor("bob")
+	.open(page.profile)
+	.step("bob has viewer cookies of his own", holdsViewerCookies)
+	.open(ownersRepos)
+	.sees(repoLink)
+	.sees(lock)
+	.step(
+		"bobbin lists it to bob",
+		listsTheRepo((ctx) => ctx.actor, true)
+	)
+
+	.actor(seeded.charlie)
+	.open(ownersRepos)
+	.sees(noRepos)
+	.sees(not(lock))
+	.step(
+		"bobbin lists it to a stranger",
+		listsTheRepo((ctx) => ctx.actor, false)
+	)
+	.step("signs out", forgetTheLogin)
+	.open(ownersRepos)
+	.sees(noRepos)
+	.sees(not(lock))
+	.step(
+		"bobbin lists it to nobody",
+		listsTheRepo(() => undefined, false)
+	)
+
+	.step("no count moved", countsHaveNotMoved)
+	.step("the form sent no IndexNow ping", async (ctx) => {
+		expect(indexNowPings.get(ctx)).toEqual([]);
+	})
+	.sendsNothingNaming(pds, (ctx) => ctx.repo.did);
+
+const MANIFEST = "org.tangled.repo.manifest";
+
+const knotAnswersMissing = (ctx: Ctx) =>
+	until(
+		"the knot should answer for the rolled back repo like a made-up one",
+		30_000,
+		async () => {
+			const ask = (repo: string) =>
+				knotReadAs(ctx.actor, repo, "com.atproto.repo.getRecord", {
+					repo,
+					collection: MANIFEST,
+					rkey: "self"
+				});
+			const [rolledBack, madeUp] = [await ask(ctx.repo.did), await ask(nowhere)];
+			return [
+				rolledBack.status === madeUp.status &&
+					rolledBack.body?.error === madeUp.body?.error,
+				`the knot answers ${rolledBack.status} ${JSON.stringify(rolledBack.body)}`
+			];
+		}
+	);
+
+flow("a private repo made while pocket is down is rolled back off the knot")
+	.actor("owner")
+	.member()
+	.open(page.newRepo)
+	.step(
+		"pocket answers every declaration with an error",
+		answerWith(/com\.bad-example\.pocket\.putRecord/, 502, "UpstreamFailure", "pocket is down")
+	)
+	.step("the owner makes a private repo in the form", makesPrivateInTheForm)
+	.sees(testid("errorAlert"))
+	.at(page.newRepo)
+	.step("the knot no longer has the repo", knotAnswersMissing)
+	.sendsNothingNaming(pds, (ctx) => ctx.repo.did);

@@ -71,6 +71,13 @@ export const serviceDo = async (
 		json
 	});
 
+export const knotReadAs = (
+	who: Account,
+	repo: string,
+	nsid: string,
+	params: Record<string, string>
+) => serviceDo(who, config.knotUrl, repo, nsid, { params });
+
 export const spindleGet = (who: Account, nsid: string, params: Record<string, string>) =>
 	serviceDo(who, config.spindleUrl, config.spindleDid, nsid, { params });
 export const spindlePost = (who: Account, nsid: string, json: object) =>
@@ -263,6 +270,11 @@ const pocketDo = async (
 		json: { collection: DECLARATION, rkey: name.toLowerCase(), record }
 	});
 
+const pocketDeclaration = (who: Account, name: string) =>
+	serviceDo(who, config.bobbinUrl, config.pocketServiceDid, "com.bad-example.pocket.getRecord", {
+		params: { collection: DECLARATION, rkey: name.toLowerCase() }
+	});
+
 // pocket can't resolve a new account's did doc for a moment
 const declareInPocket = (who: Account, name: string, record: Declaration) =>
 	until(`pocket should take the declaration of ${name}`, 15_000, async () => {
@@ -334,10 +346,39 @@ export const repos = {
 		}).catch(rollingBack(who, made));
 		return { did: made.did as Did, name: repoName, private: true as const };
 	},
+	createUnclaimed: async (who: Account, repoName: string, options: RepoOptions = {}) => {
+		const made = await createOnKnot(who, repoName, new Date().toISOString(), {
+			...options,
+			private: true
+		});
+		return { did: made.did as Did, name: repoName, private: true as const };
+	},
+	declare: (who: Account, repo: { did: Did; name: string }) =>
+		declareInPocket(who, repo.name, {
+			$type: DECLARATION,
+			repo: repo.did,
+			createdAt: new Date().toISOString()
+		}),
+	declaration: pocketDeclaration,
 	remove: removeRepo
 };
 
 const TICKET = "org.tangled.track.ticket";
+const COLLABORATOR = "org.tangled.graph.collaborator";
+
+export const collaborators = {
+	add: (who: Account, repo: string, subject: Account) =>
+		knotCall(who, repo, "com.atproto.repo.createRecord", {
+			collection: COLLABORATOR,
+			rkey: subject.did,
+			record: { $type: COLLABORATOR, createdAt: new Date().toISOString() }
+		}),
+	remove: (who: Account, repo: string, subject: Account) =>
+		knotCall(who, repo, "com.atproto.repo.deleteRecord", {
+			collection: COLLABORATOR,
+			rkey: subject.did
+		})
+};
 
 // the sites worker keeps claims and site configs itself, behind service auth
 const sitesDo = async (

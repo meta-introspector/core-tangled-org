@@ -477,6 +477,7 @@ export const settle = async (
 const KNOT_PREF = "org.tangled.temp.actor.defs#savedKnotPref";
 const SPINDLE_PREF = "org.tangled.temp.actor.defs#savedSpindlePref";
 const RECENTS_PREF = "org.tangled.temp.actor.defs#recentsPref";
+const PRIVATE_KNOTS_PREF = "org.tangled.temp.actor.defs#privateKnotsPref";
 
 export interface Saved {
 	knots: string[];
@@ -502,6 +503,11 @@ export const savedBy = async (who: Account): Promise<Saved> => {
 		spindles: hosts(stored.flatMap((pref) => (pref.$type === SPINDLE_PREF ? pref.items : [])))
 	};
 };
+
+export const privateKnotsOf = async (who: Account) =>
+	(await storedBy(who)).flatMap((pref) =>
+		pref.$type === PRIVATE_KNOTS_PREF ? pref.items.map((item) => item.value) : []
+	);
 
 export const recentsIn = async (who: Account) =>
 	(await storedBy(who)).flatMap((pref) => (pref.$type === RECENTS_PREF ? pref.items : []));

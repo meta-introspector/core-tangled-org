@@ -31,11 +31,22 @@ const shows = (
 		return [status === 200 && done(body), `${nsid} answered ${status} ${JSON.stringify(body)}`];
 	});
 
+export const bobbinAs = async (
+	who: Account | undefined,
+	nsid: string,
+	params: Record<string, string>
+) =>
+	request(
+		xrpc(config.bobbinUrl, nsid, params),
+		who ? { headers: { "x-tangled-viewer": await viewerToken(who) } } : {}
+	);
+
 export interface PrivateRepo {
 	files: Record<string, string>;
 	tag: string;
 	issue: string;
 	spindle?: string;
+	unclaimed?: true;
 }
 
 const declareRepo = async (owner: Account, repo: string) =>
@@ -48,10 +59,11 @@ const declareRepo = async (owner: Account, repo: string) =>
 	});
 
 export const ownsPrivateRepo =
-	({ files, tag, issue, spindle }: PrivateRepo) =>
+	({ files, tag, issue, spindle, unclaimed }: PrivateRepo) =>
 	async (ctx: Ctx) => {
 		const owner = ctx.actor;
-		const made = await repos.createPrivate(owner, `e2e-${stamp()}`, { spindle });
+		const make = unclaimed ? repos.createUnclaimed : repos.createPrivate;
+		const made = await make(owner, `e2e-${stamp()}`, { spindle });
 		ctx.adoptRepo(made);
 		attestsNothingFor(made.did);
 		// createRepo starts no lease, and signing in already listed this knot,
@@ -73,6 +85,7 @@ export const ownsPrivateRepo =
 		ctx.repo.heads.main = pushed.sha;
 		await pushAnnotatedTag(owner, made.did, tag, `release ${tag}`);
 		ctx.set(ticketId, await tickets.open(owner, made.did, issue));
+		if (unclaimed) return;
 
 		const token = await viewerToken(owner);
 		await shows(token, "the repo", "org.tangled.temp.repo.getRepoByName", {
@@ -98,27 +111,31 @@ export const ownsPrivateRepo =
 		});
 	};
 
-export const bobbinLetsIn = (who: (ctx: Ctx) => Account, allowed: boolean) => async (ctx: Ctx) => {
-	const token = await viewerToken(who(ctx));
-	const ask = (name: string) =>
-		request(
-			xrpc(config.bobbinUrl, "org.tangled.temp.repo.getRepoByName", {
-				owner: ctx.actor.did,
-				name
-			}),
-			{ headers: { "x-tangled-viewer": token } }
-		);
-	const missing = await ask(`e2e-missing-${stamp()}`);
-	const verb = allowed ? "show" : "hide";
-	await until(`bobbin should ${verb} the repo to ${who(ctx).name}`, 60_000, async () => {
-		const { status, body } = await ask(ctx.repo.name);
-		const hidden = status === missing.status && body?.error === missing.body?.error;
-		return [
-			allowed ? status === 200 : hidden,
-			`getRepoByName answered ${status} ${JSON.stringify(body)}`
-		];
-	});
-};
+export const declaresRepo = async (ctx: Ctx) => repos.declare(ctx.actor, ctx.repo);
+
+export const bobbinLetsIn =
+	(who: (ctx: Ctx) => Account, allowed: boolean, within = 60_000) =>
+	async (ctx: Ctx) => {
+		const token = await viewerToken(who(ctx));
+		const ask = (name: string) =>
+			request(
+				xrpc(config.bobbinUrl, "org.tangled.temp.repo.getRepoByName", {
+					owner: ctx.actor.did,
+					name
+				}),
+				{ headers: { "x-tangled-viewer": token } }
+			);
+		const missing = await ask(`e2e-missing-${stamp()}`);
+		const verb = allowed ? "show" : "hide";
+		await until(`bobbin should ${verb} the repo to ${who(ctx).name}`, within, async () => {
+			const { status, body } = await ask(ctx.repo.name);
+			const hidden = status === missing.status && body?.error === missing.body?.error;
+			return [
+				allowed ? status === 200 : hidden,
+				`getRepoByName answered ${status} ${JSON.stringify(body)}`
+			];
+		});
+	};
 
 export const mintReadToken = (who: Account, repo: string, lxm: string) =>
 	knotReply(who, repo, "org.tangled.repo.mintToken", {
