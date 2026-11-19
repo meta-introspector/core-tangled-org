@@ -2168,3 +2168,77 @@ async fn a_listed_indexer_without_a_lease_gets_the_missing_repo_answer_everywher
         "leased listed indexer on createRecord must get 401: {leased_write:?}"
     );
 }
+
+const GET_BLOB: &str = "com.atproto.sync.getBlob";
+
+async fn blob_by_header(router: &Router, repo: &RepoDid, cid: &str) -> http::Response<Body> {
+    let auth = jwt(GET_BLOB, &owner(), &knot_audience(), LIVE);
+    let uri = format!("/xrpc/com.atproto.sync.getBlob?did={repo}&cid={cid}");
+    let mut request = request("GET", &uri, Some(&auth), None, Body::empty());
+    request.extensions_mut().insert(ConnectInfo(next_peer()));
+    router.clone().oneshot(request).await.unwrap()
+}
+
+async fn fill_download_slots(rig: &Rig) -> Vec<http::Response<Body>> {
+    let (hidden, cid) = (&rig.hidden.did, &rig.hidden.facts.blob);
+    let mut holding = Vec::new();
+    for _ in 0..8 {
+        holding.push(blob_by_header(&rig.router, hidden, cid).await);
+    }
+    holding
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn streamed_blobs_hold_a_download_slot_until_their_body_is_dropped() {
+    use http_body::Body as _;
+    let rig = rig(Mode::Full, Depth::Rich).await;
+    let (hidden, cid) = (&rig.hidden.did, &rig.hidden.facts.blob);
+    let mut holding = fill_download_slots(&rig).await;
+    let first = holding.last().unwrap();
+    assert_eq!(first.status(), StatusCode::OK);
+    assert_eq!(
+        first.headers()[header::CONTENT_LENGTH],
+        PNG.len().to_string()
+    );
+    assert!(
+        first.body().size_hint().exact().is_none(),
+        "getBlob buffered the whole attachment instead of streaming it"
+    );
+
+    let wait = std::time::Duration::from_millis(300);
+    let busy = tokio::time::timeout(wait, blob_by_header(&rig.router, hidden, cid)).await;
+    assert!(busy.is_err(), "a ninth download didn't wait for a slot");
+
+    holding.pop();
+    let freed = tokio::time::timeout(wait * 10, blob_by_header(&rig.router, hidden, cid)).await;
+    let body = axum::body::to_bytes(freed.unwrap().into_body(), usize::MAX)
+        .await
+        .unwrap();
+    assert_eq!(body.as_ref(), PNG);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_blob_swept_while_its_download_waits_for_a_slot_is_missing_not_a_server_error() {
+    let rig = rig(Mode::Full, Depth::Rich).await;
+    let (hidden, cid) = (rig.hidden.did.clone(), rig.hidden.facts.blob.clone());
+    let mut holding = fill_download_slots(&rig).await;
+    let router = rig.router.clone();
+    let waiting = {
+        let (hidden, cid) = (hidden.clone(), cid.clone());
+        tokio::spawn(async move { blob_by_header(&router, &hidden, &cid).await })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+    let oid = LfsOid::from_digest(knot_types::Sha256Digest::hash(PNG));
+    let (_, path) = rig
+        .world
+        .lfs
+        .object_file(Pool::Attachments, &hidden, &oid)
+        .unwrap()
+        .unwrap();
+    std::fs::remove_file(path).unwrap();
+    holding.pop();
+
+    let response = waiting.await.unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+}

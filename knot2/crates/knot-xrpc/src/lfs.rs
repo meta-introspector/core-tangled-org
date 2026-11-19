@@ -96,6 +96,10 @@ impl LfsWeb {
         &self.store
     }
 
+    pub(crate) async fn download_permit(&self) -> Option<OwnedSemaphorePermit> {
+        Arc::clone(&self.downloads).acquire_owned().await.ok()
+    }
+
     fn spawn_probe(readiness: Arc<Readiness>, store: Lfs) {
         tokio::spawn(async move {
             let mut guard = ProbeGuard {
@@ -563,14 +567,11 @@ async fn serve_object<H: HttpTransport, C: Clock>(
         return not_modified(&etag, cache);
     }
     crate::reads::reconcile_if_range(&mut request, &etag, None);
-    let permit = match Arc::clone(&lfs.downloads).acquire_owned().await {
-        Ok(permit) => permit,
-        Err(_) => {
-            return fail(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "server is shutting down, retry shortly",
-            );
-        }
+    let Some(permit) = lfs.download_permit().await else {
+        return fail(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "server is shutting down, retry shortly",
+        );
     };
     let served = ServeFile::new(path)
         .oneshot(request)
@@ -598,12 +599,7 @@ async fn serve_object<H: HttpTransport, C: Clock>(
             headers.insert(header::ETAG, value);
         }
     }
-    response.map(|body| {
-        Body::new(PermitBody {
-            body,
-            _permit: permit,
-        })
-    })
+    response.map(|body| PermitBody::wrap(body, permit))
 }
 
 async fn object_upload_named<H: HttpTransport, C: Clock>(
@@ -1028,9 +1024,18 @@ async fn fetch_remote_object<H: HttpTransport, C: Clock>(
     }
 }
 
-struct PermitBody {
+pub(crate) struct PermitBody {
     body: Body,
     _permit: OwnedSemaphorePermit,
+}
+
+impl PermitBody {
+    pub(crate) fn wrap(body: Body, permit: OwnedSemaphorePermit) -> Body {
+        Body::new(Self {
+            body,
+            _permit: permit,
+        })
+    }
 }
 
 impl http_body::Body for PermitBody {

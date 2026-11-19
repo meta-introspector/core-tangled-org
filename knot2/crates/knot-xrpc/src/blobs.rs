@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use axum::body::Bytes;
+use axum::body::{Body, Bytes};
 use axum::extract::State;
 use axum::http::{HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -21,6 +21,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::error::XrpcError;
+use crate::lfs::PermitBody;
 use crate::query::{Limit, Offset, Since, ValidatedQuery};
 use crate::run_blocking;
 use crate::{Method, XrpcState};
@@ -160,28 +161,34 @@ pub(crate) async fn get_blob<H: HttpTransport, C: Clock>(
     ValidatedQuery(params): ValidatedQuery<GetBlobParams>,
 ) -> Result<Response, XrpcError> {
     let found = crate::atproto::resolve_for_reader(&state, &params.did, &headers, &method).await?;
-    let lfs = &state.lfs;
     let oid = LfsOid::from_digest(params.cid.digest());
     let store = found
         .grant
         .as_ref()
-        .map(|grant| lfs.open(grant))
+        .map(|grant| state.lfs.open(grant))
         .ok_or_else(blob_not_found)?;
-    let bytes = run_blocking(move || {
-        let read = store
-            .read(Pool::Attachments, &oid)
-            .map_err(|error| match error {
-                LfsError::NotFound { .. } => blob_not_found(),
-                other => XrpcError::internal(other.to_string()),
-            })?;
-        let mut body = read;
-        let mut bytes = Vec::new();
-        std::io::Read::read_to_end(&mut body, &mut bytes)
-            .map_err(|error| XrpcError::internal(error.to_string()))?;
-        Ok::<_, XrpcError>(bytes)
+    let (mime, size, path) = run_blocking(move || {
+        let (size, path) = store
+            .object_file(Pool::Attachments, &oid)
+            .map_err(|error| XrpcError::internal(error.to_string()))?
+            .ok_or_else(blob_not_found)?;
+        Ok::<_, XrpcError>((
+            sniffed_kind(&store, &oid).unwrap_or(OCTET_STREAM),
+            size,
+            path,
+        ))
     })
     .await?;
-    let mime = knot_record::attachment::sniffed(&bytes).unwrap_or(OCTET_STREAM);
+    let permit = state.lfs.download_permit().await.ok_or_else(|| {
+        XrpcError::overloaded("The server is shutting down, so please retry shortly.")
+    })?;
+    // sweep can delete the file while download_permit waits
+    let file = tokio::fs::File::open(path)
+        .await
+        .map_err(|error| match error.kind() {
+            std::io::ErrorKind::NotFound => blob_not_found(),
+            _ => XrpcError::internal(error.to_string()),
+        })?;
     Ok((
         StatusCode::OK,
         [
@@ -189,7 +196,7 @@ pub(crate) async fn get_blob<H: HttpTransport, C: Clock>(
                 header::CONTENT_TYPE,
                 HeaderValue::from_str(mime).expect("a sniffed mime is a header value"),
             ),
-            (header::CONTENT_LENGTH, HeaderValue::from(bytes.len())),
+            (header::CONTENT_LENGTH, HeaderValue::from(size.get())),
             (
                 HeaderName::from_static("x-content-type-options"),
                 HeaderValue::from_static("nosniff"),
@@ -199,7 +206,10 @@ pub(crate) async fn get_blob<H: HttpTransport, C: Clock>(
                 HeaderValue::from_static(BLOB_CSP),
             ),
         ],
-        bytes,
+        PermitBody::wrap(
+            Body::from_stream(tokio_util::io::ReaderStream::new(file)),
+            permit,
+        ),
     )
         .into_response())
 }
