@@ -9,6 +9,7 @@
 		defaultBranch?: string;
 		knot: string;
 		spindle?: string;
+		private?: boolean;
 	}
 
 	export interface RepoCreationContext {
@@ -34,6 +35,7 @@
 	import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
 	import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
 	import { listDelegatedAccounts } from "#lib/api/delegation.ts";
+	import { keepLeaseOn } from "#lib/api/leases.ts";
 	import {
 		addCollaborators,
 		listOrganizationMembers,
@@ -41,6 +43,7 @@
 	} from "#lib/api/orgMembers.ts";
 	import {
 		BRANCH_NAME_MAX_BYTES,
+		awaitRepoShown,
 		branchNameProblem,
 		validateRepoName
 	} from "#lib/api/repoCreate.ts";
@@ -64,14 +67,16 @@
 	import FormStep from "#lib/components/ui/FormStep.svelte";
 	import FormStepDisclosure from "#lib/components/ui/FormStepDisclosure.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
+	import Radio from "#lib/components/ui/Radio.svelte";
 	import Spinner from "#lib/components/ui/Spinner.svelte";
 
 	interface Props {
-		initial: Omit<RepoCreationValues, "knot" | "spindle">;
+		initial: Omit<RepoCreationValues, "knot" | "spindle" | "private">;
 		submitLabel: string;
 		pendingLabel: string;
 		icon: Component<SvelteHTMLElements["svg"]>;
 		submit: RepoCreationSubmit;
+		canBePrivate?: boolean;
 		delegationDid?: string;
 		ownerHandle?: string;
 		class?: string;
@@ -83,6 +88,7 @@
 		pendingLabel,
 		icon,
 		submit,
+		canBePrivate = false,
 		delegationDid,
 		ownerHandle,
 		class: className
@@ -178,6 +184,7 @@
 	let name = $state(untrack(() => initial.name));
 	let description = $state(untrack(() => initial.description));
 	let defaultBranch = $state(untrack(() => initial.defaultBranch ?? "main"));
+	let visibility = $state<"public" | "private">("public");
 	const nameLength = $derived([...name].length);
 	const nameError = $derived.by(() => {
 		if (!name) return undefined;
@@ -233,6 +240,7 @@
 		const controller = user;
 		const selectedOwner = owner;
 		if (!selectedOwner) throw new Error("Select a repository owner.");
+		const makePrivate = canBePrivate && visibility === "private";
 		const agent = await agentForOwner(selectedOwner.did);
 		if (auth.currentUser?.did !== controller.did)
 			throw new Error("The active account changed. Try again.");
@@ -250,7 +258,8 @@
 				description,
 				knot: selectedKnot,
 				...(showDefaultBranch ? { defaultBranch: defaultBranch.trim() } : {}),
-				...(selectedSpindle ? { spindle: selectedSpindle } : {})
+				...(selectedSpindle ? { spindle: selectedSpindle } : {}),
+				...(makePrivate ? { private: true } : {})
 			},
 			{ user: selectedOwner, agent }
 		);
@@ -265,6 +274,15 @@
 						() => `${home}/settings/access`
 					)
 				: home;
+		// org repos wait for the grants above before bobbin shows them to the controller
+		if (makePrivate && destination === home) {
+			keepLeaseOn(await auth.agentFor(controller.did), {
+				repoDid: repo.repoDid,
+				knot: selectedKnot,
+				private: true
+			});
+			await awaitRepoShown(auth.bobbinUrl, repo.repoDid);
+		}
 		await goto(resolve(destination as "/"));
 	});
 
@@ -382,6 +400,30 @@
 							>
 								{branchError}
 							</p>
+						{/if}
+					{/snippet}
+				</Field>
+			{/if}
+
+			{#if canBePrivate}
+				<Field label="Visibility" group>
+					<div class="flex flex-col gap-2xs">
+						<div class="flex min-h-8 items-center">
+							<Radio value="public" bind:group={visibility} name="visibility">
+								Public
+							</Radio>
+						</div>
+						<div class="flex min-h-8 items-center">
+							<Radio value="private" bind:group={visibility} name="visibility">
+								Private
+							</Radio>
+						</div>
+					</div>
+					{#snippet subtitle()}
+						{#if visibility === "private"}
+							Only you and the collaborators you add can see it.
+						{:else}
+							Anyone can see it.
 						{/if}
 					{/snippet}
 				</Field>

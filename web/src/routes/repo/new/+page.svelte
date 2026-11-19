@@ -28,8 +28,8 @@
 		</h1>
 		<span>
 			<p class="mb-2xs typography-paragraph-small text-foreground-subtle">
-				Repositories contain a project's files and version history. All repositories are
-				publicly accessible.
+				Repositories contain a project's files and version history. A repository is public
+				unless you make it private.
 			</p>
 			<p class="typography-paragraph-small text-foreground-subtle">
 				You can also
@@ -46,6 +46,7 @@
 			initial={{ name: "", description: "", defaultBranch: "main" }}
 			delegationDid={data.publicConfig.delegationDid}
 			ownerHandle={page.url.searchParams.get("owner") ?? undefined}
+			canBePrivate
 			submitLabel="Create repository"
 			pendingLabel="Creating repository…"
 			icon={BookPlus}
