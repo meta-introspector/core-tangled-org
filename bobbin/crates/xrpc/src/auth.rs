@@ -1,19 +1,20 @@
 use std::sync::Arc;
 
 use axum::extract::{FromRequestParts, MatchedPath};
-use axum::http::HeaderValue;
+use axum::http::HeaderMap;
 use axum::http::request::Parts;
 use bobbin_edge_index::{ParsedCid, Watch};
 use bobbin_space_sync::{PrivateHit, PrivateReader};
 use jacquard_axum::service_auth::{
     ExtractOptionalServiceAuth, ExtractServiceAuth, ServiceAuthError, VerifiedServiceAuth,
 };
-use jacquard_common::service_auth::{ServiceAuthError as ClaimsError, parse_jwt, verify_signature};
+use jacquard_common::service_auth::ServiceAuthError as ClaimsError;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::types::string::AtUri;
 use jacquard_common::{DefaultStr, IntoStatic as _};
+use service_jwt::bearer_of;
 use tangled_axum::atproto::resolve_signing_key;
 
 use crate::copy::PrivateCopy;
@@ -37,35 +38,32 @@ pub(crate) fn signed_viewer(state: &AppState, token: &str) -> Option<Verified> {
 
 pub(crate) async fn pusher(
     state: &AppState,
-    push: &HeaderValue,
+    headers: &HeaderMap,
     repos: &[Did<DefaultStr>],
 ) -> Option<Verified> {
-    let token = push.to_str().ok()?.strip_prefix("Bearer ")?;
-    let parsed = parse_jwt(token).ok()?;
-    let claims = parsed.claims();
+    let token = bearer_of(headers)?.ok()?;
+    let claims = token.unverified();
     let now = state.clock.now_unix_micros().raw() / 1_000_000;
     let live = u64::try_from(claims.exp).is_ok_and(|exp| exp > now);
-    let lxm = claims.lxm.as_ref().map(|lxm| lxm.as_str());
-    if !live || lxm != Some(PUSH_LXM) {
+    if !live || claims.lxm.as_deref() != Some(PUSH_LXM) {
         return None;
     }
-    let key = resolve_signing_key(&*state.directory, &claims.iss)
-        .await
-        .ok()?;
-    verify_signature(&parsed, &key).ok()?;
-    // check audience after `verify_signature` or `state.private.knot` timing leaks private repos
-    let audience = claims.aud.audience();
+    let iss = Did::new_owned(&claims.iss).ok()?;
+    let key = resolve_signing_key(&*state.directory, &iss).await.ok()?;
+    token.verify(&key).ok()?;
+    // check audience after `verify` or `state.private.knot` timing leaks private repos
+    let audience = claims
+        .aud
+        .split_once('#')
+        .map_or(claims.aud.as_str(), |(did, _)| did);
     let aimed = |repo: &Did<DefaultStr>| {
-        audience.as_str() == repo.as_str()
+        audience == repo.as_str()
             || state
                 .private
                 .knot(repo)
-                .is_none_or(|knot| audience.as_str().eq_ignore_ascii_case(&knot))
+                .is_none_or(|knot| audience.eq_ignore_ascii_case(&knot))
     };
-    if !repos.iter().all(aimed) {
-        return None;
-    }
-    Did::new_owned(claims.iss.as_str()).ok().map(Verified)
+    repos.iter().all(aimed).then_some(Verified(iss))
 }
 
 #[derive(Clone, Default)]

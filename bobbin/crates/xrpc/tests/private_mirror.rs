@@ -1976,6 +1976,20 @@ async fn a_push_aimed_at_the_repo_itself_is_vouched_for_like_one_at_its_knot() {
 }
 
 #[tokio::test]
+async fn a_push_token_is_read_whatever_the_case_of_its_scheme() {
+    let w = world().await;
+    let owner = push(&w.owner, PUSH, now());
+    let request = Request::post(format!("/xrpc/{DELETE}"))
+        .header("content-type", "application/json")
+        .header("authorization", format!("bearer {owner}"))
+        .body(Body::from(delete_of(PRIVATE)))
+        .unwrap();
+    w.app.clone().oneshot(request).await.unwrap();
+    let asked = w.asked().await;
+    assert_eq!(vouched(asked.last().unwrap()).len(), 1);
+}
+
+#[tokio::test]
 async fn a_client_sent_token_never_rides_a_write() {
     let w = world().await;
     let body = delete_of(PRIVATE);

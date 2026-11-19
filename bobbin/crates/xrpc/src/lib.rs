@@ -4458,7 +4458,7 @@ fn written_repos(body: &[u8]) -> Vec<Did<DefaultStr>> {
 // the push token only says who asks. the mirror needs bobbin's word that they may see the repo
 async fn vouch_for_write(
     state: &AppState,
-    push: &HeaderValue,
+    headers: &HeaderMap,
     body: &[u8],
     nsid: &Nsid<DefaultStr>,
 ) -> Result<Option<String>, XrpcError> {
@@ -4467,7 +4467,7 @@ async fn vouch_for_write(
     }
     let repos = written_repos(body);
     // checked for an unknown repo too, otherwise the time it takes gives a private repo away
-    let pusher = auth::pusher(state, push, &repos).await;
+    let pusher = auth::pusher(state, headers, &repos).await;
     if refuses_any_repo(state, repos.clone(), pusher.as_ref())
         || !admits_any_repo(state, repos.clone(), pusher.as_ref())
     {
@@ -4490,7 +4490,7 @@ async fn proxy_mirror_write_handler(
         .ok_or_else(|| XrpcError::AuthRequired("the mirror needs a service-auth token".into()))?;
 
     let url = format!("{}xrpc/{nsid}", mirror.host().url().as_str(),);
-    let url = match vouch_for_write(&state, token, &body, &nsid).await? {
+    let url = match vouch_for_write(&state, &headers, &body, &nsid).await? {
         Some(vouched) => format!("{url}?{ARCHIVE_TOKEN_PARAM}={vouched}"),
         None => url,
     };
