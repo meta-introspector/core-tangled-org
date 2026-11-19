@@ -307,6 +307,12 @@ fn with_param(request: &Request, name: &str, value: &str) -> Request {
     asked
 }
 
+fn with_subject(request: &Request, subject: &str) -> Request {
+    let mut asked = request.clone();
+    asked.query.retain(|(name, _)| name != "subject");
+    with_param(&asked, "subject", subject)
+}
+
 fn nsid(nsid: &str) -> Nsid<DefaultStr> {
     Nsid::new_owned(nsid).unwrap()
 }
@@ -840,6 +846,16 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
                 with_param(request, "cursor", &key.encode_token())
             },
         )
+        .variant(
+            "org.tangled.repo.listCollaboratorsBy",
+            "of a collaborator on the private repo",
+            |request| with_subject(request, HELPER),
+        )
+        .variant(
+            "org.tangled.repo.listCollaboratorsBy",
+            "of one removed from it",
+            |request| with_subject(request, FORMER),
+        )
         .nothing_private(
             "org.tangled.temp.git.syncFork",
             "a private repo can't be forked",
@@ -866,6 +882,18 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
         .skip(
             "com.bad-example.pocket.putPreferences",
             "the caller's own preferences at the pocket service, names no repo",
+        )
+        .skip(
+            "com.bad-example.pocket.getRecord",
+            "the caller's own records at the pocket service, names no repo",
+        )
+        .skip(
+            "com.bad-example.pocket.putRecord",
+            "the caller's own records at the pocket service, names no repo",
+        )
+        .skip(
+            "com.bad-example.pocket.deleteRecord",
+            "the caller's own records at the pocket service, names no repo",
         )
         .footprint(move || {
             let footprint: Footprint = upstreams

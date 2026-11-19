@@ -259,8 +259,6 @@ pub struct AppState {
     pub search: Arc<dyn SearchReader>,
     /// Zoekt-backed code search. `None` when unconfigured, and the endpoint answers 501.
     pub codesearch: Option<Arc<CodeSearch>>,
-    /// Pocket, holding per-account preferences. `None` when unconfigured, and the
-    /// two `com.bad-example.pocket.*` endpoints answer 501.
     pub pocket: Option<Arc<PocketProxy>>,
     pub actors: Arc<ActorIndex>,
     pub resolver: Arc<RepoIdResolver>,
@@ -767,19 +765,12 @@ pub fn router_and_served(state: AppState) -> (Router, Vec<String>) {
             get(resolve_mini_doc),
         )
         .route(
-            &format!("/xrpc/{}", pocket::GET_PREFERENCES),
-            get(pocket::get_preferences),
-        )
-        .route(
-            &format!("/xrpc/{}", pocket::PUT_PREFERENCES),
-            axum::routing::post(pocket::put_preferences),
-        )
-        .route(
             &format!("/xrpc/{UNMARK_LIAR_ACCOUNT}"),
             axum::routing::post(unmark_liar_account),
         )
         .route("/.well-known/did.json", get(did_document))
         .merge(mirror_routes())
+        .merge(pocket::routes())
         .merge(notices::routes())
         .merge(viewer::browser_routes());
     let servers = viewer::server_routes();
