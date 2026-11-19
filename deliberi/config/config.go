@@ -24,6 +24,9 @@ type Config struct {
 
 	BaseURL string `env:"DELIBERI_BASE_URL, default=https://tangled.org"`
 
+	// multibase P-256 key behind deliberi's did document; unset leaves private repos off
+	ServicePrivateKey string `env:"DELIBERI_SERVICE_PRIVATE_KEY"`
+
 	Pds     PdsConfig     `env:",prefix=DELIBERI_PDS_"`
 	Resend  ResendConfig  `env:",prefix=DELIBERI_RESEND_"`
 	Posthog PosthogConfig `env:",prefix=DELIBERI_POSTHOG_"`

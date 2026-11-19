@@ -2,10 +2,13 @@ package deliberi
 
 import (
 	"encoding/json"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/bluesky-social/indigo/atproto/atcrypto"
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"tangled.org/core/deliberi/config"
 	delxrpc "tangled.org/core/deliberi/xrpc"
@@ -16,7 +19,7 @@ func TestDIDDocumentAdvertisesDeliberi(t *testing.T) {
 	router := chiMount(&delxrpc.Xrpc{
 		Config:      &config.Config{Hostname: "notifs.example.com:8443"},
 		ServiceAuth: &serviceauth.ServiceAuth{},
-	})
+	}, nil)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/.well-known/did.json", nil))
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/did+json" {
@@ -33,5 +36,50 @@ func TestDIDDocumentAdvertisesDeliberi(t *testing.T) {
 	}
 	if doc.DID != "did:web:notifs.example.com%3A8443" || len(doc.Service) != 1 || doc.Service[0] != want {
 		t.Fatalf("unexpected DID document: %+v", doc)
+	}
+	if len(doc.VerificationMethod) != 0 {
+		t.Fatalf("a deliberi without a key advertised one: %+v", doc.VerificationMethod)
+	}
+}
+
+func TestDIDDocumentCarriesTheSigningKey(t *testing.T) {
+	key, err := atcrypto.GeneratePrivateKeyP256()
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := serviceauth.NewSigner(serviceauth.DidWeb("deliberi.example"), key.Multibase())
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	x := &delxrpc.Xrpc{
+		Config:      &config.Config{Hostname: "deliberi.example"},
+		Logger:      logger,
+		ServiceAuth: serviceauth.NewServiceAuth(logger, identity.NewMockDirectory(), "did:web:deliberi.example"),
+	}
+
+	rec := httptest.NewRecorder()
+	chiMount(x, signer).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/.well-known/did.json", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	var doc identity.DIDDocument
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	parsed := identity.ParseIdentity(&doc)
+	served, err := parsed.PublicKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := key.PublicKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.DID != "did:web:deliberi.example" || !served.Equal(want) {
+		t.Fatalf("served document %s isn't deliberi's", rec.Body.String())
+	}
+	if len(doc.Service) != 1 || doc.Service[0].ID != "#tangled_deliberi" {
+		t.Fatalf("the signed document lost deliberi's service: %+v", doc.Service)
 	}
 }

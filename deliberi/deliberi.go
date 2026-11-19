@@ -59,6 +59,14 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	dispatcher := NewDispatcher(database, sender, cfg.Resend, cfg.BaseURL, resolver, log.SubLogger(logger, "digest"), cfg.Dev)
 	go dispatcher.Start(ctx)
 
+	var signer *serviceauth.Signer
+	if cfg.ServicePrivateKey != "" {
+		signer, err = serviceauth.NewSigner(serviceauth.DidWeb(cfg.Hostname), cfg.ServicePrivateKey)
+		if err != nil {
+			return fmt.Errorf("loading service signing key: %w", err)
+		}
+	}
+
 	serviceAuth := serviceauth.NewServiceAuth(logger, resolver.Directory(), serviceauth.DidWeb(cfg.Hostname).String())
 	x := &delxrpc.Xrpc{
 		DB:          database,
@@ -72,7 +80,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 		KV:          emailKV,
 	}
 
-	srv := &http.Server{Addr: cfg.ListenAddr, Handler: chiMount(x)}
+	srv := &http.Server{Addr: cfg.ListenAddr, Handler: chiMount(x, signer)}
 	go func() {
 		logger.Info("starting http server", "addr", cfg.ListenAddr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -99,7 +107,8 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	return nil
 }
 
-func chiMount(x *delxrpc.Xrpc) http.Handler {
+// signer is nil when private repos are off
+func chiMount(x *delxrpc.Xrpc, signer *serviceauth.Signer) http.Handler {
 	mux := chi.NewRouter()
 	doc := identity.DIDDocument{
 		DID: serviceauth.DidWeb(x.Config.Hostname),
@@ -108,6 +117,9 @@ func chiMount(x *delxrpc.Xrpc) http.Handler {
 			Type:            "TangledDeliberi",
 			ServiceEndpoint: "https://" + x.Config.Hostname,
 		}},
+	}
+	if signer != nil {
+		doc.VerificationMethod = signer.DIDDocument().VerificationMethod
 	}
 	mux.Get("/.well-known/did.json", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/did+json")
