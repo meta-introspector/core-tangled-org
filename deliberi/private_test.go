@@ -147,9 +147,12 @@ func TestPrivateMentionsOnlyReachMembersAndNeverResolveStrangers(t *testing.T) {
 	}
 }
 
+func manifestJSON(owner string) string {
+	return `{"$type":"org.tangled.repo.manifest","createdAt":"2026-01-01T00:00:00Z","declaration":{"owner":"` + owner + `","name":"my-repo"}}`
+}
+
 func manifestFrame(rev, owner string) *jetstream.Event {
-	return frame(repoDid, jetstream.CommitOperationUpdate, repoManifestNSID, "self", rev,
-		`{"$type":"org.tangled.repo.manifest","createdAt":"2026-01-01T00:00:00Z","declaration":{"owner":"`+owner+`","name":"my-repo"}}`)
+	return frame(repoDid, jetstream.CommitOperationUpdate, repoManifestNSID, "self", rev, manifestJSON(owner))
 }
 
 func TestPrivateRepoDropsNoticesOfAMemberWhoLeaves(t *testing.T) {
