@@ -64,6 +64,7 @@ const scopes = [
 	"rpc:farm.tranquil.delegation.listControlledAccounts?aud=*",
 	"rpc:org.tangled.repo.createRepo?aud=*",
 	"rpc:org.tangled.repo.deleteRepo?aud=*",
+	"rpc:org.tangled.repo.mintLink?aud=*",
 	"rpc:org.tangled.repo.mintToken?aud=*",
 	"rpc:org.tangled.review.submitPatch?aud=*",
 	"rpc:org.tangled.space.listSpaces?aud=*",
