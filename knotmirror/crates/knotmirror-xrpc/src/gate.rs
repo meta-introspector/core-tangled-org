@@ -365,14 +365,13 @@ mod tests {
     use axum::extract::{Path as UrlPath, State};
     use axum::http::{HeaderMap, StatusCode, header};
     use axum::routing::get;
-    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use bobbin_runtime::{OsEntropy, ReqwestHttp, SystemClock};
     use jacquard_axum::service_auth::ServiceAuthConfig;
     use jacquard_common::deps::fluent_uri::Uri as BaseUri;
     use jacquard_common::types::nsid::Nsid;
     use jacquard_identity::JacquardResolver;
     use jacquard_identity::resolver::PlcSource;
-    use k256::ecdsa::{Signature, SigningKey, signature::Signer as _};
+    use k256::ecdsa::SigningKey;
     use knotmirror_git::layout::PrivateLayout;
     use knotmirror_types::{KnotPolicy, ProxiedService, ServiceSigner};
     use serde_json::{Value, json};
@@ -453,14 +452,7 @@ mod tests {
     }
 
     fn sign_with(seed: u8, claims: &Value) -> String {
-        let key = SigningKey::from_slice(&[seed; 32]).unwrap();
-        let input = format!(
-            "{}.{}",
-            URL_SAFE_NO_PAD.encode(br#"{"alg":"ES256K","typ":"JWT"}"#),
-            URL_SAFE_NO_PAD.encode(claims.to_string()),
-        );
-        let signature: Signature = key.sign(input.as_bytes());
-        format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature.to_bytes()))
+        service_jwt::sign(&SigningKey::from_slice(&[seed; 32]).unwrap(), "JWT", claims)
     }
 
     async fn serve(router: Router) -> String {

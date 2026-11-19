@@ -6071,7 +6071,6 @@ dependencies = [
 name = "knotmirror-types"
 version = "0.0.1"
 dependencies = [
- "base64 0.22.1",
  "bobbin-knot-proxy",
  "bobbin-runtime",
  "bs58",
@@ -6079,6 +6078,7 @@ dependencies = [
  "k256",
  "serde",
  "serde_json",
+ "service-jwt",
  "url",
 ]
 
@@ -6128,6 +6128,7 @@ dependencies = [
  "rustc-hash",
  "serde_ipld_dagcbor",
  "serde_json",
+ "service-jwt",
  "sha2 0.11.0",
  "sqlx",
  "ssh-key",
