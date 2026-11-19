@@ -77,7 +77,7 @@ impl Keys {
         if WRITES.contains(&request.nsid.as_str()) {
             request.bearer(push);
             if let Some(token) = token {
-                request.query(LINK_TOKEN_PARAM, &token);
+                request.query(names::LINK_PARAM, &token);
             }
         } else if let Some(token) = token {
             request.bearer(&token);
@@ -174,7 +174,7 @@ fn callers(keys: &Arc<Keys>) -> Vec<Caller> {
             let token = keys.bobbin(for_.nsid, for_.repo, |_| {});
             match WRITES.contains(&for_.nsid) {
                 true => request.bearer(&token),
-                false => request.query(LINK_TOKEN_PARAM, &token),
+                false => request.query(names::LINK_PARAM, &token),
             }
         },
     ));

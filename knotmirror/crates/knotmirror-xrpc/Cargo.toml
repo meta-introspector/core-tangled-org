@@ -18,6 +18,7 @@ knot-git = { workspace = true }
 knot-langs = { workspace = true }
 knot-types = { workspace = true }
 lexicons = { workspace = true }
+service-jwt = { workspace = true }
 tangled-axum = { workspace = true }
 
 anyhow = { workspace = true }
@@ -56,7 +57,6 @@ bs58 = { workspace = true }
 k256 = { workspace = true }
 knotmirror-db = { workspace = true, features = ["test-support"] }
 leak-testkit = { workspace = true }
-service-jwt = { workspace = true }
 tokio = { workspace = true, features = ["macros", "io-util"] }
 knot-record = { workspace = true }
 knot-runtime = { workspace = true }

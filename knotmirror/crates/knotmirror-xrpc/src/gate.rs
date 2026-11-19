@@ -5,20 +5,21 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use axum::extract::{FromRequestParts, MatchedPath, Query, Request};
+use axum::extract::{FromRequestParts, MatchedPath, Request};
 use axum::http::HeaderValue;
-use axum::http::header::{AUTHORIZATION, CACHE_CONTROL};
+use axum::http::header::CACHE_CONTROL;
 use axum::http::request::Parts;
 use axum::middleware::Next;
 use axum::response::Response;
-use base64::Engine as _;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chrono::DateTime;
-use jacquard_common::service_auth::{parse_jwt, verify_signature};
+use jacquard_common::service_auth::ServiceAuthClaims;
 use jacquard_common::types::did::Did;
 use knotmirror_git::layout::{Layout, PrivateLayout};
 use knotmirror_git::scratch::TempRepository;
-use serde_json::Value;
+use serde_json::json;
+use service_jwt::{
+    Audience, Checks, Expect, Malformed, MethodRule, Token, bearer_of, link_of, names,
+};
 use tangled_axum::atproto::{AtprotoService as _, ClaimsPolicy, Method, resolve_signing_key};
 
 use crate::AppState;
@@ -52,7 +53,6 @@ const WRITES: &[&str] = &[
     "org.tangled.temp.git.deleteBranch",
     "sh.tangled.git.mergeCommit",
 ];
-const LINK_TOKEN_PARAM: &str = "token";
 
 #[derive(Clone, Default)]
 pub(crate) struct PrivateRepos(Option<Arc<PrivateLayout>>);
@@ -194,8 +194,8 @@ pub(crate) async fn no_store_private(mut request: Request, next: Next) -> Respon
 /// tokens are only checked once a private repo is asked for, public reads skip it
 pub(crate) struct Reader {
     method: Option<String>,
-    bearer: Option<String>,
-    link: Option<String>,
+    bearer: Option<Result<Token, Malformed>>,
+    link: Option<Result<Token, Malformed>>,
     touched: Option<Touched>,
 }
 
@@ -208,23 +208,10 @@ impl FromRequestParts<AppState> for Reader {
             .get::<MatchedPath>()
             .and_then(|path| path.as_str().strip_prefix("/xrpc/"))
             .map(str::to_owned);
-        let bearer = parts
-            .headers
-            .get(AUTHORIZATION)
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.strip_prefix("Bearer "))
-            .map(str::to_owned);
-        let link = Query::<Vec<(String, String)>>::try_from_uri(&parts.uri)
-            .ok()
-            .and_then(|Query(pairs)| {
-                pairs
-                    .into_iter()
-                    .find_map(|(name, value)| (name == LINK_TOKEN_PARAM).then_some(value))
-            });
         Ok(Self {
             method,
-            bearer,
-            link,
+            bearer: bearer_of(&parts.headers),
+            link: link_of(&parts.uri),
             touched: parts.extensions.get::<Touched>().cloned(),
         })
     }
@@ -270,19 +257,21 @@ impl Reader {
         // a write's header is the user's push token, a service vouches for it in the url
         let header = self
             .bearer
-            .as_deref()
+            .as_ref()
             .filter(|_| !WRITES.contains(&method))
             .map(|token| (token, false));
         let link = self
             .link
-            .as_deref()
+            .as_ref()
             .filter(|_| match method {
                 GET_ARCHIVE => rev.is_some(),
                 _ => WRITES.contains(&method),
             })
             .map(|token| (token, method == GET_ARCHIVE));
         for (token, needs_ref) in header.into_iter().chain(link) {
-            if accepts(state, token, needs_ref, method, repo, rev).await {
+            if let Ok(token) = token
+                && accepts(state, token, needs_ref, method, repo, rev).await
+            {
                 return Some(touched);
             }
         }
@@ -293,16 +282,15 @@ impl Reader {
 // cheap checks go first because a stranger's token shouldn't make us resolve a did
 async fn accepts(
     state: &AppState,
-    token: &str,
+    token: &Token,
     needs_ref: bool,
     method: &str,
     repo: &Did,
     rev: Option<&str>,
 ) -> bool {
-    let Ok(parsed) = parse_jwt(token) else {
+    let Some(claims) = jacquard_claims(token) else {
         return false;
     };
-    let claims = parsed.claims();
     let Some(proxy) = state
         .proxy
         .as_deref()
@@ -310,45 +298,60 @@ async fn accepts(
     else {
         return false;
     };
-    if !names(token, needs_ref, repo, rev) {
+    let now = i64::try_from(state.clock.now_unix_micros().raw() / 1_000_000).unwrap_or(i64::MAX);
+    if !bound_to(token, now, needs_ref, repo, rev) {
         return false;
     }
     let Ok(key) = resolve_signing_key(state.resolver(), &claims.iss).await else {
         return false;
     };
-    if verify_signature(&parsed, &key).is_err() {
+    if token.verify(&key).is_err() {
         return false;
     }
     // proxy.admit checks jti once on writes. reads skip replay because browsers retry archive links
     match WRITES.contains(&method) {
-        true => proxy.admit(claims, method).await.is_ok(),
+        true => proxy.admit(&claims, method).await.is_ok(),
         false => ClaimsPolicy::from(&state.service_auth)
-            .check(claims, Method::Is(method), state.clock.now_unix_micros())
+            .check(&claims, Method::Is(method), state.clock.now_unix_micros())
             .await
             .is_ok(),
     }
 }
 
-// an archive link has to name the ref and a write link can't. a header token may leave it out
-fn names(token: &str, needs_ref: bool, repo: &Did, rev: Option<&str>) -> bool {
-    let payload: Option<Value> = token
-        .split('.')
-        .nth(1)
-        .and_then(|payload| URL_SAFE_NO_PAD.decode(payload).ok())
-        .and_then(|payload| serde_json::from_slice(&payload).ok());
-    let Some(payload) = payload else {
-        return false;
+// the policy still wants jacquard's claims, so hand it the ones the token already parsed to
+fn jacquard_claims(token: &Token) -> Option<ServiceAuthClaims> {
+    let claims = token.unverified();
+    serde_json::from_value(json!({
+        "iss": claims.iss,
+        "aud": claims.aud,
+        "lxm": claims.lxm,
+        "jti": claims.jti,
+        "iat": claims.iat,
+        "exp": claims.exp,
+    }))
+    .ok()
+}
+
+// an archive link has to name the ref and a write link can't. a header token may leave it out.
+// an expired token stops here too, before anyone resolves its issuer
+fn bound_to(token: &Token, now: i64, needs_ref: bool, repo: &Did, rev: Option<&str>) -> bool {
+    let ref_claim = match (rev, needs_ref) {
+        (Some(rev), true) => Expect::Equals(rev),
+        (Some(rev), false) => Expect::EqualsIfPresent(rev),
+        (None, _) => Expect::Absent,
     };
-    let claim = |name: &str| payload.get(name).map(|value| value.as_str());
-    let ref_agrees = match claim("ref") {
-        Some(claimed) => claimed.is_some() && claimed == rev,
-        None => !needs_ref,
+    let checks = Checks {
+        typ: None,
+        skew_secs: 0,
+        iat_not_future: false,
+        max_lifetime_secs: None,
+        bound: &[
+            (names::REPOS, Expect::Contains(repo.as_str())),
+            (names::REF, ref_claim),
+        ],
+        ..Checks::new(Audience::Skip, MethodRule::Ignored)
     };
-    let repos = payload
-        .get("repos")
-        .and_then(Value::as_array)
-        .and_then(|repos| repos.iter().map(Value::as_str).collect::<Option<Vec<_>>>());
-    repos.is_some_and(|repos| repos.contains(&repo.as_str())) && ref_agrees
+    checks.check(token, now).is_ok()
 }
 
 #[cfg(test)]
@@ -987,6 +990,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_link_sent_twice_opens_nothing() {
+        let w = world(true).await;
+        let route = archive_route(&w);
+        let missing = w.missing(&route).await;
+        let link = archive_link(&w, |_| {});
+        for (what, tokens) in [
+            ("the same link twice", [&link, &link]),
+            ("a good link, then garbage", [&link, &"a.b.c".to_owned()]),
+            ("garbage, then a good link", [&"a.b.c".to_owned(), &link]),
+        ] {
+            let mut params = route.on(&[PRIVATE]);
+            params.extend(tokens.map(|token| ("token", token.clone())));
+            assert_eq!(w.ask(ARCHIVE, &params, None).await, missing, "{what}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_bearer_scheme_is_read_in_any_case() {
+        let w = world(true).await;
+        let nsid = "org.tangled.temp.git.listBranches";
+        let token = w.token(&w.bobbin, nsid, PRIVATE);
+        let url = format!("{}/xrpc/{nsid}?repo={PRIVATE}", w.url);
+        let response = reqwest::Client::new()
+            .get(url)
+            .header(header::AUTHORIZATION, format!("bearer {token}"))
+            .send()
+            .await
+            .unwrap();
+        let answer = answer(response).await;
+        assert_eq!(answer.status, StatusCode::OK, "{answer:?}");
+        assert!(answer.no_store(), "{:?}", answer.headers);
+    }
+
+    #[tokio::test]
     async fn a_private_answer_that_fails_is_no_store_too() {
         let w = world(true).await;
         let token = w.token(&w.bobbin, "org.tangled.temp.git.getEntry", PRIVATE);
@@ -1018,7 +1055,7 @@ mod tests {
     async fn post(w: &World, nsid: &str, body: &Value, push: &str, link: Option<&str>) -> Answer {
         let mut url = reqwest::Url::parse(&format!("{}/xrpc/{nsid}", w.url)).unwrap();
         if let Some(link) = link {
-            url.query_pairs_mut().append_pair(LINK_TOKEN_PARAM, link);
+            url.query_pairs_mut().append_pair(names::LINK_PARAM, link);
         }
         let response = reqwest::Client::new()
             .post(url)
