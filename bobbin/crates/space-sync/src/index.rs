@@ -44,6 +44,7 @@ struct PrivateSpace {
     owner: Option<Did<DefaultStr>>,
     slug: Option<String>,
     claimed: Option<(Did<DefaultStr>, String)>,
+    listed: BTreeSet<Did<DefaultStr>>,
     derived: Derived,
 }
 
@@ -59,6 +60,7 @@ impl PrivateSpace {
             owner: None,
             slug: None,
             claimed: None,
+            listed: BTreeSet::new(),
             derived: Derived::default(),
         }
     }
@@ -73,7 +75,7 @@ impl PrivateSpace {
         (permitted && self.claimed() && admit()).then_some(Member(self))
     }
 
-    // the manifest is the knot's word, and anyone can make a knot name them as owner
+    // a knot's manifest can name anyone as owner without their consent
     fn claimed(&self) -> bool {
         match (&self.claimed, &self.owner, &self.slug) {
             (Some((owner, slug)), Some(manifest_owner), Some(manifest_slug)) => {
@@ -83,7 +85,30 @@ impl PrivateSpace {
         }
     }
 
-    // what a declaration is wanted for, once the manifest names one
+    fn members(&self) -> BTreeSet<Did<DefaultStr>> {
+        if !self.claimed() {
+            return BTreeSet::new();
+        }
+        self.owner
+            .iter()
+            .chain(&self.collaborators)
+            .cloned()
+            .collect()
+    }
+
+    // clear on mismatch or changing the manifest back would reuse a stale claim
+    fn forget_stale_claim(&mut self) {
+        if !self.claimed() {
+            self.claimed = None;
+        }
+    }
+
+    fn claim(&mut self, owner: Did<DefaultStr>, slug: String) {
+        if self.owner.as_ref() == Some(&owner) && self.slug.as_ref() == Some(&slug) {
+            self.claimed = Some((owner, slug));
+        }
+    }
+
     fn unclaimed(&self) -> Option<(Did<DefaultStr>, String)> {
         if self.claimed() {
             return None;
@@ -100,6 +125,7 @@ impl PrivateSpace {
                 self.slug = fields["declaration"]["name"]
                     .as_str()
                     .map(str::to_ascii_lowercase);
+                self.forget_stale_claim();
             }
         } else if collection == &nsid_static("org.tangled.graph.collaborator")
             && let Some(collaborator) = Did::new_owned(rkey.as_ref()).ok()
@@ -112,6 +138,7 @@ impl PrivateSpace {
         if collection == &nsid_static("org.tangled.repo.manifest") {
             self.owner = None;
             self.slug = None;
+            self.claimed = None;
         } else if collection == &nsid_static("org.tangled.graph.collaborator")
             && let Some(collaborator) = Did::new_owned(rkey.as_ref()).ok()
         {
@@ -154,6 +181,7 @@ impl<'a> Member<'a> {
 #[derive(Default)]
 pub struct PrivateIndex {
     spaces: RwLock<HashMap<Did<DefaultStr>, PrivateSpace>>,
+    by_member: RwLock<HashMap<Did<DefaultStr>, BTreeSet<Did<DefaultStr>>>>,
     /// kept off the shared `Settlements` because non-members watch it
     settlements: Arc<Settlements>,
 }
@@ -303,7 +331,6 @@ impl PrivateIndex {
             .and_then(|s| s.watermark.clone())
     }
 
-    /// the repos whose manifest names an owner and a slug that no declaration is known for
     pub fn unclaimed(&self) -> Vec<Did<DefaultStr>> {
         self.spaces
             .read()
@@ -317,11 +344,71 @@ impl PrivateIndex {
         self.spaces.read().get(repo)?.unclaimed()
     }
 
-    /// `owner` and `slug` are what the owner's declaration was seen for, and only a manifest that
-    /// still says the same lets anyone in
+    pub fn owned_by(
+        &self,
+        viewer: &Did<DefaultStr>,
+        owner: &Did<DefaultStr>,
+    ) -> Vec<Did<DefaultStr>> {
+        self.member_repos(viewer, |space| space.owner.as_ref() == Some(owner))
+    }
+
+    pub fn shared_with(
+        &self,
+        viewer: &Did<DefaultStr>,
+        subject: &Did<DefaultStr>,
+    ) -> Vec<Did<DefaultStr>> {
+        self.member_repos(viewer, |space| space.collaborators.contains(subject))
+    }
+
+    fn member_repos(
+        &self,
+        viewer: &Did<DefaultStr>,
+        wanted: impl Fn(&PrivateSpace) -> bool,
+    ) -> Vec<Did<DefaultStr>> {
+        let Some(repos) = self.by_member.read().get(viewer).cloned() else {
+            return Vec::new();
+        };
+        let spaces = self.spaces.read();
+        repos
+            .into_iter()
+            .filter(|repo| {
+                spaces
+                    .get(repo)
+                    .is_some_and(|space| wanted(space) && space.member(Some(viewer)).is_some())
+            })
+            .collect()
+    }
+
+    fn unlist(&self, repo: &Did<DefaultStr>, space: &mut PrivateSpace) {
+        space.claimed = None;
+        self.relist(repo, space);
+    }
+
+    fn relist(&self, repo: &Did<DefaultStr>, space: &mut PrivateSpace) {
+        let members = space.members();
+        let mut by_member = self.by_member.write();
+        for gone in space.listed.difference(&members) {
+            let emptied = by_member.get_mut(gone).is_some_and(|repos| {
+                repos.remove(repo);
+                repos.is_empty()
+            });
+            if emptied {
+                by_member.remove(gone);
+            }
+        }
+        for added in members.difference(&space.listed) {
+            by_member
+                .entry(added.clone())
+                .or_default()
+                .insert(repo.clone());
+        }
+        space.listed = members;
+    }
+
     pub fn claim(&self, repo: &Did<DefaultStr>, owner: Did<DefaultStr>, slug: String) {
         if let Some(space) = self.spaces.write().get_mut(repo) {
-            space.claimed = Some((owner, slug));
+            space.claim(owner, slug);
+            self.relist(repo, space);
         }
     }
 
@@ -357,6 +444,7 @@ impl PrivateIndex {
             cid: body.cid.to_ipld().ok().map(ParsedCid::from),
             outcome: RecordOutcome::Indexed,
         };
+        let membership = MEMBERSHIP.contains(&collection.as_str());
         if let Some(space) = self.spaces.write().get_mut(repo) {
             space.derive(&collection, &rkey, &body.value);
             space.derived = Derived::default();
@@ -368,6 +456,9 @@ impl PrivateIndex {
                 .is_none()
             {
                 space.count += 1;
+            }
+            if membership {
+                self.relist(repo, space);
             }
             self.settlements.settle(settlement);
         }
@@ -388,6 +479,9 @@ impl PrivateIndex {
             {
                 space.count -= 1;
             }
+            if MEMBERSHIP.contains(&collection.as_str()) {
+                self.relist(repo, space);
+            }
             if let Ok(source) = source {
                 self.settlements.settle(Settlement {
                     source,
@@ -399,7 +493,9 @@ impl PrivateIndex {
     }
 
     pub fn drop_space(&self, repo: &Did<DefaultStr>) {
-        self.spaces.write().remove(repo);
+        if let Some(mut space) = self.spaces.write().remove(repo) {
+            self.unlist(repo, &mut space);
+        }
     }
 
     pub fn origin(&self, repo: &Did<DefaultStr>) -> Option<Url> {
@@ -427,9 +523,11 @@ impl PrivateIndex {
             .filter(|(_, space)| space.expires_at.is_some_and(|expiry| expiry <= now))
             .map(|(repo, _)| repo.clone())
             .collect();
-        expired.iter().for_each(|repo| {
-            spaces.remove(repo);
-        });
+        for repo in &expired {
+            if let Some(mut space) = spaces.remove(repo) {
+                self.unlist(repo, &mut space);
+            }
+        }
         expired
     }
 
@@ -443,6 +541,7 @@ impl PrivateIndex {
             space.claimed = None;
             space.watermark = None;
             space.derived = Derived::default();
+            self.relist(repo, space);
         }
     }
 
@@ -508,6 +607,22 @@ impl PrivateReader {
         self.0.repo_by_name(owner, slug, viewer)
     }
 
+    pub fn owned_by(
+        &self,
+        viewer: &Did<DefaultStr>,
+        owner: &Did<DefaultStr>,
+    ) -> Vec<Did<DefaultStr>> {
+        self.0.owned_by(viewer, owner)
+    }
+
+    pub fn shared_with(
+        &self,
+        viewer: &Did<DefaultStr>,
+        subject: &Did<DefaultStr>,
+    ) -> Vec<Did<DefaultStr>> {
+        self.0.shared_with(viewer, subject)
+    }
+
     pub fn records(
         &self,
         repo: &Did<DefaultStr>,
@@ -555,8 +670,12 @@ mod tests {
     const OWNER: &str = "did:plc:nel";
 
     fn body(collection: &str, rkey: &str, value: serde_json::Value) -> RecordBody {
+        body_in(REPO, collection, rkey, value)
+    }
+
+    fn body_in(repo: &str, collection: &str, rkey: &str, value: serde_json::Value) -> RecordBody {
         RecordBody {
-            uri: AtUri::<DefaultStr>::from_parts_owned(REPO, collection, rkey)
+            uri: AtUri::<DefaultStr>::from_parts_owned(repo, collection, rkey)
                 .expect("AT-URI impl has seriously messed up"),
             cid: jacquard_common::types::string::Cid::new_owned(
                 "bafyreibm4apufgtzs3h7sfpsgcgtgq4gscisstkhy5vp3t5ugprcofovgy".as_bytes(),
@@ -650,6 +769,119 @@ mod tests {
             ),
         );
         assert!(!permits(OWNER).await);
+    }
+
+    const SQUID: &str = "did:plc:squid";
+    const TIDE: &str = "did:plc:tide";
+    const NOBODY: [&str; 0] = [];
+
+    fn add_space(
+        index: &PrivateIndex,
+        repo: &str,
+        owner: &str,
+        name: &str,
+        collaborators: &[&str],
+    ) {
+        index.note_space(
+            Url::parse("https://knot.oyster.cafe").unwrap(),
+            &did(repo),
+            None,
+        );
+        let manifest = serde_json::json!({"declaration": {"owner": owner, "name": name}});
+        index.put_record(
+            &did(repo),
+            body_in(repo, "org.tangled.repo.manifest", "self", manifest),
+        );
+        for collaborator in collaborators {
+            let record = body_in(
+                repo,
+                "org.tangled.graph.collaborator",
+                collaborator,
+                serde_json::json!({}),
+            );
+            index.put_record(&did(repo), record);
+        }
+        index.claim(&did(repo), did(owner), name.to_ascii_lowercase());
+    }
+
+    async fn seen(list: impl FnOnce() -> Vec<Did<DefaultStr>>) -> Vec<String> {
+        let repos = track_served(async { list() }).await.0;
+        repos.iter().map(|repo| repo.as_str().to_owned()).collect()
+    }
+
+    #[tokio::test]
+    async fn a_member_is_listed_the_claimed_repos_they_are_in_and_nobody_else_is() {
+        let index = PrivateIndex::new();
+        add_space(&index, REPO, OWNER, "Cove", &[SQUID]);
+        add_space(&index, TIDE, SQUID, "Reef", &[OWNER]);
+        add_space(&index, "did:plc:kelp", OWNER, "Kelp", &[SQUID]);
+        index.reset_space(&did("did:plc:kelp"));
+        add_space(&index, "did:plc:moss", OWNER, "Moss", &[SQUID]);
+        let manifest = serde_json::json!({"declaration": {"owner": OWNER, "name": "Fen"}});
+        let renamed = body_in(
+            "did:plc:moss",
+            "org.tangled.repo.manifest",
+            "self",
+            manifest,
+        );
+        index.put_record(&did("did:plc:moss"), renamed);
+        let (owner, squid, stranger) = (did(OWNER), did(SQUID), did("did:plc:stranger"));
+
+        assert_eq!(seen(|| index.owned_by(&owner, &owner)).await, [REPO]);
+        assert_eq!(seen(|| index.owned_by(&squid, &owner)).await, [REPO]);
+        assert_eq!(seen(|| index.owned_by(&owner, &squid)).await, [TIDE]);
+        assert_eq!(seen(|| index.shared_with(&owner, &squid)).await, [REPO]);
+        assert_eq!(seen(|| index.shared_with(&squid, &owner)).await, [TIDE]);
+        assert_eq!(seen(|| index.owned_by(&stranger, &owner)).await, NOBODY);
+        assert_eq!(seen(|| index.shared_with(&stranger, &squid)).await, NOBODY);
+
+        let collaborator = nsid_static("org.tangled.graph.collaborator");
+        index.delete_record(&did(REPO), &collaborator, &Rkey::new_owned(SQUID).unwrap());
+        assert_eq!(seen(|| index.owned_by(&squid, &owner)).await, NOBODY);
+        assert_eq!(seen(|| index.shared_with(&owner, &squid)).await, NOBODY);
+        assert_eq!(seen(|| index.owned_by(&owner, &owner)).await, [REPO]);
+
+        let renamed = serde_json::json!({"declaration": {"owner": OWNER, "name": "Bay"}});
+        let manifest = body("org.tangled.repo.manifest", "self", renamed);
+        index.put_record(&did(REPO), manifest);
+        assert_eq!(seen(|| index.owned_by(&owner, &owner)).await, NOBODY);
+        index.claim(&did(REPO), owner.clone(), "bay".into());
+        assert_eq!(seen(|| index.owned_by(&owner, &owner)).await, [REPO]);
+
+        index.drop_space(&did(REPO));
+        index.drop_space(&did(TIDE));
+        assert_eq!(seen(|| index.owned_by(&owner, &owner)).await, NOBODY);
+        assert!(index.by_member.read().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_manifest_that_changes_back_is_not_claimed_again_without_a_declaration() {
+        let index = PrivateIndex::new();
+        add_space(&index, REPO, OWNER, "Cove", &[SQUID]);
+        let owner = did(OWNER);
+        let manifest = |name: &str| {
+            let declaration = serde_json::json!({"declaration": {"owner": OWNER, "name": name}});
+            body("org.tangled.repo.manifest", "self", declaration)
+        };
+
+        index.put_record(&did(REPO), manifest("Reef"));
+        assert_eq!(seen(|| index.owned_by(&owner, &owner)).await, NOBODY);
+        index.put_record(&did(REPO), manifest("Cove"));
+        assert_eq!(seen(|| index.owned_by(&owner, &owner)).await, NOBODY);
+        assert_eq!(index.unclaimed(), [did(REPO)]);
+
+        index.claim(&did(REPO), owner.clone(), "reef".into());
+        index.claim(&did(REPO), owner.clone(), "cove".into());
+        assert_eq!(seen(|| index.owned_by(&owner, &owner)).await, [REPO]);
+
+        let manifest_nsid = nsid_static("org.tangled.repo.manifest");
+        index.delete_record(
+            &did(REPO),
+            &manifest_nsid,
+            &Rkey::new_owned("self").unwrap(),
+        );
+        index.put_record(&did(REPO), manifest("Cove"));
+        assert_eq!(seen(|| index.owned_by(&owner, &owner)).await, NOBODY);
     }
 
     #[tokio::test]
