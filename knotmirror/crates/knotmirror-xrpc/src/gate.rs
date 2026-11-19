@@ -317,8 +317,6 @@ async fn accepts(
     }
 }
 
-// an archive link has to name the ref and a write link can't. a header token may leave it out.
-// an expired token stops here too, before anyone resolves its issuer
 fn bound_to(token: &Token, now: i64, needs_ref: bool, repo: &Did, rev: Option<&str>) -> bool {
     let ref_claim = match (rev, needs_ref) {
         (Some(rev), true) => Expect::Equals(rev),
@@ -326,10 +324,6 @@ fn bound_to(token: &Token, now: i64, needs_ref: bool, repo: &Did, rev: Option<&s
         (None, _) => Expect::Absent,
     };
     let checks = Checks {
-        typ: None,
-        skew_secs: 0,
-        iat_not_future: false,
-        max_lifetime_secs: None,
         bound: &[
             (names::REPOS, Expect::Contains(repo.as_str())),
             (names::REF, ref_claim),
@@ -989,6 +983,36 @@ mod tests {
             params.extend(tokens.map(|token| ("token", token.clone())));
             assert_eq!(w.ask(ARCHIVE, &params, None).await, missing, "{what}");
         }
+    }
+
+    #[tokio::test]
+    async fn an_archive_link_lives_on_for_the_skew_but_not_for_a_claim_of_another_time() {
+        let w = world(true).await;
+        let route = archive_route(&w);
+        let missing = w.missing(&route).await;
+        let from_the_future = archive_link(&w, |c| {
+            c["iat"] = json!(now() + 3_600);
+            c["exp"] = json!(now() + 3_660);
+        });
+        let too_long = archive_link(&w, |c| c["exp"] = json!(now() + 301));
+        let long_dead = archive_link(&w, |c| {
+            c["iat"] = json!(now() - 200);
+            c["exp"] = json!(now() - 100);
+        });
+        for (what, link) in [
+            ("a link issued in the future", from_the_future),
+            ("a link that lives 301 seconds", too_long),
+            ("a link dead past the skew", long_dead),
+        ] {
+            let answer = through_link(&w, PRIVATE, &w.head, &link).await;
+            assert_eq!(answer, missing, "{what}");
+        }
+        let just_dead = archive_link(&w, |c| {
+            c["iat"] = json!(now() - 90);
+            c["exp"] = json!(now() - 30);
+        });
+        let answer = through_link(&w, PRIVATE, &w.head, &just_dead).await;
+        assert_eq!(answer.status, StatusCode::OK, "{answer:?}");
     }
 
     #[tokio::test]

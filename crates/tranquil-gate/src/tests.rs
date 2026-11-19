@@ -67,13 +67,24 @@ async fn setup_with_peers(peers: &[&MockServer]) -> (App, MockServer) {
 }
 
 fn token(app: &App, aud: &str, lxm: &str, exp: u64, key: Option<&SigningKey>) -> String {
-    let jti = format!("test-{lxm}");
+    token_issued(app, aud, lxm, exp.saturating_sub(60).min(now()), exp, key)
+}
+
+fn token_issued(
+    app: &App,
+    aud: &str,
+    lxm: &str,
+    iat: u64,
+    exp: u64,
+    key: Option<&SigningKey>,
+) -> String {
+    let jti = format!("test-{lxm}-{iat}-{exp}");
     let claims = service_jwt::Claims {
         iss: ACTOR,
         aud,
         sub: None,
         lxm: Some(lxm),
-        iat: now(),
+        iat,
         exp,
         jti: Some(&jti),
     };
@@ -143,7 +154,7 @@ async fn rejects_missing_wrong_audience_expired_wrong_method_and_bad_signature()
             now() + 60,
             None,
         )),
-        Some(token(&app, GATE, CREATE, now() - 1, None)),
+        Some(token(&app, GATE, CREATE, now() - 100, None)),
         Some(token(&app, GATE, RESOLVE, now() + 60, None)),
         Some(token(&app, GATE, CREATE, now() + 60, Some(&bad_key))),
     ];
@@ -228,6 +239,38 @@ async fn the_resolver_token_is_the_gates_own_and_never_repeats() {
     }
     assert_ne!(tokens[0].unverified().jti, tokens[1].unverified().jti);
     assert!(tokens[0].unverified().jti.is_some());
+}
+
+#[tokio::test]
+async fn a_token_is_refused_for_the_time_it_claims() {
+    let (app, server) = setup().await;
+    email(&server, vec![ACTOR]).await;
+    let (now, key) = (now(), None);
+    let refused = [
+        token_issued(&app, GATE, CREATE, now + 3_600, now + 3_660, key),
+        token_issued(&app, GATE, CREATE, now, now + 301, key),
+    ];
+    for jwt in refused {
+        let response = request(app.clone(), Some(&jwt)).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+    let jwt = token_issued(&app, GATE, CREATE, now, now + 300, key);
+    let response = request(app, Some(&jwt)).await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn a_token_lives_on_for_the_skew_and_is_remembered_that_long() {
+    let (app, server) = setup().await;
+    email(&server, vec![ACTOR]).await;
+    let jwt = token_issued(&app, GATE, CREATE, now() - 90, now() - 30, None);
+    let response = request(app.clone(), Some(&jwt)).await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let response = request(app.clone(), Some(&jwt)).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let jwt = token_issued(&app, GATE, CREATE, now() - 200, now() - 90, None);
+    let response = request(app, Some(&jwt)).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]

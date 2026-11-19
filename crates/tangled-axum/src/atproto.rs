@@ -113,10 +113,6 @@ impl<'a> ClaimsPolicy<'a> {
             Method::Any => MethodRule::Ignored,
         };
         let checks = Checks {
-            typ: None,
-            skew_secs: 0,
-            iat_not_future: false,
-            max_lifetime_secs: None,
             jti: match self.replay {
                 Some(_) => JtiRule::Required,
                 None => JtiRule::Ignored,
@@ -211,21 +207,28 @@ impl<S: AtprotoService> FromRequestParts<S> for ExtractAnyServiceAuth {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jacquard_axum::service_auth::InMemoryReplayStore;
     use k256::ecdsa::SigningKey;
     use service_jwt::{Bound, Claims, mint};
 
     const SERVICE: &str = "did:web:service.example";
 
+    const READ: &str = "com.example.read";
+
     fn token(aud: &str, lxm: Option<&str>, exp: u64) -> Token {
+        issued(aud, lxm, exp.saturating_sub(60), exp)
+    }
+
+    fn issued(aud: &str, lxm: Option<&str>, iat: u64, exp: u64) -> Token {
         let key = SigningKey::from_slice(&[7u8; 32]).unwrap();
         let claims = Claims {
             iss: "did:web:caller.example",
             aud,
             sub: None,
             lxm,
-            iat: 0,
+            iat,
             exp,
-            jti: None,
+            jti: Some("n1"),
         };
         Token::parse(&mint(&key, &claims, &Bound::default())).unwrap()
     }
@@ -245,7 +248,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_token_is_only_good_for_the_method_it_names() {
-        let read = token(SERVICE, Some("com.example.read"), 2_000);
+        let read = token(SERVICE, Some("com.example.read"), 1_100);
         let policy = policy();
         let check = |method| policy.check(&read, method, now(1_000));
         assert!(check(Method::Is("com.example.read")).await.is_ok());
@@ -255,7 +258,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_token_without_a_method_is_refused_when_one_is_required() {
-        let bare = token(SERVICE, None, 2_000);
+        let bare = token(SERVICE, None, 1_100);
         assert!(
             policy()
                 .check(&bare, Method::Any, now(1_000))
@@ -267,17 +270,64 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_token_is_dead_the_second_it_expires() {
+    async fn a_token_is_dead_once_its_skew_has_run_out() {
         let read = token(SERVICE, Some("com.example.read"), 1_000);
         let policy = policy();
         let check = |secs| policy.check(&read, Method::Any, now(secs));
-        assert!(check(999).await.is_ok());
-        assert!(matches!(check(1_000).await, Err(AuthError::Claims(_))));
+        assert!(check(1_059).await.is_ok());
+        assert!(matches!(check(1_060).await, Err(AuthError::Claims(_))));
+    }
+
+    #[tokio::test]
+    async fn a_token_is_refused_for_the_time_it_claims() {
+        let policy = policy();
+        let check = |iat, exp| {
+            let token = issued(SERVICE, Some(READ), iat, exp);
+            let policy = &policy;
+            async move { policy.check(&token, Method::Any, now(1_000)).await.is_ok() }
+        };
+        assert!(!check(5_000, 5_100).await, "issued in the future");
+        assert!(check(1_050, 1_100).await, "issued within the skew");
+        assert!(!check(1_000, 1_301).await, "lives over 300 seconds");
+        assert!(check(1_000, 1_300).await);
+        assert!(
+            check(900, 970).await,
+            "dead 30 seconds ago, within the skew"
+        );
+        assert!(!check(900, 940).await, "dead 60 seconds ago");
+    }
+
+    #[tokio::test]
+    async fn a_token_is_remembered_until_its_skew_has_run_out() {
+        let store = InMemoryReplayStore::default();
+        let policy = ClaimsPolicy {
+            replay: Some(&store),
+            ..policy()
+        };
+        let now = UnixMicros::new(u64::try_from(chrono::Utc::now().timestamp_micros()).unwrap());
+        let exp = u64::try_from(chrono::Utc::now().timestamp()).unwrap() - 30;
+        let token = issued(SERVICE, Some(READ), exp - 60, exp);
+        assert!(policy.check(&token, Method::Any, now).await.is_ok());
+        assert!(matches!(
+            policy.check(&token, Method::Any, now).await,
+            Err(AuthError::Replay(ReplayStoreError::Replayed))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_token_of_another_type_is_refused() {
+        let key = SigningKey::from_slice(&[7u8; 32]).unwrap();
+        let claims = serde_json::json!({
+            "iss": "did:web:caller.example", "aud": SERVICE, "lxm": READ, "iat": 940, "exp": 1_000,
+        });
+        let link = Token::parse(&service_jwt::sign(&key, "tangled-link+jwt", &claims)).unwrap();
+        let result = policy().check(&link, Method::Any, now(900)).await;
+        assert!(matches!(result, Err(AuthError::Claims(_))));
     }
 
     #[tokio::test]
     async fn the_audience_is_checked_unless_skipped() {
-        let other = token("did:web:other.example", Some("com.example.read"), 2_000);
+        let other = token("did:web:other.example", Some("com.example.read"), 1_100);
         assert!(
             policy()
                 .check(&other, Method::Any, now(1_000))
