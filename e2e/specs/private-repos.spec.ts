@@ -1,5 +1,8 @@
 import type { Did } from "@atcute/lexicons/syntax";
 import { expect, test, type Response } from "@playwright/test";
+import { readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { collaborators, indexers, knotReadAs, pdsCall, repos, tickets } from "../harness/api";
 import { config, seeded, type Account } from "../harness/config";
@@ -29,11 +32,15 @@ import {
 	type Where,
 	within
 } from "../harness/flow";
-import { ok, sleep, stamp, until, type Reply } from "../harness/net";
+import { ok, partsOf, request, sleep, stamp, until, type Reply } from "../harness/net";
 import {
+	artifactOf,
+	attachesArtifact,
+	blobUrl,
 	bobbinAs,
 	bobbinLetsIn,
 	declaresRepo,
+	mintBlobLink,
 	mintReadToken,
 	opensPrivatePull,
 	ownsPrivateRepo,
@@ -1026,3 +1033,124 @@ flow("deliberi forgets a private repo that was deleted and every notification ab
 			return [left.length === 0, `it still lists ${JSON.stringify(left)}`];
 		})
 	);
+
+const release = { name: "release.txt", contents: "only the repo's members get this\n" };
+const tagPage = where("the tag's page", (ctx) => `${ctx.repo.path}/tags/${tag}`);
+const artifactRoute = where(
+	"the artifact's download",
+	(ctx) => `${ctx.repo.path}/artifacts/${partsOf(artifactOf(ctx).uri).rkey}`
+);
+const artifactLink = testid("artifactDownload");
+const links = new WeakMap<Ctx, { link: string; minted: number }>();
+
+const missingArtifact = (at: Where) => async (ctx: Ctx) =>
+	namesNone(ctx, await answers(404, at)(ctx), [
+		...hiddenWords,
+		release.name,
+		release.contents.trim()
+	]);
+
+const downloadsTheArtifact = async (ctx: Ctx) => {
+	const [download] = await Promise.all([
+		ctx.page.waitForEvent("download"),
+		artifactLink.locate(ctx.page, ctx).click()
+	]);
+	expect(download.suggestedFilename(), "the browser should save the file under its name").toBe(
+		release.name
+	);
+	const saved = join(tmpdir(), `e2e-artifact-${Date.now()}-${release.name}`);
+	await download.saveAs(saved);
+	try {
+		expect(await readFile(saved, "utf8")).toBe(release.contents);
+	} finally {
+		await rm(saved, { force: true });
+	}
+};
+
+const hasTheArtifact = (flow: Flow) =>
+	flow
+		.open(tagPage)
+		.sees(artifactLink)
+		.step("the browser downloads the file under its name", downloadsTheArtifact);
+
+const blobIsMissing = (link?: string) => async (ctx: Ctx) => {
+	const { blobCid } = artifactOf(ctx);
+	const read = (repo: string) => request(blobUrl(repo, blobCid, link));
+	answeredAlike(await read(ctx.repo.did), await read(nowhere));
+};
+
+const findsNoArtifact = (flow: Flow) =>
+	flow
+		.step("the tag page answers 404", missingArtifact(tagPage))
+		.sees(notFound)
+		.step("the artifact's download answers 404", missingArtifact(artifactRoute))
+		.step("the knot answers a plain read of the file like a made-up repo", blobIsMissing());
+
+flow("a private repo's artifact downloads for its members and is missing to everyone else")
+	.step("leave room for four readers", async () => {
+		test.setTimeout(test.info().timeout + 90_000);
+	})
+	.actor("bob")
+	.step("remember bob", remember("bob"))
+	.actor("owner")
+	.member()
+	.open(page.profile)
+	.step(
+		"the owner has a private repo with a file, a tag and an issue",
+		ownsPrivateRepo({ files: { "secret.txt": contents }, tag, issue: issueTitle })
+	)
+	.step("the owner attaches a release file to the tag", attachesArtifact(release))
+	.use(addsCollaborator("bob"))
+	.step("bobbin shows bob the repo", bobbinLetsIn(bob, true))
+	.use(hasTheArtifact)
+
+	.actor("bob")
+	.open(page.profile)
+	.step("bob has viewer cookies of his own", holdsViewerCookies)
+	.use(hasTheArtifact)
+
+	.actor(seeded.charlie)
+	.step("the knot mints charlie no link, as for a missing repo", async (ctx) => {
+		const { blobCid } = artifactOf(ctx);
+		const mint = (repo: string) => mintBlobLink(ctx.actor, repo, blobCid, release.name);
+		answeredAlike(await mint(ctx.repo.did), await mint(nowhere));
+	})
+	.open(page.profile)
+	.use(findsNoArtifact)
+	.step("signs out", forgetTheLogin)
+	.use(findsNoArtifact)
+	.sendsNothingNaming(pds, (ctx) => ctx.repo.did);
+
+flow("a private repo's artifact link stops working when the owner removes the collaborator")
+	.actor("bob")
+	.step("remember bob", remember("bob"))
+	.actor("owner")
+	.member()
+	.open(page.profile)
+	.step(
+		"the owner has a private repo with a file, a tag and an issue",
+		ownsPrivateRepo({ files: { "secret.txt": contents }, tag, issue: issueTitle })
+	)
+	.step("the owner attaches a release file to the tag", attachesArtifact(release))
+	.use(addsCollaborator("bob"))
+	.step("bobbin shows bob the repo", bobbinLetsIn(bob, true))
+
+	.step("bob mints a link and it opens the file", async (ctx) => {
+		const { blobCid } = artifactOf(ctx);
+		const minted = Date.now();
+		const link = ok(
+			"the knot minting bob a link",
+			await mintBlobLink(bob(ctx), ctx.repo.did, blobCid, release.name)
+		).token as string;
+		const reply = await request(blobUrl(ctx.repo.did, blobCid, link));
+		expect([reply.status, reply.body]).toEqual([200, release.contents]);
+		links.set(ctx, { link, minted });
+	})
+	.step("the owner removes bob", async (ctx) => {
+		await collaborators.remove(ctx.actor, ctx.repo.did, bob(ctx));
+	})
+	.step("bob's link answers like a made-up repo's", async (ctx) => {
+		const { link, minted } = links.get(ctx)!;
+		expect(Date.now() - minted, "the link ran out, so it proves nothing").toBeLessThan(50_000);
+		await blobIsMissing(link)(ctx);
+	});

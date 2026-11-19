@@ -1,4 +1,4 @@
-import { knotReply, pulls, repos, spindlePost, tickets, tokenFor } from "./api";
+import { artifacts, knotReply, pulls, repos, spindlePost, tickets, tokenFor } from "./api";
 import { attestsNothingFor } from "./attestations";
 import { config, type Account } from "./config";
 import { push, pushAnnotatedTag } from "./git";
@@ -110,6 +110,54 @@ export const ownsPrivateRepo =
 			uri: ctx.get(ticketId).uri
 		});
 	};
+
+export interface Release {
+	name: string;
+	contents: string;
+}
+
+const attached = new WeakMap<Ctx, { uri: string; blobCid: string }>();
+
+export const artifactOf = (ctx: Ctx) => {
+	const artifact = attached.get(ctx);
+	if (!artifact) throw new Error("nobody attached an artifact yet");
+	return artifact;
+};
+
+export const attachesArtifact =
+	({ name, contents }: Release) =>
+	async (ctx: Ctx) => {
+		const artifact = await artifacts.add(ctx.actor, ctx.repo.did, {
+			name,
+			contents,
+			mimeType: "text/plain",
+			oid: ctx.repo.heads.main
+		});
+		attached.set(ctx, artifact);
+		await shows(
+			await viewerToken(ctx.actor),
+			`the artifact ${name}`,
+			"org.tangled.repo.listArtifacts",
+			{ subject: ctx.repo.did, limit: "100" },
+			(body) => (body.items ?? []).some((item: { uri: string }) => item.uri === artifact.uri)
+		);
+	};
+
+const GET_BLOB = "com.atproto.sync.getBlob";
+
+export const mintBlobLink = async (who: Account, repo: string, blobCid: string, name: string) => {
+	const reply = await knotReply(who, repo, "org.tangled.repo.mintLink", {
+		method: GET_BLOB,
+		params: { did: repo, cid: blobCid },
+		download: name
+	});
+	const url = reply.body?.url;
+	if (typeof url !== "string") return reply;
+	return { ...reply, body: { ...reply.body, token: new URL(url).searchParams.get("token") } };
+};
+
+export const blobUrl = (repo: string, blobCid: string, link?: string) =>
+	xrpc(config.knotUrl, GET_BLOB, { did: repo, cid: blobCid, ...(link ? { token: link } : {}) });
 
 export const declaresRepo = async (ctx: Ctx) => repos.declare(ctx.actor, ctx.repo);
 

@@ -24,13 +24,14 @@ interface Options {
 	method?: "GET" | "POST";
 	token?: string;
 	json?: unknown;
+	bytes?: Uint8Array;
 	basic?: string;
 	headers?: Record<string, string>;
 }
 
 export const request = async (
 	url: string,
-	{ method = "GET", token, json, basic, headers: extra }: Options = {}
+	{ method = "GET", token, json, bytes, basic, headers: extra }: Options = {}
 ): Promise<Reply> => {
 	const headers: Record<string, string> = {
 		...extra,
@@ -38,9 +39,15 @@ export const request = async (
 		...(basic ? { authorization: `Basic ${Buffer.from(basic).toString("base64")}` } : {}),
 		...(json === undefined ? {} : { "content-type": "application/json" })
 	};
-	const body = json === undefined ? undefined : JSON.stringify(json);
+	const encoded = json === undefined ? undefined : JSON.stringify(json);
+	const body = bytes ?? encoded;
 	const started = Date.now();
-	const sent = { by: "node" as const, method, url, request: { headers, body } };
+	const sent = {
+		by: "node" as const,
+		method,
+		url,
+		request: { headers, body: bytes ? `${bytes.length} bytes` : encoded }
+	};
 	// without this a hung service holds the hop for undici's default of minutes
 	const response = await fetch(url, {
 		dispatcher,
