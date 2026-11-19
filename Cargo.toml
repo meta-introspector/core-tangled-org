@@ -190,6 +190,7 @@ rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "
 hickory-resolver = "0.24"
 
 k256 = { version = "0.13", features = ["ecdsa"] }
+p256 = { version = "0.13", features = ["ecdsa"] }
 aes-gcm = "0.11.0-rc.4"
 hkdf = "0.13"
 sha2 = "0.11"

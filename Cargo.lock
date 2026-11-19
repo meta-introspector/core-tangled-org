@@ -8845,8 +8845,10 @@ name = "service-jwt"
 version = "0.0.1"
 dependencies = [
  "base64 0.22.1",
+ "bs58",
  "jacquard-common",
  "k256",
+ "p256 0.13.2",
  "serde",
  "serde_json",
  "thiserror 2.0.18",
