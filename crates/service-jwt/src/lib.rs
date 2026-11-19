@@ -1,4 +1,5 @@
 mod check;
+pub mod link;
 mod mint;
 mod request;
 mod token;
