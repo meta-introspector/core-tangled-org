@@ -1,0 +1,61 @@
+[package]
+name = "tangled"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "tangled"
+path = "src/main.rs"
+
+[dependencies]
+anstream = { workspace = true }
+anstyle = { workspace = true }
+anyhow = { workspace = true }
+clap = { workspace = true }
+clap_complete = { workspace = true }
+clap_mangen = { workspace = true }
+clap-markdown = { workspace = true }
+etcetera = { workspace = true }
+jiff = { workspace = true }
+keyring-core = { workspace = true }
+futures = { workspace = true }
+http = { workspace = true }
+jacquard-common = { workspace = true }
+jacquard-identity = { workspace = true }
+jacquard-oauth = { workspace = true, features = ["loopback"] }
+open = { workspace = true }
+reqwest = { workspace = true }
+rpassword = { workspace = true }
+russh-config = { workspace = true }
+secrecy = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+shell-words = { workspace = true }
+tangled-remote = { workspace = true }
+tangled-render = { workspace = true }
+tangled-template = { workspace = true }
+tangled-sdk = { workspace = true, features = ["oauth", "loopback", "events"] }
+tempfile = { workspace = true }
+terminal_size = { workspace = true }
+toml = { workspace = true, features = ["std", "serde", "parse", "display", "preserve_order"] }
+tokio = { workspace = true }
+url = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { workspace = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-native-keyring-store = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus-secret-service-keyring-store = { workspace = true }
+
+[dev-dependencies]
+wiremock = { workspace = true }
+tokio = { workspace = true, features = ["process"] }
+tokio-tungstenite = { workspace = true }
+
+[lints]
+workspace = true

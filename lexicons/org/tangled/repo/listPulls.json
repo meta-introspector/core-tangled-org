@@ -20,7 +20,7 @@
           },
           "status": {
             "type": "string",
-            "knownValues": ["open", "closed", "merged"],
+            "knownValues": ["open", "closed", "completed"],
             "description": "Restrict to pulls whose latest derived status matches."
           },
           "cursor": {
@@ -93,7 +93,7 @@
         },
         "state": {
           "type": "string",
-          "knownValues": ["open", "closed", "merged"],
+          "knownValues": ["open", "closed", "completed"],
           "description": "Latest derived state."
         },
         "stateUpdatedAt": {

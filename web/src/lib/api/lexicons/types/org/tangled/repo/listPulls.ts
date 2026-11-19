@@ -40,7 +40,7 @@ const _mainSchema = /*#__PURE__*/ v.query("org.tangled.repo.listPulls", {
      * Restrict to pulls whose latest derived status matches.
      */
     status: /*#__PURE__*/ v.optional(
-      /*#__PURE__*/ v.string<"closed" | "merged" | "open" | (string & {})>(),
+      /*#__PURE__*/ v.string<"closed" | "completed" | "open" | (string & {})>(),
     ),
     /**
      * Repo DID to list pulls for
@@ -78,7 +78,7 @@ const _pullListItemSchema = /*#__PURE__*/ v.object({
   /**
    * Latest derived state.
    */
-  state: /*#__PURE__*/ v.string<"closed" | "merged" | "open" | (string & {})>(),
+  state: /*#__PURE__*/ v.string<"closed" | "completed" | "open" | (string & {})>(),
   /**
    * TID-derived timestamp of the latest pull status record.
    */

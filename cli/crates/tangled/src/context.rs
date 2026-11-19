@@ -1,0 +1,282 @@
+use std::collections::{BTreeSet, HashMap};
+use std::io::Write as _;
+use std::sync::Arc;
+
+use anyhow::{Context as _, anyhow, bail};
+use tangled::models::tickets::ticket_uri;
+use tangled_remote::{parse_remote_url, select};
+
+use crate::cli::Global;
+use crate::detect;
+use crate::store::{DiskCache, resolve_policy};
+use crate::transport::Http;
+use crate::ui::Ui;
+
+const INVALID_HANDLE: &str = "handle.invalid";
+
+pub struct Context {
+    pub ui: Arc<Ui>,
+    pub client: tangled::Tangled,
+    pub http: Http,
+    pub web: String,
+    repo_arg: Option<String>,
+}
+
+pub struct Target {
+    pub did: tangled::RepoDid,
+    pub repo: tangled::models::Repo,
+    pub owner: String,
+}
+
+impl Target {
+    pub fn url(&self, web: &str) -> String {
+        format!("{web}/{}/{}", self.owner, self.repo.name)
+    }
+
+    pub fn slug(&self) -> String {
+        format!("{}/{}", self.owner, self.repo.name)
+    }
+}
+
+enum TicketRef {
+    Rkey(String),
+    Url {
+        owner: String,
+        name: String,
+        rkey: String,
+    },
+    Uri(String),
+}
+
+impl Context {
+    pub fn new(global: &Global, ui: Arc<Ui>) -> anyhow::Result<Self> {
+        let http = Http::new()?;
+        let appview = &global.settings.config.api.appview;
+        let resolver = tangled::resolve::NameResolver::new(
+            tangled::transport::Http::new(http.inner().clone()),
+            appview,
+        )?
+        .cache(DiskCache::load())
+        .policy(resolve_policy());
+        Ok(Self {
+            ui,
+            client: tangled::Tangled::builder()
+                .transport(http.inner().clone())
+                .appview(appview)?
+                .resolver(resolver)
+                .build(),
+            http,
+            web: tangled::base_url(&global.settings.config.web.url)?,
+            repo_arg: global.repo.clone(),
+        })
+    }
+
+    pub async fn target(&self) -> anyhow::Result<Target> {
+        let path = match &self.repo_arg {
+            Some(arg) => path_from_arg(arg)?,
+            None => self.path_from_remotes()?,
+        };
+        self.load(path).await
+    }
+
+    fn path_from_remotes(&self) -> anyhow::Result<tangled_remote::RepoPath> {
+        match select(detect::find_candidates(&self.web)) {
+            tangled_remote::Selection::None => bail!(
+                "no tangled remote found in this checkout; pass --repo OWNER/NAME or add a tangled remote"
+            ),
+            tangled_remote::Selection::One(candidate) => Ok(candidate.url.path),
+            tangled_remote::Selection::Ambiguous { chosen, others } => {
+                let names: Vec<&str> = others.iter().map(|other| other.remote.as_str()).collect();
+                writeln!(
+                    self.ui.warning(),
+                    "using remote `{}`; {} point at other repositories",
+                    chosen.remote,
+                    names.join(", ")
+                )?;
+                writeln!(
+                    self.ui.hint(),
+                    "run `tangled repo set-default <remote>` to choose"
+                )?;
+                Ok(chosen.url.path)
+            }
+        }
+    }
+
+    pub async fn load(&self, path: tangled_remote::RepoPath) -> anyhow::Result<Target> {
+        let did = match path {
+            tangled_remote::RepoPath::Named { owner, name } => {
+                self.client.resolve_repo(&owner, &name).await?
+            }
+            tangled_remote::RepoPath::Did(did) => did.parse()?,
+        };
+        let repo = self.client.resolver().lookup_repo(&did).await?;
+        let owner = match &repo.owner {
+            Some(owner) => self
+                .handles([owner.to_string()])
+                .await
+                .remove(owner.as_str())
+                .unwrap_or_else(|| owner.to_string()),
+            None => repo.did.to_string(),
+        };
+        Ok(Target { did, repo, owner })
+    }
+
+    pub async fn ticket(&self, id: &str) -> anyhow::Result<(tangled::AtUri, Option<Target>)> {
+        match parse_ticket_ref(id)? {
+            TicketRef::Rkey(rkey) => {
+                let target = self.target().await?;
+                let uri = ticket_uri(&target.repo.did, &rkey)?;
+                Ok((uri, Some(target)))
+            }
+            TicketRef::Url { owner, name, rkey } => {
+                let target = self
+                    .load(tangled_remote::RepoPath::Named { owner, name })
+                    .await?;
+                let uri = ticket_uri(&target.repo.did, &rkey)?;
+                Ok((uri, Some(target)))
+            }
+            TicketRef::Uri(raw) => {
+                let uri = tangled::AtUri::new_owned(&raw)
+                    .map_err(|_| anyhow!("`{raw}` is not a valid at-uri"))?;
+                let authority = authority_of(&raw).unwrap_or_default();
+                let target = self
+                    .load(tangled_remote::RepoPath::Did(authority))
+                    .await
+                    .ok();
+                Ok((uri, target))
+            }
+        }
+    }
+
+    pub fn ticket_url(
+        &self,
+        target: Option<&Target>,
+        kind: tangled_render::Kind,
+        uri: &str,
+    ) -> Option<String> {
+        let target = target?;
+        let rkey = rkey_of(uri)?;
+        Some(format!("{}/{}/{rkey}", target.url(&self.web), kind.path()))
+    }
+
+    pub async fn handles(&self, dids: impl IntoIterator<Item = String>) -> HashMap<String, String> {
+        let unique: Vec<tangled::Did> = dids
+            .into_iter()
+            .collect::<BTreeSet<String>>()
+            .into_iter()
+            .filter_map(|did| tangled::Did::new_owned(did).ok())
+            .collect();
+        let found = self.client.resolver().lookup_users(&unique).await;
+        unique
+            .into_iter()
+            .zip(found)
+            .filter_map(|(did, identity)| {
+                let identity = identity.ok()?;
+                (identity.handle != INVALID_HANDLE).then(|| (did.to_string(), identity.handle))
+            })
+            .collect()
+    }
+}
+
+pub fn rkey_of(uri: &str) -> Option<String> {
+    let parsed = tangled::AtUri::new(uri).ok()?;
+    parsed.rkey().map(|rkey| rkey.as_str().to_owned())
+}
+
+fn authority_of(uri: &str) -> Option<String> {
+    tangled::AtUri::new(uri)
+        .ok()
+        .map(|parsed| parsed.authority().as_str().to_owned())
+}
+
+fn path_from_arg(arg: &str) -> anyhow::Result<tangled_remote::RepoPath> {
+    let arg = arg.trim();
+    if arg.starts_with("did:") {
+        return Ok(tangled_remote::RepoPath::Did(arg.to_owned()));
+    }
+    if arg.contains("://") || arg.contains('@') && arg.contains(':') {
+        return parse_remote_url(arg)
+            .map(|url| url.path)
+            .with_context(|| format!("reading repository `{arg}`"));
+    }
+    match arg.split_once('/') {
+        Some((owner, name)) if !owner.is_empty() && !name.is_empty() && !name.contains('/') => {
+            Ok(tangled_remote::RepoPath::Named {
+                owner: owner.trim_start_matches('@').to_owned(),
+                name: name.to_owned(),
+            })
+        }
+        _ => bail!("`{arg}` is not a repository; use OWNER/NAME, a tangled url, or a repo did"),
+    }
+}
+
+fn parse_ticket_ref(id: &str) -> anyhow::Result<TicketRef> {
+    let id = id.trim();
+    if id.starts_with("at://") {
+        return Ok(TicketRef::Uri(id.to_owned()));
+    }
+    if id.contains("://") {
+        let url = url::Url::parse(id).with_context(|| format!("`{id}` is not a valid link"))?;
+        let segments: Vec<&str> = url
+            .path_segments()
+            .map(|segments| segments.filter(|s| !s.is_empty()).collect())
+            .unwrap_or_default();
+        if let [owner, name, "issues" | "pulls", rkey, ..] = segments.as_slice() {
+            return Ok(TicketRef::Url {
+                owner: owner.trim_start_matches('@').to_owned(),
+                name: (*name).to_owned(),
+                rkey: (*rkey).to_owned(),
+            });
+        }
+        bail!("`{id}` is not a link to an issue or pull request");
+    }
+    let rkey = id.trim_start_matches('#');
+    if rkey.is_empty() || rkey.contains(['/', ':', ' ']) {
+        bail!("`{id}` is not an issue or pull request id");
+    }
+    Ok(TicketRef::Rkey(rkey.to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ticket_refs() {
+        assert!(matches!(parse_ticket_ref("#42").unwrap(), TicketRef::Rkey(rkey) if rkey == "42"));
+        assert!(matches!(parse_ticket_ref("42").unwrap(), TicketRef::Rkey(rkey) if rkey == "42"));
+        assert!(matches!(
+            parse_ticket_ref("https://tangled.org/tangled.org/core/issues/7/latest").unwrap(),
+            TicketRef::Url { owner, name, rkey } if owner == "tangled.org" && name == "core" && rkey == "7"
+        ));
+        assert!(matches!(
+            parse_ticket_ref("at://did:plc:repo/org.tangled.track.ticket/9").unwrap(),
+            TicketRef::Uri(_)
+        ));
+        assert!(parse_ticket_ref("https://tangled.org/tangled.org/core").is_err());
+        assert!(parse_ticket_ref("a/b").is_err());
+    }
+
+    #[test]
+    fn repo_args() {
+        assert_eq!(
+            path_from_arg("tangled.org/core").unwrap(),
+            tangled_remote::RepoPath::Named {
+                owner: "tangled.org".into(),
+                name: "core".into()
+            }
+        );
+        assert_eq!(
+            path_from_arg("git@tangled.org:oppi.li/jacquard").unwrap(),
+            tangled_remote::RepoPath::Named {
+                owner: "oppi.li".into(),
+                name: "jacquard".into()
+            }
+        );
+        assert_eq!(
+            path_from_arg("did:plc:repo").unwrap(),
+            tangled_remote::RepoPath::Did("did:plc:repo".into())
+        );
+        assert!(path_from_arg("core").is_err());
+    }
+}

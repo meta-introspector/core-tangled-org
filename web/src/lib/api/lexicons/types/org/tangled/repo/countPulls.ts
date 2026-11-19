@@ -12,7 +12,7 @@ const _mainSchema = /*#__PURE__*/ v.query("org.tangled.repo.countPulls", {
      * Restrict to pulls whose latest derived status matches.
      */
     status: /*#__PURE__*/ v.optional(
-      /*#__PURE__*/ v.string<"closed" | "merged" | "open" | (string & {})>(),
+      /*#__PURE__*/ v.string<"closed" | "completed" | "open" | (string & {})>(),
     ),
     /**
      * Repo DID to list pulls for

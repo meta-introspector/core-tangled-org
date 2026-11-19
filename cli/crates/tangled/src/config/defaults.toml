@@ -1,0 +1,102 @@
+[api]
+appview = "https://api.tangled.org"
+
+[web]
+url = "https://tangled.org"
+
+[ui]
+color = "auto"
+pager = ["less", "-FRX"]
+format = "default"
+
+[auth]
+storage = "auto"
+
+[template-aliases]
+'dim(content)' = 'label("punct", content)'
+'heading(content)' = 'label("heading", content)'
+'field(name, value)' = 'row(dim(name), value)'
+'chip(text)' = 'label("chip", " " ++ text ++ " ")'
+
+[colors]
+punct = { dim = true }
+heading = { bold = true }
+"error heading" = "red"
+"warning heading" = "yellow"
+"hint heading" = "cyan"
+chip = { fg = "black", bg = "bright white" }
+id = "cyan"
+"state open" = "green"
+"state closed" = "red"
+
+[formats.default]
+id = 'self'
+state = 'name'
+handle = 'if(handle, "@" ++ handle, did)'
+label = 'dim("(") ++ if(self.color(), color(self.color(), "·"), dim("·")) ++ " " ++ name ++ dim(")")'
+timestamp = 'self.ago()'
+comment = '''
+heading(author) ++ " " ++ dim("·") ++ " " ++ created ++ "\n"
+++ coalesce(body, dim("no text")) ++ "\n"
+'''
+ticket_list = 'row(id, title, truncate_end(12, author, "…"), labels.map(|l| background(l.color(), chip(l.name()))).join(" "))'
+ticket_view = '''
+heading(title) ++ " " ++ id ++ "\n\n"
+++ field("state", state)
+++ field("author", author)
+++ field("opened", created)
+++ if(target_branch, field("into", target_branch))
+++ if(labels, field("labels", labels))
+++ if(assignees, field("assignees", assignees.join(", ")))
+++ field("comments", comment_count)
+++ "\n" ++ coalesce(body, dim("no description provided")) ++ "\n"
+++ if(show_comments, comments.map(|c| "\n" ++ c).join(""))
+++ if(url, "\n" ++ dim("view this " ++ kind ++ " on tangled: " ++ url) ++ "\n")
+'''
+repo_view = '''
+heading(slug) ++ "\n"
+++ if(description, description ++ "\n")
+++ "\n"
+++ field("did", did)
+++ field("knot", coalesce(knot, "none"))
+++ field("url", url)
+'''
+
+[formats.markdown]
+color = false
+id = '"#" ++ self'
+state = 'name'
+handle = 'name'
+label = 'name'
+timestamp = 'self.format("%Y-%m-%d %H:%M")'
+comment = '"### " ++ author ++ " · " ++ created ++ "\n\n" ++ coalesce(body, "no text") ++ "\n"'
+ticket_list_header = '''
+"| # | state | title | author | comments | opened |\n|---|---|---|---|---|---|\n"
+'''
+ticket_list = '''
+"| " ++ id.key() ++ " | " ++ state ++ " | " ++ title.replace("|", "\\|") ++ " | " ++ author
+++ " | " ++ comment_count ++ " | " ++ created ++ " |"
+'''
+ticket_view = '''
+"---\n"
+++ "kind: " ++ kind ++ "\n"
+++ "id: " ++ id.key() ++ "\n"
+++ "state: " ++ state ++ "\n"
+++ "author: " ++ author ++ "\n"
+++ "created: " ++ created ++ "\n"
+++ if(labels, "labels: " ++ labels.join(", ") ++ "\n")
+++ if(assignees, "assignees: " ++ assignees.join(", ") ++ "\n")
+++ if(target_branch, "target_branch: " ++ target_branch ++ "\n")
+++ if(url, "url: " ++ url ++ "\n")
+++ "uri: " ++ uri ++ "\n"
+++ "---\n\n# " ++ title ++ "\n\n"
+++ coalesce(body, "no description provided") ++ "\n"
+++ if(show_comments, if(comments, "\n## Comments\n" ++ comments.map(|c| "\n" ++ c).join("")))
+'''
+repo_view = '''
+"# " ++ slug ++ "\n\n"
+++ if(description, description ++ "\n\n")
+++ "- did: " ++ did ++ "\n"
+++ "- knot: " ++ coalesce(knot, "none") ++ "\n"
+++ "- url: " ++ url ++ "\n"
+'''

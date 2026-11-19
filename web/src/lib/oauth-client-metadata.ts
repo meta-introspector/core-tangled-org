@@ -119,6 +119,19 @@ export default {
 	scope: `${loginScope} ${MANAGE_ACCOUNT_SCOPE}`
 };
 
+// the cli is a native app: it listens on 127.0.0.1 at a port it picks, and the
+// authorization server ignores the port of a loopback redirect
+export const cliMetadata = {
+	client_name: "Tangled CLI",
+	application_type: "native",
+	grant_types: ["authorization_code", "refresh_token"],
+	response_types: ["code"],
+	redirect_uris: ["http://127.0.0.1/oauth/callback"],
+	token_endpoint_auth_method: "none",
+	dpop_bound_access_tokens: true,
+	scope: loginScope
+};
+
 const rpcScope = /^rpc:([^?]+)\?aud=(.+)$/;
 
 const groupedRpc = (methods: Iterable<string>, escapedAudience: string) =>

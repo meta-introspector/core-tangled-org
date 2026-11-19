@@ -1,0 +1,363 @@
+use std::collections::BTreeMap;
+
+use serde_json::json;
+use tangled_template::{Options, StyleSpec, Value, render};
+
+use crate::*;
+
+const DEFAULTS: &str = include_str!("../../tangled/src/config/defaults.toml");
+
+#[derive(serde::Deserialize)]
+struct Defaults {
+    formats: BTreeMap<String, FormatDef>,
+    #[serde(rename = "template-aliases")]
+    aliases: BTreeMap<String, String>,
+    colors: BTreeMap<String, StyleSpec>,
+}
+
+fn defaults() -> Defaults {
+    toml::from_str(DEFAULTS).unwrap()
+}
+
+fn renderer(defaults: &Defaults, format: &str, show_comments: bool) -> Renderer {
+    let theme = Theme {
+        formats: &defaults.formats,
+        aliases: &defaults.aliases,
+        colors: &defaults.colors,
+    };
+    let choice = Choice::parse(format, &defaults.formats);
+    Renderer::new(
+        theme,
+        &choice,
+        &[("show_comments", Value::Boolean(show_comments))],
+    )
+    .unwrap_or_else(|error| panic!("{error}"))
+}
+
+fn raw_ticket(
+    rkey: &str,
+    title: &str,
+    handle: &str,
+    labels: &[&str],
+    comments: i64,
+) -> serde_json::Value {
+    json!({
+        "uri": format!("at://did:plc:repo/org.tangled.track.ticket/{rkey}"),
+        "author": { "did": format!("did:plc:{handle}"), "handle": handle },
+        "state": "open",
+        "commentCount": comments,
+        "value": {
+            "title": { "text": title },
+            "body": { "text": "steps:\n1. push\n2. watch it fail" },
+            "tangledLabels": labels.iter().map(|key| json!({ "key": key })).collect::<Vec<_>>(),
+            "assignees": ["did:plc:bob"],
+            "createdAt": jiff::Timestamp::now().checked_sub(jiff::SignedDuration::from_hours(50)).unwrap().to_string(),
+        }
+    })
+}
+
+fn label_defs() -> Vec<LabelDef> {
+    vec![
+        LabelDef {
+            key: "bug".into(),
+            name: "bug".into(),
+            color: Some((0xef, 0x44, 0x44)),
+        },
+        LabelDef {
+            key: "enhancement".into(),
+            name: "enhancement".into(),
+            color: None,
+        },
+    ]
+}
+
+fn tickets() -> Vec<Value> {
+    let defs = label_defs();
+    [
+        raw_ticket(
+            "14",
+            "Update the remote url if it changed",
+            "oppi.li",
+            &["bug"],
+            2,
+        ),
+        raw_ticket("13", "Support for GitHub Enterprise", "alice.test", &[], 0),
+        raw_ticket(
+            "8",
+            "Add an easier upgrade command",
+            "bob.example.com",
+            &["bug", "enhancement"],
+            1,
+        ),
+    ]
+    .iter()
+    .map(|raw| {
+        let parsed = Ticket::from_value(raw).unwrap();
+        ticket(
+            Kind::Issue,
+            &parsed,
+            Extras {
+                url: Some("https://tangled.org/alice.test/core/issues/1"),
+                repo: "alice.test/core",
+                labels: &defs,
+                ..Extras::default()
+            },
+        )
+    })
+    .collect()
+}
+
+fn list_text(renderer: &Renderer, color: bool) -> String {
+    let item = renderer.template(Slot::TicketList).unwrap().unwrap();
+    let header = renderer.template(Slot::TicketListHeader).unwrap();
+    let values = tickets();
+    let listing = listing("issues", values.len());
+    let document = list(header.as_ref().map(|h| (h, &listing)), &item, &values);
+    render(
+        &document,
+        renderer.palette(),
+        &Options {
+            color: color && renderer.allows_color(),
+            ..Options::default()
+        },
+    )
+}
+
+#[test]
+fn default_list_is_a_gh_style_table() {
+    let defaults = defaults();
+    assert_eq!(
+        list_text(&renderer(&defaults, "default", false), false),
+        "14  Update the remote url if it changed  @oppi.li       bug \n\
+         13  Support for GitHub Enterprise        @alice.test\n\
+         8   Add an easier upgrade command        @bob.exampl…   bug   enhancement \n"
+    );
+}
+
+#[test]
+fn default_list_colors_ids_and_label_chips() {
+    let defaults = defaults();
+    let text = list_text(&renderer(&defaults, "default", false), true);
+    let first = text.lines().next().unwrap();
+    assert!(
+        first.starts_with("\x1b[36m14\x1b[0m  "),
+        "{first:?}"
+    );
+    assert!(
+        first.contains("\x1b[38;2;255;255;255m\x1b[48;2;239;68;68m bug \x1b[0m"),
+        "{first:?}"
+    );
+    let last = text.lines().last().unwrap();
+    assert!(
+        last.contains("\x1b[30m\x1b[107m enhancement \x1b[0m"),
+        "{last:?}"
+    );
+}
+
+#[test]
+fn markdown_list_has_a_header_and_no_color() {
+    let defaults = defaults();
+    let renderer = renderer(&defaults, "markdown", false);
+    assert!(!renderer.allows_color());
+    let text = list_text(&renderer, true);
+    let mut lines = text.lines();
+    assert_eq!(
+        lines.next(),
+        Some("| # | state | title | author | comments | opened |")
+    );
+    assert_eq!(lines.next(), Some("|---|---|---|---|---|---|"));
+    let row = lines.next().unwrap();
+    assert!(
+        row.starts_with("| 14 | open | Update the remote url if it changed | oppi.li | 2 | "),
+        "{row}"
+    );
+    assert!(!text.contains('\x1b'));
+}
+
+#[test]
+fn default_view_lines_up_its_fields() {
+    let defaults = defaults();
+    let renderer = renderer(&defaults, "default", false);
+    let template = renderer.template(Slot::TicketView).unwrap().unwrap();
+    let mut handles = std::collections::HashMap::new();
+    handles.insert("did:plc:bob".to_owned(), "bob.test".to_owned());
+    let raw = raw_ticket("14", "Update the remote url", "oppi.li", &["bug"], 2);
+    let value = ticket(
+        Kind::Issue,
+        &Ticket::from_value(&raw).unwrap(),
+        Extras {
+            url: Some("https://tangled.org/x/y/issues/14"),
+            labels: &label_defs(),
+            handles: Some(&handles),
+            ..Extras::default()
+        },
+    );
+    let text = render(
+        &single(&template, &value),
+        renderer.palette(),
+        &Options::default(),
+    );
+    assert_eq!(
+        text,
+        "Update the remote url 14\n\
+         \n\
+         state      open\n\
+         author     @oppi.li\n\
+         opened     2 days ago\n\
+         labels     (· bug)\n\
+         assignees  @bob.test\n\
+         comments   2\n\
+         \nsteps:\n1. push\n2. watch it fail\n\
+         \n\
+         view this issue on tangled: https://tangled.org/x/y/issues/14\n"
+    );
+    assert!(!template.uses("Ticket", "comments"));
+    assert!(template.uses("Ticket", "assignees"));
+}
+
+#[test]
+fn comments_are_used_only_when_asked_for() {
+    let defaults = defaults();
+    for format in ["default", "markdown"] {
+        assert!(
+            !renderer(&defaults, format, false)
+                .template(Slot::TicketView)
+                .unwrap()
+                .unwrap()
+                .uses("Ticket", "comments")
+        );
+        assert!(
+            renderer(&defaults, format, true)
+                .template(Slot::TicketView)
+                .unwrap()
+                .unwrap()
+                .uses("Ticket", "comments")
+        );
+    }
+    let list = renderer(&defaults, "default", false)
+        .template(Slot::TicketList)
+        .unwrap()
+        .unwrap();
+    assert!(list.uses("Label", "name") && list.uses("Label", "color"));
+    assert!(!list.uses("Ticket", "comments") && !list.uses("Ticket", "assignees"));
+    let markdown = renderer(&defaults, "markdown", false)
+        .template(Slot::TicketList)
+        .unwrap()
+        .unwrap();
+    assert!(!markdown.uses("Label", "name"));
+}
+
+#[test]
+fn inline_templates_replace_the_main_slot_and_keep_displays() {
+    let defaults = defaults();
+    let renderer = renderer(
+        &defaults,
+        r#"id ++ " " ++ state ++ " " ++ title.upper()"#,
+        false,
+    );
+    assert!(renderer.template(Slot::TicketListHeader).unwrap().is_none());
+    let text = list_text(&renderer, false);
+    assert_eq!(
+        text.lines().next(),
+        Some("14 open UPDATE THE REMOTE URL IF IT CHANGED")
+    );
+}
+
+#[test]
+fn named_formats_inherit_from_default() {
+    let mut defaults = defaults();
+    defaults.formats.insert(
+        "compact".into(),
+        FormatDef {
+            color: None,
+            templates: [
+                (
+                    "ticket_list".to_owned(),
+                    "row(id, labels.map(|l| l.name()).join(\",\"), title)".to_owned(),
+                ),
+                ("id".to_owned(), "self.key()".to_owned()),
+            ]
+            .into(),
+        },
+    );
+    let text = list_text(&renderer(&defaults, "compact", false), false);
+    assert_eq!(
+        text.lines().last(),
+        Some("8   bug,enhancement  Add an easier upgrade command")
+    );
+}
+
+#[test]
+fn bad_templates_report_where_they_came_from() {
+    let mut defaults = defaults();
+    defaults
+        .formats
+        .get_mut("default")
+        .unwrap()
+        .templates
+        .insert("handle".into(), "nme".into());
+    let theme = Theme {
+        formats: &defaults.formats,
+        aliases: &defaults.aliases,
+        colors: &defaults.colors,
+    };
+    let renderer = Renderer::new(theme, &Choice::Named("default".into()), &[]).unwrap();
+    let error = renderer
+        .template(Slot::TicketList)
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(
+        error.starts_with("invalid template in formats.default.handle"),
+        "{error}"
+    );
+    assert!(error.contains("`name`"), "{error}");
+    let inline = Renderer::new(theme, &Choice::parse("titl", &defaults.formats), &[]).unwrap();
+    assert!(
+        inline
+            .template(Slot::TicketList)
+            .err()
+            .unwrap()
+            .to_string()
+            .starts_with("invalid template in the -F template")
+    );
+}
+
+#[test]
+fn json_is_never_a_template() {
+    let defaults = defaults();
+    assert_eq!(Choice::parse("json", &defaults.formats), Choice::Json);
+    assert_eq!(
+        Choice::parse("markdown", &defaults.formats),
+        Choice::Named("markdown".into())
+    );
+    assert_eq!(
+        Choice::parse("title", &defaults.formats),
+        Choice::Inline("title".into())
+    );
+}
+
+#[test]
+fn completed_tickets_read_as_closed() {
+    assert_eq!(state_label("completed"), "closed");
+    assert_eq!(state_label("closed"), "closed");
+    assert_eq!(state_label("open"), "open");
+}
+
+#[test]
+fn comment_author_is_the_editor() {
+    let raw = json!({ "uri": "at://did:plc:repo/org.tangled.feed.comment/1", "editor": "did:plc:bob", "createdAt": "x" });
+    assert_eq!(Comment::from_value(&raw).unwrap().author.did, "did:plc:bob");
+    let bare = json!({ "uri": "at://did:plc:repo/org.tangled.feed.comment/1", "createdAt": "x" });
+    assert_eq!(
+        Comment::from_value(&bare).unwrap().author.did,
+        "did:plc:repo"
+    );
+}
+
+#[test]
+fn rkeys_come_from_the_at_uri() {
+    let raw =
+        json!({ "uri": "at://did:plc:repo/org.tangled.track.ticket/42", "title": { "text": "t" } });
+    assert_eq!(Ticket::from_value(&raw).unwrap().rkey(), "42");
+}

@@ -1,0 +1,668 @@
+use std::path::PathBuf;
+
+use clap::builder::TypedValueParser as _;
+
+#[derive(Debug, clap::Parser)]
+#[command(
+    name = "tangled",
+    version,
+    propagate_version = true,
+    about = "Work with tangled repositories, issues and pull requests from the terminal",
+    long_about = "Work with tangled repositories, issues and pull requests from the terminal.\n\nInside a git or jj checkout, tangled finds the repository from your remotes. Use --repo to name one explicitly."
+)]
+pub struct Cli {
+    #[command(flatten)]
+    pub global: Global,
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct Global {
+    #[arg(
+        short = 'R',
+        long,
+        global = true,
+        env = "TANGLED_REPO",
+        value_name = "REPO",
+        help = "Repository to use, as OWNER/NAME, a tangled url, or a repo did"
+    )]
+    pub repo: Option<String>,
+
+    #[arg(
+        long,
+        global = true,
+        value_name = "URL",
+        help = "Appview to read from [config: api.appview, env: TANGLED_APPVIEW]"
+    )]
+    pub appview: Option<String>,
+
+    #[arg(
+        long,
+        global = true,
+        value_name = "URL",
+        help = "Web host used for links [config: web.url, env: TANGLED_WEB]"
+    )]
+    pub web_url: Option<String>,
+
+    #[arg(
+        long,
+        global = true,
+        value_enum,
+        help = "When to use colors [config: ui.color]"
+    )]
+    pub color: Option<ColorChoice>,
+
+    #[arg(
+        long,
+        global = true,
+        help = "Print straight to the terminal instead of a pager [config: ui.pager]"
+    )]
+    pub no_pager: bool,
+
+    #[arg(short, long, global = true, help = "Hide status messages and hints")]
+    pub quiet: bool,
+
+    #[arg(
+        long = "config",
+        global = true,
+        value_name = "NAME=VALUE",
+        help = "Set a config value for this command, such as ui.color=never"
+    )]
+    pub config_items: Vec<String>,
+
+    #[arg(
+        long = "config-file",
+        global = true,
+        value_name = "PATH",
+        help = "Read more config from a toml file, after the user config"
+    )]
+    pub config_files: Vec<PathBuf>,
+
+    #[arg(skip)]
+    pub settings: crate::config::Settings,
+
+    #[arg(
+        long,
+        global = true,
+        hide = true,
+        env = "TANGLED_KNOT_URL",
+        value_name = "URL",
+        help = "Send knot writes here instead of the repository's knot"
+    )]
+    pub knot_url: Option<String>,
+
+    #[arg(
+        long,
+        global = true,
+        hide = true,
+        env = "TANGLED_OAUTH_CLIENT_ID",
+        value_name = "URL",
+        help = "Oauth client id to log in with, or `loopback` for a development client"
+    )]
+    pub oauth_client_id: Option<String>,
+
+    #[arg(
+        long,
+        global = true,
+        hide = true,
+        env = "TANGLED_PLC_URL",
+        value_name = "URL",
+        default_value = "https://plc.directory",
+        help = "Plc directory used to check the account an oauth login returns"
+    )]
+    pub plc_url: String,
+
+    #[arg(
+        long,
+        global = true,
+        hide = true,
+        env = "TANGLED_PDS_URL",
+        value_name = "URL",
+        help = "Send pds calls here instead of the stored session's pds"
+    )]
+    pub pds_url: Option<String>,
+}
+
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    clap::ValueEnum,
+    serde::Deserialize,
+    serde::Serialize,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum ColorChoice {
+    #[default]
+    Auto,
+    Always,
+    Never,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub enum Command {
+    #[command(about = "Log in, log out and show who you are")]
+    Auth(AuthArgs),
+    #[command(about = "Work with issues")]
+    Issue(IssueArgs),
+    #[command(about = "Work with pull requests")]
+    Pr(PrArgs),
+    #[command(about = "Show and send attestations that were deferred")]
+    Attest(AttestArgs),
+    #[command(about = "View the repository and choose which remote to use")]
+    Repo(RepoArgs),
+    #[command(about = "Call an xrpc method on the appview and print the json")]
+    Api(ApiArgs),
+    #[command(about = "Listen to repository and ticket record events")]
+    Event(EventArgs),
+    #[command(
+        about = "Show the configuration and where it comes from",
+        long_about = "Show the configuration and where it comes from.\n\nSettings are read in this order, later ones winning: the built-in defaults, NO_COLOR and PAGER, the user config file, TANGLED_* variables, then --config-file, --config and flags such as --color."
+    )]
+    Config(ConfigArgs),
+    #[command(
+        name = "__generate",
+        hide = true,
+        about = "Generate man pages, completions and docs"
+    )]
+    Generate(GenerateArgs),
+}
+
+#[derive(Debug, clap::Args)]
+pub struct IssueArgs {
+    #[command(subcommand)]
+    pub command: IssueCommand,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct EventArgs {
+    #[command(subcommand)]
+    pub command: EventCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub enum EventCommand {
+    #[command(about = "Print live Jetstream record events as JSON (one per line by default)")]
+    Listen(EventListenArgs),
+}
+
+#[derive(Debug, clap::Args)]
+pub struct EventListenArgs {
+    #[arg(
+        long,
+        value_name = "ID",
+        help = "Limit events to a ticket number, URL, or AT-URI"
+    )]
+    pub ticket: Option<String>,
+    #[arg(
+        long,
+        value_delimiter = ',',
+        value_name = "COLLECTION",
+        help = "Filter refs, ticket, comment, reaction, artifact, or patch; repeat or separate with commas"
+    )]
+    pub collection: Vec<tangled::events::Collection>,
+    #[arg(long, help = "Pretty-print each event as indented JSON")]
+    pub pretty: bool,
+    #[arg(
+        long,
+        env = "TANGLED_JETSTREAM",
+        value_name = "URL",
+        help = "Jetstream URL (default: wss://index.tangled.network/subscribe)"
+    )]
+    pub jetstream: Option<String>,
+    #[arg(long, value_parser = clap::value_parser!(i64).range(0..), help = "Resume from a Jetstream time_us cursor")]
+    pub cursor: Option<i64>,
+    #[arg(long, conflicts_with = "count", help = "Keep listening until stopped")]
+    pub follow: bool,
+    #[arg(long, value_parser = clap::value_parser!(u64).range(1..), help = "Exit after this many matching events (default: 1)")]
+    pub count: Option<u64>,
+    #[arg(long, value_name = "SECONDS", value_parser = clap::value_parser!(u64).range(1..), help = "Exit with status 8 when this timeout expires")]
+    pub timeout: Option<u64>,
+    #[arg(long, help = "End the subscription when its connection closes")]
+    pub no_reconnect: bool,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub enum IssueCommand {
+    #[command(about = "List issues in the repository")]
+    List(TicketListArgs),
+    #[command(about = "Show one issue")]
+    View(ViewArgs),
+    #[command(about = "Open a new issue")]
+    Create(CreateArgs),
+    #[command(about = "Comment on an issue")]
+    Comment(CommentArgs),
+    #[command(about = "Change the title or body of an issue")]
+    Edit(EditArgs),
+    #[command(about = "Close an issue")]
+    Close(StateArgs),
+    #[command(about = "Reopen a closed issue")]
+    Reopen(StateArgs),
+    #[command(about = "Delete an issue")]
+    Delete(StateArgs),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum StateFilter {
+    Open,
+    #[value(alias = "merged", alias = "completed")]
+    Closed,
+    All,
+}
+
+impl StateFilter {
+    pub fn states(self) -> &'static [tangled::models::TicketState] {
+        match self {
+            Self::Open => &[tangled::models::TicketState::Open],
+            Self::Closed => &[
+                tangled::models::TicketState::Closed,
+                tangled::models::TicketState::Completed,
+            ],
+            Self::All => &tangled::models::TicketState::ALL,
+        }
+    }
+}
+
+#[derive(Debug, clap::Args)]
+pub struct TicketListArgs {
+    #[arg(
+        short,
+        long,
+        value_enum,
+        default_value = "open",
+        help = "Filter by state; closed includes merged pull requests"
+    )]
+    pub state: StateFilter,
+    #[command(flatten)]
+    pub list: ListArgs,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct PrArgs {
+    #[command(subcommand)]
+    pub command: PrCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub enum PrCommand {
+    #[command(about = "List pull requests in the repository")]
+    List(TicketListArgs),
+    #[command(about = "Show one pull request")]
+    View(ViewArgs),
+    #[command(about = "Comment on a pull request")]
+    Comment(CommentArgs),
+    #[command(about = "Change the title or body of a pull request")]
+    Edit(EditArgs),
+    #[command(about = "Close a pull request")]
+    Close(StateArgs),
+    #[command(about = "Reopen a closed pull request")]
+    Reopen(StateArgs),
+}
+
+fn order_parser() -> impl clap::builder::TypedValueParser<Value = tangled::params::Direction> {
+    clap::builder::PossibleValuesParser::new(["newest", "oldest"]).map(|order| {
+        match order.as_str() {
+            "oldest" => tangled::params::Direction::Ascending,
+            _ => tangled::params::Direction::Descending,
+        }
+    })
+}
+
+#[derive(Debug, clap::Args)]
+pub struct ListArgs {
+    #[arg(
+        short = 'L',
+        long,
+        default_value_t = 30,
+        help = "Maximum number of items to show"
+    )]
+    pub limit: usize,
+    #[arg(long, value_parser = order_parser(), default_value = "newest", help = "Sort order")]
+    pub order: tangled::params::Direction,
+    #[arg(
+        short = 'F',
+        long,
+        value_name = "FORMAT",
+        help = "Output format: default, json, markdown, a format from [formats] in the config, or a template [config: ui.format]"
+    )]
+    pub format: Option<String>,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct ViewArgs {
+    #[arg(
+        value_name = "ID",
+        help = "Number such as 42 or #42, a tangled url, or an at-uri"
+    )]
+    pub id: String,
+    #[arg(short, long, help = "Include comments")]
+    pub comments: bool,
+    #[arg(
+        short = 'F',
+        long,
+        value_name = "FORMAT",
+        help = "Output format: default, json, markdown, a format from [formats] in the config, or a template [config: ui.format]"
+    )]
+    pub format: Option<String>,
+    #[arg(short, long, help = "Open it in the browser instead")]
+    pub web: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum BackoffArg {
+    #[value(help = "Retry at once")]
+    None,
+    #[value(help = "Wait the same delay before each retry")]
+    Constant,
+    #[value(help = "Double the delay before each retry, with jitter")]
+    Exponential,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum ExhaustedArg {
+    #[value(help = "Undo the knot write")]
+    Rollback,
+    #[value(help = "Keep the knot write without an attestation")]
+    Keep,
+    #[value(help = "Keep the knot write and save the attestation for `tangled attest flush`")]
+    Defer,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct WriteArgs {
+    #[arg(
+        long,
+        default_value_t = 1,
+        value_name = "N",
+        help = "Attempts per step before giving up; 1 never retries"
+    )]
+    pub retries: usize,
+    #[arg(long, value_enum, default_value_t = BackoffArg::Exponential, help = "How long to wait between attempts")]
+    pub backoff: BackoffArg,
+    #[arg(
+        long,
+        default_value_t = 250,
+        value_name = "MS",
+        help = "First delay between attempts, in milliseconds"
+    )]
+    pub retry_delay: u64,
+    #[arg(
+        long,
+        value_enum,
+        default_value_t = ExhaustedArg::Rollback,
+        help = "What to do when the attestation can not be written"
+    )]
+    pub on_attest_failure: ExhaustedArg,
+    #[arg(short, long, help = "Print each attempt of each step")]
+    pub verbose: bool,
+    #[arg(long, help = "Print the result as json")]
+    pub json: bool,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct CreateArgs {
+    #[arg(short, long, help = "Title of the issue")]
+    pub title: String,
+    #[arg(
+        short,
+        long,
+        help = "Body of the issue, in markdown, or - to read from stdin"
+    )]
+    pub body: Option<crate::stdin::Body>,
+    #[command(flatten)]
+    pub write: WriteArgs,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct CommentArgs {
+    #[arg(value_name = "ID", help = "Number, tangled url or at-uri")]
+    pub id: String,
+    #[arg(
+        short,
+        long,
+        help = "Text of the comment, in markdown, or - to read from stdin"
+    )]
+    pub body: crate::stdin::Body,
+    #[command(flatten)]
+    pub write: WriteArgs,
+}
+
+#[derive(Debug, clap::Args)]
+#[command(group(clap::ArgGroup::new("changes").required(true).multiple(true).args(["title", "body"])))]
+pub struct EditArgs {
+    #[arg(value_name = "ID", help = "Number, tangled url or at-uri")]
+    pub id: String,
+    #[arg(short, long, help = "New title")]
+    pub title: Option<String>,
+    #[arg(short, long, help = "New body, in markdown, or - to read from stdin")]
+    pub body: Option<crate::stdin::Body>,
+    #[command(flatten)]
+    pub write: WriteArgs,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct StateArgs {
+    #[arg(value_name = "ID", help = "Number, tangled url or at-uri")]
+    pub id: String,
+    #[command(flatten)]
+    pub write: WriteArgs,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct AuthArgs {
+    #[command(subcommand)]
+    pub command: AuthCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub enum AuthCommand {
+    #[command(
+        about = "Log in through your pds in the browser",
+        long_about = "Log in through your pds in the browser.\n\nTangled opens an oauth login on your pds and listens on 127.0.0.1 for the answer. The session asks for the same scopes as the tangled website and is stored in the system keyring.\n\nWith --app-password, log in with an app password instead. App passwords are not scoped, so prefer oauth. The password is read from --password, then TANGLED_PASSWORD, then one line of stdin."
+    )]
+    Login(LoginArgs),
+    #[command(about = "Show the logged in account, refreshing the session if needed")]
+    Status,
+    #[command(about = "End the session and forget it")]
+    Logout,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct LoginArgs {
+    #[arg(
+        value_name = "HANDLE",
+        required_unless_present = "username",
+        help = "Handle or did to log in as"
+    )]
+    pub handle: Option<String>,
+    #[arg(
+        short,
+        long,
+        value_name = "HANDLE",
+        hide = true,
+        conflicts_with = "handle"
+    )]
+    pub username: Option<String>,
+    #[arg(long, help = "Print the login link instead of opening a browser")]
+    pub no_browser: bool,
+    #[arg(
+        long,
+        help = "Store the session in a file in the config directory instead of the system keyring"
+    )]
+    pub insecure_storage: bool,
+    #[arg(long, help = "Log in with an app password instead of oauth")]
+    pub app_password: bool,
+    #[arg(
+        short,
+        long,
+        env = "TANGLED_PASSWORD",
+        hide_env_values = true,
+        help = "App password, with --app-password"
+    )]
+    pub password: Option<String>,
+    #[arg(
+        long,
+        value_name = "CODE",
+        requires = "app_password",
+        help = "Code from the email sent for two factor login, with --app-password"
+    )]
+    pub auth_factor: Option<String>,
+    #[arg(
+        long,
+        value_name = "URL",
+        requires = "app_password",
+        help = "Pds to log in to, with --app-password"
+    )]
+    pub pds: Option<String>,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct AttestArgs {
+    #[command(subcommand)]
+    pub command: AttestCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub enum AttestCommand {
+    #[command(about = "List attestations that are waiting to be written")]
+    Pending,
+    #[command(about = "Write the waiting attestations to your pds")]
+    Flush(FlushArgs),
+}
+
+#[derive(Debug, clap::Args)]
+pub struct FlushArgs {
+    #[command(flatten)]
+    pub write: WriteArgs,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct RepoArgs {
+    #[command(subcommand)]
+    pub command: RepoCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub enum RepoCommand {
+    #[command(about = "Show the repository tangled is using")]
+    View(RepoViewArgs),
+    #[command(
+        about = "Choose which remote tangled uses in this checkout",
+        long_about = "Choose which remote tangled uses in this checkout.\n\nThe choice is stored as remote.<name>.tangled-resolved in the git config. Without a remote name, the candidates are listed."
+    )]
+    SetDefault(SetDefaultArgs),
+}
+
+#[derive(Debug, clap::Args)]
+pub struct RepoViewArgs {
+    #[arg(
+        short = 'F',
+        long,
+        value_name = "FORMAT",
+        help = "Output format: default, json, markdown, a format from [formats] in the config, or a template [config: ui.format]"
+    )]
+    pub format: Option<String>,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct SetDefaultArgs {
+    #[arg(value_name = "REMOTE", help = "Name of the git remote to use")]
+    pub remote: Option<String>,
+    #[arg(long, conflicts_with = "remote", help = "Forget the stored choice")]
+    pub unset: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum MethodArg {
+    Get,
+    Post,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct ApiArgs {
+    #[arg(
+        value_name = "NSID",
+        help = "Method to call, such as org.tangled.repo.listIssues"
+    )]
+    pub nsid: String,
+    #[arg(
+        short = 'f',
+        long = "field",
+        value_name = "KEY=VALUE",
+        help = "Query parameter for GET, or json field for POST"
+    )]
+    pub fields: Vec<String>,
+    #[arg(short = 'X', long, value_enum, default_value_t = MethodArg::Get, help = "Http method")]
+    pub method: MethodArg,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct GenerateArgs {
+    #[command(subcommand)]
+    pub target: GenerateTarget,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub enum GenerateTarget {
+    #[command(about = "Write man pages into a directory")]
+    Man {
+        #[arg(value_name = "DIR")]
+        dir: PathBuf,
+    },
+    #[command(about = "Write a shell completion script into a directory")]
+    Completions {
+        #[arg(value_enum)]
+        shell: clap_complete::Shell,
+        #[arg(value_name = "DIR")]
+        dir: PathBuf,
+    },
+    #[command(about = "Write the command reference as markdown")]
+    Markdown {
+        #[arg(value_name = "FILE")]
+        file: PathBuf,
+    },
+}
+
+#[derive(Debug, clap::Args)]
+pub struct ConfigArgs {
+    #[command(subcommand)]
+    pub command: ConfigCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub enum ConfigCommand {
+    #[command(about = "List config values as NAME = VALUE")]
+    List(ConfigListArgs),
+    #[command(about = "Print one config value")]
+    Get(ConfigGetArgs),
+    #[command(about = "Print the path of the user config file")]
+    Path,
+    #[command(about = "Describe the template types, functions and methods")]
+    Templates,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct ConfigListArgs {
+    #[arg(
+        value_name = "NAME",
+        help = "Only show values under this name, such as ui or formats.default"
+    )]
+    pub name: Option<String>,
+    #[arg(long, help = "Include values that come from the built-in defaults")]
+    pub include_defaults: bool,
+    #[arg(long, help = "Show where each value was set")]
+    pub show_origin: bool,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct ConfigGetArgs {
+    #[arg(
+        value_name = "NAME",
+        help = "Name such as ui.color or formats.default.ticket_list"
+    )]
+    pub name: String,
+}

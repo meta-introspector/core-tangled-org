@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["bobbin/crates/*", "crates/*", "shuttle", "knot2/crates/*", "knotmirror/crates/*", "netguard"]
-default-members = ["bobbin/crates/*", "crates/*", "knot2/crates/*", "knotmirror/crates/*", "netguard"]
+members = ["bobbin/crates/*", "cli/crates/*", "crates/*", "shuttle", "knot2/crates/*", "knotmirror/crates/*", "netguard"]
+default-members = ["bobbin/crates/*", "cli/crates/*", "crates/*", "knot2/crates/*", "knotmirror/crates/*", "netguard"]
 exclude = ["sites"]
 
 [workspace.package]
@@ -30,6 +30,7 @@ print_stdout = "deny"
 print_stderr = "warn"
 
 [workspace.dependencies]
+bon = "3.9"
 knot-capability = { path = "crates/knot-capability" }
 leak-testkit = { path = "crates/leak-testkit" }
 lexicons = { path = "crates/lexicons" }
@@ -87,6 +88,11 @@ knot-bench = { path = "knot2/crates/knot-bench" }
 knot-maintenance = { path = "knot2/crates/knot-maintenance" }
 knot-edge = { path = "knot2/crates/knot-edge" }
 
+tangled-remote = { path = "cli/crates/tangled-remote" }
+tangled-render = { path = "cli/crates/tangled-render" }
+tangled-sdk = { path = "cli/crates/tangled-sdk" }
+tangled-testkit = { path = "cli/crates/tangled-testkit" }
+
 knotmirror-db = { path = "knotmirror/crates/knotmirror-db" }
 knotmirror-git = { path = "knotmirror/crates/knotmirror-git" }
 knotmirror-index = { path = "knotmirror/crates/knotmirror-index" }
@@ -103,6 +109,7 @@ jacquard-common = "0.12.1"
 jacquard-derive = "0.12.1"
 jacquard-lexicon = { version = "0.12.1", default-features = false }
 jacquard-identity = { version = "0.12.1", features = ["cache"] }
+jacquard-oauth = "0.12.1"
 jacquard-repo = "0.12.1"
 
 gix = { version = "0.84", features = ["parallel", "revision", "blob-diff", "blame", "merge", "worktree-archive", "tree-editor", "sha1", "sha256"] }
@@ -237,6 +244,29 @@ unicode-segmentation = "1"
 
 confique = { version = "0.4", default-features = false, features = ["toml"] }
 clap = { version = "4", features = ["derive", "env"] }
+clap_complete = "4"
+clap_mangen = "0.2"
+clap-markdown = "0.1"
+open = "5"
+keyring-core = "1"
+apple-native-keyring-store = { version = "1", features = ["keychain"] }
+windows-native-keyring-store = "1"
+zbus-secret-service-keyring-store = { version = "1", features = ["rt-tokio-crypto-rust"] }
+russh-config = "0.58"
+rpassword = "7"
+secrecy = "0.10"
+shell-words = "1"
+etcetera = "0.11"
+gix-url = "0.36"
+jiff = "0.2"
+anstream = "1"
+anstyle = "1"
+timeago = { version = "0.5", default-features = false }
+unicode-width = "0.2"
+jj-dsl = "0.47.1"
+pest = "2"
+terminal_size = "0.4"
+tangled-template = { path = "cli/crates/tangled-template" }
 toml = { version = "0.9", default-features = false, features = ["parse"] }
 
 [patch.crates-io]

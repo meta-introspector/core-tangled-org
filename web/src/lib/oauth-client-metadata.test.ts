@@ -11,6 +11,7 @@ import {
 	type Permission
 } from "#lib/auth/scopes.ts";
 import metadata, {
+	cliMetadata,
 	loginScope,
 	loopbackClientId,
 	loopbackScopeFor,
@@ -230,5 +231,19 @@ describe("served scopes", () => {
 		const b = "org.tangled.temp.migrator.createTask";
 		const wanted = `atproto rpc?lxm=${a}&lxm=${b}&aud=*`;
 		expect(delegatedScope(`atproto rpc?lxm=${b}&lxm=${a}&aud=*`, wanted)).toBe(wanted);
+	});
+});
+
+describe("cli client metadata", () => {
+	it("is a native client that redirects to a loopback listener", () => {
+		expect(cliMetadata.application_type).toBe("native");
+		expect(cliMetadata.redirect_uris).toEqual(["http://127.0.0.1/oauth/callback"]);
+		expect(cliMetadata.token_endpoint_auth_method).toBe("none");
+		expect(cliMetadata.dpop_bound_access_tokens).toBe(true);
+	});
+
+	it("asks for the same scopes as a web login", () => {
+		expect(cliMetadata.scope).toBe(loginScope);
+		expect(cliMetadata.scope.split(" ")).not.toContain(MANAGE_ACCOUNT_SCOPE);
 	});
 });
