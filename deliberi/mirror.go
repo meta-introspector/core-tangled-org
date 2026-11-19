@@ -1,10 +1,12 @@
 package deliberi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -20,6 +22,9 @@ import (
 )
 
 const (
+	mirrorLimit   = 16 << 20
+	describeLimit = 64 << 10
+
 	listRecordsNSID = "com.atproto.repo.listRecords"
 	getRecordNSID   = "com.atproto.repo.getRecord"
 )
@@ -27,7 +32,8 @@ const (
 var (
 	errSpaceNotFound  = errors.New("the knot doesn't list this space")
 	errSinceTooOld    = errors.New("the knot's oplog no longer reaches back that far")
-	errRecordNotFound = errors.New("the knot has no such record")
+	errRecordNotFound = errors.New("no such record")
+	errTooLarge       = errors.New("response too large")
 )
 
 type mirrorRecord struct {
@@ -41,13 +47,11 @@ type recordsPage struct {
 	Cursor  string         `json:"cursor"`
 }
 
-// reads private repos through the mirror with deliberi's own did, which the mirror lists as a reader
 type mirrorClient struct {
-	url    string
-	did    syntax.DID
-	signer *serviceauth.Signer
-	dir    identity.Directory
-	// the mirror, and the knot for describeKnot
+	url            string
+	did            syntax.DID
+	signer         *serviceauth.Signer
+	dir            identity.Directory
 	http, knotHttp *http.Client
 	scheme         repoident.SchemePolicy
 
@@ -61,15 +65,45 @@ func newMirrorClient(url string, did syntax.DID, signer *serviceauth.Signer, dir
 		did:      did,
 		signer:   signer,
 		dir:      dir,
-		http:     mirrorHttp,
-		knotHttp: knotHttp,
+		http:     capped(mirrorHttp, mirrorLimit),
+		knotHttp: capped(knotHttp, describeLimit),
 		scheme:   scheme,
 		knots:    map[string]syntax.DID{},
 	}
 }
 
-// signs each call for the mirror and names the knot it relays to. the token binds the method, which
-// the generated calls only pass to LexDo, so the signing has to happen here
+func capped(client *http.Client, limit int64) *http.Client {
+	clone := *client
+	clone.Transport = cappedTransport{RoundTripper: cmp.Or(client.Transport, http.DefaultTransport), limit: limit}
+	return &clone
+}
+
+type cappedTransport struct {
+	http.RoundTripper
+	limit int64
+}
+
+func (t cappedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.RoundTripper.RoundTrip(req)
+	if err == nil {
+		resp.Body = &cappedBody{ReadCloser: resp.Body, limit: t.limit}
+	}
+	return resp, err
+}
+
+type cappedBody struct {
+	io.ReadCloser
+	limit, read int64
+}
+
+func (b *cappedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if b.read += int64(n); b.read > b.limit {
+		return 0, errTooLarge
+	}
+	return n, err
+}
+
 type viaKnot struct {
 	c    *mirrorClient
 	knot syntax.DID
@@ -87,7 +121,6 @@ func (v viaKnot) LexDo(ctx context.Context, kind, inputEncoding, method string, 
 	return xc.Do(ctx, kind, inputEncoding, method, params, body, out)
 }
 
-// the errors a worker acts on, named by the knot and passed through the mirror as they are
 func named(err error) error {
 	var xe *indigoxrpc.XRPCError
 	if !errors.As(err, &xe) {
@@ -104,7 +137,7 @@ func named(err error) error {
 	return err
 }
 
-// the knot's did is what the mirror's atproto-proxy names, and it isn't always did:web of its host
+// a knot isn't always did:web of its host. ask describeKnot
 func (c *mirrorClient) KnotOf(ctx context.Context, repo syntax.DID) (syntax.DID, error) {
 	ident, err := c.dir.LookupDID(ctx, repo)
 	if err != nil {
@@ -133,6 +166,21 @@ func (c *mirrorClient) KnotOf(ctx context.Context, repo syntax.DID) (syntax.DID,
 	c.knots[endpoint.Host()] = did
 	c.mu.Unlock()
 	return did, nil
+}
+
+// indigo only puts plc 410 tombstones in the error text, not ErrDIDNotFound
+func (c *mirrorClient) RepoGone(ctx context.Context, repo syntax.DID) (bool, error) {
+	if err := c.dir.Purge(ctx, repo.AtIdentifier()); err != nil {
+		return false, fmt.Errorf("purging %s: %w", repo, err)
+	}
+	_, err := c.dir.LookupDID(ctx, repo)
+	switch {
+	case errors.Is(err, identity.ErrDIDNotFound), err != nil && strings.Contains(err.Error(), "status 410"):
+		return true, nil
+	case err != nil:
+		return false, fmt.Errorf("resolving %s: %w", repo, err)
+	}
+	return false, nil
 }
 
 func (c *mirrorClient) Tip(ctx context.Context, knot, repo syntax.DID) (string, error) {

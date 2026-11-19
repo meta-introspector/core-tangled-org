@@ -15,6 +15,34 @@ func TestLoadValidatesMirrorDid(t *testing.T) {
 	}
 }
 
+func TestLoadValidatesMirrorUrl(t *testing.T) {
+	for value, wantError := range map[string]bool{
+		"":                       false,
+		"https://mirror.example": false,
+		"http://127.0.0.1:8080":  false,
+		"mirror.example":         true,
+		"mirror.example:8080":    true,
+		"ftp://mirror.example":   true,
+		"https://":               true,
+	} {
+		t.Setenv("DELIBERI_HOSTNAME", "deliberi.example")
+		t.Setenv("DELIBERI_MIRROR_URL", value)
+		if _, err := Load(context.Background()); (err != nil) != wantError {
+			t.Errorf("Load() with mirror url %q: error = %v, wantError = %v", value, err, wantError)
+		}
+	}
+}
+
+func TestLoadValidatesPocketUrl(t *testing.T) {
+	for value, wantError := range map[string]bool{"": false, "https://pocket.example": false, "pocket.example": true} {
+		t.Setenv("DELIBERI_HOSTNAME", "deliberi.example")
+		t.Setenv("DELIBERI_POCKET_URL", value)
+		if _, err := Load(context.Background()); (err != nil) != wantError {
+			t.Errorf("Load() with pocket url %q: error = %v, wantError = %v", value, err, wantError)
+		}
+	}
+}
+
 func TestLoadValidatesTrustedServiceDIDs(t *testing.T) {
 	for _, test := range []struct {
 		name      string

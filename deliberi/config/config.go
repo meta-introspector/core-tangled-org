@@ -3,6 +3,7 @@ package config
 import (
 	"context"
 	"fmt"
+	"net/url"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/sethvargo/go-envconfig"
@@ -24,13 +25,12 @@ type Config struct {
 
 	BaseURL string `env:"DELIBERI_BASE_URL, default=https://tangled.org"`
 
-	// multibase P-256 key behind deliberi's did document; unset leaves private repos off
 	ServicePrivateKey string `env:"DELIBERI_SERVICE_PRIVATE_KEY"`
-
-	// the only did whose knot notices deliberi believes; it's also who deliberi reads private repos through
-	MirrorDid string `env:"DELIBERI_MIRROR_DID"`
-	// where deliberi reads private repos; without it the mirror's notices are only queued
-	MirrorUrl string `env:"DELIBERI_MIRROR_URL"`
+	MirrorDid         string `env:"DELIBERI_MIRROR_DID"`
+	MirrorUrl         string `env:"DELIBERI_MIRROR_URL"`
+	PocketUrl         string `env:"DELIBERI_POCKET_URL"`
+	// the web's POCKET_SERVICE_DID, which pocket keeps owners' declarations under
+	PocketServiceDid string `env:"DELIBERI_POCKET_SERVICE_DID, default=did:web:tangled.org"`
 
 	Pds     PdsConfig     `env:",prefix=DELIBERI_PDS_"`
 	Resend  ResendConfig  `env:",prefix=DELIBERI_RESEND_"`
@@ -98,5 +98,24 @@ func Load(ctx context.Context) (*Config, error) {
 			return nil, fmt.Errorf("DELIBERI_MIRROR_DID: %w", err)
 		}
 	}
+	if _, err := syntax.ParseDID(cfg.PocketServiceDid); err != nil {
+		return nil, fmt.Errorf("DELIBERI_POCKET_SERVICE_DID: %w", err)
+	}
+	for name, value := range map[string]string{"DELIBERI_MIRROR_URL": cfg.MirrorUrl, "DELIBERI_POCKET_URL": cfg.PocketUrl} {
+		if err := checkHTTPUrl(name, value); err != nil {
+			return nil, err
+		}
+	}
 	return &cfg, nil
+}
+
+func checkHTTPUrl(name, raw string) error {
+	if raw == "" {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("%s: %q isn't an http or https url", name, raw)
+	}
+	return nil
 }

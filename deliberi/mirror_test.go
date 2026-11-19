@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/bluesky-social/indigo/atproto/atcrypto"
 	"github.com/bluesky-social/indigo/atproto/identity"
@@ -70,7 +71,7 @@ func (m *fakeMirror) only(t *testing.T) mirrorCall {
 	return m.calls[0]
 }
 
-func newTestMirrorClient(t *testing.T, body map[string]string) (*mirrorClient, *fakeMirror, *identity.MockDirectory) {
+func newTestSigner(t *testing.T) (*serviceauth.Signer, *identity.MockDirectory) {
 	t.Helper()
 	key, err := atcrypto.GeneratePrivateKeyP256()
 	if err != nil {
@@ -81,9 +82,14 @@ func newTestMirrorClient(t *testing.T, body map[string]string) (*mirrorClient, *
 		t.Fatal(err)
 	}
 	doc := signer.DIDDocument()
-	verifier := identity.NewMockDirectory()
-	verifier.Insert(identity.ParseIdentity(&doc))
+	directory := identity.NewMockDirectory()
+	directory.Insert(identity.ParseIdentity(&doc))
+	return signer, directory
+}
 
+func newTestMirrorClient(t *testing.T, body map[string]string) (*mirrorClient, *fakeMirror, *identity.MockDirectory) {
+	t.Helper()
+	signer, verifier := newTestSigner(t)
 	fake := &fakeMirror{
 		t:    t,
 		auth: serviceauth.NewServiceAuth(slog.New(slog.NewTextHandler(io.Discard, nil)), verifier, testMirrorDid.String()),
@@ -283,5 +289,99 @@ func TestKnotOfPassesOnAMissingDidDocument(t *testing.T) {
 	_, err := client.KnotOf(context.Background(), "did:plc:gone")
 	if !errors.Is(err, identity.ErrDIDNotFound) {
 		t.Fatalf("err = %v, want one wrapping ErrDIDNotFound", err)
+	}
+}
+
+type failingDirectory struct {
+	*identity.MockDirectory
+	err error
+}
+
+func (d *failingDirectory) LookupDID(ctx context.Context, did syntax.DID) (*identity.Identity, error) {
+	if d.err != nil {
+		return nil, d.err
+	}
+	return d.MockDirectory.LookupDID(ctx, did)
+}
+
+func (d *failingDirectory) Purge(context.Context, syntax.AtIdentifier) error { return nil }
+
+func TestRepoGoneAsksPastTheCache(t *testing.T) {
+	knot := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(org_tangled.KnotDescribeKnot_Output{Did: string(testKnotDid), Version: "test"})
+	}))
+	t.Cleanup(knot.Close)
+	ctx := context.Background()
+	primed := func(t *testing.T) (*mirrorClient, *failingDirectory) {
+		mock := identity.NewMockDirectory()
+		mock.Insert(identity.Identity{DID: testSpace, Services: map[string]identity.ServiceEndpoint{"tangled_knot": {Type: "TangledKnot", URL: knot.URL}}})
+		inner := &failingDirectory{MockDirectory: mock}
+		client, _, _ := newTestMirrorClient(t, nil)
+		client.dir = identity.NewCacheDirectory(inner, 10, time.Hour, time.Minute, time.Minute)
+		if _, err := client.KnotOf(ctx, testSpace); err != nil {
+			t.Fatal(err)
+		}
+		return client, inner
+	}
+
+	t.Run("a live repo", func(t *testing.T) {
+		client, _ := primed(t)
+		if gone, err := client.RepoGone(ctx, testSpace); gone || err != nil {
+			t.Fatalf("gone = %v, err = %v", gone, err)
+		}
+	})
+
+	for name, test := range map[string]struct {
+		err  error
+		gone bool
+	}{
+		"not found":     {fmt.Errorf("%w: PLC directory 404", identity.ErrDIDNotFound), true},
+		"tombstone":     {fmt.Errorf("%w: PLC directory status 410", identity.ErrDIDResolutionFailed), true},
+		"plc is down":   {fmt.Errorf("%w: PLC directory status 502", identity.ErrDIDResolutionFailed), false},
+		"no connection": {fmt.Errorf("%w: PLC directory lookup: timeout", identity.ErrDIDResolutionFailed), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client, inner := primed(t)
+			inner.err = test.err
+			if _, err := client.KnotOf(ctx, testSpace); err != nil {
+				t.Fatalf("KnotOf stopped answering from its cache: %v", err)
+			}
+			gone, err := client.RepoGone(ctx, testSpace)
+			if gone != test.gone || (err != nil) == test.gone {
+				t.Fatalf("gone = %v, err = %v, want gone = %v", gone, err, test.gone)
+			}
+		})
+	}
+
+	t.Run("a document without a knot isn't a delete", func(t *testing.T) {
+		client, inner := primed(t)
+		inner.MockDirectory.Insert(identity.Identity{DID: testSpace})
+		if gone, err := client.RepoGone(ctx, testSpace); gone || err != nil {
+			t.Fatalf("gone = %v, err = %v", gone, err)
+		}
+	})
+}
+
+func TestMirrorAnswersPastTheCapAreRefused(t *testing.T) {
+	const nsid = "com.atproto.repo.getRecord"
+	padding := strings.Repeat("a", mirrorLimit)
+	client, _, _ := newTestMirrorClient(t, map[string]string{nsid: `{"uri":"at://x/y/z","cid":"c","value":"` + padding + `"}`})
+	if _, err := client.Record(context.Background(), testKnotDid, testSpace, "a.b.c", "x"); !errors.Is(err, errTooLarge) {
+		t.Fatalf("err = %v, want a refusal for being too large", err)
+	}
+}
+
+func TestKnotOfRefusesAKnotsOversizedAnswer(t *testing.T) {
+	knot := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"did":"did:web:knot.example","version":"%s"}`, strings.Repeat("a", describeLimit))
+	}))
+	t.Cleanup(knot.Close)
+	client, _, repos := newTestMirrorClient(t, nil)
+	repos.Insert(identity.Identity{
+		DID:      testSpace,
+		Services: map[string]identity.ServiceEndpoint{"tangled_knot": {Type: "TangledKnot", URL: knot.URL}},
+	})
+	if _, err := client.KnotOf(context.Background(), testSpace); !errors.Is(err, errTooLarge) {
+		t.Fatalf("err = %v, want a refusal for being too large", err)
 	}
 }
