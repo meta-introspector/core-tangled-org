@@ -29,6 +29,8 @@ type Config struct {
 
 	// the only did whose knot notices deliberi believes; it's also who deliberi reads private repos through
 	MirrorDid string `env:"DELIBERI_MIRROR_DID"`
+	// where deliberi reads private repos; without it the mirror's notices are only queued
+	MirrorUrl string `env:"DELIBERI_MIRROR_URL"`
 
 	Pds     PdsConfig     `env:",prefix=DELIBERI_PDS_"`
 	Resend  ResendConfig  `env:",prefix=DELIBERI_RESEND_"`

@@ -1,0 +1,287 @@
+package deliberi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/bluesky-social/indigo/atproto/atcrypto"
+	"github.com/bluesky-social/indigo/atproto/identity"
+	"github.com/bluesky-social/indigo/atproto/syntax"
+	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/repoident"
+	"tangled.org/core/xrpc/serviceauth"
+)
+
+const (
+	testMirrorDid = syntax.DID("did:web:mirror.example")
+	testKnotDid   = syntax.DID("did:web:knot.example")
+	testSpace     = syntax.DID("did:plc:space")
+)
+
+type mirrorCall struct {
+	nsid, proxy string
+	query       url.Values
+	iss         syntax.DID
+}
+
+type fakeMirror struct {
+	t      *testing.T
+	auth   *serviceauth.ServiceAuth
+	mu     sync.Mutex
+	calls  []mirrorCall
+	status int
+	body   map[string]string
+}
+
+func (m *fakeMirror) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	nsid := strings.TrimPrefix(r.URL.Path, "/xrpc/")
+	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	iss, err := m.auth.Verify(r.Context(), token, syntax.NSID(nsid))
+	if err != nil {
+		m.t.Errorf("%s: token rejected: %v", nsid, err)
+	}
+	m.mu.Lock()
+	m.calls = append(m.calls, mirrorCall{nsid: nsid, proxy: r.Header.Get("atproto-proxy"), query: r.URL.Query(), iss: iss})
+	m.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	if m.status != 0 {
+		w.WriteHeader(m.status)
+	}
+	fmt.Fprint(w, m.body[nsid])
+}
+
+func (m *fakeMirror) only(t *testing.T) mirrorCall {
+	t.Helper()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.calls) != 1 {
+		t.Fatalf("mirror saw %d calls, want 1: %+v", len(m.calls), m.calls)
+	}
+	return m.calls[0]
+}
+
+func newTestMirrorClient(t *testing.T, body map[string]string) (*mirrorClient, *fakeMirror, *identity.MockDirectory) {
+	t.Helper()
+	key, err := atcrypto.GeneratePrivateKeyP256()
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := serviceauth.NewSigner("did:web:deliberi.example", key.Multibase())
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := signer.DIDDocument()
+	verifier := identity.NewMockDirectory()
+	verifier.Insert(identity.ParseIdentity(&doc))
+
+	fake := &fakeMirror{
+		t:    t,
+		auth: serviceauth.NewServiceAuth(slog.New(slog.NewTextHandler(io.Discard, nil)), verifier, testMirrorDid.String()),
+		body: body,
+	}
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+
+	repos := identity.NewMockDirectory()
+	client := newMirrorClient(srv.URL+"/", testMirrorDid, signer, repos, srv.Client(), srv.Client(), repoident.AllowHTTP)
+	return client, fake, repos
+}
+
+func TestMirrorReadsNameTheKnotAndAreSignedForTheMirror(t *testing.T) {
+	ctx := context.Background()
+	knotProxy := string(testKnotDid) + "#tangled_knot"
+	for name, test := range map[string]struct {
+		nsid string
+		body string
+		call func(*mirrorClient) error
+		want url.Values
+	}{
+		"tip": {
+			nsid: "com.atproto.sync.getLatestCommit",
+			body: `{"cid":"bafyreiaaaa","rev":"3jzfcijpj2z2a"}`,
+			call: func(c *mirrorClient) error {
+				rev, err := c.Tip(ctx, testKnotDid, testSpace)
+				if rev != "3jzfcijpj2z2a" {
+					t.Errorf("rev = %q", rev)
+				}
+				return err
+			},
+			want: url.Values{"did": {string(testSpace)}},
+		},
+		"describe": {
+			nsid: "com.atproto.repo.describeRepo",
+			body: `{"did":"did:plc:space","handle":"x","didDoc":{},"collections":["org.tangled.repo.manifest","org.tangled.track.ticket"],"handleIsCorrect":true}`,
+			call: func(c *mirrorClient) error {
+				collections, err := c.Collections(ctx, testKnotDid, testSpace)
+				if strings.Join(collections, ",") != "org.tangled.repo.manifest,org.tangled.track.ticket" {
+					t.Errorf("collections = %v", collections)
+				}
+				return err
+			},
+			want: url.Values{"repo": {string(testSpace)}},
+		},
+		"records": {
+			nsid: "com.atproto.repo.listRecords",
+			body: `{"records":[{"uri":"at://did:plc:space/org.tangled.track.ticket/a","cid":"bafyreiaaaa","value":{"title":"hi"}}],"cursor":"next"}`,
+			call: func(c *mirrorClient) error {
+				page, err := c.Records(ctx, testKnotDid, testSpace, "org.tangled.track.ticket", "from")
+				if len(page.Records) != 1 || page.Cursor != "next" || string(page.Records[0].Value) != `{"title":"hi"}` {
+					t.Errorf("page = %+v", page)
+				}
+				return err
+			},
+			want: url.Values{"repo": {string(testSpace)}, "collection": {"org.tangled.track.ticket"}, "cursor": {"from"}, "limit": {"100"}},
+		},
+		"record": {
+			nsid: "com.atproto.repo.getRecord",
+			body: `{"uri":"at://did:plc:space/org.tangled.track.ticket/a","cid":"bafyreiaaaa","value":{"title":"hi"}}`,
+			call: func(c *mirrorClient) error {
+				record, err := c.Record(ctx, testKnotDid, testSpace, "org.tangled.track.ticket", "a")
+				if record.Uri != "at://did:plc:space/org.tangled.track.ticket/a" || string(record.Value) != `{"title":"hi"}` {
+					t.Errorf("record = %+v", record)
+				}
+				return err
+			},
+			want: url.Values{"repo": {string(testSpace)}, "collection": {"org.tangled.track.ticket"}, "rkey": {"a"}},
+		},
+		"ops": {
+			nsid: org_tangled.SpaceListRepoOpsNSID,
+			body: `{"ops":[{"action":"create","cid":"bafyreiaaaa","collection":"org.tangled.track.ticket","prev":null,"rev":"3jzfcijpj2z2b","rkey":"a"}],"cursor":"more"}`,
+			call: func(c *mirrorClient) error {
+				out, err := c.Ops(ctx, testKnotDid, testSpace, "3jzfcijpj2z2a", "")
+				if err == nil && (len(out.Ops) != 1 || out.Ops[0].Rev != "3jzfcijpj2z2b" || *out.Cursor != "more") {
+					t.Errorf("ops = %+v", out)
+				}
+				return err
+			},
+			want: url.Values{"space": {string(testSpace)}, "since": {"3jzfcijpj2z2a"}, "limit": {"1000"}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client, fake, _ := newTestMirrorClient(t, map[string]string{test.nsid: test.body})
+			if err := test.call(client); err != nil {
+				t.Fatal(err)
+			}
+			got := fake.only(t)
+			if got.nsid != test.nsid || got.proxy != knotProxy || got.iss != "did:web:deliberi.example" {
+				t.Errorf("mirror saw %+v, want %s proxied to %s from deliberi", got, test.nsid, knotProxy)
+			}
+			if got.query.Encode() != test.want.Encode() {
+				t.Errorf("query = %v, want %v", got.query, test.want)
+			}
+		})
+	}
+}
+
+func TestMirrorListsItsPrivateReposWithoutNamingAKnot(t *testing.T) {
+	const nsid = org_tangled.TempRepoListPrivateReposNSID
+	client, fake, _ := newTestMirrorClient(t, map[string]string{
+		nsid: `{"spaces":[{"uri":"did:plc:space","expiresAt":"2026-11-20T00:00:00Z"},{"uri":"did:plc:other"}],"cursor":"did:plc:other"}`,
+	})
+
+	out, err := client.PrivateRepos(context.Background(), "from")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Spaces) != 2 || out.Spaces[0].Uri != "did:plc:space" || *out.Cursor != "did:plc:other" {
+		t.Fatalf("spaces = %+v", out)
+	}
+	got := fake.only(t)
+	if got.nsid != nsid || got.proxy != "" || got.iss != "did:web:deliberi.example" || got.query.Get("cursor") != "from" {
+		t.Fatalf("mirror saw %+v", got)
+	}
+}
+
+func TestMirrorErrorsTheWorkerActsOnAreNamed(t *testing.T) {
+	ctx := context.Background()
+	for name, test := range map[string]struct {
+		nsid   string
+		status int
+		body   string
+		call   func(*mirrorClient) error
+		want   error
+	}{
+		"space gone": {
+			nsid: org_tangled.SpaceListRepoOpsNSID, status: http.StatusBadRequest, body: `{"error":"SpaceNotFound"}`,
+			call: func(c *mirrorClient) error {
+				_, err := c.Ops(ctx, testKnotDid, testSpace, "3jzfcijpj2z2a", "")
+				return err
+			},
+			want: errSpaceNotFound,
+		},
+		"since too old": {
+			nsid: org_tangled.SpaceListRepoOpsNSID, status: http.StatusBadRequest, body: `{"error":"SinceTooOld"}`,
+			call: func(c *mirrorClient) error {
+				_, err := c.Ops(ctx, testKnotDid, testSpace, "3jzfcijpj2z2a", "")
+				return err
+			},
+			want: errSinceTooOld,
+		},
+		"record gone": {
+			nsid: "com.atproto.repo.getRecord", status: http.StatusBadRequest, body: `{"error":"RecordNotFound"}`,
+			call: func(c *mirrorClient) error { _, err := c.Record(ctx, testKnotDid, testSpace, "a.b.c", "x"); return err },
+			want: errRecordNotFound,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client, fake, _ := newTestMirrorClient(t, map[string]string{test.nsid: test.body})
+			fake.status = test.status
+			if err := test.call(client); !errors.Is(err, test.want) {
+				t.Fatalf("err = %v, want %v", err, test.want)
+			}
+		})
+	}
+
+	t.Run("a failing mirror is nothing it can name", func(t *testing.T) {
+		client, fake, _ := newTestMirrorClient(t, nil)
+		fake.status = http.StatusBadGateway
+		_, err := client.Ops(ctx, testKnotDid, testSpace, "3jzfcijpj2z2a", "")
+		if err == nil || errors.Is(err, errSpaceNotFound) || errors.Is(err, errSinceTooOld) {
+			t.Fatalf("err = %v", err)
+		}
+	})
+}
+
+func TestKnotOfAsksTheKnotItsDidOnceAndKeepsIt(t *testing.T) {
+	var asked int
+	knot := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked++
+		if r.URL.Path != "/xrpc/"+org_tangled.KnotDescribeKnotNSID || r.Header.Get("Authorization") != "" {
+			t.Errorf("knot saw %s with auth %q", r.URL.Path, r.Header.Get("Authorization"))
+		}
+		json.NewEncoder(w).Encode(org_tangled.KnotDescribeKnot_Output{Did: string(testKnotDid), Version: "test"})
+	}))
+	t.Cleanup(knot.Close)
+	client, _, repos := newTestMirrorClient(t, nil)
+	for _, repo := range []syntax.DID{testSpace, "did:plc:sibling"} {
+		repos.Insert(identity.Identity{
+			DID:      repo,
+			Services: map[string]identity.ServiceEndpoint{"tangled_knot": {Type: "TangledKnot", URL: knot.URL}},
+		})
+		got, err := client.KnotOf(context.Background(), repo)
+		if err != nil || got != testKnotDid {
+			t.Fatalf("KnotOf(%s) = %q, %v", repo, got, err)
+		}
+	}
+	if asked != 1 {
+		t.Fatalf("knot asked %d times, want once for both repos", asked)
+	}
+}
+
+func TestKnotOfPassesOnAMissingDidDocument(t *testing.T) {
+	client, _, _ := newTestMirrorClient(t, nil)
+	_, err := client.KnotOf(context.Background(), "did:plc:gone")
+	if !errors.Is(err, identity.ErrDIDNotFound) {
+		t.Fatalf("err = %v, want one wrapping ErrDIDNotFound", err)
+	}
+}
