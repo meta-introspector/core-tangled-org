@@ -63,6 +63,35 @@ func TestPrivateRepoNotifiesOnlyItsMembers(t *testing.T) {
 	wantRecipients(t, i, ownerDid, collabDid)
 }
 
+func TestPrivateRepoStaysOutOfPosthogAndBobbin(t *testing.T) {
+	var ownerCalls, authorCalls int
+	i := newTestIngester(t, fakeBobbin{
+		owners:      map[string]string{repoDid: ownerDid},
+		ownerCalls:  &ownerCalls,
+		authorCalls: &authorCalls,
+	})
+	client, flushed := fakePosthog(t)
+	i.analytics = client
+	markPrivate(t, i)
+	// no manifest yet, so the owner would come from bobbin
+	if _, err := i.db.Exec(`delete from repo_names`); err != nil {
+		t.Fatal(err)
+	}
+
+	mustProcess(t, i,
+		backfill(ticketFrame(jetstream.CommitOperationCreate, "r1", "open", editorDid, "")),
+		ticketFrame(jetstream.CommitOperationUpdate, "r2", "closed", collabDid, ""),
+		commentFrame("c1", "r3", ticketUri, "", otherDid),
+	)
+
+	if ownerCalls != 0 || authorCalls != 0 {
+		t.Errorf("bobbin was asked %d owners and %d authors about a private repo", ownerCalls, authorCalls)
+	}
+	if events := flushed(); len(events) != 0 {
+		t.Errorf("posthog got %v about a private repo", events)
+	}
+}
+
 func TestPublicRepoStillNotifiesSubscribersAndParticipants(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
 	mustProcess(t, i,

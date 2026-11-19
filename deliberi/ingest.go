@@ -276,6 +276,7 @@ func (i *Ingester) planTicket(ctx context.Context, e *jetstream.Event, uri strin
 	}
 
 	owner := i.repoOwner(ctx, e.Did)
+	private := i.private(e.Did)
 	var mentions []string
 	if opened {
 		mentions = i.mentionDids(ctx, actor, bodyText(rec.Body))
@@ -313,7 +314,7 @@ func (i *Ingester) planTicket(ctx context.Context, e *jetstream.Event, uri strin
 		if err := i.fanOut(x, n, recipients, mentions); err != nil {
 			return err
 		}
-		if event := stateEvent(kind); event != "" {
+		if event := stateEvent(kind); event != "" && !private {
 			// the ticket's author is the subject, as the appview's events had it
 			i.analytics.Capture(event, editorOr(next.Author, actor), uri+"#"+c.Rev, posthog.NewProperties().
 				Set("repo_did", e.Did).
@@ -608,7 +609,8 @@ func (i *Ingester) repoOwner(ctx context.Context, repoDid string) string {
 	if owner := deldb.GetRepoOwner(i.db, repoDid); owner != "" {
 		return owner
 	}
-	if i.bobbin == nil {
+	// deliberi calls bobbin without auth. never ask it about a private repo
+	if i.bobbin == nil || i.private(repoDid) {
 		return ""
 	}
 
@@ -633,7 +635,7 @@ func (i *Ingester) repoOwner(ctx context.Context, repoDid string) string {
 
 // a backfilled ticket only names its last editor, so bobbin says who opened it. true when it found out
 func (i *Ingester) fillOpener(ctx context.Context, ticketUri string, ent *deldb.Entity) bool {
-	if ent.Author != "" || i.bobbin == nil {
+	if ent.Author != "" || i.bobbin == nil || i.private(ent.RepoDid) {
 		return false
 	}
 	author, err := i.bobbin.TicketAuthor(ctx, ticketUri)
@@ -643,6 +645,16 @@ func (i *Ingester) fillOpener(ctx context.Context, ticketUri string, ent *deldb.
 	}
 	ent.Author = author
 	return author != ""
+}
+
+// an error counts as private, so callers fail closed
+func (i *Ingester) private(repoDid string) bool {
+	private, err := deldb.IsPrivate(i.db, repoDid)
+	if err != nil {
+		i.logger.Warn("checking whether a repo is private", "err", err, "repoDid", repoDid)
+		return true
+	}
+	return private
 }
 
 func (i *Ingester) deliver(x deldb.Execer, recipientDid string, n models.Notification) error {
