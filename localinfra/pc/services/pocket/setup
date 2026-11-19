@@ -1,16 +1,14 @@
 #!/bin/sh
 set -eu
-here=$(cd "$(dirname "$0")" && pwd)
 src=$TNGL_STATE/src/microcosm-rs
+rev=bf1335094dd9ce4f05428b109b2475185e065f78
 
 if [ -z "${POCKET_CMD:-}" ] && [ "$POCKET_BIN" = "$POCKET_BUILT" ]; then
-	if [ ! -d "$src/.git" ]; then
+	if [ "$(git -C "$src" rev-parse -q --verify HEAD 2>/dev/null || true)" != "$rev" ]; then
 		mkdir -p "$src"
 		git -C "$src" init -q
-		git -C "$src" fetch -q --depth 1 https://tangled.org/microcosm.blue/microcosm-rs 3137b07d5268812d2de0f3177664be92196994d8
-		git -C "$src" checkout -q FETCH_HEAD
-		patch -p1 -d "$src" < "$TNGL_ROOT/localinfra/pocket.patch"
-		patch -p1 -d "$src" < "$here/bind.patch"
+		git -C "$src" fetch -q --depth 1 https://tangled.org/ptr.pet/microcosm-rs "$rev"
+		git -C "$src" checkout -q -f FETCH_HEAD
 	fi
 	(cd "$src" && cargo build -p pocket)
 fi
