@@ -1,12 +1,33 @@
 package db
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"slices"
 )
 
 func MarkPrivate(e Execer, repoDid string) error {
 	_, err := e.Exec(`insert or ignore into private_spaces (repo_did) values (?)`, repoDid)
+	return err
+}
+
+// the rev of the newest op applied, "" when the repo isn't held
+func GetWatermark(e Execer, repoDid string) (string, error) {
+	var mark sql.NullString
+	err := e.QueryRow(`select watermark from private_spaces where repo_did = ?`, repoDid).Scan(&mark)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return mark.String, err
+}
+
+func SaveWatermark(e Execer, repoDid, rev string) error {
+	_, err := e.Exec(
+		`insert into private_spaces (repo_did, watermark) values (?, ?)
+		 on conflict(repo_did) do update set watermark = excluded.watermark`,
+		repoDid, rev,
+	)
 	return err
 }
 

@@ -101,20 +101,43 @@ func (i *Ingester) process(ctx context.Context, e *jetstream.Event) error {
 	if write == nil {
 		return i.advance(e.TimeUS)
 	}
+	return i.commit(write, func(x deldb.Execer) error {
+		if err := deldb.SaveCursor(x, e.TimeUS); err != nil {
+			return fmt.Errorf("saving cursor: %w", err)
+		}
+		return nil
+	})
+}
 
+func (i *Ingester) commit(write, position writer) error {
 	tx, err := i.db.Begin()
 	if err != nil {
 		return fmt.Errorf("starting event tx: %w", err)
 	}
 	defer tx.Rollback()
 
-	if err := write(tx); err != nil {
-		return err
+	if write != nil {
+		if err := write(tx); err != nil {
+			return err
+		}
 	}
-	if err := deldb.SaveCursor(tx, e.TimeUS); err != nil {
-		return fmt.Errorf("saving cursor: %w", err)
+	if position != nil {
+		if err := position(tx); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
+}
+
+func (i *Ingester) applyPrivate(ctx context.Context, e *jetstream.Event, position writer) error {
+	var write writer
+	if e.Commit != nil {
+		write = i.plan(ctx, e)
+	}
+	if write == nil && position == nil {
+		return nil
+	}
+	return i.commit(write, position)
 }
 
 // only "deleted" is final, deactivated and takendown accounts can come back
