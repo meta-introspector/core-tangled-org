@@ -9512,8 +9512,12 @@ dependencies = [
  "jacquard-axum",
  "jacquard-common",
  "jacquard-identity",
+ "k256",
  "serde_json",
+ "service-jwt",
+ "thiserror 2.0.18",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

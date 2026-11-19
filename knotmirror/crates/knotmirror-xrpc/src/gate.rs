@@ -12,11 +12,9 @@ use axum::http::request::Parts;
 use axum::middleware::Next;
 use axum::response::Response;
 use chrono::DateTime;
-use jacquard_common::service_auth::ServiceAuthClaims;
 use jacquard_common::types::did::Did;
 use knotmirror_git::layout::{Layout, PrivateLayout};
 use knotmirror_git::scratch::TempRepository;
-use serde_json::json;
 use service_jwt::{
     Audience, Checks, Expect, Malformed, MethodRule, Token, bearer_of, link_of, names,
 };
@@ -288,13 +286,11 @@ async fn accepts(
     repo: &Did,
     rev: Option<&str>,
 ) -> bool {
-    let Some(claims) = jacquard_claims(token) else {
-        return false;
-    };
+    let claims = token.unverified();
     let Some(proxy) = state
         .proxy
         .as_deref()
-        .filter(|proxy| proxy.allows(claims.iss.as_str(), method))
+        .filter(|proxy| proxy.allows(&claims.iss, method))
     else {
         return false;
     };
@@ -302,7 +298,10 @@ async fn accepts(
     if !bound_to(token, now, needs_ref, repo, rev) {
         return false;
     }
-    let Ok(key) = resolve_signing_key(state.resolver(), &claims.iss).await else {
+    let Ok(issuer) = Did::new_owned(&claims.iss) else {
+        return false;
+    };
+    let Ok(key) = resolve_signing_key(state.resolver(), &issuer).await else {
         return false;
     };
     if token.verify(&key).is_err() {
@@ -310,26 +309,12 @@ async fn accepts(
     }
     // proxy.admit checks jti once on writes. reads skip replay because browsers retry archive links
     match WRITES.contains(&method) {
-        true => proxy.admit(&claims, method).await.is_ok(),
+        true => proxy.admit(token, method).await.is_ok(),
         false => ClaimsPolicy::from(&state.service_auth)
-            .check(&claims, Method::Is(method), state.clock.now_unix_micros())
+            .check(token, Method::Is(method), state.clock.now_unix_micros())
             .await
             .is_ok(),
     }
-}
-
-// the policy still wants jacquard's claims, so hand it the ones the token already parsed to
-fn jacquard_claims(token: &Token) -> Option<ServiceAuthClaims> {
-    let claims = token.unverified();
-    serde_json::from_value(json!({
-        "iss": claims.iss,
-        "aud": claims.aud,
-        "lxm": claims.lxm,
-        "jti": claims.jti,
-        "iat": claims.iat,
-        "exp": claims.exp,
-    }))
-    .ok()
 }
 
 // an archive link has to name the ref and a write link can't. a header token may leave it out.

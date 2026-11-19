@@ -1,18 +1,20 @@
 use std::future::Future;
 
 use axum::extract::FromRequestParts;
-use axum::http::header;
 use axum::http::request::Parts;
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use bobbin_runtime::UnixMicros;
 use jacquard_axum::service_auth::{
-    ReplayKey, ReplayStore, ServiceAuth, ServiceAuthConfig, ServiceAuthError,
+    ReplayKey, ReplayStore, ReplayStoreError, ServiceAuth, ServiceAuthConfig, ServiceAuthError,
 };
 use jacquard_common::IntoStatic as _;
+use jacquard_common::SmolStr;
 use jacquard_common::service_auth;
 use jacquard_common::types::crypto::KeyCodec;
-use jacquard_common::types::string::{Did, DidService, Nsid};
-use jacquard_common::{CowStr, SmolStr};
+use jacquard_common::types::string::{Did, DidService};
 use jacquard_identity::resolver::IdentityResolver;
+use service_jwt::{Audience, CheckError, Checks, JtiRule, Malformed, MethodRule, Token};
 
 pub trait AtprotoService: Send + Sync {
     type Resolver: IdentityResolver + Send + Sync;
@@ -21,13 +23,51 @@ pub trait AtprotoService: Send + Sync {
 
     fn verify_claims(
         &self,
-        claims: &service_auth::ServiceAuthClaims,
-    ) -> impl Future<Output = Result<Verified, ServiceAuthError>> + Send;
+        token: &Token,
+    ) -> impl Future<Output = Result<Verified, AuthError>> + Send;
 }
 
 /// Proof that claims passed a [`ClaimsPolicy`].
 #[derive(Debug)]
 pub struct Verified(());
+
+#[derive(Debug, thiserror::Error)]
+pub enum AuthError {
+    #[error("missing Authorization header")]
+    MissingHeader,
+    #[error("invalid Authorization header format")]
+    InvalidHeader,
+    #[error("JWT verification failed: malformed JWT: {0}")]
+    Malformed(#[from] Malformed),
+    #[error("JWT verification failed: invalid signature")]
+    InvalidSignature,
+    #[error("JWT verification failed: {0}")]
+    Claims(#[from] CheckError),
+    #[error("{0}")]
+    Key(#[from] ServiceAuthError),
+    #[error("replay protection failed: {0}")]
+    Replay(#[from] ReplayStoreError),
+}
+
+impl IntoResponse for AuthError {
+    fn into_response(self) -> Response {
+        let code = match self {
+            Self::MissingHeader | Self::InvalidHeader => "AuthMissing",
+            _ => "AuthenticationRequired",
+        };
+        let message = self.to_string();
+        tracing::warn!("Service auth failed: {message}");
+        (
+            StatusCode::UNAUTHORIZED,
+            [(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/json"),
+            )],
+            axum::Json(serde_json::json!({ "error": code, "message": message })),
+        )
+            .into_response()
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
 pub enum Method<'a> {
@@ -55,61 +95,45 @@ impl<'a> ClaimsPolicy<'a> {
 
     pub async fn check(
         &self,
-        claims: &service_auth::ServiceAuthClaims,
+        token: &Token,
         method: Method<'_>,
         now: UnixMicros,
-    ) -> Result<Verified, ServiceAuthError> {
-        if let Some(expected) = self.audience.as_ref() {
-            if claims.aud.audience().as_str() != expected.as_str() {
-                return Err(service_auth::ServiceAuthError::AudienceMismatch {
-                    expected: expected.clone().into_static(),
-                    actual: DidService::new_owned(claims.aud.as_str()).unwrap(),
-                }
-                .into());
-            }
-
-            if !self.allowed_services.is_empty()
-                && let Some(service) = claims.aud.service()
-                && !self
-                    .allowed_services
-                    .iter()
-                    .any(|allowed| allowed.as_str() == service)
-            {
-                return Err(service_auth::ServiceAuthError::ServiceIdMismatch {
-                    allowed: self.allowed_services.to_vec(),
-                    actual: Some(SmolStr::new(service)),
-                }
-                .into());
-            }
-        }
-
+    ) -> Result<Verified, AuthError> {
+        let services: Vec<&str> = self.allowed_services.iter().map(SmolStr::as_str).collect();
+        let audience = match &self.audience {
+            Some(did) => Audience::Exact {
+                did: did.as_str(),
+                services: &services,
+            },
+            None => Audience::Skip,
+        };
+        let method = match method {
+            Method::Is(method) => MethodRule::Is(method),
+            Method::Any if self.require_lxm => MethodRule::AnyPresent,
+            Method::Any => MethodRule::Ignored,
+        };
+        let checks = Checks {
+            typ: None,
+            skew_secs: 0,
+            iat_not_future: false,
+            max_lifetime_secs: None,
+            jti: match self.replay {
+                Some(_) => JtiRule::Required,
+                None => JtiRule::Ignored,
+            },
+            ..Checks::new(audience, method)
+        };
         let now = i64::try_from(now.raw() / 1_000_000).unwrap_or(i64::MAX);
-        if claims.exp <= now {
-            return Err(service_auth::ServiceAuthError::Expired {
-                exp: claims.exp,
-                now,
-            }
-            .into());
-        }
+        let passed = checks.check(token, now)?;
 
-        if self.require_lxm && claims.lxm.is_none() {
-            return Err(ServiceAuthError::MethodBindingRequired);
-        }
-
-        if let Method::Is(expected) = method {
-            let expected = Nsid::new(CowStr::Borrowed(expected))
-                .map_err(|_| ServiceAuthError::MethodBindingRequired)?;
-            claims.require_method(&expected)?;
-        }
-
-        if let Some(store) = self.replay {
-            let jti = claims.jti.as_ref().ok_or(ServiceAuthError::MissingJti)?;
+        if let (Some(store), Some(jti)) = (self.replay, passed.jti) {
+            let claims = token.unverified();
             let key = ReplayKey::new(
-                claims.iss.clone().into_static(),
-                claims.aud.clone().into_static(),
-                jti.clone(),
+                Did::new_owned(&claims.iss).map_err(|_| Malformed::Claim("iss"))?,
+                DidService::new_owned(&claims.aud).map_err(|_| Malformed::Claim("aud"))?,
+                jti,
             );
-            store.check_and_insert(key, claims.exp).await?;
+            store.check_and_insert(key, passed.retain_until).await?;
         }
 
         Ok(Verified(()))
@@ -159,78 +183,108 @@ where
 
 /// [`jacquard_axum::service_auth::ExtractServiceAuth`] with the claims policy delegated
 /// to the state, plus the raw token.
-pub struct ExtractAnyServiceAuth(pub service_auth::ServiceAuthClaims, pub String);
+pub struct ExtractAnyServiceAuth(pub Token);
 
 impl<S: AtprotoService> FromRequestParts<S> for ExtractAnyServiceAuth {
-    type Rejection = ServiceAuthError;
+    type Rejection = AuthError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        let token = bearer_token_from_parts(parts)?.ok_or(ServiceAuthError::MissingAuthHeader)?;
-        let parsed = service_auth::parse_jwt(token)?;
+        let token = service_jwt::bearer_of(&parts.headers)
+            .ok_or(AuthError::MissingHeader)?
+            .map_err(|malformed| match malformed {
+                Malformed::Scheme => AuthError::InvalidHeader,
+                malformed => malformed.into(),
+            })?;
+        let iss = Did::new_owned(&token.unverified().iss).map_err(|_| Malformed::Claim("iss"))?;
 
-        let signing_key = resolve_signing_key(state.resolver(), &parsed.claims().iss).await?;
-        service_auth::verify_signature(&parsed, &signing_key)?;
+        let signing_key = resolve_signing_key(state.resolver(), &iss).await?;
+        token
+            .verify(&signing_key)
+            .map_err(|_| AuthError::InvalidSignature)?;
 
-        let Verified(()) = state.verify_claims(parsed.claims()).await?;
+        let Verified(()) = state.verify_claims(&token).await?;
 
-        Ok(Self(parsed.into_claims(), token.to_owned()))
+        Ok(Self(token))
     }
-}
-
-fn bearer_token_from_parts(parts: &Parts) -> Result<Option<&str>, ServiceAuthError> {
-    let Some(auth_header) = parts.headers.get(header::AUTHORIZATION) else {
-        return Ok(None);
-    };
-
-    let auth_str = auth_header
-        .to_str()
-        .map_err(|_| ServiceAuthError::InvalidAuthHeader)?;
-    let token = auth_str
-        .strip_prefix("Bearer ")
-        .ok_or(ServiceAuthError::InvalidAuthHeader)?;
-    Ok(Some(token))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use k256::ecdsa::SigningKey;
+    use service_jwt::{Bound, Claims, mint};
 
-    fn claims(lxm: &str) -> service_auth::ServiceAuthClaims {
-        serde_json::from_value(serde_json::json!({
-            "iss": "did:web:caller.example",
-            "aud": "did:web:service.example",
-            "exp": i64::MAX / 1_000_000,
-            "iat": 0,
-            "lxm": lxm,
-        }))
-        .unwrap()
+    const SERVICE: &str = "did:web:service.example";
+
+    fn token(aud: &str, lxm: Option<&str>, exp: u64) -> Token {
+        let key = SigningKey::from_slice(&[7u8; 32]).unwrap();
+        let claims = Claims {
+            iss: "did:web:caller.example",
+            aud,
+            sub: None,
+            lxm,
+            iat: 0,
+            exp,
+            jti: None,
+        };
+        Token::parse(&mint(&key, &claims, &Bound::default())).unwrap()
     }
 
     fn policy() -> ClaimsPolicy<'static> {
         ClaimsPolicy {
-            audience: Some(Did::new("did:web:service.example").unwrap()),
+            audience: Some(Did::new(SERVICE).unwrap()),
             allowed_services: &[],
             require_lxm: true,
             replay: None,
         }
     }
 
+    fn now(secs: u64) -> UnixMicros {
+        UnixMicros::new(secs * 1_000_000)
+    }
+
     #[tokio::test]
     async fn a_token_is_only_good_for_the_method_it_names() {
-        let now = UnixMicros::new(1_000_000);
-        let read = claims("com.example.read");
+        let read = token(SERVICE, Some("com.example.read"), 2_000);
+        let policy = policy();
+        let check = |method| policy.check(&read, method, now(1_000));
+        assert!(check(Method::Is("com.example.read")).await.is_ok());
+        assert!(check(Method::Is("com.example.write")).await.is_err());
+        assert!(check(Method::Any).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_token_without_a_method_is_refused_when_one_is_required() {
+        let bare = token(SERVICE, None, 2_000);
         assert!(
             policy()
-                .check(&read, Method::Is("com.example.read"), now)
-                .await
-                .is_ok()
-        );
-        assert!(
-            policy()
-                .check(&read, Method::Is("com.example.write"), now)
+                .check(&bare, Method::Any, now(1_000))
                 .await
                 .is_err()
         );
-        assert!(policy().check(&read, Method::Any, now).await.is_ok());
+        let lax = policy().require_lxm(false);
+        assert!(lax.check(&bare, Method::Any, now(1_000)).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_token_is_dead_the_second_it_expires() {
+        let read = token(SERVICE, Some("com.example.read"), 1_000);
+        let policy = policy();
+        let check = |secs| policy.check(&read, Method::Any, now(secs));
+        assert!(check(999).await.is_ok());
+        assert!(matches!(check(1_000).await, Err(AuthError::Claims(_))));
+    }
+
+    #[tokio::test]
+    async fn the_audience_is_checked_unless_skipped() {
+        let other = token("did:web:other.example", Some("com.example.read"), 2_000);
+        assert!(
+            policy()
+                .check(&other, Method::Any, now(1_000))
+                .await
+                .is_err()
+        );
+        let skipped = policy().skip_audience();
+        assert!(skipped.check(&other, Method::Any, now(1_000)).await.is_ok());
     }
 }

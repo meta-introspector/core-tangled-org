@@ -12,11 +12,11 @@ use bobbin_runtime::Clock;
 use chrono::SecondsFormat;
 use futures::StreamExt as _;
 use jacquard_axum::service_auth::ServiceAuthConfig;
-use jacquard_common::service_auth::ServiceAuthClaims;
 use jacquard_common::types::did::Did;
 use jacquard_identity::resolver::IdentityResolver as _;
 use knotmirror_types::{KnotPolicy, OpsEndpoint, PrivateNotice, ProxiedService, ServiceSigner};
 use serde_json::{Value, json};
+use service_jwt::Token;
 use tangled_axum::atproto::{ClaimsPolicy, ExtractAnyServiceAuth, Method};
 use tracing::warn;
 
@@ -115,13 +115,9 @@ impl Proxy {
 
     // the extractor doesn't check aud, but private reads need a token for us, for this method,
     // used once
-    pub(crate) async fn admit(
-        &self,
-        claims: &ServiceAuthClaims,
-        method: &str,
-    ) -> Result<(), XrpcError> {
+    pub(crate) async fn admit(&self, token: &Token, method: &str) -> Result<(), XrpcError> {
         ClaimsPolicy::from(&self.auth)
-            .check(claims, Method::Is(method), self.clock.now_unix_micros())
+            .check(token, Method::Is(method), self.clock.now_unix_micros())
             .await
             .map(|_| ())
             .map_err(|error| XrpcError::Unauthorized(error.to_string()))
@@ -246,12 +242,13 @@ fn proxy(state: &AppState) -> Result<&Proxy, XrpcError> {
 async fn read(
     state: AppState,
     method: &'static str,
-    ExtractAnyServiceAuth(claims, _): ExtractAnyServiceAuth,
+    ExtractAnyServiceAuth(token): ExtractAnyServiceAuth,
     headers: HeaderMap,
     uri: Uri,
 ) -> Result<Response, XrpcError> {
     let proxy = proxy(&state)?;
-    proxy.admit(&claims, method).await?;
+    proxy.admit(&token, method).await?;
+    let claims = token.unverified();
     let service = proxy
         .services
         .iter()
@@ -316,11 +313,12 @@ async fn read(
 // services hold their private repos in memory only, which is why they call this after a restart
 async fn list_private_repos(
     State(state): State<AppState>,
-    ExtractAnyServiceAuth(claims, _): ExtractAnyServiceAuth,
+    ExtractAnyServiceAuth(token): ExtractAnyServiceAuth,
     Query(params): Query<Vec<(String, String)>>,
 ) -> Result<Response, XrpcError> {
     let proxy = proxy(&state)?;
-    proxy.admit(&claims, LIST_PRIVATE_REPOS).await?;
+    proxy.admit(&token, LIST_PRIVATE_REPOS).await?;
+    let claims = token.unverified();
     if !proxy.allows(claims.iss.as_str(), LIST_PRIVATE_REPOS) {
         return Err(XrpcError::Unauthorized(format!(
             "{} can't list the mirror's private repos",
@@ -369,12 +367,15 @@ async fn notice(
     state: AppState,
     method: &'static str,
     kind: Kind,
-    ExtractAnyServiceAuth(claims, _): ExtractAnyServiceAuth,
+    ExtractAnyServiceAuth(token): ExtractAnyServiceAuth,
     body: Bytes,
 ) -> Result<Json<Value>, XrpcError> {
     let proxy = proxy(&state)?;
-    proxy.admit(&claims, method).await?;
-    let knot = proxy.knot_of(&claims.iss).await?;
+    proxy.admit(&token, method).await?;
+    let claims = token.unverified();
+    let iss = Did::new_owned(&claims.iss)
+        .map_err(|e| XrpcError::Unauthorized(format!("{} isn't a did: {e}", claims.iss)))?;
+    let knot = proxy.knot_of(&iss).await?;
 
     let mut notice: Value = serde_json::from_slice(&body)
         .map_err(|e| XrpcError::InvalidRequest(format!("the notice isn't json: {e}")))?;

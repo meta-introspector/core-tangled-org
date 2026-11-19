@@ -13,7 +13,6 @@ use gix::revision::walk::Sorting;
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
 use jacquard_common::ToSmolStr;
 use jacquard_common::deps::smol_str::SmolStr;
-use jacquard_common::service_auth::ServiceAuthClaims;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::string::Datetime;
 use jacquard_identity::resolver::IdentityResolver as _;
@@ -26,6 +25,7 @@ use lexicons::sh_tangled::git::{
     temp2::{get_blame, get_diff, get_interdiff, merge_check},
 };
 use lexicons::{org_tangled, sh_tangled};
+use service_jwt::Token;
 use tangled_axum::atproto::{AtprotoService as _, ExtractAnyServiceAuth};
 use tokio::time::timeout;
 use tracing::{info, warn};
@@ -985,7 +985,7 @@ pub(crate) async fn merge_check(
 pub(crate) async fn merge_commit(
     State(state): State<AppState>,
     reader: Reader,
-    ExtractAnyServiceAuth(auth, token): ExtractAnyServiceAuth,
+    ExtractAnyServiceAuth(auth): ExtractAnyServiceAuth,
     ExtractXrpc(input): ExtractXrpc<merge_commit::MergeCommitRequest>,
 ) -> Result<XrpcResponse<merge_commit::MergeCommitRequest>, XrpcError> {
     let span = tracing::Span::current();
@@ -1014,6 +1014,7 @@ pub(crate) async fn merge_commit(
     }
 
     let remote = push_remote(&state, &input.target.repo, &auth).await?;
+    let token = auth.raw().to_owned();
 
     let http = state.http.clone();
     let committer = gix::actor::Signature {
@@ -1100,7 +1101,7 @@ pub(crate) async fn merge_commit(
     }
 
     info!(
-        pusher = %auth.iss.as_str(),
+        pusher = %auth.unverified().iss,
         repo = %input.target.repo.as_str(),
         branch = %input.target.branch.as_str(),
         commit = %merged,
@@ -1113,7 +1114,7 @@ pub(crate) async fn merge_commit(
 pub(crate) async fn delete_branch(
     State(state): State<AppState>,
     reader: Reader,
-    ExtractAnyServiceAuth(auth, token): ExtractAnyServiceAuth,
+    ExtractAnyServiceAuth(auth): ExtractAnyServiceAuth,
     ExtractXrpc(input): ExtractXrpc<delete_branch::DeleteBranchRequest>,
 ) -> Result<XrpcResponse<delete_branch::DeleteBranchRequest>, XrpcError> {
     tracing::Span::current().record("repo", input.repo.as_str());
@@ -1145,6 +1146,7 @@ pub(crate) async fn delete_branch(
     };
 
     let remote = push_remote(&state, &input.repo, &auth).await?;
+    let token = auth.raw().to_owned();
     let http = state.http.clone();
     // NOTE: see note from `merge_commit()`.
     // TODO(boltless): implement `gix_transport::async_io_send` or something like that.
@@ -1185,7 +1187,7 @@ pub(crate) async fn delete_branch(
     }
 
     info!(
-        pusher = %auth.iss.as_str(),
+        pusher = %auth.unverified().iss,
         repo = %input.repo.as_str(),
         branch = %input.branch.as_str(),
         "deleted branch"
@@ -1196,7 +1198,7 @@ pub(crate) async fn delete_branch(
 #[axum::debug_handler]
 pub(crate) async fn sync_fork(
     State(state): State<AppState>,
-    ExtractAnyServiceAuth(auth, token): ExtractAnyServiceAuth,
+    ExtractAnyServiceAuth(auth): ExtractAnyServiceAuth,
     ExtractXrpc(input): ExtractXrpc<sync_fork::SyncForkRequest>,
 ) -> Result<XrpcResponse<sync_fork::SyncForkRequest>, XrpcError> {
     let span = tracing::Span::current();
@@ -1226,6 +1228,7 @@ pub(crate) async fn sync_fork(
     let scratch = state.layout.open_scratch(&[&input.repo, &input.source])?;
 
     let remote = push_remote(&state, &input.repo, &auth).await?;
+    let token = auth.raw().to_owned();
     let http = state.http.clone();
     // NOTE: see note from `merge_commit()`.
     // TODO(boltless): implement `gix_transport::async_io_send` or something like that.
@@ -1280,7 +1283,7 @@ pub(crate) async fn sync_fork(
     }
 
     info!(
-        pusher = %auth.iss.as_str(),
+        pusher = %auth.unverified().iss,
         repo = %input.repo.as_str(),
         source = %input.source.as_str(),
         branch = %input.branch.as_str(),
@@ -1290,15 +1293,11 @@ pub(crate) async fn sync_fork(
     Ok(XrpcResponse(()))
 }
 
-fn require_push_token(auth: &ServiceAuthClaims) -> Result<(), XrpcError> {
-    if auth
-        .lxm
-        .as_ref()
-        .is_none_or(|lxm| lxm.as_str() != PUSH_NSID)
-    {
+fn require_push_token(auth: &Token) -> Result<(), XrpcError> {
+    let lxm = auth.unverified().lxm.as_deref();
+    if lxm != Some(PUSH_NSID) {
         return Err(XrpcError::Unauthorized(format!(
-            "the token is bound to {:?}, which is not the push method",
-            auth.lxm.as_ref().map(|lxm| lxm.as_str())
+            "the token is bound to {lxm:?}, which is not the push method"
         )));
     }
     Ok(())
@@ -1309,11 +1308,7 @@ fn head_ref(branch: &str) -> Result<gix::refs::FullName, XrpcError> {
         .map_err(|e| XrpcError::InvalidRequest(format!("bad branch name {branch:?}: {e}")))
 }
 
-async fn push_remote(
-    state: &AppState,
-    repo: &Did,
-    auth: &ServiceAuthClaims,
-) -> Result<String, XrpcError> {
+async fn push_remote(state: &AppState, repo: &Did, auth: &Token) -> Result<String, XrpcError> {
     let did = repo.as_str();
     let document = state
         .resolver()
@@ -1333,10 +1328,10 @@ async fn push_remote(
         })?;
 
     let audience = knot_service_did(&knot);
-    if auth.aud.audience().as_str() != audience {
+    let aud = &auth.unverified().aud;
+    if aud.split_once('#').map_or(aud.as_str(), |(did, _)| did) != audience {
         return Err(XrpcError::Unauthorized(format!(
-            "the token is audienced to {}, but {did} is hosted on {audience}",
-            auth.aud.as_str()
+            "the token is audienced to {aud}, but {did} is hosted on {audience}"
         )));
     }
 
@@ -2392,9 +2387,6 @@ mod merge_commit_tests {
         assert_eq!(base("not a url"), Err("is not a usable base URL"));
     }
 
-    /// The audience a push token has to name to be forwarded to this knot. The handler compares
-    /// `claims.aud.audience()` against exactly this string, so a token minted for one knot cannot
-    /// be spent at another.
     #[test]
     fn a_knot_is_addressed_by_the_did_web_of_its_authority() {
         let dev = KnotPolicy {

@@ -89,9 +89,14 @@ async fn request(app: App, token: Option<&str>) -> Response {
 }
 
 async fn request_at(route: &str, app: App, token: Option<&str>) -> Response {
+    let authorization = token.map(|token| format!("Bearer {token}"));
+    request_with(route, app, authorization.as_deref()).await
+}
+
+async fn request_with(route: &str, app: App, authorization: Option<&str>) -> Response {
     let mut request = Request::post(route).header("content-type", "application/json");
-    if let Some(token) = token {
-        request = request.header("authorization", format!("Bearer {token}"));
+    if let Some(authorization) = authorization {
+        request = request.header("authorization", authorization);
     }
     router(app)
         .oneshot(
@@ -226,6 +231,15 @@ async fn the_resolver_token_is_the_gates_own_and_never_repeats() {
 }
 
 #[tokio::test]
+async fn the_bearer_scheme_is_read_in_any_case() {
+    let (app, server) = setup().await;
+    email(&server, vec![ACTOR]).await;
+    let jwt = token(&app, GATE, CREATE, now() + 60, None);
+    let response = request_with(ROUTE, app, Some(&format!("bearer {jwt}"))).await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
 async fn upstream_client_errors_pass_through_and_server_errors_fail_closed() {
     let (app, server) = setup().await;
     let input = || CreateInput {
@@ -275,11 +289,19 @@ async fn upstream_client_errors_pass_through_and_server_errors_fail_closed() {
 #[tokio::test]
 async fn rejects_missing_nonce() {
     let (app, _) = setup().await;
-    let claims: ServiceAuthClaims = serde_json::from_value(json!({
-        "iss": ACTOR, "aud": GATE, "iat": now(), "exp": now() + 60, "lxm": CREATE, "jti": null
-    }))
-    .unwrap();
-    assert!(app.verify_claims(&claims).await.is_err());
+    let claims = service_jwt::Claims {
+        iss: ACTOR,
+        aud: GATE,
+        sub: None,
+        lxm: Some(CREATE),
+        iat: now(),
+        exp: now() + 60,
+        jti: None,
+    };
+    let key = &app.config.signing_key;
+    let token = service_jwt::mint(key, &claims, &service_jwt::Bound::default());
+    let token = service_jwt::Token::parse(&token).unwrap();
+    assert!(app.verify_claims(&token).await.is_err());
 }
 
 #[tokio::test]

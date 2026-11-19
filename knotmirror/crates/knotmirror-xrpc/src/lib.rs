@@ -19,11 +19,11 @@ use axum::{
     routing::{MethodRouter, get, post},
 };
 use bobbin_runtime::{Clock, ReqwestHttp};
-use jacquard_axum::service_auth::{self, ServiceAuthError};
-use jacquard_common::service_auth::ServiceAuthClaims;
+use jacquard_axum::service_auth;
 use jacquard_identity::JacquardResolver;
 use knotmirror_git::layout::{Layout, PrivateLayout};
-use tangled_axum::atproto::{AtprotoService, ClaimsPolicy, Method, Verified};
+use service_jwt::Token;
+use tangled_axum::atproto::{AtprotoService, AuthError, ClaimsPolicy, Method, Verified};
 use tokio::sync::mpsc;
 
 use crate::committers::Committers;
@@ -142,14 +142,11 @@ impl AtprotoService for AppState {
         self.service_auth.resolver()
     }
 
-    async fn verify_claims(
-        &self,
-        claims: &ServiceAuthClaims,
-    ) -> Result<Verified, ServiceAuthError> {
+    async fn verify_claims(&self, token: &Token) -> Result<Verified, AuthError> {
         // handlers check aud and lxm because git writes take knot-aimed push tokens
         ClaimsPolicy::from(&self.service_auth)
             .skip_audience()
-            .check(claims, Method::Any, self.clock.now_unix_micros())
+            .check(token, Method::Any, self.clock.now_unix_micros())
             .await
     }
 }
