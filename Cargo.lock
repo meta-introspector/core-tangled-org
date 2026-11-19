@@ -8844,14 +8844,18 @@ dependencies = [
 name = "service-jwt"
 version = "0.0.1"
 dependencies = [
+ "axum",
  "base64 0.22.1",
  "bs58",
+ "http",
  "jacquard-common",
  "k256",
  "p256 0.13.2",
  "serde",
  "serde_json",
  "thiserror 2.0.18",
+ "tokio",
+ "url",
 ]
 
 [[package]]

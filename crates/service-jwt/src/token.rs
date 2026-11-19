@@ -15,6 +15,10 @@ pub enum Malformed {
     TooLong,
     #[error("token isn't three non-empty dot-separated segments")]
     Segments,
+    #[error("token is given more than once")]
+    Repeated,
+    #[error("authorization isn't a bearer token")]
+    Scheme,
     #[error("token segment isn't unpadded base64url")]
     Base64,
     #[error("token segment isn't a json object")]
