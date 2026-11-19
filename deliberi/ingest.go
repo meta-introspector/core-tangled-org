@@ -650,6 +650,14 @@ func (i *Ingester) deliver(x deldb.Execer, recipientDid string, n models.Notific
 		return nil
 	}
 
+	allowed, err := deldb.MayNotify(x, n.RepoDid, recipientDid)
+	if err != nil {
+		return fmt.Errorf("checking %s may hear of %s: %w", recipientDid, n.RepoDid, err)
+	}
+	if !allowed {
+		return nil
+	}
+
 	prefs, err := deldb.GetNotificationPreference(x, recipientDid)
 	if err != nil {
 		return fmt.Errorf("loading prefs for %s: %w", recipientDid, err)

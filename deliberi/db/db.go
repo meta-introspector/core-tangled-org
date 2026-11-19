@@ -116,6 +116,11 @@ create table if not exists entity_titles (
 	kind text not null default ''
 );
 
+-- repos the mirror holds privately, whose notifications only members get
+create table if not exists private_spaces (
+	repo_did text primary key
+);
+
 create table if not exists jetstream_cursor (
 	id integer primary key check (id = 0),
 	last_time_us integer not null
