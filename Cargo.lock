@@ -8841,6 +8841,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "service-jwt"
+version = "0.0.1"
+dependencies = [
+ "base64 0.22.1",
+ "jacquard-common",
+ "k256",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "sha1"
 version = "0.10.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
