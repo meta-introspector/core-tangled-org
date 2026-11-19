@@ -11,7 +11,7 @@ import {
 import { jsonGet } from "#lib/api/_request.ts";
 import * as RepoArtifact from "#lib/api/lexicons/types/org/tangled/repo/artifact.ts";
 import type * as ListArtifacts from "#lib/api/lexicons/types/org/tangled/repo/listArtifacts.ts";
-import { datetimeOf, nsidOf, type Did } from "#lib/api/syntax.ts";
+import { datetimeOf, nsidOf, type Did, type KnotOrigin } from "#lib/api/syntax.ts";
 
 export const ARTIFACT_COLLECTION = nsidOf("org.tangled.repo.artifact");
 export const MAX_ARTIFACT_BYTES = 52_428_800;
@@ -73,6 +73,13 @@ export const listArtifacts = async (
 		init
 	);
 	return page.items.flatMap(toArtifactSummary);
+};
+
+export const artifactBlobUrl = (knot: KnotOrigin, repoDid: Did, blobCid: string): URL => {
+	const url = new URL(`https://${knot}/xrpc/com.atproto.sync.getBlob`);
+	url.searchParams.set("did", repoDid);
+	url.searchParams.set("cid", blobCid);
+	return url;
 };
 
 export const uploadArtifact = async (

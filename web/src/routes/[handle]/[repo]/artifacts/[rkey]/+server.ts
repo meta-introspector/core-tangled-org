@@ -1,5 +1,5 @@
 import { error } from "@sveltejs/kit";
-import { listArtifacts } from "#lib/api/artifact.ts";
+import { artifactBlobUrl, listArtifacts } from "#lib/api/artifact.ts";
 import { toHttpError } from "#lib/api/load.ts";
 import { knotFor } from "#lib/api/repo.ts";
 import { didOf } from "#lib/api/syntax.ts";
@@ -9,6 +9,9 @@ import { resolveRepoFromParams } from "#lib/server/repo.ts";
 import type { RequestHandler } from "./$types";
 
 const HEADERS_TIMEOUT_MS = 30_000;
+
+const refusesRepo = async (upstream: Response): Promise<boolean> =>
+	upstream.status === 400 && (await upstream.json().catch(() => null))?.error === "RepoNotFound";
 
 export const GET: RequestHandler = async (event) => {
 	const { ctx, git, view } = await resolveRepoFromParams(event);
@@ -22,9 +25,7 @@ export const GET: RequestHandler = async (event) => {
 	);
 	if (!artifact) error(404, "Not found");
 
-	const url = new URL(`https://${knotFor(view.knot)}/xrpc/com.atproto.sync.getBlob`);
-	url.searchParams.set("did", git.repo);
-	url.searchParams.set("cid", artifact.blobCid);
+	const url = artifactBlobUrl(knotFor(view.knot), didOf(git.repo), artifact.blobCid);
 
 	const headersDeadline = AbortSignal.timeout(HEADERS_TIMEOUT_MS);
 	const abort = new AbortController();
@@ -35,7 +36,7 @@ export const GET: RequestHandler = async (event) => {
 	const upstream = await fetchPublic(event.fetch, url, { signal: abort.signal })
 		.catch(() => error(502, "Artifact unavailable"))
 		.finally(() => headersDeadline.removeEventListener("abort", onDeadline));
-	if (upstream.status === 404) error(404, "Not found");
+	if (upstream.status === 404 || (await refusesRepo(upstream))) error(404, "Not found");
 	if (!upstream.ok || !upstream.body) error(502, "Artifact unavailable");
 
 	const length = upstream.headers.get("content-length");
