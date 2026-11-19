@@ -149,6 +149,7 @@ func buildFetchArgs(clone workflow.CloneSpec, sha string) []string {
 	if depth == 0 {
 		depth = 1
 	}
+
 	args = append(args, fmt.Sprintf("--depth=%d", depth))
 
 	// Add submodules if requested

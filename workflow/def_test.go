@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -95,6 +96,47 @@ clone:
 	assert.ElementsMatch(t, []string{"pull_request_close"}, wf.When[0].Event)
 
 	assert.True(t, wf.CloneOpts.Skip, "Skip should be false")
+}
+
+func TestUnmarshalCloneDepths(t *testing.T) {
+	tests := []struct {
+		name          string
+		depth         string
+		resolvedDepth int
+		ok            bool
+	}{
+		{"zero", "0", 0, true},
+		{"full (1)", CloneFullAlias, int(CloneFull.Value()), true},
+		{"full (2)", strings.ToUpper(CloneFullAlias), int(CloneFull.Value()), true},
+		{"full (3)", "  " + strings.ToUpper(CloneFullAlias) + "\t\n\r", int(CloneFull.Value()), true},
+		{"full (4)", fmt.Sprintf("%q", CloneFullAlias), int(CloneFull.Value()), true},
+		{"positive int", "10", 10, true},
+		{"quoted number", `"15"`, 15, true},
+		{"quoted number with spaces", "'100 '", 100, true},
+		{"negative", "-1", 0, false},
+		{"too large", "2147483648", 0, false},
+		{"bad string", "foo", 0, false},
+		{"alias", "*depth", 12345, true},
+	}
+
+	yamlTemplate := `alias: &depth 12345
+
+clone:
+  depth: %s
+`
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			wf, err := FromFile("test.yaml", fmt.Appendf(nil, yamlTemplate, tt.depth))
+			if !tt.ok {
+				assert.Error(t, err)
+				return
+			}
+
+			assert.NoError(t, err)
+			assert.EqualValues(t, tt.resolvedDepth, wf.CloneOpts.Depth.Value())
+		})
+	}
 }
 
 func TestUnmarshalWorkflowWithTags(t *testing.T) {

@@ -3,6 +3,7 @@ package workflow
 import (
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -54,11 +55,13 @@ type (
 		Timezone string `yaml:"timezone"` // optional; IANA timezone, defaults to UTC
 	}
 
+	CloneDepth int32 // this will allow us to add custom YAML unmarshaling
+
 	CloneOpts struct {
-		Skip              bool  `yaml:"skip"`
-		Depth             int   `yaml:"depth"`
-		IncludeSubmodules *bool `yaml:"submodules"`
-		Tags              *bool `yaml:"tags"`
+		Skip              bool       `yaml:"skip"`
+		Depth             CloneDepth `yaml:"depth"`
+		IncludeSubmodules *bool      `yaml:"submodules"`
+		Tags              *bool      `yaml:"tags"`
 	}
 
 	StringList []string
@@ -81,6 +84,9 @@ const (
 	PullRequestActionClosed      = "closed"
 	PullRequestActionMerged      = "merged"
 	PullRequestActionSynchronize = "synchronize"
+
+	CloneFull      CloneDepth = 1<<31 - 1
+	CloneFullAlias            = "full"
 )
 
 // DefaultPullRequestActions is the set of pull_request actions a constraint
@@ -95,6 +101,48 @@ var DefaultPullRequestActions = []string{
 
 func (t TriggerKind) String() string {
 	return strings.ReplaceAll(string(t), "_", " ")
+}
+
+func (c CloneDepth) Value() int32 {
+	return int32(max(0, c))
+}
+
+func (c *CloneDepth) UnmarshalYAML(value *yaml.Node) error {
+	// keep resolving aliases till we can't
+	for value != nil && value.Kind == yaml.AliasNode {
+		value = value.Alias
+	}
+
+	// if the node is nil, assume it's the default (1)
+	if value == nil {
+		*c = CloneDepth(1)
+		return nil
+	}
+
+	// we have to be a scalar
+	switch value.Kind {
+	case yaml.ScalarNode:
+	default:
+		return fmt.Errorf("depth must be a scalar, not a %s", strings.TrimPrefix(value.ShortTag(), "!!"))
+	}
+
+	depthValue := json.Number(strings.ToLower(strings.TrimSpace(value.Value)))
+	if depthValue.String() == CloneFullAlias {
+		*c = CloneFull
+		return nil
+	}
+
+	intVal, err := depthValue.Int64()
+	if err != nil {
+		return err
+	}
+
+	if intVal < 0 || intVal >= (1<<31) {
+		return fmt.Errorf(`depth must be between 0 and %d or %q`, CloneFull, CloneFullAlias)
+	}
+
+	*c = CloneDepth(int32(intVal))
+	return nil
 }
 
 var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
@@ -643,7 +691,7 @@ func (s *StringList) UnmarshalYAML(unmarshal func(any) error) error {
 
 func (c CloneOpts) AsRecord() CloneSpec {
 	return CloneSpec{
-		Depth:      int64(c.Depth),
+		Depth:      c.Depth.Value(),
 		Skip:       c.Skip,
 		Submodules: c.IncludeSubmodules == nil || *c.IncludeSubmodules,
 		Tags:       c.Tags == nil || *c.Tags,

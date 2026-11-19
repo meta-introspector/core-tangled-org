@@ -8,7 +8,7 @@ type PipelineSpec struct {
 }
 
 type CloneSpec struct {
-	Depth      int64 `json:"depth"`
+	Depth      int32 `json:"depth"`
 	Skip       bool  `json:"skip"`
 	Submodules bool  `json:"submodules"`
 	Tags       bool  `json:"tags"`
