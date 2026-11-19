@@ -6,6 +6,7 @@ use jacquard_common::DefaultStr;
 use jacquard_common::types::recordkey::Rkey;
 use leak_testkit::{Caller, Footprint, Lexicons, Method, Pool, Request, Service};
 use serde_json::json;
+use service_jwt::Bound;
 use tokio::net::TcpListener;
 
 use super::*;
@@ -317,12 +318,34 @@ fn nsid(nsid: &str) -> Nsid<DefaultStr> {
     Nsid::new_owned(nsid).unwrap()
 }
 
+fn overriding(
+    who: &ServiceSigner,
+    audience: &str,
+    lxm: &str,
+    at: u64,
+    over: &[(&str, Value)],
+) -> String {
+    static JTI: AtomicUsize = AtomicUsize::new(0);
+    let mut claims = json!({
+        "iss": who.did().as_str(),
+        "aud": audience,
+        "lxm": lxm,
+        "iat": at,
+        "exp": at + 60,
+        "jti": JTI.fetch_add(1, Ordering::Relaxed).to_string(),
+    });
+    for (name, value) in over {
+        claims[name] = value.clone();
+    }
+    service_jwt::sign(who, "JWT", &claims)
+}
+
 fn read(who: &ServiceSigner, lxm: &str, bound: &[(&str, Value)]) -> String {
-    who.bound_token(&Did::new_owned(BOBBIN).unwrap(), &nsid(lxm), now(), bound)
+    overriding(who, BOBBIN, lxm, now(), bound)
 }
 
 fn pushed(who: &ServiceSigner, bound: &[(&str, Value)]) -> String {
-    who.bound_token(&Did::new_owned(KNOT).unwrap(), &nsid(PUSH), now(), bound)
+    overriding(who, KNOT, PUSH, now(), bound)
 }
 
 fn credential(who: &ServiceSigner, lxm: &str, bound: &[(&str, Value)]) -> String {
@@ -346,12 +369,9 @@ struct Keys {
 }
 
 fn bobbins(keys: &Keys, lxm: &str) -> String {
-    keys.bobbin.bound_token(
-        &Did::new_owned(MIRROR).unwrap(),
-        &nsid(lxm),
-        now(),
-        &[("repos", json!([PRIVATE]))],
-    )
+    let bound = Bound::new([("repos", json!([PRIVATE]))]).unwrap();
+    keys.bobbin
+        .bound_token(&Did::new_owned(MIRROR).unwrap(), &nsid(lxm), now(), &bound)
 }
 
 fn callers(keys: &Arc<Keys>) -> Vec<Caller> {
@@ -411,12 +431,8 @@ fn callers(keys: &Arc<Keys>) -> Vec<Caller> {
     callers.push(Caller::new(
         "a stranger sending bobbin's token in the url",
         move |request, for_| {
-            let token = keys.bobbin.bound_token(
-                &Did::new_owned(MIRROR).unwrap(),
-                &nsid(for_.nsid),
-                at,
-                &[("repos", json!([PRIVATE])), ("jti", json!("replayed"))],
-            );
+            let claims = [("repos", json!([PRIVATE])), ("jti", json!("replayed"))];
+            let token = overriding(&keys.bobbin, MIRROR, for_.nsid, at, &claims);
             request.query("token", &token);
             request.bearer(&credential(&keys.stranger, for_.nsid, &[]));
         },
@@ -438,9 +454,7 @@ fn bent(keys: &Keys, bound: &[(&str, Value)]) -> String {
         ("exp", json!(now() + WEEK)),
     ];
     claims.extend(bound.iter().cloned());
-    let bobbin = Did::new_owned(BOBBIN).unwrap();
-    keys.bobbin
-        .bound_token(&bobbin, &nsid(CREATE_VIEWER_TOKEN), now(), &claims)
+    overriding(&keys.bobbin, BOBBIN, CREATE_VIEWER_TOKEN, now(), &claims)
 }
 
 fn cookie(request: &mut Request, token: &str, origin: Option<&str>) {

@@ -1,16 +1,15 @@
-use std::sync::atomic::{AtomicU64, Ordering};
-
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bobbin_runtime::Entropy;
 use jacquard_common::DefaultStr;
+use jacquard_common::service_auth::PublicKey;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
-use k256::ecdsa::signature::{Signer as _, Verifier as _};
-use k256::ecdsa::{Signature, SigningKey};
+use k256::ecdsa::SigningKey;
 use serde_json::{Value, json};
+use service_jwt::{
+    Audience, Bound, Checks, Claims, Expect, Jti, MethodRule, Sign, Token, key_from_multibase, mint,
+};
 use url::Url;
 
-const SECP256K1_PRIVATE: [u8; 2] = [0x81, 0x26];
 const SECP256K1_PUBLIC: [u8; 2] = [0xe7, 0x01];
 const TOKEN_TTL_SECS: u64 = 60;
 const VIEWER_SCOPE: &str = "org.tangled.viewer";
@@ -19,7 +18,7 @@ pub struct ServiceSigner {
     did: Did,
     key: SigningKey,
     endpoint: Option<Url>,
-    minted: AtomicU64,
+    jti: Jti,
 }
 
 impl ServiceSigner {
@@ -29,19 +28,12 @@ impl ServiceSigner {
         endpoint: Option<Url>,
         entropy: &dyn Entropy,
     ) -> Result<Self, String> {
-        let bytes = encoded
-            .strip_prefix('z')
-            .and_then(|b58| bs58::decode(b58).into_vec().ok())
-            .ok_or("service priv key isn't multibase base58btc")?;
-        let raw = bytes
-            .strip_prefix(&SECP256K1_PRIVATE)
-            .ok_or("service priv key isn't a secp256k1 key")?;
-        let key = SigningKey::from_slice(raw).map_err(|e| format!("service private key: {e}"))?;
+        let key = key_from_multibase(encoded).map_err(|e| format!("service priv key {e}"))?;
         Ok(Self {
             did,
             key,
             endpoint,
-            minted: AtomicU64::new(entropy.next_u64()),
+            jti: Jti::seeded(entropy.next_u64()),
         })
     }
 
@@ -50,69 +42,60 @@ impl ServiceSigner {
     }
 
     pub fn token(&self, audience: &Did, lxm: &Nsid<DefaultStr>, now_secs: u64) -> String {
-        self.bound_token(audience, lxm, now_secs, &[])
+        self.bound_token(audience, lxm, now_secs, &Bound::default())
     }
 
-    /// a name in `bound` replaces a standard claim like `aud` or `exp`
     pub fn bound_token(
         &self,
         audience: &Did,
         lxm: &Nsid<DefaultStr>,
         now_secs: u64,
-        bound: &[(&str, Value)],
+        bound: &Bound,
     ) -> String {
-        let jti = format!("{:x}", self.minted.fetch_add(1, Ordering::Relaxed));
-        let mut claims = json!({
-            "iss": self.did.as_str(),
-            "aud": audience,
-            "lxm": lxm,
-            "iat": now_secs,
-            "exp": now_secs + TOKEN_TTL_SECS,
-            "jti": jti,
-        });
-        for (name, value) in bound {
-            claims[name] = value.clone();
-        }
-        self.sign(&claims)
+        let jti = self.jti.next();
+        let claims = Claims {
+            iss: self.did.as_str(),
+            aud: audience.as_str(),
+            sub: None,
+            lxm: Some(lxm.as_str()),
+            iat: now_secs,
+            exp: now_secs + TOKEN_TTL_SECS,
+            jti: Some(&jti),
+        };
+        mint(self, &claims, bound)
     }
 
-    /// no `lxm`, which keeps service auth from ever taking it
+    /// no `lxm`, which stops service auth from ever using it
     pub fn viewer_token(&self, viewer: &Did, now_secs: u64, ttl_secs: u64) -> String {
-        self.sign(&json!({
-            "iss": self.did.as_str(),
-            "aud": self.did.as_str(),
-            "sub": viewer.as_str(),
-            "iat": now_secs,
-            "exp": now_secs + ttl_secs,
-            "scope": VIEWER_SCOPE,
-        }))
+        let claims = Claims {
+            iss: self.did.as_str(),
+            aud: self.did.as_str(),
+            sub: Some(viewer.as_str()),
+            lxm: None,
+            iat: now_secs,
+            exp: now_secs + ttl_secs,
+            jti: None,
+        };
+        let scope = Bound::new([("scope", json!(VIEWER_SCOPE))]);
+        mint(self, &claims, &scope.expect("scope isn't a standard claim"))
     }
 
     pub fn viewer(&self, token: &str, now_secs: u64) -> Option<Did> {
-        let (input, signature) = token.rsplit_once('.')?;
-        let signature = Signature::from_slice(&URL_SAFE_NO_PAD.decode(signature).ok()?).ok()?;
-        self.key
-            .verifying_key()
-            .verify(input.as_bytes(), &signature)
-            .ok()?;
-        let claims = URL_SAFE_NO_PAD.decode(input.split_once('.')?.1).ok()?;
-        let claims: Value = serde_json::from_slice(&claims).ok()?;
-        let ours = |name: &str| claims[name] == self.did.as_str();
-        let live = claims["exp"].as_u64().is_some_and(|exp| exp > now_secs);
-        if !(ours("iss") && ours("aud") && claims["scope"] == VIEWER_SCOPE && live) {
-            return None;
-        }
-        Did::new_owned(claims["sub"].as_str()?).ok()
-    }
-
-    fn sign(&self, claims: &Value) -> String {
-        let input = format!(
-            "{}.{}",
-            URL_SAFE_NO_PAD.encode(br#"{"alg":"ES256K","typ":"JWT"}"#),
-            URL_SAFE_NO_PAD.encode(claims.to_string()),
-        );
-        let signature: Signature = self.key.sign(input.as_bytes());
-        format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature.to_bytes()))
+        let token = Token::parse(token).ok()?;
+        let key = PublicKey::K256(*self.key.verifying_key());
+        let verified = token.verify(&key).ok()?;
+        let ours = |did: &str| did == self.did.as_str();
+        let checks = Checks {
+            typ: None,
+            skew_secs: 0,
+            iat_not_future: false,
+            max_lifetime_secs: None,
+            bound: &[("scope", Expect::Equals(VIEWER_SCOPE))],
+            ..Checks::new(Audience::Matches(&ours), MethodRule::Ignored)
+        };
+        checks.check(&token, i64::try_from(now_secs).ok()?).ok()?;
+        ours(verified.iss()).then_some(())?;
+        Did::new_owned(verified.sub()?).ok()
     }
 
     pub fn did_document(&self) -> Value {
@@ -140,9 +123,20 @@ impl ServiceSigner {
     }
 }
 
+impl Sign for ServiceSigner {
+    fn alg(&self) -> &'static str {
+        self.key.alg()
+    }
+
+    fn sign(&self, input: &[u8]) -> Vec<u8> {
+        self.key.sign(input)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
     use bobbin_runtime::SeededEntropy;
     use bobbin_testkit::{did, nsid};
 
@@ -170,11 +164,12 @@ mod tests {
 
     #[test]
     fn a_bound_token_carries_its_claims_next_to_the_standard_ones() {
+        let bound = Bound::new([("repos", json!(["did:plc:reef"])), ("ref", json!("main"))]);
         let minted = signer(1).bound_token(
             &did("did:web:mirror"),
             &nsid("org.tangled.temp.git.getArchive"),
             1_000,
-            &[("repos", json!(["did:plc:reef"])), ("ref", json!("main"))],
+            &bound.unwrap(),
         );
         let claims = claims_of(&minted);
         assert_eq!(claims["repos"], json!(["did:plc:reef"]));
@@ -195,11 +190,18 @@ mod tests {
     #[test]
     fn a_service_token_to_ourselves_names_no_viewer() {
         let signer = signer(1);
-        let minted = signer.bound_token(
-            &did("did:web:indexer"),
-            &nsid("org.tangled.repo.getRepo"),
-            1_000,
-            &[("sub", json!("did:plc:nel"))],
+        let minted = mint(
+            &signer,
+            &Claims {
+                iss: "did:web:indexer",
+                aud: "did:web:indexer",
+                sub: Some("did:plc:nel"),
+                lxm: Some("org.tangled.repo.getRepo"),
+                iat: 1_000,
+                exp: 1_060,
+                jti: Some("a"),
+            },
+            &Bound::default(),
         );
         assert_eq!(signer.viewer(&minted, 1_001), None);
     }
