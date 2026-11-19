@@ -55,7 +55,7 @@ export interface Ctx {
 	get: (slot: Slot) => Written;
 	set: (slot: Slot, written: Written) => void;
 	adopt: (slot: Slot, written: Written) => void;
-	adoptRepo: (made: { did: Did; name: string }) => void;
+	adoptRepo: (made: { did: Did; name: string; private?: true }) => void;
 	owe: (label: string, chore: Chore) => void;
 }
 

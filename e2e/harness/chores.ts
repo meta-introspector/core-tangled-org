@@ -10,7 +10,7 @@ import type { Slot } from "./vocabulary";
 
 export type Chore =
 	| { kind: "record"; by: Account; uri: string }
-	| { kind: "repo"; owner: Account; made: { did: string; name: string } }
+	| { kind: "repo"; owner: Account; made: { did: string; name: string; private?: true } }
 	| { kind: "limit"; by: Account; did: string; resource: string }
 	| { kind: "member"; account: Account }
 	| { kind: "account"; account: Account };

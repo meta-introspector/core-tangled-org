@@ -178,7 +178,7 @@ export class Run implements Ctx {
 		this.people.oweMembership(this.actor);
 	}
 
-	adoptRepo(made: { did: Did; name: string }) {
+	adoptRepo(made: { did: Did; name: string; private?: true }) {
 		const owner = this.actor;
 		this.tidy.add(`repo ${made.name}`, { kind: "repo", owner, made });
 		this.repo = repoAt(owner, { ...made, defaultBranch: "main" });

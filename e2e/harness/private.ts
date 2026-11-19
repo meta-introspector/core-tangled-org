@@ -51,7 +51,7 @@ export const ownsPrivateRepo =
 	({ files, tag, issue, spindle }: PrivateRepo) =>
 	async (ctx: Ctx) => {
 		const owner = ctx.actor;
-		const made = await repos.create(owner, `e2e-${stamp()}`, { private: true, spindle });
+		const made = await repos.createPrivate(owner, `e2e-${stamp()}`, { spindle });
 		ctx.adoptRepo(made);
 		attestsNothingFor(made.did);
 		// createRepo starts no lease, and signing in already listed this knot,
