@@ -86,7 +86,13 @@ pub(crate) async fn refresh_lease<H: HttpTransport, C: Clock>(
     let leases = chosen
         .into_iter()
         .filter_map(|indexer| {
+            let held = state.index.lease_expiry(&repo, &indexer, now).is_some();
             let expiry = state.index.refresh_lease(&repo, &indexer, now)?;
+            if !held {
+                state
+                    .notify
+                    .lease_granted_now(indexer.clone(), repo.clone());
+            }
             Some(LeaseView {
                 indexer,
                 expires_at: datetime_of(expiry),

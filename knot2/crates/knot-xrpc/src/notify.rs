@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -115,18 +115,28 @@ enum Delivered {
     No,
 }
 
-pub struct Outcome(oneshot::Sender<Delivered>);
+pub struct Outcome {
+    delivered: oneshot::Sender<Delivered>,
+    announced: Option<(Arc<NotifyQueue>, Covered)>,
+}
 
 pub(crate) struct Receipt(oneshot::Receiver<Delivered>);
 
 fn receipt() -> (Outcome, Receipt) {
     let (sender, receiver) = oneshot::channel();
-    (Outcome(sender), Receipt(receiver))
+    let outcome = Outcome {
+        delivered: sender,
+        announced: None,
+    };
+    (outcome, Receipt(receiver))
 }
 
 impl Outcome {
     fn report(self, delivered: Delivered) {
-        let _ = self.0.send(delivered);
+        if let (Delivered::Yes, Some((queue, pair))) = (delivered, self.announced) {
+            queue.announced().insert(pair);
+        }
+        let _ = self.delivered.send(delivered);
     }
 }
 
@@ -179,6 +189,7 @@ impl Notice {
 pub struct NotifyQueue {
     notices: mpsc::UnboundedSender<Notice>,
     settled: AtomicUsize,
+    announced: Mutex<BTreeSet<Covered>>,
 }
 
 impl NotifyQueue {
@@ -188,6 +199,7 @@ impl NotifyQueue {
             Arc::new(Self {
                 notices,
                 settled: AtomicUsize::new(0),
+                announced: Mutex::default(),
             }),
             jobs,
         )
@@ -235,6 +247,33 @@ impl NotifyQueue {
             outcome: Some(outcome),
         });
         receipt
+    }
+
+    // if this delivery is lost, the sweep sends the grant
+    pub(crate) fn lease_granted_now(self: &Arc<Self>, indexer: ServiceDid, space: RepoDid) {
+        let (mut outcome, _receipt) = receipt();
+        outcome.announced = Some((
+            Arc::clone(self),
+            Covered {
+                space: space.clone(),
+                indexer: indexer.clone(),
+            },
+        ));
+        let _ = self.notices.send(Notice::LeaseGranted {
+            indexer,
+            repos: vec![space],
+            outcome: Some(outcome),
+        });
+    }
+
+    fn announced(&self) -> MutexGuard<'_, BTreeSet<Covered>> {
+        self.announced
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn take_announced(&self) -> BTreeSet<Covered> {
+        std::mem::take(&mut *self.announced())
     }
 
     pub(crate) fn dropped(&self, indexer: &ServiceDid, repo: RepoDid) {
@@ -506,11 +545,12 @@ pub async fn sweep<H: HttpTransport, C: Clock>(
             }
         }
     }
-    let previous = memory
+    let mut previous = memory
         .seen
         .take()
         .or_else(|| memory.stored.clone())
         .unwrap_or_default();
+    previous.extend(state.notify.take_announced());
     // a pair whose indexer list won't load stays covered because we can't tell if it lapsed
     let unknown = covered
         .unknown

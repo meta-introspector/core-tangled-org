@@ -9,15 +9,18 @@ use jacquard_common::types::tid::Tid;
 use k256::ecdsa::signature::Verifier;
 use knot_git::{RefUpdate, Repo};
 use knot_index::{LeaseBounds, LeaseTtl};
-use knot_types::{Did, Indexers, RecordRkey, RefName, RepoDid, UnixSeconds, Visibility};
+use knot_types::{
+    Did, Indexers, RecordRkey, RefName, RepoDid, ServiceDid, UnixSeconds, Visibility,
+};
 
-use common::{Sent, World, declared, nsid, owner, post_authed};
+use common::{Sent, World, declared, nsid, owner, post_as, post_authed};
 use knot_xrpc::notify::SweepMemory;
 
 const WRITE: &str = "org.tangled.space.notifyWrite";
 const DELETED: &str = "org.tangled.space.notifySpaceDeleted";
 const LAPSED: &str = "org.tangled.knot.notifyLeaseLapsed";
 const GRANTED: &str = "org.tangled.knot.notifyLeaseGranted";
+const REFRESH: &str = "org.tangled.space.refreshLease";
 const DESCRIBE: &str = "com.atproto.repo.describeRepo";
 
 fn bobbin() -> Did {
@@ -706,6 +709,53 @@ async fn a_grant_to_a_down_indexer_is_retried_on_the_next_sweep() {
             (hidden.to_string(), deliberi.to_string()),
         ]
     );
+}
+
+async fn refresh(world: &World, repo: &RepoDid) {
+    let audience = ServiceDid::new(repo.as_str()).unwrap();
+    let input = serde_json::json!({ "repo": repo });
+    let (status, answer) = post_as(world, &nsid(REFRESH), &owner(), &audience, input).await;
+    assert_eq!(status, http::StatusCode::OK, "{answer}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lease_granted_by_a_refresh_is_sent_without_waiting_for_a_sweep() {
+    let world = lapse_world();
+    let hidden = private_repo(&world, "hidden");
+    refresh(&world, &hidden).await;
+    granted_to(&granted(&world).await, "bobbin.example", &[&hidden]);
+
+    sweep(&world, &mut SweepMemory::default()).await;
+    assert!(granted(&world).await.is_empty(), "the sweep sent it again");
+    assert_eq!(
+        stored_pairs(&world),
+        vec![(hidden.to_string(), bobbin().to_string())]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refresh_that_renews_a_live_lease_sends_no_grant() {
+    let world = lapse_world();
+    let hidden = private_repo(&world, "hidden");
+    refresh(&world, &hidden).await;
+    granted_to(&granted(&world).await, "bobbin.example", &[&hidden]);
+
+    refresh(&world, &hidden).await;
+    assert!(granted(&world).await.is_empty(), "a renewal was granted");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_grant_from_a_refresh_that_failed_is_sent_by_the_next_sweep() {
+    let world = lapse_world();
+    let hidden = private_repo(&world, "hidden");
+    world.set_host_down("bobbin.example", true);
+    refresh(&world, &hidden).await;
+    settled(&world, 1).await;
+    assert!(world.sent().is_empty(), "bobbin is down");
+
+    world.set_host_down("bobbin.example", false);
+    sweep(&world, &mut SweepMemory::default()).await;
+    granted_to(&world.sent(), "bobbin.example", &[&hidden]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
