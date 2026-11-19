@@ -83,6 +83,14 @@ impl PrivateSpace {
         }
     }
 
+    // what a declaration is wanted for, once the manifest names one
+    fn unclaimed(&self) -> Option<(Did<DefaultStr>, String)> {
+        if self.claimed() {
+            return None;
+        }
+        self.owner.clone().zip(self.slug.clone())
+    }
+
     fn derive(&mut self, collection: &Nsid<DefaultStr>, rkey: &Rkey<DefaultStr>, value: &[u8]) {
         if collection == &nsid_static("org.tangled.repo.manifest") {
             if let Ok(fields) = serde_json::from_slice::<serde_json::Value>(value) {
@@ -293,6 +301,20 @@ impl PrivateIndex {
             .read()
             .get(repo)
             .and_then(|s| s.watermark.clone())
+    }
+
+    /// the repos whose manifest names an owner and a slug that no declaration is known for
+    pub fn unclaimed(&self) -> Vec<Did<DefaultStr>> {
+        self.spaces
+            .read()
+            .iter()
+            .filter(|(_, space)| space.unclaimed().is_some())
+            .map(|(repo, _)| repo.clone())
+            .collect()
+    }
+
+    pub fn unclaimed_manifest(&self, repo: &Did<DefaultStr>) -> Option<(Did<DefaultStr>, String)> {
+        self.spaces.read().get(repo)?.unclaimed()
     }
 
     /// `owner` and `slug` are what the owner's declaration was seen for, and only a manifest that

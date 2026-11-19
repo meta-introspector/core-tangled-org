@@ -34,6 +34,7 @@ use bobbin_xrpc::{
 };
 use clap::{Parser, Subcommand};
 use jacquard_common::deps::fluent_uri::Uri;
+use jacquard_common::types::did::Did;
 use jacquard_identity::JacquardResolver;
 use jacquard_identity::resolver::{DidStep, PlcSource, ResolverOptions};
 use tokio::signal::unix::{SignalKind, signal};
@@ -329,6 +330,19 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
                 Duration::from_secs(cfg.private_sync.poll_secs),
                 cfg.private_sync.scheme,
             );
+            let worker = match cfg.pocket.url.as_ref() {
+                Some(url) => worker.with_pocket(
+                    ReqwestHttp::shared(default_http_client()?),
+                    url.clone(),
+                    cfg.pocket.service_did.clone(),
+                ),
+                None => {
+                    tracing::warn!(
+                        "no private repo will be readable, since pocket.url is unset and owners can't be proven"
+                    );
+                    worker
+                }
+            };
             let worker = match (mirror.as_ref(), cfg.mirror.did.as_ref()) {
                 (Some(mirror), Some(did)) => {
                     let worker = worker.with_mirror(Arc::clone(mirror), did.clone());

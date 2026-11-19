@@ -51,6 +51,7 @@ const KNOWN_KEYS: &[&str] = &[
     "mirror.url",
     "mirror.did",
     "pocket.url",
+    "pocket.service_did",
     "moderation.labeler_did",
     "moderation.labeler_url",
     "log.format",
@@ -102,6 +103,7 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_MIRROR_URL",
     "BOBBIN_MIRROR_DID",
     "BOBBIN_POCKET_URL",
+    "BOBBIN_POCKET_SERVICE_DID",
     "BOBBIN_MODERATION_LABELER_DID",
     "BOBBIN_MODERATION_LABELER_URL",
     "BOBBIN_LOG_FORMAT",
@@ -410,10 +412,15 @@ pub struct MirrorConfig {
 
 #[derive(Debug, Config)]
 pub struct PocketConfig {
-    /// Origin of a pocket instance holding per-account preferences.
-    /// Unset disables `com.bad-example.pocket.{get,put}Preferences`.
+    /// pocket url for preferences and private repo declarations. unset answers 501 on
+    /// `com.bad-example.pocket.*` and leaves every private repo unreadable.
     #[config(env = "BOBBIN_POCKET_URL")]
     pub url: Option<Url>,
+
+    /// did pocket keeps the web's records under, the web's `POCKET_SERVICE_DID`.
+    /// declarations written for any other did are never found.
+    #[config(env = "BOBBIN_POCKET_SERVICE_DID", default = "did:web:tangled.org")]
+    pub service_did: Did,
 }
 
 #[derive(Debug, Config)]

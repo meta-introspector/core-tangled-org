@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -37,6 +38,9 @@ const GET_RECORD: &str = "/xrpc/com.atproto.repo.getRecord";
 const LIST_HOSTS: &str = "/xrpc/com.atproto.sync.listHosts";
 const LIST_PRIVATE: &str = "/xrpc/org.tangled.temp.repo.listPrivateRepos";
 const LATEST_COMMIT: &str = "/xrpc/com.atproto.sync.getLatestCommit";
+const POCKET_GET_RECORD: &str = "/xrpc/com.bad-example.pocket.getRecord";
+const DECLARATION: &str = "org.tangled.repo.declaration";
+const APP_DID: &str = "did:web:tangled.org";
 const TIP: &str = "3kzzzzzzzzzz2";
 
 fn signer() -> ServiceSigner {
@@ -54,6 +58,7 @@ fn signer() -> ServiceSigner {
 
 struct Fixture {
     server: MockServer,
+    pocket: MockServer,
     worker: SyncWorker,
     index: Arc<PrivateIndex>,
     claims: Arc<ClaimIndex>,
@@ -100,6 +105,10 @@ impl Clock for SettableClock {
 }
 
 async fn fixture(spaces: Value, ops: Value) -> Fixture {
+    fixture_with(spaces, ops, true).await
+}
+
+async fn fixture_with(spaces: Value, ops: Value, with_pocket: bool) -> Fixture {
     let server = MockServer::start().await;
     let hostname = format!("127.0.0.1:{}", server.address().port());
     for (path, key, body) in [
@@ -145,6 +154,8 @@ async fn fixture(spaces: Value, ops: Value) -> Fixture {
         .unwrap(),
     );
     let clock = Arc::new(SettableClock::new());
+    let pocket = MockServer::start().await;
+    declare(&pocket, "shell-cove", REPO).await;
     let worker = SyncWorker::new(
         hydrant,
         proxy,
@@ -155,8 +166,17 @@ async fn fixture(spaces: Value, ops: Value) -> Fixture {
         Duration::from_secs(60),
         Scheme::Http,
     );
+    let worker = match with_pocket {
+        true => worker.with_pocket(
+            Arc::new(ReqwestHttp::new(reqwest::Client::new())),
+            Url::parse(&pocket.uri()).unwrap(),
+            did(APP_DID),
+        ),
+        false => worker,
+    };
     Fixture {
         server,
+        pocket,
         worker,
         index,
         claims,
@@ -240,6 +260,19 @@ async fn seed(server: &MockServer) {
     }
 }
 
+async fn declare(pocket: &MockServer, slug: &str, repo: &str) {
+    mount(
+        pocket,
+        POCKET_GET_RECORD,
+        Some(("rkey", slug)),
+        json!({
+            "uri": format!("at://{OWNER}/{DECLARATION}/{slug}"),
+            "value": {"$type": DECLARATION, "repo": repo, "createdAt": "2026-11-10T00:00:00Z"},
+        }),
+    )
+    .await;
+}
+
 async fn ticket(server: &MockServer, rkey: &str) {
     mount(
         server,
@@ -300,18 +333,10 @@ async fn slow_tickets(server: &MockServer) {
         .await;
 }
 
-// stands in for the owner's pocket declaration
-fn claim(fixture: &Fixture) {
-    fixture
-        .index
-        .claim(&did(REPO), did(OWNER), "shell-cove".into());
-}
-
 async fn permitted_while_syncing(fixture: &Fixture) -> bool {
     let repo = did(REPO);
     let syncing = async {
         tokio::time::sleep(Duration::from_millis(250)).await;
-        claim(fixture);
         viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await
     };
     tokio::join!(fixture.worker.round(), syncing).1
@@ -350,7 +375,6 @@ async fn bootstrap_space_w_applied_ops() {
     let repo = did(REPO);
 
     fixture.worker.round().await;
-    claim(&fixture);
     assert!(fixture.index.contains(&repo));
     assert!(viewed(|| fixture.index.permits(&repo, Some(&did(OWNER)))).await);
     assert!(viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await);
@@ -453,7 +477,6 @@ async fn bootstrap_space_w_applied_ops() {
     )
     .await;
     fixture.worker.round().await;
-    claim(&fixture);
     assert!(!viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await);
     assert!(viewed(|| fixture.index.permits(&repo, Some(&did(OWNER)))).await);
 
@@ -555,7 +578,6 @@ async fn since_being_too_old_should_not_rebuild_w_records_that_were_deleted_duri
     let fixture = fixture(live_space(), json!({"ops": []})).await;
     seed(&fixture.server).await;
     fixture.worker.round().await;
-    claim(&fixture);
     let repo = did(REPO);
     assert!(viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await);
 
@@ -570,7 +592,6 @@ async fn since_being_too_old_should_not_rebuild_w_records_that_were_deleted_duri
     )
     .await;
     fixture.worker.round().await;
-    claim(&fixture);
 
     assert!(fixture.index.contains(&repo));
     assert!(
@@ -611,7 +632,6 @@ async fn a_rebuild_that_failed_is_tried_again_instead_of_pulling_without_a_water
         .handle(SpaceNotice::Changed(vec![repo.clone()]))
         .await;
     assert!(fixture.index.watermark(&repo).is_some());
-    claim(&fixture);
     assert!(viewed(|| fixture.index.permits(&repo, Some(&did(OWNER)))).await);
 }
 
@@ -774,7 +794,7 @@ async fn a_space_that_moved_knots_is_taken_from_its_new_one() {
     );
 }
 
-fn audience(request: &wiremock::Request) -> String {
+fn claims(request: &wiremock::Request) -> Value {
     use base64::Engine as _;
     let token = request.headers["authorization"]
         .to_str()
@@ -784,10 +804,11 @@ fn audience(request: &wiremock::Request) -> String {
     let claims = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(token.split('.').nth(1).unwrap())
         .unwrap();
-    serde_json::from_slice::<Value>(&claims).unwrap()["aud"]
-        .as_str()
-        .unwrap()
-        .to_owned()
+    serde_json::from_slice(&claims).unwrap()
+}
+
+fn audience(request: &wiremock::Request) -> String {
+    claims(request)["aud"].as_str().unwrap().to_owned()
 }
 
 #[tokio::test]
@@ -796,6 +817,7 @@ async fn private_reads_go_through_the_mirror_naming_the_knot() {
         server: knot,
         worker,
         index,
+        pocket: _pocket,
         ..
     } = fixture(json!({"spaces": []}), json!({"ops": []})).await;
     let mirror = mirror_holding_the_space().await;
@@ -857,6 +879,7 @@ async fn a_restart_takes_back_the_spaces_the_mirror_holds() {
         server: knot,
         worker,
         index,
+        pocket: _pocket,
         ..
     } = fixture(json!({"spaces": []}), json!({"ops": []})).await;
     let mirror = mirror_holding_the_space().await;
@@ -879,11 +902,12 @@ async fn a_restart_takes_back_the_spaces_the_mirror_holds() {
 
 #[tokio::test]
 async fn a_mirror_that_didnt_answer_is_asked_again_on_the_next_tick() {
-    // keep `_knot` bound, dropped servers go back to wiremock's pool and the mirror can get one
+    // keep _knot and _pocket bound or wiremock's pool can hand one of them to mirror
     let Fixture {
         server: _knot,
         worker,
         index,
+        pocket: _pocket,
         ..
     } = fixture(json!({"spaces": []}), json!({"ops": []})).await;
     let mirror = mirror_holding_the_space().await;
@@ -1046,4 +1070,287 @@ async fn a_knot_the_did_doc_doesnt_name_cant_drop_a_space() {
     .await;
     fixture.worker.round().await;
     assert!(fixture.index.contains(&did(REPO)));
+}
+
+async fn pocket_answers_once(pocket: &MockServer, status: u16, body: Value) {
+    pocket_replies_once(pocket, ResponseTemplate::new(status).set_body_json(body)).await;
+}
+
+async fn pocket_replies_once(pocket: &MockServer, reply: ResponseTemplate) {
+    Mock::given(method("GET"))
+        .and(path(POCKET_GET_RECORD))
+        .respond_with(reply)
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(pocket)
+        .await;
+}
+
+async fn nobody_gets_in(fixture: &Fixture) {
+    let repo = did(REPO);
+    for viewer in [OWNER, PEER, "did:plc:crab"] {
+        assert!(
+            !viewed(|| fixture.index.permits(&repo, Some(&did(viewer)))).await,
+            "{viewer}"
+        );
+        let hit = viewed(|| {
+            fixture
+                .index
+                .resolve(&repo, Some(&did(viewer)), &nsid(MANIFEST), &rkey("self"))
+        })
+        .await;
+        assert!(matches!(hit, Some(PrivateHit::Deny)), "{viewer}");
+    }
+    let named = viewed(|| {
+        fixture
+            .index
+            .repo_by_name(&did(OWNER), "shell-cove", Some(&did(OWNER)))
+    })
+    .await;
+    assert_eq!(named, None);
+}
+
+async fn members_get_in(fixture: &Fixture) {
+    let repo = did(REPO);
+    assert!(viewed(|| fixture.index.permits(&repo, Some(&did(OWNER)))).await);
+    assert!(viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await);
+    assert!(!viewed(|| fixture.index.permits(&repo, Some(&did("did:plc:crab")))).await);
+}
+
+#[tokio::test]
+async fn bobbin_asks_the_owners_pocket_for_the_declaration_in_its_own_name() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+
+    let asked = fixture.pocket.received_requests().await.unwrap();
+    assert_eq!(asked.len(), 1);
+    let query: HashMap<_, _> = asked[0].url.query_pairs().collect();
+    assert_eq!(query["repo"], OWNER);
+    assert_eq!(query["collection"], DECLARATION);
+    assert_eq!(query["rkey"], "shell-cove");
+    let token = claims(&asked[0]);
+    assert_eq!(token["iss"], "did:web:indexer");
+    assert_eq!(token["aud"], APP_DID);
+    assert_eq!(token["lxm"], "com.bad-example.pocket.getRecord");
+    members_get_in(&fixture).await;
+}
+
+#[tokio::test]
+async fn a_space_with_no_declaration_lets_nobody_in_until_its_owner_writes_one() {
+    for (status, body) in [
+        (404, json!({})),
+        (400, json!({"error": "NotFound"})),
+        (400, json!({"error": "RecordNotFound"})),
+        (400, json!({"error": "Forbidden"})),
+    ] {
+        let fixture = fixture(live_space(), json!({"ops": []})).await;
+        seed(&fixture.server).await;
+        pocket_answers_once(&fixture.pocket, status, body).await;
+
+        fixture.worker.round().await;
+        assert!(fixture.index.contains(&did(REPO)));
+        nobody_gets_in(&fixture).await;
+
+        fixture.worker.tick().await;
+        let asks = hits(&fixture.pocket, POCKET_GET_RECORD).await;
+        assert_eq!(asks, 1, "{status} backs off instead of asking every tick");
+        nobody_gets_in(&fixture).await;
+
+        fixture.clock.advance(Duration::from_secs(61));
+        fixture.worker.tick().await;
+        assert_eq!(hits(&fixture.pocket, POCKET_GET_RECORD).await, 2);
+        members_get_in(&fixture).await;
+    }
+}
+
+#[tokio::test]
+async fn a_pocket_that_failed_is_asked_again_on_the_next_tick() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    pocket_answers_once(&fixture.pocket, 500, json!({"error": "boooo"})).await;
+
+    fixture.worker.round().await;
+    nobody_gets_in(&fixture).await;
+
+    fixture.worker.tick().await;
+    members_get_in(&fixture).await;
+    assert_eq!(hits(&fixture.pocket, POCKET_GET_RECORD).await, 2);
+}
+
+#[tokio::test]
+async fn a_declaration_for_another_repo_claims_nothing() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    over(
+        &fixture.pocket,
+        POCKET_GET_RECORD,
+        Some(("rkey", "shell-cove")),
+        200,
+        json!({"value": {"$type": DECLARATION, "repo": "did:plc:other"}}),
+        1,
+    )
+    .await;
+
+    fixture.worker.round().await;
+    nobody_gets_in(&fixture).await;
+}
+
+#[tokio::test]
+async fn a_rename_asks_pocket_about_the_new_name() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+    members_get_in(&fixture).await;
+
+    over(
+        &fixture.server,
+        GET_RECORD,
+        Some(("rkey", "self")),
+        200,
+        json!({
+            "uri": format!("at://{REPO}/{MANIFEST}/self"),
+            "cid": CID,
+            "value": {"$type": MANIFEST, "declaration": {"owner": OWNER, "name": "Reef-Den"}},
+        }),
+        3,
+    )
+    .await;
+    ops_page(
+        &fixture.server,
+        json!({"ops": [op("update", MANIFEST, "self")]}),
+        3,
+    )
+    .await;
+    fixture.worker.round().await;
+    nobody_gets_in(&fixture).await;
+    let asked = fixture.pocket.received_requests().await.unwrap();
+    let last = asked.last().unwrap();
+    assert_eq!(
+        last.url.query_pairs().collect::<HashMap<_, _>>()["rkey"],
+        "reef-den"
+    );
+
+    declare(&fixture.pocket, "reef-den", REPO).await;
+    fixture.clock.advance(Duration::from_secs(61));
+    fixture.worker.tick().await;
+    members_get_in(&fixture).await;
+    let named = viewed(|| {
+        fixture
+            .index
+            .repo_by_name(&did(OWNER), "reef-den", Some(&did(OWNER)))
+    })
+    .await;
+    assert_eq!(named, Some(did(REPO)));
+}
+
+async fn burst_of_strangers(fixture: &Fixture) {
+    let stranger = did("did:plc:crab");
+    for _ in 0..20 {
+        viewed(|| fixture.index.permits(&did(REPO), Some(&stranger))).await;
+        viewed(|| {
+            fixture
+                .index
+                .repo_by_name(&did(OWNER), "shell-cove", Some(&stranger))
+        })
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn a_burst_of_strangers_never_reaches_pocket() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    pocket_answers_once(&fixture.pocket, 404, json!({})).await;
+    fixture.worker.round().await;
+
+    burst_of_strangers(&fixture).await;
+    assert_eq!(hits(&fixture.pocket, POCKET_GET_RECORD).await, 1);
+    fixture.clock.advance(Duration::from_secs(61));
+    fixture.worker.tick().await;
+    members_get_in(&fixture).await;
+    burst_of_strangers(&fixture).await;
+    assert_eq!(hits(&fixture.pocket, POCKET_GET_RECORD).await, 2);
+}
+
+#[tokio::test]
+async fn without_a_pocket_no_space_is_readable() {
+    let fixture = fixture_with(live_space(), json!({"ops": []}), false).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+    fixture.worker.tick().await;
+
+    assert!(fixture.index.contains(&did(REPO)));
+    nobody_gets_in(&fixture).await;
+    assert_eq!(hits(&fixture.pocket, POCKET_GET_RECORD).await, 0);
+}
+
+#[tokio::test]
+async fn a_pocket_that_keeps_saying_no_is_asked_less_and_less() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    over(&fixture.pocket, POCKET_GET_RECORD, None, 404, json!({}), 1).await;
+    fixture.worker.round().await;
+    assert_eq!(hits(&fixture.pocket, POCKET_GET_RECORD).await, 1);
+
+    fixture.clock.advance(Duration::from_secs(61));
+    fixture.worker.tick().await;
+    assert_eq!(hits(&fixture.pocket, POCKET_GET_RECORD).await, 2);
+
+    fixture.clock.advance(Duration::from_secs(61));
+    fixture.worker.tick().await;
+    assert_eq!(
+        hits(&fixture.pocket, POCKET_GET_RECORD).await,
+        2,
+        "the second miss waits twice as long"
+    );
+
+    fixture.clock.advance(Duration::from_secs(60));
+    fixture.worker.tick().await;
+    assert_eq!(hits(&fixture.pocket, POCKET_GET_RECORD).await, 3);
+}
+
+#[tokio::test]
+async fn a_name_that_cant_be_a_record_key_never_reaches_pocket() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    let manifest =
+        json!({"$type": MANIFEST, "declaration": {"owner": OWNER, "name": "Shell/Cove"}});
+    listing(
+        &fixture.server,
+        MANIFEST,
+        json!({"records": [{
+            "uri": format!("at://{REPO}/{MANIFEST}/self"),
+            "cid": CID,
+            "value": manifest,
+        }]}),
+        1,
+    )
+    .await;
+    fixture.worker.round().await;
+
+    assert!(fixture.index.contains(&did(REPO)));
+    nobody_gets_in(&fixture).await;
+    assert_eq!(hits(&fixture.pocket, POCKET_GET_RECORD).await, 0);
+}
+
+#[tokio::test]
+async fn a_pocket_reply_that_makes_no_sense_is_asked_again_on_the_next_tick() {
+    let oversize = json!({"value": {"repo": REPO}, "padding": "x".repeat(70 * 1024)});
+    let replies = [
+        ResponseTemplate::new(200).set_body_raw("<html>oops</html>", "text/html"),
+        ResponseTemplate::new(200).set_body_json(oversize),
+    ];
+    for reply in replies {
+        let fixture = fixture(live_space(), json!({"ops": []})).await;
+        seed(&fixture.server).await;
+        pocket_replies_once(&fixture.pocket, reply).await;
+
+        fixture.worker.round().await;
+        nobody_gets_in(&fixture).await;
+
+        fixture.worker.tick().await;
+        members_get_in(&fixture).await;
+        assert_eq!(hits(&fixture.pocket, POCKET_GET_RECORD).await, 2);
+    }
 }

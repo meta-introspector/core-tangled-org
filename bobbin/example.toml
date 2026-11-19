@@ -297,11 +297,19 @@
 #url =
 
 [pocket]
-# Origin of a pocket instance holding per-account preferences.
-# Unset disables `com.bad-example.pocket.{get,put}Preferences`.
+# origin of a pocket instance for preferences and private repo declarations.
+# unset disables `com.bad-example.pocket.*` (501) and leaves private repos unreadable.
 #
 # Can also be specified via environment variable `BOBBIN_POCKET_URL`.
 #url =
+
+# did pocket keeps the web's records under, the web's `POCKET_SERVICE_DID`.
+# declarations written for any other did are never found.
+#
+# Can also be specified via environment variable `BOBBIN_POCKET_SERVICE_DID`.
+#
+# Default value: "did:web:tangled.org"
+#service_did = "did:web:tangled.org"
 
 [moderation]
 # DID of the labeler whose moderation decisions bobbin ingests. It is

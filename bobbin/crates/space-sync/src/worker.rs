@@ -12,11 +12,14 @@ use bobbin_knot_proxy::ProxyResponse;
 use bobbin_knot_proxy::Scheme;
 use bobbin_resolver::HydrantClient;
 use bobbin_runtime::Clock;
+use bobbin_runtime::HttpRequest;
+use bobbin_runtime::HttpTransport;
+use bobbin_runtime::NetworkError;
 use bobbin_runtime::UnixMicros;
 use bobbin_types::record::RecordBody;
 use bytes::Bytes;
 use chrono::{DateTime, TimeDelta, Utc};
-use futures::StreamExt;
+use futures::{StreamExt, TryStreamExt};
 use http::HeaderMap;
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
@@ -56,6 +59,12 @@ const NOT_HERE_MAX: Duration = Duration::from_secs(3600);
 const PROXY_HEADER: &str = "atproto-proxy";
 const NOTICE_QUEUE: usize = 1024;
 const LOOKUP_CONCURRENCY: usize = 16;
+const POCKET_GET_RECORD: &str = "com.bad-example.pocket.getRecord";
+const DECLARATION: &str = "org.tangled.repo.declaration";
+const POCKET_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_POCKET_BODY_BYTES: u64 = 64 * 1024;
+const NOT_DECLARED_FIRST: Duration = Duration::from_secs(60);
+const NOT_DECLARED_MAX: Duration = Duration::from_secs(3600);
 // a knot blip shouldn't drop spaces, but a dead knot can't keep them long past their lease
 const UNREACHABLE_GRACE: TimeDelta = TimeDelta::hours(1);
 // only local checks, a knot is asked again just for leases that look run out
@@ -173,6 +182,16 @@ struct ErrorBody {
     error: String,
 }
 
+#[derive(Deserialize)]
+struct DeclarationRecord {
+    value: Declaration,
+}
+
+#[derive(Deserialize)]
+struct Declaration {
+    repo: Did<DefaultStr>,
+}
+
 #[derive(Clone, Debug)]
 enum KnotIdentity {
     Known(Did<DefaultStr>),
@@ -209,6 +228,18 @@ struct Mirror {
     did: Did<DefaultStr>,
 }
 
+struct Pocket {
+    http: Arc<dyn HttpTransport>,
+    origin: Url,
+    audience: Did<DefaultStr>,
+}
+
+struct Undeclared {
+    manifest: (Did<DefaultStr>, String),
+    until: UnixMicros,
+    backoff: Duration,
+}
+
 /// a knot notice the mirror passed on, by what it means for the spaces it names
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpaceNotice {
@@ -229,6 +260,8 @@ pub struct SyncWorker {
     overflows: Mutex<HashMap<Did<DefaultStr>, UnixMicros>>,
     not_here: Mutex<HashMap<(KnotHost, Did<DefaultStr>), NotHere>>,
     mirror: Option<Mirror>,
+    pocket: Option<Pocket>,
+    undeclared: Mutex<HashMap<Did<DefaultStr>, Undeclared>>,
     notices: mpsc::Sender<SpaceNotice>,
     inbox: Option<mpsc::Receiver<SpaceNotice>>,
     dirty: Mutex<HashSet<Did<DefaultStr>>>,
@@ -261,6 +294,8 @@ impl SyncWorker {
             overflows: Mutex::new(HashMap::new()),
             not_here: Mutex::new(HashMap::new()),
             mirror: None,
+            pocket: None,
+            undeclared: Mutex::new(HashMap::new()),
             notices,
             inbox: Some(inbox),
             dirty: Mutex::new(HashSet::new()),
@@ -270,6 +305,20 @@ impl SyncWorker {
 
     pub fn with_mirror(mut self, proxy: Arc<MirrorProxy>, did: Did<DefaultStr>) -> Self {
         self.mirror = Some(Mirror { proxy, did });
+        self
+    }
+
+    pub fn with_pocket(
+        mut self,
+        http: Arc<dyn HttpTransport>,
+        origin: Url,
+        audience: Did<DefaultStr>,
+    ) -> Self {
+        self.pocket = Some(Pocket {
+            http,
+            origin,
+            audience,
+        });
         self
     }
 
@@ -412,6 +461,7 @@ impl SyncWorker {
             .for_each_concurrent(HOST_CONCURRENCY, |host| self.sync_host(host))
             .await;
         self.retire_published();
+        self.prove_all().await;
     }
 
     fn retire_published(&self) {
@@ -442,6 +492,7 @@ impl SyncWorker {
             .collect()
             .await;
         self.take(unknown).await;
+        self.prove_all().await;
     }
 
     async fn resync(&self, origin: &Url, repo: &Did<DefaultStr>) {
@@ -555,6 +606,134 @@ impl SyncWorker {
                     }
                 }
             }
+        }
+    }
+
+    async fn prove_all(&self) {
+        let unclaimed: HashSet<_> = self.index.unclaimed().into_iter().collect();
+        self.undeclared
+            .lock()
+            .retain(|repo, _| unclaimed.contains(repo));
+        futures::stream::iter(unclaimed)
+            .for_each_concurrent(
+                LOOKUP_CONCURRENCY,
+                |repo| async move { self.prove(&repo).await },
+            )
+            .await;
+    }
+
+    // only sync asks pocket because read requests must not let strangers trigger lookups
+    async fn prove(&self, repo: &Did<DefaultStr>) {
+        let Some(pocket) = &self.pocket else {
+            return;
+        };
+        let Some(manifest) = self.index.unclaimed_manifest(repo) else {
+            return;
+        };
+        if self.waiting_on_declaration(repo, &manifest) {
+            return;
+        }
+        let (owner, slug) = manifest;
+        match self.declared(pocket, &owner, &slug).await {
+            Ok(Some(declared)) if &declared == repo => {
+                self.undeclared.lock().remove(repo);
+                self.index.claim(repo, owner, slug);
+            }
+            Ok(_) => self.note_undeclared(repo, (owner, slug)),
+            Err(error) => {
+                debug!(repo = %repo, %error, "pocket didn't answer for the declaration, will try again next tick")
+            }
+        }
+    }
+
+    fn waiting_on_declaration(
+        &self,
+        repo: &Did<DefaultStr>,
+        manifest: &(Did<DefaultStr>, String),
+    ) -> bool {
+        self.undeclared.lock().get(repo).is_some_and(|entry| {
+            entry.manifest == *manifest && self.clock.now_unix_micros() < entry.until
+        })
+    }
+
+    fn note_undeclared(&self, repo: &Did<DefaultStr>, manifest: (Did<DefaultStr>, String)) {
+        let mut undeclared = self.undeclared.lock();
+        let backoff = match undeclared.get(repo) {
+            Some(last) if last.manifest == manifest => (last.backoff * 2).min(NOT_DECLARED_MAX),
+            _ => NOT_DECLARED_FIRST,
+        };
+        let until =
+            UnixMicros::new(self.clock.now_unix_micros().raw() + backoff.as_micros() as u64);
+        undeclared.insert(
+            repo.clone(),
+            Undeclared {
+                manifest,
+                until,
+                backoff,
+            },
+        );
+    }
+
+    async fn declared(
+        &self,
+        pocket: &Pocket,
+        owner: &Did<DefaultStr>,
+        slug: &str,
+    ) -> Result<Option<Did<DefaultStr>>, SyncError> {
+        if Rkey::new(slug).is_err() {
+            return Ok(None);
+        }
+        let nsid = Nsid::<DefaultStr>::new_owned(POCKET_GET_RECORD)
+            .map_err(|e| SyncError::Decode(e.to_string()))?;
+        let mut url = Url::parse(&format!(
+            "{}/xrpc/{nsid}",
+            pocket.origin.as_str().trim_end_matches('/')
+        ))
+        .map_err(|e| SyncError::Decode(e.to_string()))?;
+        url.query_pairs_mut()
+            .append_pair("repo", owner.as_str())
+            .append_pair("collection", DECLARATION)
+            .append_pair("rkey", slug);
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            http::header::AUTHORIZATION,
+            self.bearer(&pocket.audience, &nsid)?,
+        );
+        let ask = async {
+            let head = pocket
+                .http
+                .execute(HttpRequest { url, headers })
+                .await
+                .map_err(|e| SyncError::Read(e.to_string()))?;
+            let status = head.status;
+            let body = head
+                .body
+                .try_fold(Vec::new(), |mut body, chunk| async move {
+                    body.extend_from_slice(&chunk);
+                    match body.len() as u64 > MAX_POCKET_BODY_BYTES {
+                        true => Err(NetworkError::Body("pocket body too large".into())),
+                        false => Ok(body),
+                    }
+                })
+                .await
+                .map_err(|e| SyncError::Read(e.to_string()))?;
+            Ok::<_, SyncError>((status, body))
+        };
+        let (status, body) = tokio::time::timeout(POCKET_TIMEOUT, ask)
+            .await
+            .map_err(|_| SyncError::Read("pocket timed out".into()))??;
+        if status.is_success() {
+            let record = serde_json::from_slice::<DeclarationRecord>(&body)
+                .map_err(|e| SyncError::Decode(e.to_string()))?;
+            return Ok(Some(record.value.repo));
+        }
+        let error = serde_json::from_slice::<ErrorBody>(&body)
+            .ok()
+            .map(|known| known.error);
+        match (status, error.as_deref()) {
+            (http::StatusCode::NOT_FOUND, _)
+            | (_, Some("NotFound" | "RecordNotFound" | "Forbidden")) => Ok(None),
+            _ => Err(SyncError::Upstream { status, error }),
         }
     }
 
@@ -750,7 +929,12 @@ impl SyncWorker {
         let mut collections = described.collections;
         // members first, so they can read a big space while the rest of it still syncs
         collections.sort_by_key(|collection| !MEMBERSHIP.contains(&collection.as_str()));
+        let mut proven = false;
         for collection in collections {
+            if !proven && !MEMBERSHIP.contains(&collection.as_str()) {
+                self.prove(repo).await;
+                proven = true;
+            }
             let mut cursor: Option<String> = None;
             for _ in 0..PAGE_LIMIT {
                 let mut query = vec![
