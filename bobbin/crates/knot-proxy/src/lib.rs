@@ -110,6 +110,7 @@ pub struct KnotProxy {
     allow_private_hosts: bool,
     require_https: bool,
     gateway_timeout_fails: bool,
+    breaker_enabled: bool,
     clock: Arc<dyn Clock>,
 }
 
@@ -157,6 +158,7 @@ impl KnotProxy {
             allow_private_hosts: config.allow_private_hosts,
             require_https: config.require_https,
             gateway_timeout_fails: true,
+            breaker_enabled: true,
             clock,
         }
     }
@@ -165,6 +167,12 @@ impl KnotProxy {
     /// nothing about whether the next request will work
     pub fn answering_gateway_timeouts(mut self) -> Self {
         self.gateway_timeout_fails = false;
+        self
+    }
+
+    /// for an upstream we run ourselves, where refusing calls for a cooldown only hides its recovery
+    pub fn without_breaker(mut self) -> Self {
+        self.breaker_enabled = false;
         self
     }
 
@@ -184,13 +192,21 @@ impl KnotProxy {
         headers: HeaderMap,
     ) -> Result<ProxyResponse, KnotProxyError> {
         self.guard_host(host)?;
-        let breaker = self.breaker_for(host).await;
-        let permit = breaker
-            .try_acquire()
-            .map_err(|_: CircuitOpen| KnotProxyError::CircuitOpen)?;
+        let permit = self.acquire(host).await?;
         let url = build_xrpc_url(host, nsid, query);
         let outcome = self.http.execute(HttpRequest { url, headers }).await;
         classify(outcome, permit, self.gateway_timeout_fails)
+    }
+
+    async fn acquire(&self, host: &KnotHost) -> Result<Option<BreakerPermit>, KnotProxyError> {
+        if !self.breaker_enabled {
+            return Ok(None);
+        }
+        self.breaker_for(host)
+            .await
+            .try_acquire()
+            .map(Some)
+            .map_err(|_: CircuitOpen| KnotProxyError::CircuitOpen)
     }
 
     fn guard_host(&self, host: &KnotHost) -> Result<(), KnotProxyError> {
@@ -236,7 +252,7 @@ pub struct ProxyResponse {
     headers: HeaderMap,
     content_length: Option<u64>,
     body: InnerBodyStream,
-    permit: BreakerPermit,
+    permit: Option<BreakerPermit>,
 }
 
 impl std::fmt::Debug for ProxyResponse {
@@ -280,10 +296,14 @@ pub struct BodyStream {
 }
 
 impl BodyStream {
-    fn new(inner: InnerBodyStream, permit: BreakerPermit, content_length: Option<u64>) -> Self {
+    fn new(
+        inner: InnerBodyStream,
+        permit: Option<BreakerPermit>,
+        content_length: Option<u64>,
+    ) -> Self {
         Self {
             inner,
-            permit: Some(permit),
+            permit,
             unread: content_length,
         }
     }
@@ -345,12 +365,12 @@ fn build_xrpc_url<S: BosStr + AsRef<str>>(
 
 fn classify(
     outcome: Result<HttpResponseHead, NetworkError>,
-    permit: BreakerPermit,
+    permit: Option<BreakerPermit>,
     gateway_timeout_fails: bool,
 ) -> Result<ProxyResponse, KnotProxyError> {
     match outcome {
         Ok(head) if is_upstream_failure(head.status, gateway_timeout_fails) => {
-            permit.record_failure();
+            permit.into_iter().for_each(BreakerPermit::record_failure);
             Err(KnotProxyError::Upstream {
                 status: head.status,
                 cf_ray: head
@@ -368,7 +388,7 @@ fn classify(
             permit,
         }),
         Err(err) => {
-            permit.record_failure();
+            permit.into_iter().for_each(BreakerPermit::record_failure);
             Err(map_network(err))
         }
     }

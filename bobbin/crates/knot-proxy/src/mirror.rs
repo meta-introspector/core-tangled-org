@@ -8,7 +8,6 @@ use jacquard_common::types::nsid::Nsid;
 use thiserror::Error;
 use url::Url;
 
-use crate::breaker::FailureThreshold;
 use crate::host::{KnotHost, KnotHostError};
 use crate::metrics::{MIRROR, Outcome};
 use crate::{KnotHttpConfig, KnotProxy, KnotProxyConfig, KnotProxyError, ProxyResponse};
@@ -56,39 +55,13 @@ impl MirrorProxy {
         clock: Arc<dyn Clock>,
         hasher: RuntimeHasher,
     ) -> Result<Self, MirrorProxyError> {
-        Self::with_breaker(
-            url,
-            clock,
-            hasher,
-            FailureThreshold::new(3).expect("nonzero literal"),
-            KnotProxyConfig::default().cooldown,
-        )
-    }
-
-    /// `failure_threshold` failures in a row stop requests to the mirror for `cooldown`
-    pub fn with_breaker(
-        url: &Url,
-        clock: Arc<dyn Clock>,
-        hasher: RuntimeHasher,
-        failure_threshold: FailureThreshold,
-        cooldown: Duration,
-    ) -> Result<Self, MirrorProxyError> {
-        Self::with_timeouts(
-            url,
-            clock,
-            hasher,
-            failure_threshold,
-            cooldown,
-            (MIRROR_HTTP, COMPUTE_HTTP),
-        )
+        Self::with_timeouts(url, clock, hasher, (MIRROR_HTTP, COMPUTE_HTTP))
     }
 
     fn with_timeouts(
         url: &Url,
         clock: Arc<dyn Clock>,
         hasher: RuntimeHasher,
-        failure_threshold: FailureThreshold,
-        cooldown: Duration,
         (reads, compute): (KnotHttpConfig, KnotHttpConfig),
     ) -> Result<Self, MirrorProxyError> {
         let host = KnotHost::parse(url.as_str())?;
@@ -100,8 +73,6 @@ impl MirrorProxy {
                 KnotProxyConfig {
                     allow_private_hosts: true,
                     require_https: false,
-                    failure_threshold,
-                    cooldown,
                     ..KnotProxyConfig::default()
                 },
                 http,
@@ -110,8 +81,10 @@ impl MirrorProxy {
             )
         };
         Ok(Self {
-            reads: proxy(reads)?,
-            compute: proxy(compute)?.answering_gateway_timeouts(),
+            reads: proxy(reads)?.without_breaker(),
+            compute: proxy(compute)?
+                .without_breaker()
+                .answering_gateway_timeouts(),
             clock,
             host,
         })
@@ -150,24 +123,15 @@ impl MirrorProxy {
             }
             _ => (None, None),
         };
-        match err {
-            KnotProxyError::CircuitOpen => {
-                tracing::debug!(
-                    host,
-                    nsid = nsid.as_str(),
-                    "mirror call refused by open breaker"
-                );
-            }
-            _ => tracing::warn!(
-                host,
-                nsid = nsid.as_str(),
-                outcome = outcome.label(),
-                status,
-                cf_ray,
-                error = %err,
-                "mirror call failed",
-            ),
-        }
+        tracing::warn!(
+            host,
+            nsid = nsid.as_str(),
+            outcome = outcome.label(),
+            status,
+            cf_ray,
+            error = %err,
+            "mirror call failed",
+        );
     }
 }
 
@@ -197,6 +161,9 @@ mod tests {
 
     const TREE: &str = "org.tangled.temp.git.getTree";
     const DIFF: &str = "sh.tangled.git.temp2.getDiff";
+    const BLAME: &str = "sh.tangled.git.temp2.getBlame";
+    const SLOW_TREE: &str = "org.tangled.temp.git.getLog";
+    const SLOW_DIFF: &str = "sh.tangled.git.temp2.getInterdiff";
 
     async fn mirror_with(server: &MockServer, reads_ms: u64, compute_ms: u64) -> MirrorProxy {
         let http = |ms| KnotHttpConfig {
@@ -208,8 +175,6 @@ mod tests {
             &Url::parse(&server.uri()).unwrap(),
             Arc::new(SystemClock::new()),
             RuntimeHasher::default(),
-            FailureThreshold::new(2).unwrap(),
-            Duration::from_secs(60),
             (http(reads_ms), http(compute_ms)),
         )
         .unwrap()
@@ -309,50 +274,54 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_failing_diff_stops_diffs_but_not_cheap_reads() {
+    async fn repeated_failures_never_stop_a_mirror_call() {
         let server = MockServer::start().await;
-        Mock::given(path(format!("/xrpc/{DIFF}")))
-            .respond_with(ResponseTemplate::new(500))
-            .mount(&server)
-            .await;
-        Mock::given(path(format!("/xrpc/{TREE}")))
-            .respond_with(ResponseTemplate::new(200))
-            .mount(&server)
-            .await;
-        let mirror = mirror_with(&server, 1_000, 1_000).await;
-
-        for _ in 0..2 {
-            assert!(matches!(
-                get(&mirror, DIFF).await,
-                Err(KnotProxyError::Upstream { .. }),
-            ));
+        for (endpoint, status) in [(TREE, 500), (DIFF, 500), (BLAME, 502)] {
+            Mock::given(path(format!("/xrpc/{endpoint}")))
+                .respond_with(ResponseTemplate::new(status))
+                .mount(&server)
+                .await;
         }
-        assert!(matches!(
-            get(&mirror, DIFF).await,
-            Err(KnotProxyError::CircuitOpen),
-        ));
-        assert_eq!(get(&mirror, TREE).await.unwrap().status(), 200);
+        for endpoint in [SLOW_TREE, SLOW_DIFF] {
+            Mock::given(path(format!("/xrpc/{endpoint}")))
+                .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_millis(400)))
+                .mount(&server)
+                .await;
+        }
+        let mirror = mirror_with(&server, 200, 200).await;
+
+        for endpoint in [TREE, DIFF, BLAME, SLOW_TREE, SLOW_DIFF] {
+            for _ in 0..10 {
+                let err = get(&mirror, endpoint)
+                    .await
+                    .expect_err("the mirror is down");
+                assert!(
+                    matches!(
+                        err,
+                        KnotProxyError::Upstream { .. } | KnotProxyError::Timeout(_),
+                    ),
+                    "{endpoint} was refused instead of tried: {err}",
+                );
+            }
+        }
     }
 
     #[tokio::test]
-    async fn a_gateway_timeout_on_a_cheap_read_still_counts_against_the_mirror() {
-        let server = MockServer::start().await;
-        Mock::given(path(format!("/xrpc/{TREE}")))
-            .respond_with(ResponseTemplate::new(504))
-            .mount(&server)
-            .await;
-        let mirror = mirror_with(&server, 1_000, 1_000).await;
+    async fn an_unreachable_mirror_is_dialed_on_every_call() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mirror = mirror_at(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        drop(listener);
 
-        for _ in 0..2 {
-            assert!(matches!(
-                get(&mirror, TREE).await,
-                Err(KnotProxyError::Upstream { .. }),
-            ));
+        for endpoint in [TREE, DIFF].into_iter().cycle().take(16) {
+            let err = get(&mirror, endpoint).await.expect_err("nothing listens");
+            assert!(
+                matches!(
+                    err,
+                    KnotProxyError::Connect(_) | KnotProxyError::Transport(_)
+                ),
+                "{endpoint} was refused instead of tried: {err}",
+            );
         }
-        assert!(matches!(
-            get(&mirror, TREE).await,
-            Err(KnotProxyError::CircuitOpen),
-        ));
     }
 
     #[tokio::test]

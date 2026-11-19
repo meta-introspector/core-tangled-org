@@ -72,8 +72,11 @@ async fn a_failing_mirror_is_logged_with_where_it_went_and_what_came_back() {
         "outcome=\"upstream\"",
         "status=503",
         "8f1a2b3c4d5e6f70-AMS",
-        "breaker opened",
     ] {
         assert!(logs.contains(expected), "{expected} missing from {logs}");
     }
+    assert!(
+        !logs.contains("breaker"),
+        "the mirror has no breaker: {logs}"
+    );
 }

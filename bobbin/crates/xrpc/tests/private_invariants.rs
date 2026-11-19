@@ -1,9 +1,8 @@
 use std::sync::Arc;
-use std::time::Duration;
 
 use axum::body::{Body, to_bytes};
 use bobbin_edge_index::{CoverageWatch, EdgeStore};
-use bobbin_knot_proxy::{FailureThreshold, MirrorProxy};
+use bobbin_knot_proxy::MirrorProxy;
 use bobbin_record_lru::{CacheCapacity, LruRecordStore};
 use bobbin_resolver::RepoIdResolver;
 use bobbin_runtime::{OsEntropy, RuntimeHasher, SystemClock};
@@ -88,12 +87,10 @@ async fn seeded_app() -> (AppState, MockServer) {
     let state = state
         .with_private(Arc::new(index))
         .with_mirror(Some(Arc::new(
-            MirrorProxy::with_breaker(
+            MirrorProxy::new(
                 &Url::parse(&server.uri()).unwrap(),
                 Arc::new(SystemClock::new()),
                 RuntimeHasher::default(),
-                FailureThreshold::new(5).unwrap(),
-                Duration::from_secs(30),
             )
             .unwrap(),
         )));
