@@ -16,6 +16,7 @@
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { cobRefOf } from "#lib/api/cob.ts";
 	import { cobTarget } from "#lib/api/repo.ts";
+	import { createArtifactDownload } from "#lib/components/repo/artifactDownload.svelte.ts";
 	import type { RepoInfo } from "#lib/components/repo/types.ts";
 	import { didOf } from "#lib/api/syntax.ts";
 	import { rkeyFromUri } from "#lib/api/uri.ts";
@@ -40,6 +41,7 @@
 	let { artifacts, oid, base, repoDid, repo, canPush = false }: Props = $props();
 
 	const auth = getAuth();
+	const download = createArtifactDownload(auth, () => repo && { ...repo, repoDid });
 
 	let added = $state<ArtifactSummary[]>([]);
 	let removed = $state<string[]>([]);
@@ -150,6 +152,7 @@
 
 		<ErrorAlert label={upload.error} />
 		<ErrorAlert label={remove.error} />
+		<ErrorAlert label={download.error} />
 
 		{#if items.length > 0}
 			<SettingsList padding="small">
@@ -159,6 +162,7 @@
 							<a
 								data-testid="artifactDownload"
 								href={downloadHref(artifact)}
+								onclick={(event) => download.click(event, artifact)}
 								download={artifact.name}
 								title={artifact.name}
 								class="group flex min-w-0 flex-1 items-center gap-xs self-stretch text-foreground-default no-underline hover:no-underline"

@@ -11,6 +11,7 @@ import {
 import { jsonGet } from "#lib/api/_request.ts";
 import * as RepoArtifact from "#lib/api/lexicons/types/org/tangled/repo/artifact.ts";
 import type * as ListArtifacts from "#lib/api/lexicons/types/org/tangled/repo/listArtifacts.ts";
+import { mintLink } from "#lib/api/knotLink.ts";
 import { datetimeOf, nsidOf, type Did, type KnotOrigin } from "#lib/api/syntax.ts";
 
 export const ARTIFACT_COLLECTION = nsidOf("org.tangled.repo.artifact");
@@ -80,6 +81,33 @@ export const artifactBlobUrl = (knot: KnotOrigin, repoDid: Did, blobCid: string)
 	url.searchParams.set("did", repoDid);
 	url.searchParams.set("cid", blobCid);
 	return url;
+};
+
+const GET_BLOB_NSID = nsidOf("com.atproto.sync.getBlob");
+
+const MAX_LINK_NAME_BYTES = 255;
+
+// mintLink returns 400 if download isn't 1 to 255 bytes, and getBlob opens inline without one
+const savedName = ({ name, blobCid }: Pick<ArtifactSummary, "blobCid" | "name">): string => {
+	const bytes = new TextEncoder().encode(name).length;
+	return bytes > 0 && bytes <= MAX_LINK_NAME_BYTES ? name : blobCid;
+};
+
+export const openPrivateArtifact = async (
+	agent: OAuthUserAgent,
+	target: { knot: KnotOrigin; repoDid: Did },
+	artifact: Pick<ArtifactSummary, "blobCid" | "name">,
+	navigate: (url: string) => void = (url) => location.assign(url)
+): Promise<void> => {
+	const { url } = await mintLink(
+		agent,
+		target.knot,
+		target.repoDid,
+		GET_BLOB_NSID,
+		{ did: target.repoDid, cid: artifact.blobCid },
+		savedName(artifact)
+	);
+	navigate(url);
 };
 
 export const uploadArtifact = async (

@@ -184,6 +184,7 @@
 								ownerHandle={repo.ownerHandle}
 								repoName={repo.name}
 								tags={content.tags}
+								{repo}
 							/>
 						</RepoSection>
 					{/if}
