@@ -25,11 +25,15 @@ func ListMembers(e Execer, repoDid string) ([]string, error) {
 	)
 }
 
+// "0" sorts right after "/", so a key between these is a record of the repo
+func recordRange(repoDid string) (from, to string) {
+	return "at://" + repoDid + "/", "at://" + repoDid + "0"
+}
+
 // forgets what was synced from a private repo, but keeps who was told what:
 // the members still see their notifications when the mirror holds the repo again
 func LapsePrivateRepo(e Execer, repoDid string) error {
-	// "0" sorts right after "/", so this range on the key is exactly the repo's records
-	from, to := "at://"+repoDid+"/", "at://"+repoDid+"0"
+	from, to := recordRange(repoDid)
 	for _, key := range [][2]string{
 		{"entity_titles", "at_uri"},
 		{"comments", "uri"},
@@ -46,6 +50,24 @@ func LapsePrivateRepo(e Execer, repoDid string) error {
 		}
 	}
 	return nil
+}
+
+// a deleted repo is gone, notifications and subscriptions to it included
+func WipePrivateRepo(e Execer, repoDid string) error {
+	if err := LapsePrivateRepo(e, repoDid); err != nil {
+		return err
+	}
+	for _, query := range []string{
+		`delete from notifications where repo_did = ?`,
+		`delete from private_spaces where repo_did = ?`,
+	} {
+		if _, err := e.Exec(query, repoDid); err != nil {
+			return err
+		}
+	}
+	from, to := recordRange(repoDid)
+	_, err := e.Exec(`delete from subscriptions where subject = ? or (subject >= ? and subject < ?)`, repoDid, from, to)
+	return err
 }
 
 // a public repo keeps notices for people who stopped being its collaborators,

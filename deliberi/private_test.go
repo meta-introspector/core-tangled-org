@@ -2,6 +2,8 @@ package deliberi
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -235,23 +237,31 @@ func tablesNaming(t *testing.T, i *Ingester, did string) []string {
 	return naming
 }
 
-func TestLapsedPrivateRepoKeepsItsNoticesAndForgetsItsRecords(t *testing.T) {
+// a private repo with a ticket, a comment and a patch, some notices and two subscriptions to it
+func busyPrivateRepo(t *testing.T) *Ingester {
+	t.Helper()
 	i := newTestIngester(t, fakeBobbin{})
 	markPrivate(t, i)
 	mustProcess(t, i,
 		collaboratorFrame(jetstream.CommitOperationCreate, "r1", collabDid),
 		subscribe("did:plc:sub", "s1", repoSubject(repoDid), false),
+		subscribe("did:plc:sub", "s2", recordSubject(ticketUri), false),
 		ticketFrame(jetstream.CommitOperationCreate, "r2", "open", editorDid, ""),
 		commentFrame("c1", "r3", ticketUri, "", otherDid),
 		frame(repoDid, jetstream.CommitOperationCreate, patchNSID, "p1", "r4", `{"ticket":"1"}`),
 	)
-	owners, collabs := notifsFor(t, i, ownerDid), notifsFor(t, i, collabDid)
-	if len(owners) == 0 || len(collabs) == 0 {
-		t.Fatalf("setup: owner has %d notifications, collaborator %d", len(owners), len(collabs))
-	}
 	want := []string{"comments", "entity_titles", "notifications", "patches", "private_spaces", "record_revs", "repo_collaborators", "repo_names", "subscriptions"}
 	if got := tablesNaming(t, i, repoDid); !slices.Equal(got, want) {
 		t.Fatalf("setup: tables naming the repo = %v, want %v", got, want)
+	}
+	return i
+}
+
+func TestLapsedPrivateRepoKeepsItsNoticesAndForgetsItsRecords(t *testing.T) {
+	i := busyPrivateRepo(t)
+	owners, collabs := notifsFor(t, i, ownerDid), notifsFor(t, i, collabDid)
+	if len(owners) == 0 || len(collabs) == 0 {
+		t.Fatalf("setup: owner has %d notifications, collaborator %d", len(owners), len(collabs))
 	}
 
 	if err := deldb.LapsePrivateRepo(i.db, repoDid); err != nil {
@@ -266,7 +276,7 @@ func TestLapsedPrivateRepoKeepsItsNoticesAndForgetsItsRecords(t *testing.T) {
 	}
 	// a subscription is the subscriber's own public record, and the repo is still marked
 	// private so that events for it keep going through the gate
-	want = []string{"notifications", "private_spaces", "subscriptions"}
+	want := []string{"notifications", "private_spaces", "subscriptions"}
 	if got := tablesNaming(t, i, repoDid); !slices.Equal(got, want) {
 		t.Errorf("tables naming the lapsed repo = %v, want %v", got, want)
 	}
@@ -276,6 +286,26 @@ func TestLapsedPrivateRepoKeepsItsNoticesAndForgetsItsRecords(t *testing.T) {
 		t.Errorf("a lapsed repo's event reached the owner")
 	}
 	wantRecipients(t, i, ownerDid, collabDid)
+}
+
+func TestDeletedPrivateRepoLeavesNothingBehind(t *testing.T) {
+	i := busyPrivateRepo(t)
+	// a lapse is no delete, and a wipe must work on a repo already lapsed
+	if err := deldb.LapsePrivateRepo(i.db, repoDid); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := deldb.WipePrivateRepo(i.db, repoDid); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := tablesNaming(t, i, repoDid); len(got) != 0 {
+		t.Errorf("tables naming the deleted repo = %v", got)
+	}
+	if _, _, err := deldb.GetIngested(i.db, ticketUri); !errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("ingested ticket = %v, want sql.ErrNoRows", err)
+	}
+	wantRecipients(t, i)
 }
 
 func TestLapseLeavesTheRecordsOfADidThatStartsTheSameAlone(t *testing.T) {
