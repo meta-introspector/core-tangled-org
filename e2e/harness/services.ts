@@ -546,6 +546,13 @@ export type Toggles = Record<string, boolean>;
 export const notificationsOf = (who: Account): Promise<Toggles> =>
 	deliberiGet(who, "org.tangled.temp.notification.getPreferences");
 
+export const noticeBookOf = async (who: Account) => ({
+	list: await deliberiGet(who, "org.tangled.temp.notification.listNotifications", {
+		limit: "100"
+	}),
+	unread: await deliberiGet(who, "org.tangled.temp.notification.getUnreadCount")
+});
+
 export interface Notice {
 	uri: string;
 	type: string;
@@ -578,6 +585,27 @@ export const noticesMadeFrom = async (uri: string, people: Account[]) =>
 		)
 	).flat();
 
+const ingestedAnswer = async (uri: string) => {
+	const answer = await get(
+		`${config.deliberiUrl}/xrpc/_ingested?${new URLSearchParams({ uri })}`
+	);
+	// unseen uris return json 404 while a missing route returns plain text
+	if (answer.status === 404 && typeof answer.body === "string")
+		throw new Error(
+			`deliberi has no /xrpc/_ingested route, run it with DELIBERI_DEV=true, nothing else can say it processed ${uri}`
+		);
+	return answer;
+};
+
+export const deliberiHolds = (uri: string, holding: boolean) =>
+	until(`deliberi should ${holding ? "hold" : "have dropped"} ${uri}`, 60_000, async () => {
+		const { status, body } = await ingestedAnswer(uri);
+		return [
+			(status === 200) === holding,
+			`/_ingested answered ${status} ${JSON.stringify(body)}`
+		];
+	});
+
 // deliberi saves the rev with its notices, so once _ingested shows the rev the notices are written
 const ingested = async (written: Written) => {
 	// an edit keeps the uri, so only a rev at least as new as the write proves it landed
@@ -587,14 +615,7 @@ const ingested = async (written: Written) => {
 		`deliberi should have ingested ${written.uri} at ${written.cid}`,
 		20_000,
 		async () => {
-			const { status, body } = await get(
-				`${config.deliberiUrl}/xrpc/_ingested?${new URLSearchParams({ uri: written.uri })}`
-			);
-			// a json 404 is just unseen, a plain text 404 means the route is missing
-			if (status === 404 && typeof body === "string")
-				throw new Error(
-					`deliberi has no /xrpc/_ingested route, run it with DELIBERI_DEV=true, nothing else can say it processed ${written.uri}`
-				);
+			const { status, body } = await ingestedAnswer(written.uri);
 			// only tickets carry a cid, so a missing one doesn't count against it
 			const has =
 				status === 200 &&

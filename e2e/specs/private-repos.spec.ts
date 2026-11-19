@@ -1,7 +1,7 @@
 import type { Did } from "@atcute/lexicons/syntax";
 import { expect, test, type Response } from "@playwright/test";
 
-import { collaborators, knotReadAs, repos } from "../harness/api";
+import { collaborators, indexers, knotReadAs, pdsCall, repos, tickets } from "../harness/api";
 import { config, seeded, type Account } from "../harness/config";
 import {
 	bobbin,
@@ -17,8 +17,10 @@ import {
 	page,
 	pds,
 	pullId,
+	record,
 	rkeyOf,
 	target,
+	type Slot,
 	testid,
 	text,
 	through,
@@ -37,7 +39,15 @@ import {
 	ownsPrivateRepo,
 	spindleReadTokens
 } from "../harness/private";
-import { privateKnotsOf, spindle } from "../harness/services";
+import {
+	aboutOf,
+	deliberiHolds,
+	noticeBookOf,
+	noticesOf,
+	privateKnotsOf,
+	spindle,
+	type Notice
+} from "../harness/services";
 import {
 	addsCollaborator,
 	answerWith,
@@ -781,3 +791,238 @@ flow("a private repo made while pocket is down is rolled back off the knot")
 	.at(page.newRepo)
 	.step("the knot no longer has the repo", knotAnswersMissing)
 	.sendsNothingNaming(pds, (ctx) => ctx.repo.did);
+
+const theOwner = (ctx: Ctx) => recall(ctx, "owner");
+const theStranger = (ctx: Ctx) => recall(ctx, "fan");
+
+const aClaimedRepoWithBob = (flow: Flow) =>
+	flow
+		.actor("bob")
+		.step("remember bob", remember("bob"))
+		.actor("owner")
+		.step("remember the owner", remember("owner"))
+		.member()
+		.open(page.profile)
+		.step(
+			"the owner has a private repo with a file, a tag and an issue",
+			ownsPrivateRepo({ files: { "secret.txt": contents }, tag, issue: issueTitle })
+		)
+		.use(addsCollaborator("bob"))
+		.step("bobbin shows bob the repo", bobbinLetsIn(bob, true));
+
+const bobsIssue = record("org.tangled.track.ticket");
+const ownersIssue = record("org.tangled.track.ticket");
+const laterIssue = record("org.tangled.track.ticket");
+
+const opens =
+	(slot: Slot, by: (ctx: Ctx) => Account, title: string, naming?: (ctx: Ctx) => Account) =>
+	async (ctx: Ctx) => {
+		const body = naming && {
+			body: {
+				$type: "org.tangled.markup.markdown" as const,
+				text: `over to you @${naming(ctx).handle}`
+			}
+		};
+		ctx.set(slot, await tickets.open(by(ctx), ctx.repo.did, title, body));
+	};
+
+const holds =
+	(slot: Slot, holding = true) =>
+	async (ctx: Ctx) =>
+		deliberiHolds(ctx.get(slot).uri, holding);
+
+const aboutTicket = (uri: string) => (notice: Notice) =>
+	notice.uri === uri || aboutOf(notice) === uri;
+
+const toldOf = (who: (ctx: Ctx) => Account, slot: Slot, type: string) => async (ctx: Ctx) => {
+	const uri = ctx.get(slot).uri;
+	await until(
+		`deliberi should tell ${who(ctx).name} of a ${type} on ${uri}`,
+		30_000,
+		async () => {
+			const found = (await noticesOf(who(ctx))).filter(aboutTicket(uri));
+			return [
+				found.some((notice) => notice.type === type),
+				`it lists ${JSON.stringify(found.map((notice) => notice.type))}`
+			];
+		}
+	);
+};
+
+const noticesAbout = async (ctx: Ctx, who: Account) =>
+	(await noticesOf(who)).filter((notice) => notice.repoDid === ctx.repo.did);
+
+const noticeIsAbout = (who: (ctx: Ctx) => Account) => async (ctx: Ctx) => {
+	expect(await noticesAbout(ctx, who(ctx)), `${who(ctx).name}'s notifications`).not.toEqual([]);
+};
+
+const books = new WeakMap<Ctx, Record<string, Awaited<ReturnType<typeof noticeBookOf>>>>();
+
+const notesBook = (label: string, who: (ctx: Ctx) => Account) => async (ctx: Ctx) => {
+	books.set(ctx, { ...books.get(ctx), [label]: await noticeBookOf(who(ctx)) });
+};
+
+const bookStays = (label: string, who: (ctx: Ctx) => Account) => async (ctx: Ctx) => {
+	const kept = books.get(ctx)?.[label];
+	if (!kept) throw new Error(`nobody noted ${label}'s notifications`);
+	expect(await noticeBookOf(who(ctx)), `${who(ctx).name}'s notifications`).toEqual(kept);
+};
+
+flow("deliberi tells a private repo's members about it and nobody else")
+	.step("leave room for four readers", async () => {
+		test.setTimeout(test.info().timeout + 90_000);
+	})
+	.actor("fan")
+	.step("remember the stranger", remember("fan"))
+	.use(aClaimedRepoWithBob)
+	.step("the stranger subscribes to the repo's did on their own pds", async (ctx) => {
+		const stranger = theStranger(ctx);
+		const made = await pdsCall(stranger, "com.atproto.repo.createRecord", {
+			collection: "org.tangled.feed.subscription",
+			record: {
+				$type: "org.tangled.feed.subscription",
+				subject: { $type: "org.tangled.feed.subscription#repo", did: ctx.repo.did },
+				createdAt: new Date().toISOString()
+			}
+		});
+		await deliberiHolds(made.uri, true);
+	})
+	.step("note the stranger's notifications", notesBook("fan", theStranger))
+	.step(
+		"bob opens an issue that mentions the stranger",
+		opens(bobsIssue, bob, "an issue the stranger is named in", theStranger)
+	)
+	.step("deliberi has the issue", holds(bobsIssue))
+	.step("deliberi told the owner", toldOf(theOwner, bobsIssue, "issue_created"))
+	.step("the stranger's notifications are what they were", bookStays("fan", theStranger));
+
+flow("deliberi tells nobody about a private repo that no declaration claims")
+	.actor("bob")
+	.step("remember bob", remember("bob"))
+	.actor("owner")
+	.step("remember the owner", remember("owner"))
+	.member()
+	.open(page.profile)
+	.step(
+		"the owner makes a private repo on the knot and never declares it in pocket",
+		ownsPrivateRepo({
+			files: { "secret.txt": contents },
+			tag,
+			issue: issueTitle,
+			unclaimed: true
+		})
+	)
+	.step("the owner makes bob a collaborator through the knot", async (ctx) => {
+		await collaborators.add(ctx.actor, ctx.repo.did, bob(ctx));
+	})
+	.step("bob opens an issue", opens(bobsIssue, bob, "an issue in a repo nobody claimed"))
+	.step("deliberi has the issue", holds(bobsIssue))
+	.step("neither the owner nor bob has a notification about the repo", async (ctx) => {
+		expect(await noticesAbout(ctx, theOwner(ctx))).toEqual([]);
+		expect(await noticesAbout(ctx, bob(ctx))).toEqual([]);
+	});
+
+const mirrorBlocked = (blocked: string[]) => async (ctx: Ctx) => {
+	await indexers.block(ctx.actor, ctx.repo.did, blocked);
+};
+
+const lapses = (flow: Flow) =>
+	flow
+		.step("the owner blocks the mirror on the repo", mirrorBlocked([config.mirrorDid]))
+		.step("bobbin hides the repo from the owner", bobbinLetsIn(theOwner, false));
+
+const comesBack = (flow: Flow) =>
+	flow
+		.step("the owner unblocks the mirror", mirrorBlocked([]))
+		.step("the owner renews the lease", async (ctx) => {
+			await indexers.refreshLease(ctx.actor, ctx.repo.did);
+		})
+		.step("bobbin shows the owner the repo again", bobbinLetsIn(theOwner, true));
+
+flow("deliberi keeps a private repo's notifications through a lapse and syncs it again")
+	.step("leave room for a lapse", async () => {
+		test.setTimeout(test.info().timeout + 90_000);
+	})
+	.use(aClaimedRepoWithBob)
+	.step("bob opens an issue", opens(bobsIssue, bob, "an issue from before the lapse"))
+	.step("deliberi has the issue", holds(bobsIssue))
+	.step("deliberi told the owner", toldOf(theOwner, bobsIssue, "issue_created"))
+	.step("note the owner's notifications", notesBook("owner", theOwner))
+	.use(lapses)
+	.step("deliberi drops its copy of the repo", holds(bobsIssue, false))
+	.step("the owner's notifications are what they were", bookStays("owner", theOwner))
+	.use(comesBack)
+	.step("deliberi syncs the repo again", holds(bobsIssue))
+	.step("the owner's notifications are what they were", bookStays("owner", theOwner))
+	.step("bob opens another issue", opens(laterIssue, bob, "an issue from after the lapse"))
+	.step("deliberi has the issue", holds(laterIssue))
+	.step("deliberi told the owner", toldOf(theOwner, laterIssue, "issue_created"))
+	.step("the owner has one notification for each issue and no more", async (ctx) => {
+		const found = (await noticesAbout(ctx, theOwner(ctx))).map((notice) => notice.uri).sort();
+		expect(found).toEqual([ctx.get(bobsIssue).uri, ctx.get(laterIssue).uri].sort());
+	});
+
+flow("deliberi drops a collaborator's notifications when they were removed during a lapse")
+	.step("leave room for a lapse", async () => {
+		test.setTimeout(test.info().timeout + 90_000);
+	})
+	.use(aClaimedRepoWithBob)
+	.step("bob opens an issue", opens(bobsIssue, bob, "an issue from bob"))
+	.step("deliberi has the issue", holds(bobsIssue))
+	.step(
+		"the owner opens an issue that mentions bob",
+		opens(ownersIssue, theOwner, "an issue that names bob", bob)
+	)
+	.step("deliberi has the issue", holds(ownersIssue))
+	.step("deliberi told bob he was mentioned", toldOf(bob, ownersIssue, "user_mentioned"))
+	.step("the notice is filed under the repo", noticeIsAbout(bob))
+	.step("deliberi told the owner", toldOf(theOwner, bobsIssue, "issue_created"))
+	.step("note the owner's notifications", notesBook("owner", theOwner))
+	.use(lapses)
+	.step("deliberi drops its copy of the repo", holds(ownersIssue, false))
+	.step("the owner removes bob through the knot", async (ctx) => {
+		await collaborators.remove(ctx.actor, ctx.repo.did, bob(ctx));
+	})
+	.use(comesBack)
+	.step("deliberi syncs the repo again", holds(ownersIssue))
+	.step("bob has no notification about the repo any more", (ctx) =>
+		until("deliberi should have dropped bob's notifications", 30_000, async () => {
+			const left = await noticesAbout(ctx, bob(ctx));
+			return [left.length === 0, `it still lists ${JSON.stringify(left)}`];
+		})
+	)
+	.step("the owner's notifications are what they were", bookStays("owner", theOwner));
+
+flow("deliberi forgets a private repo that was deleted and every notification about it")
+	.step("leave room for four readers", async () => {
+		test.setTimeout(test.info().timeout + 60_000);
+	})
+	.use(aClaimedRepoWithBob)
+	.step("bob opens an issue", opens(bobsIssue, bob, "an issue from bob"))
+	.step("deliberi has the issue", holds(bobsIssue))
+	.step(
+		"the owner opens an issue that mentions bob",
+		opens(ownersIssue, theOwner, "an issue that names bob", bob)
+	)
+	.step("deliberi has the issue", holds(ownersIssue))
+	.step("deliberi told the owner", toldOf(theOwner, bobsIssue, "issue_created"))
+	.step("deliberi told bob he was mentioned", toldOf(bob, ownersIssue, "user_mentioned"))
+	.step("the notices are filed under the repo", async (ctx) => {
+		await noticeIsAbout(theOwner)(ctx);
+		await noticeIsAbout(bob)(ctx);
+	})
+	.open(page.settings)
+	.click(testid("setConfirmDelete"))
+	.fill(testid("confirmName"), (ctx) => ctx.repo.name)
+	.click(testid("destroy"))
+	.at(page.profile, 30_000)
+	.step("deliberi no longer holds the repo", holds(ownersIssue, false))
+	.step("nobody has a notification about the repo", (ctx) =>
+		until("deliberi should have dropped every notification", 30_000, async () => {
+			const left = [
+				...(await noticesAbout(ctx, theOwner(ctx))),
+				...(await noticesAbout(ctx, bob(ctx)))
+			];
+			return [left.length === 0, `it still lists ${JSON.stringify(left)}`];
+		})
+	);

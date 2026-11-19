@@ -365,6 +365,28 @@ export const repos = {
 
 const TICKET = "org.tangled.track.ticket";
 const COLLABORATOR = "org.tangled.graph.collaborator";
+const BLOCKS = "org.tangled.space.indexer.blocks";
+
+export const indexers = {
+	block: async (who: Account, repo: string, blocked: string[]) => {
+		const current = ok(
+			"knot getRecord",
+			await knotReadAs(who, repo, "com.atproto.repo.getRecord", {
+				repo,
+				collection: BLOCKS,
+				rkey: "self"
+			})
+		);
+		return knotCall(who, repo, "com.atproto.repo.putRecord", {
+			collection: BLOCKS,
+			rkey: "self",
+			swapRecord: current.cid,
+			record: { $type: BLOCKS, indexers: blocked }
+		});
+	},
+	refreshLease: (who: Account, repo: string) =>
+		knotCall(who, repo, "org.tangled.space.refreshLease", {})
+};
 
 export const collaborators = {
 	add: (who: Account, repo: string, subject: Account) =>
@@ -470,10 +492,15 @@ export const ticketRecord = (title: string, more: Partial<Ticket> = {}) =>
 	}) satisfies Ticket;
 
 export const tickets = {
-	open: async (who: Account, repo: string, title: string): Promise<Written> => {
+	open: async (
+		who: Account,
+		repo: string,
+		title: string,
+		more: Partial<Ticket> = {}
+	): Promise<Written> => {
 		const made = await knotCall(who, repo, "com.atproto.repo.createRecord", {
 			collection: TICKET,
-			record: ticketRecord(title)
+			record: ticketRecord(title, more)
 		});
 		return { uri: made.uri, cid: made.cid };
 	},

@@ -44,6 +44,7 @@ export const config = {
 		process.env.E2E_DELIBERI_URL ??
 		(process.env.E2E_BOBBIN_URL ?? host("bobbin")).replace("bobbin", "deliberi"),
 	knotDid: "did:web:knot2.tngl.boltless.dev",
+	mirrorDid: "did:web:mirror.tngl.boltless.dev",
 	spindleDid: "did:web:spindle.tngl.boltless.dev",
 	sitesDid: "did:web:sites.tngl.boltless.dev",
 	sitesDomain: process.env.E2E_SITES_DOMAIN ?? "sites.tngl.boltless.dev",
