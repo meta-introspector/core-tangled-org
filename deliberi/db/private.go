@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"tangled.org/core/sets"
 )
@@ -32,6 +33,43 @@ func SaveWatermark(e Execer, repoDid, rev string) error {
 		repoDid, rev,
 	)
 	return err
+}
+
+// a repo is claimed while its manifest still names the owner and slug whose declaration was found.
+// the slug is lowercased by sqlite too, which only knows ascii: any other name stays unclaimed
+func IsClaimed(e Execer, repoDid string) (bool, error) {
+	var claimed bool
+	err := e.QueryRow(
+		`select exists (
+			select 1 from private_spaces p join repo_names r on r.repo_did = p.repo_did
+			where p.repo_did = ? and r.owner_did != ''
+			  and p.claimed_owner = r.owner_did and p.claimed_slug = lower(r.name))`,
+		repoDid,
+	).Scan(&claimed)
+	return claimed, err
+}
+
+func SaveClaim(e Execer, repoDid, owner, slug string) error {
+	_, err := e.Exec(
+		`update private_spaces set claimed_owner = ?, claimed_slug = ?, claim_retry_at = 0 where repo_did = ?`,
+		owner, slug, repoDid,
+	)
+	return err
+}
+
+func DeferClaim(e Execer, repoDid string, until time.Time) error {
+	_, err := e.Exec(`update private_spaces set claim_retry_at = ? where repo_did = ?`, until.Unix(), repoDid)
+	return err
+}
+
+// held repos whose manifest names someone other than who was found to own them, and that are due a look
+func ListClaimsDue(e Execer, now time.Time) ([]string, error) {
+	return queryStrings(e,
+		`select p.repo_did from private_spaces p join repo_names r on r.repo_did = p.repo_did
+		 where p.watermark is not null and r.owner_did != '' and p.claim_retry_at <= ?
+		   and (p.claimed_owner != r.owner_did or p.claimed_slug != lower(r.name))`,
+		now.Unix(),
+	)
 }
 
 func IsPrivate(e Execer, repoDid string) (bool, error) {
@@ -74,7 +112,10 @@ func LapsePrivateRepo(e Execer, repoDid string) error {
 		}
 	}
 	// not held any more, so the next sync starts from a bootstrap
-	_, err := e.Exec(`update private_spaces set watermark = null where repo_did = ?`, repoDid)
+	_, err := e.Exec(
+		`update private_spaces set watermark = null, claimed_owner = '', claimed_slug = '', claim_retry_at = 0 where repo_did = ?`,
+		repoDid,
+	)
 	return err
 }
 
@@ -147,7 +188,7 @@ func PruneGone(e Execer, repoDid string, listed sets.Set[string]) error {
 	return nil
 }
 
-// only a private repo's members may hear of it
+// only a private repo's members may hear of it, and only once its owner has claimed it
 func MayNotify(e Execer, repoDid, did string) (bool, error) {
 	private, err := IsPrivate(e, repoDid)
 	if err != nil {
@@ -155,6 +196,10 @@ func MayNotify(e Execer, repoDid, did string) (bool, error) {
 	}
 	if !private {
 		return true, nil
+	}
+	claimed, err := IsClaimed(e, repoDid)
+	if err != nil || !claimed {
+		return false, err
 	}
 	members, err := ListMembers(e, repoDid)
 	return slices.Contains(members, did), err

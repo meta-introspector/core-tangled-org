@@ -335,6 +335,16 @@ func runMigrations(conn *sql.Conn, logger *slog.Logger) error {
 	}); err != nil {
 		return err
 	}
+	if err := orm.RunMigration(conn, logger, "private-space-claim", func(tx *sql.Tx) error {
+		for _, col := range []string{"claimed_owner text not null default ''", "claimed_slug text not null default ''", "claim_retry_at integer not null default 0"} {
+			if _, err := tx.Exec(`alter table private_spaces add column ` + col); err != nil && !isColumnExistsErr(err) {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
 	return orm.RunMigration(conn, logger, "ingest-bootstrap", func(tx *sql.Tx) error {
 		// existing db gets 0 so old history still notifies, a fresh one starts at now
 		_, err := tx.Exec(`

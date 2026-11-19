@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
+	"sync"
+	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
@@ -26,12 +29,34 @@ type spaceMirror interface {
 	PrivateRepos(ctx context.Context, cursor string) (*org_tangled.TempRepoListPrivateRepos_Output, error)
 }
 
+// where the owner's declaration of a repo lives
+type declarations interface {
+	Declaration(ctx context.Context, owner syntax.DID, slug string) (syntax.DID, error)
+}
+
 // keeps deliberi's copy of the private repos the mirror holds, and feeds their writes to the ingester
 type privateSync struct {
 	ing    *Ingester
 	mirror spaceMirror
+	pocket declarations
 	logger *slog.Logger
+	now    func() time.Time
+
+	mu sync.Mutex
+	// lookups of a declaration that wasn't there, to back off from it
+	missed map[syntax.DID]int
 }
+
+func newPrivateSync(ing *Ingester, mirror spaceMirror, pocket declarations) *privateSync {
+	return &privateSync{ing: ing, mirror: mirror, pocket: pocket, logger: ing.logger, now: time.Now, missed: map[syntax.DID]int{}}
+}
+
+const (
+	// a claim lookup is a read from pocket, so the lookups in flight are bounded
+	claimLookups     = 16
+	claimBackoffBase = time.Minute
+	claimBackoffMax  = time.Hour
+)
 
 // what a private repo's records are read from, membership first
 var spaceCollections = []string{repoManifestNSID, collaboratorNSID, ticketNSID, patchNSID, commentNSID}
@@ -96,7 +121,12 @@ func (s *privateSync) bootstrap(ctx context.Context, space syntax.DID) error {
 		}
 		return deldb.PruneGone(x, space.String(), listed)
 	}
-	return s.ing.commit(prune, func(x deldb.Execer) error { return deldb.SaveWatermark(x, space.String(), tip) })
+	err = s.ing.commit(prune, func(x deldb.Execer) error { return deldb.SaveWatermark(x, space.String(), tip) })
+	if err != nil {
+		return err
+	}
+	s.claim(ctx, space)
+	return nil
 }
 
 // brings the copy of a space up to date: the first time and after a gap the oplog can't cover it
@@ -173,7 +203,77 @@ func (s *privateSync) apply(ctx context.Context, knot, space syntax.DID, op *org
 	if err != nil {
 		return err
 	}
-	return s.ing.applyPrivate(ctx, e, position)
+	if err := s.ing.applyPrivate(ctx, e, position); err != nil {
+		return err
+	}
+	// a rename or a new owner needs a new declaration
+	if op.Collection == repoManifestNSID {
+		s.claim(ctx, space)
+	}
+	return nil
+}
+
+// a space only notifies while its owner's declaration in pocket names it
+// this is a read of the owner's own record, never made for a stranger's request
+func (s *privateSync) claim(ctx context.Context, space syntax.DID) {
+	claimed, err := deldb.IsClaimed(s.ing.db, space.String())
+	if err == nil && !claimed {
+		err = s.checkClaim(ctx, space)
+	}
+	if err != nil {
+		s.logger.Warn("checking the claim on a private repo", "err", err, "repoDid", space)
+	}
+}
+
+// pocket not having it is an answer: back off, and a failing pocket is asked again on the next tick
+func (s *privateSync) checkClaim(ctx context.Context, space syntax.DID) error {
+	owner, name := deldb.GetRepoOwner(s.ing.db, space.String()), deldb.GetRepoName(s.ing.db, space.String())
+	ownerDid, err := syntax.ParseDID(owner)
+	if err != nil {
+		return nil
+	}
+	slug := strings.ToLower(name)
+	declared, err := s.pocket.Declaration(ctx, ownerDid, slug)
+	if err != nil && !errors.Is(err, errRecordNotFound) {
+		return err
+	}
+	if err != nil || declared != space {
+		s.mu.Lock()
+		s.missed[space]++
+		wait := min(claimBackoffBase<<min(s.missed[space]-1, 6), claimBackoffMax)
+		s.mu.Unlock()
+		return deldb.DeferClaim(s.ing.db, space.String(), s.now().Add(wait))
+	}
+	s.mu.Lock()
+	delete(s.missed, space)
+	s.mu.Unlock()
+	return deldb.SaveClaim(s.ing.db, space.String(), owner, slug)
+}
+
+// the claims that are due: new, renamed, or not found the last time and past their backoff
+func (s *privateSync) checkClaims(ctx context.Context) {
+	due, err := deldb.ListClaimsDue(s.ing.db, s.now())
+	if err != nil {
+		s.logger.Warn("listing claims to check", "err", err)
+		return
+	}
+	var wg sync.WaitGroup
+	gate := make(chan struct{}, claimLookups)
+	for _, space := range due {
+		did, err := syntax.ParseDID(space)
+		if err != nil {
+			continue
+		}
+		gate <- struct{}{}
+		wg.Add(1)
+		go func() {
+			defer func() { <-gate; wg.Done() }()
+			if err := s.checkClaim(ctx, did); err != nil {
+				s.logger.Warn("checking the claim on a private repo", "err", err, "repoDid", did)
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 func (s *privateSync) list(ctx context.Context, knot, space syntax.DID, collection, tip string, listed sets.Set[string]) error {

@@ -24,6 +24,10 @@ func markPrivate(t *testing.T, i *Ingester) {
 	if err := deldb.MarkPrivate(i.db, repoDid); err != nil {
 		t.Fatalf("mark private: %v", err)
 	}
+	// the seeded manifest names ownerDid and my-repo
+	if err := deldb.SaveClaim(i.db, repoDid, ownerDid, "my-repo"); err != nil {
+		t.Fatalf("claim: %v", err)
+	}
 }
 
 func recipients(t *testing.T, i *Ingester) []string {

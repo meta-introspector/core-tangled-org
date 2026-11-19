@@ -137,9 +137,30 @@ func (m *fakeSpaceMirror) PrivateRepos(context.Context, string) (*org_tangled.Te
 	return &org_tangled.TempRepoListPrivateRepos_Output{Spaces: m.listed}, nil
 }
 
+// pocket, with the declarations people have made
+type fakeDeclarations struct {
+	declared map[string]syntax.DID
+	err      error
+	asked    int
+}
+
+func (p *fakeDeclarations) Declaration(_ context.Context, owner syntax.DID, slug string) (syntax.DID, error) {
+	p.asked++
+	if p.err != nil {
+		return "", p.err
+	}
+	repo, ok := p.declared[owner.String()+"/"+slug]
+	if !ok {
+		return "", errRecordNotFound
+	}
+	return repo, nil
+}
+
 type spaceWorld struct {
 	*privateSync
 	mirror *fakeSpaceMirror
+	pocket *fakeDeclarations
+	now    time.Time
 }
 
 func newSpaceWorld(t *testing.T) *spaceWorld {
@@ -150,7 +171,11 @@ func newSpaceWorld(t *testing.T) *spaceWorld {
 		t.Fatal(err)
 	}
 	m := &fakeSpaceMirror{tip: nextRev()}
-	return &spaceWorld{privateSync: &privateSync{ing: i, mirror: m, logger: i.logger}, mirror: m}
+	p := &fakeDeclarations{declared: map[string]syntax.DID{ownerDid + "/my-repo": repoDid}}
+	w := &spaceWorld{mirror: m, pocket: p, now: time.Now()}
+	w.privateSync = newPrivateSync(i, m, p)
+	w.privateSync.now = func() time.Time { return w.now }
+	return w
 }
 
 // a ticket, a comment on it, a patch, and a collaborator, in a repo of ownerDid
@@ -472,5 +497,108 @@ func TestSpaceNotFoundLapsesAndTheNextFillBootstrapsAgain(t *testing.T) {
 	}
 	if got, _ := deldb.GetWatermark(w.ing.db, repoDid); got != w.mirror.tip {
 		t.Errorf("watermark = %q after coming back, want the tip", got)
+	}
+}
+
+func TestAnUnclaimedRepoNotifiesNobodyUntilItIsClaimed(t *testing.T) {
+	w := newSpaceWorld(t)
+	delete(w.pocket.declared, ownerDid+"/my-repo")
+	w.synced(t)
+
+	w.mirror.write(jetstream.CommitOperationCreate, ticketNSID, "2", ticketJSON("open", editorDid, ""))
+	w.fillSpace(t)
+	wantRecipients(t, w.ing)
+
+	// the owner declares it, and the lookup comes round again
+	w.pocket.declared[ownerDid+"/my-repo"] = repoDid
+	w.now = w.now.Add(2 * time.Minute)
+	w.checkClaims(context.Background())
+	w.mirror.write(jetstream.CommitOperationCreate, ticketNSID, "3", ticketJSON("open", editorDid, ""))
+	w.fillSpace(t)
+
+	wantRecipients(t, w.ing, ownerDid, collabDid)
+}
+
+func manifestNamed(owner, name string) string {
+	return `{"$type":"org.tangled.repo.manifest","createdAt":"2026-01-01T00:00:00Z","declaration":{"owner":"` + owner + `","name":"` + name + `"}}`
+}
+
+func TestARenameIsClaimedAgainBeforeItNotifies(t *testing.T) {
+	w := newSpaceWorld(t)
+	w.synced(t)
+	w.mirror.write(jetstream.CommitOperationCreate, ticketNSID, "2", ticketJSON("open", editorDid, ""))
+	w.fillSpace(t)
+	wantRecipients(t, w.ing, ownerDid, collabDid)
+	asked := w.pocket.asked
+
+	// the new declaration is written before the old one goes, so it's there for the rename
+	w.pocket.declared[ownerDid+"/renamed"] = repoDid
+	w.mirror.write(jetstream.CommitOperationUpdate, repoManifestNSID, "self", manifestNamed(ownerDid, "Renamed"))
+	w.mirror.write(jetstream.CommitOperationCreate, ticketNSID, "3", ticketJSON("open", editorDid, ""))
+	w.fillSpace(t)
+
+	if w.pocket.asked != asked+1 {
+		t.Errorf("pocket was asked %d times for the rename, want 1", w.pocket.asked-asked)
+	}
+	if got := len(notifsFor(t, w.ing, collabDid)); got != 2 {
+		t.Errorf("carol has %d notices, want 2: the rename lost the claim", got)
+	}
+}
+
+func TestARenamePocketCannotConfirmBlocksNewNoticesButKeepsOldOnes(t *testing.T) {
+	w := newSpaceWorld(t)
+	w.synced(t)
+	w.mirror.write(jetstream.CommitOperationCreate, ticketNSID, "2", ticketJSON("open", editorDid, ""))
+	w.fillSpace(t)
+
+	w.mirror.write(jetstream.CommitOperationUpdate, repoManifestNSID, "self", manifestNamed(ownerDid, "other-name"))
+	w.mirror.write(jetstream.CommitOperationCreate, ticketNSID, "3", ticketJSON("open", editorDid, ""))
+	w.fillSpace(t)
+
+	if got := len(notifsFor(t, w.ing, ownerDid)); got != 1 {
+		t.Errorf("owner has %d notices, want only the one from before the rename", got)
+	}
+}
+
+func TestAClaimThatPocketAnswersWithAnErrorIsTriedAgainOnTheNextTick(t *testing.T) {
+	w := newSpaceWorld(t)
+	w.pocket.err = errors.New("pocket is down")
+	w.synced(t)
+	wantAsked := w.pocket.asked
+	if wantAsked == 0 {
+		t.Fatal("the bootstrap didn't look for a claim")
+	}
+
+	w.pocket.err = nil
+	w.checkClaims(context.Background())
+
+	if ok, _ := deldb.IsClaimed(w.ing.db, repoDid); !ok {
+		t.Error("the repo wasn't claimed on the tick after pocket recovered")
+	}
+}
+
+func TestAMissingDeclarationBacksOffFromOneMinuteToAnHour(t *testing.T) {
+	w := newSpaceWorld(t)
+	delete(w.pocket.declared, ownerDid+"/my-repo")
+	w.synced(t)
+	ctx := context.Background()
+
+	asked := w.pocket.asked
+	w.checkClaims(ctx)
+	if w.pocket.asked != asked {
+		t.Fatal("pocket was asked again at once")
+	}
+	for _, wait := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute, 32 * time.Minute, time.Hour, time.Hour} {
+		w.now = w.now.Add(wait - time.Second)
+		w.checkClaims(ctx)
+		if w.pocket.asked != asked {
+			t.Fatalf("pocket was asked %v after the last miss, before the backoff of %v", wait-time.Second, wait)
+		}
+		w.now = w.now.Add(time.Second)
+		w.checkClaims(ctx)
+		asked++
+		if w.pocket.asked != asked {
+			t.Fatalf("pocket wasn't asked after %v", wait)
+		}
 	}
 }
