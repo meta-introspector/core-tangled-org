@@ -1,0 +1,30 @@
+{
+  "lexicon": 1,
+  "id": "com.bad-example.pocket.putRecord",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "write or replace a record in the caller's pocket",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["collection", "rkey", "record"],
+          "properties": {
+            "collection": {
+              "type": "string",
+              "format": "nsid"
+            },
+            "rkey": {
+              "type": "string",
+              "format": "record-key"
+            },
+            "record": {
+              "type": "unknown"
+            }
+          }
+        }
+      }
+    }
+  }
+}

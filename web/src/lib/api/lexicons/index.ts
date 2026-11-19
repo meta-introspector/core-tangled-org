@@ -1,6 +1,9 @@
 export * as ComBadExamplePocketDefs from "./types/com/bad-example/pocket/defs.js";
+export * as ComBadExamplePocketDeleteRecord from "./types/com/bad-example/pocket/deleteRecord.js";
 export * as ComBadExamplePocketGetPreferences from "./types/com/bad-example/pocket/getPreferences.js";
+export * as ComBadExamplePocketGetRecord from "./types/com/bad-example/pocket/getRecord.js";
 export * as ComBadExamplePocketPutPreferences from "./types/com/bad-example/pocket/putPreferences.js";
+export * as ComBadExamplePocketPutRecord from "./types/com/bad-example/pocket/putRecord.js";
 export * as OrgTangledActorDefs from "./types/org/tangled/actor/defs.js";
 export * as OrgTangledActorGetProfile from "./types/org/tangled/actor/getProfile.js";
 export * as OrgTangledActorGetProfileActivity from "./types/org/tangled/actor/getProfileActivity.js";

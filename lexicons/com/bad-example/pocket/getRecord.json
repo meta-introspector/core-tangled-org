@@ -1,0 +1,50 @@
+{
+  "lexicon": 1,
+  "id": "com.bad-example.pocket.getRecord",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "read a record from the caller's pocket. a configured service can pass repo to read an allowed collection for another actor",
+      "parameters": {
+        "type": "params",
+        "required": ["collection", "rkey"],
+        "properties": {
+          "repo": {
+            "type": "string",
+            "format": "did",
+            "description": "actor to read from, defaults to the caller"
+          },
+          "collection": {
+            "type": "string",
+            "format": "nsid"
+          },
+          "rkey": {
+            "type": "string",
+            "format": "record-key"
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["value"],
+          "properties": {
+            "value": {
+              "type": "unknown"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "RecordNotFound"
+        },
+        {
+          "name": "Forbidden",
+          "description": "caller isn't configured to read this collection for repo"
+        }
+      ]
+    }
+  }
+}

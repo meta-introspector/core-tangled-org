@@ -20,6 +20,13 @@ type TempActorDefs_OnboardingPref struct {
 	StartedAt        string  `json:"startedAt" cborgen:"startedAt"`
 }
 
+// TempActorDefs_PrivateKnotsPref is a "privateKnotsPref" in the org.tangled.temp.actor.defs schema.
+//
+// Knot hosts where the account can access a private repo. Hosts only, never repo names.
+type TempActorDefs_PrivateKnotsPref struct {
+	Items []*TempActorDefs_SavedService `json:"items" cborgen:"items"`
+}
+
 // TempActorDefs_RecentIssue is a "recentIssue" in the org.tangled.temp.actor.defs schema.
 //
 // RECORDTYPE: TempActorDefs_RecentIssue

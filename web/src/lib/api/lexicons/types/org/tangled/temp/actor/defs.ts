@@ -9,6 +9,14 @@ const _onboardingPrefSchema = /*#__PURE__*/ v.object({
   nudgeDismissedAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
   startedAt: /*#__PURE__*/ v.datetimeString(),
 });
+const _privateKnotsPrefSchema = /*#__PURE__*/ v.object({
+  $type: /*#__PURE__*/ v.optional(
+    /*#__PURE__*/ v.literal("org.tangled.temp.actor.defs#privateKnotsPref"),
+  ),
+  get items() {
+    return /*#__PURE__*/ v.array(savedServiceSchema);
+  },
+});
 const _recentIssueSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
     /*#__PURE__*/ v.literal("org.tangled.temp.actor.defs#recentIssue"),
@@ -127,6 +135,7 @@ const _savedSpindlePrefSchema = /*#__PURE__*/ v.object({
 });
 
 type onboardingPref$schematype = typeof _onboardingPrefSchema;
+type privateKnotsPref$schematype = typeof _privateKnotsPrefSchema;
 type recentIssue$schematype = typeof _recentIssueSchema;
 type recentPull$schematype = typeof _recentPullSchema;
 type recentRepo$schematype = typeof _recentRepoSchema;
@@ -136,6 +145,7 @@ type savedService$schematype = typeof _savedServiceSchema;
 type savedSpindlePref$schematype = typeof _savedSpindlePrefSchema;
 
 export interface onboardingPrefSchema extends onboardingPref$schematype {}
+export interface privateKnotsPrefSchema extends privateKnotsPref$schematype {}
 export interface recentIssueSchema extends recentIssue$schematype {}
 export interface recentPullSchema extends recentPull$schematype {}
 export interface recentRepoSchema extends recentRepo$schematype {}
@@ -146,6 +156,8 @@ export interface savedSpindlePrefSchema extends savedSpindlePref$schematype {}
 
 export const onboardingPrefSchema =
   _onboardingPrefSchema as onboardingPrefSchema;
+export const privateKnotsPrefSchema =
+  _privateKnotsPrefSchema as privateKnotsPrefSchema;
 export const recentIssueSchema = _recentIssueSchema as recentIssueSchema;
 export const recentPullSchema = _recentPullSchema as recentPullSchema;
 export const recentRepoSchema = _recentRepoSchema as recentRepoSchema;
@@ -157,6 +169,9 @@ export const savedSpindlePrefSchema =
 
 export interface OnboardingPref extends v.InferInput<
   typeof onboardingPrefSchema
+> {}
+export interface PrivateKnotsPref extends v.InferInput<
+  typeof privateKnotsPrefSchema
 > {}
 export interface RecentIssue extends v.InferInput<typeof recentIssueSchema> {}
 export interface RecentPull extends v.InferInput<typeof recentPullSchema> {}
