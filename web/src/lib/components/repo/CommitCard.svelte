@@ -4,7 +4,9 @@
 	import CommitShaButton from "#lib/components/repo/CommitShaButton.svelte";
 	import CommitSubject from "#lib/components/repo/CommitSubject.svelte";
 	import { verifiedSignature } from "#lib/components/repo/commitSignature.ts";
-	import Tag from "#lib/components/ui/Tag.svelte";
+	import Tags from "$icon/tags";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Tooltip from "#lib/components/ui/Tooltip.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Separator from "#lib/components/ui/Separator.svelte";
@@ -71,19 +73,23 @@
 			<Separator variant="dot" />
 			<TimeAgo value={commit.when} />
 		{/if}
-		<Pending>
-			{@const names = (await tagsByCommit)[commit.hash] ?? []}
-			{#if names.length > 0}
-				<Separator variant="dot" />
-				{#each names as name (name)}
-					<Tag color="inset" class="typography-monospace-regular" truncate title={name}
-						>{name}</Tag
-					>
-				{/each}
-			{/if}
-		</Pending>
-		{#if pipelineStatuses?.[commit.hash]}
-			<span class="relative">
+		<span class="relative flex items-center gap-2xs">
+			<Pending>
+				{@const names = (await tagsByCommit)[commit.hash] ?? []}
+				{#if names.length > 0}
+					<Tooltip content={names.join(", ")}>
+						<Button
+							variant="ghost"
+							size="mini"
+							icon={Tags}
+							class="text-foreground-muted hover:text-foreground-default"
+							href={resolve(`${base}/tags/${encodeURIComponent(names[0])}` as "/")}
+							aria-label={`Tags: ${names.join(", ")}`}
+						/>
+					</Tooltip>
+				{/if}
+			</Pending>
+			{#if pipelineStatuses?.[commit.hash]}
 				<PipelineWorkflows
 					{ownerHandle}
 					{repoName}
@@ -91,8 +97,8 @@
 					pipeline={pipelineStatuses[commit.hash]}
 					variant="symbol"
 				/>
-			</span>
-		{/if}
+			{/if}
+		</span>
 		<div class="relative ml-auto flex items-center gap-xs">
 			<CommitShaButton
 				hash={commit.hash}
