@@ -44,7 +44,6 @@
 
 <FileCardHeader {open} collapsible={!empty && onToggle != null} spacer={empty} {onToggle}>
 	{#snippet title()}
-		<DiffStatPill stat={file.stat} size="small" class="shrink-0" />
 		<div class="flex min-w-0 items-center gap-xs">
 			{#if renamed}
 				{@render path(file.oldName ?? "")}
@@ -60,6 +59,7 @@
 				>{liveNote}</span
 			>
 		{/if}
+		<DiffStatPill stat={file.stat} size="small" class="shrink-0" />
 	{/snippet}
 
 	{#snippet actions()}
