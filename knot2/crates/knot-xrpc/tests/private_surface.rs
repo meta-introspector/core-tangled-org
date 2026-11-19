@@ -2592,3 +2592,109 @@ async fn a_link_opens_the_query_it_was_minted_for_in_any_spelling_and_nothing_el
         assert_ne!(answer.0, StatusCode::OK, "{junk}");
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_valid_link_saves_the_answer_under_its_name_and_nothing_else_does() {
+    let rig = rig(Mode::Full, Depth::Rich).await;
+    let hidden = &rig.hidden;
+    let target = Target::of(&hidden.did, hidden.name, "");
+    let tricky = "say \"hi\"/ café.png";
+    let names = [
+        (
+            "release notes.png",
+            "attachment; filename=\"release notes.png\"",
+        ),
+        (
+            tricky,
+            "attachment; filename=\"say -hi-- caf-.png\"; \
+             filename*=UTF-8''say%20-hi--%20caf%C3%A9.png",
+        ),
+    ];
+    let disposition = |answer: &Answer| {
+        answer
+            .1
+            .iter()
+            .find(|(name, _)| name == "content-disposition")
+            .map(|(_, value)| value.clone())
+    };
+    for nsid in [
+        "org.tangled.git.getBlob",
+        "org.tangled.git.getArchive",
+        "com.atproto.sync.getBlob",
+    ] {
+        let (route, probe) = linkable_probe(nsid, &hidden.facts);
+        let uri = probe.uri(&forms_of(route)[0], &target);
+        let by_header = get_uri(
+            &rig.router,
+            &uri,
+            Some(jwt(nsid, &owner(), &knot_audience(), LIVE)),
+            &target,
+        )
+        .await;
+        assert_eq!(by_header.0, StatusCode::OK, "{nsid}");
+        for (name, expected) in names {
+            let token = link_at(
+                &rig,
+                &helper(),
+                &hidden.did,
+                nsid,
+                &uri,
+                Some(name),
+                now(&rig),
+            );
+            let linked = get_uri(&rig.router, &format!("{uri}&token={token}"), None, &target).await;
+            assert_eq!(linked.0, StatusCode::OK, "{nsid} as {name:?}");
+            assert_eq!(
+                disposition(&linked).as_deref(),
+                Some(expected),
+                "{nsid} as {name:?}"
+            );
+            assert_ne!(
+                disposition(&by_header).as_deref(),
+                Some(expected),
+                "{nsid} by header"
+            );
+        }
+        let unnamed = minted(&rig, &helper(), &hidden.did, nsid, &uri);
+        let linked = get_uri(
+            &rig.router,
+            &format!("{uri}&token={unnamed}"),
+            None,
+            &target,
+        )
+        .await;
+        assert_eq!(
+            disposition(&linked),
+            disposition(&by_header),
+            "{nsid} without a name"
+        );
+    }
+
+    let nsid = "org.tangled.git.getBlob";
+    let (route, probe) = linkable_probe(nsid, &hidden.facts);
+    let missing = probe
+        .uri(&forms_of(route)[0], &target)
+        .replace("README.md", "nope.md");
+    let token = link_at(
+        &rig,
+        &helper(),
+        &hidden.did,
+        nsid,
+        &missing,
+        Some("gone.md"),
+        now(&rig),
+    );
+    let linked = get_uri(
+        &rig.router,
+        &format!("{missing}&token={token}"),
+        None,
+        &target,
+    )
+    .await;
+    assert!(!linked.0.is_success(), "{linked:?}");
+    assert_eq!(
+        disposition(&linked),
+        None,
+        "an answer that isn't a download has no name"
+    );
+}

@@ -10,6 +10,7 @@ use knot_types::Nsid;
 use service_jwt::link::{self, Opened, Pinned};
 
 use crate::XrpcState;
+use crate::reads::content_disposition;
 
 // only list routes that use `XrpcState::reader` and answer every member alike
 pub const LINKABLE: &[&str] = &[
@@ -51,11 +52,19 @@ pub async fn redeem<H: HttpTransport, C: Clock>(
     };
     *request.uri_mut() = uri;
     let route = request.extensions().get::<MatchedPath>();
-    if let Some(linked) = pinned.and_then(|pinned| linked_read(&state, route, &pinned)) {
+    let linked = pinned.and_then(|pinned| linked_read(&state, route, &pinned));
+    let download = linked.as_ref().and_then(|linked| linked.download.clone());
+    if let Some(linked) = linked {
         request.extensions_mut().insert(linked);
     }
     let mut response = next.run(request).await;
+    let saved_as = download
+        .filter(|_| response.status().is_success())
+        .and_then(|name| HeaderValue::from_str(&content_disposition(&name)).ok());
     let headers = response.headers_mut();
+    if let Some(disposition) = saved_as {
+        headers.insert(header::CONTENT_DISPOSITION, disposition);
+    }
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     headers.insert(
         header::REFERRER_POLICY,

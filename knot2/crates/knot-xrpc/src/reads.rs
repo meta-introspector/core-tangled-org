@@ -1514,7 +1514,7 @@ fn rfc5987_encode(name: &str) -> String {
         .collect()
 }
 
-fn content_disposition(filename: &str) -> String {
+pub(crate) fn content_disposition(filename: &str) -> String {
     let safe = sanitize_filename(filename);
     let ascii: String = safe
         .chars()
