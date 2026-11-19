@@ -9,6 +9,7 @@ license.workspace = true
 knot-types = { workspace = true }
 knot-runtime = { workspace = true }
 knot-cache = { workspace = true }
+service-jwt = { workspace = true }
 cid = { workspace = true }
 futures = { workspace = true }
 serde = { workspace = true }

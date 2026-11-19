@@ -1,13 +1,10 @@
-use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use knot_runtime::{Entropy, OsEntropy, SignatureScheme, Signer};
 use knot_types::crypto::{KeyCodec, PublicKey as CryptoKey};
 use knot_types::service_auth::{
-    JwtHeader, ParsedJwt, PublicKey as VerifyKey, ServiceAuthClaims, ServiceAuthError, parse_jwt,
+    ParsedJwt, PublicKey as VerifyKey, ServiceAuthClaims, ServiceAuthError, parse_jwt,
 };
 use knot_types::{
-    AccountDid, CowStr, Did, DidService, KnotId, Nsid, RepoDid, ServiceDid, UnixSeconds,
-    lowercase_hex,
+    AccountDid, Did, DidService, KnotId, Nsid, RepoDid, ServiceDid, UnixSeconds, lowercase_hex,
 };
 use serde::Serialize;
 
@@ -113,28 +110,23 @@ pub enum JwtError {
     },
 }
 
-fn alg_of(signer: &dyn Signer) -> CowStr<'static> {
-    CowStr::new_static(match signer.scheme() {
-        SignatureScheme::Secp256k1 => "ES256K",
-        SignatureScheme::P256 => "ES256",
-    })
+struct SignerKey<'a>(&'a dyn Signer);
+
+impl service_jwt::Sign for SignerKey<'_> {
+    fn alg(&self) -> &'static str {
+        match self.0.scheme() {
+            SignatureScheme::Secp256k1 => "ES256K",
+            SignatureScheme::P256 => "ES256",
+        }
+    }
+
+    fn sign(&self, input: &[u8]) -> Vec<u8> {
+        self.0.sign(input).as_bytes().to_vec()
+    }
 }
 
-fn sign_jwt<T: Serialize>(signer: &dyn Signer, claims: &T) -> ServiceJwt {
-    let header = JwtHeader {
-        alg: alg_of(signer),
-        typ: CowStr::new_static("JWT"),
-    };
-    let header_b64 =
-        URL_SAFE_NO_PAD.encode(serde_json::to_vec(&header).expect("jwt header serializes"));
-    let payload_b64 =
-        URL_SAFE_NO_PAD.encode(serde_json::to_vec(claims).expect("service-auth claims serialize"));
-    let signing_input = format!("{header_b64}.{payload_b64}");
-    let signature = signer.sign(signing_input.as_bytes());
-    ServiceJwt(format!(
-        "{signing_input}.{}",
-        URL_SAFE_NO_PAD.encode(signature.as_bytes())
-    ))
+pub fn sign_jwt<T: Serialize>(signer: &dyn Signer, claims: &T) -> ServiceJwt {
+    ServiceJwt(service_jwt::sign(&SignerKey(signer), "JWT", claims))
 }
 
 pub fn mint_knot_token(

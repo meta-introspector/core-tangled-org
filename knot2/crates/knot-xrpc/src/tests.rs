@@ -9,7 +9,6 @@ use axum::body::Bytes;
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
 use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use futures::StreamExt;
 use http::{HeaderMap, HeaderValue, StatusCode, header::AUTHORIZATION};
 use serde_json::json;
@@ -152,24 +151,18 @@ fn mint(actor: &Actor, nsid: &Nsid) -> String {
 
 fn mint_for(actor: &Actor, nsid: &Nsid, audience: &ServiceDid) -> String {
     let jti = JTI.fetch_add(1, Ordering::Relaxed);
-    let header = URL_SAFE_NO_PAD.encode(br#"{"alg":"ES256K","typ":"JWT"}"#);
-    let payload = URL_SAFE_NO_PAD.encode(
-        serde_json::to_vec(&json!({
+    knot_atproto::sign_jwt(
+        &actor.signer,
+        &json!({
             "iss": actor.did.as_str(),
             "aud": audience.as_str(),
             "exp": 1_100,
             "iat": 999,
             "jti": format!("nonce-{jti}"),
             "lxm": nsid.as_str(),
-        }))
-        .unwrap(),
-    );
-    let signing_input = format!("{header}.{payload}");
-    let signature = actor.signer.sign(signing_input.as_bytes());
-    format!(
-        "{signing_input}.{}",
-        URL_SAFE_NO_PAD.encode(signature.as_bytes())
+        }),
     )
+    .to_string()
 }
 
 fn bearer(token: &str) -> HeaderMap {

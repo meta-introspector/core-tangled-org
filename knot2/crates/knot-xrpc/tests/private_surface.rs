@@ -8,11 +8,8 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use axum::Router;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
-use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use http::{Request, StatusCode, header};
-use k256::ecdsa::signature::Signer;
-use k256::ecdsa::{Signature, SigningKey};
+use k256::ecdsa::SigningKey;
 use serde_json::json;
 use tower::ServiceExt;
 
@@ -161,7 +158,6 @@ fn router_for(world: &World) -> Router {
 
 fn jwt(lxm: &str, issuer: &AccountDid, audience: &str, expires: i64) -> String {
     static NONCE: AtomicU64 = AtomicU64::new(0);
-    let header = URL_SAFE_NO_PAD.encode(br#"{"alg":"ES256K","typ":"JWT"}"#);
     let claims = json!({
         "iss": issuer.as_str(),
         "aud": audience,
@@ -170,14 +166,8 @@ fn jwt(lxm: &str, issuer: &AccountDid, audience: &str, expires: i64) -> String {
         "jti": format!("surface-{}", NONCE.fetch_add(1, Ordering::SeqCst)),
         "lxm": lxm,
     });
-    let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).unwrap());
-    let signing_input = format!("{header}.{payload}");
     let key = SigningKey::from_bytes(&[9u8; 32].into()).unwrap();
-    let signature: Signature = key.sign(signing_input.as_bytes());
-    format!(
-        "Bearer {signing_input}.{}",
-        URL_SAFE_NO_PAD.encode(signature.to_bytes())
-    )
+    format!("Bearer {}", service_jwt::sign(&key, "JWT", &claims))
 }
 
 fn knot_audience() -> String {

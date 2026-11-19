@@ -191,10 +191,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use axum::Router;
 use axum::body::{Body, Bytes, to_bytes};
 use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use http::{HeaderMap, Request, StatusCode, header};
-use k256::ecdsa::signature::Signer;
-use k256::ecdsa::{Signature, SigningKey};
+use k256::ecdsa::SigningKey;
 use tower::ServiceExt;
 
 use knot_atproto::Atproto;
@@ -1375,7 +1373,6 @@ pub fn service_jwt_at(
     now: UnixSeconds,
 ) -> String {
     let nonce = JTI.fetch_add(1, Ordering::SeqCst);
-    let header = URL_SAFE_NO_PAD.encode(br#"{"alg":"ES256K","typ":"JWT"}"#);
     let claims = serde_json::json!({
         "iss": actor.as_str(),
         "aud": audience.as_str(),
@@ -1384,13 +1381,7 @@ pub fn service_jwt_at(
         "jti": format!("nonce-{nonce}"),
         "lxm": method.as_str(),
     });
-    let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).unwrap());
-    let signing_input = format!("{header}.{payload}");
-    let signature: Signature = actor_key().sign(signing_input.as_bytes());
-    format!(
-        "{signing_input}.{}",
-        URL_SAFE_NO_PAD.encode(signature.to_bytes())
-    )
+    service_jwt::sign(&actor_key(), "JWT", &claims)
 }
 
 async fn oneshot_json(world: &World, request: Request<Body>) -> (StatusCode, serde_json::Value) {

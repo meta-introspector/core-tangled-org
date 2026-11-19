@@ -151,7 +151,8 @@ pub(crate) fn status(status: StatusCode, body: Bytes) -> HttpResponse {
 }
 
 pub(crate) fn mint(signing: &SigningKey, claims: &Value) -> ServiceJwt {
-    mint_with_header(signing, br#"{"alg":"ES256K","typ":"JWT"}"#, claims)
+    ServiceJwt::new(service_jwt::sign(signing, "JWT", claims))
+        .expect("Minted token is structurally a JWT")
 }
 
 pub(crate) fn mint_with_header(signing: &SigningKey, header: &[u8], claims: &Value) -> ServiceJwt {

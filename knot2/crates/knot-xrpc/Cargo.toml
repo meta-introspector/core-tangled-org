@@ -66,6 +66,7 @@ tokio-tungstenite = "0.29"
 tokio = { workspace = true, features = ["process", "test-util"] }
 parking_lot = { workspace = true }
 proptest = { workspace = true }
+service-jwt = { workspace = true }
 
 [lints]
 workspace = true
