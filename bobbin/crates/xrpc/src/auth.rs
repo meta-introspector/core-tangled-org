@@ -99,6 +99,22 @@ impl Private {
             .resolve(repo, viewer.map(Verified::did), collection, rkey)
     }
 
+    pub(crate) fn owned_by(
+        &self,
+        viewer: Option<&Verified>,
+        owner: &Did<DefaultStr>,
+    ) -> Vec<Did<DefaultStr>> {
+        viewer.map_or_else(Vec::new, |viewer| self.0.owned_by(viewer.did(), owner))
+    }
+
+    pub(crate) fn shared_with(
+        &self,
+        viewer: Option<&Verified>,
+        subject: &Did<DefaultStr>,
+    ) -> Vec<Did<DefaultStr>> {
+        viewer.map_or_else(Vec::new, |viewer| self.0.shared_with(viewer.did(), subject))
+    }
+
     pub(crate) fn knot(&self, repo: &Did<DefaultStr>) -> Option<String> {
         let origin = self.0.origin(repo)?;
         let host = origin.host_str()?;

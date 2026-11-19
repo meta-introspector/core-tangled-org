@@ -43,6 +43,9 @@ const HIDDEN: &str = "did:plc:cellar";
 /// same byte length as `UNKNOWN` because `snapshot` compares content-length
 const UNDECLARED: &str = "did:plc:unseen";
 const HELPER: &str = "did:plc:helper";
+const PUBLIC_TOO: &str = "did:plc:driftwood";
+const LIST_REPOS: &str = "org.tangled.repo.listRepos";
+const LIST_COLLABORATORS_BY: &str = "org.tangled.repo.listCollaboratorsBy";
 const BRANCHES: &str = "org.tangled.temp.git.listBranches";
 const MERGE_BASE: &str = "org.tangled.temp.git.getMergeBase";
 const TAGS: &str = "org.tangled.temp.git.listTags";
@@ -189,9 +192,11 @@ impl Match for Missing {
 struct World {
     app: axum::Router,
     edges: Arc<EdgeStore>,
+    claims: Arc<ClaimIndex>,
     private: Arc<PrivateIndex>,
     km: MockServer,
     owner: ServiceSigner,
+    helper: ServiceSigner,
     stranger: ServiceSigner,
     _plc: MockServer,
     slingshot: MockServer,
@@ -199,7 +204,8 @@ struct World {
 
 async fn world() -> World {
     let (owner, stranger) = (signer(OWNER, 3, None), signer(STRANGER, 4, None));
-    let (plc, directory) = plc_directory(&[&owner, &stranger]).await;
+    let helper = signer(HELPER, 8, None);
+    let (plc, directory) = plc_directory(&[&owner, &stranger, &helper]).await;
     let edges = Arc::new(EdgeStore::new(RuntimeHasher::default()));
     seed_edge(&edges, "sh.tangled.repo.source", PRIVATE, "did:plc:forker");
     seed_edge(
@@ -265,13 +271,17 @@ async fn world() -> World {
         &Did::new_owned(HIDDEN).unwrap(),
         None,
     );
-    let state = state(&km, &slingshot, directory, edges.clone(), private.clone());
+    let claims = Arc::new(ClaimIndex::new());
+    let state = state(&km, &slingshot, directory, edges.clone(), private.clone())
+        .with_claims(claims.clone());
     World {
         app: router(state),
         edges,
+        claims,
         private,
         km,
         owner,
+        helper,
         stranger,
         _plc: plc,
         slingshot,
@@ -659,6 +669,221 @@ async fn the_owner_reads_their_private_repo_uncached() {
     }
 }
 
+fn listed_uris(body: &str) -> Vec<String> {
+    let body: Value = serde_json::from_str(body).unwrap();
+    let items = body["items"].as_array().unwrap();
+    items
+        .iter()
+        .map(|item| item["uri"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_private_repo_is_listed_to_every_member_who_could_see_it_anyway() {
+    let w = world().await;
+    let manifest = format!("at://{PRIVATE}/org.tangled.repo.manifest/self");
+    let collaborator = format!("at://{PRIVATE}/org.tangled.graph.collaborator/{HELPER}");
+    for viewer in [&w.owner, &w.helper] {
+        let repos = w
+            .get(LIST_REPOS, &format!("subject={OWNER}"), Some(viewer))
+            .await;
+        let (status, headers, body) = snapshot(repos, UNKNOWN).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(headers.contains(&("cache-control".into(), "no-store".into())));
+        assert_eq!(listed_uris(&body), [manifest.as_str()]);
+
+        let by = w
+            .get(
+                LIST_COLLABORATORS_BY,
+                &format!("subject={HELPER}"),
+                Some(viewer),
+            )
+            .await;
+        let (status, headers, body) = snapshot(by, UNKNOWN).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(headers.contains(&("cache-control".into(), "no-store".into())));
+        assert_eq!(listed_uris(&body), [collaborator.as_str()]);
+    }
+    let later = w
+        .get(
+            LIST_REPOS,
+            &format!("subject={OWNER}&offset=1"),
+            Some(&w.owner),
+        )
+        .await;
+    let (_, headers, body) = snapshot(later, UNKNOWN).await;
+    assert!(listed_uris(&body).is_empty());
+    assert!(!headers.iter().any(|(name, _)| name == "cache-control"));
+}
+
+#[tokio::test]
+async fn a_stranger_is_answered_as_if_the_subject_had_no_private_repos() {
+    let w = world().await;
+    // a stranger who can read some other private repo
+    let elsewhere = "did:plc:tidepool";
+    w.private.note_space(
+        Url::parse("https://knot.oyster.cafe").unwrap(),
+        &Did::new_owned(elsewhere).unwrap(),
+        None,
+    );
+    let manifest = json!({
+        "$type": "org.tangled.repo.manifest",
+        "declaration": { "owner": STRANGER, "name": "Tidepool" },
+        "createdAt": "2026-11-10T00:00:00Z",
+    });
+    put_private(
+        &w.private,
+        elsewhere,
+        "org.tangled.repo.manifest",
+        "self",
+        manifest,
+    );
+    w.private.claim(
+        &Did::new_owned(elsewhere).unwrap(),
+        Did::new_owned(STRANGER).unwrap(),
+        "tidepool".into(),
+    );
+
+    let asks = [
+        (LIST_REPOS, format!("subject={OWNER}")),
+        (LIST_COLLABORATORS_BY, format!("subject={HELPER}")),
+    ];
+    let mut answers = Vec::new();
+    for (route, query) in &asks {
+        for viewer in [None, Some(&w.stranger)] {
+            answers.push(snapshot(w.get(route, query, viewer).await, PRIVATE).await);
+        }
+    }
+    w.private.drop_space(&Did::new_owned(PRIVATE).unwrap());
+    for (route, query) in &asks {
+        answers.push(snapshot(w.get(route, query, None).await, PRIVATE).await);
+    }
+    for answer in &answers {
+        assert!(!answer.1.iter().any(|(name, _)| name == "cache-control"));
+        assert!(listed_uris(&answer.2).is_empty(), "{answer:?}");
+    }
+    let (with, without) = answers.split_at(4);
+    for (at, answer) in with.iter().enumerate() {
+        assert_eq!(answer, &without[at / 2], "{at}");
+    }
+}
+
+async fn publicly_kin(w: &World, repos: &[&str]) {
+    for (at, repo) in repos.iter().enumerate() {
+        let source = format!("at://{repo}/org.tangled.repo.manifest/self");
+        let slug = format!("kelp-forest-{at}");
+        let manifest = json!({
+            "$type": "org.tangled.repo.manifest",
+            "declaration": { "owner": OWNER, "name": slug },
+            "createdAt": "2026-11-10T00:00:00Z",
+        });
+        seed_edge(&w.edges, "org.tangled.repo.manifest", OWNER, repo);
+        public_record(&w.slingshot, &source, manifest).await;
+        common::claim_in(&w.claims, repo, OWNER, &slug);
+    }
+    let source = format!("at://{PUBLIC}/org.tangled.graph.collaborator/{HELPER}");
+    let collaborator = json!({
+        "$type": "org.tangled.graph.collaborator",
+        "createdAt": "2026-11-10T00:00:00Z",
+    });
+    public_edge(&w.edges, &w.slingshot, &source, collaborator).await;
+}
+
+#[tokio::test]
+async fn a_list_with_private_repos_merged_in_has_no_total() {
+    let w = world().await;
+    publicly_kin(&w, &[PUBLIC]).await;
+    let private = [
+        (
+            LIST_REPOS,
+            format!("subject={OWNER}"),
+            format!("at://{PRIVATE}/org.tangled.repo.manifest/self"),
+            format!("at://{PUBLIC}/org.tangled.repo.manifest/self"),
+        ),
+        (
+            LIST_COLLABORATORS_BY,
+            format!("subject={HELPER}"),
+            format!("at://{PRIVATE}/org.tangled.graph.collaborator/{HELPER}"),
+            format!("at://{PUBLIC}/org.tangled.graph.collaborator/{HELPER}"),
+        ),
+    ];
+    for (route, query, hidden, shown) in private {
+        let (_, _, body) = snapshot(w.get(route, &query, Some(&w.owner)).await, UNKNOWN).await;
+        assert_eq!(
+            listed_uris(&body),
+            [hidden.as_str(), shown.as_str()],
+            "{route}"
+        );
+        let body: Value = serde_json::from_str(&body).unwrap();
+        assert!(body.get("total").is_none(), "{route} {body}");
+
+        let anonymous = snapshot(w.get(route, &query, None).await, UNKNOWN).await;
+        let stranger = snapshot(w.get(route, &query, Some(&w.stranger)).await, UNKNOWN).await;
+        assert_eq!(anonymous, stranger, "{route}");
+        assert_eq!(listed_uris(&anonymous.2), [shown.as_str()], "{route}");
+        let body: Value = serde_json::from_str(&anonymous.2).unwrap();
+        assert_eq!(body["total"], 1, "{route}");
+    }
+}
+
+#[tokio::test]
+async fn the_private_repos_lead_the_first_page_and_later_pages_are_public() {
+    let w = world().await;
+    publicly_kin(&w, &[PUBLIC, PUBLIC_TOO]).await;
+    let first = w
+        .get(
+            LIST_REPOS,
+            &format!("subject={OWNER}&limit=1"),
+            Some(&w.owner),
+        )
+        .await;
+    let (_, headers, body) = snapshot(first, UNKNOWN).await;
+    assert!(headers.contains(&("cache-control".into(), "no-store".into())));
+    let listed = listed_uris(&body);
+    assert_eq!(listed.len(), 2, "{body}");
+    assert!(listed[0].starts_with(&format!("at://{PRIVATE}/")));
+    let cursor = serde_json::from_str::<Value>(&body).unwrap()["cursor"]
+        .as_str()
+        .expect("a second public repo is left")
+        .to_owned();
+
+    let query = format!("subject={OWNER}&limit=1&cursor={cursor}");
+    let second = w.get(LIST_REPOS, &query, Some(&w.owner)).await;
+    let (_, headers, body) = snapshot(second, UNKNOWN).await;
+    assert!(!headers.iter().any(|(name, _)| name == "cache-control"));
+    let rest = listed_uris(&body);
+    assert_eq!(rest.len(), 1, "{body}");
+    assert_ne!(rest[0], listed[1]);
+    assert!(
+        rest[0].starts_with("at://did:plc:kelp") || rest[0].starts_with("at://did:plc:driftwood")
+    );
+}
+
+#[tokio::test]
+async fn a_collaborator_who_is_removed_stops_seeing_the_repo_listed() {
+    let w = world().await;
+    let asks = [
+        (LIST_REPOS, format!("subject={OWNER}")),
+        (LIST_COLLABORATORS_BY, format!("subject={HELPER}")),
+    ];
+    for (route, query) in &asks {
+        let answer = w.get(route, query, Some(&w.helper)).await;
+        let (_, _, body) = snapshot(answer, UNKNOWN).await;
+        assert_eq!(listed_uris(&body).len(), 1, "{route}");
+    }
+    w.private.delete_record(
+        &Did::new_owned(PRIVATE).unwrap(),
+        &Nsid::new_owned("org.tangled.graph.collaborator").unwrap(),
+        &jacquard_common::types::recordkey::Rkey::new_owned(HELPER).unwrap(),
+    );
+    for (route, query) in &asks {
+        let answer = w.get(route, query, Some(&w.helper)).await;
+        let (_, headers, body) = snapshot(answer, UNKNOWN).await;
+        assert!(listed_uris(&body).is_empty(), "{route} {body}");
+        assert!(!headers.iter().any(|(name, _)| name == "cache-control"));
+    }
+}
+
 #[tokio::test]
 async fn a_repo_whose_owner_never_declared_it_reads_as_a_missing_one_even_to_them() {
     let w = world().await;
@@ -698,6 +923,20 @@ async fn a_repo_whose_owner_never_declared_it_reads_as_a_missing_one_even_to_the
         let undeclared = w.get(route, &query(UNDECLARED), Some(&w.owner)).await;
         let undeclared = snapshot(undeclared, UNDECLARED).await;
         assert_eq!(undeclared, unknown, "{route}");
+    }
+    let manifest = format!("at://{PRIVATE}/org.tangled.repo.manifest/self");
+    let collaborator = format!("at://{PRIVATE}/org.tangled.graph.collaborator/{HELPER}");
+    for (route, query, listed) in [
+        (LIST_REPOS, format!("subject={OWNER}"), manifest),
+        (
+            LIST_COLLABORATORS_BY,
+            format!("subject={HELPER}"),
+            collaborator,
+        ),
+    ] {
+        let answer = w.get(route, &query, Some(&w.owner)).await;
+        let (_, _, body) = snapshot(answer, UNKNOWN).await;
+        assert_eq!(listed_uris(&body), [listed], "{route}");
     }
 }
 

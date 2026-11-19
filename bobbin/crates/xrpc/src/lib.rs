@@ -1161,6 +1161,10 @@ impl<F> TypedListQuery<F> {
     fn dir(&self) -> SortDir {
         self.order.into()
     }
+
+    fn first_page(&self) -> bool {
+        self.cursor.is_none() && self.offset.is_none_or(|offset| offset == PageOffset::ZERO)
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -2803,10 +2807,34 @@ async fn count_collaborators(
 }
 
 async fn list_repos(
-    State(state): State<AppState>,
+    Seen(state): Seen,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
 ) -> Result<Response, XrpcError> {
-    list_records::<ManifestRecord, Manifest<DefaultStr>, _>(&state, q).await
+    let (mut page, nsid) = record_edge_page::<ManifestRecord, NoFilter>(&state, &q)?;
+    let owner = parse_subject(&q.subject, ManifestRecord::SHAPE)?;
+    if q.first_page()
+        && let Some(owner) = owner.as_did()
+    {
+        let repos = state.private.owned_by(state.edges.viewer().as_ref(), owner);
+        ahead_of_public(&mut page, repos.iter().map(view::manifest_uri));
+    }
+    record_list_response::<Manifest<DefaultStr>>(&state, page, nsid)
+}
+
+fn ahead_of_public(page: &mut EdgePage, uris: impl Iterator<Item = AtUri<DefaultStr>>) {
+    let items: Vec<_> = uris
+        .map(|uri| EdgeItem {
+            uri,
+            sort_micros: 0,
+            sort_source: 0,
+        })
+        .collect();
+    if items.is_empty() {
+        return;
+    }
+    // the lexicon omits total from merged lists
+    page.total = None;
+    page.items.splice(0..0, items);
 }
 
 async fn count_repos(
@@ -3715,10 +3743,26 @@ async fn count_artifacts_by(
 }
 
 async fn list_collaborators_by(
-    State(state): State<AppState>,
+    Seen(state): Seen,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
 ) -> Result<Response, XrpcError> {
-    let (page, nsid) = mirror_edge_page::<CollaboratorBy, NoFilter>(&state, &q)?;
+    let (mut page, nsid) = mirror_edge_page::<CollaboratorBy, NoFilter>(&state, &q)?;
+    let subject = parse_subject(&q.subject, CollaboratorBy::SHAPE)?;
+    if q.first_page()
+        && let Some(subject) = subject.as_did()
+    {
+        let repos = state
+            .private
+            .shared_with(state.edges.viewer().as_ref(), subject);
+        let uris = repos.iter().filter_map(|repo| {
+            AtUri::new_owned(format!(
+                "at://{repo}/{}/{subject}",
+                CollaboratorRecord::NSID
+            ))
+            .ok()
+        });
+        ahead_of_public(&mut page, uris);
+    }
     collaborator_list_response(&state, page, nsid)
 }
 async fn count_collaborators_by(
