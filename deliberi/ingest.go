@@ -524,6 +524,10 @@ func (i *Ingester) planStar(ctx context.Context, e *jetstream.Event, uri string,
 		return nil
 	}
 	repoDid := rec.Subject.Identity
+	// anyone can star any did. MayNotify would still notify the owner
+	if i.private(repoDid) {
+		return nil
+	}
 	ownerDid := i.repoOwner(ctx, repoDid)
 	if ownerDid == "" {
 		i.logger.Warn("star: could not resolve repo owner, skipping notification", "repoDid", repoDid)

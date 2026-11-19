@@ -92,6 +92,15 @@ func TestPrivateRepoStaysOutOfPosthogAndBobbin(t *testing.T) {
 	}
 }
 
+func TestStarOfAPrivateRepoIsIgnored(t *testing.T) {
+	i := newTestIngester(t, fakeBobbin{})
+	markPrivate(t, i)
+
+	mustProcess(t, i, starFrame(editorDid, repoDid, "star1"))
+
+	wantRecipients(t, i)
+}
+
 func TestPublicRepoStillNotifiesSubscribersAndParticipants(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
 	mustProcess(t, i,
