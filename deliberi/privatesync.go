@@ -3,6 +3,7 @@ package deliberi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -96,6 +97,83 @@ func (s *privateSync) bootstrap(ctx context.Context, space syntax.DID) error {
 		return deldb.PruneGone(x, space.String(), listed)
 	}
 	return s.ing.commit(prune, func(x deldb.Execer) error { return deldb.SaveWatermark(x, space.String(), tip) })
+}
+
+// brings the copy of a space up to date: the first time and after a gap the oplog can't cover it
+// is a bootstrap, any other is the ops since the watermark
+func (s *privateSync) fill(ctx context.Context, space syntax.DID) error {
+	mark, err := deldb.GetWatermark(s.ing.db, space.String())
+	if err != nil {
+		return err
+	}
+	if mark == "" {
+		return s.bootstrap(ctx, space)
+	}
+	err = s.pull(ctx, space, mark)
+	switch {
+	case errors.Is(err, errSpaceNotFound):
+		return s.lapse(space)
+	case errors.Is(err, errSinceTooOld):
+		// what was deleted in the gap would stay if the copy were only added to
+		if err := s.lapse(space); err != nil {
+			return err
+		}
+		return s.bootstrap(ctx, space)
+	}
+	return err
+}
+
+// the copy goes and the notifications stay, for whoever comes back with the lease
+func (s *privateSync) lapse(space syntax.DID) error {
+	return s.ing.commit(func(x deldb.Execer) error { return deldb.LapsePrivateRepo(x, space.String()) }, nil)
+}
+
+func (s *privateSync) pull(ctx context.Context, space syntax.DID, since string) error {
+	knot, err := s.mirror.KnotOf(ctx, space)
+	if err != nil {
+		return err
+	}
+	for cursor := ""; ; {
+		page, err := s.mirror.Ops(ctx, knot, space, since, cursor)
+		if err != nil {
+			return fmt.Errorf("listing the ops of %s since %s: %w", space, since, err)
+		}
+		for _, op := range page.Ops {
+			if err := s.apply(ctx, knot, space, op); err != nil {
+				return err
+			}
+		}
+		if page.Cursor == nil || *page.Cursor == "" {
+			return nil
+		}
+		cursor = *page.Cursor
+	}
+}
+
+// an op names a record and the mirror hands over its current value, so an op whose record is gone
+// again is skipped: a later op in the log deletes it
+func (s *privateSync) apply(ctx context.Context, knot, space syntax.DID, op *org_tangled.SpaceListRepoOps_OpEntry) error {
+	position := func(x deldb.Execer) error { return deldb.SaveWatermark(x, space.String(), op.Rev) }
+	if !slices.Contains(spaceCollections, op.Collection) {
+		return s.ing.commit(nil, position)
+	}
+
+	var record mirrorRecord
+	if op.Action != jetstream.CommitOperationDelete {
+		var err error
+		record, err = s.mirror.Record(ctx, knot, space, op.Collection, op.Rkey)
+		if errors.Is(err, errRecordNotFound) {
+			return s.ing.commit(nil, position)
+		}
+		if err != nil {
+			return fmt.Errorf("reading %s/%s of %s: %w", op.Collection, op.Rkey, space, err)
+		}
+	}
+	e, err := spaceEvent(space, op.Rev, op.Action, op.Collection, op.Rkey, record.Cid, record.Value, true)
+	if err != nil {
+		return err
+	}
+	return s.ing.applyPrivate(ctx, e, position)
 }
 
 func (s *privateSync) list(ctx context.Context, knot, space syntax.DID, collection, tip string, listed sets.Set[string]) error {

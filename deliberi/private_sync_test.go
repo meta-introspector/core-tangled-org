@@ -3,6 +3,7 @@ package deliberi
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"strconv"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
 	deldb "tangled.org/core/deliberi/db"
+	models "tangled.org/core/deliberi/models"
 	"tangled.org/core/jetstream"
 )
 
@@ -56,6 +58,19 @@ func (m *fakeSpaceMirror) put(collection, rkey, value string) mirrorRecord {
 func (m *fakeSpaceMirror) drop(collection, rkey string) {
 	uri := "at://" + repoDid + "/" + collection + "/" + rkey
 	m.records[collection] = slices.DeleteFunc(m.records[collection], func(r mirrorRecord) bool { return r.Uri == uri })
+}
+
+// the knot takes a write: the record changes, the oplog grows and the tip moves
+func (m *fakeSpaceMirror) write(action, collection, rkey, value string) string {
+	rev := nextRev()
+	if action == jetstream.CommitOperationDelete {
+		m.drop(collection, rkey)
+	} else {
+		m.put(collection, rkey, value)
+	}
+	m.ops = append(m.ops, &org_tangled.SpaceListRepoOps_OpEntry{Action: action, Collection: collection, Rev: rev, Rkey: rkey})
+	m.tip = rev
+	return rev
 }
 
 func (m *fakeSpaceMirror) KnotOf(context.Context, syntax.DID) (syntax.DID, error) {
@@ -105,8 +120,9 @@ func (m *fakeSpaceMirror) Record(_ context.Context, _, _ syntax.DID, collection,
 }
 
 func (m *fakeSpaceMirror) Ops(_ context.Context, _, _ syntax.DID, since, _ string) (*org_tangled.SpaceListRepoOps_Output, error) {
-	if m.opsErr != nil {
-		return nil, m.opsErr
+	if err := m.opsErr; err != nil {
+		m.opsErr = nil
+		return nil, err
 	}
 	var out org_tangled.SpaceListRepoOps_Output
 	for _, op := range m.ops {
@@ -138,7 +154,7 @@ func newSpaceWorld(t *testing.T) *spaceWorld {
 }
 
 // a ticket, a comment on it, a patch, and a collaborator, in a repo of ownerDid
-func (w *spaceWorld) fill() {
+func (w *spaceWorld) seed() {
 	w.mirror.put(repoManifestNSID, "self", manifestJSON(ownerDid))
 	w.mirror.put(collaboratorNSID, collabDid, `{"$type":"org.tangled.graph.collaborator","createdAt":"2026-01-01T00:00:00Z"}`)
 	w.mirror.put(ticketNSID, "1", ticketJSON("open", editorDid, `"body":{"$type":"org.tangled.markup.markdown","text":"steps"},`))
@@ -191,7 +207,7 @@ func TestPrivateOpAndItsPositionCommitTogether(t *testing.T) {
 
 func TestBootstrapBuildsTheRepoQuietly(t *testing.T) {
 	w := newSpaceWorld(t)
-	w.fill()
+	w.seed()
 	w.mirror.pageSize = 1
 
 	if err := w.bootstrap(context.Background(), repoDid); err != nil {
@@ -232,7 +248,7 @@ func TestBootstrapBuildsTheRepoQuietly(t *testing.T) {
 
 func TestHalfListedBootstrapHoldsNothingAndRetries(t *testing.T) {
 	w := newSpaceWorld(t)
-	w.fill()
+	w.seed()
 	w.mirror.failRecordsPage = 3
 
 	if err := w.bootstrap(context.Background(), repoDid); err == nil {
@@ -257,7 +273,7 @@ const secondTicketUri = "at://" + repoDid + "/" + ticketNSID + "/2"
 func (w *spaceWorld) busy(t *testing.T) {
 	t.Helper()
 	ctx := context.Background()
-	w.fill()
+	w.seed()
 	if err := w.bootstrap(ctx, repoDid); err != nil {
 		t.Fatal(err)
 	}
@@ -312,5 +328,149 @@ func TestHalfListedRebootstrapDeletesNothing(t *testing.T) {
 
 	if len(notifsFor(t, w.ing, collabDid)) != 1 || len(notifsFor(t, w.ing, ownerDid)) != 2 {
 		t.Errorf("a half-listed repo cost notices: owner %d, carol %d", len(notifsFor(t, w.ing, ownerDid)), len(notifsFor(t, w.ing, collabDid)))
+	}
+}
+
+func (w *spaceWorld) synced(t *testing.T) {
+	t.Helper()
+	w.seed()
+	if err := w.bootstrap(context.Background(), repoDid); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (w *spaceWorld) fillSpace(t *testing.T) {
+	t.Helper()
+	if err := w.fill(context.Background(), repoDid); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPulledWriteNotifiesOnceAndReplaysAddNothing(t *testing.T) {
+	w := newSpaceWorld(t)
+	w.synced(t)
+	was := w.mirror.tip
+
+	rev := w.mirror.write(jetstream.CommitOperationCreate, ticketNSID, "2", ticketJSON("open", editorDid, ""))
+	w.fillSpace(t)
+
+	if got, _ := deldb.GetWatermark(w.ing.db, repoDid); got != rev {
+		t.Errorf("watermark = %q, want %q", got, rev)
+	}
+	for _, did := range []string{ownerDid, collabDid} {
+		if n := onlyFor(t, w.ing, did); n.EntityAt != secondTicketUri || n.Type != models.NotificationTypeIssueCreated {
+			t.Errorf("%s got %+v", did, n)
+		}
+	}
+
+	// the same ops again, as after a crash that kept the writes but not the position
+	if err := deldb.SaveWatermark(w.ing.db, repoDid, was); err != nil {
+		t.Fatal(err)
+	}
+	w.fillSpace(t)
+	if len(notifsFor(t, w.ing, ownerDid)) != 1 || len(notifsFor(t, w.ing, collabDid)) != 1 {
+		t.Error("a replayed op notified again")
+	}
+	if _, ok, _ := deldb.GetCursor(w.ing.db); ok {
+		t.Error("a pull moved the jetstream cursor")
+	}
+}
+
+func TestPulledStateChangesAndDeletes(t *testing.T) {
+	w := newSpaceWorld(t)
+	w.synced(t)
+
+	w.mirror.write(jetstream.CommitOperationUpdate, ticketNSID, "1", ticketJSON("closed", collabDid, ""))
+	w.fillSpace(t)
+	if n := byType(t, w.ing, ownerDid, models.NotificationTypeIssueClosed); n.ActorDid != collabDid {
+		t.Errorf("close notice = %+v", n)
+	}
+
+	w.mirror.write(jetstream.CommitOperationDelete, ticketNSID, "1", "")
+	w.fillSpace(t)
+	if _, _, err := deldb.GetIngested(w.ing.db, ticketUri); err != nil {
+		t.Errorf("a deleted ticket keeps its tombstone: %v", err)
+	}
+	if got := deldb.GetEntity(w.ing.db, ticketUri); got.Kind != "" {
+		t.Errorf("deleted ticket is still known: %+v", got)
+	}
+	wantRecipients(t, w.ing)
+}
+
+func TestPullMovesPastWhatItCannotUse(t *testing.T) {
+	w := newSpaceWorld(t)
+	w.synced(t)
+
+	w.mirror.write(jetstream.CommitOperationUpdate, "org.tangled.repo.refs", "self", `{}`)
+	gone := w.mirror.write(jetstream.CommitOperationCreate, commentNSID, "c9", commentJSON(ticketUri, "", otherDid))
+	w.mirror.drop(commentNSID, "c9")
+	w.fillSpace(t)
+
+	if got, _ := deldb.GetWatermark(w.ing.db, repoDid); got != gone {
+		t.Errorf("watermark = %q, want %q: an op it can't use still counts", got, gone)
+	}
+	wantRecipients(t, w.ing)
+}
+
+func TestSinceTooOldRebuildsTheRepoQuietly(t *testing.T) {
+	w := newSpaceWorld(t)
+	w.synced(t)
+	w.mirror.write(jetstream.CommitOperationCreate, ticketNSID, "2", ticketJSON("open", editorDid, ""))
+	w.fillSpace(t)
+	if len(notifsFor(t, w.ing, collabDid)) != 1 {
+		t.Fatal("setup: carol wasn't told about the second ticket")
+	}
+
+	// the knot changed things without a log that reaches back to them
+	w.mirror.drop(collaboratorNSID, collabDid)
+	w.mirror.drop(ticketNSID, "2")
+	w.mirror.put(ticketNSID, "3", ticketJSON("open", editorDid, ""))
+	w.mirror.tip = nextRev()
+	w.mirror.opsErr = errSinceTooOld
+
+	w.fillSpace(t)
+
+	if got, _ := deldb.GetWatermark(w.ing.db, repoDid); got != w.mirror.tip {
+		t.Errorf("watermark = %q, want the new tip", got)
+	}
+	if got := deldb.GetEntity(w.ing.db, secondTicketUri); got.Kind != "" {
+		t.Errorf("a ticket deleted in the gap is still known: %+v", got)
+	}
+	if got := deldb.GetEntity(w.ing.db, "at://"+repoDid+"/"+ticketNSID+"/3"); got.Kind == "" {
+		t.Error("a ticket made in the gap is unknown")
+	}
+	// carol left, so her notice goes. the ticket's own is gone with it, and there's no new one
+	wantRecipients(t, w.ing)
+}
+
+func TestSpaceNotFoundLapsesAndTheNextFillBootstrapsAgain(t *testing.T) {
+	w := newSpaceWorld(t)
+	w.synced(t)
+	w.mirror.write(jetstream.CommitOperationCreate, ticketNSID, "2", ticketJSON("open", editorDid, ""))
+	w.fillSpace(t)
+	rows := notifsFor(t, w.ing, ownerDid)
+
+	w.mirror.opsErr = errSpaceNotFound
+	w.fillSpace(t)
+
+	if got, _ := deldb.GetWatermark(w.ing.db, repoDid); got != "" {
+		t.Errorf("watermark = %q, want none: the space isn't held", got)
+	}
+	if got := deldb.GetEntity(w.ing.db, ticketUri); got.Kind != "" {
+		t.Errorf("a lapsed space's ticket is still known: %+v", got)
+	}
+	if private, _ := deldb.IsPrivate(w.ing.db, repoDid); !private {
+		t.Error("a lapsed space lost its mark")
+	}
+	if got := notifsFor(t, w.ing, ownerDid); !reflect.DeepEqual(got, rows) {
+		t.Error("a lapse changed the owner's notices")
+	}
+
+	w.fillSpace(t)
+	if got := notifsFor(t, w.ing, ownerDid); !reflect.DeepEqual(got, rows) {
+		t.Error("coming back changed the owner's notices")
+	}
+	if got, _ := deldb.GetWatermark(w.ing.db, repoDid); got != w.mirror.tip {
+		t.Errorf("watermark = %q after coming back, want the tip", got)
 	}
 }

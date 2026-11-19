@@ -73,7 +73,9 @@ func LapsePrivateRepo(e Execer, repoDid string) error {
 			return err
 		}
 	}
-	return nil
+	// not held any more, so the next sync starts from a bootstrap
+	_, err := e.Exec(`update private_spaces set watermark = null where repo_did = ?`, repoDid)
+	return err
 }
 
 // a deleted repo is gone, notifications and subscriptions to it included
