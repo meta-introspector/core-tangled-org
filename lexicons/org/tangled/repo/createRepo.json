@@ -58,7 +58,7 @@
             },
             "private": {
               "type": "boolean",
-              "description": "Only the owner and collaborators can see a private repository. It can't be changed after creation.",
+              "description": "Only the owner and collaborators can see a private repository. Can be made public later, not private again.",
               "default": false
             },
             "createdAt": {
