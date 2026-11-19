@@ -1,10 +1,14 @@
-use knot_runtime::{Entropy, OsEntropy, SignatureScheme, Signer};
+use std::borrow::Cow;
+
+use crate::Authenticated;
+use knot_runtime::{Entropy, OsEntropy, PublicKeyBytes, SignatureScheme, Signer};
 use knot_types::crypto::{KeyCodec, PublicKey as CryptoKey};
 use knot_types::service_auth::{PublicKey as VerifyKey, ServiceAuthClaims};
 use knot_types::{
     AccountDid, Did, DidService, KnotId, Nsid, RepoDid, ServiceDid, UnixSeconds, lowercase_hex,
 };
 use serde::Serialize;
+use service_jwt::link;
 use service_jwt::{Audience, CheckError, Checks, Malformed, MethodRule, Passed, Token};
 
 pub(crate) const SERVICE_TOKEN_LIFETIME_SECS: i64 = 60;
@@ -124,6 +128,47 @@ impl service_jwt::Sign for SignerKey<'_> {
 
 pub fn sign_jwt<T: Serialize>(signer: &dyn Signer, claims: &T) -> ServiceJwt {
     ServiceJwt(service_jwt::sign(&SignerKey(signer), "JWT", claims))
+}
+
+#[derive(Debug, Clone)]
+pub struct LinkedRead {
+    pub proof: Authenticated,
+    pub repo: RepoDid,
+    pub download: Option<String>,
+}
+
+pub fn mint_link(signer: &dyn Signer, link: &link::Link<'_>) -> String {
+    link::mint(&SignerKey(signer), link)
+}
+
+pub fn verify_link(
+    key: &PublicKeyBytes,
+    scheme: SignatureScheme,
+    pinned: &link::Pinned,
+    knot: &KnotId,
+    method: &Nsid,
+    now: UnixSeconds,
+) -> Option<LinkedRead> {
+    let codec = match scheme {
+        SignatureScheme::Secp256k1 => KeyCodec::Secp256k1,
+        SignatureScheme::P256 => KeyCodec::P256,
+    };
+    let key = CryptoKey {
+        codec,
+        bytes: Cow::Owned(key.as_bytes().to_vec()),
+    };
+    let linked = link::verify(
+        pinned,
+        &verifying_key(&key).ok()?,
+        knot.as_str(),
+        method.as_str(),
+        now.get(),
+    )?;
+    Some(LinkedRead {
+        proof: Authenticated(AccountDid::new(&linked.sub).ok()?, now),
+        repo: RepoDid::new(&linked.repo).ok()?,
+        download: linked.download,
+    })
 }
 
 pub fn mint_knot_token(

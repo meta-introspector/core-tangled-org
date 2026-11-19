@@ -19,6 +19,7 @@ pub mod keep_sweep;
 mod leases;
 pub mod legacy_admin;
 mod lfs;
+pub mod links;
 mod locks;
 pub mod materialize;
 mod members;
@@ -83,7 +84,7 @@ use crate::legacy_admin::LegacyAdminSecret;
 use knot_acl::{
     Admitted, IndexerRefused, Member, NamedSpindle, PushGrant, ReadGrant, Repos, Viewer,
 };
-use knot_atproto::{Atproto, AtprotoError, Authenticated, ServiceJwt};
+use knot_atproto::{Atproto, AtprotoError, Authenticated, LinkedRead, ServiceJwt};
 use knot_events::{EventLog, SubscriberAdmission};
 pub use knot_git::ArchiveLimit;
 use knot_index::{Index, Resolved};
@@ -320,7 +321,7 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         repo: &RepoDid,
     ) -> Result<Viewer, XrpcError> {
         if !headers.contains_key(AUTHORIZATION) {
-            return Ok(Viewer::anonymous());
+            return Ok(self.linked_viewer(method, repo));
         }
         let token = bearer(headers)?;
         let audience = knot_atproto::token_audience(&token)
@@ -330,6 +331,16 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
             .verify_reusable(&token, method.nsid(), audience.as_ref())
             .await?;
         self.viewer_of(proof, method.nsid(), Some(repo))
+    }
+
+    // rejected links read as anonymous because an error leaks private repos
+    fn linked_viewer(&self, method: &Method, repo: &RepoDid) -> Viewer {
+        method
+            .linked
+            .as_ref()
+            .filter(|linked| linked.repo == *repo)
+            .and_then(|linked| Member::admit_for_repo(linked.proof.clone(), &self.index, repo).ok())
+            .map_or_else(Viewer::anonymous, Viewer::member)
     }
 
     // a listed indexer gets in as an indexer here, where authenticate_for_repo turns it away
@@ -579,16 +590,22 @@ fn map_verify_error(error: AtprotoError) -> XrpcError {
     }
 }
 
-pub(crate) struct Method(Nsid);
+pub(crate) struct Method {
+    nsid: Nsid,
+    linked: Option<LinkedRead>,
+}
 
 impl Method {
     fn nsid(&self) -> &Nsid {
-        &self.0
+        &self.nsid
     }
 
     #[cfg(test)]
     pub(crate) fn from_nsid(nsid: &str) -> Self {
-        Self(Nsid::new_owned(nsid).expect("Test route NSID parses"))
+        Self {
+            nsid: Nsid::new_owned(nsid).expect("Test route NSID parses"),
+            linked: None,
+        }
     }
 }
 
@@ -603,9 +620,12 @@ impl<S: Send + Sync> FromRequestParts<S> for Method {
             .as_str()
             .strip_prefix("/xrpc/")
             .ok_or_else(|| XrpcError::internal("XRPC route paths are prefixed with /xrpc/"))?;
-        Nsid::new_owned(nsid)
-            .map(Self)
-            .map_err(|_| XrpcError::internal("Route NSID is always a valid NSID"))
+        let nsid = Nsid::new_owned(nsid)
+            .map_err(|_| XrpcError::internal("Route NSID is always a valid NSID"))?;
+        Ok(Self {
+            nsid,
+            linked: parts.extensions.get::<LinkedRead>().cloned(),
+        })
     }
 }
 
@@ -731,6 +751,10 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
         )
         .route(blobs::GET_BLOB_ROUTE, get(blobs::get_blob::<H, C>))
         .route(blobs::LIST_BLOBS_ROUTE, get(blobs::list_blobs::<H, C>))
+        .layer(from_fn_with_state(
+            Arc::clone(&state),
+            links::redeem::<H, C>,
+        ))
         .layer(DefaultBodyLimit::max(state.byte_limits.body.get()))
         .layer(from_fn_with_state(
             Arc::clone(&state),

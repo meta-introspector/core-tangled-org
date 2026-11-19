@@ -13,8 +13,9 @@ pub use identity::{
     ATPROTO_METHOD, IdentityError, MintNonce, PreparedRepoDid, knot_did_document, prepare_repo_did,
 };
 pub use jwt::{
-    JwtError, JwtNonce, MintExpiryError, RepoTokenExpiry, RepoTokenRequest, ServiceJwt,
-    mint_knot_token, mint_repo_token, mint_service_jwt, sign_jwt, token_audience, token_method,
+    JwtError, JwtNonce, LinkedRead, MintExpiryError, RepoTokenExpiry, RepoTokenRequest, ServiceJwt,
+    mint_knot_token, mint_link, mint_repo_token, mint_service_jwt, sign_jwt, token_audience,
+    token_method, verify_link,
 };
 pub use plc::{PDS_SERVICE_TYPE, RepoTarget, update_operation};
 pub use pointer::PointerReceipt;

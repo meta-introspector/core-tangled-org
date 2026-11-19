@@ -16,11 +16,13 @@ use tower::ServiceExt;
 use knot_lfs::{ClaimedSize, LfsOid, LfsStore, Pool};
 use knot_pack::HandleResolver;
 use knot_types::{AccountDid, Handle, Indexers, Oid, RepoDid, ServiceDid, UnixSeconds, Visibility};
+use knot_xrpc::links::LINKABLE;
 use knot_xrpc::{ROUTES, RouteKind, RouteSpec};
+use service_jwt::link::{self, Link};
 
 use common::{
-    Answer, NO_DATE, World, answer_from, commit_file, declared, enable_chain, ghost, name_spindle,
-    nsid, owner, post_as, request, sh_git, sh_git_at,
+    Answer, NO_DATE, World, answer_from, asked_as_missing, commit_file, declared, enable_chain,
+    ghost, name_spindle, nsid, owner, post_as, request, sh_git, sh_git_at,
 };
 
 const FETCH: &str = "org.tangled.git.uploadPack";
@@ -2231,4 +2233,362 @@ async fn a_blob_swept_while_its_download_waits_for_a_slot_is_missing_not_a_serve
 
     let response = waiting.await.unwrap();
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
+}
+
+const LINK_HEADERS: &[&str] = &["cache-control", "referrer-policy", "x-content-type-options"];
+
+fn query_of(uri: &str) -> &str {
+    uri.split_once('?').map_or("", |(_, query)| query)
+}
+
+fn link_at(
+    rig: &Rig,
+    member: &AccountDid,
+    repo: &RepoDid,
+    method: &str,
+    uri: &str,
+    download: Option<&str>,
+    now: u64,
+) -> String {
+    let world = &rig.world;
+    let query = link::canonical(query_of(uri)).unwrap();
+    let signer = world.state.secrets.signer(&world.state.knot_did).unwrap();
+    knot_atproto::mint_link(
+        &signer,
+        &Link {
+            knot: world.state.knot_did.as_str(),
+            member: member.as_str(),
+            repo: repo.as_str(),
+            method,
+            query: &query,
+            download: download.map(|name| link::Download::new(name).unwrap()),
+            now,
+        },
+    )
+}
+
+fn now(rig: &Rig) -> u64 {
+    rig.world.state.now().get() as u64
+}
+
+fn minted(rig: &Rig, member: &AccountDid, repo: &RepoDid, method: &str, uri: &str) -> String {
+    link_at(rig, member, repo, method, uri, None, now(rig))
+}
+
+async fn get_uri(router: &Router, uri: &str, auth: Option<String>, target: &Target) -> Answer {
+    let mut request = request("GET", uri, auth.as_deref(), None, String::new());
+    request.extensions_mut().insert(ConnectInfo(next_peer()));
+    answer_from(router, request, &target.swaps(), NO_DATE).await
+}
+
+fn without_link_headers((status, headers, body): Answer) -> Answer {
+    let headers = headers
+        .into_iter()
+        .filter(|(name, _)| !LINK_HEADERS.contains(&name.as_str()))
+        .collect();
+    (status, headers, body)
+}
+
+fn linkable_probe(nsid: &str, facts: &Facts) -> (&'static RouteSpec, Probe) {
+    let route = ROUTES.iter().find(|route| route.lxm == Some(nsid)).unwrap();
+    let probe = probes_of(route, facts)
+        .into_iter()
+        .find(|probe| probe.control)
+        .unwrap();
+    (route, probe)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_members_link_opens_every_linkable_route_of_a_private_repo_without_caching() {
+    let rig = rig(Mode::Full, Depth::Rich).await;
+    let hidden = &rig.hidden;
+    let target = Target::of(&hidden.did, hidden.name, "");
+    for nsid in LINKABLE {
+        let (route, probe) = linkable_probe(nsid, &hidden.facts);
+        let uri = probe.uri(&forms_of(route)[0], &target);
+        let header = Some(jwt(nsid, &owner(), &knot_audience(), LIVE));
+        get_uri(&rig.router, &uri, header.clone(), &target).await;
+        let owned = get_uri(&rig.router, &uri, header, &target).await;
+        assert_eq!(owned.0, StatusCode::OK, "{nsid}: {owned:?}");
+        for member in [owner(), helper()] {
+            let token = minted(&rig, &member, &hidden.did, nsid, &uri);
+            let answer = get_uri(&rig.router, &format!("{uri}&token={token}"), None, &target).await;
+            for header in [
+                ("cache-control", "no-store"),
+                ("referrer-policy", "no-referrer"),
+                ("x-content-type-options", "nosniff"),
+            ] {
+                assert!(
+                    answer
+                        .1
+                        .contains(&(header.0.to_owned(), header.1.to_owned())),
+                    "{nsid}: {header:?} in {:?}",
+                    answer.1
+                );
+            }
+            assert_eq!(
+                without_link_headers(answer),
+                without_link_headers(owned.clone()),
+                "{nsid} for {member}"
+            );
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_header_wins_over_a_link_riding_with_it() {
+    let rig = rig(Mode::Full, Depth::Rich).await;
+    let hidden = &rig.hidden;
+    for nsid in LINKABLE {
+        let (route, probe) = linkable_probe(nsid, &hidden.facts);
+        let asks = async |did: &RepoDid, header: Option<String>, with_link: bool| {
+            let name = if *did == hidden.did {
+                hidden.name
+            } else {
+                "ghost"
+            };
+            let target = Target::of(did, name, "");
+            let uri = probe.uri(&forms_of(route)[0], &target);
+            let uri = match with_link {
+                true => format!("{uri}&token={}", minted(&rig, &helper(), did, nsid, &uri)),
+                false => uri,
+            };
+            let answer = get_uri(&rig.router, &uri, header, &target).await;
+            without_link_headers(answer)
+        };
+        let headers = [
+            (
+                "a stranger",
+                jwt(nsid, &common::stranger(), &knot_audience(), LIVE),
+            ),
+            ("a broken header", "Bearer not.a.jwt".to_owned()),
+        ];
+        for (who, header) in headers {
+            let alone = asks(&hidden.did, Some(header.clone()), false).await;
+            let with = asks(&hidden.did, Some(header.clone()), true).await;
+            assert_eq!(with, alone, "{nsid}: {who} with a link riding along");
+            let as_missing = asked_as_missing(
+                &hidden.did,
+                async |did| asks(did, Some(header.clone()), true).await,
+                &format!("{nsid}: {who} with a link riding along"),
+            )
+            .await;
+            assert_ne!(as_missing.0, StatusCode::OK, "{nsid}: {who}");
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Bad {
+    Garbage,
+    Expired,
+    OtherMethod,
+    OtherParams,
+    OtherRepo,
+    Removed,
+    Stranger,
+    OtherKey,
+    AsAuthorization,
+    SecondToken,
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_that_is_no_good_answers_a_private_repo_like_a_missing_one_on_every_linkable_route()
+{
+    let rig = rig(Mode::Full, Depth::Rich).await;
+    let hidden = &rig.hidden;
+    let other_key = SigningKey::from_bytes(&[5u8; 32].into()).unwrap();
+    let now = now(&rig);
+    for nsid in LINKABLE {
+        let (route, probe) = linkable_probe(nsid, &hidden.facts);
+        let other_method = match *nsid == "org.tangled.git.getTree" {
+            true => "org.tangled.git.listTags",
+            false => "org.tangled.git.getTree",
+        };
+        for bad in [
+            Bad::Garbage,
+            Bad::Expired,
+            Bad::OtherMethod,
+            Bad::OtherParams,
+            Bad::OtherRepo,
+            Bad::Removed,
+            Bad::Stranger,
+            Bad::OtherKey,
+            Bad::AsAuthorization,
+            Bad::SecondToken,
+        ] {
+            let ask = async |did: &RepoDid| {
+                let name = if *did == hidden.did {
+                    hidden.name
+                } else {
+                    "ghost"
+                };
+                let target = Target::of(did, name, "");
+                let uri = probe.uri(&forms_of(route)[0], &target);
+                let good = |member: &AccountDid| minted(&rig, member, did, nsid, &uri);
+                let (uri, auth) = match bad {
+                    Bad::Garbage => (format!("{uri}&token=not.a.token"), None),
+                    Bad::Expired => {
+                        let token = link_at(&rig, &helper(), did, nsid, &uri, None, now - 61);
+                        (format!("{uri}&token={token}"), None)
+                    }
+                    Bad::OtherMethod => {
+                        let token = minted(&rig, &helper(), did, other_method, &uri);
+                        (format!("{uri}&token={token}"), None)
+                    }
+                    Bad::OtherParams => {
+                        let token = minted(&rig, &helper(), did, nsid, &format!("{uri}&zz=1"));
+                        (format!("{uri}&token={token}"), None)
+                    }
+                    Bad::OtherRepo => {
+                        let attic = account("did:plc:atticfixture");
+                        let token = minted(
+                            &rig,
+                            &neighbour(),
+                            &RepoDid::new(attic.as_str()).unwrap(),
+                            nsid,
+                            &uri,
+                        );
+                        (format!("{uri}&token={token}"), None)
+                    }
+                    Bad::Removed => (format!("{uri}&token={}", good(&removed())), None),
+                    Bad::Stranger => (format!("{uri}&token={}", good(&common::stranger())), None),
+                    Bad::OtherKey => {
+                        let query = link::canonical(query_of(&uri)).unwrap();
+                        let token = link::mint(
+                            &other_key,
+                            &Link {
+                                knot: rig.world.state.knot_did.as_str(),
+                                member: helper().as_str(),
+                                repo: did.as_str(),
+                                method: nsid,
+                                query: &query,
+                                download: None,
+                                now,
+                            },
+                        );
+                        (format!("{uri}&token={token}"), None)
+                    }
+                    Bad::AsAuthorization => {
+                        (uri.clone(), Some(format!("Bearer {}", good(&helper()))))
+                    }
+                    Bad::SecondToken => {
+                        let token = good(&helper());
+                        (format!("{uri}&token={token}&token={token}"), None)
+                    }
+                };
+                get_uri(&rig.router, &uri, auth, &target).await
+            };
+            let answer = asked_as_missing(&hidden.did, ask, &format!("{nsid} with {bad:?}")).await;
+            assert_ne!(answer.0, StatusCode::OK, "{nsid} with {bad:?}");
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_valid_link_opens_nothing_outside_the_linkable_routes() {
+    let rig = rig(Mode::Full, Depth::Rich).await;
+    let hidden = &rig.hidden;
+    let target = Target::of(&hidden.did, hidden.name, "");
+    let mut tried = BTreeSet::new();
+    for route in ROUTES
+        .iter()
+        .filter(is_read_surface)
+        .filter(|route| route.method == "GET" && !LINKABLE.contains(&route.lxm.unwrap()))
+    {
+        let nsid = route.lxm.unwrap();
+        let probe = probes_of(route, &hidden.facts)
+            .into_iter()
+            .find(|probe| probe.control)
+            .unwrap();
+        let uri = probe.uri(&forms_of(route)[0], &target);
+        let bare = get_uri(&rig.router, &uri, None, &target).await;
+        let token = minted(&rig, &helper(), &hidden.did, nsid, &uri);
+        let sep = if uri.contains('?') { '&' } else { '?' };
+        let linked = get_uri(
+            &rig.router,
+            &format!("{uri}{sep}token={token}"),
+            None,
+            &target,
+        )
+        .await;
+        assert_ne!(linked.0, StatusCode::OK, "{nsid}: {linked:?}");
+        assert_eq!(
+            without_link_headers(linked),
+            without_link_headers(bare),
+            "{nsid}"
+        );
+        tried.insert(nsid);
+    }
+    assert!(tried.contains("org.tangled.repo.getImportStatus"));
+    assert!(
+        tried
+            .iter()
+            .any(|nsid| nsid.contains("lfs") || nsid.contains("uploadPack"))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_opens_the_query_it_was_minted_for_in_any_spelling_and_nothing_else() {
+    let rig = rig(Mode::Full, Depth::Rich).await;
+    let hidden = &rig.hidden;
+    let target = Target::of(&hidden.did, hidden.name, "");
+    let nsid = "org.tangled.git.listCommits";
+    let (route, probe) = linkable_probe(nsid, &hidden.facts);
+    let uri = probe.uri(&forms_of(route)[0], &target);
+    let token = minted(&rig, &helper(), &hidden.did, nsid, &uri);
+    let (path, query) = uri.split_once('?').unwrap();
+    let respelled = query
+        .replace("main", "%6Dain")
+        .replace("limit=2", "limit=%32");
+    let reordered: Vec<&str> = query.split('&').rev().collect();
+    let owned = get_uri(
+        &rig.router,
+        &uri,
+        Some(jwt(nsid, &owner(), &knot_audience(), LIVE)),
+        &target,
+    )
+    .await;
+    assert_eq!(owned.0, StatusCode::OK);
+    for query in [respelled, reordered.join("&")] {
+        let answer = get_uri(
+            &rig.router,
+            &format!("{path}?{query}&token={token}"),
+            None,
+            &target,
+        )
+        .await;
+        assert_eq!(without_link_headers(answer), owned, "{query}");
+    }
+    let asked = async |junk: &str| {
+        let here = |did: &RepoDid| {
+            let name = if *did == hidden.did {
+                hidden.name
+            } else {
+                "ghost"
+            };
+            Target::of(did, name, "")
+        };
+        asked_as_missing(
+            &hidden.did,
+            async |did: &RepoDid| {
+                let target = here(did);
+                let uri = probe.uri(&forms_of(route)[0], &target);
+                let token = minted(&rig, &helper(), did, nsid, &uri);
+                get_uri(
+                    &rig.router,
+                    &format!("{uri}{junk}&token={token}"),
+                    None,
+                    &target,
+                )
+                .await
+            },
+            &format!("junk {junk:?}"),
+        )
+        .await
+    };
+    for junk in ["&x=1;y=2", "&x=%zz", "&x=%ff", "&=x", "&&", "&x=1&x=2"] {
+        let answer = asked(junk).await;
+        assert_ne!(answer.0, StatusCode::OK, "{junk}");
+    }
 }
