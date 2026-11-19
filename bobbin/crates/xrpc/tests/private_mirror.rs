@@ -40,6 +40,8 @@ const PRIVATE: &str = "did:plc:reef";
 const PUBLIC: &str = "did:plc:kelp";
 const UNKNOWN: &str = "did:plc:nobody";
 const HIDDEN: &str = "did:plc:cellar";
+/// same byte length as `UNKNOWN` because `snapshot` compares content-length
+const UNDECLARED: &str = "did:plc:unseen";
 const HELPER: &str = "did:plc:helper";
 const BRANCHES: &str = "org.tangled.temp.git.listBranches";
 const MERGE_BASE: &str = "org.tangled.temp.git.getMergeBase";
@@ -654,6 +656,48 @@ async fn the_owner_reads_their_private_repo_uncached() {
         if route.contains(".count") {
             assert_eq!(admitted.2, r#"{"count":1,"distinctAuthors":1}"#, "{route}");
         }
+    }
+}
+
+#[tokio::test]
+async fn a_repo_whose_owner_never_declared_it_reads_as_a_missing_one_even_to_them() {
+    let w = world().await;
+    w.private.note_space(
+        Url::parse("https://knot.oyster.cafe").unwrap(),
+        &Did::new_owned(UNDECLARED).unwrap(),
+        None,
+    );
+    let manifest = "org.tangled.repo.manifest";
+    for (collection, rkey, value) in [
+        (
+            manifest,
+            "self",
+            json!({
+                "$type": manifest,
+                "declaration": { "owner": OWNER, "name": "Moss-Pit" },
+                "createdAt": "2026-11-10T00:00:00Z",
+            }),
+        ),
+        (
+            "org.tangled.graph.collaborator",
+            HELPER,
+            json!({ "$type": "org.tangled.graph.collaborator", "createdAt": "2026-11-10T00:00:00Z" }),
+        ),
+        ("org.tangled.track.ticket", "i1", common::ticket(false)),
+    ] {
+        put_private(&w.private, UNDECLARED, collection, rkey, value);
+    }
+    for (route, template) in PRIVATE_READS {
+        let query = |repo: &str| {
+            template
+                .replace("{repo}", repo)
+                .replace("{name}", "Moss-Pit")
+        };
+        let unknown = w.get(route, &query(UNKNOWN), Some(&w.owner)).await;
+        let unknown = snapshot(unknown, UNKNOWN).await;
+        let undeclared = w.get(route, &query(UNDECLARED), Some(&w.owner)).await;
+        let undeclared = snapshot(undeclared, UNDECLARED).await;
+        assert_eq!(undeclared, unknown, "{route}");
     }
 }
 

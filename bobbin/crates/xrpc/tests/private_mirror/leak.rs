@@ -262,6 +262,11 @@ async fn leaky() -> Leaky {
             "createdAt": "2026-11-10T00:00:00Z",
         }),
     );
+    private.claim(
+        &Did::new_owned(OWN).unwrap(),
+        Did::new_owned(CRAB).unwrap(),
+        "moss-den".into(),
+    );
     let state = state(&km, &slingshot, directory, edges, Arc::new(private))
         .with_await_timeout(Duration::from_millis(50));
     common::claim(&state, PUBLIC, OWNER, "kelp-forest");

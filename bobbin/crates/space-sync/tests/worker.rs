@@ -300,10 +300,18 @@ async fn slow_tickets(server: &MockServer) {
         .await;
 }
 
+// stands in for the owner's pocket declaration
+fn claim(fixture: &Fixture) {
+    fixture
+        .index
+        .claim(&did(REPO), did(OWNER), "shell-cove".into());
+}
+
 async fn permitted_while_syncing(fixture: &Fixture) -> bool {
     let repo = did(REPO);
     let syncing = async {
         tokio::time::sleep(Duration::from_millis(250)).await;
+        claim(fixture);
         viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await
     };
     tokio::join!(fixture.worker.round(), syncing).1
@@ -342,6 +350,7 @@ async fn bootstrap_space_w_applied_ops() {
     let repo = did(REPO);
 
     fixture.worker.round().await;
+    claim(&fixture);
     assert!(fixture.index.contains(&repo));
     assert!(viewed(|| fixture.index.permits(&repo, Some(&did(OWNER)))).await);
     assert!(viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await);
@@ -444,6 +453,7 @@ async fn bootstrap_space_w_applied_ops() {
     )
     .await;
     fixture.worker.round().await;
+    claim(&fixture);
     assert!(!viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await);
     assert!(viewed(|| fixture.index.permits(&repo, Some(&did(OWNER)))).await);
 
@@ -545,6 +555,7 @@ async fn since_being_too_old_should_not_rebuild_w_records_that_were_deleted_duri
     let fixture = fixture(live_space(), json!({"ops": []})).await;
     seed(&fixture.server).await;
     fixture.worker.round().await;
+    claim(&fixture);
     let repo = did(REPO);
     assert!(viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await);
 
@@ -559,6 +570,7 @@ async fn since_being_too_old_should_not_rebuild_w_records_that_were_deleted_duri
     )
     .await;
     fixture.worker.round().await;
+    claim(&fixture);
 
     assert!(fixture.index.contains(&repo));
     assert!(
@@ -599,6 +611,7 @@ async fn a_rebuild_that_failed_is_tried_again_instead_of_pulling_without_a_water
         .handle(SpaceNotice::Changed(vec![repo.clone()]))
         .await;
     assert!(fixture.index.watermark(&repo).is_some());
+    claim(&fixture);
     assert!(viewed(|| fixture.index.permits(&repo, Some(&did(OWNER)))).await);
 }
 

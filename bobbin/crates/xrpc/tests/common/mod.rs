@@ -131,6 +131,7 @@ pub fn private_index(repo: &str, owner: &str, collaborator: &str) -> PrivateInde
     ] {
         put_private(&index, repo, collection, rkey, value);
     }
+    index.claim(&did(repo), did(owner), "shell-cove".into());
     index
 }
 

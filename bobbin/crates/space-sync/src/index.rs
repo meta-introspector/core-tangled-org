@@ -43,6 +43,7 @@ struct PrivateSpace {
     collaborators: BTreeSet<Did<DefaultStr>>,
     owner: Option<Did<DefaultStr>>,
     slug: Option<String>,
+    claimed: Option<(Did<DefaultStr>, String)>,
     derived: Derived,
 }
 
@@ -57,6 +58,7 @@ impl PrivateSpace {
             collaborators: BTreeSet::new(),
             owner: None,
             slug: None,
+            claimed: None,
             derived: Derived::default(),
         }
     }
@@ -68,7 +70,17 @@ impl PrivateSpace {
             Some((viewer, _)) => self.collaborators.contains(viewer),
             None => false,
         };
-        (permitted && admit()).then_some(Member(self))
+        (permitted && self.claimed() && admit()).then_some(Member(self))
+    }
+
+    // the manifest is the knot's word, and anyone can make a knot name them as owner
+    fn claimed(&self) -> bool {
+        match (&self.claimed, &self.owner, &self.slug) {
+            (Some((owner, slug)), Some(manifest_owner), Some(manifest_slug)) => {
+                owner == manifest_owner && slug == manifest_slug
+            }
+            _ => false,
+        }
     }
 
     fn derive(&mut self, collection: &Nsid<DefaultStr>, rkey: &Rkey<DefaultStr>, value: &[u8]) {
@@ -283,6 +295,14 @@ impl PrivateIndex {
             .and_then(|s| s.watermark.clone())
     }
 
+    /// `owner` and `slug` are what the owner's declaration was seen for, and only a manifest that
+    /// still says the same lets anyone in
+    pub fn claim(&self, repo: &Did<DefaultStr>, owner: Did<DefaultStr>, slug: String) {
+        if let Some(space) = self.spaces.write().get_mut(repo) {
+            space.claimed = Some((owner, slug));
+        }
+    }
+
     pub fn set_watermark(&self, repo: &Did<DefaultStr>, rev: Tid) {
         if let Some(space) = self.spaces.write().get_mut(repo) {
             space.watermark = Some(rev);
@@ -398,6 +418,7 @@ impl PrivateIndex {
             space.collaborators.clear();
             space.owner = None;
             space.slug = None;
+            space.claimed = None;
             space.watermark = None;
             space.derived = Derived::default();
         }
@@ -556,6 +577,60 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn only_a_claimed_manifest_lets_anyone_in() {
+        let index = PrivateIndex::new();
+        index.note_space(
+            Url::parse("https://knot.oyster.cafe").unwrap(),
+            &did(REPO),
+            None,
+        );
+        let manifest = serde_json::json!({"declaration": {"owner": OWNER, "name": "Cove"}});
+        index.put_record(
+            &did(REPO),
+            body("org.tangled.repo.manifest", "self", manifest),
+        );
+        let collaborator = body(
+            "org.tangled.graph.collaborator",
+            "did:plc:squid",
+            serde_json::json!({}),
+        );
+        index.put_record(&did(REPO), collaborator);
+        let permits = |viewer: &str| {
+            let viewer = did(viewer);
+            let index = &index;
+            async move {
+                track_served(async move { index.permits(&did(REPO), Some(&viewer)) })
+                    .await
+                    .0
+            }
+        };
+        assert!(!permits(OWNER).await);
+        assert!(!permits("did:plc:squid").await);
+        index.claim(&did(REPO), did(OWNER), "elsewhere".into());
+        assert!(!permits(OWNER).await);
+        index.claim(&did(REPO), did(OWNER), "cove".into());
+        assert!(permits(OWNER).await);
+        assert!(permits("did:plc:squid").await);
+        assert!(!permits("did:plc:stranger").await);
+        let renamed = serde_json::json!({"declaration": {"owner": OWNER, "name": "Reef"}});
+        index.put_record(
+            &did(REPO),
+            body("org.tangled.repo.manifest", "self", renamed),
+        );
+        assert!(!permits(OWNER).await);
+        index.reset_space(&did(REPO));
+        index.put_record(
+            &did(REPO),
+            body(
+                "org.tangled.repo.manifest",
+                "self",
+                serde_json::json!({"declaration": {"owner": OWNER, "name": "Cove"}}),
+            ),
+        );
+        assert!(!permits(OWNER).await);
+    }
+
+    #[tokio::test]
     async fn a_copy_is_built_once_until_the_records_change() {
         let index = PrivateIndex::new();
         let builds = AtomicUsize::new(0);
@@ -569,6 +644,7 @@ mod tests {
             &did(REPO),
             body("org.tangled.repo.manifest", "self", manifest),
         );
+        index.claim(&did(REPO), did(OWNER), "cove".into());
         assert_eq!(derive(&index, OWNER, &builds).await, Some(1));
         assert_eq!(derive(&index, OWNER, &builds).await, Some(1));
         assert_eq!(derive(&index, "did:plc:stranger", &builds).await, None);
@@ -597,6 +673,7 @@ mod tests {
             &did(REPO),
             body("org.tangled.repo.manifest", "self", manifest),
         );
+        index.claim(&did(REPO), did(OWNER), "cove".into());
         let ticket = body("org.tangled.track.ticket", "3kelp", serde_json::json!({}));
         let uri = ticket.uri.clone();
         let cid = ticket.cid.to_ipld().ok().map(ParsedCid::from);
