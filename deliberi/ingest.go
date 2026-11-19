@@ -97,6 +97,9 @@ func (i *Ingester) process(ctx context.Context, e *jetstream.Event) error {
 	var write writer
 	if e.Kind == jetstream.EventKindCommit && e.Commit != nil {
 		write = i.plan(ctx, e)
+		if i.publishes(e) {
+			write = publication(e.Did, write)
+		}
 	}
 	if write == nil {
 		return i.advance(e.TimeUS)
@@ -110,6 +113,9 @@ func (i *Ingester) process(ctx context.Context, e *jetstream.Event) error {
 }
 
 func (i *Ingester) commit(write, position writer) error {
+	if write == nil && position == nil {
+		return nil
+	}
 	tx, err := i.db.Begin()
 	if err != nil {
 		return fmt.Errorf("starting event tx: %w", err)
@@ -134,10 +140,25 @@ func (i *Ingester) applyPrivate(ctx context.Context, e *jetstream.Event, positio
 	if e.Commit != nil {
 		write = i.plan(ctx, e)
 	}
-	if write == nil && position == nil {
-		return nil
-	}
 	return i.commit(write, position)
+}
+
+// private repos never reach the public stream, so a manifest here means it was published.
+// checked outside plan because RevIsNew drops a rev the mirror already sent
+func (i *Ingester) publishes(e *jetstream.Event) bool {
+	return e.Commit.Collection == repoManifestNSID && e.Commit.Operation != jetstream.CommitOperationDelete && i.private(e.Did)
+}
+
+func publication(repoDid string, write writer) writer {
+	return func(x deldb.Execer) error {
+		if err := deldb.MarkPublished(x, repoDid); err != nil {
+			return err
+		}
+		if write == nil {
+			return nil
+		}
+		return write(x)
+	}
 }
 
 // only "deleted" is final, deactivated and takendown accounts can come back

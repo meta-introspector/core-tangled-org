@@ -24,7 +24,6 @@ func markPrivate(t *testing.T, i *Ingester) {
 	if err := deldb.MarkPrivate(i.db, repoDid); err != nil {
 		t.Fatalf("mark private: %v", err)
 	}
-	// the seeded manifest names ownerDid and my-repo
 	if err := deldb.SaveClaim(i.db, repoDid, ownerDid, "my-repo"); err != nil {
 		t.Fatalf("claim: %v", err)
 	}
@@ -61,7 +60,6 @@ func TestPrivateRepoNotifiesOnlyItsMembers(t *testing.T) {
 	markPrivate(t, i)
 	mustProcess(t, i,
 		collaboratorFrame(jetstream.CommitOperationCreate, "r1", collabDid),
-		// subscriptions are public records, so anyone can name a private repo in one
 		subscribe("did:plc:sub", "s1", repoSubject(repoDid), false),
 		subscribe(otherDid, "s2", recordSubject(ticketUri), false),
 		ticketFrame(jetstream.CommitOperationCreate, "r2", "open", editorDid, ""),
@@ -87,7 +85,7 @@ func TestPrivateRepoStaysOutOfPosthogAndBobbin(t *testing.T) {
 	client, flushed := fakePosthog(t)
 	i.analytics = client
 	markPrivate(t, i)
-	// no manifest yet, so the owner would come from bobbin
+	// clear repo_names seeded by newTestIngester or repoOwner skips the bobbin check
 	if _, err := i.db.Exec(`delete from repo_names`); err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +113,6 @@ func TestStarOfAPrivateRepoIsIgnored(t *testing.T) {
 	wantRecipients(t, i)
 }
 
-// remembers every identifier it was asked about
 type spyDirectory struct {
 	*identity.MockDirectory
 	mu    sync.Mutex
@@ -182,11 +179,15 @@ func TestPrivateRepoDropsNoticesOfAnOwnerWhoIsReplaced(t *testing.T) {
 		ticketFrame(jetstream.CommitOperationCreate, "r2", "open", editorDid, ""),
 	)
 
-	mustProcess(t, i, manifestFrame("r3", newOwner))
+	// use applyPrivate because mustProcess treats any manifest as going public
+	if err := i.applyPrivate(context.Background(), manifestFrame("r3", newOwner), nil); err != nil {
+		t.Fatal(err)
+	}
 	wantRecipients(t, i, collabDid)
 
-	// a manifest naming the same owner again takes nothing
-	mustProcess(t, i, manifestFrame("r4", newOwner))
+	if err := i.applyPrivate(context.Background(), manifestFrame("r4", newOwner), nil); err != nil {
+		t.Fatal(err)
+	}
 	wantRecipients(t, i, collabDid)
 }
 
@@ -200,7 +201,6 @@ func TestPublicRepoKeepsNoticesOfACollaboratorWhoLeaves(t *testing.T) {
 	wantRecipients(t, i, ownerDid, collabDid)
 }
 
-// every table with a value that mentions did
 func tablesNaming(t *testing.T, i *Ingester, did string) []string {
 	t.Helper()
 	tables, err := i.db.Query(`select name from sqlite_master where type = 'table'`)
@@ -244,7 +244,6 @@ func tablesNaming(t *testing.T, i *Ingester, did string) []string {
 	return naming
 }
 
-// a private repo with a ticket, a comment and a patch, some notices and two subscriptions to it
 func busyPrivateRepo(t *testing.T) *Ingester {
 	t.Helper()
 	i := newTestIngester(t, fakeBobbin{})
@@ -281,8 +280,6 @@ func TestLapsedPrivateRepoKeepsItsNoticesAndForgetsItsRecords(t *testing.T) {
 	if got := notifsFor(t, i, collabDid); !reflect.DeepEqual(got, collabs) {
 		t.Errorf("collaborator's notifications changed across the lapse")
 	}
-	// a subscription is the subscriber's own public record, and the repo is still marked
-	// private so that events for it keep going through the gate
 	want := []string{"notifications", "private_spaces", "subscriptions"}
 	if got := tablesNaming(t, i, repoDid); !slices.Equal(got, want) {
 		t.Errorf("tables naming the lapsed repo = %v, want %v", got, want)
@@ -297,7 +294,7 @@ func TestLapsedPrivateRepoKeepsItsNoticesAndForgetsItsRecords(t *testing.T) {
 
 func TestDeletedPrivateRepoLeavesNothingBehind(t *testing.T) {
 	i := busyPrivateRepo(t)
-	// a lapse is no delete, and a wipe must work on a repo already lapsed
+	// lapse first to check wipe on an already-lapsed repo
 	if err := deldb.LapsePrivateRepo(i.db, repoDid); err != nil {
 		t.Fatal(err)
 	}
@@ -327,6 +324,41 @@ func TestLapseLeavesTheRecordsOfADidThatStartsTheSameAlone(t *testing.T) {
 
 	if _, _, err := deldb.GetIngested(i.db, neighbour); err != nil {
 		t.Errorf("the lapse took %s: %v", neighbour, err)
+	}
+}
+
+func TestARepoGoingPublicStopsBeingPrivateWhateverItHadSeen(t *testing.T) {
+	for name, lapsedFirst := range map[string]bool{"before the mirror lets go": false, "after the mirror let go": true} {
+		t.Run(name, func(t *testing.T) {
+			i := busyPrivateRepo(t)
+			ctx := context.Background()
+			// feed r5 through applyPrivate first to make the public backfill hit the rev guard
+			if err := i.applyPrivate(ctx, manifestFrame("r5", ownerDid), nil); err != nil {
+				t.Fatal(err)
+			}
+			if lapsedFirst {
+				if err := deldb.LapsePrivateRepo(i.db, repoDid); err != nil {
+					t.Fatal(err)
+				}
+			}
+			owners, collabs := notifsFor(t, i, ownerDid), notifsFor(t, i, collabDid)
+
+			mustProcess(t, i,
+				backfill(manifestFrame("r5", ownerDid)),
+				backfill(ticketFrame(jetstream.CommitOperationCreate, "r6", "open", editorDid, "")),
+			)
+
+			if private, _ := deldb.IsPrivate(i.db, repoDid); private {
+				t.Error("a repo published on the public stream is still private")
+			}
+			if !reflect.DeepEqual(notifsFor(t, i, ownerDid), owners) || !reflect.DeepEqual(notifsFor(t, i, collabDid), collabs) {
+				t.Error("going public changed who was told what")
+			}
+			mustProcess(t, i, ticketFrame(jetstream.CommitOperationUpdate, "r7", "closed", collabDid, ""))
+			if got := countFor(t, i, "did:plc:sub"); got != 1 {
+				t.Errorf("subscriber has %d notices after a write to a public repo, want 1", got)
+			}
+		})
 	}
 }
 

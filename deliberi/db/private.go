@@ -16,7 +16,6 @@ func MarkPrivate(e Execer, repoDid string) error {
 	return err
 }
 
-// the rev of the newest op applied, "" when the repo isn't held
 func GetWatermark(e Execer, repoDid string) (string, error) {
 	var mark sql.NullString
 	err := e.QueryRow(`select watermark from private_spaces where repo_did = ?`, repoDid).Scan(&mark)
@@ -26,17 +25,16 @@ func GetWatermark(e Execer, repoDid string) (string, error) {
 	return mark.String, err
 }
 
+// a sync still in flight can commit after MarkPublished, so a published row keeps its watermark
 func SaveWatermark(e Execer, repoDid, rev string) error {
 	_, err := e.Exec(
 		`insert into private_spaces (repo_did, watermark) values (?, ?)
-		 on conflict(repo_did) do update set watermark = excluded.watermark`,
+		 on conflict(repo_did) do update set watermark = excluded.watermark where published = 0`,
 		repoDid, rev,
 	)
 	return err
 }
 
-// a repo is claimed while its manifest still names the owner and slug whose declaration was found.
-// the slug is lowercased by sqlite too, which only knows ascii: any other name stays unclaimed
 func IsClaimed(e Execer, repoDid string) (bool, error) {
 	var claimed bool
 	err := e.QueryRow(
@@ -62,7 +60,6 @@ func DeferClaim(e Execer, repoDid string, until time.Time) error {
 	return err
 }
 
-// held repos whose manifest names someone other than who was found to own them, and that are due a look
 func ListClaimsDue(e Execer, now time.Time) ([]string, error) {
 	return queryStrings(e,
 		`select p.repo_did from private_spaces p join repo_names r on r.repo_did = p.repo_did
@@ -72,18 +69,50 @@ func ListClaimsDue(e Execer, now time.Time) ([]string, error) {
 	)
 }
 
-// the private repos whose copy is held
-func ListHeld(e Execer) ([]string, error) {
-	return queryStrings(e, `select repo_did from private_spaces where watermark is not null`)
+type PrivateRepo struct {
+	Did  string
+	Held bool
+}
+
+func ListPrivate(e Execer) ([]PrivateRepo, error) {
+	rows, err := e.Query(`select repo_did, watermark is not null from private_spaces where published = 0`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var repos []PrivateRepo
+	for rows.Next() {
+		var repo PrivateRepo
+		if err := rows.Scan(&repo.Did, &repo.Held); err != nil {
+			return nil, err
+		}
+		repos = append(repos, repo)
+	}
+	return repos, rows.Err()
+}
+
+// keep the row because deleting it lets a queued sync re-insert it as private
+func MarkPublished(e Execer, repoDid string) error {
+	_, err := e.Exec(
+		`update private_spaces set published = 1, watermark = null, claimed_owner = '', claimed_slug = '', claim_retry_at = 0
+		 where repo_did = ?`,
+		repoDid,
+	)
+	return err
 }
 
 func IsPrivate(e Execer, repoDid string) (bool, error) {
 	var private bool
-	err := e.QueryRow(`select exists (select 1 from private_spaces where repo_did = ?)`, repoDid).Scan(&private)
+	err := e.QueryRow(`select exists (select 1 from private_spaces where repo_did = ? and published = 0)`, repoDid).Scan(&private)
 	return private, err
 }
 
-// the owner and the collaborators, as far as the synced records say
+func IsPublished(e Execer, repoDid string) (bool, error) {
+	var published bool
+	err := e.QueryRow(`select exists (select 1 from private_spaces where repo_did = ? and published = 1)`, repoDid).Scan(&published)
+	return published, err
+}
+
 func ListMembers(e Execer, repoDid string) ([]string, error) {
 	return queryStrings(e,
 		`select owner_did from repo_names where repo_did = ? and owner_did != ''
@@ -92,13 +121,11 @@ func ListMembers(e Execer, repoDid string) ([]string, error) {
 	)
 }
 
-// "0" sorts right after "/", so a key between these is a record of the repo
+// ascii "0" is one past "/" to bound the at-uri prefix
 func recordRange(repoDid string) (from, to string) {
 	return "at://" + repoDid + "/", "at://" + repoDid + "0"
 }
 
-// forgets what was synced from a private repo, but keeps who was told what:
-// the members still see their notifications when the mirror holds the repo again
 func LapsePrivateRepo(e Execer, repoDid string) error {
 	from, to := recordRange(repoDid)
 	for _, key := range [][2]string{
@@ -116,7 +143,6 @@ func LapsePrivateRepo(e Execer, repoDid string) error {
 			return err
 		}
 	}
-	// not held any more, so the next sync starts from a bootstrap
 	_, err := e.Exec(
 		`update private_spaces set watermark = null, claimed_owner = '', claimed_slug = '', claim_retry_at = 0 where repo_did = ?`,
 		repoDid,
@@ -124,7 +150,6 @@ func LapsePrivateRepo(e Execer, repoDid string) error {
 	return err
 }
 
-// a deleted repo is gone, notifications and subscriptions to it included
 func WipePrivateRepo(e Execer, repoDid string) error {
 	if err := LapsePrivateRepo(e, repoDid); err != nil {
 		return err
@@ -142,12 +167,10 @@ func WipePrivateRepo(e Execer, repoDid string) error {
 	return err
 }
 
-// a public repo keeps notices for people who stopped being its collaborators,
-// so only a private one is pruned
 func PruneNonMembers(e Execer, repoDid string) error {
 	_, err := e.Exec(
 		`delete from notifications
-		 where repo_did = ?1 and exists (select 1 from private_spaces where repo_did = ?1)
+		 where repo_did = ?1 and exists (select 1 from private_spaces where repo_did = ?1 and published = 0)
 		   and recipient_did not in (
 			select owner_did from repo_names where repo_did = ?1
 			union select did from repo_collaborators where repo_did = ?1)`,
@@ -156,8 +179,22 @@ func PruneNonMembers(e Execer, repoDid string) error {
 	return err
 }
 
-// the rows of a private repo about a record the mirror no longer lists. listed holds every uri
-// of the repo it does list, so it has to be complete
+func ForgetRecords(e Execer, uris []string) error {
+	for _, uri := range uris {
+		for _, query := range []string{
+			`delete from entity_titles where at_uri = ?`,
+			`delete from comments where uri = ?`,
+			`delete from patches where uri = ?`,
+			`delete from record_revs where uri = ?`,
+		} {
+			if _, err := e.Exec(query, uri); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func PruneGone(e Execer, repoDid string, listed sets.Set[string]) error {
 	prefix := "at://" + repoDid + "/"
 	rows, err := e.Query(`select id, at_uri, entity_at from notifications where repo_did = ?`, repoDid)
@@ -193,7 +230,6 @@ func PruneGone(e Execer, repoDid string, listed sets.Set[string]) error {
 	return nil
 }
 
-// only a private repo's members may hear of it, and only once its owner has claimed it
 func MayNotify(e Execer, repoDid, did string) (bool, error) {
 	private, err := IsPrivate(e, repoDid)
 	if err != nil {
