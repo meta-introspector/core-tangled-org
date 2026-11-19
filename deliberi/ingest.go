@@ -215,7 +215,15 @@ func (i *Ingester) planManifest(e *jetstream.Event, uri string) writer {
 		return nil
 	}
 	return func(x deldb.Execer) error {
-		return deldb.PutRepoName(x, e.Did, rec.Declaration.Owner, rec.Declaration.Name)
+		was := deldb.GetRepoOwner(x, e.Did)
+		if err := deldb.PutRepoName(x, e.Did, rec.Declaration.Owner, rec.Declaration.Name); err != nil {
+			return err
+		}
+		// bootstrap lists manifests before collaborators, so pruning on the first one would wipe kept notices
+		if was == "" || was == rec.Declaration.Owner {
+			return nil
+		}
+		return deldb.PruneNonMembers(x, e.Did)
 	}
 }
 
@@ -483,7 +491,12 @@ func (i *Ingester) planCollaborator(e *jetstream.Event) writer {
 		return nil
 	}
 	if e.Commit.Operation == jetstream.CommitOperationDelete {
-		return func(x deldb.Execer) error { return deldb.DeleteCollaborator(x, e.Did, did.String()) }
+		return func(x deldb.Execer) error {
+			if err := deldb.DeleteCollaborator(x, e.Did, did.String()); err != nil {
+				return err
+			}
+			return deldb.PruneNonMembers(x, e.Did)
+		}
 	}
 	return func(x deldb.Execer) error { return deldb.PutCollaborator(x, e.Did, did.String()) }
 }

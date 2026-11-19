@@ -143,6 +143,52 @@ func TestPrivateMentionsOnlyReachMembersAndNeverResolveStrangers(t *testing.T) {
 	}
 }
 
+func manifestFrame(rev, owner string) *jetstream.Event {
+	return frame(repoDid, jetstream.CommitOperationUpdate, repoManifestNSID, "self", rev,
+		`{"$type":"org.tangled.repo.manifest","createdAt":"2026-01-01T00:00:00Z","declaration":{"owner":"`+owner+`","name":"my-repo"}}`)
+}
+
+func TestPrivateRepoDropsNoticesOfAMemberWhoLeaves(t *testing.T) {
+	i := newTestIngester(t, fakeBobbin{})
+	markPrivate(t, i)
+	mustProcess(t, i,
+		collaboratorFrame(jetstream.CommitOperationCreate, "r1", collabDid),
+		ticketFrame(jetstream.CommitOperationCreate, "r2", "open", editorDid, ""),
+	)
+	wantRecipients(t, i, ownerDid, collabDid)
+
+	mustProcess(t, i, collaboratorFrame(jetstream.CommitOperationDelete, "r3", collabDid))
+
+	wantRecipients(t, i, ownerDid)
+}
+
+func TestPrivateRepoDropsNoticesOfAnOwnerWhoIsReplaced(t *testing.T) {
+	const newOwner = "did:plc:erin"
+	i := newTestIngester(t, fakeBobbin{})
+	markPrivate(t, i)
+	mustProcess(t, i,
+		collaboratorFrame(jetstream.CommitOperationCreate, "r1", collabDid),
+		ticketFrame(jetstream.CommitOperationCreate, "r2", "open", editorDid, ""),
+	)
+
+	mustProcess(t, i, manifestFrame("r3", newOwner))
+	wantRecipients(t, i, collabDid)
+
+	// a manifest naming the same owner again takes nothing
+	mustProcess(t, i, manifestFrame("r4", newOwner))
+	wantRecipients(t, i, collabDid)
+}
+
+func TestPublicRepoKeepsNoticesOfACollaboratorWhoLeaves(t *testing.T) {
+	i := newTestIngester(t, fakeBobbin{})
+	mustProcess(t, i,
+		collaboratorFrame(jetstream.CommitOperationCreate, "r1", collabDid),
+		ticketFrame(jetstream.CommitOperationCreate, "r2", "open", editorDid, ""),
+		collaboratorFrame(jetstream.CommitOperationDelete, "r3", collabDid),
+	)
+	wantRecipients(t, i, ownerDid, collabDid)
+}
+
 func TestPublicRepoStillNotifiesSubscribersAndParticipants(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
 	mustProcess(t, i,
