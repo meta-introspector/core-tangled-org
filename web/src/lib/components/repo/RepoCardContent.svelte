@@ -4,6 +4,7 @@
 	import { ifPublic } from "#lib/api/public.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import BookMarked from "$icon/book-marked";
+	import Lock from "$icon/lock";
 	import Star from "$icon/star";
 	import GitFork from "$icon/git-fork";
 	import CircleDot from "$icon/circle-dot";
@@ -97,6 +98,10 @@
 				<span class="min-w-0 truncate">
 					{showOwner ? `${repo.ownerHandle}/${repo.name}` : repo.name}
 				</span>
+			{/if}
+			{#if repo.private}
+				<Lock class="ml-xs size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
+				<span class="sr-only">Private repository</span>
 			{/if}
 		</div>
 		{#if starSubject}

@@ -39,6 +39,19 @@
 		await expect(canvas.queryByRole("button", { name: "Star" })).toBeNull();
 	};
 
+	const marksPrivate = async ({
+		canvas
+	}: Pick<StoryContext<Record<string, unknown>>, "canvas">) => {
+		await expect(await canvas.findByText("Private repository")).toBeInTheDocument();
+	};
+
+	const marksNothing = async ({
+		canvas
+	}: Pick<StoryContext<Record<string, unknown>>, "canvas">) => {
+		await canvas.findByText(`${repo.ownerHandle}/${repo.name}`);
+		await expect(canvas.queryByText("Private repository")).toBeNull();
+	};
+
 	const { Story } = defineMeta({
 		title: "Repo/RepoCard",
 		component: RepoCard,
@@ -60,7 +73,8 @@
 	});
 </script>
 
-<Story name="Default" />
+<Story name="Default" play={marksNothing} />
+<Story name="Private" args={{ repo: { ...repo, private: true } }} play={marksPrivate} />
 <Story name="No owner" args={{ showOwner: false }} />
 <Story name="Plain (timeline)" args={{ border: false, background: false }} />
 
