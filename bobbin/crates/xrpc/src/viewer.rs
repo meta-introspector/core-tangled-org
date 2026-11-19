@@ -6,8 +6,6 @@ use axum::http::{HeaderMap, HeaderValue, Method};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::post;
 use bobbin_runtime::UnixMicros;
-use jacquard_axum::service_auth::VerifiedServiceAuth;
-use jacquard_common::IntoStatic as _;
 use serde_json::json;
 use url::Url;
 
@@ -16,7 +14,7 @@ use crate::{AppState, Routes, XrpcError, no_store, rfc3339_millis};
 
 pub(crate) const X_TANGLED_VIEWER: &str = "x-tangled-viewer";
 const COOKIE_NAME: &str = "tangled.api.viewer";
-// a browser refuses this prefix with a domain, which keeps a sibling subdomain from planting one
+// a browser refuses this prefix with a domain, which stops a sibling subdomain from planting one
 const HOST_COOKIE_NAME: &str = "__Host-tangled.api.viewer";
 const SEC_FETCH_SITE: &str = "sec-fetch-site";
 const CREATE_TOKEN: &str = "org.tangled.temp.viewer.createToken";
@@ -34,7 +32,7 @@ pub(crate) fn browser_routes() -> Routes {
         .route(&format!("/xrpc/{DELETE_SESSION}"), post(delete_session))
 }
 
-// the token names no method, which is why it can't count on a write
+// the token has no method, which is why it can't count on a write
 pub(crate) fn named(method: &Method, headers: &HeaderMap, state: &AppState) -> Option<Verified> {
     if method != Method::GET {
         return None;
@@ -42,7 +40,7 @@ pub(crate) fn named(method: &Method, headers: &HeaderMap, state: &AppState) -> O
     reader(headers, state).map(|(_, viewer)| viewer)
 }
 
-/// who a read is for and the token naming them. enrich takes it too because it only reads
+/// who a read is for and the token for them. enrich uses it too because it only reads
 pub(crate) fn reader<'a>(headers: &'a HeaderMap, state: &AppState) -> Option<(&'a str, Verified)> {
     if headers.contains_key(AUTHORIZATION) {
         return None;
@@ -54,8 +52,8 @@ pub(crate) fn reader<'a>(headers: &'a HeaderMap, state: &AppState) -> Option<(&'
     Some((token, signed_viewer(state, token)?))
 }
 
-// every page sends the cookie, so the browser's word on who asked decides. a fetch names its page
-// in origin. a link or an img sends none, and there a page can hide its referer but can't make
+// every page sends the cookie, so the browser's word on who asked decides. a fetch says which page
+// sent it in origin. a link or an img sends none, and there a page can hide its referer but can't make
 // one up. bobbin's own pages never count because they show repo content
 fn cookie_for_the_page(headers: &HeaderMap, state: &AppState) -> Option<&'static str> {
     let origins = &state.viewer_origins;
@@ -98,13 +96,13 @@ fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 }
 
 /// the token and when it expires
-fn mint(state: &AppState, auth: &VerifiedServiceAuth<'_>) -> Result<(String, String), XrpcError> {
+fn mint(state: &AppState, auth: &Verified) -> Result<(String, String), XrpcError> {
     let signer = state.signer.as_deref().ok_or(XrpcError::NotImplemented(
         "private_sync.private_key is unset",
     ))?;
     let now = state.clock.now_unix_micros().raw() / 1_000_000;
     let ttl = state.viewer_ttl.as_secs();
-    let token = signer.viewer_token(&auth.did().into_static(), now, ttl);
+    let token = signer.viewer_token(auth.did(), now, ttl);
     let expires_at = rfc3339_millis(UnixMicros::new((now + ttl) * 1_000_000));
     Ok((token, expires_at))
 }

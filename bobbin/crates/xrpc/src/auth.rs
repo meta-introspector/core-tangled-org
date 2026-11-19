@@ -5,20 +5,17 @@ use axum::http::HeaderMap;
 use axum::http::request::Parts;
 use bobbin_edge_index::{ParsedCid, Watch};
 use bobbin_space_sync::{PrivateHit, PrivateReader};
-use jacquard_axum::service_auth::{
-    ExtractOptionalServiceAuth, ExtractServiceAuth, ServiceAuthError, VerifiedServiceAuth,
-};
-use jacquard_common::service_auth::ServiceAuthError as ClaimsError;
+use jacquard_axum::service_auth::{ReplayKey, ServiceAuth as _};
+use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::recordkey::Rkey;
-use jacquard_common::types::string::AtUri;
-use jacquard_common::{DefaultStr, IntoStatic as _};
-use service_jwt::bearer_of;
+use jacquard_common::types::string::{AtUri, DidService};
+use service_jwt::{Audience, Checks, JtiRule, MethodRule, bearer_of};
 use tangled_axum::atproto::resolve_signing_key;
 
 use crate::copy::PrivateCopy;
-use crate::{AppState, viewer};
+use crate::{AppState, XrpcError, viewer};
 
 const PUSH_LXM: &str = "org.tangled.git.receivePack";
 
@@ -42,28 +39,28 @@ pub(crate) async fn pusher(
     repos: &[Did<DefaultStr>],
 ) -> Option<Verified> {
     let token = bearer_of(headers)?.ok()?;
-    let claims = token.unverified();
-    let now = state.clock.now_unix_micros().raw() / 1_000_000;
-    let live = u64::try_from(claims.exp).is_ok_and(|exp| exp > now);
-    if !live || claims.lxm.as_deref() != Some(PUSH_LXM) {
-        return None;
-    }
-    let iss = Did::new_owned(&claims.iss).ok()?;
+    let now = i64::try_from(state.clock.now_unix_micros().raw() / 1_000_000).ok()?;
+    Checks::new(Audience::Skip, MethodRule::Is(PUSH_LXM))
+        .check(&token, now)
+        .ok()?;
+    let iss = Did::new_owned(&token.unverified().iss).ok()?;
     let key = resolve_signing_key(&*state.directory, &iss).await.ok()?;
     token.verify(&key).ok()?;
     // check audience after `verify` or `state.private.knot` timing leaks private repos
-    let audience = claims
-        .aud
-        .split_once('#')
-        .map_or(claims.aud.as_str(), |(did, _)| did);
-    let aimed = |repo: &Did<DefaultStr>| {
-        audience == repo.as_str()
-            || state
-                .private
-                .knot(repo)
-                .is_none_or(|knot| audience.eq_ignore_ascii_case(&knot))
+    let aimed = |audience: &str| {
+        let audience = audience.split_once('#').map_or(audience, |(did, _)| did);
+        repos.iter().all(|repo| {
+            audience == repo.as_str()
+                || state
+                    .private
+                    .knot(repo)
+                    .is_none_or(|knot| audience.eq_ignore_ascii_case(&knot))
+        })
     };
-    repos.iter().all(aimed).then_some(Verified(iss))
+    Checks::new(Audience::Matches(&aimed), MethodRule::Is(PUSH_LXM))
+        .check(&token, now)
+        .ok()?;
+    Some(Verified(iss))
 }
 
 #[derive(Clone, Default)]
@@ -156,81 +153,108 @@ impl Private {
 pub(crate) struct OptionalAuth(pub(crate) Option<Viewer>);
 
 pub(crate) enum Viewer {
-    Service(VerifiedServiceAuth<'static>),
+    Service(Verified),
     /// from `x-tangled-viewer` or bobbin's cookie, never next to an authorization header
     Token(Verified),
 }
 
 impl Viewer {
     pub(crate) fn did(&self) -> Did<&str> {
-        match self {
-            Self::Service(auth) => auth.did(),
-            Self::Token(viewer) => viewer.did().borrow(),
-        }
+        self.verified_ref().did().borrow()
     }
 
     pub(crate) fn verified(&self) -> Verified {
+        self.verified_ref().clone()
+    }
+
+    fn verified_ref(&self) -> &Verified {
         match self {
-            Self::Service(auth) => Verified(auth.did().into_static()),
-            Self::Token(viewer) => viewer.clone(),
+            Self::Service(viewer) | Self::Token(viewer) => viewer,
         }
     }
 }
 
 /// the caller, whose token has to be for this route
-pub(crate) struct Auth(pub(crate) VerifiedServiceAuth<'static>);
+pub(crate) struct Auth(pub(crate) Verified);
 
 impl FromRequestParts<AppState> for OptionalAuth {
-    type Rejection = ServiceAuthError;
+    type Rejection = XrpcError;
 
     async fn from_request_parts(
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        let ExtractOptionalServiceAuth(auth) =
-            ExtractOptionalServiceAuth::from_request_parts(parts, state).await?;
-        let Some(auth) = auth else {
-            let viewer = viewer::named(&parts.method, &parts.headers, state);
-            return Ok(Self(viewer.map(Viewer::Token)));
+        let viewer = match service_auth(parts, state).await? {
+            Some(caller) => Viewer::Service(caller),
+            None => match viewer::named(&parts.method, &parts.headers, state) {
+                Some(viewer) => Viewer::Token(viewer),
+                None => return Ok(Self(None)),
+            },
         };
-        for_route(parts, &auth)?;
-        Ok(Self(Some(Viewer::Service(auth))))
+        Ok(Self(Some(viewer)))
     }
 }
 
 impl FromRequestParts<AppState> for Auth {
-    type Rejection = ServiceAuthError;
+    type Rejection = XrpcError;
 
     async fn from_request_parts(
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        let ExtractServiceAuth(auth) = ExtractServiceAuth::from_request_parts(parts, state).await?;
-        for_route(parts, &auth)?;
-        Ok(Self(auth))
+        let caller = service_auth(parts, state)
+            .await?
+            .ok_or_else(|| refused("missing Authorization header"))?;
+        Ok(Self(caller))
     }
 }
 
-fn for_route(parts: &Parts, auth: &VerifiedServiceAuth<'_>) -> Result<(), ServiceAuthError> {
+fn refused(why: impl std::fmt::Display) -> XrpcError {
+    XrpcError::AuthRequired(why.to_string())
+}
+
+// only a missing header reads as anonymous, a broken one is refused
+async fn service_auth(parts: &Parts, state: &AppState) -> Result<Option<Verified>, XrpcError> {
+    let Some(bearer) = bearer_of(&parts.headers) else {
+        return Ok(None);
+    };
+    let token = bearer.map_err(refused)?;
     let route = parts
         .extensions
         .get::<MatchedPath>()
         .and_then(|path| path.as_str().strip_prefix("/xrpc/"))
-        .and_then(|route| Nsid::new_owned(route).ok());
-    let lxm = auth.lxm();
-    let refused = match route {
-        Some(route)
-            if lxm
-                .as_ref()
-                .is_some_and(|lxm| lxm.as_str() == route.as_str()) =>
-        {
-            return Ok(());
-        }
-        Some(route) => ClaimsError::MethodMismatch {
-            expected: route,
-            actual: lxm.and_then(|lxm| Nsid::new_owned(lxm.as_str()).ok()),
-        },
-        None => ClaimsError::MissingField("an xrpc route"),
+        .and_then(|route| Nsid::<DefaultStr>::new_owned(route).ok())
+        .ok_or_else(|| refused("not an xrpc route"))?;
+    let config = &state.service_auth_config;
+    let services: Vec<&str> = config
+        .allowed_services()
+        .iter()
+        .map(|s| s.as_str())
+        .collect();
+    let service = config.service_did();
+    let now = i64::try_from(state.clock.now_unix_micros().raw() / 1_000_000).unwrap_or(i64::MAX);
+    let audience = Audience::Exact {
+        did: service.as_str(),
+        services: &services,
     };
-    Err(ServiceAuthError::JwtError(refused))
+    let checks = Checks {
+        jti: JtiRule::Required,
+        ..Checks::new(audience, MethodRule::Is(route.as_str()))
+    };
+    let passed = checks.check(&token, now).map_err(refused)?;
+    let claims = token.unverified();
+    let iss = Did::new_owned(&claims.iss).map_err(refused)?;
+    let key = resolve_signing_key(&*state.directory, &iss)
+        .await
+        .map_err(refused)?;
+    token.verify(&key).map_err(refused)?;
+    // record jti only after `verify`, or anyone can burn a jti they've seen
+    let aud = DidService::new_owned(&claims.aud).map_err(refused)?;
+    let jti = passed.jti.ok_or_else(|| refused("token has no jti"))?;
+    config
+        .replay_store()
+        .check_and_insert(ReplayKey::new(iss.clone(), aud, jti), passed.retain_until)
+        .await
+        .map_err(refused)?;
+    Ok(Some(Verified(iss)))
 }

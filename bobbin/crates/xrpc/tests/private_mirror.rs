@@ -1858,6 +1858,18 @@ fn viewer_token(viewer: &ServiceSigner, audience: &str, lxm: &str) -> String {
     )
 }
 
+fn dated(who: &ServiceSigner, audience: &str, lxm: &str, iat: u64, exp: u64) -> String {
+    let claims = json!({
+        "iss": who.did().as_str(),
+        "aud": audience,
+        "lxm": lxm,
+        "iat": iat,
+        "exp": exp,
+        "jti": format!("{iat}-{exp}"),
+    });
+    service_jwt::sign(who, "JWT", &claims)
+}
+
 fn push(who: &ServiceSigner, lxm: &str, at: u64) -> String {
     who.token(
         &Did::new_owned(KNOT).unwrap(),
@@ -1935,6 +1947,8 @@ async fn a_refused_private_write_is_answered_as_one_to_an_unknown_repo() {
         Some(stranger.clone()),
         Some(forged),
         Some(push(&w.owner, PUSH, now() - 3600)),
+        Some(dated(&w.owner, KNOT, PUSH, now() + 3600, now() + 3660)),
+        Some(dated(&w.owner, KNOT, PUSH, now(), now() + 301)),
         Some(push(&w.owner, "org.tangled.git.uploadPack", now())),
         Some(aimed(&w.owner, "did:web:knot.example")),
         Some("not a jwt".to_owned()),
@@ -1987,6 +2001,48 @@ async fn a_push_token_is_read_whatever_the_case_of_its_scheme() {
     w.app.clone().oneshot(request).await.unwrap();
     let asked = w.asked().await;
     assert_eq!(vouched(asked.last().unwrap()).len(), 1);
+}
+
+#[tokio::test]
+async fn a_token_issued_in_the_future_reads_nothing() {
+    let w = world().await;
+    let (soon, later) = (now() + 3600, now() + 3660);
+    let token = dated(&w.owner, BOBBIN, BRANCHES, soon, later);
+    let response = w
+        .bearing(BRANCHES, &format!("repo={PRIVATE}"), Some(&token))
+        .await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_token_that_lives_over_five_minutes_reads_nothing() {
+    let w = world().await;
+    let token = dated(&w.owner, BOBBIN, BRANCHES, now(), now() + 301);
+    let response = w
+        .bearing(BRANCHES, &format!("repo={PRIVATE}"), Some(&token))
+        .await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_token_that_expired_inside_the_clock_skew_still_reads_once() {
+    let w = world().await;
+    let token = dated(&w.owner, BOBBIN, BRANCHES, now() - 90, now() - 30);
+    let query = format!("repo={PRIVATE}");
+    let first = w.bearing(BRANCHES, &query, Some(&token)).await;
+    assert_eq!(first.status(), StatusCode::OK);
+    let again = w.bearing(BRANCHES, &query, Some(&token)).await;
+    assert_eq!(again.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_token_that_expired_past_the_clock_skew_reads_nothing() {
+    let w = world().await;
+    let token = dated(&w.owner, BOBBIN, BRANCHES, now() - 140, now() - 80);
+    let response = w
+        .bearing(BRANCHES, &format!("repo={PRIVATE}"), Some(&token))
+        .await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]

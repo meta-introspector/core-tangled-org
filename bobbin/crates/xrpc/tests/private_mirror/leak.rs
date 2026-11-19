@@ -376,7 +376,7 @@ fn bobbins(keys: &Keys, lxm: &str) -> String {
 
 fn callers(keys: &Arc<Keys>) -> Vec<Caller> {
     type Mint = fn(&Keys, &str) -> Option<String>;
-    let minted: [(&str, Mint); 10] = [
+    let minted: [(&str, Mint); 12] = [
         ("nobody", |_, _| None),
         ("a stranger", |k, lxm| {
             Some(credential(&k.stranger, lxm, &[]))
@@ -388,7 +388,15 @@ fn callers(keys: &Arc<Keys>) -> Vec<Caller> {
             Some(credential(&k.former, lxm, &[]))
         }),
         ("the owner, expired", |k, lxm| {
-            Some(credential(&k.owner, lxm, &[("exp", json!(now() - 10))]))
+            Some(credential(&k.owner, lxm, &[("exp", json!(now() - 70))]))
+        }),
+        ("the owner, issued in the future", |k, lxm| {
+            let at = now() + 3600;
+            let issued = [("iat", json!(at)), ("exp", json!(at + 60))];
+            Some(credential(&k.owner, lxm, &issued))
+        }),
+        ("the owner, with a token that lives too long", |k, lxm| {
+            Some(credential(&k.owner, lxm, &[("exp", json!(now() + 301))]))
         }),
         // a push token's audience is the mirror's to check. a write gets a stranger's token here
         ("a token for another audience", |k, lxm| {

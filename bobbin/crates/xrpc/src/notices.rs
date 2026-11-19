@@ -2,13 +2,12 @@ use axum::Json;
 use axum::extract::State;
 use axum::routing::post;
 use bobbin_space_sync::SpaceNotice;
-use jacquard_axum::service_auth::VerifiedServiceAuth;
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-use crate::auth::Auth;
+use crate::auth::{Auth, Verified};
 use crate::{AppState, Routes, XrpcError};
 
 type Kind = fn(Vec<Did<DefaultStr>>) -> SpaceNotice;
@@ -47,7 +46,7 @@ pub(crate) fn routes() -> Routes {
 async fn notice(
     state: AppState,
     kind: Kind,
-    auth: VerifiedServiceAuth<'static>,
+    auth: Verified,
     body: Value,
 ) -> Result<Json<Value>, XrpcError> {
     let Some(notices) = state.mirror_notices.as_ref() else {

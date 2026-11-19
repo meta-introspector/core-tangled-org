@@ -4,13 +4,12 @@ use axum::extract::State;
 use bobbin_codesearch::{CodeSearchError, FileMatch, Range, extract_did};
 use futures::{StreamExt as _, stream};
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
-use jacquard_common::IntoStatic as _;
 use jacquard_common::types::did::Did;
 use lexicons::org_tangled::temp::search::search_code::{
     self, Chunk, FileResult, Highlight, SearchCodeOutput,
 };
 
-use crate::auth::{Auth, Viewer};
+use crate::auth::Auth;
 use crate::{AppState, FETCH_CONCURRENCY, XrpcError, view::build_repo_view_basic};
 
 const DEFAULT_LIMIT: i64 = 50;
@@ -21,8 +20,8 @@ pub(crate) async fn search_code(
     Auth(auth): Auth,
     ExtractXrpc(params): ExtractXrpc<search_code::SearchCodeRequest>,
 ) -> Result<XrpcResponse<search_code::SearchCodeRequest>, XrpcError> {
-    let viewer = auth.did().into_static();
-    let state = state.seen_by(Some(&Viewer::Service(auth).verified()));
+    let viewer = auth.did().clone();
+    let state = state.seen_by(Some(&auth));
     search_code_inner(&state, Some(&viewer), params).await
 }
 

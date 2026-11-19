@@ -509,29 +509,6 @@ impl AppState {
     }
 }
 
-impl service_auth::ServiceAuth for AppState {
-    type Resolver = Directory;
-
-    fn service_did(&self) -> Did<&str> {
-        self.service_auth_config.service_did()
-    }
-    fn resolver(&self) -> &Self::Resolver {
-        self.service_auth_config.resolver()
-    }
-    fn require_lxm(&self) -> bool {
-        service_auth::ServiceAuth::require_lxm(&self.service_auth_config)
-    }
-    fn allowed_services(&self) -> &[jacquard_common::SmolStr] {
-        self.service_auth_config.allowed_services()
-    }
-    fn replay_protection_enabled(&self) -> bool {
-        self.service_auth_config.replay_protection_enabled()
-    }
-    fn replay_store(&self) -> &dyn jacquard_axum::service_auth::ReplayStore {
-        self.service_auth_config.replay_store()
-    }
-}
-
 pub fn router(state: AppState) -> Router {
     router_and_served(state).0
 }
@@ -840,9 +817,10 @@ impl Routes {
 struct LatencyFreeTrace;
 
 async fn did_document(State(state): State<AppState>) -> Response {
-    use service_auth::ServiceAuth;
-
-    match service_did_document(state.service_did().as_str(), state.signer.as_deref()) {
+    match service_did_document(
+        state.service_auth_config.service_did().as_str(),
+        state.signer.as_deref(),
+    ) {
         Some(doc) => ([(CONTENT_TYPE, "application/did+json")], Json(doc)).into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
     }
@@ -1032,7 +1010,7 @@ where
 pub(crate) struct Seen(AppState);
 
 impl FromRequestParts<AppState> for Seen {
-    type Rejection = service_auth::ServiceAuthError;
+    type Rejection = XrpcError;
 
     async fn from_request_parts(
         parts: &mut Parts,
