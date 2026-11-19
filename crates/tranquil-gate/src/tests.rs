@@ -1,7 +1,5 @@
 use super::*;
 use axum::{body::Body, http::Request};
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use k256::ecdsa::{Signature, signature::Signer};
 use tower::ServiceExt;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
@@ -69,16 +67,18 @@ async fn setup_with_peers(peers: &[&MockServer]) -> (App, MockServer) {
 }
 
 fn token(app: &App, aud: &str, lxm: &str, exp: u64, key: Option<&SigningKey>) -> String {
-    let payload = json!({"iss": ACTOR, "aud": aud, "lxm": lxm, "iat": now(), "exp": exp, "jti": format!("test-{lxm}")});
-    let input = format!(
-        "{}.{}",
-        URL_SAFE_NO_PAD.encode(br#"{"alg":"ES256K","typ":"JWT"}"#),
-        URL_SAFE_NO_PAD.encode(serde_json::to_vec(&payload).unwrap())
-    );
-    let signature: Signature = key
-        .unwrap_or(&app.config.signing_key)
-        .sign(input.as_bytes());
-    format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature.to_bytes()))
+    let jti = format!("test-{lxm}");
+    let claims = service_jwt::Claims {
+        iss: ACTOR,
+        aud,
+        sub: None,
+        lxm: Some(lxm),
+        iat: now(),
+        exp,
+        jti: Some(&jti),
+    };
+    let key = key.unwrap_or(&app.config.signing_key);
+    service_jwt::mint(key, &claims, &service_jwt::Bound::default())
 }
 
 const ROUTE: &str = "/xrpc/org.tangled.delegation.createAccount";
@@ -186,6 +186,43 @@ async fn requires_an_email_not_the_did_fallback_and_rejects_replay() {
             .count(),
         1
     );
+}
+
+#[tokio::test]
+async fn the_resolver_token_is_the_gates_own_and_never_repeats() {
+    let (app, server) = setup().await;
+    email(&server, vec!["person@example.com"]).await;
+    assert!(app.gate.check(ACTOR).await.is_ok());
+    assert!(app.gate.check(ACTOR).await.is_ok());
+    let tokens: Vec<_> = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|r| r.method == "POST")
+        .map(|r| {
+            let header = r.headers.get("authorization").unwrap().to_str().unwrap();
+            service_jwt::Token::parse(header.strip_prefix("Bearer ").unwrap()).unwrap()
+        })
+        .collect();
+    assert_eq!(tokens.len(), 2);
+    let key = app
+        .config
+        .signing_key
+        .verifying_key()
+        .to_encoded_point(true);
+    let public = jacquard_common::service_auth::PublicKey::from_k256_bytes(key.as_bytes()).unwrap();
+    for token in &tokens {
+        token.verify(&public).unwrap();
+        let claims = token.unverified();
+        assert_eq!(token.header().typ, "JWT");
+        assert_eq!(claims.iss, GATE);
+        assert_eq!(claims.aud, "did:web:deliberi.example");
+        assert_eq!(claims.lxm.as_deref(), Some(RESOLVE));
+        assert_eq!(claims.exp - claims.iat, 60);
+    }
+    assert_ne!(tokens[0].unverified().jti, tokens[1].unverified().jti);
+    assert!(tokens[0].unverified().jti.is_some());
 }
 
 #[tokio::test]
