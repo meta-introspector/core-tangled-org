@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/identity"
+	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/go-chi/chi/v5"
 	"tangled.org/core/deliberi/analytics"
 	"tangled.org/core/deliberi/config"
@@ -17,8 +19,12 @@ import (
 	delxrpc "tangled.org/core/deliberi/xrpc"
 	"tangled.org/core/idresolver"
 	"tangled.org/core/log"
+	"tangled.org/core/repoident"
+	"tangled.org/core/spindle/netguard"
 	"tangled.org/core/xrpc/serviceauth"
 )
+
+const spaceNoticeQueue = 256
 
 func Run(ctx context.Context, cfg *config.Config) error {
 	ctx, cancel := context.WithCancel(ctx)
@@ -80,6 +86,19 @@ func Run(ctx context.Context, cfg *config.Config) error {
 		KV:          emailKV,
 	}
 
+	syncDone := make(chan struct{})
+	if sync := newPrivateSyncFromConfig(cfg, signer, resolver.Directory(), ingester); sync != nil {
+		notices := make(chan delxrpc.SpaceNotice, spaceNoticeQueue)
+		sync.notices = notices
+		x.SpaceNotices = notices
+		go func() {
+			defer close(syncDone)
+			sync.Run(ctx)
+		}()
+	} else {
+		close(syncDone)
+	}
+
 	srv := &http.Server{Addr: cfg.ListenAddr, Handler: chiMount(x, signer)}
 	go func() {
 		logger.Info("starting http server", "addr", cfg.ListenAddr)
@@ -98,8 +117,8 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		logger.Error("http shutdown", "err", err)
 	}
-	// ingest has to finish its transaction before the db closes
 	<-ingestDone
+	<-syncDone
 	if err := database.Close(); err != nil {
 		logger.Error("db close", "err", err)
 	}
@@ -107,7 +126,22 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	return nil
 }
 
-// signer is nil when private repos are off
+func newPrivateSyncFromConfig(cfg *config.Config, signer *serviceauth.Signer, dir identity.Directory, ing *Ingester) *privateSync {
+	if signer == nil || cfg.MirrorUrl == "" || cfg.MirrorDid == "" || cfg.PocketUrl == "" {
+		return nil
+	}
+	// knotHttp dials urls from untrusted repo did docs
+	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	if !cfg.Dev {
+		dialer.Control = netguard.RefuseSpecialPurposeAddrs
+	}
+	knotHttp := &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{DialContext: dialer.DialContext}}
+	plain := &http.Client{Timeout: 30 * time.Second}
+
+	mirror := newMirrorClient(cfg.MirrorUrl, syntax.DID(cfg.MirrorDid), signer, dir, plain, knotHttp, repoident.SchemeFor(cfg.Dev))
+	return newPrivateSync(ing, mirror, newPocketClient(cfg.PocketUrl, syntax.DID(cfg.PocketServiceDid), signer, plain))
+}
+
 func chiMount(x *delxrpc.Xrpc, signer *serviceauth.Signer) http.Handler {
 	mux := chi.NewRouter()
 	doc := identity.DIDDocument{

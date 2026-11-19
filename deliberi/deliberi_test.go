@@ -83,3 +83,47 @@ func TestDIDDocumentCarriesTheSigningKey(t *testing.T) {
 		t.Fatalf("the signed document lost deliberi's service: %+v", doc.Service)
 	}
 }
+
+func TestPrivateRepoSyncNeedsEverythingItReadsFrom(t *testing.T) {
+	signer, _ := newTestSigner(t)
+	full := config.Config{MirrorUrl: "http://mirror.example", MirrorDid: "did:web:mirror.example", PocketUrl: "http://pocket.example"}
+	ing := newTestIngester(t, fakeBobbin{})
+
+	if newPrivateSyncFromConfig(&full, signer, identity.NewMockDirectory(), ing) == nil {
+		t.Fatal("no sync with everything configured")
+	}
+	for name, off := range map[string]func(*config.Config){
+		"mirror url": func(c *config.Config) { c.MirrorUrl = "" },
+		"mirror did": func(c *config.Config) { c.MirrorDid = "" },
+		"pocket url": func(c *config.Config) { c.PocketUrl = "" },
+	} {
+		cfg := full
+		off(&cfg)
+		if newPrivateSyncFromConfig(&cfg, signer, identity.NewMockDirectory(), ing) != nil {
+			t.Errorf("a sync without the %s", name)
+		}
+	}
+	if newPrivateSyncFromConfig(&full, nil, identity.NewMockDirectory(), ing) != nil {
+		t.Error("a sync without a signing key")
+	}
+}
+
+func TestKnotsAreNotDialedOnSpecialAddressesUnlessDev(t *testing.T) {
+	signer, _ := newTestSigner(t)
+	knot := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(knot.Close)
+	ing := newTestIngester(t, fakeBobbin{})
+
+	for dev, wantDialed := range map[bool]bool{false: false, true: true} {
+		cfg := config.Config{MirrorUrl: "http://mirror.example", MirrorDid: "did:web:mirror.example", PocketUrl: "http://pocket.example", Dev: dev}
+		knotHttp := newPrivateSyncFromConfig(&cfg, signer, identity.NewMockDirectory(), ing).mirror.(*mirrorClient).knotHttp
+
+		resp, err := knotHttp.Get(knot.URL)
+		if resp != nil {
+			resp.Body.Close()
+		}
+		if dialed := err == nil; dialed != wantDialed {
+			t.Errorf("dev=%v: dialed the loopback knot = %v (%v), want %v", dev, dialed, err, wantDialed)
+		}
+	}
+}
