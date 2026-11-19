@@ -72,6 +72,16 @@
 	{/snippet}
 </Story>
 
+<!-- the pin editor sizes its tiles with an invisible card that has no owner yet -->
+<Story
+	name="Without owner"
+	args={{ repo: { ...repo, ownerHandle: "" }, links: false, showOwner: false }}
+	play={async ({ canvas }) => {
+		await expect(canvas.getByText("core")).toBeVisible();
+		await expect(canvas.queryByRole("link")).toBeNull();
+	}}
+/>
+
 <!-- popular repo: every stat abbreviates -->
 <Story
 	name="Large counts"

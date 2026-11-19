@@ -231,8 +231,9 @@
 				const owner = resolved.ownerHandle;
 				if (identifier.toLowerCase() !== owner.toLowerCase()) {
 					// no leading slash: resolve takes the path verbatim. a leading one makes it a
-					// route id, which drops `(group)` segments and throws on `[` in a file path
-					void goto(resolve(`${owner}/${suffix}${search}` as "/"));
+					// route id, which drops `(group)` segments and throws on `[` in a file path.
+					// `./` keeps a did owner (`did:plc:...`) from reading as a url scheme
+					void goto(resolve(`./${owner}/${suffix}${search}` as "/"));
 				}
 			})
 			// failures surface through the error boundary instead

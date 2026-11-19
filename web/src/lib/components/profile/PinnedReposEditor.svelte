@@ -213,6 +213,7 @@
 		<div class="invisible col-start-1 row-start-1" inert aria-hidden="true">
 			<RepoCard
 				repo={PLACEHOLDER}
+				links={false}
 				starButton={false}
 				showOwner={false}
 				uniformHeight
