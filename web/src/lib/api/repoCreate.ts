@@ -1,6 +1,6 @@
 import { ClientResponseError, ok } from "@atcute/client";
 import type { Datetime, Did } from "@atcute/lexicons/syntax";
-import { nsidOf, recordKeyOf, type Cid } from "#lib/api/syntax.ts";
+import { recordKeyOf, type Cid } from "#lib/api/syntax.ts";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitIndexedRecord } from "#lib/api/awaitRecord.ts";
 import { hostForKnot, serviceUrlFor } from "#lib/api/_request.ts";
@@ -9,12 +9,15 @@ import { branches } from "#lib/api/knotmirror.ts";
 import { mainSchema as createRepoSchema } from "#lib/api/lexicons/types/org/tangled/repo/createRepo.ts";
 import type { Main as DeclarationRecord } from "#lib/api/lexicons/types/org/tangled/repo/declaration.ts";
 import { mainSchema as deleteRepoSchema } from "#lib/api/lexicons/types/org/tangled/repo/deleteRepo.ts";
-import { createRecord, deleteRecord, readRecord, type WrittenRecord } from "#lib/api/write.ts";
+import { createRecord, deleteRecord, type WrittenRecord } from "#lib/api/write.ts";
 import { pingIndexNow } from "#lib/api/indexnow.ts";
+import { keepLeaseOn } from "#lib/api/leases.ts";
+import { DECLARATION_COLLECTION, nameTaken } from "#lib/api/declaration.ts";
+import { putPocketRecord } from "#lib/api/pocket.ts";
+import { getRepoByRepoDid } from "#lib/api/records.ts";
 import { sleep } from "#lib/sleep.ts";
 import { serviceDidForHost } from "#lib/auth/agent.ts";
 
-const DECLARATION_COLLECTION = nsidOf("org.tangled.repo.declaration");
 const MIRROR_BUDGET_MS = 30_000;
 const MIRROR_FIRST_POLL_MS = 250;
 const MIRROR_LAST_POLL_MS = 2_000;
@@ -28,6 +31,7 @@ export interface RepoCreationInput {
 	knot: string;
 	spindle?: string;
 	forkOf?: Did;
+	private?: boolean;
 }
 
 export interface CreatedRepo {
@@ -105,11 +109,26 @@ const isMirrored = async (mirror: BobbinContext, repo: Did, needBranches: boolea
 // giving up isn't a failure, the page has its own not-synced state
 const awaitMirrored = async (bobbinUrl: string, repoDid: Did, forkOf?: Did): Promise<void> => {
 	const mirror = createBobbinClient({ serviceUrl: bobbinUrl });
-	const deadline = Date.now() + MIRROR_BUDGET_MS;
 	// the mirror knows a fork before the upstream's commits reach it, and that page reads as empty
 	const needBranches = forkOf ? await isMirrored(mirror, forkOf, true) : false;
+	await pollUntil(() => isMirrored(mirror, repoDid, needBranches));
+};
+
+// the viewer cookie is what lets bobbin answer for a private repo, and only once it has proven the owner
+const awaitShown = (bobbinUrl: string, repoDid: Did): Promise<void> => {
+	const bobbin = createBobbinClient({ serviceUrl: bobbinUrl });
+	return pollUntil(() =>
+		getRepoByRepoDid(bobbin, repoDid).then(
+			() => true,
+			() => false
+		)
+	);
+};
+
+const pollUntil = async (ready: () => Promise<boolean>): Promise<void> => {
+	const deadline = Date.now() + MIRROR_BUDGET_MS;
 	let delay = MIRROR_FIRST_POLL_MS;
-	while (!(await isMirrored(mirror, repoDid, needBranches)) && Date.now() + delay < deadline) {
+	while (!(await ready()) && Date.now() + delay < deadline) {
 		await sleep(delay);
 		delay = Math.min(delay * 2, MIRROR_LAST_POLL_MS);
 	}
@@ -170,7 +189,8 @@ export const createRepo = async (
 	if (!input.knot) throw new Error("Select a knot.");
 	if (agent.sub !== input.ownerDid) throw new Error("The active account changed. Try again.");
 
-	if (await readRecord<DeclarationRecord>(agent, DECLARATION_COLLECTION, recordKeyOf(rkey)))
+	const pocket = createBobbinClient({ serviceUrl: bobbinUrl, agent });
+	if (await nameTaken(agent, pocket, recordKeyOf(rkey), Boolean(input.private)))
 		throw new Error(
 			`A repository named "${name}" already exists in your account. Choose another name.`
 		);
@@ -188,6 +208,7 @@ export const createRepo = async (
 				...(input.defaultBranch ? { defaultBranch: input.defaultBranch } : {}),
 				...(description ? { description } : {}),
 				...(spindle ? { spindle: serviceDidForHost(spindle) as Did } : {}),
+				...(input.private ? { private: true } : {}),
 				...(input.forkOf
 					? {
 							source: {
@@ -219,8 +240,17 @@ export const createRepo = async (
 			repo: repoDid,
 			createdAt
 		};
-		written = await createRecord(agent, DECLARATION_COLLECTION, declaration, recordKeyOf(rkey));
-		await awaitIndexedRecord(createBobbinClient({ serviceUrl: bobbinUrl }), written);
+		if (input.private) {
+			await putPocketRecord(pocket, DECLARATION_COLLECTION, recordKeyOf(rkey), declaration);
+		} else {
+			written = await createRecord(
+				agent,
+				DECLARATION_COLLECTION,
+				declaration,
+				recordKeyOf(rkey)
+			);
+			await awaitIndexedRecord(createBobbinClient({ serviceUrl: bobbinUrl }), written);
+		}
 	} catch (cause) {
 		const recordRollback = written ? await deleteDeclaration(agent, rkey, written.cid) : null;
 		const knotRollback = recordRollback ? null : await deleteKnotRepo(agent, input, repoDid);
@@ -231,8 +261,13 @@ export const createRepo = async (
 		);
 	}
 
-	await awaitMirrored(bobbinUrl, repoDid, input.forkOf);
-	pingIndexNow(`https://tangled.org/${input.ownerHandle}/${name}`);
+	if (input.private) {
+		keepLeaseOn(agent, { repoDid, knot: input.knot, private: true });
+		await awaitShown(bobbinUrl, repoDid);
+	} else {
+		await awaitMirrored(bobbinUrl, repoDid, input.forkOf);
+		pingIndexNow(`https://tangled.org/${input.ownerHandle}/${name}`);
+	}
 
 	return {
 		ownerHandle: input.ownerHandle,

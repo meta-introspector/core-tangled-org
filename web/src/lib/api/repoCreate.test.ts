@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
+import { ClientResponseError } from "@atcute/client";
 import type { Did } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
+import type { BobbinContext } from "#lib/api/client.ts";
 
 const agent = {
 	sub: "did:plc:alice"
@@ -10,11 +12,15 @@ interface HarnessOptions {
 	createError?: Error;
 	recordError?: Error;
 	putError?: Error;
-	readError?: Error;
-	existing?: { value: Record<string, unknown>; cid?: string | null } | null;
+	lookupError?: Error;
+	publicNameTaken?: boolean;
 	mirrorMisses?: number;
 	emptyAnswers?: number;
 	upstreamBranches?: string[];
+	pocketHolds?: Record<string, unknown> | null;
+	pocketReadError?: Error;
+	pocketPutError?: Error;
+	shownMisses?: number;
 }
 
 // mocks have to be installed before the module is loaded
@@ -22,11 +28,15 @@ const load = async ({
 	createError,
 	recordError,
 	putError,
-	readError,
-	existing = null,
+	lookupError,
+	publicNameTaken = false,
 	mirrorMisses = 0,
 	emptyAnswers = 0,
-	upstreamBranches = ["main"]
+	upstreamBranches = ["main"],
+	pocketHolds = null,
+	pocketReadError,
+	pocketPutError,
+	shownMisses = 0
 }: HarnessOptions = {}) => {
 	vi.resetModules();
 	const events: string[] = [];
@@ -54,20 +64,15 @@ const load = async ({
 		events.push("record:delete");
 	});
 
-	const readRecord = vi.fn(async () => {
-		if (readError) throw readError;
-		return existing === null
-			? null
-			: {
-					value: existing.value,
-					written:
-						existing.cid === null
-							? null
-							: {
-									uri: "at://did:plc:alice/sh.tangled.repo/demo",
-									cid: existing.cid ?? "existing-cid"
-								}
-				};
+	const readRecord = vi.fn(async () => null);
+	const getRepoByName = vi.fn(async (_ctx: BobbinContext, _owner: string, _name: string) => {
+		if (lookupError) throw lookupError;
+		if (publicNameTaken) return { uri: "at://did:plc:theirs/org.tangled.repo.manifest/self" };
+		throw new ClientResponseError({
+			status: 404,
+			data: { error: "NotFound" },
+			headers: new Headers()
+		});
 	});
 
 	let misses = mirrorMisses;
@@ -80,9 +85,34 @@ const load = async ({
 		return { branches: empties-- > 0 ? [] : [{ name: "main" }] };
 	});
 
+	const pocketPut = vi.fn(async (_ctx, _collection, _rkey, record) => {
+		events.push("pocket:put");
+		if (pocketPutError) throw pocketPutError;
+		records.push(record);
+	});
+	const pocketRead = vi.fn(async () => {
+		if (pocketReadError) throw pocketReadError;
+		return pocketHolds;
+	});
+	const keepLeaseOn = vi.fn(() => {
+		events.push("lease:keep");
+	});
+	let shown = shownMisses;
+	const getRepoByRepoDid = vi.fn(async () => {
+		events.push("bobbin:show");
+		if (shown-- > 0) throw new Error("RepoNotFound");
+		return { uri: "at://did:plc:repo/org.tangled.repo.manifest/self" };
+	});
+	const pingIndexNow = vi.fn();
+
+	vi.doMock("./pocket", () => ({ putPocketRecord: pocketPut, readPocketRecord: pocketRead }));
+	vi.doMock("./leases", () => ({ keepLeaseOn }));
+	vi.doMock("./records", () => ({ getRepoByName, getRepoByRepoDid }));
+	vi.doMock("./indexnow", () => ({ pingIndexNow }));
 	vi.doMock("./knotmirror", () => ({ branches: listBranches }));
 	vi.doMock("./write", () => ({ createRecord, putRecord, deleteRecord, readRecord }));
 	vi.doMock("./client", () => ({
+		ClientResponseError,
 		createBobbinClient: ({
 			serviceUrl,
 			agent: caller
@@ -90,6 +120,7 @@ const load = async ({
 			serviceUrl: string;
 			agent?: OAuthUserAgent;
 		}) => ({
+			serviceUrl,
 			xrpc: {
 				call: async (_schema: unknown, options: { input?: Record<string, unknown> }) => {
 					if (serviceUrl === "https://bobbin.test") {
@@ -124,7 +155,13 @@ const load = async ({
 		putRecord,
 		deleteRecord,
 		readRecord,
-		listBranches
+		getRepoByName,
+		listBranches,
+		pocketPut,
+		pocketRead,
+		keepLeaseOn,
+		getRepoByRepoDid,
+		pingIndexNow
 	};
 };
 
@@ -259,24 +296,25 @@ describe("repository creation", () => {
 	});
 
 	it("refuses a name the account already has instead of failing inside the pds", async () => {
-		const { api, events, readRecord } = await load({
-			existing: {
-				value: { $type: "org.tangled.repo.declaration", repo: "did:plc:theirs" }
-			}
-		});
+		const { api, events, getRepoByName } = await load({ publicNameTaken: true });
 
 		await expect(api.createRepo(agent, "https://bobbin.test", input)).rejects.toThrow(
 			'A repository named "Demo" already exists in your account. Choose another name.'
 		);
 
-		expect(readRecord).toHaveBeenCalledWith(agent, "org.tangled.repo.declaration", "demo");
+		expect(getRepoByName).toHaveBeenCalledWith(
+			expect.objectContaining({ serviceUrl: "https://bobbin.test" }),
+			"did:plc:alice",
+			"demo",
+			undefined
+		);
 		expect(events).toEqual([]);
 	});
 
-	it("fails immediately when readRecord throws rather than proceeding with blind create", async () => {
-		const { api } = await load({ readError: new Error("PDS connection dropped") });
+	it("fails immediately when bobbin is down rather than proceeding with blind create", async () => {
+		const { api } = await load({ lookupError: new Error("bobbin connection dropped") });
 		await expect(api.createRepo(agent, "https://bobbin.test", input)).rejects.toThrow(
-			"PDS connection dropped"
+			"bobbin connection dropped"
 		);
 	});
 
@@ -291,6 +329,143 @@ describe("repository creation", () => {
 		expect(knotInputs[0]).toMatchObject({
 			source: { $type: "org.tangled.repo.defs#sourceTangled", did: "did:plc:upstream" }
 		});
+	});
+});
+
+describe("private repository creation", () => {
+	const secret = { ...input, private: true };
+
+	it("asks the knot for a private repo and declares it in pocket, not on the pds", async () => {
+		const { api, events, records, knotInputs, createRecord, readRecord, pocketPut } =
+			await load();
+
+		await api.createRepo(agent, "https://bobbin.test", secret);
+
+		expect(knotInputs[0]).toMatchObject({ name: "Demo", private: true });
+		expect(events.slice(0, 2)).toEqual(["knot:create", "pocket:put"]);
+		expect(pocketPut).toHaveBeenCalledWith(
+			expect.anything(),
+			"org.tangled.repo.declaration",
+			"demo",
+			expect.objectContaining({ $type: "org.tangled.repo.declaration", repo: "did:plc:repo" })
+		);
+		expect(records).toHaveLength(1);
+		expect(readRecord).not.toHaveBeenCalled();
+		expect(createRecord).not.toHaveBeenCalled();
+	});
+
+	it("never asks a public create's knot for a private repo", async () => {
+		const { api, knotInputs } = await load();
+
+		await api.createRepo(agent, "https://bobbin.test", input);
+
+		expect(knotInputs[0]).not.toHaveProperty("private");
+	});
+
+	it("deletes the knot's repo when pocket refuses the declaration", async () => {
+		const { api, events, keepLeaseOn } = await load({
+			pocketPutError: new Error("pocket down")
+		});
+
+		await expect(api.createRepo(agent, "https://bobbin.test", secret)).rejects.toThrow(
+			"pocket down"
+		);
+
+		expect(events).toEqual(["knot:create", "pocket:put", "knot:delete"]);
+		expect(keepLeaseOn).not.toHaveBeenCalled();
+	});
+
+	it("takes the first lease before waiting for bobbin to show the repo to its owner", async () => {
+		const { api, events, keepLeaseOn } = await load({ shownMisses: 2 });
+
+		await api.createRepo(agent, "https://bobbin.test", secret);
+
+		expect(keepLeaseOn).toHaveBeenCalledWith(agent, {
+			repoDid: "did:plc:repo",
+			knot: "knot.test",
+			private: true
+		});
+		expect(events.slice(2)).toEqual([
+			"lease:keep",
+			"bobbin:show",
+			"bobbin:show",
+			"bobbin:show"
+		]);
+	});
+
+	it("hands the repo back when bobbin never shows it", async () => {
+		vi.useFakeTimers();
+		try {
+			const { api, events } = await load({ shownMisses: Infinity });
+
+			const creating = api.createRepo(agent, "https://bobbin.test", secret);
+			await vi.advanceTimersByTimeAsync(60_000);
+
+			expect((await creating).repoDid).toBe("did:plc:repo");
+			expect(events).not.toContain("knot:delete");
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("tells search engines nothing about it", async () => {
+		const { api, pingIndexNow } = await load();
+
+		await api.createRepo(agent, "https://bobbin.test", secret);
+
+		expect(pingIndexNow).not.toHaveBeenCalled();
+	});
+
+	it("takes no lease and pings for a public repo", async () => {
+		const { api, keepLeaseOn, pingIndexNow } = await load();
+
+		await api.createRepo(agent, "https://bobbin.test", input);
+
+		expect(keepLeaseOn).not.toHaveBeenCalled();
+		expect(pingIndexNow).toHaveBeenCalledWith("https://tangled.org/alice.test/Demo");
+	});
+
+	it("refuses a name a public repo of the account already has", async () => {
+		const { api, events, readRecord } = await load({ publicNameTaken: true });
+
+		await expect(api.createRepo(agent, "https://bobbin.test", secret)).rejects.toThrow(
+			"already exists"
+		);
+		expect(readRecord).not.toHaveBeenCalled();
+		expect(events).toEqual([]);
+	});
+
+	it("refuses a name the account already holds in pocket, public or private", async () => {
+		const { api, events, pocketRead } = await load({ pocketHolds: { repo: "did:plc:theirs" } });
+
+		for (const wanted of [secret, input])
+			await expect(api.createRepo(agent, "https://bobbin.test", wanted)).rejects.toThrow(
+				"already exists"
+			);
+
+		expect(pocketRead).toHaveBeenCalledWith(
+			expect.anything(),
+			"org.tangled.repo.declaration",
+			"demo"
+		);
+		expect(events).toEqual([]);
+	});
+
+	it("won't make a private repo when pocket can't say whether the name is free", async () => {
+		const { api, events } = await load({ pocketReadError: new Error("pocket down") });
+
+		await expect(api.createRepo(agent, "https://bobbin.test", secret)).rejects.toThrow(
+			"pocket down"
+		);
+		expect(events).toEqual([]);
+	});
+
+	it("doesn't let a pocket outage block a public create", async () => {
+		const { api, events } = await load({ pocketReadError: new Error("pocket down") });
+
+		await api.createRepo(agent, "https://bobbin.test", input);
+
+		expect(events[0]).toBe("knot:create");
 	});
 });
 

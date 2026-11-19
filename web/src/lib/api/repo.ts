@@ -61,7 +61,7 @@ export const resolveRepoKnot = async (
 };
 
 // a repo bobbin has never indexed is a miss, not an error
-const fetchRepoByName = async (
+export const fetchRepoByName = async (
 	ctx: BobbinContext,
 	ownerDid: string,
 	name: string,
