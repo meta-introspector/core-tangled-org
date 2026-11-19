@@ -168,6 +168,20 @@ describe("service auth aud", () => {
 		expect(calls[0].aud).toBe("did:web:tangled.org#tangled_pocket");
 	});
 
+	it.each(["getRecord", "putRecord", "deleteRecord"])(
+		"pocket's %s lands on the same aud",
+		async (method) => {
+			const { calls } = await minted(`com.bad-example.pocket.${method}`);
+
+			expect(calls).toEqual([
+				{
+					aud: "did:web:tangled.org#tangled_pocket",
+					lxm: `com.bad-example.pocket.${method}`
+				}
+			]);
+		}
+	);
+
 	it("every other method is still minted for the service it is sent to", async () => {
 		const { calls } = await minted("org.tangled.temp.search.searchCode");
 

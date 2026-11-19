@@ -21,6 +21,8 @@ const KNOT_WRITE_LXMS = [
 	"org.tangled.review.submitPatch"
 ] as const;
 
+const lexicons = path.resolve(import.meta.dirname, "../../../lexicons/org/tangled");
+
 describe("oauth client scope", () => {
 	it("grants any-audience RPC scopes for every lxm used in knot writes", () => {
 		const granted = new Set(metadata.scope.split(" "));
@@ -43,6 +45,19 @@ describe("oauth client scope", () => {
 		expect(metadata.scope.split(" ")).toContain("repo:org.tangled.graph.attestation");
 	});
 
+	it("pins every pocket method to pocket's service audience", () => {
+		const granted = new Set(metadata.scope.split(" "));
+		const methods = readdirSync(path.join(lexicons, "../../com/bad-example/pocket"))
+			.filter((file) => file !== "defs.json")
+			.map((file) => path.basename(file, ".json"));
+		expect(methods).toContain("putRecord");
+		for (const method of methods) {
+			const rpc = `rpc:com.bad-example.pocket.${method}`;
+			expect(granted).toContain(`${rpc}?aud=did:web:tangled.org%23tangled_pocket`);
+			expect(granted).not.toContain(`${rpc}?aud=*`);
+		}
+	});
+
 	it("registers account management for org sessions without asking for it at login", () => {
 		expect(metadata.scope.split(" ")).toContain(MANAGE_ACCOUNT_SCOPE);
 		expect(loginScope.split(" ")).not.toContain(MANAGE_ACCOUNT_SCOPE);
@@ -54,8 +69,6 @@ describe("oauth client scope", () => {
 		expect(legacy).toEqual([]);
 	});
 });
-
-const lexicons = path.resolve(import.meta.dirname, "../../../lexicons/org/tangled");
 
 const recordCollections = (dir: string): string[] =>
 	readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

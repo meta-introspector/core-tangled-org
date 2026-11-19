@@ -37,7 +37,7 @@ export const hostForServiceDid = (did: string): string | null => {
 export class MissingGrant extends Error {
 	constructor(
 		readonly lxm: Nsid,
-		readonly aud: Did
+		readonly aud: Did | AtprotoAudience
 	) {
 		super("This session doesn't have permission to do this yet. Sign in again to allow it.");
 		this.name = "MissingGrant";

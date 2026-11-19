@@ -42,17 +42,24 @@ export const nsidFromUrl = (input: RequestInfo | URL): Nsid | null => {
 };
 
 // pocket keys stored preferences by the token's `aud`
+// kept off PREFERENCES_LXMS because the invite page prompts for everything in it
+const POCKET_RECORD_LXMS: readonly Nsid[] = [
+	nsidOf("com.bad-example.pocket.getRecord"),
+	nsidOf("com.bad-example.pocket.putRecord"),
+	nsidOf("com.bad-example.pocket.deleteRecord")
+];
 const POCKET_GET_PREFERENCES = nsidOf("com.bad-example.pocket.getPreferences");
 const POCKET_PUT_PREFERENCES = nsidOf("com.bad-example.pocket.putPreferences");
 export const RECENTS_PREF = "org.tangled.temp.actor.defs#recentsPref";
 
 export const PREFERENCES_LXMS = Object.keys(rpcServices)
 	.filter((lxm) => rpcServices[lxm] === "pocket")
-	.map(nsidOf);
+	.map(nsidOf)
+	.filter((lxm) => !POCKET_RECORD_LXMS.includes(lxm));
 
 const canProxy = (lxm: Nsid, body: BodyInit | null | undefined): boolean => {
 	// even a caller asking for public prefs gets the whole list
-	if (lxm === POCKET_GET_PREFERENCES) return false;
+	if (POCKET_RECORD_LXMS.includes(lxm) || lxm === POCKET_GET_PREFERENCES) return false;
 	if (lxm !== POCKET_PUT_PREFERENCES) return true;
 	// any edit can send back recents from private repos
 	if (typeof body !== "string") return false;
