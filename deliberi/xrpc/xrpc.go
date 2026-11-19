@@ -24,14 +24,15 @@ import (
 const ActorDid = serviceauth.ActorDid
 
 type Xrpc struct {
-	DB          *db.DB
-	Config      *config.Config
-	Logger      *slog.Logger
-	ServiceAuth *serviceauth.ServiceAuth
-	IdResolver  *idresolver.Resolver
-	Sender      *mailer.Sender
-	KV          kv.EmailKV
-	Invites     InviteReconciler
+	DB           *db.DB
+	Config       *config.Config
+	Logger       *slog.Logger
+	ServiceAuth  *serviceauth.ServiceAuth
+	IdResolver   *idresolver.Resolver
+	Sender       *mailer.Sender
+	KV           kv.EmailKV
+	Invites      InviteReconciler
+	SpaceNotices chan<- SpaceNotice
 	// nil when analytics is off
 	Analytics *analytics.Client
 }
@@ -58,6 +59,11 @@ func (x *Xrpc) Router() http.Handler {
 		r.Use(x.ServiceAuth.VerifyServiceAuth)
 
 		r.Post("/"+shTangled.IdentityResolveCommittersNSID, x.ResolveCommitters)
+
+		r.Post("/"+tangled.SpaceNotifyWriteNSID, x.spaceNotice(SpaceChanged))
+		r.Post("/"+tangled.KnotNotifyLeaseGrantedNSID, x.spaceNotice(SpaceChanged))
+		r.Post("/"+tangled.KnotNotifyLeaseLapsedNSID, x.spaceNotice(SpaceLapsed))
+		r.Post("/"+tangled.SpaceNotifySpaceDeletedNSID, x.spaceNotice(SpaceDeleted))
 
 		r.Get("/"+tangled.TempNotificationListNotificationsNSID, x.NotificationList)
 		r.Get("/"+tangled.TempNotificationGetUnreadCountNSID, x.NotificationGetUnreadCount)

@@ -27,6 +27,9 @@ type Config struct {
 	// multibase P-256 key behind deliberi's did document; unset leaves private repos off
 	ServicePrivateKey string `env:"DELIBERI_SERVICE_PRIVATE_KEY"`
 
+	// the only did whose knot notices deliberi believes; it's also who deliberi reads private repos through
+	MirrorDid string `env:"DELIBERI_MIRROR_DID"`
+
 	Pds     PdsConfig     `env:",prefix=DELIBERI_PDS_"`
 	Resend  ResendConfig  `env:",prefix=DELIBERI_RESEND_"`
 	Posthog PosthogConfig `env:",prefix=DELIBERI_POSTHOG_"`
@@ -87,6 +90,11 @@ func Load(ctx context.Context) (*Config, error) {
 			return nil, fmt.Errorf("DELIBERI_TRUSTED_SERVICE_DIDS: %w", err)
 		}
 		cfg.TrustedServiceDIDs[i] = did.String()
+	}
+	if cfg.MirrorDid != "" {
+		if _, err := syntax.ParseDID(cfg.MirrorDid); err != nil {
+			return nil, fmt.Errorf("DELIBERI_MIRROR_DID: %w", err)
+		}
 	}
 	return &cfg, nil
 }

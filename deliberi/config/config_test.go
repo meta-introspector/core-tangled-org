@@ -5,6 +5,16 @@ import (
 	"testing"
 )
 
+func TestLoadValidatesMirrorDid(t *testing.T) {
+	for value, wantError := range map[string]bool{"": false, "did:web:mirror.example": false, "mirror.example": true} {
+		t.Setenv("DELIBERI_HOSTNAME", "deliberi.example")
+		t.Setenv("DELIBERI_MIRROR_DID", value)
+		if _, err := Load(context.Background()); (err != nil) != wantError {
+			t.Errorf("Load() with mirror did %q: error = %v, wantError = %v", value, err, wantError)
+		}
+	}
+}
+
 func TestLoadValidatesTrustedServiceDIDs(t *testing.T) {
 	for _, test := range []struct {
 		name      string
