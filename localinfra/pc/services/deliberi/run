@@ -18,6 +18,11 @@ export DELIBERI_PDS_ADMIN_SECRET=${PDS_ADMIN_PASSWORD:-d6a902588cd93bee1af83f924
 export DELIBERI_TURNSTILE_SECRET_KEY=localinfra-turnstile-secret
 export DELIBERI_TURNSTILE_VERIFY_URL=https://turnstile.tngl.boltless.dev/siteverify
 export DELIBERI_TRUSTED_SERVICE_DIDS=did:web:mirror.tngl.boltless.dev,did:web:delegates.tngl.boltless.dev
+export DELIBERI_SERVICE_PRIVATE_KEY=${DELIBERI_SERVICE_PRIVATE_KEY:-z42tyjyKWD3oiGTK252Cev59cJc3S6AwX3DD197bdoG4oWfw}
+export DELIBERI_MIRROR_URL=https://mirror.tngl.boltless.dev
+export DELIBERI_MIRROR_DID=did:web:mirror.tngl.boltless.dev
+export DELIBERI_POCKET_URL=https://pocket.tngl.boltless.dev
+export DELIBERI_POCKET_SERVICE_DID=did:web:web.tngl.boltless.dev
 export SSL_CERT_FILE=$TNGL_CERTS/root.crt
 
 if [ -f "$TNGL_STATE/shared/verified-emails.jsonl" ]; then
