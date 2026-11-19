@@ -1486,7 +1486,7 @@ pub(crate) struct ArchiveParams {
 
 fn sanitize_filename(name: &str) -> String {
     name.replace(
-        |c: char| c.is_ascii_control() || matches!(c, '"' | '\'' | '/'),
+        |c: char| c.is_ascii_control() || matches!(c, '"' | '\'' | '/' | '\\'),
         "-",
     )
 }
@@ -1868,6 +1868,7 @@ mod tests {
                 "squid-a\"b.tar.gz",
                 "attachment; filename=\"squid-a-b.tar.gz\"",
             ),
+            ("squid\\", "attachment; filename=\"squid-\""),
             (
                 "squid-café.zip",
                 "attachment; filename=\"squid-caf-.zip\"; filename*=UTF-8''squid-caf%C3%A9.zip",
