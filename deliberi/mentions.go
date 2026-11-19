@@ -2,11 +2,13 @@ package deliberi
 
 import (
 	"context"
+	"strings"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/text"
 
+	deldb "tangled.org/core/deliberi/db"
 	markupext "tangled.org/core/deliberi/markup"
 )
 
@@ -38,24 +40,48 @@ func extractMentionHandles(body string) []string {
 
 // mentionDids resolves the @handles in body to DIDs, dropping the author and
 // any handle that fails to resolve.
-func (i *Ingester) mentionDids(ctx context.Context, authorDid, body string) []string {
+func (i *Ingester) mentionDids(ctx context.Context, repoDid, authorDid, body string) []string {
 	handles := extractMentionHandles(body)
 	if len(handles) == 0 {
 		return nil
 	}
 
+	resolve := i.resolveMention
+	if i.private(repoDid) {
+		resolve = i.memberMentions(ctx, repoDid)
+	}
+
 	var dids []string
 	for _, handle := range handles {
-		id, err := i.idResolver.ResolveIdent(ctx, handle)
-		if err != nil {
-			i.logger.Warn("resolving mention", "err", err, "handle", handle)
-			continue
+		if did := resolve(ctx, handle); did != "" && did != authorDid {
+			dids = append(dids, did)
 		}
-		did := id.DID.String()
-		if did == authorDid {
-			continue
-		}
-		dids = append(dids, did)
 	}
 	return dids
+}
+
+func (i *Ingester) resolveMention(ctx context.Context, handle string) string {
+	id, err := i.idResolver.ResolveIdent(ctx, handle)
+	if err != nil {
+		i.logger.Warn("resolving mention", "err", err, "handle", handle)
+		return ""
+	}
+	return id.DID.String()
+}
+
+// never look up non-member handles because that hits their domain
+func (i *Ingester) memberMentions(ctx context.Context, repoDid string) func(context.Context, string) string {
+	members, err := deldb.ListMembers(i.db, repoDid)
+	if err != nil {
+		i.logger.Warn("listing members to match mentions", "err", err, "repoDid", repoDid)
+	}
+	byHandle := make(map[string]string, len(members))
+	for _, id := range i.idResolver.ResolveIdents(ctx, members) {
+		if id != nil && !id.Handle.IsInvalidHandle() {
+			byHandle[id.Handle.Normalize().String()] = id.DID.String()
+		}
+	}
+	return func(_ context.Context, handle string) string {
+		return byHandle[strings.ToLower(handle)]
+	}
 }

@@ -279,7 +279,7 @@ func (i *Ingester) planTicket(ctx context.Context, e *jetstream.Event, uri strin
 	private := i.private(e.Did)
 	var mentions []string
 	if opened {
-		mentions = i.mentionDids(ctx, actor, bodyText(rec.Body))
+		mentions = i.mentionDids(ctx, e.Did, actor, bodyText(rec.Body))
 	}
 	return func(x deldb.Execer) error {
 		if err := store(x); err != nil {
@@ -420,7 +420,7 @@ func (i *Ingester) planComment(ctx context.Context, e *jetstream.Event, uri stri
 	}
 	learned := i.fillOpener(ctx, ticketUri, &ent)
 	owner := i.repoOwner(ctx, e.Did)
-	mentions := i.mentionDids(ctx, actor, bodyText(rec.Body))
+	mentions := i.mentionDids(ctx, e.Did, actor, bodyText(rec.Body))
 
 	return func(x deldb.Execer) error {
 		if err := store(x); err != nil {
