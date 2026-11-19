@@ -1,6 +1,9 @@
 package db
 
-import "slices"
+import (
+	"fmt"
+	"slices"
+)
 
 func MarkPrivate(e Execer, repoDid string) error {
 	_, err := e.Exec(`insert or ignore into private_spaces (repo_did) values (?)`, repoDid)
@@ -20,6 +23,29 @@ func ListMembers(e Execer, repoDid string) ([]string, error) {
 		 union select did from repo_collaborators where repo_did = ?`,
 		repoDid, repoDid,
 	)
+}
+
+// forgets what was synced from a private repo, but keeps who was told what:
+// the members still see their notifications when the mirror holds the repo again
+func LapsePrivateRepo(e Execer, repoDid string) error {
+	// "0" sorts right after "/", so this range on the key is exactly the repo's records
+	from, to := "at://"+repoDid+"/", "at://"+repoDid+"0"
+	for _, key := range [][2]string{
+		{"entity_titles", "at_uri"},
+		{"comments", "uri"},
+		{"patches", "uri"},
+		{"record_revs", "uri"},
+	} {
+		if _, err := e.Exec(fmt.Sprintf(`delete from %s where %s >= ? and %s < ?`, key[0], key[1], key[1]), from, to); err != nil {
+			return err
+		}
+	}
+	for _, table := range []string{"repo_collaborators", "repo_names"} {
+		if _, err := e.Exec(`delete from `+table+` where repo_did = ?`, repoDid); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // a public repo keeps notices for people who stopped being its collaborators,

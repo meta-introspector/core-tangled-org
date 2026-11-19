@@ -2,7 +2,9 @@ package deliberi
 
 import (
 	"context"
+	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -187,6 +189,108 @@ func TestPublicRepoKeepsNoticesOfACollaboratorWhoLeaves(t *testing.T) {
 		collaboratorFrame(jetstream.CommitOperationDelete, "r3", collabDid),
 	)
 	wantRecipients(t, i, ownerDid, collabDid)
+}
+
+// every table with a value that mentions did
+func tablesNaming(t *testing.T, i *Ingester, did string) []string {
+	t.Helper()
+	tables, err := i.db.Query(`select name from sqlite_master where type = 'table'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for tables.Next() {
+		var name string
+		if err := tables.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, name)
+	}
+	tables.Close()
+
+	var naming []string
+	for _, table := range names {
+		cols, err := i.db.Query(`select name from pragma_table_info(?)`, table)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var any []string
+		for cols.Next() {
+			var col string
+			if err := cols.Scan(&col); err != nil {
+				t.Fatal(err)
+			}
+			any = append(any, `instr(cast("`+col+`" as text), ?1) > 0`)
+		}
+		cols.Close()
+		var found bool
+		if err := i.db.QueryRow(`select exists (select 1 from "`+table+`" where `+strings.Join(any, " or ")+`)`, did).Scan(&found); err != nil {
+			t.Fatal(err)
+		}
+		if found {
+			naming = append(naming, table)
+		}
+	}
+	slices.Sort(naming)
+	return naming
+}
+
+func TestLapsedPrivateRepoKeepsItsNoticesAndForgetsItsRecords(t *testing.T) {
+	i := newTestIngester(t, fakeBobbin{})
+	markPrivate(t, i)
+	mustProcess(t, i,
+		collaboratorFrame(jetstream.CommitOperationCreate, "r1", collabDid),
+		subscribe("did:plc:sub", "s1", repoSubject(repoDid), false),
+		ticketFrame(jetstream.CommitOperationCreate, "r2", "open", editorDid, ""),
+		commentFrame("c1", "r3", ticketUri, "", otherDid),
+		frame(repoDid, jetstream.CommitOperationCreate, patchNSID, "p1", "r4", `{"ticket":"1"}`),
+	)
+	owners, collabs := notifsFor(t, i, ownerDid), notifsFor(t, i, collabDid)
+	if len(owners) == 0 || len(collabs) == 0 {
+		t.Fatalf("setup: owner has %d notifications, collaborator %d", len(owners), len(collabs))
+	}
+	want := []string{"comments", "entity_titles", "notifications", "patches", "private_spaces", "record_revs", "repo_collaborators", "repo_names", "subscriptions"}
+	if got := tablesNaming(t, i, repoDid); !slices.Equal(got, want) {
+		t.Fatalf("setup: tables naming the repo = %v, want %v", got, want)
+	}
+
+	if err := deldb.LapsePrivateRepo(i.db, repoDid); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := notifsFor(t, i, ownerDid); !reflect.DeepEqual(got, owners) {
+		t.Errorf("owner's notifications changed across the lapse")
+	}
+	if got := notifsFor(t, i, collabDid); !reflect.DeepEqual(got, collabs) {
+		t.Errorf("collaborator's notifications changed across the lapse")
+	}
+	// a subscription is the subscriber's own public record, and the repo is still marked
+	// private so that events for it keep going through the gate
+	want = []string{"notifications", "private_spaces", "subscriptions"}
+	if got := tablesNaming(t, i, repoDid); !slices.Equal(got, want) {
+		t.Errorf("tables naming the lapsed repo = %v, want %v", got, want)
+	}
+
+	mustProcess(t, i, ticketFrame(jetstream.CommitOperationCreate, "r9", "open", editorDid, ""))
+	if got := notifsFor(t, i, ownerDid); !reflect.DeepEqual(got, owners) {
+		t.Errorf("a lapsed repo's event reached the owner")
+	}
+	wantRecipients(t, i, ownerDid, collabDid)
+}
+
+func TestLapseLeavesTheRecordsOfADidThatStartsTheSameAlone(t *testing.T) {
+	i := newTestIngester(t, fakeBobbin{})
+	markPrivate(t, i)
+	neighbour := "at://" + repoDid + "2/" + ticketNSID + "/1"
+	mustProcess(t, i, frame(repoDid+"2", jetstream.CommitOperationCreate, ticketNSID, "1", "r1", ticketJSON("open", editorDid, "")))
+
+	if err := deldb.LapsePrivateRepo(i.db, repoDid); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := deldb.GetIngested(i.db, neighbour); err != nil {
+		t.Errorf("the lapse took %s: %v", neighbour, err)
+	}
 }
 
 func TestPublicRepoStillNotifiesSubscribersAndParticipants(t *testing.T) {
