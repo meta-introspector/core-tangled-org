@@ -22,11 +22,22 @@ const change = "5d1f0a3c9b8e47d2a1c6f4e8b3d7a2c5e9f1b6d8";
 const load = async (...responses: (() => Response)[]) => {
 	vi.resetModules();
 	const minted: { aud: string; lxm: string }[] = [];
-	const attested: { agent: unknown; subject: unknown; knot: unknown; change: unknown }[] = [];
+	const attested: {
+		agent: unknown;
+		subject: unknown;
+		knot: unknown;
+		change: unknown;
+		private?: true;
+	}[] = [];
 	vi.doMock("$app/env", () => ({ browser: true }));
 	vi.doMock("#lib/api/attestation.ts", () => ({
-		attest: (agent: unknown, subject: unknown, knot: unknown, change: unknown) =>
-			attested.push({ agent, subject, knot, change })
+		attest: (
+			agent: unknown,
+			subject: unknown,
+			knot: unknown,
+			change: unknown,
+			hidden?: boolean
+		) => attested.push({ agent, subject, knot, change, ...(hidden ? { private: true } : {}) })
 	}));
 	vi.doMock("#lib/auth/agent.ts", () => ({
 		mintServiceAuth: async (_agent: unknown, { aud, lxm }: { aud: string; lxm: string }) => {
@@ -301,13 +312,13 @@ describe("updateCob edits the version the knot holds", () => {
 describe("attestations follow the repo's visibility", () => {
 	const at = (isPrivate: boolean) => ({ knot, private: isPrivate });
 
-	it("attests nothing for a private repo's create or edit", async () => {
+	it("attests a private repo's create or edit as private, for pocket", async () => {
 		const { cob, attested } = await load();
 
 		await cob.createCob(agent, at(true), repo, collection, record);
 		await cob.editCob(agent, at(true), from, record);
 
-		expect(attested).toEqual([]);
+		expect(attested.map((call) => call.private)).toEqual([true, true]);
 	});
 
 	it("still attests a public repo's", async () => {
@@ -317,6 +328,7 @@ describe("attestations follow the repo's visibility", () => {
 		await cob.editCob(agent, at(false), from, record);
 
 		expect(attested.map((call) => call.knot)).toEqual([knot, knot]);
+		expect(attested.map((call) => call.private)).toEqual([undefined, undefined]);
 	});
 });
 

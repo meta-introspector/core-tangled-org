@@ -1,7 +1,12 @@
 import { browser } from "$app/env";
 import { now as tidNow } from "@atcute/tid";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
+import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
+import { getBrowserAuth } from "#lib/auth.svelte.ts";
+import { DEFAULT_POCKET_DID, serviceAudience } from "#lib/auth/services.ts";
+import { putPocketRecord } from "#lib/api/pocket.ts";
 import { putRecord } from "#lib/api/write.ts";
+import type { Permission } from "#lib/auth/scopes.ts";
 import {
 	atUriOf,
 	cidOf,
@@ -23,6 +28,7 @@ import {
 
 export const ATTESTATION_COLLECTION = nsidOf("org.tangled.graph.attestation");
 
+const POCKET_PUT_RECORD = nsidOf("com.bad-example.pocket.putRecord");
 const LIST_RECORD_VERSIONS = nsidOf("org.tangled.repo.listRecordVersions");
 const STORAGE_PREFIX = "tangled:attestations:";
 const SETTLED_PREFIX = "tangled:attestations:settled:";
@@ -42,8 +48,9 @@ export interface PendingAttestation {
 	subject: AttestationSubject;
 	knot?: KnotOrigin;
 	change?: GitOid;
-	// stored entries missing this may belong to a private repo
+	// entries missing both flags get dropped on flush instead of risking a pds write
 	public?: true;
+	private?: true;
 	createdAt: Datetime;
 	failedAt?: Datetime;
 }
@@ -63,7 +70,8 @@ const parsePending = (raw: string | null): PendingAttestation | undefined => {
 		change,
 		createdAt,
 		failedAt,
-		public: open
+		public: open,
+		private: hidden
 	} = value as Record<string, unknown>;
 	const typed = subject as Record<string, unknown> | null;
 	if (typeof rkey !== "string" || typeof createdAt !== "string") return undefined;
@@ -75,6 +83,7 @@ const parsePending = (raw: string | null): PendingAttestation | undefined => {
 			...(typeof knot === "string" ? { knot: knotOf(knot) } : {}),
 			...(typeof change === "string" ? { change: gitOidOf(change) } : {}),
 			...(open === true ? { public: true as const } : {}),
+			...(hidden === true ? { private: true as const } : {}),
 			createdAt: datetimeOf(createdAt),
 			...(typeof failedAt === "string" ? { failedAt: datetimeOf(failedAt) } : {})
 		};
@@ -203,7 +212,58 @@ const changeIdOf = async (
 	return undefined;
 };
 
+export const attestationPermissions = (
+	entries: readonly PendingAttestation[]
+): readonly Permission[] => [
+	...(entries.some((entry) => !entry.private)
+		? [
+				{
+					resource: "repo",
+					collection: ATTESTATION_COLLECTION,
+					actions: ["create", "update"]
+				} as const
+			]
+		: []),
+	...(entries.some((entry) => entry.private)
+		? [
+				{
+					resource: "rpc",
+					lxm: POCKET_PUT_RECORD,
+					aud: serviceAudience(
+						"pocket",
+						getBrowserAuth()?.pocketServiceDid ?? DEFAULT_POCKET_DID
+					)
+				} as const
+			]
+		: [])
+];
+
 const flushing = new Set<Did>();
+
+let pocketUrl: string | undefined;
+
+export const attestToPocketAt = (url: string): void => {
+	pocketUrl = url;
+};
+
+const writeAttestation = (
+	agent: OAuthUserAgent,
+	entry: PendingAttestation,
+	record: { $type: string; subject: AttestationSubject; change?: GitOid; createdAt: Datetime }
+) => {
+	if (!entry.private)
+		return putRecord(agent, ATTESTATION_COLLECTION, recordKeyOf(entry.rkey), record);
+	if (!pocketUrl) throw new Error("There is no pocket to save this attestation to.");
+	return putPocketRecord(
+		createAuthenticatedBobbinClient(
+			{ bobbinUrl: pocketUrl, pocketServiceDid: getBrowserAuth()?.pocketServiceDid },
+			agent
+		),
+		ATTESTATION_COLLECTION,
+		recordKeyOf(entry.rkey),
+		record
+	);
+};
 
 export const flushAttestations = async (agent: OAuthUserAgent): Promise<string[]> => {
 	const did = didOf(agent.sub);
@@ -219,7 +279,7 @@ export const flushAttestations = async (agent: OAuthUserAgent): Promise<string[]
 				attempted.add(entry.rkey);
 				try {
 					if (!read(did).some((live) => live.rkey === entry.rkey)) continue;
-					if (isSettled(did, entry) || !entry.public) {
+					if (isSettled(did, entry) || !(entry.public || entry.private)) {
 						guarded(() => {
 							localStorage.removeItem(`${under(STORAGE_PREFIX, did)}${entry.rkey}`);
 							announce();
@@ -228,10 +288,10 @@ export const flushAttestations = async (agent: OAuthUserAgent): Promise<string[]
 					}
 					const change =
 						entry.change ??
-						(entry.knot
+						(entry.knot && !entry.private
 							? await changeIdOf(entry.knot, entry.subject).catch(() => undefined)
 							: undefined);
-					await putRecord(agent, ATTESTATION_COLLECTION, recordKeyOf(entry.rkey), {
+					await writeAttestation(agent, entry, {
 						$type: ATTESTATION_COLLECTION,
 						subject: { uri: entry.subject.uri, cid: entry.subject.cid },
 						...(change ? { change } : {}),
@@ -255,7 +315,8 @@ export const attest = (
 	agent: OAuthUserAgent,
 	subject: AttestationSubject,
 	knot?: KnotOrigin,
-	change?: GitOid
+	change?: GitOid,
+	hidden = false
 ): void => {
 	const did = didOf(agent.sub);
 	if (!browser) return;
@@ -267,7 +328,7 @@ export const attest = (
 		subject,
 		...(knot ? { knot } : {}),
 		...(change ? { change } : {}),
-		public: true,
+		...(hidden ? { private: true as const } : { public: true as const }),
 		createdAt: datetimeOf(new Date().toISOString())
 	});
 	void flushAttestations(agent).catch(() => undefined);

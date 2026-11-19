@@ -1,9 +1,11 @@
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Preferences } from "#lib/api/preferences.ts";
 import {
 	knowKnots,
 	leaseOnce,
 	nextDue,
+	privateKnotChanges,
 	refreshLeases,
 	remember,
 	type Held
@@ -83,6 +85,31 @@ describe("knowKnots", () => {
 			"other.test": 0
 		});
 		expect(knowKnots(known, ["knot.test"])).toBe(known);
+	});
+
+	it("reads a host the way the preference writes it, and skips what isn't one", () => {
+		const known = held({});
+		expect(knowKnots(known, ["Knot.Test", "https://other.test/", "not a host"]).knots).toEqual({
+			"knot.test": 0,
+			"other.test": 0
+		});
+	});
+});
+
+describe("privateKnotChanges", () => {
+	it("compares hosts as the preference writes them, and skips what isn't one", () => {
+		const listed = held({}, { "gone.test": now, "main.test": now });
+		expect(
+			privateKnotChanges(
+				listed,
+				{
+					ctx: {} as never,
+					stored: ["Gone.Test", "main.test", "not a host"],
+					keep: ["MAIN.test"]
+				},
+				now
+			)
+		).toEqual({ add: [], remove: ["gone.test"] });
 	});
 });
 
@@ -221,11 +248,14 @@ describe("keeping leases with the private knots preference", () => {
 				: leased(Date.now() + 3 * DAY)
 		);
 
-	const loaded = async () => {
+	const nothingSaved = { knots: [], spindles: [], privateKnots: [] };
+	const loaded = async (read: () => Promise<Preferences> = async () => nothingSaved) => {
 		vi.resetModules();
 		const edits: { add: string[]; remove: string[] }[] = [];
 		vi.doMock("$app/env", () => ({ browser: true }));
-		vi.doMock("#lib/api/preferences.ts", () => ({
+		vi.doMock("#lib/api/preferences.ts", async (importOriginal) => ({
+			...(await importOriginal<typeof import("#lib/api/preferences.ts")>()),
+			getPreferences: read,
 			editPrivateKnots: async (_ctx: unknown, changes: (typeof edits)[number]) => {
 				edits.push(changes);
 				return [];
@@ -313,6 +343,63 @@ describe("keeping leases with the private knots preference", () => {
 		await leases.keepLeases(agent, [], sync(["flaky.test"]));
 
 		expect(edits).toEqual([]);
+	});
+
+	describe("from the signed-in layout", () => {
+		const forAlice =
+			(stored: Partial<Preferences> = {}) =>
+			async () => ({
+				...nothingSaved,
+				...stored
+			});
+
+		it("asks the primary, saved and listed knots, and drops a listed one that came back empty", async () => {
+			const fetch = knotsSpaces({});
+			const { leases, edits } = await loaded(
+				forAlice({ knots: ["saved.test"], privateKnots: ["saved.test", "gone.test"] })
+			);
+			const { agent } = agentWith();
+
+			leases.keepLeasesFor({} as never, agent, "main.test");
+
+			await vi.waitFor(() =>
+				expect(fetch.mock.calls.map(([url]) => new URL(String(url)).host).sort()).toEqual([
+					"gone.test",
+					"main.test",
+					"saved.test"
+				])
+			);
+			await vi.waitFor(() => expect(edits).toEqual([{ add: [], remove: ["gone.test"] }]));
+		});
+
+		it("still syncs pocket after the preferences couldn't be read", async () => {
+			knotsSpaces({ "main.test": ["did:plc:secret"] });
+			const { leases, edits } = await loaded(async () => {
+				throw new Error("pocket down");
+			});
+			const { agent } = agentWith();
+
+			leases.keepLeasesFor({} as never, agent, "main.test");
+
+			await vi.waitFor(() => expect(edits).toEqual([{ add: ["main.test"], remove: [] }]));
+		});
+
+		it("does nothing once told to stop before the preferences arrive", async () => {
+			const fetch = knotsSpaces({});
+			let arrive: (saved: Preferences) => void = () => {};
+			const { leases, edits } = await loaded(
+				() => new Promise<Preferences>((resolve) => (arrive = resolve))
+			);
+			const { agent } = agentWith();
+
+			const stop = leases.keepLeasesFor({} as never, agent, "main.test");
+			stop();
+			arrive(nothingSaved);
+			await new Promise((resolve) => setTimeout(resolve, 20));
+
+			expect(fetch).not.toHaveBeenCalled();
+			expect(edits).toEqual([]);
+		});
 	});
 
 	it("never saves one account's knots into another's preference", async () => {

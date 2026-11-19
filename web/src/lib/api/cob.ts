@@ -97,7 +97,6 @@ const changeOf = (saved: KnotWrite) => {
 	}
 };
 
-// private repos skip attestations because they are public pds records naming the repo
 export interface CobTarget {
 	knot: KnotOrigin;
 	private: boolean;
@@ -109,7 +108,7 @@ export type Home = CobTarget | typeof PDS;
 // every create and edit comes through here, so call sites never attest themselves
 export const attested = (agent: OAuthUserAgent, target: CobTarget, saved: KnotWrite): CobRef => {
 	const ref = { uri: atUriOf(saved.uri), cid: cidOf(saved.cid) };
-	if (!target.private) attest(agent, ref, target.knot, changeOf(saved));
+	attest(agent, ref, target.knot, changeOf(saved), target.private);
 	return ref;
 };
 

@@ -16,8 +16,8 @@
 	import MigrationLanding from "#lib/components/migration/MigrationLanding.svelte";
 	import { lightbox, zoomMarkupImages } from "#lib/lightbox.svelte.ts";
 	import { restoreAvatarVersions } from "#lib/avatar.ts";
-	import { keepLeases, stopLeases } from "#lib/api/leases.ts";
-	import { getPreferences } from "#lib/api/preferences.ts";
+	import { attestToPocketAt } from "#lib/api/attestation.ts";
+	import { keepLeasesFor, stopLeases } from "#lib/api/leases.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { setBlobUrl } from "#lib/markup/paths.ts";
 	import { setSsrBudget } from "#lib/ssr/render.ts";
@@ -28,6 +28,7 @@
 	let { children, data } = $props();
 
 	untrack(() => setBlobUrl(data.publicConfig.blobUrl));
+	untrack(() => attestToPocketAt(data.publicConfig.bobbinUrl));
 	setSsrBudget();
 
 	const auth = untrack(() =>
@@ -61,15 +62,10 @@
 		const agent = auth.agent;
 		if (!agent) return stopLeases();
 		const { bobbinUrl, primaryKnotHostname } = untrack(() => data.publicConfig);
-		const ctx = createBobbinClient({ serviceUrl: bobbinUrl, agent });
-		void getPreferences(ctx).then(
-			(saved) =>
-				keepLeases(agent, [primaryKnotHostname, ...saved.knots], {
-					ctx,
-					stored: saved.privateKnots,
-					keep: [primaryKnotHostname, ...saved.knots]
-				}),
-			() => keepLeases(agent, [primaryKnotHostname])
+		return keepLeasesFor(
+			createBobbinClient({ serviceUrl: bobbinUrl, agent }),
+			agent,
+			primaryKnotHostname
 		);
 	});
 

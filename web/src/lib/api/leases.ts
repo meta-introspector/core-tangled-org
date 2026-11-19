@@ -2,7 +2,7 @@ import { browser } from "$app/env";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { ClientResponseError, type BobbinContext } from "#lib/api/client.ts";
 import { knotProcedure } from "#lib/api/cob.ts";
-import { editPrivateKnots } from "#lib/api/preferences.ts";
+import { editPrivateKnots, getPreferences, hostOf as normalized } from "#lib/api/preferences.ts";
 import { buildUrl, hostForKnot, toResponseError } from "#lib/api/_request.ts";
 import { didOf, knotOf, nsidOf, type Did, type KnotOrigin } from "#lib/api/syntax.ts";
 import { MissingGrant, mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
@@ -25,13 +25,19 @@ export interface Held {
 	repos: Record<string, HeldRepo>;
 }
 
-const hostOf = (knot: string) => knotOf(hostForKnot(knot));
+const hostOf = (knot: string) => knotOf(hostForKnot(normalized(knot)));
+
+const hostsOf = (knots: string[]): KnotOrigin[] =>
+	knots.flatMap((knot) => {
+		try {
+			return [hostOf(knot)];
+		} catch {
+			return [];
+		}
+	});
 
 export const knowKnots = (held: Held, knots: string[]): Held => {
-	const added = knots
-		.filter(Boolean)
-		.map(hostOf)
-		.filter((knot) => !(knot in held.knots));
+	const added = hostsOf(knots.filter(Boolean)).filter((knot) => !(knot in held.knots));
 	if (added.length === 0) return held;
 	return {
 		...held,
@@ -173,8 +179,8 @@ export interface PrivateKnots {
 // held.knots[knot] === now skips knots that failed or weren't polled this pass
 export const privateKnotChanges = (held: Held, { stored, keep }: PrivateKnots, now: number) => {
 	const holding = Object.values(held.repos).map((repo) => repo.knot);
-	const always = keep.map(hostOf);
-	const kept = stored.map(hostOf);
+	const always = hostsOf(keep);
+	const kept = hostsOf(stored);
 	return {
 		add: [...new Set(holding)].filter((knot) => !kept.includes(knot)),
 		remove: kept.filter(
@@ -250,4 +256,22 @@ export const keepLeaseOn = (
 	if (next === held) return;
 	store(did, next);
 	void runKeeper(agent);
+};
+
+export const keepLeasesFor = (
+	ctx: BobbinContext,
+	agent: OAuthUserAgent,
+	primary: string
+): (() => void) => {
+	let current = true;
+	void getPreferences(ctx)
+		.catch(() => null)
+		.then((saved) => {
+			if (!current) return;
+			const keep = [primary, ...(saved?.knots ?? [])];
+			void keepLeases(agent, keep, { ctx, stored: saved?.privateKnots ?? [], keep });
+		});
+	return () => {
+		current = false;
+	};
 };
