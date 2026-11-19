@@ -6,6 +6,7 @@ pub enum Capability {
     KeepCommit,
     AtprotoFirehose,
     RepoTokenMint,
+    Link,
     SocialWrites,
     Foster,
 }
@@ -18,6 +19,7 @@ impl Capability {
         Capability::KeepCommit,
         Capability::AtprotoFirehose,
         Capability::RepoTokenMint,
+        Capability::Link,
         Capability::SocialWrites,
         Capability::Foster,
     ];
@@ -28,6 +30,7 @@ impl Capability {
         Capability::RepoDidInput,
         Capability::AtprotoFirehose,
         Capability::RepoTokenMint,
+        Capability::Link,
         Capability::SocialWrites,
     ];
 
@@ -39,6 +42,7 @@ impl Capability {
             Capability::KeepCommit => "knot-keepcommit",
             Capability::AtprotoFirehose => "atproto-firehose",
             Capability::RepoTokenMint => "knot-repo-token-mint",
+            Capability::Link => "knot-link",
             Capability::SocialWrites => "knot-social-writes",
             Capability::Foster => "knot-foster",
         }

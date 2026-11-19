@@ -8,12 +8,16 @@ use axum::response::{IntoResponse, Response};
 use knot_acl::ReadGrant;
 use knot_index::Resolved;
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{AccountDid, DidService, Nsid, RepoDid};
+use knot_types::{AccountDid, Datetime, DidService, Nsid, RepoDid};
+use serde_json::{Map, Value};
+use service_jwt::link::{self, Canonical, Download, Link};
 
 use crate::XrpcState;
 use crate::authorize_push;
 use crate::decode;
 use crate::error::XrpcError;
+use crate::links::LINKABLE;
+use crate::out::datetime_of;
 use crate::reads::{require_hosted, warming};
 use knot_atproto::{JwtNonce, RepoTokenExpiry};
 
@@ -132,4 +136,156 @@ pub(crate) async fn mint_token<H: HttpTransport, C: Clock>(
     );
 
     Ok(Json(MintTokenOutput { token }).into_response())
+}
+
+pub(crate) const MINT_LINK_ROUTE: &str = "/xrpc/org.tangled.repo.mintLink";
+
+const MAX_LINK_QUERY_BYTES: usize = 4096;
+const MAX_LINK_PAIRS: usize = 32;
+
+#[derive(serde::Deserialize)]
+struct MintLinkInput {
+    repo: RepoDid,
+    method: Nsid,
+    params: Map<String, Value>,
+    download: Option<String>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MintLinkOutput {
+    url: String,
+    expires_at: Datetime,
+}
+
+fn link_pairs(params: Map<String, Value>) -> Result<Vec<(String, String)>, XrpcError> {
+    let scalar = |value: &Value| match value {
+        Value::String(text) => Some(text.clone()),
+        Value::Bool(flag) => Some(flag.to_string()),
+        Value::Number(number) if !number.is_f64() => Some(number.to_string()),
+        _ => None,
+    };
+    let mut pairs = Vec::new();
+    for (name, value) in params {
+        if name.is_empty() || name == service_jwt::names::LINK_PARAM {
+            return Err(XrpcError::invalid_request(format!(
+                "A link param can't be named {name:?}."
+            )));
+        }
+        let values = match value {
+            Value::Array(items) => items,
+            single => vec![single],
+        };
+        for value in &values {
+            let text = scalar(value).ok_or_else(|| {
+                XrpcError::invalid_request(format!(
+                    "Param {name} has to be a string, an integer, a boolean, or a list of those."
+                ))
+            })?;
+            pairs.push((name.clone(), text));
+        }
+    }
+    Ok(pairs)
+}
+
+// runs ahead of repo lookup because every repo must return the same 400
+fn link_query(params: Map<String, Value>) -> Result<Canonical, XrpcError> {
+    let query = Canonical::from_pairs(link_pairs(params)?);
+    if query.pairs() > MAX_LINK_PAIRS || query.query().len() > MAX_LINK_QUERY_BYTES {
+        return Err(XrpcError::invalid_request(format!(
+            "A link takes at most {MAX_LINK_PAIRS} params and {MAX_LINK_QUERY_BYTES} bytes of query."
+        )));
+    }
+    Ok(query)
+}
+
+pub(crate) async fn mint_link<H: HttpTransport, C: Clock>(
+    State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: crate::Method,
+    body: Bytes,
+) -> Result<Response, XrpcError> {
+    let MintLinkInput {
+        repo,
+        method: read,
+        params,
+        download,
+    } = decode(&body)?;
+    if !LINKABLE.contains(&read.as_str()) {
+        return Err(XrpcError::invalid_request(format!(
+            "{read} isn't a method a link can open."
+        )));
+    }
+    let query = link_query(params)?;
+    let download = download
+        .as_deref()
+        .map(Download::new)
+        .transpose()
+        .map_err(|rejected| XrpcError::invalid_request(rejected.to_string()))?;
+
+    let authed = state
+        .authenticate_write_for_repo(&headers, &method, &repo)
+        .await?;
+    let (actor, viewer) = crate::actor_and_viewer(authed);
+    let hosted = require_hosted(&state, repo, &viewer)?;
+
+    let now = state.now();
+    let signer = state.secrets.signer(&state.knot_did)?;
+    let token = knot_atproto::mint_link(
+        &signer,
+        &Link {
+            knot: state.knot_did.as_str(),
+            member: actor.as_str(),
+            repo: hosted.repo().as_str(),
+            method: read.as_str(),
+            query: &query,
+            download,
+            now: now.get() as u64,
+        },
+    );
+    let joined = match query.query().is_empty() {
+        true => String::new(),
+        false => format!("{}&", query.query()),
+    };
+    let url = format!(
+        "{}/xrpc/{read}?{joined}token={token}",
+        state.knot_service_url.as_str()
+    );
+
+    tracing::info!(
+        route = MINT_LINK_ROUTE,
+        repo = hosted.repo().as_str(),
+        actor = actor.as_str(),
+        method = read.as_str(),
+        "minted a link"
+    );
+
+    Ok(Json(MintLinkOutput {
+        url,
+        expires_at: datetime_of(now.saturating_add_secs(link::LIFETIME_SECS as i64)),
+    })
+    .into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_link_reads_params_the_way_a_handler_does() {
+        let params = json!({ "limit": 5, "all": true, "tag": ["b", "a"], "ref": "main" });
+        let read = link_pairs(params.as_object().unwrap().clone()).unwrap();
+        let values = |wanted: &str| -> Vec<&str> {
+            read.iter()
+                .filter(|(name, _)| name == wanted)
+                .map(|(_, value)| value.as_str())
+                .collect()
+        };
+        assert_eq!(values("limit"), ["5"]);
+        assert_eq!(values("all"), ["true"]);
+        assert_eq!(values("ref"), ["main"]);
+        assert_eq!(values("tag"), ["b", "a"]);
+    }
 }

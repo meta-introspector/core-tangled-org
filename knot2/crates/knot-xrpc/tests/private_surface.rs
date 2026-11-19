@@ -22,7 +22,7 @@ use service_jwt::link::{self, Link};
 
 use common::{
     Answer, NO_DATE, World, answer_from, asked_as_missing, commit_file, declared, enable_chain,
-    ghost, name_spindle, nsid, owner, post_as, request, sh_git, sh_git_at,
+    ghost, name_spindle, nsid, oneshot, owner, post_as, request, sh_git, sh_git_at,
 };
 
 const FETCH: &str = "org.tangled.git.uploadPack";
@@ -1296,7 +1296,7 @@ async fn a_rebuilt_index_with_collaborators_still_unloaded_answers_like_a_missin
 
 fn audience_of(nsid: &str, repo: &RepoDid) -> String {
     match nsid.rsplit('.').next().unwrap() {
-        "createRecord" | "putRecord" | "deleteRecord" | "mintToken" | "uploadBlob"
+        "createRecord" | "putRecord" | "deleteRecord" | "mintToken" | "mintLink" | "uploadBlob"
         | "setDefaultBranch" | "submitPatch" => repo.to_string(),
         _ => knot_audience(),
     }
@@ -1323,6 +1323,9 @@ fn write_probe(route: &RouteSpec, facts: &Facts) -> Probe {
         "reserveKey" => json!({ "repoDid": "{did}" }),
         "mintToken" => json!({
             "repo": "{did}", "aud": knot_audience(), "lxm": FETCH, "exp": 2_000,
+        }),
+        "mintLink" => json!({
+            "repo": "{did}", "method": "org.tangled.git.getTree", "params": { "repo": "{did}" },
         }),
         "deleteBranch" => json!({ "repo": "{did}", "branch": "feature" }),
         "setDefaultBranch" => json!({ "repo": "{did}", "branch": "feature" }),
@@ -2696,5 +2699,191 @@ async fn a_valid_link_saves_the_answer_under_its_name_and_nothing_else_does() {
         disposition(&linked),
         None,
         "an answer that isn't a download has no name"
+    );
+}
+
+const MINT_LINK: &str = "org.tangled.repo.mintLink";
+
+fn mint_link_request(did: &RepoDid, who: &AccountDid, body: serde_json::Value) -> Request<Body> {
+    let auth = jwt(MINT_LINK, who, did.as_str(), LIVE);
+    let body = body.to_string().replace("{did}", did.as_str());
+    let mut request = request(
+        "POST",
+        &format!("/xrpc/{MINT_LINK}"),
+        Some(&auth),
+        Some("application/json"),
+        body,
+    );
+    request.extensions_mut().insert(ConnectInfo(next_peer()));
+    request
+}
+
+async fn mint_link_answer(
+    rig: &Rig,
+    did: &RepoDid,
+    name: &str,
+    who: &AccountDid,
+    body: serde_json::Value,
+) -> Answer {
+    let request = mint_link_request(did, who, body);
+    let target = Target::of(did, name, "");
+    answer_from(&rig.router, request, &target.swaps(), NO_DATE).await
+}
+
+async fn mint_link_path(
+    rig: &Rig,
+    did: &RepoDid,
+    who: &AccountDid,
+    body: serde_json::Value,
+) -> String {
+    let (status, _, bytes) = oneshot(&rig.router, mint_link_request(did, who, body)).await;
+    assert_eq!(status, StatusCode::OK, "{bytes:?}");
+    let minted: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let url = minted["url"].as_str().unwrap();
+    let (_, path) = url.split_once("/xrpc/").unwrap();
+    format!("/xrpc/{path}")
+}
+
+fn tree_link() -> serde_json::Value {
+    json!({ "repo": "{did}", "method": "org.tangled.git.getTree", "params": { "repo": "{did}" } })
+}
+
+fn name_of(rig: &Rig, did: &RepoDid) -> &'static str {
+    match *did == rig.hidden.did {
+        true => rig.hidden.name,
+        false => "ghost",
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn minting_a_link_on_a_private_repo_is_for_those_who_could_read_it() {
+    let rig = rig(Mode::Full, Depth::Rich).await;
+    let hidden = &rig.hidden;
+    for who in [
+        common::stranger(),
+        blocked(),
+        removed(),
+        neighbour(),
+        undeclared(),
+    ] {
+        let answer = asked_as_missing(
+            &hidden.did,
+            async |did| mint_link_answer(&rig, did, name_of(&rig, did), &who, tree_link()).await,
+            &format!("a mint by {who}"),
+        )
+        .await;
+        assert_eq!(answer.0, StatusCode::NOT_FOUND, "{who}: {answer:?}");
+    }
+    for who in [owner(), helper()] {
+        let answer = mint_link_answer(&rig, &hidden.did, hidden.name, &who, tree_link()).await;
+        assert_eq!(answer.0, StatusCode::OK, "{who}: {answer:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_that_could_never_open_is_refused_alike_for_every_repo() {
+    let rig = rig(Mode::Full, Depth::Rich).await;
+    let many: serde_json::Map<String, serde_json::Value> =
+        (0..33).map(|n| (format!("p{n}"), json!("x"))).collect();
+    let long = "x".repeat(4096);
+    let cases = [
+        (
+            "a write method",
+            json!({ "method": "org.tangled.repo.mintToken" }),
+        ),
+        (
+            "a method that isn't linkable",
+            json!({ "method": "org.tangled.git.uploadPack" }),
+        ),
+        ("too many params", json!({ "params": many })),
+        ("too long a query", json!({ "params": { "a": long } })),
+        ("an empty name", json!({ "params": { "": "x" } })),
+        ("a token", json!({ "params": { "token": "x" } })),
+        ("a nested value", json!({ "params": { "a": { "b": 1 } } })),
+        ("a float", json!({ "params": { "a": 1.5 } })),
+        ("a null", json!({ "params": { "a": null } })),
+        ("no params", json!({ "params": null })),
+        ("an empty download", json!({ "download": "" })),
+        ("a long download", json!({ "download": "n".repeat(256) })),
+    ];
+    for (what, change) in cases {
+        let mut body = tree_link();
+        for (name, value) in change.as_object().unwrap() {
+            body[name] = value.clone();
+        }
+        let mut answers = Vec::new();
+        for (did, name) in [
+            (&rig.hidden.did, rig.hidden.name),
+            (&rig.open.did, rig.open.name),
+            (&ghost(), "ghost"),
+        ] {
+            let answer = mint_link_answer(&rig, did, name, &owner(), body.clone()).await;
+            assert_eq!(answer.0, StatusCode::BAD_REQUEST, "{what}: {answer:?}");
+            answers.push(answer);
+        }
+        assert!(
+            answers.windows(2).all(|pair| pair[0] == pair[1]),
+            "{what}: {answers:?}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_minted_link_opens_what_it_was_minted_for_until_its_member_is_removed() {
+    let rig = rig(Mode::Full, Depth::Rich).await;
+    let hidden = &rig.hidden;
+    let target = Target::of(&hidden.did, hidden.name, "");
+    let nsid = "org.tangled.git.getBlob";
+    let (route, probe) = linkable_probe(nsid, &hidden.facts);
+    let uri = probe.uri(&forms_of(route)[0], &target);
+    let params: serde_json::Map<String, serde_json::Value> = probe
+        .query
+        .iter()
+        .map(|(name, value)| (name.clone(), json!(value.replace("{did}", &target.did))))
+        .collect();
+    let body = json!({
+        "repo": "{did}", "method": nsid, "params": params, "download": "release notes.md",
+    });
+    let url = mint_link_path(&rig, &hidden.did, &helper(), body).await;
+    let header = Some(jwt(nsid, &helper(), &knot_audience(), LIVE));
+    let owned = get_uri(&rig.router, &uri, header, &target).await;
+    let opened = get_uri(&rig.router, &url, None, &target).await;
+    assert_eq!(opened.0, StatusCode::OK, "{opened:?}");
+    assert_eq!(
+        without_link_headers(opened.clone()).2,
+        owned.2,
+        "the link reads what its member reads"
+    );
+    assert!(
+        opened.1.contains(&(
+            "content-disposition".to_owned(),
+            "attachment; filename=\"release notes.md\"".to_owned()
+        )),
+        "{opened:?}"
+    );
+    let other_query = url.replacen('?', "?zz=1&", 1);
+    let refused = get_uri(&rig.router, &other_query, None, &target).await;
+    assert_eq!(refused.0, StatusCode::NOT_FOUND, "{refused:?}");
+
+    rig.world
+        .remove_collaborator(&hidden.did, &helper(), at(1_002));
+    let after = get_uri(&rig.router, &url, None, &target).await;
+    let garbage = url.rsplit_once("token=").unwrap().0.to_owned() + "token=not.a.token";
+    assert_eq!(
+        after,
+        get_uri(&rig.router, &garbage, None, &target).await,
+        "a removed member's link"
+    );
+    assert_eq!(after.0, StatusCode::NOT_FOUND, "{after:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_to_a_param_less_read_has_no_dangling_ampersand() {
+    let rig = rig(Mode::Full, Depth::Bare).await;
+    let body = json!({ "repo": "{did}", "method": "org.tangled.git.listRefs", "params": {} });
+    let url = mint_link_path(&rig, &rig.hidden.did, &owner(), body).await;
+    assert!(
+        url.starts_with("/xrpc/org.tangled.git.listRefs?token="),
+        "{url}"
     );
 }

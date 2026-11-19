@@ -664,6 +664,7 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
         .route(handover::CANCEL_ROUTE, post(handover::cancel::<H, C>))
         .route(repos::RESERVE_ROUTE, post(repos::reserve_key::<H, C>))
         .route(mint::MINT_TOKEN_ROUTE, post(mint::mint_token::<H, C>))
+        .route(mint::MINT_LINK_ROUTE, post(mint::mint_link::<H, C>))
         .route(
             service::RECEIVE_PACK_ROUTE,
             post(service::receive_pack::<H, C>),
@@ -1014,6 +1015,12 @@ pub const ROUTES: &[RouteSpec] = &[
         "POST",
         "/xrpc/org.tangled.repo.mintToken",
         Some("org.tangled.repo.mintToken"),
+        Write,
+    ),
+    route(
+        "POST",
+        "/xrpc/org.tangled.repo.mintLink",
+        Some("org.tangled.repo.mintLink"),
         Write,
     ),
     route(
