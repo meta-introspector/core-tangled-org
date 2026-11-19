@@ -275,6 +275,12 @@ clone:
   depth: 50
 ```
 
+Clone the entire repository:
+```yaml
+clone:
+  depth: full
+```
+
 Skip the clone when the workflow needs nothing from the repository:
 
 ```yaml
