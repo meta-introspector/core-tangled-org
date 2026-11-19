@@ -1,17 +1,14 @@
 use knot_runtime::{Entropy, OsEntropy, SignatureScheme, Signer};
 use knot_types::crypto::{KeyCodec, PublicKey as CryptoKey};
-use knot_types::service_auth::{
-    ParsedJwt, PublicKey as VerifyKey, ServiceAuthClaims, ServiceAuthError, parse_jwt,
-};
+use knot_types::service_auth::{PublicKey as VerifyKey, ServiceAuthClaims};
 use knot_types::{
     AccountDid, Did, DidService, KnotId, Nsid, RepoDid, ServiceDid, UnixSeconds, lowercase_hex,
 };
 use serde::Serialize;
+use service_jwt::{Audience, CheckError, Checks, Malformed, MethodRule, Passed, Token};
 
-pub(crate) const CLOCK_SKEW_SECS: i64 = 60;
 pub(crate) const SERVICE_TOKEN_LIFETIME_SECS: i64 = 60;
 const REPO_TOKEN_MAX_LIFETIME_SECS: i64 = 60;
-const MAX_TOKEN_LIFETIME_SECS: i64 = 300;
 const MAX_NONCE_BYTES: usize = 256;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -70,7 +67,7 @@ impl JwtNonce {
 #[derive(Debug, thiserror::Error)]
 pub enum JwtError {
     #[error("malformed token: {0}")]
-    Parse(#[from] ServiceAuthError),
+    Parse(#[from] Malformed),
     #[error("token type {typ:?} isn't JWT")]
     UnexpectedType { typ: String },
     #[error("token isn't three dot-separated JWT segments")]
@@ -239,8 +236,8 @@ pub fn mint_repo_token(signer: &dyn Signer, request: RepoTokenRequest<'_>) -> Se
     sign_jwt(signer, &claims)
 }
 
-pub fn parse(token: &ServiceJwt) -> Result<ParsedJwt, JwtError> {
-    let parsed = parse_jwt(token.as_str())?;
+pub fn parse(token: &ServiceJwt) -> Result<Token, JwtError> {
+    let parsed = Token::parse(token.as_str())?;
     let typ = parsed.header().typ.as_str();
     if !typ.eq_ignore_ascii_case("JWT") {
         return Err(JwtError::UnexpectedType {
@@ -250,16 +247,17 @@ pub fn parse(token: &ServiceJwt) -> Result<ParsedJwt, JwtError> {
     Ok(parsed)
 }
 
-pub fn issuer(parsed: &ParsedJwt) -> Result<AccountDid, JwtError> {
-    let iss = parsed.claims().iss.as_str();
+pub fn issuer(parsed: &Token) -> Result<AccountDid, JwtError> {
+    let iss = parsed.unverified().iss.as_str();
     AccountDid::new(iss).map_err(|_| JwtError::MalformedIssuer {
         value: iss.to_string(),
     })
 }
 
-fn repo_audience(parsed: &ParsedJwt) -> Result<RepoDid, JwtError> {
-    let aud = parsed.claims().aud.audience().as_str().to_owned();
-    RepoDid::new(&aud).map_err(|_| JwtError::MalformedAudience { value: aud })
+fn repo_audience(parsed: &Token) -> Result<RepoDid, JwtError> {
+    let aud = parsed.unverified().aud.as_str();
+    let did = aud.split_once('#').map_or(aud, |(did, _)| did).to_owned();
+    RepoDid::new(&did).map_err(|_| JwtError::MalformedAudience { value: did })
 }
 
 pub fn token_audience(token: &ServiceJwt) -> Result<RepoDid, JwtError> {
@@ -267,11 +265,7 @@ pub fn token_audience(token: &ServiceJwt) -> Result<RepoDid, JwtError> {
 }
 
 pub fn token_method(token: &ServiceJwt) -> Result<Option<String>, JwtError> {
-    Ok(parse(token)?
-        .claims()
-        .lxm
-        .as_ref()
-        .map(|lxm| lxm.as_str().to_owned()))
+    Ok(parse(token)?.unverified().lxm.clone())
 }
 
 fn verifying_key(key: &CryptoKey<'_>) -> Result<VerifyKey, JwtError> {
@@ -284,7 +278,7 @@ fn verifying_key(key: &CryptoKey<'_>) -> Result<VerifyKey, JwtError> {
     }
 }
 
-pub trait TokenAudience {
+pub trait TokenAudience: Sync {
     fn as_str(&self) -> &str;
     fn canonicalizes(&self, claimed: &str) -> bool;
 }
@@ -305,70 +299,72 @@ macro_rules! token_audience {
 
 token_audience!(KnotId, ServiceDid, RepoDid);
 
-pub fn check_claims(
-    parsed: &ParsedJwt,
+pub fn check_claims<'t>(
+    parsed: &'t Token,
     audience: &impl TokenAudience,
     method: &Nsid,
     now_unix: UnixSeconds,
-) -> Result<(), JwtError> {
-    let claims = parsed.claims();
-    let exp = UnixSeconds::new(claims.exp);
-    let iat = UnixSeconds::new(claims.iat);
-
-    if !audience.canonicalizes(claims.aud.audience().as_str()) {
-        return Err(JwtError::AudienceMismatch {
+) -> Result<Passed<'t>, JwtError> {
+    let addressed = |claimed: &str| {
+        DidService::<String>::new_owned(claimed)
+            .is_ok_and(|aud| audience.canonicalizes(aud.audience().as_str()))
+    };
+    Checks::new(
+        Audience::Matches(&addressed),
+        MethodRule::Is(method.as_str()),
+    )
+    .check(parsed, now_unix.get())
+    .map_err(|error| match error {
+        CheckError::UnexpectedType { typ } => JwtError::UnexpectedType { typ },
+        CheckError::AudienceMismatch { actual, .. } => JwtError::AudienceMismatch {
             expected: audience.as_str().to_string(),
-            actual: claims.aud.as_str().to_string(),
-        });
-    }
-
-    if exp.saturating_add_secs(CLOCK_SKEW_SECS) < now_unix {
-        return Err(JwtError::Expired { exp, now: now_unix });
-    }
-
-    if iat.saturating_sub_secs(CLOCK_SKEW_SECS) > now_unix {
-        return Err(JwtError::IssuedInFuture { iat, now: now_unix });
-    }
-
-    if exp < iat {
-        return Err(JwtError::ExpiresBeforeIssued { exp, iat });
-    }
-
-    if exp.get().saturating_sub(iat.get()) > MAX_TOKEN_LIFETIME_SECS {
-        return Err(JwtError::LifetimeTooLong {
-            exp,
-            iat,
-            max: MAX_TOKEN_LIFETIME_SECS,
-        });
-    }
-
-    let bound = claims.lxm.as_ref().map(|lxm| lxm.as_str());
-    if bound != Some(method.as_str()) {
-        return Err(JwtError::MethodMismatch {
+            actual,
+        },
+        CheckError::Expired { exp, now } => JwtError::Expired {
+            exp: UnixSeconds::new(exp),
+            now: UnixSeconds::new(now),
+        },
+        CheckError::IssuedInFuture { iat, now } => JwtError::IssuedInFuture {
+            iat: UnixSeconds::new(iat),
+            now: UnixSeconds::new(now),
+        },
+        CheckError::ExpiresBeforeIssued { exp, iat } => JwtError::ExpiresBeforeIssued {
+            exp: UnixSeconds::new(exp),
+            iat: UnixSeconds::new(iat),
+        },
+        CheckError::LifetimeTooLong { exp, iat, max } => JwtError::LifetimeTooLong {
+            exp: UnixSeconds::new(exp),
+            iat: UnixSeconds::new(iat),
+            max: i64::try_from(max).unwrap_or(i64::MAX),
+        },
+        CheckError::MethodMismatch { actual, .. } => JwtError::MethodMismatch {
             expected: method.as_str().to_string(),
-            actual: bound.map(str::to_string),
-        });
-    }
-
-    Ok(())
+            actual,
+        },
+        CheckError::ServiceMismatch { actual, .. } => JwtError::AudienceMismatch {
+            expected: audience.as_str().to_string(),
+            actual,
+        },
+        CheckError::MissingJti => JwtError::MissingNonce,
+        CheckError::Bound { .. } => JwtError::Parse(Malformed::Claim("bound")),
+    })
 }
 
-pub(crate) fn nonce(parsed: &ParsedJwt) -> Result<JwtNonce, JwtError> {
-    let jti: &str = parsed
-        .claims()
+pub(crate) fn nonce(parsed: &Token) -> Result<JwtNonce, JwtError> {
+    let jti = parsed
+        .unverified()
         .jti
-        .as_ref()
-        .map(|jti| jti.as_ref())
+        .as_deref()
         .ok_or(JwtError::MissingNonce)?;
     JwtNonce::new(jti)
 }
 
-pub fn verify_signature(parsed: &ParsedJwt, issuer_key: &CryptoKey<'_>) -> Result<(), JwtError> {
+pub fn verify_signature(parsed: &Token, issuer_key: &CryptoKey<'_>) -> Result<(), JwtError> {
     let key = verifying_key(issuer_key)?;
-    knot_types::service_auth::verify_signature(parsed, &key).map_err(|error| match error {
-        ServiceAuthError::InvalidSignature => JwtError::InvalidSignature,
-        other => JwtError::Parse(other),
-    })
+    parsed
+        .verify(&key)
+        .map(drop)
+        .map_err(|_| JwtError::InvalidSignature)
 }
 
 #[cfg(test)]
@@ -423,6 +419,7 @@ mod tests {
                 &member_method(),
                 UnixSeconds::new(900),
             )
+            .map(drop)
         };
 
         checked(repo.as_str()).unwrap();
@@ -535,13 +532,35 @@ mod tests {
                 &knot_did(KNOT),
                 &member_method(),
                 UnixSeconds::new(case.now),
-            );
+            )
+            .map(drop);
             assert!(
                 (case.expect)(&result),
                 "case {:?} got {result:?}",
                 case.name
             );
         });
+    }
+
+    #[test]
+    fn a_token_is_dead_the_second_its_skew_runs_out() {
+        let signing = signer(1);
+        let token = mint_claims(
+            &signing,
+            &claims(SQUID, KNOT, UnixSeconds::new(1_000), METHOD),
+        );
+        let parsed = parse(&token).unwrap();
+        let at = |now: i64| {
+            check_claims(
+                &parsed,
+                &knot_did(KNOT),
+                &member_method(),
+                UnixSeconds::new(now),
+            )
+            .map(drop)
+        };
+        assert!(at(1_059).is_ok());
+        assert!(matches!(at(1_060), Err(JwtError::Expired { .. })));
     }
 
     #[test]
@@ -583,10 +602,10 @@ mod tests {
         );
         let parsed = parse(&token).unwrap();
 
-        assert_eq!(parsed.claims().iat, 1_000);
-        assert_eq!(parsed.claims().exp, 1_000 + SERVICE_TOKEN_LIFETIME_SECS);
+        assert_eq!(parsed.unverified().iat, 1_000);
+        assert_eq!(parsed.unverified().exp, 1_000 + SERVICE_TOKEN_LIFETIME_SECS);
         assert_eq!(
-            parsed.claims().aud.as_str(),
+            parsed.unverified().aud.as_str(),
             audience.as_str(),
             "the reference PDS compares its configured DID byte for byte, so a fragment would 401"
         );

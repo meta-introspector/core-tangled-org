@@ -775,7 +775,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         let now_micros = self.clock.now_unix_micros();
         let now = UnixSeconds::new((now_micros.get() / 1_000_000) as i64);
 
-        jwt::check_claims(&parsed, audience, method, now)?;
+        let passed = jwt::check_claims(&parsed, audience, method, now)?;
         let jti = jwt::nonce(&parsed)?;
 
         let identity = self.resolve_identity(&issuer).await?;
@@ -783,8 +783,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
 
         match replay {
             ReplayGuard::SingleUse => {
-                let exp = UnixSeconds::new(parsed.claims().exp);
-                self.record_jti(&issuer, jti, exp, now_micros)?;
+                self.record_jti(&issuer, jti, passed.retain_until, now_micros)?;
             }
             ReplayGuard::ReusableUntilExpiry => drop(jti),
         }
@@ -1021,10 +1020,10 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         &self,
         issuer: &AccountDid,
         jti: JwtNonce,
-        exp: UnixSeconds,
+        retain_until: i64,
         now: UnixMicros,
     ) -> Result<(), AtprotoError> {
-        let horizon = exp.saturating_add_secs(jwt::CLOCK_SKEW_SECS).get().max(0) as u64;
+        let horizon = retain_until.max(0) as u64;
         let expires_at = UnixMicros::new(horizon.saturating_mul(1_000_000));
         match self.seen_jti.admit(
             (issuer.clone(), jti.clone()),
@@ -2259,14 +2258,14 @@ mod tests {
             name: "alg none is refused",
             header: br#"{"alg":"none","typ":"JWT"}"#,
             mutate: |_| {},
-            expect: |r| matches!(r, Err(AtprotoError::Jwt(JwtError::Parse(_)))),
+            expect: |r| matches!(r, Err(AtprotoError::Jwt(JwtError::InvalidSignature))),
             zero_network: false,
         },
         JwtCase {
             name: "es256 header against a k256 doc key is refused",
             header: br#"{"alg":"ES256","typ":"JWT"}"#,
             mutate: |_| {},
-            expect: |r| matches!(r, Err(AtprotoError::Jwt(JwtError::Parse(_)))),
+            expect: |r| matches!(r, Err(AtprotoError::Jwt(JwtError::InvalidSignature))),
             zero_network: false,
         },
         JwtCase {
@@ -2286,8 +2285,22 @@ mod tests {
         JwtCase {
             name: "oversized nonce is refused before resolution",
             header: JWT_HEADER,
-            mutate: |c| c["jti"] = serde_json::json!("n".repeat(100_000)),
+            mutate: |c| c["jti"] = serde_json::json!("n".repeat(300)),
             expect: |r| matches!(r, Err(AtprotoError::Jwt(JwtError::OversizedNonce { .. }))),
+            zero_network: true,
+        },
+        JwtCase {
+            name: "token over the size cap is refused before resolution",
+            header: JWT_HEADER,
+            mutate: |c| c["jti"] = serde_json::json!("n".repeat(100_000)),
+            expect: |r| {
+                matches!(
+                    r,
+                    Err(AtprotoError::Jwt(JwtError::Parse(
+                        service_jwt::Malformed::TooLong
+                    )))
+                )
+            },
             zero_network: true,
         },
     ];
