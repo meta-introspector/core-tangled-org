@@ -384,6 +384,10 @@ Output:
 - `uri` (string, at-uri, required): The repository's org.tangled.git.refs record
 - `cid` (string, cid, required): Version of the refs record after the move
 
+## org.tangled.git.uploadPack
+
+`POST`. No-op xrpc endpoint for `git-fetch` permission scope. A receivePack token reads too.
+
 ## org.tangled.knot.describeKnot
 
 `GET`.
@@ -410,6 +414,7 @@ Input:
 - `website` (string, uri): Any URI related to the repo
 - `topics` (array of string): Topics related to the repo
 - `source` (`org.tangled.repo.defs#sourceTangled` or `org.tangled.repo.defs#sourceExternal`): A source to clone from, populate this when forking or importing a repository.
+- `private` (boolean, default `false`): Only the owner and collaborators can see a private repository. Can be made public later, not private again.
 - `createdAt` (string, datetime)
 
 Output:
@@ -467,6 +472,22 @@ Errors:
 - `NotFound`: No such record on this knot
 - `ProjectionWarming`: The record's change history is still being folded; retry shortly
 
+## org.tangled.repo.mintLink
+
+`POST`. Mint a short-lived URL that calls one of this knot's read-only methods as the caller, for a browser that can't send an Authorization header. Its `token` query parameter opens only this method with exactly these parameters. Service auth addressed to `repo`, from the owner or a collaborator of a private repo, or any account for a public one.
+
+Input:
+
+- `repo` (string, did, required): Repo DID. Must match the calling token's audience.
+- `method` (string, nsid, required): Read-only method the link opens. Must be one of: org.tangled.git.getArchive, org.tangled.git.getBlame, org.tangled.git.getBlob, org.tangled.git.getBranch, org.tangled.git.getDiff, org.tangled.git.getEntry, org.tangled.git.getTag, org.tangled.git.getTree, org.tangled.git.listBranches, org.tangled.git.listCommits, org.tangled.git.listLanguages, org.tangled.git.listRefs, org.tangled.git.listTags, com.atproto.repo.describeRepo, com.atproto.repo.getRecord, com.atproto.repo.listRecords, com.atproto.sync.getBlob, com.atproto.sync.getBlocks, com.atproto.sync.getLatestCommit, com.atproto.sync.getRecord, com.atproto.sync.getRepo, com.atproto.sync.getRepoStatus, com.atproto.sync.listBlobs, org.tangled.repo.listRecordVersions, org.tangled.space.listRepoOps.
+- `params` (unknown, required): Query parameters object whose values are strings, integers, booleans, or arrays of those (repeated in order). At most 32 pairs and 4 KiB encoded, with no empty key or `token`.
+- `download` (string): Filename sent in `Content-Disposition: attachment` on 2xx responses.
+
+Output:
+
+- `url` (string, uri, required): The URL to open, with the token in its query.
+- `expiresAt` (string, datetime, required): When the link expires.
+
 ## org.tangled.repo.mintToken
 
 `POST`. Mint a service-auth JWT whose issuer is this repo's DID, signed by the knot that owns the repo's signing key. When calling this, you'll need the same perms as git push, ie. being repo owner/collaborator/knot-admin.
@@ -508,3 +529,64 @@ Output:
 
 - `uri` (string, at-uri, required): AT-URI of created org.tangled.review.patch record.
 - `cid` (string, cid, required): CID of created org.tangled.review.patch record.
+
+## org.tangled.space.listRepoOps
+
+`GET`. Operations on a private repo since a revision, oldest first, without record values. Fetch record values via `com.atproto.sync.getRecord` or `getBlocks`, or fall back to `com.atproto.sync.getRepo` on `SinceTooOld`. Service auth from an indexer the repo allows.
+
+Params:
+
+- `space` (string, did, required): Repo DID.
+- `since` (string, tid): Return operations after this revision. Use `cursor` for pagination.
+- `limit` (integer, default `100`, 1 to 1000): Maximum number of operations to return.
+- `cursor` (string): Pagination cursor from a previous response. Overrides `since` when both are given.
+
+Output:
+
+- `ops` (array of `opEntry`, required)
+- `cursor` (string): Cursor for the next page, omitted on the last page.
+
+Errors:
+
+- `SpaceNotFound`: No such repo, or the caller can't read it
+- `SinceTooOld`: Operations back to `since` are unavailable. Call `com.atproto.sync.getRepo` instead.
+
+## org.tangled.space.listSpaces
+
+`GET`. Private repos the caller can read. An indexer gets the repos where it holds a live lease, with its `expiresAt`. Anyone else gets the private repos they're a member of.
+
+Params:
+
+- `limit` (integer, default `50`, 1 to 100): Maximum number of spaces to return.
+- `cursor` (string)
+
+Output:
+
+- `cursor` (string)
+- `spaces` (array of `spaceView`, required)
+
+## org.tangled.space.refreshLease
+
+`POST`. Refresh read leases for a private repo's allowed indexers, requiring service auth from the owner or a collaborator addressed to the repo or knot. Reads and pushes do not refresh leases.
+
+Input:
+
+- `repo` (string, did, required): Private repo DID.
+- `indexer` (string, did): Allowed indexer DID to refresh. Refreshes all allowed, unblocked indexers when omitted.
+
+Output:
+
+- `leases` (array of `lease`, required)
+
+## org.tangled.space.registerNotify
+
+`POST`. Register an indexer instance for notices. Service auth from the indexer, addressed to the knot or mirror.
+
+Input:
+
+- `endpoint` (string, uri, required): HTTPS base URL for this instance.
+- `token` (string, required): Random bytes encoded as unpadded base64url.
+
+Output:
+
+- `created` (boolean, required): Whether this call installed a new registration.

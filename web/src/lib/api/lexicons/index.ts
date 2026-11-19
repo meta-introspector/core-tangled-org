@@ -129,6 +129,7 @@ export * as OrgTangledRepoListPullsBy from "./types/org/tangled/repo/listPullsBy
 export * as OrgTangledRepoListRecordVersions from "./types/org/tangled/repo/listRecordVersions.js";
 export * as OrgTangledRepoListRepos from "./types/org/tangled/repo/listRepos.js";
 export * as OrgTangledRepoManifest from "./types/org/tangled/repo/manifest.js";
+export * as OrgTangledRepoMintLink from "./types/org/tangled/repo/mintLink.js";
 export * as OrgTangledRepoMintToken from "./types/org/tangled/repo/mintToken.js";
 export * as OrgTangledRepoReserveKey from "./types/org/tangled/repo/reserveKey.js";
 export * as OrgTangledReviewPatch from "./types/org/tangled/review/patch.js";
