@@ -31,7 +31,7 @@
 <div
 	class={[
 		"flex justify-between rounded-t-md border border-border-default bg-background-default",
-		isInteractive && "hover:bg-background-subtle",
+		isInteractive && "has-[>button:hover]:bg-background-subtle",
 		(!open || !collapsible) && "rounded-b-md",
 		className
 	]}
