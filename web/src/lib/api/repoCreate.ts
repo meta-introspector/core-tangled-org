@@ -1,6 +1,6 @@
 import { ClientResponseError, ok } from "@atcute/client";
 import type { Datetime, Did } from "@atcute/lexicons/syntax";
-import { recordKeyOf, type Cid } from "#lib/api/syntax.ts";
+import { recordKeyOf } from "#lib/api/syntax.ts";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitIndexedRecord } from "#lib/api/awaitRecord.ts";
 import { hostForKnot, serviceUrlFor } from "#lib/api/_request.ts";
@@ -11,9 +11,9 @@ import type { Main as DeclarationRecord } from "#lib/api/lexicons/types/org/tang
 import { mainSchema as deleteRepoSchema } from "#lib/api/lexicons/types/org/tangled/repo/deleteRepo.ts";
 import { createRecord, deleteRecord, type WrittenRecord } from "#lib/api/write.ts";
 import { pingIndexNow } from "#lib/api/indexnow.ts";
-import { keepLeaseOn } from "#lib/api/leases.ts";
+import { leaseOnce } from "#lib/api/leases.ts";
 import { DECLARATION_COLLECTION, nameTaken } from "#lib/api/declaration.ts";
-import { putPocketRecord } from "#lib/api/pocket.ts";
+import { deletePocketRecord, putPocketRecord } from "#lib/api/pocket.ts";
 import { getRepoByRepoDid } from "#lib/api/records.ts";
 import { sleep } from "#lib/sleep.ts";
 import { serviceDidForHost } from "#lib/auth/agent.ts";
@@ -114,8 +114,7 @@ const awaitMirrored = async (bobbinUrl: string, repoDid: Did, forkOf?: Did): Pro
 	await pollUntil(() => isMirrored(mirror, repoDid, needBranches));
 };
 
-// the viewer cookie is what lets bobbin answer for a private repo, and only once it has proven the owner
-const awaitShown = (bobbinUrl: string, repoDid: Did): Promise<void> => {
+export const awaitRepoShown = (bobbinUrl: string, repoDid: Did): Promise<void> => {
 	const bobbin = createBobbinClient({ serviceUrl: bobbinUrl });
 	return pollUntil(() =>
 		getRepoByRepoDid(bobbin, repoDid).then(
@@ -134,13 +133,9 @@ const pollUntil = async (ready: () => Promise<boolean>): Promise<void> => {
 	}
 };
 
-const deleteDeclaration = async (
-	agent: OAuthUserAgent,
-	rkey: string,
-	cid: Cid
-): Promise<string | null> => {
+const revertDeclaration = async (remove: () => Promise<unknown>): Promise<string | null> => {
 	try {
-		await deleteRecord(agent, DECLARATION_COLLECTION, recordKeyOf(rkey), cid);
+		await remove();
 		return null;
 	} catch (cause) {
 		return `the repository declaration could not be reverted: ${messageOf(cause)}`;
@@ -252,9 +247,20 @@ export const createRepo = async (
 			await awaitIndexedRecord(createBobbinClient({ serviceUrl: bobbinUrl }), written);
 		}
 	} catch (cause) {
-		const recordRollback = written ? await deleteDeclaration(agent, rkey, written.cid) : null;
+		const writtenCid = written?.cid;
+		const recordRollback = writtenCid
+			? await revertDeclaration(() =>
+					deleteRecord(agent, DECLARATION_COLLECTION, recordKeyOf(rkey), writtenCid)
+				)
+			: null;
+		// a failed putPocketRecord can still land and hold the name
+		const pocketRollback = input.private
+			? await revertDeclaration(() =>
+					deletePocketRecord(pocket, DECLARATION_COLLECTION, recordKeyOf(rkey))
+				)
+			: null;
 		const knotRollback = recordRollback ? null : await deleteKnotRepo(agent, input, repoDid);
-		const rollback = [recordRollback, knotRollback].filter(Boolean).join("; ");
+		const rollback = [recordRollback, pocketRollback, knotRollback].filter(Boolean).join("; ");
 		throw new Error(
 			`Failed to create repository: ${messageOf(cause)}${rollback ? `. Also, ${rollback}.` : ""}`,
 			{ cause }
@@ -262,8 +268,7 @@ export const createRepo = async (
 	}
 
 	if (input.private) {
-		keepLeaseOn(agent, { repoDid, knot: input.knot, private: true });
-		await awaitShown(bobbinUrl, repoDid);
+		await leaseOnce(agent, { repoDid, knot: input.knot });
 	} else {
 		await awaitMirrored(bobbinUrl, repoDid, input.forkOf);
 		pingIndexNow(`https://tangled.org/${input.ownerHandle}/${name}`);

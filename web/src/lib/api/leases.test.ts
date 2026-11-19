@@ -1,6 +1,13 @@
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { knowKnots, nextDue, refreshLeases, remember, type Held } from "#lib/api/leases.ts";
+import {
+	knowKnots,
+	leaseOnce,
+	nextDue,
+	refreshLeases,
+	remember,
+	type Held
+} from "#lib/api/leases.ts";
 import { knotOf } from "#lib/api/syntax.ts";
 import metadata from "#lib/oauth-client-metadata.ts";
 
@@ -170,6 +177,155 @@ describe("refreshLeases", () => {
 		const due = held({ "did:plc:secret": { knot } }, { "knot.test": 0 });
 		expect(await refreshLeases(agent, due, now)).toEqual(due);
 		expect(fetch).not.toHaveBeenCalled();
+	});
+});
+
+describe("leaseOnce", () => {
+	it("asks the repo's knot for a lease as the agent it's given, and nothing else", async () => {
+		const fetch = knotAnswers(() => leased(now + 3 * DAY));
+		const { agent, handle } = agentWith();
+
+		await leaseOnce(agent, { repoDid: "did:plc:secret", knot: "knot.test" });
+
+		expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
+			`https://knot.test/xrpc/${REFRESH}`
+		]);
+		expect(minted(handle)).toEqual([{ aud: "did:plc:secret", lxm: REFRESH }]);
+	});
+
+	it("never fails the caller, whatever the knot answers", async () => {
+		knotAnswers(() => Response.json({ error: "InternalError" }, { status: 502 }));
+		const { agent } = agentWith();
+
+		await expect(
+			leaseOnce(agent, { repoDid: "did:plc:secret", knot: "knot.test" })
+		).resolves.toBeUndefined();
+	});
+
+	it("leaves a knot that isn't a host alone", async () => {
+		const fetch = knotAnswers(() => leased(now + 3 * DAY));
+		const { agent } = agentWith();
+
+		await expect(
+			leaseOnce(agent, { repoDid: "did:plc:secret", knot: "not a host" })
+		).resolves.toBeUndefined();
+		expect(fetch).not.toHaveBeenCalled();
+	});
+});
+
+describe("keeping leases with the private knots preference", () => {
+	const knotsSpaces = (spaces: Record<string, string[]>) =>
+		knotAnswers((url) =>
+			url.pathname.endsWith(LIST)
+				? Response.json({ spaces: (spaces[url.host] ?? []).map((uri) => ({ uri })) })
+				: leased(Date.now() + 3 * DAY)
+		);
+
+	const loaded = async () => {
+		vi.resetModules();
+		const edits: { add: string[]; remove: string[] }[] = [];
+		vi.doMock("$app/env", () => ({ browser: true }));
+		vi.doMock("#lib/api/preferences.ts", () => ({
+			editPrivateKnots: async (_ctx: unknown, changes: (typeof edits)[number]) => {
+				edits.push(changes);
+				return [];
+			}
+		}));
+		const storage = new Map<string, string>();
+		vi.stubGlobal("localStorage", {
+			getItem: (key: string) => storage.get(key) ?? null,
+			setItem: (key: string, value: string) => void storage.set(key, value)
+		});
+		const leases = await import("#lib/api/leases.ts");
+		return { leases, edits };
+	};
+	const sync = (stored: string[], keep: string[] = []) => ({
+		ctx: {} as never,
+		stored,
+		keep
+	});
+
+	afterEach(async () => {
+		(await import("#lib/api/leases.ts")).stopLeases();
+		vi.doUnmock("#lib/api/preferences.ts");
+		vi.doUnmock("$app/env");
+	});
+
+	it("asks a knot that only the preference lists, with nothing in local storage", async () => {
+		const fetch = knotsSpaces({ "knot.test": ["did:plc:secret"] });
+		const { leases } = await loaded();
+		const { agent } = agentWith();
+
+		await leases.keepLeases(agent, [], sync(["knot.test"]));
+
+		expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
+			`/xrpc/${LIST}`,
+			`/xrpc/${REFRESH}`
+		]);
+	});
+
+	it("saves the knot of a private repo the preference doesn't list yet", async () => {
+		knotsSpaces({ "knot.test": ["did:plc:secret"] });
+		const { leases, edits } = await loaded();
+		const { agent } = agentWith();
+
+		await leases.keepLeases(agent, ["knot.test"], sync([]));
+
+		expect(edits).toEqual([{ add: ["knot.test"], remove: [] }]);
+	});
+
+	it("saves the knot of a private repo opened somewhere new", async () => {
+		knotsSpaces({ "new.test": ["did:plc:new"] });
+		const { leases, edits } = await loaded();
+		const { agent } = agentWith();
+		await leases.keepLeases(agent, [], sync([]));
+
+		leases.keepLeaseOn(agent, { repoDid: "did:plc:new", knot: "new.test", private: true });
+
+		await vi.waitFor(() => expect(edits).toEqual([{ add: ["new.test"], remove: [] }]));
+	});
+
+	it("drops a knot whose listing came back empty", async () => {
+		knotsSpaces({});
+		const { leases, edits } = await loaded();
+		const { agent } = agentWith();
+
+		await leases.keepLeases(agent, [], sync(["gone.test"]));
+
+		expect(edits).toEqual([{ add: [], remove: ["gone.test"] }]);
+	});
+
+	it("keeps the primary and saved knots listed when they come back empty", async () => {
+		knotsSpaces({});
+		const { leases, edits } = await loaded();
+		const { agent } = agentWith();
+
+		await leases.keepLeases(agent, ["main.test"], sync(["main.test"], ["main.test"]));
+
+		expect(edits).toEqual([]);
+	});
+
+	it("keeps a knot it couldn't list", async () => {
+		knotAnswers(() => Response.json({ error: "Down" }, { status: 502 }));
+		const { leases, edits } = await loaded();
+		const { agent } = agentWith();
+
+		await leases.keepLeases(agent, [], sync(["flaky.test"]));
+
+		expect(edits).toEqual([]);
+	});
+
+	it("never saves one account's knots into another's preference", async () => {
+		knotsSpaces({});
+		const { leases, edits } = await loaded();
+		const { agent } = agentWith();
+		await leases.keepLeases(agent, [], sync([]));
+		const other = { ...agent, sub: "did:plc:bob" } as unknown as OAuthUserAgent;
+
+		leases.keepLeaseOn(other, { repoDid: "did:plc:new", knot: "new.test", private: true });
+		await new Promise((resolve) => setTimeout(resolve, 20));
+
+		expect(edits).toEqual([]);
 	});
 });
 

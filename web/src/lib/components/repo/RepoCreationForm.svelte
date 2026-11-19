@@ -199,7 +199,7 @@
 		showDefaultBranch ? branchNameProblem(defaultBranch.trim()) : undefined
 	);
 
-	const NOTHING_SAVED: Preferences = { knots: [], spindles: [] };
+	const NOTHING_SAVED: Preferences = { knots: [], spindles: [], privateKnots: [] };
 
 	let preferences = $state<Promise<Preferences>>(Promise.resolve(NOTHING_SAVED));
 	let knotChoice = $state("");

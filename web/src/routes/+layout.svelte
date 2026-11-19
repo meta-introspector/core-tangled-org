@@ -61,10 +61,16 @@
 		const agent = auth.agent;
 		if (!agent) return stopLeases();
 		const { bobbinUrl, primaryKnotHostname } = untrack(() => data.publicConfig);
-		void getPreferences(createBobbinClient({ serviceUrl: bobbinUrl, agent }))
-			.then((saved) => saved.knots)
-			.catch(() => [])
-			.then((knots) => keepLeases(agent, [primaryKnotHostname, ...knots]));
+		const ctx = createBobbinClient({ serviceUrl: bobbinUrl, agent });
+		void getPreferences(ctx).then(
+			(saved) =>
+				keepLeases(agent, [primaryKnotHostname, ...saved.knots], {
+					ctx,
+					stored: saved.privateKnots,
+					keep: [primaryKnotHostname, ...saved.knots]
+				}),
+			() => keepLeases(agent, [primaryKnotHostname])
+		);
 	});
 
 	onMount(() => {

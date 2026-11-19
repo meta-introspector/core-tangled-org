@@ -1,7 +1,8 @@
 import { browser } from "$app/env";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { ClientResponseError } from "#lib/api/client.ts";
+import { ClientResponseError, type BobbinContext } from "#lib/api/client.ts";
 import { knotProcedure } from "#lib/api/cob.ts";
+import { editPrivateKnots } from "#lib/api/preferences.ts";
 import { buildUrl, hostForKnot, toResponseError } from "#lib/api/_request.ts";
 import { didOf, knotOf, nsidOf, type Did, type KnotOrigin } from "#lib/api/syntax.ts";
 import { MissingGrant, mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
@@ -136,6 +137,16 @@ export const refreshLeases = async (
 	}
 };
 
+export const leaseOnce = async (
+	agent: OAuthUserAgent,
+	repo: { repoDid: string; knot: string }
+): Promise<void> => {
+	try {
+		const held = { knots: {}, repos: { [repo.repoDid]: { knot: hostOf(repo.knot) } } };
+		await refreshLeases(agent, held, Date.now());
+	} catch {}
+};
+
 const read = (did: Did): Held => {
 	try {
 		const parsed = JSON.parse(localStorage.getItem(KEY_PREFIX + did) ?? "null") as Held | null;
@@ -153,26 +164,79 @@ const store = (did: Did, held: Held) => {
 	} catch {}
 };
 
+export interface PrivateKnots {
+	ctx: BobbinContext;
+	stored: string[];
+	keep: string[];
+}
+
+// held.knots[knot] === now skips knots that failed or weren't polled this pass
+export const privateKnotChanges = (held: Held, { stored, keep }: PrivateKnots, now: number) => {
+	const holding = Object.values(held.repos).map((repo) => repo.knot);
+	const always = keep.map(hostOf);
+	const kept = stored.map(hostOf);
+	return {
+		add: [...new Set(holding)].filter((knot) => !kept.includes(knot)),
+		remove: kept.filter(
+			(knot) => held.knots[knot] === now && !holding.includes(knot) && !always.includes(knot)
+		)
+	};
+};
+
+const savePrivateKnots = async (pocket: PrivateKnots, held: Held, now: number) => {
+	const changes = privateKnotChanges(held, pocket, now);
+	if (changes.add.length === 0 && changes.remove.length === 0) return;
+	try {
+		pocket.stored = await editPrivateKnots(pocket.ctx, changes);
+	} catch {}
+};
+
+interface Keeping {
+	did: Did;
+	knots: string[];
+	pocket?: PrivateKnots;
+}
+
 let keeping: object | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
+let asked: Keeping | null = null;
 
-export const stopLeases = () => {
+const halt = () => {
 	keeping = null;
 	clearTimeout(timer);
 };
 
-export const keepLeases = async (agent: OAuthUserAgent, knots: string[] = []): Promise<void> => {
+export const stopLeases = () => {
+	halt();
+	asked = null;
+};
+
+const runKeeper = async (agent: OAuthUserAgent): Promise<void> => {
 	if (!browser) return;
-	stopLeases();
+	halt();
 	const pass = {};
 	keeping = pass;
 	const did = didOf(agent.sub);
-	const known = knowKnots(read(did), knots);
-	const held = await refreshLeases(agent, known, Date.now()).catch(() => known);
+	// another account's pocket must never hear about this one's knots
+	const { knots, pocket } = asked?.did === did ? asked : { knots: [], pocket: undefined };
+	const known = knowKnots(read(did), [...knots, ...(pocket?.stored ?? [])]);
+	const now = Date.now();
+	const held = await refreshLeases(agent, known, now).catch(() => known);
 	if (keeping !== pass) return;
 	store(did, held);
+	if (pocket) await savePrivateKnots(pocket, held, now);
+	if (keeping !== pass) return;
 	const wait = Math.min(nextDue(held) - Date.now(), DAY);
-	timer = setTimeout(() => void keepLeases(agent), Math.max(wait, HOUR));
+	timer = setTimeout(() => void runKeeper(agent), Math.max(wait, HOUR));
+};
+
+export const keepLeases = (
+	agent: OAuthUserAgent,
+	knots: string[] = [],
+	pocket?: PrivateKnots
+): Promise<void> => {
+	asked = { did: didOf(agent.sub), knots, pocket };
+	return runKeeper(agent);
 };
 
 export const keepLeaseOn = (
@@ -185,5 +249,5 @@ export const keepLeaseOn = (
 	const next = remember(held, repo);
 	if (next === held) return;
 	store(did, next);
-	void keepLeases(agent);
+	void runKeeper(agent);
 };

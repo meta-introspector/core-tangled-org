@@ -20,6 +20,7 @@ interface HarnessOptions {
 	pocketHolds?: Record<string, unknown> | null;
 	pocketReadError?: Error;
 	pocketPutError?: Error;
+	pocketDeleteError?: Error;
 	shownMisses?: number;
 }
 
@@ -36,6 +37,7 @@ const load = async ({
 	pocketHolds = null,
 	pocketReadError,
 	pocketPutError,
+	pocketDeleteError,
 	shownMisses = 0
 }: HarnessOptions = {}) => {
 	vi.resetModules();
@@ -94,8 +96,12 @@ const load = async ({
 		if (pocketReadError) throw pocketReadError;
 		return pocketHolds;
 	});
-	const keepLeaseOn = vi.fn(() => {
-		events.push("lease:keep");
+	const pocketDelete = vi.fn(async () => {
+		events.push("pocket:delete");
+		if (pocketDeleteError) throw pocketDeleteError;
+	});
+	const leaseOnce = vi.fn(async () => {
+		events.push("lease:first");
 	});
 	let shown = shownMisses;
 	const getRepoByRepoDid = vi.fn(async () => {
@@ -105,8 +111,12 @@ const load = async ({
 	});
 	const pingIndexNow = vi.fn();
 
-	vi.doMock("./pocket", () => ({ putPocketRecord: pocketPut, readPocketRecord: pocketRead }));
-	vi.doMock("./leases", () => ({ keepLeaseOn }));
+	vi.doMock("./pocket", () => ({
+		putPocketRecord: pocketPut,
+		readPocketRecord: pocketRead,
+		deletePocketRecord: pocketDelete
+	}));
+	vi.doMock("./leases", () => ({ leaseOnce }));
 	vi.doMock("./records", () => ({ getRepoByName, getRepoByRepoDid }));
 	vi.doMock("./indexnow", () => ({ pingIndexNow }));
 	vi.doMock("./knotmirror", () => ({ branches: listBranches }));
@@ -159,7 +169,8 @@ const load = async ({
 		listBranches,
 		pocketPut,
 		pocketRead,
-		keepLeaseOn,
+		pocketDelete,
+		leaseOnce,
 		getRepoByRepoDid,
 		pingIndexNow
 	};
@@ -363,7 +374,7 @@ describe("private repository creation", () => {
 	});
 
 	it("deletes the knot's repo when pocket refuses the declaration", async () => {
-		const { api, events, keepLeaseOn } = await load({
+		const { api, events, leaseOnce } = await load({
 			pocketPutError: new Error("pocket down")
 		});
 
@@ -371,38 +382,79 @@ describe("private repository creation", () => {
 			"pocket down"
 		);
 
-		expect(events).toEqual(["knot:create", "pocket:put", "knot:delete"]);
-		expect(keepLeaseOn).not.toHaveBeenCalled();
+		expect(events).toEqual(["knot:create", "pocket:put", "pocket:delete", "knot:delete"]);
+		expect(leaseOnce).not.toHaveBeenCalled();
 	});
 
-	it("takes the first lease before waiting for bobbin to show the repo to its owner", async () => {
-		const { api, events, keepLeaseOn } = await load({ shownMisses: 2 });
+	it("takes a declaration pocket may have kept down with the repo, so the name stays free", async () => {
+		const { api, pocketDelete } = await load({ pocketPutError: new Error("timed out") });
+
+		await expect(api.createRepo(agent, "https://bobbin.test", secret)).rejects.toThrow();
+
+		expect(pocketDelete).toHaveBeenCalledWith(
+			expect.anything(),
+			"org.tangled.repo.declaration",
+			"demo"
+		);
+	});
+
+	it("says so when the declaration can't be taken down, and still deletes the repo", async () => {
+		const { api, events } = await load({
+			pocketPutError: new Error("timed out"),
+			pocketDeleteError: new Error("still down")
+		});
+
+		await expect(api.createRepo(agent, "https://bobbin.test", secret)).rejects.toThrow(
+			/timed out.*the repository declaration could not be reverted: still down/
+		);
+
+		expect(events).toContain("knot:delete");
+	});
+
+	it("takes the first lease as the repo's owner, once pocket has the declaration", async () => {
+		const { api, events, leaseOnce } = await load();
 
 		await api.createRepo(agent, "https://bobbin.test", secret);
 
-		expect(keepLeaseOn).toHaveBeenCalledWith(agent, {
+		expect(leaseOnce).toHaveBeenCalledWith(agent, {
 			repoDid: "did:plc:repo",
-			knot: "knot.test",
-			private: true
+			knot: "knot.test"
 		});
-		expect(events.slice(2)).toEqual([
-			"lease:keep",
-			"bobbin:show",
-			"bobbin:show",
-			"bobbin:show"
-		]);
+		expect(events).toEqual(["knot:create", "pocket:put", "lease:first"]);
 	});
 
-	it("hands the repo back when bobbin never shows it", async () => {
+	it("takes it as the organization that owns the repo, and doesn't wait for bobbin to show it", async () => {
+		const { api, events, leaseOnce } = await load();
+		const org = { sub: "did:plc:org" } as unknown as OAuthUserAgent;
+
+		await api.createRepo(org, "https://bobbin.test", {
+			...secret,
+			ownerDid: "did:plc:org",
+			ownerHandle: "org.test"
+		});
+
+		expect(leaseOnce).toHaveBeenCalledWith(org, { repoDid: "did:plc:repo", knot: "knot.test" });
+		expect(events).not.toContain("bobbin:show");
+	});
+
+	it("waits until bobbin shows the repo to whoever is signed in", async () => {
+		const { api, events, getRepoByRepoDid } = await load({ shownMisses: 2 });
+
+		await api.awaitRepoShown("https://bobbin.test", "did:plc:repo" as Did);
+
+		expect(getRepoByRepoDid).toHaveBeenCalledTimes(3);
+		expect(events).toEqual(["bobbin:show", "bobbin:show", "bobbin:show"]);
+	});
+
+	it("gives up waiting without failing when bobbin never shows it", async () => {
 		vi.useFakeTimers();
 		try {
-			const { api, events } = await load({ shownMisses: Infinity });
+			const { api } = await load({ shownMisses: Infinity });
 
-			const creating = api.createRepo(agent, "https://bobbin.test", secret);
+			const waiting = api.awaitRepoShown("https://bobbin.test", "did:plc:repo" as Did);
 			await vi.advanceTimersByTimeAsync(60_000);
 
-			expect((await creating).repoDid).toBe("did:plc:repo");
-			expect(events).not.toContain("knot:delete");
+			await expect(waiting).resolves.toBeUndefined();
 		} finally {
 			vi.useRealTimers();
 		}
@@ -417,11 +469,11 @@ describe("private repository creation", () => {
 	});
 
 	it("takes no lease and pings for a public repo", async () => {
-		const { api, keepLeaseOn, pingIndexNow } = await load();
+		const { api, leaseOnce, pingIndexNow } = await load();
 
 		await api.createRepo(agent, "https://bobbin.test", input);
 
-		expect(keepLeaseOn).not.toHaveBeenCalled();
+		expect(leaseOnce).not.toHaveBeenCalled();
 		expect(pingIndexNow).toHaveBeenCalledWith("https://tangled.org/alice.test/Demo");
 	});
 

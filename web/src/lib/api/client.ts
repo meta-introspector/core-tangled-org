@@ -51,6 +51,7 @@ const POCKET_RECORD_LXMS: readonly Nsid[] = [
 const POCKET_GET_PREFERENCES = nsidOf("com.bad-example.pocket.getPreferences");
 const POCKET_PUT_PREFERENCES = nsidOf("com.bad-example.pocket.putPreferences");
 export const RECENTS_PREF = "org.tangled.temp.actor.defs#recentsPref";
+export const PRIVATE_KNOTS_PREF = "org.tangled.temp.actor.defs#privateKnotsPref";
 
 export const PREFERENCES_LXMS = Object.keys(rpcServices)
 	.filter((lxm) => rpcServices[lxm] === "pocket")
@@ -61,7 +62,7 @@ const canProxy = (lxm: Nsid, body: BodyInit | null | undefined): boolean => {
 	// even a caller asking for public prefs gets the whole list
 	if (POCKET_RECORD_LXMS.includes(lxm) || lxm === POCKET_GET_PREFERENCES) return false;
 	if (lxm !== POCKET_PUT_PREFERENCES) return true;
-	// any edit can send back recents from private repos
+	// any edit can send back private knots and recents from private repos
 	if (typeof body !== "string") return false;
 	try {
 		const { preferences } = JSON.parse(body) as { preferences?: unknown };
@@ -73,6 +74,7 @@ const canProxy = (lxm: Nsid, body: BodyInit | null | undefined): boolean => {
 					typeof pref === "object" &&
 					"$type" in pref &&
 					typeof pref.$type === "string" &&
+					pref.$type !== PRIVATE_KNOTS_PREF &&
 					pref.$type !== RECENTS_PREF
 			)
 		);
