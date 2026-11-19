@@ -3,16 +3,19 @@ package deliberi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strconv"
 	"testing"
 	"time"
 
+	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
 	deldb "tangled.org/core/deliberi/db"
 	models "tangled.org/core/deliberi/models"
+	delxrpc "tangled.org/core/deliberi/xrpc"
 	"tangled.org/core/jetstream"
 )
 
@@ -33,6 +36,7 @@ type fakeSpaceMirror struct {
 	records  map[string][]mirrorRecord
 	ops      []*org_tangled.SpaceListRepoOps_OpEntry
 	listed   []*org_tangled.SpaceListSpaces_SpaceView
+	listErr  error
 
 	knotErr, opsErr error
 	// a page of records that fails, counted over all collections
@@ -134,6 +138,9 @@ func (m *fakeSpaceMirror) Ops(_ context.Context, _, _ syntax.DID, since, _ strin
 }
 
 func (m *fakeSpaceMirror) PrivateRepos(context.Context, string) (*org_tangled.TempRepoListPrivateRepos_Output, error) {
+	if m.listErr != nil {
+		return nil, m.listErr
+	}
 	return &org_tangled.TempRepoListPrivateRepos_Output{Spaces: m.listed}, nil
 }
 
@@ -290,6 +297,30 @@ func TestHalfListedBootstrapHoldsNothingAndRetries(t *testing.T) {
 		t.Errorf("watermark = %q, want the tip", got)
 	}
 	wantRecipients(t, w.ing)
+}
+
+func TestRetryAfterAFailedBootstrapForgetsWhoLeftAndWhatWasDeleted(t *testing.T) {
+	w := newSpaceWorld(t)
+	w.seed()
+	// the manifest, the collaborators and then the tickets, which fail
+	w.mirror.failRecordsPage = 3
+	if err := w.bootstrap(context.Background(), repoDid); err == nil {
+		t.Fatal("a failed page went unnoticed")
+	}
+
+	w.mirror.drop(collaboratorNSID, collabDid)
+	w.mirror.drop(ticketNSID, "1")
+	w.mirror.tip = nextRev()
+	if err := w.bootstrap(context.Background(), repoDid); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, _ := deldb.ListCollaborators(w.ing.db, repoDid); len(got) != 0 {
+		t.Errorf("collaborators = %v, want the one who left gone", got)
+	}
+	if got := deldb.GetEntity(w.ing.db, ticketUri); got.Kind != "" {
+		t.Errorf("a ticket deleted since the failed attempt is still known: %+v", got)
+	}
 }
 
 const secondTicketUri = "at://" + repoDid + "/" + ticketNSID + "/2"
@@ -600,5 +631,228 @@ func TestAMissingDeclarationBacksOffFromOneMinuteToAnHour(t *testing.T) {
 		if w.pocket.asked != asked {
 			t.Fatalf("pocket wasn't asked after %v", wait)
 		}
+	}
+}
+
+func (w *spaceWorld) lists(expiresAt string) {
+	view := &org_tangled.SpaceListSpaces_SpaceView{Uri: repoDid}
+	if expiresAt != "" {
+		view.ExpiresAt = &expiresAt
+	}
+	w.mirror.listed = []*org_tangled.SpaceListSpaces_SpaceView{view}
+}
+
+func (w *spaceWorld) tickAndWork() {
+	w.tick(context.Background())
+	w.work(context.Background())
+}
+
+func (w *spaceWorld) held(t *testing.T) bool {
+	t.Helper()
+	mark, err := deldb.GetWatermark(w.ing.db, repoDid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return mark != ""
+}
+
+func TestARestartPullsWhatWasMissedAndNotifiesNothingTwice(t *testing.T) {
+	w := newSpaceWorld(t)
+	w.synced(t)
+	w.mirror.write(jetstream.CommitOperationCreate, ticketNSID, "2", ticketJSON("open", editorDid, ""))
+	w.fillSpace(t)
+	listed := w.mirror.asked
+
+	// down for a write, and then back up with only the db
+	w.mirror.write(jetstream.CommitOperationCreate, ticketNSID, "3", ticketJSON("open", editorDid, ""))
+	w.lists("")
+	restarted := newPrivateSync(w.ing, w.mirror, w.pocket)
+	restarted.recall(context.Background(), true)
+	restarted.work(context.Background())
+
+	if got := len(notifsFor(t, w.ing, ownerDid)); got != 2 {
+		t.Errorf("owner has %d notices, want one per ticket", got)
+	}
+	if !slices.Equal(w.mirror.asked, listed) {
+		t.Error("a restart listed the records again instead of pulling")
+	}
+
+	// and once more with nothing new
+	again := newPrivateSync(w.ing, w.mirror, w.pocket)
+	again.recall(context.Background(), true)
+	again.work(context.Background())
+	if got := len(notifsFor(t, w.ing, ownerDid)); got != 2 {
+		t.Errorf("a second restart gave the owner %d notices", got)
+	}
+}
+
+func TestTheTickLapsesWhatTheMirrorNoLongerHolds(t *testing.T) {
+	for name, listing := range map[string]func(*spaceWorld){
+		"unlisted": func(w *spaceWorld) { w.mirror.listed = nil },
+		"expired":  func(w *spaceWorld) { w.lists(w.now.Add(-time.Second).UTC().Format(time.RFC3339)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newSpaceWorld(t)
+			w.synced(t)
+			w.mirror.write(jetstream.CommitOperationCreate, ticketNSID, "2", ticketJSON("open", editorDid, ""))
+			w.fillSpace(t)
+			rows := notifsFor(t, w.ing, ownerDid)
+
+			listing(w)
+			w.tickAndWork()
+
+			if w.held(t) {
+				t.Error("the repo is still held")
+			}
+			if got := notifsFor(t, w.ing, ownerDid); !reflect.DeepEqual(got, rows) {
+				t.Error("a lapse changed the owner's notices")
+			}
+		})
+	}
+}
+
+func TestAListedRepoSurvivesTheTick(t *testing.T) {
+	w := newSpaceWorld(t)
+	w.synced(t)
+	w.lists(w.now.Add(time.Hour).UTC().Format(time.RFC3339))
+
+	w.tickAndWork()
+
+	if !w.held(t) {
+		t.Error("the tick lapsed a repo the mirror holds")
+	}
+}
+
+func TestAFailedListingLapsesNothing(t *testing.T) {
+	w := newSpaceWorld(t)
+	w.synced(t)
+	w.mirror.listErr = errors.New("the mirror is down")
+
+	w.tickAndWork()
+
+	if !w.held(t) {
+		t.Error("the tick lapsed a repo because the mirror couldn't list")
+	}
+}
+
+func TestADroppedRepoWithoutADidDocumentIsDeletedAndAnyOtherErrorIsALapse(t *testing.T) {
+	for name, test := range map[string]struct {
+		knotErr error
+		wiped   bool
+	}{
+		"the did document is gone": {fmt.Errorf("resolving %s: %w", repoDid, identity.ErrDIDNotFound), true},
+		"the lookup failed":        {errors.New("the directory is down"), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newSpaceWorld(t)
+			w.synced(t)
+			w.mirror.write(jetstream.CommitOperationCreate, ticketNSID, "2", ticketJSON("open", editorDid, ""))
+			w.fillSpace(t)
+
+			w.mirror.listed = nil
+			w.mirror.knotErr = test.knotErr
+			w.tickAndWork()
+
+			named := tablesNaming(t, w.ing, repoDid)
+			if test.wiped && len(named) != 0 {
+				t.Errorf("tables naming a repo whose did document is gone = %v", named)
+			}
+			if !test.wiped && (w.held(t) || len(notifsFor(t, w.ing, ownerDid)) != 1) {
+				t.Error("a lookup that merely failed should lapse the repo and keep its notices")
+			}
+		})
+	}
+}
+
+func TestNoticesDriveTheSync(t *testing.T) {
+	w := newSpaceWorld(t)
+	notices := make(chan delxrpc.SpaceNotice, 4)
+	w.notices = notices
+	w.synced(t)
+	w.mirror.write(jetstream.CommitOperationCreate, ticketNSID, "2", ticketJSON("open", editorDid, ""))
+
+	w.handle(delxrpc.SpaceNotice{Kind: delxrpc.SpaceChanged, Spaces: []syntax.DID{repoDid, repoDid}})
+	w.work(context.Background())
+	if got := len(notifsFor(t, w.ing, ownerDid)); got != 1 {
+		t.Errorf("owner has %d notices after a write notice, want 1", got)
+	}
+
+	w.handle(delxrpc.SpaceNotice{Kind: delxrpc.SpaceLapsed, Spaces: []syntax.DID{repoDid}})
+	if w.held(t) || len(notifsFor(t, w.ing, ownerDid)) != 1 {
+		t.Error("a lapse notice should drop the copy and keep the notices")
+	}
+
+	w.handle(delxrpc.SpaceNotice{Kind: delxrpc.SpaceDeleted, Spaces: []syntax.DID{repoDid}})
+	if got := tablesNaming(t, w.ing, repoDid); len(got) != 0 {
+		t.Errorf("tables naming a deleted repo = %v", got)
+	}
+}
+
+func TestLapseAndDeleteNoticesLeaveAPublicRepoAlone(t *testing.T) {
+	w := newSpaceWorld(t)
+	mustProcess(t, w.ing, ticketFrame(jetstream.CommitOperationCreate, "r1", "open", editorDid, ""))
+
+	w.handle(delxrpc.SpaceNotice{Kind: delxrpc.SpaceLapsed, Spaces: []syntax.DID{repoDid}})
+	w.handle(delxrpc.SpaceNotice{Kind: delxrpc.SpaceDeleted, Spaces: []syntax.DID{repoDid}})
+
+	if got := deldb.GetEntity(w.ing.db, ticketUri); got.Kind == "" {
+		t.Error("a notice about a repo that isn't private took its records")
+	}
+}
+
+func TestAFailedFillIsTriedAgainOnTheTick(t *testing.T) {
+	w := newSpaceWorld(t)
+	w.synced(t)
+	w.mirror.write(jetstream.CommitOperationCreate, ticketNSID, "2", ticketJSON("open", editorDid, ""))
+	w.mirror.opsErr = errors.New("the mirror hiccuped")
+	w.lists("")
+
+	w.handle(delxrpc.SpaceNotice{Kind: delxrpc.SpaceChanged, Spaces: []syntax.DID{repoDid}})
+	w.work(context.Background())
+	w.work(context.Background())
+	if got := len(notifsFor(t, w.ing, ownerDid)); got != 0 {
+		t.Fatalf("owner has %d notices after a failed pull", got)
+	}
+
+	w.tickAndWork()
+	if got := len(notifsFor(t, w.ing, ownerDid)); got != 1 {
+		t.Errorf("owner has %d notices after the retry, want 1", got)
+	}
+}
+
+func TestANameThatIsNoRecordKeyIsNeverLookedUp(t *testing.T) {
+	for _, name := range []string{"", "two words", ".."} {
+		w := newSpaceWorld(t)
+		w.seed()
+		w.mirror.put(repoManifestNSID, "self", manifestNamed(ownerDid, name))
+		w.fillSpace(t)
+		w.now = w.now.Add(2 * time.Hour)
+		w.checkClaims(context.Background())
+
+		if w.pocket.asked != 0 {
+			t.Errorf("name %q: pocket was asked %d times for a declaration that can't exist", name, w.pocket.asked)
+		}
+	}
+}
+
+func TestARenameStartsItsBackoffOverFromAMinute(t *testing.T) {
+	w := newSpaceWorld(t)
+	delete(w.pocket.declared, ownerDid+"/my-repo")
+	w.synced(t)
+	ctx := context.Background()
+	// the old name ends up an hour apart
+	for range 8 {
+		w.now = w.now.Add(time.Hour + time.Second)
+		w.checkClaims(ctx)
+	}
+
+	w.mirror.write(jetstream.CommitOperationUpdate, repoManifestNSID, "self", manifestNamed(ownerDid, "new-name"))
+	w.fillSpace(t)
+	asked := w.pocket.asked
+	w.now = w.now.Add(time.Minute + time.Second)
+	w.checkClaims(ctx)
+
+	if w.pocket.asked != asked+1 {
+		t.Errorf("pocket was asked %d times a minute after the new name missed, want 1", w.pocket.asked-asked)
 	}
 }

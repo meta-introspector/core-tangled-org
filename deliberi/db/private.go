@@ -72,6 +72,11 @@ func ListClaimsDue(e Execer, now time.Time) ([]string, error) {
 	)
 }
 
+// the private repos whose copy is held
+func ListHeld(e Execer) ([]string, error) {
+	return queryStrings(e, `select repo_did from private_spaces where watermark is not null`)
+}
+
 func IsPrivate(e Execer, repoDid string) (bool, error) {
 	var private bool
 	err := e.QueryRow(`select exists (select 1 from private_spaces where repo_did = ?)`, repoDid).Scan(&private)

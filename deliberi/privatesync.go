@@ -11,9 +11,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
 	deldb "tangled.org/core/deliberi/db"
+	delxrpc "tangled.org/core/deliberi/xrpc"
 	"tangled.org/core/jetstream"
 	"tangled.org/core/sets"
 )
@@ -42,13 +44,154 @@ type privateSync struct {
 	logger *slog.Logger
 	now    func() time.Time
 
+	notices <-chan delxrpc.SpaceNotice
+	// spaces to fill, and the ones that failed to be tried again on the tick
+	dirty, failed sets.Set[syntax.DID]
+
 	mu sync.Mutex
 	// lookups of a declaration that wasn't there, to back off from it
-	missed map[syntax.DID]int
+	missed map[claimKey]int
+}
+
+// a rename is a new lookup, so it backs off from a minute
+type claimKey struct {
+	space       syntax.DID
+	owner, slug string
 }
 
 func newPrivateSync(ing *Ingester, mirror spaceMirror, pocket declarations) *privateSync {
-	return &privateSync{ing: ing, mirror: mirror, pocket: pocket, logger: ing.logger, now: time.Now, missed: map[syntax.DID]int{}}
+	return &privateSync{
+		ing: ing, mirror: mirror, pocket: pocket, logger: ing.logger, now: time.Now,
+		dirty: sets.New[syntax.DID](), failed: sets.New[syntax.DID](), missed: map[claimKey]int{},
+	}
+}
+
+const tickEvery = time.Minute
+
+func (s *privateSync) Run(ctx context.Context) {
+	s.recall(ctx, true)
+	ticker := time.NewTicker(tickEvery)
+	defer ticker.Stop()
+	for {
+		s.work(ctx)
+		select {
+		case n := <-s.notices:
+			s.handle(n)
+		case <-ticker.C:
+			s.tick(ctx)
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// the mirror's notices only name spaces, and a write that is missed heals at the next one
+func (s *privateSync) handle(n delxrpc.SpaceNotice) {
+	for _, space := range n.Spaces {
+		var err error
+		switch n.Kind {
+		case delxrpc.SpaceChanged:
+			s.dirty.Insert(space)
+		case delxrpc.SpaceLapsed:
+			s.dirty.Remove(space)
+			err = s.lapse(space)
+		case delxrpc.SpaceDeleted:
+			s.dirty.Remove(space)
+			err = s.wipe(space)
+		}
+		if err != nil {
+			s.logger.Warn("handling a notice about a private repo", "err", err, "repoDid", space)
+		}
+	}
+}
+
+// each dirty space is filled once, and one that fails waits for the tick
+func (s *privateSync) work(ctx context.Context) {
+	todo := slices.Collect(s.dirty.All())
+	s.dirty.Clear()
+	for _, space := range todo {
+		if ctx.Err() != nil {
+			return
+		}
+		if err := s.fill(ctx, space); err != nil {
+			s.logger.Warn("filling a private repo", "err", err, "repoDid", space)
+			s.failed.Insert(space)
+		}
+	}
+}
+
+func (s *privateSync) tick(ctx context.Context) {
+	s.recall(ctx, false)
+	s.checkClaims(ctx)
+	for space := range s.failed.All() {
+		s.dirty.Insert(space)
+	}
+	s.failed.Clear()
+}
+
+// reads what the mirror holds. a repo it doesn't hold any more is dropped, and markDirty says
+// whether the others are filled now, as they are at boot
+func (s *privateSync) recall(ctx context.Context, markDirty bool) {
+	held := sets.New[syntax.DID]()
+	for cursor := ""; ; {
+		page, err := s.mirror.PrivateRepos(ctx, cursor)
+		if err != nil {
+			// a part of the list would drop the rest of the repos
+			s.logger.Warn("listing the mirror's private repos", "err", err)
+			return
+		}
+		for _, view := range page.Spaces {
+			did, err := syntax.ParseDID(view.Uri)
+			if err == nil && !s.expired(view) {
+				held.Insert(did)
+			}
+		}
+		if page.Cursor == nil || *page.Cursor == "" {
+			break
+		}
+		cursor = *page.Cursor
+	}
+
+	known, err := deldb.ListHeld(s.ing.db)
+	if err != nil {
+		s.logger.Warn("listing the held private repos", "err", err)
+		return
+	}
+	for _, space := range known {
+		did, err := syntax.ParseDID(space)
+		if err == nil && !held.Contains(did) {
+			s.drop(ctx, did)
+		}
+	}
+	if markDirty {
+		for space := range held.All() {
+			s.dirty.Insert(space)
+		}
+	}
+}
+
+// an expiry that can't be read doesn't lapse anything
+func (s *privateSync) expired(view *org_tangled.SpaceListSpaces_SpaceView) bool {
+	if view.ExpiresAt == nil {
+		return false
+	}
+	at, err := time.Parse(time.RFC3339, *view.ExpiresAt)
+	return err == nil && !at.After(s.now())
+}
+
+// the mirror stopped holding the repo. a delete the knot told the mirror about is not re-sent to us
+// once the mirror has dropped it, so a repo whose did document is gone is a delete, and anything
+// else a lapse
+func (s *privateSync) drop(ctx context.Context, space syntax.DID) {
+	_, err := s.mirror.KnotOf(ctx, space)
+	if errors.Is(err, identity.ErrDIDNotFound) {
+		err = s.wipe(space)
+	} else {
+		err = s.lapse(space)
+	}
+	if err != nil {
+		s.logger.Warn("dropping a private repo", "err", err, "repoDid", space)
+	}
 }
 
 const (
@@ -99,6 +242,11 @@ func (s *privateSync) bootstrap(ctx context.Context, space syntax.DID) error {
 		return fmt.Errorf("describing %s: %w", space, err)
 	}
 	if err := deldb.MarkPrivate(s.ing.db, space.String()); err != nil {
+		return err
+	}
+	// a failed attempt leaves what it listed, and listing again only adds: whoever left or was
+	// deleted since would stay a member or a record
+	if err := s.lapse(space); err != nil {
 		return err
 	}
 	listed := sets.New[string]()
@@ -155,7 +303,22 @@ func (s *privateSync) fill(ctx context.Context, space syntax.DID) error {
 
 // the copy goes and the notifications stay, for whoever comes back with the lease
 func (s *privateSync) lapse(space syntax.DID) error {
-	return s.ing.commit(func(x deldb.Execer) error { return deldb.LapsePrivateRepo(x, space.String()) }, nil)
+	return s.forget(space, deldb.LapsePrivateRepo)
+}
+
+// everything about the repo goes
+func (s *privateSync) wipe(space syntax.DID) error {
+	return s.forget(space, deldb.WipePrivateRepo)
+}
+
+// only a private repo is ever forgotten: a notice names any did, and a public repo's records are
+// not the mirror's to take back
+func (s *privateSync) forget(space syntax.DID, forget func(deldb.Execer, string) error) error {
+	private, err := deldb.IsPrivate(s.ing.db, space.String())
+	if err != nil || !private {
+		return err
+	}
+	return s.ing.commit(func(x deldb.Execer) error { return forget(x, space.String()) }, nil)
 }
 
 func (s *privateSync) pull(ctx context.Context, space syntax.DID, since string) error {
@@ -233,19 +396,24 @@ func (s *privateSync) checkClaim(ctx context.Context, space syntax.DID) error {
 		return nil
 	}
 	slug := strings.ToLower(name)
+	// pocket would answer a name that can't be a record key with an error, so it would be asked every tick
+	if _, err := syntax.ParseRecordKey(slug); err != nil {
+		return deldb.DeferClaim(s.ing.db, space.String(), s.now().Add(claimBackoffMax))
+	}
+	key := claimKey{space, owner, slug}
 	declared, err := s.pocket.Declaration(ctx, ownerDid, slug)
 	if err != nil && !errors.Is(err, errRecordNotFound) {
 		return err
 	}
 	if err != nil || declared != space {
 		s.mu.Lock()
-		s.missed[space]++
-		wait := min(claimBackoffBase<<min(s.missed[space]-1, 6), claimBackoffMax)
+		s.missed[key]++
+		wait := min(claimBackoffBase<<min(s.missed[key]-1, 6), claimBackoffMax)
 		s.mu.Unlock()
 		return deldb.DeferClaim(s.ing.db, space.String(), s.now().Add(wait))
 	}
 	s.mu.Lock()
-	delete(s.missed, space)
+	delete(s.missed, key)
 	s.mu.Unlock()
 	return deldb.SaveClaim(s.ing.db, space.String(), owner, slug)
 }
