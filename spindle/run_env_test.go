@@ -236,7 +236,7 @@ func TestIDTokenMinterWithholdsAnUnsignableRun(t *testing.T) {
 	if minter == nil {
 		t.Fatal("a trusted in-repo run with an unsignable ref should still try to mint")
 	}
-	token, err := minter(10*time.Minute, oidcTestAudience)
+	token, err := minter(10*time.Minute, oidcTestAudience, "")
 	if err != nil {
 		t.Fatalf("err = %v, want the run to proceed without a token", err)
 	}
@@ -322,7 +322,7 @@ func mintFrom(t *testing.T, s *Spindle, job *db.JobRow, trusted bool) (string, e
 	if minter == nil {
 		return "", nil
 	}
-	return minter(10*time.Minute, oidcTestAudience)
+	return minter(10*time.Minute, oidcTestAudience, "")
 }
 
 func TestRouterServesTheIssuerSurface(t *testing.T) {

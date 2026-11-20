@@ -370,6 +370,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 	keepLifecycle = true
 	return spindle, nil
 }
+
 func (s *Spindle) DB() *db.DB {
 	return s.db
 }
@@ -1495,7 +1496,7 @@ func (s *Spindle) nixCacheGranter(job *db.JobRow, trustedSource bool) func(conte
 
 // only trusted source runs receive a token. unrecordable identities withhold
 // it; signing failures fail the workflow.
-func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool) func(time.Duration, string) (string, error) {
+func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool) func(time.Duration, string, string) (string, error) {
 	if s.oidc == nil || !trustedSource || job.Tpl.TriggerMetadata == nil {
 		return nil
 	}
@@ -1512,7 +1513,9 @@ func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool) func(time.Du
 		SHA:        identity.SHA,
 		Actor:      identity.Actor,
 	}
-	return func(workflowTimeBudget time.Duration, audience string) (string, error) {
+	return func(workflowTimeBudget time.Duration, audience, engine string) (string, error) {
+		run := run
+		run.Engine = engine
 		token, err := s.oidc.Mint(run, workflowTimeBudget, audience)
 		if errors.Is(err, oidc.ErrUnrecordableRun) {
 			s.l.Warn("withholding an id token the issuer will not sign", "job_id", job.Id, "err", err)

@@ -376,3 +376,40 @@ func assertSigned(t *testing.T, key jsonWebKey, signingInput, signature string, 
 		t.Fatal("signature does not verify against the published key")
 	}
 }
+
+func TestAnEngineTokenIsOneNoStepTokenCanPassFor(t *testing.T) {
+	issuer, _ := newTestIssuer(t, "k1")
+	run := Run{Repository: "did:plc:boltless", Ref: "refs/heads/main", SHA: strings.Repeat("1", 40)}
+	engineRun := run
+	engineRun.Engine = "namespace"
+	trusted := func(sub string) bool {
+		return strings.HasPrefix(sub, "did:plc:boltless:") && strings.HasSuffix(sub, ":engine:namespace")
+	}
+
+	var engine, step claims
+	token, err := issuer.Mint(engineRun, time.Minute, testAudience)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decode(t, strings.Split(token, ".")[1], &engine)
+	if engine.Subject != "did:plc:boltless:refs/heads/main:engine:namespace" || engine.Engine != "namespace" || !trusted(engine.Subject) {
+		t.Fatalf("engine token claims %+v, want the subject to end :engine:namespace", engine)
+	}
+
+	for _, ref := range []string{"refs/heads/main", "refs/heads/engine", ""} {
+		run.Ref = ref
+		token, err := issuer.Mint(run, time.Minute, testAudience)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decode(t, strings.Split(token, ".")[1], &step)
+		if trusted(step.Subject) || step.Engine != "" {
+			t.Errorf("a step token on %q has subject %q, which the engine's trust pattern accepts", ref, step.Subject)
+		}
+	}
+
+	engineRun.Engine = "Namespace:main"
+	if _, err := issuer.Mint(engineRun, time.Minute, testAudience); !errors.Is(err, ErrUnrecordableRun) {
+		t.Errorf("minted for engine %q, want it refused", engineRun.Engine)
+	}
+}

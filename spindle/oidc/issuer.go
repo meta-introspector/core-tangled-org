@@ -16,6 +16,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -64,9 +65,10 @@ type Run struct {
 	// Ref is empty when the server did not resolve it: a pull request ref never
 	// left the client, so it is not signed. A manual ref is signed once the
 	// trigger saw the run's sha in the ref's history.
-	Ref   string
-	SHA   string
-	Actor string
+	Ref    string
+	SHA    string
+	Actor  string
+	Engine string
 }
 
 // validate rejects a run identity that could sign a claim the server cannot
@@ -86,7 +88,19 @@ func (run Run) validate() error {
 			return fmt.Errorf("%w: actor %q is not a DID: %w", ErrUnrecordableRun, run.Actor, err)
 		}
 	}
+	if run.Engine != "" && !engineNameRe.MatchString(run.Engine) {
+		return fmt.Errorf("%w: engine %q is not an engine name", ErrUnrecordableRun, run.Engine)
+	}
 	return nil
+}
+
+var engineNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+
+func (run Run) subject() string {
+	if run.Engine == "" {
+		return run.Repository + ":" + run.Ref
+	}
+	return run.Repository + ":" + run.Ref + ":engine:" + run.Engine
 }
 
 type Issuer struct {
@@ -167,7 +181,7 @@ func (i *Issuer) Mint(run Run, workflowTimeBudget time.Duration, audience string
 	payload, err := json.Marshal(claims{
 		Issuer:     i.issuer,
 		Audience:   audience,
-		Subject:    run.Repository + ":" + run.Ref,
+		Subject:    run.subject(),
 		IssuedAt:   issuedAt,
 		NotBefore:  issuedAt,
 		ExpiresAt:  now.Add(tokenLifetime(workflowTimeBudget)).Unix(),
@@ -176,6 +190,7 @@ func (i *Issuer) Mint(run Run, workflowTimeBudget time.Duration, audience string
 		Ref:        run.Ref,
 		Actor:      run.Actor,
 		SHA:        run.SHA,
+		Engine:     run.Engine,
 	})
 	if err != nil {
 		return "", fmt.Errorf("encoding ID token claims: %w", err)
@@ -218,6 +233,7 @@ type claims struct {
 	Ref        string `json:"ref"`
 	Actor      string `json:"actor"`
 	SHA        string `json:"sha"`
+	Engine     string `json:"engine,omitempty"`
 }
 
 type tokenHeader struct {
