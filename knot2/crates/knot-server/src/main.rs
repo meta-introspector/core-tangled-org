@@ -40,6 +40,7 @@ const KEYFILL_SHUTDOWN_DRAIN: Duration = Duration::from_secs(10);
 const SWEEPER_SHUTDOWN_DRAIN: Duration = Duration::from_secs(10);
 const EDGE_SHUTDOWN_DRAIN: Duration = Duration::from_secs(40);
 const SEQ_PERSIST_INTERVAL_SECS: u64 = 10;
+const UNREADABLE_RETRY: Duration = Duration::from_secs(60);
 
 // Let's see in practice if this needs some sorta auto-tune. For now KISS.
 const CRAWL_RETRY_PAUSE: Duration = Duration::from_secs(30);
@@ -87,6 +88,17 @@ impl<H: HttpTransport, C: Clock> knot_maintenance::GrantSync for GrantSweeper<H,
                 knot_xrpc::grants::sweep_collaborators(&self.0, &repo)
             }
         }
+    }
+}
+
+// nothing else reopens a repo the knot couldn't read, so its collaborators stay locked out
+async fn retry_unreadable(index: Arc<Index>) {
+    let mut tick = tokio::time::interval(UNREADABLE_RETRY);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tick.tick().await;
+        let index = Arc::clone(&index);
+        let _ = tokio::task::spawn_blocking(move || index.retry_unreadable()).await;
     }
 }
 
@@ -297,6 +309,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
 
     let warm = Arc::clone(&index);
     tokio::task::spawn_blocking(move || warm.warm_collaborators());
+    tokio::spawn(retry_unreadable(Arc::clone(&index)));
 
     let http = ReqwestHttp::new(config.http_limits()).context("build outbound HTTP client")?;
     let git_http: Arc<dyn knot_runtime::HttpTransport> = Arc::new(

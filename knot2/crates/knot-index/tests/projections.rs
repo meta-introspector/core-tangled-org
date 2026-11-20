@@ -2852,3 +2852,26 @@ fn a_change_that_opens_no_object_still_costs_the_repository_its_bytes() {
         "it shouldn't read as an object either"
     );
 }
+
+#[test]
+fn a_repo_the_knot_couldnt_open_lets_its_collaborators_back_in_once_it_opens_again() {
+    let world = World::new();
+    let repo = repo_did("squid");
+    world.seed_registry(&repo);
+    world.seed_collaborator(&repo, "lyna");
+    let path = world.layout.repo_path(&repo).unwrap();
+    let away = path.with_extension("away");
+    std::fs::rename(&path, &away).unwrap();
+
+    let index = world.index();
+    index.rebuild().unwrap();
+    assert_eq!(index.warm_collaborators(), 1);
+    std::fs::rename(&away, &path).unwrap();
+
+    assert_eq!(index.retry_unreadable(), 0);
+    assert_eq!(
+        index.effective_collaborator(&repo, &acc("lyna")),
+        Resolved::Ready(true),
+        "nobody may write to the repo again, so the retry is all that reads it back in"
+    );
+}

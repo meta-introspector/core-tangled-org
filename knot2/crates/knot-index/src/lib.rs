@@ -491,6 +491,19 @@ impl Index {
             .count()
     }
 
+    pub fn retry_unreadable(&self) -> usize {
+        let mut flagged = Vec::new();
+        self.unreadable.iter_sync(|repo| {
+            flagged.push(*repo);
+            true
+        });
+        flagged
+            .into_iter()
+            .map(|repo| self.interner.resolve_repo(repo))
+            .filter(|repo| self.refresh_collaborators(repo).is_err())
+            .count()
+    }
+
     fn unreadable_repo(&self, repo: &RepoDid) -> bool {
         self.interner
             .repo(repo)
