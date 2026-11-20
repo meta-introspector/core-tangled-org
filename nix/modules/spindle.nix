@@ -1095,6 +1095,8 @@ in
                 LoadCredential = "mill-token:${executor.tokenFile}";
                 ExecStart = executorExecStart (executorServiceName name) service.package;
                 TimeoutStopSec = cfg.mill.drainTimeout + 510;
+                # the default control-group kill would SIGTERM the guest qemus the drain is waiting on
+                KillMode = "mixed";
                 Restart = "always";
               };
             }
@@ -1299,6 +1301,7 @@ in
                   then executorExecStart "spindle-executor" cfg.package
                   else "${pkgs.coreutils}/bin/env SPINDLE_ROLE=${cfg.role} SPINDLE_MILL_ARTIFACT_STORE=${cfg.mill.artifactStore} SPINDLE_MILL_DRAIN_TIMEOUT=${toString cfg.mill.drainTimeout}s ${cfg.package}/bin/spindle";
                 TimeoutStopSec = cfg.mill.drainTimeout + 510;
+                KillMode = mkIf isDedicatedExecutor "mixed";
                 Restart = "always";
                 RestartMode = mkIf (localExecutors != {}) "direct";
               };
