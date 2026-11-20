@@ -4,6 +4,12 @@ schema = 3
   [mod."buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go"]
     version = "v1.36.11-20260415201107-50325440f8f2.1"
     hash = "sha256-oyhP92KT9a++f5riA9sI1myID7MR39AzHuT3cKx5hgg="
+  [mod."buf.build/gen/go/namespace/cloud/grpc/go"]
+    version = "v1.6.2-20261106090801-6db93b78d1d9.1"
+    hash = "sha256-wO0OqrF0Ci2y/ObuSJfvnH0f4+LkWbvnHu3WdmCyAXw="
+  [mod."buf.build/gen/go/namespace/cloud/protocolbuffers/go"]
+    version = "v1.36.12-20261106090801-6db93b78d1d9.2"
+    hash = "sha256-ms+L0TCFL8EnjNLJabzqYnU0iigFuLtF01yeQkWbvdA="
   [mod."buf.build/go/protovalidate"]
     version = "v1.2.0"
     hash = "sha256-4+42DSj7LAdJyPPxif3b5QRH5MCjedudgylTHBibZlQ="
