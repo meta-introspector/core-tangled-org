@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { expect, userEvent, waitFor } from "storybook/test";
 	import PullReviewCommentForm, {
 		type CodeReference
 	} from "#lib/components/repo/pulls/PullReviewCommentForm.svelte";
@@ -61,7 +62,39 @@
 	{/snippet}
 </Story>
 
-<Story name="Commit pinned" args={{ pinToCommit: true }}>
+<Story
+	name="Preview before replying"
+	args={{ allowPinToCommit: false }}
+	play={async ({ canvas }) => {
+		const textarea = canvas.getByTestId("reviewComment");
+		await userEvent.type(textarea, "**looks good**");
+		const toggle = canvas.getByRole("button", { name: "Preview" });
+		await expect(toggle).toBeEnabled();
+		await userEvent.click(toggle);
+		await waitFor(() =>
+			expect(canvas.getByText("looks good", { selector: "strong" })).toBeVisible()
+		);
+		await expect(textarea).not.toBeVisible();
+		await userEvent.click(canvas.getByRole("button", { name: "Comment" }));
+		await waitFor(() => expect(textarea).toHaveValue(""));
+		await expect(toggle).toHaveAttribute("aria-pressed", "false");
+		await expect(textarea).toBeVisible();
+	}}
+>
+	{#snippet template(args)}
+		<div class="w-100 bg-background-default p-md">
+			<PullReviewCommentForm {...args} />
+		</div>
+	{/snippet}
+</Story>
+
+<Story
+	name="Commit pinned"
+	args={{
+		pinToCommit: true,
+		value: "This port should come from the config"
+	}}
+>
 	{#snippet template(args)}
 		<div class="w-75 bg-background-default p-md">
 			<PullReviewCommentForm {...args} />

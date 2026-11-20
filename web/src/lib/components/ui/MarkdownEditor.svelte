@@ -354,8 +354,10 @@
 		}
 	};
 
+	export const pickImages = () => fileInput?.click();
+
 	const activate = (tool: Tool) => {
-		if (tool.pick && owner) fileInput?.click();
+		if (tool.pick && owner) pickImages();
 		else apply(tool.format);
 	};
 

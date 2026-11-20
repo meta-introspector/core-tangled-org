@@ -71,6 +71,7 @@
 	import StaleReload from "#lib/components/ui/StaleReload.svelte";
 	import type { TicketState } from "#lib/api/records.ts";
 	import { atUriOf, didOf, gitOidOf } from "#lib/api/syntax.ts";
+	import { uploadPending, type PendingImage } from "#lib/api/markupBlobs.ts";
 	import OlderComments from "#lib/components/comment/OlderComments.svelte";
 	import type { CommentPage, CommentView } from "#lib/components/comment/comments.ts";
 	import RotateCcw from "$icon/rotate-ccw";
@@ -627,10 +628,24 @@
 	const knot = $derived(knotFor(data.repo.knot));
 	const pullUri = $derived(atUriOf(data.uri));
 
-	const insertComment = async (body: string, commit?: string) => {
+	const insertComment = async (
+		body: string,
+		commit: string | undefined,
+		pending: PendingImage[]
+	) => {
 		const agent = auth.agent;
 		const user = auth.currentUser;
 		if (!agent || !user) return;
+		const blobs =
+			pending.length && data.repo.repoDid
+				? await uploadPending(
+						agent,
+						createBobbinClient({ serviceUrl: auth.bobbinUrl }),
+						didOf(data.repo.repoDid),
+						pending,
+						body
+					)
+				: [];
 		const createdAt = new Date().toISOString();
 		const embed =
 			commit && data.repo.repoDid
@@ -639,6 +654,7 @@
 		const saved = await createComment(agent, knot, {
 			subject: cobRefOf(pull),
 			text: body,
+			blobs,
 			embed
 		});
 		if (data.publicConfig?.bobbinUrl) {
@@ -1113,7 +1129,7 @@
 			bind:this={commentForms[slot]}
 			{currentCommit}
 			markup={data.markup}
-			pinToCommit={currentCommit !== head}
+			owner={data.repo.repoDid}
 			onsubmit={insertComment}
 			disabled={data.commentsFailed}
 		/>
