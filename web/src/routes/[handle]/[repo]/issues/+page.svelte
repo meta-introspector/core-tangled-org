@@ -33,6 +33,7 @@
 				labels={data.labelNames}
 				openCount={data.openCount}
 				closedCount={data.closedCount}
+				completedCount={data.completedCount}
 				newDisabled={Promise.resolve(data.knotInfo).then(
 					(info) => info.needsUpgrade !== null
 				)}

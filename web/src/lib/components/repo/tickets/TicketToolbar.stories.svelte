@@ -29,6 +29,12 @@
 		await expect(queryOf(tab(canvas, /open/i))).toBe("is:open kelp");
 	};
 
+	const issuesSayCompleted = async ({ canvas }: PlayContext) => {
+		await expect(current(canvas)).toEqual(["Completed"]);
+		await expect(queryOf(tab(canvas, /completed/i))).toBe("is:completed label:bug kelp");
+		await expect(tab(canvas, /completed/i).pathname).toBe("/tangled.org/core/issues");
+	};
+
 	const pullsSayMerged = async ({ canvas }: PlayContext) => {
 		await expect(current(canvas)).toEqual(["Merged"]);
 		await expect(queryOf(tab(canvas, /merged/i))).toBe("is:merged author:alice.tngl.sh");
@@ -59,13 +65,19 @@
 			query: "is:open",
 			labels: ["bug", "good first issue"],
 			openCount: 285,
-			closedCount: 128
+			closedCount: 128,
+			completedCount: 9
 		}
 	});
 </script>
 
 <Story name="Issues Open" play={countsResolve} />
 <Story name="Issues Closed" args={{ query: "is:closed" }} />
+<Story
+	name="Issues Completed"
+	args={{ query: "is:completed label:bug kelp" }}
+	play={issuesSayCompleted}
+/>
 <Story
 	name="Tabs follow the query"
 	args={{ query: "is:closed label:bug kelp" }}

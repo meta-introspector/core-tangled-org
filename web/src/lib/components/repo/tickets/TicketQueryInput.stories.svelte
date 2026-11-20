@@ -101,7 +101,7 @@
 	const offersStatesAndPicksByMouse = async ({ canvas }: PlayContext) => {
 		const input = field(canvas);
 		await userEvent.type(input, "kelp is:");
-		await expect(options(canvas)).toEqual(["open", "closed"]);
+		await expect(options(canvas)).toEqual(["open", "completed", "closed"]);
 		await userEvent.click(canvas.getByRole("option", { name: /closed/ }));
 		await expect(input.value).toBe("kelp is:closed ");
 		await expect(document.activeElement).toBe(input);

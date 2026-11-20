@@ -318,7 +318,7 @@ export const SORT_OPTIONS: ValueOption[] = [
 const valuesFor = (key: QualifierKey, ctx: SuggestContext): ValueOption[] => {
 	const states = ctx.isPull
 		? [{ value: "open" }, { value: "merged" }, { value: "closed" }]
-		: [{ value: "open" }, { value: "closed" }];
+		: [{ value: "open" }, { value: "completed" }, { value: "closed" }];
 	switch (key) {
 		case "is":
 			return states;
