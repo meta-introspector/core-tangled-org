@@ -86,7 +86,7 @@
 	import {
 		applyEdit,
 		pasteLink,
-		uploadedImage,
+		uploadedImages,
 		type Edit,
 		type Selection
 	} from "#lib/components/ui/markdownFormat.ts";
@@ -329,31 +329,37 @@
 	let imageError = $state<string>();
 	let fileInput = $state<HTMLInputElement>();
 
-	const addImage = async (file: File) => {
-		if (!owner) return;
+	const prepare = async (file: File) => {
 		const prepared = await prepareImage(file);
 		const cid = await blobCidOf(prepared);
-		const url = URL.createObjectURL(prepared);
-		objectUrls.push(url);
 		const bitmap = await createImageBitmap(prepared);
 		const { width, height } = bitmap;
 		bitmap.close();
-		pending = [...pending, { cid, file: prepared, url }];
-		apply((s) => uploadedImage(s, blobLink(owner, cid), { width, height }));
+		const url = URL.createObjectURL(prepared);
+		objectUrls.push(url);
+		return { cid, file: prepared, url, width, height };
 	};
 
 	const addImages = async (files: File[]) => {
+		if (!owner) return;
 		imageError = undefined;
-		for (const file of files) {
-			try {
-				await addImage(file);
-			} catch (error) {
-				imageError =
-					error instanceof ImageError
-						? error.message
-						: `"${file.name}" couldn't be added.`;
-			}
-		}
+		const results = await Promise.allSettled(files.map(prepare));
+		const ready = results.flatMap((result, i) => {
+			if (result.status === "fulfilled") return [result.value];
+			imageError =
+				result.reason instanceof ImageError
+					? result.reason.message
+					: `"${files[i].name}" couldn't be added.`;
+			return [];
+		});
+		if (ready.length === 0) return;
+		pending = [...pending, ...ready.map(({ cid, file, url }) => ({ cid, file, url }))];
+		apply((s) =>
+			uploadedImages(
+				s,
+				ready.map(({ cid, width, height }) => ({ url: blobLink(owner, cid), width, height }))
+			)
+		);
 	};
 
 	export const pickImages = () => fileInput?.click();
@@ -564,7 +570,7 @@
 			</div>
 		{/if}
 		{#if preview}
-			<div class="col-start-1 row-start-1 flex flex-col">
+			<div class="relative col-start-1 row-start-1 flex flex-col">
 				<Pending>
 					{#snippet failed()}
 						<div

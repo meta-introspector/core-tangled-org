@@ -13,7 +13,7 @@ import {
 	quote,
 	separator,
 	table,
-	uploadedImage,
+	uploadedImages,
 	wrap,
 	type Edit,
 	type Selection
@@ -124,9 +124,9 @@ describe("separator", () => {
 	});
 });
 
-describe("uploadedImage", () => {
-	const size = { width: 640, height: 480 };
-	const upload = (selection: Selection) => uploadedImage(selection, "/blob/x/bafy", size);
+describe("uploadedImages", () => {
+	const image = { url: "/blob/x/bafy", width: 640, height: 480 };
+	const upload = (selection: Selection) => uploadedImages(selection, [image]);
 
 	it("inserts an img block with the selection as its alt", () => {
 		expect(run("see «the cat» here", upload)).toBe(
@@ -143,6 +143,15 @@ describe("uploadedImage", () => {
 	it("falls back to a generic alt", () => {
 		expect(run("«»", upload)).toBe(
 			'<img alt="«Image»" src="/blob/x/bafy" width="640" height="480">'
+		);
+	});
+
+	it("inserts several images as sibling blocks and selects the last alt", () => {
+		const two = (selection: Selection) =>
+			uploadedImages(selection, [image, { url: "/blob/x/bafz", width: 1, height: 2 }]);
+		expect(run("«»", two)).toBe(
+			'<img alt="Image" src="/blob/x/bafy" width="640" height="480">\n\n' +
+				'<img alt="«Image»" src="/blob/x/bafz" width="1" height="2">'
 		);
 	});
 });

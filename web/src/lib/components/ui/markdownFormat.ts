@@ -143,19 +143,20 @@ export const separator = (selection: Selection): Edit =>
 const escapeAttribute = (value: string) =>
 	value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 
-export const uploadedImage = (
+export const uploadedImages = (
 	selection: Selection,
-	url: string,
-	{ width, height }: { width: number; height: number }
+	images: { url: string; width: number; height: number }[]
 ): Edit => {
 	const selected = selection.value.slice(selection.start, selection.end).replace(/\s+/g, " ");
 	const alt = escapeAttribute(selected.trim() || "Image");
 	const prefix = '<img alt="';
-	return insertBlock(
-		selection,
-		`${prefix}${alt}" src="${escapeAttribute(url)}" width="${width}" height="${height}">`,
-		[prefix.length, prefix.length + alt.length]
+	const tags = images.map(
+		({ url, width, height }) =>
+			`${prefix}${alt}" src="${escapeAttribute(url)}" width="${width}" height="${height}">`
 	);
+	const block = tags.join("\n\n");
+	const last = block.length - (tags.at(-1) ?? "").length + prefix.length;
+	return insertBlock(selection, block, [last, last + alt.length]);
 };
 
 export const table = (selection: Selection): Edit =>
