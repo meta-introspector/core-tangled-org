@@ -459,7 +459,7 @@
 		overlay 120ms allow-discrete,
 		display 120ms allow-discrete;
 
-	&:is(:popover-open, :modal) {
+	&:is(:popover-open, :modal):not([data-closing]) {
 		opacity: 1;
 		scale: 1;
 	}

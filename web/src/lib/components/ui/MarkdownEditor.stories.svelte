@@ -167,6 +167,6 @@
 		await waitFor(() => expect(tip()?.matches(":popover-open")).toBe(true));
 		await userEvent.click(trigger);
 		await waitFor(() => expect(canvas.getByRole("menu")).toBeVisible());
-		await expect(tip()?.matches(":popover-open")).toBe(false);
+		await waitFor(() => expect(tip()?.matches(":popover-open")).toBe(false));
 	}}
 />

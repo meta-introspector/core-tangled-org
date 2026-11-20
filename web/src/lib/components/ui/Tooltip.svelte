@@ -54,7 +54,6 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import { onMount } from "svelte";
-	import { popoverExit } from "#lib/popoverExit.ts";
 	import {
 		CROSSFADE_DURATION,
 		CROSSFADE_EASING,
@@ -217,6 +216,7 @@
 			group && previous?.group() ? previous.bubble()?.getBoundingClientRect() : undefined;
 		active = handle;
 		previous?.hide(from !== undefined);
+		delete bubbleEl.dataset.closing;
 		if (!from) {
 			bubbleEl.showPopover();
 			return;
@@ -232,8 +232,18 @@
 		if (active === handle) active = undefined;
 		const bubble = bubbleEl;
 		if (!bubble) return;
-		if (instant) instantly(bubble, () => bubble.hidePopover());
-		else bubble.hidePopover();
+		const close = () => {
+			delete bubble.dataset.closing;
+			instantly(bubble, () => bubble.hidePopover());
+		};
+		if (instant || !bubble.matches(":popover-open")) return close();
+		bubble.dataset.closing = "";
+		void getComputedStyle(bubble).opacity;
+		Promise.allSettled(bubble.getAnimations().map((animation) => animation.finished)).then(
+			() => {
+				if (bubble.dataset.closing !== undefined) close();
+			}
+		);
 	};
 
 	const handle: ActiveTooltip = {
@@ -286,7 +296,7 @@
 	$effect(() => {
 		if (!bubbleEl) return;
 		if (open) bubbleEl.showPopover();
-		else bubbleEl.hidePopover();
+		else if (bubbleEl.matches(":popover-open")) hide();
 	});
 
 	$effect(() => {
@@ -362,7 +372,6 @@
 	style="position-anchor: {anchorName}"
 	class={classes.bubble({ class: bubbleClass })}
 	ontoggle={onToggle}
-	{@attach popoverExit()}
 	{@attach popoverOrigin(
 		() => wrapperEl,
 		() => origin
