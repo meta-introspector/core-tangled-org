@@ -114,7 +114,7 @@ Maximum size of one workflow's stored log, in bytes. Output past it is dropped. 
 
 ### `SPINDLE_SERVER_MAX_JOB_COUNT`
 
-Pipelines that run at once.
+Pipelines that run at once, not counting those whose workflows all run on Namespace.
 
 - Default: `2`
 
@@ -404,6 +404,55 @@ Time a failed workflow's VM stays up after failure.
 
 - Default: `5m`
 
+## Namespace engine
+
+Runs workflows in the repo owner's own [Namespace](https://namespace.so)
+workspace. The spindle stores no Namespace credential: each run signs in
+with its [OIDC](#oidc) token, so `SPINDLE_OIDC_ISSUER` is required.
+
+The spindle doesn't limit how many Namespace workflows run at once. When the
+workspace is full, a run waits in its "Start a Namespace instance" step until
+an instance ends. Pipelines whose workflows all use Namespace don't count
+towards `SPINDLE_SERVER_MAX_JOB_COUNT`. The spindle refuses to start with a
+`SPINDLE_NAMESPACE_PIPELINES_` variable not listed below, such as
+`MAX_CONCURRENT_WORKFLOWS`, rather than ignore it.
+
+### `SPINDLE_NAMESPACE_PIPELINES_ENABLED`
+
+Offer `engine: namespace`.
+
+- Default: `false`
+
+### `SPINDLE_NAMESPACE_PIPELINES_WORKFLOW_TIMEOUT`
+
+Default workflow timeout, at most `6h`.
+
+- Default: `30m`
+
+### `SPINDLE_NAMESPACE_PIPELINES_DEFAULT_MACHINE`
+
+Machine for workflows that set no `namespace.machine`.
+
+- Default: `linux/amd64:2x4`
+
+### `SPINDLE_NAMESPACE_PIPELINES_DEFAULT_IMAGE`
+
+Image for Linux workflows that set no `image`. Needs `bash` and `git`, and `nix` for `dependencies`.
+
+- Default: `docker.io/nixos/nix:latest`
+
+### `SPINDLE_NAMESPACE_PIPELINES_COMPUTE_ENDPOINT`
+
+Namespace compute API.
+
+- Default: `https://us.compute.namespaceapis.com`
+
+### `SPINDLE_NAMESPACE_PIPELINES_IAM_ENDPOINT`
+
+Where a run's OIDC token is exchanged for a workspace token.
+
+- Default: `https://iam.namespaceapis.com`
+
 ## Nix cache
 
 ### `SPINDLE_NIX_CACHE_READ_URLS`
@@ -635,6 +684,9 @@ PEM file with an EC P-256 private key. Must be set with `SPINDLE_OIDC_ISSUER`.
 `kid` header. Defaults to the RFC 7638 thumbprint of the key.
 
 - Default: key thumbprint
+
+See [OIDC federation](/docs/spindles/oidc/) for choosing the issuer and
+setting up providers.
 
 ## Mill and executors
 

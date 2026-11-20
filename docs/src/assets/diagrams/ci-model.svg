@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 384" role="img" aria-labelledby="ci-title">
+  <title id="ci-title">One event makes one pipeline. Every matching workflow, from its own file or from a workflows key, runs in parallel on its engine, and each runs its steps in order until one fails</title>
+  <defs>
+    <marker id="ci-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="arrowhead" d="M0 0 L10 5 L0 10 z" />
+    </marker>
+  </defs>
+
+  <!-- column headings -->
+  <text class="group-label" x="20" y="16">event</text>
+  <text class="group-label" x="200" y="16">pipeline</text>
+  <text class="group-label" x="380" y="16">workflows, in parallel</text>
+  <text class="group-label" x="584" y="16">steps, in order</text>
+
+  <!-- workflows sharing one file -->
+  <rect class="group" x="368" y="156" width="184" height="150" rx="8" />
+  <text class="group-label" x="380" y="172">ci.yml, under workflows</text>
+
+  <!-- edges first so boxes sit on top -->
+  <path class="edge" d="M170 190 L198 190" marker-end="url(#ci-arrow)" />
+
+  <path class="edge" d="M330 190 C356 190 352 54 378 54" marker-end="url(#ci-arrow)" />
+  <path class="edge" d="M330 190 C356 190 352 118 378 118" marker-end="url(#ci-arrow)" />
+  <path class="edge" d="M330 190 C356 190 352 206 378 206" marker-end="url(#ci-arrow)" />
+  <path class="edge" d="M330 190 C356 190 352 270 378 270" marker-end="url(#ci-arrow)" />
+  <path class="edge-dashed" d="M330 190 C356 190 352 346 378 346" marker-end="url(#ci-arrow)" />
+
+  <path class="edge" d="M540 54 L582 54" marker-end="url(#ci-arrow)" />
+  <path class="edge" d="M628 54 L638 54" marker-end="url(#ci-arrow)" />
+  <path class="edge" d="M684 54 L694 54" marker-end="url(#ci-arrow)" />
+
+  <path class="edge" d="M540 118 L582 118" marker-end="url(#ci-arrow)" />
+  <path class="edge" d="M628 118 L638 118" marker-end="url(#ci-arrow)" />
+  <path class="edge-dashed" d="M684 118 L694 118" marker-end="url(#ci-arrow)" />
+
+  <path class="edge" d="M540 206 L582 206" marker-end="url(#ci-arrow)" />
+  <path class="edge" d="M628 206 L638 206" marker-end="url(#ci-arrow)" />
+
+  <path class="edge" d="M540 270 L582 270" marker-end="url(#ci-arrow)" />
+  <path class="edge" d="M628 270 L638 270" marker-end="url(#ci-arrow)" />
+  <path class="edge" d="M684 270 L694 270" marker-end="url(#ci-arrow)" />
+
+  <!-- event and pipeline -->
+  <rect class="box-knot" x="20" y="162" width="150" height="56" rx="6" />
+  <text class="label" x="95" y="186" text-anchor="middle">push</text>
+  <text class="sublabel" x="95" y="203" text-anchor="middle">or PR, manual, schedule</text>
+
+  <rect class="box-spindle" x="200" y="162" width="130" height="56" rx="6" />
+  <text class="label" x="265" y="186" text-anchor="middle">Pipeline</text>
+  <text class="sublabel" x="265" y="203" text-anchor="middle">one per event</text>
+
+  <!-- workflows -->
+  <rect class="box" x="380" y="30" width="160" height="48" rx="6" />
+  <text class="label" x="460" y="50" text-anchor="middle">test.yml</text>
+  <text class="sublabel" x="460" y="66" text-anchor="middle">microvm</text>
+
+  <rect class="box" x="380" y="94" width="160" height="48" rx="6" />
+  <text class="label" x="460" y="114" text-anchor="middle">lint.yml</text>
+  <text class="sublabel" x="460" y="130" text-anchor="middle">nixery</text>
+
+  <rect class="box" x="380" y="182" width="160" height="48" rx="6" />
+  <text class="label" x="460" y="202" text-anchor="middle">build</text>
+  <text class="sublabel" x="460" y="218" text-anchor="middle">namespace, linux</text>
+
+  <rect class="box" x="380" y="246" width="160" height="48" rx="6" />
+  <text class="label" x="460" y="266" text-anchor="middle">macos</text>
+  <text class="sublabel" x="460" y="282" text-anchor="middle">namespace, macOS</text>
+
+  <rect class="box-external" x="380" y="322" width="160" height="48" rx="6" />
+  <text class="label" x="460" y="342" text-anchor="middle">docs.yml</text>
+  <text class="sublabel" x="460" y="358" text-anchor="middle">when didn't match</text>
+
+  <!-- steps -->
+  <rect class="chip" x="584" y="43" width="44" height="22" rx="4" />
+  <text class="chip-label" x="606" y="58" text-anchor="middle">step</text>
+  <rect class="chip" x="640" y="43" width="44" height="22" rx="4" />
+  <text class="chip-label" x="662" y="58" text-anchor="middle">step</text>
+  <rect class="chip" x="696" y="43" width="44" height="22" rx="4" />
+  <text class="chip-label" x="718" y="58" text-anchor="middle">step</text>
+
+  <rect class="chip" x="584" y="107" width="44" height="22" rx="4" />
+  <text class="chip-label" x="606" y="122" text-anchor="middle">step</text>
+  <rect class="box-accent" x="640" y="107" width="44" height="22" rx="4" />
+  <text class="chip-label" x="662" y="122" text-anchor="middle">fails</text>
+  <rect class="box yours" x="696" y="107" width="44" height="22" rx="4" />
+  <text class="chip-label" x="718" y="122" text-anchor="middle">skipped</text>
+
+  <rect class="chip" x="584" y="195" width="44" height="22" rx="4" />
+  <text class="chip-label" x="606" y="210" text-anchor="middle">step</text>
+  <rect class="chip" x="640" y="195" width="44" height="22" rx="4" />
+  <text class="chip-label" x="662" y="210" text-anchor="middle">step</text>
+
+  <rect class="chip" x="584" y="259" width="44" height="22" rx="4" />
+  <text class="chip-label" x="606" y="274" text-anchor="middle">step</text>
+  <rect class="chip" x="640" y="259" width="44" height="22" rx="4" />
+  <text class="chip-label" x="662" y="274" text-anchor="middle">step</text>
+  <rect class="chip" x="696" y="259" width="44" height="22" rx="4" />
+  <text class="chip-label" x="718" y="274" text-anchor="middle">step</text>
+
+  <text class="edge-label" x="584" y="350">doesn't run</text>
+</svg>

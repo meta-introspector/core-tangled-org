@@ -7,6 +7,10 @@ sidebar:
   order: 0
 ---
 
+import Diagram from "../../../components/Diagram.astro";
+import ciModel from "../../../assets/diagrams/ci-model.svg?raw";
+import pushToRun from "../../../assets/diagrams/push-to-run.svg?raw";
+
 Spindle is a small CI runner service. It watches the knot that hosts
 your repository. When you push, it runs the workflow files in
 `.tangled/workflows/` on that commit. You can use Tangled's hosted
@@ -34,23 +38,28 @@ one part at a time.
 
 ## The CI model
 
-```
-push ──▶ pipeline ──┬──▶ workflow (test.yml)  ──▶ step, step, step
-                    └──▶ workflow (lint.yml)  ──▶ step, step
-```
+<Diagram svg={ciModel} />
 
 - One trigger event makes one **pipeline**.
-- Each workflow file that matches the event becomes a **workflow** in
-  that pipeline. Workflows run in parallel, each in its own container or
-  microVM.
+- Each workflow that matches the event becomes a **workflow** in that
+  pipeline. A workflow is a file in `.tangled/workflows/`, or one entry
+  under a file's [`workflows`](/docs/spindles/workflows/#several-workflows-in-one-file)
+  key. Workflows run in parallel, each on its own [engine](/docs/spindles/engines/).
 - A workflow is a list of **steps** that run in order. The first step
   that exits non-zero fails the workflow. The steps after it do not run.
 
+## The engines
+
+Each workflow picks an **engine**, which is what runs it: a fresh
+container per step (`nixery`), one microVM for the whole workflow
+(`microvm`), or a Linux or macOS machine in your own Namespace workspace
+(`namespace`). Engines are set per workflow, so one pipeline can mix
+them. [Engines](/docs/spindles/engines/) compares them and lists the
+fields each one adds.
+
 ## From push to run
 
-```
-you ──git push──▶ knot ──notifyEvent──▶ spindle ──▶ pipeline
-```
+<Diagram svg={pushToRun} />
 
 1. You push to your knot.
 2. The knot tells the repository's spindle about the push. The spindle
@@ -78,17 +87,4 @@ Behind this:
   webhooks live in the spindle's own database. The web app reads them
   with `org.tangled.ci.*` queries, and logs stream over a WebSocket.
 
-## The engines
 
-Spindle has two execution backends, picked per-workflow with the
-`engine` field:
-
-| Engine    | Runs on                                                                                                 | Use it for                                                               |
-| --------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `nixery`  | A fresh Docker or Podman container for each step, with the image built from your Nix packages by Nixery | Short, stateless builds and tests.                                       |
-| `microvm` | The whole workflow inside its own microVM, with a choice of images                                      | Stronger isolation, NixOS services such as PostgreSQL, Docker inside CI. |
-
-With nixery, state persists across steps only in the
-`/tangled/workspace` directory. With microvm, files, packages and
-services persist for the whole workflow. Which engines and images exist
-depends on the spindle operator.
