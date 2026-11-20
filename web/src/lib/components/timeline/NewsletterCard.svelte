@@ -10,6 +10,7 @@
 	import {
 		dismissNewsletter,
 		getNewsletterStatus,
+		newsletterScopeGranted,
 		subscribeNewsletter
 	} from "#lib/api/newsletter.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
@@ -26,7 +27,9 @@
 	// stays hidden while loading or on failure; it's a prompt, not content
 	const status = createLoad(async () => {
 		const ctx = deliberi();
-		return ctx ? ((await getNewsletterStatus(ctx)) ?? "unset") : null;
+		return ctx && newsletterScopeGranted(ctx)
+			? ((await getNewsletterStatus(ctx)) ?? "unset")
+			: null;
 	});
 
 	let dismissed = $state(false);

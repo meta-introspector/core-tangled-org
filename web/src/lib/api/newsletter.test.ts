@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { signupNewsletter } from "#lib/api/newsletter.ts";
+import type { DeliberiContext } from "#lib/api/deliberi.ts";
+import { newsletterScopeGranted, signupNewsletter } from "#lib/api/newsletter.ts";
+import { didOf } from "#lib/api/syntax.ts";
 import type { Fetch } from "#lib/fetch.ts";
+import oauthMetadata from "#lib/oauth-client-metadata.ts";
 
 const respond = (status: number, body?: unknown) =>
 	vi
@@ -39,5 +42,36 @@ describe("signupNewsletter", () => {
 				vi.fn<Fetch>().mockRejectedValue(new TypeError("offline"))
 			)
 		).rejects.toThrow("Couldn't sign you up. Try again later.");
+	});
+});
+
+describe("newsletterScopeGranted", () => {
+	const holding = (scope: string) =>
+		({
+			aud: didOf("did:web:deliberi.test"),
+			agent: { session: { token: { scope } } }
+		}) as unknown as DeliberiContext;
+
+	it("holds for a session signed in with the current scopes", () => {
+		expect(newsletterScopeGranted(holding(oauthMetadata.scope))).toBe(true);
+	});
+
+	it("fails for a session signed in before the newsletter scopes existed", () => {
+		const earlier = oauthMetadata.scope
+			.split(" ")
+			.filter((scope) => !scope.includes("Newsletter"))
+			.join(" ");
+
+		expect(newsletterScopeGranted(holding(earlier))).toBe(false);
+		expect(newsletterScopeGranted(holding("atproto"))).toBe(false);
+	});
+
+	it("needs all three methods the card calls", () => {
+		const withoutDismiss = oauthMetadata.scope
+			.split(" ")
+			.filter((scope) => !scope.includes("dismissNewsletter"))
+			.join(" ");
+
+		expect(newsletterScopeGranted(holding(withoutDismiss))).toBe(false);
 	});
 });

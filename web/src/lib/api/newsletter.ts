@@ -1,6 +1,7 @@
 import { authedGet, authedPost, type DeliberiContext } from "#lib/api/deliberi.ts";
 import { buildUrl, toResponseError } from "#lib/api/_request.ts";
 import { nsidOf } from "#lib/api/syntax.ts";
+import { missingPermissions } from "#lib/auth/scopes.ts";
 import type { Fetch } from "#lib/fetch.ts";
 
 const SIGNUP = nsidOf("org.tangled.temp.newsletter.signup");
@@ -9,6 +10,13 @@ const DISMISS = nsidOf("org.tangled.temp.account.dismissNewsletter");
 const GET_PREFERENCE = nsidOf("org.tangled.temp.account.getNewsletterPreference");
 
 export type NewsletterStatus = "subscribed" | "dismissed";
+
+// older sessions may lack these scopes
+export const newsletterScopeGranted = ({ agent, aud }: DeliberiContext): boolean =>
+	missingPermissions(
+		agent.session.token.scope,
+		[GET_PREFERENCE, SUBSCRIBE, DISMISS].map((lxm) => ({ resource: "rpc", lxm, aud }))
+	).length === 0;
 
 const SIGNUP_FAILED = "Couldn't sign you up. Try again later.";
 
