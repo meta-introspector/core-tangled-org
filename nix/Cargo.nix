@@ -21411,10 +21411,6 @@ rec {
             packageId = "proptest";
           }
           {
-            name = "service-jwt";
-            packageId = "service-jwt";
-          }
-          {
             name = "sha2";
             packageId = "sha2 0.11.0";
           }
@@ -21771,10 +21767,6 @@ rec {
             packageId = "scc";
           }
           {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
-          {
             name = "tokio";
             packageId = "tokio";
             features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
@@ -21790,6 +21782,17 @@ rec {
           }
         ];
         devDependencies = [
+          {
+            name = "knotmirror-db";
+            packageId = "knotmirror-db";
+            features = [ "test-support" ];
+          }
+          {
+            name = "sqlx";
+            packageId = "sqlx";
+            usesDefaultFeatures = false;
+            features = [ "runtime-tokio" "tls-rustls-aws-lc-rs" "postgres" "chrono" "macros" "migrate" ];
+          }
           {
             name = "tempfile";
             packageId = "tempfile";
@@ -21852,6 +21855,19 @@ rec {
             name = "url";
             packageId = "url";
             features = [ "serde" ];
+          }
+        ];
+        devDependencies = [
+          {
+            name = "knotmirror-db";
+            packageId = "knotmirror-db";
+            features = [ "test-support" ];
+          }
+          {
+            name = "sqlx";
+            packageId = "sqlx";
+            usesDefaultFeatures = false;
+            features = [ "runtime-tokio" "tls-rustls-aws-lc-rs" "postgres" "chrono" "macros" "migrate" ];
           }
         ];
 
@@ -22359,10 +22375,6 @@ rec {
           {
             name = "serde_ipld_dagcbor";
             packageId = "serde_ipld_dagcbor";
-          }
-          {
-            name = "service-jwt";
-            packageId = "service-jwt";
           }
           {
             name = "sqlx";
