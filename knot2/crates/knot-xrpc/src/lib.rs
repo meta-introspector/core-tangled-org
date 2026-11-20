@@ -307,9 +307,11 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
             .verify_service_jwt_for_repo(&token, method.nsid(), repo)
             .await
             .map_err(map_verify_error)?;
-        Member::admit_for_repo(proof, &self.index, repo).map_err(|refused| match refused {
-            IndexerRefused::Listed => indexer_refused(method.nsid()),
-            IndexerRefused::Unleased => reads::repo_not_found(),
+        Member::admit_for_repo(proof, &self.index, &self.indexers, repo).map_err(|refused| {
+            match refused {
+                IndexerRefused::Listed => indexer_refused(method.nsid()),
+                IndexerRefused::Unleased => reads::repo_not_found(),
+            }
         })
     }
 
@@ -347,7 +349,9 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
             .linked
             .as_ref()
             .filter(|linked| linked.repo == *repo)
-            .and_then(|linked| Member::admit_for_repo(linked.proof.clone(), &self.index, repo).ok())
+            .and_then(|linked| {
+                Member::admit_for_repo(linked.proof.clone(), &self.index, &self.indexers, repo).ok()
+            })
             .map_or_else(Viewer::anonymous, Viewer::member)
     }
 

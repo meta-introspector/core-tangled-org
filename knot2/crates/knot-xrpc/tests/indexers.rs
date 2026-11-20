@@ -325,6 +325,46 @@ async fn an_indexer_on_a_repos_collaborators_reads_it_like_a_stranger() {
     }
 }
 
+async fn ticket_as(world: &World, repo: &RepoDid, actor: &AccountDid) -> (StatusCode, String) {
+    let collection = common::ticket_collection();
+    let (status, answer) = post_as(
+        world,
+        &nsid(CREATE),
+        actor,
+        &ServiceDid::new(repo.as_str()).unwrap(),
+        serde_json::json!({
+            "repo": repo,
+            "collection": &collection,
+            "record": {
+                "$type": &collection,
+                "repo": repo,
+                "title": "let me in",
+                "body": "",
+                "state": "open",
+                "createdAt": "2026-09-11T00:00:00Z"
+            }
+        }),
+    )
+    .await;
+    (status, answer.to_string().replace(repo.as_str(), "<repo>"))
+}
+
+#[tokio::test]
+async fn an_indexer_on_a_repos_collaborators_cant_write_to_it() {
+    let world = world_declaring(&[DESCRIBE]);
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
+    common::enable_chain(&world, &hidden);
+    for indexer in indexers_on_the_collaborators(&world, &hidden) {
+        let written = asked_as_missing(
+            &hidden,
+            async |did| ticket_as(&world, did, &indexer).await,
+            &format!("{indexer} on the collaborators"),
+        )
+        .await;
+        assert_ne!(written.0, StatusCode::OK);
+    }
+}
+
 // a plain account has an entry only if its did doc stopped publishing #tangled_indexer
 // after the entry was written
 #[tokio::test]

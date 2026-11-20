@@ -14,7 +14,7 @@ pub(crate) enum Who {
     Key(OfferedKey, UnixSeconds),
     // `None` when the repo doesn't list it, and it's never a member anywhere
     Indexer(ServiceDid, Option<RepoDid>, UnixSeconds),
-    // reads only the repo whose manifest names it and needs no lease
+    // reads only the repo whose manifest lists it and needs no lease
     Spindle(ServiceDid),
 }
 
@@ -112,6 +112,7 @@ impl Member {
     pub fn admit_for_repo(
         proof: Authenticated,
         index: &Index,
+        defaults: &Indexers,
         repo: &RepoDid,
     ) -> Result<Self, IndexerRefused> {
         match index.indexer_on(repo, proof.did()) {
@@ -125,6 +126,12 @@ impl Member {
                 } else {
                     Err(IndexerRefused::Unleased)
                 }
+            }
+            // a missing or warming repo answers like an unleased one, so an indexer can't tell absence apart
+            Resolved::Ready(None) | Resolved::Warming
+                if knot_indexer(proof.did(), proof.listens_as_indexer(), defaults) =>
+            {
+                Err(IndexerRefused::Unleased)
             }
             Resolved::Ready(None) | Resolved::Warming => Ok(Self(proof)),
         }
