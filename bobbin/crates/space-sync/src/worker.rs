@@ -91,6 +91,8 @@ enum SyncError {
     SpaceTooLarge,
     #[error("host isn't a knot as far as we can see, retrying later")]
     KnotRefused,
+    #[error("couldn't look up which knot the space lives on")]
+    HomeUnknown,
     #[error(transparent)]
     Proxy(#[from] KnotProxyError),
 }
@@ -488,8 +490,7 @@ impl SyncWorker {
                 let Some(origin) = self.index.origin(&repo) else {
                     return Some(repo);
                 };
-                self.resync(&origin, &repo).await;
-                None
+                self.resync(&origin, &repo).await.then_some(repo)
             })
             .buffer_unordered(HOST_CONCURRENCY)
             .filter_map(std::future::ready)
@@ -499,9 +500,16 @@ impl SyncWorker {
         self.prove_all().await;
     }
 
-    async fn resync(&self, origin: &Url, repo: &Did<DefaultStr>) {
+    async fn resync(&self, origin: &Url, repo: &Did<DefaultStr>) -> bool {
         let synced = match self.knot_at(origin).await {
-            Ok(knot) => self.fill(&knot, repo).await,
+            Ok(knot) => match self.lives_on(&knot.host, repo).await {
+                Some(true) => self.fill(&knot, repo).await,
+                Some(false) => {
+                    self.retire(repo);
+                    return true;
+                }
+                None => Err(SyncError::HomeUnknown),
+            },
             Err(error) => Err(error),
         };
         match synced {
@@ -512,6 +520,7 @@ impl SyncWorker {
                 debug!(repo = %repo, %error, "space sync incomplete, will try again next tick")
             }
         }
+        false
     }
 
     // a new space is only taken from the knot its did doc names
@@ -823,8 +832,14 @@ impl SyncWorker {
         let checked: HashSet<_> = self.index.spaces_on(knot.host.url()).into_iter().collect();
         let mut present = HashSet::new();
         for space in &spaces {
-            if !checked.contains(&space.did) && !self.lives_on(&knot.host, &space.did).await {
-                continue;
+            match self.lives_on(&knot.host, &space.did).await {
+                Some(true) => {}
+                // on a hydrant error, keep held spaces without syncing instead of dropping them
+                None if checked.contains(&space.did) => {
+                    present.insert(space.did.clone());
+                    continue;
+                }
+                _ => continue,
             }
             present.insert(space.did.clone());
             if let Err(error) = self.sync_space(&knot, &space.did, space).await {
@@ -840,7 +855,7 @@ impl SyncWorker {
     }
 
     // any knot can list any repo, but only the one its did doc names may fill or drop the space
-    async fn lives_on(&self, host: &KnotHost, repo: &Did<DefaultStr>) -> bool {
+    async fn lives_on(&self, host: &KnotHost, repo: &Did<DefaultStr>) -> Option<bool> {
         let key = (host.clone(), repo.clone());
         let now = self.clock.now_instant();
         if self
@@ -849,14 +864,14 @@ impl SyncWorker {
             .get(&key)
             .is_some_and(|entry| entry.until > now)
         {
-            return false;
+            return Some(false);
         }
         match self.hydrant.repo_knot(repo).await {
             Ok(Some(home))
                 if KnotHost::from_parts(self.scheme, &home).is_ok_and(|home| &home == host) =>
             {
                 self.not_here.lock().remove(&key);
-                true
+                Some(true)
             }
             Ok(home) => {
                 debug!(repo = %repo, knot = %host.url(), ?home, "a knot listed a space its did doc puts elsewhere, skipping");
@@ -874,12 +889,12 @@ impl SyncWorker {
                         },
                     );
                 }
-                false
+                Some(false)
             }
             // a hydrant error says nothing about the repo, don't cache it
             Err(error) => {
                 debug!(repo = %repo, %error, "couldn't look up the space's knot, will try again next round");
-                false
+                None
             }
         }
     }

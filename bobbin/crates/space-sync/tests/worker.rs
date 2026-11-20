@@ -1393,3 +1393,62 @@ async fn a_claim_outlasts_a_pocket_that_doesnt_answer() {
     fixture.worker.tick().await;
     members_get_in(&fixture).await;
 }
+
+#[tokio::test]
+async fn a_space_that_moved_is_taken_from_its_new_knot_while_the_old_one_still_lists_it() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+    let repo = did(REPO);
+
+    let moved = MockServer::start().await;
+    mount(
+        &moved,
+        "/xrpc/org.tangled.knot.describeKnot",
+        None,
+        json!({"did": "did:web:moved"}),
+    )
+    .await;
+    mount(&moved, LIST_SPACES, None, live_space()).await;
+    mount(&moved, LIST_OPS, Some(("space", REPO)), json!({"ops": []})).await;
+    seed(&moved).await;
+    let elsewhere = json!({"did": REPO, "didDoc": doc(&moved.uri())});
+    over(
+        &fixture.server,
+        DESCRIBE_REPO,
+        Some(("repo", REPO)),
+        200,
+        elsewhere,
+        1,
+    )
+    .await;
+    fixture
+        .worker
+        .handle(SpaceNotice::Changed(vec![repo.clone()]))
+        .await;
+    assert_eq!(
+        fixture.index.origin(&repo),
+        Some(Url::parse(&moved.uri()).unwrap())
+    );
+}
+
+#[tokio::test]
+async fn a_knot_the_did_doc_stopped_naming_cant_keep_filling_a_space() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+    assert!(fixture.index.contains(&did(REPO)));
+
+    let elsewhere = json!({"did": REPO, "didDoc": doc("https://knot.elsewhere.example")});
+    over(
+        &fixture.server,
+        DESCRIBE_REPO,
+        Some(("repo", REPO)),
+        200,
+        elsewhere,
+        1,
+    )
+    .await;
+    fixture.worker.round().await;
+    assert!(!fixture.index.contains(&did(REPO)));
+}
