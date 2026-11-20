@@ -396,8 +396,8 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
     }
     let activity_poll = index_cfg.poll_interval;
     tasks.spawn(async move {
-        let res = knotmirror_index::run(index_cfg, index_runtime).await;
-        ("index", res.map_err(anyhow::Error::from))
+        knotmirror_index::run(index_cfg, index_runtime).await;
+        ("index", Ok(()))
     });
     tasks.spawn(async move {
         let res = knotmirror_index::activity::run(activity_poll, activity_runtime).await;

@@ -5993,6 +5993,7 @@ dependencies = [
  "knotmirror-git",
  "knotmirror-types",
  "scc",
+ "sqlx",
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
