@@ -14,6 +14,7 @@
 
 <script lang="ts">
 	import ChevronDown from "$icon/chevron-down";
+	import { cn } from "tailwind-variants";
 	import Button, { buttonIcon, type ButtonVariants } from "#lib/components/ui/Button.svelte";
 	import ButtonGroup from "#lib/components/ui/ButtonGroup.svelte";
 	import Dropdown, {
@@ -62,7 +63,15 @@
 </script>
 
 {#if current}
-	<ButtonGroup class={className} data-testid={testid}>
+	<ButtonGroup
+		class={cn(
+			(variant === "primary" || variant === "destructive") && "after:hidden",
+			size === "small" && "rounded-sm after:rounded-sm",
+			size === "mini" && "rounded-[0.25rem] after:rounded-[0.25rem]",
+			className
+		)}
+		data-testid={testid}
+	>
 		<Button
 			data-testid="primaryAction"
 			class="flex-1"

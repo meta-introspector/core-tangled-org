@@ -13,11 +13,12 @@
 	import GitMerge from "$icon/git-merge";
 	import GitPullRequest from "$icon/git-pull-request";
 	import GitPullRequestClosed from "$icon/git-pull-request-closed";
-	import Button from "#lib/components/ui/Button.svelte";
+	import Button, { type ButtonVariants } from "#lib/components/ui/Button.svelte";
 	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
 	import { mobile } from "#lib/mobile.svelte.ts";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import SplitButton from "#lib/components/ui/SplitButton.svelte";
+	import type { DropdownProps } from "#lib/components/ui/Dropdown.svelte";
 	import Spinner from "#lib/components/ui/Spinner.svelte";
 	import type { MirrorWait } from "#lib/components/repo/pulls/mirrorBehind.ts";
 	import type { TicketState } from "#lib/api/records.ts";
@@ -39,6 +40,9 @@
 		onDeleteBranch?: () => void;
 		loading?: boolean;
 		error?: string;
+		menuSide?: DropdownProps["side"];
+		notices?: boolean;
+		size?: ButtonVariants["size"];
 	}
 
 	let {
@@ -53,7 +57,10 @@
 		onMerge,
 		onDeleteBranch,
 		loading = false,
-		error
+		error,
+		menuSide = "top",
+		notices = true,
+		size
 	}: Props = $props();
 
 	let deleteConfirmOpen = $state(false);
@@ -94,7 +101,7 @@
 <div class="flex gap-xs">
 	{#if pullState === "open"}
 		{#if canChangeState}
-			<Button icon={GitPullRequestClosed} disabled={loading} onclick={requestClose}
+			<Button icon={GitPullRequestClosed} {size} disabled={loading} onclick={requestClose}
 				>Close</Button
 			>
 		{/if}
@@ -102,8 +109,9 @@
 			<SplitButton
 				class="flex-1"
 				variant="primary"
-				side="top"
+				side={menuSide}
 				menuClass="w-80"
+				{size}
 				{options}
 				{loading}
 			/>
@@ -113,6 +121,7 @@
 			<Button
 				class="flex-1"
 				icon={GitPullRequest}
+				{size}
 				disabled={loading}
 				onclick={() => onChangeState?.("open")}
 			>
@@ -124,6 +133,7 @@
 				variant="destructive"
 				class="flex-1"
 				icon={Trash2}
+				{size}
 				{loading}
 				onclick={() => (deleteConfirmOpen = true)}
 			>
@@ -132,7 +142,7 @@
 		{/if}
 	{/if}
 </div>
-{#if pullState === "open" && canMerge && waitingForMirror}
+{#if notices && pullState === "open" && canMerge && waitingForMirror}
 	<div
 		data-testid="mirrorWait"
 		data-state={waitingForMirror}
@@ -149,7 +159,9 @@
 		{/if}
 	</div>
 {/if}
-<ErrorAlert label={error} />
+{#if notices}
+	<ErrorAlert label={error} />
+{/if}
 <ConfirmModal
 	bind:open={deleteConfirmOpen}
 	title="Delete branch {branch}?"

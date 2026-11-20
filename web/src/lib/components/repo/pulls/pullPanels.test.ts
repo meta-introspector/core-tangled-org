@@ -7,22 +7,34 @@ const cookies = (stored: Record<string, string>) => ({
 
 describe("cookiePullPanels", () => {
 	it("opens the discussion and closes the tree by default", () => {
-		expect(cookiePullPanels(cookies({}))).toEqual({ treeOpen: false, discussionOpen: true });
+		expect(cookiePullPanels(cookies({}))).toEqual({
+			treeOpen: false,
+			discussionOpen: true,
+			stickyBar: true
+		});
 	});
 
 	it("reads the stored panel states", () => {
 		expect(
 			cookiePullPanels(
-				cookies({ "tangled.pullTreeOpen": "true", "tangled.pullDiscussionOpen": "false" })
+				cookies({
+					"tangled.pullTreeOpen": "true",
+					"tangled.pullDiscussionOpen": "false",
+					"tangled.pullStickyBar": "false"
+				})
 			)
-		).toEqual({ treeOpen: true, discussionOpen: false });
+		).toEqual({ treeOpen: true, discussionOpen: false, stickyBar: false });
 	});
 
 	it("falls back when a value is not a boolean", () => {
 		expect(
 			cookiePullPanels(
-				cookies({ "tangled.pullTreeOpen": "1", "tangled.pullDiscussionOpen": "yes" })
+				cookies({
+					"tangled.pullTreeOpen": "1",
+					"tangled.pullDiscussionOpen": "yes",
+					"tangled.pullStickyBar": "no"
+				})
 			)
-		).toEqual({ treeOpen: false, discussionOpen: true });
+		).toEqual({ treeOpen: false, discussionOpen: true, stickyBar: true });
 	});
 });

@@ -73,6 +73,7 @@
 		/** a patch already streaming in parallel with the file list */
 		patch?: PatchStream;
 		treeOpen?: boolean;
+		stickyTop?: number;
 		linkLines?: boolean;
 		onDiffStyle?: (style: DiffStyle) => void;
 		onQuoteLines?: (path: string, range: SelectedLineRange) => void;
@@ -91,6 +92,7 @@
 		patchUrl,
 		patch,
 		treeOpen = $bindable(true),
+		stickyTop = 0,
 		linkLines = false,
 		onDiffStyle,
 		onQuoteLines
@@ -106,9 +108,16 @@
 	let shell = $state<HTMLDivElement>();
 	let dock = $state(0);
 	let diffScroll = $state(0);
+	let flush = $state(false);
 	const measureDock = () => {
 		if (!shell) return;
-		dock = window.scrollY + shell.getBoundingClientRect().top;
+		dock = window.scrollY + shell.getBoundingClientRect().top - stickyTop;
+		const card = shell.firstElementChild?.getBoundingClientRect();
+		flush =
+			stickyTop > 0 &&
+			card !== undefined &&
+			card.top <= stickyTop + 0.5 &&
+			card.bottom >= window.innerHeight - 0.5;
 	};
 	$effect(() => {
 		const element = shell;
@@ -227,7 +236,9 @@
 	<div bind:this={shell} class:select-none={resizing}>
 		<Card
 			padding="none"
-			class="sticky top-0 flex max-h-[calc(100svh-var(--dock-bottom,0px))] px-xs py-px"
+			rounded={!flush}
+			class="sticky flex px-xs py-px"
+			style="top: {stickyTop}px; max-height: calc(100svh - var(--dock-bottom, 0px) - {stickyTop}px)"
 		>
 			<!-- file tree -->
 			{#if treeOpen && wide.current}
