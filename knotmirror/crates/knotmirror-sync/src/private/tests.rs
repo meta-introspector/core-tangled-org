@@ -1695,3 +1695,43 @@ async fn a_notice_during_a_stale_take_listing_keeps_the_repo_wanted() {
     world.synced().await;
     assert_eq!(world.tip(&reef, "refs/heads/main"), tip);
 }
+
+#[tokio::test]
+async fn a_stale_lease_refresh_does_not_overwrite_a_drop_and_new_lease() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (reef, dir, _) = world.leased("reef");
+    let soon = (Utc::now() + TimeDelta::minutes(5)).to_rfc3339();
+    world.knot.lease(&plc("reef"), &dir, Some(&soon));
+    world.notify(changed("reef")).await;
+    world.synced().await;
+
+    let stale_long = Utc::now() + TimeDelta::hours(24);
+    let stale_long_str = stale_long.to_rfc3339();
+    world.knot.lease(&plc("reef"), &dir, Some(&stale_long_str));
+    world.knot.hold_listings();
+    let seen = world.knot.listings();
+
+    let shared = &world.worker.shared;
+    let newer_short = Utc::now() + TimeDelta::minutes(20);
+    let newer_short_truncated = DateTime::from_timestamp(newer_short.timestamp(), 0).unwrap();
+    let check = async { shared.refresh_expiring().await };
+    let meanwhile = async {
+        world.knot.listing_after(seen).await;
+        // While the stale +24h listing is in flight, reef lapses and is re-leased with a shorter expiry.
+        world.worker.handle(gone("reef")).await;
+        world
+            .db
+            .upsert_private_repo(&reef, &world.knot_url(), Some(newer_short_truncated))
+            .await
+            .unwrap();
+        world.layout.set_lease(&reef, Some(newer_short_truncated));
+        world.knot.release_listings();
+    };
+    tokio::join!(check, meanwhile);
+
+    let rows = world.db.private_repos().await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].lease_expires_at, Some(newer_short_truncated));
+}

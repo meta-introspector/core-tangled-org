@@ -683,6 +683,10 @@ impl Shared {
         for (repo, _) in repos {
             match listed.get(&repo) {
                 Some(&expires_at) if expires_at.is_none_or(|expiry| expiry > now) => {
+                    let _commit = self.commit.lock().await;
+                    if self.listings.dropped_since(&repo, run.started) {
+                        continue;
+                    }
                     match self.db.renew_private_repo(&repo, &knot, expires_at).await {
                         Ok(true) => self.layout.set_lease(&repo, expires_at),
                         Ok(false) => {}
