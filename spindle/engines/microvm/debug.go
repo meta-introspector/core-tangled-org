@@ -73,10 +73,13 @@ func (e *Engine) registerDebugTarget(wid models.WorkflowId, t debugTarget) {
 
 // a held VM keeps its whole seat, so each repo and each pusher get one at a
 // time. a newer failure replaces a hold nobody has connected to yet, and
-// false means someone is already debugging one
+// false means someone is already debugging one or the executor is draining
 func (e *Engine) claimDebugHold(wid models.WorkflowId, t debugTarget) bool {
 	e.debugMu.Lock()
 	defer e.debugMu.Unlock()
+	if e.debugClosed {
+		return false
+	}
 	var replaced []string
 	for handle, held := range e.debug {
 		if !held.sharesHoldWith(t) {
@@ -93,6 +96,20 @@ func (e *Engine) claimDebugHold(wid models.WorkflowId, t debugTarget) bool {
 	}
 	e.debug[newDebugHandle(wid)] = t
 	return true
+}
+
+// end idle debug holds and reject new ones during executor drain
+func (e *Engine) StopDebugHolds() {
+	e.debugMu.Lock()
+	defer e.debugMu.Unlock()
+	e.debugClosed = true
+	for handle, held := range e.debug {
+		if isClosed(held.connected) {
+			continue
+		}
+		close(held.evicted)
+		delete(e.debug, handle)
+	}
 }
 
 func (e *Engine) unregisterDebugTarget(wid models.WorkflowId) {
@@ -192,7 +209,7 @@ func (e *Engine) writeDebugHint(wid models.WorkflowId, idx int, wfLogger models.
 
 	out := wfLogger.DataWriter(idx, "stdout")
 	if !held {
-		fmt.Fprintln(out, "Workflow failed, but someone is already debugging another failed run from this repo or pusher, so this VM won't be kept.")
+		fmt.Fprintln(out, "Workflow failed, but this VM won't be kept: someone is already debugging another failed run from this repo or pusher, or the executor is shutting down.")
 		return
 	}
 	ssh := e.cfg.MicroVMPipelines.DebugSSH

@@ -882,6 +882,13 @@ func (e *Executor) Drain(ctx context.Context) error {
 	}
 	e.mu.Unlock()
 
+	// idle debug holds keep workflows alive through drain
+	for _, eng := range e.engines {
+		if holder, ok := eng.(interface{ StopDebugHolds() }); ok {
+			holder.StopDebugHolds()
+		}
+	}
+
 	snapshotDone := make(chan struct{})
 	go func() {
 		e.pushSnapshot()
