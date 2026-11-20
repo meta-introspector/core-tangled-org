@@ -1,25 +1,18 @@
 <script lang="ts">
-	import Pencil from "$icon/pencil";
 	import { didOf, type KnotOrigin } from "#lib/api/syntax.ts";
 	import type { Blob } from "@atcute/lexicons/interfaces";
 	import { uploadPending } from "#lib/api/markupBlobs.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { didFromUri } from "#lib/api/uri.ts";
-	import Trash2 from "$icon/trash-2";
-	import Globe from "$icon/globe";
-	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
-	import ReportItems from "#lib/components/moderation/ReportItems.svelte";
-	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
-	import Separator from "#lib/components/ui/Separator.svelte";
+	import TicketMoreMenu from "#lib/components/repo/tickets/TicketMoreMenu.svelte";
 	import TicketBody from "#lib/components/repo/tickets/TicketBody.svelte";
 	import TicketForm from "#lib/components/repo/tickets/TicketForm.svelte";
 	import { sameAssignees } from "#lib/components/repo/tickets/AssigneeField.svelte";
 	import TicketInfoBar from "#lib/components/repo/tickets/TicketInfoBar.svelte";
 	import { createAction } from "#lib/action.svelte.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
-	import { createReporting } from "#lib/components/moderation/reporting.svelte.ts";
 	import type { MarkupContext } from "#lib/markup/index.ts";
 	import type { Snippet } from "svelte";
 	import Reactions from "#lib/components/reaction/Reactions.svelte";
@@ -69,6 +62,8 @@
 		extraInfo?: Snippet;
 		actionTrail?: Snippet;
 		menuItems?: Snippet;
+		editing?: boolean;
+		deleteConfirmOpen?: boolean;
 	}
 
 	let {
@@ -92,21 +87,19 @@
 		extraActions,
 		extraInfo,
 		actionTrail,
-		menuItems
+		menuItems,
+		editing = $bindable(false),
+		deleteConfirmOpen = $bindable(false)
 	}: Props = $props();
 
 	const auth = getAuth();
 	// the ticket lives in the repo's account, so its images do too
 	const owner = $derived(didOf(didFromUri(ticket.uri)));
-	const reporting = createReporting();
 	const isAuthor = $derived(auth.currentDid === ticket.author.did);
 	const isPull = $derived(ticket.targetBranch !== undefined);
 	const showActionRow = $derived(
 		reactions.length > 0 || (reactionsAlwaysShow && auth.currentUser !== null)
 	);
-
-	let editing = $state(false);
-	let deleteConfirmOpen = $state(false);
 
 	const remove = createAction(async () => {
 		if (!ondelete) return;
@@ -135,50 +128,17 @@
 			<span class="typography-monospace-large text-foreground-muted">#{ticket.rkey}</span>
 		</h1>
 		<div class="ml-auto flex items-center gap-2xs self-start">
-			<MoreMenu
-				label={isPull
-					? "More actions for this pull request"
-					: "More actions for this issue"}
-			>
-				{#if isAuthor && onedit && !editing}
-					<DropdownItem icon={Pencil} aria-label="Edit" onclick={() => (editing = true)}>
-						Edit
-					</DropdownItem>
-				{/if}
-				{#if canDelete && ondelete}
-					<DropdownItem
-						icon={Trash2}
-						danger={true}
-						aria-label="Delete"
-						disabled={remove.loading}
-						onclick={() => (deleteConfirmOpen = true)}
-					>
-						Delete
-					</DropdownItem>
-				{/if}
-				{#if (isAuthor && onedit) || (canDelete && ondelete)}
-					<Separator />
-				{/if}
-				{#if menuItems}
-					{@render menuItems()}
-				{/if}
-				<DropdownItem
-					icon={Globe}
-					onclick={() => navigator.clipboard.writeText(ticket.uri)}
-				>
-					Copy AT URI
-				</DropdownItem>
-				{#if reporting.canReport(ticket.author.did)}
-					<Separator />
-				{/if}
-				<ReportItems
-					subjectUri={ticket.uri}
-					subjectCid={ticket.cid}
-					subjectNoun={isPull ? "pull request" : "issue"}
-					authorDid={ticket.author.did}
-					authorHandle={ticket.author.handle ?? ticket.author.did}
-				/>
-			</MoreMenu>
+			<TicketMoreMenu
+				subject={ticket}
+				{isPull}
+				canEdit={isAuthor && !!onedit}
+				{editing}
+				onedit={() => (editing = true)}
+				canDelete={canDelete && !!ondelete}
+				deleting={remove.loading}
+				ondelete={() => (deleteConfirmOpen = true)}
+				{menuItems}
+			/>
 			{#if extraActions}
 				<div class="flex items-center gap-2xs">
 					{@render extraActions()}
