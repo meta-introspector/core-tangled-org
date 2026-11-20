@@ -1452,3 +1452,30 @@ async fn a_knot_the_did_doc_stopped_naming_cant_keep_filling_a_space() {
     fixture.worker.round().await;
     assert!(!fixture.index.contains(&did(REPO)));
 }
+
+#[tokio::test]
+async fn a_space_dropped_while_its_knot_was_unreachable_is_taken_back_once_it_answers() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+    let repo = did(REPO);
+
+    let renewed = json!({"spaces": [{"uri": REPO, "expiresAt": future(4 * 86_400)}]});
+    over(&fixture.server, LIST_SPACES, None, 200, renewed, 2).await;
+    Mock::given(method("GET"))
+        .and(path(LIST_SPACES))
+        .respond_with(ResponseTemplate::new(502).set_body_json(json!({"error": "UpstreamFailed"})))
+        .up_to_n_times(2)
+        .with_priority(1)
+        .mount(&fixture.server)
+        .await;
+    fixture.clock.advance(Duration::from_secs(86_400 + 3_660));
+    fixture.worker.tick().await;
+    assert!(!fixture.index.contains(&repo));
+
+    fixture.worker.tick().await;
+    assert!(
+        fixture.index.contains(&repo),
+        "the knot still leases the space, so it's taken back"
+    );
+}

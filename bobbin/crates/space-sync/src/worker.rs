@@ -601,10 +601,14 @@ impl SyncWorker {
                     .collect(),
                 Err(error) => {
                     debug!(origin = %origin, %error, "no spaces listing for expired leases, will try again next tick");
+                    // stays dirty so `catch_up` takes it back once the knot returns
                     repos
                         .iter()
                         .filter(|(_, expiry)| *expiry + UNREACHABLE_GRACE <= now)
-                        .for_each(|(repo, _)| self.retire(repo));
+                        .for_each(|(repo, _)| {
+                            self.retire(repo);
+                            self.dirty.lock().insert(repo.clone());
+                        });
                     continue;
                 }
             };
