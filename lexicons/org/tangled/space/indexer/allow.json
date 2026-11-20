@@ -16,7 +16,7 @@
           "lxm": {
             "type": "array",
             "minLength": 1,
-            "description": "Read methods the indexer may call on this repo.",
+            "description": "Read methods the indexer may call on this repo. The knot's configured methods for the indexer are always included.",
             "items": {
               "type": "string",
               "format": "nsid"

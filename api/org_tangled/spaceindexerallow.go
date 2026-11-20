@@ -19,7 +19,7 @@ func init() {
 type SpaceIndexerAllow struct {
 	LexiconTypeID string `json:"$type,const=org.tangled.space.indexer.allow" cborgen:"$type,const=org.tangled.space.indexer.allow"`
 	CreatedAt     string `json:"createdAt" cborgen:"createdAt"`
-	// lxm: Read methods the indexer may call on this repo.
+	// lxm: Read methods the indexer may call on this repo. The knot's configured methods for the indexer are always included.
 	Lxm []string `json:"lxm" cborgen:"lxm"`
 	// ttl: Seconds a lease lasts after a refresh. Absent means the knot's default.
 	Ttl *int64 `json:"ttl,omitempty" cborgen:"ttl,omitempty"`
