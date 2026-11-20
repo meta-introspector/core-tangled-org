@@ -1690,11 +1690,9 @@ async fn a_notice_during_a_stale_take_listing_keeps_the_repo_wanted() {
     world.knot.hold_listings();
     let seen = world.knot.listings();
 
-    // First notice starts `take_from` while reef is not yet in the knot's listing.
     world.worker.handle(changed("reef")).await;
     world.knot.listing_after(seen).await;
 
-    // While that stale listing is in flight, reef is leased and a fresh notice arrives.
     world.knot.lease(&plc("reef"), &dir, Some(&live_lease()));
     world.worker.handle(changed("reef")).await;
     world.knot.release_listings();
@@ -1732,7 +1730,6 @@ async fn a_stale_lease_refresh_does_not_overwrite_a_drop_and_new_lease() {
     let check = async { shared.refresh_expiring().await };
     let meanwhile = async {
         world.knot.listing_after(seen).await;
-        // While the stale +24h listing is in flight, reef lapses and is re-leased with a shorter expiry.
         world.worker.handle(gone("reef")).await;
         world
             .db
@@ -1796,7 +1793,6 @@ async fn a_retire_whose_db_drop_fails_retries_on_the_next_tick() {
     world.synced().await;
     assert_eq!(world.db.private_repos().await.unwrap().len(), 1);
 
-    // Simulate a transient DB failure while retiring on a lapse notice.
     world.knot.unlease(&plc("reef"));
     sqlx::query("alter table private_repos rename to private_repos_hidden")
         .execute(world.db.pool())
@@ -1808,7 +1804,6 @@ async fn a_retire_whose_db_drop_fails_retries_on_the_next_tick() {
         .await
         .unwrap();
 
-    // After the DB recovers and a tick runs, the zombie DB row must be dropped.
     let due = world.worker.shared.clock.now_instant();
     world.worker.next_tick = due;
     while world.worker.next_tick <= due {
@@ -1821,4 +1816,40 @@ async fn a_retire_whose_db_drop_fails_retries_on_the_next_tick() {
     );
     assert!(!world.layout.leased(&reef, Utc::now()));
     assert!(world.layout.open(&reef).is_err());
+}
+
+#[tokio::test]
+async fn a_failed_startup_host_round_retries_on_the_next_tick() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (reef, _, tip) = world.leased("reef");
+
+    sqlx::query("alter table private_repos rename to private_repos_hidden")
+        .execute(world.db.pool())
+        .await
+        .unwrap();
+    world.worker.start().await;
+    world.worker.settled().await;
+    sqlx::query("alter table private_repos_hidden rename to private_repos")
+        .execute(world.db.pool())
+        .await
+        .unwrap();
+    assert!(world.db.private_repos().await.unwrap().is_empty());
+
+    world.worker.on_tick().await;
+    world.worker.settled().await;
+    world.synced().await;
+
+    assert_eq!(
+        world.db.private_repos().await.unwrap().len(),
+        1,
+        "startup sync_hosts did not retry on the next tick after failing at boot"
+    );
+    assert_eq!(world.tip(&reef, "refs/heads/main"), tip);
+
+    let listings = world.knot.listings();
+    world.worker.on_tick().await;
+    world.worker.settled().await;
+    assert_eq!(world.knot.listings(), listings);
 }

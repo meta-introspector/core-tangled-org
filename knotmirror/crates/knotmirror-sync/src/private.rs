@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -230,6 +231,8 @@ struct Shared {
     wanted: Mutex<HashSet<Did>>,
     /// repos whose db row failed to drop, retried every tick
     dropping: Mutex<HashSet<Did>>,
+    /// ticks retry the boot host sync until listing hosts and held repos succeeds once
+    hosts_synced: AtomicBool,
     listings: Arc<Listings>,
     jobs_done: Notify,
 }
@@ -260,6 +263,7 @@ impl PrivateWorker {
             commit: tokio::sync::Mutex::new(()),
             wanted: Mutex::new(HashSet::new()),
             dropping: Mutex::new(HashSet::new()),
+            hosts_synced: AtomicBool::new(false),
             listings: Arc::default(),
             jobs_done: Notify::new(),
         };
@@ -312,15 +316,22 @@ impl PrivateWorker {
             () = self.runner.drained().notified() => {}
             () = self.shared.jobs_done.notified() => {}
             () = self.shared.clock.sleep_until(self.next_tick) => {
-                self.shared.drop_pending().await;
-                self.shared.retire_published().await;
-                self.spawn_job(|shared| async move { shared.refresh_expiring().await });
-                self.spawn_job(|shared| async move { shared.take_wanted().await });
-                self.next_tick = self.shared.clock.now_instant() + TICK;
+                self.on_tick().await;
             }
             () = self.shared.clock.sleep(self.poll_interval) => {}
         }
         true
+    }
+
+    async fn on_tick(&mut self) {
+        self.shared.drop_pending().await;
+        self.shared.retire_published().await;
+        if !self.shared.hosts_synced.load(Ordering::Acquire) {
+            self.spawn_job(|shared| async move { shared.sync_hosts().await });
+        }
+        self.spawn_job(|shared| async move { shared.refresh_expiring().await });
+        self.spawn_job(|shared| async move { shared.take_wanted().await });
+        self.next_tick = self.shared.clock.now_instant() + TICK;
     }
 
     async fn handle(&self, notice: PrivateNotice) {
@@ -411,6 +422,7 @@ impl Shared {
                 return;
             }
         };
+        self.hosts_synced.store(true, Ordering::Release);
         futures::stream::iter(hosts)
             .for_each_concurrent(HOST_CONCURRENCY, |host| self.sync_host(host, &held))
             .await;
