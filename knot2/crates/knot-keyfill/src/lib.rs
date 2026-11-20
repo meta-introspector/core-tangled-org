@@ -12,7 +12,7 @@ use knot_index::{
 };
 use knot_resource::{Burst, HostKey, HostPacer, RateLimit, RefillMicros, SlotPermit, Slots};
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{AccountDid, OfferedKey, UnixMicros, UnixSeconds};
+use knot_types::{AccountDid, Indexers, OfferedKey, UnixMicros, UnixSeconds};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use url::Url;
@@ -140,6 +140,7 @@ pub fn spawn<H: HttpTransport, C: Clock>(
     atproto: Arc<Atproto<H, C>>,
     slots: Slots,
     pace: Pace,
+    indexers: Indexers,
     shutdown: CancellationToken,
 ) -> tokio::task::JoinHandle<()> {
     let stop = shutdown.clone();
@@ -151,6 +152,7 @@ pub fn spawn<H: HttpTransport, C: Clock>(
         atproto,
         slots,
         pace,
+        indexers,
         shutdown,
     };
     tokio::spawn(async move {
@@ -172,6 +174,7 @@ struct Driver<H, C> {
     pacer: HostPacer,
     cursors: Cursors,
     pace: Pace,
+    indexers: Indexers,
     shutdown: CancellationToken,
     generations: watch::Receiver<GrantGeneration>,
 }
@@ -185,6 +188,7 @@ impl<H: HttpTransport, C: Clock> Driver<H, C> {
             &self.slots,
             &self.pacer,
             self.pace,
+            &self.indexers,
             &self.cursors,
         );
         let pause = tokio::select! {
@@ -224,6 +228,7 @@ struct Pass<'a, H, C> {
     slots: &'a Slots,
     pacer: &'a HostPacer,
     pace: Pace,
+    indexers: &'a Indexers,
     now: UnixSeconds,
     lease: KeyLease,
     reprieve: KeyReprieve,
@@ -235,6 +240,7 @@ pub async fn fill_once<H: HttpTransport, C: Clock>(
     slots: &Slots,
     pacer: &HostPacer,
     pace: Pace,
+    indexers: &Indexers,
     cursors: &Cursors,
 ) -> Duration {
     fold_hosted(index).await;
@@ -271,6 +277,7 @@ pub async fn fill_once<H: HttpTransport, C: Clock>(
         slots,
         pacer,
         pace,
+        indexers,
         now,
         lease: ttl.lease_from(now),
         reprieve: pace.reprieve.budgeted_for(ttl),
@@ -453,6 +460,10 @@ async fn published_keys<H: HttpTransport, C: Clock>(
         let _permit = idle_permit(pass.slots, pass.pace).await;
         atproto.resolve_identity(did).await?
     };
+    // an indexer's keys never enter the key set, so none can stand for an account
+    if knot_acl::knot_indexer(did, identity.listens_as_indexer(), pass.indexers) {
+        return Ok(Vec::new());
+    }
     wait_for_turn(pass.pacer, identity.pds()?.url(), atproto.now()).await;
     let _permit = idle_permit(pass.slots, pass.pace).await;
     atproto.pubkeys_at(&identity, did).await

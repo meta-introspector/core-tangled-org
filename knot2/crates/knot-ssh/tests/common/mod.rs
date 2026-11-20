@@ -401,3 +401,55 @@ pub async fn ssh_exec_as(
 pub fn url(port: u16, path: &str) -> String {
     format!("ssh://git@127.0.0.1:{port}/{path}")
 }
+
+struct TrustingClient;
+
+impl russh::client::Handler for TrustingClient {
+    type Error = russh::Error;
+
+    async fn check_server_key(
+        &mut self,
+        _key: &russh::keys::ssh_key::PublicKey,
+    ) -> Result<bool, Self::Error> {
+        Ok(true)
+    }
+}
+
+// a local ssh client may offer its agent's keys first, and a warming knot takes whichever comes first
+pub async fn exec_offering_only(
+    user: &str,
+    key_path: &str,
+    port: u16,
+    command: String,
+) -> (Option<i32>, String, String) {
+    use russh::ChannelMsg;
+    let key = Arc::new(russh::keys::load_secret_key(key_path, None).unwrap());
+    let config = Arc::new(russh::client::Config::default());
+    let mut session = russh::client::connect(config, ("127.0.0.1", port), TrustingClient)
+        .await
+        .unwrap();
+    let auth = session
+        .authenticate_publickey(user, russh::keys::PrivateKeyWithHashAlg::new(key, None))
+        .await
+        .unwrap();
+    if !auth.success() {
+        return (None, String::new(), "auth refused".to_string());
+    }
+    let mut channel = session.channel_open_session().await.unwrap();
+    channel.exec(true, command).await.unwrap();
+    let _ = channel.eof().await;
+    let (mut stdout, mut stderr, mut status) = (Vec::new(), Vec::new(), None);
+    while let Some(message) = channel.wait().await {
+        match message {
+            ChannelMsg::Data { data } => stdout.extend_from_slice(&data),
+            ChannelMsg::ExtendedData { data, ext: 1 } => stderr.extend_from_slice(&data),
+            ChannelMsg::ExitStatus { exit_status } => status = Some(exit_status as i32),
+            _ => {}
+        }
+    }
+    (
+        status,
+        String::from_utf8_lossy(&stdout).into_owned(),
+        String::from_utf8_lossy(&stderr).into_owned(),
+    )
+}

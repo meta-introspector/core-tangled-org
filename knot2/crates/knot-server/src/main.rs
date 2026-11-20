@@ -875,6 +875,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         Arc::clone(&atproto),
         slots.clone(),
         key_pace,
+        xrpc_state.indexers.clone(),
         shutdown.clone(),
     );
     {

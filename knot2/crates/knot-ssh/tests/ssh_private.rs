@@ -16,8 +16,8 @@ use tempfile::TempDir;
 mod common;
 
 use common::{
-    Accounts, OWNER_DID, OWNER_HANDLE, PRIVATE_DID, claim_ready, forever, git, git_ssh, keygen,
-    launch_naming_indexers, push, seed_work, ssh_exec_as, url,
+    Accounts, OWNER_DID, OWNER_HANDLE, PRIVATE_DID, claim_ready, exec_offering_only, forever, git,
+    git_ssh, keygen, launch_naming_indexers, push, seed_work, ssh_exec_as, url,
 };
 
 const PUBLIC_DID: &str = "did:plc:squid";
@@ -58,6 +58,7 @@ struct Cove {
     ghost_line: String,
     indexer_key: String,
     named_indexer_key: String,
+    in_process: bool,
 }
 
 async fn cove() -> Cove {
@@ -267,6 +268,7 @@ async fn cove() -> Cove {
         ghost_line,
         indexer_key,
         named_indexer_key,
+        in_process: false,
     }
 }
 
@@ -310,8 +312,11 @@ impl Cove {
         let program = service
             .trim_end_matches("-download")
             .trim_end_matches("-upload");
-        let (code, stdout, stderr) =
-            ssh_exec_as(user, key, self.port, format!("{program} '/{path}'{suffix}")).await;
+        let command = format!("{program} '/{path}'{suffix}");
+        let (code, stdout, stderr) = match self.in_process {
+            true => exec_offering_only(user, key, self.port, command).await,
+            false => ssh_exec_as(user, key, self.port, command).await,
+        };
         (
             code,
             stdout.replace(path, "<repo>"),
@@ -608,4 +613,43 @@ async fn an_indexer_logged_in_as_its_did_gets_what_a_stranger_account_gets_on_a_
         .ask(&cove.owner_key, "git-receive-pack", PUBLIC_DID)
         .await;
     assert_eq!(status, Some(0), "the owner still pushes: {advert}");
+}
+
+// a warming knot lets an unknown key through to the push check, which reads collaborators' keys itself
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_indexer_key_stands_for_no_account_once_the_push_check_reads_it() {
+    let cove = Cove {
+        in_process: true,
+        ..cove().await
+    };
+    cove.seed().await;
+    let expired = knot_index::KeyTtl::from_secs(1).lease_from(UnixSeconds::new(0));
+    for (indexer, _) in cove.indexers() {
+        cove.index
+            .keys()
+            .record(&account(indexer), Vec::new(), expired);
+    }
+    cove.index.keys().mark_warming();
+
+    let stranger = cove
+        .ask(&cove.stranger_key, "git-receive-pack", PUBLIC_DID)
+        .await;
+    assert!(
+        stranger.2.starts_with("knot: this ssh key doesn't match"),
+        "{stranger:?}"
+    );
+    for (indexer, key) in cove.indexers() {
+        assert_eq!(
+            cove.ask(key, "git-receive-pack", PUBLIC_DID).await,
+            stranger,
+            "{indexer}'s key pushing like a stranger's"
+        );
+        for service in SERVICES {
+            assert_eq!(
+                cove.ask(key, service, PRIVATE_DID).await,
+                missing_for("stranger"),
+                "{indexer}'s key on {service} once the knot has read it"
+            );
+        }
+    }
 }

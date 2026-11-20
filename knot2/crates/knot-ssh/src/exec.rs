@@ -7,13 +7,14 @@ use std::time::Duration;
 
 use futures::StreamExt;
 use knot_acl::{KnotAcl, PushGrant, ReadGrant, RepoLfs, RepoLfsWriter, Viewer, push_grant};
+use knot_atproto::AtprotoError;
 use knot_index::Resolved;
 use knot_lfs::{LfsError, TransferOp};
 use knot_messages::LfsMessages;
 use knot_pack::{PackError, PackLimits, RepoLookup, RepoTarget};
 use knot_resource::SubjectKey;
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{AccountDid, ClonePath, ObjectFormat, OwnerDid, RepoDid, Visibility};
+use knot_types::{AccountDid, ClonePath, ObjectFormat, OfferedKey, OwnerDid, RepoDid, Visibility};
 use russh::Channel;
 use russh::server::Msg;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -952,7 +953,7 @@ async fn resolve_pusher<H: HttpTransport, C: Clock>(
             let unresolved = Arc::clone(&unresolved);
             async move {
                 let _permit = state.slots.resolve.acquire().await;
-                match state.atproto.resolve_pubkeys(&did).await {
+                match account_keys(&state, &did).await {
                     Ok(keys) => {
                         let matches = keys.contains(&key);
                         state.index.keys().record(&did, keys, lease);
@@ -986,6 +987,17 @@ async fn resolve_pusher<H: HttpTransport, C: Clock>(
         Some(did) => PusherLookup::Matched(did),
         None if unresolved.load(Ordering::Relaxed) => PusherLookup::Unavailable,
         None => PusherLookup::Unmatched(grantable),
+    }
+}
+
+async fn account_keys<H: HttpTransport, C: Clock>(
+    state: &Arc<SshState<H, C>>,
+    did: &AccountDid,
+) -> Result<Vec<OfferedKey>, AtprotoError> {
+    let identity = state.atproto.resolve_identity(did).await?;
+    match knot_acl::knot_indexer(did, identity.listens_as_indexer(), &state.indexers) {
+        true => Ok(Vec::new()),
+        false => state.atproto.pubkeys_at(&identity, did).await,
     }
 }
 

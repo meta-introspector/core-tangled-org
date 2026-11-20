@@ -5386,6 +5386,7 @@ dependencies = [
  "bytes",
  "futures",
  "http",
+ "knot-acl",
  "knot-atproto",
  "knot-cob",
  "knot-cobs",

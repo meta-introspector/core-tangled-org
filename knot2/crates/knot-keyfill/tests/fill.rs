@@ -16,7 +16,8 @@ use knot_runtime::{
     Signer,
 };
 use knot_types::{
-    AccountDid, KnotId, OfferedKey, OwnerDid, RepoDid, RepoName, RepoRkey, UnixMicros, UnixSeconds,
+    AccountDid, Indexer, Indexers, KnotId, Nsid, OfferedKey, OwnerDid, RepoDid, RepoName, RepoRkey,
+    ServiceDid, UnixMicros, UnixSeconds,
 };
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
@@ -249,6 +250,7 @@ async fn a_gone_document_completes_the_set_and_an_outage_leaves_it_warming() {
             &Slots::testing(4),
             &pacer,
             brisk(),
+            &Indexers::default(),
             &Cursors::default(),
         )
         .await;
@@ -287,6 +289,7 @@ async fn keys_the_knot_already_read_survive_an_outage_and_a_refused_listing() {
         &Slots::testing(4),
         &pacer,
         brisk(),
+        &Indexers::default(),
         &Cursors::default(),
     )
     .await;
@@ -327,6 +330,7 @@ async fn keys_the_knot_already_read_survive_an_outage_and_a_refused_listing() {
         &Slots::testing(4),
         &pacer,
         brisk(),
+        &Indexers::default(),
         &Cursors::default(),
     )
     .await;
@@ -355,6 +359,7 @@ async fn the_fill_takes_a_turn_at_each_host_it_reads_from_and_stops_on_shutdown(
         &Slots::testing(4),
         &pacer,
         brisk(),
+        &Indexers::default(),
         &Cursors::default(),
     )
     .await;
@@ -385,6 +390,7 @@ async fn the_fill_takes_a_turn_at_each_host_it_reads_from_and_stops_on_shutdown(
         Arc::clone(&atproto),
         Slots::testing(4),
         brisk(),
+        Indexers::default(),
         shutdown.clone(),
     );
     shutdown.cancel();
@@ -408,7 +414,16 @@ async fn members_are_read_whole_on_first_contact_then_renewed_one_budget_turn_pe
     };
     let cursor = Cursors::default();
 
-    fill_once(&index, &atproto, &Slots::testing(4), &pacer, pace, &cursor).await;
+    fill_once(
+        &index,
+        &atproto,
+        &Slots::testing(4),
+        &pacer,
+        pace,
+        &Indexers::default(),
+        &cursor,
+    )
+    .await;
     assert_eq!(
         index.keys().coverage(),
         Coverage::Ready,
@@ -432,7 +447,16 @@ async fn members_are_read_whole_on_first_contact_then_renewed_one_budget_turn_pe
 
     futures::stream::iter(0..3)
         .for_each(|_| async {
-            fill_once(&index, &atproto, &Slots::testing(4), &pacer, pace, &cursor).await;
+            fill_once(
+                &index,
+                &atproto,
+                &Slots::testing(4),
+                &pacer,
+                pace,
+                &Indexers::default(),
+                &cursor,
+            )
+            .await;
         })
         .await;
     let order = seen.lock().unwrap().clone();
@@ -442,4 +466,99 @@ async fn members_are_read_whole_on_first_contact_then_renewed_one_budget_turn_pe
         "one member per pass in turn, or members whose PDS stays down keep the front of \
          the queue and the knot never reads the rest"
     );
+}
+
+const NEL_KEY: &str =
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICfh6HletqM0rU1wqbMtqie8xgcUgB4xDtEb3z1yaMjV";
+const OLAREN_KEY: &str =
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB9GpL+oIW2PpYXW86VAY04mF3E87OaEwEn8GUadlgsa";
+const TEQ_KEY: &str =
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIESAzhnzVPb1N3uaG98X4S/eupDwW2Z6THqKJKGLMpl7";
+
+fn ssh_key_listing(line: &str) -> bytes::Bytes {
+    let body = serde_json::json!({
+        "records": [{
+            "value": {
+                "$type": "org.tangled.key.sshKey",
+                "publicKey": line,
+                "name": "laptop",
+                "createdAt": "2026-06-08T00:00:00Z"
+            }
+        }]
+    });
+    bytes::Bytes::from(serde_json::to_vec(&body).unwrap())
+}
+
+fn listening_as_indexer(document: bytes::Bytes) -> bytes::Bytes {
+    let mut document: serde_json::Value = serde_json::from_slice(&document).unwrap();
+    document["service"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({
+            "id": "#tangled_indexer",
+            "type": "TangledIndexer",
+            "serviceEndpoint": "https://indexer.olaren.dev"
+        }));
+    bytes::Bytes::from(serde_json::to_vec(&document).unwrap())
+}
+
+// nel is in the knot's config, olaren publishes #tangled_indexer and teq is a plain member
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_indexers_published_keys_never_enter_the_key_set() {
+    let scratch = tempfile::tempdir().unwrap();
+    let index = hosted_index(&scratch, &[anemone(), barnacle()], &[account(TEQ)]);
+    let atproto = atproto_with(Box::new(move |request: &HttpRequest| {
+        let url = request.url.as_str();
+        let listed = request
+            .url
+            .query_pairs()
+            .find(|(key, _)| key == "repo")
+            .map(|(_, did)| did.into_owned());
+        let body = match (url, listed.as_deref()) {
+            (_, Some(NEL)) => ssh_key_listing(NEL_KEY),
+            (_, Some(OLAREN)) => ssh_key_listing(OLAREN_KEY),
+            (_, Some(TEQ)) => ssh_key_listing(TEQ_KEY),
+            (url, _) if url.ends_with(NEL) => did_document(NEL, "nel.pet", NEL_PDS),
+            (url, _) if url.ends_with(OLAREN) => {
+                listening_as_indexer(did_document(OLAREN, "olaren.dev", OLAREN_PDS))
+            }
+            (url, _) if url.ends_with(TEQ) => did_document(TEQ, "teq.dev", "https://pds.teq.dev"),
+            _ => return Ok(responding(http::StatusCode::NOT_FOUND, bytes::Bytes::new())),
+        };
+        Ok(responding(http::StatusCode::OK, body))
+    }));
+    let named = Indexer::new(
+        ServiceDid::new(NEL).unwrap(),
+        vec![Nsid::new_owned("com.atproto.sync.getRepo").unwrap()],
+    )
+    .unwrap();
+    fill_once(
+        &index,
+        &atproto,
+        &Slots::testing(4),
+        &HostPacer::new(brisk().host),
+        brisk(),
+        &Indexers::new(vec![named]).unwrap(),
+        &Cursors::default(),
+    )
+    .await;
+
+    let publisher =
+        |line: &str| index.owner_of_key(&knot_atproto::parse_authorized_key(line).unwrap(), now());
+    assert_eq!(
+        publisher(TEQ_KEY),
+        Resolved::Ready(Some(account(TEQ))),
+        "a member's key stands for the member"
+    );
+    assert_eq!(
+        publisher(NEL_KEY),
+        Resolved::Ready(None),
+        "the config names nel an indexer"
+    );
+    assert_eq!(
+        publisher(OLAREN_KEY),
+        Resolved::Ready(None),
+        "olaren's did doc publishes #tangled_indexer"
+    );
+    assert_eq!(index.keys().coverage(), Coverage::Ready);
 }
