@@ -552,6 +552,40 @@ impl World {
             .insert(Did::new_owned(did).unwrap(), knot.to_string());
     }
 
+    pub async fn restarted(self) -> Self {
+        let stopped = tokio_util::sync::CancellationToken::new();
+        stopped.cancel();
+        knot_xrpc::notify::run_sweeper(Arc::clone(&self.state), stopped).await;
+        knot_xrpc::persist_leases(
+            &self.state.index,
+            &self.state.repos,
+            &self.state.knot_did,
+            self.state.now(),
+        );
+        let setup = WorldSetup {
+            admins: self.state.admins.clone(),
+            indexers: self.state.indexers.clone(),
+            ..WorldSetup::default()
+        };
+        let now = knot_runtime::Clock::now_unix_micros(&*self.clock);
+        let services = self.services.lock().unwrap().clone();
+        let dir = {
+            let old = self;
+            let World { _dir, .. } = old;
+            _dir
+        };
+        let world = Self::assemble(
+            true,
+            ByteLimits::default(),
+            ObjectFormat::SHA1,
+            LimitConfig::default(),
+            setup,
+            Some((dir, now)),
+        );
+        *world.services.lock().unwrap() = services;
+        world
+    }
+
     pub fn advance(&self, delta: std::time::Duration) {
         self.clock.advance(delta);
     }
@@ -606,6 +640,7 @@ impl World {
             ObjectFormat::SHA1,
             LimitConfig::default(),
             setup,
+            None,
         )
     }
 
@@ -715,6 +750,7 @@ impl World {
             object_format,
             limits,
             WorldSetup::default(),
+            None,
         )
     }
 
@@ -724,6 +760,7 @@ impl World {
         object_format: ObjectFormat,
         limits: LimitConfig,
         setup: WorldSetup,
+        reuse: Option<(tempfile::TempDir, UnixMicros)>,
     ) -> Self {
         let WorldSetup {
             admins,
@@ -734,7 +771,9 @@ impl World {
             proxy_trust,
             indexers,
         } = setup;
-        let dir = tempfile::tempdir().unwrap();
+        let restarting = reuse.is_some();
+        let (dir, started) =
+            reuse.unwrap_or_else(|| (tempfile::tempdir().unwrap(), UnixMicros::new(1_000_000_000)));
         let scan_path = dir.path().join("repos");
         std::fs::create_dir_all(&scan_path).unwrap();
         let knot = KnotId::new(format!("did:web:{KNOT_HOST}")).unwrap();
@@ -748,6 +787,11 @@ impl World {
         let index = Arc::new(index);
         if rebuilt {
             index.rebuild().unwrap();
+        }
+        if restarting {
+            index.warm_collaborators();
+            let now = UnixSeconds::new((started.get() / 1_000_000) as i64);
+            knot_xrpc::load_leases(&index, &knot_acl::Repos::new(layout.clone()), &knot, now);
         }
 
         let plc_pds = Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
@@ -818,7 +862,7 @@ impl World {
                 body,
             })
         });
-        let clock = Arc::new(ManualClock::new(UnixMicros::new(1_000_000_000)));
+        let clock = Arc::new(ManualClock::new(started));
         let atproto = Arc::new(Atproto::new(
             FakeHttp::new(responder),
             Arc::clone(&clock),

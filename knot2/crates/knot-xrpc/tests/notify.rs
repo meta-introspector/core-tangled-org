@@ -759,6 +759,20 @@ async fn a_grant_from_a_refresh_that_failed_is_sent_by_the_next_sweep() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_grant_from_a_refresh_just_before_a_restart_still_lapses() {
+    let world = lapse_world();
+    let hidden = private_repo(&world, "hidden");
+    refresh(&world, &hidden).await;
+    granted_to(&granted(&world).await, "bobbin.example", &[&hidden]);
+
+    let world = world.restarted().await;
+    world.advance(TTL);
+    sweep(&world, &mut SweepMemory::default()).await;
+
+    lapsed_to_bobbin(&fence(&world).await, &[&hidden]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_lapse_to_a_down_indexer_is_retried_on_the_next_sweep() {
     let world = lapse_world();
     let hidden = private_repo(&world, "hidden");

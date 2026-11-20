@@ -37,6 +37,7 @@ use tower_http::services::ServeFile;
 
 const MAINTENANCE_SHUTDOWN_DRAIN: Duration = Duration::from_secs(30);
 const KEYFILL_SHUTDOWN_DRAIN: Duration = Duration::from_secs(10);
+const SWEEPER_SHUTDOWN_DRAIN: Duration = Duration::from_secs(10);
 const EDGE_SHUTDOWN_DRAIN: Duration = Duration::from_secs(40);
 const SEQ_PERSIST_INTERVAL_SECS: u64 = 10;
 
@@ -837,7 +838,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             knot_xrpc::keep_sweep::run(state, shutdown, boot_width).await;
         });
     }
-    {
+    let sweeper_task = {
         let (notify_stop, notify_stop_rx) = tokio::sync::watch::channel(false);
         let notify_shutdown = shutdown.clone();
         tokio::spawn(async move {
@@ -852,8 +853,8 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         tokio::spawn(knot_xrpc::notify::run_sweeper(
             Arc::clone(&xrpc_state),
             shutdown.clone(),
-        ));
-    }
+        ))
+    };
     tokio::spawn(allocator::govern_decay(shutdown.clone()));
     let keyfill_task = knot_keyfill::spawn(
         Arc::clone(&index),
@@ -948,6 +949,15 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         tracing::warn!(
             timeout_secs = KEYFILL_SHUTDOWN_DRAIN.as_secs(),
             "aborting key fill drain after timeout"
+        );
+    }
+    if tokio::time::timeout(SWEEPER_SHUTDOWN_DRAIN, sweeper_task)
+        .await
+        .is_err()
+    {
+        tracing::warn!(
+            timeout_secs = SWEEPER_SHUTDOWN_DRAIN.as_secs(),
+            "aborting notify sweeper drain after timeout"
         );
     }
     let _ = tokio::task::spawn_blocking(move || persist_durable(&seq_state)).await;

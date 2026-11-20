@@ -662,8 +662,34 @@ pub async fn run_sweeper<H: HttpTransport, C: Clock>(
     let mut memory = SweepMemory::default();
     loop {
         tokio::select! {
-            () = shutdown.cancelled() => return,
+            () = shutdown.cancelled() => return keep_announced(&state, memory).await,
             _ = tick.tick() => sweep(&state, &mut memory).await,
         }
+    }
+}
+
+// a refresh's grant is only in memory until a sweep stores it, and a restart would lose its lapse
+async fn keep_announced<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    memory: SweepMemory,
+) {
+    let announced = state.notify.take_announced();
+    if announced.is_empty() {
+        return;
+    }
+    let keeping = Arc::clone(state);
+    let kept = tokio::task::spawn_blocking(move || {
+        let mut covered = match memory.seen.or(memory.stored) {
+            Some(covered) => covered,
+            None => read_covered(&keeping)?.unwrap_or_default(),
+        };
+        covered.extend(announced);
+        write_covered(&keeping, &covered)
+    })
+    .await
+    .map_err(|error| error.to_string())
+    .and_then(|kept| kept);
+    if let Err(error) = kept {
+        tracing::warn!(%error, "the grants since the last sweep wouldn't persist, so their lapses may not go out");
     }
 }
