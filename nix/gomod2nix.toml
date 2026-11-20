@@ -802,6 +802,9 @@ schema = 3
   [mod."lukechampine.com/blake3"]
     version = "v1.4.1"
     hash = "sha256-HaZGo9L44ptPsgxIhvKy3+0KZZm1+xt+cZC1rDQA9Yc="
+  [mod."pgregory.net/rapid"]
+    version = "v1.3.0"
+    hash = "sha256-GmWX33UKjofHgHDw8QiwxSaeDjqT81Tb2m+ChtC+ueg="
   [mod."tangled.org/ptr.pet/hydrant"]
     version = "v0.0.0-20261021010439-0128352f6b73"
     hash = "sha256-Ffcbf1B1Ns4ay/C0FsaVG40rBZvkRZsr5Y48nE62KkQ="

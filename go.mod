@@ -78,6 +78,7 @@ require (
 	golang.org/x/xerrors v0.0.0-20240903120638-7835f813f4da
 	google.golang.org/protobuf v1.36.12
 	gopkg.in/yaml.v3 v3.0.1
+	pgregory.net/rapid v1.3.0
 	tangled.org/ptr.pet/hydrant v0.0.0-20261021010439-0128352f6b73
 )
 
