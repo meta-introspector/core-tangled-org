@@ -25,6 +25,8 @@ const posts = defineCollection({
 		announce: z.boolean().default(false),
 		date: z.coerce.date(),
 		image: z.string().url().optional(),
+		// a raster stand-in for image where it can't be an svg, like link previews and feeds
+		ogImage: z.string().url().optional(),
 		video: z.string().url().optional(),
 		draft: z.boolean().default(false),
 		authors: z
