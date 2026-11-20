@@ -34,6 +34,8 @@
 	import type { CommentView } from "#lib/components/comment/comments.ts";
 	import type { PipelineSummary } from "#lib/components/repo/types.ts";
 	import { serviceAuth } from "#storybook/respond.ts";
+	import { replayNavigation } from "#storybook/mocks/navigation.ts";
+	import type { NavigationTarget } from "@sveltejs/kit";
 
 	type PullViewRouteData = ComponentProps<typeof PullViewRoute>["data"];
 
@@ -278,6 +280,63 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		const item = await canvas.findByRole("menuitem", { name });
 		await waitFor(() => expect(item).toBeVisible());
 		return item;
+	};
+
+	const versionView = (version: number): PullView => ({
+		mode: "diff",
+		version,
+		base,
+		head: pullVersions[version]!.head
+	});
+	const versionTarget = (version: number) =>
+		({
+			url: new URL(location.href),
+			params: { version: String(version) },
+			route: { id: "/[handle]/[repo]/pulls/[rkey]/[version]/[[range]]" }
+		}) as unknown as NavigationTarget;
+
+	let switchedVersion = pullVersions.length - 1;
+	let switchedData = $state(pageData());
+	const replayVersionSwitch = () => {
+		switchedVersion = pullVersions.length - 1;
+		switchedData = pageData();
+		const onGoto = (event: Event) => {
+			const [url] = (event as CustomEvent<[string]>).detail;
+			const version = Number(url.split("/").at(-1));
+			const from = versionTarget(switchedVersion);
+			switchedVersion = version;
+			void replayNavigation(from, versionTarget(version), () => {
+				switchedData = pageData({ view: versionView(version) });
+			});
+		};
+		window.addEventListener("storybook:goto", onGoto);
+		return () => window.removeEventListener("storybook:goto", onGoto);
+	};
+
+	const userScrollTo = (top: number) => {
+		window.dispatchEvent(new WheelEvent("wheel"));
+		window.scrollTo({ top, behavior: "instant" });
+	};
+	const versionTrigger = (canvas: PlayContext["canvas"]) =>
+		visible(canvas.getAllByRole("button", { name: /^v ?\d+$/ }));
+	const pickVersion = async (canvas: PlayContext["canvas"], version: number) => {
+		await userEvent.click(versionTrigger(canvas));
+		await userEvent.click(
+			await canvas.findByRole("button", { name: new RegExp(`^v${version} `) })
+		);
+		await waitFor(() => expect(versionTrigger(canvas)).toHaveAccessibleName(`v ${version}`));
+		await userEvent.keyboard("{Escape}");
+	};
+	const switchKeepsScroll = async (
+		canvas: PlayContext["canvas"],
+		top: number,
+		version: number
+	) => {
+		userScrollTo(top);
+		const before = window.scrollY;
+		await pickVersion(canvas, version);
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		await expect(window.scrollY, `switch to v${version} from ${before}`).toBe(before);
 	};
 
 	const { Story } = defineMeta({
@@ -598,6 +657,23 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		await expect(canvas.getByRole("button", { name: "Close" })).toBeEnabled();
 	}}
 />
+
+<Story
+	name="Version switch keeps the scroll position"
+	parameters={{ auth: asReviewer }}
+	beforeEach={replayVersionSwitch}
+	play={async ({ canvas }) => {
+		await diffRendered({ canvas });
+		const triggerTop = window.scrollY + versionTrigger(canvas).getBoundingClientRect().top;
+		await switchKeepsScroll(canvas, 30, 1);
+		await switchKeepsScroll(canvas, triggerTop - 200, 0);
+		await switchKeepsScroll(canvas, triggerTop - 60, 2);
+	}}
+>
+	{#snippet template()}
+		<PullViewRoute data={switchedData} />
+	{/snippet}
+</Story>
 
 <Story
 	name="Commit range"

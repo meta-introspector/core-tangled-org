@@ -6,7 +6,8 @@
 	import { prefersReducedMotion } from "svelte/motion";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { pullCard } from "#lib/seo/og.ts";
-	import { goto } from "$app/navigation";
+	import { afterNavigate, beforeNavigate, goto } from "$app/navigation";
+	import type { NavigationTarget } from "@sveltejs/kit";
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
 	import ChevronUp from "$icon/chevron-up";
@@ -511,6 +512,47 @@
 	);
 
 	let diffView = $state<{ jumpToFile: (path: string) => number | undefined }>();
+
+	const switchesView = (from: NavigationTarget | null, to: NavigationTarget | null) =>
+		from?.params?.version !== to?.params?.version || from?.params?.range !== to?.params?.range;
+	const SCROLL_KEYS = new Set([" ", "ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"]);
+	let heldScroll: number | undefined;
+	let releaseScroll = () => {};
+	const holdScroll = (top: number) => {
+		const land = () => window.scrollTo({ top, behavior: "instant" });
+		land();
+		const observer = new ResizeObserver(land);
+		observer.observe(document.body);
+		const release = () => releaseScroll();
+		const options = { capture: true, passive: true };
+		const offs = [
+			on(window, "wheel", release, options),
+			on(window, "touchmove", release, options),
+			on(
+				window,
+				"pointerdown",
+				(event) => event.target === document.documentElement && release(),
+				options
+			),
+			on(window, "keydown", (event) => SCROLL_KEYS.has(event.key) && release(), options)
+		];
+		releaseScroll = () => {
+			observer.disconnect();
+			for (const off of offs) off();
+			releaseScroll = () => {};
+		};
+	};
+	$effect(() => () => releaseScroll());
+	beforeNavigate(({ from, to, type }) => {
+		releaseScroll();
+		heldScroll =
+			to && type !== "popstate" && switchesView(from, to) ? window.scrollY : undefined;
+	});
+	afterNavigate(() => {
+		const top = heldScroll;
+		heldScroll = undefined;
+		if (top !== undefined) holdScroll(top);
+	});
 	const conflictAnchor = (filename: string) =>
 		diff.data?.files.some((file) => file.name === filename) ? fileAnchor(filename) : undefined;
 

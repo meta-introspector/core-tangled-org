@@ -126,7 +126,7 @@
 	const anchorName = $derived(`--dropdown-${menuId.replace(/[^a-zA-Z0-9_-]/g, "-")}`);
 
 	const focusTrigger = () => {
-		triggerElement?.focus();
+		triggerElement?.focus({ preventScroll: true });
 	};
 	const items = menuItems();
 
