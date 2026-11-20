@@ -759,6 +759,7 @@ fn viewer_of<H: HttpTransport, C: Clock>(
             Viewer::ssh_identified(did.clone(), state.atproto.now().seconds())
         }
         Credential::Offered(key) => Viewer::ssh_offered(key.clone(), state.atproto.now().seconds()),
+        Credential::Indexer(_) => Viewer::anonymous(),
     }
 }
 
@@ -767,7 +768,7 @@ fn account_of<H: HttpTransport, C: Clock>(
     credential: &Credential,
 ) -> Option<AccountDid> {
     match credential {
-        Credential::Identified(did) => Some(did.clone()),
+        Credential::Identified(did) | Credential::Indexer(did) => Some(did.clone()),
         Credential::Offered(key) => {
             match state.index.owner_of_key(key, state.atproto.now().seconds()) {
                 Resolved::Ready(Some(did)) => Some(did),
@@ -792,6 +793,7 @@ async fn greeting_visitor<H: HttpTransport, C: Clock>(
 
 enum PusherLookup {
     Matched(AccountDid),
+    Indexer,
     Unmatched(Vec<AccountDid>),
     Unavailable,
 }
@@ -827,6 +829,10 @@ async fn authorize_push<H: HttpTransport, C: Clock>(
                 },
             }
         }
+        PusherLookup::Indexer => PushAuth::Refused {
+            reason: "indexer",
+            message: state.catalog.ssh.push_denied.text(),
+        },
         PusherLookup::Unavailable => PushAuth::Refused {
             reason: "identity_unavailable",
             message: state.catalog.ssh.identity_unavailable.text(),
@@ -903,6 +909,7 @@ async fn resolve_pusher<H: HttpTransport, C: Clock>(
 ) -> PusherLookup {
     let key = match credential {
         Credential::Identified(did) => return PusherLookup::Matched(did.clone()),
+        Credential::Indexer(_) => return PusherLookup::Indexer,
         Credential::Offered(key) => key,
     };
     let owner = match state.index.owner_of(repo) {

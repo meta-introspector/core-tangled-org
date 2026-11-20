@@ -113,6 +113,10 @@ impl<H: HttpTransport, C: Clock> Handler for KnotSession<H, C> {
                 self.credential = Some(Credential::Identified(did));
                 Ok(Auth::Accept)
             }
+            Some((Verdict::Indexer(did), _)) => {
+                self.credential = Some(Credential::Indexer(did));
+                Ok(Auth::Accept)
+            }
             Some((Verdict::Offered, key)) => {
                 self.credential = Some(Credential::Offered(key));
                 Ok(Auth::Accept)

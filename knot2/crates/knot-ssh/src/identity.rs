@@ -13,6 +13,8 @@ use crate::SshState;
 pub(crate) enum Credential {
     Identified(AccountDid),
     Offered(OfferedKey),
+    // reads and pushes like an account that collaborates nowhere
+    Indexer(AccountDid),
 }
 
 pub(crate) struct Asserted {
@@ -24,6 +26,7 @@ enum Claimed {
     Publishes {
         did: AccountDid,
         keys: Vec<OfferedKey>,
+        indexer: bool,
     },
     Unreadable,
 }
@@ -31,6 +34,7 @@ enum Claimed {
 #[derive(Clone)]
 pub(crate) enum Verdict {
     Identified(AccountDid),
+    Indexer(AccountDid),
     Offered,
     Refused,
 }
@@ -98,10 +102,11 @@ async fn against_claim<H: HttpTransport, C: Clock>(
     };
     let verdict = match &known.outcome {
         Claimed::Unreadable => None,
-        Claimed::Publishes { did, keys } if keys.contains(key) => {
-            Some(Verdict::Identified(did.clone()))
-        }
-        Claimed::Publishes { did, keys } => {
+        Claimed::Publishes { did, keys, indexer } if keys.contains(key) => Some(match indexer {
+            true => Verdict::Indexer(did.clone()),
+            false => Verdict::Identified(did.clone()),
+        }),
+        Claimed::Publishes { did, keys, .. } => {
             tracing::debug!(
                 ?peer,
                 did = did.as_str(),
@@ -155,7 +160,27 @@ async fn resolve_claim<H: HttpTransport, C: Clock>(
         }
     };
     match keys {
-        ClaimedKeys::Published(keys) => Claimed::Publishes { did, keys },
+        // `claimed_pubkeys` already cached the did doc
+        ClaimedKeys::Published(keys) => match state.atproto.resolve_identity(&did).await {
+            Ok(identity) => Claimed::Publishes {
+                indexer: knot_acl::knot_indexer(
+                    &did,
+                    identity.listens_as_indexer(),
+                    &state.indexers,
+                ),
+                did,
+                keys,
+            },
+            Err(error) => {
+                tracing::warn!(
+                    ?peer,
+                    did = did.as_str(),
+                    %error,
+                    "ssh auth couldn't read the asserted account's did doc"
+                );
+                Claimed::Unreadable
+            }
+        },
         ClaimedKeys::Unread(error) => {
             tracing::warn!(
                 ?peer,

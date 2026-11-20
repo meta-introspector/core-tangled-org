@@ -18,7 +18,7 @@ use knot_maintenance::MaintenanceHandle;
 use knot_pack::{MaxWireBytes, PackLimits};
 use knot_runtime::{Clock, Entropy, HttpTransport, OsEntropy};
 use knot_types::{
-    AccountDid, ActorId, AdmissionPolicy, AppviewEndpoint, KnotHostname, TrustedProxies,
+    AccountDid, ActorId, AdmissionPolicy, AppviewEndpoint, Indexers, KnotHostname, TrustedProxies,
 };
 use russh::keys::ssh_key::rand_core;
 use russh::keys::{Algorithm, PrivateKey, ssh_key};
@@ -66,6 +66,7 @@ pub struct SshState<H, C> {
     appview: AppviewEndpoint,
     admins: BTreeSet<AccountDid>,
     admission: AdmissionPolicy,
+    indexers: Indexers,
     limits: PackLimits,
     max_pack_bytes: MaxWireBytes,
     archive_limit: ArchiveLimit,
@@ -132,6 +133,7 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
             appview,
             admins,
             admission,
+            indexers: Indexers::default(),
             limits: PackLimits::default(),
             max_pack_bytes,
             archive_limit,
@@ -178,6 +180,11 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
 
     pub fn with_ref_surface(mut self, surface: Arc<dyn knot_receive::RefSurface>) -> Self {
         self.ref_surface = Some(surface);
+        self
+    }
+
+    pub fn with_indexers(mut self, indexers: Indexers) -> Self {
+        self.indexers = indexers;
         self
     }
 

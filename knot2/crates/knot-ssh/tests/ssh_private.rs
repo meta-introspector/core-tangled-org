@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -17,7 +17,7 @@ mod common;
 
 use common::{
     Accounts, OWNER_DID, OWNER_HANDLE, PRIVATE_DID, claim_ready, forever, git, git_ssh, keygen,
-    launch, push, seed_work, ssh_exec, url,
+    launch_naming_indexers, push, seed_work, ssh_exec_as, url,
 };
 
 const PUBLIC_DID: &str = "did:plc:squid";
@@ -25,6 +25,9 @@ const PRIVATE_NAME: &str = "barnacle";
 const MEMBER: &str = "did:plc:olaren";
 const BLOCKED: &str = "did:plc:teq";
 const BYSTANDER: &str = "did:plc:bailey";
+// both indexers collaborate on both repos
+const INDEXER: &str = "did:plc:bobbin";
+const NAMED_INDEXER: &str = "did:plc:cormorant";
 
 fn account(did: &str) -> AccountDid {
     AccountDid::new(did).unwrap()
@@ -53,6 +56,8 @@ struct Cove {
     stranger_key: String,
     ghost_key: String,
     ghost_line: String,
+    indexer_key: String,
+    named_indexer_key: String,
 }
 
 async fn cove() -> Cove {
@@ -62,6 +67,8 @@ async fn cove() -> Cove {
     let (blocked_key, blocked_line) = keygen(scratch.path(), "blocked");
     let (stranger_key, stranger_line) = keygen(scratch.path(), "stranger");
     let (ghost_key, ghost_line) = keygen(scratch.path(), "ghost");
+    let (indexer_key, indexer_line) = keygen(scratch.path(), "indexer");
+    let (named_indexer_key, named_indexer_line) = keygen(scratch.path(), "named");
 
     let meta_path = scratch.path().join("meta");
     Repo::create(&meta_path).unwrap();
@@ -70,6 +77,7 @@ async fn cove() -> Cove {
     let private = RepoDid::new(PRIVATE_DID).unwrap();
     layout.create(&public).unwrap();
     let git_private = layout.create(&private).unwrap();
+    let git_public = layout.open(&public).unwrap();
 
     let signer = K256Signer::generate(&SeededEntropy::new(2));
     let meta = Repo::open(&meta_path).unwrap();
@@ -152,6 +160,42 @@ async fn cove() -> Cove {
             at(1),
         )
         .unwrap();
+    roster
+        .update(
+            &CobHome::from(&private),
+            created.object,
+            &CollaboratorsChange::Add(grant(INDEXER)),
+            &signer,
+            at(1),
+        )
+        .unwrap();
+    roster
+        .update(
+            &CobHome::from(&private),
+            created.object,
+            &CollaboratorsChange::Add(grant(NAMED_INDEXER)),
+            &signer,
+            at(1),
+        )
+        .unwrap();
+    let public_roster = CobStore::new(&git_public);
+    let listed = public_roster
+        .create(
+            &CobHome::from(&public),
+            &CollaboratorsChange::Add(grant(INDEXER)),
+            &signer,
+            at(1),
+        )
+        .unwrap();
+    public_roster
+        .update(
+            &CobHome::from(&public),
+            listed.object,
+            &CollaboratorsChange::Add(grant(NAMED_INDEXER)),
+            &signer,
+            at(1),
+        )
+        .unwrap();
     // what the knot's ban leaves behind: banned, and no longer a collaborator
     roster
         .update(
@@ -172,6 +216,12 @@ async fn cove() -> Cove {
     keys.record(&account(OWNER_DID), vec![offered(&owner_line)], forever());
     keys.record(&account(MEMBER), vec![offered(&member_line)], forever());
     keys.record(&account(BLOCKED), vec![offered(&blocked_line)], forever());
+    keys.record(&account(INDEXER), vec![offered(&indexer_line)], forever());
+    keys.record(
+        &account(NAMED_INDEXER),
+        vec![offered(&named_indexer_line)],
+        forever(),
+    );
     keys.record(
         &account(BYSTANDER),
         vec![offered(&stranger_line), offered(&owner_line)],
@@ -184,12 +234,21 @@ async fn cove() -> Cove {
         (account(MEMBER), vec![member_line.clone()]),
         (account(BLOCKED), vec![blocked_line]),
         (account(BYSTANDER), vec![stranger_line, owner_line]),
-    ]));
-    let port = launch(
+        (account(INDEXER), vec![indexer_line]),
+        (account(NAMED_INDEXER), vec![named_indexer_line]),
+    ]))
+    .listening_as_indexers(HashSet::from([account(INDEXER)]));
+    let named = knot_types::Indexer::new(
+        knot_types::ServiceDid::new(NAMED_INDEXER).unwrap(),
+        vec![knot_types::Nsid::new_owned("com.atproto.sync.getRepo").unwrap()],
+    )
+    .unwrap();
+    let port = launch_naming_indexers(
         &scratch.path().join("hostkey"),
         layout.clone(),
         Arc::clone(&index),
         published,
+        knot_types::Indexers::new(vec![named]).unwrap(),
     )
     .await;
     Cove {
@@ -206,6 +265,8 @@ async fn cove() -> Cove {
         stranger_key,
         ghost_key,
         ghost_line,
+        indexer_key,
+        named_indexer_key,
     }
 }
 
@@ -231,6 +292,16 @@ impl Cove {
     }
 
     async fn ask(&self, key: &str, service: &str, path: &str) -> (Option<i32>, String, String) {
+        self.ask_as("git", key, service, path).await
+    }
+
+    async fn ask_as(
+        &self,
+        user: &str,
+        key: &str,
+        service: &str,
+        path: &str,
+    ) -> (Option<i32>, String, String) {
         let suffix = match service {
             "git-lfs-transfer-download" => " download",
             "git-lfs-transfer-upload" => " upload",
@@ -240,7 +311,7 @@ impl Cove {
             .trim_end_matches("-download")
             .trim_end_matches("-upload");
         let (code, stdout, stderr) =
-            ssh_exec(key, self.port, format!("{program} '/{path}'{suffix}")).await;
+            ssh_exec_as(user, key, self.port, format!("{program} '/{path}'{suffix}")).await;
         (
             code,
             stdout.replace(path, "<repo>"),
@@ -269,6 +340,7 @@ fn without_host_warning(stderr: &str) -> String {
 
 const NOT_FOUND: &str = "knot: repository not found\n";
 const NO_KEY: &str = "git@127.0.0.1: Permission denied (publickey).\r\n";
+const PUSH_DENIED: &str = "knot: you aren't authorized to push to this repository.\n";
 
 // what a missing repo answers each kind of key. an unpublished key never gets past the handshake
 fn missing_for(who: &str) -> (Option<i32>, String, String) {
@@ -470,4 +542,70 @@ async fn known_pusher_keys_pass_the_ssh_publickey_handshake_while_unknown_keys_a
         .await;
     assert_eq!(known, (Some(1), String::new(), NOT_FOUND.into()));
     assert_eq!(unknown, (Some(255), String::new(), NO_KEY.into()));
+}
+
+impl Cove {
+    fn indexers(&self) -> [(&'static str, &str); 2] {
+        [
+            (INDEXER, &self.indexer_key),
+            (NAMED_INDEXER, &self.named_indexer_key),
+        ]
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_indexer_logged_in_as_its_did_reads_a_private_repo_it_collaborates_on_like_a_missing_one()
+ {
+    let cove = cove().await;
+    cove.seed().await;
+
+    let mut compared = 0;
+    for (hidden, ghost) in address_forms() {
+        for service in SERVICES {
+            let stranger = cove
+                .ask_as(BYSTANDER, &cove.stranger_key, service, &hidden)
+                .await;
+            assert_eq!(stranger, missing_for("stranger"), "{service} {hidden}");
+            for (indexer, key) in cove.indexers() {
+                assert_eq!(
+                    cove.ask_as(indexer, key, service, &ghost).await,
+                    stranger,
+                    "{indexer} on a missing repo {ghost} via {service}"
+                );
+                assert_eq!(
+                    cove.ask_as(indexer, key, service, &hidden).await,
+                    stranger,
+                    "{indexer} on {service} {hidden} vs a stranger account"
+                );
+                compared += 1;
+            }
+        }
+    }
+    assert_eq!(compared, address_forms().len() * SERVICES.len() * 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_indexer_logged_in_as_its_did_gets_what_a_stranger_account_gets_on_a_public_repo_it_collaborates_on()
+ {
+    let cove = cove().await;
+    let denied = (Some(1), String::new(), PUSH_DENIED.to_string());
+    for service in SERVICES {
+        let stranger = cove
+            .ask_as(BYSTANDER, &cove.stranger_key, service, PUBLIC_DID)
+            .await;
+        if service == "git-receive-pack" || service == "git-lfs-transfer-upload" {
+            assert_eq!(stranger, denied, "a stranger account on {service}");
+        }
+        for (indexer, key) in cove.indexers() {
+            assert_eq!(
+                cove.ask_as(indexer, key, service, PUBLIC_DID).await,
+                stranger,
+                "{indexer} on {service} vs a stranger account"
+            );
+        }
+    }
+    let (status, advert, _) = cove
+        .ask(&cove.owner_key, "git-receive-pack", PUBLIC_DID)
+        .await;
+    assert_eq!(status, Some(0), "the owner still pushes: {advert}");
 }

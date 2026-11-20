@@ -663,6 +663,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     .with_slots(slots.clone())
     .with_key_ttl(key_pace.ttl)
     .with_proxy_protocol_from(ssh_proxy_protocol_from)
+    .with_indexers(indexers.clone())
     .with_catalog(Arc::clone(&catalog));
     let xrpc_state = Arc::new(XrpcState {
         repos: repos.clone(),

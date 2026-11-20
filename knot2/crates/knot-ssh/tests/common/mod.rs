@@ -14,7 +14,7 @@ use knot_pack::MaxWireBytes;
 use knot_runtime::{
     FakeDns, FakeHttp, HttpResponse, K256Signer, ManualClock, SeededEntropy, Signer, UnixMicros,
 };
-use knot_types::{AccountDid, Did, KnotId, KnotServiceUrl, UnixSeconds};
+use knot_types::{AccountDid, Did, Indexers, KnotId, KnotServiceUrl, UnixSeconds};
 use tokio::net::TcpListener;
 use url::Url;
 
@@ -96,6 +96,19 @@ pub fn did_document(signer: &K256Signer, did: &Did, pds: &KnotServiceUrl) -> Vec
     .unwrap()
 }
 
+pub fn with_indexer_service(document: &[u8]) -> Vec<u8> {
+    let mut document: serde_json::Value = serde_json::from_slice(document).unwrap();
+    document["service"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({
+            "id": "#tangled_indexer",
+            "type": "TangledIndexer",
+            "serviceEndpoint": "https://indexer.test"
+        }));
+    serde_json::to_vec(&document).unwrap()
+}
+
 pub fn list_records_body(lines: &[impl AsRef<str>]) -> Vec<u8> {
     let records: Vec<_> = lines
         .iter()
@@ -168,6 +181,7 @@ pub struct Accounts {
     identities: Arc<Mutex<HashMap<AccountDid, Vec<String>>>>,
     unreachable: Arc<Mutex<HashSet<AccountDid>>>,
     listings: Arc<AtomicUsize>,
+    indexers: Arc<Mutex<HashSet<AccountDid>>>,
 }
 
 impl Accounts {
@@ -180,6 +194,11 @@ impl Accounts {
 
     pub fn unreachable(self, dids: HashSet<AccountDid>) -> Self {
         *self.unreachable.lock().unwrap() = dids;
+        self
+    }
+
+    pub fn listening_as_indexers(self, dids: HashSet<AccountDid>) -> Self {
+        *self.indexers.lock().unwrap() = dids;
         self
     }
 
@@ -216,10 +235,16 @@ pub fn multi_http(accounts: Accounts) -> impl knot_runtime::HttpTransport {
     FakeHttp::new(move |request| {
         let host = request.url.host_str().unwrap_or_default().to_string();
         if host == "plc.directory" {
-            let did = Did::new_owned(request.url.path().trim_start_matches('/'))
-                .map(|did| did_document(&signer, &did, &pds_test))
-                .unwrap_or_default();
-            return Ok(ok_body(did));
+            let Ok(did) = Did::new_owned(request.url.path().trim_start_matches('/')) else {
+                return Ok(ok_body(Vec::new()));
+            };
+            let document = did_document(&signer, &did, &pds_test);
+            let listens = AccountDid::new(did.as_str())
+                .is_ok_and(|did| accounts.indexers.lock().unwrap().contains(&did));
+            return Ok(ok_body(match listens {
+                true => with_indexer_service(&document),
+                false => document,
+            }));
         }
         if host == "pds.test" {
             let repo = request
@@ -251,6 +276,16 @@ pub async fn launch(
     index: Arc<Index>,
     accounts: Accounts,
 ) -> u16 {
+    launch_naming_indexers(host_key_dir, layout, index, accounts, Indexers::default()).await
+}
+
+pub async fn launch_naming_indexers(
+    host_key_dir: &Path,
+    layout: Layout,
+    index: Arc<Index>,
+    accounts: Accounts,
+    indexers: Indexers,
+) -> u16 {
     let atproto = Arc::new(
         Atproto::new(
             multi_http(accounts),
@@ -272,21 +307,24 @@ pub async fn launch(
         )
         .unwrap()
     };
-    let state = Arc::new(knot_ssh::SshState::new(knot_ssh::SshConfig {
-        repos: knot_acl::Repos::new(layout),
-        index,
-        atproto,
-        knot_actor: actor_for_seed(77),
-        hostname: knot_types::KnotHostname::new("knot.test").unwrap(),
-        appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
-        admins: std::collections::BTreeSet::new(),
-        admission: knot_types::AdmissionPolicy::Closed,
-        max_pack_bytes: MaxWireBytes::new(1 << 30),
-        archive_limit: ArchiveLimit::default(),
-        lfs,
-        lfs_max_transfers: 2,
-        max_inflight_per_peer: 4,
-    }));
+    let state = Arc::new(
+        knot_ssh::SshState::new(knot_ssh::SshConfig {
+            repos: knot_acl::Repos::new(layout),
+            index,
+            atproto,
+            knot_actor: actor_for_seed(77),
+            hostname: knot_types::KnotHostname::new("knot.test").unwrap(),
+            appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
+            admins: std::collections::BTreeSet::new(),
+            admission: knot_types::AdmissionPolicy::Closed,
+            max_pack_bytes: MaxWireBytes::new(1 << 30),
+            archive_limit: ArchiveLimit::default(),
+            lfs,
+            lfs_max_transfers: 2,
+            max_inflight_per_peer: 4,
+        })
+        .with_indexers(indexers),
+    );
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
@@ -331,12 +369,22 @@ pub fn seed_work(work: &Path) -> String {
 }
 
 pub async fn ssh_exec(key: &str, port: u16, command: String) -> (Option<i32>, String, String) {
+    ssh_exec_as("git", key, port, command).await
+}
+
+pub async fn ssh_exec_as(
+    user: &str,
+    key: &str,
+    port: u16,
+    command: String,
+) -> (Option<i32>, String, String) {
     let key = key.to_string();
+    let login = format!("{user}@127.0.0.1");
     tokio::task::spawn_blocking(move || {
         let out = Command::new("ssh")
             .args(["-i", &key])
             .args(UNSHARED_SSH.split_whitespace())
-            .args(["-p", &port.to_string(), "git@127.0.0.1", &command])
+            .args(["-p", &port.to_string(), &login, &command])
             .stdin(std::process::Stdio::null())
             .output()
             .expect("ssh runs");
