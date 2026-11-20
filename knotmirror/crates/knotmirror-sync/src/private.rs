@@ -228,6 +228,8 @@ struct Shared {
     commit: tokio::sync::Mutex<()>,
     /// repos a notice named that we couldn't take yet, asked for again every tick
     wanted: Mutex<HashSet<Did>>,
+    /// repos whose db row failed to drop, retried every tick
+    dropping: Mutex<HashSet<Did>>,
     listings: Arc<Listings>,
     jobs_done: Notify,
 }
@@ -257,6 +259,7 @@ impl PrivateWorker {
             signer: rt.signer,
             commit: tokio::sync::Mutex::new(()),
             wanted: Mutex::new(HashSet::new()),
+            dropping: Mutex::new(HashSet::new()),
             listings: Arc::default(),
             jobs_done: Notify::new(),
         };
@@ -309,6 +312,7 @@ impl PrivateWorker {
             () = self.runner.drained().notified() => {}
             () = self.shared.jobs_done.notified() => {}
             () = self.shared.clock.sleep_until(self.next_tick) => {
+                self.shared.drop_pending().await;
                 self.shared.retire_published().await;
                 self.spawn_job(|shared| async move { shared.refresh_expiring().await });
                 self.spawn_job(|shared| async move { shared.take_wanted().await });
@@ -364,12 +368,20 @@ impl Shared {
         self.wanted.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    fn dropping(&self) -> std::sync::MutexGuard<'_, HashSet<Did>> {
+        self.dropping.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     async fn want(&self, repos: Vec<Did>) -> Vec<Did> {
         let mut unheld = Vec::new();
         for repo in repos {
             // a drop takes this same lock and can't land between the notice and the queue
             let _commit = self.commit.lock().await;
             self.listings.named(&repo);
+            if self.dropping().remove(&repo) {
+                unheld.push(repo);
+                continue;
+            }
             match self.db.queue_private_repo(&repo).await {
                 Ok(true) => {}
                 Ok(false) => unheld.push(repo),
@@ -457,12 +469,27 @@ impl Shared {
 
     async fn retire(&self, did: &Did) {
         let _commit = self.commit.lock().await;
-        if let Err(error) = self.db.drop_private_repo(did).await {
-            warn!(repo = %did, %error, "dropping the repo's row failed");
+        match self.db.drop_private_repo(did).await {
+            Ok(_) => {
+                self.dropping().remove(did);
+            }
+            Err(error) => {
+                warn!(repo = %did, %error, "dropping the repo's row failed, trying again next tick");
+                self.dropping().insert(did.clone());
+            }
         }
         self.listings.dropped(did);
         self.layout.set_lease(did, None);
         self.remove_files(did);
+    }
+
+    async fn drop_pending(&self) {
+        let pending: Vec<Did> = self.dropping().iter().cloned().collect();
+        for repo in pending {
+            if self.dropping().contains(&repo) {
+                self.retire(&repo).await;
+            }
+        }
     }
 
     /// a repo named since the listing began gets asked for again, because the listing can be stale
@@ -563,6 +590,7 @@ impl Shared {
                     .upsert_private_repo(&space.did, knot, space.expires_at)
                     .await?;
             }
+            self.dropping().remove(&space.did);
             self.layout.set_lease(&space.did, space.expires_at);
             self.db.queue_private_repo(&space.did).await
         }

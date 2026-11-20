@@ -572,6 +572,7 @@ impl Shared {
     }
 
     async fn tick(&self) {
+        self.drop_pending().await;
         self.retire_published().await;
         self.refresh_expiring().await;
         self.take_wanted().await;
@@ -1766,7 +1767,6 @@ async fn a_malformed_lease_expiry_is_ignored() {
     );
     assert!(world.layout.open(&reef).is_err());
 }
-
 #[tokio::test]
 async fn a_missing_lease_expiry_is_ignored() {
     let Some(mut world) = world().await else {
@@ -1781,5 +1781,44 @@ async fn a_missing_lease_expiry_is_ignored() {
         world.db.private_repos().await.unwrap().is_empty(),
         "listSpaces entry without expiresAt should be ignored for an indexer"
     );
+    assert!(world.layout.open(&reef).is_err());
+}
+
+#[tokio::test]
+async fn a_retire_whose_db_drop_fails_retries_on_the_next_tick() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (reef, dir, _) = world.leased("reef");
+    let later = (Utc::now() + TimeDelta::hours(24)).to_rfc3339();
+    world.knot.lease(&plc("reef"), &dir, Some(&later));
+    world.notify(changed("reef")).await;
+    world.synced().await;
+    assert_eq!(world.db.private_repos().await.unwrap().len(), 1);
+
+    // Simulate a transient DB failure while retiring on a lapse notice.
+    world.knot.unlease(&plc("reef"));
+    sqlx::query("alter table private_repos rename to private_repos_hidden")
+        .execute(world.db.pool())
+        .await
+        .unwrap();
+    world.worker.handle(gone("reef")).await;
+    sqlx::query("alter table private_repos_hidden rename to private_repos")
+        .execute(world.db.pool())
+        .await
+        .unwrap();
+
+    // After the DB recovers and a tick runs, the zombie DB row must be dropped.
+    let due = world.worker.shared.clock.now_instant();
+    world.worker.next_tick = due;
+    while world.worker.next_tick <= due {
+        world.worker.step().await;
+    }
+    world.worker.settled().await;
+    assert!(
+        world.db.private_repos().await.unwrap().is_empty(),
+        "failed retire left a stale row in private_repos"
+    );
+    assert!(!world.layout.leased(&reef, Utc::now()));
     assert!(world.layout.open(&reef).is_err());
 }
