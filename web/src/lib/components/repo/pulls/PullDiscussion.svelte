@@ -90,7 +90,9 @@
 				{#if group.version !== undefined}
 					{@const isActive = group.version === currentVersion}
 					{@const version = versions[group.version]}
-					<div class="flex h-6 items-center justify-between gap-xs px-xs">
+					<div
+						class="flex h-6 items-center justify-between gap-xs px-xs typography-paragraph-small"
+					>
 						<div class="flex items-center gap-xs">
 							<span
 								data-testid="roundLabel"
@@ -112,7 +114,10 @@
 							{#if !isActive}
 								<Button
 									variant="ghost"
+									size="mini"
 									href={versionHref(group.version)}
+									data-sveltekit-noscroll
+									data-sveltekit-reset="false"
 									class="opacity-0 transition-[opacity,scale,background-color,color] group-focus-within/version:opacity-100 group-hover/version:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100"
 									>View v{group.version}</Button
 								>

@@ -115,7 +115,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 			viewerAccess: Promise.resolve(accessFor(viewerCanPush ? "collaborator" : "none")),
 			labels: Promise.resolve(NO_SUBJECT_LABELS),
 			discussionWidth: DISCUSSION_WIDTH,
-			panels: { treeOpen: false, discussionOpen: true },
+			panels: { treeOpen: false, discussionOpen: true, stickyBar: true },
 			repo,
 			uri: pullUri,
 			markup: { repo: "tangled.org/core", ref: "main", host: "tangled.org" },
@@ -890,8 +890,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	name="Discussion closed"
 	parameters={{ auth: asReviewer }}
 	play={async ({ canvas }) => {
-		const header = canvas.getByRole("heading", { name: "Comments" }).closest("div");
-		await userEvent.click(header!.querySelector("button")!);
+		await userEvent.click(canvas.getByRole("button", { name: "Hide comments" }));
 		await waitFor(() => expect(canvas.queryByRole("heading", { name: "Comments" })).toBeNull());
 	}}
 />

@@ -18,6 +18,7 @@
 	import ArrowDown from "$icon/arrow-down";
 	import IterationCcw from "$icon/iteration-ccw";
 	import PanelRightClose from "$icon/panel-right-close";
+	import PanelTop from "$icon/panel-top";
 	import MessagesSquare from "$icon/messages-square";
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 	import { ClientResponseError, createBobbinClient } from "#lib/api/client.ts";
@@ -101,7 +102,14 @@
 		DISCUSSION_WIDTH,
 		saveDiscussionWidth
 	} from "#lib/components/repo/pulls/discussionWidth.ts";
-	import { saveDiscussionOpen, saveTreeOpen } from "#lib/components/repo/pulls/pullPanels.ts";
+	import {
+		saveDiscussionOpen,
+		saveStickyBar,
+		saveTreeOpen
+	} from "#lib/components/repo/pulls/pullPanels.ts";
+	import TicketStatePill from "#lib/components/repo/tickets/TicketStatePill.svelte";
+	import DropdownToggle from "#lib/components/ui/DropdownToggle.svelte";
+	import TicketMoreMenu from "#lib/components/repo/tickets/TicketMoreMenu.svelte";
 	import {
 		explainMirrorBehind,
 		isMirrorBehind,
@@ -590,6 +598,28 @@
 		saveDiscussionOpen(open);
 	};
 
+	let stickyBar = $state(untrack(() => data.panels.stickyBar));
+	const setStickyBar = (shown: boolean) => {
+		stickyBar = shown;
+		saveStickyBar(shown);
+	};
+
+	const BAR_HEIGHT = 36;
+	let actionsOut = $state(false);
+	const watchActions = (node: HTMLElement) => {
+		const observer = new IntersectionObserver(
+			([entry]) => (actionsOut = !entry.isIntersecting),
+			{
+				rootMargin: `-${BAR_HEIGHT}px 0px 1000000px 0px`
+			}
+		);
+		observer.observe(node);
+		return () => {
+			observer.disconnect();
+			actionsOut = false;
+		};
+	};
+
 	const setTreeOpen = (open: boolean) => {
 		treeOpen = open;
 		saveTreeOpen(open);
@@ -603,6 +633,8 @@
 	let formHeight = $state(0);
 
 	const narrow = new MediaQuery("width < 40rem");
+	const barShown = $derived(stickyBar && actionsOut && !narrow.current);
+	const barOffset = $derived(barShown ? BAR_HEIGHT : 0);
 	const panelDuration = $derived(prefersReducedMotion.current ? 0 : RAIL_DURATION);
 	const tabs = [
 		{ id: "comments", label: "Comments", icon: MessagesSquare },
@@ -661,6 +693,17 @@
 			panel.style.removeProperty("height");
 		};
 	};
+	let ticketEditing = $state(false);
+	let ticketDeleting = $state(false);
+	let ticketTop = $state<HTMLElement>();
+	const startEditing = () => {
+		ticketEditing = true;
+		ticketTop?.scrollIntoView({
+			block: "start",
+			behavior: prefersReducedMotion.current ? "instant" : "smooth"
+		});
+	};
+
 	const jumpToBottom = () =>
 		window.scrollTo({
 			top: document.documentElement.scrollHeight,
@@ -1038,9 +1081,46 @@
 			onwritten={(cid) => (pull = { ...pull, cid })}
 		/>
 	{/if}
+	<div class="ml-auto flex flex-col items-end gap-xs max-sm:hidden" {@attach watchActions}>
+		{@render pullActions("bottom")}
+	</div>
 {/snippet}
 
-{#snippet subscribeItem()}
+{#snippet pullActions(
+	side: "top" | "bottom",
+	notices = true,
+	size: "small" | "regular" = "regular"
+)}
+	<PullActions
+		pullState={pull.state}
+		menuSide={side}
+		{notices}
+		{size}
+		conflicted={check.data?.isConflicted ?? false}
+		{waitingForMirror}
+		canChangeState={isAuthor || canPush}
+		canMerge={canPush && !!head && !(doMerge.cause instanceof StaleEditError)}
+		{canDeleteBranch}
+		branch={pull.source?.branch}
+		onChangeState={setStatus.run}
+		onMerge={(style) => (style === "manual" ? setStatus.run("completed") : doMerge.run(style))}
+		onDeleteBranch={deleteSourceBranch.run}
+		loading={setStatus.loading || doMerge.loading || deleteSourceBranch.loading}
+		error={setStatus.error ?? doMerge.error ?? deleteSourceBranch.error}
+	/>
+	{#if notices}
+		<StaleReload cause={setStatus.cause ?? doMerge.cause} />
+	{/if}
+{/snippet}
+
+{#snippet pullMenuItems()}
+	<DropdownToggle
+		icon={PanelTop}
+		class="max-sm:hidden"
+		bind:checked={() => stickyBar, setStickyBar}
+	>
+		Show header when scrolling
+	</DropdownToggle>
 	<EntitySubscribeButton
 		{entityUri}
 		{notifiedByDefault}
@@ -1179,28 +1259,58 @@
 		<SignupPrompt />
 	{/if}
 
-	<PullActions
-		pullState={pull.state}
-		conflicted={check.data?.isConflicted ?? false}
-		{waitingForMirror}
-		canChangeState={isAuthor || canPush}
-		canMerge={canPush && !!head && !(doMerge.cause instanceof StaleEditError)}
-		{canDeleteBranch}
-		branch={pull.source?.branch}
-		onChangeState={setStatus.run}
-		onMerge={(style) => (style === "manual" ? setStatus.run("completed") : doMerge.run(style))}
-		onDeleteBranch={deleteSourceBranch.run}
-		loading={setStatus.loading || doMerge.loading || deleteSourceBranch.loading}
-		error={setStatus.error ?? doMerge.error ?? deleteSourceBranch.error}
-	/>
-	<StaleReload cause={setStatus.cause ?? doMerge.cause} />
+	{#if slot === "dock"}
+		{@render pullActions("top")}
+	{/if}
 {/snippet}
 
 <div
 	class="flex items-stretch gap-none max-sm:flex-col max-sm:px-2xs max-sm:[--dock-bottom:calc(var(--pull-dock)+var(--spacing-xs))]"
 >
 	<div class="min-w-0 flex-1 space-y-xs pt-md max-sm:pb-xs">
-		<div>
+		{#if barShown}
+			<div class="sticky top-0 z-30 mb-0 h-0">
+				<div
+					class={[
+						"absolute top-0 -left-xs flex items-center gap-xs border-b border-border-default bg-background-default px-xs",
+						discussionOpen ? "-right-2" : "-right-xs"
+					]}
+					style:height="{BAR_HEIGHT}px"
+				>
+					<TicketStatePill isPull state={pull.state} size="small" />
+					<span class="min-w-0 truncate typography-paragraph-small">
+						<span class="font-medium">{pull.title}</span>
+						<span class="typography-monospace-small text-foreground-muted"
+							>#{pull.rkey}</span
+						>
+					</span>
+					<div class="ml-auto flex shrink-0 items-center gap-xs">
+						{@render pullActions("bottom", false, "small")}
+						{#if !discussionOpen}
+							<Button
+								variant="ghost"
+								size="small"
+								icon={MessagesSquare}
+								aria-label="Show comments"
+								onclick={() => setDiscussionOpen(true)}
+							/>
+						{/if}
+						<TicketMoreMenu
+							subject={pull}
+							isPull
+							size="small"
+							canEdit={isAuthor}
+							editing={ticketEditing}
+							onedit={startEditing}
+							canDelete={canPush}
+							ondelete={() => (ticketDeleting = true)}
+							menuItems={pullMenuItems}
+						/>
+					</div>
+				</div>
+			</div>
+		{/if}
+		<div bind:this={ticketTop}>
 			<RepoTabs
 				repo={data.repo}
 				counts={data.counts}
@@ -1228,7 +1338,9 @@
 					reactionsAlwaysShow
 					reactionsSummary="always"
 					actionTrail={labelTrail}
-					menuItems={subscribeItem}
+					menuItems={pullMenuItems}
+					bind:editing={ticketEditing}
+					bind:deleteConfirmOpen={ticketDeleting}
 				>
 					{#snippet extraActions()}
 						{#if !discussionOpen}
@@ -1350,6 +1462,7 @@
 					patchUrl={shownDiff ? shownDiff.patchUrl : patchUrl}
 					patch={shownDiff ? shownDiff.patch : patch}
 					bind:treeOpen={() => treeOpen, setTreeOpen}
+					stickyTop={barOffset}
 					diffStyle={urlDiffStyle()}
 					onDiffStyle={showDiffStyle}
 					onQuoteLines={auth.currentUser && !data.commentsFailed ? quoteLines : undefined}
@@ -1392,10 +1505,15 @@
 							class="sticky top-0 flex h-screen flex-col max-sm:static max-sm:h-auto"
 							{@attach !narrow.current && fitToViewport}
 						>
-							<header class="h-11 border-b border-border-default max-sm:hidden">
-								<div class="flex h-full items-center justify-between gap-2xs px-xs">
+							<header
+								class="border-b border-border-default max-sm:hidden"
+								style:height="{BAR_HEIGHT}px"
+							>
+								<div
+									class="flex h-full items-center justify-between gap-2xs px-2xs"
+								>
 									<h2
-										class="flex items-center gap-xs px-sm typography-paragraph-regular"
+										class="flex items-center gap-xs px-1.75 typography-paragraph-small"
 									>
 										<MessagesSquare
 											class="size-3.5 shrink-0"
