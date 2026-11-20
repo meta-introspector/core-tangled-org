@@ -312,6 +312,21 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 />
 
 <Story
+	name="Signed out with stale push access"
+	args={{ data: pageData({ viewerCanPush: true }) }}
+	parameters={{ auth: false, pullFetch: { pipeline: blocked } }}
+	play={async (context) => {
+		const { canvas } = context;
+		await diffRendered(context);
+		await expect(canvas.getAllByRole("link", { name: "Sign up" }).at(-1)!).toBeVisible();
+		await expect(canvas.queryByRole("button", { name: "Close" })).toBeNull();
+		await expect(canvas.queryByRole("button", { name: /merge/i })).toBeNull();
+		await expect(canvas.queryByRole("button", { name: "Approve CI" })).toBeNull();
+		await expect(canvas.queryByRole("button", { name: /delete branch/i })).toBeNull();
+	}}
+/>
+
+<Story
 	name="As reviewer"
 	parameters={{ auth: asReviewer }}
 	play={async ({ canvas }) => {
