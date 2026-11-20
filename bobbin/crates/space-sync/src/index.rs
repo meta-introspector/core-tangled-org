@@ -33,6 +33,8 @@ pub enum PrivateHit {
 
 type Derived = Arc<OnceLock<Arc<dyn Any + Send + Sync>>>;
 
+pub type Claims = Vec<(Did<DefaultStr>, (Did<DefaultStr>, String))>;
+
 #[derive(Debug)]
 struct PrivateSpace {
     origin: Url,
@@ -405,10 +407,35 @@ impl PrivateIndex {
         space.listed = members;
     }
 
+    // a declaration names one repo, so proving one claim drops any other on its name
     pub fn claim(&self, repo: &Did<DefaultStr>, owner: Did<DefaultStr>, slug: String) {
-        if let Some(space) = self.spaces.write().get_mut(repo) {
-            space.claim(owner, slug);
+        let mut spaces = self.spaces.write();
+        let name = (owner, slug);
+        for (other, space) in spaces.iter_mut() {
+            if other != repo && space.claimed.as_ref() == Some(&name) {
+                self.unlist(other, space);
+            }
+        }
+        if let Some(space) = spaces.get_mut(repo) {
+            space.claim(name.0, name.1);
             self.relist(repo, space);
+        }
+    }
+
+    pub fn claimed(&self) -> Claims {
+        self.spaces
+            .read()
+            .iter()
+            .filter(|(_, space)| space.claimed())
+            .filter_map(|(repo, space)| Some((repo.clone(), space.claimed.clone()?)))
+            .collect()
+    }
+
+    pub fn unclaim(&self, repo: &Did<DefaultStr>, name: &(Did<DefaultStr>, String)) {
+        if let Some(space) = self.spaces.write().get_mut(repo)
+            && space.claimed.as_ref() == Some(name)
+        {
+            self.unlist(repo, space);
         }
     }
 
@@ -882,6 +909,23 @@ mod tests {
         );
         index.put_record(&did(REPO), manifest("Cove"));
         assert_eq!(seen(|| index.owned_by(&owner, &owner)).await, NOBODY);
+    }
+
+    #[tokio::test]
+    async fn a_name_is_claimed_by_the_last_space_its_declaration_proved() {
+        let index = PrivateIndex::new();
+        add_space(&index, REPO, OWNER, "Cove", &[]);
+        add_space(&index, TIDE, OWNER, "Cove", &[]);
+        let owner = did(OWNER);
+        let named = seen(|| {
+            index
+                .repo_by_name(&owner, "cove", Some(&owner))
+                .into_iter()
+                .collect()
+        })
+        .await;
+        assert_eq!(named, [TIDE]);
+        assert_eq!(index.unclaimed(), [did(REPO)]);
     }
 
     #[tokio::test]

@@ -37,7 +37,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 use url::Url;
 
-use crate::index::{MEMBERSHIP, PrivateIndex};
+use crate::index::{Claims, MEMBERSHIP, PrivateIndex};
 use crate::signer::ServiceSigner;
 
 const LIST_SPACES: &str = "org.tangled.space.listSpaces";
@@ -65,6 +65,8 @@ const POCKET_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_POCKET_BODY_BYTES: u64 = 64 * 1024;
 const NOT_DECLARED_FIRST: Duration = Duration::from_secs(60);
 const NOT_DECLARED_MAX: Duration = Duration::from_secs(3600);
+// recheck proven claims this often because pocket doesn't push deletes
+const REPROVE: Duration = NOT_DECLARED_MAX;
 // a knot blip shouldn't drop spaces, but a dead knot can't keep them long past their lease
 const UNREACHABLE_GRACE: TimeDelta = TimeDelta::hours(1);
 // only local checks, a knot is asked again just for leases that look run out
@@ -262,6 +264,7 @@ pub struct SyncWorker {
     mirror: Option<Mirror>,
     pocket: Option<Pocket>,
     undeclared: Mutex<HashMap<Did<DefaultStr>, Undeclared>>,
+    proven: Mutex<HashMap<Did<DefaultStr>, UnixMicros>>,
     notices: mpsc::Sender<SpaceNotice>,
     inbox: Option<mpsc::Receiver<SpaceNotice>>,
     dirty: Mutex<HashSet<Did<DefaultStr>>>,
@@ -296,6 +299,7 @@ impl SyncWorker {
             mirror: None,
             pocket: None,
             undeclared: Mutex::new(HashMap::new()),
+            proven: Mutex::new(HashMap::new()),
             notices,
             inbox: Some(inbox),
             dirty: Mutex::new(HashSet::new()),
@@ -620,6 +624,48 @@ impl SyncWorker {
                 |repo| async move { self.prove(&repo).await },
             )
             .await;
+        let stale = self.stale_claims();
+        futures::stream::iter(stale)
+            .for_each_concurrent(LOOKUP_CONCURRENCY, |(repo, name)| async move {
+                self.reprove(&repo, name).await
+            })
+            .await;
+    }
+
+    fn stale_claims(&self) -> Claims {
+        let claimed = self.index.claimed();
+        let now = self.clock.now_unix_micros();
+        let mut proven = self.proven.lock();
+        proven.retain(|repo, _| claimed.iter().any(|(claimed, _)| claimed == repo));
+        claimed
+            .into_iter()
+            .filter(|(repo, _)| {
+                proven
+                    .get(repo)
+                    .is_none_or(|at| UnixMicros::new(at.raw() + REPROVE.as_micros() as u64) <= now)
+            })
+            .collect()
+    }
+
+    async fn reprove(&self, repo: &Did<DefaultStr>, name: (Did<DefaultStr>, String)) {
+        let Some(pocket) = &self.pocket else {
+            return;
+        };
+        match self.declared(pocket, &name.0, &name.1).await {
+            Ok(Some(declared)) if &declared == repo => {
+                self.proven
+                    .lock()
+                    .insert(repo.clone(), self.clock.now_unix_micros());
+            }
+            Ok(_) => {
+                info!(repo = %repo, "the owner's declaration no longer names the space, dropping its claim");
+                self.index.unclaim(repo, &name);
+                self.note_undeclared(repo, name);
+            }
+            Err(error) => {
+                debug!(repo = %repo, %error, "pocket didn't answer for a claimed space, keeping the claim and asking again next tick")
+            }
+        }
     }
 
     // only sync asks pocket because read requests must not let strangers trigger lookups
@@ -637,6 +683,9 @@ impl SyncWorker {
         match self.declared(pocket, &owner, &slug).await {
             Ok(Some(declared)) if &declared == repo => {
                 self.undeclared.lock().remove(repo);
+                self.proven
+                    .lock()
+                    .insert(repo.clone(), self.clock.now_unix_micros());
                 self.index.claim(repo, owner, slug);
             }
             Ok(_) => self.note_undeclared(repo, (owner, slug)),

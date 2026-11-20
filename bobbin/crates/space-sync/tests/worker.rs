@@ -1354,3 +1354,42 @@ async fn a_pocket_reply_that_makes_no_sense_is_asked_again_on_the_next_tick() {
         assert_eq!(hits(&fixture.pocket, POCKET_GET_RECORD).await, 2);
     }
 }
+
+#[tokio::test]
+async fn a_declaration_that_went_away_takes_the_claim_with_it() {
+    let elsewhere = json!({"value": {"$type": DECLARATION, "repo": "did:plc:other"}});
+    for (status, body) in [(404, json!({"error": "RecordNotFound"})), (200, elsewhere)] {
+        let fixture = fixture(live_space(), json!({"ops": []})).await;
+        seed(&fixture.server).await;
+        fixture.worker.round().await;
+        members_get_in(&fixture).await;
+
+        over(&fixture.pocket, POCKET_GET_RECORD, None, status, body, 1).await;
+        fixture.worker.tick().await;
+        members_get_in(&fixture).await;
+
+        fixture.clock.advance(Duration::from_secs(3_601));
+        fixture.worker.tick().await;
+        nobody_gets_in(&fixture).await;
+    }
+}
+
+#[tokio::test]
+async fn a_claim_outlasts_a_pocket_that_doesnt_answer() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+
+    over(
+        &fixture.pocket,
+        POCKET_GET_RECORD,
+        None,
+        500,
+        json!({"error": "boooo"}),
+        1,
+    )
+    .await;
+    fixture.clock.advance(Duration::from_secs(3_601));
+    fixture.worker.tick().await;
+    members_get_in(&fixture).await;
+}
