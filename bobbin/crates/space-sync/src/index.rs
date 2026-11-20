@@ -119,7 +119,7 @@ impl PrivateSpace {
     }
 
     fn derive(&mut self, collection: &Nsid<DefaultStr>, rkey: &Rkey<DefaultStr>, value: &[u8]) {
-        if collection == &nsid_static("org.tangled.repo.manifest") {
+        if is_manifest(collection, rkey) {
             if let Ok(fields) = serde_json::from_slice::<serde_json::Value>(value) {
                 self.owner = fields["declaration"]["owner"]
                     .as_str()
@@ -137,7 +137,7 @@ impl PrivateSpace {
     }
 
     fn underive(&mut self, collection: &Nsid<DefaultStr>, rkey: &Rkey<DefaultStr>) {
-        if collection == &nsid_static("org.tangled.repo.manifest") {
+        if is_manifest(collection, rkey) {
             self.owner = None;
             self.slug = None;
             self.claimed = None;
@@ -147,6 +147,10 @@ impl PrivateSpace {
             self.collaborators.remove(&collaborator);
         }
     }
+}
+
+fn is_manifest(collection: &Nsid<DefaultStr>, rkey: &Rkey<DefaultStr>) -> bool {
+    collection == &nsid_static("org.tangled.repo.manifest") && rkey.as_ref() == "self"
 }
 
 struct Member<'a>(&'a PrivateSpace);
@@ -796,6 +800,19 @@ mod tests {
             ),
         );
         assert!(!permits(OWNER).await);
+    }
+
+    #[tokio::test]
+    async fn only_the_manifest_at_self_names_the_owner() {
+        let index = PrivateIndex::new();
+        add_space(&index, REPO, OWNER, "Cove", &[]);
+        let stray = serde_json::json!({"declaration": {"owner": SQUID, "name": "Reef"}});
+        let manifest = "org.tangled.repo.manifest";
+        index.put_record(&did(REPO), body(manifest, "other", stray));
+        let other = Rkey::new_owned("other").unwrap();
+        index.delete_record(&did(REPO), &nsid_static(manifest), &other);
+        let owner = did(OWNER);
+        assert_eq!(seen(|| index.owned_by(&owner, &owner)).await, [REPO]);
     }
 
     const SQUID: &str = "did:plc:squid";
