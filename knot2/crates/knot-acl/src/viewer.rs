@@ -97,14 +97,8 @@ impl NamedSpindle {
 pub struct Member(Authenticated);
 
 impl Member {
-    pub fn admit(
-        proof: Authenticated,
-        index: &Index,
-        defaults: &Indexers,
-    ) -> Result<Self, IndexerRefused> {
-        let indexer =
-            defaults.get(proof.did()).is_some() || !index.repos_listing(proof.did()).is_empty();
-        if indexer {
+    pub fn admit(proof: Authenticated, defaults: &Indexers) -> Result<Self, IndexerRefused> {
+        if proof.listens_as_indexer() || defaults.get(proof.did()).is_some() {
             Err(IndexerRefused::Listed)
         } else {
             Ok(Self(proof))

@@ -278,7 +278,7 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
     }
 
     fn refuse_indexer(&self, proof: Authenticated, method: &Nsid) -> Result<Member, XrpcError> {
-        Member::admit(proof, &self.index, &self.indexers).map_err(|_| indexer_refused(method))
+        Member::admit(proof, &self.indexers).map_err(|_| indexer_refused(method))
     }
 
     pub(crate) async fn authenticate(

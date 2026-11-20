@@ -1,7 +1,7 @@
 mod common;
 
 use http::StatusCode;
-use knot_types::{AccountDid, Indexers, RepoDid, ServiceDid, Visibility};
+use knot_types::{AccountDid, Did, Indexers, RepoDid, ServiceDid, UnixSeconds, Visibility};
 
 use common::{
     Answer, NO_DATE_OR_LENGTH, World, asked_as_missing, bearer_headers, bobbin, declared,
@@ -12,6 +12,7 @@ const DESCRIBE: &str = "com.atproto.repo.describeRepo";
 const GET_REPO: &str = "com.atproto.sync.getRepo";
 const CREATE: &str = "com.atproto.repo.createRecord";
 const LIST_SPACES: &str = "org.tangled.space.listSpaces";
+const FETCH: &str = "org.tangled.git.uploadPack";
 
 async fn describe_as(world: &World, did: &RepoDid, actor: &AccountDid) -> Answer {
     let headers = bearer_headers(&nsid(DESCRIBE), actor, &knot_service_did());
@@ -219,4 +220,57 @@ async fn a_listed_indexer_cant_write_even_when_its_entry_names_the_write() {
     )
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{answer}");
+}
+
+fn ink() -> AccountDid {
+    AccountDid::new("did:plc:ink").unwrap()
+}
+
+async fn fetch_as(world: &World, actor: &AccountDid) -> StatusCode {
+    post_as(
+        world,
+        &nsid(FETCH),
+        actor,
+        &knot_service_did(),
+        serde_json::json!({}),
+    )
+    .await
+    .0
+}
+
+#[tokio::test]
+async fn an_ex_collaborators_entry_doesnt_make_an_account_an_indexer_knot_wide() {
+    let world = World::new();
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
+    let limpet = AccountDid::new("did:plc:limpet").unwrap();
+    world.add_collaborator(&hidden, &limpet, &owner(), UnixSeconds::new(1_000));
+    let entry = Indexers::new(vec![declared(ink().as_str(), &[DESCRIBE])]).unwrap();
+    world.list_indexers_as(&hidden, &entry, &limpet, &[]);
+    world.remove_collaborator(&hidden, &limpet, UnixSeconds::new(1_000));
+
+    assert_eq!(fetch_as(&world, &ink()).await, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_blocked_entry_doesnt_make_an_account_an_indexer_knot_wide() {
+    let world = World::new();
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
+    let entry = Indexers::new(vec![declared(ink().as_str(), &[DESCRIBE])]).unwrap();
+    world.list_indexers_as(&hidden, &entry, &owner(), &[ServiceDid::from(ink())]);
+
+    assert_eq!(fetch_as(&world, &ink()).await, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_did_that_listens_as_an_indexer_is_refused_as_an_account_with_no_entries() {
+    let world = World::new();
+    let quill = AccountDid::new("did:web:quill.example").unwrap();
+    world.publish_service(
+        &Did::new_owned(quill.as_str()).unwrap(),
+        "#tangled_indexer",
+        "https://quill.example",
+    );
+
+    assert_eq!(fetch_as(&world, &quill).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(fetch_as(&world, &ink()).await, StatusCode::OK);
 }

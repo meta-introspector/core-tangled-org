@@ -1032,13 +1032,23 @@ impl World {
 
     // the records createRepo writes, minus the chain
     pub fn list_indexers(&self, repo: &RepoDid, indexers: &Indexers) {
+        self.list_indexers_as(repo, indexers, &owner(), &[]);
+    }
+
+    pub fn list_indexers_as(
+        &self,
+        repo: &RepoDid,
+        indexers: &Indexers,
+        editor: &AccountDid,
+        blocked: &[knot_types::ServiceDid],
+    ) {
         use knot_cobs::{IndexerAllow, IndexerBlocks};
         use knot_record::indexers::{
             AllowRecord, BLOCKS_RKEY, BlocksRecord, allow_collection, allow_rkey, blocks_collection,
         };
 
         let at = UnixSeconds::new(1_000);
-        let blocks = BlocksRecord::new(Vec::new(), at, owner())
+        let blocks = BlocksRecord::new(blocked.to_vec(), at, owner())
             .unwrap()
             .body()
             .unwrap();
@@ -1047,16 +1057,17 @@ impl World {
             RecordAddress::new(blocks_collection(), RecordRkey::new(BLOCKS_RKEY).unwrap()),
             blocks,
             IndexerBlocks,
+            &owner(),
             1,
         );
         for (number, indexer) in indexers.iter().enumerate() {
-            let body = AllowRecord::new(indexer, at, owner())
+            let body = AllowRecord::new(indexer, at, editor.clone())
                 .unwrap()
                 .body()
                 .unwrap();
             let address =
                 RecordAddress::new(allow_collection(), allow_rkey(indexer.did()).unwrap());
-            self.open_indexer_record(repo, address, body, IndexerAllow, number as u32 + 1);
+            self.open_indexer_record(repo, address, body, IndexerAllow, editor, number as u32 + 1);
         }
         self.state.index.refresh_indexers(repo).unwrap();
     }
@@ -1067,6 +1078,7 @@ impl World {
         address: RecordAddress,
         body: knot_types::RecordBody,
         marker: B,
+        author: &AccountDid,
         number: u32,
     ) {
         use knot_cobs::{Creation, SocialChange, SocialCob};
@@ -1078,7 +1090,7 @@ impl World {
         let change = SocialChange::Open {
             creation: Creation {
                 address,
-                author: owner(),
+                author: author.clone(),
                 number: SubjectNumber::new(number).unwrap(),
                 parent: None,
                 created_at: at,
@@ -1086,9 +1098,8 @@ impl World {
             },
             body: marker,
         };
-        let owner = owner();
         let cx = knot_cob::WriteContext::new(
-            &owner,
+            author,
             repo,
             ContributionPermission::new(
                 Blocked::No,

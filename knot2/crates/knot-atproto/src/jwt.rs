@@ -165,7 +165,8 @@ pub fn verify_link(
         now.get(),
     )?;
     Some(LinkedRead {
-        proof: Authenticated(AccountDid::new(&linked.sub).ok()?, now),
+        // `listens_as_indexer` is false because links have no did doc and only read one repo
+        proof: Authenticated(AccountDid::new(&linked.sub).ok()?, now, false),
         repo: RepoDid::new(&linked.repo).ok()?,
         download: linked.download,
     })
