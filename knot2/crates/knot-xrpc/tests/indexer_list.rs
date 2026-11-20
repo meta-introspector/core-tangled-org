@@ -12,6 +12,7 @@ use common::{
 const ALLOW: &str = "org.tangled.space.indexer.allow";
 const BLOCKS: &str = "org.tangled.space.indexer.blocks";
 const DESCRIBE: &str = "com.atproto.repo.describeRepo";
+const GET_REPO: &str = "com.atproto.sync.getRepo";
 const GET_RECORD: &str = "com.atproto.repo.getRecord";
 const PUT_RECORD: &str = "com.atproto.repo.putRecord";
 const CREATE_RECORD: &str = "com.atproto.repo.createRecord";
@@ -174,6 +175,12 @@ fn leased(world: &World, repo: &RepoDid, did: &str) -> Option<UnixSeconds> {
         .lease_expiry(repo, &indexer, world.state.now())
 }
 
+async fn describe_as_bobbin(world: &World, repo: &RepoDid) -> common::Answer {
+    let headers = bearer_headers(&nsid(DESCRIBE), &common::bobbin(), &knot_service_did());
+    let path = format!("/xrpc/{DESCRIBE}?repo={repo}");
+    common::get_answer(world, &path, headers, repo, common::NO_DATE_OR_LENGTH).await
+}
+
 #[tokio::test]
 async fn a_private_repo_starts_with_the_knots_default_entries_and_empty_blocks() {
     let defaults = vec![
@@ -249,6 +256,39 @@ async fn a_collaborator_adds_an_entry_and_a_stranger_gets_a_missing_repo() {
     assert_eq!(counting(&world, &hidden).len(), 2);
     let (_, stored) = record(&world, &hidden, ALLOW, deliberi()).await;
     assert_eq!(stored["value"]["x-tngl-editor"], helper().as_str());
+}
+
+#[tokio::test]
+async fn an_owner_can_block_a_configured_indexer_but_not_narrow_it_below_the_config() {
+    let world = world();
+    let hidden = create_repo(&world, "vault", true).await;
+    let (status, answer) = update_entry(
+        &world,
+        &owner(),
+        &hidden,
+        common::bobbin().as_str(),
+        entry(&[GET_REPO], None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    refresh(&world, &hidden).await;
+
+    let (status, _, body) = describe_as_bobbin(&world, &hidden).await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the config's describeRepo outlives an entry that left it out: {body}"
+    );
+
+    let (status, answer) = put_blocks(&world, &owner(), &hidden, json!([common::bobbin()])).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let blocked = common::asked_as_missing(
+        &hidden,
+        async |repo| describe_as_bobbin(&world, repo).await,
+        "a blocked configured indexer",
+    )
+    .await;
+    assert_ne!(blocked.0, StatusCode::OK);
 }
 
 #[tokio::test]

@@ -272,7 +272,7 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
             },
             false => proof,
         };
-        Admitted::of(proof, &self.index, named, method)
+        Admitted::of(proof, &self.index, &self.indexers, named, method)
             .map(viewer_of_admitted)
             .map_err(|_| indexer_refused(method))
     }

@@ -205,7 +205,7 @@ fn indexer_spaces<H: HttpTransport, C: Clock>(
         .filter(|repo| {
             matches!(
                 state.index.indexer_on(repo, indexer),
-                Resolved::Ready(Some(entry)) if entry.allows(method)
+                Resolved::Ready(Some(entry)) if state.indexers.allows(&entry, method)
             )
         })
         .collect();

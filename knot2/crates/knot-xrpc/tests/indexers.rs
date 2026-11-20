@@ -1,14 +1,15 @@
 mod common;
 
 use http::StatusCode;
-use knot_types::{AccountDid, RepoDid, Visibility};
+use knot_types::{AccountDid, Indexers, RepoDid, ServiceDid, Visibility};
 
 use common::{
-    Answer, NO_DATE_OR_LENGTH, World, asked_as_missing, bearer_headers, bobbin, get_answer,
-    get_with_headers, knot_service_did, nsid, owner, post_as, world_declaring,
+    Answer, NO_DATE_OR_LENGTH, World, asked_as_missing, bearer_headers, bobbin, declared,
+    get_answer, get_with_headers, knot_service_did, nsid, owner, post_as, world_declaring,
 };
 
 const DESCRIBE: &str = "com.atproto.repo.describeRepo";
+const GET_REPO: &str = "com.atproto.sync.getRepo";
 const CREATE: &str = "com.atproto.repo.createRecord";
 const LIST_SPACES: &str = "org.tangled.space.listSpaces";
 
@@ -65,6 +66,66 @@ async fn a_listed_indexer_is_refused_a_method_outside_its_entry() {
     world.list_default_indexers(&hidden);
     lease(&world, &hidden);
     let (status, _, body) = describe_as(&world, &hidden, &bobbin()).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+}
+
+fn list_as_written(world: &World, repo: &RepoDid, indexer: &AccountDid, lxm: &[&str]) {
+    let entry = declared(indexer.as_str(), lxm);
+    world.list_indexers(repo, &Indexers::new(vec![entry]).unwrap());
+}
+
+async fn listed_spaces(world: &World) -> Vec<String> {
+    let headers = bearer_headers(&nsid(LIST_SPACES), &bobbin(), &knot_service_did());
+    let (status, _, body) = get_with_headers(world, &format!("/xrpc/{LIST_SPACES}"), headers).await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let page: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    page["spaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|space| space["uri"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn an_entry_written_before_the_config_gained_a_method_still_gets_it() {
+    let world = world_declaring(&[GET_REPO, DESCRIBE]);
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
+    list_as_written(&world, &hidden, &bobbin(), &[GET_REPO]);
+    lease(&world, &hidden);
+    let (status, _, body) = describe_as(&world, &hidden, &bobbin()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+#[tokio::test]
+async fn an_entry_written_before_the_config_gained_a_method_is_listed_for_it() {
+    let world = world_declaring(&[DESCRIBE, LIST_SPACES]);
+    let listed = world.fixture_repo("listed", Visibility::Private);
+    list_as_written(&world, &listed, &bobbin(), &[DESCRIBE]);
+    lease(&world, &listed);
+    assert_eq!(listed_spaces(&world).await, vec![listed.to_string()]);
+}
+
+#[tokio::test]
+async fn an_entry_can_add_a_method_to_the_configured_ones() {
+    let world = world_declaring(&[DESCRIBE]);
+    let listed = world.fixture_repo("listed", Visibility::Private);
+    list_as_written(&world, &listed, &bobbin(), &[DESCRIBE, LIST_SPACES]);
+    lease(&world, &listed);
+    assert_eq!(listed_spaces(&world).await, vec![listed.to_string()]);
+}
+
+#[tokio::test]
+async fn an_indexer_outside_the_config_gets_only_its_entrys_methods() {
+    let world = world_declaring(&[DESCRIBE]);
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
+    let deliberi = AccountDid::new("did:web:deliberi.example").unwrap();
+    list_as_written(&world, &hidden, &deliberi, &[GET_REPO]);
+    world
+        .state
+        .index
+        .refresh_lease(&hidden, &ServiceDid::from(&deliberi), world.state.now());
+    let (status, _, body) = describe_as(&world, &hidden, &deliberi).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
 }
 

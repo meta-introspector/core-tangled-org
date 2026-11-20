@@ -166,6 +166,7 @@ impl Admitted {
     pub fn of(
         proof: Authenticated,
         index: &Index,
+        defaults: &Indexers,
         repo: Option<&RepoDid>,
         method: &Nsid,
     ) -> Result<Self, IndexerRefused> {
@@ -176,7 +177,7 @@ impl Admitted {
         match listed {
             None => Ok(Self::Member(Member(proof))),
             Some((repo, indexer))
-                if indexer.allows(method)
+                if defaults.allows(&indexer, method)
                     || index
                         .lease_expiry(&repo, &ServiceDid::from(proof.did()), proof.verified_at())
                         .is_none() =>

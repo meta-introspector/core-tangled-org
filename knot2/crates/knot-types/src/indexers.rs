@@ -63,6 +63,15 @@ impl Indexers {
     pub fn get(&self, did: &AccountDid) -> Option<&Indexer> {
         self.0.iter().find(|indexer| indexer.did.is(did))
     }
+
+    // the config's methods still count on a listed repo, so an entry can only add to them
+    pub fn allows(&self, entry: &Indexer, method: &Nsid) -> bool {
+        entry.allows(method)
+            || self
+                .0
+                .iter()
+                .any(|configured| configured.did == entry.did && configured.allows(method))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
