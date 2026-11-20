@@ -119,10 +119,8 @@ fn reads_as_member<H: HttpTransport, C: Clock>(
     }
     let spindle =
         matches!(state.index.spindle_of(repo), Resolved::Ready(Some(named)) if named.is(who));
-    let access = match state.index.can_access(repo, who) {
-        Resolved::Ready(access) => access,
-        Resolved::Warming => return Err(warming()),
-    };
+    // warming access must 404 because 503 leaks the private repo exists
+    let access = matches!(state.index.can_access(repo, who), Resolved::Ready(true));
     if access && !spindle {
         Ok(())
     } else {

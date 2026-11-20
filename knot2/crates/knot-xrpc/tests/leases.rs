@@ -7,7 +7,9 @@ use tower::ServiceExt;
 
 use knot_git::{RefUpdate, Repo};
 use knot_index::{CoveredPairs, Index, Resolved};
-use knot_types::{AccountDid, Indexers, RefName, RepoDid, ServiceDid, UnixSeconds, Visibility};
+use knot_types::{
+    AccountDid, Indexers, RefName, RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds, Visibility,
+};
 
 use common::{
     World, declared, ghost, git_router, knot_service_did, name_spindle, nsid, owner, post_as,
@@ -183,6 +185,36 @@ async fn strangers_blocked_collaborators_spindles_and_indexers_get_no_lease() {
         world.state.index.take_unsaved_leases(world.state.now()),
         None
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stranger_gets_the_missing_answer_while_collaborators_are_still_loading() {
+    let world = world();
+    let loading = RepoDid::new("did:plc:loadingfixture").unwrap();
+    world.layout.create(&loading).unwrap();
+    world.register_as(
+        &loading,
+        &RepoName::new("loading").unwrap(),
+        &RepoRkey::new("loading").unwrap(),
+        Visibility::Private,
+    );
+
+    let hidden = refresh(
+        &world,
+        &stranger(),
+        &knot_service_did(),
+        json!({ "repo": loading }),
+    )
+    .await;
+    let missing = refresh(
+        &world,
+        &stranger(),
+        &knot_service_did(),
+        json!({ "repo": ghost() }),
+    )
+    .await;
+
+    assert_eq!(hidden, missing);
 }
 
 #[tokio::test(flavor = "multi_thread")]
