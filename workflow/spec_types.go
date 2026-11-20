@@ -20,6 +20,7 @@ type WorkflowSpec struct {
 	Clone    *CloneSpec `json:"clone"`
 	Engine   string     `json:"engine"`
 	Name     string     `json:"name"`
+	File     string     `json:"file,omitempty"`
 	Raw      string     `json:"raw"`
 	RunsOn   []string   `json:"runsOn,omitempty"`
 }

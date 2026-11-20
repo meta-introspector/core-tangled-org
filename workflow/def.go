@@ -31,6 +31,7 @@ type (
 	// this is simply a structural representation of the workflow file
 	Workflow struct {
 		Name      string       `yaml:"-"` // name of the workflow file
+		File      string       `yaml:"-"`
 		Engine    string       `yaml:"engine"`
 		RunsOn    []string     `yaml:"runs_on"`
 		When      []Constraint `yaml:"when"`

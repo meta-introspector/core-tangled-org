@@ -1179,9 +1179,13 @@ func (s *Spindle) loadWorkflowDefinitions(ctx context.Context, repoDid syntax.DI
 	if err != nil {
 		return nil, fmt.Errorf("loading pipeline: %w", err)
 	}
-	out := make([]*models.WorkflowDefinition, 0, len(rawPipeline))
-	for _, raw := range rawPipeline {
-		definition, err := pipelinecodec.FileDefinition(raw.Name, raw.Contents, repoDid.String(), commit)
+	expanded, diags := workflow.Expand(rawPipeline)
+	if diags.IsErr() {
+		return nil, fmt.Errorf("parsing workflows: %s", diags.Errors[0].String())
+	}
+	out := make([]*models.WorkflowDefinition, 0, len(expanded))
+	for _, raw := range expanded {
+		definition, err := pipelinecodec.FileDefinition(raw, repoDid.String(), commit)
 		if err != nil {
 			return nil, fmt.Errorf("parsing workflow %s: %w", raw.Name, err)
 		}

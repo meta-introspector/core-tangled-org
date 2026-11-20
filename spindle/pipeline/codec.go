@@ -98,7 +98,7 @@ func FromTangled(id models.PipelineId, createdAt time.Time, raw workflow.Pipelin
 		if rawWorkflow == nil {
 			continue
 		}
-		definition, err := FileDefinition(rawWorkflow.Name, []byte(rawWorkflow.Raw), sourceRepo, record.Commit)
+		definition, err := FileDefinition(workflow.RawWorkflow{Name: rawWorkflow.Name, File: rawWorkflow.File, Contents: []byte(rawWorkflow.Raw)}, sourceRepo, record.Commit)
 		if err != nil {
 			return nil, fmt.Errorf("pipeline %s workflow %q: %w", id, rawWorkflow.Name, err)
 		}
@@ -112,18 +112,18 @@ func FromTangled(id models.PipelineId, createdAt time.Time, raw workflow.Pipelin
 	return record, nil
 }
 
-func FileDefinition(name string, contents []byte, repo, commit string) (*models.WorkflowDefinition, error) {
-	parsed, err := workflow.FromFile(name, contents)
+func FileDefinition(raw workflow.RawWorkflow, repo, commit string) (*models.WorkflowDefinition, error) {
+	parsed, err := workflow.FromFile(raw.Name, raw.Contents)
 	if err != nil {
 		return nil, err
 	}
 	return &models.WorkflowDefinition{
-		ID:   name,
-		Name: name,
+		ID:   raw.Name,
+		Name: raw.Name,
 		Source: models.WorkflowDefinitionSource{File: &models.WorkflowFileSource{
 			Repo:   repo,
 			Commit: commit,
-			Path:   workflow.WorkflowDir + "/" + name,
+			Path:   workflow.WorkflowDir + "/" + raw.SourceFile(),
 		}},
 		Triggers: declaredTriggerNSIDs(parsed),
 	}, nil
