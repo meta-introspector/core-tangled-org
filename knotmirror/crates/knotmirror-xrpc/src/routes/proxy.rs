@@ -379,15 +379,21 @@ async fn notice(
 
     let mut notice: Value = serde_json::from_slice(&body)
         .map_err(|e| XrpcError::InvalidRequest(format!("the notice isn't json: {e}")))?;
-    let named: Vec<Did> = match (&notice["space"], &notice["spaces"]) {
+    if !notice["space"].is_null() && !notice["spaces"].is_null() {
+        return Err(XrpcError::InvalidRequest(
+            "a notice cannot carry both space and spaces".to_owned(),
+        ));
+    }
+    let raw: Vec<&Value> = match (&notice["space"], &notice["spaces"]) {
         (space @ Value::String(_), _) => vec![space],
         (_, Value::Array(spaces)) => spaces.iter().collect(),
         _ => Vec::new(),
-    }
-    .into_iter()
-    .filter_map(|space| Did::new_owned(space.as_str()?).ok())
-    .collect();
-    let count = named.len();
+    };
+    let count = raw.len();
+    let named: Vec<Did> = raw
+        .into_iter()
+        .filter_map(|space| Did::new_owned(space.as_str()?).ok())
+        .collect();
 
     // drops fall back to our db because a deleted repo's did doc can already be gone
     let mut hosted = proxy.hosted_on(&knot, named.clone()).await;
@@ -1105,6 +1111,36 @@ mod tests {
             "a service without a knot isn't a sender"
         );
         assert!(world.bobbin_heard.take().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_notice_cannot_smuggle_unhosted_spaces_beside_a_hosted_space() {
+        let world = world(false).await;
+        for method in [
+            "org.tangled.space.notifyWrite",
+            "org.tangled.knot.notifyLeaseLapsed",
+        ] {
+            let status = reqwest::Client::new()
+                .post(format!("{}/xrpc/{method}", world.url))
+                .bearer_auth(world.knot.token(&world.mirror.did, method))
+                .json(&json!({
+                    "space": world.hosted,
+                    "spaces": [world.elsewhere],
+                }))
+                .send()
+                .await
+                .unwrap()
+                .status();
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{method}");
+            assert!(
+                world.bobbin_heard.take().is_empty(),
+                "{method} forwarded smuggled spaces"
+            );
+            assert!(
+                world.queued().is_empty(),
+                "{method} queued notice with both space and spaces"
+            );
+        }
     }
 
     #[tokio::test]
