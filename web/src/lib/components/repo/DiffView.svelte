@@ -1,6 +1,8 @@
 <script lang="ts">
 	const iconOnlyNarrow =
 		"@max-[42rem]/toolbar:w-[calc(1.75rem-var(--seg-inset,0px))] @max-[42rem]/toolbar:px-0";
+	const pressedClass =
+		"bg-background-info-subtle text-foreground-info-strong inset-ring inset-ring-foreground-info hover:bg-background-info-subtle-hover hover:inset-ring-foreground-info-strong forced-colors:outline forced-colors:-outline-offset-1";
 	import FileDiff from "$icon/file-diff";
 	import FileCode from "$icon/file-code";
 	import FileDown from "$icon/file-down";
@@ -28,7 +30,7 @@
 	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
 	import Modal from "#lib/components/ui/Modal.svelte";
-	import Toggle from "#lib/components/ui/Toggle.svelte";
+	import TextWrap from "$icon/text-wrap";
 	import DiffFileTree from "#lib/components/repo/DiffFileTree.svelte";
 	import DiffStatPill from "#lib/components/repo/DiffStatPill.svelte";
 	import DiffFiles from "#lib/components/repo/DiffFiles.svelte";
@@ -317,7 +319,13 @@
 								onclick={() => finder.show()}
 							/>
 						{/if}
-						<Toggle bind:checked={wrap} class="ml-auto pr-xs">Wrap</Toggle>
+						<Button
+							icon={TextWrap}
+							title="Wrap lines"
+							aria-pressed={wrap}
+							class={wrap ? `ml-auto ${pressedClass}` : "ml-auto"}
+							onclick={() => (wrap = !wrap)}
+						/>
 					</div>
 				</div>
 				<!-- nowrap: a wrapped toolbar grows past the space the file
@@ -365,7 +373,17 @@
 							>
 						</Button>
 						{@render download("small")}
-						<Toggle bind:checked={wrap} size="small" class="pr-xs pl-2xs">Wrap</Toggle>
+						<Button
+							icon={TextWrap}
+							title="Wrap lines"
+							aria-pressed={wrap}
+							onclick={() => (wrap = !wrap)}
+							variant="ghost"
+							size="small"
+							class={wrap ? `${iconOnlyNarrow} ${pressedClass}` : iconOnlyNarrow}
+						>
+							<span class="hidden @min-[42rem]/toolbar:inline">Wrap</span>
+						</Button>
 						{@render styleSwitch("small", iconOnlyNarrow)}
 					</div>
 				</div>
