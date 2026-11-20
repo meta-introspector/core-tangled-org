@@ -183,6 +183,10 @@ type OwnerBilledEngine interface {
 	OwnerBilled()
 }
 
+type QueuingEngine interface {
+	QueuesItself()
+}
+
 type metricEngineNamer interface {
 	MetricEngineName() string
 }

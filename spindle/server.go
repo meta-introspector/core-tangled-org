@@ -1332,11 +1332,34 @@ func (s *Spindle) StartJobWorkers(ctx context.Context) {
 					continue
 				}
 				s.metrics.RecordJobQueueActivity("dequeue")
+				if s.queuesItself(job) {
+					s.finishJob(job.Owner)
+					s.jobWorkers.Add(1)
+					go func() {
+						defer s.jobWorkers.Done()
+						s.runJob(ctx, job)
+					}()
+					continue
+				}
 				s.runJob(ctx, job)
 				s.finishJob(job.Owner)
 			}
 		}()
 	}
+}
+
+func (s *Spindle) queuesItself(job *db.JobRow) bool {
+	queued := false
+	for _, w := range job.Tpl.Workflows {
+		if w == nil {
+			continue
+		}
+		if _, ok := s.engs[w.Engine].(engine.QueuingEngine); !ok {
+			return false
+		}
+		queued = true
+	}
+	return queued
 }
 
 func (s *Spindle) dequeueJob(ctx context.Context) (*db.JobRow, error) {
