@@ -7,12 +7,12 @@ use http::StatusCode;
 use knot_atproto::ServiceJwt;
 use knot_types::service_auth::{PublicKey, parse_jwt, verify_signature};
 use knot_types::{
-    AccountDid, DidService, Nsid, RepoDid, RepoName, ServiceDid, UnixSeconds, Visibility,
+    AccountDid, DidService, Indexers, Nsid, RepoDid, RepoName, ServiceDid, UnixSeconds, Visibility,
 };
 
 use common::{
-    World, asked_as_missing, bobbin, empty_repo, name_spindle, owner, post_as, post_authed,
-    world_declaring,
+    World, asked_as_missing, bobbin, declared, empty_repo, name_spindle, owner, post_as,
+    post_authed, world_declaring,
 };
 
 fn mint_method() -> Nsid {
@@ -230,6 +230,7 @@ const SPINDLE_READS: [&str; 5] = [
 ];
 const GET_PIPELINE: &str = "org.tangled.ci.getPipeline";
 const DESCRIBE_REPO: &str = "com.atproto.repo.describeRepo";
+const CI_READER: &str = "did:web:ci-reader.test";
 
 fn spindle_account() -> AccountDid {
     AccountDid::new(spindle().as_str()).expect("the spindle fixture is an account DID")
@@ -307,25 +308,47 @@ async fn a_stranger_minting_a_spindle_read_for_a_private_repo_gets_the_missing_a
 
 #[tokio::test]
 async fn a_listed_indexer_mints_a_spindle_read_only_while_it_holds_a_lease() {
-    let world = world_declaring(&[DESCRIBE_REPO]);
+    let world = World::declaring(
+        Indexers::new(vec![
+            declared(bobbin().as_str(), &[DESCRIBE_REPO]),
+            declared(CI_READER, &[GET_PIPELINE]),
+        ])
+        .unwrap(),
+    );
     let hidden = read_repo(&world, "hidden", Visibility::Private);
     world.list_default_indexers(&hidden);
+    let ci_reader = AccountDid::new(CI_READER).unwrap();
 
     let before = asked_as_missing(
         &hidden,
-        async |repo| mint_for(&world, repo, &bobbin(), &spindle(), GET_PIPELINE),
+        async |repo| mint_for(&world, repo, &ci_reader, &spindle(), GET_PIPELINE),
         "an indexer with no lease",
     )
     .await;
     assert_eq!(before.0, StatusCode::NOT_FOUND);
 
-    lease_bobbin(&world, &hidden);
-    let (status, response) = mint_for(&world, &hidden, &bobbin(), &spindle(), GET_PIPELINE);
+    let now = world.state.now();
+    world
+        .state
+        .index
+        .refresh_lease(&hidden, &ServiceDid::from(&ci_reader), now);
+    let (status, response) = mint_for(&world, &hidden, &ci_reader, &spindle(), GET_PIPELINE);
     assert_eq!(status, StatusCode::OK, "{response}");
     assert_eq!(
         claims_of(&token_in(&response))["act"]["sub"],
-        bobbin().as_str()
+        ci_reader.as_str()
     );
+}
+
+#[tokio::test]
+async fn a_leased_indexer_mints_no_spindle_read_its_methods_dont_name() {
+    let world = world_declaring(&[DESCRIBE_REPO]);
+    let hidden = read_repo(&world, "hidden", Visibility::Private);
+    world.list_default_indexers(&hidden);
+    lease_bobbin(&world, &hidden);
+
+    let (status, response) = mint_for(&world, &hidden, &bobbin(), &spindle(), GET_PIPELINE);
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{response}");
 }
 
 #[tokio::test]

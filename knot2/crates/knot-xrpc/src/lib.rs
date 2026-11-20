@@ -343,12 +343,13 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
             .map_or_else(Viewer::anonymous, Viewer::member)
     }
 
-    // a listed indexer gets in as an indexer here, where authenticate_for_repo turns it away
+    // unlike authenticate_for_repo, lets a listed indexer in when it's allowed `reads`
     pub(crate) async fn authenticate_reader_for_repo(
         &self,
         headers: &HeaderMap,
         method: &Method,
         repo: &RepoDid,
+        reads: &Nsid,
     ) -> Result<(AccountDid, Viewer), XrpcError> {
         let token = bearer(headers)?;
         let proof = self
@@ -358,7 +359,8 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
             .map_err(map_verify_error)?;
         let actor = proof.did().clone();
         admit_write(self, &actor)?;
-        let admitted = Admitted::of_any_method(proof, &self.index, repo);
+        let admitted = Admitted::of(proof, &self.index, &self.indexers, Some(repo), reads)
+            .map_err(|_| indexer_refused(reads))?;
         Ok((actor, viewer_of_admitted(admitted)))
     }
 

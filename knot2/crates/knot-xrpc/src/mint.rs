@@ -72,9 +72,10 @@ async fn reader_of_spindle<H: HttpTransport, C: Clock>(
     method: &crate::Method,
     repo: RepoDid,
     aud: &DidService,
+    lxm: &Nsid,
 ) -> Result<(AccountDid, ReadGrant), XrpcError> {
     let (actor, viewer) = state
-        .authenticate_reader_for_repo(headers, method, &repo)
+        .authenticate_reader_for_repo(headers, method, &repo, lxm)
         .await?;
     let hosted = require_hosted(state, repo, &viewer)?;
     match state.index.spindle_of(hosted.repo()) {
@@ -97,7 +98,7 @@ pub(crate) async fn mint_token<H: HttpTransport, C: Clock>(
         exp,
     } = decode(&body)?;
     let (actor, hosted) = if SPINDLE_REPO_READS.contains(&lxm.as_str()) {
-        reader_of_spindle(&state, &headers, &method, repo, &aud).await?
+        reader_of_spindle(&state, &headers, &method, repo, &aud, &lxm).await?
     } else {
         pusher(&state, &headers, &method, repo).await?
     };
