@@ -17,7 +17,9 @@ pub use repos::{
     ContributeGrant, PushGrant, ReadGrant, Repos, Social, push_grant, read_grant,
     read_grant_by_path,
 };
-pub use viewer::{Admitted, IndexerRefused, ListedIndexer, Member, NamedSpindle, Viewer};
+pub use viewer::{
+    Admitted, IndexerRefused, ListedIndexer, Member, NamedSpindle, Viewer, knot_indexer,
+};
 
 pub trait Acl {
     fn is_admin(&self, who: &AccountDid) -> bool;

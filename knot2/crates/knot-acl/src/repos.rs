@@ -140,7 +140,7 @@ fn reads_private(index: &Index, repo: &RepoDid, viewer: &Viewer) -> bool {
     match viewer.who() {
         Who::Anonymous => false,
         Who::Indexer(indexer, admitted, now) => {
-            admitted == repo && index.lease_expiry(repo, indexer, *now).is_some()
+            admitted.as_ref() == Some(repo) && index.lease_expiry(repo, indexer, *now).is_some()
         }
         Who::Spindle(did) => {
             matches!(index.spindle_of(repo), Resolved::Ready(Some(named)) if named == *did)

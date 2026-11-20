@@ -294,6 +294,37 @@ async fn an_indexer_whose_every_entry_is_blocked_lists_what_an_indexer_listed_no
     assert_eq!(spaces_answer(&world, &bobbin()).await, nowhere);
 }
 
+fn quill() -> AccountDid {
+    AccountDid::new("did:web:quill.example").unwrap()
+}
+
+fn indexers_on_the_collaborators(world: &World, repo: &RepoDid) -> [AccountDid; 2] {
+    world.publish_service(
+        &Did::new_owned(quill().as_str()).unwrap(),
+        "#tangled_indexer",
+        "https://quill.example",
+    );
+    for indexer in [bobbin(), quill()] {
+        world.add_collaborator(repo, &indexer, &owner(), UnixSeconds::new(1_000));
+    }
+    [bobbin(), quill()]
+}
+
+#[tokio::test]
+async fn an_indexer_on_a_repos_collaborators_reads_it_like_a_stranger() {
+    let world = world_declaring(&[DESCRIBE]);
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
+    for indexer in indexers_on_the_collaborators(&world, &hidden) {
+        let private = asked_as_missing(
+            &hidden,
+            async |did| describe_as(&world, did, &indexer).await,
+            &format!("{indexer} on the collaborators"),
+        )
+        .await;
+        assert_ne!(private.0, StatusCode::OK);
+    }
+}
+
 // a plain account has an entry only if its did doc stopped publishing #tangled_indexer
 // after the entry was written
 #[tokio::test]

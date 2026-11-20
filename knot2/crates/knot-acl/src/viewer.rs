@@ -12,8 +12,8 @@ pub(crate) enum Who {
     Account(AccountDid, UnixSeconds),
     // a key only proves possession and anyone can publish it so each repo decides who it means
     Key(OfferedKey, UnixSeconds),
-    // only reads the repo that listed it, and never as a member there
-    Indexer(ServiceDid, RepoDid, UnixSeconds),
+    // `None` when the repo doesn't list it, and it's never a member anywhere
+    Indexer(ServiceDid, Option<RepoDid>, UnixSeconds),
     // reads only the repo whose manifest names it and needs no lease
     Spindle(ServiceDid),
 }
@@ -94,11 +94,15 @@ impl NamedSpindle {
     }
 }
 
+pub fn knot_indexer(did: &AccountDid, listens: bool, defaults: &Indexers) -> bool {
+    listens || defaults.get(did).is_some()
+}
+
 pub struct Member(Authenticated);
 
 impl Member {
     pub fn admit(proof: Authenticated, defaults: &Indexers) -> Result<Self, IndexerRefused> {
-        if proof.listens_as_indexer() || defaults.get(proof.did()).is_some() {
+        if knot_indexer(proof.did(), proof.listens_as_indexer(), defaults) {
             Err(IndexerRefused::Listed)
         } else {
             Ok(Self(proof))
@@ -141,7 +145,7 @@ impl Member {
 
 pub struct ListedIndexer {
     proof: Authenticated,
-    repo: RepoDid,
+    repo: Option<RepoDid>,
 }
 
 pub enum Admitted {
@@ -156,7 +160,7 @@ pub enum IndexerRefused {
 }
 
 impl Admitted {
-    // an indexer is just an account on any repo that doesn't list it
+    // an indexer is never an account: a repo that doesn't list it answers it like a stranger
     pub fn of(
         proof: Authenticated,
         index: &Index,
@@ -169,6 +173,9 @@ impl Admitted {
             Resolved::Ready(None) | Resolved::Warming => None,
         });
         match listed {
+            None if knot_indexer(proof.did(), proof.listens_as_indexer(), defaults) => {
+                Ok(Self::Indexer(ListedIndexer { proof, repo: None }))
+            }
             None => Ok(Self::Member(Member(proof))),
             Some((repo, indexer))
                 if defaults.allows(&indexer, method)
@@ -176,7 +183,10 @@ impl Admitted {
                         .lease_expiry(&repo, &ServiceDid::from(proof.did()), proof.verified_at())
                         .is_none() =>
             {
-                Ok(Self::Indexer(ListedIndexer { proof, repo }))
+                Ok(Self::Indexer(ListedIndexer {
+                    proof,
+                    repo: Some(repo),
+                }))
             }
             Some(_) => Err(IndexerRefused::Listed),
         }
