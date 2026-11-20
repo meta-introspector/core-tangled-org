@@ -759,6 +759,41 @@ async fn a_refresh_after_a_block_whose_grant_failed_is_granted_by_the_sweep() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_grant_after_a_block_in_the_same_sweep_interval_is_granted() {
+    let world = world();
+    let hidden = create_repo(&world, "vault", true).await;
+    refresh(&world, &hidden).await;
+    let bobbin = common::bobbin().to_string();
+    let (status, answer) = put_blocks(&world, &owner(), &hidden, json!([bobbin])).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(lapses(&world).await.len(), 1, "bobbin hears the block");
+    let (status, answer) = put_blocks(&world, &owner(), &hidden, json!([])).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+
+    world.set_host_down("bobbin.example", true);
+    let before = world.state.notify.settled();
+    refresh(&world, &hidden).await;
+    while world.state.notify.settled() == before {
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+    }
+    world.set_host_down("bobbin.example", false);
+    world.sent();
+
+    knot_xrpc::notify::sweep(&world.state, &mut knot_xrpc::notify::SweepMemory::default()).await;
+    let granted: Vec<Value> = world
+        .sent()
+        .into_iter()
+        .filter(|sent| sent.url.path() == format!("/xrpc/{GRANTED}"))
+        .map(|sent| sent.body)
+        .collect();
+    assert_eq!(
+        granted,
+        vec![json!({ "spaces": [hidden] })],
+        "bobbin heard the first grant and then the block, so the refused grant is owed"
+    );
+}
+
 fn lapses_now(world: &World) -> Vec<common::Sent> {
     world
         .sent()

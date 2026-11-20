@@ -566,7 +566,6 @@ pub async fn sweep<H: HttpTransport, C: Clock>(
         .unwrap_or_default();
     let announced = state.notify.take_announced();
     memory.regrant.extend(state.notify.take_ungranted());
-    memory.regrant.retain(|pair| !announced.contains(pair));
     previous.extend(announced);
     // a pair whose indexer list won't load stays covered because we can't tell if it lapsed
     let unknown = covered
