@@ -7,10 +7,6 @@
 		component: Separator,
 		tags: ["autodocs"],
 		argTypes: {
-			variant: {
-				control: { type: "inline-radio" },
-				options: ["line", "dot"]
-			},
 			orientation: {
 				control: { type: "inline-radio" },
 				options: ["horizontal", "vertical"]
@@ -18,7 +14,6 @@
 			class: { control: "text" }
 		},
 		args: {
-			variant: "line",
 			orientation: "horizontal"
 		}
 	});
@@ -40,25 +35,4 @@
 			<span>After</span>
 		</div>
 	{/snippet}
-</Story>
-
-<Story name="Dot" args={{ variant: "dot" }}>
-	{#snippet template(args)}
-		<div class="flex items-center gap-xs">
-			<span>Before</span>
-			<Separator {...args} />
-			<span>After</span>
-		</div>
-	{/snippet}
-</Story>
-
-<Story name="In a metadata row" asChild>
-	<div class="flex items-center gap-xs text-foreground-muted">
-		<span class="typography-monospace-regular font-normal text-foreground-default">a1b2c3d</span
-		>
-		<Separator variant="dot" />
-		<span>alice</span>
-		<Separator variant="dot" />
-		<span>2 hours ago</span>
-	</div>
 </Story>

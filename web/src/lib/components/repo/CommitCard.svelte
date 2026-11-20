@@ -9,7 +9,6 @@
 	import Tooltip from "#lib/components/ui/Tooltip.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
-	import Separator from "#lib/components/ui/Separator.svelte";
 	import PipelineWorkflows from "#lib/components/repo/pipelines/PipelineWorkflows.svelte";
 	import type { CommitSummary } from "#lib/components/repo/types.ts";
 	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
@@ -71,7 +70,6 @@
 			/>
 		{/if}
 		{#if commit.when}
-			<Separator variant="dot" />
 			<TimeAgo value={commit.when} />
 		{/if}
 		<span class="relative flex items-center gap-2xs">

@@ -377,9 +377,10 @@
 												>
 											</span>
 											<span
-												class="typography-paragraph-regular text-foreground-muted"
+												class="flex flex-wrap gap-x-md typography-paragraph-regular text-foreground-muted"
 											>
-												{deploy.dir} · {localTime(deploy.createdAt)}
+												<span>{deploy.dir}</span>
+												<span>{localTime(deploy.createdAt)}</span>
 											</span>
 											{#if deploy.error}
 												<span

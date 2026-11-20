@@ -545,11 +545,6 @@
 			<Separator orientation="vertical" />
 			<span>After</span>
 		</div>
-		<div class="flex items-center gap-xs text-foreground-muted">
-			<span class="typography-monospace-regular text-foreground-default">a1b2c3d</span>
-			<Separator variant="dot" />
-			<span>2 hours ago</span>
-		</div>
 	</div>
 {/snippet}
 

@@ -24,7 +24,6 @@
 	import Button from "#lib/components/ui/Button.svelte";
 	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
-	import Separator from "#lib/components/ui/Separator.svelte";
 	import { formatDateTime, formatShortDate } from "#lib/format.ts";
 
 	interface Props {
@@ -169,14 +168,12 @@
 								<span class="min-w-0 truncate group-hover:underline"
 									>{artifact.name}</span
 								>
-								<Separator variant="dot" class="shrink-0 text-foreground-subtle!" />
 								<time
 									datetime={artifact.createdAt}
 									title={formatDateTime(artifact.createdAt)}
 									class="shrink-0 typography-paragraph-small whitespace-nowrap text-foreground-muted"
 									>{formatShortDate(artifact.createdAt)}</time
 								>
-								<Separator variant="dot" class="shrink-0 text-foreground-subtle!" />
 								<span
 									class="shrink-0 typography-paragraph-small whitespace-nowrap text-foreground-muted tabular-nums"
 									>{formatBytes(artifact.size)}</span

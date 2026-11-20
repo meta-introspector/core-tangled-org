@@ -69,7 +69,6 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 			<LayerCardSecondary class="gap-xs typography-paragraph-small">
 				<span class="font-medium text-foreground-default">{KIND_LABEL[u.kind]}</span>
 				{#if u.kind === "changelog"}
-					<span aria-hidden="true">·</span>
 					<time datetime={u.at}>{date(u.at)}</time>
 				{/if}
 			</LayerCardSecondary>

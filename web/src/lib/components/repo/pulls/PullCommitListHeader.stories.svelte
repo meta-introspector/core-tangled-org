@@ -81,7 +81,7 @@
 				}}
 			/>
 			<output class="typography-monospace-small">
-				viewing v{viewed.start}{viewed.start === viewed.end ? "" : `..v${viewed.end}`} · {commits_}
+				viewing v{viewed.start}{viewed.start === viewed.end ? "" : `..v${viewed.end}`}, {commits_}
 				commit{commits_ === 1 ? "" : "s"}
 			</output>
 		</Card>
