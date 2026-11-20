@@ -57,7 +57,7 @@
 		{#if changed}
 			<ul class="space-y-2xs overflow-x-auto">
 				{#each changedWorkflows as path (path)}
-					<li class="flex items-center gap-1.5 whitespace-nowrap">
+					<li class="flex items-center gap-xs whitespace-nowrap">
 						<FileWarning class="size-3.5 shrink-0 text-foreground-warning" />
 						<span class="typography-monospace-small">{path}</span>
 					</li>
