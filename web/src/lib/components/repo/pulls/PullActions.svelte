@@ -85,7 +85,7 @@
 	const armed = $derived(MERGE_STYLES[Math.min(mergeChoice, MERGE_STYLES.length - 1)]);
 </script>
 
-<div class="flex gap-1.5">
+<div class="flex gap-xs">
 	{#if pullState === "open"}
 		{#if canChangeState}
 			<Button icon={GitPullRequestClosed} disabled={loading} onclick={requestClose}
