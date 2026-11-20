@@ -189,7 +189,8 @@ pub(crate) async fn no_store_private(mut request: Request, next: Next) -> Respon
     response
 }
 
-/// tokens are only checked once a private repo is asked for, public reads skip it
+/// picks public or private per request. bad auth falls back to public because
+/// missing and denied must match
 pub(crate) struct Reader {
     method: Option<String>,
     bearer: Option<Result<Token, Malformed>>,
@@ -228,24 +229,24 @@ impl Reader {
         rev: Option<&str>,
     ) -> Source<'a> {
         // a mixed pair reads from the public layout, where a private repo is missing
-        let now = DateTime::from_timestamp_micros(state.clock.now_unix_micros().raw() as i64)
-            .unwrap_or_default();
-        let private = match (repos, state.private.layout()) {
-            ([repo, rest @ ..], Some(private))
-                if rest.iter().all(|other| other == repo)
-                    && private.leased(repo, now)
-                    && private.repo_path(repo).exists() =>
-            {
+        let Some((repo, private)) = (match (repos, state.private.layout()) {
+            ([repo, rest @ ..], Some(private)) if rest.iter().all(|other| other == repo) => {
                 Some((*repo, private))
             }
             _ => None,
-        };
-        let Some((repo, private)) = private else {
+        }) else {
             return Source::Public(&state.layout);
         };
-        match self.admitted(state, repo, rev).await {
-            Some(touched) if touched.touch() => Source::Private(private),
-            _ => Source::Public(&state.layout),
+        // check tokens before leased/exists so private and missing repos spend the same work
+        let Some(touched) = self.admitted(state, repo, rev).await else {
+            return Source::Public(&state.layout);
+        };
+        let now = DateTime::from_timestamp_micros(state.clock.now_unix_micros().raw() as i64)
+            .unwrap_or_default();
+        if private.leased(repo, now) && private.repo_path(repo).exists() && touched.touch() {
+            Source::Private(private)
+        } else {
+            Source::Public(&state.layout)
         }
     }
 
@@ -478,6 +479,7 @@ mod tests {
         stranger: Actor,
         owner: Actor,
         docs: Arc<Mutex<HashMap<String, Value>>>,
+        plc_lookups: Arc<std::sync::atomic::AtomicUsize>,
         private_root: PathBuf,
         base: String,
         head: String,
@@ -532,13 +534,19 @@ mod tests {
                 .unwrap()
                 .insert(actor.did.clone(), actor.signer.did_document());
         }
+        type Docs = Arc<Mutex<HashMap<String, Value>>>;
+        let plc_lookups: Arc<std::sync::atomic::AtomicUsize> = Arc::default();
         let plc_url = serve(
             Router::new()
                 .route(
                     "/{did}",
                     get(
-                        |State(docs): State<Arc<Mutex<HashMap<String, Value>>>>,
+                        |State((docs, lookups)): State<(
+                            Docs,
+                            Arc<std::sync::atomic::AtomicUsize>,
+                        )>,
                          UrlPath(did): UrlPath<String>| async move {
+                            lookups.fetch_add(1, Ordering::SeqCst);
                             docs.lock()
                                 .unwrap()
                                 .get(&did)
@@ -548,7 +556,7 @@ mod tests {
                         },
                     ),
                 )
-                .with_state(docs.clone()),
+                .with_state((docs.clone(), plc_lookups.clone())),
         )
         .await;
         let http = reqwest::Client::new();
@@ -608,6 +616,7 @@ mod tests {
             stranger,
             owner,
             docs,
+            plc_lookups,
             private_root,
             base: commits[0].clone(),
             head: commits[1].clone(),
@@ -1559,6 +1568,33 @@ mod tests {
                 assert!(answer.no_store(), "{what}: {:?}", answer.headers);
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_forged_service_token_has_the_same_plc_footprint_for_private_and_missing() {
+        const LIST_BRANCHES: &str = "org.tangled.temp.git.listBranches";
+        let probe = async |repo: &str| {
+            let w = world(true).await;
+            let claims = w.claims_on(&w.bobbin, LIST_BRANCHES, repo);
+            let forged = sign_with(9, &claims);
+            let before = w.plc_lookups.load(Ordering::SeqCst);
+            let answer = w
+                .ask(LIST_BRANCHES, &[("repo", repo.to_owned())], Some(&forged))
+                .await;
+            let spent = w.plc_lookups.load(Ordering::SeqCst) - before;
+            (answer, spent)
+        };
+        let (private_answer, private_lookups) = probe(PRIVATE).await;
+        let (missing_answer, missing_lookups) = probe(MISSING).await;
+        assert_eq!(private_answer, missing_answer);
+        assert_eq!(
+            private_lookups, missing_lookups,
+            "cold-cache plc lookup count differed for private ({private_lookups}) vs missing ({missing_lookups})"
+        );
+        assert_eq!(
+            missing_lookups, 1,
+            "missing repo skipped verifying the token"
+        );
     }
 
     #[tokio::test]

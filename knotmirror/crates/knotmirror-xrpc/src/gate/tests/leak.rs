@@ -272,7 +272,17 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
                      reading the repo, what comes back is the knot's to decide";
     let owner = member(&keys, "the owner", |k| &k.push);
     let mut service = Service::new(&w.url, lexicons, pool, owner, served);
-    service = service.member(member(&keys, "a collaborator", |k| &k.collaborator_push));
+    let plc_lookups = w.plc_lookups.clone();
+    service = service
+        .member(member(&keys, "a collaborator", |k| &k.collaborator_push))
+        .footprint(move || {
+            let plc_lookups = plc_lookups.clone();
+            async move {
+                [("plc".to_owned(), plc_lookups.load(Ordering::SeqCst))]
+                    .into_iter()
+                    .collect()
+            }
+        });
     for caller in callers(&keys) {
         service = service.caller(caller);
     }
