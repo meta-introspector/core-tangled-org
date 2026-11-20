@@ -206,6 +206,8 @@ interface Keeping {
 let keeping: object | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let asked: Keeping | null = null;
+// serialize edits because pocket.stored is stale until the last edit returns
+let saving = Promise.resolve();
 
 const halt = () => {
 	keeping = null;
@@ -230,7 +232,7 @@ const runKeeper = async (agent: OAuthUserAgent): Promise<void> => {
 	const held = await refreshLeases(agent, known, now).catch(() => known);
 	if (keeping !== pass) return;
 	store(did, held);
-	if (pocket) await savePrivateKnots(pocket, held, now);
+	if (pocket) await (saving = saving.then(() => savePrivateKnots(pocket, held, now)));
 	if (keeping !== pass) return;
 	const wait = Math.min(nextDue(held) - Date.now(), DAY);
 	timer = setTimeout(() => void runKeeper(agent), Math.max(wait, HOUR));

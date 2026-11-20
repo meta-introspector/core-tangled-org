@@ -248,17 +248,21 @@ describe("keeping leases with the private knots preference", () => {
 				: leased(Date.now() + 3 * DAY)
 		);
 
+	type Edit = { add: string[]; remove: string[] };
 	const nothingSaved = { knots: [], spindles: [], privateKnots: [] };
-	const loaded = async (read: () => Promise<Preferences> = async () => nothingSaved) => {
+	const loaded = async (
+		read: () => Promise<Preferences> = async () => nothingSaved,
+		edit: (changes: Edit) => Promise<string[]> = async () => []
+	) => {
 		vi.resetModules();
-		const edits: { add: string[]; remove: string[] }[] = [];
+		const edits: Edit[] = [];
 		vi.doMock("$app/env", () => ({ browser: true }));
 		vi.doMock("#lib/api/preferences.ts", async (importOriginal) => ({
 			...(await importOriginal<typeof import("#lib/api/preferences.ts")>()),
 			getPreferences: read,
-			editPrivateKnots: async (_ctx: unknown, changes: (typeof edits)[number]) => {
+			editPrivateKnots: async (_ctx: unknown, changes: Edit) => {
 				edits.push(changes);
-				return [];
+				return edit(changes);
 			}
 		}));
 		const storage = new Map<string, string>();
@@ -323,6 +327,27 @@ describe("keeping leases with the private knots preference", () => {
 		await leases.keepLeases(agent, [], sync(["gone.test"]));
 
 		expect(edits).toEqual([{ add: [], remove: ["gone.test"] }]);
+	});
+
+	it("saves a knot again when a private repo there opens while its removal is in flight", async () => {
+		knotsSpaces({});
+		let saved = ["gone.test"];
+		let answer = () => {};
+		const { leases, edits } = await loaded(undefined, async ({ add, remove }) => {
+			saved = [...saved.filter((knot) => !remove.includes(knot)), ...add];
+			const answered = [...saved];
+			if (edits.length === 1) await new Promise<void>((resolve) => (answer = resolve));
+			return answered;
+		});
+		const { agent } = agentWith();
+		void leases.keepLeases(agent, [], sync(["gone.test"]));
+		await vi.waitFor(() => expect(edits).toEqual([{ add: [], remove: ["gone.test"] }]));
+
+		leases.keepLeaseOn(agent, { repoDid: "did:plc:new", knot: "gone.test", private: true });
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		answer();
+
+		await vi.waitFor(() => expect(saved).toEqual(["gone.test"]));
 	});
 
 	it("keeps the primary and saved knots listed when they come back empty", async () => {
