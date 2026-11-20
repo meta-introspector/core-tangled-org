@@ -18,27 +18,32 @@ type host struct {
 	workspace, home, profile string
 	extraPath                string
 	prelude                  string
+	cacheMount, nixVolume    string
 }
 
 var hosts = map[nsapi.OS]host{
 	nsapi.Linux: {
-		container: "job",
-		shell:     []string{"bash", "-c"},
-		uid:       "1000",
-		workspace: "/tangled/workspace",
-		home:      "/tangled/home",
-		profile:   "/tangled/profile",
-		extraPath: "/nix/var/nix/profiles/default/bin",
+		container:  "job",
+		shell:      []string{"bash", "-c"},
+		uid:        "1000",
+		workspace:  "/tangled/workspace",
+		home:       "/tangled/home",
+		profile:    "/tangled/profile",
+		extraPath:  "/nix/var/nix/profiles/default/bin",
+		cacheMount: "/tangled/cache",
+		nixVolume:  "/nix",
 	},
 	nsapi.MacOS: {
 		shell: []string{
 			"/usr/bin/sudo", "--preserve-env", "/bin/launchctl", "asuser", "501",
 			"/usr/bin/sudo", "--preserve-env", "-H", "-u", "runner", "/bin/bash", "-lc",
 		},
-		workspace: "/Users/runner/tangled/workspace",
-		profile:   "/Users/runner/tangled/profile",
-		extraPath: "/nix/var/nix/profiles/default/bin",
-		prelude:   `export TMPDIR="${TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR)}"`,
+		workspace:  "/Users/runner/tangled/workspace",
+		profile:    "/Users/runner/tangled/profile",
+		extraPath:  "/nix/var/nix/profiles/default/bin",
+		prelude:    `export TMPDIR="${TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR)}"`,
+		cacheMount: "/Volumes/tangled-cache",
+		nixVolume:  "/Volumes/tangled-nix",
 	},
 }
 
@@ -70,7 +75,7 @@ func (h host) prepare() nsapi.Command {
 		"TANGLED_UID":   h.uid,
 		"TANGLED_HOME":  h.home,
 		"TANGLED_DIRS":  strings.Join([]string{h.workspace, h.home, path.Dir(h.profile)}, " "),
-		"TANGLED_TREES": "/nix",
+		"TANGLED_TREES": strings.Join([]string{"/nix", h.cacheMount}, " "),
 	}, "/", true)
 }
 

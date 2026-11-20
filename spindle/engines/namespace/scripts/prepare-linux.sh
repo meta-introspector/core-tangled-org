@@ -13,8 +13,8 @@ grep -q "^[^:]*:[^:]*:$TANGLED_UID:" /etc/group || echo "tangled:x:$TANGLED_UID:
 grep -q "^[^:]*:[^:]*:$TANGLED_UID:" /etc/passwd || echo "tangled:x:$TANGLED_UID:$TANGLED_UID::$TANGLED_HOME:/bin/bash" >> /etc/passwd
 chown "$TANGLED_UID:$TANGLED_UID" "${dirs[@]}"
 
-# give the step user the trees that steps write to, such as /nix
-# only change a tree when its top is not the user's
+# give the step user the trees that steps write to, such as /nix and the cache volume
+# a tree from an earlier run is already the user's, so only change it when its top is not
 for tree in "${trees[@]}"; do
   if [ -d "$tree" ] && [ "$(stat -c %u "$tree")" != "$TANGLED_UID" ]; then
     chown -R "$TANGLED_UID:$TANGLED_UID" "$tree"

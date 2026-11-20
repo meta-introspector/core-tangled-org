@@ -1,6 +1,8 @@
 package namespace
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -10,12 +12,43 @@ import (
 	"tangled.org/core/spindle/models"
 )
 
-type run struct {
-	token  nsapi.Token
-	inst   nsapi.Instance
-	queued time.Duration
-	plan   plan
+type outcome uint8
+
+const (
+	unfinished outcome = iota
+	succeeded
+	failed
+	canceled
+)
+
+func stepOutcome(ctx context.Context, err error, code int32) outcome {
+	switch {
+	case err == nil && code == 0 && ctx.Err() == nil:
+		return succeeded
+	case errors.Is(ctx.Err(), context.Canceled):
+		return canceled
+	}
+	return failed
 }
+
+type run struct {
+	token   nsapi.Token
+	inst    nsapi.Instance
+	queued  time.Duration
+	plan    plan
+	outcome outcome
+}
+
+func (r *run) finishStep(last bool, o outcome) {
+	if o == succeeded && !last {
+		return
+	}
+	r.outcome = o
+}
+
+func (r run) endsAsJob() bool { return r.plan.host.runsContainer() && r.plan.cache.any() }
+
+func (r run) keepsCache() bool { return r.plan.cache.keepAfter(r.outcome) }
 
 type runs struct {
 	mu   sync.Mutex
@@ -37,6 +70,14 @@ func (rs *runs) get(wid models.WorkflowId) (run, error) {
 			fmt.Errorf("Workflow `%s` has no instance.", wid))
 	}
 	return *r, nil
+}
+
+func (rs *runs) finishStep(wid models.WorkflowId, last bool, o outcome) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if r, ok := rs.byID[wid.String()]; ok {
+		r.finishStep(last, o)
+	}
 }
 
 func (rs *runs) end(wid models.WorkflowId) (run, bool) {

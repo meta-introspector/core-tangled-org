@@ -32,6 +32,8 @@ const (
 	defaultCapacityBackoffFirst = 5 * time.Second
 	defaultCapacityBackoffMax   = time.Minute
 	destroyTimeout              = time.Minute
+	defaultJobExitTimeout       = 2 * time.Minute
+	jobExitPoll                 = 2 * time.Second
 	settleWindow                = 5 * time.Second
 	setupStepIdx                = -1
 )
@@ -46,6 +48,7 @@ type Engine struct {
 	dev             bool
 	api             *nsapi.Client
 	capacityBackoff backoff
+	jobExitTimeout  time.Duration
 	runs            runs
 }
 
@@ -89,6 +92,7 @@ func New(l *slog.Logger, cfg *config.Config) (*Engine, error) {
 		issuer:          cfg.OIDC.Issuer,
 		dev:             cfg.Server.Dev,
 		capacityBackoff: backoff{first: defaultCapacityBackoffFirst, max: defaultCapacityBackoffMax},
+		jobExitTimeout:  defaultJobExitTimeout,
 		runs:            runs{byID: map[string]*run{}},
 	}, nil
 }
@@ -121,7 +125,7 @@ func (e *Engine) AcquireWorkflowSlot(ctx context.Context, wid models.WorkflowId,
 	if err != nil {
 		return nil, e.failure(ctx, p, fmt.Sprintf("Signing in to Namespace workspace `%s` failed.", p.workspace), wf.RepoDID, err)
 	}
-	inst, err := e.createWhenThereIsRoom(ctx, token, p.instanceSpec(fmt.Sprintf("Tangled workflow %s", wid)), queued.Add(e.WorkflowTimeout()), p, wf.RepoDID)
+	inst, err := e.createWhenThereIsRoom(ctx, token, p.instanceSpec(fmt.Sprintf("Tangled workflow %s", wid), wf.RepoDID, wf.Name), queued.Add(e.WorkflowTimeout()), p, wf.RepoDID)
 	if err != nil {
 		return nil, err
 	}
@@ -296,6 +300,7 @@ func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.W
 	stdout, stderr := &lossyWriter{w: wfLogger.DataWriter(idx, "stdout")}, &lossyWriter{w: wfLogger.DataWriter(idx, "stderr")}
 	code, err := e.api.Run(ctx, r.token, r.inst, r.plan.host.step(step.Command(), env, root), stdout, stderr)
 	settle(ctx, err)
+	e.runs.finishStep(wid, idx == len(w.Steps)-1, stepOutcome(ctx, err, code))
 	if lost := errors.Join(stdout.err, stderr.err); lost != nil {
 		e.l.Warn("step output was lost, the step ran on", "wid", wid.String(), "step", idx, "instance", r.inst.ID, "err", lost)
 	}
@@ -333,12 +338,42 @@ func (e *Engine) DestroyWorkflow(ctx context.Context, wid models.WorkflowId) err
 	if !ok {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), destroyTimeout)
+	ctx = context.WithoutCancel(ctx)
+	if r.endsAsJob() && e.endJob(ctx, r) {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, destroyTimeout)
 	defer cancel()
 	if err := e.api.Destroy(ctx, r.token, r.inst.ID); err != nil {
 		return fmt.Errorf("Destroying Namespace instance `%s` failed; its deadline will still end it: %w", r.inst.ID, err)
 	}
 	return nil
+}
+
+// tell the job container how to exit, so namespace saves or drops its caches,
+// then wait for the instance to stop. false means destroy it
+func (e *Engine) endJob(ctx context.Context, r run) bool {
+	ctx, cancel := context.WithTimeout(ctx, e.jobExitTimeout)
+	defer cancel()
+	keep := r.keepsCache()
+	e.l.Info("ending the job container", "instance", r.inst.ID, "keep_cache", keep)
+	if _, err := e.api.Run(ctx, r.token, r.inst, r.plan.host.endJob(keep), io.Discard, io.Discard); err != nil {
+		e.l.Warn("couldn't end the job container, destroying its instance", "instance", r.inst.ID, "err", err)
+		return false
+	}
+	for {
+		d, err := e.api.Describe(ctx, r.token, r.inst.ID)
+		if err == nil && d.Status != nsapi.StatusRunning {
+			e.l.Info("the job container stopped", "instance", r.inst.ID, "status", d.Status, "reasons", d.ShutdownReasons)
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			e.l.Warn("the job container didn't stop, destroying its instance", "instance", r.inst.ID)
+			return false
+		case <-time.After(jobExitPoll):
+		}
+	}
 }
 
 func planOf(wf *models.Workflow) (plan, error) {

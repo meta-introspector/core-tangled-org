@@ -19,12 +19,16 @@ var (
 	installNixMacOS string
 )
 
-func nixStep(h host, installer string) Step {
+func nixStep(h host, installer string, cached bool) Step {
 	env := map[string]string{"TANGLED_NIX_INSTALLER": installer}
 	if !h.runsContainer() {
+		if cached {
+			env["TANGLED_NIX_VOLUME"] = h.nixVolume
+		}
 		return Step{name: "Install Nix", kind: models.StepKindSystem, command: installNixMacOS, environment: env}
 	}
 	env["TANGLED_UID"] = h.uid
+	env["TANGLED_HOME"] = h.home
 	return Step{name: "Install Nix", kind: models.StepKindSystem, command: installNixLinux, environment: env, root: true}
 }
 
