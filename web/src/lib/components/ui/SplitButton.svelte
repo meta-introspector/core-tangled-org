@@ -3,13 +3,12 @@
 	import type { SvelteHTMLElements } from "svelte/elements";
 
 	export interface SplitButtonOption {
-		/** shown in the menu, where the options are read side by side and need to disambiguate */
 		label: string;
-		/** shown on the button once armed; falls back to `label` when the two can be the same */
-		buttonLabel?: string;
+		description?: string;
 		icon?: Component<SvelteHTMLElements["svg"]>;
 		onclick?: () => void;
 		danger?: boolean;
+		disabled?: boolean;
 	}
 </script>
 
@@ -32,6 +31,7 @@
 		align?: DropdownVariants["align"];
 		side?: DropdownProps["side"];
 		menuLabel?: string;
+		menuClass?: string;
 		disabled?: boolean;
 		loading?: boolean;
 		class?: string;
@@ -46,6 +46,7 @@
 		align = "right",
 		side,
 		menuLabel = "More options",
+		menuClass,
 		disabled = false,
 		loading = false,
 		class: className,
@@ -54,7 +55,10 @@
 
 	// options can be built from a filtered list, so neither an empty array nor a
 	// stale index may reach options[selected]
-	const current = $derived(options[Math.min(Math.max(selected, 0), options.length - 1)]);
+	const picked = $derived(options[Math.min(Math.max(selected, 0), options.length - 1)]);
+	const current = $derived(
+		picked?.disabled ? (options.find((option) => !option.disabled) ?? picked) : picked
+	);
 </script>
 
 {#if current}
@@ -69,7 +73,7 @@
 			icon={current.icon}
 			onclick={current.onclick}
 		>
-			<span>{current.buttonLabel ?? current.label}</span>
+			<span>{current.label}</span>
 		</Button>
 		<!-- the menu stays open even when the armed option is disabled, so a caller
 		     can gate one option (a conflicting merge, say) without trapping the user -->
@@ -81,6 +85,7 @@
 			{align}
 			{side}
 			label={menuLabel}
+			{menuClass}
 			testid="options"
 		>
 			{#snippet trigger()}
@@ -92,10 +97,21 @@
 					data-index={index}
 					icon={option.icon}
 					danger={option.danger}
+					disabled={option.disabled}
+					class={option.description ? "disabled:text-foreground-default" : undefined}
 					{size}
 					onclick={() => (selected = index)}
 				>
-					{option.label}
+					{#if option.description}
+						<span class="flex flex-col">
+							<span>{option.label}</span>
+							<span class="typography-paragraph-small text-foreground-subtle"
+								>{option.description}</span
+							>
+						</span>
+					{:else}
+						{option.label}
+					{/if}
 				</DropdownItem>
 			{/each}
 		</Dropdown>

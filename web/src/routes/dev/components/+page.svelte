@@ -476,7 +476,7 @@
 		variant="primary"
 		options={[
 			{ label: "Rebase & merge", icon: GitMerge },
-			{ label: "Manually mark as merged", buttonLabel: "Merge manually", icon: CircleCheck },
+			{ label: "Manually mark as merged", icon: CircleCheck },
 			{ label: "Close without merging", icon: Trash2, danger: true }
 		]}
 	/>
