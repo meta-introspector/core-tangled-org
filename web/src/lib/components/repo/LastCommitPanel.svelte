@@ -19,7 +19,7 @@
 <div
 	class="mb-sm hidden flex-wrap items-center justify-between gap-xs typography-paragraph-small md:flex"
 >
-	<div class="flex min-w-0 flex-wrap items-center gap-xs">
+	<div class="flex min-w-0 flex-wrap items-center gap-sm">
 		{#if commit.authorHandle || commit.authorName}
 			<CommitAuthor
 				name={commit.authorName}
@@ -27,13 +27,11 @@
 				did={commit.authorDid}
 				handle={commit.authorHandle}
 			/>
-			<Separator variant="dot" class="text-foreground-subtle!" />
 		{/if}
 		<a {href} class="min-w-0 truncate text-foreground-default no-underline hover:underline">
 			{commit.subject}
 		</a>
 		{#if commit.when}
-			<Separator variant="dot" class="text-foreground-subtle!" />
 			<span class="text-foreground-muted"><TimeAgo value={commit.when} /></span>
 		{/if}
 	</div>

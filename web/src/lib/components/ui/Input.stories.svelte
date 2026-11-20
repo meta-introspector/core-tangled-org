@@ -106,7 +106,7 @@
 			bind:tags={topics}
 			label="Topics"
 			placeholder="Add a topic"
-			hint="Enter adds · Backspace removes"
+			hint="Enter adds, Backspace removes"
 		/>
 	</div>
 </Story>

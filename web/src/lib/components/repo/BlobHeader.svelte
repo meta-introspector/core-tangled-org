@@ -109,20 +109,14 @@
 			class="flex min-w-0 flex-wrap items-center gap-x-md gap-y-2xs typography-paragraph-small whitespace-nowrap text-foreground-muted"
 		>
 			{#if hasStats}
-				<span class="flex items-center gap-xs">
+				<span class="flex items-center gap-md">
 					{#if sizeLabel}
 						<span>{sizeLabel}</span>
-					{/if}
-					{#if sizeLabel && lines !== null}
-						<Separator variant="dot" />
 					{/if}
 					{#if lines !== null}
 						<span>{lines.toLocaleString("en")} {plural(lines, "line", "lines")}</span>
 					{/if}
 					{#if timeLabel}
-						{#if sizeLabel || lines !== null}
-							<Separator variant="dot" />
-						{/if}
 						<span>{timeLabel}</span>
 					{/if}
 				</span>

@@ -16,7 +16,7 @@
 	let { commit, top, right, height, onKeep, onLeave }: Props = $props();
 
 	const author = $derived(commit.author);
-	const label = $derived(`${commit.subject}\n${commit.sha} · ${formatDateTime(commit.when)}`);
+	const label = $derived(`${commit.subject}\n${commit.sha}\n${formatDateTime(commit.when)}`);
 
 	let element = $state<HTMLElement>();
 
@@ -46,7 +46,6 @@
 		{/if}
 		<span>{author.handle ?? author.name}</span>
 	</span>
-	<span aria-hidden="true">·</span>
 	<TimeAgo value={commit.when} variant="full" />
 </div>
 

@@ -52,7 +52,7 @@
 				}}
 			/>
 			<output class="typography-monospace-regular">
-				viewing {show(viewed)} · {commits} commit{commits === 1 ? "" : "s"}
+				viewing {show(viewed)}, {commits} commit{commits === 1 ? "" : "s"}
 			</output>
 		</div>
 	{/snippet}

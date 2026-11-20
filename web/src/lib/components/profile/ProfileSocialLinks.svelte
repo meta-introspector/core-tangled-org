@@ -55,7 +55,7 @@
 		className
 	)}
 >
-	<div class="flex items-center gap-xs px-xs py-2xs">
+	<div class="flex items-center gap-sm px-xs py-2xs">
 		<UsersRound class="size-3.5 shrink-0" aria-hidden="true" />
 		<Link
 			data-testid="followersCount"
@@ -70,7 +70,6 @@
 			{pluralize(followers, "follower", "followers")}
 		</Link>
 		{#if following !== undefined}
-			<span class="text-foreground-muted">·</span>
 			<Link
 				data-testid="followingCount"
 				data-count={following}

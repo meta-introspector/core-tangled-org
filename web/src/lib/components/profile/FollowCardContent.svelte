@@ -5,7 +5,6 @@
 	import FollowButton from "#lib/components/profile/FollowButton.svelte";
 	import type { FollowChange, PersonData } from "#lib/components/profile/types.ts";
 	import { createOptimisticCount } from "#lib/optimistic.svelte.ts";
-	import Separator from "#lib/components/ui/Separator.svelte";
 	import { formatCount, pluralize } from "#lib/format.ts";
 	import { profileIdentifier } from "#lib/api/identity.ts";
 
@@ -75,7 +74,7 @@
 					{person.description}
 				</p>
 			{/if}
-			<div class="my-xs flex max-w-full items-center gap-xs truncate text-foreground-subtle">
+			<div class="my-xs flex max-w-full items-center gap-sm truncate text-foreground-subtle">
 				<Users class="size-3.5 shrink-0" />
 				<span
 					><a
@@ -84,7 +83,6 @@
 						>{pluralize(followerCount.value, "follower", "followers")}</a
 					></span
 				>
-				<Separator variant="dot" />
 				<span
 					><a
 						href={resolve(`${profilePath}?tab=following` as "/")}

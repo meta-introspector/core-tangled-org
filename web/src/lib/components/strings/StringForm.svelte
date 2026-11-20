@@ -7,7 +7,6 @@
 	import Input from "#lib/components/ui/Input.svelte";
 	import Spinner from "#lib/components/ui/Spinner.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
-	import Separator from "#lib/components/ui/Separator.svelte";
 	import ArrowUp from "$icon/arrow-up";
 	import Check from "$icon/check";
 	import X from "$icon/x";
@@ -134,11 +133,10 @@
 		</div>
 
 		<div class="flex items-center justify-between">
-			<div class="px-xs text-foreground-muted">
+			<div class="flex gap-md px-xs text-foreground-muted">
 				<span class="typography-monospace-small"
 					>{stats.lines} {plural(stats.lines, "line", "lines")}</span
 				>
-				<Separator variant="dot" class="px-2xs" />
 				<span
 					data-testid="contentBytes"
 					data-bytes={stats.bytes}
