@@ -63,6 +63,8 @@
 	import Ticket from "#lib/components/repo/tickets/Ticket.svelte";
 	import type { Person, PullSource } from "#lib/components/repo/tickets/TicketInfoBar.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
+	import { NO_ACCESS } from "#lib/api/access.ts";
+	import SignupPrompt from "#lib/components/ui/SignupPrompt.svelte";
 	import { isHandle, type Did } from "@atcute/lexicons/syntax";
 	import { cobRefOf, readFresh, StaleEditError } from "#lib/api/cob.ts";
 	import type { Blob } from "@atcute/lexicons/interfaces";
@@ -189,7 +191,8 @@
 				: undefined
 	);
 
-	const access = $derived(await data.viewerAccess);
+	const viewerAccess = $derived(await data.viewerAccess);
+	const access = $derived(auth.currentDid ? viewerAccess : NO_ACCESS);
 	const canPush = $derived(access.canPush);
 	const canAdminister = $derived(access.canAdminister);
 	const labels = $derived(await data.labels);
@@ -1105,13 +1108,17 @@
 		<Separator class="sm:hidden" />
 	{/if}
 
-	<PullReviewCommentForm
-		bind:this={commentForms[slot]}
-		{currentCommit}
-		pinToCommit={currentCommit !== head}
-		onsubmit={insertComment}
-		disabled={!auth.currentUser || data.commentsFailed}
-	/>
+	{#if auth.currentUser}
+		<PullReviewCommentForm
+			bind:this={commentForms[slot]}
+			{currentCommit}
+			pinToCommit={currentCommit !== head}
+			onsubmit={insertComment}
+			disabled={data.commentsFailed}
+		/>
+	{:else}
+		<SignupPrompt />
+	{/if}
 
 	<PullActions
 		pullState={pull.state}
