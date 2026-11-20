@@ -3,17 +3,20 @@
 	import { onDestroy } from "svelte";
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
-	import { createAction } from "#lib/action.svelte.ts";
+	import { createAction, createLoad } from "#lib/action.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { profileIdentifier, resolveMiniDoc } from "#lib/api/identity.ts";
-	import { inviteOrganizationMembers } from "#lib/api/orgMembers.ts";
+	import { inviteOrganizationMembers, listOrganizationRepos } from "#lib/api/orgMembers.ts";
 	import { searchActorsTypeahead } from "#lib/api/search.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
+	import OrganizationRepoTable from "#lib/components/organization/OrganizationRepoTable.svelte";
 	import DrillDown from "#lib/components/settings/DrillDown.svelte";
 	import FormActions from "#lib/components/settings/FormActions.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import Field from "#lib/components/ui/Field.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
+	import Spinner from "#lib/components/ui/Spinner.svelte";
 	import type { InputTag } from "#lib/components/ui/inputField.ts";
 	import User from "#lib/components/ui/User.svelte";
 	import { plural } from "#lib/format.ts";
@@ -33,6 +36,9 @@
 	const backHref = $derived(`/${profileIdentifier(handle, did)}?tab=settings&section=members`);
 
 	let tags = $state<InputTag[]>([]);
+	let selectedRepos = $state<string[]>([]);
+
+	const repos = createLoad(() => listOrganizationRepos(bobbin, did, handle));
 	let suggestions = $state<InputTag[]>([]);
 	let searching = $state(false);
 	let dids = $state<Record<string, Did>>({});
@@ -91,7 +97,20 @@
 			})
 		);
 		if (invitees.includes(agent.sub as Did)) throw new Error("You are already a member.");
-		await inviteOrganizationMembers(agent, did as Did, invitees);
+		const chosen = new Set(selectedRepos);
+		const failed = await inviteOrganizationMembers(
+			agent,
+			did as Did,
+			invitees,
+			(repos.data ?? []).filter((repo) => chosen.has(repo.repoDid))
+		);
+		if (failed.length > 0) {
+			tags = [];
+			selectedRepos = [];
+			throw new Error(
+				`Members were invited, but could not be added as collaborators on ${failed.map((repo) => repo.name).join(", ")}. Add them in the access settings of each repository.`
+			);
+		}
 		await goto(resolve(backHref as "/"));
 	});
 
@@ -131,6 +150,25 @@
 			<User handle={t.value} did={dids[t.value]} size="regular" />
 		{/snippet}
 	</Input>
+
+	<Field label="Repositories" group class="mt-lg">
+		<p class="typography-paragraph-small text-foreground-muted">
+			Add the new members as collaborators on these repositories.
+		</p>
+		{#if repos.loading}
+			<p class="flex items-center gap-xs typography-paragraph-small text-foreground-muted">
+				<Spinner class="size-4" />
+				Loading the repositories of this organization…
+			</p>
+		{:else}
+			<OrganizationRepoTable
+				repos={repos.data ?? []}
+				bind:selected={selectedRepos}
+				disabled={invite.loading}
+			/>
+		{/if}
+		<ErrorAlert label={repos.error} />
+	</Field>
 
 	<ErrorAlert label={invite.error} />
 
