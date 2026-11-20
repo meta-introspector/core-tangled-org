@@ -1183,6 +1183,31 @@ func TestARenameStartsItsBackoffOverFromAMinute(t *testing.T) {
 	}
 }
 
+func TestASpaceThatComesBackStartsItsClaimBackoffOverFromAMinute(t *testing.T) {
+	for kind, notice := range map[string]delxrpc.SpaceNoticeKind{"lapse": delxrpc.SpaceLapsed, "delete": delxrpc.SpaceDeleted} {
+		t.Run(kind, func(t *testing.T) {
+			w := newSpaceWorld(t)
+			delete(w.pocket.declared, ownerDid+"/my-repo")
+			w.synced(t)
+			ctx := context.Background()
+			for range 8 {
+				w.now = w.now.Add(time.Hour + time.Second)
+				w.checkClaims(ctx)
+			}
+
+			w.handle(delxrpc.SpaceNotice{Kind: notice, Spaces: []syntax.DID{repoDid}})
+			w.fillSpace(t)
+			asked := w.pocket.asked
+			w.now = w.now.Add(time.Minute + time.Second)
+			w.checkClaims(ctx)
+
+			if w.pocket.asked != asked+1 {
+				t.Errorf("pocket was asked %d times a minute after the space came back and missed, want 1", w.pocket.asked-asked)
+			}
+		})
+	}
+}
+
 func TestAPublishedRepoIsNotSyncedOrForgottenAsPrivateAgain(t *testing.T) {
 	w := newSpaceWorld(t)
 	w.synced(t)

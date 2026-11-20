@@ -364,6 +364,13 @@ func (s *privateSync) wipe(space syntax.DID) error {
 func (s *privateSync) forget(space syntax.DID, forget func(deldb.Execer, string) error) error {
 	s.dirty.Remove(space)
 	s.failed.Remove(space)
+	s.mu.Lock()
+	for key := range s.missed {
+		if key.space == space {
+			delete(s.missed, key)
+		}
+	}
+	s.mu.Unlock()
 	private, err := deldb.IsPrivate(s.ing.db, space.String())
 	if err != nil || !private {
 		return err
