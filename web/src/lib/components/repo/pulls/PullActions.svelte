@@ -1,14 +1,10 @@
 <script module lang="ts">
 	export type MergeStyle = "rebase" | "merge" | "manual";
 
-	const MERGE_STYLES: {
-		style: MergeStyle;
-		label: string;
-		buttonLabel: string;
-	}[] = [
-		{ style: "rebase", label: "Rebase", buttonLabel: "Rebase & merge" },
-		{ style: "merge", label: "Merge", buttonLabel: "Merge" },
-		{ style: "manual", label: "Manually mark as merged", buttonLabel: "Merge manually" }
+	const MERGE_STYLES: { style: MergeStyle; label: string }[] = [
+		{ style: "rebase", label: "Rebase & merge" },
+		{ style: "merge", label: "Merge" },
+		{ style: "manual", label: "Manually mark as merged" }
 	];
 </script>
 
@@ -60,7 +56,6 @@
 		error
 	}: Props = $props();
 
-	let mergeChoice = $state(0);
 	let deleteConfirmOpen = $state(false);
 	let closeConfirmOpen = $state(false);
 
@@ -74,15 +69,26 @@
 		onChangeState?.("closed");
 	};
 
-	const options = $derived(
-		MERGE_STYLES.map((option) => ({
-			icon: GitMerge,
-			label: option.label,
-			buttonLabel: option.buttonLabel,
-			onclick: () => onMerge?.(option.style)
-		}))
+	const blockedReason = $derived(
+		conflicted
+			? "Conflicts with the target branch. Rebase and resubmit the pull request to merge."
+			: waitingForMirror
+				? "Available once this pull is prepared."
+				: undefined
 	);
-	const armed = $derived(MERGE_STYLES[Math.min(mergeChoice, MERGE_STYLES.length - 1)]);
+
+	const options = $derived(
+		MERGE_STYLES.map((option) => {
+			const blocked = option.style !== "manual" && !!blockedReason;
+			return {
+				icon: GitMerge,
+				label: option.label,
+				description: blocked ? blockedReason : undefined,
+				disabled: blocked,
+				onclick: () => onMerge?.(option.style)
+			};
+		})
+	);
 </script>
 
 <div class="flex gap-xs">
@@ -97,10 +103,9 @@
 				class="flex-1"
 				variant="primary"
 				side="top"
-				bind:selected={mergeChoice}
+				menuClass="w-80"
 				{options}
 				{loading}
-				disabled={armed.style !== "manual" && (conflicted || !!waitingForMirror)}
 			/>
 		{/if}
 	{:else}

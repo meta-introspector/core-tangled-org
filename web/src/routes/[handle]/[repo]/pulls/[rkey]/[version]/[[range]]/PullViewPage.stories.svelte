@@ -441,9 +441,18 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	args={{ data: pageData({ viewerCanPush: true }) }}
 	parameters={{ auth: asAuthor, pullFetch: { conflicted: true } }}
 	play={async ({ canvas }) => {
-		await waitFor(() =>
-			expect(canvas.getByRole("button", { name: /rebase & merge/i })).toBeDisabled()
+		const manual = await waitFor(() =>
+			visible(canvas.getAllByRole("button", { name: "Manually mark as merged" }))
 		);
+		await expect(manual).toBeEnabled();
+		await userEvent.click(
+			visible(within(manual.parentElement!).getAllByRole("button", { name: "More options" }))
+		);
+		const page = within(document.body);
+		const rebase = await page.findByRole("menuitem", { name: /^rebase & merge/i });
+		await expect(rebase).toBeDisabled();
+		await expect(rebase).toHaveTextContent("Conflicts with the target branch");
+		await userEvent.keyboard("{Escape}");
 		// a conflicted file is a link into the diff, and the diff virtualizes its
 		// cards: the click has to hand the scroller the file instead of leaving
 		// the browser hunting for an element id that never exists
