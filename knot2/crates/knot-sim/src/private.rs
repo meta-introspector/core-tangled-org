@@ -358,7 +358,7 @@ impl Model {
     }
 
     // createRepo allows both indexers as the owner's entries on every private repo, and the owner
-    // never loses access here, so only the leases differ. every entry takes the default ttl
+    // never loses access here, so only the leases differ. every entry gets the default ttl
     pub(crate) fn covered(&self) -> Vec<(usize, usize, i64)> {
         self.leases
             .iter()
@@ -811,7 +811,9 @@ fn check_spaces(
     let label = format!("{at}: listSpaces as {}", who.label());
     let wanted: Option<Vec<(String, Option<String>)>> = match who {
         Who::Anon => None,
-        Who::Indexer(index) if !model.private.contains(&true) || !indexer_lists(index, LIST_SPACES) => {
+        Who::Indexer(index)
+            if !model.private.contains(&true) || !indexer_lists(index, LIST_SPACES) =>
+        {
             Some(Vec::new())
         }
         Who::Indexer(index) => Some(
