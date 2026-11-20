@@ -3,8 +3,9 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use axum::response::Response;
-use http::{HeaderMap, StatusCode};
+use http::{HeaderMap, StatusCode, header};
 use jacquard_common::types::tid::Tid;
+use knot_acl::Member;
 use knot_git::Repo;
 use knot_index::Resolved;
 use knot_record::chain;
@@ -28,7 +29,7 @@ const OPS_MAX: usize = 1000;
 const SPACES_DEFAULT: usize = 50;
 const SPACES_MAX: usize = 100;
 
-// keep the did out of the message or missing and hidden would read differently
+// don't put the did in the message, or missing and hidden would read differently
 fn space_not_found() -> XrpcError {
     XrpcError::named(
         StatusCode::BAD_REQUEST,
@@ -170,20 +171,19 @@ pub(crate) async fn list_spaces<H: HttpTransport, C: Clock>(
     method: Method,
     ValidatedQuery(params): ValidatedQuery<ListSpacesParams>,
 ) -> Result<Response, XrpcError> {
-    // no repo is named so any audience the knot accepts works
-    let viewer = state.reader(&headers, &method, &state.knot_repo).await?;
-    let Some(account) = viewer.account() else {
+    if !headers.contains_key(header::AUTHORIZATION) {
         return Err(XrpcError::auth_required("listing spaces needs a login"));
-    };
-    // a did on any indexer list gets only the indexer view, its own private repos are skipped
-    let listing = state.index.repos_listing(account);
-    let spaces = if listing.is_empty() {
-        state
+    }
+    // no repo is given so any audience the knot accepts works
+    let proof = state
+        .reader_proof(&headers, &method, &state.knot_repo)
+        .await?;
+    let spaces = match Member::admit(proof.clone(), &state.indexers) {
+        Ok(member) => state
             .index
-            .private_repos_of(account)
-            .map(|repos| repos.into_iter().map(|repo| (repo, None)).collect())
-    } else {
-        Resolved::Ready(indexer_spaces(&state, account, listing, method.nsid())?)
+            .private_repos_of(member.did())
+            .map(|repos| repos.into_iter().map(|repo| (repo, None)).collect()),
+        Err(_) => Resolved::Ready(indexer_spaces(&state, proof.did(), method.nsid())),
     };
     let Resolved::Ready(spaces) = spaces else {
         return Err(crate::reads::warming());
@@ -194,13 +194,15 @@ pub(crate) async fn list_spaces<H: HttpTransport, C: Clock>(
     )
 }
 
+// an indexer with no live entry for this method gets an empty list, like one listed nowhere
 fn indexer_spaces<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     indexer: &AccountDid,
-    listing: Vec<RepoDid>,
     method: &Nsid,
-) -> Result<Vec<(RepoDid, Option<UnixSeconds>)>, XrpcError> {
-    let allowed: BTreeSet<RepoDid> = listing
+) -> Vec<(RepoDid, Option<UnixSeconds>)> {
+    let allowed: BTreeSet<RepoDid> = state
+        .index
+        .repos_listing(indexer)
         .into_iter()
         .filter(|repo| {
             matches!(
@@ -209,15 +211,12 @@ fn indexer_spaces<H: HttpTransport, C: Clock>(
             )
         })
         .collect();
-    if allowed.is_empty() {
-        return Err(crate::indexer_refused(method));
-    }
     let leased = state.index.leases_of(&indexer.into(), state.now());
-    Ok(leased
+    leased
         .into_iter()
         .filter(|(repo, _)| allowed.contains(repo))
         .map(|(repo, expiry)| (repo, Some(expiry)))
-        .collect())
+        .collect()
 }
 
 fn spaces_page(

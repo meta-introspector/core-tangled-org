@@ -323,14 +323,22 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         if !headers.contains_key(AUTHORIZATION) {
             return Ok(self.linked_viewer(method, repo));
         }
+        let proof = self.reader_proof(headers, method, repo).await?;
+        self.viewer_of(proof, method.nsid(), Some(repo))
+    }
+
+    pub(crate) async fn reader_proof(
+        &self,
+        headers: &HeaderMap,
+        method: &Method,
+        repo: &RepoDid,
+    ) -> Result<Authenticated, XrpcError> {
         let token = bearer(headers)?;
         let audience = knot_atproto::token_audience(&token)
             .ok()
             .filter(|aud| aud == repo);
-        let proof = self
-            .verify_reusable(&token, method.nsid(), audience.as_ref())
-            .await?;
-        self.viewer_of(proof, method.nsid(), Some(repo))
+        self.verify_reusable(&token, method.nsid(), audience.as_ref())
+            .await
     }
 
     // rejected links read as anonymous because an error leaks private repos

@@ -811,8 +811,9 @@ fn check_spaces(
     let label = format!("{at}: listSpaces as {}", who.label());
     let wanted: Option<Vec<(String, Option<String>)>> = match who {
         Who::Anon => None,
-        Who::Indexer(_) if !model.private.contains(&true) => Some(Vec::new()),
-        Who::Indexer(index) if !indexer_lists(index, LIST_SPACES) => None,
+        Who::Indexer(index) if !model.private.contains(&true) || !indexer_lists(index, LIST_SPACES) => {
+            Some(Vec::new())
+        }
         Who::Indexer(index) => Some(
             model
                 .covered()

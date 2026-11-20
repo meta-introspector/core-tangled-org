@@ -274,3 +274,45 @@ async fn a_did_that_listens_as_an_indexer_is_refused_as_an_account_with_no_entri
     assert_eq!(fetch_as(&world, &quill).await, StatusCode::UNAUTHORIZED);
     assert_eq!(fetch_as(&world, &ink()).await, StatusCode::OK);
 }
+
+async fn spaces_answer(world: &World, actor: &AccountDid) -> (StatusCode, String) {
+    let headers = bearer_headers(&nsid(LIST_SPACES), actor, &knot_service_did());
+    let (status, _, body) = get_with_headers(world, &format!("/xrpc/{LIST_SPACES}"), headers).await;
+    (status, String::from_utf8_lossy(&body).into_owned())
+}
+
+#[tokio::test]
+async fn an_indexer_whose_every_entry_is_blocked_lists_what_an_indexer_listed_nowhere_lists() {
+    let world = world_declaring(&[DESCRIBE, LIST_SPACES]);
+    let nowhere = spaces_answer(&world, &bobbin()).await;
+    assert_eq!(nowhere.0, StatusCode::OK, "{}", nowhere.1);
+
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
+    let entry = Indexers::new(vec![declared(bobbin().as_str(), &[DESCRIBE, LIST_SPACES])]).unwrap();
+    world.list_indexers_as(&hidden, &entry, &owner(), &[ServiceDid::from(bobbin())]);
+    lease(&world, &hidden);
+    assert_eq!(spaces_answer(&world, &bobbin()).await, nowhere);
+}
+
+// a plain account has an entry only if its did doc stopped publishing #tangled_indexer
+// after the entry was written
+#[tokio::test]
+async fn an_account_named_by_a_stale_entry_lists_its_own_private_repos() {
+    let world = World::new();
+    let listing = world.fixture_repo("listing", Visibility::Private);
+    let entry = Indexers::new(vec![declared(ink().as_str(), &[DESCRIBE, LIST_SPACES])]).unwrap();
+    world.list_indexers_as(&listing, &entry, &owner(), &[]);
+    let own = world.fixture_repo("own", Visibility::Private);
+    world.add_collaborator(&own, &ink(), &owner(), UnixSeconds::new(1_000));
+
+    let (status, body) = spaces_answer(&world, &ink()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let page: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let spaces: Vec<&str> = page["spaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|space| space["uri"].as_str().unwrap())
+        .collect();
+    assert_eq!(spaces, vec![own.as_str()]);
+}
