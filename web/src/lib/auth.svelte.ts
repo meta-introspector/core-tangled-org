@@ -32,6 +32,7 @@ import {
 	saveAccounts,
 	upsertAccount
 } from "#lib/auth/accounts.ts";
+import { fetchClientAssertion } from "#lib/auth/clientAssertion.ts";
 import { revokeAllOrgSessions, revokeOrgSessionsFor } from "#lib/auth/orgSessions.ts";
 import { consumePendingCallback, writePendingLogin } from "#lib/auth/pending.ts";
 import { safeReturnTo } from "#lib/auth/returnTo.ts";
@@ -54,6 +55,7 @@ const PLC_DIRECTORY_URL = (import.meta.env.VITE_PLC_DIRECTORY_URL as string | un
 
 // set by createAuth from the web config
 let handleBobbinUrl = "";
+let clientAssertion = false;
 
 export const handleResolver = handleResolverFor(HANDLE_RESOLVER_URLS, () => handleBobbinUrl);
 
@@ -158,6 +160,7 @@ const configure = () => {
 			redirect_uri: OAUTH_REDIRECT_URI
 		},
 		identityResolver,
+		fetchClientAssertion: clientAssertion ? fetchClientAssertion : undefined,
 		onPersistError: (sub, cause) =>
 			console.error(`could not store ${sub}'s session, it ends with this tab`, cause)
 	});
@@ -245,11 +248,13 @@ const returnToFromState = (state: object | null): string => {
 
 export const createAuth = (
 	bobbinUrl: string,
-	initial?: { did: string; handle: string } | null
+	initial?: { did: string; handle: string } | null,
+	{ oauthClientAssertion = false } = {}
 ): Auth => {
 	const seed = initial ?? null;
 	const bobbinUrlValue = bobbinUrl;
 	handleBobbinUrl = bobbinUrl;
+	clientAssertion = oauthClientAssertion;
 	let state = $state<AuthState>(
 		seed
 			? {

@@ -24,7 +24,9 @@
 	untrack(() => setBlobUrl(data.publicConfig.blobUrl));
 	setSsrBudget();
 
-	const auth = untrack(() => createAuth(data.publicConfig.bobbinUrl, data.auth));
+	const auth = untrack(() =>
+		createAuth(data.publicConfig.bobbinUrl, data.auth, data.publicConfig)
+	);
 	setContext(AUTH_KEY, auth);
 
 	const notifications = untrack(() =>

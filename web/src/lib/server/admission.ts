@@ -75,6 +75,7 @@ type GateKind = "page" | "heavy";
 // writes, probes, git and anything no route answers never wait
 const UNGATED = new Set([
 	"/oauth-client-metadata.json",
+	"/oauth-jwks.json",
 	"/[handle]/info/refs",
 	"/[handle]/[repo]/info/refs",
 	"/[handle]/[repo]/git-upload-pack",

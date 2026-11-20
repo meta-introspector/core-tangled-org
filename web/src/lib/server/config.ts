@@ -1,5 +1,6 @@
 import * as env from "$app/env/private";
 import { knotOf, type KnotOrigin } from "#lib/api/syntax.ts";
+import type { EcPublicJwk } from "#lib/auth/jwk.ts";
 
 // accepts comma-separated entries, ignoring empties
 const list = (value: string | undefined): string[] => {
@@ -18,6 +19,9 @@ const limit = (value: string | undefined, fallback: number) => {
 	const parsed = Number(raw);
 	return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
 };
+
+const flag = (value: string | undefined) =>
+	["1", "true"].includes(value?.trim().toLowerCase() ?? "");
 
 const cleanUrl = (value: string | undefined, fallback: string) => {
 	const raw = value?.trim() || fallback;
@@ -44,6 +48,39 @@ const liarPdsUrl = (value: string | undefined): string => {
 			`LIAR_PDS_URL must be an http(s) URL like https://liar.tangled.sh, got "${raw}"`
 		);
 	return raw;
+};
+
+export type OAuthClientKey = EcPublicJwk & { kid: string; d: string };
+
+const isClientKey = (key: unknown): key is OAuthClientKey => {
+	if (!key || typeof key !== "object") return false;
+	const { kty, crv, kid, x, y, d } = key as Record<string, unknown>;
+	return (
+		kty === "EC" &&
+		crv === "P-256" &&
+		[kid, x, y, d].every((value) => typeof value === "string" && value !== "")
+	);
+};
+
+// accepts a jwks object, an array, or a single key without echoing it on error
+const oauthClientKeys = (value: string | undefined): OAuthClientKey[] => {
+	const raw = value?.trim();
+	if (!raw) return [];
+	let parsed: unknown = null;
+	try {
+		parsed = JSON.parse(raw);
+	} catch {}
+	const keys = Array.isArray(parsed)
+		? parsed
+		: ((parsed as { keys?: unknown } | null)?.keys ?? [parsed]);
+	if (
+		!Array.isArray(keys) ||
+		keys.length === 0 ||
+		!keys.every(isClientKey) ||
+		new Set(keys.map((key) => key.kid)).size !== keys.length
+	)
+		throw new Error("OAUTH_CLIENT_JWKS must hold private P-256 JWKs, each with its own kid");
+	return keys.map(({ kty, crv, kid, x, y, d }) => ({ kty, crv, kid, x, y, d }));
 };
 
 export type WebConfig = {
@@ -104,6 +141,9 @@ export type WebConfig = {
 	otlpServiceName: string;
 	/** `key=value,key=value`, where cloud run's region comes in */
 	otlpResourceAttributes: string;
+	/** first key signs new sessions and empty keeps the client public */
+	oauthClientKeys: OAuthClientKey[];
+	oauthPrivateKeyJwt: boolean;
 };
 
 export type PublicWebConfig = Pick<
@@ -131,6 +171,7 @@ export type PublicWebConfig = Pick<
 > & {
 	/** camo has a secret, so markup can route images through it */
 	camoEnabled: boolean;
+	oauthClientAssertion: boolean;
 };
 
 type WebConfigEnv = {
@@ -169,6 +210,9 @@ type WebConfigEnv = {
 	SVFE_OTLP_AUTH?: string;
 	SVFE_OTLP_SERVICE_NAME?: string;
 	OTEL_RESOURCE_ATTRIBUTES?: string;
+	OAUTH_CLIENT_JWKS?: string;
+	/** flip to private_key_jwt only after OAUTH_CLIENT_JWKS has rolled out to open tabs */
+	OAUTH_PRIVATE_KEY_JWT?: string;
 	/** diff payloads above this many bytes are not buffered through the ssr
 	 * worker; the page refetches them from the browser instead. "0" disables */
 	SSR_DIFF_MAX_BYTES?: string;
@@ -225,14 +269,16 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	googleSiteVerification: list(values.GOOGLE_SITE_VERIFICATION),
 	liarPdsUrl: liarPdsUrl(values.LIAR_PDS_URL),
 	fosterKnotUrl: fosterKnotOrigin(values.FOSTER_KNOT_URL),
-	liarMock: ["1", "true"].includes(values.LIAR_MOCK?.trim().toLowerCase() ?? ""),
+	liarMock: flag(values.LIAR_MOCK),
 	posthogApiKey: values.POSTHOG_API_KEY?.trim() ?? "",
 	posthogHost: cleanUrl(values.POSTHOG_HOST, "https://eu.i.posthog.com"),
 	posthogEnv: values.POSTHOG_ENV?.trim() || "dev",
 	otlpEndpoint: cleanUrl(values.SVFE_OTLP_ENDPOINT, ""),
 	otlpAuth: values.SVFE_OTLP_AUTH?.trim() ?? "",
 	otlpServiceName: values.SVFE_OTLP_SERVICE_NAME?.trim() || "svfe",
-	otlpResourceAttributes: values.OTEL_RESOURCE_ATTRIBUTES?.trim() ?? ""
+	otlpResourceAttributes: values.OTEL_RESOURCE_ATTRIBUTES?.trim() ?? "",
+	oauthClientKeys: oauthClientKeys(values.OAUTH_CLIENT_JWKS),
+	oauthPrivateKeyJwt: flag(values.OAUTH_PRIVATE_KEY_JWT)
 });
 
 // every declared variable is present on $app/env/private, unset ones as undefined:
@@ -272,6 +318,7 @@ export const getPublicConfig = (platform?: App.Platform): PublicWebConfig => {
 		liarPdsUrl: config.liarPdsUrl,
 		fosterKnotUrl: config.fosterKnotUrl,
 		liarMock: config.liarMock,
-		camoEnabled: config.camoSecret !== ""
+		camoEnabled: config.camoSecret !== "",
+		oauthClientAssertion: config.oauthClientKeys.length > 0
 	};
 };

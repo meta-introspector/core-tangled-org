@@ -50,6 +50,8 @@ export const variables = defineEnvVars({
 	SVFE_OTLP_AUTH: optional,
 	SVFE_OTLP_SERVICE_NAME: optional,
 	OTEL_RESOURCE_ATTRIBUTES: optional,
+	OAUTH_CLIENT_JWKS: optional,
+	OAUTH_PRIVATE_KEY_JWT: optional,
 	// lib/server/github/env.ts
 	GITHUB_CLIENT_ID: optional,
 	GITHUB_CLIENT_SECRET: optional,

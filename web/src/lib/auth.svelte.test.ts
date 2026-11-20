@@ -137,4 +137,9 @@ describe("oauth setup", () => {
 		expect(error).toHaveBeenCalledWith(expect.stringContaining(alice), cause);
 		error.mockRestore();
 	});
+
+	it("stays a public client unless the server signs assertions", async () => {
+		await createAuth("http://bobbin.example", null).refresh();
+		expect(oauth.options?.fetchClientAssertion).toBeUndefined();
+	});
 });

@@ -71,3 +71,36 @@ describe("resolveConfig admission", () => {
 		});
 	});
 });
+
+describe("resolveConfig oauth client keys", () => {
+	const key = { kty: "EC", crv: "P-256", kid: "a", x: "x", y: "y", d: "secret-d" };
+	const keys = (value?: string) => resolveConfig({ OAUTH_CLIENT_JWKS: value }).oauthClientKeys;
+
+	it("is empty when unset, which keeps the client public", () => {
+		expect(keys()).toEqual([]);
+		expect(resolveConfig({ OAUTH_PRIVATE_KEY_JWT: "1" }).oauthClientKeys).toEqual([]);
+	});
+
+	it("takes a jwks, an array or a single key", () => {
+		const second = { ...key, kid: "b" };
+		expect(keys(JSON.stringify({ keys: [key, second] }))).toEqual([key, second]);
+		expect(keys(JSON.stringify([key, second]))).toEqual([key, second]);
+		expect(keys(JSON.stringify(key))).toEqual([key]);
+	});
+
+	it("keeps only the jwk members it signs with", () => {
+		expect(keys(JSON.stringify([{ ...key, use: "sig", key_ops: ["sign"] }]))).toEqual([key]);
+	});
+
+	it.each([
+		["broken json", "{"],
+		["no keys", "[]"],
+		["a public key", JSON.stringify([{ ...key, d: undefined }])],
+		["a key without a kid", JSON.stringify([{ ...key, kid: "" }])],
+		["another curve", JSON.stringify([{ ...key, crv: "P-384" }])],
+		["a repeated kid", JSON.stringify([key, key])]
+	])("rejects %s without echoing the secret", (_, value) => {
+		expect(() => keys(value)).toThrow(/OAUTH_CLIENT_JWKS/);
+		expect(() => keys(value)).not.toThrow(/secret-d/);
+	});
+});
