@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	getUnreadCount,
 	hydrateNotifications,
@@ -149,6 +149,86 @@ describe("list", () => {
 
 		expect(service.unread).toBe(0);
 		expect(readOf(service, unreadRow.uri)).toBe(true);
+	});
+});
+
+describe("polling", () => {
+	const alice = "did:plc:alice";
+	const auth = { currentDid: alice, agent: { sub: alice } } as unknown as Auth;
+	const mockedCount = vi.mocked(getUnreadCount);
+	const page = Object.assign(new EventTarget(), { hidden: false });
+	const show = (hidden: boolean) => {
+		page.hidden = hidden;
+		page.dispatchEvent(new Event("visibilitychange"));
+	};
+	const settle = () => vi.advanceTimersByTimeAsync(0);
+	const running: Array<() => void> = [];
+	const start = () => {
+		const stop = createNotifications(
+			auth,
+			"https://notifs.example",
+			"https://bobbin.example"
+		).start();
+		running.push(stop);
+		return stop;
+	};
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		vi.useFakeTimers();
+		vi.stubGlobal("document", page);
+		page.hidden = false;
+		mockedCount.mockResolvedValue({ count: 3 });
+	});
+
+	afterEach(() => {
+		for (const stop of running.splice(0)) stop();
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+	});
+
+	it("asks for the count on mount and on every interval while visible", async () => {
+		start();
+		await settle();
+		expect(mockedCount).toHaveBeenCalledTimes(1);
+
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(mockedCount).toHaveBeenCalledTimes(3);
+	});
+
+	it("stays quiet on mount and on the interval while the tab is hidden", async () => {
+		page.hidden = true;
+		start();
+
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(mockedCount).not.toHaveBeenCalled();
+	});
+
+	it("catches up once when a hidden tab becomes visible, then resumes the interval", async () => {
+		page.hidden = true;
+		start();
+		await vi.advanceTimersByTimeAsync(60_000);
+
+		show(false);
+		await settle();
+		expect(mockedCount).toHaveBeenCalledTimes(1);
+
+		await vi.advanceTimersByTimeAsync(15_000);
+		expect(mockedCount).toHaveBeenCalledTimes(2);
+
+		show(true);
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(mockedCount).toHaveBeenCalledTimes(2);
+	});
+
+	it("stops reacting to visibility once stopped", async () => {
+		page.hidden = true;
+		start()();
+
+		show(false);
+		await vi.advanceTimersByTimeAsync(60_000);
+
+		expect(mockedCount).not.toHaveBeenCalled();
 	});
 });
 

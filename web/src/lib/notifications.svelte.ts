@@ -234,7 +234,7 @@ export const createNotifications = (
 		if (timer !== undefined || typeof document === "undefined") return () => {};
 		timer = setInterval(tick, POLL_INTERVAL);
 		document.addEventListener("visibilitychange", onVisibilityChange);
-		if (tasks.size === 0) void refreshCount().catch(() => {});
+		if (tasks.size === 0) tick();
 		return () => {
 			clearInterval(timer);
 			timer = undefined;
