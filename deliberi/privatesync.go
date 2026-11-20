@@ -383,6 +383,14 @@ func (s *privateSync) pull(ctx context.Context, space syntax.DID, since string) 
 	if err != nil {
 		return err
 	}
+	// check the claim once per pull before any notifying op because apply reads the live manifest
+	var manifest, checked bool
+	check := func() {
+		if manifest && !checked {
+			checked = true
+			s.claim(ctx, space)
+		}
+	}
 	for cursor := ""; ; {
 		page, err := s.mirror.Ops(ctx, knot, space, since, cursor)
 		if err != nil {
@@ -391,11 +399,16 @@ func (s *privateSync) pull(ctx context.Context, space syntax.DID, since string) 
 		for n, op := range page.Ops {
 			// listRepoOps skips the since rev and returns whole commits
 			last := n == len(page.Ops)-1 || page.Ops[n+1].Rev != op.Rev
+			if slices.Contains(notifyingCollections, op.Collection) {
+				check()
+			}
 			if err := s.apply(ctx, knot, space, op, last); err != nil {
 				return err
 			}
+			manifest = manifest || op.Collection == repoManifestNSID
 		}
 		if page.Cursor == nil || *page.Cursor == "" {
+			check()
 			return nil
 		}
 		cursor = *page.Cursor
@@ -427,13 +440,7 @@ func (s *privateSync) apply(ctx context.Context, knot, space syntax.DID, op *org
 	if err != nil {
 		return err
 	}
-	if err := s.ing.applyPrivate(ctx, e, position); err != nil {
-		return err
-	}
-	if op.Collection == repoManifestNSID {
-		s.claim(ctx, space)
-	}
-	return nil
+	return s.ing.applyPrivate(ctx, e, position)
 }
 
 // manifests can spoof owner. pocket must name this space before notifying

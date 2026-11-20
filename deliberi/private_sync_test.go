@@ -677,6 +677,20 @@ func TestARenameIsClaimedAgainBeforeItNotifies(t *testing.T) {
 	}
 }
 
+func TestAPullWithSeveralManifestOpsAsksPocketOnce(t *testing.T) {
+	w := newSpaceWorld(t)
+	w.synced(t)
+	asked := w.pocket.asked
+
+	w.mirror.write(jetstream.CommitOperationUpdate, repoManifestNSID, "self", manifestNamed(ownerDid, "first-name"))
+	w.mirror.write(jetstream.CommitOperationUpdate, repoManifestNSID, "self", manifestNamed(ownerDid, "second-name"))
+	w.fillSpace(t)
+
+	if w.pocket.asked != asked+1 {
+		t.Errorf("pocket was asked %d times for one pull, want 1", w.pocket.asked-asked)
+	}
+}
+
 func TestARenamePocketCannotConfirmBlocksNewNoticesButKeepsOldOnes(t *testing.T) {
 	w := newSpaceWorld(t)
 	w.synced(t)
