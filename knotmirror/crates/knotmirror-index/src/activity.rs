@@ -9,9 +9,7 @@ use knotmirror_db::{ACTIVITY_MONTHS, ActivityRow, CommitActivity, Db, DbError, M
 use knotmirror_git::layout::Layout;
 use knotmirror_types::{backoff_us, now_us};
 use tokio_util::sync::CancellationToken;
-use tracing::{debug, error, info};
-
-use crate::IndexError;
+use tracing::{debug, error, info, warn};
 
 const BATCH_SIZE: i64 = 64;
 const SAVE_CHUNK: usize = 1_000;
@@ -26,21 +24,27 @@ pub struct ActivityRuntime {
     pub layout: Layout,
 }
 
-pub async fn run(poll_interval: Duration, rt: ActivityRuntime) -> Result<(), IndexError> {
+pub async fn run(poll_interval: Duration, rt: ActivityRuntime) {
     info!("commit activity worker started");
     let mut next_prune = rt.clock.now_instant();
 
     while !rt.cancel.is_cancelled() {
         if rt.clock.now_instant() >= next_prune {
             let window = MonthWindow::ending_at(now_us(&*rt.clock), ACTIVITY_MONTHS);
-            rt.db.prune_commit_activity(window.since).await?;
-            next_prune = rt.clock.now_instant() + PRUNE_INTERVAL;
+            match rt.db.prune_commit_activity(window.since).await {
+                Ok(()) => next_prune = rt.clock.now_instant() + PRUNE_INTERVAL,
+                Err(error) => warn!(%error, "pruning old commit activity failed"),
+            }
         }
 
         let rows = rt
             .db
             .pending_activity(now_us(&*rt.clock), BATCH_SIZE)
-            .await?;
+            .await
+            .unwrap_or_else(|error| {
+                warn!(%error, "listing repos due for commit counting failed");
+                Vec::new()
+            });
         if rows.is_empty() {
             tokio::select! {
                 () = rt.cancel.cancelled() => break,
@@ -56,7 +60,6 @@ pub async fn run(poll_interval: Duration, rt: ActivityRuntime) -> Result<(), Ind
     }
 
     info!("commit activity worker stopped");
-    Ok(())
 }
 
 async fn count_repo(rt: &ActivityRuntime, row: ActivityRow) {
@@ -373,5 +376,72 @@ mod tests {
             "{scan:?}"
         );
         assert_eq!(scan.commits.len(), 4);
+    }
+
+    #[tokio::test]
+    async fn a_database_error_in_a_pass_leaves_the_worker_running_for_the_next_pass() {
+        use bobbin_runtime::SystemClock;
+        use jacquard_common::deps::bytes::Bytes;
+        use knotmirror_db::test_support::test_db;
+        use knotmirror_db::{GitRefs, RefsUpsert};
+
+        let Some(db) = test_db().await else {
+            return;
+        };
+        let did = Did::new_owned("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa").unwrap();
+        let refs = GitRefs {
+            default_branch: "main".into(),
+            refs: Bytes::new(),
+        };
+        db.upsert_refs(RefsUpsert {
+            did: &did,
+            refs_cid: "cid",
+            refs: &refs,
+        })
+        .await
+        .unwrap();
+        sqlx::query("update repos set state = 'active'")
+            .execute(db.pool())
+            .await
+            .unwrap();
+
+        let dir = tempfile::tempdir().unwrap();
+        let cancel = CancellationToken::new();
+        let runtime = ActivityRuntime {
+            db: db.clone(),
+            clock: Arc::new(SystemClock::new()),
+            cancel: cancel.clone(),
+            layout: Layout::new(dir.path().to_path_buf()),
+        };
+
+        sqlx::query("alter table repos rename to repos_away")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        let mut task = tokio::spawn(run(Duration::from_millis(10), runtime));
+        let exited = tokio::time::timeout(Duration::from_millis(300), &mut task).await;
+        assert!(exited.is_err(), "the worker exited with {exited:?}");
+
+        sqlx::query("alter table repos_away rename to repos")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        let retried = async {
+            loop {
+                let retries: i32 = sqlx::query_scalar("select activity_retry_count from repos")
+                    .fetch_one(db.pool())
+                    .await
+                    .unwrap();
+                if retries > 0 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), retried)
+            .await
+            .expect("the next pass never counted the repo");
+        cancel.cancel();
+        task.await.unwrap();
     }
 }

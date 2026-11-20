@@ -18,7 +18,6 @@ knot-types = { workspace = true }
 gix = { workspace = true }
 jacquard-common = { workspace = true }
 scc = { workspace = true }
-thiserror = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
 tracing = { workspace = true }

@@ -4,10 +4,9 @@ use std::time::{Duration, Instant};
 
 use bobbin_runtime::Clock;
 use jacquard_common::types::did::Did;
-use knotmirror_db::{Db, DbError, IndexRow};
+use knotmirror_db::{Db, IndexRow};
 use knotmirror_git::layout::Layout;
 use knotmirror_types::{backoff_us, now_us};
-use thiserror::Error;
 use tokio::sync::{Notify, Semaphore};
 use tokio_util::sync::CancellationToken;
 use tracing::{Instrument as _, debug, error, info, warn};
@@ -29,12 +28,6 @@ pub struct IndexRuntime {
     pub cancel: CancellationToken,
     pub layout: Layout,
     pub notify: Arc<Notify>,
-}
-
-#[derive(Debug, Error)]
-pub enum IndexError {
-    #[error("database: {0}")]
-    Db(#[from] DbError),
 }
 
 struct Job {

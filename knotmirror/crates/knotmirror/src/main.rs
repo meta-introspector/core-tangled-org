@@ -400,8 +400,8 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
         ("index", Ok(()))
     });
     tasks.spawn(async move {
-        let res = knotmirror_index::activity::run(activity_poll, activity_runtime).await;
-        ("activity", res.map_err(anyhow::Error::from))
+        knotmirror_index::activity::run(activity_poll, activity_runtime).await;
+        ("activity", Ok(()))
     });
     if let Some(maintenance) = maintenance {
         tasks.spawn(async move {
