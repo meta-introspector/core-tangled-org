@@ -7,6 +7,8 @@ import (
 	"math"
 	"net"
 	"net/url"
+	"os"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/sethvargo/go-envconfig"
+	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/quota"
 	"tangled.org/core/xrpc/serviceauth"
 )
@@ -273,23 +276,33 @@ type Schedule struct {
 	Concurrency     int           `env:"CONCURRENCY, default=4"`
 }
 
+type NamespacePipelines struct {
+	Enabled         bool          `env:"ENABLED, default=false"`
+	WorkflowTimeout time.Duration `env:"WORKFLOW_TIMEOUT, default=30m"`
+	DefaultMachine  string        `env:"DEFAULT_MACHINE, default=linux/amd64:2x4"`
+	ComputeEndpoint string        `env:"COMPUTE_ENDPOINT, default=https://us.compute.namespaceapis.com"`
+	DefaultImage    string        `env:"DEFAULT_IMAGE, default=docker.io/nixos/nix:latest"`
+	IAMEndpoint     string        `env:"IAM_ENDPOINT, default=https://iam.namespaceapis.com"`
+}
+
 type Config struct {
-	Role             Role             `env:"SPINDLE_ROLE, default=standalone"`
-	Server           Server           `env:",prefix=SPINDLE_SERVER_"`
-	NixeryPipelines  NixeryPipelines  `env:",prefix=SPINDLE_NIXERY_PIPELINES_"`
-	MicroVMPipelines MicroVMPipelines `env:",prefix=SPINDLE_MICROVM_PIPELINES_"`
-	NixCache         NixCache         `env:",prefix=SPINDLE_NIX_CACHE_"`
-	Quota            Quota            `env:",prefix=SPINDLE_QUOTA_"`
-	ArtifactStores   ArtifactStores   `env:",prefix=SPINDLE_ARTIFACT_STORES_"`
-	LegacyS3         LegacyS3         `env:",prefix=SPINDLE_S3_"`
-	OIDC             OIDC             `env:",prefix=SPINDLE_OIDC_"`
-	Mill             Mill             `env:",prefix=SPINDLE_MILL_"`
-	Tracing          Tracing          `env:",prefix=SPINDLE_TRACING_"`
-	Logging          Logging          `env:",prefix=SPINDLE_LOGGING_"`
-	Cache            Cache            `env:",prefix=SPINDLE_CACHE_"`
-	Schedule         Schedule         `env:",prefix=SPINDLE_SCHEDULE_"`
-	Links            Links            `env:",prefix=SPINDLE_LINKS_"`
-	Contact          Contact          `env:",prefix=SPINDLE_CONTACT_"`
+	Role               Role               `env:"SPINDLE_ROLE, default=standalone"`
+	Server             Server             `env:",prefix=SPINDLE_SERVER_"`
+	NixeryPipelines    NixeryPipelines    `env:",prefix=SPINDLE_NIXERY_PIPELINES_"`
+	MicroVMPipelines   MicroVMPipelines   `env:",prefix=SPINDLE_MICROVM_PIPELINES_"`
+	NamespacePipelines NamespacePipelines `env:",prefix=SPINDLE_NAMESPACE_PIPELINES_"`
+	NixCache           NixCache           `env:",prefix=SPINDLE_NIX_CACHE_"`
+	Quota              Quota              `env:",prefix=SPINDLE_QUOTA_"`
+	ArtifactStores     ArtifactStores     `env:",prefix=SPINDLE_ARTIFACT_STORES_"`
+	LegacyS3           LegacyS3           `env:",prefix=SPINDLE_S3_"`
+	OIDC               OIDC               `env:",prefix=SPINDLE_OIDC_"`
+	Mill               Mill               `env:",prefix=SPINDLE_MILL_"`
+	Tracing            Tracing            `env:",prefix=SPINDLE_TRACING_"`
+	Logging            Logging            `env:",prefix=SPINDLE_LOGGING_"`
+	Cache              Cache              `env:",prefix=SPINDLE_CACHE_"`
+	Schedule           Schedule           `env:",prefix=SPINDLE_SCHEDULE_"`
+	Links              Links              `env:",prefix=SPINDLE_LINKS_"`
+	Contact            Contact            `env:",prefix=SPINDLE_CONTACT_"`
 }
 
 // executors don't know the mill's admission
@@ -332,6 +345,17 @@ func (c *Config) validate() error {
 	}
 	if c.Server.LogsAddr != "" && !isHostPort(c.Server.LogsAddr) {
 		return fmt.Errorf("SPINDLE_SERVER_LOGS_ADDR %q isn't host:port", c.Server.LogsAddr)
+	}
+	if c.NamespacePipelines.Enabled {
+		if c.Role == RoleExecutor {
+			return fmt.Errorf("SPINDLE_NAMESPACE_PIPELINES_ENABLED is for a standalone spindle or a mill, which mint the id tokens it runs on")
+		}
+		if c.OIDC.Issuer == "" {
+			return fmt.Errorf("SPINDLE_NAMESPACE_PIPELINES_ENABLED needs SPINDLE_OIDC_ISSUER and SPINDLE_OIDC_KEY_PATH: namespace trusts the issuer, not this spindle")
+		}
+		if timeout := c.NamespacePipelines.WorkflowTimeout; timeout <= 0 || timeout > models.MaxWorkflowTimeBudget {
+			return fmt.Errorf("SPINDLE_NAMESPACE_PIPELINES_WORKFLOW_TIMEOUT %s isn't a duration above zero and at most %s", timeout, models.MaxWorkflowTimeBudget)
+		}
 	}
 	switch c.Server.Admission {
 	case AdmissionClosed, AdmissionOpen:
@@ -487,6 +511,30 @@ func Load(ctx context.Context) (*Config, error) {
 	if err := cfg.validate(); err != nil {
 		return nil, err
 	}
+	if err := unknownEnv(os.Environ(), "SPINDLE_NAMESPACE_PIPELINES_", NamespacePipelines{}); err != nil {
+		return nil, err
+	}
 
 	return &cfg, nil
+}
+
+func unknownEnv(environ []string, prefix string, settings any) error {
+	known := map[string]bool{}
+	t := reflect.TypeOf(settings)
+	for i := range t.NumField() {
+		name, _, _ := strings.Cut(t.Field(i).Tag.Get("env"), ",")
+		known[prefix+name] = true
+	}
+	var unknown []string
+	for _, kv := range environ {
+		name, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(name, prefix) && !known[name] {
+			unknown = append(unknown, name)
+		}
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	slices.Sort(unknown)
+	return fmt.Errorf("%s isn't a setting this spindle has, it takes %s", strings.Join(unknown, ", "), strings.Join(slices.Sorted(maps.Keys(known)), ", "))
 }

@@ -219,7 +219,7 @@ func engineName(eng models.Engine) string {
 
 func boundEngineName(name string) string {
 	switch name {
-	case "dummy", "microvm", "nixery":
+	case "dummy", "microvm", "namespace", "nixery":
 		return name
 	default:
 		return "unknown"

@@ -37,6 +37,7 @@ import (
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/engines/dummy"
+	"tangled.org/core/spindle/engines/namespace"
 	"tangled.org/core/spindle/engines/nixery"
 	"tangled.org/core/spindle/identity"
 	"tangled.org/core/spindle/knotclient"
@@ -626,6 +627,13 @@ func localEngines(ctx context.Context, cfg *config.Config, d *db.DB, qStore quot
 		"nixery": nixeryEng,
 		"dummy":  dummy.New(logger),
 	}
+	if cfg.NamespacePipelines.Enabled {
+		nsEng, err := namespace.New(logger, cfg)
+		if err != nil {
+			return nil, err
+		}
+		engines["namespace"] = nsEng
+	}
 	microvmEng, err := newMicrovmEngine(ctx, cfg, d, qStore)
 	switch {
 	case errors.Is(err, errMicrovmUnsupported):
@@ -748,6 +756,13 @@ func Run(ctx context.Context) error {
 			"nixery":  mill.NewEngine("nixery", m),
 			"microvm": mill.NewEngine("microvm", m),
 			"dummy":   mill.NewEngine("dummy", m),
+		}
+		if cfg.NamespacePipelines.Enabled {
+			nsEng, err := namespace.New(logger, cfg)
+			if err != nil {
+				return err
+			}
+			engines["namespace"] = nsEng
 		}
 	} else {
 		// standalone and executor both run real engines locally
