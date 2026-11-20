@@ -45,9 +45,15 @@ type privateSync struct {
 	recalled      bool
 	looked        map[syntax.DID]time.Time
 	dirty, failed sets.Set[syntax.DID]
+	failures      map[syntax.DID]failure
 
 	mu     sync.Mutex
 	missed map[claimKey]int
+}
+
+type failure struct {
+	count int
+	retry time.Time
 }
 
 // keyed by owner and slug to reset backoff on rename
@@ -60,6 +66,7 @@ func newPrivateSync(ing *Ingester, mirror spaceMirror, pocket declarations) *pri
 	return &privateSync{
 		ing: ing, mirror: mirror, pocket: pocket, logger: ing.logger, now: time.Now,
 		dirty: sets.New[syntax.DID](), failed: sets.New[syntax.DID](), missed: map[claimKey]int{}, looked: map[syntax.DID]time.Time{},
+		failures: map[syntax.DID]failure{},
 	}
 }
 
@@ -99,6 +106,7 @@ func (s *privateSync) drain() {
 
 func (s *privateSync) handle(n delxrpc.SpaceNotice) {
 	for _, space := range n.Spaces {
+		s.forgive(space)
 		var err error
 		switch n.Kind {
 		case delxrpc.SpaceChanged:
@@ -124,6 +132,10 @@ func (s *privateSync) work(ctx context.Context) {
 		if err := s.fill(ctx, space); err != nil {
 			s.logger.Warn("filling a private repo", "err", err, "repoDid", space)
 			s.failed.Insert(space)
+			count := s.failures[space].count + 1
+			s.failures[space] = failure{count, s.now().Add(backoff(count))}
+		} else {
+			s.forgive(space)
 		}
 	}
 }
@@ -134,9 +146,16 @@ func (s *privateSync) tick(ctx context.Context) {
 	}
 	s.checkClaims(ctx)
 	for space := range s.failed.All() {
-		s.dirty.Insert(space)
+		if !s.now().Before(s.failures[space].retry) {
+			s.dirty.Insert(space)
+			s.failed.Remove(space)
+		}
 	}
-	s.failed.Clear()
+}
+
+func (s *privateSync) forgive(space syntax.DID) {
+	s.failed.Remove(space)
+	delete(s.failures, space)
 }
 
 func (s *privateSync) recall(ctx context.Context, markDirty bool) bool {
@@ -193,6 +212,7 @@ func (s *privateSync) expired(view *org_tangled.SpaceListSpaces_SpaceView) bool 
 
 // mirror stops forwarding deletes after dropping a repo
 func (s *privateSync) drop(ctx context.Context, space syntax.DID, held bool) {
+	s.forgive(space)
 	gone, err := s.mirror.RepoGone(ctx, space)
 	if err != nil {
 		s.logger.Warn("looking for the did document of a dropped private repo", "err", err, "repoDid", space)
@@ -211,10 +231,14 @@ func (s *privateSync) drop(ctx context.Context, space syntax.DID, held bool) {
 }
 
 const (
-	claimLookups     = 16
-	claimBackoffBase = time.Minute
-	claimBackoffMax  = time.Hour
+	claimLookups = 16
+	backoffBase  = time.Minute
+	backoffMax   = time.Hour
 )
+
+func backoff(misses int) time.Duration {
+	return min(backoffBase<<min(misses-1, 6), backoffMax)
+}
 
 var spaceCollections = []string{repoManifestNSID, collaboratorNSID, ticketNSID, patchNSID, commentNSID}
 
@@ -424,7 +448,7 @@ func (s *privateSync) checkClaim(ctx context.Context, space syntax.DID) error {
 	}
 	slug := strings.ToLower(name)
 	if _, err := syntax.ParseRecordKey(slug); err != nil {
-		return deldb.DeferClaim(s.ing.db, space.String(), s.now().Add(claimBackoffMax))
+		return deldb.DeferClaim(s.ing.db, space.String(), s.now().Add(backoffMax))
 	}
 	key := claimKey{space, owner, slug}
 	declared, err := s.pocket.Declaration(ctx, ownerDid, slug)
@@ -434,7 +458,7 @@ func (s *privateSync) checkClaim(ctx context.Context, space syntax.DID) error {
 	if err != nil || declared != space {
 		s.mu.Lock()
 		s.missed[key]++
-		wait := min(claimBackoffBase<<min(s.missed[key]-1, 6), claimBackoffMax)
+		wait := backoff(s.missed[key])
 		s.mu.Unlock()
 		return deldb.DeferClaim(s.ing.db, space.String(), s.now().Add(wait))
 	}

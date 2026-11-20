@@ -39,6 +39,7 @@ type fakeSpaceMirror struct {
 	goneErr   error
 	goneAsked int
 	opsCalls  int
+	opsDown   error
 
 	knotErr, opsErr error
 	opsPage         int
@@ -145,6 +146,9 @@ func (m *fakeSpaceMirror) Record(_ context.Context, _, _ syntax.DID, collection,
 
 func (m *fakeSpaceMirror) Ops(_ context.Context, _, _ syntax.DID, since, cursor string) (*org_tangled.SpaceListRepoOps_Output, error) {
 	m.opsCalls++
+	if m.opsDown != nil {
+		return nil, m.opsDown
+	}
 	if err := m.opsErr; err != nil {
 		m.opsErr = nil
 		return nil, err
@@ -1027,9 +1031,119 @@ func TestAFailedFillIsTriedAgainOnTheTick(t *testing.T) {
 		t.Fatalf("owner has %d notices after a failed pull", got)
 	}
 
+	w.now = w.now.Add(time.Minute)
 	w.tickAndWork()
 	if got := len(notifsFor(t, w.ing, ownerDid)); got != 1 {
 		t.Errorf("owner has %d notices after the retry, want 1", got)
+	}
+}
+
+func (w *spaceWorld) failingFill(t *testing.T) {
+	t.Helper()
+	w.synced(t)
+	w.mirror.write(jetstream.CommitOperationCreate, ticketNSID, "2", ticketJSON("open", editorDid, ""))
+	w.mirror.opsDown = errors.New("the knot refused the mirror")
+	w.lists("")
+	w.recalled = true
+	w.changed()
+}
+
+func (w *spaceWorld) changed() {
+	w.handle(delxrpc.SpaceNotice{Kind: delxrpc.SpaceChanged, Spaces: []syntax.DID{repoDid}})
+	w.work(context.Background())
+}
+
+func (w *spaceWorld) tickedAfter(wait time.Duration) bool {
+	before := w.mirror.opsCalls
+	w.now = w.now.Add(wait)
+	w.tickAndWork()
+	return w.mirror.opsCalls > before
+}
+
+func TestAFailingFillBacksOffFromOneMinuteToAnHour(t *testing.T) {
+	w := newSpaceWorld(t)
+	before := w.mirror.opsCalls
+	w.failingFill(t)
+	if w.mirror.opsCalls == before {
+		t.Fatal("the first try didn't happen at once")
+	}
+
+	for _, wait := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 16 * time.Minute, 32 * time.Minute, time.Hour, time.Hour} {
+		if w.tickedAfter(wait - time.Second) {
+			t.Fatalf("tried again %v after the last failure, before the backoff of %v", wait-time.Second, wait)
+		}
+		if !w.tickedAfter(time.Second) {
+			t.Fatalf("not tried again after %v", wait)
+		}
+	}
+}
+
+func TestAFillThatSucceedsAfterFailingStartsItsBackoffOverFromAMinute(t *testing.T) {
+	w := newSpaceWorld(t)
+	w.failingFill(t)
+	for _, wait := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute} {
+		if !w.tickedAfter(wait) {
+			t.Fatalf("setup: not tried again after %v", wait)
+		}
+	}
+
+	w.mirror.opsDown = nil
+	if !w.tickedAfter(8 * time.Minute) {
+		t.Fatal("setup: not tried again after 8m")
+	}
+	if got := len(notifsFor(t, w.ing, ownerDid)); got != 1 {
+		t.Fatalf("owner has %d notices after the fill got through, want 1", got)
+	}
+
+	w.mirror.opsDown = errors.New("the knot refused the mirror")
+	w.mirror.write(jetstream.CommitOperationCreate, ticketNSID, "3", ticketJSON("open", editorDid, ""))
+	w.changed()
+	if w.tickedAfter(time.Minute - time.Second) {
+		t.Error("tried again before a minute")
+	}
+	if !w.tickedAfter(time.Second) {
+		t.Error("the backoff of the old failures outlived the success")
+	}
+}
+
+func TestAChangeNoticeRetriesAtOnceAndStartsTheBackoffOver(t *testing.T) {
+	w := newSpaceWorld(t)
+	w.failingFill(t)
+	for _, wait := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute} {
+		w.tickedAfter(wait)
+	}
+
+	before := w.mirror.opsCalls
+	w.changed()
+	if w.mirror.opsCalls == before {
+		t.Fatal("a notice waited for the backoff")
+	}
+	if w.tickedAfter(time.Minute - time.Second) {
+		t.Error("tried again before a minute")
+	}
+	if !w.tickedAfter(time.Second) {
+		t.Error("the backoff of the old failures outlived the notice")
+	}
+}
+
+func TestALapseOrDeleteNoticeForgetsTheBackoff(t *testing.T) {
+	for kind, notice := range map[string]delxrpc.SpaceNoticeKind{"lapse": delxrpc.SpaceLapsed, "delete": delxrpc.SpaceDeleted} {
+		t.Run(kind, func(t *testing.T) {
+			w := newSpaceWorld(t)
+			w.failingFill(t)
+			for _, wait := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute} {
+				w.tickedAfter(wait)
+			}
+
+			w.handle(delxrpc.SpaceNotice{Kind: notice, Spaces: []syntax.DID{repoDid}})
+			w.changed()
+			if w.tickedAfter(time.Minute - time.Second) {
+				t.Error("tried again before a minute")
+			}
+			if !w.tickedAfter(time.Second) {
+				t.Error("the backoff of the old failures outlived the notice")
+			}
+		})
 	}
 }
 
