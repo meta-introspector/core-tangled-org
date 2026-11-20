@@ -590,10 +590,14 @@ impl PrivateWorker {
     }
 }
 
+fn live_lease() -> String {
+    (Utc::now() + TimeDelta::days(1)).to_rfc3339()
+}
+
 impl World {
     fn leased(&self, name: &str) -> (Did, PathBuf, String) {
         let (dir, tip) = source_repo(self.sources.path(), name);
-        self.knot.lease(&plc(name), &dir, None);
+        self.knot.lease(&plc(name), &dir, Some(&live_lease()));
         (did(name), dir, tip)
     }
 
@@ -766,7 +770,7 @@ async fn an_entry_that_leaves_out_fetching_leaves_no_repo() {
 async fn a_fetch_without_a_token_is_refused() {
     let Some(world) = world().await else { return };
     let (dir, _) = source_repo(world.sources.path(), "reef");
-    world.knot.lease(&plc("reef"), &dir, None);
+    world.knot.lease(&plc("reef"), &dir, Some(&live_lease()));
     let scratch = tempfile::tempdir().unwrap();
 
     let url = format!("{}/{}", world.knot.url, plc("reef"));
@@ -1054,7 +1058,7 @@ async fn a_knot_can_only_lease_repos_its_did_document_gives_it() {
     };
     // `foreign`'s did doc names the other knot, but this one leases it
     let (dir, _) = source_repo(world.sources.path(), "foreign");
-    world.knot.lease(&plc("foreign"), &dir, None);
+    world.knot.lease(&plc("foreign"), &dir, Some(&live_lease()));
 
     world.worker.shared.round().await;
     assert!(world.db.private_repos().await.unwrap().is_empty());
@@ -1078,7 +1082,7 @@ async fn a_repo_that_moved_to_another_knot_is_dropped_at_its_next_sync() {
         .await
         .unwrap();
     world.db.queue_private_repo(&did("foreign")).await.unwrap();
-    world.knot.lease(&plc("foreign"), &dir, None);
+    world.knot.lease(&plc("foreign"), &dir, Some(&live_lease()));
 
     world.synced().await;
 
@@ -1105,7 +1109,9 @@ async fn a_repo_that_moved_to_another_knot_is_taken_from_the_new_one() {
         .await
         .unwrap();
     world.db.queue_private_repo(&did("foreign")).await.unwrap();
-    world.other_knot.lease(&plc("foreign"), &dir, None);
+    world
+        .other_knot
+        .lease(&plc("foreign"), &dir, Some(&live_lease()));
 
     world.synced().await;
     assert!(world.db.private_repos().await.unwrap().is_empty());
@@ -1286,9 +1292,11 @@ async fn a_repo_that_moved_during_the_round_stays_with_its_new_knot() {
     };
     for name in ["foreign", "drift"] {
         let (dir, _) = source_repo(world.sources.path(), name);
-        world.other_knot.lease(&plc(name), &dir, None);
+        world
+            .other_knot
+            .lease(&plc(name), &dir, Some(&live_lease()));
         if name == "foreign" {
-            world.knot.lease(&plc(name), &dir, None);
+            world.knot.lease(&plc(name), &dir, Some(&live_lease()));
         }
         world
             .db
@@ -1401,7 +1409,9 @@ async fn serve_around_a_hanging_knot(hang: Hang) {
     let (reef, ..) = world.leased("reef");
     let (tide, ..) = world.leased("tide");
     let (dir, _) = source_repo(world.sources.path(), "drift");
-    world.other_knot.lease(&plc("drift"), &dir, None);
+    world
+        .other_knot
+        .lease(&plc("drift"), &dir, Some(&live_lease()));
     world.notify(changed("kelp")).await;
     world.synced().await;
     world
@@ -1411,7 +1421,9 @@ async fn serve_around_a_hanging_knot(hang: Hang) {
         .unwrap();
     if hang == Hang::Tick {
         let (dir, _) = source_repo(world.sources.path(), "foreign");
-        world.other_knot.lease(&plc("foreign"), &dir, None);
+        world
+            .other_knot
+            .lease(&plc("foreign"), &dir, Some(&live_lease()));
         let lapsed = Utc::now() - TimeDelta::hours(2);
         let other = format!("{}/", world.other_knot.url);
         world
@@ -1614,7 +1626,7 @@ async fn a_notice_during_a_listing(case: Case, notice: bool) {
         if notice {
             world.worker.handle(changed("reef")).await;
         }
-        world.knot.lease(&plc("reef"), &dir, None);
+        world.knot.lease(&plc("reef"), &dir, Some(&live_lease()));
         world.knot.release_listings();
     };
     tokio::join!(check, meanwhile);
@@ -1633,7 +1645,7 @@ async fn a_notice_during_a_listing(case: Case, notice: bool) {
     assert!(world.worker.shared.wanted().is_empty());
     let held = world.db.private_repos().await.unwrap();
     assert_eq!(held.len(), 1);
-    assert_eq!(held[0].lease_expires_at, None);
+    assert!(held[0].lease_expires_at.is_some());
     assert_eq!(world.tip(&reef, "refs/heads/main"), tip);
 }
 
@@ -1682,7 +1694,7 @@ async fn a_notice_during_a_stale_take_listing_keeps_the_repo_wanted() {
     world.knot.listing_after(seen).await;
 
     // While that stale listing is in flight, reef is leased and a fresh notice arrives.
-    world.knot.lease(&plc("reef"), &dir, None);
+    world.knot.lease(&plc("reef"), &dir, Some(&live_lease()));
     world.worker.handle(changed("reef")).await;
     world.knot.release_listings();
     world.worker.settled().await;
@@ -1734,4 +1746,40 @@ async fn a_stale_lease_refresh_does_not_overwrite_a_drop_and_new_lease() {
     let rows = world.db.private_repos().await.unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].lease_expires_at, Some(newer_short_truncated));
+}
+
+#[tokio::test]
+async fn a_malformed_lease_expiry_is_ignored() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (reef, dir, _) = world.leased("reef");
+    world
+        .knot
+        .lease(&plc("reef"), &dir, Some("not-a-timestamp"));
+    world.notify(changed("reef")).await;
+    world.synced().await;
+
+    assert!(
+        world.db.private_repos().await.unwrap().is_empty(),
+        "malformed expiresAt should not be stored as an unexpiring null lease"
+    );
+    assert!(world.layout.open(&reef).is_err());
+}
+
+#[tokio::test]
+async fn a_missing_lease_expiry_is_ignored() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (reef, dir, _) = world.leased("reef");
+    world.knot.lease(&plc("reef"), &dir, None);
+    world.notify(changed("reef")).await;
+    world.synced().await;
+
+    assert!(
+        world.db.private_repos().await.unwrap().is_empty(),
+        "listSpaces entry without expiresAt should be ignored for an indexer"
+    );
+    assert!(world.layout.open(&reef).is_err());
 }

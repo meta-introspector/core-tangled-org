@@ -816,12 +816,13 @@ impl Shared {
                 .get_json(host, LIST_SPACES, &query, Some(token))
                 .await?;
             spaces.extend(page.spaces.into_iter().filter_map(|view| {
+                let did = Did::new_owned(&view.uri).ok()?;
+                let expires_at = DateTime::parse_from_rfc3339(view.expires_at.as_deref()?)
+                    .ok()?
+                    .with_timezone(&Utc);
                 Some(Space {
-                    did: Did::new_owned(&view.uri).ok()?,
-                    expires_at: view
-                        .expires_at
-                        .and_then(|at| DateTime::parse_from_rfc3339(&at).ok())
-                        .map(|at| at.with_timezone(&Utc)),
+                    did,
+                    expires_at: Some(expires_at),
                 })
             }));
             cursor = page.cursor;
