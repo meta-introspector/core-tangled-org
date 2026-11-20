@@ -1287,8 +1287,16 @@ mod tests {
                 &knot.root,
                 &["clone", "-q", "--bare", private.to_str().unwrap(), PRIVATE],
             );
+            let knot_did = Actor::new("knot", 7).did;
             let url = serve(
                 Router::new()
+                    .route(
+                        "/xrpc/org.tangled.knot.describeKnot",
+                        get(move || {
+                            let did = knot_did.clone();
+                            async move { axum::Json(json!({ "did": did })) }
+                        }),
+                    )
                     .route("/{did}/info/refs", get(advertise))
                     .route("/{did}/git-receive-pack", axum::routing::post(receive))
                     .fallback(proxied_read)

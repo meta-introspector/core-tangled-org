@@ -51,10 +51,15 @@ const NOTICES: &[(&str, Kind)] = &[
 ];
 
 const LIST_PRIVATE_REPOS: &str = "org.tangled.temp.repo.listPrivateRepos";
+const DESCRIBE_KNOT: &str = "org.tangled.knot.describeKnot";
 const PROXY_HEADER: &str = "atproto-proxy";
 const KNOT_SERVICE: &str = "tangled_knot";
-// well under the 10s the knot waits, because our answer waits on every service
+// both run in series inside the knot's 10s notice timeout
+const DESCRIBE_TIMEOUT: Duration = Duration::from_secs(3);
 const NOTICE_TIMEOUT: Duration = Duration::from_secs(5);
+const KNOT_DID_CAPACITY: u64 = 4_096;
+const KNOT_DID_TTL: Duration = Duration::from_secs(300);
+const KNOT_DID_MAX_BYTES: usize = 64 * 1024;
 const RESOLVE_CONCURRENCY: usize = 16;
 
 pub struct Proxy {
@@ -66,6 +71,7 @@ pub struct Proxy {
     ops: reqwest::Client,
     knot_policy: KnotPolicy,
     clock: Arc<dyn Clock>,
+    knot_dids: moka::future::Cache<String, String>,
 }
 
 impl Proxy {
@@ -90,6 +96,10 @@ impl Proxy {
             ops,
             knot_policy,
             clock,
+            knot_dids: moka::future::Cache::builder()
+                .max_capacity(KNOT_DID_CAPACITY)
+                .time_to_live(KNOT_DID_TTL)
+                .build(),
         })
     }
 
@@ -121,6 +131,40 @@ impl Proxy {
             .await
             .map(|_| ())
             .map_err(|error| XrpcError::Unauthorized(error.to_string()))
+    }
+
+    async fn describe_knot_did(&self, knot: &KnotHost) -> Result<String, String> {
+        let key = knot.url().as_str().to_owned();
+        self.knot_dids
+            .try_get_with(key, async {
+                let mut url = knot.url().clone();
+                url.set_path(&format!("/xrpc/{DESCRIBE_KNOT}"));
+                let mut response = self
+                    .knots
+                    .get(url.clone())
+                    .timeout(DESCRIBE_TIMEOUT)
+                    .send()
+                    .await
+                    .map_err(|e| format!("{url}: {e}"))?;
+                if !response.status().is_success() {
+                    return Err(format!("{url} answered {}", response.status()));
+                }
+                let mut body = Vec::new();
+                while let Some(chunk) = response.chunk().await.map_err(|e| format!("{url}: {e}"))? {
+                    if body.len() + chunk.len() > KNOT_DID_MAX_BYTES {
+                        return Err(format!("{url} response is too large"));
+                    }
+                    body.extend_from_slice(&chunk);
+                }
+                let described: Value =
+                    serde_json::from_slice(&body).map_err(|e| format!("{url}: {e}"))?;
+                described["did"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| "describeKnot leaves out the knot's did".to_owned())
+            })
+            .await
+            .map_err(|error| (*error).clone())
     }
 
     async fn knot_of(&self, did: &Did) -> Result<KnotHost, XrpcError> {
@@ -376,6 +420,12 @@ async fn notice(
     let iss = Did::new_owned(&claims.iss)
         .map_err(|e| XrpcError::Unauthorized(format!("{} isn't a did: {e}", claims.iss)))?;
     let knot = proxy.knot_of(&iss).await?;
+    if proxy.describe_knot_did(&knot).await.as_deref() != Ok(iss.as_str()) {
+        return Err(XrpcError::Unauthorized(format!(
+            "{} hosts none of the repos the notice names",
+            claims.iss
+        )));
+    }
 
     let mut notice: Value = serde_json::from_slice(&body)
         .map_err(|e| XrpcError::InvalidRequest(format!("the notice isn't json: {e}")))?;
@@ -583,6 +633,25 @@ mod tests {
         (url, heard)
     }
 
+    async fn fake_knot(status: StatusCode, did: &str) -> (String, Heard) {
+        let heard = Heard::default();
+        let did = did.to_owned();
+        let url = serve(
+            Router::new()
+                .route(
+                    "/xrpc/org.tangled.knot.describeKnot",
+                    get(move || {
+                        let did = did.clone();
+                        async move { axum::Json(json!({ "did": did })) }
+                    }),
+                )
+                .fallback(listen)
+                .with_state((heard.clone(), status)),
+        )
+        .await;
+        (url, heard)
+    }
+
     fn knot_service(endpoint: &str) -> Value {
         json!([{ "id": "#tangled_knot", "type": "TangledKnot", "serviceEndpoint": endpoint }])
     }
@@ -596,6 +665,7 @@ mod tests {
         knot_heard: Heard,
         bobbin_heard: Heard,
         private: Mutex<tokio::sync::mpsc::Receiver<PrivateNotice>>,
+        docs: Arc<Mutex<HashMap<String, Value>>>,
         hosted: String,
         elsewhere: String,
         knot_url: String,
@@ -627,11 +697,6 @@ mod tests {
                 .with_state(docs.clone()),
         )
         .await;
-        let (knot_url, knot_heard) = fake(StatusCode::OK).await;
-        let (other_knot_url, _) = fake(StatusCode::OK).await;
-        let (bobbin_url, bobbin_heard) = fake(StatusCode::OK).await;
-        let (down_url, _) = fake(StatusCode::SERVICE_UNAVAILABLE).await;
-
         let (mirror, bobbin, knot) = (
             Actor::new("mirror", 1),
             Actor::new("bobbin", 2),
@@ -643,6 +708,11 @@ mod tests {
             Actor::new("listed", 6),
         );
         let down_knot = Actor::new("downknot", 7);
+
+        let (knot_url, knot_heard) = fake_knot(StatusCode::OK, &knot.did).await;
+        let (other_knot_url, _) = fake_knot(StatusCode::OK, &other_knot.did).await;
+        let (bobbin_url, bobbin_heard) = fake(StatusCode::OK).await;
+        let (down_url, _) = fake(StatusCode::SERVICE_UNAVAILABLE).await;
         let (hosted, elsewhere) = (plc("hosted"), plc("elsewhere"));
         {
             let mut docs = docs.lock().unwrap();
@@ -738,6 +808,7 @@ mod tests {
             knot_heard,
             bobbin_heard,
             private: Mutex::new(private),
+            docs,
             hosted,
             elsewhere,
             knot_url: format!("{knot_url}/"),
@@ -1140,6 +1211,30 @@ mod tests {
                 world.queued().is_empty(),
                 "{method} queued notice with both space and spaces"
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_did_pointing_at_another_knots_endpoint_cannot_forge_notices() {
+        let world = world(false).await;
+        let spoofer = Actor::new("spoofer", 9);
+        let mut doc = spoofer.signer.did_document();
+        doc["service"] = knot_service(&world.knot_url);
+        world.docs.lock().unwrap().insert(spoofer.did.clone(), doc);
+
+        let missing = plc("missing");
+        for method in [
+            "org.tangled.knot.notifyLeaseLapsed",
+            "org.tangled.space.notifySpaceDeleted",
+            "org.tangled.space.notifyWrite",
+            GRANTED,
+        ] {
+            let private = world.notify_with(method, &spoofer, &[&world.hosted]).await;
+            let absent = world.notify_with(method, &spoofer, &[&missing]).await;
+            assert_eq!(private, StatusCode::UNAUTHORIZED, "{method}");
+            assert_eq!(private, absent, "{method} leaked existence");
+            assert!(world.bobbin_heard.take().is_empty(), "{method}");
+            assert!(world.queued().is_empty(), "{method}");
         }
     }
 
