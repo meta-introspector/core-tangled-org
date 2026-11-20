@@ -384,7 +384,10 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
         let res = run_ingest(ingest_cfg, ingest_runtime).await;
         ("ingest", res.map_err(anyhow::Error::from))
     });
-    tasks.spawn(async move { ("sync", worker.run().await.map_err(anyhow::Error::from)) });
+    tasks.spawn(async move {
+        worker.run().await;
+        ("sync", Ok(()))
+    });
     if let Some(private_sync) = private_sync {
         tasks.spawn(async move {
             private_sync.run().await;

@@ -17,7 +17,6 @@ use knotmirror_db::{Db, DbError, RepoRow};
 use knotmirror_git::layout::Layout;
 use knotmirror_types::{KnotPolicy, now_us};
 use metrics::{gauge, histogram};
-use thiserror::Error;
 use tokio::sync::{Notify, OwnedSemaphorePermit};
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
@@ -31,12 +30,6 @@ pub use private::{PrivateRuntime, PrivateWorker};
 
 /// The identity resolver, same concrete type the XRPC side uses.
 pub type Directory = jacquard_identity::JacquardResolver<bobbin_runtime::ReqwestHttp>;
-
-#[derive(Debug, Error)]
-pub enum SyncError {
-    #[error("database: {0}")]
-    Db(#[from] DbError),
-}
 
 /// Rows pulled per queue scan. Not a config knob: it only bounds one pass's memory, and the
 /// semaphore is what actually limits work in flight.
@@ -226,7 +219,7 @@ impl Queue for PublicQueue {
 }
 
 impl BackfillWorker {
-    pub async fn run(self) -> Result<(), SyncError> {
+    pub async fn run(self) {
         info!("backfill worker started");
 
         loop {
@@ -234,7 +227,10 @@ impl BackfillWorker {
                 break;
             }
 
-            let spawned = self.runner.spawn_due().await?;
+            let spawned = self.runner.spawn_due().await.unwrap_or_else(|error| {
+                warn!(%error, "listing repos due for sync failed");
+                0
+            });
 
             if spawned == 0
                 && !woken(
@@ -252,7 +248,6 @@ impl BackfillWorker {
         }
 
         info!("backfill worker stopped");
-        Ok(())
     }
 }
 
@@ -300,7 +295,13 @@ pub async fn report_repo_states(db: Db, clock: Arc<dyn Clock>, cancel: Cancellat
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bobbin_runtime::SystemClock;
+    use bobbin_runtime::{ReqwestHttp, SystemClock};
+    use jacquard_common::deps::bytes::Bytes;
+    use jacquard_common::deps::fluent_uri::Uri as BaseUri;
+    use jacquard_identity::JacquardResolver;
+    use jacquard_identity::resolver::PlcSource;
+    use knotmirror_db::test_support::test_db;
+    use knotmirror_db::{GitRefs, RefsUpsert};
 
     #[tokio::test]
     async fn a_queued_repo_ends_the_idle_wait_before_the_poll() {
@@ -322,5 +323,82 @@ mod tests {
         })
         .await;
         assert_eq!(woke, Ok(true));
+    }
+
+    #[tokio::test]
+    async fn a_database_error_in_a_pass_leaves_the_worker_running_for_the_next_pass() {
+        let Some(db) = test_db().await else {
+            return;
+        };
+        let did = Did::new_owned("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa").unwrap();
+        let refs = GitRefs {
+            default_branch: "main".into(),
+            refs: Bytes::new(),
+        };
+        db.upsert_refs(RefsUpsert {
+            did: &did,
+            refs_cid: "cid",
+            refs: &refs,
+        })
+        .await
+        .unwrap();
+
+        let dir = tempfile::tempdir().unwrap();
+        let http = reqwest::Client::new();
+        let plc = BaseUri::parse("http://127.0.0.1:1/").unwrap().to_owned();
+        let cancel = CancellationToken::new();
+        let worker = BackfillWorker::new(
+            SyncRuntime {
+                db: db.clone(),
+                clock: Arc::new(SystemClock::new()),
+                cancel: cancel.clone(),
+                http: http.clone(),
+                directory: Arc::new(
+                    JacquardResolver::new(ReqwestHttp::new(http), Default::default())
+                        .with_plc_source(PlcSource::PlcDirectory { base: plc }),
+                ),
+                layout: Layout::new(dir.path().to_path_buf()),
+                knot_policy: KnotPolicy {
+                    allow_private: true,
+                    require_https: false,
+                },
+                index_notify: Arc::default(),
+                notify: Arc::default(),
+            },
+            SyncConfig {
+                poll_interval: Duration::from_millis(10),
+                ..SyncConfig::default()
+            },
+        );
+
+        sqlx::query("alter table repos rename to repos_away")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        let mut task = tokio::spawn(worker.run());
+        let exited = tokio::time::timeout(Duration::from_millis(300), &mut task).await;
+        assert!(exited.is_err(), "the worker exited with {exited:?}");
+
+        sqlx::query("alter table repos_away rename to repos")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        let retried = async {
+            loop {
+                let retries: i32 = sqlx::query_scalar("select retry_count from repos")
+                    .fetch_one(db.pool())
+                    .await
+                    .unwrap();
+                if retries > 0 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), retried)
+            .await
+            .expect("the next pass never synced the repo");
+        cancel.cancel();
+        task.await.unwrap();
     }
 }
