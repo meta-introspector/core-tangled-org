@@ -7,6 +7,7 @@
 	import { AuthorizationError } from "@atcute/oauth-browser-client";
 	import { createAuth, resumeSignIn, AUTH_KEY } from "#lib/auth.svelte.ts";
 	import { createNotifications, NOTIFICATIONS_KEY } from "#lib/notifications.svelte.ts";
+	import { whenShown } from "#lib/visibility.ts";
 	import Topbar from "#lib/components/shell/Topbar.svelte";
 	import AttestationBanner from "#lib/components/attestations/AttestationBanner.svelte";
 	import MigrationLanding from "#lib/components/migration/MigrationLanding.svelte";
@@ -44,7 +45,8 @@
 	onMount(() => {
 		if (page.url.pathname === "/oauth/callback") return;
 		if (!resumed) {
-			void auth.refresh();
+			// a prerender or background tab can be dropped mid-refresh after spending the token
+			void whenShown().then(() => auth.refresh());
 			return;
 		}
 		void resumed.done.catch(async (cause) => {

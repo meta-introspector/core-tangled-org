@@ -1,9 +1,11 @@
 import type { Did } from "@atcute/lexicons/syntax";
-import type { Session } from "@atcute/oauth-browser-client";
+import type { ConfigureOAuthOptions, Session } from "@atcute/oauth-browser-client";
 import { finalizeAuthorization, getSession } from "@atcute/oauth-browser-client";
 import { flushSync } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAuth, type Auth } from "#lib/auth.svelte.ts";
+
+const oauth = vi.hoisted(() => ({ options: undefined as ConfigureOAuthOptions | undefined }));
 
 vi.mock("@atcute/oauth-browser-client", async (importOriginal) => {
 	const mod = await importOriginal<Record<string, unknown>>();
@@ -18,7 +20,7 @@ vi.mock("@atcute/oauth-browser-client", async (importOriginal) => {
 	return {
 		...mod,
 		OAuthUserAgent: MockOAuthUserAgent,
-		configureOAuth: vi.fn(),
+		configureOAuth: (options: ConfigureOAuthOptions) => (oauth.options = options),
 		finalizeAuthorization: vi.fn(),
 		getSession: vi.fn(),
 		listStoredSessions: vi.fn(() => []),
@@ -121,5 +123,18 @@ describe("auth readers", () => {
 
 		expect(effect.runs).toBe(1);
 		effect.stop();
+	});
+});
+
+describe("oauth setup", () => {
+	it("logs a session that could not be stored", async () => {
+		await createAuth("http://bobbin.example", null).refresh();
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		const cause = new DOMException("full", "QuotaExceededError");
+
+		oauth.options?.onPersistError?.(alice, cause);
+
+		expect(error).toHaveBeenCalledWith(expect.stringContaining(alice), cause);
+		error.mockRestore();
 	});
 });

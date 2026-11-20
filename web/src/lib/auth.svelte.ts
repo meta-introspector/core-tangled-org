@@ -157,7 +157,9 @@ const configure = () => {
 			client_id: OAUTH_CLIENT_ID,
 			redirect_uri: OAUTH_REDIRECT_URI
 		},
-		identityResolver
+		identityResolver,
+		onPersistError: (sub, cause) =>
+			console.error(`could not store ${sub}'s session, it ends with this tab`, cause)
 	});
 
 	configured = true;
