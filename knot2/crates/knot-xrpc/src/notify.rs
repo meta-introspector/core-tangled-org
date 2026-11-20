@@ -134,6 +134,7 @@ fn receipt() -> (Outcome, Receipt) {
 impl Outcome {
     fn report(self, delivered: Delivered) {
         if let (Delivered::Yes, Some((queue, pair))) = (delivered, self.announced) {
+            queue.ungranted().remove(&pair);
             queue.announced().insert(pair);
         }
         let _ = self.delivered.send(delivered);
@@ -190,6 +191,7 @@ pub struct NotifyQueue {
     notices: mpsc::UnboundedSender<Notice>,
     settled: AtomicUsize,
     announced: Mutex<BTreeSet<Covered>>,
+    ungranted: Mutex<BTreeSet<Covered>>,
 }
 
 impl NotifyQueue {
@@ -200,6 +202,7 @@ impl NotifyQueue {
                 notices,
                 settled: AtomicUsize::new(0),
                 announced: Mutex::default(),
+                ungranted: Mutex::default(),
             }),
             jobs,
         )
@@ -252,13 +255,12 @@ impl NotifyQueue {
     // if this delivery is lost, the sweep sends the grant
     pub(crate) fn lease_granted_now(self: &Arc<Self>, indexer: ServiceDid, space: RepoDid) {
         let (mut outcome, _receipt) = receipt();
-        outcome.announced = Some((
-            Arc::clone(self),
-            Covered {
-                space: space.clone(),
-                indexer: indexer.clone(),
-            },
-        ));
+        let pair = Covered {
+            space: space.clone(),
+            indexer: indexer.clone(),
+        };
+        self.ungranted().insert(pair.clone());
+        outcome.announced = Some((Arc::clone(self), pair));
         let _ = self.notices.send(Notice::LeaseGranted {
             indexer,
             repos: vec![space],
@@ -274,6 +276,16 @@ impl NotifyQueue {
 
     fn take_announced(&self) -> BTreeSet<Covered> {
         std::mem::take(&mut *self.announced())
+    }
+
+    fn ungranted(&self) -> MutexGuard<'_, BTreeSet<Covered>> {
+        self.ungranted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn take_ungranted(&self) -> BTreeSet<Covered> {
+        std::mem::take(&mut *self.ungranted())
     }
 
     pub(crate) fn dropped(&self, indexer: &ServiceDid, repo: RepoDid) {
@@ -521,6 +533,8 @@ pub struct SweepMemory {
     seen: Option<BTreeSet<Covered>>,
     // in memory only, so a restart gives a dead indexer the whole wait again
     deleting_since: BTreeMap<Covered, UnixSeconds>,
+    // failed refresh grants to retry even when `previous` still has the pair
+    regrant: BTreeSet<Covered>,
 }
 
 // keep the covered set on a meta ref, or a restart misses lapses and grants from while it was down
@@ -550,7 +564,10 @@ pub async fn sweep<H: HttpTransport, C: Clock>(
         .take()
         .or_else(|| memory.stored.clone())
         .unwrap_or_default();
-    previous.extend(state.notify.take_announced());
+    let announced = state.notify.take_announced();
+    memory.regrant.extend(state.notify.take_ungranted());
+    memory.regrant.retain(|pair| !announced.contains(pair));
+    previous.extend(announced);
     // a pair whose indexer list won't load stays covered because we can't tell if it lapsed
     let unknown = covered
         .unknown
@@ -563,6 +580,7 @@ pub async fn sweep<H: HttpTransport, C: Clock>(
         .map(|(space, indexer, _)| Covered { space, indexer })
         .chain(unknown)
         .collect();
+    memory.regrant.retain(|pair| covered.contains(pair));
     let mut next = previous.clone();
     let mut lapsed = Vec::new();
     let mut deleted = Vec::new();
@@ -603,7 +621,10 @@ pub async fn sweep<H: HttpTransport, C: Clock>(
             (indexer, repos, receipt)
         })
         .collect();
-    let granted: Vec<_> = per_indexer(covered.difference(&previous))
+    let ungranted = covered
+        .iter()
+        .filter(|pair| !previous.contains(pair) || memory.regrant.contains(pair));
+    let granted: Vec<_> = per_indexer(ungranted)
         .map(|(indexer, repos)| {
             let receipt = state.notify.lease_granted(indexer.clone(), repos.clone());
             (indexer, repos, receipt)
@@ -628,10 +649,12 @@ pub async fn sweep<H: HttpTransport, C: Clock>(
     for (indexer, repos, receipt) in granted {
         if receipt.delivered().await {
             for space in repos {
-                next.insert(Covered {
+                let pair = Covered {
                     space,
                     indexer: indexer.clone(),
-                });
+                };
+                memory.regrant.remove(&pair);
+                next.insert(pair);
             }
         }
     }

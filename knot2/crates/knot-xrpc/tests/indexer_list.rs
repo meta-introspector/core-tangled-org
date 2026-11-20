@@ -19,6 +19,7 @@ const CREATE_RECORD: &str = "com.atproto.repo.createRecord";
 const DELETE_RECORD: &str = "com.atproto.repo.deleteRecord";
 const NOTIFY_WRITE: &str = "org.tangled.space.notifyWrite";
 const LAPSED: &str = "org.tangled.knot.notifyLeaseLapsed";
+const GRANTED: &str = "org.tangled.knot.notifyLeaseGranted";
 const DAY: u64 = 86_400;
 
 fn helper() -> AccountDid {
@@ -718,6 +719,44 @@ async fn a_ttl_change_applies_right_away_in_both_directions() {
     .await;
     assert_eq!(status, StatusCode::OK, "{answer}");
     assert_eq!(expires(deliberi()), Some(started + DAY));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refresh_after_a_block_whose_grant_failed_is_granted_by_the_sweep() {
+    let world = world();
+    let hidden = create_repo(&world, "vault", true).await;
+    refresh(&world, &hidden).await;
+    let mut memory = knot_xrpc::notify::SweepMemory::default();
+    knot_xrpc::notify::sweep(&world.state, &mut memory).await;
+    let bobbin = common::bobbin().to_string();
+    let (status, answer) = put_blocks(&world, &owner(), &hidden, json!([bobbin])).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(lapses(&world).await.len(), 1, "bobbin hears the block");
+
+    world.set_host_down("bobbin.example", true);
+    knot_xrpc::notify::sweep(&world.state, &mut memory).await;
+    let (status, answer) = put_blocks(&world, &owner(), &hidden, json!([])).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let before = world.state.notify.settled();
+    refresh(&world, &hidden).await;
+    while world.state.notify.settled() == before {
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+    }
+    world.set_host_down("bobbin.example", false);
+    world.sent();
+
+    knot_xrpc::notify::sweep(&world.state, &mut memory).await;
+    let granted: Vec<Value> = world
+        .sent()
+        .into_iter()
+        .filter(|sent| sent.url.path() == format!("/xrpc/{GRANTED}"))
+        .map(|sent| sent.body)
+        .collect();
+    assert_eq!(
+        granted,
+        vec![json!({ "spaces": [hidden] })],
+        "bobbin's last notice was the block's lapse, so the sweep sends the grant the refresh couldn't"
+    );
 }
 
 fn lapses_now(world: &World) -> Vec<common::Sent> {
