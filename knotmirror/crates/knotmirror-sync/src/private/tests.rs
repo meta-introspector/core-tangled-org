@@ -1249,7 +1249,7 @@ async fn the_notice_queue_reaches_the_running_worker() {
     eventually(|| layout.open(&reef).is_err()).await;
 
     cancel.cancel();
-    task.await.unwrap().unwrap();
+    task.await.unwrap();
 }
 
 async fn eventually(mut done: impl FnMut() -> bool) {
@@ -1355,9 +1355,34 @@ async fn drive(worker: &mut PrivateWorker, mut done: impl FnMut() -> bool) {
     while !done() {
         tokio::time::timeout(std::time::Duration::from_secs(10), worker.step())
             .await
-            .expect("the loop is stuck")
-            .unwrap();
+            .expect("the loop is stuck");
     }
+}
+
+#[tokio::test]
+async fn a_database_error_in_a_pass_leaves_the_loop_running_for_the_next_pass() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (reef, ..) = world.leased("reef");
+    world.notify(changed("reef")).await;
+    world.worker.poll_interval = std::time::Duration::from_millis(10);
+
+    sqlx::query("alter table private_repos rename to private_repos_away")
+        .execute(world.db.pool())
+        .await
+        .unwrap();
+    let running = tokio::time::timeout(std::time::Duration::from_secs(10), world.worker.step())
+        .await
+        .expect("the loop is stuck");
+    assert!(running);
+
+    sqlx::query("alter table private_repos_away rename to private_repos")
+        .execute(world.db.pool())
+        .await
+        .unwrap();
+    let layout = world.layout.clone();
+    drive(&mut world.worker, || layout.open(&reef).is_ok()).await;
 }
 
 /// only start lists the hanging knot in hydrant, the other two reach it later

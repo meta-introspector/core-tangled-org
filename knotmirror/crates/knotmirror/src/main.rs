@@ -387,10 +387,8 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
     tasks.spawn(async move { ("sync", worker.run().await.map_err(anyhow::Error::from)) });
     if let Some(private_sync) = private_sync {
         tasks.spawn(async move {
-            (
-                "private-sync",
-                private_sync.run().await.map_err(anyhow::Error::from),
-            )
+            private_sync.run().await;
+            ("private-sync", Ok(()))
         });
     }
     let activity_poll = index_cfg.poll_interval;

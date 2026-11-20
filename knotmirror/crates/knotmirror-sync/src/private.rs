@@ -276,12 +276,11 @@ impl PrivateWorker {
         }
     }
 
-    pub async fn run(mut self) -> Result<(), crate::SyncError> {
+    pub async fn run(mut self) {
         info!("private sync started");
         self.start().await;
-        while self.step().await? {}
+        while self.step().await {}
         info!("private sync stopped");
-        Ok(())
     }
 
     async fn start(&self) {
@@ -292,10 +291,12 @@ impl PrivateWorker {
     }
 
     /// anything that waits on a knot goes in a job, or the loop stalls
-    async fn step(&mut self) -> Result<bool, crate::SyncError> {
-        self.runner.spawn_due().await?;
+    async fn step(&mut self) -> bool {
+        if let Err(error) = self.runner.spawn_due().await {
+            warn!(%error, "listing repos due for sync failed");
+        }
         tokio::select! {
-            () = self.shared.cancel.cancelled() => return Ok(false),
+            () = self.shared.cancel.cancelled() => return false,
             notice = self.inbox.recv() => match notice {
                 Some(notice) => {
                     self.handle(notice).await;
@@ -303,7 +304,7 @@ impl PrivateWorker {
                         self.handle(notice).await;
                     }
                 }
-                None => return Ok(false),
+                None => return false,
             },
             () = self.runner.drained().notified() => {}
             () = self.shared.jobs_done.notified() => {}
@@ -315,7 +316,7 @@ impl PrivateWorker {
             }
             () = self.shared.clock.sleep(self.poll_interval) => {}
         }
-        Ok(true)
+        true
     }
 
     async fn handle(&self, notice: PrivateNotice) {
