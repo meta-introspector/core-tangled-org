@@ -1666,3 +1666,32 @@ async fn without_a_notice_the_round_drops_a_repo_the_listing_stopped_naming() {
 async fn without_a_notice_the_round_drops_a_repo_the_listing_calls_expired() {
     a_notice_during_a_listing(Case::ExpiredEntry, false).await;
 }
+
+#[tokio::test]
+async fn a_notice_during_a_stale_take_listing_keeps_the_repo_wanted() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (reef, dir, tip) = world.leased("reef");
+    world.knot.unlease(&plc("reef"));
+    world.knot.hold_listings();
+    let seen = world.knot.listings();
+
+    // First notice starts `take_from` while reef is not yet in the knot's listing.
+    world.worker.handle(changed("reef")).await;
+    world.knot.listing_after(seen).await;
+
+    // While that stale listing is in flight, reef is leased and a fresh notice arrives.
+    world.knot.lease(&plc("reef"), &dir, None);
+    world.worker.handle(changed("reef")).await;
+    world.knot.release_listings();
+    world.worker.settled().await;
+
+    assert!(
+        world.worker.shared.wanted().contains(&reef),
+        "stale take_from cleared a repo named after the listing began"
+    );
+    world.worker.shared.take_wanted().await;
+    world.synced().await;
+    assert_eq!(world.tip(&reef, "refs/heads/main"), tip);
+}

@@ -532,7 +532,7 @@ impl Shared {
         let mut wanted = self.wanted();
         repos
             .iter()
-            .filter(|repo| !listed.contains(repo))
+            .filter(|repo| !listed.contains(repo) && !self.listings.named_since(repo, run.started))
             .for_each(|repo| {
                 wanted.remove(repo);
             });
