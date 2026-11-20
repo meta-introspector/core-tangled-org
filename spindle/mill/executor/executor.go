@@ -521,7 +521,7 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 
 	wf, err := realEngine.InitWorkflow(twf, tpl)
 	if err != nil {
-		rejectError("init workflow: ", err, millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE)
+		rejectError("", err, millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE)
 		return
 	}
 	if e.quotaClient != nil {

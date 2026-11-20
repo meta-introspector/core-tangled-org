@@ -604,7 +604,7 @@ func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.W
 		return engine.ClassifiedFailure(
 			engine.FailureClassUser,
 			engine.FailureReasonCommandFailed,
-			fmt.Errorf("User step error: exited with code %d", exitCode),
+			fmt.Errorf("The step exited with code %d.", exitCode),
 		)
 	}
 	return nil

@@ -203,8 +203,11 @@ func (d *DB) StatusSuccess(workflowId models.WorkflowId, n *notifier.Notifier) e
 	return d.createStatusEvent(workflowId, models.StatusKindSuccess, nil, nil, n)
 }
 
-func (d *DB) StatusTimeout(workflowId models.WorkflowId, n *notifier.Notifier) error {
-	return d.createStatusEvent(workflowId, models.StatusKindTimeout, nil, nil, n)
+func (d *DB) StatusTimeout(workflowId models.WorkflowId, workflowError string, n *notifier.Notifier) error {
+	if workflowError == "" {
+		return d.createStatusEvent(workflowId, models.StatusKindTimeout, nil, nil, n)
+	}
+	return d.createStatusEvent(workflowId, models.StatusKindTimeout, &workflowError, nil, n)
 }
 
 type PipelineWorkflow struct {

@@ -129,6 +129,18 @@ func isCanceled(wfCtx context.Context) bool {
 	return errors.Is(context.Cause(wfCtx), ErrWorkflowCanceled)
 }
 
+func timeoutMessage(err error) string {
+	if err == nil {
+		return ""
+	}
+	switch msg := err.Error(); msg {
+	case ErrTimedOut.Error(), context.DeadlineExceeded.Error():
+		return ""
+	default:
+		return msg
+	}
+}
+
 // for when recording early wf cancellations
 func writeWfError(db *db.DB, n *notifier.Notifier, l *slog.Logger, wfCtx context.Context, wid models.WorkflowId, phase string, err error) {
 	l = l.With("wid", wid, "phase", phase)
@@ -140,7 +152,7 @@ func writeWfError(db *db.DB, n *notifier.Notifier, l *slog.Logger, wfCtx context
 		}
 	case errors.Is(err, ErrTimedOut) || errors.Is(wfCtx.Err(), context.DeadlineExceeded):
 		l.InfoContext(wfCtx, "workflow timed out")
-		if dbErr := db.StatusTimeout(wid, n); dbErr != nil {
+		if dbErr := db.StatusTimeout(wid, timeoutMessage(err), n); dbErr != nil {
 			l.ErrorContext(wfCtx, "failed to set workflow status to timeout", "err", dbErr)
 		}
 	default:

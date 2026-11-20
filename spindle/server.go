@@ -1468,7 +1468,7 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 			_ = s.db.StatusFailed(models.WorkflowId{
 				PipelineId: pipelineId,
 				Name:       w.Name,
-			}, fmt.Sprintf("init workflow: %s", err), -1, s.n)
+			}, err.Error(), -1, s.n)
 			failureClass, failureReason := engine.FailureAttribution("failure", err)
 			s.metrics.RecordWorkflowTerminal(
 				fmt.Sprint(w.Engine),
