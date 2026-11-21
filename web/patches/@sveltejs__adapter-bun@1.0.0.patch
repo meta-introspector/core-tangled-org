@@ -35,7 +35,7 @@ diff --git a/src/routes-util.js b/src/routes-util.js
 index 6504ad01fbf2a26504c8e98d89c52dd7ebf9e0c0..82881af6427d8a1a04091dfd59ea94dcf434b402 100644
 --- a/src/routes-util.js
 +++ b/src/routes-util.js
-@@ -173,7 +173,12 @@ export function client_asset(url, filename = url, meta) {
+@@ -173,7 +173,14 @@ export function client_asset(url, filename = url, meta) {
  	const route = file_route(
  		resolve_file('client', filename),
  		meta,
@@ -45,7 +45,9 @@ index 6504ad01fbf2a26504c8e98d89c52dd7ebf9e0c0..82881af6427d8a1a04091dfd59ea94dc
 +			: url.startsWith('fonts/')
 +				? // tangled: self-hosted fonts aren't hashed, so a month rather than forever
 +					{ 'cache-control': 'public,max-age=2592000,stale-while-revalidate=604800' }
-+				: {}
++				: url === 'service-worker.js'
++					? { 'cache-control': 'no-cache' }
++					: {}
  	);
  
  	const paths = to_paths(url);

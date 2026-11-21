@@ -1,5 +1,8 @@
 # merged into the build's _headers by adapter-cloudflare (production's adapter-bun
 # sets the same header via patches/@sveltejs__adapter-bun@1.0.0.patch).
+/service-worker.js
+  Cache-Control: no-cache
+
 # font filenames aren't hashed, so cache for a month rather than forever
 /fonts/*
   Cache-Control: public, max-age=2592000, stale-while-revalidate=604800

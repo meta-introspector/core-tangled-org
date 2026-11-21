@@ -7,6 +7,7 @@
 	import { AuthorizationError } from "@atcute/oauth-browser-client";
 	import { createAuth, resumeSignIn, AUTH_KEY } from "#lib/auth.svelte.ts";
 	import { createNotifications, NOTIFICATIONS_KEY } from "#lib/notifications.svelte.ts";
+	import { registerRefreshWorker } from "#lib/auth/registerRefreshWorker.ts";
 	import { whenShown } from "#lib/visibility.ts";
 	import Topbar from "#lib/components/shell/Topbar.svelte";
 	import AttestationBanner from "#lib/components/attestations/AttestationBanner.svelte";
@@ -36,6 +37,9 @@
 
 	const resumed = untrack(() => resumeSignIn(auth, page.url.pathname));
 
+	onMount(() => {
+		if (import.meta.env.PROD) void registerRefreshWorker();
+	});
 	onMount(() => notifications.start());
 
 	// closing the window on commit gives the next navigation its own

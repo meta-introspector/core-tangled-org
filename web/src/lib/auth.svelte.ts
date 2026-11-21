@@ -32,6 +32,7 @@ import {
 	saveAccounts,
 	upsertAccount
 } from "#lib/auth/accounts.ts";
+import { refreshTransport } from "#lib/auth/refreshTransport.ts";
 import { fetchClientAssertion } from "#lib/auth/clientAssertion.ts";
 import { revokeAllOrgSessions, revokeOrgSessionsFor } from "#lib/auth/orgSessions.ts";
 import { consumePendingCallback, writePendingLogin } from "#lib/auth/pending.ts";
@@ -155,6 +156,7 @@ const configure = () => {
 	if (!browser || configured) return;
 
 	configureOAuth({
+		...refreshTransport,
 		metadata: {
 			client_id: OAUTH_CLIENT_ID,
 			redirect_uri: OAUTH_REDIRECT_URI

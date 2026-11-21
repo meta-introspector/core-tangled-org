@@ -84,6 +84,7 @@ export default defineConfig({
 				// <svelte:boundary pending> instead of threading {#await} through every view
 				experimental: { async: true }
 			},
+			serviceWorker: { register: false },
 			adapter: useCloudflareAdapter
 				? cloudflareAdapter({
 						config: wranglerConfig,
