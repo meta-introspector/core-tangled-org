@@ -2,6 +2,8 @@ import type { ClientAssertionFetcher } from "@atcute/oauth-browser-client";
 import { fromBase64Url } from "#lib/base64url.ts";
 import { jwkThumbprint, type EcPublicJwk } from "#lib/auth/jwk.ts";
 
+export class ClientAssertionRequestError extends Error {}
+
 const kidKey = (jkt: string) => `tangled.assertionKid.${jkt}`;
 
 const proofThumbprint = (proof: string) => {
@@ -37,7 +39,19 @@ export const fetchClientAssertion: ClientAssertionFetcher = async ({ aud, create
 		headers: { "content-type": "application/json", dpop: proof },
 		body: JSON.stringify({ aud, kid: readKid(jkt) })
 	});
-	if (!response.ok) throw new Error(`Could not get a client assertion (${response.status}).`);
+	if (!response.ok) {
+		const body: unknown = await response.json().catch(() => null);
+		const description =
+			body !== null &&
+			typeof body === "object" &&
+			"error_description" in body &&
+			typeof body.error_description === "string"
+				? body.error_description.trim()
+				: "";
+		throw new ClientAssertionRequestError(
+			description || `Could not get a client assertion (${response.status}).`
+		);
+	}
 	const { client_assertion, kid } = (await response.json()) as {
 		client_assertion: string;
 		kid: string;

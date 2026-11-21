@@ -143,12 +143,12 @@ describe("verifyDpopProof", () => {
 		["no jti", () => proofFor(device, { payload: { jti: undefined } }), /jti/],
 		[
 			"a stale iat",
-			() => proofFor(device, { payload: { iat: Math.floor(Date.now() / 1000) - 120 } }),
+			() => proofFor(device, { payload: { iat: Math.floor(Date.now() / 1000) - 360 } }),
 			/too old/
 		],
 		[
 			"a future iat",
-			() => proofFor(device, { payload: { iat: Math.floor(Date.now() / 1000) + 120 } }),
+			() => proofFor(device, { payload: { iat: Math.floor(Date.now() / 1000) + 360 } }),
 			/too old/
 		]
 	])("rejects %s", async (_, proof, reason) => {
@@ -430,6 +430,6 @@ describe("fetchClientAssertion", () => {
 				aud: "http://pds.example",
 				createDpopProof: () => proofFor(device)
 			})
-		).rejects.toThrow(/400/);
+		).rejects.toThrow(/https issuer/);
 	});
 });

@@ -6,7 +6,8 @@ const P256 = { name: "ECDSA", namedCurve: "P-256" } as const;
 const ES256 = { name: "ECDSA", hash: "SHA-256" } as const;
 // the reference authorization server takes assertions up to a minute old
 const ASSERTION_TTL = 60;
-const PROOF_SKEW = 60;
+// match the authorization server's dpop window
+const PROOF_SKEW = 300;
 
 export class ClientAssertionError extends Error {}
 
@@ -78,7 +79,9 @@ export const verifyDpopProof = async (
 	if (typeof payload.jti !== "string" || payload.jti === "")
 		throw new ClientAssertionError("The DPoP proof has no jti.");
 	if (typeof payload.iat !== "number" || Math.abs(now / 1000 - payload.iat) > PROOF_SKEW)
-		throw new ClientAssertionError("The DPoP proof is too old or from the future.");
+		throw new ClientAssertionError(
+			"The sign-in request is too old or from the future. Check your device clock and try again."
+		);
 
 	return jwkThumbprint(key);
 };

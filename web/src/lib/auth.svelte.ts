@@ -33,7 +33,7 @@ import {
 	upsertAccount
 } from "#lib/auth/accounts.ts";
 import { refreshTransport } from "#lib/auth/refreshTransport.ts";
-import { fetchClientAssertion } from "#lib/auth/clientAssertion.ts";
+import { ClientAssertionRequestError, fetchClientAssertion } from "#lib/auth/clientAssertion.ts";
 import { revokeAllOrgSessions, revokeOrgSessionsFor } from "#lib/auth/orgSessions.ts";
 import { consumePendingCallback, writePendingLogin } from "#lib/auth/pending.ts";
 import { safeReturnTo } from "#lib/auth/returnTo.ts";
@@ -231,6 +231,7 @@ const causeChain = function* (cause: unknown): Generator<unknown> {
 
 const signInErrorMessage = (cause: unknown) => {
 	for (const link of causeChain(cause)) {
+		if (link instanceof ClientAssertionRequestError) return link.message;
 		if (link instanceof DidNotFoundError) {
 			return "No account uses that handle. Check the spelling and try again.";
 		}

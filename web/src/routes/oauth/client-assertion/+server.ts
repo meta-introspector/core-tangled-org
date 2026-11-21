@@ -29,6 +29,7 @@ export const POST = async ({ request, url, platform }) => {
 		return json(assertion, { headers: noStore() });
 	} catch (cause) {
 		if (!(cause instanceof ClientAssertionError)) throw cause;
+		console.warn(`[client-assertion] ${cause.message}`);
 		return json(
 			{ error: "invalid_request", error_description: cause.message },
 			{ status: 400, headers: noStore() }
