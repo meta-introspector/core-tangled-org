@@ -109,10 +109,16 @@ func TestAPrivateRepoUpgradesTheLogStreamOnlyWithAReadToken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("with a read token: %v", err)
 	}
-	defer conn.Close()
+	conn.Close()
 	if got := conn.Subprotocol(); got != TokenProtocol {
 		t.Fatalf("protocol = %q, want only the marker back", got)
 	}
+
+	conn, resp, err := dialer.Dial(url, http.Header{"Authorization": {"Basic dXNlcjpwYXNz"}})
+	if err != nil {
+		t.Fatalf("with a read token and basic auth: %v, %v", resp, err)
+	}
+	conn.Close()
 }
 
 func TestARefusedPrivateReadLooksLikeARepoSpindleNeverHeardOf(t *testing.T) {
@@ -204,18 +210,6 @@ func TestAPrivateReadWithAnUnreachableRepoDidLooksLikeAMissingRepo(t *testing.T)
 	if got := answer(repo, token); got != want {
 		t.Fatalf("a token from an unreachable repo did = %s, want what an unknown repo gets: %s", got, want)
 	}
-}
-
-func TestALogStreamFindsItsTokenPastAnotherAuthorizationScheme(t *testing.T) {
-	srv, q, sign := newPrivateReadsServer(t, true)
-	url := "ws" + strings.TrimPrefix(srv.URL, "http") + "/" + org_tangled.CiSubscribePipelineLogsNSID + q
-	token := sign("did:plc:orgpipelinerepo", org_tangled.CiSubscribePipelineLogsNSID)
-	dialer := websocket.Dialer{Subprotocols: []string{TokenProtocol, token}}
-	conn, resp, err := dialer.Dial(url, http.Header{"Authorization": {"Basic dXNlcjpwYXNz"}})
-	if err != nil {
-		t.Fatalf("with a read token and basic auth: %v, %v", resp, err)
-	}
-	conn.Close()
 }
 
 type plcDirectory struct {

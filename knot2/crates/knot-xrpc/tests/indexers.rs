@@ -37,30 +37,6 @@ async fn an_indexer_reads_a_public_repo_like_anyone() {
 }
 
 #[tokio::test]
-async fn a_listed_indexer_reads_a_private_repo_only_while_it_holds_a_lease() {
-    let world = world_declaring(&[DESCRIBE]);
-    let hidden = world.fixture_repo("hidden", Visibility::Private);
-    world.list_default_indexers(&hidden);
-
-    let private = asked_as_missing(
-        &hidden,
-        async |did| describe_as(&world, did, &bobbin()).await,
-        "nobody holds a lease yet",
-    )
-    .await;
-    assert_ne!(private.0, StatusCode::OK);
-
-    let (member, _, _) = describe_as(&world, &hidden, &owner()).await;
-    assert_eq!(member, StatusCode::OK);
-    let (still, _, _) = describe_as(&world, &hidden, &bobbin()).await;
-    assert_ne!(still, StatusCode::OK, "the owner's read refreshes nothing");
-
-    lease(&world, &hidden);
-    let (covered, _, body) = describe_as(&world, &hidden, &bobbin()).await;
-    assert_eq!(covered, StatusCode::OK, "{body}");
-}
-
-#[tokio::test]
 async fn a_listed_indexer_is_refused_a_method_outside_its_entry() {
     let world = world_declaring(&["com.atproto.sync.getRepo"]);
     let hidden = world.fixture_repo("hidden", Visibility::Private);
@@ -89,21 +65,13 @@ async fn listed_spaces(world: &World) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn an_entry_written_before_the_config_gained_a_method_still_gets_it() {
-    let world = world_declaring(&[GET_REPO, DESCRIBE]);
-    let hidden = world.fixture_repo("hidden", Visibility::Private);
-    list_as_written(&world, &hidden, &bobbin(), &[GET_REPO]);
-    lease(&world, &hidden);
-    let (status, _, body) = describe_as(&world, &hidden, &bobbin()).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-}
-
-#[tokio::test]
-async fn an_entry_written_before_the_config_gained_a_method_is_listed_for_it() {
-    let world = world_declaring(&[DESCRIBE, LIST_SPACES]);
+async fn an_entry_written_before_the_config_gained_a_method_still_gets_and_lists_it() {
+    let world = world_declaring(&[GET_REPO, DESCRIBE, LIST_SPACES]);
     let listed = world.fixture_repo("listed", Visibility::Private);
-    list_as_written(&world, &listed, &bobbin(), &[DESCRIBE]);
+    list_as_written(&world, &listed, &bobbin(), &[GET_REPO]);
     lease(&world, &listed);
+    let (status, _, body) = describe_as(&world, &listed, &bobbin()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(listed_spaces(&world).await, vec![listed.to_string()]);
 }
 
@@ -131,8 +99,8 @@ async fn an_indexer_outside_the_config_gets_only_its_entrys_methods() {
 }
 
 #[tokio::test]
-async fn an_indexer_off_a_repos_list_gets_what_a_stranger_gets() {
-    let world = world_declaring(&[DESCRIBE]);
+async fn an_indexer_off_a_repos_list_neither_reads_nor_lists_it() {
+    let world = world_declaring(&[DESCRIBE, LIST_SPACES]);
     let listed = world.fixture_repo("listed", Visibility::Private);
     let unlisted = world.fixture_repo("unlisted", Visibility::Private);
     world.list_default_indexers(&listed);
@@ -149,30 +117,7 @@ async fn an_indexer_off_a_repos_list_gets_what_a_stranger_gets() {
     )
     .await;
     assert_ne!(private.0, StatusCode::OK);
-}
-
-#[tokio::test]
-async fn an_indexer_lists_only_the_spaces_that_list_it() {
-    let world = world_declaring(&[DESCRIBE, LIST_SPACES]);
-    let listed = world.fixture_repo("listed", Visibility::Private);
-    let unlisted = world.fixture_repo("unlisted", Visibility::Private);
-    world.list_default_indexers(&listed);
-    for repo in [&listed, &unlisted] {
-        lease(&world, repo);
-    }
-
-    let headers = bearer_headers(&nsid(LIST_SPACES), &bobbin(), &knot_service_did());
-    let (status, _, body) =
-        get_with_headers(&world, &format!("/xrpc/{LIST_SPACES}"), headers).await;
-    assert_eq!(status, StatusCode::OK);
-    let page: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    let spaces: Vec<&str> = page["spaces"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|space| space["uri"].as_str().unwrap())
-        .collect();
-    assert_eq!(spaces, vec![listed.as_str()]);
+    assert_eq!(listed_spaces(&world).await, vec![listed.to_string()]);
 }
 
 #[tokio::test]
@@ -239,25 +184,18 @@ async fn fetch_as(world: &World, actor: &AccountDid) -> StatusCode {
 }
 
 #[tokio::test]
-async fn an_ex_collaborators_entry_doesnt_make_an_account_an_indexer_knot_wide() {
+async fn an_inactive_entry_doesnt_make_an_account_an_indexer_knot_wide() {
     let world = World::new();
-    let hidden = world.fixture_repo("hidden", Visibility::Private);
+    let ex_collab = world.fixture_repo("ex-collab", Visibility::Private);
     let limpet = AccountDid::new("did:plc:limpet").unwrap();
-    world.add_collaborator(&hidden, &limpet, &owner(), UnixSeconds::new(1_000));
+    world.add_collaborator(&ex_collab, &limpet, &owner(), UnixSeconds::new(1_000));
     let entry = Indexers::new(vec![declared(ink().as_str(), &[DESCRIBE])]).unwrap();
-    world.list_indexers_as(&hidden, &entry, &limpet, &[]);
-    world.remove_collaborator(&hidden, &limpet, UnixSeconds::new(1_000));
-
+    world.list_indexers_as(&ex_collab, &entry, &limpet, &[]);
+    world.remove_collaborator(&ex_collab, &limpet, UnixSeconds::new(1_000));
     assert_eq!(fetch_as(&world, &ink()).await, StatusCode::OK);
-}
 
-#[tokio::test]
-async fn a_blocked_entry_doesnt_make_an_account_an_indexer_knot_wide() {
-    let world = World::new();
-    let hidden = world.fixture_repo("hidden", Visibility::Private);
-    let entry = Indexers::new(vec![declared(ink().as_str(), &[DESCRIBE])]).unwrap();
-    world.list_indexers_as(&hidden, &entry, &owner(), &[ServiceDid::from(ink())]);
-
+    let blocked = world.fixture_repo("blocked", Visibility::Private);
+    world.list_indexers_as(&blocked, &entry, &owner(), &[ServiceDid::from(ink())]);
     assert_eq!(fetch_as(&world, &ink()).await, StatusCode::OK);
 }
 

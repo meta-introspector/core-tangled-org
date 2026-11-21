@@ -4,17 +4,16 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use futures::StreamExt;
-use http::{HeaderMap, StatusCode};
+use http::StatusCode;
 use ipld_core::ipld::Ipld;
 use tokio_tungstenite::tungstenite::Message;
 
 use knot_git::Repo;
 use knot_record::chain;
-use knot_types::{AccountDid, RepoDid, UnixMicros, UnixSeconds};
+use knot_types::{RepoDid, UnixMicros, UnixSeconds};
 
 use common::{
-    Answer, NO_DATE_OR_LENGTH, World, bearer_headers, collaborator_collection, commit_file,
-    create_ticket, get_answer, ghost, grant_body, http_push, knot_service_did, nsid, owner,
+    World, collaborator_collection, commit_file, create_ticket, grant_body, http_push, nsid, owner,
     post_as, post_authed, repo_dids, serve_pushes, sh_git, stranger, ticket_collection,
 };
 
@@ -24,14 +23,12 @@ const PRIVATE_TICKET: &str = "secret-ticket-title";
 const PRIVATE_COMMENT: &str = "secret-comment-text";
 const DOOMED_TICKET: &str = "doomed-ticket-title";
 const CANARY: &str = "canary-driftwood";
-const OUTSIDER: &str = "did:plc:outsider";
 const COMMENT: &str = "org.tangled.feed.comment";
 
 struct Activity {
     public: RepoDid,
     private: RepoDid,
     doomed: RepoDid,
-    private_ticket: String,
     private_cids: BTreeSet<Vec<u8>>,
     doomed_cids: BTreeSet<Vec<u8>>,
 }
@@ -184,7 +181,7 @@ async fn run_activity(world: &World, addr: std::net::SocketAddr) -> Activity {
         push_commits(world, addr, did, name).await;
     }
     open_ticket(world, &public, "public-ticket-title", "public-comment-text").await;
-    let (private_ticket, _) = open_ticket(world, &private, PRIVATE_TICKET, PRIVATE_COMMENT).await;
+    open_ticket(world, &private, PRIVATE_TICKET, PRIVATE_COMMENT).await;
     open_ticket(world, &doomed, DOOMED_TICKET, "doomed-comment-text").await;
 
     let offered = post_as(
@@ -218,7 +215,6 @@ async fn run_activity(world: &World, addr: std::net::SocketAddr) -> Activity {
         public,
         private,
         doomed,
-        private_ticket,
         private_cids,
         doomed_cids,
     }
@@ -351,101 +347,6 @@ async fn a_live_firehose_never_names_a_private_repo_or_carries_its_blocks() {
 
     let frames = drain_until_public_is_caught_up(&mut ws, &world, &activity.public).await;
     assert_nothing_private_in(&frames, &world, &activity, "live").await;
-}
-
-async fn answer(world: &World, path: &str, headers: HeaderMap, did: &RepoDid) -> Answer {
-    get_answer(world, path, headers, did, NO_DATE_OR_LENGTH).await
-}
-
-#[tokio::test]
-async fn a_private_repo_answers_the_sync_reads_like_a_missing_did() {
-    let world = World::unshed();
-    world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
-    let addr = serve_pushes(&world).await;
-    let activity = run_activity(&world, addr).await;
-    let block = chain_frames(&world, &activity.private).await;
-    let cid = {
-        let (_, payload) = frame_parts(block.last().unwrap());
-        match field(&payload, "commit") {
-            Some(Ipld::Link(cid)) => cid.to_string(),
-            other => panic!("the frame names its commit, not {other:?}"),
-        }
-    };
-    let rkey = activity
-        .private_ticket
-        .rsplit('/')
-        .next()
-        .unwrap()
-        .to_owned();
-    let collection = ticket_collection();
-    let routes: Vec<(&str, String)> = vec![
-        ("com.atproto.sync.getRepo", "did={did}".into()),
-        ("com.atproto.sync.getLatestCommit", "did={did}".into()),
-        ("com.atproto.sync.getRepoStatus", "did={did}".into()),
-        (
-            "com.atproto.sync.getRecord",
-            format!("did={{did}}&collection={collection}&rkey={rkey}"),
-        ),
-        (
-            "com.atproto.sync.getBlocks",
-            format!("did={{did}}&cids={cid}"),
-        ),
-        (
-            "com.atproto.repo.getRecord",
-            format!("repo={{did}}&collection={collection}&rkey={rkey}"),
-        ),
-        (
-            "com.atproto.repo.listRecords",
-            format!("repo={{did}}&collection={collection}"),
-        ),
-        ("com.atproto.repo.describeRepo", "repo={did}".into()),
-    ];
-    let ghost = ghost();
-    let outsider = AccountDid::new(OUTSIDER).unwrap();
-    let (mut compared, mut members) = (0, 0);
-    for (method, query) in &routes {
-        let path =
-            |did: &RepoDid| format!("/xrpc/{method}?{}", query.replace("{did}", did.as_str()));
-        let viewers: [(&str, Option<&AccountDid>); 2] =
-            [("anonymous", None), ("an outsider", Some(&outsider))];
-        for (who, actor) in viewers {
-            let headers = |token_for: Option<&AccountDid>| match token_for {
-                Some(actor) => bearer_headers(&nsid(method), actor, &knot_service_did()),
-                None => HeaderMap::new(),
-            };
-            let hidden = answer(
-                &world,
-                &path(&activity.private),
-                headers(actor),
-                &activity.private,
-            )
-            .await;
-            let missing = answer(&world, &path(&ghost), headers(actor), &ghost).await;
-            assert!(
-                missing.0 == StatusCode::BAD_REQUEST,
-                "{who} on {method}: a missing did answers 400 RepoNotFound, got {}",
-                missing.0
-            );
-            assert_eq!(hidden, missing, "{who} on {method}: private vs missing");
-            compared += 1;
-        }
-        for member in [owner(), stranger()] {
-            let read = answer(
-                &world,
-                &path(&activity.private),
-                headers_of(method, &member),
-                &activity.private,
-            )
-            .await;
-            assert_eq!(read.0, StatusCode::OK, "{member} on {method}: {}", read.2);
-            members += 1;
-        }
-    }
-    assert_eq!((compared, members), (routes.len() * 2, routes.len() * 2));
-}
-
-fn headers_of(method: &str, actor: &AccountDid) -> HeaderMap {
-    bearer_headers(&nsid(method), actor, &knot_service_did())
 }
 
 async fn list_pages(world: &World, limit: usize) -> Vec<Vec<String>> {

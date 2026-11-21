@@ -311,7 +311,7 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
         )
         .nothing_private(
             "sh.tangled.git.temp.listLanguages",
-            "language stats stay public only, language_stats_stay_public_only pins it",
+            "language stats stay public only",
         )
         .user("sh.tangled.git.temp2.getCommitStats#actor")
         .owner_refused(

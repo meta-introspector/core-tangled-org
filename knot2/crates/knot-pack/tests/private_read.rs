@@ -162,60 +162,44 @@ fn want_request(oid: &str) -> Vec<u8> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn anonymous_requests_for_a_private_repo_and_a_missing_one_get_the_same_challenge() {
+async fn a_private_repo_answers_everyone_not_allowed_like_a_missing_one() {
     let stand = stand().await;
+    let routes = [
+        ("GET", "/info/refs?service=git-upload-pack"),
+        ("POST", "/git-upload-pack"),
+        ("POST", "/git-upload-archive"),
+    ];
+    let callers = [
+        (None, StatusCode::UNAUTHORIZED, true),
+        (Some(STRANGER), StatusCode::NOT_FOUND, false),
+    ];
     for (hidden, ghost) in PATHS {
-        let routes = [
-            ("GET", "/info/refs?service=git-upload-pack"),
-            ("POST", "/git-upload-pack"),
-            ("POST", "/git-upload-archive"),
-        ];
         for (method, route) in routes {
-            let ask = |base: &str| {
-                request(
-                    method,
-                    &format!("{base}{route}"),
-                    None,
-                    EarlyData::No,
-                    Vec::new(),
-                )
-            };
-            let private = send(&stand.router, ask(hidden)).await;
-            let missing = send(&stand.router, ask(ghost)).await;
-            assert_eq!(private.0, StatusCode::UNAUTHORIZED, "{hidden}{route}");
-            assert!(
-                private
-                    .1
-                    .contains(&("www-authenticate".into(), "Basic realm=\"knot\"".into())),
-                "{hidden}{route} must ask git for a login"
-            );
-            assert_eq!(private, missing, "{hidden}{route} vs a missing repo");
-        }
-    }
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_stranger_with_a_token_gets_the_ordinary_not_found_a_missing_repo_gets() {
-    let stand = stand().await;
-    for (hidden, ghost) in PATHS {
-        for (method, route) in [
-            ("GET", "/info/refs?service=git-upload-pack"),
-            ("POST", "/git-upload-pack"),
-        ] {
-            let ask = |base: &str| {
-                request(
-                    method,
-                    &format!("{base}{route}"),
-                    Some(STRANGER),
-                    EarlyData::No,
-                    Vec::new(),
-                )
-            };
-            let private = send(&stand.router, ask(hidden)).await;
-            let missing = send(&stand.router, ask(ghost)).await;
-            assert_eq!(private.0, StatusCode::NOT_FOUND, "{hidden}{route}");
-            assert!(!private.1.iter().any(|(name, _)| name == "www-authenticate"));
-            assert_eq!(private, missing, "{hidden}{route} vs a missing repo");
+            for (token, status, challenges) in callers {
+                let ask = |base: &str| {
+                    request(
+                        method,
+                        &format!("{base}{route}"),
+                        token,
+                        EarlyData::No,
+                        Vec::new(),
+                    )
+                };
+                let private = send(&stand.router, ask(hidden)).await;
+                let missing = send(&stand.router, ask(ghost)).await;
+                assert_eq!(private.0, status, "{hidden}{route}");
+                if challenges {
+                    assert!(
+                        private
+                            .1
+                            .contains(&("www-authenticate".into(), "Basic realm=\"knot\"".into())),
+                        "{hidden}{route} must ask git for a login"
+                    );
+                } else {
+                    assert!(!private.1.iter().any(|(name, _)| name == "www-authenticate"));
+                }
+                assert_eq!(private, missing, "{hidden}{route} vs a missing repo");
+            }
         }
     }
 }

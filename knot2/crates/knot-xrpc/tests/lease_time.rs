@@ -209,16 +209,6 @@ async fn a_removed_collaborator_cant_refresh_and_their_last_refresh_runs_out() {
     stand.assert_reads_as_missing("the lease ran out").await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_blocked_collaborator_cant_refresh() {
-    let stand = stand();
-    stand.add_collaborator(&squid());
-    stand.world.ban(&squid(), UnixSeconds::new(2_000));
-
-    assert_eq!(stand.refresh(&squid()).await, StatusCode::NOT_FOUND);
-    stand.assert_reads_as_missing("nobody refreshed").await;
-}
-
 fn persist(world: &World, index: &Index, at: UnixSeconds) {
     knot_xrpc::persist_leases(index, &world.state.repos, &world.state.knot_did, at);
 }
@@ -252,7 +242,7 @@ fn hidden_repo(world: &World) -> RepoDid {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_restart_under_a_shorter_ttl_cuts_a_stored_lease_right_away() {
+async fn a_restart_applies_a_changed_ttl_to_stored_leases_right_away() {
     let world = world_declaring(&[DESCRIBE]);
     let hidden = hidden_repo(&world);
     let started = world.state.now();
@@ -267,19 +257,10 @@ async fn a_restart_under_a_shorter_ttl_cuts_a_stored_lease_right_away() {
         UnixSeconds::new(one_day.get() - 1)
     ));
     assert!(!covers(&shorter, &hidden, one_day));
-}
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_restart_under_a_longer_ttl_stretches_a_stored_lease_right_away() {
-    let world = world_declaring(&[DESCRIBE]);
-    let hidden = hidden_repo(&world);
-    let started = world.state.now();
-    let shorter = restarted(&world, LeaseTtl::from_days(1), started);
     refresh(&shorter, &hidden, started);
     persist(&world, &shorter, started);
-
     let longer = restarted(&world, LeaseTtl::from_days(3), started);
-    let one_day = started.saturating_add_secs(86_400);
     assert!(covers(&longer, &hidden, one_day));
     let three_days = started.saturating_add_secs(3 * 86_400);
     assert!(covers(

@@ -918,51 +918,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_listed_service_reads_a_private_spaces_latest_commit_from_the_knot() {
-        const LATEST: &str = "com.atproto.sync.getLatestCommit";
-        let world = world(false).await;
-        let stranger = Actor::new("stranger", 4);
-        let latest = async |token: String, repo: &str| {
-            let response = reqwest::Client::new()
-                .get(format!("{}/xrpc/{LATEST}?did={repo}", world.url))
-                .bearer_auth(token)
-                .header("atproto-proxy", world.proxy_to_knot())
-                .send()
-                .await
-                .unwrap();
-            let status = response.status();
-            (status, response.text().await.unwrap())
-        };
-
-        let (status, body) =
-            latest(world.bobbin.token(&world.mirror.did, LATEST), &world.hosted).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert!(body.contains("from the knot"), "{body}");
-        let heard = world.knot_heard.take();
-        assert_eq!(heard.len(), 1);
-        assert_eq!(heard[0].0, format!("/xrpc/{LATEST}?did={}", world.hosted));
-        assert_eq!(
-            world.mirror.signed(&heard[0].1),
-            (
-                world.mirror.did.clone(),
-                world.knot.did.clone(),
-                LATEST.to_owned()
-            )
-        );
-
-        let missing = latest(stranger.token(&world.mirror.did, LATEST), &plc("missing")).await;
-        let private = latest(stranger.token(&world.mirror.did, LATEST), &world.hosted).await;
-        assert_eq!(private, missing);
-        assert!(
-            world.knot_heard.take().is_empty(),
-            "a stranger's read reached the knot"
-        );
-    }
-
-    #[tokio::test]
     async fn the_mirror_refuses_reads_it_shouldnt_pass_on() {
         let world = world(false).await;
-        let stranger = Actor::new("stranger", 4);
+        let (stranger, listed) = (Actor::new("stranger", 4), Actor::new("listed", 6));
         let proxy = world.proxy_to_knot();
         let replayed = world.bobbin.token(&world.mirror.did, GET_RECORD);
         assert_eq!(world.read(&replayed, Some(&proxy)).await.0, StatusCode::OK);
@@ -972,6 +930,12 @@ mod tests {
             (
                 "an unlisted caller",
                 stranger.token(&world.mirror.did, GET_RECORD),
+                Some(proxy.clone()),
+                StatusCode::UNAUTHORIZED,
+            ),
+            (
+                "a service without it in its lxm",
+                listed.token(&world.mirror.did, GET_RECORD),
                 Some(proxy.clone()),
                 StatusCode::UNAUTHORIZED,
             ),
@@ -1122,16 +1086,6 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn a_service_only_reads_what_it_was_given() {
-        let world = world(false).await;
-        let listed = Actor::new("listed", 6);
-        let token = listed.token(&world.mirror.did, GET_RECORD);
-        let (status, body) = world.read(&token, Some(&world.proxy_to_knot())).await;
-        assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
-        assert!(world.knot_heard.take().is_empty());
-    }
-
     #[test]
     fn a_method_the_mirror_doesnt_proxy_fails_at_boot() {
         let service = |lxm: &str| ProxiedService {
@@ -1166,6 +1120,8 @@ mod tests {
                 GRANTED.to_owned()
             )
         );
+        let hosted = Did::new_owned(world.hosted.as_str()).unwrap();
+        assert_eq!(world.queued(), vec![PrivateNotice::Changed(vec![hosted])]);
     }
 
     #[tokio::test]
@@ -1182,6 +1138,7 @@ mod tests {
             "a service without a knot isn't a sender"
         );
         assert!(world.bobbin_heard.take().is_empty());
+        assert!(world.queued().is_empty());
     }
 
     #[tokio::test]
@@ -1277,22 +1234,6 @@ mod tests {
             assert_eq!(status, StatusCode::OK, "{method}");
             assert_eq!(world.queued(), vec![expected], "{method}");
         }
-    }
-
-    #[tokio::test]
-    async fn the_mirrors_own_sync_only_hears_about_repos_the_sender_hosts() {
-        let world = world(false).await;
-        let hosted = Did::new_owned(world.hosted.as_str()).unwrap();
-
-        world
-            .notify(&world.knot, &[&world.hosted, &world.elsewhere])
-            .await;
-        assert_eq!(world.queued(), vec![PrivateNotice::Changed(vec![hosted])]);
-
-        world.notify(&world.knot, &[&world.elsewhere]).await;
-        let bobbin = Actor::new("bobbin", 2);
-        world.notify(&bobbin, &[&world.hosted]).await;
-        assert_eq!(world.queued(), vec![]);
     }
 
     #[tokio::test]

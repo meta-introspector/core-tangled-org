@@ -1086,7 +1086,9 @@ const findsNoArtifact = (flow: Flow) =>
 		.step("the artifact's download answers 404", missingArtifact(artifactRoute))
 		.step("the knot answers a plain read of the file like a made-up repo", blobIsMissing());
 
-flow("a private repo's artifact downloads for its members and is missing to everyone else")
+flow(
+	"a private repo's artifact downloads for its members until removed and is missing to everyone else"
+)
 	.step("leave room for four readers", async () => {
 		test.setTimeout(test.info().timeout + 90_000);
 	})
@@ -1119,21 +1121,6 @@ flow("a private repo's artifact downloads for its members and is missing to ever
 	.use(findsNoArtifact)
 	.step("signs out", forgetTheLogin)
 	.use(findsNoArtifact)
-	.sendsNothingNaming(pds, (ctx) => ctx.repo.did);
-
-flow("a private repo's artifact link stops working when the owner removes the collaborator")
-	.actor("bob")
-	.step("remember bob", remember("bob"))
-	.actor("owner")
-	.member()
-	.open(page.profile)
-	.step(
-		"the owner has a private repo with a file, a tag and an issue",
-		ownsPrivateRepo({ files: { "secret.txt": contents }, tag, issue: issueTitle })
-	)
-	.step("the owner attaches a release file to the tag", attachesArtifact(release))
-	.use(addsCollaborator("bob"))
-	.step("bobbin shows bob the repo", bobbinLetsIn(bob, true))
 
 	.step("bob mints a link and it opens the file", async (ctx) => {
 		const { blobCid } = artifactOf(ctx);
@@ -1146,6 +1133,7 @@ flow("a private repo's artifact link stops working when the owner removes the co
 		expect([reply.status, reply.body]).toEqual([200, release.contents]);
 		links.set(ctx, { link, minted });
 	})
+	.actor("owner")
 	.step("the owner removes bob", async (ctx) => {
 		await collaborators.remove(ctx.actor, ctx.repo.did, bob(ctx));
 	})
@@ -1153,4 +1141,5 @@ flow("a private repo's artifact link stops working when the owner removes the co
 		const { link, minted } = links.get(ctx)!;
 		expect(Date.now() - minted, "the link ran out, so it proves nothing").toBeLessThan(50_000);
 		await blobIsMissing(link)(ctx);
-	});
+	})
+	.sendsNothingNaming(pds, (ctx) => ctx.repo.did);

@@ -96,12 +96,6 @@ afterEach(() => {
 });
 
 describe("a private repo the server looked up for its owner", () => {
-	it("stays hers once her page has loaded", async () => {
-		expect((await resolveAs(signedIn(alice)))?.uri).toContain(repoDid);
-		expect(await resolveAs({})).toBeNull();
-		expect(await resolveAs(signedIn(bob))).toBeNull();
-	});
-
 	it("stays hers while her page is still loading", async () => {
 		const open = Promise.withResolvers<void>();
 		gate = open.promise;

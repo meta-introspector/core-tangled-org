@@ -45,16 +45,11 @@ describe("GET /[handle]/[repo]/artifacts/[rkey]", () => {
 		expect(response.headers.get("content-disposition")).toContain("release.tar.gz");
 	});
 
-	it("answers 404 when the knot says the blob is missing", async () => {
+	it("answers 404 when the blob is missing or hidden, and 502 for any other refusal", async () => {
 		await expect(statusOf(new Response("", { status: 404 }))).resolves.toBe(404);
-	});
-
-	it("answers 404 when the knot won't show the repo without a token, as a private repo's member sees it", async () => {
-		const refused = Response.json({ error: "RepoNotFound" }, { status: 400 });
-		await expect(statusOf(refused)).resolves.toBe(404);
-	});
-
-	it("answers 502 for any other refusal", async () => {
+		await expect(
+			statusOf(Response.json({ error: "RepoNotFound" }, { status: 400 }))
+		).resolves.toBe(404);
 		await expect(
 			statusOf(Response.json({ error: "InvalidRequest" }, { status: 400 }))
 		).resolves.toBe(502);

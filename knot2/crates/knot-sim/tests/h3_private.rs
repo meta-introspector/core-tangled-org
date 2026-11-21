@@ -466,11 +466,15 @@ async fn ask(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn members_clone_a_private_repo_over_h3_and_get_exactly_the_bares_objects() {
+async fn a_private_repo_over_h3_serves_members_and_answers_everyone_else_like_a_missing_repo() {
     let cove = cove().await;
-    let target = Target {
+    let hidden = Target {
         did: cove.hidden.did.clone(),
         name: HIDDEN_NAME.into(),
+    };
+    let ghost = Target {
+        did: cove.ghost.clone(),
+        name: "phantoms".into(),
     };
 
     let mut cloned = 0;
@@ -482,7 +486,7 @@ async fn members_clone_a_private_repo_over_h3_and_get_exactly_the_bares_objects(
                 &mut session,
                 &Method::GET,
                 address,
-                &target,
+                &hidden,
                 "/info/refs?service=git-upload-pack",
                 &viewer,
                 &cove.hidden.tip,
@@ -501,7 +505,7 @@ async fn members_clone_a_private_repo_over_h3_and_get_exactly_the_bares_objects(
                 &mut session,
                 &Method::POST,
                 address,
-                &target,
+                &hidden,
                 "/git-upload-pack",
                 &viewer,
                 &cove.hidden.tip,
@@ -522,19 +526,6 @@ async fn members_clone_a_private_repo_over_h3_and_get_exactly_the_bares_objects(
         }
     }
     assert_eq!(cloned, 4);
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_private_repo_over_h3_answers_everyone_not_allowed_like_a_missing_repo() {
-    let cove = cove().await;
-    let hidden = Target {
-        did: cove.hidden.did.clone(),
-        name: HIDDEN_NAME.into(),
-    };
-    let ghost = Target {
-        did: cove.ghost.clone(),
-        name: "phantoms".into(),
-    };
 
     let routes = [
         (Method::GET, "/info/refs?service=git-upload-pack"),
@@ -590,24 +581,6 @@ async fn a_private_repo_over_h3_answers_everyone_not_allowed_like_a_missing_repo
     }
     session.close();
     assert_eq!(compared, 2 * (routes.len() * viewers.len() - 2));
-
-    let mut member = cove.session().await;
-    let (status, _, _) = ask(
-        &mut member,
-        &Method::GET,
-        Address::OwnerName,
-        &hidden,
-        "/info/refs?service=git-upload-pack",
-        &Viewer::Signed(OWNER, FETCH),
-        &cove.hidden.tip,
-    )
-    .await;
-    member.close();
-    assert_eq!(
-        status,
-        StatusCode::OK,
-        "the positive control is a member read"
-    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -52,24 +52,22 @@ const clicked = (download: ReturnType<typeof createArtifactDownload>) => {
 describe("a click on an artifact", () => {
 	afterEach(() => vi.unstubAllGlobals());
 
-	it("leaves a public repo's link to the server route, and never mints", async () => {
+	it("leaves the link to the server route when public or signed out, and never mints", async () => {
 		const { fetch, assign } = knot();
 		const { agent, handle } = session();
-		const event = clicked(createArtifactDownload({ agent }, () => repoWhere(false)));
+		for (const [caller, isPrivate] of [
+			[agent, false],
+			[null, true]
+		] as const) {
+			const event = clicked(
+				createArtifactDownload({ agent: caller }, () => repoWhere(isPrivate))
+			);
+			expect(event.preventDefault).not.toHaveBeenCalled();
+		}
 		await new Promise((resolve) => setTimeout(resolve, 10));
-
-		expect(event.preventDefault).not.toHaveBeenCalled();
 		expect(fetch).not.toHaveBeenCalled();
 		expect(handle).not.toHaveBeenCalled();
 		expect(assign).not.toHaveBeenCalled();
-	});
-
-	it("leaves the link alone when nobody is signed in to mint", () => {
-		const { fetch } = knot();
-		const event = clicked(createArtifactDownload({ agent: null }, () => repoWhere(true)));
-
-		expect(event.preventDefault).not.toHaveBeenCalled();
-		expect(fetch).not.toHaveBeenCalled();
 	});
 
 	it("mints for a private repo and sends the browser to the link the knot minted", async () => {

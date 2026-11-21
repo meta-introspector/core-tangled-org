@@ -53,17 +53,6 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn only_work_that_admits_is_served() {
-        assert!(track_served(async { admit() }).await.1);
-        assert!(!track_served(async {}).await.1);
-    }
-
-    #[test]
-    fn nobody_is_admitted_outside_any_work() {
-        assert!(!admit());
-    }
-
-    #[tokio::test]
     async fn a_lookup_polled_after_the_seal_needs_an_earlier_admit() {
         let (unmarked, served) = track_served(async { ServedScope::current() }).await;
         assert!(!served);

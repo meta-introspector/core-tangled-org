@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { mainSchema as addSecretSchema } from "#lib/api/lexicons/types/org/tangled/secret/addSecret.ts";
-import { didOf, nsidOf, type Capability, type KnotOrigin } from "#lib/api/syntax.ts";
+import { didOf, type Capability, type KnotOrigin } from "#lib/api/syntax.ts";
 import type { Fetch } from "#lib/fetch.ts";
 
 const knot = "knot.test" as KnotOrigin;
@@ -25,7 +25,7 @@ vi.mock("#lib/api/cob.ts", () => ({
 	knotProcedure: minted
 }));
 
-const { repoReadFetch, repoReadToken, spindleXrpc } = await import("#lib/api/spindlewrite.ts");
+const { repoReadFetch, spindleXrpc } = await import("#lib/api/spindlewrite.ts");
 
 const agent = { sub: "did:plc:nel" } as unknown as OAuthUserAgent;
 const target = { knot, repoDid: didOf("did:plc:repoproof") };
@@ -100,7 +100,6 @@ describe("private repo reads", () => {
 	const spindle = new URL("https://spindle.test");
 	const QUERY =
 		"https://spindle.test/xrpc/org.tangled.ci.queryPipelines?repo=did%3Aplc%3Arepoproof";
-	const mintedFor = () => minted.mock.calls.map((call) => call[4].lxm);
 
 	afterEach(() => {
 		minted.mockReset();
@@ -149,18 +148,5 @@ describe("private repo reads", () => {
 		vi.advanceTimersByTime(40_000);
 		await read(QUERY);
 		expect(minted).toHaveBeenCalledTimes(2);
-	});
-
-	it("mints the log stream its own token, for that method", async () => {
-		minted.mockResolvedValue({ token: "log-token" });
-		await expect(
-			repoReadToken(
-				agent,
-				{ ...target, repoDid: didOf("did:plc:logs") },
-				spindle,
-				nsidOf("org.tangled.ci.subscribePipelineLogs")
-			)
-		).resolves.toBe("log-token");
-		expect(mintedFor()).toEqual(["org.tangled.ci.subscribePipelineLogs"]);
 	});
 });

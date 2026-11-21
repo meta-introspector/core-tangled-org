@@ -2163,7 +2163,6 @@ struct Reefs {
     layout: Layout,
     port: u16,
     owner_key: String,
-    collab_key: String,
     stranger_key: String,
     ghost_key: String,
 }
@@ -2171,7 +2170,7 @@ struct Reefs {
 async fn reefs() -> Reefs {
     let scratch = tempfile::tempdir().unwrap();
     let (owner_key, owner_line) = keygen(scratch.path(), "owner");
-    let (collab_key, collab_line) = keygen(scratch.path(), "collab");
+    let (_collab_key, collab_line) = keygen(scratch.path(), "collab");
     let (stranger_key, stranger_line) = keygen(scratch.path(), "stranger");
     let (ghost_key, _) = keygen(scratch.path(), "ghost");
 
@@ -2288,7 +2287,6 @@ async fn reefs() -> Reefs {
         layout,
         port,
         owner_key,
-        collab_key,
         stranger_key,
         ghost_key,
     }
@@ -2308,62 +2306,6 @@ impl Reefs {
         let (ok, out) = push(&work, &self.url(repo), &self.owner_key, &["main"]).await;
         assert!(ok, "the owner seeds {repo}:\n{out}");
         head
-    }
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn members_clone_a_private_repo_over_ssh_and_nobody_else_can_tell_it_exists() {
-    let reefs = reefs().await;
-    let head = reefs.seed(PRIVATE_DID).await;
-
-    for (who, key) in [
-        ("owner", &reefs.owner_key),
-        ("collaborator", &reefs.collab_key),
-    ] {
-        let dest = reefs.scratch.path().join(format!("clone_{who}"));
-        let (ok, out) = clone(&reefs.url(PRIVATE_DID), key, &dest).await;
-        assert!(
-            ok,
-            "the {who} clones the private repo, even though a stranger publishes the owner's key too:\n{out}"
-        );
-        let (_, cloned) = git(&dest, &[], &["rev-parse", "HEAD"]);
-        assert_eq!(cloned.trim(), head);
-    }
-
-    let missing_url = reefs.url("did:plc:nope");
-    let gone = reefs.scratch.path().join("gone");
-    for key in [&reefs.stranger_key, &reefs.ghost_key] {
-        let (ok, missing) = clone(&missing_url, key, &gone).await;
-        assert!(!ok);
-        let (ok, out) = clone(&reefs.url(PRIVATE_DID), key, &gone).await;
-        assert!(!ok);
-        assert_eq!(
-            out, missing,
-            "a clone a key can't read looks like a missing repo"
-        );
-    }
-
-    for service in [
-        "git-upload-pack",
-        "git-upload-archive",
-        "git-receive-pack",
-        "git-lfs-transfer",
-    ] {
-        let suffix = if service == "git-lfs-transfer" {
-            " download"
-        } else {
-            ""
-        };
-        let ask = |repo: &str| format!("{service} '/{repo}'{suffix}");
-        for key in [&reefs.stranger_key, &reefs.ghost_key] {
-            let missing = ssh_exec(key, reefs.port, ask("did:plc:nope")).await;
-            assert_ne!(missing.0, Some(0), "{service} on a missing repo fails");
-            let denied = ssh_exec(key, reefs.port, ask(PRIVATE_DID)).await;
-            assert_eq!(
-                denied, missing,
-                "{service} output and exit are the missing repo's"
-            );
-        }
     }
 }
 

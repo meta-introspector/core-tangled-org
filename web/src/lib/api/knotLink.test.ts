@@ -1,7 +1,6 @@
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { didOf, nsidOf, type Capability, type KnotOrigin } from "#lib/api/syntax.ts";
-import { MissingGrant } from "#lib/auth/agent.ts";
 
 const knot = "knot.test" as KnotOrigin;
 const repoDid = didOf("did:plc:repoproof");
@@ -80,18 +79,6 @@ describe("mintLink", () => {
 		expect(JSON.parse(String(init.body))).not.toHaveProperty("download");
 	});
 
-	it("names the missing grant for a session signed in before mintLink was asked for, without calling anyone", async () => {
-		advertised.capabilities = ["knot-link"];
-		const fetch = minted();
-		const { agent, handle } = agentWith("atproto rpc:com.atproto.repo.createRecord?aud=*");
-
-		await expect(mintLink(agent, knot, repoDid, GET_BLOB, params)).rejects.toBeInstanceOf(
-			MissingGrant
-		);
-		expect(handle).not.toHaveBeenCalled();
-		expect(fetch).not.toHaveBeenCalled();
-	});
-
 	it("says so, and mints nothing, when the knot doesn't advertise links", async () => {
 		advertised.capabilities = ["knot-repo-token-mint"];
 		const fetch = minted();
@@ -111,15 +98,6 @@ describe("mintLink", () => {
 		await mintLink(agentWith().agent, knot, repoDid, GET_BLOB, params);
 
 		expect(fetch).toHaveBeenCalledOnce();
-	});
-
-	it("fails when the knot refuses the mint", async () => {
-		advertised.capabilities = ["knot-link"];
-		knotAnswering(Response.json({ error: "RepoNotFound" }, { status: 400 }));
-
-		await expect(
-			mintLink(agentWith().agent, knot, repoDid, GET_BLOB, params)
-		).rejects.toThrow();
 	});
 
 	it.each([

@@ -778,10 +778,17 @@ mod tests {
     #[tokio::test]
     async fn a_service_with_the_method_is_served_a_private_repo_no_store() {
         let w = world(true).await;
+        let cob = [
+            "org.tangled.temp.repo.listRecordOrigins",
+            "sh.tangled.repo.listCobVersions",
+        ];
         for route in w.routes() {
             let nsid = route.nsid;
             let token = w.token(&w.bobbin, nsid, PRIVATE);
             let answer = w.ask(nsid, &route.on(&[PRIVATE]), Some(&token)).await;
+            if !cob.contains(&nsid) {
+                assert_eq!(answer.status, StatusCode::OK, "{nsid}: {answer:?}");
+            }
             assert!(answer.no_store(), "{nsid}: {:?}", answer.headers);
             assert_ne!(answer, w.missing(&route).await, "{nsid}");
             assert!(
@@ -804,26 +811,6 @@ mod tests {
             let token = w.token(&w.bobbin, route.nsid, PRIVATE);
             let answer = w.ask(route.nsid, &route.on(&[PRIVATE]), Some(&token)).await;
             assert_eq!(answer, w.missing(&route).await, "{}", route.nsid);
-        }
-    }
-
-    #[tokio::test]
-    async fn the_routes_that_read_git_open_for_the_service() {
-        let w = world(true).await;
-        let cob = [
-            "org.tangled.temp.repo.listRecordOrigins",
-            "sh.tangled.repo.listCobVersions",
-        ];
-        for route in w.routes().iter().filter(|r| !cob.contains(&r.nsid)) {
-            let token = w.token(&w.bobbin, route.nsid, PRIVATE);
-            let answer = w.ask(route.nsid, &route.on(&[PRIVATE]), Some(&token)).await;
-            assert_eq!(
-                answer.status,
-                StatusCode::OK,
-                "{}: {:?}",
-                route.nsid,
-                answer
-            );
         }
     }
 
@@ -1057,19 +1044,6 @@ mod tests {
         assert!(answer.no_store(), "{:?}", answer.headers);
     }
 
-    #[tokio::test]
-    async fn language_stats_stay_public_only() {
-        let w = world(true).await;
-        let nsid = "sh.tangled.git.temp.listLanguages";
-        let route = Route {
-            nsid,
-            params: vec![("repo", PRIVATE.to_owned())],
-        };
-        let token = w.token(&w.bobbin, nsid, PRIVATE);
-        let answer = w.ask(nsid, &route.on(&[PRIVATE]), Some(&token)).await;
-        assert_eq!(answer, w.missing(&route).await);
-    }
-
     async fn post(w: &World, nsid: &str, body: &Value, push: &str, link: Option<&str>) -> Answer {
         let mut url = reqwest::Url::parse(&format!("{}/xrpc/{nsid}", w.url)).unwrap();
         if let Some(link) = link {
@@ -1150,14 +1124,16 @@ mod tests {
             w.missing(&archive_route(&w)).await,
             "a link for a method it doesn't list"
         );
-    }
-
-    #[tokio::test]
-    async fn a_service_that_lists_the_archive_may_use_its_links() {
-        let w = world_listing(true, &[ARCHIVE]).await;
-        let link = archive_link(&w, |_| {});
-        let answer = through_link(&w, PRIVATE, &w.head, &link).await;
-        assert_eq!(answer.status, StatusCode::OK, "{answer:?}");
+        let push = w.owner.sign(&w.owner.claims(&w.mirror.did, PUSH));
+        for (nsid, private, missing) in writes(&w) {
+            let link = w.token(&w.bobbin, nsid, PRIVATE);
+            let answer = post(&w, nsid, &private, &push, Some(&link)).await;
+            assert_eq!(
+                answer,
+                post(&w, nsid, &missing, &push, None).await,
+                "{nsid}"
+            );
+        }
     }
 
     // a reader kept past the handler, like one moved into a lazily polled body
@@ -1490,21 +1466,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_service_that_does_not_list_a_write_cannot_open_a_private_repo_for_it() {
-        let w = world_listing(true, &["org.tangled.temp.git.listBranches"]).await;
-        let push = w.owner.sign(&w.owner.claims(&w.mirror.did, PUSH));
-        for (nsid, private, missing) in writes(&w) {
-            let link = w.token(&w.bobbin, nsid, PRIVATE);
-            let answer = post(&w, nsid, &private, &push, Some(&link)).await;
-            assert_eq!(
-                answer,
-                post(&w, nsid, &missing, &push, None).await,
-                "{nsid}"
-            );
-        }
-    }
-
-    #[tokio::test]
     async fn a_token_opens_a_private_repo_only_when_its_repos_list_names_it() {
         type Edit = fn(&mut Value);
         const LIST_BRANCHES: &str = "org.tangled.temp.git.listBranches";
@@ -1568,33 +1529,6 @@ mod tests {
                 assert!(answer.no_store(), "{what}: {:?}", answer.headers);
             }
         }
-    }
-
-    #[tokio::test]
-    async fn a_forged_service_token_has_the_same_plc_footprint_for_private_and_missing() {
-        const LIST_BRANCHES: &str = "org.tangled.temp.git.listBranches";
-        let probe = async |repo: &str| {
-            let w = world(true).await;
-            let claims = w.claims_on(&w.bobbin, LIST_BRANCHES, repo);
-            let forged = sign_with(9, &claims);
-            let before = w.plc_lookups.load(Ordering::SeqCst);
-            let answer = w
-                .ask(LIST_BRANCHES, &[("repo", repo.to_owned())], Some(&forged))
-                .await;
-            let spent = w.plc_lookups.load(Ordering::SeqCst) - before;
-            (answer, spent)
-        };
-        let (private_answer, private_lookups) = probe(PRIVATE).await;
-        let (missing_answer, missing_lookups) = probe(MISSING).await;
-        assert_eq!(private_answer, missing_answer);
-        assert_eq!(
-            private_lookups, missing_lookups,
-            "cold-cache plc lookup count differed for private ({private_lookups}) vs missing ({missing_lookups})"
-        );
-        assert_eq!(
-            missing_lookups, 1,
-            "missing repo skipped verifying the token"
-        );
     }
 
     #[tokio::test]

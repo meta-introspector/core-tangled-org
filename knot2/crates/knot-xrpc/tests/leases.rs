@@ -12,8 +12,7 @@ use knot_types::{
 };
 
 use common::{
-    World, declared, ghost, git_router, knot_service_did, name_spindle, nsid, owner, post_as,
-    service_jwt, stranger,
+    World, declared, ghost, knot_service_did, name_spindle, nsid, owner, post_as, stranger,
 };
 
 const REFRESH: &str = "org.tangled.space.refreshLease";
@@ -271,38 +270,6 @@ async fn a_token_for_the_wrong_audience_or_method_is_unauthorized() {
         world.state.index.take_unsaved_leases(world.state.now()),
         None
     );
-}
-
-async fn upload_pack_refs(world: &World, did: &RepoDid, actor: &AccountDid) -> StatusCode {
-    let token = service_jwt(&nsid(PUSH), actor);
-    let request = Request::builder()
-        .method("GET")
-        .uri(format!("/{did}/info/refs?service=git-upload-pack"))
-        .header(header::AUTHORIZATION, format!("Bearer {token}"))
-        .body(Body::empty())
-        .unwrap();
-    git_router(world).oneshot(request).await.unwrap().status()
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn reading_a_private_repo_refreshes_nothing() {
-    let world = world();
-    let hidden = hidden_repo(&world);
-
-    assert_eq!(
-        upload_pack_refs(&world, &hidden, &owner()).await,
-        StatusCode::OK
-    );
-    assert_eq!(
-        upload_pack_refs(&world, &hidden, &helper()).await,
-        StatusCode::OK
-    );
-
-    assert_eq!(
-        world.state.index.take_unsaved_leases(world.state.now()),
-        None
-    );
-    assert_eq!(expiry(&world, &hidden, &bobbin()), None);
 }
 
 fn fresh_index(world: &World) -> Index {

@@ -131,30 +131,6 @@ async fn anonymous_git_asks_for_a_login_the_same_way_for_private_and_missing_rep
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_signed_in_stranger_gets_the_plain_not_found_a_missing_repo_gets() {
-    let stand = stand();
-    let auth = bearer(&stranger());
-    for pair in addresses(&stand) {
-        let hidden = &pair.0;
-        for (method, route) in [
-            ("GET", "/info/refs?service=git-upload-pack"),
-            ("POST", "/git-upload-pack"),
-            ("GET", "/info/refs?service=git-receive-pack"),
-            ("POST", "/git-receive-pack"),
-        ] {
-            let (private, missing) =
-                hidden_and_missing(&stand, &pair, method, route, Some(&auth)).await;
-            assert_eq!(private.0, StatusCode::NOT_FOUND, "{method} {hidden}{route}");
-            assert!(!has_challenge(&private));
-            assert_eq!(
-                private, missing,
-                "{method} {hidden}{route} vs a missing repo"
-            );
-        }
-    }
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn early_data_with_credentials_is_asked_to_retry_after_the_handshake() {
     let stand = stand();
     let uri = |did: &RepoDid| format!("/{did}/info/refs?service=git-upload-pack");

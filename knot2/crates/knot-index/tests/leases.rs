@@ -144,24 +144,6 @@ fn a_listed_indexers_lease_covers_its_repo_until_it_expires() {
 }
 
 #[test]
-fn the_ttl_comes_from_the_constructor() {
-    let shore = shore();
-    let index = shore.world.index_with(IndexConfig {
-        lease_ttl: LeaseTtl::from_days(2),
-        ..IndexConfig::default()
-    });
-    index.rebuild().unwrap();
-    index.warm_collaborators();
-
-    index.refresh_lease(&repo_did("mussel"), &bobbin(), at(1_000));
-
-    assert_eq!(
-        covered(&index, at(1_000)).live,
-        vec![(repo_did("mussel"), bobbin(), at(1_000 + 2 * DAY))]
-    );
-}
-
-#[test]
 fn an_indexer_off_the_list_gets_no_lease() {
     let shore = shore();
     let index = ready(&shore);

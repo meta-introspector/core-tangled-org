@@ -6,8 +6,8 @@ use knot_record::chain;
 use knot_types::{AccountDid, RepoDid, ServiceDid, UnixSeconds, Visibility};
 
 use common::{
-    World, bearer_headers, bobbin, create_ticket, enable_chain, get_with_headers, ghost, nsid,
-    owner, stranger, world_declaring,
+    World, bearer_headers, bobbin, create_ticket, enable_chain, get_with_headers, nsid, owner,
+    stranger, world_declaring,
 };
 
 const OPS: &str = "org.tangled.space.listRepoOps";
@@ -43,20 +43,6 @@ async fn get_as(
     let (status, _, body) =
         get_with_headers(world, &format!("/xrpc/{method}?{query}"), headers).await;
     (status, serde_json::from_slice(&body).unwrap_or_default())
-}
-
-async fn raw_ops(
-    world: &World,
-    did: &RepoDid,
-    actor: Option<&AccountDid>,
-) -> (StatusCode, axum::body::Bytes) {
-    let audience = knot_types::ServiceDid::new(did.as_str()).unwrap();
-    let headers = actor.map_or_else(HeaderMap::new, |actor| {
-        bearer_headers(&nsid(OPS), actor, &audience)
-    });
-    let path = format!("/xrpc/{OPS}?space={did}");
-    let (status, _, body) = get_with_headers(world, &path, headers).await;
-    (status, body)
 }
 
 async fn ops_as(
@@ -226,42 +212,8 @@ async fn a_since_the_chain_cant_walk_back_to_is_since_too_old() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_reader_who_cant_see_the_repo_gets_the_missing_repo_answer_byte_for_byte() {
+async fn collaborators_leased_indexers_and_public_readers_list_ops() {
     let world = world_declaring(&[OPS]);
-    let hidden = repo(&world, "hidden", Visibility::Private);
-    let ghost = ghost();
-    let deliberi = AccountDid::new("did:web:deliberi.example").unwrap();
-
-    let missing = raw_ops(&world, &ghost, Some(&stranger())).await;
-    assert_ne!(missing.0, StatusCode::OK);
-    for (who, reader) in [
-        ("a stranger", Some(stranger())),
-        ("an undeclared service", Some(deliberi)),
-        ("a listed indexer with no lease", Some(bobbin())),
-        ("anonymous", None),
-    ] {
-        assert_eq!(
-            raw_ops(&world, &hidden, reader.as_ref()).await,
-            missing,
-            "{who}"
-        );
-    }
-
-    create_ticket(&world, &hidden, "kelp", "").await;
-    assert_eq!(
-        raw_ops(&world, &hidden, Some(&bobbin())).await,
-        missing,
-        "a member's own write refreshes no lease"
-    );
-    lease_bobbin(&world, &hidden);
-    let (status, page) = ops_as(&world, &hidden, "", &bobbin()).await;
-    assert_eq!(status, StatusCode::OK, "{page}");
-    assert_eq!(page["ops"].as_array().unwrap().len(), 1);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_collaborator_lists_ops_and_a_public_repo_needs_no_login() {
-    let world = World::new();
     let hidden = repo(&world, "hidden", Visibility::Private);
     let open = repo(&world, "open", Visibility::Public);
     create_ticket(&world, &hidden, "kelp", "").await;
@@ -270,6 +222,11 @@ async fn a_collaborator_lists_ops_and_a_public_repo_needs_no_login() {
     world.add_collaborator(&hidden, &mate, &owner(), world.state.now());
 
     let (status, page) = ops_as(&world, &hidden, "", &mate).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["ops"].as_array().unwrap().len(), 1);
+
+    lease_bobbin(&world, &hidden);
+    let (status, page) = ops_as(&world, &hidden, "", &bobbin()).await;
     assert_eq!(status, StatusCode::OK, "{page}");
     assert_eq!(page["ops"].as_array().unwrap().len(), 1);
 

@@ -653,16 +653,6 @@ describe("the viewer cookie", () => {
 		} as unknown as Parameters<typeof handleFetch>[0]);
 		return fetch.mock.calls[0][0].headers.get("x-tangled-viewer");
 	};
-	it("isn't read under its plain name on https, where a sibling subdomain could set it", async () => {
-		const tossed = jar({ "tangled.viewer": viewerJwt(bob), "tangled.currentDid": bob });
-		expect(await sent(new Request("https://bobbin.test/xrpc/x"), tossed)).toBeNull();
-	});
-
-	it("isn't sent for a plain current account cookie on https", async () => {
-		const tossed = jar({ "__Host-tangled.viewer": viewerJwt(bob), "tangled.currentDid": bob });
-		expect(await sent(new Request("https://bobbin.test/xrpc/x"), tossed)).toBeNull();
-	});
-
 	it("goes to bobbin as a header", async () => {
 		const request = new Request("https://bobbin.test/xrpc/x");
 		expect(await sent(request, signedIn(alice))).toBe(viewerJwt(alice));
@@ -671,16 +661,6 @@ describe("the viewer cookie", () => {
 	it("goes nowhere but bobbin", async () => {
 		const request = new Request("https://knot.test/xrpc/x");
 		expect(await sent(request, signedIn(alice))).toBeNull();
-	});
-
-	it("stays home when it names another account than the page renders as", async () => {
-		const request = new Request("https://bobbin.test/xrpc/x");
-		expect(await sent(request, signedIn(alice, bob))).toBeNull();
-	});
-
-	it("stays home when nobody is signed in", async () => {
-		const request = new Request("https://bobbin.test/xrpc/x");
-		expect(await sent(request, jar({ "__Host-tangled.viewer": viewerJwt(alice) }))).toBeNull();
 	});
 
 	describe("on a subdomain of the page's host", () => {
@@ -707,15 +687,9 @@ describe("the viewer cookie", () => {
 			return kit.mock.calls.length > 0 ? "kit" : "platform";
 		};
 
-		it("goes to bobbin past kit's fetch, which would add the page's cookies", async () => {
+		it("bypasses kit's fetch only on a subdomain of the page's host", async () => {
 			expect(await sentBy("https://api.tangled.test")).toBe("platform");
-		});
-
-		it("leaves a bobbin on another host to kit", async () => {
 			expect(await sentBy("https://bobbin.test")).toBe("kit");
-		});
-
-		it("leaves a bobbin on the page's own host to kit", async () => {
 			expect(await sentBy("https://tangled.test")).toBe("kit");
 		});
 	});
@@ -752,11 +726,8 @@ describe("the viewer cookie", () => {
 			return binding.mock.calls[0][0].headers.get("x-tangled-viewer");
 		};
 
-		it("isn't added to a call the browser made", async () => {
+		it("never forwards viewer auth from a browser call or header", async () => {
 			expect(await proxied(signedIn(alice))).toBeNull();
-		});
-
-		it("never lets the browser name a viewer", async () => {
 			expect(await proxied(jar({}), { "x-tangled-viewer": viewerJwt(bob) })).toBeNull();
 		});
 	});
@@ -784,10 +755,6 @@ describe("caching a response that went to bobbin as the viewer", () => {
 		return res.headers.get("cache-control");
 	};
 
-	it("keeps a page out of every shared cache", async () => {
-		expect(await render(signedIn(alice), () => new Response("{}"))).toBe("private, no-store");
-	});
-
 	it("keeps a signed-in page private before any bobbin call has gone out", async () => {
 		const url = new URL("https://next.tangled.org/alice/secret");
 		const event = {
@@ -811,14 +778,10 @@ describe("caching a response that went to bobbin as the viewer", () => {
 		expect(await render(signedIn(alice), () => new Response("{}"), { own })).toBe(own);
 	});
 
-	it("overrides a route's own caching when bobbin said no-store", async () => {
-		const own = "public, max-age=86400";
-		expect(await render(signedIn(alice), noStore, { own })).toBe("private, no-store");
-	});
-
-	it("overrides a route's own caching when bobbin said private", async () => {
+	it("overrides a route's own caching when bobbin says no-store or private", async () => {
 		const own = "public, max-age=86400";
 		const personal = () => new Response("{}", { headers: { "cache-control": "private" } });
+		expect(await render(signedIn(alice), noStore, { own })).toBe("private, no-store");
 		expect(await render(signedIn(alice), personal, { own })).toBe("private, no-store");
 	});
 

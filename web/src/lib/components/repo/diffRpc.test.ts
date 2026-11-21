@@ -35,13 +35,10 @@ describe("a patch streamed for the commit page", () => {
 		return (fetch.mock.calls[0] as unknown[])[1] as RequestInit;
 	};
 
-	it("sends bobbin's viewer cookie while the switch is on", async () => {
+	it("sends bobbin's viewer cookie only while the switch is on", async () => {
+		expect((await fetched()).credentials).toBeUndefined();
 		sendViewerCookie(bobbin);
 		expect((await fetched()).credentials).toBe("include");
-	});
-
-	it("sends no cookie while it's off", async () => {
-		expect((await fetched()).credentials).toBeUndefined();
 	});
 
 	it("hands the worker the same choice when it has to fetch the patch itself", async () => {

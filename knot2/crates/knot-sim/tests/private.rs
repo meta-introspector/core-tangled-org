@@ -13,7 +13,7 @@ fn total(runs: &[PrivateRun], count: impl Fn(&PrivateRun) -> usize) -> usize {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn the_private_surface_never_leaks_across_seeds() {
+async fn the_private_surface_never_leaks_and_matches_the_model_across_seeds() {
     let runs = runs().await;
 
     SEEDS.iter().zip(&runs).for_each(|(seed, run)| {
@@ -87,11 +87,6 @@ async fn the_private_surface_never_leaks_across_seeds() {
             "private read surface {op} was never exercised across the seed runs"
         );
     }
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn the_executed_private_state_matches_the_model_every_round() {
-    let runs = runs().await;
 
     SEEDS.iter().zip(&runs).for_each(|(seed, run)| {
         let model = knot_sim::predict_private(*seed, ROUNDS);

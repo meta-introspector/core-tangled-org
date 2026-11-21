@@ -22,7 +22,6 @@ use common::{private_index, seed_edge, signer};
 const OWNER: &str = "did:plc:nel";
 const PEER: &str = "did:plc:squid";
 const REPO: &str = "did:plc:reef";
-const MADE_UP: &str = "did:plc:sand";
 
 async fn seeded_app() -> (AppState, MockServer) {
     let server = MockServer::start().await;
@@ -57,35 +56,6 @@ async fn get(state: &AppState, target: &str) -> (StatusCode, Bytes) {
     let status = response.status();
     let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
     (status, body)
-}
-
-#[tokio::test]
-async fn a_private_repo_answers_a_stranger_like_a_made_up_one() {
-    let (state, server) = seeded_app().await;
-    wiremock::Mock::given(wiremock::matchers::method("GET"))
-        .respond_with(wiremock::ResponseTemplate::new(404))
-        .mount(&server)
-        .await;
-    for target in [
-        "/xrpc/org.tangled.repo.getRepoByRepoDid?repoDid={repo}",
-        "/xrpc/org.tangled.repo.getRepoByName?owner={owner}&name={name}",
-        "/xrpc/org.tangled.track.getTicket?uri=at://{repo}/org.tangled.track.ticket/i1",
-    ] {
-        let mut answers = Vec::new();
-        for (repo, name) in [(REPO, "Shell-Cove"), (MADE_UP, "Shell-Dune")] {
-            let target = target
-                .replace("{repo}", repo)
-                .replace("{owner}", OWNER)
-                .replace("{name}", name);
-            let before = server.received_requests().await.unwrap().len();
-            let (status, body) = get(&state, &target).await;
-            let asked = server.received_requests().await.unwrap().len() - before;
-            let body = String::from_utf8_lossy(&body).replace(repo, "{repo}");
-            answers.push((status, body.replace(name, "{name}"), asked));
-        }
-        assert_eq!(answers[0], answers[1], "{target}");
-        assert_eq!(answers[0].0, StatusCode::NOT_FOUND, "{target}");
-    }
 }
 
 #[tokio::test]

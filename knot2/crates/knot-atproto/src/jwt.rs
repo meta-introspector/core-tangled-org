@@ -503,6 +503,18 @@ mod tests {
             expect: |r| r.is_ok(),
         },
         ClaimsCase {
+            name: "at the last second of the skew window",
+            claims: || serde_json::json!({ "iss": SQUID, "aud": KNOT, "exp": 1_000, "iat": 940, "lxm": METHOD }),
+            now: 1_059,
+            expect: |r| r.is_ok(),
+        },
+        ClaimsCase {
+            name: "dead the second its skew runs out",
+            claims: || serde_json::json!({ "iss": SQUID, "aud": KNOT, "exp": 1_000, "iat": 940, "lxm": METHOD }),
+            now: 1_060,
+            expect: |r| matches!(r, Err(JwtError::Expired { .. })),
+        },
+        ClaimsCase {
             name: "addressed to another knot",
             claims: || serde_json::json!({ "iss": SQUID, "aud": "did:web:oyster.cafe", "exp": 1_000, "iat": 940, "lxm": METHOD }),
             now: 900,
@@ -586,27 +598,6 @@ mod tests {
                 case.name
             );
         });
-    }
-
-    #[test]
-    fn a_token_is_dead_the_second_its_skew_runs_out() {
-        let signing = signer(1);
-        let token = mint_claims(
-            &signing,
-            &claims(SQUID, KNOT, UnixSeconds::new(1_000), METHOD),
-        );
-        let parsed = parse(&token).unwrap();
-        let at = |now: i64| {
-            check_claims(
-                &parsed,
-                &knot_did(KNOT),
-                &member_method(),
-                UnixSeconds::new(now),
-            )
-            .map(drop)
-        };
-        assert!(at(1_059).is_ok());
-        assert!(matches!(at(1_060), Err(JwtError::Expired { .. })));
     }
 
     #[test]

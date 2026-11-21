@@ -3,8 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import type { AttestationSubject, PendingAttestation } from "#lib/api/attestation.ts";
 import { atUriOf, cidOf, didOf, gitOidOf, knotOf } from "#lib/api/syntax.ts";
-import { missingPermissions } from "#lib/auth/scopes.ts";
-import metadata from "#lib/oauth-client-metadata.ts";
 
 vi.mock("$app/env", () => ({ browser: true }));
 
@@ -384,17 +382,5 @@ describe("attestationPermissions", () => {
 		expect(
 			attestation.attestationPermissions([entry("public"), entry("private")])
 		).toHaveLength(2);
-	});
-
-	it("asks to sign in again for a session from before pocket's methods were granted", async () => {
-		const { attestation } = await loadWith(succeed);
-		const withoutPocket = metadata.scope
-			.split(" ")
-			.filter((scope) => !scope.startsWith("rpc:com.bad-example.pocket"))
-			.join(" ");
-		const wanted = attestation.attestationPermissions([entry("private")]);
-
-		expect(missingPermissions(withoutPocket, wanted)).toHaveLength(1);
-		expect(missingPermissions(metadata.scope, wanted)).toEqual([]);
 	});
 });

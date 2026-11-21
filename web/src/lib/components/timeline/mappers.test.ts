@@ -14,11 +14,8 @@ const view = (extra: Partial<OrgTangledRepoDefs.RepoViewBasic> = {}) =>
 	}) as OrgTangledRepoDefs.RepoViewBasic;
 
 describe("toRepoCard", () => {
-	it("marks a card private when bobbin says the repo is", () => {
+	it("marks a card private only when bobbin says the repo is", () => {
 		expect(toRepoCard(view({ private: true })).private).toBe(true);
-	});
-
-	it("leaves a public repo's card public", () => {
 		expect(toRepoCard(view()).private).toBe(false);
 	});
 });

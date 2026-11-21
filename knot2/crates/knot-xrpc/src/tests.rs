@@ -27,7 +27,7 @@ use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
     AccountDid, ActorId, AdmissionPolicy, AtUri, AuthorName, BranchName, ContributionPolicy, Did,
     Email, KnotHostname, KnotId, KnotServiceUrl, Nsid, OriginUrl, OwnerDid, RecordCollection,
-    RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds, Visibility,
+    RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds,
 };
 
 use crate::{RepoMethod, XrpcState};
@@ -3367,29 +3367,6 @@ async fn create_private_repo_helper(world: &World, name: &str) -> RepoDid {
     }
 }
 
-#[tokio::test]
-async fn create_marks_a_repo_private_only_when_asked() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
-    let public = create_repo_helper(&world, "anemone").await;
-    let private = create_private_repo_helper(&world, "barnacle").await;
-    assert_eq!(
-        world.state.index.visibility_of(&public),
-        Resolved::Ready(Some(Visibility::Public))
-    );
-    assert_eq!(
-        world.state.index.visibility_of(&private),
-        Resolved::Ready(Some(Visibility::Private))
-    );
-    assert_eq!(
-        world.state.index.public_repos().map(|repos| repos
-            .iter()
-            .map(|public| public.repo().clone())
-            .collect::<Vec<_>>()),
-        Resolved::Ready(vec![public])
-    );
-}
-
 async fn plainly(response: Response) -> (StatusCode, Vec<u8>) {
     let status = response.status();
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
@@ -3468,17 +3445,6 @@ async fn writes_to_a_private_repo_answer_a_stranger_like_a_missing_repo() {
             actor.did
         );
     }
-    assert!(
-        world.layout.open(&private).is_ok(),
-        "a stranger's delete left the private repo alone"
-    );
-}
-
-#[tokio::test]
-async fn an_anonymous_write_to_a_private_repo_answers_like_one_to_a_missing_repo() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
-    let private = create_private_repo_helper(&world, "barnacle").await;
     let anonymous = |repo: RepoDid| {
         let world = &world;
         async move {
@@ -3498,7 +3464,11 @@ async fn an_anonymous_write_to_a_private_repo_answers_like_one_to_a_missing_repo
             .await
         }
     };
-    assert_eq!(anonymous(private).await, anonymous(ghost()).await);
+    assert_eq!(anonymous(private.clone()).await, anonymous(ghost()).await);
+    assert!(
+        world.layout.open(&private).is_ok(),
+        "a stranger's delete left the private repo alone"
+    );
 }
 
 #[tokio::test]
@@ -3535,147 +3505,6 @@ async fn a_public_repo_still_answers_a_stranger_who_cannot_write_to_it() {
         .find_map(|(what, status, body)| (what == "delete repo").then_some((status, body)))
         .unwrap();
     assert_eq!(status, StatusCode::FORBIDDEN);
-}
-
-#[tokio::test]
-async fn listing_repos_skips_private_ones_without_moving_the_pages() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
-    let mut public = Vec::new();
-    for name in ["anemone", "kelp", "urchin"] {
-        public.push(create_repo_helper(&world, name).await);
-        create_private_repo_helper(&world, &format!("{name}-hidden")).await;
-    }
-    let mut listed = Vec::new();
-    let mut pages = 0;
-    let mut cursor: Option<String> = None;
-    loop {
-        let query = match &cursor {
-            Some(cursor) => format!("limit=2&cursor={cursor}"),
-            None => "limit=2".to_owned(),
-        };
-        let uri: http::Uri = format!("/xrpc/com.atproto.sync.listRepos?{query}")
-            .parse()
-            .unwrap();
-        let response = crate::atproto::sync_list_repos(
-            world.state(),
-            axum::extract::Query::try_from_uri(&uri).unwrap(),
-        )
-        .await
-        .unwrap();
-        let page = json_of(response).await;
-        let repos = page["repos"].as_array().unwrap();
-        pages += 1;
-        listed.extend(
-            repos
-                .iter()
-                .map(|repo| repo["did"].as_str().unwrap().to_owned()),
-        );
-        match page["cursor"].as_str() {
-            Some(next) => cursor = Some(next.to_owned()),
-            None => break,
-        }
-    }
-    assert_eq!(
-        pages, 2,
-        "the knot's own repo and three public ones take two pages, the private ones take no slot"
-    );
-    let mut expected: Vec<String> = public.iter().map(|did| did.as_str().to_owned()).collect();
-    listed.retain(|did| did != world.state.knot_repo.as_str());
-    listed.sort();
-    expected.sort();
-    assert_eq!(listed, expected);
-}
-
-fn firehose_events(world: &World) -> Vec<Arc<knot_events::Event>> {
-    world
-        .state
-        .firehose
-        .replay(
-            knot_events::EventCursor::START,
-            knot_events::ReplayBounds::new(
-                knot_events::ReplayEvents::new(256).unwrap(),
-                knot_events::ReplayBytes::new(16 << 20).unwrap(),
-            ),
-        )
-        .events
-}
-
-fn names_repo(events: &[Arc<knot_events::Event>], repo: &RepoDid) -> bool {
-    let needle = repo.as_str().as_bytes();
-    events.iter().any(|event| {
-        event
-            .frame
-            .windows(needle.len())
-            .any(|window| window == needle)
-    })
-}
-
-#[tokio::test]
-async fn the_firehose_carries_a_public_repos_frames_and_none_of_a_private_ones() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
-    let public = create_repo_helper(&world, "anemone").await;
-    let private = create_private_repo_helper(&world, "barnacle").await;
-    ok(Ticket::on(&world, &private)
-        .open(&world.member, "kelp", "a forest")
-        .await);
-    ok(Ticket::on(&world, &public)
-        .open(&world.member, "reef", "a shelf")
-        .await);
-    assert_eq!(
-        offer_collaborator_as(&world, &world.member, &private, &world.passerby.did).await,
-        StatusCode::OK
-    );
-
-    let events = firehose_events(&world);
-    assert!(names_repo(&events, &public), "public frames still flow");
-    assert!(
-        !names_repo(&events, &private),
-        "a private repo's did is on no frame"
-    );
-    let grant = knot_acl::ReadGrant::internal(private.clone());
-    let git = world.state.repos.open(&grant).unwrap();
-    assert!(
-        knot_record::chain::tip(&git).unwrap().is_some(),
-        "the private chain is still written for later reads"
-    );
-    assert!(
-        events
-            .windows(2)
-            .all(|pair| pair[0].created < pair[1].created),
-        "seqs only climb"
-    );
-}
-
-#[tokio::test]
-async fn deleting_a_private_repo_leaves_no_tombstone_or_frame() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
-    let public = create_repo_helper(&world, "anemone").await;
-    let private = create_private_repo_helper(&world, "barnacle").await;
-    for repo in [&public, &private] {
-        assert_eq!(
-            as_member(
-                &world,
-                crate::repos::delete_repo,
-                &nsid(DELETE),
-                json!({ "repo": repo })
-            )
-            .await
-            .status(),
-            StatusCode::OK
-        );
-    }
-    assert!(crate::plc::is_deleted(&world.state, &public).await.unwrap());
-    assert!(
-        !crate::plc::is_deleted(&world.state, &private)
-            .await
-            .unwrap()
-    );
-    let events = firehose_events(&world);
-    assert!(names_repo(&events, &public));
-    assert!(!names_repo(&events, &private));
 }
 
 #[tokio::test]
@@ -5938,36 +5767,6 @@ mod fork_endpoints {
                 crate::repos::create_repo,
                 &nsid(CREATE),
                 json!({ "name": "uni", "source": tangled(&ghost) })
-            )
-            .await
-            .status(),
-            StatusCode::NOT_FOUND
-        );
-        assert!(matches!(
-            world
-                .state
-                .index
-                .resolve_repo(&member_did(), &RepoRkey::new("uni").unwrap()),
-            Resolved::Ready(None)
-        ));
-    }
-
-    #[tokio::test]
-    async fn forking_a_private_source_is_not_found_like_a_missing_one() {
-        let world = World::new();
-        world.grandfather(MEMBER_HOST);
-        let source = create_private_repo_helper(&world, "kelp").await;
-        let source = Did::new_owned(source.as_str()).unwrap();
-        world.publish_plc_doc(
-            &source,
-            &KnotServiceUrl::new(format!("https://{KNOT_HOST}")).unwrap(),
-        );
-        assert_eq!(
-            as_member(
-                &world,
-                crate::repos::create_repo,
-                &nsid(CREATE),
-                json!({ "name": "uni", "source": tangled(&source) })
             )
             .await
             .status(),

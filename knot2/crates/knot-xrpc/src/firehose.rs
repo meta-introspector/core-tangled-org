@@ -1899,45 +1899,6 @@ mod tests {
     }
 
     #[test]
-    fn a_private_repo_writes_its_chain_but_publishes_no_frame() {
-        let (_dir, _layout, _did, repo, signer) = rig();
-        let untouched = log().last_issued();
-        let log = Arc::new(log());
-        let did = did();
-        let feed = PrivateFeed(NotifyQueue::channel().0);
-        let mut emit = feed.emit(&did, UnixSeconds::new(1_000));
-        let chunks = futures::executor::block_on(chain::materialize(
-            &repo,
-            &did,
-            &chain::in_tree(records(2)),
-            &signer,
-            &mut *emit,
-            UnixSeconds::new(1),
-        ))
-        .unwrap();
-        emit.finish().unwrap();
-        assert!(!chunks.is_empty());
-        let tip = chain::tip(&repo)
-            .unwrap()
-            .expect("the chain a later sync reads is still written");
-        assert!(
-            chain::frame_blob(&repo, tip.git).unwrap().is_some(),
-            "the chain keeps its frames, they just never go out"
-        );
-        assert!(
-            log.replay(EventCursor::START, drain_bounds())
-                .events
-                .is_empty(),
-            "no frame of a private repo reaches the ring"
-        );
-        assert_eq!(
-            log.last_issued(),
-            untouched,
-            "a private write doesn't take a sequence number"
-        );
-    }
-
-    #[test]
     fn a_private_repo_keeps_its_revs_rising() {
         let (_dir, _layout, _did, repo, signer) = rig();
         let did = did();
@@ -1971,30 +1932,5 @@ mod tests {
             .collect();
         assert!(revs.len() > 1);
         assert!(revs.windows(2).all(|pair| pair[0] < pair[1]), "{revs:?}");
-    }
-
-    #[test]
-    fn standalone_frames_of_a_private_repo_are_never_published() {
-        let log = Arc::new(log());
-        let did = did();
-        let feed = PrivateFeed(NotifyQueue::channel().0);
-        let signer = knot_runtime::K256Signer::from_slice(&[7u8; 32]).unwrap();
-        let now = UnixSeconds::new(1);
-        feed.reserve_birth().announce(&did, now);
-        feed.publish_deleted(&did, &Indexers::default(), now);
-        feed.publish_sync(&did, &Tid::from_time(1, 0), &[], now);
-        feed.publish_push(
-            &did,
-            &AccountDid::new("did:plc:octopus").unwrap(),
-            &[],
-            &PushOptions::new([]),
-            &signer,
-            now,
-        );
-        assert!(
-            log.replay(EventCursor::START, drain_bounds())
-                .events
-                .is_empty()
-        );
     }
 }

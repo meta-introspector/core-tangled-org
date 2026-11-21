@@ -93,6 +93,20 @@ async fn the_manifests_spindle_reads_a_private_repo_without_a_lease() {
         None,
         "the spindle needs no lease and its read makes none"
     );
+    let private = asked_as_missing(
+        &hidden,
+        async |did| list_refs_as(&world, did, &other_ci()).await,
+        "another service",
+    )
+    .await;
+    assert_ne!(private.0, StatusCode::OK);
+    let fetched = asked_as_missing(
+        &hidden,
+        async |did| fetch_as(&router, did, &other_ci()).await,
+        "another service's fetch",
+    )
+    .await;
+    assert_ne!(fetched, StatusCode::OK);
 }
 
 #[tokio::test]
@@ -136,29 +150,6 @@ async fn the_manifests_spindle_reads_a_private_repos_records() {
         )
         .await;
     }
-}
-
-#[tokio::test]
-async fn another_service_gets_the_missing_repo_answer() {
-    let world = World::new();
-    let hidden = world.fixture_repo("hidden", Visibility::Private);
-    let router = git_router(&world);
-    name_spindle(&world, &hidden, Some(&ci()));
-
-    let private = asked_as_missing(
-        &hidden,
-        async |did| list_refs_as(&world, did, &other_ci()).await,
-        "another service",
-    )
-    .await;
-    assert_ne!(private.0, StatusCode::OK);
-    let fetched = asked_as_missing(
-        &hidden,
-        async |did| fetch_as(&router, did, &other_ci()).await,
-        "another service's fetch",
-    )
-    .await;
-    assert_ne!(fetched, StatusCode::OK);
 }
 
 #[tokio::test]

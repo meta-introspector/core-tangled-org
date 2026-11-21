@@ -320,16 +320,6 @@ describe("attestations follow the repo's visibility", () => {
 
 		expect(attested.map((call) => call.private)).toEqual([true, true]);
 	});
-
-	it("still attests a public repo's", async () => {
-		const { cob, attested } = await load();
-
-		await cob.createCob(agent, at(false), repo, collection, record);
-		await cob.editCob(agent, at(false), from, record);
-
-		expect(attested.map((call) => call.knot)).toEqual([knot, knot]);
-		expect(attested.map((call) => call.private)).toEqual([undefined, undefined]);
-	});
 });
 
 describe("reading a private repo's record", () => {

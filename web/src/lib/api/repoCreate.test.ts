@@ -373,8 +373,8 @@ describe("private repository creation", () => {
 		expect(knotInputs[0]).not.toHaveProperty("private");
 	});
 
-	it("deletes the knot's repo when pocket refuses the declaration", async () => {
-		const { api, events, leaseOnce } = await load({
+	it("deletes the knot's repo and clears any kept pocket declaration when pocket refuses", async () => {
+		const { api, events, leaseOnce, pocketDelete } = await load({
 			pocketPutError: new Error("pocket down")
 		});
 
@@ -383,19 +383,12 @@ describe("private repository creation", () => {
 		);
 
 		expect(events).toEqual(["knot:create", "pocket:put", "pocket:delete", "knot:delete"]);
-		expect(leaseOnce).not.toHaveBeenCalled();
-	});
-
-	it("takes a declaration pocket may have kept down with the repo, so the name stays free", async () => {
-		const { api, pocketDelete } = await load({ pocketPutError: new Error("timed out") });
-
-		await expect(api.createRepo(agent, "https://bobbin.test", secret)).rejects.toThrow();
-
 		expect(pocketDelete).toHaveBeenCalledWith(
 			expect.anything(),
 			"org.tangled.repo.declaration",
 			"demo"
 		);
+		expect(leaseOnce).not.toHaveBeenCalled();
 	});
 
 	it("says so when the declaration can't be taken down, and still deletes the repo", async () => {

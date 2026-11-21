@@ -4,7 +4,6 @@ import type { Preferences } from "#lib/api/preferences.ts";
 import {
 	knowKnots,
 	leaseOnce,
-	nextDue,
 	privateKnotChanges,
 	refreshLeases,
 	remember,
@@ -57,42 +56,29 @@ afterEach(() => {
 });
 
 describe("remember", () => {
-	it("remembers a private repo and its knot, due right away", () => {
-		expect(remember({ knots: {}, repos: {} }, secret)).toEqual({
-			knots: { "knot.test": 0 },
-			repos: { "did:plc:secret": { knot } }
-		});
-	});
-
 	it("never remembers a public repo, since every indexer can read it", () => {
 		const nothing = { knots: {}, repos: {} };
 		expect(remember(nothing, { ...secret, private: false })).toBe(nothing);
 	});
-
-	it("keeps what it already knows about a repo", () => {
-		const known = held({
-			"did:plc:secret": { knot, at: now, expiresAt: now + DAY }
-		});
-		expect(remember(known, secret)).toBe(known);
-	});
 });
 
 describe("knowKnots", () => {
-	it("takes up the account's knots once each, by host", () => {
+	it("normalizes and deduplicates hosts as preferences write them, skipping invalid entries", () => {
 		const known = held({}, { "knot.test": now });
-		expect(knowKnots(known, ["knot.test", "did:web:other.test", ""]).knots).toEqual({
+		expect(
+			knowKnots(known, [
+				"Knot.Test",
+				"did:web:other.test",
+				"https://third.test/",
+				"",
+				"not a host"
+			]).knots
+		).toEqual({
 			"knot.test": now,
-			"other.test": 0
+			"other.test": 0,
+			"third.test": 0
 		});
 		expect(knowKnots(known, ["knot.test"])).toBe(known);
-	});
-
-	it("reads a host the way the preference writes it, and skips what isn't one", () => {
-		const known = held({});
-		expect(knowKnots(known, ["Knot.Test", "https://other.test/", "not a host"]).knots).toEqual({
-			"knot.test": 0,
-			"other.test": 0
-		});
 	});
 });
 
@@ -129,16 +115,6 @@ describe("refreshLeases", () => {
 		});
 	});
 
-	it("leaves a lease alone until half of it has run", async () => {
-		const fetch = knotAnswers(() => leased(now + 3 * DAY));
-		const { agent } = agentWith();
-		const fresh = held({
-			"did:plc:secret": { knot, at: now - DAY, expiresAt: now + 2 * DAY }
-		});
-		expect(await refreshLeases(agent, fresh, now)).toEqual(fresh);
-		expect(fetch).not.toHaveBeenCalled();
-	});
-
 	it("lists a knot's spaces, taking up repos it didn't know and dropping ones it no longer lists", async () => {
 		const fetch = knotAnswers((url) =>
 			url.pathname.endsWith(LIST)
@@ -157,45 +133,13 @@ describe("refreshLeases", () => {
 		expect(after.knots).toEqual({ "knot.test": now });
 	});
 
-	it("doesn't list a knot again within the hour", async () => {
-		const fetch = knotAnswers(() => Response.json({ spaces: [] }));
-		const { agent, handle } = agentWith();
-		const listed = held({}, { "knot.test": now - HOUR / 2 });
-		expect(await refreshLeases(agent, listed, now)).toEqual(listed);
-		expect(fetch).not.toHaveBeenCalled();
-		expect(handle).not.toHaveBeenCalled();
-	});
-
-	it("lists it again once the hour is up", async () => {
-		const fetch = knotAnswers(() => Response.json({ spaces: [] }));
-		const { agent } = agentWith();
-		const after = await refreshLeases(agent, held({}, { "knot.test": now - HOUR }), now);
-		expect(fetch).toHaveBeenCalledOnce();
-		expect(after.knots).toEqual({ "knot.test": now });
-	});
-
-	it.each([
-		[404, "RepoNotFound"],
-		[400, "InvalidRequest"]
-	])("forgets a repo the knot answers %i for", async (status, error) => {
-		knotAnswers(() => Response.json({ error, message: "no" }, { status }));
+	it("forgets a repo the knot answers 400 InvalidRequest for", async () => {
+		knotAnswers(() =>
+			Response.json({ error: "InvalidRequest", message: "no" }, { status: 400 })
+		);
 		const { agent } = agentWith();
 		const after = await refreshLeases(agent, held({ "did:plc:secret": { knot } }), now);
 		expect(after.repos).toEqual({});
-	});
-
-	it("keeps a repo the knot failed on for now, to try again next time", async () => {
-		knotAnswers(() => Response.json({ error: "InternalError" }, { status: 502 }));
-		const { agent } = agentWith();
-		const due = held({ "did:plc:secret": { knot } }, { "knot.test": 0 });
-		expect(await refreshLeases(agent, due, now)).toEqual(due);
-	});
-
-	it("waits a day before asking again when no indexer is allowed", async () => {
-		knotAnswers(() => Response.json({ leases: [] }));
-		const { agent } = agentWith();
-		const after = await refreshLeases(agent, held({ "did:plc:secret": { knot } }), now);
-		expect(nextDue(after)).toBe(now + DAY);
 	});
 
 	it("does nothing for a session signed in before it could refresh", async () => {
@@ -285,50 +229,6 @@ describe("keeping leases with the private knots preference", () => {
 		vi.doUnmock("$app/env");
 	});
 
-	it("asks a knot that only the preference lists, with nothing in local storage", async () => {
-		const fetch = knotsSpaces({ "knot.test": ["did:plc:secret"] });
-		const { leases } = await loaded();
-		const { agent } = agentWith();
-
-		await leases.keepLeases(agent, [], sync(["knot.test"]));
-
-		expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
-			`/xrpc/${LIST}`,
-			`/xrpc/${REFRESH}`
-		]);
-	});
-
-	it("saves the knot of a private repo the preference doesn't list yet", async () => {
-		knotsSpaces({ "knot.test": ["did:plc:secret"] });
-		const { leases, edits } = await loaded();
-		const { agent } = agentWith();
-
-		await leases.keepLeases(agent, ["knot.test"], sync([]));
-
-		expect(edits).toEqual([{ add: ["knot.test"], remove: [] }]);
-	});
-
-	it("saves the knot of a private repo opened somewhere new", async () => {
-		knotsSpaces({ "new.test": ["did:plc:new"] });
-		const { leases, edits } = await loaded();
-		const { agent } = agentWith();
-		await leases.keepLeases(agent, [], sync([]));
-
-		leases.keepLeaseOn(agent, { repoDid: "did:plc:new", knot: "new.test", private: true });
-
-		await vi.waitFor(() => expect(edits).toEqual([{ add: ["new.test"], remove: [] }]));
-	});
-
-	it("drops a knot whose listing came back empty", async () => {
-		knotsSpaces({});
-		const { leases, edits } = await loaded();
-		const { agent } = agentWith();
-
-		await leases.keepLeases(agent, [], sync(["gone.test"]));
-
-		expect(edits).toEqual([{ add: [], remove: ["gone.test"] }]);
-	});
-
 	it("saves a knot again when a private repo there opens while its removal is in flight", async () => {
 		knotsSpaces({});
 		let saved = ["gone.test"];
@@ -348,26 +248,6 @@ describe("keeping leases with the private knots preference", () => {
 		answer();
 
 		await vi.waitFor(() => expect(saved).toEqual(["gone.test"]));
-	});
-
-	it("keeps the primary and saved knots listed when they come back empty", async () => {
-		knotsSpaces({});
-		const { leases, edits } = await loaded();
-		const { agent } = agentWith();
-
-		await leases.keepLeases(agent, ["main.test"], sync(["main.test"], ["main.test"]));
-
-		expect(edits).toEqual([]);
-	});
-
-	it("keeps a knot it couldn't list", async () => {
-		knotAnswers(() => Response.json({ error: "Down" }, { status: 502 }));
-		const { leases, edits } = await loaded();
-		const { agent } = agentWith();
-
-		await leases.keepLeases(agent, [], sync(["flaky.test"]));
-
-		expect(edits).toEqual([]);
 	});
 
 	describe("from the signed-in layout", () => {

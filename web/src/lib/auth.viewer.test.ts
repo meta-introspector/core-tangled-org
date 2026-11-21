@@ -271,21 +271,16 @@ describe("the viewer cookies", () => {
 		expect([network.web, network.sessions]).toEqual([[alice], [alice]]);
 	});
 
-	it("go to bobbin from the first load, before the layout builds auth", async () => {
+	it("restore before auth only when the stored viewer matches the active account", async () => {
+		sendViewerCookie(null);
+		restoreViewerCookie();
+		expect(await credentialsOnARead()).toBeUndefined();
+
 		await signIn();
 		sendViewerCookie(null);
 		restoreViewerCookie();
 		expect(await credentialsOnARead()).toBe("include");
-	});
 
-	it("stay off before auth when this browser holds none", async () => {
-		sendViewerCookie(null);
-		restoreViewerCookie();
-		expect(await credentialsOnARead()).toBeUndefined();
-	});
-
-	it("stay off before auth when the one held names another account than the active one", async () => {
-		await signIn();
 		sendViewerCookie(null);
 		storage.set("tangled.currentDid", bob);
 		restoreViewerCookie();

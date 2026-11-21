@@ -462,7 +462,7 @@ describe("deleteRepo", () => {
 	describe("a private repo", () => {
 		const secret = { ...location, private: true };
 
-		it("goes from the knot first and then from pocket, never touching the pds", async () => {
+		it("goes from the knot first and then from pocket, touching neither the pds nor search engines", async () => {
 			const order: string[] = [];
 			call.mockImplementationOnce(async () => {
 				order.push("knot");
@@ -482,11 +482,6 @@ describe("deleteRepo", () => {
 			);
 			expect(deleteRecord).not.toHaveBeenCalled();
 			expect(awaitDeletedRecord).not.toHaveBeenCalled();
-		});
-
-		it("tells search engines nothing", async () => {
-			await api.deleteRepo(agent, bobbin, secret);
-
 			expect(pingIndexNow).not.toHaveBeenCalled();
 		});
 

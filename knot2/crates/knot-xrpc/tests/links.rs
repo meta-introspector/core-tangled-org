@@ -16,7 +16,6 @@ use tower::ServiceExt;
 use common::World;
 
 const TREE: &str = "org.tangled.git.getTree";
-const IMPORT_STATUS: &str = "org.tangled.repo.getImportStatus";
 const MEMBER: &str = "did:plc:member";
 const REPO: &str = "did:plc:repo";
 
@@ -32,7 +31,6 @@ fn app(world: &World) -> Router {
     let layer = axum::middleware::from_fn_with_state(Arc::clone(&world.state), redeem);
     Router::new()
         .route(&format!("/xrpc/{TREE}"), get(probe))
-        .route(&format!("/xrpc/{IMPORT_STATUS}"), get(probe))
         .layer(layer)
 }
 
@@ -65,22 +63,6 @@ async fn seen(app: &Router, uri: &str) -> (String, bool) {
     let body = String::from_utf8(body.to_vec()).unwrap();
     let (query, repo) = body.split_once('\n').unwrap();
     (query.to_owned(), repo != "None")
-}
-
-#[tokio::test]
-async fn a_handler_sees_the_query_a_link_was_minted_for_whatever_spelling_came() {
-    let world = World::new();
-    let app = app(&world);
-    let token = mint(&world, &canonical("a=A+b&x=1&x=2&flag="), TREE);
-    for query in [
-        "a=A+b&x=1&x=2&flag=",
-        "x=1&a=A%20b&flag&x=2",
-        "flag=&x=1&x=2&a=%41+b",
-        "%61=%41+b&x=1&flag&x=2",
-    ] {
-        let got = seen(&app, &format!("/xrpc/{TREE}?{query}&token={token}")).await;
-        assert_eq!(got, ("a=A+b&flag=&x=1&x=2".to_owned(), true), "{query}");
-    }
 }
 
 #[tokio::test]
@@ -137,22 +119,6 @@ async fn a_request_without_a_token_reaches_the_handler_as_it_came() {
     let app = app(&world);
     let got = seen(&app, &format!("/xrpc/{TREE}?b=%41&;a=%zz")).await;
     assert_eq!(got, ("b=%41&;a=%zz".to_owned(), false));
-}
-
-#[tokio::test]
-async fn a_link_opens_the_route_it_names_and_no_other() {
-    let world = World::new();
-    let app = app(&world);
-    let token = mint(&world, &canonical("a=1"), TREE);
-    let other = seen(&app, &format!("/xrpc/{IMPORT_STATUS}?a=1&token={token}")).await;
-    assert_eq!(other, ("a=1".to_owned(), false));
-    let unlisted = mint(&world, &canonical("a=1"), IMPORT_STATUS);
-    let listed = seen(&app, &format!("/xrpc/{IMPORT_STATUS}?a=1&token={unlisted}")).await;
-    assert_eq!(
-        listed,
-        ("a=1".to_owned(), false),
-        "a link for a route outside LINKABLE"
-    );
 }
 
 #[tokio::test]

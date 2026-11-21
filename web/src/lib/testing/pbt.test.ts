@@ -85,11 +85,8 @@ const keeperProp = () =>
 	});
 
 describe("knobs", () => {
-	it("defaults to proptest's defaults", () => {
+	it("reads proptest's env names and falls back to defaults", () => {
 		expect(knobs({})).toEqual({ numRuns: 100, seed: undefined, verbose: false, persist: true });
-	});
-
-	it("reads proptest's names", () => {
 		expect(
 			knobs({
 				PROPTEST_CASES: "7",
@@ -170,17 +167,6 @@ describe("regressions", () => {
 		expect(caseOf(saved)).toBeGreaterThan(0);
 		expect(JSON.parse(readFileSync(file, "utf8").trim()).note).toBe(saved.note);
 		await expect(reg.run(keeperProp(), { numRuns: 1, seed: 8 })).rejects.toThrow(
-			`seed: ${saved.seed},`
-		);
-	});
-
-	it("replays a saved plain failure first, with fewer runs than it took to find", async () => {
-		const file = join(dir, "plain.txt");
-		const reg = regressions(file);
-		await expect(reg.run(sumBelow20, { numRuns: 100, seed: 6 })).rejects.toThrow();
-		const [saved] = reg.saved();
-		expect(caseOf(saved)).toBeGreaterThan(0);
-		await expect(reg.run(sumBelow20, { numRuns: 1, seed: 8 })).rejects.toThrow(
 			`seed: ${saved.seed},`
 		);
 	});

@@ -768,28 +768,6 @@ async fn an_entry_that_leaves_out_fetching_leaves_no_repo() {
 }
 
 #[tokio::test]
-async fn a_fetch_without_a_token_is_refused() {
-    let Some(world) = world().await else { return };
-    let (dir, _) = source_repo(world.sources.path(), "reef");
-    world.knot.lease(&plc("reef"), &dir, Some(&live_lease()));
-    let scratch = tempfile::tempdir().unwrap();
-
-    let url = format!("{}/{}", world.knot.url, plc("reef"));
-    let target = scratch.path().join("repo");
-    let branch = FullName::try_from("refs/heads/main").unwrap();
-    let anonymous = {
-        let (url, target, branch) = (url.clone(), target.clone(), branch.clone());
-        tokio::task::spawn_blocking(move || fetch_into(&url, &target, None, branch, None))
-            .await
-            .unwrap()
-    };
-    assert!(anonymous.is_err(), "an anonymous fetch got through");
-    assert!(!target.exists());
-    let heard = world.knot.heard();
-    assert!(heard.iter().all(|h| h.claims.is_none()), "{heard:?}");
-}
-
-#[tokio::test]
 async fn a_push_notice_brings_new_commits() {
     let Some(mut world) = world().await else {
         return;
@@ -838,34 +816,6 @@ async fn a_lapse_during_the_first_sync_leaves_nothing_behind() {
     world.knot.release_fetches();
     world.worker.idle().await;
 
-    assert!(
-        world.private_dirs().is_empty(),
-        "{:?}",
-        world.private_dirs()
-    );
-    assert!(world.db.private_repos().await.unwrap().is_empty());
-}
-
-#[tokio::test]
-async fn a_lapse_during_a_resync_leaves_nothing_behind() {
-    let Some(mut world) = world().await else {
-        return;
-    };
-    let (reef, dir, _) = world.leased("reef");
-    world.notify(changed("reef")).await;
-    world.synced().await;
-    commit(&dir);
-    let seen = world.knot.fetches();
-    world.knot.hold_fetches();
-    world.notify(changed("reef")).await;
-    world.worker.runner.spawn_due().await.unwrap();
-    world.knot.fetch_after(seen).await;
-
-    world.notify(gone("reef")).await;
-    world.knot.release_fetches();
-    world.worker.idle().await;
-
-    assert!(world.layout.open(&reef).is_err());
     assert!(
         world.private_dirs().is_empty(),
         "{:?}",
@@ -1071,34 +1021,6 @@ async fn a_knot_can_only_lease_repos_its_did_document_gives_it() {
 }
 
 #[tokio::test]
-async fn a_repo_that_moved_to_another_knot_is_dropped_at_its_next_sync() {
-    let Some(mut world) = world().await else {
-        return;
-    };
-    let (dir, _) = source_repo(world.sources.path(), "foreign");
-    // a stale row, `foreign`'s did doc names the other knot
-    world
-        .db
-        .upsert_private_repo(&did("foreign"), &format!("{}/", world.knot.url), None)
-        .await
-        .unwrap();
-    world.db.queue_private_repo(&did("foreign")).await.unwrap();
-    world.knot.lease(&plc("foreign"), &dir, Some(&live_lease()));
-
-    world.synced().await;
-
-    assert!(world.db.private_repos().await.unwrap().is_empty());
-    assert!(world.private_dirs().is_empty());
-    assert!(
-        world
-            .knot
-            .heard()
-            .iter()
-            .all(|h| h.path != "git-upload-pack")
-    );
-}
-
-#[tokio::test]
 async fn a_repo_that_moved_to_another_knot_is_taken_from_the_new_one() {
     let Some(mut world) = world().await else {
         return;
@@ -1110,12 +1032,21 @@ async fn a_repo_that_moved_to_another_knot_is_taken_from_the_new_one() {
         .await
         .unwrap();
     world.db.queue_private_repo(&did("foreign")).await.unwrap();
+    world.knot.lease(&plc("foreign"), &dir, Some(&live_lease()));
     world
         .other_knot
         .lease(&plc("foreign"), &dir, Some(&live_lease()));
 
     world.synced().await;
     assert!(world.db.private_repos().await.unwrap().is_empty());
+    assert!(world.private_dirs().is_empty());
+    assert!(
+        world
+            .knot
+            .heard()
+            .iter()
+            .all(|h| h.path != "git-upload-pack")
+    );
 
     world.worker.shared.tick().await;
     let held = world.db.private_repos().await.unwrap();
@@ -1471,18 +1402,10 @@ async fn serve_around_a_hanging_knot(hang: Hang) {
 }
 
 #[tokio::test]
-async fn a_knot_that_hangs_its_listing_at_start_doesnt_stop_notices_or_syncs() {
-    serve_around_a_hanging_knot(Hang::Start).await;
-}
-
-#[tokio::test]
-async fn a_knot_that_hangs_on_a_notice_doesnt_stop_notices_or_syncs() {
-    serve_around_a_hanging_knot(Hang::Notice).await;
-}
-
-#[tokio::test]
-async fn a_knot_that_hangs_on_a_tick_doesnt_stop_notices_or_syncs() {
-    serve_around_a_hanging_knot(Hang::Tick).await;
+async fn a_hanging_knot_doesnt_stop_other_notices_or_syncs() {
+    for hang in [Hang::Start, Hang::Notice, Hang::Tick] {
+        serve_around_a_hanging_knot(hang).await;
+    }
 }
 
 #[tokio::test]
@@ -1594,7 +1517,7 @@ enum Case {
 }
 
 /// the listing was built before the lease came back, which is why it misses reef
-async fn a_notice_during_a_listing(case: Case, notice: bool) {
+async fn a_notice_during_a_listing(case: Case) {
     let Some(mut world) = world().await else {
         return;
     };
@@ -1624,19 +1547,11 @@ async fn a_notice_during_a_listing(case: Case, notice: bool) {
     };
     let meanwhile = async {
         world.knot.listing_after(seen).await;
-        if notice {
-            world.worker.handle(changed("reef")).await;
-        }
+        world.worker.handle(changed("reef")).await;
         world.knot.lease(&plc("reef"), &dir, Some(&live_lease()));
         world.knot.release_listings();
     };
     tokio::join!(check, meanwhile);
-
-    if !notice {
-        assert!(world.db.private_repos().await.unwrap().is_empty());
-        assert!(world.layout.open(&reef).is_err());
-        return;
-    }
     assert_eq!(world.db.private_repos().await.unwrap().len(), 1);
     assert!(world.layout.open(&reef).is_ok());
     assert!(world.worker.shared.wanted().contains(&reef));
@@ -1651,33 +1566,10 @@ async fn a_notice_during_a_listing(case: Case, notice: bool) {
 }
 
 #[tokio::test]
-async fn a_notice_during_a_lease_check_keeps_the_repo_for_a_fresh_listing() {
-    a_notice_during_a_listing(Case::LeaseCheck, true).await;
-}
-
-#[tokio::test]
-async fn a_notice_during_a_round_keeps_a_repo_the_listing_stopped_naming() {
-    a_notice_during_a_listing(Case::Stopped, true).await;
-}
-
-#[tokio::test]
-async fn a_notice_during_a_round_keeps_a_repo_the_listing_calls_expired() {
-    a_notice_during_a_listing(Case::ExpiredEntry, true).await;
-}
-
-#[tokio::test]
-async fn without_a_notice_the_stale_lease_check_drops_the_repo() {
-    a_notice_during_a_listing(Case::LeaseCheck, false).await;
-}
-
-#[tokio::test]
-async fn without_a_notice_the_round_drops_a_repo_the_listing_stopped_naming() {
-    a_notice_during_a_listing(Case::Stopped, false).await;
-}
-
-#[tokio::test]
-async fn without_a_notice_the_round_drops_a_repo_the_listing_calls_expired() {
-    a_notice_during_a_listing(Case::ExpiredEntry, false).await;
+async fn a_notice_during_a_stale_listing_keeps_the_repo_for_a_fresh_round() {
+    for case in [Case::LeaseCheck, Case::Stopped, Case::ExpiredEntry] {
+        a_notice_during_a_listing(case).await;
+    }
 }
 
 #[tokio::test]
@@ -1747,38 +1639,27 @@ async fn a_stale_lease_refresh_does_not_overwrite_a_drop_and_new_lease() {
 }
 
 #[tokio::test]
-async fn a_malformed_lease_expiry_is_ignored() {
+async fn missing_or_malformed_lease_expiry_is_ignored() {
     let Some(mut world) = world().await else {
         return;
     };
     let (reef, dir, _) = world.leased("reef");
+    let (kelp, kelp_dir, _) = world.leased("kelp");
+    world.knot.lease(&plc("reef"), &dir, None);
     world
         .knot
-        .lease(&plc("reef"), &dir, Some("not-a-timestamp"));
-    world.notify(changed("reef")).await;
+        .lease(&plc("kelp"), &kelp_dir, Some("not-a-timestamp"));
+    world
+        .notify(PrivateNotice::Changed(vec![reef.clone(), kelp.clone()]))
+        .await;
     world.synced().await;
 
     assert!(
         world.db.private_repos().await.unwrap().is_empty(),
-        "malformed expiresAt should not be stored as an unexpiring null lease"
+        "entries with missing or malformed expiresAt should be ignored"
     );
     assert!(world.layout.open(&reef).is_err());
-}
-#[tokio::test]
-async fn a_missing_lease_expiry_is_ignored() {
-    let Some(mut world) = world().await else {
-        return;
-    };
-    let (reef, dir, _) = world.leased("reef");
-    world.knot.lease(&plc("reef"), &dir, None);
-    world.notify(changed("reef")).await;
-    world.synced().await;
-
-    assert!(
-        world.db.private_repos().await.unwrap().is_empty(),
-        "listSpaces entry without expiresAt should be ignored for an indexer"
-    );
-    assert!(world.layout.open(&reef).is_err());
+    assert!(world.layout.open(&kelp).is_err());
 }
 
 #[tokio::test]

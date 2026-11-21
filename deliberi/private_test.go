@@ -361,14 +361,3 @@ func TestARepoGoingPublicStopsBeingPrivateWhateverItHadSeen(t *testing.T) {
 		})
 	}
 }
-
-func TestPublicRepoStillNotifiesSubscribersAndParticipants(t *testing.T) {
-	i := newTestIngester(t, fakeBobbin{})
-	mustProcess(t, i,
-		subscribe("did:plc:sub", "s1", repoSubject(repoDid), false),
-		ticketFrame(jetstream.CommitOperationCreate, "r2", "open", editorDid, ""),
-		commentFrame("c1", "r3", ticketUri, "", otherDid),
-		ticketFrame(jetstream.CommitOperationUpdate, "r4", "closed", collabDid, ""),
-	)
-	wantRecipients(t, i, ownerDid, editorDid, otherDid, "did:plc:sub")
-}

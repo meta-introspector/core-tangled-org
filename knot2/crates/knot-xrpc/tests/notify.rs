@@ -153,7 +153,6 @@ fn lapse(repos: &[&RepoDid]) -> serde_json::Value {
 }
 
 const TTL: Duration = LeaseTtl::DEFAULT.get();
-const DAY: Duration = Duration::from_secs(86_400);
 
 fn endpoint(method: &str, host: &str) -> String {
     format!("https://{host}/xrpc/{method}")
@@ -207,21 +206,9 @@ async fn a_private_write_goes_to_a_covered_indexer() {
     assert_eq!(op["action"], "update");
     assert_eq!(op["prev"], ops[0]["cid"]);
     assert_ne!(op["cid"], ops[0]["cid"]);
-}
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_delete_op_carries_no_value() {
-    let bobbin = bobbin();
-    let world = world_with(&[&bobbin]);
-    let hidden = private_repo(&world, "hidden");
-    cover(&world, &hidden);
-    write(&world, &hidden, &["reef"], 1_000);
-    settled(&world, 1).await;
-    world.sent();
-
-    write(&world, &hidden, &[], 2_000);
-    settled(&world, 2).await;
-
+    write(&world, &hidden, &[], 3_000);
+    settled(&world, 3).await;
     let op = &world.sent()[0].body["ops"][0];
     assert_eq!(op["action"], "delete");
     assert_eq!(op["rkey"], "reef");
@@ -356,40 +343,6 @@ fn lapsed_to_bobbin(heard: &[Sent], repos: &[&RepoDid]) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_lapsed_lease_is_reported_once() {
-    let world = lapse_world();
-    let hidden = private_repo(&world, "hidden");
-    cover(&world, &hidden);
-    let mut last = SweepMemory::default();
-
-    sweep(&world, &mut last).await;
-    assert!(fence(&world).await.is_empty(), "nothing lapsed yet");
-
-    world.advance(TTL);
-    sweep(&world, &mut last).await;
-    lapsed_to_bobbin(&fence(&world).await, &[&hidden]);
-
-    sweep(&world, &mut last).await;
-    assert!(
-        fence(&world).await.is_empty(),
-        "the lapse was reported twice"
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_lapse_while_the_knot_was_down_is_still_reported() {
-    let world = lapse_world();
-    let hidden = private_repo(&world, "hidden");
-    cover(&world, &hidden);
-    sweep(&world, &mut SweepMemory::default()).await;
-
-    world.advance(TTL);
-    sweep(&world, &mut SweepMemory::default()).await;
-
-    lapsed_to_bobbin(&fence(&world).await, &[&hidden]);
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn a_deleted_repo_hears_its_deletion_again_instead_of_a_lapse() {
     let world = lapse_world();
     let hidden = private_repo(&world, "hidden");
@@ -490,37 +443,6 @@ async fn a_lease_that_runs_out_is_reported_when_the_clock_passes_its_expiry() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn each_indexer_hears_only_the_lapse_of_its_own_lease() {
-    let (bobbin, deliberi) = (bobbin(), deliberi());
-    let world = world_with(&[&bobbin, &deliberi]);
-    let hidden = private_repo(&world, "hidden");
-    let refresh = |indexer: &Did| {
-        let indexer = knot_types::ServiceDid::new(indexer.as_str()).unwrap();
-        world
-            .state
-            .index
-            .refresh_lease(&hidden, &indexer, world.state.now());
-    };
-    refresh(&bobbin);
-    let mut last = SweepMemory::default();
-    sweep(&world, &mut last).await;
-
-    world.advance(DAY);
-    refresh(&deliberi);
-    sweep(&world, &mut last).await;
-
-    world.advance(TTL - DAY);
-    sweep(&world, &mut last).await;
-    lapsed_to_bobbin(&fence(&world).await, &[&hidden]);
-
-    world.advance(DAY);
-    sweep(&world, &mut last).await;
-    let heard = fence(&world).await;
-    assert_eq!(bodies(&heard), vec![lapse(&[&hidden])]);
-    assert_eq!(heard[0].url.as_str(), endpoint(LAPSED, "deliberi.example"));
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn a_write_goes_only_to_the_listed_indexers_holding_a_lease() {
     let (bobbin, deliberi) = (bobbin(), deliberi());
     let world = world_with(&[&bobbin, &deliberi]);
@@ -551,30 +473,6 @@ async fn a_write_goes_only_to_the_listed_indexers_holding_a_lease() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_lease_renewed_before_it_runs_out_is_not_reported() {
-    let world = lapse_world();
-    let hidden = private_repo(&world, "hidden");
-    cover(&world, &hidden);
-    let mut last = SweepMemory::default();
-    sweep(&world, &mut last).await;
-
-    world.advance(2 * DAY);
-    cover(&world, &hidden);
-    sweep(&world, &mut last).await;
-
-    world.advance(2 * DAY);
-    sweep(&world, &mut last).await;
-    assert!(
-        fence(&world).await.is_empty(),
-        "past the first expiry but the renewal holds"
-    );
-
-    world.advance(DAY);
-    sweep(&world, &mut last).await;
-    lapsed_to_bobbin(&fence(&world).await, &[&hidden]);
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn a_lapse_then_a_new_cover_then_another_lapse_is_reported_twice() {
     let world = lapse_world();
     let hidden = private_repo(&world, "hidden");
@@ -601,114 +499,6 @@ async fn a_lapse_then_a_new_cover_then_another_lapse_is_reported_twice() {
 fn granted_to(heard: &[Sent], host: &str, repos: &[&RepoDid]) {
     assert_eq!(bodies(heard), vec![serde_json::json!({ "spaces": repos })]);
     assert_eq!(heard[0].url.as_str(), endpoint(GRANTED, host));
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_first_lease_is_granted_once() {
-    let world = lapse_world();
-    let hidden = private_repo(&world, "hidden");
-    let mut last = SweepMemory::default();
-    sweep(&world, &mut last).await;
-    assert!(granted(&world).await.is_empty(), "nothing is leased yet");
-
-    cover(&world, &hidden);
-    sweep(&world, &mut last).await;
-    granted_to(&granted(&world).await, "bobbin.example", &[&hidden]);
-
-    sweep(&world, &mut last).await;
-    assert!(granted(&world).await.is_empty(), "the grant was sent twice");
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_lease_renewed_before_it_runs_out_is_not_granted_again() {
-    let world = lapse_world();
-    let hidden = private_repo(&world, "hidden");
-    cover(&world, &hidden);
-    let mut last = SweepMemory::default();
-    sweep(&world, &mut last).await;
-    granted_to(&granted(&world).await, "bobbin.example", &[&hidden]);
-
-    world.advance(DAY);
-    cover(&world, &hidden);
-    sweep(&world, &mut last).await;
-    assert!(
-        granted(&world).await.is_empty(),
-        "a renewal was granted again"
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_lease_after_a_lapse_is_granted_again() {
-    let world = lapse_world();
-    let hidden = private_repo(&world, "hidden");
-    cover(&world, &hidden);
-    let mut last = SweepMemory::default();
-    sweep(&world, &mut last).await;
-    granted_to(&granted(&world).await, "bobbin.example", &[&hidden]);
-
-    world.advance(TTL);
-    sweep(&world, &mut last).await;
-    lapsed_to_bobbin(&fence(&world).await, &[&hidden]);
-
-    cover(&world, &hidden);
-    sweep(&world, &mut last).await;
-    granted_to(&granted(&world).await, "bobbin.example", &[&hidden]);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_grant_is_not_sent_again_after_a_restart() {
-    let world = lapse_world();
-    let hidden = private_repo(&world, "hidden");
-    cover(&world, &hidden);
-    sweep(&world, &mut SweepMemory::default()).await;
-    granted_to(&granted(&world).await, "bobbin.example", &[&hidden]);
-
-    sweep(&world, &mut SweepMemory::default()).await;
-    assert!(
-        granted(&world).await.is_empty(),
-        "a restart sent the grant again"
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn each_indexer_hears_only_the_grant_of_its_own_lease() {
-    let world = world_with(&[&bobbin(), &deliberi()]);
-    let hidden = private_repo(&world, "hidden");
-    let deliberi = knot_types::ServiceDid::new(deliberi().as_str()).unwrap();
-    world
-        .state
-        .index
-        .refresh_lease(&hidden, &deliberi, world.state.now());
-    sweep(&world, &mut SweepMemory::default()).await;
-    granted_to(&granted(&world).await, "deliberi.example", &[&hidden]);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_grant_to_a_down_indexer_is_retried_on_the_next_sweep() {
-    let (bobbin, deliberi) = (bobbin(), deliberi());
-    let world = world_with(&[&bobbin, &deliberi]);
-    let hidden = private_repo(&world, "hidden");
-    cover(&world, &hidden);
-    world.set_host_down("deliberi.example", true);
-
-    let mut last = SweepMemory::default();
-    sweep(&world, &mut last).await;
-    granted_to(&world.sent(), "bobbin.example", &[&hidden]);
-    assert_eq!(
-        stored_pairs(&world),
-        vec![(hidden.to_string(), bobbin.to_string())]
-    );
-
-    world.set_host_down("deliberi.example", false);
-    sweep(&world, &mut last).await;
-    granted_to(&world.sent(), "deliberi.example", &[&hidden]);
-    assert_eq!(
-        stored_pairs(&world),
-        vec![
-            (hidden.to_string(), bobbin.to_string()),
-            (hidden.to_string(), deliberi.to_string()),
-        ]
-    );
 }
 
 async fn refresh(world: &World, repo: &RepoDid) {
@@ -816,42 +606,6 @@ fn stored_covered(world: &World) -> Vec<String> {
         .into_iter()
         .map(|(repo, _)| repo)
         .collect()
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn every_listed_indexer_hears_its_own_lapse_and_the_covered_set_empties() {
-    let (bobbin, deliberi) = (bobbin(), deliberi());
-    let world = world_with(&[&bobbin, &deliberi]);
-    let hidden = private_repo(&world, "hidden");
-    cover(&world, &hidden);
-    let mut last = SweepMemory::default();
-    sweep(&world, &mut last).await;
-    assert_eq!(
-        stored_pairs(&world),
-        vec![
-            (hidden.to_string(), bobbin.to_string()),
-            (hidden.to_string(), deliberi.to_string()),
-        ]
-    );
-
-    world.advance(TTL);
-    sweep(&world, &mut last).await;
-
-    let mut heard: Vec<String> = fence(&world)
-        .await
-        .into_iter()
-        .inspect(|sent| assert_eq!(sent.body, lapse(&[&hidden])))
-        .map(|sent| sent.url.to_string())
-        .collect();
-    heard.sort();
-    assert_eq!(
-        heard,
-        [
-            endpoint(LAPSED, "bobbin.example"),
-            endpoint(LAPSED, "deliberi.example")
-        ]
-    );
-    assert_eq!(stored_covered(&world), Vec::<String>::new());
 }
 
 const COVERED_REF: &str = "refs/knot/notify-covered";

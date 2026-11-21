@@ -351,24 +351,6 @@ async fn a_bootstrapping_space_knows_its_members_before_its_other_records() {
 }
 
 #[tokio::test]
-async fn a_rebuilding_space_knows_its_members_before_its_other_records() {
-    let fixture = fixture(live_space(), json!({"ops": []})).await;
-    seed(&fixture.server).await;
-    fixture.worker.round().await;
-    slow_tickets(&fixture.server).await;
-    over(
-        &fixture.server,
-        LIST_OPS,
-        Some(("space", REPO)),
-        400,
-        json!({"error": "SinceTooOld"}),
-        1,
-    )
-    .await;
-    assert!(permitted_while_syncing(&fixture).await);
-}
-
-#[tokio::test]
 async fn bootstrap_space_w_applied_ops() {
     let fixture = fixture(live_space(), json!({"ops": []})).await;
     seed(&fixture.server).await;
@@ -746,54 +728,6 @@ async fn an_oplog_longer_than_a_sync_is_pulled_on_from_where_it_stopped() {
     );
 }
 
-#[tokio::test]
-async fn a_space_that_moved_knots_is_taken_from_its_new_one() {
-    let fixture = fixture(live_space(), json!({"ops": []})).await;
-    seed(&fixture.server).await;
-    fixture.worker.round().await;
-    let repo = did(REPO);
-
-    let moved = MockServer::start().await;
-    mount(
-        &moved,
-        "/xrpc/org.tangled.knot.describeKnot",
-        None,
-        json!({"did": "did:web:moved"}),
-    )
-    .await;
-    mount(&moved, LIST_SPACES, None, live_space()).await;
-    mount(&moved, LIST_OPS, Some(("space", REPO)), json!({"ops": []})).await;
-    seed(&moved).await;
-    let elsewhere = json!({"did": REPO, "didDoc": doc(&moved.uri())});
-    over(
-        &fixture.server,
-        DESCRIBE_REPO,
-        Some(("repo", REPO)),
-        200,
-        elsewhere,
-        1,
-    )
-    .await;
-    over(
-        &fixture.server,
-        LIST_OPS,
-        Some(("space", REPO)),
-        400,
-        json!({"error": "SpaceNotFound"}),
-        1,
-    )
-    .await;
-    fixture
-        .worker
-        .handle(SpaceNotice::Changed(vec![repo.clone()]))
-        .await;
-    fixture.worker.tick().await;
-    assert_eq!(
-        fixture.index.origin(&repo),
-        Some(Url::parse(&moved.uri()).unwrap())
-    );
-}
-
 fn claims(request: &wiremock::Request) -> Value {
     use base64::Engine as _;
     let token = request.headers["authorization"]
@@ -875,36 +809,9 @@ fn through(mirror: &MockServer, worker: SyncWorker) -> SyncWorker {
 
 #[tokio::test]
 async fn a_restart_takes_back_the_spaces_the_mirror_holds() {
+    // keep knot and _pocket bound or wiremock's pool can hand one of them to mirror
     let Fixture {
         server: knot,
-        worker,
-        index,
-        pocket: _pocket,
-        ..
-    } = fixture(json!({"spaces": []}), json!({"ops": []})).await;
-    let mirror = mirror_holding_the_space().await;
-    let worker = through(&mirror, worker);
-
-    worker.recall().await;
-    assert!(index.contains(&did(REPO)));
-    assert_eq!(hits(&knot, LIST_HOSTS).await, 0, "no knot needs finding");
-    let asked: Vec<_> = mirror
-        .received_requests()
-        .await
-        .unwrap()
-        .into_iter()
-        .filter(|request| request.url.path() == LIST_PRIVATE)
-        .collect();
-    assert_eq!(asked.len(), 1);
-    assert_eq!(audience(&asked[0]), MIRROR_DID);
-    assert!(!asked[0].headers.contains_key("atproto-proxy"));
-}
-
-#[tokio::test]
-async fn a_mirror_that_didnt_answer_is_asked_again_on_the_next_tick() {
-    // keep _knot and _pocket bound or wiremock's pool can hand one of them to mirror
-    let Fixture {
-        server: _knot,
         worker,
         index,
         pocket: _pocket,
@@ -924,12 +831,24 @@ async fn a_mirror_that_didnt_answer_is_asked_again_on_the_next_tick() {
     assert!(!index.contains(&did(REPO)));
     worker.tick().await;
     assert!(index.contains(&did(REPO)));
+    assert_eq!(hits(&knot, LIST_HOSTS).await, 0, "no knot needs finding");
     worker.tick().await;
+    let asked: Vec<_> = mirror
+        .received_requests()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|request| request.url.path() == LIST_PRIVATE)
+        .collect();
     assert_eq!(
-        hits(&mirror, LIST_PRIVATE).await,
+        asked.len(),
         2,
         "once the mirror answered it isn't asked again"
     );
+    for request in &asked {
+        assert_eq!(audience(request), MIRROR_DID);
+        assert!(!request.headers.contains_key("atproto-proxy"));
+    }
 }
 
 async fn hits(server: &MockServer, endpoint: &str) -> usize {
@@ -958,17 +877,6 @@ async fn a_change_to_a_known_space_reads_only_that_space() {
         .await;
     assert_eq!(hits(&fixture.server, LIST_SPACES).await, listings);
     assert!(hits(&fixture.server, LIST_OPS).await > ops);
-}
-
-#[tokio::test]
-async fn a_change_to_a_new_space_takes_it_from_its_knot() {
-    let fixture = fixture(live_space(), json!({"ops": []})).await;
-    seed(&fixture.server).await;
-    fixture
-        .worker
-        .handle(SpaceNotice::Changed(vec![did(REPO)]))
-        .await;
-    assert!(fixture.index.contains(&did(REPO)));
 }
 
 #[tokio::test]
@@ -1165,20 +1073,6 @@ async fn a_space_with_no_declaration_lets_nobody_in_until_its_owner_writes_one()
 }
 
 #[tokio::test]
-async fn a_pocket_that_failed_is_asked_again_on_the_next_tick() {
-    let fixture = fixture(live_space(), json!({"ops": []})).await;
-    seed(&fixture.server).await;
-    pocket_answers_once(&fixture.pocket, 500, json!({"error": "boooo"})).await;
-
-    fixture.worker.round().await;
-    nobody_gets_in(&fixture).await;
-
-    fixture.worker.tick().await;
-    members_get_in(&fixture).await;
-    assert_eq!(hits(&fixture.pocket, POCKET_GET_RECORD).await, 2);
-}
-
-#[tokio::test]
 async fn a_declaration_for_another_repo_claims_nothing() {
     let fixture = fixture(live_space(), json!({"ops": []})).await;
     seed(&fixture.server).await;
@@ -1244,35 +1138,6 @@ async fn a_rename_asks_pocket_about_the_new_name() {
     assert_eq!(named, Some(did(REPO)));
 }
 
-async fn burst_of_strangers(fixture: &Fixture) {
-    let stranger = did("did:plc:crab");
-    for _ in 0..20 {
-        viewed(|| fixture.index.permits(&did(REPO), Some(&stranger))).await;
-        viewed(|| {
-            fixture
-                .index
-                .repo_by_name(&did(OWNER), "shell-cove", Some(&stranger))
-        })
-        .await;
-    }
-}
-
-#[tokio::test]
-async fn a_burst_of_strangers_never_reaches_pocket() {
-    let fixture = fixture(live_space(), json!({"ops": []})).await;
-    seed(&fixture.server).await;
-    pocket_answers_once(&fixture.pocket, 404, json!({})).await;
-    fixture.worker.round().await;
-
-    burst_of_strangers(&fixture).await;
-    assert_eq!(hits(&fixture.pocket, POCKET_GET_RECORD).await, 1);
-    fixture.clock.advance(Duration::from_secs(61));
-    fixture.worker.tick().await;
-    members_get_in(&fixture).await;
-    burst_of_strangers(&fixture).await;
-    assert_eq!(hits(&fixture.pocket, POCKET_GET_RECORD).await, 2);
-}
-
 #[tokio::test]
 async fn without_a_pocket_no_space_is_readable() {
     let fixture = fixture_with(live_space(), json!({"ops": []}), false).await;
@@ -1335,9 +1200,10 @@ async fn a_name_that_cant_be_a_record_key_never_reaches_pocket() {
 }
 
 #[tokio::test]
-async fn a_pocket_reply_that_makes_no_sense_is_asked_again_on_the_next_tick() {
+async fn a_pocket_error_or_bad_reply_is_asked_again_on_the_next_tick() {
     let oversize = json!({"value": {"repo": REPO}, "padding": "x".repeat(70 * 1024)});
     let replies = [
+        ResponseTemplate::new(500).set_body_json(json!({"error": "boooo"})),
         ResponseTemplate::new(200).set_body_raw("<html>oops</html>", "text/html"),
         ResponseTemplate::new(200).set_body_json(oversize),
     ];

@@ -584,15 +584,7 @@ describe("a private repo's card", () => {
 		viewerDid: "did:plc:alice"
 	};
 
-	it("says it's private, from the record", async () => {
-		const { items } = await fetchReposPage(ctx(), options);
-		expect(items.map((card) => [card.name, card.private])).toEqual([
-			["open", false],
-			["secret", true]
-		]);
-	});
-
-	it("stays private when bobbin's view of it doesn't say", async () => {
+	it("says it's private from the record, even when bobbin's view leaves it out", async () => {
 		const view = (name: string) => ({
 			[REPO_VIEW.source]: {
 				[TYPE_REPO_VIEW]: {
@@ -603,14 +595,19 @@ describe("a private repo's card", () => {
 				}
 			}
 		});
-		const { items } = await fetchReposPage(
+		const bare = await fetchReposPage(ctx(), options);
+		expect(bare.items.map((card) => [card.name, card.private])).toEqual([
+			["open", false],
+			["secret", true]
+		]);
+		const withView = await fetchReposPage(
 			ctx({
 				"at://did:plc:open/org.tangled.repo.manifest/self": view("open"),
 				"at://did:plc:secret/org.tangled.repo.manifest/self": view("secret")
 			}),
 			options
 		);
-		expect(items.map((card) => [card.name, card.private])).toEqual([
+		expect(withView.items.map((card) => [card.name, card.private])).toEqual([
 			["open", false],
 			["secret", true]
 		]);

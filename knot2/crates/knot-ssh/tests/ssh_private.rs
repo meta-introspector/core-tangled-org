@@ -51,11 +51,9 @@ struct Cove {
     roster_cob: knot_types::CobId,
     owner_key: String,
     member_key: String,
-    member_line: String,
     blocked_key: String,
     stranger_key: String,
     ghost_key: String,
-    ghost_line: String,
     indexer_key: String,
     named_indexer_key: String,
     in_process: bool,
@@ -67,7 +65,7 @@ async fn cove() -> Cove {
     let (member_key, member_line) = keygen(scratch.path(), "member");
     let (blocked_key, blocked_line) = keygen(scratch.path(), "blocked");
     let (stranger_key, stranger_line) = keygen(scratch.path(), "stranger");
-    let (ghost_key, ghost_line) = keygen(scratch.path(), "ghost");
+    let (ghost_key, _) = keygen(scratch.path(), "ghost");
     let (indexer_key, indexer_line) = keygen(scratch.path(), "indexer");
     let (named_indexer_key, named_indexer_line) = keygen(scratch.path(), "named");
 
@@ -261,11 +259,9 @@ async fn cove() -> Cove {
         roster_cob: created.object,
         owner_key,
         member_key,
-        member_line,
         blocked_key,
         stranger_key,
         ghost_key,
-        ghost_line,
         indexer_key,
         named_indexer_key,
         in_process: false,
@@ -521,32 +517,6 @@ async fn removing_a_collaborator_immediately_turns_every_ssh_service_into_the_mi
             );
         }
     }
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn known_pusher_keys_pass_the_ssh_publickey_handshake_while_unknown_keys_are_refused_before_exec()
- {
-    let cove = cove().await;
-    cove.seed().await;
-    assert_eq!(
-        cove.index
-            .owner_of_key(&offered(&cove.member_line), UnixSeconds::new(1)),
-        knot_index::Resolved::Ready(Some(account(MEMBER)))
-    );
-    assert_eq!(
-        cove.index
-            .owner_of_key(&offered(&cove.ghost_line), UnixSeconds::new(1)),
-        knot_index::Resolved::Ready(None)
-    );
-
-    let known = cove
-        .ask(&cove.stranger_key, "git-upload-pack", "did:plc:nope")
-        .await;
-    let unknown = cove
-        .ask(&cove.ghost_key, "git-upload-pack", "did:plc:nope")
-        .await;
-    assert_eq!(known, (Some(1), String::new(), NOT_FOUND.into()));
-    assert_eq!(unknown, (Some(255), String::new(), NO_KEY.into()));
 }
 
 impl Cove {

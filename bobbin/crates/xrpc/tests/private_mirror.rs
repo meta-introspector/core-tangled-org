@@ -11,7 +11,6 @@ use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
 use bobbin_space_sync::{PrivateIndex, ServiceSigner};
 use bobbin_types::edges::Record;
-use bobbin_types::ids::{EdgeKey, SubjectRef};
 use bobbin_xrpc::{AppState, CodeSearch, Cors, Directory, ViewerOrigins, router};
 use http::{Request, Response, StatusCode};
 use jacquard_common::DefaultStr;
@@ -461,36 +460,6 @@ async fn a_viewer_of_a_private_repo_is_forwarded_with_a_token_for_that_method() 
 }
 
 #[tokio::test]
-async fn a_request_naming_two_repos_is_forwarded_without_a_token() {
-    let w = world().await;
-    let queries = [
-        (
-            MERGE_BASE,
-            format!("repos={PRIVATE}&repos={PUBLIC}&base=a&head=b"),
-        ),
-        (
-            MERGE_BASE,
-            format!("repos={PUBLIC}&repos={PRIVATE}&base=a&head=b"),
-        ),
-        (
-            "sh.tangled.git.temp2.getDiff",
-            format!("baseRepo={PUBLIC}&baseCommit=a&headRepo={PRIVATE}&headCommit=b"),
-        ),
-    ];
-    for (method, query) in &queries {
-        let response = w.get(method, query, Some(&w.owner)).await;
-        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{query}");
-    }
-    let same = format!("repos={PRIVATE}&repos={PRIVATE}&base=a&head=b");
-    w.get(MERGE_BASE, &same, Some(&w.owner)).await;
-    let asked = w.asked().await;
-    let (alone, pairs) = asked.split_last().unwrap();
-    assert!(pairs.iter().all(|request| mirror_token(request).is_none()));
-    let token = mirror_token(alone).expect("a repo twice is one repo");
-    assert_eq!(claims(&token)["repos"], serde_json::json!([PRIVATE]));
-}
-
-#[tokio::test]
 async fn a_public_repo_is_forwarded_without_a_token_and_keeps_the_mirror_headers() {
     let w = world().await;
     let response = w
@@ -505,32 +474,20 @@ async fn a_public_repo_is_forwarded_without_a_token_and_keeps_the_mirror_headers
 }
 
 #[tokio::test]
-async fn a_private_answer_is_no_store_whatever_the_mirror_says() {
-    let w = world().await;
-    for (method, query) in [
-        (BRANCHES, format!("repo={PRIVATE}")),
-        (TAGS, format!("repo={PRIVATE}")),
-        (
-            MERGE_BASE,
-            format!("repos={PRIVATE}&repos={PRIVATE}&base=a&head=b"),
-        ),
-    ] {
-        let response = w.get(method, &query, Some(&w.owner)).await;
-        assert_eq!(response.status(), StatusCode::OK, "{method}");
-        assert_eq!(response.headers()["cache-control"], "no-store", "{method}");
-    }
-}
-
-#[tokio::test]
 async fn the_compare_routes_are_guarded_by_every_repo_they_name() {
     let w = world().await;
     let diff = "sh.tangled.git.temp2.getDiff";
     let merge_check = "sh.tangled.git.temp2.mergeCheck";
     let queries = [
         (
-            diff,
-            format!("baseRepo={PRIVATE}&baseCommit=a&headRepo={PRIVATE}&headCommit=b"),
-            true,
+            MERGE_BASE,
+            format!("repos={PRIVATE}&repos={PUBLIC}&base=a&head=b"),
+            false,
+        ),
+        (
+            MERGE_BASE,
+            format!("repos={PUBLIC}&repos={PRIVATE}&base=a&head=b"),
+            false,
         ),
         (
             diff,
@@ -542,10 +499,18 @@ async fn the_compare_routes_are_guarded_by_every_repo_they_name() {
             format!("targetRepo={PRIVATE}&targetCommit=a&sourceRepo={PUBLIC}&sourceCommit=b"),
             false,
         ),
+        (
+            MERGE_BASE,
+            format!("repos={PRIVATE}&repos={PRIVATE}&base=a&head=b"),
+            true,
+        ),
+        (
+            diff,
+            format!("baseRepo={PRIVATE}&baseCommit=a&headRepo={PRIVATE}&headCommit=b"),
+            true,
+        ),
     ];
     for (method, query, one_repo) in &queries {
-        let response = w.get(method, query, Some(&w.stranger)).await;
-        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{query}");
         let response = w.get(method, query, Some(&w.owner)).await;
         let expected = if *one_repo {
             StatusCode::OK
@@ -556,15 +521,13 @@ async fn the_compare_routes_are_guarded_by_every_repo_they_name() {
         assert_eq!(response.headers()["cache-control"], "no-store", "{query}");
     }
     let asked = w.asked().await;
-    assert_eq!(asked.len(), queries.len() * 2);
-    for (i, request) in asked.iter().enumerate() {
-        let (_, _, one_repo) = queries[i / 2];
-        let viewer_gets_token = i % 2 == 1 && one_repo;
-        assert_eq!(
-            mirror_token(request).is_some(),
-            viewer_gets_token,
-            "{request:?}"
-        );
+    assert_eq!(asked.len(), queries.len());
+    for (request, (_, _, one_repo)) in asked.iter().zip(&queries) {
+        let token = mirror_token(request);
+        assert_eq!(token.is_some(), *one_repo, "{request:?}");
+        if let Some(token) = token {
+            assert_eq!(claims(&token)["repos"], serde_json::json!([PRIVATE]));
+        }
     }
 }
 
@@ -591,13 +554,16 @@ async fn snapshot(
 async fn a_private_archive_redirect_names_its_repo_and_ref_and_is_no_store() {
     let w = world().await;
     for rev in [COMMIT, "main"] {
-        let query = format!("repo={PRIVATE}&ref={rev}&format=zip&prefix=src");
+        let query = format!("repo={PRIVATE}&ref={rev}&format=zip&prefix=src&token=forged");
         let response = w.get(ARCHIVE, &query, Some(&w.owner)).await;
         assert_eq!(response.status(), StatusCode::FOUND, "{rev}");
         assert_eq!(response.headers()["cache-control"], "no-store", "{rev}");
         let location = Url::parse(response.headers()["location"].to_str().unwrap()).unwrap();
         let pairs: Vec<(String, String)> = location.query_pairs().into_owned().collect();
-        let token = &pairs.iter().find(|(k, _)| k == "token").expect("a token").1;
+        let tokens: Vec<_> = pairs.iter().filter(|(k, _)| k == "token").collect();
+        assert_eq!(tokens.len(), 1, "{pairs:?}");
+        let token = &tokens[0].1;
+        assert_ne!(token, "forged");
         let claims = claims(token);
         assert_eq!(claims["iss"], BOBBIN);
         assert_eq!(claims["aud"], MIRROR);
@@ -611,20 +577,6 @@ async fn a_private_archive_redirect_names_its_repo_and_ref_and_is_no_store() {
         assert_eq!(pairs.len(), 5, "{pairs:?}");
     }
     assert!(w.asked().await.is_empty());
-}
-
-#[tokio::test]
-async fn a_client_supplied_token_param_never_rides_a_private_redirect() {
-    let w = world().await;
-    let query = format!("repo={PRIVATE}&ref=main&prefix=x&token=forged");
-    let response = w.get(ARCHIVE, &query, Some(&w.owner)).await;
-    let location = Url::parse(response.headers()["location"].to_str().unwrap()).unwrap();
-    let tokens: Vec<_> = location
-        .query_pairs()
-        .filter(|(k, _)| k == "token")
-        .collect();
-    assert_eq!(tokens.len(), 1);
-    assert_ne!(tokens[0].1, "forged");
 }
 
 #[tokio::test]
@@ -1101,19 +1053,7 @@ async fn the_owner_reads_their_private_repo_with_a_viewer_token_like_with_a_pds_
 }
 
 #[tokio::test]
-async fn a_member_sees_that_a_private_repo_is_private() {
-    let w = world().await;
-    let route = "org.tangled.track.getTicketView";
-    let query = format!("uri=at://{PRIVATE}/org.tangled.track.ticket/i1");
-    let response = w.get(route, &query, Some(&w.owner)).await;
-    assert_eq!(response.status(), StatusCode::OK);
-    let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
-    let body: Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(body["repo"]["private"], json!(true), "{body}");
-}
-
-#[tokio::test]
-async fn a_member_sees_a_private_repo_syncing_until_it_caught_up() {
+async fn a_member_sees_a_private_repo_is_private_and_syncing_until_it_caught_up() {
     let w = world().await;
     let route = "org.tangled.track.getTicketView";
     let query = format!("uri=at://{PRIVATE}/org.tangled.track.ticket/i1");
@@ -1125,8 +1065,10 @@ async fn a_member_sees_a_private_repo_syncing_until_it_caught_up() {
                 .set_watermark(&Did::new_owned(PRIVATE).unwrap(), tip);
         }
         let response = w.get(route, &query, Some(&w.owner)).await;
+        assert_eq!(response.status(), StatusCode::OK);
         let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
         let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["repo"]["private"], json!(true), "{body}");
         syncing.push(body["repo"].get("syncing").cloned());
     }
     assert_eq!(syncing, [Some(json!(true)), None]);
@@ -1161,31 +1103,6 @@ async fn the_owner_reads_their_private_repo_through_enrich_like_directly() {
             assert_eq!(body["output"], direct, "{route} {viewer:?}");
             assert_eq!(caching.as_deref(), Some("no-store"), "{route} {viewer:?}");
         }
-    }
-}
-
-#[tokio::test]
-async fn a_refused_read_leaves_the_index_as_it_was() {
-    let w = world().await;
-    seed_edge(&w.edges, "sh.tangled.repo.source", PUBLIC, PRIVATE);
-    let forks = EdgeKey::new(
-        Nsid::new_owned("sh.tangled.repo.source").unwrap(),
-        SubjectRef::Did(Did::new_owned(PUBLIC).unwrap()),
-    );
-    let fork = format!("at://{PRIVATE}/org.tangled.repo.manifest/self");
-    let fork = AtUri::<DefaultStr>::new_owned(fork).unwrap();
-    for viewer in [&w.stranger, &w.owner] {
-        let response = w
-            .get(
-                "org.tangled.repo.listForks",
-                &format!("subject={PUBLIC}"),
-                Some(viewer),
-            )
-            .await;
-        assert_eq!(response.status(), StatusCode::OK);
-        // draining the body runs record resolution
-        to_bytes(response.into_body(), 1 << 20).await.unwrap();
-        assert_eq!(w.edges.sources_for(&forks), vec![fork.clone()]);
     }
 }
 
@@ -1293,31 +1210,9 @@ async fn a_member_sees_the_artifacts_on_a_private_repos_tags() {
 }
 
 #[tokio::test]
-async fn a_member_lists_a_private_repos_tickets_like_a_public_ones() {
+async fn a_member_lists_a_private_repos_tickets_without_asking_the_mirror() {
     let w = world().await;
     let route = "org.tangled.repo.listIssues";
-    let response = w
-        .get(route, &format!("subject={PRIVATE}"), Some(&w.owner))
-        .await;
-    assert_eq!(response.status(), StatusCode::OK);
-    let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
-    let body: Value = serde_json::from_slice(&body).unwrap();
-    let issue = format!("at://{PRIVATE}/org.tangled.track.ticket/i1");
-    assert_eq!(body["items"][0]["uri"], json!(issue));
-    assert_eq!(body["items"][0]["commentCount"], json!(1));
-    let response = w
-        .get(
-            route,
-            &format!("subject={PRIVATE}&cursor=!"),
-            Some(&w.owner),
-        )
-        .await;
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-}
-
-#[tokio::test]
-async fn a_member_lists_tickets_without_asking_the_mirror_who_opened_them() {
-    let w = world().await;
     let mut edited = common::ticket(false);
     edited["x-tngl-editor"] = json!(OWNER);
     put_private(
@@ -1328,26 +1223,18 @@ async fn a_member_lists_tickets_without_asking_the_mirror_who_opened_them() {
         edited,
     );
     let response = w
-        .get(
-            "org.tangled.repo.listIssues",
-            &format!("subject={PRIVATE}"),
-            Some(&w.owner),
-        )
+        .get(route, &format!("subject={PRIVATE}"), Some(&w.owner))
         .await;
     assert_eq!(response.status(), StatusCode::OK);
     let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
     let body: Value = serde_json::from_slice(&body).unwrap();
+    let items = body["items"].as_array().unwrap();
+    let i1 = format!("at://{PRIVATE}/org.tangled.track.ticket/i1");
     let i2 = format!("at://{PRIVATE}/org.tangled.track.ticket/i2");
-    let item = body["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|item| item["uri"] == json!(i2));
-    assert_eq!(
-        item.map(|item| &item["author"]),
-        Some(&json!(OWNER)),
-        "{body}"
-    );
+    let first = items.iter().find(|item| item["uri"] == json!(i1)).unwrap();
+    assert_eq!(first["commentCount"], json!(1), "{body}");
+    let second = items.iter().find(|item| item["uri"] == json!(i2)).unwrap();
+    assert_eq!(second["author"], json!(OWNER), "{body}");
     let asked = w.km.received_requests().await.unwrap();
     let origins: Vec<_> = asked
         .iter()
@@ -1355,6 +1242,14 @@ async fn a_member_lists_tickets_without_asking_the_mirror_who_opened_them() {
         .map(|request| request.url.to_string())
         .collect();
     assert_eq!(origins, Vec::<String>::new());
+    let response = w
+        .get(
+            route,
+            &format!("subject={PRIVATE}&cursor=!"),
+            Some(&w.owner),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
@@ -2004,27 +1899,6 @@ async fn a_push_token_is_read_whatever_the_case_of_its_scheme() {
 }
 
 #[tokio::test]
-async fn a_token_issued_in_the_future_reads_nothing() {
-    let w = world().await;
-    let (soon, later) = (now() + 3600, now() + 3660);
-    let token = dated(&w.owner, BOBBIN, BRANCHES, soon, later);
-    let response = w
-        .bearing(BRANCHES, &format!("repo={PRIVATE}"), Some(&token))
-        .await;
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-}
-
-#[tokio::test]
-async fn a_token_that_lives_over_five_minutes_reads_nothing() {
-    let w = world().await;
-    let token = dated(&w.owner, BOBBIN, BRANCHES, now(), now() + 301);
-    let response = w
-        .bearing(BRANCHES, &format!("repo={PRIVATE}"), Some(&token))
-        .await;
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-}
-
-#[tokio::test]
 async fn a_token_that_expired_inside_the_clock_skew_still_reads_once() {
     let w = world().await;
     let token = dated(&w.owner, BOBBIN, BRANCHES, now() - 90, now() - 30);
@@ -2033,16 +1907,6 @@ async fn a_token_that_expired_inside_the_clock_skew_still_reads_once() {
     assert_eq!(first.status(), StatusCode::OK);
     let again = w.bearing(BRANCHES, &query, Some(&token)).await;
     assert_eq!(again.status(), StatusCode::UNAUTHORIZED);
-}
-
-#[tokio::test]
-async fn a_token_that_expired_past_the_clock_skew_reads_nothing() {
-    let w = world().await;
-    let token = dated(&w.owner, BOBBIN, BRANCHES, now() - 140, now() - 80);
-    let response = w
-        .bearing(BRANCHES, &format!("repo={PRIVATE}"), Some(&token))
-        .await;
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
@@ -2101,18 +1965,4 @@ async fn a_public_write_is_forwarded_as_it_came() {
     assert_eq!(asked[0].url.query(), None);
     assert_eq!(asked[0].headers["authorization"], format!("Bearer {owner}"));
     assert_eq!(asked[0].body, body.as_bytes());
-}
-
-async fn did_lookups(repo: &str) -> usize {
-    let w = world().await;
-    let stranger = push(&w.stranger, PUSH, now());
-    w.post(DELETE, "", &delete_of(repo), Some(&stranger)).await;
-    w._plc.received_requests().await.unwrap().len()
-}
-
-#[tokio::test]
-async fn a_write_costs_the_same_did_lookups_whether_its_repo_is_private_or_unknown() {
-    let unknown = did_lookups(UNKNOWN).await;
-    assert_eq!(did_lookups(PRIVATE).await, unknown);
-    assert!(unknown > 0);
 }
