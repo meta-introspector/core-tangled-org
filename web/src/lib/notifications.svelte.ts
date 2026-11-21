@@ -20,6 +20,7 @@ import type { Auth } from "#lib/auth.svelte.ts";
 export const NOTIFICATIONS_KEY = Symbol("notifications");
 
 const POLL_INTERVAL = 15_000;
+const WAKE_DELAY = 2_500;
 
 export interface NotificationQuery {
 	read?: ReadFilter;
@@ -197,9 +198,10 @@ export const createNotifications = (
 	const inFlight = new SvelteSet<() => void | Promise<void>>();
 	let countingIdle = false;
 	let timer: ReturnType<typeof setInterval> | undefined;
+	let wakeTimer: ReturnType<typeof setTimeout> | undefined;
 
 	const tick = () => {
-		if (typeof document === "undefined" || document.hidden) return;
+		if (typeof document === "undefined" || document.hidden || wakeTimer !== undefined) return;
 		if (tasks.size === 0) {
 			if (countingIdle) return;
 			countingIdle = true;
@@ -218,8 +220,18 @@ export const createNotifications = (
 		}
 	};
 
+	const cancelWake = () => {
+		clearTimeout(wakeTimer);
+		wakeTimer = undefined;
+	};
+
 	const onVisibilityChange = () => {
-		if (!document.hidden) tick();
+		cancelWake();
+		if (document.hidden) return;
+		wakeTimer = setTimeout(() => {
+			wakeTimer = undefined;
+			tick();
+		}, WAKE_DELAY);
 	};
 
 	const watch = (task: () => void | Promise<void>): (() => void) => {
@@ -237,6 +249,7 @@ export const createNotifications = (
 		if (tasks.size === 0) tick();
 		return () => {
 			clearInterval(timer);
+			cancelWake();
 			timer = undefined;
 			document.removeEventListener("visibilitychange", onVisibilityChange);
 		};

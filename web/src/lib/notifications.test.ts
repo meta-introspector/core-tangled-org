@@ -204,13 +204,15 @@ describe("polling", () => {
 		expect(mockedCount).not.toHaveBeenCalled();
 	});
 
-	it("catches up once when a hidden tab becomes visible, then resumes the interval", async () => {
+	it("delays the wake poll even if an interval falls within the delay", async () => {
 		page.hidden = true;
 		start();
-		await vi.advanceTimersByTimeAsync(60_000);
+		await vi.advanceTimersByTimeAsync(14_000);
 
 		show(false);
-		await settle();
+		await vi.advanceTimersByTimeAsync(2_499);
+		expect(mockedCount).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(1);
 		expect(mockedCount).toHaveBeenCalledTimes(1);
 
 		await vi.advanceTimersByTimeAsync(15_000);
@@ -221,10 +223,30 @@ describe("polling", () => {
 		expect(mockedCount).toHaveBeenCalledTimes(2);
 	});
 
-	it("stops reacting to visibility once stopped", async () => {
+	it("cancels a pending wake when the tab is hidden again", async () => {
 		page.hidden = true;
-		start()();
+		start();
+		const beforeWake = vi.getTimerCount();
+		show(false);
+		await vi.advanceTimersByTimeAsync(1_000);
+		show(true);
+		expect(vi.getTimerCount()).toBe(beforeWake);
 
+		show(false);
+		await vi.advanceTimersByTimeAsync(1_500);
+		expect(mockedCount).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(mockedCount).toHaveBeenCalledTimes(1);
+	});
+
+	it("cancels a pending wake and stops reacting to visibility once stopped", async () => {
+		page.hidden = true;
+		const stop = start();
+		show(false);
+		stop();
+		expect(vi.getTimerCount()).toBe(0);
+
+		show(true);
 		show(false);
 		await vi.advanceTimersByTimeAsync(60_000);
 
