@@ -342,9 +342,9 @@ const VISITORS: Visitor[] = [
 		headers: { "x-tangled-viewer": token(alice.did) }
 	},
 	{
-		name: "the owner's cookies as a sibling subdomain would set them",
+		name: "owner signed in with a sibling subdomain's viewer cookie",
 		member: false,
-		cookies: { "tangled.viewer": token(alice.did), "tangled.currentDid": alice.did }
+		cookies: { "tangled.viewer": token(alice.did), "__Host-tangled.currentDid": alice.did }
 	},
 	{
 		name: "owner whose viewer token expired",
