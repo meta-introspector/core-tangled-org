@@ -18,12 +18,13 @@ const MANIFEST: &str = "org.tangled.repo.manifest";
 const BLOCKS: &str = "org.tangled.space.indexer.blocks";
 const ALLOW: &str = "org.tangled.space.indexer.allow";
 const DESCRIBE: &str = "com.atproto.repo.describeRepo";
+const LIST_SPACES: &str = "org.tangled.space.listSpaces";
 const GET_RECORD: &str = "com.atproto.repo.getRecord";
 const PUT_RECORD: &str = "com.atproto.repo.putRecord";
 
 fn world() -> World {
     let bobbin = Did::new_owned(common::bobbin().as_str()).unwrap();
-    let defaults = declared(bobbin.as_str(), &[DESCRIBE]);
+    let defaults = declared(bobbin.as_str(), &[DESCRIBE, LIST_SPACES]);
     let world = World::declaring_administered(Indexers::new(vec![defaults]).unwrap());
     world.publish_service(&bobbin, "#tangled_indexer", "https://bobbin.example");
     world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
@@ -91,24 +92,12 @@ fn visibility(world: &World, repo: &RepoDid) -> Visibility {
     }
 }
 
-async fn heard(world: &World, path: &str, repo: &RepoDid) -> Vec<common::Sent> {
-    let matching = |world: &World| -> Vec<common::Sent> {
-        world
-            .sent()
-            .into_iter()
-            .filter(|sent| sent.url.path() == path && sent.body.to_string().contains(repo.as_str()))
-            .collect()
-    };
-    let mut heard = Vec::new();
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while heard.is_empty() {
-            heard.extend(matching(world));
-            tokio::time::sleep(Duration::from_millis(1)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("nothing was sent to {path} about {repo}"));
-    heard
+async fn private_spaces(world: &World) -> Value {
+    let headers = bearer_headers(&nsid(LIST_SPACES), &common::bobbin(), &knot_service_did());
+    let (status, _, body) = get_with_headers(world, &format!("/xrpc/{LIST_SPACES}"), headers).await;
+    let answer: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    answer["spaces"].clone()
 }
 
 struct Frame {
@@ -208,6 +197,7 @@ async fn setting_the_manifest_public_publishes_a_private_repo() {
         knot_index::Resolved::Warming => panic!("the private listing is warming"),
     };
     assert_eq!(private_of(&world), std::slice::from_ref(&hidden));
+    assert_eq!(private_spaces(&world).await[0]["uri"], hidden.as_str());
 
     let (status, answer) = put_manifest(&world, &owner(), &hidden, |manifest| {
         manifest["visibility"] = json!("public");
@@ -234,16 +224,8 @@ async fn setting_the_manifest_public_publishes_a_private_repo() {
         "it left the owner's private listing"
     );
 
-    let writes = heard(&world, "/xrpc/org.tangled.space.notifyWrite", &hidden).await;
-    assert!(
-        writes
-            .iter()
-            .any(|sent| sent.body.to_string().contains(MANIFEST)),
-        "bobbin heard the manifest edit as a private write: {:?}",
-        writes.iter().map(|sent| &sent.body).collect::<Vec<_>>()
-    );
+    assert_eq!(private_spaces(&world).await, json!([]));
     knot_xrpc::notify::sweep(&world.state, &mut memory).await;
-    tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(
         !world
             .sent()

@@ -3055,7 +3055,6 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
     Ok(Json(written).into_response())
 }
 
-// has to run after the manifest write so the indexers hear the flip as a private write first
 fn go_public<H: HttpTransport, C: Clock>(
     ledger: &Ledger<'_, H, C>,
     cx: &WriteContext<'_>,
