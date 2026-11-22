@@ -60,19 +60,23 @@
 	const access = $derived(data.viewerAccess);
 
 	const synchronousRepo = $derived(data.repo instanceof Promise ? null : data.repo);
-	let asyncRepo = $state<RepoInfo | null>(null);
+	let asyncRepo = $state<{ source: Promise<RepoInfo>; repo: RepoInfo } | null>(null);
 	$effect(() => {
+		const source = data.repo;
+		if (!(source instanceof Promise)) return;
 		let active = true;
-		void Promise.resolve(data.repo)
-			.then((res) => {
-				if (active) asyncRepo = res;
+		void source
+			.then((repo) => {
+				if (active) asyncRepo = { source, repo };
 			})
 			.catch(() => {});
 		return () => {
 			active = false;
 		};
 	});
-	const resolvedRepo = $derived(asyncRepo ?? synchronousRepo);
+	const resolvedRepo = $derived(
+		synchronousRepo ?? (asyncRepo && asyncRepo.source === data.repo ? asyncRepo.repo : null)
+	);
 
 	const auth = getAuth();
 	$effect(() => {
@@ -150,7 +154,6 @@
 						ogLanguages
 					)
 				: undefined,
-		noindex: false,
 		...page.data.meta
 	});
 
@@ -254,12 +257,14 @@
 		description={og.description}
 		type={og.type}
 		image={og.image}
-		noindex={og.noindex}
 		canonical={canonicalPageUrl}
 		jsonLd={softwareSchema}
 	/>
 {/if}
 <svelte:head>
+	{#if resolvedRepo?.private !== false || page.data.meta?.noindex}
+		<meta name="robots" content="noindex, nofollow" />
+	{/if}
 	{#if repoMeta}
 		<link
 			rel="alternate"
