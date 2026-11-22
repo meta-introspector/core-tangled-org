@@ -464,8 +464,6 @@ export const settle = async (
 	throw new Error([`${nsid} ${written.uri} ${written.cid} (${how})`, ...table].join("\n"));
 };
 
-// pocket keys the saved lists by the token's aud
-const POCKET_AUD = "did:web:tangled.org";
 const KNOT_PREF = "org.tangled.temp.actor.defs#savedKnotPref";
 const SPINDLE_PREF = "org.tangled.temp.actor.defs#savedSpindlePref";
 const RECENTS_PREF = "org.tangled.temp.actor.defs#recentsPref";
@@ -479,7 +477,7 @@ type Stored = PocketPreferences["preferences"];
 
 const storedBy = async (who: Account): Promise<Stored> => {
 	const lxm = "com.bad-example.pocket.getPreferences";
-	const reply = await serviceDo(who, config.bobbinUrl, POCKET_AUD, lxm);
+	const reply = await serviceDo(who, config.bobbinUrl, config.pocketServiceDid, lxm);
 	// a 400 NotFound means the account never saved anything
 	if (reply.status === 400 && reply.body?.error === "NotFound") return [];
 	if (reply.status !== 200) throw new Error(`pocket answered ${JSON.stringify(reply.body)}`);
@@ -502,7 +500,7 @@ export const recentsIn = async (who: Account) =>
 export const putSaved = async (who: Account, saved: Saved): Promise<Reply> => {
 	const lxm = "com.bad-example.pocket.putPreferences";
 	const items = (hosts: string[]) => hosts.map((host) => ({ id: host, value: host }));
-	return serviceDo(who, config.bobbinUrl, POCKET_AUD, lxm, {
+	return serviceDo(who, config.bobbinUrl, config.pocketServiceDid, lxm, {
 		json: {
 			preferences: [
 				{ $type: KNOT_PREF, items: items(saved.knots) },

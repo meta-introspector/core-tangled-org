@@ -29,6 +29,7 @@ export const browserLaunch = {
 
 export const config = {
 	webUrl: process.env.E2E_WEB_URL ?? host("web"),
+	pocketServiceDid: process.env.E2E_POCKET_SERVICE_DID ?? "did:web:web.tngl.boltless.dev",
 	pdsUrl: process.env.E2E_PDS_URL ?? host("pds"),
 	knotUrl: process.env.E2E_KNOT_URL ?? host("knot2"),
 	hydrantUrl: process.env.E2E_HYDRANT_URL ?? host("hydrant"),
