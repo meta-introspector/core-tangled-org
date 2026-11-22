@@ -1,4 +1,3 @@
-import type { Did } from "@atcute/lexicons/syntax";
 import { expect, test, type Response } from "@playwright/test";
 import { readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -40,6 +39,7 @@ import {
 	bobbinAs,
 	bobbinLetsIn,
 	declaresRepo,
+	makesPrivateInTheForm,
 	mintBlobLink,
 	mintReadToken,
 	opensPrivatePull,
@@ -455,7 +455,7 @@ flow("a private repo's pipelines show to its owner and collaborators and nobody 
 			files: { "secret.txt": contents, [workflowPath]: workflow },
 			tag,
 			issue: issueTitle,
-			spindle: config.spindleDid
+			spindle: new URL(config.spindleUrl).host
 		})
 	)
 	.step(
@@ -620,21 +620,13 @@ const noRepos = text("No repositories found.");
 
 const indexNowPings = new WeakMap<Ctx, string[]>();
 
-const makesPrivateInTheForm = async (ctx: Ctx) => {
-	const name = `e2e-${stamp()}`;
+const makesPrivateAndNotesPings = async (ctx: Ctx) => {
 	const pinged: string[] = [];
 	ctx.page.on("request", (request) => {
 		if (request.url().includes("/_internal/indexnow")) pinged.push(request.url());
 	});
 	indexNowPings.set(ctx, pinged);
-	const created = ctx.page.waitForResponse((response) =>
-		response.url().includes("/xrpc/org.tangled.repo.createRepo")
-	);
-	await testid("name").locate(ctx.page, ctx).fill(name);
-	await ctx.page.getByRole("radio", { name: "Private" }).check();
-	await testid("submit").locate(ctx.page, ctx).click();
-	const { did } = (await (await created).json()) as { did: Did };
-	ctx.adoptRepo({ did, name, private: true });
+	await makesPrivateInTheForm(ctx);
 };
 
 const declarationIsInPocket = async (ctx: Ctx) => {
@@ -711,7 +703,7 @@ flow("a private repo made in the form is listed with a lock to its members and t
 	.member()
 	.step("note what the counts say", notesTheCounts)
 	.open(page.newRepo)
-	.step("the owner makes a private repo in the form", makesPrivateInTheForm)
+	.step("the owner makes a private repo in the form", makesPrivateAndNotesPings)
 	.at(page.repo, 45_000)
 	.step("the owner's pocket holds the declaration", declarationIsInPocket)
 	.step("pocket remembers which knot holds a private repo", pocketNamesTheKnot)
