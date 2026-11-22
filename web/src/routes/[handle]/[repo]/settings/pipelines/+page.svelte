@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { refreshAll } from "$app/navigation";
 	import { resolve } from "$app/paths";
+	import { page } from "$app/state";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
 	import { serviceUrlFor } from "#lib/api/_request.ts";
 	import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
@@ -76,6 +77,18 @@
 		const agent = await agentActingAs(auth.agent, data.actAs);
 		if (!agent || !repo.spindle || !repo.repoDid) return;
 		await declareRepo(agent, new URL(serviceUrlFor(repo.spindle)), didOf(repo.repoDid));
+		return true;
+	});
+
+	const declareError = $derived.by(() => {
+		const failed = page.state.spindleDeclarationError;
+		if (declare.data || declare.loading) return undefined;
+		return (
+			declare.error ??
+			(failed && failed.repoDid === repo.repoDid
+				? `The repository was created, but its spindle couldn't be set up: ${failed.message}`
+				: undefined)
+		);
 	});
 
 	const save = createAction(async () => {
@@ -149,7 +162,7 @@
 		{/snippet}
 	</SettingsHeader>
 
-	<ErrorAlert label={save.error ?? declare.error ?? drop.error ?? secrets.error} />
+	<ErrorAlert label={save.error ?? declareError ?? drop.error ?? secrets.error} />
 
 	<SettingsBlock
 		title="Spindle"
@@ -182,7 +195,7 @@
 						{current || "No spindle"}
 					</span>
 				{/if}
-				{#if owner && declare.error}
+				{#if owner && (declareError || declare.loading)}
 					<Button loading={declare.loading} onclick={() => declare.run()}>
 						Try again
 					</Button>

@@ -283,7 +283,15 @@
 			});
 			await awaitRepoShown(auth.bobbinUrl, repo.repoDid);
 		}
-		await goto(resolve(destination as "/"));
+		if (destination === home && repo.spindleError !== undefined) {
+			await goto(resolve(`${home}/settings/pipelines` as "/"), {
+				state: {
+					spindleDeclarationError: { repoDid: repo.repoDid, message: repo.spindleError }
+				}
+			});
+		} else {
+			await goto(resolve(destination as "/"));
+		}
 	});
 
 	const makeKnotList = (knots: string[] = []): string[] => [

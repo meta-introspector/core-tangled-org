@@ -1,11 +1,12 @@
 import { ClientResponseError, ok } from "@atcute/client";
 import type { Datetime, Did } from "@atcute/lexicons/syntax";
-import { recordKeyOf } from "#lib/api/syntax.ts";
+import { didOf, recordKeyOf } from "#lib/api/syntax.ts";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitIndexedRecord } from "#lib/api/awaitRecord.ts";
 import { hostForKnot, serviceUrlFor } from "#lib/api/_request.ts";
 import { createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
 import { branches } from "#lib/api/knotmirror.ts";
+import { declareRepo } from "#lib/api/pipelineActions.ts";
 import { mainSchema as createRepoSchema } from "#lib/api/lexicons/types/org/tangled/repo/createRepo.ts";
 import type { Main as DeclarationRecord } from "#lib/api/lexicons/types/org/tangled/repo/declaration.ts";
 import { mainSchema as deleteRepoSchema } from "#lib/api/lexicons/types/org/tangled/repo/deleteRepo.ts";
@@ -38,6 +39,7 @@ export interface CreatedRepo {
 	ownerHandle: string;
 	name: string;
 	repoDid: Did;
+	spindleError?: string;
 }
 
 export const validateRepoName = (rawName: string): string => {
@@ -267,8 +269,16 @@ export const createRepo = async (
 		);
 	}
 
+	let spindleError: string | undefined;
 	if (input.private) {
 		await leaseOnce(agent, { repoDid, knot: input.knot });
+		if (spindle) {
+			try {
+				await declareRepo(agent, new URL(serviceUrlFor(spindle)), didOf(repoDid));
+			} catch (cause) {
+				spindleError = messageOf(cause);
+			}
+		}
 	} else {
 		await awaitMirrored(bobbinUrl, repoDid, input.forkOf);
 		pingIndexNow(`https://tangled.org/${input.ownerHandle}/${name}`);
@@ -277,6 +287,7 @@ export const createRepo = async (
 	return {
 		ownerHandle: input.ownerHandle,
 		name,
-		repoDid
+		repoDid,
+		...(spindleError !== undefined ? { spindleError } : {})
 	};
 };

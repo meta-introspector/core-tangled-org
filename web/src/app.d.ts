@@ -3,6 +3,10 @@ import type { DiffFold } from "#lib/components/repo/diffFold.ts";
 
 declare global {
 	namespace App {
+		interface PageState {
+			spindleDeclarationError?: { repoDid: string; message: string };
+		}
+
 		interface PageData {
 			// per-page og overrides; the repo layout merges these over its
 			// repo-level defaults and renders the one <Meta>

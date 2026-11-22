@@ -22,6 +22,7 @@ interface HarnessOptions {
 	pocketPutError?: Error;
 	pocketDeleteError?: Error;
 	shownMisses?: number;
+	spindleError?: Error;
 }
 
 // mocks have to be installed before the module is loaded
@@ -38,7 +39,8 @@ const load = async ({
 	pocketReadError,
 	pocketPutError,
 	pocketDeleteError,
-	shownMisses = 0
+	shownMisses = 0,
+	spindleError
 }: HarnessOptions = {}) => {
 	vi.resetModules();
 	const events: string[] = [];
@@ -110,6 +112,10 @@ const load = async ({
 		return { uri: "at://did:plc:repo/org.tangled.repo.manifest/self" };
 	});
 	const pingIndexNow = vi.fn();
+	const declareRepo = vi.fn(async () => {
+		events.push("spindle:declare");
+		if (spindleError) throw spindleError;
+	});
 
 	vi.doMock("./pocket", () => ({
 		putPocketRecord: pocketPut,
@@ -119,6 +125,7 @@ const load = async ({
 	vi.doMock("./leases", () => ({ leaseOnce }));
 	vi.doMock("./records", () => ({ getRepoByName, getRepoByRepoDid }));
 	vi.doMock("./indexnow", () => ({ pingIndexNow }));
+	vi.doMock("./pipelineActions", () => ({ declareRepo }));
 	vi.doMock("./knotmirror", () => ({ branches: listBranches }));
 	vi.doMock("./write", () => ({ createRecord, putRecord, deleteRecord, readRecord }));
 	vi.doMock("./client", () => ({
@@ -172,7 +179,8 @@ const load = async ({
 		pocketDelete,
 		leaseOnce,
 		getRepoByRepoDid,
-		pingIndexNow
+		pingIndexNow,
+		declareRepo
 	};
 };
 
@@ -346,6 +354,39 @@ describe("repository creation", () => {
 describe("private repository creation", () => {
 	const secret = { ...input, private: true };
 
+	it("declares the private repo to its spindle after pocket and the first lease", async () => {
+		const { api, declareRepo, events } = await load();
+
+		const { repoDid } = await api.createRepo(agent, "https://bobbin.test", secret);
+
+		expect(declareRepo).toHaveBeenCalledExactlyOnceWith(
+			agent,
+			new URL("https://spindle.test"),
+			repoDid
+		);
+		expect(events).toEqual(["knot:create", "pocket:put", "lease:first", "spindle:declare"]);
+	});
+
+	it("keeps the new repo when the spindle rejects the declaration", async () => {
+		const { api, events } = await load({ spindleError: new Error("spindle down") });
+
+		const creation = await api.createRepo(agent, "https://bobbin.test", secret);
+
+		expect(creation).toMatchObject({ repoDid: "did:plc:repo", spindleError: "spindle down" });
+		expect(events).toEqual(["knot:create", "pocket:put", "lease:first", "spindle:declare"]);
+	});
+
+	it.each([
+		["public repo with a spindle", input],
+		["private repo without a spindle", { ...secret, spindle: undefined }]
+	])("doesn't declare a %s to a spindle", async (_case, creation) => {
+		const { api, declareRepo } = await load();
+
+		await api.createRepo(agent, "https://bobbin.test", creation);
+
+		expect(declareRepo).not.toHaveBeenCalled();
+	});
+
 	it("asks the knot for a private repo and declares it in pocket, not on the pds", async () => {
 		const { api, events, records, knotInputs, createRecord, readRecord, pocketPut } =
 			await load();
@@ -407,7 +448,7 @@ describe("private repository creation", () => {
 	it("takes the first lease as the repo's owner, once pocket has the declaration", async () => {
 		const { api, events, leaseOnce } = await load();
 
-		await api.createRepo(agent, "https://bobbin.test", secret);
+		await api.createRepo(agent, "https://bobbin.test", { ...secret, spindle: undefined });
 
 		expect(leaseOnce).toHaveBeenCalledWith(agent, {
 			repoDid: "did:plc:repo",
