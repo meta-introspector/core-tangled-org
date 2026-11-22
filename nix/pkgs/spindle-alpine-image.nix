@@ -1,10 +1,10 @@
 {
-  pkgsStatic,
   lib,
   runCommand,
   writeText,
   squashfsTools,
   spindle-image-helpers,
+  spindleGuestTools,
   binutils,
   rootfs,
   kernel,
@@ -13,16 +13,6 @@
   repositories,
   arch ? "x86_64",
 }: let
-  nix = pkgsStatic.nixStatic;
-  bash = pkgsStatic.bashNonInteractive;
-  curl = pkgsStatic.curlMinimal;
-  jq = pkgsStatic.jq;
-  git = pkgsStatic.callPackage ./spindle-static-git.nix {};
-  # we don't include gnused, xxd etc. here because busybox has them
-  # we want to keep the image this image small!
-  # zstd is not a busybox applet, and the spindle cache saves tar|zstd
-  guestTools = [nix bash git curl jq pkgsStatic.zstd];
-
   # run by busybox at sysinit
   setupScript = writeText "spindle-setup" ''
     #!/bin/sh
@@ -59,12 +49,16 @@
 
     hostname -F /etc/hostname
 
-    spindle-system-init
+    if ! /sbin/spindle-system-init; then
+      echo "spindle system initialization failed" >&2
+      # busybox init would continue to the respawn entries if sysinit returned
+      while :; do sleep 3600; done
+    fi
   '';
 
   inittab = writeText "inittab" ''
     ::sysinit:/sbin/spindle-setup
-    ::respawn:env TMPDIR=/workspace/.nix/build /usr/local/bin/nix-daemon
+    ::respawn:env SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt TMPDIR=/workspace/.nix/build /usr/local/bin/nix-daemon
     ::respawn:env NIX_REMOTE=daemon /usr/bin/shuttle
     ::ctrlaltdel:/sbin/reboot
   '';
@@ -88,6 +82,7 @@
       memoryMiB = 4096;
       storeDisk = "store-disk";
       storeDiskType = "squashfs";
+      toolsDisk = spindleGuestTools.spec;
       vcpus = 2;
       shell = "/usr/local/bin/bash";
       networkInterfaces = [
@@ -121,20 +116,23 @@ in
     mkdir -p rootfs/lib/modules
     cp -a modloop/modules/* rootfs/lib/modules/
 
-    ${spindle-image-helpers.setupRootfs} rootfs
+    ${spindle-image-helpers.setupRootfs spindleGuestTools.identity} rootfs
     install -D -m 0755 ${setupScript} rootfs/sbin/spindle-setup
     install -D -m 0644 ${inittab} rootfs/etc/inittab
     install -D -m 0644 ${profileScript} rootfs/etc/profile.d/01-spindle.sh
 
     # install dependencies
-    ${spindle-image-helpers.installGuestTools} rootfs ${toString guestTools}
+    ${spindle-image-helpers.linkGuestTools} rootfs ${toString spindleGuestTools.alpine}
 
     # scripts commonly hardcode #!/bin/bash
-    ln -sf ${bash}/bin/bash rootfs/bin/bash
+    ln -sf ${spindleGuestTools.bash}/bin/bash rootfs/bin/bash
 
     install -D -m 0644 ${apkRepositories} rootfs/etc/apk/repositories
 
     ${spindle-image-helpers.distrustRoots} rootfs /etc/ssl/certs/ca-certificates.crt
+
+    unsquashfs -q -d tools ${spindleGuestTools.spec.path}
+    ${spindle-image-helpers.verifyRootfs} rootfs tools/store
 
     mkdir -p "$out"
     mksquashfs rootfs "$out/store-disk" -comp zstd -Xcompression-level 19 -noappend -no-xattrs -all-root -quiet \

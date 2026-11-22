@@ -644,7 +644,7 @@ func qemuArgs(cfg qemuArgsConfig) ([]string, error) {
 	b := newArgBuilder(64)
 
 	addQEMUMachineArgs(&b, cfg, uuid)
-	addQEMUStoreArgs(&b, cfg)
+	addQEMUReadOnlyDisk(&b, cfg.Image.RunnerConfig.VirtioTransport, "store", cfg.Image.StoreDisk, "")
 
 	if cfg.EnableKVM {
 		addQEMUKVMArgs(&b, cfg.Image)
@@ -652,6 +652,10 @@ func qemuArgs(cfg qemuArgsConfig) ([]string, error) {
 
 	if err := addQEMUVolumeArgs(&b, cfg); err != nil {
 		return nil, err
+	}
+
+	if disk := cfg.Image.ToolsDisk; disk != nil {
+		addQEMUReadOnlyDisk(&b, cfg.Image.RunnerConfig.VirtioTransport, "tools", disk.Path, "spindle-tools")
 	}
 
 	if err := addQEMUNetworkArgs(&b, cfg.Image); err != nil {
@@ -707,17 +711,21 @@ func addQEMUMachineArgs(b *argBuilder, cfg qemuArgsConfig, uuid uuid.UUID) {
 	b.Opt("-mon", "chardev=qmp0,mode=control")
 }
 
-func addQEMUStoreArgs(b *argBuilder, cfg qemuArgsConfig) {
+func addQEMUReadOnlyDisk(b *argBuilder, transport, id, path, serial string) {
 	drive := newOptionBuilder(8)
-	drive.KV("id", "store")
+	drive.KV("id", id)
 	drive.KV("format", "raw")
 	drive.Add("read-only=on")
-	drive.KV("file", cfg.Image.StoreDisk)
+	drive.KV("file", path)
 	drive.Add("if=none")
 	drive.Add("aio=io_uring")
 
 	b.Opt("-drive", drive.String())
-	b.Optf("-device", "virtio-blk-%s,drive=store", cfg.Image.RunnerConfig.VirtioTransport)
+	device := fmt.Sprintf("virtio-blk-%s,drive=%s", transport, id)
+	if serial != "" {
+		device += ",serial=" + serial
+	}
+	b.Opt("-device", device)
 }
 
 func addQEMUKVMArgs(b *argBuilder, image ImageSpec) {

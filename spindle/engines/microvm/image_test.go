@@ -4,6 +4,7 @@ package microvm
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +13,12 @@ import (
 
 func writeSpecFile(t *testing.T, path string) {
 	t.Helper()
-	data, err := json.Marshal(validImageSpec())
+	writeImageSpec(t, path, validImageSpec())
+}
+
+func writeImageSpec(t *testing.T, path string, spec ImageSpec) {
+	t.Helper()
+	data, err := json.Marshal(spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,6 +27,56 @@ func writeSpecFile(t *testing.T, path string) {
 	}
 	if err := os.WriteFile(path, data, 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLoadImageSpecToolsDisk(t *testing.T) {
+	dir := t.TempDir()
+	specPath := filepath.Join(dir, "alpine", imageSpecFileName)
+	const identity = "version-spindle-tools-disk.squashfs"
+	path := filepath.Join(dir, identity)
+	alias := filepath.Join(dir, "alias")
+	if err := os.WriteFile(path, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(path, alias); err != nil {
+		t.Fatal(err)
+	}
+	for _, diskPath := range []string{"../alias", path} {
+		t.Run(diskPath, func(t *testing.T) {
+			spec := validImageSpec()
+			spec.ToolsDisk = &ToolsDisk{Path: diskPath, Identity: identity}
+			writeImageSpec(t, specPath, spec)
+			got, err := LoadImageSpec(specPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.ToolsDisk == nil || *got.ToolsDisk != (ToolsDisk{Path: path, Identity: identity}) {
+				t.Fatalf("unexpected tools disk: %#v", got.ToolsDisk)
+			}
+		})
+	}
+
+	spec := validImageSpec()
+	spec.ToolsDisk = &ToolsDisk{Path: "../alias", Identity: "wrong-version.squashfs"}
+	writeImageSpec(t, specPath, spec)
+	if _, err := LoadImageSpec(specPath); err == nil || !strings.Contains(err.Error(), "pinned identity") {
+		t.Fatalf("expected a mismatched toolsDisk identity error, got %v", err)
+	}
+}
+
+func TestMissingToolsDisk(t *testing.T) {
+	dir := t.TempDir()
+	spec := validImageSpec()
+	const identity = "version-spindle-tools-disk.squashfs"
+	spec.ToolsDisk = &ToolsDisk{Path: filepath.Join(dir, identity), Identity: identity}
+	path := filepath.Join(dir, imageSpecFileName)
+	writeImageSpec(t, path, spec)
+	if _, err := LoadImageSpec(path); !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "toolsDisk") {
+		t.Fatalf("expected missing toolsDisk at load, got %v", err)
+	}
+	if err := spec.validateImageFiles(); !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "toolsDisk") {
+		t.Fatalf("expected missing toolsDisk at placement, got %v", err)
 	}
 }
 
@@ -61,6 +117,9 @@ func TestResolveImageConventionalLayouts(t *testing.T) {
 			}
 			if spec.Shell == "" {
 				t.Fatal("resolved spec not loaded")
+			}
+			if spec.ToolsDisk != nil {
+				t.Fatal("legacy image unexpectedly has a tools disk")
 			}
 		})
 	}

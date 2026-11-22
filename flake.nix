@@ -378,6 +378,16 @@
         linuxPkgs.callPackage ./nix/pkgs/spindle-image-helpers.nix {
           inherit shuttle spindleRegistry;
         };
+      spindleGuestTools = linuxPkgs.callPackage ./nix/pkgs/spindle-tools-disk.nix {
+        inherit spindle-image-helpers;
+      };
+      distroImageTarball = name: image:
+        linuxPkgs.runCommand "${name}-tarball.tar.gz" {nativeBuildInputs = [linuxPkgs.jq];} ''
+          mkdir image
+          ln -s ${image}/{kernel,initrd,store-disk} image/
+          jq '.toolsDisk.path = "../${spindleGuestTools.identity}"' ${image}/spec.json > image/spec.json
+          tar -S -C image -h -czf "$out" .
+        '';
     in {
       inherit
         (packages)
@@ -453,6 +463,8 @@
         tar -S -C ${self.packages.${system}.spindle-nixos-image} -h -czf $out .
       '';
 
+      spindle-tools-disk = spindleGuestTools.disk;
+
       spindle-alpine-image = let
         branch = "3.24";
         version = "${branch}.0";
@@ -460,7 +472,7 @@
         cdn = "https://dl-cdn.alpinelinux.org/alpine/v${branch}/releases/${arch}";
       in
         linuxPkgs.callPackage ./nix/pkgs/spindle-alpine-image.nix {
-          inherit arch spindle-image-helpers;
+          inherit arch spindle-image-helpers spindleGuestTools;
           repositories = [
             "https://dl-cdn.alpinelinux.org/alpine/v${branch}/main"
             "https://dl-cdn.alpinelinux.org/alpine/v${branch}/community"
@@ -482,9 +494,7 @@
             hash = "sha256-p3yO7yU28k04iT01sOzhDmEYi+Yl7VZs5r3RYsWCBX0=";
           };
         };
-      spindle-alpine-image-tarball = linuxPkgs.runCommand "spindle-alpine-image-tarball.tar.gz" {} ''
-        tar -S -C ${self.packages.${system}.spindle-alpine-image} -h -czf $out .
-      '';
+      spindle-alpine-image-tarball = distroImageTarball "spindle-alpine-image" self.packages.${system}.spindle-alpine-image;
 
       spindle-almalinux10-image = let
         branch = "10";
@@ -504,7 +514,7 @@
         ];
       in
         linuxPkgs.callPackage ./nix/pkgs/spindle-almalinux-image.nix {
-          inherit arch kver spindle-image-helpers;
+          inherit arch kver spindle-image-helpers spindleGuestTools;
           rootfs = linuxPkgs.fetchurl {
             url = "https://github.com/AlmaLinux/container-images/raw/cd5582c41aaf7f695b2473264b322f4080066796/default/${goarch}/almalinux-${branch}-default-${goarch}.tar.xz";
             hash = "sha256-60TIMFmaCoPv//XLAm6Cm/wkpmtbwH996zgM7CB/ypQ=";
@@ -530,9 +540,7 @@
             sha256 = "sha256-USSakVUzCbUY1DJLmDCiwdq/xjOwwnm3VtXBBeXeV1A=";
           };
         };
-      spindle-almalinux10-image-tarball = linuxPkgs.runCommand "spindle-almalinux10-image-tarball.tar.gz" {} ''
-        tar -S -C ${self.packages.${system}.spindle-almalinux10-image} -h -czf $out .
-      '';
+      spindle-almalinux10-image-tarball = distroImageTarball "spindle-almalinux10-image" self.packages.${system}.spindle-almalinux10-image;
     });
     checks = forAllSystems (system: {
       tangled-pds = self.packages.${system}.tangled-pds;

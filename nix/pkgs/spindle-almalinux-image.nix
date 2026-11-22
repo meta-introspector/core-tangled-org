@@ -7,6 +7,7 @@
   python3,
   squashfsTools,
   spindle-image-helpers,
+  spindleGuestTools,
   binutils,
   kmod,
   libarchive,
@@ -18,25 +19,8 @@
   uki,
   arch ? "x86_64",
 }: let
-  # packages pulled from pkgsStatic will have their CA path set to the nix
-  # default (/etc/ssl/certs/ca-certificates.crt), which doesn't match the
-  # RHEL/AL path, so it'll need to be overridden manually in the various
-  # packages
-  caPath = "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem";
-
+  inherit (spindleGuestTools) caPath doas;
   busybox = pkgsStatic.busybox;
-  nix = pkgsStatic.nixStatic;
-  jq = pkgsStatic.jq;
-  curlMinimal = pkgsStatic.curlMinimal.overrideAttrs (old: {
-    configureFlags = (old.configureFlags or []) ++ ["--with-ca-bundle=${caPath}"];
-  });
-  git = pkgsStatic.callPackage ./spindle-static-git.nix {
-    inherit curlMinimal;
-  };
-  doas = pkgsStatic.doas.override {
-    withPAM = false;
-  };
-  guestTools = [nix git jq doas];
 
   pseudoDefinitionsGenerator = writeText "pseudo-definitions-generator.py" ''
     # prints out mksquashfs pseudo-definitions to restore the setuid/caps state
@@ -125,12 +109,14 @@
     RemainAfterExit=yes
     # on failure, /workspace is in an unclear state, so don't bother retrying
     Restart=no
-    ExecStart=spindle-system-init
+    ExecStart=/sbin/spindle-system-init
   '';
 
   shuttleService = writeText "shuttle.service" ''
     [Unit]
     Description=Shuttle
+    Requires=spindle-init.service nix-daemon.socket
+    After=spindle-init.service nix-daemon.socket
 
     [Service]
     Type=simple
@@ -153,7 +139,7 @@
     After=spindle-init.service
 
     [Service]
-    ExecStart=nix-daemon --daemon
+    ExecStart=/usr/local/bin/nix-daemon --daemon
     KillMode=process
     Environment=TMPDIR=/workspace/.nix/build
   '';
@@ -202,6 +188,7 @@
       memoryMiB = 4096;
       storeDisk = "store-disk";
       storeDiskType = "squashfs";
+      toolsDisk = spindleGuestTools.spec;
       vcpus = 2;
       shell = "/usr/bin/bash";
       networkInterfaces = [
@@ -279,7 +266,7 @@ in
 
     cp -a initrd-tree/usr/lib/modules rootfs/usr/lib
 
-    ${spindle-image-helpers.setupRootfs} rootfs
+    ${spindle-image-helpers.setupRootfs spindleGuestTools.identity} rootfs
 
     install -D -m 0644 ${initService} rootfs/usr/lib/systemd/system/spindle-init.service
     install -D -m 0644 ${shuttleService} rootfs/usr/lib/systemd/system/shuttle.service
@@ -289,7 +276,7 @@ in
     install -D -m 0644 ${nixService} rootfs/usr/lib/systemd/system/nix-daemon.service
     echo 'ssl-cert-file = ${caPath}' >> rootfs/etc/nix/nix.conf  # add the SSL configuration
 
-    # doas
+    install -Dm 0755 ${doas}/bin/doas rootfs/usr/local/bin/doas
     install -D -m 0644 ${doasConf} rootfs/etc/doas.conf
     install -Dm 755 ${doas-sudo-shim-src}/sudo -t rootfs/usr/local/bin
 
@@ -301,11 +288,8 @@ in
       rootfs/usr/lib/systemd/system/multi-user.target.wants/
 
     # install dependencies
-    ${spindle-image-helpers.installGuestTools} rootfs ${toString guestTools}
+    ${spindle-image-helpers.linkGuestTools} rootfs ${toString spindleGuestTools.almalinux}
 
-    # busybox is needed for the ip tools to work (iproute2 is a MUCH larger
-    # dependency), but we don't include it in the above loop because we don't
-    # want any of the symlinks (since AL already ships coreutils)
     cp ${busybox}/bin/busybox rootfs/usr/local/bin
 
     # the blocklist keeps the roots out of p11-kit (gnutls, nss) and out of
@@ -321,6 +305,9 @@ in
       /etc/pki/ca-trust/extracted/openssl/ca-bundle.trust.crt \
       /etc/pki/ca-trust/extracted/java/cacerts \
       /etc/pki/ca-trust/extracted/edk2/cacerts.bin
+
+    unsquashfs -q -d tools ${spindleGuestTools.spec.path}
+    ${spindle-image-helpers.verifyRootfs} rootfs tools/store
 
     mkdir -p "$out"
     mksquashfs rootfs "$out/store-disk" \
