@@ -567,17 +567,18 @@ pub async fn sweep<H: HttpTransport, C: Clock>(
     let announced = state.notify.take_announced();
     memory.regrant.extend(state.notify.take_ungranted());
     previous.extend(announced);
-    // a pair whose indexer list won't load stays covered because we can't tell if it lapsed
-    let unknown = covered
+    // a pair whose list can't be read stays covered without a grant, or one bad read would lapse it
+    let unknown: BTreeSet<Covered> = covered
         .unknown
         .into_iter()
         .map(|(space, indexer)| Covered { space, indexer })
-        .filter(|pair| previous.contains(pair));
+        .filter(|pair| previous.contains(pair))
+        .collect();
     let covered: BTreeSet<Covered> = covered
         .live
         .into_iter()
         .map(|(space, indexer, _)| Covered { space, indexer })
-        .chain(unknown)
+        .chain(unknown.iter().cloned())
         .collect();
     memory.regrant.retain(|pair| covered.contains(pair));
     let mut next = previous.clone();
@@ -622,6 +623,7 @@ pub async fn sweep<H: HttpTransport, C: Clock>(
         .collect();
     let ungranted = covered
         .iter()
+        .filter(|pair| !unknown.contains(pair))
         .filter(|pair| !previous.contains(pair) || memory.regrant.contains(pair));
     let granted: Vec<_> = per_indexer(ungranted)
         .map(|(indexer, repos)| {

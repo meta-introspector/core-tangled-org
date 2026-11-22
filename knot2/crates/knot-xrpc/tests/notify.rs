@@ -583,6 +583,74 @@ async fn a_lapse_to_a_down_indexer_is_retried_on_the_next_sweep() {
     assert_eq!(stored_covered(&world), Vec::<String>::new());
 }
 
+fn unreadable_list(world: &World, repo: &RepoDid) {
+    let path = world.layout.repo_path(repo).unwrap();
+    let away = path.with_extension("away");
+    std::fs::rename(&path, &away).unwrap();
+    let read = world.state.index.refresh_indexers(repo);
+    std::fs::rename(&away, &path).unwrap();
+    assert!(
+        read.is_err(),
+        "the list read must fail while the repo is away"
+    );
+}
+
+// an owed regrant on a pair the sweep already counts, then its list goes unreadable
+#[tokio::test(flavor = "multi_thread")]
+async fn an_owed_grant_waits_while_the_indexer_list_is_unreadable() {
+    for expires in [false, true] {
+        let world = lapse_world();
+        let hidden = private_repo(&world, "hidden");
+        let mut memory = SweepMemory::default();
+        refresh(&world, &hidden).await;
+        granted_to(&granted(&world).await, "bobbin.example", &[&hidden]);
+        sweep(&world, &mut memory).await;
+        assert!(heard_through_fence(&world).await.is_empty());
+
+        world.advance(TTL);
+        world.set_host_down("bobbin.example", true);
+        let audience = ServiceDid::new(hidden.as_str()).unwrap();
+        let input = serde_json::json!({ "repo": &hidden });
+        let before = world.state.notify.settled();
+        let headers =
+            common::bearer_headers_at(&nsid(REFRESH), &owner(), &audience, world.state.now());
+        let (status, answer) =
+            common::post_raw(&world, &format!("/xrpc/{REFRESH}"), headers, input).await;
+        assert_eq!(status, http::StatusCode::OK, "{answer:?}");
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while world.state.notify.settled() == before {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .expect("the refused grant settles");
+        world.set_host_down("bobbin.example", false);
+
+        unreadable_list(&world, &hidden);
+        sweep(&world, &mut memory).await;
+        let heard = heard_through_fence(&world).await;
+        let sent: Vec<_> = heard
+            .iter()
+            .map(|sent| (sent.url.path(), &sent.body))
+            .collect();
+        assert!(
+            sent.is_empty(),
+            "an unreadable list sends neither the owed grant nor a lapse (expires {expires}): {sent:?}"
+        );
+
+        assert_eq!(world.state.index.retry_unreadable(), 0);
+        if expires {
+            world.advance(TTL);
+        }
+        sweep(&world, &mut memory).await;
+        let heard = heard_through_fence(&world).await;
+        match expires {
+            true => lapsed_to_bobbin(&heard, &[&hidden]),
+            false => granted_to(&heard, "bobbin.example", &[&hidden]),
+        }
+    }
+}
+
 fn stored_pairs(world: &World) -> Vec<(String, String)> {
     let meta = Repo::open(&world.state.meta_path).unwrap();
     let oid = meta
