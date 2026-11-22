@@ -174,6 +174,28 @@ func TestGetDeployContextEmptyAndPartial(t *testing.T) {
 	}
 }
 
+func TestCleanupRepoSite(t *testing.T) {
+	const nsid = "org.tangled.temp.repo.cleanupRepoSite"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/xrpc/"+nsid {
+			t.Errorf("request = %s %s, want POST /xrpc/%s", r.Method, r.URL.Path, nsid)
+		}
+		claims := decodeClaims(t, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+		if claims.Iss != "did:web:sitesd.tangled.network" || claims.Aud != "did:web:sites.tangled.org" || claims.Lxm != nsid {
+			t.Errorf("unexpected service auth claims: %+v", claims)
+		}
+		var body map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["repoDid"] != "did:plc:r" {
+			t.Errorf("body = %v, err = %v", body, err)
+		}
+		w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	if err := testClient(t, srv.URL).CleanupRepoSite(context.Background(), "did:plc:r"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRecordDeployBodyAndTypedErrors(t *testing.T) {
 	var gotBody map[string]string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

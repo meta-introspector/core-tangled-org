@@ -339,6 +339,38 @@ async fn handle_get_domain_claim_for_did(req: Request, env: &Env) -> Result<Resp
     }
 }
 
+fn site_config_error(err: &str) -> XrpcError {
+    match err {
+        sites::ERR_NOT_OWNER => XrpcError::new(
+            "NotOwner",
+            "This repository's site config belongs to another account.",
+            403,
+        ),
+        sites::ERR_INDEX_TAKEN => XrpcError::new(
+            "IndexSiteTaken",
+            "Another repository is already the index site of this domain; save this one as a sub-path site.",
+            409,
+        ),
+        _ => XrpcError::internal(err),
+    }
+}
+
+async fn rebuild_site_mapping(
+    env: &Env,
+    store: &SitesStore,
+    domain: &str,
+) -> Result<(), XrpcError> {
+    let kv = env
+        .kv("SITES")
+        .map_err(|_| XrpcError::internal("SITES KV is not configured"))?;
+    if kvmap::rebuild_for_domain(&kv, store, domain).await.is_err() {
+        kvmap::rebuild_for_domain(&kv, store, domain)
+            .await
+            .map_err(internal)?;
+    }
+    Ok(())
+}
+
 async fn handle_update_site_config(
     mut req: Request,
     env: &Env,
@@ -386,8 +418,8 @@ async fn handle_update_site_config(
     };
     let (rkey, knot) = (proof.rkey.clone(), proof.knot.clone());
 
-    store
-        .update_site_config(
+    let save = || {
+        store.update_site_config(
             &body.repo_did,
             &did,
             &name,
@@ -398,44 +430,36 @@ async fn handle_update_site_config(
             body.is_index,
             access == RepoAccess::Disputed,
         )
+    };
+    let mut saved = save().await;
+    let mut orphan = None;
+    if matches!(
+        saved.as_ref().map_err(String::as_str),
+        Err(sites::ERR_INDEX_TAKEN)
+    ) && let Some(repo) = store
+        .index_repo(&did, &body.repo_did)
         .await
-        .map_err(|e| {
-            if e == sites::ERR_NOT_OWNER {
-                XrpcError::new(
-                    "NotOwner",
-                    "This repository's site config belongs to another account.",
-                    403,
-                )
-            } else if e == sites::ERR_INDEX_TAKEN {
-                XrpcError::new(
-                    "IndexSiteTaken",
-                    "Another repository is already the index site of this domain; save this one as a sub-path site.",
-                    409,
-                )
-            } else {
-                internal(e)
-            }
-        })?;
-
-    let kv = env
-        .kv("SITES")
-        .map_err(|_| XrpcError::internal("SITES KV is not configured"))?;
-    let mut rebuild_err = None;
-    for _ in 0..2 {
-        match kvmap::rebuild_for_domain(&kv, &store, &domain).await {
-            Ok(()) => {
-                rebuild_err = None;
-                break;
-            }
-            Err(e) => rebuild_err = Some(e),
-        }
+        .map_err(internal)?
+        && matches!(
+            repo_lookup(env, &repo.repo_did).await,
+            Ok(RepoLookup::Deleted)
+        )
+    {
+        store.delete_site_config(&repo).await.map_err(internal)?;
+        orphan = Some(repo);
+        saved = save().await;
     }
-    if let Some(e) = rebuild_err {
-        return Err(internal(format!(
-            "config saved but the serving mapping update failed: {}",
-            e
-        )));
+    if orphan.is_none() {
+        saved.as_ref().map_err(|err| site_config_error(err))?;
     }
+    rebuild_site_mapping(env, &store, &domain).await?;
+    if let Some(repo) = orphan {
+        store
+            .delete_unconfigured_repo(&repo)
+            .await
+            .map_err(internal)?;
+    }
+    saved.map_err(|err| site_config_error(&err))?;
 
     match trigger_deploy(
         env,
@@ -904,11 +928,24 @@ impl RepoProof {
     }
 }
 
+enum RepoLookup {
+    Live(RepoProof),
+    Deleted,
+    Unproven,
+}
+
 async fn repo_proof(env: &Env, repo_did: &str) -> Result<Option<RepoProof>, XrpcError> {
+    Ok(match repo_lookup(env, repo_did).await? {
+        RepoLookup::Live(proof) => Some(proof),
+        RepoLookup::Deleted | RepoLookup::Unproven => None,
+    })
+}
+
+async fn repo_lookup(env: &Env, repo_did: &str) -> Result<RepoLookup, XrpcError> {
     let doc_url = match serviceauth::did_doc_url_for(env, repo_did) {
         Ok(url) => url,
         // unsupported did methods have no document to resolve
-        Err(_) => return Ok(None),
+        Err(_) => return Ok(RepoLookup::Unproven),
     };
     if repo_did.starts_with("did:web:") && public_https_host(&doc_url).is_none() {
         return Err(unverifiable(
@@ -924,7 +961,15 @@ async fn repo_proof(env: &Env, repo_did: &str) -> Result<Option<RepoProof>, Xrpc
     })?;
     let status = resp.status_code();
     if status == 404 {
-        return Ok(None);
+        // plc answers 404 for both tombstones and unknown dids
+        if repo_did.starts_with("did:plc:")
+            && let Ok(answer) = bounded_json(&mut resp, "the PLC response").await
+            && answer.get("message").and_then(|value| value.as_str())
+                == Some(format!("DID not available: {repo_did}").as_str())
+        {
+            return Ok(RepoLookup::Deleted);
+        }
+        return Ok(RepoLookup::Unproven);
     }
     if !(200..300).contains(&status) {
         return Err(unverifiable(&format!(
@@ -943,7 +988,7 @@ async fn repo_proof(env: &Env, repo_did: &str) -> Result<Option<RepoProof>, Xrpc
     })?;
 
     let Some(endpoint) = knot_endpoint_for(&doc, repo_did)? else {
-        return Ok(None);
+        return Ok(RepoLookup::Unproven);
     };
     let Some(knot) = public_https_host(endpoint) else {
         return Err(unverifiable(&format!(
@@ -962,25 +1007,29 @@ async fn repo_proof(env: &Env, repo_did: &str) -> Result<Option<RepoProof>, Xrpc
         .await
         .map_err(|e| unverifiable(&format!("the knot {} could not be asked: {}", knot, e)))?;
     let status = resp.status_code();
-    if status == 404 {
-        return Ok(None);
+    let description = format!("the answer from the knot {knot}");
+    if (200..300).contains(&status) {
+        let answer = bounded_json(&mut resp, &description).await?;
+        return Ok(RepoLookup::Live(repo_proof_from_answer(
+            repo_did, &knot, &answer,
+        )?));
     }
-    let answer = bounded_json(&mut resp, &format!("the answer from the knot {}", knot)).await?;
-    if status == 400
-        && matches!(
-            answer.get("error").and_then(|e| e.as_str()),
-            Some("RecordNotFound" | "RepoNotFound")
-        )
-    {
-        return Ok(None);
+    if matches!(status, 400 | 404) {
+        let answer = bounded_json(&mut resp, &description).await.ok();
+        match answer
+            .as_ref()
+            .and_then(|value| value.get("error"))
+            .and_then(|value| value.as_str())
+        {
+            Some("RepoNotFound") => return Ok(RepoLookup::Deleted),
+            Some("RecordNotFound") => return Ok(RepoLookup::Unproven),
+            _ if status == 404 => return Ok(RepoLookup::Unproven),
+            _ => {}
+        }
     }
-    if !(200..300).contains(&status) {
-        return Err(unverifiable(&format!(
-            "the knot {} answered HTTP {}",
-            knot, status
-        )));
-    }
-    Ok(Some(repo_proof_from_answer(repo_did, &knot, &answer)?))
+    Err(unverifiable(&format!(
+        "the knot {knot} answered HTTP {status}"
+    )))
 }
 
 const MANIFEST_COLLECTION: &str = "org.tangled.repo.manifest";
@@ -1257,15 +1306,51 @@ async fn handle_get_deploy_history(req: Request, env: &Env) -> Result<Response, 
     ok_json(json!({ "deploys": deploys }))
 }
 
+async fn remove_site(
+    env: &Env,
+    store: &SitesStore,
+    repo: &sites::RepoRow,
+) -> Result<(), XrpcError> {
+    store.delete_site_config(repo).await.map_err(internal)?;
+    // leave site_repos in place until kv is rebuilt because a retry needs its owner
+    if let Some(domain) = store
+        .active_domain_for_did(&repo.owner_did)
+        .await
+        .map_err(internal)?
+    {
+        rebuild_site_mapping(env, store, &domain).await?;
+    }
+    store.delete_unconfigured_repo(repo).await.map_err(internal)
+}
+
 async fn handle_disable_site(mut req: Request, env: &Env) -> Result<Response, XrpcError> {
     let did = verify_caller(&req, env, "org.tangled.temp.repo.disableSite").await?;
     let body: RepoDidBody = req
         .json()
         .await
         .map_err(|_| XrpcError::new("InvalidRequest", "request body must be JSON", 400))?;
+    require_repo_did(&body.repo_did)?;
 
     let store = store(env)?;
-    let (row, proof) = verified_repo(env, &store, &did, &body.repo_did).await?;
+    let row = store.get_repo(&body.repo_did).await.map_err(internal)?;
+    let owner = row.as_ref().map(|repo| repo.owner_did.as_str());
+    let proof = match repo_lookup(env, &body.repo_did).await? {
+        RepoLookup::Live(proof) => {
+            if repo_access(&did, owner, Some(&proof.owner))? == RepoAccess::Disputed {
+                return Err(disputed_config());
+            }
+            Some(proof)
+        }
+        // skip wiping r2 because a replacement repo can share the same prefix
+        RepoLookup::Deleted if owner == Some(did.as_str()) => None,
+        _ => {
+            return Err(XrpcError::new(
+                "RepoNotFound",
+                "No knot reports hosting this repoDid.",
+                404,
+            ));
+        }
+    };
     let Some(row) = row else {
         return Err(XrpcError::new(
             "SiteNotFound",
@@ -1273,45 +1358,37 @@ async fn handle_disable_site(mut req: Request, env: &Env) -> Result<Response, Xr
             404,
         ));
     };
-    if store
-        .get_site_config(&body.repo_did)
-        .await
-        .map_err(|e| internal(e))?
-        .is_none()
-    {
-        return Err(XrpcError::new(
-            "SiteNotFound",
-            "This repository has no site configuration.",
-            404,
-        ));
-    }
-
-    let bucket = env
-        .bucket("SITES_BUCKET")
-        .map_err(|_| XrpcError::internal("SITES_BUCKET is not configured"))?;
-    // use verified rkey from the proof rather than stored row
-    kvmap::delete_r2_prefix(&bucket, &format!("{}/{}/", row.owner_did, proof.rkey))
-        .await
-        .map_err(|e| internal(e))?;
-
-    store
-        .delete_repo_and_config(&body.repo_did)
-        .await
-        .map_err(|e| internal(e))?;
-
-    let kv = env
-        .kv("SITES")
-        .map_err(|_| XrpcError::internal("SITES KV is not configured"))?;
-    if let Some(domain) = store
-        .active_domain_for_did(&row.owner_did)
-        .await
-        .map_err(|e| internal(e))?
-    {
-        kvmap::rebuild_for_domain(&kv, &store, &domain)
+    if let Some(proof) = proof
+        && store
+            .get_site_config(&body.repo_did)
             .await
-            .map_err(|e| internal(e))?;
+            .map_err(internal)?
+            .is_some()
+    {
+        let bucket = env
+            .bucket("SITES_BUCKET")
+            .map_err(|_| XrpcError::internal("SITES_BUCKET is not configured"))?;
+        kvmap::delete_r2_prefix(&bucket, &format!("{did}/{}/", proof.rkey))
+            .await
+            .map_err(internal)?;
     }
+    remove_site(env, &store, &row).await?;
+    ok_json(json!({}))
+}
 
+async fn handle_cleanup_repo_site(mut req: Request, env: &Env) -> Result<Response, XrpcError> {
+    verify_sd(&req, env, "org.tangled.temp.repo.cleanupRepoSite").await?;
+    let body: RepoDidBody = req
+        .json()
+        .await
+        .map_err(|_| XrpcError::new("InvalidRequest", "request body must be JSON", 400))?;
+    require_repo_did(&body.repo_did)?;
+    let store = store(env)?;
+    if let Some(repo) = store.get_repo(&body.repo_did).await.map_err(internal)?
+        && matches!(repo_lookup(env, &body.repo_did).await?, RepoLookup::Deleted)
+    {
+        remove_site(env, &store, &repo).await?;
+    }
     ok_json(json!({}))
 }
 
@@ -1456,6 +1533,7 @@ pub async fn route(req: Request, env: Env, ctx: Context) -> Result<Response> {
         "org.tangled.temp.repo.disableSite" => handle_disable_site(req, &env).await,
         "org.tangled.temp.repo.getDeployContext" => handle_get_deploy_context(req, &env).await,
         "org.tangled.temp.repo.recordDeploy" => handle_record_deploy(req, &env).await,
+        "org.tangled.temp.repo.cleanupRepoSite" => handle_cleanup_repo_site(req, &env).await,
         other => Err(XrpcError::new(
             "MethodNotFound",
             format!("unknown xrpc method {}", other),
