@@ -21,8 +21,7 @@ html {
 }
 
 @theme {
-    /* the docs site's --sl-content-width */
-    --container-column: 36rem;
+    --container-column: 40rem;
 }
 
 @layer base {
@@ -66,7 +65,7 @@ html {
     }
 
     .post {
-        @apply text-xl leading-2xl text-foreground-muted;
+        @apply text-lg text-foreground-muted;
 
         a {
             @apply decoration-[0.1rem] hover:decoration-foreground-link-hover;
