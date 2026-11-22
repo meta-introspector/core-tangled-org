@@ -200,8 +200,11 @@ func workflowImage(deps map[string][]string, nixery string) string {
 		}
 	}
 
-	// load defaults from somewhere else
-	dependencies = path.Join(dependencies, "bash", "git", "coreutils", "gnutar", "zstd", "nix")
+	dependencies = path.Join(dependencies,
+		"bash", "coreutils", "curl", "diffutils", "file", "findutils",
+		"gawk", "git", "gnugrep", "gnused", "gnutar", "gzip",
+		"jq", "nix", "unzip", "which", "xz", "zstd",
+	)
 
 	if runtime.GOARCH == "arm64" {
 		dependencies = path.Join("arm64", dependencies)

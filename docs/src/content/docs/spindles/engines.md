@@ -40,6 +40,9 @@ dependencies:
 
 ### Dependencies
 
+The image includes common tools such as `git`, `curl`, `jq`, `sed`, `grep`,
+`awk`, `find`, and `gzip` by default.
+
 The `dependencies` field lets you define which dependencies to get, and
 from where. It's a key-value map, with the key being the registry to
 fetch dependencies from, and the value being the list of dependencies to
