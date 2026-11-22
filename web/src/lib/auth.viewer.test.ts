@@ -8,6 +8,7 @@ import {
 import { ClientResponseError } from "@atcute/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { jsonGet } from "#lib/api/_request.ts";
+import { cached, clear } from "#lib/api/cache.ts";
 import { createBobbinClient, sendViewerCookie } from "#lib/api/client.ts";
 import { createAuth, type Auth } from "#lib/auth.svelte.ts";
 import { restoreViewerCookie } from "#lib/auth/viewer.ts";
@@ -170,6 +171,7 @@ const reload = vi.fn();
 let storage: Map<string, string>;
 
 beforeEach(() => {
+	clear();
 	vi.clearAllMocks();
 	Object.assign(network, {
 		pdsRefuses: false,
@@ -559,5 +561,30 @@ describe("the viewer cookies", () => {
 		await signIn();
 		listeners.get("storage")?.({ key: "tangled.currentDid", newValue: alice });
 		expect(reload).not.toHaveBeenCalled();
+	});
+});
+
+describe("account changes", () => {
+	it.each(["sign out", "switch account"])("discards cached values on %s", async (action) => {
+		const auth = await signIn();
+		const read = (value: string) => cached("repo-list", 30_000, async () => value);
+		await read("Alice's private repo");
+		if (action === "sign out") {
+			vi.mocked(listStoredSessions).mockReturnValue([]);
+			await auth.signOut();
+		} else {
+			expect(await auth.switchAccount(bob)).toBe(true);
+		}
+		expect(await read("empty list")).toBe("empty list");
+	});
+
+	it("does not cache a response that arrives after an account switch", async () => {
+		const auth = await signIn();
+		const response = Promise.withResolvers<string>();
+		const pending = cached("repo-list", 30_000, () => response.promise);
+		expect(await auth.switchAccount(bob)).toBe(true);
+		response.resolve("Alice's private repo");
+		await pending;
+		expect(await cached("repo-list", 30_000, async () => "Bob's repos")).toBe("Bob's repos");
 	});
 });

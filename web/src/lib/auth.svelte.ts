@@ -26,6 +26,7 @@ import {
 	loopbackScopeFor
 } from "#lib/oauth-client-metadata.ts";
 import { ClientResponseError, sendViewerCookie } from "#lib/api/client.ts";
+import { clear as clearCache } from "#lib/api/cache.ts";
 import type { ViewerClaims } from "#lib/server/viewer.ts";
 import {
 	type AuthAccount,
@@ -382,7 +383,12 @@ export const createAuth = (
 		void queueViewer(() => endViewer(bobbinUrl, {}, owed));
 	}
 
-	const keepViewer = (agent: OAuthUserAgent, did: Did, onStarted?: () => void) =>
+	const keepViewer = (
+		agent: OAuthUserAgent,
+		did: Did,
+		onStarted?: () => void,
+		switched = false
+	) =>
 		queueViewer(async () => {
 			clearTimeout(viewerTimer);
 			if (!live(bobbinViewer, did)) sendViewerCookie(null);
@@ -395,6 +401,8 @@ export const createAuth = (
 				keepHalf("bobbin", bobbinViewer, did, () => startBobbinViewer(agent, bobbinUrl))
 			]);
 			sendViewerCookie(live(bobbinViewer, did) ? bobbinUrl : null);
+			// reads that started while the cookies were changing can still belong to the old viewer
+			if (switched) clearCache();
 			const after = [live(webViewer, did), live(bobbinViewer, did)];
 			if (after.some((now, half) => now && !before[half])) onStarted?.();
 			const renewals = [webViewer, bobbinViewer].flatMap((viewer) =>
@@ -417,6 +425,7 @@ export const createAuth = (
 			clearTimeout(viewerTimer);
 			sendViewerCookie(null);
 			if (asked || webViewer || bobbinViewer) await endViewers();
+			if (browser) clearCache();
 		});
 	};
 
@@ -430,6 +439,7 @@ export const createAuth = (
 	}
 
 	const resetLoggedOut = (message?: string, asked = false) => {
+		if (browser) clearCache();
 		clearActive();
 		void dropViewer(asked);
 		state = message ? { kind: "failed", message } : { kind: "logged-out" };
@@ -468,6 +478,8 @@ export const createAuth = (
 	const adoptSession = (session: OAuthSession, onViewerStarted?: () => void) => {
 		const nextAgent = new OAuthUserAgent(session);
 		const did = nextAgent.sub as Did;
+		const switched = browser && did !== currentDid();
+		if (switched) clearCache();
 		otherAgents.delete(did);
 		const previous = currentProfile();
 		const known = loadAccounts().find((account) => account.did === did);
@@ -479,7 +491,7 @@ export const createAuth = (
 			profile: handle ? { did, handle } : null
 		};
 		persistActive(did, handle ?? did);
-		void keepViewer(nextAgent, did, onViewerStarted);
+		void keepViewer(nextAgent, did, onViewerStarted, switched);
 		syncAccounts();
 		void hydrateProfile(did, nextAgent);
 	};
