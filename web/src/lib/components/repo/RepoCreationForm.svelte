@@ -32,7 +32,7 @@
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { createAction } from "#lib/action.svelte.ts";
 	import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
-	import { createBobbinClient } from "#lib/api/client.ts";
+	import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
 	import { listDelegatedAccounts } from "#lib/api/delegation.ts";
 	import { addMembersAsCollaborators } from "#lib/api/orgMembers.ts";
 	import {
@@ -169,9 +169,7 @@
 		let current = true;
 		const loading: Promise<Preferences> = did
 			? agentForOwner(did, { relogin: false })
-					.then((agent) =>
-						getPreferences(createBobbinClient({ serviceUrl: auth.bobbinUrl, agent }))
-					)
+					.then((agent) => getPreferences(createAuthenticatedBobbinClient(auth, agent)))
 					.catch(() => NOTHING_SAVED)
 			: Promise.resolve(NOTHING_SAVED);
 		preferences = loading;
@@ -199,7 +197,7 @@
 		const agent = await agentForOwner(selectedOwner.did);
 		if (auth.currentUser?.did !== controller.did)
 			throw new Error("The active account changed. Try again.");
-		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl, agent });
+		const ctx = createAuthenticatedBobbinClient(auth, agent);
 		const remember = (kind: ServiceKind, host: string) =>
 			editSavedServices(ctx, kind, (hosts) =>
 				hosts.includes(host) ? hosts : [...hosts, host]

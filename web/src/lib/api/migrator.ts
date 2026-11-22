@@ -3,13 +3,9 @@ import { isDid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
 import { missingPermissions, type Permission } from "#lib/auth/scopes.ts";
-import {
-	jsonGet,
-	jsonPost,
-	serviceClient,
-	serviceUrlFor,
-	toResponseError
-} from "#lib/api/_request.ts";
+import { jsonGet, jsonPost, serviceUrlFor, toResponseError } from "#lib/api/_request.ts";
+import { serviceAudience } from "#lib/auth/services.ts";
+import { createBobbinClient } from "#lib/api/client.ts";
 import { nsidOf } from "#lib/api/syntax.ts";
 import { mainSchema as createTaskSchema } from "#lib/api/lexicons/types/org/tangled/temp/migrator/createTask.ts";
 import type * as Migrator from "#lib/api/lexicons/types/org/tangled/temp/migrator/defs.ts";
@@ -29,7 +25,9 @@ const DESCRIBE_SOURCE = describeSourceSchema.nsid;
 
 export const describeSourcePermission = (host: string): Permission | null => {
 	const aud = serviceDidForHost(host);
-	return isDid(aud) ? { resource: "rpc", lxm: DESCRIBE_SOURCE, aud } : null;
+	return isDid(aud)
+		? { resource: "rpc", lxm: DESCRIBE_SOURCE, aud: serviceAudience("migrator", aud) }
+		: null;
 };
 
 export const missingDescribeSourceScope = (
@@ -143,13 +141,16 @@ export const createMigrationTask = async (
 	return (text.length > 0 ? JSON.parse(text) : undefined) as MigrationTask;
 };
 
+const migratorClient = (agent: OAuthUserAgent, host: string) =>
+	createBobbinClient({ serviceUrl: serviceUrlFor(host), agent, fixedService: "migrator" });
+
 export const getMigrationTask = async (
 	agent: OAuthUserAgent,
 	host: string,
 	taskId: string,
 	signal?: AbortSignal
 ): Promise<MigrationTask> => {
-	const ctx = serviceClient(agent, host);
+	const ctx = migratorClient(agent, host);
 	try {
 		return await jsonGet<MigrationTask>(ctx, GET_TASK, { taskId }, { signal });
 	} catch (cause) {
@@ -163,7 +164,7 @@ export const listMigrationTasks = async (
 	params?: { limit?: number },
 	signal?: AbortSignal
 ): Promise<MigrationTask[]> => {
-	const ctx = serviceClient(agent, host);
+	const ctx = migratorClient(agent, host);
 	try {
 		const out = await jsonGet<ListTasksOutput>(ctx, LIST_TASKS, params, { signal });
 		return out.tasks;
@@ -178,7 +179,7 @@ export const describeSource = async (
 	sourceUrl: string,
 	signal?: AbortSignal
 ): Promise<DescribeSourceOutput> => {
-	const ctx = serviceClient(agent, host);
+	const ctx = migratorClient(agent, host);
 	try {
 		return await jsonGet<DescribeSourceOutput>(ctx, DESCRIBE_SOURCE, { sourceUrl }, { signal });
 	} catch (cause) {
@@ -189,12 +190,12 @@ export const describeSource = async (
 export const retryMigrationJob = async (
 	agent: OAuthUserAgent,
 	host: string,
-	input: { taskId: string; jobId: string; githubToken?: string },
+	{ taskId, jobId }: { taskId: string; jobId: string },
 	signal?: AbortSignal
 ): Promise<MigrationTask> => {
-	const ctx = serviceClient(agent, host);
+	const ctx = migratorClient(agent, host);
 	try {
-		return await jsonPost<MigrationTask>(ctx, RETRY_JOB, input, { signal });
+		return await jsonPost<MigrationTask>(ctx, RETRY_JOB, { taskId, jobId }, { signal });
 	} catch (cause) {
 		throw extractGrantError(cause, host, agent.sub) ?? cause;
 	}

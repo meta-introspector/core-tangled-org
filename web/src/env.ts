@@ -27,6 +27,7 @@ export const variables = defineEnvVars({
 	SITEMAP_URL: optional,
 	OGRE_URL: optional,
 	MODERATION_SERVICE_DID: optional,
+	POCKET_SERVICE_DID: optional,
 	PRIMARY_KNOT: optional,
 	PRIMARY_SPINDLE: optional,
 	TURNSTILE_SITE_KEY: optional,

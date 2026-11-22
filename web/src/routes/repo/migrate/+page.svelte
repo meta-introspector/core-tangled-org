@@ -10,7 +10,7 @@
 	import Card from "#lib/components/ui/Card.svelte";
 	import FormStep from "#lib/components/ui/FormStep.svelte";
 	import { getAuth } from "#lib/auth.svelte.ts";
-	import { createBobbinClient } from "#lib/api/client.ts";
+	import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
 	import { migrationRunning } from "#lib/api/migrator.ts";
 	import { getPreferences } from "#lib/api/preferences.ts";
 	import type { PageData } from "./$types";
@@ -25,9 +25,7 @@
 		const saved = user
 			? await auth
 					.agentFor(user.did, { relogin: false })
-					.then((agent) =>
-						getPreferences(createBobbinClient({ serviceUrl: auth.bobbinUrl, agent }))
-					)
+					.then((agent) => getPreferences(createAuthenticatedBobbinClient(auth, agent)))
 					.then((prefs) => prefs.knots)
 					.catch(() => [])
 			: [];

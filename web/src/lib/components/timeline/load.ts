@@ -6,7 +6,7 @@ import type { Auth } from "#lib/auth.svelte.ts";
 import { toRepoCard } from "#lib/components/timeline/mappers.ts";
 import type { BlogPost } from "#lib/components/timeline/types.ts";
 import { loadBlogFeed } from "#lib/blog.ts";
-import { createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
+import { createAuthenticatedBobbinClient, type BobbinContext } from "#lib/api/client.ts";
 import type { ResourceUri } from "@atcute/lexicons/syntax";
 import type * as OrgTangledFeedGetTimeline from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
 import type * as OrgTangledRepoDefs from "#lib/api/lexicons/types/org/tangled/repo/defs.ts";
@@ -93,7 +93,7 @@ export const loadFollowingFeed = async (auth: Auth, bobbinUrl: string) => {
 	if (!did) return [];
 	const agent = auth.agent ?? (await auth.agentFor(did, { relogin: false }));
 	return loadFeed({
-		ctx: createBobbinClient({ serviceUrl: bobbinUrl, agent }),
+		ctx: createAuthenticatedBobbinClient({ bobbinUrl }, agent),
 		followingOnly: true
 	});
 };

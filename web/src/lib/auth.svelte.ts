@@ -19,7 +19,8 @@ import {
 } from "@atcute/oauth-browser-client";
 import { getContext, untrack } from "svelte";
 import { SvelteMap, SvelteURL, SvelteURLSearchParams } from "svelte/reactivity";
-import { loginScope, loopbackClientId } from "#lib/oauth-client-metadata.ts";
+import { DEFAULT_POCKET_DID } from "#lib/auth/services.ts";
+import { loginScope, loopbackClientId, loopbackScope } from "#lib/oauth-client-metadata.ts";
 import {
 	type AuthAccount,
 	clearActive,
@@ -116,6 +117,8 @@ export interface Auth {
 	readonly accounts: AuthAccount[];
 	hasAccount(did: string): boolean;
 	bobbinUrl: string;
+	readonly pocketServiceDid: Did;
+	readonly oauthScope: string;
 	refresh(): Promise<void>;
 	adoptHandle(handle: string): void;
 	signIn(identifier: string, returnTo?: string): Promise<void>;
@@ -141,8 +144,8 @@ type MiniDoc = {
 
 type OAuthSession = ConstructorParameters<typeof OAuthUserAgent>[0];
 
-const OAUTH_SCOPE = (import.meta.env.VITE_OAUTH_SCOPE as string | undefined) ?? loginScope;
-const DEV_CLIENT_ID = loopbackClientId(DEV_REDIRECT_URI, OAUTH_SCOPE);
+const ENV_OAUTH_SCOPE = import.meta.env.VITE_OAUTH_SCOPE as string | undefined;
+const DEV_CLIENT_ID = loopbackClientId(DEV_REDIRECT_URI, ENV_OAUTH_SCOPE ?? loopbackScope);
 const ENV_OAUTH_REDIRECT_URI = import.meta.env.VITE_OAUTH_REDIRECT_URI as string | undefined;
 const HAS_LOCALHOST_REDIRECT = ENV_OAUTH_REDIRECT_URI?.includes("://localhost") ?? false;
 const OAUTH_CLIENT_ID = HAS_LOCALHOST_REDIRECT
@@ -252,8 +255,15 @@ const returnToFromState = (state: object | null): string => {
 export const createAuth = (
 	bobbinUrl: string,
 	initial?: { did: string; handle: string } | null,
-	{ oauthClientAssertion = false } = {}
+	{
+		oauthClientAssertion = false,
+		pocketServiceDid = DEFAULT_POCKET_DID,
+		oauthLoginScope = () => loginScope
+	} = {}
 ): Auth => {
+	const oauthScope = () =>
+		ENV_OAUTH_SCOPE ??
+		(OAUTH_CLIENT_ID.startsWith("http://localhost?") ? loopbackScope : oauthLoginScope());
 	const seed = initial ?? null;
 	const bobbinUrlValue = bobbinUrl;
 	handleBobbinUrl = bobbinUrl;
@@ -478,7 +488,7 @@ export const createAuth = (
 						type: "account",
 						identifier: trimmed as ActorIdentifier
 					},
-					scope: OAUTH_SCOPE,
+					scope: oauthScope(),
 					state: { returnTo }
 				}),
 				resolveProfile(trimmed, bobbinUrlValue)
@@ -502,7 +512,7 @@ export const createAuth = (
 		configure();
 		const url = await createAuthorizationUrl({
 			target: { type: "pds", serviceUrl },
-			scope: OAUTH_SCOPE,
+			scope: oauthScope(),
 			state: { returnTo: safeReturnTo(rawReturnTo) }
 		});
 		const requestUri = url.searchParams.get("request_uri");
@@ -633,6 +643,10 @@ export const createAuth = (
 		},
 		get profile() {
 			return currentProfile();
+		},
+		pocketServiceDid,
+		get oauthScope() {
+			return oauthScope();
 		},
 		get bobbinUrl() {
 			return bobbinUrlValue;

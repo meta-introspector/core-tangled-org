@@ -1,4 +1,4 @@
-import type { Did, Nsid } from "@atcute/lexicons/syntax";
+import type { AtprotoAudience, Did, Nsid } from "@atcute/lexicons/syntax";
 
 type RepoAction = "create" | "update" | "delete";
 
@@ -8,7 +8,7 @@ export type Permission =
 			readonly collection: Nsid;
 			readonly actions: readonly RepoAction[];
 	  }
-	| { readonly resource: "rpc"; readonly lxm: Nsid; readonly aud: Did }
+	| { readonly resource: "rpc"; readonly lxm: Nsid; readonly aud: Did | AtprotoAudience }
 	| { readonly resource: "identity"; readonly attr: "handle" };
 
 const ANY = "*";
@@ -41,8 +41,13 @@ const listOf = (grant: Grant, name: string): readonly string[] =>
 const isRepoAction = (value: string): value is RepoAction =>
 	(ALL_ACTIONS as readonly string[]).includes(value);
 
-const nameMatches = (granted: string, wanted: Nsid): boolean =>
+const nameMatches = (granted: string, wanted: string): boolean =>
 	granted === ANY || granted === wanted;
+
+const coversRpc = (grant: Grant, lxm: string, aud: string, allowWildcard: boolean): boolean =>
+	grant.resource === "rpc" &&
+	grant.params.getAll("aud").some((value) => value === aud || (allowWildcard && value === ANY)) &&
+	listOf(grant, "lxm").some((method) => nameMatches(method, lxm));
 
 const covers = (grant: Grant, wanted: Permission): boolean => {
 	if (grant.resource !== wanted.resource) return false;
@@ -58,11 +63,7 @@ const covers = (grant: Grant, wanted: Permission): boolean => {
 			) && wanted.actions.every((action) => held.includes(action))
 		);
 	}
-	const auds = grant.params.getAll("aud");
-	return (
-		auds.some((aud) => aud === ANY || aud === wanted.aud) &&
-		listOf(grant, "lxm").some((granted) => nameMatches(granted, wanted.lxm))
-	);
+	return coversRpc(grant, wanted.lxm, wanted.aud, true);
 };
 
 export const missingPermissions = (
@@ -76,4 +77,26 @@ export const missingPermissions = (
 	if (unreadable) return [];
 	const grants = scopes.map(grantFrom);
 	return wanted.filter((permission) => !grants.some((grant) => covers(grant, permission)));
+};
+
+export const hasPinnedRpc = (scope: string, lxm: Nsid, aud: AtprotoAudience): boolean =>
+	scope.split(/\s+/).some((token) => coversRpc(grantFrom(token), lxm, aud, false));
+
+export const delegatedScope = (held: string, requested: string): string => {
+	const grants = held.split(/\s+/).filter(Boolean).map(grantFrom);
+	const heldTokens = new Set(held.split(/\s+/));
+	return requested
+		.split(/\s+/)
+		.filter((token) => {
+			if (heldTokens.has(token)) return true;
+			const grant = grantFrom(token);
+			const aud = grant.params.get("aud");
+			if (grant.resource !== "rpc" || !aud) return false;
+			const methods = listOf(grant, "lxm");
+			return (
+				methods.length > 0 &&
+				methods.every((lxm) => grants.some((held) => coversRpc(held, lxm, aud, true)))
+			);
+		})
+		.join(" ");
 };

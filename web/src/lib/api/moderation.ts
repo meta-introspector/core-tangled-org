@@ -2,8 +2,10 @@ import { ClientResponseError, ok } from "@atcute/client";
 import { mainSchema as createReportSchema } from "@atcute/atproto/types/moderation/createReport";
 import type * as ComAtprotoModerationCreateReport from "@atcute/atproto/types/moderation/createReport";
 import type * as ComAtprotoModerationDefs from "@atcute/atproto/types/moderation/defs";
-import type { AtprotoAudience, Cid, Did, ResourceUri } from "@atcute/lexicons/syntax";
+import type { Cid, Did, ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
+import { didOf } from "#lib/api/syntax.ts";
+import { serviceAudience } from "#lib/auth/services.ts";
 import { createClient } from "#lib/auth/agent.ts";
 
 export type ReasonType = ComAtprotoModerationDefs.ReasonType;
@@ -37,7 +39,7 @@ export const createReport = async (
 	labelerDid: string,
 	{ subject, reasonType, reason }: ReportInput
 ): Promise<ReportOutput> => {
-	const rpc = createClient(agent, `${labelerDid}#atproto_labeler` as AtprotoAudience);
+	const rpc = createClient(agent, serviceAudience("moderation", didOf(labelerDid)));
 	return ok(
 		rpc.call(createReportSchema, {
 			input: {

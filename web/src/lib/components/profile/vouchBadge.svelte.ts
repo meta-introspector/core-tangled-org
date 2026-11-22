@@ -1,4 +1,4 @@
-import { createBobbinClient } from "#lib/api/client.ts";
+import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
 import { listNetworkVouches, type NetworkVouchItem } from "#lib/api/graph.ts";
 import { getAuth, type Auth } from "#lib/auth.svelte.ts";
 import { vouchBadgeState } from "#lib/components/profile/vouchRelationship.ts";
@@ -14,11 +14,8 @@ class VouchBatch {
 	readonly #pending = new Map<string, PendingActor>();
 	#scheduled = false;
 
-	constructor(auth: Auth) {
-		this.#ctx = createBobbinClient({
-			serviceUrl: auth.bobbinUrl,
-			agent: auth.agent ?? undefined
-		});
+	constructor(auth: Auth, agent: NonNullable<Auth["agent"]>) {
+		this.#ctx = createAuthenticatedBobbinClient(auth, agent);
 	}
 
 	request(actor: string): Promise<NetworkVouchItem[]> {
@@ -53,10 +50,10 @@ class VouchBatch {
 
 let active: { key: string; agent: Auth["agent"]; batch: VouchBatch } | null = null;
 
-const batchFor = (auth: Auth, viewer: string): VouchBatch => {
+const batchFor = (auth: Auth, viewer: string, agent: NonNullable<Auth["agent"]>): VouchBatch => {
 	const key = `${auth.bobbinUrl}\u0000${viewer}`;
-	if (active?.key === key && active.agent === auth.agent) return active.batch;
-	active = { key, agent: auth.agent, batch: new VouchBatch(auth) };
+	if (active?.key === key && active.agent === agent) return active.batch;
+	active = { key, agent, batch: new VouchBatch(auth, agent) };
 	return active.batch;
 };
 
@@ -65,7 +62,7 @@ export const networkVouchesFor = (
 	actor: string
 ): Promise<readonly NetworkVouchItem[]> =>
 	auth?.currentDid && auth.agent
-		? batchFor(auth, auth.currentDid).request(actor)
+		? batchFor(auth, auth.currentDid, auth.agent).request(actor)
 		: Promise.resolve([]);
 
 export const createVouchBadge = (

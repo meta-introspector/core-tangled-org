@@ -7,6 +7,8 @@ import {
 	getSession,
 	type Session
 } from "@atcute/oauth-browser-client";
+import { getBrowserAuth } from "#lib/auth.svelte.ts";
+import { delegatedScope } from "#lib/auth/scopes.ts";
 import { markOrgDid, orgControllerFor } from "#lib/auth/accounts.ts";
 import { mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
 import { isDeadSessionError } from "#lib/auth/session.ts";
@@ -69,9 +71,12 @@ const createAuthorizationRequest = async (
 	controllerAgent: OAuthUserAgent,
 	delegatedDid: Did
 ): Promise<URL> => {
+	const heldScope = controllerAgent.session.token.scope;
+	const requestedScope = getBrowserAuth()?.oauthScope;
+	const scope = requestedScope ? delegatedScope(heldScope, requestedScope) : heldScope;
 	const authorizationUrl = await createAuthorizationUrl({
 		target: { type: "account", identifier: delegatedDid as ActorIdentifier },
-		scope: `${controllerAgent.session.token.scope} ${MANAGE_ACCOUNT_SCOPE}`
+		scope: `${scope} ${MANAGE_ACCOUNT_SCOPE}`
 	});
 	const requestUri = authorizationUrl.searchParams.get("request_uri");
 	if (!requestUri) throw new Error("tranquil did not return a request_uri for the org account.");

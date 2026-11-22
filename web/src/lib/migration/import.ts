@@ -4,10 +4,11 @@ import { mainSchema as listRecordsSchema } from "@atcute/atproto/types/repo/list
 import { mainSchema as uploadBlobSchema } from "@atcute/atproto/types/repo/uploadBlob";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { clear } from "#lib/api/cache.ts";
+import { serviceAudience } from "#lib/auth/services.ts";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { jsonPost } from "#lib/api/_request.ts";
 import { nsidOf, type Nsid, type Rkey } from "#lib/api/syntax.ts";
-import { createClient, mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
+import { createClient, serviceDidForHost } from "#lib/auth/agent.ts";
 import { missingPermissions, type Permission } from "#lib/auth/scopes.ts";
 import {
 	fetchLiarBlob,
@@ -80,7 +81,11 @@ export const missingImportScopes = (
 			collection,
 			actions: [...held]
 		})),
-		{ resource: "rpc", lxm: UNMARK, aud: serviceDidForHost(bobbinUrl) }
+		{
+			resource: "rpc",
+			lxm: UNMARK,
+			aud: serviceAudience("bobbin", serviceDidForHost(bobbinUrl))
+		}
 	]);
 };
 
@@ -254,15 +259,13 @@ export const unmarkLiarAccount = async (
 	bobbinUrl: string,
 	{ fetch, signal }: { fetch?: Fetch; signal?: AbortSignal } = {}
 ): Promise<void> => {
-	const token = await mintServiceAuth(agent, {
-		aud: serviceDidForHost(bobbinUrl),
-		lxm: UNMARK,
-		signal
+	const ctx = createBobbinClient({
+		serviceUrl: bobbinUrl,
+		fetch,
+		agent: fetch ? undefined : agent,
+		fixedService: "bobbin"
 	});
-	await jsonPost(createBobbinClient({ serviceUrl: bobbinUrl, fetch }), UNMARK, undefined, {
-		headers: { authorization: `Bearer ${token}` },
-		signal
-	});
+	await jsonPost(ctx, UNMARK, undefined, { signal });
 };
 
 export const importFromLiar = async (

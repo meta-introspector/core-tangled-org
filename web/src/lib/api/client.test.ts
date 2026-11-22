@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
+import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { ClientResponseError, createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
 import { jsonGet, rawGet } from "#lib/api/_request.ts";
 import type { Fetch } from "#lib/fetch.ts";
@@ -149,5 +150,62 @@ describe("service auth aud", () => {
 		expect(calls).toEqual([
 			{ aud: "did:web:bobbin.test", lxm: "org.tangled.temp.search.searchCode" }
 		]);
+	});
+});
+
+describe("fixed service proxy", () => {
+	it.each([
+		[
+			"bobbin",
+			"org.tangled.feed.getTimeline",
+			"did:web:bobbin.test%23tangled_bobbin",
+			"did:web:bobbin.test#tangled_bobbin"
+		],
+		[
+			"bobbin",
+			"com.bad-example.pocket.getPreferences",
+			"did:web:app.test%23tangled_pocket",
+			"did:web:app.test#tangled_pocket"
+		],
+		[
+			"deliberi",
+			"org.tangled.temp.notification.getUnreadCount",
+			"did:web:deliberi.test%23tangled_deliberi",
+			"did:web:deliberi.test#tangled_deliberi"
+		],
+		[
+			"sites",
+			"org.tangled.temp.repo.deploySite",
+			"did:web:sites.test%23tangled_sites",
+			"did:web:sites.test#tangled_sites"
+		],
+		[
+			"migrator",
+			"org.tangled.temp.migrator.getTask",
+			"did:web:migrator.test%23tangled_migrator",
+			"did:web:migrator.test#tangled_migrator"
+		]
+	] as const)("sends %s's %s through the user's PDS", async (fixedService, lxm, aud, proxy) => {
+		const handle = vi.fn(async () => jsonResponse({ handle: "Some.Example" }));
+		const agent = {
+			handle,
+			session: { token: { scope: `atproto rpc:${lxm}?aud=${aud}` } }
+		} as unknown as OAuthUserAgent;
+		const fetch = vi.fn<Fetch>();
+		const ctx = createBobbinClient({
+			serviceUrl: `https://${fixedService}.test`,
+			agent,
+			fixedService,
+			fetch,
+			pocketServiceDid: "did:web:app.test"
+		});
+		const response = await ctx.fetch(`https://${fixedService}.test/xrpc/${lxm}?key=value`, {
+			headers: { accept: "application/json" }
+		});
+		expect(handle).toHaveBeenCalledExactlyOnceWith(`/xrpc/${lxm}?key=value`, {
+			headers: new Headers({ accept: "application/json", "atproto-proxy": proxy })
+		});
+		expect(fetch).not.toHaveBeenCalled();
+		expect(await response.json()).toEqual({ handle: "some.example" });
 	});
 });

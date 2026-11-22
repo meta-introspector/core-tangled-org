@@ -1,5 +1,7 @@
 import * as env from "$app/env/private";
-import { knotOf, type KnotOrigin } from "#lib/api/syntax.ts";
+import { didOf, knotOf, type KnotOrigin } from "#lib/api/syntax.ts";
+import { DEFAULT_POCKET_DID } from "#lib/auth/services.ts";
+import type { Did } from "@atcute/lexicons/syntax";
 import type { EcPublicJwk } from "#lib/auth/jwk.ts";
 
 // accepts comma-separated entries, ignoring empties
@@ -108,6 +110,7 @@ export type WebConfig = {
 	/** where /sitemap.xml comes from when there is no SITEMAP worker binding */
 	sitemapUrl: string;
 	moderationServiceDid: string;
+	pocketServiceDid: Did;
 	primaryKnotHostname: string;
 	primarySpindleHostname: string;
 	turnstileSiteKey: string;
@@ -158,6 +161,7 @@ export type PublicWebConfig = Pick<
 	| "sitesUrl"
 	| "blobUrl"
 	| "moderationServiceDid"
+	| "pocketServiceDid"
 	| "primaryKnotHostname"
 	| "primarySpindleHostname"
 	| "turnstileSiteKey"
@@ -195,6 +199,7 @@ type WebConfigEnv = {
 	SITEMAP_URL?: string;
 	OGRE_URL?: string;
 	MODERATION_SERVICE_DID?: string;
+	POCKET_SERVICE_DID?: string;
 	PRIMARY_KNOT?: string;
 	PRIMARY_SPINDLE?: string;
 	TURNSTILE_SITE_KEY?: string;
@@ -252,6 +257,7 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	emailDidToken: values.EMAIL_DID_TOKEN?.trim() ?? "",
 	sitemapUrl: cleanUrl(values.SITEMAP_URL, ""),
 	moderationServiceDid: values.MODERATION_SERVICE_DID?.trim() ?? "",
+	pocketServiceDid: didOf(values.POCKET_SERVICE_DID?.trim() || DEFAULT_POCKET_DID),
 	primaryKnotHostname: values.PRIMARY_KNOT?.trim() ?? "knot1.tangled.sh",
 	primarySpindleHostname: values.PRIMARY_SPINDLE?.trim() ?? "spindle.tangled.sh",
 	turnstileSiteKey: values.TURNSTILE_SITE_KEY?.trim() ?? "",
@@ -308,6 +314,7 @@ export const getPublicConfig = (platform?: App.Platform): PublicWebConfig => {
 		sitesUrl: config.sitesUrl,
 		blobUrl: config.blobUrl,
 		moderationServiceDid: config.moderationServiceDid,
+		pocketServiceDid: config.pocketServiceDid,
 		primaryKnotHostname: config.primaryKnotHostname,
 		primarySpindleHostname: config.primarySpindleHostname,
 		turnstileSiteKey: config.turnstileSiteKey,
