@@ -7,8 +7,8 @@ title: Run CI in your Namespace workspace
 subtitle: A Discord bot, new themes and more
 image: https://assets.tangled.network/blog/newsletter/04/namespace.svg
 ogImage: https://assets.tangled.network/blog/newsletter/04/namespace.png
-date: 2026-11-20
-draft: true
+date: 2026-11-22
+draft: false
 authors:
   - name: Anirudh
     email: anirudh@tangled.org
