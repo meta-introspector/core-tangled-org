@@ -611,6 +611,15 @@ impl World {
         Self::build(false, ByteLimits::default(), ObjectFormat::SHA1)
     }
 
+    pub fn warming_unmetered() -> Self {
+        Self::build_with_limits(
+            false,
+            ByteLimits::default(),
+            ObjectFormat::SHA1,
+            LimitConfig::unmetered(),
+        )
+    }
+
     pub fn with_response_limit(response: ResponseLimit) -> Self {
         Self::build(
             true,
@@ -1042,6 +1051,17 @@ impl World {
         editor: &AccountDid,
         blocked: &[knot_types::ServiceDid],
     ) {
+        self.write_indexer_lists_as(repo, indexers, editor, blocked);
+        self.state.index.refresh_indexers(repo).unwrap();
+    }
+
+    pub fn write_indexer_lists_as(
+        &self,
+        repo: &RepoDid,
+        indexers: &Indexers,
+        editor: &AccountDid,
+        blocked: &[knot_types::ServiceDid],
+    ) {
         use knot_cobs::{IndexerAllow, IndexerBlocks};
         use knot_record::indexers::{
             AllowRecord, BLOCKS_RKEY, BlocksRecord, allow_collection, allow_rkey, blocks_collection,
@@ -1069,7 +1089,6 @@ impl World {
                 RecordAddress::new(allow_collection(), allow_rkey(indexer.did()).unwrap());
             self.open_indexer_record(repo, address, body, IndexerAllow, editor, number as u32 + 1);
         }
-        self.state.index.refresh_indexers(repo).unwrap();
     }
 
     fn open_indexer_record<B: knot_cobs::SocialBody>(
@@ -1135,6 +1154,17 @@ impl World {
         rkey: &RepoRkey,
         visibility: knot_types::Visibility,
     ) {
+        self.write_registration(did, name, rkey, visibility);
+        self.state.index.refresh_registry().unwrap();
+    }
+
+    pub fn write_registration(
+        &self,
+        did: &RepoDid,
+        name: &RepoName,
+        rkey: &RepoRkey,
+        visibility: knot_types::Visibility,
+    ) {
         let meta = Repo::open(&self.state.meta_path).unwrap();
         let store = CobStore::new(&meta);
         let home = CobHome::from(&self.state.knot_did);
@@ -1173,7 +1203,6 @@ impl World {
             }
             many => panic!("{} registry objects", many.len()),
         }
-        self.state.index.refresh_registry().unwrap();
     }
 
     pub fn set_policy(&self, did: &RepoDid, policy: ContributionPolicy) {

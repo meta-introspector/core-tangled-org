@@ -202,6 +202,54 @@ fn a_lease_stops_counting_once_its_indexer_is_blocked_and_returns_when_unblocked
 }
 
 #[test]
+fn a_concurrent_list_refresh_keeps_an_unchanged_lease_live() {
+    use std::sync::{Barrier, mpsc};
+    use std::thread;
+
+    let shore = shore();
+    let index = ready(&shore);
+    let repo = repo_did("mussel");
+    let now = at(1_000);
+    let expiry = ttl_from(1_000);
+    let unchanged = [(repo.clone(), bobbin(), expiry)];
+    let both = [unchanged[0].clone(), (repo.clone(), deliberi(), expiry)];
+    index.refresh_lease(&repo, &bobbin(), now);
+    index.refresh_lease(&repo, &deliberi(), now);
+    assert_eq!(covered(&index, now).live, both);
+
+    let start = Barrier::new(2);
+    let (done, after) = mpsc::channel::<()>();
+    thread::scope(|scope| {
+        let writer = scope.spawn(|| {
+            let _done = done;
+            let (object, mut from) = shore.mussel_blocks;
+            start.wait();
+            for round in 0..12 {
+                let blocked: &[&str] = if round % 2 == 0 { &[] } else { &[DELIBERI] };
+                from =
+                    shore
+                        .world
+                        .reblock_indexers(&repo, object, "nel", from, blocked, 10 + round);
+                index.refresh_indexers(&repo).unwrap();
+            }
+        });
+
+        start.wait();
+        loop {
+            let seen = covered(&index, now);
+            assert!(seen.unknown.is_empty());
+            assert!(seen.live == both || seen.live == unchanged, "{seen:?}");
+            if after.try_recv() == Err(mpsc::TryRecvError::Disconnected) {
+                break;
+            }
+            thread::yield_now();
+        }
+        writer.join().unwrap();
+    });
+    assert_eq!(covered(&index, now).live, unchanged);
+}
+
+#[test]
 fn an_entry_stops_counting_when_its_editor_loses_access_until_the_owner_updates_it() {
     let shore = shore();
     let mussel = repo_did("mussel");
@@ -360,6 +408,121 @@ fn nothing_answers_while_the_index_is_warming() {
     assert_eq!(index.covered_pairs(at(1_000)), Resolved::Warming);
     assert_eq!(index.private_repos_of(&acc("nel")), Resolved::Warming);
     assert_eq!(index.take_unsaved_leases(at(1_000)), None);
+}
+
+#[test]
+fn restored_lease_waits_for_both_the_registry_and_indexer_list() {
+    #[derive(Clone, Copy, Debug)]
+    enum Load {
+        Registry,
+        List,
+        Renewal,
+    }
+    use Load::*;
+
+    let shore = shore();
+    let repo = repo_did("mussel");
+    let now = at(1_000);
+    let renewal = LeaseRecord {
+        repo: repo.clone(),
+        indexer: bobbin(),
+        renewed_at: now,
+    };
+    for order in [
+        [Registry, List, Renewal],
+        [Registry, Renewal, List],
+        [List, Registry, Renewal],
+        [List, Renewal, Registry],
+        [Renewal, Registry, List],
+        [Renewal, List, Registry],
+    ] {
+        let index = shore.world.index();
+        let (mut registry, mut lists, mut renewed) = (false, false, false);
+        assert_eq!(index.lease_expiry(&repo, &bobbin(), now), None);
+        for load in order {
+            match load {
+                Registry => {
+                    index.refresh_registry().unwrap();
+                    registry = true;
+                }
+                List => {
+                    index.refresh_indexers(&repo).unwrap();
+                    lists = true;
+                }
+                Renewal => {
+                    index.load_leases(vec![renewal.clone()], now);
+                    renewed = true;
+                }
+            }
+            assert_eq!(index.visibility_of(&repo).is_warming(), !registry);
+            assert_eq!(index.indexer_entries(&repo).is_warming(), !lists);
+            assert_eq!(
+                index.lease_expiry(&repo, &bobbin(), now),
+                (registry && lists && renewed).then(|| ttl_from(1_000)),
+                "{order:?} after {load:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_unreadable_list_does_not_leave_a_previous_allow_in_force() {
+    let shore = shore();
+    let index = ready(&shore);
+    let (repo, unaffected) = (repo_did("mussel"), repo_did("winkle"));
+    let indexer = bobbin();
+    let now = at(1_000);
+    index.load_leases(
+        [&repo, &unaffected]
+            .into_iter()
+            .map(|repo| LeaseRecord {
+                repo: repo.clone(),
+                indexer: indexer.clone(),
+                renewed_at: now,
+            })
+            .collect(),
+        now,
+    );
+    assert_eq!(
+        index.leases_of(&indexer, now),
+        vec![
+            (repo.clone(), ttl_from(1_000)),
+            (unaffected.clone(), ttl_from(1_000)),
+        ]
+    );
+
+    let path = shore.world.layout.repo_path(&repo).unwrap();
+    let backup = path.with_extension("backup");
+    std::fs::rename(&path, &backup).unwrap();
+    assert!(index.refresh_indexers(&repo).is_err());
+    assert_eq!(index.indexer_entries(&repo), Resolved::Warming);
+    assert_eq!(index.refresh_lease(&repo, &indexer, now), None);
+    assert_eq!(
+        covered(&index, now).unknown,
+        vec![(repo.clone(), indexer.clone())]
+    );
+    assert_eq!(
+        index.leases_of(&indexer, now),
+        vec![(unaffected.clone(), ttl_from(1_000))]
+    );
+
+    shore.world.layout.create(&repo).unwrap();
+    assert_eq!(index.retry_unreadable(), 0);
+    assert_eq!(index.indexer_entries(&repo), Resolved::Ready(vec![]));
+    assert_eq!(index.lease_expiry(&repo, &indexer, now), None);
+    assert_eq!(
+        index.leases_of(&indexer, now),
+        vec![(unaffected.clone(), ttl_from(1_000))]
+    );
+    assert!(covered(&index, now).unknown.is_empty());
+
+    std::fs::rename(&path, path.with_extension("current")).unwrap();
+    std::fs::rename(&backup, &path).unwrap();
+    index.refresh_indexers(&repo).unwrap();
+    assert_eq!(
+        index.leases_of(&indexer, now),
+        vec![(repo, ttl_from(1_000)), (unaffected, ttl_from(1_000))]
+    );
 }
 
 #[test]
