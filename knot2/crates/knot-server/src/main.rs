@@ -1216,6 +1216,56 @@ async fn shutdown_signal() {
 }
 
 #[cfg(test)]
+mod retry_tests {
+    use super::*;
+    use knot_index::Resolved;
+    use knot_types::RepoDid;
+
+    #[tokio::test(start_paused = true)]
+    async fn retry_reopens_repos_at_start_and_after_a_minute() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = knot_git::Layout::new(dir.path().join("repos"));
+        let index = Arc::new(Index::new(dir.path().join("meta"), layout.clone()));
+        let first = RepoDid::new("did:plc:first").unwrap();
+        let second = RepoDid::new("did:plc:second").unwrap();
+        for repo in [&first, &second] {
+            index.refresh_collaborators(repo).unwrap_err();
+            assert_eq!(index.effective_collaborators(repo), Resolved::Warming);
+        }
+
+        let retry = retry_unreadable(Arc::clone(&index));
+        tokio::pin!(retry);
+        let mut run_for = async |seconds| {
+            tokio::time::timeout(Duration::from_secs(seconds), retry.as_mut())
+                .await
+                .expect_err("the reopen loop must keep running");
+        };
+
+        layout.create(&first).unwrap();
+        run_for(1).await;
+        assert_eq!(
+            index.effective_collaborators(&first),
+            Resolved::Ready(vec![]),
+            "the first pass should reopen a repo as soon as the loop starts"
+        );
+
+        layout.create(&second).unwrap();
+        run_for(58).await;
+        assert_eq!(
+            index.effective_collaborators(&second),
+            Resolved::Warming,
+            "the retry must wait a minute"
+        );
+        run_for(2).await;
+        assert_eq!(
+            index.effective_collaborators(&second),
+            Resolved::Ready(vec![]),
+            "the next pass should reopen a repo that the first pass couldn't read"
+        );
+    }
+}
+
+#[cfg(test)]
 mod crawl_tests {
     use super::*;
     use std::net::IpAddr;
