@@ -4,11 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { collaborators, indexers, knotReadAs, pdsCall, repos, tickets } from "../harness/api";
+import { attestsNothingFor } from "../harness/attestations";
 import { config, seeded, type Account } from "../harness/config";
 import {
 	bobbin,
 	branchesTab,
 	commentId,
+	component,
 	type Ctx,
 	discussion,
 	exactLink,
@@ -17,6 +19,7 @@ import {
 	link,
 	not,
 	page,
+	patchId,
 	pds,
 	pullId,
 	record,
@@ -31,6 +34,7 @@ import {
 	type Where,
 	within
 } from "../harness/flow";
+import { push } from "../harness/git";
 import { ok, partsOf, request, sleep, stamp, until, type Reply } from "../harness/net";
 import {
 	artifactOf,
@@ -622,11 +626,34 @@ const indexNowPings = new WeakMap<Ctx, string[]>();
 
 const makesPrivateAndNotesPings = async (ctx: Ctx) => {
 	const pinged: string[] = [];
-	ctx.page.on("request", (request) => {
-		if (request.url().includes("/_internal/indexnow")) pinged.push(request.url());
+	await ctx.page.route("**/_internal/indexnow", async (route) => {
+		pinged.push(route.request().postData() ?? route.request().url());
+		await route.fulfill({ status: 204 });
 	});
 	indexNowPings.set(ctx, pinged);
 	await makesPrivateInTheForm(ctx);
+	attestsNothingFor(ctx.repo.did);
+};
+
+const pushesPrivateBranches = async (ctx: Ctx) => {
+	const { actor, repo } = ctx;
+	await push(actor, repo.did, { "secret.txt": contents });
+	const { sha } = await push(
+		actor,
+		repo.did,
+		{ [pullFile]: pullChange },
+		{ branch: pullBranch, base: "main" }
+	);
+	await until("bobbin should see the private branch", 60_000, async () => {
+		const { status, body } = await bobbinAs(actor, "org.tangled.temp.git.getRef", {
+			repo: repo.did,
+			ref: `refs/heads/${pullBranch}`
+		});
+		return [
+			status === 200 && body.oid === sha,
+			`git.getRef answered ${status} ${JSON.stringify(body)}`
+		];
+	});
 };
 
 const declarationIsInPocket = async (ctx: Ctx) => {
@@ -711,6 +738,20 @@ flow("a private repo made in the form is listed with a lock to its members and t
 		"bobbin shows the owner the repo",
 		bobbinLetsIn((ctx) => ctx.actor, true)
 	)
+	.open(page.newIssue)
+	.fill(within(component("IssueForm"), testid("title")), issueTitle)
+	.click(within(component("IssueForm"), testid("submit")))
+	.trace(ticketId, through())
+	.at(page.issues)
+	.sees(link(issueTitle))
+	.step("the owner pushes two private branches", pushesPrivateBranches)
+	.open(page.newPull({ from: pullBranch, into: "main" }))
+	.fill(within(component("PullCompose"), testid("title")), pullTitle)
+	.click(within(component("PullCompose"), testid("submit")))
+	.trace(pullId, through())
+	.trace(patchId, through())
+	.at(page.pulls)
+	.sees(link(pullTitle))
 	.use(addsCollaborator("bob"))
 	.step("bobbin shows bob the repo", bobbinLetsIn(bob, true))
 	.open(ownersRepos)
@@ -750,7 +791,7 @@ flow("a private repo made in the form is listed with a lock to its members and t
 	)
 
 	.step("no count moved", countsHaveNotMoved)
-	.step("the form sent no IndexNow ping", async (ctx) => {
+	.step("the repo, issue and pull forms sent no IndexNow ping", async (ctx) => {
 		expect(indexNowPings.get(ctx)).toEqual([]);
 	})
 	.sendsNothingNaming(pds, (ctx) => ctx.repo.did);
