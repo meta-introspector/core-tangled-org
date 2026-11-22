@@ -659,6 +659,26 @@ fn a_repo_whose_indexer_list_fails_to_load_does_not_stall_the_others() {
 }
 
 #[test]
+fn a_repo_whose_collaborators_wont_load_forgets_its_indexer_list() {
+    let shore = shore();
+    let index = ready(&shore);
+    let mussel = repo_did("mussel");
+    index.refresh_lease(&mussel, &bobbin(), at(1_000));
+    assert_eq!(
+        index.lease_expiry(&mussel, &bobbin(), at(1_001)),
+        Some(ttl_from(1_000))
+    );
+
+    let path = shore.world.layout.repo_path(&mussel).unwrap();
+    std::fs::rename(&path, path.with_extension("away")).unwrap();
+    assert!(index.refresh_collaborators(&mussel).is_err());
+
+    assert_eq!(index.indexer_entries(&mussel), Resolved::Warming);
+    assert_eq!(index.lease_expiry(&mussel, &bobbin(), at(1_001)), None);
+    assert_eq!(covered(&index, at(1_001)).unknown, vec![(mussel, bobbin())]);
+}
+
+#[test]
 fn a_changed_default_ttl_applies_to_a_lease_already_held() {
     let shore = shore();
     let long = ready(&shore);

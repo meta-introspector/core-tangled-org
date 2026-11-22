@@ -588,9 +588,9 @@ impl Index {
 
     pub fn refresh_collaborators(&self, repo: &RepoDid) -> Result<(), IndexError> {
         let repo_key = self.interner.intern_repo(repo);
-        let materialized = self
-            .materialize_collaborators(repo, repo_key)
-            .and_then(|()| self.refresh_indexers(repo));
+        let materialized = self.materialize_collaborators(repo, repo_key);
+        // refresh_indexers still has to run if collaborators fail, which and_then would skip
+        let materialized = materialized.and(self.refresh_indexers(repo));
         match &materialized {
             Ok(()) => {
                 self.unreadable.remove_sync(&repo_key);
