@@ -686,9 +686,63 @@ pub fn router(state: AppState) -> Router {
 struct LatencyFreeTrace;
 
 async fn did_document(State(state): State<AppState>) -> Response {
-    match &state.signer {
-        Some(signer) => Json(signer.did_document()).into_response(),
+    use service_auth::ServiceAuth;
+
+    match service_did_document(state.service_did().as_str(), state.signer.as_deref()) {
+        Some(doc) => ([(CONTENT_TYPE, "application/did+json")], Json(doc)).into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+fn service_did_document(did: &str, signer: Option<&ServiceSigner>) -> Option<serde_json::Value> {
+    use serde_json::{Value, json};
+
+    let signed = signer.map(ServiceSigner::did_document);
+    let Some(authority) = did.strip_prefix("did:web:").filter(|s| !s.contains(':')) else {
+        return signed;
+    };
+    let Ok(endpoint) = url::Url::parse(&format!("https://{}", authority.replace("%3A", ":")))
+    else {
+        return signed;
+    };
+    let mut doc = signed.unwrap_or_else(|| {
+        json!({
+            "@context": ["https://www.w3.org/ns/did/v1"],
+            "id": did,
+        })
+    });
+    let service = json!({
+        "id": "#tangled_bobbin",
+        "type": "TangledBobbin",
+        "serviceEndpoint": endpoint.origin().ascii_serialization(),
+    });
+    match doc.get_mut("service") {
+        Some(Value::Array(services)) => services.push(service),
+        _ => doc["service"] = json!([service]),
+    }
+    Some(doc)
+}
+
+#[cfg(test)]
+mod did_document_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_service_did_document_does_not_require_a_signer() {
+        let did = "did:web:api.example.com%3A8443";
+        let doc = service_did_document(did, None).unwrap();
+        assert_eq!(doc["id"], did);
+        assert_eq!(
+            doc["service"],
+            json!([{
+                "id": "#tangled_bobbin",
+                "type": "TangledBobbin",
+                "serviceEndpoint": "https://api.example.com:8443",
+            }]),
+        );
+        assert!(service_did_document("did:plc:local", None).is_none());
+        assert!(service_did_document("did:web:api.example.com:path", None).is_none());
     }
 }
 

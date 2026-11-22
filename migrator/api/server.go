@@ -137,11 +137,11 @@ func (s *Server) handleDIDDoc(w http.ResponseWriter, r *http.Request) {
 
 	// knot2 resolver requires an atproto_pds entry on did:web issuers
 	doc := s.signer.DIDDocument()
-	doc.Service = []identity.DocService{{
-		ID:              "#atproto_pds",
-		Type:            "AtprotoPersonalDataServer",
-		ServiceEndpoint: s.cfg.ServiceURL(),
-	}}
+	endpoint := s.cfg.ServiceURL()
+	doc.Service = []identity.DocService{
+		{ID: "#atproto_pds", Type: "AtprotoPersonalDataServer", ServiceEndpoint: endpoint},
+		{ID: "#tangled_migrator", Type: "TangledMigrator", ServiceEndpoint: endpoint},
+	}
 
 	w.Header().Set("Content-Type", "application/did+json")
 	_ = json.NewEncoder(w).Encode(doc)

@@ -41,6 +41,18 @@ fn is_service_host(audience: &str, host: &str) -> bool {
     audience.strip_prefix("did:web:") == Some(host)
 }
 
+fn service_did_document(audience: &str, host: &str) -> serde_json::Value {
+    serde_json::json!({
+        "@context": ["https://www.w3.org/ns/did/v1"],
+        "id": audience,
+        "service": [{
+            "id": "#tangled_sites",
+            "type": "TangledSites",
+            "serviceEndpoint": format!("https://{host}"),
+        }],
+    })
+}
+
 fn needs_trailing_slash(path: &str) -> bool {
     if path == "/" || path.ends_with('/') {
         return false;
@@ -155,9 +167,6 @@ async fn fetch_inner(req: Request, env: Env, ctx: Context) -> Result<Response> {
         return xrpc::route(req, env, ctx).await;
     }
 
-    let kv = env.kv("SITES")?;
-    let bucket = env.bucket("SITES_BUCKET")?;
-
     let host = req.headers().get("host")?.unwrap_or_default();
     let host = host.split(':').next().unwrap_or("").to_string();
 
@@ -170,7 +179,18 @@ async fn fetch_inner(req: Request, env: Env, ctx: Context) -> Result<Response> {
         .map(|v| v.to_string())
         .unwrap_or_default();
     if is_service_host(&audience, &host) {
-        return Response::error("Not Found", 404);
+        if path != "/.well-known/did.json" {
+            return Response::error("Not Found", 404);
+        }
+        if req.method() != Method::Get {
+            let mut resp = Response::error("Method Not Allowed", 405)?;
+            resp.headers_mut().set("Allow", "GET")?;
+            return Ok(resp);
+        }
+        let mut resp = Response::from_json(&service_did_document(&audience, &host))?;
+        resp.headers_mut()
+            .set("Content-Type", "application/did+json")?;
+        return Ok(resp);
     }
 
     if path == "/.well-known/atproto-did" {
@@ -206,6 +226,8 @@ async fn fetch_inner(req: Request, env: Env, ctx: Context) -> Result<Response> {
         return Response::redirect_with_status(redirect_url.parse()?, 308);
     }
 
+    let kv = env.kv("SITES")?;
+    let bucket = env.bucket("SITES_BUCKET")?;
     let mapping = match kv.get(&host).text().await? {
         Some(raw) => {
             let trimmed = raw.trim();
@@ -308,6 +330,22 @@ mod tests {
             "did:plc:sites",
             "sites.next-sites.tngl.sh"
         ));
+    }
+
+    #[test]
+    fn the_service_did_document_advertises_the_xrpc_origin() {
+        let host = "sites.next-sites.tngl.sh";
+        let audience = "did:web:sites.next-sites.tngl.sh";
+        let doc = service_did_document(audience, host);
+        assert_eq!(doc["id"], audience);
+        assert_eq!(
+            doc["service"],
+            serde_json::json!([{
+                "id": "#tangled_sites",
+                "type": "TangledSites",
+                "serviceEndpoint": "https://sites.next-sites.tngl.sh",
+            }]),
+        );
     }
 
     #[test]
