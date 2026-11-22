@@ -8,6 +8,8 @@ pub enum MergeError {
     /// reachable was written.
     #[error("the merge conflicted in {}", .0.join(", "))]
     Conflicts(Vec<String>),
+    #[error("could not point HEAD at the target")]
+    SetHead(#[from] Box<gix::reference::edit::Error>),
     #[error("could not walk the commits to replay")]
     Walk(#[from] gix::revision::walk::Error),
     #[error("could not read a commit to replay")]
@@ -54,6 +56,14 @@ impl RepositoryExt for gix::Repository {
         committer: gix::actor::Signature,
         message: gix::bstr::BString,
     ) -> Result<gix::ObjectId, MergeError> {
+        // set HEAD to target commit so we can load .gitattributes from there.
+        self.reference(
+            "HEAD",
+            target,
+            gix::refs::transaction::PreviousValue::Any,
+            "merge",
+        )
+        .map_err(Box::new)?;
         let treat_as_unresolved = gix::merge::tree::TreatAsUnresolved::git();
         let options: gix::merge::commit::Options = gix::merge::tree::Options::default()
             .with_fail_on_conflict(Some(treat_as_unresolved))
@@ -91,6 +101,13 @@ impl RepositoryExt for gix::Repository {
         onto: gix::ObjectId,
         committer: gix::actor::Signature,
     ) -> Result<gix::ObjectId, MergeError> {
+        self.reference(
+            "HEAD",
+            onto,
+            gix::refs::transaction::PreviousValue::Any,
+            "rebase",
+        )
+        .map_err(Box::new)?;
         let picks = replay_list(self, source, onto)?;
 
         let options: gix_rebase::replay::Options = Default::default();

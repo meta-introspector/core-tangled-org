@@ -2056,8 +2056,9 @@ mod merge_commit_tests {
 
     /// Two mirrors sharing a base commit, the real knotmirror shape: the target tip is only in the
     /// target's mirror and the source tip only in the source's. The source's first commit carries a
-    /// hand-written `change-id`, which `git commit` cannot produce.
-    fn two_mirrors(target_a: &str, source_a: &str) -> Fixture {
+    /// hand-written `change-id`, which `git commit` cannot produce. A non-empty `attributes` is
+    /// the shared ancestor's `.gitattributes`.
+    fn two_mirrors(attributes: &str, target_a: &str, source_a: &str) -> Fixture {
         let root = tempfile::tempdir().unwrap();
         let repo_base = root.path().join("repos");
         std::fs::create_dir_all(&repo_base).unwrap();
@@ -2066,6 +2067,9 @@ mod merge_commit_tests {
         std::fs::create_dir_all(&target).unwrap();
         git(&target, &["init", "-q", "-b", "main"]);
         std::fs::write(target.join("a.txt"), "line1\nline2\nline3\n").unwrap();
+        if !attributes.is_empty() {
+            std::fs::write(target.join(".gitattributes"), attributes).unwrap();
+        }
         git(&target, &["add", "."]);
         git(&target, &["commit", "-q", "-m", "shared ancestor"]);
 
@@ -2162,7 +2166,7 @@ mod merge_commit_tests {
     #[test]
     fn a_cross_mirror_rebase_matches_git_and_keeps_the_change_id() {
         // The target edits the last line, the source the first: a clean three-way merge.
-        let fixture = two_mirrors("line1\nline2\nTARGET\n", "SOURCE\nline2\nline3\n");
+        let fixture = two_mirrors("", "line1\nline2\nTARGET\n", "SOURCE\nline2\nline3\n");
         let before: Vec<usize> = [TARGET_DID, SOURCE_DID]
             .iter()
             .map(|did| count_loose_objects(&fixture.objects(did)))
@@ -2234,7 +2238,7 @@ mod merge_commit_tests {
 
     #[test]
     fn the_pack_carries_everything_the_knot_is_missing() {
-        let fixture = two_mirrors("line1\nline2\nTARGET\n", "SOURCE\nline2\nline3\n");
+        let fixture = two_mirrors("", "line1\nline2\nTARGET\n", "SOURCE\nline2\nline3\n");
         let repo = scratch(&fixture);
         let merged = repo
             .rebase(fixture.source, fixture.onto, committer())
@@ -2285,7 +2289,7 @@ mod merge_commit_tests {
     fn a_tip_the_knot_already_has_needs_no_pack() {
         // What a fast-forward within one repository will look like: the update names a commit the
         // knot advertised, so the walk comes up empty and there is nothing to send.
-        let fixture = two_mirrors("line1\nline2\nTARGET\n", "SOURCE\nline2\nline3\n");
+        let fixture = two_mirrors("", "line1\nline2\nTARGET\n", "SOURCE\nline2\nline3\n");
         let repo = scratch(&fixture);
         let pack = build_pack(
             &repo,
@@ -2300,7 +2304,7 @@ mod merge_commit_tests {
 
     #[test]
     fn merging_what_the_knot_has_sends_only_the_merge() {
-        let fixture = two_mirrors("line1\nline2\nTARGET\n", "SOURCE\nline2\nline3\n");
+        let fixture = two_mirrors("", "line1\nline2\nTARGET\n", "SOURCE\nline2\nline3\n");
         let repo = scratch(&fixture);
         let rebased = repo
             .rebase(fixture.source, fixture.onto, committer())
@@ -2405,7 +2409,7 @@ mod merge_commit_tests {
     #[test]
     fn a_conflicting_rebase_names_the_path_and_writes_no_commit() {
         // Both sides rewrite the same line.
-        let fixture = two_mirrors("line1\nTARGET\nline3\n", "line1\nSOURCE\nline3\n");
+        let fixture = two_mirrors("", "line1\nTARGET\nline3\n", "line1\nSOURCE\nline3\n");
         let repo = scratch(&fixture);
         let err = repo
             .rebase(fixture.source, fixture.onto, committer())
@@ -2414,6 +2418,48 @@ mod merge_commit_tests {
             matches!(err, MergeError::Conflicts(ref paths) if *paths == ["a.txt"]),
             "{err:?}"
         );
+        drop(fixture.root);
+    }
+
+    #[test]
+    fn a_rebase_unions_a_path_the_target_marks_merge_union_like_git() {
+        let fixture = two_mirrors(
+            "a.txt merge=union\n",
+            "line1\nTARGET\nline3\n",
+            "line1\nSOURCE\nline3\n",
+        );
+        let repo = scratch(&fixture);
+        let tip = repo
+            .rebase(fixture.source, fixture.onto, committer())
+            .expect("a clean rebase");
+        assert_eq!(
+            repo.find_commit(tip).unwrap().tree_id().unwrap().detach(),
+            fixture.expected_tree,
+            "tree differs from what `git rebase` produces"
+        );
+        drop(fixture.root);
+    }
+
+    #[test]
+    fn a_merge_unions_a_path_the_target_marks_merge_union() {
+        let fixture = two_mirrors(
+            "a.txt merge=union\n",
+            "line1\nTARGET\nline3\n",
+            "line1\nSOURCE\nline3\n",
+        );
+        let repo = scratch(&fixture);
+        let merged = repo
+            .merge(
+                fixture.source,
+                fixture.onto,
+                committer(),
+                committer(),
+                "merge\n".into(),
+            )
+            .expect("a clean merge");
+        let tree = repo.find_commit(merged).unwrap().tree().unwrap();
+        let a = tree.find_entry("a.txt").unwrap().object().unwrap();
+        assert_eq!(a.data.as_bstr(), "line1\nTARGET\nSOURCE\nline3\n");
         drop(fixture.root);
     }
 }

@@ -16,6 +16,12 @@ pub fn merge_check(
     target_oid: gix::ObjectId,
     source_oid: gix::ObjectId,
 ) -> anyhow::Result<MergeCheckOutput> {
+    repo.reference(
+        "HEAD",
+        target_oid,
+        gix::refs::transaction::PreviousValue::Any,
+        "merge check",
+    )?;
     let our_tree = repo.find_commit(target_oid)?.tree_id()?.detach();
     let their_tree = repo.find_commit(source_oid)?.tree_id()?.detach();
 
@@ -224,6 +230,43 @@ mod tests {
         // Neither mirror gained loose objects — the merge was read-only against both.
         assert_eq!(count_loose_objects(ap), before_a, "target mirror mutated");
         assert_eq!(count_loose_objects(bp), before_b, "source mirror mutated");
+    }
+
+    /// `fixture`'s shape in bare mirrors behind a scratch repo, which has no index to read
+    /// `.gitattributes` from.
+    fn union_check(base_attributes: &str, source_attributes: &str) -> MergeCheckOutput {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        git(p, &["init", "-q", "-b", "main"]);
+        write(p, "a.txt", "line1\nline2\nline3\n");
+        write(p, ".gitattributes", base_attributes);
+        git(p, &["add", "."]);
+        git(p, &["commit", "-q", "-m", "base"]);
+        git(p, &["branch", "source"]);
+        write(p, "a.txt", "line1\nOURS\nline3\n");
+        git(p, &["commit", "-q", "-am", "target"]);
+        let target = rev_parse(p, "main");
+        git(p, &["checkout", "-q", "source"]);
+        write(p, "a.txt", "line1\nTHEIRS\nline3\n");
+        write(p, ".gitattributes", source_attributes);
+        git(p, &["commit", "-q", "-am", "source"]);
+        let source = rev_parse(p, "source");
+
+        let (_scratch, repo) = scratch_with_alternates(&[p.join(".git").join("objects")]);
+        merge_check(&repo, target, source).unwrap()
+    }
+
+    #[test]
+    fn a_path_the_target_marks_merge_union_is_clean() {
+        let out = union_check("a.txt merge=union\n", "a.txt merge=union\n");
+        assert!(!out.is_conflicted, "expected clean, got {out:?}");
+    }
+
+    #[test]
+    fn merge_union_only_on_the_source_still_conflicts() {
+        let out = union_check("", "a.txt merge=union\n");
+        assert!(out.is_conflicted);
+        assert_eq!(out.conflicts[0].filename, "a.txt");
     }
 
     #[test]
