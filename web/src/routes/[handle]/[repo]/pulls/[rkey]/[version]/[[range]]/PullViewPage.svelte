@@ -1063,13 +1063,15 @@
 	);
 </script>
 
-<Meta
-	title={pullPageTitle}
-	description={pullDesc}
-	canonical={`https://tangled.org/${data.repo.ownerHandle}/${data.repo.name}/pulls/${pull.rkey}`}
-	type="article"
-	image={pullCard(data.repo, pull, data.commentCount, ogStat, data.publicConfig?.ogreUrl)}
-/>
+{#if ifPublic(data.repo)}
+	<Meta
+		title={pullPageTitle}
+		description={pullDesc}
+		canonical={`https://tangled.org/${data.repo.ownerHandle}/${data.repo.name}/pulls/${pull.rkey}`}
+		type="article"
+		image={pullCard(data.repo, pull, data.commentCount, ogStat, data.publicConfig?.ogreUrl)}
+	/>
+{/if}
 
 {#snippet labelTrail()}
 	{#if canPush || hasLabels}

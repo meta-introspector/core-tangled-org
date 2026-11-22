@@ -18,6 +18,7 @@
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { repoCard } from "#lib/seo/og.ts";
+	import { ifPublic } from "#lib/api/public.ts";
 	import { markdownToText } from "#lib/markup/text.ts";
 	import { toLanguageSlices } from "#lib/api/repoIndex.ts";
 	import { fillsViewport } from "#lib/components/repo/pipelines/fillViewport.ts";
@@ -77,6 +78,8 @@
 	const resolvedRepo = $derived(
 		synchronousRepo ?? (asyncRepo && asyncRepo.source === data.repo ? asyncRepo.repo : null)
 	);
+
+	const publicRepo = $derived(resolvedRepo && ifPublic(resolvedRepo));
 
 	const auth = getAuth();
 	$effect(() => {
@@ -145,15 +148,9 @@
 	const og = $derived({
 		title: repoTitle,
 		description: repoDescription,
-		image:
-			resolvedRepo || repoMeta
-				? repoCard(
-						(resolvedRepo || repoMeta)!,
-						resolvedCounts,
-						data.publicConfig?.ogreUrl,
-						ogLanguages
-					)
-				: undefined,
+		image: publicRepo
+			? repoCard(publicRepo, resolvedCounts, data.publicConfig?.ogreUrl, ogLanguages)
+			: undefined,
 		...page.data.meta
 	});
 
@@ -251,7 +248,9 @@
 	});
 </script>
 
-{#if !isCustomOgChildRoute}
+{#if resolvedRepo?.private}
+	<Meta title="Private repository" description="This repository is private." />
+{:else if publicRepo && !isCustomOgChildRoute}
 	<Meta
 		title={og.title}
 		description={og.description}
@@ -262,7 +261,7 @@
 	/>
 {/if}
 <svelte:head>
-	{#if resolvedRepo?.private !== false || page.data.meta?.noindex}
+	{#if !publicRepo || page.data.meta?.noindex}
 		<meta name="robots" content="noindex, nofollow" />
 	{/if}
 	{#if repoMeta}

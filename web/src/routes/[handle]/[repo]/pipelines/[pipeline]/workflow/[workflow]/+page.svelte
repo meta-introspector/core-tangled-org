@@ -3,6 +3,7 @@
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Bones from "#lib/components/ui/Bones.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
+	import { ifPublic } from "#lib/api/public.ts";
 	import { pipelineCard } from "#lib/seo/og.ts";
 	import repoPipelinesWorkflowrunviewSkeletonFixture from "#lib/bones/repo-pipelines-workflowrunview--skeleton-fixture.bones.json";
 	import { serviceUrlFor } from "#lib/api/_request.ts";
@@ -46,11 +47,13 @@
 	{@const spindle = await data.spindle}
 	{@const access = await data.viewerAccess}
 	{#if pipeline && workflow && spindle}
-		<Meta
-			title="{workflow.name} · Pipeline {pipeline.id} · {repo.ownerHandle}/{repo.name} · Tangled"
-			description={`Workflow ${workflow.name} (${workflow.status}) in ${repo.ownerHandle}/${repo.name} on Tangled.`}
-			image={pipelineCard(repo, pipeline, workflow, data.publicConfig.ogreUrl)}
-		/>
+		{#if ifPublic(repo)}
+			<Meta
+				title="{workflow.name} · Pipeline {pipeline.id} · {repo.ownerHandle}/{repo.name} · Tangled"
+				description={`Workflow ${workflow.name} (${workflow.status}) in ${repo.ownerHandle}/${repo.name} on Tangled.`}
+				image={pipelineCard(repo, pipeline, workflow, data.publicConfig.ogreUrl)}
+			/>
+		{/if}
 		<WorkflowRunView
 			ownerHandle={repo.ownerHandle}
 			repoName={repo.name}

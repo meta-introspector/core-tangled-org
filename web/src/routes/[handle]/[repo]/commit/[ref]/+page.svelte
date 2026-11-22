@@ -9,6 +9,7 @@
 	import CommitView from "#lib/components/repo/CommitView.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
+	import { ifPublic } from "#lib/api/public.ts";
 	import { commitCard } from "#lib/seo/og.ts";
 	import { urlDiffStyle } from "#lib/components/repo/diffStyle.svelte.ts";
 
@@ -57,17 +58,19 @@
 			)
 		}
 	}}
-	<Meta
-		title={data.meta.title}
-		description={commit.subject || data.meta.description}
-		type={data.meta.type}
-		image={commitCard(
-			repo,
-			{ ...commit, author },
-			commitPage.diff?.stat,
-			data.publicConfig.ogreUrl
-		)}
-	/>
+	{#if ifPublic(repo)}
+		<Meta
+			title={data.meta.title}
+			description={commit.subject || data.meta.description}
+			type={data.meta.type}
+			image={commitCard(
+				repo,
+				{ ...commit, author },
+				commitPage.diff?.stat,
+				data.publicConfig.ogreUrl
+			)}
+		/>
+	{/if}
 	{#if patchPreload}
 		<!-- In body because svelte:head cannot be placed inside conditional blocks. -->
 		<!-- a preload only serves a fetch with the same credentials. the server can't see bobbin's
