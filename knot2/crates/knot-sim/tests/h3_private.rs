@@ -3,6 +3,7 @@ mod common;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -10,13 +11,15 @@ use bytes::Bytes;
 use common::{
     Edge, H3Answer, H3Session, ZeroRttClient, extract_pack, fetch_body, git, index_pack, object_set,
 };
+use h3::client::RequestStream;
+use h3_quinn::BidiStream;
 use http::{Method, StatusCode};
 use knot_atproto::Atproto;
 use knot_cob::{CobHome, CobStore};
 use knot_cobs::{
     BlocklistChange, CollaboratorsChange, Grant, Registration, RegistryChange, Removal,
 };
-use knot_edge::RequiresFullHandshake;
+use knot_edge::{EarlyData, RequiresFullHandshake, ZeroRttSafe};
 use knot_git::{Layout, Repo};
 use knot_runtime::{
     FakeHttp, HttpResponse, K256Signer, ManualClock, OsEntropy, Signer, UnixMicros,
@@ -38,6 +41,7 @@ const OPEN_NAME: &str = "anemone";
 const HIDDEN_NAME: &str = "barnacle";
 const FETCH: &str = "org.tangled.git.uploadPack";
 const PUSH: &str = "org.tangled.git.receivePack";
+const PROBE: &str = "/early-probe";
 
 fn account(did: &str) -> AccountDid {
     AccountDid::new(did).unwrap()
@@ -108,6 +112,7 @@ struct Cove {
     hidden: Repos,
     open: Repos,
     ghost: RepoDid,
+    probes: tokio::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<EarlyData>>,
 }
 
 fn fake_http() -> impl knot_runtime::HttpTransport {
@@ -341,6 +346,7 @@ async fn cove() -> Cove {
     let resolver = knot_pack::index_resolver(Arc::clone(&index));
     let advertiser = knot_xrpc::receive_advertiser(Arc::clone(&xrpc_state));
     let certdir = tempfile::tempdir().unwrap();
+    let (probed, probes) = tokio::sync::mpsc::unbounded_channel();
     let edge = common::serve_edge(certdir.path(), || {
         let (write_routes, advertisement) = knot_pack::edge_routes(knot_pack::EdgeConfig {
             receive: Some(Arc::clone(&advertiser)),
@@ -355,7 +361,14 @@ async fn cove() -> Cove {
         let app = RequiresFullHandshake::new(
             write_routes.merge(knot_xrpc::router(Arc::clone(&xrpc_state))),
         );
-        (app, advertisement)
+        let probed = probed.clone();
+        let probe = ZeroRttSafe::new(move |early: EarlyData| {
+            let probed = probed.clone();
+            async move {
+                let _ = probed.send(early);
+            }
+        });
+        (app, advertisement.get(PROBE, probe))
     })
     .await;
 
@@ -366,6 +379,7 @@ async fn cove() -> Cove {
         hidden,
         open,
         ghost: RepoDid::new("did:plc:ghostsfixture").unwrap(),
+        probes: tokio::sync::Mutex::new(probes),
     }
 }
 
@@ -382,6 +396,41 @@ impl Cove {
             .await;
         assert_eq!(status, StatusCode::OK, "the public warmup read");
         session
+    }
+
+    // the edge takes streams in order, so a probe answered before release() means
+    // the request already went out as early data
+    async fn early(
+        &self,
+        client: &ZeroRttClient,
+        method: &Method,
+        address: Address,
+        target: &Target,
+        route: &str,
+        viewer: &Viewer,
+    ) -> H3Answer {
+        let ticket = self.advert(&self.open.did, "git-upload-pack");
+        client.learn_a_ticket(&self.edge, &ticket).await;
+        let (mut session, accepted, held) = client.resume(&self.edge).await;
+        let tip = &self.hidden.tip;
+        let request = start(&mut session, method, address, target, route, viewer, tip).await;
+        let probe = format!("https://localhost{PROBE}");
+        let probe = session.start(Method::GET, &probe, &[], None).await;
+        let probed = tokio::time::timeout(Duration::from_secs(30), self.probes.lock().await.recv())
+            .await
+            .expect("the probe never reached the edge as early data")
+            .unwrap();
+        assert_eq!(
+            probed,
+            EarlyData::Yes,
+            "the edge took the probe as early data"
+        );
+        held.release();
+        let answer = common::answer(request).await;
+        assert_eq!(common::answer(probe).await.0, StatusCode::OK);
+        assert!(accepted.await, "the server took the request as 0-RTT data");
+        session.close();
+        answer
     }
 
     fn advert(&self, did: &RepoDid, service: &str) -> String {
@@ -449,6 +498,18 @@ async fn ask(
     viewer: &Viewer,
     tip: &str,
 ) -> H3Answer {
+    common::answer(start(session, method, address, target, route, viewer, tip).await).await
+}
+
+async fn start(
+    session: &mut H3Session,
+    method: &Method,
+    address: Address,
+    target: &Target,
+    route: &str,
+    viewer: &Viewer,
+    tip: &str,
+) -> RequestStream<BidiStream<Bytes>, Bytes> {
     let uri = format!("https://localhost{}{route}", address.path(target));
     let authorization = viewer.authorization(address, target);
     let mut headers = vec![("git-protocol", "version=2")];
@@ -462,7 +523,7 @@ async fn ask(
         }
         _ => None,
     };
-    session.send(method.clone(), &uri, &headers, body).await
+    session.start(method.clone(), &uri, &headers, body).await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -596,7 +657,6 @@ async fn early_data_with_a_credential_is_refused_with_425_while_the_same_request
         name: "phantoms".into(),
     };
     let client = ZeroRttClient::new();
-    let ticket_uri = cove.advert(&cove.open.did, "git-upload-pack");
     let advert = "/info/refs?service=git-upload-pack";
 
     let members = [
@@ -608,20 +668,9 @@ async fn early_data_with_a_credential_is_refused_with_425_while_the_same_request
     for address in [Address::Did, Address::OwnerName] {
         for (who, viewer) in &members {
             for target in [&hidden, &ghost] {
-                client.learn_a_ticket(&cove.edge, &ticket_uri).await;
-                let (mut session, accepted) = client.resume(&cove.edge).await;
-                let answer = ask(
-                    &mut session,
-                    &Method::GET,
-                    address,
-                    target,
-                    advert,
-                    viewer,
-                    &cove.hidden.tip,
-                )
-                .await;
-                assert!(accepted.await, "the server took the request as 0-RTT data");
-                session.close();
+                let answer = cove
+                    .early(&client, &Method::GET, address, target, advert, viewer)
+                    .await;
                 assert_eq!(
                     answer.0,
                     StatusCode::TOO_EARLY,
@@ -633,24 +682,14 @@ async fn early_data_with_a_credential_is_refused_with_425_while_the_same_request
         }
     }
 
-    client.learn_a_ticket(&cove.edge, &ticket_uri).await;
-    let (mut session, accepted) = client.resume(&cove.edge).await;
     let open = Target {
         did: cove.open.did.clone(),
         name: OPEN_NAME.into(),
     };
-    let (status, _, _) = ask(
-        &mut session,
-        &Method::GET,
-        Address::Did,
-        &open,
-        advert,
-        &Viewer::Signed(OWNER, FETCH),
-        &cove.hidden.tip,
-    )
-    .await;
-    assert!(accepted.await);
-    session.close();
+    let owner = Viewer::Signed(OWNER, FETCH);
+    let (status, _, _) = cove
+        .early(&client, &Method::GET, Address::Did, &open, advert, &owner)
+        .await;
     assert_eq!(
         status,
         StatusCode::TOO_EARLY,
@@ -659,20 +698,16 @@ async fn early_data_with_a_credential_is_refused_with_425_while_the_same_request
 
     let mut anonymous = Vec::new();
     for target in [&hidden, &ghost] {
-        client.learn_a_ticket(&cove.edge, &ticket_uri).await;
-        let (mut session, accepted) = client.resume(&cove.edge).await;
-        let answer = ask(
-            &mut session,
-            &Method::GET,
-            Address::Did,
-            target,
-            advert,
-            &Viewer::Anonymous,
-            &cove.hidden.tip,
-        )
-        .await;
-        assert!(accepted.await);
-        session.close();
+        let answer = cove
+            .early(
+                &client,
+                &Method::GET,
+                Address::Did,
+                target,
+                advert,
+                &Viewer::Anonymous,
+            )
+            .await;
         anonymous.push(normalised(answer, &[&hidden, &ghost]));
     }
     assert_eq!(anonymous[0].0, StatusCode::TOO_EARLY);
@@ -681,20 +716,16 @@ async fn early_data_with_a_credential_is_refused_with_425_while_the_same_request
         "anonymous early data can't tell a private repo from a missing one"
     );
 
-    client.learn_a_ticket(&cove.edge, &ticket_uri).await;
-    let (mut session, accepted) = client.resume(&cove.edge).await;
-    let (status, _, _) = ask(
-        &mut session,
-        &Method::POST,
-        Address::Did,
-        &hidden,
-        "/git-upload-pack",
-        &Viewer::Signed(OWNER, FETCH),
-        &cove.hidden.tip,
-    )
-    .await;
-    assert!(accepted.await);
-    session.close();
+    let (status, _, _) = cove
+        .early(
+            &client,
+            &Method::POST,
+            Address::Did,
+            &hidden,
+            "/git-upload-pack",
+            &owner,
+        )
+        .await;
     assert_eq!(
         status,
         StatusCode::TOO_EARLY,

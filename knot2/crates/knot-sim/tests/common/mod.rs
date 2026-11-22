@@ -371,6 +371,16 @@ impl H3Session {
         headers: &[(&str, &str)],
         body: Option<Bytes>,
     ) -> H3Answer {
+        answer(self.start(method, uri, headers, body).await).await
+    }
+
+    pub async fn start(
+        &mut self,
+        method: Method,
+        uri: &str,
+        headers: &[(&str, &str)],
+        body: Option<Bytes>,
+    ) -> h3::client::RequestStream<h3_quinn::BidiStream<Bytes>, Bytes> {
         let request = headers
             .iter()
             .fold(
@@ -384,21 +394,75 @@ impl H3Session {
             stream.send_data(body).await.unwrap();
         }
         finish_request(&mut stream).await;
-        let response = stream.recv_response().await.unwrap();
-        let status = response.status();
-        let mut answer_headers: Vec<(String, String)> = response
-            .headers()
-            .iter()
-            .filter(|(name, _)| *name != http::header::DATE)
-            .map(|(name, value)| (name.to_string(), value.to_str().unwrap().to_string()))
-            .collect();
-        answer_headers.sort();
-        (status, answer_headers, drain(&mut stream).await)
+        stream
     }
 
     pub fn close(self) {
         self.quic.close(0u32.into(), b"done");
         self.drive.abort();
+    }
+}
+
+pub async fn answer(
+    mut stream: h3::client::RequestStream<h3_quinn::BidiStream<Bytes>, Bytes>,
+) -> H3Answer {
+    let response = stream.recv_response().await.unwrap();
+    let status = response.status();
+    let mut headers: Vec<(String, String)> = response
+        .headers()
+        .iter()
+        .filter(|(name, _)| *name != http::header::DATE)
+        .map(|(name, value)| (name.to_string(), value.to_str().unwrap().to_string()))
+        .collect();
+    headers.sort();
+    (status, headers, drain(&mut stream).await)
+}
+
+// holds edge udp replies until `release()` because a localhost handshake would finish before 0-rtt goes out
+pub struct HeldAnswers {
+    addr: SocketAddr,
+    release: Arc<tokio::sync::Notify>,
+}
+
+impl HeldAnswers {
+    async fn between(edge: SocketAddr) -> Self {
+        let near = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let far = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        far.connect(edge).await.unwrap();
+        let addr = near.local_addr().unwrap();
+        let release = Arc::new(tokio::sync::Notify::new());
+        let released = Arc::clone(&release);
+        tokio::spawn(async move {
+            let (mut up, mut down) = (vec![0u8; 65536], vec![0u8; 65536]);
+            let mut client = None;
+            let mut held = Some(Vec::new());
+            loop {
+                tokio::select! {
+                    Ok((len, from)) = near.recv_from(&mut up) => {
+                        client = Some(from);
+                        let _ = far.send(&up[..len]).await;
+                    }
+                    Ok(len) = far.recv(&mut down) => match (&mut held, client) {
+                        (Some(held), _) => held.push(down[..len].to_vec()),
+                        (None, Some(client)) => {
+                            let _ = near.send_to(&down[..len], client).await;
+                        }
+                        (None, None) => {}
+                    },
+                    () = released.notified(), if held.is_some() => {
+                        for datagram in held.take().unwrap() {
+                            let _ = near.send_to(&datagram, client.unwrap()).await;
+                        }
+                    }
+                    else => {}
+                }
+            }
+        });
+        Self { addr, release }
+    }
+
+    pub fn release(&self) {
+        self.release.notify_one();
     }
 }
 
@@ -480,12 +544,16 @@ impl ZeroRttClient {
     }
 
     // a connection that couldn't start early still gets a fresh ticket for the retry
-    pub async fn resume(&self, edge: &Edge) -> (H3Session, quinn::ZeroRttAccepted) {
+    pub async fn resume(&self, edge: &Edge) -> (H3Session, quinn::ZeroRttAccepted, HeldAnswers) {
         for _ in 0..4 {
-            let connecting = self.endpoint.connect(edge.addr, "localhost").unwrap();
+            let held = HeldAnswers::between(edge.addr).await;
+            let connecting = self.endpoint.connect(held.addr, "localhost").unwrap();
             match connecting.into_0rtt() {
-                Ok((connection, accepted)) => return (H3Session::over(connection).await, accepted),
+                Ok((connection, accepted)) => {
+                    return (H3Session::over(connection).await, accepted, held);
+                }
                 Err(connecting) => {
+                    held.release();
                     let connection = connecting.await.unwrap();
                     connection.close(0u32.into(), b"no ticket yet");
                 }
