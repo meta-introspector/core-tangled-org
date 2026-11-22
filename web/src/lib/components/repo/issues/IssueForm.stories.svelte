@@ -8,6 +8,7 @@
 	const noop = () => undefined;
 
 	const created: string[] = [];
+	const indexed: string[] = [];
 	const pds = (pathname: string, init: RequestInit) => {
 		if (pathname.includes("getServiceAuth"))
 			return Response.json({ token: "service-auth-jwt" });
@@ -21,8 +22,12 @@
 	};
 	const knot = () => {
 		created.length = 0;
-		return installFetch((url) => {
-			if (url.pathname === "/_internal/indexnow") return new Response(null, { status: 204 });
+		indexed.length = 0;
+		return installFetch((url, init) => {
+			if (url.pathname === "/_internal/indexnow") {
+				indexed.push(String(init?.body));
+				return new Response(null, { status: 204 });
+			}
 			if (url.host !== "knot1.tangled.sh") return undefined;
 			return Response.json({
 				uri: "at://did:plc:wshs7t2adsemcrrd4snkeqli/org.tangled.track.ticket/3lkissue",
@@ -77,6 +82,7 @@
 	play={async ({ canvasElement, args }) => {
 		await createIssue(canvasElement, args.onsaved!);
 		await waitFor(() => expect(created).toContain("org.tangled.feed.subscription"));
+		await expect(indexed).toHaveLength(1);
 	}}
 />
 
@@ -89,6 +95,7 @@
 		await createIssue(canvasElement, args.onsaved!);
 		await new Promise((resolve) => setTimeout(resolve, 200));
 		await expect(created).toEqual([]);
+		await expect(indexed).toEqual([]);
 	}}
 />
 

@@ -11,10 +11,9 @@
 	import { didOf } from "#lib/api/syntax.ts";
 	import { cobRefOf, type CobRecord } from "#lib/api/cob.ts";
 	import { uploadPending, type PendingImage } from "#lib/api/markupBlobs.ts";
-	import { rkeyFromUri } from "#lib/api/uri.ts";
 	import { awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
-	import { pingIndexNow } from "#lib/api/indexnow.ts";
+	import { pingTicketIndexNow } from "#lib/api/indexnow.ts";
 	import { createEntitySubscription } from "#lib/api/graph.ts";
 	import { ifPublic } from "#lib/api/public.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
@@ -128,17 +127,11 @@
 		// auto-subscribe the creator to notifications on this issue (create only)
 		if (mode === "create") {
 			const issue = ifPublic({ uri: saved.uri, private: repo.private });
-			if (issue)
+			if (issue) {
 				createEntitySubscription(agent, issue).catch((err) => {
 					console.error("Failed to auto-subscribe to issue:", err);
 				});
-
-			if (typeof window !== "undefined") {
-				const issuePath = window.location.pathname.replace(
-					/\/new\/?$/,
-					`/${rkeyFromUri(saved.uri)}`
-				);
-				pingIndexNow(`https://tangled.org${issuePath}`);
+				pingTicketIndexNow(issue);
 			}
 		}
 		onsaved?.(saved);

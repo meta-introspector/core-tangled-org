@@ -15,8 +15,7 @@
 	import { openPull } from "#lib/api/pull.ts";
 	import { uploadPending, type PendingImage } from "#lib/api/markupBlobs.ts";
 	import { didOf, gitOidOf } from "#lib/api/syntax.ts";
-	import { rkeyFromUri } from "#lib/api/uri.ts";
-	import { pingIndexNow } from "#lib/api/indexnow.ts";
+	import { pingTicketIndexNow } from "#lib/api/indexnow.ts";
 	import { createEntitySubscription } from "#lib/api/graph.ts";
 	import { ifPublic } from "#lib/api/public.ts";
 	import { composeQuery, loadCompose, type ComposeData } from "#lib/api/pullCompose.ts";
@@ -289,17 +288,11 @@
 		}
 		// auto-subscribe the creator to notifications on this PR
 		const opened = ifPublic({ uri: saved.uri, private: repo.private });
-		if (opened)
+		if (opened) {
 			createEntitySubscription(agent, opened).catch((err) => {
 				console.error("Failed to auto-subscribe to pull:", err);
 			});
-
-		if (typeof window !== "undefined") {
-			const pullPath = window.location.pathname.replace(
-				/\/new\/?$/,
-				`/${rkeyFromUri(saved.uri)}`
-			);
-			pingIndexNow(`https://tangled.org${pullPath}`);
+			pingTicketIndexNow(opened);
 		}
 
 		await goto(resolve(base as "/"));
