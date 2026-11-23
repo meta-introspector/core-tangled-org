@@ -57,7 +57,9 @@
 </script>
 
 {#snippet template(args: ComponentProps<typeof CommitRow>)}
-	<CommitRows class={frame}><CommitRow {...args} /></CommitRows>
+	<CommitRows ci={Boolean(args.pipelineStatuses)} class={frame}
+		><CommitRow {...args} /></CommitRows
+	>
 {/snippet}
 
 <Story name="Default" play={defaultRow} />

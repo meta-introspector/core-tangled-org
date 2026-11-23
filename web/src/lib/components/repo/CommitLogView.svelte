@@ -15,7 +15,6 @@
 		commits: CommitSummary[];
 		tagsByCommit?: Record<string, string[]> | Promise<Record<string, string[]>>;
 		pipelineStatuses?: CommitStatuses;
-		hasCi?: boolean;
 		page: number;
 		pageCount: number;
 		onPageChange?: (page: number) => void;
@@ -28,7 +27,6 @@
 		commits,
 		tagsByCommit,
 		pipelineStatuses,
-		hasCi = false,
 		page,
 		pageCount,
 		onPageChange
@@ -53,6 +51,7 @@
 		</h2>
 
 		<CommitRows
+			ci={Boolean(pipelineStatuses)}
 			class="border-t border-border-default max-md:gap-md max-md:*:not-first:border-t max-md:*:not-first:border-border-default max-md:*:not-first:pt-md md:divide-y md:divide-border-default"
 		>
 			{#each commits as commit (commit.hash)}
@@ -63,7 +62,6 @@
 					{changeIds}
 					{tagsByCommit}
 					{pipelineStatuses}
-					{hasCi}
 				/>
 			{/each}
 		</CommitRows>

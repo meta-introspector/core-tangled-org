@@ -130,7 +130,6 @@
 		repoName="tangled"
 		ref="main"
 		commits={mixedAuthors}
-		hasCi
 		tagsByCommit={delayed({ [commits[0].hash]: ["v1.0.0"] })}
 		pipelineStatuses={streamedStatuses}
 		page={1}

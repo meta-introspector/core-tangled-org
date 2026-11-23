@@ -5,7 +5,7 @@
 	import CommitBodyToggle from "#lib/components/repo/CommitBodyToggle.svelte";
 	import CommitCard from "#lib/components/repo/CommitCard.svelte";
 	import CommitShaButton from "#lib/components/repo/CommitShaButton.svelte";
-	import { verifiedSignature } from "#lib/components/repo/commitSignature.ts";
+	import { isSignOffOnly, verifiedSignature } from "#lib/components/repo/commitSignature.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Tag from "#lib/components/ui/Tag.svelte";
@@ -26,7 +26,6 @@
 		changeIds?: string[];
 		tagsByCommit?: Record<string, string[]> | Promise<Record<string, string[]>>;
 		pipelineStatuses?: CommitStatuses;
-		hasCi?: boolean;
 		class?: string;
 	}
 
@@ -37,7 +36,6 @@
 		changeIds,
 		tagsByCommit,
 		pipelineStatuses,
-		hasCi = false,
 		class: className
 	}: Props = $props();
 
@@ -59,10 +57,6 @@
 	class="md:hidden"
 />
 
-<!--
-	only the columns come from CommitRows; the rows are the row's own, so the cells
-	keep a comfortable height and an expanded body drops underneath them.
--->
 <div class={row({ class: className })}>
 	<span class="relative z-1 col-start-1 row-start-1 flex min-h-7 min-w-0 items-center gap-xs">
 		<CommitAuthor
@@ -99,6 +93,7 @@
 		{#if hasBody}
 			<CommitBodyToggle
 				{expanded}
+				signOffOnly={isSignOffOnly(commit.body)}
 				onclick={() => (expanded = !expanded)}
 				class="relative z-1 shrink-0"
 			/>
@@ -116,11 +111,9 @@
 			</Pending>
 		{/if}
 	</span>
-	<span class="col-start-4 row-start-1 flex items-center gap-xs justify-self-end">
+	<span class="col-start-4 -col-end-1 row-start-1 grid grid-cols-subgrid items-center gap-x-xs">
 		{#if pipelineStatuses}
-			<span
-				class={["relative z-1 flex min-h-9 items-center", hasCi && "min-w-24 justify-end"]}
-			>
+			<span class="relative z-1 flex min-h-9 items-center">
 				{#if pipelineStatuses[commit.hash]}
 					<PipelineWorkflows
 						{ownerHandle}
@@ -133,7 +126,7 @@
 		{/if}
 		<TimeAgo
 			value={commit.when}
-			class="relative z-1 shrink-0 whitespace-nowrap text-foreground-muted"
+			class="relative z-1 -col-start-2 shrink-0 justify-self-end whitespace-nowrap text-foreground-muted"
 		/>
 	</span>
 	{#if hasBody && expanded}
