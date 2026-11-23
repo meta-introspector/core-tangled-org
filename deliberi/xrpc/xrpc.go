@@ -33,6 +33,7 @@ type Xrpc struct {
 	KV           kv.EmailKV
 	Invites      InviteReconciler
 	SpaceNotices chan<- SpaceNotice
+	noticeReplay serviceauth.ReplayGuard
 	// nil when analytics is off
 	Analytics *analytics.Client
 }

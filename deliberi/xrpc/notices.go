@@ -2,9 +2,12 @@ package xrpc
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
+	xrpcerr "tangled.org/core/xrpc/errors"
+	"tangled.org/core/xrpc/serviceauth"
 )
 
 // notifyWrite bodies carry commit blocks too
@@ -32,6 +35,15 @@ func (x *Xrpc) spaceNotice(kind SpaceNoticeKind) http.HandlerFunc {
 		}
 		if caller != x.Config.MirrorDid {
 			writeError(w, xrpcErrorTag("Forbidden", "caller is not authorized"), http.StatusForbidden)
+			return
+		}
+
+		if err := x.noticeReplay.Claim(r); err != nil {
+			if errors.Is(err, serviceauth.ErrReplayGuardFull) {
+				writeError(w, errUpstream, http.StatusServiceUnavailable)
+			} else {
+				writeError(w, xrpcerr.AuthError(err), http.StatusForbidden)
+			}
 			return
 		}
 
