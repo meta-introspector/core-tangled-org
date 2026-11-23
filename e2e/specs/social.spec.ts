@@ -11,6 +11,7 @@ import {
 	type Flow,
 	followId,
 	hydrant,
+	issueStateButton,
 	knot,
 	not,
 	page,
@@ -529,8 +530,8 @@ fanOpened("closing and reopening an issue tells whoever opened it and not whoeve
 	.changeState(
 		ticketId,
 		"closed",
-		testid("requestStateChange", { state: "open" }),
-		testid("requestStateChange", { state: "closed" }),
+		issueStateButton("open"),
+		issueStateButton("closed"),
 		deliberiToo
 	)
 	.step(
@@ -547,8 +548,8 @@ fanOpened("closing and reopening an issue tells whoever opened it and not whoeve
 	.changeState(
 		ticketId,
 		"open",
-		testid("requestStateChange", { state: "closed" }),
-		testid("requestStateChange", { state: "open" }),
+		issueStateButton("closed"),
+		issueStateButton("open"),
 		deliberiToo
 	)
 	.step(

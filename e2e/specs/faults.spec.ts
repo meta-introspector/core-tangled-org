@@ -9,6 +9,7 @@ import {
 	discussion,
 	flow,
 	hydrant,
+	issueStateButton,
 	knot,
 	link,
 	not,
@@ -279,15 +280,15 @@ flow("closing an issue the knot took while bobbin was slow shows it closed")
 
 	.open(page.issue(ticketId))
 	.step("bobbin fails the page's wait", bobbinFails)
-	.click(testid("requestStateChange", { state: "open" }))
+	.click(issueStateButton("open"))
 	.sends(ticketId, knot, replacing(ticketId, { state: "closed" }), "put")
 	.trace(ticketId, through(knot, hydrant, bobbin))
 	.knotStored(ticketId, "closed")
 	.sees(stateChangeAlert)
-	.sees(testid("requestStateChange", { state: "closed" }))
+	.sees(issueStateButton("closed"))
 	.step("bobbin answers the page again", bobbinRecovers)
 	.reload()
-	.sees(testid("requestStateChange", { state: "closed" }));
+	.sees(issueStateButton("closed"));
 
 // guards openTicket and openComment against probing, since a failed probe falls back to the pds
 const probedTitle = "written while the probe fails";

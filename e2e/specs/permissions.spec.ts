@@ -46,7 +46,7 @@ flow("an outsider keeps erase but loses edit and close when the policy tightens"
 
 	.actor(seeded.charlie)
 	.open(page.issue(ticketId))
-	.click(testid("requestStateChange"))
+	.click(testid("requestClose"))
 	.refused(refusedTicketId, 403)
 	.sees(shownByButton)
 	.knotStored(ticketId, "open")
@@ -74,7 +74,7 @@ flow(
 	.policy("collaborators")
 	.actor(seeded.charlie)
 	.open(page.issue(ticketId))
-	.sees(not(testid("requestStateChange")));
+	.sees(not(testid("requestClose")));
 
 flow("a members only repo takes a knot member's issue and refuses a stranger's")
 	.actor("owner")
@@ -112,7 +112,7 @@ flow("a knot admin closes a stranger's issue through the api")
 	.actor(seeded.alice)
 	.open(page.issue(ticketId))
 	.sees(text(title))
-	.sees(not(testid("requestStateChange")))
+	.sees(not(testid("requestClose")))
 	.step("alice closes it through the api", alicesClose)
 	.learn(ticketId)
 	.follow(ticketId, through(knot, hydrant, bobbin))
@@ -129,7 +129,7 @@ flow("a closed issue still has its author after a knot admin closes it")
 	.follow(ticketId, through(knot, hydrant, bobbin))
 	.actor(seeded.charlie)
 	.open(page.issue(ticketId))
-	.sees(testid("requestStateChange"));
+	.sees(testid("changeState"));
 
 flow("a knot admin can close an issue on a collaborators only repo but not open one")
 	.actor("owner")
@@ -193,7 +193,7 @@ flow("a stranger sees no close, edit or delete on someone else's issue")
 	.actor(seeded.charlie)
 	.open(page.issue(ticketId))
 	.sees(text(title))
-	.sees(not(testid("requestStateChange")))
+	.sees(not(testid("requestClose")))
 	.click(moreActions)
 	.sees(testid("navigatorClipboardWriteText"))
 	.sees(not(testid("setEditing")))
