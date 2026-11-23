@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import fc from "fast-check";
-import { isHttpError, isRedirect, type Handle, type RequestEvent } from "@sveltejs/kit";
+import { isHttpError, isRedirect, type RequestEvent } from "@sveltejs/kit";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { knobs } from "#lib/testing/pbt.ts";
 import type { WebConfig } from "#lib/server/config.ts";
@@ -9,6 +9,8 @@ import type { WebConfig } from "#lib/server/config.ts";
 // exist. each case runs one history twice, with alice's secret private and with nothing
 // by that name, and compares what every stranger got. repo dids resolve to nobody in
 // both worlds, which is fine because their plc docs are public anyway
+vi.mock("#lib/components/timeline/TimelineView.svelte", () => ({ default: () => null }));
+
 const requests = vi.hoisted(() => ({ store: undefined as unknown }));
 vi.mock("$app/server", () => ({
 	getRequestEvent: () => {
@@ -151,6 +153,12 @@ const createBobbin = (repos: Repo[], anonymousCaching: string | undefined) => {
 	const query = (nsid: string, params: URLSearchParams, viewer: string | undefined): Answer => {
 		const seen = visible(viewer);
 		const byDid = (did: string | null) => seen.find((repo) => repo.did === did);
+		const repoOf = (key: string) => byDid(params.get(key));
+		const ticketRepo = (uri: string | null) => byDid(uri?.split("/")[2] ?? null);
+		const forRepo = (repo: Repo | undefined, body: unknown) =>
+			repo ? found(body, [repo]) : notFound();
+		const ref = (name: string) => ({ ...COMMIT, name, totalCommits: 1 });
+		const file = { name: "README.md", mode: "100644", size: FILE.length };
 		switch (nsid) {
 			case "blue.microcosm.identity.resolveMiniDoc": {
 				const id = (params.get("identifier") ?? "").toLowerCase();
@@ -209,14 +217,84 @@ const createBobbin = (repos: Repo[], anonymousCaching: string | undefined) => {
 					},
 					seen
 				);
-			case "org.tangled.temp.git.listCommitsByRef": {
-				const repo = byDid(params.get("repo"));
+			case "org.tangled.track.getTicketView": {
+				const uri = params.get("uri");
+				const repo = ticketRepo(uri);
 				if (!repo) return notFound();
-				const when = "2026-10-02T00:00:00.000Z";
-				const author = { name: "alice", email: alice.did, when };
-				const commit = { oid: SHA, message: "init", author, committer: author, when };
-				return found({ commits: [commit] }, [repo]);
+				const pull = uri?.endsWith("/3kpull");
+				return found(
+					{
+						uri,
+						cid: CID,
+						repo: { did: repo.did },
+						author: doc(alice),
+						title: { text: pull ? "fixture pull title" : "fixture issue title" },
+						state: "open",
+						createdAt: WHEN,
+						targetBranch: pull ? "main" : undefined
+					},
+					[repo]
+				);
 			}
+			case "org.tangled.temp.review.listPatches": {
+				const repo = ticketRepo(params.get("ticket"));
+				if (!repo) return notFound();
+				return found(
+					{
+						items: [
+							{
+								uri: `at://${repo.did}/org.tangled.review.patch/3kpatch`,
+								value: { base: { oid: BASE }, head: { oid: SHA }, createdAt: WHEN }
+							}
+						]
+					},
+					[repo]
+				);
+			}
+			case "org.tangled.repo.listArtifacts": {
+				const repo = repoOf("subject");
+				if (!repo) return notFound();
+				return found(
+					{
+						items: [
+							{
+								uri: `at://${repo.did}/org.tangled.repo.artifact/3kart`,
+								cid: CID,
+								value: {
+									$type: "org.tangled.repo.artifact",
+									name: "a.tgz",
+									createdAt: WHEN,
+									subject: { $type: "org.tangled.git.oid", oid: SHA },
+									artifact: {
+										$type: "blob",
+										ref: { $link: CID },
+										mimeType: "application/gzip",
+										size: ARTIFACT.length
+									}
+								}
+							}
+						]
+					},
+					[repo]
+				);
+			}
+			case "org.tangled.temp.git.listCommitsByRef":
+				return forRepo(repoOf("repo"), { commits: [COMMIT] });
+			case "org.tangled.temp.git.getRef":
+				return forRepo(
+					repoOf("repo"),
+					ref(params.get("ref") === "v1" ? "refs/tags/v1" : "refs/heads/main")
+				);
+			case "org.tangled.temp.git.getTree":
+				return forRepo(repoOf("repo"), { entries: [file] });
+			case "org.tangled.temp.git.getEntry":
+				return forRepo(repoOf("repo"), file);
+			case "org.tangled.temp.git.getBlob":
+				return forRepo(repoOf("repo"), FILE);
+			case "org.tangled.temp.git.formatPatch":
+				return forRepo(repoOf("repo"), PATCH);
+			case "org.tangled.actor.getProfileActivity":
+				return found({ months: [], truncated: false });
 			case "org.tangled.actor.getTrending":
 				return found({ repos: seen.map(basic) }, seen);
 			default: {
@@ -285,13 +363,17 @@ const createBobbin = (repos: Repo[], anonymousCaching: string | undefined) => {
 			request.method === "POST" && nsid === "org.tangled.query.enrichResponse"
 				? enrich(await request.json(), viewer)
 				: query(nsid, url.searchParams, request.method === "GET" ? viewer : undefined);
-		const headers = new Headers({ "content-type": "application/json" });
+		const raw = typeof answer.body === "string";
+		const headers = new Headers({ "content-type": raw ? "text/plain" : "application/json" });
 		if (answer.served.some((repo) => repo.private)) headers.set("cache-control", "no-store");
 		else if (viewer && nsid === "org.tangled.query.enrichResponse")
 			headers.set("cache-control", "no-store");
 		else if (viewer) headers.set("cache-control", "private");
 		else if (anonymousCaching) headers.set("cache-control", anonymousCaching);
-		return new Response(JSON.stringify(answer.body), { status: answer.status, headers });
+		return new Response(raw ? String(answer.body) : JSON.stringify(answer.body), {
+			status: answer.status,
+			headers
+		});
 	};
 };
 
@@ -299,9 +381,24 @@ const createBobbin = (repos: Repo[], anonymousCaching: string | undefined) => {
 // knots and spindles only ever see the server, which never holds a member's credentials
 const createElsewhere = (repos: Repo[]) => async (request: Request) => {
 	const url = new URL(request.url);
+	const names = [url.searchParams.get("did"), url.searchParams.get("repo")];
 	const open = repos.some(
-		(repo) => !repo.private && (url.pathname + url.search).includes(repo.did)
+		(repo) => !repo.private && (names.includes(repo.did) || url.pathname.includes(repo.did))
 	);
+	if (open && url.pathname === "/xrpc/com.atproto.sync.getBlob") return new Response(ARTIFACT);
+	if (open && url.pathname === "/xrpc/org.tangled.ci.queryPipelines")
+		return Response.json({
+			pipelines: [
+				{
+					id: "3kpipe",
+					repo: "did:plc:openrepo",
+					commit: SHA,
+					trigger: { $type: "org.tangled.ci.trigger.manual" },
+					workflows: [{ id: "build", name: "build", status: "success" }]
+				}
+			],
+			total: 1
+		});
 	return open
 		? Response.json({ items: [], pipelines: [] })
 		: Response.json({ error: "RepoNotFound", message: "not found" }, { status: 400 });
@@ -359,6 +456,22 @@ const VISITORS: Visitor[] = [
 ];
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
+const BASE = "1".repeat(40);
+const CID = "bafyreidakrovoxr2yfueukylm44kthte5g3usyex27e5cqv3nkze7tfxb4";
+const WHEN = "2026-10-02T00:00:00.000Z";
+const AUTHOR = { name: "alice", email: alice.did, when: WHEN };
+const COMMIT = {
+	oid: SHA,
+	parents: [BASE],
+	extraHeaders: [],
+	message: "fixture commit",
+	author: AUTHOR,
+	committer: AUTHOR,
+	when: WHEN
+};
+const PATCH = "diff --git a/README.md b/README.md\n+fixture file contents\n";
+const FILE = "fixture file contents";
+const ARTIFACT = "fixture artifact bytes";
 
 interface Probe {
 	id: string;
@@ -389,9 +502,9 @@ const PROBES: Probe[] = [
 	repoPage("/issues/new", "/issues/new"),
 	repoPage("/pulls", "/pulls"),
 	repoPage("/pulls/[rkey]", "/pulls/3kpull", { rkey: "3kpull" }),
-	repoPage("/pulls/[rkey]/[version]/[[range]]", "/pulls/3kpull/1", {
+	repoPage("/pulls/[rkey]/[version]/[[range]]", "/pulls/3kpull/0", {
 		rkey: "3kpull",
-		version: "1",
+		version: "0",
 		range: ""
 	}),
 	repoPage("/pulls/new", "/pulls/new"),
@@ -420,6 +533,10 @@ const PROBES: Probe[] = [
 	repoPage("/settings", "/settings"),
 	repoPage("/settings/access", "/settings/access"),
 	repoPage("/settings/rename", "/settings/rename"),
+	repoPage("/settings/access/new", "/settings/access/new"),
+	repoPage("/settings/hooks", "/settings/hooks"),
+	repoPage("/settings/labels/new", "/settings/labels/new"),
+	repoPage("/settings/sites", "/settings/sites"),
 	repoPage("/fork", "/fork"),
 	repoEndpoint("/raw/[ref]/[...path]", "/raw/main/README.md", { ref: "main", path: "README.md" }),
 	repoEndpoint("/archive/[...ref]", `/archive/${SHA}.tar.gz?prefix=src`, {
@@ -432,13 +549,15 @@ const PROBES: Probe[] = [
 	}),
 	repoEndpoint("/commit-statuses", `/commit-statuses?sha=${SHA}`),
 	repoEndpoint("/commit/[spec=rawCommit]", `/commit/${SHA}.patch`, { spec: `${SHA}.patch` }),
-	repoEndpoint("/pulls/[rkey]/[version].patch", "/pulls/3kpull/1.patch", {
+	repoEndpoint("/pulls/[rkey]/[version].patch", "/pulls/3kpull/0.patch", {
 		rkey: "3kpull",
-		version: "1"
+		version: "0"
 	}),
 	repoEndpoint("/feed.atom", "/feed.atom"),
 	repoEndpoint("/info/refs", "/info/refs?service=git-upload-pack"),
 	repoEndpoint("/git-upload-pack", "/git-upload-pack", {}, "POST"),
+	repoEndpoint("/git-receive-pack", "/git-receive-pack", {}, "POST"),
+	repoEndpoint("/git-upload-archive", "/git-upload-archive", {}, "POST"),
 	{
 		id: "/[handle]/info/refs",
 		kind: "endpoint",
@@ -464,7 +583,9 @@ const PROBES: Probe[] = [
 		params: () => ({ handle: "alice.test" })
 	},
 	{ id: "/search", kind: "page", path: () => "/search?q=secret", params: () => ({}) },
-	{ id: "/timeline", kind: "page", path: () => "/timeline", params: () => ({}) }
+	{ id: "/timeline", kind: "page", path: () => "/timeline", params: () => ({}) },
+	{ id: "/", kind: "page", path: () => "/", params: () => ({}) },
+	{ id: "/notifications", kind: "page", path: () => "/notifications", params: () => ({}) }
 ];
 
 const modules = import.meta.glob<Record<string, unknown>>("./routes/**/+*.ts");
@@ -574,6 +695,7 @@ const runEndpoint = async (event: RequestEvent, probe: Probe, setHeaders: Header
 const runPage = async (event: RequestEvent, probe: Probe, setHeaders: Headers) => {
 	const nodes = await routeNodes(probe.id);
 	const ssr = !nodes.some((node) => node.universal?.ssr === false || node.server?.ssr === false);
+	// kit skips loads for an ordinary ssr=false html request, but not __data.json
 	if (!event.isDataRequest && !ssr) return new Response("<shell>", { headers: setHeaders });
 	const helpers = { depends() {}, untrack: <T>(fn: () => T) => fn() };
 	const server: unknown[] = [];
@@ -772,7 +894,7 @@ const serve = async (
 
 	const resolve = async (
 		current: RequestEvent,
-		options?: Parameters<Parameters<Handle>[0]["resolve"]>[1]
+		options?: Parameters<Parameters<typeof handle>[0]["resolve"]>[1]
 	) => {
 		const response =
 			probe.kind === "endpoint"
@@ -790,7 +912,7 @@ const serve = async (
 	let response: Response;
 	try {
 		response = await traces.run(calls, () =>
-			events.run(event, () => handle({ event, resolve } as Parameters<Handle>[0]))
+			events.run(event, () => handle({ event, resolve } as Parameters<typeof handle>[0]))
 		);
 	} catch (cause) {
 		response = event.isDataRequest
@@ -889,20 +1011,9 @@ const runHistory = async (secret: Secret, { config, name, probes, steps }: Case)
 
 const { sendsNoViewer } = await import("#lib/server/viewer.ts");
 
-// cold imports take extra ticks and would reorder concurrent requests between worlds
-beforeAll(async () => {
-	await Promise.all(
-		PROBES.map((probe) =>
-			probe.kind === "page"
-				? routeNodes(probe.id)
-				: routeModule(probe.id.slice(1), "+server.ts")
-		)
-	);
-});
-
 beforeEach(() => {
 	vi.useFakeTimers({ toFake: ["Date"], now: NOW });
-	for (const level of ["error", "warn", "info"] as const)
+	for (const level of ["warn", "info"] as const)
 		vi.spyOn(console, level).mockImplementation(() => {});
 });
 
@@ -919,7 +1030,100 @@ const describeStep = ({ config, name, probes, steps }: Case, index: number) => {
 	return `${VISITORS[step.visitor].name} asking for ${probe.path(alice.handle, step.name ?? name)}${step.data ? " (__data.json)" : ""} with ${JSON.stringify(config)}`;
 };
 
+const publicOnlyProbes = new Map([
+	["/[handle]/[repo]/artifacts/[rkey]", ARTIFACT],
+	["/[handle]/[repo]/commit-statuses", '"' + SHA + '":']
+]);
+
+const ownerWitness = (probe: Probe, path: string) => {
+	const id = probe.id;
+	if (path.startsWith("/did:plc:secretrepo") && probe.kind === "page")
+		return { status: 307, location: path.replace("/did:plc:secretrepo", "/alice.test/secret") };
+	const git = path.match(
+		/\/(info\/refs|git-(?:upload-pack|receive-pack|upload-archive))(\?.*)?$/
+	);
+	if (git) {
+		return {
+			status: 307,
+			location: `https://${KNOT}/did:plc:secretrepo/${git[1]}${git[2] ?? ""}`
+		};
+	}
+	if (id.includes("/raw/") || id.includes("/archive/"))
+		return { status: 302, location: /[?&]repo=did%3Aplc%3Asecretrepo(?:&|$)/ };
+	if (id.endsWith("/download/[file]"))
+		return { status: 302, location: "/alice.test/secret/artifacts/3kart" };
+	if (id.endsWith("/pulls/[rkey]"))
+		return { status: 307, location: "/alice.test/secret/pulls/3kpull/latest" };
+	if (publicOnlyProbes.has(id)) return { status: 404, body: '"message":"Not found"' };
+	if (id === "/notifications") return { status: 200, body: '"readFilter":"inbox"' };
+	if (id.includes("/commit/[spec=") || id.endsWith(".patch")) return { status: 200, body: PATCH };
+	if (id.endsWith("/feed.atom")) return { status: 200, body: "[Commit 0123456] fixture commit" };
+	if (id.endsWith("/issues/[rkey]")) return { status: 200, body: "fixture issue title" };
+	if (id.includes("/pulls/[rkey]/[version]")) return { status: 200, body: "fixture pull title" };
+	if (id.includes("/tree/") || id.includes("/blob/")) return { status: 200, body: FILE };
+	return { status: 200, body: "did:plc:secretrepo" };
+};
+
+describe("private repo probe coverage", () => {
+	it.each(PROBES.map((probe) => ({ probe, path: probe.path(alice.handle, "secret") })))(
+		"reaches a real answer at $path before comparing strangers",
+		async ({ probe, path }) => {
+			const config = {
+				lookupTtl: 60_000,
+				anonymousCaching: "public, max-age=60",
+				bobbinUrl: "https://api.tangled.test"
+			};
+			const runProbe = (secret: Secret, steps: Step[]) =>
+				runHistory(secret, {
+					config,
+					name: "secret",
+					probes: [PROBES.indexOf(probe)],
+					steps
+				});
+			const owner: Step = { visitor: 0, probe: 0, data: false, together: false };
+			const privateSettings = probe.id.startsWith("/[handle]/[repo]/settings");
+			const testSteps = privateSettings ? [owner, { ...owner, data: true }] : [owner];
+			const stranger = { ...testSteps.at(-1)!, visitor: 4 };
+			const hidden = await runProbe("private", [...testSteps, stranger]);
+			const [missing] = await runProbe("missing", [stranger]);
+			if (privateSettings) {
+				expect(hidden[0]).toMatchObject({ status: 200, body: "<shell>", calls: [] });
+			}
+			const member = hidden[testSteps.length - 1];
+			const witness = ownerWitness(probe, path);
+			expect(member.status).toBe(witness.status);
+			expect(member.body).not.toContain('"rejected"');
+			if (witness.body) expect(member.body).toContain(witness.body);
+			if (witness.location) {
+				const location = new Headers(member.headers).get("location");
+				if (typeof witness.location === "string") expect(location).toBe(witness.location);
+				else expect(location).toMatch(witness.location);
+			}
+			expect(storable(member)).toBe(false);
+			expect(hidden.at(-1)).toEqual(missing);
+			const publicBody = publicOnlyProbes.get(probe.id);
+			if (publicBody) {
+				expect(member.calls.join("\n")).not.toMatch(/listArtifacts|getBlob|queryPipelines/);
+				const [out] = await runProbe("private", [{ ...owner, name: "open" }]);
+				expect(out.status).toBe(200);
+				expect(out.body).toContain(publicBody);
+			}
+		}
+	);
+});
+
 describe("a private repo, to anyone without access", () => {
+	// cold imports take extra ticks and would reorder concurrent requests between worlds
+	beforeAll(async () => {
+		await Promise.all(
+			PROBES.map((probe) =>
+				probe.kind === "page"
+					? routeNodes(probe.id)
+					: routeModule(probe.id.slice(1), "+server.ts")
+			)
+		);
+	}, 60_000);
+
 	it("answers like a repo that doesn't exist, whatever members asked for first", async () => {
 		const { numRuns, seed, verbose } = knobs();
 		const reached = { membersShown: 0, strangersCompared: 0, steps: 0 };
