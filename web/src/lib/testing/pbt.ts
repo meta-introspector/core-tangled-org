@@ -1,7 +1,5 @@
 import fc from "fast-check";
 import { expect } from "vitest";
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname } from "node:path";
 
 // proptest's env names, so the same knobs work in rust, go and here
 export interface Knobs {
@@ -49,13 +47,16 @@ export interface Saved {
 	note?: string;
 }
 
-const load = (file: string): Saved[] =>
-	existsSync(file)
+// lazy node:fs because browser tests import this with persist: false
+const load = (file: string): Saved[] => {
+	const { existsSync, readFileSync } = process.getBuiltinModule("node:fs");
+	return existsSync(file)
 		? readFileSync(file, "utf8")
 				.split("\n")
 				.filter((line) => line.trim() && !line.startsWith("#"))
 				.map((line) => JSON.parse(line) as Saved)
 		: [];
+};
 
 // fc.assert with path skips rebuilding fc.commands and passes. replay from seed up to failedAt
 const replay = async <Ts>(
@@ -82,6 +83,8 @@ export const regressions = (file: string, { numRuns, seed, verbose, persist } = 
 		const details = await fc.check(property, params);
 		if (!details.failed || details.interrupted) return;
 		if (persist) {
+			const { appendFileSync, mkdirSync } = process.getBuiltinModule("node:fs");
+			const { dirname } = process.getBuiltinModule("node:path");
 			mkdirSync(dirname(file), { recursive: true });
 			appendFileSync(
 				file,
