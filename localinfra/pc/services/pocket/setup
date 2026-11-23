@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 src=$TNGL_STATE/src/microcosm-rs
-rev=bf1335094dd9ce4f05428b109b2475185e065f78
+rev=ac655c7624a67b87e5cd062f8bedd5ef3b4baaa2
 
 if [ -z "${POCKET_CMD:-}" ] && [ "$POCKET_BIN" = "$POCKET_BUILT" ]; then
 	if [ "$(git -C "$src" rev-parse -q --verify HEAD 2>/dev/null || true)" != "$rev" ]; then
