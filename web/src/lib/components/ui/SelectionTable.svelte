@@ -20,6 +20,9 @@
 		searchSpan?: string;
 		empty?: string;
 		disabled?: boolean;
+		search?: (items: readonly T[], query: string) => readonly T[];
+		locked?: (item: T) => boolean;
+		editing?: (item: T) => boolean;
 		header: Snippet;
 		row: Snippet<[T]>;
 	}
@@ -34,6 +37,9 @@
 		searchSpan = "",
 		empty = `No ${noun} found.`,
 		disabled = false,
+		search,
+		locked = () => false,
+		editing = () => false,
 		header,
 		row
 	}: Props = $props();
@@ -45,10 +51,14 @@
 	let query = $state("");
 	let searchInput = $state<HTMLInputElement>();
 	let searchButton = $state<HTMLAnchorElement | HTMLButtonElement>();
+	let lastTouched = $state<string>();
 
 	const filtered = $derived.by(() => {
 		const q = query.trim().toLowerCase();
-		return q ? items.filter((item) => label(item).toLowerCase().includes(q)) : items;
+		if (!q) return items;
+		return search
+			? search(items, q)
+			: items.filter((item) => label(item).toLowerCase().includes(q));
 	});
 	const pageCount = $derived(Math.ceil(filtered.length / PAGE_SIZE));
 	const visible = $derived(filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE));
@@ -64,6 +74,7 @@
 
 	const toggle = (item: T) => {
 		const id = key(item);
+		lastTouched = id;
 		selected = chosen.has(id) ? selected.filter((other) => other !== id) : [...selected, id];
 	};
 
@@ -74,9 +85,15 @@
 			: [...selected, ...filtered.map(key).filter((id) => !chosen.has(id))];
 	};
 
+	const pageOf = (id: string | undefined) => {
+		const index = id === undefined ? -1 : items.findIndex((item) => key(item) === id);
+		return index < 0 ? 1 : Math.floor(index / PAGE_SIZE) + 1;
+	};
+
 	const onQuery = (next: string) => {
+		const cleared = query.trim() !== "" && next.trim() === "";
 		query = next;
-		page = 1;
+		page = cleared ? pageOf(lastTouched) : 1;
 	};
 
 	const openSearch = async () => {
@@ -97,7 +114,7 @@
 	};
 
 	const onRowClick = (event: MouseEvent, item: T) => {
-		if (disabled) return;
+		if (disabled || locked(item) || editing(item)) return;
 		if ((event.target as Element).closest("button, label, input, a")) return;
 		toggle(item);
 	};
@@ -161,22 +178,26 @@
 	{/if}
 	<LayerCardPrimary padding="none">
 		{#each visible as item (key(item))}
+			{@const off = disabled || locked(item)}
 			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 			<div
-				class="{grid} min-h-11 items-center gap-x-3 border-b border-border-default px-3 py-1.5 typography-paragraph-regular last:border-b-0 {disabled
-					? 'cursor-not-allowed text-foreground-disabled'
-					: 'cursor-pointer hover:bg-background-subtle'}"
+				class="{grid} min-h-11 items-center gap-x-3 gap-y-xs border-b border-border-default px-3 py-1.5 typography-paragraph-regular last:border-b-0 {editing(
+					item
+				)
+					? ''
+					: off
+						? 'cursor-not-allowed text-foreground-disabled'
+						: 'cursor-pointer hover:bg-background-subtle'}"
 				onclick={(event) => onRowClick(event, item)}
 			>
 				<Checkbox
 					class="hit-area-3"
 					checked={chosen.has(key(item))}
-					{disabled}
+					disabled={off}
 					onchange={() => toggle(item)}
 					aria-label={`Select ${label(item)}`}
 				/>
 				{@render row(item)}
-				<span></span>
 			</div>
 		{:else}
 			<p class="p-sm typography-paragraph-small text-foreground-muted">

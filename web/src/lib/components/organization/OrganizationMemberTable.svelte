@@ -32,5 +32,6 @@
 			<User handle={member.handle ?? member.did} did={member.did} size="regular" />
 		</span>
 		<span class="text-foreground-muted">{member.role === "owner" ? "Owner" : "Member"}</span>
+		<span></span>
 	{/snippet}
 </SelectionTable>
