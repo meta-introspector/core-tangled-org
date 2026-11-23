@@ -174,6 +174,47 @@ fn init_telemetry(
     Ok(export)
 }
 
+struct PrivateSyncIdentity<'a> {
+    signer: Arc<ServiceSigner>,
+    notify: Option<(&'a Did, Arc<NotifyRegistration>)>,
+}
+
+fn private_sync_identity(cfg: &BobbinConfig) -> anyhow::Result<Option<PrivateSyncIdentity<'_>>> {
+    let Some(key) = cfg.private_sync.private_key.as_deref() else {
+        return Ok(None);
+    };
+    cfg.private_sync.validate().map_err(anyhow::Error::msg)?;
+    let service_endpoint = cfg.private_sync.service_endpoint.as_ref().ok_or_else(|| {
+        anyhow!("private_sync.service_endpoint is required when private_sync.private_key is set")
+    })?;
+    let signer = Arc::new(
+        ServiceSigner::new(
+            cfg.service_auth.did.clone(),
+            key,
+            Some(service_endpoint.clone()),
+            &OsEntropy,
+        )
+        .map_err(anyhow::Error::msg)?,
+    );
+    let notify = if let (Some(_), Some(did)) = (&cfg.mirror.url, &cfg.mirror.did) {
+        let endpoint = cfg
+            .private_sync
+            .notify_endpoint
+            .as_ref()
+            .unwrap_or(service_endpoint);
+        if endpoint.scheme() != "https" {
+            anyhow::bail!(
+                "private_sync.notify_endpoint (or private_sync.service_endpoint when unset) must use https with a mirror"
+            );
+        }
+        let registration = Arc::new(NotifyRegistration::new(endpoint.clone(), &OsEntropy));
+        Some((did, registration))
+    } else {
+        None
+    };
+    Ok(Some(PrivateSyncIdentity { signer, notify }))
+}
+
 async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
 
@@ -288,29 +329,14 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     let cancel = CancellationToken::new();
     let mut mirror_notices = None;
     let mut private_worker = None;
-    let signer = match cfg.private_sync.private_key.as_deref() {
-        Some(key) => {
-            cfg.private_sync.validate().map_err(anyhow::Error::msg)?;
-            let endpoint = cfg.private_sync.service_endpoint.clone().ok_or_else(|| {
-                anyhow!(
-                    "private_sync.service_endpoint is required when private_sync.private_key is set"
-                )
-            })?;
+    let signer = match private_sync_identity(&cfg)? {
+        Some(PrivateSyncIdentity { signer, notify }) => {
             if !cfg.service_auth.did.as_str().starts_with("did:web:") {
                 tracing::warn!(
                     did = cfg.service_auth.did.as_str(),
                     "service_auth.did isn't did:web so `/.well-known/did.json` isn't what knots'll be querying for indexer key"
                 );
             }
-            let signer = Arc::new(
-                ServiceSigner::new(
-                    cfg.service_auth.did.clone(),
-                    key,
-                    Some(endpoint.clone()),
-                    &OsEntropy,
-                )
-                .map_err(anyhow::Error::msg)?,
-            );
             let proxy = Arc::new(KnotProxy::new(
                 KnotProxyConfig {
                     allow_private_hosts: cfg.private_sync.allow_private_hosts,
@@ -344,12 +370,8 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
                     worker
                 }
             };
-            let worker = match (mirror.as_ref(), cfg.mirror.did.as_ref()) {
-                (Some(mirror), Some(did)) => {
-                    if endpoint.scheme() != "https" {
-                        anyhow::bail!("private_sync.service_endpoint must use https with a mirror");
-                    }
-                    let registration = Arc::new(NotifyRegistration::new(endpoint, &OsEntropy));
+            let worker = match (notify, mirror.as_ref()) {
+                (Some((did, registration)), Some(mirror)) => {
                     let worker = worker
                         .with_mirror(Arc::clone(mirror), did.clone(), registration.clone())
                         .context("mirror notify http client")?;
@@ -787,6 +809,99 @@ async fn wait_for_shutdown() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use confique::Config as _;
+    use serde_json::json;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    const SERVICE_ENDPOINT: &str = "https://bobbin.example/";
+    const NOTIFY_ENDPOINT: &str = "https://bobbin-eu.example/";
+    const REGISTER_NOTIFY: &str = "/xrpc/org.tangled.space.registerNotify";
+
+    async fn registered_endpoint(service_endpoint: &str, notify_config: &str) -> String {
+        let mirror = MockServer::start().await;
+        let config = format!(
+            r#"
+[service_auth]
+did = "did:web:bobbin.example"
+[mirror]
+url = "{}"
+did = "did:web:mirror.example"
+[private_sync]
+private_key = "z3vLg4BjdqqMP9QJpGLBCavGPt46ejPPQnA16DfqmE5AmAMV"
+service_endpoint = "{service_endpoint}"
+{notify_config}
+"#,
+            mirror.uri(),
+        );
+        let cfg = BobbinConfig::builder()
+            .preloaded(toml::from_str(&config).unwrap())
+            .load()
+            .unwrap();
+        let PrivateSyncIdentity { signer, notify } = private_sync_identity(&cfg).unwrap().unwrap();
+        assert_eq!(
+            signer.did_document()["service"][0]["serviceEndpoint"],
+            service_endpoint
+        );
+
+        Mock::given(method("POST"))
+            .and(path(REGISTER_NOTIFY))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"created": false})))
+            .mount(&mirror)
+            .await;
+        let url = cfg.mirror.url.as_ref().unwrap();
+        let (did, registration) = notify.unwrap();
+        let clock = Arc::new(SystemClock::new());
+        let hasher = RuntimeHasher::default();
+        let http = ReqwestHttp::shared(default_http_client().unwrap());
+        let proxy = MirrorProxy::new(url, clock.clone(), hasher.clone()).unwrap();
+        let knot =
+            KnotProxy::with_transport(http.clone(), Default::default(), clock.clone(), hasher);
+        let hydrant = HydrantClient::new(url.clone(), http).unwrap();
+        let worker = SyncWorker::new(
+            hydrant,
+            Arc::new(knot),
+            signer,
+            Arc::new(PrivateIndex::new()),
+            Arc::new(ClaimIndex::new()),
+            clock,
+            Duration::from_secs(cfg.private_sync.poll_secs),
+            cfg.private_sync.scheme,
+        )
+        .with_mirror(Arc::new(proxy), did.clone(), registration)
+        .unwrap();
+        worker.tick().await;
+        let request = mirror
+            .received_requests()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|req| req.url.path() == REGISTER_NOTIFY)
+            .expect("registerNotify POST");
+        let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
+        body["endpoint"].as_str().unwrap().to_owned()
+    }
+
+    #[tokio::test]
+    async fn notify_endpoint_overrides_registration_but_not_the_did_document() {
+        let notify_config = format!(r#"notify_endpoint = "{NOTIFY_ENDPOINT}""#);
+        let endpoint = registered_endpoint(SERVICE_ENDPOINT, &notify_config).await;
+        assert_eq!(endpoint, NOTIFY_ENDPOINT, "mirror registration endpoint");
+        assert_eq!(
+            registered_endpoint("http://bobbin.example/", &notify_config).await,
+            NOTIFY_ENDPOINT,
+            "https is required for the notify endpoint, not the did document"
+        );
+    }
+
+    #[tokio::test]
+    async fn notify_endpoint_defaults_to_service_endpoint() {
+        assert_eq!(
+            registered_endpoint(SERVICE_ENDPOINT, "").await,
+            SERVICE_ENDPOINT
+        );
+    }
 
     #[tokio::test(start_paused = true)]
     async fn drain_returns_immediately_when_task_already_done() {

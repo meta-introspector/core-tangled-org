@@ -803,6 +803,7 @@ dependencies = [
  "opentelemetry_sdk",
  "rustls",
  "serde",
+ "serde_json",
  "socket2",
  "thiserror 2.0.18",
  "tikv-jemalloc-ctl",
@@ -815,6 +816,7 @@ dependencies = [
  "tracing-subscriber",
  "trusted-proxies",
  "url",
+ "wiremock",
 ]
 
 [[package]]

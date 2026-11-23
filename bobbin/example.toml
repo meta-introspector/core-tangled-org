@@ -211,10 +211,15 @@
 # Can also be specified via environment variable `BOBBIN_PRIVATE_SYNC_PRIVATE_KEY`.
 #private_key =
 
-# this instance's https endpoint for mirror notices and `#tangled_indexer`.
+# the public base url in bobbin's did doc, the same for every instance.
 #
 # Can also be specified via environment variable `BOBBIN_PRIVATE_SYNC_SERVICE_ENDPOINT`.
 #service_endpoint =
+
+# where the mirror reaches this instance. defaults to `service_endpoint`.
+#
+# Can also be specified via environment variable `BOBBIN_PRIVATE_SYNC_NOTIFY_ENDPOINT`.
+#notify_endpoint =
 
 # Number of seconds that we wait between poll requests.
 #
@@ -250,7 +255,7 @@
 # Required! This value must be specified.
 #did =
 
-# How long a viewer token names its viewer, from `org.tangled.temp.viewer.createToken` or
+# How long a viewer token stays valid, from `org.tangled.temp.viewer.createToken` or
 # as the `org.tangled.temp.viewer.createSession` cookie.
 #
 # Can also be specified via environment variable `BOBBIN_VIEWER_TTL_SECS`.

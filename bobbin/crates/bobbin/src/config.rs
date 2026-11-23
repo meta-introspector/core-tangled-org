@@ -64,6 +64,7 @@ const KNOWN_KEYS: &[&str] = &[
     "posthog.environment",
     "private_sync.private_key",
     "private_sync.service_endpoint",
+    "private_sync.notify_endpoint",
     "private_sync.poll_secs",
     "private_sync.scheme",
     "private_sync.allow_private_hosts",
@@ -116,6 +117,7 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_POSTHOG_ENV",
     "BOBBIN_PRIVATE_SYNC_PRIVATE_KEY",
     "BOBBIN_PRIVATE_SYNC_SERVICE_ENDPOINT",
+    "BOBBIN_PRIVATE_SYNC_NOTIFY_ENDPOINT",
     "BOBBIN_PRIVATE_SYNC_POLL_SECS",
     "BOBBIN_PRIVATE_SYNC_SCHEME",
     "BOBBIN_PRIVATE_SYNC_ALLOW_PRIVATE_HOSTS",
@@ -362,7 +364,7 @@ pub struct ServiceAuthConfig {
     #[config(env = "BOBBIN_SERVICE_DID")]
     pub did: Did,
 
-    /// How long a viewer token names its viewer, from `org.tangled.temp.viewer.createToken` or
+    /// How long a viewer token stays valid, from `org.tangled.temp.viewer.createToken` or
     /// as the `org.tangled.temp.viewer.createSession` cookie.
     #[config(env = "BOBBIN_VIEWER_TTL_SECS", default = 604_800)]
     pub viewer_ttl_secs: u64,
@@ -441,9 +443,13 @@ pub struct PrivateSyncConfig {
     #[config(env = "BOBBIN_PRIVATE_SYNC_PRIVATE_KEY")]
     pub private_key: Option<String>,
 
-    /// this instance's https endpoint for mirror notices and `#tangled_indexer`.
+    /// the public base url in bobbin's did doc, the same for every instance.
     #[config(env = "BOBBIN_PRIVATE_SYNC_SERVICE_ENDPOINT")]
     pub service_endpoint: Option<Url>,
+
+    /// where the mirror reaches this instance. defaults to `service_endpoint`.
+    #[config(env = "BOBBIN_PRIVATE_SYNC_NOTIFY_ENDPOINT")]
+    pub notify_endpoint: Option<Url>,
 
     /// Number of seconds that we wait between poll requests. Unused when `mirror.did` is set.
     #[config(env = "BOBBIN_PRIVATE_SYNC_POLL_SECS", default = 60)]
@@ -755,6 +761,7 @@ mod tests {
         PrivateSyncConfig {
             private_key: None,
             service_endpoint: None,
+            notify_endpoint: None,
             poll_secs,
             scheme,
             allow_private_hosts: false,
