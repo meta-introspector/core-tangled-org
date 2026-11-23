@@ -1,6 +1,11 @@
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitIndexedRecord } from "#lib/api/awaitRecord.ts";
-import { createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
+import {
+	createAuthenticatedBobbinClient,
+	createBobbinClient,
+	type BobbinContext
+} from "#lib/api/client.ts";
+import { getBrowserAuth } from "#lib/auth.svelte.ts";
 import type { Main as DeclarationRecord } from "#lib/api/lexicons/types/org/tangled/repo/declaration.ts";
 import { deletePocketRecord, putPocketRecord, readPocketRecord } from "#lib/api/pocket.ts";
 import { fetchRepoByName } from "#lib/api/repo.ts";
@@ -16,7 +21,7 @@ export const nameTaken = async (
 	rkey: Rkey,
 	hidden: boolean
 ): Promise<boolean> => {
-	// client without an agent keeps the proposed name off the owner's pds
+	// client without an agent doesn't put the proposed name in the owner's pds
 	const bobbin = createBobbinClient({ serviceUrl: pocket.serviceUrl });
 	if (await fetchRepoByName(bobbin, agent.sub, rkey)) return true;
 	const held = await readPocketRecord<DeclarationRecord>(
@@ -45,7 +50,10 @@ export const declarationsIn = (
 	hidden: boolean
 ): Declarations => {
 	if (hidden) {
-		const pocket = createBobbinClient({ serviceUrl: bobbinUrl, agent });
+		const pocket = createAuthenticatedBobbinClient(
+			{ bobbinUrl, pocketServiceDid: getBrowserAuth()?.pocketServiceDid },
+			agent
+		);
 		return {
 			read: async (rkey) => {
 				const value = await readPocketRecord<DeclarationRecord>(

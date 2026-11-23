@@ -18,7 +18,7 @@
 	import { restoreAvatarVersions } from "#lib/avatar.ts";
 	import { attestToPocketAt } from "#lib/api/attestation.ts";
 	import { keepLeasesFor, stopLeases } from "#lib/api/leases.ts";
-	import { createBobbinClient } from "#lib/api/client.ts";
+	import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
 	import { setBlobUrl } from "#lib/markup/paths.ts";
 	import { setSsrBudget } from "#lib/ssr/render.ts";
 	import { fillsViewport } from "#lib/components/repo/pipelines/fillViewport.ts";
@@ -61,9 +61,9 @@
 	$effect(() => {
 		const agent = auth.agent;
 		if (!agent) return stopLeases();
-		const { bobbinUrl, primaryKnotHostname } = untrack(() => data.publicConfig);
+		const { primaryKnotHostname } = untrack(() => data.publicConfig);
 		return keepLeasesFor(
-			createBobbinClient({ serviceUrl: bobbinUrl, agent }),
+			createAuthenticatedBobbinClient(auth, agent),
 			agent,
 			primaryKnotHostname
 		);

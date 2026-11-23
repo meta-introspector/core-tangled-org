@@ -130,6 +130,9 @@ const load = async ({
 	vi.doMock("./write", () => ({ createRecord, putRecord, deleteRecord, readRecord }));
 	vi.doMock("./client", () => ({
 		ClientResponseError,
+		createAuthenticatedBobbinClient: ({ bobbinUrl }: { bobbinUrl: string }) => ({
+			serviceUrl: bobbinUrl
+		}),
 		createBobbinClient: ({
 			serviceUrl,
 			agent: caller

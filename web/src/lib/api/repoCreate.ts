@@ -4,7 +4,12 @@ import { didOf, recordKeyOf } from "#lib/api/syntax.ts";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitIndexedRecord } from "#lib/api/awaitRecord.ts";
 import { hostForKnot, serviceUrlFor, spindleHostFor } from "#lib/api/_request.ts";
-import { createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
+import {
+	createAuthenticatedBobbinClient,
+	createBobbinClient,
+	type BobbinContext
+} from "#lib/api/client.ts";
+import { getBrowserAuth } from "#lib/auth.svelte.ts";
 import { branches } from "#lib/api/knotmirror.ts";
 import { declareRepo } from "#lib/api/pipelineActions.ts";
 import { mainSchema as createRepoSchema } from "#lib/api/lexicons/types/org/tangled/repo/createRepo.ts";
@@ -194,7 +199,10 @@ export const createRepo = async (
 	if (!input.knot) throw new Error("Select a knot.");
 	if (agent.sub !== input.ownerDid) throw new Error("The active account changed. Try again.");
 
-	const pocket = createBobbinClient({ serviceUrl: bobbinUrl, agent });
+	const pocket = createAuthenticatedBobbinClient(
+		{ bobbinUrl, pocketServiceDid: getBrowserAuth()?.pocketServiceDid },
+		agent
+	);
 	if (await nameTaken(agent, pocket, recordKeyOf(rkey), Boolean(input.private)))
 		throw new Error(
 			`A repository named "${name}" already exists in your account. Choose another name.`

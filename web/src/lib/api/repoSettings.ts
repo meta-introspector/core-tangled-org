@@ -4,7 +4,8 @@ import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitDeletedRecord, awaitIndexedRecord } from "#lib/api/awaitRecord.ts";
 import { DECLARATION_COLLECTION, declarationsIn, nameTaken } from "#lib/api/declaration.ts";
 import { serviceClient, spindleHostFor } from "#lib/api/_request.ts";
-import { createBobbinClient } from "#lib/api/client.ts";
+import { createAuthenticatedBobbinClient, createBobbinClient } from "#lib/api/client.ts";
+import { getBrowserAuth } from "#lib/auth.svelte.ts";
 import { createGrant, eraseGrant, knotProcedure, updateCob, type CobRef } from "#lib/api/cob.ts";
 import { pingIndexNow } from "#lib/api/indexnow.ts";
 import { mainSchema as deleteRepoSchema } from "#lib/api/lexicons/types/org/tangled/repo/deleteRepo.ts";
@@ -94,7 +95,10 @@ export const renameRepo = async (
 		await saveManifest(agent, bobbinUrl, repo, rename);
 		return;
 	}
-	const pocket = createBobbinClient({ serviceUrl: bobbinUrl, agent });
+	const pocket = createAuthenticatedBobbinClient(
+		{ bobbinUrl, pocketServiceDid: getBrowserAuth()?.pocketServiceDid },
+		agent
+	);
 	if (await nameTaken(agent, pocket, to, repo.private)) {
 		throw new Error(`A repository named "${name}" already exists in your account.`);
 	}
