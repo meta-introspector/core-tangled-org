@@ -225,13 +225,52 @@ async fn setting_the_manifest_public_publishes_a_private_repo() {
     );
 
     assert_eq!(private_spaces(&world).await, json!([]));
+    let fence = create_repo(&world, "fence", true).await;
+    world.state.index.refresh_lease(&fence, &bobbin, now);
+    world.sent();
     knot_xrpc::notify::sweep(&world.state, &mut memory).await;
-    assert!(
-        !world
-            .sent()
+    let at = UnixSeconds::new(5_000);
+    let rkey = |rkey: &str| knot_types::RecordRkey::new(rkey).unwrap();
+    world.publish(
+        &hidden,
+        &world.layout.repo_path(&hidden).unwrap(),
+        &[rkey("after")],
+        at,
+    );
+    world.publish(
+        &fence,
+        &world.layout.repo_path(&fence).unwrap(),
+        &[rkey("fence")],
+        at,
+    );
+    // one dispatcher and one queue per indexer deliver earlier notices before `fence`
+    let mut heard = Vec::new();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !heard
             .iter()
-            .any(|sent| sent.url.path() == "/xrpc/org.tangled.knot.notifyLeaseLapsed"),
-        "a published repo doesn't lapse, the indexers keep their copy"
+            .any(|sent: &common::Sent| sent.body["space"] == fence.as_str())
+        {
+            heard.extend(world.sent());
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .expect("the fence reaches bobbin");
+    let heard: Vec<_> = heard
+        .into_iter()
+        .map(|sent| (sent.url.path().to_owned(), sent.body))
+        .collect();
+    assert!(
+        !heard
+            .iter()
+            .any(|(path, _)| path == "/xrpc/org.tangled.knot.notifyLeaseLapsed"),
+        "a published repo doesn't lapse, the indexers keep their copy: {heard:?}"
+    );
+    assert!(
+        !heard
+            .iter()
+            .any(|(_, body)| body["space"] == hidden.as_str()),
+        "nothing private goes out once it's public: {heard:?}"
     );
 
     // one commit per erased indexer record, the default entry and then the blocks
