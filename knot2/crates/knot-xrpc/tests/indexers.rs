@@ -325,3 +325,27 @@ async fn an_account_named_by_a_stale_entry_lists_its_own_private_repos() {
         .collect();
     assert_eq!(spaces, vec![own.as_str()]);
 }
+
+#[tokio::test]
+async fn a_listed_indexer_reads_a_private_repo_only_while_it_holds_a_lease() {
+    let world = world_declaring(&[DESCRIBE]);
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
+    world.list_default_indexers(&hidden);
+
+    let private = asked_as_missing(
+        &hidden,
+        async |did| describe_as(&world, did, &bobbin()).await,
+        "nobody holds a lease yet",
+    )
+    .await;
+    assert_ne!(private.0, StatusCode::OK);
+
+    let (member, _, _) = describe_as(&world, &hidden, &owner()).await;
+    assert_eq!(member, StatusCode::OK);
+    let (still, _, _) = describe_as(&world, &hidden, &bobbin()).await;
+    assert_ne!(still, StatusCode::OK, "the owner's read refreshes nothing");
+
+    lease(&world, &hidden);
+    let (covered, _, body) = describe_as(&world, &hidden, &bobbin()).await;
+    assert_eq!(covered, StatusCode::OK, "{body}");
+}

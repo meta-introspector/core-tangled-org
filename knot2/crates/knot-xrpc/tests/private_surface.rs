@@ -1880,6 +1880,8 @@ async fn deleting_a_private_repo_leaves_no_public_tombstone_or_firehose_event() 
     let rig = rig(Mode::Full, Depth::Rich).await;
     let world = &rig.world;
     let delete = nsid("org.tangled.repo.deleteRepo");
+    let cursor = world.state.firehose.subscribe();
+    let before = *cursor.borrow();
     let (status, out) = post_as(
         world,
         &delete,
@@ -1889,6 +1891,11 @@ async fn deleting_a_private_repo_leaves_no_public_tombstone_or_firehose_event() 
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{out}");
+    assert_eq!(
+        *cursor.borrow(),
+        before,
+        "private delete advanced the public feed"
+    );
 
     let status_route = ROUTES
         .iter()
@@ -1916,6 +1923,20 @@ async fn deleting_a_private_repo_leaves_no_public_tombstone_or_firehose_event() 
     assert_eq!(
         deleted, missing,
         "deleted private repo must not leave a public tombstone"
+    );
+
+    let (status, out) = post_as(
+        world,
+        &delete,
+        &owner(),
+        &common::knot_service_did(),
+        json!({ "repo": rig.open.did }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    assert!(
+        *cursor.borrow() > before,
+        "public delete did not advance the public feed"
     );
 }
 

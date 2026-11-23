@@ -328,3 +328,19 @@ async fn whatever_query_comes_a_handler_sees_no_token_and_a_pinned_link_opens_on
         })
         .unwrap();
 }
+
+#[tokio::test]
+async fn a_handler_sees_the_query_a_link_was_minted_for_whatever_spelling_came() {
+    let world = World::new();
+    let app = app(&world);
+    let token = mint(&world, &canonical("a=A+b&x=1&x=2&flag="), TREE);
+    for query in [
+        "a=A+b&x=1&x=2&flag=",
+        "x=1&a=A%20b&flag&x=2",
+        "flag=&x=1&x=2&a=%41+b",
+        "%61=%41+b&x=1&flag&x=2",
+    ] {
+        let got = seen(&app, &format!("/xrpc/{TREE}?{query}&token={token}")).await;
+        assert_eq!(got, ("a=A+b&flag=&x=1&x=2".to_owned(), true), "{query}");
+    }
+}
