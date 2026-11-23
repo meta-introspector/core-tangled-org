@@ -33,6 +33,7 @@
 		repoName: string;
 		markup: MarkupContext;
 		target: Home;
+		privateRepo: boolean;
 		currentVersion: number;
 		versions: PullVersion[];
 		versionHref: (version: number) => ResolvedPathname;
@@ -49,6 +50,7 @@
 		repoName,
 		markup,
 		target,
+		privateRepo,
 		currentVersion,
 		versions,
 		versionHref,
@@ -131,6 +133,7 @@
 							{comment}
 							{markup}
 							{target}
+							{privateRepo}
 							onedit={onUpdateComment}
 							ondelete={onDeleteComment}
 							active={group.version === currentVersion}

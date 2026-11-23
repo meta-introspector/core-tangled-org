@@ -331,6 +331,7 @@
 					}}
 					markup={props.markup}
 					target={home}
+					privateRepo={props.repo.private}
 					reactions={issue.reactions}
 					reactionsAlwaysShow
 					assignees={issue.assignees}
@@ -362,6 +363,7 @@
 			bobbinUrl={props.bobbinUrl}
 			markup={props.markup}
 			target={home}
+			privateRepo={props.repo.private}
 			class="mt-md"
 		/>
 	</div>

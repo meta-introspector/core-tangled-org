@@ -4,7 +4,7 @@
 	import { reportedComment } from "#fixtures/comments.ts";
 	import ReportDialog from "#lib/components/moderation/ReportDialog.svelte";
 
-	const subject = { kind: "record" as const, ...reportedComment };
+	const subject = { kind: "record" as const, ...reportedComment, private: false };
 
 	const spam = "tools.ozone.report.defs#reasonMisleadingSpam";
 

@@ -31,7 +31,8 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 				targetBranch: undefined
 			},
 			markup: { repo: "tangled.org/core", ref: "main", host: "tangled.org" },
-			target: PDS
+			target: PDS,
+			privateRepo: false
 		}
 	});
 </script>

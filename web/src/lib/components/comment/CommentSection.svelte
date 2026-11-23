@@ -22,6 +22,7 @@
 		subjectCid?: string;
 		markup: MarkupContext;
 		target: Home;
+		privateRepo: boolean;
 		bobbinUrl?: string;
 		class?: string;
 	}
@@ -32,6 +33,7 @@
 		subjectCid,
 		markup,
 		target,
+		privateRepo,
 		bobbinUrl,
 		class: className = ""
 	}: Props = $props();
@@ -63,6 +65,7 @@
 		{subjectCid}
 		{markup}
 		{target}
+		{privateRepo}
 		{onsubmitted}
 		{onedited}
 		{ondeleted}

@@ -23,6 +23,7 @@
 			labelerDid: "did:plc:labeler",
 			subjectUri: reportedComment.uri,
 			subjectCid: reportedComment.cid,
+			subjectPrivate: false,
 			authorDid: "did:plc:bob",
 			authorHandle: "bob.tngl.sh"
 		}

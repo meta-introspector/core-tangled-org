@@ -21,7 +21,6 @@
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
 	import ReportItems from "#lib/components/moderation/ReportItems.svelte";
-	import { createReporting } from "#lib/components/moderation/reporting.svelte.ts";
 	import type { MarkupContext } from "#lib/markup/index.ts";
 	import Markup from "#lib/components/ui/Markup.svelte";
 	import PullReviewCommentEditor from "#lib/components/repo/pulls/PullReviewCommentEditor.svelte";
@@ -36,6 +35,7 @@
 		preferChangeId?: boolean;
 		reactions?: ReactionGroup[];
 		target: Home;
+		privateRepo: boolean;
 		markup: MarkupContext;
 		onedit: (edited: CommentView, blobs: Blob[]) => Promise<void>;
 		ondelete: (comment: CommentView) => Promise<void>;
@@ -52,6 +52,7 @@
 		preferChangeId = false,
 		reactions,
 		target,
+		privateRepo,
 		markup,
 		onedit,
 		ondelete,
@@ -60,7 +61,6 @@
 
 	const auth = getAuth();
 	const currentUser = $derived(auth?.currentUser ?? null);
-	const reporting = createReporting();
 	// the comment lives in the repo's account, so its images do too
 	const owner = $derived(didOf(didFromUri(comment.uri)));
 
@@ -202,10 +202,9 @@
 					>
 						Copy AT URI
 					</DropdownItem>
-					{#if reporting.canReport(comment.authorDid)}
-						<Separator />
-					{/if}
 					<ReportItems
+						separate
+						subjectPrivate={privateRepo}
 						subjectUri={comment.uri}
 						subjectCid={comment.cid}
 						subjectNoun="comment"

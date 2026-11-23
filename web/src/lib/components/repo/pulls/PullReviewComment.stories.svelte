@@ -16,6 +16,7 @@
 	const stale = {
 		markup: sampleMarkup,
 		target: PDS,
+		privateRepo: false,
 		onedit: async () => {},
 		ondelete: async () => {}
 	};

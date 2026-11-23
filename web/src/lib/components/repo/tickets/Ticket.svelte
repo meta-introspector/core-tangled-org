@@ -42,6 +42,7 @@
 		markup: MarkupContext;
 		reactions?: ReactionGroup[];
 		target: Home;
+		privateRepo: boolean;
 		reactionsAlwaysShow?: boolean;
 		reactionsSummary?: "phone" | "always";
 		targetBranchHref?: ResolvedPathname;
@@ -73,6 +74,7 @@
 		markup,
 		reactions = [],
 		target,
+		privateRepo,
 		reactionsAlwaysShow = false,
 		reactionsSummary = "phone",
 		targetBranchHref,
@@ -134,6 +136,7 @@
 		<div class="ml-auto flex items-center gap-2xs self-start">
 			<TicketMoreMenu
 				subject={ticket}
+				{privateRepo}
 				{isPull}
 				canEdit={isAuthor && !!onedit}
 				{editing}

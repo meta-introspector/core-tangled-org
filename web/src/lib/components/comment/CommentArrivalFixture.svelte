@@ -41,7 +41,14 @@
 		{/each}
 	</div>
 	<div data-testid="arrival-list" class="flex flex-col gap-md">
-		<CommentList target={PDS} {threads} {subjectUri} {subjectCid} {markup} />
+		<CommentList
+			target={PDS}
+			privateRepo={false}
+			{threads}
+			{subjectUri}
+			{subjectCid}
+			{markup}
+		/>
 		<div data-testid="arrival-end" class="h-8 rounded-md bg-background-subtle"></div>
 	</div>
 </div>

@@ -13,7 +13,6 @@
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
 	import ReportItems from "#lib/components/moderation/ReportItems.svelte";
-	import { createReporting } from "#lib/components/moderation/reporting.svelte.ts";
 	import { createAuthorGate } from "#lib/components/moderation/gate.svelte.ts";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
 	import Separator from "#lib/components/ui/Separator.svelte";
@@ -39,6 +38,7 @@
 		subjectCid?: string;
 		markup: MarkupContext;
 		target: Home;
+		privateRepo: boolean;
 		onsubmitted?: (submitted: ThreadInput) => void;
 		onedited?: (edited: ThreadInput) => void;
 		ondeleted?: (uri: string) => void;
@@ -50,6 +50,7 @@
 		subjectCid,
 		markup,
 		target,
+		privateRepo,
 		onsubmitted,
 		onedited,
 		ondeleted
@@ -57,7 +58,6 @@
 
 	const auth = getAuth();
 	const currentUser = $derived(auth?.currentUser ?? null);
-	const reporting = createReporting();
 	const selfGate = createAuthorGate(
 		() => thread.self.moderation,
 		() => thread.self.authorDid,
@@ -151,10 +151,9 @@
 			<DropdownItem icon={Globe} onclick={() => navigator.clipboard.writeText(comment.uri)}>
 				Copy AT URI
 			</DropdownItem>
-			{#if reporting.canReport(comment.authorDid)}
-				<Separator />
-			{/if}
 			<ReportItems
+				separate
+				subjectPrivate={privateRepo}
 				subjectUri={comment.uri}
 				subjectCid={comment.cid}
 				subjectNoun={noun}

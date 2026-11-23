@@ -11,6 +11,7 @@
 		subjectCid?: string;
 		markup: MarkupContext;
 		target: Home;
+		privateRepo: boolean;
 		onsubmitted?: (submitted: ThreadInput) => void;
 		onedited?: (edited: ThreadInput) => void;
 		ondeleted?: (uri: string) => void;
@@ -22,6 +23,7 @@
 		subjectCid,
 		markup,
 		target,
+		privateRepo,
 		onsubmitted,
 		onedited,
 		ondeleted
@@ -38,6 +40,7 @@
 					{subjectCid}
 					{markup}
 					{target}
+					{privateRepo}
 					{onsubmitted}
 					{onedited}
 					{ondeleted}

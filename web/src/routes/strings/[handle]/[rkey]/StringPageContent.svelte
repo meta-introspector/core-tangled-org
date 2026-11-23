@@ -146,6 +146,7 @@
 		<CommentSection
 			bind:comments
 			target={PDS}
+			privateRepo={false}
 			subjectUri={loaded.uri}
 			subjectCid={loaded.cid}
 			{bobbinUrl}

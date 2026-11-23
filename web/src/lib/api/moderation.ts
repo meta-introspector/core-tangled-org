@@ -15,7 +15,8 @@ type KnownOf<T> = T extends string ? (string extends T ? never : T) : never;
 export type KnownReasonType = KnownOf<ReasonType>;
 
 export type ReportSubject =
-	{ kind: "account"; did: string } | { kind: "record"; uri: string; cid: string };
+	| { kind: "account"; did: string }
+	| { kind: "record"; uri: string; cid: string; private: boolean | undefined };
 
 export interface ReportInput {
 	subject: ReportSubject;
@@ -39,6 +40,8 @@ export const createReport = async (
 	labelerDid: string,
 	{ subject, reasonType, reason }: ReportInput
 ): Promise<ReportOutput> => {
+	if (subject.kind === "record" && subject.private !== false)
+		throw new Error("Private records cannot be reported.");
 	const rpc = createClient(agent, serviceAudience("moderation", didOf(labelerDid)));
 	return ok(
 		rpc.call(createReportSchema, {

@@ -147,7 +147,8 @@
 			comments,
 			filter: { selected: commits, hideGeneral: false, showOtherCommits: false },
 			onUpdateComment: async () => {},
-			target: PDS
+			target: PDS,
+			privateRepo: false
 		}
 	});
 </script>

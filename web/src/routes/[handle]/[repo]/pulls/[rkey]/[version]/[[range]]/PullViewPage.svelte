@@ -1306,6 +1306,7 @@
 						{/if}
 						<TicketMoreMenu
 							subject={pull}
+							privateRepo={data.repo.private}
 							isPull
 							size="small"
 							canEdit={isAuthor}
@@ -1332,6 +1333,7 @@
 					ticket={pull}
 					markup={data.markup}
 					target={repoHome}
+					privateRepo={data.repo.private}
 					{targetBranchHref}
 					{source}
 					branches={targetBranches.data?.map((branch) => branch.name)}
@@ -1615,6 +1617,7 @@
 											filter={{ selected, hideGeneral, showOtherCommits }}
 											preferChangeId={view.mode === "interdiff"}
 											target={repoHome}
+											privateRepo={data.repo.private}
 											onUpdateComment={updateComment}
 											onDeleteComment={removeComment}
 										/>
