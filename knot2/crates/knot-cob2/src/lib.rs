@@ -10,6 +10,7 @@
 mod error;
 pub mod git;
 pub mod index;
+pub mod mst;
 mod proof;
 mod read;
 mod write;
