@@ -1,9 +1,19 @@
 package spindle
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
+	"time"
+
+	"github.com/bluesky-social/indigo/atproto/atcrypto"
+	"github.com/bluesky-social/indigo/atproto/auth"
+	"github.com/bluesky-social/indigo/atproto/identity"
+	"github.com/bluesky-social/indigo/atproto/syntax"
 
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/knotclient"
@@ -27,13 +37,75 @@ func TestAPrivateRepoIsServedOnlyOnceItsOwnerDeclaredIt(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	if err := env.s.DeclareRepo(ctx, testNewOwner, testRepoDid); !errors.Is(err, knotclient.ErrNotFound) {
-		t.Fatalf("someone else declaring = %v, want the repo to look missing", err)
-	}
-	env.wantNoRows(t)
-
-	if err := env.s.DeclareRepo(ctx, testOwner, testRepoDid); err != nil {
+	key, err := atcrypto.GeneratePrivateKeyP256()
+	if err != nil {
 		t.Fatal(err)
+	}
+	pub, err := key.PublicKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := env.s.res.Directory().(*identity.MockDirectory)
+	for _, actor := range []syntax.DID{testOwner, testNewOwner} {
+		ident, err := dir.LookupDID(ctx, actor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ident.Keys = map[string]identity.VerificationMethod{
+			"atproto": {Type: "Multikey", PublicKeyMultibase: pub.Multibase()},
+		}
+		dir.Insert(*ident)
+	}
+	router := env.s.XrpcRouter()
+	declare := func(actor, repo syntax.DID) *httptest.ResponseRecorder {
+		t.Helper()
+		method := syntax.NSID(org_tangled.CiDeclareRepoNSID)
+		token, err := auth.SignServiceAuth(actor, env.spindleDid(), time.Minute, &method, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := json.Marshal(org_tangled.CiDeclareRepo_Input{Repo: repo.String()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest(http.MethodPost, "/"+method.String(), bytes.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		return w
+	}
+
+	const absent = syntax.DID("did:plc:absentdeclaration")
+	missing := declare(testNewOwner, absent)
+	var answer struct{ Error string }
+	if err := json.Unmarshal(missing.Body.Bytes(), &answer); err != nil || missing.Code != http.StatusNotFound || answer.Error != "RepoNotFound" {
+		t.Fatalf("absent repo declaration = %d %q, want 404 RepoNotFound", missing.Code, missing.Body)
+	}
+	assertUndeclared := func() {
+		t.Helper()
+		if declarer, err := env.s.db.RepoDeclarer(testRepoDid); err != nil || declarer != "" {
+			t.Fatalf("refused declaration stored %q (%v), want none", declarer, err)
+		}
+		env.wantNoRows(t)
+	}
+	const otherSpindle = "did:web:other.spindle.example"
+	for _, spindle := range []string{env.spindleDid(), otherSpindle} {
+		env.privateManifest(spindle)
+		got := declare(testNewOwner, testRepoDid)
+		if got.Code != missing.Code || got.Body.String() != missing.Body.String() {
+			t.Fatalf("non-owner declaration for %s = %d %q, want the absent response", spindle, got.Code, got.Body)
+		}
+		assertUndeclared()
+	}
+	other := declare(testOwner, testRepoDid)
+	if err := json.Unmarshal(other.Body.Bytes(), &answer); err != nil || other.Code != http.StatusBadRequest || answer.Error != "OtherSpindle" {
+		t.Fatalf("owner declaration for another spindle = %d %q, want 400 OtherSpindle", other.Code, other.Body)
+	}
+	assertUndeclared()
+
+	env.privateManifest(env.spindleDid())
+	if got := declare(testOwner, testRepoDid); got.Code != http.StatusOK {
+		t.Fatalf("owner declaration = %d %q, want 200", got.Code, got.Body)
 	}
 	if rows := env.rows(t); len(rows) != 1 || rows[0].Owner != testOwner {
 		t.Fatalf("rows = %+v, want the declared repo served", rows)

@@ -34,7 +34,7 @@ func (x *Xrpc) handleOrgTangledCiDeclareRepo(w http.ResponseWriter, r *http.Requ
 	err = x.Declarer.DeclareRepo(r.Context(), actorDid, repoDid)
 	switch {
 	case errors.Is(err, knotclient.ErrNotFound), errors.Is(err, knotclient.ErrNoKnot), errors.Is(err, identity.ErrDIDNotFound):
-		writeError(w, xrpcerr.NewXrpcError(xrpcerr.WithTag("RepoNotFound"), xrpcerr.WithError(err)), http.StatusNotFound)
+		writeError(w, xrpcerr.RepoNotFoundError, http.StatusNotFound)
 	case errors.Is(err, ErrOtherSpindle):
 		writeError(w, xrpcerr.NewXrpcError(xrpcerr.WithTag("OtherSpindle"), xrpcerr.WithError(err)), http.StatusBadRequest)
 	case err != nil:

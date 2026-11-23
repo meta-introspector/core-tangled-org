@@ -389,9 +389,6 @@ func (s *Spindle) DeclareRepo(ctx context.Context, caller, repoDid syntax.DID) e
 	if err := s.knots.GetRecord(ctx, k, repoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, &manifest); err != nil {
 		return err
 	}
-	if manifest.Spindle == nil || *manifest.Spindle != s.cfg.Server.Did().String() {
-		return xrpc.ErrOtherSpindle
-	}
 	owner, _, _, err := manifestIdentity(&manifest)
 	if err != nil {
 		return err
@@ -399,6 +396,9 @@ func (s *Spindle) DeclareRepo(ctx context.Context, caller, repoDid syntax.DID) e
 	// strangers get the same not found as for no repo at all
 	if owner != caller {
 		return knotclient.ErrNotFound
+	}
+	if manifest.Spindle == nil || *manifest.Spindle != s.cfg.Server.Did().String() {
+		return xrpc.ErrOtherSpindle
 	}
 	if err := s.db.DeclareRepo(repoDid, owner); err != nil {
 		return err
