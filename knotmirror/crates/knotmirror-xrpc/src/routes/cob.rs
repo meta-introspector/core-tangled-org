@@ -307,14 +307,14 @@ mod tests {
             }
         }
 
-        async fn put(&mut self, rkey: &str, record: Object) -> String {
-            let mut tx = self.store.begin(&mut self.mst).await.unwrap();
+        fn put(&mut self, rkey: &str, record: Object) -> String {
+            let mut tx = self.store.begin(&mut self.mst).unwrap();
             let expect = tx.cid_after_this_write(&at(rkey)).unwrap();
             tx.put(at(rkey), expect, record).unwrap();
             self.time = Datetime::new(*self.time.as_ref() + chrono::Duration::seconds(1));
             let rev = Tid::from_datetime(LimitedU32::MIN, self.time.as_ref().to_utc());
             let key = k256::ecdsa::SigningKey::from_slice(&[7; 32]).unwrap();
-            let committed = tx.commit(&repo(), &key, |_| rev, &self.time).await.unwrap();
+            let committed = tx.commit(&repo(), &key, |_| rev, &self.time).unwrap();
             committed.id.to_string()
         }
 
@@ -354,13 +354,13 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn versions_read_oldest_first_from_the_chain() {
+    #[test]
+    fn versions_read_oldest_first_from_the_chain() {
         let mut mirror = Mirror::new();
-        let opened = mirror.put("a", by(Some("did:plc:amy"))).await;
-        mirror.put("b", by(Some("did:plc:bob"))).await;
-        let edited = mirror.put("a", by(Some("did:plc:maintainer"))).await;
-        let deleted = mirror.put("a", erased()).await;
+        let opened = mirror.put("a", by(Some("did:plc:amy")));
+        mirror.put("b", by(Some("did:plc:bob")));
+        let edited = mirror.put("a", by(Some("did:plc:maintainer")));
+        let deleted = mirror.put("a", erased());
 
         let versions = mirror.versions("a");
         let seen: Vec<_> = versions
@@ -383,13 +383,13 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn origins_name_the_first_editor_and_page_by_rkey() {
+    #[test]
+    fn origins_name_the_first_editor_and_page_by_rkey() {
         let mut mirror = Mirror::new();
-        let c = mirror.put("c", by(Some("did:plc:cat"))).await;
-        let a = mirror.put("a", by(Some("did:plc:amy"))).await;
-        mirror.put("a", by(Some("did:plc:maintainer"))).await;
-        let b = mirror.put("b", by(None)).await;
+        let c = mirror.put("c", by(Some("did:plc:cat")));
+        let a = mirror.put("a", by(Some("did:plc:amy")));
+        mirror.put("a", by(Some("did:plc:maintainer")));
+        let b = mirror.put("b", by(None));
 
         let (first, cursor) = mirror.origins(None, 2);
         assert_eq!(
