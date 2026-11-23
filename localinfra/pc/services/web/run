@@ -4,5 +4,7 @@ set -a
 . "$TNGL_PC/services/web/web.env"
 set +a
 
-default='cd "$TNGL_ROOT/web" && exec "$WEB_BIN" preview --host 127.0.0.1 --port "$TNGL_WEB_PORT" --strictPort'
+default='cd "$TNGL_ROOT/web" &&
+	NODE_ENV=production HOST=127.0.0.1 PORT="$TNGL_WEB_PORT" BUN_FEATURE_FLAG_EXPERIMENTAL_HTTP2_CLIENT=1 \
+	exec "$WEB_BIN" build/index.js'
 exec sh -c "${WEB_CMD:-$default}"

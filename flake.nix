@@ -681,7 +681,10 @@
           ${gomod2nix.legacyPackages.${system}.gomod2nix}/bin/gomod2nix generate --outdir ./nix
         '');
       };
-      localinfra = {
+      localinfra = let
+        # adapter-bun needs bun 1.4, but stable still ships 1.3
+        servicePkgs = pkgs // {inherit (nixpkgs-pds.legacyPackages.${system}) bun;};
+      in {
         type = "app";
         program =
           (pkgs.writeShellApplication {
@@ -694,7 +697,7 @@
                 file = ./localinfra/pc/services + "/${name}/packages";
               in
                 lib.optionals (builtins.pathExists file)
-                (map (attr: pkgs.${attr}) (lib.filter (attr: attr != "") (lib.splitString "\n" (builtins.readFile file)))))
+                (map (attr: servicePkgs.${attr}) (lib.filter (attr: attr != "") (lib.splitString "\n" (builtins.readFile file)))))
               (lib.attrNames (builtins.readDir ./localinfra/pc/services))
               ++ devTools system;
             text = ''
