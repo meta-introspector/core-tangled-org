@@ -473,6 +473,16 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
+    "knot-reads" = rec {
+      packageId = "knot-reads";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "knot-reads";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
     "knot-receive" = rec {
       packageId = "knot-receive";
       build = internal.buildRustCrateWithFeatures {
@@ -13239,7 +13249,7 @@ rec {
           "sha1" = [ "gix-hash/sha1" ];
           "sha256" = [ "gix-hash/sha256" ];
         };
-        resolvedDefaultFeatures = [ "describe" "merge_base" ];
+        resolvedDefaultFeatures = [ "default" "describe" "merge_base" ];
       };
       "gix-revwalk" = rec {
         crateName = "gix-revwalk";
@@ -19118,6 +19128,10 @@ rec {
             packageId = "gix-archive";
           }
           {
+            name = "gix-commitgraph";
+            packageId = "gix-commitgraph";
+          }
+          {
             name = "gix-hash";
             packageId = "gix-hash";
             features = [ "sha1" "sha256" ];
@@ -19135,6 +19149,10 @@ rec {
           {
             name = "knot-cache";
             packageId = "knot-cache";
+          }
+          {
+            name = "knot-reads";
+            packageId = "knot-reads";
           }
           {
             name = "knot-resource";
@@ -19360,8 +19378,8 @@ rec {
             packageId = "gengo-language";
           }
           {
-            name = "knot-git";
-            packageId = "knot-git";
+            name = "knot-reads";
+            packageId = "knot-reads";
           }
           {
             name = "knot-types";
@@ -20011,6 +20029,57 @@ rec {
           {
             name = "tempfile";
             packageId = "tempfile";
+          }
+        ];
+
+      };
+      "knot-reads" = rec {
+        crateName = "knot-reads";
+        version = "1.20.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-reads; };
+        libName = "knot_reads";
+        dependencies = [
+          {
+            name = "gix-actor";
+            packageId = "gix-actor";
+          }
+          {
+            name = "gix-commitgraph";
+            packageId = "gix-commitgraph";
+          }
+          {
+            name = "gix-diff";
+            packageId = "gix-diff";
+          }
+          {
+            name = "gix-hash";
+            packageId = "gix-hash";
+            features = [ "sha1" "sha256" ];
+          }
+          {
+            name = "gix-object";
+            packageId = "gix-object";
+          }
+          {
+            name = "gix-revision";
+            packageId = "gix-revision";
+          }
+          {
+            name = "gix-traverse";
+            packageId = "gix-traverse";
+          }
+          {
+            name = "knot-storage";
+            packageId = "knot-storage";
+          }
+          {
+            name = "knot-types";
+            packageId = "knot-types";
+          }
+          {
+            name = "thiserror";
+            packageId = "thiserror 2.0.18";
           }
         ];
 
@@ -21121,6 +21190,10 @@ rec {
           {
             name = "knot-pack";
             packageId = "knot-pack";
+          }
+          {
+            name = "knot-reads";
+            packageId = "knot-reads";
           }
           {
             name = "knot-receive";
