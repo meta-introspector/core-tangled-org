@@ -5,6 +5,7 @@ import { NO_ACCESS, resolveRepoAccess } from "#lib/api/access.ts";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { getStarRkey, getSubscriptionRkey } from "#lib/api/graph.ts";
 import { canonicalHandle, profileIdentifier, resolveMiniDoc } from "#lib/api/identity.ts";
+import { isPublicManifest } from "#lib/api/public.ts";
 import { early, hold, orNull, settle, stream, toHttpError } from "#lib/api/load.ts";
 import type { RepoRecord } from "#lib/api/records.ts";
 import { repoSyncing, resolveRepoByName, resolveRepoByRepoDid } from "#lib/api/repo.ts";
@@ -66,7 +67,7 @@ export const load: LayoutServerLoad = async (event) => {
 			knot,
 			spindle: tryHostForKnot(record.spindle),
 			spindleNamed: record.spindle,
-			private: record.visibility === "private",
+			private: !isPublicManifest(record),
 			description: record.description,
 			createdAt: record.createdAt,
 			website: record.website,

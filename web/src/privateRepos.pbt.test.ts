@@ -1031,6 +1031,7 @@ const describeStep = ({ config, name, probes, steps }: Case, index: number) => {
 };
 
 const publicOnlyProbes = new Map([
+	["/[handle]/[repo]/search", '"query":"kelp"'],
 	["/[handle]/[repo]/artifacts/[rkey]", ARTIFACT],
 	["/[handle]/[repo]/commit-statuses", '"' + SHA + '":']
 ]);
