@@ -7,7 +7,7 @@
 		slots: {
 			root: "flex flex-col",
 			toolbar:
-				"order-first flex items-center justify-between gap-md border-b border-border-default bg-background-subtle p-2xs",
+				"flex items-center justify-between gap-md border-b border-border-default bg-background-subtle p-2xs",
 			// the preview shares the field's grid cell, so once it's in, the cell grows to fit it and
 			// the hidden field drops back to its resting height
 			body: "relative grid grid-cols-[minmax(0,1fr)] [&:has([data-preview-ready])_textarea]:invisible [&:has([data-preview-ready])_textarea]:h-auto!",
@@ -187,6 +187,8 @@
 	let selectionBar = $state<ReturnType<typeof MarkdownSelectionToolbar>>();
 	let mac = $state(false);
 	let listOpen = $state(false);
+	let focused = $state(false);
+	const toolTabindex = $derived(focused ? undefined : -1);
 	let toolRow = $state<HTMLElement>();
 	let moreEl = $state<HTMLElement>();
 	const toolEls: Record<string, HTMLElement> = $state({});
@@ -409,7 +411,7 @@
 	{/each}
 {/snippet}
 
-{#snippet toolButton(tool: Tool)}
+{#snippet toolButton(tool: Tool, tabindex?: number)}
 	{@const keys = shortcutKeys(tool)}
 	<Tooltip bubbleClass={keys.length > 0 ? "pt-1" : undefined}>
 		{#snippet content()}
@@ -431,13 +433,89 @@
 			aria-label={tool.label}
 			aria-keyshortcuts={ariaShortcut(tool)}
 			disabled={disabled || preview}
+			{tabindex}
 			onclick={() => activate(tool)}
 			class="hit-area-x-1.5 overflow-visible"
 		/>
 	</Tooltip>
 {/snippet}
 
-<div class={classes.root()}>
+<div
+	class={classes.root()}
+	onfocusin={() => (focused = true)}
+	onfocusout={(event) => {
+		if (!event.currentTarget.contains(event.relatedTarget as Node | null)) focused = false;
+	}}
+>
+	{#if !compact && toolbar === true}
+		<div class={classes.toolbar()}>
+			<div
+				bind:this={toolRow}
+				role="toolbar"
+				aria-label="Formatting"
+				aria-controls={textareaId}
+				class="flex min-w-0 flex-1 items-center gap-xs overflow-x-clip [overflow-clip-margin:var(--spacing-2xs)]"
+			>
+				{#each TOOLBAR as item (item.label)}
+					<div
+						bind:this={toolEls[item.label]}
+						class={shown(item.label) ? "flex" : "hidden"}
+					>
+						{#if item.tool}
+							{@render toolButton(item.tool, toolTabindex)}
+						{:else}
+							<Tooltip content="List" disabled={listOpen}>
+								<Dropdown
+									variant="button"
+									buttonVariant="ghost"
+									size="mini"
+									label="List"
+									disabled={disabled || preview}
+									tabindex={toolTabindex}
+									onOpenChange={(open) => (listOpen = open)}
+								>
+									{#snippet trigger()}
+										<List class="size-3 shrink-0" aria-hidden="true" />
+										<ChevronDown class="size-3 shrink-0" aria-hidden="true" />
+									{/snippet}
+									{@render listItems()}
+								</Dropdown>
+							</Tooltip>
+						{/if}
+					</div>
+				{/each}
+				{#if overflowed.length > 0}
+					<div bind:this={moreEl} class="flex">
+						<MoreMenu
+							label="More formatting"
+							size="mini"
+							align="left"
+							disabled={disabled || preview}
+							tabindex={toolTabindex}
+						>
+							{#each overflowed as item (item.label)}
+								{#if item.tool}
+									{@const tool = item.tool}
+									<DropdownItem icon={tool.icon} onclick={() => activate(tool)}>
+										{tool.label}
+									</DropdownItem>
+								{:else}
+									{@render listItems()}
+								{/if}
+							{/each}
+						</MoreMenu>
+					</div>
+				{/if}
+			</div>
+			<div class="px-xs">
+				<MarkdownPreviewToggle
+					bind:checked={preview}
+					disabled={disabled || (!preview && !hasContent)}
+					tabindex={toolTabindex}
+				/>
+			</div>
+		</div>
+	{/if}
 	<div class={classes.body()}>
 		<Textarea
 			id={textareaId}
@@ -511,73 +589,6 @@
 			</div>
 		{/if}
 	</div>
-
-	{#if !compact && toolbar === true}
-		<div class={classes.toolbar()}>
-			<div
-				bind:this={toolRow}
-				role="toolbar"
-				aria-label="Formatting"
-				aria-controls={textareaId}
-				class="flex min-w-0 flex-1 items-center gap-xs overflow-x-clip [overflow-clip-margin:var(--spacing-2xs)]"
-			>
-				{#each TOOLBAR as item (item.label)}
-					<div
-						bind:this={toolEls[item.label]}
-						class={shown(item.label) ? "flex" : "hidden"}
-					>
-						{#if item.tool}
-							{@render toolButton(item.tool)}
-						{:else}
-							<Tooltip content="List" disabled={listOpen}>
-								<Dropdown
-									variant="button"
-									buttonVariant="ghost"
-									size="mini"
-									label="List"
-									disabled={disabled || preview}
-									onOpenChange={(open) => (listOpen = open)}
-								>
-									{#snippet trigger()}
-										<List class="size-3 shrink-0" aria-hidden="true" />
-										<ChevronDown class="size-3 shrink-0" aria-hidden="true" />
-									{/snippet}
-									{@render listItems()}
-								</Dropdown>
-							</Tooltip>
-						{/if}
-					</div>
-				{/each}
-				{#if overflowed.length > 0}
-					<div bind:this={moreEl} class="flex">
-						<MoreMenu
-							label="More formatting"
-							size="mini"
-							align="left"
-							disabled={disabled || preview}
-						>
-							{#each overflowed as item (item.label)}
-								{#if item.tool}
-									{@const tool = item.tool}
-									<DropdownItem icon={tool.icon} onclick={() => activate(tool)}>
-										{tool.label}
-									</DropdownItem>
-								{:else}
-									{@render listItems()}
-								{/if}
-							{/each}
-						</MoreMenu>
-					</div>
-				{/if}
-			</div>
-			<div class="px-xs">
-				<MarkdownPreviewToggle
-					bind:checked={preview}
-					disabled={disabled || (!preview && !hasContent)}
-				/>
-			</div>
-		</div>
-	{/if}
 </div>
 
 {#if owner}
