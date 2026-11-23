@@ -871,6 +871,19 @@ Errors:
 
 - `InvalidQuery`: The query failed to parse.
 
+## org.tangled.space.confirmNotify
+
+`POST`. Confirm this instance issued the token to the caller. Service auth from the knot or mirror, addressed to the indexer.
+
+Input:
+
+- `token` (string, required)
+- `challenge` (string, required)
+
+Output:
+
+- `challenge` (string, required)
+
 ## org.tangled.string.countStrings
 
 `GET`.
