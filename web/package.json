@@ -15,7 +15,7 @@
 		"format": "prettier --write .",
 		"test": "vitest --run --project server",
 		"test:client": "vitest --run --project client",
-		"test:storybook": "vitest --run --project storybook",
+		"test:storybook": "LOOKUP_CACHE_TTL_MS=0 vitest --run --project storybook",
 		"storybook": "storybook dev -p 6006",
 		"codegen": "lex-cli generate",
 		"bones": "node scripts/bones.js",
