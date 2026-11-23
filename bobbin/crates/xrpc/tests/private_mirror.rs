@@ -1654,7 +1654,7 @@ async fn ending_a_viewer_session_clears_the_cookie_it_set() {
 }
 
 #[tokio::test]
-async fn a_member_finds_code_in_a_private_repo_and_nobody_else_does() {
+async fn code_search_is_public_only() {
     let (owner, stranger) = (signer(OWNER, 3, None), signer(STRANGER, 4, None));
     let (_plc, directory) = plc_directory(&[&owner, &stranger]).await;
     let (km, slingshot, zoekt) = (
@@ -1676,30 +1676,38 @@ async fn a_member_finds_code_in_a_private_repo_and_nobody_else_does() {
     let search = CodeSearch::new(&Url::parse(&zoekt.uri()).unwrap()).unwrap();
     let state =
         state(&km, &slingshot, directory, edges, private).with_codesearch(Some(Arc::new(search)));
-    for (who, found) in [(&owner, true), (&stranger, false)] {
+    let app = router(state);
+    let get = |who, query: &str| {
         let token = viewer_token(who, BOBBIN, SEARCH_CODE);
-        let request = Request::get(format!("/xrpc/{SEARCH_CODE}?q=tide"))
+        let request = Request::get(format!("/xrpc/{SEARCH_CODE}?{query}"))
             .header("authorization", format!("Bearer {token}"))
             .body(Body::empty())
             .unwrap();
-        let response = router(state.clone()).oneshot(request).await.unwrap();
+        app.clone().oneshot(request)
+    };
+    let mut statuses = Vec::new();
+    for viewer in [&owner, &stranger] {
+        for repo in [PRIVATE, UNKNOWN] {
+            let response = get(viewer, &format!("q=privateQuery&repo={repo}"))
+                .await
+                .unwrap();
+            statuses.push(response.status());
+        }
+    }
+    let requests = zoekt.received_requests().await.unwrap();
+    let bodies: Vec<_> = requests
+        .iter()
+        .map(|r| String::from_utf8_lossy(&r.body))
+        .collect();
+    assert!(bodies.is_empty(), "zoekt received {bodies:?}");
+    assert_eq!(statuses, [StatusCode::NOT_FOUND; 4]);
+
+    for viewer in [&owner, &stranger] {
+        let response = get(viewer, "q=tide").await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
         let body: Value = serde_json::from_slice(&body).unwrap();
-        let repos: Vec<_> = body["results"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|result| result["repo"]["did"].clone())
-            .collect();
-        assert_eq!(
-            repos,
-            found
-                .then(|| json!(PRIVATE))
-                .into_iter()
-                .collect::<Vec<_>>(),
-            "{body}"
-        );
+        assert!(body["results"].as_array().unwrap().is_empty(), "{body}");
     }
 }
 

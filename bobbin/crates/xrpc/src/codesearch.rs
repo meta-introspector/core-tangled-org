@@ -21,7 +21,6 @@ pub(crate) async fn search_code(
     ExtractXrpc(params): ExtractXrpc<search_code::SearchCodeRequest>,
 ) -> Result<XrpcResponse<search_code::SearchCodeRequest>, XrpcError> {
     let viewer = auth.did().clone();
-    let state = state.seen_by(Some(&auth));
     search_code_inner(&state, Some(&viewer), params).await
 }
 
@@ -38,12 +37,6 @@ async fn search_code_inner(
     if q.is_empty() {
         return Err(XrpcError::InvalidParams("q must not be empty".into()));
     }
-    // scope by the repo's own did (meta.did)
-    let query = match &params.repo {
-        Some(did) => format!("meta.did:{did} {q}"),
-        None => q.to_owned(),
-    };
-
     let limit = params.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT) as usize;
     let offset = params
         .cursor
@@ -53,6 +46,11 @@ async fn search_code_inner(
         .map_err(|e| XrpcError::InvalidParams(format!("cursor: {e}")))?
         .unwrap_or(0);
 
+    let query = match &params.repo {
+        Some(did) if is_public_repo(state, did) => format!("meta.did:{did} {q}"),
+        Some(_) => return Err(XrpcError::NotFound),
+        None => q.to_owned(),
+    };
     let _permit = state.heavy_permit()?;
     let page = codesearch
         .search(&query, offset, limit)
@@ -123,6 +121,10 @@ async fn search_code_inner(
     }))
 }
 
+fn is_public_repo(state: &AppState, did: &Did) -> bool {
+    !state.private.refuses(did, None) && state.claims.repo(did).is_some()
+}
+
 async fn hydrate_repos(
     state: &AppState,
     viewer: Option<&Did>,
@@ -131,7 +133,7 @@ async fn hydrate_repos(
     let mut seen = HashSet::new();
     let dids: Vec<Did> = matches
         .iter()
-        .filter(|(did, _)| seen.insert(did.clone()))
+        .filter(|(did, _)| seen.insert(did.clone()) && is_public_repo(state, did))
         .map(|(did, _)| did.clone())
         .collect();
 
