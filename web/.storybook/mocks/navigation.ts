@@ -6,7 +6,7 @@ import {
 	afterNavigate as mockAfterNavigate,
 	invalidateAll
 } from "@storybook/sveltekit/internal/mocks/app/navigation";
-import type { AfterNavigate, BeforeNavigate, NavigationTarget } from "@sveltejs/kit";
+import type { AfterNavigate, BeforeNavigate, NavigationTarget } from "$app/navigation";
 import { onMount, settled } from "svelte";
 
 export const refreshAll = invalidateAll;

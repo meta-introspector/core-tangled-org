@@ -35,7 +35,7 @@
 	import type { PipelineSummary } from "#lib/components/repo/types.ts";
 	import { serviceAuth } from "#storybook/respond.ts";
 	import { replayNavigation } from "#storybook/mocks/navigation.ts";
-	import type { NavigationTarget } from "@sveltejs/kit";
+	import type { NavigationTarget } from "$app/navigation";
 
 	type PullViewRouteData = ComponentProps<typeof PullViewRoute>["data"];
 

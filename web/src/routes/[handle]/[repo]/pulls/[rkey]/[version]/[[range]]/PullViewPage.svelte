@@ -7,8 +7,7 @@
 	import { prefersReducedMotion } from "svelte/motion";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { pullCard } from "#lib/seo/og.ts";
-	import { afterNavigate, beforeNavigate, goto } from "$app/navigation";
-	import type { NavigationTarget } from "@sveltejs/kit";
+	import { afterNavigate, beforeNavigate, goto, type NavigationTarget } from "$app/navigation";
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
 	import ChevronUp from "$icon/chevron-up";
