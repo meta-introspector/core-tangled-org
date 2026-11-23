@@ -22,11 +22,18 @@ type SpaceRegisterNotify_Input struct {
 	Token string `json:"token" cborgen:"token"`
 }
 
+// SpaceRegisterNotify_Output is the output of a org.tangled.space.registerNotify call.
+type SpaceRegisterNotify_Output struct {
+	// created: Whether this call installed a new registration.
+	Created bool `json:"created" cborgen:"created"`
+}
+
 // SpaceRegisterNotify calls the XRPC method "org.tangled.space.registerNotify".
-func SpaceRegisterNotify(ctx context.Context, c util.LexClient, input *SpaceRegisterNotify_Input) error {
-	if err := c.LexDo(ctx, util.Procedure, "application/json", "org.tangled.space.registerNotify", nil, input, nil); err != nil {
-		return err
+func SpaceRegisterNotify(ctx context.Context, c util.LexClient, input *SpaceRegisterNotify_Input) (*SpaceRegisterNotify_Output, error) {
+	var out SpaceRegisterNotify_Output
+	if err := c.LexDo(ctx, util.Procedure, "application/json", "org.tangled.space.registerNotify", nil, input, &out); err != nil {
+		return nil, err
 	}
 
-	return nil
+	return &out, nil
 }

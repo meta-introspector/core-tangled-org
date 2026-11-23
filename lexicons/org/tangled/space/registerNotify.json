@@ -27,6 +27,21 @@
             }
           }
         }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "created"
+          ],
+          "properties": {
+            "created": {
+              "type": "boolean",
+              "description": "Whether this call installed a new registration."
+            }
+          }
+        }
       }
     }
   }
