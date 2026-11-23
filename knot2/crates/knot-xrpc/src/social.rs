@@ -843,7 +843,7 @@ impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
                 adding: StructureBytes::new(body.len() as u64),
             },
         )?;
-        let mut tx = futures::executor::block_on(store.begin(mst))?;
+        let mut tx = store.begin(mst)?;
         let expect = from.map(RecordCid::cid);
         tx.put_bytes(chain_address.clone(), expect, body.as_bytes())
             .map_err(|err| match err {
@@ -881,7 +881,7 @@ impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
     ) -> Result<CommitHead, XrpcError> {
         let mut guard = self.index();
         let RepoIndex { store, mst, .. } = &mut *guard;
-        let mut tx = futures::executor::block_on(store.begin(mst))?;
+        let mut tx = store.begin(mst)?;
         tx.reaffirm(knot_index::chain_address(address), record.cid().cid())
             .map_err(|err| match err {
                 knot_cob2::Error::Mismatch { at, .. } => moved(self.repo(), address, at),
@@ -897,12 +897,12 @@ impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
     ) -> Result<CommitHead, XrpcError> {
         let feed = crate::firehose::feed_of(self.state, self.repo());
         let mut emit = feed.emit(self.repo(), self.now);
-        let committed = futures::executor::block_on(tx.commit(
+        let committed = tx.commit(
             &self.repo().into(),
             &knot_record::CommitSigner::new(self.signer),
             |prev| chain::Emit::rev(&mut *emit, prev),
             &crate::out::datetime_of(self.now),
-        ))?;
+        )?;
         on_commit();
         crate::firehose::publish_commit(emit, self.repo(), &committed);
         Ok(CommitHead {

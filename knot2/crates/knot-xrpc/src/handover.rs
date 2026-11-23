@@ -596,7 +596,7 @@ fn replay_foster_chain<H: HttpTransport, C: Clock>(
             changed.push((address, record, RecordBody::new(chain.read_blob(blob)?)?));
         }
         if !changed.is_empty() {
-            let mut tx = futures::executor::block_on(store.begin(mst))?;
+            let mut tx = store.begin(mst)?;
             let mut staged = Vec::new();
             for (address, record, body) in changed {
                 let standing = tx.cid_after_this_write(&address)?;
@@ -613,12 +613,12 @@ fn replay_foster_chain<H: HttpTransport, C: Clock>(
                 let at = UnixSeconds::new(entry.time.seconds);
                 let feed = crate::firehose::feed_of(state, repo);
                 let mut emit = feed.emit(repo, at);
-                let committed = futures::executor::block_on(tx.commit(
+                let committed = tx.commit(
                     &repo.into(),
                     &knot_record::CommitSigner::new(&signer),
                     |prev| knot_record::chain::Emit::rev(&mut *emit, prev),
                     &crate::out::datetime_of(at),
-                ))?;
+                )?;
                 crate::firehose::publish_commit(emit, repo, &committed);
                 for (record, old, body) in &staged {
                     social.put(record, old.as_ref(), body);

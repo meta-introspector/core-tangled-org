@@ -251,7 +251,7 @@ fn seed_collaborators(
         .build()
         .expect("runtime")
         .block_on(async {
-            let mut tx = store.begin(&mut mst).await.expect("begin");
+            let mut tx = store.begin(&mut mst).expect("begin");
             for seed in subjects {
                 let subject = synthetic_account(seed);
                 let body = knot_record::grant::record_body(
@@ -277,7 +277,6 @@ fn seed_collaborators(
                 },
                 &time,
             )
-            .await
             .expect("seed collaborators");
         });
 }

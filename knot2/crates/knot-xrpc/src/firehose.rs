@@ -1759,7 +1759,7 @@ pub fn publish_commit(
 }
 
 fn commit_chunk(committed: &knot_cob2::Committed) -> Result<CommitChunk, XrpcError> {
-    let blocks = futures::executor::block_on(committed.firehose_blocks())?;
+    let blocks = committed.firehose_blocks();
     let ops = committed
         .ops
         .iter()

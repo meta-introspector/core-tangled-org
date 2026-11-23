@@ -16,7 +16,6 @@ knot-cob2 = { workspace = true }
 knot-resource = { workspace = true }
 knot-cobs = { workspace = true }
 knot-record = { workspace = true }
-futures = { workspace = true }
 serde_ipld_dagcbor = { workspace = true }
 scc = { workspace = true }
 lasso = { workspace = true }

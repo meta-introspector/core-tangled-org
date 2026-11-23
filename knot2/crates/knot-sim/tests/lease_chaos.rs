@@ -70,8 +70,8 @@ fn list_bobbin(layout: &Layout, index: usize, signer: &dyn Signer) {
     let did = jacquard_common::types::did::Did::new_owned(repo(index).as_str()).unwrap();
     let store = knot_cob2::Store::open(git.git().clone());
     let mut mst = knot_cob2::index::MstIndex::default();
-    tokio::runtime::Runtime::new().unwrap().block_on(async {
-        let mut tx = store.begin(&mut mst).await.unwrap();
+    {
+        let mut tx = store.begin(&mut mst).unwrap();
         for (address, body) in [
             (
                 RecordAddress::new(allow_collection(), allow_rkey(&bobbin()).unwrap()),
@@ -98,9 +98,8 @@ fn list_bobbin(layout: &Layout, index: usize, signer: &dyn Signer) {
             |prev| jacquard_common::types::tid::Ticker::new().next(prev.cloned()),
             &jacquard_common::types::string::Datetime::now(),
         )
-        .await
         .unwrap();
-    });
+    }
 }
 
 fn renewed_at(pass: usize, index: usize) -> i64 {

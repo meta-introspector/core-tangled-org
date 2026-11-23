@@ -1350,22 +1350,19 @@ impl World {
                     .record_bytes_at_tip(&chain_address)
                     .unwrap()
                     .map(|bytes| knot_types::RecordBody::new(bytes).unwrap());
-                tokio::runtime::Runtime::new().unwrap().block_on(async {
-                    let mut tx = store.begin(mst).await.unwrap();
-                    let at = tx.cid_after_this_write(&chain_address).unwrap();
-                    tx.put_bytes(chain_address, at, body.as_bytes()).unwrap();
-                    if tx.is_empty() {
-                        return;
-                    }
-                    tx.commit(
-                        &did,
-                        &knot_record::CommitSigner::new(&signer),
-                        |prev| jacquard_common::types::tid::Ticker::new().next(prev.cloned()),
-                        &jacquard_common::types::string::Datetime::now(),
-                    )
-                    .await
-                    .unwrap();
-                });
+                let mut tx = store.begin(mst).unwrap();
+                let at = tx.cid_after_this_write(&chain_address).unwrap();
+                tx.put_bytes(chain_address, at, body.as_bytes()).unwrap();
+                if tx.is_empty() {
+                    return;
+                }
+                tx.commit(
+                    &did,
+                    &knot_record::CommitSigner::new(&signer),
+                    |prev| jacquard_common::types::tid::Ticker::new().next(prev.cloned()),
+                    &jacquard_common::types::string::Datetime::now(),
+                )
+                .unwrap();
                 social.put(&address, old.as_ref(), &body);
             });
         });
@@ -1620,22 +1617,20 @@ impl World {
                     let knot_index::RepoIndex { store, mst, .. } = &mut *guard;
                     let feed = knot_xrpc::feed_of(&self.state, did);
                     let mut emit = feed.emit(did, at);
-                    let committed = futures::executor::block_on(async {
-                        let mut tx = store.begin(mst).await.unwrap();
-                        for (address, body) in records {
-                            let address = knot_index::chain_address(address);
-                            let prev = tx.cid_after_this_write(&address).unwrap();
-                            tx.put_bytes(address, prev, body.as_bytes()).unwrap();
-                        }
-                        tx.commit(
+                    let mut tx = store.begin(mst).unwrap();
+                    for (address, body) in records {
+                        let address = knot_index::chain_address(address);
+                        let prev = tx.cid_after_this_write(&address).unwrap();
+                        tx.put_bytes(address, prev, body.as_bytes()).unwrap();
+                    }
+                    let committed = tx
+                        .commit(
                             &did.into(),
                             &knot_record::CommitSigner::new(&signer),
                             |prev| knot_record::chain::Emit::rev(&mut *emit, prev),
                             &time,
                         )
-                        .await
-                        .unwrap()
-                    });
+                        .unwrap();
                     knot_xrpc::publish_commit(emit, did, &committed);
                     drop(guard);
                     for (address, body) in records {

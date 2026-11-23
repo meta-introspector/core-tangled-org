@@ -494,16 +494,16 @@ fn seed_one<H: HttpTransport, C: Clock>(
     if standing == Some(body.cid().cid()) {
         return Ok(());
     }
-    let mut tx = futures::executor::block_on(store.begin(mst))?;
+    let mut tx = store.begin(mst)?;
     tx.put_bytes(chain_address, standing, body.as_bytes())?;
     let feed = crate::firehose::feed_of(state, repo);
     let mut emit = feed.emit(repo, at);
-    let committed = futures::executor::block_on(tx.commit(
+    let committed = tx.commit(
         &repo.into(),
         &knot_record::CommitSigner::new(signer),
         |prev| knot_record::chain::Emit::rev(&mut *emit, prev),
         &crate::out::datetime_of(at),
-    ))?;
+    )?;
     crate::firehose::publish_commit(emit, repo, &committed);
     social.put(address, old.as_ref(), &body);
     state.index.record_written(repo, address, &body);

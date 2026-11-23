@@ -113,7 +113,7 @@ fn write(
 ) -> Committed {
     let signer = K256Signer::generate(&SeededEntropy::new(11));
     runtime.block_on(async {
-        let mut tx = store.begin(mst).await.unwrap();
+        let mut tx = store.begin(mst).unwrap();
         let at = tx.cid_after_this_write(&address).unwrap();
         match record {
             Some(record) => tx.put(address, at, record).unwrap(),
@@ -126,7 +126,6 @@ fn write(
             |_| rev,
             time,
         )
-        .await
         .unwrap()
     })
 }
@@ -303,31 +302,25 @@ fn run(len: u32) {
 
     let (rebuilt, rebuild) = timed(|| {
         let mut rebuilt = MstIndex::default();
-        runtime.block_on(rebuilt.catch_up_to_tip(&store)).unwrap();
+        rebuilt.catch_up_to_tip(&store).unwrap();
         rebuilt
     });
-    let snapshot = runtime
-        .block_on(store.verified_tip_snapshot(&mut mst))
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        runtime.block_on(rebuilt.tree().root()).unwrap(),
-        snapshot.data
-    );
+    let snapshot = store.verified_tip_snapshot(&mut mst).unwrap().unwrap();
+    assert_eq!(rebuilt.tree().root(), snapshot.data);
     let all = |after: Option<&Rkey>, limit| {
-        runtime
-            .block_on(snapshot.list_collection(&collection, after, limit, false))
+        snapshot
+            .list_collection(&collection, after, limit, false)
             .unwrap()
     };
     let listed = all(None, usize::MAX);
     let list = median(|| all(None, usize::MAX));
     let middle = &listed[listed.len() / 2].0;
     let page = median(|| all(Some(middle), 50));
-    let leaves = median(|| runtime.block_on(snapshot.records_mst().leaves()).unwrap());
+    let leaves = median(|| snapshot.records_mst().leaves());
     let absent = Nsid::new_static("sh.tangled.absent").unwrap();
     let list_absent = median(|| {
-        runtime
-            .block_on(snapshot.list_collection(&absent, None, usize::MAX, false))
+        snapshot
+            .list_collection(&absent, None, usize::MAX, false)
             .unwrap()
     });
 
@@ -349,8 +342,7 @@ fn run(len: u32) {
     let (write_early, write_late) = (median(|| edit(&early)), median(|| edit(&late)));
     row("NEW write begin → commit (edit)", write_early, write_late);
     let (e, l) = (edit(&early), edit(&late));
-    let proof =
-        |committed: &Committed| median(|| runtime.block_on(committed.firehose_blocks()).unwrap());
+    let proof = |committed: &Committed| median(|| committed.firehose_blocks());
     row("NEW frame blocks incl. proofs (edit)", proof(&e), proof(&l));
     let mut delete = |address: &Address| {
         time = Datetime::new(*time.as_ref() + chrono::Duration::seconds(1));

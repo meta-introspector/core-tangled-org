@@ -39,7 +39,7 @@ impl RepoIndex {
         let dir = git.path();
         let store = Store::open(git.git().clone());
         let mut mst = MstIndex::default();
-        futures::executor::block_on(mst.catch_up_to_tip(&store))?;
+        mst.catch_up_to_tip(&store)?;
         let mut origins = OriginIndex::load(&OriginIndex::path(dir));
         origins.catch_up_to_tip(&store)?;
         let social = SocialIndex::build(&store, &mut mst)?;
@@ -52,9 +52,7 @@ impl RepoIndex {
     }
 
     pub fn tip_snapshot(&mut self) -> Result<Option<Snapshot>, IndexError> {
-        Ok(futures::executor::block_on(
-            self.store.verified_tip_snapshot(&mut self.mst),
-        )?)
+        Ok(self.store.verified_tip_snapshot(&mut self.mst)?)
     }
 
     fn weight(&self) -> u64 {
@@ -80,17 +78,12 @@ pub struct SocialIndex {
 impl SocialIndex {
     fn build(store: &Store, mst: &mut MstIndex) -> Result<Self, IndexError> {
         let mut social = Self::default();
-        let Some(snapshot) = futures::executor::block_on(store.verified_tip_snapshot(mst))? else {
+        let Some(snapshot) = store.verified_tip_snapshot(mst)? else {
             return Ok(social);
         };
         for collection in knot_cobs::social_collections() {
             let nsid = Nsid::new_owned(collection.as_str()).expect("A collection is an nsid");
-            let listed = futures::executor::block_on(snapshot.list_collection(
-                &nsid,
-                None,
-                usize::MAX,
-                false,
-            ))?;
+            let listed = snapshot.list_collection(&nsid, None, usize::MAX, false)?;
             for (rkey, _) in listed {
                 let address = RecordAddress::new(
                     collection.clone(),
@@ -252,20 +245,17 @@ impl RepoIndexes {
         let index = self.ensure(repo)?;
         let mut index = lock(&index);
         let RepoIndex { store, mst, .. } = &mut *index;
-        futures::executor::block_on(async {
-            let mut tx = store.begin(mst).await?;
-            let address = chain_address(address);
-            let at = tx.cid_after_this_write(&address)?;
-            tx.put_bytes(address, at, body.as_bytes())?;
-            tx.commit(
-                &did,
-                signer,
-                |_| knot_types::Tid::now_0(),
-                &knot_types::Datetime::now(),
-            )
-            .await?;
-            Ok(())
-        })
+        let mut tx = store.begin(mst)?;
+        let address = chain_address(address);
+        let at = tx.cid_after_this_write(&address)?;
+        tx.put_bytes(address, at, body.as_bytes())?;
+        tx.commit(
+            &did,
+            signer,
+            |_| knot_types::Tid::now_0(),
+            &knot_types::Datetime::now(),
+        )?;
+        Ok(())
     }
 
     #[cfg(feature = "test-support")]
@@ -283,34 +273,13 @@ impl RepoIndexes {
         repo: &RepoDid,
         records: impl IntoIterator<Item = (RecordAddress, RecordBody)>,
     ) -> Result<(), IndexError> {
-        let records: Vec<_> = records.into_iter().collect();
-        // Off the caller's thread: the MST spawns tokio tasks a caller's runtime may never poll.
-        std::thread::scope(|scope| {
-            scope
-                .spawn(|| {
-                    let runtime = tokio::runtime::Runtime::new()
-                        .map_err(|error| IndexError::Chain(error.to_string()))?;
-                    let _runtime = runtime.enter();
-                    self.write_records_here(repo, records)
-                })
-                .join()
-                .expect("a test write doesn't panic")
-        })
-    }
-
-    #[cfg(feature = "test-support")]
-    fn write_records_here(
-        &self,
-        repo: &RepoDid,
-        records: Vec<(RecordAddress, RecordBody)>,
-    ) -> Result<(), IndexError> {
         use knot_types::{Datetime, Did, Tid};
         let index = self.writable(repo)?;
         let mut index = lock(&index);
         let RepoIndex {
             store, mst, social, ..
         } = &mut *index;
-        let mut tx = futures::executor::block_on(store.begin(mst))?;
+        let mut tx = store.begin(mst)?;
         let mut written = Vec::new();
         for (address, body) in records {
             let old = store
@@ -328,12 +297,12 @@ impl RepoIndexes {
         let signer = knot_runtime::K256Signer::generate(&knot_runtime::SeededEntropy::new(0));
         let did =
             Did::new_owned(repo.as_str()).map_err(|error| IndexError::Chain(error.to_string()))?;
-        futures::executor::block_on(tx.commit(
+        tx.commit(
             &did,
             &knot_record::CommitSigner::new(&signer),
             |prev| Tid::next_str(prev.cloned()).expect("a TID follows its parent"),
             &Datetime::now(),
-        ))?;
+        )?;
         for (address, old, body) in &written {
             social.put(address, old.as_ref(), body);
         }
@@ -381,25 +350,6 @@ impl RepoIndexes {
     #[cfg(feature = "test-support")]
     #[doc(hidden)]
     pub fn delete_record(&self, repo: &RepoDid, address: &RecordAddress) -> Result<(), IndexError> {
-        std::thread::scope(|scope| {
-            scope
-                .spawn(|| {
-                    let runtime = tokio::runtime::Runtime::new()
-                        .map_err(|error| IndexError::Chain(error.to_string()))?;
-                    let _runtime = runtime.enter();
-                    self.delete_record_here(repo, address)
-                })
-                .join()
-                .expect("a test delete doesn't panic")
-        })
-    }
-
-    #[cfg(feature = "test-support")]
-    fn delete_record_here(
-        &self,
-        repo: &RepoDid,
-        address: &RecordAddress,
-    ) -> Result<(), IndexError> {
         use knot_types::{Datetime, Did, Tid};
         let index = self.writable(repo)?;
         let mut index = lock(&index);
@@ -410,17 +360,17 @@ impl RepoIndexes {
             .transpose()
             .map_err(|error| IndexError::Chain(error.to_string()))?
             .map(|old| old.cid().cid());
-        let mut tx = futures::executor::block_on(store.begin(mst))?;
+        let mut tx = store.begin(mst)?;
         tx.delete(chain_address(address), at)?;
         let signer = knot_runtime::K256Signer::generate(&knot_runtime::SeededEntropy::new(0));
         let did =
             Did::new_owned(repo.as_str()).map_err(|error| IndexError::Chain(error.to_string()))?;
-        futures::executor::block_on(tx.commit(
+        tx.commit(
             &did,
             &knot_record::CommitSigner::new(&signer),
             |prev| Tid::next_str(prev.cloned()).expect("a TID follows its parent"),
             &Datetime::now(),
-        ))?;
+        )?;
         Ok(())
     }
 

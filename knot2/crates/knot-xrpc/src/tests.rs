@@ -1848,19 +1848,6 @@ fn seed_records<H: knot_runtime::HttpTransport, C: knot_runtime::Clock>(
     repo: &RepoDid,
     records: &[(knot_types::RecordAddress, knot_types::RecordBody)],
 ) {
-    std::thread::scope(|scope| {
-        scope
-            .spawn(|| seed_records_here(state, repo, records))
-            .join()
-            .unwrap()
-    });
-}
-
-fn seed_records_here<H: knot_runtime::HttpTransport, C: knot_runtime::Clock>(
-    state: &XrpcState<H, C>,
-    repo: &RepoDid,
-    records: &[(knot_types::RecordAddress, knot_types::RecordBody)],
-) {
     let signer = state.secrets.signer(&state.knot_did).unwrap();
     let did = jacquard_common::types::did::Did::new_owned(repo.as_str()).unwrap();
     let knot = *repo == state.knot_repo;
@@ -1879,30 +1866,25 @@ fn seed_records_here<H: knot_runtime::HttpTransport, C: knot_runtime::Clock>(
     let knot_index::RepoIndex {
         store, mst, social, ..
     } = &mut *guard;
-    let runtime = tokio::runtime::Runtime::new().unwrap();
-    let _runtime = runtime.enter();
     let mut written = Vec::new();
-    futures::executor::block_on(async {
-        let mut tx = store.begin(mst).await.unwrap();
-        for (address, body) in records {
-            let chain_address = knot_index::chain_address(address);
-            let old = store
-                .record_bytes_at_tip(&chain_address)
-                .unwrap()
-                .map(|bytes| knot_types::RecordBody::new(bytes).unwrap());
-            let at = tx.cid_after_this_write(&chain_address).unwrap();
-            tx.put_bytes(chain_address, at, body.as_bytes()).unwrap();
-            written.push((address, old, body));
-        }
-        tx.commit(
-            &did,
-            &knot_record::CommitSigner::new(&signer),
-            |prev| jacquard_common::types::tid::Ticker::new().next(prev.cloned()),
-            &jacquard_common::types::string::Datetime::now(),
-        )
-        .await
-        .unwrap();
-    });
+    let mut tx = store.begin(mst).unwrap();
+    for (address, body) in records {
+        let chain_address = knot_index::chain_address(address);
+        let old = store
+            .record_bytes_at_tip(&chain_address)
+            .unwrap()
+            .map(|bytes| knot_types::RecordBody::new(bytes).unwrap());
+        let at = tx.cid_after_this_write(&chain_address).unwrap();
+        tx.put_bytes(chain_address, at, body.as_bytes()).unwrap();
+        written.push((address, old, body));
+    }
+    tx.commit(
+        &did,
+        &knot_record::CommitSigner::new(&signer),
+        |prev| jacquard_common::types::tid::Ticker::new().next(prev.cloned()),
+        &jacquard_common::types::string::Datetime::now(),
+    )
+    .unwrap();
     for (address, old, body) in written {
         social.put(address, old.as_ref(), body);
     }
@@ -7219,9 +7201,7 @@ mod grant_lists {
             tokio::task::spawn_blocking(move || {
                 let store = knot_cob2::Store::open(open().git().clone());
                 let mut mst = knot_cob2::index::MstIndex::default();
-                let Some(snapshot) =
-                    futures::executor::block_on(store.verified_tip_snapshot(&mut mst)).unwrap()
-                else {
+                let Some(snapshot) = store.verified_tip_snapshot(&mut mst).unwrap() else {
                     return Vec::new();
                 };
                 store

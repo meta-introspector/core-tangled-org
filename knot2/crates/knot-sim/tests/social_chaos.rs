@@ -122,7 +122,8 @@ fn serving_records(indexes: &RepoIndexes, repo: &RepoDid, when: &str) -> usize {
     let handle = indexes.ensure(repo).unwrap();
     let mut guard = handle.lock().unwrap();
     let RepoIndex { store, mst, .. } = &mut *guard;
-    let Some(snapshot) = futures::executor::block_on(store.verified_tip_snapshot(mst))
+    let Some(snapshot) = store
+        .verified_tip_snapshot(mst)
         .unwrap_or_else(|error| panic!("{when}: {} tip must verify: {error}", repo.as_str()))
     else {
         return 0;
