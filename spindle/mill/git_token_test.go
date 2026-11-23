@@ -1,21 +1,27 @@
 package mill
 
 import (
+	"errors"
 	"io"
 	"log/slog"
 	"testing"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
+	"pgregory.net/rapid"
+	"tangled.org/core/pbt"
 
 	millproto "tangled.org/core/spindle/mill/proto"
 	millv1 "tangled.org/core/spindle/mill/proto/gen"
 )
 
-type fakeGitSigner struct{ repos []syntax.DID }
+type fakeGitSigner struct {
+	repos []syntax.DID
+	err   error
+}
 
 func (f *fakeGitSigner) GitToken(repo syntax.DID) (string, error) {
 	f.repos = append(f.repos, repo)
-	return "token-for-" + repo.String(), nil
+	return "token-for-" + repo.String(), f.err
 }
 
 type gitTokenEnv struct {
@@ -83,4 +89,43 @@ func TestMillWontSignForAnotherNodesLease(t *testing.T) {
 	if len(e.signer.repos) != 0 {
 		t.Fatalf("signed for %v", e.signer.repos)
 	}
+}
+
+func TestCloneTokenFollowsTheLiveLease(test *testing.T) {
+	pbt.Check(test, 100, func(t *rapid.T) {
+		ownRepo := rapid.Bool().Draw(t, "clones its own repo")
+		wrongNode := rapid.Bool().Draw(t, "other node")
+		staleEpoch := rapid.Bool().Draw(t, "old session epoch")
+		signerFails := rapid.Bool().Draw(t, "signing fails")
+		repo := syntax.DID("did:plc:" + rapid.StringMatching(`[a-z]{8}`).Draw(t, "lease repo"))
+
+		e := newGitTokenEnv(test, ownRepo)
+		lease := e.m.leases["lease-1"]
+		lease.repoDID = repo.String()
+		if wrongNode {
+			lease.nodeID = "node-b"
+		}
+		if staleEpoch {
+			lease.epoch = "epoch-b"
+		}
+		if signerFails {
+			e.signer.err = errors.New("test signer unavailable")
+		}
+		got := e.ask(test, "lease-1")
+		canSign := ownRepo && !wrongNode && !staleEpoch
+		if canSign {
+			if len(e.signer.repos) != 1 || e.signer.repos[0] != repo {
+				t.Fatalf("signer saw %v, want only the lease repo %s", e.signer.repos, repo)
+			}
+		} else if len(e.signer.repos) != 0 {
+			t.Fatalf("ineligible lease reached the signer for %v", e.signer.repos)
+		}
+		if canSign && !signerFails {
+			if got.GetToken() != "token-for-"+repo.String() || got.GetError() != "" {
+				t.Fatalf("eligible lease got %v, want a token for %s", got, repo)
+			}
+		} else if got.GetToken() != "" || got.GetError() == "" {
+			t.Fatalf("lease without a successful mint got %v, want only a refusal", got)
+		}
+	})
 }

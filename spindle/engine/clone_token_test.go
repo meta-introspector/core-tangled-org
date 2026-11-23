@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"os"
 	"slices"
@@ -9,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"pgregory.net/rapid"
+	"tangled.org/core/pbt"
 	"tangled.org/core/spindle/models"
 )
 
@@ -78,4 +81,40 @@ func TestAFailedMintStillClones(t *testing.T) {
 	if got := cloneTokens(eng, "build"); !slices.Equal(got, []string{"", ""}) {
 		t.Fatalf("clone token per step = %q, want both steps run without one", got)
 	}
+}
+
+func TestCloneTokenStaysInTheCloneStepAndOutOfTheLog(t *testing.T) {
+	pbt.Check(t, 20, func(t *rapid.T) {
+		token := "fake.clone." + rapid.StringMatching(`[a-zA-Z0-9_-]{8,32}`).Draw(t, "token suffix")
+		eng := newEchoEngine()
+		eng.cloneFirst = true
+		var mints atomic.Int32
+		path, cleanup, err := startEchoPipeline(eng, &models.Pipeline{
+			RepoDid: "did:plc:boltless", TrustedSource: true,
+			MintCloneToken: func(context.Context) (string, error) {
+				mints.Add(1)
+				return token, nil
+			},
+		}, "build")
+		defer cleanup()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := cloneTokens(eng, "build"); !slices.Equal(got, []string{token, ""}) || mints.Load() != 1 {
+			t.Fatalf("clone tokens = %q, mints = %d; want exactly one mint, for the clone step alone", got, mints.Load())
+		}
+		logged, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(logged)
+		if strings.Contains(text, token) || strings.Contains(text, base64.RawStdEncoding.EncodeToString([]byte(token))) {
+			t.Fatal("the persisted clone log kept a fake credential in the clear")
+		}
+		for _, marker := range []string{models.CloneTokenEnvVar + "=***", "encoded clone token=***"} {
+			if !strings.Contains(text, `"`+marker+`"`) {
+				t.Fatalf("the clone token echo did not persist %q", marker)
+			}
+		}
+	})
 }

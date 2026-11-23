@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -157,7 +158,12 @@ func (e *echoEngine) RunStep(_ context.Context, wid models.WorkflowId, w *models
 	e.mu.Unlock()
 
 	for _, s := range unlocked {
-		fmt.Fprintf(wfLogger.DataWriter(idx, "stdout"), "TANGLED_ID_TOKEN=%s\n", s.Value)
+		out := wfLogger.DataWriter(idx, "stdout")
+		fmt.Fprintf(out, "%s=%s\n", s.Key, s.Value)
+		if s.Key == models.CloneTokenEnvVar {
+			encoded := base64.RawStdEncoding.EncodeToString([]byte(s.Value))
+			fmt.Fprintf(out, "encoded clone token=%s\n", encoded)
+		}
 	}
 	if _, ok := w.Environment[models.IDTokenEnvVar]; ok {
 		return errors.New("the id token was merged into the workflow env")
