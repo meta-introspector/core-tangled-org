@@ -23,11 +23,9 @@
 			? [{ id: "access", label: "Access", href: `${base}/access`, icon: UsersRound }]
 			: []),
 		{ id: "pipelines", label: "Pipelines", href: `${base}/pipelines`, icon: Layers },
-		...(owner
-			? [
-					{ id: "hooks", label: "Hooks", href: `${base}/hooks`, icon: Webhook },
-					{ id: "sites", label: "Sites", href: `${base}/sites`, icon: Globe }
-				]
+		...(owner ? [{ id: "hooks", label: "Hooks", href: `${base}/hooks`, icon: Webhook }] : []),
+		...(owner && data.repo.private === false
+			? [{ id: "sites", label: "Sites", href: `${base}/sites`, icon: Globe }]
 			: [])
 	]);
 	const active = $derived(items.some((item) => item.id === segment) ? segment : "general");
