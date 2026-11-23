@@ -1,4 +1,4 @@
-import { json } from "@sveltejs/kit";
+import { error, json } from "@sveltejs/kit";
 import { createSpindleClient, queryPipelines } from "#lib/api/spindle.ts";
 import { tryHostForKnot } from "#lib/api/_request.ts";
 import { didOf } from "#lib/api/syntax.ts";
@@ -9,6 +9,7 @@ import { didFromUri } from "#lib/api/index.ts";
 
 export const GET: RequestHandler = async (event) => {
 	const { view } = await resolveRepoFromParams(event);
+	if (view.value.visibility === "private") error(404, "Not found");
 	const repoDid = didFromUri(view.uri);
 	const spindle = tryHostForKnot(view.value.spindle);
 
