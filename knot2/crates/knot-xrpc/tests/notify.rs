@@ -12,8 +12,9 @@ use knot_index::{LeaseBounds, LeaseTtl};
 use knot_types::{
     Did, Indexers, RecordRkey, RefName, RepoDid, ServiceDid, UnixSeconds, Visibility,
 };
+use proptest::prelude::*;
 
-use common::{Sent, World, declared, nsid, owner, post_as, post_authed};
+use common::{Sent, World, declared, nsid, owner, post_authed};
 use knot_xrpc::notify::SweepMemory;
 
 const WRITE: &str = "org.tangled.space.notifyWrite";
@@ -504,8 +505,10 @@ fn granted_to(heard: &[Sent], host: &str, repos: &[&RepoDid]) {
 async fn refresh(world: &World, repo: &RepoDid) {
     let audience = ServiceDid::new(repo.as_str()).unwrap();
     let input = serde_json::json!({ "repo": repo });
-    let (status, answer) = post_as(world, &nsid(REFRESH), &owner(), &audience, input).await;
-    assert_eq!(status, http::StatusCode::OK, "{answer}");
+    let headers = common::bearer_headers_at(&nsid(REFRESH), &owner(), &audience, world.state.now());
+    let (status, answer) =
+        common::post_raw(world, &format!("/xrpc/{REFRESH}"), headers, input).await;
+    assert_eq!(status, http::StatusCode::OK, "{answer:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -595,60 +598,75 @@ fn unreadable_list(world: &World, repo: &RepoDid) {
     );
 }
 
-// an owed regrant on a pair the sweep already counts, then its list goes unreadable
-#[tokio::test(flavor = "multi_thread")]
-async fn an_owed_grant_waits_while_the_indexer_list_is_unreadable() {
-    for expires in [false, true] {
-        let world = lapse_world();
-        let hidden = private_repo(&world, "hidden");
-        let mut memory = SweepMemory::default();
-        refresh(&world, &hidden).await;
-        granted_to(&granted(&world).await, "bobbin.example", &[&hidden]);
-        sweep(&world, &mut memory).await;
-        assert!(heard_through_fence(&world).await.is_empty());
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 24,
+        failure_persistence: None,
+        ..ProptestConfig::default()
+    })]
 
-        world.advance(TTL);
-        world.set_host_down("bobbin.example", true);
-        let audience = ServiceDid::new(hidden.as_str()).unwrap();
-        let input = serde_json::json!({ "repo": &hidden });
-        let before = world.state.notify.settled();
-        let headers =
-            common::bearer_headers_at(&nsid(REFRESH), &owner(), &audience, world.state.now());
-        let (status, answer) =
-            common::post_raw(&world, &format!("/xrpc/{REFRESH}"), headers, input).await;
-        assert_eq!(status, http::StatusCode::OK, "{answer:?}");
-        tokio::time::timeout(Duration::from_secs(10), async {
-            while world.state.notify.settled() == before {
-                tokio::time::sleep(Duration::from_millis(1)).await;
-            }
-        })
-        .await
-        .expect("the refused grant settles");
-        world.set_host_down("bobbin.example", false);
+    #[test]
+    fn an_owed_grant_waits_while_the_indexer_list_is_unreadable(
+        sweep_delays in prop::collection::vec(prop_oneof![Just(0), 0..TTL.as_secs() / 2], 1..5),
+        recover_at in prop_oneof![Just(0), Just(TTL.as_secs()), 0..2 * TTL.as_secs()],
+    ) {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(check_owed_grant(&sweep_delays, recover_at));
+    }
+}
 
-        unreadable_list(&world, &hidden);
+async fn check_owed_grant(sweep_delays: &[u64], recover_at: u64) {
+    let world = lapse_world();
+    let hidden = private_repo(&world, "hidden");
+    let mut memory = SweepMemory::default();
+    refresh(&world, &hidden).await;
+    settled(&world, 1).await;
+    granted_to(&world.sent(), "bobbin.example", &[&hidden]);
+    sweep(&world, &mut memory).await;
+    assert!(world.sent().is_empty());
+    assert_eq!(stored_covered(&world), vec![hidden.to_string()]);
+
+    world.advance(TTL);
+    world.set_host_down("bobbin.example", true);
+    refresh(&world, &hidden).await;
+    settled(&world, 2).await;
+    assert!(world.sent().is_empty());
+    world.set_host_down("bobbin.example", false);
+
+    unreadable_list(&world, &hidden);
+    let mut elapsed = 0;
+    for &delay in sweep_delays {
+        elapsed += delay;
+        world.advance(Duration::from_secs(delay));
         sweep(&world, &mut memory).await;
-        let heard = heard_through_fence(&world).await;
+        let heard = world.sent();
         let sent: Vec<_> = heard
             .iter()
             .map(|sent| (sent.url.path(), &sent.body))
             .collect();
         assert!(
             sent.is_empty(),
-            "an unreadable list sends neither the owed grant nor a lapse (expires {expires}): {sent:?}"
+            "an unreadable list sends neither the owed grant nor a lapse ({elapsed}s after refresh): {sent:?}"
         );
-
-        assert_eq!(world.state.index.retry_unreadable(), 0);
-        if expires {
-            world.advance(TTL);
-        }
-        sweep(&world, &mut memory).await;
-        let heard = heard_through_fence(&world).await;
-        match expires {
-            true => lapsed_to_bobbin(&heard, &[&hidden]),
-            false => granted_to(&heard, "bobbin.example", &[&hidden]),
-        }
+        assert_eq!(stored_covered(&world), vec![hidden.to_string()]);
     }
+
+    let recovery = recover_at.max(elapsed);
+    world.advance(Duration::from_secs(recovery - elapsed));
+    assert_eq!(world.state.index.retry_unreadable(), 0);
+    sweep(&world, &mut memory).await;
+    let heard = world.sent();
+    if recovery < TTL.as_secs() {
+        granted_to(&heard, "bobbin.example", &[&hidden]);
+    } else {
+        lapsed_to_bobbin(&heard, &[&hidden]);
+    }
+
+    sweep(&world, &mut memory).await;
+    assert!(world.sent().is_empty());
 }
 
 fn stored_pairs(world: &World) -> Vec<(String, String)> {
