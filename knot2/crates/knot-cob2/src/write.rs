@@ -8,9 +8,9 @@ use jacquard_common::types::did::Did;
 use jacquard_common::types::tid::Tid;
 use jacquard_common::types::value::{Data, Object};
 use jacquard_repo::commit::{SigningKey, UnsignedCommit};
-use jacquard_repo::{MemoryBlockStore, Mst, MstDiff};
 
 use crate::index::{self, MstIndex};
+use crate::mst;
 use crate::{Address, COMMIT_FILE, Error, Store, dag_cbor_cid};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -52,13 +52,12 @@ pub struct Committed {
     pub data: Cid,
     pub ops: Vec<Op>,
     records: BTreeMap<Cid, Bytes>,
-    before: Mst<MemoryBlockStore>,
-    after: Mst<MemoryBlockStore>,
-    diff: MstDiff,
+    before: mst::Tree,
+    after: mst::Tree,
 }
 
 impl Store {
-    pub async fn begin<'a>(&'a self, mst: &'a mut MstIndex) -> Result<Tx<'a>, Error> {
+    pub fn begin<'a>(&'a self, mst: &'a mut MstIndex) -> Result<Tx<'a>, Error> {
         let parent = self
             .tip()?
             .map(|id| -> Result<_, Error> {
@@ -66,9 +65,7 @@ impl Store {
                 Ok(Parent { id, rev, data })
             })
             .transpose()?;
-        mst.catch_up_and_verify_against_signed_root(self, parent.as_ref().map(|p| (p.id, p.data)))
-            .await?;
-        mst.drop_unreachable_nodes().await?;
+        mst.catch_up_and_verify_against_signed_root(self, parent.as_ref().map(|p| (p.id, p.data)))?;
         Ok(Tx {
             store: self,
             mst,
@@ -168,7 +165,7 @@ impl Tx<'_> {
         })
     }
 
-    pub async fn commit(
+    pub fn commit(
         self,
         did: &Did,
         signer: &impl SigningKey,
@@ -195,16 +192,15 @@ impl Tx<'_> {
             .filter(|op| op.cid != op.prev)
             .collect();
         let old = mst.tree().clone();
-        let new = old
-            .batch(
-                &ops.iter()
-                    .filter_map(|op| index::write_op_between(&op.address, op.prev, op.cid))
-                    .collect::<Vec<_>>(),
-            )
-            .await?;
-        new.persist().await?;
-        let diff = old.diff(&new).await?;
-        let data = new.root().await?;
+        let mut new = old.clone();
+        for op in ops
+            .iter()
+            .filter_map(|op| index::write_op_between(&op.address, op.prev, op.cid))
+        {
+            new.write(&op)
+                .map_err(|mismatch| Error::Inconsistent(mismatch.to_string()))?;
+        }
+        let data = new.root();
 
         let since = parent.as_ref().map(|p| p.rev.clone());
         let rev = next_rev(since.as_ref());
@@ -250,17 +246,19 @@ impl Tx<'_> {
             ops,
             before: old,
             after: new,
-            diff,
         })
     }
 }
 
 impl Committed {
-    pub async fn firehose_blocks(&self) -> Result<BTreeMap<Cid, Bytes>, Error> {
-        let mut blocks =
-            crate::proof::blocks_to_invert_ops(&self.before, &self.after, &self.diff).await?;
+    pub fn firehose_blocks(&self) -> BTreeMap<Cid, Bytes> {
+        let mut blocks = crate::proof::blocks_to_invert_ops(
+            &self.before,
+            &self.after,
+            self.ops.iter().map(|op| index::mst_key(&op.address)),
+        );
         blocks.extend(self.records.clone());
         blocks.insert(self.cid, self.commit.clone());
-        Ok(blocks)
+        blocks
     }
 }

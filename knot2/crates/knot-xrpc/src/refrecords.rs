@@ -70,17 +70,17 @@ fn write_refs<C: Clock>(
         return Ok(None);
     }
     let tip = tip.map(|tip| tip.cid());
-    let mut tx = futures::executor::block_on(store.begin(mst))?;
+    let mut tx = store.begin(mst)?;
     match desired {
         Some(body) => tx.put_bytes(address, tip, body.as_bytes())?,
         None => tx.delete(address, tip)?,
     }
-    let committed = futures::executor::block_on(tx.commit(
+    let committed = tx.commit(
         &repo.into(),
         &knot_record::CommitSigner::new(signer),
         |prev| knot_record::chain::Emit::rev(emit, prev),
         &crate::out::datetime_of(now),
-    ))?;
+    )?;
     Ok(Some(committed))
 }
 

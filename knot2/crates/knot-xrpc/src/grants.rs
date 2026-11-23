@@ -49,16 +49,16 @@ pub(crate) async fn write<H: HttpTransport, C: Clock>(
                         .map_err(XrpcError::internal)?,
                     false => RecordBody::tombstone(Some(&editor)),
                 };
-                let mut tx = futures::executor::block_on(store.begin(mst))?;
+                let mut tx = store.begin(mst)?;
                 tx.put_bytes(address, tip.map(|tip| tip.cid().cid()), body.as_bytes())?;
                 let mut emit =
                     crate::firehose::FirehoseEmit::new(&state.firehose, &state.knot_repo, now);
-                let committed = futures::executor::block_on(tx.commit(
+                let committed = tx.commit(
                     &(&state.knot_repo).into(),
                     &knot_record::CommitSigner::new(&signer),
                     |prev| knot_record::chain::Emit::rev(&mut emit, prev),
                     &crate::out::datetime_of(now),
-                ))?;
+                )?;
                 crate::firehose::publish_commit(emit, &committed);
             }
         }

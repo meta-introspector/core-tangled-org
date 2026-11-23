@@ -38,7 +38,7 @@ impl RepoIndex {
         let dir = git.path();
         let store = Store::open(git.git().clone());
         let mut mst = MstIndex::default();
-        futures::executor::block_on(mst.catch_up_to_tip(&store))?;
+        mst.catch_up_to_tip(&store)?;
         let mut origins = OriginIndex::load(&OriginIndex::path(dir));
         origins.catch_up_to_tip(&store)?;
         let social = SocialIndex::build(&store, &mut mst)?;
@@ -73,17 +73,12 @@ pub struct SocialIndex {
 impl SocialIndex {
     fn build(store: &Store, mst: &mut MstIndex) -> Result<Self, IndexError> {
         let mut social = Self::default();
-        let Some(snapshot) = futures::executor::block_on(store.verified_tip_snapshot(mst))? else {
+        let Some(snapshot) = store.verified_tip_snapshot(mst)? else {
             return Ok(social);
         };
         for collection in knot_cobs::social_collections() {
             let nsid = Nsid::new_owned(collection.as_str()).expect("A collection is an nsid");
-            let listed = futures::executor::block_on(snapshot.list_collection(
-                &nsid,
-                None,
-                usize::MAX,
-                false,
-            ))?;
+            let listed = snapshot.list_collection(&nsid, None, usize::MAX, false)?;
             for (rkey, _) in listed {
                 let address = RecordAddress::new(
                     collection.clone(),

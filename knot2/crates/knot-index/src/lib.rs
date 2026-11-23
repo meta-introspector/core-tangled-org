@@ -643,19 +643,15 @@ impl Index {
         let index = self.ensure_repo_index(repo)?;
         let mut index = repo_index::lock(&index);
         let RepoIndex { store, mst, .. } = &mut *index;
-        futures::executor::block_on(async {
-            let mut tx = store.begin(mst).await?;
-            let at = tx.cid_after_this_write(&chain_address(address))?;
-            tx.put_bytes(chain_address(address), at, body.as_bytes())?;
-            tx.commit(
-                &did,
-                signer,
-                |_| knot_types::Tid::now_0(),
-                &knot_types::Datetime::now(),
-            )
-            .await?;
-            Ok::<_, IndexError>(())
-        })?;
+        let mut tx = store.begin(mst)?;
+        let at = tx.cid_after_this_write(&chain_address(address))?;
+        tx.put_bytes(chain_address(address), at, body.as_bytes())?;
+        tx.commit(
+            &did,
+            signer,
+            |_| knot_types::Tid::now_0(),
+            &knot_types::Datetime::now(),
+        )?;
         self.record_written(repo, address, body);
         Ok(())
     }
@@ -664,9 +660,7 @@ impl Index {
         let index = self.ensure_repo_index(repo)?;
         let mut index = repo_index::lock(&index);
         let RepoIndex { store, mst, .. } = &mut *index;
-        Ok(futures::executor::block_on(
-            store.verified_tip_snapshot(mst),
-        )?)
+        Ok(store.verified_tip_snapshot(mst)?)
     }
 
     /// Signed by a throwaway key.
@@ -677,34 +671,13 @@ impl Index {
         repo: &RepoDid,
         records: impl IntoIterator<Item = (knot_types::RecordAddress, RecordBody)>,
     ) -> Result<(), IndexError> {
-        let records: Vec<_> = records.into_iter().collect();
-        // Off the caller's thread: the MST spawns tokio tasks a caller's runtime may never poll.
-        std::thread::scope(|scope| {
-            scope
-                .spawn(|| {
-                    let runtime = tokio::runtime::Runtime::new()
-                        .map_err(|error| IndexError::Chain(error.to_string()))?;
-                    let _runtime = runtime.enter();
-                    self.write_records_here(repo, records)
-                })
-                .join()
-                .expect("a test write doesn't panic")
-        })
-    }
-
-    #[cfg(feature = "test-support")]
-    fn write_records_here(
-        &self,
-        repo: &RepoDid,
-        records: Vec<(knot_types::RecordAddress, RecordBody)>,
-    ) -> Result<(), IndexError> {
         use knot_types::{Datetime, Did, Tid};
         let index = self.ensure_repo_index(repo)?;
         let mut index = repo_index::lock(&index);
         let RepoIndex {
             store, mst, social, ..
         } = &mut *index;
-        let mut tx = futures::executor::block_on(store.begin(mst))?;
+        let mut tx = store.begin(mst)?;
         let mut written = Vec::new();
         for (address, body) in records {
             let old = store
@@ -722,12 +695,12 @@ impl Index {
         let signer = knot_runtime::K256Signer::generate(&knot_runtime::SeededEntropy::new(0));
         let did =
             Did::new_owned(repo.as_str()).map_err(|error| IndexError::Chain(error.to_string()))?;
-        futures::executor::block_on(tx.commit(
+        tx.commit(
             &did,
             &knot_record::CommitSigner::new(&signer),
             |prev| Tid::next_str(prev.cloned()).expect("a TID follows its parent"),
             &Datetime::now(),
-        ))?;
+        )?;
         for (address, old, body) in &written {
             social.put(address, old.as_ref(), body);
         }

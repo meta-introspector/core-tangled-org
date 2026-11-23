@@ -87,7 +87,7 @@ fn open_store(dir: &std::path::Path) -> Store {
 }
 
 async fn cold_invert(committed: &Committed) {
-    let blocks = committed.firehose_blocks().await.unwrap();
+    let blocks = committed.firehose_blocks();
     let mut tree = Mst::load(
         std::sync::Arc::new(MemoryBlockStore::new_from_blocks(blocks)),
         committed.data,
@@ -127,7 +127,7 @@ struct Chain {
 
 impl Chain {
     async fn try_commit(&mut self, writes: Vec<Write>) -> Result<Committed, knot_cob2::Error> {
-        let mut tx = self.store.begin(&mut self.mst).await?;
+        let mut tx = self.store.begin(&mut self.mst)?;
         for write in writes {
             match write {
                 Write::Put(address, record) => {
@@ -142,7 +142,7 @@ impl Chain {
         }
         self.time = later(&self.time);
         let rev = tid(&self.time);
-        let committed = tx.commit(&repo(), &key(), |_| rev, &self.time).await?;
+        let committed = tx.commit(&repo(), &key(), |_| rev, &self.time)?;
         cold_invert(&committed).await;
         Ok(committed)
     }
@@ -156,11 +156,9 @@ impl Chain {
     }
 }
 
-async fn leaves(mst: &MstIndex) -> BTreeMap<Address, cid::Cid> {
+fn leaves(mst: &MstIndex) -> BTreeMap<Address, cid::Cid> {
     mst.tree()
         .leaves()
-        .await
-        .unwrap()
         .into_iter()
         .map(|(key, cid)| {
             let (collection, rkey) = key.split_once('/').unwrap();
@@ -234,26 +232,23 @@ async fn history_indexes_and_bloom_agree() {
     );
 
     let mut outside = MstIndex::default();
-    let mut stale = chain.store.begin(&mut outside).await.unwrap();
+    let mut stale = chain.store.begin(&mut outside).unwrap();
     stale
         .put(a("post", "3"), None, record(&a("post", "3"), ""))
         .unwrap();
-    let mut tx = chain.store.begin(&mut chain.mst).await.unwrap();
+    let mut tx = chain.store.begin(&mut chain.mst).unwrap();
     tx.put(a("post", "4"), None, record(&a("post", "4"), ""))
         .unwrap();
     chain.time = later(&chain.time);
     let rev = tid(&chain.time);
-    let c = tx
-        .commit(&repo(), &key(), |_| rev, &chain.time)
-        .await
-        .unwrap();
+    let c = tx.commit(&repo(), &key(), |_| rev, &chain.time).unwrap();
     cold_invert(&c).await;
     let rev = tid(&later(&chain.time));
     assert!(matches!(
-        stale.commit(&repo(), &key(), |_| rev, &chain.time).await,
+        stale.commit(&repo(), &key(), |_| rev, &chain.time),
         Err(Error::Moved)
     ));
-    let mut tx = chain.store.begin(&mut chain.mst).await.unwrap();
+    let mut tx = chain.store.begin(&mut chain.mst).unwrap();
     tx.put(a("post", "5"), None, record(&a("post", "5"), ""))
         .unwrap();
     let since = c.rev.clone();
@@ -263,8 +258,7 @@ async fn history_indexes_and_bloom_agree() {
             &key(),
             |parent| parent.cloned().unwrap(),
             &chain.time
-        )
-        .await,
+        ),
         Err(Error::StaleRev { .. })
     ));
     assert_eq!(chain.store.tip().unwrap(), Some(c.id));
@@ -316,7 +310,7 @@ async fn history_indexes_and_bloom_agree() {
         c1
     );
 
-    let incremental = leaves(&chain.mst).await;
+    let incremental = leaves(&chain.mst);
     assert_eq!(incremental.len(), 1 + 1 + 50 + 1 + 1);
     assert_eq!(
         incremental[&a("post", "1")],
@@ -327,9 +321,8 @@ async fn history_indexes_and_bloom_agree() {
         dag_cbor_cid(&serde_ipld_dagcbor::to_vec(&Data::Object(tombstone(alice))).unwrap())
     );
     let mut fresh = MstIndex::default();
-    fresh.catch_up_to_tip(&chain.store).await.unwrap();
-    let root = chain.mst.tree().root().await.unwrap();
-    assert_eq!(fresh.tree().root().await.unwrap(), root);
+    fresh.catch_up_to_tip(&chain.store).unwrap();
+    assert_eq!(fresh.tree().root(), chain.mst.tree().root());
 
     let store = &chain.store;
     let path = dir.path().join("origins.cbor");
@@ -406,20 +399,13 @@ async fn every_frame_inverts_from_its_own_blocks() {
     }
     let mut proofs = 0;
     for address in addresses.iter().step_by(3) {
-        let old: std::collections::BTreeSet<_> = chain
-            .mst
-            .tree()
-            .collect_node_cids()
-            .await
-            .unwrap()
-            .into_iter()
-            .collect();
+        let old: std::collections::BTreeSet<_> = chain.mst.tree().nodes().into_keys().collect();
         let committed = chain
             .try_commit(vec![delete(address.clone())])
             .await
             .unwrap();
-        let new = chain.mst.tree().collect_node_cids().await.unwrap();
-        let blocks = committed.firehose_blocks().await.unwrap();
+        let new: Vec<_> = chain.mst.tree().nodes().into_keys().collect();
+        let blocks = committed.firehose_blocks();
         proofs += new
             .iter()
             .filter(|cid| old.contains(cid) && blocks.contains_key(cid))
@@ -483,10 +469,9 @@ async fn exports_rebuild_the_repository() {
     let old = chain
         .store
         .verified_tip_snapshot(&mut chain.mst)
-        .await
         .unwrap()
         .unwrap();
-    let old_car = chain.store.export_car(&old, None).await.unwrap();
+    let old_car = chain.store.export_car(&old, None).unwrap();
 
     chain
         .apply(vec![
@@ -504,16 +489,15 @@ async fn exports_rebuild_the_repository() {
     let new = chain
         .store
         .verified_tip_snapshot(&mut chain.mst)
-        .await
         .unwrap()
         .unwrap();
-    let full = chain.store.export_car(&new, None).await.unwrap();
+    let full = chain.store.export_car(&new, None).unwrap();
     let (root, tree, blocks) = tree_of(&full).await;
     assert_eq!(root, dag_cbor_cid(&blocks[&root]));
     assert_eq!(complete(&tree, &blocks).await, 120 - 2 + 1);
     assert_eq!(tree.root().await.unwrap(), new.data);
 
-    let since = chain.store.export_car(&new, Some(&old.rev)).await.unwrap();
+    let since = chain.store.export_car(&new, Some(&old.rev)).unwrap();
     let (_, _, since_blocks) = tree_of(&since).await;
     assert!(since_blocks.len() < blocks.len());
     let records: Vec<_> = tree
@@ -541,11 +525,7 @@ async fn exports_rebuild_the_repository() {
     );
     let before_chain = tid(&Datetime::new(chrono::DateTime::UNIX_EPOCH.fixed_offset()));
     assert_eq!(
-        chain
-            .store
-            .export_car(&new, Some(&before_chain))
-            .await
-            .unwrap(),
+        chain.store.export_car(&new, Some(&before_chain)).unwrap(),
         full,
         "a rev before the chain exports everything"
     );
@@ -562,8 +542,7 @@ async fn exports_rebuild_the_repository() {
         "old export + since export = new repo"
     );
 
-    let (_, _, nothing) =
-        tree_of(&chain.store.export_car(&new, Some(&new.rev)).await.unwrap()).await;
+    let (_, _, nothing) = tree_of(&chain.store.export_car(&new, Some(&new.rev)).unwrap()).await;
     assert_eq!(
         nothing.len(),
         1,
@@ -572,7 +551,7 @@ async fn exports_rebuild_the_repository() {
 
     for (address, present) in [(&addresses[70], true), (&addresses[10], false)] {
         let (_, tree, blocks) =
-            tree_of(&chain.store.record_proof_car(&new, address).await.unwrap()).await;
+            tree_of(&chain.store.record_proof_car(&new, address).unwrap()).await;
         let key = format!("{}/{}", address.collection, address.rkey.as_str());
         let found = tree.get(&key).await.unwrap();
         assert_eq!(found.is_some(), present);
@@ -582,9 +561,8 @@ async fn exports_rebuild_the_repository() {
     }
 }
 
-async fn leaves_in(mst: &MstIndex, collection: &str) -> Vec<(String, cid::Cid)> {
+fn leaves_in(mst: &MstIndex, collection: &str) -> Vec<(String, cid::Cid)> {
     leaves(mst)
-        .await
         .into_iter()
         .filter(|(address, _)| address.collection == n(collection))
         .map(|(address, cid)| (address.rkey.as_str().to_owned(), cid))
@@ -600,7 +578,7 @@ fn rkeys(listed: Vec<(Rkey, cid::Cid)>) -> Vec<(String, cid::Cid)> {
 
 const NEIGHBOURS: [&str; 4] = ["a.b", "a.b.c", "a.b0", "a.bc"];
 
-async fn pages(
+fn pages(
     snapshot: &knot_cob2::Snapshot,
     collection: &str,
     after: Option<Rkey>,
@@ -611,7 +589,6 @@ async fn pages(
     loop {
         let page = snapshot
             .list_collection(&n(collection), after.as_ref(), limit, reverse)
-            .await
             .unwrap();
         assert!(page.len() <= limit);
         let Some((last, _)) = page.last() else {
@@ -622,29 +599,28 @@ async fn pages(
     }
 }
 
-async fn assert_lists_match_leaves(chain: &mut Chain) {
+fn assert_lists_match_leaves(chain: &mut Chain) {
     let snapshot = chain
         .store
         .verified_tip_snapshot(&mut chain.mst)
-        .await
         .unwrap()
         .unwrap();
     for collection in NEIGHBOURS.into_iter().chain(["absent"]) {
-        let expected = leaves_in(&chain.mst, collection).await;
+        let expected = leaves_in(&chain.mst, collection);
         let mut reversed = expected.clone();
         reversed.reverse();
         assert_eq!(
-            pages(&snapshot, collection, None, usize::MAX, false).await,
+            pages(&snapshot, collection, None, usize::MAX, false),
             expected,
             "{collection}"
         );
         assert_eq!(
-            pages(&snapshot, collection, None, 7, false).await,
+            pages(&snapshot, collection, None, 7, false),
             expected,
             "{collection}"
         );
         assert_eq!(
-            pages(&snapshot, collection, None, 7, true).await,
+            pages(&snapshot, collection, None, 7, true),
             reversed,
             "{collection}"
         );
@@ -664,12 +640,12 @@ async fn assert_lists_match_leaves(chain: &mut Chain) {
                     .collect()
             };
             assert_eq!(
-                pages(&snapshot, collection, Some(k(cursor)), 7, false).await,
+                pages(&snapshot, collection, Some(k(cursor)), 7, false),
                 past(&expected, false),
                 "{collection} {cursor}"
             );
             assert_eq!(
-                pages(&snapshot, collection, Some(k(cursor)), 7, true).await,
+                pages(&snapshot, collection, Some(k(cursor)), 7, true),
                 past(&reversed, true),
                 "{collection} {cursor}"
             );
@@ -689,7 +665,6 @@ async fn list_collection_matches_the_leaves() {
         chain
             .store
             .verified_tip_snapshot(&mut chain.mst)
-            .await
             .unwrap()
             .is_none(),
         "no tip"
@@ -704,8 +679,8 @@ async fn list_collection_matches_the_leaves() {
             .collect();
         chain.apply(writes).await;
     }
-    assert!(leaves_in(&chain.mst, "a.b").await.len() == 400);
-    assert_lists_match_leaves(&mut chain).await;
+    assert!(leaves_in(&chain.mst, "a.b").len() == 400);
+    assert_lists_match_leaves(&mut chain);
 
     chain
         .apply(
@@ -715,9 +690,9 @@ async fn list_collection_matches_the_leaves() {
                 .collect(),
         )
         .await;
-    assert_lists_match_leaves(&mut chain).await;
-    let everything = leaves(&chain.mst).await.into_keys().map(delete).collect();
+    assert_lists_match_leaves(&mut chain);
+    let everything = leaves(&chain.mst).into_keys().map(delete).collect();
     chain.apply(everything).await;
-    assert!(leaves(&chain.mst).await.is_empty());
-    assert_lists_match_leaves(&mut chain).await;
+    assert!(leaves(&chain.mst).is_empty());
+    assert_lists_match_leaves(&mut chain);
 }

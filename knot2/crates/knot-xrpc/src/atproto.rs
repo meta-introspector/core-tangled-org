@@ -10,7 +10,6 @@ use cid::Cid;
 use ipld_core::ipld::Ipld;
 
 use crate::query::ValidatedQuery;
-use jacquard_repo::RepoError;
 use knot_cob2::index::RecordIndex;
 use knot_cob2::{Address, Snapshot, Store};
 use knot_git::Repo;
@@ -92,10 +91,6 @@ fn handle_not_found(handle: &str) -> XrpcError {
         "HandleNotFound",
         format!("couldn't resolve handle to a repo here: {handle}"),
     )
-}
-
-fn storage(error: RepoError) -> XrpcError {
-    XrpcError::internal(error.to_string())
 }
 
 /// One atproto repository this knot can serve:
@@ -209,8 +204,7 @@ pub(crate) fn records_in(
     collection: &RecordCollection,
 ) -> Result<Vec<(UriRkey, Value)>, XrpcError> {
     let (store, snapshot) = required_snapshot(index, found)?;
-    let listed =
-        futures::executor::block_on(snapshot.list_collection(collection, None, usize::MAX, false))?;
+    let listed = snapshot.list_collection(collection, None, usize::MAX, false)?;
     Ok(records_of(&store, &snapshot, collection, listed)?
         .into_iter()
         .map(|(rkey, _, value)| (rkey, value))
@@ -248,7 +242,7 @@ pub(crate) async fn sync_get_repo<H: HttpTransport, C: Clock>(
     let since = params.since.map(|since| since.tid().clone());
     run_blocking(move || {
         let (store, snapshot) = required_snapshot(&state.index, &found)?;
-        let bytes = futures::executor::block_on(store.export_car(&snapshot, since.as_ref()))?;
+        let bytes = store.export_car(&snapshot, since.as_ref())?;
         car(state.byte_limits.response, bytes)
     })
     .await
@@ -292,7 +286,7 @@ pub(crate) async fn sync_get_record<H: HttpTransport, C: Clock>(
     let address = Address::new(Nsid::clone(&params.collection), Rkey::clone(&params.rkey));
     run_blocking(move || {
         let (store, snapshot) = required_snapshot(&state.index, &found)?;
-        let bytes = futures::executor::block_on(store.record_proof_car(&snapshot, &address))?;
+        let bytes = store.record_proof_car(&snapshot, &address)?;
         car(state.byte_limits.response, bytes)
     })
     .await
@@ -341,7 +335,7 @@ pub(crate) async fn sync_get_blocks<H: HttpTransport, C: Clock>(
     run_blocking(move || {
         let (store, snapshot) = required_snapshot(&state.index, &found)?;
         let records = RecordIndex::caught_up(found.repo.path(), &store)?;
-        let bytes = futures::executor::block_on(store.blocks_car(&snapshot, &records, &wanted))?;
+        let bytes = store.blocks_car(&snapshot, &records, &wanted)?;
         car(state.byte_limits.response, bytes)
     })
     .await
@@ -540,12 +534,8 @@ pub(crate) async fn repo_list_records<H: HttpTransport, C: Clock>(
     let reverse = params.reverse;
     run_blocking(move || {
         let (store, snapshot) = required_snapshot(&state.index, &found)?;
-        let mut listed = futures::executor::block_on(snapshot.list_collection(
-            &collection,
-            after.as_deref(),
-            limit + 1,
-            reverse,
-        ))?;
+        let mut listed =
+            snapshot.list_collection(&collection, after.as_deref(), limit + 1, reverse)?;
         let more = listed.len() > limit;
         listed.truncate(limit);
         let records = records_of(&store, &snapshot, &collection, listed)?;
@@ -597,8 +587,9 @@ pub(crate) async fn repo_describe_repo<H: HttpTransport, C: Clock>(
     let response_limit = state.byte_limits.response;
     run_blocking(move || {
         let collections: BTreeSet<String> = match state.index.tip_snapshot(&found.did)? {
-            Some(snapshot) => futures::executor::block_on(snapshot.records_mst().leaves())
-                .map_err(storage)?
+            Some(snapshot) => snapshot
+                .records_mst()
+                .leaves()
                 .iter()
                 .filter_map(|(key, _)| key.as_str().split('/').next().map(String::from))
                 .collect(),

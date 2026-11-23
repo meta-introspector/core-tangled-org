@@ -132,7 +132,7 @@ pub(super) async fn append(
 ) -> Result<(), Failure> {
     let signer = knot_record::CommitSigner::new(signer);
     for version in versions {
-        let mut tx = store.begin(mst).await?;
+        let mut tx = store.begin(mst)?;
         let at = tx.cid_after_this_write(&version.address)?;
         match version.write {
             Planned::Put(bytes) => {
@@ -154,8 +154,7 @@ pub(super) async fn append(
             Planned::Delete => tx.delete(version.address, at)?,
         }
         let time = datetime(version.at)?;
-        tx.commit(did, &signer, |prev| rev_at(prev, version.at), &time)
-            .await?;
+        tx.commit(did, &signer, |prev| rev_at(prev, version.at), &time)?;
     }
     Ok(())
 }
@@ -164,13 +163,12 @@ pub(super) async fn leaves(
     store: &Store,
     mst: &mut MstIndex,
 ) -> Result<BTreeMap<String, IpldCid>, Failure> {
-    let Some(snapshot) = store.verified_tip_snapshot(mst).await? else {
+    let Some(snapshot) = store.verified_tip_snapshot(mst)? else {
         return Ok(BTreeMap::new());
     };
     Ok(snapshot
         .records_mst()
         .leaves()
-        .await?
         .into_iter()
         .map(|(key, cid)| (key.to_string(), cid))
         .collect())

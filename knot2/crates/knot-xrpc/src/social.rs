@@ -782,7 +782,7 @@ impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
                 adding: StructureBytes::new(body.len() as u64),
             },
         )?;
-        let mut tx = futures::executor::block_on(store.begin(mst))?;
+        let mut tx = store.begin(mst)?;
         let expect = from.map(RecordCid::cid);
         tx.put_bytes(chain_address.clone(), expect, body.as_bytes())
             .map_err(|err| match err {
@@ -809,12 +809,12 @@ impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
         };
         let mut emit =
             crate::firehose::FirehoseEmit::new(&self.state.firehose, self.repo, self.now);
-        let committed = futures::executor::block_on(tx.commit(
+        let committed = tx.commit(
             &self.repo.into(),
             &knot_record::CommitSigner::new(self.signer),
             |prev| chain::Emit::rev(&mut emit, prev),
             &crate::out::datetime_of(self.now),
-        ))?;
+        )?;
         crate::firehose::publish_commit(emit, &committed);
         social.put(address, old.as_ref(), &body);
         self.state.index.record_written(self.repo, address, &body);

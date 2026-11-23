@@ -5884,9 +5884,7 @@ mod grant_lists {
             tokio::task::spawn_blocking(move || {
                 let store = knot_cob2::Store::open(open().git().clone());
                 let mut mst = knot_cob2::index::MstIndex::default();
-                let Some(snapshot) =
-                    futures::executor::block_on(store.verified_tip_snapshot(&mut mst)).unwrap()
-                else {
+                let Some(snapshot) = store.verified_tip_snapshot(&mut mst).unwrap() else {
                     return Vec::new();
                 };
                 store

@@ -961,22 +961,20 @@ impl World {
                     let mut guard = handle.lock().unwrap();
                     let knot_index::RepoIndex { store, mst, .. } = &mut *guard;
                     let mut emit = knot_xrpc::FirehoseEmit::new(&self.state.firehose, did, at);
-                    let committed = futures::executor::block_on(async {
-                        let mut tx = store.begin(mst).await.unwrap();
-                        for (address, body) in records {
-                            let address = knot_index::chain_address(address);
-                            let prev = tx.cid_after_this_write(&address).unwrap();
-                            tx.put_bytes(address, prev, body.as_bytes()).unwrap();
-                        }
-                        tx.commit(
+                    let mut tx = store.begin(mst).unwrap();
+                    for (address, body) in records {
+                        let address = knot_index::chain_address(address);
+                        let prev = tx.cid_after_this_write(&address).unwrap();
+                        tx.put_bytes(address, prev, body.as_bytes()).unwrap();
+                    }
+                    let committed = tx
+                        .commit(
                             &did.into(),
                             &knot_record::CommitSigner::new(&signer),
                             |prev| knot_record::chain::Emit::rev(&mut emit, prev),
                             &time,
                         )
-                        .await
-                        .unwrap()
-                    });
+                        .unwrap();
                     knot_xrpc::publish_commit(emit, &committed);
                     drop(guard);
                     for (address, body) in records {
