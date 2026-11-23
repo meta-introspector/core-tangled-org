@@ -379,6 +379,7 @@ where
 mod tests {
     use super::*;
     use futures::StreamExt;
+    use proptest::prelude::*;
     use std::io::{Read, Write};
     use std::net::{SocketAddr, TcpListener};
 
@@ -420,6 +421,74 @@ mod tests {
                 !is_blocked_ip(raw.parse().unwrap()),
                 "{raw} should be allowed"
             );
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn ipv4_policy_at_range_edges_and_in_ipv6_forms(
+            bits in any::<u32>(), tail in any::<u128>(),
+        ) {
+            let ranges = [
+                ("0.0.0.0", "0.255.255.255", true),
+                ("10.0.0.0", "10.255.255.255", true),
+                ("100.64.0.0", "100.127.255.255", true),
+                ("127.0.0.0", "127.255.255.255", true),
+                ("169.254.0.0", "169.254.255.255", true),
+                ("172.16.0.0", "172.31.255.255", true),
+                ("192.0.2.0", "192.0.2.255", true),
+                ("192.168.0.0", "192.168.255.255", true),
+                ("198.18.0.0", "198.19.255.255", true),
+                ("198.51.100.0", "198.51.100.255", true),
+                ("203.0.113.0", "203.0.113.255", true),
+                ("224.0.0.0", "239.255.255.255", true),
+                ("240.0.0.0", "255.255.255.255", true),
+                ("8.8.8.0", "8.8.8.255", false),
+                ("100.63.0.0", "100.63.255.255", false),
+                ("100.128.0.0", "100.128.255.255", false),
+                ("172.15.0.0", "172.15.255.255", false),
+                ("172.32.0.0", "172.32.255.255", false),
+                ("198.17.0.0", "198.17.255.255", false),
+                ("198.20.0.0", "198.20.255.255", false),
+            ];
+            for (first, last, expected) in ranges {
+                let first = first.parse::<Ipv4Addr>().unwrap().to_bits();
+                let last = last.parse::<Ipv4Addr>().unwrap().to_bits();
+                for sample in [first, last, first + bits % (last - first + 1)] {
+                    let v4 = Ipv4Addr::from_bits(sample);
+                    let payload = u128::from(sample);
+                    let compatible = Ipv6Addr::from_bits(payload);
+                    let six_to_four = (0x2002u128 << 112) | (payload << 80) | (tail >> 48);
+                    let nat64 = (0x0064_ff9bu128 << 96) | payload;
+                    for ip in [
+                        IpAddr::V4(v4),
+                        IpAddr::V6(compatible),
+                        IpAddr::V6(v4.to_ipv6_mapped()),
+                        IpAddr::V6(Ipv6Addr::from_bits(six_to_four)),
+                        IpAddr::V6(Ipv6Addr::from_bits(nat64)),
+                    ] {
+                        prop_assert_eq!(is_blocked_ip(ip), expected, "address {}", ip);
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn native_ipv6_policy_at_range_edges(bits in any::<u128>()) {
+            let ranges = [
+                ("fc00::", "fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true),
+                ("fe80::", "febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true),
+                ("ff00::", "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", true),
+                ("2606:4700::", "2606:4700:ffff:ffff:ffff:ffff:ffff:ffff", false),
+            ];
+            for (first, last, expected) in ranges {
+                let first = first.parse::<Ipv6Addr>().unwrap().to_bits();
+                let last = last.parse::<Ipv6Addr>().unwrap().to_bits();
+                for sample in [first, last, first + bits % (last - first + 1)] {
+                    let ip = Ipv6Addr::from_bits(sample);
+                    prop_assert_eq!(is_blocked_ip(ip.into()), expected, "address {}", ip);
+                }
+            }
         }
     }
 

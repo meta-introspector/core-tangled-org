@@ -5656,6 +5656,7 @@ dependencies = [
  "http",
  "k256",
  "knot-types",
+ "proptest",
  "reqwest 0.13.5",
  "serde",
  "thiserror 2.0.18",
