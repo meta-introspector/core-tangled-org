@@ -105,11 +105,14 @@ func TestAPrivateRepoUpgradesTheLogStreamOnlyWithAReadToken(t *testing.T) {
 	}
 
 	dialer := websocket.Dialer{Subprotocols: []string{TokenProtocol, token}}
-	conn, _, err := dialer.Dial(url, nil)
+	conn, upgraded, err := dialer.Dial(url, nil)
 	if err != nil {
 		t.Fatalf("with a read token: %v", err)
 	}
 	conn.Close()
+	if got := upgraded.Header.Get("Cache-Control"); got != "private, no-store" {
+		t.Fatalf("upgraded cache control = %q, want private, no-store", got)
+	}
 	if got := conn.Subprotocol(); got != TokenProtocol {
 		t.Fatalf("protocol = %q, want only the marker back", got)
 	}

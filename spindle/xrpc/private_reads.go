@@ -22,6 +22,7 @@ const unknownRepo = "did:web:invalid"
 // pipeline ids are guessable tids. private repos need a read token the knot minted for this repo and method
 func (x *Xrpc) privateReads(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "private, no-store")
 		repo, err := syntax.ParseDID(r.URL.Query().Get("repo"))
 		if err != nil {
 			next.ServeHTTP(w, r)
