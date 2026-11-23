@@ -6,10 +6,10 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bobbin_edge_index::{ClaimIndex, CoverageWatch, EdgeStore, upsert_record_indexes};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore};
 use bobbin_resolver::RepoIdResolver;
-use bobbin_runtime::{RuntimeHasher, SystemClock};
+use bobbin_runtime::{OsEntropy, RuntimeHasher, SystemClock};
 use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
-use bobbin_space_sync::{PrivateIndex, ServiceSigner};
+use bobbin_space_sync::{NotifyRegistration, PrivateIndex, ServiceSigner};
 use bobbin_types::edges::Record;
 use bobbin_xrpc::{AppState, CodeSearch, Cors, Directory, ViewerOrigins, router};
 use http::{Request, Response, StatusCode};
@@ -330,7 +330,14 @@ fn state(
     .with_signer(Some(Arc::new(signer(BOBBIN, 5, None))))
     .with_mirror(Some(mirror))
     .with_ticket_authors(authors)
-    .with_mirror_notices(Did::new_owned(MIRROR).unwrap(), notices)
+    .with_mirror_notices(
+        Did::new_owned(MIRROR).unwrap(),
+        Arc::new(NotifyRegistration::new(
+            Url::parse("https://bobbin.example").unwrap(),
+            &OsEntropy,
+        )),
+        notices,
+    )
     .with_cors(Cors::Any)
     .with_viewer_origins(ViewerOrigins::parse_env(&format!("{WEB},{DEV}")).unwrap())
 }

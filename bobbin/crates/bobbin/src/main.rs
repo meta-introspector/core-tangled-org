@@ -27,7 +27,7 @@ use bobbin_runtime::{
 use bobbin_search::{ActorIndex, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
 use bobbin_slingshot_client::{default_http_client, http_client};
-use bobbin_space_sync::{PrivateIndex, ServiceSigner, SyncWorker};
+use bobbin_space_sync::{NotifyRegistration, PrivateIndex, ServiceSigner, SyncWorker};
 use bobbin_xrpc::{
     AppState, CodeSearch, HeavyLimiter, MaxInFlight, PerRequestAnonBytes, PocketProxy,
     ReservedFloor, router,
@@ -287,6 +287,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     let private = Arc::new(PrivateIndex::new());
     let cancel = CancellationToken::new();
     let mut mirror_notices = None;
+    let mut private_worker = None;
     let signer = match cfg.private_sync.private_key.as_deref() {
         Some(key) => {
             cfg.private_sync.validate().map_err(anyhow::Error::msg)?;
@@ -305,7 +306,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
                 ServiceSigner::new(
                     cfg.service_auth.did.clone(),
                     key,
-                    Some(endpoint),
+                    Some(endpoint.clone()),
                     &OsEntropy,
                 )
                 .map_err(anyhow::Error::msg)?,
@@ -345,13 +346,19 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
             };
             let worker = match (mirror.as_ref(), cfg.mirror.did.as_ref()) {
                 (Some(mirror), Some(did)) => {
-                    let worker = worker.with_mirror(Arc::clone(mirror), did.clone());
-                    mirror_notices = Some((did.clone(), worker.notices()));
+                    if endpoint.scheme() != "https" {
+                        anyhow::bail!("private_sync.service_endpoint must use https with a mirror");
+                    }
+                    let registration = Arc::new(NotifyRegistration::new(endpoint, &OsEntropy));
+                    let worker = worker
+                        .with_mirror(Arc::clone(mirror), did.clone(), registration.clone())
+                        .context("mirror notify http client")?;
+                    mirror_notices = Some((did.clone(), registration, worker.notices()));
                     worker
                 }
                 _ => worker,
             };
-            worker.spawn(cancel.clone());
+            private_worker = Some(worker);
             Some(signer)
         }
         None => {
@@ -610,7 +617,9 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     .with_signer(signer)
     .with_viewer_ttl(Duration::from_secs(cfg.service_auth.viewer_ttl_secs));
     let state = match mirror_notices {
-        Some((mirror, notices)) => state.with_mirror_notices(mirror, notices),
+        Some((mirror, registration, notices)) => {
+            state.with_mirror_notices(mirror, registration, notices)
+        }
         None => state,
     };
     let app = router(state).layer(axum::middleware::from_fn(metrics::xrpc));
@@ -652,7 +661,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     tracing::info!(binds = %bind_display, %hydrant_url, %slingshot_url, "bobbin listening");
 
     let signal_cancel = cancel.clone();
-    let mut server_handle = tokio::spawn(serve_all(binds, app, signal_cancel));
+    let mut server_handle = tokio::spawn(serve_all(binds, app, private_worker, signal_cancel));
 
     tokio::select! {
         res = &mut server_handle => {
@@ -702,6 +711,7 @@ async fn drain_with_grace<T>(
 async fn serve_all(
     binds: Vec<SocketAddr>,
     app: axum::Router,
+    private_worker: Option<SyncWorker>,
     cancel: CancellationToken,
 ) -> std::io::Result<()> {
     let listeners = futures::future::try_join_all(binds.into_iter().map(|addr| async move {
@@ -711,6 +721,8 @@ async fn serve_all(
     }))
     .await?;
 
+    // spawn after binding listeners because registering makes the mirror call back
+    let _private_sync = private_worker.map(|worker| worker.spawn(cancel.clone()));
     let trigger = cancel.clone();
     let signal_task = tokio::spawn(async move {
         wait_for_shutdown().await;

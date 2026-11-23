@@ -37,7 +37,9 @@ use bobbin_resolver::{HydrantClient, IdentityResolveError, IdentityResolver, Rep
 use bobbin_runtime::{Clock, ReqwestHttp, UnixMicros};
 use bobbin_search::{ActorIndex, ActorIndexError, SearchReader};
 use bobbin_slingshot_client::{SlingshotClient, SlingshotError};
-use bobbin_space_sync::{PrivateHit, PrivateReader, ServedScope, ServiceSigner, track_served};
+use bobbin_space_sync::{
+    NotifyRegistration, PrivateHit, PrivateReader, ServedScope, ServiceSigner, track_served,
+};
 use bobbin_types::edges::{
     REPO_SOURCE_EDGE_KIND, SUBSCRIPTION_IGNORE_KIND, normalize_legacy_titles,
 };
@@ -491,9 +493,14 @@ impl AppState {
     pub fn with_mirror_notices(
         mut self,
         mirror: Did,
+        registration: Arc<NotifyRegistration>,
         notices: tokio::sync::mpsc::Sender<bobbin_space_sync::SpaceNotice>,
     ) -> Self {
-        self.mirror_notices = Some(notices::MirrorNotices { mirror, notices });
+        self.mirror_notices = Some(notices::MirrorNotices {
+            mirror,
+            registration,
+            notices,
+        });
         self
     }
 

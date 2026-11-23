@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bobbin_edge_index::ClaimIndex;
 use bobbin_knot_proxy::KnotHost;
 use bobbin_knot_proxy::KnotProxy;
@@ -11,11 +12,11 @@ use bobbin_knot_proxy::MirrorProxy;
 use bobbin_knot_proxy::ProxyResponse;
 use bobbin_knot_proxy::Scheme;
 use bobbin_resolver::HydrantClient;
-use bobbin_runtime::Clock;
 use bobbin_runtime::HttpRequest;
 use bobbin_runtime::HttpTransport;
 use bobbin_runtime::NetworkError;
 use bobbin_runtime::UnixMicros;
+use bobbin_runtime::{Clock, Entropy};
 use bobbin_types::record::RecordBody;
 use bytes::Bytes;
 use chrono::{DateTime, TimeDelta, Utc};
@@ -29,7 +30,7 @@ use jacquard_common::types::string::AtUri;
 use jacquard_common::types::string::Cid;
 use jacquard_common::types::tid::Tid;
 use parking_lot::Mutex;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -41,6 +42,7 @@ use url::Url;
 use crate::index::{Claims, MEMBERSHIP, PrivateIndex};
 use crate::signer::ServiceSigner;
 
+const REGISTER_NOTIFY: &str = "org.tangled.space.registerNotify";
 const LIST_SPACES: &str = "org.tangled.space.listSpaces";
 const LIST_REPO_OPS: &str = "org.tangled.space.listRepoOps";
 const DESCRIBE_KNOT: &str = "org.tangled.knot.describeKnot";
@@ -70,8 +72,8 @@ const NOT_DECLARED_MAX: Duration = Duration::from_secs(3600);
 const REPROVE: Duration = NOT_DECLARED_MAX;
 // a knot blip shouldn't drop spaces, but a dead knot can't keep them long past their lease
 const UNREACHABLE_GRACE: TimeDelta = TimeDelta::hours(1);
-// only local checks, a knot is asked again just for leases that look run out
 const TICK: Duration = Duration::from_secs(60);
+const REGISTER_TIMEOUT: Duration = Duration::from_secs(15);
 const HOME_RETRY_FIRST: Duration = Duration::from_secs(1);
 const HOME_RETRY_MAX: Duration = Duration::from_secs(16);
 
@@ -107,6 +109,11 @@ impl SyncError {
             _ => None,
         }
     }
+}
+
+#[derive(Deserialize)]
+struct RegisteredNotify {
+    created: bool,
 }
 
 #[derive(Deserialize)]
@@ -230,9 +237,32 @@ struct NotHere {
     backoff: Duration,
 }
 
+#[derive(Serialize)]
+pub struct NotifyRegistration {
+    endpoint: Url,
+    token: String,
+}
+
+impl NotifyRegistration {
+    pub fn new(endpoint: Url, entropy: &dyn Entropy) -> Self {
+        let bytes: [[u8; 8]; 4] = std::array::from_fn(|_| entropy.next_u64().to_le_bytes());
+        Self {
+            endpoint,
+            token: URL_SAFE_NO_PAD.encode(bytes.as_flattened()),
+        }
+    }
+
+    pub fn token(&self) -> &str {
+        &self.token
+    }
+}
+
 struct Mirror {
     proxy: Arc<MirrorProxy>,
     did: Did<DefaultStr>,
+    registration: Arc<NotifyRegistration>,
+    register_http: reqwest::Client,
+    registration_uncertain: AtomicBool,
 }
 
 struct Pocket {
@@ -318,9 +348,25 @@ impl SyncWorker {
         }
     }
 
-    pub fn with_mirror(mut self, proxy: Arc<MirrorProxy>, did: Did<DefaultStr>) -> Self {
-        self.mirror = Some(Mirror { proxy, did });
-        self
+    pub fn with_mirror(
+        mut self,
+        proxy: Arc<MirrorProxy>,
+        did: Did<DefaultStr>,
+        registration: Arc<NotifyRegistration>,
+    ) -> Result<Self, reqwest::Error> {
+        // failed registrations must not trip `proxy`'s read breaker
+        let register_http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(REGISTER_TIMEOUT)
+            .build()?;
+        self.mirror = Some(Mirror {
+            proxy,
+            did,
+            registration,
+            register_http,
+            registration_uncertain: AtomicBool::new(false),
+        });
+        Ok(self)
     }
 
     pub fn with_pocket(
@@ -351,7 +397,6 @@ impl SyncWorker {
         })
     }
 
-    // knots only notify the mirror, and without it every knot gets asked again each interval
     async fn poll(&self, cancel: CancellationToken) {
         info!(did = %self.signer.did(), interval = ?self.poll_interval, "polling knots for private spaces");
         loop {
@@ -365,6 +410,7 @@ impl SyncWorker {
 
     async fn follow(&self, mut inbox: mpsc::Receiver<SpaceNotice>, cancel: CancellationToken) {
         info!(did = %self.signer.did(), "syncing private spaces from the mirror's notices");
+        self.register_with_mirror().await;
         self.recall().await;
         let mut next_tick = self.clock.now_instant() + TICK;
         loop {
@@ -415,12 +461,49 @@ impl SyncWorker {
     }
 
     pub async fn tick(&self) {
-        if !self.recalled.load(Ordering::Relaxed) {
+        if self.register_with_mirror().await || !self.recalled.load(Ordering::Relaxed) {
             self.recall().await;
         }
         self.retire_published();
         self.refresh_expired().await;
         self.catch_up().await;
+    }
+
+    async fn register_with_mirror(&self) -> bool {
+        let Some(mirror) = &self.mirror else {
+            return false;
+        };
+        let nsid = Nsid::new_static(REGISTER_NOTIFY).expect("literal is a valid NSID");
+        let response = mirror
+            .register_http
+            .post(mirror.proxy.host().xrpc_url(&nsid))
+            .bearer_auth(self.token(&mirror.did, &nsid))
+            .json(&*mirror.registration)
+            .send()
+            .await;
+        let created = match response {
+            Ok(response) if response.status() == http::StatusCode::OK => response
+                .json::<RegisteredNotify>()
+                .await
+                .inspect_err(
+                    |error| warn!(%error, "couldn't read mirror notice registration response"),
+                )
+                .ok()
+                .map(|registered| registered.created),
+            Ok(response) => {
+                warn!(status = %response.status(), "mirror refused notice registration");
+                None
+            }
+            Err(error) => {
+                warn!(%error, "couldn't register for mirror notices");
+                None
+            }
+        };
+        // the mirror may have stored the registration before its answer was lost
+        let uncertain = mirror
+            .registration_uncertain
+            .swap(created.is_none(), Ordering::Relaxed);
+        created.is_some_and(|created| created || uncertain)
     }
 
     // the index is in memory and empty after a restart, but the mirror still leases what we read
@@ -432,6 +515,7 @@ impl SyncWorker {
                 self.catch_up().await;
             }
             Err(error) => {
+                self.recalled.store(false, Ordering::Relaxed);
                 warn!(%error, "the mirror didn't list its private repos, asking again next tick")
             }
         }
@@ -1318,8 +1402,12 @@ impl SyncWorker {
         audience: &Did<DefaultStr>,
         nsid: &Nsid<DefaultStr>,
     ) -> Result<http::HeaderValue, SyncError> {
+        header_value(format!("Bearer {}", self.token(audience, nsid)))
+    }
+
+    fn token(&self, audience: &Did<DefaultStr>, nsid: &Nsid<DefaultStr>) -> String {
         let now = self.clock.now_unix_micros().raw() / 1_000_000;
-        header_value(format!("Bearer {}", self.signer.token(audience, nsid, now)))
+        self.signer.token(audience, nsid, now)
     }
 
     async fn read_json<T: serde::de::DeserializeOwned>(

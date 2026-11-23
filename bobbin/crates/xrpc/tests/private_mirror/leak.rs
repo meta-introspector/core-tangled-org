@@ -828,6 +828,8 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
         .user("org.tangled.repo.countCollaboratorsBy#subject")
         .user("org.tangled.feed.listCommentsBy#subject")
         .user("org.tangled.feed.countCommentsBy#subject")
+        .value("org.tangled.space.confirmNotify#token", json!("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"))
+        .value("org.tangled.space.confirmNotify#challenge", json!("BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA"))
         .value("q", json!("tide"))
         .value("ref", json!("main"))
         .value("path", json!("README.md"))

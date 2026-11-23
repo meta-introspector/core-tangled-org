@@ -1,9 +1,13 @@
+use std::sync::Arc;
+
 use axum::Json;
 use axum::extract::State;
 use axum::routing::post;
-use bobbin_space_sync::SpaceNotice;
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use bobbin_space_sync::{NotifyRegistration, SpaceNotice};
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
+use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
@@ -22,33 +26,52 @@ const NOTICES: &[(&str, Kind)] = &[
 #[derive(Clone)]
 pub(crate) struct MirrorNotices {
     pub(crate) mirror: Did,
+    pub(crate) registration: Arc<NotifyRegistration>,
     pub(crate) notices: mpsc::Sender<SpaceNotice>,
 }
 
 pub(crate) fn routes() -> Routes {
-    NOTICES
-        .iter()
-        .fold(Routes::default(), |router, &(method, kind)| {
-            router.route(
-                &format!("/xrpc/{method}"),
-                post(
-                    move |State(state): State<AppState>,
-                          Auth(auth): Auth,
-                          Json(body): Json<Value>| {
-                        notice(state, kind, auth, body)
-                    },
-                ),
-            )
-        })
+    let router = Routes::default().route("/xrpc/org.tangled.space.confirmNotify", post(confirm));
+    NOTICES.iter().fold(router, |router, &(method, kind)| {
+        router.route(
+            &format!("/xrpc/{method}"),
+            post(
+                move |State(state): State<AppState>, Auth(auth): Auth, Json(body): Json<Value>| {
+                    notice(state, kind, auth, body)
+                },
+            ),
+        )
+    })
 }
 
-// only the spaces a notice names are used, the records always come from the knot
-async fn notice(
-    state: AppState,
-    kind: Kind,
-    auth: Verified,
-    body: Value,
+#[derive(Deserialize)]
+struct ConfirmNotify {
+    token: String,
+    challenge: String,
+}
+
+async fn confirm(
+    State(state): State<AppState>,
+    Auth(auth): Auth,
+    Json(input): Json<ConfirmNotify>,
 ) -> Result<Json<Value>, XrpcError> {
+    let notices = from_mirror(&state, &auth)?;
+    if input.token != notices.registration.token() {
+        return Err(XrpcError::AuthRequired("unknown notice token".to_owned()));
+    }
+    if input.challenge.len() > 128
+        || !URL_SAFE_NO_PAD
+            .decode(&input.challenge)
+            .is_ok_and(|bytes| !bytes.is_empty())
+    {
+        return Err(XrpcError::InvalidParams(
+            "invalid notice challenge".to_owned(),
+        ));
+    }
+    Ok(Json(json!({"challenge": input.challenge})))
+}
+
+fn from_mirror<'a>(state: &'a AppState, auth: &Verified) -> Result<&'a MirrorNotices, XrpcError> {
     let Some(notices) = state.mirror_notices.as_ref() else {
         return Err(XrpcError::NotImplemented(
             "private sync doesn't go through the mirror",
@@ -60,6 +83,17 @@ async fn notice(
             auth.did()
         )));
     }
+    Ok(notices)
+}
+
+// only the spaces a notice names are read, because records always come from the knot
+async fn notice(
+    state: AppState,
+    kind: Kind,
+    auth: Verified,
+    body: Value,
+) -> Result<Json<Value>, XrpcError> {
+    let notices = from_mirror(&state, &auth)?;
     let spaces = match (&body["space"], &body["spaces"]) {
         (space @ Value::String(_), _) => vec![space],
         (_, Value::Array(spaces)) => spaces.iter().collect(),

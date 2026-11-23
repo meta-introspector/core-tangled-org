@@ -211,7 +211,7 @@
 # Can also be specified via environment variable `BOBBIN_PRIVATE_SYNC_PRIVATE_KEY`.
 #private_key =
 
-# Service endpoint of the entry for `#tangled_indexer` in the bobin DID doc.
+# this instance's https endpoint for mirror notices and `#tangled_indexer`.
 #
 # Can also be specified via environment variable `BOBBIN_PRIVATE_SYNC_SERVICE_ENDPOINT`.
 #service_endpoint =

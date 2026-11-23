@@ -10,7 +10,8 @@ use bobbin_runtime::{
     Clock, OsEntropy, ReqwestHttp, RuntimeHasher, SleepFuture, SystemClock, UnixMicros,
 };
 use bobbin_space_sync::{
-    PrivateHit, PrivateIndex, ServiceSigner, SpaceNotice, SyncWorker, track_served,
+    NotifyRegistration, PrivateHit, PrivateIndex, ServiceSigner, SpaceNotice, SyncWorker,
+    track_served,
 };
 use bobbin_testkit::{at, did, nsid, rkey};
 use chrono::Utc;
@@ -42,6 +43,8 @@ const LIST_RECORDS: &str = "/xrpc/com.atproto.repo.listRecords";
 const GET_RECORD: &str = "/xrpc/com.atproto.repo.getRecord";
 const LIST_HOSTS: &str = "/xrpc/com.atproto.sync.listHosts";
 const LIST_PRIVATE: &str = "/xrpc/org.tangled.temp.repo.listPrivateRepos";
+const NOTIFY_ENDPOINT: &str = "https://indexer.oyster.cafe/";
+const REGISTER_NOTIFY: &str = "/xrpc/org.tangled.space.registerNotify";
 const LATEST_COMMIT: &str = "/xrpc/com.atproto.sync.getLatestCommit";
 const POCKET_GET_RECORD: &str = "/xrpc/com.bad-example.pocket.getRecord";
 const DECLARATION: &str = "org.tangled.repo.declaration";
@@ -55,7 +58,7 @@ fn signer() -> ServiceSigner {
     ServiceSigner::new(
         did("did:web:indexer"),
         &format!("z{}", bs58::encode(bytes).into_string()),
-        Some(Url::parse("https://indexer.oyster.cafe").unwrap()),
+        Some(Url::parse(NOTIFY_ENDPOINT).unwrap()),
         &OsEntropy,
     )
     .unwrap()
@@ -818,7 +821,13 @@ fn through(mirror: &MockServer, worker: SyncWorker) -> SyncWorker {
         RuntimeHasher::default(),
     )
     .unwrap();
-    worker.with_mirror(Arc::new(proxy), did(MIRROR_DID))
+    let registration = Arc::new(NotifyRegistration::new(
+        Url::parse(NOTIFY_ENDPOINT).unwrap(),
+        &OsEntropy,
+    ));
+    worker
+        .with_mirror(Arc::new(proxy), did(MIRROR_DID), registration)
+        .unwrap()
 }
 
 #[tokio::test]
@@ -912,6 +921,26 @@ struct FrozenClock {
     armed: mpsc::UnboundedSender<Instant>,
 }
 
+fn frozen_clock() -> (Arc<FrozenClock>, mpsc::UnboundedReceiver<Instant>) {
+    let (armed, sleeps) = mpsc::unbounded_channel();
+    let boot = SystemClock::new();
+    let start = boot.now_instant();
+    let clock = Arc::new(FrozenClock {
+        start,
+        unix: boot.now_unix_micros(),
+        now: watch::channel(start).0,
+        armed,
+    });
+    (clock, sleeps)
+}
+
+async fn next_sleep(sleeps: &mut mpsc::UnboundedReceiver<Instant>) -> Instant {
+    timeout(Duration::from_secs(15), sleeps.recv())
+        .await
+        .unwrap()
+        .unwrap()
+}
+
 impl Clock for FrozenClock {
     fn now_unix_micros(&self) -> UnixMicros {
         let elapsed = self.now_instant() - self.start;
@@ -936,16 +965,83 @@ impl Clock for FrozenClock {
 }
 
 #[tokio::test]
+async fn notify_registration_runs_at_startup_and_on_the_workers_tick() {
+    use base64::Engine as _;
+
+    let (clock, mut sleeps) = frozen_clock();
+    let fixture = fixture_using_clock(
+        json!({"spaces": []}),
+        json!({"ops": []}),
+        false,
+        Some(clock.clone()),
+    )
+    .await;
+    let mirror = MockServer::start().await;
+    mount(&mirror, LIST_PRIVATE, None, json!({"spaces": []})).await;
+    let registrations = AtomicU64::new(0);
+    Mock::given(method("POST"))
+        .and(path(REGISTER_NOTIFY))
+        .respond_with(move |_: &wiremock::Request| {
+            match registrations.fetch_add(1, Ordering::Relaxed) {
+                1 | 2 => ResponseTemplate::new(503),
+                n => {
+                    ResponseTemplate::new(200).set_body_json(json!({"created": matches!(n, 0 | 5)}))
+                }
+            }
+        })
+        .mount(&mirror)
+        .await;
+
+    let worker = through(&mirror, fixture.worker);
+    let stop = CancellationToken::new();
+    let _stop_on_panic = stop.clone().drop_guard();
+    let task = worker.spawn(stop.clone());
+    let mut tick = next_sleep(&mut sleeps).await;
+    let at_startup = hits(&mirror, REGISTER_NOTIFY).await;
+    let mut recalls = vec![hits(&mirror, LIST_PRIVATE).await];
+    for _ in 0..6 {
+        clock.now.send_replace(tick);
+        tick = next_sleep(&mut sleeps).await;
+        recalls.push(hits(&mirror, LIST_PRIVATE).await);
+    }
+    stop.cancel();
+    task.await.unwrap();
+
+    let requests: Vec<_> = mirror
+        .received_requests()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|request| request.url.path() == REGISTER_NOTIFY)
+        .collect();
+    assert_eq!((at_startup, requests.len()), (1, 7));
+    assert_eq!(recalls, [1, 1, 1, 2, 2, 3, 3]);
+    let mut jtis = std::collections::HashSet::new();
+    for request in &requests {
+        assert_eq!(request.body, requests[0].body);
+        assert_eq!(request.method, "POST");
+        assert!(!request.headers.contains_key("atproto-proxy"));
+        let token_claims = claims(request);
+        assert_eq!(token_claims["iss"], "did:web:indexer");
+        assert_eq!(token_claims["aud"], MIRROR_DID);
+        assert_eq!(token_claims["lxm"], "org.tangled.space.registerNotify");
+        assert!(jtis.insert(token_claims["jti"].as_str().unwrap().to_owned()));
+        let body: Value = serde_json::from_slice(&request.body).unwrap();
+        assert_eq!(body["endpoint"], NOTIFY_ENDPOINT);
+        let token = body["token"].as_str().unwrap();
+        assert_eq!(
+            base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(token)
+                .unwrap()
+                .len(),
+            32
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_lease_notice_recovers_from_a_home_miss_before_the_next_tick() {
-    let (armed, mut sleeps) = mpsc::unbounded_channel();
-    let boot = SystemClock::new();
-    let start = boot.now_instant();
-    let clock = Arc::new(FrozenClock {
-        start,
-        unix: boot.now_unix_micros(),
-        now: watch::channel(start).0,
-        armed,
-    });
+    let (clock, mut sleeps) = frozen_clock();
     let Fixture {
         server: knot,
         worker,
@@ -975,19 +1071,13 @@ async fn a_lease_notice_recovers_from_a_home_miss_before_the_next_tick() {
     let stop = CancellationToken::new();
     let _stop_on_panic = stop.clone().drop_guard();
     let task = worker.spawn(stop.clone());
-    let mut arm = async || {
-        timeout(Duration::from_secs(15), sleeps.recv())
-            .await
-            .unwrap()
-            .unwrap()
-    };
-    let tick = arm().await;
+    let tick = next_sleep(&mut sleeps).await;
     let repo = did(REPO);
     notices
         .send(SpaceNotice::Changed(vec![repo.clone()]))
         .await
         .unwrap();
-    let after_miss = arm().await;
+    let after_miss = next_sleep(&mut sleeps).await;
     assert_eq!(hits(&knot, DESCRIBE_REPO).await, 1);
     assert!(!index.contains(&repo), "the first home lookup missed");
 
@@ -995,7 +1085,7 @@ async fn a_lease_notice_recovers_from_a_home_miss_before_the_next_tick() {
     assert!(within < tick);
     clock.now.send_replace(within);
     if after_miss <= within {
-        arm().await;
+        next_sleep(&mut sleeps).await;
     }
     let readable = viewed(|| index.permits(&repo, Some(&did(OWNER)))).await;
     stop.cancel();

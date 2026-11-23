@@ -6,4 +6,4 @@ mod worker;
 pub use index::{PrivateHit, PrivateIndex, PrivateReader};
 pub use served::{ServedScope, track_served};
 pub use signer::ServiceSigner;
-pub use worker::{SpaceNotice, SyncWorker};
+pub use worker::{NotifyRegistration, SpaceNotice, SyncWorker};

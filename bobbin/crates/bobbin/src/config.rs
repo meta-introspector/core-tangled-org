@@ -441,7 +441,7 @@ pub struct PrivateSyncConfig {
     #[config(env = "BOBBIN_PRIVATE_SYNC_PRIVATE_KEY")]
     pub private_key: Option<String>,
 
-    /// Service endpoint of the entry for `#tangled_indexer` in the bobin DID doc.
+    /// this instance's https endpoint for mirror notices and `#tangled_indexer`.
     #[config(env = "BOBBIN_PRIVATE_SYNC_SERVICE_ENDPOINT")]
     pub service_endpoint: Option<Url>,
 
