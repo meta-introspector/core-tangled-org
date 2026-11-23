@@ -224,7 +224,6 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 
 	const repos = $derived(account?.repos ?? []);
 	const selected = $derived(repos.filter((repo) => drafts[repo.id]?.selected));
-	const allSelected = $derived(repos.length > 0 && selected.length === repos.length);
 	const disabled = $derived(running || !user);
 
 	const migratable = $derived(
@@ -371,13 +370,6 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 	const select = (id: number, checked: boolean) => {
 		if (running) return;
 		updateDraft(id, { selected: checked });
-	};
-
-	const setAllSelected = (checked: boolean) => {
-		if (!account || running) return;
-		drafts = Object.fromEntries(
-			account.repos.map((repo) => [repo.id, { ...drafts[repo.id], selected: checked }])
-		);
 	};
 
 	const toggleExpand = (id: number) => {
@@ -893,9 +885,6 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 		get drafts() {
 			return drafts;
 		},
-		get allSelected() {
-			return allSelected;
-		},
 		get expanded() {
 			return expanded;
 		},
@@ -917,7 +906,6 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 
 		updateDraft,
 		select,
-		setAll: setAllSelected,
 		toggleExpand,
 		migrate,
 		retry

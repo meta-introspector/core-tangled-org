@@ -6,7 +6,7 @@ import { button, field, flow, page, testid, where, type Ctx } from "../harness/f
 import { request, stamp } from "../harness/net";
 import { signupToken } from "../harness/processes";
 import { forgetTheLogin } from "../harness/shared";
-import { pushedRequest } from "../harness/signin";
+import { browserAuthState, pushedRequest } from "../harness/signin";
 
 const COMPLETE_SIGNUP = "/xrpc/org.tangled.temp.account.completeSignup";
 const pdsOrigin = new URL(config.pdsUrl).origin;
@@ -75,11 +75,9 @@ beginSignup("signing up signs the new account in to tangled without the pds page
 	.at(welcome, 20_000)
 	.step("the browser holds a session for the new account", async (ctx) => {
 		const { did } = madeBy(ctx);
-		const stored = await ctx.page.evaluate(() => ({
-			active: localStorage.getItem("tangled.currentDid"),
-			sessions: Object.keys(JSON.parse(localStorage.getItem("atcute-oauth:sessions") ?? "{}"))
-		}));
-		expect(stored).toEqual({ active: did, sessions: [did] });
+		const { current, sessions } = await browserAuthState(ctx.page);
+		expect(current).toBe(did);
+		expect(sessions).toEqual([did]);
 	})
 	.step("it never opened a pds page", async (ctx) => {
 		expect(signupOf(ctx).pdsPages).toEqual([]);

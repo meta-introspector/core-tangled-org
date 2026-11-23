@@ -22,7 +22,7 @@ use tracing::debug;
 use url::Url;
 
 use crate::SlingshotProbe;
-use crate::hydrant::HydrantClient;
+use crate::hydrant::{HydrantClient, HydrantError};
 
 const WARM_CONCURRENCY: usize = 128;
 // how long a failed lookup suppresses another attempt for that did
@@ -105,7 +105,7 @@ type ResolveCell = Arc<OnceCell<Result<MiniDoc, IdentityResolveError>>>;
 
 #[derive(Clone)]
 enum IdentityState {
-    Cached(MiniDoc),
+    Cached(Arc<MiniDoc>),
     Inactive {
         handle: Option<Handle<DefaultStr>>,
     },
@@ -118,7 +118,7 @@ enum IdentityState {
 impl IdentityState {
     fn doc(&self) -> Option<&MiniDoc> {
         match self {
-            Self::Cached(doc) => Some(doc),
+            Self::Cached(doc) => Some(doc.as_ref()),
             Self::Inactive { .. } | Self::Revalidating { .. } => None,
         }
     }
@@ -275,6 +275,13 @@ impl IdentityResolver {
 
     /// the knot host a repo did names, `None` when it names none or hydrant can't say
     pub async fn repo_knot(&self, did: &Did<DefaultStr>) -> Option<String> {
+        self.resolve_repo_knot(did).await.ok().flatten()
+    }
+
+    pub async fn resolve_repo_knot(
+        &self,
+        did: &Did<DefaultStr>,
+    ) -> Result<Option<String>, HydrantError> {
         let now = self.clock.as_ref().map(|clock| clock.now_instant());
         let cached = self.knots.read_sync(did, |_, entry| entry.clone());
         if let Some(entry) = cached
@@ -283,15 +290,15 @@ impl IdentityResolver {
                 .zip(now)
                 .is_none_or(|(expires, now)| now < expires)
         {
-            return entry.knot;
+            return Ok(entry.knot);
         }
-        let knot = self
-            .hydrant
-            .as_ref()?
+        let Some(hydrant) = &self.hydrant else {
+            return Ok(None);
+        };
+        let knot = hydrant
             .repo_knot(did)
             .await
-            .inspect_err(|error| debug!(did = did.as_str(), %error, "knot lookup failed"))
-            .ok()?;
+            .inspect_err(|error| debug!(did = did.as_str(), %error, "knot lookup failed"))?;
         let expires = now.map(|now| now + KNOT_TTL);
         self.knots.upsert_sync(
             did.clone(),
@@ -300,7 +307,7 @@ impl IdentityResolver {
                 expires,
             },
         );
-        knot
+        Ok(knot)
     }
 
     fn enqueue(&self, did: &Did<DefaultStr>) {
@@ -454,10 +461,10 @@ impl IdentityResolver {
                     },
                     None => doc,
                 };
-                occupied.insert(IdentityState::Cached(merged));
+                occupied.insert(IdentityState::Cached(Arc::new(merged)));
             }
             MapEntry::Vacant(vacant) => {
-                vacant.insert_entry(IdentityState::Cached(doc));
+                vacant.insert_entry(IdentityState::Cached(Arc::new(doc)));
             }
         }
         self.remove_by_handle_if_owned(&did, previous_handle.as_ref());
@@ -558,7 +565,7 @@ impl IdentityResolver {
                 let state = self.by_did.get_sync(&did).map(|state| state.get().clone());
                 match state.as_ref() {
                     Some(IdentityState::Cached(doc)) if doc.handle == *handle => {
-                        Ok(Some(doc.clone()))
+                        Ok(Some(doc.as_ref().clone()))
                     }
                     Some(state) if state.handle() == Some(handle) => Ok(None),
                     _ => {
@@ -734,7 +741,9 @@ impl IdentityResolver {
                 .map(|state| state.get().clone());
             match state {
                 Some(IdentityState::Inactive { .. } | IdentityState::Revalidating { .. }) => {}
-                Some(IdentityState::Cached(current)) if !overwrite_cached => return Ok(current),
+                Some(IdentityState::Cached(current)) if !overwrite_cached => {
+                    return Ok(current.as_ref().clone());
+                }
                 Some(IdentityState::Cached(_)) | None => {
                     self.observe_doc_locked(doc.clone());
                     return Ok(doc);
@@ -751,7 +760,7 @@ impl IdentityResolver {
             .expect("identity mutation mutex poisoned");
         match self.by_did.entry_sync(did.clone()) {
             MapEntry::Occupied(mut occupied) => match occupied.get() {
-                IdentityState::Cached(doc) => Revalidation::Cached(doc.clone()),
+                IdentityState::Cached(doc) => Revalidation::Cached(doc.as_ref().clone()),
                 IdentityState::Inactive { .. } if self.cooling_down(did) => {
                     Revalidation::Suppressed
                 }
@@ -806,7 +815,7 @@ impl IdentityResolver {
             Some(IdentityState::Revalidating { handle, cell }) if Arc::ptr_eq(&cell, owner) => {
                 handle
             }
-            Some(IdentityState::Cached(doc)) => return Ok(doc),
+            Some(IdentityState::Cached(doc)) => return Ok(doc.as_ref().clone()),
             Some(IdentityState::Inactive { .. } | IdentityState::Revalidating { .. }) | None => {
                 return Err(IdentityResolveError::NotFound);
             }

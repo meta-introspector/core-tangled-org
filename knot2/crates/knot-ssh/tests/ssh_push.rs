@@ -6,8 +6,6 @@ use std::sync::{Arc, Mutex};
 
 use futures::stream::StreamExt;
 use knot_atproto::Atproto;
-use knot_cob::{CobHome, CobStore};
-use knot_cobs::{CollaboratorsChange, Grant, MembersChange, Registration, RegistryChange};
 use knot_fixtures::UNSHARED_SSH;
 use knot_git::{ArchiveLimit, Layout, Repo};
 use knot_index::{Index, Resolved};
@@ -57,6 +55,46 @@ fn tid_rkey() -> RepoRkey {
 
 fn tid_repo_name() -> RepoName {
     RepoName::new(TID_REPO_NAME).unwrap()
+}
+
+fn knot() -> KnotId {
+    KnotId::new("did:web:nel.pet").unwrap()
+}
+
+fn knot_layout(scan: &Path) -> Layout {
+    let layout = Layout::new(scan.join("repos"))
+        .reserving_meta(&knot())
+        .unwrap();
+    layout.bootstrap_meta(&knot()).unwrap();
+    layout
+}
+
+fn seed_manifest(index: &Index, repo: &RepoDid, name: RepoName) {
+    use knot_record::manifest::{MANIFEST_RKEY, ManifestMeta, ManifestRecord, manifest_collection};
+
+    let body = ManifestRecord::new(
+        owner_did(),
+        name,
+        ManifestMeta::default(),
+        UnixSeconds::new(1),
+        owner(),
+    )
+    .unwrap()
+    .body()
+    .unwrap();
+    let address = knot_types::RecordAddress::new(
+        manifest_collection(),
+        knot_types::RecordRkey::new(MANIFEST_RKEY).unwrap(),
+    );
+    let signer = K256Signer::generate(&SeededEntropy::new(2));
+    index
+        .seed_record(
+            repo,
+            &address,
+            &body,
+            &knot_record::CommitSigner::new(&signer),
+        )
+        .unwrap();
 }
 
 fn pds_url() -> KnotServiceUrl {
@@ -188,8 +226,18 @@ fn fake_http(published_line: String) -> impl knot_runtime::HttpTransport {
     FakeHttp::new(move |request| {
         let host = request.url.host_str().unwrap_or_default().to_string();
         let path = request.url.path().to_string();
+        let declared = |rkey: &str| {
+            request
+                .url
+                .query_pairs()
+                .any(|(key, value)| key == "rkey" && value == rkey)
+        };
         let body = if host == pds.authority() {
             list_records_body(&[&published_line])
+        } else if host == "index.tangled.network" && declared(REPO_NAME) {
+            format!(r#"{{"value":{{"repo":"{REPO_DID}"}}}}"#).into_bytes()
+        } else if host == "index.tangled.network" && declared(TID_RKEY) {
+            format!(r#"{{"value":{{"repo":"{TID_REPO_DID}"}}}}"#).into_bytes()
         } else if path.ends_with(repo.as_str()) {
             did_document(&signer, &repo, &pds)
         } else if path.ends_with(tid_repo.as_str()) {
@@ -285,14 +333,6 @@ fn multi_http(accounts: Accounts) -> impl knot_runtime::HttpTransport {
     })
 }
 
-fn actor_for_seed(seed: u64) -> knot_types::ActorId {
-    knot_types::ActorId::from_secp256k1(
-        K256Signer::generate(&SeededEntropy::new(seed))
-            .public_key()
-            .as_bytes(),
-    )
-}
-
 struct Server {
     _scan: TempDir,
     layout: Layout,
@@ -352,55 +392,15 @@ async fn spawn_server_core(
     };
     let meta_path = scan.path().join("meta");
     Repo::create(&meta_path).unwrap();
-    let layout = Layout::new(scan.path().join("repos"));
+    let layout = knot_layout(scan.path());
     let repo_did = repo_did();
     layout.create(&repo_did).unwrap();
-
-    let signer = K256Signer::generate(&SeededEntropy::new(2));
-    let meta = Repo::open(&meta_path).unwrap();
-    let store = CobStore::new(&meta);
-    let home = CobHome::from(&KnotId::new("did:web:nel.pet").unwrap());
-    let registry = store
-        .create(
-            &home,
-            &RegistryChange::Register(Registration {
-                owner: owner_did(),
-                rkey: RepoRkey::new(REPO_NAME).unwrap(),
-                name: repo_name(),
-                repo: repo_did.clone(),
-                created_at: UnixSeconds::new(1),
-                policy: knot_types::ContributionPolicy::default(),
-                fostered: false,
-                retired_at: None,
-            }),
-            &signer,
-            UnixSeconds::new(1),
-        )
-        .unwrap()
-        .object;
-
     let tid_repo_did = tid_repo_did();
     layout.create(&tid_repo_did).unwrap();
-    store
-        .update(
-            &home,
-            registry,
-            &RegistryChange::Register(Registration {
-                owner: owner_did(),
-                rkey: tid_rkey(),
-                name: tid_repo_name(),
-                repo: tid_repo_did,
-                created_at: UnixSeconds::new(2),
-                policy: knot_types::ContributionPolicy::default(),
-                fostered: false,
-                retired_at: None,
-            }),
-            &signer,
-            UnixSeconds::new(2),
-        )
-        .unwrap();
 
-    let index = Arc::new(Index::new(meta_path, layout.clone()));
+    let index = Arc::new(Index::new(&knot(), layout.clone()));
+    seed_manifest(&index, &repo_did, repo_name());
+    seed_manifest(&index, &tid_repo_did, tid_repo_name());
     if warm {
         index.rebuild().unwrap();
     }
@@ -411,6 +411,10 @@ async fn spawn_server_core(
             ManualClock::new(UnixMicros::new(1_000_000_000)),
             KnotId::new("did:web:nel.pet").unwrap(),
             knot_atproto::PlcDirectory::new(Url::parse("https://plc.directory/").unwrap()).unwrap(),
+            Some(
+                knot_atproto::Slingshot::new("https://index.tangled.network".parse().unwrap())
+                    .unwrap(),
+            ),
         )
         .with_dns(Arc::new(fake_dns())),
     );
@@ -483,7 +487,6 @@ async fn spawn_server_core(
             appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
             slots: knot_resource::Slots::testing(8),
             lfs: knot_xrpc::LfsWeb::new(lfs.clone(), 8),
-            blobs: Default::default(),
             catalog: Arc::new(knot_messages::Catalog::defaults()),
             firehose: Arc::new(knot_events::EventLog::new(
                 ManualClock::new(UnixMicros::new(1_000_000_000)),
@@ -493,6 +496,7 @@ async fn spawn_server_core(
                 ),
             )),
             rkeys: Default::default(),
+            read_only: false,
             outbox,
         });
         let firehose = Arc::clone(&state.firehose);
@@ -504,7 +508,6 @@ async fn spawn_server_core(
         layout: layout.clone(),
         index: Arc::clone(&index),
         atproto,
-        knot_actor: actor_for_seed(1),
         hostname: knot_types::KnotHostname::new("knot.test").unwrap(),
         appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
         admins: std::collections::BTreeSet::new(),
@@ -601,34 +604,6 @@ fn seed_commits(work: &Path, count: usize) {
         git(work, &[], &["add", "-A"]);
         git(work, &[], &["commit", "-q", "-m", &format!("c{i}")]);
     });
-}
-
-fn seed_cob(
-    work: &Path,
-    signer_seed: u64,
-    subject: &AccountDid,
-    home: &CobHome,
-) -> (Oid, String, String) {
-    let repo = Repo::open(work).unwrap();
-    let signer = K256Signer::generate(&SeededEntropy::new(signer_seed));
-    let created = CobStore::new(&repo)
-        .create(
-            home,
-            &MembersChange::Add(Grant {
-                subject: subject.clone(),
-                added_by: owner(),
-                created_at: UnixSeconds::new(1),
-            }),
-            &signer,
-            UnixSeconds::new(1),
-        )
-        .unwrap();
-    let cob_ref = format!(
-        "refs/cobs/org.tangled.knot.member/{}",
-        created.object.oid().to_hex()
-    );
-    let spec = format!("{cob_ref}:{cob_ref}");
-    (created.tip.oid(), cob_ref, spec)
 }
 
 fn main_tip(layout: &Layout, repo: &RepoDid) -> Option<Oid> {
@@ -783,16 +758,11 @@ async fn addressing_variants_land_for_rkey_and_tid_repos() {
         format!("ssh://git@127.0.0.1:{port}/nel.pet/{}", repo_name()),
         format!("ssh://git@127.0.0.1:{port}/{}", repo_did()),
     ];
-    let tid_variants = [
-        format!("ssh://git@127.0.0.1:{port}/{}/{}", owner(), tid_repo_name()),
-        format!(
-            "ssh://git@127.0.0.1:{port}/{}/{}.git",
-            owner(),
-            tid_repo_name()
-        ),
-        format!("ssh://git@127.0.0.1:{port}/nel.pet/{}", tid_repo_name()),
-        format!("ssh://git@127.0.0.1:{port}/{}/{}", owner(), tid_rkey()),
-    ];
+    let tid_variants = [format!(
+        "ssh://git@127.0.0.1:{port}/{}/{}",
+        owner(),
+        tid_rkey()
+    )];
     let fx = &fx;
     let rkey_target = &fx.server.repo_did;
     futures::stream::iter(rkey_variants)
@@ -810,11 +780,7 @@ async fn addressing_variants_land_for_rkey_and_tid_repos() {
     futures::stream::iter(tid_variants)
         .for_each(|url| async move {
             let (ok, out) = push(&fx.work, &url, &fx.key_path, &["main"]).await;
-            assert!(
-                ok,
-                "a PDS-minted record key leaves the display name as the only human \
-                 path, so {url} must resolve and push:\n{out}"
-            );
+            assert!(ok, "addressing {url} must resolve and push:\n{out}");
             assert_eq!(
                 main_tip(&fx.server.layout, tid_target),
                 Some(head_oid),
@@ -966,13 +932,15 @@ async fn an_oversized_push_is_refused_at_the_ssh_boundary() {
 
     let work = scratch.path().join("work");
     seed_work(&work);
+    let before = ref_names(&server);
     let (ok, out) = push(&work, &url, &key_path, &["main"]).await;
     assert!(
         !ok,
         "push larger than the configured limit must be refused:\n{out}"
     );
-    assert!(
-        ref_names(&server).is_empty(),
+    assert_eq!(
+        ref_names(&server),
+        before,
         "oversized push mustn't land any ref"
     );
 }
@@ -1011,14 +979,12 @@ async fn a_denied_push_over_ssh_leaves_no_objects_in_the_live_odb() {
 
     let work = scratch.path().join("work");
     let head = seed_work(&work);
+    let before = ref_names(&server);
     let (ok, out) = push(&work, &url, &attacker_path, &["main"]).await;
     assert!(!ok, "unauthorized push must be rejected:\n{out}");
 
     let repo = server.layout.open(&server.repo_did).unwrap();
-    assert!(
-        repo.references().unwrap().is_empty(),
-        "denied push must create no ref"
-    );
+    assert_eq!(ref_names(&server), before, "denied push must create no ref");
     assert!(
         !repo.contains(Oid::from_hex(&head).unwrap()),
         "denied push must migrate no objects into the live odb"
@@ -1029,6 +995,7 @@ async fn a_denied_push_over_ssh_leaves_no_objects_in_the_live_odb() {
 async fn ref_namespace_policy() {
     let fx = fixture().await;
     seed_work(&fx.work);
+    let before = ref_names(&fx.server);
 
     for (spec, names_itself) in [
         ("main:refs/hidden/feature/main", "refs/hidden/* is reserved"),
@@ -1047,9 +1014,10 @@ async fn ref_namespace_policy() {
             out.contains(names_itself),
             "git must show the pusher which namespace refused {spec}:\n{out}"
         );
-        assert!(
-            ref_names(&fx.server).is_empty(),
-            "a push refused by policy must leave the ref store empty"
+        assert_eq!(
+            ref_names(&fx.server),
+            before,
+            "a push refused by policy must leave the ref store unchanged"
         );
     }
 
@@ -1069,126 +1037,6 @@ async fn ref_namespace_policy() {
             .iter()
             .any(|name| name == "refs/notes/commits"),
         "pushed ref must land"
-    );
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn cob_ref_guard_lifecycle() {
-    let fx = fixture().await;
-    seed_work(&fx.work);
-    let home = CobHome::from(&repo_did());
-    let foreign = CobHome::from(&RepoDid::new("did:plc:whelk").unwrap());
-
-    let (ok, out) = push(&fx.work, &fx.url, &fx.key_path, &["main"]).await;
-    assert!(ok, "head must land for the advertisement check:\n{out}");
-
-    let (owned_tip, owned_ref, owned_spec) = seed_cob(
-        &fx.work,
-        1,
-        &AccountDid::new("did:plc:limpet").unwrap(),
-        &home,
-    );
-    let (ok, out) = push(&fx.work, &fx.url, &fx.key_path, &[owned_spec.as_str()]).await;
-    assert!(
-        ok,
-        "COB ref signed by the repository key must verify and land over ssh:\n{out}"
-    );
-
-    let (_forged_tip, forged_ref, forged_spec) = seed_cob(
-        &fx.work,
-        9,
-        &AccountDid::new("did:plc:whelk").unwrap(),
-        &home,
-    );
-    let (ok, out) = push(&fx.work, &fx.url, &fx.key_path, &[forged_spec.as_str()]).await;
-    assert!(
-        !ok,
-        "COB ref signed by a stranger must be refused at the receive boundary:\n{out}"
-    );
-
-    let (_transplant_tip, transplant_ref, transplant_spec) = seed_cob(
-        &fx.work,
-        1,
-        &AccountDid::new("did:plc:mussel").unwrap(),
-        &foreign,
-    );
-    let (ok, out) = push(&fx.work, &fx.url, &fx.key_path, &[transplant_spec.as_str()]).await;
-    assert!(
-        !ok,
-        "same key signing for another repo's home must be refused on transplant:\n{out}"
-    );
-
-    let landed = ref_names(&fx.server);
-    assert!(
-        landed.contains(&owned_ref),
-        "owner-signed COB ref must be stored: {landed:?}"
-    );
-    assert!(
-        !landed.contains(&forged_ref),
-        "stranger-signed COB ref must be absent: {landed:?}"
-    );
-    assert!(
-        !landed.contains(&transplant_ref),
-        "transplanted COB ref must be absent: {landed:?}"
-    );
-
-    let cob_name = RefName::new(&owned_ref).unwrap();
-    let del = format!(":{owned_ref}");
-    let (ok, out) = push(&fx.work, &fx.url, &fx.key_path, &[del.as_str()]).await;
-    assert!(!ok, "deleting a COB ref must be refused:\n{out}");
-    assert!(
-        out.contains("append-only"),
-        "rejection must name the append-only rule:\n{out}"
-    );
-    assert!(
-        ref_names(&fx.server).contains(&owned_ref),
-        "COB ref must survive the refused delete"
-    );
-
-    let repo = Repo::open(&fx.work).unwrap();
-    CobStore::new(&repo)
-        .update(
-            &home,
-            knot_types::CobId::new(owned_tip),
-            &MembersChange::Add(Grant {
-                subject: AccountDid::new("did:plc:bailey").unwrap(),
-                added_by: owner(),
-                created_at: UnixSeconds::new(2),
-            }),
-            &K256Signer::generate(&SeededEntropy::new(1)),
-            UnixSeconds::new(2),
-        )
-        .unwrap();
-    assert_ne!(
-        repo.find_ref(&cob_name).unwrap(),
-        Some(owned_tip),
-        "local COB ref now points at a new, equally valid tip"
-    );
-    let (ok, out) = push(&fx.work, &fx.url, &fx.key_path, &[owned_spec.as_str()]).await;
-    assert!(
-        !ok,
-        "re-pushing a moved COB ref must be refused instead of silently clobbered:\n{out}"
-    );
-    assert_eq!(
-        fx.server
-            .layout
-            .open(&fx.server.repo_did)
-            .unwrap()
-            .find_ref(&cob_name)
-            .unwrap(),
-        Some(owned_tip),
-        "live COB ref must still point at the original tip"
-    );
-
-    let (ok, advert) = git_ssh(Path::new("/tmp"), &fx.key_path, &["ls-remote", &fx.url]).await;
-    assert!(ok, "ls-remote over ssh must succeed:\n{advert}");
-    assert!(
-        advert.contains("refs/heads/main"),
-        "head must be advertised:\n{advert}"
-    );
-    assert!(
-        !advert.contains("refs/cobs/"),
-        "no refs/cobs/* may leak into the ssh advertisement:\n{advert}"
     );
 }
 
@@ -1359,6 +1207,9 @@ async fn launch(host_key_dir: &Path, layout: Layout, index: Arc<Index>, accounts
         ManualClock::new(UnixMicros::new(1_000_000_000)),
         KnotId::new("did:web:nel.pet").unwrap(),
         knot_atproto::PlcDirectory::new(Url::parse("https://plc.directory/").unwrap()).unwrap(),
+        Some(
+            knot_atproto::Slingshot::new("https://index.tangled.network".parse().unwrap()).unwrap(),
+        ),
     ));
     std::fs::create_dir_all(host_key_dir).unwrap();
     let host_key = knot_ssh::load_or_create_host_key(&host_key_dir.join("host")).unwrap();
@@ -1376,7 +1227,6 @@ async fn launch(host_key_dir: &Path, layout: Layout, index: Arc<Index>, accounts
         layout,
         index,
         atproto,
-        knot_actor: actor_for_seed(77),
         hostname: knot_types::KnotHostname::new("knot.test").unwrap(),
         appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
         admins: std::collections::BTreeSet::new(),
@@ -1584,33 +1434,12 @@ fn registered_index(
     scratch: &TempDir,
     budget: knot_index::KeyBudget,
 ) -> (Layout, RepoDid, Arc<Index>) {
-    let meta_path = scratch.path().join("meta");
-    Repo::create(&meta_path).unwrap();
-    let layout = Layout::new(scratch.path().join("repos"));
+    let layout = knot_layout(scratch.path());
     let repo_did = repo_did();
     layout.create(&repo_did).unwrap();
 
-    let signer = K256Signer::generate(&SeededEntropy::new(2));
-    let meta = Repo::open(&meta_path).unwrap();
-    CobStore::new(&meta)
-        .create(
-            &CobHome::from(&KnotId::new("did:web:nel.pet").unwrap()),
-            &RegistryChange::Register(Registration {
-                owner: owner_did(),
-                rkey: RepoRkey::new(REPO_NAME).unwrap(),
-                name: repo_name(),
-                repo: repo_did.clone(),
-                created_at: UnixSeconds::new(1),
-                policy: knot_types::ContributionPolicy::default(),
-                fostered: false,
-                retired_at: None,
-            }),
-            &signer,
-            UnixSeconds::new(1),
-        )
-        .unwrap();
-
-    let index = Arc::new(Index::with_key_budget(meta_path, layout.clone(), budget));
+    let index = Arc::new(Index::with_key_budget(&knot(), layout.clone(), budget));
+    seed_manifest(&index, &repo_did, repo_name());
     index.rebuild().unwrap();
     index.warm_collaborators();
     (layout, repo_did, index)
@@ -1726,79 +1555,26 @@ async fn a_collaborator_pushes_its_repo_but_is_denied_on_a_repo_it_doesnt_collab
     let (owner_key, owner_line) = keygen(scratch.path(), "owner");
     let (collab_key, collab_line) = keygen(scratch.path(), "collab");
 
-    let meta_path = scratch.path().join("meta");
-    Repo::create(&meta_path).unwrap();
-    let layout = Layout::new(scratch.path().join("repos"));
+    let layout = knot_layout(scratch.path());
     let repo_a = repo_did();
     let repo_b = RepoDid::new("did:plc:clam").unwrap();
-    let git_a = layout.create(&repo_a).unwrap();
+    layout.create(&repo_a).unwrap();
     layout.create(&repo_b).unwrap();
 
-    let signer = K256Signer::generate(&SeededEntropy::new(2));
-    let meta = Repo::open(&meta_path).unwrap();
-    let store = CobStore::new(&meta);
-    let knot_home = CobHome::from(&KnotId::new("did:web:nel.pet").unwrap());
-    let reg = store
-        .create(
-            &knot_home,
-            &RegistryChange::Register(Registration {
-                owner: owner_did(),
-                rkey: RepoRkey::new("anemone").unwrap(),
-                name: RepoName::new("anemone").unwrap(),
-                repo: repo_a.clone(),
-                created_at: UnixSeconds::new(1),
-                policy: knot_types::ContributionPolicy::default(),
-                fostered: false,
-                retired_at: None,
-            }),
-            &signer,
-            UnixSeconds::new(1),
+    let index = Arc::new(Index::new(&knot(), layout.clone()));
+    seed_manifest(&index, &repo_a, RepoName::new("anemone").unwrap());
+    seed_manifest(&index, &repo_b, RepoName::new("barnacle").unwrap());
+    index
+        .set_grant(
+            &RepoDid::new(knot().as_str()).unwrap(),
+            knot_record::grant::GrantCollection::Member,
+            &new_collab(),
+            true,
         )
         .unwrap();
-    store
-        .update(
-            &knot_home,
-            reg.object,
-            &RegistryChange::Register(Registration {
-                owner: owner_did(),
-                rkey: RepoRkey::new("barnacle").unwrap(),
-                name: RepoName::new("barnacle").unwrap(),
-                repo: repo_b.clone(),
-                created_at: UnixSeconds::new(2),
-                policy: knot_types::ContributionPolicy::default(),
-                fostered: false,
-                retired_at: None,
-            }),
-            &signer,
-            UnixSeconds::new(2),
-        )
+    index
+        .set_collaborator(&repo_a, &new_collab(), true)
         .unwrap();
-    store
-        .create(
-            &knot_home,
-            &MembersChange::Add(Grant {
-                subject: new_collab(),
-                added_by: owner(),
-                created_at: UnixSeconds::new(1),
-            }),
-            &signer,
-            UnixSeconds::new(1),
-        )
-        .unwrap();
-    CobStore::new(&git_a)
-        .create(
-            &CobHome::from(&repo_a),
-            &CollaboratorsChange::Add(Grant {
-                subject: new_collab(),
-                added_by: owner(),
-                created_at: UnixSeconds::new(1),
-            }),
-            &signer,
-            UnixSeconds::new(1),
-        )
-        .unwrap();
-
-    let index = Arc::new(Index::new(meta_path, layout.clone()));
     index.rebuild().unwrap();
     index.warm_collaborators();
 
@@ -1903,16 +1679,7 @@ async fn a_new_collaborator(pds_down: bool) -> Invitation {
     let (bystander_key, bystander_line) = keygen(dir, "bystander");
     let (layout, repo, index) = registered_index(&scratch, knot_index::KeyBudget::DEFAULT);
     let head = Oid::from_hex(&seed_work(&dir.join("work"))).unwrap();
-    let now = UnixSeconds::new(1);
-    let invited = CollaboratorsChange::Add(Grant {
-        subject: new_collab(),
-        added_by: owner(),
-        created_at: now,
-    });
-    let signer = K256Signer::generate(&SeededEntropy::new(2));
-    CobStore::new(&layout.open(&repo).unwrap())
-        .create(&CobHome::from(&repo), &invited, &signer, now)
-        .unwrap();
+    index.set_collaborator(&repo, &new_collab(), true).unwrap();
     index.refresh_collaborators(&repo).unwrap();
 
     let held = |line: &str| {

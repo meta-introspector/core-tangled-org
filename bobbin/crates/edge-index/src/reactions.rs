@@ -160,7 +160,7 @@ mod tests {
     fn counts_stay_exact_past_u8() {
         let index = ReactionIndex::new(RuntimeHasher::default());
         let mut inner = index.write();
-        let key = EdgeKeyId(7);
+        let key = EdgeKeyId::from_raw(7);
         for _ in 0..=u32::from(u8::MAX) {
             inner.bump(key, ReactionKind::Heart);
         }

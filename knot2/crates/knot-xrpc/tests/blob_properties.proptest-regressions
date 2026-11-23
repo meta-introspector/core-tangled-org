@@ -5,3 +5,4 @@
 cc 54ac38076efa69c847c604527a729aee1b2f4c713d51d99bcfe9647a749c28bf # which condenses to ops = [Upload(13)]
 cc c671907a763ce7005394279834692fc14ee75200aa4f1fdc35792e9a2bf3fbcc # condenses to ops = [Upload(16), Upload(6), Upload(0), Upload(1), Upload(2), Upload(3), Upload(4)]
 cc 32078ad37be8c22b598242f5235d8c065b64f88097a37bfe9db908fc017ac3b9 # shrinks to ops = [Upload(2), Create(2), Delete(0)]
+cc 0943e37e87bbc7402ab63bed1bd12b796bd7cb74b8eb2df7b93eeaa9392a0123 # shrinks to ops = [Upload(12), Upload(17), Create(17), Create(12)]

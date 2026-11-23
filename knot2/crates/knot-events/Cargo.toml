@@ -9,7 +9,12 @@ license.workspace = true
 bytes = { workspace = true }
 knot-types = { workspace = true }
 knot-runtime = { workspace = true }
+sha2 = { workspace = true }
 tokio = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

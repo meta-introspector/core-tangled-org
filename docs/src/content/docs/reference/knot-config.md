@@ -777,6 +777,15 @@ Time cached keys stay usable while refresh fails. Must be at least `reprieve_ret
 - Env var: `KNOT_KEYFILL_REPRIEVE_BUDGET_SECS`
 - Default: `21600`
 
+## `[migrate]`
+
+### `migrate.width`
+
+Num of concurrent repos the startup migration to the v1.21 record chain converts, must be between 1 and 256.
+
+- Env var: `KNOT_MIGRATE_WIDTH`
+- Default: `4`
+
 ## `[resources]`
 
 ### `resources.max_threads`
@@ -893,19 +902,19 @@ Placeholders: none.
 - Env var: `KNOT_MESSAGES_REJECT_RESERVED_REFS`
 - Default: `refs/cobs/*, refs/cob-checkpoints/*, refs/hidden/*, refs/atproto/* and refs/tngl/* are reserved and can't be pushed`
 
-#### `messages.reject.cob_create_only`
-
-Placeholders: none.
-
-- Env var: `KNOT_MESSAGES_REJECT_COB_CREATE_ONLY`
-- Default: `existing refs/cobs/* object cannot be modified or deleted over the wire`
-
 #### `messages.reject.cob_delete`
 
 Placeholders: none.
 
 - Env var: `KNOT_MESSAGES_REJECT_COB_DELETE`
 - Default: `refs/cobs/* stores append-only collaborative objects and cannot be deleted`
+
+#### `messages.reject.cob_retired`
+
+Placeholders: none.
+
+- Env var: `KNOT_MESSAGES_REJECT_COB_RETIRED`
+- Default: `refs/cobs/* no longer takes new collaborative objects`
 
 #### `messages.reject.hidden_reserved`
 

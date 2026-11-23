@@ -41,7 +41,7 @@
 	import Search from "$icon/search";
 	import type { Component, Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
-	import { tick } from "svelte";
+	import { onMount, tick } from "svelte";
 	import { createAttachmentKey } from "svelte/attachments";
 	import Input from "#lib/components/ui/Input.svelte";
 	import Separator from "#lib/components/ui/Separator.svelte";
@@ -84,6 +84,7 @@
 		freezePosition?: boolean;
 		checkboxes?: boolean;
 		matchTriggerWidth?: boolean;
+		deferOptions?: boolean;
 	}
 
 	let {
@@ -116,7 +117,8 @@
 		origin,
 		freezePosition = false,
 		checkboxes = false,
-		matchTriggerWidth = false
+		matchTriggerWidth = false,
+		deferOptions = false
 	}: Props = $props();
 
 	const panelId = $props.id();
@@ -128,6 +130,7 @@
 	const anchorName = `--combobox-${panelId.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
 
 	let open = $state(false);
+	let opened = $state(false);
 	let search = $state("");
 	let activeIndex = $state(-1);
 	let scrollActiveIntoView = false;
@@ -152,11 +155,13 @@
 	);
 
 	const rows = $derived(
-		visible.map((option, index) => ({
-			option,
-			index,
-			heading: option.group !== visible[index - 1]?.group ? option.group : undefined
-		}))
+		deferOptions && !opened
+			? []
+			: visible.map((option, index) => ({
+					option,
+					index,
+					heading: option.group !== visible[index - 1]?.group ? option.group : undefined
+				}))
 	);
 
 	const selectable = $derived(
@@ -219,14 +224,15 @@
 		triggerEl?.focus();
 	};
 
-	const onPanelToggle = (event: Event) => {
-		const { newState } = event as ToggleEvent;
-		open = newState === "open";
+	const setOpen = (next: boolean) => {
+		if (open === next) return;
+		open = next;
 		if (!open) {
 			onClose?.();
 			return;
 		}
 
+		opened = true;
 		if (freezePosition && panelEl && triggerEl) {
 			const trigger = triggerEl.getBoundingClientRect();
 			const gap = Number.parseFloat(getComputedStyle(panelEl).marginTop) || 0;
@@ -255,6 +261,10 @@
 		setActive(-1, false);
 		void tick().then(() => searchEl?.focus({ preventScroll: true }));
 	};
+
+	onMount(() => {
+		if (deferOptions && panelEl?.matches(":popover-open")) setOpen(true);
+	});
 
 	const onTriggerKeydown = (event: KeyboardEvent) => {
 		if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
@@ -369,7 +379,7 @@
 		data-align={align}
 		data-match-trigger={matchTriggerWidth ? "" : undefined}
 		popover="auto"
-		ontoggle={onPanelToggle}
+		ontoggle={(event) => setOpen(event.newState === "open")}
 		style={frozenPosition
 			? `position-anchor: none; position-area: none; position-try: none; position: fixed; inset: auto; margin: 0; top: ${frozenPosition.top - scrollOffset.top}px; left: ${frozenPosition.left - scrollOffset.left}px`
 			: `position-anchor: ${anchorName}`}
@@ -462,7 +472,9 @@
 					{/if}
 				</button>
 			{:else}
-				<p class={classes.empty()}>{emptyLabel}</p>
+				{#if !deferOptions || opened}
+					<p class={classes.empty()}>{emptyLabel}</p>
+				{/if}
 			{/each}
 		</div>
 

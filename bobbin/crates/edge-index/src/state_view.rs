@@ -1,14 +1,14 @@
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::num::NonZeroU32;
-use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{RwLock, RwLockReadGuard};
 
 use bobbin_runtime::RuntimeHasher;
 use smallvec::SmallVec;
 
-use crate::sorted_blocks::SortedBlocks;
 use crate::{
-    AuthorId, BucketKey, EdgeKeyId, PageLimit, PageStart, PageToken, SortDir, SourceId, StateKind,
-    TotalCount, bump_author, drop_author,
+    AuthorId, BucketKey, EdgeKeyId, InlineKeys, PageLimit, PageStart, PageToken, SortDir, SourceId,
+    StateKind, TotalCount, estimated_hashmap_heap_bytes,
 };
 
 #[derive(Clone, Copy)]
@@ -17,20 +17,92 @@ pub(crate) struct ProjectedState<K> {
     pub kind: K,
     pub author: Option<AuthorId>,
     pub micros: u64,
-    // by-buckets never get author sub-views since the bucket key is already the author
-    pub by_bucket: bool,
 }
 
-pub(crate) struct ViewBucket {
-    blocks: SortedBlocks<BucketKey>,
-    authors: HashMap<AuthorId, NonZeroU32, RuntimeHasher>,
+#[derive(Default)]
+enum AuthorCounts {
+    #[default]
+    Empty,
+    One(AuthorId, NonZeroU32),
+    // keep empty and single-author slots at 16 bytes instead of carrying hashmap inline
+    #[expect(clippy::box_collection)]
+    Many(Box<HashMap<AuthorId, NonZeroU32, RuntimeHasher>>),
 }
 
-pub(crate) struct StateViewInner<K> {
-    pub projected: HashMap<SourceId, SmallVec<[ProjectedState<K>; 1]>, RuntimeHasher>,
+impl AuthorCounts {
+    fn len(&self) -> usize {
+        match self {
+            Self::Empty => 0,
+            Self::One(..) => 1,
+            Self::Many(authors) => authors.len(),
+        }
+    }
+
+    fn insert(&mut self, author: AuthorId, hasher: &RuntimeHasher) {
+        match self {
+            Self::Empty => *self = Self::One(author, NonZeroU32::MIN),
+            Self::One(id, count) if *id == author => *count = count.saturating_add(1),
+            Self::One(id, count) => {
+                let mut authors = HashMap::with_hasher(hasher.clone());
+                authors.insert(*id, *count);
+                authors.insert(author, NonZeroU32::MIN);
+                *self = Self::Many(Box::new(authors));
+            }
+            Self::Many(authors) => {
+                authors
+                    .entry(author)
+                    .and_modify(|c| *c = c.saturating_add(1))
+                    .or_insert(NonZeroU32::MIN);
+            }
+        }
+    }
+
+    fn remove(&mut self, author: AuthorId) {
+        match self {
+            Self::One(id, count) if *id == author => {
+                if let Some(next) = NonZeroU32::new(count.get() - 1) {
+                    *count = next;
+                } else {
+                    *self = Self::Empty;
+                }
+            }
+            Self::Many(authors) => {
+                if let Entry::Occupied(mut entry) = authors.entry(author) {
+                    if let Some(next) = NonZeroU32::new(entry.get().get() - 1) {
+                        entry.insert(next);
+                    } else {
+                        entry.remove();
+                    }
+                }
+                if authors.len() == 1 {
+                    let (&id, &count) = authors.iter().next().unwrap();
+                    *self = Self::One(id, count);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn heap_bytes(&self) -> u64 {
+        match self {
+            Self::Many(authors) => {
+                std::mem::size_of_val(authors.as_ref()) as u64
+                    + estimated_hashmap_heap_bytes(authors)
+            }
+            _ => 0,
+        }
+    }
+}
+
+#[derive(Default)]
+struct ViewBucket {
+    keys: InlineKeys,
+    authors: AuthorCounts,
+}
+
+struct StateViewInner<K> {
+    projected: HashMap<SourceId, SmallVec<[ProjectedState<K>; 1]>, RuntimeHasher>,
     buckets: HashMap<(EdgeKeyId, K), ViewBucket, RuntimeHasher>,
-    // eager author sub-views so author queries rank select instead of scanning
-    author_views: HashMap<(EdgeKeyId, Option<K>, AuthorId), SortedBlocks<BucketKey>, RuntimeHasher>,
 }
 
 pub(crate) struct ViewPage {
@@ -38,30 +110,34 @@ pub(crate) struct ViewPage {
     pub next: Option<PageToken>,
     pub total: TotalCount,
 }
-// maps start offset/cursor onto a rank-selected page and total count
-fn rank_page(
-    blocks: &SortedBlocks<BucketKey>,
-    start: PageStart,
-    limit: PageLimit,
-    dir: SortDir,
-) -> ViewPage {
-    let total = TotalCount::from(blocks.len());
-    let limit_usize = limit.get() as usize;
-    let Some(cursor) = blocks.resolve_start(start, dir) else {
-        return ViewPage {
-            keys: Vec::new(),
-            next: None,
-            total,
+impl ViewPage {
+    pub(crate) fn collect(
+        total: usize,
+        keys: impl Iterator<Item = BucketKey>,
+        limit: PageLimit,
+    ) -> Self {
+        let limit = limit.get() as usize;
+        let mut keys: Vec<_> = keys.take(limit + 1).collect();
+        let next = if keys.len() > limit {
+            keys.truncate(limit);
+            keys.last().map(|key| key.token())
+        } else {
+            None
         };
-    };
-    let mut keys: Vec<BucketKey> = blocks.directed(cursor, dir).take(limit_usize + 1).collect();
-    let next = if keys.len() > limit_usize {
-        keys.truncate(limit_usize);
-        keys.last().map(|k| k.token())
-    } else {
-        None
-    };
-    ViewPage { keys, next, total }
+        Self {
+            keys,
+            next,
+            total: TotalCount::from(total),
+        }
+    }
+}
+
+fn rank_page(blocks: &InlineKeys, start: PageStart, limit: PageLimit, dir: SortDir) -> ViewPage {
+    let keys = blocks
+        .resolve_start(start, dir)
+        .into_iter()
+        .flat_map(|cursor| blocks.directed(cursor, dir));
+    ViewPage::collect(blocks.len(), keys, limit)
 }
 
 pub(crate) struct StateViewIndex<K> {
@@ -73,178 +149,89 @@ impl<K: StateKind> StateViewIndex<K> {
         Self {
             inner: RwLock::new(StateViewInner {
                 projected: HashMap::with_hasher(hasher.clone()),
-                buckets: HashMap::with_hasher(hasher.clone()),
-                author_views: HashMap::with_hasher(hasher.clone()),
+                buckets: HashMap::with_hasher(hasher),
             }),
         }
-    }
-
-    // refresh runs under write lock to avoid committing stale projections
-    pub fn write_inner(&self) -> RwLockWriteGuard<'_, StateViewInner<K>> {
-        self.inner
-            .write()
-            .expect("state-view index rwlock poisoned")
     }
 
     fn read_inner(&self) -> RwLockReadGuard<'_, StateViewInner<K>> {
         self.inner.read().expect("state-view index rwlock poisoned")
     }
 
-    // updates state view buckets and per-author sub-views on state transition
-    pub fn apply_projection(
-        inner: &mut StateViewInner<K>,
-        source: SourceId,
-        current: &SmallVec<[ProjectedState<K>; 1]>,
-    ) {
+    pub fn apply_projection(&self, source: SourceId, current: SmallVec<[ProjectedState<K>; 1]>) {
+        let inner = &mut *self
+            .inner
+            .write()
+            .expect("state-view index rwlock poisoned");
         if let Some(previous) = inner.projected.remove(&source) {
             for projected in previous {
                 let remove =
                     if let Some(view) = inner.buckets.get_mut(&(projected.key, projected.kind)) {
-                        view.blocks
-                            .remove(&BucketKey::new(projected.micros, source));
+                        view.keys.remove(&BucketKey::new(projected.micros, source));
                         if let Some(author) = projected.author {
-                            drop_author(&mut view.authors, author);
+                            view.authors.remove(author);
                         }
-                        view.blocks.len() == 0
+                        view.keys.len() == 0
                     } else {
                         false
                     };
                 if remove {
                     inner.buckets.remove(&(projected.key, projected.kind));
                 }
-                if let Some(author) = projected.author
-                    && !projected.by_bucket
-                {
-                    for kind in [Some(projected.kind), None] {
-                        let remove = if let Some(blocks) =
-                            inner.author_views.get_mut(&(projected.key, kind, author))
-                        {
-                            blocks.remove(&BucketKey::new(projected.micros, source));
-                            blocks.len() == 0
-                        } else {
-                            false
-                        };
-                        if remove {
-                            inner.author_views.remove(&(projected.key, kind, author));
-                        }
-                    }
-                }
             }
         }
 
+        let hasher = inner.projected.hasher();
         for projected in current.iter().copied() {
             let view = inner
                 .buckets
                 .entry((projected.key, projected.kind))
-                .or_insert_with(|| ViewBucket {
-                    blocks: SortedBlocks::from_sorted(Vec::new()),
-                    authors: HashMap::with_hasher(RuntimeHasher::default()),
-                });
-            view.blocks.insert(BucketKey::new(projected.micros, source));
+                .or_default();
+            view.keys.insert(BucketKey::new(projected.micros, source));
             if let Some(author) = projected.author {
-                bump_author(&mut view.authors, author);
-                if !projected.by_bucket {
-                    for kind in [Some(projected.kind), None] {
-                        inner
-                            .author_views
-                            .entry((projected.key, kind, author))
-                            .or_insert_with(|| SortedBlocks::from_sorted(Vec::new()))
-                            .insert(BucketKey::new(projected.micros, source));
-                    }
-                }
+                view.authors.insert(author, hasher);
             }
         }
         if !current.is_empty() {
-            inner.projected.insert(source, current.clone());
+            inner.projected.insert(source, current);
         }
     }
 
-    pub fn counts(&self, key: EdgeKeyId, kind: K, author: Option<AuthorId>) -> (u64, u64) {
+    pub fn counts(&self, key: EdgeKeyId, kind: K) -> (u64, u64) {
         let inner = self.read_inner();
-        match author {
-            Some(author) => {
-                let count = inner
-                    .author_views
-                    .get(&(key, Some(kind), author))
-                    .map_or(0, |blocks| blocks.len() as u64);
-                (count, u64::from(count != 0))
-            }
-            None => {
-                let Some(view) = inner.buckets.get(&(key, kind)) else {
-                    return (0, 0);
-                };
-                (view.blocks.len() as u64, view.authors.len() as u64)
-            }
-        }
+        let Some(view) = inner.buckets.get(&(key, kind)) else {
+            return (0, 0);
+        };
+        (view.keys.len() as u64, view.authors.len() as u64)
     }
 
-    // kind is None for author-only queries which hit the any-kind view
     pub fn page(
         &self,
         key: EdgeKeyId,
-        kind: Option<K>,
+        kind: K,
         start: PageStart,
         limit: PageLimit,
         dir: SortDir,
-        author: Option<AuthorId>,
     ) -> Option<ViewPage> {
         let inner = self.read_inner();
-        match author {
-            None => {
-                let view = inner.buckets.get(&(key, kind?))?;
-                Some(rank_page(&view.blocks, start, limit, dir))
-            }
-            Some(author) => {
-                let page = inner
-                    .author_views
-                    .get(&(key, kind, author))
-                    .map(|blocks| rank_page(blocks, start, limit, dir))
-                    .unwrap_or(ViewPage {
-                        keys: Vec::new(),
-                        next: None,
-                        total: TotalCount::ZERO,
-                    });
-                Some(page)
-            }
-        }
+        let view = inner.buckets.get(&(key, kind))?;
+        Some(rank_page(&view.keys, start, limit, dir))
     }
 
     pub fn heap_bytes(&self) -> u64 {
         let inner = self.read_inner();
-        let projected = inner.projected.capacity()
-            * (std::mem::size_of::<SourceId>()
-                + std::mem::size_of::<SmallVec<[ProjectedState<K>; 1]>>()
-                + 1)
+        estimated_hashmap_heap_bytes(&inner.projected)
+            + estimated_hashmap_heap_bytes(&inner.buckets)
             + inner
                 .projected
                 .values()
                 .filter(|states| states.spilled())
-                .map(|states| states.capacity() * std::mem::size_of::<ProjectedState<K>>())
-                .sum::<usize>();
-        let buckets = inner.buckets.capacity()
-            * (std::mem::size_of::<(EdgeKeyId, K)>() + std::mem::size_of::<ViewBucket>() + 1);
-        let author_slots = inner
-            .buckets
-            .values()
-            .map(|bucket| {
-                bucket.authors.capacity()
-                    * (std::mem::size_of::<AuthorId>() + std::mem::size_of::<NonZeroU32>() + 1)
-            })
-            .sum::<usize>();
-        let author_views = inner.author_views.capacity()
-            * (std::mem::size_of::<(EdgeKeyId, Option<K>, AuthorId)>()
-                + std::mem::size_of::<SortedBlocks<BucketKey>>()
-                + 1);
-        let blocks: u64 = inner
-            .buckets
-            .values()
-            .map(|b| b.blocks.heap_bytes())
-            .sum::<u64>()
+                .map(|states| (states.capacity() * std::mem::size_of::<ProjectedState<K>>()) as u64)
+                .sum::<u64>()
             + inner
-                .author_views
+                .buckets
                 .values()
-                .map(|b| b.heap_bytes())
-                .sum::<u64>();
-        (projected + buckets + author_slots + author_views) as u64 + blocks
+                .map(|bucket| bucket.keys.heap_bytes() + bucket.authors.heap_bytes())
+                .sum::<u64>()
     }
 }

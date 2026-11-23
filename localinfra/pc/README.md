@@ -47,6 +47,9 @@ knotmirror and tranquil-gate build into this checkout's `target/`:
 cargo build -p knot-server && bin/pc process restart knot2
 ```
 
+web runs `bun build/index.js` from `web/`. `bin/setup` rebuilds it when the web sources
+or `services/web/web.env` change.
+
 to run your own checkout, put the build in the command:
 
 ```sh

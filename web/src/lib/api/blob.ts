@@ -39,14 +39,14 @@ export const textCheck = (text: string): string => {
 const inPage = new WeakSet<RepoBlobView>();
 
 // pierre's markup mangles \r and NUL, and text over the server render limit isn't in the page
+export const canRenderInPage = (blob: RepoBlobView): boolean =>
+	blob.defaultView === "code" &&
+	blob.contents !== null &&
+	fitsServerRender("file", blob.contents.length) &&
+	!/[\r\0]/.test(blob.contents);
+
 export const renderedInPage = (blob: RepoBlobView): RepoBlobView => {
-	if (
-		blob.defaultView === "code" &&
-		blob.contents !== null &&
-		fitsServerRender(blob.contents.length) &&
-		!/[\r\0]/.test(blob.contents)
-	)
-		inPage.add(blob);
+	if (canRenderInPage(blob)) inPage.add(blob);
 	return blob;
 };
 

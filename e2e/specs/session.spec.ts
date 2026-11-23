@@ -20,7 +20,7 @@ import {
 	within
 } from "../harness/flow";
 import { parseBody, stamp } from "../harness/net";
-import { signInHere } from "../harness/signin";
+import { browserAuthState, oauthSessionPrefix, signInHere } from "../harness/signin";
 import { forgetTheLogin, recall, remember } from "../harness/shared";
 
 const menuOf = (who: (ctx: Ctx) => Account) =>
@@ -35,13 +35,6 @@ const otherOf = (ctx: Ctx) => recall(ctx, "other");
 const signInFromHere = (who: (ctx: Ctx) => Account) => (ctx: Ctx) => signInHere(ctx.page, who(ctx));
 const signInAsActor = signInFromHere((ctx) => ctx.actor);
 
-const browserState = (ctx: Ctx) =>
-	ctx.page.evaluate(() => ({
-		current: localStorage.getItem("tangled.currentDid"),
-		sessions: localStorage.getItem("atcute-oauth:sessions") ?? "",
-		accounts: localStorage.getItem("tangled.accounts") ?? ""
-	}));
-
 // dids become "did" so two logins compare equal
 const dropDids = (value: unknown): unknown => {
 	if (Array.isArray(value)) return value.map(dropDids);
@@ -53,7 +46,7 @@ const dropDids = (value: unknown): unknown => {
 		])
 	);
 };
-const kept = (state: Awaited<ReturnType<BrowserContext["storageState"]>>) => ({
+const kept = (state: Awaited<ReturnType<BrowserContext["storageState"]>>, did: string) => ({
 	cookies: state.cookies
 		.map(
 			(c) =>
@@ -63,14 +56,19 @@ const kept = (state: Awaited<ReturnType<BrowserContext["storageState"]>>) => ({
 	storage: state.origins.map(({ origin, localStorage }) => ({
 		origin,
 		items: Object.fromEntries(
-			localStorage.map(({ name, value }) => [name, dropDids(parseBody(value))])
+			localStorage.map(({ name, value }) => [
+				name === oauthSessionPrefix + did ? oauthSessionPrefix + "did" : name,
+				dropDids(parseBody(value))
+			])
 		)
 	}))
 });
 
 const keptLikeALogin = async (ctx: Ctx) => {
 	const login = JSON.parse(readFileSync(authFile(seeded.alice), "utf8"));
-	expect(kept(await ctx.page.context().storageState())).toEqual(kept(login));
+	expect(kept(await ctx.page.context().storageState(), ctx.actor.did)).toEqual(
+		kept(login, seeded.alice.did)
+	);
 };
 
 const firstStar = (name: string, options: { login?: "ui" } = {}) =>
@@ -114,7 +112,7 @@ flow("logging out of one of two accounts in a browser keeps the other signed in"
 	.click(logout)
 	.sees(actorMenu)
 	.step("the browser keeps the first account and has let go of the second", async (ctx) => {
-		const saw = await browserState(ctx);
+		const saw = await browserAuthState(ctx.page);
 		expect(saw.current).toBe(ctx.actor.did);
 		expect(saw.sessions).toContain(ctx.actor.did);
 		expect(saw.sessions).not.toContain(otherOf(ctx).did);
@@ -130,13 +128,13 @@ flow("logging out ends the session and a settings page asks for a login again")
 
 	.open(page.profile)
 	.step("the page is signed in", async (ctx) => {
-		expect((await browserState(ctx)).current).toBe(ctx.actor.did);
+		expect((await browserAuthState(ctx.page)).current).toBe(ctx.actor.did);
 	})
 	.click(actorMenu)
 	.click(logout)
 	.sees(within(component("Topbar"), testid("login")))
 	.step("the browser has forgotten the account", async (ctx) => {
-		const saw = await browserState(ctx);
+		const saw = await browserAuthState(ctx.page);
 		expect(saw.current).toBeNull();
 		expect(saw.sessions).not.toContain(ctx.actor.did);
 		const cookies = await ctx.page.context().cookies();
@@ -167,7 +165,7 @@ flow("switching to the other account in the menu changes who the page is signed 
 	.step(
 		"the browser says the first account is the one in use and still has both",
 		async (ctx) => {
-			const saw = await browserState(ctx);
+			const saw = await browserAuthState(ctx.page);
 			expect(saw.current).toBe(ctx.actor.did);
 			expect(saw.sessions).toContain(otherOf(ctx).did);
 			const cookies = await ctx.page.context().cookies();

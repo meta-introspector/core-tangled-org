@@ -1,15 +1,66 @@
 use std::collections::HashMap;
 use std::mem;
 
+use bobbin_types::compact::PlcDid;
 use gix_hash::ObjectId;
 use jacquard_common::types::did::Did;
 use parking_lot::Mutex;
 use tokio::sync::Notify;
 use tracing::debug;
 
+#[derive(Eq, Hash, PartialEq)]
+enum CompactDid {
+    Plc(PlcDid),
+    Other(Box<Did>),
+}
+
+impl From<Did> for CompactDid {
+    fn from(did: Did) -> Self {
+        match PlcDid::pack(did.as_str()) {
+            Some(plc) => Self::Plc(plc),
+            None => Self::Other(Box::new(did)),
+        }
+    }
+}
+
+impl From<CompactDid> for Did {
+    fn from(did: CompactDid) -> Self {
+        match did {
+            CompactDid::Plc(plc) => plc.into(),
+            CompactDid::Other(did) => *did,
+        }
+    }
+}
+
+enum PendingHead {
+    Removed,
+    Sha1([u8; 20]),
+    Other(Box<ObjectId>),
+}
+
+impl From<Option<ObjectId>> for PendingHead {
+    fn from(head: Option<ObjectId>) -> Self {
+        match head {
+            None => Self::Removed,
+            Some(ObjectId::Sha1(bytes)) => Self::Sha1(bytes),
+            Some(head) => Self::Other(Box::new(head)),
+        }
+    }
+}
+
+impl From<PendingHead> for Option<ObjectId> {
+    fn from(head: PendingHead) -> Self {
+        match head {
+            PendingHead::Removed => None,
+            PendingHead::Sha1(bytes) => Some(ObjectId::Sha1(bytes)),
+            PendingHead::Other(head) => Some(*head),
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct RepoHeads {
-    pending: Mutex<HashMap<Did, Option<ObjectId>>>,
+    pending: Mutex<HashMap<CompactDid, PendingHead>>,
     notify: Notify,
 }
 
@@ -20,12 +71,20 @@ impl RepoHeads {
 
     pub fn observe(&self, repo: Did, head: Option<ObjectId>) {
         debug!(%repo, head = ?head.map(|head| head.to_string()), "observed default branch head");
+        let (repo, head) = (repo.into(), head.into());
         self.pending.lock().insert(repo, head);
         self.notify.notify_one();
     }
 
     pub fn take(&self) -> HashMap<Did, Option<ObjectId>> {
-        mem::take(&mut *self.pending.lock())
+        self.drain().collect()
+    }
+
+    pub(crate) fn drain(&self) -> impl Iterator<Item = (Did, Option<ObjectId>)> + use<> {
+        let pending = mem::take(&mut *self.pending.lock());
+        pending
+            .into_iter()
+            .map(|(repo, head)| (repo.into(), head.into()))
     }
 
     pub(crate) async fn changed(&self) {
@@ -34,11 +93,10 @@ impl RepoHeads {
 }
 
 pub fn default_branch_head(default_branch: &str, refs: &[u8]) -> Option<ObjectId> {
-    let wanted = format!("refs/heads/{default_branch}");
     refs.split(|b| *b == b'\n').find_map(|line| {
         let line = std::str::from_utf8(line).ok()?.trim_end_matches('\r');
         let (oid, name) = line.split_once(' ')?;
-        if name != wanted {
+        if name.strip_prefix("refs/heads/") != Some(default_branch) {
             return None;
         }
         ObjectId::from_hex(oid.as_bytes()).ok()
@@ -85,6 +143,26 @@ c8d0d0ca1efa0cb5029cc8ee3ff21fa05ec835db refs/tags/master
             default_branch_head("main", b"nothex refs/heads/main\n"),
             None
         );
+    }
+
+    #[test]
+    fn compact_dids_and_sha256_heads_survive_the_pending_map() {
+        let heads = RepoHeads::new();
+        let head = ObjectId::Sha256([42; 32]);
+        let repos = [
+            "did:plc:abcd234567efghijklmnopqr",
+            "did:web:example.com",
+            "did:plc:ABCD234567efghijklmnopqr",
+        ]
+        .map(|raw| Did::new_owned(raw).unwrap());
+        for repo in &repos {
+            heads.observe(repo.clone(), Some(head));
+        }
+        let taken = heads.take();
+        assert_eq!(taken.len(), repos.len());
+        for repo in &repos {
+            assert_eq!(taken[repo], Some(head));
+        }
     }
 
     #[test]

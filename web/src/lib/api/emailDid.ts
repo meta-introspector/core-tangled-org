@@ -5,7 +5,7 @@ import type { Fetch } from "#lib/fetch.ts";
 // transport or parse failure answers an empty map so hydration never throws.
 export const resolveEmailToDid = async (
 	fetchFn: Fetch,
-	emails: string[]
+	emails: readonly string[]
 ): Promise<Map<string, string>> => {
 	if (emails.length === 0) return new Map();
 	const params = new URLSearchParams();

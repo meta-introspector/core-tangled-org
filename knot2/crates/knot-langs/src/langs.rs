@@ -23,6 +23,14 @@ fn category_of(name: &'static str, fallback: Category) -> Category {
         .unwrap_or(fallback)
 }
 
+/// gengo's language list has no Janet yet; recognize its extension here.
+// NOTE(amartin.beer): remove this once gengo has support for Janet, unless this
+// fallback functionality is useful for other languages in the future.
+fn fallback_language(path: &str) -> Option<(&'static str, Category)> {
+    path.ends_with(".janet")
+        .then_some(("Janet", Category::Programming))
+}
+
 pub fn analyze(
     reads: &Reads,
     commit: Oid,
@@ -89,12 +97,15 @@ fn tally(
     if looks_binary(content) {
         return Ok(());
     }
-    let Some(language) = Language::pick(path, content, READ_LIMIT) else {
+    let Some((name, category)) = Language::pick(path, content, READ_LIMIT)
+        .map(|language| (language.name(), language.category()))
+        .or_else(|| fallback_language(path))
+    else {
         return Ok(());
     };
-    let name = LanguageName::new(linguist::group(language.name()));
+    let name = LanguageName::new(linguist::group(name));
     if !matches!(
-        category_of(name.as_str(), language.category()),
+        category_of(name.as_str(), category),
         Category::Programming | Category::Markup
     ) {
         return Ok(());
@@ -124,5 +135,14 @@ mod tests {
             .into_iter()
             .collect();
         assert_eq!(set.len(), 1);
+    }
+
+    #[test]
+    fn janet_is_recognized_without_gengo() {
+        assert!(matches!(
+            fallback_language("src/main.janet"),
+            Some(("Janet", Category::Programming))
+        ));
+        assert!(fallback_language("main.janet.md").is_none());
     }
 }

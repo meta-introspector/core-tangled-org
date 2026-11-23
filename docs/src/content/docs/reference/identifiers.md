@@ -143,15 +143,15 @@ by a credential helper.
 
 ## Reserved refs
 
-Knots don't allow pushes to these namespaces. All of these are also not under ref advertisement, other than `refs/cobs/*` which can be
-fetched with an explicit `refs/cobs/` ref-prefix, read only.
+Knots don't allow pushes to these namespaces. None of these are advertised; `refs/atproto/commits/v1` and `refs/cobs/*` can be
+fetched read-only with an explicit ref-prefix.
 
-| Ref prefix               | Holds                                                                                                   |
-| ------------------------ | ------------------------------------------------------------------------------------------------------- |
-| `refs/cobs/*`            | Collaborative objects: signed change graphs for collaborators, tickets, comments and more. Append-only. |
-| `refs/cob-checkpoints/*` | Knot-written COB snapshots.                                                                             |
-| `refs/hidden/*`          | Nothing. Legacy fork staging refs are deleted on boot; the prefix stays reserved.                       |
-| `refs/atproto/*`         | The repository DID's atproto commit chain, PLC queue and tombstones.                                    |
+| Ref prefix               | Holds                                                                                                               |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `refs/cobs/*`            | Collaborative objects from before v1.21, kept read-only.                                                            |
+| `refs/cob-checkpoints/*` | Knot-written COB snapshots from before v1.21.                                                                       |
+| `refs/hidden/*`          | Nothing. Legacy fork staging refs are deleted on boot; the prefix stays reserved.                                   |
+| `refs/atproto/*`         | The repository DID's atproto commit chain (`commits/v1`), its pre-v1.21 chain (`commit`), PLC queue and tombstones. |
 
 ## Push options
 

@@ -104,7 +104,7 @@
 			class="space-y-md"
 		>
 			{#if group.version && group.version > 0}
-				<Separator variant="line" />
+				<Separator />
 			{/if}
 			<div
 				data-testid="roundGroup"

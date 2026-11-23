@@ -4,7 +4,7 @@
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import { listRows } from "#lib/components/ui/ListPanel.svelte";
 	import TicketCard from "#lib/components/repo/tickets/TicketCard.svelte";
-	import type { IssueSummary, PullSummary } from "#lib/components/repo/types.ts";
+	import type { IssueSummary, PipelineSummary, PullSummary } from "#lib/components/repo/types.ts";
 
 	interface Props {
 		ownerHandle: string;
@@ -13,9 +13,17 @@
 		isPull?: boolean;
 		/** true if a search filters the list */
 		filtered?: boolean;
+		pipelines?: Record<string, PipelineSummary>;
 	}
 
-	let { ownerHandle, repoName, tickets, isPull = false, filtered = false }: Props = $props();
+	let {
+		ownerHandle,
+		repoName,
+		tickets,
+		isPull = false,
+		filtered = false,
+		pipelines
+	}: Props = $props();
 
 	const emptyMessage = $derived(
 		filtered
@@ -36,6 +44,7 @@
 				{repoName}
 				{ticket}
 				{isPull}
+				pipeline={pipelines?.[ticket.rkey]}
 				rounded={false}
 				border={false}
 				background={false}

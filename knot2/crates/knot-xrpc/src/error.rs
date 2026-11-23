@@ -34,10 +34,6 @@ impl XrpcError {
         self.error == Self::REPO_NOT_FOUND
     }
 
-    pub(crate) fn is_not_found(&self) -> bool {
-        self.error == "NotFound"
-    }
-
     pub fn invalid_request(message: impl Into<String>) -> Self {
         Self::new(StatusCode::BAD_REQUEST, "InvalidRequest", message)
     }
@@ -244,15 +240,6 @@ impl From<knot_git::ApplyError> for XrpcError {
     }
 }
 
-impl From<crate::materialize::EnableError> for XrpcError {
-    fn from(error: crate::materialize::EnableError) -> Self {
-        match error {
-            crate::materialize::EnableError::Chain(chain) => chain.into(),
-            other => Self::internal(other.to_string()),
-        }
-    }
-}
-
 impl From<knot_cob::CobError> for XrpcError {
     fn from(error: knot_cob::CobError) -> Self {
         use knot_cob::CobError;
@@ -269,18 +256,26 @@ impl From<knot_cob::CobError> for XrpcError {
     }
 }
 
-impl From<knot_record::RecordError> for XrpcError {
-    fn from(error: knot_record::RecordError) -> Self {
-        Self::internal(error.to_string())
+impl From<knot_cob2::Error> for XrpcError {
+    fn from(error: knot_cob2::Error) -> Self {
+        match error {
+            knot_cob2::Error::Moved | knot_cob2::Error::Mismatch { .. } => {
+                Self::conflict(error.to_string())
+            }
+            other => Self::internal(other.to_string()),
+        }
     }
 }
 
-impl From<knot_cobs::SettleError> for XrpcError {
-    fn from(error: knot_cobs::SettleError) -> Self {
-        match error {
-            knot_cobs::SettleError::Cob(cob) => cob.into(),
-            knot_cobs::SettleError::Stored(message) => Self::internal(message),
-        }
+impl From<knot_cob2::git::Error> for XrpcError {
+    fn from(error: knot_cob2::git::Error) -> Self {
+        knot_cob2::Error::from(error).into()
+    }
+}
+
+impl From<knot_record::RecordError> for XrpcError {
+    fn from(error: knot_record::RecordError) -> Self {
+        Self::internal(error.to_string())
     }
 }
 
@@ -311,22 +306,6 @@ impl From<knot_secrets::SecretsError> for XrpcError {
         match error {
             SecretsError::Occupied(_) => Self::conflict(error.to_string()),
             other => Self::internal(other.to_string()),
-        }
-    }
-}
-
-impl From<knot_cobs::RegistryError> for XrpcError {
-    fn from(error: knot_cobs::RegistryError) -> Self {
-        use knot_cobs::RegistryError;
-        match error {
-            RegistryError::AlreadyRegistered { .. }
-            | RegistryError::RepoMismatch { .. }
-            | RegistryError::RkeyTaken { .. }
-            | RegistryError::OwnerMoved { .. } => Self::conflict(error.to_string()),
-            RegistryError::NotRegistered { .. } | RegistryError::NotHosted { .. } => {
-                Self::not_found(error.to_string())
-            }
-            RegistryError::Cob(cob) => cob.into(),
         }
     }
 }

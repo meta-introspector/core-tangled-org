@@ -3,7 +3,6 @@
 	import GitCompare from "$icon/git-compare";
 	import { comparePath } from "#lib/api/repoCompare.ts";
 	import Button from "#lib/components/ui/Button.svelte";
-	import Separator from "#lib/components/ui/Separator.svelte";
 	import Tag from "#lib/components/ui/Tag.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import type { BranchSummary } from "#lib/components/repo/types.ts";
@@ -32,10 +31,6 @@
 					{branch.name}
 				</a>
 				{#if branch.when}
-					<Separator
-						variant="dot"
-						class="shrink-0 text-foreground-subtle! @max-[16rem]:hidden"
-					/>
 					<TimeAgo
 						value={branch.when}
 						class="shrink-0 typography-paragraph-small whitespace-nowrap text-foreground-muted @max-[16rem]:hidden"

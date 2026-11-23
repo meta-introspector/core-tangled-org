@@ -46,6 +46,8 @@ pub struct KnotConfig {
     #[config(nested)]
     pub keyfill: KeyfillConfig,
     #[config(nested)]
+    pub migrate: MigrateConfig,
+    #[config(nested)]
     pub resources: ResourcesConfig,
     #[config(nested)]
     pub homepage: HomepageConfig,
@@ -270,6 +272,15 @@ pub struct AtprotoConfig {
     /// How many PLC documents the reconciler sweep checks against the directory concurrently.
     #[config(env = "KNOT_PLC_SWEEP_WIDTH", default = 1)]
     pub plc_sweep_width: u32,
+    /// Read atproto records through slingshot.
+    /// When disabled, the knot reads them from each account's PDS directly.
+    #[config(env = "KNOT_SLINGSHOT_ENABLED", default = true)]
+    pub slingshot_enabled: bool,
+    #[config(
+        env = "KNOT_SLINGSHOT_ENDPOINT",
+        default = "https://index.tangled.network"
+    )]
+    pub slingshot_endpoint: Url,
 
     /// An archive of the per-repo signing keys,
     /// that gotta get squished into the canonical key store here
@@ -543,14 +554,16 @@ pub struct SocialConfig {
     /// How many handovers that the upgrade of a knot2 at boot-time from a foster knot pull will run concurrently.
     #[config(env = "KNOT_SOCIAL_FOSTER_BOOT_WIDTH", default = 4)]
     pub foster_boot_width: u32,
+    /// This knot is a foster knot: it serves read-only. Every XRPC write and every push is refused.
+    #[config(env = "KNOT_SOCIAL_FOSTER", default = false)]
+    pub foster: bool,
+}
 
-    /// The following are for the "foster knot", you don't need to touch.
-    #[config(env = "KNOT_SOCIAL_FOSTER_ACK_SKIP_KNOT_SERVICE", default = false)]
-    pub foster_ack_skip_knot_service: bool,
-    #[config(env = "KNOT_SOCIAL_FOSTER_ACK_SKIP_ORIGIN_CHECKS", default = false)]
-    pub foster_ack_skip_origin_checks: bool,
-    #[config(env = "KNOT_SOCIAL_FOSTER_LIAR_HYDRANT_URL", default = "")]
-    pub foster_liar_hydrant_url: String,
+#[derive(Debug, Config)]
+pub struct MigrateConfig {
+    /// How many repos the startup migration converts concurrently.
+    #[config(env = "KNOT_MIGRATE_WIDTH", default = 4)]
+    pub width: u32,
 }
 
 #[derive(Debug, Config)]
@@ -952,6 +965,10 @@ impl KnotConfig {
                 "social.foster_boot_width must be between 1 and 256",
             ),
             check(
+                (1..=MAX_MIGRATE_WIDTH).contains(&self.migrate.width),
+                "migrate.width must be between 1 and 256",
+            ),
+            check(
                 self.lfs.max_object_bytes > 0,
                 "lfs.max_object_bytes must be greater than zero",
             ),
@@ -1256,6 +1273,7 @@ const MAX_KEYFILL_BUDGET_MIB: u32 = 1024 * 1024;
 const MAX_WRITE_REFILL_MS: u64 = 60_000;
 
 const MAX_FOSTER_BOOT_WIDTH: u32 = 256;
+const MAX_MIGRATE_WIDTH: u32 = 256;
 
 const MAX_PLC_SWEEP_WIDTH: u32 = 64;
 
@@ -1435,6 +1453,8 @@ mod tests {
             atproto: AtprotoConfig {
                 plc_directory: Url::parse("https://plc.nel.pet/").unwrap(),
                 plc_sweep_width: 1,
+                slingshot_enabled: true,
+                slingshot_endpoint: Url::parse("https://index.tangled.network").unwrap(),
                 repo_signing_keys: None,
                 crawlers: Vec::new(),
             },
@@ -1504,10 +1524,9 @@ mod tests {
                 repo_budget_bytes: 1_073_741_824,
                 foster_url: String::new(),
                 foster_boot_width: 4,
-                foster_ack_skip_knot_service: false,
-                foster_ack_skip_origin_checks: false,
-                foster_liar_hydrant_url: String::new(),
+                foster: false,
             },
+            migrate: MigrateConfig { width: 4 },
             keyfill: KeyfillConfig {
                 key_budget_mib: 64,
                 ttl_secs: 3_600,

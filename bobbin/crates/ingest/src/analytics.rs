@@ -469,6 +469,12 @@ mod tests {
         fn remove(&self, uri: &AtUri<DefaultStr>) {
             self.0.lock().unwrap().remove(uri);
         }
+        fn remove_repo(&self, did: &Did<DefaultStr>) {
+            self.0
+                .lock()
+                .unwrap()
+                .retain(|uri, _| owner_did_from_aturi(uri).as_ref() != Some(did));
+        }
     }
 
     fn seed(store: &MapStore, source: &str, body: serde_json::Value) {

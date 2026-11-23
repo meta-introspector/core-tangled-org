@@ -29,13 +29,17 @@ type TempGitGetEntry_Output struct {
 
 // TempGitGetEntry calls the XRPC method "org.tangled.temp.git.getEntry".
 //
+// includeLastCommit: Include last-commit metadata
 // path: path of the entity
 // ref: Git revision (branch, tag, or commit id)
 // repo: DID of the repository
-func TempGitGetEntry(ctx context.Context, c util.LexClient, path string, ref string, repo string) (*TempGitGetEntry_Output, error) {
+func TempGitGetEntry(ctx context.Context, c util.LexClient, path string, ref string, repo string, includeLastCommit ...bool) (*TempGitGetEntry_Output, error) {
 	var out TempGitGetEntry_Output
 
 	params := map[string]interface{}{}
+	if len(includeLastCommit) > 0 {
+		params["includeLastCommit"] = includeLastCommit[0]
+	}
 	params["path"] = path
 	if ref != "" {
 		params["ref"] = ref

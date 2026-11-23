@@ -174,6 +174,21 @@ mod expand {
             }
 
             let id = id.map_err(Error::InputIteration)?;
+            if input_object_expansion == AsIs {
+                let location = match allow_pack_lookups
+                    .then(|| db.location_by_oid(&id, buf1))
+                    .flatten()
+                {
+                    Some(location) => Some(location),
+                    None => db.find(&id, buf1)?.1,
+                };
+                stats.input_objects += 1;
+                if seen_objs.insert(id.to_owned()) {
+                    objects.fetch_add(1, Ordering::Relaxed);
+                    out.push(output::Count::from_data(id, location));
+                }
+                continue;
+            }
             let (obj, location) = db.find(&id, buf1)?;
             stats.input_objects += 1;
             match input_object_expansion {

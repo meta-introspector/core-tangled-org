@@ -31,7 +31,6 @@ export type Suggestion = UserSuggestion | TicketSuggestion;
 
 export interface TicketRepo {
 	did: string;
-	url: string;
 }
 
 const SUGGESTION_LIMIT = 8;
@@ -87,7 +86,6 @@ export const recommendPeople = async (
 };
 
 const ticket = (
-	repo: TicketRepo,
 	isPull: boolean,
 	item: { uri: string; state: TicketState; value: { title: { text: string }; createdAt: string } }
 ): TicketSuggestion => {
@@ -100,7 +98,7 @@ const ticket = (
 		title: item.value.title.text,
 		rkey,
 		createdAt: item.value.createdAt,
-		insert: `[#${rkey}](${repo.url}/${isPull ? "pulls" : "issues"}/${rkey}) `
+		insert: `#${rkey} `
 	};
 };
 
@@ -113,8 +111,8 @@ export const loadTickets = async (
 		listPulls(ctx, repo.did, { limit: TICKET_FETCH_LIMIT })
 	]);
 	return [
-		...issues.items.map((item) => ticket(repo, false, item)),
-		...pulls.items.map((item) => ticket(repo, true, item))
+		...issues.items.map((item) => ticket(false, item)),
+		...pulls.items.map((item) => ticket(true, item))
 	].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 };
 

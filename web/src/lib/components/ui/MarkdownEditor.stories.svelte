@@ -2,6 +2,7 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import MarkdownEditor from "#lib/components/ui/MarkdownEditor.svelte";
+	import { isMac } from "#lib/components/ui/keyLabels.ts";
 	import type { PlayContext } from "#storybook/play.ts";
 
 	const { Story } = defineMeta({
@@ -138,7 +139,7 @@
 		textarea.setSelectionRange(0, 5);
 		await userEvent.click(canvas.getByRole("button", { name: "Bold" }));
 		await expect(textarea).toHaveValue("**hello**");
-		await userEvent.keyboard("{Control>}i{/Control}");
+		await userEvent.keyboard(isMac() ? "{Meta>}i{/Meta}" : "{Control>}i{/Control}");
 		await expect(textarea).toHaveValue("**_hello_**");
 	}}
 />
@@ -188,5 +189,76 @@
 		await userEvent.click(trigger);
 		await waitFor(() => expect(canvas.getByRole("menu")).toBeVisible());
 		await waitFor(() => expect(tip()?.matches(":popover-open")).toBe(false));
+	}}
+/>
+
+<Story
+	name="Bound mentions"
+	args={{
+		value: "@ada.test fixed #issue/12. `@code.test #99` #unknown/path",
+		preview: true,
+		markup: { repo: "tangled.org/core", ref: "main", host: "tangled.org" },
+		mentions: [
+			{
+				$type: "org.tangled.markup.markdown#mentionUser",
+				handle: "ada.test",
+				did: "did:plc:original"
+			},
+			{
+				$type: "org.tangled.markup.markdown#mentionRecord",
+				label: "issue/12",
+				record: {
+					uri: "at://did:plc:repo/org.tangled.track.ticket/12",
+					cid: "bafyticket"
+				}
+			}
+		]
+	}}
+	play={async ({ canvas }) => {
+		await waitFor(() =>
+			expect(canvas.getByRole("link", { name: "@ada.test" })).toHaveAttribute(
+				"href",
+				"/did%3Aplc%3Aoriginal"
+			)
+		);
+		await expect(canvas.getByRole("link", { name: "#issue/12" })).toHaveAttribute(
+			"href",
+			"/did%3Aplc%3Arepo/issues/12"
+		);
+		await expect(canvas.queryByRole("link", { name: "#unknown/path" })).toBeNull();
+		await expect(canvas.queryByRole("link", { name: "@code.test" })).toBeNull();
+	}}
+/>
+
+<Story
+	name="Public mentions with an existing session"
+	parameters={{ auth: { scope: "atproto" } }}
+	args={{ value: "thanks @public-mentions.test" }}
+	play={async ({ canvas }) => {
+		const original = window.fetch;
+		const requests: RequestInit[] = [];
+		window.fetch = (async (input, init) => {
+			const url = new URL(input instanceof Request ? input.url : String(input));
+			if (url.hostname !== "bobbin.example.test") return original(input, init);
+			requests.push(init ?? {});
+			return Response.json({
+				did: "did:plc:publicmention",
+				handle: "public-mentions.test",
+				pds: "https://pds.example.test"
+			});
+		}) as typeof fetch;
+		try {
+			await userEvent.click(canvas.getByRole("switch", { name: "Preview" }));
+			await waitFor(() =>
+				expect(canvas.getByRole("link", { name: "@public-mentions.test" })).toHaveAttribute(
+					"href",
+					"/did%3Aplc%3Apublicmention"
+				)
+			);
+			await expect(requests).toHaveLength(1);
+			await expect(new Headers(requests[0].headers).has("authorization")).toBe(false);
+		} finally {
+			window.fetch = original;
+		}
 	}}
 />

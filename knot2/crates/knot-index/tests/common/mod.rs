@@ -1,29 +1,13 @@
 #![allow(dead_code)]
 
-use std::path::PathBuf;
-
-use knot_cob::{
-    Approved, Authored, Authorize, ChangePayload, Checkpoint, CobHome, CobStore, KnotAuthored,
-    Materialized, Record, WriteContext,
-};
-use knot_cobs::{
-    CollaboratorsChange, Creation, Editing, Erasure, Grant, MembersChange, Registration,
-    RegistryChange, Removal, TicketChange, TicketCob,
-};
-use knot_git::{Layout, Repo};
+use knot_git::Layout;
 use knot_index::{Index, KeyBudget};
-use knot_record::comment::CommentRef;
-use knot_record::pull::PatchRecord;
-use knot_record::reaction::ReactionRecord;
-use knot_record::ticket::TicketState;
-use knot_runtime::{K256Signer, SeededEntropy};
+use knot_record::grant::{GrantCollection, record_body, record_key};
+use knot_record::manifest::{MANIFEST_RKEY, ManifestMeta, ManifestRecord, manifest_collection};
 use knot_types::{
-    AccountDid, Blocked, CobId, ContributionPermission, ContributionPolicy, KnotId, LabelKey, Oid,
-    OwnerDid, RecordAddress, RecordBody, RecordCid, RecordCollection, RecordRkey, RepoDid,
-    RepoName, RepoRkey, RepoRole, SubjectNumber, TypeName, UnixSeconds, dag_cbor_cid,
+    AccountDid, KnotId, OwnerDid, RecordAddress, RecordBody, RecordRkey, RepoDid, RepoName,
+    RepoRkey, UnixSeconds,
 };
-use serde::Serialize;
-use serde::de::DeserializeOwned;
 use tempfile::TempDir;
 
 pub fn acc(suffix: &str) -> AccountDid {
@@ -42,673 +26,99 @@ pub fn rkey(value: &str) -> RepoRkey {
     RepoRkey::new(value).unwrap()
 }
 
-pub fn tid(value: &str) -> RecordRkey {
-    RecordRkey::new(value).unwrap()
-}
-
 pub fn at(seconds: i64) -> UnixSeconds {
     UnixSeconds::new(seconds)
 }
 
-fn num(number: u32) -> SubjectNumber {
-    SubjectNumber::new(number).expect("Subject is numbered from one")
-}
-
-pub fn label_set(keys: &[&str]) -> Vec<LabelKey> {
-    keys.iter()
-        .map(|key| LabelKey::new(*key).unwrap())
-        .collect()
-}
-
-pub fn meta_home() -> CobHome {
-    CobHome::from(&KnotId::new("did:web:knot.nel.pet").unwrap())
-}
-
-pub fn grant(subject: &str, added_by: &str, seconds: i64) -> Grant {
-    Grant {
-        subject: acc(subject),
-        added_by: acc(added_by),
-        created_at: at(seconds),
-    }
-}
-
-pub fn registration(owner_id: &str, key: &str, repo: &RepoDid, seconds: i64) -> Registration {
-    Registration {
-        owner: own(owner_id),
-        rkey: rkey(key),
-        name: RepoName::new(key).unwrap(),
-        repo: repo.clone(),
-        created_at: at(seconds),
-        policy: ContributionPolicy::default(),
-        fostered: false,
-        retired_at: None,
-    }
-}
-
-pub fn registration_with_name(
-    owner_id: &str,
-    key: &str,
-    display: &str,
-    repo: &RepoDid,
-    seconds: i64,
-) -> Registration {
-    Registration {
-        owner: own(owner_id),
-        rkey: rkey(key),
-        name: RepoName::new(display).unwrap(),
-        repo: repo.clone(),
-        created_at: at(seconds),
-        policy: ContributionPolicy::default(),
-        fostered: false,
-        retired_at: None,
-    }
+pub fn member_record(subject: &AccountDid, granted: bool) -> (RecordAddress, RecordBody) {
+    let key = record_key(subject, GrantCollection::Member).unwrap();
+    let body = match granted {
+        true => record_body(GrantCollection::Member, at(1), None).unwrap(),
+        false => RecordBody::tombstone(None),
+    };
+    (RecordAddress::parse_path(key.as_str()).unwrap(), body)
 }
 
 pub struct World {
     _dir: TempDir,
-    pub meta_path: PathBuf,
+    pub knot: KnotId,
     pub layout: Layout,
-    pub signer: K256Signer,
 }
 
 impl World {
     pub fn new() -> Self {
-        Self::seeded(1)
-    }
-
-    pub fn seeded(seed: u64) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let meta_path = dir.path().join("meta");
-        Repo::create(&meta_path).unwrap();
-        let layout = Layout::new(dir.path().join("repos"));
-        let signer = K256Signer::generate(&SeededEntropy::new(seed));
+        let knot = KnotId::new("did:web:knot.nel.pet").unwrap();
+        let layout = Layout::new(dir.path().join("repos"))
+            .reserving_meta(&knot)
+            .unwrap();
+        layout.bootstrap_meta(&knot).unwrap();
         Self {
             _dir: dir,
-            meta_path,
+            knot,
             layout,
-            signer,
         }
     }
 
     pub fn index(&self) -> Index {
-        Index::new(&self.meta_path, self.layout.clone())
+        Index::new(&self.knot, self.layout.clone())
     }
 
     pub fn index_within(&self, budget: KeyBudget) -> Index {
-        Index::with_key_budget(&self.meta_path, self.layout.clone(), budget)
+        Index::with_key_budget(&self.knot, self.layout.clone(), budget)
     }
 
-    pub fn on_repo<P: KnotAuthored>(&self, repo: &RepoDid, object: CobId, change: &P, t: i64) {
-        let git = self.layout.open(repo).unwrap();
-        CobStore::new(&git)
-            .update(&CobHome::from(repo), object, change, &self.signer, at(t))
-            .unwrap();
-    }
-
-    pub fn seed_members(&self) -> CobId {
-        let meta = Repo::open(&self.meta_path).unwrap();
-        let store = CobStore::new(&meta);
-        let created = store
-            .create(
-                &meta_home(),
-                &MembersChange::Add(grant("nel", "nel", 1)),
-                &self.signer,
-                at(1),
-            )
-            .unwrap();
-        store
-            .update(
-                &meta_home(),
-                created.object,
-                &MembersChange::Add(grant("olaren", "nel", 2)),
-                &self.signer,
-                at(2),
-            )
-            .unwrap();
-        created.object
-    }
-
-    pub fn add_member(&self, object: CobId, subject: &str, seconds: i64) {
-        let meta = Repo::open(&self.meta_path).unwrap();
-        let store = CobStore::new(&meta);
-        store
-            .update(
-                &meta_home(),
-                object,
-                &MembersChange::Add(grant(subject, "nel", seconds)),
-                &self.signer,
-                at(seconds),
+    pub fn set_members(&self, members: impl IntoIterator<Item = (AccountDid, bool)>) {
+        let knot = RepoDid::new(self.knot.as_str()).unwrap();
+        self.index()
+            .write_records(
+                &knot,
+                members
+                    .into_iter()
+                    .map(|(subject, granted)| member_record(&subject, granted)),
             )
             .unwrap();
     }
 
-    pub fn seed_registry(&self, repo: &RepoDid) -> CobId {
-        let meta = Repo::open(&self.meta_path).unwrap();
-        let store = CobStore::new(&meta);
-        store
-            .create(
-                &meta_home(),
-                &RegistryChange::Register(registration("nel", "anemone", repo, 1)),
-                &self.signer,
-                at(1),
-            )
-            .unwrap()
-            .object
+    pub fn seed_members(&self) {
+        self.set_members([(acc("nel"), true), (acc("olaren"), true)]);
     }
 
-    pub fn register_extra(&self, repo: &RepoDid, key: &str, registry: CobId) {
-        self.register_owned(repo, key, "nel", registry);
+    pub fn add_member(&self, subject: &str) {
+        self.set_members([(acc(subject), true)]);
     }
 
-    pub fn register_owned(&self, repo: &RepoDid, key: &str, owner: &str, registry: CobId) {
-        let meta = Repo::open(&self.meta_path).unwrap();
-        let store = CobStore::new(&meta);
-        store
-            .update(
-                &meta_home(),
-                registry,
-                &RegistryChange::Register(registration(owner, key, repo, 2)),
-                &self.signer,
-                at(2),
-            )
-            .unwrap();
-    }
-
-    pub fn seed_collaborator(&self, repo: &RepoDid, subject: &str) -> CobId {
-        let git = self.layout.create(repo).unwrap();
-        let store = CobStore::new(&git);
-        store
-            .create(
-                &CobHome::from(repo),
-                &CollaboratorsChange::Add(grant(subject, "nel", 1)),
-                &self.signer,
-                at(1),
-            )
-            .unwrap()
-            .object
-    }
-
-    pub fn remove_collaborator(&self, repo: &RepoDid, object: CobId, subject: &str, seconds: i64) {
-        let git = self.layout.open(repo).unwrap();
-        let store = CobStore::new(&git);
-        store
-            .update(
-                &CobHome::from(repo),
-                object,
-                &CollaboratorsChange::Remove(Removal {
-                    subject: acc(subject),
-                }),
-                &self.signer,
-                at(seconds),
-            )
-            .unwrap();
-    }
-
-    pub fn open_cob<E>(
-        &self,
-        repo: &RepoDid,
-        change: &E::Change,
-        record: Record,
-        seconds: i64,
-    ) -> CobId
-    where
-        E: Authorize,
-        E::Change: ChangePayload + Authored + Clone,
-    {
-        let git = self
-            .layout
-            .open(repo)
-            .unwrap_or_else(|_| self.layout.create(repo).unwrap());
-        let author = change.author().clone();
-        let cx = as_author(&author, repo);
-        CobStore::new(&git)
-            .create_approved::<E>(
-                &CobHome::from(repo),
-                &Approved::signed_by(
-                    &cx,
-                    Materialized {
-                        change: change.clone(),
-                        record,
-                    },
-                )
-                .unwrap(),
-                &self.signer,
-                at(seconds),
-            )
-            .unwrap()
-            .object
-    }
-
-    pub fn append_cob<E>(
-        &self,
-        repo: &RepoDid,
-        object: CobId,
-        change: &E::Change,
-        record: Record,
-        seconds: i64,
-    ) where
-        E: Authorize + Checkpoint,
-        E::State: Serialize + DeserializeOwned,
-        E::Change: ChangePayload + Authored + Clone,
-    {
-        let git = self.layout.open(repo).unwrap();
-        let author = change.author().clone();
-        let cx = as_author(&author, repo);
-        CobStore::new(&git)
-            .append_approved::<E>(
-                &CobHome::from(repo),
-                object,
-                &Approved::signed_by(
-                    &cx,
-                    Materialized {
-                        change: change.clone(),
-                        record,
-                    },
-                )
-                .unwrap(),
-                &self.signer,
-                at(seconds),
-            )
-            .unwrap();
-    }
-
-    pub fn open_ticket(
-        &self,
-        repo: &RepoDid,
-        change: &TicketChange,
-        record: Record,
-        seconds: i64,
-    ) -> CobId {
-        self.open_cob::<TicketCob>(repo, change, record, seconds)
-    }
-
-    pub fn append_ticket(
-        &self,
-        repo: &RepoDid,
-        object: CobId,
-        change: &TicketChange,
-        record: Record,
-        seconds: i64,
-    ) {
-        self.append_cob::<TicketCob>(repo, object, change, record, seconds);
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn edit_ticket(
-        &self,
-        repo: &RepoDid,
-        object: CobId,
-        author: &AccountDid,
-        from: RecordCid,
-        text: &str,
-        tangled_labels: Option<Vec<LabelKey>>,
-        seconds: i64,
-    ) {
-        let (record, _) = note_record(text);
-        self.append_ticket(
-            repo,
-            object,
-            &ticket_editing(author, from, text, tangled_labels, seconds),
-            Record::version(record),
-            seconds,
-        );
-    }
-
-    pub fn ticket(
-        &self,
-        repo: &RepoDid,
-        key: &str,
-        author: &AccountDid,
-        number: u32,
-        text: &str,
-        seconds: i64,
-    ) -> CobId {
-        self.opened(
-            repo,
-            key,
-            author,
-            number,
-            None,
-            knot_cobs::Ticket {
-                state: TicketState::Open,
-                tangled_labels: None,
-                assignees: None,
-            },
-            text,
-            seconds,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn labeled_ticket(
-        &self,
-        repo: &RepoDid,
-        key: &str,
-        author: &AccountDid,
-        number: u32,
-        labels: Vec<LabelKey>,
-        text: &str,
-        seconds: i64,
-    ) -> CobId {
-        self.opened(
-            repo,
-            key,
-            author,
-            number,
-            None,
-            knot_cobs::Ticket {
-                state: TicketState::Open,
-                tangled_labels: Some(labels),
-                assignees: None,
-            },
-            text,
-            seconds,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn opened<B: knot_cobs::SocialBody>(
-        &self,
-        repo: &RepoDid,
-        key: &str,
-        author: &AccountDid,
-        number: u32,
-        parent: Option<&RecordAddress>,
-        body: B,
-        prose: &str,
-        seconds: i64,
-    ) -> CobId {
-        let (change, record) =
-            contribution_of(key, author, number, parent, body, prose, at(seconds));
-        self.open_cob::<knot_cobs::SocialCob<B>>(repo, &change, Record::version(record), seconds)
-    }
-
-    pub fn erase<B: knot_cobs::SocialBody>(
-        &self,
-        repo: &RepoDid,
-        object: CobId,
-        author: &AccountDid,
-        from: RecordCid,
-        seconds: i64,
-    ) {
-        self.append_cob::<knot_cobs::SocialCob<B>>(
-            repo,
-            object,
-            &erased(author, from, at(seconds)),
-            Record::Tombstone,
-            seconds,
-        );
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn comment(
-        &self,
-        repo: &RepoDid,
-        key: &str,
-        author: &AccountDid,
-        number: u32,
-        parent: &RecordAddress,
-        text: &str,
-        seconds: i64,
-    ) -> CobId {
-        self.opened(
-            repo,
-            key,
-            author,
-            number,
-            Some(parent),
-            knot_cobs::Comment {
-                subject: RecordCid::new(dag_cbor_cid(b"subject")).unwrap(),
-                reply: None,
-            },
-            text,
-            seconds,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn reaction(
-        &self,
-        repo: &RepoDid,
-        key: &str,
-        author: &AccountDid,
-        number: u32,
-        parent: &RecordAddress,
-        kind: knot_record::reaction::ReactionKind,
-        seconds: i64,
-    ) -> CobId {
-        let subject = CommentRef::new(
-            parent.clone(),
-            RecordCid::new(dag_cbor_cid(b"subject")).unwrap(),
-        );
-        let bytes = ReactionRecord::new(
-            repo.clone(),
-            subject.clone(),
-            kind,
-            at(seconds),
-            author.clone(),
+    pub fn seed_manifest(&self, repo: &RepoDid, owner: &str, name: &str) {
+        if self.layout.open(repo).is_err() {
+            self.layout.create(repo).unwrap();
+        }
+        let body = ManifestRecord::new(
+            own(owner),
+            RepoName::new(name).unwrap(),
+            ManifestMeta::default(),
+            at(1),
+            acc(owner),
         )
         .unwrap()
         .body()
         .unwrap();
-        let change = contribution(
-            reaction_address(&tid(key)),
-            author,
-            number,
-            Some(parent.clone()),
-            bytes.cid(),
-            knot_cobs::Reaction {
-                subject: subject.cid(),
-                kind,
-            },
-            at(seconds),
+        let address = RecordAddress::new(
+            manifest_collection(),
+            RecordRkey::new(MANIFEST_RKEY).unwrap(),
         );
-        self.open_cob::<knot_cobs::ReactionCob>(repo, &change, Record::version(bytes), seconds)
+        self.index().write_records(repo, [(address, body)]).unwrap();
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn patch(
-        &self,
-        repo: &RepoDid,
-        key: &str,
-        author: &AccountDid,
-        number: u32,
-        parent: &RecordAddress,
-        seconds: i64,
-    ) -> CobId {
-        let record = PatchRecord::new(
-            parent.rkey().clone(),
-            knot_git::CommitRange {
-                base: Oid::from_hex(&"1".repeat(40)).unwrap(),
-                head: Oid::from_hex(&"2".repeat(40)).unwrap(),
-            },
-            None,
-            at(seconds),
-            author.clone(),
-        )
-        .unwrap()
-        .body()
-        .unwrap();
-        let change = contribution(
-            patch_address(&tid(key)),
-            author,
-            number,
-            Some(parent.clone()),
-            record.cid(),
-            knot_cobs::Patch,
-            at(seconds),
-        );
-        self.open_cob::<knot_cobs::PatchCob>(repo, &change, Record::version(record), seconds)
-    }
-}
-
-fn as_author<'a>(author: &'a AccountDid, repo: &'a RepoDid) -> WriteContext<'a> {
-    WriteContext::new(
-        author,
-        repo,
-        ContributionPermission::new(
-            Blocked::No,
-            RepoRole::Collaborator,
-            ContributionPolicy::Anyone,
-        ),
-    )
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct NoteBody {
-    pub text: String,
-}
-
-knot_cobs::social_cob! {
-    body = NoteBody,
-    change = NoteChange,
-    cob = NoteCob,
-    collection = "org.tangled.test.note",
-    opening = knot_cobs::Opening::Contribution,
-    stored = note_stored,
-}
-
-fn note_stored(_: &knot_types::RecordBody) -> Result<NoteBody, String> {
-    Ok(NoteBody {
-        text: String::new(),
-    })
-}
-
-macro_rules! addressed {
-    ($(
-        $collection:ident of $source:expr, $address:ident $(, $name:ident of $change:ty)?
-    )+) => {$(
-        pub fn $collection() -> RecordCollection {
-            $source
+    pub fn seed_collaborator(&self, repo: &RepoDid, subject: &str) {
+        if self.layout.open(repo).is_err() {
+            self.layout.create(repo).unwrap();
         }
-
-        pub fn $address(tid: &RecordRkey) -> RecordAddress {
-            RecordAddress::new($collection(), tid.clone())
-        }
-
-        $(
-            pub fn $name() -> TypeName {
-                <$change>::type_name()
-            }
-        )?
-    )+};
-}
-
-pub fn ticket_at(key: &str) -> RecordAddress {
-    ticket_address(&tid(key))
-}
-
-pub fn comment_at(key: &str) -> RecordAddress {
-    comment_address(&tid(key))
-}
-
-pub fn patch_at(key: &str) -> RecordAddress {
-    patch_address(&tid(key))
-}
-
-addressed! {
-    note_collection of NoteCob::collection(), note_address
-    ticket_collection of knot_record::ticket::ticket_collection(), ticket_address,
-        ticket_type_name of TicketChange
-    comment_collection of knot_record::comment::comment_collection(), comment_address,
-        comment_type_name of knot_cobs::CommentChange
-    reaction_collection of knot_record::reaction::reaction_collection(), reaction_address
-    label_def_collection of knot_record::label::label_def_collection(),
-        label_def_address
-    patch_collection of knot_record::pull::patch_collection(), patch_address,
-        patch_type_name of knot_cobs::PatchChange
-}
-
-pub fn note_record(text: &str) -> (RecordBody, RecordCid) {
-    let body = RecordBody::new(
-        serde_ipld_dagcbor::to_vec(&NoteBody {
-            text: text.to_owned(),
-        })
-        .unwrap(),
-    )
-    .unwrap();
-    let cid = body.cid();
-    (body, cid)
-}
-
-pub fn contribution<B: knot_cobs::SocialBody>(
-    address: RecordAddress,
-    author: &AccountDid,
-    number: u32,
-    parent: Option<RecordAddress>,
-    produces: RecordCid,
-    body: B,
-    seconds: UnixSeconds,
-) -> knot_cobs::SocialChange<B> {
-    knot_cobs::SocialChange::Open {
-        creation: Creation {
-            address,
-            author: author.clone(),
-            number: num(number),
-            parent,
-            created_at: seconds,
-            produces,
-        },
-        body,
+        self.set_collaborator(repo, subject, true);
     }
-}
 
-pub fn erased<B: knot_cobs::SocialBody>(
-    author: &AccountDid,
-    from: RecordCid,
-    seconds: UnixSeconds,
-) -> knot_cobs::SocialChange<B> {
-    knot_cobs::SocialChange::Erase {
-        erasure: Erasure {
-            author: author.clone(),
-            from,
-            erased_at: seconds,
-        },
-    }
-}
-
-pub fn contribution_of<B: knot_cobs::SocialBody>(
-    key: &str,
-    author: &AccountDid,
-    number: u32,
-    parent: Option<&RecordAddress>,
-    body: B,
-    prose: &str,
-    seconds: UnixSeconds,
-) -> (knot_cobs::SocialChange<B>, RecordBody) {
-    let (bytes, produces) = note_record(prose);
-    (
-        contribution(
-            RecordAddress::new(RecordCollection::new(B::COLLECTION).unwrap(), tid(key)),
-            author,
-            number,
-            parent.cloned(),
-            produces,
-            body,
-            seconds,
-        ),
-        bytes,
-    )
-}
-
-pub fn ticket_editing(
-    author: &AccountDid,
-    from: RecordCid,
-    text: &str,
-    tangled_labels: Option<Vec<LabelKey>>,
-    seconds: i64,
-) -> TicketChange {
-    TicketChange::Edit {
-        editing: Editing {
-            author: author.clone(),
-            from,
-            produces: note_record(text).1,
-            edited_at: at(seconds),
-        },
-        body: knot_cobs::Ticket {
-            state: TicketState::Open,
-            tangled_labels,
-            assignees: None,
-        },
+    pub fn set_collaborator(&self, repo: &RepoDid, subject: &str, granted: bool) {
+        self.index()
+            .set_collaborator(repo, &acc(subject), granted)
+            .unwrap();
     }
 }

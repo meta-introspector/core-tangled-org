@@ -105,7 +105,7 @@ export const pendingAttestations = (did: Did): readonly PendingAttestation[] => 
 type Claim = Pick<PendingAttestation, "subject" | "change">;
 
 // a cid is only the content, so reopening an issue repeats an old cid under a new change,
-// while an answer with no change is a replay of a version that is already claimed
+// while a claim whose change couldn't be found matches any claim on that cid
 const isQueued = (entries: readonly Claim[], claim: Claim): boolean =>
 	entries.some(
 		(entry) =>
@@ -160,18 +160,18 @@ const settle = (did: Did, entry: PendingAttestation): void =>
 		announce();
 	});
 
-// only knots that don't send the change get here, and they list oldest first
+// the write answer carries no chain commit, so the newest version with this cid names it
 const changeIdOf = async (
 	knot: KnotOrigin,
 	subject: AttestationSubject
 ): Promise<GitOid | undefined> => {
 	const deadline = Date.now() + ENRICHMENT_DEADLINE_MS;
-	let found: string | undefined;
 	for (let offset = 0; Date.now() < deadline;) {
 		const url = new URL(`https://${knot}/xrpc/${LIST_RECORD_VERSIONS}`);
 		url.searchParams.set("uri", subject.uri);
 		url.searchParams.set("limit", String(PAGE_SIZE));
 		url.searchParams.set("cursor", String(offset));
+		url.searchParams.set("order", "desc");
 		const response = await fetch(url, {
 			headers: { accept: "application/json" },
 			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
@@ -181,12 +181,10 @@ const changeIdOf = async (
 			versions?: { cid?: string; changeId?: string }[];
 			cursor?: string;
 		};
-		// a cid can come back under a newer change, so the last match wins and the walk has to finish
-		const match = page.versions?.filter((version) => version.cid === subject.cid).at(-1);
-		if (match?.changeId !== undefined) found = match.changeId;
+		const match = page.versions?.find((version) => version.cid === subject.cid);
+		if (match?.changeId !== undefined) return gitOidOf(match.changeId);
 		const next = page.cursor === undefined ? undefined : Number(page.cursor);
-		if (next === undefined) return found === undefined ? undefined : gitOidOf(found);
-		if (Number.isNaN(next) || next <= offset) return undefined;
+		if (next === undefined || Number.isNaN(next) || next <= offset) return undefined;
 		offset = next;
 	}
 	return undefined;
@@ -208,25 +206,26 @@ export const flushAttestations = async (agent: OAuthUserAgent): Promise<string[]
 				attempted.add(entry.rkey);
 				try {
 					if (!read(did).some((live) => live.rkey === entry.rkey)) continue;
-					if (isSettled(did, entry)) {
+					const change =
+						entry.change ??
+						(entry.knot
+							? await changeIdOf(entry.knot, entry.subject).catch(() => undefined)
+							: undefined);
+					const resolved = { ...entry, ...(change ? { change } : {}) };
+					if (isSettled(did, resolved)) {
 						guarded(() => {
 							localStorage.removeItem(`${under(STORAGE_PREFIX, did)}${entry.rkey}`);
 							announce();
 						});
 						continue;
 					}
-					const change =
-						entry.change ??
-						(entry.knot
-							? await changeIdOf(entry.knot, entry.subject).catch(() => undefined)
-							: undefined);
 					await putRecord(agent, ATTESTATION_COLLECTION, recordKeyOf(entry.rkey), {
 						$type: ATTESTATION_COLLECTION,
 						subject: { uri: entry.subject.uri, cid: entry.subject.cid },
 						...(change ? { change } : {}),
 						createdAt: entry.createdAt
 					});
-					settle(did, entry);
+					settle(did, resolved);
 				} catch (cause) {
 					markFailed(did, entry);
 					failures.push(cause instanceof Error ? cause.message : String(cause));
@@ -243,19 +242,15 @@ export const flushAttestations = async (agent: OAuthUserAgent): Promise<string[]
 export const attest = (
 	agent: OAuthUserAgent,
 	subject: AttestationSubject,
-	knot?: KnotOrigin,
-	change?: GitOid
+	knot?: KnotOrigin
 ): void => {
 	const did = didOf(agent.sub);
 	if (!browser) return;
-	const claim: Claim = { subject, ...(change ? { change } : {}) };
-	if (isSettled(did, claim)) return;
-	if (isQueued(read(did), claim)) return;
+	if (isQueued(read(did), { subject })) return;
 	storePending(did, {
 		rkey: tidOf(tidNow()),
 		subject,
 		...(knot ? { knot } : {}),
-		...(change ? { change } : {}),
 		createdAt: datetimeOf(new Date().toISOString())
 	});
 	void flushAttestations(agent).catch(() => undefined);

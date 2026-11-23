@@ -66,7 +66,9 @@ knot-langs = { path = "knot2/crates/knot-langs" }
 knot-lfs = { path = "knot2/crates/knot-lfs" }
 knot-pack = { path = "knot2/crates/knot-pack" }
 knot-cob = { path = "knot2/crates/knot-cob" }
+knot-cob2 = { path = "knot2/crates/knot-cob2" }
 knot-cobs = { path = "knot2/crates/knot-cobs" }
+knot-upgrade = { path = "knot2/crates/knot-upgrade" }
 knot-index = { path = "knot2/crates/knot-index" }
 knot-keyfill = { path = "knot2/crates/knot-keyfill" }
 knot-cache = { path = "knot2/crates/knot-cache" }
@@ -144,8 +146,6 @@ serde_json = { version = "1", features = ["raw_value"] }
 serde_ipld_dagcbor = "0.6"
 ipld-core = { version = "0.4", features = ["serde"] }
 serde_bytes = "0.11"
-tar = "0.4"
-object_store = { version = "0.12", features = ["aws"] }
 
 chrono = { version = "0.4", features = ["serde"] }
 cid = "0.11"
@@ -155,7 +155,6 @@ bytes = "1"
 iroh-car = "0.5"
 
 scc = "3"
-roaring = "0.11"
 lasso = { version = "0.7", features = ["multi-threaded"] }
 quick_cache = "0.6"
 moka = { version = "0.12", features = ["sync", "future"] }

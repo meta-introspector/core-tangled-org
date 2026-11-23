@@ -4,6 +4,7 @@ use gix::bstr::ByteSlice;
 use knot_types::{Oid, RepoPath};
 
 use crate::error::{GitError, backend};
+use crate::limits::{Deadline, DeadlineObjects, allocation_limited, deadline_exceeded};
 use crate::objects::Commit;
 use crate::repo::Repo;
 use crate::{
@@ -17,74 +18,23 @@ pub struct BlameHunk {
     pub lines: u32,
     pub commit: Oid,
 }
-#[derive(Debug, thiserror::Error)]
-#[error("blame computation deadline exceeded")]
-struct BlameDeadline {
-    // gix's transparent boxed find error forwards only this source.
-    source: BlameDeadlineMarker,
+
+pub fn has_replacements(git: &gix::Repository) -> bool {
+    git.objects.store_ref().replacements().next().is_some()
 }
 
-#[derive(Debug, thiserror::Error)]
-#[error("blame deadline marker")]
-struct BlameDeadlineMarker;
-
-struct DeadlineObjects<'a> {
-    git: &'a gix::Repository,
-    deadline: Instant,
-}
-
-impl DeadlineObjects<'_> {
-    fn check(&self) -> Result<(), gix::objs::find::Error> {
-        if Instant::now() >= self.deadline {
-            return Err(Box::new(BlameDeadline {
-                source: BlameDeadlineMarker,
-            }));
-        }
-        Ok(())
+pub fn commit_graph(
+    git: &gix::Repository,
+) -> Result<Option<gix::commitgraph::Graph>, gix::repository::commit_graph_if_enabled::Error> {
+    if has_replacements(git) {
+        Ok(None)
+    } else {
+        git.commit_graph_if_enabled()
     }
-}
-
-impl gix::objs::FindHeader for DeadlineObjects<'_> {
-    fn try_header(
-        &self,
-        id: &gix::hash::oid,
-    ) -> Result<Option<gix::objs::Header>, gix::objs::find::Error> {
-        self.check()?;
-        gix::objs::FindHeader::try_header(self.git, id)
-    }
-}
-
-impl gix::objs::Find for DeadlineObjects<'_> {
-    fn try_find<'a>(
-        &self,
-        id: &gix::hash::oid,
-        buffer: &'a mut Vec<u8>,
-    ) -> Result<Option<gix::objs::Data<'a>>, gix::objs::find::Error> {
-        self.check()?;
-        gix::objs::Find::try_find(self.git, id, buffer)
-    }
-}
-
-fn caused_by<T: std::error::Error + 'static>(
-    error: &(dyn std::error::Error + 'static),
-    predicate: fn(&T) -> bool,
-) -> bool {
-    error.downcast_ref::<T>().is_some_and(predicate)
-        || error
-            .source()
-            .is_some_and(|source| caused_by(source, predicate))
-}
-
-fn allocation_limited(error: &(dyn std::error::Error + 'static)) -> bool {
-    caused_by::<gix_odb::loose::find::Error>(error, |error| {
-        matches!(error, gix_odb::loose::find::Error::OutOfMemory { .. })
-    }) || caused_by::<gix_odb::pack::data::decode::Error>(error, |error| {
-        matches!(error, gix_odb::pack::data::decode::Error::OutOfMemory)
-    })
 }
 
 fn blame_error(error: impl std::error::Error + 'static, max_object_bytes: Option<u64>) -> GitError {
-    if caused_by::<BlameDeadlineMarker>(&error, |_| true) {
+    if deadline_exceeded(&error) {
         GitError::BlameTimedOut
     } else if let Some(limit) = max_object_bytes.filter(|_| allocation_limited(&error)) {
         GitError::BlameObjectTooLarge { limit }
@@ -103,7 +53,7 @@ fn blame_file(
     let file_path = path.as_str().as_bytes().as_bstr();
     let outcome = match deadline {
         Some(deadline) => {
-            let cache = git.commit_graph_if_enabled().map_err(backend)?;
+            let cache = commit_graph(git).map_err(backend)?;
             let mut resource_cache = git.diff_resource_cache_for_tree_diff().map_err(backend)?;
             let options = gix::blame::Options {
                 diff_algorithm: git.diff_algorithm().map_err(backend)?,
@@ -111,7 +61,7 @@ fn blame_file(
                 ..Default::default()
             };
             gix::blame::file(
-                DeadlineObjects { git, deadline },
+                DeadlineObjects::new(git, Deadline(deadline)),
                 commit.object_id(),
                 cache,
                 &mut resource_cache,

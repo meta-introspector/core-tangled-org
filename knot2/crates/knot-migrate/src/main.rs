@@ -4,7 +4,9 @@ fn main() -> std::process::ExitCode {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn main() {
-    eprintln!("knot-migrate only runs on linux");
-    std::process::exit(1);
+fn main() -> std::process::ExitCode {
+    use std::io::Write;
+
+    let _ = writeln!(std::io::stderr(), "knot-migrate only runs on linux");
+    std::process::ExitCode::FAILURE
 }

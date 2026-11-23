@@ -15,7 +15,7 @@ enforces the rules.
 
 | Role         | Who                                               | Where it is recorded           |
 | ------------ | ------------------------------------------------- | ------------------------------ |
-| Owner        | The account that created the repository           | The knot's repository registry |
+| Owner        | The account that created the repository           | The repository's manifest      |
 | Collaborator | Accounts the owner added                          | The repository, on the knot    |
 | Knot member  | Accounts admitted to the knot, usually by invite  | The knot's member list         |
 | Knot admin   | DIDs listed in the knot's `server.admins` setting | The knot's config file         |

@@ -31,13 +31,14 @@ use knot_config::HomepageSource;
 use knot_index::Index;
 use knot_runtime::{Clock, HttpTransport, OsEntropy, ReqwestHttp, SystemClock};
 use knot_secrets::{MasterKey, SealedStore};
-use knot_types::{ActorId, KnotHostname, KnotServiceUrl, ObjectCount};
+use knot_types::{KnotHostname, KnotServiceUrl, ObjectCount};
 use knot_xrpc::XrpcState;
 use tower_http::services::ServeFile;
 
 const MAINTENANCE_SHUTDOWN_DRAIN: Duration = Duration::from_secs(30);
 const KEYFILL_SHUTDOWN_DRAIN: Duration = Duration::from_secs(10);
 const EDGE_SHUTDOWN_DRAIN: Duration = Duration::from_secs(40);
+const REPO_INDEX_SAVE_INTERVAL_SECS: u64 = 300;
 const SEQ_PERSIST_INTERVAL_SECS: u64 = 10;
 
 // Let's see in practice if this needs some sorta auto-tune. For now KISS.
@@ -50,42 +51,56 @@ struct IndexRepos(Arc<Index>);
 
 impl knot_maintenance::RepoSource for IndexRepos {
     fn repos(&self) -> Vec<knot_types::RepoDid> {
-        self.0.hosted_repos()
+        self.ready_repos().unwrap_or_default()
     }
 
     fn ready_repos(&self) -> Option<Vec<knot_types::RepoDid>> {
-        match self.0.coverage().registry {
-            knot_index::Coverage::Ready => Some(self.0.hosted_repos()),
-            knot_index::Coverage::Warming => None,
-        }
+        self.0
+            .hosted_repos()
+            .inspect_err(|error| tracing::error!(%error, "maintenance skips this pass"))
+            .ok()
     }
 }
 
-struct AtprotoHandleResolver<H, C> {
+struct AtprotoDeclarationResolver<H, C> {
     atproto: Arc<Atproto<H, C>>,
+    index: Arc<Index>,
 }
 
-impl<H: HttpTransport, C: Clock> knot_pack::HandleResolver for AtprotoHandleResolver<H, C> {
+impl<H: HttpTransport, C: Clock> knot_pack::DeclarationResolver
+    for AtprotoDeclarationResolver<H, C>
+{
     fn resolve(
         &self,
-        handle: knot_types::Handle,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Option<knot_types::AccountDid>> + Send + '_>,
-    > {
-        Box::pin(async move { self.atproto.resolve_handle_to_did(&handle).await.ok() })
-    }
-}
-
-struct GrantSweeper<H: HttpTransport, C: Clock>(Arc<XrpcState<H, C>>);
-
-impl<H: HttpTransport, C: Clock> knot_maintenance::GrantSync for GrantSweeper<H, C> {
-    fn sweep(&self, scope: knot_maintenance::GrantScope) {
-        match scope {
-            knot_maintenance::GrantScope::Knot => knot_xrpc::grants::sweep_members(&self.0),
-            knot_maintenance::GrantScope::Repo(repo) => {
-                knot_xrpc::grants::sweep_collaborators(&self.0, &repo)
+        owner: knot_types::OwnerRef,
+        path: knot_types::ClonePath,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<knot_types::RepoDid>> + Send + '_>>
+    {
+        Box::pin(async move {
+            let owner_did = match &owner {
+                knot_types::OwnerRef::Did(did) => Some(did.clone()),
+                knot_types::OwnerRef::Handle(handle) => self
+                    .atproto
+                    .resolve_handle_to_did(handle)
+                    .await
+                    .ok()
+                    .map(Into::into),
+            };
+            let local = owner_did.and_then(|owner| {
+                path.rkeys().find_map(|rkey| {
+                    let slug = knot_types::RepoRkey::new(rkey.as_str().to_lowercase()).ok()?;
+                    self.index.lookup_repo(&owner, &slug)
+                })
+            });
+            if local.is_some() {
+                return local;
             }
-        }
+            self.atproto
+                .try_find_declaration(&owner, &path)
+                .await
+                .ok()
+                .flatten()
+        })
     }
 }
 
@@ -253,7 +268,8 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
 
     let meta_repo =
         knot_git::Repo::open(&meta_path).context("open the meta-repo for the legacy ref sweep")?;
-    let migrated = knot_xrpc::migrate::legacy_meta_refs(&meta_repo)
+    let migrated = knot_upgrade::legacy_1_20::meta_refs(&meta_repo)
+        .map_err(|error| anyhow::anyhow!(error))
         .context("migrate legacy sh.tangled cob refs in the meta-repo")?;
     if migrated > 0 {
         tracing::info!(
@@ -262,28 +278,19 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         );
     }
 
-    let knot_repo = knot_types::DidRkey::new(knot_did.as_str())
-        .with_context(|| {
-            format!(
-                "{} is a did:web with a port or a path, a development form that isn't valid \
-                 as a record key, so the knot account can't exist",
-                knot_did.as_str()
-            )
-        })
-        .map(|rkey| knot_types::RepoDid::from(&rkey))?;
+    let knot_repo = knot_repo(&knot_did)?;
 
     let key_pace = keyfill_pace(&config.keyfill);
     let budget = knot_index::KeyBudget::from_mib(config.keyfill.key_budget_mib as usize);
-    let index = Arc::new(Index::with_key_budget(
-        meta_path.clone(),
-        layout.clone(),
-        budget,
-    ));
-    index.rebuild().context("rebuild index from meta-repo")?;
-    tracing::info!(coverage = ?index.coverage(), "index ready");
-
-    let warm = Arc::clone(&index);
-    tokio::task::spawn_blocking(move || warm.warm_collaborators());
+    {
+        let layout = layout.clone();
+        let swept = tokio::task::spawn_blocking(move || legacy_repo_refs(&layout))
+            .await
+            .context("join the legacy ref sweep")?;
+        if swept > 0 {
+            tracing::info!(swept, "legacy sh.tangled refs swept on boot");
+        }
+    }
 
     let http = ReqwestHttp::new(config.http_limits()).context("build outbound HTTP client")?;
     let git_http: Arc<dyn knot_runtime::HttpTransport> = Arc::new(
@@ -295,6 +302,12 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         knot_did.clone(),
         knot_atproto::PlcDirectory::new(config.atproto.plc_directory.clone())
             .context("atproto.plc_directory isn't a valid PLC base URL")?,
+        config
+            .atproto
+            .slingshot_enabled
+            .then(|| knot_atproto::Slingshot::new(config.atproto.slingshot_endpoint.clone()))
+            .transpose()
+            .context("atproto.slingshot_endpoint isn't a valid slingshot base URL")?,
     ));
     let admins: BTreeSet<_> = config.server.admins.iter().cloned().collect();
     let admission = config.acl.admission;
@@ -306,8 +319,12 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             .context("repo.write_refill_ms must be at least 1")?,
     };
     let social_budget = knot_resource::SocialBudgetBytes::new(config.social.repo_budget_bytes);
-    let foster = foster_pull(&config)?;
-    let liar_hydrant = liar_pull(&config)?;
+    let read_only = config.social.foster;
+    let foster = if read_only {
+        None
+    } else {
+        foster_pull(&config)?
+    };
     let boot_width = config.social.foster_boot_width as usize;
     let sweep_width = config.atproto.plc_sweep_width as usize;
     let service_owner = config
@@ -317,16 +334,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         .cloned()
         .context("at least one admin is configured")?;
 
-    let master_key = MasterKey::new(
-        base64::engine::general_purpose::STANDARD
-            .decode(
-                std::env::var(&config.secrets.master_key_env)
-                    .context("read master key from environment")?
-                    .trim(),
-            )
-            .context("decode master key as base64")?,
-    )
-    .context("master key from environment")?;
+    let master_key = master_key(&config)?;
     if !config.secrets.sealed_key_file.exists() {
         tracing::info!(
             path = %config.secrets.sealed_key_file.display(),
@@ -351,7 +359,43 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     let knot_signing_key = secrets
         .ensure(&knot_did)
         .context("seal knot's own signing key")?;
-    let knot_actor = ActorId::from_secp256k1(knot_signing_key.as_bytes());
+    let migrated_repos = layout.repos().context("list hosted repos to migrate")?;
+    let migrated_floor = knot_upgrade::startup(
+        Arc::new(knot_upgrade::cob2::Cob2::new(
+            secrets
+                .signer(&knot_did)
+                .context("the knot's signing key")?,
+            meta_path.clone(),
+        )),
+        migrated_repos
+            .iter()
+            .map(|did| {
+                layout
+                    .repo_path(did)
+                    .map(|git_dir| knot_upgrade::Target {
+                        did: did.clone(),
+                        git_dir,
+                    })
+            })
+            .collect::<Result<_, _>>()
+            .context("resolve the repo paths to migrate")?,
+        knot_upgrade::Target {
+            did: knot_repo.clone(),
+            git_dir: meta_path.clone(),
+        },
+        config.migrate.width as usize,
+    )
+    .await
+    .map_err(|error| anyhow::anyhow!(error))
+    .context("migrate every repo to knot-cob2 before serving")?;
+    let index = Arc::new(Index::with_key_budget(&knot_did, layout.clone(), budget));
+    index.rebuild().context("rebuild index from meta-repo")?;
+    tracing::info!("index ready");
+
+    let warm = Arc::clone(&index);
+    tokio::task::spawn_blocking(move || warm.warm_collaborators());
+    let warm = Arc::clone(&index);
+    tokio::task::spawn_blocking(move || warm.warm_declarations());
     let appview_endpoint = config.server.appview_endpoint.clone();
     let knot_service_url = hostname.service_url();
     let did_document =
@@ -510,8 +554,18 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             .context("xrpc.events_replay_bytes must be greater than zero")?,
     );
     let firehose_floor = knot_git::Repo::open(&meta_path)
-        .map(|meta| knot_xrpc::firehose_floor(&meta, &layout, &index.hosted_repos()))
+        .map(|meta| knot_xrpc::firehose_floor(&meta))
         .context("open the meta repo to seed the firehose seq floor")?;
+    let firehose = Arc::new(
+        knot_events::EventLog::new(SystemClock, replay_bounds)
+            .with_frame_log(&meta_path.join("firehose"))
+            .context("open the firehose frame log")?
+            .with_boot_floor(firehose_floor),
+    );
+    if let Some(floor) = migrated_floor {
+        firehose.raise_floor(floor);
+        knot_xrpc::persist_seq(&firehose, &meta_path);
+    }
     let subscriber_admission = Arc::new(knot_events::SubscriberAdmission::new(
         knot_events::GlobalSubscriberLimit::new(config.xrpc.events_max_subscribers as usize),
         knot_events::PerPeerSubscriberLimit::new(config.xrpc.events_max_per_peer as usize),
@@ -568,8 +622,6 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         },
     };
     let ssh_proxy_protocol_from = config.ssh_proxy_protocol_from();
-    let foster_ack_skip_knot_service = config.social.foster_ack_skip_knot_service;
-    let foster_ack_skip_origin_checks = config.social.foster_ack_skip_origin_checks;
 
     let outbox = knot_xrpc::Outbox::open(
         &meta_path,
@@ -578,7 +630,6 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             ..Default::default()
         },
     );
-    let blob_views = Arc::new(knot_xrpc::BlobViews::default());
     let (maintenance_scheduler, maintenance_handle) = if maintenance_enabled {
         let (scheduler, handle) = knot_maintenance::Scheduler::new(
             layout.clone(),
@@ -595,7 +646,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         );
         let scheduler = scheduler.with_attachment_roots(Arc::new(knot_xrpc::RepoAttachments::new(
             layout.clone(),
-            Arc::clone(&blob_views),
+            Arc::clone(&index),
         )));
         (Some(scheduler), handle)
     } else {
@@ -609,7 +660,6 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         layout: layout.clone(),
         index: Arc::clone(&index),
         atproto: Arc::clone(&atproto),
-        knot_actor,
         hostname: hostname.clone(),
         appview: appview_endpoint.clone(),
         admins: admins.clone(),
@@ -625,7 +675,8 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     .with_slots(slots.clone())
     .with_key_ttl(key_pace.ttl)
     .with_proxy_protocol_from(ssh_proxy_protocol_from)
-    .with_catalog(Arc::clone(&catalog));
+    .with_catalog(Arc::clone(&catalog))
+    .with_read_only(read_only);
     let xrpc_state = Arc::new(XrpcState {
         layout: layout.clone(),
         index: Arc::clone(&index),
@@ -660,14 +711,12 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         slots: slots.clone(),
         imports,
         handover_sessions: Arc::new(knot_xrpc::handover::HandoverSessions::default()),
-        firehose: Arc::new(
-            knot_events::EventLog::new(SystemClock, replay_bounds).with_boot_floor(firehose_floor),
-        ),
+        firehose,
         lfs: knot_xrpc::LfsWeb::new(lfs_handle.clone(), lfs_max_http_downloads),
-        blobs: Arc::clone(&blob_views),
         catalog: Arc::clone(&catalog),
         rkeys: Default::default(),
         outbox,
+        read_only,
     });
     let ssh_state = Arc::new(
         ssh_base.with_ref_surface(Arc::new(knot_xrpc::RefProjection {
@@ -676,8 +725,6 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     );
     let (maintenance_shutdown, maintenance_task) = maintenance_scheduler
         .map(|scheduler| {
-            let scheduler =
-                scheduler.with_grant_sync(Arc::new(GrantSweeper(Arc::clone(&xrpc_state))));
             let (shutdown, rx) = tokio::sync::watch::channel(false);
             let task = tokio::spawn(scheduler.run(rx));
             tracing::info!(
@@ -689,16 +736,6 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         .unzip();
     {
         let state = Arc::clone(&xrpc_state);
-        let swept = tokio::task::spawn_blocking(move || knot_xrpc::migrate::legacy_state(&state))
-            .await
-            .context("join the legacy sweep")?
-            .context("sweep legacy sh.tangled refs and records")?;
-        if swept > 0 {
-            tracing::info!(swept, "legacy sh.tangled refs and records swept on boot");
-        }
-    }
-    {
-        let state = Arc::clone(&xrpc_state);
         tokio::task::spawn_blocking(move || knot_xrpc::materialize::enable_surfaces(&state));
     }
     let seq_state = Arc::clone(&xrpc_state);
@@ -706,22 +743,25 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     let resolver: Arc<dyn knot_pack::RepoResolver> = {
         let index = Arc::clone(&index);
         Arc::new(move |target: &knot_pack::RepoTarget| match target {
-            knot_pack::RepoTarget::Did(did) => {
-                knot_pack::RepoLookup::from_resolved(index.owner_of(did), |_| did.clone())
-            }
-            knot_pack::RepoTarget::OwnerPath(owner, path) => knot_pack::RepoLookup::from_resolved(
-                index.resolve_clone_path(owner, path),
-                |found| found,
-            ),
+            knot_pack::RepoTarget::Did(did) => match index.owner_of(did) {
+                Ok(Some(_)) => knot_pack::RepoLookup::Hosted(did.clone()),
+                Ok(None) => knot_pack::RepoLookup::Unhosted,
+                Err(error) => {
+                    tracing::warn!(repo = %did, %error, "the repo's manifest wouldn't read");
+                    knot_pack::RepoLookup::Unavailable
+                }
+            },
         })
     };
     let receive_advertiser = knot_xrpc::receive_advertiser(Arc::clone(&xrpc_state));
-    let handle_resolver: Arc<dyn knot_pack::HandleResolver> = Arc::new(AtprotoHandleResolver {
-        atproto: Arc::clone(&atproto),
-    });
+    let declaration_resolver: Arc<dyn knot_pack::DeclarationResolver> =
+        Arc::new(AtprotoDeclarationResolver {
+            atproto: Arc::clone(&atproto),
+            index: Arc::clone(&index),
+        });
     let (write_routes, early_data_safe) = knot_pack::edge_routes(knot_pack::EdgeConfig {
         receive: Some(receive_advertiser),
-        handle_resolver: Some(handle_resolver),
+        declaration_resolver: Some(declaration_resolver),
         pack_slots: slots.pack.clone(),
         cache: pack_cache_config,
         catalog: Arc::clone(&catalog),
@@ -729,7 +769,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         archive_limit: byte_limits.archive,
         ..knot_pack::EdgeConfig::serving(layout, resolver, Arc::new(SystemClock))
     });
-    let legacy_admin_routes = legacy_admin.as_ref().map(|_| {
+    let legacy_admin_routes = legacy_admin.as_ref().filter(|_| !read_only).map(|_| {
         tracing::warn!(
             route = knot_xrpc::legacy_admin::CREATE_INVITE_CODE_ROUTE,
             "serving the legacy basic-auth admin route"
@@ -741,17 +781,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             route = knot_xrpc::foster::SEED_ROUTE,
             "serving the foster basic-auth seed route"
         );
-        if liar_hydrant.is_none() {
-            tracing::warn!(
-                "social.foster_liar_hydrant_url is empty, so every shadow this foster retires keeps the liar hydrant resolving these repos here"
-            );
-        }
-        knot_xrpc::foster::router(
-            Arc::clone(&xrpc_state),
-            foster_ack_skip_knot_service,
-            foster_ack_skip_origin_checks,
-            liar_hydrant.clone(),
-        )
+        knot_xrpc::foster::router(Arc::clone(&xrpc_state))
     });
     let base_router = write_routes
         .merge(knot_xrpc::router(Arc::clone(&xrpc_state)))
@@ -839,20 +869,34 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             }
         });
     }
+    {
+        let index = Arc::clone(&xrpc_state.index);
+        let index_shutdown = shutdown.clone();
+        tokio::spawn(async move {
+            let mut tick =
+                tokio::time::interval(Duration::from_secs(REPO_INDEX_SAVE_INTERVAL_SECS));
+            tick.tick().await;
+            loop {
+                tokio::select! {
+                    _ = tick.tick() => {}
+                    () = index_shutdown.cancelled() => break,
+                }
+                let index = Arc::clone(&index);
+                let _ = tokio::task::spawn_blocking(move || index.save_repo_indexes()).await;
+            }
+        });
+    }
     tokio::spawn(knot_xrpc::outbox::run(
         Arc::clone(&xrpc_state),
         shutdown.clone(),
     ));
-    tokio::spawn(knot_xrpc::plc::run_sweeper(
-        Arc::clone(&xrpc_state),
-        shutdown.clone(),
-        sweep_width,
-    ));
-    tokio::spawn(knot_xrpc::foster::run_retire_gc(
-        Arc::clone(&xrpc_state),
-        shutdown.clone(),
-        liar_hydrant,
-    ));
+    if !read_only {
+        tokio::spawn(knot_xrpc::plc::run_sweeper(
+            Arc::clone(&xrpc_state),
+            shutdown.clone(),
+            sweep_width,
+        ));
+    }
     tokio::spawn(request_crawls(
         edge_bind,
         config.crawlers().to_vec(),
@@ -870,6 +914,15 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         let shutdown = shutdown.clone();
         tokio::spawn(async move { knot_ssh::serve(ssh_addr, host_key, ssh_state, shutdown).await })
     };
+    if migrated_floor.is_some() {
+        let mut repos = migrated_repos;
+        repos.push(xrpc_state.knot_repo.clone());
+        tokio::spawn(knot_xrpc::announce_tips(
+            Arc::clone(&xrpc_state),
+            repos,
+            shutdown.clone(),
+        ));
+    }
 
     let exit = tokio::select! {
         result = &mut edge_task => FirstExit::Edge(result),
@@ -917,6 +970,10 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         let seq_meta = seq_meta_path.clone();
         let _ =
             tokio::task::spawn_blocking(move || knot_xrpc::persist_seq(&firehose, &seq_meta)).await;
+    }
+    {
+        let index = Arc::clone(&xrpc_state.index);
+        let _ = tokio::task::spawn_blocking(move || index.save_repo_indexes()).await;
     }
     if let Some(shutdown) = maintenance_shutdown {
         let _ = shutdown.send(true);
@@ -974,16 +1031,6 @@ fn foster_pull(
         .then(|| knot_xrpc::handover::FosterKnot::new(raw))
         .transpose()
         .map_err(|error| anyhow::anyhow!(error).context("social.foster_url"))
-}
-
-fn liar_pull(
-    config: &knot_config::Validated,
-) -> anyhow::Result<Option<knot_xrpc::foster::LiarHydrant>> {
-    let raw = config.social.foster_liar_hydrant_url.trim();
-    (!raw.is_empty())
-        .then(|| knot_xrpc::foster::LiarHydrant::new(raw))
-        .transpose()
-        .map_err(|error| anyhow::anyhow!(error).context("social.foster_liar_hydrant_url"))
 }
 
 async fn request_crawls(
@@ -1135,6 +1182,31 @@ fn build_tls_setup(
     }))
 }
 
+fn knot_repo(knot_did: &knot_types::KnotId) -> anyhow::Result<knot_types::RepoDid> {
+    knot_types::DidRkey::new(knot_did.as_str())
+        .with_context(|| {
+            format!(
+                "{} is a did:web with a port or a path, a development form that isn't valid \
+                 as a record key, so the knot account can't exist",
+                knot_did.as_str()
+            )
+        })
+        .map(|rkey| knot_types::RepoDid::from(&rkey))
+}
+
+fn master_key(config: &knot_config::Validated) -> anyhow::Result<MasterKey> {
+    MasterKey::new(
+        base64::engine::general_purpose::STANDARD
+            .decode(
+                std::env::var(&config.secrets.master_key_env)
+                    .context("read master key from environment")?
+                    .trim(),
+            )
+            .context("decode master key as base64")?,
+    )
+    .context("master key from environment")
+}
+
 async fn shutdown_signal() {
     let interrupt = async {
         let _ = tokio::signal::ctrl_c().await;
@@ -1155,6 +1227,29 @@ async fn shutdown_signal() {
         () = interrupt => {}
         () = terminate => {}
     }
+}
+
+/// Pre-1.20 ref upgrades in every hosted repo; a repo that fails keeps its refs.
+fn legacy_repo_refs(layout: &knot_git::Layout) -> usize {
+    let repos = match layout.repos() {
+        Ok(repos) => repos,
+        Err(error) => {
+            tracing::error!(%error, "the legacy ref sweep left every repo alone");
+            return 0;
+        }
+    };
+    repos
+        .into_iter()
+        .map(|repo| {
+            let swept = layout.open(&repo).map_err(Into::into).and_then(|git| {
+                knot_upgrade::legacy_1_20::repo_refs(&knot_git::RepoRefs::shared(git))
+            });
+            swept.unwrap_or_else(|error| {
+                tracing::warn!(repo = %repo, %error, "the legacy ref sweep left this repo alone");
+                0
+            })
+        })
+        .sum()
 }
 
 #[cfg(test)]

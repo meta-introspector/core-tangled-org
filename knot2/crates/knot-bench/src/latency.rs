@@ -22,7 +22,6 @@ impl OpenLatency {
 
 pub fn replay_boot(index: &Index, repos: &[RepoDid], per_open: OpenLatency) {
     index.refresh_members().expect("refresh members");
-    index.refresh_registry().expect("refresh registry");
     repos.iter().for_each(|repo| {
         per_open.stall();
         index

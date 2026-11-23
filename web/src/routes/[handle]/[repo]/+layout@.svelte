@@ -17,11 +17,11 @@
 	import OctagonAlert from "$icon/octagon-alert";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
+	import { sentence } from "#lib/format.ts";
 	import { repoCard } from "#lib/seo/og.ts";
-	import { markdownToText } from "#lib/markup/text.ts";
 	import { toLanguageSlices } from "#lib/api/repoIndex.ts";
 	import { fillsViewport } from "#lib/components/repo/pipelines/fillViewport.ts";
-	import type { RepoCounts, RepoInfo } from "#lib/components/repo/types.ts";
+	import type { RepoCounts, RepoHeaderInfo } from "#lib/components/repo/types.ts";
 
 	const CUSTOM_OG_ROUTES = [
 		"/issues/[rkey]",
@@ -58,7 +58,7 @@
 	const access = $derived(data.viewerAccess);
 
 	const synchronousRepo = $derived(data.repo instanceof Promise ? null : data.repo);
-	let asyncRepo = $state<RepoInfo | null>(null);
+	let asyncRepo = $state<RepoHeaderInfo | null>(null);
 	$effect(() => {
 		let active = true;
 		void Promise.resolve(data.repo)
@@ -102,9 +102,7 @@
 		resolvedRepo?.ownerHandle ?? decodeURIComponent(page.params.handle ?? "")
 	);
 	const repoName = $derived(resolvedRepo?.name ?? decodeURIComponent(page.params.repo ?? ""));
-	const repoDesc = $derived(
-		markdownToText(resolvedRepo?.description?.trim() || repoMeta?.description?.trim() || "")
-	);
+	const repoDesc = $derived(resolvedRepo?.displayDescription?.text ?? "");
 	const repoTitle = $derived(`${repoName} by ${repoOwner} · Tangled`);
 	const repoDescription = $derived(
 		repoDesc && repoDesc.length > 0
@@ -193,7 +191,7 @@
 		const { status, message } = failureOf(cause);
 		// a bare xrpc error code like "UpstreamFailed" means nothing to a reader
 		if (message && message !== GENERIC_MESSAGE && !/^[A-Z][A-Za-z]*$/.test(message)) {
-			return message;
+			return sentence(message);
 		}
 		switch (status) {
 			case 502:

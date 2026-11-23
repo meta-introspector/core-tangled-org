@@ -21,13 +21,14 @@ if [ "$(cat "$data/static" 2>/dev/null || true)" != "$static" ] || [ ! -d "$web/
 fi
 
 want="$(node "$TNGL_ROOT/e2e/harness/web-hash.ts") $(cksum < "$TNGL_PC/services/web/web.env" | cut -d ' ' -f 1)"
-[ "$(cat "$data/built" 2>/dev/null || true)" != "$want" ] || { patch-workerd "$web"; exit 0; }
+if [ -f "$web/build/index.js" ] && [ "$(cat "$data/built" 2>/dev/null || true)" = "$want" ]; then
+	exit 0
+fi
 
 set -a
 . "$TNGL_PC/services/web/web.env"
 set +a
 cd "$web"
 corepack pnpm install --frozen-lockfile
-patch-workerd "$web"
-"$WEB_BIN" build
+corepack pnpm run build
 echo "$want" > "$data/built"

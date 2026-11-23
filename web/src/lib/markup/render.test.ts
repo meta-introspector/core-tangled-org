@@ -6,7 +6,7 @@ const ctx: MarkupContext = { repo: "ada.test/infra", ref: "main", host: "tangled
 
 describe("renderMarkup", () => {
 	it("renders a body whatever its name", async () => {
-		const html = await renderMarkup("a **body**", ctx);
+		const html = await renderMarkup("a **body**", [], ctx);
 		expect(html).toMatch(/^<div data-markup>/);
 		expect(html).toContain("<strong>body</strong>");
 	});

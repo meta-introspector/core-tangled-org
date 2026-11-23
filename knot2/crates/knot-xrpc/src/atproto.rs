@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::str::FromStr;
 use std::sync::Arc;
 
@@ -6,22 +6,16 @@ use axum::body::Body;
 use axum::extract::State;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
-use bytes::Bytes;
 use cid::Cid;
-use futures::{StreamExt, TryStreamExt};
 use ipld_core::ipld::Ipld;
 
 use crate::query::ValidatedQuery;
-use jacquard_repo::RepoError;
-use jacquard_repo::car::write_car_bytes;
-use jacquard_repo::storage::BlockStore;
+use knot_cob2::index::RecordIndex;
+use knot_cob2::{Address, Snapshot, Store};
 use knot_git::Repo;
-use knot_index::Resolved;
-use knot_record::blocks::GitBlocks;
-use knot_record::chain::{self, ChainTip};
 use knot_runtime::Signer as _;
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{Handle, KnotHostname, RecordCid, RecordCollection, RepoDid, UriRkey};
+use knot_types::{Handle, KnotHostname, Nsid, RecordCid, RecordCollection, RepoDid, Rkey, UriRkey};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -99,22 +93,12 @@ fn handle_not_found(handle: &str) -> XrpcError {
     )
 }
 
-fn storage(error: RepoError) -> XrpcError {
-    XrpcError::internal(error.to_string())
-}
-
 /// One atproto repository this knot can serve:
 /// the knot's own meta-repo under its `did:web`,
 /// or a hosted repository under its repo DID.
 pub(crate) struct AtprotoRepo {
     pub(crate) did: RepoDid,
     pub(crate) repo: Repo,
-}
-
-impl AtprotoRepo {
-    fn blocks(&self, tip: &ChainTip) -> GitBlocks {
-        GitBlocks::at(&self.repo, tip.blocks)
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -171,45 +155,60 @@ pub(crate) fn resolve<H: HttpTransport, C: Clock>(
     let RepoSubject::Did(did) = subject else {
         return Err(repo_not_found(subject.as_str()));
     };
-    match state.index.ownership_of(did) {
-        Resolved::Ready(Some(_)) => Ok(AtprotoRepo {
+    match state.index.owner_of(did)? {
+        Some(_) => Ok(AtprotoRepo {
             did: did.clone(),
             repo: state.layout.open(did)?,
         }),
-        Resolved::Ready(None) => Err(repo_not_found(subject.as_str())),
-        Resolved::Warming => Err(crate::reads::warming()),
+        None => Err(repo_not_found(subject.as_str())),
     }
 }
 
-fn tip_of(repo: &Repo, did: &RepoDid) -> Result<ChainTip, XrpcError> {
-    chain::tip(repo)?.ok_or_else(|| repo_not_found(did.as_str()))
+pub(crate) fn chain_store(repo: &Repo) -> Store {
+    Store::open(repo.git().clone())
+}
+
+fn required_snapshot(
+    index: &knot_index::Index,
+    found: &AtprotoRepo,
+) -> Result<(Store, Snapshot), XrpcError> {
+    let snapshot = index
+        .tip_snapshot(&found.did)?
+        .ok_or_else(|| repo_not_found(found.did.as_str()))?;
+    Ok((chain_store(&found.repo), snapshot))
+}
+
+fn records_of(
+    store: &Store,
+    snapshot: &Snapshot,
+    collection: &Nsid,
+    listed: Vec<(Rkey, Cid)>,
+) -> Result<Vec<(UriRkey, Cid, Value)>, XrpcError> {
+    listed
+        .into_iter()
+        .map(|(rkey, cid)| {
+            let address = Address::new(collection.clone(), rkey);
+            let bytes = store.record_bytes_at(snapshot, &address)?.ok_or_else(|| {
+                XrpcError::internal(format!("{address} is in the MST but not the tree"))
+            })?;
+            let rkey = UriRkey::new(address.rkey.as_str().to_owned())
+                .map_err(|error| XrpcError::internal(error.to_string()))?;
+            Ok((rkey, cid, record_value(&bytes)?))
+        })
+        .collect()
 }
 
 pub(crate) fn records_in(
+    index: &knot_index::Index,
     found: &AtprotoRepo,
-    collection: &str,
+    collection: &RecordCollection,
 ) -> Result<Vec<(UriRkey, Value)>, XrpcError> {
-    let tip = tip_of(&found.repo, &found.did)?;
-    let tree = chain::load_tree(&found.repo, &tip);
-    let store = found.blocks(&tip);
-    let prefix = format!("{collection}/");
-    futures::executor::block_on(async {
-        let mut records = Vec::new();
-        for (key, cid) in tree.leaves().await.map_err(storage)? {
-            let Some(rkey) = key
-                .as_str()
-                .strip_prefix(&prefix)
-                .and_then(|rkey| UriRkey::new(rkey.to_owned()).ok())
-            else {
-                continue;
-            };
-            let Some(bytes) = store.get(&cid).await.map_err(storage)? else {
-                continue;
-            };
-            records.push((rkey, record_value(&bytes)?));
-        }
-        Ok(records)
-    })
+    let (store, snapshot) = required_snapshot(index, found)?;
+    let listed = snapshot.list_collection(collection, None, usize::MAX, false)?;
+    Ok(records_of(&store, &snapshot, collection, listed)?
+        .into_iter()
+        .map(|(rkey, _, value)| (rkey, value))
+        .collect())
 }
 
 fn car(response_limit: ResponseLimit, bytes: Vec<u8>) -> Result<Response, XrpcError> {
@@ -228,27 +227,6 @@ fn car(response_limit: ResponseLimit, bytes: Vec<u8>) -> Result<Response, XrpcEr
     Ok(response)
 }
 
-async fn serve_car<R>(
-    found: AtprotoRepo,
-    response_limit: ResponseLimit,
-    collect: R,
-) -> Result<Response, XrpcError>
-where
-    R: FnOnce(&AtprotoRepo, &ChainTip) -> Result<BTreeMap<Cid, Bytes>, XrpcError> + Send + 'static,
-{
-    run_blocking(move || {
-        let tip = tip_of(&found.repo, &found.did)?;
-        let commit_bytes = chain::commit_bytes(&found.repo, &tip)?;
-        let commit_cid = chain::commit_cid(&commit_bytes)?;
-        let mut blocks = collect(&found, &tip)?;
-        blocks.insert(commit_cid, Bytes::from(commit_bytes));
-        let bytes = futures::executor::block_on(write_car_bytes(commit_cid, blocks))
-            .map_err(|error| XrpcError::internal(error.to_string()))?;
-        car(response_limit, bytes)
-    })
-    .await
-}
-
 #[derive(Deserialize)]
 pub(crate) struct RepoExportParams {
     pub(crate) did: RepoSubject,
@@ -256,104 +234,18 @@ pub(crate) struct RepoExportParams {
     pub(crate) since: Option<crate::query::Since>,
 }
 
-const EXPORT_FRAME_WINDOW: usize = 5_000;
-
 pub(crate) async fn sync_get_repo<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     ValidatedQuery(params): ValidatedQuery<RepoExportParams>,
 ) -> Result<Response, XrpcError> {
     let found = resolve(&state, &params.did)?;
-    let response_limit = state.byte_limits.response;
-    serve_car(found, response_limit, move |found, tip| {
-        match &params.since {
-            Some(since) => {
-                frames_since_blocks(found, tip, since.tid().clone(), response_limit.get())
-            }
-            None => whole_tree_blocks(found, tip),
-        }
+    let since = params.since.map(|since| since.tid().clone());
+    run_blocking(move || {
+        let (store, snapshot) = required_snapshot(&state.index, &found)?;
+        let bytes = store.export_car(&snapshot, since.as_ref())?;
+        car(state.byte_limits.response, bytes)
     })
     .await
-}
-
-fn whole_tree_blocks(
-    found: &AtprotoRepo,
-    tip: &ChainTip,
-) -> Result<BTreeMap<Cid, Bytes>, XrpcError> {
-    let tree = chain::load_tree(&found.repo, tip);
-    let store = found.blocks(tip);
-    let root = tip.data;
-    futures::executor::block_on(async move {
-        let mut nodes = tree.collect_node_cids().await?;
-        nodes.push(root);
-        let leaves: Vec<Cid> = tree
-            .leaves()
-            .await?
-            .into_iter()
-            .map(|(_, cid)| cid)
-            .collect();
-        futures::stream::iter(nodes)
-            .map(Ok)
-            .and_then(|cid| block_or_corrupt(&store, cid))
-            .chain(
-                futures::stream::iter(leaves)
-                    .map(Ok)
-                    .try_filter_map(|cid| block_if_present(&store, cid)),
-            )
-            .try_collect::<BTreeMap<Cid, Bytes>>()
-            .await
-    })
-    .map_err(|error: RepoError| XrpcError::internal(error.to_string()))
-}
-
-fn frames_since_blocks(
-    found: &AtprotoRepo,
-    tip: &ChainTip,
-    since: jacquard_common::types::tid::Tid,
-    limit: usize,
-) -> Result<BTreeMap<Cid, Bytes>, XrpcError> {
-    let traversed = chain::frames_after(
-        &found.repo,
-        tip.git,
-        knot_types::UnixMicros::new(since.timestamp()),
-        EXPORT_FRAME_WINDOW,
-    );
-    match traversed.end {
-        chain::TraversalEnd::Limited => {
-            return Err(XrpcError::invalid_request(
-                "`since` is older than this knot's export window. Please fetch the whole repo \
-                 without `since` instead, thanks.",
-            ));
-        }
-        chain::TraversalEnd::Broken => {
-            return Err(XrpcError::internal(
-                "The chain wouldn't traverse back to `since`, so the export diff is \
-                 unavailable. Please fetch the whole repo instead.",
-            ));
-        }
-        chain::TraversalEnd::Exhausted => (),
-    }
-    let mut blocks = BTreeMap::new();
-    traversed.found.iter().try_for_each(|(rev, frame)| {
-        let (_header, message) = crate::firehose::commit_message(frame).ok_or_else(|| {
-            XrpcError::internal(format!(
-                "A stored frame at {rev} wouldn't parse as a commit."
-            ))
-        })?;
-        let car = knot_record::car_blocks(&message.blocks).map_err(|error| {
-            XrpcError::internal(format!(
-                "A stored frame wouldn't read back as a CAR: {error}"
-            ))
-        })?;
-        blocks.extend(car.blocks);
-        if knot_record::chain::blocks_bytes(&blocks) > limit {
-            return Err(XrpcError::request_too_large(
-                "This response exceeds the configured maximum size. Please narrow the request, \
-                 thanks.",
-            ));
-        }
-        Ok::<_, XrpcError>(())
-    })?;
-    Ok(blocks)
 }
 
 #[derive(Deserialize)]
@@ -368,10 +260,11 @@ pub(crate) async fn sync_get_latest_commit<H: HttpTransport, C: Clock>(
     let found = resolve(&state, &params.did)?;
     let response_limit = state.byte_limits.response;
     run_blocking(move || {
-        let tip = tip_of(&found.repo, &found.did)?;
-        let cid = chain::commit_cid(&chain::commit_bytes(&found.repo, &tip)?)?;
+        let (cid, rev) = chain_store(&found.repo)
+            .signed_tip()?
+            .ok_or_else(|| repo_not_found(found.did.as_str()))?;
         crate::reads::json(
-            serde_json::json!({ "cid": cid.to_string(), "rev": tip.rev.to_string() }),
+            serde_json::json!({ "cid": cid.to_string(), "rev": rev.to_string() }),
             response_limit,
         )
     })
@@ -390,69 +283,13 @@ pub(crate) async fn sync_get_record<H: HttpTransport, C: Clock>(
     ValidatedQuery(params): ValidatedQuery<SyncRecordParams>,
 ) -> Result<Response, XrpcError> {
     let found = resolve(&state, &params.did)?;
-    let key = format!("{}/{}", params.collection, params.rkey);
-    serve_car(found, state.byte_limits.response, |found, tip| {
-        let tree = chain::load_tree(&found.repo, tip);
-        let store = found.blocks(tip);
-        futures::executor::block_on(async move {
-            let leaves = tree.leaves().await?;
-            let mut keys: Vec<&str> = leaves.iter().map(|(key, _)| key.as_str()).collect();
-            keys.sort_unstable();
-            let mut wanted = neighbors_of(&keys, &key);
-            wanted.push(key.clone());
-            let mut blocks = BTreeMap::new();
-            for probe in wanted {
-                tree.blocks_for_path(&probe, &mut blocks).await?;
-            }
-            if let Some(cid) = tree.get(&key).await? {
-                blocks.extend([block_or_corrupt(&store, cid).await?]);
-            }
-            Ok::<BTreeMap<Cid, Bytes>, RepoError>(blocks)
-        })
-        .map_err(|error| XrpcError::internal(error.to_string()))
+    let address = Address::new(Nsid::clone(&params.collection), Rkey::clone(&params.rkey));
+    run_blocking(move || {
+        let (store, snapshot) = required_snapshot(&state.index, &found)?;
+        let bytes = store.record_proof_car(&snapshot, &address)?;
+        car(state.byte_limits.response, bytes)
     })
     .await
-}
-
-fn neighbors_of(sorted: &[&str], key: &str) -> Vec<String> {
-    let position = sorted.partition_point(|existing| *existing < key);
-    [
-        position
-            .checked_sub(1)
-            .and_then(|before| sorted.get(before)),
-        sorted.get(position),
-    ]
-    .into_iter()
-    .flatten()
-    .map(|neighbor| (*neighbor).to_owned())
-    .collect()
-}
-
-async fn block_or_corrupt(
-    store: &GitBlocks,
-    cid: Cid,
-) -> jacquard_repo::error::Result<(Cid, Bytes)> {
-    let bytes = store.get(&cid).await?.ok_or_else(|| {
-        RepoError::storage(std::io::Error::other(format!(
-            "the chain names block {cid} and the block store doesn't hold it"
-        )))
-    })?;
-    Ok((cid, bytes))
-}
-
-async fn block_if_present(
-    store: &GitBlocks,
-    cid: Cid,
-) -> jacquard_repo::error::Result<Option<(Cid, Bytes)>> {
-    let block = store.get(&cid).await?.map(|bytes| (cid, bytes));
-    if block.is_none() {
-        tracing::error!(
-            %cid,
-            "the chain has a leaf whose block is missing from every store, so the car goes \
-                out without it; the next reconcile takes its leaf out"
-        );
-    }
-    Ok(block)
 }
 
 pub(crate) struct BlocksQuery {
@@ -495,18 +332,14 @@ pub(crate) async fn sync_get_blocks<H: HttpTransport, C: Clock>(
 ) -> Result<Response, XrpcError> {
     let found = resolve(&state, &params.did)?;
     let wanted = params.cids;
-    serve_car(found, state.byte_limits.response, |found, tip| {
-        let store = found.blocks(tip);
-        futures::executor::block_on(async move {
-            let mut blocks = BTreeMap::new();
-            for cid in &wanted {
-                if let Some(bytes) = store.get(cid).await? {
-                    blocks.insert(*cid, bytes);
-                }
-            }
-            Ok::<BTreeMap<Cid, Bytes>, RepoError>(blocks)
-        })
-        .map_err(|error| XrpcError::internal(error.to_string()))
+    run_blocking(move || {
+        let (store, snapshot) = required_snapshot(&state.index, &found)?;
+        let records = {
+            let _guard = state.cob_locks.record_index(&found.did);
+            RecordIndex::caught_up(found.repo.path(), &store)?
+        };
+        let bytes = store.blocks_car(&snapshot, &records, &wanted)?;
+        car(state.byte_limits.response, bytes)
     })
     .await
 }
@@ -523,14 +356,14 @@ pub(crate) async fn sync_list_repos<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     axum::extract::Query(params): axum::extract::Query<ListReposParams>,
 ) -> Result<Response, XrpcError> {
-    if matches!(
-        state.index.coverage().registry,
-        knot_index::Coverage::Warming
-    ) {
-        return Err(crate::reads::warming());
-    }
     let dids: Vec<RepoSubject> = std::iter::once(RepoSubject::Did(state.knot_repo.clone()))
-        .chain(state.index.hosted_repos().into_iter().map(RepoSubject::Did))
+        .chain(
+            state
+                .index
+                .hosted_repos()?
+                .into_iter()
+                .map(RepoSubject::Did),
+        )
         .collect();
     let cursor = crate::query::next_cursor(
         params.cursor,
@@ -549,15 +382,15 @@ pub(crate) async fn sync_list_repos<H: HttpTransport, C: Clock>(
             .filter_map(|did| {
                 resolve(&state, did)
                     .and_then(|found| {
-                        tip_of(&found.repo, &found.did).and_then(|tip| {
-                            let head = chain::commit_cid(&chain::commit_bytes(&found.repo, &tip)?)?;
-                            Ok(serde_json::json!({
-                                "did": did,
-                                "head": head.to_string(),
-                                "rev": tip.rev.to_string(),
-                                "active": true,
-                            }))
-                        })
+                        let (head, rev) = chain_store(&found.repo)
+                            .signed_tip()?
+                            .ok_or_else(|| repo_not_found(found.did.as_str()))?;
+                        Ok(serde_json::json!({
+                            "did": did,
+                            "head": head.to_string(),
+                            "rev": rev.to_string(),
+                            "active": true,
+                        }))
                     })
                     .map_err(|error| {
                         tracing::warn!(
@@ -600,7 +433,9 @@ pub(crate) async fn sync_get_repo_status<H: HttpTransport, C: Clock>(
     match resolve(&state, &params.did) {
         Ok(found) => {
             run_blocking(move || {
-                let rev = chain::tip(&found.repo)?.map(|tip| tip.rev.to_string());
+                let rev = chain_store(&found.repo)
+                    .signed_tip()?
+                    .map(|(_, rev)| rev.to_string());
                 crate::reads::json(
                     RepoStatusOut {
                         did: found.did,
@@ -649,44 +484,30 @@ pub(crate) async fn repo_get_record<H: HttpTransport, C: Clock>(
     ValidatedQuery(params): ValidatedQuery<RepoRecordParams>,
 ) -> Result<Response, XrpcError> {
     let found = resolve(&state, &params.repo)?;
-    let key = format!("{}/{}", params.collection, params.rkey);
-    let uri = format!("at://{}/{key}", found.did);
+    let address = Address::new(Nsid::clone(&params.collection), Rkey::clone(&params.rkey));
+    let uri = format!("at://{}/{address}", found.did);
     let wanted = params.cid;
     let response_limit = state.byte_limits.response;
     run_blocking(move || {
-        let tip = tip_of(&found.repo, &found.did)?;
-        let tree = chain::load_tree(&found.repo, &tip);
-        let store = found.blocks(&tip);
-        let (cid, value) = futures::executor::block_on(async {
-            let cid = tree
-                .get(&key)
-                .await
-                .map_err(storage)?
-                .ok_or_else(|| record_not_found(&uri))?;
-            if wanted
-                .and_then(crate::out::CidString::record)
-                .is_some_and(|wanted| RecordCid::new(cid) != Some(wanted))
-            {
-                return Err(record_not_found(&uri));
-            }
-            let bytes = store.get(&cid).await.map_err(storage)?.ok_or_else(|| {
-                tracing::error!(
-                    %uri,
-                    %cid,
-                    "the chain has a record whose block is missing from every store, so the \
-                        read answers as it does for a record that left; the next reconcile \
-                        takes its leaf out"
-                );
-                record_not_found(&uri)
-            })?;
-            let value = record_value(&bytes)?;
-            Result::<(Cid, Value), XrpcError>::Ok((cid, value))
-        })?;
+        let store = chain_store(&found.repo);
+        let Some(bytes) = store.record_bytes_at_tip(&address)? else {
+            return Err(match store.tip()? {
+                Some(_) => record_not_found(&uri),
+                None => repo_not_found(found.did.as_str()),
+            });
+        };
+        let cid = knot_cob2::dag_cbor_cid(&bytes);
+        if wanted
+            .and_then(crate::out::CidString::record)
+            .is_some_and(|wanted| RecordCid::new(cid) != Some(wanted))
+        {
+            return Err(record_not_found(&uri));
+        }
         crate::reads::json(
             serde_json::json!({
                 "uri": uri,
                 "cid": cid.to_string(),
-                "value": value,
+                "value": record_value(&bytes)?,
             }),
             response_limit,
         )
@@ -710,81 +531,26 @@ pub(crate) async fn repo_list_records<H: HttpTransport, C: Clock>(
     ValidatedQuery(params): ValidatedQuery<ListRecordsParams>,
 ) -> Result<Response, XrpcError> {
     let found = resolve(&state, &params.repo)?;
-    let prefix = format!("{}/", params.collection);
-    let limit = params.limit;
-    let reverse = params.reverse;
+    let collection = params.collection;
     let after = params.cursor;
-    let response_limit = state.byte_limits.response;
+    let limit = params.limit.get();
+    let reverse = params.reverse;
     run_blocking(move || {
-        let tip = tip_of(&found.repo, &found.did)?;
-        let tree = chain::load_tree(&found.repo, &tip);
-        let store = found.blocks(&tip);
-        let (records, more) = futures::executor::block_on(async {
-            let mut matching: Vec<(UriRkey, Cid)> = tree
-                .leaves()
-                .await
-                .map_err(storage)?
-                .into_iter()
-                .filter_map(|(key, cid)| {
-                    let rkey = UriRkey::new(key.as_str().strip_prefix(&prefix)?.to_owned()).ok()?;
-                    Some((rkey, cid))
-                })
-                .collect();
-            matching.sort_by(|a, b| a.0.cmp(&b.0));
-            if reverse {
-                matching.reverse();
-            }
-            let start = after.as_ref().map_or(0, |after| {
-                matching.partition_point(|(rkey, _)| {
-                    if reverse {
-                        rkey.as_str() >= after.as_str()
-                    } else {
-                        rkey.as_str() <= after.as_str()
-                    }
-                })
-            });
-            let candidates: Vec<(UriRkey, Cid)> = matching
-                .into_iter()
-                .skip(start)
-                .take(limit.get() + 1)
-                .collect();
-            let more = candidates.len() > limit.get();
-            let page: Vec<(UriRkey, Cid, Value)> = futures::stream::iter(candidates)
-                .map(Ok)
-                .try_filter_map(|(rkey, cid)| {
-                    let store = &store;
-                    let prefix = &prefix;
-                    async move {
-                        let Some(bytes) = store.get(&cid).await.map_err(storage)? else {
-                            tracing::error!(
-                                key = %format!("{prefix}{rkey}"),
-                                %cid,
-                                "the chain has a record whose block is missing from every \
-                                    store, so the page leaves it out; the next reconcile \
-                                    takes its leaf out"
-                            );
-                            return Ok(None);
-                        };
-                        let value = record_value(&bytes)?;
-                        Ok::<_, XrpcError>(Some((rkey, cid, value)))
-                    }
-                })
-                .try_collect()
-                .await?;
-            Result::<(Vec<(UriRkey, Cid, Value)>, bool), XrpcError>::Ok((page, more))
-        })?;
+        let (store, snapshot) = required_snapshot(&state.index, &found)?;
+        let mut listed =
+            snapshot.list_collection(&collection, after.as_deref(), limit + 1, reverse)?;
+        let more = listed.len() > limit;
+        listed.truncate(limit);
+        let records = records_of(&store, &snapshot, &collection, listed)?;
         let next = records
-            .iter()
-            .take(limit.get())
-            .next_back()
+            .last()
             .filter(|_| more)
             .map(|(rkey, _, _)| rkey.clone());
         let items: Vec<Value> = records
             .into_iter()
-            .take(limit.get())
             .map(|(rkey, cid, value)| {
                 serde_json::json!({
-                    "uri": format!("at://{}/{prefix}{rkey}", found.did),
+                    "uri": format!("at://{}/{collection}/{rkey}", found.did),
                     "cid": cid.to_string(),
                     "value": value,
                 })
@@ -792,7 +558,7 @@ pub(crate) async fn repo_list_records<H: HttpTransport, C: Clock>(
             .collect();
         crate::reads::json(
             serde_json::json!({ "records": items, "cursor": next }),
-            response_limit,
+            state.byte_limits.response,
         )
     })
     .await
@@ -823,22 +589,15 @@ pub(crate) async fn repo_describe_repo<H: HttpTransport, C: Clock>(
     };
     let response_limit = state.byte_limits.response;
     run_blocking(move || {
-        let collections = chain::tip(&found.repo)?
-            .map(|tip| chain::load_tree(&found.repo, &tip))
-            .map(|tree| {
-                futures::executor::block_on(async {
-                    let names: BTreeSet<String> = tree
-                        .leaves()
-                        .await?
-                        .iter()
-                        .filter_map(|(key, _)| key.as_str().split('/').next().map(String::from))
-                        .collect();
-                    Ok::<Vec<String>, RepoError>(names.into_iter().collect())
-                })
-            })
-            .transpose()
-            .map_err(storage)?
-            .unwrap_or_default();
+        let collections: BTreeSet<String> = match state.index.tip_snapshot(&found.did)? {
+            Some(snapshot) => snapshot
+                .records_mst()
+                .leaves()
+                .iter()
+                .filter_map(|(key, _)| key.as_str().split('/').next().map(String::from))
+                .collect(),
+            None => BTreeSet::new(),
+        };
         let body = serde_json::json!({
             "did": found.did,
             "handle": handle,

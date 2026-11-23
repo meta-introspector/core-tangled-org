@@ -1,3 +1,4 @@
+#![allow(clippy::print_stderr, reason = "tests allowed to print to stderr")]
 #![cfg(target_os = "linux")]
 
 use std::collections::BTreeMap;
@@ -500,7 +501,7 @@ fn adoption_and_cobs_boot_a_working_index() {
 
     let index = Index::new(layout.meta_path(&knot).unwrap(), layout.clone());
     index.rebuild().unwrap();
-    assert_eq!(index.hosted_repos().len(), 4);
+    assert_eq!(index.hosted_repos().unwrap().len(), 4);
     let web = RepoDid::new("did:web:nel.pet").unwrap();
     assert_eq!(
         index.owner_of(&web),

@@ -81,6 +81,7 @@ func TestEmailCarriesWhatWasWritten(t *testing.T) {
 		"<strong>crashes</strong>",
 		`href="https://tangled.test/did:plc:repo/logs"`,
 		`href="https://tangled.test/alice.test"`,
+		`href="https://tangled.test/did:plc:actor"`,
 		"if x &lt; 1 {}",
 	} {
 		if !strings.Contains(mail.Html, want) {

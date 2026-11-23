@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { GET } from "./+server";
+
+let GET: typeof import("./+server").GET;
 
 const config = vi.hoisted(() => ({
 	emailDidUrl: "https://email-did.test",
@@ -19,14 +20,18 @@ const call = (
 	return { res: GET(event), fetch };
 };
 
-beforeEach(() =>
-	Object.assign(config, { emailDidUrl: "https://email-did.test", emailDidToken: "s3cret" })
-);
+beforeEach(async () => {
+	vi.resetModules();
+	({ GET } = await import("./+server"));
+	Object.assign(config, { emailDidUrl: "https://email-did.test", emailDidToken: "s3cret" });
+});
 
 describe("GET /_internal/email-did", () => {
 	it("asks the worker with its token and only the emails", async () => {
 		const { res, fetch } = call("?emails=a%40b.com&emails=a%2Bb%40c.com&other=x");
-		await expect((await res).json()).resolves.toEqual({ "a@b.com": "did:plc:a" });
+		const response = await res;
+		expect(response.headers.get("cache-control")).toBe("no-store");
+		await expect(response.json()).resolves.toEqual({ "a@b.com": "did:plc:a" });
 		const [input, init] = fetch.mock.calls[0];
 		expect(String(input)).toBe("https://email-did.test/?emails=a%40b.com&emails=a%2Bb%40c.com");
 		expect(new Headers(init?.headers).get("authorization")).toBe("Bearer s3cret");

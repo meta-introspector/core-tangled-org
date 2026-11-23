@@ -20,9 +20,16 @@
 		migratedRepoCount,
 		migrationsUnfinished
 	} from "#lib/api/migrator.ts";
-	import { uploadProfileAvatar, putProfile } from "#lib/api/profile.ts";
+	import {
+		createProfile,
+		hasProfile,
+		PROFILE_COLLECTION,
+		putProfile,
+		readProfile,
+		uploadProfileAvatar
+	} from "#lib/api/profile.ts";
 	import { completeOnboarding, startOnboarding } from "#lib/api/preferences.ts";
-	import { normalizeProfileLink } from "#lib/api/profileSettings.ts";
+	import { LINK_SLOTS, normalizeProfileLink } from "#lib/api/profileSettings.ts";
 	import type { ProfileRecord } from "#lib/api/records.ts";
 	import {
 		createPubKey,
@@ -70,9 +77,6 @@
 	let furthest = $state(0);
 	let direction = $state(1);
 	let savingProfile = $state(false);
-	// the last draft actually written, so revisiting step one re-saves real edits
-	// but advancing without changes stays a no-op
-	let savedDraft = $state<string>();
 	let profileError = $state<string>();
 	let websiteFailure = $state<{ website: string; message: string }>();
 	const websiteError = $derived(
@@ -93,23 +97,28 @@
 		[profileComplete, true, socialTouched, keys.length > 0, true][step] ?? false
 	);
 
-	const draftSnapshot = (value: ProfileDraft) =>
-		JSON.stringify([
-			value.description.trim(),
-			value.pronouns.trim(),
-			value.website.trim(),
-			value.avatarFile && [
+	const draftSnapshot = (value: ProfileDraft) => ({
+		description: value.description.trim(),
+		pronouns: value.pronouns.trim(),
+		website: value.website.trim(),
+		avatar:
+			value.avatarFile &&
+			JSON.stringify([
 				value.avatarFile.name,
 				value.avatarFile.size,
 				value.avatarFile.lastModified
-			]
-		]);
-	const emptyDraft = draftSnapshot({
-		description: "",
-		pronouns: "",
-		website: "",
-		avatarFile: null
+			])
 	});
+	const initialDraft = untrack(() => draftSnapshot(draft));
+	const emptyDraft = JSON.stringify(
+		draftSnapshot({
+			description: "",
+			pronouns: "",
+			website: "",
+			avatarFile: null
+		})
+	);
+	let savedDraft: ReturnType<typeof draftSnapshot> | undefined;
 
 	const go = (to: number) => {
 		if (to < 0 || to >= WELCOME_TOTAL || savingProfile) return;
@@ -125,13 +134,13 @@
 			return true;
 		};
 		const snapshot = draftSnapshot(draft);
-		if (saveDraft && snapshot === savedDraft) return passed();
-		// the placeholder record is only for accounts that never had a profile and
-		// never typed anything; it must never overwrite a saved draft
+		if (saveDraft && JSON.stringify(snapshot) === JSON.stringify(savedDraft)) return passed();
 		if (!saveDraft && (profileExists || savedDraft !== undefined)) return passed();
 
-		let firstLink: string | undefined;
-		if (saveDraft) {
+		const previous = savedDraft ?? initialDraft;
+		const websiteChanged = snapshot.website !== previous.website;
+		let firstLink: ReturnType<typeof normalizeProfileLink>;
+		if (saveDraft && websiteChanged) {
 			try {
 				firstLink = normalizeProfileLink(draft.website);
 				websiteFailure = undefined;
@@ -153,38 +162,56 @@
 		savingProfile = true;
 		profileError = undefined;
 		try {
-			let record: ProfileRecord;
+			let written;
 			if (!saveDraft) {
-				record = { $type: "org.tangled.actor.profile" };
+				try {
+					written = await createProfile(agent, { $type: PROFILE_COLLECTION });
+				} catch (cause) {
+					// pds implementations don't agree on the error for a duplicate rkey
+					if (cause instanceof ClientResponseError && (await hasProfile(agent)))
+						return passed();
+					throw cause;
+				}
 			} else {
-				// only first link is editable here; preserve remainder
-				const remainingLinks = loadedProfile?.links?.slice(1) ?? [];
-				const links = firstLink ? [firstLink, ...remainingLinks] : remainingLinks;
-				const avatar = draft.avatarFile
-					? await uploadProfileAvatar(agent, draft.avatarFile)
-					: loadedProfile?.avatar;
-				record = {
-					...loadedProfile,
-					$type: "org.tangled.actor.profile",
-					avatar,
-					description: draft.description.trim() || undefined,
-					pronouns: draft.pronouns.trim() || undefined,
-					links: links.length > 0 ? (links as ProfileRecord["links"]) : undefined
-				};
+				const avatarFile = snapshot.avatar !== previous.avatar ? draft.avatarFile : null;
+				const current = await readProfile(agent);
+				if (current && !current.written)
+					throw new Error("Could not verify your profile revision. Try again.");
+				const base = current?.value;
+				const record: ProfileRecord = { ...base, $type: PROFILE_COLLECTION };
+				// only write fields the user changed, the form starts blank until bobbin indexes the profile
+				if (snapshot.description !== previous.description)
+					record.description = snapshot.description || undefined;
+				if (snapshot.pronouns !== previous.pronouns)
+					record.pronouns = snapshot.pronouns || undefined;
+				if (websiteChanged) {
+					const remainingLinks = base?.links?.slice(previous.website ? 1 : 0) ?? [];
+					const links = firstLink ? [firstLink, ...remainingLinks] : remainingLinks;
+					if (links.length > LINK_SLOTS) {
+						throw new Error(
+							"Your profile already has five links. You can edit them in settings."
+						);
+					}
+					record.links = links.length > 0 ? (links as ProfileRecord["links"]) : undefined;
+				}
+				if (avatarFile) record.avatar = await uploadProfileAvatar(agent, avatarFile);
+				written = current?.written
+					? await putProfile(agent, record, current.written.cid)
+					: await createProfile(agent, record);
+				if (avatarFile) bumpAvatar(agent.sub);
 			}
-
-			const written = await putProfile(agent, record);
-			if (saveDraft && draft.avatarFile) bumpAvatar(agent.sub);
+			savedDraft = snapshot;
 			const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
 			await awaitIndexedOrSaved(ctx, written);
-			savedDraft = snapshot;
 			return passed();
 		} catch (cause) {
 			// record was written to pds; appview indexing lag must not block onboarding
-			if (cause instanceof Error && cause.cause instanceof ClientResponseError) {
-				savedDraft = snapshot;
+			if (
+				savedDraft === snapshot &&
+				cause instanceof Error &&
+				cause.cause instanceof ClientResponseError
+			)
 				return passed();
-			}
 			profileError =
 				cause instanceof TypeError
 					? "Could not reach the server to save your profile. Check your connection and try again."
@@ -216,7 +243,8 @@
 	};
 
 	const commitProfileDraft = async (): Promise<boolean> => {
-		const hasDraft = savedDraft !== undefined || draftSnapshot(draft) !== emptyDraft;
+		const hasDraft =
+			savedDraft !== undefined || JSON.stringify(draftSnapshot(draft)) !== emptyDraft;
 		return persistProfile(hasDraft);
 	};
 

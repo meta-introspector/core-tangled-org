@@ -213,6 +213,10 @@ pub fn spawn_streaming(mut spec: Spec) -> Result<StreamingCommand> {
 // a no-op) leave orphaned grandchildren holding the exec stdio vsock conn open,
 // and the host waits for EOF forever. 436 = SYS_close_range, unlisted on x86_64.
 fn close_inherited_fds() -> io::Result<()> {
+    #[expect(
+        unsafe_code,
+        reason = "libc does not wrap close_range on all linux targets"
+    )]
     let rc = unsafe { libc::syscall(436, 3u32, u32::MAX, libc::CLOSE_RANGE_CLOEXEC) };
     if rc == 0 {
         Ok(())
@@ -236,6 +240,7 @@ fn spawn(spec: &mut Spec) -> Result<Child> {
     }
 
     // SAFETY: close_inherited_fds only makes an async-signal-safe syscall
+    #[expect(unsafe_code)]
     unsafe {
         cmd.pre_exec(close_inherited_fds);
     }
@@ -249,6 +254,7 @@ fn spawn(spec: &mut Spec) -> Result<Child> {
         // SAFETY: pre_exec runs between fork and execve in the child.
         // we only call async-signal-safe syscalls and we don't touch any
         // shared state, no allocator, no mutexes, no globals.
+        #[expect(unsafe_code)]
         unsafe {
             cmd.pre_exec(move || {
                 setgroups(&groups).map_err(io::Error::from)?;
@@ -279,6 +285,10 @@ fn resolve_supplementary_groups(uid: u32, gid: u32) -> Result<Vec<Gid>> {
     getgrouplist(&cname, Gid::from_raw(gid)).context("resolve supplementary groups")
 }
 
+#[expect(
+    unsafe_code,
+    reason = "drop privileges after the pty session is set up"
+)]
 pub fn spawn_pty(spec: Spec, rows: u16, cols: u16) -> Result<(OwnedReadPty, OwnedWritePty, Child)> {
     let (pty, pts) = pty_process::open().context("open pty")?;
     pty.resize(Size::new(rows, cols)).context("set pty size")?;

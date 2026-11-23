@@ -2,7 +2,8 @@
 	import InlineMarkdown from "#lib/components/ui/InlineMarkdown.svelte";
 	import { resolve } from "$app/paths";
 	import TicketInfoBar from "#lib/components/repo/tickets/TicketInfoBar.svelte";
-	import type { IssueSummary, PullSummary } from "#lib/components/repo/types.ts";
+	import type { IssueSummary, PipelineSummary, PullSummary } from "#lib/components/repo/types.ts";
+	import PipelineWorkflows from "#lib/components/repo/pipelines/PipelineWorkflows.svelte";
 	import MessageSquare from "$icon/message-square";
 	import { formatCount, plural } from "#lib/format.ts";
 
@@ -11,9 +12,10 @@
 		repoName: string;
 		ticket: IssueSummary | PullSummary;
 		isPull?: boolean;
+		pipeline?: PipelineSummary;
 	}
 
-	let { ownerHandle, repoName, ticket, isPull = false }: Props = $props();
+	let { ownerHandle, repoName, ticket, isPull = false, pipeline }: Props = $props();
 
 	const href = $derived(
 		isPull
@@ -45,6 +47,18 @@
 			compact
 		/>
 	</div>
+
+	{#if pipeline}
+		<div class="flex h-6 shrink-0 items-center">
+			<PipelineWorkflows
+				{ownerHandle}
+				{repoName}
+				{pipeline}
+				size="regular"
+				variant="symbol"
+			/>
+		</div>
+	{/if}
 
 	{#if ticket.commentCount > 0}
 		<span

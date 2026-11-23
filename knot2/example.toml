@@ -196,6 +196,18 @@
 # Default value: 1
 #plc_sweep_width = 1
 
+# Read atproto records through slingshot.
+# When disabled, the knot reads them from each account's PDS directly.
+#
+# Can also be specified via environment variable `KNOT_SLINGSHOT_ENABLED`.
+#
+# Default value: true
+#slingshot_enabled = true
+
+# Can also be specified via environment variable `KNOT_SLINGSHOT_ENDPOINT`.
+# Default value: "https://index.tangled.network"
+#slingshot_endpoint = "https://index.tangled.network"
+
 # An archive of the per-repo signing keys,
 # that gotta get squished into the canonical key store here
 # at knot start time.
@@ -521,20 +533,12 @@
 # Default value: 4
 #foster_boot_width = 4
 
-# The following are for the "foster knot", you don't need to touch.
+# This knot is a foster knot: it serves read-only. Every XRPC write and every push is refused.
 #
-# Can also be specified via environment variable `KNOT_SOCIAL_FOSTER_ACK_SKIP_KNOT_SERVICE`.
+# Can also be specified via environment variable `KNOT_SOCIAL_FOSTER`.
 #
 # Default value: false
-#foster_ack_skip_knot_service = false
-
-# Can also be specified via environment variable `KNOT_SOCIAL_FOSTER_ACK_SKIP_ORIGIN_CHECKS`.
-# Default value: false
-#foster_ack_skip_origin_checks = false
-
-# Can also be specified via environment variable `KNOT_SOCIAL_FOSTER_LIAR_HYDRANT_URL`.
-# Default value: ""
-#foster_liar_hydrant_url = ""
+#foster = false
 
 [keyfill]
 # Can also be specified via environment variable `KNOT_KEYFILL_KEY_BUDGET_MIB`.
@@ -552,6 +556,14 @@
 # Can also be specified via environment variable `KNOT_KEYFILL_REPRIEVE_BUDGET_SECS`.
 # Default value: 21600
 #reprieve_budget_secs = 21600
+
+[migrate]
+# How many repos the startup migration converts concurrently.
+#
+# Can also be specified via environment variable `KNOT_MIGRATE_WIDTH`.
+#
+# Default value: 4
+#width = 4
 
 [resources]
 # Can also be specified via environment variable `KNOT_MAX_THREADS`.
@@ -614,13 +626,13 @@
 # Default value: "refs/cobs/*, refs/cob-checkpoints/*, refs/hidden/*, refs/atproto/* and refs/tngl/* are reserved and can't be pushed"
 #reserved_refs = "refs/cobs/*, refs/cob-checkpoints/*, refs/hidden/*, refs/atproto/* and refs/tngl/* are reserved and can't be pushed"
 
-# Can also be specified via environment variable `KNOT_MESSAGES_REJECT_COB_CREATE_ONLY`.
-# Default value: "existing refs/cobs/* object cannot be modified or deleted over the wire"
-#cob_create_only = "existing refs/cobs/* object cannot be modified or deleted over the wire"
-
 # Can also be specified via environment variable `KNOT_MESSAGES_REJECT_COB_DELETE`.
 # Default value: "refs/cobs/* stores append-only collaborative objects and cannot be deleted"
 #cob_delete = "refs/cobs/* stores append-only collaborative objects and cannot be deleted"
+
+# Can also be specified via environment variable `KNOT_MESSAGES_REJECT_COB_RETIRED`.
+# Default value: "refs/cobs/* no longer takes new collaborative objects"
+#cob_retired = "refs/cobs/* no longer takes new collaborative objects"
 
 # Can also be specified via environment variable `KNOT_MESSAGES_REJECT_HIDDEN_RESERVED`.
 # Default value: "refs/hidden/* is reserved and can't be pushed"

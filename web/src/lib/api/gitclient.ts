@@ -51,8 +51,10 @@ export const gitTarget = (
 	return knotMirrorTarget(config, { repoDid: repo.repoDid }, fetch);
 };
 
-export const tree = (target: GitTarget, params: { ref: string; path?: string }) =>
-	knotMirrorTree(target.ctx, { repo: target.repo, ...params });
+export const tree = (
+	target: GitTarget,
+	params: { ref: string; path?: string; includeLastCommit: boolean }
+) => knotMirrorTree(target.ctx, { repo: target.repo, ...params });
 
 export const log = (
 	target: GitTarget,
@@ -81,8 +83,11 @@ export const tag = (target: GitTarget, name: string) =>
 export const languages = (target: GitTarget, ref: string) =>
 	knotMirrorLanguages(target.ctx, { repo: target.repo, ref });
 
-export const blob = (target: GitTarget, params: { ref: string; path: string }, maxBytes: number) =>
-	knotMirrorBlob(target.ctx, { repo: target.repo, ...params }, maxBytes);
+export const blob = (
+	target: GitTarget,
+	params: { ref: string; path: string; includeLastCommit: boolean },
+	maxBytes: number
+) => knotMirrorBlob(target.ctx, { repo: target.repo, ...params }, maxBytes);
 
 export const blobRawUrl = (
 	target: GitTarget,

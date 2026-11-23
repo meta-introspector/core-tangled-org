@@ -47,6 +47,7 @@ const KNOWN_KEYS: &[&str] = &[
     "codesearch.zoekt_url",
     "codesearch.zoekt_auth",
     "mirror.url",
+    "mirror.public_url",
     "pocket.url",
     "moderation.labeler_did",
     "moderation.labeler_url",
@@ -95,6 +96,7 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_CODESEARCH_ZOEKT_URL",
     "BOBBIN_CODESEARCH_ZOEKT_AUTH",
     "BOBBIN_MIRROR_URL",
+    "BOBBIN_MIRROR_PUBLIC_URL",
     "BOBBIN_POCKET_URL",
     "BOBBIN_MODERATION_LABELER_DID",
     "BOBBIN_MODERATION_LABELER_URL",
@@ -352,8 +354,7 @@ pub struct ServiceAuthConfig {
 
 #[derive(Debug, Config)]
 pub struct RecordCacheConfig {
-    /// Bound of bytes on the in-process record LRU. Records evict on a weighted
-    /// LRU policy keyed on URI plus payload length.
+    /// record cache budget counts entry overhead, uri, cid, and stored payload
     #[config(env = "BOBBIN_RECORD_LRU_BYTES", default = 67_108_864)]
     pub lru_bytes: u64,
 }
@@ -363,7 +364,7 @@ pub struct SearchConfig {
     /// The heap size in bytes for the in-mem tantivy writer. Larger values
     /// trade RAM for fewer segment merges - the index itself lives in
     /// `RamDirectory` and is rebuilt from hydrant replay on every restart.
-    #[config(env = "BOBBIN_SEARCH_HEAP_BYTES", default = 50_000_000)]
+    #[config(env = "BOBBIN_SEARCH_HEAP_BYTES", default = 20_000_000)]
     pub heap_bytes: u64,
 }
 
@@ -385,6 +386,10 @@ pub struct MirrorConfig {
     /// Origin of the knotmirror XRPC server.
     #[config(env = "BOBBIN_MIRROR_URL")]
     pub url: Option<Url>,
+    /// Origin browsers reach the mirror by redirection.
+    /// Unset uses `url`, so set it when `url` is an internal address.
+    #[config(env = "BOBBIN_MIRROR_PUBLIC_URL")]
+    pub public_url: Option<Url>,
 }
 
 #[derive(Debug, Config)]

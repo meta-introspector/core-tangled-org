@@ -3,20 +3,20 @@ use std::sync::{Arc, Mutex};
 
 use futures::StreamExt;
 use knot_atproto::Atproto;
-use knot_cob::{CobHome, CobStore};
-use knot_cobs::{Grant, MembersChange, Registration, RegistryChange};
-use knot_git::{Layout, Repo};
+use knot_git::Layout;
 use knot_index::{Coverage, Index, KeyReprieve, KeyTtl, Resolved, SweepInterval};
 use knot_keyfill::{
     AccountBudget, BusyRetry, Cursors, Pace, SettleFloor, SettledPause, StalledBackoff, fill_once,
 };
+use knot_record::grant::GrantCollection;
 use knot_resource::{Burst, HostKey, HostPacer, RateLimit, RefillMicros, Slots};
 use knot_runtime::{
     FakeHttp, HttpRequest, HttpResponse, K256Signer, ManualClock, NetworkError, SeededEntropy,
     Signer,
 };
 use knot_types::{
-    AccountDid, KnotId, OfferedKey, OwnerDid, RepoDid, RepoName, RepoRkey, UnixMicros, UnixSeconds,
+    AccountDid, KnotId, OfferedKey, OwnerDid, RecordAddress, RecordRkey, RepoDid, RepoName,
+    UnixMicros, UnixSeconds,
 };
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
@@ -67,63 +67,41 @@ fn barnacle() -> Hosted {
 }
 
 fn hosted_index(scratch: &TempDir, repos: &[Hosted], members: &[AccountDid]) -> Arc<Index> {
-    let meta_path = scratch.path().join("meta");
-    Repo::create(&meta_path).unwrap();
-    let layout = Layout::new(scratch.path().join("repos"));
-    let meta = Repo::open(&meta_path).unwrap();
-    let store = CobStore::new(&meta);
-    let home = CobHome::from(&KnotId::new(KNOT_DID).unwrap());
-    let signer = K256Signer::generate(&SeededEntropy::new(3));
-    let registration = |hosted: &Hosted| {
+    use knot_record::manifest::{MANIFEST_RKEY, ManifestMeta, ManifestRecord, manifest_collection};
+
+    let knot = KnotId::new(KNOT_DID).unwrap();
+    let layout = Layout::new(scratch.path().join("repos"))
+        .reserving_meta(&knot)
+        .unwrap();
+    layout.bootstrap_meta(&knot).unwrap();
+    let index = Arc::new(Index::new(&knot, layout.clone()));
+    repos.iter().for_each(|hosted| {
         layout.create(&hosted.repo).unwrap();
-        RegistryChange::Register(Registration {
-            owner: hosted.owner.clone(),
-            rkey: RepoRkey::new(hosted.name.as_str()).unwrap(),
-            name: hosted.name.clone(),
-            repo: hosted.repo.clone(),
-            created_at: UnixSeconds::new(1),
-            policy: knot_types::ContributionPolicy::default(),
-            fostered: false,
-            retired_at: None,
-        })
-    };
-    let (first, rest) = repos.split_first().expect("a knot under test hosts a repo");
-    let registry = store
-        .create(&home, &registration(first), &signer, UnixSeconds::new(1))
+        let body = ManifestRecord::new(
+            hosted.owner.clone(),
+            hosted.name.clone(),
+            ManifestMeta::default(),
+            UnixSeconds::new(1),
+            hosted.owner.clone().into(),
+        )
         .unwrap()
-        .object;
-    rest.iter().for_each(|hosted| {
-        store
-            .update(
-                &home,
-                registry,
-                &registration(hosted),
-                &signer,
-                UnixSeconds::new(2),
-            )
+        .body()
+        .unwrap();
+        let address = RecordAddress::new(
+            manifest_collection(),
+            RecordRkey::new(MANIFEST_RKEY).unwrap(),
+        );
+        index
+            .write_records(&hosted.repo, [(address, body)])
+            .unwrap();
+    });
+    let knot_repo = RepoDid::new(knot.as_str()).unwrap();
+    members.iter().for_each(|subject| {
+        index
+            .set_grant(&knot_repo, GrantCollection::Member, subject, true)
             .unwrap();
     });
 
-    let granted = |subject: &AccountDid| {
-        MembersChange::Add(Grant {
-            subject: subject.clone(),
-            added_by: account(NEL),
-            created_at: UnixSeconds::new(1),
-        })
-    };
-    if let Some((first, rest)) = members.split_first() {
-        let list = store
-            .create(&home, &granted(first), &signer, UnixSeconds::new(1))
-            .unwrap()
-            .object;
-        rest.iter().for_each(|subject| {
-            store
-                .update(&home, list, &granted(subject), &signer, UnixSeconds::new(2))
-                .unwrap();
-        });
-    }
-
-    let index = Arc::new(Index::new(meta_path, layout));
     index.rebuild().unwrap();
     index.warm_collaborators();
     index
@@ -135,6 +113,9 @@ fn atproto_with(responder: Responder) -> Arc<Atproto<FakeHttp<Responder>, Manual
         ManualClock::new(UnixMicros::new(1_000_000_000)),
         KnotId::new(KNOT_DID).unwrap(),
         knot_atproto::PlcDirectory::new(Url::parse("https://plc.directory/").unwrap()).unwrap(),
+        Some(
+            knot_atproto::Slingshot::new("https://index.tangled.network".parse().unwrap()).unwrap(),
+        ),
     ))
 }
 

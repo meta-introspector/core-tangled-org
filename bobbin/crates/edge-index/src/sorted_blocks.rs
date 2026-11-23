@@ -1,3 +1,4 @@
+use either::Either;
 use ftree::FenwickTree;
 
 use crate::{PageCursor, PageRank, PageStart, PageToken, SortDir};
@@ -9,6 +10,53 @@ const BLOCK_MERGE_AT: usize = 64;
 pub(crate) trait PageKey: Copy + Ord {
     fn token(self) -> PageToken;
     fn from_token(tok: PageToken) -> Self;
+}
+
+pub(crate) fn resolve_start<K: PageKey>(
+    len: usize,
+    start: PageStart,
+    dir: SortDir,
+    select: impl FnOnce(PageRank) -> Option<K>,
+) -> Option<PageCursor> {
+    match start {
+        PageStart::Cursor(c) => Some(c),
+        PageStart::Offset(o) if o.get() == 0 => Some(PageCursor::Start),
+        PageStart::Offset(o) => {
+            let len = len as u64;
+            let o = o.get();
+            if o >= len {
+                return None;
+            }
+            let pred_rank = match dir {
+                SortDir::Asc => o - 1,
+                SortDir::Desc => len - o,
+            };
+            select(PageRank::new(pred_rank as usize)).map(|k| PageCursor::After(k.token()))
+        }
+    }
+}
+
+pub(crate) fn directed_slice<K: PageKey>(
+    sources: &[K],
+    cursor: PageCursor,
+    dir: SortDir,
+) -> impl Iterator<Item = K> + '_ {
+    match dir {
+        SortDir::Asc => {
+            let start = match cursor {
+                PageCursor::Start => 0,
+                PageCursor::After(tok) => sources.partition_point(|k| *k <= K::from_token(tok)),
+            };
+            Either::Left(sources[start..].iter().copied())
+        }
+        SortDir::Desc => {
+            let end = match cursor {
+                PageCursor::Start => sources.len(),
+                PageCursor::After(tok) => sources.partition_point(|k| *k < K::from_token(tok)),
+            };
+            Either::Right(sources[..end].iter().rev().copied())
+        }
+    }
 }
 
 struct Block<K> {
@@ -83,25 +131,8 @@ impl<K: PageKey> SortedBlocks<K> {
         Some(self.blocks[bi].keys[offset as usize - 1])
     }
 
-    // converts offset to exclusive cursor so directed() handles iteration
     pub fn resolve_start(&self, start: PageStart, dir: SortDir) -> Option<PageCursor> {
-        match start {
-            PageStart::Cursor(c) => Some(c),
-            PageStart::Offset(o) if o.get() == 0 => Some(PageCursor::Start),
-            PageStart::Offset(o) => {
-                let len = self.len as u64;
-                let o = o.get();
-                if o >= len {
-                    return None;
-                }
-                let pred_rank = match dir {
-                    SortDir::Asc => o - 1,
-                    SortDir::Desc => len - o,
-                };
-                self.select(PageRank::new(pred_rank as usize))
-                    .map(|k| PageCursor::After(k.token()))
-            }
-        }
+        resolve_start(self.len, start, dir, |rank| self.select(rank))
     }
 
     pub fn insert(&mut self, key: K) -> bool {

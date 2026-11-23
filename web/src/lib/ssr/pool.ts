@@ -13,8 +13,9 @@ import {
 } from "#lib/ssr/render.ts";
 import type { WorkerMessage } from "#lib/ssr/worker.ts";
 
-// leaves a core for the server
-const POOL_SIZE = Math.max(1, Math.min(MAX_RENDER_WORKERS, availableParallelism() - 1));
+const cores = availableParallelism();
+// leaves a core for the server if there is one to spare
+const POOL_SIZE = Math.max(1, Math.min(MAX_RENDER_WORKERS, cores - 1));
 
 interface Job {
 	id: number;
@@ -227,6 +228,9 @@ export const render = async (
 		queued.wanted.push(wanted);
 		return queued.done;
 	}
+	// on one core a backlog of highlights makes the worker fight the server
+	if (cores === 1 && task.kind === "file" && !slots.some((slot) => slot.job === null))
+		return null;
 	let resolve!: (html: string | null) => void;
 	const done = new Promise<string | null>((settled) => (resolve = settled));
 	const job: Job = {

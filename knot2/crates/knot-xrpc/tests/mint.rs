@@ -6,7 +6,7 @@ use http::StatusCode;
 
 use knot_atproto::ServiceJwt;
 use knot_types::service_auth::{PublicKey, parse_jwt, verify_signature};
-use knot_types::{AccountDid, DidService, Nsid, RepoDid, RepoName, ServiceDid, UnixSeconds};
+use knot_types::{AccountDid, DidService, Nsid, RepoDid, RepoName, ServiceDid};
 
 use common::{World, empty_repo, owner, post_as, post_authed};
 
@@ -133,12 +133,12 @@ async fn freshly_revoked_collaborator_must_not_be_able_to_mint() {
     let world = World::new();
     let (repo, _bare, _work) = empty_repo(&world, &RepoName::new("kelp").unwrap());
     let collaborator = collaborator();
-    world.add_collaborator(&repo, &collaborator, &owner(), UnixSeconds::new(1_000));
+    world.set_collaborator(&repo, &collaborator, true);
 
     let (admitted, _) = mint_as(&world, &repo, &collaborator, 1_030);
     assert_eq!(admitted, StatusCode::OK);
 
-    world.remove_collaborator(&repo, &collaborator, UnixSeconds::new(1_001));
+    world.set_collaborator(&repo, &collaborator, false);
     let (status, response) = mint_as(&world, &repo, &collaborator, 1_030);
     assert_eq!(status, StatusCode::FORBIDDEN, "{response}");
     assert!(

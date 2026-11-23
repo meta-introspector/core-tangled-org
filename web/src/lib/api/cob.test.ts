@@ -16,16 +16,15 @@ const readCid = "bafyreiread" + "a".repeat(48);
 const storedCid = "bafyreistored" + "a".repeat(46);
 const written = { uri, cid: "bafyreiknot" + "a".repeat(48) };
 const from = { uri, cid: cidOf(readCid) };
-const change = "5d1f0a3c9b8e47d2a1c6f4e8b3d7a2c5e9f1b6d8";
 
 const load = async (...responses: (() => Response)[]) => {
 	vi.resetModules();
 	const minted: { aud: string; lxm: string }[] = [];
-	const attested: { agent: unknown; subject: unknown; knot: unknown; change: unknown }[] = [];
+	const attested: { agent: unknown; subject: unknown; knot: unknown }[] = [];
 	vi.doMock("$app/env", () => ({ browser: true }));
 	vi.doMock("#lib/api/attestation.ts", () => ({
-		attest: (agent: unknown, subject: unknown, knot: unknown, change: unknown) =>
-			attested.push({ agent, subject, knot, change })
+		attest: (agent: unknown, subject: unknown, knot: unknown) =>
+			attested.push({ agent, subject, knot })
 	}));
 	vi.doMock("#lib/auth/agent.ts", () => ({
 		mintServiceAuth: async (_agent: unknown, { aud, lxm }: { aud: string; lxm: string }) => {
@@ -105,7 +104,7 @@ describe("cob writes go to the repo's knot", () => {
 	it("attests the version the knot made, for creates and edits, not erases", async () => {
 		const edited = { uri, cid: cidOf("bafyreiedit" + "a".repeat(48)) };
 		const { cob, attested } = await load(
-			() => Response.json({ ...written, "x-tngl-change": change }),
+			() => Response.json(written),
 			() => Response.json(edited),
 			() => Response.json({ commit: {} })
 		);
@@ -115,20 +114,9 @@ describe("cob writes go to the repo's knot", () => {
 		await cob.eraseCob(agent, knot, from);
 
 		expect(attested).toStrictEqual([
-			{ agent, subject: written, knot, change },
-			{ agent, subject: edited, knot, change: undefined }
+			{ agent, subject: written, knot },
+			{ agent, subject: edited, knot }
 		]);
-	});
-
-	it("still returns the write when the knot's change id is malformed", async () => {
-		const { cob, attested } = await load(() =>
-			Response.json({ ...written, "x-tngl-change": "not-an-oid" })
-		);
-
-		const result = await cob.createCob(agent, knot, repo, collection, record);
-
-		expect(result).toEqual(written);
-		expect(attested).toStrictEqual([{ agent, subject: written, knot, change: undefined }]);
 	});
 
 	it("attests nothing when the knot refuses the write", async () => {

@@ -1,30 +1,31 @@
 mod coverage;
+mod declared;
 mod error;
 mod intern;
 mod projections;
-mod social;
+mod repo_index;
 
 pub use coverage::{Coverage, Resolved};
 pub use error::IndexError;
-pub use social::{SocialEntry, SocialEntryState, SocialGuard, SocialResidencyBytes};
+pub use repo_index::{RepoIndex, SocialIndex, chain_address};
 
-use std::path::PathBuf;
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
-use knot_cob::{ChangePayload, CobStore, Evaluate};
-pub use knot_cobs::Entry;
-use knot_cobs::{BlocklistCob, CollaboratorsCob, MembersCob, RepoRef, RepoRegistryCob};
+use knot_cob2::{Snapshot, Store};
+use knot_cobs::StoredManifest;
 use knot_git::{Layout, Repo};
-use knot_resource::StructureBytes;
+use knot_record::manifest::{MANIFEST_RKEY, manifest_collection};
 use knot_types::{
-    AccountDid, ClonePath, CobId, OfferedKey, OwnerDid, RecordAddress, RecordCollection, RepoDid,
-    RepoPolicy, RepoRkey, SubjectNumber, TypeName, UnixSeconds,
+    AccountDid, ContributionPolicy, KnotId, Nsid, OfferedKey, OwnerDid, RecordAddress, RecordBody,
+    RecordRkey, RepoDid, RepoPolicy, RepoRkey, UnixSeconds,
 };
 use tokio::sync::watch;
 
-use intern::{Interner, RepoKey};
-use projections::{CollaboratorsProjection, GrantSetProjection, KeyProjection, RegistryProjection};
+use intern::{AccountKey, Interner, RepoKey};
+use projections::KeyProjection;
 
 pub struct Answer<'a, S> {
     scope: S,
@@ -73,15 +74,6 @@ impl<'a> CollaborationConsent<'a> {
 
 knot_types::scalar_newtype! {
     pub struct IndexGeneration(u64);
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct IndexCoverage {
-    pub members: Coverage,
-    pub blocklist: Coverage,
-    pub collaborators: Coverage,
-    pub registry: Coverage,
-    pub keys: Coverage,
 }
 
 macro_rules! account_list {
@@ -341,6 +333,23 @@ enum Recheck {
     Everything,
 }
 
+fn manifest_address() -> RecordAddress {
+    RecordAddress::new(
+        manifest_collection(),
+        RecordRkey::new(MANIFEST_RKEY).expect("Manifest rkey is a valid record key"),
+    )
+}
+
+fn manifest_in(repo: &RepoDid, store: &Store) -> Result<Option<StoredManifest>, IndexError> {
+    store
+        .record_bytes_at_tip(&chain_address(&manifest_address()))?
+        .map(|bytes| {
+            serde_ipld_dagcbor::from_slice(&bytes)
+                .map_err(|error| IndexError::Chain(format!("{repo}'s manifest: {error}")))
+        })
+        .transpose()
+}
+
 fn sorted(mut subjects: Vec<AccountDid>) -> Vec<AccountDid> {
     subjects.sort();
     subjects.dedup();
@@ -348,14 +357,14 @@ fn sorted(mut subjects: Vec<AccountDid>) -> Vec<AccountDid> {
 }
 
 pub struct Index {
-    meta_path: PathBuf,
+    knot: RepoDid,
     layout: Layout,
     interner: Interner,
-    members: GrantSetProjection<MembersCob>,
-    blocklist: GrantSetProjection<BlocklistCob>,
-    collaborators: CollaboratorsProjection,
-    registry: RegistryProjection,
-    social: social::SocialProjection,
+    members: RwLock<Option<BTreeSet<AccountKey>>>,
+    blocklist: RwLock<Option<BTreeSet<AccountKey>>>,
+    declared: declared::DeclaredIndex,
+    collaborators: scc::HashMap<RepoKey, BTreeSet<AccountKey>>,
+    repo_indexes: repo_index::RepoIndexes,
     keys: KeyProjection,
     unreadable: scc::HashSet<RepoKey>,
     generation: AtomicU64,
@@ -363,34 +372,25 @@ pub struct Index {
 }
 
 impl Index {
-    pub fn new(meta_path: impl Into<PathBuf>, layout: Layout) -> Self {
-        Self::with_key_budget(meta_path, layout, KeyBudget::DEFAULT)
+    pub fn new(knot: &KnotId, layout: Layout) -> Self {
+        Self::with_key_budget(knot, layout, KeyBudget::DEFAULT)
     }
 
-    pub fn with_key_budget(
-        meta_path: impl Into<PathBuf>,
-        layout: Layout,
-        budget: KeyBudget,
-    ) -> Self {
+    pub fn with_key_budget(knot: &KnotId, layout: Layout, budget: KeyBudget) -> Self {
         Self {
-            meta_path: meta_path.into(),
+            knot: RepoDid::new(knot.as_str()).expect("KnotId is valid RepoDid"),
             layout,
             interner: Interner::new(),
-            members: GrantSetProjection::new(),
-            blocklist: GrantSetProjection::new(),
-            collaborators: CollaboratorsProjection::new(),
-            registry: RegistryProjection::new(),
-            social: social::SocialProjection::new(SocialResidencyBytes::DEFAULT),
+            members: RwLock::new(None),
+            blocklist: RwLock::new(None),
+            declared: declared::DeclaredIndex::default(),
+            collaborators: scc::HashMap::new(),
+            repo_indexes: repo_index::RepoIndexes::new(),
             keys: KeyProjection::new(budget),
             unreadable: scc::HashSet::new(),
             generation: AtomicU64::new(0),
             generations: watch::Sender::new(IndexGeneration::new(0)),
         }
-    }
-
-    pub fn with_social_residency(mut self, residency: SocialResidencyBytes) -> Self {
-        self.social = social::SocialProjection::new(residency);
-        self
     }
 
     pub fn generation(&self) -> IndexGeneration {
@@ -409,12 +409,18 @@ impl Index {
     pub fn rebuild(&self) -> Result<(), IndexError> {
         self.refresh_members()?;
         self.refresh_blocklist()?;
-        self.refresh_registry()?;
         Ok(())
     }
 
     pub fn warm_collaborators(&self) -> usize {
-        self.hosted_repos()
+        let repos = match self.hosted_repos() {
+            Ok(repos) => repos,
+            Err(error) => {
+                tracing::error!(%error, "collaborators unread");
+                return 1;
+            }
+        };
+        repos
             .iter()
             .filter(|repo| match self.ensure_collaborators(repo) {
                 Ok(()) => false,
@@ -430,238 +436,334 @@ impl Index {
             .count()
     }
 
+    pub fn warm_declarations(&self) -> usize {
+        let repos = match self.hosted_repos() {
+            Ok(repos) => repos,
+            Err(error) => {
+                tracing::error!(%error, "declarations unread");
+                return 1;
+            }
+        };
+        repos
+            .iter()
+            .filter(|repo| {
+                let read = self
+                    .layout
+                    .open(repo)
+                    .map_err(IndexError::from)
+                    .and_then(|git| manifest_in(repo, &Store::open(git.git().clone())));
+                match read {
+                    Ok(manifest) => {
+                        self.declared.warm(repo, manifest.as_ref());
+                        false
+                    }
+                    Err(error) => {
+                        tracing::warn!(repo = repo.as_str(), %error, "the manifest wouldn't read");
+                        true
+                    }
+                }
+            })
+            .count()
+    }
+
+    pub fn lookup_repo(&self, owner: &OwnerDid, slug: &RepoRkey) -> Option<RepoDid> {
+        self.declared.lookup(owner, slug)
+    }
+
+    pub fn record_written(&self, repo: &RepoDid, address: &RecordAddress, body: &RecordBody) {
+        if *address != manifest_address() {
+            return;
+        }
+        match serde_ipld_dagcbor::from_slice::<StoredManifest>(body.as_bytes()) {
+            Ok(manifest) => self.declared.set(repo, &manifest),
+            Err(error) => {
+                tracing::warn!(repo = repo.as_str(), %error, "the written manifest wouldn't parse");
+                self.declared.forget(repo);
+            }
+        }
+    }
+
     fn unreadable_repo(&self, repo: &RepoDid) -> bool {
         self.interner
             .repo(repo)
             .is_some_and(|repo| self.unreadable.contains_sync(&repo))
     }
 
-    fn sole_cob<E: Evaluate>(store: &CobStore) -> Result<Option<CobId>, IndexError> {
-        match store.list::<E>()?.as_slice() {
-            [] => Ok(None),
-            [object] => Ok(Some(*object)),
-            many => Err(IndexError::Ambiguous {
-                type_name: E::Change::type_name(),
-                count: many.len(),
-            }),
-        }
-    }
-
     pub fn refresh_members(&self) -> Result<(), IndexError> {
-        let meta = Repo::open(&self.meta_path)?;
-        let store = CobStore::new(&meta);
-        match Self::sole_cob::<MembersCob>(&store)? {
-            None => self.members.reset(),
-            Some(object) => self.members.refresh(&self.interner, &store, object)?,
-        }
-        self.bump_generation();
-        Ok(())
+        self.refresh_knot_grants(&self.members, knot_record::grant::MEMBER_COLLECTION)
     }
 
     pub fn refresh_blocklist(&self) -> Result<(), IndexError> {
-        let meta = Repo::open(&self.meta_path)?;
-        let store = CobStore::new(&meta);
-        match Self::sole_cob::<BlocklistCob>(&store)? {
-            None => self.blocklist.reset(),
-            Some(object) => self.blocklist.refresh(&self.interner, &store, object)?,
+        self.refresh_knot_grants(&self.blocklist, knot_record::grant::BLOCK_COLLECTION)
+    }
+
+    fn refresh_knot_grants(
+        &self,
+        grants: &RwLock<Option<BTreeSet<AccountKey>>>,
+        collection: &'static str,
+    ) -> Result<(), IndexError> {
+        match self.read_rkey_subjects(&self.knot, collection) {
+            Ok(subjects) => *write(grants) = Some(self.intern_all(&subjects)),
+            Err(error) => {
+                *write(grants) = None;
+                return Err(error);
+            }
         }
         self.bump_generation();
         Ok(())
     }
 
-    pub fn refresh_registry(&self) -> Result<(), IndexError> {
-        self.registry_refresh()
-            .inspect_err(|_| self.registry.warm())
-    }
-
-    fn registry_refresh(&self) -> Result<(), IndexError> {
-        let meta = Repo::open(&self.meta_path)?;
-        let store = CobStore::new(&meta);
-        let evacuated = match Self::sole_cob::<RepoRegistryCob>(&store)? {
-            None => self.registry.reset(&self.interner),
-            Some(object) => self.registry.refresh(&self.interner, &store, object)?,
-        };
-        evacuated.iter().for_each(|repo| {
-            if let Some(key) = self.interner.repo(repo) {
-                self.collaborators.drop_repo(key);
-                self.social.drop_repo(key);
-                self.unreadable.remove_sync(&key);
-            }
-        });
+    /// Drops what the index holds for `repo` once its directory is gone.
+    pub fn forget_repo(&self, repo: &RepoDid) {
+        self.declared.forget(repo);
+        if let Some(key) = self.interner.repo(repo) {
+            let _ = self.collaborators.remove_sync(&key);
+            self.unreadable.remove_sync(&key);
+        }
+        self.repo_indexes.forget(repo);
         self.bump_generation();
-        Ok(())
     }
 
     pub fn ensure_collaborators(&self, repo: &RepoDid) -> Result<(), IndexError> {
-        if self.collaborators.is_materialized(&self.interner, repo) {
+        if self
+            .interner
+            .repo(repo)
+            .is_some_and(|key| self.collaborators.contains_sync(&key))
+        {
             return Ok(());
         }
         self.refresh_collaborators(repo)
     }
 
     pub fn refresh_collaborators(&self, repo: &RepoDid) -> Result<(), IndexError> {
-        let repo_key = self.interner.intern_repo(repo);
-        self.materialize_collaborators(repo, repo_key)
-            .inspect(|()| {
-                self.unreadable.remove_sync(&repo_key);
-            })
-            .inspect_err(|_| {
-                let _ = self.unreadable.insert_sync(repo_key);
-            })
-    }
-
-    fn materialize_collaborators(
-        &self,
-        repo: &RepoDid,
-        repo_key: RepoKey,
-    ) -> Result<(), IndexError> {
-        let git = self.layout.open(repo)?;
-        let store = CobStore::new(&git);
-        match Self::sole_cob::<CollaboratorsCob>(&store)? {
-            None => self.collaborators.mark_repo_empty(repo_key),
-            Some(object) => {
-                self.collaborators
-                    .refresh_repo(&self.interner, &store, repo_key, object)?
+        let key = self.interner.intern_repo(repo);
+        match self.read_rkey_subjects(repo, knot_record::grant::COLLABORATOR_COLLECTION) {
+            Ok(subjects) => {
+                let _ = self
+                    .collaborators
+                    .upsert_sync(key, self.intern_all(&subjects));
+                self.unreadable.remove_sync(&key);
+            }
+            Err(error) => {
+                let _ = self.collaborators.remove_sync(&key);
+                let _ = self.unreadable.insert_sync(key);
+                return Err(error);
             }
         }
         self.bump_generation();
         Ok(())
     }
 
-    pub fn ensure_social(&self, repo: &RepoDid) -> Result<(), IndexError> {
-        if self.social.is_materialized(&self.interner, repo) {
-            return Ok(());
+    fn intern_all(&self, subjects: &[AccountDid]) -> BTreeSet<AccountKey> {
+        subjects
+            .iter()
+            .map(|subject| self.interner.intern_account(subject))
+            .collect()
+    }
+
+    fn resolve_all(&self, keys: &BTreeSet<AccountKey>) -> Vec<AccountDid> {
+        sorted(
+            keys.iter()
+                .map(|&key| self.interner.resolve_account(key))
+                .collect(),
+        )
+    }
+
+    fn holds(&self, keys: &BTreeSet<AccountKey>, did: &AccountDid) -> bool {
+        self.interner
+            .account(did)
+            .is_some_and(|key| keys.contains(&key))
+    }
+
+    fn read_rkey_subjects(
+        &self,
+        repo: &RepoDid,
+        collection: &'static str,
+    ) -> Result<Vec<AccountDid>, IndexError> {
+        let collection = Nsid::new_static(collection).expect("A grant collection is an nsid");
+        let git = self.open_git(repo)?;
+        let mut subjects = Vec::new();
+        for (rkey, bytes) in
+            knot_cob2::Store::open(git.git().clone()).records_at_tip(&collection)?
+        {
+            let body =
+                RecordBody::new(bytes).map_err(|error| IndexError::Chain(error.to_string()))?;
+            if body.is_tombstone() {
+                continue;
+            }
+            match AccountDid::new(rkey.as_str()) {
+                Ok(subject) => subjects.push(subject),
+                Err(_) => tracing::warn!(
+                    repo = repo.as_str(),
+                    rkey = rkey.as_str(),
+                    collection = collection.as_str(),
+                    "a grant record with non-DID rkey format found"
+                ),
+            }
         }
-        let git = self.layout.open(repo)?;
-        let store = CobStore::new(&git);
-        let repo_key = self.interner.intern_repo(repo);
-        if self.social.ensure_repo(&self.interner, &store, repo_key)? {
-            self.bump_generation();
+        Ok(subjects)
+    }
+
+    fn open_git(&self, repo: &RepoDid) -> Result<Repo, IndexError> {
+        Ok(match *repo == self.knot {
+            true => Repo::open(self.layout.repo_path(repo)?)?,
+            false => self.layout.open(repo)?,
+        })
+    }
+
+    /// `repo`'s indexes if resident; `Warming` until [`Self::ensure_repo_index`] loads them.
+    pub fn repo_index(&self, repo: &RepoDid) -> Resolved<Arc<Mutex<RepoIndex>>> {
+        match self.repo_indexes.get(repo) {
+            Some(index) => Resolved::Ready(index),
+            None => Resolved::Warming,
+        }
+    }
+
+    /// `repo`'s indexes, loaded and caught up to the tip if they aren't resident. Holding the
+    /// handle keeps them resident.
+    pub fn ensure_repo_index(&self, repo: &RepoDid) -> Result<Arc<Mutex<RepoIndex>>, IndexError> {
+        if let Some(index) = self.repo_indexes.get(repo) {
+            return Ok(index);
+        }
+        self.repo_indexes.ensure(repo, &self.open_git(repo)?)
+    }
+
+    /// Commits `body` at `address` on `repo`'s chain, for seeding test fixtures.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn seed_record(
+        &self,
+        repo: &RepoDid,
+        address: &RecordAddress,
+        body: &knot_types::RecordBody,
+        signer: &knot_record::CommitSigner<'_>,
+    ) -> Result<(), IndexError> {
+        let did = knot_types::Did::new_owned(repo.as_str())
+            .map_err(|error| IndexError::Chain(error.to_string()))?;
+        let index = self.ensure_repo_index(repo)?;
+        let mut index = repo_index::lock(&index);
+        let RepoIndex { store, mst, .. } = &mut *index;
+        let mut tx = store.begin(mst)?;
+        let at = tx.cid_after_this_write(&chain_address(address))?;
+        tx.put_bytes(chain_address(address), at, body.as_bytes())?;
+        tx.commit(
+            &did,
+            signer,
+            |_| knot_types::Tid::now_0(),
+            &knot_types::Datetime::now(),
+        )?;
+        self.record_written(repo, address, body);
+        Ok(())
+    }
+
+    pub fn tip_snapshot(&self, repo: &RepoDid) -> Result<Option<Snapshot>, IndexError> {
+        let index = self.ensure_repo_index(repo)?;
+        let mut index = repo_index::lock(&index);
+        let RepoIndex { store, mst, .. } = &mut *index;
+        Ok(store.verified_tip_snapshot(mst)?)
+    }
+
+    /// Signed by a throwaway key.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn write_records(
+        &self,
+        repo: &RepoDid,
+        records: impl IntoIterator<Item = (knot_types::RecordAddress, RecordBody)>,
+    ) -> Result<(), IndexError> {
+        use knot_types::{Datetime, Did, Tid};
+        let index = self.ensure_repo_index(repo)?;
+        let mut index = repo_index::lock(&index);
+        let RepoIndex {
+            store, mst, social, ..
+        } = &mut *index;
+        let mut tx = store.begin(mst)?;
+        let mut written = Vec::new();
+        for (address, body) in records {
+            let old = store
+                .record_bytes_at_tip(&chain_address(&address))?
+                .map(RecordBody::new)
+                .transpose()
+                .map_err(|error| IndexError::Chain(error.to_string()))?;
+            tx.put_bytes(
+                chain_address(&address),
+                old.as_ref().map(|old| old.cid().cid()),
+                body.as_bytes(),
+            )?;
+            written.push((address, old, body));
+        }
+        let signer = knot_runtime::K256Signer::generate(&knot_runtime::SeededEntropy::new(0));
+        let did =
+            Did::new_owned(repo.as_str()).map_err(|error| IndexError::Chain(error.to_string()))?;
+        tx.commit(
+            &did,
+            &knot_record::CommitSigner::new(&signer),
+            |prev| Tid::next_str(prev.cloned()).expect("a TID follows its parent"),
+            &Datetime::now(),
+        )?;
+        for (address, old, body) in &written {
+            social.put(address, old.as_ref(), body);
         }
         Ok(())
     }
 
-    pub fn guard_social(&self, repo: &RepoDid) -> Result<SocialGuard<'_>, IndexError> {
-        let guard = self.social.guard(self.interner.intern_repo(repo));
-        self.ensure_social(repo).map(|()| guard)
-    }
-
-    pub fn refresh_social(&self, repo: &RepoDid) -> Result<(), IndexError> {
-        let git = self.layout.open(repo)?;
-        let store = CobStore::new(&git);
-        let repo_key = self.interner.intern_repo(repo);
-        self.social
-            .refresh_repo(&self.interner, &store, repo_key)
-            .inspect(|()| self.bump_generation())
-    }
-
-    pub fn refresh_social_object(
+    /// Writes `subject`'s collaborator record on `repo` (a tombstone unless `granted`).
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn set_collaborator(
         &self,
         repo: &RepoDid,
-        type_name: &TypeName,
-        object: CobId,
+        subject: &AccountDid,
+        granted: bool,
     ) -> Result<(), IndexError> {
-        let git = self.layout.open(repo)?;
-        let store = CobStore::new(&git);
-        let repo_key = self.interner.intern_repo(repo);
-        self.social
-            .refresh_object(&self.interner, &store, repo_key, type_name, object)
-            .inspect(|()| self.bump_generation())
+        self.set_grant(
+            repo,
+            knot_record::grant::GrantCollection::Collaborator,
+            subject,
+            granted,
+        )
     }
 
-    pub fn social_object_at(
+    /// Writes `subject`'s `collection` grant record on `repo` (a tombstone unless `granted`).
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn set_grant(
         &self,
         repo: &RepoDid,
-        address: &RecordAddress,
-    ) -> Resolved<Option<CobId>> {
-        self.social.object_at(&self.interner, repo, address)
+        collection: knot_record::grant::GrantCollection,
+        subject: &AccountDid,
+        granted: bool,
+    ) -> Result<(), IndexError> {
+        use knot_record::grant::{record_body, record_key};
+        let key = record_key(subject, collection).map_err(IndexError::Chain)?;
+        let address = knot_types::RecordAddress::parse_path(key.as_str())
+            .map_err(|error| IndexError::Chain(error.to_string()))?;
+        let record = if granted {
+            record_body(collection, UnixSeconds::new(1), None).map_err(IndexError::Chain)?
+        } else {
+            RecordBody::tombstone(None)
+        };
+        self.write_records(repo, [(address, record)])
     }
 
-    pub fn social_address_of(
+    /// [`Self::ensure_repo_index`] for a repo outside the layout.
+    pub fn ensure_repo_index_at(
         &self,
         repo: &RepoDid,
-        object: CobId,
-    ) -> Resolved<Option<RecordAddress>> {
-        self.social.address_of(&self.interner, repo, object)
+        git: &Repo,
+    ) -> Result<Arc<Mutex<RepoIndex>>, IndexError> {
+        self.repo_indexes.ensure(repo, git)
     }
 
-    pub fn social_of_kind(
-        &self,
-        repo: &RepoDid,
-        collection: &RecordCollection,
-    ) -> Resolved<Vec<CobId>> {
-        self.social.of_kind(&self.interner, repo, collection)
-    }
-
-    pub fn social_children_of(
-        &self,
-        repo: &RepoDid,
-        parent: &RecordAddress,
-    ) -> Resolved<Vec<CobId>> {
-        self.social.children_of(&self.interner, repo, parent)
-    }
-
-    pub fn social_latest_child(
-        &self,
-        repo: &RepoDid,
-        parent: &RecordAddress,
-        collection: &RecordCollection,
-    ) -> Resolved<Option<RecordAddress>> {
-        self.social
-            .latest_child(&self.interner, repo, parent, collection)
-    }
-
-    pub fn social_live_reaction(
-        &self,
-        repo: &RepoDid,
-        subject: &RecordAddress,
-        actor: &AccountDid,
-        kind: knot_cobs::ReactionKind,
-    ) -> Resolved<Option<CobId>> {
-        self.social
-            .reaction_of(&self.interner, repo, subject, actor, kind)
-    }
-
-    pub fn social_labels_of(
-        &self,
-        repo: &RepoDid,
-        subject: &RecordAddress,
-    ) -> Resolved<Vec<knot_types::LabelKey>> {
-        self.social.labels_of(&self.interner, repo, subject)
-    }
-
-    pub fn social_entries(&self, repo: &RepoDid) -> Resolved<Vec<SocialEntry>> {
-        self.social.entries(&self.interner, repo)
-    }
-
-    pub fn next_subject_number(
-        &self,
-        repo: &RepoDid,
-        collection: &RecordCollection,
-    ) -> Resolved<Option<SubjectNumber>> {
-        self.social
-            .highest_number(&self.interner, repo, collection)
-            .map(social::next_number)
-    }
-
-    pub fn social_structure(&self, repo: &RepoDid) -> Resolved<StructureBytes> {
-        self.social.structure(&self.interner, repo)
-    }
-
-    pub fn social_serving_bytes(&self, repo: &RepoDid) -> Resolved<StructureBytes> {
-        self.social.serving_bytes(&self.interner, repo)
-    }
-
-    pub fn social_serving_bytes_of(
-        &self,
-        repo: &RepoDid,
-        object: CobId,
-    ) -> Resolved<Option<StructureBytes>> {
-        self.social.serving_bytes_of(&self.interner, repo, object)
+    pub fn save_repo_indexes(&self) {
+        self.repo_indexes.save_all();
     }
 
     pub fn effective_member(&self, did: &AccountDid) -> Resolved<bool> {
-        self.members.holds(&self.interner, did)
+        match &*read(&self.members) {
+            Some(members) => Resolved::Ready(self.holds(members, did)),
+            None => Resolved::Warming,
+        }
     }
 
     pub fn member_status<'a>(&self, subject: &'a AccountDid) -> MemberStatus<'a> {
@@ -672,28 +774,35 @@ impl Index {
         }
     }
 
-    pub fn member_entries(&self) -> Resolved<Vec<(AccountDid, Entry)>> {
-        self.members.entries(&self.interner)
-    }
-
     pub fn effective_members(&self) -> Resolved<Vec<AccountDid>> {
-        self.members.subjects(&self.interner)
+        match &*read(&self.members) {
+            Some(members) => Resolved::Ready(self.resolve_all(members)),
+            None => Resolved::Warming,
+        }
     }
 
     pub fn is_blocked(&self, did: &AccountDid) -> Resolved<bool> {
-        self.blocklist.holds(&self.interner, did)
-    }
-
-    pub fn blocklist_entries(&self) -> Resolved<Vec<(AccountDid, Entry)>> {
-        self.blocklist.entries(&self.interner)
+        match &*read(&self.blocklist) {
+            Some(blocked) => Resolved::Ready(self.holds(blocked, did)),
+            None => Resolved::Warming,
+        }
     }
 
     pub fn blocked(&self) -> Resolved<Vec<AccountDid>> {
-        self.blocklist.subjects(&self.interner)
+        match &*read(&self.blocklist) {
+            Some(blocked) => Resolved::Ready(self.resolve_all(blocked)),
+            None => Resolved::Warming,
+        }
     }
 
     pub fn effective_collaborator(&self, repo: &RepoDid, did: &AccountDid) -> Resolved<bool> {
-        self.collaborators.holds(&self.interner, repo, did)
+        self.interner
+            .repo(repo)
+            .and_then(|key| {
+                self.collaborators
+                    .read_sync(&key, |_, granted| self.holds(granted, did))
+            })
+            .map_or(Resolved::Warming, Resolved::Ready)
     }
 
     pub fn collaboration_consent<'a>(
@@ -710,54 +819,50 @@ impl Index {
         }
     }
 
-    pub fn collaborator_entries(&self, repo: &RepoDid) -> Resolved<Vec<(AccountDid, Entry)>> {
-        self.collaborators.entries(&self.interner, repo)
-    }
-
     pub fn effective_collaborators(&self, repo: &RepoDid) -> Resolved<Vec<AccountDid>> {
-        self.collaborators.subjects(&self.interner, repo)
+        self.interner
+            .repo(repo)
+            .and_then(|key| {
+                self.collaborators
+                    .read_sync(&key, |_, granted| self.resolve_all(granted))
+            })
+            .map_or(Resolved::Warming, Resolved::Ready)
     }
 
-    pub fn resolve_repo(&self, owner: &OwnerDid, rkey: &RepoRkey) -> Resolved<Option<RepoDid>> {
-        self.registry.resolve(&self.interner, owner, rkey)
+    /// `repo`'s manifest at its tip; `None` when the knot has no such repo or it has no manifest.
+    pub fn manifest(&self, repo: &RepoDid) -> Result<Option<StoredManifest>, IndexError> {
+        if !self
+            .layout
+            .guarded_path(repo)
+            .is_ok_and(|path| path.exists())
+        {
+            return Ok(None);
+        }
+        manifest_in(repo, &Store::open(self.open_git(repo)?.git().clone()))
     }
 
-    pub fn resolve_clone_path(
+    pub fn owner_of(&self, repo: &RepoDid) -> Result<Option<OwnerDid>, IndexError> {
+        Ok(self
+            .manifest(repo)?
+            .map(|manifest| manifest.declaration.owner))
+    }
+
+    /// The manifest's policy, or `default` where the manifest names none.
+    pub fn contribution_policy(
         &self,
-        owner: &OwnerDid,
-        path: &ClonePath,
-    ) -> Resolved<Option<RepoDid>> {
-        self.registry
-            .resolve_clone_path(&self.interner, owner, path)
+        repo: &RepoDid,
+        default: ContributionPolicy,
+    ) -> Result<Option<RepoPolicy>, IndexError> {
+        Ok(self.manifest(repo)?.map(|manifest| {
+            RepoPolicy::new(
+                repo.clone(),
+                manifest.contribution_policy.unwrap_or(default),
+            )
+        }))
     }
 
-    pub fn owner_of(&self, repo: &RepoDid) -> Resolved<Option<OwnerDid>> {
-        self.registry.owner_of(&self.interner, repo)
-    }
-    pub fn is_fostered(&self, repo: &RepoDid) -> Resolved<bool> {
-        self.registry.fostered_of(&self.interner, repo)
-    }
-
-    pub fn rkey_of(&self, repo: &RepoDid) -> Resolved<Option<RepoRkey>> {
-        self.registry.rkey_of(&self.interner, repo)
-    }
-
-    pub fn contribution_policy(&self, repo: &RepoDid) -> Resolved<Option<RepoPolicy>> {
-        self.registry
-            .policy_of(&self.interner, repo)
-            .map(|policy| policy.map(|policy| RepoPolicy::new(repo.clone(), policy)))
-    }
-
-    pub fn ownership_of(&self, repo: &RepoDid) -> Resolved<Option<RepoRef>> {
-        self.registry.ownership(&self.interner, repo)
-    }
-
-    pub fn hosted_repos(&self) -> Vec<RepoDid> {
-        self.registry.hosted_repos(&self.interner)
-    }
-
-    pub fn native_repos(&self) -> Vec<RepoDid> {
-        self.registry.native_repos(&self.interner)
+    pub fn hosted_repos(&self) -> Result<Vec<RepoDid>, IndexError> {
+        self.layout.repos().map_err(IndexError::Listing)
     }
 
     pub fn owner_of_key(&self, key: &OfferedKey, now: UnixSeconds) -> Resolved<Option<AccountDid>> {
@@ -769,38 +874,40 @@ impl Index {
     }
 
     fn push_grants(&self) -> Resolved<Granted> {
-        match self.registry.coverage() {
-            Coverage::Warming => Resolved::Warming,
-            Coverage::Ready => {
-                let repos: Vec<RepoGrants> = self
-                    .hosted_repos()
-                    .iter()
-                    .map(|repo| self.grants_of(repo))
-                    .collect();
-                let hosted = HostedCoverage::over(
-                    repos
-                        .iter()
-                        .filter(|repo| matches!(repo, RepoGrants::Pending))
-                        .count(),
-                );
-                let grants = repos
-                    .into_iter()
-                    .filter_map(RepoGrants::into_accounts)
-                    .fold(Vec::new(), |mut grants, accounts| {
-                        grants.extend(accounts);
-                        grants
-                    });
-                Resolved::Ready(Granted {
-                    subjects: sorted(grants),
-                    hosted,
-                })
+        let hosted = match self.hosted_repos() {
+            Ok(hosted) => hosted,
+            Err(error) => {
+                tracing::error!(%error, "push grants unread");
+                return Resolved::Warming;
             }
-        }
+        };
+        let repos: Vec<RepoGrants> = hosted.iter().map(|repo| self.grants_of(repo)).collect();
+        let hosted = HostedCoverage::over(
+            repos
+                .iter()
+                .filter(|repo| matches!(repo, RepoGrants::Pending))
+                .count(),
+        );
+        let grants = repos
+            .into_iter()
+            .filter_map(RepoGrants::into_accounts)
+            .fold(Vec::new(), |mut grants, accounts| {
+                grants.extend(accounts);
+                grants
+            });
+        Resolved::Ready(Granted {
+            subjects: sorted(grants),
+            hosted,
+        })
     }
 
     fn grants_of(&self, repo: &RepoDid) -> RepoGrants {
         match (self.owner_of(repo), self.effective_collaborators(repo)) {
-            (Resolved::Ready(owner), Resolved::Ready(granted)) => RepoGrants::Ready(
+            (Err(error), _) => {
+                tracing::warn!(repo = repo.as_str(), %error, "the manifest wouldn't read");
+                RepoGrants::Unreadable
+            }
+            (Ok(owner), Resolved::Ready(granted)) => RepoGrants::Ready(
                 owner
                     .map(AccountDid::from)
                     .into_iter()
@@ -826,16 +933,6 @@ impl Index {
             })
             .cloned()
             .collect()
-    }
-
-    pub fn coverage(&self) -> IndexCoverage {
-        IndexCoverage {
-            members: self.members.coverage(),
-            blocklist: self.blocklist.coverage(),
-            collaborators: self.collaborators.coverage(),
-            registry: self.registry.coverage(),
-            keys: self.keys.coverage(self.generation()),
-        }
     }
 }
 
@@ -956,4 +1053,13 @@ impl KeySet<'_> {
             .keys
             .all_live(&self.0.interner, pushers.as_slice(), now)
     }
+}
+
+fn read<T>(lock: &RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
+    lock.read().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn write<T>(lock: &RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
+    lock.write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }

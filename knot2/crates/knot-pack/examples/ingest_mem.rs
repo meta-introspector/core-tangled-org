@@ -32,6 +32,10 @@ fn mib(bytes: u64) -> u64 {
     bytes / (1024 * 1024)
 }
 
+#[allow(
+    clippy::print_stdout,
+    reason = "another example that's allowed to print to stdout"
+)]
 fn main() {
     let pack_path = std::path::PathBuf::from(
         std::env::args()

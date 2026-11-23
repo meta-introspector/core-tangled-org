@@ -1,7 +1,7 @@
 mod common;
 
 use common::{World, commit_file, http_push, nsid, owner, post_authed, serve_pushes, sh_git};
-use knot_types::{RepoDid, UnixSeconds};
+use knot_types::RepoDid;
 
 const SPINDLE: &str = "did:web:spindle.test";
 
@@ -41,7 +41,7 @@ fn queued_refs(world: &World) -> Vec<(String, Vec<String>)> {
 
 async fn seeded() -> (World, RepoDid, tempfile::TempDir) {
     let world = World::new();
-    world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
+    world.add_member(&owner());
     let did = create_repo_on_spindle(&world).await;
     let work = tempfile::tempdir().unwrap();
     sh_git(work.path(), &["init", "-q", "-b", "main"]);

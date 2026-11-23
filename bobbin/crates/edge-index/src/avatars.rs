@@ -37,7 +37,7 @@ impl AvatarIndex {
     }
 
     pub fn apply(&self, did: &Did<DefaultStr>, cid: AvatarCid) {
-        let author = AuthorId::from_spur(self.dids.get_or_intern(did.as_str()));
+        let author = AuthorId(self.dids.get_or_intern(did.as_str()));
         self.cids.upsert_sync(author, cid);
     }
 
@@ -59,7 +59,7 @@ impl AvatarIndex {
     }
 
     fn author(&self, did: &Did<DefaultStr>) -> Option<AuthorId> {
-        self.dids.get(did.as_str()).map(AuthorId::from_spur)
+        self.dids.get(did.as_str()).map(AuthorId)
     }
 }
 

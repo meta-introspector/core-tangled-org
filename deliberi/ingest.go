@@ -14,7 +14,6 @@ import (
 	deldb "tangled.org/core/deliberi/db"
 	"tangled.org/core/deliberi/kv"
 	models "tangled.org/core/deliberi/models"
-	"tangled.org/core/idresolver"
 	"tangled.org/core/jetstream"
 	"tangled.org/core/sets"
 )
@@ -27,11 +26,10 @@ const (
 )
 
 type Ingester struct {
-	db         *deldb.DB
-	bobbin     bobbinLookup
-	idResolver *idresolver.Resolver
-	endpoint   string
-	logger     *slog.Logger
+	db       *deldb.DB
+	bobbin   bobbinLookup
+	endpoint string
+	logger   *slog.Logger
 	// nil when analytics is off
 	analytics *analytics.Client
 	// nil when the KV cache is off
@@ -61,13 +59,12 @@ var revGuarded = []string{
 	subscriptionNSID,
 }
 
-func NewIngester(database *deldb.DB, bobbin bobbinLookup, idRes *idresolver.Resolver, endpoint string, logger *slog.Logger) *Ingester {
+func NewIngester(database *deldb.DB, bobbin bobbinLookup, endpoint string, logger *slog.Logger) *Ingester {
 	return &Ingester{
-		db:         database,
-		bobbin:     bobbin,
-		idResolver: idRes,
-		endpoint:   endpoint,
-		logger:     logger,
+		db:       database,
+		bobbin:   bobbin,
+		endpoint: endpoint,
+		logger:   logger,
 	}
 }
 
@@ -278,7 +275,7 @@ func (i *Ingester) planTicket(ctx context.Context, e *jetstream.Event, uri strin
 	owner := i.repoOwner(ctx, e.Did)
 	var mentions []string
 	if opened {
-		mentions = i.mentionDids(ctx, actor, bodyText(rec.Body))
+		mentions = mentionDids(actor, rec.Body)
 	}
 	return func(x deldb.Execer) error {
 		if err := store(x); err != nil {
@@ -419,7 +416,7 @@ func (i *Ingester) planComment(ctx context.Context, e *jetstream.Event, uri stri
 	}
 	learned := i.fillOpener(ctx, ticketUri, &ent)
 	owner := i.repoOwner(ctx, e.Did)
-	mentions := i.mentionDids(ctx, actor, bodyText(rec.Body))
+	mentions := mentionDids(actor, rec.Body)
 
 	return func(x deldb.Execer) error {
 		if err := store(x); err != nil {

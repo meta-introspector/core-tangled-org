@@ -54,11 +54,11 @@ const _versionSchema = /*#__PURE__*/ v.object({
     /*#__PURE__*/ v.literal("org.tangled.repo.listRecordVersions#version"),
   ),
   /**
-   * Object ID of the git change that produced this version
+   * Object ID of the chain commit that wrote this version
    */
   changeId: /*#__PURE__*/ v.string(),
   /**
-   * Content id of this version. Missing when the version was removed or the change is a deletion.
+   * Content id of this version. Missing when the version is a deletion.
    */
   cid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.cidString()),
   /**
@@ -66,7 +66,7 @@ const _versionSchema = /*#__PURE__*/ v.object({
    */
   createdAt: /*#__PURE__*/ v.datetimeString(),
   /**
-   * The account that authored the change
+   * The account that wrote this version (its `x-tngl-editor`), or the repo itself when the version names none
    */
   editor: /*#__PURE__*/ v.didString(),
 });

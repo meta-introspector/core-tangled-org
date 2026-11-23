@@ -29,6 +29,8 @@ futures = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
+knot-index = { workspace = true, features = ["test-support"] }
+knot-record = { workspace = true }
 knot-fixtures = { workspace = true }
 tempfile = { workspace = true }
 serde_json = { workspace = true }
@@ -44,3 +46,5 @@ knot-xrpc = { workspace = true }
 serde_ipld_dagcbor = { workspace = true }
 tikv-jemallocator = { workspace = true }
 tikv-jemalloc-ctl = { workspace = true }
+
+[lints]

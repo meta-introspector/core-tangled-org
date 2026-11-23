@@ -16,9 +16,7 @@ use knot_index::{Index, KeyTtl};
 use knot_maintenance::MaintenanceHandle;
 use knot_pack::{MaxWireBytes, PackLimits};
 use knot_runtime::{Clock, Entropy, HttpTransport, OsEntropy};
-use knot_types::{
-    AccountDid, ActorId, AdmissionPolicy, AppviewEndpoint, KnotHostname, TrustedProxies,
-};
+use knot_types::{AccountDid, AdmissionPolicy, AppviewEndpoint, KnotHostname, TrustedProxies};
 use russh::keys::ssh_key::rand_core;
 use russh::keys::{Algorithm, PrivateKey, ssh_key};
 use russh::server::{Config, Server as _};
@@ -60,7 +58,6 @@ pub struct SshState<H, C> {
     layout: Layout,
     index: Arc<Index>,
     atproto: Arc<Atproto<H, C>>,
-    knot_actor: ActorId,
     hostname: KnotHostname,
     appview: AppviewEndpoint,
     admins: BTreeSet<AccountDid>,
@@ -80,6 +77,7 @@ pub struct SshState<H, C> {
     lfs: LfsRuntime,
     catalog: Arc<knot_messages::Catalog>,
     ref_surface: Option<Arc<dyn knot_receive::RefSurface>>,
+    read_only: bool,
 }
 
 #[derive(Clone)]
@@ -93,7 +91,6 @@ pub struct SshConfig<H, C> {
     pub layout: Layout,
     pub index: Arc<Index>,
     pub atproto: Arc<Atproto<H, C>>,
-    pub knot_actor: ActorId,
     pub hostname: KnotHostname,
     pub appview: AppviewEndpoint,
     pub admins: BTreeSet<AccountDid>,
@@ -111,7 +108,6 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
             layout,
             index,
             atproto,
-            knot_actor,
             hostname,
             appview,
             admins,
@@ -126,7 +122,6 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
             layout,
             index,
             atproto,
-            knot_actor,
             hostname,
             appview,
             admins,
@@ -167,6 +162,7 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
             },
             catalog: Arc::new(knot_messages::Catalog::defaults()),
             ref_surface: None,
+            read_only: false,
         }
     }
 
@@ -177,6 +173,11 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
 
     pub fn with_ref_surface(mut self, surface: Arc<dyn knot_receive::RefSurface>) -> Self {
         self.ref_surface = Some(surface);
+        self
+    }
+
+    pub fn with_read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
         self
     }
 

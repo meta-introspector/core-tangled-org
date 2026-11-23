@@ -1,8 +1,11 @@
+import { browser } from "$app/env";
 import { createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
 import { resolveRepoKnot } from "#lib/api/repo.ts";
 import { capabilityOf, type Capability, type Did, type KnotOrigin } from "#lib/api/syntax.ts";
+import { fetchPublic } from "#lib/publicFetch.ts";
 
 export const SOCIAL_WRITES_CAPABILITY = capabilityOf("knot-social-writes");
+export const TFM_CAPABILITY = capabilityOf("tfm");
 
 const DESCRIBE_KNOT_NSID = "org.tangled.knot.describeKnot";
 export const CAPABILITY_TTL_MS = 5 * 60_000;
@@ -22,11 +25,19 @@ const capabilitiesOf = (body: unknown): readonly Capability[] | null => {
 };
 
 const describeKnot = async (knot: KnotOrigin): Promise<readonly Capability[] | null> => {
-	const response = await fetch(`https://${knot}/xrpc/${DESCRIBE_KNOT_NSID}`, {
+	const response = await fetchPublic(fetch, `https://${knot}/xrpc/${DESCRIBE_KNOT_NSID}`, {
 		headers: { accept: "application/json" },
 		signal: AbortSignal.timeout(PROBE_TIMEOUT_MS)
 	});
 	if (response.status === 404) return [];
+	if (!response.ok) return null;
+	return capabilitiesOf(await response.json().catch(() => null));
+};
+
+const describeKnotViaWeb = async (knot: KnotOrigin): Promise<readonly Capability[] | null> => {
+	const response = await fetch(`/_internal/knot/${knot}`, {
+		signal: AbortSignal.timeout(PROBE_TIMEOUT_MS)
+	});
 	if (!response.ok) return null;
 	return capabilitiesOf(await response.json().catch(() => null));
 };
@@ -40,7 +51,7 @@ export const knotCapabilities = async (
 	if (cached && now() - cached.at < ttl) return cached.capabilities;
 	const pending = asking.get(knot);
 	if (pending) return pending;
-	const probe = describeKnot(knot)
+	const probe = (browser ? describeKnotViaWeb : describeKnot)(knot)
 		.catch(() => null)
 		.finally(() => asking.delete(knot));
 	asking.set(knot, probe);
@@ -48,6 +59,9 @@ export const knotCapabilities = async (
 	probes.set(knot, { at: now(), capabilities });
 	return capabilities;
 };
+
+export const mentionsSupported = async (knot: KnotOrigin): Promise<boolean> =>
+	(await knotCapabilities(knot))?.includes(TFM_CAPABILITY) ?? false;
 
 export const readTarget = async (
 	ctx: BobbinContext,

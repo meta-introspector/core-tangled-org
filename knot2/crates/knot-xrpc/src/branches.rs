@@ -11,7 +11,7 @@ use knot_git::{RefUpdate, RepoRefs, is_branch};
 use knot_record::git_refs;
 use knot_runtime::{Clock, HttpTransport};
 use knot_storage::{RefStore, RefUpdateError};
-use knot_types::{AtUri, BranchName, RecordAddress, RecordRkey, RepoDid};
+use knot_types::{AtUri, BranchName, RepoDid};
 
 use crate::error::XrpcError;
 use crate::out::CidString;
@@ -71,16 +71,13 @@ pub(crate) async fn set_default_branch<H: HttpTransport, C: Clock>(
         let refs = RepoRefs::shared(worker.layout.open(&repo_did)?);
         // TODO: ensure `git.refs/self` record exists after the move.
         set_default_head(&refs, &input.branch)?;
-        let rkey = RecordRkey::new(git_refs::SELF_RKEY).expect("the refs self key is a valid rkey");
         let record = refs.with_repo(|repo| {
             crate::refrecords::sync_refs(&worker, repo, &repo_did, &[]);
             git_refs::desired_record(repo)
         })?;
         Ok(SetDefaultBranchOutput {
-            uri: RecordAddress::new(git_refs::git_refs_collection(), rkey).at_uri(&repo_did),
+            uri: git_refs::self_address().at_uri(&repo_did),
             cid: record
-                .into_values()
-                .next()
                 .ok_or_else(|| XrpcError::internal("the refs record went missing after the move"))?
                 .cid()
                 .into(),

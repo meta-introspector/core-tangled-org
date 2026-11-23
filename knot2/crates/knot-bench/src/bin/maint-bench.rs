@@ -13,6 +13,10 @@ const USAGE: &str = "usage:
   maint-bench fetch <repo> --behind N [--bitmap] [--threads N]
   maint-bench ingest <repo> <pack>";
 
+#[allow(
+    clippy::print_stdout,
+    reason = "bench stuff is allowed to print stdout"
+)]
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (Some(case), Some(path)) = (args.first(), args.get(1)) else {

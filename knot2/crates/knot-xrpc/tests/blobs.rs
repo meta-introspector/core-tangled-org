@@ -642,8 +642,11 @@ async fn an_artifact_keeps_its_blob_listed_and_past_the_sweep() {
         .unwrap()
         .set_modified(aged)
         .unwrap();
-    let git = world.state.layout.open(&did).unwrap();
-    let roots = world.state.blobs.live_roots(&git, &did).unwrap();
+    let roots = knot_maintenance::AttachmentRoots::referenced(
+        &knot_xrpc::RepoAttachments::new(world.state.layout.clone(), world.state.index.clone()),
+        &did,
+    )
+    .unwrap();
     let swept = world
         .state
         .lfs

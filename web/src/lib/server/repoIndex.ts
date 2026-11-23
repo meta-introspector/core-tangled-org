@@ -1,5 +1,6 @@
 import { error, redirect } from "@sveltejs/kit";
 import { getRequestEvent } from "$app/server";
+import { ClientResponseError } from "#lib/api/client.ts";
 import {
 	branch as gitBranch,
 	branches as gitBranches,
@@ -12,7 +13,7 @@ import {
 	tree as gitTree
 } from "#lib/api/gitclient.ts";
 import { toMirrorCommitSummary } from "#lib/api/knotmirror.ts";
-import { orNull, parallel, stream } from "#lib/api/load.ts";
+import { orNull, parallel, stream, toHttpError } from "#lib/api/load.ts";
 import {
 	branchSummaries,
 	importState,
@@ -87,12 +88,22 @@ export const loadRepoIndex = (
 		const git = gitTarget(parent.publicConfig, repo, fetch);
 
 		const results = await parallel({
-			tree: attempt(gitTree(git, { ref: targetRef })),
+			tree: attempt(gitTree(git, { ref: targetRef, includeLastCommit: true })),
 			log: attempt(gitLog(git, { ref: targetRef, limit: COMMIT_LIMIT })),
 			branch: attempt(gitBranch(git, targetRef)),
 			branches: attempt(gitBranches(git, REF_LIMIT)),
 			tags: attempt(gitTags(git, REF_LIMIT))
 		});
+
+		if (requireRef && results.tree.value === null) {
+			const cause = results.tree.error;
+			if (!(cause instanceof ClientResponseError && cause.status === 404)) {
+				toHttpError(cause, "Could not load tree");
+			}
+			if (results.branches.value?.branches.length || results.tags.value?.tags.length) {
+				error(404, `${targetRef} does not exist in this repository`);
+			}
+		}
 
 		const branches = results.branches.value ? branchSummaries(results.branches.value) : [];
 		const tags = (results.tags.value?.tags ?? []).map(toTagSummary);
@@ -107,12 +118,6 @@ export const loadRepoIndex = (
 		const mirror = classifyRepoAvailability(contentAttempts);
 		const availability: RepoAvailability =
 			mirror === "ok" && files.length === 0 && branches.length === 0 ? "empty" : mirror;
-
-		// there are refs but not this one, so it is not a real ref. an empty repo has
-		// no refs at all and still gets a page
-		if (requireRef && results.tree.value === null && branches.length > 0) {
-			error(404, `${targetRef} does not exist in this repository`);
-		}
 
 		const readme = readmeOf(results.tree.value);
 
@@ -175,12 +180,19 @@ export const loadRepoTree = (
 
 	const loaded = repoP.then(async (repo) => {
 		const git = gitTarget(parent.publicConfig, requireGit(repo), fetch);
-		const result = await orNull(gitTree(git, { ref, path }));
-		const files = sortTreeEntries((result?.files ?? []).map(toTreeEntrySummary));
-		// the mirror lists nothing for a file and git can't keep an empty dir, so empty means blob or nothing
-		if (result === null || files.length === 0) {
-			redirect(307, blobHref(event.params.handle, event.params.repo, ref, path));
-		}
+		const result = await gitTree(git, { ref, path, includeLastCommit: true }).catch(
+			(cause: unknown) => {
+				if (
+					cause instanceof ClientResponseError &&
+					cause.status === 404 &&
+					cause.error === "NotATree"
+				) {
+					redirect(307, blobHref(event.params.handle, event.params.repo, ref, path));
+				}
+				return toHttpError(cause, "Could not load tree");
+			}
+		);
+		const files = sortTreeEntries(result.files.map(toTreeEntrySummary));
 
 		// the same author resolution the blob page and commit log give their commits, so
 		// the panel shows the account's avatar and handle rather than the raw git name

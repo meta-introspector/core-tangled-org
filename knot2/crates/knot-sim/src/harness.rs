@@ -11,8 +11,6 @@ use tempfile::TempDir;
 use url::Url;
 
 use knot_atproto::{Atproto, knot_did_document};
-use knot_cob::{CobHome, CobStore};
-use knot_cobs::{Registration, RegistryChange};
 use knot_events::{EventLog, GlobalSubscriberLimit, PerPeerSubscriberLimit, SubscriberAdmission};
 use knot_git::{
     EntryKind, Identity, Layout, NewCommit, RefUpdate, Repo, StagedAction, StagedChange,
@@ -25,7 +23,7 @@ use knot_runtime::{
 use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
     AccountDid, AdmissionPolicy, AuthorName, Email, KnotHostname, KnotId, KnotServiceUrl, Oid,
-    OwnerDid, RecordRkey, RefName, RepoDid, RepoName, RepoRkey, UnixSeconds,
+    OwnerDid, RecordRkey, RefName, RepoDid, RepoName, UnixSeconds,
 };
 use knot_xrpc::{
     BlobReadBudget, BodyLimit, Budgets, ByteLimits, CobLocks, GlobalInflight, GlobalQuota,
@@ -190,9 +188,8 @@ impl Harness {
 
         let seed_repo = RepoDid::new("did:plc:squid").expect("seed repo did");
         seed_on_disk(&layout, &seed_repo);
-        register_seed_repo(&meta_path, &knot, &secrets, &admin.did, &seed_repo);
-
-        let index = Arc::new(Index::new(meta_path.clone(), layout.clone()));
+        let index = Arc::new(Index::new(&knot, layout.clone()));
+        seed_manifest(&index, &secrets, &knot, &admin.did, &seed_repo);
         index.rebuild().expect("rebuild index");
         index.warm_collaborators();
 
@@ -302,20 +299,17 @@ impl Harness {
         let knot_pubkey = secrets.ensure(&knot)?;
         let knot_service_url = hostname.service_url();
 
-        let index = Arc::new(Index::new(meta_path.clone(), layout.clone()));
+        let index = Arc::new(Index::new(&knot, layout.clone()));
         index.rebuild()?;
         index.warm_collaborators();
 
-        let mut hosted = index.hosted_repos();
+        let mut hosted = index.hosted_repos()?;
         hosted.sort();
         let rng = Rng::new(seed ^ SAMPLE_TAG);
         let owner_repos: Vec<(RepoDid, OwnerDid)> = SAMPLED_REPOS
             .sample(&hosted, &rng)
             .into_iter()
-            .filter_map(|repo| match index.owner_of(&repo) {
-                Resolved::Ready(Some(owner)) => Some((repo, owner)),
-                _ => None,
-            })
+            .filter_map(|repo| Some((repo.clone(), index.owner_of(&repo).ok()??)))
             .collect();
         let subjects = SUBJECT_POOL.sample(&distinct_members(&index), &rng);
 
@@ -484,7 +478,10 @@ impl Harness {
             })
             .collect();
         let repo_list = {
-            let mut repos: Vec<RepoDid> = self.index.hosted_repos().to_vec();
+            let mut repos = self
+                .index
+                .hosted_repos()
+                .expect("the repo directories list");
             repos.sort();
             repos
         };
@@ -713,34 +710,38 @@ pub fn write_pull(repo: &Repo, did: &RepoDid) -> (Oid, Oid) {
     (base, head)
 }
 
-fn register_seed_repo(
-    meta_path: &std::path::Path,
-    knot: &KnotId,
+fn seed_manifest(
+    index: &Index,
     secrets: &SealedStore,
+    knot: &KnotId,
     owner: &AccountDid,
     repo: &RepoDid,
 ) {
-    let meta = Repo::open(meta_path).expect("open meta");
-    let store = CobStore::new(&meta);
-    let signer = secrets.signer(knot).expect("knot signer");
-    store
-        .create(
-            &CobHome::from(knot),
-            &RegistryChange::Register(Registration {
-                owner: OwnerDid::from(owner.clone()),
-                rkey: RepoRkey::new("anemone").expect("rkey"),
-                name: RepoName::new("anemone").expect("name"),
-                repo: repo.clone(),
-                created_at: UnixSeconds::new(1),
-                policy: knot_types::ContributionPolicy::default(),
-                fostered: false,
+    use knot_record::manifest::{MANIFEST_RKEY, ManifestMeta, ManifestRecord, manifest_collection};
 
-                retired_at: None,
-            }),
-            &signer,
-            UnixSeconds::new(1),
+    let body = ManifestRecord::new(
+        OwnerDid::from(owner.clone()),
+        RepoName::new("anemone").expect("name"),
+        ManifestMeta::default(),
+        UnixSeconds::new(1),
+        owner.clone(),
+    )
+    .expect("manifest")
+    .body()
+    .expect("manifest body");
+    let address = knot_types::RecordAddress::new(
+        manifest_collection(),
+        RecordRkey::new(MANIFEST_RKEY).expect("manifest rkey"),
+    );
+    let signer = secrets.signer(knot).expect("knot signer");
+    index
+        .seed_record(
+            repo,
+            &address,
+            &body,
+            &knot_record::CommitSigner::new(&signer),
         )
-        .expect("register seed repo");
+        .expect("seed manifest");
 }
 
 fn subjects(resolved: Resolved<Vec<AccountDid>>) -> Vec<AccountDid> {
@@ -815,6 +816,9 @@ fn assemble_router(parts: StateParts) -> (Router, FakeState) {
         Arc::clone(&clock),
         knot.clone(),
         knot_atproto::PlcDirectory::new(plc).expect("plc directory"),
+        Some(
+            knot_atproto::Slingshot::new("https://index.tangled.network".parse().unwrap()).unwrap(),
+        ),
     ));
     let outbox = knot_xrpc::Outbox::open(&meta_path, Default::default());
     let state = Arc::new(XrpcState {
@@ -888,26 +892,19 @@ fn assemble_router(parts: StateParts) -> (Router, FakeState) {
         appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
         slots: knot_resource::Slots::testing(8),
         lfs,
-        blobs: Default::default(),
         catalog: Arc::new(knot_messages::Catalog::defaults()),
         rkeys: Default::default(),
+        read_only: false,
         outbox,
     });
     let resolver: Arc<dyn knot_pack::RepoResolver> = {
         let index = Arc::clone(&index);
         Arc::new(move |target: &knot_pack::RepoTarget| match target {
             knot_pack::RepoTarget::Did(did) => match index.owner_of(did) {
-                Resolved::Ready(Some(_)) => knot_pack::RepoLookup::Hosted(did.clone()),
-                Resolved::Ready(None) => knot_pack::RepoLookup::Unhosted,
-                Resolved::Warming => knot_pack::RepoLookup::Unavailable,
+                Ok(Some(_)) => knot_pack::RepoLookup::Hosted(did.clone()),
+                Ok(None) => knot_pack::RepoLookup::Unhosted,
+                Err(_) => knot_pack::RepoLookup::Unavailable,
             },
-            knot_pack::RepoTarget::OwnerPath(owner, path) => {
-                match index.resolve_clone_path(owner, path) {
-                    Resolved::Ready(Some(found)) => knot_pack::RepoLookup::Hosted(found),
-                    Resolved::Ready(None) => knot_pack::RepoLookup::Unhosted,
-                    Resolved::Warming => knot_pack::RepoLookup::Unavailable,
-                }
-            }
         })
     };
     (

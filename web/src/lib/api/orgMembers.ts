@@ -4,6 +4,8 @@ import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
 import type { BobbinContext } from "#lib/api/client.ts";
 import { organizationRole, type OrganizationRole } from "#lib/api/organizations.ts";
 import { collect } from "#lib/api/pagination.ts";
+import { fetchReposPage } from "#lib/components/profile/pages.ts";
+import type { RepoCardData } from "#lib/components/profile/types.ts";
 import { getRepoByRepoDid } from "#lib/api/records.ts";
 import { addCollaborator, removeCollaborator } from "#lib/api/repoSettings.ts";
 import { didFromUri } from "#lib/api/uri.ts";
@@ -37,23 +39,12 @@ export const listOrganizationMembers = async (
 		}));
 };
 
-export const inviteOrganizationMembers = async (
-	controllerAgent: OAuthUserAgent,
-	orgDid: Did,
-	dids: readonly Did[]
-): Promise<void> => {
-	const orgAgent = await getOrCreateDelegatedSession(controllerAgent, orgDid);
-	const editor = (await getScopePresets(orgAgent)).find((preset) => preset.name === "editor");
-	if (!editor) throw new Error("The organization's PDS does not offer an editor role.");
-	for (const did of dids) {
-		await addController(orgAgent, { controllerDid: did, grantedScopes: editor.scopes });
-	}
-};
-
 export interface MemberCollaboration {
 	repoDid: Did;
 	name: string;
 	knot: string;
+	description?: string;
+	language?: string;
 }
 
 export const listMemberCollaborations = async (
@@ -79,6 +70,62 @@ export const listMemberCollaborations = async (
 	return found.filter((collaboration) => collaboration !== null);
 };
 
+export const inviteOrganizationMembers = async (
+	controllerAgent: OAuthUserAgent,
+	orgDid: Did,
+	dids: readonly Did[],
+	repos: readonly MemberCollaboration[] = []
+): Promise<MemberCollaboration[]> => {
+	const orgAgent = await getOrCreateDelegatedSession(controllerAgent, orgDid);
+	const editor = (await getScopePresets(orgAgent)).find((preset) => preset.name === "editor");
+	if (!editor) throw new Error("The organization's PDS does not offer an editor role.");
+	for (const did of dids) {
+		await addController(orgAgent, { controllerDid: did, grantedScopes: editor.scopes });
+	}
+	const results = await Promise.all(
+		repos.map(async (repo) => {
+			const failed = await addCollaborators(orgAgent, repo.knot, repo.repoDid, dids);
+			return failed.length > 0 ? [repo] : [];
+		})
+	);
+	return results.flat();
+};
+
+const REPO_PAGE_LIMIT = 100;
+
+export const listOrganizationRepos = async (
+	ctx: BobbinContext,
+	orgDid: Did,
+	handle: string
+): Promise<MemberCollaboration[]> => {
+	const cards: RepoCardData[] = [];
+	for (let offset = 0; ; offset += REPO_PAGE_LIMIT) {
+		const page = await fetchReposPage(ctx, {
+			did: orgDid,
+			handle,
+			offset,
+			limit: REPO_PAGE_LIMIT
+		});
+		cards.push(...page.items);
+		if (!page.cursor || page.items.length === 0) break;
+	}
+	const repos = await Promise.all(
+		cards.map(async (card): Promise<MemberCollaboration | null> => {
+			if (!card.repoDid) return null;
+			const view = await getRepoByRepoDid(ctx, card.repoDid).catch(() => null);
+			if (!view?.knot) return null;
+			return {
+				repoDid: card.repoDid as Did,
+				name: card.name,
+				knot: view.knot,
+				description: card.description,
+				language: card.language
+			};
+		})
+	);
+	return repos.filter((repo) => repo !== null);
+};
+
 // remove the member first, then each grant; a failed grant comes back to the caller
 export const removeOrganizationMember = async (
 	controllerAgent: OAuthUserAgent,
@@ -100,18 +147,15 @@ export const removeOrganizationMember = async (
 	return failed;
 };
 
-export const addMembersAsCollaborators = async (
+export const addCollaborators = async (
 	orgAgent: OAuthUserAgent,
 	knot: string,
-	repoDid: Did
-): Promise<void> => {
-	const controllers = await listControllers(orgAgent);
+	repoDid: Did,
+	dids: readonly Did[]
+): Promise<Did[]> => {
+	const targets = dids.filter((did) => did !== orgAgent.sub);
 	const results = await Promise.allSettled(
-		controllers
-			.filter((controller) => controller.isActive && controller.did !== orgAgent.sub)
-			.map((controller) => addCollaborator(orgAgent, knot, repoDid, controller.did))
+		targets.map((did) => addCollaborator(orgAgent, knot, repoDid, did))
 	);
-	const failed = results.filter((result) => result.status === "rejected").length;
-	if (failed > 0)
-		throw new Error(`Could not add ${failed} organization member(s) as collaborators.`);
+	return targets.filter((_, index) => results[index]?.status === "rejected");
 };

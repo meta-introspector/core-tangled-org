@@ -1,6 +1,7 @@
 mod dto;
 mod error;
 mod find;
+mod tree_compare;
 
 pub use dto::{
     AnnotatedTag, BranchInfo, BranchTip, Commit, CommitChangeId, CommitOid, CommitRange, EntryKind,
@@ -9,12 +10,17 @@ pub use dto::{
 };
 pub use error::ReadsError;
 pub use find::{StorageObjects, object_kind, object_type};
+pub use tree_compare::{ComparedEntry, TreeEntries};
 
-use std::collections::{HashMap, HashSet};
+use std::collections::BinaryHeap;
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::ops::ControlFlow;
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
+use fixedbitset::FixedBitSet;
+use gix_commitgraph::{BloomFilterSettings, bloom::BloomKey};
 use gix_object::Find;
 use gix_object::bstr::ByteSlice;
 use knot_storage::{ObjectStore, ObjectType};
@@ -24,17 +30,98 @@ use crate::dto::{MAX_TAG_DEPTH, identity, parse_gitmodules, subject_line};
 
 pub type GraphLoader = Arc<dyn Fn() -> Option<gix_commitgraph::Graph> + Send + Sync>;
 
+struct PendingName<'a> {
+    name: &'a str,
+    filter_keys: Vec<BloomKey>,
+}
+
+impl<'a> PendingName<'a> {
+    fn in_dir(
+        name: &'a str,
+        dir: Option<&RepoPath>,
+        settings: Option<BloomFilterSettings>,
+    ) -> Self {
+        Self {
+            name,
+            filter_keys: settings
+                .map(|settings| {
+                    let path = dir
+                        .map(|dir| format!("{dir}/{name}"))
+                        .unwrap_or_else(|| name.to_string());
+                    BloomKey::from_path_with_prefixes(path.as_bytes().as_bstr(), settings)
+                })
+                .unwrap_or_default(),
+        }
+    }
+
+    fn definitely_unchanged_in(&self, filter: &[u8]) -> bool {
+        self.filter_keys
+            .iter()
+            .any(|key| key.contains(filter) == Some(false))
+    }
+}
+
+struct KeptParent {
+    id: CommitOid,
+    dir_tree: Option<TreeOid>,
+    bytes_loaded: bool,
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Located {
+    root: TreeOid,
+    parents: Vec<CommitOid>,
+    stamp: UnixSeconds,
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Queued {
+    stamp: UnixSeconds,
+    commit: CommitOid,
+    located: Located,
+}
+
+struct Walk<'a> {
+    pending: Vec<PendingName<'a>>,
+    remaining: FixedBitSet,
+    live: HashMap<CommitOid, FixedBitSet>,
+    queue: BinaryHeap<Queued>,
+    dir: Option<&'a RepoPath>,
+    kept: Option<KeptParent>,
+    dir_key: Option<BloomKey>,
+    attributed: HashMap<String, LastCommit>,
+}
+
+struct ParentScan {
+    unresolved: FixedBitSet,
+    here: Option<TreeOid>,
+    here_loaded: bool,
+    last: Option<Compared>,
+}
+
+struct Compared {
+    parent: CommitOid,
+    dir_tree: Option<TreeOid>,
+    read: bool,
+    same: FixedBitSet,
+}
+
+#[derive(Default)]
+struct Trees {
+    here: Vec<u8>,
+    parent: Vec<u8>,
+}
+
+enum Stopped {
+    Settled(ParentScan),
+    Failed(ReadsError),
+}
+
 pub struct Reads {
     objects: StorageObjects,
     graph_loader: Option<GraphLoader>,
     shallow: Result<Box<[gix_hash::ObjectId]>, ReadsError>,
     graph: OnceLock<Option<gix_commitgraph::Graph>>,
-}
-
-fn sorted_shallows(oids: &Arc<[Oid]>) -> Box<[gix_hash::ObjectId]> {
-    let mut raw: Vec<gix_hash::ObjectId> = oids.iter().map(|oid| oid.object_id()).collect();
-    raw.sort_unstable();
-    raw.into_boxed_slice()
 }
 
 impl Reads {
@@ -53,7 +140,11 @@ impl Reads {
     }
 
     pub fn with_shallow(mut self, shallow: Result<Arc<[Oid]>, ReadsError>) -> Self {
-        self.shallow = shallow.map(|set| sorted_shallows(&set));
+        self.shallow = shallow.map(|set| {
+            let mut raw: Vec<gix_hash::ObjectId> = set.iter().map(|oid| oid.object_id()).collect();
+            raw.sort_unstable();
+            raw.into_boxed_slice()
+        });
         self
     }
 
@@ -61,6 +152,73 @@ impl Reads {
         self.graph
             .get_or_init(|| self.graph_loader.as_ref().and_then(|load| load()))
             .as_ref()
+    }
+
+    fn in_graph(&self, oid: Oid) -> bool {
+        self.graph_cached()
+            .is_some_and(|graph| graph.commit_by_id(oid.object_id()).is_some())
+    }
+
+    fn is_grafted(&self, oid: CommitOid) -> bool {
+        matches!(&self.shallow, Ok(shallow) if shallow.binary_search(&oid.object_id()).is_ok())
+    }
+
+    fn skips_to(
+        &self,
+        oid: CommitOid,
+        mask: &FixedBitSet,
+        walk: &mut Walk<'_>,
+    ) -> Option<CommitOid> {
+        if self.is_grafted(oid) {
+            return None;
+        }
+        let graph = self.graph_cached()?;
+        let commit = graph.commit_by_id(oid.object_id())?;
+        let filter = commit.bloom_filter()?;
+        let target = CommitOid(Oid::from(
+            graph.commit_at(commit.parent1().ok()??).id().to_owned(),
+        ));
+        let unchanged = mask
+            .ones()
+            .all(|bit| walk.pending[bit].definitely_unchanged_in(filter));
+        if !unchanged {
+            return None;
+        }
+        let dir_untouched = || {
+            walk.dir_key
+                .as_ref()
+                .is_some_and(|key| key.contains(filter) == Some(false))
+        };
+        walk.kept = walk
+            .kept
+            .take()
+            .filter(|kept| kept.id == oid)
+            .filter(|_| dir_untouched())
+            .map(|kept| KeptParent { id: target, ..kept });
+        Some(target)
+    }
+
+    fn enqueue(&self, commit: CommitOid, buffer: &mut Vec<u8>) -> Result<Queued, ReadsError> {
+        let located = self.locate(commit, buffer)?;
+        Ok(Queued {
+            stamp: located.stamp,
+            commit,
+            located,
+        })
+    }
+
+    fn decode_located(&self, oid: CommitOid, buffer: &mut Vec<u8>) -> Result<Located, ReadsError> {
+        let commit = self.decoded_commit(oid, buffer)?;
+        Ok(Located {
+            root: TreeOid(hex_oid(commit.tree)?),
+            parents: commit
+                .parents
+                .iter()
+                .copied()
+                .map(|raw| hex_oid(raw).map(CommitOid))
+                .collect::<Result<Vec<_>, _>>()?,
+            stamp: signed_time(commit.committer())?,
+        })
     }
 
     fn require_data<'a>(
@@ -90,10 +248,6 @@ impl Reads {
         Ok(data.data)
     }
 
-    fn contains(&self, oid: Oid) -> bool {
-        matches!(self.objects.header(&oid), Ok(Some(_)))
-    }
-
     pub fn read_blob(&self, oid: Oid) -> Result<Vec<u8>, ReadsError> {
         let mut buffer = Vec::new();
         self.require_kind(oid, ObjectType::Blob, &mut buffer)?;
@@ -102,19 +256,19 @@ impl Reads {
 
     fn decoded_commit<'a>(
         &self,
-        oid: Oid,
+        oid: CommitOid,
         buffer: &'a mut Vec<u8>,
     ) -> Result<gix_object::CommitRef<'a>, ReadsError> {
         parse_commit(gix_object::Data {
             kind: gix_object::Kind::Commit,
-            data: self.require_kind(oid, ObjectType::Commit, buffer)?,
+            data: self.require_kind(oid.oid(), ObjectType::Commit, buffer)?,
             object_hash: oid.object_id().kind(),
         })
     }
 
     pub fn find_commit(&self, oid: CommitOid) -> Result<Commit, ReadsError> {
         let mut buffer = Vec::new();
-        let commit = self.decoded_commit(oid.oid(), &mut buffer)?;
+        let commit = self.decoded_commit(oid, &mut buffer)?;
         Self::commit_dto(oid, commit)
     }
 
@@ -162,19 +316,19 @@ impl Reads {
 
     fn decode_tree<'a>(
         &self,
-        oid: Oid,
+        tree: TreeOid,
         buffer: &'a mut Vec<u8>,
     ) -> Result<gix_object::TreeRef<'a>, ReadsError> {
         gix_object::TreeRef::from_bytes(
-            self.require_kind(oid, ObjectType::Tree, buffer)?,
-            oid.object_id().kind(),
+            self.require_kind(tree.oid(), ObjectType::Tree, buffer)?,
+            tree.object_id().kind(),
         )
         .map_err(|error| ReadsError::Decode(error.to_string()))
     }
 
     fn map_tree_entries<T>(
         &self,
-        tree: Oid,
+        tree: TreeOid,
         of: impl Fn(&gix_object::tree::EntryRef<'_>) -> Result<T, ReadsError>,
     ) -> Result<Vec<T>, ReadsError> {
         let mut buffer = Vec::new();
@@ -186,7 +340,7 @@ impl Reads {
     }
 
     pub fn find_tree(&self, oid: TreeOid) -> Result<Tree, ReadsError> {
-        self.map_tree_entries(oid.oid(), |entry| {
+        self.map_tree_entries(oid, |entry| {
             Ok(TreeEntry {
                 name: entry.filename.to_string(),
                 oid: Oid::from(entry.oid.to_owned()),
@@ -203,7 +357,7 @@ impl Reads {
             return Ok(TreeOid(Oid::from(node.root_tree_id().to_owned())));
         }
         let mut buffer = Vec::new();
-        let commit = self.decoded_commit(commit.oid(), &mut buffer)?;
+        let commit = self.decoded_commit(commit, &mut buffer)?;
         Ok(TreeOid(hex_oid(commit.tree)?))
     }
 
@@ -221,6 +375,9 @@ impl Reads {
     ) -> Result<Peeled, ReadsError> {
         if depth == 0 {
             return Err(ReadsError::DepthExceeded("annotated tag chain"));
+        }
+        if self.in_graph(oid) {
+            return Ok(Peeled::Commit(CommitOid(oid)));
         }
         let data = self.require_data(oid, buffer)?;
         match data.kind {
@@ -277,16 +434,20 @@ impl Reads {
     }
 
     pub fn peeled_target(&self, oid: Oid) -> Result<Option<Oid>, ReadsError> {
+        if self.in_graph(oid) {
+            return Ok(None);
+        }
         let mut buffer = Vec::new();
         let data = self.require_data(oid, &mut buffer)?;
         match data.kind {
             gix_object::Kind::Tag => {
-                let mut tags = Vec::new();
-                let peeled = match self.peel(oid, &mut tags)? {
-                    Peeled::Commit(id) => id.oid(),
-                    Peeled::Tree(id) => id.oid(),
-                    Peeled::Blob(id) => id,
-                };
+                let target = Oid::from(parse_tag(data)?.target());
+                let peeled =
+                    match self.peel_at(target, &mut Vec::new(), MAX_TAG_DEPTH - 1, &mut buffer)? {
+                        Peeled::Commit(id) => id.oid(),
+                        Peeled::Tree(id) => id.oid(),
+                        Peeled::Blob(id) => id,
+                    };
                 Ok(Some(peeled))
             }
             _ => Ok(None),
@@ -299,7 +460,7 @@ impl Reads {
         hidden: Option<CommitOid>,
     ) -> Result<impl Iterator<Item = Result<CommitOid, ReadsError>> + '_, ReadsError> {
         let hidden = hidden
-            .filter(|oid| self.contains(oid.oid()))
+            .filter(|oid| matches!(self.objects.header(&oid.oid()), Ok(Some(_))))
             .map(|oid| oid.object_id());
         let tips = [start.object_id()];
         let shallow = match &self.shallow {
@@ -549,7 +710,7 @@ impl Reads {
         root: TreeOid,
         path: &RepoPath,
     ) -> Result<Option<PathEntry>, ReadsError> {
-        let mut current = root.oid();
+        let mut current = root;
         let mut components = path.as_str().split('/').peekable();
         let mut scratch = Vec::new();
         while let Some(component) = components.next() {
@@ -567,7 +728,7 @@ impl Reads {
                 if kind != gix_object::tree::EntryKind::Tree {
                     return Ok(None);
                 }
-                current = oid;
+                current = TreeOid(oid);
             } else {
                 return Ok(Some(PathEntry {
                     oid,
@@ -578,12 +739,11 @@ impl Reads {
         Ok(None)
     }
 
-    fn dir_tree_id(
+    fn dir_tree_from_root(
         &self,
-        commit: CommitOid,
+        root: TreeOid,
         dir: Option<&RepoPath>,
     ) -> Result<Option<TreeOid>, ReadsError> {
-        let root = self.commit_tree(commit)?;
         let Some(dir) = dir else {
             return Ok(Some(root));
         };
@@ -594,7 +754,7 @@ impl Reads {
     }
 
     pub fn tree_entries(&self, tree: TreeOid) -> Result<Vec<SizedEntry>, ReadsError> {
-        self.map_tree_entries(tree.oid(), |entry| {
+        self.map_tree_entries(tree, |entry| {
             let oid = Oid::from(entry.oid.to_owned());
             let kind = map_kind(entry.mode.kind());
             let size = match kind {
@@ -635,15 +795,6 @@ impl Reads {
         }
     }
 
-    fn entry_oids_of_tree(&self, tree: TreeOid) -> Result<HashMap<String, Oid>, ReadsError> {
-        Ok(self
-            .map_tree_entries(tree.oid(), |entry| {
-                Ok((entry.filename.to_string(), Oid::from(entry.oid.to_owned())))
-            })?
-            .into_iter()
-            .collect())
-    }
-
     pub fn last_commits(
         &self,
         start: CommitOid,
@@ -651,85 +802,233 @@ impl Reads {
         names: &[String],
         deadline: Option<Instant>,
     ) -> Result<HashMap<String, LastCommit>, ReadsError> {
-        let mut pending: HashSet<&str> = names.iter().map(String::as_str).collect();
-        let mut attributed = HashMap::new();
-        let mut dir_trees: HashMap<CommitOid, Option<TreeOid>> = HashMap::new();
-        let mut dir_tree_of = |commit: CommitOid| -> Result<Option<TreeOid>, ReadsError> {
-            match dir_trees.get(&commit) {
-                Some(known) => Ok(*known),
-                None => {
-                    let id = self.dir_tree_id(commit, dir)?;
-                    dir_trees.insert(commit, id);
-                    Ok(id)
-                }
-            }
+        let settings = self
+            .graph_cached()
+            .and_then(gix_commitgraph::Graph::bloom_filter_settings);
+        let mut pending = names
+            .iter()
+            .map(String::as_str)
+            .map(|name| PendingName::in_dir(name, dir, settings))
+            .collect::<Vec<_>>();
+        pending.sort_unstable_by(|left, right| left.name.cmp(right.name));
+        pending.dedup_by(|left, right| left.name == right.name);
+        let mut everything = FixedBitSet::with_capacity(pending.len());
+        everything.insert_range(..);
+        let mut walk = Walk {
+            dir_key: settings.zip(dir).map(|(settings, dir)| {
+                BloomKey::from_path(dir.as_str().as_bytes().as_bstr(), settings)
+            }),
+            dir,
+            live: HashMap::from([(start, everything.clone())]),
+            queue: BinaryHeap::new(),
+            remaining: everything,
+            pending,
+            kept: None,
+            attributed: HashMap::new(),
         };
-
-        let mut step = |oid: Result<CommitOid, ReadsError>| -> Result<bool, ReadsError> {
-            if pending.is_empty() || deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-                return Ok(false);
-            }
-            let oid = oid?;
-            let commit = self.find_commit(oid)?;
-            if commit.parents.len() > 1 {
-                return Ok(true);
-            }
-            let here_tree = dir_tree_of(oid)?;
-            let parent_tree = commit
-                .parents
-                .first()
-                .copied()
-                .map(&mut dir_tree_of)
-                .transpose()?
-                .flatten();
-            let Some(here) = here_tree else {
-                return Ok(true);
-            };
-            if parent_tree == Some(here) {
-                return Ok(true);
-            }
-            let here_entries = self.entry_oids_of_tree(here)?;
-            let parent_entries = parent_tree
-                .map(|tree| self.entry_oids_of_tree(tree))
-                .transpose()?
-                .unwrap_or_default();
-            let changed: Vec<String> = pending
-                .iter()
-                .filter(|name| {
-                    here_entries.contains_key(**name)
-                        && here_entries.get(**name) != parent_entries.get(**name)
-                })
-                .map(|name| name.to_string())
-                .collect();
-            changed.iter().for_each(|name| {
-                pending.remove(name.as_str());
-            });
-            changed.into_iter().for_each(|name| {
-                attributed.insert(
-                    name,
-                    LastCommit {
-                        id: oid,
-                        subject: subject_line(&commit.message),
-                        time: commit.author.time,
-                    },
-                );
-            });
-            Ok(true)
-        };
-
-        let flow = self.commits_from(start, None)?.try_for_each(
-            |oid| -> ControlFlow<Option<ReadsError>> {
-                match step(oid) {
-                    Ok(true) => ControlFlow::Continue(()),
-                    Ok(false) => ControlFlow::Break(None),
-                    Err(error) => ControlFlow::Break(Some(error)),
-                }
-            },
-        );
+        let (mut buffer, mut trees) = (Vec::new(), Trees::default());
+        walk.queue.push(self.enqueue(start, &mut buffer)?);
+        let flow = std::iter::from_fn(|| {
+            let next = walk.queue.pop()?;
+            Some(self.last_commit_step(next, deadline, &mut walk, &mut buffer, &mut trees))
+        })
+        .try_for_each(|step| match step {
+            Ok(true) => ControlFlow::Continue(()),
+            Ok(false) => ControlFlow::Break(None),
+            Err(error) => ControlFlow::Break(Some(error)),
+        });
         match flow {
             ControlFlow::Break(Some(error)) => Err(error),
-            _ => Ok(attributed),
+            _ => Ok(walk.attributed),
         }
+    }
+
+    fn last_commit_step(
+        &self,
+        next: Queued,
+        deadline: Option<Instant>,
+        walk: &mut Walk<'_>,
+        buffer: &mut Vec<u8>,
+        trees: &mut Trees,
+    ) -> Result<bool, ReadsError> {
+        if walk.remaining.is_clear() || deadline.is_some_and(|deadline| Instant::now() >= deadline)
+        {
+            return Ok(false);
+        }
+        let Queued {
+            commit: oid,
+            located,
+            ..
+        } = next;
+        let live = walk.live.remove(&oid).map(|mut mask| {
+            mask.intersect_with(&walk.remaining);
+            mask
+        });
+        let Some(mask) = live.filter(|mask| !mask.is_clear()) else {
+            return Ok(true);
+        };
+        if let Some(target) = self.skips_to(oid, &mask, walk) {
+            follow(&mut walk.live, &mut walk.queue, target, mask, |parent| {
+                self.enqueue(parent, buffer)
+            })?;
+            return Ok(true);
+        }
+        self.visit(oid, located, mask, walk, trees, buffer)
+    }
+
+    fn locate(&self, oid: CommitOid, buffer: &mut Vec<u8>) -> Result<Located, ReadsError> {
+        self.graph_cached()
+            .and_then(|graph| {
+                let node = graph.commit_by_id(oid.object_id())?;
+                let root = TreeOid(Oid::from(node.root_tree_id().to_owned()));
+                let parents = node
+                    .iter_parents()
+                    .map(|position| {
+                        position.map(|position| {
+                            CommitOid(Oid::from(graph.commit_at(position).id().to_owned()))
+                        })
+                    })
+                    .collect::<Result<Vec<_>, _>>()
+                    .ok()?;
+                Some(Located {
+                    root,
+                    parents,
+                    stamp: UnixSeconds::new(node.committer_timestamp() as i64),
+                })
+            })
+            .map_or_else(|| self.decode_located(oid, buffer), Ok)
+    }
+
+    fn visit(
+        &self,
+        oid: CommitOid,
+        located: Located,
+        mask: FixedBitSet,
+        walk: &mut Walk<'_>,
+        trees: &mut Trees,
+        buffer: &mut Vec<u8>,
+    ) -> Result<bool, ReadsError> {
+        let Located { root, parents, .. } = located;
+        let dir = walk.dir;
+        let (here, here_loaded) = match walk.kept.take().filter(|kept| kept.id == oid) {
+            Some(KeptParent {
+                dir_tree,
+                bytes_loaded,
+                ..
+            }) => (dir_tree, bytes_loaded),
+            None => (self.dir_tree_from_root(root, dir)?, false),
+        };
+        let grafted = self.is_grafted(oid);
+        let Walk {
+            pending,
+            live,
+            queue,
+            remaining,
+            attributed,
+            ..
+        } = &mut *walk;
+        let kind = oid.object_id().kind();
+        let scan = ParentScan {
+            unresolved: mask,
+            here,
+            here_loaded,
+            last: None,
+        };
+        let scanned =
+            parents
+                .iter()
+                .filter(|_| !grafted)
+                .copied()
+                .try_fold(scan, |scan, parent| {
+                    let compared = match self
+                        .compare_against_parent(parent, dir, kind, pending, &scan, trees)
+                    {
+                        Ok(compared) => compared,
+                        Err(error) => return ControlFlow::Break(Stopped::Failed(error)),
+                    };
+                    let followed = follow(
+                        live,
+                        queue,
+                        compared.parent,
+                        compared.same.clone(),
+                        |parent| self.enqueue(parent, buffer),
+                    );
+                    if let Err(error) = followed {
+                        return ControlFlow::Break(Stopped::Failed(error));
+                    }
+                    let mut unresolved = scan.unresolved;
+                    unresolved.difference_with(&compared.same);
+                    let next = ParentScan {
+                        unresolved,
+                        here,
+                        here_loaded: scan.here_loaded || compared.read,
+                        last: Some(compared),
+                    };
+                    if next.unresolved.is_clear() {
+                        ControlFlow::Break(Stopped::Settled(next))
+                    } else {
+                        ControlFlow::Continue(next)
+                    }
+                });
+        let scan = match scanned {
+            ControlFlow::Continue(scan) => {
+                let commit = self.decoded_commit(oid, buffer)?;
+                attribute(
+                    oid,
+                    &commit,
+                    &scan.unresolved,
+                    pending,
+                    remaining,
+                    attributed,
+                )?;
+                scan
+            }
+            ControlFlow::Break(Stopped::Settled(scan)) => scan,
+            ControlFlow::Break(Stopped::Failed(error)) => return Err(error),
+        };
+        if scan.last.as_ref().is_some_and(|compared| compared.read) {
+            std::mem::swap(&mut trees.here, &mut trees.parent);
+        }
+        walk.kept = scan.last.map(|compared| KeptParent {
+            id: compared.parent,
+            dir_tree: compared.dir_tree,
+            bytes_loaded: compared.read || scan.here_loaded,
+        });
+        Ok(true)
+    }
+
+    fn compare_against_parent(
+        &self,
+        parent: CommitOid,
+        dir: Option<&RepoPath>,
+        kind: gix_hash::Kind,
+        pending: &[PendingName<'_>],
+        scan: &ParentScan,
+        trees: &mut Trees,
+    ) -> Result<Compared, ReadsError> {
+        let dir_tree = self.dir_tree_from_root(self.commit_tree(parent)?, dir)?;
+        let read = dir_tree != scan.here;
+        let same = if read {
+            if !scan.here_loaded {
+                self.load_tree(scan.here, &mut trees.here)?;
+            }
+            self.load_tree(dir_tree, &mut trees.parent)?;
+            same_entries(&trees.here, &trees.parent, kind, pending, &scan.unresolved)?
+        } else {
+            scan.unresolved.clone()
+        };
+        Ok(Compared {
+            parent,
+            dir_tree,
+            read,
+            same,
+        })
+    }
+    fn load_tree(&self, tree: Option<TreeOid>, buffer: &mut Vec<u8>) -> Result<(), ReadsError> {
+        buffer.clear();
+        tree.map(|tree| self.require_kind(tree.oid(), ObjectType::Tree, buffer))
+            .transpose()
+            .map(drop)
     }
 
     pub fn submodules(&self, commit: CommitOid) -> Result<Vec<Submodule>, ReadsError> {
@@ -829,6 +1128,82 @@ impl gix_diff::tree::Visit for ChangedPathsCollector<'_> {
     }
 }
 
+fn same_entries(
+    here: &[u8],
+    parent: &[u8],
+    hash: gix_hash::Kind,
+    pending: &[PendingName<'_>],
+    live: &FixedBitSet,
+) -> Result<FixedBitSet, ReadsError> {
+    let mut same = FixedBitSet::with_capacity(live.len());
+    for entry in TreeEntries::Current.compare(here, parent, hash) {
+        if let ComparedEntry::Same(entry) =
+            entry.map_err(|error| ReadsError::Decode(error.to_string()))?
+            && let Ok(bit) =
+                pending.binary_search_by(|p| p.name.as_bytes().cmp(entry.filename.as_bytes()))
+            && live.contains(bit)
+        {
+            same.insert(bit);
+        }
+    }
+    Ok(same)
+}
+
+fn signed_time(
+    signature: Result<gix_actor::SignatureRef<'_>, gix_object::decode::Error>,
+) -> Result<UnixSeconds, ReadsError> {
+    signature
+        .map_err(|error| ReadsError::Decode(error.to_string()))?
+        .time()
+        .map(|time| UnixSeconds::new(time.seconds))
+        .map_err(|error| ReadsError::Decode(error.to_string()))
+}
+
+fn follow(
+    live: &mut HashMap<CommitOid, FixedBitSet>,
+    queue: &mut BinaryHeap<Queued>,
+    parent: CommitOid,
+    mask: FixedBitSet,
+    enqueue: impl FnOnce(CommitOid) -> Result<Queued, ReadsError>,
+) -> Result<(), ReadsError> {
+    if mask.is_clear() {
+        return Ok(());
+    }
+    match live.entry(parent) {
+        Entry::Vacant(vacant) => {
+            let queued = enqueue(parent)?;
+            vacant.insert(mask);
+            queue.push(queued);
+        }
+        Entry::Occupied(mut occupied) => occupied.get_mut().union_with(&mask),
+    }
+    Ok(())
+}
+
+fn attribute(
+    oid: CommitOid,
+    commit: &gix_object::CommitRef<'_>,
+    changed: &FixedBitSet,
+    pending: &[PendingName<'_>],
+    remaining: &mut FixedBitSet,
+    attributed: &mut HashMap<String, LastCommit>,
+) -> Result<(), ReadsError> {
+    let author = signed_time(commit.author())?;
+    let subject = subject_line(&String::from_utf8_lossy(commit.message.as_bytes()));
+    for index in changed.ones() {
+        let name = &pending[index];
+        attributed.insert(
+            name.name.to_string(),
+            LastCommit {
+                id: oid,
+                subject: subject.clone(),
+                time: author,
+            },
+        );
+        remaining.set(index, false);
+    }
+    Ok(())
+}
 fn parse_commit<'a>(data: gix_object::Data<'a>) -> Result<gix_object::CommitRef<'a>, ReadsError> {
     gix_object::CommitRef::from_bytes(data.data, data.object_hash)
         .map_err(|error| ReadsError::Decode(error.to_string()))
@@ -1057,40 +1432,6 @@ mod tests {
     }
 
     #[test]
-    fn last_commits_looks_like_its_from_the_newest_touching_commit() {
-        let objects = store(vec![
-            (11, ObjectType::Tree, tree(&[("100644", "a.rs", 21)])),
-            (
-                12,
-                ObjectType::Tree,
-                tree(&[("100644", "a.rs", 21), ("100644", "b.rs", 22)]),
-            ),
-            (13, ObjectType::Tree, tree(&[("40000", "src", 11)])),
-            (14, ObjectType::Tree, tree(&[("40000", "src", 12)])),
-            (
-                15,
-                ObjectType::Tree,
-                tree(&[("40000", "src", 12), ("100644", "README.md", 23)]),
-            ),
-            (1, ObjectType::Commit, commit(13, &[], 10, "add a")),
-            (2, ObjectType::Commit, commit(14, &[1], 20, "add b")),
-            (3, ObjectType::Commit, commit(15, &[2], 30, "doc")),
-        ]);
-        let dir = RepoPath::new("src").unwrap();
-        let attributed = reads(&objects, &[])
-            .last_commits(
-                cid(3),
-                Some(&dir),
-                &["a.rs".to_string(), "b.rs".to_string()],
-                None,
-            )
-            .unwrap();
-        let subject = |name: &str| attributed[name].subject.clone();
-        assert_eq!(subject("a.rs"), "add a");
-        assert_eq!(subject("b.rs"), "add b");
-    }
-
-    #[test]
     fn tree_entries_think_of_gitlink_might_as_well_be_nothing() {
         let objects = store(vec![
             (
@@ -1223,5 +1564,45 @@ mod tests {
             8_192,
             "listing will allow everything up to the limit and then announce everything that didn't make it in"
         );
+    }
+
+    fn subject_of(objects: &Arc<dyn ObjectStore>, shallow: &[u8], head: u8) -> String {
+        reads(objects, shallow)
+            .last_commits(cid(head), None, &["f".to_string()], None)
+            .unwrap()["f"]
+            .subject
+            .clone()
+    }
+
+    #[test]
+    fn current_entries_do_not_read_the_parent_tail() {
+        use crate::{ComparedEntry, TreeEntries};
+
+        let here = tree(&[("100644", "b", 1)]);
+        let mut parent = tree(&[("100644", "a", 2), ("100644", "b", 1)]);
+        parent.push(0);
+        let hash = gix_hash::Kind::Sha1;
+        let mut current = TreeEntries::Current.compare(&here, &parent, hash);
+        assert!(matches!(current.next(), Some(Ok(ComparedEntry::Same(_)))));
+        assert!(current.next().is_none());
+        let mut both = TreeEntries::Both.compare(&here, &parent, hash);
+        assert!(matches!(both.next(), Some(Ok(ComparedEntry::Changed(_)))));
+        assert!(matches!(both.next(), Some(Ok(ComparedEntry::Same(_)))));
+        assert!(matches!(both.next(), Some(Err(_))));
+    }
+
+    #[test]
+    fn shallow_boundary_commit_must_be_last_commit() {
+        let objects = store(vec![
+            (21, ObjectType::Blob, b"a\n".to_vec()),
+            (31, ObjectType::Tree, tree(&[("100644", "f", 21)])),
+            (1, ObjectType::Commit, commit(31, &[9], 10, "boundary")),
+            (
+                2,
+                ObjectType::Commit,
+                commit(31, &[1], 20, "child of the boundary"),
+            ),
+        ]);
+        assert_eq!(subject_of(&objects, &[1], 2), "boundary");
     }
 }

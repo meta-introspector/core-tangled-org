@@ -6,12 +6,11 @@ use url::Url;
 use knot_git::{Filter, Haves, RefUpdate, Repo, Wants};
 use knot_pack::{FetchError, HaveOids, MaxWireBytes, UpstreamRefs, WantOids};
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{ObjectFormat, Oid, OriginUrl, OwnerDid, RefName, RepoDid, RepoName, RepoRkey};
+use knot_types::{ClonePath, ObjectFormat, Oid, OriginUrl, OwnerDid, OwnerRef, RefName, RepoDid};
 
 use crate::body::SourceUrl;
 use crate::error::XrpcError;
-use crate::query::RepoArg;
-use crate::reads::{HostedRepo, repo_not_found, require_hosted, resolve_repo};
+use crate::reads::{HostedRepo, require_hosted};
 use crate::{XrpcState, run_blocking};
 
 #[derive(Clone)]
@@ -22,7 +21,7 @@ pub(crate) enum Upstream {
 
 pub(crate) enum LocalPath {
     Did(RepoDid),
-    Named { owner: OwnerDid, name: RepoName },
+    Named { owner: OwnerDid, path: ClonePath },
 }
 
 impl LocalPath {
@@ -39,34 +38,26 @@ impl LocalPath {
     }
 
     fn named(owner: OwnerDid, name: &str) -> Result<Self, &'static str> {
-        let name = name.strip_suffix(".git").unwrap_or(name);
-        RepoName::new(name)
-            .map(|name| Self::Named { owner, name })
-            .map_err(|_| "name segment isn't a valid repo name")
+        ClonePath::parse(name)
+            .map(|path| Self::Named { owner, path })
+            .ok_or("name segment isn't a valid repo name")
     }
 }
 
-pub(crate) fn resolve_by_name<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
-    owner: &OwnerDid,
-    name: &RepoName,
-) -> Result<HostedRepo, XrpcError> {
-    let rkey = RepoRkey::new(name.as_str()).map_err(|_| repo_not_found())?;
-    let owner = owner.clone();
-    resolve_repo(state, &RepoArg::OwnerRkey { owner, rkey })
-}
-
-fn resolve_local<H: HttpTransport, C: Clock>(
+async fn resolve_local<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     path: &LocalPath,
 ) -> Result<HostedRepo, XrpcError> {
     match path {
         LocalPath::Did(did) => require_hosted(state, did.clone()),
-        LocalPath::Named { owner, name } => resolve_by_name(state, owner, name),
+        LocalPath::Named { owner, path } => {
+            let did = crate::resolve_declared(state, &OwnerRef::Did(owner.clone()), path).await?;
+            require_hosted(state, did)
+        }
     }
 }
 
-pub(crate) fn resolve_upstream<H: HttpTransport, C: Clock>(
+pub(crate) async fn resolve_upstream<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     source: &SourceUrl,
 ) -> Result<Upstream, XrpcError> {
@@ -85,10 +76,9 @@ pub(crate) fn resolve_upstream<H: HttpTransport, C: Clock>(
             .path_segments()
             .map(|segments| segments.filter(|segment| !segment.is_empty()).collect())
             .unwrap_or_default();
-        return LocalPath::from_segments(&segments)
-            .map_err(|reason| XrpcError::invalid_request(format!("fork source {reason}")))
-            .and_then(|path| resolve_local(state, &path))
-            .map(Upstream::Local);
+        let path = LocalPath::from_segments(&segments)
+            .map_err(|reason| XrpcError::invalid_request(format!("fork source {reason}")))?;
+        return resolve_local(state, &path).await.map(Upstream::Local);
     }
     Ok(Upstream::Remote(url.clone()))
 }
@@ -104,7 +94,7 @@ impl ForkSource {
         state: &XrpcState<H, C>,
         origin: &SourceUrl,
     ) -> Result<Self, XrpcError> {
-        let upstream = resolve_upstream(state, origin)?;
+        let upstream = resolve_upstream(state, origin).await?;
         let prefixes = ["HEAD", "refs/heads/", "refs/tags/"]
             .iter()
             .map(|prefix| prefix.to_string())
@@ -287,7 +277,7 @@ pub(crate) async fn fetch_commit<H: HttpTransport, C: Clock>(
     )
     .await?
     .url;
-    let upstream = resolve_upstream(state, &origin)?;
+    let upstream = resolve_upstream(state, &origin).await?;
     let layout = state.layout.clone();
     let target = repo.clone();
     let (haves, object_format) = run_blocking(move || {

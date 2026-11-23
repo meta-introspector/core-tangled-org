@@ -11,7 +11,7 @@
 	import Dropdown from "#lib/components/ui/Dropdown.svelte";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
 	import { profileLinkTarget } from "#lib/components/profile/profileLinks.ts";
-	import { formatCount, pluralize } from "#lib/format.ts";
+	import { formatCount, plural } from "#lib/format.ts";
 	import { safeHref } from "#lib/safeHref.ts";
 
 	interface Props {
@@ -55,7 +55,7 @@
 		className
 	)}
 >
-	<div class="flex items-center gap-xs px-xs py-2xs">
+	<div class="flex items-center gap-sm px-xs py-2xs">
 		<UsersRound class="size-3.5 shrink-0" aria-hidden="true" />
 		<Link
 			data-testid="followersCount"
@@ -67,10 +67,12 @@
 			variant="inherit"
 			size="small"
 		>
-			{pluralize(followers, "follower", "followers")}
+			<span class="text-foreground-subtle">
+				<span class="text-foreground-default">{formatCount(followers)}</span>
+				{plural(followers, "follower", "followers")}
+			</span>
 		</Link>
 		{#if following !== undefined}
-			<span class="text-foreground-muted">·</span>
 			<Link
 				data-testid="followingCount"
 				data-count={following}
@@ -80,8 +82,11 @@
 				)}
 				variant="inherit"
 				size="small"
+				class="ms-2xs"
 			>
-				{formatCount(following)} following
+				<span class="text-foreground-subtle">
+					<span class="text-foreground-default">{formatCount(following)}</span> following
+				</span>
 			</Link>
 		{/if}
 	</div>

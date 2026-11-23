@@ -39,6 +39,7 @@ fn pktline(data: &[u8]) -> Vec<u8> {
     out
 }
 
+#[allow(clippy::print_stdout, reason = "it's only an example anyway")]
 fn main() {
     let max_threads = std::env::var("KNOT_MAX_THREADS")
         .ok()

@@ -44,6 +44,7 @@ fn node_blocks(blocks: &BTreeMap<Cid, Bytes>, cid: Cid, nodes: &mut BTreeMap<Cid
     });
 }
 
+#[allow(clippy::print_stderr, reason = "prints are fine in tests tbh")]
 #[tokio::test]
 async fn the_builder_reproduces_every_exported_tree_node_for_node() {
     let Some(dir) = export_dir() else {

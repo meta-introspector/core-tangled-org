@@ -34,7 +34,11 @@
 	import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
 	import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
 	import { listDelegatedAccounts } from "#lib/api/delegation.ts";
-	import { addMembersAsCollaborators } from "#lib/api/orgMembers.ts";
+	import {
+		addCollaborators,
+		listOrganizationMembers,
+		type OrganizationMember
+	} from "#lib/api/orgMembers.ts";
 	import {
 		BRANCH_NAME_MAX_BYTES,
 		branchNameProblem,
@@ -48,6 +52,7 @@
 	} from "#lib/api/preferences.ts";
 	import { getAuth, type AuthAccount } from "#lib/auth.svelte.ts";
 	import AccountSelector from "#lib/components/auth/AccountSelector.svelte";
+	import OrganizationMemberTable from "#lib/components/organization/OrganizationMemberTable.svelte";
 	import ServicePicker, {
 		OTHER_SERVICE,
 		chosenHost
@@ -123,6 +128,40 @@
 				})
 				.finally(() => {
 					if (current) ownersLoading = false;
+				});
+		}
+		return () => {
+			current = false;
+		};
+	});
+	const ownerIsOrganization = $derived(organizations.some((org) => org.did === owner?.did));
+	let members = $state<OrganizationMember[]>([]);
+	let selectedMembers = $state<string[]>([]);
+	let membersLoading = $state(false);
+	let membersError = $state<string | null>(null);
+	$effect(() => {
+		const orgDid = ownerIsOrganization ? owner?.did : undefined;
+		const controllerDid = user?.did;
+		let current = true;
+		members = [];
+		selectedMembers = [];
+		membersError = null;
+		membersLoading = Boolean(orgDid && controllerDid);
+		if (orgDid && controllerDid) {
+			void auth
+				.agentFor(controllerDid, { relogin: false })
+				.then((agent) => listOrganizationMembers(agent, orgDid as Did))
+				.then((list) => {
+					if (!current) return;
+					members = list;
+					selectedMembers = list.map((member) => member.did);
+				})
+				.catch((cause) => {
+					if (current)
+						membersError = `Could not load members: ${cause instanceof Error ? cause.message : String(cause)}`;
+				})
+				.finally(() => {
+					if (current) membersLoading = false;
 				});
 		}
 		return () => {
@@ -217,13 +256,15 @@
 		);
 		const home = `/${repo.ownerHandle}/${repo.name.toLowerCase()}`;
 		const ownedByOrganization = organizations.some((org) => org.did === selectedOwner.did);
+		const collaborators = ownedByOrganization ? (selectedMembers as Did[]) : [];
 		// the repo exists by now, so a failed grant goes to access settings instead of failing the form
-		const destination = ownedByOrganization
-			? await addMembersAsCollaborators(agent, selectedKnot, repo.repoDid).then(
-					() => home,
-					() => `${home}/settings/access`
-				)
-			: home;
+		const destination =
+			collaborators.length > 0
+				? await addCollaborators(agent, selectedKnot, repo.repoDid, collaborators).then(
+						(failed) => (failed.length === 0 ? home : `${home}/settings/access`),
+						() => `${home}/settings/access`
+					)
+				: home;
 		await goto(resolve(destination as "/"));
 	});
 
@@ -364,6 +405,30 @@
 		</div>
 	</FormStep>
 
+	{#if ownerIsOrganization}
+		<FormStep
+			step={3}
+			title="Collaborators"
+			description="Members of the organization to add as collaborators on this repository."
+		>
+			{#if membersLoading}
+				<p
+					class="flex items-center gap-xs typography-paragraph-small text-foreground-muted"
+				>
+					<Spinner class="size-4" />
+					Loading members…
+				</p>
+			{:else}
+				<OrganizationMemberTable
+					{members}
+					bind:selected={selectedMembers}
+					disabled={action.loading}
+				/>
+			{/if}
+			<ErrorAlert label={membersError ?? undefined} />
+		</FormStep>
+	{/if}
+
 	<FormStepDisclosure title="Advanced" last>
 		<Field label="Select a spindle" group>
 			<ServicePicker
@@ -391,7 +456,12 @@
 			type="submit"
 			icon={action.loading ? undefined : icon}
 			aria-busy={action.loading}
-			disabled={!user || !selectedKnot || !!nameError || !!branchError || action.loading}
+			disabled={!user ||
+				!selectedKnot ||
+				!!nameError ||
+				!!branchError ||
+				membersLoading ||
+				action.loading}
 		>
 			{#if action.loading}
 				<Spinner class={buttonIcon()} />

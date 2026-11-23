@@ -19,7 +19,7 @@ func init() {
 // RECORDTYPE: GraphAttestation
 type GraphAttestation struct {
 	LexiconTypeID string `json:"$type,const=org.tangled.graph.attestation" cborgen:"$type,const=org.tangled.graph.attestation"`
-	// change: The Git Object ID of the COB change that made the knot-side record.
+	// change: The Git Object ID of the chain commit that wrote the knot-side record.
 	Change    *string                        `json:"change,omitempty" cborgen:"change,omitempty"`
 	CreatedAt string                         `json:"createdAt" cborgen:"createdAt"`
 	Subject   *comatprototypes.RepoStrongRef `json:"subject" cborgen:"subject"`

@@ -48,6 +48,19 @@
 
 <Story name="Closed, can reopen" args={{ pullState: "closed" as TicketState, canMerge: false }} />
 
+<Story
+	name="Closed, can reopen and delete branch"
+	args={{ pullState: "closed" as TicketState, canMerge: false, canDeleteBranch: true }}
+>
+	{#snippet template(args)}
+		<div class="flex bg-background-default p-md">
+			<div class="ml-auto flex flex-col items-end gap-xs">
+				<PullActions {...args} />
+			</div>
+		</div>
+	{/snippet}
+</Story>
+
 <!-- merged pulls show neither Close/Reopen nor the merge split button -->
 <Story
 	name="Merged"

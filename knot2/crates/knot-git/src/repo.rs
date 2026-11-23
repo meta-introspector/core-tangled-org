@@ -215,6 +215,41 @@ impl Layout {
     pub fn bootstrap_meta(&self, knot: &KnotId) -> Result<Repo, GitError> {
         init_bare_idempotent(self.meta_path(knot)?)
     }
+
+    /// Every repo directory under the scan path, the reserved meta repo aside.
+    pub fn repos(&self) -> std::io::Result<Vec<RepoDid>> {
+        let mut repos = Vec::new();
+        for method in subdirs(&self.scan_path)? {
+            for shard in subdirs(&method)? {
+                for remainder in subdirs(&shard)? {
+                    let did = [&method, &shard, &remainder]
+                        .map(|dir| dir.file_name().unwrap_or_default().to_string_lossy());
+                    let Ok(did) = RepoDid::new(format!("did:{}:{}{}", did[0], did[1], did[2]))
+                    else {
+                        continue;
+                    };
+                    if self.guarded_path(&did).is_ok_and(|path| path == remainder) {
+                        repos.push(did);
+                    }
+                }
+            }
+        }
+        Ok(repos)
+    }
+}
+
+fn subdirs(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+    match std::fs::read_dir(dir) {
+        Ok(entries) => entries
+            .filter_map(|entry| {
+                entry
+                    .and_then(|entry| Ok(entry.file_type()?.is_dir().then(|| entry.path())))
+                    .transpose()
+            })
+            .collect(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(error),
+    }
 }
 
 // `worktree_stream` builds a `gix_filter::Pipeline`
@@ -524,15 +559,21 @@ impl Repo {
     }
 
     pub fn find_ref(&self, name: &RefName) -> Result<Option<Oid>, GitError> {
-        match self
-            .git
-            .try_find_reference(name.as_str())
-            .map_err(|error| GitError::Backend(error.to_string()))?
-        {
-            Some(reference) => Ok(self
+        match self.git.try_find_reference(name.as_str()) {
+            Ok(Some(reference)) => Ok(self
                 .direct_target(&reference, MAX_SYMREF_DEPTH)
                 .map(Oid::from)),
-            None => Ok(None),
+            Ok(None) => Ok(None),
+            Err(gix::reference::find::Error::Find(
+                gix::refs::file::find::Error::ReadFileContents { source, .. },
+            )) if matches!(
+                source.kind(),
+                std::io::ErrorKind::NotADirectory | std::io::ErrorKind::IsADirectory
+            ) =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(GitError::Backend(error.to_string())),
         }
     }
 
@@ -788,11 +829,9 @@ impl Repo {
     }
 
     pub fn head(&self) -> Option<HeadRef> {
-        let target = self.git.head_id().ok()?.detach();
-        Some(HeadRef {
-            name: self.default_branch().ok()?,
-            target: Oid::from(target),
-        })
+        let name = self.default_branch().ok()?;
+        let target = self.find_ref(&name.head_ref()).ok()??;
+        Some(HeadRef { name, target })
     }
 
     pub fn default_branch(&self) -> Result<BranchName, GitError> {
@@ -1622,6 +1661,11 @@ mod tests {
         let ordinary = RepoDid::new("did:plc:squid").unwrap();
         assert!(layout.create(&ordinary).is_ok());
         assert!(layout.open(&ordinary).is_ok());
+        assert_eq!(
+            layout.repos().unwrap(),
+            [ordinary],
+            "the walk finds the hosted repo and skips the reserved meta repo"
+        );
     }
 
     #[test]
@@ -2063,6 +2107,14 @@ mod tests {
         assert_eq!(repo.default_branch().unwrap().as_str(), "master");
         assert!(repo.has_valid_head().unwrap());
         assert_eq!(repo.find_ref(&master).unwrap(), Some(oid(A)));
+        assert_eq!(
+            repo.head(),
+            Some(HeadRef {
+                name: BranchName::new("master").unwrap(),
+                target: oid(A),
+            }),
+            "HEAD resolves from refs alone, without reading the target object"
+        );
 
         // a branch pushed while HEAD is already valid must not update
         let dev = RefName::new("refs/heads/dev").unwrap();
@@ -2301,6 +2353,19 @@ mod tests {
             Err(RefUpdateError::Rejected { name, .. }) if name == under
         ));
         assert_eq!(store.find(&topic).unwrap(), Some(oid(A)));
+        assert_eq!(
+            store.find(&under).unwrap(),
+            None,
+            "a name under a loose ref is absent, not a backend error"
+        );
+        assert!(matches!(
+            store.update(&[adjust(under.clone(), A, B)]),
+            Err(RefUpdateError::CasConflict { name }) if name == under
+        ));
+        assert!(matches!(
+            store.update(&[remove(under.clone(), A)]),
+            Err(RefUpdateError::CasConflict { name }) if name == under
+        ));
 
         let broad = RefName::new("refs/heads/whole").unwrap();
         let nested = RefName::new("refs/heads/whole/nest").unwrap();

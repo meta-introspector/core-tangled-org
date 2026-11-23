@@ -281,49 +281,46 @@ const tooLarge = (src: DiffSrc): boolean => src.size > MAX_INLINE_SIZE;
 const renderedLines = (file: MirrorFileDiff): number =>
 	file.hunks.reduce((total, hunk) => total + hunk.lines.length + HUNK_CHROME_LINES, 0);
 
-// 429 burst limits, 5xx, and network drops are retryable; 404 is permanent.
-const isTransient = (cause: unknown): boolean => {
-	const status = (cause as { status?: unknown })?.status;
-	if (typeof status === "number") return status === 429 || status >= 500;
-	// a network failure carries no status at all
-	return cause instanceof TypeError;
-};
+// null is an unreadable side, undefined leaves it available for a later read
+type ReadSide = (load: () => Promise<string | null>) => Promise<string | null | undefined>;
 
 const sideContents = async (
 	git: GitTarget,
 	ref: string | undefined,
-	src: DiffSrc
-): Promise<string | null> => {
+	src: DiffSrc,
+	read: ReadSide
+): Promise<string | null | undefined> => {
 	// a side that doesn't exist at this ref is an empty side, not a failed fetch
 	if (!diffSideExists(src)) return "";
 	if (src.content !== undefined) return src.content;
 	// the rebased tree an interdiff diffs against is reachable by no ref, so a
 	// missing inline side there can never be recovered
 	if (ref === undefined) return null;
-	// a rate-limited or briefly failing mirror is worth retrying; a blob that is
-	// really not there is not, so only the transient shape escapes
-	const output = await blob(git, { ref, path: src.path }, MAX_INLINE_SIZE).catch(
-		(cause: unknown) => {
-			if (isTransient(cause)) throw cause;
-			return null;
-		}
-	);
-	if (!output || output.encoding !== "utf-8") return null;
-	return output.content ?? "";
+	return read(async () => {
+		const output = await blob(
+			git,
+			{ ref, path: src.path, includeLastCommit: false },
+			MAX_INLINE_SIZE
+		);
+		if (output.encoding !== "utf-8") return null;
+		return output.content ?? "";
+	});
 };
 
 export const fetchSides = async (
 	deps: RepoDiffDeps,
 	contents: ContentsSource,
-	file: RepoDiffFile
-): Promise<FileContentsResult> => {
+	file: RepoDiffFile,
+	read: ReadSide = (load) => load().catch(() => null)
+): Promise<FileContentsResult | undefined> => {
 	const sides = file.sides;
 	if (!sides) return { note: file.note ?? "Contents could not be loaded." };
 
 	const [oldContents, newContents] = await Promise.all([
-		sideContents(deps.git, contents.inlineOld ? undefined : contents.oldRef, sides.lhs),
-		sideContents(deps.git, contents.newRef, sides.rhs)
+		sideContents(deps.git, contents.inlineOld ? undefined : contents.oldRef, sides.lhs, read),
+		sideContents(deps.git, contents.newRef, sides.rhs, read)
 	]);
+	if (oldContents === undefined || newContents === undefined) return undefined;
 	if (oldContents === null || newContents === null) {
 		return { note: "Contents could not be loaded." };
 	}

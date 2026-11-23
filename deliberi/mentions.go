@@ -1,61 +1,30 @@
 package deliberi
 
-import (
-	"context"
+import "github.com/bluesky-social/indigo/atproto/syntax"
 
-	"github.com/yuin/goldmark"
-	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/text"
-
-	markupext "tangled.org/core/deliberi/markup"
-)
-
-var mentionParser = goldmark.New(goldmark.WithExtensions(markupext.AtExt))
-
-func extractMentionHandles(body string) []string {
-	if body == "" {
+// mentionDids lists the accounts body's mentions bound when it was written,
+// dropping the author and repeats. the writer resolved each @handle then, so a
+// handle that has since moved still reaches the account it named, and an
+// @handle in the text with no binding is not a mention
+func mentionDids(authorDid string, body *markdownText) []string {
+	if body == nil {
 		return nil
 	}
-
-	doc := mentionParser.Parser().Parse(text.NewReader([]byte(body)))
-
-	var handles []string
-	seen := make(map[string]struct{})
-	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
-		if !entering || n.Kind() != markupext.KindAt {
-			return ast.WalkContinue, nil
-		}
-		handle := n.(*markupext.AtNode).Handle
-		if _, ok := seen[handle]; ok {
-			return ast.WalkContinue, nil
-		}
-		seen[handle] = struct{}{}
-		handles = append(handles, handle)
-		return ast.WalkContinue, nil
-	})
-	return handles
-}
-
-// mentionDids resolves the @handles in body to DIDs, dropping the author and
-// any handle that fails to resolve.
-func (i *Ingester) mentionDids(ctx context.Context, authorDid, body string) []string {
-	handles := extractMentionHandles(body)
-	if len(handles) == 0 {
-		return nil
-	}
-
 	var dids []string
-	for _, handle := range handles {
-		id, err := i.idResolver.ResolveIdent(ctx, handle)
+	seen := map[string]struct{}{authorDid: {}}
+	for _, m := range body.Mentions {
+		if m.Type != mentionUserType {
+			continue
+		}
+		did, err := syntax.ParseDID(m.Did)
 		if err != nil {
-			i.logger.Warn("resolving mention", "err", err, "handle", handle)
 			continue
 		}
-		did := id.DID.String()
-		if did == authorDid {
+		if _, ok := seen[did.String()]; ok {
 			continue
 		}
-		dids = append(dids, did)
+		seen[did.String()] = struct{}{}
+		dids = append(dids, did.String())
 	}
 	return dids
 }

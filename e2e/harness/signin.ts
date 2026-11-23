@@ -10,6 +10,20 @@ import { keep } from "./record";
 type StorageState = Exclude<BrowserContextOptions["storageState"], string | undefined>;
 type Cookie = StorageState["cookies"][number];
 
+export const oauthSessionPrefix = "atcute-oauth:sessions:";
+
+export const browserAuthState = (page: Page) =>
+	page.evaluate(
+		(prefix) => ({
+			current: localStorage.getItem("tangled.currentDid"),
+			sessions: Object.keys(localStorage)
+				.filter((key) => key.startsWith(prefix))
+				.map((key) => key.slice(prefix.length)),
+			accounts: localStorage.getItem("tangled.accounts") ?? ""
+		}),
+		oauthSessionPrefix
+	);
+
 interface Reply {
 	status: number;
 	headers: Record<string, string | string[] | undefined>;
@@ -281,6 +295,7 @@ export const mintSession = async (account: Account): Promise<StorageState> => {
 	const now = Date.now();
 	const pds = new URL(server.issuer).origin;
 	const web = new URL(config.webUrl);
+	const expiresAt = now + token.expires_in * 1000;
 	const session = {
 		value: {
 			dpopKey: key,
@@ -302,15 +317,13 @@ export const mintSession = async (account: Account): Promise<StorageState> => {
 				refresh: token.refresh_token,
 				access: token.access_token,
 				type: "DPoP",
-				expires_at: now + token.expires_in * 1000
+				expires_at: expiresAt
 			}
 		},
-		expiresAt: null
+		expiresAt: token.refresh_token ? null : expiresAt,
+		revision: now
 	};
 	const nonce = nonces.get(pds);
-	const known = nonce
-		? { [pds]: { value: nonce, expiresAt: now + 86_400_000, updatedAt: now } }
-		: {};
 	const webCookie = (name: string, value: string): Cookie => ({
 		name,
 		value,
@@ -321,16 +334,23 @@ export const mintSession = async (account: Account): Promise<StorageState> => {
 		secure: true,
 		sameSite: "Lax"
 	});
-	const storage = {
+	const storage: Record<string, string> = {
 		"tangled.currentHandle": account.handle,
-		"atcute-oauth:sessions": JSON.stringify({ [account.did]: session }),
+		"atcute-oauth:version": "2",
+		[oauthSessionPrefix + account.did]: JSON.stringify(session),
 		"tangled.accounts": JSON.stringify([
 			{ did: account.did, handle: account.handle, addedAt: Math.floor(now / 1000) }
 		]),
-		"atcute-oauth:states": "{}",
-		"tangled.currentDid": account.did,
-		"atcute-oauth:dpopNonces": JSON.stringify(known)
+		"tangled.currentDid": account.did
 	};
+	if (nonce) {
+		storage[`atcute-oauth:dpopNonces:${pds}`] = JSON.stringify({
+			value: nonce,
+			expiresAt: now + 86_400_000,
+			updatedAt: now,
+			revision: now
+		});
+	}
 	return {
 		cookies: [
 			...cookies,
@@ -366,10 +386,10 @@ export const signInHere = async (page: Page, account: Account) => {
 	);
 	// currentDid appears before the tokens are stored, so wait for both
 	await page.waitForFunction(
-		(did) =>
+		({ did, sessionKey }) =>
 			localStorage.getItem("tangled.currentDid") === did &&
-			Boolean(localStorage.getItem("atcute-oauth:sessions")?.includes(did)),
-		account.did
+			localStorage.getItem(sessionKey) !== null,
+		{ did: account.did, sessionKey: oauthSessionPrefix + account.did }
 	);
 	await page.waitForLoadState("networkidle");
 };

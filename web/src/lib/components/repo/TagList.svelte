@@ -3,7 +3,6 @@
 	import Box from "$icon/box";
 	import { formatBytes } from "#lib/api/blob.ts";
 	import { rkeyFromUri } from "#lib/api/uri.ts";
-	import Separator from "#lib/components/ui/Separator.svelte";
 	import Tag from "#lib/components/ui/Tag.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import { pluralize } from "#lib/format.ts";
@@ -46,10 +45,6 @@
 				{tag.name}
 			</a>
 			{#if tag.when}
-				<Separator
-					variant="dot"
-					class="shrink-0 text-foreground-subtle! @max-[16rem]:hidden"
-				/>
 				<TimeAgo
 					value={tag.when}
 					class="shrink-0 typography-paragraph-small whitespace-nowrap text-foreground-muted @max-[16rem]:hidden"

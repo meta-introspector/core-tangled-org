@@ -3,16 +3,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use knot_atproto::Atproto;
-use knot_cob::{CobHome, CobStore};
-use knot_cobs::{Registration, RegistryChange};
-use knot_git::{Layout, Repo};
+use knot_git::Layout;
 use knot_index::Index;
 use knot_runtime::{
     FakeHttp, HttpResponse, K256Signer, ManualClock, SeededEntropy, Signer, UnixMicros,
 };
 use knot_types::{
     ActorId, AdmissionPolicy, Did, KnotHostname, KnotId, KnotServiceUrl, OwnerDid, RepoDid,
-    RepoName, RepoRkey, UnixSeconds,
+    RepoName, UnixSeconds,
 };
 use tokio::net::TcpListener;
 use url::Url;
@@ -161,34 +159,36 @@ async fn main() {
     });
 
     let scan = tempfile::tempdir().expect("scan tempdir");
-    let meta_path = scan.path().join("meta");
-    Repo::create(&meta_path).unwrap();
+    let knot = KnotId::new("did:web:nel.pet").unwrap();
     let layout = Layout::new(scan.path().join("repos"));
+    layout.bootstrap_meta(&knot).unwrap();
     let repo_did = RepoDid::new(REPO_DID).unwrap();
     layout.create(&repo_did).unwrap();
 
     let signer = K256Signer::generate(&SeededEntropy::new(2));
-    let meta = Repo::open(&meta_path).unwrap();
-    CobStore::new(&meta)
-        .create(
-            &CobHome::from(&KnotId::new("did:web:nel.pet").unwrap()),
-            &RegistryChange::Register(Registration {
-                owner: OwnerDid::new(OWNER_DID).unwrap(),
-                rkey: RepoRkey::new(REPO_NAME).unwrap(),
-                name: RepoName::new(REPO_NAME).unwrap(),
-                repo: repo_did.clone(),
-                created_at: UnixSeconds::new(1),
-                policy: knot_types::ContributionPolicy::default(),
-                fostered: false,
-
-                retired_at: None,
-            }),
-            &signer,
-            UnixSeconds::new(1),
+    let index = Arc::new(Index::new(&knot, layout.clone()));
+    let owner = OwnerDid::new(OWNER_DID).unwrap();
+    let manifest = knot_record::manifest::ManifestRecord::new(
+        owner.clone(),
+        RepoName::new(REPO_NAME).unwrap(),
+        Default::default(),
+        UnixSeconds::new(1),
+        owner.into(),
+    )
+    .unwrap()
+    .body()
+    .unwrap();
+    index
+        .seed_record(
+            &repo_did,
+            &knot_types::RecordAddress::new(
+                knot_record::manifest::manifest_collection(),
+                knot_types::RecordRkey::new(knot_record::manifest::MANIFEST_RKEY).unwrap(),
+            ),
+            &manifest,
+            &knot_record::CommitSigner::new(&signer),
         )
         .unwrap();
-
-    let index = Arc::new(Index::new(meta_path, layout.clone()));
     index.rebuild().unwrap();
 
     let atproto = Arc::new(Atproto::new(
@@ -196,17 +196,15 @@ async fn main() {
         ManualClock::new(UnixMicros::new(1_000_000_000)),
         KnotId::new("did:web:nel.pet").unwrap(),
         knot_atproto::PlcDirectory::new(Url::parse("https://plc.directory/").unwrap()).unwrap(),
+        Some(
+            knot_atproto::Slingshot::new("https://index.tangled.network".parse().unwrap()).unwrap(),
+        ),
     ));
 
     let key_dir = scan.path().join("hostkey");
     std::fs::create_dir_all(&key_dir).unwrap();
     let host_key = knot_ssh::load_or_create_host_key(&key_dir.join("host")).unwrap();
 
-    let actor = knot_types::ActorId::from_secp256k1(
-        K256Signer::generate(&SeededEntropy::new(1))
-            .public_key()
-            .as_bytes(),
-    );
     let lfs = {
         let lfs_dir = scan.path().join("lfs");
         std::fs::create_dir_all(&lfs_dir).unwrap();
@@ -221,7 +219,6 @@ async fn main() {
         layout,
         index,
         atproto,
-        knot_actor: actor,
         hostname: KnotHostname::new("knot.test").unwrap(),
         appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
         admins: BTreeSet::new(),

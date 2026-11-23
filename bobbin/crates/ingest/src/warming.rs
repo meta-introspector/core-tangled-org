@@ -2,31 +2,20 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use bobbin_edge_index::HydrantCursor;
 use bobbin_runtime::RuntimeHasher;
-use bobbin_types::edges::{Edge, Record};
-use bobbin_types::ids::RepoIdent;
-use bytes::Bytes;
+use bobbin_types::ids::{RepoIdent, owner_did_from_aturi};
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
-use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::recordkey::Rkey;
-use jacquard_common::types::string::{AtUri, Cid};
-use jacquard_common::types::tid::Tid;
+use jacquard_common::types::string::AtUri;
 use scc::HashMap as SccMap;
 use scc::hash_map::Entry;
 
-pub struct ParkedUpsert {
-    pub cursor: HydrantCursor,
-    // past the replay when it arrived, so it fires analytics once it drains
-    pub fresh: bool,
-    pub source: AtUri<DefaultStr>,
-    pub nsid: Nsid<DefaultStr>,
-    pub parsed: Record,
-    pub bytes: Bytes,
-    pub cid: Option<Cid<DefaultStr>>,
-    pub rev: Tid,
-    pub edges: Vec<Edge>,
+use super::UpsertPieces;
+
+pub(super) struct ParkedUpsert {
+    pub(super) fresh: bool,
+    pub(super) pieces: Box<UpsertPieces>,
 }
 
 struct EntryState {
@@ -37,6 +26,8 @@ struct EntryState {
 type EntryHandle = Arc<Mutex<Option<EntryState>>>;
 
 pub struct WarmingBuffer {
+    // a drain must finish applying its writes before a repo can be purged
+    pub(super) drain_lock: tokio::sync::Mutex<()>,
     by_source: SccMap<AtUri<DefaultStr>, EntryHandle, RuntimeHasher>,
     by_key: SccMap<RepoIdent, Vec<EntryHandle>, RuntimeHasher>,
     hasher: RuntimeHasher,
@@ -71,6 +62,7 @@ pub struct WarmingBufferSnapshot {
 impl WarmingBuffer {
     pub fn new(hasher: RuntimeHasher) -> Self {
         Self {
+            drain_lock: tokio::sync::Mutex::new(()),
             by_source: SccMap::with_hasher(hasher.clone()),
             by_key: SccMap::with_hasher(hasher.clone()),
             hasher,
@@ -97,15 +89,15 @@ impl WarmingBuffer {
         self.sealed.load(Ordering::Acquire)
     }
 
-    pub async fn try_park(
+    pub(super) async fn try_park(
         &self,
         upsert: ParkedUpsert,
         deps: Vec<RepoIdent>,
-    ) -> Result<(), Box<ParkedUpsert>> {
+    ) -> Result<(), ParkedUpsert> {
         self.active_parks.fetch_add(1, Ordering::AcqRel);
         let outcome = if self.is_sealed() {
             self.rejected_after_seal.fetch_add(1, Ordering::Relaxed);
-            Err(Box::new(upsert))
+            Err(upsert)
         } else {
             self.park(upsert, deps).await;
             Ok(())
@@ -120,31 +112,19 @@ impl WarmingBuffer {
             "park requires at least one unresolved dep"
         );
         let dep_count = deps.len() as u64;
-        let source = upsert.source.clone();
+        let source = upsert.pieces.source.clone();
         let handle: EntryHandle = Arc::new(Mutex::new(Some(EntryState {
             upsert,
             deps: deps.clone(),
         })));
 
-        let prior = match self.by_source.entry_async(source).await {
-            Entry::Occupied(mut occ) => Some(occ.insert(handle.clone())),
-            Entry::Vacant(vac) => {
-                vac.insert_entry(handle.clone());
-                None
-            }
-        };
-        if let Some(prior) = prior {
-            let prior_deps = self.snapshot_deps(&prior);
-            if self.deactivate_handle(&prior) {
-                self.evicted_total.fetch_add(1, Ordering::Relaxed);
-                self.cleanup_by_key(&prior, &prior_deps).await;
-            }
+        if let Some(prior) = self.by_source.upsert_async(source, handle.clone()).await {
+            self.evict(&prior).await;
         }
-
-        let _ = futures::future::join_all(deps.into_iter().map(|dep| {
-            let h = handle.clone();
-            async move { self.register_dep(dep, h).await }
-        }))
+        futures::future::join_all(
+            deps.into_iter()
+                .map(|dep| self.register_dep(dep, handle.clone())),
+        )
         .await;
 
         self.enqueued_total.fetch_add(1, Ordering::Relaxed);
@@ -175,16 +155,39 @@ impl WarmingBuffer {
         let Some((_, handle)) = self.by_source.remove_async(source).await else {
             return false;
         };
-        let deps = self.snapshot_deps(&handle);
-        if !self.deactivate_handle(&handle) {
-            return false;
+        self.evict(&handle).await
+    }
+
+    pub(super) async fn evict_repo(&self, did: &Did<DefaultStr>) {
+        let mut sources = Vec::new();
+        self.by_source
+            .iter_async(|source, _| {
+                if owner_did_from_aturi(source).as_ref() == Some(did) {
+                    sources.push(source.clone());
+                }
+                true
+            })
+            .await;
+        for source in sources {
+            self.evict_source(&source).await;
         }
+    }
+
+    async fn evict(&self, handle: &EntryHandle) -> bool {
+        let state = handle
+            .lock()
+            .expect("warming buffer entry mutex poisoned")
+            .take();
+        let Some(EntryState { deps, .. }) = state else {
+            return false;
+        };
+        self.current_entries.fetch_sub(1, Ordering::Relaxed);
         self.evicted_total.fetch_add(1, Ordering::Relaxed);
-        self.cleanup_by_key(&handle, &deps).await;
+        self.cleanup_by_key(handle, &deps).await;
         true
     }
 
-    pub async fn take_observed(
+    pub(super) async fn take_observed(
         &self,
         owner: &Did<DefaultStr>,
         rkey: &Rkey<DefaultStr>,
@@ -193,57 +196,38 @@ impl WarmingBuffer {
         let Some((_, handles)) = self.by_key.remove_async(&park_key).await else {
             return Vec::new();
         };
-        let mut drained: Vec<ParkedUpsert> = Vec::new();
-        let mut sources_to_remove: Vec<AtUri<DefaultStr>> = Vec::new();
-        let mut dep_matches: u64 = 0;
-        handles.into_iter().for_each(|handle| {
-            let outcome = {
-                let mut slot = handle.lock().expect("warming buffer entry mutex poisoned");
-                match slot.as_mut() {
-                    Some(state) => {
-                        let before = state.deps.len();
-                        state.deps.retain(|d| d != &park_key);
-                        let after = state.deps.len();
-                        Some((before > after, after == 0))
-                    }
-                    None => None,
-                }
-            };
-            let Some((matched, drain_now)) = outcome else {
-                return;
-            };
-            if matched {
-                dep_matches += 1;
+        let mut drained = Vec::new();
+        let mut dep_matches = 0;
+        for handle in handles {
+            let mut slot = handle.lock().expect("warming buffer entry mutex poisoned");
+            let Some(state) = slot.as_mut() else { continue };
+            let before = state.deps.len();
+            state.deps.retain(|dep| dep != &park_key);
+            dep_matches += u64::from(before != state.deps.len());
+            if state.deps.is_empty() {
+                let state = slot.take().unwrap();
+                drop(slot);
+                drained.push((state.upsert, handle));
             }
-            if drain_now {
-                let mut slot = handle.lock().expect("warming buffer entry mutex poisoned");
-                if let Some(state) = slot.take() {
-                    sources_to_remove.push(state.upsert.source.clone());
-                    drained.push(state.upsert);
-                }
-            }
-        });
-        if dep_matches > 0 {
-            self.dep_drained_observe_total
-                .fetch_add(dep_matches, Ordering::Relaxed);
         }
-        let drained_count = drained.len() as u64;
-        if drained_count > 0 {
-            self.drained_observe_total
-                .fetch_add(drained_count, Ordering::Relaxed);
-            self.current_entries
-                .fetch_sub(drained_count, Ordering::Relaxed);
-            let _ = futures::future::join_all(
-                sources_to_remove
-                    .into_iter()
-                    .map(|source| async move { self.by_source.remove_async(&source).await }),
-            )
-            .await;
-        }
-        drained
+        let count = drained.len() as u64;
+        self.dep_drained_observe_total
+            .fetch_add(dep_matches, Ordering::Relaxed);
+        self.drained_observe_total
+            .fetch_add(count, Ordering::Relaxed);
+        self.current_entries.fetch_sub(count, Ordering::Relaxed);
+        futures::future::join_all(drained.into_iter().map(|(upsert, handle)| async move {
+            self.by_source
+                .remove_if_async(&upsert.pieces.source, |current| {
+                    Arc::ptr_eq(current, &handle)
+                })
+                .await;
+            upsert
+        }))
+        .await
     }
 
-    pub async fn drain_for_promote(&self) -> Vec<(ParkedUpsert, Vec<RepoIdent>)> {
+    pub(super) async fn drain_for_promote(&self) -> Vec<(ParkedUpsert, Vec<RepoIdent>)> {
         self.sealed.store(true, Ordering::Release);
         while self.active_parks.load(Ordering::Acquire) > 0 {
             tokio::task::yield_now().await;
@@ -283,21 +267,6 @@ impl WarmingBuffer {
         }
     }
 
-    fn snapshot_deps(&self, handle: &EntryHandle) -> Vec<RepoIdent> {
-        let slot = handle.lock().expect("warming buffer entry mutex poisoned");
-        slot.as_ref().map(|s| s.deps.clone()).unwrap_or_default()
-    }
-
-    fn deactivate_handle(&self, handle: &EntryHandle) -> bool {
-        let mut slot = handle.lock().expect("warming buffer entry mutex poisoned");
-        if slot.take().is_some() {
-            self.current_entries.fetch_sub(1, Ordering::Relaxed);
-            true
-        } else {
-            false
-        }
-    }
-
     async fn cleanup_by_key(&self, handle: &EntryHandle, deps: &[RepoIdent]) {
         let _ = futures::future::join_all(deps.iter().map(|dep| async move {
             let Some(mut occupied) = self.by_key.get_async(dep).await else {
@@ -315,16 +284,10 @@ impl WarmingBuffer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bobbin_testkit::at;
+    use bobbin_testkit::{at, did, rkey};
+    use bobbin_types::edges::Record;
     use bobbin_types::ids::nsid_static;
-
-    fn d(s: &str) -> Did<DefaultStr> {
-        Did::new_owned(s).unwrap()
-    }
-
-    fn r(s: &str) -> Rkey<DefaultStr> {
-        Rkey::new_owned(s).unwrap()
-    }
+    use jacquard_common::types::tid::Tid;
 
     fn make_upsert(source: &str) -> ParkedUpsert {
         let source_uri = at(source);
@@ -333,14 +296,15 @@ mod tests {
             .expect("star fixture parses");
         ParkedUpsert {
             fresh: false,
-            cursor: HydrantCursor::new(1),
-            source: source_uri,
-            nsid: nsid_static("org.tangled.feed.star"),
-            parsed,
-            bytes: Bytes::from_static(star_json),
-            cid: None,
-            rev: Tid::from_time(1_000_000, 0),
-            edges: Vec::new(),
+            pieces: Box::new(UpsertPieces {
+                source: source_uri,
+                nsid: nsid_static("org.tangled.feed.star"),
+                parsed,
+                body: None,
+                rev: Tid::from_time(1_000_000, 0),
+                edges: Vec::new(),
+                first_version: false,
+            }),
         }
     }
 
@@ -348,7 +312,7 @@ mod tests {
     async fn park_then_observe_drains_to_zero() {
         let hasher = RuntimeHasher::default();
         let buf = WarmingBuffer::new(hasher);
-        let dep = RepoIdent::new(d("did:plc:nel"), r("abcabcabcabcz"));
+        let dep = RepoIdent::new(did("did:plc:nel"), rkey("abcabcabcabcz"));
         let upsert = make_upsert("at://did:plc:starer/org.tangled.feed.star/zzzzzzzzzzzzz");
         buf.park(upsert, vec![dep.clone()]).await;
         let drained = buf.take_observed(&dep.owner, &dep.rkey).await;
@@ -367,8 +331,8 @@ mod tests {
     async fn distinct_keys_tracked_separately() {
         let hasher = RuntimeHasher::default();
         let buf = WarmingBuffer::new(hasher);
-        let dep_a = RepoIdent::new(d("did:plc:nel"), r("abcabcabcabcz"));
-        let dep_b = RepoIdent::new(d("did:plc:olaren"), r("abcabcabcabd1"));
+        let dep_a = RepoIdent::new(did("did:plc:nel"), rkey("abcabcabcabcz"));
+        let dep_b = RepoIdent::new(did("did:plc:olaren"), rkey("abcabcabcabd1"));
         buf.park(
             make_upsert("at://did:plc:starer1/org.tangled.feed.star/aaaaaaaaaaaaa"),
             vec![dep_a.clone()],
@@ -393,11 +357,11 @@ mod tests {
         let buf = WarmingBuffer::new(hasher);
         buf.park(
             make_upsert("at://did:plc:starer/org.tangled.feed.star/zzzzzzzzzzzzz"),
-            vec![RepoIdent::new(d("did:plc:nel"), r("abcabcabcabcz"))],
+            vec![RepoIdent::new(did("did:plc:nel"), rkey("abcabcabcabcz"))],
         )
         .await;
         let drained = buf
-            .take_observed(&d("did:plc:olaren"), &r("nopenopenopep"))
+            .take_observed(&did("did:plc:olaren"), &rkey("nopenopenopep"))
             .await;
         assert!(drained.is_empty());
         let s = buf.snapshot();
@@ -410,7 +374,7 @@ mod tests {
     async fn evict_on_replacement_clears_prior_entry() {
         let hasher = RuntimeHasher::default();
         let buf = WarmingBuffer::new(hasher);
-        let dep = RepoIdent::new(d("did:plc:nel"), r("abcabcabcabcz"));
+        let dep = RepoIdent::new(did("did:plc:nel"), rkey("abcabcabcabcz"));
         let source = "at://did:plc:starer/org.tangled.feed.star/zzzzzzzzzzzzz";
         buf.park(make_upsert(source), vec![dep.clone()]).await;
         let evicted = buf.evict_source(&at(source)).await;
@@ -426,11 +390,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn evict_repo_only_removes_records_from_that_did() {
+        let buf = WarmingBuffer::new(RuntimeHasher::default());
+        let dep = RepoIdent::new(did("did:plc:repo"), rkey("abcabcabcabcz"));
+        let kept = "at://did:plc:nelind/org.tangled.feed.star/zzzzzzzzzzzzz";
+        for source in ["at://did:plc:nel/org.tangled.feed.star/zzzzzzzzzzzzz", kept] {
+            buf.park(make_upsert(source), vec![dep.clone()]).await;
+        }
+        buf.evict_repo(&did("did:plc:nel")).await;
+        assert_eq!(buf.snapshot().current_entries, 1);
+        let drained = buf.take_observed(&dep.owner, &dep.rkey).await;
+        assert_eq!(drained.len(), 1);
+        assert_eq!(drained[0].pieces.source, at(kept));
+    }
+
+    #[tokio::test]
     async fn evict_clears_by_key_so_observe_walks_no_handles() {
         let hasher = RuntimeHasher::default();
         let buf = WarmingBuffer::new(hasher);
-        let dep_a = RepoIdent::new(d("did:plc:nel"), r("abcabcabcabcz"));
-        let dep_b = RepoIdent::new(d("did:plc:olaren"), r("abcabcabcabd1"));
+        let dep_a = RepoIdent::new(did("did:plc:nel"), rkey("abcabcabcabcz"));
+        let dep_b = RepoIdent::new(did("did:plc:olaren"), rkey("abcabcabcabd1"));
         let source = "at://did:plc:starer/org.tangled.feed.star/zzzzzzzzzzzzz";
         buf.park(make_upsert(source), vec![dep_a.clone(), dep_b.clone()])
             .await;
@@ -447,7 +426,7 @@ mod tests {
     async fn replacement_park_under_same_source_increments_evicted_total() {
         let hasher = RuntimeHasher::default();
         let buf = WarmingBuffer::new(hasher);
-        let dep = RepoIdent::new(d("did:plc:nel"), r("abcabcabcabcz"));
+        let dep = RepoIdent::new(did("did:plc:nel"), rkey("abcabcabcabcz"));
         let source = "at://did:plc:starer/org.tangled.feed.star/zzzzzzzzzzzzz";
         buf.park(make_upsert(source), vec![dep.clone()]).await;
         buf.park(make_upsert(source), vec![dep.clone()]).await;
@@ -461,7 +440,7 @@ mod tests {
     async fn replacement_park_does_not_double_drain_on_observe() {
         let hasher = RuntimeHasher::default();
         let buf = WarmingBuffer::new(hasher);
-        let dep = RepoIdent::new(d("did:plc:nel"), r("abcabcabcabcz"));
+        let dep = RepoIdent::new(did("did:plc:nel"), rkey("abcabcabcabcz"));
         let source = "at://did:plc:starer/org.tangled.feed.star/zzzzzzzzzzzzz";
         buf.park(make_upsert(source), vec![dep.clone()]).await;
         buf.park(make_upsert(source), vec![dep.clone()]).await;
@@ -480,7 +459,7 @@ mod tests {
     async fn drain_for_promote_returns_residual() {
         let hasher = RuntimeHasher::default();
         let buf = WarmingBuffer::new(hasher);
-        let dep = RepoIdent::new(d("did:plc:nel"), r("abcabcabcabcz"));
+        let dep = RepoIdent::new(did("did:plc:nel"), rkey("abcabcabcabcz"));
         buf.park(
             make_upsert("at://did:plc:starer/org.tangled.feed.star/zzzzzzzzzzzzz"),
             vec![dep],
@@ -497,7 +476,7 @@ mod tests {
     async fn try_park_after_drain_for_promote_is_rejected() {
         let hasher = RuntimeHasher::default();
         let buf = WarmingBuffer::new(hasher);
-        let dep = RepoIdent::new(d("did:plc:nel"), r("abcabcabcabcz"));
+        let dep = RepoIdent::new(did("did:plc:nel"), rkey("abcabcabcabcz"));
         let _ = buf.drain_for_promote().await;
         let upsert = make_upsert("at://did:plc:starer/org.tangled.feed.star/zzzzzzzzzzzzz");
         let res = buf.try_park(upsert, vec![dep]).await;
@@ -512,7 +491,7 @@ mod tests {
     async fn double_observe_after_drain_does_not_double_count() {
         let hasher = RuntimeHasher::default();
         let buf = WarmingBuffer::new(hasher);
-        let dep = RepoIdent::new(d("did:plc:nel"), r("abcabcabcabcz"));
+        let dep = RepoIdent::new(did("did:plc:nel"), rkey("abcabcabcabcz"));
         buf.park(
             make_upsert("at://did:plc:starer/org.tangled.feed.star/zzzzzzzzzzzzz"),
             vec![dep.clone()],

@@ -6,17 +6,12 @@ use std::time::Instant;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use knot_cob::{CobHome, CobStore};
-use knot_cobs::{Registration, RegistryChange};
-use knot_git::{Layout, Repo};
-use knot_index::{Coverage, Index, Resolved};
-use knot_record::chain;
+use knot_git::Layout;
+use knot_index::{Index, RepoIndex};
 use knot_runtime::OsEntropy;
 use knot_secrets::{MasterKey, SealedStore};
 use knot_sim::write_pull;
-use knot_types::{
-    KnotId, ObjectFormat, OwnerDid, RepoDid, RepoName, RepoRkey, TypeName, UnixSeconds,
-};
+use knot_types::{KnotId, ObjectFormat, OwnerDid, RecordBody, RepoDid, RepoName, UnixSeconds};
 
 const KNOT_HOST: &str = "knot.nel.pet";
 const ADMIN_DID: &str = "did:web:admin.nel.pet";
@@ -47,7 +42,6 @@ fn build_target(root: &Path) {
         .reserving_meta(&knot())
         .unwrap();
     layout.bootstrap_meta(&knot()).unwrap();
-    let meta_path = layout.meta_path(&knot()).unwrap();
 
     let secrets =
         SealedStore::open(root.join("sealed-keys"), &master(), Box::new(OsEntropy)).unwrap();
@@ -56,33 +50,27 @@ fn build_target(root: &Path) {
 
     let repo = layout.create(&did()).unwrap();
     write_pull(&repo, &did());
-    let mut ticker = jacquard_common::types::tid::Ticker::new();
-    futures::executor::block_on(chain::initialize(
-        &repo,
-        &did(),
-        &signer,
-        &mut ticker,
-        UnixSeconds::new(1),
-    ))
-    .unwrap();
 
-    let meta = Repo::open(&meta_path).unwrap();
-    let store = CobStore::new(&meta);
-    store
-        .create(
-            &CobHome::from(&knot()),
-            &RegistryChange::Register(Registration {
-                owner: OwnerDid::new(OWNER_DID).unwrap(),
-                rkey: RepoRkey::new(REPO_NAME).unwrap(),
-                name: RepoName::new(REPO_NAME).unwrap(),
-                repo: did(),
-                created_at: UnixSeconds::new(1),
-                policy: knot_types::ContributionPolicy::default(),
-                fostered: false,
-                retired_at: None,
-            }),
-            &signer,
-            UnixSeconds::new(1),
+    let body = knot_record::manifest::ManifestRecord::new(
+        OwnerDid::new(OWNER_DID).unwrap(),
+        RepoName::new(REPO_NAME).unwrap(),
+        knot_record::manifest::ManifestMeta::default(),
+        UnixSeconds::new(1),
+        OwnerDid::new(OWNER_DID).unwrap().into(),
+    )
+    .unwrap()
+    .body()
+    .unwrap();
+    let address = knot_types::RecordAddress::new(
+        knot_record::manifest::manifest_collection(),
+        knot_types::RecordRkey::new(knot_record::manifest::MANIFEST_RKEY).unwrap(),
+    );
+    Index::new(&knot(), layout.clone())
+        .seed_record(
+            &did(),
+            &address,
+            &body,
+            &knot_record::CommitSigner::new(&signer),
         )
         .unwrap();
 
@@ -140,52 +128,32 @@ async fn social_chaos_worker() {
         .unwrap();
 }
 
-fn serving_records(index: &Index, layout: &Layout, repo: &RepoDid, when: &str) -> usize {
-    index.refresh_social(repo).unwrap();
-    let entries = match index.social_entries(repo) {
-        Resolved::Ready(entries) => entries,
-        Resolved::Warming => panic!("social projection must be ready after rebuild"),
+/// Standing records at the repo's tip, after checking its MST against the signed root.
+fn serving_records(index: &Index, repo: &RepoDid, when: &str) -> usize {
+    let handle = index.ensure_repo_index(repo).unwrap();
+    let mut guard = handle.lock().unwrap();
+    let RepoIndex { store, mst, .. } = &mut *guard;
+    let Some(snapshot) = store
+        .verified_tip_snapshot(mst)
+        .unwrap_or_else(|error| panic!("{when}: {} tip must verify: {error}", repo.as_str()))
+    else {
+        return 0;
     };
-    let git = layout.open(repo).unwrap();
-    let store = CobStore::new(&git);
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(4)
-        .build()
-        .unwrap();
-    let leaves = runtime.block_on(chain::leaves(&git)).unwrap();
-    entries
-        .iter()
-        .map(|entry| {
-            let projection = entry.state.serving().map(|version| version.cid());
-            let chain_leaf = leaves.get(&entry.address.mst_key()).copied();
-            let type_name = TypeName::new(entry.address.collection().as_str()).unwrap();
-            let replayed = knot_cobs::social_state(&store, &type_name, entry.object)
-                .unwrap()
-                .and_then(|(state, _)| {
-                    state
-                        .object()
-                        .and_then(|object| object.version())
-                        .map(|version| version.cid())
-                });
-            assert_eq!(
-                projection,
-                chain_leaf,
-                "{when}: projection and chain leaves differ for {}",
-                entry.address.at_uri(repo)
-            );
-            assert_eq!(
-                projection,
-                replayed,
-                "{when}: projection and a fresh replay differ for {}",
-                entry.address.at_uri(repo)
-            );
-            projection.is_some() as usize
+    store
+        .record_oids_changed_since(&snapshot, None)
+        .unwrap()
+        .into_iter()
+        .filter(|(address, _)| {
+            let bytes = store.record_bytes_at(&snapshot, address).unwrap().unwrap();
+            !RecordBody::new(bytes).unwrap().is_tombstone()
         })
-        .sum()
+        .count()
 }
 
 #[test]
 fn social_chaos() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let _runtime = runtime.enter();
     let scratch = tempfile::tempdir().unwrap();
 
     let warm = scratch.path().join("warm");
@@ -195,13 +163,13 @@ fn social_chaos() {
     let full = started.elapsed();
 
     let warm_layout = Layout::new(warm.join("repos"));
-    let warm_meta = warm_layout.meta_path(&knot()).unwrap();
-    let warm_index = Index::new(warm_meta, warm_layout.clone());
+    let warm_index = Index::new(&knot(), warm_layout.clone());
     warm_index.rebuild().unwrap();
     let full_records: usize = warm_index
         .hosted_repos()
+        .unwrap()
         .iter()
-        .map(|repo| serving_records(&warm_index, &warm_layout, repo, "warm"))
+        .map(|repo| serving_records(&warm_index, repo, "warm"))
         .sum();
 
     let delays = common::kill_delays(full);
@@ -219,21 +187,16 @@ fn social_chaos() {
             boot_target(&target);
 
             let layout = Layout::new(target.join("repos"));
-            let meta = layout.meta_path(&knot()).unwrap();
-            let index = Index::new(meta, layout.clone());
+            let index = Index::new(&knot(), layout.clone());
             index
                 .rebuild()
                 .unwrap_or_else(|error| panic!("trial {trial}: index must rebuild: {error}"));
-            assert_eq!(
-                index.coverage().registry,
-                Coverage::Ready,
-                "trial {trial}: a rebuilt projection is ready"
-            );
             let trial_tag = format!("trial {trial}");
             index
                 .hosted_repos()
+                .unwrap()
                 .iter()
-                .map(|repo| serving_records(&index, &layout, repo, &trial_tag))
+                .map(|repo| serving_records(&index, repo, &trial_tag))
                 .sum()
         })
         .collect();

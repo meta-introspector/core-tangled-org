@@ -237,6 +237,27 @@ The web client, appview, knot, spindle, and bobbin live together so protocol and
 	}}
 />
 <Story name="Skeleton fixture" args={{ data: skeletonData }} />
+<Story
+	name="Clamped file tree"
+	args={{
+		data: indexData({
+			files: Array.from({ length: 100 }, (_, i) => ({
+				name: `file-${i}.txt`,
+				kind: "file",
+				size: 0
+			}))
+		})
+	}}
+	play={async ({ canvas, canvasElement, userEvent }) => {
+		const summary = await canvas.findByText("Show all", { selector: "summary" });
+		const last = "file-99.txt";
+		await expect(canvasElement.textContent).not.toContain(last);
+		const first = canvas.getByRole("link", { name: "file-0.txt" });
+		await userEvent.click(summary);
+		await expect(await canvas.findByRole("link", { name: last })).toBeVisible();
+		await expect(canvas.getByRole("link", { name: "file-0.txt" })).toBe(first);
+	}}
+/>
 <Story name="Panel skeleton fixture" args={{ data: panelSkeletonData }} />
 <Story
 	name="Stable skeleton transition"

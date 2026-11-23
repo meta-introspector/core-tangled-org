@@ -13,6 +13,10 @@ use url::Url;
 
 const MIN_EVENTS_PER_RUN: u64 = 100;
 
+#[expect(
+    clippy::print_stdout,
+    reason = "the smoke report is the output of this example"
+)]
 #[tokio::main(flavor = "multi_thread")]
 async fn main() {
     tracing_subscriber::fmt::try_init().ok();

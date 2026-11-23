@@ -1,3 +1,4 @@
+import type { MarkdownMention } from "#lib/api/markupMentions.ts";
 import type { BobbinContext } from "#lib/api/client.ts";
 import type { CommentListPage } from "#lib/api/comment.ts";
 import type * as OrgTangledEmbedCommit from "#lib/api/lexicons/types/org/tangled/embed/commit.ts";
@@ -25,6 +26,7 @@ export interface CommentView {
 	// the appview's comment header shows "Edited <time>" in place of the created one
 	editedAt?: string;
 	body: string;
+	mentions?: MarkdownMention[];
 	// carried so an edit rewrites the record without dropping what it pinned
 	embed?: OrgTangledEmbedCommit.View;
 	reactions?: ReactionGroup[];
@@ -192,6 +194,7 @@ const toThreadInputs = (
 				moderation: commentModerationOf(docs, item),
 				createdAt: item.createdAt,
 				body: item.body?.text ?? "",
+				mentions: item.body?.mentions,
 				embed: item.embed,
 				...extra?.(item.uri)
 			},

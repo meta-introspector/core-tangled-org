@@ -3,6 +3,7 @@
 	import Pencil from "$icon/pencil";
 	import Trash2 from "$icon/trash-2";
 	import { didOf, type KnotOrigin } from "#lib/api/syntax.ts";
+	import type { MarkdownMention } from "#lib/api/markupMentions.ts";
 	import type { Blob } from "@atcute/lexicons/interfaces";
 	import { uploadPending, type PendingImage } from "#lib/api/markupBlobs.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
@@ -74,7 +75,7 @@
 		onreactionschange?.(next);
 	};
 
-	async function submit(body: string, pending: PendingImage[]) {
+	async function submit(body: string, pending: PendingImage[], mentions: MarkdownMention[]) {
 		const blobs =
 			pending.length && auth?.agent
 				? await uploadPending(
@@ -85,7 +86,7 @@
 						body
 					)
 				: [];
-		await onedit({ ...comment, body, reactions: groups }, blobs);
+		await onedit({ ...comment, body, mentions, reactions: groups }, blobs);
 		editing = false;
 	}
 
@@ -219,6 +220,7 @@
 		{#if editing}
 			<PullReviewCommentEditor
 				body={comment.body}
+				mentions={comment.mentions}
 				{markup}
 				{owner}
 				submitLabel="Save"
@@ -228,6 +230,7 @@
 		{:else}
 			<Markup
 				source={comment.body}
+				mentions={comment.mentions}
 				ctx={markup}
 				tag="article"
 				data-testid="reviewCommentBody"

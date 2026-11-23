@@ -14,7 +14,7 @@ use knot_messages::{ErrorKey, HttpMessages};
 use knot_pack::{PackError, PackReceiver, ReceivedPack, SocketPeer};
 use knot_receive::{Push, land};
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{AccountDid, ActorId, ObjectFormat, RepoDid};
+use knot_types::{AccountDid, ObjectFormat, RepoDid};
 use tokio_util::io::{StreamReader, SyncIoBridge};
 
 use crate::{XrpcError, XrpcState, authenticate_and_authorize_push, run_blocking};
@@ -127,11 +127,6 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
         Err(response) => return *response,
     };
 
-    let knot_actor = match state.secrets.public_key(&state.knot_did) {
-        Ok(public) => ActorId::from_secp256k1(public.as_bytes()),
-        Err(error) => return XrpcError::from(error).into_response(),
-    };
-
     let format = {
         let layout = state.layout.clone();
         let target = repo_did.clone();
@@ -182,7 +177,6 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
         repo_did: &repo_did,
         received,
         limits: state.pack_limits,
-        knot_actor,
         committer: pusher.clone(),
         index: &state.index,
         atproto: &state.atproto,

@@ -20,7 +20,7 @@ type TempServerSeedRepo_Input struct {
 	Manifest *util.LexiconTypeDecoder `json:"manifest" cborgen:"manifest"`
 	// records: Records to write besides the manifest. Max 200 per req.
 	Records []*TempServerSeedRepo_SeedRecord `json:"records" cborgen:"records"`
-	// repoDid: Existing repo DID which our COB records belong to. The foster knot will serve this DID as a shadow, and will give the record (authority) back to the principal knot once that given knot that *actually* owns the repo DID upgrades!
+	// repoDid: Existing repo DID which our social records belong to. The foster knot will serve this DID as a shadow, and will give the record (authority) back to the principal knot once that given knot that *actually* owns the repo DID upgrades!
 	RepoDid string `json:"repoDid" cborgen:"repoDid"`
 }
 

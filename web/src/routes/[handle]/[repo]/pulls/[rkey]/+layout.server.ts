@@ -119,6 +119,7 @@ export const load: LayoutServerLoad = async (event) => {
 						createdAt: value.createdAt
 					})),
 					body: ticket.body?.text ?? "",
+					mentions: ticket.body?.mentions,
 					summary: summarize(ticket.body?.text ?? ""),
 					reactions
 				}

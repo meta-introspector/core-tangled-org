@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use futures::StreamExt as _;
-use knot_record::pull::{PATCH_COLLECTION, patch_collection};
+use knot_record::pull::patch_collection;
 use knot_runtime::{Clock, HttpTransport};
 use knot_storage::{RepoKv as _, RepoKvKey, StorageError};
 use knot_types::{Oid, RecordAddress, RecordRkey, RepoDid};
@@ -22,9 +22,14 @@ pub async fn run<H: HttpTransport, C: Clock>(
     shutdown: CancellationToken,
     width: usize,
 ) {
-    let repos: Vec<RepoDid> = state
-        .index
-        .native_repos()
+    let hosted = match state.index.hosted_repos() {
+        Ok(hosted) => hosted,
+        Err(error) => {
+            tracing::error!(%error, "the keep sweep pinned nothing");
+            return;
+        }
+    };
+    let repos: Vec<RepoDid> = hosted
         .into_iter()
         .filter(|repo| {
             state
@@ -145,7 +150,8 @@ async fn unpinned<H: HttpTransport, C: Clock>(
             repo: state.layout.open(&repo)?,
         };
         let mut unpinned = Vec::new();
-        for (rkey, value) in crate::atproto::records_in(&found, PATCH_COLLECTION)? {
+        for (rkey, value) in crate::atproto::records_in(&state.index, &found, &patch_collection())?
+        {
             let Some(head) = value["head"]["oid"]
                 .as_str()
                 .and_then(|head| Oid::from_hex(head).ok())

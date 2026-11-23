@@ -15,7 +15,7 @@ use axum::{
             ACCEPT_RANGES, AUTHORIZATION, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_ENCODING,
             CONTENT_LENGTH, CONTENT_RANGE, CONTENT_SECURITY_POLICY, CONTENT_TYPE, ETAG,
             IF_MODIFIED_SINCE, IF_NONE_MATCH, IF_RANGE, LAST_MODIFIED, LOCATION, RANGE,
-            X_CONTENT_TYPE_OPTIONS,
+            RETRY_AFTER, X_CONTENT_TYPE_OPTIONS,
         },
         request::Parts,
     },
@@ -109,6 +109,7 @@ mod pocket;
 mod profile_activity;
 mod recordpath;
 mod repo;
+mod repo_view;
 mod search;
 mod view;
 
@@ -464,6 +465,7 @@ pub fn router(state: AppState) -> Router {
             ])
             .expose_headers([
                 CONTENT_TYPE,
+                RETRY_AFTER,
                 HeaderName::from_static("ratelimit-limit"),
                 HeaderName::from_static("ratelimit-remaining"),
                 HeaderName::from_static("ratelimit-reset"),
@@ -488,6 +490,11 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/xrpc/org.tangled.temp.repo.getRepoByName",
             get(repo::get_repo_by_name),
+        )
+        .route(
+            "/xrpc/org.tangled.temp.repo.getRepoView",
+            get(repo_view::get_repo_view)
+                .layer(axum::middleware::map_response(repo_view::no_store)),
         )
         .route("/xrpc/org.tangled.actor.getProfile", get(get_profile))
         .route("/xrpc/org.tangled.actor.getProfiles", get(get_profiles))
@@ -582,10 +589,11 @@ pub fn router(state: AppState) -> Router {
             "/xrpc/org.tangled.graph.countFollowsBy",
             get(count_follows_by),
         )
-        .route(
-            "/xrpc/org.tangled.repo.listCollaboratorInvitesBy",
-            get(list_collaborator_invites_by),
-        )
+        // TODO: bring this back once we have collaborator invite acceptance flow
+        // .route(
+        //     "/xrpc/org.tangled.repo.listCollaboratorInvitesBy",
+        //     get(list_collaborator_invites_by),
+        // )
         .route(
             "/xrpc/org.tangled.repo.listArtifactsBy",
             get(list_artifacts_by),
@@ -803,6 +811,7 @@ const PASSTHROUGH_HEADERS: &[&HeaderName] = &[
     &CONTENT_ENCODING,
     &ETAG,
     &CACHE_CONTROL,
+    &RETRY_AFTER,
     &LAST_MODIFIED,
     &CONTENT_DISPOSITION,
     &ACCEPT_RANGES,
@@ -2475,9 +2484,19 @@ async fn get_subscription_for_actor(
     XrpcQuery(q): XrpcQuery<GetEdgeQuery>,
 ) -> Result<Json<SubscriptionForActorResponse>, XrpcError> {
     let subject = parse_subject(&q.subject, SubscriptionRecord::SHAPE)?;
+    subscription_for_actor(&state.edges, &subject, &q.actor)
+        .map(Json)
+        .ok_or(XrpcError::NotFound)
+}
+
+fn subscription_for_actor(
+    edges: &EdgeStore,
+    subject: &SubjectRef,
+    actor: &Did<DefaultStr>,
+) -> Option<SubscriptionForActorResponse> {
     let find = |kind: &'static str| {
         let key = EdgeKey::new(nsid_static(kind), subject.clone());
-        state.edges.viewer_source(&key, &q.actor)
+        edges.viewer_source(&key, actor)
     };
     // a mute is a subscription record too, so comparing uris compares tid rkeys and the newer one wins
     let (uri, ignore) = match (
@@ -2487,9 +2506,9 @@ async fn get_subscription_for_actor(
         (Some(sub), Some(mute)) if mute.as_str() > sub.as_str() => (mute, true),
         (Some(sub), _) => (sub, false),
         (None, Some(mute)) => (mute, true),
-        (None, None) => return Err(XrpcError::NotFound),
+        (None, None) => return None,
     };
-    Ok(Json(SubscriptionForActorResponse { uri, ignore }))
+    Some(SubscriptionForActorResponse { uri, ignore })
 }
 
 async fn list_follows(
@@ -3742,6 +3761,7 @@ fn list_invites_by(
     }))
 }
 
+#[allow(dead_code)]
 async fn list_collaborator_invites_by(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<InvitesByQuery>,
@@ -3840,16 +3860,18 @@ async fn resolve_mini_doc(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<ResolveMiniDocParams>,
 ) -> Result<Response, XrpcError> {
-    let doc = state
-        .identity
-        .resolve_minidoc(&q.identifier)
-        .await
-        .map_err(|error| match error {
-            IdentityResolveError::NotFound => XrpcError::NotFound,
-            IdentityResolveError::Upstream(message) => XrpcError::UpstreamUnavailable(message),
-            IdentityResolveError::Decode(message) => XrpcError::InvalidRecord(message),
-        })?;
+    let doc = state.identity.resolve_minidoc(&q.identifier).await?;
     Ok(Json(doc).into_response())
+}
+
+impl From<IdentityResolveError> for XrpcError {
+    fn from(error: IdentityResolveError) -> Self {
+        match error {
+            IdentityResolveError::NotFound => Self::NotFound,
+            IdentityResolveError::Upstream(message) => Self::UpstreamUnavailable(message),
+            IdentityResolveError::Decode(message) => Self::InvalidRecord(message),
+        }
+    }
 }
 
 async fn get_ready(State(state): State<AppState>) -> (StatusCode, Json<CoverageEnvelope>) {
@@ -4180,7 +4202,7 @@ async fn redirect_to_mirror(
     nsid: Nsid<DefaultStr>,
 ) -> Result<Response, XrpcError> {
     check_private_repo(&state, &params, auth_did(&auth).as_ref())?;
-    let mut location = configured_mirror(&state)?.host().xrpc_url(&nsid);
+    let mut location = configured_mirror(&state)?.public_host().xrpc_url(&nsid);
     location.query_pairs_mut().extend_pairs(&params);
     let pinned = params.iter().any(|(k, v)| k == "ref" && is_object_id(v));
     let cache = if pinned {

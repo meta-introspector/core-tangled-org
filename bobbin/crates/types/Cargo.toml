@@ -8,6 +8,8 @@ rust-version.workspace = true
 [dependencies]
 bytes = { workspace = true }
 cid = { workspace = true }
+data-encoding = "2.11"
+data-encoding-macro = "0.1"
 jacquard-common = { workspace = true }
 jacquard-lexicon = { workspace = true }
 lexicons = { workspace = true }

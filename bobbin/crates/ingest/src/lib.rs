@@ -12,22 +12,20 @@ use bobbin_edge_index::{
 use bobbin_languages::{RepoHeads, default_branch_head};
 use bobbin_record_lru::{PackedBody, RecordStore};
 use bobbin_resolver::{
-    HydrantClient, IdentityResolver, NormalizeRepoRefs, decode_record, synthesize_created_at,
+    HydrantClient, IdentityResolver, NormalizeRepoRefs, decode_record, synthesize_created_at_with,
 };
 use bobbin_runtime::{
-    Clock, Entropy, NetworkError, RuntimeHasher, UnixMicros, WsConn, WsMessage, WsStream,
-    WsTransport,
+    Clock, Entropy, NetworkError, UnixMicros, WsConn, WsMessage, WsStream, WsTransport,
 };
 use bobbin_types::edges::{Edge, ExtractError, Record, ticket_edge, ticket_editor};
 use bobbin_types::ids::{RepoIdent, SubjectRef, owner_did_from_aturi};
 use bobbin_types::org_tangled::actor::profile::{Profile, ProfileRecord};
 use bobbin_types::org_tangled::git::refs::{Refs, RefsRecord};
 use bobbin_types::org_tangled::repo::manifest::Manifest;
-use bobbin_types::record::RecordBody;
+use bobbin_types::record::is_tombstone;
 use bobbin_types::search::{SearchSink, SearchableRecord};
 use bytes::Bytes;
 use futures::StreamExt;
-use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::ident::AtIdentifier;
 use jacquard_common::types::nsid::Nsid;
@@ -35,6 +33,7 @@ use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::types::string::{AtStrError, AtUri, Cid};
 use jacquard_common::types::tid::Tid;
 use jacquard_common::xrpc::XrpcResp as _;
+use jacquard_common::{DefaultStr, IntoStatic};
 use thiserror::Error;
 use tokio::sync::broadcast;
 use tokio::time::Instant;
@@ -58,7 +57,8 @@ pub use frame::{AccountFrame, FrameKind, HydrantFrame, IdentityFrame, RecordActi
 use metrics::{EdgeDrop, FrameDrop};
 pub use resolver::{RepoIdResolver, Resolution};
 pub use shadow::{WarmingShadowBuffer, WarmingShadowSnapshot};
-pub use warming::{ParkedUpsert, WarmingBuffer, WarmingBufferSnapshot};
+use warming::ParkedUpsert;
+pub use warming::{WarmingBuffer, WarmingBufferSnapshot};
 
 const TANGLED_PREFIX: &str = "sh.tangled.";
 const ORG_TANGLED_PREFIX: &str = "org.tangled.";
@@ -627,6 +627,7 @@ async fn flush_warming_buffer<S: SearchSink + 'static>(
     buffer: &WarmingBuffer,
     reason: FlushReason,
 ) {
+    let _drain = buffer.drain_lock.lock().await;
     let drained = buffer.drain_for_promote().await;
     if drained.is_empty() {
         return;
@@ -640,31 +641,21 @@ async fn flush_warming_buffer<S: SearchSink + 'static>(
         );
         return;
     }
-    let hasher = buffer.hasher().clone();
-    let unique: HashSet<RepoIdent, RuntimeHasher> = drained
-        .iter()
-        .flat_map(|(_, deps)| deps.iter().cloned())
-        .fold(HashSet::with_hasher(hasher), |mut acc, dep| {
-            acc.insert(dep);
-            acc
-        });
-    if !unique.is_empty() {
-        let resolver = runtime.resolver.clone();
-        let _: Vec<()> = futures::stream::iter(unique)
-            .map(|key| {
-                let resolver = resolver.clone();
-                async move {
-                    let _ = resolver.resolve(&key.owner, &key.rkey).await;
-                }
-            })
-            .buffer_unordered(WARMING_FLUSH_PARALLELISM)
-            .collect()
-            .await;
-    }
-    let upserts: Vec<ParkedUpsert> = drained.into_iter().map(|(u, _)| u).collect();
+    let mut unique = HashSet::with_hasher(buffer.hasher().clone());
+    let upserts: Vec<_> = drained
+        .into_iter()
+        .map(|(upsert, deps)| {
+            unique.extend(deps);
+            upsert
+        })
+        .collect();
+    futures::stream::iter(unique)
+        .for_each_concurrent(WARMING_FLUSH_PARALLELISM, |key| async move {
+            let _ = runtime.resolver.resolve(&key.owner, &key.rkey).await;
+        })
+        .await;
     let count = upserts.len();
-    let ctx = runtime.pipeline_ctx();
-    finalize_drained(&ctx, upserts).await;
+    finalize_drained(&runtime.pipeline_ctx(), upserts).await;
     info!(
         target: "bobbin_ingest::warming",
         flushed_entries = count,
@@ -1243,8 +1234,18 @@ async fn claim_pending<S: SearchSink + 'static>(
 ) -> Pending {
     match &pending.op {
         PendingOp::Upsert(pieces) => {
-            // source ids follow intern order, which has to match cursor order
-            let _ = ctx.store.intern_source(&pieces.source);
+            let implicit_source = match pieces.parsed {
+                Record::Declaration(_) => true,
+                Record::GitRefs(_) | Record::Profile(_) => pieces
+                    .source
+                    .rkey()
+                    .is_some_and(|rkey| rkey.as_ref() == "self"),
+                _ => false,
+            };
+            // edge cursors break timestamp ties by source id in arrival order
+            if !implicit_source || !pieces.edges.is_empty() {
+                ctx.store.intern_source(&pieces.source);
+            }
             evict_from_buffer(ctx.buffer, &pieces.source).await;
             // visibility is the ClaimIndex's call now, the resolver only serves legacy at-uri lookups
             if let Record::Repo(repo) = &pieces.parsed {
@@ -1254,12 +1255,7 @@ async fn claim_pending<S: SearchSink + 'static>(
         PendingOp::Rejected { source, .. } => evict_from_buffer(ctx.buffer, source).await,
         PendingOp::Delete { source, nsid, .. } => {
             evict_from_buffer(ctx.buffer, source).await;
-            if nsid.as_ref() == "org.tangled.repo.manifest"
-                && let Some(repo_did) = owner_did_from_aturi(source)
-                && let Some(ident) = ctx.resolver.lookup_by_repo_did(&repo_did).await
-            {
-                ctx.resolver.forget(&ident.owner, &ident.rkey).await;
-            }
+            forget_manifest_resolution(ctx.resolver, source, nsid).await;
         }
         PendingOp::Noop
         | PendingOp::Identity(_)
@@ -1293,7 +1289,10 @@ async fn claim_repo<S: SearchSink + 'static>(
             &repo.created_at,
         )
         .await;
-    finalize_drained(ctx, take_observed(ctx.buffer, &ident).await).await;
+    if let Some(buffer) = ctx.buffer.filter(|buffer| !buffer.is_sealed()) {
+        let _drain = buffer.drain_lock.lock().await;
+        finalize_drained(ctx, buffer.take_observed(&ident.owner, &ident.rkey).await).await;
+    }
 }
 
 async fn resolve_stage<S: SearchSink + 'static>(
@@ -1342,17 +1341,15 @@ async fn commit_stage<S: SearchSink + 'static>(
     if let Some(analytics) = analytics {
         match &pending.op {
             PendingOp::Upsert(pieces) => {
+                let cid = pieces.cid();
                 analytics.observe_upsert(
                     &pieces.source,
                     &pieces.parsed,
-                    pieces.cid.as_ref(),
+                    cid.as_ref(),
                     &pieces.rev,
                     &*rt.records,
                 );
-                let version = pieces
-                    .cid
-                    .as_ref()
-                    .map_or(pieces.source.as_ref(), |c| c.as_ref());
+                let version = cid.as_ref().map_or(pieces.source.as_ref(), |c| c.as_ref());
                 repo_event_version = Some((version.to_owned(), pieces.rev.clone()));
             }
             PendingOp::Delete { source, nsid, rev } => {
@@ -1492,19 +1489,22 @@ fn decode_upsert(
     source: AtUri<DefaultStr>,
     validation: Validation,
 ) -> PendingOp {
-    let cid = record.cid.clone();
+    let cid = record.cid;
     let Some(raw) = record.record.take() else {
         debug!(collection = %record.collection, "create/update missing record body, clearing cache");
         return rejected(source, cid, Rejection::MissingBody, None);
     };
-    let raw_bytes = Bytes::copy_from_slice(raw.get().as_bytes());
-    let bytes = match fallback_rfc3339(&record.rkey, &record.rev)
-        .and_then(|fallback| synthesize_created_at(&raw_bytes, &fallback))
-    {
-        Some(patched) => Bytes::from(patched),
-        None => raw_bytes,
-    };
-    let parsed = match decode_record(&record.collection, &bytes) {
+    if is_tombstone(raw.get().as_bytes()) {
+        return PendingOp::Delete {
+            source,
+            nsid: record.collection,
+            rev: record.rev,
+        };
+    }
+    let raw_bytes = raw.get().as_bytes();
+    let patched =
+        synthesize_created_at_with(raw_bytes, || fallback_rfc3339(&record.rkey, &record.rev));
+    let parsed = match decode_record(&record.collection, patched.as_deref().unwrap_or(raw_bytes)) {
         Ok(parsed) => parsed,
         Err(ExtractError::UnknownCollection(name)) => {
             debug!(collection = %name, "unknown sh.tangled.* collection, clearing cache");
@@ -1536,18 +1536,18 @@ fn decode_upsert(
             return rejected(source, cid, Rejection::Undecodable, Some(&e.to_string()));
         }
     };
-    // compressing here keeps it off the serial commit
-    let packed = record
-        .cid
-        .clone()
-        .map(|cid| PackedBody::pack(cid, bytes.clone()));
+    let body = cid.map(|cid| {
+        let bytes = match patched {
+            Some(patched) => Bytes::from(patched),
+            None => Bytes::from(Box::<str>::from(raw).into_boxed_bytes()),
+        };
+        PackedBody::pack(cid, bytes)
+    });
     PendingOp::Upsert(Box::new(UpsertPieces {
         source,
         nsid: record.collection,
         parsed,
-        bytes,
-        packed,
-        cid: record.cid,
+        body,
         rev: record.rev,
         edges,
         first_version: record.action == RecordAction::Create && record.live,
@@ -1584,184 +1584,102 @@ async fn evict_from_buffer(buffer: Option<&WarmingBuffer>, source: &AtUri<Defaul
     }
 }
 
-async fn take_observed(buffer: Option<&WarmingBuffer>, ident: &RepoIdent) -> Vec<ParkedUpsert> {
-    match buffer {
-        Some(buffer) => buffer.take_observed(&ident.owner, &ident.rkey).await,
-        None => Vec::new(),
-    }
-}
-
 async fn resolve_pending<S: SearchSink + 'static>(
     pending: Pending,
     ctx: &PipelineCtx<'_, S>,
     replay_head: Option<HydrantCursor>,
 ) -> Pending {
     let fresh = pending.is_fresh(ctx.coverage.snapshot(), replay_head);
-    let Pending {
-        cursor,
-        signal,
-        regime,
-        op,
-    } = pending;
-    let op = match op {
-        PendingOp::Upsert(pieces) => match try_park_warming(ctx, cursor, fresh, pieces).await {
-            ParkOutcome::Parked { nsid } => {
-                return Pending {
-                    cursor,
-                    signal,
-                    regime,
-                    op: PendingOp::Parked { nsid },
-                };
-            }
-            ParkOutcome::Passthrough(mut pieces) => {
-                let edges = std::mem::take(&mut pieces.edges);
-                pieces.edges =
-                    normalize_subjects(edges, ctx.resolver, ctx.coverage, ctx.shadow).await;
-                PendingOp::Upsert(pieces)
-            }
-        },
+    let op = match pending.op {
+        PendingOp::Upsert(pieces) if !pieces.edges.is_empty() => {
+            resolve_upsert(ctx, fresh, pieces).await
+        }
         other => other,
     };
-    Pending {
-        cursor,
-        signal,
-        regime,
-        op,
-    }
+    Pending { op, ..pending }
 }
 
 struct UpsertPieces {
     source: AtUri<DefaultStr>,
     nsid: Nsid<DefaultStr>,
     parsed: Record,
-    bytes: Bytes,
-    packed: Option<PackedBody>,
-    cid: Option<Cid<DefaultStr>>,
+    body: Option<PackedBody>,
     rev: Tid,
     edges: Vec<Edge>,
     first_version: bool,
 }
 
-impl From<ParkedUpsert> for UpsertPieces {
-    fn from(u: ParkedUpsert) -> Self {
-        Self {
-            source: u.source,
-            nsid: u.nsid,
-            parsed: u.parsed,
-            bytes: u.bytes,
-            packed: None,
-            cid: u.cid,
-            rev: u.rev,
-            edges: u.edges,
-            first_version: false,
-        }
+impl UpsertPieces {
+    fn cid(&self) -> Option<Cid<DefaultStr>> {
+        self.body.as_ref().map(PackedBody::cid)
     }
 }
 
-enum ParkOutcome {
-    Parked { nsid: Nsid<DefaultStr> },
-    Passthrough(Box<UpsertPieces>),
-}
-
-async fn try_park_warming<S: SearchSink + 'static>(
+async fn resolve_upsert<S: SearchSink + 'static>(
     ctx: &PipelineCtx<'_, S>,
-    cursor: HydrantCursor,
     fresh: bool,
-    pieces: Box<UpsertPieces>,
-) -> ParkOutcome {
-    let Some(buffer) = ctx.buffer else {
-        return ParkOutcome::Passthrough(pieces);
-    };
-    if ctx.coverage.snapshot().is_ready() || buffer.is_sealed() {
-        return ParkOutcome::Passthrough(pieces);
-    }
-    let deps = collect_unresolved_deps(&pieces.edges, ctx.resolver).await;
-    if deps.is_empty() {
-        return ParkOutcome::Passthrough(pieces);
-    }
-    let nsid = pieces.nsid.clone();
-    let pieces = *pieces;
-    let upsert = ParkedUpsert {
-        cursor,
-        fresh,
-        source: pieces.source,
-        nsid: pieces.nsid,
-        parsed: pieces.parsed,
-        bytes: pieces.bytes,
-        cid: pieces.cid,
-        rev: pieces.rev,
-        edges: pieces.edges,
-    };
-    let deps_for_shadow = ctx.shadow.is_some().then(|| deps.clone());
-    match buffer.try_park(upsert, deps).await {
-        Ok(()) => {
-            if let Some((shadow, noted)) = ctx.shadow.zip(deps_for_shadow) {
-                let _ = futures::future::join_all(noted.into_iter().map(|dep| async move {
-                    shadow.note_unresolved(dep.owner, dep.rkey).await;
-                }))
-                .await;
+    mut pieces: Box<UpsertPieces>,
+) -> PendingOp {
+    if let Some(buffer) = ctx.buffer
+        && !ctx.coverage.snapshot().is_ready()
+        && !buffer.is_sealed()
+    {
+        let deps = collect_unresolved_deps(&pieces.edges, ctx.resolver).await;
+        if !deps.is_empty() {
+            let nsid = pieces.nsid.clone();
+            let shadow_deps = ctx.shadow.map(|shadow| (shadow, deps.clone()));
+            match buffer.try_park(ParkedUpsert { fresh, pieces }, deps).await {
+                Ok(()) => {
+                    if let Some((shadow, noted)) = shadow_deps {
+                        futures::future::join_all(
+                            noted
+                                .into_iter()
+                                .map(|dep| shadow.note_unresolved(dep.owner, dep.rkey)),
+                        )
+                        .await;
+                    }
+                    return PendingOp::Parked { nsid };
+                }
+                Err(returned) => pieces = returned.pieces,
             }
-            ParkOutcome::Parked { nsid }
         }
-        Err(returned) => ParkOutcome::Passthrough(Box::new((*returned).into())),
     }
+    pieces.edges = normalize_subjects(pieces.edges, ctx.resolver, ctx.coverage, ctx.shadow).await;
+    PendingOp::Upsert(pieces)
 }
 
 async fn collect_unresolved_deps(edges: &[Edge], resolver: &RepoIdResolver) -> Vec<RepoIdent> {
-    futures::stream::iter(edges)
-        .fold(Vec::new(), |mut acc, edge| async move {
-            let Some(uri) = edge.subject.as_uri() else {
-                return acc;
-            };
-            let Some((owner, rkey)) = parse_repo_subject_uri(uri) else {
-                return acc;
-            };
-            if resolver.cached_resolution(&owner, &rkey).await.is_some() {
-                return acc;
+    let mut deps = Vec::new();
+    for edge in edges {
+        let Some((owner, rkey)) = edge.subject.as_uri().and_then(parse_repo_subject_uri) else {
+            continue;
+        };
+        if resolver.cached_resolution(&owner, &rkey).await.is_none() {
+            let dep = RepoIdent::new(owner, rkey);
+            if !deps.contains(&dep) {
+                deps.push(dep);
             }
-            let candidate = RepoIdent::new(owner, rkey);
-            if !acc.contains(&candidate) {
-                acc.push(candidate);
-            }
-            acc
-        })
-        .await
+        }
+    }
+    deps
 }
 
 async fn finalize_drained<S: SearchSink + 'static>(
     ctx: &PipelineCtx<'_, S>,
     drained: Vec<ParkedUpsert>,
 ) {
-    for upsert in drained {
-        let ParkedUpsert {
-            cursor: _,
-            fresh,
-            source,
-            nsid: _,
-            parsed,
-            bytes,
-            cid,
-            rev,
-            edges,
-        } = upsert;
-        // parked upserts skipped analytics while waiting on deps, so emit now if they arrived fresh
+    for ParkedUpsert { fresh, mut pieces } in drained {
         if fresh && let Some(analytics) = ctx.analytics {
-            analytics.observe_upsert(&source, &parsed, cid.as_ref(), &rev, ctx.records);
+            analytics.observe_upsert(
+                &pieces.source,
+                &pieces.parsed,
+                pieces.cid().as_ref(),
+                &pieces.rev,
+                ctx.records,
+            );
         }
-        let edges = normalize_subjects(edges, ctx.resolver, ctx.coverage, None).await;
-        let settled_cid = settle_cid(cid.as_ref());
-        cache_body(ctx.records, &source, cid, bytes);
-        // parked records wait on legacy repo at-uris, so they are never manifests or declarations
-        upsert_record_indexes(ctx.store, ctx.claims, &source, edges, &parsed);
-        if let (Some(avatars), Record::Profile(profile)) = (ctx.avatars, &parsed) {
-            observe_profile(avatars, &source, Some(profile));
-        }
-        index_upsert(ctx, &source, parsed, false, None).await;
-        let settled = Settlement {
-            source,
-            cid: settled_cid,
-            outcome: RecordOutcome::Indexed,
-        };
+        pieces.edges = normalize_subjects(pieces.edges, ctx.resolver, ctx.coverage, None).await;
+        let (settled, _) = commit_upsert(ctx, *pieces).await;
         metrics::settled(&settled);
         if let Some(watch) = ctx.settlements {
             watch.settle(settled);
@@ -1783,10 +1701,8 @@ async fn commit_pending<S: SearchSink + 'static>(
     pending: Pending,
     ctx: &PipelineCtx<'_, S>,
 ) -> (Option<Settlement>, Vec<RepoTransition>) {
-    let store = ctx.store;
-    let claims = ctx.claims;
     let mut transitions = Vec::new();
-    let (coverage, search, records) = (ctx.coverage, ctx.search, ctx.records);
+    let (coverage, records) = (ctx.coverage, ctx.records);
     let identity = ctx.identity;
     let Pending {
         cursor,
@@ -1810,7 +1726,13 @@ async fn commit_pending<S: SearchSink + 'static>(
         PendingOp::Account(account) => {
             match account {
                 Some(account) if account.active => identity.reactivate(&account.did),
-                Some(account) => identity.deactivate(account.did),
+                Some(account) => {
+                    // hydrant keeps the records on temporary deactivation and may not send them again
+                    if account.status.as_deref() == Some("deleted") {
+                        delete_repo(ctx, &account.did).await;
+                    }
+                    identity.deactivate(account.did);
+                }
                 None => {}
             }
             None
@@ -1835,54 +1757,12 @@ async fn commit_pending<S: SearchSink + 'static>(
             })
         }
         PendingOp::Upsert(pieces) => {
-            let UpsertPieces {
-                source,
-                nsid: _,
-                parsed,
-                bytes,
-                packed,
-                cid,
-                rev: _,
-                edges,
-                first_version,
-            } = *pieces;
-            let settled_cid = settle_cid(cid.as_ref());
-            match packed {
-                Some(packed) => records.put_packed(source.clone(), packed),
-                None => cache_body(records, &source, cid, bytes),
-            }
-            let origin_edge = ticket_edge(&edges).cloned();
-            transitions = upsert_record_indexes(store, claims, &source, edges, &parsed);
-            if let (Some(heads), Record::GitRefs(refs)) = (ctx.heads, &parsed) {
-                observe_head(heads, &source, Some(refs));
-            }
-            if let (Some(avatars), Record::Profile(profile)) = (ctx.avatars, &parsed) {
-                observe_profile(avatars, &source, Some(profile));
-            }
-            index_upsert(ctx, &source, parsed, first_version, origin_edge).await;
-            Some(Settlement {
-                source,
-                cid: settled_cid,
-                outcome: RecordOutcome::Indexed,
-            })
+            let (settled, changed) = commit_upsert(ctx, *pieces).await;
+            transitions = changed;
+            Some(settled)
         }
         PendingOp::Delete { source, nsid, .. } => {
-            if let Some(heads) = ctx.heads
-                && nsid.as_str() == RefsRecord::NSID
-            {
-                observe_head(heads, &source, None);
-            }
-            if let Some(avatars) = ctx.avatars
-                && nsid.as_str() == ProfileRecord::NSID
-            {
-                observe_profile(avatars, &source, None);
-            }
-            delete_record_indexes(store, claims, &source, &nsid);
-            records.remove(&source);
-            match ctx.authorship {
-                Some(authorship) => authorship.remove(search, &source).await,
-                None => search.remove(&source).await,
-            }
+            delete_record(ctx, &source, &nsid).await;
             Some(Settlement {
                 source,
                 cid: None,
@@ -1900,6 +1780,103 @@ async fn commit_pending<S: SearchSink + 'static>(
         }
     });
     (settled, transitions)
+}
+
+async fn forget_manifest_resolution(
+    resolver: &RepoIdResolver,
+    source: &AtUri<DefaultStr>,
+    nsid: &Nsid<DefaultStr>,
+) {
+    if nsid.as_ref() == "org.tangled.repo.manifest"
+        && let Some(repo_did) = owner_did_from_aturi(source)
+        && let Some(ident) = resolver.lookup_by_repo_did(&repo_did).await
+    {
+        resolver.forget(&ident.owner, &ident.rkey).await;
+    }
+}
+
+async fn delete_repo<S: SearchSink + 'static>(ctx: &PipelineCtx<'_, S>, did: &Did<DefaultStr>) {
+    if let Some(buffer) = ctx.buffer {
+        let _drain = buffer.drain_lock.lock().await;
+        buffer.evict_repo(did).await;
+    }
+    let mut sources = ctx.store.sources_by_did(did);
+    sources.extend(ctx.claims.declarations_by_owner(did));
+    // canonical profiles and refs can be indexed without interning a source id
+    for nsid in [ProfileRecord::NSID, RefsRecord::NSID] {
+        let source = AtUri::from_parts_owned(did.as_str(), nsid, "self")
+            .expect("validated did and static record path");
+        if ctx.store.lookup_source(&source).is_none() {
+            sources.push(source);
+        }
+    }
+    for source in sources {
+        if let Some(nsid) = source.collection().map(IntoStatic::into_static) {
+            forget_manifest_resolution(ctx.resolver, &source, &nsid).await;
+            delete_record(ctx, &source, &nsid).await;
+        }
+    }
+    // xrpc can cache records that ingest never sees
+    ctx.records.remove_repo(did);
+}
+
+async fn delete_record<S: SearchSink + 'static>(
+    ctx: &PipelineCtx<'_, S>,
+    source: &AtUri<DefaultStr>,
+    nsid: &Nsid<DefaultStr>,
+) {
+    if let Some(heads) = ctx.heads
+        && nsid.as_str() == RefsRecord::NSID
+    {
+        observe_head(heads, source, None);
+    }
+    if let Some(avatars) = ctx.avatars
+        && nsid.as_str() == ProfileRecord::NSID
+    {
+        observe_profile(avatars, source, None);
+    }
+    delete_record_indexes(ctx.store, ctx.claims, source, nsid);
+    ctx.records.remove(source);
+    match ctx.authorship {
+        Some(authorship) => authorship.remove(ctx.search, source).await,
+        None => ctx.search.remove(source).await,
+    }
+}
+
+async fn commit_upsert<S: SearchSink + 'static>(
+    ctx: &PipelineCtx<'_, S>,
+    pieces: UpsertPieces,
+) -> (Settlement, Vec<RepoTransition>) {
+    let cid = settle_cid(pieces.cid().as_ref());
+    let UpsertPieces {
+        source,
+        parsed,
+        body,
+        edges,
+        first_version,
+        ..
+    } = pieces;
+    match body {
+        Some(body) => ctx.records.put_packed(source.clone(), body),
+        None => ctx.records.remove(&source),
+    }
+    let origin_edge = ticket_edge(&edges).cloned();
+    let transitions = upsert_record_indexes(ctx.store, ctx.claims, &source, edges, &parsed);
+    if let (Some(heads), Record::GitRefs(refs)) = (ctx.heads, &parsed) {
+        observe_head(heads, &source, Some(refs));
+    }
+    if let (Some(avatars), Record::Profile(profile)) = (ctx.avatars, &parsed) {
+        observe_profile(avatars, &source, Some(profile));
+    }
+    index_upsert(ctx, &source, parsed, first_version, origin_edge).await;
+    (
+        Settlement {
+            source,
+            cid,
+            outcome: RecordOutcome::Indexed,
+        },
+        transitions,
+    )
 }
 
 fn observe_head(heads: &RepoHeads, source: &AtUri<DefaultStr>, refs: Option<&Refs<DefaultStr>>) {
@@ -1978,7 +1955,7 @@ async fn handle_frame<S: SearchSink + 'static>(
     now: UnixMicros,
 ) {
     let _ = clock;
-    let identity = IdentityResolver::detached(RuntimeHasher::default());
+    let identity = IdentityResolver::detached(bobbin_runtime::RuntimeHasher::default());
     let ctx = PipelineCtx {
         resolver,
         identity: &identity,
@@ -2007,25 +1984,6 @@ fn promotion_signal(record: Option<&RecordFrame>, now: UnixMicros) -> PromotionS
         rev_micros: record.map(|r| r.rev.timestamp()),
         now_micros: now.raw(),
         skew_micros: READY_SKEW.as_micros() as u64,
-    }
-}
-
-fn cache_body(
-    records: &dyn RecordStore,
-    source: &AtUri<DefaultStr>,
-    cid: Option<Cid<DefaultStr>>,
-    bytes: Bytes,
-) {
-    match cid {
-        Some(cid) => records.put(
-            source.clone(),
-            Arc::new(RecordBody {
-                uri: source.clone(),
-                cid,
-                value: bytes,
-            }),
-        ),
-        None => records.remove(source),
     }
 }
 
@@ -2117,7 +2075,8 @@ mod tests {
     use bobbin_record_lru::{CacheCapacity, LruRecordStore, NoopRecordStore, RecordStore};
     use bobbin_runtime::{OsEntropy, RuntimeHasher, SystemClock, WsConnectFuture, WsTransport};
     use bobbin_slingshot_client::SlingshotClient;
-    use bobbin_testkit::rkey;
+    use bobbin_testkit::{at, rkey};
+    use bobbin_types::record::RecordBody;
     use bobbin_types::search::NoopSearchSink;
     use jacquard_common::types::datetime::Datetime;
     use jacquard_common::types::handle::Handle;
@@ -2336,6 +2295,50 @@ mod tests {
             &sys_clock(),
             now(),
         )
+        .await;
+        assert_eq!(store.count(&key), 0);
+    }
+
+    #[tokio::test]
+    async fn a_tombstoned_reaction_is_deleted() {
+        let (store, claims, cov, resolver) = fresh();
+        let feed = async |frame: HydrantFrame| {
+            handle_frame(
+                frame,
+                &store,
+                &claims,
+                &cov,
+                &NoopSearchSink,
+                &NoopRecordStore,
+                &resolver,
+                &sys_clock(),
+                now(),
+            )
+            .await
+        };
+        const TICKET: &str = "at://did:plc:nel/org.tangled.track.ticket/abcabcabcabcy";
+        feed(star_frame(
+            "org.tangled.feed.reaction",
+            "create",
+            json!({
+                "$type": "org.tangled.feed.reaction",
+                "subject": {"uri": TICKET, "cid": VALID_CID},
+                "reaction": "👍",
+                "createdAt": "2026-05-01T00:00:00Z",
+            }),
+        ))
+        .await;
+        let key = bobbin_types::ids::EdgeKey::new(
+            Nsid::new_static("org.tangled.feed.reaction").unwrap(),
+            SubjectRef::Uri(AtUri::new_static(TICKET).unwrap()),
+        );
+        assert_eq!(store.count(&key), 1);
+
+        feed(star_frame(
+            "org.tangled.feed.reaction",
+            "update",
+            json!({"$type": "org.tangled.cob.tombstone", "editor": "did:plc:nel"}),
+        ))
         .await;
         assert_eq!(store.count(&key), 0);
     }
@@ -3168,7 +3171,8 @@ mod tests {
     async fn refs_records_report_the_default_branch_head() {
         let (store, claims, coverage, resolver) = fresh();
         let identity = detached_identity();
-        let (records, search, heads) = (NoopRecordStore, NoopSearchSink, RepoHeads::new());
+        let records = LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024));
+        let (search, heads) = (NoopSearchSink, RepoHeads::new());
         let repo = Did::new_static("did:plc:repo").unwrap();
         let ctx = PipelineCtx {
             resolver: &resolver,
@@ -3190,6 +3194,7 @@ mod tests {
         };
         let apply = async |frame: HydrantFrame| {
             let pending = prepare_frame(frame, &ctx, now()).await;
+            let pending = claim_pending(pending, &ctx).await;
             let pending = resolve_pending(pending, &ctx, None).await;
             commit_pending(pending, &ctx).await;
         };
@@ -3214,15 +3219,30 @@ mod tests {
             }))
         };
 
-        apply(refs(1, "create")).await;
+        let create = refs(1, "create");
+        let record = create.record.as_ref().unwrap();
+        let timestamp = fallback_rfc3339(&record.rkey, &record.rev).unwrap();
+        apply(create).await;
+        let source = at("at://did:plc:repo/org.tangled.git.refs/self");
+        assert_eq!(store.lookup_source(&source), None);
+        let cached = records.get(&source).unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&cached.value).unwrap();
+        assert_eq!(cached.cid.as_ref(), VALID_CID);
+        assert_eq!(body["createdAt"], timestamp);
+        assert_eq!(body["defaultBranch"], "main");
         let observed = heads.take();
         assert_eq!(
             observed[&repo].map(|head| head.to_string()).as_deref(),
             Some("81158e200ff7e520a20b5e7505960cee4f35e4b3"),
         );
 
+        let mut without_cid = refs(2, "update");
+        without_cid.record.as_mut().unwrap().cid = None;
+        apply(without_cid).await;
+        assert!(records.get(&source).is_none());
+
         apply(parse_frame(json!({
-            "id": 2,
+            "id": 3,
             "type": "record",
             "record": {
                 "live": true,
@@ -3263,6 +3283,7 @@ mod tests {
         };
         let apply = async |frame: HydrantFrame| {
             let pending = prepare_frame(frame, &ctx, now()).await;
+            let pending = claim_pending(pending, &ctx).await;
             let pending = resolve_pending(pending, &ctx, None).await;
             commit_pending(pending, &ctx).await;
         };
@@ -3306,6 +3327,10 @@ mod tests {
         };
 
         apply(profile(1, "create", with_avatar(PNG))).await;
+        assert_eq!(
+            store.lookup_source(&at("at://did:plc:pic/org.tangled.actor.profile/self")),
+            None
+        );
         assert_eq!(held().as_deref(), Some(PNG));
 
         apply(profile(2, "update", with_avatar(JPEG))).await;
@@ -3654,6 +3679,198 @@ mod tests {
         .await;
         assert_eq!(store.key_count(), 0);
         assert_eq!(cov.snapshot().last_cursor(), HydrantCursor::new(6));
+    }
+
+    #[tokio::test]
+    async fn account_delete_removes_only_records_from_that_did() {
+        use bobbin_types::edges::{REACTION_KIND, TICKET_ISSUE_KIND};
+        use bobbin_types::ids::{EdgeKey, nsid_static};
+
+        let (store, claims, coverage, resolver) = fresh();
+        let identity = detached_identity();
+        let records = LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024));
+        let search = LedgerSink::default();
+        let avatars = AvatarIndex::new(&store);
+        let ctx = PipelineCtx {
+            resolver: &resolver,
+            identity: &identity,
+            store: &store,
+            claims: &claims,
+            coverage: &coverage,
+            records: &records,
+            search: &search,
+            shadow: None,
+            buffer: None,
+            settlements: None,
+            analytics: None,
+            authorship: None,
+            identity_wait: None,
+            heads: None,
+            avatars: Some(&avatars),
+            validation: Validation::default(),
+        };
+        let apply = async |mut frame: HydrantFrame| {
+            frame.id = coverage.snapshot().last_cursor().raw() + 1;
+            let pending = claim_pending(prepare_frame(frame, &ctx, now()).await, &ctx).await;
+            let pending = resolve_pending(pending, &ctx, None).await;
+            commit_pending(pending, &ctx).await;
+        };
+        let nel = Did::new_static("did:plc:nel").unwrap();
+        let repo = Did::new_static("did:plc:abalone").unwrap();
+        let profile = at("at://did:plc:nel/org.tangled.actor.profile/self");
+        let manifest = at("at://did:plc:abalone/org.tangled.repo.manifest/self");
+        let ticket = at("at://did:plc:nel/org.tangled.track.ticket/1");
+        let repo_ticket = at("at://did:plc:abalone/org.tangled.track.ticket/1");
+        let star = at(STAR_URI);
+        let other_star = at("at://did:plc:nelind/org.tangled.feed.star/abcabcabcabcz");
+        let follow = at("at://did:plc:nel/org.tangled.graph.follow/did:plc:nelind");
+        let reaction = at("at://did:plc:nel/org.tangled.feed.reaction/abcabcabcabcz");
+        let declaration = at("at://did:plc:nel/org.tangled.repo.declaration/abalone");
+        let cached_only = at("at://did:plc:nel/example.extra.record/1");
+
+        let star_body = json!({
+            "$type": "org.tangled.feed.star",
+            "createdAt": "2026-05-01T00:00:00Z",
+            "subject": {"$type": "org.tangled.feed.star#repo", "identity": repo}
+        });
+        let create = |uri: &AtUri<DefaultStr>, body: serde_json::Value| {
+            parse_frame(json!({
+                "id": 1,
+                "type": "record",
+                "record": {
+                    "live": false,
+                    "did": owner_did_from_aturi(uri).unwrap(),
+                    "collection": uri.collection().unwrap(),
+                    "rkey": uri.rkey().unwrap(),
+                    "rev": fresh_tid().as_str(),
+                    "action": "create",
+                    "cid": VALID_CID,
+                    "record": body,
+                }
+            }))
+        };
+        for mut frame in [
+            manifest_frame(repo.as_str(), json!({})),
+            declaration_frame(nel.as_str(), "abalone", repo.as_str()),
+            ticket_frame(repo.as_str(), "1"),
+            ticket_frame(nel.as_str(), "1"),
+            create(
+                &profile,
+                json!({
+                    "$type": "org.tangled.actor.profile",
+                    "avatar": { "$type": "blob", "ref": {
+                        "$link": "bafkreigh2akiscaildc7gnvtklbsfhdgwz72eolmpckbqr5ej26byp3uli"
+                    }, "mimeType": "image/png", "size": 1234 }
+                }),
+            ),
+            create(
+                &follow,
+                json!({ "$type": "org.tangled.graph.follow", "createdAt": "2026-05-01T00:00:00Z" }),
+            ),
+            create(
+                &reaction,
+                json!({
+                    "$type": REACTION_KIND,
+                    "subject": { "uri": repo_ticket, "cid": VALID_CID },
+                    "reaction": "👍",
+                    "createdAt": "2026-05-01T00:00:00Z"
+                }),
+            ),
+        ] {
+            frame.record.as_mut().unwrap().cid = Some(VALID_CID.parse().unwrap());
+            apply(frame).await;
+        }
+        apply(create(&other_star, star_body.clone())).await;
+        apply(create(&star, star_body)).await;
+        records.put_packed(
+            cached_only.clone(),
+            PackedBody::pack(VALID_CID.parse().unwrap(), Bytes::from_static(b"{}")),
+        );
+
+        let star_key = EdgeKey::new(
+            nsid_static("org.tangled.feed.star"),
+            did_subj(repo.as_str()),
+        );
+        let follow_key = EdgeKey::new(
+            nsid_static("org.tangled.graph.follow"),
+            did_subj("did:plc:nelind"),
+        );
+        let follow_by = EdgeKey::new(
+            nsid_static("org.tangled.graph.follow.by"),
+            did_subj(nel.as_str()),
+        );
+        let reaction_key = EdgeKey::new(
+            nsid_static(REACTION_KIND),
+            SubjectRef::Uri(repo_ticket.clone()),
+        );
+        let issue_key = |did: &Did<DefaultStr>| {
+            EdgeKey::new(nsid_static(TICKET_ISSUE_KIND), did_subj(did.as_str()))
+        };
+        let issue_count = |did| {
+            store
+                .count_ticket_state(&issue_key(did), TicketStateKind::Open)
+                .count
+                .get()
+        };
+        let account = |active, status| {
+            parse_frame(json!({
+                "id": 1, "type": "account", "account": {"did": nel, "active": active, "status": status}
+            }))
+        };
+        let gone = [
+            &profile,
+            &ticket,
+            &star,
+            &follow,
+            &reaction,
+            &declaration,
+            &cached_only,
+        ];
+        let kept = [&other_star, &manifest, &repo_ticket];
+
+        apply(account(false, Some("deactivated"))).await;
+        apply(account(true, None)).await;
+        assert!(
+            gone.iter()
+                .chain(&kept)
+                .all(|uri| records.get(uri).is_some())
+        );
+        assert!(avatars.get(&nel).is_some());
+        assert!(claims.is_claimed(&manifest));
+        assert_eq!(store.count_distinct_authors(&star_key), 2);
+        assert_eq!(store.count(&follow_key), 1);
+        assert_eq!(store.count(&follow_by), 1);
+        assert_eq!(store.reaction_summaries(&reaction_key, 0).len(), 1);
+        assert_eq!(issue_count(&nel), 1);
+        assert_eq!(issue_count(&repo), 1);
+        let before = search.ops();
+        for uri in [&profile, &ticket, &manifest, &repo_ticket] {
+            assert!(
+                before
+                    .iter()
+                    .any(|op| matches!(op, IndexOp::Upsert { uri: indexed, .. } if indexed == uri))
+            );
+        }
+        assert!(!before.iter().any(|op| matches!(op, IndexOp::Remove(_))));
+
+        apply(account(false, Some("deleted"))).await;
+        assert!(gone.iter().all(|uri| records.get(uri).is_none()));
+        assert!(kept.iter().all(|uri| records.get(uri).is_some()));
+        assert!(avatars.get(&nel).is_none());
+        assert!(!claims.is_claimed(&manifest));
+        assert_eq!(store.count_distinct_authors(&star_key), 1);
+        assert_eq!(store.sources_for(&star_key), vec![other_star.clone()]);
+        assert_eq!(store.count(&follow_key), 0);
+        assert_eq!(store.count(&follow_by), 0);
+        assert!(store.reaction_summaries(&reaction_key, 0).is_empty());
+        assert_eq!(issue_count(&nel), 0);
+        assert_eq!(issue_count(&repo), 1);
+        let removed = search.ops();
+        for uri in [profile, ticket] {
+            assert!(removed.contains(&IndexOp::Remove(uri)));
+        }
+        assert!(removed.iter().all(|op| matches!(op, IndexOp::Remove(uri) if owner_did_from_aturi(uri).as_ref() == Some(&nel))));
+        assert_eq!(coverage.snapshot().last_cursor(), HydrantCursor::new(12));
     }
 
     #[tokio::test]
@@ -4781,6 +4998,10 @@ mod tests {
             declaration_frame("did:plc:nel", "abalone", "did:plc:abalone")
         );
         assert_eq!(listed(did_subj("did:plc:nel")), vec![manifest.clone()]);
+        assert_eq!(
+            store.lookup_source(&at("at://did:plc:nel/org.tangled.repo.declaration/abalone")),
+            None,
+        );
 
         feed!(
             3,
@@ -5140,6 +5361,7 @@ mod tests {
                 self.urls.lock().unwrap().push(uri);
             }
             fn remove(&self, _uri: &AtUri<DefaultStr>) {}
+            fn remove_repo(&self, _did: &Did<DefaultStr>) {}
         }
         let capturing = Arc::new(Capturing::default());
 
@@ -5439,7 +5661,8 @@ mod tests {
         let watch = Arc::new(Settlements::new());
         let buffer = Arc::new(WarmingBuffer::new(RuntimeHasher::default()));
         let rt = IngestRuntime {
-            warming_buffer: Some(buffer.clone()),
+            warming_buffer: Some(buffer),
+            records: Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024))),
             ..settling_runtime(&watch)
         };
         let frame = star_frame(
@@ -5457,8 +5680,18 @@ mod tests {
                 },
             }),
         );
+        let raw = frame
+            .record
+            .as_ref()
+            .unwrap()
+            .record
+            .as_ref()
+            .unwrap()
+            .get()
+            .to_owned();
         run_stages(frame, &rt).await;
         assert_eq!(published(&watch, STAR_URI), None);
+        assert!(rt.records.get(&at(STAR_URI)).is_none());
 
         let repo = parse_frame(json!({
             "id": 2,
@@ -5480,6 +5713,9 @@ mod tests {
         }));
         run_stages(repo, &rt).await;
         assert_eq!(published(&watch, STAR_URI), Some(RecordOutcome::Indexed));
+        let cached = rt.records.get(&at(STAR_URI)).unwrap();
+        assert_eq!(cached.cid.as_ref(), VALID_CID);
+        assert_eq!(cached.value.as_ref(), raw.as_bytes());
     }
 
     #[derive(Debug, PartialEq)]

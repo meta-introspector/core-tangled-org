@@ -14,7 +14,12 @@ knot-types = { workspace = true }
 knot-git = { workspace = true }
 knot-pack = { workspace = true }
 knot-cob = { workspace = true }
-knot-cobs = { workspace = true }
+knot-cob2 = { path = "../knot-cob2" }
+jacquard-common = { workspace = true }
+jacquard-repo = { workspace = true }
+serde_ipld_dagcbor = { workspace = true }
+tokio = { workspace = true }
+chrono = { workspace = true }
 knot-record = { workspace = true }
 knot-index = { workspace = true }
 knot-maintenance = { workspace = true }
@@ -27,10 +32,6 @@ divan = { workspace = true }
 
 [[bench]]
 name = "pack"
-harness = false
-
-[[bench]]
-name = "cob"
 harness = false
 
 [[bench]]
@@ -49,5 +50,15 @@ harness = false
 name = "blame"
 harness = false
 
-[lints]
-workspace = true
+[[bench]]
+name = "cob2"
+harness = false
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[lints.clippy]
+dbg_macro = "warn"
+disallowed_methods = "deny"
+todo = "warn"

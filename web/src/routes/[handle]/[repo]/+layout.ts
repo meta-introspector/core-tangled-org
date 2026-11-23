@@ -1,11 +1,9 @@
 import { browser } from "$app/env";
-import { createBobbinClient } from "#lib/api/client.ts";
 import { stream } from "#lib/api/load.ts";
-import { loadRepoCounts } from "#lib/api/repoCounts.ts";
+import { getRepoView } from "#lib/api/repoView.ts";
 import type { LayoutLoad } from "./$types";
 
-// the server layout skips tab switches, so its counts go stale
-// a server run gives a new data object, a reused one is a tab switch that refetches
+// kit reuses the layout data object across tab switches
 const seen = new WeakSet<object>();
 
 export const load: LayoutLoad = async (event) => {
@@ -16,9 +14,11 @@ export const load: LayoutLoad = async (event) => {
 		return data;
 	}
 	const { publicConfig } = await event.parent();
-	const ctx = createBobbinClient({ serviceUrl: publicConfig.bobbinUrl, fetch: event.fetch });
-	return {
-		...data,
-		counts: stream(Promise.resolve(data.repo).then((repo) => loadRepoCounts(ctx, repo.repoDid)))
-	};
+	const counts = Promise.resolve(data.repo)
+		.then(({ ownerDid, name }) =>
+			getRepoView(publicConfig.bobbinUrl, event.fetch, { owner: ownerDid, name })
+		)
+		.then((view) => ("redirect" in view ? data.counts : view.counts))
+		.catch(() => data.counts);
+	return { ...data, counts: stream(counts) };
 };

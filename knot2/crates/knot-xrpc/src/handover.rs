@@ -1,27 +1,22 @@
-use std::collections::BTreeMap;
-use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, PoisonError};
 
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
-use base64::Engine as _;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use http::{HeaderMap, StatusCode};
 use ipld_core::ipld::Ipld;
 use knot_acl::{KnotAcl, can_admin_knot};
-use knot_capability::Capability;
-use knot_cob::{COBS_PREFIX, CobHome, CobStore, cob_ref_name, parse_cob_ref};
-use knot_git::{RefUpdate, Repo};
-use knot_index::Resolved;
+use knot_git::RefUpdate;
+use knot_index::RepoIndex;
 use knot_lfs::{ClaimedSize, LfsOid, LfsStore, Pool, UploadAdmission};
-use knot_record::chain;
-use knot_runtime::{Clock, HttpRequest, HttpTransport, Signer};
+use knot_record::manifest::MANIFEST_COLLECTION;
+use knot_runtime::{Clock, HttpRequest, HttpTransport};
 use knot_storage::{RepoKv, RepoKvKey, StorageError};
 use knot_types::{
-    ActorId, BlobCid, ChangeId, CobId, ObjectFormat, Oid, RecordAddress, RecordCid, RepoDid,
-    Sha256Digest, Tid, TypeName, UnixMicros, UnixSeconds,
+    BlobCid, Nsid, Oid, RecordAddress, RecordBody, RefName, RepoDid, ServiceDid, Sha256Digest, Tid,
+    UnixMicros, UnixSeconds,
 };
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
@@ -33,25 +28,22 @@ use crate::forks::{self, Upstream};
 use crate::{decode, run_blocking};
 
 pub const TRIGGER_ROUTE: &str = "/xrpc/org.tangled.temp.server.handoverRepo";
-pub const ACK_ROUTE: &str = "/xrpc/org.tangled.temp.server.ackHandover";
 pub const CANCEL_ROUTE: &str = "/xrpc/org.tangled.temp.server.cancelHandover";
 
-const FOSTER_DOWN_PARK_MIN_ATTEMPTS: usize = 20;
-const FOSTER_DOWN_PARK_DENOMINATOR: usize = 2;
+/// Holds the fetched foster chain until the import is acked.
+const SCRATCH_REF: &str = "refs/hidden/handover";
+const UPSTREAM_DOWN_PARK_MIN_ATTEMPTS: usize = 20;
+const UPSTREAM_DOWN_PARK_DENOMINATOR: usize = 2;
 const QUARANTINE_AFTER_FAILURES: usize = 3;
 const RETRY_ROUNDS: usize = 200;
 const RETRY_PAUSE_SECS: u64 = 15;
-const FOSTER_DOWN_BACKOFF_SECS: [u64; 3] = [15, 60, 300];
-const ACK_BACKOFF_SECS: [u64; 3] = [1, 4, 0];
-const KNOT_DOC_POLLS: usize = 12;
-const CONFIRM_PAGES_AT_MOST: usize = 1_000;
+const UPSTREAM_DOWN_BACKOFF_SECS: [u64; 3] = [15, 60, 300];
+const UNMARK_LXM: &str = "org.tangled.foster.unmarkLiarAccount";
 
 #[derive(Default)]
 pub struct HandoverSessions {
     running: std::sync::Mutex<BTreeMap<RepoDid, CancellationToken>>,
 }
-
-pub(crate) type IdentityCache = Arc<std::sync::Mutex<BTreeMap<Url, ActorId>>>;
 
 impl HandoverSessions {
     fn locked(&self) -> std::sync::MutexGuard<'_, BTreeMap<RepoDid, CancellationToken>> {
@@ -99,6 +91,25 @@ pub(crate) fn pending<H: HttpTransport, C: Clock>(state: &XrpcState<H, C>, repo:
 fn mark_settled(kv: &dyn RepoKv) -> Result<(), StorageError> {
     kv.put(RepoKvKey::HandoverDone, b"")
 }
+
+#[derive(Clone, Copy, Debug)]
+pub struct RecordCount(usize);
+
+impl RecordCount {
+    const fn new(records: usize) -> Self {
+        Self(records)
+    }
+
+    pub const fn get(self) -> usize {
+        self.0
+    }
+}
+
+pub(crate) enum Imported {
+    Done(RecordCount),
+    AwaitingPlc,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FosterKnot(Url);
 
@@ -145,9 +156,30 @@ pub(crate) struct HandoverJob {
     error: Option<String>,
     #[serde(default)]
     consecutive_failures: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    progress: Option<Progress>,
+}
+
+/// How far the replay got, so a resumed import neither repeats nor skips a version.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug)]
+struct Progress {
+    /// The local tip when the replay began: the addresses it holds stay local.
+    base: Option<Oid>,
+    replayed: Option<Oid>,
 }
 
 impl HandoverJob {
+    fn staged(repo: RepoDid, foster: FosterKnot, at: UnixSeconds) -> Self {
+        Self {
+            repo,
+            foster,
+            triggered_at: at,
+            error: None,
+            consecutive_failures: 0,
+            progress: None,
+        }
+    }
+
     fn read(kv: &dyn RepoKv) -> Option<Result<Self, serde_json::Error>> {
         crate::read_json_sidecar(kv, RepoKvKey::HandoverJob)
     }
@@ -200,21 +232,17 @@ pub(crate) async fn trigger<H: HttpTransport, C: Clock>(
         .ok_or_else(|| {
             XrpcError::conflict("a handover for this repo is already running on this knot")
         })?;
-    HandoverJob {
-        repo: input.repo_did.clone(),
-        foster: foster.clone(),
-        triggered_at: state.now(),
-        error: None,
-        consecutive_failures: 0,
-    }
-    .write(&kv)
-    .map_err(|error| XrpcError::internal(format!("writing the handover job: {error}")))?;
-    tokio::spawn(drive(
-        Arc::clone(&state),
-        input.repo_did.clone(),
-        lease,
-        Arc::new(std::sync::Mutex::new(BTreeMap::new())),
-    ));
+    let job = match HandoverJob::read(&kv) {
+        Some(Ok(job)) if job.foster == foster => HandoverJob {
+            error: None,
+            consecutive_failures: 0,
+            ..job
+        },
+        _ => HandoverJob::staged(input.repo_did.clone(), foster, state.now()),
+    };
+    job.write(&kv)
+        .map_err(|error| XrpcError::internal(format!("writing the handover job: {error}")))?;
+    tokio::spawn(drive(Arc::clone(&state), input.repo_did.clone(), lease));
     Ok((
         StatusCode::OK,
         Json(serde_json::json!({
@@ -277,16 +305,16 @@ async fn drive<H: HttpTransport, C: Clock>(
     state: Arc<XrpcState<H, C>>,
     repo: RepoDid,
     lease: HandoverLease,
-    identities: IdentityCache,
-) -> Result<crate::foster::RecordCount, XrpcError> {
+) -> Result<Imported, XrpcError> {
     tokio::select! {
         () = lease.token.cancelled() => {
             tracing::info!(repo = %repo, "the handover was canceled. its job is abandoned");
-            Ok(crate::foster::RecordCount::new(0))
+            Ok(Imported::Done(RecordCount::new(0)))
         }
-        outcome = finish(&state, &repo, &identities) => {
+        outcome = finish(&state, &repo) => {
             match &outcome {
-                Ok(records) => tracing::info!(repo = %repo, records = records.get(), "the handover finished. every fostered record of this repo is home"),
+                Ok(Imported::Done(records)) => tracing::info!(repo = %repo, records = records.get(), "the handover finished. every fostered record of this repo is home"),
+                Ok(Imported::AwaitingPlc) => tracing::info!(repo = %repo, "the records are home, but the repo's plc document doesn't point here yet, so the liar account stays marked until a replay"),
                 Err(error) => tracing::error!(repo = %repo, %error, "the handover didn't complete. its job stays for a replay"),
             };
             outcome
@@ -297,8 +325,7 @@ async fn drive<H: HttpTransport, C: Clock>(
 pub(crate) async fn finish<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     repo: &RepoDid,
-    identities: &IdentityCache,
-) -> Result<crate::foster::RecordCount, XrpcError> {
+) -> Result<Imported, XrpcError> {
     let kv = state
         .repo_kv(repo)
         .map_err(|error| XrpcError::internal(error.to_string()))?;
@@ -315,8 +342,9 @@ pub(crate) async fn finish<H: HttpTransport, C: Clock>(
             )));
         }
     };
-    match handover(state, repo, &job.foster, identities).await {
-        Ok(records) => {
+    match handover(state, repo, &job).await {
+        Ok(Imported::AwaitingPlc) => Ok(Imported::AwaitingPlc),
+        Ok(Imported::Done(records)) => {
             kv.delete(RepoKvKey::HandoverJob).map_err(|error| {
                 XrpcError::internal(format!("retiring the finished handover job: {error}"))
             })?;
@@ -328,9 +356,13 @@ pub(crate) async fn finish<H: HttpTransport, C: Clock>(
             tokio::spawn(async move {
                 crate::keep_sweep::sweep_repo(&state, &repo).await;
             });
-            Ok(records)
+            Ok(Imported::Done(records))
         }
         Err(error) => {
+            let job = match HandoverJob::read(&kv) {
+                Some(Ok(progressed)) => progressed,
+                _ => job,
+            };
             HandoverJob {
                 consecutive_failures: job.consecutive_failures + 1,
                 error: Some(error.to_string()),
@@ -345,397 +377,272 @@ pub(crate) async fn finish<H: HttpTransport, C: Clock>(
     }
 }
 
-/// Converts and drops the seeds a settled handover left behind, the way a finished handover
-/// would have. `None` when the repo has no handover settled or no seeds left.
-pub async fn repair<H: HttpTransport, C: Clock>(
-    state: &Arc<XrpcState<H, C>>,
-    repo: &RepoDid,
-) -> Result<Option<crate::foster::RecordCount>, XrpcError> {
-    let settled = Arc::clone(state);
-    let target = repo.clone();
-    let converted = run_blocking(move || {
-        let kv = settled
-            .repo_kv(&target)
-            .map_err(|error| XrpcError::internal(error.to_string()))?;
-        if !crate::has(&kv, RepoKvKey::HandoverDone) || crate::has(&kv, RepoKvKey::HandoverJob) {
-            return Ok(None);
-        }
-        let _guard = settled.cob_locks.repo(&target);
-        let git = settled.layout.open(&target)?;
-        if crate::foster::fostered_objects(&CobStore::new(&git))?.is_empty() {
-            return Ok(None);
-        }
-        let signer = settled.secrets.signer(&settled.knot_did)?;
-        let converted = crate::social::convert_seeded(&git, &target, &signer)?;
-        crate::social::reconcile(&settled, &git, &target, &signer, settled.now())?;
-        confirm_local_leaves(&git, &converted)?;
-        announce_rebuilt(&settled, &git, &target, settled.now());
-        Ok(Some(crate::foster::RecordCount::new(converted.len())))
-    })
-    .await?;
-    if converted.is_some() {
-        prune_seeded(state, repo).await?;
-    }
-    Ok(converted)
-}
-
-/// [`repair`] over every native repo, logging each outcome.
-pub async fn repair_all<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) {
-    let (mut repaired, mut failed) = (0usize, 0usize);
-    for repo in state.index.native_repos() {
-        match repair(&state, &repo).await {
-            Ok(Some(records)) => {
-                repaired += 1;
-                tracing::info!(repo = %repo, records = records.get(), "the settled handover's seeds are converted and dropped");
-            }
-            Ok(None) => {}
-            Err(error) => {
-                failed += 1;
-                tracing::warn!(repo = %repo, %error, "the settled handover's seeds wouldn't convert");
-            }
-        }
-    }
-    tracing::info!(repaired, failed, "the handover repair finished");
-}
-
 async fn handover<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     repo: &RepoDid,
-    foster: &FosterKnot,
-    identities: &IdentityCache,
-) -> Result<crate::foster::RecordCount, XrpcError> {
+    job: &HandoverJob,
+) -> Result<Imported, XrpcError> {
+    let foster = &job.foster;
     let url = foster.url(repo.as_str());
-    let (object_format, advertised) = match advertised_cobs(state, &url).await? {
-        Shadow::Absent => {
+    let advertised = match knot_pack::remote_refs(
+        state.git_http.as_ref(),
+        &url,
+        &[knot_cob2::ATPROTO_REF],
+    )
+    .await
+    {
+        Ok(refs) => refs,
+        Err(knot_pack::FetchError::Status(status)) if status.get() == 404 => {
             tracing::info!(
                 repo = %repo,
-                "the foster knot doesn't shadow this repo, so its foster era is settled"
+                "the foster knot doesn't hold this repo, so there's nothing to import"
             );
-            return Ok(crate::foster::RecordCount::new(0));
+            if !plc_points_here(state, repo).await? {
+                return Ok(Imported::AwaitingPlc);
+            }
+            unmark_liar_account(state, repo).await?;
+            return Ok(Imported::Done(RecordCount::new(0)));
         }
-        Shadow::Hosted(object_format, advertised) => (object_format, advertised),
+        Err(other) => return Err(forks::map_fetch(other)),
     };
-    if advertised.is_empty() {
-        return Err(XrpcError::bad_gateway(format!(
-            "the foster knot hosts {repo} with no cobs to its name, so an empty shadow \
-             can't hand anything back"
-        )));
-    }
-    let key = foster_key(state, foster, identities).await?;
-    let upstream = Upstream::Remote(url);
-
+    let tip = advertised
+        .refs
+        .iter()
+        .find(|record| record.name.as_str() == knot_cob2::ATPROTO_REF)
+        .map(|record| record.target)
+        .ok_or_else(|| {
+            XrpcError::bad_gateway(format!(
+                "the foster knot hosts {repo} without an atproto chain, so it has nothing to \
+                 hand back"
+            ))
+        })?;
     let layout = state.layout.clone();
     let target = repo.clone();
-    let wanted = advertised.clone();
-    let (local_format, local, missing) = run_blocking(move || {
+    let (local_format, haves) = run_blocking(move || {
         let git = layout.open(&target)?;
-        let local: BTreeMap<String, Oid> = git
-            .references()?
-            .into_iter()
-            .map(|record| (record.name.as_str().to_owned(), record.target))
-            .collect();
-        let missing: BTreeSet<Oid> = wanted
-            .iter()
-            .filter(|(type_name, object, tip)| {
-                let name = cob_ref_name(type_name, *object).expect("a served cob ref name parses");
-                local.get(name.as_str()) != Some(tip)
-            })
-            .map(|(_, _, tip)| *tip)
-            .collect();
-        Ok::<_, XrpcError>((git.object_format(), local, missing))
+        let haves = match git.contains(tip) {
+            true => None,
+            false => Some(git.references()?.into_iter().map(|r| r.target).collect()),
+        };
+        Ok::<_, XrpcError>((git.object_format(), haves))
     })
     .await?;
-    if local_format != object_format {
+    if local_format != advertised.object_format {
         return Err(XrpcError::invalid_request(
             "the foster knot and this knot disagree on the repo's object format",
         ));
     }
-    let wants: Vec<Oid> = missing.into_iter().collect();
-    let haves: Vec<Oid> = local.values().copied().collect();
-    if !wants.is_empty() {
-        forks::pull_objects(state, &upstream, repo, wants, haves, object_format).await?;
+    if let Some(haves) = haves {
+        forks::pull_objects(
+            state,
+            &Upstream::Remote(url),
+            repo,
+            vec![tip],
+            haves,
+            local_format,
+        )
+        .await?;
     }
     raise_floor_to_foster_rev(state, foster, repo).await;
-    let settled = Arc::clone(state);
+    let replaying = Arc::clone(state);
     let target = repo.clone();
-    let graphs = advertised.clone();
-    let placed = local;
-    let (converted, seeded) = run_blocking(move || {
-        let _guard = settled.cob_locks.repo(&target);
-        let git = settled.layout.open(&target)?;
-        let store = CobStore::new(&git);
-        let home = CobHome::from(&target);
-        for (type_name, object, tip) in &graphs {
-            let history = crate::foster::history_of(type_name).ok_or_else(|| {
-                XrpcError::bad_gateway(format!(
-                    "the foster knot serves {} cobs whose history model this knot doesn't know",
-                    type_name.as_str()
-                ))
-            })?;
-            store.verify_type_from_tip(
-                &home,
-                type_name,
-                *object,
-                ChangeId::new(*tip),
-                history,
-                &key,
-            )?;
-        }
-        apply_cob_refs(&git, &graphs, &placed)?;
-        let signer = settled.secrets.signer(&settled.knot_did)?;
-        let converted = crate::social::convert_seeded(&git, &target, &signer)?;
-        crate::social::reconcile(&settled, &git, &target, &signer, settled.now())?;
-        confirm_local_leaves(&git, &converted)?;
-        announce_rebuilt(&settled, &git, &target, settled.now());
-        Ok((converted, crate::foster::seeded_versions(&store)?))
-    })
-    .await?;
-    transfer_blobs(state, foster, repo, &converted).await?;
-    confirm_foster_serving(state, foster, repo, &seeded).await?;
-    prune_seeded(state, repo).await?;
-    let records = crate::foster::RecordCount::new(seeded.len());
-    let superseded: Vec<RecordAddress> = converted
-        .iter()
-        .filter(|converted| matches!(converted.settled, knot_cobs::Settled::Superseded))
-        .map(|converted| converted.version.address.clone())
-        .collect();
-    send_ack(state, foster, repo, records, &superseded, state.now()).await?;
-    Ok(records)
-}
-
-async fn prune_seeded<H: HttpTransport, C: Clock>(
-    state: &Arc<XrpcState<H, C>>,
-    repo: &RepoDid,
-) -> Result<(), XrpcError> {
+    let job = job.clone();
+    let replayed = run_blocking(move || replay_foster_chain(&replaying, &target, job, tip)).await?;
+    transfer_blobs(state, foster, repo, &replayed.records).await?;
+    let records = RecordCount::new(replayed.records.len());
+    if !plc_points_here(state, repo).await? {
+        return Ok(Imported::AwaitingPlc);
+    }
+    unmark_liar_account(state, repo).await?;
     let layout = state.layout.clone();
     let target = repo.clone();
-    let settled = Arc::clone(state);
     run_blocking(move || {
-        let _guard = settled.cob_locks.repo(&target);
         let git = layout.open(&target)?;
-        let store = CobStore::new(&git);
-        let seed_type = crate::foster::seed_type_name();
-        let updates = crate::foster::fostered_objects(&store)?
-            .into_values()
-            .filter_map(|object| seeded_ref_delete(&git, &seed_type, object).transpose())
-            .collect::<Result<Vec<_>, XrpcError>>()?;
-        git.with_ref_txn(|txn| txn.update_refs(&updates))
-            .map_err(XrpcError::from)
+        let name = scratch_ref();
+        if let Some(old) = git.find_ref(&name)? {
+            git.update_refs(&[RefUpdate::Delete { name, old }])?;
+        }
+        Ok(())
     })
-    .await
+    .await?;
+    Ok(Imported::Done(records))
 }
 
-fn seeded_ref_delete(
-    git: &Repo,
-    seed_type: &TypeName,
-    object: CobId,
-) -> Result<Option<RefUpdate>, XrpcError> {
-    let name = cob_ref_name(seed_type, object).expect("a served cob ref name parses");
-    Ok(git
-        .find_ref(&name)?
-        .map(|old| RefUpdate::Delete { name, old }))
-}
-
-enum Shadow {
-    Absent,
-    Hosted(ObjectFormat, Vec<(TypeName, CobId, Oid)>),
-}
-
-async fn advertised_cobs(
-    state: &XrpcState<impl HttpTransport, impl Clock>,
-    url: &Url,
-) -> Result<Shadow, XrpcError> {
-    let refs = match knot_pack::remote_refs(state.git_http.as_ref(), url, &[COBS_PREFIX]).await {
-        Ok(refs) => refs,
-        Err(knot_pack::FetchError::Status(status)) if status.get() == 404 => {
-            return Ok(Shadow::Absent);
-        }
-        Err(other) => return Err(forks::map_fetch(other)),
-    };
-    let parsed = refs
-        .refs
-        .iter()
-        .filter(|record| record.name.as_str().starts_with(COBS_PREFIX))
-        .map(|record| match parse_cob_ref(&record.name) {
-            Some((type_name, object)) => Ok((type_name, object, record.target)),
-            None => Err(XrpcError::bad_gateway(format!(
-                "the foster knot serves a ref outside the cob ref rules: {}",
-                record.name.as_str()
-            ))),
-        })
-        .collect::<Result<Vec<_>, XrpcError>>()?;
-    Ok(Shadow::Hosted(refs.object_format, parsed))
-}
-
-fn apply_cob_refs(
-    git: &Repo,
-    graphs: &[(TypeName, CobId, Oid)],
-    placed: &BTreeMap<String, Oid>,
-) -> Result<(), XrpcError> {
-    let updates = graphs
-        .iter()
-        .filter_map(|(type_name, object, tip)| {
-            let name = cob_ref_name(type_name, *object).expect("a served cob ref name parses");
-            match placed.get(name.as_str()) {
-                None => Some(Ok(RefUpdate::Create { name, new: *tip })),
-                Some(&old) if old == *tip => None,
-                Some(&old) => Some(
-                    git.peel_to_commit(old)
-                        .and_then(|base_old| {
-                            git.peel_to_commit(*tip)
-                                .and_then(|base_tip| git.merge_base(base_old, base_tip))
-                        })
-                        .map_err(XrpcError::from)
-                        .and_then(|base| match base {
-                            Some(base) if base.oid() == old => Ok(RefUpdate::Update {
-                                name,
-                                old,
-                                new: *tip,
-                            }),
-                            _ => Err(XrpcError::bad_gateway(format!(
-                                "the foster knot serves {name} at {tip}, which isn't \
-                                 ahead of the local {old}"
-                            ))),
-                        }),
-                ),
-            }
-        })
-        .collect::<Result<Vec<_>, XrpcError>>()?;
-    if !updates.is_empty() {
-        git.update_refs(&updates)?;
-    }
-    Ok(())
-}
-
-fn confirm_local_leaves(
-    git: &Repo,
-    converted: &[crate::social::Converted],
-) -> Result<(), XrpcError> {
-    let leaves = futures::executor::block_on(chain::leaves(git))?;
-    converted.iter().try_for_each(
-        |crate::social::Converted {
-             version, settled, ..
-         }| {
-            if matches!(settled, knot_cobs::Settled::Superseded) {
-                return Ok(());
-            }
-            (leaves.get(&version.address.mst_key()) == Some(&version.produces.cid()))
-                .then_some(())
-                .ok_or_else(|| {
-                    XrpcError::internal(format!(
-                        "the rebuilt chain doesn't serve {} at {} the way the foster knot's \
-                     last change recorded it",
-                        version.address.mst_key().as_str(),
-                        version.produces.cid()
-                    ))
-                })
-        },
-    )
-}
-
-fn announce_rebuilt<H: HttpTransport, C: Clock>(
-    state: &Arc<XrpcState<H, C>>,
-    git: &Repo,
-    did: &RepoDid,
-    now: UnixSeconds,
-) {
-    let rebuilt = chain::tip(git).and_then(|tip| match tip {
-        Some(tip) => chain::commit_bytes(git, &tip).map(|commit| Some((tip, commit))),
-        None => Ok(None),
-    });
-    match rebuilt {
-        Ok(Some((tip, commit))) => {
-            crate::firehose::publish_sync(&state.firehose, did, &tip.rev, &commit, now)
-        }
-        Ok(None) => {}
-        Err(error) => tracing::warn!(
-            repo = did.as_str(),
-            %error,
-            "the rebuilt tip wouldn't read, so its sync frame is skipped"
-        ),
-    }
-}
-
-pub(crate) fn advertises(described: &serde_json::Value, capability: &Capability) -> bool {
-    described["capabilities"]
-        .as_array()
-        .is_some_and(|capabilities| {
-            capabilities
-                .iter()
-                .any(|token| token.as_str() == Some(capability.token()))
-        })
-}
-
-pub(crate) async fn knot_identity<H: HttpTransport, C: Clock>(
+async fn plc_points_here<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
-    base: &Url,
-    who: &str,
-    capability: &Capability,
-    lacking: &str,
-) -> Result<String, XrpcError> {
-    let describe_url = crate::foster::origin_url(base, "xrpc/org.tangled.knot.describeKnot")?;
-    let described = get_json(state.git_http.as_ref(), describe_url, who).await?;
-    let did = described["did"]
-        .as_str()
-        .ok_or_else(|| XrpcError::bad_gateway("describeKnot leaves out the knot's own did"))?
-        .to_owned();
-    if !advertises(&described, capability) {
-        return Err(XrpcError::invalid_request(format!("{did} {lacking}")));
+    repo: &RepoDid,
+) -> Result<bool, XrpcError> {
+    if !repo.is_plc() {
+        return Ok(true);
     }
-    let document_url = crate::foster::origin_root(base, ".well-known/did.json");
-    let document = get_json(state.git_http.as_ref(), document_url, who).await?;
-    if document["id"].as_str() != Some(did.as_str()) {
-        return Err(XrpcError::bad_gateway(format!(
-            "the did document served by {base} belongs to a different knot than describeKnot reported"
-        )));
-    }
-    let wanted = format!("{did}#{}", knot_atproto::ATPROTO_METHOD);
-    let multibase = document["verificationMethod"]
-        .as_array()
-        .and_then(|methods| {
-            methods
-                .iter()
-                .find(|method| method["id"].as_str() == Some(wanted.as_str()))
-        })
-        .and_then(|method| method["publicKeyMultibase"].as_str())
-        .ok_or_else(|| {
-            XrpcError::bad_gateway(format!("{did} publishes no multikey under #atproto"))
-        })?
-        .to_owned();
-    Ok(multibase)
+    let Some(last_op) = state.atproto.last_plc_operation(repo).await? else {
+        return Ok(false);
+    };
+    let knot_public = state.secrets.public_key(&state.knot_did)?;
+    knot_atproto::RepoTarget::new(&knot_public, &state.knot_service_url)
+        .satisfied_by(&last_op)
+        .map_err(|error| XrpcError::internal(error.to_string()))
 }
 
-async fn foster_key<H: HttpTransport, C: Clock>(
-    state: &Arc<XrpcState<H, C>>,
-    foster: &FosterKnot,
-    identities: &IdentityCache,
-) -> Result<ActorId, XrpcError> {
-    let cached = identities
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .get(&foster.0)
-        .cloned();
-    match cached {
-        Some(actor) => Ok(actor),
-        None => {
-            let multibase = knot_identity(
-                state,
-                &foster.0,
-                "foster knot",
-                &Capability::Foster,
-                "doesn't take fostered repos",
-            )
-            .await?;
-            let actor = ActorId::new(multibase).map_err(|_| {
-                XrpcError::bad_gateway("the foster knot's multikey doesn't parse as a key")
+fn scratch_ref() -> RefName {
+    RefName::new(SCRATCH_REF).expect("the scratch ref name is valid")
+}
+
+#[derive(Default)]
+struct Replayed {
+    records: Vec<(RecordAddress, RecordBody)>,
+}
+
+/// The knot writes these itself, so a foster's copy never replaces the local one.
+pub(crate) fn knot_owned(address: &RecordAddress) -> bool {
+    let collection = address.collection().as_str();
+    collection == MANIFEST_COLLECTION || collection == knot_record::git_refs::GIT_REFS_COLLECTION
+}
+
+pub(crate) fn tree_records(
+    chain: &knot_cob2::git::Repository,
+    commit: Oid,
+) -> Result<Vec<(RecordAddress, Oid)>, XrpcError> {
+    chain
+        .ls_tree(commit.object_id())?
+        .into_iter()
+        .filter_map(|(path, blob)| Some((knot_cob2::Address::from_path(path.as_ref())?, blob)))
+        .map(|(address, blob)| Ok((record_address(&address)?, blob.into())))
+        .collect()
+}
+
+fn record_address(address: &knot_cob2::Address) -> Result<RecordAddress, XrpcError> {
+    RecordAddress::parse_path(&address.to_string())
+        .map_err(|error| XrpcError::bad_gateway(format!("{address}: {error}")))
+}
+
+/// Addresses the local chain held when the import began, and knot-owned ones, stay local.
+fn replay_foster_chain<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    repo: &RepoDid,
+    mut job: HandoverJob,
+    tip: Oid,
+) -> Result<Replayed, XrpcError> {
+    let kv = state
+        .repo_kv(repo)
+        .map_err(|error| XrpcError::internal(error.to_string()))?;
+    let signer = state.secrets.signer(&state.knot_did)?;
+    let _guard = state.cob_locks.repo(repo);
+    let git = state.layout.open(repo)?;
+    let name = scratch_ref();
+    match git.find_ref(&name)? {
+        Some(old) if old == tip => {}
+        Some(old) => git.update_refs(&[RefUpdate::Update {
+            name,
+            old,
+            new: tip,
+        }])?,
+        None => git.update_refs(&[RefUpdate::Create { name, new: tip }])?,
+    }
+    let chain = knot_cob2::git::Repository::open(git.git().clone());
+    let handle = state.index.ensure_repo_index(repo)?;
+    let mut index = handle.lock().unwrap_or_else(PoisonError::into_inner);
+    let RepoIndex {
+        store, mst, social, ..
+    } = &mut *index;
+    let mut progress = match job.progress {
+        Some(progress) => progress,
+        None => Progress {
+            base: store.tip()?.map(Oid::from),
+            replayed: None,
+        },
+    };
+    let record_progress = |job: &mut HandoverJob, progress: Progress| {
+        job.progress = Some(progress);
+        job.write(&kv)
+            .map_err(|error| XrpcError::internal(format!("recording the replay: {error}")))
+    };
+    record_progress(&mut job, progress)?;
+    let mut commits = Vec::new();
+    let mut resumed = progress.replayed.is_none();
+    for entry in chain.log(Some(tip.object_id())) {
+        let entry = entry?;
+        if Some(Oid::from(entry.id)) == progress.replayed {
+            resumed = true;
+            break;
+        }
+        commits.push(entry);
+    }
+    if !resumed {
+        return Err(XrpcError::bad_gateway(
+            "the foster chain no longer holds the last commit this handover replayed",
+        ));
+    }
+    let base: BTreeSet<RecordAddress> = match progress.base {
+        Some(base) => tree_records(&chain, base)?
+            .into_iter()
+            .map(|(address, _)| address)
+            .collect(),
+        None => BTreeSet::new(),
+    };
+    let stays = |address: &RecordAddress| base.contains(address) || knot_owned(address);
+    for entry in commits.into_iter().rev() {
+        let mut changed = Vec::new();
+        for (path, blob) in chain.changed_blobs(entry.parent, entry.id)? {
+            let Some(address) = knot_cob2::Address::from_path(path.as_ref()) else {
+                continue;
+            };
+            let record = record_address(&address)?;
+            if stays(&record) {
+                continue;
+            }
+            let blob = blob.ok_or_else(|| {
+                XrpcError::bad_gateway(format!(
+                    "the foster chain hard-deletes {address}, which a knot never writes"
+                ))
             })?;
-            identities
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .insert(foster.0.clone(), actor.clone());
-            Ok(actor)
+            changed.push((address, record, RecordBody::new(chain.read_blob(blob)?)?));
+        }
+        if !changed.is_empty() {
+            let mut tx = store.begin(mst)?;
+            let mut staged = Vec::new();
+            for (address, record, body) in changed {
+                let standing = tx.cid_after_this_write(&address)?;
+                if standing != Some(body.cid().cid()) {
+                    let old = store
+                        .record_bytes_at_tip(&address)?
+                        .map(RecordBody::new)
+                        .transpose()?;
+                    tx.put_bytes(address, standing, body.as_bytes())?;
+                    staged.push((record, old, body));
+                }
+            }
+            if !staged.is_empty() {
+                let at = UnixSeconds::new(entry.time.seconds);
+                let mut emit = crate::firehose::FirehoseEmit::new(&state.firehose, repo, at);
+                let committed = tx.commit(
+                    &repo.into(),
+                    &knot_record::CommitSigner::new(&signer),
+                    |prev| knot_record::chain::Emit::rev(&mut emit, prev),
+                    &crate::out::datetime_of(at),
+                )?;
+                crate::firehose::publish_commit(emit, &committed);
+                for (record, old, body) in &staged {
+                    social.put(record, old.as_ref(), body);
+                    state.index.record_written(repo, record, body);
+                }
+            }
+        }
+        progress.replayed = Some(entry.id.into());
+        record_progress(&mut job, progress)?;
+    }
+    let mut replayed = Replayed::default();
+    for (address, blob) in tree_records(&chain, tip)? {
+        if !stays(&address) {
+            replayed.records.push((
+                address,
+                RecordBody::new(chain.read_blob(blob.object_id())?)?,
+            ));
         }
     }
+    drop(index);
+    state.index.refresh_collaborators(repo)?;
+    Ok(replayed)
 }
 
 async fn foster_latest_rev<H: HttpTransport, C: Clock>(
@@ -771,98 +678,6 @@ async fn raise_floor_to_foster_rev<H: HttpTransport, C: Clock>(
     }
 }
 
-async fn confirm_foster_serving<H: HttpTransport, C: Clock>(
-    state: &Arc<XrpcState<H, C>>,
-    foster: &FosterKnot,
-    repo: &RepoDid,
-    seeded: &[crate::foster::SeededVersion],
-) -> Result<(), XrpcError> {
-    let collections: BTreeSet<_> = seeded
-        .iter()
-        .map(|version| version.address.collection())
-        .collect();
-    let mut served: BTreeMap<RecordAddress, RecordCid> = BTreeMap::new();
-    for collection in collections {
-        let mut cursor: Option<String> = None;
-        let mut asked: BTreeSet<String> = BTreeSet::new();
-        loop {
-            if asked.len() >= CONFIRM_PAGES_AT_MOST {
-                return Err(XrpcError::bad_gateway(format!(
-                    "the foster knot pages past {CONFIRM_PAGES_AT_MOST} pages of {collection} \
-                     records without ending, so its shadow can't be confirmed"
-                )));
-            }
-            let mut url = foster.url("xrpc/com.atproto.repo.listRecords");
-            url.query_pairs_mut()
-                .append_pair("repo", repo.as_str())
-                .append_pair("collection", collection.as_str())
-                .append_pair("limit", "100");
-            if let Some(at) = &cursor {
-                url.query_pairs_mut().append_pair("cursor", at);
-            }
-            let page = get_json(state.git_http.as_ref(), url, "foster knot").await?;
-            let records = page["records"].as_array().ok_or_else(|| {
-                XrpcError::bad_gateway(format!(
-                    "the foster knot returned a listRecords page for {collection} with no \
-                     records list"
-                ))
-            })?;
-            let empty = records.is_empty();
-            for record in records {
-                let address = record["uri"].as_str().and_then(|uri| {
-                    uri.strip_prefix(&format!("at://{}/", repo))
-                        .and_then(|path| RecordAddress::parse_path(path).ok())
-                });
-                let address = address.ok_or_else(|| {
-                    XrpcError::bad_gateway(format!(
-                        "the foster knot's listRecords page for {collection} includes a record \
-                         outside this repo: {}",
-                        record["uri"]
-                    ))
-                })?;
-                let cid = record["cid"].as_str().and_then(RecordCid::parse).ok_or_else(|| {
-                    XrpcError::bad_gateway(format!(
-                        "the foster knot's listRecords page serves {address:?} without a cid it can name"
-                    ))
-                })?;
-                served.insert(address, cid);
-            }
-            cursor = page["cursor"]
-                .as_str()
-                .filter(|at| !at.is_empty())
-                .map(str::to_owned);
-            if cursor.is_none() || empty {
-                break;
-            }
-            if cursor
-                .as_deref()
-                .is_some_and(|at| !asked.insert(at.to_owned()))
-            {
-                return Err(XrpcError::bad_gateway(format!(
-                    "the foster knot keeps returning the same page of {collection} records, so \
-                     its shadow can't be confirmed"
-                )));
-            }
-        }
-    }
-    for version in seeded {
-        let cid = served.get(&version.address).ok_or_else(|| {
-            XrpcError::bad_gateway(format!(
-                "the foster knot's records no longer include {}, so its shadow can't be confirmed",
-                version.address.at_uri(repo)
-            ))
-        })?;
-        if cid != &version.produces {
-            return Err(XrpcError::internal(format!(
-                "the foster knot serves {} at {cid} while the knot's graph recorded {}",
-                version.address.at_uri(repo),
-                version.produces.cid()
-            )));
-        }
-    }
-    Ok(())
-}
-
 fn collect_blob_cids(value: &Ipld, found: &mut BTreeSet<BlobCid>) -> Result<(), String> {
     match value {
         Ipld::Map(fields) => {
@@ -887,17 +702,13 @@ async fn transfer_blobs<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     foster: &FosterKnot,
     repo: &RepoDid,
-    converted: &[crate::social::Converted],
+    records: &[(RecordAddress, RecordBody)],
 ) -> Result<(), XrpcError> {
     let mut wanted = BTreeSet::new();
-    for converted in converted {
-        if matches!(converted.settled, knot_cobs::Settled::Superseded) {
-            continue;
-        }
-        let body: Ipld =
-            serde_ipld_dagcbor::from_slice(converted.body.as_bytes()).map_err(|error| {
-                XrpcError::internal(format!("a settled record body wouldn't decode: {error}"))
-            })?;
+    for (_, body) in records {
+        let body: Ipld = serde_ipld_dagcbor::from_slice(body.as_bytes()).map_err(|error| {
+            XrpcError::internal(format!("a replayed record body wouldn't decode: {error}"))
+        })?;
         collect_blob_cids(&body, &mut wanted).map_err(|cid| {
             XrpcError::bad_gateway(format!("a blob ref the store can't take: {cid}"))
         })?;
@@ -994,109 +805,60 @@ async fn fetch_blob<H: HttpTransport, C: Clock>(
     Ok(response.body)
 }
 
-#[derive(Serialize)]
-struct AckBody<'a> {
-    #[serde(flatten)]
-    signed: crate::foster::AckSigned<'a>,
-    signature: String,
+fn audience_of(base: &Url) -> ServiceDid {
+    let host = base.host_str().unwrap_or_default();
+    let port = base
+        .port()
+        .map(|port| format!("%3A{port}"))
+        .unwrap_or_default();
+    ServiceDid::new(format!("did:web:{host}{port}"))
+        .expect("a url host mints a did:web service did")
 }
 
-async fn send_ack<H: HttpTransport, C: Clock>(
-    state: &Arc<XrpcState<H, C>>,
-    foster: &FosterKnot,
-    repo: &RepoDid,
-    records: crate::foster::RecordCount,
-    superseded: &[RecordAddress],
-    now: UnixSeconds,
-) -> Result<(), XrpcError> {
-    let signer = state.secrets.signer(&state.knot_did)?;
-    let signed = crate::foster::AckSigned {
-        context: crate::foster::ACK_CONTEXT,
-        repo_did: repo,
-        records,
-        acked_at: now,
-        superseded,
-    };
-    let bytes = serde_ipld_dagcbor::to_vec(&signed)
-        .map_err(|error| XrpcError::internal(error.to_string()))?;
-    let ack = AckBody {
-        signed,
-        signature: URL_SAFE_NO_PAD.encode(signer.sign(&bytes).as_bytes()),
-    };
-    let body: Bytes = serde_json::to_vec(&ack)
-        .map_err(|error| XrpcError::internal(error.to_string()))?
-        .into();
-    let url = foster.url(ACK_ROUTE.trim_start_matches('/'));
-    let mut rejected = None;
-    let mut unreachable = None;
-    for (attempt, backoff) in ACK_BACKOFF_SECS.iter().enumerate() {
-        match state
-            .git_http
-            .execute(HttpRequest::post(url.clone(), body.clone()))
-            .await
-        {
-            Ok(response) if response.status.is_success() => return Ok(()),
-            Ok(response) => {
-                rejected = Some((response.status, response.body));
-                unreachable = None;
-            }
-            Err(error) => {
-                unreachable = Some(error.to_string());
-                rejected = None;
-            }
-        }
-        let semantic = rejected.as_ref().is_some_and(|(status, _)| {
-            *status != StatusCode::TOO_MANY_REQUESTS && status.as_u16() < 500
-        });
-        if semantic {
-            if attempt > 0 || knot_doc_is_ours(state, repo).await {
-                break;
-            }
-            await_knot_doc(state, repo).await;
-        } else {
-            tokio::time::sleep(std::time::Duration::from_secs(*backoff)).await;
-        }
-    }
-    Err(match rejected {
-        Some((StatusCode::TOO_MANY_REQUESTS, _)) => {
-            XrpcError::throttled("the foster knot is rate-limiting the ack")
-        }
-        Some((status, body)) => XrpcError::conflict(format!(
-            "the foster knot rejected the ack with {}: {}",
-            status.as_u16(),
-            String::from_utf8_lossy(&body)
-        )),
-        None => XrpcError::bad_gateway(format!(
-            "the foster knot wouldn't take the ack: {}",
-            unreachable.expect("every failed ack attempt leaves its reason")
-        )),
-    })
-}
-
-async fn knot_doc_is_ours<H: HttpTransport, C: Clock>(
+async fn unmark_liar_account<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     repo: &RepoDid,
-) -> bool {
-    state
+) -> Result<(), XrpcError> {
+    let signer = state.secrets.signer(&state.knot_did)?;
+    let base = state
         .atproto
-        .resolve_knot_endpoint(repo)
-        .await
-        .is_ok_and(|endpoint| {
-            endpoint.origin().ascii_serialization() == state.knot_service_url.as_str()
-        })
-}
-
-async fn await_knot_doc<H: HttpTransport, C: Clock>(state: &XrpcState<H, C>, repo: &RepoDid) {
-    for _ in 0..KNOT_DOC_POLLS {
-        if knot_doc_is_ours(state, repo).await {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        .slingshot()
+        .ok_or_else(|| {
+            XrpcError::internal(
+                "atproto.slingshot_enabled is off, so the liar account can't be unmarked",
+            )
+        })?
+        .url();
+    let method = Nsid::new_static(UNMARK_LXM).expect("the unmark nsid is a literal nsid");
+    let token = knot_atproto::mint_repo_service_jwt(
+        &signer,
+        repo,
+        &audience_of(base),
+        &method,
+        state.now(),
+    );
+    let mut request = HttpRequest::post(
+        crate::foster::origin_url(base, &format!("xrpc/{UNMARK_LXM}"))?,
+        Bytes::new(),
+    );
+    request.headers.insert(
+        http::header::AUTHORIZATION,
+        http::HeaderValue::from_str(&format!("Bearer {token}"))
+            .map_err(|error| XrpcError::internal(error.to_string()))?,
+    );
+    let response =
+        state.git_http.execute(request).await.map_err(|error| {
+            XrpcError::bad_gateway(format!("slingshot is unreachable: {error}"))
+        })?;
+    if !response.status.is_success() {
+        return Err(XrpcError::bad_gateway(format!(
+            "slingshot wouldn't unmark the liar account with {}: {}",
+            response.status.as_u16(),
+            String::from_utf8_lossy(&response.body)
+        )));
     }
-    tracing::warn!(
-        repo = %repo,
-        "the repo's did document still doesn't point at this knot, so the rejected ack stands"
-    )
+    tracing::info!(repo = %repo, "the liar account is unmarked");
+    Ok(())
 }
 
 pub(crate) async fn get_json(
@@ -1141,8 +903,7 @@ pub fn recover(state: &XrpcState<impl HttpTransport, impl Clock>) -> Vec<RepoDid
                     );
                     return None;
                 }
-                matches!(state.index.owner_of(&job.repo), Resolved::Ready(Some(_)))
-                    .then_some(job.repo)
+                Some(job.repo)
             }
             Some(Err(error)) => {
                 tracing::error!(path = %repo_path.display(), %error, "couldn't decode the handover sidecar; leaving it alone");
@@ -1153,31 +914,120 @@ pub fn recover(state: &XrpcState<impl HttpTransport, impl Clock>) -> Vec<RepoDid
         .collect()
 }
 
-fn stage_all(state: &XrpcState<impl HttpTransport, impl Clock>, foster: &FosterKnot) -> usize {
-    state
-        .index
-        .native_repos()
+#[derive(PartialEq)]
+enum Staging {
+    Liar,
+    NotLiar,
+    Unknown,
+}
+
+async fn is_liar_account<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    slingshot: &knot_atproto::Slingshot,
+    foster: &FosterKnot,
+    repo: &RepoDid,
+) -> Result<bool, XrpcError> {
+    let mut url = crate::foster::origin_url(
+        slingshot.url(),
+        "xrpc/blue.microcosm.identity.resolveMiniDoc",
+    )?;
+    url.query_pairs_mut()
+        .append_pair("identifier", repo.as_str());
+    let doc = get_json(state.git_http.as_ref(), url, "slingshot").await?;
+    let pds = doc["pds"]
+        .as_str()
+        .and_then(|pds| Url::parse(pds).ok())
+        .ok_or_else(|| XrpcError::bad_gateway("slingshot resolved the repo without a pds"))?;
+    Ok(pds == foster.0)
+}
+
+async fn stage<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    slingshot: &knot_atproto::Slingshot,
+    foster: &FosterKnot,
+    repo: RepoDid,
+    kv: knot_git::SidecarKv,
+) -> Staging {
+    match is_liar_account(state, slingshot, foster, &repo).await {
+        Ok(true) => match HandoverJob::staged(repo.clone(), foster.clone(), state.now()).write(&kv)
+        {
+            Ok(()) => Staging::Liar,
+            Err(error) => {
+                tracing::error!(repo = %repo, %error, "couldn't queue the import");
+                Staging::Unknown
+            }
+        },
+        Ok(false) => match mark_settled(&kv) {
+            Ok(()) => Staging::NotLiar,
+            Err(error) => {
+                tracing::error!(repo = %repo, %error, "couldn't mark the repo as needing no import");
+                Staging::Unknown
+            }
+        },
+        Err(error) => {
+            tracing::warn!(
+                repo = %repo,
+                %error,
+                "slingshot didn't say whether the repo is a liar account, so it's asked again next boot"
+            );
+            Staging::Unknown
+        }
+    }
+}
+
+async fn stage_all<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    foster: &FosterKnot,
+    width: usize,
+) {
+    use futures::StreamExt as _;
+    let Some(slingshot) = state.atproto.slingshot() else {
+        tracing::warn!(
+            "atproto.slingshot_enabled is off, so no repo is checked for a liar account and none is imported"
+        );
+        return;
+    };
+    let hosted = match state.index.hosted_repos() {
+        Ok(hosted) => hosted,
+        Err(error) => {
+            tracing::error!(%error, "no import queued");
+            return;
+        }
+    };
+    let unchecked: Vec<_> = hosted
         .into_iter()
         .filter_map(|repo| {
             let kv = state.repo_kv(&repo).ok()?;
             (!crate::has(&kv, RepoKvKey::HandoverJob) && !crate::has(&kv, RepoKvKey::HandoverDone))
                 .then_some((repo, kv))
         })
-        .filter(|(repo, kv)| {
-            HandoverJob {
-                repo: repo.clone(),
-                foster: foster.clone(),
-                triggered_at: state.now(),
-                error: None,
-                consecutive_failures: 0,
-            }
-            .write(kv)
-            .map_err(
-                |error| tracing::error!(repo = %repo, %error, "couldn't stage the handover job"),
-            )
-            .is_ok()
-        })
-        .count()
+        .collect();
+    if unchecked.is_empty() {
+        return;
+    }
+    let total = unchecked.len();
+    tracing::info!(
+        repos = total,
+        "asking slingshot which hosted repos need data import"
+    );
+    let outcomes: Vec<Staging> = futures::stream::iter(unchecked)
+        .map(|(repo, kv)| stage(state, slingshot, foster, repo, kv))
+        .buffer_unordered(width)
+        .collect()
+        .await;
+    let count = |wanted| {
+        outcomes
+            .iter()
+            .filter(|&outcome| *outcome == wanted)
+            .count()
+    };
+    tracing::info!(
+        repos = total,
+        liar = count(Staging::Liar),
+        not_liar = count(Staging::NotLiar),
+        unknown = count(Staging::Unknown),
+        "liar accounts are queued to import from the foster knot"
+    );
 }
 
 pub async fn run_boot<H: HttpTransport, C: Clock>(
@@ -1186,23 +1036,8 @@ pub async fn run_boot<H: HttpTransport, C: Clock>(
     auto: Option<FosterKnot>,
     boot_width: usize,
 ) {
-    let identities: IdentityCache = Arc::new(std::sync::Mutex::new(BTreeMap::new()));
     if let Some(foster) = &auto {
-        match foster_key(&state, foster, &identities).await {
-            Ok(_) => {
-                let staged = stage_all(&state, foster);
-                if staged > 0 {
-                    tracing::info!(
-                        repos = staged,
-                        "a configured foster knot means every hosted repo gets its shadowed records pulled home"
-                    );
-                }
-            }
-            Err(error) => tracing::error!(
-                %error,
-                "social.foster_url doesn't answer as a foster knot, so no handovers are staged this boot"
-            ),
-        }
+        stage_all(&state, foster, boot_width).await;
     }
     let pending = recover(&state);
     if pending.is_empty() {
@@ -1212,21 +1047,13 @@ pub async fn run_boot<H: HttpTransport, C: Clock>(
         repos = pending.len(),
         "handover jobs that a crash left half-finished will now replay"
     );
-    replay(
-        pending,
-        Drain::default(),
-        &state,
-        &identities,
-        &shutdown,
-        boot_width,
-    )
-    .await
+    replay(pending, Drain::default(), &state, &shutdown, boot_width).await
 }
 
 #[derive(Default)]
 struct Drain {
     attempts: usize,
-    foster_down: usize,
+    upstream_down: usize,
     pauses: usize,
     rounds: usize,
     parked: bool,
@@ -1236,14 +1063,13 @@ async fn replay<H: HttpTransport, C: Clock>(
     queue: Vec<RepoDid>,
     drain: Drain,
     state: &Arc<XrpcState<H, C>>,
-    identities: &IdentityCache,
     shutdown: &CancellationToken,
     boot_width: usize,
 ) {
     if queue.is_empty() || drain.parked || shutdown.is_cancelled() {
         return;
     }
-    let (next, drain) = drain_pass(queue, drain, state, identities, shutdown, boot_width).await;
+    let (next, drain) = drain_pass(queue, drain, state, shutdown, boot_width).await;
     if drain.parked || next.is_empty() || drain.rounds >= RETRY_ROUNDS {
         return;
     }
@@ -1258,7 +1084,6 @@ async fn replay<H: HttpTransport, C: Clock>(
             ..drain
         },
         state,
-        identities,
         shutdown,
         boot_width,
     ))
@@ -1269,7 +1094,6 @@ async fn drain_pass<H: HttpTransport, C: Clock>(
     queue: Vec<RepoDid>,
     drain: Drain,
     state: &Arc<XrpcState<H, C>>,
-    identities: &IdentityCache,
     shutdown: &CancellationToken,
     boot_width: usize,
 ) -> (Vec<RepoDid>, Drain) {
@@ -1282,7 +1106,7 @@ async fn drain_pass<H: HttpTransport, C: Clock>(
                     return (unfinished, drain);
                 }
                 let (mut batch_unfinished, drain) =
-                    drain_batch(batch, drain, state, identities, shutdown).await;
+                    drain_batch(batch, drain, state, shutdown).await;
                 unfinished.append(&mut batch_unfinished);
                 (unfinished, drain)
             },
@@ -1294,19 +1118,13 @@ async fn drain_batch<H: HttpTransport, C: Clock>(
     batch: &[RepoDid],
     drain: Drain,
     state: &Arc<XrpcState<H, C>>,
-    identities: &IdentityCache,
     shutdown: &CancellationToken,
 ) -> (Vec<RepoDid>, Drain) {
     let running = batch
         .iter()
         .filter_map(|repo| {
             let lease = state.handover_sessions.acquire(repo)?;
-            Some(tokio::spawn(drive(
-                Arc::clone(state),
-                repo.clone(),
-                lease,
-                Arc::clone(identities),
-            )))
+            Some(tokio::spawn(drive(Arc::clone(state), repo.clone(), lease)))
         })
         .collect::<Vec<_>>();
     let folded = batch
@@ -1318,19 +1136,19 @@ async fn drain_batch<H: HttpTransport, C: Clock>(
         });
     let drain = Drain {
         attempts: drain.attempts + folded.attempts,
-        foster_down: drain.foster_down + folded.foster_down,
+        upstream_down: drain.upstream_down + folded.upstream_down,
         ..drain
     };
-    if drain.attempts < FOSTER_DOWN_PARK_MIN_ATTEMPTS
-        || drain.foster_down * FOSTER_DOWN_PARK_DENOMINATOR <= drain.attempts
+    if drain.attempts < UPSTREAM_DOWN_PARK_MIN_ATTEMPTS
+        || drain.upstream_down * UPSTREAM_DOWN_PARK_DENOMINATOR <= drain.attempts
     {
         return (folded.unfinished, drain);
     }
-    let Some(pause) = FOSTER_DOWN_BACKOFF_SECS.get(drain.pauses) else {
+    let Some(pause) = UPSTREAM_DOWN_BACKOFF_SECS.get(drain.pauses) else {
         tracing::error!(
             attempts = drain.attempts,
-            foster_down = drain.foster_down,
-            "the foster knot keeps answering with gateway errors, so the remaining handovers wait for the next boot"
+            upstream_down = drain.upstream_down,
+            "the foster knot or slingshot keeps answering with gateway errors, so the remaining handovers wait for the next boot"
         );
         return (
             folded.unfinished,
@@ -1342,9 +1160,9 @@ async fn drain_batch<H: HttpTransport, C: Clock>(
     };
     tracing::error!(
         attempts = drain.attempts,
-        foster_down = drain.foster_down,
+        upstream_down = drain.upstream_down,
         pause_secs = pause,
-        "the foster knot keeps answering with gateway errors; the handovers pause before they resume"
+        "the foster knot or slingshot keeps answering with gateway errors; the handovers pause before they resume"
     );
     tokio::select! {
         () = tokio::time::sleep(std::time::Duration::from_secs(*pause)) => {}
@@ -1365,20 +1183,24 @@ async fn drain_batch<H: HttpTransport, C: Clock>(
 struct BatchFold {
     unfinished: Vec<RepoDid>,
     attempts: usize,
-    foster_down: usize,
+    upstream_down: usize,
 }
 
 impl BatchFold {
     fn absorbing(
         mut self,
         repo: RepoDid,
-        outcome: Result<Result<crate::foster::RecordCount, XrpcError>, tokio::task::JoinError>,
+        outcome: Result<Result<Imported, XrpcError>, tokio::task::JoinError>,
     ) -> Self {
         match outcome {
-            Ok(Ok(_)) => self.attempts += 1,
+            Ok(Ok(Imported::Done(_))) => self.attempts += 1,
+            Ok(Ok(Imported::AwaitingPlc)) => {
+                self.attempts += 1;
+                self.unfinished.push(repo);
+            }
             Ok(Err(error)) => {
                 if error.status() == StatusCode::BAD_GATEWAY {
-                    self.foster_down += 1;
+                    self.upstream_down += 1;
                 }
                 self.attempts += 1;
                 self.unfinished.push(repo);

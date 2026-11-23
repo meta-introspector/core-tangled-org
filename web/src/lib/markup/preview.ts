@@ -1,8 +1,13 @@
 import type { MarkupContext } from "#lib/markup/paths.ts";
+import type { MarkdownMention } from "#lib/markup/mentions.ts";
 
 export const loadMarkup = () => import("#lib/markup/render.ts");
 
-export const renderPreview = async (contents: string, ctx: MarkupContext): Promise<string> => {
+export const renderPreview = async (
+	contents: string,
+	mentions: MarkdownMention[],
+	ctx: MarkupContext
+): Promise<string> => {
 	const { renderMarkup } = await loadMarkup();
-	return renderMarkup(contents, ctx);
+	return renderMarkup(contents, mentions, ctx);
 };

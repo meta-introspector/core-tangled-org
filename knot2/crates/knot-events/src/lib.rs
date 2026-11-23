@@ -1,11 +1,16 @@
+mod disk;
+
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::net::IpAddr;
-use std::sync::{Arc, Mutex};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 
 use knot_runtime::Clock;
-use knot_types::UnixMicros;
+use knot_types::{RepoDid, UnixMicros};
+
+pub use disk::{Entry as LoggedFrame, FrameLog, LogReader};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct EventCursor(i64);
@@ -89,69 +94,149 @@ struct Ring {
     bytes: usize,
     last_micros: UnixMicros,
     pending: BTreeSet<EventCursor>,
+    published: EventCursor,
     evicted_through: Option<EventCursor>,
+}
+
+impl Ring {
+    fn insert(&mut self, event: Event) {
+        let bytes = std::mem::size_of::<Event>() + event.frame.len();
+        let position = self
+            .entries
+            .partition_point(|existing| existing.event.created < event.created);
+        self.entries.insert(
+            position,
+            Entry {
+                event: Arc::new(event),
+                bytes,
+            },
+        );
+        self.bytes += bytes;
+    }
+
+    fn stable_through(&self) -> EventCursor {
+        let stable = match self.pending.first() {
+            Some(horizon) => self
+                .entries
+                .partition_point(|entry| entry.event.created < *horizon),
+            None => self.entries.len(),
+        };
+        stable
+            .checked_sub(1)
+            .map_or(self.published, |index| self.entries[index].event.created)
+    }
+
+    fn unpublished_through(&self, head: EventCursor) -> Vec<Arc<Event>> {
+        self.entries
+            .iter()
+            .skip_while(|entry| entry.event.created <= self.published)
+            .take_while(|entry| entry.event.created <= head)
+            .map(|entry| Arc::clone(&entry.event))
+            .collect()
+    }
+
+    fn publish(&mut self, head: EventCursor) {
+        self.published = self.published.max(head);
+    }
+
+    fn discard_unpublished_through(&mut self, head: EventCursor) {
+        let published = self.published;
+        let mut freed = 0;
+        self.entries.retain(|entry| {
+            let kept = entry.event.created <= published || entry.event.created > head;
+            if !kept {
+                freed += entry.bytes;
+            }
+            kept
+        });
+        self.bytes -= freed;
+        self.mark_lost(head);
+    }
+
+    fn mark_lost(&mut self, through: EventCursor) {
+        self.evicted_through = self.evicted_through.max(Some(through));
+    }
+
+    fn over(&self, bounds: ReplayBounds) -> bool {
+        self.entries.len() > bounds.events.get()
+            || (self.bytes > bounds.bytes.get() && self.entries.len() > 1)
+    }
+
+    fn evict_published(&mut self, bounds: ReplayBounds) -> Option<EventCursor> {
+        let mut evicted = None;
+        while self.over(bounds)
+            && self
+                .entries
+                .front()
+                .is_some_and(|entry| entry.event.created <= self.published)
+        {
+            let oldest = self.entries.pop_front().expect("the front entry is there");
+            self.bytes -= oldest.bytes;
+            evicted = Some(oldest.event.created);
+        }
+        evicted
+    }
+
+    fn visible_after(&self, after: EventCursor) -> impl Iterator<Item = &Entry> {
+        self.entries.iter().filter(move |entry| {
+            entry.event.created > after && entry.event.created <= self.published
+        })
+    }
+}
+
+struct Durable {
+    dir: PathBuf,
+    log: Mutex<FrameLog>,
 }
 
 struct Inner {
     bounds: ReplayBounds,
     ring: Mutex<Ring>,
     head: watch::Sender<EventCursor>,
+    durable: Option<Durable>,
 }
 
 impl Inner {
-    fn lock(&self) -> std::sync::MutexGuard<'_, Ring> {
+    fn lock(&self) -> MutexGuard<'_, Ring> {
         self.ring
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     // leave that guinness be, boy! it needs to
-    fn settle(&self, ring: std::sync::MutexGuard<'_, Ring>) {
-        let head = stable_head(&ring);
+    fn settle(&self) {
+        let mut writer = self.durable.as_ref().map(|durable| {
+            durable
+                .log
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+        });
+        let head = self.lock().stable_through();
+        if let Some(log) = writer.as_deref_mut() {
+            self.persist_through(log, head);
+        }
+        let mut ring = self.lock();
+        ring.publish(head);
+        let evicted = ring.evict_published(self.bounds);
+        if let Some(evicted) = evicted {
+            ring.mark_lost(evicted);
+        }
+        let published = ring.published;
         drop(ring);
-        self.head.send_replace(head);
+        self.head
+            .send_modify(|current| *current = published.max(*current));
     }
-}
 
-fn stable_head(ring: &Ring) -> EventCursor {
-    let stable = match ring.pending.iter().next().copied() {
-        Some(horizon) => ring
-            .entries
-            .partition_point(|entry| entry.event.created < horizon),
-        None => ring.entries.len(),
-    };
-    stable
-        .checked_sub(1)
-        .and_then(|index| ring.entries.get(index))
-        .map(|entry| entry.event.created)
-        .unwrap_or(EventCursor::START)
-}
-
-fn insert_sorted(ring: &mut Ring, event: Event, bounds: ReplayBounds) {
-    let bytes = std::mem::size_of::<Event>() + event.frame.len();
-    let position = ring
-        .entries
-        .partition_point(|existing| existing.event.created < event.created);
-    ring.entries.insert(
-        position,
-        Entry {
-            event: Arc::new(event),
-            bytes,
-        },
-    );
-    ring.bytes += bytes;
-    evict_oldest(ring, bounds);
-}
-
-fn evict_oldest(ring: &mut Ring, bounds: ReplayBounds) {
-    while ring.entries.len() > bounds.events.get()
-        || (ring.bytes > bounds.bytes.get() && ring.entries.len() > 1)
-    {
-        let Some(evicted) = ring.entries.pop_front() else {
-            break;
-        };
-        ring.bytes -= evicted.bytes;
-        ring.evicted_through = Some(evicted.event.created);
+    fn persist_through(&self, log: &mut FrameLog, head: EventCursor) {
+        let fresh = self.lock().unpublished_through(head);
+        if let Err(error) = log.append(
+            fresh
+                .iter()
+                .map(|event| (event.created.micros(), &event.did, event.frame.as_ref())),
+        ) {
+            tracing::error!(%error, frames = fresh.len(), "firehose frames wouldn't append to the frame log, so they are lost");
+            self.lock().discard_unpublished_through(head);
+        }
     }
 }
 
@@ -171,20 +256,45 @@ impl<C: Clock> EventLog<C> {
                     bytes: 0,
                     last_micros: UnixMicros::new(0),
                     pending: BTreeSet::new(),
+                    published: EventCursor::START,
                     evicted_through: None,
                 }),
                 head: watch::Sender::new(EventCursor::START),
+                durable: None,
             }),
         }
+    }
+
+    pub fn with_frame_log(mut self, dir: &Path) -> std::io::Result<Self> {
+        let log = FrameLog::open(dir)?;
+        let last = log.last();
+        Arc::get_mut(&mut self.inner)
+            .expect("a new event log isn't shared yet")
+            .durable = Some(Durable {
+            dir: dir.to_owned(),
+            log: Mutex::new(log),
+        });
+        Ok(match last {
+            Some(last) => self.with_boot_floor(last),
+            None => self,
+        })
+    }
+
+    pub fn frame_log(&self) -> Option<&Path> {
+        self.inner
+            .durable
+            .as_ref()
+            .map(|durable| durable.dir.as_path())
     }
 
     pub fn with_boot_floor(self, floor: UnixMicros) -> Self {
         {
             let mut ring = self.inner.lock();
             ring.last_micros = ring.last_micros.max(floor);
-            let booted = (ring.last_micros > UnixMicros::new(0))
-                .then(|| EventCursor::of_micros(ring.last_micros));
-            ring.evicted_through = ring.evicted_through.max(booted);
+            if ring.last_micros > UnixMicros::new(0) {
+                let booted = EventCursor::of_micros(ring.last_micros);
+                ring.mark_lost(booted);
+            }
         }
         self
     }
@@ -202,8 +312,7 @@ impl<C: Clock> EventLog<C> {
         self.inner
             .lock()
             .pending
-            .range(EventCursor::START..)
-            .next()
+            .first()
             .map(|cursor| cursor.micros())
     }
 
@@ -229,15 +338,8 @@ impl<C: Clock> EventLog<C> {
     pub fn replay(&self, after: EventCursor, bounds: ReplayBounds) -> Replayed {
         let ring = self.inner.lock();
         // The corresponding read side guarantee of `reserve`.
-        let horizon = ring.pending.iter().next().copied();
-        let visible = |entry: &&Entry| {
-            entry.event.created > after
-                && horizon.is_none_or(|horizon| entry.event.created < horizon)
-        };
         let events: Vec<Arc<Event>> = ring
-            .entries
-            .iter()
-            .filter(visible)
+            .visible_after(after)
             .take(bounds.events.get())
             // Why the first event gets to ignore the byte bound?
             // Imagine a consumer whose next event is by itself wider
@@ -253,7 +355,7 @@ impl<C: Clock> EventLog<C> {
                 (first || *spent <= bounds.bytes.get()).then(|| Arc::clone(&entry.event))
             })
             .collect();
-        let end = match ring.entries.iter().filter(visible).nth(events.len()) {
+        let end = match ring.visible_after(after).nth(events.len()) {
             Some(_) => BatchEnd::Bounded,
             None => BatchEnd::CaughtUp,
         };
@@ -273,6 +375,7 @@ impl<C: Clock> EventLog<C> {
 #[derive(Debug, Clone)]
 pub struct Event {
     pub created: EventCursor,
+    pub did: RepoDid,
     pub frame: bytes::Bytes,
 }
 
@@ -292,18 +395,17 @@ impl Reservation {
         self.micros
     }
 
-    pub fn fulfill_frame(mut self, frame: bytes::Bytes) {
-        let mut ring = self.inner.lock();
-        insert_sorted(
-            &mut ring,
-            Event {
+    pub fn fulfill_frame(mut self, did: &RepoDid, frame: bytes::Bytes) {
+        {
+            let mut ring = self.inner.lock();
+            ring.insert(Event {
                 created: self.cursor,
+                did: did.clone(),
                 frame,
-            },
-            self.inner.bounds,
-        );
-        ring.pending.remove(&self.cursor);
-        self.inner.settle(ring);
+            });
+            ring.pending.remove(&self.cursor);
+        }
+        self.inner.settle();
         self.fulfilled = true;
     }
 }
@@ -313,9 +415,8 @@ impl Drop for Reservation {
         if self.fulfilled {
             return;
         }
-        let mut ring = self.inner.lock();
-        ring.pending.remove(&self.cursor);
-        self.inner.settle(ring);
+        self.inner.lock().pending.remove(&self.cursor);
+        self.inner.settle();
     }
 }
 
@@ -387,6 +488,10 @@ mod tests {
     use knot_runtime::ManualClock;
     use knot_types::UnixMicros;
 
+    fn did() -> RepoDid {
+        RepoDid::new("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa").unwrap()
+    }
+
     fn bounds(events: usize, bytes: usize) -> ReplayBounds {
         ReplayBounds::new(
             ReplayEvents::new(events).unwrap(),
@@ -408,7 +513,7 @@ mod tests {
     fn stamp(log: &EventLog<ManualClock>, frame_bytes: usize) -> EventCursor {
         let reservation = log.reserve();
         let cursor = reservation.cursor();
-        reservation.fulfill_frame(bytes::Bytes::from(vec![0xa5u8; frame_bytes]));
+        reservation.fulfill_frame(&did(), bytes::Bytes::from(vec![0xa5u8; frame_bytes]));
         cursor
     }
 
@@ -521,7 +626,7 @@ mod tests {
         let head = log.subscribe();
         let reservation = log.reserve();
         let seq = reservation.micros();
-        reservation.fulfill_frame(bytes::Bytes::from_static(b"header-and-payload"));
+        reservation.fulfill_frame(&did(), bytes::Bytes::from_static(b"header-and-payload"));
         let replayed = replay(&log, EventCursor::START, 8);
         assert_eq!(replayed.len(), 1);
         assert_eq!(
@@ -688,7 +793,7 @@ mod tests {
             "event published after reservation waits behind it"
         );
         let mid = reservation.cursor();
-        reservation.fulfill_frame(bytes::Bytes::from_static(b"mid"));
+        reservation.fulfill_frame(&did(), bytes::Bytes::from_static(b"mid"));
         assert_eq!(
             cursors(&log),
             vec![early, mid, later],
@@ -703,12 +808,12 @@ mod tests {
         let second = log.reserve();
         let (c1, c2) = (first.cursor(), second.cursor());
         assert!(c1 < c2);
-        second.fulfill_frame(bytes::Bytes::from_static(b"second"));
+        second.fulfill_frame(&did(), bytes::Bytes::from_static(b"second"));
         assert!(
             cursors(&log).is_empty(),
             "later reservation stays hidden while earlier one is outstanding"
         );
-        first.fulfill_frame(bytes::Bytes::from_static(b"first"));
+        first.fulfill_frame(&did(), bytes::Bytes::from_static(b"first"));
         assert_eq!(
             cursors(&log),
             vec![c1, c2],
@@ -746,11 +851,168 @@ mod tests {
             early,
             "head holds while lower-cursor reservation is pending"
         );
-        reservation.fulfill_frame(bytes::Bytes::from_static(b"fulfilled"));
+        reservation.fulfill_frame(&did(), bytes::Bytes::from_static(b"fulfilled"));
         assert_eq!(
             *head.borrow_and_update(),
             later,
             "fulfilling reservation advances head past released events"
+        );
+    }
+
+    fn logged(dir: &std::path::Path, after: UnixMicros) -> Vec<(UnixMicros, Vec<u8>)> {
+        let (mut reader, _) = LogReader::seek(dir, after).unwrap().unwrap();
+        let mut seen = Vec::new();
+        loop {
+            let batch = reader.next_batch(2, 1 << 20).unwrap();
+            if batch.is_empty() {
+                return seen;
+            }
+            seen.extend(
+                batch
+                    .into_iter()
+                    .map(|entry| (entry.seq, entry.frame.to_vec())),
+            );
+        }
+    }
+
+    #[test]
+    fn the_frame_log_holds_stable_frames_in_seq_order_across_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = log(1).with_frame_log(dir.path()).unwrap();
+        let first = log.reserve();
+        let second = log.reserve();
+        let (one, two) = (first.micros(), second.micros());
+        second.fulfill_frame(&did(), bytes::Bytes::from_static(b"second"));
+        assert!(
+            LogReader::seek(dir.path(), UnixMicros::new(0))
+                .unwrap()
+                .is_none(),
+            "held behind the first"
+        );
+        first.fulfill_frame(&did(), bytes::Bytes::from_static(b"first"));
+        let third = stamp(&log, 3).micros();
+        let all = vec![
+            (one, b"first".to_vec()),
+            (two, b"second".to_vec()),
+            (third, vec![0xa5; 3]),
+        ];
+        assert_eq!(logged(dir.path(), UnixMicros::new(0)), all);
+        assert_eq!(logged(dir.path(), one), all[1..].to_vec());
+
+        drop(log);
+        let reopened =
+            super::EventLog::new(ManualClock::new(UnixMicros::new(1)), bounds(8, 1 << 20))
+                .with_frame_log(dir.path())
+                .unwrap();
+        assert!(
+            reopened.reserve().micros() > third,
+            "seqs resume above the log"
+        );
+    }
+
+    #[test]
+    fn a_torn_tail_is_cut_on_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = log(8).with_frame_log(dir.path()).unwrap();
+        let kept = stamp(&log, 4).micros();
+        drop(log);
+        let segment = std::fs::read_dir(dir.path())
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&segment)
+            .unwrap();
+        std::io::Write::write_all(&mut file, &[0, 0, 0, 40, 1, 2]).unwrap();
+        drop(file);
+        let log = super::EventLog::new(ManualClock::new(UnixMicros::new(1)), bounds(8, 1 << 20))
+            .with_frame_log(dir.path())
+            .unwrap();
+        let next = stamp(&log, 2).micros();
+        assert_eq!(
+            logged(dir.path(), UnixMicros::new(0)),
+            vec![(kept, vec![0xa5; 4]), (next, vec![0xa5; 2])]
+        );
+    }
+
+    #[test]
+    fn a_flipped_byte_fails_its_checksum_and_is_cut_on_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = log(8).with_frame_log(dir.path()).unwrap();
+        let kept = stamp(&log, 4).micros();
+        stamp(&log, 4);
+        drop(log);
+        let segment = std::fs::read_dir(dir.path())
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let mut bytes = std::fs::read(&segment).unwrap();
+        *bytes.last_mut().unwrap() ^= 0xff;
+        std::fs::write(&segment, bytes).unwrap();
+        let (mut reader, _) = LogReader::seek(dir.path(), UnixMicros::new(0))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            reader
+                .next_batch(8, 1 << 20)
+                .err()
+                .map(|error| error.kind()),
+            Some(std::io::ErrorKind::InvalidData),
+            "a reader refuses a frame whose bytes changed"
+        );
+        let log = super::EventLog::new(ManualClock::new(UnixMicros::new(1)), bounds(8, 1 << 20))
+            .with_frame_log(dir.path())
+            .unwrap();
+        let next = stamp(&log, 2).micros();
+        assert_eq!(
+            logged(dir.path(), UnixMicros::new(0)),
+            vec![(kept, vec![0xa5; 4]), (next, vec![0xa5; 2])]
+        );
+    }
+
+    #[test]
+    fn a_durable_ring_names_evicted_cursors_lost_while_the_frame_log_keeps_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = log(1).with_frame_log(dir.path()).unwrap();
+        let first = stamp(&log, 4);
+        stamp(&log, 4);
+        stamp(&log, 4);
+        assert!(log.lost_before(first));
+        assert_eq!(logged(dir.path(), UnixMicros::new(0)).len(), 3);
+    }
+
+    #[test]
+    fn a_frame_that_wont_persist_is_lost_and_doesnt_hold_back_later_ones() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let log = log(8).with_frame_log(dir.path()).unwrap();
+        let mut head = log.subscribe();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
+        let dropped = stamp(&log, 4);
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(
+            log.lost_before(EventCursor::START),
+            "a frame that never reached the log is lost"
+        );
+        assert!(!log.lost_before(dropped));
+        assert!(
+            cursors(&log).is_empty(),
+            "a frame that never reached the log never becomes visible"
+        );
+        assert_eq!(*head.borrow_and_update(), dropped);
+        let kept = stamp(&log, 4);
+        assert_eq!(cursors(&log), vec![kept]);
+        assert_eq!(
+            logged(dir.path(), UnixMicros::new(0))
+                .into_iter()
+                .map(|(seq, _)| seq)
+                .collect::<Vec<_>>(),
+            vec![kept.micros()]
         );
     }
 }

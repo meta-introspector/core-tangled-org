@@ -113,6 +113,7 @@
 	let title = $state("");
 	let body = $state("");
 	let pending = $state<PendingImage[]>([]);
+	let editor = $state<ReturnType<typeof MarkdownEditor>>();
 	// a new source branch brings a new top commit, so the fields follow it
 	const topHash = $derived(commits[0]?.hash);
 	$effect(() => {
@@ -277,7 +278,7 @@
 			agent,
 			knotFor(repo.knot),
 			didOf(repoDid),
-			{ title, body, blobs },
+			{ title, body, blobs, mentions: await editor!.resolveMentions() },
 			view.targetBranch,
 			{ base: gitOidOf(view.mergeBase), head: gitOidOf(view.sourceHead) },
 			{ repo: didOf(view.sourceRepoDid), branch: view.sourceBranch }
@@ -383,6 +384,7 @@
 						<Field label="Body">
 							{#snippet children({ id })}
 								<MarkdownEditor
+									bind:this={editor}
 									{id}
 									name="body"
 									rows={6}

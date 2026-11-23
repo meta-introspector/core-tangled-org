@@ -52,6 +52,7 @@ type Fake struct {
 	ExchangeErrs    []error
 	UnaryDelay      time.Duration
 	CreateErrs      []error
+	OnCreate        func(count int)
 	CreateResponse  func(*computepb.CreateInstanceRequest) *computepb.DescribeInstanceResponse
 	Run             RunFunc
 	WaitStatuses    []computepb.InstanceMetadata_Status
@@ -209,6 +210,9 @@ func (f *Fake) CreateInstance(ctx context.Context, req *computepb.CreateInstance
 		return nil, err
 	}
 	f.creates = append(f.creates, req)
+	if f.OnCreate != nil {
+		f.OnCreate(len(f.creates))
+	}
 	if len(f.CreateErrs) > 0 {
 		err := f.CreateErrs[0]
 		f.CreateErrs = f.CreateErrs[1:]

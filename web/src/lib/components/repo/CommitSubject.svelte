@@ -7,11 +7,12 @@
 		href: ResolvedPathname;
 		subject: string;
 		hasBody: boolean;
+		signOffOnly?: boolean;
 		expanded: boolean;
 		ontoggle: () => void;
 	}
 
-	let { href, subject, hasBody, expanded, ontoggle }: Props = $props();
+	let { href, subject, hasBody, signOffOnly = false, expanded, ontoggle }: Props = $props();
 
 	const lead = $derived(subject.slice(0, subject.lastIndexOf(" ") + 1));
 	const last = $derived(subject.slice(lead.length));
@@ -44,6 +45,7 @@
 			>
 			<CommitBodyToggle
 				{expanded}
+				{signOffOnly}
 				onclick={ontoggle}
 				class="ml-1 align-top in-data-truncated:absolute in-data-truncated:right-0 in-data-truncated:bottom-0 in-data-truncated:ml-0"
 			/></span

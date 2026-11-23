@@ -16,13 +16,6 @@ libfuzzer-sys = "0.4"
 path = ".."
 
 [[bin]]
-name = "cob_change"
-path = "fuzz_targets/cob_change.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
 name = "cob_ref"
 path = "fuzz_targets/cob_ref.rs"
 test = false

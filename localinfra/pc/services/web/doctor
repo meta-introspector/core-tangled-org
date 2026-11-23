@@ -1,3 +1,4 @@
 if [ -z "${WEB_CMD:-}" ]; then
-	if [ "$WEB_BIN" = "$WEB_BUILT" ]; then need node corepack; else need "$WEB_BIN"; fi
+	need "$WEB_BIN"
+	[ "$WEB_BIN" != "$WEB_BUILT" ] || need node corepack
 fi

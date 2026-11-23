@@ -36,7 +36,7 @@ const PROFILE_COUNTS = [
 
 export const load: LayoutLoad = async (event) => {
 	const parent = await event.parent();
-	const identifier = decodeURIComponent(event.params.handle);
+	const identifier = event.params.handle;
 
 	// rejects bare words so unrelated paths 404 instead of resolving as actors
 	if (!isDid(identifier) && !isHandle(identifier)) {

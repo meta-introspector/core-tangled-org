@@ -1,3 +1,4 @@
+#![allow(clippy::print_stderr, reason = "tests are allowed to print")]
 mod common;
 
 use std::collections::BTreeSet;
@@ -11,8 +12,6 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use bytes::Bytes;
 use http::Method;
 use knot_atproto::Atproto;
-use knot_cob::{CobHome, CobStore};
-use knot_cobs::{Registration, RegistryChange};
 use knot_edge::RequiresFullHandshake;
 use knot_git::{Layout, Repo};
 use knot_lfs::{FreeSpaceFloor, LfsHandle, LfsOid, LfsSize, LfsStore, LfsStorePath, Pool};
@@ -22,7 +21,7 @@ use knot_runtime::{
 use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
     AccountDid, ActorId, AdmissionPolicy, Did, KnotHostname, KnotId, KnotServiceUrl, Nsid,
-    OwnerDid, RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds,
+    OwnerDid, RepoDid, RepoName, ServiceDid, UnixSeconds,
 };
 use tempfile::TempDir;
 use tokio::net::TcpListener;
@@ -199,7 +198,13 @@ fn fake_http(
     FakeHttp::new(move |request: &knot_runtime::HttpRequest| {
         let host = request.url.host_str().unwrap_or_default().to_string();
         let path = request.url.path().to_string();
-        let body = if host == PDS_HOST {
+        let declared = request
+            .url
+            .query_pairs()
+            .any(|(key, value)| key == "rkey" && value == REPO_NAME);
+        let body = if host == "index.tangled.network" && declared {
+            format!(r#"{{"value":{{"repo":"{}"}}}}"#, repo_did()).into_bytes()
+        } else if host == PDS_HOST {
             list_records_body(&published_line)
         } else if host == "plc.directory" && request.method == http::Method::POST {
             b"{}".to_vec()
@@ -277,11 +282,14 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
     let scan = tempfile::tempdir().unwrap();
     let meta_path = scan.path().join("meta");
     Repo::create(&meta_path).unwrap();
-    let layout = Layout::new(scan.path().join("repos"));
+    let knot = KnotId::new(KNOT_DID).unwrap();
+    let layout = Layout::new(scan.path().join("repos"))
+        .reserving_meta(&knot)
+        .unwrap();
+    layout.bootstrap_meta(&knot).unwrap();
     let repo_did = repo_did();
     layout.create(&repo_did).unwrap();
 
-    let knot = KnotId::new(KNOT_DID).unwrap();
     let secrets = Arc::new(
         SealedStore::open(
             scan.path().join("keys.sealed"),
@@ -293,26 +301,8 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
     secrets.ensure(&knot).unwrap();
     let knot_signer = secrets.signer(&knot).unwrap();
 
-    let meta = Repo::open(&meta_path).unwrap();
-    CobStore::new(&meta)
-        .create(
-            &CobHome::from(&knot),
-            &RegistryChange::Register(Registration {
-                owner: OwnerDid::new(OWNER_DID).unwrap(),
-                rkey: RepoRkey::new(REPO_NAME).unwrap(),
-                name: RepoName::new(REPO_NAME).unwrap(),
-                repo: repo_did.clone(),
-                created_at: UnixSeconds::new(1),
-                policy: knot_types::ContributionPolicy::default(),
-                fostered: false,
-                retired_at: None,
-            }),
-            &knot_signer,
-            UnixSeconds::new(1),
-        )
-        .unwrap();
-
-    let index = Arc::new(knot_index::Index::new(meta_path.clone(), layout.clone()));
+    let index = Arc::new(knot_index::Index::new(&knot, layout.clone()));
+    seed_manifest(&index, &knot_signer, &repo_did);
     index.rebuild().unwrap();
 
     let http_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -326,6 +316,9 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         ManualClock::new(UnixMicros::new(1_000_000_000)),
         knot.clone(),
         knot_atproto::PlcDirectory::new(Url::parse("https://plc.directory/").unwrap()).unwrap(),
+        Some(
+            knot_atproto::Slingshot::new("https://index.tangled.network".parse().unwrap()).unwrap(),
+        ),
     ));
 
     let lfs_store_dir = scan.path().join("lfs");
@@ -344,7 +337,6 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         layout: layout.clone(),
         index: Arc::clone(&index),
         atproto: Arc::clone(&atproto),
-        knot_actor: knot_types::ActorId::from_secp256k1(actor_signer().public_key().as_bytes()),
         hostname: KnotHostname::new("nel.pet").unwrap(),
         appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
         admins: BTreeSet::from([owner()]),
@@ -424,9 +416,9 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
         slots: knot_resource::Slots::testing(8),
         lfs: knot_xrpc::LfsWeb::new(lfs.clone(), 8),
-        blobs: Default::default(),
         catalog: Arc::new(knot_messages::Catalog::defaults()),
         rkeys: Default::default(),
+        read_only: false,
         outbox,
     });
 
@@ -439,26 +431,21 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
 
     let resolver: Arc<dyn knot_pack::RepoResolver> = {
         let index = Arc::clone(&index);
-        Arc::new(move |target: &knot_pack::RepoTarget| match target {
-            knot_pack::RepoTarget::Did(did) => match index.owner_of(did) {
-                knot_index::Resolved::Ready(Some(_)) => knot_pack::RepoLookup::Hosted(did.clone()),
-                knot_index::Resolved::Ready(None) => knot_pack::RepoLookup::Unhosted,
-                knot_index::Resolved::Warming => knot_pack::RepoLookup::Unavailable,
+        Arc::new(
+            move |knot_pack::RepoTarget::Did(did): &knot_pack::RepoTarget| match index.owner_of(did)
+            {
+                Ok(Some(_)) => knot_pack::RepoLookup::Hosted(did.clone()),
+                Ok(None) => knot_pack::RepoLookup::Unhosted,
+                Err(_) => knot_pack::RepoLookup::Unavailable,
             },
-            knot_pack::RepoTarget::OwnerPath(owner, path) => {
-                match index.resolve_clone_path(owner, path) {
-                    knot_index::Resolved::Ready(Some(found)) => {
-                        knot_pack::RepoLookup::Hosted(found)
-                    }
-                    knot_index::Resolved::Ready(None) => knot_pack::RepoLookup::Unhosted,
-                    knot_index::Resolved::Warming => knot_pack::RepoLookup::Unavailable,
-                }
-            }
-        })
+        )
     };
+    let declarations: Arc<dyn knot_pack::DeclarationResolver> =
+        Arc::new(Declarations(Arc::clone(&index)));
     let advertiser = knot_xrpc::receive_advertiser(Arc::clone(&xrpc_state));
     let (write_routes, advertisement) = knot_pack::edge_routes(knot_pack::EdgeConfig {
         receive: Some(Arc::clone(&advertiser)),
+        declaration_resolver: Some(Arc::clone(&declarations)),
         pack_slots: knot_resource::PackSlots::new(4),
         ..knot_pack::EdgeConfig::serving(
             layout.clone(),
@@ -480,6 +467,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
             let edge = common::serve_edge(certdir.path(), || {
                 let (write_routes, advertisement) = knot_pack::edge_routes(knot_pack::EdgeConfig {
                     receive: Some(Arc::clone(&advertiser)),
+                    declaration_resolver: Some(Arc::clone(&declarations)),
                     pack_slots: knot_resource::PackSlots::new(4),
                     ..knot_pack::EdgeConfig::serving(
                         layout.clone(),
@@ -509,6 +497,51 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         h3,
         _certdir: certdir,
     }
+}
+
+struct Declarations(Arc<knot_index::Index>);
+
+impl knot_pack::DeclarationResolver for Declarations {
+    fn resolve(
+        &self,
+        owner: knot_types::OwnerRef,
+        path: knot_types::ClonePath,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<RepoDid>> + Send + '_>> {
+        let found = match owner {
+            knot_types::OwnerRef::Did(owner) => path
+                .rkeys()
+                .find_map(|rkey| self.0.lookup_repo(&owner, rkey)),
+            knot_types::OwnerRef::Handle(_) => None,
+        };
+        Box::pin(std::future::ready(found))
+    }
+}
+
+fn seed_manifest(index: &knot_index::Index, signer: &dyn Signer, repo: &RepoDid) {
+    use knot_record::manifest::{MANIFEST_RKEY, ManifestMeta, ManifestRecord, manifest_collection};
+
+    let body = ManifestRecord::new(
+        OwnerDid::new(OWNER_DID).unwrap(),
+        RepoName::new(REPO_NAME).unwrap(),
+        ManifestMeta::default(),
+        UnixSeconds::new(1),
+        owner(),
+    )
+    .unwrap()
+    .body()
+    .unwrap();
+    let address = knot_types::RecordAddress::new(
+        manifest_collection(),
+        knot_types::RecordRkey::new(MANIFEST_RKEY).unwrap(),
+    );
+    index
+        .seed_record(
+            repo,
+            &address,
+            &body,
+            &knot_record::CommitSigner::new(signer),
+        )
+        .unwrap();
 }
 
 async fn in_git_blocking<T: Send + 'static>(task: impl FnOnce() -> T + Send + 'static) -> T {

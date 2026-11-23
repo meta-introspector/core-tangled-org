@@ -1,7 +1,6 @@
 <script lang="ts">
 	import type { ReactionGroup } from "#lib/components/reaction/reactions.ts";
 	import { formatCount } from "#lib/format.ts";
-	import Separator from "#lib/components/ui/Separator.svelte";
 	import User from "#lib/components/ui/User.svelte";
 
 	interface Props {
@@ -14,9 +13,8 @@
 <div class="flex flex-col gap-xl">
 	{#each reactions as reaction (reaction.kind)}
 		<section class="flex flex-col">
-			<p class="flex items-center gap-2xs typography-paragraph-small text-foreground-muted">
+			<p class="flex items-center gap-xs typography-paragraph-small text-foreground-muted">
 				<span class="typography-paragraph-large leading-none">{reaction.kind}</span>
-				<Separator variant="dot" />
 				<span>{formatCount(reaction.count)}</span>
 			</p>
 			<ul class="flex flex-col">

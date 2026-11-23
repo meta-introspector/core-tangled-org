@@ -91,13 +91,11 @@ pub fn pack_edge(world: &World) -> Router {
     let resolver: Arc<dyn knot_pack::RepoResolver> = {
         let index = Arc::clone(&world.state.index);
         Arc::new(move |target: &knot_pack::RepoTarget| match target {
-            knot_pack::RepoTarget::Did(did) => {
-                knot_pack::RepoLookup::from_resolved(index.owner_of(did), |_| did.clone())
-            }
-            knot_pack::RepoTarget::OwnerPath(owner, path) => knot_pack::RepoLookup::from_resolved(
-                index.resolve_clone_path(owner, path),
-                |found| found,
-            ),
+            knot_pack::RepoTarget::Did(did) => match index.owner_of(did) {
+                Ok(Some(_)) => knot_pack::RepoLookup::Hosted(did.clone()),
+                Ok(None) => knot_pack::RepoLookup::Unhosted,
+                Err(_) => knot_pack::RepoLookup::Unavailable,
+            },
         })
     };
     let (write, advertisement) = knot_pack::edge_routes(knot_pack::EdgeConfig {
@@ -192,22 +190,17 @@ use k256::ecdsa::{Signature, SigningKey};
 use tower::ServiceExt;
 
 use knot_atproto::Atproto;
-use knot_cob::{ChangePayload, CobHome, CobStore, Evaluate};
-use knot_cobs::{
-    BlocklistChange, BlocklistCob, CollaboratorsChange, CollaboratorsCob, Grant, MembersChange,
-    MembersCob, Policy, Registration, RegistryChange, Removal, RepoRegistryCob, register_repo,
-    set_repo_policy,
-};
-use knot_git::{Layout, Repo};
+use knot_git::Layout;
 use knot_index::Index;
+use knot_record::grant::GrantCollection;
 use knot_runtime::{
     FakeHttp, HttpRequest, HttpResponse, ManualClock, NetworkError, OsEntropy, UnixMicros,
 };
 use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
-    AccountDid, ActorId, AtUri, ContributionPolicy, Did, DidRkey, KnotHostname, KnotId,
-    KnotServiceUrl, Nsid, ObjectFormat, Oid, OwnerDid, RecordAddress, RecordCid, RecordCollection,
-    RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds,
+    AccountDid, ActorId, AtUri, Did, DidRkey, KnotHostname, KnotId, KnotServiceUrl, Nsid,
+    ObjectFormat, Oid, OwnerDid, RecordAddress, RecordCid, RecordCollection, RecordRkey, RepoDid,
+    RepoName, RepoRkey, ServiceDid, UnixSeconds,
 };
 use knot_xrpc::{
     ArchiveLimit, Budgets, ByteLimits, CobLocks, GlobalQuota, LimitConfig, PerActorQuota,
@@ -419,14 +412,18 @@ pub struct World {
     clock: Arc<ManualClock>,
     plc_pds: Arc<std::sync::Mutex<std::collections::HashMap<Did, KnotServiceUrl>>>,
     plc_knots: Arc<std::sync::Mutex<std::collections::HashMap<Did, String>>>,
+    plc_last_ops: Arc<std::sync::Mutex<std::collections::HashMap<Did, serde_json::Value>>>,
+    declarations: Declarations,
 }
+
+type Declarations = Arc<std::sync::Mutex<std::collections::HashMap<(OwnerDid, RepoRkey), RepoDid>>>;
 
 struct WorldSetup {
     admins: BTreeSet<AccountDid>,
     policy: knot_types::ContributionPolicy,
     legacy_admin_secret: Option<knot_xrpc::legacy_admin::LegacyAdminSecret>,
     git_http: Option<Arc<dyn knot_runtime::HttpTransport>>,
-    liar: Option<knot_xrpc::foster::LiarHydrant>,
+    slingshot: knot_atproto::Slingshot,
     proxy_trust: knot_types::ProxyTrust,
 }
 
@@ -437,7 +434,10 @@ impl Default for WorldSetup {
             policy: knot_types::ContributionPolicy::Anyone,
             legacy_admin_secret: None,
             git_http: None,
-            liar: None,
+            slingshot: knot_atproto::Slingshot::new(
+                "https://index.tangled.network".parse().unwrap(),
+            )
+            .unwrap(),
             proxy_trust: knot_types::ProxyTrust::default(),
         }
     }
@@ -456,6 +456,21 @@ impl World {
             .lock()
             .unwrap()
             .insert(Did::new_owned(did).unwrap(), knot.to_string());
+    }
+
+    pub fn settle_plc(&self, did: &RepoDid) {
+        let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
+        let nonce = knot_atproto::MintNonce::mint(
+            &OsEntropy,
+            &OwnerDid::new("did:plc:boltfulboy").unwrap(),
+            &RepoRkey::new("settled").unwrap(),
+        );
+        let prepared =
+            knot_atproto::prepare_repo_did(&signer, &self.state.knot_service_url, &nonce).unwrap();
+        self.plc_last_ops.lock().unwrap().insert(
+            Did::new_owned(did.as_str()).unwrap(),
+            prepared.operation().clone(),
+        );
     }
 
     pub fn advance(&self, delta: std::time::Duration) {
@@ -541,26 +556,14 @@ impl World {
         })
     }
 
-    pub fn fostering_liar(
-        secret: knot_xrpc::legacy_admin::LegacyAdminSecret,
-        liar: knot_xrpc::foster::LiarHydrant,
+    pub fn pulling(
+        git_http: Arc<dyn knot_runtime::HttpTransport>,
+        slingshot: knot_atproto::Slingshot,
     ) -> Self {
-        let limits = knot_runtime::HttpLimits {
-            block_private_addresses: false,
-            ..knot_runtime::HttpLimits::default()
-        };
-        Self::tailored(WorldSetup {
-            legacy_admin_secret: Some(secret),
-            git_http: Some(Arc::new(knot_runtime::ReqwestHttp::new(limits).unwrap())),
-            liar: Some(liar),
-            ..WorldSetup::default()
-        })
-    }
-
-    pub fn pulling(git_http: Arc<dyn knot_runtime::HttpTransport>) -> Self {
         Self::tailored(WorldSetup {
             admins: BTreeSet::from([owner()]),
             git_http: Some(git_http),
+            slingshot,
             ..WorldSetup::default()
         })
     }
@@ -613,7 +616,7 @@ impl World {
             policy,
             legacy_admin_secret,
             git_http,
-            liar,
+            slingshot,
             proxy_trust,
         } = setup;
         let dir = tempfile::tempdir().unwrap();
@@ -626,7 +629,7 @@ impl World {
             .unwrap();
         layout.bootstrap_meta(&knot).unwrap();
         let meta_path = layout.meta_path(&knot).unwrap();
-        let index = Arc::new(Index::new(meta_path.clone(), layout.clone()));
+        let index = Arc::new(Index::new(&knot, layout.clone()));
         if rebuilt {
             index.rebuild().unwrap();
         }
@@ -635,8 +638,53 @@ impl World {
         let plc_knots = Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
         let pds_of = Arc::clone(&plc_pds);
         let knots_of = Arc::clone(&plc_knots);
+        let plc_last_ops = Arc::new(std::sync::Mutex::new(std::collections::HashMap::<
+            Did,
+            serde_json::Value,
+        >::new()));
+        let last_ops_of = Arc::clone(&plc_last_ops);
+        let declarations = Declarations::default();
+        let declared_by = Arc::clone(&declarations);
         let responder: Responder = Box::new(move |request| {
             let host = request.url.host_str().unwrap_or_default();
+            if host == "index.tangled.network" {
+                let query: std::collections::HashMap<_, _> = request.url.query_pairs().collect();
+                let declared = OwnerDid::new(query["repo"].as_ref())
+                    .ok()
+                    .zip(RepoRkey::new(query["rkey"].as_ref()).ok())
+                    .and_then(|key| declared_by.lock().unwrap().get(&key).cloned());
+                return Ok(match declared {
+                    Some(repo) => HttpResponse {
+                        status: StatusCode::OK,
+                        headers: http::HeaderMap::new(),
+                        body: Bytes::from(format!(r#"{{"value":{{"repo":"{repo}"}}}}"#)),
+                    },
+                    None => HttpResponse {
+                        status: StatusCode::NOT_FOUND,
+                        headers: http::HeaderMap::new(),
+                        body: Bytes::new(),
+                    },
+                });
+            }
+            if host == "plc.directory"
+                && let Some(did) = request.url.path().strip_suffix("/log/last")
+            {
+                let last_op = Did::new_owned(did.trim_start_matches('/'))
+                    .ok()
+                    .and_then(|did| last_ops_of.lock().unwrap().get(&did).cloned());
+                return Ok(match last_op {
+                    Some(op) => HttpResponse {
+                        status: StatusCode::OK,
+                        headers: http::HeaderMap::new(),
+                        body: Bytes::from(op.to_string()),
+                    },
+                    None => HttpResponse {
+                        status: StatusCode::NOT_FOUND,
+                        headers: http::HeaderMap::new(),
+                        body: Bytes::new(),
+                    },
+                });
+            }
             let did = match host {
                 "plc.directory" => Some(request.url.path().trim_start_matches('/').to_string()),
                 host if request.url.path().ends_with("/.well-known/did.json") => {
@@ -674,6 +722,7 @@ impl World {
             knot.clone(),
             knot_atproto::PlcDirectory::new(url::Url::parse("https://plc.directory/").unwrap())
                 .unwrap(),
+            Some(slingshot),
         ));
         let secrets = Arc::new(
             SealedStore::open(
@@ -702,13 +751,17 @@ impl World {
         let (imports, import_jobs) = knot_xrpc::imports::ImportQueue::channel();
         let shutdown = tokio::sync::watch::channel(false);
         let fostering = legacy_admin_secret.is_some();
-        let firehose = Arc::new(knot_events::EventLog::new(
-            Arc::clone(&clock),
-            knot_events::ReplayBounds::new(
-                knot_events::ReplayEvents::new(if fostering { 64 } else { 8 }).unwrap(),
-                knot_events::ReplayBytes::new(16 << 20).unwrap(),
-            ),
-        ));
+        let firehose = Arc::new(
+            knot_events::EventLog::new(
+                Arc::clone(&clock),
+                knot_events::ReplayBounds::new(
+                    knot_events::ReplayEvents::new(if fostering { 64 } else { 8 }).unwrap(),
+                    knot_events::ReplayBytes::new(16 << 20).unwrap(),
+                ),
+            )
+            .with_frame_log(&meta_path.join("firehose"))
+            .unwrap(),
+        );
         let outbox = knot_xrpc::Outbox::open(&meta_path, Default::default());
         let state = Arc::new(XrpcState {
             imports,
@@ -764,10 +817,10 @@ impl World {
             appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
             slots: knot_resource::Slots::testing(8),
             lfs,
-            blobs: Default::default(),
             catalog: Arc::new(knot_messages::Catalog::defaults()),
             firehose,
             rkeys: Default::default(),
+            read_only: false,
             outbox,
         });
         // the runner lives like it does in the server, so wakes from tests are processed
@@ -782,12 +835,8 @@ impl World {
             &state.knot_service_url,
         );
         let router = match fostering {
-            true => knot_xrpc::router(Arc::clone(&state)).merge(knot_xrpc::foster::router(
-                Arc::clone(&state),
-                false,
-                false,
-                liar,
-            )),
+            true => knot_xrpc::router(Arc::clone(&state))
+                .merge(knot_xrpc::foster::router(Arc::clone(&state))),
             false => knot_xrpc::router(Arc::clone(&state)),
         }
         .route(
@@ -807,211 +856,159 @@ impl World {
             clock,
             plc_pds,
             plc_knots,
+            plc_last_ops,
+            declarations,
         }
     }
 
     pub fn register(&self, did: &RepoDid, name: &RepoName, rkey: &RepoRkey) {
-        let meta = Repo::open(&self.state.meta_path).unwrap();
-        let store = CobStore::new(&meta);
-        let home = CobHome::from(&self.state.knot_did);
-        let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
-        let registration = Registration {
-            owner: owner_did(),
-            rkey: rkey.clone(),
-            name: name.clone(),
-            repo: did.clone(),
-            created_at: UnixSeconds::new(1_000),
-            policy: self.state.contribution_policy,
-            fostered: false,
-
-            retired_at: None,
+        use knot_record::manifest::{
+            MANIFEST_RKEY, ManifestMeta, ManifestRecord, manifest_collection,
         };
-        match store.list::<RepoRegistryCob>().unwrap().as_slice() {
-            [] => {
-                store
-                    .create(
-                        &home,
-                        &RegistryChange::Register(registration),
-                        &signer,
-                        UnixSeconds::new(1_000),
-                    )
-                    .unwrap();
-            }
-            [object] => {
-                register_repo(
-                    &store,
-                    &home,
-                    *object,
-                    registration,
-                    &signer,
-                    UnixSeconds::new(1_000),
-                )
-                .unwrap();
-            }
-            many => panic!("{} registry objects", many.len()),
-        }
-        self.state.index.refresh_registry().unwrap();
-    }
-
-    pub fn set_policy(&self, did: &RepoDid, policy: ContributionPolicy) {
-        let meta = Repo::open(&self.state.meta_path).unwrap();
-        let store = CobStore::new(&meta);
-        let home = CobHome::from(&self.state.knot_did);
-        let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
-        match store.list::<RepoRegistryCob>().unwrap().as_slice() {
-            [] => panic!("policy is set on registries that register no repos"),
-            [object] => {
-                set_repo_policy(
-                    &store,
-                    &home,
-                    *object,
-                    Policy {
-                        owner: owner_did(),
-                        repo: did.clone(),
-                        policy,
-                    },
-                    &signer,
-                    UnixSeconds::new(1_000),
-                )
-                .unwrap();
-            }
-            many => panic!("{} registry objects", many.len()),
-        }
-        self.state.index.refresh_registry().unwrap();
-    }
-
-    pub fn add_member(&self, subject: &AccountDid, added_by: &AccountDid, at: UnixSeconds) {
-        self.member(MembersChange::Add(grant(subject, added_by, at)), at);
-    }
-
-    pub fn remove_member(&self, subject: &AccountDid, at: UnixSeconds) {
-        self.member(
-            MembersChange::Remove(Removal {
-                subject: subject.clone(),
-            }),
-            at,
+        self.declarations
+            .lock()
+            .unwrap()
+            .insert((owner_did(), rkey.clone()), did.clone());
+        let manifest = ManifestRecord::new(
+            owner_did(),
+            name.clone(),
+            ManifestMeta::default(),
+            UnixSeconds::new(1_000),
+            owner(),
+        )
+        .unwrap()
+        .body()
+        .unwrap();
+        self.seed(
+            did,
+            &[(
+                RecordAddress::new(
+                    manifest_collection(),
+                    RecordRkey::new(MANIFEST_RKEY).unwrap(),
+                ),
+                manifest,
+            )],
+            UnixSeconds::new(1_000),
         );
-    }
-
-    pub fn ban(&self, subject: &AccountDid, at: UnixSeconds) {
-        self.on_meta::<BlocklistCob>(BlocklistChange::Add(grant(subject, &owner(), at)), at);
-        self.state.index.refresh_blocklist().unwrap();
-    }
-
-    pub fn add_collaborator(
-        &self,
-        repo: &RepoDid,
-        subject: &AccountDid,
-        added_by: &AccountDid,
-        at: UnixSeconds,
-    ) {
-        let change = CollaboratorsChange::Add(grant(subject, added_by, at));
-        self.collaborator(repo, change, at);
-    }
-
-    pub fn remove_collaborator(&self, repo: &RepoDid, subject: &AccountDid, at: UnixSeconds) {
-        self.collaborator(
-            repo,
-            CollaboratorsChange::Remove(Removal {
-                subject: subject.clone(),
-            }),
-            at,
-        );
-    }
-
-    fn member(&self, change: MembersChange, at: UnixSeconds) {
-        self.on_meta::<MembersCob>(change, at);
-        self.state.index.refresh_members().unwrap();
-    }
-
-    fn collaborator(&self, repo: &RepoDid, change: CollaboratorsChange, at: UnixSeconds) {
-        self.append::<CollaboratorsCob>(
-            self.layout.open(repo).unwrap(),
-            CobHome::from(repo),
-            change,
-            at,
-        );
-        self.state.index.refresh_collaborators(repo).unwrap();
-    }
-
-    pub fn publish_meta(&self, rkeys: &[DidRkey], at: UnixSeconds) {
-        let did = RepoDid::new(self.state.knot_did.as_str()).unwrap();
-        let path = self.state.meta_path.clone();
-        let rkeys = rkeys
-            .iter()
-            .map(|rkey| RecordRkey::Subject(rkey.clone()))
-            .collect::<Vec<_>>();
-        self.publish(&did, &path, &rkeys, at);
-    }
-
-    pub fn publish(&self, did: &RepoDid, path: &Path, rkeys: &[RecordRkey], at: UnixSeconds) {
-        let now = at;
-        let records: std::collections::BTreeMap<knot_types::MstKey, knot_types::RecordBody> = rkeys
-            .iter()
-            .map(|rkey| {
-                (
-                    RecordAddress::new(fixture_collection(), rkey.clone()).mst_key(),
-                    fixture_record(at),
-                )
-            })
-            .collect();
-        let path = path.to_path_buf();
         std::thread::scope(|scope| {
             scope
-                .spawn(move || {
-                    let git = Repo::open(&path).unwrap();
-                    let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
-                    let mut emit = knot_xrpc::FirehoseEmit::new(&self.state.firehose, did, now);
-                    let runtime = tokio::runtime::Builder::new_current_thread()
-                        .enable_all()
-                        .build()
-                        .unwrap();
-                    runtime
-                        .block_on(knot_record::chain::settle(
-                            &git,
-                            did,
-                            std::slice::from_ref(&fixture_collection()),
-                            &knot_record::chain::in_tree(records),
-                            &signer,
-                            &mut emit,
-                            now,
+                .spawn(|| {
+                    tokio::runtime::Runtime::new()
+                        .unwrap()
+                        .block_on(knot_xrpc::announce_tips(
+                            Arc::clone(&self.state),
+                            vec![did.clone()],
+                            tokio_util::sync::CancellationToken::new(),
                         ))
-                        .unwrap();
-                    emit.finish().unwrap();
                 })
                 .join()
                 .unwrap();
         });
     }
 
-    fn on_meta<E: Evaluate>(&self, change: E::Change, at: UnixSeconds)
-    where
-        E::Change: knot_cob::KnotAuthored,
-    {
-        let meta = Repo::open(&self.state.meta_path).unwrap();
-        self.append::<E>(meta, CobHome::from(&self.state.knot_did), change, at);
+    pub fn add_member(&self, subject: &AccountDid) {
+        self.grant(GrantCollection::Member, subject);
+        self.state.index.refresh_members().unwrap();
     }
 
-    fn append<E: Evaluate>(&self, git: Repo, home: CobHome, change: E::Change, at: UnixSeconds)
-    where
-        E::Change: knot_cob::KnotAuthored,
-    {
-        let store = CobStore::new(&git);
+    pub fn ban(&self, subject: &AccountDid) {
+        self.grant(GrantCollection::Block, subject);
+        self.state.index.refresh_blocklist().unwrap();
+    }
+
+    pub fn set_collaborator(&self, repo: &RepoDid, subject: &AccountDid, granted: bool) {
+        self.state
+            .index
+            .set_collaborator(repo, subject, granted)
+            .unwrap();
+        self.state.index.refresh_collaborators(repo).unwrap();
+    }
+
+    fn grant(&self, collection: GrantCollection, subject: &AccountDid) {
+        self.state
+            .index
+            .set_grant(&self.state.knot_repo, collection, subject, true)
+            .unwrap();
+    }
+
+    pub fn publish_meta(&self, rkeys: &[DidRkey], at: UnixSeconds) {
+        let did = RepoDid::new(self.state.knot_did.as_str()).unwrap();
+        let rkeys = rkeys
+            .iter()
+            .map(|rkey| RecordRkey::Subject(rkey.clone()))
+            .collect::<Vec<_>>();
+        self.publish(&did, &rkeys, at);
+    }
+
+    pub fn publish(&self, did: &RepoDid, rkeys: &[RecordRkey], at: UnixSeconds) {
+        let records = rkeys
+            .iter()
+            .map(|rkey| {
+                (
+                    RecordAddress::new(fixture_collection(), rkey.clone()),
+                    fixture_record(at),
+                )
+            })
+            .collect::<Vec<_>>();
+        self.seed(did, &records, at);
+    }
+
+    pub fn retract(&self, did: &RepoDid, rkey: &RecordRkey) {
+        self.seed(
+            did,
+            &[(
+                RecordAddress::new(fixture_collection(), rkey.clone()),
+                knot_types::RecordBody::tombstone(None),
+            )],
+            self.state.now(),
+        );
+    }
+
+    fn seed(
+        &self,
+        did: &RepoDid,
+        records: &[(RecordAddress, knot_types::RecordBody)],
+        at: UnixSeconds,
+    ) {
         let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
-        let kind = <E::Change as ChangePayload>::TYPE;
-        match store.list::<E>().unwrap().as_slice() {
-            [] => _ = store.create(&home, &change, &signer, at).unwrap(),
-            [object] => _ = store.update(&home, *object, &change, &signer, at).unwrap(),
-            many => panic!("{} {kind} objects", many.len()),
-        }
-    }
-}
-
-fn grant(subject: &AccountDid, added_by: &AccountDid, at: UnixSeconds) -> Grant {
-    Grant {
-        subject: subject.clone(),
-        added_by: added_by.clone(),
-        created_at: at,
+        let time = knot_types::Datetime::new(
+            chrono::DateTime::from_timestamp(at.get(), 0)
+                .unwrap()
+                .fixed_offset(),
+        );
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    let runtime = tokio::runtime::Runtime::new().unwrap();
+                    let _runtime = runtime.enter();
+                    let _guard = self.state.cob_locks.repo(did);
+                    let handle = self.state.index.ensure_repo_index(did).unwrap();
+                    let mut guard = handle.lock().unwrap();
+                    let knot_index::RepoIndex { store, mst, .. } = &mut *guard;
+                    let mut emit = knot_xrpc::FirehoseEmit::new(&self.state.firehose, did, at);
+                    let mut tx = store.begin(mst).unwrap();
+                    for (address, body) in records {
+                        let address = knot_index::chain_address(address);
+                        let prev = tx.cid_after_this_write(&address).unwrap();
+                        tx.put_bytes(address, prev, body.as_bytes()).unwrap();
+                    }
+                    let committed = tx
+                        .commit(
+                            &did.into(),
+                            &knot_record::CommitSigner::new(&signer),
+                            |prev| knot_record::chain::Emit::rev(&mut emit, prev),
+                            &time,
+                        )
+                        .unwrap();
+                    knot_xrpc::publish_commit(emit, &committed);
+                    drop(guard);
+                    for (address, body) in records {
+                        self.state.index.record_written(did, address, body);
+                    }
+                })
+                .join()
+                .unwrap();
+        });
     }
 }
 
@@ -1122,14 +1119,13 @@ pub async fn post_as(
     oneshot_json(world, request).await
 }
 
+/// Starts `did`'s chain with one fixture record (knot-cob2 has no empty commits).
 pub fn enable_chain(world: &World, did: &RepoDid) {
-    let now = UnixSeconds::new(1_000);
-    let git = Repo::open(world.layout.repo_path(did).unwrap()).unwrap();
-    let signer = world.state.secrets.signer(&world.state.knot_did).unwrap();
-    let mut emit = knot_xrpc::FirehoseEmit::new(&world.state.firehose, did, now);
-    let chain = knot_record::chain::initialize(&git, did, &signer, &mut emit, now);
-    futures::executor::block_on(chain).unwrap();
-    emit.finish().unwrap();
+    world.publish(
+        did,
+        &[RecordRkey::new("self").unwrap()],
+        UnixSeconds::new(1_000),
+    );
 }
 
 pub fn repo_did_document(world: &World, did: &RepoDid) -> serde_json::Value {

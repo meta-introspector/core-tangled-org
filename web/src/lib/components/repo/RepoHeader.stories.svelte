@@ -1,9 +1,10 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
+	import { renderInline } from "#lib/markup/inline.ts";
 	import RepoHeader from "#lib/components/repo/RepoHeader.svelte";
 	import { repo as baseRepo } from "#fixtures/repo.ts";
-	import type { RepoInfo } from "#lib/components/repo/types.ts";
+	import type { RepoHeaderInfo } from "#lib/components/repo/types.ts";
 	import type { PlayContext } from "#storybook/play.ts";
 
 	// the star control is the same ButtonGroup signed in or out, so it always
@@ -14,9 +15,11 @@
 		await expect(starGroup.offsetHeight).toBe(forkGroup.offsetHeight);
 	};
 
-	const repo: RepoInfo = {
+	const description = "social code collaboration for the **at protocol**";
+	const repo: RepoHeaderInfo = {
 		...baseRepo,
-		description: "social code collaboration for the at protocol",
+		description,
+		displayDescription: { html: renderInline(description), text: description },
 		website: "https://tangled.org",
 		topics: ["atproto", "git", "svelte"],
 		source: { ownerHandle: "upstream", name: "tangled" }
@@ -43,6 +46,7 @@
 	const fullMetadata = async (context: PlayContext) => {
 		await groupsShareAHeight(context);
 		await signedOutStars(context);
+		await expect(context.canvas.getByText("at protocol", { selector: "strong" })).toBeVisible();
 	};
 
 	const { Story } = defineMeta({
@@ -57,14 +61,14 @@
 <Story name="Full metadata" play={fullMetadata} />
 <Story
 	name="No description or website, still a fork"
-	args={{ repo: { ...repo, description: undefined, website: undefined, topics: [] } }}
+	args={{ repo: { ...repo, displayDescription: null, website: undefined, topics: [] } }}
 />
 <Story
 	name="No metadata at all"
 	args={{
 		repo: {
 			...repo,
-			description: undefined,
+			displayDescription: null,
 			website: undefined,
 			topics: [],
 			source: undefined

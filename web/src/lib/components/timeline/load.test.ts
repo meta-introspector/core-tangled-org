@@ -220,55 +220,22 @@ describe("loadAnnouncements", () => {
 			await loadAnnouncements(fetch);
 			vi.advanceTimersByTime(4 * 60_000);
 			await loadAnnouncements(fetch);
-			expect(fetch).toHaveBeenCalledTimes(2);
+			expect(fetch).toHaveBeenCalledTimes(1);
 
 			vi.advanceTimersByTime(2 * 60_000);
 			await loadAnnouncements(fetch);
-			expect(fetch).toHaveBeenCalledTimes(4);
+			expect(fetch).toHaveBeenCalledTimes(2);
 		} finally {
 			vi.useRealTimers();
 		}
 	});
 
-	it("falls back to the next blog when the main one is down", async () => {
-		const loadAnnouncements = await fresh();
-		const fetch = vi.fn(async (input: RequestInfo | URL) =>
-			String(input).startsWith("https://tangled.org/blog/")
-				? Response.json({}, { status: 503 })
-				: Response.json({ items: [item("a", "2026-10-01T00:00:00Z", ["announcement"])] })
-		);
-
-		await expect(loadAnnouncements(fetch)).resolves.toEqual([
-			post("a", "2026-10-01T00:00:00Z")
-		]);
-		expect(fetch.mock.calls.map(([input]) => String(input))).toEqual([
-			"https://tangled.org/blog/feed.json",
-			"https://next-dev.tangled.org/blog/feed.json"
-		]);
-	});
-
-	it("asks every blog at once", async () => {
-		const loadAnnouncements = await fresh();
-		const asked: string[] = [];
-		const fetch = vi.fn((input: RequestInfo | URL) => {
-			asked.push(String(input));
-			return new Promise<Response>(() => {});
-		});
-
-		void loadAnnouncements(fetch);
-		await Promise.resolve();
-		expect(asked).toEqual([
-			"https://tangled.org/blog/feed.json",
-			"https://next-dev.tangled.org/blog/feed.json"
-		]);
-	});
-
-	it("shows nothing when every blog is down, and asks again next time", async () => {
+	it("shows nothing when the blog is down, and asks again next time", async () => {
 		const loadAnnouncements = await fresh();
 		const fetch = answering(503, {});
 		await expect(loadAnnouncements(fetch)).resolves.toEqual([]);
 		await loadAnnouncements(fetch);
-		expect(fetch).toHaveBeenCalledTimes(4);
+		expect(fetch).toHaveBeenCalledTimes(2);
 	});
 
 	it("shows nothing when the request fails", async () => {

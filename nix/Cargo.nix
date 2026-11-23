@@ -313,6 +313,16 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
+    "knot-cob2" = rec {
+      packageId = "knot-cob2";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "knot-cob2";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
     "knot-cobs" = rec {
       packageId = "knot-cobs";
       build = internal.buildRustCrateWithFeatures {
@@ -577,6 +587,16 @@ rec {
       packageId = "knot-types";
       build = internal.buildRustCrateWithFeatures {
         packageId = "knot-types";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
+    "knot-upgrade" = rec {
+      packageId = "knot-upgrade";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "knot-upgrade";
       };
 
       # Debug support which might change between releases.
@@ -3397,6 +3417,11 @@ rec {
             packageId = "ftree";
           }
           {
+            name = "hashbrown";
+            packageId = "hashbrown 0.17.1";
+            usesDefaultFeatures = false;
+          }
+          {
             name = "itertools";
             packageId = "itertools 0.14.0";
           }
@@ -3751,6 +3776,10 @@ rec {
             packageId = "bobbin-knot-proxy";
           }
           {
+            name = "bobbin-types";
+            packageId = "bobbin-types";
+          }
+          {
             name = "futures";
             packageId = "futures";
           }
@@ -4091,6 +4120,7 @@ rec {
           {
             name = "tantivy";
             packageId = "tantivy";
+            features = [ "zstd-compression" ];
           }
           {
             name = "tantivy-fst";
@@ -4127,6 +4157,10 @@ rec {
             name = "gix-hash";
             packageId = "gix-hash";
             features = [ "sha1" "sha256" ];
+          }
+          {
+            name = "tempfile";
+            packageId = "tempfile";
           }
           {
             name = "tokio";
@@ -4468,6 +4502,14 @@ rec {
           {
             name = "cid";
             packageId = "cid";
+          }
+          {
+            name = "data-encoding";
+            packageId = "data-encoding";
+          }
+          {
+            name = "data-encoding-macro";
+            packageId = "data-encoding-macro";
           }
           {
             name = "jacquard-common";
@@ -18495,14 +18537,6 @@ rec {
         ];
         devDependencies = [
           {
-            name = "knot-cob";
-            packageId = "knot-cob";
-          }
-          {
-            name = "knot-cobs";
-            packageId = "knot-cobs";
-          }
-          {
             name = "knot-git";
             packageId = "knot-git";
           }
@@ -18512,8 +18546,8 @@ rec {
             features = [ "test-support" ];
           }
           {
-            name = "knot-runtime";
-            packageId = "knot-runtime";
+            name = "knot-record";
+            packageId = "knot-record";
           }
           {
             name = "tempfile";
@@ -18639,17 +18673,30 @@ rec {
         libName = "knot_bench";
         dependencies = [
           {
+            name = "chrono";
+            packageId = "chrono";
+            features = [ "serde" ];
+          }
+          {
             name = "gix";
             packageId = "gix";
             features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
+          }
+          {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
+          }
+          {
+            name = "jacquard-repo";
+            packageId = "jacquard-repo";
           }
           {
             name = "knot-cob";
             packageId = "knot-cob";
           }
           {
-            name = "knot-cobs";
-            packageId = "knot-cobs";
+            name = "knot-cob2";
+            packageId = "knot-cob2";
           }
           {
             name = "knot-git";
@@ -18680,8 +18727,17 @@ rec {
             packageId = "knot-types";
           }
           {
+            name = "serde_ipld_dagcbor";
+            packageId = "serde_ipld_dagcbor";
+          }
+          {
             name = "tempfile";
             packageId = "tempfile";
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
           }
         ];
         devDependencies = [
@@ -18796,6 +18852,79 @@ rec {
         };
         resolvedDefaultFeatures = [ "instrument" ];
       };
+      "knot-cob2" = rec {
+        crateName = "knot-cob2";
+        version = "0.0.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-cob2; };
+        libName = "knot_cob2";
+        dependencies = [
+          {
+            name = "bytes";
+            packageId = "bytes";
+          }
+          {
+            name = "chrono";
+            packageId = "chrono";
+            features = [ "serde" ];
+          }
+          {
+            name = "cid";
+            packageId = "cid";
+          }
+          {
+            name = "gix";
+            packageId = "gix";
+            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
+          }
+          {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
+          }
+          {
+            name = "jacquard-repo";
+            packageId = "jacquard-repo";
+          }
+          {
+            name = "knot-resource";
+            packageId = "knot-resource";
+          }
+          {
+            name = "serde";
+            packageId = "serde";
+            features = [ "derive" ];
+          }
+          {
+            name = "serde_bytes";
+            packageId = "serde_bytes";
+          }
+          {
+            name = "serde_ipld_dagcbor";
+            packageId = "serde_ipld_dagcbor";
+          }
+          {
+            name = "sha2";
+            packageId = "sha2 0.11.0";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "k256";
+            packageId = "k256";
+            features = [ "ecdsa" ];
+          }
+          {
+            name = "tempfile";
+            packageId = "tempfile";
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
+          }
+        ];
+
+      };
       "knot-cobs" = rec {
         crateName = "knot-cobs";
         version = "1.20.1";
@@ -18812,10 +18941,6 @@ rec {
             packageId = "knot-record";
           }
           {
-            name = "knot-runtime";
-            packageId = "knot-runtime";
-          }
-          {
             name = "knot-types";
             packageId = "knot-types";
           }
@@ -18824,40 +18949,11 @@ rec {
             packageId = "serde";
             features = [ "derive" ];
           }
-          {
-            name = "serde_ipld_dagcbor";
-            packageId = "serde_ipld_dagcbor";
-          }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
         ];
         devDependencies = [
           {
-            name = "gix";
-            packageId = "gix";
-            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
-          }
-          {
-            name = "knot-git";
-            packageId = "knot-git";
-          }
-          {
-            name = "knot-runtime";
-            packageId = "knot-runtime";
-          }
-          {
             name = "proptest";
             packageId = "proptest";
-          }
-          {
-            name = "serde_ipld_dagcbor";
-            packageId = "serde_ipld_dagcbor";
-          }
-          {
-            name = "tempfile";
-            packageId = "tempfile";
           }
         ];
 
@@ -19082,9 +19178,23 @@ rec {
             packageId = "knot-types";
           }
           {
+            name = "sha2";
+            packageId = "sha2 0.11.0";
+          }
+          {
             name = "tokio";
             packageId = "tokio";
             features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
+          }
+          {
+            name = "tracing";
+            packageId = "tracing";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "tempfile";
+            packageId = "tempfile";
           }
         ];
 
@@ -19213,6 +19323,10 @@ rec {
             packageId = "knot-cob";
           }
           {
+            name = "knot-cob2";
+            packageId = "knot-cob2";
+          }
+          {
             name = "knot-cobs";
             packageId = "knot-cobs";
           }
@@ -19221,8 +19335,17 @@ rec {
             packageId = "knot-git";
           }
           {
+            name = "knot-record";
+            packageId = "knot-record";
+          }
+          {
             name = "knot-resource";
             packageId = "knot-resource";
+          }
+          {
+            name = "knot-runtime";
+            packageId = "knot-runtime";
+            optional = true;
           }
           {
             name = "knot-types";
@@ -19236,6 +19359,10 @@ rec {
           {
             name = "scc";
             packageId = "scc";
+          }
+          {
+            name = "serde_ipld_dagcbor";
+            packageId = "serde_ipld_dagcbor";
           }
           {
             name = "thiserror";
@@ -19253,8 +19380,9 @@ rec {
         ];
         devDependencies = [
           {
-            name = "knot-record";
-            packageId = "knot-record";
+            name = "knot-index";
+            packageId = "knot-index";
+            features = [ "test-support" ];
           }
           {
             name = "knot-runtime";
@@ -19270,15 +19398,12 @@ rec {
             features = [ "derive" ];
           }
           {
-            name = "serde_ipld_dagcbor";
-            packageId = "serde_ipld_dagcbor";
-          }
-          {
             name = "tempfile";
             packageId = "tempfile";
           }
         ];
         features = {
+          "test-support" = [ "dep:knot-runtime" ];
         };
         resolvedDefaultFeatures = [ "test-support" ];
       };
@@ -19343,16 +19468,17 @@ rec {
             packageId = "http";
           }
           {
-            name = "knot-cob";
-            packageId = "knot-cob";
-          }
-          {
-            name = "knot-cobs";
-            packageId = "knot-cobs";
-          }
-          {
             name = "knot-git";
             packageId = "knot-git";
+          }
+          {
+            name = "knot-index";
+            packageId = "knot-index";
+            features = [ "test-support" ];
+          }
+          {
+            name = "knot-record";
+            packageId = "knot-record";
           }
           {
             name = "serde_json";
@@ -19678,11 +19804,6 @@ rec {
             target = { target, features }: ("linux" == target."os" or null);
           }
           {
-            name = "knot-cobs";
-            packageId = "knot-cobs";
-            target = { target, features }: ("linux" == target."os" or null);
-          }
-          {
             name = "knot-config";
             packageId = "knot-config";
             target = { target, features }: ("linux" == target."os" or null);
@@ -19705,6 +19826,11 @@ rec {
           {
             name = "knot-types";
             packageId = "knot-types";
+            target = { target, features }: ("linux" == target."os" or null);
+          }
+          {
+            name = "knot-upgrade";
+            packageId = "knot-upgrade";
             target = { target, features }: ("linux" == target."os" or null);
           }
           {
@@ -19817,24 +19943,12 @@ rec {
             packageId = "knot-cache";
           }
           {
-            name = "knot-cob";
-            packageId = "knot-cob";
-          }
-          {
-            name = "knot-cobs";
-            packageId = "knot-cobs";
-          }
-          {
             name = "knot-edge";
             packageId = "knot-edge";
           }
           {
             name = "knot-git";
             packageId = "knot-git";
-          }
-          {
-            name = "knot-index";
-            packageId = "knot-index";
           }
           {
             name = "knot-messages";
@@ -20041,6 +20155,10 @@ rec {
         libName = "knot_reads";
         dependencies = [
           {
+            name = "fixedbitset";
+            packageId = "fixedbitset";
+          }
+          {
             name = "gix-actor";
             packageId = "gix-actor";
           }
@@ -20094,10 +20212,6 @@ rec {
           {
             name = "knot-atproto";
             packageId = "knot-atproto";
-          }
-          {
-            name = "knot-cob";
-            packageId = "knot-cob";
           }
           {
             name = "knot-git";
@@ -20543,6 +20657,10 @@ rec {
             packageId = "knot-types";
           }
           {
+            name = "knot-upgrade";
+            packageId = "knot-upgrade";
+          }
+          {
             name = "knot-xrpc";
             packageId = "knot-xrpc";
           }
@@ -20690,6 +20808,7 @@ rec {
           {
             name = "knot-index";
             packageId = "knot-index";
+            features = [ "test-support" ];
           }
           {
             name = "knot-lfs";
@@ -20706,6 +20825,10 @@ rec {
           {
             name = "knot-pack";
             packageId = "knot-pack";
+          }
+          {
+            name = "knot-record";
+            packageId = "knot-record";
           }
           {
             name = "knot-resource";
@@ -20777,10 +20900,6 @@ rec {
           {
             name = "knot-fixtures";
             packageId = "knot-fixtures";
-          }
-          {
-            name = "knot-record";
-            packageId = "knot-record";
           }
           {
             name = "knot-ssh";
@@ -20925,6 +21044,15 @@ rec {
           {
             name = "knot-fixtures";
             packageId = "knot-fixtures";
+          }
+          {
+            name = "knot-index";
+            packageId = "knot-index";
+            features = [ "test-support" ];
+          }
+          {
+            name = "knot-record";
+            packageId = "knot-record";
           }
           {
             name = "knot-secrets";
@@ -21077,6 +21205,98 @@ rec {
         ];
 
       };
+      "knot-upgrade" = rec {
+        crateName = "knot-upgrade";
+        version = "1.20.0";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-upgrade; };
+        libName = "knot_upgrade";
+        dependencies = [
+          {
+            name = "chrono";
+            packageId = "chrono";
+            features = [ "serde" ];
+          }
+          {
+            name = "futures";
+            packageId = "futures";
+          }
+          {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
+          }
+          {
+            name = "jacquard-repo";
+            packageId = "jacquard-repo";
+          }
+          {
+            name = "knot-cob";
+            packageId = "knot-cob";
+          }
+          {
+            name = "knot-cob2";
+            packageId = "knot-cob2";
+          }
+          {
+            name = "knot-cobs";
+            packageId = "knot-cobs";
+          }
+          {
+            name = "knot-git";
+            packageId = "knot-git";
+          }
+          {
+            name = "knot-record";
+            packageId = "knot-record";
+          }
+          {
+            name = "knot-runtime";
+            packageId = "knot-runtime";
+          }
+          {
+            name = "knot-storage";
+            packageId = "knot-storage";
+          }
+          {
+            name = "knot-types";
+            packageId = "knot-types";
+          }
+          {
+            name = "serde";
+            packageId = "serde";
+            features = [ "derive" ];
+          }
+          {
+            name = "serde_ipld_dagcbor";
+            packageId = "serde_ipld_dagcbor";
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
+          }
+          {
+            name = "tracing";
+            packageId = "tracing";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "proptest";
+            packageId = "proptest";
+          }
+          {
+            name = "tempfile";
+            packageId = "tempfile";
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "test-util" ];
+          }
+        ];
+
+      };
       "knot-xrpc" = rec {
         crateName = "knot-xrpc";
         version = "1.20.1";
@@ -21154,6 +21374,10 @@ rec {
           {
             name = "knot-cob";
             packageId = "knot-cob";
+          }
+          {
+            name = "knot-cob2";
+            packageId = "knot-cob2";
           }
           {
             name = "knot-cobs";
@@ -21310,6 +21534,15 @@ rec {
           {
             name = "knot-fixtures";
             packageId = "knot-fixtures";
+          }
+          {
+            name = "knot-index";
+            packageId = "knot-index";
+            features = [ "test-support" ];
+          }
+          {
+            name = "knot-upgrade";
+            packageId = "knot-upgrade";
           }
           {
             name = "parking_lot";
@@ -21997,10 +22230,6 @@ rec {
             features = [ "parallel" "blob-diff" "blame" "merge" "sha1" "sha256" "revision" "tree-editor" "worktree-stream" ];
           }
           {
-            name = "gix-archive";
-            packageId = "gix-archive";
-          }
-          {
             name = "gix-pack";
             packageId = "gix-pack";
             usesDefaultFeatures = false;
@@ -22039,8 +22268,8 @@ rec {
             features = [ "ecdsa" ];
           }
           {
-            name = "knot-cob";
-            packageId = "knot-cob";
+            name = "knot-cob2";
+            packageId = "knot-cob2";
           }
           {
             name = "knot-cobs";
@@ -22053,6 +22282,10 @@ rec {
           {
             name = "knot-langs";
             packageId = "knot-langs";
+          }
+          {
+            name = "knot-reads";
+            packageId = "knot-reads";
           }
           {
             name = "knot-types";
@@ -22107,6 +22340,10 @@ rec {
             packageId = "rustc-hash";
           }
           {
+            name = "serde_ipld_dagcbor";
+            packageId = "serde_ipld_dagcbor";
+          }
+          {
             name = "serde_json";
             packageId = "serde_json";
             features = [ "raw_value" ];
@@ -22136,7 +22373,12 @@ rec {
           {
             name = "tokio";
             packageId = "tokio";
-            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "net" "rt-multi-thread" "sync" "time" ];
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "fs" "net" "rt-multi-thread" "sync" "time" ];
+          }
+          {
+            name = "tokio-util";
+            packageId = "tokio-util";
+            features = [ "rt" "io" ];
           }
           {
             name = "tracing";
@@ -22144,18 +22386,6 @@ rec {
           }
         ];
         devDependencies = [
-          {
-            name = "knot-record";
-            packageId = "knot-record";
-          }
-          {
-            name = "knot-runtime";
-            packageId = "knot-runtime";
-          }
-          {
-            name = "serde_ipld_dagcbor";
-            packageId = "serde_ipld_dagcbor";
-          }
           {
             name = "sqlx";
             packageId = "sqlx";
@@ -34096,6 +34326,12 @@ rec {
             packageId = "winapi";
             target = { target, features }: (target."windows" or false);
           }
+          {
+            name = "zstd";
+            packageId = "zstd";
+            optional = true;
+            usesDefaultFeatures = false;
+          }
         ];
         devDependencies = [
           {
@@ -34125,7 +34361,7 @@ rec {
           "zstd" = [ "dep:zstd" ];
           "zstd-compression" = [ "zstd" ];
         };
-        resolvedDefaultFeatures = [ "columnar-zstd-compression" "default" "fs4" "lz4-compression" "lz4_flex" "memmap2" "mmap" "rust-stemmers" "stemmer" "stopwords" "tempfile" ];
+        resolvedDefaultFeatures = [ "columnar-zstd-compression" "default" "fs4" "lz4-compression" "lz4_flex" "memmap2" "mmap" "rust-stemmers" "stemmer" "stopwords" "tempfile" "zstd" "zstd-compression" ];
       };
       "tantivy-bitpacker" = rec {
         crateName = "tantivy-bitpacker";

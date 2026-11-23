@@ -842,6 +842,7 @@ dependencies = [
  "divan",
  "either",
  "ftree",
+ "hashbrown 0.17.1",
  "itertools 0.14.0",
  "jacquard-common",
  "lasso",
@@ -924,6 +925,7 @@ version = "0.0.1"
 dependencies = [
  "backon",
  "bobbin-knot-proxy",
+ "bobbin-types",
  "futures",
  "gix-hash",
  "http",
@@ -1019,6 +1021,7 @@ dependencies = [
  "parking_lot",
  "tantivy",
  "tantivy-fst",
+ "tempfile",
  "thiserror 2.0.18",
  "tokio",
  "tracing",
@@ -1115,6 +1118,8 @@ dependencies = [
  "bobbin-testkit",
  "bytes",
  "cid",
+ "data-encoding",
+ "data-encoding-macro",
  "jacquard-common",
  "jacquard-lexicon",
  "lexicons",
@@ -5150,11 +5155,9 @@ dependencies = [
 name = "knot-acl"
 version = "1.20.1"
 dependencies = [
- "knot-cob",
- "knot-cobs",
  "knot-git",
  "knot-index",
- "knot-runtime",
+ "knot-record",
  "knot-types",
  "tempfile",
  "tokio",
@@ -5190,10 +5193,13 @@ dependencies = [
 name = "knot-bench"
 version = "1.20.1"
 dependencies = [
+ "chrono",
  "divan",
  "gix",
+ "jacquard-common",
+ "jacquard-repo",
  "knot-cob",
- "knot-cobs",
+ "knot-cob2",
  "knot-git",
  "knot-index",
  "knot-maintenance",
@@ -5201,7 +5207,9 @@ dependencies = [
  "knot-record",
  "knot-runtime",
  "knot-types",
+ "serde_ipld_dagcbor",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -5237,20 +5245,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "knot-cob2"
+version = "0.0.1"
+dependencies = [
+ "bytes",
+ "chrono",
+ "cid",
+ "gix",
+ "jacquard-common",
+ "jacquard-repo",
+ "k256",
+ "knot-resource",
+ "serde",
+ "serde_bytes",
+ "serde_ipld_dagcbor",
+ "sha2 0.11.0",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "knot-cobs"
 version = "1.20.1"
 dependencies = [
- "gix",
  "knot-cob",
- "knot-git",
  "knot-record",
- "knot-runtime",
  "knot-types",
  "proptest",
  "serde",
- "serde_ipld_dagcbor",
- "tempfile",
- "thiserror 2.0.18",
 ]
 
 [[package]]
@@ -5311,7 +5333,10 @@ dependencies = [
  "bytes",
  "knot-runtime",
  "knot-types",
+ "sha2 0.11.0",
+ "tempfile",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -5352,8 +5377,10 @@ name = "knot-index"
 version = "1.20.1"
 dependencies = [
  "knot-cob",
+ "knot-cob2",
  "knot-cobs",
  "knot-git",
+ "knot-index",
  "knot-record",
  "knot-resource",
  "knot-runtime",
@@ -5377,10 +5404,9 @@ dependencies = [
  "futures",
  "http",
  "knot-atproto",
- "knot-cob",
- "knot-cobs",
  "knot-git",
  "knot-index",
+ "knot-record",
  "knot-resource",
  "knot-runtime",
  "knot-types",
@@ -5478,13 +5504,13 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "knot-cob",
- "knot-cobs",
  "knot-config",
  "knot-git",
  "knot-index",
  "knot-runtime",
  "knot-secrets",
  "knot-types",
+ "knot-upgrade",
  "rusqlite",
  "rustix",
  "serde",
@@ -5514,12 +5540,9 @@ dependencies = [
  "http-body-util",
  "knot-bench",
  "knot-cache",
- "knot-cob",
- "knot-cobs",
  "knot-edge",
  "knot-fixtures",
  "knot-git",
- "knot-index",
  "knot-maintenance",
  "knot-messages",
  "knot-resource",
@@ -5562,6 +5585,7 @@ dependencies = [
 name = "knot-reads"
 version = "1.20.1"
 dependencies = [
+ "fixedbitset",
  "gix-actor",
  "gix-commitgraph",
  "gix-diff",
@@ -5579,7 +5603,6 @@ name = "knot-receive"
 version = "1.20.1"
 dependencies = [
  "knot-atproto",
- "knot-cob",
  "knot-git",
  "knot-index",
  "knot-maintenance",
@@ -5698,6 +5721,7 @@ dependencies = [
  "knot-secrets",
  "knot-ssh",
  "knot-types",
+ "knot-upgrade",
  "knot-xrpc",
  "reqwest 0.13.5",
  "rustix",
@@ -5780,6 +5804,7 @@ dependencies = [
  "knot-pack",
  "knot-postreceive",
  "knot-receive",
+ "knot-record",
  "knot-resource",
  "knot-runtime",
  "knot-secrets",
@@ -5831,6 +5856,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "knot-upgrade"
+version = "1.20.0"
+dependencies = [
+ "chrono",
+ "futures",
+ "jacquard-common",
+ "jacquard-repo",
+ "knot-cob",
+ "knot-cob2",
+ "knot-cobs",
+ "knot-git",
+ "knot-record",
+ "knot-runtime",
+ "knot-storage",
+ "knot-types",
+ "proptest",
+ "serde",
+ "serde_ipld_dagcbor",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "knot-xrpc"
 version = "1.20.1"
 dependencies = [
@@ -5852,6 +5901,7 @@ dependencies = [
  "knot-cache",
  "knot-capability",
  "knot-cob",
+ "knot-cob2",
  "knot-cobs",
  "knot-config",
  "knot-events",
@@ -5871,6 +5921,7 @@ dependencies = [
  "knot-secrets",
  "knot-storage",
  "knot-types",
+ "knot-upgrade",
  "parking_lot",
  "proptest",
  "serde",
@@ -6070,7 +6121,6 @@ dependencies = [
  "fixedbitset",
  "futures-lite",
  "gix",
- "gix-archive",
  "gix-pack",
  "gix-receive-pack",
  "gix-transport",
@@ -6079,12 +6129,11 @@ dependencies = [
  "jacquard-common",
  "jacquard-identity",
  "k256",
- "knot-cob",
+ "knot-cob2",
  "knot-cobs",
  "knot-git",
  "knot-langs",
- "knot-record",
- "knot-runtime",
+ "knot-reads",
  "knot-types",
  "knotmirror-db",
  "knotmirror-git",
@@ -6106,6 +6155,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
+ "tokio-util",
  "tracing",
 ]
 
@@ -9502,6 +9552,7 @@ dependencies = [
  "typetag",
  "uuid",
  "winapi",
+ "zstd",
 ]
 
 [[package]]

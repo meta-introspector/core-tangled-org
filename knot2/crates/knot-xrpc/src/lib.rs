@@ -3,14 +3,12 @@ mod blobs;
 mod blocklist;
 mod body;
 mod branches;
-mod cob;
-mod collaborators;
 mod error;
 mod firehose;
 mod forks;
 pub mod foster;
 mod git;
-pub mod grants;
+mod grants;
 pub mod handover;
 pub mod imports;
 pub mod invite_codes;
@@ -20,7 +18,6 @@ mod lfs;
 mod locks;
 pub mod materialize;
 mod members;
-pub mod migrate;
 mod mint;
 mod out;
 pub mod outbox;
@@ -37,9 +34,11 @@ mod social;
 #[cfg(test)]
 mod tests;
 
-pub use blobs::{BlobViews, RepoAttachments};
+pub use blobs::RepoAttachments;
 pub use error::XrpcError;
-pub use firehose::{FirehoseEmit, persist_seq, replay_floor as firehose_floor};
+pub use firehose::{
+    FirehoseEmit, announce_tips, persist_seq, publish_commit, replay_floor as firehose_floor,
+};
 pub use invite_codes::InviteCodes;
 pub use knot_pack::MaxWireBytes;
 pub use knot_resource::{
@@ -87,7 +86,7 @@ use knot_secrets::SealedStore;
 use knot_storage::{RepoKv, RepoKvKey, StorageError};
 use knot_types::{
     AccountDid, AdmissionPolicy, AppviewEndpoint, ClonePath, ContributionPolicy, KnotHostname,
-    KnotId, KnotServiceUrl, Nsid, OwnerDid, OwnerRef, RepoDid, UnixSeconds,
+    KnotId, KnotServiceUrl, Nsid, OwnerDid, OwnerRef, RepoDid, RepoRkey, UnixSeconds,
 };
 
 use base64::Engine;
@@ -220,11 +219,11 @@ pub struct XrpcState<H, C> {
     pub imports: Arc<imports::ImportQueue>,
     pub handover_sessions: Arc<handover::HandoverSessions>,
     pub lfs: LfsWeb,
-    pub blobs: Arc<BlobViews>,
     pub catalog: Arc<knot_messages::Catalog>,
     pub firehose: Arc<EventLog<C>>,
     pub rkeys: RecordKeys,
     pub outbox: Arc<Outbox>,
+    pub read_only: bool,
 }
 
 pub fn knot_repo(knot_did: &KnotId) -> Result<RepoDid, knot_types::ParseError> {
@@ -536,10 +535,27 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
             Arc::clone(&state),
             enforce_pre_auth_limit::<H, C>,
         ))
+        .layer(from_fn_with_state(
+            Arc::clone(&state),
+            refuse_writes_when_read_only::<H, C>,
+        ))
         .merge(lfs::routes::<H, C>())
         .merge(receive::routes::<H, C>())
         .route(service::HEALTH_ROUTE, get(service::health::<H, C>))
         .with_state(state)
+}
+
+const READ_ONLY: &str = "this knot is read-only";
+
+async fn refuse_writes_when_read_only<H: HttpTransport, C: Clock>(
+    State(state): State<Arc<XrpcState<H, C>>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if state.read_only && request.method() == http::Method::POST {
+        return XrpcError::forbidden(READ_ONLY).into_response();
+    }
+    next.run(request).await
 }
 
 pub(crate) async fn enforce_pre_auth_limit<H: HttpTransport, C: Clock>(
@@ -763,6 +779,9 @@ pub(crate) async fn authenticate_and_authorize_push<H: HttpTransport, C: Clock>(
     repo: &RepoDid,
     denied: &str,
 ) -> Result<AccountDid, XrpcError> {
+    if state.read_only {
+        return Err(XrpcError::forbidden(READ_ONLY));
+    }
     let peer = state.proxy_trust.client_peer(headers, socket.ip());
     let guard = admit_pre_auth(state, peer)?;
     let actor = state.authenticate_push(headers).await?;
@@ -825,10 +844,9 @@ pub(crate) fn resolve_repo_did<H: HttpTransport, C: Clock>(
     let raw = segment.as_str();
     let trimmed = raw.strip_suffix(".git").unwrap_or(raw);
     let did = RepoDid::new(trimmed).map_err(|_| XrpcError::not_found("Repository not found"))?;
-    match state.index.owner_of(&did) {
-        Resolved::Ready(Some(_)) => Ok(did),
-        Resolved::Ready(None) => Err(XrpcError::not_found("Repository not found")),
-        Resolved::Warming => Err(crate::reads::warming()),
+    match state.index.owner_of(&did)? {
+        Some(_) => Ok(did),
+        None => Err(XrpcError::not_found("Repository not found")),
     }
 }
 
@@ -837,30 +855,55 @@ pub(crate) async fn resolve_repo_named<H: HttpTransport, C: Clock>(
     owner: &OwnerSegment,
     name: &RepoNameSegment,
 ) -> Result<RepoDid, XrpcError> {
-    let owner = resolve_owner_segment(state, owner).await?;
-    let path = ClonePath::parse(name.as_str())
-        .ok_or_else(|| XrpcError::not_found("Repository not found"))?;
-    match state.index.resolve_clone_path(&owner, &path) {
-        Resolved::Ready(Some(did)) => Ok(did),
-        Resolved::Ready(None) => Err(XrpcError::not_found("Repository not found")),
-        Resolved::Warming => Err(crate::reads::warming()),
+    let not_found = || XrpcError::not_found("Repository not found");
+    let owner = OwnerRef::parse(owner.as_str()).ok_or_else(not_found)?;
+    let path = ClonePath::parse(name.as_str()).ok_or_else(not_found)?;
+    resolve_declared(state, &owner, &path).await
+}
+
+/// The hosted repo `owner`'s declaration at `path` names.
+pub(crate) async fn resolve_declared<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    owner: &OwnerRef,
+    path: &ClonePath,
+) -> Result<RepoDid, XrpcError> {
+    let not_found = || XrpcError::not_found("Repository not found");
+    let did = match lookup_repo_local(state, owner, path).await {
+        Some(did) => did,
+        None => match state.atproto.try_find_declaration(owner, path).await {
+            Ok(Some(did)) => did,
+            Ok(None) => return Err(not_found()),
+            Err(error) => {
+                return Err(XrpcError::upstream_unavailable(format!(
+                    "the repository's declaration wouldn't resolve: {error}"
+                )));
+            }
+        },
+    };
+    match state.index.owner_of(&did)? {
+        Some(_) => Ok(did),
+        None => Err(not_found()),
     }
 }
 
-async fn resolve_owner_segment<H: HttpTransport, C: Clock>(
+async fn lookup_repo_local<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
-    owner: &OwnerSegment,
-) -> Result<OwnerDid, XrpcError> {
-    let not_found = || XrpcError::not_found("Repository not found");
-    match OwnerRef::parse(owner.as_str()).ok_or_else(not_found)? {
-        OwnerRef::Did(did) => Ok(did),
+    owner: &OwnerRef,
+    path: &ClonePath,
+) -> Option<RepoDid> {
+    let owner: OwnerDid = match owner {
+        OwnerRef::Did(did) => did.clone(),
         OwnerRef::Handle(handle) => state
             .atproto
-            .resolve_handle_to_did(&handle)
+            .resolve_handle_to_did(handle)
             .await
-            .map(OwnerDid::from)
-            .map_err(|_| not_found()),
-    }
+            .ok()?
+            .into(),
+    };
+    path.rkeys().find_map(|rkey| {
+        let slug = RepoRkey::new(rkey.as_str().to_lowercase()).ok()?;
+        state.index.lookup_repo(&owner, &slug)
+    })
 }
 
 #[cfg(test)]

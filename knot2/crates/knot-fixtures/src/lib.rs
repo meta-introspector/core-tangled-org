@@ -6,7 +6,7 @@ pub const AUTHOR_NAME: &str = "nel";
 pub const AUTHOR_EMAIL: &str = "nel@oyster.cafe";
 pub const PINNED_DATE: &str = "2026-01-01T00:00:00 +0000";
 
-pub const UNSHARED_SSH: &str = "-o IdentitiesOnly=yes -o StrictHostKeyChecking=no \
+pub const UNSHARED_SSH: &str = "-F /dev/null -o IdentitiesOnly=yes -o StrictHostKeyChecking=no \
      -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=publickey -o BatchMode=yes \
      -o ControlMaster=no -o ControlPath=none";
 

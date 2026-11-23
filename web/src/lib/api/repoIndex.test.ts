@@ -11,6 +11,8 @@ import { sshFingerprint } from "#lib/api/settings.ts";
 import type { CommitSummary } from "#lib/components/repo/types.ts";
 import type { Fetch } from "#lib/fetch.ts";
 
+vi.mock("#email-did", () => import("#lib/api/emailDid.ts"));
+
 const notSynced = () => new ClientResponseError({ status: 404, data: { error: "RepoNotFound" } });
 
 describe("classifyRepoAvailability", () => {

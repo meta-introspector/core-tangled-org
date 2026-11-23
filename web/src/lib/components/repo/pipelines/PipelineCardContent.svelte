@@ -13,8 +13,9 @@
 			triggerArrow: "size-3.5 shrink-0 text-foreground-muted",
 			end: "flex shrink-0 items-center gap-xs",
 			sha: "shrink-0 rounded-md bg-background-inset px-xs py-3xs typography-monospace-small text-foreground-default no-underline hover:underline",
-			meta: "flex flex-wrap items-center justify-between text-foreground-muted",
-			metaSub: "mr-sm flex flex-wrap items-center gap-sm",
+			meta: "flex flex-wrap items-center justify-between gap-x-sm text-foreground-muted",
+			metaSub: "flex flex-wrap items-center gap-sm",
+			metaEnd: "flex flex-wrap items-center gap-sm md:mr-1.5",
 			workflows: "",
 			duration: "inline-flex items-center gap-2xs",
 			durationIcon: "size-3.5 shrink-0"
@@ -157,7 +158,7 @@
 		</span>
 	</span>
 
-	<span class={classes.metaSub()}>
+	<span class={classes.metaEnd()}>
 		{#if duration > 0}
 			<span class={classes.duration()}>
 				<Clock class={classes.durationIcon()} aria-hidden="true" />

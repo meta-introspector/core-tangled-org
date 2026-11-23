@@ -5,6 +5,7 @@ import { EMPTY_COUNTS, trySearchTickets, type TicketSearchOutcome } from "#lib/a
 import { settle, stream } from "#lib/api/load.ts";
 import { rkeyFromUri } from "#lib/api/uri.ts";
 import { labelsOfTokens, listLabelDefinitions } from "#lib/api/labels.ts";
+import { latestPatch } from "#lib/api/records.ts";
 import type { PullSummary } from "#lib/components/repo/types.ts";
 import { offsetFor, pageCount, pageParam } from "#lib/pagination.ts";
 import { queryFromUrl } from "#lib/ticketQuery.ts";
@@ -62,6 +63,17 @@ export const load: PageServerLoad = async (event) => {
 		})
 	);
 
+	const heads = Promise.all([search, repo]).then(async ([{ result }, r]) => {
+		if (!r.spindle) return {};
+		const entries = await Promise.all(
+			(result?.output.hits ?? []).map(async (hit) => {
+				const patch = await latestPatch(ctx, hit.uri).catch(() => undefined);
+				return patch ? [[rkeyFromUri(hit.uri), patch.value.head.oid] as const] : [];
+			})
+		);
+		return Object.fromEntries(entries.flat()) as Record<string, string>;
+	});
+
 	const counts = search.then(({ result }) => result?.output.stateCounts ?? EMPTY_COUNTS);
 
 	return settle(
@@ -72,6 +84,7 @@ export const load: PageServerLoad = async (event) => {
 				search.then(({ result }) => pageCount(result?.output.total ?? 0, PULL_LIMIT))
 			),
 			pulls: stream(pulls),
+			heads: stream(heads),
 			queryError: stream(search.then(({ error }) => error ?? null)),
 			labelNames: stream(definitions.then((defs) => defs.map((d) => d.value.name))),
 			openCount: stream(counts.then((c) => c.open)),

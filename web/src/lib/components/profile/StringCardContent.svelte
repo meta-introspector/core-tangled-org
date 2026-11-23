@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { stringHref } from "#lib/components/strings/urls.ts";
-	import Separator from "#lib/components/ui/Separator.svelte";
 	import { compactRelativeTime } from "#lib/format.ts";
 	import type { StringCardData } from "#lib/components/profile/types.ts";
 
@@ -36,12 +35,11 @@
 	</div>
 
 	<div
-		class="flex flex-wrap items-center gap-2xs typography-monospace-small text-foreground-muted"
+		class="flex flex-wrap items-center gap-md typography-monospace-small text-foreground-muted"
 		data-vt="move"
 	>
 		{#if entry.sizeLabel}
 			<span class="shrink-0">{entry.sizeLabel}</span>
-			<Separator variant="dot" />
 		{/if}
 		<span>{compactRelativeTime(entry.createdAt)}</span>
 	</div>

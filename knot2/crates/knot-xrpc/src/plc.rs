@@ -159,17 +159,6 @@ pub fn deleted_dids(meta: &Repo) -> Result<BTreeSet<RepoDid>, XrpcError> {
         .map_err(|_| XrpcError::internal("Deletion tombstone has a did that won't parse"))
 }
 
-pub fn deleted_accounts(meta: &Repo) -> Result<Vec<(RepoDid, UnixMicros)>, XrpcError> {
-    load::<Vec<DeletedAccount>>(meta, &deleted_ref())?
-        .unwrap_or_default()
-        .into_iter()
-        .map(|account| {
-            RepoDid::new(account.did).map(|did| (did, UnixMicros::new(account.deleted_at_micros)))
-        })
-        .collect::<Result<_, _>>()
-        .map_err(|_| XrpcError::internal("Deletion tombstone has a did that won't parse"))
-}
-
 async fn with_meta<T, Q>(
     state: &XrpcState<impl HttpTransport, impl Clock>,
     query: Q,
@@ -302,9 +291,14 @@ pub(crate) async fn sweep_tick(
     sweep_width: usize,
 ) {
     let now_micros = state.atproto.now();
-    let candidates: Vec<RepoDid> = state
-        .index
-        .native_repos()
+    let hosted = match state.index.hosted_repos() {
+        Ok(hosted) => hosted,
+        Err(error) => {
+            tracing::error!(%error, "the plc sweep skips this tick");
+            return;
+        }
+    };
+    let candidates: Vec<RepoDid> = hosted
         .into_iter()
         .filter(RepoDid::is_plc)
         .filter(|did| !memory.settled.contains(did))

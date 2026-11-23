@@ -13,6 +13,7 @@
 		options: SelectOption[];
 		value?: string;
 		rich?: boolean;
+		deferOptions?: boolean;
 		onSelect?: (value: string) => void;
 		placeholder?: string;
 		label?: string;
@@ -36,6 +37,7 @@
 		options,
 		value = $bindable(""),
 		rich = false,
+		deferOptions,
 		onSelect,
 		placeholder,
 		label,
@@ -86,6 +88,7 @@
 {#if rich}
 	<Combobox
 		{options}
+		{deferOptions}
 		bind:value
 		{onSelect}
 		{placeholder}

@@ -1,4 +1,5 @@
 use std::io::{self, Write};
+use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use fixedbitset::FixedBitSet;
@@ -7,12 +8,12 @@ use gix::bstr::{BStr, ByteSlice as _};
 use gix::diff::blob::sources::byte_lines;
 use gix::diff::blob::{Algorithm, Hunk, InternedInput, diff_with_slider_heuristics};
 use gix::object::tree::diff::ChangeDetached;
-use gix::objs::TreeRefIter;
 use gix::objs::tree::EntryKind;
 use gix::prelude::ObjectIdExt as _;
-use gix::revision::walk::Sorting;
 
-use crate::diff::{Side, sides};
+use knot_git::limits::{ComparisonBudgetExceeded, Deadline};
+
+use crate::diff::{self, DiffLimits, Side, sides};
 use crate::error::XrpcError;
 
 const CONTEXT: u32 = 3;
@@ -20,10 +21,12 @@ const STAT_WIDTH: usize = 72;
 const HEADER_WIDTH: usize = 78;
 const ENCODED_WIDTH: usize = 76;
 const FUNCNAME_BYTES: usize = 80;
-/// bigger files show as binary, diffing 2m churned lines takes ~14s
 const MAX_DIFF_LINES: usize = 2_000_000;
+// imara cannot interrupt a line diff once it starts
+const MAX_COMPARISON_LINES: usize = 100_000;
 
 pub(crate) const MAX_PATCH_COMMITS: usize = 100;
+pub(crate) const PATCH_RANGE_BUDGET: Duration = Duration::from_secs(5);
 
 /// merges are left out
 pub(crate) fn series(
@@ -31,17 +34,12 @@ pub(crate) fn series(
     from: ObjectId,
     to: ObjectId,
     limit: usize,
+    deadline: Instant,
 ) -> Result<Vec<ObjectId>, XrpcError> {
-    let internal = |e: &dyn std::fmt::Display| XrpcError::Internal(e.to_string());
-    let walk = repo
-        .rev_walk([to])
-        .sorting(Sorting::ByCommitTime(Default::default()))
-        .with_hidden([from])
-        .all()
-        .map_err(|e| internal(&e))?;
+    let mut walk =
+        crate::history::range_walk(repo, &[to], &[from], deadline, XrpcError::PatchTimeout)?;
     let mut commits = Vec::new();
-    for info in walk {
-        let info = info.map_err(|e| internal(&e))?;
+    while let Some(info) = walk.next()? {
         if info.parent_ids.len() > 1 {
             continue;
         }
@@ -59,20 +57,26 @@ pub(crate) fn write_series(
     commits: &[ObjectId],
     signature: &str,
     max_blob_bytes: u64,
+    deadline: Instant,
     out: &mut impl Write,
 ) -> anyhow::Result<()> {
+    let deadline = Deadline(deadline);
+    deadline.check()?;
     let ctx = Ctx {
         repo,
         max_blob_bytes,
+        deadline,
     };
     // gix builds this from the whole HEAD tree in a bare repo, so once per series
-    let mut cache = repo.diff_resource_cache_for_tree_diff()?;
+    let mut cache = diff::resource_cache(repo, deadline)?;
     for (index, &commit) in commits.iter().enumerate() {
+        deadline.check()?;
         if index > 0 {
             out.write_all(b"\n")?;
         }
         let number = (commits.len() > 1).then_some((index + 1, commits.len()));
         write_patch(&ctx, &mut cache, commit, number, out)?;
+        deadline.check()?;
         write!(out, "-- \n{signature}\n\n")?;
     }
     Ok(())
@@ -98,42 +102,20 @@ fn write_patch(
     out.write_all(&head)?;
 
     let old_tree = match decoded.parents().next() {
-        Some(parent) => repo.find_commit(parent)?.tree()?,
+        Some(parent) => diff::commit_tree(&repo.find_commit(parent)?)?,
         None => repo.empty_tree(),
     };
-    let (rewrites, configured) = gix::diff::new_rewrites(&repo.config_snapshot(), true)?;
-    let rewrites = if configured {
-        rewrites
-    } else {
-        Some(Default::default())
-    };
-    // gix skips empty files, git pairs them as exact renames
-    // git gives up on inexact renames only past the limit squared in candidate pairs
-    let rewrites = rewrites.map(|rewrites| gix::diff::Rewrites {
-        track_empty: true,
-        limit: rewrites.limit.saturating_mul(rewrites.limit),
-        ..rewrites
-    });
-    let options = gix::diff::Options::default().with_rewrites(rewrites);
-    let new_tree = commit.tree()?;
-    let mut changes: Vec<ChangeDetached> = Vec::new();
-    gix::diff::tree_with_rewrites(
-        TreeRefIter::from_bytes(&old_tree.data, old_tree.id.kind()),
-        TreeRefIter::from_bytes(&new_tree.data, new_tree.id.kind()),
+    let mut changes = diff::changed_files(
+        repo,
+        &old_tree,
+        &diff::commit_tree(&commit)?,
         cache,
-        &mut Default::default(),
-        &repo.objects,
-        |change| -> Result<_, std::convert::Infallible> {
-            changes.push(change.into_owned());
-            Ok(std::ops::ControlFlow::Continue(()))
+        DiffLimits {
+            files: diff::MAX_DIFF_FILES,
+            deadline: ctx.deadline,
         },
-        options.into(),
+        Some(ctx.max_blob_bytes),
     )?;
-    cache.clear_resource_cache_keep_allocation();
-    changes.retain(|change| {
-        let (old, new) = sides(change);
-        !old.is_some_and(|side| side.mode.is_tree()) && !new.is_some_and(|side| side.mode.is_tree())
-    });
     if changes.is_empty() {
         return Ok(());
     }
@@ -148,6 +130,7 @@ fn write_patch(
         .unzip();
     write_stat(out, &stats)?;
     for change in &changes {
+        ctx.deadline.check()?;
         write_summary(out, change)?;
     }
     out.write_all(b"\n")?;
@@ -562,10 +545,12 @@ impl Content {
 struct Ctx<'a> {
     repo: &'a gix::Repository,
     max_blob_bytes: u64,
+    deadline: Deadline,
 }
 
 impl Ctx<'_> {
     fn load(&self, side: Option<Side<'_>>) -> anyhow::Result<Content> {
+        self.deadline.check()?;
         let Some(side) = side else {
             return Ok(Content::Text(Vec::new()));
         };
@@ -660,6 +645,12 @@ fn file_stat(
     let (added, deleted, lines) = match (&old_content, &new_content) {
         _ if same => (0, 0, None),
         (Content::Text(old), Content::Text(new)) => {
+            if [old, new]
+                .iter()
+                .any(|data| byte_lines(data).nth(MAX_COMPARISON_LINES).is_some())
+            {
+                return Err(ComparisonBudgetExceeded.into());
+            }
             let lines = ChangedLines::diff(old, new);
             (
                 lines.added.count_ones(..) as u64,
@@ -1116,42 +1107,41 @@ fn write_line(out: &mut Vec<u8>, marker: u8, line: &[u8]) {
 
 #[cfg(test)]
 mod tests {
+    use crate::test_git;
     use std::path::Path;
-    use std::process::{Command, Stdio};
 
     use super::*;
 
+    fn series(
+        repo: &gix::Repository,
+        from: ObjectId,
+        to: ObjectId,
+        limit: usize,
+    ) -> Result<Vec<ObjectId>, XrpcError> {
+        super::series(repo, from, to, limit, Instant::now() + PATCH_RANGE_BUDGET)
+    }
+
     const SIGNATURE: &str = "test-signature";
+
+    fn writer_deadline() -> Instant {
+        Instant::now() + Duration::from_secs(60)
+    }
 
     fn git(dir: &Path, args: &[&str]) -> Vec<u8> {
         git_stdin(dir, args, b"")
     }
 
     fn git_stdin(dir: &Path, args: &[&str], input: &[u8]) -> Vec<u8> {
-        let mut child = Command::new("git")
-            .current_dir(dir)
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_AUTHOR_NAME", "Ada Lövelace")
-            .env("GIT_AUTHOR_EMAIL", "ada@example.com")
-            .env("GIT_AUTHOR_DATE", "2024-01-02T03:04:05+0530")
-            .env("GIT_COMMITTER_NAME", "c")
-            .env("GIT_COMMITTER_EMAIL", "c@example.com")
-            .env("GIT_COMMITTER_DATE", "2024-01-02T03:04:05+0530")
-            .args(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("run git");
-        child.stdin.take().unwrap().write_all(input).unwrap();
-        let out = child.wait_with_output().unwrap();
-        assert!(
-            out.status.success(),
-            "git {args:?} failed: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        out.stdout
+        test_git::stdout(
+            test_git::command(dir, args)
+                .env("GIT_AUTHOR_NAME", "Ada Lövelace")
+                .env("GIT_AUTHOR_EMAIL", "ada@example.com")
+                .env("GIT_AUTHOR_DATE", "2024-01-02T03:04:05+0530")
+                .env("GIT_COMMITTER_NAME", "c")
+                .env("GIT_COMMITTER_EMAIL", "c@example.com")
+                .env("GIT_COMMITTER_DATE", "2024-01-02T03:04:05+0530"),
+            input,
+        )
     }
 
     fn init() -> tempfile::TempDir {
@@ -1282,7 +1272,15 @@ mod tests {
         let repo = gix::open(dir).unwrap();
         let commits = series(&repo, from, to, usize::MAX).unwrap();
         let mut out = Vec::new();
-        write_series(&repo, &commits, SIGNATURE, u64::MAX, &mut out).unwrap();
+        write_series(
+            &repo,
+            &commits,
+            SIGNATURE,
+            u64::MAX,
+            writer_deadline(),
+            &mut out,
+        )
+        .unwrap();
         out
     }
 
@@ -1406,7 +1404,7 @@ mod tests {
 
         let repo = gix::open(root).unwrap();
         let mut out = Vec::new();
-        write_series(&repo, &[tip], SIGNATURE, 16, &mut out).unwrap();
+        write_series(&repo, &[tip], SIGNATURE, 16, writer_deadline(), &mut out).unwrap();
         assert!(
             out.contains_str(" big.txt | Bin 70 -> 150 bytes\n"),
             "{}",
@@ -1419,10 +1417,14 @@ mod tests {
     fn text_past_the_line_limit_is_named_but_not_diffed() {
         let dir = init();
         let root = dir.path();
-        write(root, "long.txt", "\n".repeat(MAX_DIFF_LINES));
+        write(root, "long.txt", "\n".repeat(MAX_COMPARISON_LINES));
         write(root, "longer.txt", "\n".repeat(MAX_DIFF_LINES + 1));
         let base = commit(root, "root");
-        write(root, "long.txt", "\n".repeat(MAX_DIFF_LINES - 1) + "end\n");
+        write(
+            root,
+            "long.txt",
+            "\n".repeat(MAX_COMPARISON_LINES - 1) + "end\n",
+        );
         write(root, "longer.txt", "\n".repeat(MAX_DIFF_LINES) + "end\n");
         let tip = commit(root, "grow");
 
@@ -1438,6 +1440,20 @@ mod tests {
         );
         assert!(out.contains_str("Binary files a/longer.txt and b/longer.txt differ\n"));
         assert!(out.contains_str("--- a/long.txt\n+++ b/long.txt\n"));
+
+        write(root, "long.txt", "\n".repeat(MAX_COMPARISON_LINES + 1));
+        let over = commit(root, "exceed the text comparison budget");
+        let repo = gix::open(root).unwrap();
+        let error = write_series(
+            &repo,
+            &[over],
+            SIGNATURE,
+            u64::MAX,
+            writer_deadline(),
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+        assert!(error.is::<ComparisonBudgetExceeded>());
     }
 
     #[test]
@@ -1460,6 +1476,78 @@ mod tests {
         let tip = commit_index(root, "add a submodule");
         let ours = assert_reads_like_git(root, base, tip);
         assert!(ours.contains_str("index 000000000000..0123456789ab\n"));
+    }
+
+    #[test]
+    fn an_expired_patch_writes_nothing() {
+        let dir = init();
+        let repo = gix::open(dir.path()).unwrap();
+        let mut out = Vec::new();
+        let missing = ObjectId::null(repo.object_hash());
+        let error =
+            write_series(&repo, &[missing], SIGNATURE, 1024, Instant::now(), &mut out).unwrap_err();
+        assert!(error.is::<knot_git::limits::DeadlineExceeded>());
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn oversized_rename_candidates_are_not_similarity_diffed() {
+        let dir = init();
+        let root = dir.path();
+        write(root, "old", numbered(30));
+        commit(root, "root");
+        git(root, &["mv", "old", "new"]);
+        write(root, "new", numbered(31));
+        let tip = commit(root, "rename and edit");
+        let repo = gix::open(root).unwrap();
+        let mut out = Vec::new();
+        let error =
+            write_series(&repo, &[tip], SIGNATURE, 16, writer_deadline(), &mut out).unwrap_err();
+        assert!(
+            error.chain().any(|e| e.is::<ComparisonBudgetExceeded>()),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn rename_budget_counts_only_remaining_pairs() {
+        let dir = init();
+        let root = dir.path();
+        for i in 0..48 {
+            write(
+                root,
+                &format!("old/{i}"),
+                format!("file {i}\n{}", numbered(20)),
+            );
+        }
+        let base = commit(root, "root");
+        git(root, &["mv", "old", "new"]);
+        write(root, "new/0", format!("file 0\n{}", numbered(21)));
+        let tip = commit(root, "move the directory and edit one file");
+        let patch = ours(root, base, tip);
+        assert!(patch.contains_str("rename from old/0"));
+
+        git(root, &["checkout", "-q", "--detach", &base.to_string()]);
+        git(root, &["mv", "old", "new"]);
+        for i in 0..48 {
+            write(
+                root,
+                &format!("new/{i}"),
+                format!("edited file {i}\n{}", numbered(20)),
+            );
+        }
+        let tip = commit(root, "edit every candidate");
+        let repo = gix::open(root).unwrap();
+        let error = write_series(
+            &repo,
+            &[tip],
+            SIGNATURE,
+            u64::MAX,
+            writer_deadline(),
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+        assert!(error.is::<ComparisonBudgetExceeded>(), "{error:#}");
     }
 
     #[test]
@@ -2277,7 +2365,15 @@ mod tests {
             Ok(commits) => {
                 let written = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     let mut out = Vec::new();
-                    write_series(&repo, &commits, SIGNATURE, u64::MAX, &mut out).map(|()| out)
+                    write_series(
+                        &repo,
+                        &commits,
+                        SIGNATURE,
+                        u64::MAX,
+                        writer_deadline(),
+                        &mut out,
+                    )
+                    .map(|()| out)
                 }));
                 match written {
                     Ok(Ok(out)) => Ok(out),

@@ -7,14 +7,12 @@ use axum::response::Response;
 use http::{HeaderMap, StatusCode};
 use serde::Deserialize;
 
-use knot_cobs::{Grant, MembersChange};
 use knot_index::Resolved;
+use knot_record::grant::GrantCollection;
 use knot_runtime::{Clock, Entropy, HttpTransport};
 use knot_types::{KnotHostname, UnixSeconds};
 
-use crate::cob::Authorized;
 use crate::error::XrpcError;
-use crate::members::commit_members;
 use crate::{XrpcState, current_member, decode, ok_empty};
 
 pub(crate) const REDEEM_ROUTE: &str = "/xrpc/org.tangled.temp.server.redeemInviteCode";
@@ -91,14 +89,16 @@ pub(crate) async fn redeem_invite_code<H: HttpTransport, C: Clock>(
         Resolved::Ready(true) => return Ok(ok_empty()),
         Resolved::Ready(false) => {}
     }
-    let change = MembersChange::Add(Grant {
-        subject: actor.clone(),
-        added_by: state.service_owner.clone(),
-        created_at: now,
-    });
-
     tracing::info!(route = REDEEM_ROUTE, %actor, "an invite code was redeemed");
-    commit_members(&state, Authorized::by_decree(change), now).await
+    crate::grants::write(
+        &state,
+        GrantCollection::Member,
+        actor,
+        state.service_owner.clone(),
+        true,
+    )
+    .await?;
+    Ok(ok_empty())
 }
 
 #[cfg(test)]

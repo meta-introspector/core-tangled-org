@@ -688,6 +688,7 @@ const EXTENSION_LANGUAGES: Record<string, string> = {
 	hs: "Haskell",
 	htm: "HTML",
 	html: "HTML",
+	janet: "Janet",
 	java: "Java",
 	jl: "Julia",
 	js: "JavaScript",

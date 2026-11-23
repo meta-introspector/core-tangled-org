@@ -209,16 +209,18 @@ async fn the_offer_is_a_record_the_generic_surface_serves() {
     assert_eq!(
         ops(&commits(&mut ws).await, &repo),
         vec![(
-            "delete".into(),
+            "update".into(),
             format!("{collaborator_collection}/{collaborator}")
         )],
-        "deleteRecord emits 1 commit on the repository: a delete of the collaborator record"
+        "deleteRecord emits 1 commit on the repository: the collaborator record's tombstone"
     );
+    let listed = records_of(&world, &repo, &collaborator_collection).await;
     assert_eq!(
-        records_of(&world, &repo, &collaborator_collection)
-            .await
-            .len(),
-        0,
-        "listRecords returns zero collaborator records after the removal"
+        listed
+            .iter()
+            .map(|record| record["value"]["$type"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["org.tangled.cob.tombstone"],
+        "listRecords serves the removed collaborator record as its tombstone"
     );
 }

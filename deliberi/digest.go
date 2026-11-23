@@ -50,7 +50,7 @@ const threadBodyHTMLTmpl = `<p style="font-size:15px;line-height:24px;margin:0 0
             <img src="{{.IconURL}}" width="16" height="16" alt="" style="display:block;border:0;">
           </td>
           <td style="padding-left:8px;">
-            <p style="margin:0;font-size:13px;line-height:20px;color:#0a0a0a;"><span style="font-weight:500;">{{.Actor}}</span> {{.Phrase}}</p>
+            <p style="margin:0;font-size:13px;line-height:20px;color:#0a0a0a;"><a href="{{.ActorURL}}" style="color:#0a0a0a;font-weight:500;text-decoration:none;">{{.Actor}}</a> {{.Phrase}}</p>
             {{with .BodyHTML}}<div style="margin-top:8px;font-size:14px;line-height:22px;color:#0a0a0a;">{{.}}</div>{{end}}
           </td>
         </tr>
@@ -69,6 +69,7 @@ const threadBodyHTMLTmpl = `<p style="font-size:15px;line-height:24px;margin:0 0
 type threadEvent struct {
 	IconURL  string
 	Actor    string
+	ActorURL string
 	Phrase   string
 	Header   string
 	Body     string
@@ -326,6 +327,7 @@ func (d *Dispatcher) renderThread(ctx context.Context, recipientHandle string, g
 		events = append(events, threadEvent{
 			IconURL:  d.assetsURL + n.Icon() + ".png",
 			Actor:    actor,
+			ActorURL: d.baseURL + "/" + actor,
 			Phrase:   phrase,
 			Header:   actor + " " + phrase,
 			Body:     indentBody(n.Body),

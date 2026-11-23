@@ -22,6 +22,7 @@ knot-ssh = { workspace = true }
 knot-edge = { workspace = true }
 knot-secrets = { workspace = true }
 knot-xrpc = { workspace = true }
+knot-upgrade = { workspace = true }
 tikv-jemallocator = { workspace = true }
 tikv-jemalloc-ctl = { workspace = true }
 knot-events = { workspace = true }
@@ -48,3 +49,5 @@ confique = { workspace = true }
 http = { workspace = true }
 walkdir = { workspace = true }
 tempfile = { workspace = true }
+
+[lints]

@@ -47,7 +47,7 @@ Location key:
 | ------------------------------- | ------------ | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `org.tangled.feed.comment`      | Repo account | TID (minted by the knot) | A comment on a ticket, patch or string, with optional `replyTo`. Images and video attach through the markdown `blobs`.                                     |
 | `org.tangled.feed.reaction`     | Repo account | TID (minted by the knot) | An emoji reaction on a record. Create and delete only.                                                                                                     |
-| `org.tangled.graph.attestation` | User PDS     | TID                      | The author's claim that a knot-written record is really theirs: `{subject, change}` where `change` is the COB change ID, from the write's `x-tngl-change`. |
+| `org.tangled.graph.attestation` | User PDS     | TID                      | The author's claim that a knot-written record is really theirs: `{subject, change}` where `change` is the version's `changeId` in `listRecordVersions`.    |
 
 ## Social graph
 

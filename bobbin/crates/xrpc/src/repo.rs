@@ -3,6 +3,7 @@ use crate::{
     view::{self, build_profile_basic, build_repo_view_basic},
 };
 use axum::extract::State;
+use bobbin_types::record::RecordBody;
 use bobbin_types::{
     edges::ticket_editor,
     ids::owner_did_from_aturi,
@@ -51,19 +52,32 @@ pub(crate) async fn get_repo_by_name(
         Err(XrpcError::NotFound) => None,
         Err(e) => return Err(e),
     };
-    Ok(XrpcResponse(get_repo_by_name::GetRepoByNameOutput {
+    Ok(XrpcResponse(repo_name_output(
+        &state, &repo_did, &body, &manifest, knot, refs,
+    )?))
+}
+
+pub(super) fn repo_name_output(
+    state: &AppState,
+    repo_did: &Did,
+    body: &RecordBody,
+    manifest: &Manifest,
+    knot: Option<String>,
+    refs: Option<Refs>,
+) -> Result<get_repo_by_name::GetRepoByNameOutput, XrpcError> {
+    Ok(get_repo_by_name::GetRepoByNameOutput {
         uri: body.uri.clone(),
         cid: Some(body.cid.clone()),
-        value: to_data(&manifest).map_err(|e| XrpcError::Internal(e.to_string()))?,
+        value: to_data(manifest).map_err(|e| XrpcError::Internal(e.to_string()))?,
         knot: knot.map(Into::into),
         git: refs.map(|refs| GitInfo {
             default_branch: refs.default_branch,
             is_empty: refs.refs.is_empty(),
-            languages: repo_languages(&state, &repo_did),
+            languages: repo_languages(state, repo_did),
             extra_data: Default::default(),
         }),
         extra_data: Default::default(),
-    }))
+    })
 }
 
 fn repo_languages(state: &AppState, repo_did: &Did) -> Option<Vec<Language>> {

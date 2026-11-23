@@ -8,6 +8,7 @@
 	import Avatar from "#lib/components/ui/Avatar.svelte";
 	import PipelineWorkflows from "#lib/components/repo/pipelines/PipelineWorkflows.svelte";
 	import type { CommitSummary } from "#lib/components/repo/types.ts";
+	import { isSignOffOnly } from "#lib/components/repo/commitSignature.ts";
 
 	interface Props {
 		ownerHandle: string;
@@ -97,6 +98,7 @@
 			<CommitBodyToggle
 				class="pointer-events-auto hidden sm:inline-flex"
 				{expanded}
+				signOffOnly={isSignOffOnly(commit.body)}
 				onclick={() => (expanded = !expanded)}
 			/>
 		{/if}

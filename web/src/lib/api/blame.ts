@@ -1,6 +1,6 @@
 import { isDid, type Did } from "@atcute/lexicons/syntax";
 import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
-import { resolveEmailToDid } from "#lib/api/emailDid.ts";
+import { resolveEmailToDid } from "#email-did";
 import { getBlame } from "#lib/api/knotmirror.ts";
 import { resolveMiniDoc } from "#lib/api/identity.ts";
 import { didFromSignature, splitMessage } from "#lib/api/repo.ts";
