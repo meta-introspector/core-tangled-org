@@ -1,15 +1,25 @@
-import { createRawSnippet } from "svelte";
+import fc from "fast-check";
+import { regressions } from "#lib/testing/pbt.ts";
+import { createRawSnippet, type Component } from "svelte";
 import { render } from "svelte/server";
-import { describe, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { AUTH_KEY, type Auth } from "#lib/auth.svelte.ts";
 import type { RepoInfo } from "#lib/components/repo/types.ts";
+import RootError from "#routes/+error.svelte";
+import { load as loadRepo } from "./+layout.server.ts";
 import Layout from "./+layout@.svelte";
 import Issue from "#routes/[handle]/[repo]/issues/[rkey]/+page.svelte";
+import Blob from "#routes/[handle]/[repo]/blob/[ref]/[...path]/+page.svelte";
+import Commit from "#routes/[handle]/[repo]/commit/[ref]/+page.svelte";
+import Tag from "#routes/[handle]/[repo]/tags/[tag]/+page.svelte";
+import Workflow from "#routes/[handle]/[repo]/pipelines/[pipeline]/workflow/[workflow]/+page.svelte";
 
 const { page } = vi.hoisted(() => ({
 	page: {
 		params: { handle: "alice.test", repo: "secret", rkey: "1" },
 		route: { id: "" },
+		status: 200,
+		error: undefined as { message: string } | undefined,
 		url: new URL("https://tangled.test/alice.test/secret"),
 		data: {
 			meta: {} as { noindex?: boolean; title?: string; description?: string; image?: string }
@@ -20,40 +30,92 @@ vi.mock("$app/state", () => ({ page }));
 vi.mock("#lib/components/repo/RepoChrome.svelte", () => ({ default: () => {} }));
 vi.mock("#lib/components/repo/issues/IssueThreadView.svelte", () => ({ default: () => {} }));
 
-const head = async (route: string, isPrivate: boolean, noindex = false) => {
-	page.route.id = `/[handle]/[repo]${route}`;
+vi.mock("#lib/components/repo/BlobView.svelte", () => ({ default: () => {} }));
+vi.mock("#lib/components/repo/CommitView.svelte", () => ({ default: () => {} }));
+vi.mock("#lib/components/repo/TagCard.svelte", () => ({ default: () => {} }));
+vi.mock("#lib/components/repo/pipelines/WorkflowRunView.svelte", () => ({ default: () => {} }));
+
+interface Surface {
+	route: string;
+	publicTitle: (marker: string) => string;
+	child?: Component<{ data: never }>;
+	data?: (marker: string) => object;
+}
+
+const surfaces: Surface[] = [
+	{ route: "", publicTitle: (marker) => `${marker} child title · Tangled` },
+	{ route: "/tree/[ref]/[...path]", publicTitle: (marker) => `${marker} child title · Tangled` },
+	{
+		route: "/blob/[ref]/[...path]",
+		child: Blob,
+		publicTitle: (marker) => `${marker}.txt at main · alice.test/${marker} · Tangled`,
+		data: (marker) => ({ blob: { path: `${marker}.txt`, ref: "main" } })
+	},
+	{
+		route: "/commit/[ref]",
+		child: Commit,
+		publicTitle: (marker) => `${marker} child title · Tangled`,
+		data: (marker) => ({
+			commitPage: { commit: { subject: `${marker} commit` }, repoDid: "did:plc:repoproof" }
+		})
+	},
+	{
+		route: "/issues/[rkey]",
+		child: Issue,
+		publicTitle: (marker) => `${marker} issue title · ${marker} · Tangled`,
+		data: (marker) => ({
+			page: {
+				kind: "ok",
+				issue: { title: `${marker} issue title`, rkey: "1", createdAt: "2026-11-22" },
+				summary: `${marker} issue summary`,
+				comments: { total: 0 }
+			}
+		})
+	},
+	{
+		route: "/tags/[tag]",
+		child: Tag,
+		publicTitle: (marker) => `${marker}-tag · alice.test/${marker} · Tangled`,
+		data: (marker) => ({ tag: { name: `${marker}-tag` }, artifacts: [] })
+	},
+	{
+		route: "/pipelines/[pipeline]/workflow/[workflow]",
+		child: Workflow,
+		publicTitle: (marker) =>
+			`${marker}-workflow · Pipeline 3kpipe · alice.test/${marker} · Tangled`,
+		data: (marker) => ({
+			pipeline: { id: "3kpipe", sha: "abcdefabc", trigger: { kind: "manual" } },
+			workflow: { name: `${marker}-workflow`, status: "success" },
+			spindle: "spindle.test"
+		})
+	}
+];
+
+const head = async (surface: Surface, isPrivate: boolean, noindex: boolean, marker: string) => {
+	page.route.id = `/[handle]/[repo]${surface.route}`;
 	page.data.meta = {
 		noindex,
-		title: "secret child title",
-		description: "secret child summary",
-		image: "https://ogre.test/secret-child-card"
+		title: `${marker} child title`,
+		description: `${marker} child summary`,
+		image: `https://ogre.test/${marker}-child-card`
 	};
 	const repo = {
 		ownerHandle: "alice.test",
-		name: "secret",
-		description: "secret notes",
+		name: marker,
+		description: `${marker} notes`,
+		repoDid: "did:plc:repoproof",
 		private: isPrivate
 	} satisfies Partial<RepoInfo>;
 	const context = new Map([[AUTH_KEY, { agent: null } as unknown as Auth]]);
-	let issueHead = "";
-	if (route === "/issues/[rkey]") {
-		const result = await render(Issue, {
-			props: {
-				data: {
-					repo,
-					page: {
-						kind: "ok",
-						issue: { title: "secret issue title", rkey: "1", createdAt: "2026-11-22" },
-						summary: "secret issue summary",
-						comments: { total: 0 }
-					},
-					viewerAccess: { canPush: false }
-				} as never
-			},
-			context
-		});
-		issueHead = result.head;
-	}
+	const data = {
+		repo,
+		meta: page.data.meta,
+		publicConfig: { ogreUrl: "https://ogre.test", bobbinUrl: "https://mirror.test" },
+		viewerAccess: { canPush: false },
+		...surface.data?.(marker)
+	};
+	const child =
+		surface.child && (await render(surface.child, { props: { data: data as never }, context }));
 	const { head } = await render(Layout, {
 		props: {
 			data: { repo, counts: null },
@@ -61,57 +123,74 @@ const head = async (route: string, isPrivate: boolean, noindex = false) => {
 		},
 		context
 	});
-	return head + issueHead;
+	return head + (child?.head ?? "");
 };
 
-const robots = '<meta name="robots" content="noindex, nofollow"/>';
-
-describe("repository metadata", () => {
-	it.each(["", "/tree/[ref]/[...path]", "/issues/[rkey]"])(
-		"keeps a private repository out of search results on %s even if page meta opts in",
-		async (route) => {
-			expect(await head(route, true)).toContain(robots);
-		}
+const tags = (html: string, key: string) =>
+	[...html.matchAll(new RegExp(`<meta (?:name|property)="${key}" content="([^"]*)"`, "g"))].map(
+		(match) => match[1]
 	);
 
-	it("lets a public page opt out of indexing", async () => {
-		expect(await head("", false)).not.toContain(robots);
-		expect(await head("/search", false, true)).toContain(robots);
-	});
-});
-
-describe("repository social cards", () => {
-	it.each(["", "/tree/[ref]/[...path]", "/issues/[rkey]"])(
-		"only shares generic metadata for a private repo on %s",
-		async (route) => {
-			const rendered = await head(route, true);
-			for (const [tag, content] of [
-				["title", "Private repository · Tangled"],
-				["description", "This repository is private."],
-				["image", "https://assets.tangled.network/og-image.jpg"]
-			]) {
-				for (const [attr, prefix] of [
-					["property", "og"],
-					["name", "twitter"]
-				]) {
-					const values = [
-						...rendered.matchAll(
-							new RegExp(`${attr}="${prefix}:${tag}" content="([^"]*)"`, "g")
-						)
-					];
-					expect(values.map((match) => match[1])).toEqual([content]);
+it("never writes a private repo's content to sharing, canonical, or indexing tags", async () => {
+	await regressions("proptest-regressions/repo-metadata.jsonl").run(
+		fc.asyncProperty(fc.nat(), fc.boolean(), async (n, noindex) => {
+			const marker = `repo-canary-${n}`;
+			for (const surface of surfaces) {
+				const { route } = surface;
+				const privateHead = await head(surface, true, noindex, marker);
+				const publicHead = await head(surface, false, noindex, marker);
+				expect(tags(privateHead, "robots"), route).toEqual(["noindex, nofollow"]);
+				expect(privateHead, route).not.toMatch(/rel="canonical"|application\/ld\+json/);
+				expect(tags(privateHead, "og:url"), route).toEqual([]);
+				for (const namespace of ["og", "twitter"]) {
+					expect(tags(privateHead, `${namespace}:title`), route).toEqual([
+						"Private repository · Tangled"
+					]);
+					expect(tags(privateHead, `${namespace}:description`), route).toEqual([
+						"This repository is private."
+					]);
+					expect(tags(privateHead, `${namespace}:image`), route).toEqual([
+						"https://assets.tangled.network/og-image.jpg"
+					]);
 				}
+				expect(tags(publicHead, "robots"), route).toEqual(
+					noindex ? ["noindex, nofollow"] : []
+				);
+				expect(tags(publicHead, "og:title"), route).toEqual([surface.publicTitle(marker)]);
 			}
-			expect(rendered).not.toContain('property="og:url"');
-		}
+		})
 	);
+}, 20_000);
 
-	it("keeps page-specific metadata for a public repo", async () => {
-		expect(await head("/tree/[ref]/[...path]", false)).toContain(
-			'content="secret child title · Tangled"'
-		);
-		expect(await head("/issues/[rkey]", false)).toContain(
-			'content="secret issue title · secret · Tangled"'
-		);
+it("doesn't emit repository discovery tags in a stranger's 404", async () => {
+	const event = {
+		params: { handle: "alice.test", repo: "hidden-repo-marker" },
+		parent: async () => ({ publicConfig: { bobbinUrl: "https://mirror.test" } }),
+		fetch: async (input: RequestInfo | URL) => {
+			const url = new URL(input instanceof Request ? input.url : input);
+			if (url.pathname.endsWith("blue.microcosm.identity.resolveMiniDoc")) {
+				return Response.json({ did: "did:plc:alice", handle: "alice.test" });
+			}
+			if (url.pathname.endsWith("org.tangled.temp.repo.getRepoByName")) {
+				return Response.json({ error: "RepoNotFound" }, { status: 404 });
+			}
+			throw new Error(`unexpected lookup ${url.pathname}`);
+		}
+	} as unknown as Parameters<typeof loadRepo>[0];
+	const denial = await loadRepo(event).catch((cause: unknown) => cause);
+	expect(denial).toMatchObject({
+		status: 404,
+		body: { message: "alice.test/hidden-repo-marker does not exist" }
 	});
+	page.status = 404;
+	page.error = (denial as { body: { message: string } }).body;
+	const { head: missingHead } = await render(RootError, {
+		context: new Map([
+			[AUTH_KEY, { currentUser: { did: "did:plc:stranger" } } as unknown as Auth]
+		])
+	});
+	expect(tags(missingHead, "robots")).toEqual(["noindex"]);
+	expect(missingHead).not.toMatch(
+		/hidden-repo-marker|go-import|vcs:clone|forge:|application\/atom\+xml|og:/
+	);
 });

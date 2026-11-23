@@ -1,4 +1,6 @@
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
+import fc from "fast-check";
+import { regressions } from "#lib/testing/pbt.ts";
 import { render } from "svelte/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ArtifactSummary } from "#lib/api/artifact.ts";
@@ -43,9 +45,9 @@ const knot = (
 const mints = (fetch: ReturnType<typeof knot>["fetch"]) =>
 	fetch.mock.calls.filter(([url]) => String(url).endsWith("mintLink"));
 
-const clicked = (download: ReturnType<typeof createArtifactDownload>) => {
+const clicked = (download: ReturnType<typeof createArtifactDownload>, item = artifact) => {
 	const event = { preventDefault: vi.fn() };
-	download.click(event, artifact);
+	download.click(event, item);
 	return event;
 };
 
@@ -89,6 +91,65 @@ describe("a click on an artifact", () => {
 		expect(assign).toHaveBeenCalledWith(LINK);
 		expect(download.error).toBeUndefined();
 	});
+
+	it("only mints for the current signed-in private repo, using the clicked artifact", async () => {
+		const names = fc
+			.array(fc.constantFrom("release", "é", "#", "?", "%", " "), {
+				minLength: 1,
+				maxLength: 12
+			})
+			.map((parts) => `${parts.join("")}.tar.gz`);
+		await regressions("proptest-regressions/artifact-links.jsonl").run(
+			fc.asyncProperty(fc.nat(), names, async (id, name) => {
+				const item = { ...artifact, name };
+				const did = `did:plc:repo${id}`;
+				const host = `knot-${id}.test`;
+				const link = `https://${host}/xrpc/com.atproto.sync.getBlob?token=fake-link-${id}`;
+				const { fetch, assign } = knot(
+					Response.json({ url: link, expiresAt: "2026-11-19T22:41:00.000Z" })
+				);
+				const { agent, handle } = session();
+				const auth = { agent: null as OAuthUserAgent | null };
+				let home: { knot: string; private: boolean; repoDid?: string } = {
+					knot: "other-knot.test",
+					private: true,
+					repoDid
+				};
+				const download = createArtifactDownload(auth, () => home);
+
+				expect(clicked(download, item).preventDefault, "signed out").not.toHaveBeenCalled();
+				auth.agent = agent;
+				home = { knot: host, private: false, repoDid: did };
+				expect(clicked(download, item).preventDefault, "public").not.toHaveBeenCalled();
+				home = { knot: host, private: true };
+				expect(
+					clicked(download, item).preventDefault,
+					"unresolved repo"
+				).not.toHaveBeenCalled();
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				expect(fetch).not.toHaveBeenCalled();
+				expect(handle).not.toHaveBeenCalled();
+				expect(assign).not.toHaveBeenCalled();
+
+				home = { knot: host, private: true, repoDid: did };
+				expect(
+					clicked(download, item).preventDefault,
+					"private member"
+				).toHaveBeenCalledOnce();
+				await vi.waitFor(() => expect(assign).toHaveBeenCalledExactlyOnceWith(link), {
+					interval: 1
+				});
+				const [[destination, init]] = mints(fetch) as unknown as [[URL, RequestInit]];
+				expect(String(destination)).toBe(`https://${host}/xrpc/org.tangled.repo.mintLink`);
+				expect(JSON.parse(String(init.body))).toEqual({
+					repo: did,
+					method: "com.atproto.sync.getBlob",
+					params: { did, cid: item.blobCid },
+					download: name
+				});
+			})
+		);
+	}, 20_000);
 
 	it("says so when this session was never granted mintLink", async () => {
 		const { fetch, assign } = knot();
