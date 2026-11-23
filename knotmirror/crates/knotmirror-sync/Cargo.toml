@@ -43,6 +43,7 @@ bs58 = { workspace = true }
 # the insecure feature is for tests talking to a knot over plain http, keep it out of normal deps
 gix-transport = { workspace = true, features = ["http-client-insecure-credentials"] }
 knotmirror-db = { workspace = true, features = ["test-support"] }
+proptest = { workspace = true }
 sqlx = { workspace = true }
 
 [lints]

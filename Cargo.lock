@@ -6060,6 +6060,7 @@ dependencies = [
  "knotmirror-git",
  "knotmirror-types",
  "metrics",
+ "proptest",
  "reqwest 0.13.5",
  "scc",
  "serde",

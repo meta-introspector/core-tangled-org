@@ -22,6 +22,8 @@ use serde_json::{Value, json};
 
 use super::*;
 
+mod recovery;
+
 const GET_RECORD_LXM: &str = "com.atproto.repo.getRecord";
 
 fn plc(name: &str) -> String {
@@ -106,6 +108,7 @@ struct KnotState {
     fetches: tokio::sync::watch::Sender<usize>,
     list_gate: tokio::sync::watch::Sender<bool>,
     listings: tokio::sync::watch::Sender<usize>,
+    listing_outage: Outage,
     /// pack requests fail only once the fetch gate lets them through
     fails_packs: AtomicBool,
 }
@@ -280,6 +283,9 @@ async fn list_spaces(State(knot): State<Arc<KnotState>>, headers: HeaderMap) -> 
     if knot.bearer(&headers, "listSpaces") != Some(wanted) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
+    if knot.listing_outage.respond_down() {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
     let mut spaces: Vec<_> = knot
         .repos
         .lock()
@@ -343,6 +349,7 @@ impl TestKnot {
             fetches: tokio::sync::watch::channel(0).0,
             list_gate: tokio::sync::watch::channel(true).0,
             listings: tokio::sync::watch::channel(0).0,
+            listing_outage: Outage::default(),
             fails_packs: AtomicBool::new(false),
         });
         let router = Router::new()
@@ -442,12 +449,37 @@ impl TestKnot {
     }
 }
 
+#[derive(Default)]
+struct Outage {
+    down: AtomicBool,
+    failures: AtomicUsize,
+}
+
+impl Outage {
+    fn set(&self, down: bool) {
+        self.down.store(down, Ordering::SeqCst);
+    }
+
+    fn failures(&self) -> usize {
+        self.failures.load(Ordering::SeqCst)
+    }
+
+    fn respond_down(&self) -> bool {
+        let down = self.down.load(Ordering::SeqCst);
+        if down {
+            self.failures.fetch_add(1, Ordering::SeqCst);
+        }
+        down
+    }
+}
+
 struct World {
     worker: PrivateWorker,
     db: Db,
     knot: TestKnot,
     other_knot: TestKnot,
     hosts: Arc<Mutex<Vec<String>>>,
+    host_outage: Arc<Outage>,
     layout: PrivateLayout,
     mirror: String,
     sources: tempfile::TempDir,
@@ -456,6 +488,10 @@ struct World {
 }
 
 async fn world() -> Option<World> {
+    world_at(Arc::new(SystemClock::new())).await
+}
+
+async fn world_at(clock: Arc<dyn Clock>) -> Option<World> {
     let db = test_db().await?;
     let (mirror, signer) = signer("mirror", 1);
     let knot = TestKnot::start(&mirror, &signer).await;
@@ -502,18 +538,29 @@ async fn world() -> Option<World> {
         );
     }
     let hosts = Arc::new(Mutex::new(vec![knot.host(), other_knot.host()]));
+    let host_outage = Arc::new(Outage::default());
     let hydrant = serve(
         Router::new()
             .route(
                 "/xrpc/com.atproto.sync.listHosts",
-                get(|State(hosts): State<Arc<Mutex<Vec<String>>>>| async move {
-                    let hosts = hosts.lock().unwrap().clone();
-                    axum::Json(json!({
-                        "hosts": hosts.iter().map(|host| json!({ "hostname": host })).collect::<Vec<_>>(),
-                    }))
+                get({
+                    let hosts = hosts.clone();
+                    let outage = host_outage.clone();
+                    move || {
+                        let hosts = hosts.clone();
+                        let outage = outage.clone();
+                        async move {
+                            if outage.respond_down() {
+                                return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                            }
+                            let hosts = hosts.lock().unwrap();
+                            axum::Json(json!({
+                                "hosts": hosts.iter().map(|host| json!({ "hostname": host })).collect::<Vec<_>>(),
+                            })).into_response()
+                        }
+                    }
                 }),
-            )
-            .with_state(hosts.clone()),
+            ),
     )
     .await;
 
@@ -534,7 +581,7 @@ async fn world() -> Option<World> {
     let worker = PrivateWorker::new(
         PrivateRuntime {
             db: db.clone(),
-            clock: Arc::new(SystemClock::new()),
+            clock,
             cancel: CancellationToken::new(),
             http: http.clone(),
             ops: http,
@@ -557,6 +604,7 @@ async fn world() -> Option<World> {
         knot,
         other_knot,
         hosts,
+        host_outage,
         layout,
         mirror,
         sources: tempfile::tempdir().unwrap(),
@@ -582,6 +630,24 @@ impl Shared {
 impl PrivateWorker {
     async fn idle(&self) {
         self.runner.idle().await;
+    }
+
+    async fn step_once(&mut self) {
+        assert!(
+            tokio::time::timeout(Duration::from_secs(10), self.step())
+                .await
+                .expect("the loop is stuck"),
+            "private worker stopped"
+        );
+    }
+
+    async fn tick(&mut self) {
+        let due = self.shared.clock.now_instant();
+        self.next_tick = due;
+        while self.next_tick <= due {
+            self.step_once().await;
+        }
+        self.settled().await;
     }
 
     async fn settled(&self) {
@@ -1293,9 +1359,7 @@ async fn a_repo_that_moved_during_a_lease_check_stays_with_its_new_knot() {
 
 async fn drive(worker: &mut PrivateWorker, mut done: impl FnMut() -> bool) {
     while !done() {
-        tokio::time::timeout(std::time::Duration::from_secs(10), worker.step())
-            .await
-            .expect("the loop is stuck");
+        worker.step_once().await;
     }
 }
 
@@ -1685,12 +1749,7 @@ async fn a_retire_whose_db_drop_fails_retries_on_the_next_tick() {
         .await
         .unwrap();
 
-    let due = world.worker.shared.clock.now_instant();
-    world.worker.next_tick = due;
-    while world.worker.next_tick <= due {
-        world.worker.step().await;
-    }
-    world.worker.settled().await;
+    world.worker.tick().await;
     assert!(
         world.db.private_repos().await.unwrap().is_empty(),
         "failed retire left a stale row in private_repos"
@@ -1718,8 +1777,7 @@ async fn a_failed_startup_host_round_retries_on_the_next_tick() {
         .unwrap();
     assert!(world.db.private_repos().await.unwrap().is_empty());
 
-    world.worker.on_tick().await;
-    world.worker.settled().await;
+    world.worker.tick().await;
     world.synced().await;
 
     assert_eq!(
@@ -1730,7 +1788,6 @@ async fn a_failed_startup_host_round_retries_on_the_next_tick() {
     assert_eq!(world.tip(&reef, "refs/heads/main"), tip);
 
     let listings = world.knot.listings();
-    world.worker.on_tick().await;
-    world.worker.settled().await;
+    world.worker.tick().await;
     assert_eq!(world.knot.listings(), listings);
 }
