@@ -320,15 +320,15 @@ func TestPullRequestDeletesDropTheRowsWithoutAWebhook(t *testing.T) {
 	e.knot.erase(testRepoDid, org_tangled.ReviewPatchNSID, patchOne)
 	e.emitPatch(testRepoDid, patchOne, opDelete)
 	e.knot.erase(testRepoDid, org_tangled.TrackTicketNSID, pullRkey)
-	e.n.consumed(e.emitTicket(testRepoDid, pullRkey, opDelete))
+	e.n.applied(testRepoDid, e.emitTicket(testRepoDid, pullRkey, opDelete))
 
-	e.sink.expect(t, 1)
 	if _, err := e.n.s.db.GetPullTicket(testRepoDid, pullRkey); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("deleted ticket still has a row: %v", err)
 	}
 	if rounds, _, err := e.n.s.db.PullRounds(testRepoDid, pullRkey); err != nil || rounds != 0 {
 		t.Errorf("deleted ticket still has %d rounds, err %v", rounds, err)
 	}
+	e.sink.expect(t, 1)
 }
 
 func TestPushWebhookIsDelivered(t *testing.T) {
