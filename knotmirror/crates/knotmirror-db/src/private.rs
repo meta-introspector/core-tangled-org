@@ -165,6 +165,22 @@ impl Db {
         Ok(done.rows_affected() > 0)
     }
 
+    pub async fn overdue_private_repo_dids(
+        &self,
+        knot: &str,
+        cutoff: DateTime<Utc>,
+    ) -> Result<Vec<Did>, DbError> {
+        let dids = sqlx::query_scalar!(
+            "select did from private_repos
+             where knot = $1 and lease_expires_at <= $2",
+            knot,
+            cutoff,
+        )
+        .fetch_all(&self.0)
+        .await?;
+        Ok(dids.into_iter().filter_map(private_did).collect())
+    }
+
     pub async fn published_private_repos(&self) -> Result<Vec<Did>, DbError> {
         let rows = sqlx::query!(
             "select p.did from private_repos p
@@ -266,14 +282,17 @@ fn private_row(
     retry_count: i32,
     lease_expires_at: Option<DateTime<Utc>>,
 ) -> Option<PrivateRepoRow> {
-    let did = Did::new_owned(&did)
-        .inspect_err(|e| warn!(did = %did, error = %e, "unparseable did in private_repos"))
-        .ok()?;
     Some(PrivateRepoRow {
-        did,
+        did: private_did(did)?,
         knot,
         version,
         retry_count,
         lease_expires_at,
     })
+}
+
+fn private_did(did: String) -> Option<Did> {
+    Did::new_owned(&did)
+        .inspect_err(|e| warn!(did = %did, error = %e, "unparseable did in private_repos"))
+        .ok()
 }

@@ -284,6 +284,7 @@ async fn list_spaces(State(knot): State<Arc<KnotState>>, headers: HeaderMap) -> 
         return StatusCode::UNAUTHORIZED.into_response();
     }
     if knot.listing_outage.respond_down() {
+        let _ = knot.list_gate.subscribe().wait_for(|open| *open).await;
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
     let mut spaces: Vec<_> = knot
@@ -641,12 +642,16 @@ impl PrivateWorker {
         );
     }
 
-    async fn tick(&mut self) {
+    async fn advance_tick(&mut self) {
         let due = self.shared.clock.now_instant();
         self.next_tick = due;
         while self.next_tick <= due {
             self.step_once().await;
         }
+    }
+
+    async fn tick(&mut self) {
+        self.advance_tick().await;
         self.settled().await;
     }
 

@@ -528,6 +528,18 @@ impl Shared {
         }
     }
 
+    async fn retire_unreachable(&self, knot: &str, run: &Run) {
+        let cutoff = self.now() - UNREACHABLE_GRACE;
+        match self.db.overdue_private_repo_dids(knot, cutoff).await {
+            Ok(repos) => {
+                for repo in repos {
+                    self.retire_from(&repo, knot, run).await;
+                }
+            }
+            Err(error) => warn!(knot, %error, "listing overdue repos failed"),
+        }
+    }
+
     /// a repo named since the listing began gets asked for again, because the listing can be stale
     async fn retire_from(&self, did: &Did, knot: &str, run: &Run) {
         let _commit = self.commit.lock().await;
@@ -583,6 +595,7 @@ impl Shared {
             Ok(spaces) => spaces,
             Err(error) => {
                 debug!(knot = %host.url(), %error, "no spaces listing, trying again next tick");
+                self.retire_unreachable(host.url().as_str(), &run).await;
                 return;
             }
         };
@@ -652,7 +665,13 @@ impl Shared {
             }
         };
         let run = self.listings.begin_when_free(host.url().as_str()).await;
-        let spaces = self.list_spaces(&host).await?;
+        let spaces = match self.list_spaces(&host).await {
+            Ok(spaces) => spaces,
+            Err(error) => {
+                self.retire_unreachable(host.url().as_str(), &run).await;
+                return Err(error);
+            }
+        };
         let here: HashSet<&Did> = held
             .iter()
             .filter(|row| row.knot == host.url().as_str())
@@ -691,13 +710,13 @@ impl Shared {
                 return;
             }
         };
-        let mut by_knot: HashMap<String, Vec<(Did, DateTime<Utc>)>> = HashMap::new();
+        let mut by_knot: HashMap<String, Vec<Did>> = HashMap::new();
         for row in rows {
-            if let Some(expiry) = row
+            if row
                 .lease_expires_at
-                .filter(|expiry| *expiry <= now + RENEW_AHEAD)
+                .is_some_and(|expiry| expiry <= now + RENEW_AHEAD)
             {
-                by_knot.entry(row.knot).or_default().push((row.did, expiry));
+                by_knot.entry(row.knot).or_default().push(row.did);
             }
         }
         futures::stream::iter(by_knot)
@@ -707,12 +726,7 @@ impl Shared {
             .await;
     }
 
-    async fn refresh_knot(
-        &self,
-        knot: String,
-        repos: Vec<(Did, DateTime<Utc>)>,
-        now: DateTime<Utc>,
-    ) {
+    async fn refresh_knot(&self, knot: String, repos: Vec<Did>, now: DateTime<Utc>) {
         let Some(run) = self.listings.begin(&knot) else {
             return;
         };
@@ -727,11 +741,7 @@ impl Shared {
             Ok(spaces) => spaces,
             Err(error) => {
                 debug!(knot, %error, "no spaces listing for expired leases, trying again next tick");
-                for (repo, expiry) in repos {
-                    if expiry + UNREACHABLE_GRACE <= now {
-                        self.retire_from(&repo, &knot, &run).await;
-                    }
-                }
+                self.retire_unreachable(&knot, &run).await;
                 return;
             }
         };
@@ -739,7 +749,7 @@ impl Shared {
             .into_iter()
             .map(|space| (space.did, space.expires_at))
             .collect();
-        for (repo, _) in repos {
+        for repo in repos {
             match listed.get(&repo) {
                 Some(&expires_at) if expires_at.is_none_or(|expiry| expiry > now) => {
                     let _commit = self.commit.lock().await;

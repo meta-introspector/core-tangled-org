@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select did from private_repos\n             where knot = $1 and lease_expires_at <= $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "did",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "private_repos",
+            "name": "did"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "40f78de6da123cf75312fbc8430be25667715d4e1b623c697f9435010dc06445"
+}

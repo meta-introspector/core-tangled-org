@@ -55,12 +55,16 @@ async fn tick(world: &mut World) {
     sync_step(world).await;
 }
 
-async fn notice(world: &mut World, change: PrivateNotice) {
+async fn dispatch_notice(world: &mut World, change: PrivateNotice) {
     let capacity = world.notices.capacity();
     world.notices.send(change).await.unwrap();
     while world.notices.capacity() != capacity {
         world.worker.step_once().await;
     }
+}
+
+async fn notice(world: &mut World, change: PrivateNotice) {
+    dispatch_notice(world, change).await;
     world.worker.settled().await;
     sync_step(world).await;
 }
@@ -389,4 +393,74 @@ async fn boot_retries_only_the_knot_whose_listing_failed() {
     assert_eq!(world.knot.listings(), healthy_listings);
     assert_eq!(world.other_knot.listings(), 1);
     assert_eq!(outage.failures(), 2);
+}
+
+#[tokio::test]
+async fn a_failed_wanted_listing_cannot_keep_a_copy_past_grace() {
+    let clock = Arc::new(TestClock::default());
+    let Some(mut world) = world_at(clock.clone()).await else {
+        return;
+    };
+    world.worker.poll_interval = Duration::ZERO;
+    let (reef, _, tip) = world.leased("reef");
+    let lease = Lease {
+        expiry: 60,
+        tip: &tip,
+    };
+    world.knot.edit(reef.as_str(), |entry| {
+        entry.expires_at = Some(at(lease.expiry).to_rfc3339());
+    });
+    world.worker.start().await;
+    world.worker.settled().await;
+    sync_step(&mut world).await;
+    check_mirror(&world, "boot", 0, [("reef", Some(lease)), ("kelp", None)])
+        .await
+        .unwrap();
+
+    let knot = world.knot.clone();
+    let outage = &knot.state.listing_outage;
+    outage.set(true);
+    knot.hold_listings();
+    dispatch_notice(&mut world, changed("kelp")).await;
+    timeout(Duration::from_secs(10), async {
+        while outage.failures() == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the wanted listing never entered the outage");
+
+    let cutoff = lease.expiry + GRACE_SECS;
+    for now in [lease.expiry, cutoff - 1, cutoff, cutoff + 60] {
+        clock.set(now);
+        world.worker.advance_tick().await;
+        timeout(Duration::from_secs(10), async {
+            while world.worker.jobs.len() > 1 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("ticks backed up behind the wanted listing");
+        assert_eq!(outage.failures(), 1, "a competing listing reached the knot");
+        if now < cutoff {
+            check_mirror(
+                &world,
+                "outage before grace",
+                now,
+                [("reef", Some(lease)), ("kelp", None)],
+            )
+            .await
+            .unwrap();
+        }
+    }
+    knot.release_listings();
+    world.worker.settled().await;
+    check_mirror(
+        &world,
+        "outage after grace with wanted repo",
+        cutoff + 60,
+        [("reef", None), ("kelp", None)],
+    )
+    .await
+    .unwrap();
 }
