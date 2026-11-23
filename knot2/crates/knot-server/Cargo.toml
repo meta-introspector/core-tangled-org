@@ -48,3 +48,5 @@ confique = { workspace = true }
 http = { workspace = true }
 walkdir = { workspace = true }
 tempfile = { workspace = true }
+
+[lints]

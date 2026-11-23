@@ -17,3 +17,5 @@ gix-revision = { workspace = true }
 gix-commitgraph = { workspace = true }
 gix-diff = { workspace = true }
 thiserror = { workspace = true }
+
+[lints]

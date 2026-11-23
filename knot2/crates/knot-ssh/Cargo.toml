@@ -44,3 +44,5 @@ knot-xrpc = { workspace = true }
 serde_ipld_dagcbor = { workspace = true }
 tikv-jemallocator = { workspace = true }
 tikv-jemalloc-ctl = { workspace = true }
+
+[lints]

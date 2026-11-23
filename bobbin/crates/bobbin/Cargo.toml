@@ -53,3 +53,5 @@ tikv-jemalloc-ctl = { version = "0.7", features = ["stats", "profiling"] }
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["test-util"] }
 tower = { workspace = true }
+
+[lints]
