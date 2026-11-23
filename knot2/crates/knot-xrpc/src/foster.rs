@@ -34,7 +34,7 @@ use knot_types::crypto::{KeyCodec, PublicKey as CryptoKey};
 use knot_types::{
     AccountDid, ActorId, CobId, ContributionPolicy, MstKey, Nsid, OwnerDid, RecordAddress,
     RecordBody, RecordBodyError, RecordCid, RecordCollection, RecordRkey, RepoDid, RepoName,
-    RepoRkey, ServiceDid, SubjectNumber, UnixSeconds,
+    RepoRkey, ServiceDid, SubjectNumber, UnixSeconds, Visibility,
 };
 use url::Url;
 
@@ -471,19 +471,39 @@ async fn seed_repo<H: HttpTransport, C: Clock>(
         .map_err(|error| XrpcError::invalid_request(error.to_string()))?;
     let rkey = RepoRkey::from_repo_name(&name)
         .map_err(|error| XrpcError::invalid_request(error.to_string()))?;
-    if let Some(record) = read_registry_record(state, &repo_did).await?
-        && record.retired_at.is_some()
-    {
-        return Err(XrpcError::conflict(
-            "the repo's shadow was retired by a handover ack, so it no longer accepts seeds",
-        ));
+    if let Some(record) = read_registry_record(state, &repo_did).await? {
+        if record.visibility == Visibility::Private && !record.owner.is(&state.service_owner) {
+            return Err(crate::reads::repo_not_found());
+        }
+        if !record.fostered {
+            return Err(XrpcError::conflict(
+                "the owner, name or repo DID is already taken",
+            ));
+        }
+        if record.retired_at.is_some() {
+            return Err(XrpcError::conflict(
+                "the repo's shadow was retired by a handover ack, so it no longer accepts seeds",
+            ));
+        }
     }
     let (repo_did, key) = match hosted(state, &owner, &rkey)? {
         Some(existing) => {
-            if existing != repo_did {
-                return Err(XrpcError::conflict(
-                    "that owner and name is already fostered under a different repo DID",
-                ));
+            match state.index.visibility_of(&existing) {
+                Resolved::Ready(Some(Visibility::Private)) if !owner.is(&state.service_owner) => {
+                    return Err(crate::reads::repo_not_found());
+                }
+                Resolved::Ready(Some(_)) => {}
+                Resolved::Ready(None) => return Err(crate::reads::repo_not_found()),
+                Resolved::Warming => return Err(warming()),
+            }
+            match state.index.is_fostered(&existing) {
+                Resolved::Ready(true) if existing == repo_did => {}
+                Resolved::Ready(_) => {
+                    return Err(XrpcError::conflict(
+                        "the owner, name or repo DID is already taken",
+                    ));
+                }
+                Resolved::Warming => return Err(warming()),
             }
             let actor = AccountDid::from(owner.clone());
             match crate::social::replace_manifest(
@@ -552,11 +572,9 @@ async fn upload_blob<H: HttpTransport, C: Clock>(
 ) -> Result<Response, XrpcError> {
     let state = &foster.state;
     state.legacy_admin_authorize(&headers)?;
-    match state.index.rkey_of(&params.repo_did) {
-        Resolved::Ready(Some(_)) => {}
-        Resolved::Ready(None) => {
-            return Err(XrpcError::not_found("No such repository on this knot"));
-        }
+    match state.index.is_fostered(&params.repo_did) {
+        Resolved::Ready(true) => {}
+        Resolved::Ready(false) => return Err(crate::reads::repo_not_found()),
         Resolved::Warming => return Err(warming()),
     }
     let store = state

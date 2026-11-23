@@ -245,7 +245,7 @@ pub(crate) async fn cancel<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state.authenticate(&headers, &method).await?.into_did();
+    let (actor, viewer) = crate::actor_and_viewer(state.authenticate(&headers, &method).await?);
     let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
     if !can_admin_knot(&acl, &actor).is_allowed() {
         return Err(XrpcError::forbidden(
@@ -253,11 +253,13 @@ pub(crate) async fn cancel<H: HttpTransport, C: Clock>(
         ));
     }
     let input: CancelInput = decode(&body)?;
+    let grant = crate::reads::require_hosted(&state, input.repo_did.clone(), &viewer)?;
+    let kv = state
+        .repo_kv(&grant)
+        .map_err(|error| XrpcError::internal(error.to_string()))?;
     if let Some(running) = state.handover_sessions.stop(&input.repo_did) {
         running.cancel();
     }
-    let kv =
-        repo_kv(&state, &input.repo_did).map_err(|error| XrpcError::internal(error.to_string()))?;
     if !crate::has(&kv, RepoKvKey::HandoverJob) {
         return Err(XrpcError::not_found(format!(
             "{} has no handover job to abandon",

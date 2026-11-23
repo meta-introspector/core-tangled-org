@@ -667,6 +667,14 @@ impl World {
         })
     }
 
+    pub fn fostering_administered_by(secret: &str, admin: AccountDid) -> Self {
+        Self::tailored(WorldSetup {
+            admins: BTreeSet::from([admin]),
+            legacy_admin_secret: knot_xrpc::legacy_admin::LegacyAdminSecret::new(secret).ok(),
+            ..WorldSetup::default()
+        })
+    }
+
     pub fn fostering_with_grace(secret: &str) -> Self {
         let limits = knot_runtime::HttpLimits {
             block_private_addresses: false,
@@ -1158,8 +1166,31 @@ impl World {
         self.state.index.refresh_registry().unwrap();
     }
 
+    pub fn register_for(
+        &self,
+        owner: &OwnerDid,
+        did: &RepoDid,
+        name: &RepoName,
+        visibility: knot_types::Visibility,
+    ) {
+        let rkey = RepoRkey::from_repo_name(name).unwrap();
+        self.write_registration_for(owner, did, name, &rkey, visibility);
+        self.state.index.refresh_registry().unwrap();
+    }
+
     pub fn write_registration(
         &self,
+        did: &RepoDid,
+        name: &RepoName,
+        rkey: &RepoRkey,
+        visibility: knot_types::Visibility,
+    ) {
+        self.write_registration_for(&owner_did(), did, name, rkey, visibility);
+    }
+
+    fn write_registration_for(
+        &self,
+        owner: &OwnerDid,
         did: &RepoDid,
         name: &RepoName,
         rkey: &RepoRkey,
@@ -1170,7 +1201,7 @@ impl World {
         let home = CobHome::from(&self.state.knot_did);
         let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
         let registration = Registration::new(
-            owner_did(),
+            owner.clone(),
             rkey.clone(),
             name.clone(),
             did.clone(),
