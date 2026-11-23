@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { didOf } from "#lib/api/syntax.ts";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import type { Fetch } from "#lib/fetch.ts";
@@ -11,13 +11,19 @@ vi.mock("#lib/auth/agent.ts", () => ({
 }));
 
 vi.mock("#lib/api/knot.ts", () => ({
-	knotCapabilities: async () => null
+	knotCapabilities: async () => ["knot-repo-token-mint"]
+}));
+
+vi.mock("#lib/api/cob.ts", () => ({
+	knotProcedure: async () => ({ token: "repo-token" })
 }));
 
 const { approvePipeline, declareRepo, retryPipeline } = await import("#lib/api/pipelineActions.ts");
 const agent = { sub: "did:plc:nel" } as unknown as OAuthUserAgent;
 const target = { repoDid: didOf("did:plc:repoproof") };
 const spindle = new URL("https://spindle.test");
+
+afterEach(() => vi.unstubAllGlobals());
 
 const answer = (status: number, body?: unknown) => {
 	const fetch = vi.fn<Fetch>(
