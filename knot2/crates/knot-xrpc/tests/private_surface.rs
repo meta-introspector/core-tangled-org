@@ -2887,3 +2887,47 @@ async fn a_link_to_a_param_less_read_has_no_dangling_ampersand() {
         "{url}"
     );
 }
+
+#[tokio::test]
+async fn private_git_content_is_not_stored() {
+    let world = World::new();
+    let repo = site(&world, "cache", Visibility::Private, Depth::Bare, true).await;
+    let audience = knot_audience();
+    let mut failures = Vec::new();
+    for (lxm, query) in [
+        ("org.tangled.git.getBlob", "path=README.md"),
+        ("org.tangled.git.getArchive", "prefix=cache-main"),
+    ] {
+        let uri = format!("/xrpc/{lxm}?repo={}&ref=main&{query}", repo.did);
+        let get = || {
+            let token = jwt(lxm, &owner(), &audience, LIVE);
+            Request::get(uri.as_str()).header(header::AUTHORIZATION, token)
+        };
+        let mut check = |expected, status, headers: &http::HeaderMap| {
+            assert_eq!(status, expected, "{lxm}");
+            let cache = headers.get(header::CACHE_CONTROL);
+            if !cache.is_some_and(|value| value == "no-store") {
+                failures.push((lxm, status, cache.cloned()));
+            }
+        };
+        let (status, headers, _) = oneshot(&world.router, get().body(Body::empty()).unwrap()).await;
+        check(StatusCode::OK, status, &headers);
+
+        let conditional = get()
+            .header(header::IF_NONE_MATCH, &headers[header::ETAG])
+            .body(Body::empty())
+            .unwrap();
+        let (status, headers, _) = oneshot(&world.router, conditional).await;
+        check(StatusCode::NOT_MODIFIED, status, &headers);
+
+        if lxm == "org.tangled.git.getArchive" {
+            let range = get()
+                .header(header::RANGE, "bytes=0-3")
+                .body(Body::empty())
+                .unwrap();
+            let (status, headers, _) = oneshot(&world.router, range).await;
+            check(StatusCode::PARTIAL_CONTENT, status, &headers);
+        }
+    }
+    assert!(failures.is_empty(), "expected no-store: {failures:?}");
+}

@@ -23,6 +23,7 @@ use knot_index::Resolved;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{
     AuthorName, BranchName, Email, Oid, RefName, RepoDid, RepoPath, TagName, UnixSeconds,
+    Visibility,
 };
 
 use crate::error::XrpcError;
@@ -792,20 +793,33 @@ fn quoted_etag(digest: &[u8]) -> String {
     format!("\"{}\"", knot_types::lowercase_hex(digest))
 }
 
+fn file_cache_control(index: &knot_index::Index, grant: &ReadGrant) -> &'static str {
+    match index.visibility_of(grant.repo()) {
+        Resolved::Ready(Some(Visibility::Public)) => "no-cache",
+        _ => "no-store",
+    }
+}
+
 // the lexicon pins this query to raw bytes, so every blob rides
 // application/octet-stream behind nosniff and a sandbox, whatever
 // the content sniffs as
-fn serve_blob(headers: &HeaderMap, contents: Vec<u8>) -> Response {
+fn serve_blob(headers: &HeaderMap, contents: Vec<u8>, cache: &str) -> Response {
     let etag = quoted_etag(&Sha256::digest(&contents));
     if etag_matches(headers, &etag) {
-        return StatusCode::NOT_MODIFIED.into_response();
+        let mut response = StatusCode::NOT_MODIFIED.into_response();
+        if cache == "no-store" {
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        }
+        return response;
     }
     (
         StatusCode::OK,
         [
             (header::ETAG, etag),
             (header::CONTENT_TYPE, "application/octet-stream".to_string()),
-            (header::CACHE_CONTROL, "no-cache".to_string()),
+            (header::CACHE_CONTROL, cache.to_owned()),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
             (header::CONTENT_SECURITY_POLICY, RAW_CSP.to_string()),
         ],
@@ -824,6 +838,7 @@ pub(crate) async fn repo_blob<H: HttpTransport, C: Clock>(
     if params.path.as_str().is_empty() {
         return Err(XrpcError::invalid_request("missing path parameter"));
     }
+    let cache = file_cache_control(&state.index, &grant);
     let repos = state.repos.clone();
     run_blocking(move || {
         let repo = open(&repos, &grant)?;
@@ -855,7 +870,7 @@ pub(crate) async fn repo_blob<H: HttpTransport, C: Clock>(
             .ok()
             .flatten()
             .ok_or_else(file_not_found)?;
-        Ok(serve_blob(&headers, contents))
+        Ok(serve_blob(&headers, contents, cache))
     })
     .await
 }
@@ -1588,6 +1603,7 @@ pub(crate) async fn repo_archive<H: HttpTransport, C: Clock>(
         return Err(XrpcError::invalid_request("missing ref parameter"));
     }
     let grant = require_readable(&state, &headers, &method, params.repo).await?;
+    let cache = file_cache_control(&state.index, &grant);
     let format = params.format;
     let format_name = format.name();
     let archive_prefix = params.prefix.0.clone();
@@ -1634,7 +1650,7 @@ pub(crate) async fn repo_archive<H: HttpTransport, C: Clock>(
             [
                 (header::ETAG, etag),
                 (header::LINK, link),
-                (header::CACHE_CONTROL, "no-cache".to_string()),
+                (header::CACHE_CONTROL, cache.to_owned()),
             ],
         )
             .into_response());
@@ -1700,7 +1716,7 @@ pub(crate) async fn repo_archive<H: HttpTransport, C: Clock>(
     headers.insert(header::CONTENT_DISPOSITION, header_value(&disposition)?);
     headers.insert(header::LINK, header_value(&link)?);
     headers.insert(header::ETAG, header_value(&etag)?);
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
     Ok(response)
 }
 
