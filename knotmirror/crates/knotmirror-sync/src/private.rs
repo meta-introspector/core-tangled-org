@@ -11,9 +11,8 @@ use jacquard_common::types::did::Did;
 use knotmirror_db::{Db, DbError, PrivateRepoRow};
 use knotmirror_git::layout::PrivateLayout;
 use knotmirror_types::{KnotHost, KnotPolicy, KnotRepoUrl as _, PrivateNotice, ServiceSigner};
-use serde::de::DeserializeOwned;
 use thiserror::Error;
-use tokio::sync::{Notify, OwnedSemaphorePermit, mpsc};
+use tokio::sync::{Notify, OnceCell, OwnedSemaphorePermit, mpsc};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use tracing::{debug, info, warn};
@@ -23,6 +22,11 @@ use crate::admission::BackfillAdmission;
 use crate::runner::{Outcome, Queue, Runner};
 use crate::task::{BackfillError, fetch_into, knot_host};
 use crate::{Directory, SyncConfig};
+
+mod host;
+
+pub use self::host::NotifyUpstream;
+use self::host::{Registration, get_json, list_hosts, safe_host};
 
 const DESCRIBE_KNOT: &str = "org.tangled.knot.describeKnot";
 const LIST_SPACES: &str = "org.tangled.space.listSpaces";
@@ -81,7 +85,13 @@ pub struct PrivateRuntime {
     /// hydrant lists hostnames with no scheme and they get this one. https outside tests
     pub knot_scheme: &'static str,
     pub signer: Arc<ServiceSigner>,
+    pub notify: Option<Arc<NotifyUpstream>>,
     pub notices: mpsc::Receiver<PrivateNotice>,
+}
+
+#[derive(serde::Deserialize)]
+struct Described {
+    did: Did,
 }
 
 struct Space {
@@ -212,6 +222,13 @@ impl Drop for Run {
     }
 }
 
+#[derive(Default)]
+struct HostRound {
+    known: HashSet<String>,
+    pending: Option<HashSet<String>>,
+    uncertain: HashSet<String>,
+}
+
 struct Shared {
     db: Db,
     clock: Arc<dyn Clock>,
@@ -230,7 +247,8 @@ struct Shared {
     wanted: Mutex<HashSet<Did>>,
     /// repos whose db row failed to drop, retried every tick
     dropping: Mutex<HashSet<Did>>,
-    boot_hosts: tokio::sync::Mutex<Option<HashSet<String>>>,
+    hosts: tokio::sync::Mutex<HostRound>,
+    notify: Option<Arc<NotifyUpstream>>,
     listings: Arc<Listings>,
     jobs_done: Notify,
 }
@@ -261,7 +279,8 @@ impl PrivateWorker {
             commit: tokio::sync::Mutex::new(()),
             wanted: Mutex::new(HashSet::new()),
             dropping: Mutex::new(HashSet::new()),
-            boot_hosts: tokio::sync::Mutex::new(None),
+            hosts: tokio::sync::Mutex::default(),
+            notify: rt.notify,
             listings: Arc::default(),
             jobs_done: Notify::new(),
         };
@@ -324,7 +343,7 @@ impl PrivateWorker {
     async fn on_tick(&mut self) {
         self.shared.drop_pending().await;
         self.shared.retire_published().await;
-        if self.shared.boot_sync_pending() {
+        if self.shared.notify.is_some() || self.shared.boot_sync_pending() {
             self.spawn_job(|shared| async move { shared.sync_hosts().await });
         }
         self.spawn_job(|shared| async move { shared.refresh_expiring().await });
@@ -406,50 +425,92 @@ impl Shared {
     }
 
     fn boot_sync_pending(&self) -> bool {
-        self.boot_hosts
-            .try_lock()
-            .is_ok_and(|hosts| hosts.as_ref().is_none_or(|hosts| !hosts.is_empty()))
+        self.hosts.try_lock().is_ok_and(|hosts| {
+            hosts
+                .pending
+                .as_ref()
+                .is_none_or(|pending| !pending.is_empty())
+        })
     }
 
     async fn sync_hosts(&self) {
-        let Ok(mut pending) = self.boot_hosts.try_lock() else {
+        let Ok(mut round) = self.hosts.try_lock() else {
             return;
         };
-        let discovered = match &*pending {
-            Some(hosts) if hosts.is_empty() => return,
-            Some(_) => None,
-            None => Some(match self.list_hosts().await {
-                Ok(hosts) => hosts,
+        if round.pending.is_none() || self.notify.is_some() {
+            match list_hosts(&self.ops, &self.hydrant).await {
+                Ok(hosts) => round.known = hosts,
                 Err(error) => {
                     warn!(%error, "host discovery failed");
-                    return;
-                }
-            }),
-        };
-        let held = match self.db.private_repos().await {
-            Ok(held) => held,
-            Err(error) => {
-                warn!(%error, "listing held repos failed");
-                return;
-            }
-        };
-        let hosts = pending.take().or(discovered).unwrap_or_default();
-        let held = &held;
-        let failed = futures::stream::iter(hosts)
-            .map(|host| async move {
-                match self.sync_host(&host, held).await {
-                    Ok(()) => None,
-                    Err(error) => {
-                        debug!(hostname = %host, %error, "no spaces listing, trying again next tick");
-                        Some(host)
+                    if round.pending.is_none() {
+                        return;
                     }
                 }
+            }
+        }
+        let hosts = if self.notify.is_some() {
+            &round.known
+        } else {
+            let hosts = round.pending.as_ref().unwrap_or(&round.known);
+            if hosts.is_empty() && round.pending.is_some() {
+                return;
+            }
+            hosts
+        };
+        let held = &OnceCell::new();
+        let pending = &round.pending;
+        let uncertain = &round.uncertain;
+        let (pending, uncertain) = futures::stream::iter(hosts.iter().cloned())
+            .map(|hostname| async move {
+                let host = safe_host(self.policy, self.scheme, &hostname)?;
+                let registration = match &self.notify {
+                    Some(notify) => notify.register_notify(&host).await,
+                    None => Registration::Refused,
+                };
+                // a lost register reply can still stick and make the retry answer `created: false`
+                let needs_listing = pending
+                    .as_ref()
+                    .is_none_or(|pending| pending.contains(&hostname))
+                    || matches!(registration, Registration::Accepted { created }
+                        if created || uncertain.contains(&hostname));
+                let failed = if needs_listing {
+                    let result = async {
+                        let held = held.get_or_try_init(|| self.db.private_repos()).await?;
+                        self.sync_host(&host, held).await
+                    }
+                    .await;
+                    if let Err(error) = result {
+                        debug!(hostname, %error, "no spaces listing, trying again next tick");
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                };
+                let uncertain = matches!(registration, Registration::Uncertain);
+                (failed || uncertain).then_some((hostname, failed, uncertain))
             })
             .buffer_unordered(HOST_CONCURRENCY)
             .filter_map(futures::future::ready)
-            .collect()
+            .fold(
+                (HashSet::new(), HashSet::new()),
+                |(mut pending, mut uncertain), (host, failed, may_have_registered)| async move {
+                    if failed {
+                        pending.insert(host.clone());
+                    }
+                    if may_have_registered {
+                        uncertain.insert(host);
+                    }
+                    (pending, uncertain)
+                },
+            )
             .await;
-        *pending = Some(failed);
+        round.pending = Some(pending);
+        round.uncertain = uncertain;
+        if self.notify.is_none() {
+            round.known.clear();
+        }
         self.retire_published().await;
     }
 
@@ -653,19 +714,13 @@ impl Shared {
         }
     }
 
-    async fn sync_host(&self, hostname: &str, held: &[PrivateRepoRow]) -> Result<(), PrivateError> {
-        let host = match self
-            .policy
-            .safe_knot_host(&format!("{}://{hostname}", self.scheme))
-        {
-            Ok(host) => host,
-            Err(reason) => {
-                debug!(hostname, reason, "host isn't a usable knot");
-                return Ok(());
-            }
-        };
+    async fn sync_host(
+        &self,
+        host: &KnotHost,
+        held: &[PrivateRepoRow],
+    ) -> Result<(), PrivateError> {
         let run = self.listings.begin_when_free(host.url().as_str()).await;
-        let spaces = match self.list_spaces(&host).await {
+        let spaces = match self.list_spaces(host).await {
             Ok(spaces) => spaces,
             Err(error) => {
                 self.retire_unreachable(host.url().as_str(), &run).await;
@@ -681,11 +736,11 @@ impl Shared {
         for space in &spaces {
             let held_here = here.contains(&space.did);
             // any knot can list any repo, but only the one its did doc names can hand us a new one
-            if !held_here && !self.lives_on(&host, &space.did).await {
+            if !held_here && !self.lives_on(host, &space.did).await {
                 continue;
             }
             listed.insert(&space.did);
-            self.hold(&host, space, held_here, &run).await;
+            self.hold(host, space, held_here, &run).await;
         }
         for repo in here.difference(&listed) {
             debug!(repo = %repo, "the knot stopped listing the repo, dropping it");
@@ -839,26 +894,22 @@ impl Shared {
             default_branch: String,
         }
         let token = self.signer.token(did.as_str(), GET_RECORD, self.now_secs());
-        let record: Record = self
-            .get_json(
-                host,
-                GET_RECORD,
-                &[
-                    ("repo", did.as_str()),
-                    ("collection", REFS_COLLECTION),
-                    ("rkey", REFS_RKEY),
-                ],
-                Some(token),
-            )
-            .await?;
+        let record: Record = get_json(
+            &self.http,
+            host,
+            GET_RECORD,
+            &[
+                ("repo", did.as_str()),
+                ("collection", REFS_COLLECTION),
+                ("rkey", REFS_RKEY),
+            ],
+            Some(token),
+        )
+        .await?;
         Ok(record.value.default_branch)
     }
 
     async fn list_spaces(&self, host: &KnotHost) -> Result<Vec<Space>, PrivateError> {
-        #[derive(serde::Deserialize)]
-        struct Described {
-            did: String,
-        }
         #[derive(serde::Deserialize)]
         struct Page {
             #[serde(default)]
@@ -871,7 +922,7 @@ impl Shared {
             #[serde(rename = "expiresAt")]
             expires_at: Option<String>,
         }
-        let knot: Described = self.get_json(host, DESCRIBE_KNOT, &[], None).await?;
+        let knot: Described = get_json(&self.http, host, DESCRIBE_KNOT, &[], None).await?;
         let mut spaces = Vec::new();
         let mut cursor: Option<String> = None;
         for _ in 0..PAGE_LIMIT {
@@ -880,10 +931,10 @@ impl Shared {
                 query.push(("cursor", cursor));
             }
             // the token audience is the knot's did because listSpaces names no repo
-            let token = self.signer.token(&knot.did, LIST_SPACES, self.now_secs());
-            let page: Page = self
-                .get_json(host, LIST_SPACES, &query, Some(token))
-                .await?;
+            let token = self
+                .signer
+                .token(knot.did.as_str(), LIST_SPACES, self.now_secs());
+            let page: Page = get_json(&self.http, host, LIST_SPACES, &query, Some(token)).await?;
             spaces.extend(page.spaces.into_iter().filter_map(|view| {
                 let did = Did::new_owned(&view.uri).ok()?;
                 let expires_at = DateTime::parse_from_rfc3339(view.expires_at.as_deref()?)
@@ -900,101 +951,6 @@ impl Shared {
             }
         }
         Err(PrivateError::Truncated)
-    }
-
-    async fn list_hosts(&self) -> Result<HashSet<String>, PrivateError> {
-        #[derive(serde::Deserialize)]
-        struct Page {
-            #[serde(default)]
-            hosts: Vec<Host>,
-            cursor: Option<String>,
-        }
-        #[derive(serde::Deserialize)]
-        struct Host {
-            hostname: String,
-            status: Option<String>,
-        }
-        let mut hosts = HashSet::new();
-        let mut cursor: Option<String> = None;
-        for _ in 0..PAGE_LIMIT {
-            let mut url = self.hydrant.clone();
-            url.set_path("/xrpc/com.atproto.sync.listHosts");
-            {
-                let mut pairs = url.query_pairs_mut();
-                pairs.append_pair("limit", "1000");
-                if let Some(cursor) = cursor.as_deref() {
-                    pairs.append_pair("cursor", cursor);
-                }
-            }
-            let page: Page = self
-                .read_json(self.ops.get(url.clone()), url.as_str())
-                .await?;
-            hosts.extend(
-                page.hosts
-                    .into_iter()
-                    .filter(|host| host.status.as_deref() != Some("banned"))
-                    .map(|host| host.hostname),
-            );
-            cursor = page.cursor;
-            if cursor.is_none() {
-                return Ok(hosts);
-            }
-        }
-        Err(PrivateError::Truncated)
-    }
-
-    async fn get_json<T: DeserializeOwned>(
-        &self,
-        host: &KnotHost,
-        nsid: &str,
-        query: &[(&str, &str)],
-        token: Option<String>,
-    ) -> Result<T, PrivateError> {
-        let mut url = host.url().clone();
-        url.set_path(&format!("/xrpc/{nsid}"));
-        if !query.is_empty() {
-            url.query_pairs_mut().extend_pairs(query);
-        }
-        let mut request = self.http.get(url.clone());
-        if let Some(token) = token {
-            request = request.bearer_auth(token);
-        }
-        self.read_json(request, url.as_str()).await
-    }
-
-    async fn read_json<T: DeserializeOwned>(
-        &self,
-        request: reqwest::RequestBuilder,
-        url: &str,
-    ) -> Result<T, PrivateError> {
-        let request_error = |error: reqwest::Error| PrivateError::Request {
-            url: url.to_owned(),
-            error: error.to_string(),
-        };
-        let mut response = request
-            .timeout(REQUEST_TIMEOUT)
-            .send()
-            .await
-            .map_err(request_error)?;
-        let status = response.status();
-        let mut body = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(request_error)? {
-            body.extend_from_slice(&chunk);
-            if body.len() > MAX_BODY_BYTES {
-                return Err(PrivateError::TooLarge(url.to_owned()));
-            }
-        }
-        if !status.is_success() {
-            return Err(PrivateError::Status {
-                url: url.to_owned(),
-                status,
-                error: error_name(&body),
-            });
-        }
-        serde_json::from_slice(&body).map_err(|e| PrivateError::Decode {
-            url: url.to_owned(),
-            error: e.to_string(),
-        })
     }
 }
 

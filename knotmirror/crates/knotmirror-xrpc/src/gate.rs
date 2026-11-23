@@ -592,11 +592,10 @@ mod tests {
         .with_proxy(
             vec![ProxiedService {
                 did: Did::new_owned(bobbin.did.as_str()).unwrap(),
-                notify: Vec::new(),
                 lxm: listed.iter().map(|m| Nsid::new_owned(m).unwrap()).collect(),
             }],
             None,
-            http,
+            None,
         )
         .unwrap();
         let private = PrivateLayout::new(private_root.clone());

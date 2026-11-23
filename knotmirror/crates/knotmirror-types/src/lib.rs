@@ -1,7 +1,9 @@
 pub mod jacquard_ext;
+mod notify;
 mod signer;
 
 pub use bobbin_knot_proxy::KnotHost;
+pub use notify::{CONFIRM_NOTIFY, NotifyClient, REGISTER_NOTIFY, random_notify_value};
 pub use signer::ServiceSigner;
 
 use bobbin_runtime::Clock;
@@ -31,8 +33,6 @@ pub enum PrivateNotice {
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct ProxiedService {
     pub did: jacquard_common::types::did::Did,
-    #[serde(default)]
-    pub notify: Vec<OpsEndpoint>,
     pub lxm: Vec<jacquard_common::types::nsid::Nsid>,
 }
 
@@ -48,8 +48,15 @@ impl KnotPolicy {
         if self.require_https && host.url().scheme() != "https" {
             return Err("is not https");
         }
-        if !self.allow_private && host.private_literal_reason().is_some() {
-            return Err("is a private address");
+        if !self.allow_private {
+            let blocked_ip = match host.url().host() {
+                Some(url::Host::Ipv4(ip)) => knot_runtime::is_blocked_ip(ip.into()),
+                Some(url::Host::Ipv6(ip)) => knot_runtime::is_blocked_ip(ip.into()),
+                _ => host.private_literal_reason().is_some(),
+            };
+            if blocked_ip {
+                return Err("is a private address");
+            }
         }
         Ok(host)
     }
@@ -102,6 +109,10 @@ impl OpsEndpoint {
         url.to_string()
     }
 
+    pub fn as_str(&self) -> &str {
+        self.url.as_str()
+    }
+
     pub fn xrpc(&self, nsid: &str) -> String {
         self.joined(&format!("xrpc/{nsid}"))
     }
@@ -116,7 +127,25 @@ impl<'de> serde::Deserialize<'de> for OpsEndpoint {
 
 #[cfg(test)]
 mod ops_endpoint_tests {
-    use super::OpsEndpoint;
+    use super::{KnotPolicy, OpsEndpoint};
+
+    #[test]
+    fn guarded_endpoints_refuse_ip_literals_that_dns_filtering_cannot_see() {
+        let policy = KnotPolicy {
+            allow_private: false,
+            require_https: true,
+        };
+        for endpoint in [
+            "https://0.1.2.3",
+            "https://[64:ff9b::7f00:1]",
+            "https://sub.localhost",
+        ] {
+            assert_eq!(
+                policy.safe_knot_host(endpoint).unwrap_err(),
+                "is a private address"
+            );
+        }
+    }
 
     #[test]
     fn ops_endpoint_joins_paths_onto_good_base() {

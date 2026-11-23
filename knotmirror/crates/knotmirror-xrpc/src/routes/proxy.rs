@@ -2,20 +2,26 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::{Body, Bytes};
-use axum::extract::{Query, State};
+use axum::extract::{DefaultBodyLimit, Query, State};
 use axum::http::{HeaderMap, Uri, header};
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bobbin_knot_proxy::KnotHost;
-use bobbin_runtime::Clock;
+use bobbin_runtime::{Clock, OsEntropy};
 use chrono::SecondsFormat;
 use futures::StreamExt as _;
 use jacquard_axum::service_auth::ServiceAuthConfig;
 use jacquard_common::types::did::Did;
-use knotmirror_types::{KnotPolicy, OpsEndpoint, PrivateNotice, ProxiedService, ServiceSigner};
+use knotmirror_db::{NotifyRegistration, NotifySave};
+use knotmirror_types::{
+    CONFIRM_NOTIFY, KnotPolicy, NotifyClient, OpsEndpoint, PrivateNotice, ProxiedService,
+    REGISTER_NOTIFY, ServiceSigner, now_us, random_notify_value,
+};
 use serde_json::{Value, json};
 use service_jwt::Token;
+use sha2::{Digest as _, Sha256};
 use tangled_axum::atproto::{ClaimsPolicy, ExtractAnyServiceAuth, Method};
 use tracing::warn;
 
@@ -71,7 +77,7 @@ pub struct Proxy {
     auth: ServiceAuthConfig<Arc<Directory>>,
     signer: Arc<ServiceSigner>,
     knots: reqwest::Client,
-    ops: reqwest::Client,
+    notify: Option<Arc<NotifyClient>>,
     knot_policy: KnotPolicy,
     clock: Arc<dyn Clock>,
     knot_dids: moka::future::Cache<String, String>,
@@ -85,7 +91,7 @@ impl Proxy {
         auth: ServiceAuthConfig<Arc<Directory>>,
         signer: Arc<ServiceSigner>,
         knots: reqwest::Client,
-        ops: reqwest::Client,
+        notify: Option<Arc<NotifyClient>>,
         knot_policy: KnotPolicy,
         clock: Arc<dyn Clock>,
     ) -> Result<Self, String> {
@@ -96,7 +102,7 @@ impl Proxy {
             auth,
             signer,
             knots,
-            ops,
+            notify,
             knot_policy,
             clock,
             knot_dids: moka::future::Cache::builder()
@@ -194,30 +200,78 @@ impl Proxy {
             .await
     }
 
-    async fn tell(
+    async fn post_to(
         &self,
-        service: &ProxiedService,
-        notify: &OpsEndpoint,
+        did: &str,
+        endpoint: &OpsEndpoint,
         method: &str,
-        body: &Bytes,
-    ) -> Result<(), String> {
-        let url = notify.xrpc(method);
+        body: Bytes,
+    ) -> Result<reqwest::Response, String> {
+        self.knot_policy.safe_knot_host(endpoint.as_str())?;
+        let url = endpoint.xrpc(method);
         let response = self
-            .ops
+            .knots
             .post(&url)
-            .bearer_auth(
-                self.signer
-                    .token(service.did.as_str(), method, self.now_secs()),
-            )
+            .bearer_auth(self.signer.token(did, method, self.now_secs()))
             .header(header::CONTENT_TYPE, "application/json")
-            .body(body.clone())
+            .body(body)
             .timeout(NOTICE_TIMEOUT)
             .send()
             .await
             .map_err(|e| format!("{url}: {e}"))?;
         match response.status() {
-            status if status.is_success() => Ok(()),
+            status if status.is_success() => Ok(response),
             status => Err(format!("{url} answered {status}")),
+        }
+    }
+
+    async fn confirm_endpoint(&self, did: &str, endpoint: &OpsEndpoint, token: &str) -> bool {
+        let challenge = random_notify_value(&OsEntropy);
+        let body = Bytes::from(json!({ "token": token, "challenge": challenge }).to_string());
+        let Ok(mut response) = self.post_to(did, endpoint, CONFIRM_NOTIFY, body).await else {
+            return false;
+        };
+        let mut body = Vec::new();
+        loop {
+            match response.chunk().await {
+                Ok(Some(chunk)) if body.len() + chunk.len() <= 1024 => {
+                    body.extend_from_slice(&chunk);
+                }
+                Ok(None) => break,
+                _ => return false,
+            }
+        }
+        serde_json::from_slice::<Value>(&body).is_ok_and(|body| body["challenge"] == challenge)
+    }
+
+    async fn tell(
+        &self,
+        db: &knotmirror_db::Db,
+        registration: NotifyRegistration,
+        method: &str,
+        body: Bytes,
+    ) -> Result<(), String> {
+        let result = match OpsEndpoint::parse(&registration.endpoint) {
+            Ok(endpoint) => self
+                .post_to(&registration.did, &endpoint, method, body)
+                .await
+                .map(|_| ()),
+            Err(error) => Err(error),
+        };
+        let Err(error) = result else {
+            return db
+                .record_notify_success(registration.id)
+                .await
+                .map_err(|error| error.to_string());
+        };
+        if db
+            .record_notify_failure(registration.id, now_us(self.clock.as_ref()))
+            .await
+            .map_err(|error| error.to_string())?
+        {
+            Err(error)
+        } else {
+            Ok(())
         }
     }
 }
@@ -244,7 +298,7 @@ pub(crate) fn nsids() -> impl Iterator<Item = &'static str> {
     READS
         .iter()
         .copied()
-        .chain([LIST_PRIVATE_REPOS])
+        .chain([LIST_PRIVATE_REPOS, REGISTER_NOTIFY, CONFIRM_NOTIFY])
         .chain(NOTICES.iter().map(|(method, _)| *method))
 }
 
@@ -264,6 +318,16 @@ pub(crate) fn routes(router: Router<AppState>) -> Router<AppState> {
         &format!("/xrpc/{LIST_PRIVATE_REPOS}"),
         get(list_private_repos),
     );
+    let body_limit = DefaultBodyLimit::max(4 * 1024);
+    let router = router
+        .route(
+            &format!("/xrpc/{REGISTER_NOTIFY}"),
+            post(register_notify).layer(body_limit),
+        )
+        .route(
+            &format!("/xrpc/{CONFIRM_NOTIFY}"),
+            post(confirm_notify).layer(body_limit),
+        );
     NOTICES.iter().fold(router, |router, &(method, kind)| {
         router.route(
             &format!("/xrpc/{method}"),
@@ -407,6 +471,110 @@ async fn list_private_repos(
         .map_err(|e| XrpcError::Internal(e.to_string()))
 }
 
+fn registration_body(body: &Bytes) -> Result<Value, XrpcError> {
+    serde_json::from_slice(body)
+        .map_err(|_| XrpcError::InvalidRequest("registration body isn't json".to_owned()))
+}
+
+fn registration_secret<'a>(body: &'a Value, key: &str) -> Result<(&'a str, Vec<u8>), XrpcError> {
+    body[key]
+        .as_str()
+        .filter(|field| !field.is_empty() && field.len() <= 128)
+        .and_then(|field| {
+            URL_SAFE_NO_PAD
+                .decode(field)
+                .ok()
+                .map(|bytes| (field, bytes))
+        })
+        .ok_or_else(|| XrpcError::InvalidRequest(format!("{key} must be unpadded base64url")))
+}
+
+async fn register_notify(
+    State(state): State<AppState>,
+    ExtractAnyServiceAuth(auth): ExtractAnyServiceAuth,
+    body: Bytes,
+) -> Result<Json<Value>, XrpcError> {
+    let proxy = proxy(&state)?;
+    proxy.admit(&auth, REGISTER_NOTIFY).await?;
+    let claims = auth.unverified();
+    let did = claims.iss.as_str();
+    if !proxy
+        .services
+        .iter()
+        .any(|service| service.did.as_str() == did)
+    {
+        return Err(XrpcError::Unauthorized("not a proxied service".to_owned()));
+    }
+    let body = registration_body(&body)?;
+    let endpoint = body["endpoint"]
+        .as_str()
+        .filter(|endpoint| endpoint.len() <= 2048)
+        .ok_or_else(|| XrpcError::InvalidRequest("registration needs an endpoint".to_owned()))?;
+    let endpoint = OpsEndpoint::parse(endpoint).map_err(XrpcError::InvalidRequest)?;
+    proxy
+        .knot_policy
+        .safe_knot_host(endpoint.as_str())
+        .map_err(|reason| XrpcError::InvalidRequest(format!("endpoint {reason}")))?;
+    let (token, bytes) = registration_secret(&body, "token")?;
+    let token_hash = Sha256::digest(bytes);
+    let previous = state
+        .db
+        .notify_registration_version(did, endpoint.as_str(), &token_hash)
+        .await
+        .map_err(|error| XrpcError::Internal(error.to_string()))?;
+    if previous.is_some_and(|(_, same_token)| same_token) {
+        return Ok(Json(json!({ "created": false })));
+    }
+    if !proxy.confirm_endpoint(did, &endpoint, token).await {
+        return Err(XrpcError::InvalidRequest(
+            "endpoint did not confirm registration".to_owned(),
+        ));
+    }
+    let saved = state
+        .db
+        .save_notify_registration(
+            did,
+            endpoint.as_str(),
+            &token_hash,
+            previous.map(|(id, _)| id),
+        )
+        .await
+        .map_err(|error| XrpcError::Internal(error.to_string()))?;
+    match saved {
+        NotifySave::Created => Ok(Json(json!({ "created": true }))),
+        NotifySave::Unchanged => Ok(Json(json!({ "created": false }))),
+        NotifySave::Full => Err(XrpcError::InvalidRequest(
+            "too many notify registrations".to_owned(),
+        )),
+        NotifySave::Superseded => Err(XrpcError::Unavailable(
+            "registration changed during confirmation".to_owned(),
+        )),
+    }
+}
+
+async fn confirm_notify(
+    State(state): State<AppState>,
+    ExtractAnyServiceAuth(auth): ExtractAnyServiceAuth,
+    body: Bytes,
+) -> Result<Json<Value>, XrpcError> {
+    let proxy = proxy(&state)?;
+    proxy.admit(&auth, CONFIRM_NOTIFY).await?;
+    let body = registration_body(&body)?;
+    let (_, token) = registration_secret(&body, "token")?;
+    let (challenge, _) = registration_secret(&body, "challenge")?;
+    let claims = auth.unverified();
+    if !proxy
+        .notify
+        .as_ref()
+        .is_some_and(|notify| notify.confirms(claims.iss.as_str(), &token))
+    {
+        return Err(XrpcError::Unauthorized(
+            "token was not issued to this caller".to_owned(),
+        ));
+    }
+    Ok(Json(json!({ "challenge": challenge })))
+}
+
 async fn notice(
     state: AppState,
     method: &'static str,
@@ -496,12 +664,20 @@ async fn notice(
             .map_err(|_| XrpcError::Upstream("the mirror is behind on notices".to_owned()))?;
     }
 
-    let failed: Vec<String> = futures::future::join_all(
-        proxy
-            .services
-            .iter()
-            .flat_map(|service| service.notify.iter().map(move |notify| (service, notify)))
-            .map(|(service, notify)| proxy.tell(service, notify, method, &body)),
+    let services: Vec<_> = proxy
+        .services
+        .iter()
+        .map(|service| service.did.as_str())
+        .collect();
+    let registrations = state
+        .db
+        .notify_registrations(&services)
+        .await
+        .map_err(|error| XrpcError::Upstream(error.to_string()))?;
+    let failed: Vec<_> = futures::future::join_all(
+        registrations
+            .into_iter()
+            .map(|registration| proxy.tell(&state.db, registration, method, body.clone())),
     )
     .await
     .into_iter()
@@ -517,6 +693,7 @@ async fn notice(
 #[cfg(test)]
 mod tests {
     use std::collections::{HashMap, HashSet};
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -524,7 +701,7 @@ mod tests {
     use axum::extract::{Path, State};
     use axum::http::{HeaderMap, StatusCode, Uri};
     use axum::routing::get;
-    use bobbin_runtime::{OsEntropy, ReqwestHttp, SystemClock};
+    use bobbin_runtime::{Clock, OsEntropy, ReqwestHttp, SleepFuture, SystemClock, UnixMicros};
     use jacquard_axum::service_auth::ServiceAuthConfig;
     use jacquard_common::deps::fluent_uri::Uri as BaseUri;
     use jacquard_common::service_auth::{PublicKey, parse_jwt, verify_signature};
@@ -533,13 +710,15 @@ mod tests {
     use jacquard_identity::JacquardResolver;
     use jacquard_identity::resolver::PlcSource;
     use knotmirror_db::test_support::test_db;
-    use knotmirror_types::{KnotPolicy, OpsEndpoint, PrivateNotice, ProxiedService};
+    use knotmirror_types::{KnotPolicy, NotifyClient, OpsEndpoint, PrivateNotice, ProxiedService};
     use serde_json::{Value, json};
 
+    use super::{CONFIRM_NOTIFY as CONFIRM, REGISTER_NOTIFY as REGISTER};
     use crate::{AppState, ServiceSigner};
 
     const GET_RECORD: &str = "com.atproto.repo.getRecord";
     const GRANTED: &str = "org.tangled.knot.notifyLeaseGranted";
+    const BOBBIN_TOKEN: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
     const PRIVATE_QUEUE: usize = 4;
 
     fn plc(name: &str) -> String {
@@ -551,6 +730,36 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_secs()
+    }
+
+    struct TestClock(AtomicU64);
+
+    impl TestClock {
+        fn new() -> Self {
+            Self(AtomicU64::new(SystemClock::new().now_unix_micros().raw()))
+        }
+
+        fn advance(&self, seconds: u64) {
+            self.0.fetch_add(seconds * 1_000_000, Ordering::Relaxed);
+        }
+    }
+
+    impl Clock for TestClock {
+        fn now_unix_micros(&self) -> UnixMicros {
+            UnixMicros::new(self.0.load(Ordering::Relaxed))
+        }
+
+        fn now_instant(&self) -> tokio::time::Instant {
+            tokio::time::Instant::now()
+        }
+
+        fn sleep(&self, duration: Duration) -> SleepFuture {
+            Box::pin(tokio::time::sleep(duration))
+        }
+
+        fn sleep_until(&self, deadline: tokio::time::Instant) -> SleepFuture {
+            Box::pin(tokio::time::sleep_until(deadline))
+        }
     }
 
     struct Actor {
@@ -631,10 +840,26 @@ mod tests {
         url
     }
 
-    async fn fake(status: StatusCode) -> (String, Heard) {
+    async fn fake(status: StatusCode) -> String {
+        let heard = Heard::default();
+        serve(Router::new().fallback(listen).with_state((heard, status))).await
+    }
+
+    async fn fake_bobbin(status: StatusCode, confirm: bool) -> (String, Heard) {
         let heard = Heard::default();
         let url = serve(
             Router::new()
+                .route(
+                    &format!("/xrpc/{CONFIRM}"),
+                    axum::routing::post(move |axum::Json(body): axum::Json<Value>| async move {
+                        let challenge = if confirm && body["token"] == BOBBIN_TOKEN {
+                            body["challenge"].clone()
+                        } else {
+                            json!(BOBBIN_TOKEN)
+                        };
+                        axum::Json(json!({"challenge": challenge}))
+                    }),
+                )
                 .fallback(listen)
                 .with_state((heard.clone(), status)),
         )
@@ -668,12 +893,14 @@ mod tests {
     struct World {
         url: String,
         slow: Arc<Mutex<HashSet<String>>>,
+        clock: Arc<TestClock>,
         mirror: Actor,
         bobbin: Actor,
         knot: Actor,
         down_knot: Actor,
         knot_heard: Heard,
         bobbin_heard: Heard,
+        notify: Arc<NotifyClient>,
         private: Mutex<tokio::sync::mpsc::Receiver<PrivateNotice>>,
         docs: Arc<Mutex<HashMap<String, Value>>>,
         hosted: String,
@@ -682,11 +909,30 @@ mod tests {
         _repos: tempfile::TempDir,
     }
 
-    async fn world(down: bool) -> World {
-        world_on(down, None).await
+    async fn world() -> World {
+        world_on(None, true).await
     }
 
-    async fn world_on(down: bool, db: Option<knotmirror_db::Db>) -> World {
+    async fn notify_world(down: bool) -> Option<World> {
+        let db = test_db().await?;
+        let mut world = world_on(Some(db), true).await;
+        let (endpoint, heard) = fake_bobbin(StatusCode::OK, true).await;
+        assert_eq!(
+            world.register(&endpoint).await,
+            (StatusCode::OK, json!({"created": true}))
+        );
+        world.bobbin_heard = heard;
+        if down {
+            let (endpoint, _) = fake_bobbin(StatusCode::SERVICE_UNAVAILABLE, true).await;
+            assert_eq!(
+                world.register(&endpoint).await,
+                (StatusCode::OK, json!({"created": true}))
+            );
+        }
+        Some(world)
+    }
+
+    async fn world_on(db: Option<knotmirror_db::Db>, private_sync: bool) -> World {
         let docs: Arc<Mutex<HashMap<String, Value>>> = Arc::default();
         let slow: Arc<Mutex<HashSet<String>>> = Arc::default();
         type Plc = (
@@ -728,8 +974,7 @@ mod tests {
 
         let (knot_url, knot_heard) = fake_knot(StatusCode::OK, &knot.did).await;
         let (other_knot_url, _) = fake_knot(StatusCode::OK, &other_knot.did).await;
-        let (bobbin_url, bobbin_heard) = fake(StatusCode::OK).await;
-        let (down_url, _) = fake(StatusCode::SERVICE_UNAVAILABLE).await;
+        let down_url = fake(StatusCode::SERVICE_UNAVAILABLE).await;
         let (hosted, elsewhere) = (plc("hosted"), plc("elsewhere"));
         {
             let mut docs = docs.lock().unwrap();
@@ -766,14 +1011,9 @@ mod tests {
                         .to_owned(),
                 }),
         );
-        let mut notify = vec![OpsEndpoint::parse(&bobbin_url).unwrap()];
-        if down {
-            notify.push(OpsEndpoint::parse(&down_url).unwrap());
-        }
         let services = vec![
             ProxiedService {
                 did: Did::new_owned(bobbin.did.as_str()).unwrap(),
-                notify,
                 lxm: super::READS
                     .iter()
                     .chain([&super::LIST_PRIVATE_REPOS])
@@ -782,7 +1022,6 @@ mod tests {
             },
             ProxiedService {
                 did: Did::new_owned(listed.did.as_str()).unwrap(),
-                notify: Vec::new(),
                 lxm: Vec::new(),
             },
         ];
@@ -794,6 +1033,12 @@ mod tests {
                 .unwrap();
             knotmirror_db::Db::from_pool(pool)
         });
+        let endpoint = "https://mirror.example";
+        let notify = Arc::new(NotifyClient::new(
+            OpsEndpoint::parse(endpoint).unwrap(),
+            &OsEntropy,
+        ));
+        let clock = Arc::new(TestClock::new());
         let state = AppState::new(
             db,
             Arc::new(repos.path().to_owned()),
@@ -803,28 +1048,34 @@ mod tests {
                 allow_private: true,
                 require_https: false,
             },
-            Arc::new(SystemClock::new()),
+            clock.clone(),
             None,
             1 << 20,
             1 << 20,
         )
         .with_signer(Arc::new(Actor::new("mirror", 1).signer), None)
-        .with_private_notices(private_notices)
         .with_proxy(
             services,
-            Some(reqwest::Url::parse("https://mirror.example").unwrap()),
-            http,
+            Some(reqwest::Url::parse(endpoint).unwrap()),
+            Some(notify.clone()),
         )
         .unwrap();
+        let state = if private_sync {
+            state.with_private_notices(private_notices)
+        } else {
+            state
+        };
         World {
             url: serve(crate::router(state)).await,
             slow,
+            clock,
             mirror,
             bobbin,
             knot,
             down_knot,
             knot_heard,
-            bobbin_heard,
+            bobbin_heard: Heard::default(),
+            notify,
             private: Mutex::new(private),
             docs,
             hosted,
@@ -862,6 +1113,17 @@ mod tests {
             request.send().await.unwrap()
         }
 
+        async fn register(&self, endpoint: &str) -> (StatusCode, Value) {
+            let response = reqwest::Client::new()
+                .post(format!("{}/xrpc/{REGISTER}", self.url))
+                .bearer_auth(self.bobbin.token(&self.mirror.did, REGISTER))
+                .json(&json!({"endpoint": endpoint, "token": BOBBIN_TOKEN}))
+                .send()
+                .await
+                .unwrap();
+            (response.status(), response.json().await.unwrap())
+        }
+
         async fn notify(&self, from: &Actor, spaces: &[&str]) -> StatusCode {
             self.notify_with(GRANTED, from, spaces).await
         }
@@ -869,7 +1131,11 @@ mod tests {
         async fn notify_with(&self, method: &str, from: &Actor, spaces: &[&str]) -> StatusCode {
             reqwest::Client::new()
                 .post(format!("{}/xrpc/{method}", self.url))
-                .bearer_auth(from.token(&self.mirror.did, method))
+                .bearer_auth(from.signer.token(
+                    &self.mirror.did,
+                    method,
+                    self.clock.now_unix_micros().raw() / 1_000_000,
+                ))
                 .json(&json!({ "spaces": spaces }))
                 .send()
                 .await
@@ -909,7 +1175,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_listed_service_reads_through_to_the_knot_as_the_mirror() {
-        let world = world(false).await;
+        let world = world().await;
         let token = world.bobbin.token(&world.mirror.did, GET_RECORD);
         let (status, body) = world.read(&token, Some(&world.proxy_to_knot())).await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -937,7 +1203,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_mirror_refuses_reads_it_shouldnt_pass_on() {
-        let world = world(false).await;
+        let world = world().await;
         let (stranger, listed) = (Actor::new("stranger", 4), Actor::new("listed", 6));
         let proxy = world.proxy_to_knot();
         let replayed = world.bobbin.token(&world.mirror.did, GET_RECORD);
@@ -1021,7 +1287,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_proxied_read_is_never_cacheable_even_when_the_knot_fails() {
-        let world = world(false).await;
+        let world = world().await;
         for (knot, status) in [
             (&world.knot, StatusCode::OK),
             (&world.down_knot, StatusCode::SERVICE_UNAVAILABLE),
@@ -1037,7 +1303,7 @@ mod tests {
     #[tokio::test]
     async fn only_a_service_that_lists_the_method_learns_the_private_repos() {
         // a request past the checks would 500 here, because the db is a lazy pool to an unused url
-        let world = world(false).await;
+        let world = world().await;
         let list = super::LIST_PRIVATE_REPOS;
         let (stranger, listed) = (Actor::new("stranger", 4), Actor::new("listed", 6));
         let cases = [
@@ -1075,7 +1341,7 @@ mod tests {
             .await
             .unwrap();
         }
-        let world = world_on(false, Some(db)).await;
+        let world = world_on(Some(db), true).await;
 
         let mut spaces = Vec::new();
         let mut cursor: Option<String> = None;
@@ -1108,7 +1374,6 @@ mod tests {
     fn a_method_the_mirror_doesnt_proxy_fails_at_boot() {
         let service = |lxm: &str| ProxiedService {
             did: Did::new_owned("did:web:bobbin.example").unwrap(),
-            notify: Vec::new(),
             lxm: vec![Nsid::new_owned(lxm).unwrap()],
         };
         assert!(super::check_lxm(&[service(GET_RECORD)]).is_ok());
@@ -1118,8 +1383,100 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_mirror_token_only_confirms_for_its_knot_and_method() {
+        let world = world().await;
+        let token = world.notify.token(&world.knot.did);
+        let challenge = BOBBIN_TOKEN;
+        for (actor, audience, method, expected) in [
+            (&world.knot, &world.mirror.did, CONFIRM, StatusCode::OK),
+            (
+                &world.bobbin,
+                &world.mirror.did,
+                CONFIRM,
+                StatusCode::UNAUTHORIZED,
+            ),
+            (
+                &world.knot,
+                &world.bobbin.did,
+                CONFIRM,
+                StatusCode::UNAUTHORIZED,
+            ),
+            (
+                &world.knot,
+                &world.mirror.did,
+                GRANTED,
+                StatusCode::UNAUTHORIZED,
+            ),
+        ] {
+            let response = reqwest::Client::new()
+                .post(format!("{}/xrpc/{CONFIRM}", world.url))
+                .bearer_auth(actor.token(audience, method))
+                .json(&json!({"token": token, "challenge": challenge}))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected);
+            if expected == StatusCode::OK {
+                assert_eq!(
+                    response.json::<Value>().await.unwrap(),
+                    json!({"challenge": challenge})
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn two_instances_of_bobbin_get_the_notice_but_an_unconfirmed_one_does_not() {
+        let Some(db) = test_db().await else { return };
+        let world = world_on(Some(db), false).await;
+        let (first, first_heard) = fake_bobbin(StatusCode::OK, true).await;
+        let (second, second_heard) = fake_bobbin(StatusCode::OK, true).await;
+        let (unconfirmed, unconfirmed_heard) = fake_bobbin(StatusCode::OK, false).await;
+        assert_eq!(
+            world.register(&first).await,
+            (StatusCode::OK, json!({"created": true}))
+        );
+        assert_eq!(
+            world.register(&format!("{first}/")).await,
+            (StatusCode::OK, json!({"created": false}))
+        );
+        assert_eq!(
+            world.register(&second).await,
+            (StatusCode::OK, json!({"created": true}))
+        );
+        assert_eq!(
+            world.register(&unconfirmed).await.0,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            world.notify(&world.knot, &[&world.hosted]).await,
+            StatusCode::OK
+        );
+        for heard in [first_heard, second_heard] {
+            let requests = heard.take();
+            let [(uri, token, body)] = requests.as_slice() else {
+                panic!("expected one grant, got {} requests", requests.len());
+            };
+            assert_eq!(uri, &format!("/xrpc/{GRANTED}"));
+            assert_eq!(body, &json!({"spaces": [world.hosted]}));
+            assert_eq!(
+                world.mirror.signed(token),
+                (
+                    world.mirror.did.clone(),
+                    world.bobbin.did.clone(),
+                    GRANTED.to_owned()
+                )
+            );
+        }
+        assert!(unconfirmed_heard.take().is_empty());
+        assert!(world.queued().is_empty());
+    }
+
+    #[tokio::test]
     async fn a_notice_reaches_every_service_with_only_the_repos_its_knot_hosts() {
-        let world = world(false).await;
+        let Some(world) = notify_world(false).await else {
+            return;
+        };
         let status = world
             .notify(&world.knot, &[&world.hosted, &world.elsewhere])
             .await;
@@ -1144,7 +1501,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_notice_about_repos_the_sender_doesnt_host_goes_nowhere() {
-        let world = world(false).await;
+        let Some(world) = notify_world(false).await else {
+            return;
+        };
         assert_eq!(
             world.notify(&world.knot, &[&world.elsewhere]).await,
             StatusCode::UNAUTHORIZED
@@ -1161,7 +1520,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_notice_cannot_smuggle_unhosted_spaces_beside_a_hosted_space() {
-        let world = world(false).await;
+        let Some(world) = notify_world(false).await else {
+            return;
+        };
         for method in [
             "org.tangled.space.notifyWrite",
             "org.tangled.knot.notifyLeaseLapsed",
@@ -1191,7 +1552,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_did_pointing_at_another_knots_endpoint_cannot_forge_notices() {
-        let world = world(false).await;
+        let Some(world) = notify_world(false).await else {
+            return;
+        };
         let spoofer = Actor::new("spoofer", 9);
         let mut doc = spoofer.signer.did_document();
         doc["service"] = knot_service(&world.knot_url);
@@ -1215,7 +1578,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_notice_naming_more_spaces_than_a_knot_sends_is_refused() {
-        let world = world(false).await;
+        let Some(world) = notify_world(false).await else {
+            return;
+        };
         let others: Vec<String> = (0..1_000).map(|n| plc(&format!("other{n}"))).collect();
         let mut spaces: Vec<&str> = others.iter().map(String::as_str).collect();
         spaces[0] = world.hosted.as_str();
@@ -1235,7 +1600,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_notice_waits_for_a_slow_resolver_and_goes_through_once_it_is_fast() {
-        let world = world(false).await;
+        let Some(world) = notify_world(false).await else {
+            return;
+        };
         world.slow.lock().unwrap().insert(world.hosted.clone());
         assert_eq!(
             world.notify(&world.knot, &[&world.hosted]).await,
@@ -1257,7 +1624,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_url_that_is_down_fails_the_notice_so_the_knot_sends_it_again() {
-        let world = world(true).await;
+        let Some(world) = notify_world(true).await else {
+            return;
+        };
         assert_eq!(
             world.notify(&world.knot, &[&world.hosted]).await,
             StatusCode::BAD_GATEWAY
@@ -1270,8 +1639,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_dead_receiver_stops_causing_a_retry_after_one_hour() {
+        let Some(world) = notify_world(true).await else {
+            return;
+        };
+        for (advance, expected) in [
+            (0, StatusCode::BAD_GATEWAY),
+            (59 * 60, StatusCode::BAD_GATEWAY),
+            (60, StatusCode::OK),
+            (60 * 60, StatusCode::OK),
+        ] {
+            world.clock.advance(advance);
+            assert_eq!(world.notify(&world.knot, &[&world.hosted]).await, expected);
+            assert_eq!(world.bobbin_heard.take().len(), 1);
+        }
+    }
+
+    #[tokio::test]
     async fn a_notice_tells_the_mirrors_own_sync_what_changed() {
-        let world = world(false).await;
+        let Some(world) = notify_world(false).await else {
+            return;
+        };
         let hosted = Did::new_owned(world.hosted.as_str()).unwrap();
         for (method, expected) in [
             (
@@ -1301,7 +1689,7 @@ mod tests {
         let Some(db) = test_db().await else { return };
         let deleted = plc("deleted");
         let did = Did::new_owned(deleted.as_str()).unwrap();
-        let world = world_on(false, Some(db.clone())).await;
+        let world = world_on(Some(db.clone()), true).await;
         db.upsert_private_repo(&did, &world.knot_url, None)
             .await
             .unwrap();
@@ -1335,7 +1723,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_sync_that_is_behind_fails_the_notice_so_the_knot_sends_it_again() {
-        let world = world(false).await;
+        let Some(world) = notify_world(false).await else {
+            return;
+        };
         for _ in 0..PRIVATE_QUEUE {
             assert_eq!(
                 world.notify(&world.knot, &[&world.hosted]).await,
@@ -1350,8 +1740,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_did_document_says_where_knots_send_notices() {
-        let world = world(false).await;
+    async fn the_did_document_keeps_the_indexer_marker() {
+        let world = world().await;
         let document: Value = reqwest::get(format!("{}/.well-known/did.json", world.url))
             .await
             .unwrap()

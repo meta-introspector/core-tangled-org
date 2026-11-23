@@ -29,8 +29,8 @@ use tokio::sync::mpsc;
 use crate::committers::Committers;
 pub use crate::committers::Deliberi;
 use crate::routes::proxy::Proxy;
-use knotmirror_types::PrivateNotice;
 pub use knotmirror_types::ServiceSigner;
+use knotmirror_types::{NotifyClient, PrivateNotice};
 
 pub(crate) type Directory = JacquardResolver<ReqwestHttp>;
 
@@ -105,13 +105,11 @@ impl AppState {
         self
     }
 
-    /// `ops` skips the private address guard knots get, because services usually sit on internal
-    /// addresses
     pub fn with_proxy(
         mut self,
         services: Vec<knotmirror_types::ProxiedService>,
         endpoint: Option<reqwest::Url>,
-        ops: reqwest::Client,
+        notify: Option<Arc<NotifyClient>>,
     ) -> Result<Self, String> {
         let signer = self
             .signer
@@ -127,7 +125,7 @@ impl AppState {
             auth,
             signer,
             self.http.clone(),
-            ops,
+            notify,
             self.knot_policy,
             self.clock.clone(),
         )?));
@@ -143,7 +141,7 @@ impl AtprotoService for AppState {
     }
 
     async fn verify_claims(&self, token: &Token) -> Result<Verified, AuthError> {
-        // handlers check aud and lxm because git writes take knot-aimed push tokens
+        // handlers check aud and lxm because git writes use knot-aimed push tokens
         ClaimsPolicy::from(&self.service_auth)
             .skip_audience()
             .check(token, Method::Any, self.clock.now_unix_micros())

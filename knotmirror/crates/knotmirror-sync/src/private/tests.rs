@@ -18,6 +18,7 @@ use jacquard_identity::JacquardResolver;
 use jacquard_identity::resolver::PlcSource;
 use knotmirror_db::test_support::test_db;
 use knotmirror_db::{GitRefs, RefsUpsert};
+use knotmirror_types::{NotifyClient, REGISTER_NOTIFY};
 use serde_json::{Value, json};
 
 use super::*;
@@ -109,6 +110,8 @@ struct KnotState {
     list_gate: tokio::sync::watch::Sender<bool>,
     listings: tokio::sync::watch::Sender<usize>,
     listing_outage: Outage,
+    registration: tokio::sync::watch::Sender<Option<Value>>,
+    register_reply_outage: Outage,
     /// pack requests fail only once the fetch gate lets them through
     fails_packs: AtomicBool,
 }
@@ -274,6 +277,34 @@ async fn describe_knot(State(knot): State<Arc<KnotState>>) -> axum::Json<Value> 
     axum::Json(json!({ "did": knot.did }))
 }
 
+async fn register_notify(
+    State(knot): State<Arc<KnotState>>,
+    headers: HeaderMap,
+    axum::Json(body): axum::Json<Value>,
+) -> Response {
+    let wanted = (
+        knot.mirror_did.clone(),
+        knot.did.clone(),
+        REGISTER_NOTIFY.to_owned(),
+    );
+    if knot.bearer(&headers, "registerNotify") != Some(wanted) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let created = knot.registration.send_if_modified(|registration| {
+        if registration.as_ref() == Some(&body) {
+            return false;
+        }
+        *registration = Some(body);
+        true
+    });
+    let reply = if knot.register_reply_outage.respond_down() {
+        json!({})
+    } else {
+        json!({ "created": created })
+    };
+    axum::Json(reply).into_response()
+}
+
 async fn list_spaces(State(knot): State<Arc<KnotState>>, headers: HeaderMap) -> Response {
     let wanted = (
         knot.mirror_did.clone(),
@@ -351,10 +382,13 @@ impl TestKnot {
             list_gate: tokio::sync::watch::channel(true).0,
             listings: tokio::sync::watch::channel(0).0,
             listing_outage: Outage::default(),
+            registration: tokio::sync::watch::channel(None).0,
+            register_reply_outage: Outage::default(),
             fails_packs: AtomicBool::new(false),
         });
         let router = Router::new()
             .route("/xrpc/org.tangled.knot.describeKnot", get(describe_knot))
+            .route(&format!("/xrpc/{REGISTER_NOTIFY}"), post(register_notify))
             .route("/xrpc/org.tangled.space.listSpaces", get(list_spaces))
             .route("/xrpc/com.atproto.repo.getRecord", get(get_record))
             .route("/{did}/info/refs", get(info_refs))
@@ -493,6 +527,13 @@ async fn world() -> Option<World> {
 }
 
 async fn world_at(clock: Arc<dyn Clock>) -> Option<World> {
+    world_at_with_notify(clock, None).await
+}
+
+async fn world_at_with_notify(
+    clock: Arc<dyn Clock>,
+    notify: Option<Arc<NotifyClient>>,
+) -> Option<World> {
     let db = test_db().await?;
     let (mirror, signer) = signer("mirror", 1);
     let knot = TestKnot::start(&mirror, &signer).await;
@@ -519,6 +560,7 @@ async fn world_at(clock: Arc<dyn Clock>) -> Option<World> {
     )
     .await;
     for (name, home) in [
+        ("knot", &knot),
         ("reef", &knot),
         ("kelp", &knot),
         ("tide", &knot),
@@ -578,6 +620,25 @@ async fn world_at(clock: Arc<dyn Clock>) -> Option<World> {
             },
         ),
     );
+    let policy = KnotPolicy {
+        allow_private: true,
+        require_https: false,
+    };
+    let signer = Arc::new(signer);
+    let hydrant = Url::parse(&hydrant).unwrap();
+    let upstream = notify.map(|notify| {
+        Arc::new(NotifyUpstream {
+            http: http.clone(),
+            ops: http.clone(),
+            hydrant: hydrant.clone(),
+            directory: directory.clone(),
+            clock: clock.clone(),
+            policy,
+            scheme: "http",
+            signer: signer.clone(),
+            notify,
+        })
+    });
     let (notices, inbox) = mpsc::channel(16);
     let worker = PrivateWorker::new(
         PrivateRuntime {
@@ -586,15 +647,13 @@ async fn world_at(clock: Arc<dyn Clock>) -> Option<World> {
             cancel: CancellationToken::new(),
             http: http.clone(),
             ops: http,
-            hydrant: Url::parse(&hydrant).unwrap(),
+            hydrant,
             directory,
             layout: layout.clone(),
-            knot_policy: KnotPolicy {
-                allow_private: true,
-                require_https: false,
-            },
+            knot_policy: policy,
             knot_scheme: "http",
-            signer: Arc::new(signer),
+            signer,
+            notify: upstream,
             notices: inbox,
         },
         SyncConfig::default(),
@@ -1312,10 +1371,13 @@ async fn a_repo_that_moved_during_the_round_stays_with_its_new_knot() {
     // the new knot's move has to survive a stale old-knot sync
     let shared = &world.worker.shared;
     shared
-        .sync_host(&world.other_knot.host(), &held)
+        .sync_host(&KnotHost::parse(&world.other_knot.url).unwrap(), &held)
         .await
         .unwrap();
-    shared.sync_host(&world.knot.host(), &held).await.unwrap();
+    shared
+        .sync_host(&KnotHost::parse(&world.knot.url).unwrap(), &held)
+        .await
+        .unwrap();
 
     let rows = world.db.private_repos().await.unwrap();
     let knots: Vec<_> = rows
@@ -1614,7 +1676,10 @@ async fn a_notice_during_a_listing(case: Case) {
     let check = async {
         match case {
             Case::LeaseCheck => shared.refresh_expiring().await,
-            _ => shared.sync_host(&world.knot.host(), &held).await.unwrap(),
+            _ => shared
+                .sync_host(&KnotHost::parse(&world.knot.url).unwrap(), &held)
+                .await
+                .unwrap(),
         }
     };
     let meanwhile = async {
@@ -1798,4 +1863,101 @@ async fn a_failed_startup_host_round_retries_on_the_next_tick() {
     let listings = world.knot.listings();
     world.worker.tick().await;
     assert_eq!(world.knot.listings(), listings);
+}
+
+#[tokio::test]
+async fn startup_registers_and_a_lost_registration_reply_catches_up_on_the_next_tick() {
+    let endpoint = knotmirror_types::OpsEndpoint::parse("https://mirror.example").unwrap();
+    let notify = Arc::new(NotifyClient::new(endpoint, &OsEntropy));
+    let Some(mut world) =
+        world_at_with_notify(Arc::new(SystemClock::new()), Some(notify.clone())).await
+    else {
+        return;
+    };
+    *world.hosts.lock().unwrap() = vec![world.knot.host()];
+    let heard = || {
+        world
+            .knot
+            .heard()
+            .into_iter()
+            .map(|request| request.path)
+            .collect::<Vec<_>>()
+    };
+
+    world.worker.start().await;
+    world.worker.settled().await;
+    assert_eq!(heard(), ["registerNotify", "listSpaces"]);
+    assert_eq!(
+        *world.knot.state.registration.borrow(),
+        Some(json!({
+            "endpoint": notify.endpoint(), "token": notify.token(&world.knot.state.did),
+        }))
+    );
+    world.worker.tick().await;
+    assert_eq!(heard(), ["registerNotify"]);
+
+    let (reef, _, _) = world.leased("reef");
+    let knot = &world.knot.state;
+    assert!(knot.registration.send_replace(None).is_some());
+    knot.register_reply_outage.set(true);
+    world.worker.tick().await;
+    assert!(knot.registration.borrow().is_some());
+    assert_eq!(heard(), ["registerNotify"]);
+    assert!(
+        !world
+            .db
+            .has_private_repo_from(&reef, &world.knot_url())
+            .await
+            .unwrap()
+    );
+
+    knot.register_reply_outage.set(false);
+    world.worker.tick().await;
+    assert_eq!(heard(), ["registerNotify", "listSpaces"]);
+    assert!(
+        world
+            .db
+            .has_private_repo_from(&reef, &world.knot_url())
+            .await
+            .unwrap()
+    );
+}
+
+#[tokio::test]
+async fn an_upstream_only_worker_registers_without_listing_private_repos() {
+    let endpoint = knotmirror_types::OpsEndpoint::parse("https://mirror.example").unwrap();
+    let notify = Arc::new(NotifyClient::new(endpoint, &OsEntropy));
+    let Some(world) =
+        world_at_with_notify(Arc::new(SystemClock::new()), Some(notify.clone())).await
+    else {
+        return;
+    };
+    let World {
+        worker,
+        knot,
+        hosts,
+        ..
+    } = world;
+    *hosts.lock().unwrap() = vec![knot.host()];
+    let upstream = worker.shared.notify.clone().unwrap();
+    drop(worker);
+    let cancel = CancellationToken::new();
+    let task = tokio::spawn(upstream.run(cancel.clone()));
+    let mut registrations = knot.state.registration.subscribe();
+    let registered = tokio::time::timeout(
+        Duration::from_secs(5),
+        registrations.wait_for(Option::is_some),
+    )
+    .await
+    .map(|result| result.map(|value| value.clone()));
+    cancel.cancel();
+    task.await.unwrap();
+    assert_eq!(
+        registered.unwrap().unwrap(),
+        Some(json!({
+            "endpoint": notify.endpoint(), "token": notify.token(&knot.state.did),
+        }))
+    );
+    let [heard]: [Heard; 1] = knot.heard().try_into().expect("only registration is sent");
+    assert_eq!(heard.path, "registerNotify");
 }

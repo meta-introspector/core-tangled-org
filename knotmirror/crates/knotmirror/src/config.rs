@@ -140,20 +140,17 @@ pub struct DeliberiConfig {
 #[derive(Debug, Config)]
 pub struct ProxyConfig {
     /// services that reach private repos through the mirror. each has a `did`, the methods it
-    /// may call (`lxm`: knot reads, git reads of a private repo, merging and deleting branches
-    /// in one, and `org.tangled.temp.repo.listPrivateRepos`), and the base url of each instance
-    /// that wants knot notices (`notify`), e.g.
+    /// may call (`lxm`). instances register for notices with `org.tangled.space.registerNotify`.
     ///
     /// ```toml
-    /// { did = "did:web:bobbin.example", lxm = ["org.tangled.space.listSpaces"],
-    ///   notify = ["https://bobbin-1.internal", "https://bobbin-2.internal"] }
+    /// { did = "did:web:bobbin.example", lxm = ["org.tangled.space.listSpaces"] }
     /// ```
     ///
     /// the env var takes the same list as json. needs `service_auth.private_key`.
     #[config(env = "KNOTMIRROR_PROXY_SERVICES", parse_env = parse_services, default = [])]
     pub services: Vec<knotmirror_types::ProxiedService>,
 
-    /// where knots send notices, published as `#tangled_indexer` in the mirror's did document
+    /// this instance's https base url registered with knots and published in its did document
     #[config(env = "KNOTMIRROR_PROXY_ENDPOINT")]
     pub endpoint: Option<url::Url>,
 }
