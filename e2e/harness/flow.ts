@@ -76,7 +76,10 @@ const route = (hops: Hop[]) => hops.map((hop) => hop.name).join(", ");
 
 // never add a then() here, or playwright treats the chain as a promise
 class Flow {
-	constructor(private steps: Step[]) {}
+	constructor(
+		private steps: Step[],
+		private marks: { fixme?: string }
+	) {}
 
 	private add(name: string, run: Step["run"], checkpoint?: boolean) {
 		this.steps.push({ name, run, checkpoint, asked: askedHere() });
@@ -305,6 +308,12 @@ class Flow {
 	use(chain: (flow: Flow) => Flow) {
 		return chain(this);
 	}
+
+	// skips the whole flow, wherever in the chain it's called
+	fixme(reason: string) {
+		this.marks.fixme = reason;
+		return this;
+	}
 }
 
 export type { Flow };
@@ -346,8 +355,10 @@ const withWorld = test.extend<{ world: Run }, { browser: Browser; stream: void }
 
 export const flow = (name: string) => {
 	const steps: Step[] = [];
+	const marks: { fixme?: string } = {};
 	const asked = askedHere();
 	withWorld(name, async ({ world }) => {
+		test.fixme(marks.fixme !== undefined, marks.fixme);
 		const recording = (run: Step["run"]) => (info: TestStepInfo) =>
 			recorded(
 				info,
@@ -384,5 +395,5 @@ export const flow = (name: string) => {
 			throw cause;
 		}
 	});
-	return new Flow(steps);
+	return new Flow(steps, marks);
 };

@@ -97,8 +97,29 @@ const recordHop = (name: string, base: string) => {
 				status === 200 ? "it still has it" : `it answered ${status} ${JSON.stringify(body)}`
 			];
 		});
-	return { name, host: new URL(base).host, has, lacks, present: has, absent: lacks };
+	const tombstoned = ({ uri }: Pick<Written, "uri">) =>
+		until<string>(`${name} should have tombstoned ${uri}`, 10_000, async () => {
+			const { status, body } = await get(recordUrl(base, uri));
+			const saw =
+				status === 200
+					? `it has ${body.value?.$type} at ${body.cid}`
+					: `it answered ${status} ${JSON.stringify(body)}`;
+			return [status === 200 && body.value?.$type === TOMBSTONE, saw, body.cid];
+		});
+	return { name, host: new URL(base).host, has, lacks, tombstoned, present: has, absent: lacks };
 };
+
+const TOMBSTONE = "org.tangled.cob.tombstone";
+// the knot overwrites these with a tombstone on delete, the rest it drops
+const SOFT_DELETED = new Set([
+	"org.tangled.track.ticket",
+	"org.tangled.feed.comment",
+	"org.tangled.review.patch",
+	"org.tangled.repo.artifact"
+]);
+const softDeleted = (uri: string) => SOFT_DELETED.has(partsOf(uri).collection);
+// a tombstone is announced as an update
+const tombstoning = (settling?: Settling): Settling => ({ ...settling, how: "put" });
 
 const firehosed = (
 	watcher: Firehose,
@@ -164,11 +185,20 @@ export const hydrant = {
 			step("db", () => hydrantDb.has(written)),
 			{ stream: streamed(written, settling) }
 		),
-	absent: ({ uri }: Pick<Written, "uri">, _who?: Account, settling?: Settling) =>
-		alongside(
-			step("db", () => hydrantDb.lacks({ uri })),
-			{ stream: streamed({ uri }, settling) }
-		),
+	absent: ({ uri }: Pick<Written, "uri">, _who?: Account, settling?: Settling) => {
+		if (!softDeleted(uri))
+			return alongside(
+				step("db", () => hydrantDb.lacks({ uri })),
+				{ stream: streamed({ uri }, settling) }
+			);
+		const db = step("db", () => hydrantDb.tombstoned({ uri }));
+		return alongside(db, {
+			stream: db.then(
+				(cid) => streamed({ uri, cid }, tombstoning(settling)),
+				() => undefined
+			)
+		});
+	},
 	look: async () => ({ mark: watcher.mark() })
 };
 
@@ -183,22 +213,22 @@ const editorIs = async (written: Written, did: string) => {
 	}
 };
 
+const knotAnnounced = (written: { uri: string; cid?: string }, settling?: Settling) =>
+	isCob(written.uri) || partsOf(written.uri).collection === "org.tangled.git.refs"
+		? firehosed(knotFirehose, written, settling, settling?.before?.knotMark)
+		: undefined;
+
 // one listRecordVersions read feeds both checks, no cid means the record was deleted
-const cobChecks = (
+const chainChecks = (
 	written: { uri: string; cid?: string },
 	editor: string | undefined,
 	settling?: Settling
 ) => {
-	const firehose =
-		isCob(written.uri) || partsOf(written.uri).collection === "org.tangled.git.refs"
-			? firehosed(knotFirehose, written, settling, settling?.before?.knotMark)
-			: undefined;
-	if (!isCob(written.uri)) return { firehose };
+	if (!isCob(written.uri)) return {};
 	const chain = step("versions", () =>
 		checkVersions(written, { editor, had: settling?.before?.versions })
 	);
 	return {
-		firehose,
 		versions: chain,
 		// a chain that never settles fails as versions already, git would only repeat it
 		// git's step starts once the chain is in, so its bar is only git's time
@@ -208,6 +238,12 @@ const cobChecks = (
 		)
 	};
 };
+const cobChecks = (
+	written: { uri: string; cid?: string },
+	editor: string | undefined,
+	settling?: Settling
+) => ({ firehose: knotAnnounced(written, settling), ...chainChecks(written, editor, settling) });
+
 const versionsLook = async (uri: string | undefined) => ({
 	knotMark: knotFirehose.mark(),
 	versions: await versionsBefore(uri)
@@ -222,11 +258,28 @@ const knotHop = (checksEditor: boolean): Hop => ({
 			cobChecks(written, editor, settling)
 		);
 	},
-	absent: ({ uri }, who, settling) =>
-		alongside(
-			step("record", () => knotRecords.lacks({ uri })),
-			cobChecks({ uri }, checksEditor ? who?.did : undefined, settling)
-		),
+	absent: ({ uri }, who, settling) => {
+		const editor = checksEditor ? who?.did : undefined;
+		if (!softDeleted(uri))
+			return alongside(
+				step("record", () => knotRecords.lacks({ uri })),
+				cobChecks({ uri }, editor, settling)
+			);
+		const record = step("record", () => knotRecords.tombstoned({ uri }));
+		return alongside(record, {
+			firehose: record.then(
+				(cid) =>
+					firehosed(
+						knotFirehose,
+						{ uri, cid },
+						tombstoning(settling),
+						settling?.before?.knotMark
+					),
+				() => undefined
+			),
+			...chainChecks({ uri }, editor, settling)
+		});
+	},
 	look: versionsLook
 });
 

@@ -169,6 +169,7 @@ flow("the owner adds a collaborator from the access page")
 	.sees(testid("remove", { standing: "collaborator" }));
 
 flow("the owner removes a collaborator from the access page")
+	.fixme("hard delete is deferred in the knot")
 	.actor("owner")
 	.repo()
 	.use(withHelper)
@@ -219,6 +220,7 @@ flow("a stranger's push is refused and the branch stays where it was")
 	.follow(refsId, through(git, knotCopy));
 
 flow("a collaborator the owner removes can't push any more")
+	.fixme("hard delete is deferred in the knot")
 	.actor("owner")
 	.repo()
 	.push(base)

@@ -22,6 +22,7 @@ use bobbin_types::ids::{RepoIdent, SubjectRef, owner_did_from_aturi};
 use bobbin_types::org_tangled::actor::profile::{Profile, ProfileRecord};
 use bobbin_types::org_tangled::git::refs::{Refs, RefsRecord};
 use bobbin_types::org_tangled::repo::manifest::Manifest;
+use bobbin_types::record::is_tombstone;
 use bobbin_types::search::{SearchSink, SearchableRecord};
 use bytes::Bytes;
 use futures::StreamExt;
@@ -1493,6 +1494,13 @@ fn decode_upsert(
         debug!(collection = %record.collection, "create/update missing record body, clearing cache");
         return rejected(source, cid, Rejection::MissingBody, None);
     };
+    if is_tombstone(raw.get().as_bytes()) {
+        return PendingOp::Delete {
+            source,
+            nsid: record.collection,
+            rev: record.rev,
+        };
+    }
     let raw_bytes = raw.get().as_bytes();
     let patched =
         synthesize_created_at_with(raw_bytes, || fallback_rfc3339(&record.rkey, &record.rev));
@@ -2287,6 +2295,50 @@ mod tests {
             &sys_clock(),
             now(),
         )
+        .await;
+        assert_eq!(store.count(&key), 0);
+    }
+
+    #[tokio::test]
+    async fn a_tombstoned_reaction_is_deleted() {
+        let (store, claims, cov, resolver) = fresh();
+        let feed = async |frame: HydrantFrame| {
+            handle_frame(
+                frame,
+                &store,
+                &claims,
+                &cov,
+                &NoopSearchSink,
+                &NoopRecordStore,
+                &resolver,
+                &sys_clock(),
+                now(),
+            )
+            .await
+        };
+        const TICKET: &str = "at://did:plc:nel/org.tangled.track.ticket/abcabcabcabcy";
+        feed(star_frame(
+            "org.tangled.feed.reaction",
+            "create",
+            json!({
+                "$type": "org.tangled.feed.reaction",
+                "subject": {"uri": TICKET, "cid": VALID_CID},
+                "reaction": "👍",
+                "createdAt": "2026-05-01T00:00:00Z",
+            }),
+        ))
+        .await;
+        let key = bobbin_types::ids::EdgeKey::new(
+            Nsid::new_static("org.tangled.feed.reaction").unwrap(),
+            SubjectRef::Uri(AtUri::new_static(TICKET).unwrap()),
+        );
+        assert_eq!(store.count(&key), 1);
+
+        feed(star_frame(
+            "org.tangled.feed.reaction",
+            "update",
+            json!({"$type": "org.tangled.cob.tombstone", "editor": "did:plc:nel"}),
+        ))
         .await;
         assert_eq!(store.count(&key), 0);
     }

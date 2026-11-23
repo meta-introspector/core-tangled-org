@@ -1,7 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
-use bobbin_types::{ids::nsid_static, record::RecordBody};
+use bobbin_types::{
+    ids::nsid_static,
+    record::{RecordBody, is_tombstone},
+};
 use chrono::{DateTime, Utc};
 use jacquard_common::DefaultStr;
 use jacquard_common::IntoStatic;
@@ -203,6 +206,9 @@ impl PrivateIndex {
         let Some(rkey) = body.uri.rkey().map(|r| r.convert::<DefaultStr>()) else {
             return;
         };
+        if is_tombstone(&body.value) {
+            return self.delete_record(repo, &collection, &rkey);
+        }
         if let Some(space) = self.spaces.write().get_mut(repo) {
             space.derive(&collection, &rkey, &body.value);
             if space

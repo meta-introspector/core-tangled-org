@@ -19,3 +19,16 @@ impl RecordBody {
             + self.cid.as_ref().len() as u64
     }
 }
+
+const TOMBSTONE_NSID: &str = "org.tangled.cob.tombstone";
+
+#[derive(serde::Deserialize)]
+struct TypeTag<'a> {
+    #[serde(rename = "$type", borrow)]
+    ty: Option<std::borrow::Cow<'a, str>>,
+}
+
+pub fn is_tombstone(value: &[u8]) -> bool {
+    serde_json::from_slice::<TypeTag>(value)
+        .is_ok_and(|tag| tag.ty.as_deref() == Some(TOMBSTONE_NSID))
+}

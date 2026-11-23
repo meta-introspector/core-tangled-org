@@ -114,6 +114,7 @@ const settings = where("the repo's settings", (ctx) => `${ctx.repo.path}/setting
 const deleteLabel = testid("confirmLabelDelete", { name: triage });
 
 flow("deleting a label definition takes it off the issue")
+	.fixme("hard delete is deferred in the knot")
 	.actor("owner")
 	.repo()
 	.ticket(ticketId, { title: "labelled, then not" })
