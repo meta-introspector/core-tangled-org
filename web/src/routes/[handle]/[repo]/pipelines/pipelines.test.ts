@@ -291,7 +291,7 @@ describe("pipelines load", () => {
 		expect(data.page).toBe(2);
 		expect(await data.pageCount).toBe(2);
 
-		const url = new URL(fetchMock.mock.calls[0][0] as string);
+		const url = new URL(new Request(fetchMock.mock.calls[0][0]).url);
 		expect(url.searchParams.get("limit")).toBe("60");
 
 		const pipelines = await data.pipelines;
@@ -308,7 +308,7 @@ describe("pipelines load", () => {
 		expect(data.page).toBe(1);
 		expect(await data.pageCount).toBe(1);
 
-		const url = new URL(fetchMock.mock.calls[0][0] as string);
+		const url = new URL(new Request(fetchMock.mock.calls[0][0]).url);
 		expect(url.searchParams.get("limit")).toBe("30");
 	});
 

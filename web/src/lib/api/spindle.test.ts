@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Fetch } from "#lib/fetch.ts";
 import { spindleUrl, toPipelineSummary } from "#lib/api/spindle.ts";
 import type * as CiDefs from "#lib/api/lexicons/types/org/tangled/ci/defs.ts";
 
@@ -201,9 +202,9 @@ describe("createSpindleClient", () => {
 			repo: "did:plc:alice"
 		});
 		expect(fetch).toHaveBeenCalledTimes(1);
-		const [url, init] = fetch.mock.calls[0] as unknown as [URL, RequestInit];
-		expect(String(url)).toMatch(/^https:\/\/spindle\.example\.com\/xrpc\//);
-		expect(init).toMatchObject({ redirect: "error" });
+		const [request] = fetch.mock.calls[0] as unknown as [Request];
+		expect(request.url).toMatch(/^https:\/\/spindle\.example\.com\/xrpc\//);
+		expect(request.redirect).toBe("error");
 	});
 });
 
@@ -224,8 +225,8 @@ describe("spindleReader", () => {
 			fetch
 		);
 		await queryPipelines(reader!, { repo: "did:plc:alice" });
-		const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
-		expect(new Headers(init.headers).get("authorization")).toBeNull();
+		const [request] = fetch.mock.calls[0] as unknown as [Request];
+		expect(request.headers.get("authorization")).toBeNull();
 	});
 
 	it("leaves a private repo's spindle to the browser, which holds the session", async () => {
@@ -245,7 +246,7 @@ describe("spindleReader in the browser", () => {
 		vi.doMock("#lib/auth.svelte.ts", () => ({ browserAuthReady: () => ready }));
 		return import("#lib/api/spindle.ts");
 	};
-	const repo = { repoDid: "did:plc:alice", knot: "knot.test", private: true };
+	const repo = { repoDid: "did:plc:alice", knot: "knot.test", private: true } as const;
 
 	it("waits for the layout to build auth on a full load instead of failing", async () => {
 		let build!: (auth: unknown) => void;
@@ -260,6 +261,23 @@ describe("spindleReader in the browser", () => {
 		build({ currentDid: "did:plc:alice", agentFor });
 		expect(await reading).not.toBeNull();
 		expect(agentFor).toHaveBeenCalledWith("did:plc:alice", { relogin: false });
+	});
+
+	it("keeps the repo read token but not ambient credentials", async () => {
+		vi.doMock("#lib/api/cob.ts", () => ({
+			knotProcedure: async () => ({ token: "repo-read" })
+		}));
+		const auth = {
+			currentDid: "did:plc:alice",
+			agentFor: async () => ({ sub: "did:plc:alice" })
+		};
+		const { spindleReader, queryPipelines } = await load(Promise.resolve(auth));
+		const fetch = vi.fn<Fetch>(async () => Response.json({ pipelines: [] }));
+		const reader = await spindleReader("spindle.example.com", repo, fetch);
+		await queryPipelines(reader!, { repo: repo.repoDid });
+		const [, init] = fetch.mock.calls[0];
+		expect(new Headers(init?.headers).get("authorization")).toBe("Bearer repo-read");
+		expect(init?.credentials).toBe("omit");
 	});
 
 	it("asks a signed-out visitor to sign in rather than blaming the spindle", async () => {

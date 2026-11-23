@@ -764,7 +764,7 @@ const serve = async (
 				event,
 				request:
 					input instanceof Request
-						? new Request(input, init)
+						? input
 						: new Request(new URL(String(input), url), init),
 				fetch: kitFetch(url, request, world)
 			} as unknown as Parameters<typeof handleFetch>[0])

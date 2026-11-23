@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
+import type { Fetch } from "#lib/fetch.ts";
 
 const BLOB_CID = "bafkreifqrrwn3ioqkrquhibb3csu6i3kogd76uk6ktptc7s5exim6rfu6u";
 
 let blobText = "";
-const pdsFetch = vi.fn(async (url: URL) => {
-	expect(url.href).toBe(
+const pdsFetch = vi.fn<Fetch>(async (input) => {
+	expect(new Request(input).url).toBe(
 		`https://pds.tangled.local/xrpc/com.atproto.sync.getBlob?did=did%3Aplc%3Aalice&cid=${BLOB_CID}`
 	);
 	return new Response(blobText);

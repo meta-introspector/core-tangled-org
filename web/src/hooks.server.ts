@@ -21,6 +21,7 @@ import {
 } from "#lib/server/metrics.ts";
 import { setBlobUrl } from "#lib/markup/paths.ts";
 import { decodeOrEmpty } from "#lib/uri.ts";
+import { isPublicRequest } from "#lib/publicFetch.ts";
 
 // node's fetch hands back the body decoded but keeps these, which would make the
 // browser decode it again
@@ -195,9 +196,16 @@ export const handleFetch: HandleFetch = async (input) => {
 	const url = new URL(input.request.url);
 	const host = upstreamHost(url, ours);
 	const toBobbin = isBobbin(url);
-	const token = toBobbin ? viewerToken(input.event) : null;
-	const request = toBobbin ? withViewer(input.request, token) : input.request;
-	const fetch = toBobbin && onSubdomain(url, input.event.url) ? globalThis.fetch : input.fetch;
+	const publicOnly = isPublicRequest(input.request);
+	const token = toBobbin && !publicOnly ? viewerToken(input.event) : null;
+	const request = toBobbin || publicOnly ? withViewer(input.request, token) : input.request;
+	// a cross-origin spindle can use origin to decide whether to send cors headers
+	if (publicOnly && url.origin !== input.event.url.origin && !request.headers.has("origin"))
+		request.headers.set("origin", input.event.url.origin);
+	const fetch =
+		publicOnly || (toBobbin && onSubdomain(url, input.event.url))
+			? globalThis.fetch
+			: input.fetch;
 	let timedOut = false;
 	try {
 		const response = await boundedFetch({ ...input, request, fetch }, () => (timedOut = true));

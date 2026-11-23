@@ -64,7 +64,8 @@ describe("fetchCommitStatuses", () => {
 		);
 		const statuses = await fetchCommitStatuses(repo(true), [sha]);
 		expect(web).not.toHaveBeenCalled();
-		expect(new URL(String(vi.mocked(spindle.fetch).mock.calls[0][0])).pathname).toBe(
+		const [input] = vi.mocked(spindle.fetch).mock.calls[0];
+		expect(new URL(input instanceof Request ? input.url : String(input)).pathname).toBe(
 			"/xrpc/org.tangled.ci.queryPipelines"
 		);
 		expect(Object.keys(statuses)).toEqual([sha]);

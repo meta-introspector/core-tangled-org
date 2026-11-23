@@ -1,4 +1,4 @@
-import { dev } from "$app/env";
+import { browser, dev } from "$app/env";
 import type { Fetch } from "#lib/fetch.ts";
 
 /*
@@ -14,6 +14,20 @@ import type { Fetch } from "#lib/fetch.ts";
 const BLOCKED_SUFFIXES = [".localhost", ".local", ".internal", ".home.arpa"];
 const IPV4 = /^(?:\d{1,3}\.){3}\d{1,3}$/;
 const MAX_REDIRECTS = 3;
+
+// kit's fetch sends page cookies to subdomains and workerd has no Request.credentials,
+// so handleFetch learns a request is public from this set instead of a header
+const publicRequests = new WeakSet<Request>();
+export const isPublicRequest = (request: Request): boolean => publicRequests.has(request);
+
+const withoutPageCookies = (fetch: Fetch, input: RequestInfo | URL, init: RequestInit) => {
+	const options = { ...init, credentials: "omit" as const };
+	if (browser) return fetch(input, options);
+	const request = new Request(input, options);
+	request.headers.delete("cookie");
+	publicRequests.add(request);
+	return fetch(request);
+};
 
 /** A name on the public internet: not an ip literal, a single-label service name, or an
  *  internal-use suffix. A trailing dot (`localhost.`) is the same name. */
@@ -50,7 +64,7 @@ export async function fetchPublic(
 	let url = new URL(target);
 	for (let hop = 0; ; hop++) {
 		if (!isPublicUrl(url, allowPrivate)) throw new UnsafeTargetError(url);
-		const res = await fetch(url, { ...init, redirect: "manual" });
+		const res = await withoutPageCookies(fetch, url, { ...init, redirect: "manual" });
 		const location = res.headers.get("location");
 		if (res.status < 300 || res.status >= 400 || !location) return res;
 		if (hop >= MAX_REDIRECTS) throw new Error(`too many redirects from ${url.origin}`);
@@ -66,7 +80,7 @@ export const publicOnly =
 	(input, init) => {
 		const url = new URL(input instanceof Request ? input.url : input);
 		if (!isPublicUrl(url, allowPrivate)) return Promise.reject(new UnsafeTargetError(url));
-		return fetch(input, { ...init, redirect: "error" });
+		return withoutPageCookies(fetch, input, { ...init, redirect: "error" });
 	};
 
 /** The body as text, failing once it passes `maxBytes` rather than buffering it whole. */

@@ -6,6 +6,8 @@ import type { AddressInfo } from "node:net";
 import { Agent, fetch as undiciFetch } from "undici";
 import { handle, handleFetch, upstreamPool } from "./hooks.server";
 import { points, total } from "#lib/server/metrics.testing.ts";
+import { fetchPublic, publicOnly } from "#lib/publicFetch.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const config = vi.hoisted(() => ({
 	sitemapUrl: "",
@@ -692,6 +694,55 @@ describe("the viewer cookie", () => {
 			expect(await sentBy("https://bobbin.test")).toBe("kit");
 			expect(await sentBy("https://tangled.test")).toBe("kit");
 		});
+	});
+
+	it.each([false, true])("keeps public fetches anonymous (spindle: %s)", async (spindle) => {
+		const event = {
+			cookies: signedIn(alice),
+			locals: {},
+			url: page,
+			request: new Request(page, { headers: { cookie: "page-session=alice" } })
+		};
+		const sibling = `https://files.${page.hostname}`;
+		const outbound = vi.fn(async (request: Request) => {
+			if (!spindle && new URL(request.url).origin === sibling)
+				return Response.redirect(`${config.bobbinUrl}/xrpc/x`);
+			return new Response("ok");
+		});
+		const platform = vi.fn(outbound);
+		vi.stubGlobal("fetch", platform);
+		const fetch: Fetch = async (input, init) =>
+			handleFetch({
+				event,
+				request: input instanceof Request ? input : new Request(input, init),
+				fetch: (request: Request) => {
+					// kit forwards the page's cookies to its own subdomains by default
+					const forwarded = new Request(request);
+					if (new URL(request.url).origin === sibling)
+						forwarded.headers.set("cookie", event.request.headers.get("cookie")!);
+					return outbound(forwarded);
+				}
+			} as unknown as Parameters<typeof handleFetch>[0]);
+		const authorization = spindle ? "Bearer spindle-token" : null;
+		if (spindle) {
+			const read = publicOnly(fetch, false);
+			for (const origin of [sibling, config.bobbinUrl])
+				await read(`${origin}/xrpc/x`, { headers: { authorization: authorization! } });
+		} else {
+			await fetchPublic(fetch, `${sibling}/blob`, {}, false);
+		}
+		expect(outbound).toHaveBeenCalledTimes(2);
+		expect(
+			outbound.mock.calls.map(([request]) => [
+				request.headers.get("cookie"),
+				request.headers.get("x-tangled-viewer"),
+				request.headers.get("authorization")
+			])
+		).toEqual([
+			[null, null, authorization],
+			[null, null, authorization]
+		]);
+		expect(platform).toHaveBeenCalledTimes(2);
 	});
 
 	it("keeps a post's body", async () => {
