@@ -44,6 +44,7 @@
 		width?: DropdownVariants["width"];
 		label?: string;
 		disabled?: boolean;
+		tabindex?: number;
 		menuClass?: string;
 		triggerClass?: string;
 		matchTriggerWidth?: boolean;
@@ -100,6 +101,7 @@
 		width = "fixed",
 		label,
 		disabled = false,
+		tabindex,
 		menuClass,
 		triggerClass,
 		matchTriggerWidth = false,
@@ -274,6 +276,7 @@
 		{title}
 		{square}
 		{disabled}
+		{tabindex}
 	>
 		{@render trigger()}
 	</Button>
