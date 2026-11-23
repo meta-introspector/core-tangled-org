@@ -337,3 +337,56 @@ proptest! {
         run_case(boot_case(failed_ticks))?;
     }
 }
+
+#[tokio::test]
+async fn boot_retries_only_the_knot_whose_listing_failed() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    world.worker.poll_interval = Duration::ZERO;
+    let (reef, _, reef_tip) = world.leased("reef");
+    let foreign = did("foreign");
+    let (dir, foreign_tip) = source_repo(world.sources.path(), "foreign");
+    world
+        .other_knot
+        .lease(foreign.as_str(), &dir, Some(&live_lease()));
+
+    let failed_knot = world.other_knot.clone();
+    let outage = &failed_knot.state.listing_outage;
+    outage.set(true);
+    world.worker.start().await;
+    world.worker.settled().await;
+    sync_step(&mut world).await;
+    assert_eq!(outage.failures(), 1);
+    assert_eq!(world.tip(&reef, "refs/heads/main"), reef_tip);
+    assert_eq!(world.private_dirs(), [plc("reef")]);
+    let healthy_listings = world.knot.listings();
+    assert_eq!(healthy_listings, 1);
+
+    tick(&mut world).await;
+    assert_eq!(
+        outage.failures(),
+        2,
+        "tick did not retry the failed boot listing"
+    );
+    assert_eq!(world.knot.listings(), healthy_listings);
+    assert_eq!(world.private_dirs(), [plc("reef")]);
+
+    outage.set(false);
+    tick(&mut world).await;
+    let held: Vec<_> = world
+        .db
+        .private_repos()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|row| row.did)
+        .collect();
+    assert_eq!(held, [foreign.clone(), reef.clone()]);
+    assert_eq!(world.tip(&foreign, "refs/heads/main"), foreign_tip);
+    assert_eq!(world.tip(&reef, "refs/heads/main"), reef_tip);
+    tick(&mut world).await;
+    assert_eq!(world.knot.listings(), healthy_listings);
+    assert_eq!(world.other_knot.listings(), 1);
+    assert_eq!(outage.failures(), 2);
+}

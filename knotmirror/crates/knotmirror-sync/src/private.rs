@@ -1,6 +1,5 @@
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -231,8 +230,7 @@ struct Shared {
     wanted: Mutex<HashSet<Did>>,
     /// repos whose db row failed to drop, retried every tick
     dropping: Mutex<HashSet<Did>>,
-    /// ticks retry the boot host sync until listing hosts and held repos succeeds once
-    hosts_synced: AtomicBool,
+    boot_hosts: tokio::sync::Mutex<Option<HashSet<String>>>,
     listings: Arc<Listings>,
     jobs_done: Notify,
 }
@@ -263,7 +261,7 @@ impl PrivateWorker {
             commit: tokio::sync::Mutex::new(()),
             wanted: Mutex::new(HashSet::new()),
             dropping: Mutex::new(HashSet::new()),
-            hosts_synced: AtomicBool::new(false),
+            boot_hosts: tokio::sync::Mutex::new(None),
             listings: Arc::default(),
             jobs_done: Notify::new(),
         };
@@ -326,7 +324,7 @@ impl PrivateWorker {
     async fn on_tick(&mut self) {
         self.shared.drop_pending().await;
         self.shared.retire_published().await;
-        if !self.shared.hosts_synced.load(Ordering::Acquire) {
+        if self.shared.boot_sync_pending() {
             self.spawn_job(|shared| async move { shared.sync_hosts().await });
         }
         self.spawn_job(|shared| async move { shared.refresh_expiring().await });
@@ -407,13 +405,26 @@ impl Shared {
         unheld
     }
 
+    fn boot_sync_pending(&self) -> bool {
+        self.boot_hosts
+            .try_lock()
+            .is_ok_and(|hosts| hosts.as_ref().is_none_or(|hosts| !hosts.is_empty()))
+    }
+
     async fn sync_hosts(&self) {
-        let hosts = match self.list_hosts().await {
-            Ok(hosts) => hosts,
-            Err(error) => {
-                warn!(%error, "host discovery failed");
-                return;
-            }
+        let Ok(mut pending) = self.boot_hosts.try_lock() else {
+            return;
+        };
+        let discovered = match &*pending {
+            Some(hosts) if hosts.is_empty() => return,
+            Some(_) => None,
+            None => Some(match self.list_hosts().await {
+                Ok(hosts) => hosts,
+                Err(error) => {
+                    warn!(%error, "host discovery failed");
+                    return;
+                }
+            }),
         };
         let held = match self.db.private_repos().await {
             Ok(held) => held,
@@ -422,10 +433,23 @@ impl Shared {
                 return;
             }
         };
-        self.hosts_synced.store(true, Ordering::Release);
-        futures::stream::iter(hosts)
-            .for_each_concurrent(HOST_CONCURRENCY, |host| self.sync_host(host, &held))
+        let hosts = pending.take().or(discovered).unwrap_or_default();
+        let held = &held;
+        let failed = futures::stream::iter(hosts)
+            .map(|host| async move {
+                match self.sync_host(&host, held).await {
+                    Ok(()) => None,
+                    Err(error) => {
+                        debug!(hostname = %host, %error, "no spaces listing, trying again next tick");
+                        Some(host)
+                    }
+                }
+            })
+            .buffer_unordered(HOST_CONCURRENCY)
+            .filter_map(futures::future::ready)
+            .collect()
             .await;
+        *pending = Some(failed);
         self.retire_published().await;
     }
 
@@ -616,7 +640,7 @@ impl Shared {
         }
     }
 
-    async fn sync_host(&self, hostname: String, held: &[PrivateRepoRow]) {
+    async fn sync_host(&self, hostname: &str, held: &[PrivateRepoRow]) -> Result<(), PrivateError> {
         let host = match self
             .policy
             .safe_knot_host(&format!("{}://{hostname}", self.scheme))
@@ -624,17 +648,11 @@ impl Shared {
             Ok(host) => host,
             Err(reason) => {
                 debug!(hostname, reason, "host isn't a usable knot");
-                return;
+                return Ok(());
             }
         };
         let run = self.listings.begin_when_free(host.url().as_str()).await;
-        let spaces = match self.list_spaces(&host).await {
-            Ok(spaces) => spaces,
-            Err(error) => {
-                debug!(hostname, %error, "no spaces listing, skipping the host");
-                return;
-            }
-        };
+        let spaces = self.list_spaces(&host).await?;
         let here: HashSet<&Did> = held
             .iter()
             .filter(|row| row.knot == host.url().as_str())
@@ -654,6 +672,7 @@ impl Shared {
             debug!(repo = %repo, "the knot stopped listing the repo, dropping it");
             self.retire_from(repo, host.url().as_str(), &run).await;
         }
+        Ok(())
     }
 
     async fn lives_on(&self, host: &KnotHost, did: &Did) -> bool {
@@ -873,7 +892,7 @@ impl Shared {
         Err(PrivateError::Truncated)
     }
 
-    async fn list_hosts(&self) -> Result<Vec<String>, PrivateError> {
+    async fn list_hosts(&self) -> Result<HashSet<String>, PrivateError> {
         #[derive(serde::Deserialize)]
         struct Page {
             #[serde(default)]
@@ -885,7 +904,7 @@ impl Shared {
             hostname: String,
             status: Option<String>,
         }
-        let mut hosts = Vec::new();
+        let mut hosts = HashSet::new();
         let mut cursor: Option<String> = None;
         for _ in 0..PAGE_LIMIT {
             let mut url = self.hydrant.clone();

@@ -1306,8 +1306,11 @@ async fn a_repo_that_moved_during_the_round_stays_with_its_new_knot() {
 
     // the new knot's move has to survive a stale old-knot sync
     let shared = &world.worker.shared;
-    shared.sync_host(world.other_knot.host(), &held).await;
-    shared.sync_host(world.knot.host(), &held).await;
+    shared
+        .sync_host(&world.other_knot.host(), &held)
+        .await
+        .unwrap();
+    shared.sync_host(&world.knot.host(), &held).await.unwrap();
 
     let rows = world.db.private_repos().await.unwrap();
     let knots: Vec<_> = rows
@@ -1606,7 +1609,7 @@ async fn a_notice_during_a_listing(case: Case) {
     let check = async {
         match case {
             Case::LeaseCheck => shared.refresh_expiring().await,
-            _ => shared.sync_host(world.knot.host(), &held).await,
+            _ => shared.sync_host(&world.knot.host(), &held).await.unwrap(),
         }
     };
     let meanwhile = async {
