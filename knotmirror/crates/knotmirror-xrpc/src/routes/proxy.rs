@@ -60,6 +60,10 @@ const KNOT_DID_CAPACITY: u64 = 4_096;
 const KNOT_DID_TTL: Duration = Duration::from_secs(300);
 const KNOT_DID_MAX_BYTES: usize = 64 * 1024;
 const RESOLVE_CONCURRENCY: usize = 16;
+// matches spaces.maxLength in notifyLeaseGranted/Lapsed and the knot's chunk size
+const MAX_NOTICE_SPACES: usize = 1_000;
+// describe (3s), resolving (1.5s) and the forward (5s) fit in the knot's 10s timeout, and a 503 makes it resend
+const RESOLVE_BUDGET: Duration = Duration::from_millis(1_500);
 
 pub struct Proxy {
     services: Vec<ProxiedService>,
@@ -435,6 +439,11 @@ async fn notice(
         (_, Value::Array(spaces)) => spaces.iter().collect(),
         _ => Vec::new(),
     };
+    if raw.len() > MAX_NOTICE_SPACES {
+        return Err(XrpcError::InvalidRequest(format!(
+            "a notice names at most {MAX_NOTICE_SPACES} spaces"
+        )));
+    }
     let count = raw.len();
     let named: Vec<Did> = raw
         .into_iter()
@@ -442,7 +451,11 @@ async fn notice(
         .collect();
 
     // drops fall back to our db because a deleted repo's did doc can already be gone
-    let mut hosted = proxy.hosted_on(&knot, named.clone()).await;
+    let mut hosted = tokio::time::timeout(RESOLVE_BUDGET, proxy.hosted_on(&knot, named.clone()))
+        .await
+        .map_err(|_| {
+            XrpcError::Unavailable("resolving the notice's repos took too long".to_owned())
+        })?;
     if matches!(kind(Vec::new()), PrivateNotice::Gone(_)) {
         let unhosted: Vec<Did> = named
             .into_iter()
@@ -503,9 +516,9 @@ async fn notice(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use std::collections::{HashMap, HashSet};
     use std::sync::{Arc, Mutex};
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     use axum::Router;
     use axum::extract::{Path, State};
@@ -654,6 +667,7 @@ mod tests {
 
     struct World {
         url: String,
+        slow: Arc<Mutex<HashSet<String>>>,
         mirror: Actor,
         bobbin: Actor,
         knot: Actor,
@@ -674,13 +688,20 @@ mod tests {
 
     async fn world_on(down: bool, db: Option<knotmirror_db::Db>) -> World {
         let docs: Arc<Mutex<HashMap<String, Value>>> = Arc::default();
+        let slow: Arc<Mutex<HashSet<String>>> = Arc::default();
+        type Plc = (
+            Arc<Mutex<HashMap<String, Value>>>,
+            Arc<Mutex<HashSet<String>>>,
+        );
         let plc_url = serve(
             Router::new()
                 .route(
                     "/{did}",
                     get(
-                        |State(docs): State<Arc<Mutex<HashMap<String, Value>>>>,
-                         Path(did): Path<String>| async move {
+                        |State((docs, slow)): State<Plc>, Path(did): Path<String>| async move {
+                            if slow.lock().unwrap().contains(&did) {
+                                tokio::time::sleep(Duration::from_secs(3)).await;
+                            }
                             docs.lock()
                                 .unwrap()
                                 .get(&did)
@@ -690,7 +711,7 @@ mod tests {
                         },
                     ),
                 )
-                .with_state(docs.clone()),
+                .with_state((docs.clone(), slow.clone())),
         )
         .await;
         let (mirror, bobbin, knot) = (
@@ -797,6 +818,7 @@ mod tests {
         .unwrap();
         World {
             url: serve(crate::router(state)).await,
+            slow,
             mirror,
             bobbin,
             knot,
@@ -1189,6 +1211,48 @@ mod tests {
             assert!(world.bobbin_heard.take().is_empty(), "{method}");
             assert!(world.queued().is_empty(), "{method}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_notice_naming_more_spaces_than_a_knot_sends_is_refused() {
+        let world = world(false).await;
+        let others: Vec<String> = (0..1_000).map(|n| plc(&format!("other{n}"))).collect();
+        let mut spaces: Vec<&str> = others.iter().map(String::as_str).collect();
+        spaces[0] = world.hosted.as_str();
+        assert_eq!(world.notify(&world.knot, &spaces).await, StatusCode::OK);
+        assert_eq!(world.bobbin_heard.take().len(), 1);
+        world.queued();
+
+        let extra = plc("extra");
+        spaces.push(extra.as_str());
+        assert_eq!(
+            world.notify(&world.knot, &spaces).await,
+            StatusCode::BAD_REQUEST
+        );
+        assert!(world.bobbin_heard.take().is_empty());
+        assert!(world.queued().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_notice_waits_for_a_slow_resolver_and_goes_through_once_it_is_fast() {
+        let world = world(false).await;
+        world.slow.lock().unwrap().insert(world.hosted.clone());
+        assert_eq!(
+            world.notify(&world.knot, &[&world.hosted]).await,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "a notice whose repos can't be resolved in time stays owed"
+        );
+        assert!(world.bobbin_heard.take().is_empty());
+        assert!(world.queued().is_empty());
+
+        world.slow.lock().unwrap().clear();
+        assert_eq!(
+            world.notify(&world.knot, &[&world.hosted]).await,
+            StatusCode::OK
+        );
+        assert_eq!(world.bobbin_heard.take().len(), 1);
+        let hosted = Did::new_owned(world.hosted.as_str()).unwrap();
+        assert_eq!(world.queued(), vec![PrivateNotice::Changed(vec![hosted])]);
     }
 
     #[tokio::test]

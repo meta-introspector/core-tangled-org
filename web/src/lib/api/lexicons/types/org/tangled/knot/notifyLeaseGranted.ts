@@ -11,8 +11,12 @@ const _mainSchema = /*#__PURE__*/ v.procedure(
       schema: /*#__PURE__*/ v.object({
         /**
          * Private repo DIDs.
+         * @maxLength 1000
          */
-        spaces: /*#__PURE__*/ v.array(/*#__PURE__*/ v.didString()),
+        spaces: /*#__PURE__*/ v.constrain(
+          /*#__PURE__*/ v.array(/*#__PURE__*/ v.didString()),
+          [/*#__PURE__*/ v.arrayLength(0, 1000)],
+        ),
       }),
     },
     output: null,

@@ -33,6 +33,7 @@ pub(crate) enum XrpcError {
     PushRejected(String),
     Unauthorized(String),
     Upstream(String),
+    Unavailable(String),
     Internal(String),
 }
 
@@ -151,6 +152,7 @@ impl IntoResponse for XrpcError {
                 error!(error = %detail, "upstream failed");
                 (StatusCode::BAD_GATEWAY, "UpstreamFailure", detail)
             }
+            Self::Unavailable(detail) => (StatusCode::SERVICE_UNAVAILABLE, "Unavailable", detail),
             Self::Internal(m) => {
                 error!(error = %m, "xrpc request failed");
                 (
