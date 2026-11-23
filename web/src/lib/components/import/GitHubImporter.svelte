@@ -92,11 +92,9 @@
 		repos={importer.repos}
 		drafts={importer.drafts}
 		expanded={importer.expanded}
-		allSelected={importer.allSelected}
 		migratableCount={importer.migratable.length}
 		knotOptions={importer.knotOptions}
 		disabled={importer.disabled}
-		onSelectAll={importer.setAll}
 		onSelectRepo={importer.select}
 		onToggleExpand={importer.toggleExpand}
 		onUpdateDraft={importer.updateDraft}

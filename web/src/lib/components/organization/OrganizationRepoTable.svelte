@@ -50,5 +50,6 @@
 		<span class="hidden truncate text-foreground-muted md:block" title={repo.knot}>
 			{repo.knot}
 		</span>
+		<span></span>
 	{/snippet}
 </SelectionTable>
