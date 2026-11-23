@@ -189,11 +189,38 @@ export const privateKnotChanges = (held: Held, { stored, keep }: PrivateKnots, n
 	};
 };
 
-const savePrivateKnots = async (pocket: PrivateKnots, held: Held, now: number) => {
-	const changes = privateKnotChanges(held, pocket, now);
+let savedPrivateKnotsVersion = 0;
+let savedPrivateKnots: { did: Did; version: number; knots: string[] } | undefined;
+
+const savePrivateKnots = async (
+	did: Did,
+	pocket: PrivateKnots,
+	held: Held,
+	now: number,
+	afterVersion: number
+) => {
+	let changes = privateKnotChanges(held, pocket, now);
+	const newer =
+		savedPrivateKnots?.did === did && savedPrivateKnots.version > afterVersion
+			? hostsOf(savedPrivateKnots.knots)
+			: undefined;
+	if (newer) {
+		const removed = new Set(changes.remove);
+		const wanted = new Set([
+			...hostsOf(pocket.stored).filter((knot) => !removed.has(knot)),
+			...changes.add
+		]);
+		changes = {
+			add: [...wanted].filter((knot) => !newer.includes(knot)),
+			remove: newer.filter((knot) => !wanted.has(knot))
+		};
+		pocket.stored = newer;
+	}
 	if (changes.add.length === 0 && changes.remove.length === 0) return;
 	try {
+		const version = ++savedPrivateKnotsVersion;
 		pocket.stored = await editPrivateKnots(pocket.ctx, changes);
+		savedPrivateKnots = { did, version, knots: pocket.stored };
 	} catch {}
 };
 
@@ -201,6 +228,7 @@ interface Keeping {
 	did: Did;
 	knots: string[];
 	pocket?: PrivateKnots;
+	savedVersion: number;
 }
 
 let keeping: object | null = null;
@@ -226,13 +254,19 @@ const runKeeper = async (agent: OAuthUserAgent): Promise<void> => {
 	keeping = pass;
 	const did = didOf(agent.sub);
 	// another account's pocket must never hear about this one's knots
-	const { knots, pocket } = asked?.did === did ? asked : { knots: [], pocket: undefined };
+	const { knots, pocket, savedVersion } =
+		asked?.did === did
+			? asked
+			: { knots: [], pocket: undefined, savedVersion: savedPrivateKnotsVersion };
 	const known = knowKnots(read(did), [...knots, ...(pocket?.stored ?? [])]);
 	const now = Date.now();
 	const held = await refreshLeases(agent, known, now).catch(() => known);
 	if (keeping !== pass) return;
 	store(did, held);
-	if (pocket) await (saving = saving.then(() => savePrivateKnots(pocket, held, now)));
+	if (pocket)
+		await (saving = saving.then(() =>
+			keeping === pass ? savePrivateKnots(did, pocket, held, now, savedVersion) : undefined
+		));
 	if (keeping !== pass) return;
 	const wait = Math.min(nextDue(held) - Date.now(), DAY);
 	timer = setTimeout(() => void runKeeper(agent), Math.max(wait, HOUR));
@@ -243,7 +277,7 @@ export const keepLeases = (
 	knots: string[] = [],
 	pocket?: PrivateKnots
 ): Promise<void> => {
-	asked = { did: didOf(agent.sub), knots, pocket };
+	asked = { did: didOf(agent.sub), knots, pocket, savedVersion: savedPrivateKnotsVersion };
 	return runKeeper(agent);
 };
 
