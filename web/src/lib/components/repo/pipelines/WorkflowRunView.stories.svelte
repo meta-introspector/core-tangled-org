@@ -3,7 +3,6 @@
 	import { expect, fn, userEvent, waitFor } from "storybook/test";
 	import { pipelines } from "#fixtures/pipelines.ts";
 	import WorkflowRunView from "#lib/components/repo/pipelines/WorkflowRunView.svelte";
-	import { viewportFrame } from "#lib/components/repo/pipelines/stories/frame.ts";
 
 	const pipeline = pipelines[0];
 	const workflow = pipeline.workflows[0];
@@ -11,7 +10,6 @@
 	const { Story } = defineMeta({
 		title: "Repo/Pipelines/WorkflowRunView",
 		component: WorkflowRunView,
-		decorators: [viewportFrame()],
 		args: {
 			ownerHandle: "tangled.org",
 			repoName: "core",
@@ -38,7 +36,7 @@
 	name="No retry while running"
 	args={{ retry: fn(async () => "3mretried") }}
 	play={async ({ canvas }) => {
-		await canvas.findByText(workflow.name, { selector: "[title]" });
+		await canvas.findAllByText(workflow.name, { selector: "[title]" });
 		await expect(canvas.queryByTestId("retryPipeline")).toBeNull();
 	}}
 />

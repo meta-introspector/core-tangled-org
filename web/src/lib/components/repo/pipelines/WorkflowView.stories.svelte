@@ -9,8 +9,10 @@
 		longWorkflowLog,
 		pipelines,
 		runningWorkflowLog,
-		workflowLog
+		workflowLog,
+		worstCasePipelines
 	} from "#fixtures/pipelines.ts";
+	import PipelineRetryButton from "#lib/components/repo/pipelines/PipelineRetryButton.svelte";
 
 	const [running, mixed, passed] = pipelines;
 	const killed = pipelines[5];
@@ -192,5 +194,38 @@
 				distanceFromTop(canvas.getByText("pnpm install --frozen-lockfile"))
 			).toBeLessThan(80);
 		});
+	}}
+/>
+
+<Story
+	name="Worst case: fork pull request"
+	args={{
+		pipeline: worstCasePipelines.forkPull,
+		workflow: worstCasePipelines.forkPull.workflows[0],
+		steps: failedWorkflowLog
+	}}
+>
+	{#snippet template(args)}
+		<WorkflowView {...args}>
+			{#snippet actions()}
+				<PipelineRetryButton retry={async () => {}} />
+			{/snippet}
+		</WorkflowView>
+	{/snippet}
+</Story>
+<Story
+	name="Worst case: long branch push"
+	args={{
+		pipeline: worstCasePipelines.longPush,
+		workflow: worstCasePipelines.longPush.workflows[0],
+		steps: runningWorkflowLog,
+		status: "streaming"
+	}}
+/>
+<Story
+	name="Worst case: one manual workflow"
+	args={{
+		pipeline: worstCasePipelines.oneManual,
+		workflow: worstCasePipelines.oneManual.workflows[0]
 	}}
 />

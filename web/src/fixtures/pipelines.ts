@@ -436,3 +436,63 @@ export const createWorkflowRun = (
 		}
 	};
 };
+
+export const worstCasePipelines = {
+	forkPull: {
+		id: "01K1XJ4WPQ0000000000000W01",
+		sha: "e4b7c2a91f0d38c65b2e7a4d9c1f3b8e6a0d2c45",
+		createdAt: ago(60 * 24 * 97),
+		trigger: {
+			kind: "pull_request",
+			targetRef: "release/2026.11-lts",
+			sourceLabel:
+				"bartholomew-fitzgerald/fix-spindle-retry-backoff-when-knot-is-unreachable",
+			sourceRepo: "did:plc:mockfork",
+			pullPath: "/tangled.org/core/pulls/1284"
+		},
+		workflows: [
+			{
+				name: "integration-tests-postgres-16-pgvector-timescale.yml",
+				status: "timeout",
+				duration: minutes(167) + 31_000,
+				error: "workflow exceeded the 2h 45m limit set in .tangled/workflows/integration-tests-postgres-16-pgvector-timescale.yml"
+			},
+			{ name: "a.yml", status: "success", duration: 3_000 },
+			{
+				name: "deploy-preview-environment-on-fly-io-eu-west-amsterdam.yml",
+				status: "blocked",
+				duration: 0
+			},
+			{ name: "lint.yml", status: "cancelled", duration: minutes(4) + 2_000 },
+			...Array.from({ length: 10 }, (_, index) => ({
+				name: `e2e-shard-${index + 1}-of-10.yml`,
+				status: (index % 3 === 0 ? "failed" : "success") as PipelineStatus,
+				duration: minutes(18 + index) + 44_000
+			}))
+		]
+	},
+	longPush: {
+		id: "01K1XJ4WPQ0000000000000W02",
+		sha: "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567",
+		createdAt: ago(1),
+		trigger: {
+			kind: "push",
+			targetRef: "aleksandra.wisniewska-kowalczyk/pipelines-logs-fullscreen-scroll-handoff"
+		},
+		workflows: [
+			{
+				name: "build-and-publish-container-images-multiarch.yml",
+				status: "running",
+				duration: 0
+			},
+			{ name: "test.yml", status: "pending", duration: 0 }
+		]
+	},
+	oneManual: {
+		id: "01K1XJ4WPQ0000000000000W03",
+		sha: "9f2c1ab4d8e7350f6b1c2d9e4a5b6c7d8e9f0a1b",
+		createdAt: ago(0),
+		trigger: { kind: "manual" },
+		workflows: [{ name: "x.yml", status: "success", duration: 1_000 }]
+	}
+} satisfies Record<string, PipelineSummary>;
