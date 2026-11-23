@@ -9,6 +9,14 @@ mod readers;
 mod social;
 mod social_index;
 
+#[cfg(test)]
+extern crate self as knot_index;
+#[cfg(test)]
+#[path = "../tests/common/mod.rs"]
+mod common;
+#[cfg(test)]
+mod schedules;
+
 pub use coverage::{Coverage, Resolved};
 pub use error::IndexError;
 pub use generation::{GrantGeneration, IndexGeneration};
@@ -619,6 +627,8 @@ impl Index {
     // unreadable means unknown, never the last list, because that one could still name a removed indexer
     pub fn refresh_indexers(&self, repo: &RepoDid) -> Result<(), IndexError> {
         let repo_key = self.interner.intern_repo(repo);
+        #[cfg(test)]
+        schedules::checkpoint(schedules::Point::BeforeListRead);
         let read = self
             .layout
             .open(repo)
@@ -631,6 +641,8 @@ impl Index {
                 (None, Err(error))
             }
         };
+        #[cfg(test)]
+        schedules::checkpoint(schedules::Point::BeforeListPublish);
         self.indexer_lists.set(&self.interner, repo_key, listed);
         result
     }

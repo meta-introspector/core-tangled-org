@@ -184,6 +184,8 @@ impl IndexerLists {
                 let _ = self.repos.remove_sync(&repo);
             }
         }
+        #[cfg(test)]
+        crate::schedules::checkpoint(crate::schedules::Point::ListPublished);
         before.difference(&after).for_each(|gone| {
             let _ = self.listed_on.remove_if_sync(gone, |repos| {
                 repos.remove(&repo);
