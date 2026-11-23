@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"time"
@@ -83,7 +84,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 		}
 	}
 
-	serviceAuth := serviceauth.NewServiceAuth(logger, resolver.Directory(), serviceauth.DidWeb(cfg.Hostname).String())
+	serviceAuth := newServiceAuth(logger, resolver.Directory(), cfg.Hostname)
 	x := &delxrpc.Xrpc{
 		DB:          database,
 		Config:      cfg,
@@ -167,12 +168,19 @@ func newPrivateSyncFromConfig(cfg *config.Config, signer *serviceauth.Signer, di
 	return sync
 }
 
+const deliberiService = "#tangled_deliberi"
+
+func newServiceAuth(logger *slog.Logger, dir identity.Directory, hostname string) *serviceauth.ServiceAuth {
+	did := serviceauth.DidWeb(hostname).String()
+	return serviceauth.NewServiceAuth(logger, dir, did, did+deliberiService)
+}
+
 func chiMount(x *delxrpc.Xrpc, signer *serviceauth.Signer) http.Handler {
 	mux := chi.NewRouter()
 	doc := identity.DIDDocument{
 		DID: serviceauth.DidWeb(x.Config.Hostname),
 		Service: []identity.DocService{{
-			ID:              "#tangled_deliberi",
+			ID:              deliberiService,
 			Type:            "TangledDeliberi",
 			ServiceEndpoint: "https://" + x.Config.Hostname,
 		}},

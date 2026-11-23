@@ -61,23 +61,27 @@ const (
 )
 
 // runs before the validator, otherwise junk tokens cost a did lookup
-func checkClaims(token, audience string, now time.Time) error {
+func matchingAudience(token string, audiences []string, now time.Time) (string, error) {
 	claims := jwt.MapClaims{}
 	if _, _, err := jwt.NewParser().ParseUnverified(token, claims); err != nil {
-		return err
+		return "", err
 	}
 	exp, err := claims.GetExpirationTime()
 	if err != nil || exp == nil {
-		return errors.New("token has no usable exp")
+		return "", errors.New("token has no usable exp")
 	}
 	if now.After(exp.Add(claimLeeway)) {
-		return errors.New("token expired")
+		return "", errors.New("token expired")
 	}
 	aud, err := claims.GetAudience()
-	if err != nil || !slices.Contains(aud, audience) {
-		return errors.New("token is meant for another audience")
+	if err == nil {
+		for _, audience := range audiences {
+			if slices.Contains(aud, audience) {
+				return audience, nil
+			}
+		}
 	}
-	return nil
+	return "", errors.New("token is meant for another audience")
 }
 
 type purgeLimited struct {
@@ -145,16 +149,16 @@ func (d *heldOnly) Purge(_ context.Context, id syntax.AtIdentifier) error {
 }
 
 type ServiceAuth struct {
-	logger      *slog.Logger
-	dir         *purgeLimited
-	audienceDid string
+	logger    *slog.Logger
+	dir       *purgeLimited
+	audiences []string
 }
 
-func NewServiceAuth(logger *slog.Logger, dir identity.Directory, audienceDid string) *ServiceAuth {
+func NewServiceAuth(logger *slog.Logger, dir identity.Directory, audienceDid string, additionalAudiences ...string) *ServiceAuth {
 	return &ServiceAuth{
-		logger:      log.SubLogger(logger, "serviceauth"),
-		dir:         &purgeLimited{Directory: dir, recent: expirable.NewLRU[string, struct{}](purgeTracked, nil, purgeWindow)},
-		audienceDid: audienceDid,
+		logger:    log.SubLogger(logger, "serviceauth"),
+		dir:       &purgeLimited{Directory: dir, recent: expirable.NewLRU[string, struct{}](purgeTracked, nil, purgeWindow)},
+		audiences: append([]string{audienceDid}, additionalAudiences...),
 	}
 }
 
@@ -175,14 +179,15 @@ func (d reportingDir) LookupDID(ctx context.Context, did syntax.DID) (*identity.
 var ErrIssuerUnreachable = errors.New("couldn't resolve the token's issuer")
 
 func (sa *ServiceAuth) Verify(ctx context.Context, token string, lxm syntax.NSID) (syntax.DID, error) {
-	if err := checkClaims(token, sa.audienceDid, time.Now()); err != nil {
+	audience, err := matchingAudience(token, sa.audiences, time.Now())
+	if err != nil {
 		sa.logger.Debug("token rejected before resolving its issuer", "err", err)
 		return "", err
 	}
 
 	var lookupErr error
 	s := auth.ServiceAuthValidator{
-		Audience: sa.audienceDid,
+		Audience: audience,
 		Dir:      reportingDir{sa.dir, &lookupErr},
 	}
 	did, err := s.Validate(ctx, token, &lxm)
@@ -201,10 +206,11 @@ func (sa *ServiceAuth) Verify(ctx context.Context, token string, lxm syntax.NSID
 // checks cached keys only because network lookups leak whether the issuer exists. dir must cache
 // in memory, and misses or bad signatures refresh in the background
 func (sa *ServiceAuth) VerifyHeld(ctx context.Context, token string, lxm syntax.NSID) (syntax.DID, error) {
-	if err := checkClaims(token, sa.audienceDid, time.Now()); err != nil {
+	audience, err := matchingAudience(token, sa.audiences, time.Now())
+	if err != nil {
 		return "", err
 	}
-	s := auth.ServiceAuthValidator{Audience: sa.audienceDid, Dir: &heldOnly{purgeLimited: sa.dir}}
+	s := auth.ServiceAuthValidator{Audience: audience, Dir: &heldOnly{purgeLimited: sa.dir}}
 	return s.Validate(ctx, token, &lxm)
 }
 

@@ -7,9 +7,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/bluesky-social/indigo/atproto/atcrypto"
+	"github.com/bluesky-social/indigo/atproto/auth"
 	"github.com/bluesky-social/indigo/atproto/identity"
+	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/deliberi/config"
 	delxrpc "tangled.org/core/deliberi/xrpc"
 	"tangled.org/core/xrpc/serviceauth"
@@ -125,5 +128,32 @@ func TestKnotsAreNotDialedOnSpecialAddressesUnlessDev(t *testing.T) {
 		if dialed := err == nil; dialed != wantDialed {
 			t.Errorf("dev=%v: dialed the loopback knot = %v (%v), want %v", dev, dialed, err, wantDialed)
 		}
+	}
+}
+
+func TestDeliberiServiceAuthAudiences(t *testing.T) {
+	viewers := newViewers(t, strangerDid)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	service := newServiceAuth(logger, viewers.dir, "deliberi.test")
+	lxm := syntax.NSID(listNotifsNSID)
+	for _, tc := range []struct {
+		audience string
+		ok       bool
+	}{
+		{notifAudience, true},
+		{notifAudience + "#tangled_deliberi", true},
+		{notifAudience + "#tangled_bobbin", false},
+		{"did:web:other.test#tangled_deliberi", false},
+	} {
+		t.Run(tc.audience, func(t *testing.T) {
+			token, err := auth.SignServiceAuth(syntax.DID(strangerDid), tc.audience, time.Minute, &lxm, viewers.keys[strangerDid])
+			if err != nil {
+				t.Fatal(err)
+			}
+			did, err := service.Verify(t.Context(), token, lxm)
+			if (err == nil) != tc.ok || (tc.ok && did.String() != strangerDid) {
+				t.Fatalf("verify %s: got actor %q, err %v; want success=%v", tc.audience, did, err, tc.ok)
+			}
+		})
 	}
 }

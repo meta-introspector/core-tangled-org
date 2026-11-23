@@ -19,6 +19,15 @@ export const serviceAudience = (service: FixedService, did: Did): AtprotoAudienc
 	return `${did}#${serviceNames[service]}` as AtprotoAudience;
 };
 
+// kept off atproto-proxy and aud=* scopes because they read or change private notices
+export const privateNotificationMethods: ReadonlySet<string> = new Set([
+	"org.tangled.temp.notification.getUnreadCount",
+	"org.tangled.temp.notification.listNotifications",
+	"org.tangled.temp.notification.markAllRead",
+	"org.tangled.temp.notification.markEntityRead",
+	"org.tangled.temp.notification.updateSeen"
+]);
+
 export const rpcServices: Readonly<Partial<Record<string, FixedService>>> = {
 	"com.atproto.moderation.createReport": "moderation",
 	"com.bad-example.pocket.getPreferences": "pocket",

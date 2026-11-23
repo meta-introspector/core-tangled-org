@@ -3,6 +3,7 @@ import { serviceDidForHost } from "#lib/auth/agent.ts";
 import type { Did } from "@atcute/lexicons/syntax";
 import {
 	DEFAULT_POCKET_DID,
+	privateNotificationMethods,
 	rpcServices,
 	serviceAudience,
 	type FixedService
@@ -73,8 +74,9 @@ const scopes = [
 	"rpc:org.tangled.git.receivePack?aud=*"
 ];
 
-const scopedRpc = (lxm: string, audience: string) =>
-	`rpc:${lxm}?aud=${audience.replace(/[%#]/g, encodeURIComponent)}`;
+const escapeAudience = (audience: string) => audience.replace(/[%#]/g, encodeURIComponent);
+
+const scopedRpc = (lxm: string, audience: string) => `rpc:${lxm}?aud=${escapeAudience(audience)}`;
 
 export const loginScopeFor = (dids: Partial<Record<FixedService, Did>>): string =>
 	[
@@ -89,9 +91,14 @@ export const loginScopeFor = (dids: Partial<Record<FixedService, Did>>): string 
 export const fallbackLoginScope = (pocketServiceDid = DEFAULT_POCKET_DID): string =>
 	[
 		...scopes,
-		...Object.entries(rpcServices).map(([lxm, service]) =>
-			scopedRpc(lxm, service === "pocket" ? serviceAudience(service, pocketServiceDid) : "*")
-		)
+		...Object.entries(rpcServices)
+			.filter(([lxm]) => !privateNotificationMethods.has(lxm))
+			.map(([lxm, service]) =>
+				scopedRpc(
+					lxm,
+					service === "pocket" ? serviceAudience(service, pocketServiceDid) : "*"
+				)
+			)
 	].join(" ");
 
 export const loginScope = fallbackLoginScope();
@@ -114,7 +121,13 @@ export default {
 
 const rpcAnyAudience = /^rpc:(.+)\?aud=\*$/;
 
-export const loopbackScopeFor = (pocketServiceDid = DEFAULT_POCKET_DID): string => {
+const groupedRpc = (methods: Iterable<string>, audience: string) =>
+	`rpc?${Array.from(methods, (nsid) => `lxm=${nsid}`).join("&")}&aud=${escapeAudience(audience)}`;
+
+export const loopbackScopeFor = (
+	pocketServiceDid = DEFAULT_POCKET_DID,
+	deliberiDid?: Did
+): string => {
 	const lxm: string[] = [];
 	const rest: string[] = [];
 	for (const scope of fallbackLoginScope(pocketServiceDid).split(" ")) {
@@ -122,7 +135,9 @@ export const loopbackScopeFor = (pocketServiceDid = DEFAULT_POCKET_DID): string 
 		if (match) lxm.push(match[1]);
 		else if (!scope.startsWith("repo:")) rest.push(scope);
 	}
-	return [...rest, "repo:*", `rpc?${lxm.map((nsid) => `lxm=${nsid}`).join("&")}&aud=*`].join(" ");
+	if (deliberiDid)
+		rest.push(groupedRpc(privateNotificationMethods, serviceAudience("deliberi", deliberiDid)));
+	return [...rest, "repo:*", groupedRpc(lxm, "*")].join(" ");
 };
 
 const queryValue = (value: string) =>

@@ -4,7 +4,12 @@ import type { Nsid } from "@atcute/lexicons/syntax";
 import { describe, expect, it } from "vitest";
 import { GET as metadataResponse } from "#routes/oauth-client-metadata.json/+server.ts";
 import { GET as didResponse } from "#routes/.well-known/did.json/+server.ts";
-import { delegatedScope, missingPermissions, type Permission } from "#lib/auth/scopes.ts";
+import {
+	delegatedScope,
+	hasPinnedRpc,
+	missingPermissions,
+	type Permission
+} from "#lib/auth/scopes.ts";
 import metadata, {
 	loginScope,
 	loopbackClientId,
@@ -104,13 +109,28 @@ describe("loopbackClientId", () => {
 		const url = new URL("https://tngl.sh/oauth/authorize");
 		url.searchParams.set(
 			"client_id",
-			loopbackClientId("http://127.0.0.1:5173/oauth/callback", loopbackScopeFor())
+			loopbackClientId(
+				"http://127.0.0.1:5173/oauth/callback",
+				loopbackScopeFor(undefined, "did:web:localhost%3A2586")
+			)
 		);
 		url.searchParams.set(
 			"request_uri",
 			`urn:ietf:params:oauth:request_uri:req-${"0".repeat(32)}`
 		);
 		expect(url.href.length).toBeLessThanOrEqual(4096);
+	});
+
+	it("pins the local notification grant without also granting wildcard access", () => {
+		const did = "did:web:localhost%3A2586";
+		const scope = loopbackScopeFor(undefined, did);
+		const lxm = "org.tangled.temp.notification.listNotifications";
+		expect(hasPinnedRpc(scope, lxm, `${did}#tangled_deliberi`)).toBe(true);
+		expect(
+			missingPermissions(scope, [
+				{ resource: "rpc", lxm, aud: "did:web:other.test#tangled_deliberi" }
+			])
+		).toHaveLength(1);
 	});
 
 	it("registers account management on top of the login scope", () => {

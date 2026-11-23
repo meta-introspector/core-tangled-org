@@ -201,7 +201,7 @@ describe("fixed service proxy", () => {
 		],
 		[
 			"deliberi",
-			"org.tangled.temp.notification.getUnreadCount",
+			"org.tangled.temp.notification.getPreferences",
 			"did:web:deliberi.test%23tangled_deliberi",
 			"did:web:deliberi.test#tangled_deliberi"
 		],

@@ -19,6 +19,7 @@ import {
 } from "@atcute/oauth-browser-client";
 import { getContext, untrack } from "svelte";
 import { SvelteMap, SvelteURL, SvelteURLSearchParams } from "svelte/reactivity";
+import { serviceDidForHost } from "#lib/auth/agent.ts";
 import { DEFAULT_POCKET_DID } from "#lib/auth/services.ts";
 import {
 	fallbackLoginScope,
@@ -283,13 +284,19 @@ export const createAuth = (
 	{
 		oauthClientAssertion = false,
 		pocketServiceDid = DEFAULT_POCKET_DID,
+		deliberiUrl = "",
 		oauthLoginScope = () => fallbackLoginScope(pocketServiceDid),
 		initialViewer = null as ViewerClaims | null
 	} = {}
 ): Auth => {
 	const oauthScope = () =>
 		ENV_OAUTH_SCOPE ??
-		(NAMED_CLIENT_ID ? oauthLoginScope() : loopbackScopeFor(pocketServiceDid));
+		(NAMED_CLIENT_ID
+			? oauthLoginScope()
+			: loopbackScopeFor(
+					pocketServiceDid,
+					deliberiUrl ? serviceDidForHost(deliberiUrl) : undefined
+				));
 	const configure = () => configureClient(oauthScope);
 	const seed = initial ?? null;
 	const bobbinUrlValue = bobbinUrl;
@@ -347,7 +354,7 @@ export const createAuth = (
 		viewer?.did !== did || Date.now() >= renewAt(viewer);
 	if (browser) sendViewerCookie(live(bobbinViewer, seed?.did) ? bobbinUrl : null);
 	let viewerTimer: ReturnType<typeof setTimeout> | undefined;
-	// one at a time because both cookies have to end up naming the account adopted last
+	// one at a time because both cookies have to end up pointing to the account adopted last
 	let viewerWork = Promise.resolve();
 	const queueViewer = (work: () => Promise<void>) =>
 		(viewerWork = viewerWork.then(work).catch(() => {}));

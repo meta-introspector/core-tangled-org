@@ -1,9 +1,14 @@
 import { Client, simpleFetchHandler } from "@atcute/client";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { isNsid, type Did } from "@atcute/lexicons/syntax";
-import { mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
+import { MissingGrant, mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
 import { hasPinnedRpc } from "#lib/auth/scopes.ts";
-import { DEFAULT_POCKET_DID, rpcServices, serviceAudience } from "#lib/auth/services.ts";
+import {
+	DEFAULT_POCKET_DID,
+	privateNotificationMethods,
+	rpcServices,
+	serviceAudience
+} from "#lib/auth/services.ts";
 import { didOf, nsidOf, type Nsid } from "#lib/api/syntax.ts";
 import { normalizeHandle } from "#lib/handle.ts";
 import type { Fetch } from "#lib/fetch.ts";
@@ -42,7 +47,7 @@ export const nsidFromUrl = (input: RequestInfo | URL): Nsid | null => {
 };
 
 // pocket keys stored preferences by the token's `aud`
-// kept off PREFERENCES_LXMS because the invite page prompts for everything in it
+// left off PREFERENCES_LXMS because the invite page prompts for everything in it
 const POCKET_RECORD_LXMS: readonly Nsid[] = [
 	nsidOf("com.bad-example.pocket.getRecord"),
 	nsidOf("com.bad-example.pocket.putRecord"),
@@ -103,11 +108,18 @@ export const withServiceAuth = (
 			return base(input, init);
 		const did = isPocket ? didOf(pocketServiceDid) : serviceDidForHost(origin);
 		const proxy = fixedService && service ? serviceAudience(service, did) : undefined;
-		const aud = isPocket ? serviceAudience("pocket", did) : did;
+		const privateNotification =
+			fixedService === "deliberi" && privateNotificationMethods.has(lxm);
+		const notificationAudience = privateNotification ? serviceAudience("deliberi", did) : null;
+		const scope = agent.session?.token.scope ?? "";
+		if (notificationAudience && !hasPinnedRpc(scope, lxm, notificationAudience))
+			throw new MissingGrant(lxm, notificationAudience);
+		const aud = notificationAudience ?? (isPocket ? serviceAudience("pocket", did) : did);
 		const headers = new Headers(init?.headers);
 		if (
 			proxy &&
-			hasPinnedRpc(agent.session?.token.scope ?? "", lxm, proxy) &&
+			!privateNotification &&
+			hasPinnedRpc(scope, lxm, proxy) &&
 			canProxy(lxm, init?.body)
 		) {
 			const url = new URL(input instanceof Request ? input.url : input);
