@@ -8,13 +8,13 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jacquard_common::types::tid::Tid;
 use k256::ecdsa::signature::Verifier;
 use knot_git::{RefUpdate, Repo};
-use knot_index::{LeaseBounds, LeaseTtl};
+use knot_index::LeaseTtl;
 use knot_types::{
     Did, Indexers, RecordRkey, RefName, RepoDid, ServiceDid, UnixSeconds, Visibility,
 };
 use proptest::prelude::*;
 
-use common::{Sent, World, declared, nsid, owner, post_authed};
+use common::{Sent, World, declared, nsid, owner};
 use knot_xrpc::notify::SweepMemory;
 
 const WRITE: &str = "org.tangled.space.notifyWrite";
@@ -32,7 +32,7 @@ fn deliberi() -> Did {
     Did::new_owned("did:web:deliberi.example").unwrap()
 }
 
-fn world_with(indexers: &[&Did]) -> World {
+fn unregistered_world_with(indexers: &[&Did]) -> World {
     let declared = indexers
         .iter()
         .map(|did| declared(did.as_str(), &[DESCRIBE]))
@@ -41,6 +41,15 @@ fn world_with(indexers: &[&Did]) -> World {
     for did in indexers {
         let host = did.as_str().strip_prefix("did:web:").unwrap();
         world.publish_service(did, "#tangled_indexer", &format!("https://{host}"));
+    }
+    world
+}
+
+async fn world_with(indexers: &[&Did]) -> World {
+    let world = unregistered_world_with(indexers);
+    for did in indexers {
+        let host = did.as_str().strip_prefix("did:web:").unwrap();
+        world.register_notify(did, host).await;
     }
     world
 }
@@ -138,6 +147,7 @@ async fn granted(world: &World) -> Vec<Sent> {
 
 async fn deletion_fence(world: &World) -> Vec<Sent> {
     let repo = fence_repo(world);
+    cover(world, &repo);
     delete(world, &repo).await;
     heard_until(world, |sent| {
         sent.body == serde_json::json!({ "space": repo })
@@ -168,10 +178,19 @@ fn cover(world: &World, repo: &RepoDid) {
     }
 }
 
+fn revoke(world: &World, repo: &RepoDid) {
+    assert!(
+        world
+            .state
+            .index
+            .drop_lease(repo, &ServiceDid::new(bobbin().as_str()).unwrap())
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_private_write_goes_to_a_covered_indexer() {
     let bobbin = bobbin();
-    let world = world_with(&[&bobbin]);
+    let world = world_with(&[&bobbin]).await;
     let hidden = private_repo(&world, "hidden");
     cover(&world, &hidden);
 
@@ -220,7 +239,7 @@ async fn a_private_write_goes_to_a_covered_indexer() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_write_with_no_covering_lease_is_not_sent_and_not_kept_for_later() {
     let bobbin = bobbin();
-    let world = world_with(&[&bobbin]);
+    let world = world_with(&[&bobbin]).await;
     let hidden = private_repo(&world, "hidden");
 
     write(&world, &hidden, &["reef"], 1_000);
@@ -240,7 +259,7 @@ async fn a_write_with_no_covering_lease_is_not_sent_and_not_kept_for_later() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_public_repo_write_is_not_sent() {
     let bobbin = bobbin();
-    let world = world_with(&[&bobbin]);
+    let world = world_with(&[&bobbin]).await;
     let open = world.fixture_repo("open", Visibility::Public);
     let hidden = private_repo(&world, "hidden");
     cover(&world, &hidden);
@@ -261,11 +280,12 @@ async fn a_public_repo_write_is_not_sent() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_indexer_without_an_endpoint_entry_is_skipped() {
+async fn an_indexer_without_a_registration_is_skipped_even_with_a_did_endpoint() {
     let (bobbin, deliberi) = (bobbin(), deliberi());
     let declared = [&bobbin, &deliberi].map(|did| declared(did.as_str(), &[DESCRIBE]));
     let world = World::declaring_administered(Indexers::new(declared.to_vec()).unwrap());
-    world.publish_service(&bobbin, "#tangled_indexer", "https://bobbin.example");
+    world.publish_service(&deliberi, "#tangled_indexer", "https://deliberi.example");
+    world.register_notify(&bobbin, "bobbin.example").await;
     let hidden = private_repo(&world, "hidden");
     cover(&world, &hidden);
 
@@ -276,50 +296,56 @@ async fn an_indexer_without_an_endpoint_entry_is_skipped() {
     assert_eq!(
         sent.len(),
         1,
-        "deliberi lists no endpoint, so it is skipped"
+        "deliberi did not register, so its did endpoint is not used"
     );
     assert_eq!(sent[0].url.host_str(), Some("bobbin.example"));
 }
 
 async fn delete(world: &World, did: &RepoDid) {
-    let (status, body) = post_authed(
-        world,
-        &nsid("org.tangled.repo.deleteRepo"),
+    let method = nsid("org.tangled.repo.deleteRepo");
+    let headers = common::bearer_headers_at(
+        &method,
         &owner(),
+        &common::knot_service_did(),
+        world.state.now(),
+    );
+    let (status, body) = common::post_raw(
+        world,
+        &format!("/xrpc/{method}"),
+        headers,
         serde_json::json!({ "repo": did, "force": true }),
     )
     .await;
-    assert_eq!(status, http::StatusCode::OK, "{body}");
+    assert_eq!(status, http::StatusCode::OK, "{body:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn deleting_a_private_repo_tells_every_listed_indexer_without_asking_for_a_lease() {
+async fn deleting_a_private_repo_tells_only_a_live_lease_holder() {
     let (bobbin, deliberi) = (bobbin(), deliberi());
-    let world = world_with(&[&bobbin, &deliberi]);
+    let world = world_with(&[&bobbin, &deliberi]).await;
     let hidden = private_repo(&world, "hidden");
+    lease_to_bobbin(&world, &hidden);
 
     delete(&world, &hidden).await;
-    settled(&world, 2).await;
+    let heard = deletion_fence(&world).await;
 
-    let mut sent: Vec<(String, serde_json::Value)> = world
-        .sent()
+    let sent: Vec<_> = heard
         .into_iter()
         .map(|sent| (sent.url.to_string(), sent.body))
         .collect();
-    sent.sort_by(|left, right| left.0.cmp(&right.0));
-    let told = |host| {
-        (
-            endpoint(DELETED, host),
-            serde_json::json!({ "space": hidden }),
-        )
-    };
-    assert_eq!(sent, [told("bobbin.example"), told("deliberi.example")]);
+    assert_eq!(
+        sent,
+        [(
+            endpoint(DELETED, "bobbin.example"),
+            serde_json::json!({ "space": hidden })
+        )]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn deleting_a_public_repo_notifies_no_indexer() {
     let bobbin = bobbin();
-    let world = world_with(&[&bobbin]);
+    let world = world_with(&[&bobbin]).await;
     let open = world.fixture_repo("open", Visibility::Public);
 
     delete(&world, &open).await;
@@ -334,8 +360,8 @@ async fn sweep(world: &World, memory: &mut SweepMemory) {
     knot_xrpc::notify::sweep(&world.state, memory).await;
 }
 
-fn lapse_world() -> World {
-    world_with(&[&bobbin()])
+async fn lapse_world() -> World {
+    world_with(&[&bobbin()]).await
 }
 
 fn lapsed_to_bobbin(heard: &[Sent], repos: &[&RepoDid]) {
@@ -345,7 +371,7 @@ fn lapsed_to_bobbin(heard: &[Sent], repos: &[&RepoDid]) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_deleted_repo_hears_its_deletion_again_instead_of_a_lapse() {
-    let world = lapse_world();
+    let world = lapse_world().await;
     let hidden = private_repo(&world, "hidden");
     cover(&world, &hidden);
     let mut last = SweepMemory::default();
@@ -372,7 +398,7 @@ async fn a_deleted_repo_hears_its_deletion_again_instead_of_a_lapse() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_deletion_stops_going_to_a_dead_indexer_once_no_lease_could_be_left() {
-    let world = lapse_world();
+    let world = lapse_world().await;
     let hidden = private_repo(&world, "hidden");
     cover(&world, &hidden);
     let mut last = SweepMemory::default();
@@ -384,21 +410,21 @@ async fn a_deletion_stops_going_to_a_dead_indexer_once_no_lease_could_be_left() 
     sweep(&world, &mut last).await;
     assert_eq!(stored_covered(&world), vec![hidden.to_string()]);
 
-    world.advance(LeaseBounds::DEFAULT.max.get());
-    sweep(&world, &mut last).await;
-    assert_eq!(stored_covered(&world), Vec::<String>::new());
-
+    world.advance(TTL);
     world.set_host_down("bobbin.example", false);
-    sweep(&world, &mut last).await;
+    sweep(&world, &mut SweepMemory::default()).await;
+    let heard = world.sent();
     assert!(
-        world.sent().is_empty(),
-        "a deletion went out after giving up on it"
+        heard.is_empty(),
+        "expired delete was sent: {:?}",
+        bodies(&heard)
     );
+    assert!(stored_covered(&world).is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_deletion_to_a_down_indexer_is_resent_on_the_next_sweep() {
-    let world = lapse_world();
+    let world = lapse_world().await;
     let hidden = private_repo(&world, "hidden");
     cover(&world, &hidden);
     let mut last = SweepMemory::default();
@@ -412,7 +438,7 @@ async fn a_deletion_to_a_down_indexer_is_resent_on_the_next_sweep() {
     assert_eq!(stored_covered(&world), vec![hidden.to_string()]);
 
     world.set_host_down("bobbin.example", false);
-    sweep(&world, &mut last).await;
+    sweep(&world, &mut SweepMemory::default()).await;
     assert_eq!(
         bodies(&world.sent()),
         vec![serde_json::json!({ "space": hidden })]
@@ -421,8 +447,8 @@ async fn a_deletion_to_a_down_indexer_is_resent_on_the_next_sweep() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_lease_that_runs_out_is_reported_when_the_clock_passes_its_expiry() {
-    let world = lapse_world();
+async fn a_lease_that_runs_out_is_not_reported() {
+    let world = lapse_world().await;
     let hidden = private_repo(&world, "hidden");
     cover(&world, &hidden);
     let mut last = SweepMemory::default();
@@ -434,19 +460,19 @@ async fn a_lease_that_runs_out_is_reported_when_the_clock_passes_its_expiry() {
 
     world.advance(Duration::from_secs(1));
     sweep(&world, &mut last).await;
-    lapsed_to_bobbin(&fence(&world).await, &[&hidden]);
-
-    sweep(&world, &mut last).await;
+    let heard = fence(&world).await;
     assert!(
-        fence(&world).await.is_empty(),
-        "the lapse was reported twice"
+        heard.is_empty(),
+        "expired lease was reported: {:?}",
+        bodies(&heard)
     );
+    assert!(stored_covered(&world).is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_write_goes_only_to_the_listed_indexers_holding_a_lease() {
     let (bobbin, deliberi) = (bobbin(), deliberi());
-    let world = world_with(&[&bobbin, &deliberi]);
+    let world = world_with(&[&bobbin, &deliberi]).await;
     let hidden = private_repo(&world, "hidden");
     let bobbin_did = knot_types::ServiceDid::new(bobbin.as_str()).unwrap();
     world
@@ -475,13 +501,13 @@ async fn a_write_goes_only_to_the_listed_indexers_holding_a_lease() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_lapse_then_a_new_cover_then_another_lapse_is_reported_twice() {
-    let world = lapse_world();
+    let world = lapse_world().await;
     let hidden = private_repo(&world, "hidden");
     cover(&world, &hidden);
     let mut last = SweepMemory::default();
     sweep(&world, &mut last).await;
 
-    world.advance(TTL);
+    revoke(&world, &hidden);
     sweep(&world, &mut last).await;
     lapsed_to_bobbin(&fence(&world).await, &[&hidden]);
 
@@ -492,7 +518,7 @@ async fn a_lapse_then_a_new_cover_then_another_lapse_is_reported_twice() {
         "a repo that is covered again lapsed"
     );
 
-    world.advance(TTL);
+    revoke(&world, &hidden);
     sweep(&world, &mut last).await;
     lapsed_to_bobbin(&fence(&world).await, &[&hidden]);
 }
@@ -513,7 +539,7 @@ async fn refresh(world: &World, repo: &RepoDid) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_lease_granted_by_a_refresh_is_sent_without_waiting_for_a_sweep() {
-    let world = lapse_world();
+    let world = lapse_world().await;
     let hidden = private_repo(&world, "hidden");
     refresh(&world, &hidden).await;
     granted_to(&granted(&world).await, "bobbin.example", &[&hidden]);
@@ -528,7 +554,7 @@ async fn a_lease_granted_by_a_refresh_is_sent_without_waiting_for_a_sweep() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refresh_that_renews_a_live_lease_sends_no_grant() {
-    let world = lapse_world();
+    let world = lapse_world().await;
     let hidden = private_repo(&world, "hidden");
     refresh(&world, &hidden).await;
     granted_to(&granted(&world).await, "bobbin.example", &[&hidden]);
@@ -539,7 +565,7 @@ async fn a_refresh_that_renews_a_live_lease_sends_no_grant() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_grant_from_a_refresh_that_failed_is_sent_by_the_next_sweep() {
-    let world = lapse_world();
+    let world = lapse_world().await;
     let hidden = private_repo(&world, "hidden");
     world.set_host_down("bobbin.example", true);
     refresh(&world, &hidden).await;
@@ -552,14 +578,14 @@ async fn a_grant_from_a_refresh_that_failed_is_sent_by_the_next_sweep() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_grant_from_a_refresh_just_before_a_restart_still_lapses() {
-    let world = lapse_world();
+async fn a_grant_from_a_refresh_just_before_a_restart_still_lapses_when_revoked() {
+    let world = lapse_world().await;
     let hidden = private_repo(&world, "hidden");
     refresh(&world, &hidden).await;
     granted_to(&granted(&world).await, "bobbin.example", &[&hidden]);
 
     let world = world.restarted().await;
-    world.advance(TTL);
+    revoke(&world, &hidden);
     sweep(&world, &mut SweepMemory::default()).await;
 
     lapsed_to_bobbin(&fence(&world).await, &[&hidden]);
@@ -567,14 +593,14 @@ async fn a_grant_from_a_refresh_just_before_a_restart_still_lapses() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_lapse_to_a_down_indexer_is_retried_on_the_next_sweep() {
-    let world = lapse_world();
+    let world = lapse_world().await;
     let hidden = private_repo(&world, "hidden");
     cover(&world, &hidden);
     let mut last = SweepMemory::default();
     sweep(&world, &mut last).await;
     world.sent();
 
-    world.advance(TTL);
+    revoke(&world, &hidden);
     world.set_host_down("bobbin.example", true);
     sweep(&world, &mut last).await;
     assert!(world.sent().is_empty(), "bobbin is down");
@@ -619,7 +645,7 @@ proptest! {
 }
 
 async fn check_owed_grant(sweep_delays: &[u64], recover_at: u64) {
-    let world = lapse_world();
+    let world = lapse_world().await;
     let hidden = private_repo(&world, "hidden");
     let mut memory = SweepMemory::default();
     refresh(&world, &hidden).await;
@@ -662,7 +688,11 @@ async fn check_owed_grant(sweep_delays: &[u64], recover_at: u64) {
     if recovery < TTL.as_secs() {
         granted_to(&heard, "bobbin.example", &[&hidden]);
     } else {
-        lapsed_to_bobbin(&heard, &[&hidden]);
+        assert!(
+            heard.is_empty(),
+            "expired lease was reported: {:?}",
+            bodies(&heard)
+        );
     }
 
     sweep(&world, &mut memory).await;
@@ -711,7 +741,7 @@ async fn lapse_that_could_not_be_stored(world: &World, hidden: &RepoDid) -> Swee
     sweep(world, &mut memory).await;
     assert_eq!(stored_covered(world), vec![hidden.to_string()]);
 
-    world.advance(TTL);
+    revoke(world, hidden);
     std::fs::write(stale_lock(world), b"").unwrap();
     sweep(world, &mut memory).await;
 
@@ -727,7 +757,7 @@ async fn lapse_that_could_not_be_stored(world: &World, hidden: &RepoDid) -> Swee
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_restart_between_sending_a_lapse_and_storing_it_reports_it_again() {
-    let world = lapse_world();
+    let world = lapse_world().await;
     let hidden = private_repo(&world, "hidden");
     lapse_that_could_not_be_stored(&world, &hidden).await;
 
@@ -744,7 +774,7 @@ async fn a_restart_between_sending_a_lapse_and_storing_it_reports_it_again() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_store_without_a_restart_does_not_report_the_lapse_again() {
-    let world = lapse_world();
+    let world = lapse_world().await;
     let hidden = private_repo(&world, "hidden");
     let mut memory = lapse_that_could_not_be_stored(&world, &hidden).await;
 
@@ -763,7 +793,7 @@ async fn a_failed_store_without_a_restart_does_not_report_the_lapse_again() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_unreadable_stored_set_is_kept_and_a_later_read_still_reports_the_lapse() {
-    let world = lapse_world();
+    let world = lapse_world().await;
     let hidden = private_repo(&world, "hidden");
     cover(&world, &hidden);
     sweep(&world, &mut SweepMemory::default()).await;
@@ -779,7 +809,7 @@ async fn an_unreadable_stored_set_is_kept_and_a_later_read_still_reports_the_lap
     })
     .unwrap();
 
-    world.advance(TTL);
+    revoke(&world, &hidden);
     let mut memory = SweepMemory::default();
     sweep(&world, &mut memory).await;
     assert!(
@@ -800,7 +830,7 @@ async fn an_unreadable_stored_set_is_kept_and_a_later_read_still_reports_the_lap
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stored_set_in_an_old_shape_starts_empty() {
-    let world = lapse_world();
+    let world = lapse_world().await;
     let hidden = private_repo(&world, "hidden");
     let meta = Repo::open(&world.state.meta_path).unwrap();
     let old = serde_json::to_vec(&serde_json::json!([hidden])).unwrap();
@@ -820,7 +850,7 @@ async fn a_stored_set_in_an_old_shape_starts_empty() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_write_is_retried_on_the_next_sweep() {
-    let world = lapse_world();
+    let world = lapse_world().await;
     let hidden = private_repo(&world, "hidden");
     cover(&world, &hidden);
     let meta = Repo::open(&world.state.meta_path).unwrap();
@@ -844,7 +874,7 @@ async fn a_failed_write_is_retried_on_the_next_sweep() {
     sweep(&world, &mut memory).await;
     assert!(meta.find_ref(&covered_ref()).unwrap().is_some());
 
-    world.advance(TTL);
+    revoke(&world, &hidden);
     sweep(&world, &mut SweepMemory::default()).await;
     lapsed_to_bobbin(&fence(&world).await, &[&hidden]);
 }
@@ -868,8 +898,9 @@ fn claims_of(sent: &Sent) -> (serde_json::Value, String, Vec<u8>) {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_notification_is_a_service_token_from_the_knot_to_the_indexer() {
     let bobbin = bobbin();
-    let world = world_with(&[&bobbin]);
+    let world = world_with(&[&bobbin]).await;
     let hidden = private_repo(&world, "hidden");
+    cover(&world, &hidden);
     delete(&world, &hidden).await;
     settled(&world, 1).await;
     let sent = world.sent();
@@ -919,12 +950,49 @@ async fn block(world: &World, repo: &RepoDid, indexer: &Did) {
     assert_eq!(status, http::StatusCode::OK, "{answer}");
 }
 
+async fn wait_for_other_lane(world: &World, heard: impl Fn(&Sent) -> bool) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !world
+            .sent()
+            .iter()
+            .any(|sent| sent.url.host_str() == Some("deliberi.example") && heard(sent))
+        {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .expect("deliberi hears the dispatcher fence");
+}
+
+fn lease_to_bobbin(world: &World, repo: &RepoDid) {
+    world.state.index.refresh_lease(
+        repo,
+        &ServiceDid::new(bobbin().as_str()).unwrap(),
+        world.state.now(),
+    );
+}
+
+fn hold_bobbin_lane(world: &World) -> common::HeldHost {
+    let in_flight = private_repo(world, "in-flight");
+    lease_to_bobbin(world, &in_flight);
+    let held = world.hold_host("bobbin.example");
+    write(world, &in_flight, &["first"], 1_000);
+    held
+}
+
+async fn dispatch_fence(world: &World) {
+    let repo = fence_repo(world);
+    cover(world, &repo);
+    write(world, &repo, &["dispatched"], 1_000);
+    wait_for_other_lane(world, |sent| sent.body["ops"][0]["rkey"] == "dispatched").await;
+}
+
 // hold_host blocks a worker thread on a condvar while other tasks still need to run
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_queued_write_waits_for_its_send_to_check_the_indexer_still_counts() {
     for change in ["block", "publish"] {
         let (bobbin, deliberi) = (bobbin(), deliberi());
-        let world = world_with(&[&bobbin, &deliberi]);
+        let world = world_with(&[&bobbin, &deliberi]).await;
         let hidden = private_repo(&world, "hidden");
         cover(&world, &hidden);
         let held = world.hold_host("bobbin.example");
@@ -932,18 +1000,7 @@ async fn a_queued_write_waits_for_its_send_to_check_the_indexer_still_counts() {
         write(&world, &hidden, &["first"], 1_000);
         world.waiting_on_held(1).await;
         write(&world, &hidden, &["second"], 2_000);
-        // deliberi hearing second is enough because dispatch queues both indexers at once
-        tokio::time::timeout(Duration::from_secs(10), async {
-            while !world
-                .sent()
-                .iter()
-                .any(|sent| sent.body["ops"][0]["rkey"] == "second")
-            {
-                tokio::time::sleep(Duration::from_millis(1)).await;
-            }
-        })
-        .await
-        .expect("deliberi hears the second write");
+        wait_for_other_lane(&world, |sent| sent.body["ops"][0]["rkey"] == "second").await;
 
         match change {
             "block" => block(&world, &hidden, &bobbin).await,
@@ -963,4 +1020,369 @@ async fn a_queued_write_waits_for_its_send_to_check_the_indexer_still_counts() {
             "after {change}"
         );
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_queued_grant_does_not_send_after_expiry() {
+    let world = world_with(&[&bobbin(), &deliberi()]).await;
+    let hidden = private_repo(&world, "hidden");
+    let held = hold_bobbin_lane(&world);
+    world.waiting_on_held(1).await;
+
+    refresh(&world, &hidden).await;
+    dispatch_fence(&world).await;
+    world.advance(TTL);
+    drop(held);
+
+    let heard = granted(&world).await;
+    assert!(
+        heard.is_empty(),
+        "expired grant was sent: {:?}",
+        bodies(&heard)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_queued_sweep_grant_omits_only_the_expired_space() {
+    let world = world_with(&[&bobbin(), &deliberi()]).await;
+    let short = private_repo(&world, "short");
+    let long = private_repo(&world, "long");
+    cover(&world, &short);
+    world.advance(TTL - Duration::from_secs(1));
+    cover(&world, &long);
+    let held = world.hold_host("bobbin.example");
+    write(&world, &short, &["first"], 1_000);
+    world.waiting_on_held(1).await;
+
+    let state = world.state.clone();
+    let sweep = tokio::spawn(async move {
+        knot_xrpc::notify::sweep(&state, &mut SweepMemory::default()).await;
+    });
+    wait_for_other_lane(&world, |sent| {
+        is_grant(sent) && sent.body == serde_json::json!({"spaces": [&long, &short]})
+    })
+    .await;
+    world.advance(Duration::from_secs(1));
+    drop(held);
+    sweep.await.unwrap();
+
+    let heard: Vec<_> = granted(&world)
+        .await
+        .into_iter()
+        .filter(|sent| sent.url.host_str() == Some("bobbin.example"))
+        .collect();
+    granted_to(&heard, "bobbin.example", &[&long]);
+    assert!(!stored_pairs(&world).contains(&(short.to_string(), bobbin().to_string())));
+}
+
+async fn check_queued_eviction(evict: &str) {
+    let world = world_with(&[&bobbin(), &deliberi()]).await;
+    let hidden = private_repo(&world, "hidden");
+    lease_to_bobbin(&world, &hidden);
+    let held = hold_bobbin_lane(&world);
+    world.waiting_on_held(1).await;
+
+    if evict == "delete" {
+        delete(&world, &hidden).await;
+    } else {
+        common::enable_chain(&world, &hidden);
+        block(&world, &hidden, &bobbin()).await;
+    }
+    dispatch_fence(&world).await;
+    world.advance(TTL);
+    drop(held);
+
+    let heard = fence(&world).await;
+    let evictions: Vec<_> = heard
+        .iter()
+        .filter(|sent| sent.url.path().ends_with(DELETED) || sent.url.path().ends_with(LAPSED))
+        .collect();
+    assert!(
+        evictions.is_empty(),
+        "after {evict}: {:?}",
+        evictions.iter().map(|sent| &sent.body).collect::<Vec<_>>()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_queued_delete_does_not_send_after_expiry() {
+    check_queued_eviction("delete").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_queued_lapse_does_not_send_after_expiry() {
+    check_queued_eviction("block").await;
+}
+
+const REGISTER: &str = "org.tangled.space.registerNotify";
+const CONFIRM: &str = "org.tangled.space.confirmNotify";
+
+async fn request_registration(
+    world: &World,
+    did: &Did,
+    endpoint: &str,
+    token: &str,
+) -> (http::StatusCode, bytes::Bytes) {
+    let headers = common::bearer_headers_at(
+        &nsid(REGISTER),
+        &knot_types::AccountDid::new(did.as_str()).unwrap(),
+        &common::knot_service_did(),
+        world.state.now(),
+    );
+    common::post_raw(
+        world,
+        &format!("/xrpc/{REGISTER}"),
+        headers,
+        serde_json::json!({"endpoint": endpoint, "token": token}),
+    )
+    .await
+}
+
+async fn register(world: &World, did: &Did, host: &str) {
+    let token = URL_SAFE_NO_PAD.encode([5; 32]);
+    world.notify_token(host, &token);
+    let (status, body) = request_registration(world, did, &format!("https://{host}"), &token).await;
+    assert_eq!(status, http::StatusCode::OK, "register {host}: {body:?}");
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+        serde_json::json!({"created": true})
+    );
+}
+
+fn hosts_for(sent: &[Sent], method: &str) -> Vec<String> {
+    let mut hosts: Vec<_> = sent
+        .iter()
+        .filter(|sent| sent.url.path().ends_with(method))
+        .map(|sent| sent.url.host_str().unwrap().to_owned())
+        .collect();
+    hosts.sort();
+    hosts
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn registered_instances_both_get_grant_write_and_lapse() {
+    let did = bobbin();
+    let world = unregistered_world_with(&[&did]);
+    let hidden = private_repo(&world, "hidden");
+    let hosts = ["east.example", "west.example"];
+    for host in hosts {
+        register(&world, &did, host).await;
+    }
+    cover(&world, &hidden);
+    let mut memory = SweepMemory::default();
+    sweep(&world, &mut memory).await;
+    assert_eq!(hosts_for(&world.sent(), GRANTED), hosts);
+    let before = world.state.notify.settled();
+    write(&world, &hidden, &["reef"], 1_000);
+    settled(&world, before + 2).await;
+    assert_eq!(hosts_for(&world.sent(), WRITE), hosts);
+    revoke(&world, &hidden);
+    sweep(&world, &mut memory).await;
+    assert_eq!(hosts_for(&world.sent(), LAPSED), hosts);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn registered_endpoint_without_the_challenge_gets_no_notices() {
+    let did = bobbin();
+    let world = unregistered_world_with(&[&did]);
+    let hidden = private_repo(&world, "hidden");
+    let token = URL_SAFE_NO_PAD.encode([5; 32]);
+    let (status, body) = request_registration(&world, &did, "https://bobbin.example", &token).await;
+    assert_eq!(status, http::StatusCode::BAD_REQUEST, "{body:?}");
+    let confirm = world.sent();
+    assert_eq!(hosts_for(&confirm, CONFIRM), ["bobbin.example"]);
+    let (claims, _, _) = claims_of(&confirm[0]);
+    assert_eq!(claims["iss"], world.state.knot_did.as_str());
+    assert_eq!(claims["aud"], did.as_str());
+    assert_eq!(claims["lxm"], CONFIRM);
+    cover(&world, &hidden);
+    write(&world, &hidden, &["reef"], 1_000);
+    settled(&world, 1).await;
+    assert!(world.sent().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn registered_endpoint_is_not_available_to_a_stranger() {
+    let world = unregistered_world_with(&[&bobbin()]);
+    let did = deliberi();
+    world.publish_service(&did, "#tangled_indexer", "https://deliberi.example");
+    let token = URL_SAFE_NO_PAD.encode([5; 32]);
+    world.notify_token("deliberi.example", &token);
+    let endpoint = "https://deliberi.example";
+    let before = request_registration(&world, &did, endpoint, &token).await;
+    private_repo(&world, "hidden");
+    let after = request_registration(&world, &did, endpoint, &token).await;
+    assert_eq!(before, after, "the private repo cannot change the refusal");
+    assert_eq!(after.0, http::StatusCode::FORBIDDEN);
+    assert!(
+        world.sent().is_empty(),
+        "an unlisted DID cannot get a callback"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn registered_instances_survive_a_restart() {
+    let did = bobbin();
+    let world = unregistered_world_with(&[&did]);
+    let hidden = private_repo(&world, "hidden");
+    register(&world, &did, "instance.example").await;
+    cover(&world, &hidden);
+    let world = world.restarted().await;
+    let token = URL_SAFE_NO_PAD.encode([5; 32]);
+    let (status, body) =
+        request_registration(&world, &did, "https://instance.example", &token).await;
+    assert_eq!(status, http::StatusCode::OK);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+        serde_json::json!({"created": false})
+    );
+    assert!(
+        world.sent().is_empty(),
+        "restart must not cause a fresh confirmation"
+    );
+    write(&world, &hidden, &["reef"], 1_000);
+    settled(&world, 1).await;
+    assert_eq!(hosts_for(&world.sent(), WRITE), ["instance.example"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn registered_instance_with_a_new_token_replaces_the_old_generation() {
+    let did = bobbin();
+    let world = unregistered_world_with(&[&did]);
+    let hidden = private_repo(&world, "hidden");
+    register(&world, &did, "instance.example").await;
+    let token = URL_SAFE_NO_PAD.encode([6; 32]);
+    let endpoint = "https://INSTANCE.example/";
+    assert_eq!(
+        request_registration(&world, &did, endpoint, &token).await.0,
+        http::StatusCode::BAD_REQUEST
+    );
+    cover(&world, &hidden);
+    let mut memory = SweepMemory::default();
+    sweep(&world, &mut memory).await;
+    let sent = world.sent();
+    assert_eq!(hosts_for(&sent, CONFIRM), ["instance.example"; 2]);
+    assert_eq!(hosts_for(&sent, GRANTED), ["instance.example"]);
+    world.notify_token("instance.example", &token);
+    for created in [true, false] {
+        let (status, body) = request_registration(&world, &did, endpoint, &token).await;
+        assert_eq!(status, http::StatusCode::OK);
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+            serde_json::json!({"created": created})
+        );
+    }
+    assert_eq!(hosts_for(&world.sent(), CONFIRM), ["instance.example"]);
+    sweep(&world, &mut memory).await;
+    assert_eq!(hosts_for(&world.sent(), GRANTED), ["instance.example"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn registered_instance_after_a_day_of_failures_can_register_again() {
+    let did = bobbin();
+    let world = unregistered_world_with(&[&did]);
+    let hidden = private_repo(&world, "hidden");
+    register(&world, &did, "instance.example").await;
+    cover(&world, &hidden);
+    world.sent();
+    world.set_host_down("instance.example", true);
+    let mut memory = SweepMemory::default();
+    sweep(&world, &mut memory).await;
+    world.advance(Duration::from_secs(86_400));
+    cover(&world, &hidden);
+    sweep(&world, &mut memory).await;
+    world.set_host_down("instance.example", false);
+    sweep(&world, &mut memory).await;
+    assert!(world.sent().is_empty());
+    register(&world, &did, "instance.example").await;
+    sweep(&world, &mut memory).await;
+    let sent = world.sent();
+    assert_eq!(hosts_for(&sent, CONFIRM), ["instance.example"]);
+    assert_eq!(hosts_for(&sent, GRANTED), ["instance.example"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn registered_instances_at_the_cap_evict_the_longest_failing_one() {
+    let did = bobbin();
+    let world = unregistered_world_with(&[&did]);
+    let hidden = private_repo(&world, "hidden");
+    for i in 0..16 {
+        register(&world, &did, &format!("i{i}.example")).await;
+    }
+    let token = URL_SAFE_NO_PAD.encode([5; 32]);
+    world.notify_token("i16.example", &token);
+    assert_eq!(
+        request_registration(&world, &did, "https://i16.example", &token)
+            .await
+            .0,
+        http::StatusCode::CONFLICT
+    );
+    cover(&world, &hidden);
+    world.set_host_down("i1.example", true);
+    let mut memory = SweepMemory::default();
+    sweep(&world, &mut memory).await;
+    world.advance(Duration::from_secs(1));
+    world.set_host_down("i0.example", true);
+    let before = world.state.notify.settled();
+    write(&world, &hidden, &["before"], 1_000);
+    settled(&world, before + 16).await;
+    register(&world, &did, "i16.example").await;
+    world.set_host_down("i0.example", false);
+    world.set_host_down("i1.example", false);
+    world.sent();
+    let before = world.state.notify.settled();
+    write(&world, &hidden, &["reef"], 1_001);
+    settled(&world, before + 16).await;
+    let hosts = hosts_for(&world.sent(), WRITE);
+    assert_eq!(hosts.len(), 16);
+    assert!(hosts.contains(&"i0.example".to_owned()));
+    assert!(!hosts.contains(&"i1.example".to_owned()));
+    assert!(hosts.contains(&"i16.example".to_owned()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn registered_instances_retry_a_lapse_only_where_it_was_missed() {
+    let did = bobbin();
+    let world = unregistered_world_with(&[&did]);
+    let hidden = private_repo(&world, "hidden");
+    for host in ["east.example", "west.example"] {
+        world.register_notify(&did, host).await;
+    }
+    cover(&world, &hidden);
+    let mut memory = SweepMemory::default();
+    sweep(&world, &mut memory).await;
+    assert_eq!(
+        hosts_for(&world.sent(), GRANTED),
+        ["east.example", "west.example"]
+    );
+    revoke(&world, &hidden);
+    world.set_host_down("east.example", true);
+    sweep(&world, &mut memory).await;
+    assert_eq!(hosts_for(&world.sent(), LAPSED), ["west.example"]);
+    world.set_host_down("east.example", false);
+    sweep(&world, &mut memory).await;
+    assert_eq!(hosts_for(&world.sent(), LAPSED), ["east.example"]);
+    sweep(&world, &mut memory).await;
+    assert!(world.sent().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn registered_endpoint_passes_the_knot_egress_guard_before_confirmation() {
+    let did = bobbin();
+    let world = unregistered_world_with(&[&did]);
+    let token = URL_SAFE_NO_PAD.encode([5; 32]);
+    for endpoint in [
+        "http://bobbin.example",
+        "https://127.0.0.1",
+        "https://user@bobbin.example",
+        "https://bobbin.example?q=foo",
+    ] {
+        let (status, body) = request_registration(&world, &did, endpoint, &token).await;
+        assert_eq!(
+            status,
+            http::StatusCode::BAD_REQUEST,
+            "{endpoint}: {body:?}"
+        );
+    }
+    assert!(world.sent().is_empty(), "no confirm to a rejected endpoint");
 }

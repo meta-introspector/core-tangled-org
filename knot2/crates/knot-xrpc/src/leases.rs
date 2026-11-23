@@ -91,7 +91,7 @@ pub(crate) async fn refresh_lease<H: HttpTransport, C: Clock>(
             if !held {
                 state
                     .notify
-                    .lease_granted_now(indexer.clone(), repo.clone());
+                    .lease_granted_now(indexer.clone(), repo.clone(), expiry);
             }
             Some(LeaseView {
                 indexer,

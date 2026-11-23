@@ -16,6 +16,7 @@ const LAPSED: &str = "org.tangled.knot.notifyLeaseLapsed";
 const GRANTED: &str = "org.tangled.knot.notifyLeaseGranted";
 const TTL_SECS: i64 = LeaseTtl::DEFAULT.get().as_secs() as i64;
 const RENEW_AFTER_SECS: i64 = 3_600;
+const RETIRE_AFTER_SECS: i64 = 86_400;
 const STEPS: [u64; 5] = [600, 3_601, 86_400, 2 * 86_400, 3 * 86_400];
 const HOSTS: [&str; 2] = ["bobbin.example", "deliberi.example"];
 
@@ -32,6 +33,7 @@ fn indexer(index: usize) -> ServiceDid {
 #[derive(Debug, Clone)]
 enum Op {
     Refresh(usize, usize),
+    Revoke(usize, usize),
     Advance(usize),
     Outage(usize, bool),
     Sweep,
@@ -41,6 +43,7 @@ enum Op {
 fn op() -> impl Strategy<Value = Op> {
     prop_oneof![
         4 => (0usize..2, 0usize..2).prop_map(|(repo, indexer)| Op::Refresh(repo, indexer)),
+        2 => (0usize..2, 0usize..2).prop_map(|(repo, indexer)| Op::Revoke(repo, indexer)),
         3 => (0..STEPS.len()).prop_map(Op::Advance),
         2 => (0usize..2, any::<bool>()).prop_map(|(indexer, down)| Op::Outage(indexer, down)),
         5 => Just(Op::Sweep),
@@ -53,7 +56,7 @@ type Pair = (usize, usize);
 struct Model {
     now: i64,
     leases: BTreeMap<Pair, (i64, i64)>,
-    swept: BTreeSet<Pair>,
+    swept: BTreeMap<Pair, i64>,
 }
 
 impl Model {
@@ -78,7 +81,7 @@ impl Model {
     }
 }
 
-fn indexer_world() -> World {
+async fn indexer_world() -> World {
     let declared = (0..HOSTS.len())
         .map(|index| declared(indexer(index).as_str(), &[DESCRIBE]))
         .collect();
@@ -86,6 +89,7 @@ fn indexer_world() -> World {
     for host in HOSTS {
         let did = Did::new_owned(format!("did:web:{host}")).unwrap();
         world.publish_service(&did, "#tangled_indexer", &format!("https://{host}"));
+        world.register_notify(&did, host).await;
     }
     world
 }
@@ -121,15 +125,17 @@ fn reported(heard: &[Sent]) -> Told {
 
 async fn drive(mut ops: Vec<Op>) {
     ops.extend([Op::Outage(0, false), Op::Outage(1, false), Op::Sweep]);
-    let world = indexer_world();
+    let world = indexer_world().await;
     let repos = [private_repo(&world, "alpha"), private_repo(&world, "bravo")];
     let mut model = Model {
         now: world.state.now().get(),
         leases: BTreeMap::new(),
-        swept: BTreeSet::new(),
+        swept: BTreeMap::new(),
     };
     let mut down = [false; HOSTS.len()];
     let mut deferred = [false; HOSTS.len()];
+    let mut active = [true; HOSTS.len()];
+    let mut failing_since: [Option<i64>; HOSTS.len()] = [None; HOSTS.len()];
     let mut memory = SweepMemory::default();
     for (step, op) in ops.into_iter().enumerate() {
         match op {
@@ -140,6 +146,10 @@ async fn drive(mut ops: Vec<Op>) {
                     .refresh_lease(&repos[repo], &indexer(index), world.state.now());
                 model.refresh((repo, index));
             }
+            Op::Revoke(repo, index) => {
+                world.state.index.drop_lease(&repos[repo], &indexer(index));
+                model.leases.remove(&(repo, index));
+            }
             Op::Advance(which) => {
                 world.advance(Duration::from_secs(STEPS[which]));
                 model.now += STEPS[which] as i64;
@@ -147,6 +157,11 @@ async fn drive(mut ops: Vec<Op>) {
             Op::Outage(index, is_down) => {
                 world.set_host_down(HOSTS[index], is_down);
                 down[index] = is_down;
+                if !is_down && !active[index] {
+                    let did = Did::new_owned(indexer(index).as_str()).unwrap();
+                    world.register_notify(&did, HOSTS[index]).await;
+                    active[index] = true;
+                }
             }
             Op::Restart => memory = SweepMemory::default(),
             Op::Sweep => {
@@ -154,12 +169,23 @@ async fn drive(mut ops: Vec<Op>) {
                 let heard = world.sent();
                 let covered = model.covered();
                 let mut expected = Told::new();
-                let changes = [
-                    (LAPSED, model.swept.difference(&covered)),
-                    (GRANTED, covered.difference(&model.swept)),
-                ];
+                let mut attempted = [false; HOSTS.len()];
+                let previously_covered = model.swept.keys().copied().collect();
+                let revoked: BTreeSet<_> = model
+                    .swept
+                    .iter()
+                    .filter(|(pair, expiry)| **expiry > model.now && !covered.contains(*pair))
+                    .map(|(pair, _)| *pair)
+                    .collect();
+                let granted: BTreeSet<_> =
+                    covered.difference(&previously_covered).copied().collect();
+                let changes = [(LAPSED, revoked.iter()), (GRANTED, granted.iter())];
                 for (method, pairs) in changes {
                     for (repo, index) in pairs {
+                        if !active[*index] {
+                            continue;
+                        }
+                        attempted[*index] = true;
                         if down[*index] {
                             deferred[*index] = true;
                             continue;
@@ -183,13 +209,34 @@ async fn drive(mut ops: Vec<Op>) {
                         RETRIED.fetch_add(1, Ordering::SeqCst);
                     }
                 }
-                if expected.is_empty() && !model.swept.is_empty() && covered == model.swept {
+                if expected.is_empty() && !model.swept.is_empty() && covered == previously_covered {
                     QUIET_AFTER_COVERED.fetch_add(1, Ordering::SeqCst);
                 }
-                model.swept.retain(|(_, index)| down[*index]);
-                model
-                    .swept
-                    .extend(covered.into_iter().filter(|(_, index)| !down[*index]));
+                for index in 0..HOSTS.len() {
+                    if !attempted[index] {
+                        continue;
+                    }
+                    if down[index] {
+                        let begin = failing_since[index].get_or_insert(model.now);
+                        if model.now - *begin >= RETIRE_AFTER_SECS {
+                            active[index] = false;
+                            failing_since[index] = None;
+                            deferred[index] = false;
+                        }
+                    } else {
+                        failing_since[index] = None;
+                    }
+                }
+                model.swept.retain(|(repo, index), expiry| {
+                    active[*index]
+                        && down[*index]
+                        && (*expiry > model.now || covered.contains(&(*repo, *index)))
+                });
+                for pair @ (_, index) in covered {
+                    if active[index] && (!down[index] || model.swept.contains_key(&pair)) {
+                        model.swept.insert(pair, model.leases[&pair].0);
+                    }
+                }
             }
         }
     }
@@ -201,6 +248,14 @@ fn every_change_in_coverage_is_reported_once_and_nothing_else() {
         cases: 32,
         ..ProptestConfig::default()
     });
+    tokio::runtime::Runtime::new().unwrap().block_on(drive(vec![
+        Op::Refresh(0, 0),
+        Op::Sweep,
+        Op::Sweep,
+        Op::Revoke(0, 0),
+        Op::Outage(0, true),
+        Op::Sweep,
+    ]));
     runner
         .run(&prop::collection::vec(op(), 1..30), |ops| {
             tokio::runtime::Runtime::new().unwrap().block_on(drive(ops));

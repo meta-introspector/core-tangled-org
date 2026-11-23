@@ -357,10 +357,13 @@ pub(super) async fn blocks_put<H: HttpTransport, C: Clock>(
             },
         )?;
         refresh_indexers(ledger)?;
-        for (indexer, leased) in cut_off {
+        for (indexer, expiry) in cut_off {
             ledger.state.index.drop_lease(ledger.repo(), &indexer);
-            if leased {
-                ledger.state.notify.dropped(&indexer, ledger.repo().clone());
+            if let Some(expiry) = expiry {
+                ledger
+                    .state
+                    .notify
+                    .dropped(&indexer, ledger.repo().clone(), expiry);
             }
         }
         Ok(wrote(ledger.repo(), &address, produces, &head).by(tip))
@@ -372,15 +375,15 @@ pub(super) async fn blocks_put<H: HttpTransport, C: Clock>(
 fn newly_blocked<H: HttpTransport, C: Clock>(
     ledger: &Ledger<'_, H, C>,
     blocked: &[ServiceDid],
-) -> Result<Vec<(ServiceDid, bool)>, XrpcError> {
+) -> Result<Vec<(ServiceDid, Option<UnixSeconds>)>, XrpcError> {
     let index = &ledger.state.index;
     let before = ready(index.blocked_indexers(ledger.repo()), "indexer")?;
     Ok(blocked
         .iter()
         .filter(|did| !before.contains(did))
         .map(|did| {
-            let leased = index.lease_expiry(ledger.repo(), did, ledger.now).is_some();
-            (did.clone(), leased)
+            let expiry = index.lease_expiry(ledger.repo(), did, ledger.now);
+            (did.clone(), expiry)
         })
         .collect())
 }

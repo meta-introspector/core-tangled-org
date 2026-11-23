@@ -140,8 +140,8 @@ pub enum AtprotoError {
     ReplayShareExhausted { issuer: AccountDid },
     #[error(transparent)]
     Identity(#[from] IdentityError),
-    #[error("{did} publishes no #tangled_indexer service endpoint")]
-    IndexerNotListening { did: knot_types::ServiceDid },
+    #[error("the notify endpoint is not an HTTPS base URL")]
+    BadNotifyEndpoint,
     #[error("{did} answered a notification with HTTP {status}")]
     IndexerRefused {
         did: knot_types::ServiceDid,
@@ -206,7 +206,7 @@ impl AtprotoError {
             | AtprotoError::PlcFetch { .. }
             | AtprotoError::PutRecord { .. }
             | AtprotoError::GetRecord { .. }
-            | AtprotoError::IndexerNotListening { .. }
+            | AtprotoError::BadNotifyEndpoint
             | AtprotoError::IndexerRefused { .. }
             | AtprotoError::PointerEncode(_)
             | AtprotoError::MalformedReceipt(_)
@@ -533,30 +533,19 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         resolve::identity_from_document(did, &response.body)
     }
 
-    pub async fn notify_indexer(
+    pub async fn post_to_indexer(
         &self,
-        signer: &dyn knot_runtime::Signer,
-        entropy: &dyn knot_runtime::Entropy,
+        auth: &ServiceAuth<'_>,
         indexer: &knot_types::ServiceDid,
+        base: &Url,
         method: &Nsid,
-        body: &serde_json::Value,
-    ) -> Result<(), AtprotoError> {
-        let Some(base) = self
-            .resolve_identity(&AccountDid::from(indexer))
-            .await?
-            .indexer
-        else {
-            return Err(AtprotoError::IndexerNotListening {
-                did: indexer.clone(),
-            });
-        };
-        let url = xrpc_url_at(&base, method)?;
+        body: bytes::Bytes,
+    ) -> Result<bytes::Bytes, AtprotoError> {
+        let url = xrpc_url_at(base, method)?;
         resolve::guard_fetch_url(&url)?;
-        let body = serde_json::to_vec(body)
-            .map_err(|error| AtprotoError::PointerEncode(error.to_string()))?;
-        let mut request = json_post(url, bytes::Bytes::from(body));
+        let mut request = json_post(url, body);
         let now = self.now().seconds();
-        ServiceAuth::new(signer, entropy).authorize(
+        auth.authorize(
             &mut request,
             &PointerAuth {
                 issuer: &self.knot_did,
@@ -572,7 +561,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
                 status: HttpStatus::from(response.status),
             });
         }
-        Ok(())
+        Ok(response.body)
     }
 
     pub fn document_url(&self, did: &AccountDid) -> Result<Url, ResolveError> {
@@ -1083,6 +1072,26 @@ fn json_post(url: Url, body: bytes::Bytes) -> HttpRequest {
 
 fn xrpc_url(pds: &PdsEndpoint, method: &Nsid) -> Result<Url, AtprotoError> {
     xrpc_url_at(pds.url(), method)
+}
+
+pub fn notify_endpoint(endpoint: &str) -> Result<Url, AtprotoError> {
+    let mut url = Url::parse(endpoint).map_err(|_| AtprotoError::BadNotifyEndpoint)?;
+    if url.host().is_none()
+        || url.cannot_be_a_base()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(AtprotoError::BadNotifyEndpoint);
+    }
+    resolve::guard_fetch_url(&url)?;
+    while url.path().ends_with('/') && url.path() != "/" {
+        url.path_segments_mut()
+            .expect("validated base URL")
+            .pop_if_empty();
+    }
+    Ok(url)
 }
 
 fn xrpc_url_at(base: &Url, method: &Nsid) -> Result<Url, AtprotoError> {

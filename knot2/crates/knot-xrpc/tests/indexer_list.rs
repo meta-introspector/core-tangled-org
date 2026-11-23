@@ -521,6 +521,8 @@ async fn a_blocked_indexer_cant_be_added() {
 async fn blocking_an_indexer_ends_its_lease_and_tells_it_at_once_and_unblocking_restores_the_entry()
 {
     let world = world();
+    let bobbin = Did::new_owned(common::bobbin().as_str()).unwrap();
+    world.register_notify(&bobbin, "bobbin.example").await;
     let hidden = create_repo(&world, "vault", true).await;
     let (status, answer) = add_entry(
         &world,
@@ -574,6 +576,8 @@ async fn blocking_an_indexer_ends_its_lease_and_tells_it_at_once_and_unblocking_
 #[tokio::test(flavor = "multi_thread")]
 async fn a_blocked_indexer_that_missed_its_lapse_hears_it_from_the_sweep() {
     let world = world();
+    let bobbin = Did::new_owned(common::bobbin().as_str()).unwrap();
+    world.register_notify(&bobbin, "bobbin.example").await;
     let hidden = create_repo(&world, "vault", true).await;
     refresh(&world, &hidden).await;
     let mut memory = knot_xrpc::notify::SweepMemory::default();
@@ -617,6 +621,8 @@ async fn an_entry_stops_counting_when_its_editor_loses_access_and_the_owner_revi
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{answer}");
+    let indexer = Did::new_owned(deliberi()).unwrap();
+    world.register_notify(&indexer, "deliberi.example").await;
     refresh(&world, &hidden).await;
     let mut memory = knot_xrpc::notify::SweepMemory::default();
     knot_xrpc::notify::sweep(&world.state, &mut memory).await;
@@ -672,6 +678,7 @@ async fn an_entry_stops_counting_when_its_editor_loses_access_and_the_owner_revi
         2,
         "the owner is the editor now"
     );
+    world.register_notify(&indexer, "deliberi.example").await;
     refresh(&world, &hidden).await;
     assert!(leased(&world, &hidden, deliberi()).is_some());
 }
@@ -724,6 +731,8 @@ async fn a_ttl_change_applies_right_away_in_both_directions() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refresh_after_a_block_whose_grant_failed_is_granted_by_the_sweep() {
     let world = world();
+    let bobbin = Did::new_owned(common::bobbin().as_str()).unwrap();
+    world.register_notify(&bobbin, "bobbin.example").await;
     let hidden = create_repo(&world, "vault", true).await;
     refresh(&world, &hidden).await;
     let mut memory = knot_xrpc::notify::SweepMemory::default();
@@ -762,6 +771,8 @@ async fn a_refresh_after_a_block_whose_grant_failed_is_granted_by_the_sweep() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refused_grant_after_a_block_in_the_same_sweep_interval_is_granted() {
     let world = world();
+    let bobbin = Did::new_owned(common::bobbin().as_str()).unwrap();
+    world.register_notify(&bobbin, "bobbin.example").await;
     let hidden = create_repo(&world, "vault", true).await;
     refresh(&world, &hidden).await;
     let bobbin = common::bobbin().to_string();

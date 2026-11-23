@@ -651,6 +651,7 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
             get(space::list_repo_ops::<H, C>),
         )
         .route(space::LIST_SPACES_ROUTE, get(space::list_spaces::<H, C>))
+        .route(notify::REGISTER_ROUTE, post(notify::register::<H, C>))
         .route(
             invite_codes::REDEEM_ROUTE,
             post(invite_codes::redeem_invite_code::<H, C>),
@@ -1198,6 +1199,12 @@ pub const ROUTES: &[RouteSpec] = &[
         "GET",
         "/xrpc/org.tangled.space.listSpaces",
         Some("org.tangled.space.listSpaces"),
+        Open,
+    ),
+    route(
+        "POST",
+        "/xrpc/org.tangled.space.registerNotify",
+        Some("org.tangled.space.registerNotify"),
         Open,
     ),
     route(

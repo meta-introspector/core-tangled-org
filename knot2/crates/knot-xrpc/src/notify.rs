@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -9,16 +9,19 @@ use jacquard_common::types::tid::Tid;
 use knot_index::Resolved;
 use knot_record::chain::{CommitChunk, Op};
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{
-    AccountDid, Indexers, Nsid, RefName, RepoDid, ServiceDid, UnixSeconds, Visibility,
-};
+use knot_types::{AccountDid, Nsid, RefName, RepoDid, ServiceDid, UnixSeconds, Visibility};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
+use url::Url;
 
 use crate::XrpcState;
+
+mod registrations;
+pub(crate) use registrations::{REGISTER_ROUTE, register};
+use registrations::{Recipient, Registrations};
 
 const NOTIFY_WRITE: &str = "org.tangled.space.notifyWrite";
 const NOTIFY_SPACE_DELETED: &str = "org.tangled.space.notifySpaceDeleted";
@@ -109,88 +112,97 @@ fn op_json(op: &Op, record: Option<&[u8]>) -> Result<Value, String> {
     Ok(body)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
 enum Delivered {
     Yes,
+    Partial(BTreeSet<RepoDid>),
     No,
 }
 
-pub struct Outcome {
-    delivered: oneshot::Sender<Delivered>,
-    announced: Option<(Arc<NotifyQueue>, Covered)>,
+impl Delivered {
+    fn includes(&self, space: &RepoDid) -> bool {
+        match self {
+            Self::Yes => true,
+            Self::Partial(spaces) => spaces.contains(space),
+            Self::No => false,
+        }
+    }
+}
+
+enum Outcome {
+    Receipt(oneshot::Sender<Delivered>),
+    Grant(Arc<NotifyQueue>, Covered, UnixSeconds),
 }
 
 pub(crate) struct Receipt(oneshot::Receiver<Delivered>);
 
-fn receipt() -> (Outcome, Receipt) {
-    let (sender, receiver) = oneshot::channel();
-    let outcome = Outcome {
-        delivered: sender,
-        announced: None,
-    };
-    (outcome, Receipt(receiver))
-}
-
 impl Outcome {
     fn report(self, delivered: Delivered) {
-        if let (Delivered::Yes, Some((queue, pair))) = (delivered, self.announced) {
-            queue.ungranted().remove(&pair);
-            queue.announced().insert(pair);
+        match self {
+            Self::Receipt(sender) => {
+                let _ = sender.send(delivered);
+            }
+            Self::Grant(queue, pair, expiry) if delivered.includes(&pair.space) => {
+                queue.ungranted().remove(&pair);
+                queue.announced().insert(pair, expiry);
+            }
+            Self::Grant(..) => (),
         }
-        let _ = self.delivered.send(delivered);
     }
 }
 
 impl Receipt {
-    async fn delivered(self) -> bool {
-        self.0.await == Ok(Delivered::Yes)
+    async fn delivered(self) -> Delivered {
+        self.0.await.unwrap_or(Delivered::No)
     }
 }
 
-pub enum Notice {
+pub struct Notice(Job);
+
+enum Job {
     Write(WriteNotice),
-    SpaceDeleted {
-        repo: RepoDid,
-        indexers: Vec<ServiceDid>,
-        outcome: Option<Outcome>,
-    },
-    LeaseLapsed {
-        indexer: ServiceDid,
-        repos: Vec<RepoDid>,
-        outcome: Option<Outcome>,
-    },
-    LeaseGranted {
-        indexer: ServiceDid,
-        repos: Vec<RepoDid>,
-        outcome: Option<Outcome>,
-    },
+    Broadcast(Payload, Vec<ServiceDid>),
+    Send(Payload, Recipient, Outcome),
+    GrantNow(ServiceDid, RepoDid, UnixSeconds),
+    Retired(Vec<Recipient>),
 }
 
-impl Notice {
+enum Payload {
+    Write(WriteNotice),
+    SpaceDeleted(RepoDid, UnixSeconds),
+    LeaseLapsed(Vec<(RepoDid, UnixSeconds)>),
+    LeaseGranted(Vec<RepoDid>),
+}
+
+impl Payload {
     fn method(&self) -> Nsid {
         method(match self {
-            Notice::Write(_) => NOTIFY_WRITE,
-            Notice::SpaceDeleted { .. } => NOTIFY_SPACE_DELETED,
-            Notice::LeaseLapsed { .. } => NOTIFY_LEASE_LAPSED,
-            Notice::LeaseGranted { .. } => NOTIFY_LEASE_GRANTED,
+            Self::Write(_) => NOTIFY_WRITE,
+            Self::SpaceDeleted(..) => NOTIFY_SPACE_DELETED,
+            Self::LeaseLapsed(_) => NOTIFY_LEASE_LAPSED,
+            Self::LeaseGranted(_) => NOTIFY_LEASE_GRANTED,
         })
     }
 
-    fn body(&self) -> Result<Value, String> {
-        match self {
-            Notice::Write(write) => write.body(),
-            Notice::SpaceDeleted { repo, .. } => Ok(json!({ "space": repo })),
-            Notice::LeaseLapsed { repos, .. } | Notice::LeaseGranted { repos, .. } => {
-                Ok(json!({ "spaces": repos }))
+    fn body(&self) -> Result<Bytes, String> {
+        let value = match self {
+            Self::Write(write) => write.body()?,
+            Self::SpaceDeleted(repo, _) => json!({ "space": repo }),
+            Self::LeaseLapsed(repos) => {
+                json!({ "spaces": repos.iter().map(|(repo, _)| repo).collect::<Vec<_>>() })
             }
-        }
+            Self::LeaseGranted(repos) => json!({ "spaces": repos }),
+        };
+        serde_json::to_vec(&value)
+            .map(Bytes::from)
+            .map_err(|error| error.to_string())
     }
 }
 
 pub struct NotifyQueue {
     notices: mpsc::UnboundedSender<Notice>,
+    registrations: Registrations,
     settled: AtomicUsize,
-    announced: Mutex<BTreeSet<Covered>>,
+    announced: Mutex<Coverage>,
     ungranted: Mutex<BTreeSet<Covered>>,
 }
 
@@ -200,6 +212,7 @@ impl NotifyQueue {
         (
             Arc::new(Self {
                 notices,
+                registrations: Registrations::default(),
                 settled: AtomicUsize::new(0),
                 announced: Mutex::default(),
                 ungranted: Mutex::default(),
@@ -208,73 +221,70 @@ impl NotifyQueue {
         )
     }
 
+    fn queue(&self, job: Job) {
+        let _ = self.notices.send(Notice(job));
+    }
+
     // callers still hold cob locks so this only queues and never waits on the network
     pub(crate) fn write(&self, notice: WriteNotice) {
-        let _ = self.notices.send(Notice::Write(notice));
+        self.queue(Job::Write(notice));
     }
 
-    pub(crate) fn space_deleted(&self, repo: RepoDid, listed: &Indexers) {
-        let indexers = dids(listed);
-        let _ = self.notices.send(Notice::SpaceDeleted {
-            repo,
-            indexers,
-            outcome: None,
-        });
+    pub(crate) fn space_deleted(&self, repo: &RepoDid, leased: Vec<(ServiceDid, UnixSeconds)>) {
+        let mut by_expiry = BTreeMap::<_, Vec<_>>::new();
+        for (indexer, expiry) in leased {
+            by_expiry.entry(expiry).or_default().push(indexer);
+        }
+        for (expiry, indexers) in by_expiry {
+            self.queue(Job::Broadcast(
+                Payload::SpaceDeleted(repo.clone(), expiry),
+                indexers,
+            ));
+        }
     }
 
-    pub(crate) fn space_deleted_to(&self, indexer: ServiceDid, repo: RepoDid) -> Receipt {
-        let (outcome, receipt) = receipt();
-        let _ = self.notices.send(Notice::SpaceDeleted {
-            repo,
-            indexers: vec![indexer],
-            outcome: Some(outcome),
-        });
-        receipt
+    fn send(&self, recipient: Recipient, payload: Payload) -> Receipt {
+        let (sender, receiver) = oneshot::channel();
+        self.queue(Job::Send(payload, recipient, Outcome::Receipt(sender)));
+        Receipt(receiver)
     }
 
-    pub(crate) fn lease_lapsed(&self, indexer: ServiceDid, repos: Vec<RepoDid>) -> Receipt {
-        let (outcome, receipt) = receipt();
-        let _ = self.notices.send(Notice::LeaseLapsed {
-            indexer,
-            repos,
-            outcome: Some(outcome),
-        });
-        receipt
+    pub(crate) fn lease_granted_now(
+        &self,
+        indexer: ServiceDid,
+        space: RepoDid,
+        expiry: UnixSeconds,
+    ) {
+        self.queue(Job::GrantNow(indexer, space, expiry));
     }
 
-    pub(crate) fn lease_granted(&self, indexer: ServiceDid, repos: Vec<RepoDid>) -> Receipt {
-        let (outcome, receipt) = receipt();
-        let _ = self.notices.send(Notice::LeaseGranted {
-            indexer,
-            repos,
-            outcome: Some(outcome),
-        });
-        receipt
-    }
-
-    // if this delivery is lost, the sweep sends the grant
-    pub(crate) fn lease_granted_now(self: &Arc<Self>, indexer: ServiceDid, space: RepoDid) {
-        let (mut outcome, _receipt) = receipt();
+    fn grant_outcome(
+        self: &Arc<Self>,
+        recipient: &Recipient,
+        space: &RepoDid,
+        expiry: UnixSeconds,
+    ) -> Outcome {
         let pair = Covered {
             space: space.clone(),
-            indexer: indexer.clone(),
+            recipient: recipient.clone(),
         };
         self.ungranted().insert(pair.clone());
-        outcome.announced = Some((Arc::clone(self), pair));
-        let _ = self.notices.send(Notice::LeaseGranted {
-            indexer,
-            repos: vec![space],
-            outcome: Some(outcome),
-        });
+        Outcome::Grant(Arc::clone(self), pair, expiry)
     }
 
-    fn announced(&self) -> MutexGuard<'_, BTreeSet<Covered>> {
+    fn retire(&self, retired: Vec<Recipient>) {
+        if !retired.is_empty() {
+            self.queue(Job::Retired(retired));
+        }
+    }
+
+    fn announced(&self) -> MutexGuard<'_, Coverage> {
         self.announced
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn take_announced(&self) -> BTreeSet<Covered> {
+    fn take_announced(&self) -> Coverage {
         std::mem::take(&mut *self.announced())
     }
 
@@ -288,12 +298,11 @@ impl NotifyQueue {
         std::mem::take(&mut *self.ungranted())
     }
 
-    pub(crate) fn dropped(&self, indexer: &ServiceDid, repo: RepoDid) {
-        let _ = self.notices.send(Notice::LeaseLapsed {
-            indexer: indexer.clone(),
-            repos: vec![repo],
-            outcome: None,
-        });
+    pub(crate) fn dropped(&self, indexer: &ServiceDid, repo: RepoDid, expiry: UnixSeconds) {
+        self.queue(Job::Broadcast(
+            Payload::LeaseLapsed(vec![(repo, expiry)]),
+            vec![indexer.clone()],
+        ));
     }
 
     // finished deliveries plus notices nobody got so tests can wait on it instead of sleeping
@@ -306,66 +315,149 @@ impl NotifyQueue {
     }
 }
 
-fn dids(listed: &Indexers) -> Vec<ServiceDid> {
-    listed.iter().map(|indexer| indexer.did().clone()).collect()
-}
-
 fn listed_on(state: &XrpcState<impl HttpTransport, impl Clock>, repo: &RepoDid) -> Vec<ServiceDid> {
-    dids(&state.index.indexers_of(repo).ready_or_default())
+    state
+        .index
+        .indexers_of(repo)
+        .ready_or_default()
+        .iter()
+        .map(|indexer| indexer.did().clone())
+        .collect()
 }
 
 struct Delivery {
     method: Nsid,
-    body: Value,
-    write_repo: Option<RepoDid>,
+    body: Bytes,
+    guard: SendGuard,
+}
+
+enum SendGuard {
+    Write(RepoDid),
+    Delete(UnixSeconds),
+    Grant(Vec<RepoDid>),
+    Lapse(Vec<(RepoDid, UnixSeconds)>),
+}
+
+impl Delivery {
+    fn body_for(
+        &self,
+        state: &XrpcState<impl HttpTransport, impl Clock>,
+        indexer: &ServiceDid,
+    ) -> Option<(Bytes, Delivered)> {
+        let now = state.now();
+        let private = |repo: &RepoDid| {
+            state.index.visibility_of(repo) == Resolved::Ready(Some(Visibility::Private))
+        };
+        let live = |repo: &RepoDid| state.index.lease_expiry(repo, indexer, now).is_some();
+        match &self.guard {
+            SendGuard::Write(repo) if private(repo) && live(repo) => {
+                Some((self.body.clone(), Delivered::Yes))
+            }
+            SendGuard::Delete(expiry) if *expiry > now => Some((self.body.clone(), Delivered::Yes)),
+            SendGuard::Grant(repos) => self.filtered_spaces(
+                repos.len(),
+                repos.iter().filter(|repo| private(repo) && live(repo)),
+            ),
+            SendGuard::Lapse(repos) => self.filtered_spaces(
+                repos.len(),
+                repos.iter().filter_map(|(repo, expiry)| {
+                    (*expiry > now && private(repo) && !live(repo)).then_some(repo)
+                }),
+            ),
+            _ => None,
+        }
+    }
+
+    fn filtered_spaces<'a>(
+        &self,
+        original_len: usize,
+        eligible: impl Iterator<Item = &'a RepoDid>,
+    ) -> Option<(Bytes, Delivered)> {
+        let eligible: Vec<_> = eligible.collect();
+        if eligible.is_empty() {
+            None
+        } else if eligible.len() == original_len {
+            Some((self.body.clone(), Delivered::Yes))
+        } else {
+            let body = serde_json::to_vec(&json!({ "spaces": &eligible })).ok()?;
+            Some((
+                Bytes::from(body),
+                Delivered::Partial(eligible.into_iter().cloned().collect()),
+            ))
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+enum PostError {
+    #[error("the knot signer is unavailable: {0}")]
+    Signer(String),
+    #[error("the endpoint timed out")]
+    Timeout,
+    #[error(transparent)]
+    Transport(#[from] knot_atproto::AtprotoError),
+}
+
+async fn post<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    indexer: &ServiceDid,
+    endpoint: &Url,
+    method: &Nsid,
+    body: Bytes,
+) -> Result<Bytes, PostError> {
+    let signer = state
+        .secrets
+        .signer(&state.knot_did)
+        .map_err(|error| PostError::Signer(error.to_string()))?;
+    let auth = knot_atproto::ServiceAuth::new(&signer, &*state.entropy);
+    let sent = state
+        .atproto
+        .post_to_indexer(&auth, indexer, endpoint, method, body);
+    tokio::time::timeout(DELIVERY_TIMEOUT, sent)
+        .await
+        .map_err(|_| PostError::Timeout)?
+        .map_err(PostError::from)
 }
 
 async fn deliver<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
-    indexer: &ServiceDid,
+    state: &Arc<XrpcState<H, C>>,
+    recipient: &Recipient,
     delivery: &Delivery,
 ) -> Delivered {
-    if let Some(repo) = &delivery.write_repo
-        && (state.index.visibility_of(repo) != Resolved::Ready(Some(Visibility::Private))
-            || state
-                .index
-                .lease_expiry(repo, indexer, state.now())
-                .is_none())
-    {
-        return Delivered::No;
-    }
-    let signer = match state.secrets.signer(&state.knot_did) {
-        Ok(signer) => signer,
+    let registry = &state.notify.registrations;
+    let endpoint = match registry.endpoint(state, recipient).await {
+        Ok(Some(endpoint)) => endpoint,
+        Ok(None) => return Delivered::No,
         Err(error) => {
-            tracing::error!(%error, "the knot signer is unavailable, so indexers aren't notified");
+            tracing::warn!(%error, "notify registrations wouldn't read");
             return Delivered::No;
         }
     };
-    let sent = state.atproto.notify_indexer(
-        &signer,
-        &*state.entropy,
-        indexer,
-        &delivery.method,
-        &delivery.body,
-    );
-    match tokio::time::timeout(DELIVERY_TIMEOUT, sent).await {
-        Ok(Ok(())) => Delivered::Yes,
-        Ok(Err(error)) => {
-            tracing::warn!(%indexer, method = %delivery.method, %error, "an indexer wasn't notified");
-            Delivered::No
-        }
-        Err(_) => {
-            tracing::warn!(%indexer, method = %delivery.method, "an indexer timed out");
-            Delivered::No
-        }
+    let indexer = &recipient.indexer;
+    let Some((body, delivered)) = delivery.body_for(state, indexer) else {
+        return Delivered::No;
+    };
+    let sent = post(state, indexer, &endpoint, &delivery.method, body).await;
+    if let Err(error) = &sent {
+        tracing::warn!(%indexer, %endpoint, method = %delivery.method, %error, "an indexer wasn't notified");
+    }
+    if !matches!(&sent, Err(PostError::Signer(_)))
+        && let Err(error) = registry.heard(state, recipient, sent.is_ok()).await
+    {
+        tracing::warn!(%error, "notify delivery health wouldn't persist");
+    }
+    if sent.is_ok() {
+        delivered
+    } else {
+        Delivered::No
     }
 }
 
 type Queued = (Arc<Delivery>, Option<Outcome>);
 
-// use a queue per indexer, a dead one only blocks itself
+// one lane per registration so a dead instance only blocks itself
 struct Lanes {
-    senders: HashMap<String, mpsc::Sender<Queued>>,
+    senders: BTreeMap<Recipient, mpsc::Sender<Queued>>,
     tasks: JoinSet<()>,
 }
 
@@ -373,29 +465,26 @@ impl Lanes {
     fn send<H: HttpTransport, C: Clock>(
         &mut self,
         state: &Arc<XrpcState<H, C>>,
-        indexer: &ServiceDid,
+        recipient: Recipient,
         delivery: &Arc<Delivery>,
         outcome: Option<Outcome>,
     ) {
-        let lane = self
-            .senders
-            .entry(indexer.as_str().to_owned())
-            .or_insert_with(|| {
-                let (sender, mut queued) = mpsc::channel::<Queued>(LANE_DEPTH);
-                let (state, indexer) = (Arc::clone(state), indexer.clone());
-                self.tasks.spawn(async move {
-                    while let Some((delivery, outcome)) = queued.recv().await {
-                        let delivered = deliver(&state, &indexer, &delivery).await;
-                        if let Some(outcome) = outcome {
-                            outcome.report(delivered);
-                        }
-                        state.notify.settle();
+        let lane = self.senders.entry(recipient.clone()).or_insert_with(|| {
+            let (sender, mut queued) = mpsc::channel::<Queued>(LANE_DEPTH);
+            let (state, recipient) = (Arc::clone(state), recipient.clone());
+            self.tasks.spawn(async move {
+                while let Some((delivery, outcome)) = queued.recv().await {
+                    let delivered = deliver(&state, &recipient, &delivery).await;
+                    if let Some(outcome) = outcome {
+                        outcome.report(delivered);
                     }
-                });
-                sender
+                    state.notify.settle();
+                }
             });
+            sender
+        });
         if lane.try_send((Arc::clone(delivery), outcome)).is_err() {
-            tracing::warn!(%indexer, "an indexer's notify lane is full or gone, so it recovers through listRepoOps");
+            tracing::warn!(indexer = %recipient.indexer, "an indexer's notify lane is full or gone, so it recovers through listRepoOps");
             state.notify.settle();
         }
     }
@@ -404,11 +493,10 @@ impl Lanes {
 async fn dispatch<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     lanes: &mut Lanes,
-    mut notice: Notice,
+    notice: Notice,
 ) {
-    let method = notice.method();
-    let (indexers, mut outcome) = match &mut notice {
-        Notice::Write(write) => {
+    let (payload, indexers, audience, grant) = match notice.0 {
+        Job::Write(write) => {
             let now = state.now();
             let mut leased = listed_on(state, &write.repo);
             leased.retain(|indexer| {
@@ -417,23 +505,74 @@ async fn dispatch<H: HttpTransport, C: Clock>(
                     .lease_expiry(&write.repo, indexer, now)
                     .is_some()
             });
-            (leased, None)
+            (Payload::Write(write), leased, None, None)
         }
-        Notice::SpaceDeleted {
-            indexers, outcome, ..
-        } => (indexers.clone(), outcome.take()),
-        Notice::LeaseLapsed {
-            indexer, outcome, ..
+        Job::Broadcast(payload, indexers) => (payload, indexers, None, None),
+        Job::Send(payload, recipient, outcome) => {
+            (payload, Vec::new(), Some((recipient, outcome)), None)
         }
-        | Notice::LeaseGranted {
-            indexer, outcome, ..
-        } => (vec![indexer.clone()], outcome.take()),
+        Job::GrantNow(indexer, space, expiry) => (
+            Payload::LeaseGranted(vec![space.clone()]),
+            vec![indexer],
+            None,
+            Some((space, expiry)),
+        ),
+        Job::Retired(retired) => {
+            for recipient in retired {
+                lanes.senders.remove(&recipient);
+            }
+            return;
+        }
     };
-    if indexers.is_empty() {
-        state.notify.settle();
+    let recipients = match audience {
+        Some((recipient, outcome)) => {
+            if !matches!(
+                state.notify.registrations.endpoint(state, &recipient).await,
+                Ok(Some(_))
+            ) {
+                state.notify.settle();
+                return;
+            }
+            vec![(recipient, Some(outcome))]
+        }
+        None if indexers.is_empty() => {
+            state.notify.settle();
+            return;
+        }
+        None => {
+            match state
+                .notify
+                .registrations
+                .recipients(state, &indexers)
+                .await
+            {
+                Ok((recipients, unregistered)) => {
+                    for _ in 0..unregistered {
+                        state.notify.settle();
+                    }
+                    recipients
+                        .into_iter()
+                        .map(|recipient| {
+                            let outcome = grant.as_ref().map(|(space, expiry)| {
+                                state.notify.grant_outcome(&recipient, space, *expiry)
+                            });
+                            (recipient, outcome)
+                        })
+                        .collect()
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "notify registrations wouldn't read");
+                    state.notify.settle();
+                    return;
+                }
+            }
+        }
+    };
+    if recipients.is_empty() {
         return;
     }
-    let body = match notice.body() {
+    let method = payload.method();
+    let body = match payload.body() {
         Ok(body) => body,
         Err(error) => {
             tracing::error!(%error, %method, "a notice wouldn't encode, so no indexer gets it");
@@ -441,17 +580,19 @@ async fn dispatch<H: HttpTransport, C: Clock>(
             return;
         }
     };
-    let write_repo = match &notice {
-        Notice::Write(write) => Some(write.repo.clone()),
-        _ => None,
+    let guard = match payload {
+        Payload::Write(write) => SendGuard::Write(write.repo),
+        Payload::SpaceDeleted(_, expiry) => SendGuard::Delete(expiry),
+        Payload::LeaseGranted(repos) => SendGuard::Grant(repos),
+        Payload::LeaseLapsed(repos) => SendGuard::Lapse(repos),
     };
     let delivery = Arc::new(Delivery {
         method,
         body,
-        write_repo,
+        guard,
     });
-    for indexer in &indexers {
-        lanes.send(state, indexer, &delivery, outcome.take());
+    for (recipient, outcome) in recipients {
+        lanes.send(state, recipient, &delivery, outcome);
     }
 }
 
@@ -461,7 +602,7 @@ pub async fn run<H: HttpTransport, C: Clock>(
     mut shutdown: watch::Receiver<bool>,
 ) {
     let mut lanes = Lanes {
-        senders: HashMap::new(),
+        senders: BTreeMap::new(),
         tasks: JoinSet::new(),
     };
     loop {
@@ -470,6 +611,7 @@ pub async fn run<H: HttpTransport, C: Clock>(
                 Some(notice) => dispatch(&state, &mut lanes, notice).await,
                 None => return,
             },
+            _ = lanes.tasks.join_next(), if !lanes.tasks.is_empty() => (),
             _ = shutdown.changed() => return,
         }
     }
@@ -478,13 +620,31 @@ pub async fn run<H: HttpTransport, C: Clock>(
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 struct Covered {
     space: RepoDid,
-    indexer: ServiceDid,
+    #[serde(flatten)]
+    recipient: Recipient,
 }
 
-// an old shape reads as empty and loses the lapses it held
+type Coverage = BTreeMap<Covered, UnixSeconds>;
+
+fn extend_coverage(covered: &mut Coverage, heard: Coverage) {
+    for (pair, expiry) in heard {
+        covered
+            .entry(pair)
+            .and_modify(|known| *known = (*known).max(expiry))
+            .or_insert(expiry);
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct CoveredLease {
+    #[serde(flatten)]
+    pair: Covered,
+    expires_at: UnixSeconds,
+}
+
 fn read_covered(
     state: &XrpcState<impl HttpTransport, impl Clock>,
-) -> Result<Option<BTreeSet<Covered>>, String> {
+) -> Result<Option<Coverage>, String> {
     let meta = state
         .repos
         .open_meta(&state.knot_did)
@@ -492,21 +652,28 @@ fn read_covered(
     let stored =
         crate::plc::load::<Value>(&meta, &covered_ref()).map_err(|error| error.to_string())?;
     Ok(stored.map(|stored| {
-        serde_json::from_value::<Vec<Covered>>(stored)
+        serde_json::from_value::<Vec<CoveredLease>>(stored)
             .unwrap_or_else(|error| {
                 tracing::warn!(%error, "the saved covered set is in an old shape, so it starts empty");
                 Vec::new()
             })
             .into_iter()
+            .map(|lease| (lease.pair, lease.expires_at))
             .collect()
     }))
 }
 
 fn write_covered(
     state: &XrpcState<impl HttpTransport, impl Clock>,
-    covered: &BTreeSet<Covered>,
+    covered: &Coverage,
 ) -> Result<(), String> {
-    let pairs: Vec<&Covered> = covered.iter().collect();
+    let pairs: Vec<_> = covered
+        .iter()
+        .map(|(pair, &expires_at)| CoveredLease {
+            pair: pair.clone(),
+            expires_at,
+        })
+        .collect();
     let meta = state
         .repos
         .open_meta(&state.knot_did)
@@ -519,38 +686,36 @@ fn lapse_notice_for(state: &XrpcState<impl HttpTransport, impl Clock>, pair: &Co
     let index = &state.index;
     index.visibility_of(&pair.space) == Resolved::Ready(Some(Visibility::Private))
         && (matches!(
-            index.indexer_entry(&pair.space, &AccountDid::from(&pair.indexer)),
+            index.indexer_entry(&pair.space, &AccountDid::from(&pair.recipient.indexer)),
             Resolved::Ready(Some(_))
         ) || matches!(
             index.blocked_indexers(&pair.space),
-            Resolved::Ready(blocked) if blocked.contains(&pair.indexer)
+            Resolved::Ready(blocked) if blocked.contains(&pair.recipient.indexer)
         ))
 }
 
-fn per_indexer<'a>(
-    pairs: impl Iterator<Item = &'a Covered>,
-) -> impl Iterator<Item = (ServiceDid, Vec<RepoDid>)> {
-    let mut grouped: BTreeMap<ServiceDid, Vec<RepoDid>> = BTreeMap::new();
-    pairs.for_each(|pair| {
+fn per_recipient<'a>(
+    pairs: impl Iterator<Item = (&'a Covered, UnixSeconds)>,
+) -> impl Iterator<Item = (Recipient, Vec<(RepoDid, UnixSeconds)>)> {
+    let mut grouped: BTreeMap<Recipient, Vec<_>> = BTreeMap::new();
+    for (pair, expiry) in pairs {
         grouped
-            .entry(pair.indexer.clone())
+            .entry(pair.recipient.clone())
             .or_default()
-            .push(pair.space.clone());
-    });
-    grouped.into_iter().flat_map(|(indexer, repos)| {
+            .push((pair.space.clone(), expiry));
+    }
+    grouped.into_iter().flat_map(|(recipient, repos)| {
         repos
             .chunks(MAX_SPACES_PER_NOTICE)
-            .map(|repos| (indexer.clone(), repos.to_vec()))
+            .map(|repos| (recipient.clone(), repos.to_vec()))
             .collect::<Vec<_>>()
     })
 }
 
 #[derive(Default)]
 pub struct SweepMemory {
-    stored: Option<BTreeSet<Covered>>,
-    seen: Option<BTreeSet<Covered>>,
-    // in memory only, so a restart gives a dead indexer the whole wait again
-    deleting_since: BTreeMap<Covered, UnixSeconds>,
+    stored: Option<Coverage>,
+    seen: Option<Coverage>,
     // failed refresh grants to retry even when `previous` still has the pair
     regrant: BTreeSet<Covered>,
 }
@@ -560,8 +725,28 @@ pub async fn sweep<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     memory: &mut SweepMemory,
 ) {
-    let Resolved::Ready(covered) = state.index.covered_pairs(state.now()) else {
+    let registry = &state.notify.registrations;
+    let now = state.now();
+    let Resolved::Ready(covered) = state.index.covered_pairs(now) else {
         return;
+    };
+    let registrations = match registry.snapshot(state).await {
+        Ok(registrations) => registrations,
+        Err(error) => {
+            tracing::warn!(%error, "notify registrations wouldn't read");
+            return;
+        }
+    };
+    let active: BTreeSet<_> = registrations.values().flatten().collect();
+    let pairs = |space: RepoDid, did: ServiceDid| {
+        registrations
+            .get(&did)
+            .into_iter()
+            .flatten()
+            .map(move |recipient| Covered {
+                space: space.clone(),
+                recipient: recipient.clone(),
+            })
     };
     if memory.stored.is_none() {
         let reading = Arc::clone(state);
@@ -584,98 +769,106 @@ pub async fn sweep<H: HttpTransport, C: Clock>(
         .unwrap_or_default();
     let announced = state.notify.take_announced();
     memory.regrant.extend(state.notify.take_ungranted());
-    previous.extend(announced);
+    extend_coverage(&mut previous, announced);
+    previous.retain(|pair, _| active.contains(&pair.recipient));
     // a pair whose list can't be read stays covered without a grant, or one bad read would lapse it
     let unknown: BTreeSet<Covered> = covered
         .unknown
         .into_iter()
-        .map(|(space, indexer)| Covered { space, indexer })
-        .filter(|pair| previous.contains(pair))
+        .flat_map(|(space, indexer)| pairs(space, indexer))
+        .filter(|pair| previous.contains_key(pair))
         .collect();
-    let covered: BTreeSet<Covered> = covered
+    let covered: Coverage = covered
         .live
         .into_iter()
-        .map(|(space, indexer, _)| Covered { space, indexer })
-        .chain(unknown.iter().cloned())
+        .flat_map(|(space, indexer, expiry)| pairs(space, indexer).map(move |pair| (pair, expiry)))
         .collect();
-    memory.regrant.retain(|pair| covered.contains(pair));
+    memory
+        .regrant
+        .retain(|pair| covered.contains_key(pair) || unknown.contains(pair));
     let mut next = previous.clone();
     let mut lapsed = Vec::new();
     let mut deleted = Vec::new();
-    for pair in previous.difference(&covered) {
-        if lapse_notice_for(state, pair) {
-            lapsed.push(pair);
+    for (pair, &expiry) in &previous {
+        if let Some(&renewed) = covered.get(pair) {
+            if renewed != expiry {
+                next.insert(pair.clone(), renewed);
+            }
+        } else if unknown.contains(pair) {
+            continue;
+        } else if expiry <= now {
+            next.remove(pair);
+        } else if lapse_notice_for(state, pair) {
+            lapsed.push((pair, expiry));
         } else if state.index.visibility_of(&pair.space) == Resolved::Ready(None) {
-            deleted.push(pair);
+            let receipt = state.notify.send(
+                pair.recipient.clone(),
+                Payload::SpaceDeleted(pair.space.clone(), expiry),
+            );
+            deleted.push((pair, receipt));
         } else {
             next.remove(pair);
         }
     }
-    // the delete itself already told everyone once, and this repeats it until a leased indexer has
-    // it or its longest possible lease is over, because by then it dropped the space anyway
-    let now = state.now();
-    let longest = state.index.lease_bounds().max.get().as_secs() as i64;
-    let mut deleting = BTreeMap::new();
-    for pair in deleted {
-        let since = memory.deleting_since.get(pair).copied().unwrap_or(now);
-        if since.saturating_add_secs(longest) <= now {
-            next.remove(pair);
-        } else {
-            deleting.insert(pair.clone(), since);
-        }
-    }
-    let deleted: Vec<_> = deleting
-        .keys()
-        .map(|pair| {
+    let lapsed: Vec<_> = per_recipient(lapsed.into_iter())
+        .map(|(recipient, repos)| {
             let receipt = state
                 .notify
-                .space_deleted_to(pair.indexer.clone(), pair.space.clone());
-            (pair, receipt)
-        })
-        .collect();
-    let lapsed: Vec<_> = per_indexer(lapsed.into_iter())
-        .map(|(indexer, repos)| {
-            let receipt = state.notify.lease_lapsed(indexer.clone(), repos.clone());
-            (indexer, repos, receipt)
+                .send(recipient.clone(), Payload::LeaseLapsed(repos.clone()));
+            (recipient, repos, receipt)
         })
         .collect();
     let ungranted = covered
         .iter()
-        .filter(|pair| !unknown.contains(pair))
-        .filter(|pair| !previous.contains(pair) || memory.regrant.contains(pair));
-    let granted: Vec<_> = per_indexer(ungranted)
-        .map(|(indexer, repos)| {
-            let receipt = state.notify.lease_granted(indexer.clone(), repos.clone());
-            (indexer, repos, receipt)
+        .filter(|(pair, _)| !previous.contains_key(*pair) || memory.regrant.contains(*pair))
+        .map(|(pair, &expiry)| (pair, expiry));
+    let granted: Vec<_> = per_recipient(ungranted)
+        .map(|(recipient, repos)| {
+            let receipt = state.notify.send(
+                recipient.clone(),
+                Payload::LeaseGranted(repos.iter().map(|(repo, _)| repo.clone()).collect()),
+            );
+            (recipient, repos, receipt)
         })
         .collect();
-    for (indexer, repos, receipt) in lapsed {
-        if receipt.delivered().await {
-            for space in repos {
-                next.remove(&Covered {
-                    space,
-                    indexer: indexer.clone(),
-                });
-            }
+    for (recipient, repos, receipt) in lapsed {
+        let delivered = receipt.delivered().await;
+        for (space, _) in repos
+            .into_iter()
+            .filter(|(space, _)| delivered.includes(space))
+        {
+            next.remove(&Covered {
+                space,
+                recipient: recipient.clone(),
+            });
         }
     }
     for (pair, receipt) in deleted {
-        if receipt.delivered().await {
+        if receipt.delivered().await.includes(&pair.space) {
             next.remove(pair);
         }
     }
-    memory.deleting_since = deleting;
-    for (indexer, repos, receipt) in granted {
-        if receipt.delivered().await {
-            for space in repos {
-                let pair = Covered {
-                    space,
-                    indexer: indexer.clone(),
-                };
-                memory.regrant.remove(&pair);
-                next.insert(pair);
-            }
+    for (recipient, repos, receipt) in granted {
+        let delivered = receipt.delivered().await;
+        for (space, expiry) in repos
+            .into_iter()
+            .filter(|(space, _)| delivered.includes(space))
+        {
+            let pair = Covered {
+                space,
+                recipient: recipient.clone(),
+            };
+            memory.regrant.remove(&pair);
+            next.insert(pair, expiry);
         }
+    }
+    match registry.prune(state, registrations.keys()).await {
+        Ok(retired) if !retired.is_empty() => {
+            let retired: BTreeSet<_> = retired.into_iter().collect();
+            next.retain(|pair, _| !retired.contains(&pair.recipient));
+        }
+        Ok(_) => (),
+        Err(error) => tracing::warn!(%error, "unlisted notify registrations wouldn't prune"),
     }
     memory.seen = Some(next.clone());
     if memory.stored.as_ref() != Some(&next) {
@@ -725,7 +918,7 @@ async fn keep_announced<H: HttpTransport, C: Clock>(
             Some(covered) => covered,
             None => read_covered(&keeping)?.unwrap_or_default(),
         };
-        covered.extend(announced);
+        extend_coverage(&mut covered, announced);
         write_covered(&keeping, &covered)
     })
     .await

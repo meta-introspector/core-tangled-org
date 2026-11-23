@@ -489,6 +489,7 @@ pub struct World {
     plc_knots: Arc<std::sync::Mutex<std::collections::HashMap<Did, String>>>,
     services: Arc<std::sync::Mutex<Published>>,
     down: Arc<std::sync::Mutex<BTreeSet<String>>>,
+    notify_tokens: Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>,
     held: Arc<Held>,
     sent: Arc<std::sync::Mutex<Vec<Sent>>>,
 }
@@ -549,6 +550,35 @@ impl World {
             .entry(did.clone())
             .or_default()
             .push((id.to_string(), endpoint.to_string()));
+    }
+
+    pub async fn register_notify(&self, did: &Did, host: &str) {
+        const REGISTER: &str = "org.tangled.space.registerNotify";
+        let token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([5; 32]);
+        self.notify_token(host, &token);
+        let actor = AccountDid::new(did.as_str()).unwrap();
+        let headers = bearer_headers_at(
+            &nsid(REGISTER),
+            &actor,
+            &knot_service_did(),
+            self.state.now(),
+        );
+        let body = serde_json::json!({"endpoint": format!("https://{host}"), "token": token});
+        let (status, answer) = post_raw(self, &format!("/xrpc/{REGISTER}"), headers, body).await;
+        assert_eq!(status, StatusCode::OK, "register {host}: {answer:?}");
+        let output: serde_json::Value = serde_json::from_slice(&answer).unwrap();
+        assert_eq!(output, serde_json::json!({"created": true}));
+        self.sent
+            .lock()
+            .unwrap()
+            .retain(|sent| sent.url.path() != "/xrpc/org.tangled.space.confirmNotify");
+    }
+
+    pub fn notify_token(&self, host: &str, token: &str) {
+        self.notify_tokens
+            .lock()
+            .unwrap()
+            .insert(host.to_owned(), token.to_owned());
     }
 
     pub fn set_host_down(&self, host: &str, down: bool) {
@@ -862,6 +892,11 @@ impl World {
         let services_of = Arc::clone(&services);
         let down = Arc::new(std::sync::Mutex::new(BTreeSet::new()));
         let down_of = Arc::clone(&down);
+        let notify_tokens = Arc::new(std::sync::Mutex::new(std::collections::HashMap::<
+            String,
+            String,
+        >::new()));
+        let tokens = Arc::clone(&notify_tokens);
         let held = Arc::new(Held::default());
         let held_of = Arc::clone(&held);
         let sent = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -892,6 +927,27 @@ impl World {
                         .as_ref()
                         .and_then(|body| serde_json::from_slice(body).ok())
                         .unwrap_or_default(),
+                });
+            }
+            if request.url.path() == "/xrpc/org.tangled.space.confirmNotify" {
+                let body: serde_json::Value =
+                    serde_json::from_slice(request.body.as_ref().unwrap()).unwrap();
+                let accepted = tokens
+                    .lock()
+                    .unwrap()
+                    .get(host)
+                    .is_some_and(|token| body["token"] == token.as_str());
+                let challenge = if accepted {
+                    body["challenge"].clone()
+                } else {
+                    serde_json::json!("the wrong challenge")
+                };
+                return Ok(HttpResponse {
+                    status: StatusCode::OK,
+                    headers: http::HeaderMap::new(),
+                    body: serde_json::to_vec(&serde_json::json!({"challenge": challenge}))
+                        .unwrap()
+                        .into(),
                 });
             }
             let did = match host {
@@ -1083,6 +1139,7 @@ impl World {
             plc_knots,
             services,
             down,
+            notify_tokens,
             held,
             sent,
         }

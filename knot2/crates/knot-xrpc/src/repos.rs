@@ -735,7 +735,6 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
     };
     let repo_did = grant.into_repo();
     let feed = crate::firehose::feed_of(&state, &repo_did);
-    let listed = state.index.indexers_of(&repo_did).ready_or_default();
 
     let RepoRef { owner: did, rkey } = match state.index.ownership_of(&repo_did) {
         Resolved::Ready(Some(found)) => found,
@@ -792,9 +791,20 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
     let blobs = Arc::clone(&state.blobs);
     let lfs_store = state.lfs.store().clone();
     let tombstone = Arc::clone(&feed);
-    run_blocking(move || {
+    let deleting = Arc::clone(&state);
+    let leased = run_blocking(move || {
         let _repo_guard = cob_locks.repo(&deleted);
         let _meta_guard = cob_locks.meta();
+        let lease_now = deleting.now();
+        let leased = index
+            .indexers_of(&deleted)
+            .ready_or_default()
+            .iter()
+            .filter_map(|indexer| {
+                let expiry = index.lease_expiry(&deleted, indexer.did(), lease_now)?;
+                Some((indexer.did().clone(), expiry))
+            })
+            .collect();
         let meta = repos.open_meta(&knot)?;
         let store = CobStore::new(&meta);
         tombstone.record_deletion(&meta, &deleted, now_micros)?;
@@ -818,11 +828,12 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
             XrpcError::internal(format!(
                 "repo {deleted} was deregistered but its on-disk directory couldn't be removed: {error}"
             ))
-        })
+        })?;
+        Ok(leased)
     })
     .await?;
 
-    feed.publish_deleted(&repo_did, &listed, state.now());
+    feed.publish_deleted(&repo_did, leased, state.now());
     Ok(ok_empty())
 }
 

@@ -20,7 +20,7 @@ use knot_index::{Index, PublicRepo, Resolved};
 use knot_record::chain::{self, CommitChunk, Emit, MAX_COMMIT_BLOCKS_BYTES, Op, blocks_bytes};
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
-    AccountDid, Datetime, Indexers, KnotId, Oid, PushOption, PushOptions, RefName, RepoDid,
+    AccountDid, Datetime, KnotId, Oid, PushOption, PushOptions, RefName, RepoDid, ServiceDid,
     UnixMicros, UnixSeconds, Visibility,
 };
 use serde::{Deserialize, Serialize};
@@ -84,8 +84,13 @@ pub trait Feed: Send + Sync {
         now: UnixSeconds,
     );
 
-    // the caller reads the list before the delete because the index forgets it with the repo
-    fn publish_deleted(&self, did: &RepoDid, listed: &Indexers, now: UnixSeconds);
+    // caller reads lease deadlines before deregistering drops them from the index
+    fn publish_deleted(
+        &self,
+        did: &RepoDid,
+        leased: Vec<(ServiceDid, UnixSeconds)>,
+        now: UnixSeconds,
+    );
 
     // counts as a publish because the tombstone goes on the firehose and answers getRepoStatus
     fn record_deletion(
@@ -127,7 +132,12 @@ impl<C: Clock> Feed for PublicFeed<C> {
         publish_push(&self.0, did, pusher, applied, options, signer, now);
     }
 
-    fn publish_deleted(&self, did: &RepoDid, _listed: &Indexers, now: UnixSeconds) {
+    fn publish_deleted(
+        &self,
+        did: &RepoDid,
+        _leased: Vec<(ServiceDid, UnixSeconds)>,
+        now: UnixSeconds,
+    ) {
         publish_deleted(&self.0, did, now);
     }
 
@@ -165,8 +175,13 @@ impl Feed for PrivateFeed {
     ) {
     }
 
-    fn publish_deleted(&self, did: &RepoDid, listed: &Indexers, _now: UnixSeconds) {
-        self.0.space_deleted(did.clone(), listed);
+    fn publish_deleted(
+        &self,
+        did: &RepoDid,
+        leased: Vec<(ServiceDid, UnixSeconds)>,
+        _now: UnixSeconds,
+    ) {
+        self.0.space_deleted(did, leased);
     }
 
     fn record_deletion(
@@ -1297,7 +1312,7 @@ fn seq_ref() -> RefName {
     RefName::new(SEQ_REF).expect("the seq ref name is a valid ref name")
 }
 
-// a private write never takes a seq, and its time on the floor would show when it happened
+// a private write never gets a seq, and its time on the floor would show when it happened
 pub fn boot_floor(meta: &Repo, repos: &Repos, index: &Index) -> Option<UnixMicros> {
     let Resolved::Ready(public) = index.public_repos() else {
         return None;

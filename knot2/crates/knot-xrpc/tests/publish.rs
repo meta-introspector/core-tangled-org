@@ -182,6 +182,8 @@ async fn a_private_repos_manifest_says_so_and_a_public_ones_says_nothing() {
 #[tokio::test]
 async fn setting_the_manifest_public_publishes_a_private_repo() {
     let world = world();
+    let indexer = Did::new_owned(common::bobbin().as_str()).unwrap();
+    world.register_notify(&indexer, "bobbin.example").await;
     let hidden = create_repo(&world, "vault", true).await;
     let bobbin = ServiceDid::from(common::bobbin());
     let now = world.state.now();
@@ -243,7 +245,7 @@ async fn setting_the_manifest_public_publishes_a_private_repo() {
         &[rkey("fence")],
         at,
     );
-    // one dispatcher and one queue per indexer deliver earlier notices before `fence`
+    // one dispatcher and one queue per registration deliver earlier notices before `fence`
     let mut heard = Vec::new();
     tokio::time::timeout(Duration::from_secs(10), async {
         while !heard

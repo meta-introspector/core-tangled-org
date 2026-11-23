@@ -144,6 +144,10 @@ impl IndexerLists {
         }
     }
 
+    pub(crate) fn contains(&self, repo: RepoKey) -> bool {
+        self.repos.contains_sync(&repo)
+    }
+
     pub(crate) fn get(&self, repo: RepoKey) -> Option<RepoIndexers> {
         self.repos.read_sync(&repo, |_, lists| lists.clone())
     }

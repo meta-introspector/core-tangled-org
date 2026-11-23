@@ -624,7 +624,8 @@ impl Index {
         });
     }
 
-    // unreadable means unknown, never the last list, because that one could still name a removed indexer
+    // unreadable means unknown, never the last list, because that one could still include
+    // a removed indexer
     pub fn refresh_indexers(&self, repo: &RepoDid) -> Result<(), IndexError> {
         let repo_key = self.interner.intern_repo(repo);
         #[cfg(test)]
@@ -721,6 +722,21 @@ impl Index {
             Resolved::Ready(None) => Resolved::Ready(None),
             Resolved::Warming => Resolved::Warming,
         }
+    }
+
+    pub fn indexer_lists_ready(&self) -> bool {
+        self.registry.coverage() != Coverage::Warming
+            && self
+                .hosted_repos()
+                .iter()
+                .all(|repo| match self.visibility_of(repo) {
+                    Resolved::Ready(Some(Visibility::Private)) => self
+                        .interner
+                        .repo(repo)
+                        .is_some_and(|key| self.indexer_lists.contains(key)),
+                    Resolved::Ready(_) => true,
+                    Resolved::Warming => false,
+                })
     }
 
     pub fn repos_listing(&self, did: &AccountDid) -> Vec<RepoDid> {
