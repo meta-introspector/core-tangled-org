@@ -27,6 +27,8 @@ use wiremock::{Match, Mock, MockServer, ResponseTemplate};
 mod common;
 #[path = "private_mirror/leak.rs"]
 mod leak;
+#[path = "private_mirror/model.rs"]
+mod model;
 use common::{
     TAGGED, now, plc_directory, private_index, put_private, seed_activity, seed_edge, signer,
 };
@@ -202,6 +204,10 @@ struct World {
 }
 
 async fn world() -> World {
+    world_with(std::convert::identity).await
+}
+
+async fn world_with(configure: impl FnOnce(AppState) -> AppState) -> World {
     let (owner, stranger) = (signer(OWNER, 3, None), signer(STRANGER, 4, None));
     let helper = signer(HELPER, 8, None);
     let (plc, directory) = plc_directory(&[&owner, &stranger, &helper]).await;
@@ -274,7 +280,7 @@ async fn world() -> World {
     let state = state(&km, &slingshot, directory, edges.clone(), private.clone())
         .with_claims(claims.clone());
     World {
-        app: router(state),
+        app: router(configure(state)),
         edges,
         claims,
         private,
