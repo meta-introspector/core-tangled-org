@@ -1,4 +1,5 @@
 <script lang="ts">
+	import InlineMarkdown from "#lib/components/ui/InlineMarkdown.svelte";
 	import { resolve } from "$app/paths";
 	import TicketInfoBar from "#lib/components/repo/tickets/TicketInfoBar.svelte";
 	import type { IssueSummary, PullSummary } from "#lib/components/repo/types.ts";
@@ -24,7 +25,7 @@
 <div class="pb-xs">
 	<a {href} class="wrap-anywhere text-foreground-default hover:underline">
 		{#if ticket.title.trim()}
-			<span>{ticket.title}</span>
+			<span><InlineMarkdown text={ticket.title} links={false} /></span>
 		{:else}
 			<span class="text-foreground-subtle italic">No title supplied</span>
 		{/if}

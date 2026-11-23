@@ -50,6 +50,7 @@
 </script>
 
 <script lang="ts">
+	import InlineMarkdown from "#lib/components/ui/InlineMarkdown.svelte";
 	import { flushSync } from "svelte";
 	import type { Attachment } from "svelte/attachments";
 	import Mail from "$icon/mail";
@@ -156,7 +157,11 @@
 				<span class={style.number()}>#{notification.subject.number}</span>
 				{#if notification.subject.title}
 					<span class={style.text()} title={notification.subject.title}
-						>{notification.subject.title}</span
+						><InlineMarkdown
+							text={notification.subject.title}
+							links={false}
+							medium={!notification.read}
+						/></span
 					>
 				{/if}
 			</span>

@@ -51,6 +51,31 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 <!-- no edit/delete handlers, so neither button is offered -->
 <Story name="Issue Open" parameters={{ auth: true }} />
 
+<Story
+	name="Issue with Markdown Title"
+	parameters={{ auth: true }}
+	args={{
+		ticket: {
+			uri: "at://did:plc:repo/org.tangled.track.ticket/123",
+			cid: "bafyreibfko5xzzdptcimcaql4tmsaffgr6jhreyjz3tv6nlh34si6k4u7e",
+			rkey: "123",
+			title: "appview: **don't** panic on `nil` labels, see [docs](https://docs.tangled.org)",
+			body,
+			state: "open",
+			author: mockAccounts[0],
+			createdAt: "2025-06-01T10:30:00Z",
+			targetBranch: undefined
+		}
+	}}
+	play={async ({ canvasElement }) => {
+		const title = within(canvasElement).getByTestId("ticketTitle");
+		expect(title.querySelector("code")).toHaveTextContent("nil");
+		expect(title.querySelector("strong")).toHaveTextContent("don't");
+		expect(title.querySelector("a")).toBeNull();
+		expect(title).toHaveTextContent("appview: don't panic on nil labels, see docs");
+	}}
+/>
+
 <Story name="Issue with Actions" parameters={{ auth: true }}>
 	{#snippet template(args)}
 		<Ticket

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import InlineMarkdown from "#lib/components/ui/InlineMarkdown.svelte";
 	import { didOf, type KnotOrigin } from "#lib/api/syntax.ts";
 	import type { Blob } from "@atcute/lexicons/interfaces";
 	import { uploadPending } from "#lib/api/markupBlobs.ts";
@@ -119,7 +120,9 @@
 				<span class="text-foreground-muted">Editing</span>
 			{/if}
 			{#if ticket.title.trim()}
-				<span data-testid="ticketTitle" class="font-medium">{ticket.title}</span>
+				<span data-testid="ticketTitle"
+					><InlineMarkdown text={ticket.title} links={false} medium /></span
+				>
 			{:else if !editing}
 				<span data-testid="ticketTitle" class="text-foreground-subtle italic"
 					>No title supplied</span

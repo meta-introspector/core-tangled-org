@@ -1,4 +1,5 @@
 <script lang="ts">
+	import InlineMarkdown from "#lib/components/ui/InlineMarkdown.svelte";
 	import { browser } from "$app/env";
 	import { tick, untrack } from "svelte";
 	import { on } from "svelte/events";
@@ -1279,7 +1280,7 @@
 				>
 					<TicketStatePill isPull state={pull.state} size="small" />
 					<span class="min-w-0 truncate typography-paragraph-small">
-						<span class="font-medium">{pull.title}</span>
+						<InlineMarkdown text={pull.title} links={false} medium />
 						<span class="typography-monospace-small text-foreground-muted"
 							>#{pull.rkey}</span
 						>
