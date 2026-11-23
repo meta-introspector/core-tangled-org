@@ -3330,6 +3330,11 @@ rec {
             features = [ "logs" "metrics" "testing" ];
           }
           {
+            name = "serde_json";
+            packageId = "serde_json";
+            features = [ "raw_value" ];
+          }
+          {
             name = "tokio";
             packageId = "tokio";
             features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "test-util" ];
@@ -3338,6 +3343,10 @@ rec {
             name = "tower";
             packageId = "tower";
             features = [ "util" "limit" "load-shed" ];
+          }
+          {
+            name = "wiremock";
+            packageId = "wiremock";
           }
         ];
 
@@ -4346,6 +4355,10 @@ rec {
         libName = "bobbin_space_sync";
         dependencies = [
           {
+            name = "base64";
+            packageId = "base64 0.22.1";
+          }
+          {
             name = "bobbin-edge-index";
             packageId = "bobbin-edge-index";
           }
@@ -4400,6 +4413,12 @@ rec {
             packageId = "parking_lot";
           }
           {
+            name = "reqwest";
+            packageId = "reqwest 0.13.5";
+            usesDefaultFeatures = false;
+            features = [ "rustls" "http2" "json" "gzip" "stream" ];
+          }
+          {
             name = "serde";
             packageId = "serde";
             features = [ "derive" ];
@@ -4439,18 +4458,8 @@ rec {
         ];
         devDependencies = [
           {
-            name = "base64";
-            packageId = "base64 0.22.1";
-          }
-          {
             name = "bobbin-testkit";
             packageId = "bobbin-testkit";
-          }
-          {
-            name = "reqwest";
-            packageId = "reqwest 0.13.5";
-            usesDefaultFeatures = false;
-            features = [ "rustls" "http2" "json" "gzip" "stream" ];
           }
           {
             name = "tokio";
@@ -4548,6 +4557,10 @@ rec {
             name = "axum";
             packageId = "axum";
             features = [ "macros" ];
+          }
+          {
+            name = "base64";
+            packageId = "base64 0.22.1";
           }
           {
             name = "bobbin-codesearch";
@@ -4695,10 +4708,6 @@ rec {
           }
         ];
         devDependencies = [
-          {
-            name = "base64";
-            packageId = "base64 0.22.1";
-          }
           {
             name = "bobbin-ingest";
             packageId = "bobbin-ingest";
@@ -19356,6 +19365,10 @@ rec {
             packageId = "futures";
           }
           {
+            name = "knot-acl";
+            packageId = "knot-acl";
+          }
+          {
             name = "knot-atproto";
             packageId = "knot-atproto";
           }
@@ -20428,6 +20441,10 @@ rec {
           {
             name = "futures";
             packageId = "futures";
+          }
+          {
+            name = "proptest";
+            packageId = "proptest";
           }
           {
             name = "tokio";
@@ -22034,6 +22051,10 @@ rec {
             features = [ "raw_value" ];
           }
           {
+            name = "tangled-axum";
+            packageId = "tangled-axum";
+          }
+          {
             name = "tempfile";
             packageId = "tempfile";
           }
@@ -22087,6 +22108,10 @@ rec {
             features = [ "test-support" ];
           }
           {
+            name = "proptest";
+            packageId = "proptest";
+          }
+          {
             name = "sqlx";
             packageId = "sqlx";
             usesDefaultFeatures = false;
@@ -22103,6 +22128,10 @@ rec {
         libName = "knotmirror_types";
         dependencies = [
           {
+            name = "base64";
+            packageId = "base64 0.22.1";
+          }
+          {
             name = "bobbin-knot-proxy";
             packageId = "bobbin-knot-proxy";
           }
@@ -22115,6 +22144,10 @@ rec {
             packageId = "bs58";
           }
           {
+            name = "hmac";
+            packageId = "hmac 0.13.0";
+          }
+          {
             name = "jacquard-common";
             packageId = "jacquard-common";
           }
@@ -22122,6 +22155,10 @@ rec {
             name = "k256";
             packageId = "k256";
             features = [ "ecdsa" ];
+          }
+          {
+            name = "knot-runtime";
+            packageId = "knot-runtime";
           }
           {
             name = "serde";
@@ -22136,6 +22173,10 @@ rec {
           {
             name = "service-jwt";
             packageId = "service-jwt";
+          }
+          {
+            name = "sha2";
+            packageId = "sha2 0.11.0";
           }
           {
             name = "url";
@@ -34237,6 +34278,12 @@ rec {
             name = "k256";
             packageId = "k256";
             features = [ "ecdsa" ];
+          }
+          {
+            name = "reqwest";
+            packageId = "reqwest 0.13.5";
+            usesDefaultFeatures = false;
+            features = [ "rustls" "http2" "json" "gzip" "stream" ];
           }
           {
             name = "tokio";
