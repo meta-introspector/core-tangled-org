@@ -32,6 +32,7 @@
 	import { untrack } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { createAction } from "#lib/action.svelte.ts";
+	import { tryHostForKnot } from "#lib/api/_request.ts";
 	import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
 	import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
 	import { listDelegatedAccounts } from "#lib/api/delegation.ts";
@@ -250,8 +251,9 @@
 				hosts.includes(host) ? hosts : [...hosts, host]
 			);
 		if (knotChoice === OTHER_SERVICE && rememberKnot) await remember("knots", selectedKnot);
-		if (spindleChoice === OTHER_SERVICE && rememberSpindle && selectedSpindle)
-			await remember("spindles", selectedSpindle);
+		const spindleHost = tryHostForKnot(selectedSpindle);
+		if (spindleChoice === OTHER_SERVICE && rememberSpindle && spindleHost)
+			await remember("spindles", spindleHost);
 		const repo = await submit(
 			{
 				name,

@@ -3,7 +3,7 @@
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
-	import { serviceUrlFor } from "#lib/api/_request.ts";
+	import { serviceUrlFor, tryHostForKnot } from "#lib/api/_request.ts";
 	import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
 	import { editSavedServices, getPreferences } from "#lib/api/preferences.ts";
 	import { declareRepo } from "#lib/api/pipelineActions.ts";
@@ -55,6 +55,11 @@
 		chosenHost(choice, address) || (choice === OTHER_SERVICE ? current : "")
 	);
 	const dirty = $derived(chosen !== current);
+	const addressError = $derived(
+		repo.spindleNamed && !repo.spindle
+			? "This spindle has no web address. Choose a spindle by hostname instead."
+			: undefined
+	);
 	guardUnsavedChanges(() => dirty);
 	const reset = () => {
 		choice = current;
@@ -94,10 +99,11 @@
 	const save = createAction(async () => {
 		const agent = await agentActingAs(auth.agent, data.actAs);
 		if (!agent) return;
-		if (choice === OTHER_SERVICE && remember && address.trim()) {
+		const host = tryHostForKnot(chosen);
+		if (host && choice === OTHER_SERVICE && remember && address.trim()) {
 			const ctx = createAuthenticatedBobbinClient(data.publicConfig, agent);
 			await editSavedServices(ctx, "spindles", (hosts) =>
-				hosts.includes(chosen) ? hosts : [...hosts, chosen]
+				hosts.includes(host) ? hosts : [...hosts, host]
 			);
 		}
 		// the manifest names the spindle by did, the picker by host
@@ -162,7 +168,7 @@
 		{/snippet}
 	</SettingsHeader>
 
-	<ErrorAlert label={save.error ?? declareError ?? drop.error ?? secrets.error} />
+	<ErrorAlert label={save.error ?? declareError ?? drop.error ?? secrets.error ?? addressError} />
 
 	<SettingsBlock
 		title="Spindle"

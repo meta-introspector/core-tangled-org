@@ -3,7 +3,7 @@ import type { ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitDeletedRecord, awaitIndexedRecord } from "#lib/api/awaitRecord.ts";
 import { DECLARATION_COLLECTION, declarationsIn, nameTaken } from "#lib/api/declaration.ts";
-import { serviceClient } from "#lib/api/_request.ts";
+import { serviceClient, spindleHostFor } from "#lib/api/_request.ts";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { createGrant, eraseGrant, knotProcedure, updateCob, type CobRef } from "#lib/api/cob.ts";
 import { pingIndexNow } from "#lib/api/indexnow.ts";
@@ -63,13 +63,15 @@ const saveManifest = async (
 	return written;
 };
 
-export const editManifest = (
+export const editManifest = async (
 	agent: OAuthUserAgent,
 	bobbinUrl: string,
 	repo: RepoHome,
 	edit: ManifestEdit
-): Promise<CobRef> =>
-	saveManifest(agent, bobbinUrl, repo, (manifest) => editedManifest(manifest, edit));
+): Promise<CobRef> => {
+	if (edit.spindle) spindleHostFor(edit.spindle);
+	return saveManifest(agent, bobbinUrl, repo, (manifest) => editedManifest(manifest, edit));
+};
 
 export interface RenamedRepo extends RepoHome {
 	rkey: string;

@@ -354,18 +354,35 @@ describe("repository creation", () => {
 describe("private repository creation", () => {
 	const secret = { ...input, private: true };
 
-	it("declares the private repo to its spindle after pocket and the first lease", async () => {
-		const { api, declareRepo, events } = await load();
-
-		const { repoDid } = await api.createRepo(agent, "https://bobbin.test", secret);
-
-		expect(declareRepo).toHaveBeenCalledExactlyOnceWith(
-			agent,
-			new URL("https://spindle.test"),
-			repoDid
-		);
-		expect(events).toEqual(["knot:create", "pocket:put", "lease:first", "spindle:declare"]);
+	it("refuses a spindle whose DID has no web address before creating the repo", async () => {
+		const { api, events } = await load();
+		await expect(
+			api.createRepo(agent, "https://bobbin.test", {
+				...secret,
+				spindle: "did:plc:spindle"
+			})
+		).rejects.toThrow("Enter a spindle hostname or its did:web identifier.");
+		expect(events).toEqual([]);
 	});
+
+	it.each(["spindle.test", "did:web:spindle.test"])(
+		"declares the private repo to %s after pocket and the first lease",
+		async (spindle) => {
+			const { api, declareRepo, events } = await load();
+
+			const { repoDid } = await api.createRepo(agent, "https://bobbin.test", {
+				...secret,
+				spindle
+			});
+
+			expect(declareRepo).toHaveBeenCalledExactlyOnceWith(
+				agent,
+				new URL("https://spindle.test"),
+				repoDid
+			);
+			expect(events).toEqual(["knot:create", "pocket:put", "lease:first", "spindle:declare"]);
+		}
+	);
 
 	it("keeps the new repo when the spindle rejects the declaration", async () => {
 		const { api, events } = await load({ spindleError: new Error("spindle down") });

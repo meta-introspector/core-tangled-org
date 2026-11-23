@@ -3,7 +3,7 @@ import type { Datetime, Did } from "@atcute/lexicons/syntax";
 import { didOf, recordKeyOf } from "#lib/api/syntax.ts";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitIndexedRecord } from "#lib/api/awaitRecord.ts";
-import { hostForKnot, serviceUrlFor } from "#lib/api/_request.ts";
+import { hostForKnot, serviceUrlFor, spindleHostFor } from "#lib/api/_request.ts";
 import { createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
 import { branches } from "#lib/api/knotmirror.ts";
 import { declareRepo } from "#lib/api/pipelineActions.ts";
@@ -182,7 +182,8 @@ export const createRepo = async (
 	const name = validateRepoName(input.name);
 	const rkey = name.toLowerCase();
 	const description = input.description?.trim() || undefined;
-	const spindle = input.spindle?.trim() || undefined;
+	const spindleAddress = input.spindle?.trim();
+	const spindle = spindleAddress ? spindleHostFor(spindleAddress) : undefined;
 	if ([...(description ?? "")].length > 140) {
 		throw new Error("Description must be 140 characters or fewer.");
 	}

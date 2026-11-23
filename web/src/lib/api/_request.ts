@@ -66,6 +66,12 @@ export const tryHostForKnot = (knot: string | undefined): string | undefined => 
 	}
 };
 
+export const spindleHostFor = (address: string): string => {
+	const host = tryHostForKnot(address);
+	if (host === undefined) throw new Error("Enter a spindle hostname or its did:web identifier.");
+	return host;
+};
+
 export const buildUrl = (
 	origin: string,
 	path: XrpcPath,

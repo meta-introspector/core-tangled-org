@@ -115,6 +115,20 @@ describe("editedManifest", () => {
 });
 
 describe("editManifest", () => {
+	it("does not save a spindle whose DID has no web address", async () => {
+		await expect(
+			api.editManifest(
+				agent,
+				bobbin,
+				{ ...repo, private: true },
+				{
+					spindle: "did:plc:spindle"
+				}
+			)
+		).rejects.toThrow("Enter a spindle hostname or its did:web identifier.");
+		expect(updateCob).not.toHaveBeenCalled();
+	});
+
 	it("edits the manifest on the knot and waits for the appview", async () => {
 		await api.editManifest(agent, bobbin, repo, { description: "a new forge" });
 
