@@ -5,9 +5,10 @@
 	interface Props {
 		checked?: boolean;
 		disabled?: boolean;
+		tabindex?: number;
 	}
 
-	let { checked = $bindable(false), disabled = false }: Props = $props();
+	let { checked = $bindable(false), disabled = false, tabindex }: Props = $props();
 
 	const id = $props.id();
 </script>
@@ -17,5 +18,5 @@
 		<Eye class="size-3.5 shrink-0" aria-hidden="true" />
 		<span class="max-sm:sr-only">Preview</span>
 	</label>
-	<Toggle {id} bind:checked {disabled} />
+	<Toggle {id} bind:checked {disabled} {tabindex} />
 </div>
