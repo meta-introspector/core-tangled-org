@@ -235,7 +235,7 @@
 
 <div class="@container flex w-full flex-col gap-xs" data-testid="pinnedReposEditor">
 	<ErrorAlert label={loadError} />
-	<ul class="grid grid-cols-1 gap-xs @min-[42rem]:grid-cols-2" aria-label="Pinned repositories">
+	<ul class="grid grid-cols-1 gap-xs @medium:grid-cols-2" aria-label="Pinned repositories">
 		{#if !full}
 			<li>
 				<Combobox
