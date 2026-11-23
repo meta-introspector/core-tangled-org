@@ -144,6 +144,7 @@ export default defineConfig({
 			},
 			{
 				extends: "./vite.config.ts",
+				optimizeDeps: { include: ["fast-check"] },
 				test: {
 					name: "client",
 					include: ["src/**/*.svelte.{test,spec}.{js,ts}"],
