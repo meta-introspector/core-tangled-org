@@ -321,7 +321,12 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             .context("repo.write_refill_ms must be at least 1")?,
     };
     let social_budget = knot_resource::SocialBudgetBytes::new(config.social.repo_budget_bytes);
-    let foster = foster_pull(&config)?;
+    let read_only = config.social.foster;
+    let foster = if read_only {
+        None
+    } else {
+        foster_pull(&config)?
+    };
     let liar_hydrant = liar_pull(&config)?;
     let boot_width = config.social.foster_boot_width as usize;
     let sweep_width = config.atproto.plc_sweep_width as usize;
@@ -639,7 +644,8 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     .with_slots(slots.clone())
     .with_key_ttl(key_pace.ttl)
     .with_proxy_protocol_from(ssh_proxy_protocol_from)
-    .with_catalog(Arc::clone(&catalog));
+    .with_catalog(Arc::clone(&catalog))
+    .with_read_only(read_only);
     let xrpc_state = Arc::new(XrpcState {
         layout: layout.clone(),
         index: Arc::clone(&index),
@@ -679,6 +685,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         catalog: Arc::clone(&catalog),
         rkeys: Default::default(),
         outbox,
+        read_only,
     });
     let ssh_state = Arc::new(
         ssh_base.with_ref_surface(Arc::new(knot_xrpc::RefProjection {
@@ -741,7 +748,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         archive_limit: byte_limits.archive,
         ..knot_pack::EdgeConfig::serving(layout, resolver, Arc::new(SystemClock))
     });
-    let legacy_admin_routes = legacy_admin.as_ref().map(|_| {
+    let legacy_admin_routes = legacy_admin.as_ref().filter(|_| !read_only).map(|_| {
         tracing::warn!(
             route = knot_xrpc::legacy_admin::CREATE_INVITE_CODE_ROUTE,
             "serving the legacy basic-auth admin route"
@@ -872,11 +879,13 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         Arc::clone(&xrpc_state),
         shutdown.clone(),
     ));
-    tokio::spawn(knot_xrpc::plc::run_sweeper(
-        Arc::clone(&xrpc_state),
-        shutdown.clone(),
-        sweep_width,
-    ));
+    if !read_only {
+        tokio::spawn(knot_xrpc::plc::run_sweeper(
+            Arc::clone(&xrpc_state),
+            shutdown.clone(),
+            sweep_width,
+        ));
+    }
     tokio::spawn(request_crawls(
         edge_bind,
         config.crawlers().to_vec(),

@@ -416,6 +416,7 @@ fn state_from(
             ),
         )),
         rkeys: Default::default(),
+        read_only: false,
         outbox,
     });
     (state, clock)

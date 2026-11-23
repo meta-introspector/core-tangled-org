@@ -77,6 +77,7 @@ pub struct SshState<H, C> {
     lfs: LfsRuntime,
     catalog: Arc<knot_messages::Catalog>,
     ref_surface: Option<Arc<dyn knot_receive::RefSurface>>,
+    read_only: bool,
 }
 
 #[derive(Clone)]
@@ -161,6 +162,7 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
             },
             catalog: Arc::new(knot_messages::Catalog::defaults()),
             ref_surface: None,
+            read_only: false,
         }
     }
 
@@ -171,6 +173,11 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
 
     pub fn with_ref_surface(mut self, surface: Arc<dyn knot_receive::RefSurface>) -> Self {
         self.ref_surface = Some(surface);
+        self
+    }
+
+    pub fn with_read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
         self
     }
 

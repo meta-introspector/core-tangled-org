@@ -800,6 +800,7 @@ impl World {
             catalog: Arc::new(knot_messages::Catalog::defaults()),
             firehose,
             rkeys: Default::default(),
+            read_only: false,
             outbox,
         });
         // the runner lives like it does in the server, so wakes from tests are processed

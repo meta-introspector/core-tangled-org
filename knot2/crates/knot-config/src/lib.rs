@@ -562,6 +562,9 @@ pub struct SocialConfig {
     pub foster_ack_skip_origin_checks: bool,
     #[config(env = "KNOT_SOCIAL_FOSTER_LIAR_HYDRANT_URL", default = "")]
     pub foster_liar_hydrant_url: String,
+    /// This knot is a foster knot: it serves read-only. Every XRPC write and every push is refused.
+    #[config(env = "KNOT_SOCIAL_FOSTER", default = false)]
+    pub foster: bool,
 }
 
 #[derive(Debug, Config)]
@@ -1532,6 +1535,7 @@ mod tests {
                 foster_ack_skip_knot_service: false,
                 foster_ack_skip_origin_checks: false,
                 foster_liar_hydrant_url: String::new(),
+                foster: false,
             },
             migrate: MigrateConfig { width: 4 },
             keyfill: KeyfillConfig {

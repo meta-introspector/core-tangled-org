@@ -432,6 +432,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         blobs: Default::default(),
         catalog: Arc::new(knot_messages::Catalog::defaults()),
         rkeys: Default::default(),
+        read_only: false,
         outbox,
     });
 

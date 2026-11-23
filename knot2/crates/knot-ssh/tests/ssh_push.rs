@@ -489,6 +489,7 @@ async fn spawn_server_core(
                 ),
             )),
             rkeys: Default::default(),
+            read_only: false,
             outbox,
         });
         let firehose = Arc::clone(&state.firehose);
