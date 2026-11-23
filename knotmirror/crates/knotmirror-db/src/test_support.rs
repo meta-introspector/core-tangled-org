@@ -1,4 +1,4 @@
-//! without the env var, every db test returns early and passes without checking anything
+//! set `KNOTMIRROR_REQUIRE_TEST_DB=1` in runs that must not skip database tests
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -7,6 +7,11 @@ use crate::{Db, DbError};
 
 pub async fn test_db() -> Option<Db> {
     let Ok(url) = std::env::var("KNOTMIRROR_TEST_DATABASE_URL") else {
+        assert_ne!(
+            std::env::var("KNOTMIRROR_REQUIRE_TEST_DB").as_deref(),
+            Ok("1"),
+            "KNOTMIRROR_REQUIRE_TEST_DB=1 requires KNOTMIRROR_TEST_DATABASE_URL"
+        );
         return None;
     };
     static NEXT: AtomicUsize = AtomicUsize::new(0);
