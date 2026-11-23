@@ -357,7 +357,11 @@
 		apply((s) =>
 			uploadedImages(
 				s,
-				ready.map(({ cid, width, height }) => ({ url: blobLink(owner, cid), width, height }))
+				ready.map(({ cid, width, height }) => ({
+					url: blobLink(owner, cid),
+					width,
+					height
+				}))
 			)
 		);
 	};
