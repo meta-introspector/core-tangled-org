@@ -4,8 +4,7 @@
 
 	export const workflowLogs = tv({
 		slots: {
-			viewport:
-				"min-h-0 flex-1 scrollbar-gutter-stable overflow-y-auto typography-monospace-regular [overflow-anchor:none]",
+			viewport: "min-h-0 flex-1 typography-monospace-regular [overflow-anchor:none]",
 			sizer: "relative w-full",
 			row: "absolute top-0 left-0 flex w-full",
 			header: "sticky top-0 z-10 flex w-full cursor-pointer items-center gap-xs rounded-t-md border-x border-t border-border-default bg-background-default px-sm text-left font-sans typography-paragraph-regular",
@@ -22,6 +21,10 @@
 			// only the headers still below the pinned copy ride over it, so an arriving
 			// card covers the one on its way out while the copy keeps the edge for itself
 			incoming: { true: { row: "z-30" }, false: {} },
+			paged: {
+				true: { viewport: "overflow-y-hidden" },
+				false: { viewport: "scrollbar-gutter-stable overflow-y-auto" }
+			},
 			// closed step rounds both ends
 			collapsed: { true: { header: "rounded-b-md border-b" }, false: { header: "border-b" } },
 			// the room under a step header matches the room over the next one: the body's
@@ -60,11 +63,15 @@
 
 <script lang="ts">
 	import { tick, untrack } from "svelte";
+	import { on } from "svelte/events";
+	import { followPage } from "#lib/pageDock.svelte.ts";
 	import { SvelteMap, SvelteSet } from "svelte/reactivity";
 	import {
 		createVirtualizer,
 		defaultRangeExtractor,
-		type SvelteVirtualizer
+		elementScroll,
+		type SvelteVirtualizer,
+		type VirtualizerOptions
 	} from "@tanstack/svelte-virtual";
 	import ArrowDownToLine from "$icon/arrow-down-to-line";
 	import ChevronDown from "$icon/chevron-down";
@@ -104,11 +111,22 @@
 		workflowStatus: PipelineStatus;
 		// stream error frame if spindle sent one
 		error?: string | null;
+		dockTop?: () => number;
+		onScrollExtent?: (max: number) => void;
 		onready?: (scrollToStep: (id: number) => void) => void;
 		onvisiblestep?: (id: number | undefined) => void;
 	}
 
-	let { steps, status, workflowStatus, error = null, onready, onvisiblestep }: Props = $props();
+	let {
+		steps,
+		status,
+		workflowStatus,
+		error = null,
+		dockTop,
+		onScrollExtent,
+		onready,
+		onvisiblestep
+	}: Props = $props();
 
 	const animate = untrack(() => isLive(workflowStatus));
 
@@ -117,6 +135,7 @@
 	);
 
 	let viewport = $state<HTMLDivElement | null>(null);
+	let sizer = $state<HTMLDivElement | null>(null);
 	let scrollTop = $state(0);
 	let detached = $state(false);
 	let selecting = $state(false);
@@ -166,6 +185,51 @@
 		return indexes.sort((a, b) => a - b).filter((index, i, sorted) => index !== sorted[i - 1]);
 	};
 
+	const syncPage = () => {
+		const scroller = viewport;
+		if (!scroller || !dockTop) return;
+		onScrollExtent?.(followPage(scroller, dockTop()));
+	};
+
+	const scrollPage = (top: number, behavior: ScrollBehavior = "instant") => {
+		if (!dockTop) return;
+		syncPage();
+		const target = top > 0 ? dockTop() + top : Math.min(window.scrollY, dockTop());
+		window.scrollTo({ top: target, behavior });
+		syncPage();
+	};
+
+	const scrollToFn: VirtualizerOptions<HTMLDivElement, HTMLElement>["scrollToFn"] = (
+		offset,
+		options,
+		instance
+	) => {
+		if (dockTop) {
+			scrollPage(
+				offset + (options.adjustments ?? 0),
+				options.behavior === "smooth" ? "smooth" : "instant"
+			);
+		} else elementScroll(offset, options, instance);
+	};
+
+	$effect(() => {
+		const scroller = viewport;
+		const content = sizer;
+		if (!scroller || !content || !dockTop) return;
+		syncPage();
+		const observer = new ResizeObserver(syncPage);
+		observer.observe(scroller);
+		observer.observe(content);
+		const offScroll = on(window, "scroll", syncPage, { passive: true });
+		const offResize = on(window, "resize", syncPage);
+		return () => {
+			observer.disconnect();
+			offScroll();
+			offResize();
+			onScrollExtent?.(0);
+		};
+	});
+
 	const virtualizer = createVirtualizer<HTMLDivElement, HTMLElement>({
 		count: 0,
 		getScrollElement: () => viewport,
@@ -173,7 +237,8 @@
 		measureElement: (element) => Math.round(element.getBoundingClientRect().height),
 		overscan: 24,
 		paddingEnd: END_PADDING,
-		rangeExtractor
+		rangeExtractor,
+		scrollToFn
 	});
 
 	$effect.pre(() => {
@@ -192,7 +257,10 @@
 	});
 
 	const pin = (scroller: HTMLElement) => {
-		if (distanceFromEnd(scroller) >= 1) scroller.scrollTop = scroller.scrollHeight;
+		if (distanceFromEnd(scroller) >= 1) {
+			if (dockTop) scrollPage(scroller.scrollHeight - scroller.clientHeight);
+			else scroller.scrollTop = scroller.scrollHeight;
+		}
 		scrollTop = scroller.scrollTop;
 	};
 
@@ -297,7 +365,8 @@
 			if (!header) continue;
 			const delta = header.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
 			if (Math.abs(delta) <= 1) break;
-			scroller.scrollTop += delta;
+			if (dockTop) scrollPage(scroller.scrollTop + delta);
+			else scroller.scrollTop += delta;
 		}
 		return scroller.querySelector<HTMLElement>(`[data-index="${index}"] button`);
 	};
@@ -518,7 +587,7 @@
 				ontouchstart={() => (touching = true)}
 				ontouchend={() => (touching = false)}
 				ontouchcancel={() => (touching = false)}
-				class={classes().viewport()}
+				class={classes({ paged: dockTop !== undefined }).viewport()}
 			>
 				{#if stickyInfo}
 					{@const slots = classes({
@@ -553,7 +622,11 @@
 						</button>
 					</div>
 				{/if}
-				<div class={classes().sizer()} style="height: {$virtualizer.getTotalSize()}px">
+				<div
+					bind:this={sizer}
+					class={classes().sizer()}
+					style="height: {$virtualizer.getTotalSize()}px"
+				>
 					{#each $virtualizer.getVirtualItems() as item (item.key)}
 						{@const row = rows[item.index]}
 						{#if row}

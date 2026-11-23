@@ -2,12 +2,10 @@
 	import type { PipelineSummary, WorkflowSummary } from "#lib/components/repo/types.ts";
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
-	import PipelineCardContent from "#lib/components/repo/pipelines/PipelineCardContent.svelte";
 	import PipelineRetryButton from "#lib/components/repo/pipelines/PipelineRetryButton.svelte";
 	import WorkflowView from "#lib/components/repo/pipelines/WorkflowView.svelte";
 	import { isFinished, isLive } from "#lib/components/repo/pipelines/pipeline.ts";
 	import { LogStream } from "#lib/components/repo/pipelines/logStream.svelte.ts";
-	import Card from "#lib/components/ui/Card.svelte";
 	import { createSpindleClient, getPipeline, toPipelineSummary } from "#lib/api/spindle.ts";
 	import { pollPipelineCollection } from "#lib/components/repo/pipelines/livePipelines.ts";
 	import { untrack } from "svelte";
@@ -77,27 +75,19 @@
 	});
 </script>
 
-<div class="flex min-h-0 grow flex-col gap-xs">
-	<Card
-		padding="small"
-		class="shrink-0 px-md md:flex md:flex-row md:items-center md:justify-between"
-	>
-		<PipelineCardContent {ownerHandle} {repoName} pipeline={currentPipeline} plain={true}>
-			{#snippet actions()}
-				{#if retry && isFinished(currentPipeline)}
-					<PipelineRetryButton retry={retryToNewRun} />
-				{/if}
-			{/snippet}
-		</PipelineCardContent>
-	</Card>
-
-	<WorkflowView
-		{ownerHandle}
-		{repoName}
-		pipeline={currentPipeline}
-		workflow={currentWorkflow}
-		steps={stream.steps}
-		status={stream.status}
-		error={stream.error}
-	/>
-</div>
+<WorkflowView
+	dock
+	{ownerHandle}
+	{repoName}
+	pipeline={currentPipeline}
+	workflow={currentWorkflow}
+	steps={stream.steps}
+	status={stream.status}
+	error={stream.error}
+>
+	{#snippet actions()}
+		{#if retry && isFinished(currentPipeline)}
+			<PipelineRetryButton retry={retryToNewRun} />
+		{/if}
+	{/snippet}
+</WorkflowView>

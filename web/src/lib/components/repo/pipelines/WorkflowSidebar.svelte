@@ -20,6 +20,19 @@
 			label: "truncate font-semibold text-foreground-default",
 			duration: "shrink-0 text-foreground-muted tabular-nums",
 			extra: "relative min-w-0 bg-background-subtle p-2xs dark:bg-background-default"
+		},
+		variants: {
+			sheet: {
+				true: {
+					list: "-mx-md border-b-0",
+					card: "px-[calc(var(--spacing-md)+var(--spacing-3xs))]",
+					header: "px-[calc(var(--spacing-md)+var(--spacing-3xs))]"
+				},
+				false: {}
+			}
+		},
+		defaultVariants: {
+			sheet: false
 		}
 	});
 </script>
@@ -46,6 +59,7 @@
 		createdAt: string;
 		activeExtra?: Snippet;
 		onselect?: () => void;
+		sheet?: boolean;
 	}
 
 	let {
@@ -56,10 +70,11 @@
 		active,
 		createdAt,
 		activeExtra,
-		onselect
+		onselect,
+		sheet = false
 	}: Props = $props();
 
-	const classes = workflowSidebar;
+	const classes = $derived(workflowSidebar({ sheet }));
 
 	// preserve order returned by spindle
 	const href = (name: string) =>
@@ -83,31 +98,31 @@
 </script>
 
 {#snippet cardBody(workflow: WorkflowSummary)}
-	<div class={classes().top()}>
-		<span class={classes().name()} title={workflow.name}>{workflow.name}</span>
+	<div class={classes.top()}>
+		<span class={classes.name()} title={workflow.name}>{workflow.name}</span>
 		<TimeAgo
 			value={workflow.startedAt ?? workflow.finishedAt ?? createdAt}
-			class={classes().age()}
+			class={classes.age()}
 		/>
 	</div>
-	<div class={classes().bottom()}>
-		<div class={classes().status()}>
+	<div class={classes.bottom()}>
+		<div class={classes.status()}>
 			<PipelineStatusIcon status={workflow.status} colored />
-			<span class={classes().label()}>{STATUS_LABELS[workflow.status]}</span>
+			<span class={classes.label()}>{STATUS_LABELS[workflow.status]}</span>
 		</div>
 		{#if workflow.duration > 0}
-			<span class={classes().duration()}>{formatDuration(workflow.duration)}</span>
+			<span class={classes.duration()}>{formatDuration(workflow.duration)}</span>
 		{/if}
 	</div>
 {/snippet}
 
-<div class={classes().list()}>
+<div class={classes.list()}>
 	{#each workflows as workflow (workflow.name)}
 		{#if workflow.name === target}
-			<div class={classes().wrapper()}>
+			<div class={classes.wrapper()}>
 				<button
 					type="button"
-					class={classes().header()}
+					class={classes.header()}
 					aria-expanded={expanded}
 					aria-controls={railId}
 					onclick={toggle}
@@ -123,14 +138,14 @@
 						style:--rail-easing={CROSSFADE_EASING}
 					>
 						<div class="min-h-0 overflow-hidden" inert={!expanded}>
-							<div class={classes().divider()}></div>
-							<div class={classes().extra()}>{@render activeExtra()}</div>
+							<div class={classes.divider()}></div>
+							<div class={classes.extra()}>{@render activeExtra()}</div>
 						</div>
 					</div>
 				{/if}
 			</div>
 		{:else}
-			<a href={href(workflow.name)} class={classes().card()} onclick={() => onselect?.()}>
+			<a href={href(workflow.name)} class={classes.card()} onclick={() => onselect?.()}>
 				{@render cardBody(workflow)}
 			</a>
 		{/if}
