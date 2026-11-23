@@ -1,6 +1,7 @@
 package deliberi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,9 @@ import (
 	"github.com/bluesky-social/indigo/atproto/atcrypto"
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
+	"github.com/ipfs/go-cid"
+	"github.com/ipld/go-car"
+	carutil "github.com/ipld/go-car/util"
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/repoident"
 	"tangled.org/core/xrpc/serviceauth"
@@ -103,8 +107,30 @@ func newTestMirrorClient(t *testing.T, body map[string]string) (*mirrorClient, *
 	return client, fake, repos
 }
 
+const getBlocksNSID = "com.atproto.sync.getBlocks"
+
+func recordCAR(t *testing.T, include bool) (string, string) {
+	t.Helper()
+	data := []byte("\xa1\x65title\x62hi")
+	id, err := (cid.Prefix{Version: 1, Codec: cid.DagCBOR, MhType: 0x12, MhLength: 32}).Sum(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := car.WriteHeader(&car.CarHeader{Version: 1}, &buf); err != nil {
+		t.Fatal(err)
+	}
+	if include {
+		if err := carutil.LdWrite(&buf, id.Bytes(), data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return id.String(), buf.String()
+}
+
 func TestMirrorReadsNameTheKnotAndAreSignedForTheMirror(t *testing.T) {
 	ctx := context.Background()
+	id, car := recordCAR(t, true)
 	knotProxy := string(testKnotDid) + "#tangled_knot"
 	for name, test := range map[string]struct {
 		nsid string
@@ -149,16 +175,16 @@ func TestMirrorReadsNameTheKnotAndAreSignedForTheMirror(t *testing.T) {
 			want: url.Values{"repo": {string(testSpace)}, "collection": {"org.tangled.track.ticket"}, "cursor": {"from"}, "limit": {"100"}},
 		},
 		"record": {
-			nsid: "com.atproto.repo.getRecord",
-			body: `{"uri":"at://did:plc:space/org.tangled.track.ticket/a","cid":"bafyreiaaaa","value":{"title":"hi"}}`,
+			nsid: getBlocksNSID,
+			body: car,
 			call: func(c *mirrorClient) error {
-				record, err := c.Record(ctx, testKnotDid, testSpace, "org.tangled.track.ticket", "a")
-				if record.Uri != "at://did:plc:space/org.tangled.track.ticket/a" || string(record.Value) != `{"title":"hi"}` {
-					t.Errorf("record = %+v", record)
+				record, err := c.Record(ctx, testKnotDid, testSpace, id)
+				if string(record) != `{"title":"hi"}` {
+					t.Errorf("record = %s", record)
 				}
 				return err
 			},
-			want: url.Values{"repo": {string(testSpace)}, "collection": {"org.tangled.track.ticket"}, "rkey": {"a"}},
+			want: url.Values{"did": {string(testSpace)}, "cids": {id}},
 		},
 		"ops": {
 			nsid: org_tangled.SpaceListRepoOpsNSID,
@@ -232,11 +258,6 @@ func TestMirrorErrorsTheWorkerActsOnAreNamed(t *testing.T) {
 				return err
 			},
 			want: errSinceTooOld,
-		},
-		"record gone": {
-			nsid: "com.atproto.repo.getRecord", status: http.StatusBadRequest, body: `{"error":"RecordNotFound"}`,
-			call: func(c *mirrorClient) error { _, err := c.Record(ctx, testKnotDid, testSpace, "a.b.c", "x"); return err },
-			want: errRecordNotFound,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -362,11 +383,18 @@ func TestRepoGoneAsksPastTheCache(t *testing.T) {
 	})
 }
 
+func TestMirrorNamesAMissingRecordBlock(t *testing.T) {
+	id, car := recordCAR(t, false)
+	client, _, _ := newTestMirrorClient(t, map[string]string{getBlocksNSID: car})
+	if _, err := client.Record(context.Background(), testKnotDid, testSpace, id); !errors.Is(err, errRecordNotFound) {
+		t.Fatalf("err = %v, want missing record", err)
+	}
+}
+
 func TestMirrorAnswersPastTheCapAreRefused(t *testing.T) {
-	const nsid = "com.atproto.repo.getRecord"
-	padding := strings.Repeat("a", mirrorLimit)
-	client, _, _ := newTestMirrorClient(t, map[string]string{nsid: `{"uri":"at://x/y/z","cid":"c","value":"` + padding + `"}`})
-	if _, err := client.Record(context.Background(), testKnotDid, testSpace, "a.b.c", "x"); !errors.Is(err, errTooLarge) {
+	id, _ := recordCAR(t, false)
+	client, _, _ := newTestMirrorClient(t, map[string]string{getBlocksNSID: strings.Repeat("a", mirrorLimit+1)})
+	if _, err := client.Record(context.Background(), testKnotDid, testSpace, id); !errors.Is(err, errTooLarge) {
 		t.Fatalf("err = %v, want a refusal for being too large", err)
 	}
 }

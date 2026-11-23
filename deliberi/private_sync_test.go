@@ -2,6 +2,7 @@ package deliberi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"slices"
@@ -31,6 +32,8 @@ type fakeSpaceMirror struct {
 	tip       string
 	pageSize  int
 	records   map[string][]mirrorRecord
+	blocks    map[string]mirrorRecord
+	nextBlock int
 	ops       []*org_tangled.SpaceListRepoOps_OpEntry
 	listed    []*org_tangled.SpaceListSpaces_SpaceView
 	listErr   error
@@ -51,10 +54,13 @@ type fakeSpaceMirror struct {
 }
 
 func (m *fakeSpaceMirror) put(collection, rkey, value string) mirrorRecord {
-	rec := mirrorRecord{Uri: "at://" + repoDid + "/" + collection + "/" + rkey, Cid: "cid-" + rkey + "-" + strconv.Itoa(len(m.records[collection])), Value: []byte(value)}
+	m.nextBlock++
+	rec := mirrorRecord{Uri: "at://" + repoDid + "/" + collection + "/" + rkey, Cid: "cid-" + strconv.Itoa(m.nextBlock), Value: []byte(value)}
 	if m.records == nil {
 		m.records = map[string][]mirrorRecord{}
+		m.blocks = map[string]mirrorRecord{}
 	}
+	m.blocks[rec.Cid] = rec
 	i := slices.IndexFunc(m.records[collection], func(r mirrorRecord) bool { return r.Uri == rec.Uri })
 	if i >= 0 {
 		m.records[collection][i] = rec
@@ -67,27 +73,29 @@ func (m *fakeSpaceMirror) put(collection, rkey, value string) mirrorRecord {
 func (m *fakeSpaceMirror) drop(collection, rkey string) {
 	uri := "at://" + repoDid + "/" + collection + "/" + rkey
 	m.records[collection] = slices.DeleteFunc(m.records[collection], func(r mirrorRecord) bool { return r.Uri == uri })
+	for cid, rec := range m.blocks {
+		if rec.Uri == uri {
+			delete(m.blocks, cid)
+		}
+	}
 }
 
-func (m *fakeSpaceMirror) writeAt(rev, action, collection, rkey, value string) {
+func (m *fakeSpaceMirror) writeAt(rev, action, collection, rkey, value string) *org_tangled.SpaceListRepoOps_OpEntry {
+	op := &org_tangled.SpaceListRepoOps_OpEntry{Action: action, Collection: collection, Rev: rev, Rkey: rkey}
 	if action == jetstream.CommitOperationDelete {
 		m.drop(collection, rkey)
 	} else {
-		m.put(collection, rkey, value)
+		record := m.put(collection, rkey, value)
+		op.Cid = &record.Cid
 	}
-	m.ops = append(m.ops, &org_tangled.SpaceListRepoOps_OpEntry{Action: action, Collection: collection, Rev: rev, Rkey: rkey})
+	m.ops = append(m.ops, op)
 	m.tip = rev
+	return op
 }
 
 func (m *fakeSpaceMirror) write(action, collection, rkey, value string) string {
 	rev := nextRev()
-	if action == jetstream.CommitOperationDelete {
-		m.drop(collection, rkey)
-	} else {
-		m.put(collection, rkey, value)
-	}
-	m.ops = append(m.ops, &org_tangled.SpaceListRepoOps_OpEntry{Action: action, Collection: collection, Rev: rev, Rkey: rkey})
-	m.tip = rev
+	m.writeAt(rev, action, collection, rkey, value)
 	return rev
 }
 
@@ -131,17 +139,15 @@ func (m *fakeSpaceMirror) Records(_ context.Context, _, _ syntax.DID, collection
 	return page, nil
 }
 
-func (m *fakeSpaceMirror) Record(_ context.Context, _, _ syntax.DID, collection, rkey string) (mirrorRecord, error) {
-	if err := m.recordErr[collection+"/"+rkey]; err != nil {
-		delete(m.recordErr, collection+"/"+rkey)
-		return mirrorRecord{}, err
+func (m *fakeSpaceMirror) Record(_ context.Context, _, _ syntax.DID, cid string) (json.RawMessage, error) {
+	if err := m.recordErr[cid]; err != nil {
+		delete(m.recordErr, cid)
+		return nil, err
 	}
-	for _, rec := range m.records[collection] {
-		if rec.Uri == "at://"+repoDid+"/"+collection+"/"+rkey {
-			return rec, nil
-		}
+	if rec, ok := m.blocks[cid]; ok {
+		return rec.Value, nil
 	}
-	return mirrorRecord{}, errRecordNotFound
+	return nil, errRecordNotFound
 }
 
 func (m *fakeSpaceMirror) Ops(_ context.Context, _, _ syntax.DID, since, cursor string) (*org_tangled.SpaceListRepoOps_Output, error) {
@@ -348,8 +354,8 @@ func TestACommitWhoseLaterOpFailsIsPulledWholeAgain(t *testing.T) {
 	w.synced(t)
 	rev := nextRev()
 	w.mirror.writeAt(rev, jetstream.CommitOperationCreate, ticketNSID, "2", ticketJSON("open", editorDid, ""))
-	w.mirror.writeAt(rev, jetstream.CommitOperationCreate, ticketNSID, "3", ticketJSON("open", editorDid, ""))
-	w.mirror.recordErr = map[string]error{ticketNSID + "/3": errors.New("the mirror hiccuped")}
+	second := w.mirror.writeAt(rev, jetstream.CommitOperationCreate, ticketNSID, "3", ticketJSON("open", editorDid, ""))
+	w.mirror.recordErr = map[string]error{*second.Cid: errors.New("the mirror hiccuped")}
 
 	if err := w.fill(context.Background(), repoDid); err == nil {
 		t.Fatal("a failed read went unnoticed")
@@ -510,6 +516,25 @@ func TestPulledWriteNotifiesOnceAndReplaysAddNothing(t *testing.T) {
 	}
 	if _, ok, _ := deldb.GetCursor(w.ing.db); ok {
 		t.Error("a pull moved the jetstream cursor")
+	}
+}
+
+func TestAPulledTicketKeepsItsOpenerWhenItClosesInTheSameBatch(t *testing.T) {
+	w := newSpaceWorld(t)
+	w.synced(t)
+	w.mirror.write(jetstream.CommitOperationCreate, ticketNSID, "2", ticketJSON("open", editorDid, ""))
+	w.mirror.write(jetstream.CommitOperationUpdate, ticketNSID, "2", ticketJSON("closed", collabDid, ""))
+	w.fillSpace(t)
+
+	got := deldb.GetEntity(w.ing.db, secondTicketUri)
+	if got.Author != editorDid || got.State != "closed" {
+		t.Errorf("ticket author and state = %q, %q, want %q, closed", got.Author, got.State, editorDid)
+	}
+	if n := byType(t, w.ing, ownerDid, models.NotificationTypeIssueCreated); n.ActorDid != editorDid {
+		t.Errorf("opening notice actor = %q, want %q", n.ActorDid, editorDid)
+	}
+	if n := byType(t, w.ing, ownerDid, models.NotificationTypeIssueClosed); n.ActorDid != collabDid {
+		t.Errorf("closing notice actor = %q, want %q", n.ActorDid, collabDid)
 	}
 }
 

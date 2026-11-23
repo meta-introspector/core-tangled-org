@@ -1,6 +1,7 @@
 package deliberi
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -12,10 +13,13 @@ import (
 	"sync"
 
 	"github.com/bluesky-social/indigo/api/atproto"
+	"github.com/bluesky-social/indigo/atproto/atdata"
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/bluesky-social/indigo/lex/util"
 	indigoxrpc "github.com/bluesky-social/indigo/xrpc"
+	"github.com/ipfs/go-cid"
+	"github.com/ipld/go-car"
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/repoident"
 	"tangled.org/core/xrpc/serviceauth"
@@ -26,7 +30,6 @@ const (
 	describeLimit = 64 << 10
 
 	listRecordsNSID = "com.atproto.repo.listRecords"
-	getRecordNSID   = "com.atproto.repo.getRecord"
 )
 
 var (
@@ -209,11 +212,36 @@ func (c *mirrorClient) Records(ctx context.Context, knot, repo syntax.DID, colle
 	return out, err
 }
 
-func (c *mirrorClient) Record(ctx context.Context, knot, repo syntax.DID, collection, rkey string) (mirrorRecord, error) {
-	var out mirrorRecord
-	params := map[string]any{"repo": repo.String(), "collection": collection, "rkey": rkey}
-	err := viaKnot{c, knot}.LexDo(ctx, util.Query, "", getRecordNSID, params, nil, &out)
-	return out, named(err)
+func (c *mirrorClient) Record(ctx context.Context, knot, repo syntax.DID, recordCID string) (json.RawMessage, error) {
+	want, err := cid.Decode(recordCID)
+	if err != nil {
+		return nil, err
+	}
+	blocks, err := atproto.SyncGetBlocks(ctx, viaKnot{c, knot}, []string{recordCID}, repo.String())
+	if err != nil {
+		return nil, named(err)
+	}
+	reader, err := car.NewCarReaderWithOptions(bytes.NewReader(blocks), car.WithErrorOnEmptyRoots(false))
+	if err != nil {
+		return nil, err
+	}
+	for {
+		block, err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			return nil, errRecordNotFound
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !block.Cid().Equals(want) {
+			continue
+		}
+		value, err := atdata.UnmarshalCBOR(block.RawData())
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(value)
+	}
 }
 
 func (c *mirrorClient) Ops(ctx context.Context, knot, repo syntax.DID, since, cursor string) (*org_tangled.SpaceListRepoOps_Output, error) {

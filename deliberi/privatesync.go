@@ -25,7 +25,7 @@ type spaceMirror interface {
 	Tip(ctx context.Context, knot, repo syntax.DID) (string, error)
 	Collections(ctx context.Context, knot, repo syntax.DID) ([]string, error)
 	Records(ctx context.Context, knot, repo syntax.DID, collection, cursor string) (recordsPage, error)
-	Record(ctx context.Context, knot, repo syntax.DID, collection, rkey string) (mirrorRecord, error)
+	Record(ctx context.Context, knot, repo syntax.DID, cid string) (json.RawMessage, error)
 	Ops(ctx context.Context, knot, repo syntax.DID, since, cursor string) (*org_tangled.SpaceListRepoOps_Output, error)
 	PrivateRepos(ctx context.Context, cursor string) (*org_tangled.TempRepoListPrivateRepos_Output, error)
 }
@@ -424,11 +424,15 @@ func (s *privateSync) apply(ctx context.Context, knot, space syntax.DID, op *org
 		return s.ing.commit(nil, position)
 	}
 
-	var record mirrorRecord
+	var cid string
+	var value json.RawMessage
 	if op.Action != jetstream.CommitOperationDelete {
+		if op.Cid == nil {
+			return fmt.Errorf("missing cid for %s/%s of %s", op.Collection, op.Rkey, space)
+		}
+		cid = *op.Cid
 		var err error
-		record, err = s.mirror.Record(ctx, knot, space, op.Collection, op.Rkey)
-		// Record reads the live record, so a later op in this pull deleted it
+		value, err = s.mirror.Record(ctx, knot, space, cid)
 		if errors.Is(err, errRecordNotFound) {
 			return s.ing.commit(nil, position)
 		}
@@ -436,7 +440,7 @@ func (s *privateSync) apply(ctx context.Context, knot, space syntax.DID, op *org
 			return fmt.Errorf("reading %s/%s of %s: %w", op.Collection, op.Rkey, space, err)
 		}
 	}
-	e, err := spaceEvent(space, op.Rev, op.Action, op.Collection, op.Rkey, record.Cid, record.Value, true)
+	e, err := spaceEvent(space, op.Rev, op.Action, op.Collection, op.Rkey, cid, value, true)
 	if err != nil {
 		return err
 	}

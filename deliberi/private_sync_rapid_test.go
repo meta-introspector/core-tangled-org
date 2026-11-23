@@ -2,6 +2,7 @@ package deliberi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -93,10 +94,10 @@ func (m *modelMirror) Records(ctx context.Context, knot, repo syntax.DID, collec
 	return m.fake.Records(ctx, knot, repo, collection, cursor)
 }
 
-func (m *modelMirror) Record(ctx context.Context, knot, repo syntax.DID, collection, rkey string) (mirrorRecord, error) {
+func (m *modelMirror) Record(ctx context.Context, knot, repo syntax.DID, cid string) (json.RawMessage, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.fake.Record(ctx, knot, repo, collection, rkey)
+	return m.fake.Record(ctx, knot, repo, cid)
 }
 
 func (m *modelMirror) Ops(ctx context.Context, knot, repo syntax.DID, since, cursor string) (*org_tangled.SpaceListRepoOps_Output, error) {
@@ -133,8 +134,9 @@ func (p *modelPocket) Declaration(ctx context.Context, owner syntax.DID, slug st
 }
 
 type modelOp struct {
-	rev    string
-	ticket bool
+	rev         string
+	ticket      bool
+	owner, name string
 }
 
 type syncModel struct {
@@ -292,7 +294,7 @@ func (m *syncModel) pull() bool {
 			continue
 		}
 		was := m.dbOwner
-		m.dbOwner, m.dbName = m.owner, m.name
+		m.dbOwner, m.dbName = op.owner, op.name
 		if was != "" && was != m.dbOwner {
 			m.pruneNonMembers()
 		}
@@ -621,7 +623,7 @@ func TestPrivateSyncMatchesItsModel(t *testing.T) {
 					name := rapid.SampledFrom(modelNames).Draw(t, "name")
 					mw.mirror.do(func(f *fakeSpaceMirror) {
 						rev := f.write(jetstream.CommitOperationUpdate, repoManifestNSID, "self", manifestNamed(owner, name))
-						m.ops, m.tip = append(m.ops, modelOp{rev: rev}), rev
+						m.ops, m.tip = append(m.ops, modelOp{rev: rev, owner: owner, name: name}), rev
 					})
 					m.owner, m.name = owner, name
 				},
