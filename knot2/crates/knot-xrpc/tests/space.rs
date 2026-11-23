@@ -78,24 +78,6 @@ async fn spaces_as(
     .await
 }
 
-fn revs(page: &serde_json::Value) -> Vec<String> {
-    page["ops"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|op| op["rev"].as_str().unwrap().to_owned())
-        .collect()
-}
-
-fn rkeys(page: &serde_json::Value) -> Vec<String> {
-    page["ops"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|op| op["rkey"].as_str().unwrap().to_owned())
-        .collect()
-}
-
 fn uris(page: &serde_json::Value) -> Vec<String> {
     page["spaces"]
         .as_array()
@@ -103,72 +85,6 @@ fn uris(page: &serde_json::Value) -> Vec<String> {
         .iter()
         .map(|space| space["uri"].as_str().unwrap().to_owned())
         .collect()
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn ops_after_since_come_oldest_first_without_values() {
-    let world = World::new();
-    let hidden = repo(&world, "hidden", Visibility::Private);
-    let (first, first_cid) = create_ticket(&world, &hidden, "kelp", "a forest").await;
-    let (second, _) = create_ticket(&world, &hidden, "urchin", "spiky").await;
-    let (third, _) = create_ticket(&world, &hidden, "eel", "long").await;
-
-    let (status, all) = ops_as(&world, &hidden, "", &owner()).await;
-    assert_eq!(status, StatusCode::OK, "{all}");
-    assert_eq!(
-        rkeys(&all),
-        [first.to_string(), second.to_string(), third.to_string()]
-    );
-    let op = &all["ops"][0];
-    assert_eq!(op["action"], "create");
-    assert_eq!(op["collection"], common::ticket_collection().to_string());
-    assert_eq!(op["cid"], first_cid.to_string());
-    assert!(op["prev"].is_null(), "a create has no previous version");
-    assert!(op.get("value").is_none() && op.get("record").is_none());
-    assert!(all.get("cursor").is_none(), "nothing left to page");
-
-    let seen = revs(&all);
-    let (status, later) = ops_as(&world, &hidden, &format!("&since={}", seen[0]), &owner()).await;
-    assert_eq!(status, StatusCode::OK, "{later}");
-    assert_eq!(rkeys(&later), [second.to_string(), third.to_string()]);
-
-    let (_, caught_up) = ops_as(&world, &hidden, &format!("&since={}", seen[2]), &owner()).await;
-    assert_eq!(rkeys(&caught_up), Vec::<String>::new());
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn ops_page_by_cursor_and_the_cursor_wins_over_since() {
-    let world = World::new();
-    let hidden = repo(&world, "hidden", Visibility::Private);
-    for title in ["kelp", "urchin", "eel"] {
-        create_ticket(&world, &hidden, title, "").await;
-    }
-    let (_, all) = ops_as(&world, &hidden, "", &owner()).await;
-
-    let mut paged = Vec::new();
-    let mut extra = "&limit=1".to_owned();
-    loop {
-        let (status, page) = ops_as(&world, &hidden, &extra, &owner()).await;
-        assert_eq!(status, StatusCode::OK, "{page}");
-        assert_eq!(page["ops"].as_array().unwrap().len(), 1);
-        paged.extend(rkeys(&page));
-        match page["cursor"].as_str() {
-            Some(cursor) => extra = format!("&limit=1&cursor={cursor}"),
-            None => break,
-        }
-    }
-    assert_eq!(paged, rkeys(&all), "the pages add up to the whole log");
-
-    let seen = revs(&all);
-    let newest = &seen[2];
-    let (_, wins) = ops_as(
-        &world,
-        &hidden,
-        &format!("&since={newest}&cursor={}", seen[0]),
-        &owner(),
-    )
-    .await;
-    assert_eq!(rkeys(&wins).len(), 2, "cursor, not since, picked the start");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -304,25 +220,6 @@ async fn adding_and_removing_a_collaborator_moves_the_repo_in_and_out_of_their_l
     assert!(strangers_spaces(&world).await.is_empty());
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn list_spaces_pages_by_repo_did() {
-    let world = World::new();
-    let mut made: Vec<String> = ["anemone", "barnacle", "cowrie"]
-        .iter()
-        .map(|name| repo(&world, name, Visibility::Private).to_string())
-        .collect();
-    made.sort();
-
-    let (_, first) = spaces_as(&world, "limit=2", &owner()).await;
-    assert_eq!(uris(&first), made[..2]);
-    let cursor = first["cursor"].as_str().unwrap();
-    assert_eq!(cursor, made[1]);
-
-    let (_, last) = spaces_as(&world, &format!("limit=2&cursor={cursor}"), &owner()).await;
-    assert_eq!(uris(&last), made[2..]);
-    assert!(last.get("cursor").is_none());
-}
-
 fn check_cursor(page: &serde_json::Value, expected: Option<&str>) -> TestCaseResult {
     match expected {
         Some(expected) => prop_assert_eq!(page["cursor"].as_str(), Some(expected)),
@@ -381,25 +278,46 @@ async fn check_ops_pages(prefix: usize, count: usize, limit: usize) -> TestCaseR
     let actor = owner();
     let mut written = Vec::new();
     for n in 0..prefix + count {
-        let (key, _) = create_ticket(&world, &did, &format!("ticket {n}"), "").await;
+        let (key, cid) = create_ticket(&world, &did, &format!("ticket {n}"), "").await;
         let rev = chain::tip(&git).unwrap().unwrap().rev.to_string();
-        written.push((key.to_string(), rev));
+        written.push((key.to_string(), rev, cid.to_string()));
     }
 
+    let since = (prefix > 0).then(|| written[prefix - 1].1.clone());
     let mut query = format!("&limit={limit}");
-    if prefix > 0 {
-        query.push_str(&format!("&since={}", written[prefix - 1].1));
+    if let Some(since) = &since {
+        query.push_str(&format!("&since={since}"));
     }
     for start in (prefix..prefix + count.max(1)).step_by(limit) {
         let (status, page) = ops_as(&world, &did, &query, &actor).await;
         prop_assert_eq!(status, StatusCode::OK, "{}", page);
         let end = (start + limit).min(written.len());
-        let got: Vec<_> = rkeys(&page).into_iter().zip(revs(&page)).collect();
+        let ops = page["ops"].as_array().unwrap();
+        let got: Vec<_> = ops
+            .iter()
+            .map(|op| {
+                (
+                    op["rkey"].as_str().unwrap().to_owned(),
+                    op["rev"].as_str().unwrap().to_owned(),
+                    op["cid"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect();
         prop_assert_eq!(got.as_slice(), &written[start..end], "{}", query);
+        let collection = common::ticket_collection();
+        for op in ops {
+            prop_assert_eq!(op["action"].as_str(), Some("create"));
+            prop_assert_eq!(op["collection"].as_str(), Some(collection.as_str()));
+            prop_assert!(op["prev"].is_null());
+            prop_assert!(op.get("value").is_none() && op.get("record").is_none());
+        }
         let next = (end < written.len()).then(|| written[end - 1].1.as_str());
         check_cursor(&page, next)?;
         if let Some(cursor) = page["cursor"].as_str() {
             query = format!("&limit={limit}&cursor={cursor}");
+            if let Some(since) = &since {
+                query.push_str(&format!("&since={since}"));
+            }
         }
     }
     Ok(())

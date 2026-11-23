@@ -33,8 +33,6 @@ const viewerJwt = (sub: string) =>
 		.join(".");
 
 // bobbin shows alice's private repo to alice and nobody else
-let gate: Promise<void> | undefined;
-let strangerGate: Promise<void> | undefined;
 const bobbin = async (request: Request) => {
 	const name = new URL(request.url).searchParams.get("name");
 	if (name === "open")
@@ -43,10 +41,8 @@ const bobbin = async (request: Request) => {
 			value: { declaration: { name, owner: alice } }
 		});
 	if (request.headers.get("x-tangled-viewer") !== viewerJwt(alice)) {
-		await strangerGate;
 		return Response.json({ error: "RecordNotFound" }, { status: 404 });
 	}
-	await gate;
 	return Response.json(
 		{
 			uri: `at://${repoDid}/org.tangled.repo.declaration/self`,
@@ -82,7 +78,6 @@ const resolveAs = (cookies: Record<string, string>, name = "secret", upstream = 
 };
 
 beforeEach(() => {
-	gate = strangerGate = undefined;
 	vi.stubGlobal(
 		"WebSocket",
 		class {
@@ -98,26 +93,6 @@ afterEach(() => {
 });
 
 describe("a private repo the server looked up for its owner", () => {
-	it("stays hers while her page is still loading", async () => {
-		const open = Promise.withResolvers<void>();
-		gate = open.promise;
-		const hers = resolveAs(signedIn(alice));
-		const strangers = Promise.all([resolveAs({}), resolveAs(signedIn(bob))]);
-		open.resolve();
-		expect((await hers)?.uri).toContain(repoDid);
-		expect(await strangers).toEqual([null, null]);
-	});
-
-	it("stays hers while a stranger's lookup of it is still loading", async () => {
-		const open = Promise.withResolvers<void>();
-		strangerGate = open.promise;
-		const strangers = resolveAs({});
-		const hers = resolveAs(signedIn(alice));
-		open.resolve();
-		expect((await hers)?.uri).toBe(`at://${repoDid}/org.tangled.repo.declaration/self`);
-		expect(await strangers).toBeNull();
-	});
-
 	it("keeps each concurrent lookup in its own viewer scope", async () => {
 		const visitors = [
 			{ cookies: signedIn(alice), expected: alice },

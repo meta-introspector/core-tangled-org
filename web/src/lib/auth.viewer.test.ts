@@ -44,7 +44,7 @@ vi.mock("@atcute/oauth-browser-client", async (importOriginal) => {
 	};
 });
 
-// the pds token names who it is for, the fakes below read it back
+// the pds token says who it is for, the fakes below read it back
 vi.mock("#lib/auth/agent.ts", async (original) => ({
 	...(await original<typeof import("#lib/auth/agent.ts")>()),
 	mintServiceAuth: vi.fn(async (agent: { sub: string }, { lxm }: { lxm: string }) => {
@@ -97,7 +97,7 @@ const network = {
 	offline: false,
 	// bobbin's calls fail the same way, as a credentialed call against a `*` answer does
 	bobbinOffline: false,
-	// bobbin takes calls and never answers
+	// bobbin accepts calls and never answers
 	hang: false,
 	hung: 0,
 	// how far this browser's clock runs ahead of bobbin's
@@ -658,26 +658,23 @@ describe("the viewer cookies", () => {
 });
 
 describe("account changes", () => {
-	it.each(["sign out", "switch account"])("discards cached values on %s", async (action) => {
-		const auth = await signIn();
-		const read = (value: string) => cached("repo-list", 30_000, async () => value);
-		await read("Alice's private repo");
-		if (action === "sign out") {
-			vi.mocked(listStoredSessions).mockReturnValue([]);
-			await auth.signOut();
-		} else {
-			expect(await auth.switchAccount(bob)).toBe(true);
+	it.each(["sign out", "switch account"])(
+		"discards settled and in-flight cached values on %s",
+		async (action) => {
+			const auth = await signIn();
+			await cached("settled", 30_000, async () => "Alice's private repo");
+			const response = Promise.withResolvers<string>();
+			const pending = cached("in-flight", 30_000, () => response.promise);
+			if (action === "sign out") {
+				vi.mocked(listStoredSessions).mockReturnValue([]);
+				await auth.signOut();
+			} else {
+				expect(await auth.switchAccount(bob)).toBe(true);
+			}
+			response.resolve("Alice's in-flight private repo");
+			await pending;
+			for (const key of ["settled", "in-flight"])
+				expect(await cached(key, 30_000, async () => "empty list")).toBe("empty list");
 		}
-		expect(await read("empty list")).toBe("empty list");
-	});
-
-	it("does not cache a response that arrives after an account switch", async () => {
-		const auth = await signIn();
-		const response = Promise.withResolvers<string>();
-		const pending = cached("repo-list", 30_000, () => response.promise);
-		expect(await auth.switchAccount(bob)).toBe(true);
-		response.resolve("Alice's private repo");
-		await pending;
-		expect(await cached("repo-list", 30_000, async () => "Bob's repos")).toBe("Bob's repos");
-	});
+	);
 });

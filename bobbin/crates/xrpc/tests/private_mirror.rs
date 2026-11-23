@@ -448,24 +448,6 @@ fn mirror_token(request: &wiremock::Request) -> Option<String> {
 }
 
 #[tokio::test]
-async fn a_viewer_of_a_private_repo_is_forwarded_with_a_token_for_that_method() {
-    let w = world().await;
-    let response = w
-        .get(BRANCHES, &format!("repo={PRIVATE}"), Some(&w.owner))
-        .await;
-    assert_eq!(response.status(), StatusCode::OK);
-    let asked = w.asked().await;
-    let token = mirror_token(asked.last().expect("the mirror was asked")).expect("a token");
-    let claims = claims(&token);
-    assert_eq!(claims["iss"], BOBBIN);
-    assert_eq!(claims["aud"], MIRROR);
-    assert_eq!(claims["lxm"], BRANCHES);
-    assert_eq!(claims["repos"], serde_json::json!([PRIVATE]));
-    assert!(claims.get("repo").is_none());
-    assert!(claims["exp"].as_u64().unwrap() <= now() + 61);
-}
-
-#[tokio::test]
 async fn a_public_repo_is_forwarded_without_a_token_and_keeps_the_mirror_headers() {
     let w = world().await;
     let response = w
@@ -1661,26 +1643,6 @@ async fn ending_a_viewer_session_clears_the_cookie_it_set() {
             set.replace(&format!("Max-Age={WEEK}"), "Max-Age=0"),
             attributes
         );
-    }
-}
-
-#[tokio::test]
-async fn a_viewer_session_is_only_set_or_cleared_for_a_listed_origin() {
-    let w = world().await;
-    for origin in [None, Some("https://elsewhere.example")] {
-        let mint = viewer_token(&w.owner, BOBBIN, CREATE_SESSION);
-        for (method, push) in [
-            (CREATE_SESSION, Some(mint.as_str())),
-            (DELETE_SESSION, None),
-        ] {
-            let response = w.session(method, origin, push).await;
-            assert_eq!(
-                response.status(),
-                StatusCode::BAD_REQUEST,
-                "{method} {origin:?}"
-            );
-            assert_eq!(set_cookie(&response), None, "{method} {origin:?}");
-        }
     }
 }
 

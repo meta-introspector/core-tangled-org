@@ -365,22 +365,55 @@ describe("private repository creation", () => {
 		expect(events).toEqual([]);
 	});
 
-	it.each(["spindle.test", "did:web:spindle.test"])(
-		"declares the private repo to %s after pocket and the first lease",
-		async (spindle) => {
-			const { api, declareRepo, events } = await load();
+	it.each([
+		{
+			case: "hostname",
+			creation: { ...secret, spindle: "spindle.test" },
+			spindle: "https://spindle.test"
+		},
+		{
+			case: "did:web identifier",
+			creation: { ...secret, spindle: "did:web:spindle.test" },
+			spindle: "https://spindle.test"
+		},
+		{ case: "public repo", creation: input, spindle: null },
+		{
+			case: "private repo without a spindle",
+			creation: { ...secret, spindle: undefined },
+			spindle: null
+		}
+	])(
+		"declares only a configured private repo, after its first lease ($case)",
+		async ({ creation, spindle }) => {
+			const { api, declareRepo, events, leaseOnce } = await load();
 
-			const { repoDid } = await api.createRepo(agent, "https://bobbin.test", {
-				...secret,
-				spindle
-			});
+			const { repoDid } = await api.createRepo(agent, "https://bobbin.test", creation);
 
-			expect(declareRepo).toHaveBeenCalledExactlyOnceWith(
-				agent,
-				new URL("https://spindle.test"),
-				repoDid
-			);
-			expect(events).toEqual(["knot:create", "pocket:put", "lease:first", "spindle:declare"]);
+			if (creation.private) {
+				expect(leaseOnce).toHaveBeenCalledExactlyOnceWith(agent, {
+					repoDid,
+					knot: "knot.test"
+				});
+			} else {
+				expect(leaseOnce).not.toHaveBeenCalled();
+			}
+			if (spindle) {
+				expect(declareRepo).toHaveBeenCalledExactlyOnceWith(
+					agent,
+					new URL(spindle),
+					repoDid
+				);
+				expect(events).toEqual([
+					"knot:create",
+					"pocket:put",
+					"lease:first",
+					"spindle:declare"
+				]);
+			} else {
+				expect(declareRepo).not.toHaveBeenCalled();
+				if (creation.private)
+					expect(events).toEqual(["knot:create", "pocket:put", "lease:first"]);
+			}
 		}
 	);
 
@@ -391,17 +424,6 @@ describe("private repository creation", () => {
 
 		expect(creation).toMatchObject({ repoDid: "did:plc:repo", spindleError: "spindle down" });
 		expect(events).toEqual(["knot:create", "pocket:put", "lease:first", "spindle:declare"]);
-	});
-
-	it.each([
-		["public repo with a spindle", input],
-		["private repo without a spindle", { ...secret, spindle: undefined }]
-	])("doesn't declare a %s to a spindle", async (_case, creation) => {
-		const { api, declareRepo } = await load();
-
-		await api.createRepo(agent, "https://bobbin.test", creation);
-
-		expect(declareRepo).not.toHaveBeenCalled();
 	});
 
 	it("asks the knot for a private repo and declares it in pocket, not on the pds", async () => {
@@ -460,18 +482,6 @@ describe("private repository creation", () => {
 		);
 
 		expect(events).toContain("knot:delete");
-	});
-
-	it("takes the first lease as the repo's owner, once pocket has the declaration", async () => {
-		const { api, events, leaseOnce } = await load();
-
-		await api.createRepo(agent, "https://bobbin.test", { ...secret, spindle: undefined });
-
-		expect(leaseOnce).toHaveBeenCalledWith(agent, {
-			repoDid: "did:plc:repo",
-			knot: "knot.test"
-		});
-		expect(events).toEqual(["knot:create", "pocket:put", "lease:first"]);
 	});
 
 	it("takes it as the organization that owns the repo, and doesn't wait for bobbin to show it", async () => {

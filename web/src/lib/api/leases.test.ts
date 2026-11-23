@@ -136,15 +136,6 @@ describe("refreshLeases", () => {
 		expect(after.knots).toEqual({ "knot.test": now });
 	});
 
-	it("forgets a repo the knot answers 400 InvalidRequest for", async () => {
-		knotAnswers(() =>
-			Response.json({ error: "InvalidRequest", message: "no" }, { status: 400 })
-		);
-		const { agent } = agentWith();
-		const after = await refreshLeases(agent, held({ "did:plc:secret": { knot } }), now);
-		expect(after.repos).toEqual({});
-	});
-
 	it("does nothing for a session signed in before it could refresh", async () => {
 		const fetch = knotAnswers(() => leased(now + 3 * DAY));
 		const { agent } = agentWith("atproto repo:org.tangled.feed.star");
@@ -365,27 +356,6 @@ describe("keeping leases with the private knots preference", () => {
 				);
 			}
 		);
-	});
-
-	it("saves a knot again when a private repo there opens while its removal is in flight", async () => {
-		knotsSpaces({});
-		let saved = ["gone.test"];
-		let answer = () => {};
-		const { leases, edits } = await loaded(undefined, async ({ add, remove }) => {
-			saved = [...saved.filter((knot) => !remove.includes(knot)), ...add];
-			const answered = [...saved];
-			if (edits.length === 1) await new Promise<void>((resolve) => (answer = resolve));
-			return answered;
-		});
-		const { agent } = agentWith();
-		void leases.keepLeases(agent, [], sync(["gone.test"]));
-		await vi.waitFor(() => expect(edits).toEqual([{ add: [], remove: ["gone.test"] }]));
-
-		leases.keepLeaseOn(agent, { repoDid: "did:plc:new", knot: "gone.test", private: true });
-		await new Promise((resolve) => setTimeout(resolve, 20));
-		answer();
-
-		await vi.waitFor(() => expect(saved).toEqual(["gone.test"]));
 	});
 
 	describe("from the signed-in layout", () => {

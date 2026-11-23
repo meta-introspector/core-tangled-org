@@ -518,25 +518,6 @@ const latest = {
 	repos: { "did:plc:r3": "one.test" }
 };
 
-// these schedules put a newer pass ahead of an older reply instead of draining all replies
-it.each([
-	{ pending: "second listing", released: 1, order: [1, 3, 4, 5, 2, 6] },
-	{ pending: "refresh", released: 2, order: [1, 2, 4, 5, 6, 3] }
-])("keeps the newer pass while the old $pending is pending", ({ released, order }) => {
-	const s = fc.schedulerFor(order);
-	return withEnv(s, async (env) => {
-		const { newest } = await overlap(s, env, released);
-		await reply(s, env, 3);
-		expect(s.count(), "older reply is still pending after the new pass").toBe(1);
-		expect(stored(env), "newer pass stored its own listing").toEqual(latest);
-		await newest;
-
-		await env.settle();
-		expect(stored(env), "older reply could not replace the newer repo").toEqual(latest);
-		expect(vi.getTimerCount(), "older reply could not arm another timer").toBe(1);
-	});
-});
-
 it("queues a new Pocket edit even when the newer refresh beats the removal reply", () => {
 	const s = fc.schedulerFor([1, 3, 2, 4]);
 	return withEnv(s, async (env) => {

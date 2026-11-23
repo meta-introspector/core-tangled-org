@@ -64,13 +64,15 @@ async fn session_transitions_change_only_the_session_of_the_allowed_origin() {
     };
     let query = format!("repoDid={PRIVATE}");
     for (origin, starts) in [
-        (WEB, Stranger),
-        (DEV, Owner),
-        (WEB, Owner),
-        (ELSEWHERE, Owner),
-        (ELSEWHERE, Anonymous),
-        (WEB, Anonymous),
-        (DEV, Anonymous),
+        (Some(WEB), Stranger),
+        (Some(DEV), Owner),
+        (Some(WEB), Owner),
+        (Some(ELSEWHERE), Owner),
+        (Some(ELSEWHERE), Anonymous),
+        (None, Owner),
+        (None, Anonymous),
+        (Some(WEB), Anonymous),
+        (Some(DEV), Anonymous),
     ] {
         let proof = mint(starts);
         let method = if proof.is_some() {
@@ -78,14 +80,14 @@ async fn session_transitions_change_only_the_session_of_the_allowed_origin() {
         } else {
             DELETE_SESSION
         };
-        let response = w.session(method, Some(origin), proof.as_deref()).await;
+        let response = w.session(method, origin, proof.as_deref()).await;
         let scope = match origin {
-            WEB => Some(0),
-            DEV => Some(1),
+            Some(WEB) => Some(0),
+            Some(DEV) => Some(1),
             _ => None,
         };
         if let Some(scope) = scope {
-            assert_eq!(response.status(), StatusCode::OK, "{method} {origin}");
+            assert_eq!(response.status(), StatusCode::OK, "{method} {origin:?}");
             assert_eq!(response.headers()["cache-control"], "no-store");
             sessions[scope] = starts;
             let set = set_cookie(&response).expect("session response sets a cookie");
@@ -107,9 +109,9 @@ async fn session_transitions_change_only_the_session_of_the_allowed_origin() {
             assert_eq!(
                 response.status(),
                 StatusCode::BAD_REQUEST,
-                "{method} {origin}"
+                "{method} {origin:?}"
             );
-            assert!(set_cookie(&response).is_none(), "{method} {origin}");
+            assert!(set_cookie(&response).is_none(), "{method} {origin:?}");
         }
         let cookie = cookies.values().cloned().collect::<Vec<_>>().join("; ");
         for (page, viewer) in
@@ -124,7 +126,7 @@ async fn session_transitions_change_only_the_session_of_the_allowed_origin() {
             assert_eq!(
                 response.status(),
                 read_status(may_read),
-                "{method} {origin}, read from {page} as {viewer:?}"
+                "{method} {origin:?}, read from {page} as {viewer:?}"
             );
             if may_read {
                 assert_eq!(response.headers()["cache-control"], "no-store");
@@ -177,6 +179,8 @@ async fn mirror_requests_carry_only_the_capability_the_viewer_is_owed() {
                     assert_eq!(claims["aud"], MIRROR, "{label}");
                     assert_eq!(claims["lxm"], route, "{label}");
                     assert_eq!(claims["repos"], json!([repo]), "{label}");
+                    assert!(claims.get("repo").is_none(), "{label}");
+                    assert!(claims["exp"].as_u64().unwrap() <= now() + 61, "{label}");
                     assert_eq!(response.headers()["cache-control"], "no-store", "{label}");
                 }
             }

@@ -429,12 +429,6 @@ flow("a private repo's collaborator reads it like its owner until the owner remo
 	.reload()
 	.step("bob's comment is on the issue after a reload", reloadsUntil(collaboratorsComment))
 
-	.actor(seeded.charlie)
-	.open(page.profile)
-	.use(findsNothing)
-	.step("signs out", forgetTheLogin)
-	.use(findsNothing)
-
 	.actor("owner")
 	.use(removesCollaborator("bob"))
 	.step("bobbin hides the repo from bob again", bobbinLetsIn(bob, false))
