@@ -417,6 +417,25 @@ describe("the viewer cookies", () => {
 		expect(await credentialsOnARead()).toBe("include");
 	});
 
+	it.each(["switch", "sign out"])(
+		"stops sending the old cookie on %s during a renewal",
+		async (action) => {
+			vi.useFakeTimers();
+			const auth = await signIn();
+			const held = Promise.withResolvers<void>();
+			network.gate = held.promise;
+			await vi.advanceTimersByTimeAsync(hour + 1000);
+			const next = action === "switch" ? bob : null;
+			if (!next) vi.mocked(listStoredSessions).mockReturnValue([]);
+			const transition = next ? auth.switchAccount(next) : auth.signOut();
+			await vi.waitFor(() => expect(auth.currentDid).toBe(next));
+			const during = await credentialsOnARead();
+			held.resolve();
+			await transition;
+			expect(during).toBeUndefined();
+		}
+	);
+
 	it("are renewed halfway through their life", async () => {
 		vi.useFakeTimers();
 		await signIn();

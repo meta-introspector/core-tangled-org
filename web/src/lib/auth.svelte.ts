@@ -400,7 +400,7 @@ export const createAuth = (
 				keepHalf("web", webViewer, did, () => startWebViewer(agent, bobbinUrl)),
 				keepHalf("bobbin", bobbinViewer, did, () => startBobbinViewer(agent, bobbinUrl))
 			]);
-			sendViewerCookie(live(bobbinViewer, did) ? bobbinUrl : null);
+			sendViewerCookie(currentDid() === did && live(bobbinViewer, did) ? bobbinUrl : null);
 			// reads that started while the cookies were changing can still belong to the old viewer
 			if (switched) clearCache();
 			const after = [live(webViewer, did), live(bobbinViewer, did)];
@@ -439,7 +439,10 @@ export const createAuth = (
 	}
 
 	const resetLoggedOut = (message?: string, asked = false) => {
-		if (browser) clearCache();
+		if (browser) {
+			sendViewerCookie(null);
+			clearCache();
+		}
 		clearActive();
 		void dropViewer(asked);
 		state = message ? { kind: "failed", message } : { kind: "logged-out" };
@@ -479,7 +482,10 @@ export const createAuth = (
 		const nextAgent = new OAuthUserAgent(session);
 		const did = nextAgent.sub as Did;
 		const switched = browser && did !== currentDid();
-		if (switched) clearCache();
+		if (switched) {
+			sendViewerCookie(null);
+			clearCache();
+		}
 		otherAgents.delete(did);
 		const previous = currentProfile();
 		const known = loadAccounts().find((account) => account.did === did);
