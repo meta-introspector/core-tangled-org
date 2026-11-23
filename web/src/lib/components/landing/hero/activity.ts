@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+// SPDX-License-Identifier: LicenseRef-Tangled-Brand
+
 import { jsonGet } from "#lib/api/_request.ts";
 import type { BobbinContext } from "#lib/api/client.ts";
 import type * as OrgTangledFeedGetTimeline from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";

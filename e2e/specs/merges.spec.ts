@@ -173,7 +173,7 @@ forkedAhead("opening a pull request from a fork to the upstream")
 
 const mergeDisabled = target("the disabled merge button", (tab) =>
 	tab
-		.locator('[data-testid="mergeChoice"] [data-testid="primaryAction"]:disabled')
+		.locator('[data-testid="splitButton"] [data-testid="primaryAction"]:disabled')
 		.filter({ visible: true })
 );
 const conflictsSummary = testid("conflictsSummary");

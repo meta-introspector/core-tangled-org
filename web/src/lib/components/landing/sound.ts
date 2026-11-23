@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+// SPDX-License-Identifier: LicenseRef-Tangled-Brand
+
 import type { PlayOptions, SoundName } from "cuelume";
 
 /** The interaction sounds (cuelume) play at this volume. */

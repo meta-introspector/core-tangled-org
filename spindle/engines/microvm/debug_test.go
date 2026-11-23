@@ -3,9 +3,14 @@
 package microvm
 
 import (
+	"context"
+	"io"
+	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
+	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/secrets"
 )
@@ -117,6 +122,61 @@ func TestConnectedHoldIsNeverReplaced(t *testing.T) {
 	}
 	if !e.claimDebugHold(holdWid("third"), heldTarget("did:plc:other", "did:plc:bob")) {
 		t.Fatal("an unrelated repo and pusher should still get a hold")
+	}
+}
+
+func TestStopDebugHoldsEndsOnlyUnconnectedHolds(t *testing.T) {
+	e := &Engine{debug: make(map[string]debugTarget)}
+	idle := heldTarget("did:plc:repo-a", "did:plc:alice")
+	busy := heldTarget("did:plc:repo-b", "did:plc:bob")
+	e.claimDebugHold(holdWid("idle"), idle)
+	e.claimDebugHold(holdWid("busy"), busy)
+	e.markDebugConnected(newDebugHandle(holdWid("busy")))
+
+	e.StopDebugHolds()
+
+	if !isClosed(idle.evicted) {
+		t.Fatal("the hold nobody connected to was left waiting out its grace window")
+	}
+	if _, ok := e.lookupDebugTarget(newDebugHandle(holdWid("idle"))); ok {
+		t.Fatal("the ended hold still accepts debug shells")
+	}
+	if isClosed(busy.evicted) {
+		t.Fatal("the hold with a shell open was torn down")
+	}
+}
+
+func TestStopDebugHoldsEndsAWorkflowWaitingOutItsGrace(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.MicroVMPipelines.DebugSSH.GracePeriod = time.Hour
+	e := &Engine{
+		cfg:   cfg,
+		l:     slog.New(slog.NewTextHandler(io.Discard, nil)),
+		debug: make(map[string]debugTarget),
+	}
+	hold := heldTarget("did:plc:repo", "did:plc:alice")
+	hold.maxAliveAt = time.Now().Add(time.Hour)
+	e.claimDebugHold(holdWid("failed"), hold)
+
+	retained := make(chan struct{})
+	go func() {
+		e.maybeRetainForDebug(context.Background(), holdWid("failed"))
+		close(retained)
+	}()
+	e.StopDebugHolds()
+
+	select {
+	case <-retained:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the failed workflow kept waiting out its debug grace after the hold was stopped")
+	}
+}
+
+func TestNoHoldIsClaimedOnceDebugHoldsStopped(t *testing.T) {
+	e := &Engine{debug: make(map[string]debugTarget)}
+	e.StopDebugHolds()
+	if e.claimDebugHold(holdWid("late"), heldTarget("did:plc:repo", "did:plc:alice")) {
+		t.Fatal("a failure after the executor started draining was held")
 	}
 }
 

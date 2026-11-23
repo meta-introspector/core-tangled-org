@@ -24,3 +24,6 @@ url = { workspace = true }
 bobbin-testkit = { workspace = true }
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread"] }
 wiremock = { workspace = true }
+
+[lints]
+workspace = true

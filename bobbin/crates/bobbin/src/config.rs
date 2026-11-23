@@ -47,8 +47,6 @@ const KNOWN_KEYS: &[&str] = &[
     "codesearch.zoekt_url",
     "codesearch.zoekt_auth",
     "mirror.url",
-    "mirror.breaker_threshold",
-    "mirror.breaker_cooldown_secs",
     "pocket.url",
     "moderation.labeler_did",
     "moderation.labeler_url",
@@ -97,8 +95,6 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_CODESEARCH_ZOEKT_URL",
     "BOBBIN_CODESEARCH_ZOEKT_AUTH",
     "BOBBIN_MIRROR_URL",
-    "BOBBIN_MIRROR_BREAKER_THRESHOLD",
-    "BOBBIN_MIRROR_BREAKER_COOLDOWN_SECS",
     "BOBBIN_POCKET_URL",
     "BOBBIN_MODERATION_LABELER_DID",
     "BOBBIN_MODERATION_LABELER_URL",
@@ -389,15 +385,6 @@ pub struct MirrorConfig {
     /// Origin of the knotmirror XRPC server.
     #[config(env = "BOBBIN_MIRROR_URL")]
     pub url: Option<Url>,
-
-    /// failures in a row before requests to the mirror stop for the cooldown
-    /// and answer `knot circuit breaker open` straight away.
-    #[config(env = "BOBBIN_MIRROR_BREAKER_THRESHOLD", default = 3)]
-    pub breaker_threshold: u32,
-
-    /// seconds requests to the mirror stay stopped after the breaker opens.
-    #[config(env = "BOBBIN_MIRROR_BREAKER_COOLDOWN_SECS", default = 30)]
-    pub breaker_cooldown_secs: u64,
 }
 
 #[derive(Debug, Config)]
@@ -867,6 +854,19 @@ mod tests {
         assert!(
             stale.is_empty(),
             "KNOWN_ENVS lists {stale:?}, which the fields stopped reading. Drop them, or check_envs will keep accepting a name that stopped meaning anything"
+        );
+    }
+
+    #[test]
+    fn retired_mirror_breaker_envs_only_warn() {
+        let unknown = check_envs([
+            "BOBBIN_MIRROR_BREAKER_THRESHOLD",
+            "BOBBIN_MIRROR_BREAKER_COOLDOWN_SECS",
+        ]);
+        assert_eq!(
+            unknown.len(),
+            2,
+            "a stale deploy still boots, with a warning"
         );
     }
 

@@ -4,6 +4,7 @@
 	import DiffView from "#lib/components/repo/DiffView.svelte";
 	import { deps, diff, emptyDiff, skeletonDiff } from "#fixtures/diff.ts";
 	import { isMac } from "#lib/components/ui/keyLabels.ts";
+	import { installFetch } from "#storybook/installFetch.ts";
 
 	const { Story } = defineMeta({
 		title: "Repo/DiffView",
@@ -16,13 +17,20 @@
 <Story name="Mixed file kinds" />
 
 <!-- the widest the toolbar gets: the download dropdown only renders with urls -->
-<Story name="With downloads" args={{ downloadUrls: { patch: "/patch", diff: "/diff" } }} />
+<Story
+	name="With downloads"
+	args={{ downloadUrls: { patch: "/patch", diff: "/diff" } }}
+	beforeEach={() =>
+		installFetch((url) =>
+			url.pathname === "/diff" ? new Response(null, { status: 404 }) : undefined
+		)}
+/>
 
 <Story name="No change between two revisions" args={{ diff: emptyDiff }} />
 
 <Story name="Skeleton fixture" args={{ deps, diff: skeletonDiff }} />
 
-<Story name="Skeleton fixture collapsed" args={{ deps, diff: skeletonDiff, treeCollapsed: true }} />
+<Story name="Skeleton fixture collapsed" args={{ deps, diff: skeletonDiff, treeOpen: false }} />
 
 <Story
 	name="Failed to load"

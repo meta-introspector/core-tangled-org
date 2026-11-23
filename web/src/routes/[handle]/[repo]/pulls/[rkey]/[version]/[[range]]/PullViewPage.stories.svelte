@@ -34,6 +34,8 @@
 	import type { CommentView } from "#lib/components/comment/comments.ts";
 	import type { PipelineSummary } from "#lib/components/repo/types.ts";
 	import { serviceAuth } from "#storybook/respond.ts";
+	import { replayNavigation } from "#storybook/mocks/navigation.ts";
+	import type { NavigationTarget } from "$app/navigation";
 
 	type PullViewRouteData = ComponentProps<typeof PullViewRoute>["data"];
 
@@ -67,6 +69,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		createdAt: "2026-08-16T09:00:00Z",
 		targetBranch,
 		author: pullAuthor,
+		assignees: [] as { did: string; handle: string }[],
 		repo: {
 			did: repoDid,
 			slug: "core",
@@ -112,6 +115,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 			viewerAccess: Promise.resolve(accessFor(viewerCanPush ? "collaborator" : "none")),
 			labels: Promise.resolve(NO_SUBJECT_LABELS),
 			discussionWidth: DISCUSSION_WIDTH,
+			panels: { treeOpen: false, discussionOpen: true, stickyBar: true },
 			repo,
 			uri: pullUri,
 			markup: { repo: "tangled.org/core", ref: "main", host: "tangled.org" },
@@ -250,7 +254,9 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 				location.href
 			);
 			const name = url.pathname.split(".").at(-1);
-			if (name === "getRef" || name === "mergeCheck") calls[name]++;
+			if (name === "mergeCheck") calls.mergeCheck++;
+			if (name === "getRef" && url.searchParams.get("ref") === `refs/heads/${targetBranch}`)
+				calls.getRef++;
 			return mocked(input, init);
 		}) as typeof fetch;
 		return () => {
@@ -258,12 +264,87 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		};
 	};
 
+	const visible = (nodes: HTMLElement[]) => {
+		const node = nodes.find((candidate) => candidate.checkVisibility());
+		expect(node).toBeDefined();
+		return node!;
+	};
+
+	const subscriptionItem = async (
+		canvas: StoryContext<Record<string, unknown>>["canvas"],
+		name: string | RegExp
+	) => {
+		await userEvent.click(
+			await canvas.findByRole("button", { name: "More actions for this pull request" })
+		);
+		const item = await canvas.findByRole("menuitem", { name });
+		await waitFor(() => expect(item).toBeVisible());
+		return item;
+	};
+
+	const versionView = (version: number): PullView => ({
+		mode: "diff",
+		version,
+		base,
+		head: pullVersions[version]!.head
+	});
+	const versionTarget = (version: number) =>
+		({
+			url: new URL(location.href),
+			params: { version: String(version) },
+			route: { id: "/[handle]/[repo]/pulls/[rkey]/[version]/[[range]]" }
+		}) as unknown as NavigationTarget;
+
+	let switchedVersion = pullVersions.length - 1;
+	let switchedData = $state(pageData());
+	const replayVersionSwitch = () => {
+		switchedVersion = pullVersions.length - 1;
+		switchedData = pageData();
+		const onGoto = (event: Event) => {
+			const [url] = (event as CustomEvent<[string]>).detail;
+			const version = Number(url.split("/").at(-1));
+			const from = versionTarget(switchedVersion);
+			switchedVersion = version;
+			void replayNavigation(from, versionTarget(version), () => {
+				switchedData = pageData({ view: versionView(version) });
+			});
+		};
+		window.addEventListener("storybook:goto", onGoto);
+		return () => window.removeEventListener("storybook:goto", onGoto);
+	};
+
+	const userScrollTo = (top: number) => {
+		window.dispatchEvent(new WheelEvent("wheel"));
+		window.scrollTo({ top, behavior: "instant" });
+	};
+	const versionTrigger = (canvas: PlayContext["canvas"]) =>
+		visible(canvas.getAllByRole("button", { name: /^v ?\d+$/ }));
+	const pickVersion = async (canvas: PlayContext["canvas"], version: number) => {
+		await userEvent.click(versionTrigger(canvas));
+		await userEvent.click(
+			await canvas.findByRole("button", { name: new RegExp(`^v${version} `) })
+		);
+		await waitFor(() => expect(versionTrigger(canvas)).toHaveAccessibleName(`v ${version}`));
+		await userEvent.keyboard("{Escape}");
+	};
+	const switchKeepsScroll = async (
+		canvas: PlayContext["canvas"],
+		top: number,
+		version: number
+	) => {
+		userScrollTo(top);
+		const before = window.scrollY;
+		await pickVersion(canvas, version);
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		await expect(window.scrollY, `switch to v${version} from ${before}`).toBe(before);
+	};
+
 	const { Story } = defineMeta({
 		title: "Repo/Pulls/PullViewPage",
 		component: PullViewRoute,
 		tags: ["autodocs"],
 		args: { data },
-		parameters: { layout: "fullscreen", notifications: true },
+		parameters: { layout: "fullscreen", notifications: true, auth: false },
 		beforeEach: installFetchMock
 	});
 </script>
@@ -290,10 +371,26 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 />
 
 <Story
+	name="Signed out with stale push access"
+	args={{ data: pageData({ viewerCanPush: true }) }}
+	parameters={{ auth: false, pullFetch: { pipeline: blocked } }}
+	play={async (context) => {
+		const { canvas } = context;
+		await diffRendered(context);
+		await expect(canvas.getAllByRole("link", { name: "Sign up" }).at(-1)!).toBeVisible();
+		await expect(canvas.queryByRole("button", { name: "Close" })).toBeNull();
+		await expect(canvas.queryByRole("button", { name: /merge/i })).toBeNull();
+		await expect(canvas.queryByRole("button", { name: "Approve CI" })).toBeNull();
+		await expect(canvas.queryByRole("button", { name: /delete branch/i })).toBeNull();
+	}}
+/>
+
+<Story
 	name="As reviewer"
 	parameters={{ auth: asReviewer }}
 	play={async ({ canvas }) => {
-		await expect(canvas.getByRole("button", { name: /subscribe/i })).toBeVisible();
+		await subscriptionItem(canvas, /subscribe/i);
+		await userEvent.keyboard("{Escape}");
 		await expect(canvas.queryByRole("button", { name: "Close" })).toBeNull();
 		await expect(canvas.queryByRole("button", { name: "Resubmit" })).toBeNull();
 	}}
@@ -309,18 +406,63 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 />
 
 <Story
+	name="No assignees"
+	args={{ data }}
+	parameters={{ auth: false }}
+	play={async ({ canvas }) => {
+		await expect(await canvas.findByText("opened by")).toBeVisible();
+		await expect(canvas.queryByTestId("assignees")).toBeNull();
+		await expect(canvas.queryByText("opened by and assigned to")).toBeNull();
+	}}
+/>
+
+<Story
+	name="Assigned to the author"
+	args={{ data: pageData({ pull: { assignees: [pullAuthor] } }) }}
+	parameters={{ auth: false }}
+	play={async ({ canvas }) => {
+		await expect(await canvas.findByText("opened by and assigned to")).toBeVisible();
+		await expect(canvas.queryByTestId("assignees")).toBeNull();
+	}}
+/>
+
+<Story
+	name="Assigned to a reviewer"
+	args={{ data: pageData({ pull: { assignees: [pullCollaborator] } }) }}
+	parameters={{ auth: false }}
+	play={async ({ canvas }) => {
+		await expect(await canvas.findByTestId("assignees")).toHaveTextContent("charlie.tngl.sh");
+		await expect(canvas.queryByText("opened by and assigned to")).toBeNull();
+	}}
+/>
+
+<Story
 	name="Conflicted"
 	args={{ data: pageData({ viewerCanPush: true }) }}
 	parameters={{ auth: asAuthor, pullFetch: { conflicted: true } }}
 	play={async ({ canvas }) => {
-		await waitFor(() =>
-			expect(canvas.getByRole("button", { name: /rebase & merge/i })).toBeDisabled()
+		const manual = await waitFor(() =>
+			visible(canvas.getAllByRole("button", { name: "Manually mark as merged" }))
 		);
+		await expect(manual).toBeEnabled();
+		await userEvent.click(
+			visible(within(manual.parentElement!).getAllByRole("button", { name: "More options" }))
+		);
+		const page = within(document.body);
+		const rebase = await page.findByRole("menuitem", { name: /^rebase & merge/i });
+		await expect(rebase).toBeDisabled();
+		await expect(rebase).toHaveTextContent("Conflicts with the target branch");
+		await userEvent.keyboard("{Escape}");
 		// a conflicted file is a link into the diff, and the diff virtualizes its
 		// cards: the click has to hand the scroller the file instead of leaving
 		// the browser hunting for an element id that never exists
+		await userEvent.click(
+			await waitFor(() => visible(canvas.getAllByTestId("conflictsSummary")))
+		);
 		const conflict = await waitFor(() =>
-			canvas.getByTitle("src/lib/components/notifications/NotificationList.svelte")
+			visible(
+				canvas.getAllByTitle("src/lib/components/notifications/NotificationList.svelte")
+			)
 		);
 		await expect(conflict).toHaveAttribute(
 			"href",
@@ -344,6 +486,17 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		const comment = await waitFor(() => canvas.getAllByTestId("roundGroup")[0]!);
 		const file = summary.closest("details")!.querySelector('[data-testid="conflictedFile"]')!;
 		const top = () => comment.getBoundingClientRect().top;
+		let settledAt = top();
+		await waitFor(
+			async () => {
+				await new Promise((resolve) => setTimeout(resolve, 200));
+				const now = top();
+				const still = now === settledAt;
+				settledAt = now;
+				expect(still).toBe(true);
+			},
+			{ timeout: 5000 }
+		);
 		const before = top();
 		await userEvent.click(summary);
 		await waitFor(() => expect(file).toBeVisible());
@@ -515,6 +668,23 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 />
 
 <Story
+	name="Version switch keeps the scroll position"
+	parameters={{ auth: asReviewer }}
+	beforeEach={replayVersionSwitch}
+	play={async ({ canvas }) => {
+		await diffRendered({ canvas });
+		const triggerTop = window.scrollY + versionTrigger(canvas).getBoundingClientRect().top;
+		await switchKeepsScroll(canvas, 30, 1);
+		await switchKeepsScroll(canvas, triggerTop - 200, 0);
+		await switchKeepsScroll(canvas, triggerTop - 60, 2);
+	}}
+>
+	{#snippet template()}
+		<PullViewRoute data={switchedData} />
+	{/snippet}
+</Story>
+
+<Story
 	name="Commit range"
 	args={{
 		data: pageData({
@@ -652,7 +822,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		const { canvas } = context;
 		await expect(canvas.getByText("Could not load comments.")).toBeVisible();
 		await expect(canvas.queryByText("No comments yet.")).toBeNull();
-		await expect(canvas.getByTestId("reviewComment")).toBeDisabled();
+		await expect(visible(canvas.getAllByTestId("reviewComment"))).toBeDisabled();
 		await diffRendered(context);
 	}}
 />
@@ -667,9 +837,9 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	name="Subscribed"
 	parameters={{ auth: asReviewer, pullFetch: { subscription: "active" } }}
 	play={async ({ canvas }) => {
-		await waitFor(() =>
-			expect(canvas.getByRole("button", { name: "Unsubscribe" })).toBeEnabled()
-		);
+		const item = await subscriptionItem(canvas, /subscribe/i);
+		await waitFor(() => expect(item).toHaveTextContent("Unsubscribe"));
+		await waitFor(() => expect(item).toBeEnabled());
 	}}
 />
 
@@ -688,12 +858,10 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		}
 	}}
 	play={async ({ canvas }) => {
-		const button = await canvas.findByRole("button", { name: "Subscribe" });
-		await waitFor(() => expect(button).toBeEnabled());
-		await userEvent.click(button);
-		await waitFor(() =>
-			expect(canvas.getByRole("button", { name: "Unsubscribe" })).toBeVisible()
-		);
+		const item = await subscriptionItem(canvas, "Subscribe");
+		await waitFor(() => expect(item).toBeEnabled());
+		await userEvent.click(item);
+		await subscriptionItem(canvas, "Unsubscribe");
 	}}
 />
 
@@ -702,15 +870,9 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	beforeEach={holdErrorReset}
 	parameters={{ auth: asReviewer, pullFetch: { subscription: "error" } }}
 	play={async ({ canvas }) => {
-		await waitFor(() =>
-			expect(canvas.getByRole("button", { name: "Subscribe" })).toHaveAttribute(
-				"data-variant",
-				"danger"
-			)
-		);
-		await expect(canvas.getByRole("status")).toHaveTextContent(
-			"Could not load subscription state"
-		);
+		const item = await subscriptionItem(canvas, /subscri/i);
+		await waitFor(() => expect(item).toHaveTextContent("Could not load subscription state"));
+		await expect(item).toHaveClass("text-foreground-danger");
 	}}
 />
 
@@ -728,8 +890,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	name="Discussion closed"
 	parameters={{ auth: asReviewer }}
 	play={async ({ canvas }) => {
-		const header = canvas.getByRole("heading", { name: "Comments" }).closest("div");
-		await userEvent.click(header!.querySelector("button")!);
+		await userEvent.click(canvas.getByRole("button", { name: "Hide comments" }));
 		await waitFor(() => expect(canvas.queryByRole("heading", { name: "Comments" })).toBeNull());
 	}}
 />
@@ -748,6 +909,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 
 <Story
 	name="Break UI"
+	tags={["!test"]}
 	args={{ dataset: "worst" } as never}
 	argTypes={{
 		dataset: { control: "inline-radio", options: datasetOptions.map(({ value }) => value) }

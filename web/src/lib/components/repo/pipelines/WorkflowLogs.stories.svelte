@@ -2,6 +2,7 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor } from "storybook/test";
 	import WorkflowLogs from "#lib/components/repo/pipelines/WorkflowLogs.svelte";
+	import { viewportFrame } from "#lib/components/repo/pipelines/stories/frame.ts";
 	import { isMac } from "#lib/components/ui/keyLabels.ts";
 	import {
 		cancelledWorkflowLog,
@@ -27,6 +28,7 @@
 		title: "Repo/Pipelines/WorkflowLogs",
 		component: WorkflowLogs,
 		tags: ["autodocs"],
+		decorators: [viewportFrame()],
 		args: {
 			steps: workflowLog,
 			status: "done" as const,

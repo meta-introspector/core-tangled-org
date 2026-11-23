@@ -4,7 +4,7 @@ import { listLog } from "#lib/api/knotmirror.ts";
 import { early, orNull, settle, stream } from "#lib/api/load.ts";
 import { isRedirect, parseDiffRoute, parseInterdiffRoute } from "#lib/api/pullRoute.ts";
 import { withAuthorHandles } from "#lib/api/repoIndex.ts";
-import { countCommentsByCommit } from "#lib/components/comment/comments.ts";
+import { countPinned } from "#lib/components/comment/comments.ts";
 import { didFromUri } from "#lib/api/uri.ts";
 import type { Did } from "@atcute/lexicons/syntax";
 import type { LayoutServerLoad } from "./$types";
@@ -48,12 +48,10 @@ export const load: LayoutServerLoad = async (event) => {
 			: pullPage.versionsFailed
 				? null
 				: [];
-		const commentCounts = countCommentsByCommit(pullPage.comments);
-
 		return {
 			commits: (commits ?? []).map((commit) => ({
 				...commit,
-				commentCount: commentCounts.get(commit.hash) ?? 0
+				commentCount: countPinned(pullPage.comments, commit)
 			})),
 			commitsFailed: commits === null
 		};

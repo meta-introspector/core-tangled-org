@@ -46,8 +46,9 @@ git push
 The push starts the first run. Open the repository's **Pipelines** tab
 to watch it.
 
-If a workflow file has a problem, `git push` prints it. Add
-`-o verbose-ci` to see the report when there is no problem.
+If a workflow file has an error, or a `when` condition can never match,
+`git push` prints it. Add `-o verbose-ci` to also see the workflows that were
+skipped, or a note that everything compiled cleanly.
 
 A workflow has four main parts:
 
@@ -146,9 +147,13 @@ engine: nixery
   packages and services stay from one step to the next.
 - `nixery` runs each step in a fresh container. Only the workspace
   stays between steps.
+- `namespace` runs the workflow on a Linux or macOS machine in your own
+  Namespace workspace.
 
 Use `microvm` if you are not sure. With `microvm`, `image` picks the
 image to boot: `nixos`, or a non-NixOS image such as `alpine`.
+[Engines](/docs/spindles/engines/) compares the engines and lists the
+fields each one adds.
 
 ## Tools
 
@@ -184,6 +189,9 @@ steps:
   - name: "Install go"
     command: apk add go
 ```
+
+[Engines](/docs/spindles/engines/) has the full `dependencies` syntax
+for each engine.
 
 ## Steps
 
@@ -250,8 +258,11 @@ cache:
 ```
 
 `hash` folds the content of `go.sum` into the key, so editing `go.sum`
-invalidates the cache. Caches are only used for trusted runs, and only when
-the spindle operator configured cache storage.
+invalidates the cache. Caches are only used for trusted runs. On
+`microvm` and `nixery` they need the spindle operator to have configured
+cache storage; on `namespace` they're cache volumes in your own
+workspace, which can also keep `/nix` and pulled images. See [caching on
+the namespace engine](/docs/spindles/engines/#caching).
 
 ## Cloning
 
@@ -262,6 +273,12 @@ workflow. Fetch more history when a tool needs it, such as
 ```yaml
 clone:
   depth: 50
+```
+
+Clone the entire repository:
+```yaml
+clone:
+  depth: full
 ```
 
 Skip the clone when the workflow needs nothing from the repository:
@@ -435,9 +452,10 @@ steps:
 ### Authenticate to a cloud provider without a stored key
 
 If the spindle operator enabled OIDC, set `audience` and exchange
-`TANGLED_ID_TOKEN` for short-lived cloud credentials. Configure the
-provider to trust the spindle's issuer and to check the token's
-`repository` and `ref` claims.
+`TANGLED_ID_TOKEN` for short-lived cloud credentials. This example uses
+an AWS role that trusts the spindle's issuer; [OIDC
+federation](/docs/spindles/oidc/) shows how to set that up for AWS,
+Google Cloud and others.
 
 ```yaml
 when:

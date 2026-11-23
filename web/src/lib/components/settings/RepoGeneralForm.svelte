@@ -192,11 +192,15 @@
 				<SettingsRow title="Website" stack>
 					<Input bind:value={form.website} placeholder="URL" class="w-full sm:w-80" />
 				</SettingsRow>
-				<SettingsRow title="Topics" description="List of topics separated by spaces." stack>
+				<SettingsRow
+					title="Topics"
+					description="List of topics separated by spaces or commas."
+					stack
+				>
 					<Input
 						rich
 						bind:tags={form.topics}
-						commitOn={["space", "enter"]}
+						commitOn={["space", "comma", "enter"]}
 						label="Topics"
 						placeholder="Add a topic"
 						class="w-full sm:w-80"

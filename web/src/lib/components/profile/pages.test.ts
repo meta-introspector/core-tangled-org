@@ -561,9 +561,29 @@ describe("fetchProfileActivity", () => {
 					{
 						start: "2026-09-01T00:00:00Z",
 						commits: 3,
+						commitRepoCount: 1,
+						commitRepos: [
+							{
+								repo: {
+									uri: "at://did:plc:bob/sh.tangled.repo/target",
+									did: "did:plc:target",
+									ownerDid: "did:plc:bob",
+									ownerHandle: "bob.test",
+									name: "target"
+								},
+								commits: 3,
+								recent: [
+									{
+										sha: "9a925efef6a0e6dfcd2d4317b4a1eee8752928b8",
+										subject: "Fix ref sync"
+									}
+								]
+							}
+						],
 						repos: [
 							{
 								kind: "created",
+								description: "Current work",
 								repo: {
 									uri: "at://did:plc:alice/sh.tangled.repo/current",
 									did: "did:plc:current",
@@ -578,6 +598,8 @@ describe("fetchProfileActivity", () => {
 								uri: "at://did:plc:alice/sh.tangled.repo.issue/open",
 								title: "Open issue",
 								state: "open",
+								commentCount: 4,
+								createdAt: "2026-09-03T08:15:00Z",
 								repo: {
 									uri: "at://did:plc:bob/sh.tangled.repo/target",
 									did: "did:plc:target",
@@ -591,7 +613,9 @@ describe("fetchProfileActivity", () => {
 							{
 								uri: "at://did:plc:alice/sh.tangled.repo.pull/merged",
 								title: "Merged pull",
-								state: "merged",
+								state: "completed",
+								commentCount: 0,
+								createdAt: "2026-08-28T17:40:00Z",
 								repo: {
 									uri: "at://did:plc:bob/sh.tangled.repo/target",
 									did: "did:plc:target",
@@ -605,6 +629,8 @@ describe("fetchProfileActivity", () => {
 					{
 						start: "2026-08-01T00:00:00Z",
 						commits: 0,
+						commitRepoCount: 0,
+						commitRepos: [],
 						repos: [
 							{
 								kind: "forked",
@@ -623,12 +649,16 @@ describe("fetchProfileActivity", () => {
 					{
 						start: "2026-03-01T00:00:00Z",
 						commits: 0,
+						commitRepoCount: 0,
+						commitRepos: [],
 						repos: [],
 						issues: [
 							{
 								uri: "at://did:plc:alice/sh.tangled.repo.issue/closed",
 								title: "Closed issue",
 								state: "closed",
+								commentCount: 11,
+								createdAt: "2026-03-12T09:05:00Z",
 								repo: {
 									uri: "at://did:plc:bob/sh.tangled.repo/target",
 									did: "did:plc:target",
@@ -662,18 +692,58 @@ describe("fetchProfileActivity", () => {
 		expect(activity.truncated).toBe(true);
 		expect(activity.months[0].commits).toBe(3);
 		expect(activity.months[0].repos).toMatchObject([
-			{ name: "current", ownerHandle: "alice.test", forked: false }
+			{
+				name: "current",
+				ownerHandle: "alice.test",
+				forked: false,
+				description: "Current work"
+			}
 		]);
+		expect(activity.months[0].commitRepoCount).toBe(1);
+		expect(activity.months[0].commitRepos).toEqual([
+			{
+				repo: {
+					repoDid: "did:plc:target",
+					ownerDid: "did:plc:bob",
+					ownerHandle: "bob.test",
+					name: "target"
+				},
+				commits: 3,
+				recent: [
+					{
+						sha: "9a925efef6a0e6dfcd2d4317b4a1eee8752928b8",
+						subject: "Fix ref sync"
+					}
+				]
+			}
+		]);
+		expect(activity.months[1].commitRepos).toEqual([]);
 		expect(activity.months[1].repos).toMatchObject([{ name: "fork", forked: true }]);
 		expect(activity.months[0].issues).toMatchObject([
 			{
 				rkey: "open",
 				state: "open",
-				repo: { repoDid: "did:plc:target", ownerHandle: "did:plc:bob", name: "target" }
+				commentCount: 4,
+				createdAt: "2026-09-03T08:15:00Z",
+				repo: {
+					repoDid: "did:plc:target",
+					ownerDid: "did:plc:bob",
+					ownerHandle: "did:plc:bob",
+					name: "target"
+				}
 			}
 		]);
-		expect(activity.months[0].pulls).toMatchObject([{ rkey: "merged", state: "merged" }]);
-		expect(activity.months[2].issues).toMatchObject([{ rkey: "closed", state: "closed" }]);
+		expect(activity.months[0].pulls).toMatchObject([
+			{
+				rkey: "merged",
+				state: "completed",
+				commentCount: 0,
+				createdAt: "2026-08-28T17:40:00Z"
+			}
+		]);
+		expect(activity.months[2].issues).toMatchObject([
+			{ rkey: "closed", state: "closed", commentCount: 11, createdAt: "2026-03-12T09:05:00Z" }
+		]);
 	});
 });
 

@@ -521,7 +521,7 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 
 	wf, err := realEngine.InitWorkflow(twf, tpl)
 	if err != nil {
-		rejectError("init workflow: ", err, millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE)
+		rejectError("", err, millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE)
 		return
 	}
 	if e.quotaClient != nil {
@@ -881,6 +881,13 @@ func (e *Executor) Drain(ctx context.Context) error {
 		e.idleCh = idleCh
 	}
 	e.mu.Unlock()
+
+	// idle debug holds keep workflows alive through drain
+	for _, eng := range e.engines {
+		if holder, ok := eng.(interface{ StopDebugHolds() }); ok {
+			holder.StopDebugHolds()
+		}
+	}
 
 	snapshotDone := make(chan struct{})
 	go func() {

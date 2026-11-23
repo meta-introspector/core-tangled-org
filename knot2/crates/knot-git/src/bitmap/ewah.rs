@@ -139,7 +139,7 @@ mod tests {
         out
     }
 
-    fn walk(bytes: &[u8]) -> Result<Vec<(usize, u64)>, GitError> {
+    fn decode_runs(bytes: &[u8]) -> Result<Vec<(usize, u64)>, GitError> {
         let (vector, _) = Ewah::decode(bytes)?;
         let mut seen = Vec::new();
         vector.for_each_word(|index, word| {
@@ -152,18 +152,21 @@ mod tests {
     #[test]
     fn rejects_truncation_and_words_past_the_bit_count() {
         assert_eq!(
-            walk(&encode(128, &[1 | 1 << 1 | 1 << 33, 5])).unwrap(),
+            decode_runs(&encode(128, &[1 | 1 << 1 | 1 << 33, 5])).unwrap(),
             vec![(0, !0), (1, 5)]
         );
         let whole = encode(64, &[1 << 33, 5]);
-        assert!(walk(&whole[..whole.len() - 1]).is_err());
-        assert!(walk(&encode(64, &[2 << 1])).is_err(), "run past num_bits");
+        assert!(decode_runs(&whole[..whole.len() - 1]).is_err());
         assert!(
-            walk(&encode(64, &[2 << 33, 1, 2])).is_err(),
+            decode_runs(&encode(64, &[2 << 1])).is_err(),
+            "run past num_bits"
+        );
+        assert!(
+            decode_runs(&encode(64, &[2 << 33, 1, 2])).is_err(),
             "literal past num_bits"
         );
         assert!(
-            walk(&encode(64, &[1 << 33])).is_err(),
+            decode_runs(&encode(64, &[1 << 33])).is_err(),
             "missing literal word"
         );
     }

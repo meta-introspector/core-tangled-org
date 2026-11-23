@@ -5,7 +5,7 @@ use gix::bstr::BString;
 use knot_types::{Oid, ParseError};
 
 use crate::error::{GitError, backend};
-use crate::objects::MAX_TREE_DEPTH;
+use crate::objects::{MAX_TREE_DEPTH, TreeOid};
 use crate::repo::Repo;
 
 const TAR_BLOCK: u64 = 512;
@@ -97,19 +97,13 @@ impl TreePrefix {
     }
 }
 
+reads_delegates! {
+    peel_to_tree(oid: Oid) -> TreeOid,
+}
 impl Repo {
-    pub fn peel_to_tree(&self, oid: Oid) -> Result<Oid, GitError> {
-        self.git()
-            .find_object(oid.object_id())
-            .map_err(backend)?
-            .peel_to_tree()
-            .map(|tree| Oid::from(tree.id))
-            .map_err(backend)
-    }
-
     pub fn write_archive(
         &self,
-        tree: Oid,
+        tree: TreeOid,
         format: ArchiveFormat,
         prefix: Option<&TreePrefix>,
         limit: ArchiveLimit,

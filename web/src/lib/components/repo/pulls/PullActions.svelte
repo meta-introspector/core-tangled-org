@@ -1,14 +1,10 @@
 <script module lang="ts">
 	export type MergeStyle = "rebase" | "merge" | "manual";
 
-	const MERGE_STYLES: {
-		style: MergeStyle;
-		label: string;
-		buttonLabel: string;
-	}[] = [
-		{ style: "rebase", label: "Rebase", buttonLabel: "Rebase & merge" },
-		{ style: "merge", label: "Merge", buttonLabel: "Merge" },
-		{ style: "manual", label: "Manually mark as merged", buttonLabel: "Merge manually" }
+	const MERGE_STYLES: { style: MergeStyle; label: string }[] = [
+		{ style: "rebase", label: "Rebase & merge" },
+		{ style: "merge", label: "Merge" },
+		{ style: "manual", label: "Manually mark as merged" }
 	];
 </script>
 
@@ -17,11 +13,12 @@
 	import GitMerge from "$icon/git-merge";
 	import GitPullRequest from "$icon/git-pull-request";
 	import GitPullRequestClosed from "$icon/git-pull-request-closed";
-	import Button from "#lib/components/ui/Button.svelte";
+	import Button, { type ButtonVariants } from "#lib/components/ui/Button.svelte";
 	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
 	import { mobile } from "#lib/mobile.svelte.ts";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import SplitButton from "#lib/components/ui/SplitButton.svelte";
+	import type { DropdownProps } from "#lib/components/ui/Dropdown.svelte";
 	import Spinner from "#lib/components/ui/Spinner.svelte";
 	import type { MirrorWait } from "#lib/components/repo/pulls/mirrorBehind.ts";
 	import type { TicketState } from "#lib/api/records.ts";
@@ -43,6 +40,9 @@
 		onDeleteBranch?: () => void;
 		loading?: boolean;
 		error?: string;
+		menuSide?: DropdownProps["side"];
+		notices?: boolean;
+		size?: ButtonVariants["size"];
 	}
 
 	let {
@@ -57,10 +57,12 @@
 		onMerge,
 		onDeleteBranch,
 		loading = false,
-		error
+		error,
+		menuSide = "top",
+		notices = true,
+		size
 	}: Props = $props();
 
-	let mergeChoice = $state(0);
 	let deleteConfirmOpen = $state(false);
 	let closeConfirmOpen = $state(false);
 
@@ -74,21 +76,32 @@
 		onChangeState?.("closed");
 	};
 
-	const options = $derived(
-		MERGE_STYLES.map((option) => ({
-			icon: GitMerge,
-			label: option.label,
-			buttonLabel: option.buttonLabel,
-			onclick: () => onMerge?.(option.style)
-		}))
+	const blockedReason = $derived(
+		conflicted
+			? "Conflicts with the target branch. Rebase and resubmit the pull request to merge."
+			: waitingForMirror
+				? "Available once this pull is prepared."
+				: undefined
 	);
-	const armed = $derived(MERGE_STYLES[Math.min(mergeChoice, MERGE_STYLES.length - 1)]);
+
+	const options = $derived(
+		MERGE_STYLES.map((option) => {
+			const blocked = option.style !== "manual" && !!blockedReason;
+			return {
+				icon: GitMerge,
+				label: option.label,
+				description: blocked ? blockedReason : undefined,
+				disabled: blocked,
+				onclick: () => onMerge?.(option.style)
+			};
+		})
+	);
 </script>
 
-<div class="flex gap-1.5">
+<div class="flex gap-xs">
 	{#if pullState === "open"}
 		{#if canChangeState}
-			<Button icon={GitPullRequestClosed} disabled={loading} onclick={requestClose}
+			<Button icon={GitPullRequestClosed} {size} disabled={loading} onclick={requestClose}
 				>Close</Button
 			>
 		{/if}
@@ -96,11 +109,11 @@
 			<SplitButton
 				class="flex-1"
 				variant="primary"
-				side="top"
-				bind:selected={mergeChoice}
+				side={menuSide}
+				menuClass="w-80"
+				{size}
 				{options}
 				{loading}
-				disabled={armed.style !== "manual" && (conflicted || !!waitingForMirror)}
 			/>
 		{/if}
 	{:else}
@@ -108,6 +121,7 @@
 			<Button
 				class="flex-1"
 				icon={GitPullRequest}
+				{size}
 				disabled={loading}
 				onclick={() => onChangeState?.("open")}
 			>
@@ -119,6 +133,7 @@
 				variant="destructive"
 				class="flex-1"
 				icon={Trash2}
+				{size}
 				{loading}
 				onclick={() => (deleteConfirmOpen = true)}
 			>
@@ -127,7 +142,7 @@
 		{/if}
 	{/if}
 </div>
-{#if pullState === "open" && canMerge && waitingForMirror}
+{#if notices && pullState === "open" && canMerge && waitingForMirror}
 	<div
 		data-testid="mirrorWait"
 		data-state={waitingForMirror}
@@ -144,7 +159,9 @@
 		{/if}
 	</div>
 {/if}
-<ErrorAlert label={error} />
+{#if notices}
+	<ErrorAlert label={error} />
+{/if}
 <ConfirmModal
 	bind:open={deleteConfirmOpen}
 	title="Delete branch {branch}?"

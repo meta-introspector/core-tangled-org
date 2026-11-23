@@ -17,9 +17,9 @@ import (
 	"github.com/bluesky-social/indigo/atproto/atclient"
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"github.com/bluesky-social/indigo/util/ssrf"
 	"github.com/samber/lo"
 	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/netutil"
 	"tangled.org/core/repoident"
 )
 
@@ -68,7 +68,7 @@ func loadRepo(ctx context.Context, cfg *Config, dir identity.Directory, repoDID 
 	if pds == "" {
 		return nil, fmt.Errorf("repoDid %s has no atproto_pds service", repoDID)
 	}
-	out, err := atproto.RepoGetRecord(ctx, &atclient.APIClient{Host: pds, Client: &http.Client{Transport: ssrf.PublicOnlyTransport()}}, "", org_tangled.RepoManifestNSID, repoDID.String(), "self")
+	out, err := atproto.RepoGetRecord(ctx, &atclient.APIClient{Host: pds, Client: &http.Client{Transport: netutil.SSRFTransport(cfg.AllowPrivateNetworks)}}, "", org_tangled.RepoManifestNSID, repoDID.String(), "self")
 	if err != nil {
 		return nil, fmt.Errorf("manifest of %s on %s: %w", repoDID, pds, err)
 	}

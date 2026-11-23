@@ -11,6 +11,7 @@ import type { Main as DeclarationRecord } from "#lib/api/lexicons/types/org/tang
 import { mainSchema as deleteRepoSchema } from "#lib/api/lexicons/types/org/tangled/repo/deleteRepo.ts";
 import { createRecord, deleteRecord, readRecord, type WrittenRecord } from "#lib/api/write.ts";
 import { pingIndexNow } from "#lib/api/indexnow.ts";
+import { sleep } from "#lib/sleep.ts";
 import { serviceDidForHost } from "#lib/auth/agent.ts";
 
 const DECLARATION_COLLECTION = nsidOf("org.tangled.repo.declaration");
@@ -89,12 +90,6 @@ export const branchNameProblem = (branch: string): string | undefined => {
 
 const messageOf = (cause: unknown): string =>
 	cause instanceof Error ? cause.message : String(cause);
-
-const sleep = (milliseconds: number): Promise<void> => {
-	const { promise, resolve } = Promise.withResolvers<void>();
-	setTimeout(resolve, milliseconds);
-	return promise;
-};
 
 // without needBranches this only says the mirror knows the repo, it answers 404 until it does
 const isMirrored = async (mirror: BobbinContext, repo: Did, needBranches: boolean) => {

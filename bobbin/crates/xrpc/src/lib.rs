@@ -57,7 +57,7 @@ use bobbin_types::org_tangled::key::ssh_key::{SshKey, SshKeyGetRecordOutput, Ssh
 use bobbin_types::org_tangled::label::definition::{
     Definition as LabelDefinition, DefinitionRecord as LabelDefinitionRecord,
 };
-use bobbin_types::org_tangled::repo::artifact::{Artifact, ArtifactRecord};
+use bobbin_types::org_tangled::repo::artifact::{Artifact, ArtifactRecord, ArtifactSubject};
 use bobbin_types::org_tangled::repo::manifest::{
     Manifest, ManifestGetRecordOutput, ManifestRecord,
 };
@@ -686,9 +686,63 @@ pub fn router(state: AppState) -> Router {
 struct LatencyFreeTrace;
 
 async fn did_document(State(state): State<AppState>) -> Response {
-    match &state.signer {
-        Some(signer) => Json(signer.did_document()).into_response(),
+    use service_auth::ServiceAuth;
+
+    match service_did_document(state.service_did().as_str(), state.signer.as_deref()) {
+        Some(doc) => ([(CONTENT_TYPE, "application/did+json")], Json(doc)).into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+fn service_did_document(did: &str, signer: Option<&ServiceSigner>) -> Option<serde_json::Value> {
+    use serde_json::{Value, json};
+
+    let signed = signer.map(ServiceSigner::did_document);
+    let Some(authority) = did.strip_prefix("did:web:").filter(|s| !s.contains(':')) else {
+        return signed;
+    };
+    let Ok(endpoint) = url::Url::parse(&format!("https://{}", authority.replace("%3A", ":")))
+    else {
+        return signed;
+    };
+    let mut doc = signed.unwrap_or_else(|| {
+        json!({
+            "@context": ["https://www.w3.org/ns/did/v1"],
+            "id": did,
+        })
+    });
+    let service = json!({
+        "id": "#tangled_bobbin",
+        "type": "TangledBobbin",
+        "serviceEndpoint": endpoint.origin().ascii_serialization(),
+    });
+    match doc.get_mut("service") {
+        Some(Value::Array(services)) => services.push(service),
+        _ => doc["service"] = json!([service]),
+    }
+    Some(doc)
+}
+
+#[cfg(test)]
+mod did_document_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_service_did_document_does_not_require_a_signer() {
+        let did = "did:web:api.example.com%3A8443";
+        let doc = service_did_document(did, None).unwrap();
+        assert_eq!(doc["id"], did);
+        assert_eq!(
+            doc["service"],
+            json!([{
+                "id": "#tangled_bobbin",
+                "type": "TangledBobbin",
+                "serviceEndpoint": "https://api.example.com:8443",
+            }]),
+        );
+        assert!(service_did_document("did:plc:local", None).is_none());
+        assert!(service_did_document("did:web:api.example.com:path", None).is_none());
     }
 }
 
@@ -3525,10 +3579,13 @@ mod legacy_title_tests {
 
     #[test]
     fn an_origin_legacy_title_survives_the_serve_boundary() {
-        use bobbin_types::org_tangled::track::ticket::Ticket;
+        use bobbin_types::org_tangled::track::ticket::{Ticket, TicketTitle};
         let legacy = br#"{"$type":"org.tangled.track.ticket","title":"Notice to akai","state":"open","createdAt":"2026-10-23T12:04:35+03:00"}"#;
         let ticket: Ticket<DefaultStr> = deserialize_record(legacy).unwrap();
-        assert_eq!(ticket.title.text.as_str(), "Notice to akai");
+        let TicketTitle::MarkdownInline(title) = &ticket.title else {
+            panic!("expected inline title")
+        };
+        assert_eq!(title.text.as_str(), "Notice to akai");
         let err = deserialize_record::<Ticket<DefaultStr>>(
             br#"{"$type":"org.tangled.track.ticket","title":17,"state":"open","createdAt":"2026-10-23T12:04:35+03:00"}"#,
         )
@@ -4008,7 +4065,9 @@ fn map_proxy_error(err: KnotProxyError) -> XrpcError {
         }
         KnotProxyError::Redirect(e) => XrpcError::UpstreamUnavailable(format!("redirect: {e}")),
         KnotProxyError::Transport(e) => XrpcError::UpstreamUnavailable(format!("transport: {e}")),
-        KnotProxyError::Upstream(s) => XrpcError::UpstreamUnavailable(format!("status {s}")),
+        KnotProxyError::Upstream { status, .. } => {
+            XrpcError::UpstreamUnavailable(format!("status {status}"))
+        }
     }
 }
 
@@ -4205,10 +4264,12 @@ async fn artifacts_by_oid(
     .fold(
         std::collections::HashMap::<String, Vec<RecordView<Artifact<DefaultStr>>>>::new(),
         |mut by_oid, view: RecordView<Artifact<DefaultStr>>| async move {
-            by_oid
-                .entry(AsRef::<str>::as_ref(&view.value.subject.oid).to_owned())
-                .or_default()
-                .push(view);
+            if let ArtifactSubject::Oid(subject) = &view.value.subject {
+                by_oid
+                    .entry(AsRef::<str>::as_ref(&subject.oid).to_owned())
+                    .or_default()
+                    .push(view);
+            }
             by_oid
         },
     )

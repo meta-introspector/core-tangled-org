@@ -14,8 +14,9 @@ use bobbin_types::{
         },
         temp::repo::get_repo_by_name::{self, GitInfo},
         track::{
-            TicketViewDetailed, get_ticket_view,
-            ticket::{Ticket, TicketRecord},
+            TicketViewDetailed, TicketViewDetailedBody, TicketViewDetailedTangledLabelsItem,
+            TicketViewDetailedTitle, get_ticket_view,
+            ticket::{Ticket, TicketBody, TicketRecord, TicketTangledLabelsItem, TicketTitle},
         },
     },
 };
@@ -105,10 +106,28 @@ pub(crate) async fn get_ticket_view(
             cid: body.cid.clone(),
             repo,
             author,
-            title: ticket.title,
-            body: ticket.body,
+            title: match ticket.title {
+                TicketTitle::MarkdownInline(t) => TicketViewDetailedTitle::MarkdownInline(t),
+                TicketTitle::Unknown(d) => TicketViewDetailedTitle::Unknown(d),
+            },
+            body: ticket.body.map(|b| match b {
+                TicketBody::Markdown(b) => TicketViewDetailedBody::Markdown(b),
+                TicketBody::Unknown(d) => TicketViewDetailedBody::Unknown(d),
+            }),
             state: ticket.state,
-            tangled_labels: ticket.tangled_labels,
+            tangled_labels: ticket.tangled_labels.map(|labels| {
+                labels
+                    .into_iter()
+                    .map(|l| match l {
+                        TicketTangledLabelsItem::LabelToken(t) => {
+                            TicketViewDetailedTangledLabelsItem::LabelToken(t)
+                        }
+                        TicketTangledLabelsItem::Unknown(d) => {
+                            TicketViewDetailedTangledLabelsItem::Unknown(d)
+                        }
+                    })
+                    .collect()
+            }),
             assignees: ticket.assignees,
             target_branch: ticket.target_branch,
             created_at: ticket.created_at,

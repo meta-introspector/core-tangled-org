@@ -15,8 +15,7 @@ use bobbin_ingest::{
     Validation, WarmingBuffer, run as run_ingest,
 };
 use bobbin_knot_proxy::{
-    FailureThreshold, FillConfig, KnotHttpConfig, KnotProxy, KnotProxyConfig, MirrorProxy,
-    TicketAuthors,
+    FillConfig, KnotHttpConfig, KnotProxy, KnotProxyConfig, MirrorProxy, TicketAuthors,
 };
 use bobbin_languages::{LanguageIndex, MirrorSource, RepoHeads};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore, RecordStore};
@@ -267,23 +266,11 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         limiter: limiter.clone(),
         budget,
     });
-    let breaker_threshold =
-        FailureThreshold::new(cfg.mirror.breaker_threshold).context("mirror.breaker_threshold")?;
-    let breaker_cooldown = Duration::from_secs(cfg.mirror.breaker_cooldown_secs);
     let mirror = cfg
         .mirror
         .url
         .as_ref()
-        .map(|url| {
-            MirrorProxy::with_breaker(
-                url,
-                clock.clone(),
-                hasher.clone(),
-                breaker_threshold,
-                breaker_cooldown,
-            )
-            .map(Arc::new)
-        })
+        .map(|url| MirrorProxy::new(url, clock.clone(), hasher.clone()).map(Arc::new))
         .transpose()
         .context("mirror.url")?;
     match mirror.as_ref() {

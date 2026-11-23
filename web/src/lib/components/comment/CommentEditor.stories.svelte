@@ -44,6 +44,17 @@
 <!-- composing a new comment: empty, "Comment" label, no cancel -->
 <Story name="Compose" />
 
+<Story
+	name="Tab from the text to the submit button"
+	parameters={{ auth: true }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.type(canvas.getByPlaceholderText(/add to the discussion/i), "hello");
+		await userEvent.tab();
+		await expect(canvas.getByRole("button", { name: "Comment" })).toHaveFocus();
+	}}
+/>
+
 <!-- editing an existing comment: prefilled body, "Save" label, cancel available -->
 <Story name="Editing" args={editArgs} />
 

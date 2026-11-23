@@ -9,6 +9,7 @@ import {
 	discussion,
 	flow,
 	hydrant,
+	issueStateButton,
 	knot,
 	link,
 	not,
@@ -25,9 +26,10 @@ import {
 	testid,
 	through,
 	ticketId,
-	within
+	within,
+	declarationId
 } from "../harness/flow";
-import { sleep, until, type Written } from "../harness/net";
+import { sleep, stamp, until, type Written } from "../harness/net";
 import { answerWith, commented, jsonError, note } from "../harness/shared";
 
 const stateChangeAlert = testid("stateChangeError");
@@ -245,6 +247,32 @@ flow("creating an issue the knot saved while bobbin was slow does not make a sec
 		expect(stored.filter((record) => record.value.title.text === slowTitle)).toHaveLength(1);
 	});
 
+let slowRepoName = "";
+
+flow("when you create a repo, and bobbin ingests too slow for whatever reason, we still end up actually creating repo below a decent timeout")
+	.actor("owner")
+	.member()
+	.step("pick a name", async () => {
+		slowRepoName = `e2e-${stamp()}`;
+	})
+
+	.open(page.newRepo)
+	.step("bobbin will return NotSettled 2 times", (ctx: Ctx) => {
+		let served = 0;
+		return ctx.page.route(bobbinWait, (route) => {
+			served += 1;
+			return served <= 2
+				? route.fulfill(jsonError(504, "NotSettled", "record has not been ingested yet"))
+				: route.fallback();
+		});
+	})
+	.fill(testid("name"), () => slowRepoName)
+	.click(testid("submit"))
+	.traceNewRepo(() => slowRepoName, through(pds, hydrant, bobbin))
+	.sendsNothing(declarationId)
+	.at(page.repo, 45_000)
+	.sees(testid("emptyRepoNote"));
+
 flow("closing an issue the knot took while bobbin was slow shows it closed")
 	.actor("owner")
 	.repo()
@@ -252,15 +280,15 @@ flow("closing an issue the knot took while bobbin was slow shows it closed")
 
 	.open(page.issue(ticketId))
 	.step("bobbin fails the page's wait", bobbinFails)
-	.click(testid("requestStateChange", { state: "open" }))
+	.click(issueStateButton("open"))
 	.sends(ticketId, knot, replacing(ticketId, { state: "closed" }), "put")
 	.trace(ticketId, through(knot, hydrant, bobbin))
 	.knotStored(ticketId, "closed")
 	.sees(stateChangeAlert)
-	.sees(testid("requestStateChange", { state: "closed" }))
+	.sees(issueStateButton("closed"))
 	.step("bobbin answers the page again", bobbinRecovers)
 	.reload()
-	.sees(testid("requestStateChange", { state: "closed" }));
+	.sees(issueStateButton("closed"));
 
 // guards openTicket and openComment against probing, since a failed probe falls back to the pds
 const probedTitle = "written while the probe fails";

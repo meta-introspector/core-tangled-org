@@ -20,7 +20,7 @@ Tangled:
 2. Authorize the importer to grant read access to your GitHub account.
 3. Configure repositories and migrate them!
 
-The importer requries read-only access to your GitHub account, and you
+The importer requires read-only access to your GitHub account, and you
 can revoke access once repositories are imported. If you wish to avoid
 the tool, you can also migrate without it, as done below.
 

@@ -88,3 +88,27 @@ async fn a_push_is_queued_for_the_spindle_even_when_it_asks_to_skip_ci() {
         ]
     );
 }
+
+#[tokio::test]
+async fn a_verbose_ci_push_is_queued_with_its_option_for_the_spindle_to_act_on() {
+    let (world, did, work) = seeded().await;
+    let addr = serve_pushes(&world).await;
+
+    let (ok, detail) = http_push(
+        work.path(),
+        addr,
+        &did,
+        &owner(),
+        &["--push-option=verbose-ci", "main"],
+    )
+    .await;
+    assert!(ok, "verbose-ci push failed: {detail}");
+
+    assert_eq!(
+        queued_refs(&world),
+        [(
+            "refs/heads/main".to_string(),
+            vec!["verbose-ci".to_string()]
+        )]
+    );
+}

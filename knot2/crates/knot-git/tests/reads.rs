@@ -2,8 +2,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use knot_git::{
-    BinaryBudget, BinaryDiff, CommitRange, EntryKind, FileChange, FilePatch, GitError, Layout,
-    LineCount, LogLimit, LogSkip, PatchBody, Repo,
+    BinaryBudget, BinaryDiff, CommitOid, CommitRange, EntryKind, FileChange, FilePatch, GitError,
+    Layout, LineCount, LogLimit, LogSkip, PatchBody, Repo,
 };
 use knot_types::{Listing, Oid, RefName, RepoDid, RepoPath};
 
@@ -13,8 +13,8 @@ fn rp(path: &str) -> RepoPath {
 
 fn patches_of(
     bare: &Repo,
-    base: Option<Oid>,
-    head: Oid,
+    base: Option<CommitOid>,
+    head: CommitOid,
     budget: &mut BinaryBudget,
 ) -> Vec<FilePatch> {
     bare.commit_patches(knot_git::PatchRange { base, head }, budget)
@@ -72,14 +72,23 @@ fn typed_reads_over_a_seeded_repo() {
     assert_eq!(head_ref.name.as_str(), "main");
     assert_eq!(head_ref.target, head);
 
-    let commit = bare.find_commit(head).unwrap();
-    assert_eq!(commit.id, head);
-    assert_eq!(commit.tree, tree);
-    assert_eq!(commit.parents, vec![parent]);
+    let commit = bare
+        .find_commit(bare.peel_to_commit(head).unwrap())
+        .unwrap();
+    assert_eq!(commit.id.oid(), head);
+    assert_eq!(commit.tree.oid(), tree);
+    assert_eq!(
+        commit
+            .parents
+            .iter()
+            .map(|parent| parent.oid())
+            .collect::<Vec<_>>(),
+        vec![parent]
+    );
     assert_eq!(commit.author.name.as_str(), "nel");
     assert!(commit.message.starts_with("third"));
 
-    let tree_entries = bare.find_tree(tree).unwrap();
+    let tree_entries = bare.find_tree(bare.peel_to_tree(tree).unwrap()).unwrap();
     let names: Vec<&str> = tree_entries
         .entries
         .iter()
@@ -170,13 +179,17 @@ fn typed_reads_over_a_rich_repo() {
     let base = Oid::from_hex(&git(work, &["rev-parse", "HEAD~2"])).unwrap();
     let root = Oid::from_hex(&git(work, &["rev-parse", "HEAD~3"])).unwrap();
 
+    let head_commit = bare.peel_to_commit(head).unwrap();
+    let parent_commit = bare.peel_to_commit(parent).unwrap();
+    let base_commit = bare.peel_to_commit(base).unwrap();
+    let root_commit = bare.peel_to_commit(root).unwrap();
     assert_eq!(bare.resolve_revision("main"), Some(head));
     assert_eq!(bare.resolve_revision("HEAD"), Some(head));
     assert_eq!(bare.resolve_revision(&head.to_hex()), Some(head));
     assert_eq!(bare.resolve_revision("does-not-exist"), None);
     let tag_object = bare.resolve_revision("v1.0.0").unwrap();
     assert_eq!(
-        bare.peel_to_commit(tag_object).unwrap(),
+        bare.peel_to_commit(tag_object).unwrap().oid(),
         Oid::from_hex(&git(work, &["rev-parse", "v1.0.0^{commit}"])).unwrap(),
         "annotated tag peels to its commit"
     );
@@ -186,14 +199,14 @@ fn typed_reads_over_a_rich_repo() {
         .map(str::to_string)
         .collect();
     let (walked, total) = bare
-        .log_window(head, LogSkip::new(0), LogLimit::new(100))
+        .log_window(head_commit, LogSkip::new(0), LogLimit::new(100))
         .unwrap();
     let walked: Vec<String> = walked.iter().map(|commit| commit.id.to_hex()).collect();
     assert_eq!(walked, expected, "log order matches git rev-list");
     assert_eq!(total, expected.len());
 
     let (page, total) = bare
-        .log_window(head, LogSkip::new(1), LogLimit::new(2))
+        .log_window(head_commit, LogSkip::new(1), LogLimit::new(2))
         .unwrap();
     assert_eq!(page.len(), 2);
     assert_eq!(page[0].id.to_hex(), expected[1]);
@@ -201,7 +214,7 @@ fn typed_reads_over_a_rich_repo() {
     assert_eq!(total, expected.len(), "window still reports full count");
 
     let between: Vec<String> = bare
-        .commits_between(CommitRange { base, head }, LogLimit::new(100))
+        .commits_between(base_commit, head_commit, LogLimit::new(100))
         .unwrap()
         .iter()
         .map(|oid| oid.to_hex())
@@ -213,15 +226,18 @@ fn typed_reads_over_a_rich_repo() {
             .collect();
     assert_eq!(between, expected_between);
     assert_eq!(
-        bare.commits_between(CommitRange { base, head }, LogLimit::new(1))
+        bare.commits_between(base_commit, head_commit, LogLimit::new(1))
             .unwrap()
             .len(),
         1,
         "walk stops at limit instead of collecting full range"
     );
-    assert_eq!(bare.merge_base(head, base).unwrap(), Some(base));
+    assert_eq!(
+        bare.merge_base(head_commit, base_commit).unwrap(),
+        Some(base_commit)
+    );
 
-    let commit = bare.find_commit(head).unwrap();
+    let commit = bare.find_commit(head_commit).unwrap();
     assert_eq!(commit.author.name.as_str(), "nel");
     assert!(commit.pgp_signature.is_none());
     assert!(commit.extra_headers.is_empty());
@@ -258,7 +274,7 @@ fn typed_reads_over_a_rich_repo() {
         "tag info id is tag object itself"
     );
 
-    let tree_root = bare.tree_entries_at(head, None).unwrap().unwrap();
+    let tree_root = bare.tree_entries_at(head_commit, None).unwrap().unwrap();
     let names: Vec<&str> = tree_root.iter().map(|entry| entry.name.as_str()).collect();
     assert_eq!(names, vec!["a.txt", "src"]);
     let a = tree_root
@@ -272,26 +288,29 @@ fn typed_reads_over_a_rich_repo() {
     assert_eq!(src.size, 0);
 
     let sub = bare
-        .tree_entries_at(head, Some(&rp("src")))
+        .tree_entries_at(head_commit, Some(&rp("src")))
         .unwrap()
         .unwrap();
     assert_eq!(sub.len(), 1);
     assert_eq!(sub[0].name, "lib.rs");
     assert_eq!(
-        bare.tree_entries_at(head, Some(&rp("a.txt")))
+        bare.tree_entries_at(head_commit, Some(&rp("a.txt")))
             .unwrap()
             .unwrap(),
         Vec::new(),
         "file path lists as empty"
     );
     assert!(
-        bare.tree_entries_at(head, Some(&rp("missing")))
+        bare.tree_entries_at(head_commit, Some(&rp("missing")))
             .unwrap()
             .is_none()
     );
     assert!(RepoPath::new("../escape").is_err());
 
-    let entry = bare.entry_at(head, &rp("src/lib.rs")).unwrap().unwrap();
+    let entry = bare
+        .entry_at(head_commit, &rp("src/lib.rs"))
+        .unwrap()
+        .unwrap();
     assert_eq!(
         entry.oid,
         Oid::from_hex(&git(work, &["rev-parse", "HEAD:src/lib.rs"])).unwrap()
@@ -299,7 +318,9 @@ fn typed_reads_over_a_rich_repo() {
 
     let deadline = Some(std::time::Instant::now() + std::time::Duration::from_secs(10));
     let names: Vec<String> = tree_root.iter().map(|entry| entry.name.clone()).collect();
-    let attributed = bare.last_commits(head, None, &names, deadline).unwrap();
+    let attributed = bare
+        .last_commits(head_commit, None, &names, deadline)
+        .unwrap();
     assert_eq!(
         attributed["a.txt"].id.to_hex(),
         git(work, &["log", "-1", "--format=%H", "--", "a.txt"])
@@ -310,14 +331,24 @@ fn typed_reads_over_a_rich_repo() {
     );
     assert_eq!(attributed["a.txt"].subject, "extend a");
     let nested = bare
-        .last_commits(head, Some(&rp("src")), &["lib.rs".to_string()], deadline)
+        .last_commits(
+            head_commit,
+            Some(&rp("src")),
+            &["lib.rs".to_string()],
+            deadline,
+        )
         .unwrap();
     assert_eq!(
         nested["lib.rs"].id.to_hex(),
         git(work, &["log", "-1", "--format=%H", "--", "src/lib.rs"])
     );
 
-    let patches = patches_of(&bare, Some(parent), head, &mut BinaryBudget::Omit);
+    let patches = patches_of(
+        &bare,
+        Some(parent_commit),
+        head_commit,
+        &mut BinaryBudget::Omit,
+    );
     assert_eq!(patches.len(), 1);
     let patch = &patches[0];
     assert_eq!(patch.path.as_str(), "src/lib.rs");
@@ -344,7 +375,7 @@ fn typed_reads_over_a_rich_repo() {
         vec!["pub fn nel() {}\n", "pub fn teq() {}\n"]
     );
 
-    let initial = patches_of(&bare, None, root, &mut BinaryBudget::Omit);
+    let initial = patches_of(&bare, None, root_commit, &mut BinaryBudget::Omit);
     assert_eq!(initial.len(), 1);
     assert_eq!(initial[0].status, knot_git::PatchStatus::Added);
     assert_eq!(
@@ -356,20 +387,14 @@ fn typed_reads_over_a_rich_repo() {
 
     let tag_commit = bare.peel_to_commit(tag_object).unwrap();
     assert_eq!(
-        bare.changed_paths(knot_git::PatchRange {
-            base: None,
-            head: tag_object,
-        })
-        .unwrap(),
-        bare.changed_paths(knot_git::PatchRange {
-            base: None,
-            head: tag_commit,
-        })
-        .unwrap(),
+        tag_commit, parent_commit,
         "an annotated tag peels to its commit before the trees are diffed"
     );
     let created = bare
-        .changed_paths(knot_git::PatchRange { base: None, head })
+        .changed_paths(knot_git::PatchRange {
+            base: None,
+            head: head_commit,
+        })
         .unwrap();
     assert_eq!(
         created.paths(),
@@ -492,9 +517,18 @@ fn reachable_from_public_excludes_cob_only_commits() {
     let head = Oid::from_hex(&git(work, &["rev-parse", "HEAD"])).unwrap();
     let ancestor = Oid::from_hex(&git(work, &["rev-parse", "HEAD~2"])).unwrap();
     let tag_commit = Oid::from_hex(&git(work, &["rev-parse", "v1.0.0^{commit}"])).unwrap();
-    assert!(bare.reachable_from_public(head).unwrap());
-    assert!(bare.reachable_from_public(ancestor).unwrap());
-    assert!(bare.reachable_from_public(tag_commit).unwrap());
+    assert!(
+        bare.reachable_from_public(bare.peel_to_commit(head).unwrap())
+            .unwrap()
+    );
+    assert!(
+        bare.reachable_from_public(bare.peel_to_commit(ancestor).unwrap())
+            .unwrap()
+    );
+    assert!(
+        bare.reachable_from_public(bare.peel_to_commit(tag_commit).unwrap())
+            .unwrap()
+    );
 
     commit_file(work, "hidden.txt", "secret\n", "hidden");
     let hidden = Oid::from_hex(&git(work, &["rev-parse", "HEAD"])).unwrap();
@@ -511,7 +545,9 @@ fn reachable_from_public_excludes_cob_only_commits() {
     let bare = layout.open(&did).unwrap();
     assert!(bare.contains(hidden), "object lives in odb");
     assert!(
-        !bare.reachable_from_public(hidden).unwrap(),
+        !bare
+            .reachable_from_public(bare.peel_to_commit(hidden).unwrap())
+            .unwrap(),
         "commit held only by cob ref isn't reachable from any public ref"
     );
 }
@@ -570,13 +606,16 @@ fn extended_history_reads() {
     let bare = layout.open(&did).unwrap();
     let linked = Oid::from_hex(&git(work, &["rev-parse", "HEAD"])).unwrap();
     assert!(
-        bare.tree_entries_at(linked, Some(&rp("vendor/dep")))
-            .unwrap()
-            .is_none(),
+        bare.tree_entries_at(
+            bare.peel_to_commit(linked).unwrap(),
+            Some(&rp("vendor/dep"))
+        )
+        .unwrap()
+        .is_none(),
         "submodule path isn't found"
     );
     assert!(
-        bare.tree_entries_at(linked, Some(&rp("vendor")))
+        bare.tree_entries_at(bare.peel_to_commit(linked).unwrap(), Some(&rp("vendor")))
             .unwrap()
             .is_some(),
         "directory holding gitlink still lists"
@@ -591,7 +630,9 @@ fn extended_history_reads() {
     git(work, &["push", "-q", bare_path.to_str().unwrap(), "main"]);
     let bare = layout.open(&did).unwrap();
     let with_mods = Oid::from_hex(&git(work, &["rev-parse", "HEAD"])).unwrap();
-    let submodules = bare.submodules(with_mods).unwrap();
+    let submodules = bare
+        .submodules(bare.peel_to_commit(with_mods).unwrap())
+        .unwrap();
     assert_eq!(submodules.len(), 2);
     assert_eq!(submodules[0].name, "kelp");
     assert_eq!(submodules[0].path.as_str(), "libs/kelp");
@@ -610,14 +651,24 @@ fn extended_history_reads() {
     let bare = layout.open(&did).unwrap();
     let head = Oid::from_hex(&git(work, &["rev-parse", "HEAD"])).unwrap();
     let parent = Oid::from_hex(&git(work, &["rev-parse", "HEAD~1"])).unwrap();
-    let patches = patches_of(&bare, Some(parent), head, &mut BinaryBudget::new(1024));
+    let patches = patches_of(
+        &bare,
+        Some(bare.peel_to_commit(parent).unwrap()),
+        bare.peel_to_commit(head).unwrap(),
+        &mut BinaryBudget::new(1024),
+    );
     let blob = binary_diff(named(&patches, "blob.bin"));
     assert!(
         matches!(blob, BinaryDiff::Encoded { .. }),
         "a blob under the budget is encoded"
     );
     let mut thin = BinaryBudget::new(5);
-    let thinned = patches_of(&bare, Some(parent), head, &mut thin);
+    let thinned = patches_of(
+        &bare,
+        Some(bare.peel_to_commit(parent).unwrap()),
+        bare.peel_to_commit(head).unwrap(),
+        &mut thin,
+    );
     let starved = binary_diff(named(&thinned, "blob.bin"));
     assert!(
         matches!(starved, BinaryDiff::Omitted(_)),
@@ -760,7 +811,7 @@ fn a_filename_with_a_backslash_is_addressable() {
     let bare = layout.open(&did).unwrap();
     let head = Oid::from_hex(&git(&clone, &["rev-parse", "HEAD"])).unwrap();
     let entry = bare
-        .entry_at(head, &rp("back\\slash.txt"))
+        .entry_at(bare.peel_to_commit(head).unwrap(), &rp("back\\slash.txt"))
         .unwrap()
         .expect("backslash in filename is legal and addressable");
     assert_eq!(bare.read_blob(entry.oid).unwrap(), b"escaped\n");
@@ -785,7 +836,12 @@ fn an_oversized_blob_diffs_as_binary_without_loading_it() {
     let bare = layout.open(&did).unwrap();
     let head = Oid::from_hex(&git(&clone, &["rev-parse", "HEAD"])).unwrap();
     let parent = Oid::from_hex(&git(&clone, &["rev-parse", "HEAD~1"])).unwrap();
-    let patches = patches_of(&bare, Some(parent), head, &mut BinaryBudget::new(u64::MAX));
+    let patches = patches_of(
+        &bare,
+        Some(bare.peel_to_commit(parent).unwrap()),
+        bare.peel_to_commit(head).unwrap(),
+        &mut BinaryBudget::new(u64::MAX),
+    );
     let huge = named(&patches, "huge.txt");
     assert!(
         huge.is_binary() && huge.hunks().is_empty(),

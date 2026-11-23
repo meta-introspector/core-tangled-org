@@ -88,7 +88,8 @@ export const load: PageServerLoad = async (event) => {
 			queryError: stream(search.then(({ error }) => error ?? null)),
 			labelNames: stream(definitions.then((defs) => defs.map((d) => d.value.name))),
 			openCount: stream(counts.then((c) => c.open)),
-			closedCount: stream(counts.then((c) => c.closed))
+			closedCount: stream(counts.then((c) => c.closed)),
+			completedCount: stream(counts.then((c) => c.completed))
 		},
 		event
 	);

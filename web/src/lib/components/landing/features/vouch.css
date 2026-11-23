@@ -1,3 +1,8 @@
+/*
+SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+SPDX-License-Identifier: LicenseRef-Tangled-Brand
+*/
+
 @reference "../../../../app.css";
 
 /* ---------- Build a web of trust: the PR thread laid flat in iso (VouchCard.svelte)

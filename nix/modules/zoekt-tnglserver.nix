@@ -65,6 +65,12 @@ in
         default = 100;
         description = "Maximum number of index jobs queue up";
       };
+
+      jetstreamEndpoint = mkOption {
+        type = types.str;
+        default = "wss://index.tangled.network/subscribe";
+        description = "jetstream to subscribe for org.tangled.git.refs records";
+      };
     };
     config = mkIf cfg.enable {
       # environment.systemPackages = [
@@ -79,7 +85,7 @@ in
         serviceConfig = {
           LogsDirectory = "zoekt-webserver";
           StateDirectory = "zoekt-webserver";
-          ExecStart = "${getExe cfg.zoekt-webserver-package} -index ${cfg.indexDir} -rpc";
+          ExecStart = "${getExe cfg.zoekt-webserver-package} -index ${cfg.indexDir} -rpc -listen ${cfg.webListenAddr}";
         };
       };
 
@@ -96,10 +102,13 @@ in
           StateDirectory = "zoekt-tngl-indexserver";
           Environment = [
             "TANGLED_ZOEKT_INDEX_DIR=${cfg.indexDir}"
+            "TANGLED_ZOEKT_SERVER_LISTEN=${cfg.listenAddr}"
             "TANGLED_ZOEKT_INDEX_CONCURRENCY=${toString cfg.indexConcurrency}"
             "TANGLED_ZOEKT_INDEX_QUEUE_SIZE=${toString cfg.indexQueueSize}"
             "TANGLED_ZOEKT_PLC_URL=${cfg.atpPlcUrl}"
             "TANGLED_ZOEKT_APPVIEW_URL=${cfg.appviewUrl}"
+            "TANGLED_ZOEKT_JETSTREAM_ENDPOINT=${cfg.jetstreamEndpoint}"
+            "TANGLED_ZOEKT_JETSTREAM_CURSOR_FILE=/var/lib/zoekt-tngl-indexserver/jetstream-cursor"
           ];
           ExecStart = "${getExe cfg.package} serve";
           Restart = "always";

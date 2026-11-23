@@ -5,8 +5,11 @@
 	import type { ResolvedPathname } from "$app/types";
 	import RefreshCw from "$icon/refresh-cw";
 	import UserKey from "$icon/user-key";
-	import { getAuth } from "#lib/auth.svelte.ts";
+	import type { Did } from "@atcute/lexicons/syntax";
+	import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
+	import { getAuth, type AgentOptions, type AuthAccount } from "#lib/auth.svelte.ts";
 	import { importFromUrl, type StartedMigration } from "#lib/api/githubImport.ts";
+	import { authorizeMigratorAs } from "#lib/api/migratorGrant.ts";
 	import {
 		describeSource,
 		missingDescribeSourceScope,
@@ -16,6 +19,9 @@
 		type MigrationJobStatus
 	} from "#lib/api/migrator.ts";
 	import RepoConfig from "#lib/components/import/RepoConfig.svelte";
+	import { chosenHost, OTHER_SERVICE } from "#lib/components/repo/ServicePicker.svelte";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { editSavedServices } from "#lib/api/preferences.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import Field from "#lib/components/ui/Field.svelte";
@@ -39,29 +45,29 @@
 		migratorUrl: string;
 		fetcher?: Fetch;
 		migration?: UrlMigration;
+		owner?: AuthAccount;
+		agentFor?: (did: Did, options?: AgentOptions) => Promise<OAuthUserAgent>;
 	}
+
+	const auth = getAuth();
 
 	let {
 		knots,
 		migratorUrl,
 		fetcher = fetch,
-		migration = $bindable<UrlMigration>({ status: "idle" })
+		migration = $bindable<UrlMigration>({ status: "idle" }),
+		owner,
+		agentFor = (did, options) => auth.agentFor(did, options)
 	}: Props = $props();
 
-	const auth = getAuth();
-	let asyncKnots = $state<readonly string[]>([]);
-	$effect(() => {
-		if (!Array.isArray(knots)) {
-			void Promise.resolve(knots).then((res) => {
-				asyncKnots = res;
-			});
-		}
-	});
-	const resolvedKnots = $derived(Array.isArray(knots) ? knots : asyncKnots);
+	const knotList = $derived(Promise.resolve(knots).then((list) => [...list]));
 	let url = $state("");
 	let urlName = $state("");
 	let urlDescription = $state("");
-	let urlKnot = $state("");
+	let knotChoice = $state("");
+	let knotAddress = $state("");
+	let rememberKnot = $state(true);
+	const urlKnot = $derived(chosenHost(knotChoice, knotAddress));
 	let urlError = $state("");
 	let needsSignIn = $state(false);
 	let grantUrl = $state<string | null>(null);
@@ -69,11 +75,19 @@
 	let fetched = $state(false);
 	let defaultBranch = $state("");
 	let destroyed = false;
+	let taskOwnerDid: Did | undefined;
 	let stashKey = "tangled.import.url";
 	let restoredFromStash = false;
 
 	$effect(() => {
-		if (!urlKnot && resolvedKnots[0]) urlKnot = resolvedKnots[0];
+		let current = true;
+		void knotList.then((list) => {
+			if (current && knotChoice !== OTHER_SERVICE && !list.includes(knotChoice))
+				knotChoice = list[0] ?? "";
+		});
+		return () => {
+			current = false;
+		};
 	});
 
 	$effect(() => {
@@ -89,12 +103,14 @@
 					url: string;
 					name: string;
 					description: string;
-					knot: string;
+					knotChoice: string;
+					knotAddress: string;
 				};
 				url = stashed.url;
 				urlName = stashed.name;
 				urlDescription = stashed.description;
-				if (stashed.knot) urlKnot = stashed.knot;
+				if (stashed.knotChoice) knotChoice = stashed.knotChoice;
+				if (stashed.knotAddress) knotAddress = stashed.knotAddress;
 				fetched = true;
 			} catch {}
 		}
@@ -119,7 +135,13 @@
 	const stashDraft = () => {
 		sessionStorage.setItem(
 			stashKey,
-			JSON.stringify({ url, name: urlName, description: urlDescription, knot: urlKnot })
+			JSON.stringify({
+				url,
+				name: urlName,
+				description: urlDescription,
+				knotChoice,
+				knotAddress
+			})
 		);
 	};
 
@@ -211,11 +233,10 @@
 	let pollTimer: ReturnType<typeof setTimeout> | undefined;
 
 	const refreshStatus = async () => {
-		const user = auth.currentUser;
-		if (!user || migration.status !== "success") return;
+		if (!taskOwnerDid || migration.status !== "success") return;
 		const jobId = migration.task.jobId;
 		try {
-			const agent = await auth.agentFor(user.did, { relogin: false });
+			const agent = await agentFor(taskOwnerDid, { relogin: false });
 			const task = await getMigrationTask(agent, migratorUrl, migration.task.taskId);
 			const job = task.jobs.find((j) => j.id === jobId) ?? task.jobs[0];
 			if (!job || migration.status !== "success") return;
@@ -247,9 +268,28 @@
 		}, pollDelay);
 	};
 
+	const startImport = async (
+		controllerDid: Did,
+		into: AuthAccount,
+		input: Parameters<typeof importFromUrl>[2]
+	): Promise<StartedMigration> => {
+		const agent = await agentFor(into.did);
+		const run = () =>
+			importFromUrl(agent, migratorUrl, input, { fetch: fetcher, bobbinUrl: auth.bobbinUrl });
+		try {
+			return await run();
+		} catch (cause) {
+			if (!(cause instanceof MigrationGrantRequired) || into.did === controllerDid)
+				throw cause;
+			await authorizeMigratorAs(await auth.agentFor(controllerDid), into.did, fetcher);
+			return await run();
+		}
+	};
+
 	const importUrl = async () => {
 		const user = auth.currentUser;
 		if (!user || running || migration.status === "success") return;
+		const into = owner ?? { did: user.did, handle: user.handle, addedAt: 0 };
 		try {
 			const cloneUrl = urlSource(url);
 			const name =
@@ -261,20 +301,24 @@
 			urlError = "";
 			grantUrl = null;
 			migration = { status: "submitting" };
-			const agent = await auth.agentFor(user.did);
-			const task = await importFromUrl(
-				agent,
-				migratorUrl,
-				{
-					sourceUrl: cloneUrl,
-					name,
-					description: urlDescription.trim() || undefined,
-					knot: urlKnot,
-					ownerDid: user.did,
-					ownerHandle: user.handle
-				},
-				{ fetch: fetcher, bobbinUrl: auth.bobbinUrl }
-			);
+			if (knotChoice === OTHER_SERVICE && rememberKnot) {
+				const agent = await auth.agentFor(user.did);
+				const knot = urlKnot;
+				await editSavedServices(
+					createBobbinClient({ serviceUrl: auth.bobbinUrl, agent }),
+					"knots",
+					(hosts) => (hosts.includes(knot) ? hosts : [...hosts, knot])
+				);
+			}
+			const task = await startImport(user.did, into, {
+				sourceUrl: cloneUrl,
+				name,
+				description: urlDescription.trim() || undefined,
+				knot: urlKnot,
+				ownerDid: into.did,
+				ownerHandle: into.handle
+			});
+			taskOwnerDid = into.did;
 			migration = { status: "success", task, jobStatus: "queued" };
 			pollDelay = POLL_MIN_MS;
 			schedulePoll();
@@ -337,11 +381,12 @@
 	<RepoConfig
 		name={urlName}
 		description={urlDescription}
-		knots={[...resolvedKnots]}
-		knot={urlKnot}
+		knots={knotList}
+		bind:knotChoice
+		bind:knotAddress
+		bind:rememberKnot
 		onName={(v) => (urlName = v)}
 		onDescription={(v) => (urlDescription = v)}
-		onKnot={(v) => (urlKnot = v)}
 		disabled={!fetched || running || migration.status === "success"}
 	/>
 	<div class="mt-md flex justify-end">

@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 340" role="img" aria-labelledby="pr-title">
+  <title id="pr-title">You push to the knot, which sends notifyEvent to the repository's spindle. The spindle reads the workflows at that commit from the knot, runs the matching ones as a pipeline, keeps their status and logs in its own database, and serves them to the web app. It hears about record changes from the Jetstream.</title>
+  <defs>
+    <marker id="pr-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="arrowhead" d="M0 0 L10 5 L0 10 z" />
+    </marker>
+  </defs>
+
+  <!-- edges first so boxes sit on top -->
+  <path class="edge" d="M150 170 L198 170" marker-end="url(#pr-arrow)" />
+  <text class="edge-label" x="158" y="162">1 push</text>
+
+  <path class="edge" d="M350 166 L428 166" marker-end="url(#pr-arrow)" />
+  <text class="edge-label" x="356" y="158">2 notifyEvent</text>
+
+  <path class="edge-dashed" d="M430 192 L352 192" marker-end="url(#pr-arrow)" />
+  <text class="edge-label" x="356" y="210">3 reads</text>
+  <text class="edge-label" x="356" y="224">workflows,</text>
+  <text class="edge-label" x="356" y="238">records</text>
+
+  <path class="edge" d="M580 178 L608 178" marker-end="url(#pr-arrow)" />
+  <text class="edge-label" x="584" y="170">4</text>
+
+  <path class="edge" d="M505 86 L505 148" marker-end="url(#pr-arrow)" />
+  <text class="edge-label" x="514" y="116">record changes</text>
+
+  <path class="edge" d="M505 206 L505 268" marker-end="url(#pr-arrow)" />
+  <text class="edge-label" x="514" y="240">statuses, logs</text>
+
+  <path class="edge" d="M650 270 C650 236 610 214 572 208" marker-end="url(#pr-arrow)" />
+  <text class="edge-label" x="660" y="236">org.tangled.ci.*,</text>
+  <text class="edge-label" x="660" y="250">log WebSocket</text>
+
+  <!-- boxes -->
+  <rect class="box-external" x="20" y="150" width="130" height="56" rx="6" />
+  <text class="label" x="85" y="174" text-anchor="middle">You</text>
+  <text class="sublabel" x="85" y="191" text-anchor="middle">git push</text>
+
+  <rect class="box-knot" x="200" y="150" width="150" height="56" rx="6" />
+  <text class="label" x="275" y="174" text-anchor="middle">Knot</text>
+  <text class="sublabel" x="275" y="191" text-anchor="middle">hosts the repo</text>
+
+  <rect class="box-relay" x="430" y="30" width="150" height="56" rx="6" />
+  <text class="label" x="505" y="54" text-anchor="middle">Jetstream</text>
+  <text class="sublabel" x="505" y="71" text-anchor="middle">repos, PRs, patches</text>
+
+  <rect class="box-spindle" x="430" y="150" width="150" height="56" rx="6" />
+  <text class="label" x="505" y="174" text-anchor="middle">Spindle</text>
+  <text class="sublabel" x="505" y="191" text-anchor="middle">named in the manifest</text>
+
+  <rect class="box" x="610" y="150" width="130" height="56" rx="6" />
+  <text class="label" x="675" y="174" text-anchor="middle">Pipeline</text>
+  <text class="sublabel" x="675" y="191" text-anchor="middle">matching workflows</text>
+
+  <rect class="box" x="430" y="270" width="150" height="56" rx="6" />
+  <text class="label" x="505" y="294" text-anchor="middle">Spindle database</text>
+  <text class="sublabel" x="505" y="311" text-anchor="middle">no records written</text>
+
+  <rect class="box-client" x="610" y="270" width="130" height="56" rx="6" />
+  <text class="label" x="675" y="294" text-anchor="middle">Web</text>
+  <text class="sublabel" x="675" y="311" text-anchor="middle">Pipelines tab</text>
+</svg>

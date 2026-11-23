@@ -14,7 +14,9 @@ use jacquard_lexicon::validation::ConstraintError;
 
 use crate::ids::{SubjectRef, nsid_static};
 use crate::org_tangled::actor::profile::Profile;
-use crate::org_tangled::feed::comment::Comment as FeedCommentRecord;
+use crate::org_tangled::feed::comment::{
+    Comment as FeedCommentRecord, CommentBody, CommentSubject,
+};
 use crate::org_tangled::feed::reaction::Reaction;
 use crate::org_tangled::feed::star::Star;
 use crate::org_tangled::feed::subscription::Subscription;
@@ -28,8 +30,8 @@ use crate::org_tangled::repo::artifact::Artifact as RepoArtifact;
 use crate::org_tangled::repo::declaration::Declaration;
 use crate::org_tangled::repo::manifest::{Manifest, ManifestSource};
 use crate::org_tangled::review::patch::Patch;
-use crate::org_tangled::snippet::string::SnippetString;
-use crate::org_tangled::track::ticket::Ticket;
+use crate::org_tangled::snippet::string::{SnippetString, SnippetStringSnippet};
+use crate::org_tangled::track::ticket::{Ticket, TicketBody, TicketTangledLabelsItem, TicketTitle};
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct Edge {
@@ -47,6 +49,14 @@ pub enum ExtractError {
     InvalidAtUri(#[from] AtStrError),
     #[error("unknown collection NSID: {0}")]
     UnknownCollection(Nsid<DefaultStr>),
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum InvalidRecordError {
+    #[error(transparent)]
+    Constraint(#[from] ConstraintError),
+    #[error("{0} has an unknown $type")]
+    UnknownType(&'static str),
 }
 
 #[derive(Debug)]
@@ -149,47 +159,70 @@ impl Record {
     }
 
     /// text past the lexicon's length limits can't have come through it and never gets listed
-    pub fn validate(&self) -> Result<(), ConstraintError> {
+    pub fn validate(&self) -> Result<(), InvalidRecordError> {
         match self {
             Self::Profile(r) => {
                 // the upload form limits avatars, the index takes whatever the pds holds
                 let mut r = r.clone();
                 r.avatar = None;
                 r.validate()?;
-                validate_opt(r.labels.as_ref())
+                Ok(validate_opt(r.labels.as_ref())?)
             }
             Self::FeedComment(r) => {
                 r.validate()?;
-                r.body.validate()
+                let CommentSubject::StrongRef(_) = &r.subject else {
+                    return Err(InvalidRecordError::UnknownType("subject"));
+                };
+                let CommentBody::Markdown(body) = &r.body else {
+                    return Err(InvalidRecordError::UnknownType("body"));
+                };
+                Ok(body.validate()?)
             }
-            Self::Reaction(r) => r.validate(),
-            Self::Star(r) => r.validate(),
-            Self::Subscription(r) => r.validate(),
-            Self::Follow(r) => r.validate(),
-            Self::Vouch(r) => r.validate(),
-            Self::LabelDefinition(r) => r.validate(),
-            Self::SshKey(r) => r.validate(),
+            Self::Reaction(r) => Ok(r.validate()?),
+            Self::Star(r) => Ok(r.validate()?),
+            Self::Subscription(r) => Ok(r.validate()?),
+            Self::Follow(r) => Ok(r.validate()?),
+            Self::Vouch(r) => Ok(r.validate()?),
+            Self::LabelDefinition(r) => Ok(r.validate()?),
+            Self::SshKey(r) => Ok(r.validate()?),
             Self::Repo(r) => {
                 r.validate()?;
-                r.declaration.validate()
+                Ok(r.declaration.validate()?)
             }
-            Self::Declaration(r) => r.validate(),
-            Self::GitRefs(r) => r.validate(),
-            Self::Collaborator(r) => r.validate(),
-            Self::RepoArtifact(r) => r.validate(),
+            Self::Declaration(r) => Ok(r.validate()?),
+            Self::GitRefs(r) => Ok(r.validate()?),
+            Self::Collaborator(r) => Ok(r.validate()?),
+            Self::RepoArtifact(r) => Ok(r.validate()?),
             Self::Ticket(r) => {
                 r.validate()?;
-                r.title.validate()?;
-                validate_opt(r.body.as_ref())?;
-                validate_opt(r.labels.as_ref())
+                let TicketTitle::MarkdownInline(title) = &r.title else {
+                    return Err(InvalidRecordError::UnknownType("title"));
+                };
+                title.validate()?;
+                match &r.body {
+                    None => {}
+                    Some(TicketBody::Markdown(body)) => body.validate()?,
+                    Some(_) => return Err(InvalidRecordError::UnknownType("body")),
+                }
+                if r.tangled_labels
+                    .iter()
+                    .flatten()
+                    .any(|l| !matches!(l, TicketTangledLabelsItem::LabelToken(_)))
+                {
+                    return Err(InvalidRecordError::UnknownType("tangledLabels"));
+                }
+                Ok(validate_opt(r.labels.as_ref())?)
             }
             Self::Patch(r) => {
                 r.validate()?;
-                validate_opt(r.source.as_ref())
+                Ok(validate_opt(r.source.as_ref())?)
             }
             Self::SnippetString(r) => {
                 r.validate()?;
-                r.snippet.validate()
+                let SnippetStringSnippet::TextFile(snippet) = &r.snippet else {
+                    return Err(InvalidRecordError::UnknownType("snippet"));
+                };
+                Ok(snippet.validate()?)
             }
         }
     }
@@ -513,7 +546,10 @@ fn feed_comment_edges(
     source: &AtUri<DefaultStr>,
     record: &FeedCommentRecord<DefaultStr>,
 ) -> Result<Vec<Edge>, ExtractError> {
-    let Some(subject) = uri_subject_for_record(&record.subject.uri) else {
+    let CommentSubject::StrongRef(subject) = &record.subject else {
+        return Ok(Vec::new());
+    };
+    let Some(subject) = uri_subject_for_record(&subject.uri) else {
         return Ok(Vec::new());
     };
     Ok(one_edge("org.tangled.feed.comment", subject, source))
@@ -1044,7 +1080,10 @@ mod tests {
         else {
             panic!("expected ticket")
         };
-        assert_eq!(t.title.text.as_str(), "i");
+        let TicketTitle::MarkdownInline(title) = &t.title else {
+            panic!("expected inline title")
+        };
+        assert_eq!(title.text.as_str(), "i");
         let err = Record::from_json_bytes(
             &nsid("org.tangled.track.ticket"),
             br#"{"$type":"org.tangled.track.ticket","title":17,"state":"open","createdAt":"2026-05-01T00:00:00Z"}"#,

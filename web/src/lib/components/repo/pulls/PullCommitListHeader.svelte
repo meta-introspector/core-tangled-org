@@ -13,7 +13,7 @@
 		selectAll,
 		selectsAll,
 		type PullCommitSelection
-	} from "#lib/components/repo/pulls/PullCommitList.svelte";
+	} from "#lib/components/repo/pulls/pullCommitSelection.ts";
 	import { type Range } from "#lib/components/ui/RangeSelector.svelte";
 	import type { PullSubmission } from "#lib/api/index.ts";
 

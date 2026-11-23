@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+// SPDX-License-Identifier: LicenseRef-Tangled-Brand
+
 /** One side of a notification: who or what, with an avatar when there is one. */
 export interface Party {
 	name: string;

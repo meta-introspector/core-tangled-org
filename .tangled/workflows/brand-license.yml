@@ -1,0 +1,21 @@
+when:
+  - event: ["push", "pull_request"]
+    branch: master
+
+engine: microvm
+image: nixos
+
+dependencies:
+  - git
+  - bash
+  - gawk
+  - gnugrep
+  - coreutils
+
+steps:
+  - name: check brand license headers
+    command: |
+      set -eu
+      check=.tangled/hooks/brand-license-check.sh
+      chmod +x "$check"
+      exec "$check"

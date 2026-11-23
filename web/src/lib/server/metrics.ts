@@ -12,6 +12,7 @@ const requestSeconds = registry.histogram("svfe.http.request.duration", "s", SEC
 const upstreams = registry.counter("svfe.upstream.requests", "{request}");
 const upstreamSeconds = registry.histogram("svfe.upstream.duration", "s", SECONDS);
 const loopLag = registry.histogram("svfe.event_loop.lag", "s", LAG_SECONDS);
+const sheds = registry.counter("svfe.http.shed", "{request}");
 
 let inFlight = 0;
 let busySince: number | undefined;
@@ -29,6 +30,8 @@ export const requestFinished = (routeClass: string, status: number, startedAt: n
 	requests.add(labels);
 	requestSeconds.record(labels, (performance.now() - startedAt) / 1000);
 };
+
+export const recordShed = (gate: string) => sheds.add({ gate });
 
 type UpstreamOutcome = "ok" | "error" | "timeout";
 

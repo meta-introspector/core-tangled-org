@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onDestroy, untrack } from "svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import NotificationList from "#lib/components/notifications/NotificationList.svelte";
 	import NotificationToolbar from "#lib/components/notifications/NotificationToolbar.svelte";
@@ -6,7 +7,7 @@
 	import type { NotificationSummary } from "#lib/components/notifications/types.ts";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import { createLoad } from "#lib/action.svelte.ts";
-	import { getNotifications } from "#lib/notifications.svelte.ts";
+	import { getNotifications, retainRows } from "#lib/notifications.svelte.ts";
 	import type { PageData } from "./$types";
 
 	let { data }: { data: PageData } = $props();
@@ -17,32 +18,47 @@
 		shared.list({ read: data.readFilter, category: data.categoryFilter })
 	);
 
-	const loading = $derived(loaded.loading || !loaded.data);
+	const stopPolling = shared.watch(() => loaded.run());
+	onDestroy(stopPolling);
 
-	const all = $derived(shared.overlay(loaded.data ?? []));
+	let rows = $state<NotificationSummary[]>([]);
+	let rowsFilter = data.readFilter;
 
-	// rows keep their slot after being read so the unread filter does not yank
-	// them out from under the cursor
-	const unreadOnLoad = $derived(
-		new Set((loaded.data ?? []).filter((n) => !n.read).map((n) => n.uri))
-	);
+	$effect(() => {
+		const filter = data.readFilter;
+		if (rowsFilter !== filter) {
+			rowsFilter = filter;
+			rows = [];
+		}
+		const incoming = loaded.data;
+		if (!incoming || loaded.loading) return;
+		rows =
+			filter === "unread"
+				? retainRows(
+						untrack(() => rows),
+						incoming
+					)
+				: incoming;
+	});
 
-	const visible = $derived(
-		data.readFilter === "unread" ? all.filter((n) => unreadOnLoad.has(n.uri)) : all
-	);
+	const loading = $derived(loaded.loading && rows.length === 0);
+
+	const all = $derived(shared.overlay(rows));
 
 	const ofCategory = (list: NotificationSummary[], category: "work" | "social") =>
 		list.filter((n) => notificationCategory(n.type) === category);
 	const unread = (list: NotificationSummary[]) => list.filter((n) => !n.read).length;
 
-	const work = $derived(ofCategory(visible, "work"));
-	const social = $derived(ofCategory(visible, "social"));
+	const work = $derived(ofCategory(all, "work"));
+	const social = $derived(ofCategory(all, "social"));
 
 	const mobile = $derived(
-		data.categoryFilter === "all" ? visible : ofCategory(visible, data.categoryFilter)
+		data.categoryFilter === "all" ? all : ofCategory(all, data.categoryFilter)
 	);
 
 	const showSocial = $derived(social.length > 0);
+
+	const error = $derived(rows.length === 0 ? loaded.error : undefined);
 </script>
 
 <Meta noindex title="Notifications" />
@@ -52,11 +68,11 @@
 
 	<NotificationToolbar
 		readFilter={data.readFilter}
-		hasNotifications={loading ? false : visible.length > 0}
+		hasNotifications={shared.unread > 0}
 		onMarkAllRead={shared.markAllRead}
 	/>
 
-	<ErrorAlert label={loaded.error} />
+	<ErrorAlert label={error} />
 
 	<div class="md:hidden">
 		<NotificationList

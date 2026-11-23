@@ -358,6 +358,15 @@
 # Default value: 8
 #events_max_per_peer = 8
 
+# Push events the knot has in flight to one spindle at once.
+# Each waits on the spindle syncing the push, and the default matches
+# the spindle's default notify slots.
+#
+# Can also be specified via environment variable `KNOT_XRPC_OUTBOX_MAX_IN_FLIGHT_PER_SPINDLE`.
+#
+# Default value: 64
+#outbox_max_in_flight_per_spindle = 64
+
 [maintenance]
 # Can also be specified via environment variable `KNOT_MAINTENANCE_ENABLED`.
 # Default value: true
@@ -582,14 +591,6 @@
 # Can also be specified via environment variable `KNOT_MESSAGES_PUSH_PULL_REQUEST`.
 # Default value: ["", "-> Open pull request for this branch:", " {url}", ""]
 #pull_request = ["", "-> Open pull request for this branch:", " {url}", ""]
-
-# Can also be specified via environment variable `KNOT_MESSAGES_PUSH_PIPELINE_CLEAN`.
-# Default value: ["pipeline compiled with no diagnostics"]
-#pipeline_clean = ["pipeline compiled with no diagnostics"]
-
-# Can also be specified via environment variable `KNOT_MESSAGES_PUSH_PIPELINE_NONE`.
-# Default value: ["no pipelines to compile"]
-#pipeline_none = ["no pipelines to compile"]
 
 [messages.fetch]
 # Can also be specified via environment variable `KNOT_MESSAGES_FETCH_MOTD`.

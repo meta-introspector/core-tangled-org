@@ -512,7 +512,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     let firehose_floor = knot_git::Repo::open(&meta_path)
         .map(|meta| knot_xrpc::firehose_floor(&meta, &layout, &index.hosted_repos()))
         .context("open the meta repo to seed the firehose seq floor")?;
-    let subscriber_gate = Arc::new(knot_events::SubscriberGate::new(
+    let subscriber_admission = Arc::new(knot_events::SubscriberAdmission::new(
         knot_events::GlobalSubscriberLimit::new(config.xrpc.events_max_subscribers as usize),
         knot_events::PerPeerSubscriberLimit::new(config.xrpc.events_max_per_peer as usize),
     ));
@@ -571,7 +571,13 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     let foster_ack_skip_knot_service = config.social.foster_ack_skip_knot_service;
     let foster_ack_skip_origin_checks = config.social.foster_ack_skip_origin_checks;
 
-    let outbox = knot_xrpc::Outbox::open(&meta_path, Default::default());
+    let outbox = knot_xrpc::Outbox::open(
+        &meta_path,
+        knot_xrpc::OutboxLimits {
+            max_in_flight_per_spindle: config.xrpc.outbox_max_in_flight_per_spindle as usize,
+            ..Default::default()
+        },
+    );
     let blob_views = Arc::new(knot_xrpc::BlobViews::default());
     let (maintenance_scheduler, maintenance_handle) = if maintenance_enabled {
         let (scheduler, handle) = knot_maintenance::Scheduler::new(
@@ -648,7 +654,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         service_owner,
         legacy_admin_secret: legacy_admin.clone(),
         description,
-        subscriber_gate,
+        subscriber_admission,
         maintenance: maintenance_handle,
         appview: appview_endpoint,
         slots: slots.clone(),

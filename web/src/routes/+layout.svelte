@@ -5,15 +5,20 @@
 	import { resolve } from "$app/paths";
 	import type { Did } from "@atcute/lexicons/syntax";
 	import { AuthorizationError } from "@atcute/oauth-browser-client";
-	import { createAuth, resumeSignIn, AUTH_KEY } from "#lib/auth.svelte.ts";
+	import { oauthLoginScope } from "#lib/oauth-client-metadata.ts";
+	import { authFor, resumeSignIn, AUTH_KEY } from "#lib/auth.svelte.ts";
 	import { createNotifications, NOTIFICATIONS_KEY } from "#lib/notifications.svelte.ts";
+	import { registerRefreshWorker } from "#lib/auth/registerRefreshWorker.ts";
+	import { whenShown } from "#lib/visibility.ts";
 	import Topbar from "#lib/components/shell/Topbar.svelte";
+	import NavigationProgress from "#lib/components/shell/NavigationProgress.svelte";
 	import AttestationBanner from "#lib/components/attestations/AttestationBanner.svelte";
 	import MigrationLanding from "#lib/components/migration/MigrationLanding.svelte";
 	import { lightbox, zoomMarkupImages } from "#lib/lightbox.svelte.ts";
 	import { restoreAvatarVersions } from "#lib/avatar.ts";
 	import { setBlobUrl } from "#lib/markup/paths.ts";
 	import { setSsrBudget } from "#lib/ssr/render.ts";
+	import { fillsViewport } from "#lib/components/repo/pipelines/fillViewport.ts";
 	import { onMount, setContext, untrack } from "svelte";
 	import "../app.css";
 
@@ -22,7 +27,12 @@
 	untrack(() => setBlobUrl(data.publicConfig.blobUrl));
 	setSsrBudget();
 
-	const auth = untrack(() => createAuth(data.publicConfig.bobbinUrl, data.auth));
+	const auth = untrack(() =>
+		authFor(data.publicConfig.bobbinUrl, data.auth, {
+			...data.publicConfig,
+			oauthLoginScope: () => oauthLoginScope(data.publicConfig)
+		})
+	);
 	setContext(AUTH_KEY, auth);
 
 	const notifications = untrack(() =>
@@ -31,6 +41,11 @@
 	setContext(NOTIFICATIONS_KEY, notifications);
 
 	const resumed = untrack(() => resumeSignIn(auth, page.url.pathname));
+
+	onMount(() => {
+		if (import.meta.env.PROD) void registerRefreshWorker();
+	});
+	onMount(() => notifications.start());
 
 	// closing the window on commit gives the next navigation its own
 	afterNavigate(endNavigation);
@@ -41,7 +56,8 @@
 	onMount(() => {
 		if (page.url.pathname === "/oauth/callback") return;
 		if (!resumed) {
-			void auth.refresh();
+			// a prerender or background tab can be dropped mid-refresh after spending the token
+			void whenShown().then(() => auth.refresh());
 			return;
 		}
 		void resumed.done.catch(async (cause) => {
@@ -79,6 +95,7 @@
 	const isBareShell = $derived(
 		page.url.pathname === "/login" ||
 			page.url.pathname === "/oauth/callback" ||
+			page.url.pathname === "/_internal/busy" ||
 			page.url.pathname.startsWith("/signup")
 	);
 	// email verification lands mid-onboarding without app chrome
@@ -99,6 +116,9 @@
 	const isNotFoundShell = $derived(!signedIn && page.status === 404);
 	const migrating = $derived(data.migrationPending && !isBareShell);
 	const isShowcaseShell = $derived(page.url.pathname.startsWith("/dev/components"));
+	// a viewport-tall page measures against the visible area, not the window a phone hides
+	// its url bar inside
+	const viewportPage = $derived(fillsViewport(page.route.id));
 </script>
 
 <svelte:head>
@@ -108,18 +128,23 @@
 	{/each}
 </svelte:head>
 
+<NavigationProgress />
+
 {#if isShowcaseShell || isLandingShell || isNotFoundShell}
 	{@render children()}
 {:else}
 	<div
 		class={isBareShell
 			? "flex min-h-screen flex-col bg-background-default text-foreground-default dark:bg-background-canvas"
-			: "flex min-h-screen flex-col bg-background-canvas text-foreground-default"}
+			: [
+					"flex flex-col bg-background-canvas text-foreground-default",
+					viewportPage ? "h-dvh" : "min-h-screen"
+				]}
 	>
 		{#if !isBareShell && !isWelcomeShell && !migrating}
 			<header
 				data-topbar
-				class="top-0 z-20 w-full bg-background-default pt-[env(safe-area-inset-top)]"
+				class="top-0 z-20 w-full shrink-0 bg-background-default pt-[env(safe-area-inset-top)]"
 			>
 				<Topbar
 					user={auth.currentUser}
@@ -144,7 +169,7 @@
 					? "flex grow justify-center px-7 py-5xl"
 					: page.status === 404
 						? "flex grow flex-col"
-						: "grow pb-2xl"
+						: "grow pb-2xl has-data-fill-viewport:flex has-data-fill-viewport:min-h-0 has-data-fill-viewport:flex-col has-data-flush-bottom:pb-none"
 			]}
 		>
 			{#if migrating}

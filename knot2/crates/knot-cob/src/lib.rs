@@ -607,7 +607,7 @@ impl<'r> CobStore<'r> {
         let have = [expected.oid()];
         Ok(self
             .repo
-            .rev_walk(Wants::new(&[current]), Haves::new(&have))?
+            .rev_list(Wants::new(&[current]), Haves::new(&have))?
             .into_iter()
             .collect())
     }

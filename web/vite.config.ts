@@ -5,11 +5,7 @@ import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import tailwindcss from "@tailwindcss/vite";
 import Icons from "unplugin-icons/vite";
 import { defineConfig } from "vitest/config";
-import oauthMetadata, {
-	loginScope,
-	loopbackClientId,
-	loopbackScope
-} from "./src/lib/oauth-client-metadata.ts";
+import oauthMetadata, { loopbackClientId, loopbackScope } from "./src/lib/oauth-client-metadata.ts";
 import { testids } from "./scripts/testids.ts";
 import path from "node:path";
 import { storybookTest } from "@storybook/addon-vitest/vitest-plugin";
@@ -43,8 +39,7 @@ const allowedHosts = [
 		.filter(Boolean) ?? [])
 ];
 const devRedirectUri = `http://127.0.0.1:${devPort}/oauth/callback`;
-const devScope =
-	process.env.VITE_OAUTH_SCOPE ?? (process.env.VITE_OAUTH_CLIENT_ID ? loginScope : loopbackScope);
+const devScope = process.env.VITE_OAUTH_SCOPE ?? loopbackScope;
 const devClientId = loopbackClientId(devRedirectUri, devScope);
 const useCloudflareAdapter = process.env.SVELTE_ADAPTER === "cloudflare";
 const injectTestIds = process.env.E2E_TESTIDS === "true";
@@ -67,7 +62,8 @@ export default defineConfig({
 								(serve ? devRedirectUri : oauthMetadata.redirect_uris[0])
 						),
 						"import.meta.env.VITE_OAUTH_SCOPE": JSON.stringify(
-							serve ? devScope : (process.env.VITE_OAUTH_SCOPE ?? loginScope)
+							process.env.VITE_OAUTH_SCOPE ??
+								(serve && !process.env.VITE_OAUTH_CLIENT_ID ? devScope : undefined)
 						)
 					}
 				};
@@ -84,6 +80,7 @@ export default defineConfig({
 				// <svelte:boundary pending> instead of threading {#await} through every view
 				experimental: { async: true }
 			},
+			serviceWorker: { register: false },
 			adapter: useCloudflareAdapter
 				? cloudflareAdapter({
 						config: wranglerConfig,
@@ -98,6 +95,8 @@ export default defineConfig({
 			// defaults to the build's clock, which makes every build of the same source
 			// differ. the deploys pass the web tree's git hash, so it only changes with the app
 			version: { name: process.env.APP_VERSION || undefined },
+			// only the busy page prerenders, and app.html's markers in it are not links to follow
+			prerender: { crawl: false },
 			paths: {
 				// GFE is evil and rewrites // to /
 				// so we do this to have /_app/ be at root always which means it doesnt break

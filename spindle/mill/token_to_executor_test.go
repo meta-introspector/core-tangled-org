@@ -153,7 +153,7 @@ func TestExecutorHostedStepsCarryTheRunIDToken(t *testing.T) {
 		&models.Pipeline{
 			RepoDid:       "did:plc:testrepo",
 			TrustedSource: true,
-			MintIDToken:   func(time.Duration, string) (string, error) { return executorRunToken, nil },
+			MintIDToken:   func(time.Duration, string, string) (string, error) { return executorRunToken, nil },
 			Workflows:     map[models.Engine][]models.Workflow{be: {*wf}},
 		},
 		pipelineId,

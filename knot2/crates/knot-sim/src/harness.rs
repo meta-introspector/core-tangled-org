@@ -13,7 +13,7 @@ use url::Url;
 use knot_atproto::{Atproto, knot_did_document};
 use knot_cob::{CobHome, CobStore};
 use knot_cobs::{Registration, RegistryChange};
-use knot_events::{EventLog, GlobalSubscriberLimit, PerPeerSubscriberLimit, SubscriberGate};
+use knot_events::{EventLog, GlobalSubscriberLimit, PerPeerSubscriberLimit, SubscriberAdmission};
 use knot_git::{
     EntryKind, Identity, Layout, NewCommit, RefUpdate, Repo, StagedAction, StagedChange,
 };
@@ -681,7 +681,11 @@ pub fn write_pull(repo: &Repo, did: &RepoDid) -> (Oid, Oid) {
         .find_ref(&main)
         .expect("main exists")
         .expect("main tip");
-    let base_tree = repo.find_commit(base).expect("base commit").tree;
+    let base_tree = repo
+        .find_commit(repo.peel_to_commit(base).unwrap())
+        .expect("base commit")
+        .tree
+        .oid();
     let identity = identity();
     let head_tree = repo
         .write_staged_tree(
@@ -876,7 +880,7 @@ fn assemble_router(parts: StateParts) -> (Router, FakeState) {
                 knot_events::ReplayBytes::new(64 << 20).expect("replay byte maximum is nonzero"),
             ),
         )),
-        subscriber_gate: Arc::new(SubscriberGate::new(
+        subscriber_admission: Arc::new(SubscriberAdmission::new(
             GlobalSubscriberLimit::new(256),
             PerPeerSubscriberLimit::new(64),
         )),

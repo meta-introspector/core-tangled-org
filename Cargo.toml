@@ -7,7 +7,7 @@ exclude = ["sites"]
 [workspace.package]
 version = "0.0.1"
 edition = "2024"
-rust-version = "1.96"
+rust-version = "1.99"
 license = "MIT"
 authors = [
     "Lewis <lewis@tangled.org>",
@@ -49,7 +49,6 @@ bobbin-languages = { path = "bobbin/crates/languages" }
 bobbin-runtime = { path = "bobbin/crates/runtime" }
 bobbin-search = { path = "bobbin/crates/search" }
 bobbin-query = { path = "bobbin/crates/query" }
-bobbin-sim = { path = "bobbin/crates/bobbin-sim" }
 bobbin-space-sync = { path = "bobbin/crates/space-sync" }
 bobbin-xrpc = { path = "bobbin/crates/xrpc" }
 bobbin-testkit = { path = "bobbin/crates/testkit" }
@@ -59,12 +58,12 @@ knot-lexicons = { path = "knot2/crates/knot-lexicons" }
 knot-types = { path = "knot2/crates/knot-types" }
 knot-storage = { path = "knot2/crates/knot-storage" }
 knot-resource = { path = "knot2/crates/knot-resource" }
+knot-reads = { path = "knot2/crates/knot-reads" }
 knot-config = { path = "knot2/crates/knot-config" }
 knot-runtime = { path = "knot2/crates/knot-runtime" }
 knot-git = { path = "knot2/crates/knot-git" }
 knot-langs = { path = "knot2/crates/knot-langs" }
 knot-lfs = { path = "knot2/crates/knot-lfs" }
-knot-workflow = { path = "knot2/crates/knot-workflow" }
 knot-pack = { path = "knot2/crates/knot-pack" }
 knot-cob = { path = "knot2/crates/knot-cob" }
 knot-cobs = { path = "knot2/crates/knot-cobs" }
@@ -83,7 +82,6 @@ knot-events = { path = "knot2/crates/knot-events" }
 knot-xrpc = { path = "knot2/crates/knot-xrpc" }
 knot-bench = { path = "knot2/crates/knot-bench" }
 knot-maintenance = { path = "knot2/crates/knot-maintenance" }
-knot-sim = { path = "knot2/crates/knot-sim" }
 knot-edge = { path = "knot2/crates/knot-edge" }
 
 knotmirror-db = { path = "knotmirror/crates/knotmirror-db" }
@@ -97,7 +95,6 @@ knotmirror-xrpc = { path = "knotmirror/crates/knotmirror-xrpc" }
 
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "postgres", "chrono", "macros", "migrate"] }
 
-jacquard-api = "0.12.1"
 jacquard-axum = "0.12.1"
 jacquard-common = "0.12.1"
 jacquard-derive = "0.12.1"
@@ -120,6 +117,9 @@ gix-merge = "0.17"
 gix-negotiate = "0.32"
 gix-object = "0.61"
 gix-ref = "0.64"
+gix-revision = "0.46"
+gix-traverse = "0.58"
+gix-commitgraph = "0.37"
 # `AsyncWriteExt` for the raw writer `gix-transport` hands back from `RequestWriter::into_parts()`.
 futures-lite = "2"
 flate2 = "1"
@@ -146,7 +146,6 @@ ipld-core = { version = "0.4", features = ["serde"] }
 serde_bytes = "0.11"
 tar = "0.4"
 object_store = { version = "0.12", features = ["aws"] }
-serde_norway = "0.9"
 
 chrono = { version = "0.4", features = ["serde"] }
 cid = "0.11"
@@ -213,9 +212,8 @@ tantivy-fst = "0.5"
 levenshtein_automata = "0.2"
 nom = "7"
 parking_lot = "0.12"
-gengo-language = { git = "https://tangled.org/james.dad.town/gengo", rev = "8f775550b0ee86b4102ca5289d656eb0ac6f18db" }
+gengo-language = "0.14"
 regex = "1"
-globset = "0.4"
 rustix = { version = "1.1", features = ["process"] }
 tikv-jemallocator = "0.7"
 tikv-jemalloc-ctl = "0.7"
@@ -244,14 +242,14 @@ gix-commitgraph = { path = "crates/gix-commitgraph" }
 gix-imara-diff = { path = "knot2/third_party/gix-imara-diff" }
 gix-pack = { path = "knot2/third_party/gix-pack" }
 
-jacquard = { git = "https://tangled.org/oppi.li/jacquard", rev = "bb32de36f1cc2727954fba6377e0433c391d34f3" }
-jacquard-api = { git = "https://tangled.org/oppi.li/jacquard", rev = "bb32de36f1cc2727954fba6377e0433c391d34f3" }
-jacquard-axum = { git = "https://tangled.org/oppi.li/jacquard", rev = "bb32de36f1cc2727954fba6377e0433c391d34f3" }
-jacquard-common = { git = "https://tangled.org/oppi.li/jacquard", rev = "bb32de36f1cc2727954fba6377e0433c391d34f3" }
-jacquard-derive = { git = "https://tangled.org/oppi.li/jacquard", rev = "bb32de36f1cc2727954fba6377e0433c391d34f3" }
-jacquard-identity = { git = "https://tangled.org/oppi.li/jacquard", rev = "bb32de36f1cc2727954fba6377e0433c391d34f3" }
-jacquard-lexicon = { git = "https://tangled.org/oppi.li/jacquard", rev = "bb32de36f1cc2727954fba6377e0433c391d34f3" }
-jacquard-oauth = { git = "https://tangled.org/oppi.li/jacquard", rev = "bb32de36f1cc2727954fba6377e0433c391d34f3" }
+jacquard = { git = "https://tangled.org/boltless.me/jacquard", rev = "e9727173926bf4e78aa5863aaec65e61b78b9111" }
+jacquard-api = { git = "https://tangled.org/boltless.me/jacquard", rev = "e9727173926bf4e78aa5863aaec65e61b78b9111" }
+jacquard-axum = { git = "https://tangled.org/boltless.me/jacquard", rev = "e9727173926bf4e78aa5863aaec65e61b78b9111" }
+jacquard-common = { git = "https://tangled.org/boltless.me/jacquard", rev = "e9727173926bf4e78aa5863aaec65e61b78b9111" }
+jacquard-derive = { git = "https://tangled.org/boltless.me/jacquard", rev = "e9727173926bf4e78aa5863aaec65e61b78b9111" }
+jacquard-identity = { git = "https://tangled.org/boltless.me/jacquard", rev = "e9727173926bf4e78aa5863aaec65e61b78b9111" }
+jacquard-lexicon = { git = "https://tangled.org/boltless.me/jacquard", rev = "e9727173926bf4e78aa5863aaec65e61b78b9111" }
+jacquard-oauth = { git = "https://tangled.org/boltless.me/jacquard", rev = "e9727173926bf4e78aa5863aaec65e61b78b9111" }
 
 [profile.dev]
 opt-level = 1

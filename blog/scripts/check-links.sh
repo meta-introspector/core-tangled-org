@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+# SPDX-License-Identifier: LicenseRef-Tangled-Brand
+
 # checks the links in a built blog: every link between pages and every
 # #fragment, offline, and with --external the links out to other sites too.
 #

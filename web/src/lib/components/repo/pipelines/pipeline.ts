@@ -12,7 +12,9 @@ export const matchesQuery = (pipeline: PipelineSummary, query: string): boolean 
 
 	const haystack = [
 		pipeline.sha,
-		pipeline.trigger.kind === "manual" ? "manual dispatch" : pipeline.trigger.targetRef,
+		pipeline.trigger.kind === "manual"
+			? `manual dispatch ${pipeline.trigger.targetRef ?? ""}`
+			: pipeline.trigger.targetRef,
 		pipeline.trigger.kind === "pull_request" ? pipeline.trigger.sourceLabel : "",
 		...pipeline.workflows.map((workflow) => workflow.name)
 	];

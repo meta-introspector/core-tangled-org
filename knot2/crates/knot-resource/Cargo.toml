@@ -1,6 +1,6 @@
 [package]
 name = "knot-resource"
-version = "1.20.0"
+version = "1.20.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -14,3 +14,6 @@ tracing = { workspace = true }
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt", "macros"] }
 tempfile = { workspace = true }
+
+[lints]
+workspace = true

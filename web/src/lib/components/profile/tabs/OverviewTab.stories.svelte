@@ -3,6 +3,7 @@
 	import { expect } from "storybook/test";
 	import OverviewTab from "#lib/components/profile/tabs/OverviewTab.svelte";
 	import type {
+		ActivityCommitRepo,
 		ActivityIssue,
 		ActivityPull,
 		ActivityRepo,
@@ -23,6 +24,7 @@
 	const repoRefs = (monthsAgo: number, count: number): ActivityRepo[] =>
 		Array.from({ length: count }, (_, index) => ({
 			repoDid: `did:plc:repo-${monthsAgo}-${index}`,
+			ownerDid: "did:plc:alice",
 			ownerHandle: "alice.tngl.sh",
 			name: `${["knot", "spindle", "bobbin", "loom"][index % 4]}-${monthsAgo}${index}`,
 			forked: index % 3 === 2
@@ -39,7 +41,14 @@
 				"OAuth session refresh races on slow networks"
 			][index % 5],
 			state: index % 3 === 0 ? ("closed" as const) : ("open" as const),
-			repo: { repoDid: "did:plc:core", ownerHandle: "tangled.org", name: "core" }
+			repo: {
+				repoDid: "did:plc:core",
+				ownerDid: "did:plc:tangled",
+				ownerHandle: "tangled.org",
+				name: "core"
+			},
+			commentCount: (monthsAgo * 5 + index * 3) % 11,
+			createdAt: new Date(Date.UTC(2026, 9 - monthsAgo, 24 - index * 3, 10)).toISOString()
 		}));
 	const pullRefs = (monthsAgo: number, count: number): ActivityPull[] =>
 		Array.from({ length: count }, (_, index) => ({
@@ -52,9 +61,38 @@
 				"Derive activity geometry from measured width",
 				"Reuse pinned repository grid across profiles"
 			][index % 5],
-			state: index % 4 === 3 ? ("open" as const) : ("merged" as const),
-			repo: { repoDid: "did:plc:core", ownerHandle: "tangled.org", name: "core" }
+			state: index % 4 === 3 ? ("open" as const) : ("completed" as const),
+			repo: {
+				repoDid: "did:plc:core",
+				ownerDid: "did:plc:tangled",
+				ownerHandle: "tangled.org",
+				name: "core"
+			},
+			commentCount: (monthsAgo * 2 + index * index) % 14,
+			createdAt: new Date(Date.UTC(2026, 9 - monthsAgo, 25 - index * 2, 15)).toISOString()
 		}));
+	const commitSubjects = [
+		"Fix knot mirror ref pruning after force push",
+		"Stream spindle logs over the event socket",
+		"Cache repo language stats per ref",
+		"Normalize committer emails before counting"
+	];
+	const commitRepos = (monthsAgo: number, total: number): ActivityCommitRepo[] =>
+		[Math.ceil(total * 0.7), Math.floor(total * 0.3)]
+			.filter((commits) => commits > 0)
+			.map((commits, index) => ({
+				repo: {
+					repoDid: `did:plc:commits-${index}`,
+					ownerDid: "did:plc:tangled",
+					ownerHandle: "tangled.org",
+					name: ["core", "spindle"][index]
+				},
+				commits,
+				recent: Array.from({ length: Math.min(commits, 4 - index) }, (_, n) => ({
+					sha: `${monthsAgo}${index}${n}`.padEnd(40, "a"),
+					subject: commitSubjects[(monthsAgo + index + n) % commitSubjects.length]
+				}))
+			}));
 	const activityShape = [
 		{ commits: 341, repos: 2, issues: 4, pulls: 9 },
 		{ commits: 187, repos: 0, issues: 2, pulls: 5 },
@@ -66,9 +104,12 @@
 	const activity: ProfileActivityData = {
 		months: activityShape.map((month, index) => {
 			const monthsAgo = 5 - index;
+			const committed = commitRepos(monthsAgo, month.commits);
 			return {
 				monthsAgo,
 				commits: month.commits,
+				commitRepoCount: committed.length,
+				commitRepos: committed,
 				repos: repoRefs(monthsAgo, month.repos),
 				issues: issueRefs(monthsAgo, month.issues),
 				pulls: pullRefs(monthsAgo, month.pulls)

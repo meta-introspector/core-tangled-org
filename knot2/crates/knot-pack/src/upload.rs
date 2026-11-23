@@ -61,6 +61,7 @@ pub struct StreamOpts {
     pub thin: bool,
     pub filter: Filter,
     pub shallow_commits: Option<Vec<Oid>>,
+    pub client_shallow: Vec<Oid>,
     pub packfile_uris: Vec<PackfileUri>,
     pub emit_packfile_header: bool,
 }
@@ -179,9 +180,10 @@ pub(crate) fn fuzz(body: &[u8]) {
 
 pub fn plan(repo: &Repo, body: &[u8]) -> Result<UploadOutcome, PackError> {
     let peek = pkt::data_payloads(body)?;
-    match peek.first() {
-        Some(line) if line.starts_with(b"command=") => plan_v2(repo, &peek),
-        _ => plan_v0(repo, body),
+    if peek.iter().any(|line| line.starts_with(b"command=")) {
+        plan_v2(repo, &peek)
+    } else {
+        plan_v0(repo, body)
     }
 }
 
@@ -227,11 +229,15 @@ pub fn streamed(
 }
 
 fn plan_v2(repo: &Repo, lines: &[&[u8]]) -> Result<UploadOutcome, PackError> {
-    match lines.first().copied().unwrap_or_default() {
-        command if command.starts_with(b"command=ls-refs") => {
+    let command = lines
+        .iter()
+        .find(|line| line.starts_with(b"command="))
+        .map(|line| &line[..]);
+    match command {
+        Some(command) if command.starts_with(b"command=ls-refs") => {
             Ok(UploadOutcome::Buffered(ls_refs(repo, lines)?))
         }
-        command if command.starts_with(b"command=fetch") => plan_v2_fetch(repo, lines),
+        Some(command) if command.starts_with(b"command=fetch") => plan_v2_fetch(repo, lines),
         _ => Err(PackError::Protocol(
             "unsupported protocol v2 command".to_string(),
         )),
@@ -358,7 +364,7 @@ fn plan_v2_fetch(repo: &Repo, lines: &[&[u8]]) -> Result<UploadOutcome, PackErro
     }
 
     let shallow_commits = if deepen.is_shallow_request() || repo.is_shallow() {
-        let plan = repo.shallow_walk(
+        let plan = repo.shallow_scan(
             Wants::new(wants.as_slice()),
             &deepen,
             ShallowCommits::new(&client_shallow),
@@ -395,6 +401,7 @@ fn plan_v2_fetch(repo: &Repo, lines: &[&[u8]]) -> Result<UploadOutcome, PackErro
             thin,
             filter,
             shallow_commits,
+            client_shallow,
             // packfile-uris require sideband-all so keepalives can precede them
             packfile_uris: match sideband_all {
                 true => packfile_uri_candidates(repo, lines),
@@ -564,7 +571,7 @@ fn plan_v0(repo: &Repo, body: &[u8]) -> Result<UploadOutcome, PackError> {
 
     let mut preamble = Vec::new();
     let shallow_commits = if deepen.is_shallow_request() || repo.is_shallow() {
-        let plan = repo.shallow_walk(
+        let plan = repo.shallow_scan(
             Wants::new(wants.as_slice()),
             &deepen,
             ShallowCommits::new(&client_shallow),
@@ -605,6 +612,7 @@ fn plan_v0(repo: &Repo, body: &[u8]) -> Result<UploadOutcome, PackError> {
             thin: caps.thin_pack,
             filter,
             shallow_commits,
+            client_shallow,
             packfile_uris: Vec::new(),
             emit_packfile_header: false,
         },
@@ -689,9 +697,10 @@ pub fn stream_pack(
                 opts.filter,
                 budget,
             )?,
-            None => repo.select_pack_objects_filtered(
+            None => repo.select_pack_objects_client_shallow(
                 Wants::new(wants.as_slice()),
                 Haves::new(haves.as_slice()),
+                ShallowCommits::new(&opts.client_shallow),
                 opts.filter,
                 budget,
             )?,

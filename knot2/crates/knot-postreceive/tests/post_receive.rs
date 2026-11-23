@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use knot_git::{Layout, RefUpdate, Repo};
-use knot_postreceive::{Actor, Ci, OwnerLabel, PullLink, post_receive};
+use knot_postreceive::{Actor, OwnerLabel, PullLink, post_receive};
 use knot_types::{
     AccountDid, AppviewEndpoint, BranchName, Handle, Oid, OriginUrl, RefName, RepoDid, RepoRkey,
 };
@@ -90,17 +90,12 @@ fn pull() -> PullLink {
     }
 }
 
-fn compile(verbose: bool) -> Ci {
-    Ci::Compile { verbose }
-}
-
-fn run(world: &World, applied: &[RefUpdate], ci: &Ci, pull: Option<&PullLink>) -> Vec<String> {
+fn run(world: &World, applied: &[RefUpdate], pull: Option<&PullLink>) -> Vec<String> {
     let repo = Repo::open(&world.bare).unwrap();
     post_receive(
         &repo,
         &actor(),
         applied,
-        ci,
         pull,
         &knot_messages::default_catalog().push,
     )
@@ -129,59 +124,12 @@ fn create_feature(world: &World) -> Oid {
 }
 
 #[test]
-fn a_push_without_workflows_says_so_when_verbose() {
-    let world = world();
-    let applied = create(&world, "main");
-    let messages = run(&world, &applied, &compile(true), None);
-    assert!(
-        messages
-            .iter()
-            .any(|line| line == "no pipelines to compile"),
-        "{messages:?}"
-    );
-    assert!(
-        messages
-            .iter()
-            .all(|line| line != "pipeline compiled with no diagnostics"),
-        "{messages:?}"
-    );
-}
-
-#[test]
-fn verbose_keeps_the_warning_that_explains_why_nothing_compiled() {
-    let world = world();
-    commit_file(
-        &world.work,
-        ".tangled/workflows/ci.yml",
-        "engine: nixery.dev/x\nwhen:\n  - event: push\n    branch: [release]\n",
-        "add ci",
-    );
-    push(&world, "main");
-    let head = oid(&world, "HEAD");
-
-    let messages = run(&world, &created("main", head), &compile(true), None);
-
-    assert!(
-        messages
-            .iter()
-            .any(|line| line.contains("workflow skipped")),
-        "a workflow that misses the trigger still reports why: {messages:?}"
-    );
-    assert!(
-        messages
-            .iter()
-            .any(|line| line == "no pipelines to compile"),
-        "{messages:?}"
-    );
-}
-
-#[test]
 fn a_new_non_default_branch_yields_a_pull_request_link() {
     let world = world();
     let head = create_feature(&world);
 
     let applied = created("feature", head);
-    let messages = run(&world, &applied, &Ci::Skip, Some(&pull()));
+    let messages = run(&world, &applied, Some(&pull()));
 
     let link = messages
         .iter()
@@ -206,7 +154,7 @@ fn a_new_branch_with_an_origin_remote_yields_a_pull_request_link() {
     let head = create_feature(&world);
 
     let applied = created("feature", head);
-    let messages = run(&world, &applied, &Ci::Skip, Some(&pull()));
+    let messages = run(&world, &applied, Some(&pull()));
 
     let link = messages
         .iter()
@@ -263,56 +211,10 @@ fn no_pull_request_link_for_default_existing_forked_or_rootless_branches() {
     cases.iter().for_each(|(label, build)| {
         let world = world();
         let applied = build(&world);
-        let messages = run(&world, &applied, &Ci::Skip, Some(&pull()));
+        let messages = run(&world, &applied, Some(&pull()));
         assert!(
             messages.iter().all(|line| !line.contains("/pulls/new")),
             "{label} must offer no pull-request link: {messages:?}"
         );
     });
-}
-
-#[test]
-fn verbose_ci_reports_a_clean_pipeline_and_quiet_ci_stays_silent() {
-    let world = world();
-    commit_file(
-        &world.work,
-        ".tangled/workflows/ci.yml",
-        "engine: nixery.dev/x\nwhen:\n  - event: push\n    branch: ['**']\n",
-        "add ci",
-    );
-    push(&world, "main");
-    let head = oid(&world, "HEAD");
-    let applied = created("main", head);
-
-    let verbose = run(&world, &applied, &compile(true), None);
-    assert!(
-        verbose.iter().any(|line| line.contains("no diagnostics")),
-        "verbose ci announces clean compile: {verbose:?}"
-    );
-
-    let quiet = run(&world, &applied, &compile(false), None);
-    assert!(
-        quiet.iter().all(|line| !line.contains("no diagnostics")),
-        "quiet push says nothing about clean compile: {quiet:?}"
-    );
-}
-
-#[test]
-fn a_pipeline_compile_error_reaches_the_pusher_even_when_quiet() {
-    let world = world();
-    commit_file(
-        &world.work,
-        ".tangled/workflows/broken.yml",
-        "engine: : not valid : yaml :\n  - [\n",
-        "add broken ci",
-    );
-    push(&world, "main");
-    let head = oid(&world, "HEAD");
-    let applied = created("main", head);
-
-    let messages = run(&world, &applied, &compile(false), None);
-    assert!(
-        messages.iter().any(|line| line.starts_with("error:")),
-        "malformed workflow surfaces compile error to pusher: {messages:?}"
-    );
 }

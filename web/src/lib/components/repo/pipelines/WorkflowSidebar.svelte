@@ -3,7 +3,7 @@
 
 	export const workflowSidebar = tv({
 		slots: {
-			list: "flex flex-col divide-y divide-border-default overflow-hidden rounded-md border border-border-default bg-background-subtle dark:divide-border-disabled dark:bg-background-default",
+			list: "flex flex-col divide-y divide-border-default border-b border-border-default dark:divide-border-disabled dark:border-border-disabled",
 			// the whole card is the link to the workflow
 			card: "flex flex-col gap-1.5 px-sm py-2.5 no-underline hover:bg-background-default hover:no-underline dark:hover:bg-background-subtle",
 			// the step rows are buttons, and a button can't nest inside the card element
@@ -19,7 +19,7 @@
 			status: "flex min-w-0 items-center gap-1.5",
 			label: "truncate font-semibold text-foreground-default",
 			duration: "shrink-0 text-foreground-muted tabular-nums",
-			extra: "min-w-0 bg-background-subtle p-2xs dark:bg-background-default"
+			extra: "relative min-w-0 bg-background-subtle p-2xs dark:bg-background-default"
 		}
 	});
 </script>
@@ -45,10 +45,19 @@
 		/** falls back to the run's own stamp for a workflow the spindle hasn't started */
 		createdAt: string;
 		activeExtra?: Snippet;
+		onselect?: () => void;
 	}
 
-	let { ownerHandle, repoName, pipelineId, workflows, active, createdAt, activeExtra }: Props =
-		$props();
+	let {
+		ownerHandle,
+		repoName,
+		pipelineId,
+		workflows,
+		active,
+		createdAt,
+		activeExtra,
+		onselect
+	}: Props = $props();
 
 	const classes = workflowSidebar;
 
@@ -121,7 +130,7 @@
 				{/if}
 			</div>
 		{:else}
-			<a href={href(workflow.name)} class={classes().card()}>
+			<a href={href(workflow.name)} class={classes().card()} onclick={() => onselect?.()}>
 				{@render cardBody(workflow)}
 			</a>
 		{/if}

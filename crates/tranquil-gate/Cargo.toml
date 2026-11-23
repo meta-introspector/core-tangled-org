@@ -29,3 +29,6 @@ tracing-subscriber.workspace = true
 tempfile.workspace = true
 wiremock.workspace = true
 tower.workspace = true
+
+[lints]
+workspace = true

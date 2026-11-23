@@ -1,13 +1,12 @@
 {
-  "git+https://tangled.org/james.dad.town/gengo?rev=8f775550b0ee86b4102ca5289d656eb0ac6f18db#gengo-language@0.14.3": "1hgkwx92vgm26yx83rrk91wjg23qmm46n8rs60c09wvlyd6731vz",
-  "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#0.12.1": "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj",
-  "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#jacquard-api@0.12.1": "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj",
-  "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#jacquard-axum@0.12.1": "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj",
-  "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#jacquard-common@0.12.1": "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj",
-  "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#jacquard-derive@0.12.1": "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj",
-  "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#jacquard-identity@0.12.1": "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj",
-  "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#jacquard-lexicon@0.12.1": "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj",
-  "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#jacquard-oauth@0.12.1": "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj",
-  "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#mini-moka-wasm@0.10.99": "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj",
+  "git+https://tangled.org/boltless.me/jacquard?rev=e9727173926bf4e78aa5863aaec65e61b78b9111#0.12.1": "0jw1dvm13lczqpxla402shz3ld8qxi95nl5jzlcps7all00prf3y",
+  "git+https://tangled.org/boltless.me/jacquard?rev=e9727173926bf4e78aa5863aaec65e61b78b9111#jacquard-api@0.12.1": "0jw1dvm13lczqpxla402shz3ld8qxi95nl5jzlcps7all00prf3y",
+  "git+https://tangled.org/boltless.me/jacquard?rev=e9727173926bf4e78aa5863aaec65e61b78b9111#jacquard-axum@0.12.1": "0jw1dvm13lczqpxla402shz3ld8qxi95nl5jzlcps7all00prf3y",
+  "git+https://tangled.org/boltless.me/jacquard?rev=e9727173926bf4e78aa5863aaec65e61b78b9111#jacquard-common@0.12.1": "0jw1dvm13lczqpxla402shz3ld8qxi95nl5jzlcps7all00prf3y",
+  "git+https://tangled.org/boltless.me/jacquard?rev=e9727173926bf4e78aa5863aaec65e61b78b9111#jacquard-derive@0.12.1": "0jw1dvm13lczqpxla402shz3ld8qxi95nl5jzlcps7all00prf3y",
+  "git+https://tangled.org/boltless.me/jacquard?rev=e9727173926bf4e78aa5863aaec65e61b78b9111#jacquard-identity@0.12.1": "0jw1dvm13lczqpxla402shz3ld8qxi95nl5jzlcps7all00prf3y",
+  "git+https://tangled.org/boltless.me/jacquard?rev=e9727173926bf4e78aa5863aaec65e61b78b9111#jacquard-lexicon@0.12.1": "0jw1dvm13lczqpxla402shz3ld8qxi95nl5jzlcps7all00prf3y",
+  "git+https://tangled.org/boltless.me/jacquard?rev=e9727173926bf4e78aa5863aaec65e61b78b9111#jacquard-oauth@0.12.1": "0jw1dvm13lczqpxla402shz3ld8qxi95nl5jzlcps7all00prf3y",
+  "git+https://tangled.org/boltless.me/jacquard?rev=e9727173926bf4e78aa5863aaec65e61b78b9111#mini-moka-wasm@0.10.99": "0jw1dvm13lczqpxla402shz3ld8qxi95nl5jzlcps7all00prf3y",
   "git+https://tangled.org/ptr.pet/hydrant?rev=f27b93e1f55b8af5e8a3363ede19f35bd34c7510#dasl-star@0.1.0": "1mxs7z8xqlcqmrvq3kvpdvkhxq6z5jp6sxghly1hk70n3a63gwyk"
 }

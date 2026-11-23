@@ -13,10 +13,10 @@
 </script>
 
 <div class="space-y-xl">
-	<ProfileActivityChart {activity} />
 	<PinnedRepositories
 		repositories={pinned}
 		{actor}
 		showOwner={pinned.some((repo) => repo.ownerHandle !== handle)}
 	/>
+	<ProfileActivityChart {activity} />
 </div>

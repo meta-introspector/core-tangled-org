@@ -34,9 +34,11 @@ func (v staticVault) RemoveSecret(context.Context, secrets.Secret[any]) error { 
 func (v staticVault) RemoveAllSecrets(context.Context, secrets.RepoIdentifier) error {
 	return nil
 }
+
 func (v staticVault) GetSecretsLocked(context.Context, secrets.RepoIdentifier) ([]secrets.LockedSecret, error) {
 	return nil, nil
 }
+
 func (v staticVault) GetSecretsUnlocked(context.Context, secrets.RepoIdentifier) ([]secrets.UnlockedSecret, error) {
 	return v.secrets, nil
 }
@@ -200,7 +202,7 @@ func startEchoPipeline(eng *echoEngine, pipeline *models.Pipeline, names ...stri
 	return startEchoPipelineRecords(eng, pipeline, records...)
 }
 
-func startEchoPipelineRecords(eng *echoEngine, pipeline *models.Pipeline, records ...workflow.WorkflowSpec) (logPath string, cleanup func(), err error) {
+func startEchoPipelineRecords(eng models.Engine, pipeline *models.Pipeline, records ...workflow.WorkflowSpec) (logPath string, cleanup func(), err error) {
 	ctx := observability.WithMetrics(context.Background(), observability.NewMetrics())
 
 	logDir, err := os.MkdirTemp("", "spindle-logs")
@@ -298,7 +300,7 @@ func TestWorkflowLogMasksTheRunIDToken(t *testing.T) {
 	logPath := runEchoPipelineRecords(t, eng, &models.Pipeline{
 		RepoDid:       "did:plc:boltless",
 		TrustedSource: true,
-		MintIDToken:   func(time.Duration, string) (string, error) { return testRunToken, nil },
+		MintIDToken:   func(time.Duration, string, string) (string, error) { return testRunToken, nil },
 	}, audienceRecord("build", "vault"))
 
 	if value := secretValue(eng.runSecrets("build"), models.IDTokenEnvVar); value != testRunToken {
@@ -322,7 +324,7 @@ func TestForkRunsGetNoIDTokenEvenWhenOneWasMinted(t *testing.T) {
 	logPath := runEchoPipelineRecords(t, eng, &models.Pipeline{
 		RepoDid:       "did:plc:boltless",
 		TrustedSource: false,
-		MintIDToken:   func(time.Duration, string) (string, error) { return testRunToken, nil },
+		MintIDToken:   func(time.Duration, string, string) (string, error) { return testRunToken, nil },
 	}, audienceRecord("build", "vault"))
 
 	if value := secretValue(eng.runSecrets("build"), models.IDTokenEnvVar); value != "" {
@@ -345,9 +347,10 @@ func TestWorkflowProceedsWhenTheIssuerWithholdsTheToken(t *testing.T) {
 	eng := newEchoEngine()
 	// what an identity the issuer refuses to sign looks like by the time a
 	// workflow runs: a minter that yields no token and no error
-	runEchoPipelineRecords(t, eng, &models.Pipeline{RepoDid: "did:plc:boltless",
+	runEchoPipelineRecords(t, eng, &models.Pipeline{
+		RepoDid:       "did:plc:boltless",
 		TrustedSource: true,
-		MintIDToken:   func(time.Duration, string) (string, error) { return "", nil },
+		MintIDToken:   func(time.Duration, string, string) (string, error) { return "", nil },
 	}, audienceRecord("build", "vault"))
 
 	if value := secretValue(eng.runSecrets("build"), models.IDTokenEnvVar); value != "" {
@@ -366,7 +369,7 @@ func TestIDTokenIsMintedPerWorkflowOnceItHoldsItsSlot(t *testing.T) {
 	var mu sync.Mutex
 	var budgets []time.Duration
 	var audiences []string
-	minter := func(budget time.Duration, audience string) (string, error) {
+	minter := func(budget time.Duration, audience, _ string) (string, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		budgets = append(budgets, budget)
@@ -466,7 +469,7 @@ func TestIDTokenLivesAsLongAsTheSlotsRunBudget(t *testing.T) {
 			runEchoPipelineRecords(t, eng, &models.Pipeline{
 				RepoDid:       "did:plc:boltless",
 				TrustedSource: true,
-				MintIDToken: func(budget time.Duration, _ string) (string, error) {
+				MintIDToken: func(budget time.Duration, _, _ string) (string, error) {
 					minted = budget
 					return testRunToken, nil
 				},
@@ -483,7 +486,7 @@ func TestWorkflowsWithoutAnAudienceGetNoIDToken(t *testing.T) {
 	runEchoPipeline(t, eng, &models.Pipeline{
 		RepoDid:       "did:plc:boltless",
 		TrustedSource: true,
-		MintIDToken: func(time.Duration, string) (string, error) {
+		MintIDToken: func(time.Duration, string, string) (string, error) {
 			t.Error("the minter ran for a workflow that declared no audience")
 			return testRunToken, nil
 		},

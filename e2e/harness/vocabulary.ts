@@ -144,7 +144,11 @@ export const replacing = (slot: Slot, record?: Lazy<Record<string, unknown>>) =>
 	...(record ? { record: resolve(record, ctx) } : {})
 });
 
-export const mergeButton = within(testid("mergeChoice"), testid("primaryAction"));
+export const mergeButton = within(testid("splitButton"), testid("primaryAction"));
+
+// an open issue offers to close it, a closed one to reopen it
+export const issueStateButton = (state: "open" | "closed") =>
+	state === "open" ? testid("requestClose") : testid("changeState");
 
 export const moreActionsOn = (_what: "issue" | "pull request") =>
 	within(component("Ticket"), testid("moreMenu"));

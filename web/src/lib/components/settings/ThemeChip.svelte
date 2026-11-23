@@ -1,16 +1,13 @@
 <script lang="ts">
-	import { MediaQuery } from "svelte/reactivity";
-	import { themeSwatch, type Theme } from "#lib/theme.ts";
+	import { themeSwatch, type Preset } from "#lib/theme.ts";
 
 	interface Props {
-		theme: Theme;
+		theme: Preset;
 	}
 
 	let { theme }: Props = $props();
 
-	const systemDark = new MediaQuery("(prefers-color-scheme: dark)");
-
-	const swatch = $derived(themeSwatch(theme, systemDark.current));
+	const swatch = $derived(themeSwatch(theme));
 </script>
 
 <span

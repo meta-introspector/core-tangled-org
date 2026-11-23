@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+SPDX-License-Identifier: LicenseRef-Tangled-Brand
+-->
+
 <!-- eslint-disable svelte/no-navigation-without-resolve -- external docs and repos -->
 <script lang="ts">
 	import "#lib/components/landing/hackable/hackable.css";

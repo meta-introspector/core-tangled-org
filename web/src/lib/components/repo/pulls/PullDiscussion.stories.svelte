@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import type { ResolvedPathname } from "$app/types";
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import type { ComponentProps } from "svelte";
 	import PullDiscussion from "#lib/components/repo/pulls/PullDiscussion.svelte";
@@ -140,8 +141,10 @@
 			markup: sampleMarkup,
 			currentVersion: 1,
 			versions,
+			versionHref: (version: number) =>
+				`/tangled.org/core/pulls/1/${version}` as ResolvedPathname,
 			comments,
-			commits,
+			filter: { selected: commits, hideGeneral: false, showOtherCommits: false },
 			onUpdateComment: async () => {}
 		}
 	});
@@ -160,19 +163,16 @@
 
 <Story name="No comments" args={{ comments: [] }} />
 
-<!-- `filter` narrows to comments pinned to a given commit (or unpinned) -- here
-     it drops the comment pinned to commits[0], leaving the rest untouched -->
+<!-- leaving commits[0] out of the selection drops the comment pinned to it -->
 <Story
 	name="Filtered out a commit's comments"
-	args={{ filter: (commit: CommitSummary) => commit.hash !== commits[0].hash }}
+	args={{ filter: { selected: commits.slice(1), hideGeneral: false, showOtherCommits: false } }}
 />
 
 <Story
 	name="With pipeline status per version"
 	args={{
-		pipelineStatuses: Promise.resolve(
-			pipelinesByCommitHash(versions.map((version) => version.head))
-		)
+		pipelineStatuses: pipelinesByCommitHash(versions.map((version) => version.head))
 	}}
 />
 

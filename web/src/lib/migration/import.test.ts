@@ -237,7 +237,7 @@ describe("importFromLiar", () => {
 			{
 				resource: "rpc",
 				lxm: "org.tangled.foster.unmarkLiarAccount",
-				aud: "did:web:bobbin.test"
+				aud: "did:web:bobbin.test#tangled_bobbin"
 			}
 		]);
 		expect(pds.records.size).toBe(0);

@@ -48,7 +48,7 @@
 		{markup}
 		transparent
 		fit
-		toolbar={false}
+		toolbar="selection"
 		bind:value={body}
 		{owner}
 		bind:pending
@@ -56,7 +56,7 @@
 	/>
 
 	<ErrorAlert label={publish.error} />
-	<div class="flex items-center justify-end gap-1">
+	<div class="flex items-center justify-end gap-2xs">
 		{#if oncancel}
 			<Button
 				type="button"

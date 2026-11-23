@@ -119,6 +119,7 @@
 >
 	<diffs-container
 		bind:this={element}
+		role="presentation"
 		onmousedown={focusEndBelowText}
 		class="diffs-container block max-h-175 min-h-90 overflow-auto"
 	></diffs-container>

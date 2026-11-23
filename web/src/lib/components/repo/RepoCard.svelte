@@ -33,7 +33,12 @@
 		class?: string;
 	} = $props();
 
-	const href = $derived(resolve(`/${repo.ownerHandle}/${repo.name}` as "/"));
+	// the invisible sizing card in the pin editor has no owner, and `//name` throws in resolve
+	const href = $derived(
+		repo.ownerHandle && repo.name
+			? resolve(`/${repo.ownerHandle}/${repo.name}` as "/")
+			: undefined
+	);
 </script>
 
 {#snippet body()}
@@ -44,7 +49,8 @@
 	{border}
 	{background}
 	{padding}
-	class={[navigatingTo(href) && "row-breathe", className].filter(Boolean).join(" ") || undefined}
+	class={[href && navigatingTo(href) && "row-breathe", className].filter(Boolean).join(" ") ||
+		undefined}
 >
 	{#if action}
 		<div class="flex h-full items-start gap-sm">

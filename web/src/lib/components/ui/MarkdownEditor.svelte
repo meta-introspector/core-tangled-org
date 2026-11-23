@@ -7,7 +7,7 @@
 		slots: {
 			root: "flex flex-col",
 			toolbar:
-				"order-first flex items-center justify-between gap-md border-b border-border-default bg-background-subtle p-2xs",
+				"flex items-center justify-between gap-md border-b border-border-default bg-background-subtle p-2xs",
 			// the preview shares the field's grid cell, so once it's in, the cell grows to fit it and
 			// the hidden field drops back to its resting height
 			body: "relative grid grid-cols-[minmax(0,1fr)] [&:has([data-preview-ready])_textarea]:invisible [&:has([data-preview-ready])_textarea]:h-auto!",
@@ -63,54 +63,42 @@
 </script>
 
 <script lang="ts">
-	import { onMount, untrack, type Component, type Snippet } from "svelte";
+	import { onMount, untrack, type Snippet } from "svelte";
 	import type { Attachment } from "svelte/attachments";
 	import type {
 		ClipboardEventHandler,
 		DragEventHandler,
-		KeyboardEventHandler,
-		SvelteHTMLElements
+		KeyboardEventHandler
 	} from "svelte/elements";
-	import Bold from "$icon/bold";
 	import ChevronDown from "$icon/chevron-down";
-	import Code from "$icon/code";
-	import Eye from "$icon/eye";
-	import Image from "$icon/image";
-	import Italic from "$icon/italic";
-	import Link from "$icon/link";
 	import List from "$icon/list";
-	import ListOrdered from "$icon/list-ordered";
-	import ListTodo from "$icon/list-todo";
-	import SeparatorHorizontal from "$icon/separator-horizontal";
-	import SquareCode from "$icon/square-code";
-	import Strikethrough from "$icon/strikethrough";
-	import Table from "$icon/table";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Dropdown from "#lib/components/ui/Dropdown.svelte";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
 	import Kbd from "#lib/components/ui/Kbd.svelte";
+	import MarkdownPreviewToggle from "#lib/components/ui/MarkdownPreviewToggle.svelte";
+	import MarkdownSelectionToolbar from "#lib/components/ui/MarkdownSelectionToolbar.svelte";
 	import MarkdownTypeahead from "#lib/components/ui/MarkdownTypeahead.svelte";
 	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Textarea from "#lib/components/ui/Textarea.svelte";
-	import Toggle from "#lib/components/ui/Toggle.svelte";
 	import Tooltip from "#lib/components/ui/Tooltip.svelte";
 	import {
 		applyEdit,
-		code,
-		codeBlock,
-		image,
-		link,
-		list,
 		pasteLink,
-		separator,
-		uploadedImage,
-		table,
-		wrap,
+		uploadedImages,
 		type Edit,
-		type ListKind,
 		type Selection
 	} from "#lib/components/ui/markdownFormat.ts";
+	import {
+		BLOCK_TOOLS,
+		INLINE_TOOLS,
+		LIST_TOOLS,
+		SELECTION_BLOCK_TOOLS,
+		SELECTION_TOOLS,
+		SLASH_COMMANDS,
+		type Tool
+	} from "#lib/components/ui/markdownTools.ts";
 	import {
 		blobLink,
 		loadMarkup,
@@ -124,42 +112,6 @@
 	import { codeblockToolbars } from "#lib/components/ui/codeblockToolbars.ts";
 	import { mermaidDiagrams } from "#lib/components/ui/mermaidDiagrams.ts";
 	import { isMac, keyLabel } from "#lib/components/ui/keyLabels.ts";
-
-	interface Tool {
-		label: string;
-		icon: Component<SvelteHTMLElements["svg"]>;
-		format: (selection: Selection) => Edit;
-		key?: string;
-		shift?: boolean;
-		pick?: boolean;
-	}
-
-	const INLINE_TOOLS: Tool[] = [
-		{ label: "Bold", icon: Bold, key: "b", format: (s) => wrap(s, "**") },
-		{ label: "Italic", icon: Italic, key: "i", format: (s) => wrap(s, "_") },
-		{
-			label: "Strikethrough",
-			icon: Strikethrough,
-			key: "x",
-			shift: true,
-			format: (s) => wrap(s, "~~")
-		},
-		{ label: "Code", icon: Code, key: "e", format: code },
-		{ label: "Link", icon: Link, key: "k", format: link },
-		{ label: "Image", icon: Image, format: image, pick: true }
-	];
-
-	const BLOCK_TOOLS: Tool[] = [
-		{ label: "Code block", icon: SquareCode, format: codeBlock },
-		{ label: "Table", icon: Table, format: table },
-		{ label: "Separator", icon: SeparatorHorizontal, format: separator }
-	];
-
-	const LISTS: { kind: ListKind; label: string; icon: Tool["icon"] }[] = [
-		{ kind: "bullet", label: "Bulleted list", icon: List },
-		{ kind: "ordered", label: "Numbered list", icon: ListOrdered },
-		{ kind: "task", label: "Task list", icon: ListTodo }
-	];
 
 	const TOOLBAR: { label: string; tool?: Tool }[] = [
 		...INLINE_TOOLS.map((tool) => ({ label: tool.label, tool })),
@@ -184,7 +136,7 @@
 		value?: string;
 		markup: MarkupContext;
 		preview?: boolean;
-		toolbar?: boolean;
+		toolbar?: boolean | "selection";
 		id?: string;
 		name?: string;
 		rows?: number;
@@ -201,6 +153,7 @@
 		owner?: string;
 		// pending images, uploaded to owner when the record is saved
 		pending?: PendingImage[];
+		element?: HTMLTextAreaElement;
 	}
 
 	let {
@@ -221,19 +174,21 @@
 		trailing,
 		testid,
 		owner,
-		pending = $bindable([])
+		pending = $bindable([]),
+		element: textareaEl = $bindable()
 	}: Props = $props();
 
 	const uid = $props.id();
 	const textareaId = $derived(id ?? `${uid}-textarea`);
-	const previewId = `${uid}-preview`;
 	const listId = `${uid}-suggestions`;
 	const classes = $derived(markdownEditor({ transparent, compact, layered, disabled }));
 
-	let textareaEl = $state<HTMLTextAreaElement>();
 	let typeahead = $state<ReturnType<typeof MarkdownTypeahead>>();
+	let selectionBar = $state<ReturnType<typeof MarkdownSelectionToolbar>>();
 	let mac = $state(false);
 	let listOpen = $state(false);
+	let focused = $state(false);
+	const toolTabindex = $derived(focused ? undefined : -1);
 	let toolRow = $state<HTMLElement>();
 	let moreEl = $state<HTMLElement>();
 	const toolEls: Record<string, HTMLElement> = $state({});
@@ -332,6 +287,11 @@
 
 	const handleKeydown: KeyboardEventHandler<HTMLTextAreaElement> = (event) => {
 		if (typeahead?.keydown(event)) return;
+		if (event.key === "Escape" && selectionBar?.dismiss()) {
+			event.preventDefault();
+			event.stopPropagation();
+			return;
+		}
 		if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
 		if (event.key === "Enter") {
 			event.preventDefault();
@@ -369,35 +329,47 @@
 	let imageError = $state<string>();
 	let fileInput = $state<HTMLInputElement>();
 
-	const addImage = async (file: File) => {
-		if (!owner) return;
+	const prepare = async (file: File) => {
 		const prepared = await prepareImage(file);
 		const cid = await blobCidOf(prepared);
-		const url = URL.createObjectURL(prepared);
-		objectUrls.push(url);
 		const bitmap = await createImageBitmap(prepared);
 		const { width, height } = bitmap;
 		bitmap.close();
-		pending = [...pending, { cid, file: prepared, url }];
-		apply((s) => uploadedImage(s, blobLink(owner, cid), { width, height }));
+		const url = URL.createObjectURL(prepared);
+		objectUrls.push(url);
+		return { cid, file: prepared, url, width, height };
 	};
 
 	const addImages = async (files: File[]) => {
+		if (!owner) return;
 		imageError = undefined;
-		for (const file of files) {
-			try {
-				await addImage(file);
-			} catch (error) {
-				imageError =
-					error instanceof ImageError
-						? error.message
-						: `"${file.name}" couldn't be added.`;
-			}
-		}
+		const results = await Promise.allSettled(files.map(prepare));
+		const ready = results.flatMap((result, i) => {
+			if (result.status === "fulfilled") return [result.value];
+			imageError =
+				result.reason instanceof ImageError
+					? result.reason.message
+					: `"${files[i].name}" couldn't be added.`;
+			return [];
+		});
+		if (ready.length === 0) return;
+		pending = [...pending, ...ready.map(({ cid, file, url }) => ({ cid, file, url }))];
+		apply((s) =>
+			uploadedImages(
+				s,
+				ready.map(({ cid, width, height }) => ({
+					url: blobLink(owner, cid),
+					width,
+					height
+				}))
+			)
+		);
 	};
 
+	export const pickImages = () => fileInput?.click();
+
 	const activate = (tool: Tool) => {
-		if (tool.pick && owner) fileInput?.click();
+		if (tool.pick && owner) pickImages();
 		else apply(tool.format);
 	};
 
@@ -442,14 +414,14 @@
 </script>
 
 {#snippet listItems()}
-	{#each LISTS as entry (entry.kind)}
-		<DropdownItem icon={entry.icon} onclick={() => apply((s) => list(s, entry.kind))}>
-			{entry.label}
+	{#each LIST_TOOLS as tool (tool.label)}
+		<DropdownItem icon={tool.icon} onclick={() => apply(tool.format)}>
+			{tool.label}
 		</DropdownItem>
 	{/each}
 {/snippet}
 
-{#snippet toolButton(tool: Tool)}
+{#snippet toolButton(tool: Tool, tabindex?: number)}
 	{@const keys = shortcutKeys(tool)}
 	<Tooltip bubbleClass={keys.length > 0 ? "pt-1" : undefined}>
 		{#snippet content()}
@@ -471,13 +443,89 @@
 			aria-label={tool.label}
 			aria-keyshortcuts={ariaShortcut(tool)}
 			disabled={disabled || preview}
+			{tabindex}
 			onclick={() => activate(tool)}
 			class="hit-area-x-1.5 overflow-visible"
 		/>
 	</Tooltip>
 {/snippet}
 
-<div class={classes.root()}>
+<div
+	class={classes.root()}
+	onfocusin={() => (focused = true)}
+	onfocusout={(event) => {
+		if (!event.currentTarget.contains(event.relatedTarget as Node | null)) focused = false;
+	}}
+>
+	{#if !compact && toolbar === true}
+		<div class={classes.toolbar()}>
+			<div
+				bind:this={toolRow}
+				role="toolbar"
+				aria-label="Formatting"
+				aria-controls={textareaId}
+				class="flex min-w-0 flex-1 items-center gap-xs overflow-x-clip [overflow-clip-margin:var(--spacing-2xs)]"
+			>
+				{#each TOOLBAR as item (item.label)}
+					<div
+						bind:this={toolEls[item.label]}
+						class={shown(item.label) ? "flex" : "hidden"}
+					>
+						{#if item.tool}
+							{@render toolButton(item.tool, toolTabindex)}
+						{:else}
+							<Tooltip content="List" disabled={listOpen}>
+								<Dropdown
+									variant="button"
+									buttonVariant="ghost"
+									size="mini"
+									label="List"
+									disabled={disabled || preview}
+									tabindex={toolTabindex}
+									onOpenChange={(open) => (listOpen = open)}
+								>
+									{#snippet trigger()}
+										<List class="size-3 shrink-0" aria-hidden="true" />
+										<ChevronDown class="size-3 shrink-0" aria-hidden="true" />
+									{/snippet}
+									{@render listItems()}
+								</Dropdown>
+							</Tooltip>
+						{/if}
+					</div>
+				{/each}
+				{#if overflowed.length > 0}
+					<div bind:this={moreEl} class="flex">
+						<MoreMenu
+							label="More formatting"
+							size="mini"
+							align="left"
+							disabled={disabled || preview}
+							tabindex={toolTabindex}
+						>
+							{#each overflowed as item (item.label)}
+								{#if item.tool}
+									{@const tool = item.tool}
+									<DropdownItem icon={tool.icon} onclick={() => activate(tool)}>
+										{tool.label}
+									</DropdownItem>
+								{:else}
+									{@render listItems()}
+								{/if}
+							{/each}
+						</MoreMenu>
+					</div>
+				{/if}
+			</div>
+			<div class="px-xs">
+				<MarkdownPreviewToggle
+					bind:checked={preview}
+					disabled={disabled || (!preview && !hasContent)}
+					tabindex={toolTabindex}
+				/>
+			</div>
+		</div>
+	{/if}
 	<div class={classes.body()}>
 		<Textarea
 			id={textareaId}
@@ -505,13 +553,28 @@
 			onblur={() => typeahead?.close()}
 			class={classes.field()}
 		/>
+		{#if toolbar === "selection"}
+			<MarkdownSelectionToolbar
+				bind:this={selectionBar}
+				textarea={textareaEl}
+				disabled={disabled || preview}
+			>
+				{#each SELECTION_TOOLS as tool (tool.label)}
+					{@render toolButton(tool)}
+				{/each}
+				<div role="separator" class="mx-3xs h-4 w-px bg-border-default"></div>
+				{#each SELECTION_BLOCK_TOOLS as tool (tool.label)}
+					{@render toolButton(tool)}
+				{/each}
+			</MarkdownSelectionToolbar>
+		{/if}
 		{#if trailing}
 			<div class="shrink-0">
 				{@render trailing()}
 			</div>
 		{/if}
 		{#if preview}
-			<div class="col-start-1 row-start-1 flex flex-col">
+			<div class="relative col-start-1 row-start-1 flex flex-col">
 				<Pending>
 					{#snippet failed()}
 						<div
@@ -536,81 +599,6 @@
 			</div>
 		{/if}
 	</div>
-
-	{#if !compact && toolbar}
-		<div class={classes.toolbar()}>
-			<div
-				bind:this={toolRow}
-				role="toolbar"
-				aria-label="Formatting"
-				aria-controls={textareaId}
-				class="flex min-w-0 flex-1 items-center gap-xs overflow-x-clip [overflow-clip-margin:var(--spacing-2xs)]"
-			>
-				{#each TOOLBAR as item (item.label)}
-					<div
-						bind:this={toolEls[item.label]}
-						class={shown(item.label) ? "flex" : "hidden"}
-					>
-						{#if item.tool}
-							{@render toolButton(item.tool)}
-						{:else}
-							<Tooltip content="List" disabled={listOpen}>
-								<Dropdown
-									variant="button"
-									buttonVariant="ghost"
-									size="mini"
-									label="List"
-									disabled={disabled || preview}
-									onOpenChange={(open) => (listOpen = open)}
-								>
-									{#snippet trigger()}
-										<List class="size-3 shrink-0" aria-hidden="true" />
-										<ChevronDown class="size-3 shrink-0" aria-hidden="true" />
-									{/snippet}
-									{@render listItems()}
-								</Dropdown>
-							</Tooltip>
-						{/if}
-					</div>
-				{/each}
-				{#if overflowed.length > 0}
-					<div bind:this={moreEl} class="flex">
-						<MoreMenu
-							label="More formatting"
-							size="mini"
-							align="left"
-							disabled={disabled || preview}
-						>
-							{#each overflowed as item (item.label)}
-								{#if item.tool}
-									{@const tool = item.tool}
-									<DropdownItem icon={tool.icon} onclick={() => activate(tool)}>
-										{tool.label}
-									</DropdownItem>
-								{:else}
-									{@render listItems()}
-								{/if}
-							{/each}
-						</MoreMenu>
-					</div>
-				{/if}
-			</div>
-			<div class="flex shrink-0 items-center gap-xs px-xs">
-				<label
-					for={previewId}
-					class="flex items-center gap-1.5 typography-paragraph-regular"
-				>
-					<Eye class="size-3.5 shrink-0" aria-hidden="true" />
-					<span class="max-sm:sr-only">Preview</span>
-				</label>
-				<Toggle
-					id={previewId}
-					bind:checked={preview}
-					disabled={disabled || (!preview && !hasContent)}
-				/>
-			</div>
-		</div>
-	{/if}
 </div>
 
 {#if owner}
@@ -625,4 +613,10 @@
 	<ErrorAlert label={imageError} class="mt-xs" />
 {/if}
 
-<MarkdownTypeahead bind:this={typeahead} textarea={textareaEl} {listId} />
+<MarkdownTypeahead
+	bind:this={typeahead}
+	textarea={textareaEl}
+	{listId}
+	commands={toolbar === "selection" ? SLASH_COMMANDS : undefined}
+	oncommand={activate}
+/>

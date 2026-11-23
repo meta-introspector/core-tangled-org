@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+// SPDX-License-Identifier: LicenseRef-Tangled-Brand
+
 /*
  * The knotted CTA: "Come get Tangled" tied together by the rail's thread.
  * Loose, the words hang apart and the thread is slack. When the thread arrives it pulls:

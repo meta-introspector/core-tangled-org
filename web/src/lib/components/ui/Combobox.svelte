@@ -66,6 +66,7 @@
 		label?: string;
 		icon?: Component<SvelteHTMLElements["svg"]>;
 		onSearch?: (query: string) => void;
+		onClose?: () => void;
 		loading?: boolean;
 		error?: boolean;
 		disabled?: boolean;
@@ -98,6 +99,7 @@
 		label,
 		icon: Icon,
 		onSearch,
+		onClose,
 		loading = false,
 		error = false,
 		disabled = false,
@@ -220,7 +222,10 @@
 	const onPanelToggle = (event: Event) => {
 		const { newState } = event as ToggleEvent;
 		open = newState === "open";
-		if (!open) return;
+		if (!open) {
+			onClose?.();
+			return;
+		}
 
 		if (freezePosition && panelEl && triggerEl) {
 			const trigger = triggerEl.getBoundingClientRect();

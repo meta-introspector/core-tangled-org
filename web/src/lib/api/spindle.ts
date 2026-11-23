@@ -4,6 +4,7 @@ import { hostForKnot, jsonGet } from "#lib/api/_request.ts";
 import { didFromUri, rkeyFromUri } from "#lib/api/uri.ts";
 import { publicOnly } from "#lib/publicFetch.ts";
 import type * as GetPipeline from "#lib/api/lexicons/types/org/tangled/ci/getPipeline.ts";
+import type * as ListWorkflowDefinitions from "#lib/api/lexicons/types/org/tangled/ci/listWorkflowDefinitions.ts";
 import type * as CiDefs from "#lib/api/lexicons/types/org/tangled/ci/defs.ts";
 import type * as QueryPipelines from "#lib/api/lexicons/types/org/tangled/ci/queryPipelines.ts";
 import type { PipelineSummary, PipelineTrigger } from "#lib/components/repo/types.ts";
@@ -47,6 +48,18 @@ export const getPipeline = (
 	init?: XrpcRequestInit
 ) => jsonGet<GetPipeline.$output>(ctx, "org.tangled.ci.getPipeline", asParams(params), init);
 
+export const listWorkflowDefinitions = (
+	ctx: BobbinContext,
+	params: ListWorkflowDefinitions.$params,
+	init?: XrpcRequestInit
+) =>
+	jsonGet<ListWorkflowDefinitions.$output>(
+		ctx,
+		"org.tangled.ci.listWorkflowDefinitions",
+		asParams(params),
+		init
+	);
+
 const toTrigger = (trigger: CiDefs.Pipeline["trigger"], repoDid?: string): PipelineTrigger => {
 	switch (trigger.$type) {
 		case "org.tangled.event.push":
@@ -66,6 +79,10 @@ const toTrigger = (trigger: CiDefs.Pipeline["trigger"], repoDid?: string): Pipel
 					: {})
 			};
 		}
+		case "org.tangled.ci.trigger.manual":
+			return trigger.ref
+				? { kind: "manual", targetRef: trigger.ref.replace(/^refs\/(?:heads|tags)\//, "") }
+				: { kind: "manual" };
 		default:
 			return { kind: "manual" };
 	}

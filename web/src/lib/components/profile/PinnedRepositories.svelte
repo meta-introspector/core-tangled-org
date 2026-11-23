@@ -42,7 +42,7 @@
 				{showOwner}
 			/>
 		{:else}
-			<div class="grid grid-cols-1 gap-xs @min-[42rem]:grid-cols-2">
+			<div class="grid grid-cols-1 gap-xs @medium:grid-cols-2">
 				{#each shown.slice(0, PINNED_LIMIT) as repo (repoKey(repo))}
 					<RepoCard {repo} starButton={false} {showOwner} uniformHeight />
 				{/each}

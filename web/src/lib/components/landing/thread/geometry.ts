@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+// SPDX-License-Identifier: LicenseRef-Tangled-Brand
+
 /*
  * The thread's geometry: a centreline through a few points, sampled evenly along its
  * length, and the ribbon drawn around it. The thread is drawn as a brush stroke — a

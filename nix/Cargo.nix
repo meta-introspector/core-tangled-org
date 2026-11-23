@@ -173,6 +173,26 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
+    "bobbin-space-sync" = rec {
+      packageId = "bobbin-space-sync";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "bobbin-space-sync";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
+    "bobbin-testkit" = rec {
+      packageId = "bobbin-testkit";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "bobbin-testkit";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
     "bobbin-types" = rec {
       packageId = "bobbin-types";
       build = internal.buildRustCrateWithFeatures {
@@ -453,6 +473,16 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
+    "knot-reads" = rec {
+      packageId = "knot-reads";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "knot-reads";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
     "knot-receive" = rec {
       packageId = "knot-receive";
       build = internal.buildRustCrateWithFeatures {
@@ -547,16 +577,6 @@ rec {
       packageId = "knot-types";
       build = internal.buildRustCrateWithFeatures {
         packageId = "knot-types";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-    "knot-workflow" = rec {
-      packageId = "knot-workflow";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "knot-workflow";
       };
 
       # Debug support which might change between releases.
@@ -3105,6 +3125,14 @@ rec {
           }
         ];
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../bobbin/crates/bobbin; };
+        authors = [
+          "Lewis <lewis@tangled.org>"
+          "Seongmin Lee <git@boltless.me>"
+          "oppiliappan <me@oppi.li>"
+          "Anirudh Oppiliappan <anirudh@tangled.org>"
+          "eti <eti@eti.tf>"
+          "dawn <dawn@tangled.org>"
+        ];
         dependencies = [
           {
             name = "anyhow";
@@ -3154,6 +3182,10 @@ rec {
           {
             name = "bobbin-slingshot-client";
             packageId = "bobbin-slingshot-client";
+          }
+          {
+            name = "bobbin-space-sync";
+            packageId = "bobbin-space-sync";
           }
           {
             name = "bobbin-xrpc";
@@ -3406,6 +3438,10 @@ rec {
         ];
         devDependencies = [
           {
+            name = "bobbin-testkit";
+            packageId = "bobbin-testkit";
+          }
+          {
             name = "divan";
             packageId = "divan";
           }
@@ -3551,6 +3587,10 @@ rec {
         ];
         devDependencies = [
           {
+            name = "bobbin-testkit";
+            packageId = "bobbin-testkit";
+          }
+          {
             name = "criterion";
             packageId = "criterion";
             usesDefaultFeatures = false;
@@ -3621,6 +3661,12 @@ rec {
             packageId = "jacquard-common";
           }
           {
+            name = "opentelemetry";
+            packageId = "opentelemetry";
+            usesDefaultFeatures = false;
+            features = [ "logs" "metrics" ];
+          }
+          {
             name = "reqwest";
             packageId = "reqwest 0.13.5";
             usesDefaultFeatures = false;
@@ -3661,9 +3707,24 @@ rec {
         ];
         devDependencies = [
           {
+            name = "bobbin-testkit";
+            packageId = "bobbin-testkit";
+          }
+          {
+            name = "opentelemetry_sdk";
+            packageId = "opentelemetry_sdk";
+            usesDefaultFeatures = false;
+            features = [ "logs" "metrics" "testing" ];
+          }
+          {
             name = "tokio";
             packageId = "tokio";
-            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "io-util" "macros" "net" "rt-multi-thread" "time" ];
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "io-util" "macros" "net" "rt-multi-thread" "test-util" "time" ];
+          }
+          {
+            name = "tracing-subscriber";
+            packageId = "tracing-subscriber";
+            features = [ "env-filter" "fmt" "json" ];
           }
           {
             name = "wiremock";
@@ -3756,12 +3817,22 @@ rec {
         libName = "bobbin_query";
         dependencies = [
           {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
+          }
+          {
             name = "nom";
             packageId = "nom";
           }
           {
             name = "thiserror";
             packageId = "thiserror 2.0.18";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "bobbin-testkit";
+            packageId = "bobbin-testkit";
           }
         ];
 
@@ -3795,6 +3866,10 @@ rec {
           }
         ];
         devDependencies = [
+          {
+            name = "bobbin-testkit";
+            packageId = "bobbin-testkit";
+          }
           {
             name = "bytes";
             packageId = "bytes";
@@ -3880,6 +3955,10 @@ rec {
           }
         ];
         devDependencies = [
+          {
+            name = "bobbin-testkit";
+            packageId = "bobbin-testkit";
+          }
           {
             name = "serde_json";
             packageId = "serde_json";
@@ -4033,9 +4112,26 @@ rec {
         ];
         devDependencies = [
           {
+            name = "bobbin-languages";
+            packageId = "bobbin-languages";
+          }
+          {
+            name = "bobbin-testkit";
+            packageId = "bobbin-testkit";
+          }
+          {
+            name = "divan";
+            packageId = "divan";
+          }
+          {
+            name = "gix-hash";
+            packageId = "gix-hash";
+            features = [ "sha1" "sha256" ];
+          }
+          {
             name = "tokio";
             packageId = "tokio";
-            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "macros" "rt-multi-thread" ];
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "macros" "rt-multi-thread" "test-util" ];
           }
         ];
 
@@ -4073,10 +4169,6 @@ rec {
           {
             name = "bobbin-runtime";
             packageId = "bobbin-runtime";
-          }
-          {
-            name = "bobbin-search";
-            packageId = "bobbin-search";
           }
           {
             name = "bobbin-slingshot-client";
@@ -4211,6 +4303,10 @@ rec {
         ];
         devDependencies = [
           {
+            name = "bobbin-testkit";
+            packageId = "bobbin-testkit";
+          }
+          {
             name = "tokio";
             packageId = "tokio";
             features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "io-util" "macros" "net" "rt-multi-thread" ];
@@ -4218,6 +4314,142 @@ rec {
           {
             name = "wiremock";
             packageId = "wiremock";
+          }
+        ];
+
+      };
+      "bobbin-space-sync" = rec {
+        crateName = "bobbin-space-sync";
+        version = "0.0.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../bobbin/crates/space-sync; };
+        libName = "bobbin_space_sync";
+        dependencies = [
+          {
+            name = "base64";
+            packageId = "base64 0.22.1";
+          }
+          {
+            name = "bobbin-edge-index";
+            packageId = "bobbin-edge-index";
+          }
+          {
+            name = "bobbin-knot-proxy";
+            packageId = "bobbin-knot-proxy";
+          }
+          {
+            name = "bobbin-resolver";
+            packageId = "bobbin-resolver";
+          }
+          {
+            name = "bobbin-runtime";
+            packageId = "bobbin-runtime";
+          }
+          {
+            name = "bobbin-types";
+            packageId = "bobbin-types";
+          }
+          {
+            name = "bs58";
+            packageId = "bs58";
+          }
+          {
+            name = "bytes";
+            packageId = "bytes";
+          }
+          {
+            name = "chrono";
+            packageId = "chrono";
+            features = [ "serde" ];
+          }
+          {
+            name = "futures";
+            packageId = "futures";
+          }
+          {
+            name = "http";
+            packageId = "http";
+          }
+          {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
+          }
+          {
+            name = "k256";
+            packageId = "k256";
+            features = [ "ecdsa" ];
+          }
+          {
+            name = "parking_lot";
+            packageId = "parking_lot";
+          }
+          {
+            name = "serde";
+            packageId = "serde";
+            features = [ "derive" ];
+          }
+          {
+            name = "serde_json";
+            packageId = "serde_json";
+            features = [ "raw_value" ];
+          }
+          {
+            name = "thiserror";
+            packageId = "thiserror 2.0.18";
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "macros" "rt" "time" ];
+          }
+          {
+            name = "tokio-util";
+            packageId = "tokio-util";
+            features = [ "rt" ];
+          }
+          {
+            name = "tracing";
+            packageId = "tracing";
+          }
+          {
+            name = "url";
+            packageId = "url";
+            features = [ "serde" ];
+          }
+        ];
+        devDependencies = [
+          {
+            name = "bobbin-testkit";
+            packageId = "bobbin-testkit";
+          }
+          {
+            name = "reqwest";
+            packageId = "reqwest 0.13.5";
+            usesDefaultFeatures = false;
+            features = [ "rustls" "http2" "json" "gzip" "stream" ];
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "macros" "rt-multi-thread" "time" ];
+          }
+          {
+            name = "wiremock";
+            packageId = "wiremock";
+          }
+        ];
+
+      };
+      "bobbin-testkit" = rec {
+        crateName = "bobbin-testkit";
+        version = "0.0.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../bobbin/crates/testkit; };
+        libName = "bobbin_testkit";
+        dependencies = [
+          {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
           }
         ];
 
@@ -4263,6 +4495,12 @@ rec {
           {
             name = "thiserror";
             packageId = "thiserror 2.0.18";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "bobbin-testkit";
+            packageId = "bobbin-testkit";
           }
         ];
         features = {
@@ -4326,6 +4564,10 @@ rec {
           {
             name = "bobbin-slingshot-client";
             packageId = "bobbin-slingshot-client";
+          }
+          {
+            name = "bobbin-space-sync";
+            packageId = "bobbin-space-sync";
           }
           {
             name = "bobbin-types";
@@ -4434,8 +4676,25 @@ rec {
             packageId = "bobbin-runtime";
           }
           {
+            name = "bobbin-testkit";
+            packageId = "bobbin-testkit";
+          }
+          {
+            name = "bs58";
+            packageId = "bs58";
+          }
+          {
+            name = "bytes";
+            packageId = "bytes";
+          }
+          {
             name = "http";
             packageId = "http";
+          }
+          {
+            name = "k256";
+            packageId = "k256";
+            features = [ "ecdsa" ];
           }
           {
             name = "tokio";
@@ -10000,12 +10259,7 @@ rec {
         crateName = "gengo-language";
         version = "0.14.3";
         edition = "2024";
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://tangled.org/james.dad.town/gengo";
-          rev = "8f775550b0ee86b4102ca5289d656eb0ac6f18db";
-          sha256 = "1hgkwx92vgm26yx83rrk91wjg23qmm46n8rs60c09wvlyd6731vz";
-        };
+        sha256 = "10jccrfsi69szr2akpjh0k5shgx5xhvd4v96s4jrca6rw0ssrx5r";
         libName = "gengo_language";
         dependencies = [
           {
@@ -11843,7 +12097,7 @@ rec {
           }
           {
             name = "hashbrown";
-            packageId = "hashbrown 0.17.1";
+            packageId = "hashbrown 0.16.1";
             usesDefaultFeatures = false;
             features = [ "default-hasher" "inline-more" ];
           }
@@ -12995,7 +13249,7 @@ rec {
           "sha1" = [ "gix-hash/sha1" ];
           "sha256" = [ "gix-hash/sha256" ];
         };
-        resolvedDefaultFeatures = [ "describe" "merge_base" ];
+        resolvedDefaultFeatures = [ "default" "describe" "merge_base" ];
       };
       "gix-revwalk" = rec {
         crateName = "gix-revwalk";
@@ -13759,52 +14013,6 @@ rec {
           "The Rust Project Developers"
         ];
 
-      };
-      "globset" = rec {
-        crateName = "globset";
-        version = "0.4.18";
-        edition = "2024";
-        sha256 = "1qsp3wg0mgxzmshcgymdlpivqlc1bihm6133pl6dx2x4af8w3psj";
-        authors = [
-          "Andrew Gallant <jamslam@gmail.com>"
-        ];
-        dependencies = [
-          {
-            name = "aho-corasick";
-            packageId = "aho-corasick";
-          }
-          {
-            name = "bstr";
-            packageId = "bstr";
-            usesDefaultFeatures = false;
-            features = [ "std" ];
-          }
-          {
-            name = "log";
-            packageId = "log";
-            optional = true;
-          }
-          {
-            name = "regex-automata";
-            packageId = "regex-automata";
-            usesDefaultFeatures = false;
-            features = [ "std" "perf" "syntax" "meta" "nfa" "hybrid" ];
-          }
-          {
-            name = "regex-syntax";
-            packageId = "regex-syntax";
-            usesDefaultFeatures = false;
-            features = [ "std" ];
-          }
-        ];
-        features = {
-          "arbitrary" = [ "dep:arbitrary" ];
-          "default" = [ "log" ];
-          "log" = [ "dep:log" ];
-          "serde" = [ "dep:serde" ];
-          "serde1" = [ "serde" ];
-        };
-        resolvedDefaultFeatures = [ "default" "log" ];
       };
       "gloo-storage" = rec {
         crateName = "gloo-storage";
@@ -16388,9 +16596,9 @@ rec {
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
-          url = "https://tangled.org/oppi.li/jacquard";
-          rev = "bb32de36f1cc2727954fba6377e0433c391d34f3";
-          sha256 = "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj";
+          url = "https://tangled.org/boltless.me/jacquard";
+          rev = "e9727173926bf4e78aa5863aaec65e61b78b9111";
+          sha256 = "0jw1dvm13lczqpxla402shz3ld8qxi95nl5jzlcps7all00prf3y";
         };
         authors = [
           "Orual <orual@nonbinary.computer>"
@@ -16567,9 +16775,9 @@ rec {
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
-          url = "https://tangled.org/oppi.li/jacquard";
-          rev = "bb32de36f1cc2727954fba6377e0433c391d34f3";
-          sha256 = "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj";
+          url = "https://tangled.org/boltless.me/jacquard";
+          rev = "e9727173926bf4e78aa5863aaec65e61b78b9111";
+          sha256 = "0jw1dvm13lczqpxla402shz3ld8qxi95nl5jzlcps7all00prf3y";
         };
         libName = "jacquard_api";
         authors = [
@@ -16683,9 +16891,9 @@ rec {
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
-          url = "https://tangled.org/oppi.li/jacquard";
-          rev = "bb32de36f1cc2727954fba6377e0433c391d34f3";
-          sha256 = "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj";
+          url = "https://tangled.org/boltless.me/jacquard";
+          rev = "e9727173926bf4e78aa5863aaec65e61b78b9111";
+          sha256 = "0jw1dvm13lczqpxla402shz3ld8qxi95nl5jzlcps7all00prf3y";
         };
         libName = "jacquard_axum";
         authors = [
@@ -16828,9 +17036,9 @@ rec {
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
-          url = "https://tangled.org/oppi.li/jacquard";
-          rev = "bb32de36f1cc2727954fba6377e0433c391d34f3";
-          sha256 = "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj";
+          url = "https://tangled.org/boltless.me/jacquard";
+          rev = "e9727173926bf4e78aa5863aaec65e61b78b9111";
+          sha256 = "0jw1dvm13lczqpxla402shz3ld8qxi95nl5jzlcps7all00prf3y";
         };
         libName = "jacquard_common";
         authors = [
@@ -17161,9 +17369,9 @@ rec {
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
-          url = "https://tangled.org/oppi.li/jacquard";
-          rev = "bb32de36f1cc2727954fba6377e0433c391d34f3";
-          sha256 = "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj";
+          url = "https://tangled.org/boltless.me/jacquard";
+          rev = "e9727173926bf4e78aa5863aaec65e61b78b9111";
+          sha256 = "0jw1dvm13lczqpxla402shz3ld8qxi95nl5jzlcps7all00prf3y";
         };
         procMacro = true;
         libName = "jacquard_derive";
@@ -17207,9 +17415,9 @@ rec {
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
-          url = "https://tangled.org/oppi.li/jacquard";
-          rev = "bb32de36f1cc2727954fba6377e0433c391d34f3";
-          sha256 = "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj";
+          url = "https://tangled.org/boltless.me/jacquard";
+          rev = "e9727173926bf4e78aa5863aaec65e61b78b9111";
+          sha256 = "0jw1dvm13lczqpxla402shz3ld8qxi95nl5jzlcps7all00prf3y";
         };
         libName = "jacquard_identity";
         authors = [
@@ -17307,9 +17515,9 @@ rec {
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
-          url = "https://tangled.org/oppi.li/jacquard";
-          rev = "bb32de36f1cc2727954fba6377e0433c391d34f3";
-          sha256 = "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj";
+          url = "https://tangled.org/boltless.me/jacquard";
+          rev = "e9727173926bf4e78aa5863aaec65e61b78b9111";
+          sha256 = "0jw1dvm13lczqpxla402shz3ld8qxi95nl5jzlcps7all00prf3y";
         };
         libName = "jacquard_lexicon";
         authors = [
@@ -17426,9 +17634,9 @@ rec {
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
-          url = "https://tangled.org/oppi.li/jacquard";
-          rev = "bb32de36f1cc2727954fba6377e0433c391d34f3";
-          sha256 = "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj";
+          url = "https://tangled.org/boltless.me/jacquard";
+          rev = "e9727173926bf4e78aa5863aaec65e61b78b9111";
+          sha256 = "0jw1dvm13lczqpxla402shz3ld8qxi95nl5jzlcps7all00prf3y";
         };
         libName = "jacquard_oauth";
         authors = [
@@ -18271,7 +18479,7 @@ rec {
       };
       "knot-acl" = rec {
         crateName = "knot-acl";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-acl; };
         libName = "knot_acl";
@@ -18321,7 +18529,7 @@ rec {
       };
       "knot-atproto" = rec {
         crateName = "knot-atproto";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-atproto; };
         libName = "knot_atproto";
@@ -18418,7 +18626,7 @@ rec {
       };
       "knot-bench" = rec {
         crateName = "knot-bench";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         crateBin = [
           {
@@ -18489,7 +18697,7 @@ rec {
       };
       "knot-cache" = rec {
         crateName = "knot-cache";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-cache; };
         libName = "knot_cache";
@@ -18520,7 +18728,7 @@ rec {
       };
       "knot-cob" = rec {
         crateName = "knot-cob";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-cob; };
         libName = "knot_cob";
@@ -18590,7 +18798,7 @@ rec {
       };
       "knot-cobs" = rec {
         crateName = "knot-cobs";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-cobs; };
         libName = "knot_cobs";
@@ -18656,7 +18864,7 @@ rec {
       };
       "knot-config" = rec {
         crateName = "knot-config";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-config; };
         libName = "knot_config";
@@ -18701,7 +18909,7 @@ rec {
       };
       "knot-edge" = rec {
         crateName = "knot-edge";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-edge; };
         libName = "knot_edge";
@@ -18856,7 +19064,7 @@ rec {
       };
       "knot-events" = rec {
         crateName = "knot-events";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-events; };
         libName = "knot_events";
@@ -18883,7 +19091,7 @@ rec {
       };
       "knot-fixtures" = rec {
         crateName = "knot-fixtures";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-fixtures; };
         libName = "knot_fixtures";
@@ -18897,7 +19105,7 @@ rec {
       };
       "knot-git" = rec {
         crateName = "knot-git";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-git; };
         libName = "knot_git";
@@ -18920,6 +19128,10 @@ rec {
             packageId = "gix-archive";
           }
           {
+            name = "gix-commitgraph";
+            packageId = "gix-commitgraph";
+          }
+          {
             name = "gix-hash";
             packageId = "gix-hash";
             features = [ "sha1" "sha256" ];
@@ -18937,6 +19149,10 @@ rec {
           {
             name = "knot-cache";
             packageId = "knot-cache";
+          }
+          {
+            name = "knot-reads";
+            packageId = "knot-reads";
           }
           {
             name = "knot-resource";
@@ -18987,7 +19203,7 @@ rec {
       };
       "knot-index" = rec {
         crateName = "knot-index";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-index; };
         libName = "knot_index";
@@ -19068,7 +19284,7 @@ rec {
       };
       "knot-keyfill" = rec {
         crateName = "knot-keyfill";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-keyfill; };
         libName = "knot_keyfill";
@@ -19152,7 +19368,7 @@ rec {
       };
       "knot-langs" = rec {
         crateName = "knot-langs";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-langs; };
         libName = "knot_langs";
@@ -19162,8 +19378,8 @@ rec {
             packageId = "gengo-language";
           }
           {
-            name = "knot-git";
-            packageId = "knot-git";
+            name = "knot-reads";
+            packageId = "knot-reads";
           }
           {
             name = "knot-types";
@@ -19178,7 +19394,7 @@ rec {
       };
       "knot-lexicons" = rec {
         crateName = "knot-lexicons";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-lexicons; };
         libName = "knot_lexicons";
@@ -19256,7 +19472,7 @@ rec {
       };
       "knot-lfs" = rec {
         crateName = "knot-lfs";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-lfs; };
         libName = "knot_lfs";
@@ -19328,7 +19544,7 @@ rec {
       };
       "knot-maintenance" = rec {
         crateName = "knot-maintenance";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-maintenance; };
         libName = "knot_maintenance";
@@ -19413,7 +19629,7 @@ rec {
       };
       "knot-messages" = rec {
         crateName = "knot-messages";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-messages; };
         libName = "knot_messages";
@@ -19433,7 +19649,7 @@ rec {
       };
       "knot-migrate" = rec {
         crateName = "knot-migrate";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         crateBin = [
           {
@@ -19448,82 +19664,100 @@ rec {
           {
             name = "base64";
             packageId = "base64 0.22.1";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "chrono";
             packageId = "chrono";
+            target = { target, features }: ("linux" == target."os" or null);
             features = [ "serde" ];
           }
           {
             name = "knot-cob";
             packageId = "knot-cob";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "knot-cobs";
             packageId = "knot-cobs";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "knot-config";
             packageId = "knot-config";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "knot-git";
             packageId = "knot-git";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "knot-runtime";
             packageId = "knot-runtime";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "knot-secrets";
             packageId = "knot-secrets";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "knot-types";
             packageId = "knot-types";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "rusqlite";
             packageId = "rusqlite";
+            target = { target, features }: ("linux" == target."os" or null);
             features = [ "bundled" ];
           }
           {
             name = "rustix";
             packageId = "rustix";
+            target = { target, features }: ("linux" == target."os" or null);
             features = [ "process" "fs" ];
           }
           {
             name = "serde";
             packageId = "serde";
+            target = { target, features }: ("linux" == target."os" or null);
             features = [ "derive" ];
           }
           {
             name = "serde_json";
             packageId = "serde_json";
+            target = { target, features }: ("linux" == target."os" or null);
             features = [ "raw_value" ];
           }
           {
             name = "ssh-key";
             packageId = "ssh-key";
             usesDefaultFeatures = false;
+            target = { target, features }: ("linux" == target."os" or null);
             features = [ "std" "ed25519" "ecdsa" ];
           }
           {
             name = "thiserror";
             packageId = "thiserror 2.0.18";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "url";
             packageId = "url";
+            target = { target, features }: ("linux" == target."os" or null);
             features = [ "serde" ];
           }
           {
             name = "walkdir";
             packageId = "walkdir";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "zeroize";
             packageId = "zeroize";
+            target = { target, features }: ("linux" == target."os" or null);
             features = [ "derive" ];
           }
         ];
@@ -19531,17 +19765,19 @@ rec {
           {
             name = "knot-index";
             packageId = "knot-index";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "tempfile";
             packageId = "tempfile";
+            target = { target, features }: ("linux" == target."os" or null);
           }
         ];
 
       };
       "knot-pack" = rec {
         crateName = "knot-pack";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-pack; };
         libName = "knot_pack";
@@ -19749,7 +19985,7 @@ rec {
       };
       "knot-postreceive" = rec {
         crateName = "knot-postreceive";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-postreceive; };
         libName = "knot_postreceive";
@@ -19769,14 +20005,6 @@ rec {
           {
             name = "knot-types";
             packageId = "knot-types";
-          }
-          {
-            name = "knot-workflow";
-            packageId = "knot-workflow";
-          }
-          {
-            name = "tracing";
-            packageId = "tracing";
           }
           {
             name = "url";
@@ -19805,9 +20033,60 @@ rec {
         ];
 
       };
+      "knot-reads" = rec {
+        crateName = "knot-reads";
+        version = "1.20.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-reads; };
+        libName = "knot_reads";
+        dependencies = [
+          {
+            name = "gix-actor";
+            packageId = "gix-actor";
+          }
+          {
+            name = "gix-commitgraph";
+            packageId = "gix-commitgraph";
+          }
+          {
+            name = "gix-diff";
+            packageId = "gix-diff";
+          }
+          {
+            name = "gix-hash";
+            packageId = "gix-hash";
+            features = [ "sha1" "sha256" ];
+          }
+          {
+            name = "gix-object";
+            packageId = "gix-object";
+          }
+          {
+            name = "gix-revision";
+            packageId = "gix-revision";
+          }
+          {
+            name = "gix-traverse";
+            packageId = "gix-traverse";
+          }
+          {
+            name = "knot-storage";
+            packageId = "knot-storage";
+          }
+          {
+            name = "knot-types";
+            packageId = "knot-types";
+          }
+          {
+            name = "thiserror";
+            packageId = "thiserror 2.0.18";
+          }
+        ];
+
+      };
       "knot-receive" = rec {
         crateName = "knot-receive";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-receive; };
         libName = "knot_receive";
@@ -19870,7 +20149,7 @@ rec {
       };
       "knot-record" = rec {
         crateName = "knot-record";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-record; };
         libName = "knot_record";
@@ -19976,7 +20255,7 @@ rec {
       };
       "knot-resource" = rec {
         crateName = "knot-resource";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-resource; };
         libName = "knot_resource";
@@ -20015,7 +20294,7 @@ rec {
       };
       "knot-runtime" = rec {
         crateName = "knot-runtime";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-runtime; };
         libName = "knot_runtime";
@@ -20090,7 +20369,7 @@ rec {
       };
       "knot-secrets" = rec {
         crateName = "knot-secrets";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-secrets; };
         libName = "knot_secrets";
@@ -20158,7 +20437,7 @@ rec {
       };
       "knot-server" = rec {
         crateName = "knot-server";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         crateBin = [
           {
@@ -20338,6 +20617,11 @@ rec {
             packageId = "tempfile";
           }
           {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "test-util" ];
+          }
+          {
             name = "walkdir";
             packageId = "walkdir";
           }
@@ -20346,7 +20630,7 @@ rec {
       };
       "knot-sim" = rec {
         crateName = "knot-sim";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         crateBin = [
           {
@@ -20533,7 +20817,7 @@ rec {
       };
       "knot-ssh" = rec {
         crateName = "knot-ssh";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-ssh; };
         libName = "knot_ssh";
@@ -20694,7 +20978,7 @@ rec {
       };
       "knot-storage" = rec {
         crateName = "knot-storage";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-storage; };
         libName = "knot_storage";
@@ -20717,12 +21001,16 @@ rec {
             name = "parking_lot";
             packageId = "parking_lot";
           }
+          {
+            name = "proptest";
+            packageId = "proptest";
+          }
         ];
 
       };
       "knot-types" = rec {
         crateName = "knot-types";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-types; };
         libName = "knot_types";
@@ -20789,43 +21077,9 @@ rec {
         ];
 
       };
-      "knot-workflow" = rec {
-        crateName = "knot-workflow";
-        version = "1.20.0";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-workflow; };
-        libName = "knot_workflow";
-        dependencies = [
-          {
-            name = "globset";
-            packageId = "globset";
-          }
-          {
-            name = "knot-types";
-            packageId = "knot-types";
-          }
-          {
-            name = "serde";
-            packageId = "serde";
-            features = [ "derive" ];
-          }
-          {
-            name = "serde_norway";
-            packageId = "serde_norway";
-          }
-        ];
-        devDependencies = [
-          {
-            name = "serde_json";
-            packageId = "serde_json";
-            features = [ "raw_value" ];
-          }
-        ];
-
-      };
       "knot-xrpc" = rec {
         crateName = "knot-xrpc";
-        version = "1.20.0";
+        version = "1.20.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-xrpc; };
         libName = "knot_xrpc";
@@ -20872,10 +21126,6 @@ rec {
             name = "ipld-core";
             packageId = "ipld-core";
             features = [ "serde" ];
-          }
-          {
-            name = "jacquard-axum";
-            packageId = "jacquard-axum";
           }
           {
             name = "jacquard-common";
@@ -20942,6 +21192,10 @@ rec {
             packageId = "knot-pack";
           }
           {
+            name = "knot-reads";
+            packageId = "knot-reads";
+          }
+          {
             name = "knot-receive";
             packageId = "knot-receive";
           }
@@ -20968,10 +21222,6 @@ rec {
           {
             name = "knot-types";
             packageId = "knot-types";
-          }
-          {
-            name = "lexicons";
-            packageId = "lexicons";
           }
           {
             name = "serde";
@@ -21353,6 +21603,11 @@ rec {
             packageId = "bobbin-runtime";
           }
           {
+            name = "chrono";
+            packageId = "chrono";
+            features = [ "serde" ];
+          }
+          {
             name = "gix";
             packageId = "gix";
             features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
@@ -21386,19 +21641,8 @@ rec {
             packageId = "knotmirror-types";
           }
           {
-            name = "reqwest";
-            packageId = "reqwest 0.13.5";
-            usesDefaultFeatures = false;
-            features = [ "rustls" "http2" "json" "gzip" "stream" ];
-          }
-          {
             name = "scc";
             packageId = "scc";
-          }
-          {
-            name = "serde_json";
-            packageId = "serde_json";
-            features = [ "raw_value" ];
           }
           {
             name = "thiserror";
@@ -21420,11 +21664,6 @@ rec {
           }
         ];
         devDependencies = [
-          {
-            name = "chrono";
-            packageId = "chrono";
-            features = [ "serde" ];
-          }
           {
             name = "tempfile";
             packageId = "tempfile";
@@ -23080,9 +23319,9 @@ rec {
         edition = "2018";
         workspace_member = null;
         src = pkgs.fetchgit {
-          url = "https://tangled.org/oppi.li/jacquard";
-          rev = "bb32de36f1cc2727954fba6377e0433c391d34f3";
-          sha256 = "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj";
+          url = "https://tangled.org/boltless.me/jacquard";
+          rev = "e9727173926bf4e78aa5863aaec65e61b78b9111";
+          sha256 = "0jw1dvm13lczqpxla402shz3ld8qxi95nl5jzlcps7all00prf3y";
         };
         libName = "mini_moka_wasm";
         dependencies = [
@@ -28091,7 +28330,7 @@ rec {
           "unicode-script" = [ "regex-syntax?/unicode-script" ];
           "unicode-segment" = [ "regex-syntax?/unicode-segment" ];
         };
-        resolvedDefaultFeatures = [ "alloc" "dfa-build" "dfa-onepass" "dfa-search" "hybrid" "meta" "nfa" "nfa-backtrack" "nfa-pikevm" "nfa-thompson" "perf" "perf-inline" "perf-literal" "perf-literal-multisubstring" "perf-literal-substring" "std" "syntax" "unicode" "unicode-age" "unicode-bool" "unicode-case" "unicode-gencat" "unicode-perl" "unicode-script" "unicode-segment" "unicode-word-boundary" ];
+        resolvedDefaultFeatures = [ "alloc" "dfa-build" "dfa-onepass" "dfa-search" "hybrid" "meta" "nfa-backtrack" "nfa-pikevm" "nfa-thompson" "perf-inline" "perf-literal" "perf-literal-multisubstring" "perf-literal-substring" "std" "syntax" "unicode" "unicode-age" "unicode-bool" "unicode-case" "unicode-gencat" "unicode-perl" "unicode-script" "unicode-segment" "unicode-word-boundary" ];
       };
       "regex-lite" = rec {
         crateName = "regex-lite";
@@ -30910,39 +31149,6 @@ rec {
         };
         resolvedDefaultFeatures = [ "alloc" "default" "raw_value" "std" ];
       };
-      "serde_norway" = rec {
-        crateName = "serde_norway";
-        version = "0.9.42";
-        edition = "2021";
-        sha256 = "130nx1r3nwydglq1yrrcydavd6w5zj219zsimc7m1zdmi6ag4274";
-        authors = [
-          "Christina Sørensen <christina@cafkafk.com>"
-          "David Tolnay <dtolnay@gmail.com>"
-        ];
-        dependencies = [
-          {
-            name = "indexmap";
-            packageId = "indexmap";
-          }
-          {
-            name = "itoa";
-            packageId = "itoa";
-          }
-          {
-            name = "ryu";
-            packageId = "ryu";
-          }
-          {
-            name = "serde";
-            packageId = "serde";
-          }
-          {
-            name = "unsafe-libyaml-norway";
-            packageId = "unsafe-libyaml-norway";
-          }
-        ];
-
-      };
       "serde_path_to_error" = rec {
         crateName = "serde_path_to_error";
         version = "0.1.20";
@@ -31548,70 +31754,86 @@ rec {
           {
             name = "anyhow";
             packageId = "anyhow";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "base64";
             packageId = "base64 0.22.1";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "libc";
             packageId = "libc";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "nix";
             packageId = "nix";
+            target = { target, features }: ("linux" == target."os" or null);
             features = [ "fs" "process" "reboot" "signal" "term" "user" ];
           }
           {
             name = "once_cell";
             packageId = "once_cell";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "prost";
             packageId = "prost";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "prost-protovalidate";
             packageId = "prost-protovalidate";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "prost-reflect";
             packageId = "prost-reflect";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "pty-process";
             packageId = "pty-process";
+            target = { target, features }: ("linux" == target."os" or null);
             features = [ "async" ];
           }
           {
             name = "serde";
             packageId = "serde";
+            target = { target, features }: ("linux" == target."os" or null);
             features = [ "derive" ];
           }
           {
             name = "serde_json";
             packageId = "serde_json";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "tempfile";
             packageId = "tempfile";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "tokio";
             packageId = "tokio";
+            target = { target, features }: ("linux" == target."os" or null);
             features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "fs" "net" "process" ];
           }
           {
             name = "tokio-vsock";
             packageId = "tokio-vsock";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "tracing";
             packageId = "tracing";
+            target = { target, features }: ("linux" == target."os" or null);
           }
           {
             name = "tracing-subscriber";
             packageId = "tracing-subscriber";
+            target = { target, features }: ("linux" == target."os" or null);
             features = [ "env-filter" ];
           }
         ];
@@ -36882,19 +37104,6 @@ rec {
         sha256 = "0qdq69ffl3v5pzx9kzxbghzn0fzn266i1xn70y88maybz9csqfk7";
         libName = "unsafe_libyaml";
         authors = [
-          "David Tolnay <dtolnay@gmail.com>"
-        ];
-
-      };
-      "unsafe-libyaml-norway" = rec {
-        crateName = "unsafe-libyaml-norway";
-        version = "0.2.15";
-        edition = "2021";
-        crateBin = [];
-        sha256 = "0111lbq845fwqv8cn89m02v7bjd2lq2jvd814dziqlijpxcvv6mk";
-        libName = "unsafe_libyaml_norway";
-        authors = [
-          "Christina Sørensen <christina@cafkafk.com>"
           "David Tolnay <dtolnay@gmail.com>"
         ];
 

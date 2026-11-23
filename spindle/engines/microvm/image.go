@@ -43,6 +43,7 @@ type ImageSpec struct {
 	NetworkInterfaces []NetworkInterface `json:"networkInterfaces"`
 	StoreDisk         string             `json:"storeDisk"`
 	StoreDiskType     string             `json:"storeDiskType"`
+	ToolsDisk         *ToolsDisk         `json:"toolsDisk,omitempty"`
 	// baseConfigHash identifies the base nixos configuration baked into the
 	// image. its only for nixos images as other images won't have a system
 	// to rebuild.
@@ -55,6 +56,11 @@ type ImageSpec struct {
 
 func (s ImageSpec) SupportsConfigActivation() bool {
 	return s.BaseConfigHash != ""
+}
+
+type ToolsDisk struct {
+	Path     string `json:"path"`
+	Identity string `json:"identity"`
 }
 
 type NetworkInterface struct {
@@ -94,6 +100,19 @@ func LoadImageSpec(path string) (ImageSpec, error) {
 	if err := spec.Validate(); err != nil {
 		return ImageSpec{}, err
 	}
+	if disk := spec.ToolsDisk; disk != nil {
+		resolved, err := filepath.EvalSymlinks(resolveImageSpecPath(base, disk.Path))
+		if err != nil {
+			return ImageSpec{}, fmt.Errorf("resolve toolsDisk %q: %w", disk.Path, err)
+		}
+		disk.Path, err = filepath.Abs(resolved)
+		if err != nil {
+			return ImageSpec{}, fmt.Errorf("resolve toolsDisk %q: %w", resolved, err)
+		}
+		if err := disk.validateFile(); err != nil {
+			return ImageSpec{}, err
+		}
+	}
 	return spec, nil
 }
 
@@ -106,6 +125,14 @@ func (s ImageSpec) Validate() error {
 	}
 	if s.StoreDisk == "" {
 		return fmt.Errorf("microvm image spec missing storeDisk")
+	}
+	if disk := s.ToolsDisk; disk != nil {
+		if disk.Path == "" || !isPlainImageName(disk.Identity) || !strings.HasSuffix(disk.Identity, ".squashfs") {
+			return fmt.Errorf("microvm image spec toolsDisk requires a path and a .squashfs file identity")
+		}
+		if s.RunnerType != "qemu" && s.RunnerType != "" {
+			return fmt.Errorf("microvm image spec toolsDisk requires qemu")
+		}
 	}
 	if s.BootArgs == "" {
 		return fmt.Errorf("microvm image spec missing bootArgs")
@@ -181,6 +208,23 @@ func (s ImageSpec) validateImageFiles() error {
 		}
 	}
 
+	if s.ToolsDisk != nil {
+		return s.ToolsDisk.validateFile()
+	}
+	return nil
+}
+
+func (d ToolsDisk) validateFile() error {
+	if filepath.Base(d.Path) != d.Identity {
+		return fmt.Errorf("toolsDisk %q does not match pinned identity %q", d.Path, d.Identity)
+	}
+	info, err := os.Lstat(d.Path)
+	if err != nil {
+		return fmt.Errorf("required image spec file toolsDisk at %q: %w", d.Path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("toolsDisk %q is not a regular file", d.Path)
+	}
 	return nil
 }
 

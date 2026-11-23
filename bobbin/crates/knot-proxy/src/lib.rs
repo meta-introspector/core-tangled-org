@@ -9,7 +9,7 @@ use bobbin_runtime::{
 };
 use bytes::Bytes;
 use futures::{Stream, StreamExt};
-use http::{HeaderMap, StatusCode};
+use http::{HeaderMap, HeaderName, StatusCode};
 use jacquard_common::BosStr;
 use jacquard_common::types::nsid::Nsid;
 use reqwest::{Client, redirect::Policy};
@@ -20,6 +20,7 @@ use url::Url;
 mod breaker;
 mod dns;
 mod host;
+mod metrics;
 mod mirror;
 mod origins;
 
@@ -32,11 +33,14 @@ pub use origins::{FillConfig, TicketAuthors};
 const USER_AGENT: &str = concat!("bobbin/", env!("CARGO_PKG_VERSION"));
 const HTTPS_SCHEME: &str = "https";
 const DISCARD_BUDGET_BYTES: usize = 64 * 1024;
+const CF_RAY: HeaderName = HeaderName::from_static("cf-ray");
 
 #[derive(Clone, Debug)]
 pub struct KnotProxyConfig {
     pub failure_threshold: FailureThreshold,
     pub cooldown: Duration,
+    /// failures inside this window after a strike count as one
+    pub burst_window: Duration,
     pub allow_private_hosts: bool,
     pub require_https: bool,
 }
@@ -46,6 +50,7 @@ impl Default for KnotProxyConfig {
         Self {
             failure_threshold: FailureThreshold::new(5).expect("nonzero literal"),
             cooldown: Duration::from_secs(30),
+            burst_window: Duration::from_millis(50),
             allow_private_hosts: false,
             require_https: true,
         }
@@ -56,6 +61,8 @@ impl Default for KnotProxyConfig {
 pub struct KnotHttpConfig {
     pub connect_timeout: Duration,
     pub read_timeout: Duration,
+    /// keeps each connection to one request because http/2 fails every stream on a reset
+    pub http1_only: bool,
 }
 
 impl Default for KnotHttpConfig {
@@ -63,6 +70,7 @@ impl Default for KnotHttpConfig {
         Self {
             connect_timeout: Duration::from_secs(5),
             read_timeout: Duration::from_secs(60),
+            http1_only: false,
         }
     }
 }
@@ -86,8 +94,11 @@ pub enum KnotProxyError {
     Redirect(String),
     #[error("transport: {0}")]
     Transport(String),
-    #[error("upstream returned status {0}")]
-    Upstream(StatusCode),
+    #[error("upstream returned status {status}")]
+    Upstream {
+        status: StatusCode,
+        cf_ray: Option<String>,
+    },
 }
 
 pub struct KnotProxy {
@@ -95,8 +106,11 @@ pub struct KnotProxy {
     breakers: SccMap<KnotHost, Arc<Breaker>, RuntimeHasher>,
     threshold: FailureThreshold,
     cooldown: Duration,
+    burst_window: Duration,
     allow_private_hosts: bool,
     require_https: bool,
+    gateway_timeout_fails: bool,
+    breaker_enabled: bool,
     clock: Arc<dyn Clock>,
 }
 
@@ -108,7 +122,7 @@ impl KnotProxy {
         hasher: RuntimeHasher,
     ) -> Result<Self, reqwest::Error> {
         let resolver = Arc::new(dns::PrivateAddressFilter::new(config.allow_private_hosts));
-        let client = Client::builder()
+        let mut builder = Client::builder()
             .user_agent(USER_AGENT)
             .connect_timeout(http.connect_timeout)
             .read_timeout(http.read_timeout)
@@ -116,8 +130,11 @@ impl KnotProxy {
             .no_gzip()
             .no_brotli()
             .no_deflate()
-            .dns_resolver(resolver)
-            .build()?;
+            .dns_resolver(resolver);
+        if http.http1_only {
+            builder = builder.http1_only();
+        }
+        let client = builder.build()?;
         Ok(Self::with_transport(
             ReqwestHttp::shared(client),
             config,
@@ -137,10 +154,26 @@ impl KnotProxy {
             breakers: SccMap::with_hasher(hasher),
             threshold: config.failure_threshold,
             cooldown: config.cooldown,
+            burst_window: config.burst_window,
             allow_private_hosts: config.allow_private_hosts,
             require_https: config.require_https,
+            gateway_timeout_fails: true,
+            breaker_enabled: true,
             clock,
         }
+    }
+
+    /// for an upstream that answers 504 itself when one request runs out of time, which says
+    /// nothing about whether the next request will work
+    pub fn answering_gateway_timeouts(mut self) -> Self {
+        self.gateway_timeout_fails = false;
+        self
+    }
+
+    /// for an upstream we run ourselves, where refusing calls for a cooldown only hides its recovery
+    pub fn without_breaker(mut self) -> Self {
+        self.breaker_enabled = false;
+        self
     }
 
     pub fn allows_private_hosts(&self) -> bool {
@@ -159,13 +192,21 @@ impl KnotProxy {
         headers: HeaderMap,
     ) -> Result<ProxyResponse, KnotProxyError> {
         self.guard_host(host)?;
-        let breaker = self.breaker_for(host).await;
-        let permit = breaker
-            .try_acquire()
-            .map_err(|_: CircuitOpen| KnotProxyError::CircuitOpen)?;
+        let permit = self.acquire(host).await?;
         let url = build_xrpc_url(host, nsid, query);
         let outcome = self.http.execute(HttpRequest { url, headers }).await;
-        classify(outcome, permit)
+        classify(outcome, permit, self.gateway_timeout_fails)
+    }
+
+    async fn acquire(&self, host: &KnotHost) -> Result<Option<BreakerPermit>, KnotProxyError> {
+        if !self.breaker_enabled {
+            return Ok(None);
+        }
+        self.breaker_for(host)
+            .await
+            .try_acquire()
+            .map(Some)
+            .map_err(|_: CircuitOpen| KnotProxyError::CircuitOpen)
     }
 
     fn guard_host(&self, host: &KnotHost) -> Result<(), KnotProxyError> {
@@ -194,8 +235,10 @@ impl KnotProxy {
             entry
                 .or_insert_with(|| {
                     Arc::new(Breaker::new(
+                        host.url().authority(),
                         self.threshold,
                         self.cooldown,
+                        self.burst_window,
                         self.clock.clone(),
                     ))
                 })
@@ -207,8 +250,9 @@ impl KnotProxy {
 pub struct ProxyResponse {
     status: StatusCode,
     headers: HeaderMap,
+    content_length: Option<u64>,
     body: InnerBodyStream,
-    permit: BreakerPermit,
+    permit: Option<BreakerPermit>,
 }
 
 impl std::fmt::Debug for ProxyResponse {
@@ -230,7 +274,7 @@ impl ProxyResponse {
     }
 
     pub fn into_body_stream(self) -> BodyStream {
-        BodyStream::new(self.body, self.permit)
+        BodyStream::new(self.body, self.permit, self.content_length)
     }
 
     pub async fn discard(self) {
@@ -248,13 +292,19 @@ impl ProxyResponse {
 pub struct BodyStream {
     inner: InnerBodyStream,
     permit: Option<BreakerPermit>,
+    unread: Option<u64>,
 }
 
 impl BodyStream {
-    fn new(inner: InnerBodyStream, permit: BreakerPermit) -> Self {
+    fn new(
+        inner: InnerBodyStream,
+        permit: Option<BreakerPermit>,
+        content_length: Option<u64>,
+    ) -> Self {
         Self {
             inner,
-            permit: Some(permit),
+            permit,
+            unread: content_length,
         }
     }
 
@@ -278,11 +328,23 @@ impl Stream for BodyStream {
             Poll::Ready(item) => item,
         };
         match &next {
-            Some(Ok(_)) => {}
+            Some(Ok(chunk)) => {
+                let len = u64::try_from(chunk.len()).unwrap_or(u64::MAX);
+                self.unread = self.unread.map(|unread| unread.saturating_sub(len));
+            }
             Some(Err(_)) => self.resolve(false),
             None => self.resolve(true),
         }
         Poll::Ready(next)
+    }
+}
+
+// hyper drops a body once it writes content-length bytes without polling for None
+impl Drop for BodyStream {
+    fn drop(&mut self) {
+        if self.unread == Some(0) {
+            self.resolve(true);
+        }
     }
 }
 
@@ -303,29 +365,38 @@ fn build_xrpc_url<S: BosStr + AsRef<str>>(
 
 fn classify(
     outcome: Result<HttpResponseHead, NetworkError>,
-    permit: BreakerPermit,
+    permit: Option<BreakerPermit>,
+    gateway_timeout_fails: bool,
 ) -> Result<ProxyResponse, KnotProxyError> {
     match outcome {
-        Ok(head) if is_upstream_failure(head.status) => {
-            let status = head.status;
-            permit.record_failure();
-            Err(KnotProxyError::Upstream(status))
+        Ok(head) if is_upstream_failure(head.status, gateway_timeout_fails) => {
+            permit.into_iter().for_each(BreakerPermit::record_failure);
+            Err(KnotProxyError::Upstream {
+                status: head.status,
+                cf_ray: head
+                    .headers
+                    .get(CF_RAY)
+                    .and_then(|v| v.to_str().ok())
+                    .map(str::to_owned),
+            })
         }
         Ok(head) => Ok(ProxyResponse {
             status: head.status,
             headers: head.headers,
+            content_length: head.content_length,
             body: head.body,
             permit,
         }),
         Err(err) => {
-            permit.record_failure();
+            permit.into_iter().for_each(BreakerPermit::record_failure);
             Err(map_network(err))
         }
     }
 }
 
-fn is_upstream_failure(status: StatusCode) -> bool {
-    status.is_server_error() || is_unfollowable_redirect(status)
+fn is_upstream_failure(status: StatusCode, gateway_timeout_fails: bool) -> bool {
+    let answered = status == StatusCode::GATEWAY_TIMEOUT && !gateway_timeout_fails;
+    (status.is_server_error() && !answered) || is_unfollowable_redirect(status)
 }
 
 fn is_unfollowable_redirect(status: StatusCode) -> bool {
@@ -347,9 +418,13 @@ fn map_network(err: NetworkError) -> KnotProxyError {
 mod tests {
     use super::*;
     use bobbin_runtime::SystemClock;
+    use bobbin_runtime::{HttpResponseFuture, SimClock, UnixMicros};
     use bobbin_testkit::nsid;
     use futures::stream::TryStreamExt;
-    use tokio::io::AsyncWriteExt;
+    use std::future::Future;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
     use wiremock::matchers::{method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -357,6 +432,7 @@ mod tests {
         KnotProxyConfig {
             failure_threshold: FailureThreshold::new(2).unwrap(),
             cooldown: Duration::from_millis(80),
+            burst_window: Duration::ZERO,
             allow_private_hosts: true,
             require_https: false,
         }
@@ -366,6 +442,7 @@ mod tests {
         KnotHttpConfig {
             connect_timeout: Duration::from_millis(500),
             read_timeout: Duration::from_secs(2),
+            http1_only: false,
         }
     }
 
@@ -444,15 +521,50 @@ mod tests {
         let r1 = proxy
             .forward(&host, &nsid("sh.tangled.repo.blob"), &[], HeaderMap::new())
             .await;
-        assert!(matches!(r1, Err(KnotProxyError::Upstream(_))));
+        assert!(matches!(r1, Err(KnotProxyError::Upstream { .. })));
         let r2 = proxy
             .forward(&host, &nsid("sh.tangled.repo.blob"), &[], HeaderMap::new())
             .await;
-        assert!(matches!(r2, Err(KnotProxyError::Upstream(_))));
+        assert!(matches!(r2, Err(KnotProxyError::Upstream { .. })));
         let r3 = proxy
             .forward(&host, &nsid("sh.tangled.repo.blob"), &[], HeaderMap::new())
             .await;
         assert!(matches!(r3, Err(KnotProxyError::CircuitOpen)));
+    }
+
+    #[tokio::test]
+    async fn gateway_timeouts_open_breaker_unless_the_upstream_answers_them_itself() {
+        let server = server().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(504).set_body_string("DiffTimeout"))
+            .mount(&server)
+            .await;
+        let host = host_of(&server);
+        let blob = nsid("sh.tangled.repo.blob");
+
+        let strict = proxy_for_test();
+        for _ in 0..2 {
+            let err = strict
+                .forward(&host, &blob, &[], HeaderMap::new())
+                .await
+                .expect_err("504 fails by default");
+            assert!(matches!(err, KnotProxyError::Upstream { .. }));
+        }
+        assert!(matches!(
+            strict.forward(&host, &blob, &[], HeaderMap::new()).await,
+            Err(KnotProxyError::CircuitOpen),
+        ));
+
+        let lenient = proxy_for_test().answering_gateway_timeouts();
+        for _ in 0..3 {
+            let resp = lenient
+                .forward(&host, &blob, &[], HeaderMap::new())
+                .await
+                .expect("the 504 is an answer");
+            assert_eq!(resp.status(), 504);
+            let body = drain(resp.into_body_stream()).await.unwrap();
+            assert_eq!(&body[..], b"DiffTimeout");
+        }
     }
 
     #[tokio::test]
@@ -714,7 +826,7 @@ mod tests {
             .await
             .expect_err("302 must surface as upstream failure");
         assert!(
-            matches!(err, KnotProxyError::Upstream(s) if s.as_u16() == 302),
+            matches!(err, KnotProxyError::Upstream { status, .. } if status.as_u16() == 302),
             "got {err:?}",
         );
         let received = secondary.received_requests().await.unwrap();
@@ -788,5 +900,167 @@ mod tests {
             "two truncated streams must trip the breaker, got {r3:?}",
         );
         server.abort();
+    }
+
+    const BLOB: &str = "sh.tangled.repo.blob";
+    const OK_BODY: &[u8] = b"hello";
+
+    struct SocketReset(AtomicBool);
+
+    impl SocketReset {
+        fn set(&self, resetting: bool) {
+            self.0.store(resetting, Ordering::SeqCst);
+        }
+    }
+
+    impl HttpTransport for SocketReset {
+        fn execute(&self, _: HttpRequest) -> HttpResponseFuture {
+            let resetting = self.0.load(Ordering::SeqCst);
+            Box::pin(async move {
+                if resetting {
+                    return Err(NetworkError::Transport("connection reset".into()));
+                }
+                Ok(HttpResponseHead {
+                    status: StatusCode::OK,
+                    headers: HeaderMap::new(),
+                    content_length: Some(OK_BODY.len() as u64),
+                    body: Box::pin(futures::stream::iter([Ok(Bytes::from_static(OK_BODY))])),
+                })
+            })
+        }
+    }
+
+    fn proxy_over_resets() -> (KnotProxy, Arc<SocketReset>, KnotHost) {
+        let link = Arc::new(SocketReset(AtomicBool::new(false)));
+        let proxy = KnotProxy::with_transport(
+            link.clone(),
+            KnotProxyConfig {
+                burst_window: KnotProxyConfig::default().burst_window,
+                ..config_for_test()
+            },
+            Arc::new(SimClock::at(UnixMicros::new(0))),
+            RuntimeHasher::default(),
+        );
+        (proxy, link, KnotHost::parse("http://knot.test").unwrap())
+    }
+
+    async fn call_together(
+        proxy: &KnotProxy,
+        host: &KnotHost,
+        calls: usize,
+    ) -> Vec<Result<ProxyResponse, KnotProxyError>> {
+        let blob = nsid(BLOB);
+        futures::future::join_all(
+            (0..calls).map(|_| proxy.forward(host, &blob, &[], HeaderMap::new())),
+        )
+        .await
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn calls_lost_to_one_socket_reset_are_one_strike() {
+        let (proxy, link, host) = proxy_over_resets();
+        link.set(true);
+        let lost = call_together(&proxy, &host, 6).await;
+        assert!(
+            lost.iter()
+                .all(|r| matches!(r, Err(KnotProxyError::Transport(_))))
+        );
+
+        link.set(false);
+        call_together(&proxy, &host, 1)
+            .await
+            .remove(0)
+            .expect("six calls dying together are one strike, and the threshold is two");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn resets_a_window_apart_open_the_breaker_until_the_link_recovers() {
+        let (proxy, link, host) = proxy_over_resets();
+        link.set(true);
+        call_together(&proxy, &host, 3).await;
+        tokio::time::advance(KnotProxyConfig::default().burst_window).await;
+        call_together(&proxy, &host, 3).await;
+        assert!(matches!(
+            call_together(&proxy, &host, 1).await[0],
+            Err(KnotProxyError::CircuitOpen),
+        ));
+
+        link.set(false);
+        tokio::time::advance(config_for_test().cooldown).await;
+        let trial = call_together(&proxy, &host, 1).await.remove(0);
+        drain(trial.expect("trial after the cooldown").into_body_stream())
+            .await
+            .unwrap();
+        call_together(&proxy, &host, 1)
+            .await
+            .remove(0)
+            .expect("a trial that finished closes the breaker");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_body_read_to_its_content_length_settles_without_waiting_for_the_end() {
+        let (proxy, link, host) = proxy_over_resets();
+        link.set(true);
+        call_together(&proxy, &host, 1).await;
+        tokio::time::advance(KnotProxyConfig::default().burst_window).await;
+        call_together(&proxy, &host, 1).await;
+        link.set(false);
+        tokio::time::advance(config_for_test().cooldown).await;
+
+        let trial = call_together(&proxy, &host, 1).await.remove(0);
+        let mut body = trial.expect("trial after the cooldown").into_body_stream();
+        body.next().await.unwrap().unwrap();
+        drop(body);
+
+        assert!(
+            call_together(&proxy, &host, 2)
+                .await
+                .iter()
+                .all(Result::is_ok),
+            "a trial that delivered every byte it promised must close the breaker",
+        );
+    }
+
+    pub(crate) const OFFERS_HTTP1_ONLY: &[u8] = b"\x00\x10\x00\x0b\x00\x09\x08http/1.1";
+    pub(crate) const OFFERS_H2: &[u8] = b"\x00\x10\x00\x0e\x00\x0c\x02h2\x08http/1.1";
+
+    /// reads the opening tls client hello from a socket before closing it
+    pub(crate) async fn client_hello<F: Future>(listener: TcpListener, dial: F) -> Vec<u8> {
+        let accept = async {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0; 4096];
+            let read = socket.read(&mut buf).await.unwrap();
+            buf.truncate(read);
+            buf
+        };
+        tokio::join!(accept, dial).0
+    }
+
+    #[tokio::test]
+    async fn http1_only_keeps_h2_out_of_the_handshake() {
+        for (http1_only, offered) in [(true, OFFERS_HTTP1_ONLY), (false, OFFERS_H2)] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let host =
+                KnotHost::parse(&format!("https://{}", listener.local_addr().unwrap())).unwrap();
+            let proxy = KnotProxy::new(
+                config_for_test(),
+                KnotHttpConfig {
+                    http1_only,
+                    ..http_config_for_test()
+                },
+                Arc::new(SystemClock::new()),
+                RuntimeHasher::default(),
+            )
+            .unwrap();
+            let hello = client_hello(
+                listener,
+                proxy.forward(&host, &nsid(BLOB), &[], HeaderMap::new()),
+            )
+            .await;
+            assert!(
+                hello.windows(offered.len()).any(|w| w == offered),
+                "http1_only={http1_only} must offer {offered:?}",
+            );
+        }
     }
 }

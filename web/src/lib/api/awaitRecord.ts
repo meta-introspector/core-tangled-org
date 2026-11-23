@@ -1,15 +1,19 @@
 import { ok } from "@atcute/client";
 import { ClientResponseError, type BobbinContext } from "#lib/api/client.ts";
 import type { RawCid, RawResourceUri } from "#lib/api/syntax.ts";
-import { orNull } from "#lib/api/load.ts";
+import { sleep } from "#lib/sleep.ts";
 import { mainSchema as awaitRecordSchema } from "#lib/api/lexicons/types/org/tangled/bobbin/awaitRecord.ts";
+import type * as AwaitRecord from "#lib/api/lexicons/types/org/tangled/bobbin/awaitRecord.ts";
 
 export interface RecordRevision {
 	uri: RawResourceUri;
 	cid?: RawCid;
 }
 
-export const awaitRecord = async (ctx: BobbinContext, revision: RecordRevision) => {
+export const awaitRecord = async (
+	ctx: BobbinContext,
+	revision: RecordRevision
+): Promise<AwaitRecord.$output> => {
 	return ok(
 		ctx.xrpc.call(awaitRecordSchema, {
 			params: {
@@ -20,13 +24,21 @@ export const awaitRecord = async (ctx: BobbinContext, revision: RecordRevision) 
 	);
 };
 
+// This is a bit of a hack. We should assume that as long as the PDS or knot accepts our req, that's as good as written. Shouldn't have to wait on the big ol' round trip.
+// TODO: Don't force a wait on round trip to display "saved!" or whatever to the users.
+const WAIT_BUDGET_MS = 30_000;
+const WAIT_FIRST_RETRY_MS = 250;
+const WAIT_LAST_RETRY_MS = 2_000;
+
 export const awaitIndexedRecord = async (
 	ctx: BobbinContext,
 	revision: RecordRevision
 ): Promise<void> => {
-	const result = await awaitRecord(ctx, revision);
-	if (result.status !== "indexed") {
-		throw new Error(result.detail || result.reason || "Bobbin rejected the record.");
+	const resp = await pollBob(ctx, revision, () => true);
+	if (resp.status !== "indexed") {
+		throw new Error(
+			resp.detail || resp.reason || "Our view server rejected this record for some reason."
+		);
 	}
 };
 
@@ -44,22 +56,46 @@ export const awaitIndexedOrSaved = async (
 	}
 };
 
-const DELETION_BUDGET_MS = 5000;
-const DELETION_POLL_MS = 150;
-
 export const awaitDeletedRecord = async (
 	ctx: BobbinContext,
-	uri: RawResourceUri,
-	{ budgetMs = DELETION_BUDGET_MS, pollMs = DELETION_POLL_MS } = {}
+	uri: RawResourceUri
 ): Promise<boolean> => {
-	const deadline = Date.now() + budgetMs;
+	try {
+		await pollBob(ctx, { uri }, (resp) => resp.status !== "indexed");
+		return true;
+	} catch {
+		return false;
+	}
+};
+
+const pollBob = async (
+	ctx: BobbinContext,
+	revision: RecordRevision,
+	outcome: (resp: AwaitRecord.$output) => boolean
+): Promise<AwaitRecord.$output> => {
+	const deadline = Date.now() + WAIT_BUDGET_MS;
+	let delay = WAIT_FIRST_RETRY_MS;
 	for (;;) {
-		const result = await orNull(awaitRecord(ctx, { uri }));
-		if (result === null) return false;
-		if (result.status !== "indexed") return true;
-		if (Date.now() >= deadline) return false;
-		const { promise, resolve } = Promise.withResolvers<void>();
-		setTimeout(resolve, pollMs);
-		await promise;
+		let resp: AwaitRecord.$output;
+		try {
+			resp = await awaitRecord(ctx, revision);
+		} catch (cause) {
+			const askAgain =
+				(cause instanceof ClientResponseError &&
+					(cause.error === "NotSettled" || cause.error === "Overloaded")) ||
+				cause instanceof TypeError;
+			if (!askAgain || Date.now() + delay >= deadline) throw cause;
+			await sleep(delay);
+			delay = Math.min(delay * 2, WAIT_LAST_RETRY_MS);
+			continue;
+		}
+		if (outcome(resp)) return resp;
+		if (Date.now() + delay >= deadline) {
+			throw new Error(
+				"Our view server took too long to ingest this record. It will appear shortly."
+			);
+		}
+		await sleep(delay);
+		delay = Math.min(delay * 2, WAIT_LAST_RETRY_MS);
 	}
 };

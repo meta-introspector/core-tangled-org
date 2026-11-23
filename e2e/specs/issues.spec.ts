@@ -8,6 +8,7 @@ import {
 	type Ctx,
 	flow,
 	hydrant,
+	issueStateButton,
 	knot,
 	link,
 	not,
@@ -191,7 +192,8 @@ flow("the comment count on the issue list follows comments and their erase")
 	.ticket(ticketId, { title: countMe })
 
 	.open(page.issues)
-	.sees(testid("commentCount", { count: 0 }))
+	.sees(link(countMe))
+	.sees(not(testid("commentCount")))
 
 	.open(page.issue(ticketId))
 	.fill(within(testid("commentEditor", { mode: "new" }), testid("body")), note)
@@ -206,7 +208,8 @@ flow("the comment count on the issue list follows comments and their erase")
 	.use(deletesComment)
 	.sees(not(within(testid("commentBody"), text(note))))
 	.open(page.issues)
-	.sees(testid("commentCount", { count: 0 }));
+	.sees(link(countMe))
+	.sees(not(testid("commentCount")));
 
 const title = "the build is broken";
 const body = "it says no";
@@ -256,11 +259,11 @@ for (const [verb, from, to] of [
 		.changeState(
 			ticketId,
 			to,
-			testid("requestStateChange", { state: from }),
-			testid("requestStateChange", { state: to })
+			issueStateButton(from),
+			issueStateButton(to)
 		)
 		.reload()
-		.sees(testid("requestStateChange", { state: to }));
+		.sees(issueStateButton(to));
 }
 
 flow("editing an issue")
@@ -337,21 +340,21 @@ flow("an issue closed in another window shows closed after a reload")
 	.ticket(ticketId, { title: "closed from the other window" })
 
 	.open(page.issue(ticketId))
-	.sees(testid("requestStateChange", { state: "open" }))
+	.sees(issueStateButton("open"))
 
 	.window("second")
 	.open(page.issue(ticketId))
 	.changeState(
 		ticketId,
 		"closed",
-		testid("requestStateChange", { state: "open" }),
-		testid("requestStateChange", { state: "closed" })
+		issueStateButton("open"),
+		issueStateButton("closed")
 	)
 
 	.window()
-	.sees(testid("requestStateChange", { state: "open" }))
+	.sees(issueStateButton("open"))
 	.reload()
-	.sees(testid("requestStateChange", { state: "closed" }));
+	.sees(issueStateButton("closed"));
 
 // bobbin's issue list has no author filter, so this goes through search like the page does
 const closedBy = (who: (ctx: Ctx) => { handle: string }) =>
@@ -365,8 +368,8 @@ fanOpened("an issue the owner closed still belongs to whoever opened it")
 	.changeState(
 		ticketId,
 		"closed",
-		testid("requestStateChange", { state: "open" }),
-		testid("requestStateChange", { state: "closed" })
+		issueStateButton("open"),
+		issueStateButton("closed")
 	)
 	.step(
 		"bobbin names the fan as the opener everywhere, and the owner as no one's",

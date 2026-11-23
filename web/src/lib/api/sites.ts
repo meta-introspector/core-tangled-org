@@ -1,7 +1,8 @@
 import { authedGet, authedPost, type AppviewContext } from "#lib/api/appview.ts";
 import { serviceDidForHost } from "#lib/auth/agent.ts";
 import type { Permission } from "#lib/auth/scopes.ts";
-import { didOf, nsidOf, type Nsid } from "#lib/api/syntax.ts";
+import { serviceAudience } from "#lib/auth/services.ts";
+import { nsidOf, type Nsid } from "#lib/api/syntax.ts";
 import type { XrpcRequestInit } from "#lib/api/client.ts";
 
 interface DomainClaimResponse {
@@ -76,7 +77,7 @@ const SITE_METHODS = [
 
 // repo-panel methods; the account-level claim tab (/settings/sites) needs no grant
 export const sitesPermissions = (service: URL): readonly Permission[] => {
-	const aud = didOf(serviceDidForHost(service.host));
+	const aud = serviceAudience("sites", serviceDidForHost(service.host));
 	return SITE_METHODS.map((lxm) => ({ resource: "rpc", lxm, aud }));
 };
 

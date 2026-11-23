@@ -33,3 +33,6 @@ bobbin-testkit = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
 wiremock = { workspace = true }
 reqwest = { workspace = true }
+
+[lints]
+workspace = true

@@ -212,7 +212,7 @@ async fn pin<H: HttpTransport, C: Clock>(
     run_blocking(move || {
         let _guard = state.cob_locks.repo(&repo);
         let git = state.layout.open(&repo)?;
-        git.find_commit(head)?;
+        git.peel_to_commit(head)?;
         git.set_reference(&crate::git::keep_ref(&repo, &address, head)?, head)?;
         Ok(!local)
     })

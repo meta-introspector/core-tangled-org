@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+SPDX-License-Identifier: LicenseRef-Tangled-Brand
+-->
+
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import LegalPage, { type LegalSection } from "#lib/components/landing/legal/LegalPage.svelte";

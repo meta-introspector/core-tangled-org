@@ -12,11 +12,7 @@
 		args: {
 			options: [
 				{ label: "Rebase & merge", icon: GitMerge },
-				{
-					label: "Manually mark as merged",
-					buttonLabel: "Merge manually",
-					icon: CircleCheck
-				}
+				{ label: "Manually mark as merged", icon: CircleCheck }
 			]
 		}
 	});

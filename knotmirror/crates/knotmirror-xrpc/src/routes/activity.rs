@@ -1,16 +1,22 @@
+use std::collections::HashMap;
+
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse as _, Response};
+use chrono::NaiveDate;
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
+use jacquard_common::types::did::Did;
 use jacquard_common::types::string::Datetime;
-use knotmirror_db::{ACTIVITY_MONTHS, MonthWindow};
+use knotmirror_db::{ACTIVITY_MONTHS, CommitGroup, MonthWindow, RecentCommit};
 use knotmirror_types::now_us;
 use lexicons::sh_tangled::git::temp2::get_commit_stats;
 
 use crate::{AppState, error::XrpcError};
 
 const DEFAULT_MONTHS: i64 = 7;
+const RECENT_PER_GROUP: i64 = 5;
+const GROUPS_PER_MONTH: i64 = 30;
 
 pub(crate) async fn get_commit_stats(
     State(state): State<AppState>,
@@ -30,22 +36,73 @@ pub(crate) async fn get_commit_stats(
         .committers
         .resolve(&state.http, &*state.clock, &args.actor)
         .await;
-    let counts = state
-        .db
-        .commit_counts(&committers, window.since, window.before, i64::from(months))
-        .await
-        .map_err(|e| XrpcError::Internal(e.to_string()))?;
+    let internal = |e: knotmirror_db::DbError| XrpcError::Internal(e.to_string());
+    let (counts, groups, recent) = tokio::try_join!(
+        state
+            .db
+            .commit_counts(&committers, window.since, window.before, i64::from(months)),
+        state
+            .db
+            .commit_groups(&committers, window.since, window.before, GROUPS_PER_MONTH),
+        state
+            .db
+            .recent_commits(&committers, window.since, window.before, RECENT_PER_GROUP),
+    )
+    .map_err(internal)?;
+    let mut groups_by_month = month_groups(&groups, &recent);
     Ok(XrpcResponse(get_commit_stats::GetCommitStatsOutput {
         months: counts
             .into_iter()
             .map(|(month, commits)| get_commit_stats::Month {
                 commits,
                 start: Datetime::new(month.and_time(Default::default()).and_utc().fixed_offset()),
+                groups: groups_by_month.remove(&month).unwrap_or_default(),
                 extra_data: Default::default(),
             })
             .collect(),
         extra_data: Default::default(),
     }))
+}
+
+fn month_groups(
+    groups: &[CommitGroup],
+    recent: &[RecentCommit],
+) -> HashMap<NaiveDate, Vec<get_commit_stats::CommitGroup>> {
+    let mut recent_by_group = HashMap::<(NaiveDate, &[Did]), Vec<get_commit_stats::Commit>>::new();
+    for commit in recent {
+        recent_by_group
+            .entry((commit.month, commit.repos.as_slice()))
+            .or_default()
+            .push(get_commit_stats::Commit {
+                sha: commit
+                    .oid
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect::<String>()
+                    .into(),
+                subject: commit.subject.as_str().into(),
+                authored_at: Datetime::new(commit.authored_at.fixed_offset()),
+                extra_data: Default::default(),
+            });
+    }
+    let mut months = HashMap::<NaiveDate, Vec<get_commit_stats::CommitGroup>>::new();
+    for group in groups {
+        if group.repos.is_empty() {
+            continue;
+        }
+        months
+            .entry(group.month)
+            .or_default()
+            .push(get_commit_stats::CommitGroup {
+                repos: group.repos.clone(),
+                commits: group.commits,
+                recent: recent_by_group
+                    .remove(&(group.month, group.repos.as_slice()))
+                    .unwrap_or_default(),
+                extra_data: Default::default(),
+            });
+    }
+    months
 }
 
 pub(crate) async fn did_document(State(state): State<AppState>) -> Response {
@@ -254,10 +311,16 @@ mod tests {
     async fn seed(db: &Db) -> [String; 2] {
         let window = MonthWindow::ending_at(Utc::now().timestamp_micros(), ACTIVITY_MONTHS);
         let current = window.before - Months::new(1);
-        let commit = |oid: u8, committer: &str, months_back| CommitActivity {
+        let commit = |oid: u8, author: &str, months_back| CommitActivity {
             oid: vec![oid; 20],
-            committer: committer.to_owned(),
+            repo: Did::new_static("did:plc:repo").unwrap(),
+            author: author.to_owned(),
+            authored_at: (current - Months::new(months_back))
+                .and_hms_opt(0, 0, oid.into())
+                .unwrap()
+                .and_utc(),
             month: current - Months::new(months_back),
+            subject: format!("commit {oid}"),
         };
         db.save_commit_activity(&[
             commit(1, ACTOR, 0),
@@ -273,6 +336,21 @@ mod tests {
         [start(0), start(1)]
     }
 
+    fn group(start: &str, oids: &[u8]) -> Value {
+        json!({
+            "repos": ["did:plc:repo"],
+            "commits": oids.len(),
+            "recent": oids
+                .iter()
+                .map(|oid| json!({
+                    "sha": format!("{oid:02x}").repeat(20),
+                    "subject": format!("commit {oid}"),
+                    "authoredAt": start.replace("T00:00:00.", &format!("T00:00:{oid:02}.")),
+                }))
+                .collect::<Vec<_>>(),
+        })
+    }
+
     #[tokio::test]
     async fn stats_count_the_did_and_verified_emails() {
         let Some(db) = test_db().await else { return };
@@ -284,8 +362,8 @@ mod tests {
         assert_eq!(
             body,
             json!({"months": [
-                {"start": this_month, "commits": 2},
-                {"start": last_month, "commits": 1},
+                {"start": this_month, "commits": 2, "groups": [group(&this_month, &[2, 1])]},
+                {"start": last_month, "commits": 1, "groups": [group(&last_month, &[3])]},
             ]})
         );
 
@@ -304,7 +382,9 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(
             body,
-            json!({"months": [{"start": this_month, "commits": 1}]})
+            json!({"months": [
+                {"start": this_month, "commits": 1, "groups": [group(&this_month, &[1])]},
+            ]})
         );
     }
 

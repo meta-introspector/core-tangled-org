@@ -11,6 +11,7 @@ bytes = { workspace = true }
 futures = { workspace = true }
 http = { workspace = true }
 jacquard-common = { workspace = true }
+opentelemetry = { workspace = true }
 reqwest = { workspace = true }
 scc = { workspace = true }
 serde = { workspace = true }
@@ -22,5 +23,10 @@ url = { workspace = true }
 
 [dev-dependencies]
 bobbin-testkit = { workspace = true }
-tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "test-util", "time"] }
+tracing-subscriber = { workspace = true }
 wiremock = { workspace = true }
+
+[lints]
+workspace = true

@@ -11,6 +11,7 @@ pub struct RepoStores {
     pub kv: Arc<dyn RepoKv>,
 }
 
+#[allow(clippy::double_must_use)]
 #[async_trait::async_trait]
 pub trait Storage: Send + Sync {
     async fn open(&self, repo: &StorableRepoDid) -> Result<RepoStores, StorageError>;

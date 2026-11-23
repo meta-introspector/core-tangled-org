@@ -2,7 +2,7 @@
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import { getAuth } from "#lib/auth.svelte.ts";
-	import { createBobbinClient } from "#lib/api/client.ts";
+	import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
 	import { editSavedServices, hostOf } from "#lib/api/preferences.ts";
 	import { createAction } from "#lib/action.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
@@ -24,7 +24,7 @@
 	const save = createAction(async () => {
 		const agent = auth.agent;
 		if (!agent || !valid) return;
-		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl, agent });
+		const ctx = createAuthenticatedBobbinClient(auth, agent);
 		await editSavedServices(ctx, "knots", (hosts) =>
 			hosts.includes(host) ? hosts : [...hosts, host]
 		);

@@ -4,7 +4,7 @@
 	import ArrowRight from "$icon/arrow-right";
 	import UserRoundPen from "$icon/user-round-pen";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
-	import { createBobbinClient } from "#lib/api/client.ts";
+	import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
 	import {
 		dismissOnboardingNudge,
 		getOnboarding,
@@ -21,7 +21,7 @@
 	const auth = getAuth();
 	const pocket = () => {
 		const agent = auth.agent;
-		return agent ? createBobbinClient({ serviceUrl: auth.bobbinUrl, agent }) : null;
+		return agent ? createAuthenticatedBobbinClient(auth, agent) : null;
 	};
 
 	const onboarding = createLoad(async () => {

@@ -1,6 +1,6 @@
 import { SvelteSet } from "svelte/reactivity";
 import type { Did } from "@atcute/lexicons";
-import { createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
+import { createAuthenticatedBobbinClient, type BobbinContext } from "#lib/api/client.ts";
 import type { FileResult } from "#lib/api/lexicons/types/org/tangled/temp/search/searchCode.ts";
 import { errorMessage } from "#lib/api/load.ts";
 import { searchCode } from "#lib/api/search.ts";
@@ -70,7 +70,7 @@ export const createCodeSearch = (opts: CodeSearchOptions) => {
 		const controller = new AbortController();
 		const { signal } = controller;
 		const scope = {
-			ctx: createBobbinClient({ serviceUrl: auth.bobbinUrl, agent }),
+			ctx: createAuthenticatedBobbinClient(auth, agent),
 			q,
 			repo,
 			signal

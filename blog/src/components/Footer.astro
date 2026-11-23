@@ -1,4 +1,6 @@
 ---
+// SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+// SPDX-License-Identifier: LicenseRef-Tangled-Brand
 import { withBase } from "../lib/posts";
 
 // the app's minimal footer, which the blog shared until the web app dropped it for an
@@ -23,7 +25,7 @@ const links = [
 	>
 		<div class="order-last flex w-full items-center justify-center gap-x-xs sm:order-first sm:w-auto">
 			<a href="https://tangled.org" class="flex items-center no-underline hover:no-underline">
-				<img src={withBase("/logos/dolly.svg")} alt="Tangled" class="size-5 opacity-70" />
+				<img src={withBase("/logos/dolly.svg")} alt="Tangled" class="size-5 opacity-70 dark:invert" />
 			</a>
 			<span>© 2026 Tangled Labs Oy.</span>
 		</div>

@@ -68,6 +68,18 @@ struct RepoRowD1 {
     knot: String,
 }
 
+impl From<RepoRowD1> for RepoRow {
+    fn from(row: RepoRowD1) -> Self {
+        Self {
+            repo_did: row.repo_did,
+            owner_did: row.owner_did,
+            name: row.name,
+            rkey: row.rkey,
+            knot: row.knot,
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct SiteConfigRowD1 {
     repo_did: String,
@@ -108,13 +120,7 @@ impl SitesStore {
             .first::<RepoRowD1>(None)
             .await
             .map_err(|e| e.to_string())?
-            .map(|r| RepoRow {
-                repo_did: r.repo_did,
-                owner_did: r.owner_did,
-                name: r.name,
-                rkey: r.rkey,
-                knot: r.knot,
-            }))
+            .map(RepoRow::from))
     }
 
     pub async fn get_site_config(&self, repo_did: &str) -> Result<Option<SiteConfigRow>, String> {
@@ -211,19 +217,51 @@ impl SitesStore {
         Ok(())
     }
 
-    pub async fn delete_repo_and_config(&self, repo_did: &str) -> Result<Option<RepoRow>, String> {
+    pub async fn index_repo(
+        &self,
+        owner_did: &str,
+        except: &str,
+    ) -> Result<Option<RepoRow>, String> {
         let db = self.d1_db()?;
-        let repo = self.get_repo(repo_did).await?;
-        let stmts = vec![
-            db.prepare("DELETE FROM repo_sites WHERE repo_did = ?")
-                .bind_refs(&[D1Type::Text(repo_did)])
-                .map_err(|e| e.to_string())?,
-            db.prepare("DELETE FROM site_repos WHERE repo_did = ?")
-                .bind_refs(&[D1Type::Text(repo_did)])
-                .map_err(|e| e.to_string())?,
-        ];
-        db.batch(stmts).await.map_err(|e| e.to_string())?;
-        Ok(repo)
+        let stmt = db
+            .prepare(
+                "SELECT sr.repo_did, sr.owner_did, sr.name, sr.rkey, sr.knot \
+                 FROM site_repos sr JOIN repo_sites rs ON rs.repo_did = sr.repo_did \
+                 WHERE sr.owner_did = ? AND rs.is_index = 1 AND sr.repo_did != ? LIMIT 1",
+            )
+            .bind_refs(&[D1Type::Text(owner_did), D1Type::Text(except)])
+            .map_err(|e| e.to_string())?;
+        Ok(stmt
+            .first::<RepoRowD1>(None)
+            .await
+            .map_err(|e| e.to_string())?
+            .map(RepoRow::from))
+    }
+
+    pub async fn delete_site_config(&self, repo: &RepoRow) -> Result<(), String> {
+        self.d1_db()?
+            .prepare(
+                "DELETE FROM repo_sites WHERE repo_did IN ( \
+                SELECT repo_did FROM site_repos WHERE repo_did = ? AND owner_did = ?)",
+            )
+            .bind_refs(&[D1Type::Text(&repo.repo_did), D1Type::Text(&repo.owner_did)])
+            .map_err(|e| e.to_string())?
+            .run()
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub async fn delete_unconfigured_repo(&self, repo: &RepoRow) -> Result<(), String> {
+        self.d1_db()?
+            .prepare("DELETE FROM site_repos WHERE repo_did = ? AND owner_did = ? \
+                      AND NOT EXISTS (SELECT 1 FROM repo_sites WHERE repo_did = site_repos.repo_did)")
+            .bind_refs(&[D1Type::Text(&repo.repo_did), D1Type::Text(&repo.owner_did)])
+            .map_err(|e| e.to_string())?
+            .run()
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(())
     }
 
     pub async fn delete_repos_for_owner(&self, owner_did: &str) -> Result<Vec<RepoRow>, String> {
@@ -241,13 +279,7 @@ impl SitesStore {
             .results::<RepoRowD1>()
             .map_err(|e| e.to_string())?
             .into_iter()
-            .map(|r| RepoRow {
-                repo_did: r.repo_did,
-                owner_did: r.owner_did,
-                name: r.name,
-                rkey: r.rkey,
-                knot: r.knot,
-            })
+            .map(RepoRow::from)
             .collect::<Vec<_>>();
 
         if !rows.is_empty() {

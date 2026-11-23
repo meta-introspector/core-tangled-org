@@ -35,9 +35,9 @@ func TestPushByABannedUserFiresNoWebhook(t *testing.T) {
 	h := newHookEnv(t)
 	banDids(t, h.s, testBob)
 
-	pipeline, err := h.s.NotifyEvent(context.Background(), h.k, testRepoDid, pushEvent("refs/heads/main", "skip-ci"))
-	if err != nil || pipeline != "" {
-		t.Fatalf("answered %q, %v, want an empty answer without an error", pipeline, err)
+	result, err := h.s.NotifyEvent(context.Background(), h.k, testRepoDid, pushEvent("refs/heads/main", "skip-ci"))
+	if err != nil || result.Pipeline != "" {
+		t.Fatalf("answered %q, %v, want an empty answer without an error", result.Pipeline, err)
 	}
 	h.expectNoPush(t, "a push by a banned user fired a webhook")
 }

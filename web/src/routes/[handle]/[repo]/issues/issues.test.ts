@@ -18,7 +18,7 @@ const searchResponse = () =>
 	json({
 		output: {
 			total: 31,
-			stateCounts: { open: 21, closed: 10, completed: 0 },
+			stateCounts: { open: 21, closed: 10, completed: 3 },
 			hits: [
 				{
 					uri: `at://${REPO_DID}/org.tangled.track.ticket/3mgftgdw6ad22`,
@@ -112,6 +112,7 @@ describe("issues load", () => {
 		]);
 		await expect(data.openCount).resolves.toBe(21);
 		await expect(data.closedCount).resolves.toBe(10);
+		await expect(data.completedCount).resolves.toBe(3);
 		await expect(data.pageCount).resolves.toBe(2);
 		await expect(data.queryError).resolves.toBeNull();
 		expect(searchParams(fetchMock)).toEqual({

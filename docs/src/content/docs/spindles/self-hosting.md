@@ -7,8 +7,10 @@ description:
 
 A spindle is Tangled's CI runner. It watches the knots of the
 repositories it serves, runs their `.tangled/workflows/*.yml` in
-microVMs or containers, and serves status and logs over XRPC. [Run a
-spindle](/docs/self-hosting/spindle/) is the short version of this page.
+microVMs or containers, and serves status and logs over XRPC. This page
+is the detailed guide. Read it if you run into problems or need a more
+advanced setup. For a quick start, read
+[Run a spindle](/docs/self-hosting/spindle/).
 
 ## Signing key
 
@@ -56,14 +58,60 @@ The module enables the `vhost`, `vsock` and `vhost_vsock` kernel
 modules and puts `qemu`, `e2fsprogs`, `slirp4netns`, `iproute2` and
 `util-linux` on the service's `PATH`.
 
-Put it behind an HTTPS reverse proxy to port 6555 that passes websocket
-upgrades. State lives in `/var/lib/spindle`, and
+Put it behind a [reverse proxy](#reverse-proxy). State lives in `/var/lib/spindle`, and
 secrets such as AWS credentials go in `environmentFile`.
 [Run a spindle](/docs/self-hosting/spindle/) walks through a first
 install.
 
 **Elsewhere.** Build with `nix build .#spindle`, set the environment,
 and run `spindle`. There is no container image.
+
+## Reverse proxy
+
+The proxy terminates TLS and forwards requests to port 6555. It must
+pass websocket upgrades.
+
+### Caddy
+
+Caddy gets a certificate for the hostname and passes websocket
+upgrades automatically.
+
+```text
+spindle.example.com {
+	reverse_proxy 127.0.0.1:6555
+}
+```
+
+### Nginx
+
+```nginx
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name spindle.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/spindle.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/spindle.example.com/privkey.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:6555;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_buffering off;
+        proxy_read_timeout 1h;
+    }
+}
+```
 
 ## MicroVM images
 
@@ -110,7 +158,9 @@ Run a `cilogs` server (`nixosModules.cilogs`) and set
 
 - **Nix binary cache:** microVM guests read from
   `SPINDLE_NIX_CACHE_READ_URLS` and upload to
-  `SPINDLE_NIX_CACHE_UPLOAD_URL`. An upload URL (`http(s)://`, `ssh://`,
+  `SPINDLE_NIX_CACHE_UPLOAD_URL`. Read URLs are http or https and replace
+  cache.nixos.org, so list `https://cache.nixos.org` too or guests build
+  everything from source. An upload URL (`http(s)://`, `ssh://`,
   `ssh-ng://`, `local` or `daemon`) is one cache shared by every
   repository, and a workflow can upload any content under any store path
   it names. Every later workflow that reads that cache trusts it, and a
@@ -167,8 +217,10 @@ Set the default on one scope and override that same scope.
 
 ## OIDC tokens for workflows
 
-Set `SPINDLE_OIDC_ISSUER` and `SPINDLE_OIDC_KEY_PATH` (an EC P-256 key)
-to give trusted workflows an OIDC token for their `audience:`.
+Set `SPINDLE_OIDC_ISSUER` and `SPINDLE_OIDC_KEY_PATH` to give trusted
+workflows an OIDC token for their `audience`. [OIDC
+federation](/docs/spindles/oidc/#for-operators) covers the key, the
+issuer URL and checking it.
 
 ## Mill and executors
 

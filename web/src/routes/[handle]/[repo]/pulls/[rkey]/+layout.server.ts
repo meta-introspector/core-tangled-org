@@ -1,8 +1,8 @@
 import { isRecordKey, type Did } from "@atcute/lexicons/syntax";
 import { error, redirect } from "@sveltejs/kit";
 import { createBobbinClient } from "#lib/api/client.ts";
-import { REACTIONS, REPO_VIEW } from "#lib/api/descriptors.ts";
-import { enrich, repoViewOf, target } from "#lib/api/enrich.ts";
+import { REACTIONS, REPO_VIEW, TICKET_AUTHOR_DOCS } from "#lib/api/descriptors.ts";
+import { enrich, handleOf, repoViewOf, target } from "#lib/api/enrich.ts";
 import { profileIdentifier } from "#lib/api/identity.ts";
 import { loadSubjectLabels, NO_SUBJECT_LABELS } from "#lib/api/labels.ts";
 import { loadDiffStat } from "#lib/api/repoDiff.ts";
@@ -12,6 +12,7 @@ import {
 	DISCUSSION_WIDTH_COOKIE,
 	parseDiscussionWidth
 } from "#lib/components/repo/pulls/discussionWidth.ts";
+import { cookiePullPanels } from "#lib/components/repo/pulls/pullPanels.ts";
 import { early, httpStatusFor, settle, stream, toHttpError } from "#lib/api/load.ts";
 import type { MarkupContext } from "#lib/markup/index.ts";
 import { summarize } from "#lib/markup/text.ts";
@@ -41,7 +42,7 @@ export const load: LayoutServerLoad = async (event) => {
 	const enriched = await enrich<TicketViewDetailed>(ctx, {
 		xrpc: "org.tangled.track.getTicketView",
 		params: { uri },
-		enrich: [target(REACTIONS, ["uri"])],
+		enrich: [target(TICKET_AUTHOR_DOCS, ["assignees[]"]), target(REACTIONS, ["uri"])],
 		viewer: parent.auth?.did
 	}).catch((cause) =>
 		httpStatusFor(cause) === 404 ? null : toHttpError(cause, "Could not load pull request")
@@ -56,6 +57,10 @@ export const load: LayoutServerLoad = async (event) => {
 		);
 	}
 	const reactions = reactionGroupsOf(enriched.data, uri);
+	const assignees = (ticket.assignees ?? []).map((did) => ({
+		did,
+		handle: handleOf(enriched.data, did, TICKET_AUTHOR_DOCS)
+	}));
 
 	const loaded = (async () => {
 		const markup: MarkupContext = {
@@ -98,6 +103,7 @@ export const load: LayoutServerLoad = async (event) => {
 					title: ticket.title.text,
 					state: ticket.state,
 					author: ticket.author,
+					assignees,
 					createdAt: ticket.createdAt,
 					targetBranch,
 					source,
@@ -151,7 +157,8 @@ export const load: LayoutServerLoad = async (event) => {
 			pullPage,
 			labels: stream(labels),
 			ogStat,
-			discussionWidth: parseDiscussionWidth(event.cookies.get(DISCUSSION_WIDTH_COOKIE))
+			discussionWidth: parseDiscussionWidth(event.cookies.get(DISCUSSION_WIDTH_COOKIE)),
+			panels: cookiePullPanels(event.cookies)
 		},
 		event
 	);

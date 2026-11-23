@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { expect, waitFor, within } from "storybook/test";
 	import Comment from "#lib/components/comment/Comment.svelte";
 	import { sampleComments } from "#fixtures/comments.ts";
 
@@ -34,5 +35,13 @@
 		createdAt: grace.createdAt,
 		body: grace.body,
 		subjectUri: grace.uri
+	}}
+/>
+<Story
+	name="Task list"
+	args={{ body: "- [x] ship the fix\n- [ ] write the story" }}
+	play={async ({ canvasElement }) => {
+		const label = await waitFor(() => within(canvasElement).getByText("ship the fix"));
+		await expect(getComputedStyle(label).cursor).toBe("text");
 	}}
 />

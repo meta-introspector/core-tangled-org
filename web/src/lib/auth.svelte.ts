@@ -19,7 +19,8 @@ import {
 } from "@atcute/oauth-browser-client";
 import { getContext, untrack } from "svelte";
 import { SvelteMap, SvelteURL, SvelteURLSearchParams } from "svelte/reactivity";
-import { loginScope, loopbackClientId } from "#lib/oauth-client-metadata.ts";
+import { DEFAULT_POCKET_DID } from "#lib/auth/services.ts";
+import { loginScope, loopbackClientId, loopbackScope } from "#lib/oauth-client-metadata.ts";
 import {
 	type AuthAccount,
 	clearActive,
@@ -32,6 +33,8 @@ import {
 	saveAccounts,
 	upsertAccount
 } from "#lib/auth/accounts.ts";
+import { refreshTransport } from "#lib/auth/refreshTransport.ts";
+import { ClientAssertionRequestError, fetchClientAssertion } from "#lib/auth/clientAssertion.ts";
 import { revokeAllOrgSessions, revokeOrgSessionsFor } from "#lib/auth/orgSessions.ts";
 import { consumePendingCallback, writePendingLogin } from "#lib/auth/pending.ts";
 import { safeReturnTo } from "#lib/auth/returnTo.ts";
@@ -54,6 +57,7 @@ const PLC_DIRECTORY_URL = (import.meta.env.VITE_PLC_DIRECTORY_URL as string | un
 
 // set by createAuth from the web config
 let handleBobbinUrl = "";
+let clientAssertion = false;
 
 export const handleResolver = handleResolverFor(HANDLE_RESOLVER_URLS, () => handleBobbinUrl);
 
@@ -113,6 +117,8 @@ export interface Auth {
 	readonly accounts: AuthAccount[];
 	hasAccount(did: string): boolean;
 	bobbinUrl: string;
+	readonly pocketServiceDid: Did;
+	readonly oauthScope: string;
 	refresh(): Promise<void>;
 	adoptHandle(handle: string): void;
 	signIn(identifier: string, returnTo?: string): Promise<void>;
@@ -138,8 +144,8 @@ type MiniDoc = {
 
 type OAuthSession = ConstructorParameters<typeof OAuthUserAgent>[0];
 
-const OAUTH_SCOPE = (import.meta.env.VITE_OAUTH_SCOPE as string | undefined) ?? loginScope;
-const DEV_CLIENT_ID = loopbackClientId(DEV_REDIRECT_URI, OAUTH_SCOPE);
+const ENV_OAUTH_SCOPE = import.meta.env.VITE_OAUTH_SCOPE as string | undefined;
+const DEV_CLIENT_ID = loopbackClientId(DEV_REDIRECT_URI, ENV_OAUTH_SCOPE ?? loopbackScope);
 const ENV_OAUTH_REDIRECT_URI = import.meta.env.VITE_OAUTH_REDIRECT_URI as string | undefined;
 const HAS_LOCALHOST_REDIRECT = ENV_OAUTH_REDIRECT_URI?.includes("://localhost") ?? false;
 const OAUTH_CLIENT_ID = HAS_LOCALHOST_REDIRECT
@@ -153,11 +159,15 @@ const configure = () => {
 	if (!browser || configured) return;
 
 	configureOAuth({
+		...refreshTransport,
 		metadata: {
 			client_id: OAUTH_CLIENT_ID,
 			redirect_uri: OAUTH_REDIRECT_URI
 		},
-		identityResolver
+		identityResolver,
+		fetchClientAssertion: clientAssertion ? fetchClientAssertion : undefined,
+		onPersistError: (sub, cause) =>
+			console.error(`could not store ${sub}'s session, it ends with this tab`, cause)
 	});
 
 	configured = true;
@@ -224,6 +234,7 @@ const causeChain = function* (cause: unknown): Generator<unknown> {
 
 const signInErrorMessage = (cause: unknown) => {
 	for (const link of causeChain(cause)) {
+		if (link instanceof ClientAssertionRequestError) return link.message;
 		if (link instanceof DidNotFoundError) {
 			return "No account uses that handle. Check the spelling and try again.";
 		}
@@ -243,11 +254,20 @@ const returnToFromState = (state: object | null): string => {
 
 export const createAuth = (
 	bobbinUrl: string,
-	initial?: { did: string; handle: string } | null
+	initial?: { did: string; handle: string } | null,
+	{
+		oauthClientAssertion = false,
+		pocketServiceDid = DEFAULT_POCKET_DID,
+		oauthLoginScope = () => loginScope
+	} = {}
 ): Auth => {
+	const oauthScope = () =>
+		ENV_OAUTH_SCOPE ??
+		(OAUTH_CLIENT_ID.startsWith("http://localhost?") ? loopbackScope : oauthLoginScope());
 	const seed = initial ?? null;
 	const bobbinUrlValue = bobbinUrl;
 	handleBobbinUrl = bobbinUrl;
+	clientAssertion = oauthClientAssertion;
 	let state = $state<AuthState>(
 		seed
 			? {
@@ -468,7 +488,7 @@ export const createAuth = (
 						type: "account",
 						identifier: trimmed as ActorIdentifier
 					},
-					scope: OAUTH_SCOPE,
+					scope: oauthScope(),
 					state: { returnTo }
 				}),
 				resolveProfile(trimmed, bobbinUrlValue)
@@ -492,7 +512,7 @@ export const createAuth = (
 		configure();
 		const url = await createAuthorizationUrl({
 			target: { type: "pds", serviceUrl },
-			scope: OAUTH_SCOPE,
+			scope: oauthScope(),
 			state: { returnTo: safeReturnTo(rawReturnTo) }
 		});
 		const requestUri = url.searchParams.get("request_uri");
@@ -624,6 +644,10 @@ export const createAuth = (
 		get profile() {
 			return currentProfile();
 		},
+		pocketServiceDid,
+		get oauthScope() {
+			return oauthScope();
+		},
 		get bobbinUrl() {
 			return bobbinUrlValue;
 		},
@@ -671,12 +695,20 @@ export const createAuth = (
 		signOut,
 		signOutAll
 	};
-	if (browser) browserAuth = auth;
 	return auth;
 };
 
-// load functions run outside component context, the browser only ever has one auth
 let browserAuth: Auth | null = null;
+
+export const authFor = (
+	bobbinUrl: string,
+	initial?: { did: string; handle: string } | null,
+	options?: Parameters<typeof createAuth>[2]
+): Auth => {
+	if (!browser) return createAuth(bobbinUrl, initial, options);
+	browserAuth ??= createAuth(bobbinUrl, initial, options);
+	return browserAuth;
+};
 
 export const getBrowserAuth = (): Auth | null => browserAuth;
 

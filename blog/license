@@ -1,0 +1,8 @@
+Copyright (c) 2025-2026 Tangled Labs Oy. All rights reserved.
+
+Everything in this directory is a Tangled brand asset under `license-brand`
+at the repository root (SPDX identifier: LicenseRef-Tangled-Brand). It is
+not covered by the MIT license at the root of this repository.
+
+Exceptions: profile photos in `public/avatars/` belong to the people they
+depict, and posts written by guest authors belong to those authors.

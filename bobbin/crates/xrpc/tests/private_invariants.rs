@@ -1,9 +1,8 @@
 use std::sync::Arc;
-use std::time::Duration;
 
 use axum::body::{Body, to_bytes};
 use bobbin_edge_index::{CoverageWatch, EdgeStore};
-use bobbin_knot_proxy::{FailureThreshold, MirrorProxy};
+use bobbin_knot_proxy::MirrorProxy;
 use bobbin_record_lru::{CacheCapacity, LruRecordStore};
 use bobbin_resolver::RepoIdResolver;
 use bobbin_runtime::{OsEntropy, RuntimeHasher, SystemClock};
@@ -88,12 +87,10 @@ async fn seeded_app() -> (AppState, MockServer) {
     let state = state
         .with_private(Arc::new(index))
         .with_mirror(Some(Arc::new(
-            MirrorProxy::with_breaker(
+            MirrorProxy::new(
                 &Url::parse(&server.uri()).unwrap(),
                 Arc::new(SystemClock::new()),
                 RuntimeHasher::default(),
-                FailureThreshold::new(5).unwrap(),
-                Duration::from_secs(30),
             )
             .unwrap(),
         )));
@@ -172,22 +169,29 @@ async fn private_stuff_is_definitely_not_relayable() {
 }
 
 #[tokio::test]
-async fn did_doc_not_in_use_until_have_signer() {
+async fn did_doc_advertises_xrpc_with_or_without_a_signer() {
     let (state, _server) = seeded_app().await;
-    assert_eq!(
-        get(&state, "/.well-known/did.json").await.0,
-        StatusCode::NOT_FOUND
-    );
-    let state = state.with_signer(Some(Arc::new(signer())));
+    let signer = signer();
+    let state = state.with_service_did(signer.did().clone());
+    let expected = json!({
+        "id": "#tangled_bobbin",
+        "type": "TangledBobbin",
+        "serviceEndpoint": "https://indexer",
+    });
     let (status, body) = get(&state, "/.well-known/did.json").await;
     assert_eq!(status, StatusCode::OK);
     let doc: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert!(
-        doc["service"][0]["id"]
-            .as_str()
-            .unwrap()
-            .ends_with("#tangled_indexer")
-    );
+    assert_eq!(doc["id"], signer.did().as_str());
+    assert_eq!(doc["service"], json!([expected]));
+    assert!(doc.get("verificationMethod").is_none());
+
+    let original = signer.did_document();
+    let state = state.with_signer(Some(Arc::new(signer)));
+    let (status, body) = get(&state, "/.well-known/did.json").await;
+    assert_eq!(status, StatusCode::OK);
+    let doc: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(doc["id"], original["id"]);
+    assert_eq!(doc["service"], json!([original["service"][0], expected]));
     let key = doc["verificationMethod"][0]["publicKeyMultibase"]
         .as_str()
         .unwrap();

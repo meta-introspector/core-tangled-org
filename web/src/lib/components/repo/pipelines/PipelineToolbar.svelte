@@ -1,8 +1,10 @@
 <script lang="ts">
+	import type { Snippet } from "svelte";
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
 	import GitCommitHorizontal from "$icon/git-commit-horizontal";
 	import GitPullRequest from "$icon/git-pull-request";
+	import CirclePlay from "$icon/circle-play";
 	import Play from "$icon/play";
 	import Layers2 from "$icon/layers-2";
 	import Segment from "#lib/components/ui/Segment.svelte";
@@ -20,9 +22,10 @@
 		repoName: string;
 		filter: PipelineFilter;
 		total: number | Promise<number>;
+		action?: Snippet;
 	}
 
-	let { ownerHandle, repoName, filter, total }: Props = $props();
+	let { ownerHandle, repoName, filter, total, action }: Props = $props();
 
 	const base = $derived(`/${ownerHandle}/${repoName}/pipelines`);
 
@@ -49,6 +52,7 @@
 				<!-- nbsp: a plain space between the spans gets collapsed away -->
 				Pull<span class="hidden sm:inline">&nbsp;request</span>
 			</Segment>
+			<Segment value="manual" collapsible icon={CirclePlay}>Manual</Segment>
 		</SegmentedControl>
 	{/snippet}
 
@@ -72,5 +76,6 @@
 				</span>
 			{/if}
 		</Pending>
+		{@render action?.()}
 	{/snippet}
 </ListToolbar>

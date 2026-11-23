@@ -7,8 +7,8 @@
 			title: "flex flex-row items-center gap-xs px-3xs typography-paragraph-large font-medium",
 			titleIcon: "size-4 shrink-0 text-foreground-muted",
 			titleText: "min-w-0 wrap-anywhere",
-			description: "wrap-anywhere text-foreground-muted",
-			header: "flex flex-col gap-xs",
+			description: "px-3xs wrap-anywhere text-foreground-muted",
+			header: "flex flex-col",
 			footer: "flex gap-xs",
 			handle: "-mx-md -mt-md flex cursor-grab touch-none justify-center py-xs active:cursor-grabbing",
 			grip: "h-1 w-10 rounded-full bg-border-strong"
@@ -113,16 +113,45 @@
 	// safari has no `closedby` yet, so dismissing on an outside click is on us there.
 	// a click on the backdrop is reported against the dialog itself, so the pointer
 	// is what tells the two apart
-	const onClick = (event: MouseEvent) => {
-		if (!panel || event.target !== panel) return;
+	const onBackdrop = (event: MouseEvent) => {
+		if (!panel || event.target !== panel) return false;
 		const box = panel.getBoundingClientRect();
-		const inside =
-			event.clientX >= box.left &&
-			event.clientX <= box.right &&
-			event.clientY >= box.top &&
-			event.clientY <= box.bottom;
-		if (!inside) panel.close();
+		return (
+			event.clientX < box.left ||
+			event.clientX > box.right ||
+			event.clientY < box.top ||
+			event.clientY > box.bottom
+		);
 	};
+
+	const onClick = (event: MouseEvent) => {
+		if (onBackdrop(event)) panel?.close();
+	};
+
+	const disarm = () => {
+		window.removeEventListener("click", swallowStrayClick, true);
+		window.removeEventListener("pointerdown", disarm, true);
+		window.removeEventListener("pointercancel", disarm, true);
+		window.removeEventListener("keydown", disarm, true);
+	};
+
+	const swallowStrayClick = (event: MouseEvent) => {
+		disarm();
+		if (event.target instanceof Node && panel?.contains(event.target)) return;
+		event.preventDefault();
+		event.stopPropagation();
+	};
+
+	const onPointerDown = (event: PointerEvent) => {
+		if (!onBackdrop(event)) return;
+		disarm();
+		window.addEventListener("click", swallowStrayClick, true);
+		window.addEventListener("pointerdown", disarm, true);
+		window.addEventListener("pointercancel", disarm, true);
+		window.addEventListener("keydown", disarm, true);
+	};
+
+	$effect(() => disarm);
 
 	const settle = () => {
 		if (prefersReducedMotion.current) offset.set(0);
@@ -173,6 +202,7 @@
 	data-testid={testid}
 	closedby="any"
 	onclose={() => (open = false)}
+	onpointerdown={onPointerDown}
 	onclick={onClick}
 	aria-labelledby={title ? titleId : undefined}
 	tabindex={-1}

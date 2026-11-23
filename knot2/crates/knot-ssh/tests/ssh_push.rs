@@ -319,6 +319,7 @@ async fn spawn_server_with(
         ArchiveLimit::default(),
         warm,
         false,
+        None,
     )
     .await;
     (server, index)
@@ -330,6 +331,7 @@ async fn spawn_server_core(
     archive_limit: ArchiveLimit,
     warm: bool,
     projection: bool,
+    surface: Option<Arc<dyn knot_receive::RefSurface>>,
 ) -> (
     Server,
     Arc<Index>,
@@ -473,7 +475,7 @@ async fn spawn_server_core(
             service_owner: owner(),
             legacy_admin_secret: None,
             description: Default::default(),
-            subscriber_gate: Arc::new(knot_events::SubscriberGate::new(
+            subscriber_admission: Arc::new(knot_events::SubscriberAdmission::new(
                 knot_events::GlobalSubscriberLimit::new(16),
                 knot_events::PerPeerSubscriberLimit::new(4),
             )),
@@ -513,9 +515,12 @@ async fn spawn_server_core(
         lfs_max_transfers: 2,
         max_inflight_per_peer: 4,
     });
-    let base = match xrpc_state {
-        Some(xrpc) => base.with_ref_surface(Arc::new(knot_xrpc::RefProjection { state: xrpc })),
-        None => base,
+    let base = match (surface, xrpc_state) {
+        (Some(surface), _) => base.with_ref_surface(surface),
+        (None, Some(xrpc)) => {
+            base.with_ref_surface(Arc::new(knot_xrpc::RefProjection { state: xrpc }))
+        }
+        (None, None) => base,
     };
     let state = Arc::new(base);
 
@@ -668,6 +673,7 @@ async fn fixture_with_archive_limit(archive_limit: ArchiveLimit) -> Fixture {
         archive_limit,
         true,
         false,
+        None,
     )
     .await;
     let url = format!(
@@ -2070,30 +2076,75 @@ async fn a_push_to_a_new_branch_offers_a_pull_request_link() {
     );
 }
 
+struct SpindleStub {
+    options: Mutex<Vec<Vec<String>>>,
+    reply: &'static str,
+}
+
+impl knot_receive::RefSurface for SpindleStub {
+    fn project(
+        &self,
+        _repo: &Repo,
+        _repo_did: &RepoDid,
+        _applied: &[knot_git::RefUpdate],
+        _pusher: &AccountDid,
+        options: &knot_types::PushOptions,
+    ) -> Vec<knot_receive::SpindleReply> {
+        self.options.lock().unwrap().push(
+            options
+                .as_slice()
+                .iter()
+                .map(|option| option.as_str().to_string())
+                .collect(),
+        );
+        let (answer, reply) = tokio::sync::oneshot::channel();
+        answer.send(Some(self.reply.to_string())).unwrap();
+        vec![reply]
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_verbose_ci_push_option_reports_a_clean_pipeline() {
-    let fx = fixture().await;
-    std::fs::create_dir_all(fx.work.join(".tangled/workflows")).unwrap();
-    git(&fx.work, &[], &["init", "-q", "-b", "main"]);
-    std::fs::write(
-        fx.work.join(".tangled/workflows/ci.yml"),
-        "engine: nixery.dev/x\nwhen:\n  - event: push\n    branch: ['**']\n",
+async fn a_verbose_ci_push_option_reaches_the_spindle_and_its_reply_reaches_the_pusher() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (key_path, public_line) = keygen(scratch.path(), "client");
+    let spindle = Arc::new(SpindleStub {
+        options: Mutex::new(Vec::new()),
+        reply: "pipeline compiled with no diagnostics\n-> Browse CI logs in your terminal:\n   ssh -t -p 3333 logs.test did:plc:squid abc",
+    });
+    let (server, _index, _shutdown, _serve_task, _) = spawn_server_core(
+        public_line,
+        MaxWireBytes::new(1 << 30),
+        ArchiveLimit::default(),
+        true,
+        false,
+        Some(spindle.clone()),
     )
-    .unwrap();
-    git(&fx.work, &[], &["add", "-A"]);
-    git(&fx.work, &[], &["commit", "-q", "-m", "add ci"]);
+    .await;
+    let url = format!(
+        "ssh://git@127.0.0.1:{}/{}/{}",
+        server.port,
+        owner(),
+        repo_name()
+    );
+    let work = scratch.path().join("work");
+    seed_work(&work);
 
     let (ok, out) = push(
-        &fx.work,
-        &fx.url,
-        &fx.key_path,
+        &work,
+        &url,
+        &key_path,
         &["--push-option=verbose-ci", "main"],
     )
     .await;
     assert!(ok, "push with a push option must land:\n{out}");
     assert!(
-        out.contains("no diagnostics"),
-        "verbose-ci reports clean compile over the sideband:\n{out}"
+        out.contains("pipeline compiled with no diagnostics") && out.contains("ssh -t -p 3333"),
+        "the spindle's reply reaches the pusher over the sideband:\n{out}"
+    );
+    assert_eq!(
+        *spindle.options.lock().unwrap(),
+        [["verbose-ci"]],
+        "the knot hands the push option to the spindle instead of acting on it"
     );
 }
 
@@ -2256,6 +2307,7 @@ async fn shutdown_drains_an_in_flight_lfs_transfer_before_exit() {
         ArchiveLimit::default(),
         true,
         false,
+        None,
     )
     .await;
 
@@ -2361,6 +2413,7 @@ async fn an_authorized_ssh_push_projects_the_ref_records_the_http_push_projects(
         ArchiveLimit::default(),
         true,
         true,
+        None,
     )
     .await;
     let firehose = firehose.expect("the projection fixture serves a firehose");

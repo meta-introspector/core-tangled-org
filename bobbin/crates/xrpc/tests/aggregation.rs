@@ -11,7 +11,9 @@ use bobbin_resolver::RepoIdResolver;
 use bobbin_runtime::{RuntimeHasher, SystemClock, UnixMicros};
 use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
-use bobbin_types::edges::{Edge, TICKET_ISSUE_KIND, TICKET_PULL_KIND};
+use bobbin_types::edges::{
+    Edge, TICKET_ISSUE_BY_KIND, TICKET_ISSUE_KIND, TICKET_PULL_BY_KIND, TICKET_PULL_KIND,
+};
 use bobbin_types::ids::SubjectRef;
 use bobbin_xrpc::{AppState, router};
 use chrono::Utc;
@@ -2125,6 +2127,7 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
     let mut h = Harness::new().await;
     let actor = did("did:plc:lyna");
     let created_repo_did = did("did:plc:freshrepo");
+    let fork_repo_did = did("did:plc:freshfork");
     let created_repo_uri = at(&format!(
         "at://{}/org.tangled.repo.manifest/self",
         created_repo_did.as_ref(),
@@ -2133,11 +2136,32 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
     Mock::given(method("GET"))
         .and(path("/xrpc/sh.tangled.git.temp2.getCommitStats"))
         .and(query_param("actor", actor.as_ref()))
-        .and(query_param("months", "24"))
+        .and(query_param("months", "12"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "months": [{
                 "start": Utc::now().format("%Y-%m-01T00:00:00Z").to_string(),
-                "commits": 3,
+                "commits": 4,
+                "groups": [
+                    {
+                        "repos": [created_repo_did.as_ref()],
+                        "commits": 2,
+                        "recent": [{
+                            "sha": "a".repeat(40),
+                            "subject": "Add the activity panel",
+                            "authoredAt": "2026-05-02T00:00:00Z",
+                        }],
+                    },
+                    {
+                        "repos": [fork_repo_did.as_ref(), created_repo_did.as_ref()],
+                        "commits": 1,
+                        "recent": [{
+                            "sha": "b".repeat(40),
+                            "subject": "Sketch the activity panel",
+                            "authoredAt": "2026-05-01T00:00:00Z",
+                        }],
+                    },
+                    { "repos": ["did:plc:unresolvable"], "commits": 1, "recent": [] },
+                ],
             }]
         })))
         .expect(1)
@@ -2165,10 +2189,67 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
         json!({
             "$type": "org.tangled.repo.manifest",
             "declaration": { "owner": actor.as_ref(), "name": "fresh" },
+            "description": "A fresh repository",
             "createdAt": Utc::now().to_rfc3339(),
         }),
     )
     .await;
+    h.mount(
+        &fork_repo_did,
+        &nsid("org.tangled.repo.manifest"),
+        &rkey("self"),
+        json!({
+            "$type": "org.tangled.repo.manifest",
+            "declaration": { "owner": actor.as_ref(), "name": "fresh-fork" },
+            "source": {
+                "$type": "org.tangled.repo.defs#sourceTangled",
+                "did": created_repo_did.as_ref(),
+            },
+            "createdAt": Utc::now().to_rfc3339(),
+        }),
+    )
+    .await;
+    for (by_kind, rk, body, comments) in [
+        (
+            TICKET_ISSUE_BY_KIND,
+            "issue1",
+            ticket_body("Activity panel overflows", "open"),
+            2,
+        ),
+        (
+            TICKET_PULL_BY_KIND,
+            "pull1",
+            pull_body("Add the activity panel", "completed"),
+            1,
+        ),
+    ] {
+        let ticket_uri = at(&format!(
+            "at://{}/org.tangled.track.ticket/{rk}",
+            created_repo_did.as_ref(),
+        ));
+        h.edges.add(Edge {
+            kind: nsid(by_kind),
+            subject: SubjectRef::Did(actor.clone()),
+            source: ticket_uri.clone(),
+            sort_micros: event_micros,
+        });
+        h.mount(
+            &created_repo_did,
+            &nsid("org.tangled.track.ticket"),
+            &rkey(rk),
+            body,
+        )
+        .await;
+        for index in 0..comments {
+            h.add_edge(
+                &nsid("org.tangled.feed.comment"),
+                &ticket_uri,
+                &at(&format!(
+                    "at://did:plc:olaren/org.tangled.feed.comment/{rk}c{index}"
+                )),
+            );
+        }
+    }
     let (status, body) = json_response(
         router(h.state.clone())
             .oneshot(
@@ -2189,11 +2270,36 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
     assert_eq!(body["truncated"], false);
     let months = body["months"].as_array().expect("months array");
     assert_eq!(months.len(), 1);
-    assert_eq!(months[0]["commits"], 3);
+    assert_eq!(months[0]["commits"], 4);
     assert_eq!(months[0]["repos"][0]["kind"], "created");
     assert_eq!(months[0]["repos"][0]["repo"]["name"], "fresh");
-    assert_eq!(months[0]["issues"], json!([]), "tickets are repo-owned");
-    assert_eq!(months[0]["pulls"], json!([]), "tickets are repo-owned");
+    assert_eq!(months[0]["repos"][0]["description"], "A fresh repository");
+    let commit_repos = months[0]["commitRepos"].as_array().expect("commit repos");
+    assert_eq!(commit_repos.len(), 1, "unresolved repos are skipped");
+    assert_eq!(months[0]["commitRepoCount"], 2);
+    assert_eq!(commit_repos[0]["repo"]["name"], "fresh");
+    assert_eq!(
+        commit_repos[0]["commits"], 3,
+        "commits shared with a fork go to its source"
+    );
+    assert_eq!(
+        commit_repos[0]["recent"][0]["subject"],
+        "Add the activity panel"
+    );
+    assert_eq!(
+        commit_repos[0]["recent"][1]["subject"],
+        "Sketch the activity panel"
+    );
+    let issue = &months[0]["issues"][0];
+    assert_eq!(issue["title"], "Activity panel overflows");
+    assert_eq!(issue["repo"]["name"], "fresh");
+    assert_eq!(issue["commentCount"], 2);
+    assert_eq!(issue["createdAt"], "2026-05-01T00:00:00Z");
+    let pull = &months[0]["pulls"][0];
+    assert_eq!(pull["title"], "Add the activity panel");
+    assert_eq!(pull["state"], "completed");
+    assert_eq!(pull["commentCount"], 1);
+    assert_eq!(pull["createdAt"], "2026-05-01T00:00:00Z");
 }
 
 #[tokio::test]

@@ -2,11 +2,12 @@
 	import { page } from "$app/state";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { createAction } from "#lib/action.svelte.ts";
-	import { createBobbinClient } from "#lib/api/client.ts";
+	import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
 	import { redeemInviteCode, REDEEM_NSID } from "#lib/api/invite.ts";
 	import { editSavedServices, hostOf } from "#lib/api/preferences.ts";
 	import { missingPermissions, type Permission } from "#lib/auth/scopes.ts";
-	import { PREFERENCES_LXMS, PREFERENCES_AUD } from "#lib/api/client.ts";
+	import { PREFERENCES_LXMS } from "#lib/api/client.ts";
+	import { DEFAULT_POCKET_DID, serviceAudience } from "#lib/auth/services.ts";
 	import { serviceDidForHost } from "#lib/auth/agent.ts";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
@@ -29,7 +30,7 @@
 		{ resource: "rpc", lxm: REDEEM_NSID as Nsid, aud: serviceDidForHost(knot) as Did },
 		...PREFERENCES_LXMS.map((lxm): Permission => ({
 			resource: "rpc",
-			aud: PREFERENCES_AUD as Did,
+			aud: serviceAudience("pocket", auth.pocketServiceDid ?? DEFAULT_POCKET_DID),
 			lxm
 		}))
 	]);
@@ -41,7 +42,7 @@
 		const current = auth.agent;
 		if (!current || !usable) return;
 		await redeemInviteCode(current, knot, code);
-		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl, agent: current });
+		const ctx = createAuthenticatedBobbinClient(auth, current);
 		// joined reads this action's data, so it has to answer with something
 		return editSavedServices(ctx, "knots", (hosts) =>
 			hosts.includes(knot) ? hosts : [...hosts, knot]

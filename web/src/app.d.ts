@@ -1,4 +1,5 @@
 import type { DiffStyle } from "#lib/components/repo/pierre.ts";
+import type { DiffFold } from "#lib/components/repo/diffFold.ts";
 
 declare global {
 	namespace App {
@@ -31,6 +32,7 @@ declare global {
 				ogreUrl: string;
 			};
 			diffStyle?: DiffStyle;
+			diffFold?: DiffFold;
 		}
 
 		interface Platform {

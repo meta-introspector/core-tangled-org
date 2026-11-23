@@ -177,7 +177,7 @@ impl From<knot_git::GitError> for XrpcError {
             | GitError::Reference { .. }
             | GitError::Fsync { .. }
             | GitError::Write { .. }
-            | GitError::RevWalk(_)
+            | GitError::RevList(_)
             | GitError::RemoveObject { .. }
             | GitError::Corrupt { .. }
             | GitError::ObjectType { .. }
@@ -187,6 +187,12 @@ impl From<knot_git::GitError> for XrpcError {
             | GitError::Config { .. }
             | GitError::Maintenance(_) => Self::internal(message),
         }
+    }
+}
+
+impl From<knot_reads::ReadsError> for XrpcError {
+    fn from(error: knot_reads::ReadsError) -> Self {
+        Self::from(knot_git::GitError::from(error))
     }
 }
 

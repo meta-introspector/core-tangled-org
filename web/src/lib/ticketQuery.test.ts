@@ -111,6 +111,7 @@ describe("state tabs", () => {
 	it("rewrites only the state clauses", () => {
 		expect(withState("is:open kelp  label:bug", "closed")).toBe("is:closed kelp label:bug");
 		expect(withState("kelp", "completed", true)).toBe("is:merged kelp");
+		expect(withState("kelp", "completed")).toBe("is:completed kelp");
 		expect(withState("is:open,closed -is:open kelp", "open")).toBe("is:open kelp");
 		expect(withoutStates("is:open")).toBe("");
 		expect(withState("", "open")).toBe("is:open");
@@ -163,7 +164,11 @@ describe("suggest", () => {
 	});
 
 	it("offers state values, merged only on pulls", () => {
-		expect(suggest("is:", 3)!.items.map((i) => i.label)).toEqual(["open", "closed"]);
+		expect(suggest("is:", 3)!.items.map((i) => i.label)).toEqual([
+			"open",
+			"completed",
+			"closed"
+		]);
 		expect(suggest("is:", 3, { isPull: true })!.items.map((i) => i.label)).toEqual([
 			"open",
 			"merged",

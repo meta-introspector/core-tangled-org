@@ -37,6 +37,7 @@ import (
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/engines/dummy"
+	"tangled.org/core/spindle/engines/namespace"
 	"tangled.org/core/spindle/engines/nixery"
 	"tangled.org/core/spindle/identity"
 	"tangled.org/core/spindle/knotclient"
@@ -347,7 +348,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 
 	spindle.res = idresolver.DefaultResolver(cfg.Server.PlcUrl)
 	guarded := knotclient.HTTPClient(cfg.Server.Dev)
-	spindle.knots = knotclient.New(spindle.res.Directory(), guarded, cfg.Server.Dev)
+	spindle.knots = knotclient.New(idresolver.DocumentDirectory(cfg.Server.PlcUrl), guarded, cfg.Server.Dev)
 	spindle.scheduler = newPipelineScheduler(spindle)
 
 	err = e.AddSpindle(rbacDomain)
@@ -370,6 +371,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 	keepLifecycle = true
 	return spindle, nil
 }
+
 func (s *Spindle) DB() *db.DB {
 	return s.db
 }
@@ -625,6 +627,13 @@ func localEngines(ctx context.Context, cfg *config.Config, d *db.DB, qStore quot
 		"nixery": nixeryEng,
 		"dummy":  dummy.New(logger),
 	}
+	if cfg.NamespacePipelines.Enabled {
+		nsEng, err := namespace.New(logger, cfg)
+		if err != nil {
+			return nil, err
+		}
+		engines["namespace"] = nsEng
+	}
 	microvmEng, err := newMicrovmEngine(ctx, cfg, d, qStore)
 	switch {
 	case errors.Is(err, errMicrovmUnsupported):
@@ -747,6 +756,13 @@ func Run(ctx context.Context) error {
 			"nixery":  mill.NewEngine("nixery", m),
 			"microvm": mill.NewEngine("microvm", m),
 			"dummy":   mill.NewEngine("dummy", m),
+		}
+		if cfg.NamespacePipelines.Enabled {
+			nsEng, err := namespace.New(logger, cfg)
+			if err != nil {
+				return err
+			}
+			engines["namespace"] = nsEng
 		}
 	} else {
 		// standalone and executor both run real engines locally
@@ -1027,7 +1043,7 @@ func (s *Spindle) resolveSourceRepoInfo(ctx context.Context, repoDid syntax.DID)
 	return s.buildTriggerRepoFrom(ctx, k.Host, owner.String(), rkey.String(), repoDid.String()), nil
 }
 
-func (s *Spindle) runPipeline(ctx context.Context, pipelineId models.PipelineId, repoDid syntax.DID, trigger workflow.TriggerMetadata, changedFiles []string, repoCloneUri, repoPath, rev string, only []string, sourceRepo *workflow.TriggerRepo, blocked bool) (models.PipelineId, error) {
+func (s *Spindle) runPipeline(ctx context.Context, pipelineId models.PipelineId, repoDid syntax.DID, compiler *workflow.Compiler, repoCloneUri, repoPath, rev string, only []string, sourceRepo *workflow.TriggerRepo, blocked bool) (models.PipelineId, error) {
 	l := log.FromContext(ctx)
 
 	// all triggers go through this gate, not just pushes
@@ -1036,11 +1052,6 @@ func (s *Spindle) runPipeline(ctx context.Context, pipelineId models.PipelineId,
 	} else if gate.Paused {
 		l.Info("owner isn't admitted, starting nothing for their repo", "repo", repoDid)
 		return "", nil
-	}
-
-	compiler := workflow.Compiler{
-		ChangedFiles: changedFiles,
-		Trigger:      trigger,
 	}
 
 	rawPipeline, _, err := s.loadPipeline(ctx, repoCloneUri, repoPath, rev)
@@ -1154,7 +1165,7 @@ func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, 
 		}
 	}
 
-	pipelineId, err := s.runPipeline(ctx, models.PipelineId(tid.TID()), repoDid, trigger, nil, repoCloneUri, repoPath, sha, workflows, triggerRepo, false)
+	pipelineId, err := s.runPipeline(ctx, models.PipelineId(tid.TID()), repoDid, &workflow.Compiler{Trigger: trigger}, repoCloneUri, repoPath, sha, workflows, triggerRepo, false)
 	if err != nil {
 		return "", err
 	}
@@ -1184,9 +1195,13 @@ func (s *Spindle) loadWorkflowDefinitions(ctx context.Context, repoDid syntax.DI
 	if err != nil {
 		return nil, fmt.Errorf("loading pipeline: %w", err)
 	}
-	out := make([]*models.WorkflowDefinition, 0, len(rawPipeline))
-	for _, raw := range rawPipeline {
-		definition, err := pipelinecodec.FileDefinition(raw.Name, raw.Contents, repoDid.String(), commit)
+	expanded, diags := workflow.Expand(rawPipeline)
+	if diags.IsErr() {
+		return nil, fmt.Errorf("parsing workflows: %s", diags.Errors[0].String())
+	}
+	out := make([]*models.WorkflowDefinition, 0, len(expanded))
+	for _, raw := range expanded {
+		definition, err := pipelinecodec.FileDefinition(raw, repoDid.String(), commit)
 		if err != nil {
 			return nil, fmt.Errorf("parsing workflow %s: %w", raw.Name, err)
 		}
@@ -1332,11 +1347,34 @@ func (s *Spindle) StartJobWorkers(ctx context.Context) {
 					continue
 				}
 				s.metrics.RecordJobQueueActivity("dequeue")
+				if s.queuesItself(job) {
+					s.finishJob(job.Owner)
+					s.jobWorkers.Add(1)
+					go func() {
+						defer s.jobWorkers.Done()
+						s.runJob(ctx, job)
+					}()
+					continue
+				}
 				s.runJob(ctx, job)
 				s.finishJob(job.Owner)
 			}
 		}()
 	}
+}
+
+func (s *Spindle) queuesItself(job *db.JobRow) bool {
+	queued := false
+	for _, w := range job.Tpl.Workflows {
+		if w == nil {
+			continue
+		}
+		if _, ok := s.engs[w.Engine].(engine.QueuingEngine); !ok {
+			return false
+		}
+		queued = true
+	}
+	return queued
 }
 
 func (s *Spindle) dequeueJob(ctx context.Context) (*db.JobRow, error) {
@@ -1445,7 +1483,7 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 			_ = s.db.StatusFailed(models.WorkflowId{
 				PipelineId: pipelineId,
 				Name:       w.Name,
-			}, fmt.Sprintf("init workflow: %s", err), -1, s.n)
+			}, err.Error(), -1, s.n)
 			failureClass, failureReason := engine.FailureAttribution("failure", err)
 			s.metrics.RecordWorkflowTerminal(
 				fmt.Sprint(w.Engine),
@@ -1496,7 +1534,7 @@ func (s *Spindle) nixCacheGranter(job *db.JobRow, trustedSource bool) func(conte
 
 // only trusted source runs receive a token. unrecordable identities withhold
 // it; signing failures fail the workflow.
-func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool) func(time.Duration, string) (string, error) {
+func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool) func(time.Duration, string, string) (string, error) {
 	if s.oidc == nil || !trustedSource || job.Tpl.TriggerMetadata == nil {
 		return nil
 	}
@@ -1513,7 +1551,9 @@ func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool) func(time.Du
 		SHA:        identity.SHA,
 		Actor:      identity.Actor,
 	}
-	return func(workflowTimeBudget time.Duration, audience string) (string, error) {
+	return func(workflowTimeBudget time.Duration, audience, engine string) (string, error) {
+		run := run
+		run.Engine = engine
 		token, err := s.oidc.Mint(run, workflowTimeBudget, audience)
 		if errors.Is(err, oidc.ErrUnrecordableRun) {
 			s.l.Warn("withholding an id token the issuer will not sign", "job_id", job.Id, "err", err)

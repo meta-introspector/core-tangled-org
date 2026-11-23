@@ -2,12 +2,12 @@
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
 	import ThemeChip from "#lib/components/settings/ThemeChip.svelte";
 	import Check from "$icon/check";
-	import { themeLabel, type Theme } from "#lib/theme.ts";
+	import { themeLabel, type Preset } from "#lib/theme.ts";
 
 	interface Props {
-		theme: Theme;
+		theme: Preset;
 		selected?: boolean;
-		onselect?: (theme: Theme) => void;
+		onselect?: (theme: Preset) => void;
 	}
 
 	let { theme, selected = false, onselect }: Props = $props();

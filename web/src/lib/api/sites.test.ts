@@ -76,12 +76,12 @@ describe("sites permissions", () => {
 		expect(permissions).toContainEqual({
 			resource: "rpc",
 			lxm: "org.tangled.temp.repo.deploySite",
-			aud: "did:web:sites.test"
+			aud: "did:web:sites.test#tangled_sites"
 		});
 		expect(permissions).toContainEqual({
 			resource: "rpc",
 			lxm: "org.tangled.temp.repo.getDeployHistory",
-			aud: "did:web:sites.test"
+			aud: "did:web:sites.test#tangled_sites"
 		});
 	});
 });

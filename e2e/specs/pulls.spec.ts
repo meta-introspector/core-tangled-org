@@ -291,17 +291,17 @@ const peerSays = async (ctx: Ctx) => {
 	await bobbin.indexed({ uri: reply.body.uri, cid: reply.body.cid });
 };
 
-// the wrapper has the same testid, so match the button
+// the combobox wrapper has the same testid, so match the button
 const assigneePicker = target("the assignee picker", (tab) =>
 	tab
-		.locator('[data-component="TicketForm"] button[data-testid="assignee"]')
+		.locator('[data-component="TicketForm"] button[data-testid="assignees"]')
 		.filter({ visible: true })
 );
 const peerOption = target("the peer in the picker", (tab, ctx) =>
 	testid("option", { value: recall(ctx, "peer").did }).locate(tab, ctx)
 );
 const assignedTo = target("the assignee in the pull's header", (tab, ctx) =>
-	testid("assignee", { handle: recall(ctx, "peer").handle }).locate(tab, ctx)
+	within(testid("assignees"), text(recall(ctx, "peer").handle)).locate(tab, ctx)
 );
 
 onBranches("assigning a pull request to a peer keeps the assignee after a reload")

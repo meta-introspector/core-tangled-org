@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+SPDX-License-Identifier: LicenseRef-Tangled-Brand
+-->
+
 <script module lang="ts">
 	const DESCRIPTION =
 		"Tangled is your open, federated code forge for the next decade. Host your code anywhere, review in stacks and run CI on your own machines.";

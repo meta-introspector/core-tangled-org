@@ -71,6 +71,20 @@
 
 <Story name="Signed out app" args={{ user: null }} />
 
+<Story
+	name="Signed out about menu"
+	args={{ user: null }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: "About" }));
+		const menu = await canvas.findByRole("menu");
+		await expect(within(menu).getByRole("menuitem", { name: /blog/i })).toBeInTheDocument();
+		await expect(
+			within(menu).getByRole("menuitem", { name: "Privacy Policy" })
+		).toBeInTheDocument();
+	}}
+/>
+
 <Story name="Resolving session" args={{ user: null, loading: true }} />
 
 <Story

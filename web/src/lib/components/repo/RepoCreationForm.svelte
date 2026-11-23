@@ -32,7 +32,7 @@
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { createAction } from "#lib/action.svelte.ts";
 	import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
-	import { createBobbinClient } from "#lib/api/client.ts";
+	import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
 	import { listDelegatedAccounts } from "#lib/api/delegation.ts";
 	import { addMembersAsCollaborators } from "#lib/api/orgMembers.ts";
 	import {
@@ -52,7 +52,7 @@
 		OTHER_SERVICE,
 		chosenHost
 	} from "#lib/components/repo/ServicePicker.svelte";
-	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import User from "#lib/components/ui/User.svelte";
 	import Button, { buttonIcon } from "#lib/components/ui/Button.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import Field from "#lib/components/ui/Field.svelte";
@@ -169,9 +169,7 @@
 		let current = true;
 		const loading: Promise<Preferences> = did
 			? agentForOwner(did, { relogin: false })
-					.then((agent) =>
-						getPreferences(createBobbinClient({ serviceUrl: auth.bobbinUrl, agent }))
-					)
+					.then((agent) => getPreferences(createAuthenticatedBobbinClient(auth, agent)))
 					.catch(() => NOTHING_SAVED)
 			: Promise.resolve(NOTHING_SAVED);
 		preferences = loading;
@@ -199,7 +197,7 @@
 		const agent = await agentForOwner(selectedOwner.did);
 		if (auth.currentUser?.did !== controller.did)
 			throw new Error("The active account changed. Try again.");
-		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl, agent });
+		const ctx = createAuthenticatedBobbinClient(auth, agent);
 		const remember = (kind: ServiceKind, host: string) =>
 			editSavedServices(ctx, kind, (hosts) =>
 				hosts.includes(host) ? hosts : [...hosts, host]
@@ -271,8 +269,7 @@
 							<div
 								class="hidden min-w-0 items-center gap-2xs self-stretch px-xs typography-paragraph-small text-foreground-muted md:flex md:max-w-[55%] md:rounded-s md:border md:border-e-0 md:border-border-default md:bg-background-inset"
 							>
-								<Avatar did={user?.did} handle={user?.handle} size="regular" />
-								<span class="truncate">{user?.handle ?? "…"}</span>
+								<User did={user?.did} handle={user?.handle} size="small" />
 							</div>
 						{/if}
 						<Input

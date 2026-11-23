@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+// SPDX-License-Identifier: LicenseRef-Tangled-Brand
+
 import type { APIRoute } from "astro";
 import { getPosts, postAuthors, withBase } from "../lib/posts";
 
@@ -14,7 +17,7 @@ export const GET: APIRoute = async ({ site }) => {
 		feed_url: `${base}/feed.json`,
 		authors: [{ name: "Tangled" }],
 		items: posts.map((post) => {
-			const { slug, title, subtitle, image, date, announce } = post.data;
+			const { slug, title, subtitle, image, ogImage, date, announce } = post.data;
 			const url = `${base}/${slug}`;
 			return {
 				id: url,
@@ -22,7 +25,7 @@ export const GET: APIRoute = async ({ site }) => {
 				title,
 				summary: subtitle,
 				content_text: subtitle,
-				image,
+				image: ogImage ?? image,
 				date_published: date.toISOString(),
 				authors: postAuthors(post),
 				tags: announce ? ["announcement"] : undefined,

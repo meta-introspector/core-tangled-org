@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { getAuth } from "#lib/auth.svelte.ts";
-	import { createBobbinClient } from "#lib/api/client.ts";
+	import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
 	import { editSavedServices, getPreferences } from "#lib/api/preferences.ts";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
@@ -22,14 +22,14 @@
 	const loaded = createLoad(async (): Promise<string[]> => {
 		const agent = auth.agent;
 		if (!agent) return [];
-		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl, agent });
+		const ctx = createAuthenticatedBobbinClient(auth, agent);
 		return (await getPreferences(ctx)).spindles;
 	});
 
 	const remove = createAction(async (host: string) => {
 		const agent = auth.agent;
 		if (!agent) return;
-		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl, agent });
+		const ctx = createAuthenticatedBobbinClient(auth, agent);
 		const kept = await editSavedServices(ctx, "spindles", (hosts) =>
 			hosts.filter((candidate) => candidate !== host)
 		);

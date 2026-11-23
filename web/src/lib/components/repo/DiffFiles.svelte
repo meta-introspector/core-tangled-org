@@ -30,6 +30,8 @@
 		wrap?: boolean;
 		isOpen?: (key: string) => boolean;
 		onSetOpen?: (key: string, open: boolean) => void;
+		/** whether this file's contents may be fetched in the background */
+		loadContents?: (key: string) => boolean;
 		/** the whole diff in one request, when the route knows where to get it */
 		patchUrl?: string;
 		/** a patch already streaming in parallel with this diff's file list */
@@ -50,6 +52,7 @@
 		wrap = false,
 		isOpen = () => true,
 		onSetOpen,
+		loadContents,
 		patchUrl,
 		patch,
 		dockTop,
@@ -117,6 +120,7 @@
 		const controller = new AbortController();
 		patchExpected = Boolean(stream ?? url);
 		const settle = () => {
+			if (controller.signal.aborted) return;
 			patchExpected = false;
 			queue.drain();
 		};
@@ -140,15 +144,13 @@
 			return () => {
 				stop();
 				controller.abort();
-				queue.destroy();
 			};
 		}
 		fetchHere();
-		return () => {
-			controller.abort();
-			queue.destroy();
-		};
+		return () => controller.abort();
 	});
+
+	$effect(() => () => queue.destroy());
 
 	// the mirror spells an edit "changed" where the scroller (and pierre) say
 	// "change": one mapping here beats a second spelling in the shared shape
@@ -228,7 +230,11 @@
 		{diffStyle}
 		{wrap}
 		{isOpen}
-		onSetOpen={(key, open) => onSetOpen?.(key, open)}
+		{loadContents}
+		onSetOpen={(key, open) => {
+			if (open) queue.prioritize(key);
+			onSetOpen?.(key, open);
+		}}
 		{dockTop}
 		{onScrollExtent}
 		onWant={(key) => queue.want(key)}

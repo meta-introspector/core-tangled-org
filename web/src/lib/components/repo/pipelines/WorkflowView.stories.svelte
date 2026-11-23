@@ -2,6 +2,7 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import type { WorkflowSummary } from "#lib/components/repo/types.ts";
 	import WorkflowView from "#lib/components/repo/pipelines/WorkflowView.svelte";
+	import { viewportFrame } from "#lib/components/repo/pipelines/stories/frame.ts";
 	import {
 		cancelledWorkflowLog,
 		failedWorkflowLog,
@@ -28,6 +29,7 @@
 		title: "Repo/Pipelines/WorkflowView",
 		component: WorkflowView,
 		tags: ["autodocs"],
+		decorators: [viewportFrame()],
 		args: {
 			ownerHandle: "tangled.org",
 			repoName: "core",
@@ -40,9 +42,57 @@
 </script>
 
 <script lang="ts">
+	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import { feed } from "#fixtures/logFeed.svelte.ts";
 
 	const live = feed();
+
+	// the two last steps carry wrapped lines, so rows the log has never painted sit far
+	// from where their single-line estimate puts them
+	const stretched = workflowLog.map((step, index) =>
+		index >= 2
+			? {
+					...step,
+					lines: [
+						...step.lines,
+						...Array.from({ length: 40 }, (_, n) => `${n} ${"x".repeat(360)}`)
+					]
+				}
+			: step
+	);
+
+	// how far a line sits below the top of the log scroller
+	const distanceFromTop = (line: HTMLElement) => {
+		const scroller = line.closest(".overflow-y-auto");
+		if (!scroller) throw new Error("the line is not inside the log scroller");
+		const pad = parseFloat(getComputedStyle(scroller).paddingTop) || 0;
+		return line.getBoundingClientRect().top - scroller.getBoundingClientRect().top - pad;
+	};
+
+	// what the log paints at the very top of the pane, sticky copy included
+	const topRow = (line: HTMLElement) => {
+		const scroller = line.closest(".overflow-y-auto");
+		if (!scroller) throw new Error("the line is not inside the log scroller");
+		const rect = scroller.getBoundingClientRect();
+		const painted = document.elementFromPoint(rect.left + rect.width / 2, rect.top + 6);
+		return (painted?.textContent ?? "").trim();
+	};
+
+	// a live run whose frames the story pushes by hand
+	const driven = (initial: typeof workflowLog) => {
+		let steps = $state.raw(initial);
+		return {
+			get steps() {
+				return steps;
+			},
+			flush(line: string) {
+				const last = steps[steps.length - 1];
+				steps = [...steps.slice(0, -1), { ...last, lines: [...last.lines, line] }];
+			}
+		};
+	};
+
+	const streaming = driven(stretched);
 </script>
 
 <Story name="Default" />
@@ -89,3 +139,58 @@
 		<WorkflowView {...args} steps={live.steps} />
 	{/snippet}
 </Story>
+
+<Story
+	name="Jump from the step rail"
+	args={{ steps: stretched, status: "done" }}
+	play={async ({ canvas }) => {
+		await userEvent.click(await canvas.findByRole("button", { name: /build/ }));
+		const rail = await canvas.findByRole("list", { name: "Workflow steps" });
+		await userEvent.click(within(rail).getByRole("button", { name: /install dependencies/ }));
+		await waitFor(() => {
+			// the step opens and its first line lands at the top of the log
+			expect(
+				distanceFromTop(canvas.getByText("pnpm install --frozen-lockfile"))
+			).toBeLessThan(80);
+		});
+	}}
+/>
+
+<Story
+	name="Jump to a step far below"
+	args={{ steps: stretched, status: "done" }}
+	play={async ({ canvas }) => {
+		await userEvent.click(await canvas.findByRole("button", { name: /build/ }));
+		const rail = await canvas.findByRole("list", { name: "Workflow steps" });
+		await userEvent.click(within(rail).getByRole("button", { name: /run tests/ }));
+		await waitFor(() => {
+			expect(distanceFromTop(canvas.getByText("pnpm test"))).toBeLessThan(80);
+		});
+		expect(topRow(canvas.getByText("pnpm test"))).toContain("run tests");
+	}}
+/>
+
+<Story
+	name="Jump while the log streams"
+	args={{
+		pipeline: running,
+		workflow: running.workflows[1],
+		steps: streaming.steps,
+		status: "streaming"
+	}}
+	play={async ({ canvas }) => {
+		const rail = await canvas.findByRole("list", { name: "Workflow steps" });
+		await userEvent.click(within(rail).getByRole("button", { name: /install dependencies/ }));
+		await waitFor(() => {
+			expect(
+				distanceFromTop(canvas.getByText("pnpm install --frozen-lockfile"))
+			).toBeLessThan(80);
+		});
+		streaming.flush("one more line");
+		await waitFor(() => {
+			expect(
+				distanceFromTop(canvas.getByText("pnpm install --frozen-lockfile"))
+			).toBeLessThan(80);
+		});
+	}}
+/>

@@ -1,6 +1,6 @@
 [package]
 name = "knot-sim"
-version = "1.20.0"
+version = "1.20.1"
 edition = { workspace = true }
 rust-version = { workspace = true }
 license = { workspace = true }
@@ -52,3 +52,6 @@ h3-quinn = { workspace = true }
 rustls = { workspace = true }
 rcgen = { workspace = true }
 tokio-util = { workspace = true }
+
+[lints]
+workspace = true

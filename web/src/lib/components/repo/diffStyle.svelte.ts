@@ -1,16 +1,10 @@
 import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { page } from "$app/state";
-import type { Cookies } from "@sveltejs/kit";
+import { parseDiffStyle } from "#lib/components/repo/diffStyle.ts";
 import type { DiffStyle } from "#lib/components/repo/pierre.ts";
 
 const currentUrl = () => page.shallow?.url ?? page.url;
-
-const parseDiffStyle = (raw: string | null | undefined): DiffStyle | undefined =>
-	raw === "unified" || raw === "split" ? raw : undefined;
-
-export const cookieDiffStyle = (cookies: Pick<Cookies, "get">): DiffStyle | undefined =>
-	parseDiffStyle(cookies.get("tangled.diffStyle"));
 
 let chosen = $state<DiffStyle>();
 

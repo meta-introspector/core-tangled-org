@@ -17,7 +17,7 @@ type Pipeline struct {
 	// used to resolve cache hash files against the checkout the workflow builds
 	TriggerMetadata *workflow.TriggerMetadata
 	// mint after slot acquisition, unrecordable runs return ("", nil), errors abort the workflow
-	MintIDToken func(workflowTimeBudget time.Duration, audience string) (string, error)
+	MintIDToken func(workflowTimeBudget time.Duration, audience, engine string) (string, error)
 	// minted after the slot is taken, like MintIDToken. nil when the spindle has no attic
 	GrantNixCache func(ctx context.Context, wid WorkflowId, workflowTimeBudget time.Duration) (*NixCacheGrant, error)
 }
@@ -75,6 +75,7 @@ type Workflow struct {
 	// whether the code being run was checked out from RepoDID itself
 	TrustedSource bool
 	NixCache      *NixCacheGrant
+	EngineIDToken string
 }
 
 type NixCacheGrant struct {

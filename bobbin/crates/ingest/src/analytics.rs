@@ -8,6 +8,7 @@ use bobbin_edge_index::RepoTransition;
 use bobbin_record_lru::RecordStore;
 use bobbin_types::edges::Record;
 use bobbin_types::ids::owner_did_from_aturi;
+use bobbin_types::org_tangled::feed::comment::CommentSubject;
 use bobbin_types::org_tangled::feed::star::StarSubject;
 use jacquard_common::DefaultStr;
 use jacquard_common::types::nsid::Nsid;
@@ -261,7 +262,10 @@ fn upsert_event(source: &AtUri, record: &Record, records: &dyn RecordStore) -> O
         Record::FeedComment(comment) => Some(Mapped {
             name: "new_comment",
             properties: props([
-                prop("subject_at", comment.subject.uri.as_ref()),
+                match &comment.subject {
+                    CommentSubject::StrongRef(subject) => prop("subject_at", subject.uri.as_ref()),
+                    _ => None,
+                },
                 comment
                     .extra_data
                     .as_ref()

@@ -183,6 +183,46 @@ func TestFeedSnapshotDeploysTheSiteBranch(t *testing.T) {
 	}
 }
 
+func TestFeedAccountDeletion(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		frame string
+		want  bool
+	}{
+		{"deleted", `{"kind":"account","did":"did:plc:limpet","account":{"active":false,"status":"deleted"}}`, true},
+		{"matching nested DID", `{"kind":"account","did":"did:plc:limpet","account":{"did":"did:plc:limpet","active":false,"status":"deleted"}}`, true},
+		{"different nested DID", `{"kind":"account","did":"did:plc:limpet","account":{"did":"did:plc:other","active":false,"status":"deleted"}}`, false},
+		{"active", `{"kind":"account","did":"did:plc:limpet","account":{"active":true,"status":"deleted"}}`, false},
+		{"deactivated", `{"kind":"account","did":"did:plc:limpet","account":{"active":false,"status":"deactivated"}}`, false},
+		{"missing status", `{"kind":"account","did":"did:plc:limpet","account":{"active":false}}`, false},
+		{"missing account", `{"kind":"account","did":"did:plc:limpet"}`, false},
+		{"identity", `{"kind":"identity","did":"did:plc:limpet","account":{"active":false,"status":"deleted"}}`, false},
+		{"invalid DID", `{"kind":"account","did":"limpet","account":{"active":false,"status":"deleted"}}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var evt jetstream.Event
+			if err := json.Unmarshal([]byte(tc.frame), &evt); err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			f := &Feed{cleanup: func(_ context.Context, did string) error {
+				calls++
+				if did != feedTestRepoDid {
+					t.Errorf("cleanup DID = %q, want %q", did, feedTestRepoDid)
+				}
+				return errBoom
+			}}
+			err := f.handle(context.Background(), &evt)
+			if tc.want && (calls != 1 || !errors.Is(err, errBoom)) {
+				t.Fatalf("cleanup calls = %d, err = %v; want one call and its error", calls, err)
+			}
+			if !tc.want && (calls != 0 || err != nil) {
+				t.Fatalf("cleanup calls = %d, err = %v; want neither", calls, err)
+			}
+		})
+	}
+}
+
 func TestFeedSkipsSnapshotsThatDontDeploy(t *testing.T) {
 	foreign := func(mutate func(*jetstream.Event)) func(*testing.T) *jetstream.Event {
 		return func(t *testing.T) *jetstream.Event {

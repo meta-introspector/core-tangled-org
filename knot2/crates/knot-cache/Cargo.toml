@@ -1,6 +1,6 @@
 [package]
 name = "knot-cache"
-version = "1.20.0"
+version = "1.20.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -9,3 +9,6 @@ license.workspace = true
 knot-runtime = { workspace = true }
 knot-types = { workspace = true }
 moka = { workspace = true }
+
+[lints]
+workspace = true

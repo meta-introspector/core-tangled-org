@@ -1,4 +1,5 @@
 <script lang="ts">
+	import InlineMarkdown from "#lib/components/ui/InlineMarkdown.svelte";
 	import { browser } from "$app/env";
 	import { tick, untrack } from "svelte";
 	import { on } from "svelte/events";
@@ -6,7 +7,7 @@
 	import { prefersReducedMotion } from "svelte/motion";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { pullCard } from "#lib/seo/og.ts";
-	import { goto } from "$app/navigation";
+	import { afterNavigate, beforeNavigate, goto, type NavigationTarget } from "$app/navigation";
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
 	import ChevronUp from "$icon/chevron-up";
@@ -17,6 +18,7 @@
 	import ArrowDown from "$icon/arrow-down";
 	import IterationCcw from "$icon/iteration-ccw";
 	import PanelRightClose from "$icon/panel-right-close";
+	import PanelTop from "$icon/panel-top";
 	import MessagesSquare from "$icon/messages-square";
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 	import { ClientResponseError, createBobbinClient } from "#lib/api/client.ts";
@@ -29,7 +31,13 @@
 	import { spindleTargetOf } from "#lib/api/spindlewrite.ts";
 	import { statusCounts } from "#lib/components/repo/pipelines/pipeline.ts";
 	import { createPatch, deleteBranch, mergeCommit } from "#lib/api/pull.ts";
-	import { editTicket, eraseTicket, setTicketState } from "#lib/api/ticket.ts";
+	import { INVALID_HANDLE } from "#lib/api/identity.ts";
+	import {
+		editTicket,
+		eraseTicket,
+		setTicketAssignees,
+		setTicketState
+	} from "#lib/api/ticket.ts";
 	import { gitTarget, hasGit } from "#lib/api/gitclient.ts";
 	import { readTargetFor } from "#lib/api/knot.ts";
 	import { repoBranches } from "#lib/api/repoIndex.ts";
@@ -57,16 +65,24 @@
 	import Ticket from "#lib/components/repo/tickets/Ticket.svelte";
 	import type { Person, PullSource } from "#lib/components/repo/tickets/TicketInfoBar.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
-	import type { Did } from "@atcute/lexicons/syntax";
+	import { NO_ACCESS } from "#lib/api/access.ts";
+	import SignupPrompt from "#lib/components/ui/SignupPrompt.svelte";
+	import { isHandle, type Did } from "@atcute/lexicons/syntax";
 	import { cobRefOf, readFresh, StaleEditError } from "#lib/api/cob.ts";
 	import type { Blob } from "@atcute/lexicons/interfaces";
 	import StaleReload from "#lib/components/ui/StaleReload.svelte";
 	import type { TicketState } from "#lib/api/records.ts";
 	import { atUriOf, didOf, gitOidOf } from "#lib/api/syntax.ts";
+	import { uploadPending, type PendingImage } from "#lib/api/markupBlobs.ts";
 	import OlderComments from "#lib/components/comment/OlderComments.svelte";
 	import type { CommentPage, CommentView } from "#lib/components/comment/comments.ts";
 	import RotateCcw from "$icon/rotate-ccw";
-	import Button from "#lib/components/ui/Button.svelte";
+	import Button, { buttonIcon } from "#lib/components/ui/Button.svelte";
+	import Dropdown from "#lib/components/ui/Dropdown.svelte";
+	import Toggle from "#lib/components/ui/Toggle.svelte";
+	import SettingsList from "#lib/components/settings/SettingsList.svelte";
+	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
+	import ListFilter from "$icon/list-filter";
 	import Segment from "#lib/components/ui/Segment.svelte";
 	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
 	import EntitySubscribeButton from "#lib/components/repo/EntitySubscribeButton.svelte";
@@ -80,7 +96,6 @@
 		type CommentFormApi
 	} from "#lib/components/repo/pulls/PullReviewCommentForm.svelte";
 	import type { Range } from "#lib/components/ui/RangeSelector.svelte";
-	import type { CommitSummary } from "#lib/components/repo/types.ts";
 	import PullActions from "#lib/components/repo/pulls/PullActions.svelte";
 	import {
 		DISCUSSION_MAX_WIDTH,
@@ -89,6 +104,14 @@
 		saveDiscussionWidth
 	} from "#lib/components/repo/pulls/discussionWidth.ts";
 	import {
+		saveDiscussionOpen,
+		saveStickyBar,
+		saveTreeOpen
+	} from "#lib/components/repo/pulls/pullPanels.ts";
+	import TicketStatePill from "#lib/components/repo/tickets/TicketStatePill.svelte";
+	import DropdownToggle from "#lib/components/ui/DropdownToggle.svelte";
+	import TicketMoreMenu from "#lib/components/repo/tickets/TicketMoreMenu.svelte";
+	import {
 		explainMirrorBehind,
 		isMirrorBehind,
 		mirrorWait,
@@ -96,11 +119,12 @@
 	} from "#lib/components/repo/pulls/mirrorBehind.ts";
 	import PullApproveCi from "#lib/components/repo/pulls/PullApproveCi.svelte";
 	import PullCommitListHeader from "#lib/components/repo/pulls/PullCommitListHeader.svelte";
-	import PullCommitList, {
+	import PullCommitList from "#lib/components/repo/pulls/PullCommitList.svelte";
+	import {
 		selectAll,
 		selectsAll,
 		type PullCommitSelection
-	} from "#lib/components/repo/pulls/PullCommitList.svelte";
+	} from "#lib/components/repo/pulls/pullCommitSelection.ts";
 	import PullVersionSheet from "#lib/components/repo/pulls/PullVersionSheet.svelte";
 	import SubjectLabelPanel from "#lib/components/repo/SubjectLabelPanel.svelte";
 	import type { PageData } from "./$types";
@@ -112,6 +136,7 @@
 	} from "#lib/motion/spring.ts";
 	import { revealWidth } from "#lib/motion/reveal.ts";
 	import { plural } from "#lib/format.ts";
+	import { preferredDiffFold } from "#lib/components/repo/diffFold.svelte.ts";
 
 	type PullViewData = PageData &
 		Exclude<Awaited<PageData["page"]>, { redirectTo: string }> & {
@@ -177,8 +202,10 @@
 				: undefined
 	);
 
-	const canPush = $derived((await data.viewerAccess).canPush);
-	const canAdminister = $derived((await data.viewerAccess).canAdminister);
+	const viewerAccess = $derived(await data.viewerAccess);
+	const access = $derived(auth.currentDid ? viewerAccess : NO_ACCESS);
+	const canPush = $derived(access.canPush);
+	const canAdminister = $derived(access.canAdminister);
 	const labels = $derived(await data.labels);
 	const ogStat = $derived(await data.ogStat);
 	const hasLabels = $derived(
@@ -313,8 +340,6 @@
 		return people;
 	});
 
-	let mockAssignee = $state<Person | undefined>();
-
 	const events = $derived(
 		mockTicketEvents({
 			uri: pull.uri,
@@ -323,7 +348,7 @@
 			createdAt: pull.createdAt,
 			author: pull.author,
 			owner: { did: data.repo.ownerDid, handle: data.repo.ownerHandle },
-			assignee: mockAssignee?.did ? { ...mockAssignee, did: mockAssignee.did } : undefined,
+			assignee: pull.assignees?.[0],
 			labelNames: labels.definitions
 				.filter((definition) => labels.applied[definition.uri]?.length)
 				.map((definition) => definition.value.name),
@@ -385,21 +410,21 @@
 
 	const commitWhole = $derived(commitRange.start === 0 && commitRange.end === commits.length - 1);
 
-	const inCommitRange = (commit: CommitSummary) => {
-		const row = rowOf(commit.hash);
-		return row !== undefined && row >= commitRange.start && row <= commitRange.end;
-	};
-
-	// only a narrowed view filters the discussion: a commit range, or one change across versions
-	const commentFilter = $derived(
+	// the commits the discussion is narrowed to
+	const selected = $derived(
 		view.mode === "diff"
-			? commitWhole
-				? undefined
-				: inCommitRange
+			? commits.slice(commitRange.start, commitRange.end + 1)
 			: view.changeId
-				? (commit: CommitSummary) => commit.changeId === view.changeId
-				: undefined
+				? commits.filter((commit) => commit.changeId === view.changeId)
+				: commits
 	);
+
+	// both reset whenever the selection changes
+	let hideGeneral = $derived(!(view.mode === "diff" && commitWhole));
+	let showOtherCommits = $derived.by(() => {
+		void selected;
+		return false;
+	});
 
 	// resolving a range against the commit list is arithmetic, so this never leaves the page
 	const inPage = { reset: false };
@@ -493,7 +518,11 @@
 			: undefined
 	);
 	// Lookup rather than effect to avoid an undefined frame triggering duplicate fetches.
-	const patch = $derived(browser && patchUrl ? getPatchStream(patchUrl) : undefined);
+	const patch = $derived(
+		browser && patchUrl && untrack(preferredDiffFold) === "expanded"
+			? getPatchStream(patchUrl)
+			: undefined
+	);
 
 	// a reload keeps the last diff on screen until the next one lands. its patch stays
 	// with it, so the old files never take text from the new version
@@ -510,6 +539,47 @@
 	);
 
 	let diffView = $state<{ jumpToFile: (path: string) => number | undefined }>();
+
+	const switchesView = (from: NavigationTarget | null, to: NavigationTarget | null) =>
+		from?.params?.version !== to?.params?.version || from?.params?.range !== to?.params?.range;
+	const SCROLL_KEYS = new Set([" ", "ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"]);
+	let heldScroll: number | undefined;
+	let releaseScroll = () => {};
+	const holdScroll = (top: number) => {
+		const land = () => window.scrollTo({ top, behavior: "instant" });
+		land();
+		const observer = new ResizeObserver(land);
+		observer.observe(document.body);
+		const release = () => releaseScroll();
+		const options = { capture: true, passive: true };
+		const offs = [
+			on(window, "wheel", release, options),
+			on(window, "touchmove", release, options),
+			on(
+				window,
+				"pointerdown",
+				(event) => event.target === document.documentElement && release(),
+				options
+			),
+			on(window, "keydown", (event) => SCROLL_KEYS.has(event.key) && release(), options)
+		];
+		releaseScroll = () => {
+			observer.disconnect();
+			for (const off of offs) off();
+			releaseScroll = () => {};
+		};
+	};
+	$effect(() => () => releaseScroll());
+	beforeNavigate(({ from, to, type }) => {
+		releaseScroll();
+		heldScroll =
+			to && type !== "popstate" && switchesView(from, to) ? window.scrollY : undefined;
+	});
+	afterNavigate(() => {
+		const top = heldScroll;
+		heldScroll = undefined;
+		if (top !== undefined) holdScroll(top);
+	});
 	const conflictAnchor = (filename: string) =>
 		diff.data?.files.some((file) => file.name === filename) ? fileAnchor(filename) : undefined;
 
@@ -539,7 +609,40 @@
 		);
 	};
 
-	let discussionOpen = $state(true);
+	let discussionOpen = $state(untrack(() => data.panels.discussionOpen));
+	let treeOpen = $state(untrack(() => data.panels.treeOpen));
+
+	const setDiscussionOpen = (open: boolean) => {
+		discussionOpen = open;
+		saveDiscussionOpen(open);
+	};
+
+	let stickyBar = $state(untrack(() => data.panels.stickyBar));
+	const setStickyBar = (shown: boolean) => {
+		stickyBar = shown;
+		saveStickyBar(shown);
+	};
+
+	const BAR_HEIGHT = 36;
+	let actionsOut = $state(false);
+	const watchActions = (node: HTMLElement) => {
+		const observer = new IntersectionObserver(
+			([entry]) => (actionsOut = !entry.isIntersecting),
+			{
+				rootMargin: `-${BAR_HEIGHT}px 0px 1000000px 0px`
+			}
+		);
+		observer.observe(node);
+		return () => {
+			observer.disconnect();
+			actionsOut = false;
+		};
+	};
+
+	const setTreeOpen = (open: boolean) => {
+		treeOpen = open;
+		saveTreeOpen(open);
+	};
 	let discussionWidth = $state(untrack(() => data.discussionWidth));
 
 	const setDiscussionWidth = (width: number) => {
@@ -549,6 +652,8 @@
 	let formHeight = $state(0);
 
 	const narrow = new MediaQuery("width < 40rem");
+	const barShown = $derived(stickyBar && actionsOut && !narrow.current);
+	const barOffset = $derived(barShown ? BAR_HEIGHT : 0);
 	const panelDuration = $derived(prefersReducedMotion.current ? 0 : RAIL_DURATION);
 	const tabs = [
 		{ id: "comments", label: "Comments", icon: MessagesSquare },
@@ -607,6 +712,17 @@
 			panel.style.removeProperty("height");
 		};
 	};
+	let ticketEditing = $state(false);
+	let ticketDeleting = $state(false);
+	let ticketTop = $state<HTMLElement>();
+	const startEditing = () => {
+		ticketEditing = true;
+		ticketTop?.scrollIntoView({
+			block: "start",
+			behavior: prefersReducedMotion.current ? "instant" : "smooth"
+		});
+	};
+
 	const jumpToBottom = () =>
 		window.scrollTo({
 			top: document.documentElement.scrollHeight,
@@ -616,10 +732,24 @@
 	const knot = $derived(knotFor(data.repo.knot));
 	const pullUri = $derived(atUriOf(data.uri));
 
-	const insertComment = async (body: string, commit?: string) => {
+	const insertComment = async (
+		body: string,
+		commit: string | undefined,
+		pending: PendingImage[]
+	) => {
 		const agent = auth.agent;
 		const user = auth.currentUser;
 		if (!agent || !user) return;
+		const blobs =
+			pending.length && data.repo.repoDid
+				? await uploadPending(
+						agent,
+						createBobbinClient({ serviceUrl: auth.bobbinUrl }),
+						didOf(data.repo.repoDid),
+						pending,
+						body
+					)
+				: [];
 		const createdAt = new Date().toISOString();
 		const embed =
 			commit && data.repo.repoDid
@@ -628,6 +758,7 @@
 		const saved = await createComment(agent, knot, {
 			subject: cobRefOf(pull),
 			text: body,
+			blobs,
 			embed
 		});
 		if (data.publicConfig?.bobbinUrl) {
@@ -715,6 +846,38 @@
 			targetBranch: targetBranch ?? pull.targetBranch
 		};
 		// mockTargetBranch = targetBranch === pull.targetBranch ? undefined : targetBranch;
+	};
+
+	const assignPull = async (people: Person[]) => {
+		const agent = auth.agent;
+		if (!agent) return;
+		const saved = await setTicketAssignees(
+			agent,
+			knot,
+			cobRefOf(pull),
+			people.flatMap((person) => (person.did ? [didOf(person.did)] : []))
+		);
+		if (data.publicConfig?.bobbinUrl) {
+			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
+			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
+		}
+		pull = {
+			...pull,
+			cid: saved.cid,
+			assignees: people.flatMap((person) =>
+				person.did
+					? [
+							{
+								did: didOf(person.did),
+								handle:
+									person.handle && isHandle(person.handle)
+										? person.handle
+										: INVALID_HANDLE
+							}
+						]
+					: []
+			)
+		};
 	};
 
 	const removePull = async () => {
@@ -806,11 +969,10 @@
 		sourceHead.update(() => undefined);
 	});
 
-	const statuses = $derived(await pipelineStatuses);
 	// stays set after approving. the confirmation outlives the poll that sees the run start
 	let approvedPipeline = $state<string>();
 	const blockedPipeline = $derived.by(() => {
-		const pipeline = head ? statuses[head] : undefined;
+		const pipeline = head ? pipelineStatuses[head] : undefined;
 		// the run is the latest round's. an older round can't vouch for it
 		const latestRound = view.version === pull.versions.length - 1;
 		if (!canPush || pullState !== "open" || !pipeline || !latestRound) return undefined;
@@ -938,9 +1100,46 @@
 			onwritten={(cid) => (pull = { ...pull, cid })}
 		/>
 	{/if}
+	<div class="ml-auto flex flex-col items-end gap-xs max-sm:hidden" {@attach watchActions}>
+		{@render pullActions("bottom")}
+	</div>
 {/snippet}
 
-{#snippet subscribeItem()}
+{#snippet pullActions(
+	side: "top" | "bottom",
+	notices = true,
+	size: "small" | "regular" = "regular"
+)}
+	<PullActions
+		pullState={pull.state}
+		menuSide={side}
+		{notices}
+		{size}
+		conflicted={check.data?.isConflicted ?? false}
+		{waitingForMirror}
+		canChangeState={isAuthor || canPush}
+		canMerge={canPush && !!head && !(doMerge.cause instanceof StaleEditError)}
+		{canDeleteBranch}
+		branch={pull.source?.branch}
+		onChangeState={setStatus.run}
+		onMerge={(style) => (style === "manual" ? setStatus.run("completed") : doMerge.run(style))}
+		onDeleteBranch={deleteSourceBranch.run}
+		loading={setStatus.loading || doMerge.loading || deleteSourceBranch.loading}
+		error={setStatus.error ?? doMerge.error ?? deleteSourceBranch.error}
+	/>
+	{#if notices}
+		<StaleReload cause={setStatus.cause ?? doMerge.cause} />
+	{/if}
+{/snippet}
+
+{#snippet pullMenuItems()}
+	<DropdownToggle
+		icon={PanelTop}
+		class="max-sm:hidden"
+		bind:checked={() => stickyBar, setStickyBar}
+	>
+		Show header when scrolling
+	</DropdownToggle>
 	<EntitySubscribeButton
 		{entityUri}
 		{notifiedByDefault}
@@ -1066,36 +1265,71 @@
 		<Separator class="sm:hidden" />
 	{/if}
 
-	<PullReviewCommentForm
-		bind:this={commentForms[slot]}
-		{currentCommit}
-		pinToCommit={currentCommit !== head}
-		onsubmit={insertComment}
-		disabled={!auth.currentUser || data.commentsFailed}
-	/>
+	{#if auth.currentUser}
+		<PullReviewCommentForm
+			bind:this={commentForms[slot]}
+			{currentCommit}
+			markup={data.markup}
+			owner={data.repo.repoDid}
+			onsubmit={insertComment}
+			disabled={data.commentsFailed}
+		/>
+	{:else}
+		<SignupPrompt />
+	{/if}
 
-	<PullActions
-		pullState={pull.state}
-		conflicted={check.data?.isConflicted ?? false}
-		{waitingForMirror}
-		canChangeState={isAuthor || canPush}
-		canMerge={canPush && !!head && !(doMerge.cause instanceof StaleEditError)}
-		{canDeleteBranch}
-		branch={pull.source?.branch}
-		onChangeState={setStatus.run}
-		onMerge={(style) => (style === "manual" ? setStatus.run("completed") : doMerge.run(style))}
-		onDeleteBranch={deleteSourceBranch.run}
-		loading={setStatus.loading || doMerge.loading || deleteSourceBranch.loading}
-		error={setStatus.error ?? doMerge.error ?? deleteSourceBranch.error}
-	/>
-	<StaleReload cause={setStatus.cause ?? doMerge.cause} />
+	{#if slot === "dock"}
+		{@render pullActions("top")}
+	{/if}
 {/snippet}
 
 <div
 	class="flex items-stretch gap-none max-sm:flex-col max-sm:px-2xs max-sm:[--dock-bottom:calc(var(--pull-dock)+var(--spacing-xs))]"
 >
 	<div class="min-w-0 flex-1 space-y-xs pt-md max-sm:pb-xs">
-		<div>
+		{#if barShown}
+			<div class="sticky top-0 z-30 mb-0 h-0">
+				<div
+					class={[
+						"absolute top-0 -left-xs flex items-center gap-xs border-b border-border-default bg-background-default px-xs",
+						discussionOpen ? "-right-2" : "-right-xs"
+					]}
+					style:height="{BAR_HEIGHT}px"
+				>
+					<TicketStatePill isPull state={pull.state} size="small" />
+					<span class="min-w-0 truncate typography-paragraph-small">
+						<InlineMarkdown text={pull.title} links={false} medium />
+						<span class="typography-monospace-small text-foreground-muted"
+							>#{pull.rkey}</span
+						>
+					</span>
+					<div class="ml-auto flex shrink-0 items-center gap-xs">
+						{@render pullActions("bottom", false, "small")}
+						{#if !discussionOpen}
+							<Button
+								variant="ghost"
+								size="small"
+								icon={MessagesSquare}
+								aria-label="Show comments"
+								onclick={() => setDiscussionOpen(true)}
+							/>
+						{/if}
+						<TicketMoreMenu
+							subject={pull}
+							isPull
+							size="small"
+							canEdit={isAuthor}
+							editing={ticketEditing}
+							onedit={startEditing}
+							canDelete={canPush}
+							ondelete={() => (ticketDeleting = true)}
+							menuItems={pullMenuItems}
+						/>
+					</div>
+				</div>
+			</div>
+		{/if}
+		<div bind:this={ticketTop}>
 			<RepoTabs
 				repo={data.repo}
 				counts={data.counts}
@@ -1112,10 +1346,10 @@
 					{source}
 					branches={targetBranches.data?.map((branch) => branch.name)}
 					defaultBranch={targetBranches.data?.find((branch) => branch.isDefault)?.name}
-					assignee={mockAssignee ?? pull.author}
+					assignees={pull.assignees}
 					assigneeOptions={participants}
 					canEditAssignee={canPush}
-					onAssigneeChange={(person) => (mockAssignee = person)}
+					onAssigneesChange={assignPull}
 					onedit={updatePull}
 					ondelete={removePull}
 					canDelete={canPush}
@@ -1123,7 +1357,9 @@
 					reactionsAlwaysShow
 					reactionsSummary="always"
 					actionTrail={labelTrail}
-					menuItems={subscribeItem}
+					menuItems={pullMenuItems}
+					bind:editing={ticketEditing}
+					bind:deleteConfirmOpen={ticketDeleting}
 				>
 					{#snippet extraActions()}
 						{#if !discussionOpen}
@@ -1132,7 +1368,7 @@
 								icon={MessagesSquare}
 								class="max-sm:hidden"
 								aria-label="Show comments"
-								onclick={() => (discussionOpen = true)}
+								onclick={() => setDiscussionOpen(true)}
 							/>
 						{/if}
 					{/snippet}
@@ -1244,7 +1480,8 @@
 					loading={diff.loading}
 					patchUrl={shownDiff ? shownDiff.patchUrl : patchUrl}
 					patch={shownDiff ? shownDiff.patch : patch}
-					treeCollapsed
+					bind:treeOpen={() => treeOpen, setTreeOpen}
+					stickyTop={barOffset}
 					diffStyle={urlDiffStyle()}
 					onDiffStyle={showDiffStyle}
 					onQuoteLines={auth.currentUser && !data.commentsFailed ? quoteLines : undefined}
@@ -1287,10 +1524,15 @@
 							class="sticky top-0 flex h-screen flex-col max-sm:static max-sm:h-auto"
 							{@attach !narrow.current && fitToViewport}
 						>
-							<header class="h-11 border-b border-border-default max-sm:hidden">
-								<div class="flex h-full items-center justify-between px-xs">
+							<header
+								class="border-b border-border-default max-sm:hidden"
+								style:height="{BAR_HEIGHT}px"
+							>
+								<div
+									class="flex h-full items-center justify-between gap-2xs px-2xs"
+								>
 									<h2
-										class="flex items-center gap-xs px-sm typography-paragraph-regular"
+										class="flex items-center gap-xs px-1.75 typography-paragraph-small"
 									>
 										<MessagesSquare
 											class="size-3.5 shrink-0"
@@ -1298,11 +1540,59 @@
 										/>
 										Comments
 									</h2>
+									<Dropdown
+										variant="button"
+										buttonVariant="ghost"
+										square
+										size="small"
+										align="right"
+										label="Filter comments"
+										menuClass="w-80 p-md"
+										class="ml-auto"
+										triggerClass="hit-area-x-0.5 overflow-visible {hideGeneral ||
+										showOtherCommits
+											? 'bg-background-info-subtle text-foreground-info'
+											: ''}"
+									>
+										{#snippet trigger()}
+											<ListFilter
+												class={buttonIcon({ size: "small" })}
+												aria-hidden="true"
+											/>
+										{/snippet}
+										<h3
+											class="typography-paragraph-small font-medium text-foreground-default"
+										>
+											Filter comments
+										</h3>
+										<SettingsList class="mt-sm rounded-none border-0 p-none">
+											<SettingsRow
+												title="Hide general comments"
+												description="Comments not pinned to any commit."
+											>
+												<Toggle
+													bind:checked={hideGeneral}
+													aria-label="Hide general comments"
+												/>
+											</SettingsRow>
+											<SettingsRow
+												title="Show comments on other commits"
+												description="Comments pinned to commits outside the selected range."
+											>
+												<Toggle
+													bind:checked={showOtherCommits}
+													aria-label="Show comments on other commits"
+												/>
+											</SettingsRow>
+										</SettingsList>
+									</Dropdown>
 									<Button
 										variant="ghost"
+										size="small"
 										icon={PanelRightClose}
+										class="hit-area-x-0.5 overflow-visible"
 										aria-label="Hide comments"
-										onclick={() => (discussionOpen = false)}
+										onclick={() => setDiscussionOpen(false)}
 									/>
 								</div>
 							</header>
@@ -1316,7 +1606,7 @@
 								{:else}
 									<!-- keeps the button above PullDiscussion inside the flex-col-reverse scroller -->
 									<div class="flex flex-col gap-xs">
-										<div class="px-xs pt-xs empty:hidden">
+										<div class="px-xs pt-xs not-has-[*]:hidden">
 											<OlderComments
 												subjectUri={data.uri}
 												cursor={olderCursor}
@@ -1330,10 +1620,11 @@
 											markup={data.markup}
 											currentVersion={view.version}
 											versions={pull.versions}
+											versionHref={(version) => href(version)}
 											{comments}
 											{events}
-											{commits}
-											filter={commentFilter}
+											filter={{ selected, hideGeneral, showOtherCommits }}
+											preferChangeId={view.mode === "interdiff"}
 											knot={data.repo.knot ? knot : undefined}
 											onUpdateComment={updateComment}
 											onDeleteComment={removeComment}

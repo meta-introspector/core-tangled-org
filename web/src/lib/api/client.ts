@@ -1,7 +1,9 @@
 import { Client, simpleFetchHandler } from "@atcute/client";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { isNsid } from "@atcute/lexicons/syntax";
+import { isNsid, type Did } from "@atcute/lexicons/syntax";
 import { mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
+import { hasPinnedRpc } from "#lib/auth/scopes.ts";
+import { DEFAULT_POCKET_DID, rpcServices, serviceAudience } from "#lib/auth/services.ts";
 import { didOf, nsidOf, type Nsid } from "#lib/api/syntax.ts";
 import { normalizeHandle } from "#lib/handle.ts";
 import type { Fetch } from "#lib/fetch.ts";
@@ -20,8 +22,9 @@ export interface BobbinContext {
 export interface CreateBobbinOptions {
 	serviceUrl: string;
 	fetch?: Fetch;
-	/** when set, every xrpc request carries a freshly minted service-auth jwt */
 	agent?: OAuthUserAgent;
+	fixedService?: "bobbin" | "deliberi" | "migrator" | "sites";
+	pocketServiceDid?: Did;
 	/** off for bodies with no handles that must keep streaming, see withNormalizedHandles */
 	normalizeHandles?: boolean;
 }
@@ -39,22 +42,42 @@ export const nsidFromUrl = (input: RequestInfo | URL): Nsid | null => {
 };
 
 // pocket keys stored preferences by the token's `aud`
-export const PREFERENCES_AUD = didOf("did:web:tangled.org");
-export const PREFERENCES_LXMS: readonly Nsid[] = [
-	nsidOf("com.bad-example.pocket.getPreferences"),
-	nsidOf("com.bad-example.pocket.putPreferences")
-];
+export const PREFERENCES_LXMS = Object.keys(rpcServices)
+	.filter((lxm) => rpcServices[lxm] === "pocket")
+	.map(nsidOf);
 
-export const withServiceAuth = (base: Fetch, agent: OAuthUserAgent, origin: string): Fetch => {
+export const withServiceAuth = (
+	base: Fetch,
+	agent: OAuthUserAgent,
+	origin: string,
+	fixedService?: CreateBobbinOptions["fixedService"],
+	pocketServiceDid = DEFAULT_POCKET_DID
+): Fetch => {
 	return async (input, init) => {
 		const lxm = nsidFromUrl(input);
 		if (!lxm) return base(input, init);
 
-		const aud = PREFERENCES_LXMS.includes(lxm)
-			? PREFERENCES_AUD
-			: serviceDidForHost(new URL(origin).host);
-		const token = await mintServiceAuth(agent, { aud, lxm });
+		const service = rpcServices[lxm];
+		const isPocket = service === "pocket";
+		if (
+			fixedService &&
+			(!service || (service !== fixedService && !(fixedService === "bobbin" && isPocket)))
+		)
+			return base(input, init);
+		const aud = isPocket ? didOf(pocketServiceDid) : serviceDidForHost(origin);
+		const proxy = fixedService && service ? serviceAudience(service, aud) : undefined;
 		const headers = new Headers(init?.headers);
+		// old and loopback sessions have wildcard grants and keep calling services directly
+		if (proxy && hasPinnedRpc(agent.session?.token.scope ?? "", lxm, proxy)) {
+			const url = new URL(input instanceof Request ? input.url : input);
+			headers.set("atproto-proxy", proxy);
+			return agent.handle(url.pathname + url.search, { ...init, headers });
+		}
+		const token = await mintServiceAuth(agent, {
+			aud,
+			lxm,
+			...(init?.signal && { signal: init.signal })
+		});
 		headers.set("authorization", `Bearer ${token}`);
 		return base(input, { ...init, headers });
 	};
@@ -90,12 +113,16 @@ export const createBobbinClient = ({
 	serviceUrl,
 	fetch,
 	agent,
+	fixedService,
+	pocketServiceDid,
 	normalizeHandles = true
 }: CreateBobbinOptions): BobbinContext => {
 	const origin = serviceUrl.replace(/\/+$/, "");
 	const rawFetch = fetch ?? globalThis.fetch;
-	const baseFetch = normalizeHandles ? withNormalizedHandles(rawFetch) : rawFetch;
-	const boundFetch = agent ? withServiceAuth(baseFetch, agent, origin) : baseFetch;
+	const authenticated = agent
+		? withServiceAuth(rawFetch, agent, origin, fixedService, pocketServiceDid)
+		: rawFetch;
+	const boundFetch = normalizeHandles ? withNormalizedHandles(authenticated) : authenticated;
 	const xrpc = new Client({
 		handler: simpleFetchHandler({
 			service: origin,
@@ -104,6 +131,12 @@ export const createBobbinClient = ({
 	});
 	return { xrpc, serviceUrl: origin, fetch: boundFetch };
 };
+
+export const createAuthenticatedBobbinClient = (
+	{ bobbinUrl, pocketServiceDid }: { bobbinUrl: string; pocketServiceDid?: Did },
+	agent: OAuthUserAgent
+): BobbinContext =>
+	createBobbinClient({ serviceUrl: bobbinUrl, agent, fixedService: "bobbin", pocketServiceDid });
 
 export type QueryValue = string | number | boolean | readonly (string | number)[] | undefined;
 

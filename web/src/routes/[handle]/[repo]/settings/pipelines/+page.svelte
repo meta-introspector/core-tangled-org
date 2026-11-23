@@ -3,7 +3,7 @@
 	import { resolve } from "$app/paths";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
 	import { serviceUrlFor } from "#lib/api/_request.ts";
-	import { createBobbinClient } from "#lib/api/client.ts";
+	import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
 	import { editSavedServices, getPreferences } from "#lib/api/preferences.ts";
 	import { editManifest } from "#lib/api/repoSettings.ts";
 	import { serviceDidForHost } from "#lib/auth/agent.ts";
@@ -73,7 +73,7 @@
 		const agent = await agentActingAs(auth.agent, data.actAs);
 		if (!agent) return;
 		if (choice === OTHER_SERVICE && remember && address.trim()) {
-			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl, agent });
+			const ctx = createAuthenticatedBobbinClient(data.publicConfig, agent);
 			await editSavedServices(ctx, "spindles", (hosts) =>
 				hosts.includes(chosen) ? hosts : [...hosts, chosen]
 			);
@@ -97,7 +97,7 @@
 	const hosts = $derived.by(() => {
 		const agent = auth.agent;
 		if (!agent) return Promise.resolve(spindleList([]));
-		const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl, agent });
+		const ctx = createAuthenticatedBobbinClient(data.publicConfig, agent);
 		return getPreferences(ctx)
 			.then((saved) => spindleList(saved.spindles))
 			.catch(() => spindleList([]));

@@ -1,17 +1,20 @@
 <script lang="ts">
 	import type { Action } from "svelte/action";
-	import type { Component } from "svelte";
+	import { untrack, type Component } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
-	import { SvelteDate } from "svelte/reactivity";
-	import ArrowDownRight from "$icon/arrow-down-right";
-	import ArrowUpRight from "$icon/arrow-up-right";
-	import Minus from "$icon/minus";
+	import { afterNavigate, goto } from "$app/navigation";
+	import { page } from "$app/state";
+	import { resolve } from "$app/paths";
+	import { MediaQuery } from "svelte/reactivity";
 	import BookPlus from "$icon/book-plus";
 	import CircleDot from "$icon/circle-dot";
 	import GitCommit from "$icon/git-commit-horizontal";
 	import GitPullRequest from "$icon/git-pull-request";
+	import Button from "#lib/components/ui/Button.svelte";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
+	import ActivityMonthPanel from "#lib/components/profile/ActivityMonthPanel.svelte";
 	import { formatCount, plural } from "#lib/format.ts";
+	import { formatMonth, monthStart } from "#lib/components/profile/activityMonths.ts";
 	import { remToPx } from "#lib/rem.ts";
 	import {
 		ACTIVITY_METRICS,
@@ -27,28 +30,34 @@
 
 	let { activity }: { activity: ProfileActivityData } = $props();
 
+	const uid = $props.id();
+	const panelId = `${uid}-month`;
+
+	const MONTH_PARAM = "month";
+	const SECTION_PARAM = "section";
+	const MONTH_COUNT = 6;
+	const CURRENT_MONTH = MONTH_COUNT - 1;
+
 	const emptyMonth = (monthsAgo: number): ProfileActivityMonth => ({
 		monthsAgo,
 		commits: 0,
+		commitRepoCount: 0,
+		commitRepos: [],
 		repos: [],
 		issues: [],
 		pulls: []
 	});
 	const months = $derived(
-		Array.from({ length: 6 }, (_, index) => {
-			const monthsAgo = 5 - index;
+		Array.from({ length: MONTH_COUNT }, (_, index) => {
+			const monthsAgo = CURRENT_MONTH - index;
 			return (
 				activity.months.find((month) => month.monthsAgo === monthsAgo) ??
 				emptyMonth(monthsAgo)
 			);
 		})
 	);
-	const monthName = (monthsAgo: number) => {
-		const date = new SvelteDate();
-		date.setUTCDate(1);
-		date.setUTCMonth(date.getUTCMonth() - monthsAgo);
-		return new Intl.DateTimeFormat("en", { month: "long", timeZone: "UTC" }).format(date);
-	};
+	const monthName = (monthsAgo: number) => formatMonth(monthsAgo, { month: "long" });
+	const monthKey = (monthsAgo: number) => monthStart(monthsAgo).toISOString().slice(0, 7);
 	const metrics: { key: ActivityMetric; label: string; singular: string; icon: Icon }[] = [
 		{ key: "pulls", label: "pull requests", singular: "pull request", icon: GitPullRequest },
 		{ key: "commits", label: "commits", singular: "commit", icon: GitCommit },
@@ -69,7 +78,6 @@
 	);
 
 	let availableWidth = $state(982);
-	let focused = $state<number | null>(null);
 	let measured = $state(false);
 	let fontScale = $state(1);
 	const layout = $derived(layoutActivityChart(values, availableWidth, fontScale));
@@ -81,28 +89,10 @@
 			cancelAnimationFrame(frame);
 			frame = requestAnimationFrame(() => {
 				if (followsCurrent) node.scrollLeft = node.scrollWidth - node.clientWidth;
-				findFocused();
 			});
-		};
-		const findFocused = () => {
-			const scrollable = node.scrollWidth - node.clientWidth;
-			if (scrollable <= 1) {
-				focused = null;
-				return;
-			}
-			if (node.scrollLeft <= 1) {
-				focused = 0;
-				return;
-			}
-			const middle = node.scrollLeft + node.clientWidth / 2;
-			const index = layout.columns.findIndex(
-				(column) => middle >= column.left && middle < column.left + column.width
-			);
-			focused = index < 0 ? null : Math.min(index, layout.columns.length - 2);
 		};
 		const onScroll = () => {
 			followsCurrent = node.scrollWidth - node.clientWidth - node.scrollLeft <= 1;
-			findFocused();
 		};
 		const observer = new ResizeObserver(([entry]) => {
 			availableWidth = Math.floor(entry.contentRect.width);
@@ -121,145 +111,266 @@
 		};
 	};
 
-	let pointerInside = $state(false);
-	let shiftHeld = $state(false);
-	let hoveredMetric = $state<ActivityMetric | null>(null);
-	const trackPointer = (event: PointerEvent) => {
-		pointerInside = true;
-		shiftHeld = event.shiftKey;
+	const currentUrl = () => page.shallow?.url ?? page.url;
+	const fromUrl = () => {
+		const params = currentUrl().searchParams;
+		const index = months.findIndex(
+			(month) => monthKey(month.monthsAgo) === params.get(MONTH_PARAM)
+		);
+		if (index === -1) return { selected: null, expanded: {} };
+		return {
+			selected: index,
+			expanded: Object.fromEntries(
+				params
+					.getAll(SECTION_PARAM)
+					.filter((key) => ACTIVITY_METRICS.includes(key as ActivityMetric))
+					.map((key) => [key, true])
+			)
+		};
 	};
-	const trackShift = (event: KeyboardEvent) => {
-		shiftHeld = event.shiftKey;
+	const initial = fromUrl();
+	let selected = $state<number | null>(initial.selected);
+	const activeMonth = $derived(selected ?? CURRENT_MONTH);
+	let shown = $state<number | null>(initial.selected);
+	let focus = $state<{ metric: ActivityMetric | null } | null>(null);
+	const select = (monthIndex: number) => {
+		selected = selected === monthIndex ? null : monthIndex;
+		if (selected === null) return;
+		shown = selected;
+		focus = { metric: null };
 	};
-</script>
+	let expanded = $state<Partial<Record<ActivityMetric, boolean>>>(initial.expanded);
+	afterNavigate((navigation) => {
+		if (navigation.type === "enter" || (navigation.shallow && navigation.type !== "popstate"))
+			return;
+		const next = fromUrl();
+		selected = next.selected;
+		shown = next.selected;
+		expanded = next.expanded;
+		focus = null;
+	});
+	$effect(() => {
+		const month = selected === null ? null : monthKey(CURRENT_MONTH - selected);
+		const sections =
+			month === null ? [] : ACTIVITY_METRICS.filter((metric) => expanded[metric]);
+		untrack(() => {
+			const current = currentUrl();
+			const url = new URL(current.href);
+			url.searchParams.delete(MONTH_PARAM);
+			url.searchParams.delete(SECTION_PARAM);
+			if (month !== null) url.searchParams.set(MONTH_PARAM, month);
+			for (const section of sections) url.searchParams.append(SECTION_PARAM, section);
+			if (url.href !== current.href)
+				void goto(resolve((url.pathname + url.search + url.hash) as "/"), {
+					shallow: true,
+					replace: true,
+					state: page.state
+				});
+		});
+	});
+	const openPoint = (monthIndex: number, metric: ActivityMetric) => {
+		if (selected === monthIndex && expanded[metric]) {
+			expanded[metric] = false;
+			return;
+		}
+		selected = monthIndex;
+		shown = monthIndex;
+		expanded = { [metric]: true };
+		focus = { metric };
+	};
+	const order = $derived(
+		shown === null
+			? [...ACTIVITY_METRICS]
+			: ACTIVITY_METRICS.toSorted(
+					(a, b) => layout.points[a][shown!].y - layout.points[b][shown!].y
+				)
+	);
 
-<svelte:window onkeydown={trackShift} onkeyup={trackShift} onblur={() => (shiftHeld = false)} />
+	let hoveredMetric = $state<ActivityMetric | null>(null);
+
+	const narrow = new MediaQuery("width < 48rem", false);
+	const newestFirst = $derived(months.map((month, index) => ({ month, index })).toReversed());
+</script>
 
 <section class="space-y-xs">
 	<h2 class="px-xs typography-paragraph-regular font-medium">Activity</h2>
 	{#if activity.months.length === 0}
 		<EmptyState message="This user does not have any activity yet." />
 	{:else}
-		<div
-			use:viewport
-			class="rounded-md border border-border-default {measured
-				? 'overflow-x-auto'
-				: 'overflow-hidden'}"
-		>
+		<ol class="flex flex-col overflow-hidden rounded-md border border-border-default md:hidden">
+			{#each newestFirst as { month, index } (month.monthsAgo)}
+				<li
+					class="relative flex flex-col gap-3xs border-border-default p-xs not-first:border-t"
+				>
+					<button
+						type="button"
+						class="absolute inset-0 cursor-pointer transition-[background-color] duration-150 hover:bg-background-subtle"
+						aria-label={`${monthName(month.monthsAgo)} activity`}
+						aria-haspopup="dialog"
+						onclick={() => select(index)}
+					></button>
+					<span
+						class="pointer-events-none relative px-xs py-2xs typography-paragraph-regular font-medium"
+						aria-hidden="true">{monthName(month.monthsAgo)}</span
+					>
+					<ul class="pointer-events-none relative flex flex-col">
+						{#each metrics as metric (metric.key)}
+							{@const Icon = metric.icon}
+							{@const value = valueOf(month, metric.key)}
+							<li class="flex">
+								{#if value > 0}
+									<Button
+										variant="ghost"
+										class="pointer-events-auto min-h-0 justify-start gap-xs px-xs py-2xs text-left"
+										aria-haspopup="dialog"
+										onclick={() => openPoint(index, metric.key)}
+									>
+										<Icon class="size-3.5 shrink-0" aria-hidden="true" />
+										{formatCount(value)}
+										{nameOf(value, metric)}
+									</Button>
+								{:else}
+									<span
+										class="flex items-center gap-xs px-xs py-2xs typography-paragraph-regular text-foreground-subtle"
+									>
+										<Icon class="size-3.5 shrink-0" aria-hidden="true" />
+										{formatCount(value)}
+										{nameOf(value, metric)}
+									</span>
+								{/if}
+							</li>
+						{/each}
+					</ul>
+				</li>
+			{/each}
+		</ol>
+		<div class="max-md:hidden">
 			<div
-				class="relative bg-background-default"
-				style={`width:${layout.width}px;height:${layout.height}px`}
-				role="presentation"
-				onpointermove={trackPointer}
-				onpointerleave={() => (pointerInside = false)}
+				use:viewport
+				class="rounded-md border border-border-default transition-[border-radius] duration-250 ease-out-strong {selected ===
+				null
+					? ''
+					: 'rounded-b-none border-b-transparent bg-background-subtle'} {measured
+					? 'overflow-x-auto'
+					: 'overflow-hidden'}"
 			>
 				<div
-					class="absolute top-0 right-0 h-full bg-background-subtle"
-					style={`width:${layout.columns.at(-1)!.width}px`}
-				></div>
-				<svg
-					class="pointer-events-none absolute inset-0 size-full"
-					viewBox={`0 0 ${layout.width} ${layout.height}`}
-					fill="none"
-					aria-hidden="true"
+					class="relative bg-background-default"
+					style={`width:${layout.width}px;height:${layout.height}px`}
 				>
-					{#each metrics as metric (metric.key)}
-						{#each layout.segments[metric.key] as segment, index (index)}
+					<div
+						class="absolute top-0 right-0 h-full bg-background-subtle transition-opacity duration-150 ease-out {activeMonth ===
+						CURRENT_MONTH
+							? 'opacity-100'
+							: 'opacity-0'}"
+						style={`width:${layout.columns.at(-1)!.width}px`}
+					></div>
+					<svg
+						class="pointer-events-none absolute inset-0 z-1 size-full"
+						viewBox={`0 0 ${layout.width} ${layout.height}`}
+						fill="none"
+						aria-hidden="true"
+					>
+						{#each metrics as metric (metric.key)}
 							<path
-								d={segment.d}
-								class="transition-[stroke-opacity] duration-200 ease-out {segment.rising
-									? 'stroke-foreground-success'
-									: 'stroke-foreground-subtle'}"
+								d={layout.paths[metric.key]}
+								class="stroke-foreground-subtle transition-[stroke-opacity] duration-200 ease-out"
 								stroke-width="1"
 								stroke-opacity={hoveredMetric === null
 									? 0.25
 									: hoveredMetric === metric.key
 										? 0.9
 										: 0.08}
+								data-line={metric.key}
 							/>
 						{/each}
-					{/each}
-				</svg>
+					</svg>
 
-				{#each months as month, monthIndex (month.monthsAgo)}
-					{@const column = layout.columns[monthIndex]}
-					<div
-						class="absolute top-0 h-full {column.divider
-							? 'border-l border-border-default'
-							: ''}"
-						style={`left:${column.left}px;width:${column.width}px`}
-					>
-						<span
-							class="absolute bottom-2 left-2 cursor-default rounded-md px-xs py-3xs typography-paragraph-regular {monthIndex ===
-							5
-								? 'border border-border-subtle bg-background-default text-foreground-default'
-								: 'text-foreground-muted'}"
-						>
-							{monthName(month.monthsAgo)}
-						</span>
-					</div>
-
-					{#each metrics as metric (metric.key)}
-						{@const Icon = metric.icon}
-						{@const point = layout.points[metric.key][monthIndex]}
-						{@const previous =
-							monthIndex > 0 ? layout.points[metric.key][monthIndex - 1] : null}
-						{@const trend =
-							point.value === (previous?.value ?? 0)
-								? "flat"
-								: point.value > (previous?.value ?? 0)
-									? "up"
-									: "down"}
-						{@const current = monthIndex === 5}
-						{@const revealed =
-							current ||
-							focused === monthIndex ||
-							hoveredMetric === metric.key ||
-							(pointerInside && shiftHeld)}
-						<div
-							class="absolute z-10 flex h-7 -translate-y-1/2 cursor-default items-center rounded-md px-2xs py-3xs typography-paragraph-regular transition-colors duration-150 ease-out hover:z-20 {current
-								? 'bg-background-subtle text-foreground-default shadow-[0_0_var(--spacing-xs)_var(--spacing-2xs)_var(--color-background-subtle)]'
-								: `bg-background-default shadow-[0_0_var(--spacing-xs)_var(--spacing-2xs)_var(--color-background-default)] select-none ${revealed ? 'text-foreground-default' : 'text-foreground-muted'}`}"
-							style={`left:${point.x}px;top:${point.y}px`}
-							data-metric={metric.key}
-							data-month={monthIndex}
-							role="presentation"
-							onpointerenter={() => (hoveredMetric = metric.key)}
-							onpointerleave={() => (hoveredMetric = null)}
-						>
-							<Icon class="size-3.5 shrink-0" aria-hidden="true" />
-							<span
-								class="grid transition-[grid-template-columns,opacity] duration-200 ease-out {revealed
-									? 'grid-cols-[1fr] opacity-100'
-									: 'grid-cols-[0fr] opacity-0'}"
+					{#each months as month, monthIndex (month.monthsAgo)}
+						{@const column = layout.columns[monthIndex]}
+						{@const active = activeMonth === monthIndex}
+						<div class="group/month contents">
+							<button
+								type="button"
+								class="absolute top-0 h-full cursor-pointer transition-[background-color] duration-150 select-none group-hover/month:bg-background-subtle {selected ===
+								monthIndex
+									? 'bg-background-subtle'
+									: ''} {selected !== null && selected !== monthIndex
+									? 'after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-border-default'
+									: ''} {column.divider ? 'border-l border-border-default' : ''}"
+								style={`left:${column.left}px;width:${column.width}px`}
+								aria-label={`${monthName(month.monthsAgo)} activity`}
+								aria-pressed={selected === monthIndex}
+								aria-controls={panelId}
+								onclick={() => select(monthIndex)}
 							>
-								<span class="min-w-0 overflow-hidden">
-									<span class="flex items-center pl-xs whitespace-nowrap">
-										{formatCount(point.value)}
-										{#if current}
-											<span class="whitespace-pre">
-												{` ${nameOf(point.value, metric)}`}
-											</span>
-										{/if}
-									</span>
+								<span
+									class="absolute bottom-2 left-2 px-xs py-3xs typography-paragraph-regular transition-[color] duration-150 {active
+										? 'text-foreground-default'
+										: 'text-foreground-muted'}"
+								>
+									{monthName(month.monthsAgo)}
 								</span>
-							</span>
-							{#if trend === "flat"}
-								<Minus class="ml-xs size-3 shrink-0" aria-hidden="true" />
-							{:else if trend === "up"}
-								<ArrowUpRight
-									class="ml-xs size-3 shrink-0 transition-colors duration-150 ease-out {revealed
-										? 'text-foreground-success'
-										: ''}"
-									aria-hidden="true"
-								/>
-							{:else}
-								<ArrowDownRight class="ml-xs size-3 shrink-0" aria-hidden="true" />
-							{/if}
+							</button>
+
+							{#each metrics as metric (metric.key)}
+								{@const Icon = metric.icon}
+								{@const point = layout.points[metric.key][monthIndex]}
+								{@const current = monthIndex === CURRENT_MONTH}
+								{@const dimmed =
+									hoveredMetric !== null && hoveredMetric !== metric.key}
+								{@const interactive = point.value > 0}
+								<svelte:element
+									this={interactive ? "button" : "div"}
+									{...interactive
+										? {
+												type: "button",
+												"aria-label": `${formatCount(point.value)} ${nameOf(point.value, metric)} in ${monthName(month.monthsAgo)}`,
+												"aria-expanded":
+													selected === monthIndex &&
+													Boolean(expanded[metric.key]),
+												"aria-controls": panelId,
+												onclick: () => openPoint(monthIndex, metric.key)
+											}
+										: { role: "presentation" }}
+									class={[
+										"absolute z-10 flex h-7 -translate-y-1/2 items-center rounded-md px-2xs py-3xs typography-paragraph-regular whitespace-nowrap transition-[background-color,box-shadow,color] duration-150 ease-out select-none hover:z-20 focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
+										active
+											? "bg-background-subtle shadow-[0_0_var(--spacing-xs)_var(--spacing-2xs)_var(--color-background-subtle)]"
+											: "bg-background-default shadow-[0_0_var(--spacing-xs)_var(--spacing-2xs)_var(--color-background-default)] group-hover/month:bg-background-subtle group-hover/month:shadow-[0_0_var(--spacing-xs)_var(--spacing-2xs)_var(--color-background-subtle)]",
+										dimmed
+											? "text-foreground-subtle"
+											: "text-foreground-default",
+										interactive && "cursor-pointer"
+									]}
+									style={`left:${point.x}px;top:${point.y}px`}
+									data-metric={metric.key}
+									data-month={monthIndex}
+									onpointerenter={() => (hoveredMetric = metric.key)}
+									onpointerleave={() => (hoveredMetric = null)}
+								>
+									<Icon class="size-3.5 shrink-0" aria-hidden="true" />
+									<span class="pl-xs whitespace-pre"
+										>{formatCount(point.value)}{current
+											? ` ${nameOf(point.value, metric)}`
+											: ""}</span
+									>
+								</svelte:element>
+							{/each}
 						</div>
 					{/each}
-				{/each}
+				</div>
 			</div>
+			<ActivityMonthPanel
+				id={panelId}
+				month={shown === null ? null : months[shown]}
+				open={selected !== null}
+				order={narrow.current ? [...ACTIVITY_METRICS] : order}
+				bind:expanded
+				{focus}
+				sheet={narrow.current}
+				onclose={() => (selected = null)}
+			/>
 		</div>
 		{#if activity.truncated}
 			<p class="px-xs typography-paragraph-small text-foreground-subtle">

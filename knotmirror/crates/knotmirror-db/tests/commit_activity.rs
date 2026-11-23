@@ -33,11 +33,15 @@ async fn test_db() -> Option<Db> {
     Some(db)
 }
 
-fn commit(oid: u8, committer: &str, month: NaiveDate) -> CommitActivity {
+fn commit(oid: u8, author: &str, month: NaiveDate) -> CommitActivity {
     CommitActivity {
         oid: vec![oid; 20],
-        committer: committer.to_owned(),
+        repo: Did::new_static("did:plc:repo").unwrap(),
+        author: author.to_owned(),
+        authored_at: month.and_hms_opt(0, 0, 0).unwrap().and_utc()
+            + chrono::TimeDelta::seconds(oid.into()),
         month,
+        subject: format!("commit {oid:02x}"),
     }
 }
 
@@ -78,17 +82,77 @@ async fn a_commit_counts_once_however_often_it_is_seen() {
     assert_eq!(db.save_commit_activity(&commits).await.unwrap(), 3);
     assert_eq!(db.save_commit_activity(&commits).await.unwrap(), 0);
 
-    let committers = [ACTOR.to_owned(), "person@example.com".to_owned()];
+    let authors = [ACTOR.to_owned(), "person@example.com".to_owned()];
     let counts = db
-        .commit_counts(&committers, month, month + Months::new(1), 24)
+        .commit_counts(&authors, month, month + Months::new(1), 24)
         .await
         .unwrap();
     assert_eq!(counts, [(month, 3)]);
     let counts = db
-        .commit_counts(&committers[1..], month, month + Months::new(1), 24)
+        .commit_counts(&authors[1..], month, month + Months::new(1), 24)
         .await
         .unwrap();
     assert_eq!(counts, [(month, 2)]);
+}
+
+#[tokio::test]
+async fn commits_group_by_the_repos_they_were_found_in() {
+    let Some(db) = test_db().await else { return };
+    let month = NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
+    let in_repo = |oid, repo: &'static str| CommitActivity {
+        repo: Did::new_static(repo).unwrap(),
+        ..commit(oid, ACTOR, month)
+    };
+    let saved = db
+        .save_commit_activity(&[
+            in_repo(1, "did:plc:core"),
+            in_repo(2, "did:plc:core"),
+            in_repo(5, "did:plc:core"),
+            commit(4, "someone@else.example", month),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(saved, 4);
+    let saved = db
+        .save_commit_activity(&[in_repo(2, "did:plc:fork"), in_repo(3, "did:plc:fork")])
+        .await
+        .unwrap();
+    assert_eq!(saved, 1, "a commit already seen in another repo is not new");
+
+    let authors = [ACTOR.to_owned()];
+    let before = month + Months::new(1);
+    assert_eq!(
+        db.commit_counts(&authors, month, before, 24).await.unwrap(),
+        [(month, 4)]
+    );
+    let repos = |dids: &[Did]| dids.iter().map(Did::as_str).collect::<Vec<_>>().join(",");
+    let groups = db.commit_groups(&authors, month, before, 10).await.unwrap();
+    assert_eq!(
+        groups
+            .iter()
+            .map(|g| (repos(&g.repos), g.commits))
+            .collect::<Vec<_>>(),
+        [
+            ("did:plc:core".to_owned(), 2),
+            ("did:plc:core,did:plc:fork".to_owned(), 1),
+            ("did:plc:fork".to_owned(), 1),
+        ]
+    );
+    let busiest = db.commit_groups(&authors, month, before, 1).await.unwrap();
+    assert_eq!(busiest.len(), 1);
+    assert_eq!(repos(&busiest[0].repos), "did:plc:core");
+    let recent = db.recent_commits(&authors, month, before, 1).await.unwrap();
+    assert_eq!(
+        recent
+            .iter()
+            .map(|c| (repos(&c.repos), c.oid[0]))
+            .collect::<Vec<_>>(),
+        [
+            ("did:plc:core".to_owned(), 5),
+            ("did:plc:fork".to_owned(), 3),
+            ("did:plc:core,did:plc:fork".to_owned(), 2),
+        ]
+    );
 }
 
 #[tokio::test]

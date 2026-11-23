@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+// SPDX-License-Identifier: LicenseRef-Tangled-Brand
+
 import { marked } from 'marked';
 import { getEmojiFlag, countries } from 'countries-list';
 import timelessSans from '../static/fonts/TimelessSansVF.woff2';

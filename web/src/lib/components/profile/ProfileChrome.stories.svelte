@@ -89,8 +89,11 @@
 			return {
 				monthsAgo,
 				commits: month.commits,
+				commitRepoCount: 0,
+				commitRepos: [],
 				repos: Array.from({ length: month.repos }, (_, repo) => ({
 					repoDid: `did:plc:repo-${monthsAgo}-${repo}`,
+					ownerDid: identity.did,
 					ownerHandle: identity.handle,
 					name: `${["knot", "spindle", "bobbin"][repo % 3]}-${monthsAgo}${repo}`,
 					forked: repo % 3 === 2
@@ -100,26 +103,44 @@
 					rkey: `3mi${monthsAgo}${issue}`,
 					title: "Knot mirror drops refs after a force push",
 					state: issue % 3 === 0 ? ("closed" as const) : ("open" as const),
-					repo: { repoDid: "did:plc:core", ownerHandle: "tangled.org", name: "core" }
+					repo: {
+						repoDid: "did:plc:core",
+						ownerDid: "did:plc:tangled",
+						ownerHandle: "tangled.org",
+						name: "core"
+					},
+					commentCount: (monthsAgo * 4 + issue * 3) % 9,
+					createdAt: new Date(
+						Date.UTC(2026, 9 - monthsAgo, 22 - issue * 2, 13)
+					).toISOString()
 				})),
 				pulls: Array.from({ length: month.pulls }, (_, pull) => ({
 					uri: `at://${identity.did}/sh.tangled.repo.pull/3mp${monthsAgo}${pull}`,
 					rkey: `3mp${monthsAgo}${pull}`,
 					title: "Derive activity geometry from the measured width",
-					state: pull % 4 === 3 ? ("open" as const) : ("merged" as const),
-					repo: { repoDid: "did:plc:core", ownerHandle: "tangled.org", name: "core" }
+					state: pull % 4 === 3 ? ("open" as const) : ("completed" as const),
+					repo: {
+						repoDid: "did:plc:core",
+						ownerDid: "did:plc:tangled",
+						ownerHandle: "tangled.org",
+						name: "core"
+					},
+					commentCount: (monthsAgo * 3 + pull * pull) % 12,
+					createdAt: new Date(Date.UTC(2026, 9 - monthsAgo, 26 - pull, 16)).toISOString()
 				}))
 			};
 		}),
 		truncated: true
 	};
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
-	const userOverview = async ({ canvas }: PlayContext) => {
+	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas" | "canvasElement">;
+	const userOverview = async ({ canvas, canvasElement }: PlayContext) => {
 		await expect(
 			canvas.getByRole("heading", { name: `${identity.handle} ${profile.pronouns}` })
 		).toBeVisible();
 		await expect(canvas.getByRole("heading", { name: "Activity" })).toBeVisible();
-		await expect(canvas.getByText("1.3k")).toHaveTextContent("1.3k commits");
+		const commits = canvasElement.querySelector('[data-metric="commits"][data-month="5"]');
+		await expect(commits).toBeVisible();
+		await expect(commits).toHaveTextContent("1.3k commits");
 		await expect(canvas.getByRole("heading", { name: "Pinned repositories" })).toBeVisible();
 	};
 	const organizationOverview = async ({ canvas }: PlayContext) => {
@@ -194,7 +215,9 @@
 	};
 
 	const VOUCH_DELAY = 400;
+	let releaseVouches = () => {};
 	const installLateVouches = (viewerKind: "vouch" | "denounce") => () => {
+		const released = new Promise<void>((resolve) => (releaseVouches = resolve));
 		const vouchers = [
 			{ did: "did:plc:erin", handle: "erin.tngl.sh", kind: "vouch" },
 			{ did: "did:plc:frank", handle: "frank.tngl.sh", kind: "vouch" },
@@ -205,7 +228,7 @@
 		window.fetch = (async (input, init) => {
 			const url = new URL(String(input instanceof Request ? input.url : input));
 			if (url.pathname === "/xrpc/org.tangled.graph.listNetworkVouches") {
-				await new Promise((resolve) => setTimeout(resolve, VOUCH_DELAY));
+				await released;
 				return Response.json({
 					items: vouchers.map((voucher) => ({
 						actor: identity.did,
@@ -230,15 +253,18 @@
 		};
 	};
 	const vouchesArrive = async ({ canvas }: PlayContext) => {
-		await Promise.all([...document.fonts].map((font) => font.load()));
+		await Promise.allSettled([...document.fonts].map((font) => font.load()));
 		await expect(window.innerWidth).toBeGreaterThanOrEqual(640);
 		const activity = await canvas.findByRole("heading", { name: "Activity" });
 		const follow = canvas.getByRole("button", { name: "Follow" });
 		const tops: number[] = [];
+		const times: number[] = [];
 		const lefts: number[] = [];
 		const start = performance.now();
 		while (performance.now() - start < VOUCH_DELAY + 800) {
 			await frame();
+			if (performance.now() - start >= VOUCH_DELAY) releaseVouches();
+			times.push(performance.now());
 			tops.push(activity.getBoundingClientRect().top);
 			lefts.push(follow.getBoundingClientRect().left);
 		}
@@ -249,10 +275,11 @@
 		);
 		expect(Math.max(...lefts) - Math.min(...lefts)).toBeLessThan(0.5);
 		expect(tops.at(-1)).toBeGreaterThan(tops[0]!);
-		expectSteady(tops);
+		expectSteady(tops, times);
 	};
 	const followAndVouchApart = async ({ canvas }: PlayContext) => {
-		await Promise.all([...document.fonts].map((font) => font.load()));
+		releaseVouches();
+		await Promise.allSettled([...document.fonts].map((font) => font.load()));
 		const vouch = canvas.getByTestId("vouchTrigger");
 		await waitFor(() => expect(vouch).toHaveAttribute("data-standing", "vouch"));
 		const follow = canvas.getByRole("button", { name: "Unfollow" });

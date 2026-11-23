@@ -1,0 +1,74 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select month as \"month!\", repos as \"repos!\", oid as \"oid!\", subject as \"subject!\",\n                      authored_at as \"authored_at!\"\n               from (\n                   select month, repos, oid, subject, authored_at,\n                          row_number() over (partition by month, repos order by authored_at desc, oid) as rank\n                   from (\n                       select seen_commits.oid, seen_commits.month, seen_commits.subject,\n                              seen_commits.authored_at,\n                              array_agg(commit_repos.repo_did order by commit_repos.repo_did) as repos\n                       from seen_commits join commit_repos using (oid)\n                       where seen_commits.author = any($1)\n                         and seen_commits.month >= $2 and seen_commits.month < $3\n                       group by seen_commits.oid\n                   ) commits\n               ) ranked\n               where rank <= $4\n               order by month desc, authored_at desc, oid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "month!",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "seen_commits",
+            "name": "month"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "repos!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "oid!",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "seen_commits",
+            "name": "oid"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "subject!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "seen_commits",
+            "name": "subject"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "authored_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "seen_commits",
+            "name": "authored_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Date",
+        "Date",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "2a967118e6f4b34dbdc82412ee860e200e11d009ebd0ee303d970bfba9d1b668"
+}

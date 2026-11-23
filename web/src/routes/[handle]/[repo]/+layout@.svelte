@@ -20,6 +20,7 @@
 	import { repoCard } from "#lib/seo/og.ts";
 	import { markdownToText } from "#lib/markup/text.ts";
 	import { toLanguageSlices } from "#lib/api/repoIndex.ts";
+	import { fillsViewport } from "#lib/components/repo/pipelines/fillViewport.ts";
 	import type { RepoCounts, RepoInfo } from "#lib/components/repo/types.ts";
 
 	const CUSTOM_OG_ROUTES = [
@@ -169,6 +170,9 @@
 			(page.route.id ?? "").includes("/pipelines/[pipeline]/workflow/")
 	);
 
+	// the workflow run page hands its log pane the viewport, so the page itself never scrolls
+	const fillViewport = $derived(fillsViewport(page.route.id));
+
 	const GENERIC_MESSAGE = "Internal Error";
 
 	// kit's HttpError is not an Error subclass, the message lives on body. streamed
@@ -227,8 +231,9 @@
 				const owner = resolved.ownerHandle;
 				if (identifier.toLowerCase() !== owner.toLowerCase()) {
 					// no leading slash: resolve takes the path verbatim. a leading one makes it a
-					// route id, which drops `(group)` segments and throws on `[` in a file path
-					void goto(resolve(`${owner}/${suffix}${search}` as "/"));
+					// route id, which drops `(group)` segments and throws on `[` in a file path.
+					// `./` keeps a did owner (`did:plc:...`) from reading as a url scheme
+					void goto(resolve(`./${owner}/${suffix}${search}` as "/"));
 				}
 			})
 			// failures surface through the error boundary instead
@@ -275,8 +280,10 @@
 	class={standalone
 		? "contents"
 		: fullWidth
-			? `w-full pt-xs ${bare ? "sm:pl-xs" : "sm:px-xs"}`
+			? `w-full pt-xs ${bare ? "sm:pl-xs" : "flex min-h-0 grow flex-col pb-xs sm:px-xs"}`
 			: "mx-auto w-full max-w-page py-xl"}
+	data-flush-bottom={fullWidth && !bare ? "" : undefined}
+	data-fill-viewport={fillViewport ? "" : undefined}
 >
 	<!-- remount on navigation, svelte only paints a pending snippet when the boundary is new -->
 	{#key `${page.params.handle}/${page.params.repo}`}

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+// SPDX-License-Identifier: LicenseRef-Tangled-Brand
+
 import { defineCollection, z } from "astro:content";
 import { glob } from "astro/loaders";
 
@@ -22,6 +25,8 @@ const posts = defineCollection({
 		announce: z.boolean().default(false),
 		date: z.coerce.date(),
 		image: z.string().url().optional(),
+		// a raster stand-in for image where it can't be an svg, like link previews and feeds
+		ogImage: z.string().url().optional(),
 		video: z.string().url().optional(),
 		draft: z.boolean().default(false),
 		authors: z

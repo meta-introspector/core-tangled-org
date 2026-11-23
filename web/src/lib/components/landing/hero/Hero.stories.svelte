@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+SPDX-License-Identifier: LicenseRef-Tangled-Brand
+-->
+
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import Hero from "#lib/components/landing/hero/Hero.svelte";

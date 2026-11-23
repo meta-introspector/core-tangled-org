@@ -1,5 +1,6 @@
 import type { ActorIdentifier, Did, Handle } from "@atcute/lexicons/syntax";
 import type { Moderation } from "#lib/api/moderationLabels.ts";
+import type { TicketState } from "#lib/ticketQuery.ts";
 export interface ProfileCounts {
 	repos: number;
 	stars: number;
@@ -110,33 +111,52 @@ export type StarData =
 
 export interface ActivityRepoRef {
 	repoDid: string;
+	ownerDid: string;
 	ownerHandle: ActorIdentifier;
 	name: string;
 }
 
 export interface ActivityRepo extends ActivityRepoRef {
 	forked: boolean;
+	description?: string;
+}
+
+export interface ActivityCommit {
+	sha: string;
+	subject: string;
+}
+
+export interface ActivityCommitRepo {
+	repo: ActivityRepoRef;
+	commits: number;
+	recent: ActivityCommit[];
 }
 
 export interface ActivityIssue {
 	uri: string;
 	rkey: string;
 	title: string;
-	state: "open" | "closed";
+	state: TicketState;
 	repo: ActivityRepoRef;
+	commentCount: number;
+	createdAt: string;
 }
 
 export interface ActivityPull {
 	uri: string;
 	rkey: string;
 	title: string;
-	state: "open" | "closed" | "merged";
+	state: TicketState;
 	repo: ActivityRepoRef;
+	commentCount: number;
+	createdAt: string;
 }
 
 export interface ProfileActivityMonth {
 	monthsAgo: number;
 	commits: number;
+	commitRepoCount: number;
+	commitRepos: ActivityCommitRepo[];
 	repos: ActivityRepo[];
 	issues: ActivityIssue[];
 	pulls: ActivityPull[];

@@ -39,7 +39,7 @@
 		// empty for a root commit
 		parent?: string;
 		changeId?: string;
-		pipelineStatuses?: Promise<CommitStatuses>;
+		pipelineStatuses?: CommitStatuses;
 		refNames?: string[] | Promise<string[]>;
 	}
 
@@ -83,19 +83,14 @@
 					</Pending>
 				{/if}
 			</p>
-			{#if pipelineStatuses}
-				<Pending>
-					{@const pipeline = (await pipelineStatuses)[commit.hash]}
-					{#if pipeline}
-						<PipelineWorkflows
-							{ownerHandle}
-							{repoName}
-							{pipeline}
-							variant="symbol"
-							summary="long"
-						/>
-					{/if}
-				</Pending>
+			{#if pipelineStatuses?.[commit.hash]}
+				<PipelineWorkflows
+					{ownerHandle}
+					{repoName}
+					pipeline={pipelineStatuses[commit.hash]}
+					variant="symbol"
+					summary="long"
+				/>
 			{/if}
 		</span>
 		{#if commit.body}

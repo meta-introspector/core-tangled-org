@@ -1,6 +1,6 @@
 [package]
 name = "knot-postreceive"
-version = "1.20.0"
+version = "1.20.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -9,9 +9,7 @@ license.workspace = true
 knot-types = { workspace = true }
 knot-git = { workspace = true }
 knot-storage = { workspace = true }
-knot-workflow = { workspace = true }
 knot-messages = { workspace = true }
-tracing = { workspace = true }
 url = { workspace = true }
 
 [dev-dependencies]
@@ -19,3 +17,6 @@ knot-runtime = { workspace = true }
 knot-fixtures = { workspace = true }
 tempfile = { workspace = true }
 serde_json = { workspace = true }
+
+[lints]
+workspace = true

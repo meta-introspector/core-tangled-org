@@ -196,6 +196,10 @@
 		@apply cursor-pointer font-medium;
 	}
 
+	.markup :not(details) > summary {
+		@apply block cursor-auto;
+	}
+
 	.markup ul.task-list-container {
 		@apply list-none pl-none;
 	}
@@ -209,6 +213,10 @@
 	   drops to its own line */
 	.markup input[type="checkbox"] {
 		@apply mr-2xs translate-y-0.5;
+	}
+
+	.markup label {
+		@apply cursor-text;
 	}
 
 	/* a footnote you jump to lands mid screen rather than up against the top */

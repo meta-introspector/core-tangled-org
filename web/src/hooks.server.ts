@@ -1,11 +1,14 @@
 import { isDid, isHandle } from "@atcute/lexicons/syntax";
+import { building } from "$app/env";
 import { isHttpError, isRedirect, redirect, type RequestEvent } from "@sveltejs/kit";
 import type { Handle, HandleFetch, HandleServerError, ServerInit } from "@sveltejs/kit/hooks";
 import { Agent, Client, Pool, setGlobalDispatcher } from "undici";
 import { ClientResponseError, createBobbinClient } from "#lib/api/client.ts";
 import { errorMessage, httpStatusFor } from "#lib/api/load.ts";
 import { resolveRepoByRepoDid } from "#lib/api/repo.ts";
+import { admit } from "#lib/server/admission.ts";
 import { signAvatarSrcs } from "#lib/server/avatar.ts";
+import { stampPage } from "#lib/server/page.ts";
 import { getConfig, type WebConfig } from "#lib/server/config.ts";
 import { startLookups } from "#lib/server/lookupEvents.ts";
 import {
@@ -16,7 +19,6 @@ import {
 	upstreamHost
 } from "#lib/server/metrics.ts";
 import { setBlobUrl } from "#lib/markup/paths.ts";
-import { themeAttribute, themeFromCookies } from "#lib/theme.ts";
 import { decodeOrEmpty } from "#lib/uri.ts";
 
 // node's fetch hands back the body decoded but keeps these, which would make the
@@ -119,6 +121,8 @@ const ownOrigins = (config: WebConfig): ReadonlySet<string> =>
 let ours: ReadonlySet<string> = new Set();
 
 export const init: ServerInit = () => {
+	// prerendering the busy page runs init too, with no services to subscribe to
+	if (building) return;
 	const config = getConfig();
 	ours = ownOrigins(config);
 	setGlobalDispatcher(new Agent({ factory: upstreamPool(ours) }));
@@ -219,17 +223,17 @@ const serve: Handle = async ({ event, resolve }) => {
 		console.warn("[hooks.server] no SITEMAP binding or SITEMAP_URL; sitemap request unhandled");
 	}
 
-	// stamp the saved theme onto <html> so the first paint is already right
-	const theme = themeAttribute(themeFromCookies(event.request.headers.get("cookie")));
-	const { avatarUrl, avatarSecret, camoUrl } = getConfig();
+	const config = getConfig();
 
 	const response = await resolve(event, {
+		// the prerendered busy page keeps its markers, a shed fills them per request
 		transformPageChunk: ({ html }) => {
-			const page = html
-				.replace("%tangled.theme%", theme)
-				.replace("%tangled.avatar%", avatarUrl)
-				.replace("%tangled.camo%", camoUrl);
-			return avatarSecret ? signAvatarSrcs(page, avatarUrl, avatarSecret) : page;
+			if (building) return html;
+			// the saved theme goes onto <html> so the first paint is already right
+			const page = stampPage(html, event.request, config);
+			return config.avatarSecret
+				? signAvatarSrcs(page, config.avatarUrl, config.avatarSecret)
+				: page;
 		},
 		// sveltekit blocks atcute fetch handler from reading headers
 		// because it assumes backend APIs might return sensitive headers.
@@ -250,7 +254,7 @@ export const handle: Handle = async (input) => {
 	requestStarted();
 	let status = 500;
 	try {
-		const response = await serve(input);
+		const response = await admit(input.event, getConfig(), () => serve(input));
 		status = response.status;
 		return response;
 	} catch (error) {

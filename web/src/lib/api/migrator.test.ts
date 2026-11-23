@@ -378,7 +378,7 @@ describe("migrator scopes", () => {
 		expect(describeSourcePermission(host)).toEqual({
 			resource: "rpc",
 			lxm: "org.tangled.temp.migrator.describeSource",
-			aud: "did:web:migrator.test"
+			aud: "did:web:migrator.test#tangled_migrator"
 		});
 	});
 

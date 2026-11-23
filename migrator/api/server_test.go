@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -564,6 +565,34 @@ func TestDIDDocumentIsServedForTheSkillBackedIssuer(t *testing.T) {
 	rec := ts.do(t, http.MethodGet, "/.well-known/did.json", "", nil)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("want 503 without a signer, got %d", rec.Code)
+	}
+
+	key, err := atcrypto.GeneratePrivateKeyP256()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.server.signer, err = serviceauth.NewSigner(ts.cfg.ServiceDid, key.Multibase())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec = ts.do(t, http.MethodGet, "/.well-known/did.json", "", nil)
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/did+json" {
+		t.Fatalf("unexpected DID document response: %d %v", rec.Code, rec.Header())
+	}
+	var doc identity.DIDDocument
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.DID != ts.cfg.ServiceDid || len(doc.VerificationMethod) != 1 || doc.VerificationMethod[0].ID != ts.cfg.ServiceDid.String()+"#atproto" {
+		t.Fatalf("unexpected signing identity: %+v", doc)
+	}
+	const endpoint = "https://migrator.example.com"
+	want := []identity.DocService{
+		{ID: "#atproto_pds", Type: "AtprotoPersonalDataServer", ServiceEndpoint: endpoint},
+		{ID: "#tangled_migrator", Type: "TangledMigrator", ServiceEndpoint: endpoint},
+	}
+	if !slices.Equal(doc.Service, want) {
+		t.Fatalf("DID services: got %+v, want %+v", doc.Service, want)
 	}
 }
 

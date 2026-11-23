@@ -1,4 +1,4 @@
-import { createBobbinClient } from "#lib/api/client.ts";
+import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
 import { getAuth, type Auth } from "#lib/auth.svelte.ts";
 import {
 	listRecents,
@@ -14,7 +14,7 @@ const pocketOf =
 	(did) => {
 		const agent = auth.agent;
 		return agent && auth.currentDid === did
-			? createBobbinClient({ serviceUrl: auth.bobbinUrl, agent })
+			? createAuthenticatedBobbinClient(auth, agent)
 			: null;
 	};
 

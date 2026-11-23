@@ -4,8 +4,8 @@ description: Add an SSH key, create a repository, and push to it.
 ---
 
 Every repository lives on a knot, the server that stores its git data,
-issues and pull requests. By default, Tangled hosts your repositories on
-`knot1.tangled.sh`, so you don't need to run anything. To keep them on a
+issues and pull requests. By default, Tangled hosts your repositories,
+so you don't need to run anything. To keep them on a
 server you control, see [Self-hosting](/docs/knots/self-hosting/).
 
 ## Add an SSH key

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import Ban from "$icon/ban";
+	import CircleCheck from "$icon/circle-check";
 	import CircleDot from "$icon/circle-dot";
 	import GitMerge from "$icon/git-merge";
 	import GitPullRequest from "$icon/git-pull-request";
@@ -77,13 +78,10 @@
 				<span class="hidden sm:inline">{@render pendingCount(openCount)}</span>
 				Open
 			</Segment>
-			{#if isPull}
-				<Segment value="completed" collapsible icon={GitMerge}>
-					<span class="hidden sm:inline">{@render pendingCount(completedCount ?? 0)}</span
-					>
-					Merged
-				</Segment>
-			{/if}
+			<Segment value="completed" collapsible icon={isPull ? GitMerge : CircleCheck}>
+				<span class="hidden sm:inline">{@render pendingCount(completedCount ?? 0)}</span>
+				{isPull ? "Merged" : "Completed"}
+			</Segment>
 			<Segment value="closed" collapsible icon={isPull ? GitPullRequestClosed : Ban}>
 				<span class="hidden sm:inline">{@render pendingCount(closedCount)}</span>
 				Closed

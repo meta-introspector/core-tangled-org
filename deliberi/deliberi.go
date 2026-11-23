@@ -2,10 +2,12 @@ package deliberi
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
 
+	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/go-chi/chi/v5"
 	"tangled.org/core/deliberi/analytics"
 	"tangled.org/core/deliberi/config"
@@ -99,6 +101,18 @@ func Run(ctx context.Context, cfg *config.Config) error {
 
 func chiMount(x *delxrpc.Xrpc) http.Handler {
 	mux := chi.NewRouter()
+	doc := identity.DIDDocument{
+		DID: serviceauth.DidWeb(x.Config.Hostname),
+		Service: []identity.DocService{{
+			ID:              "#tangled_deliberi",
+			Type:            "TangledDeliberi",
+			ServiceEndpoint: "https://" + x.Config.Hostname,
+		}},
+	}
+	mux.Get("/.well-known/did.json", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/did+json")
+		_ = json.NewEncoder(w).Encode(doc)
+	})
 	mux.Mount("/xrpc", x.Router())
 	return mux
 }

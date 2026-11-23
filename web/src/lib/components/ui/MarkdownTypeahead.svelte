@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy } from "svelte";
+	import { onDestroy, tick } from "svelte";
 	import getCaretCoordinates from "textarea-caret";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
@@ -8,10 +8,11 @@
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import type { RepoInfo } from "#lib/components/repo/types.ts";
 	import { TICKET_STATE_ICONS } from "#lib/components/repo/tickets/TicketStatePill.svelte";
-	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import User from "#lib/components/ui/User.svelte";
 	import { tagInput } from "#lib/components/ui/TagInput.svelte";
 	import { applyEdit, findTrigger, type Trigger } from "#lib/components/ui/markdownFormat.ts";
 	import { getMentionPeople, type MentionPerson } from "#lib/components/ui/mentionPeople.ts";
+	import { matchCommands, type Tool } from "#lib/components/ui/markdownTools.ts";
 	import {
 		filterTickets,
 		loadTickets,
@@ -37,12 +38,22 @@
 	} as const;
 	const SEARCH_DELAY = 150;
 
+	interface CommandItem {
+		kind: "command";
+		key: string;
+		tool: Tool;
+	}
+
+	type Item = Suggestion | CommandItem;
+
 	interface Props {
 		textarea?: HTMLTextAreaElement;
 		listId: string;
+		commands?: Tool[];
+		oncommand?: (tool: Tool) => void;
 	}
 
-	let { textarea, listId }: Props = $props();
+	let { textarea, listId, commands, oncommand }: Props = $props();
 
 	const bobbinUrl = $derived(page.data.publicConfig?.bobbinUrl as string | undefined);
 	const bobbin = $derived(bobbinUrl ? createBobbinClient({ serviceUrl: bobbinUrl }) : undefined);
@@ -52,7 +63,7 @@
 	const mentionPeople = getMentionPeople();
 
 	let trigger = $state<Trigger | null>(null);
-	let items = $state<Suggestion[]>([]);
+	let items = $state<Item[]>([]);
 	let status = $state<"loading" | "ready" | "failed">("ready");
 	let activeIndex = $state(0);
 	let position = $state<{ left: number; top?: number; bottom?: number }>({ left: 0 });
@@ -64,7 +75,9 @@
 	let collaborators: Promise<MentionPerson[]> | undefined;
 
 	const open = $derived(
-		trigger !== null && (items.length > 0 || status !== "ready" || trigger.query !== "")
+		trigger !== null &&
+			(items.length > 0 ||
+				(trigger.char !== "/" && (status !== "ready" || trigger.query !== "")))
 	);
 
 	const cancel = () => {
@@ -122,6 +135,15 @@
 		const controller = new AbortController();
 		request = controller;
 		activeIndex = 0;
+		if (next.char === "/") {
+			items = matchCommands(commands ?? [], next.query).map((tool) => ({
+				kind: "command",
+				key: tool.label,
+				tool
+			}));
+			status = "ready";
+			return;
+		}
 		if (next.char === "#") {
 			status = "loading";
 			void settle(
@@ -176,7 +198,13 @@
 			textarea && textarea.selectionStart === textarea.selectionEnd
 				? findTrigger(textarea.value, textarea.selectionStart)
 				: null;
-		const available = next && (next.char === "#" ? repo !== undefined : bobbin !== undefined);
+		const available =
+			next &&
+			(next.char === "/"
+				? commands !== undefined
+				: next.char === "#"
+					? repo !== undefined
+					: bobbin !== undefined);
 		if (!next || !available || next.from === dismissedAt) {
 			if (!next || next.from !== dismissedAt) dismissedAt = -1;
 			if (trigger) close();
@@ -188,8 +216,20 @@
 		place(next);
 	};
 
-	const select = (item: Suggestion) => {
+	const select = (item: Item) => {
 		if (!textarea || !trigger) return;
+		if (item.kind === "command") {
+			applyEdit(textarea, {
+				from: trigger.from,
+				to: trigger.to,
+				insert: "",
+				selectionStart: trigger.from,
+				selectionEnd: trigger.from
+			});
+			close();
+			oncommand?.(item.tool);
+			return;
+		}
 		const caret = trigger.from + item.insert.length;
 		applyEdit(textarea, {
 			from: trigger.from,
@@ -204,16 +244,23 @@
 	export const activeDescendant = () =>
 		open && items[activeIndex] ? `${listId}-${activeIndex}` : undefined;
 
+	const revealActive = async () => {
+		await tick();
+		document.getElementById(`${listId}-${activeIndex}`)?.scrollIntoView({ block: "nearest" });
+	};
+
 	export const keydown = (event: KeyboardEvent): boolean => {
 		if (!open || !trigger) return false;
 		switch (event.key) {
 			case "ArrowDown":
 				if (items.length === 0) return false;
 				activeIndex = (activeIndex + 1) % items.length;
+				void revealActive();
 				break;
 			case "ArrowUp":
 				if (items.length === 0) return false;
 				activeIndex = (activeIndex - 1 + items.length) % items.length;
+				void revealActive();
 				break;
 			case "Enter":
 			case "Tab": {
@@ -267,7 +314,12 @@
 	style:bottom={position.bottom === undefined ? "auto" : `${position.bottom}px`}
 	class={slots.panel({ class: "typography-paragraph-regular shadow-regular dark:shadow-none" })}
 >
-	<div id={listId} role="listbox" aria-label="Suggestions" class={slots.options()}>
+	<div
+		id={listId}
+		role="listbox"
+		aria-label={trigger?.char === "/" ? "Formatting" : "Suggestions"}
+		class={slots.options()}
+	>
 		{#if items.length > 0}
 			{#each items as item, index (item.key)}
 				<button
@@ -282,9 +334,12 @@
 					onpointermove={() => (activeIndex = index)}
 					onclick={() => select(item)}
 				>
-					{#if item.kind === "user"}
-						<Avatar did={item.did} handle={item.handle} size="regular" />
-						<span class={slots.optionLabel()}>{item.handle}</span>
+					{#if item.kind === "command"}
+						{@const Icon = item.tool.icon}
+						<Icon class="size-3.5 shrink-0" aria-hidden="true" />
+						<span class={slots.optionLabel()}>{item.tool.label}</span>
+					{:else if item.kind === "user"}
+						<User did={item.did} handle={item.handle} class="flex-1" />
 					{:else}
 						{@const kind = item.isPull ? "pull" : "issue"}
 						{@const Icon = TICKET_STATE_ICONS[kind][item.state]}

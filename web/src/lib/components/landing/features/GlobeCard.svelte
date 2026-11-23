@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+SPDX-License-Identifier: LicenseRef-Tangled-Brand
+-->
+
 <script lang="ts">
 	import "#lib/components/landing/features/globe.css";
 	import { on } from "svelte/events";
@@ -6,6 +11,7 @@
 	import { SpinningGlobe } from "#lib/components/landing/motion/spinning-globe.svelte.ts";
 	import { getGuest } from "#lib/components/landing/guest.svelte.ts";
 	import { Live } from "#lib/components/landing/live.svelte.ts";
+	import { THEME_ATTRIBUTES } from "#lib/theme.ts";
 
 	/*
 	 * Run it at home: a glass earth of dotted land (cobe) inside a faint orbit ring, knots
@@ -52,7 +58,7 @@
 		};
 		read();
 		const mo = new MutationObserver(read);
-		mo.observe(document.documentElement, { attributeFilter: ["data-theme", "data-palette"] });
+		mo.observe(document.documentElement, { attributeFilter: THEME_ATTRIBUTES });
 		const off = on(matchMedia("(prefers-color-scheme: dark)"), "change", read);
 		return () => {
 			mo.disconnect();

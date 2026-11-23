@@ -128,8 +128,8 @@
 		stopDrag?.();
 	});
 
-	let items: HTMLElement[] = [];
-	let grips: Record<string, HTMLElement | undefined> = {};
+	let items = $state<HTMLElement[]>([]);
+	let grips = $state<Record<string, HTMLElement | undefined>>({});
 	let status = $state("");
 	let drag = $state<{ from: number; to: number; x: number; y: number; slots: Slot[] }>();
 
@@ -213,6 +213,7 @@
 		<div class="invisible col-start-1 row-start-1" inert aria-hidden="true">
 			<RepoCard
 				repo={PLACEHOLDER}
+				links={false}
 				starButton={false}
 				showOwner={false}
 				uniformHeight
@@ -234,7 +235,7 @@
 
 <div class="@container flex w-full flex-col gap-xs" data-testid="pinnedReposEditor">
 	<ErrorAlert label={loadError} />
-	<ul class="grid grid-cols-1 gap-xs @min-[42rem]:grid-cols-2" aria-label="Pinned repositories">
+	<ul class="grid grid-cols-1 gap-xs @medium:grid-cols-2" aria-label="Pinned repositories">
 		{#if !full}
 			<li>
 				<Combobox

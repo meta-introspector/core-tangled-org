@@ -52,6 +52,7 @@ type Feed struct {
 	retry time.Duration
 
 	fetchCtx func(context.Context, string) (*worker.DeployContext, error)
+	cleanup  func(context.Context, string) error
 	deploy   func(context.Context, *cloudflare.Client, *config.Config, *models.Repo, string, string) error
 	record   func(context.Context, *worker.Client, *models.SiteDeploy) error
 
@@ -77,6 +78,7 @@ func New(rdb *cache.Cache, cfg *config.Config, cf *cloudflare.Client, wrk *worke
 		knots:     allowed,
 		retry:     workerRetry,
 		fetchCtx:  wrk.GetDeployContext,
+		cleanup:   wrk.CleanupRepoSite,
 		deploy:    sites.Deploy,
 		record:    recordDeploy,
 	}
@@ -133,6 +135,16 @@ func (c cursorDB) SaveLastTimeUs(us int64) error {
 }
 
 func (f *Feed) handle(ctx context.Context, evt *jetstream.Event) error {
+	if evt.Kind == jetstream.EventKindAccount {
+		a := evt.Account
+		if a == nil || a.Active || a.Status == nil || *a.Status != "deleted" || (a.Did != "" && a.Did != evt.Did) {
+			return nil
+		}
+		if did, err := syntax.ParseDID(evt.Did); err == nil && (did.Method() == "plc" || did.Method() == "web") {
+			return f.cleanup(ctx, evt.Did)
+		}
+		return nil
+	}
 	c := evt.Commit
 	if evt.Kind != jetstream.EventKindCommit || c == nil || c.Collection != refsCollection || c.RKey != refsRkey {
 		return nil

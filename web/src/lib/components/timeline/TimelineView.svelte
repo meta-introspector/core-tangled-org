@@ -61,6 +61,7 @@
 	const switching = $derived(
 		pendingFollowing !== undefined && pendingFollowing !== followingOnly
 	);
+	const shownFollowing = $derived(pendingFollowing ?? followingOnly);
 
 	const toggleHref = (following: boolean) =>
 		resolve((following ? `${basePath}?following=true` : basePath) as "/");
@@ -103,7 +104,7 @@
 			</h1>
 			{#if signedIn}
 				<SegmentedControl
-					value={followingOnly ? "following" : "global"}
+					value={shownFollowing ? "following" : "global"}
 					href={(value) => toggleHref(value === "following")}
 					label="Timeline"
 				>

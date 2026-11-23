@@ -15,6 +15,7 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
+	"github.com/hashicorp/golang-lru/v2/expirable"
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/gitclient"
 	"tangled.org/core/repoident"
@@ -31,6 +32,9 @@ const (
 	maxResponseBody = 4 << 20
 	timeout         = 30 * time.Second
 	tlsTimeout      = 10 * time.Second
+	// per-repo cooldown before KnotOfFresh purges the cache again
+	refreshCooldown = time.Minute
+	refreshTracked  = 10_000
 )
 
 var (
@@ -47,9 +51,10 @@ type Knot struct {
 }
 
 type Client struct {
-	dir  identity.Directory
-	http *http.Client
-	dev  bool
+	dir       identity.Directory
+	http      *http.Client
+	dev       bool
+	refreshed *expirable.LRU[syntax.DID, struct{}]
 }
 
 // a did doc can point at any host, internal ones included, so refuse special addresses unless dev
@@ -69,7 +74,16 @@ func HTTPClient(dev bool) *http.Client {
 }
 
 func New(dir identity.Directory, httpClient *http.Client, dev bool) *Client {
-	return &Client{dir: dir, http: httpClient, dev: dev}
+	return &Client{dir: dir, http: httpClient, dev: dev, refreshed: expirable.NewLRU[syntax.DID, struct{}](refreshTracked, nil, refreshCooldown)}
+}
+
+// KnotOfFresh drops a repo's cached doc once per cooldown when another knot notifies
+func (c *Client) KnotOfFresh(ctx context.Context, repo syntax.DID) (Knot, error) {
+	if !c.refreshed.Contains(repo) {
+		c.refreshed.Add(repo, struct{}{})
+		c.dir.Purge(ctx, repo.AtIdentifier())
+	}
+	return c.KnotOf(ctx, repo)
 }
 
 func (c *Client) KnotOf(ctx context.Context, repo syntax.DID) (Knot, error) {

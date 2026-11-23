@@ -76,7 +76,7 @@ use serde_json::json;
 use knot_atproto::{Atproto, AtprotoError, ServiceJwt};
 
 use crate::legacy_admin::LegacyAdminSecret;
-use knot_events::{EventLog, SubscriberGate};
+use knot_events::{EventLog, SubscriberAdmission};
 pub use knot_git::ArchiveLimit;
 use knot_git::Layout;
 use knot_index::{Index, Resolved};
@@ -213,7 +213,7 @@ pub struct XrpcState<H, C> {
     pub service_owner: AccountDid,
     pub legacy_admin_secret: Option<LegacyAdminSecret>,
     pub description: KnotDescription,
-    pub subscriber_gate: Arc<SubscriberGate>,
+    pub subscriber_admission: Arc<SubscriberAdmission>,
     pub maintenance: MaintenanceHandle,
     pub appview: AppviewEndpoint,
     pub slots: Slots,

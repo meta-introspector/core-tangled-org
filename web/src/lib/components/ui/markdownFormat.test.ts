@@ -3,15 +3,17 @@ import {
 	code,
 	codeBlock,
 	findTrigger,
+	heading,
 	inlineCode,
 	insertInline,
 	link,
 	markdownLink,
 	list,
 	pasteLink,
+	quote,
 	separator,
 	table,
-	uploadedImage,
+	uploadedImages,
 	wrap,
 	type Edit,
 	type Selection
@@ -122,9 +124,9 @@ describe("separator", () => {
 	});
 });
 
-describe("uploadedImage", () => {
-	const size = { width: 640, height: 480 };
-	const upload = (selection: Selection) => uploadedImage(selection, "/blob/x/bafy", size);
+describe("uploadedImages", () => {
+	const image = { url: "/blob/x/bafy", width: 640, height: 480 };
+	const upload = (selection: Selection) => uploadedImages(selection, [image]);
 
 	it("inserts an img block with the selection as its alt", () => {
 		expect(run("see «the cat» here", upload)).toBe(
@@ -141,6 +143,15 @@ describe("uploadedImage", () => {
 	it("falls back to a generic alt", () => {
 		expect(run("«»", upload)).toBe(
 			'<img alt="«Image»" src="/blob/x/bafy" width="640" height="480">'
+		);
+	});
+
+	it("inserts several images as sibling blocks and selects the last alt", () => {
+		const two = (selection: Selection) =>
+			uploadedImages(selection, [image, { url: "/blob/x/bafz", width: 1, height: 2 }]);
+		expect(run("«»", two)).toBe(
+			'<img alt="Image" src="/blob/x/bafy" width="640" height="480">\n\n' +
+				'<img alt="«Image»" src="/blob/x/bafz" width="1" height="2">'
 		);
 	});
 });
@@ -171,6 +182,30 @@ describe("list", () => {
 	});
 });
 
+describe("quote", () => {
+	it("quotes every selected line", () => {
+		expect(run("«one\ntwo»", quote)).toBe("«> one\n> two»");
+	});
+
+	it("unquotes lines that are all quoted", () => {
+		expect(run("> one«»", quote)).toBe("one«»");
+	});
+});
+
+describe("heading", () => {
+	it("turns the caret's line into a heading", () => {
+		expect(run("title«»", (s) => heading(s, 2))).toBe("## title«»");
+	});
+
+	it("replaces a heading of another level", () => {
+		expect(run("# title«»", (s) => heading(s, 3))).toBe("### title«»");
+	});
+
+	it("removes a heading of the same level", () => {
+		expect(run("## title«»", (s) => heading(s, 2))).toBe("title«»");
+	});
+});
+
 describe("findTrigger", () => {
 	it("finds a mention being typed", () => {
 		expect(findTrigger("hi @ada.te", 10)).toEqual({
@@ -190,31 +225,40 @@ describe("findTrigger", () => {
 		expect(findTrigger("##", 2)).toBeNull();
 	});
 
+	it("finds a slash command", () => {
+		expect(findTrigger("one\n/tab", 8)).toEqual({ char: "/", query: "tab", from: 4, to: 8 });
+	});
+
+	it("ignores slashes inside paths and urls", () => {
+		expect(findTrigger("src/lib", 7)).toBeNull();
+		expect(findTrigger("https://x", 9)).toBeNull();
+	});
+
 	it("stops at whitespace", () => {
 		expect(findTrigger("# heading", 9)).toBeNull();
 	});
 });
 
 describe("insertInline", () => {
-	const quote = (s: Selection) => insertInline(s, "Q");
+	const insertQ = (s: Selection) => insertInline(s, "Q");
 
 	it("puts text on an empty line as is", () => {
-		expect(run("«»", quote)).toBe("Q«»");
-		expect(run("one\n«»", quote)).toBe("one\nQ«»");
+		expect(run("«»", insertQ)).toBe("Q«»");
+		expect(run("one\n«»", insertQ)).toBe("one\nQ«»");
 	});
 
 	it("starts a new line after text that ends its line", () => {
-		expect(run("one«»", quote)).toBe("one\nQ«»");
-		expect(run("one «»\ntwo", quote)).toBe("one \nQ«»\ntwo");
+		expect(run("one«»", insertQ)).toBe("one\nQ«»");
+		expect(run("one «»\ntwo", insertQ)).toBe("one \nQ«»\ntwo");
 	});
 
 	it("keeps a space either side within a line", () => {
-		expect(run("one«» two", quote)).toBe("one Q«» two");
-		expect(run("one «»two", quote)).toBe("one Q «»two");
+		expect(run("one«» two", insertQ)).toBe("one Q«» two");
+		expect(run("one «»two", insertQ)).toBe("one Q «»two");
 	});
 
 	it("replaces a selection as is", () => {
-		expect(run("one «two» three", quote)).toBe("one Q«» three");
+		expect(run("one «two» three", insertQ)).toBe("one Q«» three");
 	});
 });
 

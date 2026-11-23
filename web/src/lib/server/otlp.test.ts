@@ -53,6 +53,14 @@ describe("registry", () => {
 		value = 7;
 		expect(collect(registry)[0].gauge!.dataPoints[0]).toMatchObject({ asInt: "7" });
 	});
+
+	it("omits instruments that have no datapoints yet", () => {
+		const registry = new Registry();
+		registry.counter("svfe.test.unused_counter", "{request}");
+		registry.histogram("svfe.test.unused_histogram", "s", [1]);
+		registry.counter("svfe.test.used", "{request}").add({});
+		expect(collect(registry).map((m) => m.name)).toEqual(["svfe.test.used"]);
+	});
 });
 
 describe("pushMetrics", () => {
@@ -121,6 +129,23 @@ describe("pushMetrics", () => {
 		const fetch = vi.fn(async () => new Response(null, { status: 200 }));
 		push(fetch).stop();
 		await vi.advanceTimersByTimeAsync(60_000);
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	it("skips posting when no instrument has datapoints", async () => {
+		const empty = new Registry();
+		empty.counter("svfe.test.unused", "{request}");
+		const fetch = vi.fn(async () => new Response(null, { status: 200 }));
+		const pusher = pushMetrics({
+			registry: empty,
+			endpoint: "https://telemetry.test",
+			auth: "",
+			resource: { "service.name": "svfe" },
+			intervalMs: 15_000,
+			fetch
+		});
+		await vi.advanceTimersByTimeAsync(15_000);
+		pusher.stop();
 		expect(fetch).not.toHaveBeenCalled();
 	});
 });

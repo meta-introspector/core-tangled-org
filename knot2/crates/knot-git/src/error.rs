@@ -45,8 +45,8 @@ pub enum GitError {
     BlameObjectTooLarge { limit: u64 },
     #[error("blame exceeded its computation deadline")]
     BlameTimedOut,
-    #[error("revision walk: {0}")]
-    RevWalk(String),
+    #[error("revision list: {0}")]
+    RevList(String),
     #[error("upload-pack selection exceeded its {0}")]
     Selection(SelectionLimit),
     #[error("object not found: {0}")]
@@ -61,10 +61,11 @@ pub enum GitError {
         oid: knot_types::Oid,
         message: String,
     },
-    #[error("object {oid} isn't {expected}")]
+    #[error("object {oid} is a {actual}, not a {expected}")]
     ObjectType {
         oid: knot_types::Oid,
-        expected: &'static str,
+        expected: knot_storage::ObjectType,
+        actual: knot_storage::ObjectType,
     },
     #[error("decode object: {0}")]
     Decode(String),
@@ -89,4 +90,26 @@ impl From<knot_resource::FsError> for GitError {
 
 pub(crate) fn backend(error: impl std::fmt::Display) -> GitError {
     GitError::Backend(error.to_string())
+}
+
+impl From<knot_reads::ReadsError> for GitError {
+    fn from(error: knot_reads::ReadsError) -> Self {
+        match error {
+            knot_reads::ReadsError::ObjectNotFound(oid) => GitError::ObjectNotFound(oid),
+            knot_reads::ReadsError::Corrupt { oid, message } => GitError::Corrupt { oid, message },
+            knot_reads::ReadsError::ObjectType {
+                oid,
+                expected,
+                actual,
+            } => GitError::ObjectType {
+                oid,
+                expected,
+                actual,
+            },
+            knot_reads::ReadsError::Decode(message) => GitError::Decode(message),
+            knot_reads::ReadsError::Backend(message) => GitError::Backend(message),
+            knot_reads::ReadsError::RevList(message) => GitError::RevList(message),
+            knot_reads::ReadsError::DepthExceeded(depth) => GitError::DepthExceeded(depth),
+        }
+    }
 }

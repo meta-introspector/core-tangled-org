@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -13,6 +14,34 @@ import (
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/models"
 )
+
+func TestWorkflowImage(t *testing.T) {
+	const registry = "nixery.example:5000"
+	const defaults = "bash/coreutils/curl/diffutils/file/findutils/" +
+		"gawk/git/gnugrep/gnused/gnutar/gzip/jq/nix/unzip/which/xz/zstd"
+
+	prefix := registry + "/"
+	if runtime.GOARCH == "arm64" {
+		prefix += "arm64/"
+	}
+
+	t.Run("defaults", func(t *testing.T) {
+		if got, want := workflowImage(nil, registry), prefix+defaults; got != want {
+			t.Fatalf("workflowImage() = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("additional dependencies", func(t *testing.T) {
+		deps := map[string][]string{
+			"nixpkgs":                   {"nodejs", "go"},
+			"github:example/some-flake": {"custom"},
+		}
+		want := prefix + "nodejs/go/" + defaults
+		if got := workflowImage(deps, registry+"/"); got != want {
+			t.Fatalf("workflowImage() = %q, want %q", got, want)
+		}
+	})
+}
 
 func TestNewDefersDockerClientUntilWorkflowSetup(t *testing.T) {
 	t.Setenv("DOCKER_HOST", "tcp://127.0.0.1:2376")

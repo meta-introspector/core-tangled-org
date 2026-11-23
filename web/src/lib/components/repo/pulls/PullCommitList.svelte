@@ -1,39 +1,22 @@
-<script module lang="ts">
-	import { type Range } from "#lib/components/ui/RangeSelector.svelte";
-	import type { CommitSummary } from "#lib/components/repo/types.ts";
-
-	export type PullCommitSelection =
-		| {
-				mode: "range";
-				range: Range;
-				oncommit: (range: Range) => void;
-		  }
-		| { mode: "change"; changeId: string; onselect: (changeId: string) => void };
-
-	// a range covering every commit, or no listed change picked, shows the whole diff
-	export const selectsAll = (selection: PullCommitSelection, commits: CommitSummary[]) =>
-		selection.mode === "range"
-			? selection.range.start === 0 && selection.range.end === commits.length - 1
-			: !selection.changeId ||
-				!commits.some((commit) => commit.changeId === selection.changeId);
-
-	export const selectAll = (selection: PullCommitSelection, commits: CommitSummary[]) => {
-		if (selection.mode === "range") selection.oncommit({ start: 0, end: commits.length - 1 });
-		else selection.onselect("");
-	};
-</script>
-
 <script lang="ts">
-	import RangeSelector, { type RowActions } from "#lib/components/ui/RangeSelector.svelte";
+	import {
+		selectsAll,
+		type PullCommitSelection
+	} from "#lib/components/repo/pulls/pullCommitSelection.ts";
+	import RangeSelector, {
+		type Range,
+		type RowActions
+	} from "#lib/components/ui/RangeSelector.svelte";
 	import GraphCell, { type Band } from "#lib/components/ui/GraphCell.svelte";
 	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
+	import type { CommitSummary } from "#lib/api/repo.ts";
 	import PullCommitRow from "#lib/components/repo/pulls/PullCommitRow.svelte";
 
 	interface Props {
 		ownerHandle: string;
 		repoName: string;
 		commits: CommitSummary[];
-		pipelineStatuses?: Promise<CommitStatuses>;
+		pipelineStatuses?: CommitStatuses;
 		selection: PullCommitSelection;
 	}
 

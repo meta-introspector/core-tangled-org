@@ -1,6 +1,6 @@
 [package]
 name = "knot-atproto"
-version = "1.20.0"
+version = "1.20.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -28,3 +28,6 @@ k256 = { workspace = true }
 knot-lexicons = { workspace = true }
 tokio = { workspace = true }
 proptest = { workspace = true }
+
+[lints]
+workspace = true

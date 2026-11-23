@@ -14,8 +14,7 @@ import { ClientResponseError } from "@atcute/client";
 import type { Did } from "@atcute/lexicons";
 import type { PageLoad } from "./$types";
 
-// manual runs only surface under "all"
-const FILTERS: PipelineFilter[] = ["all", "push", "pull_request"];
+const FILTERS: PipelineFilter[] = ["all", "push", "pull_request", "manual"];
 
 const PIPELINE_LIMIT = 30;
 const MAX_FETCH = 250;

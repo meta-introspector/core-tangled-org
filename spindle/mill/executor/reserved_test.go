@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1423,6 +1424,27 @@ func TestDrainWaitsForActiveReservation(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("Drain did not return after reservation cleanup")
+	}
+}
+
+type debugHoldingEngine struct {
+	fakeEngine
+	stopped atomic.Bool
+}
+
+func (e *debugHoldingEngine) StopDebugHolds() { e.stopped.Store(true) }
+
+func TestDrainStopsEngineDebugHolds(t *testing.T) {
+	eng := &debugHoldingEngine{}
+	e := testExecutor(t)
+	e.enc = newCaptureEncoder()
+	e.engines = map[string]models.Engine{"microvm": eng}
+
+	if err := e.Drain(context.Background()); err != nil {
+		t.Fatalf("Drain: %v", err)
+	}
+	if !eng.stopped.Load() {
+		t.Fatal("Drain did not stop engine debug holds")
 	}
 }
 

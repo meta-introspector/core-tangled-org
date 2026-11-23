@@ -81,7 +81,7 @@ impl HttpTransport for ReqwestHttp {
             let content_length = resp.content_length();
             let body: BodyStream = Box::pin(
                 resp.bytes_stream()
-                    .map(|chunk| chunk.map_err(|e| NetworkError::Body(e.to_string()))),
+                    .map(|chunk| chunk.map_err(|e| NetworkError::Body(with_causes(&e)))),
             );
             Ok(HttpResponseHead {
                 status,
@@ -124,7 +124,7 @@ impl jacquard_common::http_client::HttpClient for ReqwestHttp {
 }
 
 fn map_reqwest(err: reqwest::Error) -> NetworkError {
-    let msg = err.to_string();
+    let msg = with_causes(&err);
     if err.is_timeout() {
         NetworkError::Timeout(msg)
     } else if err.is_connect() {
@@ -134,6 +134,13 @@ fn map_reqwest(err: reqwest::Error) -> NetworkError {
     } else {
         NetworkError::Transport(msg)
     }
+}
+
+// reqwest's own message stops at "error sending request", and the hyper, h2 or io error under it
+// is what says why
+fn with_causes(err: &(dyn std::error::Error + 'static)) -> String {
+    std::iter::successors(err.source(), |cause| cause.source())
+        .fold(err.to_string(), |msg, cause| format!("{msg}: {cause}"))
 }
 
 #[derive(Clone, Debug)]
@@ -355,5 +362,58 @@ fn message_from_tungstenite(message: TungsteniteMessage) -> Result<WsMessage, Ne
         TungsteniteMessage::Frame(_) => Err(NetworkError::Protocol(
             "tungstenite raw frame surfaced unexpectedly".to_owned(),
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::with_causes;
+    use std::fmt;
+
+    #[derive(Debug)]
+    struct Chain {
+        msg: &'static str,
+        inner: Option<Box<Chain>>,
+    }
+
+    impl fmt::Display for Chain {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str(self.msg)
+        }
+    }
+
+    impl std::error::Error for Chain {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            self.inner
+                .as_deref()
+                .map(|e| e as &(dyn std::error::Error + 'static))
+        }
+    }
+
+    #[test]
+    fn with_causes_includes_nested_sources() {
+        let leaf = Chain {
+            msg: "stream closed because of a broken pipe",
+            inner: None,
+        };
+        let mid = Chain {
+            msg: "connection error",
+            inner: Some(Box::new(leaf)),
+        };
+        let top = Chain {
+            msg: "error sending request for url (https://mirror.test)",
+            inner: Some(Box::new(mid)),
+        };
+        assert_eq!(
+            with_causes(&top),
+            "error sending request for url (https://mirror.test): connection error: stream closed because of a broken pipe",
+        );
+        assert_eq!(
+            with_causes(&Chain {
+                msg: "plain",
+                inner: None
+            }),
+            "plain",
+        );
     }
 }

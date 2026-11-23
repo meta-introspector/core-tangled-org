@@ -2,7 +2,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Nsid } from "@atcute/lexicons/syntax";
 import { describe, expect, it } from "vitest";
-import { missingPermissions, type Permission } from "#lib/auth/scopes.ts";
+import { GET as metadataResponse } from "#routes/oauth-client-metadata.json/+server.ts";
+import { GET as didResponse } from "#routes/.well-known/did.json/+server.ts";
+import { delegatedScope, missingPermissions, type Permission } from "#lib/auth/scopes.ts";
 import metadata, {
 	loginScope,
 	loopbackClientId,
@@ -92,5 +94,80 @@ describe("loopbackClientId", () => {
 		const registered = clientId.searchParams.get("scope")!.split(" ");
 		expect(registered).toContain(MANAGE_ACCOUNT_SCOPE);
 		expect(loopbackScope.split(" ")).not.toContain(MANAGE_ACCOUNT_SCOPE);
+	});
+});
+
+describe("served scopes", () => {
+	const url = new URL("https://app.test/oauth-client-metadata.json");
+	const platform = {
+		env: {
+			BOBBIN_URL: "https://api.test",
+			DELIBERI_URL: "https://deliberi.test",
+			MIGRATOR_URL: "https://migrator.test",
+			TANGLED_SITES_URL: "https://sites.test",
+			MODERATION_SERVICE_DID: "did:web:labeler.test",
+			POCKET_SERVICE_DID: "did:web:app.test"
+		}
+	} as unknown as App.Platform;
+
+	it("advertises exact service references while keeping the migration relay and federation wildcarded", async () => {
+		const res = await metadataResponse({
+			url,
+			request: new Request(url),
+			platform
+		} as Parameters<typeof metadataResponse>[0]);
+		const { scope } = await res.json();
+		const tokens: string[] = scope.split(" ");
+		expect(tokens).toEqual(
+			expect.arrayContaining([
+				"rpc:org.tangled.feed.getTimeline?aud=did:web:api.test%23tangled_bobbin",
+				"rpc:org.tangled.temp.account.listEmails?aud=did:web:deliberi.test%23tangled_deliberi",
+				"rpc:org.tangled.temp.migrator.listTasks?aud=did:web:migrator.test%23tangled_migrator",
+				"rpc:org.tangled.temp.repo.deploySite?aud=did:web:sites.test%23tangled_sites",
+				"rpc:com.bad-example.pocket.getPreferences?aud=did:web:app.test%23tangled_pocket",
+				"rpc:com.atproto.moderation.createReport?aud=did:web:labeler.test%23atproto_labeler",
+				"rpc:org.tangled.temp.migrator.createTask?aud=*",
+				"rpc:org.tangled.temp.server.redeemInviteCode?aud=*",
+				"rpc:farm.tranquil.delegation.authorize?aud=*"
+			])
+		);
+		expect(tokens).not.toContain("rpc:org.tangled.feed.getTimeline?aud=*");
+		expect(scope).not.toMatch(/verifyEmail|getTrending/);
+	});
+
+	it("publishes Pocket at Bobbin without deriving the storage DID from Bobbin", async () => {
+		const res = await didResponse({ platform, url } as Parameters<typeof didResponse>[0]);
+		expect(res.headers.get("content-type")).toBe("application/did+json");
+		expect(await res.json()).toMatchObject({
+			id: "did:web:app.test",
+			service: [
+				{
+					id: "#tangled_pocket",
+					type: "TangledPocket",
+					serviceEndpoint: "https://api.test"
+				}
+			]
+		});
+	});
+
+	it("does not publish the Pocket DID document on a different host", async () => {
+		const url = new URL("https://elsewhere.test/.well-known/did.json");
+		const res = await didResponse({ platform, url } as Parameters<typeof didResponse>[0]);
+		expect(res.status).toBe(404);
+	});
+
+	it("narrows stale controller RPC grants without adding methods or forwarding removed scopes", () => {
+		const pinned = "rpc:org.tangled.feed.getTimeline?aud=did:web:api.test%23tangled_bobbin";
+		const current = `atproto ${pinned} rpc:org.tangled.temp.repo.deploySite?aud=did:web:sites.test%23tangled_sites`;
+		const old =
+			"atproto rpc:org.tangled.feed.getTimeline?aud=* rpc:org.tangled.actor.getTrending?aud=*";
+		expect(delegatedScope(old, current)).toBe(`atproto ${pinned}`);
+	});
+
+	it("keeps the compact loopback RPC grant when the PDS reorders its methods", () => {
+		const a = "org.tangled.feed.getTimeline";
+		const b = "org.tangled.temp.migrator.createTask";
+		const wanted = `atproto rpc?lxm=${a}&lxm=${b}&aud=*`;
+		expect(delegatedScope(`atproto rpc?lxm=${b}&lxm=${a}&aud=*`, wanted)).toBe(wanted);
 	});
 });

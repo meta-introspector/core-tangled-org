@@ -33,7 +33,7 @@
 		repo: RepoInfo;
 		data: Settled<Awaited<ReturnType<typeof loadRepoIndex>>>;
 		bobbinUrl: string;
-		pipelineStatuses?: Promise<CommitStatuses | undefined>;
+		pipelineStatuses?: CommitStatuses;
 		importStatus?: ImportState | null;
 		access?: RepoAccess | Promise<RepoAccess>;
 	}

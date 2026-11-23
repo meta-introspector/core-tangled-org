@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+SPDX-License-Identifier: LicenseRef-Tangled-Brand
+-->
+
 <script lang="ts">
 	import Avatar from "#lib/components/ui/Avatar.svelte";
 	import LayerCard from "#lib/components/ui/LayerCard.svelte";

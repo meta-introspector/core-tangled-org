@@ -22,7 +22,7 @@ dependencies:
   - cmake
   - perl
   - git
-  - "github:nix-community/fenix/f6670530f53e69cc284f7aef818eb0f08fe81905#stable.minimalToolchain"
+  - "github:nix-community/fenix/03b9a946cbd2777de45d7ba96c29157e1f7db613#stable.minimalToolchain"
 
 services:
   postgresql:

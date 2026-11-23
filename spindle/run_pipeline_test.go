@@ -41,7 +41,7 @@ func TestRunPipelineAnswersNoIdForAPipelineItFailedToEnqueue(t *testing.T) {
 		Repo: &workflow.TriggerRepo{Did: "did:plc:owner", Knot: "knot.example.com", RepoDid: &repoStr, DefaultBranch: "main"},
 	}
 	run := func() (models.PipelineId, error) {
-		return s.runPipeline(context.Background(), "same-id", repoDid, trigger, nil, src, filepath.Join(t.TempDir(), "checkout"), sha, nil, nil, false)
+		return s.runPipeline(context.Background(), "same-id", repoDid, &workflow.Compiler{Trigger: trigger}, src, filepath.Join(t.TempDir(), "checkout"), sha, nil, nil, false)
 	}
 	if id, err := run(); err != nil || id != "same-id" {
 		t.Fatalf("first run = %q, %v, want its id", id, err)

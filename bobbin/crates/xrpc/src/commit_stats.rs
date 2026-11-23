@@ -13,8 +13,8 @@ use serde::Deserialize;
 use tokio::sync::{Notify, Semaphore};
 
 const COMMIT_STATS_NSID: &str = "sh.tangled.git.temp2.getCommitStats";
-const FETCH_MONTHS: u32 = 24;
-const MAX_RESPONSE_BYTES: usize = 64 * 1024;
+const FETCH_MONTHS: u32 = 12;
+const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 const DEFAULT_CAPACITY: usize = 4_096;
 const DEFAULT_FRESHNESS: Duration = Duration::from_secs(30);
 const FAILURE_RETRY: Duration = Duration::from_secs(5);
@@ -24,16 +24,40 @@ const MAX_CONCURRENT_REFRESHES: usize = 16;
 struct CommitMonth {
     start: String,
     commits: i64,
+    groups: Vec<CommitGroup>,
+}
+
+pub(crate) type CommitStats = BTreeMap<i32, MonthCommits>;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MonthCommits {
+    pub(crate) commits: i64,
+    pub(crate) groups: Vec<CommitGroup>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub(crate) struct CommitGroup {
+    pub(crate) repos: Vec<Did<DefaultStr>>,
+    pub(crate) commits: i64,
+    pub(crate) recent: Vec<Commit>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub(crate) struct Commit {
+    pub(crate) sha: String,
+    pub(crate) subject: String,
+    #[serde(rename = "authoredAt")]
+    pub(crate) authored_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Deserialize)]
-struct CommitStats {
+struct CommitStatsOutput {
     months: Vec<CommitMonth>,
 }
 
 #[derive(Clone)]
 struct Entry {
-    counts: BTreeMap<i32, i64>,
+    counts: CommitStats,
     refresh_after: Option<Instant>,
     refreshing: bool,
     loaded: bool,
@@ -78,7 +102,7 @@ impl CommitStatsCache {
         self: &Arc<Self>,
         mirror: Option<Arc<MirrorProxy>>,
         actor: &Did<DefaultStr>,
-    ) -> BTreeMap<i32, i64> {
+    ) -> CommitStats {
         let Some(mirror) = mirror else {
             return BTreeMap::new();
         };
@@ -193,7 +217,7 @@ impl CommitStatsCache {
         }
     }
 
-    fn finish(&self, key: Did<DefaultStr>, counts: Option<BTreeMap<i32, i64>>) {
+    fn finish(&self, key: Did<DefaultStr>, counts: Option<CommitStats>) {
         let mut state = self
             .state
             .lock()
@@ -235,12 +259,7 @@ impl CommitStatsCache {
     }
 
     #[cfg(test)]
-    fn seed(
-        &self,
-        actor: &Did<DefaultStr>,
-        counts: BTreeMap<i32, i64>,
-        refresh_after: Option<Instant>,
-    ) {
+    fn seed(&self, actor: &Did<DefaultStr>, counts: CommitStats, refresh_after: Option<Instant>) {
         self.state
             .lock()
             .expect("commit stats cache mutex poisoned")
@@ -306,7 +325,7 @@ fn evict_one(entries: &mut HashMap<Did<DefaultStr>, Entry>, capacity: usize) -> 
 async fn fetch_commit_stats(
     mirror: &MirrorProxy,
     actor: &Did<DefaultStr>,
-) -> Result<BTreeMap<i32, i64>, String> {
+) -> Result<CommitStats, String> {
     let nsid = Nsid::new_static(COMMIT_STATS_NSID).expect("commit stats NSID is valid");
     let months = FETCH_MONTHS.to_string();
     let response = mirror
@@ -332,7 +351,8 @@ async fn fetch_commit_stats(
         }
         bytes.extend_from_slice(&chunk);
     }
-    let output: CommitStats = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+    let output: CommitStatsOutput =
+        serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
     if output.months.len() > FETCH_MONTHS as usize {
         return Err("mirror returned too many commit stat months".to_owned());
     }
@@ -343,10 +363,16 @@ async fn fetch_commit_stats(
             let start = DateTime::parse_from_rfc3339(&month.start)
                 .map_err(|error| format!("invalid month start: {error}"))?
                 .with_timezone(&Utc);
-            if month.commits < 0 {
+            if month.commits < 0 || month.groups.iter().any(|group| group.commits < 0) {
                 return Err("mirror returned a negative commit count".to_owned());
             }
-            counts.insert(month_number(start), month.commits);
+            counts.insert(
+                month_number(start),
+                MonthCommits {
+                    commits: month.commits,
+                    groups: month.groups,
+                },
+            );
             Ok(counts)
         })
 }
@@ -384,9 +410,9 @@ mod tests {
         Mock::given(method("GET"))
             .and(path("/xrpc/sh.tangled.git.temp2.getCommitStats"))
             .and(query_param("actor", actor().as_ref()))
-            .and(query_param("months", "24"))
+            .and(query_param("months", "12"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "months": [{"start": "2026-09-01T00:00:00Z", "commits": 7}]
+                "months": [{"start": "2026-09-01T00:00:00Z", "commits": 7, "groups": []}]
             })))
             .expect(1)
             .mount(&server)
@@ -394,15 +420,52 @@ mod tests {
 
         let cache = Arc::new(CommitStatsCache::new(4, Duration::from_secs(60)));
         let counts = cache.get(Some(mirror(&server)), &actor()).await;
-        assert_eq!(counts.get(&(2026 * 12 + 8)), Some(&7));
+        assert_eq!(
+            counts.get(&(2026 * 12 + 8)).map(|month| month.commits),
+            Some(7)
+        );
         assert_eq!(
             cache
                 .get(Some(mirror(&server)), &actor())
                 .await
-                .get(&(2026 * 12 + 8)),
-            Some(&7),
+                .get(&(2026 * 12 + 8))
+                .map(|month| month.commits),
+            Some(7),
         );
         server.verify().await;
+    }
+
+    #[tokio::test]
+    async fn keeps_each_months_groups() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/xrpc/sh.tangled.git.temp2.getCommitStats"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "months": [{
+                    "start": "2026-09-01T00:00:00Z",
+                    "commits": 2,
+                    "groups": [{
+                        "repos": ["did:plc:repo", "did:plc:fork"],
+                        "commits": 2,
+                        "recent": [{
+                            "sha": "a".repeat(40),
+                            "subject": "Fix the build",
+                            "authoredAt": "2026-09-02T10:00:00Z",
+                        }],
+                    }],
+                }]
+            })))
+            .mount(&server)
+            .await;
+
+        let stats = fetch_commit_stats(&mirror(&server), &actor())
+            .await
+            .unwrap();
+        let groups = &stats[&(2026 * 12 + 8)].groups;
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].repos.len(), 2);
+        assert_eq!(groups[0].commits, 2);
+        assert_eq!(groups[0].recent[0].subject, "Fix the build");
     }
 
     #[tokio::test]
@@ -415,6 +478,7 @@ mod tests {
                     .map(|month| json!({
                         "start": format!("2024-{:02}-01T00:00:00Z", month % 12 + 1),
                         "commits": 1,
+                        "groups": [],
                     }))
                     .collect::<Vec<_>>()
             })))
@@ -436,7 +500,7 @@ mod tests {
                 ResponseTemplate::new(200)
                     .set_delay(Duration::from_millis(25))
                     .set_body_json(json!({
-                        "months": [{"start": "2026-09-01T00:00:00Z", "commits": 7}]
+                        "months": [{"start": "2026-09-01T00:00:00Z", "commits": 7, "groups": []}]
                     })),
             )
             .expect(1)
@@ -448,8 +512,14 @@ mod tests {
         let second = cache.get(Some(mirror(&server)), &actor);
 
         let (first, second) = tokio::join!(first, second);
-        assert_eq!(first.get(&(2026 * 12 + 8)), Some(&7));
-        assert_eq!(second.get(&(2026 * 12 + 8)), Some(&7));
+        assert_eq!(
+            first.get(&(2026 * 12 + 8)).map(|month| month.commits),
+            Some(7)
+        );
+        assert_eq!(
+            second.get(&(2026 * 12 + 8)).map(|month| month.commits),
+            Some(7)
+        );
         server.verify().await;
     }
 
@@ -647,11 +717,20 @@ mod tests {
         let cache = Arc::new(CommitStatsCache::new(4, Duration::ZERO));
         cache.seed(
             &actor(),
-            BTreeMap::from([(2026 * 12 + 8, 5)]),
+            BTreeMap::from([(
+                2026 * 12 + 8,
+                MonthCommits {
+                    commits: 5,
+                    groups: Vec::new(),
+                },
+            )]),
             Some(Instant::now()),
         );
         let counts = cache.get(Some(mirror(&server)), &actor()).await;
-        assert_eq!(counts.get(&(2026 * 12 + 8)), Some(&5));
+        assert_eq!(
+            counts.get(&(2026 * 12 + 8)).map(|month| month.commits),
+            Some(5)
+        );
         for _ in 0..50 {
             let refreshing = cache
                 .state
@@ -669,8 +748,9 @@ mod tests {
             cache
                 .get(Some(mirror(&server)), &actor())
                 .await
-                .get(&(2026 * 12 + 8)),
-            Some(&5),
+                .get(&(2026 * 12 + 8))
+                .map(|month| month.commits),
+            Some(5),
         );
         server.verify().await;
     }

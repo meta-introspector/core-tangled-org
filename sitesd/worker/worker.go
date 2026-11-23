@@ -168,6 +168,10 @@ func (c *Client) GetDeployContext(ctx context.Context, repoDid string) (*DeployC
 	}, nil
 }
 
+func (c *Client) CleanupRepoSite(ctx context.Context, repoDid string) error {
+	return c.do(ctx, http.MethodPost, "/xrpc/org.tangled.temp.repo.cleanupRepoSite", map[string]string{"repoDid": repoDid}, nil)
+}
+
 func (c *Client) RecordDeploy(ctx context.Context, d *DeployContext, commitSha, status, trigger, errMsg string) error {
 	body := map[string]string{
 		"repoDid":   d.RepoDid,

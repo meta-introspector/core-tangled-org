@@ -94,8 +94,13 @@ type PipelineTrigger interface {
 	ListWorkflowDefinitions(ctx context.Context, repoDid syntax.DID, ref string) ([]*models.WorkflowDefinition, error)
 }
 
+type NotifyResult struct {
+	Pipeline models.PipelineId
+	Report   []string
+}
+
 type EventNotifier interface {
-	NotifyEvent(ctx context.Context, knot knotclient.Knot, repoDid syntax.DID, event *org_tangled.EventNotifyEvent_Input_Event) (models.PipelineId, error)
+	NotifyEvent(ctx context.Context, knot knotclient.Knot, repoDid syntax.DID, event *org_tangled.EventNotifyEvent_Input_Event) (NotifyResult, error)
 }
 
 type RepoWiper interface {

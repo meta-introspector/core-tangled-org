@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+// SPDX-License-Identifier: LicenseRef-Tangled-Brand
+
 // Package blog embeds the blog's posts and publishes them as standard.site
 // records. The site itself is an Astro project in this directory (see
 // nix/pkgs/blog.nix); the appview reads the posts' frontmatter for the

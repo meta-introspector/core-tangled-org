@@ -904,6 +904,8 @@ dependencies = [
  "futures",
  "http",
  "jacquard-common",
+ "opentelemetry",
+ "opentelemetry_sdk",
  "reqwest 0.13.5",
  "scc",
  "serde",
@@ -911,6 +913,7 @@ dependencies = [
  "thiserror 2.0.18",
  "tokio",
  "tracing",
+ "tracing-subscriber",
  "url",
  "wiremock",
 ]
@@ -1030,7 +1033,6 @@ dependencies = [
  "bobbin-record-lru",
  "bobbin-resolver",
  "bobbin-runtime",
- "bobbin-search",
  "bobbin-slingshot-client",
  "bobbin-types",
  "bytes",
@@ -2914,7 +2916,8 @@ dependencies = [
 [[package]]
 name = "gengo-language"
 version = "0.14.3"
-source = "git+https://tangled.org/james.dad.town/gengo?rev=8f775550b0ee86b4102ca5289d656eb0ac6f18db#8f775550b0ee86b4102ca5289d656eb0ac6f18db"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b9f4ac35e0d9289625d1266dd236eca53fa8cb0450dea944fe3a99a85d664c82"
 dependencies = [
  "glob",
  "indexmap",
@@ -3402,7 +3405,7 @@ name = "gix-imara-diff"
 version = "0.2.2"
 dependencies = [
  "bstr",
- "hashbrown 0.17.1",
+ "hashbrown 0.16.1",
 ]
 
 [[package]]
@@ -3965,19 +3968,6 @@ name = "glob"
 version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0cc23270f6e1808e30a928bdc84dea0b9b4136a8bc82338574f23baf47bbd280"
-
-[[package]]
-name = "globset"
-version = "0.4.18"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "52dfc19153a48bde0cbd630453615c8151bce3a5adfac7a0aebfbf0a1e1f57e3"
-dependencies = [
- "aho-corasick",
- "bstr",
- "log",
- "regex-automata",
- "regex-syntax",
-]
 
 [[package]]
 name = "gloo-storage"
@@ -4741,7 +4731,7 @@ checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 [[package]]
 name = "jacquard"
 version = "0.12.1"
-source = "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#bb32de36f1cc2727954fba6377e0433c391d34f3"
+source = "git+https://tangled.org/boltless.me/jacquard?rev=e9727173926bf4e78aa5863aaec65e61b78b9111#e9727173926bf4e78aa5863aaec65e61b78b9111"
 dependencies = [
  "bytes",
  "getrandom 0.2.17",
@@ -4769,7 +4759,7 @@ dependencies = [
 [[package]]
 name = "jacquard-api"
 version = "0.12.1"
-source = "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#bb32de36f1cc2727954fba6377e0433c391d34f3"
+source = "git+https://tangled.org/boltless.me/jacquard?rev=e9727173926bf4e78aa5863aaec65e61b78b9111#e9727173926bf4e78aa5863aaec65e61b78b9111"
 dependencies = [
  "jacquard-common",
  "jacquard-derive",
@@ -4782,7 +4772,7 @@ dependencies = [
 [[package]]
 name = "jacquard-axum"
 version = "0.12.1"
-source = "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#bb32de36f1cc2727954fba6377e0433c391d34f3"
+source = "git+https://tangled.org/boltless.me/jacquard?rev=e9727173926bf4e78aa5863aaec65e61b78b9111#e9727173926bf4e78aa5863aaec65e61b78b9111"
 dependencies = [
  "axum",
  "axum-extra",
@@ -4808,7 +4798,7 @@ dependencies = [
 [[package]]
 name = "jacquard-common"
 version = "0.12.1"
-source = "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#bb32de36f1cc2727954fba6377e0433c391d34f3"
+source = "git+https://tangled.org/boltless.me/jacquard?rev=e9727173926bf4e78aa5863aaec65e61b78b9111#e9727173926bf4e78aa5863aaec65e61b78b9111"
 dependencies = [
  "base64 0.22.1",
  "bon",
@@ -4860,7 +4850,7 @@ dependencies = [
 [[package]]
 name = "jacquard-derive"
 version = "0.12.1"
-source = "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#bb32de36f1cc2727954fba6377e0433c391d34f3"
+source = "git+https://tangled.org/boltless.me/jacquard?rev=e9727173926bf4e78aa5863aaec65e61b78b9111#e9727173926bf4e78aa5863aaec65e61b78b9111"
 dependencies = [
  "heck",
  "jacquard-lexicon",
@@ -4872,7 +4862,7 @@ dependencies = [
 [[package]]
 name = "jacquard-identity"
 version = "0.12.1"
-source = "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#bb32de36f1cc2727954fba6377e0433c391d34f3"
+source = "git+https://tangled.org/boltless.me/jacquard?rev=e9727173926bf4e78aa5863aaec65e61b78b9111#e9727173926bf4e78aa5863aaec65e61b78b9111"
 dependencies = [
  "bon",
  "bytes",
@@ -4894,7 +4884,7 @@ dependencies = [
 [[package]]
 name = "jacquard-lexicon"
 version = "0.12.1"
-source = "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#bb32de36f1cc2727954fba6377e0433c391d34f3"
+source = "git+https://tangled.org/boltless.me/jacquard?rev=e9727173926bf4e78aa5863aaec65e61b78b9111#e9727173926bf4e78aa5863aaec65e61b78b9111"
 dependencies = [
  "cid",
  "dashmap",
@@ -4921,7 +4911,7 @@ dependencies = [
 [[package]]
 name = "jacquard-oauth"
 version = "0.12.1"
-source = "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#bb32de36f1cc2727954fba6377e0433c391d34f3"
+source = "git+https://tangled.org/boltless.me/jacquard?rev=e9727173926bf4e78aa5863aaec65e61b78b9111#e9727173926bf4e78aa5863aaec65e61b78b9111"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -5158,7 +5148,7 @@ dependencies = [
 
 [[package]]
 name = "knot-acl"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "knot-cob",
  "knot-cobs",
@@ -5172,7 +5162,7 @@ dependencies = [
 
 [[package]]
 name = "knot-atproto"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "base32",
  "base64 0.22.1",
@@ -5198,7 +5188,7 @@ dependencies = [
 
 [[package]]
 name = "knot-bench"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "divan",
  "gix",
@@ -5216,7 +5206,7 @@ dependencies = [
 
 [[package]]
 name = "knot-cache"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "knot-runtime",
  "knot-types",
@@ -5229,7 +5219,7 @@ version = "0.0.1"
 
 [[package]]
 name = "knot-cob"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "gix",
  "gix-hash",
@@ -5248,7 +5238,7 @@ dependencies = [
 
 [[package]]
 name = "knot-cobs"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "gix",
  "knot-cob",
@@ -5265,7 +5255,7 @@ dependencies = [
 
 [[package]]
 name = "knot-config"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "base64 0.22.1",
  "confique",
@@ -5279,7 +5269,7 @@ dependencies = [
 
 [[package]]
 name = "knot-edge"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "arc-swap",
  "async-trait",
@@ -5316,7 +5306,7 @@ dependencies = [
 
 [[package]]
 name = "knot-events"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "bytes",
  "knot-runtime",
@@ -5326,24 +5316,26 @@ dependencies = [
 
 [[package]]
 name = "knot-fixtures"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "tempfile",
 ]
 
 [[package]]
 name = "knot-git"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "base64 0.22.1",
  "flate2",
  "gix",
  "gix-archive",
+ "gix-commitgraph",
  "gix-hash",
  "gix-odb",
  "gix-pack",
  "knot-cache",
  "knot-fixtures",
+ "knot-reads",
  "knot-resource",
  "knot-storage",
  "knot-types",
@@ -5357,7 +5349,7 @@ dependencies = [
 
 [[package]]
 name = "knot-index"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "knot-cob",
  "knot-cobs",
@@ -5379,7 +5371,7 @@ dependencies = [
 
 [[package]]
 name = "knot-keyfill"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "bytes",
  "futures",
@@ -5402,17 +5394,17 @@ dependencies = [
 
 [[package]]
 name = "knot-langs"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "gengo-language",
- "knot-git",
+ "knot-reads",
  "knot-types",
  "regex",
 ]
 
 [[package]]
 name = "knot-lexicons"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "anyhow",
  "bytes",
@@ -5430,7 +5422,7 @@ dependencies = [
 
 [[package]]
 name = "knot-lfs"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "gix-packetline",
  "knot-git",
@@ -5450,7 +5442,7 @@ dependencies = [
 
 [[package]]
 name = "knot-maintenance"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "gix",
  "gix-hash",
@@ -5473,7 +5465,7 @@ dependencies = [
 
 [[package]]
 name = "knot-messages"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "confique",
  "thiserror 2.0.18",
@@ -5481,7 +5473,7 @@ dependencies = [
 
 [[package]]
 name = "knot-migrate"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -5507,7 +5499,7 @@ dependencies = [
 
 [[package]]
 name = "knot-pack"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "axum",
  "bytes",
@@ -5553,7 +5545,7 @@ dependencies = [
 
 [[package]]
 name = "knot-postreceive"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "knot-fixtures",
  "knot-git",
@@ -5561,16 +5553,30 @@ dependencies = [
  "knot-runtime",
  "knot-storage",
  "knot-types",
- "knot-workflow",
  "serde_json",
  "tempfile",
- "tracing",
  "url",
 ]
 
 [[package]]
+name = "knot-reads"
+version = "1.20.1"
+dependencies = [
+ "gix-actor",
+ "gix-commitgraph",
+ "gix-diff",
+ "gix-hash",
+ "gix-object",
+ "gix-revision",
+ "gix-traverse",
+ "knot-storage",
+ "knot-types",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "knot-receive"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "knot-atproto",
  "knot-cob",
@@ -5589,7 +5595,7 @@ dependencies = [
 
 [[package]]
 name = "knot-record"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "bytes",
  "chrono",
@@ -5617,7 +5623,7 @@ dependencies = [
 
 [[package]]
 name = "knot-resource"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "knot-types",
  "rustix",
@@ -5628,7 +5634,7 @@ dependencies = [
 
 [[package]]
 name = "knot-runtime"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "bytes",
  "futures",
@@ -5646,7 +5652,7 @@ dependencies = [
 
 [[package]]
 name = "knot-secrets"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "aes-gcm 0.11.0-rc.4",
  "base64 0.22.1",
@@ -5665,7 +5671,7 @@ dependencies = [
 
 [[package]]
 name = "knot-server"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -5710,7 +5716,7 @@ dependencies = [
 
 [[package]]
 name = "knot-sim"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -5755,7 +5761,7 @@ dependencies = [
 
 [[package]]
 name = "knot-ssh"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "bytes",
  "futures",
@@ -5796,7 +5802,7 @@ dependencies = [
 
 [[package]]
 name = "knot-storage"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "async-trait",
  "knot-types",
@@ -5807,7 +5813,7 @@ dependencies = [
 
 [[package]]
 name = "knot-types"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "cid",
  "gix-hash",
@@ -5825,19 +5831,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "knot-workflow"
-version = "1.20.0"
-dependencies = [
- "globset",
- "knot-types",
- "serde",
- "serde_json",
- "serde_norway",
-]
-
-[[package]]
 name = "knot-xrpc"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -5849,7 +5844,6 @@ dependencies = [
  "http-body",
  "httpdate",
  "ipld-core",
- "jacquard-axum",
  "jacquard-common",
  "jacquard-repo",
  "k256",
@@ -5869,6 +5863,7 @@ dependencies = [
  "knot-maintenance",
  "knot-messages",
  "knot-pack",
+ "knot-reads",
  "knot-receive",
  "knot-record",
  "knot-resource",
@@ -5876,7 +5871,6 @@ dependencies = [
  "knot-secrets",
  "knot-storage",
  "knot-types",
- "lexicons",
  "parking_lot",
  "proptest",
  "serde",
@@ -5978,9 +5972,7 @@ dependencies = [
  "knotmirror-db",
  "knotmirror-git",
  "knotmirror-types",
- "reqwest 0.13.5",
  "scc",
- "serde_json",
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
@@ -6505,7 +6497,7 @@ dependencies = [
 [[package]]
 name = "mini-moka-wasm"
 version = "0.10.99"
-source = "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#bb32de36f1cc2727954fba6377e0433c391d34f3"
+source = "git+https://tangled.org/boltless.me/jacquard?rev=e9727173926bf4e78aa5863aaec65e61b78b9111#e9727173926bf4e78aa5863aaec65e61b78b9111"
 dependencies = [
  "crossbeam-channel",
  "crossbeam-utils",
@@ -8716,19 +8708,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "serde_norway"
-version = "0.9.42"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e408f29489b5fd500fab51ff1484fc859bb655f32c671f307dcd733b72e8168c"
-dependencies = [
- "indexmap",
- "itoa",
- "ryu",
- "serde",
- "unsafe-libyaml-norway",
-]
-
-[[package]]
 name = "serde_path_to_error"
 version = "0.1.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10381,12 +10360,6 @@ name = "unsafe-libyaml"
 version = "0.2.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "673aac59facbab8a9007c7f6108d11f63b603f7cabff99fabf650fea5c32b861"
-
-[[package]]
-name = "unsafe-libyaml-norway"
-version = "0.2.15"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b39abd59bf32521c7f2301b52d05a6a2c975b6003521cbd0c6dc1582f0a22104"
 
 [[package]]
 name = "unsigned-varint"

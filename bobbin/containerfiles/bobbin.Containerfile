@@ -1,4 +1,4 @@
-FROM rust:1.96-slim-trixie AS chef
+FROM rust:1.99.0-slim-trixie AS chef
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates pkg-config perl make cmake clang mold git \
     && rm -rf /var/lib/apt/lists/*
@@ -9,7 +9,7 @@ ENV CARGO_NET_GIT_FETCH_WITH_CLI=true \
     CARGO_NET_RETRY=5 \
     GIT_HTTP_LOW_SPEED_LIMIT=1024 \
     GIT_HTTP_LOW_SPEED_TIME=30
-RUN rustup toolchain install 1.96.0 \
+RUN rustup toolchain install 1.99.0 \
       --profile minimal \
       --component rustfmt \
       --component clippy \

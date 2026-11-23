@@ -58,6 +58,13 @@ steps, writable volumes, network interfaces, and runner-specific config (machine
 type, CPU, extra args for QEMU). NixOS images also carry a `baseConfigHash`
 identifying the base configuration baked into the image.
 
+Alpine and AlmaLinux also name a read-only `toolsDisk`. The Nix image outputs
+reference the shared disk in the Nix store. For tarball installs, extract the
+base images into sibling directories and put the versioned `.squashfs` file
+from `nix build .#spindle-tools-disk` in their parent directory. Keep the
+matching disk for every image version still in use. The disk is not copied or
+charged to the writable volume budget for each VM.
+
 An image lives in the configured image directory either as a directory
 containing a `spec.json` (alongside the kernel/initrd/store-disk artifacts) or,
 for a self-contained spec, as a flat `<name>.json` file. An operator keeping

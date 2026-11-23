@@ -324,13 +324,13 @@ knot_types::scalar_newtype! {
     pub struct PerPeerSubscriberLimit(usize);
 }
 
-pub struct SubscriberGate {
+pub struct SubscriberAdmission {
     global: Arc<Semaphore>,
     per_peer_max: usize,
     peers: Mutex<HashMap<IpAddr, usize>>,
 }
 
-impl SubscriberGate {
+impl SubscriberAdmission {
     pub fn new(global_max: GlobalSubscriberLimit, per_peer_max: PerPeerSubscriberLimit) -> Self {
         Self {
             global: Arc::new(Semaphore::new(global_max.get().max(1))),
@@ -352,7 +352,7 @@ impl SubscriberGate {
         peers.insert(peer, current + 1);
         Some(SubscriberPermit {
             _global: global,
-            gate: Arc::clone(self),
+            admission: Arc::clone(self),
             peer,
         })
     }
@@ -360,14 +360,14 @@ impl SubscriberGate {
 
 pub struct SubscriberPermit {
     _global: OwnedSemaphorePermit,
-    gate: Arc<SubscriberGate>,
+    admission: Arc<SubscriberAdmission>,
     peer: IpAddr,
 }
 
 impl Drop for SubscriberPermit {
     fn drop(&mut self) {
         let mut peers = self
-            .gate
+            .admission
             .peers
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -607,8 +607,8 @@ mod tests {
     }
 
     #[test]
-    fn gate_enforces_limits_and_prunes() {
-        let global = Arc::new(SubscriberGate::new(
+    fn admission_enforces_limits_and_prunes() {
+        let global = Arc::new(SubscriberAdmission::new(
             GlobalSubscriberLimit::new(2),
             PerPeerSubscriberLimit::new(8),
         ));
@@ -628,7 +628,7 @@ mod tests {
             "freeing global slot admits waiting subscriber"
         );
 
-        let per_peer = Arc::new(SubscriberGate::new(
+        let per_peer = Arc::new(SubscriberAdmission::new(
             GlobalSubscriberLimit::new(16),
             PerPeerSubscriberLimit::new(2),
         ));
@@ -652,7 +652,7 @@ mod tests {
             "freed per-peer slot is reusable"
         );
 
-        let prune = Arc::new(SubscriberGate::new(
+        let prune = Arc::new(SubscriberAdmission::new(
             GlobalSubscriberLimit::new(16),
             PerPeerSubscriberLimit::new(2),
         ));

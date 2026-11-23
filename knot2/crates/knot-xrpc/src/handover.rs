@@ -579,19 +579,25 @@ fn apply_cob_refs(
             match placed.get(name.as_str()) {
                 None => Some(Ok(RefUpdate::Create { name, new: *tip })),
                 Some(&old) if old == *tip => None,
-                Some(&old) => Some(git.merge_base(old, *tip).map_err(XrpcError::from).and_then(
-                    |base| match base {
-                        Some(base) if base == old => Ok(RefUpdate::Update {
-                            name,
-                            old,
-                            new: *tip,
-                        }),
-                        _ => Err(XrpcError::bad_gateway(format!(
-                            "the foster knot serves {name} at {tip}, which isn't \
+                Some(&old) => Some(
+                    git.peel_to_commit(old)
+                        .and_then(|base_old| {
+                            git.peel_to_commit(*tip)
+                                .and_then(|base_tip| git.merge_base(base_old, base_tip))
+                        })
+                        .map_err(XrpcError::from)
+                        .and_then(|base| match base {
+                            Some(base) if base.oid() == old => Ok(RefUpdate::Update {
+                                name,
+                                old,
+                                new: *tip,
+                            }),
+                            _ => Err(XrpcError::bad_gateway(format!(
+                                "the foster knot serves {name} at {tip}, which isn't \
                                  ahead of the local {old}"
-                        ))),
-                    },
-                )),
+                            ))),
+                        }),
+                ),
             }
         })
         .collect::<Result<Vec<_>, XrpcError>>()?;

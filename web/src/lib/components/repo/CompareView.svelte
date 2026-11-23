@@ -20,13 +20,14 @@
 	import Select from "#lib/components/ui/Select.svelte";
 	import DiffView from "#lib/components/repo/DiffView.svelte";
 	import { showDiffStyle, urlDiffStyle } from "#lib/components/repo/diffStyle.svelte.ts";
-	import PullCommitList, {
-		type PullCommitSelection
-	} from "#lib/components/repo/pulls/PullCommitList.svelte";
+	import PullCommitList from "#lib/components/repo/pulls/PullCommitList.svelte";
+	import type { PullCommitSelection } from "#lib/components/repo/pulls/pullCommitSelection.ts";
 	import PullCommitListHeader from "#lib/components/repo/pulls/PullCommitListHeader.svelte";
 	import type { Range } from "#lib/components/ui/RangeSelector.svelte";
 	import type { SelectOption } from "#lib/components/ui/selectField.ts";
 	import type { GitRepoInfo } from "#lib/components/repo/types.ts";
+	import { preferredDiffFold } from "#lib/components/repo/diffFold.svelte.ts";
+	import { untrack } from "svelte";
 
 	interface Props {
 		repo: GitRepoInfo;
@@ -116,7 +117,11 @@
 				})
 			: undefined
 	);
-	const patchStream = $derived(browser && patchUrl ? getPatchStream(patchUrl) : undefined);
+	const patchStream = $derived(
+		browser && patchUrl && untrack(preferredDiffFold) === "expanded"
+			? getPatchStream(patchUrl)
+			: undefined
+	);
 
 	const refSearch = {
 		rich: true,
@@ -217,7 +222,7 @@
 			loading={diff.loading}
 			{patchUrl}
 			patch={patchStream}
-			treeCollapsed
+			treeOpen={false}
 			diffStyle={urlDiffStyle()}
 			onDiffStyle={showDiffStyle}
 		/>

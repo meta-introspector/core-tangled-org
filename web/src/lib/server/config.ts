@@ -1,5 +1,8 @@
 import * as env from "$app/env/private";
-import { knotOf, type KnotOrigin } from "#lib/api/syntax.ts";
+import { didOf, knotOf, type KnotOrigin } from "#lib/api/syntax.ts";
+import { DEFAULT_POCKET_DID } from "#lib/auth/services.ts";
+import type { Did } from "@atcute/lexicons/syntax";
+import type { EcPublicJwk } from "#lib/auth/jwk.ts";
 
 // accepts comma-separated entries, ignoring empties
 const list = (value: string | undefined): string[] => {
@@ -18,6 +21,9 @@ const limit = (value: string | undefined, fallback: number) => {
 	const parsed = Number(raw);
 	return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
 };
+
+const flag = (value: string | undefined) =>
+	["1", "true"].includes(value?.trim().toLowerCase() ?? "");
 
 const cleanUrl = (value: string | undefined, fallback: string) => {
 	const raw = value?.trim() || fallback;
@@ -46,6 +52,39 @@ const liarPdsUrl = (value: string | undefined): string => {
 	return raw;
 };
 
+export type OAuthClientKey = EcPublicJwk & { kid: string; d: string };
+
+const isClientKey = (key: unknown): key is OAuthClientKey => {
+	if (!key || typeof key !== "object") return false;
+	const { kty, crv, kid, x, y, d } = key as Record<string, unknown>;
+	return (
+		kty === "EC" &&
+		crv === "P-256" &&
+		[kid, x, y, d].every((value) => typeof value === "string" && value !== "")
+	);
+};
+
+// accepts a jwks object, an array, or a single key without echoing it on error
+const oauthClientKeys = (value: string | undefined): OAuthClientKey[] => {
+	const raw = value?.trim();
+	if (!raw) return [];
+	let parsed: unknown = null;
+	try {
+		parsed = JSON.parse(raw);
+	} catch {}
+	const keys = Array.isArray(parsed)
+		? parsed
+		: ((parsed as { keys?: unknown } | null)?.keys ?? [parsed]);
+	if (
+		!Array.isArray(keys) ||
+		keys.length === 0 ||
+		!keys.every(isClientKey) ||
+		new Set(keys.map((key) => key.kid)).size !== keys.length
+	)
+		throw new Error("OAUTH_CLIENT_JWKS must hold private P-256 JWKs, each with its own kid");
+	return keys.map(({ kty, crv, kid, x, y, d }) => ({ kty, crv, kid, x, y, d }));
+};
+
 export type WebConfig = {
 	bobbinUrl: string;
 	apiUrl: string;
@@ -71,6 +110,7 @@ export type WebConfig = {
 	/** where /sitemap.xml comes from when there is no SITEMAP worker binding */
 	sitemapUrl: string;
 	moderationServiceDid: string;
+	pocketServiceDid: Did;
 	primaryKnotHostname: string;
 	primarySpindleHostname: string;
 	turnstileSiteKey: string;
@@ -78,6 +118,11 @@ export type WebConfig = {
 	ssrDiffMaxBytes: number;
 	/** see UPSTREAM_TIMEOUT_MS */
 	upstreamTimeoutMs: number;
+	/** see SSR_MAX_IN_FLIGHT and its siblings */
+	ssrMaxInFlight: number;
+	ssrHeavyMaxInFlight: number;
+	ssrQueueMax: number;
+	ssrQueueWaitMs: number;
 	lookupCacheTtlMs: number;
 	hydrantSubscribeUrl: string;
 	migratorUrl: string;
@@ -99,6 +144,9 @@ export type WebConfig = {
 	otlpServiceName: string;
 	/** `key=value,key=value`, where cloud run's region comes in */
 	otlpResourceAttributes: string;
+	/** first key signs new sessions and empty keeps the client public */
+	oauthClientKeys: OAuthClientKey[];
+	oauthPrivateKeyJwt: boolean;
 };
 
 export type PublicWebConfig = Pick<
@@ -113,6 +161,7 @@ export type PublicWebConfig = Pick<
 	| "sitesUrl"
 	| "blobUrl"
 	| "moderationServiceDid"
+	| "pocketServiceDid"
 	| "primaryKnotHostname"
 	| "primarySpindleHostname"
 	| "turnstileSiteKey"
@@ -126,6 +175,7 @@ export type PublicWebConfig = Pick<
 > & {
 	/** camo has a secret, so markup can route images through it */
 	camoEnabled: boolean;
+	oauthClientAssertion: boolean;
 };
 
 type WebConfigEnv = {
@@ -149,6 +199,7 @@ type WebConfigEnv = {
 	SITEMAP_URL?: string;
 	OGRE_URL?: string;
 	MODERATION_SERVICE_DID?: string;
+	POCKET_SERVICE_DID?: string;
 	PRIMARY_KNOT?: string;
 	PRIMARY_SPINDLE?: string;
 	TURNSTILE_SITE_KEY?: string;
@@ -164,11 +215,22 @@ type WebConfigEnv = {
 	SVFE_OTLP_AUTH?: string;
 	SVFE_OTLP_SERVICE_NAME?: string;
 	OTEL_RESOURCE_ATTRIBUTES?: string;
+	OAUTH_CLIENT_JWKS?: string;
+	/** flip to private_key_jwt only after OAUTH_CLIENT_JWKS has rolled out to open tabs */
+	OAUTH_PRIVATE_KEY_JWT?: string;
 	/** diff payloads above this many bytes are not buffered through the ssr
 	 * worker; the page refetches them from the browser instead. "0" disables */
 	SSR_DIFF_MAX_BYTES?: string;
 	/** how long a server side GET waits for an upstream's headers. "0" turns it off */
 	UPSTREAM_TIMEOUT_MS?: string;
+	/** how many page and data requests one server runs at once, the rest wait or get a 503. unset or "0" lets all in */
+	SSR_MAX_IN_FLIGHT?: string;
+	/** a smaller budget for tree, blob, raw, commit, history and compare paths. unset or "0" puts them under SSR_MAX_IN_FLIGHT */
+	SSR_HEAVY_MAX_IN_FLIGHT?: string;
+	/** how many requests may wait for a slot in each budget */
+	SSR_QUEUE_MAX?: string;
+	/** how long a request waits for a slot before its 503 */
+	SSR_QUEUE_WAIT_MS?: string;
 	/** how long a server keeps handle and repo name lookups for every request. "0" turns it off */
 	LOOKUP_CACHE_TTL_MS?: string;
 	/** the hydrant jetstream whose identity and repo events drop those lookups early */
@@ -195,11 +257,16 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	emailDidToken: values.EMAIL_DID_TOKEN?.trim() ?? "",
 	sitemapUrl: cleanUrl(values.SITEMAP_URL, ""),
 	moderationServiceDid: values.MODERATION_SERVICE_DID?.trim() ?? "",
+	pocketServiceDid: didOf(values.POCKET_SERVICE_DID?.trim() || DEFAULT_POCKET_DID),
 	primaryKnotHostname: values.PRIMARY_KNOT?.trim() ?? "knot1.tangled.sh",
 	primarySpindleHostname: values.PRIMARY_SPINDLE?.trim() ?? "spindle.tangled.sh",
 	turnstileSiteKey: values.TURNSTILE_SITE_KEY?.trim() ?? "",
 	ssrDiffMaxBytes: limit(values.SSR_DIFF_MAX_BYTES, 5 * 1024 * 1024),
 	upstreamTimeoutMs: limit(values.UPSTREAM_TIMEOUT_MS, 15_000),
+	ssrMaxInFlight: limit(values.SSR_MAX_IN_FLIGHT, 0),
+	ssrHeavyMaxInFlight: limit(values.SSR_HEAVY_MAX_IN_FLIGHT, 0),
+	ssrQueueMax: limit(values.SSR_QUEUE_MAX, 64),
+	ssrQueueWaitMs: limit(values.SSR_QUEUE_WAIT_MS, 1_000),
 	lookupCacheTtlMs: limit(values.LOOKUP_CACHE_TTL_MS, 60_000),
 	hydrantSubscribeUrl: cleanUrl(
 		values.HYDRANT_SUBSCRIBE_URL,
@@ -208,14 +275,16 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	googleSiteVerification: list(values.GOOGLE_SITE_VERIFICATION),
 	liarPdsUrl: liarPdsUrl(values.LIAR_PDS_URL),
 	fosterKnotUrl: fosterKnotOrigin(values.FOSTER_KNOT_URL),
-	liarMock: ["1", "true"].includes(values.LIAR_MOCK?.trim().toLowerCase() ?? ""),
+	liarMock: flag(values.LIAR_MOCK),
 	posthogApiKey: values.POSTHOG_API_KEY?.trim() ?? "",
 	posthogHost: cleanUrl(values.POSTHOG_HOST, "https://eu.i.posthog.com"),
 	posthogEnv: values.POSTHOG_ENV?.trim() || "dev",
 	otlpEndpoint: cleanUrl(values.SVFE_OTLP_ENDPOINT, ""),
 	otlpAuth: values.SVFE_OTLP_AUTH?.trim() ?? "",
 	otlpServiceName: values.SVFE_OTLP_SERVICE_NAME?.trim() || "svfe",
-	otlpResourceAttributes: values.OTEL_RESOURCE_ATTRIBUTES?.trim() ?? ""
+	otlpResourceAttributes: values.OTEL_RESOURCE_ATTRIBUTES?.trim() ?? "",
+	oauthClientKeys: oauthClientKeys(values.OAUTH_CLIENT_JWKS),
+	oauthPrivateKeyJwt: flag(values.OAUTH_PRIVATE_KEY_JWT)
 });
 
 // every declared variable is present on $app/env/private, unset ones as undefined:
@@ -245,6 +314,7 @@ export const getPublicConfig = (platform?: App.Platform): PublicWebConfig => {
 		sitesUrl: config.sitesUrl,
 		blobUrl: config.blobUrl,
 		moderationServiceDid: config.moderationServiceDid,
+		pocketServiceDid: config.pocketServiceDid,
 		primaryKnotHostname: config.primaryKnotHostname,
 		primarySpindleHostname: config.primarySpindleHostname,
 		turnstileSiteKey: config.turnstileSiteKey,
@@ -255,6 +325,7 @@ export const getPublicConfig = (platform?: App.Platform): PublicWebConfig => {
 		liarPdsUrl: config.liarPdsUrl,
 		fosterKnotUrl: config.fosterKnotUrl,
 		liarMock: config.liarMock,
-		camoEnabled: config.camoSecret !== ""
+		camoEnabled: config.camoSecret !== "",
+		oauthClientAssertion: config.oauthClientKeys.length > 0
 	};
 };

@@ -72,9 +72,10 @@ type Engine struct {
 	cleanupMu sync.Mutex
 	cleanup   map[string][]cleanupFunc
 
-	debugMu   sync.Mutex
-	debug     map[string]debugTarget
-	debugAuth atomic.Pointer[DebugAuthorizer]
+	debugMu     sync.Mutex
+	debug       map[string]debugTarget
+	debugClosed bool
+	debugAuth   atomic.Pointer[DebugAuthorizer]
 }
 
 type Step struct {
@@ -604,7 +605,7 @@ func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.W
 		return engine.ClassifiedFailure(
 			engine.FailureClassUser,
 			engine.FailureReasonCommandFailed,
-			fmt.Errorf("User step error: exited with code %d", exitCode),
+			fmt.Errorf("The step exited with code %d.", exitCode),
 		)
 	}
 	return nil

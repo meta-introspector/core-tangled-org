@@ -53,7 +53,7 @@
 		}
 	});
 
-	const frame = "divide-y divide-border-default border-y border-border-default";
+	const frame = "border-y border-border-default md:divide-y md:divide-border-default";
 </script>
 
 {#snippet template(args: ComponentProps<typeof CommitRow>)}
@@ -66,7 +66,7 @@
 	name="With tags and pipeline"
 	args={{
 		tagsByCommit: { [commit.hash]: ["v1.0.0"] },
-		pipelineStatuses: Promise.resolve(pipelinesByCommitHash([commit.hash]))
+		pipelineStatuses: pipelinesByCommitHash([commit.hash])
 	}}
 />
 

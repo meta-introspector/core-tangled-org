@@ -20,9 +20,9 @@
 <Story name="Count" />
 <Story name="Count waiting" args={{ pipeline: waiting }} />
 
-<Story name="Link" args={{ link: true }} />
-<Story name="Link waiting" args={{ link: true, pipeline: waiting }} />
-<Story name="Link symbol" args={{ link: true, variant: "symbol", summary: "long" }} />
+<Story name="Plain" args={{ plain: true }} />
+<Story name="Plain waiting" args={{ plain: true, pipeline: waiting }} />
+<Story name="Plain symbol" args={{ plain: true, variant: "symbol", summary: "long" }} />
 
 <Story name="Symbol" args={{ variant: "symbol" }} />
 <Story name="Symbol long" args={{ variant: "symbol", summary: "long" }} />

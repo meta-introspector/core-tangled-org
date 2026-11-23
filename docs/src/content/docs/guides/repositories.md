@@ -22,7 +22,7 @@ organization instead. The name becomes the URL:
 The knot holds the git data, the issues and pull requests. When creating
 a repository, you can choose a knot to host the repository on:
 
-- **Host with Tangled** on `knot1.tangled.sh`, the default.
+- **Host with Tangled**, the default.
 - **Self-host your own knot** to keep the data on a server you control.
   See [Run a knot](/docs/self-hosting/knot/).
 
@@ -69,7 +69,7 @@ ref.
 
 **Settings → General → Rename** changes the display name of a
 repository. Old names will continue to work on the web as well as for
-clones, they will be simply be redirected. Git remotes will also
+clones, they will simply be redirected. Git remotes will also
 continue to work across renames.
 
 ## Deleting

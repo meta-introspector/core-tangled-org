@@ -392,12 +392,50 @@ in
             };
           };
 
+          namespace = {
+            enable = mkOption {
+              type = types.bool;
+              default = false;
+              description = "Enable the Namespace engine, running workflows in each repo owner's Namespace workspace via OIDC.";
+            };
+
+            workflowTimeout = mkOption {
+              type = types.str;
+              default = "30m";
+              description = "Maximum duration for a Namespace workflow.";
+            };
+
+            defaultMachine = mkOption {
+              type = types.str;
+              default = "linux/amd64:2x4";
+              description = "Default Namespace machine shape when a workflow does not pick one.";
+            };
+
+            computeEndpoint = mkOption {
+              type = types.str;
+              default = "https://us.compute.namespaceapis.com";
+              description = "Namespace compute API endpoint.";
+            };
+
+            defaultImage = mkOption {
+              type = types.str;
+              default = "docker.io/nixos/nix:latest";
+              description = "Default Linux OCI image for Namespace workflows.";
+            };
+
+            iamEndpoint = mkOption {
+              type = types.str;
+              default = "https://iam.namespaceapis.com";
+              description = "Namespace IAM API endpoint.";
+            };
+          };
+
           nixCache = {
             readUrls = mkOption {
               type = types.listOf types.str;
               default = [];
-              example = ["http://ncps.internal:8501" "ssh-ng://user@my-awesome-cache"];
-              description = "Nix binary cache URLs the Spindle guest should read from.";
+              example = ["https://cache.nixos.org" "http://ncps.internal:8501"];
+              description = "Nix binary cache URLs the Spindle guest should read from, http or https only. They replace cache.nixos.org, so list it too or guests build everything from source.";
             };
 
             trustedPublicKeys = mkOption {
@@ -942,11 +980,19 @@ in
           "SPINDLE_NIX_CACHE_RETENTION=${cfg.pipelines.nixCache.attic.retention}"
         ]
         ++ optionals (cfg.role != "executor" && cfg.logsAddr != null) ["SPINDLE_SERVER_LOGS_ADDR=${cfg.logsAddr}"]
-        # only the mill mints tokens; the key must not reach executor environments
-        ++ optionals (cfg.role == "mill") [
+        # executors never mint tokens and never run the namespace engine
+        ++ optionals (cfg.role != "executor") [
           "SPINDLE_OIDC_ISSUER=${cfg.oidc.issuer}"
           "SPINDLE_OIDC_KEY_PATH=${cfg.oidc.keyPath}"
           "SPINDLE_OIDC_KEY_ID=${cfg.oidc.keyId}"
+        ]
+        ++ optionals (cfg.role != "executor" && cfg.pipelines.namespace.enable) [
+          "SPINDLE_NAMESPACE_PIPELINES_ENABLED=true"
+          "SPINDLE_NAMESPACE_PIPELINES_WORKFLOW_TIMEOUT=${cfg.pipelines.namespace.workflowTimeout}"
+          "SPINDLE_NAMESPACE_PIPELINES_DEFAULT_MACHINE=${cfg.pipelines.namespace.defaultMachine}"
+          "SPINDLE_NAMESPACE_PIPELINES_COMPUTE_ENDPOINT=${cfg.pipelines.namespace.computeEndpoint}"
+          "SPINDLE_NAMESPACE_PIPELINES_DEFAULT_IMAGE=${cfg.pipelines.namespace.defaultImage}"
+          "SPINDLE_NAMESPACE_PIPELINES_IAM_ENDPOINT=${cfg.pipelines.namespace.iamEndpoint}"
         ]
         ++ optionals isDedicatedExecutor (connectionEnvironment cfg.executor);
 
@@ -1049,6 +1095,8 @@ in
                 LoadCredential = "mill-token:${executor.tokenFile}";
                 ExecStart = executorExecStart (executorServiceName name) service.package;
                 TimeoutStopSec = cfg.mill.drainTimeout + 510;
+                # the default control-group kill would SIGTERM the guest qemus the drain is waiting on
+                KillMode = "mixed";
                 Restart = "always";
               };
             }
@@ -1108,6 +1156,14 @@ in
             {
               assertion = cfg.mill.executors == {} || cfg.role == "mill";
               message = "services.tangled.spindle.mill.executors requires role mill";
+            }
+            {
+              assertion = !cfg.pipelines.namespace.enable || cfg.role != "executor";
+              message = "services.tangled.spindle.pipelines.namespace.enable cannot be set when role is executor";
+            }
+            {
+              assertion = !cfg.pipelines.namespace.enable || (cfg.oidc.issuer != "" && cfg.oidc.keyPath != "");
+              message = "services.tangled.spindle.pipelines.namespace.enable requires services.tangled.spindle.oidc.issuer and keyPath";
             }
             {
               assertion = cfg.executor == null || !hasPrefix "/nix/store/" cfg.executor.tokenFile;
@@ -1245,6 +1301,7 @@ in
                   then executorExecStart "spindle-executor" cfg.package
                   else "${pkgs.coreutils}/bin/env SPINDLE_ROLE=${cfg.role} SPINDLE_MILL_ARTIFACT_STORE=${cfg.mill.artifactStore} SPINDLE_MILL_DRAIN_TIMEOUT=${toString cfg.mill.drainTimeout}s ${cfg.package}/bin/spindle";
                 TimeoutStopSec = cfg.mill.drainTimeout + 510;
+                KillMode = mkIf isDedicatedExecutor "mixed";
                 Restart = "always";
                 RestartMode = mkIf (localExecutors != {}) "direct";
               };

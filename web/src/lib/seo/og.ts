@@ -229,7 +229,7 @@ export function issueCard(
 			authorHandle,
 			title: issue.title || "Issue",
 			issueNumber: issue.issueNumber ?? issue.rkey ?? "",
-			status: issue.state === "closed" ? "closed" : "open",
+			status: issue.state === "open" ? "open" : "closed",
 			createdAt: issue.createdAt,
 			avatarUrl: ogAvatarUrl(repo.ownerDid, appUrl),
 			authorAvatarUrl: issue.author?.avatar || ogAvatarUrl(authorDid, appUrl),

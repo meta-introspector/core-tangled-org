@@ -138,6 +138,7 @@ impl ManifestRecord {
 }
 
 #[derive(Serialize)]
+#[serde(tag = "$type", rename = "org.tangled.repo.manifest#declaration")]
 struct DeclarationEncoding<'a> {
     owner: &'a OwnerDid,
     name: &'a RepoName,

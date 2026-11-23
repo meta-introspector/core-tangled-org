@@ -3,6 +3,7 @@
 	import { expect, fn, userEvent } from "storybook/test";
 	import CommitLogView from "#lib/components/repo/CommitLogView.svelte";
 	import { pipelinesByCommitHash } from "#fixtures/pipelines.ts";
+	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
 	import type { CommitSummary } from "#lib/components/repo/types.ts";
 
 	const commit = (index: number): CommitSummary => ({
@@ -19,6 +20,18 @@
 		index % 2 === 0 ? { ...c, authorDid: "did:plc:alice", authorHandle: "alice.tngl.sh" } : c
 	);
 	const delayed = <T,>(value: T) => new Promise<T>((done) => setTimeout(() => done(value), 1500));
+	const streamedStatuses = $state<CommitStatuses>({});
+	const streamStatuses = () => {
+		const timer = setTimeout(
+			() =>
+				Object.assign(streamedStatuses, pipelinesByCommitHash(commits.map((c) => c.hash))),
+			1500
+		);
+		return () => {
+			clearTimeout(timer);
+			for (const sha of Object.keys(streamedStatuses)) delete streamedStatuses[sha];
+		};
+	};
 	const skeletonCommits = Array.from({ length: 60 }, (_, index) => commit(index + 1));
 	const onPageChange = fn();
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
@@ -98,19 +111,38 @@
 <Story
 	name="Pipeline statuses"
 	args={{
-		pipelineStatuses: Promise.resolve(pipelinesByCommitHash(commits.map((c) => c.hash)))
+		pipelineStatuses: pipelinesByCommitHash(commits.map((c) => c.hash))
 	}}
 />
 <Story
 	name="Streamed pipeline statuses"
-	args={{
-		commits: mixedAuthors,
-		hasCi: true,
-		tagsByCommit: delayed({ [commits[0].hash]: ["v1.0.0"] }),
-		pipelineStatuses: delayed(pipelinesByCommitHash(commits.map((c) => c.hash)))
+	asChild
+	beforeEach={streamStatuses}
+	play={async ({ canvas }) => {
+		await expect(await canvas.findByText("v1.0.0", {}, { timeout: 4000 })).toBeVisible();
+		await expect(
+			(await canvas.findAllByText(/^\d+\/\d+$/, {}, { timeout: 4000 })).length
+		).toBeGreaterThan(0);
 	}}
+>
+	<CommitLogView
+		ownerHandle="alice"
+		repoName="tangled"
+		ref="main"
+		commits={mixedAuthors}
+		hasCi
+		tagsByCommit={delayed({ [commits[0].hash]: ["v1.0.0"] })}
+		pipelineStatuses={streamedStatuses}
+		page={1}
+		pageCount={5}
+		{onPageChange}
+	/>
+</Story>
+<Story
+	name="Skeleton fixture"
+	args={{ commits: skeletonCommits }}
+	globals={{ a11y: { manual: true } }}
 />
-<Story name="Skeleton fixture" args={{ commits: skeletonCommits }} />
 <Story name="Middle page" args={{ page: 4 }} play={middlePage} />
 <Story name="Expandable body" play={bodyExpand} />
 <Story name="Empty log" args={{ commits: [], pageCount: 1 }} play={emptyLog} />

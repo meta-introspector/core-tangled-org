@@ -10,13 +10,14 @@ import (
 	"log/slog"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
-	"strings"
+
 	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/artifactstore"
 	"tangled.org/core/spindle/config"
@@ -128,6 +129,18 @@ func isCanceled(wfCtx context.Context) bool {
 	return errors.Is(context.Cause(wfCtx), ErrWorkflowCanceled)
 }
 
+func timeoutMessage(err error) string {
+	if err == nil {
+		return ""
+	}
+	switch msg := err.Error(); msg {
+	case ErrTimedOut.Error(), context.DeadlineExceeded.Error():
+		return ""
+	default:
+		return msg
+	}
+}
+
 // for when recording early wf cancellations
 func writeWfError(db *db.DB, n *notifier.Notifier, l *slog.Logger, wfCtx context.Context, wid models.WorkflowId, phase string, err error) {
 	l = l.With("wid", wid, "phase", phase)
@@ -139,7 +152,7 @@ func writeWfError(db *db.DB, n *notifier.Notifier, l *slog.Logger, wfCtx context
 		}
 	case errors.Is(err, ErrTimedOut) || errors.Is(wfCtx.Err(), context.DeadlineExceeded):
 		l.InfoContext(wfCtx, "workflow timed out")
-		if dbErr := db.StatusTimeout(wid, n); dbErr != nil {
+		if dbErr := db.StatusTimeout(wid, timeoutMessage(err), n); dbErr != nil {
 			l.ErrorContext(wfCtx, "failed to set workflow status to timeout", "err", dbErr)
 		}
 	default:
@@ -174,6 +187,18 @@ type WorkflowDebugKeyBinder interface {
 	BindWorkflowDebugKeys(wf *models.Workflow, check func(ctx context.Context, key []byte) bool) error
 }
 
+type EngineIDTokenAudiencer interface {
+	EngineIDTokenAudience() string
+}
+
+type OwnerBilledEngine interface {
+	OwnerBilled()
+}
+
+type QueuingEngine interface {
+	QueuesItself()
+}
+
 type metricEngineNamer interface {
 	MetricEngineName() string
 }
@@ -194,7 +219,7 @@ func engineName(eng models.Engine) string {
 
 func boundEngineName(name string) string {
 	switch name {
-	case "dummy", "microvm", "nixery":
+	case "dummy", "microvm", "namespace", "nixery":
 		return name
 	default:
 		return "unknown"
@@ -527,6 +552,17 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					}
 				}
 
+				if a, ok := eng.(EngineIDTokenAudiencer); ok && pipeline.MintIDToken != nil && isTrustedRepo {
+					token, mintErr := pipeline.MintIDToken(workflowTimeout, a.EngineIDTokenAudience(), engineName(eng))
+					if mintErr != nil {
+						wl.ErrorContext(wfCtx, "failed to mint the engine's id token", "wid", wid, "err", mintErr)
+						err = mintErr
+						setTerminalError("minting engine id token", mintErr)
+						return
+					}
+					w.EngineIDToken = token
+				}
+
 				wl.InfoContext(wfCtx, "waiting for slot", "wid", wid)
 
 				if s, ok := eng.(WorkflowSlotter); ok {
@@ -540,8 +576,9 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 				}
 
 				// after the slot, or every queued run could pass this before any of them bills
-				minutesBilled := qm != nil && quotaIdentity.Valid()
-				if qm != nil && !minutesBilled {
+				_, ownerBilled := eng.(OwnerBilledEngine)
+				minutesBilled := qm != nil && quotaIdentity.Valid() && !ownerBilled
+				if qm != nil && !minutesBilled && !ownerBilled {
 					wl.WarnContext(wfCtx, "workflow has no valid owner and repo identity, so its ci minutes are neither checked nor billed")
 				}
 				if minutesBilled {
@@ -590,7 +627,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 				// steps and the log mask exactly like a vault secret
 				stepSecrets := allSecrets
 				if pipeline.MintIDToken != nil && isTrustedRepo && w.Audience != "" {
-					token, mintErr := pipeline.MintIDToken(runBudget, w.Audience)
+					token, mintErr := pipeline.MintIDToken(runBudget, w.Audience, "")
 					if mintErr != nil {
 						wl.ErrorContext(wfCtx, "failed to mint an id token", "wid", wid, "err", mintErr)
 						setTerminalError("minting id token", mintErr)
@@ -605,6 +642,10 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 							fileLogger.AddSecretValues(token)
 						}
 					}
+				}
+
+				if fileLogger, ok := wfLogger.(*models.FileWorkflowLogger); ok && w.EngineIDToken != "" {
+					fileLogger.AddSecretValues(w.EngineIDToken)
 				}
 
 				// attic being down costs the run its cache, not its result

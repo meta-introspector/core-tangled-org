@@ -14,10 +14,28 @@ const (
 	GitTemp2GetCommitStatsNSID = "sh.tangled.git.temp2.getCommitStats"
 )
 
+// GitTemp2GetCommitStats_Commit is a "commit" in the sh.tangled.git.temp2.getCommitStats schema.
+type GitTemp2GetCommitStats_Commit struct {
+	AuthoredAt string `json:"authoredAt" cborgen:"authoredAt"`
+	Sha        string `json:"sha" cborgen:"sha"`
+	Subject    string `json:"subject" cborgen:"subject"`
+}
+
+// GitTemp2GetCommitStats_CommitGroup is a "commitGroup" in the sh.tangled.git.temp2.getCommitStats schema.
+type GitTemp2GetCommitStats_CommitGroup struct {
+	Commits int64 `json:"commits" cborgen:"commits"`
+	// recent: Most recent of these commits.
+	Recent []*GitTemp2GetCommitStats_Commit `json:"recent" cborgen:"recent"`
+	// repos: Every repo these commits were found in.
+	Repos []string `json:"repos" cborgen:"repos"`
+}
+
 // GitTemp2GetCommitStats_Month is a "month" in the sh.tangled.git.temp2.getCommitStats schema.
 type GitTemp2GetCommitStats_Month struct {
 	// commits: Commits attributed to the actor during this month.
 	Commits int64 `json:"commits" cborgen:"commits"`
+	// groups: The month's commits grouped by the set of repos they were found in, busiest first.
+	Groups []*GitTemp2GetCommitStats_CommitGroup `json:"groups" cborgen:"groups"`
 	// start: Start of this UTC calendar month.
 	Start string `json:"start" cborgen:"start"`
 }

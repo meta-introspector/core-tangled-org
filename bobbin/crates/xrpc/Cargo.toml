@@ -53,3 +53,6 @@ bs58 = { workspace = true }
 k256 = { workspace = true }
 url = { workspace = true }
 wiremock = { workspace = true }
+
+[lints]
+workspace = true

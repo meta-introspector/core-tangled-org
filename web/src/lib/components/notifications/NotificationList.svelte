@@ -7,6 +7,7 @@
 	import LayerCardSecondary from "#lib/components/ui/LayerCardSecondary.svelte";
 	import NotificationItem from "#lib/components/notifications/NotificationItem.svelte";
 	import notificationsNotificationlistSkeletonFixture from "#lib/bones/notifications-notificationlist--skeleton-fixture.bones.json";
+	import notificationsListSkeletonFixture from "#lib/bones/notifications-notificationlist--list-skeleton-fixture.bones.json";
 	import notificationsSociallistSkeletonFixture from "#lib/bones/notifications-notificationlist--social-skeleton-fixture.bones.json";
 	import Bones from "#lib/components/ui/Bones.svelte";
 	import { formatCount } from "#lib/format.ts";
@@ -33,14 +34,17 @@
 	}: Props = $props();
 
 	const empty = $derived(notifications.length === 0);
+	const skeleton = $derived(
+		title === "social"
+			? notificationsSociallistSkeletonFixture
+			: title
+				? notificationsNotificationlistSkeletonFixture
+				: notificationsListSkeletonFixture
+	);
 </script>
 
 {#if loading}
-	<Bones
-		capture={title === "social"
-			? notificationsSociallistSkeletonFixture
-			: notificationsNotificationlistSkeletonFixture}
-	/>
+	<Bones capture={skeleton} />
 {:else if title || unreadCount > 0}
 	<LayerCard as="section" class="self-start">
 		<LayerCardSecondary class="justify-between">

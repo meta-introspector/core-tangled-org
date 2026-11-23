@@ -1,4 +1,6 @@
 ---
+// SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+// SPDX-License-Identifier: LicenseRef-Tangled-Brand
 import { render } from "astro:content";
 import Base from "../layouts/Base.astro";
 import Avatar from "$lib/components/ui/Avatar.svelte";
@@ -15,14 +17,14 @@ export const getStaticPaths = async () =>
 
 const { post } = Astro.props;
 const { Content } = await render(post);
-const { title, subtitle, date, authors, image, video, draft, slug } = post.data;
+const { title, subtitle, date, authors, image, ogImage, video, draft, slug } = post.data;
 const document = documentUri(post);
 ---
 
 <Base
 	title={`${title} · The Tangled Blog`}
 	description={subtitle}
-	{image}
+	image={ogImage ?? image}
 	{video}
 	type="article"
 	published={date}

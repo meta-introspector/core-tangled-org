@@ -16,10 +16,8 @@ const replaceStatuses = (current: CommitStatuses, updated: CommitStatuses) => {
 	Object.assign(current, updated);
 };
 
-export const liveCommitStatuses = (
-	target: () => Promise<CommitStatusTarget>
-): Promise<CommitStatuses> => {
-	if (!browser) return Promise.resolve({});
+export const liveCommitStatuses = (target: () => Promise<CommitStatusTarget>): CommitStatuses => {
+	if (!browser) return {};
 
 	const current = $state<CommitStatuses>({});
 	$effect(() => {
@@ -64,5 +62,5 @@ export const liveCommitStatuses = (
 		};
 	});
 
-	return Promise.resolve(current);
+	return current;
 };

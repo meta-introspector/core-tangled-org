@@ -115,7 +115,7 @@
 <Story
 	name="Pipeline status"
 	args={{
-		pipelineStatuses: Promise.resolve(pipelinesByCommitHash([fullCommit.hash]))
+		pipelineStatuses: pipelinesByCommitHash([fullCommit.hash])
 	}}
 />
 

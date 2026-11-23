@@ -50,6 +50,34 @@ func TestKnotOf(t *testing.T) {
 	}
 }
 
+type purgeCounter struct {
+	identity.Directory
+	purged int
+}
+
+func (d *purgeCounter) Purge(ctx context.Context, a syntax.AtIdentifier) error {
+	d.purged++
+	return d.Directory.Purge(ctx, a)
+}
+
+func TestKnotOfFreshDropsTheCachedDocumentOncePerCooldown(t *testing.T) {
+	dir := identity.NewMockDirectory()
+	dir.Insert(identity.Identity{DID: testRepo, Services: map[string]identity.ServiceEndpoint{
+		"tangled_knot": {Type: "TangledKnot", URL: "https://knot.test"},
+	}})
+	counted := &purgeCounter{Directory: dir}
+	c := New(counted, nil, false)
+
+	for range 3 {
+		if k, err := c.KnotOfFresh(context.Background(), testRepo); err != nil || k.Host != "knot.test" {
+			t.Fatalf("KnotOfFresh = %+v, %v, want knot.test", k, err)
+		}
+	}
+	if counted.purged != 1 {
+		t.Fatalf("document dropped %d times, want once within the cooldown", counted.purged)
+	}
+}
+
 func TestKnotOfWithoutService(t *testing.T) {
 	for name, services := range map[string]map[string]identity.ServiceEndpoint{
 		"none":              {},

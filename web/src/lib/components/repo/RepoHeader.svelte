@@ -82,7 +82,7 @@
 	</div>
 {/snippet}
 
-<section class="mb-xs px-md py-xs">
+<section class="mb-xs shrink-0 px-md py-xs">
 	<div class="mb-xs flex flex-col items-start justify-between gap-md sm:flex-row sm:items-center">
 		<div class="flex w-full min-w-0 flex-col gap-xs sm:flex-1">
 			<OwnerTitle

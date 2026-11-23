@@ -209,6 +209,10 @@ mkdir -p "$TEMP_DIR/image"
 tar -C "$TEMP_DIR/image" -xzf "$TARBALL_PATH"
 IMAGE_SPEC_JSON="$TEMP_DIR/image/spec.json"
 
+log "build shared guest tools disk"
+TOOLS_DISK_DIR=$(nix build .#spindle-tools-disk --no-link --print-out-paths)
+ln -s "$TOOLS_DISK_DIR"/*.squashfs "$TEMP_DIR/"
+
 log "build alpine microvm image tarball"
 ALPINE_TARBALL_PATH=$(nix build .#spindle-alpine-image-tarball --no-link --print-out-paths)
 mkdir -p "$TEMP_DIR/alpine-image"
@@ -817,6 +821,25 @@ test_activation_cached_realize() {
     echo "success: second run realized the cached NixOS config from the cache and sshd came up"
 }
 
+GIT_SUBMODULE_SMOKE='
+cd /workspace
+export GIT_AUTHOR_NAME=spindle GIT_AUTHOR_EMAIL=spindle@example.invalid
+export GIT_COMMITTER_NAME=$GIT_AUTHOR_NAME GIT_COMMITTER_EMAIL=$GIT_AUTHOR_EMAIL
+git init -q child
+printf "submodule contents\n" > child/fixture
+git -C child add fixture
+git -C child commit -qm child
+git init -q parent
+git -C parent -c protocol.file.allow=always submodule add -q /workspace/child checkout
+git -C parent commit -qam parent
+git clone -q parent clone
+git -C clone -c protocol.file.allow=always submodule update --init --recursive
+test "$(cat clone/checkout/fixture)" = "submodule contents"
+git_bin=$(readlink /usr/local/bin/git)
+nix-store --check-validity "${git_bin%/bin/git}"
+echo "git submodule and tools registration ok"
+'
+
 test_alpine() {
     local hello_path
     hello_path=$(nix-build -E 'with import <nixpkgs> {}; hello' --no-out-link)
@@ -829,7 +852,11 @@ hello_path=$1
 echo "release=$(cat /etc/alpine-release)"
 echo "user=$(id -un)"
 git version
-bash -c "echo bash=\$BASH_VERSION"
+/bin/bash -c "echo bash=\$BASH_VERSION"
+printf "tools disk smoke\n" | zstd -q -o /workspace/tools.zst
+zstdgrep -q "tools disk smoke" /workspace/tools.zst
+echo "zstdgrep ok"
+'"$GIT_SUBMODULE_SMOKE"'
 touch /workspace/write-test
 echo "workspace writable"
 git ls-remote https://tangled.org/@tangled.org/core HEAD >/dev/null
@@ -842,7 +869,7 @@ echo "ran=$("$hello_path/bin/hello")"
 ' sh "$hello_path") || return 1
 
     check_needles "$out" \
-        "release=" "user=spindle-workflow" "git version" "bash=" \
+        "release=" "user=spindle-workflow" "git version" "bash=" "zstdgrep ok" "git submodule and tools registration ok" \
         "workspace writable" "git over https ok" "apk ok" "ran=Hello, world!" || return 1
     echo "success: alpine guest booted, ran as workflow user, wrote workspace, cloned + installed over the network, and substituted+ran a package from cache.nixos.org over HTTPS"
 }
@@ -998,6 +1025,7 @@ echo "release=$(cat /etc/almalinux-release)"
 echo "user=$(id -un)"
 git version
 bash -c "echo bash=\$BASH_VERSION"
+'"$GIT_SUBMODULE_SMOKE"'
 touch /workspace/write-test
 echo "workspace writable"
 git ls-remote https://tangled.org/@tangled.org/core HEAD >/dev/null
@@ -1016,7 +1044,7 @@ echo "ran=$("$hello_path/bin/hello")"
 ' sh "$hello_path") || return 1
 
     check_needles "$out" \
-        "release=" "user=spindle-workflow" "git version" "bash=" \
+        "release=" "user=spindle-workflow" "git version" "bash=" "git submodule and tools registration ok" \
         "workspace writable" "git over https ok" "dnf ok" "root overlay on disk" "rootfs larger than ram backed" "ran=Hello, world!" || return 1
     echo "success: almalinux10 guest booted, ran as workflow user, wrote workspace, cloned + installed over the network, and substituted+ran a package from cache.nixos.org over HTTPS"
 }

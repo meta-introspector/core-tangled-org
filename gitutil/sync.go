@@ -92,6 +92,9 @@ func SparseSync(ctx context.Context, cloneUri, path, rev string, sparse ...strin
 	if rev == "" {
 		rev = "HEAD"
 	}
+	if exist && checkedOutAt(ctx, path, rev) {
+		return nil
+	}
 	setup := func() error {
 		if err := os.MkdirAll(path, 0o755); err != nil {
 			return fmt.Errorf("mkdir repo dir: %w", err)
@@ -141,6 +144,15 @@ func SparseSync(ctx context.Context, cloneUri, path, rev string, sparse ...strin
 		return fmt.Errorf("git checkout: %w", err)
 	}
 	return nil
+}
+
+// handlePush syncs the same commit up to three times before running workflows
+func checkedOutAt(ctx context.Context, path, rev string) bool {
+	if !Rev(rev).IsObjectID() {
+		return false
+	}
+	head, err := Output(ctx, "-C", path, "rev-parse", "--verify", "--quiet", "HEAD")
+	return err == nil && strings.TrimSpace(string(head)) == rev
 }
 
 // a clone can't fetch objects of the other hash, so match the remote's format

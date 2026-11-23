@@ -8,7 +8,7 @@ type PipelineSpec struct {
 }
 
 type CloneSpec struct {
-	Depth      int64 `json:"depth"`
+	Depth      int32 `json:"depth"`
 	Skip       bool  `json:"skip"`
 	Submodules bool  `json:"submodules"`
 	Tags       bool  `json:"tags"`
@@ -20,6 +20,7 @@ type WorkflowSpec struct {
 	Clone    *CloneSpec `json:"clone"`
 	Engine   string     `json:"engine"`
 	Name     string     `json:"name"`
+	File     string     `json:"file,omitempty"`
 	Raw      string     `json:"raw"`
 	RunsOn   []string   `json:"runsOn,omitempty"`
 }

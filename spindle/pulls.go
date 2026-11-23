@@ -437,7 +437,7 @@ func (s *Spindle) triggerPullPipeline(ctx context.Context, repo *db.Repo, ev db.
 	if !allowed {
 		l.Info("blocking pull-triggered pipeline until approved", "actor", ev.Sender, "author", ev.Author)
 	}
-	pipelineId, err := s.runPipeline(ctx, ev.Pipeline, repo.RepoDid, trigger, nil, cloneUri, repoPath, ev.Head.Sha, nil, triggerRepo, !allowed)
+	pipelineId, err := s.runPipeline(ctx, ev.Pipeline, repo.RepoDid, &workflow.Compiler{Trigger: trigger}, cloneUri, repoPath, ev.Head.Sha, nil, triggerRepo, !allowed)
 	switch {
 	case errors.Is(err, errRevRefused), errors.Is(err, db.ErrBannedSubject):
 		l.Warn("dropping pull trigger", "sha", ev.Head.Sha, "err", err)

@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import { expect, userEvent, waitFor } from "storybook/test";
+	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import MarkdownEditor from "#lib/components/ui/MarkdownEditor.svelte";
 	import type { PlayContext } from "#storybook/play.ts";
 
@@ -26,6 +26,110 @@
 <Story name="Preview" args={{ value: content, preview: true }} />
 <Story name="Disabled" args={{ value: content, disabled: true }} />
 <Story name="Without toolbar" args={{ value: content, toolbar: false }} />
+<Story
+	name="Keyboard focus order"
+	play={async ({ canvas, canvasElement }) => {
+		const textarea = textareaOf(canvas);
+		(canvasElement.ownerDocument.activeElement as HTMLElement | null)?.blur();
+		await userEvent.tab();
+		await expect(textarea).toHaveFocus();
+		await userEvent.type(textarea, "hello");
+		await userEvent.tab();
+		await expect(canvasElement).not.toContainElement(
+			canvasElement.ownerDocument.activeElement as HTMLElement
+		);
+		await userEvent.tab({ shift: true });
+		await expect(textarea).toHaveFocus();
+		await userEvent.tab({ shift: true });
+		await expect(canvas.getByRole("switch", { name: "Preview" })).toHaveFocus();
+		await userEvent.tab();
+		await expect(textarea).toHaveFocus();
+	}}
+/>
+<Story
+	name="Selection toolbar"
+	args={{ toolbar: "selection", rows: 3 }}
+	play={async ({ canvas, canvasElement }) => {
+		const textarea = textareaOf(canvas);
+		const bar = () =>
+			canvasElement.ownerDocument.querySelector<HTMLElement>('[role="toolbar"][popover]')!;
+		await userEvent.type(textarea, "hello world");
+		await expect(canvas.queryByRole("switch", { name: "Preview" })).toBeNull();
+		await expect(bar()).not.toBeVisible();
+		textarea.setSelectionRange(0, 5);
+		textarea.dispatchEvent(new Event("select"));
+		await waitFor(() => expect(bar()).toBeVisible());
+		await userEvent.click(within(bar()).getByRole("button", { name: "Bold" }));
+		await expect(textarea).toHaveValue("**hello** world");
+		await expect(textarea).toHaveFocus();
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(bar()).not.toBeVisible());
+		textarea.setSelectionRange(0, 0);
+		textarea.dispatchEvent(new Event("select"));
+		await waitFor(() => expect(bar()).not.toBeVisible());
+	}}
+/>
+<Story
+	name="Selection toolbar blocks"
+	args={{ toolbar: "selection", rows: 3 }}
+	play={async ({ canvas, canvasElement }) => {
+		const textarea = textareaOf(canvas);
+		const bar = () =>
+			canvasElement.ownerDocument.querySelector<HTMLElement>('[role="toolbar"][popover]')!;
+		await userEvent.type(textarea, "one{Enter}two");
+		textarea.setSelectionRange(0, 7);
+		textarea.dispatchEvent(new Event("select"));
+		await waitFor(() => expect(bar()).toBeVisible());
+		await userEvent.click(within(bar()).getByRole("button", { name: "Bulleted list" }));
+		await expect(textarea).toHaveValue("- one\n- two");
+		await userEvent.click(within(bar()).getByRole("button", { name: "Quote" }));
+		await expect(textarea).toHaveValue("> - one\n> - two");
+		await userEvent.click(within(bar()).getByRole("button", { name: "Quote" }));
+		await expect(textarea).toHaveValue("- one\n- two");
+	}}
+/>
+<Story
+	name="Slash commands"
+	args={{ toolbar: "selection", rows: 3 }}
+	play={async ({ canvas }) => {
+		const textarea = textareaOf(canvas);
+		const commands = () => within(document.body).queryByRole("listbox", { name: "Formatting" });
+		await userEvent.type(textarea, "/");
+		const list = await waitFor(() => commands()!);
+		const options = within(list).getAllByRole("option");
+		await expect(options[0]).toHaveTextContent("Heading 1");
+		await userEvent.keyboard("{ArrowUp}");
+		const last = options[options.length - 1];
+		await expect(last).toHaveAttribute("aria-selected", "true");
+		await waitFor(() => {
+			const box = list.getBoundingClientRect();
+			const item = last.getBoundingClientRect();
+			expect(item.bottom).toBeLessThanOrEqual(box.bottom + 1);
+		});
+		await userEvent.keyboard("{Escape}");
+		await userEvent.clear(textarea);
+		await userEvent.type(textarea, "title{Enter}/h2");
+		await waitFor(() => expect(within(commands()!).getAllByRole("option")).toHaveLength(1));
+		await userEvent.keyboard("{Enter}");
+		await expect(textarea).toHaveValue("title\n## ");
+		await userEvent.clear(textarea);
+		await userEvent.type(textarea, "/hr{Enter}");
+		await expect(textarea).toHaveValue("---");
+		await userEvent.clear(textarea);
+		await userEvent.type(textarea, "/zzz");
+		await waitFor(() => expect(list.closest("[popover]")).not.toBeVisible());
+		await userEvent.keyboard("{Enter}");
+		await expect(textarea).toHaveValue("/zzz\n");
+	}}
+/>
+<Story
+	name="Without slash commands"
+	play={async ({ canvas }) => {
+		await userEvent.type(textareaOf(canvas), "/");
+		const panel = document.body.querySelector('[role="listbox"]')?.closest("[popover]");
+		await expect(panel).not.toBeVisible();
+	}}
+/>
 <Story
 	name="Formatting"
 	play={async ({ canvas }) => {
@@ -83,6 +187,6 @@
 		await waitFor(() => expect(tip()?.matches(":popover-open")).toBe(true));
 		await userEvent.click(trigger);
 		await waitFor(() => expect(canvas.getByRole("menu")).toBeVisible());
-		await expect(tip()?.matches(":popover-open")).toBe(false);
+		await waitFor(() => expect(tip()?.matches(":popover-open")).toBe(false));
 	}}
 />

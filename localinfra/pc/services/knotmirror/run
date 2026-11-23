@@ -11,8 +11,6 @@ export KNOTMIRROR_PLC_URL=$TNGL_PLC_URL
 export KNOTMIRROR_REDIS_URL=redis://127.0.0.1:$TNGL_REDIS_PORT
 export KNOTMIRROR_DATABASE_URL=postgres://tnglr:tnglr@127.0.0.1:$TNGL_PG_PORT/gitmirror
 export KNOTMIRROR_HYDRANT_URL=ws://127.0.0.1:$TNGL_HYDRANT_PORT
-# zoekt only learns about a push when knotmirror asks it to index
-export KNOTMIRROR_ZOEKT_URL=http://127.0.0.1:$TNGL_ZOEKT_TNGL_INDEXSERVER_PORT
 # knot2 and plc are on loopback, which the outbound checks refuse unless this is set
 export KNOTMIRROR_KNOT_ALLOW_PRIVATE=true
 export KNOTMIRROR_KNOT_REQUIRE_HTTPS=false

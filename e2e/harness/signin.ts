@@ -66,12 +66,16 @@ const send = (
 		return { status: response.statusCode, headers: response.headers, body: parseBody(text) };
 	});
 
-const clientMetadata = once(async () =>
-	ok(
+const orgSessionOnly = "account:*?action=manage";
+
+const clientMetadata = once(async () => {
+	const client = ok(
 		"the web's client metadata",
 		await send(`${config.webUrl}/oauth-client-metadata.json`, "GET")
-	)
-);
+	);
+	const loginScopes = client.scope.split(" ").filter((scope: string) => scope !== orgSessionOnly);
+	return { ...client, scope: loginScopes.join(" ") };
+});
 
 const authServer = once(async () => {
 	const resource = ok(

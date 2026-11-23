@@ -118,11 +118,11 @@ describe("loadDiff", () => {
 		expect(diff.contents).toEqual({ oldRef: "base", newRef: "head" });
 		expect(diff.files.map((file) => file.kind)).toEqual([
 			"changed",
-			"new",
 			"deleted",
-			"renamed"
+			"renamed",
+			"new"
 		]);
-		expect(diff.files[3].oldName).toBe("old.ts");
+		expect(diff.files[2].oldName).toBe("old.ts");
 		// every renderable file carries the two sides a later fetch needs
 		expect(diff.files.every((file) => file.sides !== undefined)).toBe(true);
 		// the whole point: metadata costs one request, no blob reads at all
@@ -182,11 +182,28 @@ describe("loadDiff", () => {
 		const diff = await loadDiff(deps, diffSpec);
 
 		expect(diff.files.map((file) => file.note)).toEqual([
+			"This file is too large to display.",
 			"This is a binary file and will not be displayed.",
-			"Submodule pointer, not shown.",
-			"This file is too large to display."
+			"Submodule pointer, not shown."
 		]);
 		expect(diff.files.every((file) => file.sides === undefined)).toBe(true);
+	});
+
+	it("orders the files by path", async () => {
+		const file = (path: string) => ({
+			lhsSrc: src(path),
+			rhsSrc: src(path),
+			hunks: [],
+			hasSyntacticChanges: false
+		});
+		const { deps } = harness(
+			[file("src/b.ts"), file("README"), file("src/a.ts"), file("a.ts")],
+			{}
+		);
+
+		const diff = await loadDiff(deps, diffSpec);
+
+		expect(diff.files.map((f) => f.name)).toEqual(["README", "a.ts", "src/a.ts", "src/b.ts"]);
 	});
 
 	it("marks an interdiff's left side as arriving inline", async () => {

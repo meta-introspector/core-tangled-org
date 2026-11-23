@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { onMount } from "svelte";
 	import {
-		filterCommentsByCommit,
+		filterComments,
 		groupByVersion,
+		type CommentFilter,
 		type CommentView
 	} from "#lib/components/comment/comments.ts";
-	import type { CommitSummary } from "#lib/components/repo/types.ts";
 	import type { KnotOrigin } from "#lib/api/syntax.ts";
 	import type { Blob } from "@atcute/lexicons/interfaces";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
@@ -21,6 +21,8 @@
 	import { RAIL_DURATION, railEasing } from "#lib/motion/spring.ts";
 	import TicketEvent from "#lib/components/repo/tickets/TicketEvent.svelte";
 	import type { TicketEvent as TicketEventData } from "#lib/components/repo/tickets/ticketEvents.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import type { ResolvedPathname } from "$app/types";
 
 	interface PullVersion {
 		base: string;
@@ -35,12 +37,12 @@
 		knot?: KnotOrigin;
 		currentVersion: number;
 		versions: PullVersion[];
+		versionHref: (version: number) => ResolvedPathname;
 		comments: CommentView[];
 		events?: TicketEventData[];
-		// the commits a comment's pin can name, so a filter sees the commit and not the oid
-		commits: CommitSummary[];
-		pipelineStatuses?: Promise<CommitStatuses>;
-		filter?: (commit: CommitSummary) => boolean;
+		pipelineStatuses?: CommitStatuses;
+		filter: CommentFilter;
+		preferChangeId?: boolean;
 		onUpdateComment: (edited: CommentView, blobs: Blob[]) => Promise<void>;
 		onDeleteComment: (comment: CommentView) => Promise<void>;
 	}
@@ -52,16 +54,17 @@
 		knot,
 		currentVersion,
 		versions,
+		versionHref,
 		comments,
 		events = [],
-		commits,
 		pipelineStatuses,
 		filter,
+		preferChangeId,
 		onUpdateComment,
 		onDeleteComment
 	}: Props = $props();
 
-	const visible = $derived(filterCommentsByCommit(comments, commits, filter));
+	const visible = $derived(filterComments(comments, filter));
 	const groups = $derived(
 		groupByVersion(
 			[
@@ -71,7 +74,7 @@
 					createdAt: comment.createdAt,
 					comment
 				})),
-				...(filter
+				...(filter.hideGeneral
 					? []
 					: events.map((event) => ({
 							kind: "event" as const,
@@ -91,7 +94,7 @@
 	});
 </script>
 
-<div class="space-y-md px-xs pt-xs pb-48 max-sm:pb-xs">
+<div class="space-y-md px-2xs pt-md pb-xs">
 	{#each groups as group (group.version ?? "pre")}
 		<div
 			in:revealHeight={{
@@ -103,11 +106,17 @@
 			{#if group.version && group.version > 0}
 				<Separator variant="line" />
 			{/if}
-			<div data-testid="roundGroup" data-version={group.version} class="space-y-xs">
+			<div
+				data-testid="roundGroup"
+				data-version={group.version}
+				class="group/version space-y-xs"
+			>
 				{#if group.version !== undefined}
 					{@const isActive = group.version === currentVersion}
 					{@const version = versions[group.version]}
-					<div class="flex h-6 items-center justify-between px-xs">
+					<div
+						class="flex h-6 items-center justify-between gap-xs px-xs typography-paragraph-small"
+					>
 						<div class="flex items-center gap-xs">
 							<span
 								data-testid="roundLabel"
@@ -116,19 +125,28 @@
 							>
 							<TimeAgo class="text-foreground-subtle" value={version.createdAt} />
 						</div>
-						{#if pipelineStatuses}
-							{#await pipelineStatuses then statuses}
-								{#if statuses[version.head]}
-									<PipelineWorkflows
-										{ownerHandle}
-										{repoName}
-										size="mini"
-										variant="symbol"
-										pipeline={statuses[version.head]}
-									/>
-								{/if}
-							{/await}
-						{/if}
+						<div class="flex items-center gap-xs">
+							{#if pipelineStatuses?.[version.head]}
+								<PipelineWorkflows
+									{ownerHandle}
+									{repoName}
+									size="mini"
+									variant="symbol"
+									pipeline={pipelineStatuses[version.head]}
+								/>
+							{/if}
+							{#if !isActive}
+								<Button
+									variant="ghost"
+									size="mini"
+									href={versionHref(group.version)}
+									data-sveltekit-noscroll
+									data-sveltekit-reset="false"
+									class="opacity-0 transition-[opacity,scale,background-color,color] group-focus-within/version:opacity-100 group-hover/version:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100"
+									>View v{group.version}</Button
+								>
+							{/if}
+						</div>
 					</div>
 				{/if}
 				{#each group.items as item (item.id)}
@@ -148,6 +166,7 @@
 								onedit={onUpdateComment}
 								ondelete={onDeleteComment}
 								active={group.version === currentVersion}
+								{preferChangeId}
 							/>
 						</div>
 					{/if}
@@ -158,7 +177,7 @@
 	{#if !visible.length}
 		<EmptyState
 			size="inline"
-			message={filter ? "No comments on these commits." : "No comments yet."}
+			message={comments.length ? "No comments match the filters." : "No comments yet."}
 			class="p-xs"
 		/>
 	{/if}

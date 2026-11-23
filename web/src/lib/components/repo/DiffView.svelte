@@ -1,6 +1,8 @@
 <script lang="ts">
 	const iconOnlyNarrow =
 		"@max-[42rem]/toolbar:w-[calc(1.75rem-var(--seg-inset,0px))] @max-[42rem]/toolbar:px-0";
+	const pressedClass =
+		"bg-background-info-subtle text-foreground-info-strong inset-ring inset-ring-foreground-info hover:bg-background-info-subtle-hover hover:inset-ring-foreground-info-strong forced-colors:outline forced-colors:-outline-offset-1";
 	import FileDiff from "$icon/file-diff";
 	import FileCode from "$icon/file-code";
 	import FileDown from "$icon/file-down";
@@ -28,7 +30,7 @@
 	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
 	import Modal from "#lib/components/ui/Modal.svelte";
-	import Toggle from "#lib/components/ui/Toggle.svelte";
+	import TextWrap from "$icon/text-wrap";
 	import DiffFileTree from "#lib/components/repo/DiffFileTree.svelte";
 	import DiffStatPill from "#lib/components/repo/DiffStatPill.svelte";
 	import DiffFiles from "#lib/components/repo/DiffFiles.svelte";
@@ -49,6 +51,8 @@
 	import type { DiffMatch } from "#lib/components/lines/diff.ts";
 	import { tick, untrack } from "svelte";
 	import { preferredDiffStyle, saveDiffStyle } from "#lib/components/repo/diffStyle.svelte.ts";
+	import { foldsByDefault } from "#lib/components/repo/diffFold.ts";
+	import { preferredDiffFold, saveDiffFold } from "#lib/components/repo/diffFold.svelte.ts";
 
 	interface Props {
 		deps: RepoDiffDeps;
@@ -68,7 +72,8 @@
 		patchUrl?: string;
 		/** a patch already streaming in parallel with the file list */
 		patch?: PatchStream;
-		treeCollapsed?: boolean;
+		treeOpen?: boolean;
+		stickyTop?: number;
 		linkLines?: boolean;
 		onDiffStyle?: (style: DiffStyle) => void;
 		onQuoteLines?: (path: string, range: SelectedLineRange) => void;
@@ -86,13 +91,13 @@
 		downloadUrls,
 		patchUrl,
 		patch,
-		treeCollapsed = false,
+		treeOpen = $bindable(true),
+		stickyTop = 0,
 		linkLines = false,
 		onDiffStyle,
 		onQuoteLines
 	}: Props = $props();
 
-	let treeOpen = $state(untrack(() => !treeCollapsed));
 	let treeSheetOpen = $state(false);
 	const wide = new MediaQuery("width >= 40rem", true);
 	const TREE_WIDTH = 250;
@@ -103,9 +108,16 @@
 	let shell = $state<HTMLDivElement>();
 	let dock = $state(0);
 	let diffScroll = $state(0);
+	let flush = $state(false);
 	const measureDock = () => {
 		if (!shell) return;
-		dock = window.scrollY + shell.getBoundingClientRect().top;
+		dock = window.scrollY + shell.getBoundingClientRect().top - stickyTop;
+		const card = shell.firstElementChild?.getBoundingClientRect();
+		flush =
+			stickyTop > 0 &&
+			card !== undefined &&
+			card.top <= stickyTop + 0.5 &&
+			card.bottom >= window.innerHeight - 0.5;
 	};
 	$effect(() => {
 		const element = shell;
@@ -148,9 +160,13 @@
 	};
 
 	let openStates = $state<Record<string, boolean>>({});
-	const isOpen = (key: string) => openStates[key] ?? true;
-	const allOpen = $derived((diff?.files ?? []).every((file) => isOpen(file.key)));
+	const allOpen = $derived(preferredDiffFold() === "expanded");
+	const foldedFiles = $derived(
+		new Set((diff?.files ?? []).filter(foldsByDefault).map((file) => file.key))
+	);
+	const isOpen = (key: string) => openStates[key] ?? (allOpen && !foldedFiles.has(key));
 	const setAllOpen = (open: boolean) => {
+		saveDiffFold(open ? "expanded" : "collapsed");
 		openStates = Object.fromEntries((diff?.files ?? []).map((file) => [file.key, open]));
 	};
 </script>
@@ -214,13 +230,15 @@
 
 {#if loading && !diff}
 	<Bones
-		capture={treeCollapsed ? repoDiffviewSkeletonFixtureCollapsed : repoDiffviewSkeletonFixture}
+		capture={treeOpen ? repoDiffviewSkeletonFixture : repoDiffviewSkeletonFixtureCollapsed}
 	/>
 {:else}
 	<div bind:this={shell} class:select-none={resizing}>
 		<Card
 			padding="none"
-			class="sticky top-0 flex max-h-[calc(100svh-var(--dock-bottom,0px))] px-xs py-px"
+			rounded={!flush}
+			class="sticky flex px-xs py-px"
+			style="top: {stickyTop}px; max-height: calc(100svh - var(--dock-bottom, 0px) - {stickyTop}px)"
 		>
 			<!-- file tree -->
 			{#if treeOpen && wide.current}
@@ -312,7 +330,13 @@
 								onclick={() => finder.show()}
 							/>
 						{/if}
-						<Toggle bind:checked={wrap} class="ml-auto pr-xs">Wrap</Toggle>
+						<Button
+							icon={TextWrap}
+							title="Wrap lines"
+							aria-pressed={wrap}
+							class={wrap ? `ml-auto ${pressedClass}` : "ml-auto"}
+							onclick={() => (wrap = !wrap)}
+						/>
 					</div>
 				</div>
 				<!-- nowrap: a wrapped toolbar grows past the space the file
@@ -360,7 +384,17 @@
 							>
 						</Button>
 						{@render download("small")}
-						<Toggle bind:checked={wrap} size="small" class="pr-xs pl-2xs">Wrap</Toggle>
+						<Button
+							icon={TextWrap}
+							title="Wrap lines"
+							aria-pressed={wrap}
+							onclick={() => (wrap = !wrap)}
+							variant="ghost"
+							size="small"
+							class={wrap ? `${iconOnlyNarrow} ${pressedClass}` : iconOnlyNarrow}
+						>
+							<span class="hidden @min-[42rem]/toolbar:inline">Wrap</span>
+						</Button>
 						{@render styleSwitch("small", iconOnlyNarrow)}
 					</div>
 				</div>
@@ -400,13 +434,14 @@
 								{blobUrl}
 								{diffStyle}
 								{wrap}
-								{patch}
+								patch={allOpen ? patch : undefined}
 								{dockTop}
 								onScrollExtent={(max) => (diffScroll = max)}
 								bind:this={files}
 								{isOpen}
+								loadContents={(key) => !foldedFiles.has(key)}
 								onSetOpen={(key, open) => (openStates[key] = open)}
-								patchUrl={patchUrl ?? downloadUrls?.diff}
+								patchUrl={allOpen ? (patchUrl ?? downloadUrls?.diff) : undefined}
 								{linkLines}
 								{onQuoteLines}
 								matches={finder.matches}
@@ -415,7 +450,10 @@
 						</div>
 					{/key}
 				{:else if diff}
-					<EmptyState class="mb-xs min-h-32" message="No change between two revisions." />
+					<EmptyState
+						class="mt-px mb-xs min-h-32"
+						message="No change between two revisions."
+					/>
 				{:else}
 					<div
 						class="mb-xs flex min-h-32 items-center justify-center text-foreground-subtle"

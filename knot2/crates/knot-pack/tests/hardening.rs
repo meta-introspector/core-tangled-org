@@ -134,6 +134,31 @@ fn pack_with_missing_parent_is_now_rejected() {
 }
 
 #[test]
+fn a_v2_capability_before_the_command_still_gets_a_v2_response() {
+    let scan = tempfile::tempdir().unwrap();
+    let layout = Layout::new(scan.path());
+    let did = RepoDid::new("did:plc:squid").unwrap();
+    let (bare, _path, _old, tip, _blob) = pushed_history(&layout, &did);
+
+    // Google's fetch worker (git/2.30.2) sends object-format ahead of command.
+    let mut req = pkt(b"object-format=sha256\n");
+    req.extend(pkt(b"command=fetch\n"));
+    req.extend_from_slice(b"0001");
+    req.extend(pkt(b"agent=git/2.30.2\n"));
+    req.extend(pkt(format!("want {tip}\n").as_bytes()));
+    req.extend(pkt(b"sideband-all\n"));
+    req.extend(pkt(b"done\n"));
+    req.extend_from_slice(b"0000");
+
+    let resp = knot_pack::upload_pack(&bare, &req).unwrap();
+    let payloads = pkt_payloads(&resp);
+    assert!(
+        banded(&payloads, b"packfile"),
+        "a v2 request whose object-format line precedes command= must still be answered in v2 framing, not a v0 NAK plus raw pack"
+    );
+}
+
+#[test]
 fn ls_refs_prefix_and_cob_hiding() {
     let scan = tempfile::tempdir().unwrap();
     let layout = Layout::new(scan.path());
@@ -1171,7 +1196,13 @@ fn ref_delta_with_in_pack_base_is_resolved() {
     );
     let reopened = layout.open(&did).unwrap();
     assert!(
-        reopened.find_commit(Oid::from_hex(&tip).unwrap()).is_ok(),
+        reopened
+            .find_commit(
+                reopened
+                    .peel_to_commit(Oid::from_hex(&tip).unwrap())
+                    .unwrap()
+            )
+            .is_ok(),
         "every resolved object must be readable from the odb after push"
     );
 }
@@ -1287,6 +1318,60 @@ fn fetch_emits_a_thin_pack_against_client_haves() {
         index_into_bare(&[], &fat),
         "without thin-pack same fetch must be self-contained"
     );
+}
+
+#[test]
+fn a_shallow_client_gets_peeled_tag_targets_behind_its_boundary() {
+    // go get's second request: shallow fetch first, then all refs.
+    let scan = tempfile::tempdir().unwrap();
+    let layout = Layout::new(scan.path());
+    let did = RepoDid::new("did:plc:squid").unwrap();
+    let (bare, bare_path, old, tip, _blob) = pushed_history(&layout, &did);
+    must(&bare_path, &["tag", "-a", "v1", "-m", "one", &old]);
+    let tag = must(&bare_path, &["rev-parse", "v1"]);
+
+    let mut req = pkt(b"command=fetch\n");
+    req.extend_from_slice(b"0001");
+    req.extend(pkt(b"thin-pack\n"));
+    req.extend(pkt(format!("want {tag}\n").as_bytes()));
+    req.extend(pkt(format!("have {tip}\n").as_bytes()));
+    req.extend(pkt(format!("shallow {tip}\n").as_bytes()));
+    req.extend_from_slice(b"0000");
+
+    let pack = unsideband(&knot_pack::upload_pack(&bare, &req).unwrap());
+    assert!(
+        pack.windows(4).any(|window| window == b"PACK"),
+        "fetch must produce a pack"
+    );
+
+    let client_dir = tempfile::tempdir().unwrap();
+    knot_fixtures::must(
+        client_dir.path(),
+        &["init", "--bare", "-q", client_dir.path().to_str().unwrap()],
+    );
+    let base_oids: Vec<String> = must(&bare_path, &["rev-list", "--objects", &tip, "--not", &old])
+        .lines()
+        .map(|line| line.split_whitespace().next().unwrap().to_string())
+        .collect();
+    let base = pack_objects(&bare_path, &base_oids);
+    assert!(
+        knot_fixtures::feed(client_dir.path(), &["index-pack", "--stdin"], &base).0,
+        "client bootstrap pack must index"
+    );
+    std::fs::write(client_dir.path().join("shallow"), format!("{tip}\n")).unwrap();
+
+    assert!(
+        knot_fixtures::feed(
+            client_dir.path(),
+            &["index-pack", "--stdin", "--fix-thin"],
+            &pack
+        )
+        .0,
+        "the shallow client must be able to index the fetched pack"
+    );
+    for oid in [&tag, &old] {
+        knot_fixtures::must(client_dir.path(), &["cat-file", "-e", oid]);
+    }
 }
 
 #[test]

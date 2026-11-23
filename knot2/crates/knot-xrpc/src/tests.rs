@@ -49,6 +49,13 @@ const MEMBER: &str = "org.tangled.knot.member";
 const BLOCK: &str = "org.tangled.knot.block";
 const COLLABORATOR: &str = "org.tangled.graph.collaborator";
 
+fn tree_of_commit(repo: &knot_git::Repo, commit: knot_types::Oid) -> knot_types::Oid {
+    repo.find_commit(repo.peel_to_commit(commit).unwrap())
+        .unwrap()
+        .tree
+        .oid()
+}
+
 fn member_collection() -> RecordCollection {
     RecordCollection::new(MEMBER).unwrap()
 }
@@ -389,7 +396,7 @@ fn state_from(
         service_owner: account(ADMIN_HOST),
         legacy_admin_secret: None,
         description: Default::default(),
-        subscriber_gate: Arc::new(knot_events::SubscriberGate::new(
+        subscriber_admission: Arc::new(knot_events::SubscriberAdmission::new(
             knot_events::GlobalSubscriberLimit::new(16),
             knot_events::PerPeerSubscriberLimit::new(8),
         )),
@@ -1080,7 +1087,7 @@ async fn revoke_collaborator(
     .0
 }
 
-async fn create_repo_helper(world: &World, name: &str) -> RepoDid {
+async fn create_registered_repo(world: &World, name: &str) -> RepoDid {
     assert_eq!(
         as_member(
             world,
@@ -1228,7 +1235,7 @@ async fn set_default_branch_as(
 async fn a_repository_takes_the_knots_default_policy_and_its_owner_or_the_operator_moves_it() {
     let world = World::new();
     world.grandfather(MEMBER_HOST);
-    let repo = create_repo_helper(&world, "anemone").await;
+    let repo = create_registered_repo(&world, "anemone").await;
     let policy_now = || {
         world
             .state
@@ -1289,7 +1296,7 @@ async fn a_repository_takes_the_knots_default_policy_and_its_owner_or_the_operat
 async fn a_second_write_inside_one_account_s_burst_answers_429_named_by_bucket() {
     let world = World::with_write_burst(1);
     world.grandfather(MEMBER_HOST);
-    let repo = create_repo_helper(&world, "anemone").await;
+    let repo = create_registered_repo(&world, "anemone").await;
     let (status, body) = put_manifest_as(&world, &world.member, &repo, |record| {
         record["contributionPolicy"] = json!(ContributionPolicy::Collaborators);
     })
@@ -1780,7 +1787,7 @@ fn message_contains(body: &serde_json::Value, fragments: &[&str]) {
 async fn ticket_world() -> (World, RepoDid) {
     let world = World::new();
     world.grandfather(MEMBER_HOST);
-    let repo = create_repo_helper(&world, "anemone").await;
+    let repo = create_registered_repo(&world, "anemone").await;
     (world, repo)
 }
 
@@ -2474,7 +2481,7 @@ async fn an_edit_echoing_the_live_state_still_writes() {
     let served = ok(record_at(&world, &repo, &uri, None).await);
     assert_eq!(
         served["value"]["tangledLabels"],
-        json!([{ "key": "wontfix" }]),
+        json!([{ "$type": "org.tangled.label.defs#labelToken", "key": "wontfix" }]),
         "a record echoing the live state can still change the rest"
     );
 
@@ -2790,7 +2797,7 @@ fn ticket_body_bytes(world: &World, actor: &Actor, title: &str, text: &str) -> u
 async fn social_budget_429s_over_serving_bytes_and_edits_or_deletes_free_them() {
     let probe = World::new();
     probe.grandfather(MEMBER_HOST);
-    let probed = create_repo_helper(&probe, "anemone").await;
+    let probed = create_registered_repo(&probe, "anemone").await;
     let manifest_bytes = match probe.state.index.social_serving_bytes(&probed) {
         Resolved::Ready(bytes) => bytes.get(),
         Resolved::Warming => panic!("social projection is warm after create"),
@@ -2803,7 +2810,7 @@ async fn social_budget_429s_over_serving_bytes_and_edits_or_deletes_free_them() 
         manifest_bytes + edited_bytes,
     ));
     world.grandfather(MEMBER_HOST);
-    let repo = create_repo_helper(&world, "anemone").await;
+    let repo = create_registered_repo(&world, "anemone").await;
 
     let ticket = Ticket::on(&world, &repo);
     let (uri, v1) = ticket.opened(&world.member, "kelp").await;
@@ -3254,7 +3261,7 @@ async fn create_mints_a_did_plc_repo_and_refuses_a_duplicate_name() {
     let world = World::new();
     world.grandfather(MEMBER_HOST);
 
-    let repo_did = create_repo_helper(&world, "anemone").await;
+    let repo_did = create_registered_repo(&world, "anemone").await;
     assert!(
         repo_did.as_str().starts_with("did:plc:"),
         "knot minted a did:plc identity for the repo"
@@ -3540,7 +3547,7 @@ async fn a_rejected_genesis_stays_queued_and_the_queue_lands_it() {
 async fn deleting_a_repo_records_the_deactivation_for_get_repo_status() {
     let world = World::new();
     world.grandfather(MEMBER_HOST);
-    let repo = create_repo_helper(&world, "reef").await;
+    let repo = create_registered_repo(&world, "reef").await;
 
     let live = repo_status(&world, &repo).await;
     assert_eq!(live["active"], json!(true));
@@ -3708,7 +3715,7 @@ async fn concurrent_reserve_key_calls_all_succeed() {
 async fn collaborator_lifecycle() {
     let world = World::new();
     world.grandfather(MEMBER_HOST);
-    let repo_did = create_repo_helper(&world, "scallop").await;
+    let repo_did = create_registered_repo(&world, "scallop").await;
     let collaborator = account(STRANGER_HOST);
     let repo = Some(&repo_did);
 
@@ -3742,7 +3749,7 @@ async fn collaborator_lifecycle() {
 async fn repo_management_is_owner_or_collaborator_gated() {
     let world = World::new();
     world.grandfather(MEMBER_HOST);
-    let repo_did = create_repo_helper(&world, "squid").await;
+    let repo_did = create_registered_repo(&world, "squid").await;
 
     assert_eq!(
         offer_collaborator_as(&world, &world.admin, &repo_did, &account("isabelroses.com")).await,
@@ -3830,7 +3837,7 @@ async fn repo_management_is_owner_or_collaborator_gated() {
 async fn the_owner_moves_the_default_branch() {
     let world = World::new();
     world.grandfather(MEMBER_HOST);
-    let repo_did = create_repo_helper(&world, "mussel").await;
+    let repo_did = create_registered_repo(&world, "mussel").await;
 
     assert_eq!(
         set_default_branch_as(
@@ -3862,7 +3869,7 @@ async fn set_default_branch_rejections() {
 
     let world = World::new();
     world.grandfather(MEMBER_HOST);
-    let repo_did = create_repo_helper(&world, "mussel").await;
+    let repo_did = create_registered_repo(&world, "mussel").await;
 
     let git = world.layout.open(&repo_did).unwrap();
     let now = world.state.now();
@@ -3924,7 +3931,7 @@ async fn delete_branch_removes_a_branch_and_refuses_the_default() {
 
     let world = World::new();
     world.grandfather(MEMBER_HOST);
-    let repo_did = create_repo_helper(&world, "periwinkle").await;
+    let repo_did = create_registered_repo(&world, "periwinkle").await;
     let git = world.layout.open(&repo_did).unwrap();
     let now = world.state.now();
     let signer = world.state.secrets.signer(&world.state.knot_did).unwrap();
@@ -3990,7 +3997,7 @@ async fn delete_repo_lifecycle_and_guards() {
     let world = World::new();
     world.grandfather(MEMBER_HOST);
 
-    let plain = create_repo_helper(&world, "whelk").await;
+    let plain = create_registered_repo(&world, "whelk").await;
     assert_eq!(
         as_member(
             &world,
@@ -4012,7 +4019,7 @@ async fn delete_repo_lifecycle_and_guards() {
         "repo is deregistered"
     );
 
-    let guarded = create_repo_helper(&world, "conch").await;
+    let guarded = create_registered_repo(&world, "conch").await;
     world.publish_pds_record(&RecordRkey::new("conch").unwrap());
     let delete_conch = || json!({ "repo": guarded });
     assert_eq!(
@@ -4068,7 +4075,7 @@ async fn rename_alias_lifecycle() {
     let world = World::new();
     world.grandfather(MEMBER_HOST);
 
-    let repo_a = create_repo_helper(&world, "alpha").await;
+    let repo_a = create_registered_repo(&world, "alpha").await;
     assert_eq!(
         rename_repo_as(
             &world,
@@ -4095,7 +4102,7 @@ async fn rename_alias_lifecycle() {
         "the new rkey is canonical"
     );
 
-    let repo_a2 = create_repo_helper(&world, "alpha").await;
+    let repo_a2 = create_registered_repo(&world, "alpha").await;
     assert_ne!(repo_a2, repo_a, "a brand-new repo DID was minted");
     assert_eq!(
         resolve(&world, &RepoName::new("alpha").unwrap()),
@@ -4108,7 +4115,7 @@ async fn rename_alias_lifecycle() {
         "the renamed repo keeps its canonical rkey"
     );
 
-    let repo_b = create_repo_helper(&world, "beta").await;
+    let repo_b = create_registered_repo(&world, "beta").await;
     assert_eq!(
         rename_repo_as(
             &world,
@@ -4126,7 +4133,7 @@ async fn rename_alias_lifecycle() {
         "the contested rkey still belongs to its original repo"
     );
 
-    let repo_g = create_repo_helper(&world, "gamma").await;
+    let repo_g = create_registered_repo(&world, "gamma").await;
     assert_eq!(
         rename_repo_as(
             &world,
@@ -4316,7 +4323,7 @@ async fn the_http_push_surface_sheds_a_bogus_credential_flood_from_one_peer() {
 
     let world = World::new();
     world.grandfather(MEMBER_HOST);
-    let repo = create_repo_helper(&world, "kelp").await;
+    let repo = create_registered_repo(&world, "kelp").await;
     let app = crate::router(Arc::clone(&world.state));
     let peer = SocketAddr::from(([203, 0, 113, 11], 5555));
     let credential = format!(
@@ -4457,7 +4464,7 @@ mod patch_endpoints {
 
     fn advance(world: &World, repo_did: &RepoDid, parent: Oid, path: &str, content: &str) -> Oid {
         let repo = world.layout.open(repo_did).unwrap();
-        let base_tree = repo.find_commit(parent).unwrap().tree;
+        let base_tree = tree_of_commit(&repo, parent);
         let staged = vec![StagedChange {
             path: knot_types::RepoPath::new(path).unwrap(),
             action: StagedAction::Put {
@@ -4481,7 +4488,7 @@ mod patch_endpoints {
     async fn patch_keeps_its_source_and_refuses_a_bad_branch() {
         let world = World::new();
         world.grandfather(MEMBER_HOST);
-        let repo = create_repo_helper(&world, "scallop").await;
+        let repo = create_registered_repo(&world, "scallop").await;
         let base = seed_main(&world, &repo, &[("reef.txt", "old line\n")]);
         let head = advance(&world, &repo, base, "reef.txt", "new line\n");
         let (ticket, _) = Ticket::on(&world, &repo)
@@ -4540,7 +4547,7 @@ mod patch_endpoints {
     async fn submit_patch_refuses_a_missing_ticket_base_or_head() {
         let world = World::new();
         world.grandfather(MEMBER_HOST);
-        let repo = create_repo_helper(&world, "scallop").await;
+        let repo = create_registered_repo(&world, "scallop").await;
         let base = seed_main(&world, &repo, &[("reef.txt", "old line\n")]);
         let head = advance(&world, &repo, base, "reef.txt", "new line\n");
         let (ticket, _) = Ticket::on(&world, &repo)
@@ -4638,7 +4645,7 @@ mod fork_endpoints {
 
     fn put_commit(repo: &Repo, parent: Option<Oid>, path: &str, content: &str, time: i64) -> Oid {
         let base_tree = match parent {
-            Some(parent) => repo.find_commit(parent).unwrap().tree,
+            Some(parent) => tree_of_commit(repo, parent),
             None => empty_tree(repo),
         };
         let staged = vec![StagedChange {
@@ -4790,7 +4797,7 @@ mod fork_endpoints {
 
     // the kelp source repo every import test fetches from, with the commits on main
     async fn kelp_source(world: &World, commits: &[(&str, &str)]) -> (RepoDid, Vec<Oid>) {
-        let did = create_repo_helper(world, "kelp").await;
+        let did = create_registered_repo(world, "kelp").await;
         let repo = world.layout.open(&did).unwrap();
         let tips = commits
             .iter()
@@ -5133,7 +5140,7 @@ mod fork_endpoints {
     #[tokio::test]
     async fn import_status_omits_both_for_a_repo_not_made_from_a_source() {
         let world = import_world();
-        let did = create_repo_helper(&world, "kelp").await;
+        let did = create_registered_repo(&world, "kelp").await;
         assert_eq!(anonymous_import_status(&world, &did).await, json!({}));
         assert_eq!(
             import_status_for(&world, &world.member, &did).await,
@@ -5282,7 +5289,7 @@ mod fork_endpoints {
     async fn forked_world() -> ForkWorld {
         let world = World::new();
         world.grandfather(MEMBER_HOST);
-        let source_did = create_repo_helper(&world, "kelp").await;
+        let source_did = create_registered_repo(&world, "kelp").await;
         let source = world.layout.open(&source_did).unwrap();
         advance(&source, &main_ref(), "reef.txt", "kelp forest\n", 1_000);
         let tip = advance(&source, &main_ref(), "tide.txt", "rock pool\n", 1_001);
@@ -5348,7 +5355,10 @@ mod fork_endpoints {
         );
 
         let entry = fork
-            .entry_at(setup.tip, &knot_types::RepoPath::new("tide.txt").unwrap())
+            .entry_at(
+                fork.peel_to_commit(setup.tip).unwrap(),
+                &knot_types::RepoPath::new("tide.txt").unwrap(),
+            )
             .unwrap()
             .unwrap();
         assert_eq!(fork.read_blob(entry.oid).unwrap(), b"rock pool\n");
@@ -5456,7 +5466,7 @@ mod fork_endpoints {
 
         let world = World::with_git_http(git_http, knot_types::ObjectFormat::SHA256);
         world.grandfather(MEMBER_HOST);
-        let plain = create_repo_helper(&world, "kelp").await;
+        let plain = create_registered_repo(&world, "kelp").await;
         assert_eq!(
             world.layout.open(&plain).unwrap().object_format(),
             knot_types::ObjectFormat::SHA256,
@@ -5487,10 +5497,13 @@ mod fork_endpoints {
         assert_eq!(fork.origin_url(), Some(OriginUrl::new(remote)));
         assert_eq!(
             fork.read_blob(
-                fork.entry_at(tip, &knot_types::RepoPath::new("tide.txt").unwrap())
-                    .unwrap()
-                    .unwrap()
-                    .oid
+                fork.entry_at(
+                    fork.peel_to_commit(tip).unwrap(),
+                    &knot_types::RepoPath::new("tide.txt").unwrap(),
+                )
+                .unwrap()
+                .unwrap()
+                .oid
             )
             .unwrap(),
             b"rock pool\n"
@@ -5780,7 +5793,7 @@ mod grant_lists {
                 WhichGrantList::Knot => None,
                 WhichGrantList::Repository => {
                     world.grandfather(MEMBER_HOST);
-                    Some(create_repo_helper(&world, "nautilus").await)
+                    Some(create_registered_repo(&world, "nautilus").await)
                 }
             };
             let subject = account(STRANGER_HOST);
@@ -6104,7 +6117,7 @@ mod grant_lists {
         async fn a_legacy_repository_with_social_records_gets_its_chain_at_boot() {
             let world = World::new();
             world.grandfather(MEMBER_HOST);
-            let repo = create_repo_helper(&world, "anemone").await;
+            let repo = create_registered_repo(&world, "anemone").await;
             let ticket = Ticket::on(&world, &repo);
             let (uri, _version) = ticket.opened(&world.member, "kelp").await;
 
@@ -7014,7 +7027,7 @@ async fn comment_embeds_a_commit_in_its_repo() {
         json!({
             "$type": "org.tangled.embed.commit",
             "repo": repo.as_str(),
-            "commit": { "oid": "a".repeat(40) },
+            "commit": { "$type": "org.tangled.git.oid", "oid": "a".repeat(40) },
         })
     );
 }
@@ -7642,7 +7655,7 @@ mod pulls {
             let repo = self.git();
             let base_tree = parents
                 .last()
-                .map(|parent| repo.find_commit(*parent).unwrap().tree)
+                .map(|parent| tree_of_commit(&repo, *parent))
                 .unwrap_or_else(|| Oid::from_hex(EMPTY_TREE).unwrap());
             let who = knot_git::Identity {
                 name: knot_types::AuthorName::new("nel"),

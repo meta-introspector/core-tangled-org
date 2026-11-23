@@ -709,3 +709,33 @@ func TestLoadValidatesAtticCache(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadRejectsNamespaceSettingsItDoesntHave(t *testing.T) {
+	standaloneEnv(t)
+
+	t.Setenv("SPINDLE_NAMESPACE_PIPELINES_DEFAULT_MACHINE", "linux/arm64:4x8")
+	mustLoad(t)
+	t.Setenv("SPINDLE_NAMESPACE_PIPELINES_MAX_CONCURRENT_WORKFLOWS", "48")
+	_, err := Load(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "SPINDLE_NAMESPACE_PIPELINES_MAX_CONCURRENT_WORKFLOWS") {
+		t.Fatalf("Load = %v, want it to name the setting namespace doesn't have", err)
+	}
+}
+
+func TestLoadChecksTheNamespaceWorkflowTimeout(t *testing.T) {
+	standaloneEnv(t)
+	t.Setenv("SPINDLE_NAMESPACE_PIPELINES_ENABLED", "true")
+	t.Setenv("SPINDLE_OIDC_ISSUER", "https://tokens.spindle.example.com")
+	t.Setenv("SPINDLE_OIDC_KEY_PATH", "/keys/oidc.pem")
+
+	for _, value := range []string{"30m", "6h"} {
+		t.Setenv("SPINDLE_NAMESPACE_PIPELINES_WORKFLOW_TIMEOUT", value)
+		mustLoad(t)
+	}
+	for _, value := range []string{"30", "0s", "-5m", "7h"} {
+		t.Setenv("SPINDLE_NAMESPACE_PIPELINES_WORKFLOW_TIMEOUT", value)
+		if _, err := Load(context.Background()); err == nil {
+			t.Fatalf("Load accepted SPINDLE_NAMESPACE_PIPELINES_WORKFLOW_TIMEOUT=%s", value)
+		}
+	}
+}

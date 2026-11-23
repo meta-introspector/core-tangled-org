@@ -41,3 +41,19 @@ Every server variable is optional and listed in `src/env.ts`; the defaults are i
 | `pnpm codegen`   | Regenerate lexicon types        |
 
 End-to-end tests live in [`../e2e`](../e2e/README.md).
+
+## oauth service audiences
+
+The OAuth metadata and browser sign-in use the DIDs derived from `BOBBIN_URL`,
+`DELIBERI_URL`, `MIGRATOR_URL`, and `TANGLED_SITES_URL`. Their hosts must serve
+DID documents advertising the matching Tangled XRPC endpoints when using a named
+OAuth client. Moderation uses `MODERATION_SERVICE_DID` with `#atproto_labeler`.
+
+`POCKET_SERVICE_DID` defaults to `did:web:tangled.org`. Its DID document points
+at Bobbin, which forwards the JWT unchanged to Pocket. Changing this DID changes
+the namespace for saved preferences; keep it stable on existing deployments.
+
+Deploy the DID documents before enabling the pinned scopes. They require a PDS
+that checks `atproto-proxy` scopes against the full service reference, like
+`@atproto/pds` 0.5.1 or later. Loopback login and existing wildcard grants
+continue to use direct service auth.

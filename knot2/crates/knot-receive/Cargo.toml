@@ -1,6 +1,6 @@
 [package]
 name = "knot-receive"
-version = "1.20.0"
+version = "1.20.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -19,3 +19,6 @@ knot-messages = { workspace = true }
 knot-runtime = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
+
+[lints]
+workspace = true

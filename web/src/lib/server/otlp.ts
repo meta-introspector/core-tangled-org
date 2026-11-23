@@ -141,32 +141,40 @@ export class Registry {
 					scopeMetrics: [
 						{
 							scope: { name: "svfe" },
-							metrics: this.instruments.map(({ name, unit, kind, read }): Metric => {
-								const dataPoints = read(start, now);
-								switch (kind) {
-									case "counter":
-										return {
-											name,
-											unit,
-											sum: {
-												dataPoints,
-												aggregationTemporality: cumulative,
-												isMonotonic: true
-											}
-										};
-									case "histogram":
-										return {
-											name,
-											unit,
-											histogram: {
-												dataPoints,
-												aggregationTemporality: cumulative
-											}
-										};
-									case "gauge":
-										return { name, unit, gauge: { dataPoints } };
+							// prometheus's otlp receiver rejects a whole batch if any metric has empty dataPoints
+							metrics: this.instruments.flatMap(
+								({ name, unit, kind, read }): Metric[] => {
+									const dataPoints = read(start, now);
+									if (dataPoints.length === 0) return [];
+									switch (kind) {
+										case "counter":
+											return [
+												{
+													name,
+													unit,
+													sum: {
+														dataPoints,
+														aggregationTemporality: cumulative,
+														isMonotonic: true
+													}
+												}
+											];
+										case "histogram":
+											return [
+												{
+													name,
+													unit,
+													histogram: {
+														dataPoints,
+														aggregationTemporality: cumulative
+													}
+												}
+											];
+										case "gauge":
+											return [{ name, unit, gauge: { dataPoints } }];
+									}
 								}
-							})
+							)
 						}
 					]
 				}
@@ -201,7 +209,9 @@ export const pushMetrics = ({
 	if (auth) headers.authorization = `Basic ${btoa(auth)}`;
 	let failing = false;
 	const push = async () => {
-		const body = JSON.stringify(registry.payload(resource, start, nanos(Date.now())));
+		const payload = registry.payload(resource, start, nanos(Date.now()));
+		if (payload.resourceMetrics[0].scopeMetrics[0].metrics.length === 0) return;
+		const body = JSON.stringify(payload);
 		try {
 			const res = await fetch(`${endpoint}/v1/metrics`, {
 				method: "POST",

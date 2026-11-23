@@ -1,3 +1,15 @@
+macro_rules! reads_delegates {
+    ($($name:ident($($arg:ident: $ty:ty),*) -> $ret:ty),* $(,)?) => {
+        impl Repo {
+            $(
+                pub fn $name(&self, $($arg: $ty),*) -> Result<$ret, GitError> {
+                    self.reads().$name($($arg),*).map_err(GitError::from)
+                }
+            )*
+        }
+    };
+}
+
 mod archive;
 mod base85;
 mod bitmap;
@@ -20,6 +32,10 @@ pub use bitmap::{
     verbatim_clone_pack, write_bitmap, write_midx_bitmap,
 };
 pub use error::{GitError, SelectionLimit};
+pub use knot_reads::{
+    AnnotatedTag, BranchInfo, BranchTip, LastCommit, LogLimit, LogSkip, PatchRange, PathEntry,
+    SizedEntry, Submodule, TagInfo,
+};
 pub use knot_storage::{
     AdvertScope, ByteSource, Filter, HeadRef, ObjectStore, ObjectType, PackBudget, PackHash,
     ReadLimit, RefClass, RefEpoch, RefGeneration, RefRecord, RefUpdate, ReflogUpdate, TreeDepth,
@@ -27,14 +43,13 @@ pub use knot_storage::{
 pub use kv::SidecarKv;
 pub use maintenance::{PackRefsReport, ReflogReport};
 pub use objects::{
-    Commit, CommitChangeId, CommitDepth, CommitRange, Comparison, Deepen, EntryKind, FileChange,
-    Haves, Identity, MAX_TREE_DEPTH, PackSelection, RepoObjects, ShallowCommits, ShallowPlan,
-    StorageObjects, Tree, TreeEntry, Wants,
+    Commit, CommitChangeId, CommitDepth, CommitOid, CommitRange, Comparison, Deepen, EntryKind,
+    FileChange, Haves, Identity, MAX_TREE_DEPTH, PackSelection, RepoObjects, ShallowCommits,
+    ShallowPlan, StorageObjects, Tree, TreeEntry, TreeOid, Wants,
 };
 pub use patch::{
     BinaryBudget, BinaryDiff, BinarySizes, FilePatch, Hunk, HunkLine, LineCount, LineNumber,
-    LineOp, MAX_DIFF_BLOB_BYTES, PatchBody, PatchRange, PatchStatus, is_binary, literal_block,
-    subproject_line,
+    LineOp, MAX_DIFF_BLOB_BYTES, PatchBody, PatchStatus, is_binary, literal_block, subproject_line,
 };
 pub use patch_apply::{
     ApplyError, ApplyOutcome, Conflict, ConflictReason, NewCommit, PatchApplier, StagedAction,
@@ -44,10 +59,7 @@ pub use patch_parse::{
     FileIntent, MailPatch, ParsedFile, PatchParseError, PatchPayload, is_format_patch,
     parse_mailbox, parse_mailbox_bounded, parse_patch, parse_patch_bounded,
 };
-pub use reads::{
-    AnnotatedTag, BlameHunk, BranchInfo, BranchTip, LastCommit, LogLimit, LogSkip, PathEntry,
-    SizedEntry, Submodule, TagInfo,
-};
+pub use reads::BlameHunk;
 pub use repo::{
     Layout, PackfileUri, PackfileUrl, RefTxn, Repo, RepoRefs, is_branch, rename_updates, repo_shard,
 };

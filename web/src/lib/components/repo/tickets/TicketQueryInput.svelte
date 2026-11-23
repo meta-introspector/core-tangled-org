@@ -48,7 +48,7 @@
 	import { tick } from "svelte";
 	import Search from "$icon/search";
 	import X from "$icon/x";
-	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import User from "#lib/components/ui/User.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import { inputField } from "#lib/components/ui/inputField.ts";
 	import {
@@ -362,9 +362,10 @@
 					onclick={() => choose(item)}
 				>
 					{#if item.avatar}
-						<Avatar did={item.avatar} handle={item.label} size="regular" />
+						<User did={item.avatar} handle={item.label} size="small" class="flex-1" />
+					{:else}
+						<span class="min-w-0 flex-1 truncate">{item.label}</span>
 					{/if}
-					<span class="min-w-0 flex-1 truncate">{item.label}</span>
 					{#if item.hint}
 						<span class="shrink-0 text-foreground-muted">{item.hint}</span>
 					{/if}

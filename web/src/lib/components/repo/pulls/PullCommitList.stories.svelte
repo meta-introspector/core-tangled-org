@@ -23,9 +23,7 @@
 		stat: commit.stat ?? { insertions: 1, deletions: 1 }
 	}));
 
-	const pipelineStatuses = Promise.resolve(
-		pipelinesByCommitHash(commits.map((commit) => commit.hash))
-	);
+	const pipelineStatuses = pipelinesByCommitHash(commits.map((commit) => commit.hash));
 
 	const { Story } = defineMeta({
 		title: "Repo/Pulls/PullCommitList",

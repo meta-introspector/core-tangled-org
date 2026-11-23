@@ -9,7 +9,11 @@
 	import X from "$icon/x";
 	import Github from "$icon/github";
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
-	import { ClientResponseError, createBobbinClient } from "#lib/api/client.ts";
+	import {
+		ClientResponseError,
+		createAuthenticatedBobbinClient,
+		createBobbinClient
+	} from "#lib/api/client.ts";
 	import { fetchGitHubAccount, importGitHubProfile } from "#lib/api/githubImport.ts";
 	import {
 		listMigrationTasks,
@@ -331,7 +335,7 @@
 
 	const pocket = () => {
 		const agent = auth.agent;
-		return agent ? createBobbinClient({ serviceUrl: auth.bobbinUrl, agent }) : null;
+		return agent ? createAuthenticatedBobbinClient(auth, agent) : null;
 	};
 
 	let onboardingStarted = false;

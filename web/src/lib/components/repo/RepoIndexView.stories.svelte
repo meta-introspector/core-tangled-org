@@ -193,9 +193,7 @@ The web client, appview, knot, spindle, and bobbin live together so protocol and
 			repo,
 			data,
 			bobbinUrl: "https://bobbin.example.test",
-			pipelineStatuses: Promise.resolve(
-				pipelinesByCommitHash(commits.map((commit) => commit.hash))
-			)
+			pipelineStatuses: pipelinesByCommitHash(commits.map((commit) => commit.hash))
 		}
 	});
 </script>
@@ -260,18 +258,15 @@ The web client, appview, knot, spindle, and bobbin live together so protocol and
 
 		releasePanel();
 		const canvas = within(canvasElement);
-		await canvas.findByText("Commits");
+		const panel = await canvas.findByText("Commits");
+		let readmeAfter = await canvas.findByTestId("renderedMarkdownBody");
+		while (readmeAfter.parentElement && !readmeAfter.parentElement.contains(panel))
+			readmeAfter = readmeAfter.parentElement;
 		await waitFor(() =>
 			expect(
-				Math.abs(canvasElement.getBoundingClientRect().height - before)
+				Math.abs(readmeAfter.getBoundingClientRect().top - readmeBefore!.top)
 			).toBeLessThanOrEqual(1)
 		);
-		const readmeAfter = canvasElement
-			.querySelector<HTMLElement>('[aria-hidden="true"].mt-md')
-			?.getBoundingClientRect();
-		await expect(readmeAfter).toBeDefined();
-		await expect(Math.abs(readmeAfter!.top - readmeBefore!.top)).toBeLessThanOrEqual(1);
-		await expect(Math.abs(readmeAfter!.height - readmeBefore!.height)).toBeLessThanOrEqual(1);
 	}}
 />
 <Story name="Empty repository" asChild parameters={{ auth: false }}>

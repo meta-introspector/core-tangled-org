@@ -7,6 +7,7 @@ import (
 
 type RawWorkflow struct {
 	Name     string
+	File     string
 	Contents []byte
 }
 
@@ -63,9 +64,7 @@ func (w Warning) String() string {
 	return fmt.Sprintf("warning: %s: %s: %s", w.Path, w.Type, w.Reason)
 }
 
-var (
-	MissingEngine error = errors.New("missing engine")
-)
+var MissingEngine error = errors.New("missing engine")
 
 type WarningKind string
 
@@ -77,12 +76,15 @@ var (
 func (compiler *Compiler) Parse(p RawPipeline) Pipeline {
 	var pp Pipeline
 
-	for _, w := range p {
+	expanded, diags := Expand(p)
+	compiler.Diagnostics.Combine(diags)
+	for _, w := range expanded {
 		wf, err := FromFile(w.Name, w.Contents)
 		if err != nil {
 			compiler.Diagnostics.AddError(w.Name, err)
 			continue
 		}
+		wf.File = w.File
 
 		pp = append(pp, wf)
 	}
@@ -110,6 +112,8 @@ func (compiler *Compiler) Compile(p Pipeline) PipelineSpec {
 }
 
 func (compiler *Compiler) compileWorkflow(w Workflow) *WorkflowSpec {
+	compiler.analyzeWhen(w)
+
 	matched, err := w.Match(compiler.Trigger, compiler.ChangedFiles)
 	if err != nil {
 		compiler.Diagnostics.AddError(
@@ -140,6 +144,7 @@ func (compiler *Compiler) compileWorkflow(w Workflow) *WorkflowSpec {
 		Clone:  &o,
 		Engine: w.Engine,
 		Name:   w.Name,
+		File:   w.File,
 		Raw:    w.Raw,
 		RunsOn: w.RunsOn,
 	}
@@ -148,6 +153,25 @@ func (compiler *Compiler) compileWorkflow(w Workflow) *WorkflowSpec {
 	}
 
 	return cw
+}
+
+// empty branch and tag slices in def.go never match any ref
+func (compiler *Compiler) analyzeWhen(w Workflow) {
+	warn := func(i int, event, missing string) {
+		compiler.Diagnostics.AddWarning(
+			w.Name,
+			InvalidConfiguration,
+			fmt.Sprintf("when[%d] listens for %s without %s and won't match any ref", i, event, missing),
+		)
+	}
+	for i, c := range w.When {
+		if c.MatchEvent(string(TriggerKindPush)) && len(c.Branch) == 0 && len(c.Tag) == 0 {
+			warn(i, "push", "branch or tag")
+		}
+		if c.MatchEvent(string(TriggerKindPullRequest)) && len(c.Branch) == 0 {
+			warn(i, "pull_request", "branch")
+		}
+	}
 }
 
 func (compiler *Compiler) analyzeCloneOptions(w Workflow) {

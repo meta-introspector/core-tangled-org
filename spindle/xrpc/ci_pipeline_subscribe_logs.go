@@ -284,6 +284,16 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 			return
 		case evt, ok := <-eventsChan:
 			if !ok {
+				deadline := time.Now().Add(5 * time.Second)
+				msg := websocket.FormatCloseMessage(websocket.CloseNormalClosure, "")
+				if err := conn.WriteControl(websocket.CloseMessage, msg, deadline); err != nil {
+					l.WarnContext(r.Context(), "failed to send close frame", "err", err)
+					return
+				}
+				select {
+				case <-ctx.Done():
+				case <-time.After(5 * time.Second):
+				}
 				return
 			}
 

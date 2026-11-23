@@ -217,10 +217,6 @@ pub struct IndexConfig {
     /// Seconds a language analysis may run before it stops and keeps what it counted so far.
     #[config(env = "KNOTMIRROR_INDEX_LANGS_TIMEOUT_SECS", default = 60)]
     pub langs_timeout_secs: u64,
-
-    /// Base URL of the zoekt index server. Code search indexing is skipped when unset.
-    #[config(env = "KNOTMIRROR_ZOEKT_URL")]
-    pub zoekt_url: Option<knotmirror_types::OpsEndpoint>,
 }
 
 #[derive(Debug, Config)]

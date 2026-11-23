@@ -1,8 +1,8 @@
 use std::path::Path;
 
 use knot_git::{
-    ApplyOutcome, ConflictReason, Identity, Layout, NewCommit, PatchApplier, RefUpdate, Repo,
-    is_format_patch, parse_mailbox, parse_patch,
+    ApplyOutcome, Commit, ConflictReason, Identity, Layout, NewCommit, PatchApplier, RefUpdate,
+    Repo, is_format_patch, parse_mailbox, parse_patch,
 };
 use knot_types::{AuthorName, Email, Oid, RefName, RepoDid, UnixSeconds};
 
@@ -33,13 +33,18 @@ fn committer() -> Identity {
     }
 }
 
+fn commit_of(bare: &Repo, oid: Oid) -> Commit {
+    bare.find_commit(bare.peel_to_commit(oid).unwrap()).unwrap()
+}
+
 fn apply_mailbox_natively(bare: &Repo, patch: &str) -> Vec<Oid> {
     let mails = parse_mailbox(patch).unwrap();
     let tip = bare.find_ref(&main_ref()).unwrap().unwrap();
-    let base_tree = bare.find_commit(tip).unwrap().tree;
-    let mut applier = PatchApplier::new(bare, tip);
+    let tip_commit = bare.peel_to_commit(tip).unwrap();
+    let base_tree = commit_of(bare, tip).tree;
+    let mut applier = PatchApplier::new(bare, tip_commit);
     let (commits, _, new_tip) = mails.iter().fold(
-        (Vec::new(), base_tree, tip),
+        (Vec::new(), base_tree.oid(), tip),
         |(mut commits, tree, parent), mail| {
             let staged = match applier.step(&mail.files).unwrap() {
                 ApplyOutcome::Clean(staged) => staged,
@@ -141,11 +146,12 @@ fn a_format_patch_series_applies_tree_identical_to_git_am() {
         .collect();
     assert_eq!(ours.len(), expected.len());
     ours.iter().zip(&expected).for_each(|(our_oid, real)| {
-        let our_commit = bare.find_commit(*our_oid).unwrap();
+        let our_commit = commit_of(&bare, *our_oid);
         let real_tree =
             Oid::from_hex(&git(work, &["rev-parse", &format!("{real}^{{tree}}")])).unwrap();
         assert_eq!(
-            our_commit.tree, real_tree,
+            our_commit.tree.oid(),
+            real_tree,
             "natively applied tree must be byte-identical to git am's"
         );
         let real_message = git(work, &["log", "-1", "--format=%B", real]);
@@ -208,7 +214,7 @@ fn a_format_patch_series_applies_tree_identical_to_git_am() {
     let bumped = layout.open(&did).unwrap();
     let applied = apply_mailbox_natively(&bumped, &bump);
     let real_tree = Oid::from_hex(&git(work, &["rev-parse", "HEAD^{tree}"])).unwrap();
-    assert_eq!(bumped.find_commit(applied[0]).unwrap().tree, real_tree);
+    assert_eq!(commit_of(&bumped, applied[0]).tree.oid(), real_tree);
 }
 
 #[test]
@@ -235,13 +241,13 @@ fn a_unified_diff_applies_tree_identical_to_git_apply() {
 
     let bare = layout.open(&did).unwrap();
     let tip = bare.find_ref(&main_ref()).unwrap().unwrap();
-    let base_tree = bare.find_commit(tip).unwrap().tree;
-    let mut applier = PatchApplier::new(&bare, tip);
+    let base_tree = commit_of(&bare, tip).tree;
+    let mut applier = PatchApplier::new(&bare, bare.peel_to_commit(tip).unwrap());
     let staged = match applier.step(&files).unwrap() {
         ApplyOutcome::Clean(staged) => staged,
         ApplyOutcome::Conflicted(conflicts) => panic!("unexpected conflicts {conflicts:?}"),
     };
-    let our_tree = bare.write_staged_tree(base_tree, &staged).unwrap();
+    let our_tree = bare.write_staged_tree(base_tree.oid(), &staged).unwrap();
 
     let real_tree = Oid::from_hex(&git(work, &["rev-parse", "HEAD^{tree}"])).unwrap();
     assert_eq!(our_tree, real_tree);
@@ -270,7 +276,7 @@ fn a_stale_patch_conflicts_instead_of_applying() {
     let bare = layout.open(&did).unwrap();
     let tip = bare.find_ref(&main_ref()).unwrap().unwrap();
     let files = parse_patch(&patch).unwrap();
-    let mut applier = PatchApplier::new(&bare, tip);
+    let mut applier = PatchApplier::new(&bare, bare.peel_to_commit(tip).unwrap());
     match applier.step(&files).unwrap() {
         ApplyOutcome::Conflicted(conflicts) => {
             assert_eq!(conflicts.len(), 1);
@@ -320,7 +326,7 @@ fn apply_verdict_matches_git_apply() {
 
     cases.iter().for_each(|patch| {
         let git_clean = git_apply_applies(work, patch);
-        let mut applier = PatchApplier::new(&bare, tip);
+        let mut applier = PatchApplier::new(&bare, bare.peel_to_commit(tip).unwrap());
         let ours_clean = matches!(
             applier.step(&parse_patch(patch).unwrap()).unwrap(),
             ApplyOutcome::Clean(_)
@@ -420,7 +426,7 @@ fn refused_patches_conflict_with_the_reason_git_apply_rejects() {
             git_apply_to_worktree_fails(work, patch),
             "git apply must refuse:\n{patch}"
         );
-        let mut applier = PatchApplier::new(&bare, tip);
+        let mut applier = PatchApplier::new(&bare, bare.peel_to_commit(tip).unwrap());
         match applier.step(&parse_patch(patch).unwrap()).unwrap() {
             ApplyOutcome::Conflicted(conflicts) => {
                 assert_eq!(conflicts[0].reason, *reason);

@@ -1,9 +1,12 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
+	import Card from "#lib/components/ui/Card.svelte";
+	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import Tag from "#lib/components/ui/Tag.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import type { BranchSummary } from "#lib/components/repo/types.ts";
+	import GitBranch from "$icon/git-branch";
 
 	interface Props {
 		ownerHandle: string;
@@ -19,14 +22,25 @@
 	const subject = (message?: string) => message?.split("\n\n")[0] ?? "";
 </script>
 
-<section id="branches-table" class="overflow-x-auto rounded-md bg-background-default px-xl py-md">
-	<h2 class="mb-md typography-paragraph-regular font-bold">Branches</h2>
-
+<Card padding="none">
 	{#if branches.length === 0}
-		<p class="py-xl text-center text-foreground-subtle">This repository has no branches.</p>
+		<EmptyState
+			size="inline"
+			message="This repository has no branches."
+			class="justify-center py-xl"
+		/>
 	{:else}
-		<div class="hidden divide-y divide-border-default md:flex md:flex-col">
-			<div class="grid grid-cols-14 gap-md">
+		<h2
+			class="flex flex-wrap items-center gap-xs p-md typography-paragraph-regular font-medium"
+		>
+			<GitBranch class="size-3.5 shrink-0" aria-hidden="true" />
+			Branches
+		</h2>
+
+		<div
+			class="hidden divide-y divide-border-default border-t border-border-default md:flex md:flex-col"
+		>
+			<div class="grid grid-cols-14 gap-md px-4">
 				<div
 					class="col-span-4 py-xs text-left typography-paragraph-regular font-bold text-foreground-muted"
 				>
@@ -49,7 +63,9 @@
 				</div>
 			</div>
 			{#each branches as branch (branch.name)}
-				<div class="grid grid-cols-14 gap-md py-sm">
+				<div
+					class="grid min-h-12 grid-cols-14 items-center gap-md px-4 hover:bg-background-subtle"
+				>
 					<div class="col-span-4 flex items-center gap-xs align-top">
 						<a
 							href={treeHref(branch.name)}
@@ -78,13 +94,9 @@
 			{/each}
 		</div>
 
-		<div class="md:hidden">
-			{#each branches as branch, index (branch.name)}
-				<div
-					class="p-xs {index < branches.length - 1
-						? 'border-b border-border-default'
-						: ''}"
-				>
+		<div class="divide-y divide-border-default border-t border-border-default md:hidden">
+			{#each branches as branch (branch.name)}
+				<div class="p-4 hover:bg-background-subtle">
 					<div class="flex items-center gap-xs">
 						<a
 							href={treeHref(branch.name)}
@@ -114,4 +126,4 @@
 			{/each}
 		</div>
 	{/if}
-</section>
+</Card>

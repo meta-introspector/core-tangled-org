@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bluesky-social/indigo/atproto/atcrypto"
 	"github.com/bluesky-social/indigo/atproto/auth"
@@ -42,12 +43,13 @@ type notifyCall struct {
 type fakeNotifier struct {
 	calls    []notifyCall
 	pipeline models.PipelineId
+	report   []string
 	err      error
 }
 
-func (f *fakeNotifier) NotifyEvent(_ context.Context, knot knotclient.Knot, repo syntax.DID, event *org_tangled.EventNotifyEvent_Input_Event) (models.PipelineId, error) {
+func (f *fakeNotifier) NotifyEvent(_ context.Context, knot knotclient.Knot, repo syntax.DID, event *org_tangled.EventNotifyEvent_Input_Event) (NotifyResult, error) {
 	f.calls = append(f.calls, notifyCall{knot, repo, event})
-	return f.pipeline, f.err
+	return NotifyResult{Pipeline: f.pipeline, Report: f.report}, f.err
 }
 
 type notifyFixture struct {
@@ -327,6 +329,44 @@ func TestNotifyEventRefusesTokensItCannotTrack(t *testing.T) {
 	}
 }
 
+type movedDir struct {
+	identity.Directory
+	moved identity.Identity
+	stale *identity.Identity
+}
+
+func (d *movedDir) LookupDID(ctx context.Context, did syntax.DID) (*identity.Identity, error) {
+	if did == d.moved.DID {
+		return d.stale, nil
+	}
+	return d.Directory.LookupDID(ctx, did)
+}
+
+func (d *movedDir) Purge(context.Context, syntax.AtIdentifier) error {
+	d.stale = &d.moved
+	return nil
+}
+
+func TestNotifyEventFromTheKnotARepoMovedToDropsTheStaleDocument(t *testing.T) {
+	f := newNotifyFixture(t)
+	old, err := f.dir.LookupDID(context.Background(), notifyRepo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := identity.Identity{DID: notifyRepo, Services: map[string]identity.ServiceEndpoint{
+		"tangled_knot": {Type: "TangledKnot", URL: "https://other-knot.test"},
+	}}
+	f.x.Knots = knotclient.New(&movedDir{Directory: f.dir, moved: moved, stale: old}, http.DefaultClient, false)
+
+	token := f.token(t, notifyOtherKnot, notifySpindleDid, org_tangled.EventNotifyEventNSID, time.Minute)
+	if w := f.post(t, token, pushBody(notifyRepo)); w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 from the knot the document now names: %s", w.Code, w.Body.String())
+	}
+	if len(f.ev.calls) != 1 || f.ev.calls[0].knot.Did != notifyOtherKnot {
+		t.Fatalf("calls = %+v, want one for %s", f.ev.calls, notifyOtherKnot)
+	}
+}
+
 func TestNotifyEventFromANonKnotIssuerResolvesNothing(t *testing.T) {
 	f := newNotifyFixture(t)
 	repoLookups := &countingDir{Directory: f.dir, did: notifyRepo}
@@ -339,4 +379,107 @@ func TestNotifyEventFromANonKnotIssuerResolvesNothing(t *testing.T) {
 	if repoLookups.lookups != 0 {
 		t.Fatalf("%d lookups of the named repo for an issuer that can't be a knot, want none", repoLookups.lookups)
 	}
+}
+
+func (f *notifyFixture) message(t *testing.T) *string {
+	t.Helper()
+	w := f.post(t, f.goodToken(t), pushBody(notifyRepo))
+	var out org_tangled.EventNotifyEvent_Output
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s (err %v)", w.Code, w.Body.String(), err)
+	}
+	if out.Ci == nil {
+		return nil
+	}
+	return out.Ci.Message
+}
+
+func TestNotifyEventSendsTheReportWithoutAPipeline(t *testing.T) {
+	f := newNotifyFixture(t)
+	f.x.Config = &config.Config{Server: config.Server{LogsAddr: "logs.spindle.test:3333"}}
+	f.ev.report = []string{"error: ci.yml: missing engine", "no pipelines to compile"}
+
+	w := f.post(t, f.goodToken(t), pushBody(notifyRepo))
+	var out org_tangled.EventNotifyEvent_Output
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.Ci == nil || out.Ci.Message == nil {
+		t.Fatalf("body = %s (err %v), want a message", w.Body.String(), err)
+	}
+	if want := "error: ci.yml: missing engine\nno pipelines to compile"; *out.Ci.Message != want {
+		t.Errorf("message = %q, want %q", *out.Ci.Message, want)
+	}
+	if len(out.Ci.Pipelines) != 0 {
+		t.Errorf("pipelines = %v, want none", out.Ci.Pipelines)
+	}
+}
+
+func TestNotifyEventPutsTheReportBeforeTheLogsHint(t *testing.T) {
+	f := newNotifyFixture(t)
+	f.ev.pipeline = "3kabc"
+	f.x.Config = &config.Config{Server: config.Server{LogsAddr: "logs.spindle.test:3333"}}
+	f.ev.report = []string{"warning: ci.yml: invalid configuration: when[0] listens for push without branch or tag and won't match any ref"}
+
+	got := f.message(t)
+	if got == nil {
+		t.Fatal("no message")
+	}
+	lines := strings.Split(*got, "\n")
+	if len(lines) != 3 || !strings.HasPrefix(lines[0], "warning: ci.yml") || lines[1] != "-> Browse CI logs in your terminal:" {
+		t.Errorf("message = %q, want the warning, then the logs hint", *got)
+	}
+}
+
+func TestNotifyEventSendsTheReportWithoutALogsAddr(t *testing.T) {
+	f := newNotifyFixture(t)
+	f.ev.pipeline = "3kabc"
+	f.ev.report = []string{"pipeline compiled with no diagnostics"}
+
+	if got := f.message(t); got == nil || *got != "pipeline compiled with no diagnostics" {
+		t.Errorf("message = %v, want the report alone", got)
+	}
+}
+
+func TestNotifyMessageStaysWithinWhatTheKnotPrints(t *testing.T) {
+	push := &org_tangled.EventPush{Repo: notifyRepo.String(), NewSha: strings.Repeat("2", 40)}
+	const logs = "logs.spindle.test:3333"
+	many := make([]string, 30)
+	for i := range many {
+		many[i] = fmt.Sprintf("error: w%d.yml: broken", i)
+	}
+	wide := []string{strings.Repeat("é", 800), "error: second.yml: broken", "error: third.yml: broken"}
+
+	tests := []struct {
+		name     string
+		pipeline models.PipelineId
+		report   []string
+		want     string
+	}{
+		{"nothing to say", "", nil, ""},
+		{"a few lines keep every one", "3k", []string{"a", "b"}, "a\nb\n-> Browse CI logs in your terminal:\n   ssh -t -p 3333 logs.spindle.test " + notifyRepo.String() + " " + strings.Repeat("2", 40)},
+		{"extra lines are counted", "", many, "error: w0.yml: broken\nerror: w1.yml: broken\nerror: w2.yml: broken\nerror: w3.yml: broken\nerror: w4.yml: broken\nerror: w5.yml: broken\nerror: w6.yml: broken\nerror: w7.yml: broken\nerror: w8.yml: broken\n... 21 more not shown"},
+		{"only the first line of a diagnostic is kept", "", []string{"error: ci.yml: [2:5] bad key\n   1 | engine\n>  2 | when"}, "error: ci.yml: [2:5] bad key"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := notifyMessage(logs, push, NotifyResult{Pipeline: tt.pipeline, Report: tt.report})
+			switch {
+			case tt.want == "" && got != nil:
+				t.Fatalf("message = %q, want none", *got)
+			case tt.want != "" && (got == nil || *got != tt.want):
+				t.Fatalf("message = %v, want %q", got, tt.want)
+			}
+		})
+	}
+
+	t.Run("a wide report gives way to the hint and stays in bytes", func(t *testing.T) {
+		got := notifyMessage(logs, push, NotifyResult{Pipeline: "3k", Report: wide})
+		if got == nil || len(*got) > notifyMessageBytes || strings.Count(*got, "\n")+1 > notifyMessageLines {
+			t.Fatalf("message = %v, want at most %d bytes and %d lines", got, notifyMessageBytes, notifyMessageLines)
+		}
+		if !strings.Contains(*got, "ssh -t -p 3333 logs.spindle.test") || !utf8.ValidString(*got) {
+			t.Errorf("message = %q, want the logs hint and valid utf-8", *got)
+		}
+		if !strings.Contains(*got, "... 2 more not shown") {
+			t.Errorf("message = %q, want the omitted note", *got)
+		}
+	})
 }

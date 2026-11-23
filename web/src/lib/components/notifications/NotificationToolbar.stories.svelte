@@ -1,11 +1,13 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { fn } from "storybook/test";
 	import NotificationToolbar from "#lib/components/notifications/NotificationToolbar.svelte";
 
 	const { Story } = defineMeta({
 		title: "Notifications/NotificationToolbar",
 		component: NotificationToolbar,
-		tags: ["autodocs"]
+		tags: ["autodocs"],
+		args: { onMarkAllRead: fn() }
 	});
 </script>
 

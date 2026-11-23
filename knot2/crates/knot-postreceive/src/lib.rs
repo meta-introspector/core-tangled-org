@@ -1,23 +1,15 @@
-use knot_git::{EntryKind, RefUpdate, Repo, RepoRefs};
+use knot_git::{RefUpdate, Repo, RepoRefs};
 use knot_messages::{PushMessages, UrlKey};
 use knot_storage::RefStore as _;
 use knot_types::{
-    AccountDid, AppviewEndpoint, BranchName, ChangedFiles, Handle, Listing, Oid, OriginUrl,
-    OwnerDid, RefName, RefTransition, RepoDid, RepoPath, RepoRkey,
+    AccountDid, AppviewEndpoint, BranchName, Handle, OriginUrl, OwnerDid, RefName, RefTransition,
+    RepoDid, RepoRkey,
 };
-use knot_workflow::{Compiled, RawWorkflow, Trigger, WorkflowName};
 use url::Url;
-
-const WORKFLOW_DIR: &str = ".tangled/workflows";
 
 pub struct Actor {
     pub committer: AccountDid,
     pub repo: RepoDid,
-}
-
-pub enum Ci {
-    Skip,
-    Compile { verbose: bool },
 }
 
 pub enum OwnerLabel {
@@ -45,7 +37,6 @@ struct TargetBranch(BranchName);
 
 struct PushContext<'a> {
     actor: &'a Actor,
-    ci: &'a Ci,
     pull: Option<&'a PullLink>,
     messages: &'a PushMessages,
 }
@@ -54,13 +45,11 @@ pub fn post_receive(
     repo: &Repo,
     actor: &Actor,
     applied: &[RefUpdate],
-    ci: &Ci,
     pull: Option<&PullLink>,
     messages: &PushMessages,
 ) -> Vec<String> {
     let context = PushContext {
         actor,
-        ci,
         pull,
         messages,
     };
@@ -72,49 +61,12 @@ pub fn post_receive(
 
 fn publish_one(repo: &Repo, update: &RefUpdate, context: &PushContext) -> Vec<String> {
     let name = update.name();
-    let transition = update.transition();
-    let changed = match transition.new_oid() {
-        Some(new) => changed_paths(repo, name, transition.old_oid(), new),
-        None => ChangedFiles::none(),
-    };
-    let pipeline = ci_messages(repo, name, transition, &changed, context);
-
-    let pull_link = match (transition, context.pull) {
+    match (update.transition(), context.pull) {
         (RefTransition::Create { .. }, Some(link)) => {
             pull_request_message(repo, link, name, context.messages, &context.actor.repo)
                 .unwrap_or_default()
         }
         _ => Vec::new(),
-    };
-    pull_link.into_iter().chain(pipeline).collect()
-}
-
-fn changed_paths(repo: &Repo, name: &RefName, old: Option<Oid>, new: Oid) -> ChangedFiles {
-    let range = knot_git::PatchRange {
-        base: old,
-        head: new,
-    };
-    match repo.changed_paths(range) {
-        Ok(changed) => {
-            if changed.listing() == Listing::Truncated {
-                tracing::warn!(
-                    ref_name = name.as_str(),
-                    path = %repo.path().display(),
-                    files = changed.paths().len(),
-                    "changed-file listing truncated at the record budget, leaving every paths constraint assumed matched"
-                );
-            }
-            changed
-        }
-        Err(error) => {
-            tracing::warn!(
-                ref_name = name.as_str(),
-                path = %repo.path().display(),
-                %error,
-                "changed-file listing failed, leaving every paths constraint assumed matched"
-            );
-            ChangedFiles::unknown()
-        }
     }
 }
 
@@ -221,100 +173,4 @@ fn branch_short(name: &RefName) -> Option<BranchName> {
     name.as_str()
         .strip_prefix("refs/heads/")
         .and_then(|short| BranchName::new(short).ok())
-}
-
-fn ci_messages(
-    repo: &Repo,
-    name: &RefName,
-    transition: RefTransition,
-    changed: &ChangedFiles,
-    context: &PushContext,
-) -> Vec<String> {
-    let Ci::Compile { verbose } = context.ci else {
-        return Vec::new();
-    };
-    let Some(new) = transition.new_oid() else {
-        return Vec::new();
-    };
-    let templates = context.messages;
-    let raws = read_workflows(repo, new);
-    let Compiled {
-        workflows,
-        diagnostics,
-    } = knot_workflow::compile(
-        &raws,
-        &Trigger::Push {
-            ref_name: name.clone(),
-        },
-        changed,
-    );
-    let mut messages = diagnostics.errors;
-    if *verbose {
-        let clean = messages.is_empty() && diagnostics.warnings.is_empty();
-        messages.extend(diagnostics.warnings);
-        match (workflows.is_empty(), clean) {
-            (true, _) => messages.extend(templates.pipeline_none.text_lines()),
-            (false, true) => messages.extend(templates.pipeline_clean.text_lines()),
-            (false, false) => {}
-        }
-    }
-    messages
-}
-
-fn read_workflows(repo: &Repo, new: Oid) -> Vec<RawWorkflow> {
-    let commit = match repo.peel_to_commit(new) {
-        Ok(commit) => commit,
-        Err(error) => {
-            tracing::warn!(
-                commit = %new.to_hex(),
-                path = %repo.path().display(),
-                %error,
-                "workflow read failed peeling commit"
-            );
-            return Vec::new();
-        }
-    };
-    let workflow_dir = RepoPath::new(WORKFLOW_DIR).expect("literal workflow dir is well-formed");
-    let entries = match repo.tree_entries_at(commit, Some(&workflow_dir)) {
-        Ok(entries) => entries.unwrap_or_default(),
-        Err(error) => {
-            tracing::warn!(
-                path = %repo.path().display(),
-                commit = %new.to_hex(),
-                %error,
-                "workflow directory read failed"
-            );
-            return Vec::new();
-        }
-    };
-    entries
-        .into_iter()
-        .filter(|entry| matches!(entry.kind, EntryKind::Blob | EntryKind::BlobExecutable))
-        .filter_map(|entry| {
-            let name = match WorkflowName::new(entry.name.as_str()) {
-                Ok(name) => name,
-                Err(error) => {
-                    tracing::warn!(
-                        workflow = %entry.name,
-                        path = %repo.path().display(),
-                        %error,
-                        "workflow name rejected"
-                    );
-                    return None;
-                }
-            };
-            match repo.read_blob(entry.oid) {
-                Ok(contents) => Some(RawWorkflow { name, contents }),
-                Err(error) => {
-                    tracing::warn!(
-                        workflow = %entry.name,
-                        path = %repo.path().display(),
-                        %error,
-                        "workflow unreadable"
-                    );
-                    None
-                }
-            }
-        })
-        .collect()
 }

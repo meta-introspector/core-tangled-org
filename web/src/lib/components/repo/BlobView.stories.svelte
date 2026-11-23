@@ -193,6 +193,7 @@ The contents of this repository are licensed under MIT.
 
 <Story
 	name="Find in file"
+	globals={{ viewport: { value: "mobile1", isRotated: false } }}
 	play={async ({ canvas, userEvent }: PlayContext) => {
 		await userEvent.click(canvas.getByRole("button", { name: "Find in file" }));
 		const input = canvas.getByRole("searchbox", { name: "Find in file" });

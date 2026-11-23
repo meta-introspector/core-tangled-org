@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+// SPDX-License-Identifier: LicenseRef-Tangled-Brand
+
 import { existsSync } from "node:fs";
 import { getCollection, type CollectionEntry } from "astro:content";
 
@@ -73,7 +76,7 @@ export const postAuthors = ({ data }: Post) =>
 
 // schema.org BlogPosting, for the post page's json-ld and the index's blogPost list
 export const postLd = (post: Post, site: URL) => {
-	const { title, subtitle, date, image } = post.data;
+	const { title, subtitle, date, image, ogImage } = post.data;
 	const url = new URL(postPath(post), site).href;
 	return {
 		"@type": "BlogPosting",
@@ -82,7 +85,7 @@ export const postLd = (post: Post, site: URL) => {
 		datePublished: date.toISOString(),
 		url,
 		mainEntityOfPage: url,
-		image,
+		image: ogImage ?? image,
 		author: postAuthors(post).map((author) => ({ "@type": "Person", ...author })),
 		publisher,
 	};

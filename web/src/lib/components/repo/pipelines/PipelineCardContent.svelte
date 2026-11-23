@@ -3,7 +3,7 @@
 
 	export const pipelineCardContent = tv({
 		slots: {
-			header: "flex min-w-0 items-start justify-between gap-sm pb-xs md:pb-none",
+			header: "flex min-w-0 items-center justify-between gap-sm pb-xs md:pb-none",
 			trigger: "flex min-w-0 flex-wrap items-center gap-x-xs gap-y-2xs",
 			triggerRow:
 				"flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-2xs text-foreground-default",
@@ -11,9 +11,10 @@
 			triggerVerb: "text-foreground-muted",
 			triggerRef: "min-w-0 font-semibold wrap-anywhere",
 			triggerArrow: "size-3.5 shrink-0 text-foreground-muted",
-			sha: "shrink-0 self-center rounded-md bg-background-inset px-xs py-3xs typography-monospace-small text-foreground-default no-underline hover:underline",
+			end: "flex shrink-0 items-center gap-xs",
+			sha: "shrink-0 rounded-md bg-background-inset px-xs py-3xs typography-monospace-small text-foreground-default no-underline hover:underline",
 			meta: "flex flex-wrap items-center justify-between text-foreground-muted",
-			metaSub: "mr-xs flex flex-wrap items-center gap-xs",
+			metaSub: "mr-sm flex flex-wrap items-center gap-sm",
 			workflows: "",
 			duration: "inline-flex items-center gap-2xs",
 			durationIcon: "size-3.5 shrink-0"
@@ -44,7 +45,6 @@
 	import type { PipelineSummary } from "#lib/components/repo/types.ts";
 	import { longSummary, totalDuration } from "#lib/components/repo/pipelines/pipeline.ts";
 	import PipelineWorkflows from "#lib/components/repo/pipelines/PipelineWorkflows.svelte";
-	import Separator from "#lib/components/ui/Separator.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Bones from "#lib/components/ui/Bones.svelte";
 	import bonesLoadingprimitivesShortText from "#lib/bones/bones-loadingprimitives--short-text.bones.json";
@@ -57,11 +57,11 @@
 		pipeline: PipelineSummary;
 		/** fork repo did -> `owner/name`, streams in behind the list */
 		forkLabels?: Record<string, string> | Promise<Record<string, string>>;
-		link?: boolean;
+		plain?: boolean;
 		actions?: Snippet;
 	}
 
-	let { ownerHandle, repoName, pipeline, forkLabels, link = false, actions }: Props = $props();
+	let { ownerHandle, repoName, pipeline, forkLabels, plain = false, actions }: Props = $props();
 
 	const duration = $derived(totalDuration(pipeline));
 
@@ -109,7 +109,12 @@
 		{/if}
 	{:else}
 		<CirclePlay class={classes.triggerIcon()} aria-hidden="true" />
-		<span class={classes.triggerVerb()}>Manual dispatch</span>
+		<span class={classes.triggerVerb()}>
+			Manual dispatch{#if pipeline.trigger.targetRef}&nbsp;on{/if}
+		</span>
+		{#if pipeline.trigger.targetRef}
+			<span class={classes.triggerRef()}>{pipeline.trigger.targetRef}</span>
+		{/if}
 	{/if}
 {/snippet}
 
@@ -125,6 +130,15 @@
 			</span>
 		{/if}
 
+		{@render actions?.()}
+	</div>
+
+	<div class={classes.end()}>
+		{#if pipeline.sha}
+			<a href={commitHref} class={classes.sha()}>
+				{pipeline.sha.slice(0, 8)}
+			</a>
+		{/if}
 		{#if pipeline.trigger.kind === "pull_request" && pipeline.trigger.pullPath}
 			<Button
 				href={resolve(pipeline.trigger.pullPath as "/")}
@@ -133,20 +147,13 @@
 				variant="ghost">Open PR</Button
 			>
 		{/if}
-		{@render actions?.()}
 	</div>
-
-	{#if pipeline.sha}
-		<a href={commitHref} class={classes.sha()}>
-			{pipeline.sha.slice(0, 8)}
-		</a>
-	{/if}
 </div>
 
 <div class={classes.meta()}>
 	<span class={classes.metaSub()}>
 		<span class={classes.workflows()} title={longSummary(pipeline) || undefined}>
-			<PipelineWorkflows {ownerHandle} {repoName} {pipeline} {link} />
+			<PipelineWorkflows {ownerHandle} {repoName} {pipeline} {plain} />
 		</span>
 	</span>
 
@@ -156,7 +163,6 @@
 				<Clock class={classes.durationIcon()} aria-hidden="true" />
 				{formatDuration(duration)}
 			</span>
-			<Separator variant="dot" />
 		{/if}
 
 		<TimeAgo value={pipeline.createdAt} />

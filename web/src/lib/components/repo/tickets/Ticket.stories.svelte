@@ -51,6 +51,31 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 <!-- no edit/delete handlers, so neither button is offered -->
 <Story name="Issue Open" parameters={{ auth: true }} />
 
+<Story
+	name="Issue with Markdown Title"
+	parameters={{ auth: true }}
+	args={{
+		ticket: {
+			uri: "at://did:plc:repo/org.tangled.track.ticket/123",
+			cid: "bafyreibfko5xzzdptcimcaql4tmsaffgr6jhreyjz3tv6nlh34si6k4u7e",
+			rkey: "123",
+			title: "appview: **don't** panic on `nil` labels, see [docs](https://docs.tangled.org)",
+			body,
+			state: "open",
+			author: mockAccounts[0],
+			createdAt: "2025-06-01T10:30:00Z",
+			targetBranch: undefined
+		}
+	}}
+	play={async ({ canvasElement }) => {
+		const title = within(canvasElement).getByTestId("ticketTitle");
+		expect(title.querySelector("code")).toHaveTextContent("nil");
+		expect(title.querySelector("strong")).toHaveTextContent("don't");
+		expect(title.querySelector("a")).toBeNull();
+		expect(title).toHaveTextContent("appview: don't panic on nil labels, see docs");
+	}}
+/>
+
 <Story name="Issue with Actions" parameters={{ auth: true }}>
 	{#snippet template(args)}
 		<Ticket
@@ -122,7 +147,7 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 		<Ticket
 			{...args}
 			ticket={{ ...args.ticket, targetBranch: "master" }}
-			assignee={args.ticket.author}
+			assignees={[args.ticket.author]}
 			assigneeOptions={mockAccounts}
 			canEditAssignee
 			source={{ kind: "branch", branch: "sl/knot2-keepcommit", href: sourceBranchHref }}
@@ -145,7 +170,7 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 		<Ticket
 			{...args}
 			ticket={{ ...args.ticket, targetBranch: "master" }}
-			assignee={args.ticket.author}
+			assignees={[args.ticket.author]}
 			source={{ kind: "patch" }}
 		/>
 	{/snippet}
@@ -156,7 +181,7 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 		<Ticket
 			{...args}
 			ticket={{ ...args.ticket, targetBranch: "master" }}
-			assignee={otherAuthor}
+			assignees={[otherAuthor]}
 			assigneeOptions={mockAccounts}
 			canEditAssignee
 			{targetBranchHref}
@@ -165,17 +190,44 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 </Story>
 
 <Story
-	name="Pull Request Editing Assignee"
+	name="Pull Request Assigned to Several People"
+	parameters={{ auth: true }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const [assignees] = canvas.getAllByTestId("assignees");
+		expect(assignees).toHaveTextContent("bob.tngl.sh");
+		expect(assignees).toHaveTextContent("charlie.tngl.sh");
+		expect(assignees).not.toHaveTextContent("alice.tngl.sh");
+	}}
+>
+	{#snippet template(args)}
+		<Ticket
+			{...args}
+			ticket={{ ...args.ticket, targetBranch: "master" }}
+			assignees={mockAccounts}
+			{targetBranchHref}
+		/>
+	{/snippet}
+</Story>
+
+<Story
+	name="Pull Request Editing Assignees"
 	parameters={{ auth: true }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button", { name: /more actions for/i }));
 		await userEvent.click(await canvas.findByRole("menuitem", { name: "Edit" }));
-		await userEvent.click(await canvas.findByRole("button", { name: "Assignee" }));
+		await userEvent.click(await canvas.findByRole("button", { name: "Assignees" }));
 		await userEvent.click(await canvas.findByRole("option", { name: /charlie\.tngl\.sh/ }));
 		await waitFor(() =>
-			expect(canvas.getByRole("button", { name: "Assignee" })).toHaveTextContent(
-				"charlie.tngl.sh"
+			expect(canvas.getByRole("button", { name: "Assignees" })).toHaveTextContent(
+				"alice.tngl.sh, charlie.tngl.sh"
+			)
+		);
+		await userEvent.click(canvas.getByRole("option", { name: /alice\.tngl\.sh/ }));
+		await waitFor(() =>
+			expect(canvas.getByRole("button", { name: "Assignees" })).toHaveTextContent(
+				/^charlie\.tngl\.sh$/
 			)
 		);
 	}}
@@ -184,7 +236,7 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 		<Ticket
 			{...args}
 			ticket={{ ...args.ticket, targetBranch: "master" }}
-			assignee={args.ticket.author}
+			assignees={[args.ticket.author]}
 			assigneeOptions={mockAccounts}
 			canEditAssignee
 			onedit={async () => undefined}
