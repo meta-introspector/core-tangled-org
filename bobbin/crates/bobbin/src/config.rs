@@ -47,6 +47,7 @@ const KNOWN_KEYS: &[&str] = &[
     "codesearch.zoekt_url",
     "codesearch.zoekt_auth",
     "mirror.url",
+    "mirror.public_url",
     "pocket.url",
     "moderation.labeler_did",
     "moderation.labeler_url",
@@ -95,6 +96,7 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_CODESEARCH_ZOEKT_URL",
     "BOBBIN_CODESEARCH_ZOEKT_AUTH",
     "BOBBIN_MIRROR_URL",
+    "BOBBIN_MIRROR_PUBLIC_URL",
     "BOBBIN_POCKET_URL",
     "BOBBIN_MODERATION_LABELER_DID",
     "BOBBIN_MODERATION_LABELER_URL",
@@ -384,6 +386,10 @@ pub struct MirrorConfig {
     /// Origin of the knotmirror XRPC server.
     #[config(env = "BOBBIN_MIRROR_URL")]
     pub url: Option<Url>,
+    /// Origin browsers reach the mirror by redirection.
+    /// Unset uses `url`, so set it when `url` is an internal address.
+    #[config(env = "BOBBIN_MIRROR_PUBLIC_URL")]
+    pub public_url: Option<Url>,
 }
 
 #[derive(Debug, Config)]

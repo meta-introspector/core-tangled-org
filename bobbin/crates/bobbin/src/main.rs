@@ -270,12 +270,20 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         .mirror
         .url
         .as_ref()
-        .map(|url| MirrorProxy::new(url, clock.clone(), hasher.clone()).map(Arc::new))
+        .map(|url| {
+            let proxy = MirrorProxy::new(url, clock.clone(), hasher.clone())?;
+            match cfg.mirror.public_url.as_ref() {
+                Some(public) => proxy.with_public_hsot_url(public),
+                None => Ok(proxy),
+            }
+            .map(Arc::new)
+        })
         .transpose()
         .context("mirror.url")?;
     match mirror.as_ref() {
         Some(m) => tracing::info!(
             mirror = %m.host().url(),
+            public = %m.public_host().url(),
             "we will forward few sh.tangled.git.* to the mirror",
         ),
         None => {

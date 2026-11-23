@@ -4202,7 +4202,7 @@ async fn redirect_to_mirror(
     nsid: Nsid<DefaultStr>,
 ) -> Result<Response, XrpcError> {
     check_private_repo(&state, &params, auth_did(&auth).as_ref())?;
-    let mut location = configured_mirror(&state)?.host().xrpc_url(&nsid);
+    let mut location = configured_mirror(&state)?.public_host().xrpc_url(&nsid);
     location.query_pairs_mut().extend_pairs(&params);
     let pinned = params.iter().any(|(k, v)| k == "ref" && is_object_id(v));
     let cache = if pinned {

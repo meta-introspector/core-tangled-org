@@ -44,16 +44,23 @@ struct Harness {
 
 impl Harness {
     async fn new() -> Self {
+        Self::with_public_url(None).await
+    }
+
+    async fn with_public_url(public: Option<&str>) -> Self {
         let mirror = MockServer::start().await;
         let clock = Arc::new(SystemClock::new());
-        let mirror_proxy = Arc::new(
-            MirrorProxy::new(
-                &Url::parse(&mirror.uri()).unwrap(),
-                clock.clone(),
-                RuntimeHasher::default(),
-            )
-            .unwrap(),
-        );
+        let proxy = MirrorProxy::new(
+            &Url::parse(&mirror.uri()).unwrap(),
+            clock.clone(),
+            RuntimeHasher::default(),
+        )
+        .unwrap();
+        let proxy = match public {
+            Some(url) => proxy.with_public_hsot_url(&Url::parse(url).unwrap()).unwrap(),
+            None => proxy,
+        };
+        let mirror_proxy = Arc::new(proxy);
         let state = AppState::new(
             Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024))),
             SlingshotClient::with_default_http(Url::parse("http://127.0.0.1:9/").unwrap()).unwrap(),
@@ -163,6 +170,22 @@ async fn an_archive_redirects_to_the_mirror_without_passing_through() {
         assert_eq!(resp.headers()["cache-control"], cache, "{rev}");
     }
     assert!(paths(&h.mirror).await.is_empty());
+}
+
+#[tokio::test]
+async fn an_archive_redirects_to_the_public_mirror_while_reads_use_the_internal_one() {
+    let h = Harness::with_public_url(Some("https://mirror.tangled.network")).await;
+    let resp = get_archive(&h, "main").await;
+    assert_eq!(resp.status(), StatusCode::FOUND);
+    let location = resp.headers()["location"].to_str().unwrap();
+    assert!(
+        location.starts_with("https://mirror.tangled.network/xrpc/org.tangled.temp.git.getArchive?"),
+        "{location}"
+    );
+    assert_eq!(
+        h.state.mirror.as_ref().unwrap().host().url().as_str(),
+        Url::parse(&h.mirror.uri()).unwrap().as_str(),
+    );
 }
 
 #[tokio::test]

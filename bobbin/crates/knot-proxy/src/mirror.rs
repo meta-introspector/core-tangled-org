@@ -46,6 +46,7 @@ pub struct MirrorProxy {
     reads: KnotProxy,
     compute: KnotProxy,
     host: KnotHost,
+    public_host: Option<KnotHost>,
     clock: Arc<dyn Clock>,
 }
 
@@ -87,11 +88,24 @@ impl MirrorProxy {
                 .answering_gateway_timeouts(),
             clock,
             host,
+            public_host: None,
         })
+    }
+
+    pub fn with_public_hsot_url(mut self, url: &Url) -> Result<Self, MirrorProxyError> {
+        if let Some(extra) = beyond_origin(url) {
+            return Err(MirrorProxyError::NotAnOrigin(extra));
+        }
+        self.public_host = Some(KnotHost::parse(url.as_str())?);
+        Ok(self)
     }
 
     pub fn host(&self) -> &KnotHost {
         &self.host
+    }
+
+    pub fn public_host(&self) -> &KnotHost {
+        self.public_host.as_ref().unwrap_or(&self.host)
     }
 
     pub async fn forward_raw(
