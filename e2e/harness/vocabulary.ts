@@ -35,6 +35,7 @@ export const refusedTicketId = record("org.tangled.track.ticket");
 export const commentId = record("org.tangled.feed.comment");
 export const subscriptionId = record("org.tangled.feed.subscription");
 export const attestationId = record("org.tangled.graph.attestation");
+export const artifactId = record("org.tangled.repo.artifact");
 
 // written to the account's own pds, not the knot
 export const profileId = record("org.tangled.actor.profile");

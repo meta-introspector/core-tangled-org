@@ -11,6 +11,7 @@ import {
 } from "../harness/attestations";
 import { config, seeded, type Account } from "../harness/config";
 import {
+	artifactId,
 	bobbin,
 	branchesTab,
 	commentId,
@@ -65,6 +66,7 @@ import {
 import {
 	addsCollaborator,
 	answerWith,
+	choosesArtifact,
 	finishedRunOf,
 	finishedWorkflow,
 	forgetTheLogin,
@@ -1172,7 +1174,6 @@ flow("deliberi forgets a private repo that was deleted and every notification ab
 
 const release = { name: "release.txt", contents: "only the repo's members get this\n" };
 const tagPage = where("the tag's page", (ctx) => `${ctx.repo.path}/tags/${tag}`);
-const artifactId = record("org.tangled.repo.artifact");
 const artifactBlobs = new WeakMap<Ctx, string>();
 const artifactRoute = where(
 	"the artifact's download",
@@ -1180,18 +1181,6 @@ const artifactRoute = where(
 );
 const artifactLink = testid("artifactDownload");
 const links = new WeakMap<Ctx, { link: string; expires: number }>();
-
-const selectReleaseFile = async (ctx: Ctx) => {
-	const upload = ctx.page
-		.getByTestId("tagArtifacts")
-		.getByRole("button", { name: "Upload", exact: true });
-	const [picker] = await Promise.all([ctx.page.waitForEvent("filechooser"), upload.click()]);
-	await picker.setFiles({
-		name: release.name,
-		mimeType: "text/plain",
-		buffer: Buffer.from(release.contents)
-	});
-};
 
 const readsArtifactFromKnot = async (ctx: Ctx) => {
 	const { repo, collection, rkey } = partsOf(ctx.get(artifactId).uri);
@@ -1273,7 +1262,10 @@ flow(
 	)
 	.open(tagPage)
 	.step("watch the owner's pocket writes", watchPocketAttestations)
-	.step("the owner selects a release file in the tag's upload control", selectReleaseFile)
+	.step(
+		"the owner selects a release file in the tag's upload control",
+		choosesArtifact(release.name, release.contents)
+	)
 	.trace(artifactId, through())
 	.step("the knot holds the artifact for the tag commit", readsArtifactFromKnot)
 	.step("pocket kept the artifact attestation", pocketAttested(artifactId))

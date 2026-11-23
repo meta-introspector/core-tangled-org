@@ -19,6 +19,7 @@ import {
 } from "./services";
 import {
 	alerts,
+	button,
 	collaboratorId,
 	commentId,
 	commentMenu,
@@ -163,6 +164,15 @@ export const deletesBranch = (branch: string) => async (ctx: Ctx) =>
 
 export const pushesTag = (tag: string, message: string) => async (ctx: Ctx) =>
 	pushAnnotatedTag(ctx.actor, ctx.repo.did, tag, message);
+
+export const choosesArtifact = (name: string, contents: string) => async (ctx: Ctx) => {
+	const upload = within(testid("tagArtifacts"), button("Upload"));
+	const [picker] = await Promise.all([
+		ctx.page.waitForEvent("filechooser"),
+		upload.locate(ctx.page, ctx).click()
+	]);
+	await picker.setFiles({ name, mimeType: "text/plain", buffer: Buffer.from(contents) });
+};
 
 // bobbin lags the knot by a few seconds, so this polls
 export const mirrorLists =
