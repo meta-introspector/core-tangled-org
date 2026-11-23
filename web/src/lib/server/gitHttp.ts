@@ -3,6 +3,7 @@ import { error } from "@sveltejs/kit";
 import { serviceUrlFor, tryHostForKnot } from "#lib/api/_request.ts";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { httpStatusFor, toHttpError } from "#lib/api/load.ts";
+import { isPublicManifest } from "#lib/api/public.ts";
 import { getRepoByRepoDid, type RepoView } from "#lib/api/records.ts";
 import { didFromUri } from "#lib/api/uri.ts";
 import { getConfig } from "#lib/server/config.ts";
@@ -30,6 +31,7 @@ const knotRedirect = (view: RepoView, repoDid: string, service: string, url: URL
 // the knot serves the clone itself, so its ref advertisement here is the one place
 // we see it. fetches and pulls ask for the same thing, as they did on the appview
 const trackClone = (event: GitEvent<unknown>, view: RepoView, repoDid: string, service: string) => {
+	if (!isPublicManifest(view.value)) return;
 	if (service !== "info/refs" || event.url.searchParams.get("service") !== "git-upload-pack")
 		return;
 	const declaration = view.value.declaration;

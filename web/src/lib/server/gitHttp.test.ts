@@ -25,10 +25,10 @@ vi.mock("#lib/api/identity.ts", () => ({
 vi.mock("#lib/api/repo.ts", () => ({ resolveRepoByName: mocks.resolveRepoByName }));
 vi.mock("#lib/api/records.ts", () => ({ getRepoByRepoDid: mocks.getRepoByRepoDid }));
 
-const repoView = (knot?: string) => ({
+const repoView = (knot?: string, visibility?: string) => ({
 	uri: `at://${REPO_DID}/org.tangled.repo.manifest/self`,
 	knot,
-	value: { declaration: { owner: OWNER_DID, name: "core" } }
+	value: { visibility, declaration: { owner: OWNER_DID, name: "core" } }
 });
 
 const event = <P>(params: P, path: string) => ({
@@ -89,6 +89,28 @@ describe("clone tracking", () => {
 				}
 			})
 		]);
+	});
+
+	it.each(["private", "unknown"])("does not count a %s repo's clone", async (visibility) => {
+		mocks.resolveRepoByName.mockResolvedValue(repoView("knot1.tangled.sh", visibility));
+		mocks.getRepoByRepoDid.mockResolvedValue(repoView("knot1.tangled.sh", visibility));
+		const search = "?service=git-upload-pack";
+		const byName = redirectToKnot("info/refs");
+		const byDid = redirectRepoDidToKnot("info/refs");
+		expect(
+			(
+				await byName(
+					event(
+						{ handle: "tangled.org", repo: "core" },
+						`/tangled.org/core/info/refs${search}`
+					)
+				)
+			).status
+		).toBe(307);
+		expect(
+			(await byDid(event({ handle: REPO_DID }, `/${REPO_DID}/info/refs${search}`))).status
+		).toBe(307);
+		expect(sentEvents()).toEqual([]);
 	});
 
 	it.each([
