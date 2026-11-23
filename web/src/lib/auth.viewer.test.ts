@@ -6,13 +6,15 @@ import {
 	listStoredSessions
 } from "@atcute/oauth-browser-client";
 import { ClientResponseError } from "@atcute/client";
+import fc from "fast-check";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { jsonGet } from "#lib/api/_request.ts";
 import { cached, clear } from "#lib/api/cache.ts";
 import { createBobbinClient, sendViewerCookie } from "#lib/api/client.ts";
 import { createAuth, type Auth } from "#lib/auth.svelte.ts";
 import { restoreViewerCookie } from "#lib/auth/viewer.ts";
-import type { ViewerClaims } from "#lib/server/viewer.ts";
+import { viewerClaims, type ViewerClaims } from "#lib/server/viewer.ts";
+import { regressions } from "#lib/testing/pbt.ts";
 import type { Fetch } from "#lib/fetch.ts";
 import { DELETE, POST } from "#routes/_internal/viewer/+server.ts";
 
@@ -103,6 +105,7 @@ const network = {
 	gate: null as Promise<void> | null,
 	web: [] as string[],
 	sessions: [] as string[],
+	bobbinCookie: null as { did: string; expiresAt: number } | null,
 	ended: [] as string[]
 };
 
@@ -141,6 +144,7 @@ const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 		if (network.bobbinRefuses)
 			return Response.json({ error: "InvalidRequest" }, { status: 400 });
 		const expiresAt = Date.now() - network.skew + 2 * hour;
+		network.bobbinCookie = { did, expiresAt };
 		return Response.json({ expiresAt: new Date(expiresAt).toISOString() });
 	}
 	if (path === "/xrpc/blue.microcosm.identity.resolveMiniDoc") {
@@ -154,6 +158,7 @@ const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 				request.signal.addEventListener("abort", () => reject(request.signal.reason))
 			);
 		}
+		network.bobbinCookie = null;
 		network.ended.push("bobbin");
 		return Response.json({});
 	}
@@ -170,7 +175,7 @@ const listeners = new Map<string, (event: unknown) => void>();
 const reload = vi.fn();
 let storage: Map<string, string>;
 
-beforeEach(() => {
+const reset = () => {
 	clear();
 	vi.clearAllMocks();
 	Object.assign(network, {
@@ -187,6 +192,7 @@ beforeEach(() => {
 		gate: null,
 		web: [],
 		sessions: [],
+		bobbinCookie: null,
 		ended: []
 	});
 	listeners.clear();
@@ -209,7 +215,9 @@ beforeEach(() => {
 		async (did) => ({ info: { sub: did } }) as unknown as Session
 	);
 	vi.mocked(listStoredSessions).mockReturnValue([alice, bob]);
-});
+};
+
+beforeEach(reset);
 
 const pages: Auth[] = [];
 
@@ -238,6 +246,14 @@ const signIn = async () => {
 	await auth.refresh();
 	await vi.waitFor(() => expect(network.sessions.length + network.web.length).toBe(2));
 	return auth;
+};
+
+const signInAs = (auth: Auth, did: Did) => {
+	vi.mocked(finalizeAuthorization).mockResolvedValue({
+		session: { info: { sub: did } },
+		state: null
+	} as unknown as Awaited<ReturnType<typeof finalizeAuthorization>>);
+	return auth.completePendingSignIn("#state=s&code=c");
 };
 
 const viewerSettled = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -346,11 +362,7 @@ describe("the viewer cookies", () => {
 		expect(network.mints).toHaveLength(2);
 
 		network.pdsRefuses = false;
-		vi.mocked(finalizeAuthorization).mockResolvedValue({
-			session: { info: { sub: alice } },
-			state: null
-		} as unknown as Awaited<ReturnType<typeof finalizeAuthorization>>);
-		await page(null).completePendingSignIn("#state=s&code=c");
+		await signInAs(page(null), alice);
 		expect(network.mints).toHaveLength(4);
 		expect(await credentialsOnARead()).toBe("include");
 	});
@@ -435,6 +447,68 @@ describe("the viewer cookies", () => {
 			expect(during).toBeUndefined();
 		}
 	);
+
+	it("keeps cookie ownership through queued account changes and restores only live cookies", async () => {
+		vi.useFakeTimers();
+		const actions = fc.array(fc.constantFrom(bob, alice, null), { minLength: 1, maxLength: 6 });
+		await regressions("src/lib/auth.viewer.pbt.regressions").run(
+			fc.asyncProperty(actions, fc.integer({ min: -1, max: 1 }), async (steps, offset) => {
+				reset();
+				const auth = createAuth(bobbinUrl, null);
+				await signInAs(auth, alice);
+				const held = Promise.withResolvers<void>();
+				const pending: Promise<unknown>[] = [];
+				network.gate = held.promise;
+				await vi.advanceTimersByTimeAsync(hour + 1000);
+				try {
+					for (const next of steps) {
+						vi.mocked(listStoredSessions).mockReturnValue(next ? [alice, bob] : []);
+						pending.push(
+							!next
+								? auth.signOut()
+								: auth.currentDid
+									? auth.switchAccount(next)
+									: signInAs(auth, next)
+						);
+						await vi.advanceTimersByTimeAsync(0);
+						expect(auth.currentDid).toBe(next);
+						if (next !== alice) expect(await credentialsOnARead()).toBeUndefined();
+					}
+				} finally {
+					held.resolve();
+					await Promise.all(pending);
+					await vi.advanceTimersByTimeAsync(0);
+					vi.clearAllTimers();
+				}
+
+				const owner = steps.at(-1);
+				const lastSet = webCookies.set.mock.invocationCallOrder.at(-1) ?? 0;
+				const lastDelete = webCookies.delete.mock.invocationCallOrder.at(-1) ?? 0;
+				expect(lastSet > lastDelete).toBe(owner !== null);
+				expect(network.bobbinCookie?.did ?? null).toBe(owner);
+				const cookie = { httpOnly: true, secure: true, sameSite: "lax", path: "/" };
+				if (owner) {
+					expect(webCookies.set).toHaveBeenLastCalledWith(
+						"__Host-tangled.viewer",
+						expect.any(String),
+						{ ...cookie, maxAge: (2 * hour) / 1000 }
+					);
+					expect(viewerClaims(webCookies.set.mock.lastCall?.[1])?.did).toBe(owner);
+					vi.setSystemTime(network.bobbinCookie!.expiresAt + offset);
+				} else {
+					expect(webCookies.delete).toHaveBeenLastCalledWith("__Host-tangled.viewer", {
+						...cookie,
+						maxAge: 0
+					});
+				}
+				sendViewerCookie(null);
+				restoreViewerCookie();
+				expect(await credentialsOnARead()).toBe(
+					owner && offset < 0 ? "include" : undefined
+				);
+			})
+		);
+	});
 
 	it("are renewed halfway through their life", async () => {
 		vi.useFakeTimers();

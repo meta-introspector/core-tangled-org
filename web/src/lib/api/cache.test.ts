@@ -1,3 +1,5 @@
+import fc from "fast-check";
+import { regressions } from "#lib/testing/pbt.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 describe("cache", () => {
@@ -87,6 +89,55 @@ describe("cache", () => {
 
 		expect(fnIssues).toHaveBeenCalledTimes(2);
 		expect(fnPulls).toHaveBeenCalledTimes(2);
+	});
+
+	it("keeps only current-generation results as in-flight loads settle", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.doMock("$app/env", () => ({ browser: true }));
+		const { cached, clear } = await import("./cache");
+		const keys = ["repo", "issues"];
+		const write = fc.record({ key: fc.constantFrom(...keys), succeeds: fc.boolean() });
+		const generations = fc.array(fc.array(write, { minLength: 1, maxLength: 4 }), {
+			minLength: 2,
+			maxLength: 5
+		});
+		const schedules = generations.chain((epochs) => {
+			const ids = epochs.flat().map((_, index) => index);
+			return fc.tuple(
+				fc.constant(epochs),
+				fc.shuffledSubarray(ids, { minLength: ids.length, maxLength: ids.length })
+			);
+		});
+		await regressions("src/lib/api/cache.pbt.regressions").run(
+			fc.asyncProperty(schedules, async ([epochs, order]) => {
+				const workers = epochs.flatMap((writes, generation) => {
+					clear();
+					return writes.map(({ key, succeeds }) => {
+						const gate = Promise.withResolvers<number>();
+						const running = cached(key, 30_000, () => gate.promise).catch(
+							() => undefined
+						);
+						return { key, succeeds, generation, gate, running };
+					});
+				});
+				const visible = new Map<string, number>();
+				for (const id of order) {
+					const { key, succeeds, generation, gate, running } = workers[id];
+					if (succeeds) gate.resolve(id);
+					else gate.reject(new Error("load failed"));
+					await running;
+					if (generation === epochs.length - 1) {
+						if (succeeds) visible.set(key, id);
+						else visible.delete(key);
+					}
+					for (const probe of keys) {
+						const miss = () => Promise.reject(new Error("cache miss"));
+						const actual = await cached(probe, 30_000, miss).catch(() => undefined);
+						expect(actual, `${probe} after load ${id}`).toBe(visible.get(probe));
+					}
+				}
+			})
+		);
 	});
 
 	it("invalidate drops one key so the next call reloads", async () => {
