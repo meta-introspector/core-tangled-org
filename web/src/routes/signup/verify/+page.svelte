@@ -23,10 +23,12 @@
 	import { DidNotFoundError } from "@atcute/identity-resolver";
 	import type { Handle } from "@atcute/lexicons/syntax";
 	import {
-		isValidSubdomain,
 		SUBDOMAIN_MAX_LENGTH,
 		SUBDOMAIN_MIN_LENGTH,
-		SUBDOMAIN_PATTERN
+		SUBDOMAIN_PATTERN,
+		SUBDOMAIN_RULES,
+		SUBDOMAIN_TITLE,
+		subdomainProblem
 	} from "#lib/subdomain.ts";
 
 	const appPath = (path: string) => resolve(path as "/");
@@ -50,16 +52,7 @@
 	let passwordTouched = $state(false);
 	onMount(() => usernameElement?.focus());
 
-	const usernameProblem = $derived.by(() => {
-		if (!username) return "Choose a username.";
-		if (/[^a-z0-9-]/.test(username)) return "Use only lowercase letters, digits, and hyphens.";
-		if (username.startsWith("-") || username.endsWith("-"))
-			return "Start and end with a letter or digit.";
-		if (username.length < SUBDOMAIN_MIN_LENGTH)
-			return `Use at least ${SUBDOMAIN_MIN_LENGTH} characters.`;
-		if (!isValidSubdomain(username)) return `Use at most ${SUBDOMAIN_MAX_LENGTH} characters.`;
-		return null;
-	});
+	const usernameProblem = $derived(subdomainProblem(username, "Choose a username."));
 	const passwordProblem = $derived(
 		password.length < PASSWORD_MIN_LENGTH
 			? `Use at least ${PASSWORD_MIN_LENGTH} characters.`
@@ -305,7 +298,7 @@
 					maxlength={SUBDOMAIN_MAX_LENGTH}
 					autocomplete="username"
 					pattern={SUBDOMAIN_PATTERN.source}
-					title="Lowercase letters, digits, and hyphens; 4-63 characters; cannot start or end with a hyphen"
+					title={SUBDOMAIN_TITLE}
 					error={!!usernameError}
 					aria-describedby="signup-username-hint"
 					class="w-full"
@@ -318,7 +311,7 @@
 						class="col-start-1 row-start-1 text-foreground-subtle"
 						class:invisible={usernameError}
 					>
-						Lowercase letters, digits, and hyphens; 4-63 characters.
+						{SUBDOMAIN_RULES}
 					</span>
 					<span
 						class="col-start-1 row-start-1 text-foreground-danger"

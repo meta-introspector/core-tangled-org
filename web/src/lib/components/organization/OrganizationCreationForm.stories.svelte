@@ -31,7 +31,7 @@
 		await userEvent.type(canvas.getByLabelText("Organization name"), "Acme Corp");
 		await expect(canvas.getByRole("button", { name: "Create organization" })).toBeDisabled();
 		await expect(
-			canvas.getByText("Use 4–63 lowercase letters, digits, or hyphens.")
+			canvas.getByText("Lowercase letters, digits, and hyphens; 4-63 characters.")
 		).toBeVisible();
 	};
 
