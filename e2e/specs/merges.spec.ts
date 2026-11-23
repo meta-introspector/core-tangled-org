@@ -1,4 +1,9 @@
+import { expect } from "@playwright/test";
+
 import { mirrorMerge, pulls } from "../harness/api";
+import { config } from "../harness/config";
+import { lsRemote } from "../harness/git";
+import { get, ok, until, xrpc } from "../harness/net";
 import {
 	bobbin,
 	button,
@@ -209,6 +214,88 @@ flow("a pull whose branches conflict can't be merged and the page says which fil
 	.sees(conflictedFile)
 	.rejects("merging the conflicting pull", rejectMerge, 409)
 	.knotStored(pullId, "open")
+	.step("the target branch didn't move", targetIsAt(branches.into));
+
+const unionConflict = { ".gitattributes": "e2e/conflict.txt merge=union\n" };
+
+// both branches rewrite the same line, so only a merge=union attribute keeps it clean
+const sameLine = (
+	name: string,
+	{ base = {}, feature = {} }: { base?: Record<string, string>; feature?: Record<string, string> }
+) =>
+	flow(name)
+		.actor("owner")
+		.repo()
+		.push({ ...base, "e2e/conflict.txt": "base\n" })
+		.step("mark the fork point", markForkPoint)
+		.push(
+			{ ...feature, "e2e/conflict.txt": "the feature's line\n" },
+			{ branch: branches.from, base: branches.into }
+		)
+		.push({ "e2e/conflict.txt": "the target's line\n" })
+		.step("the mirror has the target's new tip", mirroredTip)
+		.mirrored()
+		.step("open the pull", openFromForkPoint());
+
+const mergeCheck = async (ctx: Ctx) =>
+	ok(
+		"the merge check",
+		await get(
+			xrpc(config.bobbinUrl, "sh.tangled.git.temp2.mergeCheck", {
+				targetRepo: ctx.repo.did,
+				targetCommit: ctx.repo.heads[branches.into],
+				sourceRepo: ctx.repo.did,
+				sourceCommit: ctx.repo.heads[branches.from]
+			})
+		)
+	) as { isConflicted: boolean };
+
+const targetHasBothLines = async (ctx: Ctx) => {
+	const tip = (await lsRemote(ctx.actor, ctx.repo.did))[`refs/heads/${branches.into}`];
+	expect(tip, "the target branch didn't move").not.toBe(ctx.repo.heads[branches.into]);
+	const merged = await until("the mirror serves the merged file", 30_000, async () => {
+		const { status, body } = await get(
+			xrpc(config.bobbinUrl, "org.tangled.temp.git.getBlob", {
+				repo: ctx.repo.did,
+				ref: tip,
+				path: "e2e/conflict.txt"
+			})
+		);
+		return [status === 200, `${status} ${JSON.stringify(body)}`, body];
+	});
+	expect(merged).toBe("the target's line\nthe feature's line\n");
+};
+
+for (const style of ["rebase", "merge"] as const)
+	sameLine(`a ${style} takes both lines of a file the target marks merge=union`, {
+		base: unionConflict
+	})
+		.step("the merge check finds no conflict", async (ctx) =>
+			expect((await mergeCheck(ctx)).isConflicted).toBe(false)
+		)
+		.step(`the ${style} goes through`, async (ctx) =>
+			ok(
+				`the ${style}`,
+				await mirrorMerge(
+					ctx.actor,
+					ctx.repo.did,
+					branches.into,
+					ctx.repo.heads[branches.into],
+					ctx.repo.heads[branches.from],
+					style
+				)
+			)
+		)
+		.step("the target branch has both lines", targetHasBothLines);
+
+sameLine("a pull can't mark its own file merge=union to get past a conflict", {
+	feature: unionConflict
+})
+	.open(page.pull(pullId))
+	.sees(conflictsSummary)
+	.click(conflictsSummary)
+	.sees(conflictedFile)
+	.rejects("merging the conflicting pull", rejectMerge, 409)
 	.step("the target branch didn't move", targetIsAt(branches.into));
 
 flow("a pull merges when the target gained another file in the same folder")
