@@ -4,7 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { collaborators, indexers, knotReadAs, pdsCall, repos, tickets } from "../harness/api";
-import { attestsNothingFor } from "../harness/attestations";
+import {
+	pocketAttested,
+	skipsPdsAttestationsFor,
+	watchPocketAttestations
+} from "../harness/attestations";
 import { config, seeded, type Account } from "../harness/config";
 import {
 	bobbin,
@@ -35,10 +39,8 @@ import {
 	within
 } from "../harness/flow";
 import { push } from "../harness/git";
-import { ok, partsOf, request, sleep, stamp, until, type Reply } from "../harness/net";
+import { ok, partsOf, request, stamp, until, type Reply } from "../harness/net";
 import {
-	artifactOf,
-	attachesArtifact,
 	blobUrl,
 	bobbinAs,
 	bobbinLetsIn,
@@ -48,7 +50,8 @@ import {
 	mintReadToken,
 	opensPrivatePull,
 	ownsPrivateRepo,
-	spindleReadTokens
+	spindleReadTokens,
+	watchExternalRequests
 } from "../harness/private";
 import {
 	aboutOf,
@@ -162,6 +165,12 @@ const holdsViewerCookies = async (ctx: Ctx) => {
 
 const dropsViewerCookies = async (ctx: Ctx) =>
 	expect.poll(async () => viewerCookies(ctx), { timeout: 15_000 }).toEqual([]);
+
+const signsOutFromTheMenu = (flow: Flow) =>
+	flow
+		.click(actorMenu)
+		.click(testid("signOut"))
+		.step("signing out dropped both viewer cookies", dropsViewerCookies);
 
 const answers = (status: number, at: Where) => async (ctx: Ctx) => {
 	const response = await ctx.page.goto(at.path(ctx));
@@ -375,9 +384,7 @@ flow("a private repo is read with the viewer cookies by its owner and nobody els
 
 	.actor("owner")
 	.open(page.repo)
-	.click(actorMenu)
-	.click(testid("signOut"))
-	.step("signing out dropped both viewer cookies", dropsViewerCookies)
+	.use(signsOutFromTheMenu)
 	.step("her repo page answers 404 again", answers(404, page.repo))
 	.sees(notFound)
 	.sendsNothingNaming(pds, (ctx) => ctx.repo.did);
@@ -554,6 +561,14 @@ const bobbinShowsOwnerOnceItAsksAgain = async (ctx: Ctx) => {
 	await bobbinLetsIn((ctx) => ctx.actor, true, wait)(ctx);
 };
 
+const pocketNameIsFree = async (ctx: Ctx) => {
+	const { status, body } = await repos.declaration(ctx.actor, ctx.repo.name);
+	expect(status, "pocket should not find the declaration").toBeGreaterThanOrEqual(400);
+	expect(["RecordNotFound", "NotFound"], "pocket should say the name is free").toContain(
+		body?.error
+	);
+};
+
 flow("a private repo whose owner never declared it is missing to everyone until they do")
 	.step("leave room for four readers", async () => {
 		test.setTimeout(test.info().timeout + 90_000);
@@ -576,8 +591,10 @@ flow("a private repo whose owner never declared it is missing to everyone until 
 	.step("the owner makes bob a collaborator through the knot", async (ctx) => {
 		await collaborators.add(ctx.actor, ctx.repo.did, bob(ctx));
 	})
-	// can't poll for sync because unclaimed and unsynced repos answer alike
-	.step("bobbin has had time to sync the repo", () => sleep(5_000))
+	.step("pocket has no declaration for the name", pocketNameIsFree)
+	.step("deliberi has synced the issue without a declaration", (ctx) =>
+		deliberiHolds(ctx.get(ticketId).uri, true)
+	)
 	.use(findsNothingAt(unclaimedPages))
 	.step(
 		"bobbin hides it from the owner",
@@ -623,8 +640,24 @@ const lock = text("Private repository");
 const noRepos = text("No repositories found.");
 
 const indexNowPings = new WeakMap<Ctx, string[]>();
+const externalRequests = new WeakMap<Ctx, ReturnType<typeof watchExternalRequests>>();
+const appOrigins = new Set(
+	[config.webUrl, config.bobbinUrl, config.pdsUrl, config.knotUrl].map(
+		(url) => new URL(url).origin
+	)
+);
+
+const externalRequestsNameNothing = async (ctx: Ctx) => {
+	const names = [ctx.repo.did, ctx.repo.name, issueTitle, pullTitle];
+	const named = externalRequests.get(ctx)!(names);
+	expect(
+		named,
+		"the owner's browser should not name the repo, issue or pull in external URLs or bodies"
+	).toEqual([]);
+};
 
 const makesPrivateAndNotesPings = async (ctx: Ctx) => {
+	externalRequests.set(ctx, watchExternalRequests(ctx.page, appOrigins));
 	const pinged: string[] = [];
 	await ctx.page.route("**/_internal/indexnow", async (route) => {
 		pinged.push(route.request().postData() ?? route.request().url());
@@ -632,7 +665,7 @@ const makesPrivateAndNotesPings = async (ctx: Ctx) => {
 	});
 	indexNowPings.set(ctx, pinged);
 	await makesPrivateInTheForm(ctx);
-	attestsNothingFor(ctx.repo.did);
+	skipsPdsAttestationsFor(ctx.repo.did);
 };
 
 const pushesPrivateBranches = async (ctx: Ctx) => {
@@ -730,6 +763,7 @@ flow("a private repo made in the form is listed with a lock to its members and t
 	.member()
 	.step("note what the counts say", notesTheCounts)
 	.open(page.newRepo)
+	.step("watch the owner's pocket writes", watchPocketAttestations)
 	.step("the owner makes a private repo in the form", makesPrivateAndNotesPings)
 	.at(page.repo, 45_000)
 	.step("the owner's pocket holds the declaration", declarationIsInPocket)
@@ -744,6 +778,7 @@ flow("a private repo made in the form is listed with a lock to its members and t
 	.trace(ticketId, through())
 	.at(page.issues)
 	.sees(link(issueTitle))
+	.step("pocket kept the issue attestation", pocketAttested(ticketId))
 	.step("the owner pushes two private branches", pushesPrivateBranches)
 	.open(page.newPull({ from: pullBranch, into: "main" }))
 	.fill(within(component("PullCompose"), testid("title")), pullTitle)
@@ -752,6 +787,7 @@ flow("a private repo made in the form is listed with a lock to its members and t
 	.trace(patchId, through())
 	.at(page.pulls)
 	.sees(link(pullTitle))
+	.step("pocket kept the pull attestation", pocketAttested(pullId))
 	.use(addsCollaborator("bob"))
 	.step("bobbin shows bob the repo", bobbinLetsIn(bob, true))
 	.open(ownersRepos)
@@ -794,6 +830,10 @@ flow("a private repo made in the form is listed with a lock to its members and t
 	.step("the repo, issue and pull forms sent no IndexNow ping", async (ctx) => {
 		expect(indexNowPings.get(ctx)).toEqual([]);
 	})
+	.step(
+		"the owner's browser named none of them in external URLs or bodies",
+		externalRequestsNameNothing
+	)
 	.sendsNothingNaming(pds, (ctx) => ctx.repo.did);
 
 const MANIFEST = "org.tangled.repo.manifest";
@@ -811,7 +851,8 @@ const knotAnswersMissing = (ctx: Ctx) =>
 				});
 			const [rolledBack, madeUp] = [await ask(ctx.repo.did), await ask(nowhere)];
 			return [
-				rolledBack.status === madeUp.status &&
+				madeUp.body?.error === "RepoNotFound" &&
+					rolledBack.status === madeUp.status &&
 					rolledBack.body?.error === madeUp.body?.error,
 				`the knot answers ${rolledBack.status} ${JSON.stringify(rolledBack.body)}`
 			];
@@ -830,6 +871,45 @@ flow("a private repo made while pocket is down is rolled back off the knot")
 	.sees(testid("errorAlert"))
 	.at(page.newRepo)
 	.step("the knot no longer has the repo", knotAnswersMissing)
+	.sendsNothingNaming(pds, (ctx) => ctx.repo.did);
+
+const makesPrivateAndLosesPocketAck = async (ctx: Ctx) => {
+	const actor = ctx.actor;
+	let stored: Reply | undefined;
+	const endpoint = new URL("/xrpc/com.bad-example.pocket.putRecord", config.bobbinUrl).href;
+	await ctx.page.route(endpoint, async (route) => {
+		const put = route.request().postDataJSON();
+		if (put?.collection !== "org.tangled.repo.declaration") return route.fallback();
+		const upstream = await route.fetch();
+		if (!upstream.ok()) return route.fulfill({ response: upstream });
+		try {
+			stored = await repos.declaration(actor, put.rkey);
+		} finally {
+			await route.abort("failed");
+		}
+	});
+	await makesPrivateInTheForm(ctx);
+	await expect
+		.poll(() => stored, {
+			message: "a real pocket write should land before its response is lost",
+			timeout: 30_000
+		})
+		.toBeDefined();
+	expect(ok("pocket getRecord before the lost response", stored!).value.repo).toBe(ctx.repo.did);
+};
+
+flow("a private repo is rolled back even when pocket stores its declaration and loses the reply")
+	.actor("owner")
+	.member()
+	.open(page.newRepo)
+	.step(
+		"the browser's pocket declaration lands but its response is lost",
+		makesPrivateAndLosesPocketAck
+	)
+	.sees(testid("errorAlert"))
+	.at(page.newRepo)
+	.step("the knot no longer has the repo", knotAnswersMissing)
+	.step("pocket no longer reserves the name", pocketNameIsFree)
 	.sendsNothingNaming(pds, (ctx) => ctx.repo.did);
 
 const theOwner = (ctx: Ctx) => recall(ctx, "owner");
@@ -971,7 +1051,7 @@ const lapses = (flow: Flow) =>
 		.step("the owner blocks the mirror on the repo", mirrorBlocked([config.mirrorDid]))
 		.step("bobbin hides the repo from the owner", bobbinLetsIn(theOwner, false));
 
-const comesBack = (flow: Flow) =>
+const comesBackWithApiRenewal = (flow: Flow) =>
 	flow
 		.step("the owner unblocks the mirror", mirrorBlocked([]))
 		.step("the owner renews the lease", async (ctx) => {
@@ -991,7 +1071,28 @@ flow("deliberi keeps a private repo's notifications through a lapse and syncs it
 	.use(lapses)
 	.step("deliberi drops its copy of the repo", holds(bobsIssue, false))
 	.step("the owner's notifications are what they were", bookStays("owner", theOwner))
-	.use(comesBack)
+	.step("the owner unblocks the mirror through the knot", mirrorBlocked([]))
+	.actor("bob", { login: "ui" })
+	.open(page.profile)
+	.step("bob's keeper refreshed the repo on its first pass", async (ctx) => {
+		await expect
+			.poll(
+				() =>
+					ctx.page.evaluate(
+						({ actor, repo }) => {
+							const held = JSON.parse(
+								localStorage.getItem(`tangled.leases.${actor}`) ?? "null"
+							);
+							return held?.repos?.[repo]?.at ?? 0;
+						},
+						{ actor: ctx.actor.did, repo: ctx.repo.did }
+					),
+				{ timeout: 30_000 }
+			)
+			.toBeGreaterThan(0);
+	})
+	.actor("owner")
+	.step("bobbin shows the owner the repo again", bobbinLetsIn(theOwner, true))
 	.step("deliberi syncs the repo again", holds(bobsIssue))
 	.step("the owner's notifications are what they were", bookStays("owner", theOwner))
 	.step("bob opens another issue", opens(laterIssue, bob, "an issue from after the lapse"))
@@ -1023,7 +1124,7 @@ flow("deliberi drops a collaborator's notifications when they were removed durin
 	.step("the owner removes bob through the knot", async (ctx) => {
 		await collaborators.remove(ctx.actor, ctx.repo.did, bob(ctx));
 	})
-	.use(comesBack)
+	.use(comesBackWithApiRenewal)
 	.step("deliberi syncs the repo again", holds(ownersIssue))
 	.step("bob has no notification about the repo any more", (ctx) =>
 		until("deliberi should have dropped bob's notifications", 30_000, async () => {
@@ -1051,11 +1152,13 @@ flow("deliberi forgets a private repo that was deleted and every notification ab
 		await noticeIsAbout(theOwner)(ctx);
 		await noticeIsAbout(bob)(ctx);
 	})
+	.step("pocket holds the declaration before deletion", declarationIsInPocket)
 	.open(page.settings)
 	.click(testid("setConfirmDelete"))
 	.fill(testid("confirmName"), (ctx) => ctx.repo.name)
 	.click(testid("destroy"))
 	.at(page.profile, 30_000)
+	.step("pocket no longer reserves the name", pocketNameIsFree)
 	.step("deliberi no longer holds the repo", holds(ownersIssue, false))
 	.step("nobody has a notification about the repo", (ctx) =>
 		until("deliberi should have dropped every notification", 30_000, async () => {
@@ -1069,12 +1172,44 @@ flow("deliberi forgets a private repo that was deleted and every notification ab
 
 const release = { name: "release.txt", contents: "only the repo's members get this\n" };
 const tagPage = where("the tag's page", (ctx) => `${ctx.repo.path}/tags/${tag}`);
+const artifactId = record("org.tangled.repo.artifact");
+const artifactBlobs = new WeakMap<Ctx, string>();
 const artifactRoute = where(
 	"the artifact's download",
-	(ctx) => `${ctx.repo.path}/artifacts/${partsOf(artifactOf(ctx).uri).rkey}`
+	(ctx) => `${ctx.repo.path}/artifacts/${rkeyOf(ctx, artifactId)}`
 );
 const artifactLink = testid("artifactDownload");
-const links = new WeakMap<Ctx, { link: string; minted: number }>();
+const links = new WeakMap<Ctx, { link: string; expires: number }>();
+
+const selectReleaseFile = async (ctx: Ctx) => {
+	const upload = ctx.page
+		.getByTestId("tagArtifacts")
+		.getByRole("button", { name: "Upload", exact: true });
+	const [picker] = await Promise.all([ctx.page.waitForEvent("filechooser"), upload.click()]);
+	await picker.setFiles({
+		name: release.name,
+		mimeType: "text/plain",
+		buffer: Buffer.from(release.contents)
+	});
+};
+
+const readsArtifactFromKnot = async (ctx: Ctx) => {
+	const { repo, collection, rkey } = partsOf(ctx.get(artifactId).uri);
+	expect(repo).toBe(ctx.repo.did);
+	const stored = ok(
+		"knot getRecord",
+		await knotReadAs(ctx.actor, repo, "com.atproto.repo.getRecord", { repo, collection, rkey })
+	);
+	expect(stored).toMatchObject({
+		cid: ctx.get(artifactId).cid,
+		value: { name: release.name, subject: { oid: ctx.repo.heads.main } }
+	});
+	const blob = stored.value.artifact?.ref?.$link;
+	expect(blob, "the release record should refer to the uploaded blob").toEqual(
+		expect.any(String)
+	);
+	artifactBlobs.set(ctx, blob);
+};
 
 const missingArtifact = (at: Where) => async (ctx: Ctx) =>
 	namesNone(ctx, await answers(404, at)(ctx), [
@@ -1107,9 +1242,11 @@ const hasTheArtifact = (flow: Flow) =>
 		.step("the browser downloads the file under its name", downloadsTheArtifact);
 
 const blobIsMissing = (link?: string) => async (ctx: Ctx) => {
-	const { blobCid } = artifactOf(ctx);
+	const blobCid = artifactBlobs.get(ctx)!;
 	const read = (repo: string) => request(blobUrl(repo, blobCid, link));
-	answeredAlike(await read(ctx.repo.did), await read(nowhere));
+	const [hidden, missing] = await Promise.all([read(ctx.repo.did), read(nowhere)]);
+	expect(missing.body?.error).toBe("RepoNotFound");
+	answeredAlike(hidden, missing);
 };
 
 const findsNoArtifact = (flow: Flow) =>
@@ -1134,45 +1271,53 @@ flow(
 		"the owner has a private repo with a file, a tag and an issue",
 		ownsPrivateRepo({ files: { "secret.txt": contents }, tag, issue: issueTitle })
 	)
-	.step("the owner attaches a release file to the tag", attachesArtifact(release))
+	.open(tagPage)
+	.step("watch the owner's pocket writes", watchPocketAttestations)
+	.step("the owner selects a release file in the tag's upload control", selectReleaseFile)
+	.trace(artifactId, through())
+	.step("the knot holds the artifact for the tag commit", readsArtifactFromKnot)
+	.step("pocket kept the artifact attestation", pocketAttested(artifactId))
+	.step("the owner downloads the file under its name", downloadsTheArtifact)
 	.use(addsCollaborator("bob"))
 	.step("bobbin shows bob the repo", bobbinLetsIn(bob, true))
-	.use(hasTheArtifact)
 
-	.actor("bob")
+	.actor("bob", { login: "ui" })
 	.open(page.profile)
-	.step("bob has viewer cookies of his own", holdsViewerCookies)
+	.step("bob's login set both viewer cookies", holdsViewerCookies)
 	.use(hasTheArtifact)
+	.use(signsOutFromTheMenu)
+	.use(findsNoArtifact)
 
 	.actor(seeded.charlie)
 	.step("the knot mints charlie no link, as for a missing repo", async (ctx) => {
-		const { blobCid } = artifactOf(ctx);
+		const blobCid = artifactBlobs.get(ctx)!;
 		const mint = (repo: string) => mintBlobLink(ctx.actor, repo, blobCid, release.name);
 		answeredAlike(await mint(ctx.repo.did), await mint(nowhere));
 	})
 	.open(page.profile)
 	.use(findsNoArtifact)
-	.step("signs out", forgetTheLogin)
-	.use(findsNoArtifact)
 
+	.actor("owner")
 	.step("bob mints a link and it opens the file", async (ctx) => {
-		const { blobCid } = artifactOf(ctx);
-		const minted = Date.now();
-		const link = ok(
+		const blobCid = artifactBlobs.get(ctx)!;
+		const minted = ok(
 			"the knot minting bob a link",
 			await mintBlobLink(bob(ctx), ctx.repo.did, blobCid, release.name)
-		).token as string;
+		);
+		const link = minted.token as string;
+		const expires = Date.parse(minted.expiresAt);
+		expect(link, "the mint should return a token").toBeTruthy();
 		const reply = await request(blobUrl(ctx.repo.did, blobCid, link));
 		expect([reply.status, reply.body]).toEqual([200, release.contents]);
-		links.set(ctx, { link, minted });
+		links.set(ctx, { link, expires });
 	})
-	.actor("owner")
-	.step("the owner removes bob", async (ctx) => {
-		await collaborators.remove(ctx.actor, ctx.repo.did, bob(ctx));
-	})
-	.step("bob's link answers like a made-up repo's", async (ctx) => {
-		const { link, minted } = links.get(ctx)!;
-		expect(Date.now() - minted, "the link ran out, so it proves nothing").toBeLessThan(50_000);
+	.use(removesCollaborator("bob"))
+	.step("bob's still-live link answers like a made-up repo's", async (ctx) => {
+		const { link, expires } = links.get(ctx)!;
 		await blobIsMissing(link)(ctx);
+		expect(
+			expires - Date.now(),
+			"the link must still be live after both probes"
+		).toBeGreaterThan(5_000);
 	})
 	.sendsNothingNaming(pds, (ctx) => ctx.repo.did);

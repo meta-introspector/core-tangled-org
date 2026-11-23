@@ -1,7 +1,7 @@
 import type { Did } from "@atcute/lexicons/syntax";
-import { expect } from "@playwright/test";
-import { artifacts, knotReply, pulls, repos, tickets, tokenFor } from "./api";
-import { attestsNothingFor } from "./attestations";
+import { expect, type Page } from "@playwright/test";
+import { knotReply, pulls, repos, tickets, tokenFor } from "./api";
+import { skipsPdsAttestationsFor } from "./attestations";
 import { config, type Account } from "./config";
 import { push, pushAnnotatedTag } from "./git";
 import { ok, request, stamp, until, xrpc } from "./net";
@@ -89,14 +89,16 @@ export const ownsPrivateRepo =
 			);
 			const refreshed = ctx.page.waitForResponse(
 				(response) =>
-					response.url().endsWith("/org.tangled.space.refreshLease") && response.ok(),
+					response.url().endsWith("/org.tangled.space.refreshLease") &&
+					response.ok() &&
+					response.request().postDataJSON()?.repo === ctx.repo.did,
 				{ timeout: 60_000 }
 			);
 			await ctx.page.goto("/");
 			await refreshed;
 		}
 		const { did, name } = ctx.repo;
-		attestsNothingFor(did);
+		skipsPdsAttestationsFor(did);
 		const pushed = await push(owner, did, files);
 		ctx.pushed = { ...pushed, branch: "main" };
 		ctx.repo.heads.main = pushed.sha;
@@ -126,38 +128,6 @@ export const ownsPrivateRepo =
 		await shows(token, "the issue", "org.tangled.track.getTicketView", {
 			uri: ctx.get(ticketId).uri
 		});
-	};
-
-export interface Release {
-	name: string;
-	contents: string;
-}
-
-const attached = new WeakMap<Ctx, { uri: string; blobCid: string }>();
-
-export const artifactOf = (ctx: Ctx) => {
-	const artifact = attached.get(ctx);
-	if (!artifact) throw new Error("nobody attached an artifact yet");
-	return artifact;
-};
-
-export const attachesArtifact =
-	({ name, contents }: Release) =>
-	async (ctx: Ctx) => {
-		const artifact = await artifacts.add(ctx.actor, ctx.repo.did, {
-			name,
-			contents,
-			mimeType: "text/plain",
-			oid: ctx.repo.heads.main
-		});
-		attached.set(ctx, artifact);
-		await shows(
-			await viewerToken(ctx.actor),
-			`the artifact ${name}`,
-			"org.tangled.repo.listArtifacts",
-			{ subject: ctx.repo.did, limit: "100" },
-			(body) => (body.items ?? []).some((item: { uri: string }) => item.uri === artifact.uri)
-		);
 	};
 
 const GET_BLOB = "com.atproto.sync.getBlob";
@@ -267,3 +237,28 @@ export const opensPrivatePull =
 				(body.hits ?? []).some((hit: { uri: string }) => hit.uri === opened.ticket.uri)
 		);
 	};
+
+export const watchExternalRequests = (page: Page, allowed: ReadonlySet<string>) => {
+	const sent: { origin: string; method: string; text: string }[] = [];
+	page.on("request", (request) => {
+		const url = new URL(request.url());
+		if ((url.protocol !== "http:" && url.protocol !== "https:") || allowed.has(url.origin))
+			return;
+		sent.push({
+			origin: url.origin,
+			method: request.method(),
+			text: `${request.url()}\n${request.postData() ?? ""}`.toLowerCase()
+		});
+	});
+	return (names: string[]) => {
+		const spellings = names.flatMap((name) => {
+			const encoded = encodeURIComponent(name);
+			return [name, encoded, encoded.replaceAll("%20", "+")].map((word) =>
+				word.toLowerCase()
+			);
+		});
+		return sent
+			.filter(({ text }) => spellings.some((word) => text.includes(word)))
+			.map(({ method, origin }) => `${method} ${origin}`);
+	};
+};

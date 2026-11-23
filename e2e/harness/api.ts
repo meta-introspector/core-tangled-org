@@ -1,14 +1,7 @@
 import type { Did, ResourceUri } from "@atcute/lexicons/syntax";
 
 import { config, handleOf, seeded, type Account } from "./config";
-import type {
-	Comment,
-	Declaration,
-	KnotArtifact,
-	LabelDefinition,
-	Profile,
-	Ticket
-} from "./lexicons";
+import type { Comment, Declaration, LabelDefinition, Profile, Ticket } from "./lexicons";
 import {
 	get,
 	ok,
@@ -277,9 +270,9 @@ const pocketDo = async (
 		json: { collection: DECLARATION, rkey: name.toLowerCase(), record }
 	});
 
-const pocketDeclaration = (who: Account, name: string) =>
+export const pocketRecord = (who: Account, collection: string, rkey: string) =>
 	serviceDo(who, config.bobbinUrl, config.pocketServiceDid, "com.bad-example.pocket.getRecord", {
-		params: { collection: DECLARATION, rkey: name.toLowerCase() }
+		params: { collection, rkey }
 	});
 
 // pocket can't resolve a new account's did doc for a moment
@@ -366,47 +359,13 @@ export const repos = {
 			repo: repo.did,
 			createdAt: new Date().toISOString()
 		}),
-	declaration: pocketDeclaration,
+	declaration: (who: Account, name: string) => pocketRecord(who, DECLARATION, name.toLowerCase()),
 	remove: removeRepo
 };
 
 const TICKET = "org.tangled.track.ticket";
 const COLLABORATOR = "org.tangled.graph.collaborator";
 const BLOCKS = "org.tangled.space.indexer.blocks";
-const ARTIFACT = "org.tangled.repo.artifact";
-const UPLOAD_BLOB = "com.atproto.repo.uploadBlob";
-
-export const artifacts = {
-	add: async (
-		who: Account,
-		repo: string,
-		file: { name: string; contents: string; mimeType: string; oid: string }
-	) => {
-		const uploaded = ok(
-			`knot ${UPLOAD_BLOB}`,
-			await retry429(async () =>
-				request(xrpc(config.knotUrl, UPLOAD_BLOB), {
-					method: "POST",
-					token: await tokenFor(who, repo, UPLOAD_BLOB),
-					bytes: Buffer.from(file.contents),
-					headers: { "content-type": file.mimeType }
-				})
-			)
-		);
-		const made = await knotCall(who, repo, "com.atproto.repo.createRecord", {
-			collection: ARTIFACT,
-			record: {
-				$type: ARTIFACT,
-				subject: { $type: "org.tangled.git.oid", oid: file.oid },
-				name: file.name,
-				artifact: uploaded.blob,
-				createdAt: new Date().toISOString()
-			} satisfies KnotArtifact
-		});
-		return { uri: made.uri as string, blobCid: uploaded.blob.ref.$link as string };
-	}
-};
-
 export const indexers = {
 	block: async (who: Account, repo: string, blocked: string[]) => {
 		const current = ok(
