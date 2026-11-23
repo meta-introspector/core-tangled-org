@@ -16,6 +16,7 @@ pub(crate) enum XrpcError {
     InvalidRequest(String),
     NotFound(String),
     RepoNotFound { detail: String },
+    TicketNotFound(String),
     RefNotFound { rev: String, detail: String },
     RevisionNotFound { rev: String },
     NotIndexed { commit: String },
@@ -64,6 +65,7 @@ impl IntoResponse for XrpcError {
                     "repository not found".to_owned(),
                 )
             }
+            Self::TicketNotFound(m) => (StatusCode::NOT_FOUND, "TicketNotFound", m),
             Self::RefNotFound { rev, detail } => {
                 error!(error = %detail, rev = %rev, "revision not found");
                 (

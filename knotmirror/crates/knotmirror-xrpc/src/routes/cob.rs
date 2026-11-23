@@ -2,7 +2,9 @@ use std::path::Path;
 
 use axum::extract::State;
 use gix::ObjectId;
+use itertools::Itertools as _;
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
+use jacquard_common::types::collection::Collection as _;
 use jacquard_common::types::ident::AtIdentifier;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::string::{AtUri, Cid, Did, RecordKey, Rkey};
@@ -11,6 +13,10 @@ use knot_cob2::index::OriginIndex;
 use knot_cob2::{Address, Store};
 use knot_types::{Oid, RecordBody};
 use lexicons::org_tangled::temp::repo::list_record_origins;
+use lexicons::org_tangled::temp::track::list_ticket_events::{
+    self, ListTicketEventsOutputEventsItem as TicketEvent,
+};
+use lexicons::org_tangled::track::ticket::Ticket;
 use lexicons::sh_tangled::repo::list_cob_versions;
 
 use crate::{
@@ -21,6 +27,7 @@ use crate::{
 
 const DEFAULT_LIMIT: i64 = 100;
 const MAX_LIMIT: i64 = 500;
+const MAX_EVENTS_LIMIT: i64 = 1000;
 const DEFAULT_ORIGINS_LIMIT: i64 = 500;
 const MAX_ORIGINS_LIMIT: i64 = 1000;
 
@@ -120,6 +127,120 @@ pub(crate) async fn list_record_origins(
     })
     .await?
     .map(XrpcResponse)
+}
+
+pub(crate) async fn list_ticket_events(
+    State(state): State<AppState>,
+    ExtractXrpc(args): ExtractXrpc<list_ticket_events::ListTicketEventsRequest>,
+) -> Result<XrpcResponse<list_ticket_events::ListTicketEventsRequest>, XrpcError> {
+    let uri = args.ticket;
+    let invalid = |m: &str| XrpcError::InvalidRequest(m.to_owned());
+    let AtIdentifier::Did(did) = uri.authority() else {
+        return Err(invalid("the URI's authority must be a DID"));
+    };
+    let did = Did::new_owned(did.as_str()).map_err(|_| invalid("invalid DID"))?;
+    tracing::Span::current().record("repo", did.as_str());
+    let (Some(collection), Some(rkey)) = (uri.collection(), uri.rkey()) else {
+        return Err(invalid("the URI must name a record"));
+    };
+    if collection.as_str() != <Ticket>::NSID {
+        return Err(invalid("the URI must name a ticket"));
+    }
+    let address = Address::new(
+        Nsid::new_static(<Ticket>::NSID).map_err(internal)?,
+        Rkey::new_owned(rkey.as_str()).map_err(|_| invalid("invalid rkey"))?,
+    );
+    let limit = args.limit.unwrap_or(DEFAULT_LIMIT);
+    if !(1..=MAX_EVENTS_LIMIT).contains(&limit) {
+        return Err(XrpcError::InvalidRequest(format!(
+            "limit must be between 1 and {MAX_EVENTS_LIMIT}"
+        )));
+    }
+    let after = args
+        .cursor
+        .as_deref()
+        .map(|cursor| {
+            cursor
+                .split_once(':')
+                .and_then(|(commit, sent)| {
+                    Some((
+                        ObjectId::from_hex(commit.as_bytes()).ok()?,
+                        sent.parse().ok()?,
+                    ))
+                })
+                .ok_or_else(|| XrpcError::InvalidRequest(format!("invalid cursor {cursor:?}")))
+        })
+        .transpose()?;
+    let path = state.layout.repo_path(&did);
+
+    blocking(&state.blocking, BlockingKind::Git, move || {
+        let (events, cursor) = ticket_events(&path, &did, &address, after, limit as usize)?;
+        Ok(list_ticket_events::ListTicketEventsOutput {
+            cursor,
+            events,
+            extra_data: Default::default(),
+        })
+    })
+    .await?
+    .map(XrpcResponse)
+}
+
+/// Newest first. A cursor is `<commit>:<sent>`: the version whose events continue and how
+/// many of them earlier pages already carried, so new edits don't shift later pages.
+fn ticket_events(
+    path: &Path,
+    did: &Did,
+    address: &Address,
+    after: Option<(ObjectId, usize)>,
+    limit: usize,
+) -> Result<(Vec<TicketEvent>, Option<SmolStr>), XrpcError> {
+    let not_found = || XrpcError::TicketNotFound(format!("no ticket at {address:?}"));
+    let (repo, store) = chain(path).map_err(|e| match e {
+        XrpcError::RepoNotFound { detail } => XrpcError::TicketNotFound(detail),
+        e => e,
+    })?;
+    // ponytail: decodes the whole history on every page; index the events if tickets grow long
+    let mut live = Vec::new();
+    for version in store.list_record_versions(address).map_err(internal)? {
+        let (body, editor) = stamped(&repo, version.blob, did)?;
+        if body.is_tombstone() {
+            // a deleted ticket has no changelog; an older deletion is skipped over
+            if live.is_empty() {
+                return Err(not_found());
+            }
+            continue;
+        }
+        let ticket: Ticket = serde_ipld_dagcbor::from_slice(body.as_bytes()).map_err(internal)?;
+        live.push((version.commit, version.time, editor, ticket));
+    }
+    if live.is_empty() {
+        return Err(not_found());
+    }
+
+    let mut events = Vec::new();
+    let mut found = after.is_none();
+    for ((commit, time, editor, new), (.., old)) in live.iter().tuple_windows() {
+        let mut sent = 0;
+        if !found {
+            match after {
+                Some((after, n)) if after == *commit => (found, sent) = (true, n),
+                _ => continue,
+            }
+        }
+        let diff = TicketEvent::from_diff(editor.clone(), time.clone(), old, new);
+        for (i, event) in diff.into_iter().enumerate().skip(sent) {
+            if events.len() == limit {
+                return Ok((events, Some(format!("{commit}:{i}").into())));
+            }
+            events.push(event);
+        }
+    }
+    if !found {
+        return Err(XrpcError::InvalidRequest(
+            "the cursor names no version of this ticket".to_owned(),
+        ));
+    }
+    Ok((events, None))
 }
 
 /// One version per chain commit that wrote the record.
@@ -287,6 +408,18 @@ mod tests {
         record
     }
 
+    fn ticket(editor: &str, title: &str, state: &str, assignees: &[&str]) -> Object {
+        serde_json::from_value(serde_json::json!({
+            "$type": <Ticket>::NSID,
+            "x-tngl-editor": editor,
+            "title": { "$type": "org.tangled.markup.markdown#inline", "text": title },
+            "state": state,
+            "createdAt": "2026-01-01T00:00:00Z",
+            "assignees": assignees,
+        }))
+        .unwrap()
+    }
+
     fn erased() -> Object {
         serde_ipld_dagcbor::from_slice(RecordBody::tombstone(None).as_bytes()).unwrap()
     }
@@ -324,6 +457,40 @@ mod tests {
             versions(self.dir.path(), &repo(), uri, &at(rkey), false, 0, 100)
                 .unwrap()
                 .versions
+        }
+
+        fn events(
+            &self,
+            rkey: &str,
+            after: Option<&str>,
+            limit: usize,
+        ) -> Result<(Vec<(String, String)>, Option<SmolStr>), XrpcError> {
+            let after = after.map(|cursor| {
+                let (commit, sent) = cursor.split_once(':').unwrap();
+                (
+                    ObjectId::from_hex(commit.as_bytes()).unwrap(),
+                    sent.parse().unwrap(),
+                )
+            });
+            let (events, cursor) =
+                ticket_events(self.dir.path(), &repo(), &at(rkey), after, limit)?;
+            let events = events
+                .into_iter()
+                .map(|event| match event {
+                    TicketEvent::EventAssigned(e) => ("assigned".into(), e.actor.as_str().into()),
+                    TicketEvent::EventLabeled(e) => ("labeled".into(), e.actor.as_str().into()),
+                    TicketEvent::EventTitleChanged(e) => (
+                        format!("title {}", e.to.text.as_str()),
+                        e.actor.as_str().into(),
+                    ),
+                    TicketEvent::EventStateChanged(e) => (
+                        format!("state {}", e.state.as_str()),
+                        e.actor.as_str().into(),
+                    ),
+                    _ => unreachable!(),
+                })
+                .collect();
+            Ok((events, cursor))
         }
 
         fn origins(
@@ -403,6 +570,69 @@ mod tests {
         let (rest, cursor) = mirror.origins(Some("b"), 2);
         assert_eq!(rest, [("c".to_owned(), "did:plc:cat".to_owned(), c)]);
         assert_eq!(cursor, None);
+    }
+
+    #[test]
+    fn ticket_events_read_newest_first_and_page_by_version() {
+        let mut mirror = Mirror::new();
+        mirror.put("a", ticket("did:plc:amy", "crash", "open", &[]));
+        mirror.put("b", ticket("did:plc:bob", "other", "open", &[]));
+        mirror.put(
+            "a",
+            ticket(
+                "did:plc:maintainer",
+                "crash on boot",
+                "open",
+                &["did:plc:amy"],
+            ),
+        );
+        let closed = mirror.put(
+            "a",
+            ticket("did:plc:amy", "crash on boot", "closed", &["did:plc:amy"]),
+        );
+
+        let amy = || "did:plc:amy".to_owned();
+        let maintainer = || "did:plc:maintainer".to_owned();
+        let (all, cursor) = mirror.events("a", None, 100).unwrap();
+        assert_eq!(
+            all,
+            [
+                ("state closed".to_owned(), amy()),
+                ("assigned".to_owned(), maintainer()),
+                ("title crash on boot".to_owned(), maintainer()),
+            ]
+        );
+        assert_eq!(cursor, None);
+
+        let (first, cursor) = mirror.events("a", None, 2).unwrap();
+        assert_eq!(first, all[..2]);
+        let cursor = cursor.unwrap();
+        // a later edit doesn't shift the page the cursor points at
+        mirror.put(
+            "a",
+            ticket("did:plc:amy", "crash on boot", "open", &["did:plc:amy"]),
+        );
+        let (rest, cursor) = mirror.events("a", Some(&cursor), 2).unwrap();
+        assert_eq!(rest, all[2..]);
+        assert_eq!(cursor, None);
+
+        let stale = format!("{closed}:9");
+        assert!(mirror.events("b", Some(&stale), 2).is_err());
+    }
+
+    #[test]
+    fn deleted_ticket_is_not_found() {
+        let mut mirror = Mirror::new();
+        mirror.put("a", ticket("did:plc:amy", "crash", "open", &[]));
+        mirror.put("a", erased());
+        assert!(matches!(
+            mirror.events("a", None, 10),
+            Err(XrpcError::TicketNotFound(_))
+        ));
+        assert!(matches!(
+            mirror.events("missing", None, 10),
+            Err(XrpcError::TicketNotFound(_))
+        ));
     }
 
     #[test]
