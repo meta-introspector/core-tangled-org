@@ -10,7 +10,7 @@ use axum::{Json, Router};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bobbin_knot_proxy::KnotHost;
 use bobbin_runtime::{Clock, OsEntropy};
-use chrono::SecondsFormat;
+use chrono::{DateTime, SecondsFormat};
 use futures::StreamExt as _;
 use jacquard_axum::service_auth::ServiceAuthConfig;
 use jacquard_common::types::did::Did;
@@ -445,9 +445,11 @@ async fn list_private_repos(
         None => 500,
     }
     .clamp(1, 1000);
+    let now = DateTime::from_timestamp_micros(now_us(state.clock.as_ref()))
+        .ok_or_else(|| XrpcError::Internal("invalid clock time".into()))?;
     let rows = state
         .db
-        .private_repos_after(param("cursor"), limit)
+        .leased_private_repos_after(param("cursor"), limit, now)
         .await
         .map_err(|e| XrpcError::Internal(e.to_string()))?;
     let spaces: Vec<Value> = rows
@@ -1328,15 +1330,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_listed_service_pages_through_every_private_repo_uncached() {
+    async fn a_listed_service_pages_through_only_live_private_leases_uncached() {
         let Some(db) = test_db().await else { return };
         let expiry = chrono::DateTime::from_timestamp(4_000_000_000, 0).unwrap();
-        let held = [plc("a"), plc("b"), plc("c")];
-        for (i, repo) in held.iter().enumerate() {
+        let held = [plc("a"), plc("c"), plc("e")];
+        let expired = chrono::DateTime::from_timestamp(1, 0).unwrap();
+        for (repo, expires_at) in [
+            (held[0].clone(), Some(expiry)),
+            (plc("b"), None),
+            (held[1].clone(), Some(expiry)),
+            (plc("d"), Some(expired)),
+            (held[2].clone(), Some(expiry)),
+        ] {
             db.upsert_private_repo(
                 &Did::new_owned(repo.as_str()).unwrap(),
                 "https://knot.example",
-                (i == 0).then_some(expiry),
+                expires_at,
             )
             .await
             .unwrap();
@@ -1364,8 +1373,8 @@ mod tests {
             spaces,
             vec![
                 json!({ "uri": held[0], "expiresAt": "2096-10-02T07:06:40Z" }),
-                json!({ "uri": held[1] }),
-                json!({ "uri": held[2] }),
+                json!({ "uri": held[1], "expiresAt": "2096-10-02T07:06:40Z" }),
+                json!({ "uri": held[2], "expiresAt": "2096-10-02T07:06:40Z" }),
             ]
         );
     }

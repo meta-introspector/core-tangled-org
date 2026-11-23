@@ -6,7 +6,7 @@ use tracing::{debug, warn};
 
 use crate::{Db, DbError};
 
-/// kept out of `repos` so the public workers never pick these up
+/// separate from `repos` so the public workers never pick these up
 #[derive(Debug, Clone)]
 pub struct PrivateRepoRow {
     pub did: Did,
@@ -94,19 +94,21 @@ impl Db {
             .collect())
     }
 
-    pub async fn private_repos_after(
+    pub async fn leased_private_repos_after(
         &self,
         cursor: Option<&str>,
         limit: i64,
+        now: DateTime<Utc>,
     ) -> Result<Vec<PrivateRepoRow>, DbError> {
         let rows = sqlx::query!(
             "select did, knot, version, retry_count, lease_expires_at
              from private_repos
-             where did > coalesce($1, '')
+             where did > coalesce($1, '') and lease_expires_at > $3
              order by did
              limit $2",
             cursor,
             limit,
+            now,
         )
         .fetch_all(&self.0)
         .await?;
