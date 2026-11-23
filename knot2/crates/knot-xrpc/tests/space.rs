@@ -4,6 +4,8 @@ use http::{HeaderMap, StatusCode};
 use knot_index::Resolved;
 use knot_record::chain;
 use knot_types::{AccountDid, RepoDid, ServiceDid, UnixSeconds, Visibility};
+use proptest::prelude::*;
+use proptest::test_runner::TestCaseResult;
 
 use common::{
     World, bearer_headers, bobbin, create_ticket, enable_chain, get_with_headers, nsid, owner,
@@ -319,4 +321,110 @@ async fn list_spaces_pages_by_repo_did() {
     let (_, last) = spaces_as(&world, &format!("limit=2&cursor={cursor}"), &owner()).await;
     assert_eq!(uris(&last), made[2..]);
     assert!(last.get("cursor").is_none());
+}
+
+fn check_cursor(page: &serde_json::Value, expected: Option<&str>) -> TestCaseResult {
+    match expected {
+        Some(expected) => prop_assert_eq!(page["cursor"].as_str(), Some(expected)),
+        None => prop_assert!(page.get("cursor").is_none(), "extra page after {page}"),
+    }
+    Ok(())
+}
+
+async fn check_space_pages(
+    repos: Vec<(bool, bool)>,
+    as_indexer: bool,
+    limit: usize,
+) -> TestCaseResult {
+    let world = world_declaring(&[SPACES]);
+    let actor = if as_indexer { bobbin() } else { owner() };
+    let mut expected = Vec::new();
+    for (n, (private, leased)) in repos.into_iter().enumerate().rev() {
+        let visibility = if private {
+            Visibility::Private
+        } else {
+            Visibility::Public
+        };
+        let did = world.fixture_repo(&format!("page{n}"), visibility);
+        if private {
+            world.list_default_indexers(&did);
+            if leased {
+                lease_bobbin(&world, &did);
+            }
+            if !as_indexer || leased {
+                expected.push(did.to_string());
+            }
+        }
+    }
+    expected.sort();
+
+    let mut query = format!("limit={limit}");
+    for start in (0..expected.len().max(1)).step_by(limit) {
+        let (status, page) = spaces_as(&world, &query, &actor).await;
+        prop_assert_eq!(status, StatusCode::OK, "{}", page);
+        let end = (start + limit).min(expected.len());
+        let got = uris(&page);
+        prop_assert_eq!(got.as_slice(), &expected[start..end], "{}", query);
+        let next = (end < expected.len()).then(|| expected[end - 1].as_str());
+        check_cursor(&page, next)?;
+        if let Some(cursor) = page["cursor"].as_str() {
+            query = format!("limit={limit}&cursor={cursor}");
+        }
+    }
+    Ok(())
+}
+
+async fn check_ops_pages(prefix: usize, count: usize, limit: usize) -> TestCaseResult {
+    let world = World::new();
+    let did = repo(&world, "pageops", Visibility::Private);
+    let git = world.layout.open(&did).unwrap();
+    let actor = owner();
+    let mut written = Vec::new();
+    for n in 0..prefix + count {
+        let (key, _) = create_ticket(&world, &did, &format!("ticket {n}"), "").await;
+        let rev = chain::tip(&git).unwrap().unwrap().rev.to_string();
+        written.push((key.to_string(), rev));
+    }
+
+    let mut query = format!("&limit={limit}");
+    if prefix > 0 {
+        query.push_str(&format!("&since={}", written[prefix - 1].1));
+    }
+    for start in (prefix..prefix + count.max(1)).step_by(limit) {
+        let (status, page) = ops_as(&world, &did, &query, &actor).await;
+        prop_assert_eq!(status, StatusCode::OK, "{}", page);
+        let end = (start + limit).min(written.len());
+        let got: Vec<_> = rkeys(&page).into_iter().zip(revs(&page)).collect();
+        prop_assert_eq!(got.as_slice(), &written[start..end], "{}", query);
+        let next = (end < written.len()).then(|| written[end - 1].1.as_str());
+        check_cursor(&page, next)?;
+        if let Some(cursor) = page["cursor"].as_str() {
+            query = format!("&limit={limit}&cursor={cursor}");
+        }
+    }
+    Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(24))]
+
+    #[test]
+    fn spaces_pages_walk_sorted_fixture_dids(
+        repos in prop::collection::vec((any::<bool>(), any::<bool>()), 0..=12),
+        as_indexer in any::<bool>(),
+        limit in 1usize..=5,
+    ) {
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap()
+            .block_on(check_space_pages(repos, as_indexer, limit))?;
+    }
+
+    #[test]
+    fn ops_pages_walk_fixture_writes_after_since(
+        prefix in 0usize..=3,
+        count in 0usize..=7,
+        limit in 1usize..=5,
+    ) {
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap()
+            .block_on(check_ops_pages(prefix, count, limit))?;
+    }
 }
