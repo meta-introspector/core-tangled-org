@@ -41,6 +41,10 @@ type privateSync struct {
 	logger *slog.Logger
 	now    func() time.Time
 
+	registerNotify     func(context.Context) (bool, error)
+	registrationFailed bool
+	notifyToken        string
+
 	notices       <-chan delxrpc.SpaceNotice
 	recalled      bool
 	looked        map[syntax.DID]time.Time
@@ -76,6 +80,7 @@ const (
 )
 
 func (s *privateSync) Run(ctx context.Context) {
+	s.register(ctx)
 	s.recalled = s.recall(ctx, true)
 	ticker := time.NewTicker(tickEvery)
 	defer ticker.Stop()
@@ -140,7 +145,27 @@ func (s *privateSync) work(ctx context.Context) {
 	}
 }
 
+func (s *privateSync) register(ctx context.Context) bool {
+	if s.registerNotify == nil {
+		return false
+	}
+	created, err := s.registerNotify(ctx)
+	if err != nil {
+		s.registrationFailed = true
+		s.logger.Warn("registering for private repo notices", "err", err)
+		return false
+	}
+	// the mirror may have registered us before the response was lost
+	catchUp := created || s.registrationFailed
+	s.registrationFailed = false
+	return catchUp
+}
+
 func (s *privateSync) tick(ctx context.Context) {
+	if s.register(ctx) {
+		// keep the catch-up pending if the first listing fails
+		s.recalled = false
+	}
 	if s.recall(ctx, !s.recalled) {
 		s.recalled = true
 	}
@@ -447,7 +472,7 @@ func (s *privateSync) apply(ctx context.Context, knot, space syntax.DID, op *org
 	return s.ing.applyPrivate(ctx, e, position)
 }
 
-// manifests can spoof owner. pocket must name this space before notifying
+// manifests can spoof owner. pocket must list this space before notifying
 func (s *privateSync) claim(ctx context.Context, space syntax.DID) {
 	claimed, err := deldb.IsClaimed(s.ing.db, space.String())
 	if err == nil && !claimed {

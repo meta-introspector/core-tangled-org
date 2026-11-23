@@ -29,6 +29,7 @@ type Config struct {
 	MirrorDid         string `env:"DELIBERI_MIRROR_DID"`
 	MirrorUrl         string `env:"DELIBERI_MIRROR_URL"`
 	PocketUrl         string `env:"DELIBERI_POCKET_URL"`
+	NotifyEndpoint    string `env:"DELIBERI_NOTIFY_ENDPOINT"`
 	// the web's POCKET_SERVICE_DID, which pocket keeps owners' declarations under
 	PocketServiceDid string `env:"DELIBERI_POCKET_SERVICE_DID, default=did:web:tangled.org"`
 
@@ -105,6 +106,14 @@ func Load(ctx context.Context) (*Config, error) {
 		if err := checkHTTPUrl(name, value); err != nil {
 			return nil, err
 		}
+	}
+	if cfg.NotifyEndpoint == "" {
+		cfg.NotifyEndpoint = "https://" + cfg.Hostname
+	}
+	u, err := url.Parse(cfg.NotifyEndpoint)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" ||
+		u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return nil, fmt.Errorf("DELIBERI_NOTIFY_ENDPOINT: expected an https base url")
 	}
 	return &cfg, nil
 }

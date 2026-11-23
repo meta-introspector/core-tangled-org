@@ -79,3 +79,33 @@ func TestLoadValidatesTrustedServiceDIDs(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadNotifyEndpoint(t *testing.T) {
+	for endpoint, want := range map[string]string{
+		"":                                       "https://deliberi.example",
+		"https://instance.deliberi.example":      "https://instance.deliberi.example",
+		"http://instance.deliberi.example":       "",
+		"https://":                               "",
+		"https://user@instance.deliberi.example": "",
+		"https://instance.deliberi.example?key=value": "",
+		"https://instance.deliberi.example#fragment":  "",
+	} {
+		t.Run(endpoint, func(t *testing.T) {
+			t.Setenv("DELIBERI_HOSTNAME", "deliberi.example")
+			t.Setenv("DELIBERI_NOTIFY_ENDPOINT", endpoint)
+			cfg, err := Load(context.Background())
+			if want == "" {
+				if err == nil {
+					t.Fatal("accepted an invalid endpoint")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.NotifyEndpoint != want {
+				t.Errorf("endpoint = %q, want %q", cfg.NotifyEndpoint, want)
+			}
+		})
+	}
+}

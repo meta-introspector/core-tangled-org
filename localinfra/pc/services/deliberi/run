@@ -7,6 +7,7 @@ mkdir -p "$data"
 
 export DELIBERI_DEV=true
 export DELIBERI_HOSTNAME=deliberi.tngl.boltless.dev
+export DELIBERI_NOTIFY_ENDPOINT=https://$DELIBERI_HOSTNAME
 export DELIBERI_LISTEN_ADDR=127.0.0.1:$TNGL_DELIBERI_PORT
 export DELIBERI_DB_PATH=$data/deliberi.db
 export DELIBERI_PLC_URL=$TNGL_PLC_URL

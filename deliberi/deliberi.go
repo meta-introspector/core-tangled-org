@@ -2,6 +2,8 @@ package deliberi
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -11,6 +13,7 @@ import (
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/go-chi/chi/v5"
+	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/deliberi/analytics"
 	"tangled.org/core/deliberi/config"
 	deldb "tangled.org/core/deliberi/db"
@@ -31,6 +34,13 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	defer cancel()
 
 	logger := log.FromContext(ctx)
+
+	// listen before registering, because the mirror calls back to confirm
+	ln, err := net.Listen("tcp", cfg.ListenAddr)
+	if err != nil {
+		return fmt.Errorf("listening for http: %w", err)
+	}
+	defer ln.Close()
 
 	database, err := deldb.Make(ctx, cfg.DbPath)
 	if err != nil {
@@ -91,6 +101,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 		notices := make(chan delxrpc.SpaceNotice, spaceNoticeQueue)
 		sync.notices = notices
 		x.SpaceNotices = notices
+		x.NotifyToken = sync.notifyToken
 		go func() {
 			defer close(syncDone)
 			sync.Run(ctx)
@@ -99,10 +110,10 @@ func Run(ctx context.Context, cfg *config.Config) error {
 		close(syncDone)
 	}
 
-	srv := &http.Server{Addr: cfg.ListenAddr, Handler: chiMount(x, signer)}
+	srv := &http.Server{Handler: chiMount(x, signer)}
 	go func() {
-		logger.Info("starting http server", "addr", cfg.ListenAddr)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		logger.Info("starting http server", "addr", ln.Addr())
+		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 			logger.Error("http server failed", "err", err)
 			cancel()
 		}
@@ -139,7 +150,21 @@ func newPrivateSyncFromConfig(cfg *config.Config, signer *serviceauth.Signer, di
 	plain := &http.Client{Timeout: 30 * time.Second}
 
 	mirror := newMirrorClient(cfg.MirrorUrl, syntax.DID(cfg.MirrorDid), signer, dir, plain, knotHttp, repoident.SchemeFor(cfg.Dev))
-	return newPrivateSync(ing, mirror, newPocketClient(cfg.PocketUrl, syntax.DID(cfg.PocketServiceDid), signer, plain))
+	sync := newPrivateSync(ing, mirror, newPocketClient(cfg.PocketUrl, syntax.DID(cfg.PocketServiceDid), signer, plain))
+	if cfg.NotifyEndpoint != "" {
+		var token [32]byte
+		rand.Read(token[:])
+		input := org_tangled.SpaceRegisterNotify_Input{
+			Endpoint: cfg.NotifyEndpoint,
+			Token:    base64.RawURLEncoding.EncodeToString(token[:]),
+		}
+		sync.notifyToken = input.Token
+		sync.registerNotify = func(ctx context.Context) (bool, error) {
+			out, err := org_tangled.SpaceRegisterNotify(ctx, viaKnot{c: mirror}, &input)
+			return err == nil && out.Created, err
+		}
+	}
+	return sync
 }
 
 func chiMount(x *delxrpc.Xrpc, signer *serviceauth.Signer) http.Handler {

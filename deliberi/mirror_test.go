@@ -3,6 +3,7 @@ package deliberi
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +24,7 @@ import (
 	"github.com/ipld/go-car"
 	carutil "github.com/ipld/go-car/util"
 	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/deliberi/config"
 	"tangled.org/core/repoident"
 	"tangled.org/core/xrpc/serviceauth"
 )
@@ -37,6 +39,8 @@ type mirrorCall struct {
 	nsid, proxy string
 	query       url.Values
 	iss         syntax.DID
+	method      string
+	body        []byte
 }
 
 type fakeMirror struct {
@@ -55,8 +59,15 @@ func (m *fakeMirror) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		m.t.Errorf("%s: token rejected: %v", nsid, err)
 	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		m.t.Errorf("reading %s: %v", nsid, err)
+	}
 	m.mu.Lock()
-	m.calls = append(m.calls, mirrorCall{nsid: nsid, proxy: r.Header.Get("atproto-proxy"), query: r.URL.Query(), iss: iss})
+	m.calls = append(m.calls, mirrorCall{
+		nsid: nsid, proxy: r.Header.Get("atproto-proxy"), query: r.URL.Query(),
+		iss: iss, method: r.Method, body: body,
+	})
 	m.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	if m.status != 0 {
@@ -411,5 +422,41 @@ func TestKnotOfRefusesAKnotsOversizedAnswer(t *testing.T) {
 	})
 	if _, err := client.KnotOf(context.Background(), testSpace); !errors.Is(err, errTooLarge) {
 		t.Fatalf("err = %v, want a refusal for being too large", err)
+	}
+}
+
+func TestPrivateSyncRegistersItsEndpointWithTheMirror(t *testing.T) {
+	const nsid = org_tangled.SpaceRegisterNotifyNSID
+	const endpoint = "https://instance.deliberi.example"
+	client, fake, dir := newTestMirrorClient(t, map[string]string{nsid: `{"created":true}`})
+	cfg := &config.Config{
+		MirrorUrl:      client.url,
+		MirrorDid:      testMirrorDid.String(),
+		PocketUrl:      "http://pocket.example",
+		NotifyEndpoint: endpoint,
+	}
+	s := newPrivateSyncFromConfig(cfg, client.signer, dir, newTestIngester(t, fakeBobbin{}))
+	if s.registerNotify == nil {
+		t.Fatal("no registration with an endpoint configured")
+	}
+	if created, err := s.registerNotify(context.Background()); err != nil || !created {
+		t.Fatalf("register: created = %v, error = %v", created, err)
+	}
+	got := fake.only(t)
+	if got.nsid != nsid || got.method != http.MethodPost || got.proxy != "" || got.iss != client.signer.DID() {
+		t.Fatalf("mirror saw %s %s from %s with proxy %q", got.method, got.nsid, got.iss, got.proxy)
+	}
+	var body org_tangled.SpaceRegisterNotify_Input
+	if err := json.Unmarshal(got.body, &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Endpoint != endpoint {
+		t.Errorf("endpoint = %q, want %q", body.Endpoint, endpoint)
+	}
+	if body.Token != s.notifyToken {
+		t.Error("registration and confirmation use different tokens")
+	}
+	if token, err := base64.RawURLEncoding.Strict().DecodeString(body.Token); err != nil || len(token) != 32 {
+		t.Errorf("registration token isn't 32 bytes of unpadded base64url")
 	}
 }

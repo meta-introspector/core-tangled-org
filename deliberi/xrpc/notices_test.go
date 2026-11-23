@@ -1,6 +1,7 @@
 package xrpc
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -118,5 +119,49 @@ func TestNoticeBodyHasToBeJSON(t *testing.T) {
 	rec := postNotice(router, sign, tangled.SpaceNotifyWriteNSID, `nope`)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+}
+
+func TestConfirmNotifyRequiresMirrorAndRegistrationToken(t *testing.T) {
+	const token = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	const challenge = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA"
+	x, router, _, sign := newTestXrpcFull(t, func(x *Xrpc) {
+		x.Config.MirrorDid = testActor
+		x.NotifyToken = token
+	})
+	const method = tangled.SpaceConfirmNotifyNSID
+	const body = `{"token":"` + token + `","challenge":"` + challenge + `"}`
+	for _, test := range []struct {
+		name, body, lxm string
+		want            int
+	}{
+		{"mirror with the token", body, method, http.StatusOK},
+		{"wrong token", `{"token":"` + challenge + `","challenge":"` + challenge + `"}`, method, http.StatusForbidden},
+		{"unsigned", body, "", http.StatusForbidden},
+		{"wrong method", body, tangled.SpaceNotifyWriteNSID, http.StatusForbidden},
+		{"missing challenge", `{"token":"` + token + `"}`, method, http.StatusBadRequest},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			jwt := func(string) string {
+				if test.lxm == "" {
+					return ""
+				}
+				return sign(test.lxm)
+			}
+			rec := postNotice(router, jwt, method, test.body)
+			if rec.Code != test.want {
+				t.Fatalf("status = %d, want %d (%s)", rec.Code, test.want, rec.Body)
+			}
+			if test.want == http.StatusOK {
+				var out map[string]string
+				if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out) != 1 || out["challenge"] != challenge {
+					t.Fatalf("response = %s (%v), want the challenge", rec.Body, err)
+				}
+			}
+		})
+	}
+	x.Config.MirrorDid = "did:web:another-mirror.example"
+	if rec := postNotice(router, sign, method, body); rec.Code != http.StatusForbidden {
+		t.Errorf("another issuer with the token: status = %d, want 403", rec.Code)
 	}
 }

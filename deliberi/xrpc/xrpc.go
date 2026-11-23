@@ -33,6 +33,7 @@ type Xrpc struct {
 	KV           kv.EmailKV
 	Invites      InviteReconciler
 	SpaceNotices chan<- SpaceNotice
+	NotifyToken  string
 	noticeReplay serviceauth.ReplayGuard
 	// nil when analytics is off
 	Analytics *analytics.Client
@@ -61,6 +62,7 @@ func (x *Xrpc) Router() http.Handler {
 
 		r.Post("/"+shTangled.IdentityResolveCommittersNSID, x.ResolveCommitters)
 
+		r.Post("/"+tangled.SpaceConfirmNotifyNSID, x.confirmNotify)
 		r.Post("/"+tangled.SpaceNotifyWriteNSID, x.spaceNotice(SpaceChanged))
 		r.Post("/"+tangled.KnotNotifyLeaseGrantedNSID, x.spaceNotice(SpaceChanged))
 		r.Post("/"+tangled.KnotNotifyLeaseLapsedNSID, x.spaceNotice(SpaceLapsed))
