@@ -236,6 +236,7 @@ pub struct XrpcState<H, C> {
     pub outbox: Arc<Outbox>,
     pub indexers: Indexers,
     pub notify: Arc<notify::NotifyQueue>,
+    pub read_only: bool,
 }
 
 pub fn knot_repo(knot_did: &KnotId) -> Result<RepoDid, knot_types::ParseError> {
@@ -790,6 +791,10 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
             Arc::clone(&state),
             enforce_pre_auth_limit::<H, C>,
         ))
+        .layer(from_fn_with_state(
+            Arc::clone(&state),
+            refuse_writes_when_read_only::<H, C>,
+        ))
         .merge(lfs::routes::<H, C>())
         .merge(receive::routes::<H, C>())
         .route(service::HEALTH_ROUTE, get(service::health::<H, C>))
@@ -1279,6 +1284,19 @@ pub const ROUTES: &[RouteSpec] = &[
     ),
 ];
 
+const READ_ONLY: &str = "this knot is read-only";
+
+async fn refuse_writes_when_read_only<H: HttpTransport, C: Clock>(
+    State(state): State<Arc<XrpcState<H, C>>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if state.read_only && request.method() == http::Method::POST {
+        return XrpcError::forbidden(READ_ONLY).into_response();
+    }
+    next.run(request).await
+}
+
 pub(crate) async fn enforce_pre_auth_limit<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     socket: SocketPeer,
@@ -1500,6 +1518,9 @@ pub(crate) async fn authenticate_pusher<H: HttpTransport, C: Clock>(
     socket: SocketPeer,
     headers: &HeaderMap,
 ) -> Result<(AccountDid, Viewer), XrpcError> {
+    if state.read_only {
+        return Err(XrpcError::forbidden(READ_ONLY));
+    }
     let peer = state.proxy_trust.client_peer(headers, socket.ip());
     let guard = admit_pre_auth(state, peer)?;
     let proof = state.authenticate_push(headers).await?;

@@ -390,6 +390,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         lfs: knot_xrpc::LfsWeb::new(knot_acl::Lfs::new(lfs.clone()), 8),
         catalog: Arc::new(knot_messages::Catalog::defaults()),
         rkeys: Default::default(),
+        read_only: false,
         outbox,
         indexers: Default::default(),
         notify: knot_xrpc::notify::NotifyQueue::channel().0,

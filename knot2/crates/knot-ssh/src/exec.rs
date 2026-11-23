@@ -180,6 +180,10 @@ pub(crate) async fn run_exec<H: HttpTransport, C: Clock>(
         fail(channel, &state.catalog.ssh.repo_not_found.text()).await;
         return;
     }
+    if state.read_only && matches!(service, Service::Receive | Service::Lfs(TransferOp::Upload)) {
+        fail(channel, "knot: this knot is read-only").await;
+        return;
+    }
     match service {
         Service::Upload => serve_upload(state, channel, grant, protocol_v2).await,
         Service::UploadArchive => serve_upload_archive(state, channel, grant).await,

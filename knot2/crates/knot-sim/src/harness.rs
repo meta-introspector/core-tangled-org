@@ -987,6 +987,7 @@ fn assemble_router(parts: StateParts) -> (Router, FakeState) {
         lfs,
         catalog: Arc::new(knot_messages::Catalog::defaults()),
         rkeys: Default::default(),
+        read_only: false,
         outbox,
         indexers,
         notify: knot_xrpc::notify::NotifyQueue::channel().0,

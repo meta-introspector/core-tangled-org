@@ -552,6 +552,13 @@
 # Default value: ""
 #foster_liar_hydrant_url = ""
 
+# This knot is a foster knot: it serves read-only. Every XRPC write and every push is refused.
+#
+# Can also be specified via environment variable `KNOT_SOCIAL_FOSTER`.
+#
+# Default value: false
+#foster = false
+
 [keyfill]
 # Can also be specified via environment variable `KNOT_KEYFILL_KEY_BUDGET_MIB`.
 # Default value: 64

@@ -296,6 +296,7 @@ async fn spawn_server_core(
                 ),
             )),
             rkeys: Default::default(),
+            read_only: false,
             outbox,
             indexers: Default::default(),
             notify: knot_xrpc::notify::NotifyQueue::channel().0,

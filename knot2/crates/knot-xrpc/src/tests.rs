@@ -424,6 +424,7 @@ fn state_from(
             ),
         )),
         rkeys: Default::default(),
+        read_only: false,
         outbox,
         indexers: Default::default(),
         notify: crate::notify::NotifyQueue::channel().0,

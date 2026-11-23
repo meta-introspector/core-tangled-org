@@ -344,6 +344,7 @@ async fn cove() -> Cove {
         outbox,
         indexers: Default::default(),
         notify: knot_xrpc::notify::NotifyQueue::channel().0,
+        read_only: false,
     });
 
     let resolver = knot_pack::index_resolver(Arc::clone(&index));

@@ -1189,6 +1189,7 @@ impl World {
             catalog: Arc::new(knot_messages::Catalog::defaults()),
             firehose,
             rkeys: Default::default(),
+            read_only: false,
             outbox,
             indexers,
             notify,
