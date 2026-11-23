@@ -407,7 +407,7 @@ async fn listing_repos_hides_private_ones_on_every_page_boundary_without_skippin
         .collect();
     assert_eq!(listed_public, public);
     let total = everything[0].len();
-    // the knot's own repo takes a slot but has no chain here so it shows up as a hole
+    // the knot's own repo uses a slot but has no chain here so it shows up as a hole
     let slots = public.len() + 1;
 
     for limit in 1..=slots + 1 {
@@ -458,4 +458,51 @@ async fn a_restart_floors_the_firehose_seq_at_public_writes_only() {
         floor.get(),
         tip(&private)
     );
+}
+
+#[tokio::test]
+async fn only_public_deletion_checks_the_owners_pds_declaration() {
+    use knot_types::{Did, KnotServiceUrl, Visibility};
+
+    let world = World::new();
+    let owner = owner();
+    world.publish_plc_pds(
+        &Did::new_owned(owner.as_str()).unwrap(),
+        &KnotServiceUrl::new("https://owner-pds.example").unwrap(),
+    );
+    for (name, visibility) in [
+        ("public-control", Visibility::Public),
+        ("private-canary", Visibility::Private),
+    ] {
+        let repo = world.fixture_repo(name, visibility);
+        let (status, body) = post_authed(
+            &world,
+            &nsid("org.tangled.repo.deleteRepo"),
+            &owner,
+            serde_json::json!({ "repo": repo }),
+        )
+        .await;
+        let path = world.layout.repo_path(&repo).unwrap();
+        let requests: Vec<_> = world.sent().into_iter().map(|sent| sent.url).collect();
+        if visibility == Visibility::Public {
+            assert!(
+                requests.iter().any(|url| {
+                    url.host_str() == Some("owner-pds.example")
+                        && url
+                            .query_pairs()
+                            .any(|(key, value)| key == "rkey" && value == name)
+                }),
+                "public deletion must check its declaration: {requests:?}"
+            );
+            assert_eq!(status, StatusCode::CONFLICT, "{body}");
+            assert!(path.exists());
+        } else {
+            assert!(
+                requests.is_empty(),
+                "private deletion sent a declaration query: {requests:?}"
+            );
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert!(!path.exists());
+        }
+    }
 }

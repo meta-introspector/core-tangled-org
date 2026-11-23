@@ -915,6 +915,10 @@ impl World {
                     }
                 }
                 drop(hosts);
+            }
+            if request.method == http::Method::POST
+                || request.url.path() == "/xrpc/com.atproto.repo.getRecord"
+            {
                 sent_of.lock().unwrap().push(Sent {
                     url: request.url.clone(),
                     authorization: request
