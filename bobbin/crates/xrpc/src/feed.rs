@@ -15,11 +15,11 @@ use bobbin_types::org_tangled::embed::commit::View as CommitEmbedView;
 use bobbin_types::org_tangled::feed::comment::{
     Comment, CommentBody, CommentEmbed, CommentRecord, CommentSubject,
 };
-use bobbin_types::org_tangled::feed::{CommentView, CommentViewBody, CommentViewEmbed};
 use bobbin_types::org_tangled::feed::get_timeline::{
     FollowEvent, RepoEvent, StarEvent, TimelineItem, TimelineItemEvent,
 };
 use bobbin_types::org_tangled::feed::star::{Star, StarRecord, StarSubject};
+use bobbin_types::org_tangled::feed::{CommentView, CommentViewBody, CommentViewEmbed};
 use bobbin_types::org_tangled::graph::follow::{Follow, FollowRecord};
 use bobbin_types::org_tangled::repo::manifest::{Manifest, ManifestRecord, ManifestSource};
 use jacquard_axum::service_auth::ExtractOptionalServiceAuth;

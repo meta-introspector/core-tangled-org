@@ -16,9 +16,7 @@ use crate::org_tangled::feed::comment::{Comment as FeedCommentRecord, CommentBod
 use crate::org_tangled::label::definition::Definition as LabelDefinitionRecord;
 use crate::org_tangled::repo::manifest::Manifest;
 use crate::org_tangled::snippet::string::{SnippetString, SnippetStringSnippet};
-use crate::org_tangled::track::ticket::{
-    Ticket, TicketBody, TicketTangledLabelsItem, TicketTitle,
-};
+use crate::org_tangled::track::ticket::{Ticket, TicketBody, TicketTangledLabelsItem, TicketTitle};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SearchDoc {

@@ -14,7 +14,9 @@ use jacquard_lexicon::validation::ConstraintError;
 
 use crate::ids::{SubjectRef, nsid_static};
 use crate::org_tangled::actor::profile::Profile;
-use crate::org_tangled::feed::comment::{Comment as FeedCommentRecord, CommentBody, CommentSubject};
+use crate::org_tangled::feed::comment::{
+    Comment as FeedCommentRecord, CommentBody, CommentSubject,
+};
 use crate::org_tangled::feed::reaction::Reaction;
 use crate::org_tangled::feed::star::Star;
 use crate::org_tangled::feed::subscription::Subscription;
@@ -29,9 +31,7 @@ use crate::org_tangled::repo::declaration::Declaration;
 use crate::org_tangled::repo::manifest::{Manifest, ManifestSource};
 use crate::org_tangled::review::patch::Patch;
 use crate::org_tangled::snippet::string::{SnippetString, SnippetStringSnippet};
-use crate::org_tangled::track::ticket::{
-    Ticket, TicketBody, TicketTangledLabelsItem, TicketTitle,
-};
+use crate::org_tangled::track::ticket::{Ticket, TicketBody, TicketTangledLabelsItem, TicketTitle};
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct Edge {
@@ -204,8 +204,7 @@ impl Record {
                     Some(TicketBody::Markdown(body)) => body.validate()?,
                     Some(_) => return Err(InvalidRecordError::UnknownType("body")),
                 }
-                if r
-                    .tangled_labels
+                if r.tangled_labels
                     .iter()
                     .flatten()
                     .any(|l| !matches!(l, TicketTangledLabelsItem::LabelToken(_)))
