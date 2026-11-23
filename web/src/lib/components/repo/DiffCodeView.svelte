@@ -19,6 +19,7 @@
 		type DiffStyle
 	} from "#lib/components/repo/pierre.ts";
 	import { remToPx } from "#lib/rem.ts";
+	import { followPage } from "#lib/pageDock.svelte.ts";
 	import DiffFileHeader from "#lib/components/repo/DiffFileHeader.svelte";
 	import LineHandles from "#lib/components/repo/LineHandles.svelte";
 	import { SvelteMap } from "svelte/reactivity";
@@ -376,11 +377,7 @@
 				parseFloat(style.marginTop) +
 				parseFloat(style.marginBottom);
 		}
-		const max = Math.max(0, element.scrollHeight - element.clientHeight);
-		onScrollExtent?.(max);
-		const position = Math.min(Math.max(0, window.scrollY - dockTop()), max);
-		if (Math.abs(element.scrollTop - position) < 0.5) return;
-		element.scrollTop = position;
+		onScrollExtent?.(followPage(element, dockTop()));
 	};
 
 	$effect(() => {

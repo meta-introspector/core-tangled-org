@@ -50,6 +50,7 @@
 	import { Finder } from "#lib/components/lines/finder.svelte.ts";
 	import type { DiffMatch } from "#lib/components/lines/diff.ts";
 	import { tick, untrack } from "svelte";
+	import { PageDock } from "#lib/pageDock.svelte.ts";
 	import { preferredDiffStyle, saveDiffStyle } from "#lib/components/repo/diffStyle.svelte.ts";
 	import { foldsByDefault } from "#lib/components/repo/diffFold.ts";
 	import { preferredDiffFold, saveDiffFold } from "#lib/components/repo/diffFold.svelte.ts";
@@ -105,36 +106,9 @@
 	const TREE_MAX_WIDTH = 560;
 	let treeWidth = $state(TREE_WIDTH);
 	let resizing = $state(false);
-	let shell = $state<HTMLDivElement>();
-	let dock = $state(0);
 	let diffScroll = $state(0);
-	let flush = $state(false);
-	const measureDock = () => {
-		if (!shell) return;
-		dock = window.scrollY + shell.getBoundingClientRect().top - stickyTop;
-		const card = shell.firstElementChild?.getBoundingClientRect();
-		flush =
-			stickyTop > 0 &&
-			card !== undefined &&
-			card.top <= stickyTop + 0.5 &&
-			card.bottom >= window.innerHeight - 0.5;
-	};
-	$effect(() => {
-		const element = shell;
-		if (!element) return;
-		const measure = measureDock;
-		measure();
-		const observer = new ResizeObserver(measure);
-		observer.observe(element);
-		window.addEventListener("scroll", measure, { passive: true });
-		window.addEventListener("resize", measure);
-		return () => {
-			observer.disconnect();
-			window.removeEventListener("scroll", measure);
-			window.removeEventListener("resize", measure);
-		};
-	});
-	const dockTop = () => dock;
+	const pageDock = new PageDock(() => stickyTop);
+	const dockTop = () => pageDock.top;
 	// only pages without a url for it keep the style here, so the toolbar and the
 	// address bar can never disagree
 	let localStyle = $state<DiffStyle>(untrack(() => routeStyle));
@@ -233,10 +207,10 @@
 		capture={treeOpen ? repoDiffviewSkeletonFixture : repoDiffviewSkeletonFixtureCollapsed}
 	/>
 {:else}
-	<div bind:this={shell} class:select-none={resizing}>
+	<div {@attach pageDock.attach} class:select-none={resizing}>
 		<Card
 			padding="none"
-			rounded={!flush}
+			rounded={!(stickyTop > 0 && pageDock.flush)}
 			class="sticky flex px-xs py-px"
 			style="top: {stickyTop}px; max-height: calc(100svh - var(--dock-bottom, 0px) - {stickyTop}px)"
 		>
