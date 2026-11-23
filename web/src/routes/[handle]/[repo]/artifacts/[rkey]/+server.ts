@@ -15,7 +15,7 @@ const refusesRepo = async (upstream: Response): Promise<boolean> =>
 
 export const GET: RequestHandler = async (event) => {
 	const { ctx, git, view } = await resolveRepoFromParams(event);
-	if (!view.knot) error(404, "Not found");
+	if (view.value.visibility === "private" || !view.knot) error(404, "Not found");
 
 	const artifacts = await listArtifacts(ctx, didOf(git.repo), {
 		signal: event.request.signal
