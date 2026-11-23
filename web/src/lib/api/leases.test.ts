@@ -1,3 +1,5 @@
+import fc from "fast-check";
+import { fileURLToPath } from "node:url";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Preferences } from "#lib/api/preferences.ts";
@@ -11,6 +13,7 @@ import {
 } from "#lib/api/leases.ts";
 import { knotOf } from "#lib/api/syntax.ts";
 import metadata from "#lib/oauth-client-metadata.ts";
+import { knobs, regressions } from "#lib/testing/pbt.ts";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -215,7 +218,7 @@ describe("keeping leases with the private knots preference", () => {
 			setItem: (key: string, value: string) => void storage.set(key, value)
 		});
 		const leases = await import("#lib/api/leases.ts");
-		return { leases, edits };
+		return { leases, edits, storage };
 	};
 	const sync = (stored: string[], keep: string[] = []) => ({
 		ctx: {} as never,
@@ -225,8 +228,143 @@ describe("keeping leases with the private knots preference", () => {
 
 	afterEach(async () => {
 		(await import("#lib/api/leases.ts")).stopLeases();
+		vi.useRealTimers();
 		vi.doUnmock("#lib/api/preferences.ts");
 		vi.doUnmock("$app/env");
+	});
+
+	describe("from the keeper timer", () => {
+		const start = async (ttl = DAY, keeper?: Awaited<ReturnType<typeof loaded>>) => {
+			vi.useFakeTimers();
+			vi.setSystemTime(now);
+			const state = { exists: false, blocked: false, down: false };
+			const attempts: number[] = [];
+			let expiry = 0;
+			const fetch = knotAnswers((url, init) => {
+				if (url.pathname.endsWith(LIST))
+					return Response.json({ spaces: state.exists ? [{ uri: secret.repoDid }] : [] });
+				expect(url.pathname).toBe(`/xrpc/${REFRESH}`);
+				expect(JSON.parse(String(init?.body))).toEqual({ repo: secret.repoDid });
+				attempts.push(Date.now());
+				if (state.down) return Response.json({ error: "Down" }, { status: 503 });
+				if (!state.exists) return Response.json({ error: "RepoNotFound" }, { status: 404 });
+				if (state.blocked) return Response.json({ leases: [] });
+				expiry = Date.now() + ttl;
+				return leased(expiry);
+			});
+			const { leases, storage } = keeper ?? (await loaded());
+			storage.clear();
+			const { agent } = agentWith();
+			await leases.keepLeases(agent, [knot]);
+			return {
+				leases,
+				fetch,
+				state,
+				attempts,
+				live: () => !state.blocked && Date.now() < expiry,
+				block: () => {
+					state.blocked = true;
+					expiry = 0;
+				}
+			};
+		};
+
+		const advance = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+
+		const discover = async (fixture: Awaited<ReturnType<typeof start>>) => {
+			fixture.state.exists = true;
+			await advance(DAY);
+			expect(fixture.attempts, "first lease after discovery").toEqual([now + DAY]);
+			expect(fixture.live()).toBe(true);
+		};
+
+		it("discovers a repo on a previously empty knot on the next daily pass", async () => {
+			const fixture = await start();
+			const paths = () =>
+				fixture.fetch.mock.calls.map(([input]) => new URL(new Request(input).url).pathname);
+			expect(paths()).toEqual([`/xrpc/${LIST}`]);
+			await advance(HOUR);
+			fixture.state.exists = true;
+			await advance(DAY - HOUR - 1);
+			expect(fixture.fetch).toHaveBeenCalledTimes(1);
+			expect(fixture.live()).toBe(false);
+			await advance(1);
+			expect(paths()).toEqual([`/xrpc/${LIST}`, `/xrpc/${LIST}`, `/xrpc/${REFRESH}`]);
+			expect(fixture.live()).toBe(true);
+		});
+
+		it("backs off when blocked and regrants on the next due pass after unblock", async () => {
+			const fixture = await start();
+			await discover(fixture);
+			fixture.block();
+			expect(fixture.live()).toBe(false);
+			await advance(DAY / 2);
+			const blockedAt = now + DAY + DAY / 2;
+			expect(fixture.attempts, "blocked refresh").toEqual([now + DAY, blockedAt]);
+			expect(fixture.live()).toBe(false);
+			fixture.state.blocked = false;
+			await advance(DAY - 1);
+			expect(fixture.attempts, "no early retry after unblock").toHaveLength(2);
+			expect(fixture.live()).toBe(false);
+			await advance(1);
+			expect(fixture.attempts, "retry after an empty lease response").toEqual([
+				now + DAY,
+				blockedAt,
+				blockedAt + DAY
+			]);
+			expect(fixture.live()).toBe(true);
+		});
+
+		const renewAndRecover = async (
+			halfHours: number,
+			keeper: Awaited<ReturnType<typeof loaded>>
+		) => {
+			const half = halfHours * HOUR;
+			const fixture = await start(2 * half, keeper);
+			try {
+				await discover(fixture);
+				await advance(half - 1);
+				expect(fixture.attempts, "no refresh before half-life").toHaveLength(1);
+				await advance(1);
+				const renewedAt = now + DAY + half;
+				expect(fixture.attempts, "normal renewal before expiry").toEqual([
+					now + DAY,
+					renewedAt
+				]);
+				fixture.state.down = true;
+				const expiresAt = renewedAt + 2 * half;
+				await advance(2 * half - 1);
+				expect(fixture.live(), "renewal extended the lease through its old expiry").toBe(
+					true
+				);
+				await advance(1);
+				expect(fixture.attempts.at(-1), "failed renewal at expiry").toBe(expiresAt);
+				expect(fixture.live(), "lease expired during failed renewals").toBe(false);
+				fixture.state.down = false;
+				await advance(HOUR - 1);
+				expect(fixture.live(), "still expired before the next retry").toBe(false);
+				await advance(1);
+				expect(fixture.attempts.at(-1), "retry after expiry").toBe(expiresAt + HOUR);
+				expect(fixture.live()).toBe(true);
+			} finally {
+				fixture.leases.stopLeases();
+			}
+		};
+
+		it(
+			"renews before expiry and recovers after failed renewals outlast the lease",
+			{ timeout: 5_000 + knobs().numRuns * 150 },
+			async () => {
+				const keeper = await loaded();
+				await regressions(
+					fileURLToPath(new URL("leases.timer.regressions", import.meta.url))
+				).run(
+					fc.asyncProperty(fc.integer({ min: 12, max: 18 }), (halfHours) =>
+						renewAndRecover(halfHours, keeper)
+					)
+				);
+			}
+		);
 	});
 
 	it("saves a knot again when a private repo there opens while its removal is in flight", async () => {
