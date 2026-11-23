@@ -5,7 +5,10 @@ use std::sync::{Arc, OnceLock};
 
 use bobbin_edge_index::{ParsedCid, RecordOutcome, Settlement, Settlements, Watch};
 use bobbin_runtime::{Clock, SystemClock};
-use bobbin_types::{ids::nsid_static, record::RecordBody};
+use bobbin_types::{
+    ids::nsid_static,
+    record::{RecordBody, is_tombstone},
+};
 use chrono::{DateTime, Utc};
 use jacquard_common::DefaultStr;
 use jacquard_common::IntoStatic;
@@ -706,6 +709,10 @@ impl PrivateIndex {
         let Some(rkey) = body.uri.rkey().map(|r| r.convert::<DefaultStr>()) else {
             return Ok(());
         };
+        if is_tombstone(&body.value) {
+            self.delete_record(repo, &collection, &rkey);
+            return Ok(());
+        }
         let settlement = Settlement {
             source: body.uri.clone(),
             cid: body.cid.to_ipld().ok().map(ParsedCid::from),

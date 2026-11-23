@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bobbin_runtime::{HttpRequest, HttpResponseHead, HttpTransport, NetworkError, ReqwestHttp};
-use bobbin_types::record::RecordBody;
+use bobbin_types::record::{RecordBody, is_tombstone};
 use bytes::{Bytes, BytesMut};
 use cid::Cid as IpldCid;
 use futures::TryStreamExt;
@@ -162,6 +162,9 @@ impl SlingshotClient {
                 let bytes = read_bounded(resp).await?;
                 let body = decode(&bytes)?;
                 verify_addresses(&body, repo, collection, rkey)?;
+                if is_tombstone(&body.value) {
+                    return Err(SlingshotError::NotFound);
+                }
                 Ok(Arc::new(body))
             }
             StatusCode::NOT_FOUND => Err(SlingshotError::NotFound),

@@ -286,8 +286,9 @@ flow("a pull whose patch the knot refuses leaves no pull ticket behind")
 	.sends(pullId, knot, replacing(pullId), "delete")
 	.trace(pullId, through(knot, hydrant, bobbin))
 	.sees(refusal)
-	.step("the knot lists no ticket", async (ctx) => {
-		expect(await knotRecords(ctx.repo.did, "org.tangled.track.ticket")).toHaveLength(0);
+	.step("the knot lists the ticket only as a tombstone", async (ctx) => {
+		const listed = await knotRecords(ctx.repo.did, "org.tangled.track.ticket");
+		expect(listed.map((one) => one.value.$type)).toEqual(["org.tangled.cob.tombstone"]);
 	});
 
 const names = new WeakMap<Ctx, string>();
