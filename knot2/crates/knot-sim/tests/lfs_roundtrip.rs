@@ -1,3 +1,4 @@
+#![allow(clippy::print_stderr, reason = "tests are allowed to print")]
 mod common;
 
 use std::collections::BTreeSet;

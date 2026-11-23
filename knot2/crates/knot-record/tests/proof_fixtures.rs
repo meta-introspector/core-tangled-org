@@ -1,3 +1,7 @@
+#![allow(
+    clippy::print_stderr,
+    reason = "tests are allowed to print to stderror"
+)]
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 

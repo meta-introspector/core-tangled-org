@@ -183,6 +183,7 @@ fn drain_storm(remote: &str, scratch: &Path, round: usize, concurrency: usize, t
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::print_stdout, reason = "tests are allowed to print stdout")]
 async fn concurrent_clone_memory_cost_curve() {
     let _rss_gate = RSS_GATE.lock().await;
     let soak = serve_wide_history().await;

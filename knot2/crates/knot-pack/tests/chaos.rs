@@ -1,5 +1,5 @@
-use std::path::Path;
-use std::process::{Command, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use knot_git::Layout;
@@ -10,6 +10,9 @@ use common::{must, pack_objects, receive_request};
 
 const DID: &str = "did:plc:squid";
 const BLOB_BYTES: usize = 32 * 1024 * 1024;
+const ACK_LIMIT: Duration = Duration::from_secs(120);
+const LINGER: Duration = Duration::from_secs(10);
+const POLL_EVERY: Duration = Duration::from_millis(5);
 
 fn incompressible(len: usize) -> Vec<u8> {
     let mut state = 0x2545_f491_4f6c_dd1du64;
@@ -74,20 +77,17 @@ fn fresh_repo(scratch: &Path, trial: usize, seed: &Seed) -> std::path::PathBuf {
     scan
 }
 
-fn spawn_worker(scan: &Path, request: &Path) -> std::process::Child {
+fn spawn_worker(scan: &Path, request: &Path, ack: &Path) -> Child {
     Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "chaos_receive_worker", "--nocapture"])
         .env("KNOT_CHAOS_ROLE", "worker")
         .env("KNOT_CHAOS_SCAN", scan)
         .env("KNOT_CHAOS_REQUEST", request)
+        .env("KNOT_CHAOS_ACK", ack)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .expect("spawn chaos worker")
-}
-
-fn fsck_clean(bare: &Path) -> Result<(), String> {
-    knot_fixtures::fsck(bare)
 }
 
 fn main_tip(scan: &Path) -> Option<Oid> {
@@ -97,6 +97,64 @@ fn main_tip(scan: &Path) -> Option<Oid> {
         .expect("repo must reopen cleanly after a kill");
     repo.find_ref(&RefName::new("refs/heads/main").unwrap())
         .expect("references must be readable after a kill")
+}
+
+struct Worker {
+    child: Child,
+    scan: PathBuf,
+    ack: PathBuf,
+    started: Instant,
+}
+
+fn launch(scratch: &Path, trial: usize, seed: &Seed) -> Worker {
+    let scan = fresh_repo(scratch, trial, seed);
+    let ack = scratch.join(format!("acked-{trial}"));
+    let started = Instant::now();
+    let child = spawn_worker(&scan, &seed.request, &ack);
+    Worker {
+        child,
+        scan,
+        ack,
+        started,
+    }
+}
+
+fn wait_for_ack(worker: &mut Worker) {
+    let deadline = worker.started + ACK_LIMIT;
+    std::iter::repeat(())
+        .map(|_| std::thread::sleep(POLL_EVERY))
+        .take_while(|_| {
+            Instant::now() < deadline
+                && !worker.ack.exists()
+                && worker.child.try_wait().unwrap().is_none()
+        })
+        .count();
+    assert!(
+        worker.ack.exists(),
+        "worker died for {ACK_LIMIT:?} before acking receival"
+    );
+}
+
+fn kill(worker: &mut Worker) {
+    let _ = worker.child.kill();
+    worker.child.wait().unwrap();
+}
+
+fn checked_tip(trial: usize, scan: &Path, c1: Oid, c2: Oid) -> Oid {
+    let bare = Layout::new(scan)
+        .repo_path(&RepoDid::new(DID).unwrap())
+        .unwrap();
+    knot_fixtures::fsck(&bare).unwrap_or_else(|errors| {
+        panic!("trial {trial}: killed a receival which gives us a corrupt git repo:\n{errors}")
+    });
+    let tip = main_tip(scan).unwrap_or_else(|| {
+        panic!("trial {trial}: main exploded/disappeared after kill, acked ref was lost")
+    });
+    assert!(
+        tip == c1 || tip == c2,
+        "trial {trial}: main must have either acked baseline or complete tip, not some shit value; we got {tip}"
+    );
+    tip
 }
 
 #[test]
@@ -110,6 +168,8 @@ fn chaos_receive_worker() {
     let repo = layout.open(&RepoDid::new(DID).unwrap()).unwrap();
     let body = std::fs::read(&request).unwrap();
     let _ = knot_pack::receive_pack(&repo, &body);
+    std::fs::write(std::env::var("KNOT_CHAOS_ACK").unwrap(), "").unwrap();
+    std::thread::sleep(LINGER);
 }
 
 #[test]
@@ -118,57 +178,34 @@ fn kill9_during_receive_pack_leaves_a_consistent_repo() {
     let seed = build_seed(scratch.path());
     let c1 = Oid::from_hex(&seed.c1).unwrap();
     let c2 = Oid::from_hex(&seed.c2).unwrap();
-    let did = RepoDid::new(DID).unwrap();
-
-    let warm_scan = fresh_repo(scratch.path(), 9000, &seed);
-    let started = Instant::now();
-    let mut warm = spawn_worker(&warm_scan, &seed.request);
-    warm.wait().unwrap();
-    let full = started.elapsed();
+    let mut warm = launch(scratch.path(), 9000, &seed);
+    wait_for_ack(&mut warm);
+    let full = warm.started.elapsed();
+    kill(&mut warm);
     assert_eq!(
-        main_tip(&warm_scan),
-        Some(c2),
-        "uninterrupted receive must fast-forward main to new tip"
+        checked_tip(9000, &warm.scan, c1, c2),
+        c2,
+        "completed tip must survive being killed after receive"
     );
 
     let fractions = [0.30, 0.45, 0.55, 0.62, 0.70, 0.78, 0.85, 0.92, 1.05, 1.25];
     let delays: Vec<Duration> = std::iter::once(Duration::from_millis(2))
         .chain(std::iter::once(Duration::from_millis(5)))
         .chain(fractions.iter().map(|fraction| full.mul_f64(*fraction)))
-        .chain(std::iter::once(full.mul_f64(2.0)))
         .collect();
 
     let outcomes: Vec<Oid> = delays
         .iter()
         .enumerate()
         .map(|(trial, delay)| {
-            let scan = fresh_repo(scratch.path(), trial, &seed);
-            let mut child = spawn_worker(&scan, &seed.request);
+            let mut worker = launch(scratch.path(), trial, &seed);
             std::thread::sleep(*delay);
-            let _ = child.kill();
-            child.wait().unwrap();
-
-            let bare = Layout::new(&scan).repo_path(&did).unwrap();
-            fsck_clean(&bare).unwrap_or_else(|errors| {
-                panic!("trial {trial}: killed receive left a corrupt repo:\n{errors}")
-            });
-            let tip = main_tip(&scan).unwrap_or_else(|| {
-                panic!("trial {trial}: main vanished after a kill, acknowledged ref was lost")
-            });
-            assert!(
-                tip == c1 || tip == c2,
-                "trial {trial}: main must hold either acknowledged baseline or completed tip, never a torn value, got {tip}"
-            );
-            tip
+            kill(&mut worker);
+            checked_tip(trial, &worker.scan, c1, c2)
         })
         .collect();
-
     assert!(
         outcomes.contains(&c1),
-        "no trial was interrupted before ref update; chaos window never opened"
-    );
-    assert!(
-        outcomes.contains(&c2),
-        "no trial ran to completion; receive never finished under chosen delays"
+        "trials weren't actually interrupted before ref update; chaos window never opened, so tests weren't properly tested"
     );
 }

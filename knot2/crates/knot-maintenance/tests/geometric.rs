@@ -1,3 +1,4 @@
+#![allow(clippy::print_stderr, reason = "tests can print stderr")]
 use std::collections::BTreeSet;
 
 use knot_git::Repo;

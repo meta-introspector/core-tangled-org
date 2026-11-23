@@ -7,6 +7,7 @@ use knot_maintenance::run_repo;
 mod common;
 use common::{git_available, now, options};
 
+#[allow(clippy::print_stderr, reason = "tests are allowed to print stderr")]
 fn skip() -> bool {
     if git_available() {
         return false;

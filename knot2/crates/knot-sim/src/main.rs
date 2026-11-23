@@ -1,4 +1,9 @@
 #[tokio::main(flavor = "multi_thread", worker_threads = 4)]
+#[allow(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "the sim actually *should* use these; the clippy rules are for the actual server"
+)]
 async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let dump = args.iter().any(|arg| arg == "dump");
