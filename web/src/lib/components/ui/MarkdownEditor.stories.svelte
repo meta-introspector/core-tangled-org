@@ -27,6 +27,26 @@
 <Story name="Disabled" args={{ value: content, disabled: true }} />
 <Story name="Without toolbar" args={{ value: content, toolbar: false }} />
 <Story
+	name="Keyboard focus order"
+	play={async ({ canvas, canvasElement }) => {
+		const textarea = textareaOf(canvas);
+		(canvasElement.ownerDocument.activeElement as HTMLElement | null)?.blur();
+		await userEvent.tab();
+		await expect(textarea).toHaveFocus();
+		await userEvent.type(textarea, "hello");
+		await userEvent.tab();
+		await expect(canvasElement).not.toContainElement(
+			canvasElement.ownerDocument.activeElement as HTMLElement
+		);
+		await userEvent.tab({ shift: true });
+		await expect(textarea).toHaveFocus();
+		await userEvent.tab({ shift: true });
+		await expect(canvas.getByRole("switch", { name: "Preview" })).toHaveFocus();
+		await userEvent.tab();
+		await expect(textarea).toHaveFocus();
+	}}
+/>
+<Story
 	name="Selection toolbar"
 	args={{ toolbar: "selection", rows: 3 }}
 	play={async ({ canvas, canvasElement }) => {
