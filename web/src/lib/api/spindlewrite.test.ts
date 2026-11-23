@@ -1,7 +1,10 @@
+import fc from "fast-check";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { mainSchema as addSecretSchema } from "#lib/api/lexicons/types/org/tangled/secret/addSecret.ts";
 import { didOf, type Capability, type KnotOrigin } from "#lib/api/syntax.ts";
+import { regressions } from "#lib/testing/pbt.ts";
 import type { Fetch } from "#lib/fetch.ts";
 
 const knot = "knot.test" as KnotOrigin;
@@ -148,5 +151,63 @@ describe("private repo reads", () => {
 		vi.advanceTimersByTime(40_000);
 		await read(QUERY);
 		expect(minted).toHaveBeenCalledTimes(2);
+	});
+
+	it("keeps each read token bound to its caller, repo, audience and method", async () => {
+		const reads = fc.record({
+			caller: fc.constantFrom("did:plc:one", "did:plc:two"),
+			repo: fc.constantFrom("did:plc:first", "did:plc:second"),
+			host: fc.constantFrom("spindle.test", "other.test"),
+			method: fc.constantFrom("org.tangled.ci.queryPipelines", "org.tangled.ci.getPipeline"),
+			wait: fc.constantFrom(0, 1_000, 40_000, 55_000)
+		});
+		const traces = fc.array(reads, { minLength: 2, maxLength: 24 });
+		const history = regressions(
+			fileURLToPath(new URL("./spindlewrite.pbt.regressions", import.meta.url))
+		);
+		vi.useFakeTimers();
+		await history.run(
+			fc.asyncProperty(traces, async (steps) => {
+				vi.advanceTimersByTime(60_000);
+				const grants = new Map<
+					string,
+					{ caller: string; repo: string; aud: string; lxm: string; exp: number }
+				>();
+				minted.mockImplementation(
+					async (who: OAuthUserAgent, _knot, repo, _mint, { aud, lxm, exp }) => {
+						const token = `token-${grants.size}`;
+						grants.set(`Bearer ${token}`, { caller: who.sub, repo, aud, lxm, exp });
+						return { token };
+					}
+				);
+				for (const { caller, repo, host, method, wait } of steps) {
+					vi.advanceTimersByTime(wait);
+					const spindle = new URL(`https://${host}`);
+					const base = vi.fn<Fetch>(async () => Response.json({}));
+					const session = { sub: caller } as unknown as OAuthUserAgent;
+					const read = repoReadFetch(
+						session,
+						{ knot, repoDid: didOf(repo) },
+						spindle,
+						base
+					);
+					await read(
+						new URL(`/xrpc/${method}?repo=${encodeURIComponent(repo)}`, spindle)
+					);
+					expect(base).toHaveBeenCalledTimes(1);
+					const header = new Headers(base.mock.calls[0][1]?.headers).get("authorization");
+					const grant = grants.get(header ?? "");
+					expect(grant, "the token must name the actual read").toMatchObject({
+						caller,
+						repo,
+						aud: `did:web:${host}`,
+						lxm: method
+					});
+					expect(grant!.exp * 1000, "the token must still be live").toBeGreaterThan(
+						Date.now()
+					);
+				}
+			})
+		);
 	});
 });
