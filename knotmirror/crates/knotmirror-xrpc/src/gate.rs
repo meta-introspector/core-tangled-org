@@ -491,6 +491,20 @@ mod tests {
     }
 
     async fn world_listing(with_private_root: bool, listed: &[&str]) -> World {
+        let db = knotmirror_db::Db::from_pool(
+            sqlx::postgres::PgPoolOptions::new()
+                .acquire_timeout(std::time::Duration::from_millis(10))
+                .connect_lazy("postgres://localhost/unused")
+                .unwrap(),
+        );
+        world_listing_with_db(with_private_root, listed, db).await
+    }
+
+    async fn world_listing_with_db(
+        with_private_root: bool,
+        listed: &[&str],
+        db: knotmirror_db::Db,
+    ) -> World {
         let root = tempfile::tempdir().unwrap();
         let work = root.path().join("work");
         std::fs::create_dir_all(&work).unwrap();
@@ -568,13 +582,8 @@ mod tests {
                         .to_owned(),
                 }),
         );
-        // there's no database, and the short timeout makes a route that reads one fail fast
-        let pool = sqlx::postgres::PgPoolOptions::new()
-            .acquire_timeout(std::time::Duration::from_millis(10))
-            .connect_lazy("postgres://localhost/unused")
-            .unwrap();
         let state = AppState::new(
-            knotmirror_db::Db::from_pool(pool),
+            db,
             Arc::new(public_root),
             http.clone(),
             ServiceAuthConfig::new(Did::new_owned(mirror.did.as_str()).unwrap(), directory)

@@ -211,7 +211,10 @@ fn atproto(id: &str, repo: &str) -> Value {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
     let listed: Vec<&str> = GATED.iter().chain(READS).copied().collect();
-    let w = world_listing(true, &listed).await;
+    let Some(db) = knotmirror_db::test_support::test_db().await else {
+        return;
+    };
+    let w = world_listing_with_db(true, &listed, db).await;
     let quince = w.branch("quince", &w.head, "quince.txt", "medlar jelly\n");
     let (fake_knot, audience) = w.knot().await;
     let (knot, other_knot) = (Actor::new("knot", 7), Actor::new("otherknot", 8));
@@ -299,6 +302,7 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
             .lexicon(atproto(id, repo))
             .nothing_private(id, passed_on);
     }
+    let nonce = json!("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
     let report = service
         .nothing_private("org.tangled.space.listRepoOps", passed_on)
         .skip(
@@ -323,6 +327,10 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
             "org.tangled.temp.git.syncFork",
             "a private repo can't be forked",
         )
+        .value("org.tangled.space.registerNotify#endpoint", json!(w.url))
+        .value("org.tangled.space.registerNotify#token", nonce.clone())
+        .value("org.tangled.space.confirmNotify#token", nonce.clone())
+        .value("org.tangled.space.confirmNotify#challenge", nonce)
         .canary("quince")
         .canary("medlar jelly")
         .list("repos", 2)
