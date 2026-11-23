@@ -7,61 +7,15 @@ import (
 	"net"
 	"net/http"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"github.com/golang-jwt/jwt/v5"
-	"github.com/hashicorp/golang-lru/v2/expirable"
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/workflow"
 	xrpcerr "tangled.org/core/xrpc/errors"
 	"tangled.org/core/xrpc/serviceauth"
 )
-
-const (
-	// knots mint 60s tokens, anything that outlives the cache could be replayed after it forgot
-	notifyTokenMaxLife = 5 * time.Minute
-	notifyReplayMax    = 1 << 16
-)
-
-func (x *Xrpc) seenNotifyTokens() *expirable.LRU[string, struct{}] {
-	x.replayOnce.Do(func() {
-		x.replay = expirable.NewLRU[string, struct{}](notifyReplayMax, nil, notifyTokenMaxLife)
-	})
-	return x.replay
-}
-
-// false when the jti was seen before
-func (x *Xrpc) claimNotifyToken(jti string) bool {
-	seen := x.seenNotifyTokens()
-	x.replayMu.Lock()
-	defer x.replayMu.Unlock()
-	if seen.Contains(jti) {
-		return false
-	}
-	seen.Add(jti, struct{}{})
-	return true
-}
-
-// the signature is already checked, so this only reads the claims back
-func claimJTI(r *http.Request) (string, error) {
-	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-	claims := jwt.MapClaims{}
-	if _, _, err := jwt.NewParser().ParseUnverified(token, claims); err != nil {
-		return "", err
-	}
-	jti, _ := claims["jti"].(string)
-	if jti == "" {
-		return "", errors.New("token has no jti")
-	}
-	exp, err := claims.GetExpirationTime()
-	if err != nil || exp == nil || time.Until(exp.Time) > notifyTokenMaxLife {
-		return "", errors.New("token lives too long to track")
-	}
-	return jti, nil
-}
 
 // service auth already checked aud, lxm and exp, so only the issuer is checked here
 func (x *Xrpc) handleOrgTangledEventNotifyEvent(w http.ResponseWriter, r *http.Request) {
@@ -128,14 +82,13 @@ func (x *Xrpc) handleOrgTangledEventNotifyEvent(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	jti, err := claimJTI(r)
-	if err != nil {
-		writeError(w, xrpcerr.AuthError(err), http.StatusForbidden)
-		return
-	}
 	// a replay would redo the sync and fire the webhook again
-	if !x.claimNotifyToken(jti) {
-		writeError(w, xrpcerr.AuthError(errors.New("token was already used")), http.StatusForbidden)
+	if err := x.notifyReplay.Claim(r); err != nil {
+		if errors.Is(err, serviceauth.ErrReplayGuardFull) {
+			writeError(w, xrpcerr.GenericError(err), http.StatusServiceUnavailable)
+			return
+		}
+		writeError(w, xrpcerr.AuthError(err), http.StatusForbidden)
 		return
 	}
 

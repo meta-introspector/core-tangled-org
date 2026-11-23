@@ -139,9 +139,7 @@ type Xrpc struct {
 	unknown     *expirable.LRU[syntax.DID, struct{}]
 	lookups     chan struct{}
 
-	replayOnce sync.Once
-	replayMu   sync.Mutex
-	replay     *expirable.LRU[string, struct{}]
+	notifyReplay serviceauth.ReplayGuard
 }
 
 func (x *Xrpc) Router() http.Handler {
