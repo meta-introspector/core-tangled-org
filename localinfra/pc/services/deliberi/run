@@ -5,6 +5,19 @@ mkdir -p "$data"
 
 [ -f "$TNGL_ROOT/localinfra/pds.env" ] && . "$TNGL_ROOT/localinfra/pds.env"
 
+if [ -z "${DELIBERI_INGESTED_TOKEN:-}" ]; then
+	if [ ! -s "$data/ingested.token" ]; then
+		(
+			umask 077
+			tokenfile=$(mktemp "$data/ingested.XXXXXX")
+			trap 'rm -f "$tokenfile"' EXIT
+			openssl rand -hex 32 >"$tokenfile"
+			mv "$tokenfile" "$data/ingested.token"
+		)
+	fi
+	DELIBERI_INGESTED_TOKEN=$(cat "$data/ingested.token")
+fi
+export DELIBERI_INGESTED_TOKEN
 export DELIBERI_DEV=true
 export DELIBERI_HOSTNAME=deliberi.tngl.boltless.dev
 export DELIBERI_NOTIFY_ENDPOINT=https://$DELIBERI_HOSTNAME

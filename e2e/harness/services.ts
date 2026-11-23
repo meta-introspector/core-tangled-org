@@ -1,4 +1,5 @@
 import { test } from "@playwright/test";
+import { fetch } from "undici";
 
 import { serviceDo, getOk, refsOf } from "./api";
 import { attach, fresh, note, within } from "./record";
@@ -7,7 +8,18 @@ import { config, type Account } from "./config";
 import { lsRemote } from "./git";
 import { knotFirehose, pdsFirehose, type Firehose } from "./firehose";
 import type { PocketPreferences } from "./lexicons";
-import { get, partsOf, recordUrl, request, until, xrpc, type Reply, type Written } from "./net";
+import {
+	dispatcher,
+	get,
+	parseBody,
+	partsOf,
+	recordUrl,
+	request,
+	until,
+	xrpc,
+	type Reply,
+	type Written
+} from "./net";
 import { checkStream, streamCarries, watcher } from "./stream";
 import type { Held } from "./tabs";
 import { checkVersions, isCob, versionsBefore, type Version } from "./versions";
@@ -586,13 +598,22 @@ export const noticesMadeFrom = async (uri: string, people: Account[]) =>
 	).flat();
 
 const ingestedAnswer = async (uri: string) => {
-	const answer = await get(
-		`${config.deliberiUrl}/xrpc/_ingested?${new URLSearchParams({ uri })}`
-	);
+	const token = config.deliberiIngestedToken;
+	if (!token)
+		throw new Error("set E2E_DELIBERI_INGESTED_TOKEN to deliberi's dev ingestion token");
+	// skip request() because it writes request headers to the e2e report
+	const response = await fetch(xrpc(config.deliberiUrl, "_ingested", { uri }), {
+		dispatcher,
+		headers: { authorization: `Bearer ${token}` },
+		redirect: "error",
+		signal: AbortSignal.timeout(10_000)
+	});
+	const answer: Reply = { status: response.status, body: parseBody(await response.text()) };
+	if (answer.status === 401) throw new Error("deliberi rejected the dev ingestion token");
 	// unseen uris return json 404 while a missing route returns plain text
 	if (answer.status === 404 && typeof answer.body === "string")
 		throw new Error(
-			`deliberi has no /xrpc/_ingested route, run it with DELIBERI_DEV=true, nothing else can say it processed ${uri}`
+			`deliberi has no /xrpc/_ingested route, set DELIBERI_DEV=true and DELIBERI_INGESTED_TOKEN`
 		);
 	return answer;
 };
@@ -601,7 +622,7 @@ export const deliberiHolds = (uri: string, holding: boolean) =>
 	until(`deliberi should ${holding ? "hold" : "have dropped"} ${uri}`, 60_000, async () => {
 		const { status, body } = await ingestedAnswer(uri);
 		return [
-			(status === 200) === holding,
+			status === (holding ? 200 : 404),
 			`/_ingested answered ${status} ${JSON.stringify(body)}`
 		];
 	});

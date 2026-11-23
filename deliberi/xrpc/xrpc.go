@@ -48,7 +48,7 @@ func (x *Xrpc) Router() http.Handler {
 	r.Use(x.cors)
 
 	r.Get("/_health", x.health)
-	if x.Config.Dev {
+	if x.Config.Dev && x.Config.IngestedToken != "" {
 		r.Get("/_ingested", x.ingested)
 	}
 	r.Post("/"+tangled.TempAccountBeginSignupNSID, x.AccountBeginSignup)

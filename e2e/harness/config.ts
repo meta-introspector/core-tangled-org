@@ -12,6 +12,15 @@ const devPdsAdmin = () => {
 	}
 };
 
+const localIngestedToken = () => {
+	try {
+		const state = process.env.E2E_PC_STATE ?? "../.localinfra";
+		return readFileSync(`${state}/data/deliberi/ingested.token`, "utf8").trim();
+	} catch {
+		return undefined;
+	}
+};
+
 const loginThrough = (value = "minted") => {
 	if (value !== "minted" && value !== "ui")
 		throw new Error(`--login is ui or minted, not ${value}`);
@@ -43,6 +52,11 @@ export const config = {
 	deliberiUrl:
 		process.env.E2E_DELIBERI_URL ??
 		(process.env.E2E_BOBBIN_URL ?? host("bobbin")).replace("bobbin", "deliberi"),
+	deliberiIngestedToken:
+		process.env.E2E_DELIBERI_INGESTED_TOKEN ??
+		(process.env.E2E_DELIBERI_URL || process.env.E2E_BOBBIN_URL
+			? undefined
+			: localIngestedToken()),
 	knotDid: "did:web:knot2.tngl.boltless.dev",
 	mirrorDid: "did:web:mirror.tngl.boltless.dev",
 	spindleDid: "did:web:spindle.tngl.boltless.dev",

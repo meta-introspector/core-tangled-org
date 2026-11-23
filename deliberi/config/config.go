@@ -46,7 +46,8 @@ type Config struct {
 	TurnstileVerifyURL string   `env:"DELIBERI_TURNSTILE_VERIFY_URL, default=https://challenges.cloudflare.com/turnstile/v0/siteverify"`
 	TrustedServiceDIDs []string `env:"DELIBERI_TRUSTED_SERVICE_DIDS"`
 
-	Dev bool `env:"DELIBERI_DEV, default=false"`
+	Dev           bool   `env:"DELIBERI_DEV, default=false"`
+	IngestedToken string `env:"DELIBERI_INGESTED_TOKEN"`
 }
 
 type PdsConfig struct {
