@@ -9516,6 +9516,7 @@ dependencies = [
  "jacquard-common",
  "jacquard-identity",
  "k256",
+ "reqwest 0.13.5",
  "serde_json",
  "service-jwt",
  "thiserror 2.0.18",

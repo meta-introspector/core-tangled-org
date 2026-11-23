@@ -15,7 +15,6 @@ use jacquard_common::ToSmolStr;
 use jacquard_common::deps::smol_str::SmolStr;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::string::Datetime;
-use jacquard_identity::resolver::IdentityResolver as _;
 use knotmirror_git::repo_ext::{MergeError, RepositoryExt as _};
 use lexicons::org_tangled::temp::git::{
     delete_branch, list_commits, list_commits_by_ref, sync_fork,
@@ -1310,9 +1309,7 @@ fn head_ref(branch: &str) -> Result<gix::refs::FullName, XrpcError> {
 
 async fn push_remote(state: &AppState, repo: &Did, auth: &Token) -> Result<String, XrpcError> {
     let did = repo.as_str();
-    let document = state
-        .resolver()
-        .resolve_did_doc_owned(repo)
+    let document = tangled_axum::atproto::resolve_did_doc(state.resolver(), repo)
         .await
         .map_err(|e| XrpcError::Internal(format!("could not resolve {did}: {e}")))?;
     let endpoint = document

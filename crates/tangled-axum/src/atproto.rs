@@ -12,8 +12,9 @@ use jacquard_common::IntoStatic as _;
 use jacquard_common::SmolStr;
 use jacquard_common::service_auth;
 use jacquard_common::types::crypto::KeyCodec;
+use jacquard_common::types::did_doc::DidDocument;
 use jacquard_common::types::string::{Did, DidService};
-use jacquard_identity::resolver::IdentityResolver;
+use jacquard_identity::resolver::{IdentityError, IdentityResolver};
 use service_jwt::{Audience, CheckError, Checks, JtiRule, Malformed, MethodRule, Token};
 
 pub trait AtprotoService: Send + Sync {
@@ -148,6 +149,31 @@ impl<'a, R: IdentityResolver> From<&'a ServiceAuthConfig<R>> for ClaimsPolicy<'a
     }
 }
 
+// jacquard unwraps `http::Request::get` on the raw did:web host and panics on %3A ports
+pub async fn resolve_did_doc<R>(resolver: &R, did: &Did) -> Result<DidDocument, Box<IdentityError>>
+where
+    R: IdentityResolver + Sync,
+{
+    if !fetchable(did) {
+        return Err(Box::new(IdentityError::unsupported_did_method(
+            did.as_str(),
+        )));
+    }
+    resolver.resolve_did_doc_owned(did).await.map_err(Box::new)
+}
+
+fn fetchable(did: &Did) -> bool {
+    let Some(rest) = did.as_str().strip_prefix("did:web:") else {
+        return true;
+    };
+    let mut parts = rest.split(':');
+    let host = parts.next().unwrap_or_default();
+    let path: String = parts.map(|segment| format!("{segment}/")).collect();
+    format!("https://{host}/{path}did.json")
+        .parse::<axum::http::Uri>()
+        .is_ok()
+}
+
 pub async fn resolve_signing_key<R>(
     resolver: &R,
     iss: &Did,
@@ -155,10 +181,10 @@ pub async fn resolve_signing_key<R>(
 where
     R: IdentityResolver + Sync,
 {
-    let doc = resolver.resolve_did_doc_owned(iss).await.map_err(|e| {
+    let doc = resolve_did_doc(resolver, iss).await.map_err(|e| {
         ServiceAuthError::DidResolutionFailed {
             did: iss.clone().into_static(),
-            source: Box::new(e),
+            source: e,
         }
     })?;
 
@@ -244,6 +270,16 @@ mod tests {
 
     fn now(secs: u64) -> UnixMicros {
         UnixMicros::new(secs * 1_000_000)
+    }
+
+    #[tokio::test]
+    async fn a_did_web_the_http_client_cant_address_is_refused() {
+        let resolver = jacquard_identity::JacquardResolver::new(
+            bobbin_runtime::ReqwestHttp::new(reqwest::Client::new()),
+            Default::default(),
+        );
+        let iss = Did::new_owned("did:web:127.0.0.1%3A52583").unwrap();
+        assert!(resolve_signing_key(&resolver, &iss).await.is_err());
     }
 
     #[tokio::test]

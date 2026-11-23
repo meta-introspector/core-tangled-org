@@ -13,7 +13,6 @@ use chrono::SecondsFormat;
 use futures::StreamExt as _;
 use jacquard_axum::service_auth::ServiceAuthConfig;
 use jacquard_common::types::did::Did;
-use jacquard_identity::resolver::IdentityResolver as _;
 use knotmirror_types::{KnotPolicy, OpsEndpoint, PrivateNotice, ProxiedService, ServiceSigner};
 use serde_json::{Value, json};
 use service_jwt::Token;
@@ -168,10 +167,7 @@ impl Proxy {
     }
 
     async fn knot_of(&self, did: &Did) -> Result<KnotHost, XrpcError> {
-        let document = self
-            .auth
-            .resolver()
-            .resolve_did_doc_owned(did)
+        let document = tangled_axum::atproto::resolve_did_doc(self.auth.resolver(), did)
             .await
             .map_err(|e| XrpcError::InvalidRequest(format!("could not resolve {did}: {e}")))?;
         let endpoint = document
