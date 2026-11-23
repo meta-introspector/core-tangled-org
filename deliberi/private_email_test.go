@@ -4,8 +4,10 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/identity"
@@ -13,6 +15,7 @@ import (
 	"tangled.org/core/deliberi/config"
 	deldb "tangled.org/core/deliberi/db"
 	"tangled.org/core/deliberi/models"
+	delxrpc "tangled.org/core/deliberi/xrpc"
 	"tangled.org/core/idresolver"
 	"tangled.org/core/jetstream"
 )
@@ -83,4 +86,79 @@ func TestMentionsInAPrivateRepoAreCountedAfterTheMemberFilter(t *testing.T) {
 		t.Errorf("the collaborator got %q among nine mentions of whom two are members, want a mention", n.Type)
 	}
 	wantRecipients(t, i, ownerDid, collabDid)
+}
+
+func TestPrivateDigestWaitsForClaimAndCurrentMembership(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+		i := newTestIngester(t, fakeBobbin{})
+		names := identity.NewMockDirectory()
+		for _, did := range []string{ownerDid, collabDid} {
+			addr := strings.TrimPrefix(did, "did:plc:") + "@example.test"
+			if err := deldb.AddEmail(i.db, models.Email{Did: did, Address: addr, Verified: true, Primary: true}); err != nil {
+				t.Fatal(err)
+			}
+			prefs := models.DefaultNotificationPreferences(syntax.DID(did))
+			prefs.EmailNotifications = true
+			if err := deldb.UpsertNotificationPreferences(i.db, prefs); err != nil {
+				t.Fatal(err)
+			}
+		}
+		markPrivate(t, i)
+		mustProcess(t, i, collaboratorFrame(jetstream.CommitOperationCreate, "r1", collabDid))
+		if err := i.applyPrivate(ctx, deliveryOpen(repoDid, "1", "private-fixture"), nil); err != nil {
+			t.Fatal(err)
+		}
+		const public = "did:plc:public"
+		if err := deldb.PutRepoName(i.db, public, ownerDid, "public-repo"); err != nil {
+			t.Fatal(err)
+		}
+		mustProcess(t, i, deliveryOpen(public, "1", "public-fixture"))
+
+		s := newPrivateSync(i, nil, nil)
+		s.handle(delxrpc.SpaceNotice{Kind: delxrpc.SpaceLapsed, Spaces: []syntax.DID{repoDid}})
+		if owner, collab := countFor(t, i, ownerDid), countFor(t, i, collabDid); owner != 2 || collab != 1 {
+			t.Fatalf("lapse changed stored notice counts: owner %d, collaborator %d", owner, collab)
+		}
+
+		sender := &sentMail{}
+		d := NewDispatcher(i.db, sender, config.ResendConfig{}, "https://tangled.test",
+			idresolver.NewMockResolver(names), i.logger, true)
+		time.Sleep(time.Minute)
+		tick := func(phase string, wantDid, wantBody string) {
+			t.Helper()
+			dids, err := deldb.GetPendingEmailDigestRecipients(i.db, time.Now().Add(-d.batchWait))
+			if err != nil {
+				t.Fatal(err)
+			}
+			d.dispatch(ctx)
+			if wantDid == "" {
+				if len(dids) != 0 || len(sender.sent) != 0 {
+					t.Fatalf("%s: wanted no digest candidates or mail, got %v and %d mail", phase, dids, len(sender.sent))
+				}
+			} else if len(sender.sent) != 1 || sender.sent[0].To != strings.TrimPrefix(wantDid, "did:plc:")+"@example.test" ||
+				!strings.Contains(sender.sent[0].Text, wantBody) || !slices.Equal(dids, []string{wantDid}) {
+				t.Fatalf("%s: digest candidates %v, sent %d mail; want only %s's %s", phase, dids, len(sender.sent), wantDid, wantBody)
+			}
+			sender.sent = nil
+		}
+		tick("lapsed", ownerDid, "public-fixture")
+		if err := deldb.PutRepoName(i.db, repoDid, ownerDid, "my-repo"); err != nil {
+			t.Fatal(err)
+		}
+		tick("listed but not claimed", "", "")
+		if err := deldb.SaveClaim(i.db, repoDid, ownerDid, "my-repo"); err != nil {
+			t.Fatal(err)
+		}
+		tick("claimed by owner", ownerDid, "private-fixture")
+		if err := d.sendPending(ctx, collabDid, time.Now().Add(-d.batchWait)); err != nil {
+			t.Fatal(err)
+		}
+		if len(sender.sent) != 0 {
+			t.Fatalf("pending rows included a former member: sent %d mail", len(sender.sent))
+		}
+		mustProcess(t, i, collaboratorFrame(jetstream.CommitOperationCreate, "r2", collabDid))
+		tick("collaborator returns", collabDid, "private-fixture")
+		tick("quiet", "", "")
+	})
 }

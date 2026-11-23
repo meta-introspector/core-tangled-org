@@ -35,13 +35,14 @@ func SaveWatermark(e Execer, repoDid, rev string) error {
 	return err
 }
 
+const matchingClaim = `r.owner_did != '' and p.claimed_owner = r.owner_did and p.claimed_slug = lower(r.name)`
+
 func IsClaimed(e Execer, repoDid string) (bool, error) {
 	var claimed bool
 	err := e.QueryRow(
 		`select exists (
 			select 1 from private_spaces p join repo_names r on r.repo_did = p.repo_did
-			where p.repo_did = ? and r.owner_did != ''
-			  and p.claimed_owner = r.owner_did and p.claimed_slug = lower(r.name))`,
+			where p.repo_did = ? and `+matchingClaim+`)`,
 		repoDid,
 	).Scan(&claimed)
 	return claimed, err
