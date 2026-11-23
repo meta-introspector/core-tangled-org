@@ -317,6 +317,7 @@ fn listed_on(state: &XrpcState<impl HttpTransport, impl Clock>, repo: &RepoDid) 
 struct Delivery {
     method: Nsid,
     body: Value,
+    write_repo: Option<RepoDid>,
 }
 
 async fn deliver<H: HttpTransport, C: Clock>(
@@ -324,6 +325,15 @@ async fn deliver<H: HttpTransport, C: Clock>(
     indexer: &ServiceDid,
     delivery: &Delivery,
 ) -> Delivered {
+    if let Some(repo) = &delivery.write_repo
+        && (state.index.visibility_of(repo) != Resolved::Ready(Some(Visibility::Private))
+            || state
+                .index
+                .lease_expiry(repo, indexer, state.now())
+                .is_none())
+    {
+        return Delivered::No;
+    }
     let signer = match state.secrets.signer(&state.knot_did) {
         Ok(signer) => signer,
         Err(error) => {
@@ -431,7 +441,15 @@ async fn dispatch<H: HttpTransport, C: Clock>(
             return;
         }
     };
-    let delivery = Arc::new(Delivery { method, body });
+    let write_repo = match &notice {
+        Notice::Write(write) => Some(write.repo.clone()),
+        _ => None,
+    };
+    let delivery = Arc::new(Delivery {
+        method,
+        body,
+        write_repo,
+    });
     for indexer in &indexers {
         lanes.send(state, indexer, &delivery, outcome.take());
     }

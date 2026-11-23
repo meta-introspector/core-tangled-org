@@ -489,7 +489,32 @@ pub struct World {
     plc_knots: Arc<std::sync::Mutex<std::collections::HashMap<Did, String>>>,
     services: Arc<std::sync::Mutex<Published>>,
     down: Arc<std::sync::Mutex<BTreeSet<String>>>,
+    held: Arc<Held>,
     sent: Arc<std::sync::Mutex<Vec<Sent>>>,
+}
+
+#[derive(Default)]
+struct Held {
+    hosts: std::sync::Mutex<(BTreeSet<String>, usize)>,
+    changed: std::sync::Condvar,
+}
+
+// held posts park worker threads and hang tokio shutdown if a panic skips release
+pub struct HeldHost {
+    held: Arc<Held>,
+    host: String,
+}
+
+impl Drop for HeldHost {
+    fn drop(&mut self) {
+        let mut hosts = self
+            .held
+            .hosts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        hosts.0.remove(&self.host);
+        self.held.changed.notify_all();
+    }
 }
 
 struct WorldSetup {
@@ -533,6 +558,24 @@ impl World {
         } else {
             hosts.remove(host);
         }
+    }
+
+    pub fn hold_host(&self, host: &str) -> HeldHost {
+        self.held.hosts.lock().unwrap().0.insert(host.to_string());
+        HeldHost {
+            held: Arc::clone(&self.held),
+            host: host.to_string(),
+        }
+    }
+
+    pub async fn waiting_on_held(&self, count: usize) {
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while self.held.hosts.lock().unwrap().1 < count {
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .expect("a post reaches the held host");
     }
 
     pub fn sent(&self) -> Vec<Sent> {
@@ -819,6 +862,8 @@ impl World {
         let services_of = Arc::clone(&services);
         let down = Arc::new(std::sync::Mutex::new(BTreeSet::new()));
         let down_of = Arc::clone(&down);
+        let held = Arc::new(Held::default());
+        let held_of = Arc::clone(&held);
         let sent = Arc::new(std::sync::Mutex::new(Vec::new()));
         let sent_of = Arc::clone(&sent);
         let responder: Responder = Box::new(move |request| {
@@ -827,6 +872,14 @@ impl World {
                 if down_of.lock().unwrap().contains(host) {
                     return Err(NetworkError::Connect(format!("{host} is down")));
                 }
+                let mut hosts = held_of.hosts.lock().unwrap();
+                if hosts.0.contains(host) {
+                    hosts.1 += 1;
+                    while hosts.0.contains(host) {
+                        hosts = held_of.changed.wait(hosts).unwrap();
+                    }
+                }
+                drop(hosts);
                 sent_of.lock().unwrap().push(Sent {
                     url: request.url.clone(),
                     authorization: request
@@ -1030,6 +1083,7 @@ impl World {
             plc_knots,
             services,
             down,
+            held,
             sent,
         }
     }
@@ -1234,6 +1288,30 @@ impl World {
             }
             many => panic!("{} registry objects", many.len()),
         }
+    }
+
+    pub fn make_public(&self, did: &RepoDid) {
+        let meta = Repo::open(&self.state.meta_path).unwrap();
+        let store = CobStore::new(&meta);
+        let home = CobHome::from(&self.state.knot_did);
+        let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
+        let objects = store.list::<RepoRegistryCob>().unwrap();
+        let [object] = objects.as_slice() else {
+            panic!("publishing needs exactly one registry object");
+        };
+        knot_cobs::publish_repo(
+            &store,
+            &home,
+            *object,
+            knot_cobs::Publish {
+                owner: owner_did(),
+                repo: did.clone(),
+            },
+            &signer,
+            UnixSeconds::new(1_000),
+        )
+        .unwrap();
+        self.state.index.refresh_registry().unwrap();
     }
 
     pub fn set_policy(&self, did: &RepoDid, policy: ContributionPolicy) {

@@ -870,3 +870,79 @@ async fn the_notification_is_a_service_token_from_the_knot_to_the_indexer() {
     key.verify(signing_input.as_bytes(), &signature)
         .expect("the knot's own key signed it");
 }
+
+// the swap needs the cid of the empty blocks record private_repo seeds at 1_000
+async fn block(world: &World, repo: &RepoDid, indexer: &Did) {
+    const BLOCKS: &str = "org.tangled.space.indexer.blocks";
+    let current =
+        knot_record::indexers::BlocksRecord::new(Vec::new(), UnixSeconds::new(1_000), owner())
+            .unwrap()
+            .body()
+            .unwrap()
+            .cid();
+    let (status, answer) = common::post_as(
+        world,
+        &nsid("com.atproto.repo.putRecord"),
+        &owner(),
+        &ServiceDid::new(repo.as_str()).unwrap(),
+        serde_json::json!({
+            "repo": repo,
+            "collection": BLOCKS,
+            "rkey": "self",
+            "swapRecord": current.to_string(),
+            "record": {
+                "$type": BLOCKS,
+                "indexers": [indexer],
+                "createdAt": "2026-10-01T00:00:00Z",
+            },
+        }),
+    )
+    .await;
+    assert_eq!(status, http::StatusCode::OK, "{answer}");
+}
+
+// hold_host blocks a worker thread on a condvar while other tasks still need to run
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_queued_write_waits_for_its_send_to_check_the_indexer_still_counts() {
+    for change in ["block", "publish"] {
+        let (bobbin, deliberi) = (bobbin(), deliberi());
+        let world = world_with(&[&bobbin, &deliberi]);
+        let hidden = private_repo(&world, "hidden");
+        cover(&world, &hidden);
+        let held = world.hold_host("bobbin.example");
+
+        write(&world, &hidden, &["first"], 1_000);
+        world.waiting_on_held(1).await;
+        write(&world, &hidden, &["second"], 2_000);
+        // deliberi hearing second is enough because dispatch queues both indexers at once
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !world
+                .sent()
+                .iter()
+                .any(|sent| sent.body["ops"][0]["rkey"] == "second")
+            {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .expect("deliberi hears the second write");
+
+        match change {
+            "block" => block(&world, &hidden, &bobbin).await,
+            _ => world.make_public(&hidden),
+        }
+        drop(held);
+
+        let to_bobbin: Vec<_> = heard_through_fence(&world)
+            .await
+            .into_iter()
+            .filter(|sent| sent.url.as_str() == endpoint(WRITE, "bobbin.example"))
+            .map(|sent| sent.body["ops"][0]["rkey"].clone())
+            .collect();
+        assert_eq!(
+            to_bobbin,
+            vec![serde_json::json!("first")],
+            "after {change}"
+        );
+    }
+}
