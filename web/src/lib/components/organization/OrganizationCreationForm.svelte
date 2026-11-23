@@ -13,7 +13,10 @@
 		isValidSubdomain,
 		SUBDOMAIN_MAX_LENGTH,
 		SUBDOMAIN_MIN_LENGTH,
-		SUBDOMAIN_PATTERN
+		SUBDOMAIN_PATTERN,
+		SUBDOMAIN_RULES,
+		SUBDOMAIN_TITLE,
+		subdomainProblem
 	} from "#lib/subdomain.ts";
 	import AccountSelector from "#lib/components/auth/AccountSelector.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
@@ -32,8 +35,6 @@
 	}
 
 	let { layout = "stacked", cancelHref, class: className }: Props = $props();
-
-	const NAME_RULES = `Use ${SUBDOMAIN_MIN_LENGTH}–${SUBDOMAIN_MAX_LENGTH} lowercase letters, digits, or hyphens.`;
 
 	const auth = getAuth();
 	const user = $derived(auth.currentUser);
@@ -57,16 +58,7 @@
 	let labelTouched = $state(false);
 	const valid = $derived(isValidSubdomain(label) && accountDid !== "");
 	const handle = $derived(label);
-	const labelProblem = $derived.by(() => {
-		if (!label) return "Choose a name.";
-		if (/[^a-z0-9-]/.test(label)) return "Use only lowercase letters, digits, and hyphens.";
-		if (label.startsWith("-") || label.endsWith("-"))
-			return "Start and end with a letter or digit.";
-		if (label.length < SUBDOMAIN_MIN_LENGTH)
-			return `Use at least ${SUBDOMAIN_MIN_LENGTH} characters.`;
-		if (!isValidSubdomain(label)) return `Use at most ${SUBDOMAIN_MAX_LENGTH} characters.`;
-		return null;
-	});
+	const labelProblem = $derived(subdomainProblem(label, "Choose a name."));
 	const labelError = $derived(labelTouched ? labelProblem : null);
 
 	const lowercaseLabel = (event: Event & { currentTarget: HTMLInputElement }) => {
@@ -135,7 +127,7 @@
 			minlength={SUBDOMAIN_MIN_LENGTH}
 			maxlength={SUBDOMAIN_MAX_LENGTH}
 			pattern={SUBDOMAIN_PATTERN.source}
-			title={`${NAME_RULES} Start and end with a letter or digit.`}
+			title={SUBDOMAIN_TITLE}
 			error={!!labelError}
 			aria-describedby="organization-handle-hint"
 			disabled={action.loading || created !== undefined}
@@ -149,7 +141,7 @@
 				class="col-start-1 row-start-1 text-foreground-subtle"
 				class:invisible={labelError}
 			>
-				{NAME_RULES}
+				{SUBDOMAIN_RULES}
 			</span>
 			<span
 				class="col-start-1 row-start-1 text-foreground-danger"
@@ -226,6 +218,7 @@
 
 <form
 	class={className}
+	novalidate
 	onsubmit={(event) => {
 		event.preventDefault();
 		submit();
