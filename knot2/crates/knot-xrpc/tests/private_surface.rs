@@ -1008,6 +1008,7 @@ async fn control(
     site: &Site,
 ) -> BTreeSet<(&'static str, &'static str)> {
     let mut answered = BTreeSet::new();
+    let mut cached = BTreeSet::new();
     for route in ROUTES.iter().filter(is_read_surface) {
         let lxm = route.lxm.unwrap();
         for probe in probes_of(route, &site.facts)
@@ -1031,10 +1032,24 @@ async fn control(
                     form.label,
                     answer.2
                 );
+                if !anonymous
+                    && !answer.1.iter().any(|(name, value)| {
+                        name == "cache-control"
+                            && value
+                                .split(',')
+                                .any(|directive| directive.trim() == "no-store")
+                    })
+                {
+                    cached.insert((route.method, route.path));
+                }
                 answered.insert((route.method, route.path));
             }
         }
     }
+    assert!(
+        cached.is_empty(),
+        "private responses without no-store: {cached:?}"
+    );
     answered
 }
 
@@ -2561,7 +2576,11 @@ async fn a_link_opens_the_query_it_was_minted_for_in_any_spelling_and_nothing_el
             &target,
         )
         .await;
-        assert_eq!(without_link_headers(answer), owned, "{query}");
+        assert_eq!(
+            without_link_headers(answer),
+            without_link_headers(owned.clone()),
+            "{query}"
+        );
     }
     let asked = async |junk: &str| {
         let here = |did: &RepoDid| {

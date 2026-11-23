@@ -778,7 +778,20 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
         .merge(lfs::routes::<H, C>())
         .merge(receive::routes::<H, C>())
         .route(service::HEALTH_ROUTE, get(service::health::<H, C>))
+        .layer(axum::middleware::from_fn(no_store_credentials))
         .with_state(state)
+}
+
+async fn no_store_credentials(request: Request, next: Next) -> Response {
+    let credentialed = request.headers().contains_key(AUTHORIZATION);
+    let mut response = next.run(request).await;
+    if credentialed {
+        response.headers_mut().insert(
+            http::header::CACHE_CONTROL,
+            http::HeaderValue::from_static("no-store"),
+        );
+    }
+    response
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

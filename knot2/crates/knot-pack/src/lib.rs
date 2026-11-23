@@ -988,10 +988,7 @@ fn nocache(builder: axum::http::response::Builder) -> axum::http::response::Buil
     builder
         .header(header::EXPIRES, "Fri, 01 Jan 1980 00:00:00 GMT")
         .header(header::PRAGMA, "no-cache")
-        .header(
-            header::CACHE_CONTROL,
-            "no-cache, max-age=0, must-revalidate",
-        )
+        .header(header::CACHE_CONTROL, "no-store")
 }
 
 fn git_response(content_type: &'static str, body: Vec<u8>) -> Response {
