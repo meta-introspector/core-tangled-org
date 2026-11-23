@@ -430,17 +430,28 @@ const ops = () => [
 	}
 ];
 
-const runModel = async (s: fc.Scheduler, commands: Iterable<Command>) => {
+const withEnv = async (s: fc.Scheduler, run: (env: Env) => Promise<void>) => {
 	const env = setup(s);
-	const m = new Model();
 	try {
-		await fc.asyncModelRun(() => ({ model: m, real: env }), commands);
-		await settled(m, env, "at the end");
+		await run(env);
 	} finally {
 		// drain edits before stopLeases because module-level saving carries across runs
 		await env.settle().catch(() => {});
 		leases.stopLeases();
 	}
+};
+
+const runModel = (s: fc.Scheduler, commands: Iterable<Command>) =>
+	withEnv(s, async (env) => {
+		const m = new Model();
+		await fc.asyncModelRun(() => ({ model: m, real: env }), commands);
+		await settled(m, env, "at the end");
+	});
+
+const reply = async (s: fc.Scheduler, env: Env, count = 1) => {
+	await env.flush();
+	await s.waitNext(count);
+	await env.flush();
 };
 
 afterEach(() => {
@@ -449,7 +460,7 @@ afterEach(() => {
 });
 
 it(
-	"holds what the contract says through any order of opens, keeps, timers and knot answers",
+	"holds leases across opens, keeps, timers and batches of knot answers",
 	{ timeout: 5_000 + knobs().numRuns * 100 },
 	async () => {
 		await regressions(fileURLToPath(new URL("leases.pbt.regressions", import.meta.url))).run(
@@ -474,4 +485,67 @@ it("waits an hour after a refresh before asking again, even when a keep comes ea
 		keep([], []),
 		settle
 	]);
+});
+
+// these schedules put a newer pass ahead of an older reply instead of draining all replies
+it.each([
+	{ pending: "second listing", released: 1, order: [1, 3, 4, 5, 2, 6] },
+	{ pending: "refresh", released: 2, order: [1, 2, 4, 5, 6, 3] }
+])("keeps the newer pass while the old $pending is pending", ({ released, order }) => {
+	const s = fc.schedulerFor(order);
+	return withEnv(s, async (env) => {
+		void leases.keepLeases(env.agent, [...KNOTS]);
+		await reply(s, env, released);
+		expect(env.calls).toEqual([
+			`${T0} list one.test`,
+			`${T0} list two.test`,
+			...(released === 2 ? [`${T0} refresh one.test did:plc:r1`] : [])
+		]);
+		expect(s.count()).toBe(1);
+		expect(stored(env)).toBeUndefined();
+
+		env.world.spaces["one.test"] = ["did:plc:r3"];
+		const newest = leases.keepLeases(env.agent, [...KNOTS]);
+		await reply(s, env, 3);
+		expect(s.count(), "older reply is still pending after the new pass").toBe(1);
+		const expected = {
+			knots: { "one.test": T0, "two.test": T0 },
+			repos: { "did:plc:r3": "one.test" }
+		};
+		expect(stored(env), "newer pass stored its own listing").toEqual(expected);
+		await newest;
+
+		await env.settle();
+		expect(stored(env), "older reply could not replace the newer repo").toEqual(expected);
+		expect(vi.getTimerCount(), "older reply could not arm another timer").toBe(1);
+	});
+});
+
+it("queues a new Pocket edit even when the newer refresh beats the removal reply", () => {
+	const s = fc.schedulerFor([1, 3, 2, 4]);
+	return withEnv(s, async (env) => {
+		const knot = "one.test";
+		const repoDid = "did:plc:r1";
+		const remove = { add: [], remove: [knot] };
+		env.world.spaces[knot] = [];
+		env.world.prefs = [knot];
+		void leases.keepLeases(env.agent, [], { ctx: {} as never, stored: [knot], keep: [] });
+		await reply(s, env);
+		expect(env.edits).toEqual([remove]);
+		expect(s.count()).toBe(1);
+
+		leases.keepLeaseOn(env.agent, { repoDid, knot, private: true });
+		await reply(s, env);
+		expect(env.calls.at(-1)).toBe(`${T0} refresh ${knot} ${repoDid}`);
+		expect(s.count(), "old Pocket reply is still pending").toBe(1);
+		expect(env.edits).toEqual([remove]);
+
+		await env.settle();
+		expect(env.edits, "refresh must re-add the knot after the removal reply").toEqual([
+			remove,
+			{ add: [knot], remove: [] }
+		]);
+		expect(env.world.prefs).toEqual([knot]);
+		expect(vi.getTimerCount(), "only the newer pass armed a timer").toBe(1);
+	});
 });
