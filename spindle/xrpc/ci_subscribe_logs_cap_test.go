@@ -11,12 +11,12 @@ import (
 	"tangled.org/core/workflow"
 )
 
-func TestLogStreamRefusesMoreWorkflowsThanItFollows(t *testing.T) {
-	x, _, repo := newOrgPipelineXrpc(t)
+func seedWideLogPipeline(t *testing.T, x *Xrpc, repo string, count int) (models.PipelineId, []string) {
+	t.Helper()
 	wide := models.PipelineId("wide-pipeline")
 	var workflows []*workflow.WorkflowSpec
 	var names []string
-	for i := range maxLogWorkflows + 50 {
+	for i := range count {
 		name := fmt.Sprintf("w%d.yml", i)
 		workflows = append(workflows, &workflow.WorkflowSpec{Name: name})
 		names = append(names, name)
@@ -25,6 +25,12 @@ func TestLogStreamRefusesMoreWorkflowsThanItFollows(t *testing.T) {
 		TriggerMetadata: &workflow.TriggerMetadata{Kind: "push", Repo: &workflow.TriggerRepo{RepoDid: &repo}, Push: &workflow.PushTriggerData{NewSha: strings.Repeat("3", 40)}},
 		Workflows:       workflows,
 	})
+	return wide, names
+}
+
+func TestLogStreamRefusesMoreWorkflowsThanItFollows(t *testing.T) {
+	x, _, repo := newOrgPipelineXrpc(t)
+	wide, names := seedWideLogPipeline(t, x, repo, maxLogWorkflows+50)
 	url, _ := serveLogStream(t, x)
 
 	for name, query := range map[string]string{

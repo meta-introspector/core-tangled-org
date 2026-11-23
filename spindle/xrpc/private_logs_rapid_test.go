@@ -2,7 +2,6 @@ package xrpc
 
 import (
 	"log/slog"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -23,7 +22,9 @@ func TestDeniedPrivateLogSelectorsLookMissing(t *testing.T) {
 	const logs = org_tangled.CiSubscribePipelineLogsNSID
 	const absentRepo = "did:plc:absentlogrepo"
 	const absentWorkflow = "absent.yml"
-	x, pipeline, repo := newOrgPipelineXrpc(t)
+	const limit = 100
+	x, _, repo := newOrgPipelineXrpc(t)
+	pipeline, names := seedWideLogPipeline(t, x, repo, limit+2)
 	x.Logger = slog.New(slog.DiscardHandler)
 	if err := x.Db.SetRepoPrivate(syntax.DID(repo), true); err != nil {
 		t.Fatal(err)
@@ -43,7 +44,16 @@ func TestDeniedPrivateLogSelectorsLookMissing(t *testing.T) {
 	router := x.Router()
 
 	pbt.Check(t, 100, func(t *rapid.T) {
-		workflows := rapid.SliceOfN(rapid.SampledFrom([]string{"ci.yml", absentWorkflow}), 0, 8).Draw(t, "workflows")
+		count := rapid.SampledFrom([]int{0, 1, limit - 1, limit, limit + 1, limit + 2}).Draw(t, "unique known names")
+		workflows := rapid.Permutation(names).Draw(t, "order of known names")[:count:count]
+		if count > 0 && rapid.Bool().Draw(t, "repeat a name") {
+			workflows = append(workflows, workflows[0], workflows[0])
+		}
+		unknown := rapid.Bool().Draw(t, "include an unknown name")
+		if unknown {
+			i := rapid.IntRange(0, len(workflows)).Draw(t, "unknown name position")
+			workflows = slices.Insert(workflows, i, absentWorkflow)
+		}
 		request := func(repo, token string) *httptest.ResponseRecorder {
 			q := url.Values{"repo": {repo}, "pipeline": {pipeline.String()}, "workflows": workflows}
 			r := httptest.NewRequest(http.MethodGet, "/"+logs+"?"+q.Encode(), nil)
@@ -64,22 +74,27 @@ func TestDeniedPrivateLogSelectorsLookMissing(t *testing.T) {
 				t.Fatalf("missing logs returned %d %q, want 404 PipelineNotFound", want.Code, want.Body)
 			}
 			got := request(repo, denied.token)
-			if got.Code != want.Code ||
-				!maps.EqualFunc(got.Header(), want.Header(), slices.Equal[[]string]) ||
-				got.Body.String() != want.Body.String() {
+			if !sameRouteResponse(got, want) {
 				t.Fatalf("%s: private logs returned %d %v %q, missing returned %d %v %q",
 					denied.name, got.Code, got.Header(), got.Body, want.Code, want.Header(), want.Body)
 			}
 		}
 
 		allowed := request(repo, logToken)
-		if slices.Contains(workflows, absentWorkflow) {
-			if allowed.Code != http.StatusNotFound || !strings.Contains(allowed.Body.String(), "WorkflowNotFound") {
+		switch {
+		case unknown:
+			if allowed.Code != http.StatusNotFound || !strings.Contains(allowed.Body.String(), "WorkflowNotFound") || !strings.Contains(allowed.Body.String(), absentWorkflow) {
 				t.Fatalf("authorized logs returned %d %q, want 404 WorkflowNotFound", allowed.Code, allowed.Body)
 			}
-		} else if allowed.Code != http.StatusBadRequest || allowed.Header().Get("Sec-WebSocket-Version") != "13" {
-			t.Fatalf("authorized logs returned %d %v %q, want a 400 from the websocket upgrader",
-				allowed.Code, allowed.Header(), allowed.Body)
+		case count == 0 || count > limit:
+			if allowed.Code != http.StatusBadRequest || !strings.Contains(allowed.Body.String(), "a stream follows at most 100 workflows") {
+				t.Fatalf("authorized logs returned %d %q, want the workflow limit error", allowed.Code, allowed.Body)
+			}
+		default:
+			if allowed.Code != http.StatusBadRequest || allowed.Header().Get("Sec-WebSocket-Version") != "13" {
+				t.Fatalf("authorized logs returned %d %v %q, want a 400 from the websocket upgrader",
+					allowed.Code, allowed.Header(), allowed.Body)
+			}
 		}
 	})
 }
