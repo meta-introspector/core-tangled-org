@@ -57,6 +57,7 @@ interface Env {
 	agent: OAuthUserAgent;
 	world: World;
 	storage: Map<string, string>;
+	writes: string[];
 	calls: string[];
 	edits: Edit[];
 	settle: () => Promise<void>;
@@ -71,6 +72,7 @@ const setup = (s: fc.Scheduler): Env => {
 	vi.setSystemTime(T0);
 	const world = freshWorld();
 	const storage = new Map<string, string>();
+	const writes: string[] = [];
 	const calls: string[] = [];
 	const edits: Env["edits"] = [];
 	const agent = {
@@ -120,7 +122,10 @@ const setup = (s: fc.Scheduler): Env => {
 	);
 	vi.stubGlobal("localStorage", {
 		getItem: (key: string) => storage.get(key) ?? null,
-		setItem: (key: string, value: string) => void storage.set(key, value)
+		setItem: (key: string, value: string) => {
+			storage.set(key, value);
+			writes.push(key);
+		}
 	});
 	current.edit = (changes) => {
 		edits.push(changes);
@@ -141,7 +146,7 @@ const setup = (s: fc.Scheduler): Env => {
 			await flush();
 		}
 	};
-	return { agent, world, storage, calls, edits, settle, flush };
+	return { agent, world, storage, writes, calls, edits, settle, flush };
 };
 
 interface HeldRepo {
@@ -450,8 +455,10 @@ const runModel = (s: fc.Scheduler, commands: Iterable<Command>) =>
 
 const reply = async (s: fc.Scheduler, env: Env, count = 1) => {
 	await env.flush();
-	await s.waitNext(count);
-	await env.flush();
+	if (count > 0) {
+		await s.waitNext(count);
+		await env.flush();
+	}
 };
 
 afterEach(() => {
@@ -487,6 +494,30 @@ it("waits an hour after a refresh before asking again, even when a keep comes ea
 	]);
 });
 
+const overlap = async (s: fc.Scheduler, env: Env, released: number) => {
+	void leases.keepLeases(env.agent, [...KNOTS]);
+	await reply(s, env, released);
+	const oldCalls = [
+		`${T0} list one.test`,
+		`${T0} list two.test`,
+		`${T0} refresh one.test did:plc:r1`
+	];
+	expect(env.calls).toEqual(oldCalls.slice(0, released + 1));
+	expect(s.count(), "one old reply stays parked at the switch").toBe(1);
+	expect(stored(env)).toBeUndefined();
+
+	env.world.spaces["one.test"] = ["did:plc:r3"];
+	const newest = leases.keepLeases(env.agent, [...KNOTS]);
+	await env.flush();
+	expect(s.count(), "both passes have a pending reply").toBe(2);
+	return { newest };
+};
+
+const latest = {
+	knots: { "one.test": T0, "two.test": T0 },
+	repos: { "did:plc:r3": "one.test" }
+};
+
 // these schedules put a newer pass ahead of an older reply instead of draining all replies
 it.each([
 	{ pending: "second listing", released: 1, order: [1, 3, 4, 5, 2, 6] },
@@ -494,29 +525,14 @@ it.each([
 ])("keeps the newer pass while the old $pending is pending", ({ released, order }) => {
 	const s = fc.schedulerFor(order);
 	return withEnv(s, async (env) => {
-		void leases.keepLeases(env.agent, [...KNOTS]);
-		await reply(s, env, released);
-		expect(env.calls).toEqual([
-			`${T0} list one.test`,
-			`${T0} list two.test`,
-			...(released === 2 ? [`${T0} refresh one.test did:plc:r1`] : [])
-		]);
-		expect(s.count()).toBe(1);
-		expect(stored(env)).toBeUndefined();
-
-		env.world.spaces["one.test"] = ["did:plc:r3"];
-		const newest = leases.keepLeases(env.agent, [...KNOTS]);
+		const { newest } = await overlap(s, env, released);
 		await reply(s, env, 3);
 		expect(s.count(), "older reply is still pending after the new pass").toBe(1);
-		const expected = {
-			knots: { "one.test": T0, "two.test": T0 },
-			repos: { "did:plc:r3": "one.test" }
-		};
-		expect(stored(env), "newer pass stored its own listing").toEqual(expected);
+		expect(stored(env), "newer pass stored its own listing").toEqual(latest);
 		await newest;
 
 		await env.settle();
-		expect(stored(env), "older reply could not replace the newer repo").toEqual(expected);
+		expect(stored(env), "older reply could not replace the newer repo").toEqual(latest);
 		expect(vi.getTimerCount(), "older reply could not arm another timer").toBe(1);
 	});
 });
@@ -549,3 +565,25 @@ it("queues a new Pocket edit even when the newer refresh beats the removal reply
 		expect(vi.getTimerCount(), "only the newer pass armed a timer").toBe(1);
 	});
 });
+
+const raceKeepers = (s: fc.Scheduler, released: number) =>
+	withEnv(s, async (env) => {
+		await overlap(s, env, released);
+
+		await env.settle();
+		expect(env.writes, "only the newer pass can store, regardless of completion order").toEqual(
+			[KEPT]
+		);
+		expect(stored(env)).toEqual(latest);
+		expect(vi.getTimerCount()).toBe(1);
+	});
+
+it(
+	"stores only the latest pass across overlapping listing and refresh replies",
+	{ timeout: 5_000 + knobs().numRuns * 100 },
+	async () => {
+		await regressions(fileURLToPath(new URL("leases.race.regressions", import.meta.url))).run(
+			fc.asyncProperty(fc.scheduler(), fc.integer({ min: 0, max: 2 }), raceKeepers)
+		);
+	}
+);
