@@ -199,7 +199,7 @@ impl ReqwestHttp {
             .timeout(limits.request_timeout)
             .redirect(reqwest::redirect::Policy::none());
         if limits.block_private_addresses {
-            builder = builder.dns_resolver(Arc::new(GuardedResolver));
+            builder = builder.no_proxy().dns_resolver(Arc::new(GuardedResolver));
         }
         if let Some(path) = std::env::var_os("KNOT_EXTRA_CA_FILE") {
             let pem =

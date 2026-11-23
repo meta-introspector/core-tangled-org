@@ -322,7 +322,10 @@ Largest outbound HTTP response body read.
 
 ### `http.block_private_addresses`
 
-Refuse outbound requests to loopback, private and other non-public addresses.
+Use direct connections and refuse loopback, private, and other non-public
+addresses for atproto, git, lfs, and handover requests. When enabled, these
+clients ignore system and environment proxy settings. Turning this off does not
+remove URL checks made by individual callers.
 
 - Env var: `KNOT_HTTP_BLOCK_PRIVATE_ADDRESSES`
 - Default: `true`
