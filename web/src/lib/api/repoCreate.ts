@@ -20,6 +20,8 @@ import { sleep } from "#lib/sleep.ts";
 import { serviceDidForHost } from "#lib/auth/agent.ts";
 
 const MIRROR_BUDGET_MS = 30_000;
+// bobbin backs off 60s when it checks pocket before putPocketRecord lands
+const PRIVATE_VISIBILITY_BUDGET_MS = 75_000;
 const MIRROR_FIRST_POLL_MS = 250;
 const MIRROR_LAST_POLL_MS = 2_000;
 
@@ -118,16 +120,21 @@ const awaitMirrored = async (bobbinUrl: string, repoDid: Did, forkOf?: Did): Pro
 
 export const awaitRepoShown = (bobbinUrl: string, repoDid: Did): Promise<void> => {
 	const bobbin = createBobbinClient({ serviceUrl: bobbinUrl });
-	return pollUntil(() =>
-		getRepoByRepoDid(bobbin, repoDid).then(
-			() => true,
-			() => false
-		)
+	return pollUntil(
+		() =>
+			getRepoByRepoDid(bobbin, repoDid).then(
+				() => true,
+				() => false
+			),
+		PRIVATE_VISIBILITY_BUDGET_MS
 	);
 };
 
-const pollUntil = async (ready: () => Promise<boolean>): Promise<void> => {
-	const deadline = Date.now() + MIRROR_BUDGET_MS;
+const pollUntil = async (
+	ready: () => Promise<boolean>,
+	budgetMs = MIRROR_BUDGET_MS
+): Promise<void> => {
+	const deadline = Date.now() + budgetMs;
 	let delay = MIRROR_FIRST_POLL_MS;
 	while (!(await ready()) && Date.now() + delay < deadline) {
 		await sleep(delay);

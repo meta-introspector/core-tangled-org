@@ -480,13 +480,34 @@ describe("private repository creation", () => {
 		expect(events).toEqual(["bobbin:show", "bobbin:show", "bobbin:show"]);
 	});
 
+	it("waits for a private repo to become visible on bobbin's next tick", async () => {
+		vi.useFakeTimers();
+		try {
+			const { api, getRepoByRepoDid } = await load();
+			const visibleAt = Date.now() + 60_000;
+			let confirmed = false;
+			getRepoByRepoDid.mockImplementation(async () => {
+				if (Date.now() < visibleAt) throw new Error("RepoNotFound");
+				confirmed = true;
+				return { uri: "at://did:plc:repo/org.tangled.repo.manifest/self" };
+			});
+
+			const waiting = api.awaitRepoShown("https://bobbin.test", "did:plc:repo" as Did);
+			await vi.advanceTimersByTimeAsync(62_000);
+			expect(confirmed, "the wait should reach bobbin's next tick").toBe(true);
+			await waiting;
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("gives up waiting without failing when bobbin never shows it", async () => {
 		vi.useFakeTimers();
 		try {
 			const { api } = await load({ shownMisses: Infinity });
 
 			const waiting = api.awaitRepoShown("https://bobbin.test", "did:plc:repo" as Did);
-			await vi.advanceTimersByTimeAsync(60_000);
+			await vi.advanceTimersByTimeAsync(80_000);
 
 			await expect(waiting).resolves.toBeUndefined();
 		} finally {
