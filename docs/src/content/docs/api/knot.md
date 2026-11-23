@@ -73,9 +73,20 @@ Standard atproto method, see the [atproto lexicons](https://github.com/bluesky-s
 
 ## com.atproto.sync.subscribeRepos
 
-Standard atproto method, see the [atproto lexicons](https://github.com/bluesky-social/atproto/tree/main/lexicons/com/atproto).
+WebSocket. Repository event stream, aka Firehose endpoint. Outputs repo commits with diff data, and identity update events, for all repositories on the current server. See the atproto specifications for details around stream sequencing, repo versioning, CAR diff format, and more. Public and does not require auth; implemented by PDS and Relay.
 
-<!-- NOTE: These endpoints are not used in any service. Most of them can be replaced by git itself and thus deprecated.
+Params:
+
+- `cursor` (integer): The last known event seq number to backfill from.
+
+Messages:
+
+- `commit` or `sync` or `identity` or `account` or `info` or `org.tangled.git.pushEvent`
+
+Errors:
+
+- `FutureCursor`
+- `ConsumerTooSlow`: If the consumer of the stream can not keep up with events, and a backlog gets too large, the server will drop the connection.
 
 ## org.tangled.git.getArchive
 
@@ -363,8 +374,6 @@ Errors:
 
 - `RepoNotFound`: Repository not found or access denied
 - `InvalidRequest`: Invalid request parameters
-
--->
 
 ## org.tangled.git.receivePack
 

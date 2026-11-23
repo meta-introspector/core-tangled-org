@@ -82,7 +82,7 @@ Output:
 
 - `status` (string, required, known values `indexed`, `deleted`, `rejected`): What bobbin did with the record.
 - `cid` (string, cid): CID of the revision this result is about.
-- `reason` (string, known values `unknownCollection`, `undecodable`, `invalid`, `missingBody`, `notIndexed`): Why a rejected record will not appear. `invalid` means the record decoded but breaks a lexicon constraint, such as a comment body past its length limit.
+- `reason` (string, known values `unknownCollection`, `undecodable`, `invalid`, `missingBody`, `notIndexed`): Why a rejected record will not appear.
 - `detail` (string): Opaque error message which can be more detailed than the reason.
 
 Errors:
@@ -951,6 +951,7 @@ Output:
 - `body` (`org.tangled.markup.markdown`)
 - `state` (`ticketState`, required)
 - `tangledLabels` (array of `org.tangled.label.defs#labelToken`)
+- `assignees` (array of string, did)
 - `targetBranch` (string): Present when the ticket is a pull request.
 - `createdAt` (string, datetime, required)
 
