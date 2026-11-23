@@ -33,6 +33,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 use url::Url;
@@ -71,6 +72,8 @@ const REPROVE: Duration = NOT_DECLARED_MAX;
 const UNREACHABLE_GRACE: TimeDelta = TimeDelta::hours(1);
 // only local checks, a knot is asked again just for leases that look run out
 const TICK: Duration = Duration::from_secs(60);
+const HOME_RETRY_FIRST: Duration = Duration::from_secs(1);
+const HOME_RETRY_MAX: Duration = Duration::from_secs(16);
 
 #[derive(Debug, thiserror::Error)]
 enum SyncError {
@@ -251,6 +254,12 @@ pub enum SpaceNotice {
     Gone(Vec<Did<DefaultStr>>),
 }
 
+#[derive(Clone, Copy)]
+struct HomeRetry {
+    at: Instant,
+    backoff: Duration,
+}
+
 pub struct SyncWorker {
     hydrant: HydrantClient,
     proxy: Arc<KnotProxy>,
@@ -269,7 +278,7 @@ pub struct SyncWorker {
     proven: Mutex<HashMap<Did<DefaultStr>, UnixMicros>>,
     notices: mpsc::Sender<SpaceNotice>,
     inbox: Option<mpsc::Receiver<SpaceNotice>>,
-    dirty: Mutex<HashSet<Did<DefaultStr>>>,
+    dirty: Mutex<HashMap<Did<DefaultStr>, Option<HomeRetry>>>,
     recalled: AtomicBool,
 }
 
@@ -304,7 +313,7 @@ impl SyncWorker {
             proven: Mutex::new(HashMap::new()),
             notices,
             inbox: Some(inbox),
-            dirty: Mutex::new(HashSet::new()),
+            dirty: Mutex::new(HashMap::new()),
             recalled: AtomicBool::new(false),
         }
     }
@@ -359,6 +368,9 @@ impl SyncWorker {
         self.recall().await;
         let mut next_tick = self.clock.now_instant() + TICK;
         loop {
+            let wake = self
+                .next_home_retry()
+                .map_or(next_tick, |retry| retry.min(next_tick));
             tokio::select! {
                 _ = cancel.cancelled() => break,
                 notice = inbox.recv() => match notice {
@@ -371,9 +383,14 @@ impl SyncWorker {
                     }
                     None => break,
                 },
-                _ = self.clock.sleep_until(next_tick) => {
-                    self.tick().await;
-                    next_tick = self.clock.now_instant() + TICK;
+                _ = self.clock.sleep_until(wake) => {
+                    let now = self.clock.now_instant();
+                    if now >= next_tick {
+                        self.tick().await;
+                        next_tick = self.clock.now_instant() + TICK;
+                    } else {
+                        self.retry_homes(now).await;
+                    }
                 }
             }
         }
@@ -386,7 +403,10 @@ impl SyncWorker {
 
     fn note(&self, notice: SpaceNotice) {
         match notice {
-            SpaceNotice::Changed(repos) => self.dirty.lock().extend(repos),
+            SpaceNotice::Changed(repos) => self
+                .dirty
+                .lock()
+                .extend(repos.into_iter().map(|repo| (repo, None))),
             SpaceNotice::Gone(repos) => repos.iter().for_each(|repo| {
                 self.dirty.lock().remove(repo);
                 self.retire(repo);
@@ -479,9 +499,42 @@ impl SyncWorker {
         });
     }
 
+    fn next_home_retry(&self) -> Option<Instant> {
+        self.dirty
+            .lock()
+            .values()
+            .flatten()
+            .map(|retry| retry.at)
+            .min()
+    }
+
+    async fn retry_homes(&self, now: Instant) {
+        let due = self
+            .dirty
+            .lock()
+            .iter()
+            .filter(|(_, retry)| retry.is_some_and(|retry| retry.at <= now))
+            .map(|(repo, _)| repo.clone())
+            .collect();
+        let taken = self.take(due).await;
+        futures::stream::iter(taken)
+            .for_each_concurrent(
+                LOOKUP_CONCURRENCY,
+                |repo| async move { self.prove(&repo).await },
+            )
+            .await;
+    }
+
     // a space stays dirty until a sync of it works, which is how a failed one gets retried
     async fn catch_up(&self) {
-        let dirty: Vec<_> = self.dirty.lock().iter().cloned().collect();
+        let now = self.clock.now_instant();
+        let dirty: Vec<_> = self
+            .dirty
+            .lock()
+            .iter()
+            .filter(|(_, retry)| retry.is_none_or(|retry| retry.at <= now))
+            .map(|(repo, _)| repo.clone())
+            .collect();
         let unknown: Vec<_> = futures::stream::iter(dirty)
             .map(|repo| async move {
                 if self.backing_off(&repo) {
@@ -496,7 +549,7 @@ impl SyncWorker {
             .filter_map(std::future::ready)
             .collect()
             .await;
-        self.take(unknown).await;
+        let _ = self.take(unknown).await;
         self.prove_all().await;
     }
 
@@ -524,7 +577,7 @@ impl SyncWorker {
     }
 
     // a new space is only taken from the knot its did doc names
-    async fn take(&self, repos: Vec<Did<DefaultStr>>) {
+    async fn take(&self, repos: Vec<Did<DefaultStr>>) -> Vec<Did<DefaultStr>> {
         let homes: Vec<_> = futures::stream::iter(repos)
             .map(|repo| async move {
                 let home = self.hydrant.repo_knot(&repo).await;
@@ -539,6 +592,9 @@ impl SyncWorker {
                 Ok(home) => {
                     match home.and_then(|home| KnotHost::from_parts(self.scheme, &home).ok()) {
                         Some(host) => {
+                            if let Some(retry) = self.dirty.lock().get_mut(&repo) {
+                                *retry = None;
+                            }
                             by_knot.entry(host).or_default().insert(repo);
                         }
                         None => {
@@ -547,10 +603,20 @@ impl SyncWorker {
                     }
                 }
                 Err(error) => {
-                    debug!(repo = %repo, %error, "couldn't look up the space's knot, will try again next tick")
+                    if let Some(retry) = self.dirty.lock().get_mut(&repo) {
+                        let backoff = retry.map_or(HOME_RETRY_FIRST, |last| {
+                            (last.backoff * 2).min(HOME_RETRY_MAX)
+                        });
+                        *retry = Some(HomeRetry {
+                            at: self.clock.now_instant() + backoff,
+                            backoff,
+                        });
+                    }
+                    debug!(repo = %repo, %error, "couldn't look up the space's knot, will retry")
                 }
             }
         }
+        let mut taken = Vec::new();
         for (host, wanted) in by_knot {
             let spaces = match self.knot(host).await {
                 Ok(knot) => self.list_spaces(&knot).await.map(|spaces| (knot, spaces)),
@@ -569,6 +635,7 @@ impl SyncWorker {
                     continue;
                 }
                 self.dirty.lock().remove(&space.did);
+                taken.push(space.did.clone());
             }
             let listed: HashSet<_> = spaces.iter().map(|space| &space.did).collect();
             let mut dirty = self.dirty.lock();
@@ -579,6 +646,7 @@ impl SyncWorker {
                     dirty.remove(repo);
                 });
         }
+        taken
     }
 
     // renewals never reach us, but the knot's listing has the new expiry
@@ -607,7 +675,7 @@ impl SyncWorker {
                         .filter(|(_, expiry)| *expiry + UNREACHABLE_GRACE <= now)
                         .for_each(|(repo, _)| {
                             self.retire(repo);
-                            self.dirty.lock().insert(repo.clone());
+                            self.dirty.lock().entry(repo.clone()).or_insert(None);
                         });
                     continue;
                 }

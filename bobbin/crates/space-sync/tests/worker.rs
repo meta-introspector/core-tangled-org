@@ -6,7 +6,9 @@ use std::time::Duration;
 use bobbin_edge_index::ClaimIndex;
 use bobbin_knot_proxy::{KnotHttpConfig, KnotProxy, KnotProxyConfig, MirrorProxy, Scheme};
 use bobbin_resolver::HydrantClient;
-use bobbin_runtime::{Clock, OsEntropy, ReqwestHttp, RuntimeHasher, SleepFuture, SystemClock};
+use bobbin_runtime::{
+    Clock, OsEntropy, ReqwestHttp, RuntimeHasher, SleepFuture, SystemClock, UnixMicros,
+};
 use bobbin_space_sync::{
     PrivateHit, PrivateIndex, ServiceSigner, SpaceNotice, SyncWorker, track_served,
 };
@@ -14,6 +16,9 @@ use bobbin_testkit::{at, did, nsid, rkey};
 use chrono::Utc;
 use k256::ecdsa::SigningKey;
 use serde_json::{Value, json};
+use tokio::sync::{mpsc, watch};
+use tokio::time::{Instant, timeout};
+use tokio_util::sync::CancellationToken;
 use url::Url;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -109,6 +114,15 @@ async fn fixture(spaces: Value, ops: Value) -> Fixture {
 }
 
 async fn fixture_with(spaces: Value, ops: Value, with_pocket: bool) -> Fixture {
+    fixture_using_clock(spaces, ops, with_pocket, None).await
+}
+
+async fn fixture_using_clock(
+    spaces: Value,
+    ops: Value,
+    with_pocket: bool,
+    clock_override: Option<Arc<dyn Clock>>,
+) -> Fixture {
     let server = MockServer::start().await;
     let hostname = format!("127.0.0.1:{}", server.address().port());
     for (path, key, body) in [
@@ -162,7 +176,7 @@ async fn fixture_with(spaces: Value, ops: Value, with_pocket: bool) -> Fixture {
         Arc::new(signer()),
         Arc::clone(&index),
         Arc::clone(&claims),
-        Arc::clone(&clock) as Arc<dyn Clock>,
+        clock_override.unwrap_or_else(|| Arc::clone(&clock) as Arc<dyn Clock>),
         Duration::from_secs(60),
         Scheme::Http,
     );
@@ -889,6 +903,137 @@ async fn a_gone_space_is_dropped() {
         .handle(SpaceNotice::Gone(vec![did(REPO)]))
         .await;
     assert!(!fixture.index.contains(&did(REPO)));
+}
+
+struct FrozenClock {
+    start: Instant,
+    unix: UnixMicros,
+    now: watch::Sender<Instant>,
+    armed: mpsc::UnboundedSender<Instant>,
+}
+
+impl Clock for FrozenClock {
+    fn now_unix_micros(&self) -> UnixMicros {
+        let elapsed = self.now_instant() - self.start;
+        UnixMicros::new(self.unix.raw() + elapsed.as_micros() as u64)
+    }
+
+    fn now_instant(&self) -> Instant {
+        *self.now.borrow()
+    }
+
+    fn sleep(&self, duration: Duration) -> SleepFuture {
+        self.sleep_until(self.now_instant() + duration)
+    }
+
+    fn sleep_until(&self, deadline: Instant) -> SleepFuture {
+        self.armed.send(deadline).unwrap();
+        let mut now = self.now.subscribe();
+        Box::pin(async move {
+            now.wait_for(|now| *now >= deadline).await.unwrap();
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_lease_notice_recovers_from_a_home_miss_before_the_next_tick() {
+    let (armed, mut sleeps) = mpsc::unbounded_channel();
+    let boot = SystemClock::new();
+    let start = boot.now_instant();
+    let clock = Arc::new(FrozenClock {
+        start,
+        unix: boot.now_unix_micros(),
+        now: watch::channel(start).0,
+        armed,
+    });
+    let Fixture {
+        server: knot,
+        worker,
+        index,
+        pocket: _pocket,
+        ..
+    } = fixture_using_clock(
+        json!({"spaces": []}),
+        json!({"ops": []}),
+        true,
+        Some(clock.clone()),
+    )
+    .await;
+    let mirror = mirror_holding_the_space().await;
+    over(&mirror, LIST_PRIVATE, None, 200, json!({"spaces": []}), 1).await;
+    Mock::given(method("GET"))
+        .and(path(DESCRIBE_REPO))
+        .and(query_param("repo", REPO))
+        .respond_with(ResponseTemplate::new(404))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&knot)
+        .await;
+
+    let worker = through(&mirror, worker);
+    let notices = worker.notices();
+    let stop = CancellationToken::new();
+    let _stop_on_panic = stop.clone().drop_guard();
+    let task = worker.spawn(stop.clone());
+    let mut arm = async || {
+        timeout(Duration::from_secs(15), sleeps.recv())
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    let tick = arm().await;
+    let repo = did(REPO);
+    notices
+        .send(SpaceNotice::Changed(vec![repo.clone()]))
+        .await
+        .unwrap();
+    let after_miss = arm().await;
+    assert_eq!(hits(&knot, DESCRIBE_REPO).await, 1);
+    assert!(!index.contains(&repo), "the first home lookup missed");
+
+    let within = clock.now_instant() + Duration::from_secs(3);
+    assert!(within < tick);
+    clock.now.send_replace(within);
+    if after_miss <= within {
+        arm().await;
+    }
+    let readable = viewed(|| index.permits(&repo, Some(&did(OWNER)))).await;
+    stop.cancel();
+    task.await.unwrap();
+    assert!(
+        readable,
+        "one lease notice should make the repo readable within three seconds after a home miss"
+    );
+}
+
+#[tokio::test]
+async fn another_space_notice_retries_a_home_lookup_without_waiting_for_tick() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    Mock::given(method("GET"))
+        .and(path(DESCRIBE_REPO))
+        .and(query_param("repo", REPO))
+        .respond_with(ResponseTemplate::new(404))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&fixture.server)
+        .await;
+
+    let repo = did(REPO);
+    let changed = SpaceNotice::Changed(vec![repo.clone()]);
+    fixture.worker.handle(changed.clone()).await;
+    assert_eq!(hits(&fixture.server, DESCRIBE_REPO).await, 1);
+    assert!(
+        !fixture.index.contains(&repo),
+        "the repo has no visible home yet"
+    );
+
+    fixture.worker.handle(changed).await;
+    assert!(
+        fixture.index.contains(&repo),
+        "the second notice takes the space before a tick"
+    );
+    members_get_in(&fixture).await;
 }
 
 #[tokio::test]
