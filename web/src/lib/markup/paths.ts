@@ -73,8 +73,8 @@ export const getBlobUrl = (): string => blobUrl;
 export const blobLink = (owner: string, cid: string): string => `${blobUrl}/blob/${owner}/${cid}`;
 
 export const mediaUrl = (url: string, ctx: MarkupContext): string => {
-	if (blobUrl !== "https://tangled.org" && url.startsWith(BLOB_PREFIX))
-		url = `${blobUrl}/blob/${url.slice(BLOB_PREFIX.length)}`;
+	if (url.startsWith(BLOB_PREFIX)) return `${blobUrl}/blob/${url.slice(BLOB_PREFIX.length)}`;
+	if (url.startsWith(`${blobUrl}/blob/`)) return url;
 	if (isRepoRelative(url)) return rawUrl(url, ctx);
 	if (!ctx.camo || !isAbsoluteUrl(url) || hostOf(url) === ctx.host) return url;
 	return `/camo/${toHex(url)}`;

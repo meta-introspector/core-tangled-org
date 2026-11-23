@@ -124,6 +124,12 @@ describe("renderMarkdown", () => {
 			);
 		});
 
+		it("leaves the blob route direct even when rendered on another app host", async () => {
+			const url = "https://tangled.org/blob/did:plc:hiddenrepo/image-cid";
+			const html = await render(`![x](${url})`, { camo: true, host: "preview.tangled.test" });
+			expect(html).toContain(`src="${url}"`);
+		});
+
 		it("does not proxy links, only what the page loads by itself", async () => {
 			expect(await camo("[x](https://example.com/a.png)")).toContain(
 				'href="https://example.com/a.png"'
