@@ -34,6 +34,7 @@ var (
 var baseScopes = []string{
 	"atproto",
 	"rpc:" + org_tangled.RepoCreateRepoNSID + "?aud=*",
+	"rpc:" + org_tangled.RepoGetImportStatusNSID + "?aud=*",
 	"repo:" + org_tangled.RepoDeclarationNSID + "?action=create",
 }
 

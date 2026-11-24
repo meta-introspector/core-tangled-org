@@ -124,7 +124,8 @@ func TestClientMetadataDeclaresOnlyTheImportGrant(t *testing.T) {
 	if metadata.ClientID != "https://migrator.example.com/oauth-client-metadata.json" || metadata.TokenEndpointAuthMethod != "none" || !metadata.DPoPBoundAccessTokens {
 		t.Fatalf("metadata = %+v", metadata)
 	}
-	wantScope := "atproto rpc:org.tangled.repo.createRepo?aud=* repo:org.tangled.repo.declaration?action=create " +
+	wantScope := "atproto rpc:org.tangled.repo.createRepo?aud=* rpc:org.tangled.repo.getImportStatus?aud=* " +
+		"repo:org.tangled.repo.declaration?action=create " +
 		"rpc:com.bad-example.pocket.getRecord?aud=did:web:pocket.example%253A4443%23tangled_pocket " +
 		"rpc:com.bad-example.pocket.putRecord?aud=did:web:pocket.example%253A4443%23tangled_pocket"
 	if metadata.Scope != wantScope {

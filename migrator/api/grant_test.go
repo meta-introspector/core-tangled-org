@@ -157,6 +157,7 @@ func serverWithGrants(t *testing.T, g *grantStub) (*testServer, string) {
 		Scopes: []string{
 			"atproto",
 			"rpc:org.tangled.repo.createRepo?aud=*",
+			"rpc:org.tangled.repo.getImportStatus?aud=*",
 			"repo:org.tangled.repo.declaration?action=create",
 			"rpc:com.bad-example.pocket.getRecord?aud=did:web:tangled.org%23tangled_pocket",
 			"rpc:com.bad-example.pocket.putRecord?aud=did:web:tangled.org%23tangled_pocket",
