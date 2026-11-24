@@ -162,6 +162,11 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
 
     let input: CreateInput = decode(&body)?;
     let head = input.default_branch;
+    let visibility = if input.private {
+        Visibility::Private
+    } else {
+        Visibility::Public
+    };
     let rkey = RepoRkey::from_repo_name(&input.name)
         .map_err(|error| XrpcError::invalid_request(error.to_string()))?;
     let source = match &input.source {
@@ -183,11 +188,11 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
         Resolved::Ready(Some(existing)) => match state.index.rkey_of(&existing) {
             Resolved::Ready(Some(canonical)) if canonical == rkey => {
                 if let Some(source) = &source
-                    && crate::imports::retry_failed(
+                    && crate::imports::replay_import(
                         &state,
                         &crate::reads::require_hosted(&state, existing.clone(), &viewer)?,
-                        &source.url,
-                        source.kind,
+                        source,
+                        visibility,
                     )
                     .await?
                 {
@@ -245,11 +250,7 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
         rkey,
         repo_did,
         Seeding::Native { genesis },
-        if input.private {
-            Visibility::Private
-        } else {
-            Visibility::Public
-        },
+        visibility,
         fork,
         head,
         now,

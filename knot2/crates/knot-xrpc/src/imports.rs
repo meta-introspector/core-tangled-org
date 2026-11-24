@@ -11,13 +11,13 @@ use knot_index::Resolved;
 use knot_pack::UpstreamRefs;
 use knot_runtime::{Clock, HttpTransport};
 use knot_storage::{RepoKv, RepoKvKey, StorageError};
-use knot_types::{ObjectFormat, Oid, RefName, RepoDid, UnixSeconds};
+use knot_types::{ObjectFormat, Oid, RefName, RepoDid, UnixSeconds, Visibility};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
 use crate::XrpcState;
-use crate::body::SourceUrl;
+use crate::body::{Source, SourceUrl};
 use crate::error::XrpcError;
 use crate::forks::{ForkSource, SourceKind};
 use crate::query::ValidatedQuery;
@@ -243,34 +243,59 @@ pub(crate) fn stage(
         .map_err(|error| crate::XrpcError::internal(format!("writing import job: {error}")))
 }
 
-// a partial repo is missing objects, so re-staging the fetch retries it instead of erroring
-fn retryable(state: ImportState) -> bool {
-    matches!(state, ImportState::Failed | ImportState::Partial)
+enum ImportReplay {
+    Conflict,
+    Keep,
+    Restage,
 }
 
-pub(crate) async fn retry_failed<H: HttpTransport, C: Clock>(
+fn replay_of(job: ImportJob, source: &Source) -> ImportReplay {
+    match job.state {
+        ImportState::Failed | ImportState::Partial => ImportReplay::Restage,
+        _ if source.kind == SourceKind::Import
+            && job.kind == SourceKind::Import
+            && job.source.same_remote(&source.url) =>
+        {
+            ImportReplay::Keep
+        }
+        _ => ImportReplay::Conflict,
+    }
+}
+
+pub(crate) async fn replay_import<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     grant: &ReadGrant,
-    source: &SourceUrl,
-    kind: SourceKind,
+    source: &Source,
+    visibility: Visibility,
 ) -> Result<bool, crate::XrpcError> {
     let repo = grant.repo();
     let kv = state
         .repo_kv(grant)
         .map_err(|error| crate::XrpcError::internal(error.to_string()))?;
+    let replay = || {
+        if state.index.visibility_of(repo) != Resolved::Ready(Some(visibility)) {
+            return ImportReplay::Conflict;
+        }
+        ImportJob::read(&kv)
+            .and_then(Result::ok)
+            .map_or(ImportReplay::Conflict, |job| replay_of(job, source))
+    };
     {
         let _guard = state.cob_locks.repo(repo);
-        if !ImportJob::read(&kv).is_some_and(|job| job.is_ok_and(|job| retryable(job.state))) {
-            return Ok(false);
+        match replay() {
+            ImportReplay::Conflict => return Ok(false),
+            ImportReplay::Keep => return Ok(true),
+            ImportReplay::Restage => {}
         }
     }
-    let upstream = ForkSource::resolve(state, source, &Viewer::anonymous()).await?;
+    let upstream = ForkSource::resolve(state, &source.url, &Viewer::anonymous()).await?;
     {
         let _guard = state.cob_locks.repo(repo);
-        if !ImportJob::read(&kv).is_some_and(|job| job.is_ok_and(|job| retryable(job.state))) {
-            return Ok(false);
+        match replay() {
+            ImportReplay::Conflict => return Ok(false),
+            ImportReplay::Keep => return Ok(true),
+            ImportReplay::Restage => stage(state, grant, &source.url, source.kind, &upstream.refs)?,
         }
-        stage(state, grant, source, kind, &upstream.refs)?;
     }
     state.imports.wake(grant.clone());
     Ok(true)

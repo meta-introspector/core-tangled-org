@@ -5268,6 +5268,83 @@ mod fork_endpoints {
     }
 
     #[tokio::test]
+    async fn import_replay_keeps_the_existing_did() {
+        let world = import_world();
+        kelp_source(&world, &[("reef.txt", "kelp forest\n")]).await;
+        let source = source_url(&RepoRkey::new("kelp").unwrap());
+        let did = import_of(&world, &source).await;
+
+        for state in ["queued", "fetching", "present"] {
+            rewrite_sidecar(&world, &did, |job| job["state"] = json!(state));
+            let response = as_member(
+                &world,
+                crate::repos::create_repo,
+                &nsid(CREATE),
+                json!({ "name": "UNi", "source": external(&format!("{source}.git")) }),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::OK, "replaying {state}");
+            assert_eq!(json_of(response).await["did"], did.as_str());
+            assert_eq!(
+                serde_json::to_value(read_job(&world, &did).state).unwrap(),
+                json!(state),
+                "replay should not restage {state} imports"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_import_replay_cannot_change_visibility_or_source() {
+        let world = import_world();
+        kelp_source(&world, &[("reef.txt", "kelp forest\n")]).await;
+        let source = source_url(&RepoRkey::new("kelp").unwrap());
+        let did = import_of(&world, &source).await;
+
+        for (state, uri, private) in [
+            ("failed", source.as_str(), true),
+            ("present", "https://elsewhere.example/another.git", false),
+        ] {
+            rewrite_sidecar(&world, &did, |job| job["state"] = json!(state));
+            let response = as_member(
+                &world,
+                crate::repos::create_repo,
+                &nsid(CREATE),
+                json!({ "name": "uni", "private": private, "source": external(uri) }),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::CONFLICT, "private={private}");
+            assert_eq!(
+                serde_json::to_value(read_job(&world, &did).state).unwrap(),
+                json!(state)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_import_replay_accepts_a_new_source() {
+        let world = import_world();
+        kelp_source(&world, &[("reef.txt", "kelp forest\n")]).await;
+        create_registered_repo(&world, "urchin").await;
+        let source = source_url(&RepoRkey::new("kelp").unwrap());
+        let replacement = source_url(&RepoRkey::new("urchin").unwrap());
+        let did = import_of(&world, &source).await;
+        rewrite_sidecar(&world, &did, |job| job["state"] = json!("failed"));
+
+        let response = as_member(
+            &world,
+            crate::repos::create_repo,
+            &nsid(CREATE),
+            json!({ "name": "uni", "source": external(&replacement) }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(json_of(response).await["did"], did.as_str());
+        let job = read_job(&world, &did);
+        assert_eq!(job.source.as_str(), replacement);
+        assert_eq!(job.state, crate::imports::ImportState::Queued);
+    }
+
+    #[tokio::test]
     async fn a_failed_import_can_be_recreated_and_updates_existing_refs() {
         let world = import_world();
         let (source_did, _) = kelp_source(&world, &[("reef.txt", "kelp forest\n")]).await;

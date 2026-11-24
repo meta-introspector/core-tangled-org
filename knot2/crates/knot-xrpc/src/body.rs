@@ -2,7 +2,7 @@ use serde::de::{self, Deserializer};
 use serde::ser::Serializer;
 use serde::{Deserialize, Serialize};
 
-use url::Url;
+use url::{Position, Url};
 
 #[derive(Clone, Debug)]
 pub(crate) struct SourceUrl(Url);
@@ -21,6 +21,17 @@ impl SourceUrl {
 
     pub(crate) fn as_url(&self) -> &Url {
         &self.0
+    }
+
+    pub(crate) fn same_remote(&self, other: &Self) -> bool {
+        fn git_path(url: &Url) -> &str {
+            let path = url.path();
+            path.strip_suffix(".git").unwrap_or(path)
+        }
+
+        self.0[..Position::BeforePath] == other.0[..Position::BeforePath]
+            && git_path(&self.0) == git_path(&other.0)
+            && self.0[Position::AfterPath..] == other.0[Position::AfterPath..]
     }
 }
 
