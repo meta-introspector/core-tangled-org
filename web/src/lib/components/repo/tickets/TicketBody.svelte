@@ -15,6 +15,6 @@
 	ctx={markup}
 	tag="article"
 	data-testid="ticketBody"
-	class="markup"
+	class="markup markup-ticket"
 	plainClass="wrap-anywhere whitespace-pre-wrap text-foreground-default"
 />
