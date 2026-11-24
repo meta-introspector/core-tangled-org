@@ -1,5 +1,4 @@
-import { ClientResponseError, ok } from "@atcute/client";
-import { mainSchema as getRecordSchema } from "@atcute/atproto/types/repo/getRecord";
+import { ok } from "@atcute/client";
 import { mainSchema as uploadBlobSchema } from "@atcute/atproto/types/repo/uploadBlob";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { createClient } from "#lib/auth/agent.ts";
@@ -7,8 +6,8 @@ import { FOLLOW_VIEWER, STAR_VIEWER } from "#lib/api/descriptors.ts";
 import { enrich, target } from "#lib/api/enrich.ts";
 import { jsonGet } from "#lib/api/_request.ts";
 import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
-import { nsidOf, recordKeyOf } from "#lib/api/syntax.ts";
-import { putRecord, type WrittenRecord } from "#lib/api/write.ts";
+import { nsidOf, recordKeyOf, type Cid } from "#lib/api/syntax.ts";
+import { createRecord, putRecord, readRecord, type WrittenRecord } from "#lib/api/write.ts";
 import type * as OrgTangledActorGetTrending from "#lib/api/lexicons/types/org/tangled/actor/getTrending.ts";
 import type { ProfileRecord } from "#lib/api/records.ts";
 
@@ -55,29 +54,23 @@ export const uploadProfileAvatar = async (
 	return blob;
 };
 
-// the profile record lives at the fixed rkey `self`; put upserts it.
-export const putProfile = async (
-	agent: OAuthUserAgent,
-	record: ProfileRecord
-): Promise<WrittenRecord> => {
-	return putRecord(agent, nsidOf(PROFILE_COLLECTION), recordKeyOf("self"), record);
-};
+const collection = nsidOf(PROFILE_COLLECTION);
+const self = recordKeyOf("self");
 
-// asks the account's own pds rather than bobbin: a fresh account is not indexed
-// yet, and a stale index answer here would overwrite a profile the user edited
-export const hasProfile = async (agent: OAuthUserAgent): Promise<boolean> => {
-	try {
-		await ok(
-			createClient(agent).call(getRecordSchema, {
-				params: { repo: agent.sub, collection: PROFILE_COLLECTION, rkey: "self" }
-			})
-		);
-		return true;
-	} catch (cause) {
-		if (cause instanceof ClientResponseError && cause.error === "RecordNotFound") return false;
-		throw cause;
-	}
-};
+export const readProfile = (agent: OAuthUserAgent) =>
+	readRecord<ProfileRecord>(agent, collection, self);
+
+export const createProfile = (agent: OAuthUserAgent, record: ProfileRecord) =>
+	createRecord(agent, collection, record, self);
+
+export const putProfile = (
+	agent: OAuthUserAgent,
+	record: ProfileRecord,
+	swapRecord?: Cid
+): Promise<WrittenRecord> => putRecord(agent, collection, self, record, swapRecord);
+
+export const hasProfile = async (agent: OAuthUserAgent): Promise<boolean> =>
+	(await readProfile(agent)) !== null;
 
 // the counterpart of the home page's getProfile check that sends new users to
 // /welcome; accounts nobody logs into as themselves get their profile written here
