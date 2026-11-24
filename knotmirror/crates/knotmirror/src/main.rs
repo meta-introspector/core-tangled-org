@@ -137,6 +137,7 @@ fn init_tracing(cfg: &MirrorConfig) -> Result<Option<SdkLoggerProvider>, String>
             .map_err(|e| format!("OTLP log exporter for `{}`: {e}", cfg.log.endpoint))?;
         Some(
             SdkLoggerProvider::builder()
+                .with_log_processor(bobbin_runtime::visibility::UnknownLogVisibility)
                 .with_batch_exporter(exporter)
                 .with_resource(
                     Resource::builder()

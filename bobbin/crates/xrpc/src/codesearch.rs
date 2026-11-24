@@ -47,7 +47,10 @@ async fn search_code_inner(
         .unwrap_or(0);
 
     let query = match &params.repo {
-        Some(did) if is_public_repo(state, did) => format!("meta.did:{did} {q}"),
+        Some(did) if is_public_repo(state, did) => {
+            bobbin_runtime::visibility::Visibility::Public.resolve();
+            format!("meta.did:{did} {q}")
+        }
         Some(_) => return Err(XrpcError::NotFound),
         None => q.to_owned(),
     };

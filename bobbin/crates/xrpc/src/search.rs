@@ -165,6 +165,9 @@ impl Scope {
             return Ok(Self::Refused);
         }
         let Some(copy) = state.private.copy(repo, viewer) else {
+            if state.claims.repo(repo).is_some() {
+                bobbin_runtime::visibility::Visibility::Public.resolve();
+            }
             return Ok(Self::Shared);
         };
         let built = Arc::clone(&copy);
@@ -187,7 +190,7 @@ fn index_of(copy: &PrivateCopy) -> Result<&RepoIndex, XrpcError> {
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, XrpcError> + Send + 'static,
 ) -> Result<T, XrpcError> {
-    tokio::task::spawn_blocking(work)
+    tokio::task::spawn_blocking(bobbin_runtime::visibility::Scope::carry_blocking(work))
         .await
         .map_err(|e| XrpcError::Internal(format!("search: {e}")))?
 }

@@ -9,6 +9,7 @@ use bobbin_ingest::{RepoIdResolver, WarmingBuffer};
 use bobbin_record_lru::RecordStore;
 use bobbin_resolver::IdentityResolver;
 use bobbin_runtime::MemoryBudget;
+use bobbin_runtime::visibility::{KEY as VISIBILITY, Visibility};
 use bobbin_xrpc::HeavyLimiter;
 use opentelemetry::metrics::{Counter, Histogram, Meter, UpDownCounter};
 use opentelemetry::{KeyValue, global};
@@ -74,11 +75,11 @@ fn meter() -> Meter {
 }
 
 // decrements on drop so cancelled or timed out requests don't leak in-flight counts
-struct InFlight(KeyValue);
+struct InFlight([KeyValue; 2]);
 
 impl Drop for InFlight {
     fn drop(&mut self) {
-        XRPC.in_flight.add(-1, std::slice::from_ref(&self.0));
+        XRPC.in_flight.add(-1, &self.0);
     }
 }
 
@@ -88,14 +89,28 @@ pub async fn xrpc(request: Request, next: Next) -> Response {
         .get::<MatchedPath>()
         .map_or("unmatched".to_owned(), |path| path.as_str().to_owned());
     let route = KeyValue::new("route", route);
-    XRPC.in_flight.add(1, std::slice::from_ref(&route));
-    let _in_flight = InFlight(route.clone());
+    let inflight = [
+        route.clone(),
+        KeyValue::new(VISIBILITY, Visibility::Unknown.as_str()),
+    ];
+    XRPC.in_flight.add(1, &inflight);
+    let _in_flight = InFlight(inflight);
     let start = Instant::now();
     let response = next.run(request).await;
     let status = KeyValue::new("status", i64::from(response.status().as_u16()));
-    XRPC.requests.add(1, &[route.clone(), status]);
+    let visibility = KeyValue::new(
+        VISIBILITY,
+        response
+            .extensions()
+            .get::<Visibility>()
+            .copied()
+            .unwrap_or_default()
+            .as_str(),
+    );
+    XRPC.requests
+        .add(1, &[route.clone(), status, visibility.clone()]);
     XRPC.duration
-        .record(start.elapsed().as_secs_f64(), &[route]);
+        .record(start.elapsed().as_secs_f64(), &[route, visibility]);
     response
 }
 

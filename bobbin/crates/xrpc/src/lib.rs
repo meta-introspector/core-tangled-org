@@ -34,6 +34,7 @@ use bobbin_knot_proxy::{FillConfig, KnotProxyError, MirrorProxy, ProxyResponse, 
 use bobbin_languages::LanguageIndex;
 use bobbin_record_lru::RecordStore;
 use bobbin_resolver::{HydrantClient, IdentityResolveError, IdentityResolver, RepoIdResolver};
+use bobbin_runtime::visibility::{Scope as VisibilityScope, Visibility};
 use bobbin_runtime::{Clock, ReqwestHttp, UnixMicros};
 use bobbin_search::{ActorIndex, ActorIndexError, SearchReader};
 use bobbin_slingshot_client::{SlingshotClient, SlingshotError};
@@ -94,7 +95,7 @@ use url::form_urlencoded;
 use tower::{Layer as _, ServiceExt as _};
 use tower_http::classify::ServerErrorsFailureClass;
 use tower_http::cors::{AllowOrigin, CorsLayer};
-use tower_http::trace::{DefaultMakeSpan, OnFailure, OnResponse, TraceLayer};
+use tower_http::trace::{OnFailure, OnResponse, TraceLayer};
 use tracing::{Level, Span};
 
 mod actor;
@@ -762,7 +763,16 @@ pub fn router_and_served(state: AppState) -> (Router, Vec<String>) {
     let mut served = routes.nsids();
     served.extend(servers.nsids());
     let trace = TraceLayer::new_for_http()
-        .make_span_with(DefaultMakeSpan::new().level(Level::INFO))
+        .make_span_with(|request: &Request| {
+            tracing::info_span!(
+                target: "tower_http::trace::make_span",
+                "request",
+                method = %request.method(),
+                uri = %request.uri(),
+                version = ?request.version(),
+                tangled.visibility = tracing::field::Empty,
+            )
+        })
         .on_request(())
         .on_response(LatencyFreeTrace)
         .on_failure(LatencyFreeTrace);
@@ -773,6 +783,7 @@ pub fn router_and_served(state: AppState) -> (Router, Vec<String>) {
             state.clone(),
             private_for_viewer,
         ))
+        .layer(middleware::from_fn(track_visibility))
         .layer(trace.clone());
     let router = match (cors, viewer_cors) {
         (cors, Some(viewer_cors)) => {
@@ -789,7 +800,12 @@ pub fn router_and_served(state: AppState) -> (Router, Vec<String>) {
         (None, None) => router,
     };
     // outside the cors layer because a browser page must never read a viewer token
-    let router = router.merge(servers.router.layer(trace));
+    let router = router.merge(
+        servers
+            .router
+            .layer(middleware::from_fn(track_visibility))
+            .layer(trace),
+    );
     (router.with_state(state), served)
 }
 
@@ -1006,6 +1022,9 @@ where
                     let private =
                         !refuses_any_repo(&state, repo_params(&params), verified.as_ref())
                             && admits_any_repo(&state, repo_params(&params), verified.as_ref());
+                    if all_repos_claimed(&state.claims, &params) {
+                        Visibility::Public.resolve();
+                    }
                     let state = state.seen_by(verified.as_ref());
                     handler(state, headers, socket, params, nsid.clone(), private)
                 },
@@ -1857,6 +1876,7 @@ async fn get_manifest(
         }
     );
     let (body, value) = fetched?;
+    Visibility::Public.resolve();
     Ok(Json(Deduped(RepoOutput {
         record: ManifestGetRecordOutput {
             cid: Some(body.cid.clone()),
@@ -2240,7 +2260,7 @@ where
     });
     (
         [(CONTENT_TYPE, "application/json")],
-        Body::from_stream(chunks),
+        Body::from_stream(VisibilityScope::carry_stream(chunks)),
     )
         .into_response()
 }
@@ -4114,11 +4134,21 @@ const REPO_PARAMS: &[&str] = &[
     "targetRepo",
 ];
 
-fn repo_params(params: &ProxyParams) -> impl Iterator<Item = Did<DefaultStr>> + '_ {
+fn repo_param_values(params: &ProxyParams) -> impl Iterator<Item = &str> {
     params
         .iter()
-        .filter(|(k, _)| REPO_PARAMS.contains(&k.as_str()))
-        .filter_map(|(_, v)| Did::<DefaultStr>::new_owned(v).ok())
+        .filter(|(key, _)| REPO_PARAMS.contains(&key.as_str()))
+        .map(|(_, value)| value.as_str())
+}
+
+fn repo_params(params: &ProxyParams) -> impl Iterator<Item = Did<DefaultStr>> + '_ {
+    repo_param_values(params).filter_map(|value| Did::new_owned(value).ok())
+}
+
+fn all_repos_claimed(claims: &ClaimIndex, params: &ProxyParams) -> bool {
+    let mut named = repo_param_values(params).peekable();
+    named.peek().is_some()
+        && named.all(|value| Did::new_owned(value).is_ok_and(|repo| claims.repo(&repo).is_some()))
 }
 
 // a token can only name one repo. a request naming two different ones gets none
@@ -4147,6 +4177,13 @@ fn admits_any_repo(
     repos
         .into_iter()
         .any(|repo| state.private.permits(&repo, verified))
+}
+
+async fn track_visibility(request: Request, next: Next) -> Response {
+    let scope = VisibilityScope::new(Span::current());
+    let mut response = scope.run(next.run(request)).await;
+    response.extensions_mut().insert(scope.visibility());
+    response
 }
 
 // routes that let a viewer in get no-store here because permits sets the flag

@@ -1,6 +1,7 @@
 use std::sync::LazyLock;
 
 use bobbin_runtime::Clock;
+use bobbin_runtime::visibility::{KEY as VISIBILITY, Visibility};
 use http::StatusCode;
 use opentelemetry::metrics::{Counter, Histogram, Meter, UpDownCounter};
 use opentelemetry::{KeyValue, global};
@@ -47,11 +48,15 @@ impl MirrorMetrics {
     // endpoint is an nsid from the registered routes, never a repo name
     pub(crate) fn start<'a>(&'a self, endpoint: &str, clock: &'a dyn Clock) -> Call<'a> {
         let endpoint = KeyValue::new("endpoint", endpoint.to_owned());
-        self.in_flight.add(1, std::slice::from_ref(&endpoint));
+        let labels = [
+            endpoint,
+            KeyValue::new(VISIBILITY, Visibility::current().as_str()),
+        ];
+        self.in_flight.add(1, &labels);
         Call {
             metrics: self,
             clock,
-            endpoint,
+            labels,
             started: clock.now_instant(),
             finished: false,
         }
@@ -115,7 +120,7 @@ impl Outcome {
 pub(crate) struct Call<'a> {
     metrics: &'a MirrorMetrics,
     clock: &'a dyn Clock,
-    endpoint: KeyValue,
+    labels: [KeyValue; 2],
     started: Instant,
     finished: bool,
 }
@@ -131,10 +136,9 @@ impl Call<'_> {
             .clock
             .now_instant()
             .saturating_duration_since(self.started);
-        let mut attrs = vec![
-            self.endpoint.clone(),
-            KeyValue::new("outcome", outcome.label()),
-        ];
+        let mut attrs = Vec::with_capacity(4);
+        attrs.extend(self.labels.iter().cloned());
+        attrs.push(KeyValue::new("outcome", outcome.label()));
         self.metrics.duration.record(elapsed.as_secs_f64(), &attrs);
         attrs.extend(
             outcome
@@ -142,9 +146,7 @@ impl Call<'_> {
                 .map(|status| KeyValue::new("status", i64::from(status.as_u16()))),
         );
         self.metrics.calls.add(1, &attrs);
-        self.metrics
-            .in_flight
-            .add(-1, std::slice::from_ref(&self.endpoint));
+        self.metrics.in_flight.add(-1, &self.labels);
     }
 }
 
@@ -201,7 +203,8 @@ mod tests {
     }
 
     fn row(labels: &[&str], value: f64) -> (Vec<String>, f64) {
-        (labels.iter().map(|l| (*l).to_owned()).collect(), value)
+        let labels = labels.iter().copied().chain(["tangled.visibility=unknown"]);
+        (labels.map(str::to_owned).collect(), value)
     }
 
     #[test]

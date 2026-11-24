@@ -3,6 +3,7 @@ use std::collections::btree_map::Entry;
 use std::path::Path;
 
 use axum::extract::State;
+use bobbin_runtime::visibility::Visibility;
 use gix::bstr::ByteSlice as _;
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
 use jacquard_common::ToSmolStr as _;
@@ -75,6 +76,7 @@ pub(crate) async fn list_cob_versions(
         let repo = knot_git::Repo::open(&path).map_err(|e| XrpcError::RepoNotFound {
             detail: e.to_string(),
         })?;
+        Visibility::Public.resolve();
         let object = object_at(&repo, &type_name, &rkey)?
             .ok_or_else(|| XrpcError::NotFound(format!("no record at {}", uri.as_str())))?;
         let changes = CobStore::new(&repo)
@@ -201,6 +203,7 @@ fn origins_page(
     let repo = knot_git::Repo::open(path).map_err(|e| XrpcError::RepoNotFound {
         detail: e.to_string(),
     })?;
+    Visibility::Public.resolve();
     let mut page: Vec<_> = settled_roots(&repo, type_name, None, after)?
         .into_iter()
         .take(limit + 1)

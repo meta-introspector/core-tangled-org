@@ -53,6 +53,12 @@ ssh-key = { version = "0.7.0-rc.10", default-features = false, features = ["std"
 tempfile = "3"
 
 [dev-dependencies]
+bobbin-runtime = { workspace = true, features = ["otlp"] }
+tower = { workspace = true }
+opentelemetry = { workspace = true }
+opentelemetry-appender-tracing = { workspace = true }
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
+tracing-subscriber = { workspace = true }
 bs58 = { workspace = true }
 k256 = { workspace = true }
 knotmirror-db = { workspace = true, features = ["test-support"] }

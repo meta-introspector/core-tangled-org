@@ -15,7 +15,7 @@ use thiserror::Error;
 use tokio::sync::{Notify, OnceCell, OwnedSemaphorePermit, mpsc};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
-use tracing::{debug, info, warn};
+use tracing::{Instrument as _, debug, info, warn};
 use url::Url;
 
 use crate::admission::BackfillAdmission;
@@ -300,6 +300,7 @@ impl PrivateWorker {
         }
     }
 
+    #[tracing::instrument(skip_all, fields(tangled.visibility = "private"))]
     pub async fn run(mut self) {
         info!("private sync started");
         self.start().await;
@@ -375,10 +376,13 @@ impl PrivateWorker {
     {
         let shared = self.shared.clone();
         let job = job(shared.clone());
-        self.jobs.spawn(async move {
-            job.await;
-            shared.jobs_done.notify_one();
-        });
+        self.jobs.spawn(
+            async move {
+                job.await;
+                shared.jobs_done.notify_one();
+            }
+            .in_current_span(),
+        );
     }
 }
 
@@ -860,8 +864,9 @@ impl Shared {
         let target = staging
             .as_ref()
             .map_or_else(|| live.clone(), |dir| dir.path().to_owned());
+        let span = tracing::Span::current();
         let fetched = tokio::task::spawn_blocking(move || {
-            fetch_into(&url, &target, None, branch, Some(&token))
+            span.in_scope(|| fetch_into(&url, &target, None, branch, Some(&token)))
         })
         .await
         .map_err(|_| PrivateError::Panicked)?;

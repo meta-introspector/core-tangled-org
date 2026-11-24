@@ -455,6 +455,60 @@ fn mirror_token(request: &wiremock::Request) -> Option<String> {
 }
 
 #[tokio::test]
+async fn exported_request_logs_label_repo_visibility() {
+    use opentelemetry::logs::AnyValue;
+    use opentelemetry_appender_tracing::layer::{
+        OpenTelemetryTracingBridge, TracingSpanAttributes,
+    };
+    use opentelemetry_sdk::logs::{InMemoryLogExporter, SdkLoggerProvider};
+    use tracing_subscriber::filter::dynamic_filter_fn;
+    use tracing_subscriber::prelude::*;
+
+    let w = world().await;
+    common::claim_in(&w.claims, PUBLIC, OWNER, "kelp");
+    let exporter = InMemoryLogExporter::default();
+    let provider = SdkLoggerProvider::builder()
+        .with_log_processor(bobbin_runtime::visibility::UnknownLogVisibility)
+        .with_simple_exporter(exporter.clone())
+        .build();
+    tokio::task_local! { static CAPTURE: (); }
+    let layer = OpenTelemetryTracingBridge::builder(&provider)
+        .with_tracing_span_attributes(TracingSpanAttributes::all())
+        .build()
+        .with_filter(dynamic_filter_fn(|_, _| CAPTURE.try_with(|_| ()).is_ok()));
+    tracing::subscriber::set_global_default(tracing_subscriber::registry().with(layer)).unwrap();
+    let mut seen = Vec::new();
+    for (repo, expected, status) in [
+        (PRIVATE, "private", StatusCode::OK),
+        (PUBLIC, "public", StatusCode::OK),
+        (UNKNOWN, "unknown", StatusCode::NOT_FOUND),
+    ] {
+        let response = CAPTURE
+            .scope((), w.get(BRANCHES, &format!("repo={repo}"), Some(&w.owner)))
+            .await;
+        assert_eq!(response.status(), status);
+        let logs = exporter.get_emitted_logs().unwrap();
+        let completed = logs
+            .iter()
+            .find(|log| log.record.body() == Some(&AnyValue::from("request completed")))
+            .expect("request completion exported");
+        let tags: Vec<_> = completed
+            .record
+            .attributes_iter()
+            .filter_map(|(key, value)| {
+                (key.as_str() == "tangled.visibility").then_some(value.clone())
+            })
+            .collect();
+        seen.push((repo, tags, [AnyValue::from(expected)]));
+        exporter.reset();
+    }
+    assert!(
+        seen.iter().all(|(_, got, expected)| got == expected),
+        "{seen:?}"
+    );
+}
+
+#[tokio::test]
 async fn a_public_repo_is_forwarded_without_a_token_and_keeps_the_mirror_headers() {
     let w = world().await;
     let response = w

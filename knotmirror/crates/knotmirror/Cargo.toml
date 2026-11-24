@@ -10,7 +10,7 @@ name = "knotmirror"
 path = "src/main.rs"
 
 [dependencies]
-bobbin-runtime = { workspace = true }
+bobbin-runtime = { workspace = true, features = ["otlp"] }
 knotmirror-db = { workspace = true }
 knotmirror-git = { workspace = true }
 knotmirror-index = { workspace = true }

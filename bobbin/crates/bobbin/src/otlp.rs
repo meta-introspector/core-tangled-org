@@ -74,6 +74,7 @@ impl Export {
             .build();
         Self {
             logs: SdkLoggerProvider::builder()
+                .with_log_processor(bobbin_runtime::visibility::UnknownLogVisibility)
                 .with_batch_exporter(logs)
                 .with_resource(resource.clone())
                 .build(),
@@ -190,6 +191,9 @@ mod tests {
                 .attributes_iter()
                 .any(|(k, v)| { k.as_str() == "did" && *v == AnyValue::from("did:plc:dawn") })
         );
+        assert!(log.record.attributes_iter().any(|(key, value)| {
+            key.as_str() == "tangled.visibility" && *value == AnyValue::from("unknown")
+        }));
 
         export.flush();
         assert!(exporter.is_shutdown_called());
@@ -244,6 +248,13 @@ mod tests {
             .map(|kv| format!("{}={}", kv.key, kv.value))
             .collect();
         labels.sort();
-        assert_eq!(labels, ["route=/xrpc/sh.tangled.test", "status=200"]);
+        assert_eq!(
+            labels,
+            [
+                "route=/xrpc/sh.tangled.test",
+                "status=200",
+                "tangled.visibility=unknown"
+            ]
+        );
     }
 }

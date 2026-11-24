@@ -134,7 +134,7 @@ impl<Q: Queue> Runner<Q> {
             let Ok(permit) = self.semaphore.clone().try_acquire_owned() else {
                 break;
             };
-            // take the permit first, or a full limit leaves the repo marked running forever
+            // get the permit first, or a full limit leaves the repo marked running forever
             if self.in_flight.insert_sync(did.clone()).is_err() {
                 break;
             }
@@ -144,7 +144,7 @@ impl<Q: Queue> Runner<Q> {
                 set: self.in_flight.clone(),
                 queue: self.queue.clone(),
             };
-            let span = self.queue.span(&row);
+            let span = self.queue.span(&row).or_current();
             self.tasks.spawn(
                 run_task(
                     self.queue.clone(),

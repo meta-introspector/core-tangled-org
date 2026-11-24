@@ -9,6 +9,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bobbin_knot_proxy::KnotHost;
+use bobbin_runtime::visibility::Visibility;
 use bobbin_runtime::{Clock, OsEntropy};
 use chrono::{DateTime, SecondsFormat};
 use futures::StreamExt as _;
@@ -393,6 +394,20 @@ async fn read(
     let mut url = knot.url().clone();
     url.set_path(&format!("/xrpc/{method}"));
     url.set_query(uri.query());
+    let subject = match method {
+        "org.tangled.space.listRepoOps" => "space",
+        method if method.starts_with("com.atproto.sync.") => "did",
+        _ => "repo",
+    };
+    if method == "org.tangled.space.listSpaces"
+        || url
+            .query_pairs()
+            .filter(|(key, _)| key == subject)
+            .filter_map(|(_, value)| Did::new_owned(value.as_ref()).ok())
+            .any(|repo| state.private.leased(&repo, state.clock.as_ref()))
+    {
+        Visibility::Private.resolve();
+    }
     let upstream = proxy
         .knots
         .get(url)
@@ -447,6 +462,7 @@ async fn list_private_repos(
     .clamp(1, 1000);
     let now = DateTime::from_timestamp_micros(now_us(state.clock.as_ref()))
         .ok_or_else(|| XrpcError::Internal("invalid clock time".into()))?;
+    Visibility::Private.resolve();
     let rows = state
         .db
         .leased_private_repos_after(param("cursor"), limit, now)
@@ -647,6 +663,7 @@ async fn notice(
             claims.iss
         )));
     }
+    Visibility::Private.resolve();
     let body = if hosted.len() == count {
         body
     } else {

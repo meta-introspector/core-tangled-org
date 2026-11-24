@@ -4,6 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::routing::post;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use bobbin_runtime::visibility::Visibility;
 use bobbin_space_sync::{NotifyRegistration, SpaceNotice};
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
@@ -94,7 +95,7 @@ async fn notice(
     body: Value,
 ) -> Result<Json<Value>, XrpcError> {
     let notices = from_mirror(&state, &auth)?;
-    let spaces = match (&body["space"], &body["spaces"]) {
+    let spaces: Vec<_> = match (&body["space"], &body["spaces"]) {
         (space @ Value::String(_), _) => vec![space],
         (_, Value::Array(spaces)) => spaces.iter().collect(),
         _ => Vec::new(),
@@ -102,6 +103,9 @@ async fn notice(
     .into_iter()
     .filter_map(|space| Did::new_owned(space.as_str()?).ok())
     .collect();
+    if !spaces.is_empty() {
+        Visibility::Private.resolve();
+    }
     // a 502 here fails the knot's call through the mirror, and the knot resends lease notices
     notices.notices.try_send(kind(spaces)).map_err(|_| {
         XrpcError::UpstreamUnavailable("private sync is behind on notices".to_owned())

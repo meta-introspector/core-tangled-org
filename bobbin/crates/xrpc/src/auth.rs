@@ -4,6 +4,7 @@ use axum::extract::{FromRequestParts, MatchedPath};
 use axum::http::HeaderMap;
 use axum::http::request::Parts;
 use bobbin_edge_index::{ParsedCid, Watch};
+use bobbin_runtime::visibility::Visibility;
 use bobbin_space_sync::{PrivateHit, PrivateReader};
 use jacquard_axum::service_auth::{ReplayKey, ServiceAuth as _};
 use jacquard_common::DefaultStr;
@@ -72,15 +73,15 @@ impl Private {
     }
 
     pub(crate) fn permits(&self, repo: &Did<DefaultStr>, viewer: Option<&Verified>) -> bool {
-        self.0.permits(repo, viewer.map(Verified::did))
+        mark_private_if(self.0.permits(repo, viewer.map(Verified::did)))
     }
 
     pub(crate) fn syncing(&self, repo: &Did<DefaultStr>, viewer: Option<&Verified>) -> bool {
-        self.0.syncing(repo, viewer.map(Verified::did))
+        mark_private_if(self.0.syncing(repo, viewer.map(Verified::did)))
     }
 
     pub(crate) fn refuses(&self, repo: &Did<DefaultStr>, viewer: Option<&Verified>) -> bool {
-        self.0.refuses(repo, viewer.map(Verified::did))
+        mark_private_if(self.0.refuses(repo, viewer.map(Verified::did)))
     }
 
     pub(crate) fn resolve(
@@ -90,8 +91,10 @@ impl Private {
         collection: &Nsid<DefaultStr>,
         rkey: &Rkey<DefaultStr>,
     ) -> Option<PrivateHit> {
-        self.0
-            .resolve(repo, viewer.map(Verified::did), collection, rkey)
+        mark_private(
+            self.0
+                .resolve(repo, viewer.map(Verified::did), collection, rkey),
+        )
     }
 
     pub(crate) fn owned_by(
@@ -99,7 +102,9 @@ impl Private {
         viewer: Option<&Verified>,
         owner: &Did<DefaultStr>,
     ) -> Vec<Did<DefaultStr>> {
-        viewer.map_or_else(Vec::new, |viewer| self.0.owned_by(viewer.did(), owner))
+        let repos = viewer.map_or_else(Vec::new, |viewer| self.0.owned_by(viewer.did(), owner));
+        mark_private_if(!repos.is_empty());
+        repos
     }
 
     pub(crate) fn shared_with(
@@ -107,7 +112,10 @@ impl Private {
         viewer: Option<&Verified>,
         subject: &Did<DefaultStr>,
     ) -> Vec<Did<DefaultStr>> {
-        viewer.map_or_else(Vec::new, |viewer| self.0.shared_with(viewer.did(), subject))
+        let repos =
+            viewer.map_or_else(Vec::new, |viewer| self.0.shared_with(viewer.did(), subject));
+        mark_private_if(!repos.is_empty());
+        repos
     }
 
     pub(crate) fn knot(&self, repo: &Did<DefaultStr>) -> Option<String> {
@@ -125,7 +133,7 @@ impl Private {
         slug: &str,
         viewer: Option<&Verified>,
     ) -> Option<Did<DefaultStr>> {
-        self.0.repo_by_name(owner, slug, viewer.map(Verified::did))
+        mark_private(self.0.repo_by_name(owner, slug, viewer.map(Verified::did)))
     }
 
     pub(crate) fn copy(
@@ -133,8 +141,10 @@ impl Private {
         repo: &Did<DefaultStr>,
         viewer: Option<&Verified>,
     ) -> Option<Arc<PrivateCopy>> {
-        self.0
-            .derived(repo, viewer.map(Verified::did), PrivateCopy::new)
+        mark_private(
+            self.0
+                .derived(repo, viewer.map(Verified::did), PrivateCopy::new),
+        )
     }
 
     pub(crate) fn watch(
@@ -144,8 +154,20 @@ impl Private {
         uri: &AtUri<DefaultStr>,
         cid: Option<ParsedCid>,
     ) -> Option<Watch> {
-        self.0.watch(repo, viewer.map(Verified::did), uri, cid)
+        mark_private(self.0.watch(repo, viewer.map(Verified::did), uri, cid))
     }
+}
+
+fn mark_private<T>(result: Option<T>) -> Option<T> {
+    mark_private_if(result.is_some());
+    result
+}
+
+fn mark_private_if(known: bool) -> bool {
+    if known {
+        Visibility::Private.resolve();
+    }
+    known
 }
 
 /// the caller, if there is one. a token made for another method is refused the same way as one

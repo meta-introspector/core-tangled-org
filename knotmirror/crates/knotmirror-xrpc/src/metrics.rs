@@ -6,6 +6,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
+use bobbin_runtime::visibility::{KEY as VISIBILITY, Scope as VisibilityScope, Visibility};
 use metrics::{counter, gauge, histogram};
 use metrics_exporter_prometheus::{Matcher, PrometheusBuilder, PrometheusHandle};
 use std::sync::OnceLock;
@@ -204,11 +205,11 @@ impl BlockingKind {
     }
 }
 
-struct RunningGuard(&'static str);
+struct RunningGuard(metrics::Gauge);
 
 impl Drop for RunningGuard {
     fn drop(&mut self) {
-        gauge!("gitmirror_blocking_running", "kind" => self.0).decrement(1);
+        self.0.decrement(1);
     }
 }
 
@@ -221,17 +222,25 @@ where
 {
     let kind = kind.as_str();
     let queued_at = Instant::now();
-    gauge!("gitmirror_blocking_queued", "kind" => kind).increment(1);
+    let visibility = Visibility::current().as_str();
+    let queued = gauge!("gitmirror_blocking_queued", "kind" => kind, VISIBILITY => visibility);
+    queued.increment(1);
 
     #[allow(clippy::disallowed_methods)]
-    tokio::task::spawn_blocking(move || {
-        gauge!("gitmirror_blocking_queued", "kind" => kind).decrement(1);
-        histogram!("gitmirror_blocking_queue_wait_seconds", "kind" => kind)
-            .record(queued_at.elapsed().as_secs_f64());
-        gauge!("gitmirror_blocking_running", "kind" => kind).increment(1);
-        let _running = RunningGuard(kind);
+    tokio::task::spawn_blocking(VisibilityScope::carry_blocking(move || {
+        queued.decrement(1);
+        histogram!(
+            "gitmirror_blocking_queue_wait_seconds",
+            "kind" => kind,
+            VISIBILITY => visibility
+        )
+        .record(queued_at.elapsed().as_secs_f64());
+        let running =
+            gauge!("gitmirror_blocking_running", "kind" => kind, VISIBILITY => visibility);
+        running.increment(1);
+        let _running = RunningGuard(running);
         f()
-    })
+    }))
     .await
 }
 
@@ -268,7 +277,8 @@ impl Drop for InFlightGuard {
         gauge!(
             "gitmirror_xrpc_in_flight",
             "method" => self.method,
-            "path" => self.path.clone()
+            "path" => self.path.clone(),
+            VISIBILITY => Visibility::Unknown.as_str()
         )
         .decrement(1);
     }
@@ -285,6 +295,7 @@ pub async fn metrics_middleware(request: Request<axum::body::Body>, next: Next) 
         path = %path,
         repo = tracing::field::Empty,
         base_repo = tracing::field::Empty,
+        tangled.visibility = tracing::field::Empty,
         status = tracing::field::Empty,
         error = tracing::field::Empty,
         duration_ms = tracing::field::Empty,
@@ -293,7 +304,8 @@ pub async fn metrics_middleware(request: Request<axum::body::Body>, next: Next) 
     gauge!(
         "gitmirror_xrpc_in_flight",
         "method" => method,
-        "path" => path.clone()
+        "path" => path.clone(),
+        VISIBILITY => Visibility::Unknown.as_str()
     )
     .increment(1);
     let _in_flight = InFlightGuard {
@@ -301,7 +313,9 @@ pub async fn metrics_middleware(request: Request<axum::body::Body>, next: Next) 
         path: path.clone(),
     };
 
-    let response = next.run(request).instrument(span.clone()).await;
+    let scope = VisibilityScope::new(span.clone());
+    let response = scope.run(next.run(request).instrument(span.clone())).await;
+    let visibility = scope.visibility().as_str();
 
     let duration = start.elapsed().as_secs_f64();
     let status = response.status().as_u16().to_string();
@@ -315,14 +329,16 @@ pub async fn metrics_middleware(request: Request<axum::body::Body>, next: Next) 
         "method" => method,
         "path" => path.clone(),
         "status" => status.clone(),
-        "error" => error
+        "error" => error,
+        VISIBILITY => visibility
     )
     .increment(1);
 
     histogram!(
         "gitmirror_xrpc_duration_seconds",
         "method" => method,
-        "path" => path
+        "path" => path,
+        VISIBILITY => visibility
     )
     .record(duration);
 

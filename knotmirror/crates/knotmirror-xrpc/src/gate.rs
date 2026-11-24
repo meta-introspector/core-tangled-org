@@ -11,6 +11,7 @@ use axum::http::header::CACHE_CONTROL;
 use axum::http::request::Parts;
 use axum::middleware::Next;
 use axum::response::Response;
+use bobbin_runtime::visibility::Visibility;
 use chrono::DateTime;
 use jacquard_common::types::did::Did;
 use knotmirror_git::layout::{Layout, PrivateLayout};
@@ -60,6 +61,11 @@ impl PrivateRepos {
         Self(Some(Arc::new(layout)))
     }
 
+    pub(crate) fn leased(&self, repo: &Did, clock: &dyn bobbin_runtime::Clock) -> bool {
+        self.layout()
+            .is_some_and(|layout| layout.leased(repo, now(clock)))
+    }
+
     fn layout(&self) -> Option<&PrivateLayout> {
         self.0.as_deref()
     }
@@ -101,7 +107,7 @@ impl Source<'_> {
 
     pub(crate) fn open(&self, repo: &Did) -> Result<gix::Repository, XrpcError> {
         match self {
-            Self::Public(layout) => layout.open(repo),
+            Self::Public(layout) => layout.open(repo).inspect(|_| Visibility::Public.resolve()),
             Self::Private(layout) => layout.open(repo),
         }
         .map_err(not_found)
@@ -113,12 +119,21 @@ impl Source<'_> {
             gix::open::Options::default()
                 .config_overrides([format!("gitoxide.objects.allocLimit={limit}")]),
         )
+        .inspect(|_| {
+            if matches!(self, Self::Public(_)) {
+                Visibility::Public.resolve();
+            }
+        })
         .map_err(not_found)
     }
 
     pub(crate) fn open_scratch(&self, repos: &[&Did]) -> Result<TempRepository, XrpcError> {
         match (self, repos) {
-            (Self::Public(layout), _) => Ok(layout.open_scratch(repos)?),
+            (Self::Public(layout), _) => {
+                let scratch = layout.open_scratch(repos)?;
+                Visibility::Public.resolve();
+                Ok(scratch)
+            }
             (Self::Private(layout), [repo, rest @ ..])
                 if rest.iter().all(|other| other == repo) =>
             {
@@ -141,10 +156,10 @@ impl Source<'_> {
             }
             // the gate never gives a private source two different repos
             (Self::Private(_), _) => Err(not_found("no such repo")),
-            (Self::Public(layout), [repo, other]) => {
+            (Self::Public(_), [repo, other]) => {
                 span.record("repo", repo.as_str());
                 span.record("base_repo", other.as_str());
-                Ok(Repo::Scratch(layout.open_scratch(&[*repo, *other])?))
+                self.open_scratch(repos).map(Repo::Scratch)
             }
             (Self::Public(_), _) => Err(XrpcError::InvalidRequest(
                 "repos must name one or two repositories".to_owned(),
@@ -241,13 +256,13 @@ impl Reader {
         let Some(touched) = self.admitted(state, repo, rev).await else {
             return Source::Public(&state.layout);
         };
-        let now = DateTime::from_timestamp_micros(state.clock.now_unix_micros().raw() as i64)
-            .unwrap_or_default();
-        if private.leased(repo, now) && private.repo_path(repo).exists() && touched.touch() {
-            Source::Private(private)
-        } else {
-            Source::Public(&state.layout)
+        if private.leased(repo, now(state.clock.as_ref())) {
+            Visibility::Private.resolve();
+            if private.repo_path(repo).exists() && touched.touch() {
+                return Source::Private(private);
+            }
         }
+        Source::Public(&state.layout)
     }
 
     // nobody gets in without the marker, because the answer couldn't be made no-store
@@ -276,6 +291,10 @@ impl Reader {
         }
         None
     }
+}
+
+fn now(clock: &dyn bobbin_runtime::Clock) -> DateTime<chrono::Utc> {
+    DateTime::from_timestamp_micros(clock.now_unix_micros().raw() as i64).unwrap_or_default()
 }
 
 // cheap checks go first because a stranger's token shouldn't make us resolve a did
@@ -780,6 +799,87 @@ mod tests {
 
         async fn missing(&self, route: &Route) -> Answer {
             self.ask(route.nsid, &route.on(&[MISSING]), None).await
+        }
+    }
+
+    #[tokio::test]
+    async fn exported_request_logs_label_repo_visibility() {
+        use opentelemetry::logs::AnyValue;
+        use opentelemetry_appender_tracing::layer::{
+            OpenTelemetryTracingBridge, TracingSpanAttributes,
+        };
+        use opentelemetry_sdk::logs::{InMemoryLogExporter, SdkLoggerProvider};
+        use tower::ServiceExt as _;
+        use tracing_subscriber::filter::dynamic_filter_fn;
+        use tracing_subscriber::prelude::*;
+
+        let exporter = InMemoryLogExporter::default();
+        let provider = SdkLoggerProvider::builder()
+            .with_log_processor(bobbin_runtime::visibility::UnknownLogVisibility)
+            .with_simple_exporter(exporter.clone())
+            .build();
+        tokio::task_local! { static CAPTURE: (); }
+        let layer = OpenTelemetryTracingBridge::builder(&provider)
+            .with_tracing_span_attributes(TracingSpanAttributes::all())
+            .build()
+            .with_filter(dynamic_filter_fn(|_, _| CAPTURE.try_with(|_| ()).is_ok()));
+        tracing::subscriber::set_global_default(tracing_subscriber::registry().with(layer))
+            .unwrap();
+        let w = world(true).await;
+        let recorder = metrics_exporter_prometheus::PrometheusBuilder::new().build_recorder();
+        let _recorder = metrics::set_default_local_recorder(&recorder);
+        let app = crate::router(w.state.clone());
+        let nsid = "org.tangled.temp.git.getEntry";
+        let mut seen = Vec::new();
+        for (repo, expected, status) in [
+            (PRIVATE, "private", StatusCode::OK),
+            (PUBLIC, "public", StatusCode::OK),
+            (MISSING, "unknown", StatusCode::NOT_FOUND),
+        ] {
+            let mut req = axum::http::Request::get(format!(
+                "/xrpc/{nsid}?repo={repo}&ref={}&path=file.txt",
+                w.head
+            ));
+            if repo == PRIVATE {
+                req = req.header(
+                    header::AUTHORIZATION,
+                    format!("Bearer {}", w.token(&w.bobbin, nsid, repo)),
+                );
+            }
+            let request = req.body(axum::body::Body::empty()).unwrap();
+            let response = CAPTURE
+                .scope((), app.clone().oneshot(request))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), status);
+            let logs = exporter.get_emitted_logs().unwrap();
+            let completed = logs
+                .iter()
+                .find(|log| log.record.body() == Some(&AnyValue::from("xrpc served")))
+                .expect("request completion exported");
+            let tags: Vec<_> = completed
+                .record
+                .attributes_iter()
+                .filter_map(|(key, value)| {
+                    (key.as_str() == "tangled.visibility").then_some(value.clone())
+                })
+                .collect();
+            seen.push((repo, tags, [AnyValue::from(expected)]));
+            exporter.reset();
+        }
+        assert!(
+            seen.iter().all(|(_, got, expected)| got == expected),
+            "{seen:?}"
+        );
+        let rendered = recorder.handle().render();
+        for visibility in ["private", "public", "unknown"] {
+            let label = format!("tangled_visibility=\"{visibility}\"");
+            assert!(
+                rendered.lines().any(|line| {
+                    line.starts_with("gitmirror_xrpc_requests_total{") && line.contains(&label)
+                }),
+                "{label}: {rendered}"
+            );
         }
     }
 

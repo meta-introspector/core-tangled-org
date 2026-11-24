@@ -995,12 +995,15 @@ dependencies = [
  "getrandom 0.4.3",
  "http",
  "jacquard-common",
+ "opentelemetry",
+ "opentelemetry_sdk",
  "reqwest 0.13.5",
  "rustls",
  "rustls-native-certs",
  "thiserror 2.0.18",
  "tokio",
  "tokio-tungstenite 0.29.0",
+ "tracing",
  "url",
 ]
 
@@ -1157,6 +1160,9 @@ dependencies = [
  "k256",
  "leak-testkit",
  "lexicons",
+ "opentelemetry",
+ "opentelemetry-appender-tracing",
+ "opentelemetry_sdk",
  "quick_cache",
  "reqwest 0.13.5",
  "scc",
@@ -1170,6 +1176,7 @@ dependencies = [
  "tower",
  "tower-http 0.7.0",
  "tracing",
+ "tracing-subscriber",
  "trusted-proxies",
  "url",
  "wiremock",
@@ -6138,6 +6145,9 @@ dependencies = [
  "metrics",
  "metrics-exporter-prometheus",
  "moka",
+ "opentelemetry",
+ "opentelemetry-appender-tracing",
+ "opentelemetry_sdk",
  "quick_cache",
  "reqwest 0.13.5",
  "rustc-hash",
@@ -6151,7 +6161,9 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
+ "tower",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

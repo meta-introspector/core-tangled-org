@@ -902,19 +902,21 @@ fn stream_body(
 ) -> Body {
     let (tx, rx) = tokio::sync::mpsc::channel(8);
     let errors = tx.clone();
-    tokio::spawn(async move {
-        let written = crate::metrics::blocking(BlockingKind::Git, move || {
-            write(BufWriter::with_capacity(STREAM_CHUNK, ChannelWriter(tx)))
-        })
-        .await;
-        let error = match written {
-            Ok(Ok(())) => return,
-            Ok(Err(error)) => error.to_string(),
-            Err(error) => error.to_string(),
-        };
-        warn!(%error, what, "response stream failed");
-        let _ = errors.send(Err(std::io::Error::other(error))).await;
-    });
+    tokio::spawn(bobbin_runtime::visibility::Scope::carry_future(
+        async move {
+            let written = crate::metrics::blocking(BlockingKind::Git, move || {
+                write(BufWriter::with_capacity(STREAM_CHUNK, ChannelWriter(tx)))
+            })
+            .await;
+            let error = match written {
+                Ok(Ok(())) => return,
+                Ok(Err(error)) => error.to_string(),
+                Err(error) => error.to_string(),
+            };
+            warn!(%error, what, "response stream failed");
+            let _ = errors.send(Err(std::io::Error::other(error))).await;
+        },
+    ));
     Body::from_stream(futures_lite::stream::unfold(rx, |mut rx| async move {
         rx.recv().await.map(|chunk| (chunk, rx))
     }))

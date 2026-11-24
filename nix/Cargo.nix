@@ -3194,6 +3194,7 @@ rec {
           {
             name = "bobbin-runtime";
             packageId = "bobbin-runtime";
+            features = [ "otlp" ];
           }
           {
             name = "bobbin-search";
@@ -4039,6 +4040,20 @@ rec {
             packageId = "jacquard-common";
           }
           {
+            name = "opentelemetry";
+            packageId = "opentelemetry";
+            optional = true;
+            usesDefaultFeatures = false;
+            features = [ "logs" "metrics" ];
+          }
+          {
+            name = "opentelemetry_sdk";
+            packageId = "opentelemetry_sdk";
+            optional = true;
+            usesDefaultFeatures = false;
+            features = [ "logs" "metrics" ];
+          }
+          {
             name = "reqwest";
             packageId = "reqwest 0.13.5";
             usesDefaultFeatures = false;
@@ -4068,6 +4083,10 @@ rec {
             features = [ "rustls-tls-native-roots" ];
           }
           {
+            name = "tracing";
+            packageId = "tracing";
+          }
+          {
             name = "url";
             packageId = "url";
             features = [ "serde" ];
@@ -4080,7 +4099,10 @@ rec {
             features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "test-util" ];
           }
         ];
-
+        features = {
+          "otlp" = [ "dep:opentelemetry" "dep:opentelemetry_sdk" ];
+        };
+        resolvedDefaultFeatures = [ "otlp" ];
       };
       "bobbin-search" = rec {
         crateName = "bobbin-search";
@@ -4715,6 +4737,7 @@ rec {
           {
             name = "bobbin-runtime";
             packageId = "bobbin-runtime";
+            features = [ "otlp" ];
           }
           {
             name = "bobbin-testkit";
@@ -4742,6 +4765,24 @@ rec {
             packageId = "leak-testkit";
           }
           {
+            name = "opentelemetry";
+            packageId = "opentelemetry";
+            usesDefaultFeatures = false;
+            features = [ "logs" "metrics" ];
+          }
+          {
+            name = "opentelemetry-appender-tracing";
+            packageId = "opentelemetry-appender-tracing";
+            usesDefaultFeatures = false;
+            features = [ "experimental_span_attributes" ];
+          }
+          {
+            name = "opentelemetry_sdk";
+            packageId = "opentelemetry_sdk";
+            usesDefaultFeatures = false;
+            features = [ "logs" "metrics" "testing" ];
+          }
+          {
             name = "tokio";
             packageId = "tokio";
             features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "macros" "rt-multi-thread" "test-util" ];
@@ -4750,6 +4791,11 @@ rec {
             name = "tokio-util";
             packageId = "tokio-util";
             features = [ "rt" ];
+          }
+          {
+            name = "tracing-subscriber";
+            packageId = "tracing-subscriber";
+            features = [ "env-filter" "fmt" "json" ];
           }
           {
             name = "url";
@@ -21468,6 +21514,7 @@ rec {
           {
             name = "bobbin-runtime";
             packageId = "bobbin-runtime";
+            features = [ "otlp" ];
           }
           {
             name = "clap";
@@ -22388,6 +22435,11 @@ rec {
         ];
         devDependencies = [
           {
+            name = "bobbin-runtime";
+            packageId = "bobbin-runtime";
+            features = [ "otlp" ];
+          }
+          {
             name = "bs58";
             packageId = "bs58";
           }
@@ -22414,6 +22466,24 @@ rec {
             packageId = "leak-testkit";
           }
           {
+            name = "opentelemetry";
+            packageId = "opentelemetry";
+            usesDefaultFeatures = false;
+            features = [ "logs" "metrics" ];
+          }
+          {
+            name = "opentelemetry-appender-tracing";
+            packageId = "opentelemetry-appender-tracing";
+            usesDefaultFeatures = false;
+            features = [ "experimental_span_attributes" ];
+          }
+          {
+            name = "opentelemetry_sdk";
+            packageId = "opentelemetry_sdk";
+            usesDefaultFeatures = false;
+            features = [ "logs" "metrics" "testing" ];
+          }
+          {
             name = "serde_ipld_dagcbor";
             packageId = "serde_ipld_dagcbor";
           }
@@ -22427,6 +22497,16 @@ rec {
             name = "tokio";
             packageId = "tokio";
             features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "macros" "io-util" ];
+          }
+          {
+            name = "tower";
+            packageId = "tower";
+            features = [ "util" "limit" "load-shed" ];
+          }
+          {
+            name = "tracing-subscriber";
+            packageId = "tracing-subscriber";
+            features = [ "env-filter" "fmt" "json" ];
           }
         ];
 

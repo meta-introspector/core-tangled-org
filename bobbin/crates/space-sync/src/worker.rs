@@ -36,7 +36,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
-use tracing::{debug, info, warn};
+use tracing::{Instrument as _, debug, info, warn};
 use url::Url;
 
 use crate::index::{Claims, MEMBERSHIP, PrivateIndex};
@@ -389,12 +389,16 @@ impl SyncWorker {
 
     pub fn spawn(mut self, cancel: CancellationToken) -> JoinHandle<()> {
         let inbox = self.inbox.take().filter(|_| self.mirror.is_some());
-        tokio::spawn(async move {
-            match inbox {
-                Some(inbox) => self.follow(inbox, cancel).await,
-                None => self.poll(cancel).await,
+        let span = tracing::info_span!("space_sync", tangled.visibility = "private");
+        tokio::spawn(
+            async move {
+                match inbox {
+                    Some(inbox) => self.follow(inbox, cancel).await,
+                    None => self.poll(cancel).await,
+                }
             }
-        })
+            .instrument(span),
+        )
     }
 
     async fn poll(&self, cancel: CancellationToken) {

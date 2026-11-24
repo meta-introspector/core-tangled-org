@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use axum::extract::State;
 use bobbin_knot_proxy::KnotHost;
+use bobbin_runtime::visibility::Visibility;
 use gix::ObjectId;
 use gix::bstr::{BStr, ByteSlice as _};
 use gix::commitgraph::Graph;
@@ -431,6 +432,7 @@ fn get_blame_inner(
         detail: e.to_string(),
     })?;
 
+    Visibility::Public.resolve();
     let id = match repo.rev_parse_single(refspec.as_bytes()) {
         Ok(id) => id,
         Err(gix::revision::spec::parse::single::Error::RangedRev { spec }) => {
@@ -1224,7 +1226,8 @@ pub(crate) async fn sync_fork(
             .map_err(|e| XrpcError::Internal(e.to_string()))?
             .id
     };
-    let scratch = state.layout.open_scratch(&[&input.repo, &input.source])?;
+    let scratch =
+        crate::gate::Source::Public(&state.layout).open_scratch(&[&input.repo, &input.source])?;
 
     let remote = push_remote(&state, &input.repo, &auth).await?;
     let token = auth.raw().to_owned();

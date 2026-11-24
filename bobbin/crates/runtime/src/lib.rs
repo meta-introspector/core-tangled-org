@@ -4,6 +4,7 @@ mod hasher;
 mod mem;
 mod mem_network;
 mod network;
+pub mod visibility;
 
 pub use clock::{Clock, SimClock, SleepFuture, SystemClock, UnixMicros};
 pub use entropy::{Entropy, OsEntropy, SeededEntropy};

@@ -182,16 +182,17 @@ impl Queue for PublicQueue {
         tracing::info_span!(
             "backfill",
             did = %row.did,
+            tangled.visibility = "public",
             knot = tracing::field::Empty
         )
     }
 
     fn entered(&self) {
-        gauge!("gitmirror_sync_in_flight").increment(1);
+        gauge!("gitmirror_sync_in_flight", "tangled.visibility" => "public").increment(1);
     }
 
     fn left(&self) {
-        gauge!("gitmirror_sync_in_flight").decrement(1);
+        gauge!("gitmirror_sync_in_flight", "tangled.visibility" => "public").decrement(1);
     }
 
     fn finished(
@@ -207,7 +208,12 @@ impl Queue for PublicQueue {
             Ok(Outcome::Dropped) => "dropped",
             Err(_) => "failed",
         };
-        histogram!("gitmirror_sync_task_duration_seconds", "outcome" => outcome).record(duration);
+        histogram!(
+            "gitmirror_sync_task_duration_seconds",
+            "outcome" => outcome,
+            "tangled.visibility" => "public"
+        )
+        .record(duration);
         info!(
             outcome,
             duration_ms = duration * 1e3,
@@ -277,8 +283,13 @@ pub async fn report_repo_states(db: Db, clock: Arc<dyn Clock>, cancel: Cancellat
                             .iter()
                             .find(|(s, d, _)| s == state && *d == due)
                             .map_or(0, |(_, _, c)| *c);
-                        gauge!("gitmirror_sync_repos", "state" => state, "due" => due.to_string())
-                            .set(count as f64);
+                        gauge!(
+                            "gitmirror_sync_repos",
+                            "state" => state,
+                            "due" => due.to_string(),
+                            "tangled.visibility" => "public"
+                        )
+                        .set(count as f64);
                     }
                 }
             }

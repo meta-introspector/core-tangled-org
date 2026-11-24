@@ -44,11 +44,15 @@ tokio = { workspace = true, features = ["time"] }
 reqwest = { workspace = true }
 
 [dev-dependencies]
+bobbin-runtime = { workspace = true, features = ["otlp"] }
+opentelemetry = { workspace = true }
+opentelemetry-appender-tracing = { workspace = true }
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
+tracing-subscriber = { workspace = true }
 bobbin-ingest = { workspace = true }
 bobbin-testkit = { workspace = true }
 leak-testkit = { workspace = true }
 tokio-util = { workspace = true }
-bobbin-runtime = { workspace = true }
 http = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
 bytes = { workspace = true }
