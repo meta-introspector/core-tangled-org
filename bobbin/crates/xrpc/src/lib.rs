@@ -829,6 +829,7 @@ fn mirror_routes() -> Router<AppState> {
     let reads = register_proxied(Router::new(), MIRROR_PROXIED_NSIDS, proxy_mirror_handler);
     let reads = register_proxied(reads, &[LIST_TAGS], list_tags_with_artifacts);
     let reads = register_proxied(reads, &[GET_ARCHIVE], redirect_to_mirror);
+    let reads = register_proxied(reads, &[LIST_TICKET_EVENTS], proxy_ticket_events);
     register_mirror_writes(reads)
 }
 
@@ -4141,6 +4142,28 @@ async fn proxy_mirror_handler(
     nsid: Nsid<DefaultStr>,
 ) -> Result<Response, XrpcError> {
     check_private_repo(&state, &params, auth_did(&auth).as_ref())?;
+    forward_to_mirror(&state, &headers, socket, &params, &nsid)
+        .await
+        .map(upstream_to_axum)
+}
+
+const LIST_TICKET_EVENTS: &str = "org.tangled.temp.track.listTicketEvents";
+
+async fn proxy_ticket_events(
+    state: AppState,
+    auth: Option<VerifiedServiceAuth<'static>>,
+    headers: HeaderMap,
+    socket: SocketPeer,
+    params: ProxyParams,
+    nsid: Nsid<DefaultStr>,
+) -> Result<Response, XrpcError> {
+    let repo = params
+        .iter()
+        .find(|(k, _)| k == "ticket")
+        .and_then(|(_, v)| AtUri::<DefaultStr>::new_owned(v).ok())
+        .and_then(|uri| owner_did_from_aturi(&uri))
+        .ok_or_else(|| XrpcError::InvalidParams("ticket must be an at-uri naming a DID".into()))?;
+    check_private_subject(&state, &repo, auth_did(&auth).as_ref())?;
     forward_to_mirror(&state, &headers, socket, &params, &nsid)
         .await
         .map(upstream_to_axum)

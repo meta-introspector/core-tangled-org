@@ -91,7 +91,6 @@
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import DiffView from "#lib/components/repo/DiffView.svelte";
 	import PullDiscussion from "#lib/components/repo/pulls/PullDiscussion.svelte";
-	import { mockTicketEvents } from "#lib/components/repo/tickets/mockTicketEvents.ts";
 	import { setMentionPeople } from "#lib/components/ui/mentionPeople.ts";
 	import PullReviewCommentForm, {
 		type CommentFormApi
@@ -341,23 +340,7 @@
 		return people;
 	});
 
-	const events = $derived(
-		mockTicketEvents({
-			uri: pull.uri,
-			title: pull.title,
-			state: pull.state,
-			createdAt: pull.createdAt,
-			author: pull.author,
-			owner: { did: data.repo.ownerDid, handle: data.repo.ownerHandle },
-			assignee: pull.assignees?.[0],
-			labelNames: labels.definitions
-				.filter((definition) => labels.applied[definition.uri]?.length)
-				.map((definition) => definition.value.name),
-			commentTimes: comments.map((comment) => comment.createdAt),
-			repoPath: `/${data.repo.ownerHandle}/${data.repo.name}`,
-			pull: true
-		})
-	);
+	const events = $derived(await data.events);
 
 	const targetBranches = createLoad(async () => {
 		if (!browser || auth.currentDid !== data.pull.author.did) return [];

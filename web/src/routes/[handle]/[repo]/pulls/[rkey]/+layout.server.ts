@@ -5,6 +5,7 @@ import { REACTIONS, REPO_VIEW, TICKET_AUTHOR_DOCS } from "#lib/api/descriptors.t
 import { enrich, handleOf, repoViewOf, target } from "#lib/api/enrich.ts";
 import { profileIdentifier } from "#lib/api/identity.ts";
 import { loadSubjectLabels, NO_SUBJECT_LABELS } from "#lib/api/labels.ts";
+import { loadTicketEvents } from "#lib/api/ticketEvents.ts";
 import { loadDiffStat } from "#lib/api/repoDiff.ts";
 import type { PatchRecord, RecordList, TicketViewDetailed } from "#lib/api/records.ts";
 import { rkeyFromUri } from "#lib/api/uri.ts";
@@ -135,6 +136,7 @@ export const load: LayoutServerLoad = async (event) => {
 	const labels = loaded
 		.then(({ repoDid, tangledLabels }) => loadSubjectLabels(ctx, repoDid, tangledLabels))
 		.catch(() => NO_SUBJECT_LABELS);
+	const events = loadTicketEvents(ctx, uri, repoDid, labels, parent.auth?.did).catch(() => []);
 
 	// the og card describes the latest round, and only a full page load renders it for crawlers
 	const ogStat = event.isDataRequest
@@ -157,6 +159,7 @@ export const load: LayoutServerLoad = async (event) => {
 		{
 			pullPage,
 			labels: stream(labels),
+			events: stream(events),
 			ogStat,
 			discussionWidth: parseDiscussionWidth(event.cookies.get(DISCUSSION_WIDTH_COOKIE)),
 			panels: cookiePullPanels(event.cookies)

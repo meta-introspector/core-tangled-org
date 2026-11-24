@@ -71,7 +71,7 @@
 	import Card from "#lib/components/ui/Card.svelte";
 	import { setMentionPeople, type MentionPerson } from "#lib/components/ui/mentionPeople.ts";
 	import type { MarkupContext } from "#lib/markup/paths.ts";
-	import { mockTicketEvents } from "#lib/components/repo/tickets/mockTicketEvents.ts";
+	import type { TicketEvent } from "#lib/components/repo/tickets/ticketEvents.ts";
 
 	interface Props {
 		issue: IssueData;
@@ -80,6 +80,7 @@
 		repo: RepoInfo;
 		bobbinUrl?: string;
 		labels?: SubjectLabels;
+		events?: TicketEvent[];
 		canPush?: boolean;
 	}
 
@@ -133,26 +134,7 @@
 		labels.definitions.some((definition) => labels.applied[definition.uri]?.length)
 	);
 
-	const events = $derived(
-		mockTicketEvents({
-			uri: issue.uri,
-			title: issue.title,
-			state: issue.state,
-			createdAt: issue.createdAt,
-			author: { did: issue.authorDid, handle: issue.authorHandle },
-			owner: { did: props.repo.ownerDid, handle: props.repo.ownerHandle },
-			assignee: issue.assignees[0]?.did
-				? { ...issue.assignees[0], did: issue.assignees[0].did }
-				: undefined,
-			labelNames: labels.definitions
-				.filter((definition) => labels.applied[definition.uri]?.length)
-				.map((definition) => definition.value.name),
-			commentTimes: comments.inputs
-				.filter((input) => input.replyTo === null)
-				.map((input) => input.comment.createdAt),
-			repoPath: `/${props.repo.ownerHandle}/${props.repo.name}`
-		})
-	);
+	const events = $derived(props.events ?? []);
 	const timelineEmpty = $derived(!events.length && !comments.inputs.length);
 
 	const updateIssue = async ({

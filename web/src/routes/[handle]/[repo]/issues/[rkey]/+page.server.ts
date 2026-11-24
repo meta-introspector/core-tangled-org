@@ -5,6 +5,7 @@ import { REACTIONS, TICKET_AUTHOR_DOCS } from "#lib/api/descriptors.ts";
 import { enrich, handleOf, target, type Enriched } from "#lib/api/enrich.ts";
 import { INVALID_HANDLE } from "#lib/api/identity.ts";
 import { loadSubjectLabels, NO_SUBJECT_LABELS } from "#lib/api/labels.ts";
+import { loadTicketEvents } from "#lib/api/ticketEvents.ts";
 import { moderationTargets, subjectModeration } from "#lib/api/moderationLabels.ts";
 import { TICKET_COLLECTION } from "#lib/api/ticket.ts";
 import type { TicketViewDetailed } from "#lib/api/records.ts";
@@ -173,13 +174,20 @@ export const load: PageServerLoad = async (event) => {
 				: NO_SUBJECT_LABELS
 		)
 		.catch(() => NO_SUBJECT_LABELS);
+	const events = Promise.resolve(parent.repo)
+		.then((repo) =>
+			repo.repoDid
+				? loadTicketEvents(ctx, resolvedTicket.output.uri, repo.repoDid, labels, viewerDid)
+				: []
+		)
+		.catch(() => []);
 
 	if (!event.isDataRequest) {
 		const resolved = await page;
 		if (resolved.kind === "not-found") error(404, "Issue not found");
 		if (resolved.kind === "error") error(500, resolved.message);
-		return settle({ page: resolved, labels: stream(labels) }, event);
+		return settle({ page: resolved, labels: stream(labels), events: stream(events) }, event);
 	}
 
-	return settle({ page: stream(page), labels: stream(labels) }, event);
+	return settle({ page: stream(page), labels: stream(labels), events: stream(events) }, event);
 };

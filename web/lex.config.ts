@@ -52,6 +52,7 @@ export default defineLexiconConfig({
 			"../lexicons/org/tangled/temp/repo/getRepoByName.json",
 			"../lexicons/org/tangled/temp/repo/getRepoView.json",
 			"../lexicons/org/tangled/temp/server/*.json",
+			"../lexicons/org/tangled/temp/track/*.json",
 			"../lexicons/org/tangled/temp/webhook/*.json",
 			"../lexicons/pipeline/**/*.json",
 			"../lexicons/publicKey/**/*.json",

@@ -143,6 +143,9 @@ async fn private_stuff_is_definitely_not_relayable() {
             "/xrpc/org.tangled.track.getTicket?uri=at://{REPO}/org.tangled.track.ticket/3zzzzzzzzzzz2"
         ),
         format!("/xrpc/org.tangled.temp.git.getArchive?repo={REPO}&ref=main"),
+        format!(
+            "/xrpc/org.tangled.temp.track.listTicketEvents?ticket=at://{REPO}/org.tangled.track.ticket/3zzzzzzzzzzz2"
+        ),
         format!("/xrpc/org.tangled.temp.git.listBranches?repo={REPO}"),
         format!("/xrpc/org.tangled.repo.countIssues?subject={REPO}"),
         format!("/xrpc/org.tangled.repo.listIssues?subject={REPO}"),

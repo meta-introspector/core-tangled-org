@@ -213,6 +213,7 @@ export * as OrgTangledTempSpindleQuotaReleaseNars from "./types/org/tangled/temp
 export * as OrgTangledTempSpindleQuotaSet from "./types/org/tangled/temp/spindle/quota/set.js";
 export * as OrgTangledTempSpindleQuotaUnset from "./types/org/tangled/temp/spindle/quota/unset.js";
 export * as OrgTangledTempSpindleQuotaUsage from "./types/org/tangled/temp/spindle/quota/usage.js";
+export * as OrgTangledTempTrackListTicketEvents from "./types/org/tangled/temp/track/listTicketEvents.js";
 export * as OrgTangledTrackDefs from "./types/org/tangled/track/defs.js";
 export * as OrgTangledTrackGetTicketView from "./types/org/tangled/track/getTicketView.js";
 export * as OrgTangledTrackTicket from "./types/org/tangled/track/ticket.js";

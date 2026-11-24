@@ -91,6 +91,7 @@
 	{@const repo = await data.repo}
 	{@const result = await data.page}
 	{@const labels = await data.labels}
+	{@const events = await data.events}
 	{@const access = await data.viewerAccess}
 	{#if result.kind === "ok"}
 		<IssueThreadView
@@ -100,6 +101,7 @@
 			{repo}
 			bobbinUrl={data.publicConfig?.bobbinUrl}
 			{labels}
+			{events}
 			canPush={access.canPush}
 		/>
 	{:else if result.kind === "not-found"}

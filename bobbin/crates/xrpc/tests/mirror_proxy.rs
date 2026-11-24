@@ -286,3 +286,28 @@ async fn a_ref_log_forwards_the_path_it_is_filtered_by() {
         .collect();
     assert!(query.contains(&("path".to_owned(), "src/a b.rs".to_owned())));
 }
+
+#[tokio::test]
+async fn ticket_events_forward_to_the_mirror() {
+    let h = Harness::new().await;
+    Mock::given(method("GET"))
+        .and(path("/xrpc/org.tangled.temp.track.listTicketEvents"))
+        .respond_with(ok_from_mirror())
+        .expect(1)
+        .mount(&h.mirror)
+        .await;
+
+    let resp = router(h.state.clone())
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/xrpc/org.tangled.temp.track.listTicketEvents?ticket=at://{REPO_DID}/org.tangled.track.ticket/3abc"
+                ))
+                .extension(ConnectInfo(SOCKET))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .expect("router infallible");
+    assert_eq!(resp.status(), StatusCode::OK);
+}
