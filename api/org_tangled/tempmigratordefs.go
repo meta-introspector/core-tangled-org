@@ -24,6 +24,8 @@ type TempMigratorDefs_Job struct {
 	SourceUrl string  `json:"sourceUrl" cborgen:"sourceUrl"`
 	// status: Current status of the migration job.
 	Status string `json:"status" cborgen:"status"`
+	// visibility: Visibility of the destination repository.
+	Visibility *string `json:"visibility,omitempty" cborgen:"visibility,omitempty"`
 }
 
 // TempMigratorDefs_NewJob is a "newJob" in the org.tangled.temp.migrator.defs schema.
@@ -40,6 +42,8 @@ type TempMigratorDefs_NewJob struct {
 	Private *bool `json:"private,omitempty" cborgen:"private,omitempty"`
 	// sourceUrl: HTTPS URL of the source repository.
 	SourceUrl string `json:"sourceUrl" cborgen:"sourceUrl"`
+	// visibility: Visibility of the destination repository.
+	Visibility *string `json:"visibility,omitempty" cborgen:"visibility,omitempty"`
 }
 
 // TempMigratorDefs_Task is a "task" in the org.tangled.temp.migrator.defs schema.

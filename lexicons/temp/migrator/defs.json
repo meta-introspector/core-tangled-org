@@ -35,6 +35,15 @@
           "type": "boolean",
           "default": false,
           "description": "Whether the source repository is private."
+        },
+        "visibility": {
+          "type": "string",
+          "knownValues": [
+            "public",
+            "private"
+          ],
+          "default": "public",
+          "description": "Visibility of the destination repository."
         }
       }
     },
@@ -74,6 +83,15 @@
         },
         "private": {
           "type": "boolean"
+        },
+        "visibility": {
+          "type": "string",
+          "knownValues": [
+            "public",
+            "private"
+          ],
+          "default": "public",
+          "description": "Visibility of the destination repository."
         },
         "status": {
           "type": "string",
