@@ -10,7 +10,7 @@ use bobbin_resolver::RepoIdResolver;
 use bobbin_runtime::{RuntimeHasher, SystemClock};
 use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
-use bobbin_xrpc::{AppState, router};
+use bobbin_xrpc::{AppState, Cors, router};
 use http::{Request, StatusCode};
 use serde_json::json;
 use tower::ServiceExt;
@@ -196,6 +196,38 @@ async fn a_cross_repo_mirror_query_forwards_every_repo() {
         .map(|(_, value)| value.into_owned())
         .collect();
     assert_eq!(repos, ["did:plc:fork", "did:plc:upstream"]);
+}
+
+#[tokio::test]
+async fn a_busy_mirror_forwards_its_retry_delay() {
+    let h = Harness::new().await;
+    Mock::given(method("GET"))
+        .and(path("/xrpc/org.tangled.temp.git.getTree"))
+        .respond_with(ResponseTemplate::new(429).insert_header("retry-after", "3"))
+        .mount(&h.mirror)
+        .await;
+
+    let resp = router(h.state.with_cors(Cors::Any))
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/xrpc/org.tangled.temp.git.getTree?repo={REPO_DID}"
+                ))
+                .extension(ConnectInfo(SOCKET))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .expect("router infallible");
+    assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(resp.headers()["retry-after"], "3");
+    assert!(
+        resp.headers()["access-control-expose-headers"]
+            .to_str()
+            .unwrap()
+            .split(',')
+            .any(|header| header.trim() == "retry-after")
+    );
 }
 
 #[tokio::test]

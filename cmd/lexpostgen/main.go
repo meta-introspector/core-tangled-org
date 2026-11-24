@@ -16,7 +16,26 @@ func replaceOnce(source, old, new []byte) []byte {
 	return bytes.Replace(source, old, new, 1)
 }
 
+// lexgen omits false even when the default is true
+func optionalLastCommit(path string) {
+	source, err := os.ReadFile(path)
+	if err != nil {
+		panic(err)
+	}
+	source = replaceOnce(source,
+		[]byte("includeLastCommit bool, path string, ref string, repo string)"),
+		[]byte("path string, ref string, repo string, includeLastCommit ...bool)"))
+	source = replaceOnce(source,
+		[]byte("if includeLastCommit {\n\t\tparams[\"includeLastCommit\"] = includeLastCommit"),
+		[]byte("if len(includeLastCommit) > 0 {\n\t\tparams[\"includeLastCommit\"] = includeLastCommit[0]"))
+	if err := os.WriteFile(path, source, 0o644); err != nil {
+		panic(err)
+	}
+}
+
 func main() {
+	optionalLastCommit("api/org_tangled/tempgitgetTree.go")
+	optionalLastCommit("api/org_tangled/tempgitgetEntry.go")
 	source, err := os.ReadFile(pipelinePath)
 	if err != nil {
 		panic(err)

@@ -57,6 +57,7 @@ describe("knotmirror.tree", () => {
 
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 		const tree = await knotmirror.tree(ctx, {
+			includeLastCommit: true,
 			repo: "did:plc:repo",
 			ref: "main",
 			path: "docs"
@@ -95,7 +96,11 @@ describe("knotmirror.tree", () => {
 		});
 
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
-		const tree = await knotmirror.tree(ctx, { repo: "did:plc:repo", ref: "main" });
+		const tree = await knotmirror.tree(ctx, {
+			includeLastCommit: true,
+			repo: "did:plc:repo",
+			ref: "main"
+		});
 
 		expect(tree.readme).toEqual({ filename: "README.md", contents: "README.md" });
 	});
@@ -118,7 +123,11 @@ describe("knotmirror.tree", () => {
 		});
 
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
-		const tree = await knotmirror.tree(ctx, { repo: "did:plc:repo", ref: "main" });
+		const tree = await knotmirror.tree(ctx, {
+			includeLastCommit: true,
+			repo: "did:plc:repo",
+			ref: "main"
+		});
 
 		expect(tree.readme).toEqual({ filename: "README.Rmd", contents: "README.Rmd" });
 	});
@@ -166,7 +175,7 @@ describe("knotmirror.blob", () => {
 
 		const output = await knotmirror.blob(
 			ctx,
-			{ repo: "did:plc:repo", ref: "main", path: "hello.txt" },
+			{ repo: "did:plc:repo", ref: "main", path: "hello.txt", includeLastCommit: true },
 			1024
 		);
 
@@ -195,7 +204,7 @@ describe("knotmirror.blob", () => {
 
 		const output = await knotmirror.blob(
 			ctx,
-			{ repo: "did:plc:repo", ref: "main", path: "hello.txt" },
+			{ repo: "did:plc:repo", ref: "main", path: "hello.txt", includeLastCommit: true },
 			1024
 		);
 
@@ -210,7 +219,7 @@ describe("knotmirror.blob", () => {
 
 		const output = await knotmirror.blob(
 			ctx,
-			{ repo: "did:plc:repo", ref: "main", path: "hello.txt" },
+			{ repo: "did:plc:repo", ref: "main", path: "hello.txt", includeLastCommit: true },
 			1024
 		);
 
@@ -224,7 +233,7 @@ describe("knotmirror.blob", () => {
 
 		const output = await knotmirror.blob(
 			ctx,
-			{ repo: "did:plc:repo", ref: "main", path: "hello.txt" },
+			{ repo: "did:plc:repo", ref: "main", path: "hello.txt", includeLastCommit: true },
 			1024
 		);
 

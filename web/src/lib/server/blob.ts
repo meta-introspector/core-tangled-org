@@ -32,20 +32,22 @@ export const loadRepoBlob = async (
 	// the knot 404s directories and missing paths alike
 	// knot2's repo_blob answers 413 over its serving limit instead of
 	// sending size json (knot-xrpc reads.rs)
-	const output = await gitBlob(git, { ref, path }, MAX_INLINE_SIZE).catch(
-		(cause: unknown): Awaited<ReturnType<typeof gitBlob>> | null => {
-			if (cause instanceof ClientResponseError && cause.status === 404) {
-				error(404, `${path} does not exist at ${ref}`);
-			}
-			if (
-				cause instanceof ClientResponseError &&
-				(cause.status === 413 || cause.error === "BlobTooLarge")
-			) {
-				return null;
-			}
-			return toHttpError(cause, "Could not load file");
+	const output = await gitBlob(
+		git,
+		{ ref, path, includeLastCommit: true },
+		MAX_INLINE_SIZE
+	).catch((cause: unknown): Awaited<ReturnType<typeof gitBlob>> | null => {
+		if (cause instanceof ClientResponseError && cause.status === 404) {
+			error(404, `${path} does not exist at ${ref}`);
 		}
-	);
+		if (
+			cause instanceof ClientResponseError &&
+			(cause.status === 413 || cause.error === "BlobTooLarge")
+		) {
+			return null;
+		}
+		return toHttpError(cause, "Could not load file");
+	});
 
 	if (output === null) {
 		return {

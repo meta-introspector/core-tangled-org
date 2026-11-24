@@ -111,15 +111,16 @@ impl TreeDiff<'_> {
     }
 
     /// The paths that differ between the trees `old` and `new`; `None` is the empty tree.
-    fn changed_paths(&self, old: Option<ObjectId>, new: Option<ObjectId>) -> Vec<BString> {
+    fn changed_paths(&self, old: Option<ObjectId>, new: Option<ObjectId>) -> Option<Vec<BString>> {
         let mut out = Vec::new();
         let mut stack = vec![(BString::default(), old, new)];
         while let Some((base, old, new)) = stack.pop() {
-            let tree = |id: Option<ObjectId>| id.and_then(|id| self.repo.find_tree(id).ok());
-            let (old, new) = (tree(old), tree(new));
+            let tree = |id: Option<ObjectId>| id.map(|id| self.repo.find_tree(id)).transpose().ok();
+            let (old, new) = (tree(old)?, tree(new)?);
             // Entries are sorted by `EntryRef`'s order, where a tree and a blob of the same
             // name differ.
-            for pair in entries(old.as_ref()).merge_join_by(entries(new.as_ref()), Ord::cmp) {
+            let (old, new) = (entries(old.as_ref())?, entries(new.as_ref())?);
+            for pair in old.into_iter().merge_join_by(new, Ord::cmp) {
                 let entry = pair.clone().reduce(|_, new| new);
                 let (old, new) = pair.left_and_right();
                 let path = join(&base, entry.filename);
@@ -137,15 +138,15 @@ impl TreeDiff<'_> {
                 }
             }
         }
-        out
+        Some(out)
     }
 }
 
-/// `None` and unreadable trees have no entries.
-fn entries<'a>(tree: Option<&'a gix::Tree<'_>>) -> impl Iterator<Item = EntryRef<'a>> {
-    tree.and_then(|tree| tree.decode().ok())
-        .into_iter()
-        .flat_map(|tree| tree.entries)
+fn entries<'a>(tree: Option<&'a gix::Tree<'_>>) -> Option<Vec<EntryRef<'a>>> {
+    Some(match tree {
+        Some(tree) => tree.decode().ok()?.entries,
+        None => Vec::new(),
+    })
 }
 
 /// The paths to resolve; a path's index is its bit in every bitset.
@@ -157,9 +158,13 @@ struct Paths {
 }
 
 impl Paths {
-    fn new(diff: &TreeDiff, head_tree: ObjectId, bloom: Option<BloomFilterSettings>) -> Self {
-        let paths = diff.changed_paths(None, Some(head_tree));
-        Self {
+    fn new(
+        diff: &TreeDiff,
+        head_tree: ObjectId,
+        bloom: Option<BloomFilterSettings>,
+    ) -> Option<Self> {
+        let paths = diff.changed_paths(None, Some(head_tree))?;
+        Some(Self {
             index: paths.iter().cloned().zip(0..).collect(),
             keys: bloom.map(|settings| {
                 paths
@@ -168,7 +173,7 @@ impl Paths {
                     .collect()
             }),
             paths,
-        }
+        })
     }
 
     /// `false` only if the Bloom filter rules out every active path.
@@ -212,12 +217,12 @@ fn process_parent(
     pending: &mut FixedBitSet,
     parent_i: usize,
     parent_tree: ObjectId,
-) -> FixedBitSet {
+) -> Option<FixedBitSet> {
     let mut changed = FixedBitSet::with_capacity(paths.paths.len());
     let graph_commit = || graph.and_then(|graph| graph.commit_by_id(commit.id));
     if parent_i > 0 || paths.maybe_changed(graph_commit(), pending) {
         changed.extend(
-            diff.changed_paths(Some(parent_tree), Some(commit.tree))
+            diff.changed_paths(Some(parent_tree), Some(commit.tree))?
                 .iter()
                 .filter_map(|path| paths.index.get(path).copied()),
         );
@@ -225,7 +230,7 @@ fn process_parent(
     let mut same = pending.clone();
     same.difference_with(&changed);
     pending.difference_with(&same);
-    same
+    Some(same)
 }
 
 struct WalkGuard {
@@ -252,6 +257,12 @@ impl Drop for WalkGuard {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct Walk {
+    pub(crate) commits: HashMap<BString, ObjectId>,
+    pub(crate) complete: bool,
+}
+
 /// The last commit to change each path under `pathspec` ("" for the whole tree).
 pub(crate) fn walk(
     repo: &gix::Repository,
@@ -260,8 +271,8 @@ pub(crate) fn walk(
     max_depth: Option<usize>,
     show_trees: bool,
     deadline: Instant,
-) -> HashMap<BString, ObjectId> {
-    let mut out = HashMap::new();
+) -> Walk {
+    let mut out = Walk::default();
     let mut stats = WalkGuard::new();
 
     let graph = repo.commit_graph_if_enabled().ok().flatten();
@@ -278,11 +289,13 @@ pub(crate) fn walk(
         max_depth,
         show_trees,
     };
-    let paths = Paths::new(
+    let Some(paths) = Paths::new(
         &diff,
         head_node.tree,
         graph.and_then(Graph::bloom_filter_settings),
-    );
+    ) else {
+        return out;
+    };
 
     let mut all = FixedBitSet::with_capacity(paths.paths.len());
     all.insert_range(..);
@@ -298,7 +311,7 @@ pub(crate) fn walk(
     while let Some((_, _, id)) = queue.pop() {
         if Instant::now() >= deadline {
             stats.outcome = "deadline";
-            break;
+            return out;
         }
         stats.commits += 1;
         let Active {
@@ -312,10 +325,14 @@ pub(crate) fn walk(
             }
             let Some(parent) = node(repo, graph, parent) else {
                 warn!(%id, %parent, "last-commit parent unavailable");
-                continue;
+                return out;
             };
 
-            let same = process_parent(&diff, &paths, graph, &commit, &mut pending, i, parent.tree);
+            let Some(same) =
+                process_parent(&diff, &paths, graph, &commit, &mut pending, i, parent.tree)
+            else {
+                return out;
+            };
             if same.is_clear() {
                 continue;
             }
@@ -333,11 +350,12 @@ pub(crate) fn walk(
         }
 
         for k in pending.ones() {
-            out.insert(paths.paths[k].clone(), id);
+            out.commits.insert(paths.paths[k].clone(), id);
         }
     }
 
-    if out.len() == paths.paths.len() {
+    out.complete = out.commits.len() == paths.paths.len();
+    if out.complete {
         stats.outcome = "resolved";
     }
     out
@@ -389,9 +407,10 @@ mod tests {
                     .iter()
                     .map(|(path, id)| (path.as_ref().into(), *id))
                     .collect();
+                let walk = walk(repo, head, pathspec, *max_depth, *show_trees, deadline);
+                assert!(walk.complete);
                 assert_eq!(
-                    walk(repo, head, pathspec, *max_depth, *show_trees, deadline),
-                    expected,
+                    walk.commits, expected,
                     "{pathspec:?} {max_depth:?} {show_trees}"
                 );
             }

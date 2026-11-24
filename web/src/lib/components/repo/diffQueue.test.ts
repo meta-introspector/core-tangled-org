@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { knotMirrorTarget } from "#lib/api/gitclient.ts";
+import type { Fetch } from "#lib/fetch.ts";
 import type { RepoDiff, RepoDiffDeps, RepoDiffFile } from "#lib/api/repoDiff.ts";
 import { createDiffQueue, type DiffEntry } from "#lib/components/repo/diffQueue.ts";
 
@@ -49,11 +51,11 @@ const diffOf = (...files: RepoDiffFile[]): RepoDiff => ({
 	contents: { oldRef: "old", newRef: "new" }
 });
 
-const harness = (diff: RepoDiff) => {
+const harness = (diff: RepoDiff, deps = {} as RepoDiffDeps) => {
 	let entries: Record<string, DiffEntry> = {};
 	let patchExpected = false;
 	const queue = createDiffQueue({
-		deps: () => ({}) as RepoDiffDeps,
+		deps: () => deps,
 		diff: () => diff,
 		entry: (key) => entries[key],
 		put: (parsed) => (entries = { ...entries, ...parsed }),
@@ -66,6 +68,18 @@ const harness = (diff: RepoDiff) => {
 		},
 		expectPatch: (expected: boolean) => (patchExpected = expected)
 	};
+};
+
+const mirrorHarness = async (fetch: Fetch, ...files: RepoDiffFile[]) => {
+	const actual =
+		await vi.importActual<typeof import("#lib/api/repoDiff.ts")>("#lib/api/repoDiff.ts");
+	fetchSides.mockImplementation(actual.fetchSides);
+	const git = knotMirrorTarget(
+		{ bobbinUrl: "https://bobbin.test" },
+		{ repoDid: "did:plc:reef" },
+		fetch
+	);
+	return harness(diffOf(...files), { ctx: git.ctx, git });
 };
 
 const deferred = <T>() => {
@@ -135,39 +149,112 @@ describe("createDiffQueue", () => {
 		expect(parseDiffInWorker).toHaveBeenCalledOnce();
 	});
 
-	it("notes a file whose contents cannot be loaded, once the retries are spent", async () => {
+	it("pauses pending reads on 429 and retries only the refused side", async () => {
+		const reads: string[] = [];
+		const fetch: Fetch = async (input) => {
+			const url = new URL(String(input));
+			if (!url.pathname.endsWith("getEntry")) return new Response("text");
+			const key = `${url.searchParams.get("ref")}:${url.searchParams.get("path")}`;
+			reads.push(key);
+			return key === "new:a" && reads.filter((k) => k === key).length === 1
+				? new Response(null, { status: 429, headers: { "retry-after": "3" } })
+				: Response.json({ mode: "0100644", size: 4 });
+		};
+		const [a, b] = [file("a"), file("b")];
+		const h = await mirrorHarness(fetch, a, b);
 		vi.useFakeTimers();
 		try {
-			fetchSides.mockRejectedValue(new Error("gone"));
-			const a = file("a.ts");
-			const h = harness(diffOf(a));
-
 			h.queue.want(a.key);
+			await vi.advanceTimersByTimeAsync(500);
+			h.queue.want(b.key);
+			await vi.advanceTimersByTimeAsync(2499);
+			expect(reads).toEqual(["old:a", "new:a"]);
 			await vi.runAllTimersAsync();
-
-			expect(h.entries[a.key]).toEqual({ note: "Contents could not be loaded." });
-			// the first call plus its retries
-			expect(fetchSides).toHaveBeenCalledTimes(4);
+			expect(reads.sort()).toEqual(["new:a", "new:a", "new:b", "old:a", "old:b"]);
 		} finally {
 			vi.useRealTimers();
 		}
 	});
 
-	it("retries a file the mirror briefly refused", async () => {
+	it.each([
+		[404, 1],
+		[429, 3],
+		[502, 4]
+	])("bounds reads per side on a persistent %i", async (status, attempts) => {
+		const fetch = vi.fn<Fetch>().mockImplementation(async () => new Response(null, { status }));
+		const a = file("a");
+		const h = await mirrorHarness(fetch, a);
 		vi.useFakeTimers();
 		try {
-			fetchSides.mockRejectedValueOnce(new Error("429")).mockResolvedValue({
-				oldFile: { name: "a.ts", contents: "old" },
-				newFile: { name: "a.ts", contents: "new" }
-			});
-			parseDiffInWorker.mockResolvedValue({ name: "a.ts", hunks: [] });
-			const a = file("a.ts");
-			const h = harness(diffOf(a));
-
 			h.queue.want(a.key);
 			await vi.runAllTimersAsync();
+			expect(fetch).toHaveBeenCalledTimes(2 * attempts);
+			if (status === 404)
+				expect(h.entries[a.key]).toEqual({ note: "Contents could not be loaded." });
+			else expect(h.entries[a.key]).toBeUndefined();
 
-			expect(h.entries[a.key]).toEqual({ name: "a.ts", hunks: [] });
+			h.queue.want(a.key);
+			await vi.advanceTimersByTimeAsync(30_000);
+			expect(fetch).toHaveBeenCalledTimes(2 * attempts);
+			h.queue.want(a.key);
+			await vi.runAllTimersAsync();
+			expect(fetch).toHaveBeenCalledTimes((status === 404 ? 2 : 4) * attempts);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("keeps separate retry budgets and uses only the rate-limit delay after a 429", async () => {
+		const a = file("a");
+		a.sides!.lhs.content = "old";
+		const times: number[] = [];
+		const statuses = [502, 502, 502, 429, 429];
+		const h = await mirrorHarness(async (input) => {
+			if (!String(input).includes("getEntry")) return new Response("new");
+			times.push(Date.now());
+			const status = statuses.shift();
+			return status
+				? new Response(null, { status, headers: { "retry-after": "1" } })
+				: Response.json({ mode: "0100644", size: 3 });
+		}, a);
+		vi.useFakeTimers();
+		try {
+			h.queue.want(a.key);
+			await vi.runAllTimersAsync();
+			expect(times).toHaveLength(6);
+			for (const i of [4, 5]) {
+				expect(times[i] - times[i - 1]).toBeGreaterThanOrEqual(1000);
+				expect(times[i] - times[i - 1]).toBeLessThanOrEqual(1500);
+			}
+			expect(parseDiffInWorker).toHaveBeenCalledOnce();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it.each([
+		["1.5", 2000],
+		["0", 1000],
+		["120", 30_000],
+		["Thu, 01 Jan 1970 00:00:05 GMT", 5000]
+	] as const)("bounds the shared cooldown for Retry-After: %s", async (value, delay) => {
+		const fetch = vi
+			.fn<Fetch>()
+			.mockImplementationOnce(
+				async () => new Response(null, { status: 429, headers: { "retry-after": value } })
+			)
+			.mockImplementation(async () => new Response(null, { status: 404 }));
+		const [a, b] = [file("a"), file("b")];
+		const h = await mirrorHarness(fetch, a, b);
+		vi.useFakeTimers({ now: 0 });
+		try {
+			h.queue.want(a.key);
+			await vi.advanceTimersByTimeAsync(1);
+			h.queue.want(b.key);
+			await vi.advanceTimersByTimeAsync(delay - 2);
+			expect(fetch).toHaveBeenCalledTimes(2);
+			await vi.advanceTimersByTimeAsync(501);
+			expect(fetch).toHaveBeenCalledTimes(5);
 		} finally {
 			vi.useRealTimers();
 		}

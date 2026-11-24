@@ -15,7 +15,7 @@ use axum::{
             ACCEPT_RANGES, AUTHORIZATION, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_ENCODING,
             CONTENT_LENGTH, CONTENT_RANGE, CONTENT_SECURITY_POLICY, CONTENT_TYPE, ETAG,
             IF_MODIFIED_SINCE, IF_NONE_MATCH, IF_RANGE, LAST_MODIFIED, LOCATION, RANGE,
-            X_CONTENT_TYPE_OPTIONS,
+            RETRY_AFTER, X_CONTENT_TYPE_OPTIONS,
         },
         request::Parts,
     },
@@ -465,6 +465,7 @@ pub fn router(state: AppState) -> Router {
             ])
             .expose_headers([
                 CONTENT_TYPE,
+                RETRY_AFTER,
                 HeaderName::from_static("ratelimit-limit"),
                 HeaderName::from_static("ratelimit-remaining"),
                 HeaderName::from_static("ratelimit-reset"),
@@ -809,6 +810,7 @@ const PASSTHROUGH_HEADERS: &[&HeaderName] = &[
     &CONTENT_ENCODING,
     &ETAG,
     &CACHE_CONTROL,
+    &RETRY_AFTER,
     &LAST_MODIFIED,
     &CONTENT_DISPOSITION,
     &ACCEPT_RANGES,

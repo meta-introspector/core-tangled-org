@@ -45,11 +45,10 @@ export interface KnotMirrorLanguagesResponse {
 	ref?: string;
 }
 
-export const entry = (
-	bobbin: BobbinContext,
-	params: { repo: string; ref: string; path: string },
-	init?: XrpcRequestInit
-) => jsonGet<MirrorEntry.$output>(bobbin, ENTRY_NSID, params, init);
+type EntryParams = { repo: string; ref: string; path: string; includeLastCommit: boolean };
+
+export const entry = (bobbin: BobbinContext, params: EntryParams, init?: XrpcRequestInit) =>
+	jsonGet<MirrorEntry.$output>(bobbin, ENTRY_NSID, params, init);
 
 export const blobRawUrl = (
 	serviceUrl: string,
@@ -137,7 +136,7 @@ const looksBinary = (bytes: Uint8Array): boolean => bytes.subarray(0, 8000).incl
 // the binary flag from a content sniff
 export const blob = async (
 	ctx: BobbinContext,
-	params: { repo: string; ref: string; path: string },
+	params: EntryParams,
 	maxBytes: number,
 	init?: XrpcRequestInit
 ): Promise<RepoBlob> => {
@@ -164,7 +163,10 @@ export const blob = async (
 		};
 	}
 
-	const bytes = new Uint8Array(await (await rawGet(ctx, BLOB_NSID, params, init)).arrayBuffer());
+	const { repo, ref, path } = params;
+	const bytes = new Uint8Array(
+		await (await rawGet(ctx, BLOB_NSID, { repo, ref, path }, init)).arrayBuffer()
+	);
 	if (looksBinary(bytes)) {
 		return {
 			path: params.path,
@@ -194,7 +196,7 @@ const pathInTree = (path: string | undefined, name: string): string =>
 
 export const tree = async (
 	ctx: BobbinContext,
-	params: { repo: string; ref: string; path?: string },
+	params: { repo: string; ref: string; path?: string; includeLastCommit: boolean },
 	init?: XrpcRequestInit
 ): Promise<RepoTree> => {
 	const response = await jsonGet<MirrorTree.$output>(ctx, TREE_NSID, params, init);

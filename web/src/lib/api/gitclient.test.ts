@@ -85,7 +85,11 @@ describe("endpoint routing", () => {
 	it("sends tree to bobbin's getTree with the path param", async () => {
 		const fetchMock = vi.fn<Fetch>().mockResolvedValue(jsonResponse({ entries: [] }));
 
-		await tree(mirrorTarget(fetchMock), { ref: "main", path: "src/lib" });
+		await tree(mirrorTarget(fetchMock), {
+			ref: "main",
+			path: "src/lib",
+			includeLastCommit: true
+		});
 
 		const url = calledUrl(fetchMock);
 		expect(url.origin).toBe("https://bobbin.example");

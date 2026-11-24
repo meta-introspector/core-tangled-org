@@ -21,6 +21,7 @@ pub(crate) enum XrpcError {
     NotIndexed { commit: String },
     EntryNotFound { path: String },
     PathNotFound { path: String },
+    NotATree { path: String },
     NoMergeBase { base: String, head: String },
     CompareError(String),
     FileNotFound { path: String },
@@ -85,6 +86,11 @@ impl IntoResponse for XrpcError {
                 StatusCode::NOT_FOUND,
                 "PathNotFound",
                 format!("path not found: {path}"),
+            ),
+            Self::NotATree { path } => (
+                StatusCode::NOT_FOUND,
+                "NotATree",
+                format!("not a directory: {path}"),
             ),
             Self::NoMergeBase { base, head } => (
                 StatusCode::NOT_FOUND,

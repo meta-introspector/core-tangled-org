@@ -78,8 +78,8 @@ fn pinned(refs: &[&str]) -> bool {
             .all(|r| ObjectId::from_hex(r.as_bytes()).is_ok())
 }
 
-fn cache_control(refs: &[&str]) -> &'static str {
-    if pinned(refs) { IMMUTABLE } else { MUTABLE }
+fn cache_control(immutable: bool) -> &'static str {
+    if immutable { IMMUTABLE } else { MUTABLE }
 }
 
 fn cache_header(value: &'static str) -> [(header::HeaderName, &'static str); 1] {
@@ -224,7 +224,7 @@ async fn last_commits(
     pathspec: String,
     max_depth: usize,
     show_trees: bool,
-) -> Result<HashMap<BString, org_tangled::git::Commit>, XrpcError> {
+) -> Result<(HashMap<BString, org_tangled::git::Commit>, bool), XrpcError> {
     let deadline = Instant::now() + last_commit::BUDGET;
     blocking(pool, BlockingKind::LongGit, move || {
         let found = last_commit::walk(
@@ -235,7 +235,9 @@ async fn last_commits(
             show_trees,
             deadline,
         );
-        hydrate_all(&repo, &found)
+        let commits = hydrate_all(&repo, &found.commits);
+        let complete = found.complete && commits.len() == found.commits.len();
+        (commits, complete)
     })
     .await
 }
@@ -354,7 +356,7 @@ pub(crate) async fn get_entry(
     tracing::Span::current().record("repo", args.repo.as_str());
     let repo = open(&state, &args.repo)?;
     let refspec = args.r#ref.as_deref().unwrap_or("HEAD").to_owned();
-    let cache = cache_control(&[&refspec]);
+    let pinned = pinned(&[&refspec]);
     let path = args.path.to_string();
     if path.is_empty() {
         return Err(XrpcError::InvalidRequest(
@@ -400,12 +402,20 @@ pub(crate) async fn get_entry(
     })
     .await??;
 
-    let path = args.path.trim_matches('/').to_owned();
-    output.last_commit = last_commits(&state.blocking, repo, head, path.clone(), 0, false)
-        .await?
-        .remove(path.as_bytes().as_bstr());
+    let complete = if args.include_last_commit.unwrap_or(true) {
+        let path = args.path.trim_matches('/');
+        let (mut found, complete) =
+            last_commits(&state.blocking, repo, head, path.to_owned(), 0, false).await?;
+        output.last_commit = found.remove(path.as_bytes().as_bstr());
+        complete && output.last_commit.is_some()
+    } else {
+        true
+    };
 
-    Ok((cache_header(cache), XrpcResponse(output)))
+    Ok((
+        cache_header(cache_control(pinned && complete)),
+        XrpcResponse(output),
+    ))
 }
 
 pub(crate) async fn get_tree(
@@ -421,16 +431,11 @@ pub(crate) async fn get_tree(
     tracing::Span::current().record("repo", args.repo.as_str());
     let repo = open(&state, &args.repo)?;
     let refspec = args.r#ref.as_deref().unwrap_or("HEAD").to_owned();
-    let cache = cache_control(&[&refspec]);
-    let tree_path = args
-        .path
-        .as_deref()
-        .unwrap_or("")
-        .trim_matches('/')
-        .to_owned();
+    let pinned = pinned(&[&refspec]);
+    let tree_path = args.path.as_deref().unwrap_or("").trim_matches('/');
 
-    let path = tree_path.clone();
-    let (repo, head, entries) = blocking(&state.blocking, BlockingKind::Git, move || {
+    let path = tree_path.to_owned();
+    let (repo, head, mut entries) = blocking(&state.blocking, BlockingKind::Git, move || {
         let head = resolve_commit(&repo, &refspec)?;
         let entries = {
             let root = repo
@@ -444,8 +449,10 @@ pub(crate) async fn get_tree(
                 let entry = root
                     .lookup_entry_by_path(&path)
                     .map_err(|e| XrpcError::Internal(e.to_string()))?
-                    .filter(|entry| entry.mode().is_tree())
                     .ok_or_else(|| XrpcError::PathNotFound { path: path.clone() })?;
+                if !entry.mode().is_tree() {
+                    return Err(XrpcError::NotATree { path });
+                }
                 repo.find_tree(entry.object_id())
                     .map_err(|_| XrpcError::PathNotFound { path: path.clone() })?
             };
@@ -476,32 +483,34 @@ pub(crate) async fn get_tree(
     })
     .await??;
 
-    // `git last-modified -t --max-depth=1 -- <dir>`; without a pathspec git counts depth from the
-    // top-level entries, so the root is `--max-depth=0` and reports no commit for itself.
-    let max_depth = if tree_path.is_empty() { 0 } else { 1 };
-    let mut found = last_commits(
-        &state.blocking,
-        repo,
-        head,
-        tree_path.clone(),
-        max_depth,
-        true,
-    )
-    .await?;
-
-    let entries = entries
-        .into_iter()
-        .map(|(mut entry, name)| {
-            entry.last_commit = found.remove(&last_commit::join(tree_path.as_str(), name));
-            entry
-        })
-        .collect();
+    let (last_commit, complete) = if args.include_last_commit.unwrap_or(true) {
+        // top-level entries are depth 0; children of a named tree are depth 1
+        let max_depth = if tree_path.is_empty() { 0 } else { 1 };
+        let (mut found, mut complete) = last_commits(
+            &state.blocking,
+            repo,
+            head,
+            tree_path.to_owned(),
+            max_depth,
+            true,
+        )
+        .await?;
+        for (entry, name) in &mut entries {
+            entry.last_commit = found.remove(&last_commit::join(tree_path, name));
+            complete &= entry.last_commit.is_some();
+        }
+        let last_commit = found.remove(tree_path.as_bytes().as_bstr());
+        complete &= tree_path.is_empty() || last_commit.is_some();
+        (last_commit, complete)
+    } else {
+        (None, true)
+    };
 
     Ok((
-        cache_header(cache),
+        cache_header(cache_control(pinned && complete)),
         XrpcResponse(get_tree::GetTreeOutput {
-            entries,
-            last_commit: found.remove(tree_path.as_bytes().as_bstr()),
+            entries: entries.into_iter().map(|(entry, _)| entry).collect(),
+            last_commit,
             extra_data: Default::default(),
         }),
     ))
@@ -542,7 +551,7 @@ pub(crate) async fn get_blob(
     let limit = state.max_blob_bytes;
     let repo = open_capped(&state, &args.repo, limit)?;
     let refspec = args.r#ref.as_deref().unwrap_or("HEAD").to_owned();
-    let cache = cache_control(&[&refspec]);
+    let cache = cache_control(pinned(&[&refspec]));
     let path = args.path.to_string();
     if path.is_empty() {
         return Err(XrpcError::InvalidRequest(
@@ -1052,7 +1061,7 @@ pub(crate) async fn format_patch(
     tracing::Span::current().record("repo", args.repo.as_str());
     let repo = open(&state, &args.repo)?;
     let (from, to) = (args.from.to_string(), args.to.to_string());
-    let cache = cache_control(&[&from, &to]);
+    let cache = cache_control(pinned(&[&from, &to]));
     let max_blob_bytes = state.max_blob_bytes;
 
     let (repo, commits) = blocking(&state.blocking, BlockingKind::LongGit, move || {
@@ -1273,8 +1282,9 @@ mod format_patch_tests {
     }
 
     struct Mirror {
+        blocking: super::BlockingPool,
         requests: Arc<tokio::sync::Semaphore>,
-        _root: tempfile::TempDir,
+        root: tempfile::TempDir,
         url: String,
         commits: Vec<String>,
     }
@@ -1318,7 +1328,7 @@ mod format_patch_tests {
         let pool = sqlx::postgres::PgPoolOptions::new()
             .connect_lazy("postgres://localhost/unused")
             .unwrap();
-        let state = AppState::new(
+        let mut state = AppState::new(
             knotmirror_db::Db::from_pool(pool),
             Arc::new(repos),
             http,
@@ -1335,13 +1345,16 @@ mod format_patch_tests {
             1 << 20,
             1 << 20,
         );
+        let blocking = super::BlockingPool::new(2);
+        state.blocking = blocking.clone();
         let requests = state.requests.clone();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, crate::router(state)).await });
         Mirror {
+            blocking,
             requests,
-            _root: root,
+            root,
             url,
             commits,
         }
@@ -1402,6 +1415,129 @@ mod format_patch_tests {
     async fn error_name(response: reqwest::Response) -> String {
         let body: serde_json::Value = response.json().await.unwrap();
         body["error"].as_str().unwrap().to_owned()
+    }
+
+    #[tokio::test]
+    async fn snapshots_do_not_need_a_long_job() {
+        let mirror = mirror().await;
+        let (release, wait) = tokio::sync::oneshot::channel::<()>();
+        let held = mirror
+            .blocking
+            .spawn(super::BlockingKind::LongGit, move || wait.blocking_recv())
+            .await
+            .unwrap();
+        for (method, path) in [
+            ("org.tangled.temp.git.getTree", "dir"),
+            ("org.tangled.temp.git.getEntry", "file.txt"),
+        ] {
+            let mut params = vec![
+                ("repo", REPO),
+                ("ref", mirror.commits[2].as_str()),
+                ("path", path),
+            ];
+            let full = mirror.call(method, &params).await;
+            assert_eq!(full.status(), 429);
+            params.push(("includeLastCommit", "false"));
+            let light = mirror.call(method, &params).await;
+            assert_eq!(light.status(), 200);
+            assert_eq!(light.headers()["cache-control"], super::IMMUTABLE);
+            let body: serde_json::Value = light.json().await.unwrap();
+            assert!(body.get("lastCommit").is_none());
+            if let Some(entries) = body.get("entries") {
+                assert_eq!(entries.as_array().unwrap().len(), 1);
+                assert!(entries[0].get("lastCommit").is_none());
+            } else {
+                assert_eq!(body["name"], "file.txt");
+            }
+        }
+        release.send(()).unwrap();
+        held.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn root_history_is_complete_without_a_root_commit() {
+        let mirror = mirror().await;
+        for (rev, cache) in [
+            (mirror.commits[2].as_str(), super::IMMUTABLE),
+            ("main", super::MUTABLE),
+        ] {
+            let response = mirror
+                .call(
+                    "org.tangled.temp.git.getTree",
+                    &[("repo", REPO), ("ref", rev)],
+                )
+                .await;
+            assert_eq!(response.headers()["cache-control"], cache);
+            let body: serde_json::Value = response.json().await.unwrap();
+            assert!(body.get("lastCommit").is_none());
+            let entries = body["entries"].as_array().unwrap();
+            assert_eq!(entries.len(), 3);
+            assert!(
+                entries
+                    .iter()
+                    .all(|entry| entry["lastCommit"]["hash"].is_string())
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_missing_parent_does_not_make_partial_history_immutable() {
+        let mirror = mirror().await;
+        let params = [
+            ("repo", REPO),
+            ("ref", mirror.commits[2].as_str()),
+            ("path", "dir"),
+        ];
+        let methods = [
+            "org.tangled.temp.git.getTree",
+            "org.tangled.temp.git.getEntry",
+        ];
+        for method in methods {
+            let response = mirror.call(method, &params).await;
+            assert_eq!(response.status(), 200);
+            assert_eq!(response.headers()["cache-control"], super::IMMUTABLE);
+            let body: serde_json::Value = response.json().await.unwrap();
+            assert_eq!(body["lastCommit"]["hash"], mirror.commits[0]);
+        }
+
+        let (prefix, rest) = mirror.commits[1].split_at(2);
+        std::fs::remove_file(
+            mirror
+                .root
+                .path()
+                .join("repos")
+                .join(REPO)
+                .join("objects")
+                .join(prefix)
+                .join(rest),
+        )
+        .unwrap();
+        for method in methods {
+            let response = mirror.call(method, &params).await;
+            assert_eq!(response.status(), 200);
+            assert_eq!(response.headers()["cache-control"], super::MUTABLE);
+            let body: serde_json::Value = response.json().await.unwrap();
+            assert!(body.get("lastCommit").is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn tree_errors_distinguish_a_file_from_a_missing_path_or_ref() {
+        let mirror = mirror().await;
+        for (rev, path, error) in [
+            ("main", "file.txt", "NotATree"),
+            ("main", "absent", "PathNotFound"),
+            ("absent", "dir", "RefNotFound"),
+        ] {
+            let response = mirror
+                .call(
+                    "org.tangled.temp.git.getTree",
+                    &[("repo", REPO), ("ref", rev), ("path", path)],
+                )
+                .await;
+            assert_eq!(response.status(), 404);
+            assert_eq!(error_name(response).await, error);
+        }
     }
 
     #[tokio::test]
