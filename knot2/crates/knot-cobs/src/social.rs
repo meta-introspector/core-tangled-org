@@ -66,7 +66,7 @@ impl Opening {
         }
     }
 
-    fn admits_edit(self, permission: ContributionPermission, own: bool) -> bool {
+    pub fn admits_edit(self, permission: ContributionPermission, own: bool) -> bool {
         match self {
             Self::Contribution | Self::Reaction | Self::Moderation => {
                 (own && permission.contributes().is_allowed())

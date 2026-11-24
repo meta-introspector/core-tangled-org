@@ -4587,6 +4587,48 @@ mod patch_endpoints {
     }
 
     #[tokio::test]
+    async fn submit_patch_belongs_to_the_ticket_author_or_a_moderator() {
+        let world = World::new();
+        world.grandfather(MEMBER_HOST);
+        let repo = create_registered_repo(&world, "scallop").await;
+        let base = seed_main(&world, &repo, &[("reef.txt", "old line\n")]);
+        let head = advance(&world, &repo, base, "reef.txt", "new line\n");
+        let (ticket, _) = Ticket::on(&world, &repo)
+            .opened(&world.stranger, "kelp")
+            .await;
+        let patch = |source: &str, head: Oid| {
+            json!({
+                "ticket": rkey_of(&ticket),
+                "base": { "oid": base.to_hex() },
+                "head": { "oid": head.to_hex() },
+                "sourceRepo": source
+            })
+        };
+
+        // an unfetchable fork head: refusal must come before any fork fetch
+        let ghost = Oid::from_hex(&"e".repeat(40)).unwrap();
+        let refused = failed(
+            submit_patch_as(
+                &world,
+                &world.passerby,
+                &repo,
+                patch("did:plc:whelkwhelkwhelkwhelkwhel", ghost),
+            )
+            .await,
+            StatusCode::FORBIDDEN,
+        );
+        assert_eq!(
+            refused["message"],
+            "Patches on a ticket belong to its author or a maintainer"
+        );
+
+        ok(submit_patch_as(&world, &world.stranger, &repo, patch(repo.as_str(), head)).await);
+        ok(submit_patch_as(&world, &world.member, &repo, patch(repo.as_str(), head)).await);
+        world.grandfather_collaborator(&repo, PASSERBY_HOST);
+        ok(submit_patch_as(&world, &world.passerby, &repo, patch(repo.as_str(), head)).await);
+    }
+
+    #[tokio::test]
     async fn a_repo_did_addresses_a_repo_whose_rkey_is_its_lowercased_name() {
         let world = World::new();
         world.grandfather(MEMBER_HOST);

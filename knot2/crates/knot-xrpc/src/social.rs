@@ -42,9 +42,10 @@ use knot_record::ticket::{
 use knot_resource::StructureBytes;
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
-    AccountDid, AtUri, BranchName, ChangeId, CobId, ContributionPermission, ContributionPolicy,
-    Decision, MstKey, Oid, OwnerDid, RecordAddress, RecordBody, RecordCid, RecordCollection,
-    RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, SubjectNumber, Tid, TypeName, UnixSeconds,
+    AccountDid, AtUri, Blocked, BranchName, ChangeId, CobId, ContributionPermission,
+    ContributionPolicy, Decision, MstKey, Oid, OwnerDid, RecordAddress, RecordBody, RecordCid,
+    RecordCollection, RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, SubjectNumber, Tid,
+    TypeName, UnixSeconds,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -76,6 +77,7 @@ pub(crate) const LIST_RECORD_VERSIONS_ROUTE: &str = "/xrpc/org.tangled.repo.list
 
 const NOT_STATE_AUTHORITY: &str = "State changes belong to the ticket's author or a maintainer";
 const NOT_ASSIGN_AUTHORITY: &str = "Assignees belong to a maintainer";
+const NOT_PATCH_AUTHORITY: &str = "Patches on a ticket belong to its author or a maintainer";
 const STILL_MOVING: &str = "This repository is still moving to this knot, so it can't take new issues or pulls yet. Please try again in a few minutes.";
 
 pub(crate) const COLLABORATE_REMEDY: &str = "Please ask the repo owner to add you as a collaborator, or to open the contribution policy to members or anyone, thanks.";
@@ -3024,17 +3026,18 @@ fn pinned<H: HttpTransport, C: Clock>(
         .ok();
 }
 
-fn patch_ticket<H: HttpTransport, C: Clock>(
+fn require_ticket<H: HttpTransport, C: Clock>(
     ledger: &Ledger<'_, H, C>,
     ticket_address: &RecordAddress,
-) -> Result<(), XrpcError> {
-    if live_record_at(ledger, ticket_address)?.parent().is_some() {
+) -> Result<SocialObject, XrpcError> {
+    let ticket = live_record_at(ledger, ticket_address)?;
+    if ticket.parent().is_some() {
         return Err(XrpcError::invalid_request(format!(
             "a patch's ticket must be a top-level ticket, and {} isn't",
             ticket_address.at_uri(ledger.repo)
         )));
     }
-    Ok(())
+    Ok(ticket)
 }
 
 async fn open_patch<H: HttpTransport, C: Clock>(
@@ -3094,7 +3097,7 @@ async fn open_patch<H: HttpTransport, C: Clock>(
                 Err(interrupted) => Err(interrupted),
             },
             Err(missing) if missing.status() == http::StatusCode::NOT_FOUND => {
-                patch_ticket(ledger, &ticket_address)?;
+                require_ticket(ledger, &ticket_address)?;
                 let base = require_commit(ledger.git, parsed.range.base, "base")?;
                 let head = require_commit(ledger.git, parsed.range.head, "head")?;
                 require_ancestor(ledger.git, base, head)?;
@@ -3149,8 +3152,12 @@ pub(crate) async fn submit_patch<H: HttpTransport, C: Clock>(
     let ticket_address = RecordAddress::new(ticket_collection(), patch.ticket.clone());
     let same_repo = patch.source_repo == repo;
     let source_branch = patch.source_branch.clone();
-    let should_fetch = in_ledger(&state, session.clone(), move |ledger, _| {
-        patch_ticket(ledger, &ticket_address)?;
+    let should_fetch = in_ledger(&state, session.clone(), move |ledger, cx| {
+        let ticket = require_ticket(ledger, &ticket_address)?;
+        let own = ticket.author() == cx.actor() && cx.permission().blocked() == Blocked::No;
+        if !Ticket::OPENING.admits_edit(cx.permission(), own) {
+            return Err(XrpcError::forbidden(NOT_PATCH_AUTHORITY));
+        }
         require_commit(ledger.git, range.base, "base")?;
         if !same_repo {
             return Ok(!ledger.git.contains(range.head));
