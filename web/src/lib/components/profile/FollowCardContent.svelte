@@ -5,7 +5,7 @@
 	import FollowButton from "#lib/components/profile/FollowButton.svelte";
 	import type { FollowChange, PersonData } from "#lib/components/profile/types.ts";
 	import { createOptimisticCount } from "#lib/optimistic.svelte.ts";
-	import { formatCount, pluralize } from "#lib/format.ts";
+	import { formatCount, plural } from "#lib/format.ts";
 	import { profileIdentifier } from "#lib/api/identity.ts";
 
 	let {
@@ -76,20 +76,26 @@
 			{/if}
 			<div class="my-xs flex max-w-full items-center gap-sm truncate text-foreground-subtle">
 				<Users class="size-3.5 shrink-0" />
-				<span
-					><a
+				<span>
+					<a
 						href={resolve(`${profilePath}?tab=followers` as "/")}
-						class="hover:text-foreground-default hover:underline"
-						>{pluralize(followerCount.value, "follower", "followers")}</a
-					></span
-				>
-				<span
-					><a
+						class="text-foreground-subtle hover:text-foreground-default hover:underline"
+					>
+						<span class="text-foreground-default"
+							>{formatCount(followerCount.value)}</span
+						>
+						{plural(followerCount.value, "follower", "followers")}
+					</a>
+				</span>
+				<span class="ms-2xs">
+					<a
 						href={resolve(`${profilePath}?tab=following` as "/")}
-						class="hover:text-foreground-default hover:underline"
-						>{formatCount(person.following)} following</a
-					></span
-				>
+						class="text-foreground-subtle hover:text-foreground-default hover:underline"
+					>
+						<span class="text-foreground-default">{formatCount(person.following)}</span>
+						following
+					</a>
+				</span>
 			</div>
 		</div>
 	</div>
