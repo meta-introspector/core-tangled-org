@@ -212,7 +212,7 @@ func TestJobPublishesCapabilityWaitsAndCleansUp(t *testing.T) {
 	if reloaded.Status != db.StatusCompleted || reloaded.RepoDid != "did:plc:created" {
 		t.Fatalf("unexpected completed job: %+v", reloaded)
 	}
-	if reloaded.CapabilityToken != nil {
+	if resolvesCapability(database, reloaded) {
 		t.Fatal("capability remained active after completion")
 	}
 	if _, err := os.Stat(filepath.Join(cfg.WorkDir, "job-1")); !os.IsNotExist(err) {
@@ -274,7 +274,7 @@ func TestARetryKeepsTheCapabilityAndMirrorAlive(t *testing.T) {
 	if reloaded.Status != db.StatusCompleted || reloaded.RepoDid == "" {
 		t.Fatalf("retry did not complete: %+v", reloaded)
 	}
-	if reloaded.CapabilityToken != nil {
+	if resolvesCapability(database, reloaded) {
 		t.Fatal("capability remained active after completion")
 	}
 	if len(runner.runs) != 1 {
@@ -480,7 +480,7 @@ func TestTerminalFailureRevokesDeletesAndRedactsCapability(t *testing.T) {
 	pool.executeJob(context.Background(), job, batch)
 
 	reloaded, _, _ := database.GetJob(context.Background(), job.ID)
-	if reloaded.Status != db.StatusFailed || reloaded.CapabilityToken != nil {
+	if reloaded.Status != db.StatusFailed || resolvesCapability(database, reloaded) {
 		t.Fatalf("terminal job = %+v", reloaded)
 	}
 	if reloaded.Error == nil || !strings.Contains(*reloaded.Error, "[REDACTED]") || strings.Contains(*reloaded.Error, knot.createURL) {

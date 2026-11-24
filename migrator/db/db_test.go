@@ -407,11 +407,11 @@ func TestCapabilityResolutionRequiresTokenAndName(t *testing.T) {
 	if _, err := database.ResolveJobCapability(context.Background(), token, "other"); err != ErrNotFound {
 		t.Fatalf("wrong name: %v", err)
 	}
-	if err := database.RevokeJobCapability(context.Background(), jobs[0].ID); err != nil {
+	if err := database.UpdateJobStatus(context.Background(), jobs[0].ID, StatusFailed, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := database.ResolveJobCapability(context.Background(), token, "repo"); err != ErrNotFound {
-		t.Fatalf("revoked token: %v", err)
+		t.Fatalf("settled job's token: %v", err)
 	}
 }
 

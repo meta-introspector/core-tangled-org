@@ -716,19 +716,10 @@ func (d *DB) SetJobCapability(ctx context.Context, jobID int64, token string) er
 	return nil
 }
 
-func (d *DB) RevokeJobCapability(ctx context.Context, jobID int64) error {
-	_, err := d.ExecContext(ctx, `
-		update jobs set capability_token = null, updated_at = ? where id = ?
-	`, time.Now().UTC().Format(time.RFC3339), jobID)
-	if err != nil {
-		return fmt.Errorf("revoking job capability: %w", err)
-	}
-	return nil
-}
-
 func (d *DB) ResolveJobCapability(ctx context.Context, token, name string) (*Job, error) {
 	var jobID int64
-	// capability resolves on queued so a knot fetch can complete during retry backoff
+	// queued and cloning match too because the knot can still be fetching during backoff or a restart,
+	// and settled jobs keep their token so a retry offers the knot the same url
 	err := d.QueryRowContext(ctx, `
 		select id from jobs
 		where capability_token = ? and name = ?

@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"tangled.org/core/migrator/config"
+	"tangled.org/core/migrator/crypto"
 	"tangled.org/core/migrator/db"
 	"tangled.org/core/migrator/git"
 	"tangled.org/core/migrator/gitserver"
@@ -71,7 +73,6 @@ func (r *stagingRunner) Run(ctx context.Context, dir string, env []string, name 
 	return r.fakeRunner.Run(ctx, dir, env, name, args...)
 }
 
-// a repeat create with the same source answers the existing did and re-stages only a failed import, like knot2
 type fetchingKnot struct {
 	fakeKnot
 	git    http.Handler
@@ -82,14 +83,14 @@ type fetchingKnot struct {
 }
 
 func (k *fetchingKnot) CreateRepo(ctx context.Context, ownerDid, knotDid, name, description, sourceURL string, privateTarget bool) (string, error) {
-	if k.state != "" && k.source != sourceURL {
-		return "", migratoroauth.ErrRepoExists
-	}
-	if k.state == "" {
+	switch {
+	case k.state == "":
 		k.repos++
-	}
-	if k.state == "" || k.state == migratoroauth.ImportFailed {
 		k.source, k.state = sourceURL, migratoroauth.ImportFetching
+	case k.state == migratoroauth.ImportFailed:
+		k.source, k.state = sourceURL, migratoroauth.ImportFetching
+	case k.source != sourceURL:
+		return "", migratoroauth.ErrRepoExists
 	}
 	return k.fakeKnot.CreateRepo(ctx, ownerDid, knotDid, name, description, sourceURL, privateTarget)
 }
@@ -177,6 +178,14 @@ func TestARestartAdoptsTheRepoWhoseCreateAnswerWasLost(t *testing.T) {
 	}
 }
 
+func resolvesCapability(database *db.DB, job *db.Job) bool {
+	if job.CapabilityToken == nil {
+		return false
+	}
+	_, err := database.ResolveJobCapability(context.Background(), *job.CapabilityToken, job.Name)
+	return err == nil
+}
+
 func valueOrEmpty(s *string) string {
 	if s == nil {
 		return ""
@@ -228,5 +237,43 @@ func TestAJobWhoseRepoWasDeletedSaysSoInsteadOfRetrying(t *testing.T) {
 	}
 	if got.Status != db.StatusFailed || valueOrEmpty(got.Error) != deletedRepoMessage {
 		t.Fatalf("status=%s error=%q", got.Status, valueOrEmpty(got.Error))
+	}
+}
+
+func TestARetryAdoptsTheRepoItsLastAttemptLostTheAnswerFor(t *testing.T) {
+	ctx := context.Background()
+	runner := &stagingRunner{}
+	knot := &fetchingKnot{}
+	pool, database, cfg := setupTestWorker(t, runner, knot)
+	knot.git = gitserver.New(database, cfg)
+	job, batch := createAndClaimPrivate(t, database, cfg)
+	job.Attempts = MaxAttempts
+	knot.createErr = errors.New("connection reset by peer")
+	pool.executeJob(ctx, job, batch)
+	knot.createErr = nil
+
+	got, _, err := database.GetJob(ctx, job.ID)
+	if err != nil || got.Status != db.StatusFailed {
+		t.Fatalf("last attempt: status=%v err=%v", got.Status, err)
+	}
+	sealed, err := crypto.Encrypt(cfg.ParsedMasterKey, "ghp_fresh", crypto.ComputeAAD("did:plc:alice", "batch", "request"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := database.RequeueJob(ctx, job.ID, "did:plc:alice", &sealed); err != nil {
+		t.Fatal(err)
+	}
+	job, batch, err = database.ClaimNextQueuedJob(ctx)
+	if err != nil || job == nil {
+		t.Fatalf("claim after retry: job=%v err=%v", job, err)
+	}
+	pool.executeJob(ctx, job, batch)
+
+	got, _, err = database.GetJob(ctx, job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != db.StatusCompleted || got.RepoDid != knot.repoDid || knot.repos != 1 {
+		t.Fatalf("status=%s repo=%q error=%q, knot holds %d repos", got.Status, got.RepoDid, valueOrEmpty(got.Error), knot.repos)
 	}
 }

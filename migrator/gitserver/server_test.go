@@ -87,7 +87,7 @@ func TestCapabilityMapsOnlyItsExactRepositoryAndRevokesToNotFound(t *testing.T) 
 	if rec := request(server, http.MethodGet, "/git/"+token+"/other.git/info/refs?service=git-upload-pack", ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("wrong repository name: got %d", rec.Code)
 	}
-	if err := database.RevokeJobCapability(context.Background(), jobID); err != nil {
+	if err := database.UpdateJobStatus(context.Background(), jobID, db.StatusCompleted, nil); err != nil {
 		t.Fatal(err)
 	}
 	if rec := request(server, http.MethodGet, path, ""); rec.Code != http.StatusNotFound {

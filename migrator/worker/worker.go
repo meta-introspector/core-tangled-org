@@ -398,9 +398,6 @@ func (p *WorkerPool) terminal(ctx context.Context, job *db.Job, batch *db.Batch,
 	if err := p.db.UpdateJobStatus(ctx, job.ID, status, errMsg); err != nil {
 		p.logger.Error("marking job terminal", "jobId", job.ID, "status", status, "err", err)
 	}
-	if err := p.db.RevokeJobCapability(ctx, job.ID); err != nil {
-		p.logger.Error("revoking git capability", "jobId", job.ID, "err", err)
-	}
 	if err := os.RemoveAll(filepath.Join(p.cfg.WorkDir, fmt.Sprintf("job-%d", job.ID))); err != nil {
 		p.logger.Error("removing scratch directory", "jobId", job.ID, "err", err)
 	}
