@@ -1,5 +1,6 @@
 use axum::{
     Json,
+    http::{HeaderValue, header},
     response::{IntoResponse, Response},
 };
 use reqwest::StatusCode;
@@ -11,6 +12,7 @@ pub(crate) struct ErrorKind(pub(crate) &'static str);
 
 #[derive(Debug)]
 pub(crate) enum XrpcError {
+    Busy(&'static str),
     InvalidRequest(String),
     NotFound(String),
     RepoNotFound { detail: String },
@@ -38,6 +40,14 @@ pub(crate) enum XrpcError {
 impl IntoResponse for XrpcError {
     fn into_response(self) -> Response {
         let (status, error, message) = match self {
+            Self::Busy(reason) => {
+                metrics::counter!("gitmirror_xrpc_rejected_total", "reason" => reason).increment(1);
+                (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "RateLimitExceeded",
+                    "mirror is busy, try again in a moment".to_owned(),
+                )
+            }
             Self::InvalidRequest(m) => (StatusCode::BAD_REQUEST, "InvalidRequest", m),
             Self::NotFound(m) => (StatusCode::NOT_FOUND, "NotFound", m),
             Self::RepoNotFound { detail } => {
@@ -157,6 +167,11 @@ impl IntoResponse for XrpcError {
         };
         let mut response =
             (status, Json(json!({ "error": error, "message": message }))).into_response();
+        if status == StatusCode::TOO_MANY_REQUESTS {
+            let headers = response.headers_mut();
+            headers.insert(header::RETRY_AFTER, HeaderValue::from_static("2"));
+            headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        }
         response.extensions_mut().insert(ErrorKind(error));
         response
     }

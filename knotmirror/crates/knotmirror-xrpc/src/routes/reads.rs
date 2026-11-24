@@ -23,7 +23,12 @@ use sha2::{Digest as _, Sha256};
 use tracing::{error, warn};
 
 use crate::routes::git::{GixSignature, allocation_limited, find_commit};
-use crate::{AppState, archive, error::XrpcError, last_commit, metrics::BlockingKind, sniff};
+use crate::{
+    AppState, archive,
+    blocking::{BlockingKind, BlockingPool, blocking},
+    error::XrpcError,
+    last_commit, sniff,
+};
 
 const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 const MUTABLE: &str = "private, no-store";
@@ -213,6 +218,7 @@ fn hydrate_all(
 }
 
 async fn last_commits(
+    pool: &BlockingPool,
     repo: gix::Repository,
     head: ObjectId,
     pathspec: String,
@@ -220,7 +226,7 @@ async fn last_commits(
     show_trees: bool,
 ) -> Result<HashMap<BString, org_tangled::git::Commit>, XrpcError> {
     let deadline = Instant::now() + last_commit::BUDGET;
-    crate::metrics::blocking(BlockingKind::Git, move || {
+    blocking(pool, BlockingKind::LongGit, move || {
         let found = last_commit::walk(
             &repo,
             head,
@@ -232,7 +238,6 @@ async fn last_commits(
         hydrate_all(&repo, &found)
     })
     .await
-    .map_err(|e| XrpcError::Internal(e.to_string()))
 }
 pub(crate) async fn get_merge_base(
     State(state): State<AppState>,
@@ -246,11 +251,10 @@ pub(crate) async fn get_merge_base(
 > {
     let repo = open_repos(&state, &args.repos)?;
     let (base, head) = (args.base.to_string(), args.head.to_string());
-    let commit = crate::metrics::blocking(BlockingKind::Git, move || {
+    let commit = blocking(&state.blocking, BlockingKind::LongGit, move || {
         merge_base_inner(&repo, &base, &head)
     })
-    .await
-    .map_err(|e| XrpcError::Internal(e.to_string()))??;
+    .await??;
 
     Ok((
         cache_header(IMMUTABLE),
@@ -358,7 +362,7 @@ pub(crate) async fn get_entry(
         ));
     }
 
-    let (repo, head, mut output) = crate::metrics::blocking(BlockingKind::Git, move || {
+    let (repo, head, mut output) = blocking(&state.blocking, BlockingKind::Git, move || {
         let head = resolve_commit(&repo, &refspec)?;
         let (kind, oid) = {
             let entry = repo
@@ -394,11 +398,10 @@ pub(crate) async fn get_entry(
             },
         ))
     })
-    .await
-    .map_err(|e| XrpcError::Internal(e.to_string()))??;
+    .await??;
 
     let path = args.path.trim_matches('/').to_owned();
-    output.last_commit = last_commits(repo, head, path.clone(), 0, false)
+    output.last_commit = last_commits(&state.blocking, repo, head, path.clone(), 0, false)
         .await?
         .remove(path.as_bytes().as_bstr());
 
@@ -427,7 +430,7 @@ pub(crate) async fn get_tree(
         .to_owned();
 
     let path = tree_path.clone();
-    let (repo, head, entries) = crate::metrics::blocking(BlockingKind::Git, move || {
+    let (repo, head, entries) = blocking(&state.blocking, BlockingKind::Git, move || {
         let head = resolve_commit(&repo, &refspec)?;
         let entries = {
             let root = repo
@@ -471,13 +474,20 @@ pub(crate) async fn get_tree(
         };
         Ok::<_, XrpcError>((repo, head, entries))
     })
-    .await
-    .map_err(|e| XrpcError::Internal(e.to_string()))??;
+    .await??;
 
     // `git last-modified -t --max-depth=1 -- <dir>`; without a pathspec git counts depth from the
     // top-level entries, so the root is `--max-depth=0` and reports no commit for itself.
     let max_depth = if tree_path.is_empty() { 0 } else { 1 };
-    let mut found = last_commits(repo, head, tree_path.clone(), max_depth, true).await?;
+    let mut found = last_commits(
+        &state.blocking,
+        repo,
+        head,
+        tree_path.clone(),
+        max_depth,
+        true,
+    )
+    .await?;
 
     let entries = entries
         .into_iter()
@@ -545,7 +555,7 @@ pub(crate) async fn get_blob(
         .unwrap_or(false)
         .then(|| content_disposition(path.rsplit('/').next().unwrap_or(&path)));
     let lookup = path.clone();
-    let contents = crate::metrics::blocking(BlockingKind::Git, move || {
+    let contents = blocking(&state.blocking, BlockingKind::Git, move || {
         let head = resolve_commit(&repo, &refspec)?;
         let entry = repo
             .find_commit(head)
@@ -573,8 +583,7 @@ pub(crate) async fn get_blob(
                 }
             })
     })
-    .await
-    .map_err(|e| XrpcError::Internal(e.to_string()))??;
+    .await??;
 
     let disposition = disposition.map(|value| (header::CONTENT_DISPOSITION, value));
     if contents.len() as u64 > LARGE_BLOB {
@@ -673,7 +682,7 @@ pub(crate) async fn list_branches(
     let repo = open(&state, &args.repo)?;
     let (offset, limit) = page(args.limit, args.cursor.as_deref())?;
 
-    crate::metrics::blocking(BlockingKind::Git, move || {
+    blocking(&state.blocking, BlockingKind::Git, move || {
         let platform = repo.references().map_err(internal)?;
         let mut rows = Vec::new();
         let mut total = 0;
@@ -722,8 +731,7 @@ pub(crate) async fn list_branches(
             extra_data: Default::default(),
         })
     })
-    .await
-    .map_err(internal)?
+    .await?
     .map(XrpcResponse)
 }
 
@@ -792,7 +800,7 @@ pub(crate) async fn list_tags(
     let repo = open(&state, &args.repo)?;
     let (offset, limit) = page(args.limit, args.cursor.as_deref())?;
 
-    crate::metrics::blocking(BlockingKind::Git, move || {
+    blocking(&state.blocking, BlockingKind::Git, move || {
         let platform = repo.references().map_err(internal)?;
         let mut rows = Vec::new();
         let mut total = 0;
@@ -811,8 +819,7 @@ pub(crate) async fn list_tags(
             extra_data: Default::default(),
         })
     })
-    .await
-    .map_err(internal)?
+    .await?
     .map(XrpcResponse)
 }
 
@@ -826,7 +833,7 @@ pub(crate) async fn get_ref(
     let path = state.layout.repo_path(&args.repo);
     let name = args.r#ref.to_string();
 
-    crate::metrics::blocking(BlockingKind::Git, move || {
+    blocking(&state.blocking, BlockingKind::LongGit, move || {
         let not_found = |detail: &str| XrpcError::RefNotFound {
             rev: name.clone(),
             detail: detail.to_owned(),
@@ -865,8 +872,7 @@ pub(crate) async fn get_ref(
             extra_data: Default::default(),
         })
     })
-    .await
-    .map_err(internal)?
+    .await?
     .map(XrpcResponse)
 }
 
@@ -918,12 +924,12 @@ fn content_disposition(filename: &str) -> String {
     format!("attachment; filename=\"{fallback}\"; filename*=utf-8''{encoded}")
 }
 
-struct ChannelWriter(tokio::sync::mpsc::Sender<std::io::Result<Vec<u8>>>);
+struct ChannelWriter(tokio::sync::mpsc::Sender<Vec<u8>>);
 
 impl Write for ChannelWriter {
     fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
         self.0
-            .blocking_send(Ok(data.to_vec()))
+            .blocking_send(data.to_vec())
             .map_err(|_| std::io::Error::from(std::io::ErrorKind::BrokenPipe))?;
         Ok(data.len())
     }
@@ -934,28 +940,31 @@ impl Write for ChannelWriter {
 }
 
 /// a failure part way cuts the body short
-fn stream_body(
+async fn stream_body(
+    pool: &BlockingPool,
     what: &'static str,
     write: impl FnOnce(BufWriter<ChannelWriter>) -> anyhow::Result<()> + Send + 'static,
-) -> Body {
+) -> Result<Body, XrpcError> {
     let (tx, rx) = tokio::sync::mpsc::channel(8);
-    let errors = tx.clone();
-    tokio::spawn(async move {
-        let written = crate::metrics::blocking(BlockingKind::Git, move || {
+    let task = pool
+        .spawn(BlockingKind::LongGit, move || {
             write(BufWriter::with_capacity(STREAM_CHUNK, ChannelWriter(tx)))
         })
-        .await;
-        let error = match written {
-            Ok(Ok(())) => return,
+        .await?;
+    let chunks = futures_lite::stream::unfold(Some((rx, task)), move |state| async move {
+        let (mut rx, task) = state?;
+        if let Some(chunk) = rx.recv().await {
+            return Some((Ok(chunk), Some((rx, task))));
+        }
+        let error = match task.await {
+            Ok(Ok(())) => return None,
             Ok(Err(error)) => error.to_string(),
             Err(error) => error.to_string(),
         };
         warn!(%error, what, "response stream failed");
-        let _ = errors.send(Err(std::io::Error::other(error))).await;
+        Some((Err(std::io::Error::other(error)), None))
     });
-    Body::from_stream(futures_lite::stream::unfold(rx, |mut rx| async move {
-        rx.recv().await.map(|chunk| (chunk, rx))
-    }))
+    Ok(Body::from_stream(chunks))
 }
 
 pub(crate) async fn get_archive(
@@ -982,7 +991,7 @@ pub(crate) async fn get_archive(
     };
     let limit = state.max_archive_bytes;
 
-    let (repo, commit, tree, time) = crate::metrics::blocking(BlockingKind::Git, move || {
+    let (repo, commit, tree, time) = blocking(&state.blocking, BlockingKind::LongGit, move || {
         let commit = resolve_commit(&repo, &refspec)?;
         let (tree, time) = {
             let found = repo.find_commit(commit).map_err(internal)?;
@@ -992,8 +1001,7 @@ pub(crate) async fn get_archive(
         archive::bound_source(&repo, tree, limit)?;
         Ok::<_, XrpcError>((repo, commit, tree, time))
     })
-    .await
-    .map_err(internal)??;
+    .await??;
 
     let etag = archive_etag(args.repo.as_str(), commit, &format, &prefix);
     if etag_matches(&headers, &etag) {
@@ -1014,10 +1022,13 @@ pub(crate) async fn get_archive(
     };
     // TODO(boltless): serve a spooled file with `tower_http::services::ServeFile` for resumable archives
     let tree_prefix = prefix.clone();
-    let body = stream_body("archive", move |out| match format.as_str() {
-        "zip" => archive::write_zip(&repo, tree, &tree_prefix, time, limit, out),
-        _ => archive::write_tar_gz(&repo, tree, &tree_prefix, time, limit, out),
-    });
+    let body = stream_body(&state.blocking, "archive", move |out| {
+        match format.as_str() {
+            "zip" => archive::write_zip(&repo, tree, &tree_prefix, time, limit, out),
+            _ => archive::write_tar_gz(&repo, tree, &tree_prefix, time, limit, out),
+        }
+    })
+    .await?;
 
     Ok((
         StatusCode::OK,
@@ -1044,7 +1055,7 @@ pub(crate) async fn format_patch(
     let cache = cache_control(&[&from, &to]);
     let max_blob_bytes = state.max_blob_bytes;
 
-    let (repo, commits) = crate::metrics::blocking(BlockingKind::Git, move || {
+    let (repo, commits) = blocking(&state.blocking, BlockingKind::LongGit, move || {
         let revision = |rev: &str| {
             resolve_commit(&repo, rev).map_err(|error| match error {
                 XrpcError::RefNotFound { rev, .. } => XrpcError::RevisionNotFound { rev },
@@ -1056,10 +1067,9 @@ pub(crate) async fn format_patch(
             crate::format_patch::series(&repo, from, to, crate::format_patch::MAX_PATCH_COMMITS)?;
         Ok::<_, XrpcError>((repo, commits))
     })
-    .await
-    .map_err(internal)??;
+    .await??;
 
-    let body = stream_body("patch", move |mut out| {
+    let body = stream_body(&state.blocking, "patch", move |mut out| {
         crate::format_patch::write_series(
             &repo,
             &commits,
@@ -1068,7 +1078,8 @@ pub(crate) async fn format_patch(
             &mut out,
         )?;
         Ok(out.flush()?)
-    });
+    })
+    .await?;
     Ok((
         StatusCode::OK,
         [
@@ -1089,9 +1100,10 @@ pub(crate) async fn list_languages(
     let refspec = args.r#ref.as_deref().unwrap_or("HEAD").to_owned();
 
     let spec = refspec.clone();
-    let commit = crate::metrics::blocking(BlockingKind::Git, move || resolve_commit(&repo, &spec))
-        .await
-        .map_err(internal)??;
+    let commit = blocking(&state.blocking, BlockingKind::Git, move || {
+        resolve_commit(&repo, &spec)
+    })
+    .await??;
 
     let did = args.repo;
     let commit_hex = commit.to_string();
@@ -1107,7 +1119,7 @@ pub(crate) async fn list_languages(
         }
         None => {
             let path = state.layout.repo_path(&did);
-            crate::metrics::blocking(BlockingKind::Git, move || {
+            blocking(&state.blocking, BlockingKind::LongGit, move || {
                 let repo = knot_git::Repo::open(path).map_err(internal)?;
                 let sizes = knot_langs::analyze(
                     repo.reads(),
@@ -1127,8 +1139,7 @@ pub(crate) async fn list_languages(
                         .collect::<Vec<_>>(),
                 )
             })
-            .await
-            .map_err(internal)??
+            .await??
         }
     };
 
@@ -1189,6 +1200,46 @@ fn language_list(mut sizes: Vec<(String, i64)>) -> Vec<list_languages::Language>
 }
 
 #[cfg(test)]
+mod stream_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn dropping_an_unread_body_unblocks_its_writer() {
+        let pool = BlockingPool::new(2);
+        let (done, disconnected) = tokio::sync::oneshot::channel();
+        let body = stream_body(&pool, "test", move |mut out| {
+            let chunk = vec![0; STREAM_CHUNK];
+            let error = loop {
+                if let Err(error) = out.write_all(&chunk) {
+                    break error;
+                }
+            };
+            done.send(error.kind()).unwrap();
+            Ok(())
+        })
+        .await
+        .unwrap();
+        let next = stream_body(&pool, "test", |_| Ok(())).await;
+        assert!(matches!(next, Err(XrpcError::Busy("long"))));
+        drop(body);
+        assert_eq!(disconnected.await.unwrap(), std::io::ErrorKind::BrokenPipe);
+    }
+
+    #[tokio::test]
+    async fn a_failed_writer_is_not_a_clean_end_of_body() {
+        let pool = BlockingPool::new(2);
+        let body = stream_body(&pool, "test", |mut out| {
+            out.write_all(b"partial")?;
+            out.flush()?;
+            anyhow::bail!("could not finish")
+        })
+        .await
+        .unwrap();
+        assert!(axum::body::to_bytes(body, 1024).await.is_err());
+    }
+}
+
+#[cfg(test)]
 mod format_patch_tests {
     use std::path::Path;
     use std::process::Command;
@@ -1222,6 +1273,7 @@ mod format_patch_tests {
     }
 
     struct Mirror {
+        requests: Arc<tokio::sync::Semaphore>,
         _root: tempfile::TempDir,
         url: String,
         commits: Vec<String>,
@@ -1283,10 +1335,12 @@ mod format_patch_tests {
             1 << 20,
             1 << 20,
         );
+        let requests = state.requests.clone();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, crate::router(state)).await });
         Mirror {
+            requests,
             _root: root,
             url,
             commits,
@@ -1319,6 +1373,30 @@ mod format_patch_tests {
             self.get(&[("repo", REPO), ("from", from), ("to", to)])
                 .await
         }
+    }
+
+    #[tokio::test]
+    async fn a_full_mirror_refuses_xrpc_but_still_answers_for_its_did() {
+        let mirror = mirror().await;
+        let slots = mirror.requests.available_permits().try_into().unwrap();
+        let held = mirror.requests.try_acquire_many(slots).unwrap();
+        let response = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            mirror.blob("file.txt", None),
+        )
+        .await
+        .expect("a full mirror should not wait for a slot");
+        assert_eq!(response.status(), 429);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        assert_eq!(response.headers()["retry-after"], "2");
+        assert_eq!(error_name(response).await, "RateLimitExceeded");
+
+        let did = reqwest::get(format!("{}/.well-known/did.json", mirror.url))
+            .await
+            .unwrap();
+        assert_eq!(did.status(), 404);
+        drop(held);
+        assert_eq!(mirror.blob("file.txt", None).await.status(), 200);
     }
 
     async fn error_name(response: reqwest::Response) -> String {

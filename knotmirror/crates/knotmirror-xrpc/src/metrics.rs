@@ -6,7 +6,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
-use metrics::{counter, gauge, histogram};
+use metrics::{Gauge, counter, gauge, histogram};
 use metrics_exporter_prometheus::{Matcher, PrometheusBuilder, PrometheusHandle};
 use std::sync::OnceLock;
 use std::time::Instant;
@@ -69,6 +69,10 @@ fn describe_metrics() {
         "gitmirror_xrpc_requests_total",
         "Total number of XRPC requests"
     );
+    metrics::describe_counter!(
+        "gitmirror_xrpc_rejected_total",
+        "XRPC requests refused at capacity"
+    );
     metrics::describe_histogram!(
         "gitmirror_xrpc_duration_seconds",
         "XRPC request duration in seconds"
@@ -79,7 +83,7 @@ fn describe_metrics() {
     );
     metrics::describe_gauge!(
         "gitmirror_blocking_queued",
-        "Tasks waiting for a thread on the blocking pool"
+        "Tasks waiting for a blocking pool slot or thread"
     );
     metrics::describe_gauge!(
         "gitmirror_blocking_running",
@@ -87,7 +91,7 @@ fn describe_metrics() {
     );
     metrics::describe_histogram!(
         "gitmirror_blocking_queue_wait_seconds",
-        "Time a task spent waiting for a blocking-pool thread"
+        "Time from joining the blocking queue to starting work"
     );
     metrics::describe_gauge!(
         "gitmirror_sync_repos",
@@ -189,52 +193,6 @@ mod tests {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(crate) enum BlockingKind {
-    Git,
-    Transport,
-}
-
-impl BlockingKind {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Git => "git",
-            Self::Transport => "transport",
-        }
-    }
-}
-
-struct RunningGuard(&'static str);
-
-impl Drop for RunningGuard {
-    fn drop(&mut self) {
-        gauge!("gitmirror_blocking_running", "kind" => self.0).decrement(1);
-    }
-}
-
-pub(crate) async fn blocking<T>(
-    kind: BlockingKind,
-    f: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, tokio::task::JoinError>
-where
-    T: Send + 'static,
-{
-    let kind = kind.as_str();
-    let queued_at = Instant::now();
-    gauge!("gitmirror_blocking_queued", "kind" => kind).increment(1);
-
-    #[allow(clippy::disallowed_methods)]
-    tokio::task::spawn_blocking(move || {
-        gauge!("gitmirror_blocking_queued", "kind" => kind).decrement(1);
-        histogram!("gitmirror_blocking_queue_wait_seconds", "kind" => kind)
-            .record(queued_at.elapsed().as_secs_f64());
-        gauge!("gitmirror_blocking_running", "kind" => kind).increment(1);
-        let _running = RunningGuard(kind);
-        f()
-    })
-    .await
-}
-
 pub fn router() -> Router {
     Router::new().route("/metrics", get(metrics_handler))
 }
@@ -258,19 +216,18 @@ pub async fn metrics_handler() -> impl IntoResponse {
     }
 }
 
-struct InFlightGuard {
-    method: &'static str,
-    path: String,
+pub(crate) struct GaugeGuard(Gauge);
+
+impl GaugeGuard {
+    pub(crate) fn enter(gauge: Gauge) -> Self {
+        gauge.increment(1);
+        Self(gauge)
+    }
 }
 
-impl Drop for InFlightGuard {
+impl Drop for GaugeGuard {
     fn drop(&mut self) {
-        gauge!(
-            "gitmirror_xrpc_in_flight",
-            "method" => self.method,
-            "path" => self.path.clone()
-        )
-        .decrement(1);
+        self.0.decrement(1);
     }
 }
 
@@ -290,16 +247,11 @@ pub async fn metrics_middleware(request: Request<axum::body::Body>, next: Next) 
         duration_ms = tracing::field::Empty,
     );
 
-    gauge!(
+    let _in_flight = GaugeGuard::enter(gauge!(
         "gitmirror_xrpc_in_flight",
         "method" => method,
         "path" => path.clone()
-    )
-    .increment(1);
-    let _in_flight = InFlightGuard {
-        method,
-        path: path.clone(),
-    };
+    ));
 
     let response = next.run(request).instrument(span.clone()).await;
 

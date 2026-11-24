@@ -1,4 +1,5 @@
 mod archive;
+mod blocking;
 mod committers;
 mod did_ext;
 mod diff;
@@ -16,6 +17,9 @@ use std::{path::PathBuf, sync::Arc};
 
 use axum::{
     Router,
+    extract::{Request, State},
+    middleware::Next,
+    response::{IntoResponse as _, Response},
     routing::{get, post},
 };
 use bobbin_runtime::{Clock, ReqwestHttp};
@@ -24,15 +28,20 @@ use jacquard_common::service_auth::ServiceAuthClaims;
 use jacquard_identity::JacquardResolver;
 use knotmirror_git::layout::Layout;
 use tangled_axum::atproto::{AtprotoService, ClaimsPolicy, Verified};
+use tokio::sync::Semaphore;
 
+use crate::blocking::BlockingPool;
 use crate::committers::Committers;
 pub use crate::committers::Deliberi;
+use crate::error::XrpcError;
 pub use crate::signer::ServiceSigner;
 
 pub(crate) type Directory = JacquardResolver<ReqwestHttp>;
 
 #[derive(Clone)]
 pub struct AppState {
+    requests: Arc<Semaphore>,
+    pub(crate) blocking: BlockingPool,
     pub(crate) db: knotmirror_db::Db,
     pub(crate) layout: Arc<Layout>,
     pub(crate) http: reqwest::Client,
@@ -62,7 +71,10 @@ impl AppState {
         max_archive_bytes: u64,
     ) -> Self {
         let layout = Arc::new(Layout::new((*repo_base).clone()));
+        let cores = std::thread::available_parallelism().map_or(1, usize::from);
         Self {
+            requests: Arc::new(Semaphore::new(2 * cores)),
+            blocking: BlockingPool::new(cores + cores.div_ceil(2)),
             db,
             layout,
             http,
@@ -106,11 +118,17 @@ impl AtprotoService for AppState {
     }
 }
 
+async fn admit(State(slots): State<Arc<Semaphore>>, request: Request, next: Next) -> Response {
+    let Ok(_slot) = slots.try_acquire() else {
+        return XrpcError::Busy("requests").into_response();
+    };
+    next.run(request).await
+}
+
 #[rustfmt::skip]
 pub fn router(state: AppState) -> Router {
     use routes::*;
     Router::new()
-        .route("/.well-known/did.json", get(activity::did_document))
         .route("/xrpc/sh.tangled.git.temp2.getBlame", get(git::get_blame))
         .route("/xrpc/sh.tangled.git.temp2.getCommitStats", get(activity::get_commit_stats))
         .route("/xrpc/sh.tangled.git.temp2.getDiff", get(git::get_diff))
@@ -134,6 +152,8 @@ pub fn router(state: AppState) -> Router {
         .route("/xrpc/org.tangled.temp.git.listCommitsByRef", get(git::list_commits_by_ref))
         .route("/xrpc/org.tangled.temp.git.listTags", get(reads::list_tags))
         .route("/xrpc/org.tangled.temp.git.syncFork", post(git::sync_fork))
+        .route_layer(axum::middleware::from_fn_with_state(state.requests.clone(), admit))
+        .route("/.well-known/did.json", get(activity::did_document))
         .layer(axum::middleware::from_fn(metrics::metrics_middleware))
         .with_state(state)
 }

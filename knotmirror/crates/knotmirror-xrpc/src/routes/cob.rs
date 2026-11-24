@@ -14,7 +14,11 @@ use knot_types::{ChangeId, CobId, Oid, SubjectNumber, TypeName, UnixSeconds};
 use lexicons::org_tangled::temp::repo::list_record_origins;
 use lexicons::sh_tangled::repo::list_cob_versions;
 
-use crate::{AppState, error::XrpcError, metrics::BlockingKind};
+use crate::{
+    AppState,
+    blocking::{BlockingKind, blocking},
+    error::XrpcError,
+};
 
 const DEFAULT_LIMIT: i64 = 100;
 const MAX_LIMIT: i64 = 500;
@@ -70,7 +74,7 @@ pub(crate) async fn list_cob_versions(
         });
     }
 
-    crate::metrics::blocking(BlockingKind::Git, move || {
+    blocking(&state.blocking, BlockingKind::Git, move || {
         let repo = knot_git::Repo::open(&path).map_err(|e| XrpcError::RepoNotFound {
             detail: e.to_string(),
         })?;
@@ -108,8 +112,7 @@ pub(crate) async fn list_cob_versions(
             extra_data: Default::default(),
         })
     })
-    .await
-    .map_err(internal)?
+    .await?
     .map(XrpcResponse)
 }
 
@@ -138,7 +141,7 @@ pub(crate) async fn list_record_origins(
         .transpose()?;
     let path = state.layout.repo_path(&did);
 
-    crate::metrics::blocking(BlockingKind::Git, move || {
+    blocking(&state.blocking, BlockingKind::Git, move || {
         let (page, more) = origins_page(&path, &type_name, limit as usize, after.as_deref())?;
         let cursor = more
             .then(|| page.last().map(|(rkey, _)| rkey.to_smolstr()))
@@ -168,8 +171,7 @@ pub(crate) async fn list_record_origins(
             extra_data: Default::default(),
         })
     })
-    .await
-    .map_err(internal)?
+    .await?
     .map(XrpcResponse)
 }
 

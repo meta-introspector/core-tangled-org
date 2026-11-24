@@ -32,7 +32,13 @@ use tracing::{info, warn};
 
 use crate::did_ext::DidDocumentExt as _;
 use crate::routes::reads::open_repos;
-use crate::{AppState, diff, error::XrpcError, last_commit, metrics::BlockingKind};
+use crate::{
+    AppState,
+    blocking::{BlockingKind, blocking},
+    diff,
+    error::XrpcError,
+    last_commit,
+};
 use knotmirror_types::KnotRepoUrl as _;
 
 const DEFAULT_LIMIT: u32 = 50;
@@ -579,7 +585,7 @@ pub(crate) async fn get_blame(
     tracing::Span::current().record("repo", args.repo.as_str());
     let repo_path = state.layout.repo_path(&args.repo);
     let deadline = Instant::now() + BLAME_TIMEOUT;
-    let task = crate::metrics::blocking(BlockingKind::Git, move || {
+    let task = blocking(&state.blocking, BlockingKind::LongGit, move || {
         get_blame_inner(
             &repo_path,
             args.r#ref.as_ref(),
@@ -589,8 +595,7 @@ pub(crate) async fn get_blame(
     });
     timeout(BLAME_TIMEOUT, task)
         .await
-        .map_err(|_| XrpcError::BlameTimeout)?
-        .map_err(|e| XrpcError::Internal(e.to_string()))?
+        .map_err(|_| XrpcError::BlameTimeout)??
         .map(XrpcResponse)
 }
 
@@ -632,13 +637,12 @@ pub(crate) async fn get_diff(
     let head = find_commit(&scratch, args.head_commit.as_ref())?;
 
     let limits = DiffLimits::starting_now();
-    let task = crate::metrics::blocking(BlockingKind::Git, move || {
+    let task = blocking(&state.blocking, BlockingKind::LongGit, move || {
         get_diff_inner(&scratch, base, head, limits)
     });
     timeout(DIFF_TIMEOUT, task)
         .await
-        .map_err(|_| XrpcError::DiffTimeout)?
-        .map_err(|e| XrpcError::Internal(e.to_string()))?
+        .map_err(|_| XrpcError::DiffTimeout)??
         .map(|diffs| {
             XrpcResponse(get_diff::GetDiffOutput {
                 diffs,
@@ -688,7 +692,7 @@ pub(crate) async fn get_interdiff(
         .open_scratch(&[&args.head_repo, &args.base_repo])?;
 
     let limits = DiffLimits::starting_now();
-    let task = crate::metrics::blocking(BlockingKind::Git, move || {
+    let task = blocking(&state.blocking, BlockingKind::LongGit, move || {
         get_interdiff_inner(
             &scratch,
             (from_base_id, from_head_id),
@@ -698,8 +702,7 @@ pub(crate) async fn get_interdiff(
     });
     timeout(DIFF_TIMEOUT, task)
         .await
-        .map_err(|_| XrpcError::DiffTimeout)?
-        .map_err(|e| XrpcError::Internal(e.to_string()))?
+        .map_err(|_| XrpcError::DiffTimeout)??
         .map(|diffs| {
             XrpcResponse(get_interdiff::GetInterdiffOutput {
                 diffs,
@@ -875,11 +878,10 @@ pub(crate) async fn list_commits(
 ) -> Result<XrpcResponse<list_commits::ListCommitsRequest>, XrpcError> {
     let repo = open_repos(&state, &args.repos)?;
     let stats = state.stats.clone();
-    crate::metrics::blocking(BlockingKind::Git, move || {
+    blocking(&state.blocking, BlockingKind::LongGit, move || {
         list_commits_inner(&repo, &stats, args, None)
     })
-    .await
-    .map_err(|e| XrpcError::Internal(e.to_string()))?
+    .await?
     .map(|commits| {
         XrpcResponse(list_commits::ListCommitsOutput {
             commits,
@@ -918,7 +920,7 @@ pub(crate) async fn list_commits_by_ref(
 ) -> Result<XrpcResponse<list_commits_by_ref::ListCommitsByRefRequest>, XrpcError> {
     let repo = open_repos(&state, std::slice::from_ref(&args.repo))?;
     let stats = state.stats.clone();
-    crate::metrics::blocking(BlockingKind::Git, move || {
+    blocking(&state.blocking, BlockingKind::LongGit, move || {
         let ranges = resolve_ref_ranges(&repo, args.ranges.as_deref().unwrap_or_default())?;
         let deadline = Instant::now() + last_commit::BUDGET;
         let path_log = args
@@ -938,8 +940,7 @@ pub(crate) async fn list_commits_by_ref(
             path_log.as_ref(),
         )
     })
-    .await
-    .map_err(|e| XrpcError::Internal(e.to_string()))?
+    .await?
     .map(|commits| {
         XrpcResponse(list_commits_by_ref::ListCommitsByRefOutput {
             commits,
@@ -962,11 +963,10 @@ pub(crate) async fn merge_check(
     let target = find_commit(&scratch, params.target_commit.as_ref())?;
     let source = find_commit(&scratch, params.source_commit.as_ref())?;
 
-    crate::metrics::blocking(BlockingKind::Git, move || {
+    blocking(&state.blocking, BlockingKind::LongGit, move || {
         crate::merge::merge_check(&scratch, target, source)
     })
-    .await
-    .map_err(|e| XrpcError::Internal(e.to_string()))?
+    .await?
     .map(XrpcResponse)
     .map_err(|e| XrpcError::Internal(e.to_string()))
 }
@@ -1031,7 +1031,7 @@ pub(crate) async fn merge_commit(
     // loose connection between handshake & git-receive-pack calls.
     // TODO(boltless): implement `gix_transport::async_io_send` or something like that.
     let runtime = tokio::runtime::Handle::current();
-    let (merged, statuses) = crate::metrics::blocking(BlockingKind::Transport, move || {
+    let (merged, statuses) = blocking(&state.blocking, BlockingKind::Transport, move || {
         // 3. merge
         let merged = match merge_style {
             MergeStyle::Rebase => scratch.rebase(source_commit_id, target_commit_id, committer),
@@ -1081,8 +1081,7 @@ pub(crate) async fn merge_commit(
             .map_err(|e| XrpcError::Internal(format!("{remote}: {e}")))?;
         Ok::<_, XrpcError>((merged, statuses))
     })
-    .await
-    .map_err(|e| XrpcError::Internal(e.to_string()))??;
+    .await??;
 
     if let Some(reason) = statuses.iter().find_map(|s| s.status.as_ref().err()) {
         return Err(XrpcError::PushRejected(reason.to_string()));
@@ -1141,7 +1140,7 @@ pub(crate) async fn delete_branch(
     // NOTE: see note from `merge_commit()`.
     // TODO(boltless): implement `gix_transport::async_io_send` or something like that.
     let runtime = tokio::runtime::Handle::current();
-    let statuses = crate::metrics::blocking(BlockingKind::Transport, move || {
+    let statuses = blocking(&state.blocking, BlockingKind::Transport, move || {
         let mut transport = crate::git_transport::HttpTransport::new(http, remote.clone(), token);
         let mut session = runtime
             .block_on(gix_receive_pack::Session::handshake(
@@ -1169,8 +1168,7 @@ pub(crate) async fn delete_branch(
             ))
             .map_err(|e| XrpcError::Internal(format!("{remote}: {e}")))
     })
-    .await
-    .map_err(|e| XrpcError::Internal(e.to_string()))??;
+    .await??;
 
     if let Some(reason) = statuses.iter().find_map(|s| s.status.as_ref().err()) {
         return Err(XrpcError::PushRejected(reason.to_string()));
@@ -1222,7 +1220,7 @@ pub(crate) async fn sync_fork(
     // NOTE: see note from `merge_commit()`.
     // TODO(boltless): implement `gix_transport::async_io_send` or something like that.
     let runtime = tokio::runtime::Handle::current();
-    let statuses = crate::metrics::blocking(BlockingKind::Transport, move || {
+    let statuses = blocking(&state.blocking, BlockingKind::Transport, move || {
         let mut transport = crate::git_transport::HttpTransport::new(http, remote.clone(), token);
         let mut session = runtime
             .block_on(gix_receive_pack::Session::handshake(
@@ -1264,8 +1262,7 @@ pub(crate) async fn sync_fork(
             ))
             .map_err(|e| XrpcError::Internal(format!("{remote}: {e}")))
     })
-    .await
-    .map_err(|e| XrpcError::Internal(e.to_string()))??;
+    .await??;
 
     if let Some(reason) = statuses.iter().find_map(|s| s.status.as_ref().err()) {
         return Err(XrpcError::PushRejected(reason.to_string()));
