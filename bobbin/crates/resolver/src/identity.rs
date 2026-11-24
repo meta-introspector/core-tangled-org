@@ -22,7 +22,7 @@ use tracing::debug;
 use url::Url;
 
 use crate::SlingshotProbe;
-use crate::hydrant::HydrantClient;
+use crate::hydrant::{HydrantClient, HydrantError};
 
 const WARM_CONCURRENCY: usize = 128;
 // how long a failed lookup suppresses another attempt for that did
@@ -275,6 +275,13 @@ impl IdentityResolver {
 
     /// the knot host a repo did names, `None` when it names none or hydrant can't say
     pub async fn repo_knot(&self, did: &Did<DefaultStr>) -> Option<String> {
+        self.resolve_repo_knot(did).await.ok().flatten()
+    }
+
+    pub async fn resolve_repo_knot(
+        &self,
+        did: &Did<DefaultStr>,
+    ) -> Result<Option<String>, HydrantError> {
         let now = self.clock.as_ref().map(|clock| clock.now_instant());
         let cached = self.knots.read_sync(did, |_, entry| entry.clone());
         if let Some(entry) = cached
@@ -283,15 +290,15 @@ impl IdentityResolver {
                 .zip(now)
                 .is_none_or(|(expires, now)| now < expires)
         {
-            return entry.knot;
+            return Ok(entry.knot);
         }
-        let knot = self
-            .hydrant
-            .as_ref()?
+        let Some(hydrant) = &self.hydrant else {
+            return Ok(None);
+        };
+        let knot = hydrant
             .repo_knot(did)
             .await
-            .inspect_err(|error| debug!(did = did.as_str(), %error, "knot lookup failed"))
-            .ok()?;
+            .inspect_err(|error| debug!(did = did.as_str(), %error, "knot lookup failed"))?;
         let expires = now.map(|now| now + KNOT_TTL);
         self.knots.upsert_sync(
             did.clone(),
@@ -300,7 +307,7 @@ impl IdentityResolver {
                 expires,
             },
         );
-        knot
+        Ok(knot)
     }
 
     fn enqueue(&self, did: &Did<DefaultStr>) {

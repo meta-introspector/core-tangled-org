@@ -17,6 +17,7 @@
 	import OctagonAlert from "$icon/octagon-alert";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
+	import { sentence } from "#lib/format.ts";
 	import { repoCard } from "#lib/seo/og.ts";
 	import { markdownToText } from "#lib/markup/text.ts";
 	import { toLanguageSlices } from "#lib/api/repoIndex.ts";
@@ -193,7 +194,7 @@
 		const { status, message } = failureOf(cause);
 		// a bare xrpc error code like "UpstreamFailed" means nothing to a reader
 		if (message && message !== GENERIC_MESSAGE && !/^[A-Z][A-Za-z]*$/.test(message)) {
-			return message;
+			return sentence(message);
 		}
 		switch (status) {
 			case 502:

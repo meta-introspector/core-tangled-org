@@ -1530,6 +1530,17 @@ impl EdgeStore {
             .flatten()
     }
 
+    pub fn has_source(&self, key: &EdgeKey, source: &AtUri<DefaultStr>) -> bool {
+        let (Some(key), Some(source)) = (self.lookup_key(key), self.lookup_source(source)) else {
+            return false;
+        };
+        self.reverse
+            .read_sync(&source, |_, entries| {
+                entries.iter().any(|entry| entry.key_id == key)
+            })
+            .unwrap_or(false)
+    }
+
     pub fn sources_for(&self, key: &EdgeKey) -> Vec<AtUri<DefaultStr>> {
         self.lookup_key(key)
             .and_then(|id| {

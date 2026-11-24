@@ -1,173 +1,102 @@
 import { isDid, isHandle } from "@atcute/lexicons/syntax";
 import { error, redirect } from "@sveltejs/kit";
 import { tryHostForKnot } from "#lib/api/_request.ts";
-import { NO_ACCESS, resolveRepoAccess } from "#lib/api/access.ts";
-import { createBobbinClient } from "#lib/api/client.ts";
-import { getStarRkey, getSubscriptionRkey } from "#lib/api/graph.ts";
-import { canonicalHandle, profileIdentifier, resolveMiniDoc } from "#lib/api/identity.ts";
-import { early, hold, orNull, settle, stream, toHttpError } from "#lib/api/load.ts";
-import type { RepoRecord } from "#lib/api/records.ts";
-import { resolveRepoByName, resolveRepoByRepoDid } from "#lib/api/repo.ts";
-import { loadRepoCounts } from "#lib/api/repoCounts.ts";
+import { accessFor, NO_ACCESS } from "#lib/api/access.ts";
+import { canonicalHandle, profileIdentifier } from "#lib/api/identity.ts";
+import { early, settle, stream, toHttpError } from "#lib/api/load.ts";
+import type { RepoViewData } from "#lib/api/repoView.ts";
 import { didFromUri } from "#lib/api/uri.ts";
-import type { BobbinContext } from "#lib/api/client.ts";
-import type { KnotInfo, RepoCounts, RepoInfo, RepoSource } from "#lib/components/repo/types.ts";
+import type { KnotInfo, RepoInfo } from "#lib/components/repo/types.ts";
+import { loadRepoView } from "#lib/server/repoViewCache.ts";
 import type { LayoutServerLoad } from "./$types";
 
-const resolveSource = async (
-	ctx: BobbinContext,
-	upstream: RepoRecord["source"]
-): Promise<RepoSource | null> => {
-	if (!upstream || !("did" in upstream)) return null;
-	// a fork whose source is gone still renders, just without the attribution
-	const source = await resolveRepoByRepoDid(ctx, upstream.did);
-	return source && { ownerHandle: source.owner, name: source.name };
+const toRepoInfo = ({ owner, repo }: RepoViewData): RepoInfo => {
+	const { uri, value, knot, git } = repo;
+	const { declaration, spindle, description, createdAt, website, topics, source } = value;
+	return {
+		uri,
+		rkey: declaration.name.toLowerCase(),
+		name: declaration.name,
+		ownerDid: owner.did,
+		ownerHandle: profileIdentifier(owner.handle, owner.did),
+		repoDid: didFromUri(uri),
+		knot: knot ?? "",
+		spindle: tryHostForKnot(spindle),
+		spindleNamed: spindle,
+		description,
+		createdAt,
+		website,
+		topics,
+		importSource: source && "uri" in source ? source.uri : undefined,
+		git
+	};
 };
 
-// the layout reset also cuts us off from `[handle]/+layout.ts`, so identity gets
-// resolved again here
 export const load: LayoutServerLoad = async (event) => {
-	const parent = await event.parent();
-	const identifier = decodeURIComponent(event.params.handle);
+	const { auth, publicConfig } = await event.parent();
+	const owner = decodeURIComponent(event.params.handle);
 	const name = decodeURIComponent(event.params.repo);
+	if (!isDid(owner) && !isHandle(owner)) error(404, "Not found");
 
-	// rejects bare words so unrelated paths 404 instead of resolving as actors
-	if (!isDid(identifier) && !isHandle(identifier)) {
-		error(404, "Not found");
-	}
-
-	const ctx = createBobbinClient({
-		serviceUrl: parent.publicConfig.bobbinUrl,
-		fetch: event.fetch
-	});
-	const viewerDid = parent.auth?.did;
-
-	// server awaits for 404s and redirects, client navigation streams for instant commit
-	const resolved = (async () => {
-		const doc = await resolveMiniDoc(ctx, identifier).catch((cause) =>
-			toHttpError(cause, "Could not resolve user")
-		);
-		const view = await resolveRepoByName(ctx, doc.did, name).catch((cause) =>
-			toHttpError(cause, "Could not load repository")
-		);
-		if (!view) error(404, `${doc.handle}/${name} does not exist`);
-
-		const record = view.value;
-		const repoDid = didFromUri(view.uri);
-		const knot = view.knot ?? "";
-
-		const repo: RepoInfo = {
-			uri: view.uri,
-			rkey: record.declaration.name.toLowerCase(),
-			name: record.declaration.name,
-			ownerDid: doc.did,
-			ownerHandle: profileIdentifier(doc.handle, doc.did),
-			repoDid,
-			knot,
-			spindle: tryHostForKnot(record.spindle),
-			spindleNamed: record.spindle,
-			description: record.description,
-			createdAt: record.createdAt,
-			website: record.website,
-			topics: record.topics,
-			importSource: record.source && "uri" in record.source ? record.source.uri : undefined,
-			git: view.git
-		};
-
-		return {
-			repo,
-			record,
-			canonical: canonicalHandle(doc.handle)
-		};
-	})();
-
-	// stream at creation, a rejection on the server kills node before the return runs
-	const repoPromise = stream(resolved.then(({ repo }) => repo));
-
-	const countsPromise = stream(resolved.then(({ repo }) => loadRepoCounts(ctx, repo.repoDid)));
-
-	const viewerStarPromise = stream(
-		resolved.then(({ repo }) =>
-			viewerDid && repo.repoDid
-				? getStarRkey(ctx, viewerDid, repo.repoDid).catch(() => null)
-				: null
-		)
-	);
-
-	const viewerSubscriptionPromise = stream(
-		resolved.then(({ repo }) =>
-			viewerDid && repo.repoDid
-				? getSubscriptionRkey(ctx, viewerDid, repo.repoDid).catch(() => null)
-				: null
-		)
-	);
-
-	const { fosterKnotUrl } = parent.publicConfig;
-	const knotInfoPromise = stream(
-		resolved.then(async ({ repo }): Promise<KnotInfo> => {
-			// TODO(pre-1.0): drop once every repo has a did
-			if (!repo.repoDid || !fosterKnotUrl) {
-				return { needsUpgrade: null };
+	const canonicalOnly = !event.isDataRequest || isDid(owner);
+	const resolved = stream(
+		(async () => {
+			const result = await loadRepoView(
+				publicConfig.bobbinUrl,
+				event.fetch,
+				{ owner, name, canonicalOnly },
+				auth
+			).catch((cause) => toHttpError(cause, "Could not load repository"));
+			const canonical =
+				"redirect" in result
+					? result.redirect
+					: canonicalOnly && canonicalHandle(result.owner.handle);
+			if (
+				canonical &&
+				isHandle(canonical) &&
+				owner.toLowerCase() !== canonical.toLowerCase()
+			) {
+				const suffix = event.url.pathname.split("/").slice(2).join("/");
+				redirect(307, `/${canonical}/${suffix}${event.url.search}`);
 			}
-			const doc = await resolveMiniDoc(ctx, repo.repoDid).catch(() => null);
-			return {
+			if ("redirect" in result) error(404, "Not found");
+
+			const { repoPds, source } = result;
+			const viewerState = auth && isDid(auth.did) ? result.viewer : undefined;
+			const knotInfo: KnotInfo = {
 				needsUpgrade:
-					doc?.pds && URL.parse(doc.pds)?.host === fosterKnotUrl ? "foster-knot" : null
+					publicConfig.fosterKnotUrl &&
+					repoPds &&
+					URL.parse(repoPds)?.host === publicConfig.fosterKnotUrl
+						? "foster-knot"
+						: null
 			};
-		})
+			return {
+				repo: toRepoInfo(result),
+				counts: result.counts,
+				viewerStarRkey: viewerState?.starRkey ?? null,
+				viewerSubscriptionRkey: viewerState?.subscriptionRkey ?? null,
+				viewerAccess: viewerState ? accessFor(viewerState.role) : NO_ACCESS,
+				source: source ?? null,
+				knotInfo
+			};
+		})()
 	);
 
-	const sourcePromise = stream(resolved.then(({ record }) => resolveSource(ctx, record.source)));
-
-	const viewerAccessPromise = stream(
-		resolved.then(({ repo }) => resolveRepoAccess(ctx, repo, viewerDid).catch(() => NO_ACCESS))
-	);
-
-	if (!event.isDataRequest || isDid(identifier)) {
-		const { repo, canonical } = await resolved;
-		if (canonical && identifier.toLowerCase() !== canonical.toLowerCase()) {
-			const suffix = event.url.pathname.split("/").slice(2).join("/");
-			redirect(307, `/${canonical}/${suffix}${event.url.search}`);
-		}
-		// race stats for the crawler og card without blocking ssr on cold knots
-		const raceCounts = async (): Promise<RepoCounts | null> => {
-			const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 300));
-			return Promise.race([orNull(countsPromise), timeout]);
-		};
-		const [counts, viewer] = await Promise.all([
-			raceCounts(),
-			hold(
-				{
-					viewerStarRkey: viewerStarPromise,
-					viewerSubscriptionRkey: viewerSubscriptionPromise
-				},
-				event
-			)
-		]);
-		return settle(
-			{
-				repo,
-				knotInfo: knotInfoPromise,
-				counts: counts ?? countsPromise,
-				...viewer,
-				viewerAccess: viewerAccessPromise,
-				source: sourcePromise
-			},
-			event
-		);
-	}
+	if (canonicalOnly) return resolved;
 
 	await early(event, resolved);
-
+	const field = <K extends keyof Awaited<typeof resolved>>(name: K) =>
+		stream(resolved.then((view) => view[name]));
 	return settle(
 		{
-			repo: repoPromise,
-			knotInfo: knotInfoPromise,
-			counts: countsPromise,
-			viewerStarRkey: viewerStarPromise,
-			viewerSubscriptionRkey: viewerSubscriptionPromise,
-			viewerAccess: viewerAccessPromise,
-			source: sourcePromise
+			repo: field("repo"),
+			counts: field("counts"),
+			viewerStarRkey: field("viewerStarRkey"),
+			viewerSubscriptionRkey: field("viewerSubscriptionRkey"),
+			viewerAccess: field("viewerAccess"),
+			source: field("source"),
+			knotInfo: field("knotInfo")
 		},
 		event
 	);
