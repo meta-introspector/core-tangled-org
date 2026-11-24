@@ -4,13 +4,16 @@ import { getConfig } from "#lib/server/config.ts";
 import { noStore } from "#lib/server/github/http.ts";
 import { claimedServiceAuthDid, sessionActor } from "#lib/server/github/session.ts";
 
-export const privateSourceToken = async (event: RequestEvent, authorization: string) => {
+export const privateSourceToken = async (
+	event: Pick<RequestEvent, "request" | "platform" | "cookies" | "url">,
+	authorization: string
+) => {
 	const session = await sessionActor(event, event.platform);
 	return session && claimedServiceAuthDid(authorization) === session.did ? session.token : null;
 };
 
 export const forwardMigratorTask = async (
-	{ request, platform, fetch }: RequestEvent,
+	{ request, platform, fetch }: Pick<RequestEvent, "request" | "platform" | "fetch">,
 	method: "createTask" | "retryJob",
 	authorization: string,
 	body: Record<string, unknown>

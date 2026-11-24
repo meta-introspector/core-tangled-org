@@ -419,7 +419,7 @@ describe("github migrator broker", () => {
 				})
 			});
 			f.fetch.mockResolvedValue(Response.json({ id: "task-1", jobs: [] }));
-			const response = await retryJob(f.event as Parameters<typeof retryJob>[0]);
+			const response = await retryJob(f.event as unknown as Parameters<typeof retryJob>[0]);
 			if (caller !== did) {
 				expect(response.status).toBe(403);
 				expect(f.fetch).not.toHaveBeenCalled();
