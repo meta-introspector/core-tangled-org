@@ -10,6 +10,7 @@ export interface EmailDidStore {
 }
 
 const MAX_LOOKUPS = 250;
+const MAX_KEY_BYTES = 512;
 
 const encoder = new TextEncoder();
 
@@ -25,19 +26,23 @@ export const lookup = async (url: URL, store: EmailDidStore): Promise<Record<str
   const emails = url.searchParams.getAll("emails").filter(Boolean).slice(0, MAX_LOOKUPS);
 
   // keys are lowercased, so each address is read once however the caller cased it
-  const byLower = new Map(
-    await Promise.all(
-      [...new Set(emails.map((email) => email.toLowerCase()))].map(
-        async (key) => [key, await store.get(key).catch(() => null)] as const,
-      ),
-    ),
+  const keys = [...new Set(emails.map((email) => email.toLowerCase()))].filter(
+    (key) => !key.startsWith("__") && key.includes("@") && encoder.encode(key).byteLength <= MAX_KEY_BYTES,
   );
-  return Object.fromEntries(emails.map((email) => [email, byLower.get(email.toLowerCase()) ?? null]));
+  const byLower = new Map(
+    await Promise.all(keys.map(async (key) => [key, await store.get(key).catch(() => undefined)] as const)),
+  );
+  return Object.fromEntries(emails.flatMap((email) => {
+    const did = byLower.get(email.toLowerCase());
+    return did === undefined ? [] : [[email, did]];
+  }));
 };
 
 export default {
   fetch: async (request, env) =>
     authorized(request, env.EMAIL_DID_TOKEN)
-      ? Response.json(await lookup(new URL(request.url), env.EMAIL_DID))
+      ? Response.json(await lookup(new URL(request.url), env.EMAIL_DID), {
+          headers: { "x-email-did-authoritative-misses": "1" },
+        })
       : Response.json({ error: "unauthorized" }, { status: 401 }),
 } satisfies ExportedHandler<Env>;

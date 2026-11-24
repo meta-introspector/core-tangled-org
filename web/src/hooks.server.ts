@@ -133,10 +133,15 @@ export const init: ServerInit = () => {
 // a stalled upstream would hold the page and an instance's request slot until cloud run
 // gives up at 300 s. only the wait for headers is bounded. big bodies still stream
 const boundedFetch = async (
-	{ request, fetch }: Parameters<HandleFetch>[0],
+	{ event, request, fetch }: Parameters<HandleFetch>[0],
 	onTimeout: () => void
 ) => {
 	const { upstreamTimeoutMs } = getConfig();
+	if (new URL(request.url).origin !== event.url.origin) {
+		// kit adds visitor cookies to subdomain requests after this hook
+		request = new Request(request, { credentials: "omit" });
+		request.headers.delete("cookie");
+	}
 	if (request.method !== "GET" || upstreamTimeoutMs === 0) return fetch(request);
 	const timeout = new AbortController();
 	const timer = setTimeout(() => timeout.abort(), upstreamTimeoutMs);

@@ -481,7 +481,11 @@ describe("handleFetch", () => {
 	});
 
 	const call = async (request: Request, fetch: (request: Request) => Promise<Response>) =>
-		handleFetch({ request, fetch } as unknown as Parameters<typeof handleFetch>[0]);
+		handleFetch({
+			event: { url: new URL("https://tangled.test") },
+			request,
+			fetch
+		} as unknown as Parameters<typeof handleFetch>[0]);
 
 	// keep each request alive because node holds an AbortSignal.any weakly
 	const alive: Request[] = [];
@@ -495,6 +499,37 @@ describe("handleFetch", () => {
 			request.signal.addEventListener("abort", () => reject(request.signal.reason))
 		);
 	};
+
+	it.each(["GET", "POST"])(
+		"omits visitor cookies but keeps service auth on a cross-origin %s",
+		async (method) => {
+			const request = new Request("https://api.tangled.test/xrpc/x", {
+				method,
+				credentials: "include",
+				headers: { cookie: "session=visitor", authorization: "Bearer service" },
+				body: method === "POST" ? "payload" : undefined
+			});
+			await call(request, async (upstream) => {
+				expect(upstream.credentials).toBe("omit");
+				expect(upstream.headers.has("cookie")).toBe(false);
+				expect(upstream.headers.get("authorization")).toBe("Bearer service");
+				if (method === "POST") expect(await upstream.text()).toBe("payload");
+				return new Response();
+			});
+		}
+	);
+
+	it("keeps same-origin credentials", async () => {
+		const request = new Request("https://tangled.test/internal", {
+			credentials: "include",
+			headers: { cookie: "session=visitor" }
+		});
+		await call(request, async (internal) => {
+			expect(internal.credentials).toBe("include");
+			expect(internal.headers.get("cookie")).toBe("session=visitor");
+			return new Response();
+		});
+	});
 
 	it("gives up on a get that has no answer in time", async () => {
 		const out = call(new Request("https://bobbin.test/xrpc/x"), hanging);

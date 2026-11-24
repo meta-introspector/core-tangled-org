@@ -103,6 +103,10 @@
 		"undici": "^7.30.2"
 	},
 	"imports": {
+		"#email-did": {
+			"browser": "./src/lib/api/emailDid.ts",
+			"default": "./src/lib/server/requestEmailDid.ts"
+		},
 		"#lib/*": "./src/lib/*",
 		"#fixtures/*": "./src/fixtures/*",
 		"#routes/*": "./src/routes/*",
