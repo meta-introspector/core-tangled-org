@@ -1,13 +1,16 @@
+import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { buildUrl } from "#lib/api/_request.ts";
-import { nsidOf } from "#lib/api/syntax.ts";
+import { mintLink } from "#lib/api/knotLink.ts";
+import { nsidOf, type Did, type KnotOrigin } from "#lib/api/syntax.ts";
 
 // the legacy appview's /archive/<ref> urls, kept so old links and nix lock files resolve the same
 
 const ARCHIVE_NSID = nsidOf("org.tangled.temp.git.getArchive");
-const ARCHIVE_FORMATS = ["tar.gz", "zip"] as const;
+const KNOT_ARCHIVE_NSID = nsidOf("org.tangled.git.getArchive");
+export const archiveFormats = ["tar.gz", "zip"] as const;
 const MAX_PREFIX_BYTES = 255;
 
-export type ArchiveFormat = (typeof ARCHIVE_FORMATS)[number];
+export type ArchiveFormat = (typeof archiveFormats)[number];
 
 export interface ArchiveRequest {
 	ref: string;
@@ -19,7 +22,7 @@ export interface ArchiveRequest {
 }
 
 const isFormat = (raw: string | null): raw is ArchiveFormat =>
-	ARCHIVE_FORMATS.includes(raw as ArchiveFormat);
+	archiveFormats.includes(raw as ArchiveFormat);
 
 const pathSeparators = (value: string) => value.replace(/[/\\]/g, "-");
 
@@ -54,7 +57,7 @@ export const parseArchiveRequest = (
 	query: URLSearchParams,
 	userAgent: string
 ): ArchiveRequest | null => {
-	const suffix = ARCHIVE_FORMATS.find((format) => path.endsWith(`.${format}`));
+	const suffix = archiveFormats.find((format) => path.endsWith(`.${format}`));
 	const ref = suffix ? path.slice(0, -(suffix.length + 1)) : path;
 	const prefix = parsePrefix(query.get("prefix") ?? "");
 	if (!isRef(ref) || prefix === null) return null;
@@ -70,6 +73,16 @@ export const archiveUrl = (
 	serviceUrl: string,
 	params: { repo: string; ref: string; format: ArchiveFormat; prefix: string }
 ): string => buildUrl(serviceUrl, ARCHIVE_NSID, params).toString();
+
+export const openPrivateArchive = async (
+	agent: OAuthUserAgent,
+	knot: KnotOrigin,
+	params: { repo: Did; ref: string; format: ArchiveFormat; prefix: string },
+	navigate: (url: string) => void = (url) => location.assign(url)
+): Promise<void> => {
+	const { url } = await mintLink(agent, knot, params.repo, KNOT_ARCHIVE_NSID, params);
+	navigate(url);
+};
 
 // the url nix locks a flake input to. it carries every parameter that shapes the bytes
 export const immutableArchiveUrl = (

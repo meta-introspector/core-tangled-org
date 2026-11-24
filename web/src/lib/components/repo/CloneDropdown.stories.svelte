@@ -10,6 +10,11 @@
 		knot: "https://git.example.test:8443",
 		ownerHandle: "olaren.test"
 	};
+	const privateRepo: typeof repo = {
+		...repo,
+		knot: "did:web:git.example.test%3A8443",
+		private: true
+	};
 	const repoWithoutDid: typeof repo = {
 		...repo,
 		repoDid: undefined,
@@ -23,8 +28,16 @@
 
 	const selectPermalink = async ({ canvas, userEvent }: PlayContext<"canvas" | "userEvent">) => {
 		await openMenu({ canvas, userEvent });
+		await expect(
+			canvas.getByText(`${location.origin}/${repo.ownerHandle}/${repo.name}`)
+		).toBeVisible();
 		await userEvent.click(canvas.getByRole("checkbox", { name: "Use permalink" }));
+		await expect(canvas.getByText(`${location.origin}/${repo.repoDid}`)).toBeVisible();
 		await expect(canvas.getByText("nel.pet@tangled.org:did:plc:repo")).toBeVisible();
+		await expect(canvas.getByRole("link", { name: ".zip" })).toHaveAttribute(
+			"href",
+			"https://bobbin.example.test/xrpc/org.tangled.temp.git.getArchive?repo=did%3Aplc%3Arepo&ref=main&format=zip&prefix=tangled-main"
+		);
 	};
 
 	const selfHostedSsh = async (context: PlayContext<"canvas" | "userEvent">) => {
@@ -32,6 +45,24 @@
 		await expect(
 			context.canvas.getByText("nel.pet@git.example.test:olaren.test/tangled")
 		).toBeVisible();
+	};
+
+	const privateClone = async (context: PlayContext<"canvas" | "userEvent">) => {
+		const { canvas, userEvent } = context;
+		await openMenu(context);
+		const https = canvas
+			.getAllByTestId("cloneUrlValue")
+			.find((url) => url.dataset.label === "HTTPS");
+		await expect(https).toHaveTextContent(
+			`https://git.example.test:8443/${privateRepo.ownerDid}/${privateRepo.name}`
+		);
+		await userEvent.click(canvas.getByRole("checkbox", { name: "Use permalink" }));
+		await expect(https).toHaveTextContent(
+			`https://git.example.test:8443/${privateRepo.repoDid}`
+		);
+		await expect(canvas.queryByTestId("downloadArchiveLink")).toBeNull();
+		await expect(canvas.getByRole("button", { name: "tar.gz" })).toBeEnabled();
+		await expect(canvas.getByRole("button", { name: ".zip" })).toBeEnabled();
 	};
 
 	const noPermalink = async (context: PlayContext<"canvas" | "userEvent">) => {
@@ -53,6 +84,12 @@
 
 <Story name="Opened clone menu" parameters={{ auth: false }} play={openMenu} />
 <Story name="Permalink URLs" parameters={{ auth: signedIn }} play={selectPermalink} />
+<Story
+	name="Private clone URLs stay on the knot"
+	parameters={{ auth: signedIn }}
+	args={{ repo: privateRepo }}
+	play={privateClone}
+/>
 <Story
 	name="Normalizes self-hosted knot's SSH host"
 	args={{ repo: selfHostedRepo, ref: "feature/demo" }}
