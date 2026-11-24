@@ -83,35 +83,40 @@ type batchModel struct {
 }
 
 type jobModel struct {
-	id       int64
-	batch    *batchModel
-	key      repoKey
-	source   string
-	private  bool
-	status   db.JobStatus
-	attempts int
-	due      bool
-	repoDid  string
-	mirrored bool
+	id      int64
+	batch   *batchModel
+	key     repoKey
+	source  string
+	private bool
+	// the destination's visibility, where private is the source's
+	privateTarget bool
+	status        db.JobStatus
+	attempts      int
+	due           bool
+	repoDid       string
+	mirrored      bool
 }
 
 type knotRepo struct {
 	did, source string
+	owner       string
+	private     bool
 	job         *jobModel
 	state       string
 	polls       int
 }
 
-// the knot and github's api behind a tls server, the owners' pds behind a plain one
 type fakeNet struct {
 	mu        sync.Mutex
 	knotDid   string
+	pocketAud string
 	git       http.Handler
 	ownerKeys map[string]atcrypto.PrivateKey
 	job       *jobModel
 	fault     fault
 	repos     map[repoKey]*knotRepo
 	decls     map[repoKey]string
+	pocket    map[repoKey]string
 	made      int
 	urls      map[string]*jobModel
 	broken    []string
@@ -124,7 +129,21 @@ func (n *fakeNet) expect(ok bool, format string, args ...any) bool {
 	return ok
 }
 
-func (n *fakeNet) serve(w http.ResponseWriter, r *http.Request) {
+func (n *fakeNet) servePDS(w http.ResponseWriter, r *http.Request)    { n.serve(w, r, true) }
+func (n *fakeNet) serveRemote(w http.ResponseWriter, r *http.Request) { n.serve(w, r, false) }
+
+type serviceClaims struct{ Iss, Aud, Lxm string }
+
+func claimsOf(r *http.Request) serviceClaims {
+	var claims serviceClaims
+	if parts := strings.Split(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), "."); len(parts) == 3 {
+		raw, _ := base64.RawURLEncoding.DecodeString(parts[1])
+		_ = json.Unmarshal(raw, &claims)
+	}
+	return claims
+}
+
+func (n *fakeNet) serve(w http.ResponseWriter, r *http.Request, fromPDS bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
@@ -133,26 +152,49 @@ func (n *fakeNet) serve(w http.ResponseWriter, r *http.Request) {
 		n.github(w, r)
 		return
 	}
-	n.expect(!strings.Contains(fmt.Sprint(r.URL, r.Header, string(body)), secretPrefix), "a github token reached %s", r.URL.Path)
+	seen := fmt.Sprint(r.URL, r.Header, string(body))
+	n.expect(!strings.Contains(seen, secretPrefix), "a github token reached %s", r.URL.Path)
 	owner, pds := strings.CutPrefix(r.Header.Get("Authorization"), "DPoP pds-token-")
-	if pds && n.job != nil {
-		n.expect(owner == n.job.key.owner, "job %d acted on the pds of %s", n.job.id, owner)
+	n.expect(pds == fromPDS && (fromPDS == strings.HasPrefix(r.URL.Path, "/xrpc/com.atproto.")), "%s went to the wrong service", r.URL.Path)
+	if fromPDS {
+		n.expect(r.Header.Get("Atproto-Proxy") == "", "the pds was asked to proxy %s", r.URL.Path)
+		for _, repo := range n.repos {
+			n.expect(!repo.private || !strings.Contains(seen, repo.did), "the pds saw private repo %s in %s", repo.did, r.URL.Path)
+		}
+		if n.job != nil {
+			n.expect(owner == n.job.key.owner, "job %d acted on the pds of %s", n.job.id, owner)
+			n.expect(!n.job.privateTarget || !strings.HasPrefix(r.URL.Path, "/xrpc/com.atproto.repo."), "private target job %d touched the pds with %s", n.job.id, r.URL.Path)
+		}
 	}
 	write := func(v any) { _ = json.NewEncoder(w).Encode(v) }
 	switch r.URL.Path {
 	case "/xrpc/com.atproto.server.getServiceAuth":
-		method := syntax.NSID(r.URL.Query().Get("lxm"))
-		token, err := auth.SignServiceAuth(syntax.DID(owner), r.URL.Query().Get("aud"), time.Minute, &method, n.ownerKeys[owner])
+		aud, lxm := r.URL.Query().Get("aud"), r.URL.Query().Get("lxm")
+		n.expect(slices.Contains([]string{
+			n.knotDid + " " + org_tangled.RepoCreateRepoNSID,
+			n.knotDid + "#tangled_knot " + org_tangled.RepoGetImportStatusNSID,
+			n.pocketAud + " com.bad-example.pocket.getRecord",
+			n.pocketAud + " com.bad-example.pocket.putRecord",
+			"did:web:migrator.example.com " + org_tangled.RepoCreateRepoNSID,
+		}, aud+" "+lxm), "service token for %s scoped to %s", aud, lxm)
+		method := syntax.NSID(lxm)
+		token, err := auth.SignServiceAuth(syntax.DID(owner), aud, time.Minute, &method, n.ownerKeys[owner])
 		if !n.expect(pds && err == nil, "service token for %q: %v", owner, err) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
 		write(map[string]string{"token": token})
+	case "/xrpc/com.bad-example.pocket.getRecord", "/xrpc/com.bad-example.pocket.putRecord":
+		n.pocketCall(w, r, body)
 	case "/xrpc/" + org_tangled.RepoCreateRepoNSID:
 		n.create(w, r, body)
 	case "/xrpc/" + org_tangled.RepoGetImportStatusNSID:
 		repo := n.byDid(r.URL.Query().Get("repo"))
-		if repo == nil {
+		claims := claimsOf(r)
+		if repo != nil && repo.private {
+			n.expect(claims.Iss == repo.owner && claims.Aud == n.knotDid+"#tangled_knot" && claims.Lxm == org_tangled.RepoGetImportStatusNSID, "private status of %s polled as %+v", repo.did, claims)
+		}
+		if repo == nil || (repo.private && claims.Iss != repo.owner) {
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{"error":"RepoNotFound"}`))
 			return
@@ -182,7 +224,7 @@ func (n *fakeNet) serve(w http.ResponseWriter, r *http.Request) {
 		repo := n.repos[key]
 		ok := n.expect(pds && key.owner == owner && in.Collection == org_tangled.RepoDeclarationNSID, "wrote %v as %s", key, owner) &&
 			n.expect(n.decls[key] == "", "overwrote the declaration of %v (%s) with %s", key, n.decls[key], in.Record.Repo) &&
-			n.expect(repo != nil && repo.did == in.Record.Repo && repo.state == migratoroauth.ImportPresent, "declared %s for %v before its import landed or for another repo", in.Record.Repo, key) &&
+			n.expect(repo != nil && repo.did == in.Record.Repo && repo.state == migratoroauth.ImportPresent && !repo.private, "declared %s for %v on the pds before its import landed, for another repo or for a private one", in.Record.Repo, key) &&
 			n.expect(n.job != nil && repo.job != nil && repo.job.key == key && db.SameSource(repo.job.source, n.job.source), "declared a repo job %v didn't import", n.job)
 		if !ok {
 			w.WriteHeader(http.StatusConflict)
@@ -221,11 +263,7 @@ func (n *fakeNet) byDid(did string) *knotRepo {
 
 func (n *fakeNet) create(w http.ResponseWriter, r *http.Request, body []byte) {
 	var in org_tangled.RepoCreateRepo_Input
-	var claims struct{ Iss, Aud, Lxm string }
-	if parts := strings.Split(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), "."); len(parts) == 3 {
-		raw, _ := base64.RawURLEncoding.DecodeString(parts[1])
-		_ = json.Unmarshal(raw, &claims)
-	}
+	claims := claimsOf(r)
 	j := n.job
 	if !n.expect(j != nil && json.Unmarshal(body, &in) == nil && in.Source != nil && in.Source.RepoDefs_SourceExternal != nil, "create without a job or a source") ||
 		!n.expect(claims.Iss == j.key.owner && claims.Aud == n.knotDid && claims.Lxm == org_tangled.RepoCreateRepoNSID && in.Name == j.key.name, "job %d created %q as %+v", j.id, in.Name, claims) {
@@ -233,6 +271,8 @@ func (n *fakeNet) create(w http.ResponseWriter, r *http.Request, body []byte) {
 		return
 	}
 	source := in.Source.RepoDefs_SourceExternal.Uri
+	private := in.Private != nil && *in.Private
+	n.expect(private == j.privateTarget, "job %d asked for a private=%v repo", j.id, private)
 	if j.private {
 		got := fetchMirror(n.git, source)
 		n.urls[source] = j
@@ -254,8 +294,12 @@ func (n *fakeNet) create(w http.ResponseWriter, r *http.Request, body []byte) {
 			n.expect(other.job != j, "job %d made a second repo while %s stands", j.id, other.did)
 		}
 		n.made++
-		repo = &knotRepo{did: fmt.Sprintf("did:plc:repo%d", n.made), source: source, job: j, state: migratoroauth.ImportFetching}
+		repo = &knotRepo{did: fmt.Sprintf("did:plc:repo%03d", n.made), source: source, owner: key.owner, private: private, job: j, state: migratoroauth.ImportFetching}
 		n.repos[key] = repo
+	case repo.private != private:
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"error":"Conflict"}`))
+		return
 	case repo.state == migratoroauth.ImportFailed:
 		repo.source, repo.job, repo.state, repo.polls = source, j, migratoroauth.ImportFetching, 0
 	case repo.source != source:
@@ -272,6 +316,48 @@ func (n *fakeNet) create(w http.ResponseWriter, r *http.Request, body []byte) {
 	}
 	write := repo.did
 	_ = json.NewEncoder(w).Encode(org_tangled.RepoCreateRepo_Output{Did: &write})
+}
+
+func (n *fakeNet) pocketCall(w http.ResponseWriter, r *http.Request, body []byte) {
+	claims, j := claimsOf(r), n.job
+	method := strings.TrimPrefix(r.URL.Path, "/xrpc/")
+	if !n.expect(j != nil && j.privateTarget && claims.Iss == j.key.owner && claims.Aud == n.pocketAud && claims.Lxm == method, "pocket %s called as %+v for job %v", method, claims, j) {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	if method == "com.bad-example.pocket.getRecord" {
+		q := r.URL.Query()
+		key := repoKey{j.key.owner, q.Get("rkey")}
+		n.expect(q.Get("collection") == org_tangled.RepoDeclarationNSID, "pocket read of %s", q.Get("collection"))
+		if n.pocket[key] == "" {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":"RecordNotFound"}`))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"value": map[string]string{"repo": n.pocket[key]}})
+		return
+	}
+	var in struct {
+		Rkey, Collection string
+		Record           org_tangled.RepoDeclaration
+	}
+	_ = json.Unmarshal(body, &in)
+	key := repoKey{j.key.owner, in.Rkey}
+	repo := n.repos[key]
+	ok := n.expect(in.Collection == org_tangled.RepoDeclarationNSID && key == j.key, "pocket write of %s/%v", in.Collection, key) &&
+		n.expect(n.pocket[key] == "", "overwrote the pocket declaration of %v (%s) with %s", key, n.pocket[key], in.Record.Repo) &&
+		n.expect(repo != nil && repo.did == in.Record.Repo && repo.state == migratoroauth.ImportPresent && repo.private, "pocket declared %s for %v before its import landed or for another repo", in.Record.Repo, key) &&
+		n.expect(repo.job != nil && db.SameSource(repo.job.source, j.source), "pocket declared a repo job %d didn't import", j.id)
+	if !ok {
+		w.WriteHeader(http.StatusConflict)
+		return
+	}
+	if n.fault == writeUnavailable {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	n.pocket[key] = in.Record.Repo
+	_ = json.NewEncoder(w).Encode(map[string]string{"rev": "3l"})
 }
 
 func (n *fakeNet) github(w http.ResponseWriter, r *http.Request) {
@@ -420,10 +506,11 @@ func newMigratorWorld(t *rapid.T, template, scratch string) *migratorWorld {
 	}
 	w := &migratorWorld{cfg: cfg, db: database, dir: identity.NewMockDirectory(), logs: &lockedWriter{}, jobs: map[int64]*jobModel{}}
 	w.logger = slog.New(slog.NewTextHandler(w.logs, nil))
-	w.net = &fakeNet{git: gitserver.New(database, cfg), ownerKeys: map[string]atcrypto.PrivateKey{},
-		repos: map[repoKey]*knotRepo{}, decls: map[repoKey]string{}, urls: map[string]*jobModel{}}
-	w.server = httptest.NewTLSServer(http.HandlerFunc(w.net.serve))
-	w.pds = httptest.NewServer(http.HandlerFunc(w.net.serve))
+	w.net = &fakeNet{git: gitserver.New(database, cfg), ownerKeys: map[string]atcrypto.PrivateKey{}, pocketAud: cfg.PocketServiceDid + "#tangled_pocket",
+		repos: map[repoKey]*knotRepo{}, decls: map[repoKey]string{}, pocket: map[repoKey]string{}, urls: map[string]*jobModel{}}
+	w.server = httptest.NewTLSServer(http.HandlerFunc(w.net.serveRemote))
+	w.pds = httptest.NewServer(http.HandlerFunc(w.net.servePDS))
+	cfg.BobbinURL = w.server.URL
 	w.net.knotDid = "did:web:" + strings.ReplaceAll(strings.TrimPrefix(w.server.URL, "https://"), ":", "%3A")
 	store := migratoroauth.NewStore(database, cfg.ParsedMasterKey)
 	for _, owner := range pbtOwners {
@@ -509,9 +596,14 @@ func (w *migratorWorld) createTask(t *rapid.T) {
 	anyPrivate := false
 	for _, name := range names {
 		private := rapid.Bool().Draw(t, "private")
+		visibility := rapid.SampledFrom([]string{"", "public", "private"}).Draw(t, "visibility")
 		fork := rapid.SampledFrom([]string{"", "-fork"}).Draw(t, "fork")
 		source := fmt.Sprintf("https://github.com/%s%s/%s.git", strings.TrimPrefix(owner, "did:plc:"), fork, name)
-		b.input.Jobs = append(b.input.Jobs, &org_tangled.TempMigratorDefs_NewJob{Name: name, KnotDid: w.net.knotDid, SourceUrl: source, Private: &private})
+		in := &org_tangled.TempMigratorDefs_NewJob{Name: name, KnotDid: w.net.knotDid, SourceUrl: source, Private: &private}
+		if visibility != "" {
+			in.Visibility = &visibility
+		}
+		b.input.Jobs = append(b.input.Jobs, in)
 		anyPrivate = anyPrivate || private
 	}
 	if anyPrivate {
@@ -536,7 +628,8 @@ func (w *migratorWorld) createTask(t *rapid.T) {
 		var id int64
 		fmt.Sscan(view.Id, &id)
 		in := b.input.Jobs[i]
-		j := &jobModel{id: id, batch: b, key: repoKey{owner, in.Name}, source: in.SourceUrl, private: *in.Private, status: db.StatusQueued, due: true}
+		j := &jobModel{id: id, batch: b, key: repoKey{owner, in.Name}, source: in.SourceUrl, private: *in.Private, status: db.StatusQueued, due: true,
+			privateTarget: in.Visibility != nil && *in.Visibility == "private"}
 		b.jobs = append(b.jobs, j)
 		w.jobs[id] = j
 	}
@@ -556,7 +649,7 @@ func (w *migratorWorld) replayTask(t *rapid.T) {
 func (w *migratorWorld) view() *fakeNet {
 	w.net.mu.Lock()
 	defer w.net.mu.Unlock()
-	copied := &fakeNet{repos: map[repoKey]*knotRepo{}, decls: maps.Clone(w.net.decls)}
+	copied := &fakeNet{repos: map[repoKey]*knotRepo{}, decls: maps.Clone(w.net.decls), pocket: maps.Clone(w.net.pocket)}
 	for key, repo := range w.net.repos {
 		c := *repo
 		copied.repos[key] = &c
@@ -567,7 +660,7 @@ func (w *migratorWorld) view() *fakeNet {
 func (w *migratorWorld) adoptable(j *jobModel) string {
 	for _, id := range slices.Backward(pbt.Sorted(w.jobs)) {
 		k := w.jobs[id]
-		if k.key == j.key && k.repoDid != "" && db.SameSource(k.source, j.source) {
+		if k.key == j.key && k.repoDid != "" && k.privateTarget == j.privateTarget && db.SameSource(k.source, j.source) {
 			return k.repoDid
 		}
 	}
@@ -584,6 +677,9 @@ func (w *migratorWorld) nameHeld(owner, name, source string, except int64) bool 
 }
 
 func (w *migratorWorld) sameSource(r *knotRepo, j *jobModel) bool {
+	if r.private != j.privateTarget {
+		return false
+	}
 	if j.private {
 		return r.job == j
 	}
@@ -621,7 +717,11 @@ func (w *migratorWorld) predict(j *jobModel, f fault) outcome {
 		if state != migratoroauth.ImportPresent {
 			return retry()
 		}
-		switch decl := v.decls[j.key]; {
+		decls := v.decls
+		if j.privateTarget {
+			decls = v.pocket
+		}
+		switch decl := decls[j.key]; {
 		case decl != "" && decl != o.repoDid:
 			return retry()
 		case decl == "" && f == writeUnavailable:
@@ -675,7 +775,7 @@ func (w *migratorWorld) predict(j *jobModel, f fault) outcome {
 		return retry()
 	}
 	r := v.repos[j.key]
-	if r != nil && r.state != migratoroauth.ImportFailed && !w.sameSource(r, j) {
+	if r != nil && (r.private != j.privateTarget || r.state != migratoroauth.ImportFailed) && !w.sameSource(r, j) {
 		did := o.repoDid
 		if did == "" {
 			did = w.adoptable(j)
@@ -874,8 +974,10 @@ func (w *migratorWorld) deleteRepo(t *rapid.T) {
 	w.net.mu.Lock()
 	defer w.net.mu.Unlock()
 	pbt.OnlyIf(t, w.net.repos[key] != nil, "no repo to delete")
-	if w.net.decls[key] == w.net.repos[key].did {
-		delete(w.net.decls, key)
+	for _, decls := range []map[repoKey]string{w.net.decls, w.net.pocket} {
+		if decls[key] == w.net.repos[key].did {
+			delete(decls, key)
+		}
 	}
 	delete(w.net.repos, key)
 }
@@ -885,15 +987,20 @@ func (w *migratorWorld) handMade(t *rapid.T) {
 	w.net.mu.Lock()
 	defer w.net.mu.Unlock()
 	pbt.OnlyIf(t, w.net.repos[key] == nil, "name taken")
-	w.net.repos[key] = &knotRepo{did: handMadeDid + key.owner[8:] + key.name, source: "https://example.com/elsewhere.git", state: migratoroauth.ImportPresent}
+	private := rapid.Bool().Draw(t, "private")
+	w.net.repos[key] = &knotRepo{did: handMadeDid + key.owner[8:] + key.name, owner: key.owner, private: private, source: "https://example.com/elsewhere.git", state: migratoroauth.ImportPresent}
 }
 
 func (w *migratorWorld) foreignDeclaration(t *rapid.T) {
 	key := repoKey{rapid.SampledFrom(pbtOwners).Draw(t, "owner"), rapid.SampledFrom(pbtNames).Draw(t, "name")}
+	decls := w.net.decls
+	if rapid.Bool().Draw(t, "in the pocket") {
+		decls = w.net.pocket
+	}
 	w.net.mu.Lock()
 	defer w.net.mu.Unlock()
-	pbt.OnlyIf(t, w.net.decls[key] == "", "declared already")
-	w.net.decls[key] = foreignDid
+	pbt.OnlyIf(t, decls[key] == "", "declared already")
+	decls[key] = foreignDid
 }
 
 func (w *migratorWorld) check(t *rapid.T) {
@@ -902,8 +1009,19 @@ func (w *migratorWorld) check(t *rapid.T) {
 	urls := maps.Clone(w.net.urls)
 	for _, id := range pbt.Sorted(w.jobs) {
 		j := w.jobs[id]
-		if repo := w.net.byDid(j.repoDid); j.status == db.StatusCompleted && repo != nil && (repo.job == nil || !db.SameSource(repo.job.source, j.source)) {
+		repo := w.net.byDid(j.repoDid)
+		if j.status != db.StatusCompleted || repo == nil {
+			continue
+		}
+		if repo.job == nil || !db.SameSource(repo.job.source, j.source) {
 			broken = append(broken, fmt.Sprintf("completed job %d from %s holds %s, which imports %s", j.id, j.source, repo.did, repo.source))
+		}
+		declared, other := w.net.decls, w.net.pocket
+		if j.privateTarget {
+			declared, other = other, declared
+		}
+		if repo.private != j.privateTarget || declared[j.key] != repo.did || other[j.key] == repo.did {
+			broken = append(broken, fmt.Sprintf("completed job %d (private target %v) holds %s (private %v), declared %q here and %q there", j.id, j.privateTarget, repo.did, repo.private, declared[j.key], other[j.key]))
 		}
 	}
 	w.net.mu.Unlock()
@@ -973,7 +1091,8 @@ func (w *migratorWorld) compare(t *rapid.T, owner string, task *org_tangled.Temp
 		var id int64
 		fmt.Sscan(view.Id, &id)
 		j := w.jobs[id]
-		if j == nil || j.batch.id != task.Id || view.Status != string(j.status) || valueOrEmpty(view.RepoDid) != j.repoDid || int(view.Attempts) != j.attempts {
+		if j == nil || j.batch.id != task.Id || view.Status != string(j.status) || valueOrEmpty(view.RepoDid) != j.repoDid || int(view.Attempts) != j.attempts ||
+			(valueOrEmpty(view.Visibility) == "private") != j.privateTarget {
 			t.Fatalf("api shows job %s as %s repo=%q attempts=%d, model %+v", view.Id, view.Status, valueOrEmpty(view.RepoDid), view.Attempts, j)
 		}
 	}
