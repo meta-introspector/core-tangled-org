@@ -94,9 +94,12 @@ func (k *fetchingKnot) CreateRepo(ctx context.Context, ownerDid, knotDid, name, 
 	return k.fakeKnot.CreateRepo(ctx, ownerDid, knotDid, name, description, sourceURL, privateTarget)
 }
 
-func (k *fetchingKnot) ImportStatus(context.Context, string, string, string, bool) (string, error) {
+func (k *fetchingKnot) ImportStatus(_ context.Context, _, _, repoDid string, _ bool) (string, error) {
 	if k.poll != nil {
 		k.poll()
+	}
+	if k.state == "" || repoDid != k.repoDid {
+		return "", fmt.Errorf(`%w: knot getImportStatus returned HTTP 404: {"error":"RepoNotFound"}`, migratoroauth.ErrRepoNotFound)
 	}
 	if k.state == migratoroauth.ImportFetching {
 		k.state = migratoroauth.ImportFailed
@@ -179,4 +182,51 @@ func valueOrEmpty(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+func TestAReimportAfterTheOwnerDeletedTheRepoCreatesAFreshOne(t *testing.T) {
+	ctx := context.Background()
+	knot := &fetchingKnot{}
+	pool, database, _ := setupTestWorker(t, &fakeRunner{}, knot)
+	job, batch := createAndClaim(t, database)
+	pool.executeJob(ctx, job, batch)
+	knot.state, knot.repoDid = "", "did:plc:fresh"
+
+	again := batchInput(nil, false)
+	again.ID, again.RequestID = "again", "again"
+	job, batch = claimOne(t, database, again)
+	pool.executeJob(ctx, job, batch)
+
+	got, _, err := database.GetJob(ctx, job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != db.StatusCompleted || got.RepoDid != "did:plc:fresh" {
+		t.Fatalf("status=%s repo=%q error=%q", got.Status, got.RepoDid, valueOrEmpty(got.Error))
+	}
+}
+
+func TestAJobWhoseRepoWasDeletedSaysSoInsteadOfRetrying(t *testing.T) {
+	ctx := context.Background()
+	knot := &fetchingKnot{}
+	pool, database, cfg := setupTestWorker(t, &fakeRunner{}, knot)
+	job, batch := createAndClaim(t, database)
+	knot.poll = func() { panic(jobCrash) }
+	interruptJob(t, pool, job, batch)
+	knot.poll, knot.state = nil, ""
+
+	restarted := restart(t, pool, cfg, &fakeRunner{}, knot)
+	job, batch, err := database.ClaimNextQueuedJob(ctx)
+	if err != nil || job == nil {
+		t.Fatalf("claim after restart: job=%v err=%v", job, err)
+	}
+	restarted.executeJob(ctx, job, batch)
+
+	got, _, err := database.GetJob(ctx, job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != db.StatusFailed || valueOrEmpty(got.Error) != deletedRepoMessage {
+		t.Fatalf("status=%s error=%q", got.Status, valueOrEmpty(got.Error))
+	}
 }

@@ -37,6 +37,7 @@ var errImportFailed = errors.New("the knot couldn't import the repository from i
 const (
 	partialImportMessage = "the repository was imported, but its Git LFS files weren't, so files tracked with Git LFS are missing on the knot"
 	unsourcedRepoMessage = "the knot has no import record for this repository, so the migrator can't tell whether its content arrived"
+	deletedRepoMessage   = "the repository this job imported into was deleted from the knot"
 )
 
 type KnotClient interface {
@@ -309,6 +310,10 @@ func (p *WorkerPool) settleExistingRepo(ctx, jobCtx context.Context, job *db.Job
 		}
 	}
 	status, err := p.knot.ImportStatus(jobCtx, batch.OwnerDid, job.KnotDid, repoDid, job.PrivateTarget)
+	// fall through to create a fresh repo when an earlier job's repo was deleted
+	if errors.Is(err, migratoroauth.ErrRepoNotFound) {
+		return false
+	}
 	if err != nil {
 		p.handleJobFailure(ctx, job, batch, err, "checking", githubToken, capability)
 		return true
@@ -532,7 +537,7 @@ func (p *WorkerPool) waitForImport(ctx context.Context, ownerDid string, job *db
 	for {
 		status, err := p.knot.ImportStatus(ctx, ownerDid, job.KnotDid, job.RepoDid, job.PrivateTarget)
 		switch {
-		case errors.Is(err, migratoroauth.ErrGrantRequired):
+		case errors.Is(err, migratoroauth.ErrGrantRequired), errors.Is(err, migratoroauth.ErrRepoNotFound):
 			return "", err
 		case err != nil:
 			lastErr = err
@@ -606,6 +611,10 @@ func (p *WorkerPool) handleJobFailure(ctx context.Context, job *db.Job, batch *d
 	}
 	if errors.Is(err, git.ErrDiskLimitExceeded) || errors.Is(err, git.ErrPackLimitExceeded) {
 		p.terminal(ctx, job, batch, db.StatusFailed, &safeErr)
+		return
+	}
+	if errors.Is(err, migratoroauth.ErrRepoNotFound) {
+		p.terminal(ctx, job, batch, db.StatusFailed, strPtr(deletedRepoMessage))
 		return
 	}
 	if stopping {

@@ -29,6 +29,7 @@ import (
 var (
 	ErrGrantRequired = errors.New("oauth grant required")
 	ErrRepoExists    = errors.New("repository with this name already exists on the knot")
+	ErrRepoNotFound  = errors.New("the knot has no such repository")
 )
 
 var baseScopes = []string{
@@ -377,6 +378,9 @@ func (c *Client) ImportStatus(ctx context.Context, ownerDid, knotDid, repoDid st
 		return "", fmt.Errorf("calling knot getImportStatus: %w", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return "", fmt.Errorf("%w: %s", ErrRepoNotFound, responseError("knot getImportStatus", resp))
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return "", responseError("knot getImportStatus", resp)
 	}

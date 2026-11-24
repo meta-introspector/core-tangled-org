@@ -256,8 +256,8 @@ func TestImportStatusReadsTheKnotsAnswer(t *testing.T) {
 			t.Fatalf("import status of %s = %q, %v; want %q", repo, got, err, want)
 		}
 	}
-	if _, err := client.ImportStatus(context.Background(), testOwner, knotDID, "did:plc:missing", false); err == nil {
-		t.Fatal("an unknown repo answered without an error")
+	if _, err := client.ImportStatus(context.Background(), testOwner, knotDID, "did:plc:missing", false); !errors.Is(err, ErrRepoNotFound) {
+		t.Fatalf("an unknown repo answered %v, want ErrRepoNotFound", err)
 	}
 	for _, header := range network.statusAuth {
 		if header != "" {
