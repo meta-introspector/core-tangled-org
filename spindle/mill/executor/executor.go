@@ -450,7 +450,8 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 		parentCtx = context.Background()
 	}
 	reserveCtx := observability.ExtractFromTraceparentAndTracestate(parentCtx, rs.GetTraceparent(), rs.GetTracestate())
-	reserveCtx, span := observability.Tracer().Start(reserveCtx, "executor.assignment")
+	reserveCtx = observability.WithVisibility(reserveCtx, observability.ParseVisibility(rs.GetTelemetryVisibility()))
+	reserveCtx, span := observability.StartRepoSpan(reserveCtx, "executor.assignment")
 	if span.IsRecording() {
 		span.SetAttributes(
 			attribute.String(observability.LeaseIDKey, rs.GetLeaseId()),
@@ -695,7 +696,12 @@ func (e *Executor) handleCommit(ctx context.Context, cl *millv1.CommitLease) {
 		parentCtx = trace.ContextWithSpanContext(parentCtx, res.traceParent)
 	}
 	commitCtx := observability.ExtractFromTraceparentAndTracestate(parentCtx, cl.GetTraceparent(), cl.GetTracestate())
-	runCtx, runSpan := observability.Tracer().Start(commitCtx, "executor.run")
+	visibility := observability.VisibilityFromPrivate(cl.RepoPrivate)
+	if wire := observability.ParseVisibility(cl.GetTelemetryVisibility()); wire == observability.VisibilityPrivate {
+		visibility = wire
+	}
+	commitCtx = observability.WithVisibility(commitCtx, visibility)
+	runCtx, runSpan := observability.StartRepoSpan(commitCtx, "executor.run")
 	if runSpan.IsRecording() {
 		attrs := []attribute.KeyValue{
 			attribute.String(observability.WorkflowIDKey, res.wid.String()),

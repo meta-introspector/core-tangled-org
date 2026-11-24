@@ -226,7 +226,7 @@ func (e *Engine) maybeRetainForDebug(ctx context.Context, wid models.WorkflowId)
 	}
 
 	grace := e.cfg.MicroVMPipelines.DebugSSH.GracePeriod
-	e.l.Info("retaining failed microVM for debug", "workflow", wid, "grace", grace.String())
+	e.l.InfoContext(ctx, "retaining failed microVM for debug", "workflow", wid, "grace", grace.String())
 
 	maxAlive := time.NewTimer(time.Until(target.maxAliveAt))
 	defer maxAlive.Stop()
@@ -238,25 +238,25 @@ func (e *Engine) maybeRetainForDebug(ctx context.Context, wid models.WorkflowId)
 	case <-ctx.Done():
 		return
 	case <-maxAlive.C:
-		e.l.Info("debug retention hit max VM lifetime; tearing down microVM", "workflow", wid)
+		e.l.InfoContext(ctx, "debug retention hit max VM lifetime; tearing down microVM", "workflow", wid)
 		return
 	case <-graceTimer.C:
-		e.l.Info("nobody ssh'd in within grace; tearing down microVM", "workflow", wid)
+		e.l.InfoContext(ctx, "nobody ssh'd in within grace; tearing down microVM", "workflow", wid)
 		return
 	case <-target.evicted:
-		e.l.Info("a newer failed run took the debug hold; tearing down microVM", "workflow", wid)
+		e.l.InfoContext(ctx, "a newer failed run took the debug hold; tearing down microVM", "workflow", wid)
 		return
 	case <-target.connected:
-		e.l.Info("debug shell connected; holding microVM until exit", "workflow", wid)
+		e.l.InfoContext(ctx, "debug shell connected; holding microVM until exit", "workflow", wid)
 	}
 
 	// connected: hold the VM until the user exits or it hits its max lifetime
 	select {
 	case <-ctx.Done():
 	case <-maxAlive.C:
-		e.l.Info("debug session hit max VM lifetime; tearing down microVM", "workflow", wid)
+		e.l.InfoContext(ctx, "debug session hit max VM lifetime; tearing down microVM", "workflow", wid)
 	case <-target.released:
-		e.l.Info("debug shell exited; tearing down microVM", "workflow", wid)
+		e.l.InfoContext(ctx, "debug shell exited; tearing down microVM", "workflow", wid)
 	}
 }
 

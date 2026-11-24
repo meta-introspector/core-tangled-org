@@ -24,6 +24,7 @@ import (
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/secrets"
 	"tangled.org/core/workflow"
@@ -298,7 +299,7 @@ func (e *Engine) AcquireWorkflowSlot(
 
 func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *models.Workflow, wfLogger models.WorkflowLogger) (err error) {
 	/// -------------------------INITIAL SETUP------------------------------------------
-	l := e.l.With("workflow", wid)
+	l := e.l.With("workflow", wid, observability.VisibilityKey, string(observability.VisibilityFromContext(ctx)))
 	l.Info("setting up workflow")
 
 	setupStep := Step{
@@ -539,7 +540,7 @@ func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.W
 
 	case <-ctx.Done():
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			e.l.Warn("step timed out", "step", step.Name())
+			e.l.WarnContext(ctx, "step timed out", "step", step.Name())
 		}
 		select {
 		case <-tailDone:
@@ -577,7 +578,7 @@ func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.W
 			)
 		}
 
-		e.l.Error("workflow failed!", "workflow_id", wid.String(), "exit_code", execInspectResp.ExitCode, "oom_killed", inspectResp.State.OOMKilled)
+		e.l.ErrorContext(ctx, "workflow failed!", "workflow_id", wid.String(), "exit_code", execInspectResp.ExitCode, "oom_killed", inspectResp.State.OOMKilled)
 
 		if inspectResp.State.OOMKilled {
 			return engine.ClassifiedFailure(engine.FailureClassUser, engine.FailureReasonResourceExhausted, fmt.Errorf("User step error:\n%w", ErrOOMKilled))
@@ -629,7 +630,7 @@ func (e *Engine) DestroyWorkflow(ctx context.Context, wid models.WorkflowId) err
 
 	for _, fn := range fns {
 		if err := fn(ctx); err != nil {
-			e.l.Error("failed to cleanup workflow resource", "workflowId", wid, "error", err)
+			e.l.ErrorContext(ctx, "failed to cleanup workflow resource", "workflowId", wid, "error", err)
 		}
 	}
 	return nil
@@ -638,7 +639,7 @@ func (e *Engine) DestroyWorkflow(ctx context.Context, wid models.WorkflowId) err
 func (e *Engine) registerContainerCleanup(wid models.WorkflowId, id string) {
 	e.registerCleanup(wid, func(ctx context.Context) error {
 		if err := e.docker.ContainerStop(ctx, id, container.StopOptions{}); err != nil {
-			e.l.Warn("failed to stop workflow container, removing it anyway", "workflowId", wid, "container", id, "error", err)
+			e.l.WarnContext(ctx, "failed to stop workflow container, removing it anyway", "workflowId", wid, "container", id, "error", err)
 		}
 		go e.removeContainer(id)
 		return nil

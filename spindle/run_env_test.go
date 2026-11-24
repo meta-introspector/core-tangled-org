@@ -232,7 +232,7 @@ func TestIDTokenMinterWithholdsAnUnsignableRun(t *testing.T) {
 	job := oidcTestPushJob("")
 	job.Tpl.TriggerMetadata.Push.Ref = "refs/heads/" + strings.Repeat("nested/", 80) + "main"
 
-	minter := s.idTokenMinter(job, true)
+	minter := s.idTokenMinter(job, true, s.l)
 	if minter == nil {
 		t.Fatal("a trusted in-repo run with an unsignable ref should still try to mint")
 	}
@@ -318,7 +318,7 @@ func TestRunJobCarriesTheDeclaredAudienceToTheEngine(t *testing.T) {
 // as an empty token so the trust-gate assertions read the same either way.
 func mintFrom(t *testing.T, s *Spindle, job *db.JobRow, trusted bool) (string, error) {
 	t.Helper()
-	minter := s.idTokenMinter(job, trusted)
+	minter := s.idTokenMinter(job, trusted, s.l)
 	if minter == nil {
 		return "", nil
 	}

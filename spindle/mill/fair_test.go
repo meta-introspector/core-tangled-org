@@ -174,19 +174,19 @@ func TestWorkflowCountsNameTheRepoAndSplitWaiting(t *testing.T) {
 		m.leases[lease.id] = lease
 	}
 	m.mu.Unlock()
-	m.joinPlacement("did:plc:alice", "did:plc:core", "dummy")
-	m.setAdmitting(m.joinPlacement("did:plc:alice", "did:plc:core", "dummy"), true)
-	m.joinPlacement("did:plc:bob", "did:plc:fork", "dummy")
+	m.joinPlacement(context.Background(), "did:plc:alice", "did:plc:core", "dummy")
+	m.setAdmitting(m.joinPlacement(context.Background(), "did:plc:alice", "did:plc:core", "dummy"), true)
+	m.joinPlacement(context.Background(), "did:plc:bob", "did:plc:fork", "dummy")
 
 	got := m.workflowCounts()
 	slices.SortFunc(got, func(a, b observability.MillWorkflows) int {
 		return strings.Compare(a.State+a.RepoDID, b.State+b.RepoDID)
 	})
 	want := []observability.MillWorkflows{
-		{State: "running", OwnerDID: "did:plc:alice", RepoDID: "did:plc:core", Repo: "core", Count: 2},
-		{State: "waiting_quota", OwnerDID: "did:plc:alice", RepoDID: "did:plc:core", Repo: "core", Count: 1},
-		{State: "waiting_seat", OwnerDID: "did:plc:alice", RepoDID: "did:plc:core", Repo: "core", Count: 1},
-		{State: "waiting_seat", OwnerDID: "did:plc:bob", RepoDID: "did:plc:fork", Repo: "did:plc:fork", Count: 1},
+		{State: "running", OwnerDID: "did:plc:alice", RepoDID: "did:plc:core", Repo: "core", Count: 2, Visibility: observability.VisibilityUnknown},
+		{State: "waiting_quota", OwnerDID: "did:plc:alice", RepoDID: "did:plc:core", Repo: "core", Count: 1, Visibility: observability.VisibilityUnknown},
+		{State: "waiting_seat", OwnerDID: "did:plc:alice", RepoDID: "did:plc:core", Repo: "core", Count: 1, Visibility: observability.VisibilityUnknown},
+		{State: "waiting_seat", OwnerDID: "did:plc:bob", RepoDID: "did:plc:fork", Repo: "did:plc:fork", Count: 1, Visibility: observability.VisibilityUnknown},
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("workflow counts = %+v, want %+v", got, want)

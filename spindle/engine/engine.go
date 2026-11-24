@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
+	"tangled.org/core/log"
 	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/artifactstore"
 	"tangled.org/core/spindle/config"
@@ -248,6 +249,13 @@ func truncateRunes(s string, n int) string {
 }
 
 func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, qm *quota.Manager, stores *artifactstore.Stores, db *db.DB, n *notifier.Notifier, cacheStore storage.Storage, cacheController CacheController, ctx context.Context, pipeline *models.Pipeline, pipelineId models.PipelineId) {
+	visibility := observability.VisibilityFromContext(ctx)
+	if pipeline.RepoPrivate {
+		visibility = observability.VisibilityPrivate
+	}
+	ctx = observability.WithVisibility(ctx, visibility)
+	l = l.With(observability.VisibilityKey, visibility)
+	ctx = log.IntoContext(ctx, l)
 	l.Info("starting all workflows in parallel", "pipeline", pipelineId)
 
 	isTrustedRepo := pipeline.TrustedSource && pipeline.RepoDid != ""
@@ -304,6 +312,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					l.Error("failed to set workflow status to failed", "wid", wid, "err", dbErr)
 				}
 				observability.GetMetrics(ctx).RecordWorkflowTerminal(
+					visibility,
 					engineName(eng),
 					"failure",
 					string(FailureClassUser),
@@ -347,11 +356,11 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 				reqCacheBytes := requestedResources[quota.ResourceCacheStorageBytes]
 
 				var err error
-				var wfCtx context.Context = ctx
+				wfCtx := log.IntoContext(ctx, wl)
 				engName := engineName(eng)
 
 				var span trace.Span
-				wfCtx, span = observability.Tracer().Start(wfCtx, "workflow.run", trace.WithAttributes(
+				wfCtx, span = observability.StartRepoSpan(wfCtx, "workflow.run", trace.WithAttributes(
 					attribute.String(observability.WorkflowEngineKey, engName),
 				))
 				if span.IsRecording() {
@@ -373,7 +382,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 				_, remoteStatus := eng.(RemoteStatusEngine)
 				metrics := observability.GetMetrics(ctx)
 				if !remoteStatus {
-					metrics.RecordWorkflowStart(engName)
+					metrics.RecordWorkflowStart(wfCtx, engName)
 				}
 				startTime := time.Now()
 				var runStart time.Time
@@ -467,7 +476,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 
 					if remoteStatus {
 						if !remoteExecutionStarted {
-							metrics.RecordWorkflowTerminal(engName, resStr, failureClass, failureReason)
+							metrics.RecordWorkflowTerminal(visibility, engName, resStr, failureClass, failureReason)
 						}
 						return
 					}
@@ -758,13 +767,13 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					}
 
 					if !remoteStatus {
-						metrics.RecordStepStart(engName)
+						metrics.RecordStepStart(wfCtx, engName)
 					}
 					stepStart := time.Now()
 
 					var stepSpan trace.Span
 					var stepCtx context.Context
-					stepCtx, stepSpan = observability.Tracer().Start(wfCtx, "step.run")
+					stepCtx, stepSpan = observability.StartRepoSpan(wfCtx, "step.run")
 					if stepSpan.IsRecording() {
 						attrs := []attribute.KeyValue{
 							attribute.String(observability.WorkflowEngineKey, engName),

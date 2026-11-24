@@ -55,6 +55,7 @@ message ReserveSeat {
   reserved 9;
   // repository that owns the pipeline, used to distinguish fork source code
   string repo_did = 10 [(buf.validate.field).string.min_len = 1];
+  string telemetry_visibility = 11;
 }
 
 enum RejectClass {
@@ -109,7 +110,9 @@ message CommitLease {
   bool accepts_attempt_outcome = 7;
   // the grant's tokens never reach the guest
   NixCacheGrant nix_cache = 8;
-  bool repo_private = 9;
+  // old mills omit false on the wire and only explicit false means public
+  optional bool repo_private = 9;
+  string telemetry_visibility = 10;
 }
 
 message NixCacheGrant {

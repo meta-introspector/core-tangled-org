@@ -34,6 +34,7 @@ func (x *Xrpc) handleOrgTangledCiQueryPipelines(w http.ResponseWriter, r *http.R
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
 	}
+	x.includePipelineVisibility(r.Context(), pipelines...)
 	orgPipelines := x.toOrgPipelines(r.Context(), pipelines)
 	out := org_tangled.CiQueryPipelines_Output{Pipelines: orgPipelines, Total: total}
 	if nextCursor != "" {

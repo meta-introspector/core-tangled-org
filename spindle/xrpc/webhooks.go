@@ -36,7 +36,7 @@ func (x *Xrpc) webhookLimit(ctx context.Context, did string, fallback int64) int
 	}
 	limit, err := x.QuotaStore.GetLimit(ctx, did, quota.ResourceWebhooks)
 	if err != nil {
-		x.Logger.Warn("failed to read webhook limit", "did", did, "err", err)
+		x.Logger.WarnContext(ctx, "failed to read webhook limit", "did", did, "err", err)
 		return fallback
 	}
 	if limit == nil {
@@ -97,7 +97,7 @@ func (x *Xrpc) WebhookCreate(w http.ResponseWriter, r *http.Request) {
 
 	repoLimit, ownerLimit, err := x.webhookLimits(r.Context(), repoDid)
 	if err != nil {
-		l.Error("failed to resolve webhook limits", "err", err)
+		l.ErrorContext(r.Context(), "failed to resolve webhook limits", "err", err)
 		writeError(w, xrpcerr.RepoNotFoundError, http.StatusNotFound)
 		return
 	}
@@ -120,7 +120,7 @@ func (x *Xrpc) WebhookCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	created, err := x.Db.AddWebhook(r.Context(), webhook, repoLimit, ownerLimit)
 	if err != nil {
-		l.Error("failed to add webhook", "err", err)
+		l.ErrorContext(r.Context(), "failed to add webhook", "err", err)
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
 	}
@@ -184,7 +184,7 @@ func (x *Xrpc) WebhookUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := x.Db.UpdateWebhook(webhook); err != nil {
-		l.Error("failed to update webhook", "err", err)
+		l.ErrorContext(r.Context(), "failed to update webhook", "err", err)
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
 	}
@@ -219,7 +219,7 @@ func (x *Xrpc) WebhookDelete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := x.Db.DeleteWebhook(webhook.Id); err != nil {
-		l.Error("failed to delete webhook", "err", err)
+		l.ErrorContext(r.Context(), "failed to delete webhook", "err", err)
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
 	}
@@ -239,7 +239,7 @@ func (x *Xrpc) WebhookList(w http.ResponseWriter, r *http.Request) {
 
 	webhooks, err := x.Db.GetWebhooksForRepo(repoDid)
 	if err != nil {
-		l.Error("failed to get webhooks", "err", err)
+		l.ErrorContext(r.Context(), "failed to get webhooks", "err", err)
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
 	}
@@ -284,7 +284,7 @@ func (x *Xrpc) WebhookGetDeliveriesForWebhooks(w http.ResponseWriter, r *http.Re
 
 	deliveries, err := x.Db.GetWebhookDeliveriesForWebhooks(repoDid, ids, webhookDeliveryLimit(q.Get("limit"), 5))
 	if err != nil {
-		l.Error("failed to get webhook deliveries", "err", err)
+		l.ErrorContext(r.Context(), "failed to get webhook deliveries", "err", err)
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
 	}
@@ -334,19 +334,19 @@ func (x *Xrpc) WebhookRetryDelivery(w http.ResponseWriter, r *http.Request) {
 	delivery, err := x.Db.GetWebhookDelivery(input.Delivery)
 	if err != nil || delivery.WebhookId != webhook.Id {
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			x.Logger.Error("failed to load delivery", "err", err)
+			x.Logger.ErrorContext(r.Context(), "failed to load delivery", "err", err)
 		}
 		writeError(w, xrpcerr.XrpcError{Tag: "DeliveryNotFound", Message: "delivery not found"}, http.StatusNotFound)
 		return
 	}
 
-	err = x.Webhooks.Redeliver(context.Background(), *webhook, *delivery)
+	err = x.Webhooks.Redeliver(context.WithoutCancel(r.Context()), *webhook, *delivery)
 	if errors.Is(err, webhookpkg.ErrPaused) {
 		writeOwnerPaused(w)
 		return
 	}
 	if err != nil {
-		x.Logger.Error("failed to redeliver", "err", err)
+		x.Logger.ErrorContext(r.Context(), "failed to redeliver", "err", err)
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
 	}

@@ -27,6 +27,7 @@ import (
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/secrets"
 	"tangled.org/core/spindle/webhook"
@@ -144,6 +145,7 @@ type Xrpc struct {
 
 func (x *Xrpc) Router() http.Handler {
 	r := chi.NewRouter()
+	r.Use(observability.WithRequestVisibility)
 
 	// browsers preflight anything carrying a service auth header, and without an
 	// answer they drop the real request before it leaves
@@ -223,10 +225,14 @@ func pipelineNotFound(err error) xrpcerr.XrpcError {
 // pipeline ids are spindle-wide, so a pipeline of another repo reads as missing
 func (x *Xrpc) repoPipeline(ctx context.Context, repo syntax.DID, id models.PipelineId) (*models.PipelineRecord, error) {
 	p, err := x.Db.GetPipeline(ctx, id)
-	if err == nil && p.RepoDID != repo.String() {
+	if err != nil {
+		return nil, err
+	}
+	if p.RepoDID != repo.String() {
 		return nil, sql.ErrNoRows
 	}
-	return p, err
+	x.includePipelineVisibility(ctx, p)
+	return p, nil
 }
 
 // this is slightly different from http_util::write_error to follow the spec:

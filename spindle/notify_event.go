@@ -21,6 +21,7 @@ import (
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/xrpc"
 	"tangled.org/core/tid"
 	"tangled.org/core/workflow"
@@ -295,7 +296,7 @@ func (s *Spindle) notifyLimits() slotLimits {
 func (s *Spindle) runPush(ctx context.Context, k knotclient.Knot, repoDid syntax.DID, push *org_tangled.EventPush) (result xrpc.NotifyResult, err error) {
 	defer func() {
 		if err != nil && !errors.Is(err, xrpc.ErrNotifyBusy) {
-			log.FromContext(ctx).Error("notify event failed", "repo", repoDid, "err", err)
+			log.FromContext(ctx).ErrorContext(ctx, "notify event failed", "repo", repoDid, "err", err)
 		}
 	}()
 	defer func() { err = refusedAsStatus(err) }()
@@ -317,6 +318,7 @@ func (s *Spindle) runPush(ctx context.Context, k knotclient.Knot, repoDid syntax
 func (s *Spindle) repoForPush(ctx context.Context, k knotclient.Knot, repoDid syntax.DID) (*db.Repo, error) {
 	repo, err := s.db.GetRepoByDid(repoDid)
 	if err == nil {
+		observability.SetRequestVisibility(ctx, observability.RepoVisibility(ctx, s.db, repoDid))
 		return repo, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
@@ -336,7 +338,7 @@ func (s *Spindle) repoForPush(ctx context.Context, k knotclient.Knot, repoDid sy
 	}
 	if repo == nil {
 		s.notifyAdmission.miss(repoDid)
-		log.FromContext(ctx).Info("ignoring event for a repo this spindle does not serve", "repo", repoDid)
+		log.FromContext(ctx).InfoContext(ctx, "ignoring event for a repo this spindle does not serve", "repo", repoDid)
 	}
 	return repo, nil
 }
@@ -350,7 +352,12 @@ func refusedAsStatus(err error) error {
 }
 
 func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Repo, push *org_tangled.EventPush) (xrpc.NotifyResult, error) {
-	l := log.FromContext(ctx).With("repo", repo.RepoDid, "ref", push.Ref)
+	visibility := observability.VisibilityFromContext(ctx)
+	if visibility == observability.VisibilityUnknown {
+		visibility = observability.RepoVisibility(ctx, s.db, repo.RepoDid)
+	}
+	ctx = observability.WithVisibility(ctx, visibility)
+	l := log.FromContext(ctx).With("repo", repo.RepoDid, "ref", push.Ref, observability.VisibilityKey, visibility)
 
 	if !isMaterializedRef(push.Ref) {
 		l.Info("skipping push outside heads and tags")

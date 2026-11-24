@@ -1060,7 +1060,18 @@ func (s *Spindle) resolveSourceRepoInfo(ctx context.Context, repoDid syntax.DID)
 }
 
 func (s *Spindle) runPipeline(ctx context.Context, pipelineId models.PipelineId, repoDid syntax.DID, compiler *workflow.Compiler, repoCloneUri, repoPath, rev string, only []string, sourceRepo *workflow.TriggerRepo, blocked bool) (models.PipelineId, error) {
-	l := log.FromContext(ctx)
+	visibility := observability.RepoVisibility(ctx, s.db, repoDid)
+	if sourceRepo != nil {
+		sourceVisibility := observability.VisibilityUnknown
+		if sourceRepo.RepoDid != nil {
+			sourceVisibility = observability.RepoVisibility(ctx, s.db, syntax.DID(*sourceRepo.RepoDid))
+		}
+		visibility = visibility.Join(sourceVisibility)
+	}
+	observability.SetRequestVisibility(ctx, visibility)
+	ctx = observability.WithVisibility(ctx, visibility)
+	l := log.FromContext(ctx).With(observability.VisibilityKey, visibility)
+	ctx = log.IntoContext(ctx, l)
 
 	// all triggers go through this gate, not just pushes
 	if gate, err := s.db.Gate(&s.cfg.Server, repoDid); err != nil {
@@ -1362,7 +1373,6 @@ func (s *Spindle) StartJobWorkers(ctx context.Context) {
 					}
 					continue
 				}
-				s.metrics.RecordJobQueueActivity("dequeue")
 				if s.queuesItself(job) {
 					s.finishJob(job.Owner)
 					s.jobWorkers.Add(1)
@@ -1423,6 +1433,15 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 	}
 
 	jobCtx := observability.ExtractFromTraceparentAndTracestate(ctx, job.Traceparent, job.Tracestate)
+	private, privacyErr := s.db.RepoPrivacy(jobCtx, syntax.DID(job.RepoDid))
+	visibility := observability.VisibilityFromPrivate(private)
+	if job.SourceRepo != nil && (job.SourceRepo.RepoDid == nil || *job.SourceRepo.RepoDid == "") {
+		visibility = visibility.Join(observability.VisibilityUnknown)
+	} else if repoDID != job.RepoDid {
+		visibility = visibility.Join(observability.RepoVisibility(jobCtx, s.db, syntax.DID(repoDID)))
+	}
+	jobCtx = observability.WithVisibility(jobCtx, visibility)
+	s.metrics.RecordJobQueueActivity(jobCtx, "dequeue")
 	if job.CreatedAtNs > 0 {
 		queueDelay := time.Since(time.Unix(0, job.CreatedAtNs))
 		if queueDelay < 0 {
@@ -1431,7 +1450,7 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 		s.metrics.RecordJobDequeueLatency(jobCtx, queueDelay)
 	}
 
-	jobCtx, span := observability.Tracer().Start(jobCtx, "job.run")
+	jobCtx, span := observability.StartRepoSpan(jobCtx, "job.run")
 	if span.IsRecording() {
 		attrs := []attribute.KeyValue{
 			attribute.Int64(observability.JobIDKey, job.Id),
@@ -1485,6 +1504,7 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 				Name:       w.Name,
 			}, fmt.Sprintf("unknown engine %#v", w.Engine), -1, s.n)
 			s.metrics.RecordWorkflowTerminal(
+				visibility,
 				fmt.Sprint(w.Engine),
 				"failure",
 				string(engine.FailureClassUser),
@@ -1502,6 +1522,7 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 			}, err.Error(), -1, s.n)
 			failureClass, failureReason := engine.FailureAttribution("failure", err)
 			s.metrics.RecordWorkflowTerminal(
+				visibility,
 				fmt.Sprint(w.Engine),
 				"failure",
 				failureClass,
@@ -1527,17 +1548,16 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 		workflows[eng] = append(workflows[eng], *ewf)
 	}
 
-	private, err := s.db.IsRepoPrivate(syntax.DID(job.RepoDid))
-	if err != nil {
-		l.Error("checking whether a repo is private", "repo", job.RepoDid, "err", err)
+	if privacyErr != nil {
+		l.With(observability.VisibilityKey, visibility).ErrorContext(jobCtx, "checking whether a repo is private", "repo", job.RepoDid, "err", privacyErr)
 	}
 	engine.StartWorkflows(l, s.vault, s.cfg, s.qm, s.stores, s.db, s.n, s.cache, s.cacheCtl, jobCtx, &models.Pipeline{
 		RepoDid:         syntax.DID(job.RepoDid),
 		Workflows:       workflows,
 		TrustedSource:   trustedSource,
-		RepoPrivate:     private,
+		RepoPrivate:     private != nil && *private,
 		TriggerMetadata: job.Tpl.TriggerMetadata,
-		MintIDToken:     s.idTokenMinter(job, trustedSource),
+		MintIDToken:     s.idTokenMinter(job, trustedSource, l.With(observability.VisibilityKey, visibility)),
 		GrantNixCache:   s.nixCacheGranter(job, trustedSource),
 		MintCloneToken: func(context.Context) (string, error) {
 			return s.GitToken(syntax.DID(job.RepoDid))
@@ -1562,14 +1582,14 @@ func (s *Spindle) nixCacheGranter(job *db.JobRow, trustedSource bool) func(conte
 
 // only trusted source runs receive a token. unrecordable identities withhold
 // it; signing failures fail the workflow.
-func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool) func(time.Duration, string, string) (string, error) {
+func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool, l *slog.Logger) func(time.Duration, string, string) (string, error) {
 	if s.oidc == nil || !trustedSource || job.Tpl.TriggerMetadata == nil {
 		return nil
 	}
 
 	identity := models.RunIdentityFor(job.Tpl.TriggerMetadata, job.RepoDid)
 	if identity.SHA == "" {
-		s.l.Warn("id tokens are off for a run with no recorded commit", "job_id", job.Id)
+		l.Warn("id tokens are off for a run with no recorded commit", "job_id", job.Id)
 		return nil
 	}
 
@@ -1584,7 +1604,7 @@ func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool) func(time.Du
 		run.Engine = engine
 		token, err := s.oidc.Mint(run, workflowTimeBudget, audience)
 		if errors.Is(err, oidc.ErrUnrecordableRun) {
-			s.l.Warn("withholding an id token the issuer will not sign", "job_id", job.Id, "err", err)
+			l.Warn("withholding an id token the issuer will not sign", "job_id", job.Id, "err", err)
 			return "", nil
 		}
 		return token, err
@@ -1638,7 +1658,7 @@ func (s *Spindle) ApprovePipeline(ctx context.Context, repoDid syntax.DID, id mo
 	if err != nil {
 		return err
 	}
-	s.l.Info("pipeline approved", "id", id)
+	s.l.InfoContext(ctx, "pipeline approved", "id", id)
 
 	select {
 	case s.jobWake <- struct{}{}:

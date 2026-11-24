@@ -9,6 +9,7 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/rbac"
+	"tangled.org/core/spindle/observability"
 	xrpcerr "tangled.org/core/xrpc/errors"
 )
 
@@ -50,9 +51,14 @@ func (x *Xrpc) authorizeRepoPrincipal(r *http.Request, repoDid syntax.DID, check
 	}
 
 	repo, err := x.lookupRepo(r.Context(), repoDid)
+	visibility := observability.RepoVisibility(r.Context(), x.Db, repoDid)
 	if err != nil {
+		if visibility == observability.VisibilityPrivate {
+			observability.SetRequestVisibility(r.Context(), visibility)
+		}
 		return x.lookupRefusal(r, path, actor, repoDid, err), false
 	}
+	observability.SetRequestVisibility(r.Context(), visibility)
 
 	if actor == repoDid {
 		ban, err := x.Db.IsBanned(repoDid, repo.Owner)

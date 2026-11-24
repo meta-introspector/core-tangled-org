@@ -15,6 +15,7 @@ import (
 	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
+	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/xrpc"
 	"tangled.org/core/tapc"
 )
@@ -65,8 +66,12 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 	if err != nil {
 		return nil, fmt.Errorf("reading manifest of %s: %w", repoDid, err)
 	}
+	private := isPrivate(&manifest)
+	visibility := observability.VisibilityFromPrivate(&private)
+	observability.SetRequestVisibility(ctx, visibility)
+	l = l.With(observability.VisibilityKey, visibility)
 	// before any forget below, a repo that moves away keeps its old runs closed
-	if err := s.db.SetRepoPrivate(repoDid, isPrivate(&manifest)); err != nil {
+	if err := s.db.SetRepoPrivate(repoDid, private); err != nil {
 		return nil, fmt.Errorf("recording visibility of %s: %w", repoDid, err)
 	}
 	if manifest.Spindle == nil || *manifest.Spindle != s.cfg.Server.Did().String() {
@@ -80,7 +85,7 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 	}
 
 	// private repos have no pds declaration, the owner tells us with declareRepo
-	if isPrivate(&manifest) {
+	if private {
 		declarer, err := s.db.RepoDeclarer(repoDid)
 		if err != nil {
 			return nil, fmt.Errorf("reading who declared %s: %w", repoDid, err)

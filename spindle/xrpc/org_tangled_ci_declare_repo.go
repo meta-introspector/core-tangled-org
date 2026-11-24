@@ -10,6 +10,7 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/knotclient"
+	"tangled.org/core/spindle/observability"
 	xrpcerr "tangled.org/core/xrpc/errors"
 )
 
@@ -32,6 +33,9 @@ func (x *Xrpc) handleOrgTangledCiDeclareRepo(w http.ResponseWriter, r *http.Requ
 	}
 
 	err = x.Declarer.DeclareRepo(r.Context(), actorDid, repoDid)
+	if err == nil {
+		observability.SetRequestVisibility(r.Context(), observability.RepoVisibility(r.Context(), x.Db, repoDid))
+	}
 	switch {
 	case errors.Is(err, knotclient.ErrNotFound), errors.Is(err, knotclient.ErrNoKnot), errors.Is(err, identity.ErrDIDNotFound):
 		writeError(w, xrpcerr.RepoNotFoundError, http.StatusNotFound)

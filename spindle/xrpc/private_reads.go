@@ -9,6 +9,7 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/gorilla/websocket"
+	"tangled.org/core/spindle/observability"
 	xrpcerr "tangled.org/core/xrpc/errors"
 	"tangled.org/core/xrpc/serviceauth"
 )
@@ -28,13 +29,14 @@ func (x *Xrpc) privateReads(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		private, err := x.Db.IsRepoPrivate(repo)
+		privacy, err := x.Db.RepoPrivacy(r.Context(), repo)
 		if err != nil {
 			x.Logger.ErrorContext(r.Context(), "checking whether a repo is private", "repo", repo, "err", err)
 			writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 			return
 		}
-		if !private {
+		observability.SetRequestVisibility(r.Context(), observability.VisibilityFromPrivate(privacy))
+		if privacy == nil || !*privacy {
 			next.ServeHTTP(w, r)
 			return
 		}

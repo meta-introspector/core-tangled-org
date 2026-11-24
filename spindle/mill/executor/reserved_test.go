@@ -1830,7 +1830,7 @@ func TestHandleCommitHandsTheRunItsRepoCacheTokens(t *testing.T) {
 			}
 			e.active[res.leaseID] = res
 
-			e.handleCommit(context.Background(), &millv1.CommitLease{LeaseId: res.leaseID, NixCache: lease, RepoPrivate: true})
+			e.handleCommit(context.Background(), &millv1.CommitLease{LeaseId: res.leaseID, NixCache: lease, RepoPrivate: proto.Bool(true)})
 			<-enc.messages
 			select {
 			case <-inner.done:

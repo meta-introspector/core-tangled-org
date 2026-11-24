@@ -567,9 +567,10 @@ type ReserveSeat struct {
 	Traceparent     string                 `protobuf:"bytes,7,opt,name=traceparent,proto3" json:"traceparent,omitempty"`
 	Tracestate      string                 `protobuf:"bytes,8,opt,name=tracestate,proto3" json:"tracestate,omitempty"`
 	// repository that owns the pipeline, used to distinguish fork source code
-	RepoDid       string `protobuf:"bytes,10,opt,name=repo_did,json=repoDid,proto3" json:"repo_did,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	RepoDid             string `protobuf:"bytes,10,opt,name=repo_did,json=repoDid,proto3" json:"repo_did,omitempty"`
+	TelemetryVisibility string `protobuf:"bytes,11,opt,name=telemetry_visibility,json=telemetryVisibility,proto3" json:"telemetry_visibility,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *ReserveSeat) Reset() {
@@ -661,6 +662,13 @@ func (x *ReserveSeat) GetTracestate() string {
 func (x *ReserveSeat) GetRepoDid() string {
 	if x != nil {
 		return x.RepoDid
+	}
+	return ""
+}
+
+func (x *ReserveSeat) GetTelemetryVisibility() string {
+	if x != nil {
+		return x.TelemetryVisibility
 	}
 	return ""
 }
@@ -939,10 +947,12 @@ type CommitLease struct {
 	// send AttemptOutcome when this is set
 	AcceptsAttemptOutcome bool `protobuf:"varint,7,opt,name=accepts_attempt_outcome,json=acceptsAttemptOutcome,proto3" json:"accepts_attempt_outcome,omitempty"`
 	// the grant's tokens never reach the guest
-	NixCache      *NixCacheGrant `protobuf:"bytes,8,opt,name=nix_cache,json=nixCache,proto3" json:"nix_cache,omitempty"`
-	RepoPrivate   bool           `protobuf:"varint,9,opt,name=repo_private,json=repoPrivate,proto3" json:"repo_private,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	NixCache *NixCacheGrant `protobuf:"bytes,8,opt,name=nix_cache,json=nixCache,proto3" json:"nix_cache,omitempty"`
+	// legacy mills omit false so only explicit false confirms public
+	RepoPrivate         *bool  `protobuf:"varint,9,opt,name=repo_private,json=repoPrivate,proto3,oneof" json:"repo_private,omitempty"`
+	TelemetryVisibility string `protobuf:"bytes,10,opt,name=telemetry_visibility,json=telemetryVisibility,proto3" json:"telemetry_visibility,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *CommitLease) Reset() {
@@ -1032,10 +1042,17 @@ func (x *CommitLease) GetNixCache() *NixCacheGrant {
 }
 
 func (x *CommitLease) GetRepoPrivate() bool {
-	if x != nil {
-		return x.RepoPrivate
+	if x != nil && x.RepoPrivate != nil {
+		return *x.RepoPrivate
 	}
 	return false
+}
+
+func (x *CommitLease) GetTelemetryVisibility() string {
+	if x != nil {
+		return x.TelemetryVisibility
+	}
+	return ""
 }
 
 type NixCacheGrant struct {
@@ -2718,7 +2735,7 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"\x10active_lease_ids\x18\x03 \x03(\tR\x0eactiveLeaseIds\x1a_\n" +
 	"\fEnginesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x129\n" +
-	"\x05value\x18\x02 \x01(\v2#.spindle.mill.v1.EngineAvailabilityR\x05value:\x028\x01\"\xee\x02\n" +
+	"\x05value\x18\x02 \x01(\v2#.spindle.mill.v1.EngineAvailabilityR\x05value:\x028\x01\"\xa1\x03\n" +
 	"\vReserveSeat\x12\"\n" +
 	"\blease_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\aleaseId\x12,\n" +
 	"\rtarget_engine\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\ftargetEngine\x12*\n" +
@@ -2733,7 +2750,8 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"tracestate\x18\b \x01(\tR\n" +
 	"tracestate\x12\"\n" +
 	"\brepo_did\x18\n" +
-	" \x01(\tB\a\xbaH\x04r\x02\x10\x01R\arepoDidJ\x04\b\t\x10\n" +
+	" \x01(\tB\a\xbaH\x04r\x02\x10\x01R\arepoDid\x121\n" +
+	"\x14telemetry_visibility\x18\v \x01(\tR\x13telemetryVisibilityJ\x04\b\t\x10\n" +
 	"\"\xd2\x04\n" +
 	"\rReserveResult\x12\"\n" +
 	"\blease_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\aleaseId\x12\x1a\n" +
@@ -2762,7 +2780,7 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"\asave_id\x18\x06 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x06saveId\x12\"\n" +
 	"\bsave_key\x18\a \x01(\tB\a\xbaH\x04r\x02\x10\x01R\asaveKey\x12)\n" +
 	"\x10restore_checksum\x18\b \x01(\tR\x0frestoreChecksum\x12,\n" +
-	"\x12restore_size_bytes\x18\t \x01(\x03R\x10restoreSizeBytes\"\xc7\x03\n" +
+	"\x12restore_size_bytes\x18\t \x01(\x03R\x10restoreSizeBytes\"\x90\x04\n" +
 	"\vCommitLease\x12\"\n" +
 	"\blease_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\aleaseId\x121\n" +
 	"\asecrets\x18\x02 \x03(\v2\x17.spindle.mill.v1.SecretR\asecrets\x12 \n" +
@@ -2773,8 +2791,11 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"\x1dmill_records_terminal_metrics\x18\x05 \x01(\bR\x1amillRecordsTerminalMetrics\x12D\n" +
 	"\x0ecache_bindings\x18\x06 \x03(\v2\x1d.spindle.mill.v1.CacheBindingR\rcacheBindings\x126\n" +
 	"\x17accepts_attempt_outcome\x18\a \x01(\bR\x15acceptsAttemptOutcome\x12;\n" +
-	"\tnix_cache\x18\b \x01(\v2\x1e.spindle.mill.v1.NixCacheGrantR\bnixCache\x12!\n" +
-	"\frepo_private\x18\t \x01(\bR\vrepoPrivate\"\xac\x01\n" +
+	"\tnix_cache\x18\b \x01(\v2\x1e.spindle.mill.v1.NixCacheGrantR\bnixCache\x12&\n" +
+	"\frepo_private\x18\t \x01(\bH\x00R\vrepoPrivate\x88\x01\x01\x121\n" +
+	"\x14telemetry_visibility\x18\n" +
+	" \x01(\tR\x13telemetryVisibilityB\x0f\n" +
+	"\r_repo_private\"\xac\x01\n" +
 	"\rNixCacheGrant\x12\x14\n" +
 	"\x05cache\x18\x01 \x01(\tR\x05cache\x12\x1d\n" +
 	"\n" +
@@ -3094,6 +3115,7 @@ func file_spindle_mill_v1_mill_proto_init() {
 	if File_spindle_mill_v1_mill_proto != nil {
 		return
 	}
+	file_spindle_mill_v1_mill_proto_msgTypes[8].OneofWrappers = []any{}
 	file_spindle_mill_v1_mill_proto_msgTypes[20].OneofWrappers = []any{
 		(*Event_StatusEvent)(nil),
 		(*Event_AttemptResult)(nil),

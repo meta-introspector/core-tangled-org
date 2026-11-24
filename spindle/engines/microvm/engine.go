@@ -332,7 +332,7 @@ func (e *Engine) BindWorkflowDebugKeys(wf *models.Workflow, check func(ctx conte
 }
 
 func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *models.Workflow, wfLogger models.WorkflowLogger) (err error) {
-	l := e.l.With("workflow", wid)
+	l := e.l.With("workflow", wid, observability.VisibilityKey, string(observability.VisibilityFromContext(ctx)))
 	setupStep := Step{name: "microVM setup", kind: models.StepKindSystem}
 
 	wfLogger.ControlWriter(-1, setupStep, models.StepStatusStart).Write([]byte{0})
@@ -584,7 +584,7 @@ func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.W
 	}
 
 	if exitCode != 0 {
-		e.l.Debug("step exited non-zero", "workflow", wid, "step", step.Name(), "exitCode", exitCode)
+		e.l.DebugContext(ctx, "step exited non-zero", "workflow", wid, "step", step.Name(), "exitCode", exitCode)
 		if e.cfg.MicroVMPipelines.DebugSSH.Enabled {
 			held := e.claimDebugHold(wid, debugTarget{
 				cid:        state.CID,
@@ -628,7 +628,7 @@ func (e *Engine) classifyStepError(
 	if err == nil {
 		return nil
 	}
-	l := e.l.With("workflow", wid, "step", step.Name())
+	l := e.l.With("workflow", wid, "step", step.Name(), observability.VisibilityKey, string(observability.VisibilityFromContext(ctx)))
 
 	if vmExited != nil && vmExited.Load() {
 		reason := "microVM exited unexpectedly"
@@ -749,7 +749,7 @@ func (e *Engine) activateConfig(ctx context.Context, wid models.WorkflowId, stat
 	fmt.Fprintf(out, "activated NixOS config toplevel %s\n", result.Toplevel)
 
 	if state.SubstituterUpload == nil {
-		e.l.Debug("not committing toplevel metadata: no upload proxy for this run", "workflow", wid, "configKey", configKey, "toplevel", result.Toplevel)
+		e.l.DebugContext(ctx, "not committing toplevel metadata: no upload proxy for this run", "workflow", wid, "configKey", configKey, "toplevel", result.Toplevel)
 		return nil
 	}
 
@@ -758,7 +758,7 @@ func (e *Engine) activateConfig(ctx context.Context, wid models.WorkflowId, stat
 		// a partial upload would leave the cache unable to realize this toplevel,
 		// so skip the metadata commit rather than poison it with an un-realizable
 		// key. the config still activated fine, so don't fail the workflow.
-		e.l.Warn("substituter upload drain failed; skipping toplevel metadata commit", "workflow", wid, "configKey", configKey, "toplevel", result.Toplevel, "error", err)
+		e.l.WarnContext(ctx, "substituter upload drain failed; skipping toplevel metadata commit", "workflow", wid, "configKey", configKey, "toplevel", result.Toplevel, "error", err)
 		return nil
 	}
 	if !shouldCommitToplevel(cachedToplevel, result.Toplevel, configKey) {
@@ -782,7 +782,7 @@ func (e *Engine) anySubstituterHasPath(ctx context.Context, state *workflowState
 	defer cancel()
 	upstreams, err := BuildSubstituterUpstreams(state.OperatorReadURLs, nil)
 	if err != nil {
-		e.l.Warn("toplevel check: build upstreams failed; treating as absent", "path", storePath, "error", err)
+		e.l.WarnContext(ctx, "toplevel check: build upstreams failed; treating as absent", "path", storePath, "error", err)
 		return false
 	}
 	if len(upstreams) == 0 {
@@ -791,17 +791,17 @@ func (e *Engine) anySubstituterHasPath(ctx context.Context, state *workflowState
 	trackAtticUse(upstreams, state.AtticReadURL, state.NixUse)
 	hash, _, err := parseStorePath(storePath)
 	if err != nil {
-		e.l.Warn("toplevel check: invalid toplevel path; treating as absent", "path", storePath, "error", err)
+		e.l.WarnContext(ctx, "toplevel check: invalid toplevel path; treating as absent", "path", storePath, "error", err)
 		return false
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, "http://upstream/"+hash+".narinfo", nil)
 	if err != nil {
-		e.l.Warn("toplevel check: build request failed; treating as absent", "path", storePath, "error", err)
+		e.l.WarnContext(ctx, "toplevel check: build request failed; treating as absent", "path", storePath, "error", err)
 		return false
 	}
 	resp, err := newNarinfoExistenceTransport(upstreams, e.l).RoundTrip(req)
 	if err != nil {
-		e.l.Warn("toplevel check: narinfo probe failed; treating as absent", "path", storePath, "error", err)
+		e.l.WarnContext(ctx, "toplevel check: narinfo probe failed; treating as absent", "path", storePath, "error", err)
 		return false
 	}
 	defer resp.Body.Close()
@@ -817,7 +817,7 @@ func (e *Engine) DestroyWorkflow(ctx context.Context, wid models.WorkflowId) err
 	var cleanupErr error
 	for i := len(fns) - 1; i >= 0; i-- {
 		if err := fns[i](ctx); err != nil {
-			e.l.Error("failed to cleanup workflow resource", "workflowId", wid, "error", err)
+			e.l.ErrorContext(ctx, "failed to cleanup workflow resource", "workflowId", wid, "error", err)
 			cleanupErr = errors.Join(cleanupErr, err)
 		}
 	}
