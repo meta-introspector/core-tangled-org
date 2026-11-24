@@ -3,7 +3,7 @@
 	import CommitAuthor from "#lib/components/repo/CommitAuthor.svelte";
 	import CommitShaButton from "#lib/components/repo/CommitShaButton.svelte";
 	import CommitSubject from "#lib/components/repo/CommitSubject.svelte";
-	import { verifiedSignature } from "#lib/components/repo/commitSignature.ts";
+	import { isSignOffOnly, verifiedSignature } from "#lib/components/repo/commitSignature.ts";
 	import Tags from "$icon/tags";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Tooltip from "#lib/components/ui/Tooltip.svelte";
@@ -44,6 +44,7 @@
 		href={resolve(`${base}/commit/${commit.hash}` as "/")}
 		subject={commit.subject}
 		{hasBody}
+		signOffOnly={isSignOffOnly(commit.body)}
 		{expanded}
 		ontoggle={() => (expanded = !expanded)}
 	/>
