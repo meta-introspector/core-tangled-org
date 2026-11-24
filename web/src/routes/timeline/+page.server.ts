@@ -17,7 +17,7 @@ export const load: PageServerLoad = async (event) => {
 			// following loads in the browser, it needs the viewer's agent
 			feed: loadFeed({ ctx, followingOnly: false, viewer }),
 			trending: loadTrendingRepos(ctx),
-			announcements: loadAnnouncements(event.fetch)
+			announcements: loadAnnouncements(fetch)
 		},
 		event
 	);
