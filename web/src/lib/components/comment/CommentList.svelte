@@ -54,7 +54,7 @@
 
 {#if timeline}
 	{#if timeline.length}
-		<div class="flex flex-col">
+		<div>
 			{#each timeline as item, index (item.id)}
 				{#if item.kind === "event"}
 					<TicketEvent event={item.event} last={index === timeline.length - 1} />

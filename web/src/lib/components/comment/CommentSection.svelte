@@ -53,7 +53,7 @@
 	};
 </script>
 
-<div class={["flex flex-col gap-md", className]}>
+<div class={className}>
 	<OlderComments
 		{subjectUri}
 		cursor={comments.cursor}

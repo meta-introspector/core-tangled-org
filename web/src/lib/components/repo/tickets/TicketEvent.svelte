@@ -73,15 +73,15 @@
 
 <div
 	class={[
-		"@container relative flex items-center gap-xs py-xs",
-		variant === "thread" ? "px-sm" : "px-xs"
+		"group/event @container relative my-md flex items-center gap-xs",
+		variant === "thread" ? "px-sm" : "px-xs first:mt-0"
 	]}
 >
 	{#if variant === "thread"}
 		<div
 			aria-hidden="true"
 			class={[
-				"absolute inset-y-0 left-6 w-px",
+				"absolute -inset-y-md left-6 w-px group-last/event:bottom-0",
 				last
 					? "bg-linear-to-b from-border-default from-50% to-transparent"
 					: "bg-border-default"
