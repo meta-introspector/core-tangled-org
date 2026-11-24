@@ -8,8 +8,26 @@
 	import ListPanel, { listRows } from "#lib/components/ui/ListPanel.svelte";
 	import repoTicketsTicketlistPulls from "#lib/bones/repo-tickets-ticketlist--pulls.bones.json";
 	import repoTicketsTickettoolbarPullsOpen from "#lib/bones/repo-tickets-tickettoolbar--pulls-open.bones.json";
+	import { liveCommitStatuses } from "#lib/api/liveCommitStatuses.svelte.ts";
+	import type { PipelineSummary } from "#lib/components/repo/types.ts";
 
 	let { data } = $props();
+
+	let heads = $state<Record<string, string>>({});
+	const statuses = liveCommitStatuses(() => {
+		const source = data.heads;
+		return Promise.all([data.repo, source]).then(([repo, resolved]) => {
+			if (source === data.heads) heads = resolved;
+			return { repo, shas: Object.values(resolved) };
+		});
+	});
+	const pipelines = $derived(
+		Object.fromEntries(
+			Object.entries(heads).flatMap(([rkey, sha]): [string, PipelineSummary][] =>
+				statuses[sha] ? [[rkey, statuses[sha]]] : []
+			)
+		)
+	);
 </script>
 
 <Pending>
@@ -51,6 +69,7 @@
 				ownerHandle={repo.ownerHandle}
 				repoName={repo.name}
 				tickets={pulls}
+				{pipelines}
 				filtered={withoutStates(data.query) !== ""}
 			/>
 			<RoutePagination page={data.page} pageCount={data.pageCount} class="p-sm" />

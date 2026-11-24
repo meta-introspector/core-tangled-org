@@ -90,6 +90,20 @@ export const listPatches = (ctx: BobbinContext, ticket: string, init?: XrpcReque
 		init
 	);
 
+export const latestPatch = async (
+	ctx: BobbinContext,
+	ticket: string,
+	init?: XrpcRequestInit
+): Promise<RecordView<PatchRecord> | undefined> => {
+	const page = await jsonGet<RecordList<PatchRecord>>(
+		ctx,
+		"org.tangled.temp.review.listPatches",
+		{ ticket, order: "desc", limit: 1 },
+		init
+	);
+	return page.items[0];
+};
+
 export interface PullListItem {
 	cid?: string;
 	commentCount: number;
