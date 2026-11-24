@@ -49,6 +49,7 @@ export const labelDefinitionId = record("org.tangled.label.definition");
 export interface Ctx {
 	actor: Account;
 	page: Page;
+	settle: () => Promise<void>;
 	repo: Repo;
 	upstream: Repo;
 	// output is git push's stderr, where the knot's remote: lines land
