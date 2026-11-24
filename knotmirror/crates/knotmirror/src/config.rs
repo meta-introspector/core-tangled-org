@@ -12,6 +12,8 @@ pub struct MirrorConfig {
     pub server: ServerConfig,
     #[config(nested)]
     pub repo: RepoConfig,
+    #[config(nested)]
+    pub git: GitConfig,
 
     #[config(nested)]
     pub service_auth: ServiceAuthConfig,
@@ -101,6 +103,14 @@ pub struct RepoConfig {
 
     #[config(env = "KNOTMIRROR_MAX_ARCHIVE_BYTES", default = 1_073_741_824)]
     pub max_archive_bytes: u64,
+}
+
+#[derive(Debug, Config)]
+pub struct GitConfig {
+    /// Unencrypted OpenSSH private key file to sign the commits written by knotmirror.
+    /// Unset leaves them unsigned.
+    #[config(env = "KNOTMIRROR_COMMIT_SIGNING_KEY_PATH")]
+    pub commit_signing_key_path: Option<PathBuf>,
 }
 
 #[derive(Debug, Config)]

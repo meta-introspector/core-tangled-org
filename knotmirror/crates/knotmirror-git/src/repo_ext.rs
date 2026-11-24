@@ -24,6 +24,28 @@ pub enum MergeError {
     WriteTree(#[from] gix::object::tree::editor::write::Error),
     #[error("could not write the merge commit")]
     WriteCommit(#[from] gix::object::write::Error),
+    #[error("could not sign the merge commit")]
+    Sign(#[source] gix_rebase::replay::SignError),
+}
+
+pub fn sign_commit(
+    commit: &mut gix::objs::Commit,
+    key: &ssh_key::PrivateKey,
+) -> Result<(), gix_rebase::replay::SignError> {
+    let header = match commit.tree.kind() {
+        gix::hash::Kind::Sha1 => "gpgsig",
+        gix::hash::Kind::Sha256 => "gpgsig-sha256",
+        kind => return Err(format!("no signature header for {kind} commits").into()),
+    };
+    let mut payload = Vec::new();
+    gix::objs::WriteTo::write_to(&*commit, &mut payload)?;
+    let signature = key
+        .sign("git", ssh_key::HashAlg::Sha512, &payload)?
+        .to_pem(ssh_key::LineEnding::LF)?;
+    commit
+        .extra_headers
+        .push((header.into(), signature.trim_end().into()));
+    Ok(())
 }
 
 pub trait RepositoryExt {
@@ -34,6 +56,7 @@ pub trait RepositoryExt {
         author: gix::actor::Signature,
         committer: gix::actor::Signature,
         message: gix::bstr::BString,
+        signing_key: Option<&ssh_key::PrivateKey>,
     ) -> Result<gix::ObjectId, MergeError>;
 
     /// Replay `source` and the ancestors of it that `onto` doesn't already have on top of `onto`.
@@ -42,6 +65,7 @@ pub trait RepositoryExt {
         source: gix::ObjectId,
         onto: gix::ObjectId,
         committer: gix::actor::Signature,
+        signing_key: Option<&ssh_key::PrivateKey>,
     ) -> Result<gix::ObjectId, MergeError>;
 }
 
@@ -53,6 +77,7 @@ impl RepositoryExt for gix::Repository {
         author: gix::actor::Signature,
         committer: gix::actor::Signature,
         message: gix::bstr::BString,
+        signing_key: Option<&ssh_key::PrivateKey>,
     ) -> Result<gix::ObjectId, MergeError> {
         let treat_as_unresolved = gix::merge::tree::TreatAsUnresolved::git();
         let options: gix::merge::commit::Options = gix::merge::tree::Options::default()
@@ -73,7 +98,7 @@ impl RepositoryExt for gix::Repository {
         }
 
         let tree = outcome.tree_merge.tree.write()?.detach();
-        let commit = gix::objs::Commit {
+        let mut commit = gix::objs::Commit {
             tree,
             parents: [target, source][..].into(),
             author,
@@ -82,6 +107,9 @@ impl RepositoryExt for gix::Repository {
             message,
             extra_headers: Vec::new(),
         };
+        if let Some(key) = signing_key {
+            sign_commit(&mut commit, key).map_err(MergeError::Sign)?;
+        }
         Ok(self.write_object(&commit)?.detach())
     }
 
@@ -90,6 +118,7 @@ impl RepositoryExt for gix::Repository {
         source: gix::ObjectId,
         onto: gix::ObjectId,
         committer: gix::actor::Signature,
+        signing_key: Option<&ssh_key::PrivateKey>,
     ) -> Result<gix::ObjectId, MergeError> {
         let picks = replay_list(self, source, onto)?;
 
@@ -112,6 +141,10 @@ impl RepositoryExt for gix::Repository {
             &mut diff_cache,
             &mut blob_merge,
             options,
+            signing_key
+                .map(|key| move |commit: &mut gix::objs::Commit| sign_commit(commit, key))
+                .as_ref()
+                .map(|sign| sign as _),
         )?;
 
         match outcome {

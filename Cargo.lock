@@ -5934,6 +5934,7 @@ dependencies = [
  "reqwest 0.13.5",
  "rustls",
  "socket2",
+ "ssh-key",
  "thiserror 2.0.18",
  "tokio",
  "tokio-util",
@@ -5963,6 +5964,7 @@ dependencies = [
  "gix-rebase",
  "itertools 0.14.0",
  "jacquard-common",
+ "ssh-key",
  "tempfile",
  "thiserror 2.0.18",
 ]

@@ -1,7 +1,7 @@
 use gix_hash::ObjectId;
 use gix_object::FindExt;
 
-use super::{Complete, Conflict, EmptyBehavior, Error, Options, Outcome, Pick};
+use super::{Complete, Conflict, EmptyBehavior, Error, Options, Outcome, Pick, Sign};
 
 /// Replay `picks` onto `onto`, one cherry-pick at a time, and return the new tip.
 ///
@@ -9,6 +9,9 @@ use super::{Complete, Conflict, EmptyBehavior, Error, Options, Outcome, Pick};
 ///
 /// `labels` name the sides for conflict markers, and are only observable when `options` are relaxed
 /// enough to let a marked-up blob through.
+///
+/// `sign`, if given, is handed every rewritten commit right before it is written, to add its
+/// signature header.
 #[allow(clippy::too_many_arguments)]
 pub fn replay(
     onto: &gix_hash::oid,
@@ -20,6 +23,7 @@ pub fn replay(
     diff_resource_cache: &mut gix_diff::blob::Platform,
     blob_merge: &mut gix_merge::blob::Platform,
     options: Options,
+    sign: Option<&Sign<'_>>,
 ) -> Result<Outcome, Error> {
     let Options {
         mut tree_merge,
@@ -105,6 +109,9 @@ pub fn replay(
         rewritten
             .extra_headers
             .retain(|(name, _)| !crate::STALE_HEADERS.iter().any(|stale| name == stale));
+        if let Some(sign) = sign {
+            sign(&mut rewritten).map_err(Error::Sign)?;
+        }
 
         new_parent = objects.write(&rewritten).map_err(Error::WriteCommit)?;
         new_parent_tree = new_tree;

@@ -12,6 +12,7 @@ gix = { workspace = true }
 tempfile = { workspace = true }
 thiserror = { workspace = true }
 itertools = { workspace = true }
+ssh-key = { version = "0.7.0-rc.10", default-features = false, features = ["std", "ed25519", "p256", "p384", "p521"] }
 jacquard-common = { workspace = true }
 
 [lints]

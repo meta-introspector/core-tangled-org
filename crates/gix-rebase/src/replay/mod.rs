@@ -145,6 +145,14 @@ pub enum Error {
     WriteTree(gix_object::write::Error),
     #[error("Could not write a replayed commit into the object database: {0}")]
     WriteCommit(gix_object::write::Error),
+    #[error("Could not sign a replayed commit: {0}")]
+    Sign(SignError),
 }
+
+/// The error a signing callback handed to [`replay()`](crate::replay()) may return.
+pub type SignError = Box<dyn std::error::Error + Send + Sync + 'static>;
+
+/// Adds a signature header to a rewritten commit right before [`replay()`](crate::replay()) writes it.
+pub type Sign<'a> = dyn Fn(&mut gix_object::Commit) -> Result<(), SignError> + 'a;
 
 pub(super) mod function;

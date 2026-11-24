@@ -61,6 +61,7 @@ pub struct AppState {
     pub(crate) max_archive_bytes: u64,
     pub(crate) signer: Option<Arc<ServiceSigner>>,
     pub(crate) committers: Arc<Committers>,
+    pub(crate) commit_signing_key: Option<Arc<ssh_key::PrivateKey>>,
 }
 
 impl AppState {
@@ -96,7 +97,13 @@ impl AppState {
             max_archive_bytes,
             signer: None,
             committers: Arc::new(Committers::new(None)),
+            commit_signing_key: None,
         }
+    }
+
+    pub fn with_commit_signing_key(mut self, key: ssh_key::PrivateKey) -> Self {
+        self.commit_signing_key = Some(Arc::new(key));
+        self
     }
 
     pub fn with_signer(mut self, signer: ServiceSigner, deliberi: Option<Deliberi>) -> Self {

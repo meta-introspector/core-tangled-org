@@ -956,6 +956,7 @@ pub(crate) async fn merge_commit(
     let remote = push_remote(&state, &input.target.repo, &auth).await?;
 
     let http = state.http.clone();
+    let signing_key = state.commit_signing_key.clone();
     let committer = gix::actor::Signature {
         name: COMMITTER_NAME.into(),
         email: COMMITTER_EMAIL.into(),
@@ -985,13 +986,19 @@ pub(crate) async fn merge_commit(
     let (merged, statuses) = blocking(&state.blocking, BlockingKind::Transport, move || {
         // 3. merge
         let merged = match merge_style {
-            MergeStyle::Rebase => scratch.rebase(source_commit_id, target_commit_id, committer),
+            MergeStyle::Rebase => scratch.rebase(
+                source_commit_id,
+                target_commit_id,
+                committer,
+                signing_key.as_deref(),
+            ),
             MergeStyle::Merge => scratch.merge(
                 source_commit_id,
                 target_commit_id,
                 author.unwrap_or_else(|| committer.clone()),
                 committer,
                 message.into(),
+                signing_key.as_deref(),
             ),
             // TODO(post-1.0): support more merge strategies
         }
@@ -2154,6 +2161,47 @@ mod merge_commit_tests {
     }
 
     #[test]
+    fn merge_and_rebase_sign_every_commit_they_write() {
+        let fixture = two_mirrors("line1\nline2\nTARGET\n", "SOURCE\nline2\nline3\n");
+        let key: ssh_key::PrivateKey = ssh_key::private::Ed25519Keypair::from_seed(&[7; 32]).into();
+        let fingerprint = key
+            .public_key()
+            .fingerprint(ssh_key::HashAlg::Sha256)
+            .to_smolstr();
+        let repo = scratch(&fixture);
+
+        let rebased = repo
+            .rebase(fixture.source, fixture.onto, committer(), Some(&key))
+            .expect("a clean rebase");
+        let merged = repo
+            .merge(
+                fixture.source,
+                fixture.onto,
+                committer(),
+                committer(),
+                "merge\n".into(),
+                Some(&key),
+            )
+            .expect("a clean merge");
+
+        let mut written: Vec<_> = repo
+            .rev_walk([rebased])
+            .with_hidden([fixture.onto])
+            .all()
+            .unwrap()
+            .map(|info| info.unwrap().id)
+            .collect();
+        assert!(!written.is_empty());
+        written.push(merged);
+        for id in written {
+            let commit = repo.find_commit(id).unwrap();
+            let signature = ssh_signature_of(&commit.data, id.kind())
+                .unwrap_or_else(|| panic!("{id} carries no valid signature"));
+            assert_eq!(signature.fingerprint, fingerprint);
+        }
+    }
+
+    #[test]
     fn a_cross_mirror_rebase_matches_git_and_keeps_the_change_id() {
         // The target edits the last line, the source the first: a clean three-way merge.
         let fixture = two_mirrors("line1\nline2\nTARGET\n", "SOURCE\nline2\nline3\n");
@@ -2164,7 +2212,7 @@ mod merge_commit_tests {
 
         let repo = scratch(&fixture);
         let tip = repo
-            .rebase(fixture.source, fixture.onto, committer())
+            .rebase(fixture.source, fixture.onto, committer(), None)
             .expect("a clean rebase");
         assert_eq!(
             repo.find_commit(tip).unwrap().tree_id().unwrap().detach(),
@@ -2231,7 +2279,7 @@ mod merge_commit_tests {
         let fixture = two_mirrors("line1\nline2\nTARGET\n", "SOURCE\nline2\nline3\n");
         let repo = scratch(&fixture);
         let merged = repo
-            .rebase(fixture.source, fixture.onto, committer())
+            .rebase(fixture.source, fixture.onto, committer(), None)
             .expect("a clean rebase");
 
         let pack = build_pack(
@@ -2297,7 +2345,7 @@ mod merge_commit_tests {
         let fixture = two_mirrors("line1\nline2\nTARGET\n", "SOURCE\nline2\nline3\n");
         let repo = scratch(&fixture);
         let rebased = repo
-            .rebase(fixture.source, fixture.onto, committer())
+            .rebase(fixture.source, fixture.onto, committer(), None)
             .expect("a clean rebase");
         let tree = repo.find_commit(rebased).unwrap().tree_id().unwrap();
         let sig = committer();
@@ -2402,7 +2450,7 @@ mod merge_commit_tests {
         let fixture = two_mirrors("line1\nTARGET\nline3\n", "line1\nSOURCE\nline3\n");
         let repo = scratch(&fixture);
         let err = repo
-            .rebase(fixture.source, fixture.onto, committer())
+            .rebase(fixture.source, fixture.onto, committer(), None)
             .expect_err("a conflict");
         assert!(
             matches!(err, MergeError::Conflicts(ref paths) if *paths == ["a.txt"]),

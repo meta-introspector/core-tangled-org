@@ -183,6 +183,17 @@ fn http_client(allow_private: bool) -> reqwest::Result<reqwest::Client> {
     }
 }
 
+fn read_signing_key(path: &std::path::Path) -> anyhow::Result<ssh_key::PrivateKey> {
+    let key = ssh_key::PrivateKey::read_openssh_file(path)
+        .with_context(|| format!("read commit signing key {}", path.display()))?;
+    anyhow::ensure!(
+        !key.is_encrypted(),
+        "commit signing key {} is encrypted",
+        path.display()
+    );
+    Ok(key)
+}
+
 /// local setups put did:web hosts on private addresses, which `allow_private` lets through
 fn directory(
     http: &reqwest::Client,
@@ -200,6 +211,12 @@ fn directory(
 }
 
 async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
+    let commit_signing_key = cfg
+        .git
+        .commit_signing_key_path
+        .as_deref()
+        .map(read_signing_key)
+        .transpose()?;
     let db = knotmirror_db::Db::connect(&cfg.database.url, cfg.database.max_connections)
         .await
         .context("connect to postgres")?;
@@ -365,6 +382,9 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
     );
     if let Some(signer) = signer {
         state = state.with_signer(signer, deliberi);
+    }
+    if let Some(key) = commit_signing_key {
+        state = state.with_commit_signing_key(key);
     }
     let app = router(state);
 

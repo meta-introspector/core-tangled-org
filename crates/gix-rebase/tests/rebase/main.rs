@@ -127,6 +127,7 @@ impl Case {
             &mut diff_resource_cache,
             &mut blob_merge,
             options,
+            None,
         )
     }
 
