@@ -202,6 +202,10 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 			s.writeError(w, invalidRequest(fmt.Sprintf("job %d: invalid knotDid: %v", i, err)), http.StatusBadRequest)
 			return
 		}
+		if job.Visibility != nil && *job.Visibility != "public" && *job.Visibility != "private" {
+			s.writeError(w, invalidRequest(fmt.Sprintf("job %d: visibility must be public or private", i)), http.StatusBadRequest)
+			return
+		}
 		if job.Private != nil && *job.Private {
 			if err := ValidateGitHubSourceURL(job.SourceUrl, s.cfg.GitHubHost); err != nil {
 				s.writeError(w, invalidRequest(fmt.Sprintf("job %d: %v", i, err)), http.StatusBadRequest)
@@ -223,7 +227,7 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 	var encryptedToken *string
 	if hasPrivate {
 		if input.GithubToken == nil || strings.TrimSpace(*input.GithubToken) == "" {
-			s.writeError(w, invalidRequest("githubToken is required when one or more jobs are private"), http.StatusBadRequest)
+			s.writeError(w, invalidRequest("githubToken is required when a source repository is private"), http.StatusBadRequest)
 			return
 		}
 		aad := crypto.ComputeAAD(owner, taskID, input.RequestId)
@@ -238,11 +242,12 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 
 	dbJobs := mapSlice(input.Jobs, func(job *org_tangled.TempMigratorDefs_NewJob) db.CreateJobInput {
 		return db.CreateJobInput{
-			Name:        job.Name,
-			KnotDid:     job.KnotDid,
-			SourceURL:   job.SourceUrl,
-			Description: DescriptionOf(job),
-			Private:     job.Private != nil && *job.Private,
+			Name:          job.Name,
+			KnotDid:       job.KnotDid,
+			SourceURL:     job.SourceUrl,
+			Description:   DescriptionOf(job),
+			Private:       job.Private != nil && *job.Private,
+			PrivateTarget: privateDestination(job),
 		}
 	})
 
@@ -439,16 +444,23 @@ func jobView(job db.Job) *org_tangled.TempMigratorDefs_Job {
 		repoDid = &job.RepoDid
 	}
 
+	var visibility *string
+	if job.PrivateTarget {
+		value := "private"
+		visibility = &value
+	}
+
 	return &org_tangled.TempMigratorDefs_Job{
-		Id:        strconv.FormatInt(job.ID, 10),
-		Name:      job.Name,
-		RepoDid:   repoDid,
-		KnotDid:   job.KnotDid,
-		SourceUrl: job.SourceURL,
-		Private:   job.Private,
-		Status:    string(job.Status),
-		Attempts:  int64(job.Attempts),
-		Error:     job.Error,
+		Id:         strconv.FormatInt(job.ID, 10),
+		Name:       job.Name,
+		RepoDid:    repoDid,
+		KnotDid:    job.KnotDid,
+		SourceUrl:  job.SourceURL,
+		Private:    job.Private,
+		Visibility: visibility,
+		Status:     string(job.Status),
+		Attempts:   int64(job.Attempts),
+		Error:      job.Error,
 	}
 }
 

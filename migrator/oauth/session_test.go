@@ -29,6 +29,7 @@ type grantStub struct {
 	mu sync.Mutex
 
 	server       *httptest.Server
+	scopes       []string
 	families     int
 	refreshes    int
 	usedRefresh  map[string]bool
@@ -88,7 +89,7 @@ func (g *grantStub) serveToken(w http.ResponseWriter, r *http.Request) {
 		g.latestAccess = fmt.Sprintf("pds-oauth-family-%d", g.families)
 		_ = json.NewEncoder(w).Encode(indigooauth.TokenResponse{
 			Subject:      g.userDID.String(),
-			Scope:        strings.Join(scopes, " "),
+			Scope:        strings.Join(g.scopes, " "),
 			AccessToken:  g.latestAccess,
 			RefreshToken: fmt.Sprintf("refresh-family-%d", g.families),
 		})
@@ -110,7 +111,7 @@ func (g *grantStub) serveToken(w http.ResponseWriter, r *http.Request) {
 	g.latestAccess = fmt.Sprintf("pds-oauth-refreshed-%d", g.refreshes)
 	_ = json.NewEncoder(w).Encode(indigooauth.TokenResponse{
 		Subject:      g.userDID.String(),
-		Scope:        strings.Join(scopes, " "),
+		Scope:        strings.Join(g.scopes, " "),
 		AccessToken:  g.latestAccess,
 		RefreshToken: fmt.Sprintf("refresh-next-%d", g.refreshes),
 	})
@@ -161,6 +162,7 @@ func clientWithGrantStub(t *testing.T, g *grantStub, ownerDid syntax.DID) *Clien
 	if err != nil {
 		t.Fatal(err)
 	}
+	g.scopes = client.scopes
 	client.app.Client = g.server.Client()
 	client.http = g.server.Client()
 	client.store = store
@@ -171,7 +173,7 @@ func clientWithGrantStub(t *testing.T, g *grantStub, ownerDid syntax.DID) *Clien
 	}
 	if err := store.SaveSession(context.Background(), indigooauth.ClientSessionData{
 		AccountDID: ownerDid, SessionID: "session", HostURL: g.server.URL, AuthServerURL: g.server.URL,
-		AuthServerTokenEndpoint: g.server.URL + "/oauth/token", Scopes: scopes,
+		AuthServerTokenEndpoint: g.server.URL + "/oauth/token", Scopes: client.scopes,
 		AccessToken: "pds-oauth-old", RefreshToken: "refresh-old", DPoPPrivateKeyMultibase: dpopKey.Multibase(),
 	}); err != nil {
 		t.Fatal(err)
@@ -191,7 +193,7 @@ func TestConcurrentJobsForOneOwnerRefreshExactlyOnce(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			_, errs[i] = client.userKnotToken(context.Background(), ownerDid.String(), "did:web:knot.example", "com.example.lxm")
+			_, errs[i] = client.userServiceToken(context.Background(), ownerDid.String(), "did:web:knot.example", "com.example.lxm")
 		}(i)
 	}
 	wg.Wait()
@@ -226,7 +228,7 @@ func TestARefusedGrantIsTerminal(t *testing.T) {
 			g.tokenBody = fmt.Sprintf(`{"error":"invalid_grant","error_description":%q}`, description)
 			client := clientWithGrantStub(t, g, ownerDid)
 
-			_, err := client.userKnotToken(context.Background(), ownerDid.String(), "did:web:knot.example", "com.example.lxm")
+			_, err := client.userServiceToken(context.Background(), ownerDid.String(), "did:web:knot.example", "com.example.lxm")
 			if !errors.Is(err, ErrGrantRequired) {
 				t.Fatalf("err = %v, want ErrGrantRequired", err)
 			}
@@ -247,7 +249,7 @@ func TestAnAuthServerOutageStaysRetryable(t *testing.T) {
 	g.tokenBody = `{"error":"temporarily_unavailable"}`
 	client := clientWithGrantStub(t, g, ownerDid)
 
-	_, err := client.userKnotToken(context.Background(), ownerDid.String(), "did:web:knot.example", "com.example.lxm")
+	_, err := client.userServiceToken(context.Background(), ownerDid.String(), "did:web:knot.example", "com.example.lxm")
 	if err == nil {
 		t.Fatal("expected an error from the auth server outage")
 	}
@@ -299,7 +301,7 @@ func TestARegrantReplacesADeadCachedSession(t *testing.T) {
 		State:                   "session-2",
 		AuthServerURL:           g.server.URL,
 		AccountDID:              &ownerDid,
-		Scopes:                  scopes,
+		Scopes:                  client.scopes,
 		RequestURI:              "request-uri",
 		AuthServerTokenEndpoint: g.server.URL + "/oauth/token",
 		PKCEVerifier:            "verifier",
@@ -332,7 +334,7 @@ func TestARegrantReplacesADeadCachedSession(t *testing.T) {
 	if err := client.UsableGrant(context.Background(), ownerDid.String()); err != nil {
 		t.Fatalf("probe after re-grant: %v", err)
 	}
-	if _, err := client.userKnotToken(context.Background(), ownerDid.String(), "did:web:knot.example", "com.example.lxm"); err != nil {
+	if _, err := client.userServiceToken(context.Background(), ownerDid.String(), "did:web:knot.example", "com.example.lxm"); err != nil {
 		t.Fatalf("mint after re-grant: %v", err)
 	}
 

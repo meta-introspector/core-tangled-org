@@ -158,6 +158,8 @@ func serverWithGrants(t *testing.T, g *grantStub) (*testServer, string) {
 			"atproto",
 			"rpc:org.tangled.repo.createRepo?aud=*",
 			"repo:org.tangled.repo.declaration?action=create",
+			"rpc:com.bad-example.pocket.getRecord?aud=did:web:tangled.org%23tangled_pocket",
+			"rpc:com.bad-example.pocket.putRecord?aud=did:web:tangled.org%23tangled_pocket",
 		},
 		AccessToken: "pds-oauth-old", RefreshToken: "refresh-old", DPoPPrivateKeyMultibase: dpopKey.Multibase(),
 	}); err != nil {

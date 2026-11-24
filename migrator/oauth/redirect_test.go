@@ -130,7 +130,7 @@ func seedGrant(t *testing.T, client *Client) (state, authserver string) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/oauth/token" {
 			_ = json.NewEncoder(w).Encode(indigooauth.TokenResponse{
-				Subject: "did:plc:alice", Scope: strings.Join(scopes, " "),
+				Subject: "did:plc:alice", Scope: strings.Join(client.scopes, " "),
 				AccessToken: "access", RefreshToken: "refresh",
 			})
 			return
@@ -149,7 +149,7 @@ func seedGrant(t *testing.T, client *Client) (state, authserver string) {
 		State:                   "state-1",
 		AuthServerURL:           server.URL,
 		AccountDID:              &userDID,
-		Scopes:                  scopes,
+		Scopes:                  client.scopes,
 		RequestURI:              "request-uri",
 		AuthServerTokenEndpoint: server.URL + "/oauth/token",
 		PKCEVerifier:            "verifier",

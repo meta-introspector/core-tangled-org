@@ -722,3 +722,43 @@ func TestCreateTaskCarriesTheDescription(t *testing.T) {
 		t.Fatalf("the stored job lost the description: %+v", jobs)
 	}
 }
+
+func TestCreateTaskPrivateDestination(t *testing.T) {
+	ts := setupTestServer(t)
+	path := "/xrpc/" + org_tangled.TempMigratorCreateTaskNSID
+	token := ts.token(t, ts.alice, org_tangled.TempMigratorCreateTaskNSID)
+	target := map[string]any{
+		"name": "hidden", "knotDid": "did:web:knot.example.com",
+		"sourceUrl": "https://gitlab.example.com/team/project.git", "visibility": "private",
+	}
+	body := map[string]any{"requestId": "visibility", "jobs": []map[string]any{target}}
+	create := func() *httptest.ResponseRecorder { return ts.do(t, http.MethodPost, path, token, body) }
+	rec := create()
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("private destination from a public git URL: want 202, got %d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"visibility":"private"`) || !strings.Contains(rec.Body.String(), `"private":false`) {
+		t.Fatalf("job view lost the distinction between source and destination privacy: %s", rec.Body.String())
+	}
+	rec = create()
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"visibility":"private"`) {
+		t.Fatalf("replay lost stored visibility: got %d %s", rec.Code, rec.Body.String())
+	}
+	target["visibility"] = "public"
+	if rec := create(); rec.Code != http.StatusConflict {
+		t.Fatalf("request ID reused with a different visibility: want 409, got %d %s", rec.Code, rec.Body.String())
+	}
+	target["visibility"] = "other"
+	if rec := create(); rec.Code != http.StatusBadRequest {
+		t.Fatalf("unrecognized visibility: want 400, got %d %s", rec.Code, rec.Body.String())
+	}
+	body["requestId"] = "private-github"
+	body["githubToken"] = "github-token"
+	target["sourceUrl"] = "https://github.com/alice/hidden.git"
+	target["private"] = true
+	target["visibility"] = "private"
+	if rec := create(); rec.Code != http.StatusAccepted ||
+		!strings.Contains(rec.Body.String(), `"visibility":"private"`) || !strings.Contains(rec.Body.String(), `"private":true`) {
+		t.Fatalf("private github source and private destination: want 202, got %d %s", rec.Code, rec.Body.String())
+	}
+}

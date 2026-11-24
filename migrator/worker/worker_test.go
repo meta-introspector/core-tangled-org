@@ -79,7 +79,7 @@ type fakeKnot struct {
 	recordErr error
 }
 
-func (f *fakeKnot) CreateRepo(_ context.Context, _, _, _, _, sourceURL string) (string, error) {
+func (f *fakeKnot) CreateRepo(_ context.Context, _, _, _, _, sourceURL string, _ bool) (string, error) {
 	f.createURL = sourceURL
 	if f.onCreate != nil {
 		f.onCreate(sourceURL)
@@ -90,7 +90,7 @@ func (f *fakeKnot) CreateRepo(_ context.Context, _, _, _, _, sourceURL string) (
 	return f.repoDid, f.createErr
 }
 
-func (f *fakeKnot) PutRepoRecord(_ context.Context, ownerDid, name, repoDid string) error {
+func (f *fakeKnot) PutRepoRecord(_ context.Context, ownerDid, name, repoDid string, _ bool) error {
 	if f.recordErr != nil {
 		return f.recordErr
 	}
@@ -99,7 +99,7 @@ func (f *fakeKnot) PutRepoRecord(_ context.Context, ownerDid, name, repoDid stri
 	return nil
 }
 
-func (f *fakeKnot) ImportStatus(_ context.Context, _, _ string) (string, error) {
+func (f *fakeKnot) ImportStatus(_ context.Context, _, _, _ string, _ bool) (string, error) {
 	if len(f.pollErrs) > 0 {
 		err := f.pollErrs[0]
 		f.pollErrs = f.pollErrs[1:]
@@ -491,7 +491,7 @@ func TestWaitForImportHonorsContext(t *testing.T) {
 	pool, _, _ := setupTestWorker(t, &fakeRunner{}, knot)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
 	defer cancel()
-	_, err := pool.waitForImport(ctx, "did:web:knot.example", "did:plc:repo")
+	_, err := pool.waitForImport(ctx, "did:plc:alice", &db.Job{KnotDid: "did:web:knot.example", RepoDid: "did:plc:repo"})
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("error = %v, want deadline exceeded", err)
 	}
@@ -520,16 +520,16 @@ type conflictKnot struct {
 	creates   int
 }
 
-func (k *conflictKnot) CreateRepo(context.Context, string, string, string, string, string) (string, error) {
+func (k *conflictKnot) CreateRepo(context.Context, string, string, string, string, string, bool) (string, error) {
 	k.creates++
 	return "", k.createErr
 }
 
-func (conflictKnot) PutRepoRecord(context.Context, string, string, string) error {
+func (conflictKnot) PutRepoRecord(context.Context, string, string, string, bool) error {
 	return nil
 }
 
-func (k *conflictKnot) ImportStatus(_ context.Context, _, _ string) (string, error) {
+func (k *conflictKnot) ImportStatus(_ context.Context, _, _, _ string, _ bool) (string, error) {
 	if len(k.pollErrs) > 0 {
 		err := k.pollErrs[0]
 		k.pollErrs = k.pollErrs[1:]
@@ -716,7 +716,7 @@ type strictKnot struct {
 	t          *testing.T
 }
 
-func (s *strictKnot) CreateRepo(_ context.Context, _, _, _, _, _ string) (string, error) {
+func (s *strictKnot) CreateRepo(_ context.Context, _, _, _, _, _ string, _ bool) (string, error) {
 	s.creates++
 	if s.repoExists {
 		s.t.Fatalf("CreateRepo called when repo already exists on knot")
@@ -724,14 +724,14 @@ func (s *strictKnot) CreateRepo(_ context.Context, _, _, _, _, _ string) (string
 	return s.createdDid, nil
 }
 
-func (s *strictKnot) ImportStatus(_ context.Context, _, _ string) (string, error) {
+func (s *strictKnot) ImportStatus(_ context.Context, _, _, _ string, _ bool) (string, error) {
 	if len(s.statuses) == 0 {
 		return migratoroauth.ImportPresent, nil
 	}
 	return s.statuses[0], nil
 }
 
-func (s *strictKnot) PutRepoRecord(_ context.Context, _, _, repoDid string) error {
+func (s *strictKnot) PutRepoRecord(_ context.Context, _, _, repoDid string, _ bool) error {
 	s.records = append(s.records, repoDid)
 	return nil
 }

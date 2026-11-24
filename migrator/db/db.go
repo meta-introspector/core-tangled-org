@@ -59,6 +59,9 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 	if err := addColumnIfMissing(ctx, conn, "jobs", "description", "text not null default ''"); err != nil {
 		return nil, fmt.Errorf("migrating jobs description: %w", err)
 	}
+	if err := addColumnIfMissing(ctx, conn, "jobs", "private_target", "integer not null default 0"); err != nil {
+		return nil, fmt.Errorf("migrating jobs destination visibility: %w", err)
+	}
 	if _, err := conn.ExecContext(ctx, "create unique index if not exists idx_jobs_capability_token on jobs(capability_token) where capability_token is not null"); err != nil {
 		return nil, fmt.Errorf("indexing jobs capability token: %w", err)
 	}
@@ -91,6 +94,7 @@ create table if not exists jobs (
 	source_url text not null,
 	description text not null default '',
 	private integer not null default 0,
+	private_target integer not null default 0,
 	status text not null default 'queued',
 	attempts integer not null default 0,
 	next_attempt_at text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
@@ -151,12 +155,13 @@ type CreateBatchInput struct {
 }
 
 type CreateJobInput struct {
-	Name        string
-	KnotDid     string
-	SourceURL   string
-	Description string
-	Private     bool
-	RepoDid     string
+	Name          string
+	KnotDid       string
+	SourceURL     string
+	Description   string
+	Private       bool
+	PrivateTarget bool
+	RepoDid       string
 }
 
 func (d *DB) CreateBatch(ctx context.Context, in CreateBatchInput) (*Batch, []Job, bool, error) {
@@ -235,9 +240,9 @@ func (d *DB) CreateBatch(ctx context.Context, in CreateBatchInput) (*Batch, []Jo
 			privInt = 1
 		}
 		res, err := tx.ExecContext(ctx, `
-			insert into jobs (batch_id, repo_did, name, knot_did, source_url, description, private, status, attempts, next_attempt_at, created_at, updated_at)
-			values (?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?)
-		`, in.ID, j.RepoDid, j.Name, j.KnotDid, j.SourceURL, j.Description, privInt, nowStr, nowStr, nowStr)
+			insert into jobs (batch_id, repo_did, name, knot_did, source_url, description, private, private_target, status, attempts, next_attempt_at, created_at, updated_at)
+			values (?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?)
+		`, in.ID, j.RepoDid, j.Name, j.KnotDid, j.SourceURL, j.Description, privInt, j.PrivateTarget, nowStr, nowStr, nowStr)
 		if err != nil {
 			return nil, nil, false, fmt.Errorf("inserting job: %w", err)
 		}
@@ -254,6 +259,7 @@ func (d *DB) CreateBatch(ctx context.Context, in CreateBatchInput) (*Batch, []Jo
 			SourceURL:     j.SourceURL,
 			Description:   j.Description,
 			Private:       j.Private,
+			PrivateTarget: j.PrivateTarget,
 			Status:        StatusQueued,
 			Attempts:      0,
 			NextAttemptAt: now,
@@ -300,7 +306,7 @@ func jobsForBatches(ctx context.Context, q querier, batchIDs []string) (map[stri
 	args := mapSlice(batchIDs, func(id string) any { return id })
 
 	rows, err := q.QueryContext(ctx, `
-		select id, batch_id, repo_did, name, knot_did, source_url, description, private, capability_token, status, attempts, next_attempt_at, error, created_at, updated_at
+		select id, batch_id, repo_did, name, knot_did, source_url, description, private, private_target, capability_token, status, attempts, next_attempt_at, error, created_at, updated_at
 		from jobs where batch_id in (`+placeholders+`) order by batch_id asc, id asc
 	`, args...)
 	if err != nil {
@@ -324,6 +330,7 @@ func jobsForBatches(ctx context.Context, q querier, batchIDs []string) (map[stri
 			&j.SourceURL,
 			&j.Description,
 			&privInt,
+			&j.PrivateTarget,
 			&capabilityToken,
 			&statusStr,
 			&j.Attempts,
@@ -459,13 +466,13 @@ func (d *DB) GetJob(ctx context.Context, jobID int64) (*Job, *Batch, error) {
 	var statusStr string
 
 	err := d.QueryRowContext(ctx, `
-		select j.id, j.batch_id, j.repo_did, j.name, j.knot_did, j.source_url, j.description, j.private, j.capability_token, j.status, j.attempts, j.next_attempt_at, j.error, j.created_at, j.updated_at,
+		select j.id, j.batch_id, j.repo_did, j.name, j.knot_did, j.source_url, j.description, j.private, j.private_target, j.capability_token, j.status, j.attempts, j.next_attempt_at, j.error, j.created_at, j.updated_at,
 		       b.id, b.owner_did, b.request_id, b.request_digest, b.encrypted_token, b.credential_expires_at, b.created_at, b.updated_at
 		from jobs j
 		join batches b on j.batch_id = b.id
 		where j.id = ?
 	`, jobID).Scan(
-		&j.ID, &j.BatchID, &j.RepoDid, &j.Name, &j.KnotDid, &j.SourceURL, &j.Description, &privInt, &capabilityToken, &statusStr, &j.Attempts, &nextStr, &errStr, &jCreatedStr, &jUpdatedStr,
+		&j.ID, &j.BatchID, &j.RepoDid, &j.Name, &j.KnotDid, &j.SourceURL, &j.Description, &privInt, &j.PrivateTarget, &capabilityToken, &statusStr, &j.Attempts, &nextStr, &errStr, &jCreatedStr, &jUpdatedStr,
 		&b.ID, &b.OwnerDid, &b.RequestID, &b.RequestDigest, &encToken, &credExpStr, &bCreatedStr, &bUpdatedStr,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -755,13 +762,13 @@ type EarlierRepoAttempt struct {
 	SourceURL string
 }
 
-func (d *DB) EarlierRepoAttemptsFor(ctx context.Context, ownerDid, knotDid, name string) ([]EarlierRepoAttempt, error) {
+func (d *DB) EarlierRepoAttemptsFor(ctx context.Context, ownerDid, knotDid, name string, privateTarget bool) ([]EarlierRepoAttempt, error) {
 	rows, err := d.QueryContext(ctx, `
 		select j.repo_did, j.source_url from jobs j
 		join batches b on j.batch_id = b.id
-		where b.owner_did = ? and j.knot_did = ? and j.name = ? and j.repo_did != ''
+		where b.owner_did = ? and j.knot_did = ? and j.name = ? and j.private_target = ? and j.repo_did != ''
 		order by j.id desc
-	`, ownerDid, knotDid, name)
+	`, ownerDid, knotDid, name, privateTarget)
 	if err != nil {
 		return nil, fmt.Errorf("finding earlier repo attempts for %s/%s: %w", ownerDid, name, err)
 	}

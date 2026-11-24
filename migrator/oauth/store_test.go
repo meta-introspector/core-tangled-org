@@ -102,6 +102,7 @@ func TestClientMetadataDeclaresOnlyTheImportGrant(t *testing.T) {
 	cfg := &config.Config{
 		Hostname: "migrator.example.com", PrivateKey: privateKey.Multibase(),
 		MasterKey: base64.StdEncoding.EncodeToString(raw), WorkDir: filepath.Join(t.TempDir(), "work"),
+		PocketServiceDid: "did:web:pocket.example%3A4443",
 	}
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
@@ -123,7 +124,10 @@ func TestClientMetadataDeclaresOnlyTheImportGrant(t *testing.T) {
 	if metadata.ClientID != "https://migrator.example.com/oauth-client-metadata.json" || metadata.TokenEndpointAuthMethod != "none" || !metadata.DPoPBoundAccessTokens {
 		t.Fatalf("metadata = %+v", metadata)
 	}
-	if metadata.Scope != "atproto rpc:org.tangled.repo.createRepo?aud=* repo:org.tangled.repo.declaration?action=create" {
+	wantScope := "atproto rpc:org.tangled.repo.createRepo?aud=* repo:org.tangled.repo.declaration?action=create " +
+		"rpc:com.bad-example.pocket.getRecord?aud=did:web:pocket.example%253A4443%23tangled_pocket " +
+		"rpc:com.bad-example.pocket.putRecord?aud=did:web:pocket.example%253A4443%23tangled_pocket"
+	if metadata.Scope != wantScope {
 		t.Fatalf("scope = %q", metadata.Scope)
 	}
 	if strings.Join(metadata.GrantTypes, " ") != "authorization_code refresh_token" || strings.Join(metadata.ResponseTypes, " ") != "code" {

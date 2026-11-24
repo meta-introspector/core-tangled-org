@@ -56,6 +56,7 @@ func newKnotTestClient(t *testing.T, network *fakeNetwork) (*Client, string) {
 		t.Fatal(err)
 	}
 	network.knotClaims = map[string]map[string]any{}
+	var scopes []string
 
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		network.mu.Lock()
@@ -153,6 +154,7 @@ func newKnotTestClient(t *testing.T, network *fakeNetwork) (*Client, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	scopes = client.scopes
 	client.app.Client = server.Client()
 	client.http = server.Client()
 	client.store = store
@@ -192,7 +194,7 @@ func TestCreateRepoSpeaksAsTheOwnerToTheKnot(t *testing.T) {
 	client, knotDID := newKnotTestClient(t, network)
 
 	long := strings.Repeat("é", 200)
-	repoDID, err := client.CreateRepo(context.Background(), testOwner, knotDID, "MyRepo", long, "https://github.com/alice/repo.git")
+	repoDID, err := client.CreateRepo(context.Background(), testOwner, knotDID, "MyRepo", long, "https://github.com/alice/repo.git", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +224,7 @@ func TestCreateRepoSpeaksAsTheOwnerToTheKnot(t *testing.T) {
 func TestCreateRepoOmitsABlankDescription(t *testing.T) {
 	network := &fakeNetwork{}
 	client, knotDID := newKnotTestClient(t, network)
-	if _, err := client.CreateRepo(context.Background(), testOwner, knotDID, "repo", "  ", "https://github.com/alice/repo.git"); err != nil {
+	if _, err := client.CreateRepo(context.Background(), testOwner, knotDID, "repo", "  ", "https://github.com/alice/repo.git", false); err != nil {
 		t.Fatal(err)
 	}
 	if in := network.createInput; in.Description != nil {
@@ -233,7 +235,7 @@ func TestCreateRepoOmitsABlankDescription(t *testing.T) {
 func TestCreateRepoConflictIsErrRepoExists(t *testing.T) {
 	network := &fakeNetwork{createCode: http.StatusConflict}
 	client, knotDID := newKnotTestClient(t, network)
-	_, err := client.CreateRepo(context.Background(), testOwner, knotDID, "repo", "", "https://github.com/alice/repo.git")
+	_, err := client.CreateRepo(context.Background(), testOwner, knotDID, "repo", "", "https://github.com/alice/repo.git", false)
 	if !errors.Is(err, ErrRepoExists) {
 		t.Fatalf("error = %v, want ErrRepoExists", err)
 	}
@@ -250,11 +252,11 @@ func TestImportStatusReadsTheKnotsAnswer(t *testing.T) {
 	client, knotDID := newKnotTestClient(t, network)
 
 	for repo, want := range map[string]string{"did:plc:empty": ImportPresent, "did:plc:partial": ImportPartial, "did:plc:unsourced": ""} {
-		if got, err := client.ImportStatus(context.Background(), knotDID, repo); err != nil || got != want {
+		if got, err := client.ImportStatus(context.Background(), testOwner, knotDID, repo, false); err != nil || got != want {
 			t.Fatalf("import status of %s = %q, %v; want %q", repo, got, err, want)
 		}
 	}
-	if _, err := client.ImportStatus(context.Background(), knotDID, "did:plc:missing"); err == nil {
+	if _, err := client.ImportStatus(context.Background(), testOwner, knotDID, "did:plc:missing", false); err == nil {
 		t.Fatal("an unknown repo answered without an error")
 	}
 	for _, header := range network.statusAuth {
@@ -270,7 +272,7 @@ func TestImportStatusReadsTheKnotsAnswer(t *testing.T) {
 func TestPutRepoRecordWritesTheDeclarationUnderTheLowercasedName(t *testing.T) {
 	network := &fakeNetwork{}
 	client, _ := newKnotTestClient(t, network)
-	if err := client.PutRepoRecord(context.Background(), testOwner, "MyRepo", "did:plc:new"); err != nil {
+	if err := client.PutRepoRecord(context.Background(), testOwner, "MyRepo", "did:plc:new", false); err != nil {
 		t.Fatal(err)
 	}
 	if len(network.writes) != 1 {
@@ -289,7 +291,7 @@ func TestPutRepoRecordWritesTheDeclarationUnderTheLowercasedName(t *testing.T) {
 func TestPutRepoRecordSameRepoDidIsIdempotent(t *testing.T) {
 	network := &fakeNetwork{declaration: "did:plc:same"}
 	client, _ := newKnotTestClient(t, network)
-	if err := client.PutRepoRecord(context.Background(), testOwner, "repo", "did:plc:same"); err != nil {
+	if err := client.PutRepoRecord(context.Background(), testOwner, "repo", "did:plc:same", false); err != nil {
 		t.Fatalf("PutRepoRecord error = %v, want idempotent success", err)
 	}
 	if len(network.writes) != 0 {
@@ -300,7 +302,7 @@ func TestPutRepoRecordSameRepoDidIsIdempotent(t *testing.T) {
 func TestPutRepoRecordDifferentRepoDidIsError(t *testing.T) {
 	network := &fakeNetwork{declaration: "did:plc:other"}
 	client, _ := newKnotTestClient(t, network)
-	err := client.PutRepoRecord(context.Background(), testOwner, "repo", "did:plc:new")
+	err := client.PutRepoRecord(context.Background(), testOwner, "repo", "did:plc:new", false)
 	if err == nil || !strings.Contains(err.Error(), "already names repository did:plc:other") {
 		t.Fatalf("PutRepoRecord error = %v, want error naming the other repo", err)
 	}

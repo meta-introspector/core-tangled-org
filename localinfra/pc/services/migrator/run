@@ -18,6 +18,8 @@ fi
 export MIGRATOR_LISTEN_ADDR=127.0.0.1:$TNGL_MIGRATOR_PORT
 export MIGRATOR_HOSTNAME=migrator.tngl.boltless.dev
 export MIGRATOR_APP_URL=https://web.tngl.boltless.dev
+export MIGRATOR_POCKET_SERVICE_DID=did:web:web.tngl.boltless.dev
+export MIGRATOR_BOBBIN_URL=https://bobbin.tngl.boltless.dev
 export MIGRATOR_PLC_URL=https://plc.tngl.boltless.dev
 export MIGRATOR_GITHUB_HOST=github.tngl.boltless.dev
 # the github stub resolves to loopback here, which the import proxy refuses otherwise

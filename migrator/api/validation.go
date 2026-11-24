@@ -100,8 +100,18 @@ func ValidateGitHubSourceURL(urlStr, githubHost string) error {
 	return nil
 }
 
+func privateDestination(job *org_tangled.TempMigratorDefs_NewJob) bool {
+	return job.Visibility != nil && *job.Visibility == "private"
+}
+
 func ComputeRequestDigest(jobs []*org_tangled.TempMigratorDefs_NewJob) string {
 	var sb strings.Builder
+	// only hash private targets here because stored public batches must keep the same digest
+	for i, j := range jobs {
+		if privateDestination(j) {
+			fmt.Fprintf(&sb, "/private:%d/", i)
+		}
+	}
 	for _, j := range jobs {
 		sb.WriteString(fmt.Sprintf("%s|%s|%s|%t|%s;",
 			j.Name,
