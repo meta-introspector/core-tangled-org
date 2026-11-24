@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -77,11 +78,15 @@ type fetchingKnot struct {
 	source string
 	state  string
 	poll   func()
+	repos  int
 }
 
 func (k *fetchingKnot) CreateRepo(ctx context.Context, ownerDid, knotDid, name, description, sourceURL string, privateTarget bool) (string, error) {
 	if k.state != "" && k.source != sourceURL {
 		return "", migratoroauth.ErrRepoExists
+	}
+	if k.state == "" {
+		k.repos++
 	}
 	if k.state == "" || k.state == migratoroauth.ImportFailed {
 		k.source, k.state = sourceURL, migratoroauth.ImportFetching
@@ -95,7 +100,7 @@ func (k *fetchingKnot) ImportStatus(context.Context, string, string, string, boo
 	}
 	if k.state == migratoroauth.ImportFetching {
 		k.state = migratoroauth.ImportFailed
-		if fetchMirror(k.git, k.source).Code == http.StatusOK {
+		if k.git == nil || fetchMirror(k.git, k.source).Code == http.StatusOK {
 			k.state = migratoroauth.ImportPresent
 		}
 	}
@@ -130,4 +135,48 @@ func TestARestartKeepsServingAPrivateImportTheKnotIsFetching(t *testing.T) {
 	if fetchMirror(knot.git, knot.source).Code != http.StatusNotFound {
 		t.Fatal("the capability outlived the job")
 	}
+}
+
+func TestARestartAdoptsTheRepoWhoseCreateAnswerWasLost(t *testing.T) {
+	for _, private := range []bool{false, true} {
+		t.Run(fmt.Sprintf("private=%v", private), func(t *testing.T) {
+			ctx := context.Background()
+			runner := &stagingRunner{}
+			knot := &fetchingKnot{}
+			pool, database, cfg := setupTestWorker(t, runner, knot)
+			var job *db.Job
+			var batch *db.Batch
+			if private {
+				knot.git = gitserver.New(database, cfg)
+				job, batch = createAndClaimPrivate(t, database, cfg)
+			} else {
+				job, batch = createAndClaim(t, database)
+			}
+			knot.onCreate = func(string) { panic(jobCrash) }
+			interruptJob(t, pool, job, batch)
+			knot.onCreate = nil
+
+			restarted := restart(t, pool, cfg, runner, knot)
+			job, batch, err := database.ClaimNextQueuedJob(ctx)
+			if err != nil || job == nil {
+				t.Fatalf("claim after restart: job=%v err=%v", job, err)
+			}
+			restarted.executeJob(ctx, job, batch)
+
+			got, _, err := database.GetJob(ctx, job.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Status != db.StatusCompleted || got.RepoDid != knot.repoDid || knot.repos != 1 {
+				t.Fatalf("status=%s repo=%q error=%q, knot holds %d repos", got.Status, got.RepoDid, valueOrEmpty(got.Error), knot.repos)
+			}
+		})
+	}
+}
+
+func valueOrEmpty(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }
