@@ -471,19 +471,19 @@ describe("github migrator broker", () => {
 		[
 			"a private target from a public source",
 			[{ name: "private", visibility: "private" }],
-			() => `Bearer ${serviceAuthFor(did)}`,
+			`Bearer ${serviceAuthFor(did)}`,
 			true
 		],
 		[
 			"a private job for a different actor",
 			[{ name: "private", private: true }],
-			() => `Bearer ${serviceAuthFor("did:plc:bob")}`,
+			`Bearer ${serviceAuthFor("did:plc:bob")}`,
 			true
 		],
 		[
 			"a caller with no GitHub session",
 			[{ name: "public" }],
-			() => "Bearer caller-service-auth",
+			"Bearer caller-service-auth",
 			false
 		]
 	])("omits githubToken for %s", async (_kind, jobs, auth, hasSession) => {
@@ -495,7 +495,7 @@ describe("github migrator broker", () => {
 		f.event.request = new Request(f.event.url, {
 			method: "POST",
 			headers: {
-				authorization: auth(),
+				authorization: auth,
 				"content-type": "application/json"
 			},
 			body: JSON.stringify({ requestId: "request-1", jobs })
