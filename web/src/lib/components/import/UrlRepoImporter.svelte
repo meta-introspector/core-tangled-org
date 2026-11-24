@@ -1,8 +1,10 @@
+<script module lang="ts">
+	export const URL_IMPORT_DRAFT = "tangled.import.url";
+</script>
+
 <script lang="ts">
 	import { page } from "$app/state";
-	import { onDestroy } from "svelte";
-	import { goto } from "$app/navigation";
-	import type { ResolvedPathname } from "$app/types";
+	import { onDestroy, onMount } from "svelte";
 	import RefreshCw from "$icon/refresh-cw";
 	import UserKey from "$icon/user-key";
 	import type { Did } from "@atcute/lexicons/syntax";
@@ -16,6 +18,7 @@
 		getMigrationTask,
 		migrationRunning,
 		MigrationGrantRequired,
+		returnPathFrom,
 		type MigrationJobStatus
 	} from "#lib/api/migrator.ts";
 	import RepoConfig from "#lib/components/import/RepoConfig.svelte";
@@ -76,8 +79,6 @@
 	let defaultBranch = $state("");
 	let destroyed = false;
 	let taskOwnerDid: Did | undefined;
-	let stashKey = "tangled.import.url";
-	let restoredFromStash = false;
 
 	$effect(() => {
 		let current = true;
@@ -90,14 +91,13 @@
 		};
 	});
 
-	$effect(() => {
-		if (restoredFromStash) return;
+	onMount(() => {
 		const oauthError = page.url.searchParams.get("oauth_error");
 		if (oauthError === "grant_failed")
 			urlError = "Authorization didn't complete. Authorize the migrator to continue.";
-		const raw = sessionStorage.getItem(stashKey);
+		const raw = sessionStorage.getItem(URL_IMPORT_DRAFT);
 		if (raw) {
-			sessionStorage.removeItem(stashKey);
+			sessionStorage.removeItem(URL_IMPORT_DRAFT);
 			try {
 				const stashed = JSON.parse(raw) as {
 					url: string;
@@ -105,26 +105,23 @@
 					description: string;
 					knotChoice: string;
 					knotAddress: string;
+					rememberKnot?: boolean;
+					fetched?: boolean;
+					defaultBranch?: string;
 				};
 				url = stashed.url;
 				urlName = stashed.name;
 				urlDescription = stashed.description;
 				if (stashed.knotChoice) knotChoice = stashed.knotChoice;
 				if (stashed.knotAddress) knotAddress = stashed.knotAddress;
-				fetched = true;
+				rememberKnot = stashed.rememberKnot ?? true;
+				fetched = stashed.fetched ?? Boolean(stashed.name);
+				defaultBranch = stashed.defaultBranch ?? "";
 			} catch {}
 		}
-		const hasTransportParams = ["return_to", "oauth_error", "migrator"].some((p) =>
-			page.url.searchParams.has(p)
-		);
-		if (hasTransportParams) {
-			const clean = new URL(page.url.href);
-			for (const p of ["return_to", "oauth_error", "migrator"]) clean.searchParams.delete(p);
-			goto(`${clean.pathname}${clean.search}${clean.hash}` as ResolvedPathname, {
-				shallow: true,
-				replace: true
-			});
-		}
+		const clean = returnPathFrom(page.url);
+		if (clean !== page.url.pathname + page.url.search)
+			history.replaceState(history.state, "", clean + page.url.hash);
 	});
 
 	onDestroy(() => {
@@ -134,13 +131,16 @@
 
 	const stashDraft = () => {
 		sessionStorage.setItem(
-			stashKey,
+			URL_IMPORT_DRAFT,
 			JSON.stringify({
 				url,
 				name: urlName,
 				description: urlDescription,
 				knotChoice,
-				knotAddress
+				knotAddress,
+				rememberKnot,
+				fetched,
+				defaultBranch
 			})
 		);
 	};
@@ -185,7 +185,6 @@
 			if (!user) throw new Error("Sign in to Tangled to import a repository.");
 			const agent = await auth.agentFor(user.did);
 			if (missingDescribeSourceScope(agent, migratorUrl).length > 0) {
-				stashDraft();
 				needsSignIn = true;
 				return;
 			}
@@ -224,6 +223,7 @@
 	const signInAgain = async () => {
 		const did = auth.currentDid;
 		if (!did) return;
+		stashDraft();
 		await auth.signIn(did, location.pathname + location.search + location.hash);
 	};
 

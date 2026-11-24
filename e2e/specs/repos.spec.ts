@@ -265,9 +265,9 @@ const importName = testid("repoConfigName");
 const fetchDetails = testid("fetchDetails");
 const startMigration = testid("importUrl");
 
-// this page polls forever, so .open() would never go idle
 const goToMigrate = async (ctx: Ctx) => {
-	await ctx.page.goto(migrate.path(ctx), { waitUntil: "load" });
+	await ctx.page.goto(migrate.path(ctx));
+	await ctx.settle();
 };
 
 let imported = "";
@@ -297,13 +297,14 @@ const grantTheMigrator = async (ctx: Ctx) => {
 	await ctx.page.getByRole("button", { name: "Sign in", exact: true }).click();
 	await ctx.page.getByRole("button", { name: "Authorize", exact: true }).click();
 	await ctx.page.waitForURL((url) => url.origin === config.webUrl);
+	await ctx.settle();
 };
 
 const fetched = testid("remoteBranchNotice");
 // without a grant the git url form asks for one with this button instead of redirecting
 const authorizeInline = testid("authorizeMigrator");
 
-flow("coming back from the migrator grant shows the git url form again")
+flow("coming back from the migrator grant restores the git url draft")
 	.actor("owner")
 	.member()
 	.open(page.profile)
@@ -312,11 +313,15 @@ flow("coming back from the migrator grant shows the git url form again")
 	.fill(gitUrlField, stubRepo)
 	.click(fetchDetails)
 	.sees(fetched)
+	.fill(importName, "saved-import-name")
 	.click(startMigration)
 	.click(authorizeInline)
 	.step("grant the migrator access", grantTheMigrator)
-	.click(gitUrlMethod)
-	.sees(gitUrlField);
+	.step("the git url draft is ready to submit", async (ctx) => {
+		await expect(gitUrlField.locate(ctx.page, ctx)).toHaveValue(stubRepo);
+		await expect(importName.locate(ctx.page, ctx)).toHaveValue("saved-import-name");
+		await expect(startMigration.locate(ctx.page, ctx)).toBeEnabled();
+	});
 
 const mirrorHas = (branch: string) => mirrorLists("Branches", branch, true);
 
@@ -363,8 +368,6 @@ flow("importing a repo from a git url brings its files over")
 	.click(startMigration)
 	.click(authorizeInline)
 	.step("grant the migrator access", grantTheMigrator)
-	.click(gitUrlMethod)
-	.sees(startMigration)
 	.click(startMigration)
 	.sees(testid("migrationStartedText"))
 	.step("the migration finishes", migrationFinishes)
@@ -392,6 +395,10 @@ flow("importing a repo from github brings its files over")
 	.sees(testid("githubConnectedStatus"))
 	.click(authorizeMigrator)
 	.step("grant the migrator access", grantTheMigrator)
+	.step("search for the stub repo", async (ctx) => {
+		await ctx.page.getByRole("button", { name: "Search repositories" }).click();
+		await ctx.page.getByRole("textbox", { name: "Search repositories" }).fill("hello");
+	})
 	.click(pickStubRepo)
 	.click(migrateOne)
 	.sees(testid("migrationStartedText"))

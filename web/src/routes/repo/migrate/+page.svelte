@@ -1,9 +1,11 @@
 <script lang="ts">
+	import { onMount } from "svelte";
 	import { resolve } from "$app/paths";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import GitHubImporter from "#lib/components/import/GitHubImporter.svelte";
 	import MethodPicker from "#lib/components/import/MethodPicker.svelte";
 	import UrlImporter from "#lib/components/import/UrlImporter.svelte";
+	import { URL_IMPORT_DRAFT } from "#lib/components/import/UrlRepoImporter.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
 	import FormStep from "#lib/components/ui/FormStep.svelte";
 	import { getAuth } from "#lib/auth.svelte.ts";
@@ -13,6 +15,9 @@
 
 	let { data }: { data: PageData } = $props();
 	let source = $state<"github" | "url">("github");
+	onMount(() => {
+		if (sessionStorage.getItem(URL_IMPORT_DRAFT)) source = "url";
+	});
 
 	const auth = getAuth();
 	const user = $derived(auth.currentUser);
