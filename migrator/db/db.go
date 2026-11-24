@@ -29,6 +29,14 @@ func (e *InvalidTransitionError) Error() string {
 
 func (e *InvalidTransitionError) Is(target error) bool { return target == ErrInvalidTransition }
 
+type NameInUseError struct {
+	Name string
+}
+
+func (e *NameInUseError) Error() string {
+	return fmt.Sprintf("another migration into %s is still running or done", e.Name)
+}
+
 type DB struct {
 	*sql.DB
 	logger *slog.Logger
@@ -210,6 +218,12 @@ func (d *DB) CreateBatch(ctx context.Context, in CreateBatchInput) (*Batch, []Jo
 		return &existing, jobs, true, nil
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, false, fmt.Errorf("querying existing batch: %w", err)
+	}
+
+	for _, j := range in.Jobs {
+		if err := nameFree(ctx, tx, in.OwnerDid, j.KnotDid, j.Name, j.SourceURL, 0); err != nil {
+			return nil, nil, false, err
+		}
 	}
 
 	now := time.Now().UTC()
@@ -644,14 +658,14 @@ func (d *DB) RequeueJob(ctx context.Context, jobID int64, expectedOwnerDid strin
 	}
 	defer tx.Rollback()
 
-	var batchID, ownerDid, currentStatus string
+	var batchID, ownerDid, currentStatus, name, knotDid, sourceURL string
 	var privateInt int
 	err = tx.QueryRowContext(ctx, `
-		select b.id, b.owner_did, j.status, j.private
+		select b.id, b.owner_did, j.status, j.private, j.name, j.knot_did, j.source_url
 		from jobs j
 		join batches b on j.batch_id = b.id
 		where j.id = ?
-	`, jobID).Scan(&batchID, &ownerDid, &currentStatus, &privateInt)
+	`, jobID).Scan(&batchID, &ownerDid, &currentStatus, &privateInt, &name, &knotDid, &sourceURL)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, ErrNotFound
 	}
@@ -666,6 +680,9 @@ func (d *DB) RequeueJob(ctx context.Context, jobID int64, expectedOwnerDid strin
 	status := JobStatus(currentStatus)
 	if !status.CanRetry() {
 		return nil, nil, &InvalidTransitionError{Status: status}
+	}
+	if err := nameFree(ctx, tx, ownerDid, knotDid, name, sourceURL, jobID); err != nil {
+		return nil, nil, err
 	}
 
 	now := time.Now().UTC()
@@ -774,6 +791,30 @@ func (d *DB) EarlierRepoAttemptsFor(ctx context.Context, ownerDid, knotDid, name
 		attempts = append(attempts, attempt)
 	}
 	return attempts, rows.Err()
+}
+
+// the knot re-stages a failed import from any source and racing jobs for one name would end up
+// with each other's repo
+func nameFree(ctx context.Context, q querier, ownerDid, knotDid, name, sourceURL string, exceptJobID int64) error {
+	rows, err := q.QueryContext(ctx, `
+		select j.source_url, j.status from jobs j
+		join batches b on j.batch_id = b.id
+		where b.owner_did = ? and j.knot_did = ? and lower(j.name) = lower(?) and j.id != ?
+	`, ownerDid, knotDid, name, exceptJobID)
+	if err != nil {
+		return fmt.Errorf("finding migrations into %s: %w", name, err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var source, status string
+		if err := rows.Scan(&source, &status); err != nil {
+			return fmt.Errorf("scanning a migration into %s: %w", name, err)
+		}
+		if JobStatus(status) != StatusFailed && !SameSource(source, sourceURL) {
+			return &NameInUseError{Name: name}
+		}
+	}
+	return rows.Err()
 }
 
 // Mirrors the request digest normalization.

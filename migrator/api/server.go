@@ -263,6 +263,11 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, taskConflict(), http.StatusConflict)
 		return
 	}
+	var inUse *db.NameInUseError
+	if errors.As(err, &inUse) {
+		s.writeError(w, nameInUse(inUse), http.StatusConflict)
+		return
+	}
 	if err != nil {
 		s.logger.Error("failed to create task", "err", err, "ownerDid", owner)
 		s.writeError(w, internalError, http.StatusInternalServerError)
@@ -409,6 +414,11 @@ func (s *Server) handleRetryJob(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, jobNotRetryable(transition.Status), http.StatusBadRequest)
 		return
 	}
+	var inUse *db.NameInUseError
+	if errors.As(err, &inUse) {
+		s.writeError(w, nameInUse(inUse), http.StatusConflict)
+		return
+	}
 	if err != nil {
 		s.logger.Error("failed to retry job", "err", err, "jobId", jobID)
 		s.writeError(w, internalError, http.StatusInternalServerError)
@@ -545,6 +555,13 @@ func taskConflict() xrpcerr.XrpcError {
 	return xrpcerr.NewXrpcError(
 		xrpcerr.WithTag("TaskConflict"),
 		xrpcerr.WithMessage("requestId was used before with different jobs"),
+	)
+}
+
+func nameInUse(err *db.NameInUseError) xrpcerr.XrpcError {
+	return xrpcerr.NewXrpcError(
+		xrpcerr.WithTag("NameInUse"),
+		xrpcerr.WithMessage(err.Error()),
 	)
 }
 
