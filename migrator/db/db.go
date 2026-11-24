@@ -795,10 +795,9 @@ func SameSource(a, b string) bool {
 
 func (d *DB) ResetInflightJobsToQueued(ctx context.Context) (int64, error) {
 	nowStr := time.Now().UTC().Format(time.RFC3339)
-	// repo_did survives crash recovery so the worker can resume from the knot
 	res, err := d.ExecContext(ctx, `
 		update jobs
-		set status = 'queued', next_attempt_at = ?, capability_token = null, updated_at = ?
+		set status = 'queued', next_attempt_at = ?, updated_at = ?
 		where status in ('cloning', 'importing')
 	`, nowStr, nowStr)
 	if err != nil {

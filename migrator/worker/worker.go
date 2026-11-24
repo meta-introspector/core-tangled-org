@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -107,7 +108,7 @@ func (p *WorkerPool) startupRecovery(ctx context.Context) error {
 	entries, err := os.ReadDir(p.cfg.WorkDir)
 	if err == nil {
 		for _, entry := range entries {
-			if jobDirPattern.MatchString(entry.Name()) {
+			if jobDirPattern.MatchString(entry.Name()) && !p.servesMirror(ctx, entry.Name()) {
 				_ = os.RemoveAll(filepath.Join(p.cfg.WorkDir, entry.Name()))
 			}
 		}
@@ -120,6 +121,16 @@ func (p *WorkerPool) startupRecovery(ctx context.Context) error {
 		p.logger.Info("recovered inflight jobs to queued", "count", resetCount)
 	}
 	return nil
+}
+
+// keep mirrors with a capability across restarts because the knot may still be fetching
+func (p *WorkerPool) servesMirror(ctx context.Context, dir string) bool {
+	id, err := strconv.ParseInt(strings.TrimPrefix(dir, "job-"), 10, 64)
+	if err != nil {
+		return false
+	}
+	job, _, err := p.db.GetJob(ctx, id)
+	return err == nil && job.CapabilityToken != nil && !job.Status.IsTerminal()
 }
 
 func (p *WorkerPool) workerLoop(ctx context.Context, id int) {

@@ -436,7 +436,7 @@ func TestAnUnreadablePublicSourceNeverReachesTheKnot(t *testing.T) {
 	}
 }
 
-func TestStartupRecoveryRevokesInflightCapabilities(t *testing.T) {
+func TestStartupRecoveryKeepsInflightCapabilitiesAndClearsStrayScratch(t *testing.T) {
 	pool, database, cfg := setupTestWorker(t, &fakeRunner{}, &fakeKnot{})
 	job, _ := createAndClaim(t, database)
 	if err := database.UpdateJobStatus(context.Background(), job.ID, db.StatusImporting, nil); err != nil {
@@ -446,16 +446,21 @@ func TestStartupRecoveryRevokesInflightCapabilities(t *testing.T) {
 		t.Fatal(err)
 	}
 	jobDir := filepath.Join(cfg.WorkDir, "job-1")
+	strayDir := filepath.Join(cfg.WorkDir, "job-2")
 	_ = os.MkdirAll(jobDir, 0700)
+	_ = os.MkdirAll(strayDir, 0700)
 	if err := pool.startupRecovery(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	reloaded, _, _ := database.GetJob(context.Background(), job.ID)
-	if reloaded.Status != db.StatusQueued || reloaded.CapabilityToken != nil {
+	if reloaded.Status != db.StatusQueued || reloaded.CapabilityToken == nil {
 		t.Fatalf("recovered job = %+v", reloaded)
 	}
-	if _, err := os.Stat(jobDir); !os.IsNotExist(err) {
-		t.Fatal("recovery left scratch directory")
+	if _, err := os.Stat(jobDir); err != nil {
+		t.Fatal("recovery removed the mirror the knot may still be fetching")
+	}
+	if _, err := os.Stat(strayDir); !os.IsNotExist(err) {
+		t.Fatal("recovery left a scratch directory no job serves")
 	}
 }
 
