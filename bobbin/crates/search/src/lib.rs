@@ -31,8 +31,8 @@ use tantivy::schema::{
 use tantivy::store::{Compressor, ZstdCompressor};
 use tantivy::tokenizer::TextAnalyzer;
 use tantivy::{
-    DocAddress, Index, IndexReader, IndexSettings, IndexWriter, Order, ReloadPolicy, Searcher,
-    TantivyDocument, TantivyError, Term,
+    DocAddress, DocId, Index, IndexReader, IndexSettings, IndexWriter, Order, ReloadPolicy, Score,
+    Searcher, SegmentReader, TantivyDocument, TantivyError, Term,
 };
 use thiserror::Error;
 use tokio::sync::{Notify, Semaphore, mpsc, oneshot};
@@ -49,6 +49,8 @@ const BULK_BATCH_MIN_OPS: usize = 2_048;
 const TITLE_BOOST: f32 = 4.0;
 const TOPIC_BOOST: f32 = 2.0;
 const PREFIX_WEIGHT: f32 = 0.5;
+const FORK_WEIGHT: f32 = 0.5;
+const IS_FORK: &str = "is_fork";
 const MIN_PREFIX_CHARS: usize = 2;
 const MAX_PREFIX_TERMS: usize = 3;
 const WRITE_QUEUE_CAPACITY: usize = 4096;
@@ -288,6 +290,7 @@ struct Fields {
     state: Field,
     label: Field,
     assignee: Field,
+    is_fork: Field,
 }
 
 impl SearchIndex {
@@ -320,6 +323,7 @@ impl SearchIndex {
         let state = sb.add_text_field("state", exact.clone());
         let label = sb.add_text_field("label", exact.clone());
         let assignee = sb.add_text_field("assignee", exact);
+        let is_fork = sb.add_bool_field(IS_FORK, FAST);
         let index = Index::builder()
             .schema(sb.build())
             .settings(IndexSettings {
@@ -350,6 +354,7 @@ impl SearchIndex {
             state,
             label,
             assignee,
+            is_fork,
         };
         let (tx, rx) = mpsc::channel(WRITE_QUEUE_CAPACITY);
         let metadata_changed = Arc::new(Notify::new());
@@ -560,7 +565,20 @@ impl Inner {
     ) -> Result<(u64, Vec<SearchHit>, Option<SearchCursor>), SearchError> {
         let collector = TopDocs::with_limit(limit + 1)
             .and_offset(offset)
-            .order_by_score();
+            .tweak_score(|segment: &SegmentReader| {
+                let is_fork = segment
+                    .fast_fields()
+                    .bool(IS_FORK)
+                    .expect("is_fork is a bool fast field in the schema")
+                    .first_or_default_col(false);
+                move |doc: DocId, score: Score| {
+                    if is_fork.get_val(doc) {
+                        score * FORK_WEIGHT
+                    } else {
+                        score
+                    }
+                }
+            });
         let (total, raw) = searcher.search(query, &(Count, collector))?;
         let has_more = raw.len() > limit;
         let hits = raw
@@ -1135,6 +1153,7 @@ fn apply_upsert(writer: &mut IndexWriter, fields: Fields, doc: SearchDoc) {
         if let Some(website) = &repo_text.website {
             td.add_text(fields.website, website);
         }
+        td.add_bool(fields.is_fork, repo_text.is_fork);
     }
     if let Some(ticket) = &doc.ticket {
         td.add_text(fields.kind, ticket.kind);
@@ -1301,6 +1320,7 @@ mod tests {
             repo_text: Some(RepoText {
                 topics: topics.iter().map(|t| (*t).to_owned()).collect(),
                 website: (!website.is_empty()).then(|| website.to_owned()),
+                is_fork: false,
             }),
             ..doc(
                 at(&format!("at://{did_str}/{MANIFEST}/self")),
@@ -1456,6 +1476,29 @@ mod tests {
         let mut rest = found[2..].to_vec();
         rest.sort();
         assert_eq!(rest, ["did:plc:described", "did:plc:linked"]);
+    }
+
+    #[tokio::test]
+    async fn forks_rank_below_the_repos_they_share_text_with() {
+        let fork = |did_str: &str| {
+            let mut doc = repo(did_str, "tranquil-pds", "a pds", &[], "");
+            doc.repo_text.as_mut().unwrap().is_fork = true;
+            doc
+        };
+        let idx = seeded(vec![
+            fork("did:plc:fork1"),
+            fork("did:plc:fork2"),
+            repo("did:plc:upstream", "tranquil-pds", "a pds", &[], ""),
+            fork("did:plc:fork3"),
+        ])
+        .await;
+        let found = repos(
+            &idx.search(SearchRequest::words("tranquil-pds", 10))
+                .await
+                .unwrap(),
+        );
+        assert_eq!(found.len(), 4);
+        assert_eq!(found[0], "did:plc:upstream");
     }
 
     #[tokio::test]

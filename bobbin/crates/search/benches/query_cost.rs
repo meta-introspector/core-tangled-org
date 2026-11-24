@@ -236,6 +236,7 @@ impl Corpus {
                         (*rng.pick(&STEMS)).to_owned(),
                     ],
                     website: Some(format!("https://{}.example.org", STEMS[i % STEMS.len()])),
+                    is_fork: false,
                 }),
                 ..doc(&repo, REPO, "self", title, body)
             });

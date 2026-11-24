@@ -14,7 +14,7 @@ use crate::ids::nsid_static;
 use crate::org_tangled::actor::profile::Profile;
 use crate::org_tangled::feed::comment::{Comment as FeedCommentRecord, CommentBody};
 use crate::org_tangled::label::definition::Definition as LabelDefinitionRecord;
-use crate::org_tangled::repo::manifest::Manifest;
+use crate::org_tangled::repo::manifest::{Manifest, ManifestSource};
 use crate::org_tangled::snippet::string::{SnippetString, SnippetStringSnippet};
 use crate::org_tangled::track::ticket::{Ticket, TicketBody, TicketTangledLabelsItem, TicketTitle};
 
@@ -35,6 +35,7 @@ pub struct SearchDoc {
 pub struct RepoText {
     pub topics: Vec<String>,
     pub website: Option<String>,
+    pub is_fork: bool,
 }
 
 /// the ticket fields that a search can filter
@@ -213,6 +214,7 @@ fn repo_doc(source: &AtUri<DefaultStr>, r: &Manifest<DefaultStr>) -> SearchDoc {
                 .map(|t| t.as_str().to_owned())
                 .collect(),
             website: r.website.as_ref().map(|w| w.as_str().to_owned()),
+            is_fork: matches!(r.source, Some(ManifestSource::SourceTangled(_))),
         }),
         ..doc(
             source,
@@ -457,6 +459,7 @@ mod tests {
             Some(RepoText {
                 topics: vec!["intertidal".into(), "molluscs".into()],
                 website: Some("https://scallop.example".into()),
+                is_fork: false,
             })
         );
     }
