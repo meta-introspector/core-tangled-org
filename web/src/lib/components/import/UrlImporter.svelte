@@ -39,6 +39,7 @@
 						id: "url-migration",
 						name:
 							migration.status === "success" ? migration.task.name : "Git repository",
+						private: migration.private,
 						migration
 					}
 				]

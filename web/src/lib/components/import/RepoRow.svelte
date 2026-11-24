@@ -16,7 +16,9 @@
 	import Button from "#lib/components/ui/Button.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
 	import Select from "#lib/components/ui/Select.svelte";
+	import Toggle from "#lib/components/ui/Toggle.svelte";
 	import Tag from "#lib/components/ui/Tag.svelte";
+	import type { ImportVisibility } from "#lib/api/githubImport.ts";
 	import type { GitHubRepo } from "#lib/github.ts";
 	import { formatCount } from "#lib/format.ts";
 	import { untrack } from "svelte";
@@ -25,6 +27,7 @@
 		name: string;
 		description: string;
 		knot: string;
+		visibility: ImportVisibility;
 	}
 
 	interface Props {
@@ -32,6 +35,7 @@
 		name: string;
 		description: string;
 		knot: string;
+		visibility: ImportVisibility;
 		knots: readonly string[];
 		editing: boolean;
 		disabled?: boolean;
@@ -46,6 +50,7 @@
 		name,
 		description,
 		knot,
+		visibility,
 		knots,
 		editing,
 		disabled = false,
@@ -56,9 +61,9 @@
 	}: Props = $props();
 
 	// edits stay local until the tick confirms them
-	let edit = $state<Edit>({ name: "", description: "", knot: "" });
+	let edit = $state<Edit>({ name: "", description: "", knot: "", visibility: "public" });
 	$effect(() => {
-		if (editing) untrack(() => (edit = { name, description, knot }));
+		if (editing) untrack(() => (edit = { name, description, knot, visibility }));
 	});
 
 	const confirm = () => onSave({ ...edit, name: edit.name.trim() || name });
@@ -94,7 +99,13 @@
 	<span class="flex min-w-0 items-center gap-xs" title={repo.fullName}>
 		<span class="truncate">{name}</span>
 		{#if repo.private}
-			<Tag size="small" icon={Lock}>Private</Tag>
+			<Tag size="small" icon={Lock} title="Private on GitHub">Private</Tag>
+		{/if}
+		{#if visibility === "private"}
+			<span title="Private on Tangled" class="shrink-0">
+				<Lock class="size-3.5" aria-hidden="true" />
+				<span class="sr-only">Private on Tangled</span>
+			</span>
 		{/if}
 	</span>
 {/if}
@@ -167,4 +178,11 @@
 			onSelect={(value) => (edit.knot = value)}
 		/>
 	</div>
+	<Toggle
+		class="col-start-2 pb-xs"
+		size="small"
+		checked={edit.visibility === "private"}
+		onchange={(event) => (edit.visibility = event.currentTarget.checked ? "private" : "public")}
+		{disabled}>Private on Tangled</Toggle
+	>
 {/if}

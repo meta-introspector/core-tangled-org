@@ -43,6 +43,20 @@ export const bobbinAs = async (
 		who ? { headers: { "x-tangled-viewer": await viewerToken(who) } } : {}
 	);
 
+export const privateTreeHas =
+	(...paths: string[]) =>
+	async ({ actor, repo }: Ctx) =>
+		shows(
+			await viewerToken(actor),
+			`the files ${paths.join(", ")}`,
+			"org.tangled.temp.git.getTree",
+			{ repo: repo.did, ref: repo.defaultBranch },
+			(body) =>
+				paths.every((path) =>
+					body.entries?.some(({ name }: { name: string }) => name === path)
+				)
+		);
+
 export type PrivateRepo = {
 	files: Record<string, string>;
 	tag: string;

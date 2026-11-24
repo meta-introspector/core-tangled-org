@@ -75,31 +75,36 @@
 		}
 	};
 
-	const privateCount = $derived(
+	const madePublic = $derived(
 		repos.filter(
 			(repo) =>
 				repo.private &&
 				drafts[repo.id]?.selected &&
+				drafts[repo.id]?.visibility === "public" &&
 				isMigratable(drafts[repo.id]?.migration)
 		).length
 	);
 
 	const stepDisabled = $derived(isRepoSelectGated({ account, authorized, disabled }));
+	const editsPending = $derived(
+		repos.some((repo) => drafts[repo.id]?.selected && expanded.has(repo.id))
+	);
 	const migrateDisabled = $derived(
-		isMigrateDisabled({
-			account,
-			authorized,
-			migratableCount,
-			knotCount: knotOptions.length,
-			disabled
-		})
+		editsPending ||
+			isMigrateDisabled({
+				account,
+				authorized,
+				migratableCount,
+				knotCount: knotOptions.length,
+				disabled
+			})
 	);
 </script>
 
 <FormStep
 	step={number}
 	title="Choose repositories"
-	description="Pick the repositories to migrate. Edit one to change its name, description, or knot."
+	description="Pick the repositories to migrate. Edit one to change its name, description, knot, or visibility."
 	disabled={stepDisabled}
 >
 	{#if account}
@@ -130,6 +135,7 @@
 					name={draft.name}
 					description={draft.description}
 					knot={draft.knot}
+					visibility={draft.visibility}
 					knots={knotOptions}
 					disabled={stepDisabled || !isMigratable(draft.migration)}
 					editing={expanded.has(repo.id)}
@@ -155,19 +161,24 @@
 			>.
 		</p>
 	{/if}
-	{#if privateCount > 0}
+	{#if madePublic > 0}
 		<p
 			class="mt-md flex items-center justify-end gap-xs typography-paragraph-small text-foreground-muted"
 		>
 			<Lock class="size-3.5 shrink-0" aria-hidden="true" />
 			{plural(
-				privateCount,
+				madePublic,
 				"1 private repository will be public on Tangled, and anyone can read it.",
-				`${privateCount} private repositories will be public on Tangled, and anyone can read them.`
+				`${madePublic} private repositories will be public on Tangled, and anyone can read them.`
 			)}
 		</p>
 	{/if}
-	<div class="mt-md flex justify-end">
+	<div class="mt-md flex flex-wrap items-center justify-end gap-sm">
+		{#if editsPending}
+			<p class="typography-paragraph-small text-foreground-muted">
+				Save repository edits before migrating.
+			</p>
+		{/if}
 		<Button
 			variant="primary"
 			icon={Download}

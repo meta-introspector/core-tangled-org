@@ -52,7 +52,7 @@
 />
 
 <Story
-	name="Knot edit survives ticking the repo"
+	name="Knot edit survives saving and selecting the repo"
 	args={{ ...githubImportDatasets.demo, knots: ["knot.example.test", "k.example.test"] }}
 	parameters={{ auth: { respond } }}
 	play={async ({ canvasElement }) => {
@@ -64,9 +64,31 @@
 			.getAllByRole("combobox", { name: "Destination knot" })
 			.filter((element) => element.checkVisibility());
 		await userEvent.selectOptions(knotSelect, "k.example.test");
+		await userEvent.click(canvas.getByRole("button", { name: `Save ${alpha.fullName}` }));
 		await userEvent.click(checkbox());
 		await expect(checkbox()).toBeChecked();
 		await waitFor(() => expect(canvas.getByTitle("k.example.test")).toBeInTheDocument());
+	}}
+/>
+
+<Story
+	name="Private sources stay private unless switched to public"
+	args={{ repos: [{ ...alpha, private: true }] }}
+	parameters={{ auth: { respond } }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const checkbox = () => canvas.getByRole("checkbox", { name: `Select ${alpha.fullName}` });
+		await waitFor(() => expect(checkbox()).toBeEnabled());
+		await userEvent.click(checkbox());
+		await expect(canvas.queryByText(/will be public on Tangled/)).not.toBeInTheDocument();
+		await userEvent.click(canvas.getByRole("button", { name: `Edit ${alpha.fullName}` }));
+		const visibility = canvas.getByRole("switch", { name: "Private on Tangled" });
+		await expect(visibility).toBeChecked();
+		await userEvent.click(visibility);
+		await userEvent.click(canvas.getByRole("button", { name: `Save ${alpha.fullName}` }));
+		await expect(
+			canvas.getByText(/1 private repository will be public on Tangled/)
+		).toBeVisible();
 	}}
 />
 

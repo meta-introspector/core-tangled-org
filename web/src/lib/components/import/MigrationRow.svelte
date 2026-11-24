@@ -15,6 +15,7 @@
 	import ArrowUpRight from "$icon/arrow-up-right";
 	import Check from "$icon/check";
 	import Download from "$icon/download";
+	import Lock from "$icon/lock";
 	import ExternalLink from "$icon/external-link";
 	import X from "$icon/x";
 	import Button from "#lib/components/ui/Button.svelte";
@@ -24,6 +25,7 @@
 		percent?: number;
 		stage?: string;
 		label: string;
+		private?: boolean;
 		state: "running" | "done" | "failed";
 		eta?: string;
 		href?: ResolvedPathname;
@@ -32,7 +34,18 @@
 		action?: Snippet;
 	}
 
-	let { label, percent, state, stage, eta, href, logsHref, error, action }: Props = $props();
+	let {
+		label,
+		private: hidden = false,
+		percent,
+		state,
+		stage,
+		eta,
+		href,
+		logsHref,
+		error,
+		action
+	}: Props = $props();
 
 	const barPercent = $derived(
 		percent === undefined ? null : state === "done" ? 100 : Math.max(0, Math.min(100, percent))
@@ -50,6 +63,10 @@
 				<X class="size-4 shrink-0 text-foreground-danger" aria-hidden="true" />
 			{/if}
 			<strong class="min-w-0 wrap-anywhere">{label}</strong>
+			{#if hidden}
+				<Lock class="size-3.5 shrink-0" aria-hidden="true" />
+				<span class="sr-only">Private</span>
+			{/if}
 			{#if state === "running"}
 				{#if stage}
 					<span class="shrink-0 text-foreground-muted">{stage}</span>

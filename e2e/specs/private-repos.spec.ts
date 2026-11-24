@@ -40,7 +40,19 @@ import {
 	within
 } from "../harness/flow";
 import { push } from "../harness/git";
-import { ok, partsOf, request, stamp, until, type Reply } from "../harness/net";
+import {
+	authorizeInline,
+	fetchDetails,
+	fetched,
+	gitUrlField,
+	gitUrlMethod,
+	grantTheMigrator,
+	importName,
+	migrate,
+	startMigration,
+	stubRepo
+} from "../harness/migrate";
+import { ok, partsOf, request, stamp, until, xrpc, type Reply } from "../harness/net";
 import {
 	blobUrl,
 	bobbinAs,
@@ -51,6 +63,7 @@ import {
 	mintReadToken,
 	opensPrivatePull,
 	ownsPrivateRepo,
+	privateTreeHas,
 	spindleReadTokens,
 	watchExternalRequests
 } from "../harness/private";
@@ -390,6 +403,106 @@ flow("a private repo is read with the viewer cookies by its owner and nobody els
 	.step("her repo page answers 404 again", answers(404, page.repo))
 	.sees(notFound)
 	.sendsNothingNaming(pds, (ctx) => ctx.repo.did);
+
+const privateImportToggle = target("the private switch", (tab) =>
+	tab.getByRole("switch", { name: "Private", exact: true })
+);
+const privateImportName = new WeakMap<Ctx, string>();
+const privateImportPdsReads = new WeakMap<Ctx, string[]>();
+const importTarget = (ctx: Ctx) => privateImportName.get(ctx)!;
+
+flow(
+	"a git url imported as private is visible only to its owner and keeps its declaration off the pds"
+)
+	.actor("owner")
+	.member()
+	.open(page.profile)
+	.step("watch the pds during migration", async (ctx) => {
+		test.setTimeout(240_000);
+		const name = `e2e-private-import-${stamp()}`;
+		const seen: string[] = [];
+		privateImportName.set(ctx, name);
+		privateImportPdsReads.set(ctx, seen);
+		ctx.page.on("request", (request) => {
+			const url = new URL(request.url());
+			if (
+				url.host === pds.host &&
+				(url.href.includes(name) ||
+					/\/org\.tangled\.temp\.migrator\.(getTask|listTasks)$/.test(url.pathname))
+			)
+				seen.push(url.pathname);
+		});
+	})
+	.open(migrate)
+	.click(gitUrlMethod)
+	.fill(gitUrlField, stubRepo)
+	.click(fetchDetails)
+	.sees(fetched)
+	.fill(importName, importTarget)
+	.step("switch the destination to private", async (ctx) => {
+		const toggle = privateImportToggle.locate(ctx.page, ctx);
+		await expect(toggle).not.toBeChecked();
+		await toggle.check();
+	})
+	.click(startMigration)
+	.click(authorizeInline)
+	.step("grant the migrator access", grantTheMigrator)
+	.step("the visibility choice survived authorization", async (ctx) => {
+		await expect(privateImportToggle.locate(ctx.page, ctx)).toBeChecked();
+		await expect(fetched.locate(ctx.page, ctx)).toBeVisible();
+	})
+	.click(startMigration)
+	.sees(text("Private repositories stay private on Tangled."))
+	.step("the private job finishes and the owner can resolve its repo", async (ctx) => {
+		const name = importTarget(ctx);
+		const rows = testid("migrationRows").locate(ctx.page, ctx);
+		await until("the private migration should finish", 120_000, async () => {
+			const said = (await rows.allInnerTexts()).join(" | ");
+			if (/Failed/.test(said)) throw new Error(said);
+			return [await rows.getByText("Done", { exact: true }).isVisible(), said];
+		});
+		const found = await until(
+			"bobbin should show the owner the imported repo",
+			60_000,
+			async () => {
+				const { status, body } = await bobbinAs(
+					ctx.actor,
+					"org.tangled.temp.repo.getRepoByName",
+					{ owner: ctx.actor.did, name }
+				);
+				return [status === 200, `getRepoByName answered ${status}`, body];
+			}
+		);
+		ctx.adoptRepo({ name, did: partsOf(found.uri).repo, private: true });
+		expect(found.value.visibility).toBe("private");
+	})
+	.step("the private mirror has the imported files", privateTreeHas("README.md", "src"))
+	.open(page.repo)
+	.sees(exactLink("README.md"))
+	.sees(exactLink("src"))
+	.sendsNothingNaming(pds, importTarget)
+	.sendsNothingNaming(pds, (ctx) => ctx.repo.did)
+	.step("neither the browser nor the migrator published private data to the pds", async (ctx) => {
+		expect(privateImportPdsReads.get(ctx)).toEqual([]);
+		const { status, body } = await request(
+			xrpc(config.pdsUrl, "com.atproto.repo.listRecords", {
+				repo: ctx.actor.did,
+				collection: "org.tangled.repo.declaration"
+			})
+		);
+		expect(status).toBe(200);
+		expect(JSON.stringify(body)).not.toContain(ctx.repo.name);
+		expect(JSON.stringify(body)).not.toContain(ctx.repo.did);
+	})
+	.actor(seeded.bob)
+	.open(page.profile)
+	.step("a stranger gets a missing repo", missing(page.repo))
+	.sees(notFound)
+	.actor(seeded.charlie)
+	.open(page.profile)
+	.step("signs out", forgetTheLogin)
+	.step("an anonymous viewer gets a missing repo", missing(page.repo))
+	.sees(notFound);
 
 const bob = (ctx: Ctx) => recall(ctx, "bob");
 const collaboratorsComment = within(testid("commentBody"), text(collaboratorsNote));

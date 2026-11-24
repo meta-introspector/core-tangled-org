@@ -6,7 +6,7 @@ import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { getAuth, type AuthAccount, type CurrentUser } from "#lib/auth.svelte.ts";
 import { authorizeMigratorAs } from "#lib/api/migratorGrant.ts";
 import { createMigrationOwners } from "#lib/components/import/migrationOwners.svelte.ts";
-import { hostForServiceDid, serviceDidForHost } from "#lib/auth/agent.ts";
+import { serviceDidForHost } from "#lib/auth/agent.ts";
 import { validateRepoName } from "#lib/api/repoCreate.ts";
 import { githubErrorMessage, type GitHubAccount, type GitHubRepo } from "#lib/github.ts";
 import { flowReturnPath, returnPathFrom, startUrlFrom } from "#lib/api/migrator.ts";
@@ -15,10 +15,14 @@ import {
 	findRepoCollisions,
 	fetchGitHubAccount,
 	invalidateGitHubAccount,
-	importGitHubRepos
+	importGitHubRepos,
+	githubImportVisibility,
+	type ImportVisibility
 } from "#lib/api/githubImport.ts";
 import {
 	getMigrationTask,
+	keepMigratedLeases,
+	retryMigrationJob,
 	grantRefused,
 	listMigrationTasks,
 	migrationRunning,
@@ -28,7 +32,7 @@ import {
 } from "#lib/api/migrator.ts";
 import type { MigrationItem } from "#lib/components/import/MigrationStep.svelte";
 import { migrationRows } from "#lib/components/import/migrationRows.ts";
-import { createJobMatcher, type JobRef } from "#lib/components/import/jobMatcher.ts";
+import { createJobMatcher } from "#lib/components/import/jobMatcher.ts";
 import type { Fetch } from "#lib/fetch.ts";
 
 type Migration =
@@ -42,6 +46,7 @@ type Migration =
 			jobStatus: MigrationJobStatus | string;
 			jobError?: string;
 			repoDid?: string;
+			private?: boolean;
 	  };
 
 export type Draft = {
@@ -49,11 +54,15 @@ export type Draft = {
 	name: string;
 	description: string;
 	knot: string;
+	visibility: ImportVisibility;
 	rkey?: string;
 	migration: Migration;
 };
 
-type Stash = { id: number; name: string; description: string; knot: string }[];
+type Stash = (Pick<Draft, "name" | "description" | "knot"> & {
+	id: number;
+	visibility?: ImportVisibility;
+})[];
 
 interface GitHubImporterOptions {
 	knots: () => readonly string[] | Promise<readonly string[]>;
@@ -133,8 +142,9 @@ export const taskStatusPatches = (
 					...current,
 					jobId: job.id,
 					jobStatus: job.status,
-					...(job.error !== undefined ? { jobError: job.error } : {}),
-					...(job.repoDid !== undefined ? { repoDid: job.repoDid } : {})
+					private: job.visibility === "private",
+					jobError: job.error,
+					repoDid: job.repoDid
 				}
 			]
 		];
@@ -289,6 +299,7 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 		name: repo.name,
 		description: repo.description ? Array.from(repo.description).slice(0, 140).join("") : "",
 		knot: fallbackKnot || defaultKnot,
+		visibility: githubImportVisibility(repo),
 		rkey: repoRkey(repo.name),
 		migration: { status: "idle" }
 	});
@@ -309,11 +320,9 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 		jobId: job?.id,
 		jobStatus: job?.status ?? "queued",
 		jobError: job?.error,
-		repoDid: job?.repoDid
+		repoDid: job?.repoDid,
+		private: job?.visibility === "private"
 	});
-
-	const findRepoForJob = (job: JobRef): GitHubRepo | undefined =>
-		createJobMatcher(repos, drafts)(job);
 
 	const syncTasksToDrafts = (tasks: MigrationTask[]) => {
 		const match = createJobMatcher(repos, drafts);
@@ -355,7 +364,8 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 					selected: true,
 					name: picked.name,
 					description: picked.description,
-					knot: picked.knot
+					knot: picked.knot,
+					visibility: picked.visibility ?? draft.visibility
 				};
 			}
 		}
@@ -568,7 +578,8 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 				id: repo.id,
 				name: draft.name,
 				description: draft.description,
-				knot: draft.knot
+				knot: draft.knot,
+				visibility: draft.visibility
 			};
 		});
 		sessionStorage.setItem(STASH_KEY, JSON.stringify(payload));
@@ -652,7 +663,8 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 			knot: drafts[repo.id].knot,
 			repo,
 			name: drafts[repo.id].name,
-			description: drafts[repo.id].description
+			description: drafts[repo.id].description,
+			visibility: drafts[repo.id].visibility
 		}));
 
 	// the migrator takes at most MAX_JOBS_PER_TASK repos per task, so picks go out in batches
@@ -681,6 +693,7 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 			sessionTaskCreated = true;
 			loadedTasks = [task, ...loadedTasks.filter((t) => t.id !== task.id)];
 			for (const repo of batch) adoptSubmittedJob(task, repo);
+			void keepMigratedLeases(agent, task.jobs);
 			return "submitted";
 		} catch (cause) {
 			if (superseded(version, owner.did)) return "stale";
@@ -742,36 +755,52 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 
 	const migrate = () => void runQueue([...migratable]);
 
-	// a failed repo goes through createTask again, which brings a fresh grant and github token,
-	// and picks up the knot repo and placeholder record the failed attempt left behind, so it
-	// keeps that attempt's knot
-	const retry = (item: MigrationItem) => {
-		const repo = findRepoForJob({ id: item.migration.jobId, name: item.name });
-		if (!repo) {
-			errorMessage = `Connect the GitHub account that owns ${item.name} to retry it.`;
+	const retry = async (item: MigrationItem) => {
+		const taskId = item.migration.task?.taskId;
+		const jobId = item.migration.jobId;
+		if (!user || !target || running) return;
+		if (!taskId || !jobId) {
+			const repo = createJobMatcher(repos, drafts)({ name: item.name });
+			if (repo) await runQueue([repo]);
 			return;
 		}
-		const failed = loadedTasks
-			.flatMap((task) => task.jobs)
-			.find((job) => job.id === item.migration.jobId);
-		const knot = failed ? hostForServiceDid(failed.knotDid) : null;
-		if (knot) updateDraft(repo.id, { knot });
-		void runQueue([repo]);
+		const job = loadedTasks
+			.find((task) => task.id === taskId)
+			?.jobs.find((job) => job.id === jobId);
+		if (!job) return;
+		const version = generation;
+		const into = target.did;
+		const moved = () => stale(version) || targetMoved(into);
+		const runToken = runGuard.begin();
+		running = true;
+		errorMessage = "";
+		try {
+			const agent = await agentForTarget(into);
+			if (moved()) return;
+			const task = await retryMigrationJob(
+				agent,
+				options.migratorUrl(),
+				{ taskId, jobId },
+				{
+					privateSource: job.private,
+					fetch: options.fetcher?.()
+				}
+			);
+			if (moved()) return;
+			applyTaskStatus(task);
+			pollDelay = POLL_MIN_MS;
+		} catch (cause) {
+			if (moved()) return;
+			if (cause instanceof MigrationGrantRequired) grantAsked = true;
+			else errorMessage = messageOf(cause);
+		} finally {
+			if (runGuard.owns(runToken)) running = false;
+			if (!moved()) scheduleStatusPoll();
+		}
 	};
 
-	const statusFingerprint = () =>
-		JSON.stringify(
-			repos.map((repo) => {
-				const m = drafts[repo.id]?.migration;
-				return m?.status === "success" ? [m.task.taskId, m.jobStatus] : null;
-			})
-		);
-
-	const runningTaskIds = (): string[] =>
-		repos.flatMap((repo) => {
-			const m = drafts[repo.id]?.migration;
-			return m?.status === "success" && migrationRunning(m.jobStatus) ? [m.task.taskId] : [];
-		});
+	const runningTasks = () =>
+		loadedTasks.filter((task) => task.jobs.some((job) => migrationRunning(job.status)));
 
 	const applyTaskStatus = (task: MigrationTask) => {
 		loadedTasks = loadedTasks.map((t) => (t.id === task.id ? task : t));
@@ -784,9 +813,8 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 		const owner = target;
 		if (!owner || running || destroyed) return;
 		const version = generation;
-		const watched = runningTaskIds();
+		const watched = runningTasks();
 		if (!watched.length) return;
-		const before = statusFingerprint();
 
 		let agent: OAuthUserAgent;
 		try {
@@ -797,16 +825,25 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 		if (targetMoved(owner.did)) return;
 
 		let reached = 0;
-		for (const taskId of watched.filter((id, i) => watched.indexOf(id) === i)) {
+		let changed = false;
+		for (const previous of watched) {
 			if (stale(version) || targetMoved(owner.did)) return;
 			try {
-				const task = await getMigrationTask(agent, options.migratorUrl(), taskId);
+				const task = await getMigrationTask(agent, options.migratorUrl(), previous.id);
+				if (stale(version) || targetMoved(owner.did)) return;
+				const completed = new SvelteSet(
+					previous.jobs.filter((job) => job.status === "completed").map((job) => job.id)
+				);
+				void keepMigratedLeases(
+					agent,
+					task.jobs.filter((job) => !completed.has(job.id))
+				);
+				changed ||= task.jobs.some((job, i) => job.status !== previous.jobs[i]?.status);
 				reached++;
 				applyTaskStatus(task);
 			} catch {}
 		}
 
-		const changed = statusFingerprint() !== before;
 		pollDelay =
 			reached < watched.length || !changed
 				? Math.min(pollDelay * 2, POLL_MAX_MS)
@@ -820,7 +857,7 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 			statusTimer = undefined;
 			if (destroyed) return;
 			await refreshStatuses();
-			if (!destroyed && anyRunning) scheduleStatusPoll();
+			if (!destroyed && runningTasks().length) scheduleStatusPoll();
 		}, pollDelay);
 	};
 

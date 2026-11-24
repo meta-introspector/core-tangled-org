@@ -288,7 +288,8 @@ describe("importGitHubRepos", () => {
 			{
 				name: "sample-repo",
 				knotDid: "did:web:knot.test",
-				sourceUrl: "https://github.com/octocat/sample-repo.git"
+				sourceUrl: "https://github.com/octocat/sample-repo.git",
+				visibility: "public"
 			}
 		]);
 	});
@@ -303,7 +304,8 @@ describe("importGitHubRepos", () => {
 					ownerDid: "did:plc:alice" as Did,
 					ownerHandle: "alice.tangled.org",
 					knot: "knot.test",
-					repo: { ...baseRepo, private: true }
+					repo: { ...baseRepo, private: true },
+					visibility: "public"
 				},
 				{
 					ownerDid: "did:plc:alice" as Did,
@@ -717,7 +719,8 @@ describe("importFromUrl", () => {
 				name: "project",
 				knotDid: "did:web:knot.test",
 				sourceUrl: "https://git.example.com/team/project.git",
-				description: "a small tool"
+				description: "a small tool",
+				visibility: "public"
 			}
 		]);
 	});

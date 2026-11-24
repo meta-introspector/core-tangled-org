@@ -281,18 +281,28 @@ export const keepLeases = (
 	return runKeeper(agent);
 };
 
-export const keepLeaseOn = (
-	agent: OAuthUserAgent,
-	repo: { repoDid?: string; knot: string; private: boolean }
-) => {
+export const forgetKnotLists = (agent: OAuthUserAgent, knots: string[]): void => {
 	if (!browser) return;
 	const did = didOf(agent.sub);
 	const held = read(did);
-	const next = remember(held, repo);
+	for (const knot of hostsOf(knots)) held.knots[knot] = 0;
+	store(did, held);
+};
+
+type RememberedRepo = Parameters<typeof remember>[1];
+
+export const keepLeasesOn = (agent: OAuthUserAgent, repos: RememberedRepo[]) => {
+	if (!browser) return;
+	const did = didOf(agent.sub);
+	const held = read(did);
+	const next = repos.reduce(remember, held);
 	if (next === held) return;
 	store(did, next);
 	void runKeeper(agent);
 };
+
+export const keepLeaseOn = (agent: OAuthUserAgent, repo: RememberedRepo) =>
+	keepLeasesOn(agent, [repo]);
 
 export const keepLeasesFor = (
 	ctx: BobbinContext,

@@ -45,7 +45,6 @@ const scopes = [
 	"rpc:org.tangled.temp.server.redeemInviteCode?aud=*",
 	"rpc:org.tangled.temp.viewer.createSession?aud=*",
 	"rpc:org.tangled.temp.viewer.createToken?aud=*",
-	"rpc:org.tangled.temp.migrator.createTask?aud=*",
 	"rpc:org.tangled.secret.addSecret?aud=*",
 	"rpc:org.tangled.secret.listSecrets?aud=*",
 	"rpc:org.tangled.secret.removeSecret?aud=*",

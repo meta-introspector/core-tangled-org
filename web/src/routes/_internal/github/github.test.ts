@@ -5,6 +5,7 @@ import { GET as callback } from "#routes/_internal/github/callback/+server.ts";
 import { GET as avatar } from "#routes/_internal/github/avatar/+server.ts";
 import { GET as readAccount, DELETE as disconnect } from "./+server";
 import { GET as install } from "#routes/_internal/github/install/callback/+server.ts";
+import { POST as retryJob } from "#routes/_internal/github/migrator/retryJob/+server.ts";
 import { POST as createTask } from "#routes/_internal/github/migrator/createTask/+server.ts";
 import {
 	GITHUB_STATE_COOKIE,
@@ -399,6 +400,43 @@ describe("github migrator broker", () => {
 		expect(responseBody).toBe(JSON.stringify({ id: "task-1", ownerDid: did, jobs: [] }));
 	});
 
+	it.each([did, "did:plc:bob"])(
+		"only sends the sealed retry token for the connected actor (%s)",
+		async (caller) => {
+			const f = fixture("/_internal/github/migrator/retryJob", {
+				[GITHUB_TOKEN_COOKIE]: await savedToken()
+			});
+			f.event.request = new Request(f.event.url, {
+				method: "POST",
+				headers: {
+					authorization: `Bearer ${serviceAuthFor(caller)}`,
+					"content-type": "application/json"
+				},
+				body: JSON.stringify({
+					taskId: "task-1",
+					jobId: "1",
+					githubToken: "untrusted-token"
+				})
+			});
+			f.fetch.mockResolvedValue(Response.json({ id: "task-1", jobs: [] }));
+			const response = await retryJob(f.event as Parameters<typeof retryJob>[0]);
+			if (caller !== did) {
+				expect(response.status).toBe(403);
+				expect(f.fetch).not.toHaveBeenCalled();
+			} else {
+				expect(response.status).toBe(200);
+				const [[url, request]] = f.fetch.mock.calls;
+				expect(url).toBe("https://migrator.test/xrpc/org.tangled.temp.migrator.retryJob");
+				expect(JSON.parse(String(request?.body))).toEqual({
+					taskId: "task-1",
+					jobId: "1",
+					githubToken: "private-token"
+				});
+			}
+			expect(await response.text()).not.toContain("private-token");
+		}
+	);
+
 	it("passes GrantRequired through without changing its status or body", async () => {
 		const f = fixture("/_internal/github/migrator/createTask");
 		f.event.request = new Request(f.event.url, {
@@ -430,7 +468,12 @@ describe("github migrator broker", () => {
 	});
 
 	it.each([
-		["public-only jobs", [{ name: "public" }], () => `Bearer ${serviceAuthFor(did)}`, true],
+		[
+			"a private target from a public source",
+			[{ name: "private", visibility: "private" }],
+			() => `Bearer ${serviceAuthFor(did)}`,
+			true
+		],
 		[
 			"a private job for a different actor",
 			[{ name: "private", private: true }],

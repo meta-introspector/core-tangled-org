@@ -156,7 +156,7 @@ describe("served scopes", () => {
 		}
 	} as unknown as App.Platform;
 
-	it("advertises exact service references while keeping the migration relay and federation wildcarded", async () => {
+	it("advertises exact service references while keeping federation wildcarded", async () => {
 		const res = await metadataResponse({
 			url,
 			request: new Request(url),
@@ -172,12 +172,13 @@ describe("served scopes", () => {
 				"rpc:org.tangled.temp.repo.deploySite?aud=did:web:sites.test%23tangled_sites",
 				"rpc:com.bad-example.pocket.getPreferences?aud=did:web:app.test%23tangled_pocket",
 				"rpc:com.atproto.moderation.createReport?aud=did:web:labeler.test%23atproto_labeler",
-				"rpc:org.tangled.temp.migrator.createTask?aud=*",
+				"rpc:org.tangled.temp.migrator.createTask?aud=did:web:migrator.test%23tangled_migrator",
 				"rpc:org.tangled.temp.server.redeemInviteCode?aud=*",
 				"rpc:farm.tranquil.delegation.authorize?aud=*"
 			])
 		);
 		expect(tokens).not.toContain("rpc:org.tangled.feed.getTimeline?aud=*");
+		expect(tokens).not.toContain("rpc:org.tangled.temp.migrator.createTask?aud=*");
 		expect(scope).not.toMatch(/verifyEmail|getTrending/);
 	});
 
