@@ -1,4 +1,3 @@
-mod archive;
 mod blocking;
 mod canonical_path;
 mod committers;
@@ -44,6 +43,7 @@ pub(crate) type Directory = JacquardResolver<ReqwestHttp>;
 #[derive(Clone)]
 pub struct AppState {
     requests: Arc<Semaphore>,
+    spools: Arc<Semaphore>,
     pub(crate) blocking: BlockingPool,
     pub(crate) db: knotmirror_db::Db,
     pub(crate) layout: Arc<Layout>,
@@ -78,6 +78,7 @@ impl AppState {
         let cores = std::thread::available_parallelism().map_or(1, usize::from);
         Self {
             requests: Arc::new(Semaphore::new(2 * cores)),
+            spools: Arc::new(Semaphore::new(8)),
             blocking: BlockingPool::new(cores + cores.div_ceil(2)),
             db,
             layout,

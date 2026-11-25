@@ -27,7 +27,7 @@ mod reads;
 mod repo;
 mod staging;
 
-pub use archive::{ArchiveFormat, ArchiveLimit, ArchivePrefix, TreePrefix};
+pub use archive::{ArchiveFormat, ArchiveLimit, ArchivePrefix, BoundedSpool, TreePrefix};
 pub use bitmap::{
     BitmapIndex, count_commits, open_bitmap_index, reachable_via_bitmap, unreachable_via_bitmap,
     verbatim_clone_pack, write_bitmap, write_midx_bitmap,

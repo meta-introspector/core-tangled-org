@@ -33,7 +33,8 @@ jacquard-identity = { workspace = true }
 metrics = { workspace = true }
 metrics-exporter-prometheus = { workspace = true }
 serde_json = { workspace = true }
-tokio = { workspace = true, features = ["net", "rt-multi-thread", "sync", "time"] }
+tokio-util = { workspace = true, features = ["io"] }
+tokio = { workspace = true, features = ["fs", "net", "rt-multi-thread", "sync", "time"] }
 thiserror = { workspace = true }
 tracing = "0.1"
 line-numbers = "0.4.0"
@@ -43,7 +44,6 @@ itertools = { workspace = true }
 k256 = { workspace = true }
 moka = { workspace = true }
 gix = { version = "0.84", features = ["parallel", "blob-diff", "blame", "merge", "sha1", "sha256", "revision", "tree-editor", "worktree-stream"] }
-gix-archive = { workspace = true }
 gix-pack = { workspace = true }
 gix-transport = { workspace = true, features = ["async-client"] }
 quick_cache = { workspace = true }

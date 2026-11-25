@@ -22023,10 +22023,6 @@ rec {
             features = [ "parallel" "blob-diff" "blame" "merge" "sha1" "sha256" "revision" "tree-editor" "worktree-stream" ];
           }
           {
-            name = "gix-archive";
-            packageId = "gix-archive";
-          }
-          {
             name = "gix-pack";
             packageId = "gix-pack";
             usesDefaultFeatures = false;
@@ -22166,7 +22162,12 @@ rec {
           {
             name = "tokio";
             packageId = "tokio";
-            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "net" "rt-multi-thread" "sync" "time" ];
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "fs" "net" "rt-multi-thread" "sync" "time" ];
+          }
+          {
+            name = "tokio-util";
+            packageId = "tokio-util";
+            features = [ "rt" "io" ];
           }
           {
             name = "tracing";
