@@ -1107,8 +1107,8 @@ fn write_line(out: &mut Vec<u8>, marker: u8, line: &[u8]) {
 
 #[cfg(test)]
 mod tests {
+    use crate::test_git;
     use std::path::Path;
-    use std::process::{Command, Stdio};
 
     use super::*;
 
@@ -1132,30 +1132,16 @@ mod tests {
     }
 
     fn git_stdin(dir: &Path, args: &[&str], input: &[u8]) -> Vec<u8> {
-        let mut child = Command::new("git")
-            .current_dir(dir)
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_AUTHOR_NAME", "Ada Lövelace")
-            .env("GIT_AUTHOR_EMAIL", "ada@example.com")
-            .env("GIT_AUTHOR_DATE", "2024-01-02T03:04:05+0530")
-            .env("GIT_COMMITTER_NAME", "c")
-            .env("GIT_COMMITTER_EMAIL", "c@example.com")
-            .env("GIT_COMMITTER_DATE", "2024-01-02T03:04:05+0530")
-            .args(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("run git");
-        child.stdin.take().unwrap().write_all(input).unwrap();
-        let out = child.wait_with_output().unwrap();
-        assert!(
-            out.status.success(),
-            "git {args:?} failed: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        out.stdout
+        test_git::stdout(
+            test_git::command(dir, args)
+                .env("GIT_AUTHOR_NAME", "Ada Lövelace")
+                .env("GIT_AUTHOR_EMAIL", "ada@example.com")
+                .env("GIT_AUTHOR_DATE", "2024-01-02T03:04:05+0530")
+                .env("GIT_COMMITTER_NAME", "c")
+                .env("GIT_COMMITTER_EMAIL", "c@example.com")
+                .env("GIT_COMMITTER_DATE", "2024-01-02T03:04:05+0530"),
+            input,
+        )
     }
 
     fn init() -> tempfile::TempDir {

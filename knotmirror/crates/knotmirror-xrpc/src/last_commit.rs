@@ -609,23 +609,9 @@ fn walk_paths<'g>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_git::{self, git, git_stdin};
     use gix::bstr::B;
     use std::path::Path;
-    use std::process::Command;
-
-    fn git(dir: &Path, args: &[&str]) -> String {
-        let out = Command::new("git")
-            .args(args)
-            .current_dir(dir)
-            .env("GIT_AUTHOR_NAME", "t")
-            .env("GIT_AUTHOR_EMAIL", "t@t")
-            .env("GIT_COMMITTER_NAME", "t")
-            .env("GIT_COMMITTER_EMAIL", "t@t")
-            .output()
-            .expect("run git");
-        assert!(out.status.success(), "git {args:?} failed");
-        String::from_utf8(out.stdout).unwrap().trim().to_owned()
-    }
 
     fn commit(dir: &Path, file: &str, content: &str) -> ObjectId {
         let path = dir.join(file);
@@ -676,26 +662,7 @@ mod tests {
         };
 
         check(&gix::open(dir).unwrap());
-
-        git(
-            dir,
-            &[
-                "-c",
-                "commitGraph.changedPathsVersion=2",
-                "commit-graph",
-                "write",
-                "--reachable",
-                "--changed-paths",
-            ],
-        );
-        let repo = gix::open(dir).unwrap();
-        assert!(
-            repo.commit_graph()
-                .unwrap()
-                .bloom_filter_settings()
-                .is_some()
-        );
-        check(&repo);
+        check(&test_git::write_commit_graph(dir));
     }
 
     #[test]
@@ -759,17 +726,7 @@ mod tests {
     }
 
     fn mktree(dir: &Path, listing: &[u8]) -> String {
-        let mut mktree = Command::new("git")
-            .arg("mktree")
-            .current_dir(dir)
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
-        std::io::Write::write_all(&mut mktree.stdin.take().unwrap(), listing).unwrap();
-        let out = mktree.wait_with_output().unwrap();
-        assert!(out.status.success());
-        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+        git_stdin(dir, &["mktree"], listing)
     }
 
     #[test]
@@ -885,21 +842,14 @@ mod tests {
     }
 
     fn commit_tree(dir: &Path, tree: &str, parents: &[ObjectId], stamp: i64) -> ObjectId {
-        let mut cmd = Command::new("git");
-        cmd.current_dir(dir)
-            .args(["commit-tree", tree, "-m", "plumbing"])
-            .env("GIT_AUTHOR_NAME", "t")
-            .env("GIT_AUTHOR_EMAIL", "t@t")
-            .env("GIT_COMMITTER_NAME", "t")
-            .env("GIT_COMMITTER_EMAIL", "t@t")
-            .env("GIT_AUTHOR_DATE", format!("@{stamp} +0000"))
-            .env("GIT_COMMITTER_DATE", format!("@{stamp} +0000"));
+        let mut cmd = test_git::command(dir, &["commit-tree", tree, "-m", "plumbing"]);
+        let date = format!("@{stamp} +0000");
+        cmd.env("GIT_AUTHOR_DATE", &date)
+            .env("GIT_COMMITTER_DATE", date);
         for parent in parents {
             cmd.arg("-p").arg(parent.to_string());
         }
-        let out = cmd.output().unwrap();
-        assert!(out.status.success(), "{:?}", out.stderr.as_bstr());
-        ObjectId::from_hex(out.stdout.trim()).unwrap()
+        ObjectId::from_hex(test_git::stdout(&mut cmd, b"").trim_ascii()).unwrap()
     }
 
     #[test]

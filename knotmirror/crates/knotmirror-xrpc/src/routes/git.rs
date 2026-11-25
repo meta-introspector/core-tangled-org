@@ -1381,34 +1381,16 @@ fn build_pack(
 #[cfg(test)]
 mod diff_tests {
     use super::*;
+    use crate::test_git::git;
     use jacquard_common::types::did::Did;
     use knotmirror_git::layout::Layout;
     use std::path::Path;
-    use std::process::Command;
 
     const BASE_DID: &str = "did:plc:upstream";
     const HEAD_DID: &str = "did:plc:fork";
 
-    fn git(dir: &Path, args: &[&str]) {
-        let status = Command::new("git")
-            .args(args)
-            .current_dir(dir)
-            .env("GIT_AUTHOR_NAME", "t")
-            .env("GIT_AUTHOR_EMAIL", "t@t")
-            .env("GIT_COMMITTER_NAME", "t")
-            .env("GIT_COMMITTER_EMAIL", "t@t")
-            .status()
-            .expect("run git");
-        assert!(status.success(), "git {args:?} failed");
-    }
-
     fn rev_parse(dir: &Path, rev: &str) -> String {
-        let out = Command::new("git")
-            .args(["rev-parse", rev])
-            .current_dir(dir)
-            .output()
-            .expect("rev-parse");
-        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+        git(dir, &["rev-parse", rev])
     }
 
     /// The real fork shape: the base tip lives only in the upstream mirror and the head tip only
@@ -1719,31 +1701,7 @@ mod diff_tests {
 #[cfg(test)]
 mod stat_tests {
     use super::*;
-    use std::io::Write as _;
-    use std::path::Path;
-    use std::process::{Command, Stdio};
-
-    fn git(dir: &Path, args: &[&str]) -> String {
-        git_stdin(dir, args, b"")
-    }
-
-    fn git_stdin(dir: &Path, args: &[&str], stdin: &[u8]) -> String {
-        let mut child = Command::new("git")
-            .args(args)
-            .current_dir(dir)
-            .env("GIT_AUTHOR_NAME", "t")
-            .env("GIT_AUTHOR_EMAIL", "t@t")
-            .env("GIT_COMMITTER_NAME", "t")
-            .env("GIT_COMMITTER_EMAIL", "t@t")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child.stdin.take().unwrap().write_all(stdin).unwrap();
-        let out = child.wait_with_output().unwrap();
-        assert!(out.status.success(), "git {args:?} failed");
-        String::from_utf8(out.stdout).unwrap().trim().to_owned()
-    }
+    use crate::test_git::{git, git_stdin, write_commit_graph};
 
     fn fixture() -> (tempfile::TempDir, gix::Repository) {
         let root = tempfile::tempdir().unwrap();
@@ -1922,28 +1880,6 @@ mod stat_tests {
         assert_eq!(log.scanned.get(), 0);
     }
 
-    fn write_commit_graph(work: &Path) -> gix::Repository {
-        git(
-            work,
-            &[
-                "-c",
-                "commitGraph.changedPathsVersion=2",
-                "commit-graph",
-                "write",
-                "--reachable",
-                "--changed-paths",
-            ],
-        );
-        let repo = gix::open(work).unwrap();
-        assert!(
-            repo.commit_graph()
-                .unwrap()
-                .bloom_filter_settings()
-                .is_some()
-        );
-        repo
-    }
-
     #[test]
     fn a_changed_path_filter_does_not_change_a_path_log() {
         let (root, repo) = fixture();
@@ -2045,10 +1981,9 @@ mod stat_tests {
 mod merge_commit_tests {
     use super::*;
     use crate::KnotPolicy;
+    use crate::test_git::{command, count_loose_objects, git, git_stdin};
     use jacquard_common::types::did::Did;
-    use std::io::Write as _;
-    use std::path::{Path, PathBuf};
-    use std::process::{Command, Stdio};
+    use std::path::PathBuf;
 
     use knotmirror_git::layout::Layout;
 
@@ -2062,53 +1997,6 @@ mod merge_commit_tests {
             email: COMMITTER_EMAIL.into(),
             time: gix::date::Time::new(chrono::Utc::now().timestamp(), 0),
         }
-    }
-
-    fn git(dir: &Path, args: &[&str]) -> String {
-        let out = Command::new("git")
-            .args(args)
-            .current_dir(dir)
-            .env("GIT_AUTHOR_NAME", "t")
-            .env("GIT_AUTHOR_EMAIL", "t@t")
-            .env("GIT_COMMITTER_NAME", "t")
-            .env("GIT_COMMITTER_EMAIL", "t@t")
-            .output()
-            .expect("run git");
-        assert!(
-            out.status.success(),
-            "git {args:?} failed: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        String::from_utf8(out.stdout).unwrap().trim().to_owned()
-    }
-
-    /// `git hash-object` and friends need the object on stdin.
-    fn git_stdin(dir: &Path, args: &[&str], stdin: &[u8]) -> String {
-        let mut child = Command::new("git")
-            .args(args)
-            .current_dir(dir)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .expect("spawn git");
-        child.stdin.take().unwrap().write_all(stdin).unwrap();
-        let out = child.wait_with_output().expect("run git");
-        assert!(out.status.success(), "git {args:?} failed");
-        String::from_utf8(out.stdout).unwrap().trim().to_owned()
-    }
-
-    /// Loose objects under a bare repo's `objects` dir, ignoring `info` and `pack`.
-    fn count_loose_objects(objects: &Path) -> usize {
-        let mut n = 0;
-        for shard in std::fs::read_dir(objects).unwrap() {
-            let shard = shard.unwrap();
-            let name = shard.file_name();
-            if name == "info" || name == "pack" || !shard.file_type().unwrap().is_dir() {
-                continue;
-            }
-            n += std::fs::read_dir(shard.path()).unwrap().count();
-        }
-        n
     }
 
     struct Fixture {
@@ -2201,13 +2089,7 @@ mod merge_commit_tests {
         // cloned, so it can't influence what they hold.
         git(&source, &["remote", "add", "up", target.to_str().unwrap()]);
         git(&source, &["fetch", "-q", "up"]);
-        let rebase = Command::new("git")
-            .args(["rebase", "-q", &onto])
-            .current_dir(&source)
-            .env("GIT_AUTHOR_NAME", "t")
-            .env("GIT_AUTHOR_EMAIL", "t@t")
-            .env("GIT_COMMITTER_NAME", "t")
-            .env("GIT_COMMITTER_EMAIL", "t@t")
+        let rebase = command(&source, &["rebase", "-q", &onto])
             .output()
             .expect("run git rebase");
         let expected_tree = if rebase.status.success() {

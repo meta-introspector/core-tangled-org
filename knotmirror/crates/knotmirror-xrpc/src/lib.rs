@@ -13,6 +13,8 @@ pub mod metrics;
 mod routes;
 mod signer;
 mod sniff;
+#[cfg(test)]
+mod test_git;
 mod walk_cache;
 
 use std::{path::PathBuf, sync::Arc};

@@ -229,8 +229,8 @@ pub(crate) fn bloom_filter(commit: GraphCommit<'_>) -> Option<&[u8]> {
 
 #[cfg(test)]
 mod tests {
+    use crate::test_git::git;
     use std::fmt::Write as _;
-    use std::process::Command;
     use std::time::Duration;
 
     use gix::objs::{Kind, Write as _};
@@ -282,14 +282,7 @@ mod tests {
         };
         check();
         std::fs::write(dir.path().join("refs/heads/main"), format!("{tip}\n")).unwrap();
-        assert!(
-            Command::new("git")
-                .current_dir(dir.path())
-                .args(["commit-graph", "write", "--reachable"])
-                .status()
-                .unwrap()
-                .success()
-        );
+        git(dir.path(), &["commit-graph", "write", "--reachable"]);
         check();
 
         let cache = repo.commit_graph().unwrap();

@@ -1312,8 +1312,8 @@ fn language_list(mut sizes: Vec<(String, i64)>) -> Vec<list_languages::Language>
 
 #[cfg(test)]
 mod format_patch_tests {
+    use crate::test_git;
     use std::path::Path;
-    use std::process::Command;
     use std::sync::Arc;
 
     use bobbin_runtime::{ReqwestHttp, SystemClock};
@@ -1332,20 +1332,10 @@ mod format_patch_tests {
     }
 
     fn git_at(dir: &Path, args: &[&str], date: &str) -> String {
-        let out = Command::new("git")
-            .args(args)
-            .current_dir(dir)
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_AUTHOR_NAME", "t")
-            .env("GIT_AUTHOR_EMAIL", "t@t")
-            .env("GIT_COMMITTER_NAME", "t")
-            .env("GIT_COMMITTER_EMAIL", "t@t")
-            .env("GIT_COMMITTER_DATE", date)
-            .output()
-            .expect("run git");
-        assert!(out.status.success(), "git {args:?} failed");
-        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+        test_git::text(
+            test_git::command(dir, args).env("GIT_COMMITTER_DATE", date),
+            b"",
+        )
     }
 
     struct Mirror {
