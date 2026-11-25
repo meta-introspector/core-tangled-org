@@ -24,6 +24,7 @@ use lexicons::sh_tangled::git::temp::{list_indexed_languages, list_languages};
 use sha2::{Digest as _, Sha256};
 use tracing::{error, warn};
 
+use crate::history::merge_base_before;
 use crate::routes::git::{GixSignature, find_commit};
 use crate::{
     AppState, archive,
@@ -42,6 +43,8 @@ const ARCHIVE_ETAG_DOMAIN: &str = "gitutil.archive.v1";
 const STREAM_CHUNK: usize = 64 * 1024;
 
 const PATCH_SIGNATURE: &str = concat!("knotmirror ", env!("CARGO_PKG_VERSION"));
+
+const MERGE_BASE_BUDGET: Duration = Duration::from_secs(5);
 
 const LANGUAGES_BUDGET: Duration = Duration::from_secs(1);
 const TOTAL_COMMITS_BUDGET: Duration = Duration::from_secs(1);
@@ -266,12 +269,15 @@ pub(crate) async fn get_merge_base(
 > {
     record_repos(&args.repos)?;
     let layout = state.layout.clone();
-    let (base, head) = (args.base.to_string(), args.head.to_string());
-    let commit = blocking(&state.blocking, BlockingKind::LongGit, move || {
+    let deadline = Instant::now() + MERGE_BASE_BUDGET;
+    let task = blocking(&state.blocking, BlockingKind::LongGit, move || {
         let repo = open_repos(&layout, &args.repos)?;
-        merge_base_inner(&repo, &base, &head)
-    })
-    .await??;
+        merge_base_inner(&repo, &args.base, &args.head, deadline)
+    });
+    let commit = tokio::time::timeout_at(deadline.into(), task)
+        .await
+        .map_err(|_| XrpcError::MergeBaseTimeout)?
+        .flatten()?;
 
     Ok((
         cache_header(IMMUTABLE),
@@ -286,17 +292,16 @@ pub(super) fn merge_base_inner(
     repo: &gix::Repository,
     base: &str,
     head: &str,
+    deadline: Instant,
 ) -> Result<SmolStr, XrpcError> {
     let base_id = find_commit(repo, base)?;
     let head_id = find_commit(repo, head)?;
-    match repo.merge_base(head_id, base_id) {
-        Ok(id) => Ok(id.detach().to_smolstr()),
-        Err(gix::repository::merge_base::Error::NotFound { .. }) => Err(XrpcError::NoMergeBase {
+    merge_base_before(repo, base_id, head_id, deadline)?
+        .map(|oid| oid.to_smolstr())
+        .ok_or_else(|| XrpcError::NoMergeBase {
             base: base.to_owned(),
             head: head.to_owned(),
-        }),
-        Err(error) => Err(XrpcError::Internal(error.to_string())),
-    }
+        })
 }
 
 fn split_path(path: &str) -> (String, String) {
@@ -1135,6 +1140,7 @@ pub(crate) async fn format_patch(
     let cache = cache_control(pinned(&[&from, &to]));
     let max_blob_bytes = state.max_blob_bytes;
 
+    let deadline = Instant::now() + crate::format_patch::PATCH_RANGE_BUDGET;
     let (repo, commits) = blocking(&state.blocking, BlockingKind::LongGit, move || {
         let repo = layout.open(&did)?;
         let revision = |rev: &str| {
@@ -1144,8 +1150,13 @@ pub(crate) async fn format_patch(
             })
         };
         let (from, to) = (revision(&from)?, revision(&to)?);
-        let commits =
-            crate::format_patch::series(&repo, from, to, crate::format_patch::MAX_PATCH_COMMITS)?;
+        let commits = crate::format_patch::series(
+            &repo,
+            from,
+            to,
+            crate::format_patch::MAX_PATCH_COMMITS,
+            deadline,
+        )?;
         Ok::<_, XrpcError>((repo, commits))
     })
     .await??;

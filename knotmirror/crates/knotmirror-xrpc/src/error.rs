@@ -10,7 +10,7 @@ use tracing::error;
 #[derive(Clone, Copy)]
 pub(crate) struct ErrorKind(pub(crate) &'static str);
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum XrpcError {
     Busy(&'static str),
     InvalidRequest(String),
@@ -32,6 +32,9 @@ pub(crate) enum XrpcError {
     DiffTooLarge { limit: usize },
     BlameTimeout,
     DiffTimeout,
+    ListCommitsTimeout,
+    MergeBaseTimeout,
+    PatchTimeout,
     MergeConflict(Vec<String>),
     PushRejected(String),
     Unauthorized(String),
@@ -144,6 +147,21 @@ impl IntoResponse for XrpcError {
                 StatusCode::GATEWAY_TIMEOUT,
                 "DiffTimeout",
                 "diff took too long to compute".to_owned(),
+            ),
+            Self::ListCommitsTimeout => (
+                StatusCode::GATEWAY_TIMEOUT,
+                "ListCommitsTimeout",
+                "listing commits took too long".to_owned(),
+            ),
+            Self::MergeBaseTimeout => (
+                StatusCode::GATEWAY_TIMEOUT,
+                "MergeBaseTimeout",
+                "finding the merge base took too long".to_owned(),
+            ),
+            Self::PatchTimeout => (
+                StatusCode::GATEWAY_TIMEOUT,
+                "PatchTimeout",
+                "creating the patch took too long".to_owned(),
             ),
             Self::MergeConflict(paths) => (
                 StatusCode::CONFLICT,

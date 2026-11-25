@@ -6,6 +6,7 @@ mod diff;
 mod error;
 mod format_patch;
 mod git_transport;
+mod history;
 mod last_commit;
 mod merge;
 pub mod metrics;

@@ -1501,9 +1501,19 @@ mod diff_tests {
         let repo = scratch(root.path(), &[HEAD_DID, BASE_DID]);
         let shared = rev_parse(&root.path().join("upstream"), "HEAD~1");
 
-        let commit = crate::routes::reads::merge_base_inner(&repo, &base, &head).unwrap();
+        let commit = crate::routes::reads::merge_base_inner(
+            &repo,
+            &base,
+            &head,
+            Instant::now() + Duration::from_secs(60),
+        )
+        .unwrap();
 
         assert_eq!(commit, shared);
+        assert!(matches!(
+            crate::routes::reads::merge_base_inner(&repo, &base, &head, Instant::now()),
+            Err(XrpcError::MergeBaseTimeout)
+        ));
     }
 
     fn empty_tree() -> String {

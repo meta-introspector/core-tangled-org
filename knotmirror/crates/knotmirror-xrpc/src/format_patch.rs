@@ -10,7 +10,7 @@ use gix::object::tree::diff::ChangeDetached;
 use gix::objs::TreeRefIter;
 use gix::objs::tree::EntryKind;
 use gix::prelude::ObjectIdExt as _;
-use gix::revision::walk::Sorting;
+use std::time::{Duration, Instant};
 
 use crate::diff::{Side, sides};
 use crate::error::XrpcError;
@@ -24,6 +24,7 @@ const FUNCNAME_BYTES: usize = 80;
 const MAX_DIFF_LINES: usize = 2_000_000;
 
 pub(crate) const MAX_PATCH_COMMITS: usize = 100;
+pub(crate) const PATCH_RANGE_BUDGET: Duration = Duration::from_secs(5);
 
 /// merges are left out
 pub(crate) fn series(
@@ -31,17 +32,12 @@ pub(crate) fn series(
     from: ObjectId,
     to: ObjectId,
     limit: usize,
+    deadline: Instant,
 ) -> Result<Vec<ObjectId>, XrpcError> {
-    let internal = |e: &dyn std::fmt::Display| XrpcError::Internal(e.to_string());
-    let walk = repo
-        .rev_walk([to])
-        .sorting(Sorting::ByCommitTime(Default::default()))
-        .with_hidden([from])
-        .all()
-        .map_err(|e| internal(&e))?;
+    let mut walk =
+        crate::history::range_walk(repo, &[to], &[from], deadline, XrpcError::PatchTimeout)?;
     let mut commits = Vec::new();
-    for info in walk {
-        let info = info.map_err(|e| internal(&e))?;
+    while let Some(info) = walk.next()? {
         if info.parent_ids.len() > 1 {
             continue;
         }
@@ -1120,6 +1116,15 @@ mod tests {
     use std::process::{Command, Stdio};
 
     use super::*;
+
+    fn series(
+        repo: &gix::Repository,
+        from: ObjectId,
+        to: ObjectId,
+        limit: usize,
+    ) -> Result<Vec<ObjectId>, XrpcError> {
+        super::series(repo, from, to, limit, Instant::now() + PATCH_RANGE_BUDGET)
+    }
 
     const SIGNATURE: &str = "test-signature";
 
