@@ -12,7 +12,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bobbin_runtime::Clock;
+use bobbin_runtime::{Clock, SleepFuture};
 use bobbin_types::search::{SearchDoc, SearchSink};
 use jacquard_common::DefaultStr;
 use jacquard_common::types::nsid::Nsid;
@@ -20,33 +20,39 @@ use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::types::string::{AtUri, Did};
 use tantivy::collector::sort_key::{SortByStaticFastValue, SortByString};
 use tantivy::collector::{Count, TopDocs};
+use tantivy::directory::{Directory, WatchCallback};
 use tantivy::query::{
     AllQuery, BooleanQuery, BoostQuery, ConstScoreQuery, EmptyQuery, Occur, PhrasePrefixQuery,
     PhraseQuery, Query, RangeQuery, TermQuery, TermSetQuery,
 };
 use tantivy::schema::{
-    FAST, Field, INDEXED, IndexRecordOption, STORED, STRING, Schema, TEXT, TextFieldIndexing,
-    TextOptions, Value,
+    FAST, Field, IndexRecordOption, STORED, Schema, TEXT, TextFieldIndexing, TextOptions, Value,
 };
+use tantivy::store::{Compressor, ZstdCompressor};
 use tantivy::tokenizer::TextAnalyzer;
 use tantivy::{
-    DocAddress, Index, IndexReader, IndexWriter, Order, ReloadPolicy, Searcher, TantivyDocument,
-    TantivyError, Term,
+    DocAddress, Index, IndexReader, IndexSettings, IndexWriter, Order, ReloadPolicy, Searcher,
+    TantivyDocument, TantivyError, Term,
 };
 use thiserror::Error;
-use tokio::sync::{Semaphore, mpsc, oneshot};
+use tokio::sync::{Notify, Semaphore, mpsc, oneshot};
+use tokio::time::Instant;
 use tracing::warn;
 
-pub const DEFAULT_WRITER_HEAP_BYTES: usize = 50_000_000;
+pub const DEFAULT_WRITER_HEAP_BYTES: usize = 20_000_000;
 /// the maximum of offset plus limit
 pub const MAX_WINDOW: usize = 10_000;
 const BATCH_INTERVAL: Duration = Duration::from_millis(250);
+const WRITER_IDLE_RELEASE: Duration = Duration::from_secs(2);
+const BULK_BATCH_INTERVAL: Duration = Duration::from_secs(1);
+const BULK_BATCH_MIN_OPS: usize = 2_048;
 const TITLE_BOOST: f32 = 4.0;
 const TOPIC_BOOST: f32 = 2.0;
 const PREFIX_WEIGHT: f32 = 0.5;
 const MIN_PREFIX_CHARS: usize = 2;
 const MAX_PREFIX_TERMS: usize = 3;
 const WRITE_QUEUE_CAPACITY: usize = 4096;
+const DOCSTORE_CACHE_BLOCKS_PER_SEGMENT: usize = 32;
 const LABEL_DEFINITION_NSID: &str = "org.tangled.label.definition";
 const MAX_LABEL_DEFINITIONS: usize = 1_000;
 const TERM_SET_THRESHOLD: usize = 8;
@@ -241,11 +247,15 @@ impl FacetKind {
     }
 }
 
-enum WriteOp {
+enum Edit {
     Upsert(Box<SearchDoc>),
     Remove(AtUri<DefaultStr>),
+}
+
+enum WriteOp {
+    Edit(Edit),
     Flush(oneshot::Sender<()>),
-    /// waits for the batch already pending, never forces a commit
+    /// waits for a pending batch, cutting short the bulk interval
     Committed(oneshot::Sender<()>),
 }
 
@@ -267,6 +277,7 @@ struct Fields {
     uri: Field,
     nsid: Field,
     title: Field,
+    label_name: Field,
     body: Field,
     topics: Field,
     website: Field,
@@ -281,38 +292,54 @@ struct Fields {
 
 impl SearchIndex {
     pub fn new(heap_bytes: usize, clock: Arc<dyn Clock>) -> Result<Self, SearchError> {
+        // tantivy's per-thread writer bounds are private. check them before lazy open
+        if !(15_000_000..u32::MAX as usize - 1_000_000).contains(&heap_bytes) {
+            return Err(TantivyError::InvalidArgument(format!(
+                "invalid search writer heap budget: {heap_bytes} bytes"
+            ))
+            .into());
+        }
         let mut sb = Schema::builder();
-        let uri = sb.add_text_field(URI, STRING | STORED | FAST);
-        let nsid = sb.add_text_field("nsid", STRING | STORED);
-        let title_indexing = TextFieldIndexing::default()
-            .set_tokenizer("default")
-            .set_index_option(IndexRecordOption::WithFreqsAndPositions);
-        let title_opts = TextOptions::default()
-            .set_indexing_options(title_indexing)
-            .set_stored();
-        let title = sb.add_text_field("title", title_opts);
+        let exact = TextOptions::default().set_indexing_options(
+            TextFieldIndexing::default()
+                .set_tokenizer("raw")
+                .set_index_option(IndexRecordOption::Basic)
+                .set_fieldnorms(false),
+        );
+        let uri = sb.add_text_field(URI, exact.clone() | STORED | FAST);
+        let nsid = sb.add_text_field("nsid", exact.clone() | STORED);
+        let title = sb.add_text_field("title", TEXT);
+        let label_name = sb.add_text_field("label_name", STORED);
         let body = sb.add_text_field("body", TEXT);
         let topics = sb.add_text_field("topics", TEXT);
         let website = sb.add_text_field("website", TEXT);
-        let author = sb.add_text_field("author", STRING | STORED);
-        let created_at = sb.add_i64_field(CREATED_AT, INDEXED | FAST | STORED);
-        let repo = sb.add_text_field("repo", STRING | STORED);
-        let kind = sb.add_text_field("kind", STRING);
-        let state = sb.add_text_field("state", STRING);
-        let label = sb.add_text_field("label", STRING);
-        let assignee = sb.add_text_field("assignee", STRING);
-        let schema = sb.build();
-        let index = Index::create_in_ram(schema);
+        let author = sb.add_text_field("author", exact.clone());
+        let created_at = sb.add_i64_field(CREATED_AT, FAST);
+        let repo = sb.add_text_field("repo", exact.clone());
+        let kind = sb.add_text_field("kind", exact.clone());
+        let state = sb.add_text_field("state", exact.clone());
+        let label = sb.add_text_field("label", exact.clone());
+        let assignee = sb.add_text_field("assignee", exact);
+        let index = Index::builder()
+            .schema(sb.build())
+            .settings(IndexSettings {
+                docstore_compression: Compressor::Zstd(ZstdCompressor {
+                    compression_level: Some(1),
+                }),
+                ..IndexSettings::default()
+            })
+            .create_in_ram()?;
         let analyzer = index.tokenizer_for_field(title)?;
-        let writer: IndexWriter = index.writer(heap_bytes)?;
         let reader = index
             .reader_builder()
             .reload_policy(ReloadPolicy::Manual)
+            .doc_store_cache_num_blocks(DOCSTORE_CACHE_BLOCKS_PER_SEGMENT)
             .try_into()?;
         let fields = Fields {
             uri,
             nsid,
             title,
+            label_name,
             body,
             topics,
             website,
@@ -325,8 +352,25 @@ impl SearchIndex {
             assignee,
         };
         let (tx, rx) = mpsc::channel(WRITE_QUEUE_CAPACITY);
+        let metadata_changed = Arc::new(Notify::new());
+        let notify = metadata_changed.clone();
+        let watch = index.directory().watch(WatchCallback::new(move || {
+            notify.notify_one();
+        }))?;
         let writer_reader = reader.clone();
-        tokio::spawn(writer_loop(writer, fields, writer_reader, rx, clock));
+        tokio::spawn(async move {
+            let _watch = watch;
+            writer_loop(
+                index,
+                heap_bytes,
+                fields,
+                writer_reader,
+                rx,
+                clock,
+                metadata_changed,
+            )
+            .await;
+        });
         let slots = std::thread::available_parallelism().map_or(1, |n| n.get()) * SEARCHES_PER_CORE;
         Ok(Self {
             inner: Arc::new(Inner {
@@ -583,7 +627,10 @@ impl Inner {
         let tie = BooleanQuery::new(vec![
             (
                 Occur::Must,
-                Box::new(TermQuery::new(at, IndexRecordOption::Basic)) as Box<dyn Query>,
+                Box::new(RangeQuery::new(
+                    Bound::Included(at.clone()),
+                    Bound::Included(at),
+                )) as Box<dyn Query>,
             ),
             (
                 Occur::Must,
@@ -837,7 +884,7 @@ impl Inner {
         let collector = TopDocs::with_limit(MAX_LABEL_DEFINITIONS).order_by_score();
         for (_, addr) in searcher.search(&query, &collector)? {
             let doc: TantivyDocument = searcher.doc(addr)?;
-            let name = stored_text(&doc, self.fields.title, "title")?.to_lowercase();
+            let name = stored_text(&doc, self.fields.label_name, "label_name")?.to_lowercase();
             if !wanted.contains(&name) {
                 continue;
             }
@@ -861,82 +908,204 @@ fn next_cursor(offset: usize, limit: usize, has_more: bool) -> Option<SearchOffs
         .map(SearchOffset::new)
 }
 
+enum WriterPhase {
+    Idle,
+    Batch(usize),
+    Bulk,
+}
+
+struct Deadline {
+    phase: WriterPhase,
+    at: Instant,
+    timer: SleepFuture,
+}
+
+impl WriterPhase {
+    fn until(self, at: Instant, clock: &dyn Clock) -> Deadline {
+        Deadline {
+            phase: self,
+            at,
+            timer: clock.sleep_until(at),
+        }
+    }
+}
+
+struct OpenWriter {
+    writer: IndexWriter,
+    deadline: Deadline,
+}
+
+impl OpenWriter {
+    fn get_or_open<'a>(
+        slot: &'a mut Option<Self>,
+        index: &Index,
+        heap_bytes: usize,
+        clock: &dyn Clock,
+    ) -> Option<&'a mut Self> {
+        Some(match slot {
+            Some(active) => active,
+            None => {
+                let writer = index
+                    .writer_with_num_threads(1, heap_bytes)
+                    .inspect_err(|error| {
+                        warn!(
+                            ?error,
+                            "dropping write because search writer could not open"
+                        )
+                    })
+                    .ok()?;
+                let deadline =
+                    WriterPhase::Batch(0).until(clock.now_instant() + BATCH_INTERVAL, clock);
+                slot.insert(Self { writer, deadline })
+            }
+        })
+    }
+
+    fn apply(&mut self, edit: Edit, fields: Fields, clock: &dyn Clock) {
+        if matches!(self.deadline.phase, WriterPhase::Idle) {
+            self.deadline =
+                WriterPhase::Batch(0).until(clock.now_instant() + BATCH_INTERVAL, clock);
+        }
+        match edit {
+            Edit::Upsert(doc) => apply_upsert(&mut self.writer, fields, *doc),
+            Edit::Remove(uri) => apply_remove(&mut self.writer, fields, &uri),
+        }
+        if let WriterPhase::Batch(n) = &mut self.deadline.phase {
+            *n += 1;
+        }
+    }
+
+    fn finish(mut self, index: Index, reader: IndexReader, close: bool) -> Option<IndexWriter> {
+        if !matches!(self.deadline.phase, WriterPhase::Idle)
+            && commit_and_reload(&mut self.writer, &reader)
+            && !close
+        {
+            return Some(self.writer);
+        }
+        if let Err(error) = self.writer.wait_merging_threads() {
+            warn!(?error, "search writer shutdown failed");
+        }
+        reload_after_merge(&index, &reader);
+        None
+    }
+}
+
 async fn writer_loop(
-    mut writer: IndexWriter,
+    index: Index,
+    heap_bytes: usize,
     fields: Fields,
     reader: IndexReader,
     mut rx: mpsc::Receiver<WriteOp>,
     clock: Arc<dyn Clock>,
+    metadata_changed: Arc<Notify>,
 ) {
-    let mut pending: usize = 0;
-    let mut waiting: Vec<oneshot::Sender<()>> = Vec::new();
-    let mut deadline = clock.now_instant() + BATCH_INTERVAL;
+    let clock = clock.as_ref();
+    let mut open: Option<OpenWriter> = None;
+    let mut waiting = Vec::new();
     loop {
-        let outcome = tokio::select! {
+        let mut stopping = false;
+        let close = tokio::select! {
             biased;
-            msg = rx.recv() => RecvOutcome::Message(msg),
-            _ = clock.sleep_until(deadline) => RecvOutcome::Idle,
-        };
-        match outcome {
-            RecvOutcome::Message(Some(WriteOp::Upsert(doc))) => {
-                apply_upsert(&mut writer, fields, *doc);
-                pending += 1;
-            }
-            RecvOutcome::Message(Some(WriteOp::Remove(uri))) => {
-                apply_remove(&mut writer, fields, &uri);
-                pending += 1;
-            }
-            RecvOutcome::Message(Some(WriteOp::Flush(done))) => {
-                if pending > 0 {
-                    commit_and_reload(&mut writer, &reader);
-                    pending = 0;
-                    release(&mut waiting);
+            _ = metadata_changed.notified() => {
+                let (index, reader) = (index.clone(), reader.clone());
+                let reload = move || reload_after_merge(&index, &reader);
+                if let Err(error) = tokio::task::spawn_blocking(reload).await {
+                    warn!(?error, "search reader reload task failed");
                 }
-                let _ = done.send(());
-                deadline = clock.now_instant() + BATCH_INTERVAL;
                 continue;
             }
-            RecvOutcome::Message(Some(WriteOp::Committed(done))) => {
-                if pending == 0 {
-                    let _ = done.send(());
-                } else {
+            msg = rx.recv() => match msg {
+                Some(WriteOp::Edit(edit)) => {
+                    let Some(active) = OpenWriter::get_or_open(&mut open, &index, heap_bytes, clock) else {
+                        continue;
+                    };
+                    active.apply(edit, fields, clock);
+                    if clock.now_instant() < active.deadline.at {
+                        continue;
+                    }
+                    false
+                }
+                Some(WriteOp::Committed(done)) => {
+                    let Some(active) = &open else {
+                        let _ = done.send(());
+                        continue;
+                    };
+                    if matches!(active.deadline.phase, WriterPhase::Idle) {
+                        let _ = done.send(());
+                    } else {
+                        waiting.push(done);
+                    }
+                    if !matches!(active.deadline.phase, WriterPhase::Bulk)
+                        && clock.now_instant() < active.deadline.at
+                    {
+                        continue;
+                    }
+                    false
+                }
+                Some(WriteOp::Flush(done)) => {
                     waiting.push(done);
+                    true
                 }
-            }
-            RecvOutcome::Message(None) => break,
-            RecvOutcome::Idle => {
-                if pending > 0 {
-                    commit_and_reload(&mut writer, &reader);
-                    pending = 0;
-                    release(&mut waiting);
+                None => {
+                    stopping = true;
+                    true
                 }
-                deadline = clock.now_instant() + BATCH_INTERVAL;
+            },
+            _ = async {
+                match &mut open {
+                    Some(w) => w.deadline.timer.as_mut().await,
+                    None => std::future::pending().await,
+                }
+            } => false,
+        };
+        if let Some(mut active) = open.take() {
+            if !close
+                && waiting.is_empty()
+                && matches!(active.deadline.phase, WriterPhase::Batch(n) if n >= BULK_BATCH_MIN_OPS)
+            {
+                let at = active.deadline.at + (BULK_BATCH_INTERVAL - BATCH_INTERVAL);
+                active.deadline = WriterPhase::Bulk.until(at, clock);
+                open = Some(active);
                 continue;
             }
+            let (index, reader) = (index.clone(), reader.clone());
+            match tokio::task::spawn_blocking(move || active.finish(index, reader, close)).await {
+                Ok(Some(writer)) => {
+                    let deadline =
+                        WriterPhase::Idle.until(clock.now_instant() + WRITER_IDLE_RELEASE, clock);
+                    open = Some(OpenWriter { writer, deadline });
+                }
+                Ok(None) => {}
+                Err(error) => warn!(?error, "search writer task failed"),
+            }
         }
-        // a queue that stays busy never reaches the idle branch
-        if pending > 0 && clock.now_instant() >= deadline {
-            commit_and_reload(&mut writer, &reader);
-            pending = 0;
-            release(&mut waiting);
-            deadline = clock.now_instant() + BATCH_INTERVAL;
+        for done in waiting.drain(..) {
+            let _ = done.send(());
+        }
+        if stopping {
+            break;
         }
     }
-    if pending > 0 {
-        commit_and_reload(&mut writer, &reader);
-    }
-    release(&mut waiting);
 }
 
-fn release(waiting: &mut Vec<oneshot::Sender<()>>) {
-    for done in waiting.drain(..) {
-        let _ = done.send(());
+fn reload_after_merge(index: &Index, reader: &IndexReader) {
+    let result = (|| {
+        // commit fires this same notification after reloading synchronously
+        let searcher = reader.searcher();
+        let current = index.searchable_segment_metas()?;
+        let current = current.iter().map(|m| (m.id(), m.delete_opstamp()));
+        let loaded = searcher
+            .segment_readers()
+            .iter()
+            .map(|s| (s.segment_id(), s.delete_opstamp()));
+        if loaded.ne(current) {
+            reader.reload()?;
+        }
+        Ok::<_, TantivyError>(())
+    })();
+    if let Err(error) = result {
+        warn!(?error, "search reader reload after merge failed");
     }
-}
-
-enum RecvOutcome {
-    Message(Option<WriteOp>),
-    Idle,
 }
 
 fn apply_upsert(writer: &mut IndexWriter, fields: Fields, doc: SearchDoc) {
@@ -946,6 +1115,9 @@ fn apply_upsert(writer: &mut IndexWriter, fields: Fields, doc: SearchDoc) {
     td.add_text(fields.uri, doc.uri.as_ref());
     td.add_text(fields.nsid, doc.nsid.as_ref());
     td.add_text(fields.title, &doc.title);
+    if doc.nsid.as_str() == LABEL_DEFINITION_NSID {
+        td.add_text(fields.label_name, &doc.title);
+    }
     td.add_text(fields.body, &doc.body);
     if let Some(author) = &doc.author {
         td.add_text(fields.author, author.as_ref());
@@ -984,14 +1156,19 @@ fn apply_remove(writer: &mut IndexWriter, fields: Fields, uri: &AtUri<DefaultStr
     writer.delete_term(term);
 }
 
-fn commit_and_reload(writer: &mut IndexWriter, reader: &IndexReader) {
+fn commit_and_reload(writer: &mut IndexWriter, reader: &IndexReader) -> bool {
     match writer.commit() {
         Ok(_) => {
             if let Err(e) = reader.reload() {
                 warn!(?e, "search reader reload failed");
+                return false;
             }
+            true
         }
-        Err(e) => warn!(?e, "search index commit failed"),
+        Err(e) => {
+            warn!(?e, "search index commit failed");
+            false
+        }
     }
 }
 
@@ -1010,11 +1187,11 @@ impl SearchSink for SearchIndex {
         if self
             .inner
             .tx
-            .send(WriteOp::Upsert(Box::new(doc)))
+            .send(WriteOp::Edit(Edit::Upsert(Box::new(doc))))
             .await
             .is_err()
         {
-            warn!("search writer channel closed; upsert dropped");
+            warn!("dropping upsert because search writer channel closed");
         }
     }
 
@@ -1022,11 +1199,11 @@ impl SearchSink for SearchIndex {
         if self
             .inner
             .tx
-            .send(WriteOp::Remove(uri.clone()))
+            .send(WriteOp::Edit(Edit::Remove(uri.clone())))
             .await
             .is_err()
         {
-            warn!("search writer channel closed; remove dropped");
+            warn!("dropping remove because search writer channel closed");
         }
     }
 }
@@ -2057,9 +2234,119 @@ mod tests {
         idx.flush().await;
     }
 
+    fn issue_doc(i: usize, title: &str) -> SearchDoc {
+        let uri = at(&format!("at://did:plc:nel/sh.tangled.repo.issue/r{i}"));
+        doc(uri, nsid("sh.tangled.repo.issue"), title, "")
+    }
+
+    #[tokio::test]
+    async fn writer_releases_after_idle_and_flush_and_reopens_for_remove() {
+        let idx = build();
+        let entry = issue_doc(1, "auto");
+        let uri = entry.uri.clone();
+        let writer_is_open = || {
+            idx.inner
+                .reader
+                .searcher()
+                .index()
+                .directory()
+                .exists(&tantivy::directory::INDEX_WRITER_LOCK.filepath)
+                .unwrap()
+        };
+        assert!(!writer_is_open());
+        idx.upsert(entry).await;
+        idx.committed().await;
+        assert!(writer_is_open());
+        tokio::time::timeout(WRITER_IDLE_RELEASE + Duration::from_secs(2), async {
+            while writer_is_open() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(idx.space_usage().num_docs, 1);
+
+        idx.remove(&uri).await;
+        idx.flush().await;
+        assert_eq!(idx.space_usage().num_docs, 0);
+        assert!(!writer_is_open());
+    }
+
+    #[tokio::test]
+    async fn failed_commit_releases_writer_lock_at_deadline_and_on_flush() {
+        let dir = tempfile::tempdir().unwrap();
+        let template = build();
+        let index = Index::create_in_dir(
+            dir.path(),
+            template.inner.reader.searcher().index().schema(),
+        )
+        .unwrap();
+        let reader: IndexReader = index
+            .reader_builder()
+            .reload_policy(ReloadPolicy::Manual)
+            .try_into()
+            .unwrap();
+        let (tx, rx) = mpsc::channel(1);
+        let clock = Stopped::new();
+        let task = tokio::spawn(writer_loop(
+            index.clone(),
+            DEFAULT_WRITER_HEAP_BYTES,
+            template.inner.fields,
+            reader.clone(),
+            rx,
+            clock.clone(),
+            Arc::new(Notify::new()),
+        ));
+        let op = || WriteOp::Edit(Edit::Upsert(Box::new(issue_doc(1, "abalone"))));
+        let meta = dir.path().join("meta.json");
+        let good_meta = std::fs::read(&meta).unwrap();
+        let writer_lock = &tantivy::directory::INDEX_WRITER_LOCK;
+        for flush in [false, true] {
+            tx.send(op()).await.unwrap();
+            let (started, _) = oneshot::channel();
+            tx.send(WriteOp::Committed(started)).await.unwrap();
+            // the queue has one slot. reserving it again means the writer handled the edit
+            drop(tx.reserve().await.unwrap());
+            assert!(index.directory().acquire_lock(writer_lock).is_err());
+
+            // tantivy can't rename a new meta.json over a directory
+            std::fs::remove_file(&meta).unwrap();
+            std::fs::create_dir(&meta).unwrap();
+            let (done, wait) = oneshot::channel();
+            let message = if flush {
+                WriteOp::Flush(done)
+            } else {
+                *clock.ahead.lock().unwrap() += BATCH_INTERVAL;
+                WriteOp::Committed(done)
+            };
+            tx.send(message).await.unwrap();
+            wait.await.unwrap();
+            assert!(index.directory().acquire_lock(writer_lock).is_ok());
+            std::fs::remove_dir(&meta).unwrap();
+            std::fs::write(&meta, &good_meta).unwrap();
+        }
+
+        tx.send(op()).await.unwrap();
+        let (done, wait) = oneshot::channel();
+        tx.send(WriteOp::Flush(done)).await.unwrap();
+        wait.await.unwrap();
+        assert_eq!(reader.searcher().num_docs(), 1);
+        drop(tx);
+        task.await.unwrap();
+    }
+
     struct Stopped {
         start: tokio::time::Instant,
         ahead: std::sync::Mutex<Duration>,
+    }
+
+    impl Stopped {
+        fn new() -> Arc<Self> {
+            Arc::new(Self {
+                start: Instant::now(),
+                ahead: Default::default(),
+            })
+        }
     }
 
     impl Clock for Stopped {
@@ -2079,21 +2366,10 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_burst_of_writes_lands_in_one_commit() {
-        let clock = Arc::new(Stopped {
-            start: tokio::time::Instant::now(),
-            ahead: Default::default(),
-        });
+        let clock = Stopped::new();
         let idx = SearchIndex::new(DEFAULT_WRITER_HEAP_BYTES, clock.clone()).unwrap();
-        let periwinkle = |i: usize| {
-            doc(
-                at(&format!("at://did:plc:nel/sh.tangled.repo.issue/r{i}")),
-                nsid("sh.tangled.repo.issue"),
-                "periwinkle",
-                "",
-            )
-        };
         for i in 0..1_000 {
-            idx.upsert(periwinkle(i)).await;
+            idx.upsert(issue_doc(i, "periwinkle")).await;
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
         let early = idx
@@ -2106,13 +2382,53 @@ mod tests {
         );
 
         *clock.ahead.lock().unwrap() += BATCH_INTERVAL;
-        idx.upsert(periwinkle(1_000)).await;
+        idx.upsert(issue_doc(1_000, "periwinkle")).await;
         idx.committed().await;
         let page = idx
             .search(SearchRequest::words("periwinkle", 10))
             .await
             .unwrap();
         assert_eq!(page.hits.len(), 10);
+    }
+
+    #[tokio::test]
+    async fn a_waiter_can_finish_a_bulk_batch_before_its_deadline() {
+        let clock = Stopped::new();
+        let idx = SearchIndex::new(DEFAULT_WRITER_HEAP_BYTES, clock.clone()).unwrap();
+        for i in 0..BULK_BATCH_MIN_OPS {
+            idx.upsert(issue_doc(i, "kelp")).await;
+        }
+        while idx.inner.tx.capacity() < WRITE_QUEUE_CAPACITY {
+            tokio::task::yield_now().await;
+        }
+        *clock.ahead.lock().unwrap() += BATCH_INTERVAL;
+        idx.upsert(issue_doc(BULK_BATCH_MIN_OPS, "kelp")).await;
+        while idx.inner.tx.capacity() < WRITE_QUEUE_CAPACITY {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(idx.space_usage().num_docs, 0);
+
+        tokio::time::timeout(Duration::from_secs(2), idx.committed())
+            .await
+            .unwrap();
+        assert_eq!(idx.space_usage().num_docs as usize, BULK_BATCH_MIN_OPS + 1);
+    }
+
+    #[tokio::test]
+    async fn reader_picks_up_merges_without_another_write() {
+        let idx = build();
+        for i in 0..8 {
+            idx.upsert(issue_doc(i, "kelp")).await;
+            idx.flush().await;
+        }
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while idx.inner.reader.searcher().segment_readers().len() > 1 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(idx.space_usage().num_docs, 8);
     }
 
     #[tokio::test]

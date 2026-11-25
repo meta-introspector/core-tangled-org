@@ -4100,6 +4100,7 @@ rec {
           {
             name = "tantivy";
             packageId = "tantivy";
+            features = [ "zstd-compression" ];
           }
           {
             name = "tantivy-fst";
@@ -4136,6 +4137,10 @@ rec {
             name = "gix-hash";
             packageId = "gix-hash";
             features = [ "sha1" "sha256" ];
+          }
+          {
+            name = "tempfile";
+            packageId = "tempfile";
           }
           {
             name = "tokio";
@@ -34113,6 +34118,12 @@ rec {
             packageId = "winapi";
             target = { target, features }: (target."windows" or false);
           }
+          {
+            name = "zstd";
+            packageId = "zstd";
+            optional = true;
+            usesDefaultFeatures = false;
+          }
         ];
         devDependencies = [
           {
@@ -34142,7 +34153,7 @@ rec {
           "zstd" = [ "dep:zstd" ];
           "zstd-compression" = [ "zstd" ];
         };
-        resolvedDefaultFeatures = [ "columnar-zstd-compression" "default" "fs4" "lz4-compression" "lz4_flex" "memmap2" "mmap" "rust-stemmers" "stemmer" "stopwords" "tempfile" ];
+        resolvedDefaultFeatures = [ "columnar-zstd-compression" "default" "fs4" "lz4-compression" "lz4_flex" "memmap2" "mmap" "rust-stemmers" "stemmer" "stopwords" "tempfile" "zstd" "zstd-compression" ];
       };
       "tantivy-bitpacker" = rec {
         crateName = "tantivy-bitpacker";
