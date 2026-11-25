@@ -457,26 +457,23 @@ func TestARunThatNeverGetsRoomTimesOutSayingWhy(t *testing.T) {
 }
 
 func TestCancellingAQueuedRunStopsAsking(t *testing.T) {
-	refusals := make([]error, 10_000)
-	for i := range refusals {
-		refusals[i] = full()
-	}
-	e, ns := newTestEngine(t, func(f *nsapitest.Fake) { f.CreateErrs = refusals })
-	wf := initWorkflow(t, e, manifest)
 	ctx, cancel := context.WithCancel(context.Background())
-	go func() {
-		for len(ns.Creates()) < 3 {
-			time.Sleep(time.Millisecond)
+	defer cancel()
+	e, ns := newTestEngine(t, func(f *nsapitest.Fake) {
+		f.CreateErrs = []error{full(), full(), full()}
+		f.OnCreate = func(count int) {
+			if count == 3 {
+				cancel()
+			}
 		}
-		cancel()
-	}()
+	})
+	wf := initWorkflow(t, e, manifest)
 	if err := setup(ctx, e, wf, newLogs()); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want the cancel", err)
 	}
-	n := len(ns.Creates())
 	time.Sleep(20 * time.Millisecond)
-	if after := len(ns.Creates()); after != n {
-		t.Fatalf("%d creates after the cancel, want none", after-n)
+	if after := len(ns.Creates()); after != 3 {
+		t.Fatalf("%d creates, want three through the cancel", after)
 	}
 }
 
