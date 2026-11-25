@@ -17,8 +17,8 @@ use crate::error::ErrorKind;
 static PROMETHEUS_HANDLE: OnceLock<PrometheusHandle> = OnceLock::new();
 
 const XRPC_DURATION_BUCKETS: &[f64] = &[
-    0.00025, 0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0,
-    30.0, 60.0,
+    0.00025, 0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 1.0, 1.05,
+    1.25, 1.5, 2.0, 2.5, 5.0, 10.0, 30.0, 60.0,
 ];
 
 const BLOCKING_WAIT_BUCKETS: &[f64] = &[
