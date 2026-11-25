@@ -5567,6 +5567,7 @@ dependencies = [
 name = "knot-reads"
 version = "1.20.1"
 dependencies = [
+ "fixedbitset",
  "gix-actor",
  "gix-commitgraph",
  "gix-diff",

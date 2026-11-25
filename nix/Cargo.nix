@@ -20063,6 +20063,10 @@ rec {
         libName = "knot_reads";
         dependencies = [
           {
+            name = "fixedbitset";
+            packageId = "fixedbitset";
+          }
+          {
             name = "gix-actor";
             packageId = "gix-actor";
           }

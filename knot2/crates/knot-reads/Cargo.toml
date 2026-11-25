@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+fixedbitset = "0.5"
 knot-types = { workspace = true }
 knot-storage = { workspace = true }
 gix-hash = { workspace = true }

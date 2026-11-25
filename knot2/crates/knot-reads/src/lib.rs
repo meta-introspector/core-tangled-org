@@ -1,6 +1,7 @@
 mod dto;
 mod error;
 mod find;
+mod tree_compare;
 
 pub use dto::{
     AnnotatedTag, BranchInfo, BranchTip, Commit, CommitChangeId, CommitOid, CommitRange, EntryKind,
@@ -9,6 +10,7 @@ pub use dto::{
 };
 pub use error::ReadsError;
 pub use find::{StorageObjects, object_kind, object_type};
+pub use tree_compare::{ComparedEntry, TreeEntries};
 
 use std::collections::BinaryHeap;
 use std::collections::HashMap;
@@ -17,6 +19,7 @@ use std::ops::ControlFlow;
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
+use fixedbitset::FixedBitSet;
 use gix_commitgraph::{BloomFilterSettings, bloom::BloomKey};
 use gix_object::Find;
 use gix_object::bstr::ByteSlice;
@@ -63,61 +66,6 @@ struct KeptParent {
     dir_tree: Option<TreeOid>,
     bytes_loaded: bool,
 }
-const MASK_BITS: usize = u64::BITS as usize;
-
-#[derive(Clone)]
-struct PendingMask {
-    words: Vec<u64>,
-}
-
-impl PendingMask {
-    fn full(len: usize) -> Self {
-        let (whole, part) = (len / MASK_BITS, len % MASK_BITS);
-        Self {
-            words: std::iter::repeat_n(u64::MAX, whole)
-                .chain((part > 0).then(|| (1 << part) - 1))
-                .collect(),
-        }
-    }
-
-    fn is_empty(&self) -> bool {
-        self.words.iter().all(|word| *word == 0)
-    }
-
-    fn contains(&self, index: usize) -> bool {
-        self.words[index / MASK_BITS] >> (index % MASK_BITS) & 1 == 1
-    }
-
-    fn clear(&mut self, index: usize) {
-        self.words[index / MASK_BITS] &= !(1 << (index % MASK_BITS));
-    }
-
-    fn and(&self, other: &Self) -> Self {
-        self.zip_with(other, |left, right| left & right)
-    }
-
-    fn without(&self, other: &Self) -> Self {
-        self.zip_with(other, |left, right| left & !right)
-    }
-
-    fn or_assign(&mut self, other: &Self) {
-        self.words
-            .iter_mut()
-            .zip(&other.words)
-            .for_each(|(word, other)| *word |= *other);
-    }
-
-    fn zip_with(&self, other: &Self, join: impl Fn(u64, u64) -> u64) -> Self {
-        Self {
-            words: self
-                .words
-                .iter()
-                .zip(&other.words)
-                .map(|(left, right)| join(*left, *right))
-                .collect(),
-        }
-    }
-}
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct Located {
@@ -135,8 +83,8 @@ struct Queued {
 
 struct Walk<'a> {
     pending: Vec<PendingName<'a>>,
-    remaining: PendingMask,
-    live: HashMap<CommitOid, PendingMask>,
+    remaining: FixedBitSet,
+    live: HashMap<CommitOid, FixedBitSet>,
     queue: BinaryHeap<Queued>,
     dir: Option<&'a RepoPath>,
     kept: Option<KeptParent>,
@@ -145,7 +93,7 @@ struct Walk<'a> {
 }
 
 struct ParentScan {
-    unresolved: PendingMask,
+    unresolved: FixedBitSet,
     here: Option<TreeOid>,
     here_loaded: bool,
     last: Option<Compared>,
@@ -155,7 +103,7 @@ struct Compared {
     parent: CommitOid,
     dir_tree: Option<TreeOid>,
     read: bool,
-    same: PendingMask,
+    same: FixedBitSet,
 }
 
 #[derive(Default)]
@@ -218,7 +166,7 @@ impl Reads {
     fn skips_to(
         &self,
         oid: CommitOid,
-        mask: &PendingMask,
+        mask: &FixedBitSet,
         walk: &mut Walk<'_>,
     ) -> Option<CommitOid> {
         if self.is_grafted(oid) {
@@ -230,12 +178,9 @@ impl Reads {
         let target = CommitOid(Oid::from(
             graph.commit_at(commit.parent1().ok()??).id().to_owned(),
         ));
-        let unchanged = walk
-            .pending
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| mask.contains(*index))
-            .all(|(_, pending)| pending.definitely_unchanged_in(filter));
+        let unchanged = mask
+            .ones()
+            .all(|bit| walk.pending[bit].definitely_unchanged_in(filter));
         if !unchanged {
             return None;
         }
@@ -867,7 +812,8 @@ impl Reads {
             .collect::<Vec<_>>();
         pending.sort_unstable_by(|left, right| left.name.cmp(right.name));
         pending.dedup_by(|left, right| left.name == right.name);
-        let everything = PendingMask::full(pending.len());
+        let mut everything = FixedBitSet::with_capacity(pending.len());
+        everything.insert_range(..);
         let mut walk = Walk {
             dir_key: settings.zip(dir).map(|(settings, dir)| {
                 BloomKey::from_path(dir.as_str().as_bytes().as_bstr(), settings)
@@ -905,7 +851,7 @@ impl Reads {
         buffer: &mut Vec<u8>,
         trees: &mut Trees,
     ) -> Result<bool, ReadsError> {
-        if walk.remaining.is_empty() || deadline.is_some_and(|deadline| Instant::now() >= deadline)
+        if walk.remaining.is_clear() || deadline.is_some_and(|deadline| Instant::now() >= deadline)
         {
             return Ok(false);
         }
@@ -914,8 +860,11 @@ impl Reads {
             located,
             ..
         } = next;
-        let live = walk.live.remove(&oid).map(|mask| mask.and(&walk.remaining));
-        let Some(mask) = live.filter(|mask| !mask.is_empty()) else {
+        let live = walk.live.remove(&oid).map(|mut mask| {
+            mask.intersect_with(&walk.remaining);
+            mask
+        });
+        let Some(mask) = live.filter(|mask| !mask.is_clear()) else {
             return Ok(true);
         };
         if let Some(target) = self.skips_to(oid, &mask, walk) {
@@ -954,7 +903,7 @@ impl Reads {
         &self,
         oid: CommitOid,
         located: Located,
-        mask: PendingMask,
+        mask: FixedBitSet,
         walk: &mut Walk<'_>,
         trees: &mut Trees,
         buffer: &mut Vec<u8>,
@@ -1001,19 +950,21 @@ impl Reads {
                         live,
                         queue,
                         compared.parent,
-                        scan.unresolved.and(&compared.same),
+                        compared.same.clone(),
                         |parent| self.enqueue(parent, buffer),
                     );
                     if let Err(error) = followed {
                         return ControlFlow::Break(Stopped::Failed(error));
                     }
+                    let mut unresolved = scan.unresolved;
+                    unresolved.difference_with(&compared.same);
                     let next = ParentScan {
-                        unresolved: scan.unresolved.without(&compared.same),
+                        unresolved,
                         here,
                         here_loaded: scan.here_loaded || compared.read,
                         last: Some(compared),
                     };
-                    if next.unresolved.is_empty() {
+                    if next.unresolved.is_clear() {
                         ControlFlow::Break(Stopped::Settled(next))
                     } else {
                         ControlFlow::Continue(next)
@@ -1062,13 +1013,7 @@ impl Reads {
                 self.load_tree(scan.here, &mut trees.here)?;
             }
             self.load_tree(dir_tree, &mut trees.parent)?;
-            scan.unresolved.without(&changed_entries(
-                &trees.here,
-                &trees.parent,
-                kind,
-                pending,
-                &scan.unresolved,
-            )?)
+            same_entries(&trees.here, &trees.parent, kind, pending, &scan.unresolved)?
         } else {
             scan.unresolved.clone()
         };
@@ -1183,38 +1128,25 @@ impl gix_diff::tree::Visit for ChangedPathsCollector<'_> {
     }
 }
 
-fn changed_entries(
+fn same_entries(
     here: &[u8],
     parent: &[u8],
     hash: gix_hash::Kind,
     pending: &[PendingName<'_>],
-    live: &PendingMask,
-) -> Result<PendingMask, ReadsError> {
-    let mut changed = live.clone();
-    let mut other = gix_object::TreeRefIter::from_bytes(parent, hash).peekable();
-    gix_object::TreeRefIter::from_bytes(here, hash).try_for_each(|entry| {
-        let entry = entry.map_err(|error| ReadsError::Decode(error.to_string()))?;
-        std::iter::from_fn(|| {
-            other.next_if(|found| found.as_ref().is_ok_and(|other| other < &entry))
-        })
-        .count();
-        let same = match other.peek() {
-            Some(Ok(other)) => {
-                other.filename == entry.filename
-                    && other.oid == entry.oid
-                    && other.mode == entry.mode
-            }
-            Some(Err(error)) => return Err(ReadsError::Decode(error.to_string())),
-            None => false,
-        };
-        let found = pending
-            .binary_search_by(|pending| pending.name.as_bytes().cmp(entry.filename.as_bytes()));
-        if let (true, Ok(index)) = (same, found) {
-            changed.clear(index);
+    live: &FixedBitSet,
+) -> Result<FixedBitSet, ReadsError> {
+    let mut same = FixedBitSet::with_capacity(live.len());
+    for entry in TreeEntries::Current.compare(here, parent, hash) {
+        if let ComparedEntry::Same(entry) =
+            entry.map_err(|error| ReadsError::Decode(error.to_string()))?
+            && let Ok(bit) =
+                pending.binary_search_by(|p| p.name.as_bytes().cmp(entry.filename.as_bytes()))
+            && live.contains(bit)
+        {
+            same.insert(bit);
         }
-        Ok(())
-    })?;
-    Ok(changed)
+    }
+    Ok(same)
 }
 
 fn signed_time(
@@ -1228,13 +1160,13 @@ fn signed_time(
 }
 
 fn follow(
-    live: &mut HashMap<CommitOid, PendingMask>,
+    live: &mut HashMap<CommitOid, FixedBitSet>,
     queue: &mut BinaryHeap<Queued>,
     parent: CommitOid,
-    mask: PendingMask,
+    mask: FixedBitSet,
     enqueue: impl FnOnce(CommitOid) -> Result<Queued, ReadsError>,
 ) -> Result<(), ReadsError> {
-    if mask.is_empty() {
+    if mask.is_clear() {
         return Ok(());
     }
     match live.entry(parent) {
@@ -1243,7 +1175,7 @@ fn follow(
             vacant.insert(mask);
             queue.push(queued);
         }
-        Entry::Occupied(mut occupied) => occupied.get_mut().or_assign(&mask),
+        Entry::Occupied(mut occupied) => occupied.get_mut().union_with(&mask),
     }
     Ok(())
 }
@@ -1251,28 +1183,25 @@ fn follow(
 fn attribute(
     oid: CommitOid,
     commit: &gix_object::CommitRef<'_>,
-    changed: &PendingMask,
+    changed: &FixedBitSet,
     pending: &[PendingName<'_>],
-    remaining: &mut PendingMask,
+    remaining: &mut FixedBitSet,
     attributed: &mut HashMap<String, LastCommit>,
 ) -> Result<(), ReadsError> {
     let author = signed_time(commit.author())?;
     let subject = subject_line(&String::from_utf8_lossy(commit.message.as_bytes()));
-    pending
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| changed.contains(*index))
-        .for_each(|(index, name)| {
-            attributed.insert(
-                name.name.to_string(),
-                LastCommit {
-                    id: oid,
-                    subject: subject.clone(),
-                    time: author,
-                },
-            );
-            remaining.clear(index);
-        });
+    for index in changed.ones() {
+        let name = &pending[index];
+        attributed.insert(
+            name.name.to_string(),
+            LastCommit {
+                id: oid,
+                subject: subject.clone(),
+                time: author,
+            },
+        );
+        remaining.set(index, false);
+    }
     Ok(())
 }
 fn parse_commit<'a>(data: gix_object::Data<'a>) -> Result<gix_object::CommitRef<'a>, ReadsError> {
@@ -1643,6 +1572,23 @@ mod tests {
             .unwrap()["f"]
             .subject
             .clone()
+    }
+
+    #[test]
+    fn current_entries_do_not_read_the_parent_tail() {
+        use crate::{ComparedEntry, TreeEntries};
+
+        let here = tree(&[("100644", "b", 1)]);
+        let mut parent = tree(&[("100644", "a", 2), ("100644", "b", 1)]);
+        parent.push(0);
+        let hash = gix_hash::Kind::Sha1;
+        let mut current = TreeEntries::Current.compare(&here, &parent, hash);
+        assert!(matches!(current.next(), Some(Ok(ComparedEntry::Same(_)))));
+        assert!(current.next().is_none());
+        let mut both = TreeEntries::Both.compare(&here, &parent, hash);
+        assert!(matches!(both.next(), Some(Ok(ComparedEntry::Changed(_)))));
+        assert!(matches!(both.next(), Some(Ok(ComparedEntry::Same(_)))));
+        assert!(matches!(both.next(), Some(Err(_))));
     }
 
     #[test]
