@@ -8,18 +8,20 @@ use knot_cob::{Approved, CobHome, CobStore, Materialized, Record, WriteContext};
 use knot_cob2::{Address, Store};
 use knot_git::{Layout, Repo};
 use knot_record::chain;
+use knot_record::git_refs::{self, GIT_REFS_COLLECTION, RefsRecord};
 use knot_record::grant::GrantCollection;
+use knot_record::manifest::{MANIFEST_COLLECTION, MANIFEST_RKEY, ManifestMeta, ManifestRecord};
 use knot_record::ticket::{TICKET_COLLECTION, TicketState};
 use knot_runtime::{K256Signer, SeededEntropy};
 use knot_types::{
-    AccountDid, Blocked, CobId, ContributionPermission, ContributionPolicy, MstKey, Oid,
-    RecordAddress, RecordBody, RecordCid, RecordCollection, RecordRkey, RefName, RepoDid, RepoRole,
-    SubjectNumber, UnixSeconds,
+    AccountDid, Blocked, BranchName, CobId, ContributionPermission, ContributionPolicy, MstKey,
+    Oid, OwnerDid, RecordAddress, RecordBody, RecordCid, RecordCollection, RecordRkey, RefName,
+    RepoDid, RepoName, RepoRkey, RepoRole, SubjectNumber, UnixSeconds,
 };
 use knot_upgrade::cob2::Cob2;
 use knot_upgrade::cob2::legacy::{
-    CollaboratorsChange, Creation, Editing, Erasure, Grant, Removal, Ticket, TicketChange,
-    TicketCob,
+    CollaboratorsChange, Creation, Editing, Erasure, Grant, Registration, RegistryChange, Removal,
+    Ticket, TicketChange, TicketCob,
 };
 use knot_upgrade::{Summary, Target};
 use tokio_util::sync::CancellationToken;
@@ -224,6 +226,7 @@ impl World {
         let collections = [
             RecordCollection::new(TICKET_COLLECTION).unwrap(),
             GrantCollection::Collaborator.records(),
+            RecordCollection::new(GIT_REFS_COLLECTION).unwrap(),
         ];
         tokio::task::block_in_place(|| {
             futures::executor::block_on(chain::settle(
@@ -241,7 +244,10 @@ impl World {
 
     async fn warm_up(&self) -> Summary {
         knot_upgrade::warm_up(
-            Arc::new(Cob2::new(K256Signer::generate(&SeededEntropy::new(9)))),
+            Arc::new(Cob2::new(
+                K256Signer::generate(&SeededEntropy::new(9)),
+                self.meta.path().to_path_buf(),
+            )),
             vec![Target {
                 did: self.did.clone(),
                 git_dir: self.git.path().to_path_buf(),
@@ -267,12 +273,51 @@ impl World {
 
     async fn startup(&self) -> Result<Option<knot_types::UnixMicros>, knot_upgrade::Failure> {
         knot_upgrade::startup(
-            Arc::new(Cob2::new(K256Signer::generate(&SeededEntropy::new(9)))),
+            Arc::new(Cob2::new(
+                K256Signer::generate(&SeededEntropy::new(9)),
+                self.meta.path().to_path_buf(),
+            )),
             vec![self.target(&self.git)],
             self.target(&self.meta),
             1,
         )
         .await
+    }
+
+    fn refs_only(&mut self) {
+        let refs = RefsRecord::new(BranchName::new("main").unwrap(), Vec::new())
+            .body()
+            .unwrap();
+        self.live.insert(git_refs::self_address().mst_key(), refs);
+        self.settle_old_chain();
+    }
+
+    fn register(&self, registration: &Registration) {
+        CobStore::new(&self.meta)
+            .create(
+                &CobHome::from(&RepoDid::new("did:plc:knot").unwrap()),
+                &RegistryChange::Register(registration.clone()),
+                &self.key,
+                registration.created_at,
+            )
+            .unwrap();
+    }
+
+    fn manifests(&self) -> Vec<RecordCid> {
+        let address = Address::new(
+            Nsid::new_static(MANIFEST_COLLECTION).unwrap(),
+            Rkey::new_static(MANIFEST_RKEY).unwrap(),
+        );
+        self.store()
+            .list_record_versions(&address)
+            .unwrap()
+            .into_iter()
+            .map(|version| {
+                RecordBody::new(self.git.read_blob(version.blob.into()).unwrap())
+                    .unwrap()
+                    .cid()
+            })
+            .collect()
     }
 
     fn find(&self, name: &str) -> Option<Oid> {
@@ -474,4 +519,48 @@ async fn a_repo_that_wont_validate_keeps_the_knot_from_starting() {
     let sidecar: serde_json::Value = serde_json::from_slice(&world.sidecar()).unwrap();
     assert_eq!(sidecar["cut_over"], false);
     assert!(sidecar["error"].as_str().unwrap().contains("3lubrptx57d24"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_manifestless_repo_gets_its_manifest_from_the_registry() {
+    let mut world = World::new();
+    world.refs_only();
+    let registration = Registration {
+        owner: OwnerDid::new("did:plc:nel").unwrap(),
+        rkey: RepoRkey::new("reef").unwrap(),
+        name: RepoName::new("reef").unwrap(),
+        repo: world.did.clone(),
+        created_at: at(3),
+        policy: ContributionPolicy::Collaborators,
+        fostered: false,
+        retired_at: None,
+    };
+    world.register(&registration);
+
+    world.startup().await.unwrap().unwrap();
+    let expected = ManifestRecord::new(
+        registration.owner.clone(),
+        registration.name.clone(),
+        ManifestMeta {
+            contribution_policy: Some(ContributionPolicy::Collaborators),
+            ..Default::default()
+        },
+        registration.created_at,
+        AccountDid::from(registration.owner.clone()),
+    )
+    .unwrap()
+    .body()
+    .unwrap();
+    assert_eq!(world.manifests(), [expected.cid()]);
+    assert!(world.marked());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unregistered_manifestless_repo_migrates_without_a_manifest() {
+    let mut world = World::new();
+    world.refs_only();
+
+    world.startup().await.unwrap().unwrap();
+    assert_eq!(world.manifests(), []);
+    assert!(world.marked());
 }

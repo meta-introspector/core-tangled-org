@@ -30,7 +30,7 @@ pub(super) struct Pending {
 }
 
 impl Pending {
-    fn cid(&self) -> Result<IpldCid, Failure> {
+    pub(super) fn cid(&self) -> Result<IpldCid, Failure> {
         Ok(match &self.write {
             Planned::Put(bytes) => knot_cob2::dag_cbor_cid(bytes),
             Planned::Erase(editor) => {
