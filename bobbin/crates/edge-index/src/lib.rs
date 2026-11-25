@@ -1,7 +1,7 @@
 #![allow(clippy::obfuscated_if_else)]
 
+use parking_lot::RwLock;
 use std::collections::{HashMap, HashSet};
-use std::marker::PhantomData;
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -72,11 +72,15 @@ impl BucketKey {
 pub mod avatars;
 pub mod claims;
 pub mod coverage;
+mod dense;
 pub mod invites;
 pub mod labels;
 mod reactions;
 pub mod settle;
 mod sorted_blocks;
+mod source_table;
+pub use dense::Interned;
+use source_table::SourceTable;
 pub mod state_index;
 mod state_view;
 pub mod stream;
@@ -99,34 +103,11 @@ pub use stream::{StreamHealth, StreamHealthSnapshot, StreamState};
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct SourceTag;
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-struct AuthorTag;
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-struct CollectionTag;
-
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct Interned<T>(u32, PhantomData<T>);
-
-impl<T: Copy> Interned<T> {
-    fn from_spur(spur: Spur) -> Self {
-        Self(spur.into_usize() as u32, PhantomData)
-    }
-
-    fn from_raw(raw: u32) -> Self {
-        Self(raw, PhantomData)
-    }
-
-    fn index(self) -> u32 {
-        self.0
-    }
-
-    fn to_spur(self) -> Option<Spur> {
-        Spur::try_from_usize(self.0 as usize)
-    }
-}
+pub(crate) struct AuthorId(Spur);
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+struct CollectionId(Spur);
 
 pub type SourceId = Interned<SourceTag>;
-pub(crate) type AuthorId = Interned<AuthorTag>;
-type CollectionId = Interned<CollectionTag>;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct PageToken {
@@ -876,7 +857,7 @@ pub struct ReactionSummary {
 const REACTOR_SCAN: usize = 500;
 
 pub struct EdgeStore {
-    source_interner: Arc<ThreadedRodeo<Spur, RuntimeHasher>>,
+    sources: RwLock<SourceTable>,
     did_interner: Arc<ThreadedRodeo<Spur, RuntimeHasher>>,
     collection_interner: Arc<ThreadedRodeo<Spur, RuntimeHasher>>,
     key_ids: SccMap<EdgeKey, EdgeKeyId, RuntimeHasher>,
@@ -894,7 +875,7 @@ pub struct EdgeStore {
 impl EdgeStore {
     pub fn new(hasher: RuntimeHasher) -> Self {
         Self {
-            source_interner: Arc::new(ThreadedRodeo::with_hasher(hasher.clone())),
+            sources: RwLock::new(SourceTable::new()),
             did_interner: Arc::new(ThreadedRodeo::with_hasher(hasher.clone())),
             collection_interner: Arc::new(ThreadedRodeo::with_hasher(hasher.clone())),
             key_ids: SccMap::with_hasher(hasher.clone()),
@@ -934,42 +915,24 @@ impl EdgeStore {
         self.add_locked(edge);
     }
 
-    pub fn intern_source(&self, source: &AtUri<DefaultStr>) -> SourceId {
-        let author = self.intern_author(source);
-        SourceId::from_spur(
-            self.source_interner
-                .get_or_intern(self.source_key(source, author)),
-        )
+    fn intern_collection(&self, collection: &str) -> CollectionId {
+        CollectionId(self.collection_interner.get_or_intern(collection))
     }
 
-    /// a source's id without interning anything, `None` if the index never saw it
-    pub fn lookup_source(&self, source: &AtUri<DefaultStr>) -> Option<SourceId> {
-        let key = match (
-            source.collection(),
-            source.rkey(),
-            source_authority_did(source),
-        ) {
-            (Some(collection), Some(rkey), Some(did)) => {
-                let author = self.lookup_did(&did)?;
-                let collection =
-                    CollectionId::from_spur(self.collection_interner.get(collection.as_ref())?);
-                format!(
-                    "{}/{}/{}",
-                    author.index(),
-                    collection.index(),
-                    rkey.as_ref()
-                )
-            }
-            _ => source.as_ref().to_owned(),
-        };
-        self.source_interner.get(key).map(SourceId::from_spur)
+    fn lookup_collection(&self, collection: &str) -> Option<CollectionId> {
+        self.collection_interner.get(collection).map(CollectionId)
     }
+
+    fn resolve_collection(&self, id: CollectionId) -> &str {
+        self.collection_interner.resolve(&id.0)
+    }
+
     pub(crate) fn intern_did<S: BosStr>(&self, did: &Did<S>) -> AuthorId {
-        AuthorId::from_spur(self.did_interner.get_or_intern(did.as_str()))
+        AuthorId(self.did_interner.get_or_intern(did.as_str()))
     }
 
     pub(crate) fn lookup_did<S: BosStr>(&self, did: &Did<S>) -> Option<AuthorId> {
-        self.did_interner.get(did.as_str()).map(AuthorId::from_spur)
+        self.did_interner.get(did.as_str()).map(AuthorId)
     }
 
     pub fn upsert_source(&self, source: &AtUri<DefaultStr>, edges: Vec<Edge>) {
@@ -996,13 +959,9 @@ impl EdgeStore {
         source: &AtUri<DefaultStr>,
         collections: Option<Vec<Nsid<DefaultStr>>>,
     ) {
-        let author = source_authority_did(source)
-            .and_then(|s| self.did_interner.get(s))
-            .map(AuthorId::from_spur);
-        let Some(spur) = self.source_interner.get(self.source_key(source, author)) else {
+        let Some(id) = self.lookup_source(source) else {
             return;
         };
-        let id = SourceId::from_spur(spur);
         if let Some(cols) = collections
             && !cols.is_empty()
         {
@@ -1017,18 +976,12 @@ impl EdgeStore {
         &self,
         source: &AtUri<DefaultStr>,
     ) -> Option<Vec<Nsid<DefaultStr>>> {
-        let author = source_authority_did(source)
-            .and_then(|s| self.did_interner.get(s))
-            .map(AuthorId::from_spur);
-        let spur = self.source_interner.get(self.source_key(source, author))?;
-        let id = SourceId::from_spur(spur);
+        let id = self.lookup_source(source)?;
         self.source_collections
             .read_sync(&id, |_, cols| cols.clone())
     }
     fn add_locked(&self, edge: Edge) {
-        let author = self.intern_author(&edge.source);
-        let source_key = self.source_key(&edge.source, author);
-        let id = SourceId::from_spur(self.source_interner.get_or_intern(source_key));
+        let (id, author) = self.intern_source_with_author(&edge.source);
         let sort_micros = edge.sort_micros;
         let key_id = self.intern_key(EdgeKey::new(edge.kind, edge.subject));
 
@@ -1064,13 +1017,10 @@ impl EdgeStore {
     }
 
     fn clear_source_locked(&self, source: &AtUri<DefaultStr>) {
-        let author = source_authority_did(source)
-            .and_then(|did| self.did_interner.get(did.as_str()))
-            .map(AuthorId::from_spur);
-        let Some(source_spur) = self.source_interner.get(self.source_key(source, author)) else {
+        let Some(id) = self.lookup_source(source) else {
             return;
         };
-        let id = SourceId::from_spur(source_spur);
+        let author = self.author_of(id);
         self.source_collections.remove_sync(&id);
         // deletes, rewrites and evictions all drop a reaction's count here and nowhere else
         self.reactions.write().forget(id);
@@ -1091,49 +1041,8 @@ impl EdgeStore {
         );
     }
 
-    fn intern_author(&self, source: &AtUri<DefaultStr>) -> Option<AuthorId> {
-        let did = source_authority_did(source)?;
-        Some(AuthorId::from_spur(
-            self.did_interner.get_or_intern(did.as_str()),
-        ))
-    }
-
-    fn source_key(&self, source: &AtUri<DefaultStr>, author: Option<AuthorId>) -> String {
-        match (source.collection(), source.rkey(), author) {
-            (Some(collection), Some(rkey), Some(author)) => {
-                let collection = CollectionId::from_spur(
-                    self.collection_interner.get_or_intern(collection.as_ref()),
-                );
-                format!(
-                    "{}/{}/{}",
-                    author.index(),
-                    collection.index(),
-                    rkey.as_ref()
-                )
-            }
-            _ => source.as_ref().to_owned(),
-        }
-    }
-
-    fn decode_source(&self, stored: &str) -> Option<AtUri<DefaultStr>> {
-        if stored.starts_with("at://") {
-            return AtUri::new_owned(stored).ok();
-        }
-        let mut parts = stored.splitn(3, '/');
-        let author = AuthorId::from_raw(parts.next()?.parse().ok()?);
-        let collection = CollectionId::from_raw(parts.next()?.parse().ok()?);
-        let rkey = parts.next()?;
-        let did = self.did_interner.try_resolve(&author.to_spur()?)?;
-        let collection = self
-            .collection_interner
-            .try_resolve(&collection.to_spur()?)?;
-        AtUri::from_parts_owned(did, collection, rkey).ok()
-    }
-
     fn edge_item(&self, key: BucketKey) -> Option<EdgeItem> {
-        let spur = key.source.to_spur()?;
-        let stored = self.source_interner.try_resolve(&spur)?;
-        let uri = self.decode_source(stored)?;
+        let uri = self.resolve_source(key.source)?;
         Some(EdgeItem {
             uri,
             sort_micros: key.micros.get(),
@@ -1161,29 +1070,6 @@ impl EdgeStore {
             next,
             total: Some(TotalCount::from(total)),
         }
-    }
-
-    fn author_of_stored(&self, stored: &str) -> Option<AuthorId> {
-        match stored.strip_prefix("at://") {
-            Some(_) => {
-                let uri = AtUri::new_owned(stored).ok()?;
-                source_authority_did(&uri)
-                    .and_then(|did| self.did_interner.get(did.as_str()))
-                    .map(AuthorId::from_spur)
-            }
-            None => stored
-                .split('/')
-                .next()?
-                .parse::<u32>()
-                .ok()
-                .map(AuthorId::from_raw),
-        }
-    }
-
-    fn author_of(&self, source: SourceId) -> Option<AuthorId> {
-        let spur = source.to_spur()?;
-        let stored = self.source_interner.try_resolve(&spur)?;
-        self.author_of_stored(stored)
     }
 
     fn distinct_authors_small(&self, keys: &[BucketKey]) -> u64 {
@@ -1284,11 +1170,7 @@ impl EdgeStore {
     }
 
     pub fn count_by_author(&self, key: &EdgeKey, author: &Did<DefaultStr>) -> u64 {
-        let Some(author) = self
-            .did_interner
-            .get(author.as_ref())
-            .map(AuthorId::from_spur)
-        else {
+        let Some(author) = self.did_interner.get(author.as_ref()).map(AuthorId) else {
             return 0;
         };
         self.lookup_key(key)
@@ -1505,7 +1387,7 @@ impl EdgeStore {
         viewer: &Did<DefaultStr>,
     ) -> Option<AtUri<DefaultStr>> {
         let author_spur = self.did_interner.get(viewer.as_str())?;
-        let author_id = AuthorId::from_spur(author_spur);
+        let author_id = AuthorId(author_spur);
         let key_id = self.lookup_key(key)?;
 
         self.forward
@@ -1519,12 +1401,8 @@ impl EdgeStore {
                 sources
                     .directed(PageCursor::Start, SortDir::Desc)
                     .find_map(|bucket| {
-                        let spur = bucket.source.to_spur()?;
-                        let stored = self.source_interner.try_resolve(&spur)?;
-                        let uri = self.decode_source(stored)?;
-                        (source_authority_did(&uri)
-                            .is_some_and(|did| did.as_str() == viewer.as_str()))
-                        .then_some(uri)
+                        (self.author_of(bucket.source) == Some(author_id))
+                            .then(|| self.resolve_source(bucket.source))?
                     })
             })
             .flatten()
@@ -1547,11 +1425,7 @@ impl EdgeStore {
                 self.forward.read_sync(&id, |_, sources| {
                     sources
                         .directed(PageCursor::Start, SortDir::Desc)
-                        .filter_map(|bucket| {
-                            let spur = bucket.source.to_spur()?;
-                            let stored = self.source_interner.try_resolve(&spur)?;
-                            AtUri::new_owned(self.decode_source(stored)?).ok()
-                        })
+                        .filter_map(|bucket| self.resolve_source(bucket.source))
                         .collect::<Vec<_>>()
                 })
             })
@@ -1754,7 +1628,7 @@ impl EdgeStore {
         EdgeMemReport {
             key_count: self.forward.len() as u64,
             source_count: self.reverse.len() as u64,
-            source_interner_bytes: self.source_interner.current_memory_usage() as u64,
+            source_interner_bytes: self.sources.read().heap_bytes(),
             did_interner_bytes: self.did_interner.current_memory_usage() as u64,
             collection_interner_bytes: self.collection_interner.current_memory_usage() as u64,
             key_interner_bytes,
@@ -3113,7 +2987,7 @@ mod tests {
 
     #[test]
     fn author_index_separates_and_rejoins_history() {
-        let author = AuthorId::from_raw(1);
+        let author = AuthorId(Spur::try_from_usize(1).unwrap());
         let older = BucketKey::new(10, SourceId::from_raw(10));
         let middle = BucketKey::new(20, SourceId::from_raw(20));
         let newest = BucketKey::new(30, SourceId::from_raw(30));
