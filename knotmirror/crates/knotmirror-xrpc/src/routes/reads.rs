@@ -1167,6 +1167,7 @@ pub(crate) async fn format_patch(
             &commits,
             PATCH_SIGNATURE,
             max_blob_bytes,
+            deadline,
             &mut out,
         )?;
         Ok(out.flush()?)

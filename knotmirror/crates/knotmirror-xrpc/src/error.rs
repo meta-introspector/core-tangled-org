@@ -30,6 +30,7 @@ pub(crate) enum XrpcError {
     ArchiveTooLarge { limit: u64 },
     PatchTooLarge { limit: usize },
     DiffTooLarge { limit: usize },
+    ComparisonTooLarge,
     BlameTimeout,
     DiffTimeout,
     ListCommitsTimeout,
@@ -127,6 +128,11 @@ impl IntoResponse for XrpcError {
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "PatchTooLarge",
                 format!("patch is too large to serve, limit is {limit} commits"),
+            ),
+            Self::ComparisonTooLarge => (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "DiffTooLarge",
+                "diff is too large to compare".into(),
             ),
             Self::DiffTooLarge { limit } => (
                 StatusCode::PAYLOAD_TOO_LARGE,
