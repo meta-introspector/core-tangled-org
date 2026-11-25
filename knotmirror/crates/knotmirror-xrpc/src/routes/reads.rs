@@ -24,6 +24,7 @@ use lexicons::sh_tangled::git::temp::{list_indexed_languages, list_languages};
 use sha2::{Digest as _, Sha256};
 use tracing::{error, warn};
 
+use crate::canonical_path::CanonicalPath;
 use crate::history::merge_base_before;
 use crate::routes::git::{GixSignature, find_commit};
 use crate::{
@@ -132,12 +133,38 @@ pub(super) fn open_repos(layout: &Layout, repos: &[Did]) -> Result<Repo, XrpcErr
     }
 }
 
-fn open_capped(layout: &Layout, did: &Did, limit: u64) -> Result<gix::Repository, XrpcError> {
-    Ok(gix::open_opts(
-        layout.repo_path(did),
-        gix::open::Options::default()
-            .config_overrides([format!("gitoxide.objects.allocLimit={limit}")]),
-    )?)
+struct CappedBlobs {
+    repo: gix::Repository,
+    limit: u64,
+}
+
+impl CappedBlobs {
+    fn open(layout: &Layout, did: &Did, limit: u64) -> Result<Self, XrpcError> {
+        let repo = gix::open_opts(
+            layout.repo_path(did),
+            gix::open::Options::default()
+                .config_overrides([format!("gitoxide.objects.allocLimit={limit}")]),
+        )?;
+        Ok(Self { repo, limit })
+    }
+
+    fn read(&self, oid: ObjectId) -> Result<Vec<u8>, XrpcError> {
+        if blob_size(&self.repo, oid)? > self.limit {
+            return Err(XrpcError::BlobTooLarge { limit: self.limit });
+        }
+        self.repo
+            .find_object(oid)
+            .map(|object| object.detach().data)
+            .map_err(|e| self.error(e))
+    }
+
+    fn error(&self, e: impl std::error::Error + 'static) -> XrpcError {
+        if allocation_limited(&e) {
+            XrpcError::BlobTooLarge { limit: self.limit }
+        } else {
+            internal(e)
+        }
+    }
 }
 
 pub(super) struct CommitRef<'a>(&'a str);
@@ -304,38 +331,22 @@ pub(super) fn merge_base_inner(
         })
 }
 
-fn split_path(path: &str) -> (String, String) {
-    match path.rsplit_once('/') {
-        Some((dir, name)) => (dir.to_owned(), name.to_owned()),
-        None => (String::new(), path.to_owned()),
-    }
-}
-
 fn submodule_at(
-    repo: &gix::Repository,
-    commit: ObjectId,
+    tree: &gix::Tree<'_>,
+    blobs: &CappedBlobs,
     path: &str,
 ) -> Result<Option<org_tangled::git::Submodule>, XrpcError> {
-    let Some(entry) = repo
-        .find_commit(commit)
-        .ok()
-        .and_then(|commit| commit.tree().ok())
-        .and_then(|tree| tree.lookup_entry_by_path(".gitmodules").ok().flatten())
-    else {
+    let Some(entry) = tree.lookup_entry_by_path(".gitmodules").map_err(internal)? else {
         return Ok(None);
     };
     if !entry.mode().is_blob() {
         return Ok(None);
     }
-    let object = entry
-        .object()
-        .map_err(|e| XrpcError::Internal(e.to_string()))?;
-    let modules = gix::submodule::File::from_bytes(&object.data, None, &Default::default())
-        .map_err(|e| XrpcError::Internal(e.to_string()))?;
+    let data = blobs.read(entry.object_id())?;
+    let modules =
+        gix::submodule::File::from_bytes(&data, None, &Default::default()).map_err(internal)?;
 
-    let names: Vec<_> = modules.names().map(ToOwned::to_owned).collect();
-    for name in names {
-        let name = name.as_bstr();
+    for name in modules.names() {
         let matches = modules
             .path(name)
             .ok()
@@ -343,15 +354,12 @@ fn submodule_at(
         if !matches {
             continue;
         }
-        let url = modules
-            .url(name)
-            .map_err(|e| XrpcError::Internal(e.to_string()))?;
+        let url = modules.url(name).map_err(internal)?;
         let branch = match modules.branch(name).ok().flatten() {
             Some(gix::submodule::config::Branch::Name(name)) => {
                 Some(name.to_str_lossy().as_ref().into())
             }
-            Some(gix::submodule::config::Branch::CurrentInSuperproject) => None,
-            None => None,
+            _ => None,
         };
         return Ok(Some(org_tangled::git::Submodule {
             name: name.to_str_lossy().as_ref().into(),
@@ -374,45 +382,52 @@ pub(crate) async fn get_entry(
     XrpcError,
 > {
     tracing::Span::current().record("repo", args.repo.as_str());
-    let layout = state.layout.clone();
-    let did = args.repo.clone();
     let refspec = args.r#ref.as_deref().unwrap_or("HEAD").to_owned();
     let pinned = pinned(&[&refspec]);
-    let path = args.path.to_string();
-    if path.is_empty() {
+    let entry_path = CanonicalPath::new(&args.path)?;
+    if entry_path.as_str().is_empty() {
         return Err(XrpcError::InvalidRequest(
             "missing path parameter".to_owned(),
         ));
     }
 
+    let layout = state.layout.clone();
+    let did = args.repo.clone();
+    let limit = state.max_blob_bytes;
+    let path = entry_path.clone();
     let (repo, head, mut output) = blocking(&state.blocking, BlockingKind::Git, move || {
         let repo = layout.open(&did)?;
         let head = resolve_commit(&repo, &refspec)?;
-        let (kind, oid) = {
-            let entry = repo
-                .find_commit(head)
-                .map_err(|e| XrpcError::Internal(e.to_string()))?
-                .tree()
-                .map_err(|e| XrpcError::Internal(e.to_string()))?
-                .lookup_entry_by_path(&path)
-                .map_err(|e| XrpcError::Internal(e.to_string()))?
-                .ok_or_else(|| XrpcError::EntryNotFound { path: path.clone() })?;
-            (entry.mode().kind(), entry.object_id())
-        };
+        let tree = repo
+            .find_commit(head)
+            .map_err(internal)?
+            .tree()
+            .map_err(internal)?;
+        let path = path.as_str();
+        let entry = tree
+            .lookup_entry_by_path(path)
+            .map_err(internal)?
+            .ok_or_else(|| XrpcError::EntryNotFound {
+                path: path.to_owned(),
+            })?;
+        let (kind, oid) = (entry.mode().kind(), entry.object_id());
         let size = match kind {
             EntryKind::Tree | EntryKind::Commit => 0,
             _ => blob_size(&repo, oid)? as i64,
         };
         let submodule = match kind {
-            EntryKind::Commit => submodule_at(&repo, head, &path)?,
+            EntryKind::Commit => {
+                submodule_at(&tree, &CappedBlobs::open(&layout, &did, limit)?, path)?
+            }
             _ => None,
         };
 
+        drop(tree);
         Ok::<_, XrpcError>((
             repo,
             head,
             get_entry::GetEntryOutput {
-                name: split_path(&path).1.as_str().into(),
+                name: path.rsplit('/').next().unwrap_or(path).into(),
                 mode: mode_of(kind).as_str().into(),
                 oid: oid.to_smolstr(),
                 size,
@@ -425,7 +440,7 @@ pub(crate) async fn get_entry(
     .await??;
 
     let complete = if args.include_last_commit.unwrap_or(true) {
-        let path = args.path.trim_matches('/');
+        let path = entry_path.as_str();
         let (mut found, complete) =
             last_commits(&state.blocking, repo, head, path.to_owned(), 0, false).await?;
         output.last_commit = found.remove(path.as_bytes().as_bstr());
@@ -573,8 +588,6 @@ pub(crate) async fn get_blob(
 ) -> Result<Response, XrpcError> {
     tracing::Span::current().record("repo", args.repo.as_str());
     let limit = state.max_blob_bytes;
-    let layout = state.layout.clone();
-    let did = args.repo;
     let refspec = args.r#ref.as_deref().unwrap_or("HEAD").to_owned();
     let cache = cache_control(pinned(&[&refspec]));
     let path = args.path.to_string();
@@ -589,34 +602,25 @@ pub(crate) async fn get_blob(
         .unwrap_or(false)
         .then(|| content_disposition(path.rsplit('/').next().unwrap_or(&path)));
     let lookup = path.clone();
+    let layout = state.layout.clone();
+    let did = args.repo;
     let contents = blocking(&state.blocking, BlockingKind::Git, move || {
-        let repo = open_capped(&layout, &did, limit)?;
-        let head = resolve_commit(&repo, &refspec)?;
+        let blobs = CappedBlobs::open(&layout, &did, limit)?;
+        let repo = &blobs.repo;
+        let head = resolve_commit(repo, &refspec)?;
         let entry = repo
             .find_commit(head)
-            .map_err(|e| XrpcError::Internal(e.to_string()))?
+            .map_err(|e| blobs.error(e))?
             .tree()
-            .map_err(|e| XrpcError::Internal(e.to_string()))?
+            .map_err(|e| blobs.error(e))?
             .lookup_entry_by_path(&lookup)
-            .map_err(|e| XrpcError::Internal(e.to_string()))?
+            .map_err(|e| blobs.error(e))?
             .filter(|entry| entry.mode().is_blob_or_symlink())
             .ok_or_else(|| XrpcError::FileNotFound {
                 path: lookup.clone(),
             })?;
 
-        let oid = entry.object_id();
-        if blob_size(&repo, oid)? > limit {
-            return Err(XrpcError::BlobTooLarge { limit });
-        }
-        repo.find_object(oid)
-            .map(|object| object.data.clone())
-            .map_err(|error| {
-                if allocation_limited(&error) {
-                    XrpcError::BlobTooLarge { limit }
-                } else {
-                    XrpcError::Internal(error.to_string())
-                }
-            })
+        blobs.read(entry.object_id())
     })
     .await??;
 
@@ -1837,7 +1841,9 @@ mod format_patch_tests {
         let open = move || {
             [
                 layout.open(&did).unwrap(),
-                super::open_capped(&layout, &did, 1 << 20).unwrap(),
+                super::CappedBlobs::open(&layout, &did, 1 << 20)
+                    .unwrap()
+                    .repo,
             ]
         };
         (root, bare, open)
@@ -1934,6 +1940,46 @@ mod format_patch_tests {
                 assert_eq!(repo.find_blob(first).unwrap().data, [expected]);
             }
         }
+    }
+
+    #[tokio::test]
+    async fn gitlink_metadata_respects_the_blob_limit() {
+        let mirror = mirror().await;
+        let work = mirror.root.path().join("work");
+        std::fs::write(work.join(".gitmodules"), vec![b' '; (1 << 20) + 1]).unwrap();
+        git(&work, &["add", ".gitmodules"]);
+        git(
+            &work,
+            &[
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                &format!("160000,{},sub", mirror.commits[0]),
+            ],
+        );
+        git(&work, &["commit", "-qm", "gitlink"]);
+        git(
+            &work,
+            &[
+                "push",
+                mirror
+                    .root
+                    .path()
+                    .join("repos")
+                    .join(REPO)
+                    .to_str()
+                    .unwrap(),
+                "HEAD:main",
+            ],
+        );
+        let response = mirror
+            .call(
+                "org.tangled.temp.git.getEntry",
+                &[("repo", REPO), ("ref", "main"), ("path", "sub")],
+            )
+            .await;
+        assert_eq!(response.status(), 413);
+        assert_eq!(error_name(response).await, "BlobTooLarge");
     }
 
     #[tokio::test]
