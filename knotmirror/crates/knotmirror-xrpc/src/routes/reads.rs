@@ -207,6 +207,11 @@ impl<'a> CommitRef<'a> {
             .try_into_commit()
             .map_err(|_| not_found("revision does not point at a commit".to_owned()))
     }
+
+    fn tree(self, repo: &gix::Repository) -> Result<(ObjectId, gix::Tree<'_>), XrpcError> {
+        let commit = self.resolve(repo)?;
+        Ok((commit.id, commit.tree().map_err(internal)?))
+    }
 }
 
 fn resolve_commit(repo: &gix::Repository, refspec: &str) -> Result<ObjectId, XrpcError> {
@@ -414,12 +419,7 @@ pub(crate) async fn get_entry(
     let path = entry_path.clone();
     let (repo, head, mut output) = blocking(&state.blocking, BlockingKind::Git, move || {
         let repo = layout.open(&did)?;
-        let head = resolve_commit(&repo, &refspec)?;
-        let tree = repo
-            .find_commit(head)
-            .map_err(internal)?
-            .tree()
-            .map_err(internal)?;
+        let (head, tree) = CommitRef::new(&refspec)?.tree(&repo)?;
         let path = path.as_str();
         let entry = tree
             .lookup_entry_by_path(path)
@@ -492,13 +492,8 @@ pub(crate) async fn get_tree(
     let did = args.repo.clone();
     let (repo, head, tree) = blocking(&state.blocking, BlockingKind::Git, move || {
         let repo = layout.open(&did)?;
-        let head = resolve_commit(&repo, &refspec)?;
-        let tree = {
-            let root = repo
-                .find_commit(head)
-                .map_err(internal)?
-                .tree()
-                .map_err(internal)?;
+        let (head, tree) = {
+            let (head, root) = CommitRef::new(&refspec)?.tree(&repo)?;
             let path = path.as_str();
             let subtree = if path.is_empty() {
                 root
@@ -541,7 +536,7 @@ pub(crate) async fn get_tree(
                     names.push(name.to_owned());
                 }
             }
-            (entries, names)
+            (head, (entries, names))
         };
         Ok::<_, XrpcError>((repo, head, tree))
     })
@@ -635,10 +630,8 @@ pub(crate) async fn get_blob(
     let contents = blocking(&state.blocking, BlockingKind::Git, move || {
         let blobs = CappedBlobs::open(&layout, &did, limit)?;
         let repo = &blobs.repo;
-        let head = resolve_commit(repo, &refspec)?;
-        let entry = repo
-            .find_commit(head)
-            .map_err(|e| blobs.error(e))?
+        let entry = CommitRef::new(&refspec)?
+            .resolve(repo)?
             .tree()
             .map_err(|e| blobs.error(e))?
             .lookup_entry_by_path(&lookup)
@@ -1076,8 +1069,8 @@ pub(crate) async fn get_archive(
         let repo = knot_git::Repo::open(path).map_err(|e| XrpcError::RepoNotFound {
             detail: e.to_string(),
         })?;
-        let commit = resolve_commit(repo.git(), &refspec)?;
-        let etag = archive_etag(did.as_str(), commit, &ext, prefix.as_str());
+        let commit = CommitRef::new(&refspec)?.resolve(repo.git())?;
+        let etag = archive_etag(did.as_str(), commit.id, &ext, prefix.as_str());
         if etag_matches(&headers, &etag) {
             return Ok((
                 StatusCode::NOT_MODIFIED,
@@ -1091,9 +1084,8 @@ pub(crate) async fn get_archive(
         let body = spool.write(
             |limit| XrpcError::ArchiveTooLarge { limit },
             |out| {
-                let found = repo.git().find_commit(commit).map_err(internal)?;
-                let tree = found.tree_id().map_err(internal)?.detach();
-                let time = found.time().map_err(internal)?.seconds;
+                let tree = commit.tree_id().map_err(internal)?.detach();
+                let time = commit.time().map_err(internal)?.seconds;
                 repo.write_archive_at(tree, format, Some(&prefix.into_tree_prefix()), time, out)
                     .map_err(|error| match error {
                         GitError::ArchiveTooLarge { limit } => {
