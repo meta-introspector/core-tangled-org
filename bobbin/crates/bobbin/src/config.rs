@@ -352,8 +352,7 @@ pub struct ServiceAuthConfig {
 
 #[derive(Debug, Config)]
 pub struct RecordCacheConfig {
-    /// Bound of bytes on the in-process record LRU. Records evict on a weighted
-    /// LRU policy keyed on URI plus payload length.
+    /// record cache budget counts entry overhead, uri, cid, and stored payload
     #[config(env = "BOBBIN_RECORD_LRU_BYTES", default = 67_108_864)]
     pub lru_bytes: u64,
 }
@@ -363,7 +362,7 @@ pub struct SearchConfig {
     /// The heap size in bytes for the in-mem tantivy writer. Larger values
     /// trade RAM for fewer segment merges - the index itself lives in
     /// `RamDirectory` and is rebuilt from hydrant replay on every restart.
-    #[config(env = "BOBBIN_SEARCH_HEAP_BYTES", default = 50_000_000)]
+    #[config(env = "BOBBIN_SEARCH_HEAP_BYTES", default = 20_000_000)]
     pub heap_bytes: u64,
 }
 

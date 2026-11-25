@@ -73,28 +73,28 @@ mod tests {
 
     #[test]
     fn caches_unclamped_when_unconstrained() {
-        assert_eq!(search_heap_bytes(None, 50_000_000), 50_000_000);
+        assert_eq!(search_heap_bytes(None, 20_000_000), 20_000_000);
         assert_eq!(lru_bytes(None, 67_108_864), 67_108_864);
     }
 
     #[test]
     fn caches_shrink_to_budget_fraction_when_constrained() {
         let budget = Some(MemoryBudget::new(100 * 1024 * 1024));
-        assert_eq!(search_heap_bytes(budget, 50_000_000), 15 * 1024 * 1024);
+        assert_eq!(search_heap_bytes(budget, 20_000_000), 15 * 1024 * 1024);
         assert_eq!(lru_bytes(budget, 67_108_864), 20 * 1024 * 1024);
     }
 
     #[test]
     fn caches_honor_minimum_floor_on_tiny_budget() {
         let budget = Some(MemoryBudget::new(16 * 1024 * 1024));
-        assert_eq!(search_heap_bytes(budget, 50_000_000), MIN_SEARCH_HEAP_BYTES);
+        assert_eq!(search_heap_bytes(budget, 20_000_000), MIN_SEARCH_HEAP_BYTES);
         assert_eq!(lru_bytes(budget, 67_108_864), MIN_LRU_BYTES);
     }
 
     #[test]
     fn caches_never_raise_above_configured() {
         let budget = Some(MemoryBudget::new(4 * 1024 * 1024 * 1024));
-        assert_eq!(search_heap_bytes(budget, 50_000_000), 50_000_000);
+        assert_eq!(search_heap_bytes(budget, 20_000_000), 20_000_000);
         assert_eq!(lru_bytes(budget, 67_108_864), 67_108_864);
     }
 }
