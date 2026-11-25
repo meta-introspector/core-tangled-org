@@ -366,6 +366,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             secrets
                 .signer(&knot_did)
                 .context("the knot's signing key")?,
+            meta_path.clone(),
         )),
         migrated_repos
             .iter()

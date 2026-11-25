@@ -9,6 +9,7 @@ use knot_cob2::Address;
 use knot_git::Repo;
 use knot_record::chain;
 use knot_record::grant::GrantCollection;
+use knot_record::manifest;
 use knot_types::{ChangeId, CobId, Oid, RefName, TypeName, UnixSeconds};
 
 use super::import::{Pending, Planned};
@@ -19,12 +20,17 @@ mod blocklist;
 mod collaborators;
 mod grant;
 mod members;
+mod registry;
 mod social;
 
 pub use blocklist::{Blocklist, BlocklistChange, BlocklistCob};
 pub use collaborators::{CollaboratorsChange, CollaboratorsCob};
 pub use grant::{Accept, Effect, Entry, Grant, GrantChange, GrantList, Invite, Removal};
 pub use members::{Members, MembersChange, MembersCob};
+pub use registry::{
+    Policy, Registration, Registry, RegistryChange, Rename, RepoRecord, RepoRef, RepoRegistryCob,
+    Retired,
+};
 pub use social::{Creation, Editing, Erasure, Ticket, TicketChange, TicketCob};
 use social::{Root, Social, SocialObject, SocialState, decode_social, is_social};
 
@@ -78,6 +84,13 @@ pub(super) fn sources(git: &Repo) -> Result<BTreeMap<RefName, Oid>, Failure> {
         })
         .map(|record| (record.name, record.target))
         .collect())
+}
+
+pub(super) fn holds_manifest_cob(sources: &BTreeMap<RefName, Oid>) -> bool {
+    sources.keys().any(|name| {
+        parse_cob_ref(name)
+            .is_some_and(|(type_name, _)| type_name.as_str() == manifest::MANIFEST_COLLECTION)
+    })
 }
 
 /// Every change that moved the record, folded as `SocialState::apply` does.
