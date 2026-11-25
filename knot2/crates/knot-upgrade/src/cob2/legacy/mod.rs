@@ -196,18 +196,12 @@ pub(super) fn cob_versions(store: &CobStore, name: &RefName) -> Result<Vec<Pendi
     }
 }
 
-/// Chain-only records whose tip version differs between the old chain and `shadow`. They're
-/// knot-managed, so the old chain's version overwrites whatever `shadow` holds, and one gone from
-/// the old chain is hard-deleted.
-pub(super) async fn chain_only_versions(
-    git: &Repo,
-    shadow: &BTreeMap<String, IpldCid>,
-) -> Result<Vec<Pending>, Failure> {
+pub(super) async fn chain_only_versions(git: &Repo) -> Result<Vec<Pending>, Failure> {
     let Some(tip) = chain::tip(git)? else {
         return Ok(Vec::new());
     };
     let tree = chain::load_tree(git, &tip);
-    let old: BTreeMap<String, IpldCid> = tree
+    let old: Vec<(String, IpldCid)> = tree
         .leaves()
         .await?
         .into_iter()
@@ -221,9 +215,6 @@ pub(super) async fn chain_only_versions(
     let change = ChangeId::new(tip.git);
     let mut versions = Vec::new();
     for (key, cid) in &old {
-        if shadow.get(key) == Some(cid) {
-            continue;
-        }
         let bytes = tree
             .storage()
             .get(cid)
@@ -235,20 +226,6 @@ pub(super) async fn chain_only_versions(
             address: address_at(key)?,
             write: Planned::Put(bytes.to_vec()),
         });
-    }
-    for key in shadow.keys() {
-        let gone = key
-            .split_once('/')
-            .is_some_and(|(collection, _)| chain_only(collection))
-            && !old.contains_key(key);
-        if gone {
-            versions.push(Pending {
-                at,
-                change,
-                address: address_at(key)?,
-                write: Planned::Delete,
-            });
-        }
     }
     Ok(versions)
 }

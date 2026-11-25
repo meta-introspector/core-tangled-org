@@ -6,7 +6,7 @@ use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::types::tid::Ticker;
 use knot_cob::{Approved, CobHome, CobStore, Materialized, Record, WriteContext};
 use knot_cob2::{Address, Store};
-use knot_git::{Layout, Repo};
+use knot_git::{Layout, RefUpdate, Repo};
 use knot_record::chain;
 use knot_record::git_refs::{self, GIT_REFS_COLLECTION, RefsRecord};
 use knot_record::grant::GrantCollection;
@@ -23,8 +23,7 @@ use knot_upgrade::cob2::legacy::{
     CollaboratorsChange, Creation, Editing, Erasure, Grant, Registration, RegistryChange, Removal,
     Ticket, TicketChange, TicketCob,
 };
-use knot_upgrade::{Summary, Target};
-use tokio_util::sync::CancellationToken;
+use knot_upgrade::Target;
 
 struct World {
     _dir: tempfile::TempDir,
@@ -242,23 +241,6 @@ impl World {
         .unwrap();
     }
 
-    async fn warm_up(&self) -> Summary {
-        knot_upgrade::warm_up(
-            Arc::new(Cob2::new(
-                K256Signer::generate(&SeededEntropy::new(9)),
-                self.meta.path().to_path_buf(),
-            )),
-            vec![Target {
-                did: self.did.clone(),
-                git_dir: self.git.path().to_path_buf(),
-            }],
-            1,
-            &CancellationToken::new(),
-            true,
-        )
-        .await
-    }
-
     fn target(&self, git: &Repo) -> Target {
         Target {
             did: RepoDid::new(if git.path() == self.meta.path() {
@@ -354,14 +336,10 @@ impl World {
     fn tip(&self) -> Oid {
         self.store().tip().unwrap().unwrap().into()
     }
-
-    fn sidecar(&self) -> Vec<u8> {
-        std::fs::read(self.git.path().join("tangled.migrate.cob2.json")).unwrap()
-    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn warm_up_rebuilds_every_version_and_catches_up() {
+async fn startup_rebuilds_every_version() {
     let mut world = World::new();
     let (kelp, v1) = world.open("3lubrptx57d22", 1, "kelp", 1);
     let v2 = world.edit(kelp, "3lubrptx57d22", v1, "kelp, kept", 2);
@@ -386,8 +364,7 @@ async fn warm_up_rebuilds_every_version_and_catches_up() {
     ]);
     world.settle_old_chain();
 
-    let summary = world.warm_up().await;
-    assert_eq!((summary.warm, summary.failed), (1, 0), "{summary:?}");
+    world.startup().await.unwrap().unwrap();
     assert_eq!(
         world.versions("3lubrptx57d22"),
         [Some(v1.to_string()), Some(v2.to_string())]
@@ -396,38 +373,6 @@ async fn warm_up_rebuilds_every_version_and_catches_up() {
         world.versions("3lubrptx57d23"),
         [Some(drifted.to_string()), None]
     );
-
-    let before = world.tip();
-    let v3 = world.edit(kelp, "3lubrptx57d22", v2, "kelp, again", 8);
-    world.settle_old_chain();
-    let summary = world.warm_up().await;
-    assert_eq!((summary.warm, summary.failed), (1, 0), "{summary:?}");
-    assert_eq!(
-        world.versions("3lubrptx57d22"),
-        [
-            Some(v1.to_string()),
-            Some(v2.to_string()),
-            Some(v3.to_string())
-        ]
-    );
-    let parent = world
-        .git
-        .git()
-        .find_commit(world.tip().object_id())
-        .unwrap()
-        .parent_ids()
-        .next()
-        .map(|id| Oid::from(id.detach()));
-    assert_eq!(
-        parent,
-        Some(before),
-        "a catch-up appends instead of rebuilding"
-    );
-
-    let sidecar = world.sidecar();
-    let summary = world.warm_up().await;
-    assert_eq!((summary.warm, summary.failed), (0, 0), "{summary:?}");
-    assert_eq!(world.sidecar(), sidecar, "an unchanged repo is left alone");
 }
 
 fn history(world: &mut World) -> (CobId, RecordCid, RecordCid) {
@@ -469,37 +414,39 @@ async fn startup_builds_the_new_chain_beside_the_old_one() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn startup_catches_a_warmed_chain_up() {
+async fn a_rerun_keeps_a_migrated_chain() {
     let mut world = World::new();
-    let (kelp, v1, v2) = history(&mut world);
-    let summary = world.warm_up().await;
-    assert_eq!((summary.warm, summary.failed), (1, 0), "{summary:?}");
-    let warmed = world.tip();
-    let v3 = world.edit(kelp, "3lubrptx57d22", v2, "kelp, again", 8);
+    let (kelp, _, v2) = history(&mut world);
+    world.startup().await.unwrap().unwrap();
+    let tip = world.tip();
+    std::fs::remove_file(world.meta.path().join("tangled.migrate.cob2.done")).unwrap();
+    world.edit(kelp, "3lubrptx57d22", v2, "kelp, again", 8);
     world.settle_old_chain();
+
+    world.startup().await.unwrap().unwrap();
+    assert_eq!(world.tip(), tip);
+    assert!(world.marked());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rerun_replaces_a_leftover_staging_chain() {
+    let mut world = World::new();
+    let (_, v1, v2) = history(&mut world);
+    let staging = RefName::new("refs/hidden/cob2-upgrade").unwrap();
+    world
+        .git
+        .update_refs(&[RefUpdate::Create {
+            name: staging,
+            new: world.find(chain::CHAIN_REF).unwrap(),
+        }])
+        .unwrap();
 
     world.startup().await.unwrap().unwrap();
     assert_eq!(
         world.versions("3lubrptx57d22"),
-        [
-            Some(v1.to_string()),
-            Some(v2.to_string()),
-            Some(v3.to_string())
-        ]
+        [Some(v1.to_string()), Some(v2.to_string())]
     );
-    let parent = world
-        .git
-        .git()
-        .find_commit(world.tip().object_id())
-        .unwrap()
-        .parent_ids()
-        .next()
-        .map(|id| Oid::from(id.detach()));
-    assert_eq!(
-        parent,
-        Some(warmed),
-        "the warmed chain is kept and appended to"
-    );
+    assert_eq!(world.find("refs/hidden/cob2-upgrade"), None);
     assert!(world.marked());
 }
 
@@ -516,9 +463,7 @@ async fn a_repo_that_wont_validate_keeps_the_knot_from_starting() {
     let error = world.startup().await.unwrap_err().to_string();
     assert!(error.contains(world.did.as_str()), "{error}");
     assert!(!world.marked());
-    let sidecar: serde_json::Value = serde_json::from_slice(&world.sidecar()).unwrap();
-    assert_eq!(sidecar["cut_over"], false);
-    assert!(sidecar["error"].as_str().unwrap().contains("3lubrptx57d24"));
+    assert_eq!(world.find(knot_cob2::ATPROTO_REF), None);
 }
 
 #[tokio::test(flavor = "multi_thread")]
