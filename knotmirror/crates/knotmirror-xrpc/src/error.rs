@@ -183,6 +183,14 @@ impl IntoResponse for XrpcError {
     }
 }
 
+impl From<gix::open::Error> for XrpcError {
+    fn from(error: gix::open::Error) -> Self {
+        Self::RepoNotFound {
+            detail: error.to_string(),
+        }
+    }
+}
+
 impl From<knotmirror_git::layout::Error> for XrpcError {
     fn from(e: knotmirror_git::layout::Error) -> Self {
         match e {

@@ -744,36 +744,30 @@ pub(crate) async fn list_branches(
     .map(XrpcResponse)
 }
 
-fn tag_info(
+struct TagTarget {
+    commit: ObjectId,
+    annotation: Option<ObjectId>,
+}
+
+fn tag_target(
     repo: &gix::Repository,
     reference: &gix::Reference<'_>,
-) -> Result<Option<(i64, list_tags::TagInfo)>, XrpcError> {
+) -> Result<Option<(i64, TagTarget)>, XrpcError> {
     let Some(target) = reference.try_id() else {
         return Ok(None);
     };
+    let target = target.detach();
     let object = repo.find_object(target).map_err(internal)?;
-    let (annotation, tagged_at) = match object.kind {
-        gix::object::Kind::Tag => {
-            let tag = object.clone().into_tag();
-            let decoded = tag.decode().map_err(internal)?;
-            let tagger = decoded.tagger().map_err(internal)?;
-            let tagged_at = tagger
-                .map(|tagger| tagger.time().map(|time| time.seconds))
-                .transpose()
-                .map_err(internal)?;
-            let tagger = tagger
-                .map(|tagger| GixSignature(tagger).try_into())
-                .transpose()
-                .map_err(|e: anyhow::Error| internal(e))?;
-            let annotation = list_tags::Annotation {
-                message: decoded.message.to_smolstr(),
-                oid: Some(target.to_smolstr()),
-                tagger,
-                extra_data: Default::default(),
-            };
-            (Some(annotation), tagged_at)
-        }
-        _ => (None, None),
+    let (annotation, tagged_at) = if let Some(tag) = object.try_to_tag_ref_iter() {
+        let time = tag
+            .tagger()
+            .map_err(internal)?
+            .map(|tagger| tagger.time().map(|time| time.seconds))
+            .transpose()
+            .map_err(internal)?;
+        (Some(target), time)
+    } else {
+        (None, None)
     };
     let Ok(commit) = object
         .peel_tags_to_end()
@@ -786,19 +780,50 @@ fn tag_info(
         Some(time) => time,
         None => commit.time().map_err(internal)?.seconds,
     };
-    let (oid, message, author) = summarize(&commit)?;
     Ok(Some((
         time,
-        list_tags::TagInfo {
-            name: reference.name().shorten().to_str_lossy().as_ref().into(),
-            oid: oid.to_smolstr(),
-            message,
-            author,
+        TagTarget {
+            commit: commit.id,
             annotation,
-            artifacts: None,
-            extra_data: Default::default(),
         },
     )))
+}
+
+fn tag_info(
+    repo: &gix::Repository,
+    name: SmolStr,
+    target: TagTarget,
+) -> Result<list_tags::TagInfo, XrpcError> {
+    let annotation = target
+        .annotation
+        .map(|oid| {
+            let tag = repo.find_tag(oid).map_err(internal)?;
+            let decoded = tag.decode().map_err(internal)?;
+            let tagger = decoded
+                .tagger()
+                .map_err(internal)?
+                .map(|tagger| GixSignature(tagger).try_into())
+                .transpose()
+                .map_err(internal)?;
+            Ok::<_, XrpcError>(list_tags::Annotation {
+                message: decoded.message.to_smolstr(),
+                oid: Some(oid.to_smolstr()),
+                tagger,
+                extra_data: Default::default(),
+            })
+        })
+        .transpose()?;
+    let commit = repo.find_commit(target.commit).map_err(internal)?;
+    let (oid, message, author) = summarize(&commit)?;
+    Ok(list_tags::TagInfo {
+        name,
+        oid: oid.to_smolstr(),
+        message,
+        author,
+        annotation,
+        artifacts: None,
+        extra_data: Default::default(),
+    })
 }
 
 pub(crate) async fn list_tags(
@@ -806,30 +831,43 @@ pub(crate) async fn list_tags(
     ExtractXrpc(args): ExtractXrpc<list_tags::ListTagsRequest>,
 ) -> Result<XrpcResponse<list_tags::ListTagsRequest>, XrpcError> {
     tracing::Span::current().record("repo", args.repo.as_str());
-    let repo = open(&state, &args.repo)?;
     let (offset, limit) = page(args.limit, args.cursor.as_deref())?;
 
+    let layout = state.layout.clone();
     blocking(&state.blocking, BlockingKind::Git, move || {
-        let platform = repo.references().map_err(internal)?;
-        let mut rows = Vec::new();
-        let mut total = 0;
-        for reference in platform.tags().map_err(internal)? {
-            let reference = reference.map_err(internal)?;
-            total += 1;
-            if let Some((time, tag)) = tag_info(&repo, &reference)? {
-                rows.push((time, tag.name.to_string(), tag));
-            }
-        }
-        let (tags, cursor) = paginate(rows, offset, limit);
-        Ok(list_tags::ListTagsOutput {
-            tags,
-            cursor,
-            total,
-            extra_data: Default::default(),
-        })
+        let repo = layout.open(&args.repo)?;
+        list_tags_inner(&repo, offset, limit).map(XrpcResponse)
     })
     .await?
-    .map(XrpcResponse)
+}
+
+fn list_tags_inner(
+    repo: &gix::Repository,
+    offset: usize,
+    limit: usize,
+) -> Result<list_tags::ListTagsOutput, XrpcError> {
+    let platform = repo.references().map_err(internal)?;
+    let mut rows = Vec::new();
+    let mut total = 0;
+    for reference in platform.tags().map_err(internal)? {
+        let reference = reference.map_err(internal)?;
+        total += 1;
+        if let Some((time, target)) = tag_target(repo, &reference)? {
+            let name = reference.name().shorten().to_str_lossy().into_owned();
+            rows.push((time, name.clone(), (name, target)));
+        }
+    }
+    let (rows, cursor) = paginate(rows, offset, limit);
+    let tags = rows
+        .into_iter()
+        .map(|(name, target)| tag_info(repo, name.into(), target))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(list_tags::ListTagsOutput {
+        tags,
+        cursor,
+        total,
+        extra_data: Default::default(),
+    })
 }
 
 #[axum::debug_handler]
@@ -838,22 +876,29 @@ pub(crate) async fn get_ref(
     ExtractXrpc(args): ExtractXrpc<get_ref::GetRefRequest>,
 ) -> Result<XrpcResponse<get_ref::GetRefRequest>, XrpcError> {
     tracing::Span::current().record("repo", args.repo.as_str());
-    let repo = open(&state, &args.repo)?;
     let path = state.layout.repo_path(&args.repo);
     let name = args.r#ref.to_string();
 
+    let layout = state.layout.clone();
+    let did = args.repo;
     blocking(&state.blocking, BlockingKind::LongGit, move || {
+        let repo = layout.open(&did)?;
         let not_found = |detail: &str| XrpcError::RefNotFound {
             rev: name.clone(),
             detail: detail.to_owned(),
         };
-        let mut reference = repo
+        let reference = repo
             .try_find_reference(name.as_str())
             .map_err(|e| not_found(&e.to_string()))?
             .ok_or_else(|| not_found("the mirror holds no such reference"))?;
-        let (_, info) = tag_info(&repo, &reference)?
+        let (_, target) = tag_target(&repo, &reference)?
             .ok_or_else(|| not_found("reference does not point at a commit"))?;
-        let tip = reference.peel_to_commit().map_err(internal)?.id;
+        let tip = target.commit;
+        let info = tag_info(
+            &repo,
+            reference.name().shorten().to_str_lossy().as_ref().into(),
+            target,
+        )?;
         let counted = knot_git::count_commits(
             &knot_git::Repo::open(path).map_err(internal)?,
             knot_types::Oid::from(tip),
@@ -1266,6 +1311,10 @@ mod format_patch_tests {
         "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>";
 
     fn git(dir: &Path, args: &[&str]) -> String {
+        git_at(dir, args, "2000-01-01T00:00:00Z")
+    }
+
+    fn git_at(dir: &Path, args: &[&str], date: &str) -> String {
         let out = Command::new("git")
             .args(args)
             .current_dir(dir)
@@ -1275,6 +1324,7 @@ mod format_patch_tests {
             .env("GIT_AUTHOR_EMAIL", "t@t")
             .env("GIT_COMMITTER_NAME", "t")
             .env("GIT_COMMITTER_EMAIL", "t@t")
+            .env("GIT_COMMITTER_DATE", date)
             .output()
             .expect("run git");
         assert!(out.status.success(), "git {args:?} failed");
@@ -1604,6 +1654,115 @@ mod format_patch_tests {
             assert_eq!(response.status(), 404);
             assert_eq!(error_name(response).await, "RevisionNotFound");
         }
+    }
+
+    #[test]
+    fn tag_order_keeps_signed_commit_times_with_a_commit_graph() {
+        use gix::objs::Write as _;
+
+        let root = tempfile::tempdir().unwrap();
+        let bare = root.path().join("repo.git");
+        git(
+            root.path(),
+            &["init", "--bare", "-q", bare.to_str().unwrap()],
+        );
+        let repo = gix::open(&bare).unwrap();
+        let tree = repo
+            .write_object(gix::objs::Tree::empty())
+            .unwrap()
+            .detach();
+        for (name, seconds) in [("a", -2), ("z", -1), ("epoch", 0)] {
+            let raw = format!(
+                "tree {tree}\nauthor t <t@t> 0 +0000\ncommitter t <t@t> {seconds} +0000\n\n{name}\n"
+            );
+            let oid = repo
+                .write_buf(gix::objs::Kind::Commit, raw.as_bytes())
+                .unwrap();
+            git(
+                &bare,
+                &["update-ref", &format!("refs/tags/{name}"), &oid.to_string()],
+            );
+        }
+        let check_page = || {
+            let page = super::list_tags_inner(&gix::open(&bare).unwrap(), 1, 1).unwrap();
+            assert_eq!(page.tags[0].name.as_str(), "z");
+        };
+        check_page();
+        git(&bare, &["commit-graph", "write", "--reachable"]);
+        assert!(gix::open(&bare).unwrap().commit_graph().is_ok());
+        check_page();
+    }
+
+    #[tokio::test]
+    async fn tag_pages_keep_order_total_and_outer_annotations_with_or_without_graph() {
+        let mirror = mirror().await;
+        let bare = mirror.root.path().join("repos").join(REPO);
+        let tip = &mirror.commits[2];
+        git(&bare, &["tag", "light-b", tip]);
+        git(&bare, &["tag", "light-a", tip]);
+        git_at(
+            &bare,
+            &["tag", "-a", "inner", "-m", "inner text", tip],
+            "2001-01-01T00:00:00Z",
+        );
+        git_at(
+            &bare,
+            &["tag", "-a", "outer", "-m", "outer text", "inner"],
+            "2002-01-01T00:00:00Z",
+        );
+        let blob = git(&bare, &["rev-parse", "HEAD:file.txt"]);
+        git_at(
+            &bare,
+            &["tag", "-a", "blob-tag", "-m", "not a commit", &blob],
+            "2003-01-01T00:00:00Z",
+        );
+
+        let read_pages = || {
+            let repo = gix::open(&bare).unwrap();
+            (
+                super::list_tags_inner(&repo, 0, 2).unwrap(),
+                super::list_tags_inner(&repo, 2, 2).unwrap(),
+            )
+        };
+        let (first, second) = read_pages();
+        assert_eq!(first.total, 5);
+        assert_eq!(second.total, 5);
+        assert_eq!(first.cursor.as_deref(), Some("2"));
+        assert_eq!(second.cursor, None);
+        assert_eq!(
+            first
+                .tags
+                .iter()
+                .map(|tag| tag.name.as_str())
+                .collect::<Vec<_>>(),
+            ["outer", "inner"]
+        );
+        assert_eq!(
+            second
+                .tags
+                .iter()
+                .map(|tag| tag.name.as_str())
+                .collect::<Vec<_>>(),
+            ["light-a", "light-b"]
+        );
+        let outer = &first.tags[0];
+        assert_eq!(outer.oid.as_str(), tip);
+        let annotation = outer.annotation.as_ref().unwrap();
+        assert_eq!(annotation.message.trim(), "outer text");
+        assert_eq!(
+            annotation.oid.as_deref(),
+            Some(git(&bare, &["rev-parse", "outer"]).as_str())
+        );
+        assert!(annotation.tagger.is_some());
+        assert!(second.tags.iter().all(|tag| tag.annotation.is_none()));
+
+        git(&bare, &["commit-graph", "write", "--reachable"]);
+        assert!(gix::open(&bare).unwrap().commit_graph().is_ok());
+        let (graph_first, graph_second) = read_pages();
+        assert_eq!(
+            serde_json::to_value((&first, &second)).unwrap(),
+            serde_json::to_value((&graph_first, &graph_second)).unwrap()
+        );
     }
 
     #[tokio::test]
