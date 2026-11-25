@@ -14,6 +14,7 @@ pub mod metrics;
 mod routes;
 mod signer;
 mod sniff;
+mod walk_cache;
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -51,6 +52,7 @@ pub struct AppState {
     pub(crate) knot_policy: KnotPolicy,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) stats: Arc<diff::StatCache>,
+    pub(crate) walks: Arc<walk_cache::WalkCache>,
     #[allow(unused)]
     pub(crate) redis: Option<deadpool_redis::Pool>,
     pub(crate) max_blob_bytes: u64,
@@ -84,6 +86,8 @@ impl AppState {
             knot_policy,
             clock,
             stats: Arc::default(),
+            // reserve half the request slots for reads that don't wait on a walk
+            walks: Arc::new(walk_cache::WalkCache::new(cores)),
             redis,
             max_blob_bytes,
             max_archive_bytes,
