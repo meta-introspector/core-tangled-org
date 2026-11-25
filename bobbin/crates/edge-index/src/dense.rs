@@ -77,8 +77,24 @@ impl<T, Tag: Copy, V: Default> DenseInterner<T, Tag, V> {
         self.values.get(id.index() as usize).map(|(key, _)| key)
     }
 
+    pub(super) fn value_mut(&mut self, id: Interned<Tag>) -> &mut V {
+        &mut self.values[id.index() as usize].1
+    }
+
+    pub(super) fn value(&self, id: Interned<Tag>) -> &V {
+        &self.values[id.index() as usize].1
+    }
+
+    pub(super) fn entries(&self) -> &[(T, V)] {
+        &self.values
+    }
+
     pub(super) fn iter(&self) -> impl ExactSizeIterator<Item = &T> {
         self.values.iter().map(|(key, _)| key)
+    }
+
+    pub(super) fn value_heap_bytes(&self) -> usize {
+        self.values.capacity() * size_of::<V>()
     }
 
     pub(super) fn heap_bytes(&self) -> usize {
