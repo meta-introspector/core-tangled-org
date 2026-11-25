@@ -385,7 +385,7 @@ impl Index {
             blocklist: RwLock::new(None),
             declared: declared::DeclaredIndex::default(),
             collaborators: scc::HashMap::new(),
-            repo_indexes: repo_index::RepoIndexes::default(),
+            repo_indexes: repo_index::RepoIndexes::new(),
             keys: KeyProjection::new(budget),
             unreadable: scc::HashSet::new(),
             generation: AtomicU64::new(0),
