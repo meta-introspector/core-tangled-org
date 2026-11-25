@@ -48,6 +48,8 @@ func main() {
 		org_tangled.MarkupMarkdown_Inline{},
 		org_tangled.MarkupMarkdown_MentionRecord{},
 		org_tangled.MarkupMarkdown_MentionUser{},
+		org_tangled.OrgMember{},
+		org_tangled.OrgMemberAcceptance{},
 		org_tangled.RepoArtifact{},
 		org_tangled.RepoDeclaration{},
 		org_tangled.RepoDefs_SourceExternal{},

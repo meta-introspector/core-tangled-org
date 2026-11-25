@@ -37,6 +37,7 @@ export default defineLexiconConfig({
 			"../lexicons/org/tangled/label/*.json",
 			"../lexicons/org/tangled/markup/*.json",
 			"../lexicons/org/tangled/markup/embed/*.json",
+			"../lexicons/org/tangled/org/*.json",
 			"../lexicons/org/tangled/publicKey/*.json",
 			"../lexicons/org/tangled/query/*.json",
 			"../lexicons/org/tangled/repo/*.json",

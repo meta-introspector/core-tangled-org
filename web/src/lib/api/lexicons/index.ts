@@ -92,6 +92,8 @@ export * as OrgTangledMarkupEmbedImage from "./types/org/tangled/markup/embed/im
 export * as OrgTangledMarkupEmbedVideo from "./types/org/tangled/markup/embed/video.js";
 export * as OrgTangledMarkupMarkdown from "./types/org/tangled/markup/markdown.js";
 export * as OrgTangledMarkupPlaintext from "./types/org/tangled/markup/plaintext.js";
+export * as OrgTangledOrgMember from "./types/org/tangled/org/member.js";
+export * as OrgTangledOrgMemberAcceptance from "./types/org/tangled/org/memberAcceptance.js";
 export * as OrgTangledPublicKeyCountKeys from "./types/org/tangled/publicKey/countKeys.js";
 export * as OrgTangledPublicKeyGetPublicKey from "./types/org/tangled/publicKey/getPublicKey.js";
 export * as OrgTangledPublicKeyListKeys from "./types/org/tangled/publicKey/listKeys.js";
