@@ -1,0 +1,1 @@
+[ -n "${EMAIL_DID_CMD:-}" ] || need "$EMAIL_DID_BIN" jq

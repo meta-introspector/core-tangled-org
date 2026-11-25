@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+export WRANGLER_SEND_METRICS=false
+export EMAIL_DID_STATE=$TNGL_STATE/data/email-did
+mkdir -p "$EMAIL_DID_STATE"
+export EMAIL_DID_CONFIG=$TNGL_ROOT/email-did/wrangler.jsonc
+
+jq -s 'map({key: (.email | ascii_downcase), value: .did})' "$TNGL_STATE/shared/verified-emails.jsonl" > "$EMAIL_DID_STATE/emails.json"
+
+export EMAIL_DID_COMPAT_DATE=${EMAIL_DID_COMPAT_DATE:-2026-05-25}
+
+default='"$EMAIL_DID_BIN" kv bulk put "$EMAIL_DID_STATE/emails.json" --binding EMAIL_DID --local --config "$EMAIL_DID_CONFIG" --persist-to "$EMAIL_DID_STATE" \
+	&& exec "$EMAIL_DID_BIN" dev --local --config "$EMAIL_DID_CONFIG" --persist-to "$EMAIL_DID_STATE" \
+		--compatibility-date "$EMAIL_DID_COMPAT_DATE" \
+		--ip 127.0.0.1 --port "$TNGL_EMAIL_DID_PORT" --inspector-port "$TNGL_EMAIL_DID_INSPECTOR_PORT" \
+		--var "EMAIL_DID_TOKEN:$EMAIL_DID_TOKEN"'
+exec sh -c "${EMAIL_DID_CMD:-$default}"

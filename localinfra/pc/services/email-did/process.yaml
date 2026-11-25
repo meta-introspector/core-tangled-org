@@ -1,0 +1,16 @@
+version: "0.5"
+processes:
+  email-did:
+    command: offline ${TNGL_PC}/services/email-did/run
+    depends_on:
+      dns:
+        condition: process_healthy
+      caddy:
+        condition: process_healthy
+      init-data:
+        condition: process_completed_successfully
+    readiness_probe:
+      exec:
+        command: tcp-up 127.0.0.1 ${TNGL_EMAIL_DID_PORT}
+      period_seconds: 1
+      failure_threshold: 120
