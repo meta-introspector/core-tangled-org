@@ -24,6 +24,8 @@ enum AuthorCounts {
     #[default]
     Empty,
     One(AuthorId, NonZeroU32),
+    // keep empty and single-author slots at 16 bytes instead of carrying hashmap inline
+    #[expect(clippy::box_collection)]
     Many(Box<HashMap<AuthorId, NonZeroU32, RuntimeHasher>>),
 }
 

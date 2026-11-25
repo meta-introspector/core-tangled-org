@@ -1,3 +1,5 @@
+#![allow(clippy::print_stderr)]
+
 use std::cell::Cell;
 use std::cmp::Ordering;
 use std::collections::BTreeSet;

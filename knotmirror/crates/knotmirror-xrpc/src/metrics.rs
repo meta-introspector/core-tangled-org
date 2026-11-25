@@ -180,19 +180,6 @@ fn record_memory() {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::field;
-
-    #[test]
-    fn field_matches_whole_key() {
-        let stat = "anon_thp 7\nanon 4096\nfile 8\n";
-        assert_eq!(field(stat, "anon"), Some(4096.0));
-        assert_eq!(field("RssAnon:\t  123 kB\n", "RssAnon:"), Some(123.0));
-        assert_eq!(field(stat, "shmem"), None);
-    }
-}
-
 pub fn router() -> Router {
     Router::new().route("/metrics", get(metrics_handler))
 }
@@ -301,4 +288,17 @@ fn normalize_path(request: &Request<axum::body::Body>) -> String {
         .get::<MatchedPath>()
         .map(|matched| matched.as_str().to_string())
         .unwrap_or_else(|| "unknown".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::field;
+
+    #[test]
+    fn field_matches_whole_key() {
+        let stat = "anon_thp 7\nanon 4096\nfile 8\n";
+        assert_eq!(field(stat, "anon"), Some(4096.0));
+        assert_eq!(field("RssAnon:\t  123 kB\n", "RssAnon:"), Some(123.0));
+        assert_eq!(field(stat, "shmem"), None);
+    }
 }
