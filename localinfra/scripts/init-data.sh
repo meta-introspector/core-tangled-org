@@ -12,6 +12,7 @@ BOB_DID=did:plc:xbserj4jfuhzkbl3mszkvvrb
 CHARLIE_DID=did:plc:pgkgoz6rpvmgynswviohltpx
 DAVID_DID=did:plc:ryxq2u2b6sadhhjflpwiefg4
 MODERATION_DID=did:plc:zu6y5f5sbudyxhv5ytiirkjx
+TANGLED_DID=did:plc:mml747a2jdstcy6kq4dhvn44
 
 USERS="alice bob charlie david"
 SHARED_DIR="${SHARED_DIR:-/shared}"
@@ -39,12 +40,17 @@ while IFS="$(printf '\t')" read -r u did; do
     --arg email "${u}@${PDS_HOSTNAME}" \
     '{did: $did, email: $email}' >> "$VERIFIED_EMAILS_TMP"
 done < "$ACCOUNTS_FILE"
+jq -cn --arg did "$TANGLED_DID" '{did: $did, email: "noreply@tangled.sh"}' >> "$VERIFIED_EMAILS_TMP"
 
 mv "$VERIFIED_EMAILS_TMP" "$VERIFIED_EMAILS_FILE"
 printf '[emails] wrote verified committer fixtures for %s\n' "$USERS" >&2
 
 seed account moderation "$MODERATION_DID" >/dev/null
 [ -z "${OZONE_PUBLIC_URL:-}" ] || seed labeler "$MODERATION_DID" "$OZONE_PUBLIC_URL"
+
+seed account tangled "$TANGLED_DID" >/dev/null
+put_record at://did:plc:mml747a2jdstcy6kq4dhvn44/org.tangled.actor.profile/self bafyreibbwflmlctfn6tgero23qwtykuppp6q7a6fb75bsbqdy3hvrzhk7i
+put_record at://did:plc:mml747a2jdstcy6kq4dhvn44/org.tangled.key.sshKey/3lzg7k2s5a222 bafyreifrivjjffqv2qdbqxx4zpa76szaepuiladvfh23cmmp4qblofisyq
 
 # tranquil-pds account helper: same shape as add-accounts.sh, but against
 # tranquil's own URL/hostname, password, and no invite code.

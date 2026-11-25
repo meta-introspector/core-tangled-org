@@ -1,0 +1,7 @@
+{
+  "$type": "org.tangled.key.sshKey",
+  "name": "knotmirror",
+  "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMHOlvjDDdzz0dQ92jsFYnw4Q4BYIziT8xNvF4OjNKbU knotmirror@localinfra",
+  "usages": ["sign"],
+  "createdAt": "2026-08-01T00:00:00Z"
+}
