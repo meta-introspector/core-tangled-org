@@ -3397,6 +3397,11 @@ rec {
             packageId = "ftree";
           }
           {
+            name = "hashbrown";
+            packageId = "hashbrown 0.17.1";
+            usesDefaultFeatures = false;
+          }
+          {
             name = "itertools";
             packageId = "itertools 0.14.0";
           }

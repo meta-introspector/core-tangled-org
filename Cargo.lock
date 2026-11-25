@@ -842,6 +842,7 @@ dependencies = [
  "divan",
  "either",
  "ftree",
+ "hashbrown 0.17.1",
  "itertools 0.14.0",
  "jacquard-common",
  "lasso",
