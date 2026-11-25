@@ -1,4 +1,6 @@
+use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -18,6 +20,7 @@ use crate::Resolved;
 use crate::error::IndexError;
 
 const RESIDENCY_BYTES: u64 = 256 * 1024 * 1024;
+const REPO_LOCK_STRIPES: usize = 256;
 const BYTES_PER_RECORD: u64 = 256;
 
 pub fn chain_address(address: &RecordAddress) -> Address {
@@ -173,11 +176,12 @@ struct Resident {
     index: Arc<Mutex<RepoIndex>>,
     git_dir: PathBuf,
     touched: u64,
+    weight: u64,
 }
 
-#[derive(Default)]
 struct Residency {
     resident: Mutex<HashMap<RepoDid, Resident>>,
+    loading: [Mutex<()>; REPO_LOCK_STRIPES],
     clock: AtomicU64,
 }
 
@@ -200,7 +204,7 @@ impl RepoIndexes {
         Self {
             knot,
             layout,
-            residency: Arc::default(),
+            residency: Arc::new(Residency::new()),
             meta: Arc::default(),
         }
     }
@@ -394,6 +398,14 @@ impl RepoIndexes {
 }
 
 impl Residency {
+    fn new() -> Self {
+        Self {
+            resident: Mutex::default(),
+            loading: std::array::from_fn(|_| Mutex::new(())),
+            clock: AtomicU64::new(0),
+        }
+    }
+
     fn get(&self, repo: &RepoDid) -> Option<Arc<Mutex<RepoIndex>>> {
         let stamp = self.clock.fetch_add(1, Ordering::Relaxed);
         let mut resident = lock(&self.resident);
@@ -406,31 +418,52 @@ impl Residency {
         if let Some(index) = self.get(repo) {
             return Ok(index);
         }
-        let loaded = Arc::new(Mutex::new(RepoIndex::load(git)?));
+        let _loading = {
+            let mut hasher = DefaultHasher::new();
+            repo.as_str().hash(&mut hasher);
+            lock(&self.loading[(hasher.finish() % REPO_LOCK_STRIPES as u64) as usize])
+        };
+        if let Some(index) = self.get(repo) {
+            return Ok(index);
+        }
+        let loaded = RepoIndex::load(git)?;
+        let weight = loaded.weight();
+        let index = Arc::new(Mutex::new(loaded));
         let stamp = self.clock.fetch_add(1, Ordering::Relaxed);
-        let mut resident = lock(&self.resident);
-        let index = Arc::clone(
-            &resident
-                .entry(repo.clone())
-                .or_insert(Resident {
-                    index: loaded,
+        let evicted = {
+            let mut resident = lock(&self.resident);
+            resident.insert(
+                repo.clone(),
+                Resident {
+                    index: Arc::clone(&index),
                     git_dir: git.path().to_path_buf(),
                     touched: stamp,
-                })
-                .index,
-        );
-        Self::evict_past_budget(&mut resident, repo);
+                    weight,
+                },
+            );
+            Self::evict_past_budget(&mut resident, repo)
+        };
+        for (repo, entry) in evicted {
+            if let Err(error) = lock(&entry.index).save(&entry.git_dir) {
+                tracing::warn!(%repo, %error, "Evicting a repo's indexes failed to save them; the next load catches up");
+            }
+        }
         Ok(index)
     }
 
-    /// Drops least recently used repos nobody holds until the rest fit, saving each first.
-    fn evict_past_budget(resident: &mut HashMap<RepoDid, Resident>, keeping: &RepoDid) {
-        let mut total: u64 = resident
-            .values()
-            .filter_map(|entry| entry.index.try_lock().ok().map(|index| index.weight()))
-            .sum();
+    fn evict_past_budget(
+        resident: &mut HashMap<RepoDid, Resident>,
+        keeping: &RepoDid,
+    ) -> Vec<(RepoDid, Resident)> {
+        for entry in resident.values_mut() {
+            if let Ok(index) = entry.index.try_lock() {
+                entry.weight = index.weight();
+            }
+        }
+        let mut total: u64 = resident.values().map(|entry| entry.weight).sum();
+        let mut evicted = Vec::new();
         if total <= RESIDENCY_BYTES {
-            return;
+            return evicted;
         }
         let mut idle: Vec<(u64, RepoDid)> = resident
             .iter()
@@ -445,12 +478,10 @@ impl Residency {
             let Some(entry) = resident.remove(&repo) else {
                 continue;
             };
-            let index = lock(&entry.index);
-            total = total.saturating_sub(index.weight());
-            if let Err(error) = index.save(&entry.git_dir) {
-                tracing::warn!(%repo, %error, "Evicting a repo's indexes failed to save them; the next load catches up");
-            }
+            total = total.saturating_sub(entry.weight);
+            evicted.push((repo, entry));
         }
+        evicted
     }
 
     fn forget(&self, repo: &RepoDid) {
@@ -502,7 +533,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let git = Repo::create(dir.path().join("repo.git")).unwrap();
         let repo = RepoDid::new("did:plc:repo").unwrap();
-        let residency = Residency::default();
+        let residency = Residency::new();
         residency.ensure(&repo, &git).unwrap();
         residency.forget(&repo);
         assert!(residency.get(&repo).is_none());
