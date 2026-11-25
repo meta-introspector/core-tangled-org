@@ -1,4 +1,4 @@
-import { isHandle, type ActorIdentifier, type Did } from "@atcute/lexicons/syntax";
+import { isHandle, type ActorIdentifier, type Did as RawDid } from "@atcute/lexicons/syntax";
 import { whileNoStoredSession, type OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
 import { cached, invalidate } from "#lib/api/cache.ts";
@@ -8,20 +8,23 @@ import { PROFILE_COLLECTION } from "#lib/api/profile.ts";
 import { getProfiles, type ProfileRecord } from "#lib/api/records.ts";
 import { removeController } from "#lib/api/tranquil.ts";
 import { didFromUri } from "#lib/api/uri.ts";
+import {
+	deleteMemberAcceptance,
+	deleteMemberRecord,
+	getMemberAcceptance,
+	membershipRoleOf,
+	type MembershipRole
+} from "#lib/api/membership.ts";
+import { datetimeOf, didOf, type Datetime, type Did } from "#lib/api/syntax.ts";
 import { forgetOrgDid } from "#lib/auth/accounts.ts";
-import { MANAGE_ACCOUNT_SCOPE } from "#lib/oauth-client-metadata.ts";
-
-export type OrganizationRole = "owner" | "member";
 
 export interface UserOrganization {
 	did: Did;
 	handle: ActorIdentifier;
-	role: OrganizationRole;
-	joinedAt: string;
+	role: MembershipRole;
+	joinedAt: Datetime;
+	acceptedAt: Datetime | null;
 }
-
-export const organizationRole = (grantedScopes: string): OrganizationRole =>
-	grantedScopes.split(" ").includes(MANAGE_ACCOUNT_SCOPE) ? "owner" : "member";
 
 const controlledKey = (agent: OAuthUserAgent, serviceDid: string) =>
 	`controlled:${agent.sub}:${serviceDid}`;
@@ -50,20 +53,26 @@ export const listUserOrganizations = async (
 	serviceDid: string,
 	init?: XrpcRequestInit
 ): Promise<UserOrganization[]> => {
-	const accounts = await controlledAccounts(agent, serviceDid);
-	if (accounts.length === 0) return [];
-	const dids = accounts.map((account) => account.did);
-	const profiles = await fetchOrganizationProfiles(ctx, dids, init).catch(
-		() => new Map<string, ProfileRecord>()
+	const grants = (await controlledAccounts(agent, serviceDid)).map((account) => ({
+		did: didOf(account.did),
+		account
+	}));
+	if (grants.length === 0) return [];
+	const profiles = await fetchOrganizationProfiles(
+		ctx,
+		grants.map(({ did }) => did),
+		init
+	).catch(() => new Map<string, ProfileRecord>());
+	const organizations = grants.filter(({ did }) => profiles.get(did)?.isOrganization !== false);
+	return Promise.all(
+		organizations.map(async ({ did, account }) => ({
+			did,
+			handle: isHandle(account.handle) ? account.handle : did,
+			role: membershipRoleOf(account.grantedScopes),
+			joinedAt: datetimeOf(account.grantedAt),
+			acceptedAt: await getMemberAcceptance(agent, did).catch(() => null)
+		}))
 	);
-	return accounts
-		.filter((account) => profiles.get(account.did)?.isOrganization !== false)
-		.map((account) => ({
-			did: account.did,
-			handle: isHandle(account.handle) ? account.handle : account.did,
-			role: organizationRole(account.grantedScopes),
-			joinedAt: account.grantedAt
-		}));
 };
 
 export const viewerControlsOrganization = async (
@@ -82,17 +91,19 @@ export const viewerOwnsOrganization = async (
 ): Promise<boolean> => {
 	const accounts = await controlledAccounts(agent, serviceDid);
 	return accounts.some(
-		(account) => account.did === orgDid && organizationRole(account.grantedScopes) === "owner"
+		(account) => account.did === orgDid && membershipRoleOf(account.grantedScopes) === "owner"
 	);
 };
 
 export const leaveOrganization = async (
 	controllerAgent: OAuthUserAgent,
-	orgDid: Did,
+	orgDid: RawDid,
 	serviceDid: string
 ): Promise<void> => {
+	await deleteMemberAcceptance(controllerAgent, didOf(orgDid)).catch(() => undefined);
 	const orgAgent = await getOrCreateDelegatedSession(controllerAgent, orgDid);
-	await removeController(orgAgent, controllerAgent.sub as Did);
+	await deleteMemberRecord(orgAgent, didOf(controllerAgent.sub)).catch(() => undefined);
+	await removeController(orgAgent, controllerAgent.sub);
 	invalidate(controlledKey(controllerAgent, serviceDid));
 	await orgAgent.signOut({ onlyThisSession: true }).catch(() => {});
 	await whileNoStoredSession(orgDid, () => forgetOrgDid(orgDid));

@@ -2,12 +2,19 @@ import type { Did } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
 import type { BobbinContext } from "#lib/api/client.ts";
-import { organizationRole, type OrganizationRole } from "#lib/api/organizations.ts";
 import { collect } from "#lib/api/pagination.ts";
 import { fetchReposPage } from "#lib/components/profile/pages.ts";
 import type { RepoCardData } from "#lib/components/profile/types.ts";
 import { getRepoByRepoDid } from "#lib/api/records.ts";
 import { addCollaborator, removeCollaborator } from "#lib/api/repoSettings.ts";
+import {
+	deleteMemberRecord,
+	membershipRoleOf,
+	putMemberRecord,
+	reconcileMemberRecords,
+	type MembershipRole
+} from "#lib/api/membership.ts";
+import { didOf } from "#lib/api/syntax.ts";
 import { didFromUri } from "#lib/api/uri.ts";
 import {
 	addController,
@@ -19,7 +26,7 @@ import {
 export interface OrganizationMember {
 	did: Did;
 	handle?: string;
-	role: OrganizationRole;
+	role: MembershipRole;
 	grantedAt: string;
 }
 
@@ -29,12 +36,13 @@ export const listOrganizationMembers = async (
 ): Promise<OrganizationMember[]> => {
 	const orgAgent = await getOrCreateDelegatedSession(controllerAgent, orgDid);
 	const controllers = await listControllers(orgAgent);
+	await reconcileMemberRecords(orgAgent, controllers).catch(() => undefined);
 	return controllers
 		.filter((controller) => controller.isActive)
 		.map((controller) => ({
 			did: controller.did,
 			handle: controller.handle,
-			role: organizationRole(controller.grantedScopes),
+			role: membershipRoleOf(controller.grantedScopes),
 			grantedAt: controller.grantedAt
 		}));
 };
@@ -82,6 +90,10 @@ export const inviteOrganizationMembers = async (
 	for (const did of dids) {
 		await addController(orgAgent, { controllerDid: did, grantedScopes: editor.scopes });
 	}
+	const role = membershipRoleOf(editor.scopes);
+	await Promise.all(
+		dids.map((did) => putMemberRecord(orgAgent, didOf(did), role).catch(() => undefined))
+	);
 	const results = await Promise.all(
 		repos.map(async (repo) => {
 			const failed = await addCollaborators(orgAgent, repo.knot, repo.repoDid, dids);
@@ -135,6 +147,7 @@ export const removeOrganizationMember = async (
 ): Promise<MemberCollaboration[]> => {
 	const orgAgent = await getOrCreateDelegatedSession(controllerAgent, orgDid);
 	await removeController(orgAgent, memberDid);
+	await deleteMemberRecord(orgAgent, didOf(memberDid)).catch(() => undefined);
 	const failed: MemberCollaboration[] = [];
 	for (const collaboration of collaborations) {
 		await removeCollaborator(

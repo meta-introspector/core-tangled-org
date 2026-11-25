@@ -84,6 +84,7 @@
 		await userEvent.clear(search);
 		await userEvent.type(search, "erin.tngl.sh");
 		await expect(canvas.getByText("Member", { exact: true })).toBeVisible();
+		await expect(canvas.getByRole("button", { name: "Make public" })).toBeVisible();
 		await expect(canvas.getByRole("link", { name: "Settings" })).toHaveAttribute(
 			"href",
 			"/erin.tngl.sh?tab=settings"

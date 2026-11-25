@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { OrganizationMember } from "#lib/api/orgMembers.ts";
+	import { MEMBERSHIP_ROLE_LABELS } from "#lib/api/membership.ts";
 	import SelectionTable from "#lib/components/ui/SelectionTable.svelte";
 	import User from "#lib/components/ui/User.svelte";
 
@@ -31,7 +32,7 @@
 		<span class="min-w-0">
 			<User handle={member.handle ?? member.did} did={member.did} size="regular" />
 		</span>
-		<span class="text-foreground-muted">{member.role === "owner" ? "Owner" : "Member"}</span>
+		<span class="text-foreground-muted">{MEMBERSHIP_ROLE_LABELS[member.role]}</span>
 		<span></span>
 	{/snippet}
 </SelectionTable>

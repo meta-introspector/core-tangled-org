@@ -30,6 +30,8 @@ const scopes = [
 	"repo:org.tangled.graph.collaborator",
 	"repo:org.tangled.knot.member",
 	"repo:org.tangled.knot.block",
+	"repo:org.tangled.org.member",
+	"repo:org.tangled.org.memberAcceptance",
 	"repo:org.tangled.label.definition",
 	"repo:org.tangled.repo.manifest",
 	"repo:org.tangled.repo.review.unspecced.round",

@@ -13,6 +13,7 @@
 		type MemberCollaboration,
 		type OrganizationMember
 	} from "#lib/api/orgMembers.ts";
+	import { MEMBERSHIP_ROLE_LABELS } from "#lib/api/membership.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { pluralize } from "#lib/format.ts";
 	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
@@ -162,7 +163,7 @@
 						<span class="flex min-w-0 flex-col gap-2xs">
 							<User handle={nameOf(member)} did={member.did} size="regular" link />
 							<span class="typography-paragraph-regular text-foreground-muted">
-								{member.role === "owner" ? "Owner" : "Member"}
+								{MEMBERSHIP_ROLE_LABELS[member.role]}
 							</span>
 						</span>
 					{/snippet}

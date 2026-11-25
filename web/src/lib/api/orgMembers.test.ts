@@ -3,11 +3,16 @@ import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
 import {
+	deleteMemberRecord,
+	putMemberRecord,
+	reconcileMemberRecords
+} from "#lib/api/membership.ts";
+import {
 	inviteOrganizationMembers,
 	listOrganizationMembers,
 	removeOrganizationMember
 } from "#lib/api/orgMembers.ts";
-import { removeCollaborator } from "#lib/api/repoSettings.ts";
+import { addCollaborator, removeCollaborator } from "#lib/api/repoSettings.ts";
 import {
 	addController,
 	getScopePresets,
@@ -16,6 +21,12 @@ import {
 } from "#lib/api/tranquil.ts";
 
 vi.mock("#lib/api/actAs.ts", () => ({ getOrCreateDelegatedSession: vi.fn() }));
+vi.mock("#lib/api/membership.ts", async (importOriginal) => ({
+	...(await importOriginal<typeof import("#lib/api/membership.ts")>()),
+	deleteMemberRecord: vi.fn(),
+	putMemberRecord: vi.fn(),
+	reconcileMemberRecords: vi.fn()
+}));
 vi.mock("#lib/api/repoSettings.ts", () => ({
 	addCollaborator: vi.fn(),
 	removeCollaborator: vi.fn()
@@ -36,6 +47,7 @@ const orgAgent = { sub: "did:plc:org" as Did } as OAuthUserAgent;
 const orgDid = "did:plc:org" as Did;
 const aliceDid = "did:plc:alice" as Did;
 const bobDid = "did:plc:bob" as Did;
+const nelDid = "did:plc:nel" as Did;
 
 beforeEach(() => {
 	vi.resetAllMocks();
@@ -44,6 +56,9 @@ beforeEach(() => {
 		{ name: "owner", label: "Owner", description: "", scopes: OWNER_SCOPES },
 		{ name: "editor", label: "Editor", description: "", scopes: EDITOR_SCOPES }
 	]);
+	vi.mocked(deleteMemberRecord).mockResolvedValue();
+	vi.mocked(reconcileMemberRecords).mockResolvedValue();
+	vi.mocked(putMemberRecord).mockResolvedValue({} as never);
 });
 
 describe("listOrganizationMembers", () => {
@@ -91,11 +106,30 @@ describe("listOrganizationMembers", () => {
 				grantedAt: "2025-03-02T09:00:00.000Z"
 			}
 		]);
+		const controllers = await vi.mocked(listControllers).mock.results[0].value;
+		expect(reconcileMemberRecords).toHaveBeenCalledWith(orgAgent, controllers);
+	});
+
+	it("still should list members when records can't be reconciled", async () => {
+		vi.mocked(listControllers).mockResolvedValue([
+			{
+				did: nelDid,
+				grantedScopes: OWNER_SCOPES,
+				grantedAt: "",
+				isActive: true,
+				isLocal: true
+			}
+		]);
+		vi.mocked(reconcileMemberRecords).mockRejectedValue(new Error("read-only PDS"));
+
+		const members = await listOrganizationMembers(controller, orgDid);
+
+		expect(members).toHaveLength(1);
 	});
 });
 
 describe("inviteOrganizationMembers", () => {
-	it("adds every invitee as a controller with the editor preset", async () => {
+	it("ought to add every invitee as controller and create a member PDS record for each", async () => {
 		await inviteOrganizationMembers(controller, orgDid, [aliceDid, bobDid]);
 
 		expect(getScopePresets).toHaveBeenCalledWith(orgAgent);
@@ -103,23 +137,39 @@ describe("inviteOrganizationMembers", () => {
 			[orgAgent, { controllerDid: aliceDid, grantedScopes: EDITOR_SCOPES }],
 			[orgAgent, { controllerDid: bobDid, grantedScopes: EDITOR_SCOPES }]
 		]);
+		expect(vi.mocked(putMemberRecord).mock.calls).toEqual([
+			[orgAgent, aliceDid, "member"],
+			[orgAgent, bobDid, "member"]
+		]);
 	});
 
-	it("refuses when the PDS has no editor preset", async () => {
+	it("should still add collaborators when PDS member record can't be written", async () => {
+		vi.mocked(putMemberRecord).mockRejectedValue(new Error("InsufficientScope"));
+		const repo = { repoDid: "did:plc:repo" as Did, name: "repo", knot: "knot.test" };
+
+		const failed = await inviteOrganizationMembers(controller, orgDid, [nelDid], [repo]);
+
+		expect(failed).toEqual([]);
+		expect(addCollaborator).toHaveBeenCalledWith(orgAgent, "knot.test", repo.repoDid, nelDid);
+	});
+
+	it("shouldn't do anything if you don't have editor role on PDS", async () => {
 		vi.mocked(getScopePresets).mockResolvedValue([]);
 
 		await expect(inviteOrganizationMembers(controller, orgDid, [aliceDid])).rejects.toThrow(
 			/editor role/
 		);
 		expect(addController).not.toHaveBeenCalled();
+		expect(putMemberRecord).not.toHaveBeenCalled();
 	});
 });
 
 describe("removeOrganizationMember", () => {
-	it("removes the member's grant as the organization", async () => {
+	it("removes the member's grant and member record as the org", async () => {
 		await removeOrganizationMember(controller, orgDid, bobDid);
 
 		expect(removeController).toHaveBeenCalledWith(orgAgent, bobDid);
+		expect(deleteMemberRecord).toHaveBeenCalledWith(orgAgent, bobDid);
 		expect(removeCollaborator).not.toHaveBeenCalled();
 	});
 
