@@ -377,7 +377,9 @@ flow("importing a repo from a git url brings its files over")
 
 const connectGitHub = testid("connectGithub");
 const authorizeMigrator = testid("authorize");
-const pickStubRepo = testid("repoRowCheckbox", { repo: "octostub/hello" });
+const pickStubRepo = target("the stub repo checkbox", (tab) =>
+	tab.getByRole("checkbox", { name: "Select octostub/hello", exact: true })
+);
 const migrateOne = testid("migrate");
 
 flow("importing a repo from github brings its files over")
