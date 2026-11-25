@@ -16,6 +16,7 @@ knot-cob = { workspace = true }
 knot-cobs = { workspace = true }
 knot-git = { workspace = true }
 knot-langs = { workspace = true }
+knot-reads = { workspace = true }
 knot-types = { workspace = true }
 lexicons = { workspace = true }
 tangled-axum = { workspace = true }

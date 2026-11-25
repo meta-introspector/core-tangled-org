@@ -22081,6 +22081,10 @@ rec {
             packageId = "knot-langs";
           }
           {
+            name = "knot-reads";
+            packageId = "knot-reads";
+          }
+          {
             name = "knot-types";
             packageId = "knot-types";
           }

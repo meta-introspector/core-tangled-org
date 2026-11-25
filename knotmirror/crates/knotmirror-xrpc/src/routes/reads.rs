@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::io::{BufWriter, Write};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::body::Body;
@@ -219,19 +220,14 @@ fn blob_size(repo: &gix::Repository, oid: ObjectId) -> Result<u64, XrpcError> {
         .map_err(|e| XrpcError::Internal(e.to_string()))
 }
 
-fn hydrate(repo: &gix::Repository, oid: ObjectId) -> Result<org_tangled::git::Commit, XrpcError> {
-    let internal = |e: &dyn std::fmt::Display| XrpcError::Internal(e.to_string());
-    let commit = repo.find_commit(oid).map_err(|e| internal(&e))?;
-    let decoded = commit.decode().map_err(|e| internal(&e))?;
+fn hydrate(repo: &gix::Repository, oid: ObjectId) -> anyhow::Result<org_tangled::git::Commit> {
+    let commit = repo.find_commit(oid)?;
+    let decoded = commit.decode()?;
     Ok(org_tangled::git::Commit {
         hash: oid.to_smolstr(),
         tree: decoded.tree.to_smolstr(),
-        author: GixSignature(decoded.author().map_err(|e| internal(&e))?)
-            .try_into()
-            .map_err(|e: anyhow::Error| internal(&e))?,
-        committer: GixSignature(decoded.committer().map_err(|e| internal(&e))?)
-            .try_into()
-            .map_err(|e: anyhow::Error| internal(&e))?,
+        author: GixSignature(decoded.author()?).try_into()?,
+        committer: GixSignature(decoded.committer()?).try_into()?,
         message: decoded.message.to_smolstr(),
         extra_data: Default::default(),
     })
@@ -239,51 +235,58 @@ fn hydrate(repo: &gix::Repository, oid: ObjectId) -> Result<org_tangled::git::Co
 
 fn hydrate_all(
     repo: &gix::Repository,
-    found: &HashMap<BString, ObjectId>,
-) -> HashMap<BString, org_tangled::git::Commit> {
+    walk: last_commit::Walk,
+    deadline: Instant,
+) -> (HashMap<BString, org_tangled::git::Commit>, bool) {
     let mut commits: HashMap<ObjectId, org_tangled::git::Commit> = HashMap::new();
-    found
-        .iter()
+    let count = walk.commits.len();
+    let rows: HashMap<_, _> = walk
+        .commits
+        .into_iter()
+        .take_while(|_| Instant::now() < deadline)
         .filter_map(|(name, oid)| {
-            let commit = match commits.get(oid) {
+            let commit = match commits.get(&oid) {
                 Some(commit) => commit.clone(),
                 None => {
-                    let commit = hydrate(repo, *oid)
+                    let commit = hydrate(repo, oid)
                         .inspect_err(|error| warn!(?error, "could not read last commit"))
                         .ok()?;
-                    commits.insert(*oid, commit.clone());
+                    commits.insert(oid, commit.clone());
                     commit
                 }
             };
-            Some((name.clone(), commit))
+            Some((name, commit))
         })
-        .collect()
+        .collect();
+    let complete = walk.complete && rows.len() == count && Instant::now() < deadline;
+    (rows, complete)
 }
 
 async fn last_commits(
-    pool: &BlockingPool,
+    state: &AppState,
     repo: gix::Repository,
     head: ObjectId,
-    pathspec: String,
-    max_depth: usize,
-    show_trees: bool,
+    path: &CanonicalPath,
+    names: Option<Arc<Vec<BString>>>,
 ) -> Result<(HashMap<BString, org_tangled::git::Commit>, bool), XrpcError> {
     let deadline = Instant::now() + last_commit::BUDGET;
-    blocking(pool, BlockingKind::LongGit, move || {
-        let found = last_commit::walk(
-            &repo,
-            head,
-            &pathspec,
-            Some(max_depth),
-            show_trees,
-            deadline,
-        );
-        let commits = hydrate_all(&repo, &found.commits);
-        let complete = found.complete && commits.len() == found.commits.len();
-        (commits, complete)
+    let path = path.clone();
+    blocking(&state.blocking, BlockingKind::LongGit, move || {
+        let found = match names {
+            Some(names) => last_commit::walk_tree(
+                &repo,
+                head,
+                &path,
+                names.iter().map(|name| name.as_bstr()),
+                deadline,
+            ),
+            None => last_commit::walk_entry(&repo, head, &path, deadline),
+        };
+        hydrate_all(&repo, found, deadline)
     })
     .await
 }
+
 pub(crate) async fn get_merge_base(
     State(state): State<AppState>,
     ExtractXrpc(args): ExtractXrpc<get_merge_base::GetMergeBaseRequest>,
@@ -439,11 +442,10 @@ pub(crate) async fn get_entry(
     })
     .await??;
 
+    let pinned = pinned && !knot_git::has_replacements(&repo);
     let complete = if args.include_last_commit.unwrap_or(true) {
-        let path = entry_path.as_str();
-        let (mut found, complete) =
-            last_commits(&state.blocking, repo, head, path.to_owned(), 0, false).await?;
-        output.last_commit = found.remove(path.as_bytes().as_bstr());
+        let (mut found, complete) = last_commits(&state, repo, head, &entry_path, None).await?;
+        output.last_commit = found.remove(entry_path.as_str().as_bytes().as_bstr());
         complete && output.last_commit.is_some()
     } else {
         true
@@ -466,75 +468,79 @@ pub(crate) async fn get_tree(
     XrpcError,
 > {
     tracing::Span::current().record("repo", args.repo.as_str());
-    let layout = state.layout.clone();
-    let did = args.repo.clone();
     let refspec = args.r#ref.as_deref().unwrap_or("HEAD").to_owned();
     let pinned = pinned(&[&refspec]);
-    let tree_path = args.path.as_deref().unwrap_or("").trim_matches('/');
+    let tree_path = CanonicalPath::new(args.path.as_deref().unwrap_or(""))?;
+    let include_last_commit = args.include_last_commit.unwrap_or(true);
 
-    let path = tree_path.to_owned();
-    let (repo, head, mut entries) = blocking(&state.blocking, BlockingKind::Git, move || {
+    let path = tree_path.clone();
+    let layout = state.layout.clone();
+    let did = args.repo.clone();
+    let (repo, head, tree) = blocking(&state.blocking, BlockingKind::Git, move || {
         let repo = layout.open(&did)?;
         let head = resolve_commit(&repo, &refspec)?;
-        let entries = {
+        let tree = {
             let root = repo
                 .find_commit(head)
-                .map_err(|e| XrpcError::Internal(e.to_string()))?
+                .map_err(internal)?
                 .tree()
-                .map_err(|e| XrpcError::Internal(e.to_string()))?;
+                .map_err(internal)?;
+            let path = path.as_str();
             let subtree = if path.is_empty() {
                 root
             } else {
                 let entry = root
-                    .lookup_entry_by_path(&path)
-                    .map_err(|e| XrpcError::Internal(e.to_string()))?
-                    .ok_or_else(|| XrpcError::PathNotFound { path: path.clone() })?;
+                    .lookup_entry_by_path(path)
+                    .map_err(internal)?
+                    .ok_or_else(|| XrpcError::PathNotFound {
+                        path: path.to_owned(),
+                    })?;
                 if !entry.mode().is_tree() {
-                    return Err(XrpcError::NotATree { path });
+                    return Err(XrpcError::NotATree {
+                        path: path.to_owned(),
+                    });
                 }
                 repo.find_tree(entry.object_id())
-                    .map_err(|_| XrpcError::PathNotFound { path: path.clone() })?
+                    .map_err(|_| XrpcError::PathNotFound {
+                        path: path.to_owned(),
+                    })?
             };
 
             let mut entries = Vec::new();
+            let mut names = Vec::new();
             for entry in subtree.iter() {
-                let entry = entry.map_err(|e| XrpcError::Internal(e.to_string()))?;
+                let entry = entry.map_err(internal)?;
                 let kind = entry.mode().kind();
                 let size = match kind {
                     EntryKind::Tree | EntryKind::Commit => 0,
                     _ => blob_size(&repo, entry.object_id())? as i64,
                 };
-                let name = entry.filename().to_owned();
-                entries.push((
-                    get_tree::TreeEntry {
-                        name: name.to_str_lossy().as_ref().into(),
-                        mode: mode_of(kind).as_str().into(),
-                        size,
-                        last_commit: None,
-                        extra_data: Default::default(),
-                    },
-                    name,
-                ));
+                let name = entry.filename();
+                entries.push(get_tree::TreeEntry {
+                    name: name.to_str_lossy().as_ref().into(),
+                    mode: mode_of(kind).as_str().into(),
+                    size,
+                    last_commit: None,
+                    extra_data: Default::default(),
+                });
+                if include_last_commit {
+                    names.push(name.to_owned());
+                }
             }
-            entries
+            (entries, names)
         };
-        Ok::<_, XrpcError>((repo, head, entries))
+        Ok::<_, XrpcError>((repo, head, tree))
     })
     .await??;
 
-    let (last_commit, complete) = if args.include_last_commit.unwrap_or(true) {
-        // top-level entries are depth 0; children of a named tree are depth 1
-        let max_depth = if tree_path.is_empty() { 0 } else { 1 };
-        let (mut found, mut complete) = last_commits(
-            &state.blocking,
-            repo,
-            head,
-            tree_path.to_owned(),
-            max_depth,
-            true,
-        )
-        .await?;
-        for (entry, name) in &mut entries {
+    let pinned = pinned && !knot_git::has_replacements(&repo);
+    let (mut entries, names) = tree;
+    let (last_commit, complete) = if include_last_commit {
+        let names = Arc::new(names);
+        let (mut found, mut complete) =
+            last_commits(&state, repo, head, &tree_path, Some(names.clone())).await?;
+        let tree_path = tree_path.as_str();
+        for (entry, name) in entries.iter_mut().zip(names.iter()) {
             entry.last_commit = found.remove(&last_commit::join(tree_path, name));
             complete &= entry.last_commit.is_some();
         }
@@ -548,7 +554,7 @@ pub(crate) async fn get_tree(
     Ok((
         cache_header(cache_control(pinned && complete)),
         XrpcResponse(get_tree::GetTreeOutput {
-            entries: entries.into_iter().map(|(entry, _)| entry).collect(),
+            entries,
             last_commit,
             extra_data: Default::default(),
         }),
