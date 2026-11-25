@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, HashSet};
 use std::mem;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
-use base32::Alphabet;
+use bobbin_types::compact::PlcDid;
 use bobbin_types::identity::IdentitySink;
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
@@ -15,7 +15,6 @@ use thiserror::Error;
 const TYPO_PREFIX_MIN_CHARS: usize = 3;
 const SHARD_PREFIX_LEN: usize = 2;
 const INVALID_HANDLE: &str = "handle.invalid";
-const PLC_PREFIX: &str = "did:plc:";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ActorSuggestion {
@@ -66,37 +65,54 @@ struct ActorIndexState {
 
 type ShardPrefix = [u8; SHARD_PREFIX_LEN];
 type ShardChanges = BTreeMap<ShardPrefix, HandleChanges>;
-type HandleChanges = BTreeMap<HandleKey, HandleChange>;
+type HandleChanges = BTreeMap<CanonicalHandle, HandleChange>;
 
 enum HandleChange {
     Present(Did<DefaultStr>),
     Removed,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct HandleKey(String);
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct CanonicalHandle(Handle<DefaultStr>);
 
-impl HandleKey {
-    fn new(handle: &Handle<DefaultStr>) -> Self {
-        Self(handle.as_str().to_owned())
+impl CanonicalHandle {
+    fn new(handle: &Handle<DefaultStr>) -> Option<Self> {
+        let canonical = if handle.as_str().bytes().any(|b| b.is_ascii_uppercase()) {
+            Handle::new_owned(handle.as_str()).ok()?
+        } else {
+            handle.clone()
+        };
+        (canonical.as_str() != INVALID_HANDLE).then_some(Self(canonical))
     }
 
-    fn as_str(&self) -> &str {
-        &self.0
+    fn shard(&self) -> ShardPrefix {
+        self.as_bytes()[..SHARD_PREFIX_LEN].try_into().unwrap()
     }
 }
 
-impl std::ops::Deref for HandleKey {
+impl Ord for CanonicalHandle {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.0.as_str().cmp(other.0.as_str())
+    }
+}
+
+impl PartialOrd for CanonicalHandle {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl std::ops::Deref for CanonicalHandle {
     type Target = str;
 
     fn deref(&self) -> &Self::Target {
-        &self.0
+        self.0.as_str()
     }
 }
 
-impl std::borrow::Borrow<str> for HandleKey {
+impl std::borrow::Borrow<str> for CanonicalHandle {
     fn borrow(&self) -> &str {
-        &self.0
+        self
     }
 }
 
@@ -109,7 +125,7 @@ struct IndexedActors {
 // A PLC DID fits directly in one entry. Other DID forms point into `text`.
 #[derive(Default)]
 struct DidTable {
-    entries: Vec<[u8; 16]>,
+    entries: Vec<DidEntry>,
     text: String,
 }
 
@@ -273,14 +289,14 @@ impl Default for ActorIndex {
     }
 }
 impl ActorIndexState {
-    fn record_change(&mut self, handle: HandleKey, change: HandleChange) {
-        let prefix = shard_prefix(handle.as_str());
+    fn record_change(&mut self, handle: CanonicalHandle, change: HandleChange) {
+        let prefix = handle.shard();
         if matches!(&change, HandleChange::Removed) && !self.shards.contains_key(&prefix) {
             return;
         }
-        self.shards.entry(prefix).or_insert_with(|| {
-            Arc::new(IndexedActors::empty().expect("an empty actor shard must be valid"))
-        });
+        self.shards
+            .entry(prefix)
+            .or_insert_with(IndexedActors::empty);
         self.recent_changes
             .entry(prefix)
             .or_default()
@@ -295,16 +311,14 @@ impl IdentitySink for ActorIndex {
         previous_handle: Option<&Handle<DefaultStr>>,
         handle: &Handle<DefaultStr>,
     ) {
-        let normalized = HandleKey::new(handle);
-        let previous = previous_handle.map(HandleKey::new);
-        let present =
-            (normalized.as_str() != INVALID_HANDLE).then(|| HandleChange::Present(did.clone()));
+        let normalized = CanonicalHandle::new(handle);
+        let previous = previous_handle.and_then(CanonicalHandle::new);
         let mut state = self.inner.state.write();
         if let Some(previous) = previous {
             state.record_change(previous, HandleChange::Removed);
         }
-        if let Some(present) = present {
-            state.record_change(normalized, present);
+        if let Some(key) = normalized {
+            state.record_change(key, HandleChange::Present(did.clone()));
         }
     }
 
@@ -313,182 +327,153 @@ impl IdentitySink for ActorIndex {
         _did: &Did<DefaultStr>,
         previous_handle: Option<&Handle<DefaultStr>>,
     ) {
-        let Some(previous) = previous_handle else {
+        let Some(previous) = previous_handle.and_then(CanonicalHandle::new) else {
             return;
         };
-        let previous = HandleKey::new(previous);
         self.inner
             .state
             .write()
             .record_change(previous, HandleChange::Removed);
     }
 }
-fn shard_prefix(handle: &str) -> ShardPrefix {
-    handle.as_bytes()[..SHARD_PREFIX_LEN]
-        .try_into()
-        .expect("validated handle must contain a shard prefix")
-}
-
 impl IndexedActors {
-    fn empty() -> Result<Self, ActorIndexError> {
-        let handles = Map::from_iter(std::iter::empty::<(String, u64)>())?;
-        Ok(Self::from_parts(handles, DidTable::default()))
+    fn empty() -> Arc<Self> {
+        static EMPTY: LazyLock<Arc<IndexedActors>> = LazyLock::new(|| {
+            let builder = MapBuilder::new(Vec::new()).expect("building a map in a Vec cannot fail");
+            Arc::new(
+                IndexedActors::finish(builder, DidTable::default())
+                    .expect("an empty actor shard must be valid"),
+            )
+        });
+        Arc::clone(&EMPTY)
     }
 
-    fn from_parts(handles: Map<Vec<u8>>, dids: DidTable) -> Self {
-        // TODO: load the finished handle map from a memory-mapped file.
+    fn finish(builder: MapBuilder<Vec<u8>>, mut dids: DidTable) -> Result<Self, ActorIndexError> {
+        // fst Map retains the builder's whole Vec capacity, not just the encoded slice
+        let mut bytes = builder.into_inner()?;
+        bytes.shrink_to_fit();
+        let handles = Map::from_bytes(bytes)?;
+        dids.entries.shrink_to_fit();
+        dids.text.shrink_to_fit();
         let byte_size = handles.as_fst().size()
-            + dids.entries.len() * mem::size_of::<[u8; 16]>()
+            + dids.entries.len() * mem::size_of::<DidEntry>()
             + dids.text.len();
-        Self {
+        Ok(Self {
             handles,
             dids,
             byte_size,
-        }
+        })
     }
 
     fn apply_changes(
         snapshot: &IndexedActors,
         changes: &HandleChanges,
     ) -> Result<Self, ActorIndexError> {
-        let mut builder = MapBuilder::memory();
+        let mut builder = MapBuilder::new(Vec::with_capacity(snapshot.handles.as_fst().size()))?;
         let mut dids = DidTable::default();
         let mut indexed = snapshot.handles.stream();
         let mut changes = changes.iter().peekable();
 
         'indexed: while let Some((handle, did_index)) = indexed.next() {
-            while let Some((changed_handle, changed_did)) = changes.peek() {
-                match changed_handle.as_bytes().cmp(handle) {
-                    std::cmp::Ordering::Less => {
-                        if let HandleChange::Present(did) = changed_did {
-                            add_indexed_actor(
-                                &mut builder,
-                                &mut dids,
-                                changed_handle.as_bytes(),
-                                did,
-                            )?;
-                        }
-                        changes.next();
-                    }
-                    std::cmp::Ordering::Equal => {
-                        if let HandleChange::Present(did) = changed_did {
-                            add_indexed_actor(&mut builder, &mut dids, handle, did)?;
-                        }
-                        changes.next();
-                        continue 'indexed;
-                    }
-                    std::cmp::Ordering::Greater => break,
+            while let Some(&(key, change)) = changes.peek() {
+                let order = key.as_bytes().cmp(handle);
+                if order.is_gt() {
+                    break;
+                }
+                change.append(key, &mut builder, &mut dids)?;
+                changes.next();
+                if order.is_eq() {
+                    continue 'indexed;
                 }
             }
-            add_existing_actor(&mut builder, &mut dids, &snapshot.dids, handle, did_index)?;
+            builder.insert(handle, dids.copy_from(&snapshot.dids, did_index)?)?;
         }
-        for (handle, change) in changes {
-            if let HandleChange::Present(did) = change {
-                add_indexed_actor(&mut builder, &mut dids, handle.as_bytes(), did)?;
-            }
+        for (key, change) in changes {
+            change.append(key, &mut builder, &mut dids)?;
         }
-
-        let handles = Map::from_bytes(builder.into_inner()?)?;
-        Ok(Self::from_parts(handles, dids))
+        Self::finish(builder, dids)
     }
 }
-fn add_indexed_actor(
-    builder: &mut MapBuilder<Vec<u8>>,
-    dids: &mut DidTable,
-    handle: &[u8],
-    did: &Did<DefaultStr>,
-) -> Result<(), ActorIndexError> {
-    let did_index = dids.insert(did)?;
-    builder.insert(handle, did_index)?;
-    Ok(())
+
+impl HandleChange {
+    fn append(
+        &self,
+        key: &CanonicalHandle,
+        builder: &mut MapBuilder<Vec<u8>>,
+        dids: &mut DidTable,
+    ) -> Result<(), ActorIndexError> {
+        if let Self::Present(did) = self {
+            builder.insert(key.as_bytes(), dids.insert(did)?)?;
+        }
+        Ok(())
+    }
 }
-fn add_existing_actor(
-    builder: &mut MapBuilder<Vec<u8>>,
-    dids: &mut DidTable,
-    source_dids: &DidTable,
-    handle: &[u8],
-    source_did_index: u64,
-) -> Result<(), ActorIndexError> {
-    let did_index = dids.copy_from(source_dids, source_did_index)?;
-    builder.insert(handle, did_index)?;
-    Ok(())
+
+#[derive(Clone, Copy)]
+enum DidEntry {
+    Plc(PlcDid),
+    Text { start: [u8; 4], end: [u8; 4] },
 }
+
+const _: () = assert!(mem::size_of::<DidEntry>() == 16);
 
 impl DidTable {
     fn insert(&mut self, did: &Did<DefaultStr>) -> Result<u64, ActorIndexError> {
-        let mut slot = [0u8; 16];
-        if let Some(plc) = did.strip_prefix(PLC_PREFIX).and_then(decode_plc) {
-            slot[0] = 0;
-            slot[1..].copy_from_slice(&plc);
-        } else {
-            let offset =
-                u32::try_from(self.text.len()).map_err(|_| ActorIndexError::CapacityReached)?;
-            let len = u32::try_from(did.len()).map_err(|_| ActorIndexError::CapacityReached)?;
-            slot[0] = 1;
-            slot[1..5].copy_from_slice(&offset.to_le_bytes());
-            slot[5..9].copy_from_slice(&len.to_le_bytes());
-            self.text.push_str(did);
-        }
-        let did_index = self.entries.len() as u64;
-        self.entries.push(slot);
-        Ok(did_index)
+        let entry = match PlcDid::pack(did.as_str()) {
+            Some(plc) => DidEntry::Plc(plc),
+            None => self.append_text(did.as_str())?,
+        };
+        Ok(self.push(entry))
     }
 
-    fn copy_from(&mut self, source: &Self, did_index: u64) -> Result<u64, ActorIndexError> {
-        let mut entry = *source.entries.get(did_index as usize).ok_or_else(|| {
-            ActorIndexError::InvalidDid(format!("missing DID at index {did_index}"))
-        })?;
-        match entry[0] {
-            0 => {}
-            1 => {
-                let offset = u32::from_le_bytes(entry[1..5].try_into().unwrap()) as usize;
-                let len = u32::from_le_bytes(entry[5..9].try_into().unwrap()) as usize;
-                let did = source
-                    .text
-                    .get(offset..offset.saturating_add(len))
-                    .ok_or_else(|| ActorIndexError::InvalidDid("DID text range".into()))?;
-                let offset =
-                    u32::try_from(self.text.len()).map_err(|_| ActorIndexError::CapacityReached)?;
-                entry[1..5].copy_from_slice(&offset.to_le_bytes());
-                self.text.push_str(did);
-            }
-            tag => {
-                return Err(ActorIndexError::InvalidDid(format!(
-                    "unknown DID tag {tag}"
-                )));
-            }
-        }
-        let did_index = self.entries.len() as u64;
+    fn append_text(&mut self, text: &str) -> Result<DidEntry, ActorIndexError> {
+        let start = u32::try_from(self.text.len()).map_err(|_| ActorIndexError::CapacityReached)?;
+        let len = u32::try_from(text.len()).map_err(|_| ActorIndexError::CapacityReached)?;
+        let end = start
+            .checked_add(len)
+            .ok_or(ActorIndexError::CapacityReached)?;
+        self.text.push_str(text);
+        Ok(DidEntry::Text {
+            start: start.to_ne_bytes(),
+            end: end.to_ne_bytes(),
+        })
+    }
+
+    fn push(&mut self, entry: DidEntry) -> u64 {
+        let index = self.entries.len() as u64;
         self.entries.push(entry);
-        Ok(did_index)
+        index
     }
 
-    fn get(&self, did_index: u64) -> Result<Did<DefaultStr>, ActorIndexError> {
-        let entry = self.entries.get(did_index as usize).ok_or_else(|| {
-            ActorIndexError::InvalidDid(format!("missing DID at index {did_index}"))
-        })?;
-        match entry[0] {
-            0 => parse_did(format!(
-                "{PLC_PREFIX}{}",
-                encode_plc((&entry[1..]).try_into().unwrap())
-            )),
-            1 => {
-                let offset = u32::from_le_bytes(entry[1..5].try_into().unwrap()) as usize;
-                let len = u32::from_le_bytes(entry[5..9].try_into().unwrap()) as usize;
-                let raw = self
-                    .text
-                    .get(offset..offset.saturating_add(len))
-                    .ok_or_else(|| ActorIndexError::InvalidDid("DID text range".into()))?;
-                parse_did(raw.to_owned())
-            }
-            tag => Err(ActorIndexError::InvalidDid(format!(
-                "unknown DID tag {tag}"
-            ))),
+    fn entry(&self, index: u64) -> Result<DidEntry, ActorIndexError> {
+        self.entries
+            .get(index as usize)
+            .copied()
+            .ok_or_else(|| ActorIndexError::InvalidDid(format!("missing DID at index {index}")))
+    }
+
+    fn text(&self, start: [u8; 4], end: [u8; 4]) -> &str {
+        &self.text[u32::from_ne_bytes(start) as usize..u32::from_ne_bytes(end) as usize]
+    }
+
+    fn copy_from(&mut self, source: &Self, index: u64) -> Result<u64, ActorIndexError> {
+        let entry = match source.entry(index)? {
+            DidEntry::Text { start, end } => self.append_text(source.text(start, end))?,
+            plc => plc,
+        };
+        Ok(self.push(entry))
+    }
+
+    fn get(&self, index: u64) -> Result<Did<DefaultStr>, ActorIndexError> {
+        match self.entry(index)? {
+            DidEntry::Plc(plc) => Ok(plc.into()),
+            DidEntry::Text { start, end } => Did::new_owned(self.text(start, end))
+                .map_err(|error| ActorIndexError::InvalidDid(error.to_string())),
         }
     }
 }
 
-type ChangeEntry<'a> = (&'a HandleKey, &'a HandleChange);
+type ChangeEntry<'a> = (&'a CanonicalHandle, &'a HandleChange);
 
 struct ChangeCursor<'a, I>
 where
@@ -502,35 +487,22 @@ impl<'a, I> ChangeCursor<'a, I>
 where
     I: Iterator<Item = ChangeEntry<'a>>,
 {
-    // A newer change for the same handle always wins.
-    fn next(&mut self) -> Option<(&'a str, &'a HandleChange)> {
-        let ordering = match (
+    fn next(&mut self) -> Option<ChangeEntry<'a>> {
+        match (
             self.changes_being_rebuilt.peek(),
             self.recent_changes.peek(),
         ) {
-            (Some((changes_being_rebuilt, _)), Some((recent_changes, _))) => {
-                Some(changes_being_rebuilt.cmp(recent_changes))
-            }
-            (Some(_), None) => Some(std::cmp::Ordering::Less),
-            (None, Some(_)) => Some(std::cmp::Ordering::Greater),
-            (None, None) => None,
-        }?;
-        match ordering {
-            std::cmp::Ordering::Less => self
-                .changes_being_rebuilt
-                .next()
-                .map(|(handle, value)| (handle.as_str(), value)),
-            std::cmp::Ordering::Equal => {
-                self.changes_being_rebuilt.next();
-                self.recent_changes
-                    .next()
-                    .map(|(handle, value)| (handle.as_str(), value))
-            }
-            std::cmp::Ordering::Greater => self
-                .recent_changes
-                .next()
-                .map(|(handle, value)| (handle.as_str(), value)),
+            (Some((frozen, _)), Some((recent, _))) => match frozen.cmp(recent) {
+                std::cmp::Ordering::Less => return self.changes_being_rebuilt.next(),
+                std::cmp::Ordering::Equal => {
+                    self.changes_being_rebuilt.next();
+                }
+                std::cmp::Ordering::Greater => {}
+            },
+            (_, None) => return self.changes_being_rebuilt.next(),
+            (None, Some(_)) => {}
         }
+        self.recent_changes.next()
     }
 }
 
@@ -704,63 +676,31 @@ where
 {
     let mut indexed = next_indexed()?;
     let mut changed = changes.next();
-    while output.len() < limit && (indexed.is_some() || changed.is_some()) {
-        let (handle, did) = match (indexed.as_ref(), changed.as_ref()) {
-            (Some((indexed_handle, did_index)), Some((changed_handle, value))) => {
-                match indexed_handle.as_str().cmp(changed_handle.as_ref()) {
-                    std::cmp::Ordering::Less => {
-                        let result = (indexed_handle.clone(), Some(snapshot.dids.get(*did_index)?));
-                        indexed = next_indexed()?;
-                        result
-                    }
-                    std::cmp::Ordering::Equal => {
-                        let result = (Handle::raw((*changed_handle).into()), changed_did(value));
-                        indexed = next_indexed()?;
-                        changed = changes.next();
-                        result
-                    }
-                    std::cmp::Ordering::Greater => {
-                        let result = (Handle::raw((*changed_handle).into()), changed_did(value));
-                        changed = changes.next();
-                        result
-                    }
-                }
-            }
-            (Some((indexed_handle, did_index)), None) => {
-                let result = (indexed_handle.clone(), Some(snapshot.dids.get(*did_index)?));
-                indexed = next_indexed()?;
-                result
-            }
-            (None, Some((changed_handle, value))) => {
-                let result = (Handle::raw((*changed_handle).into()), changed_did(value));
-                changed = changes.next();
-                result
-            }
+    while output.len() < limit {
+        let order = match (&indexed, changed) {
+            (Some((handle, _)), Some((key, _))) => handle.as_str().cmp(key),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
             (None, None) => break,
         };
-        add_result(handle, did, output, seen_dids)?;
-    }
-    Ok(())
-}
-
-fn changed_did(value: &HandleChange) -> Option<Did<DefaultStr>> {
-    match value {
-        HandleChange::Present(did) => Some(did.clone()),
-        HandleChange::Removed => None,
-    }
-}
-
-fn add_result(
-    handle: Handle<DefaultStr>,
-    did: Option<Did<DefaultStr>>,
-    output: &mut Vec<ActorSuggestion>,
-    seen_dids: &mut HashSet<Did<DefaultStr>>,
-) -> Result<(), ActorIndexError> {
-    let Some(did) = did else {
-        return Ok(());
-    };
-    if seen_dids.insert(did.clone()) {
-        output.push(ActorSuggestion { did, handle });
+        let (handle, did) = if order.is_lt() {
+            let (handle, slot) = indexed.take().unwrap();
+            indexed = next_indexed()?;
+            (handle, snapshot.dids.get(slot)?)
+        } else {
+            if order.is_eq() {
+                indexed = next_indexed()?;
+            }
+            let (handle, value) = changed.unwrap();
+            changed = changes.next();
+            let HandleChange::Present(did) = value else {
+                continue;
+            };
+            (handle.0.clone(), did.clone())
+        };
+        if seen_dids.insert(did.clone()) {
+            output.push(ActorSuggestion { did, handle });
+        }
     }
     Ok(())
 }
@@ -779,10 +719,6 @@ where
     Ok(Some((handle, did_index)))
 }
 
-fn parse_did(raw: String) -> Result<Did<DefaultStr>, ActorIndexError> {
-    Did::new_owned(raw).map_err(|error| ActorIndexError::InvalidDid(error.to_string()))
-}
-
 fn prefix_end(prefix: &[u8]) -> Option<Vec<u8>> {
     let mut end = prefix.to_vec();
     while let Some(last) = end.pop() {
@@ -792,19 +728,6 @@ fn prefix_end(prefix: &[u8]) -> Option<Vec<u8>> {
         }
     }
     None
-}
-
-fn decode_plc(raw: &str) -> Option<[u8; 15]> {
-    if raw.len() != 24 {
-        return None;
-    }
-    base32::decode(Alphabet::Rfc4648Lower { padding: false }, raw)?
-        .try_into()
-        .ok()
-}
-
-fn encode_plc(raw: &[u8; 15]) -> String {
-    base32::encode(Alphabet::Rfc4648Lower { padding: false }, raw)
 }
 
 fn stats_locked(state: &ActorIndexState) -> ActorIndexStats {
@@ -866,6 +789,34 @@ mod tests {
         );
         index.rebuild().unwrap();
         assert_eq!(index.suggest("dawn", 10).await.unwrap(), before);
+    }
+
+    #[tokio::test]
+    async fn mixed_case_wire_handles_match_and_remove_canonical_keys() {
+        use jacquard_common::deps::codegen::serde::{
+            Deserialize,
+            de::value::{Error, StrDeserializer},
+        };
+
+        let wire_handle = |raw: &str| -> Handle<DefaultStr> {
+            Handle::deserialize(StrDeserializer::<Error>::new(raw)).unwrap()
+        };
+        let index = ActorIndex::new();
+        let actor = did("did:web:actor.example.com");
+        let mixed_case = wire_handle("Dawn.example.com");
+        assert_eq!(mixed_case.as_str(), "Dawn.example.com");
+        index.identity_changed(&actor, None, &mixed_case);
+        for query in ["dawn", "da", "fawn"] {
+            let suggestions = index.suggest(query, 10).await.unwrap();
+            assert_eq!(suggestions.len(), 1);
+            assert_eq!(suggestions[0].handle.as_str(), "dawn.example.com");
+        }
+
+        index.rebuild().unwrap();
+        assert_eq!(index.suggest("dawn", 10).await.unwrap()[0].did, actor);
+        index.identity_removed(&actor, Some(&wire_handle("DAWN.example.com")));
+        index.identity_changed(&actor, None, &wire_handle("dawn.LOCAL"));
+        assert!(index.suggest("dawn", 10).await.unwrap().is_empty());
     }
 
     #[tokio::test]
