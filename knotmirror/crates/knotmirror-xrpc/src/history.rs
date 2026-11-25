@@ -2,7 +2,9 @@ use std::collections::{BTreeSet, HashSet};
 use std::time::Instant;
 
 use gix::ObjectId;
-use gix::commitgraph::Graph;
+use gix::commitgraph::file::Commit as GraphCommit;
+use gix::commitgraph::{BloomFilterSettings, Graph};
+use gix::objs::Exists as _;
 use gix::revision::walk::Sorting;
 use gix::revwalk::graph::Commit;
 
@@ -210,6 +212,19 @@ pub(crate) fn range_walk<'repo>(
         deadline,
         timeout,
     })
+}
+
+pub(crate) fn bloom_settings(repo: &gix::Repository, graph: &Graph) -> Option<BloomFilterSettings> {
+    // git's changed-path filters omit tree-only edits like adding an empty directory
+    graph.bloom_filter_settings().filter(|_| {
+        !repo
+            .objects
+            .exists(&ObjectId::empty_tree(repo.object_hash()))
+    })
+}
+
+pub(crate) fn bloom_filter(commit: GraphCommit<'_>) -> Option<&[u8]> {
+    commit.bloom_filter().filter(|data| !data.is_empty())
 }
 
 #[cfg(test)]

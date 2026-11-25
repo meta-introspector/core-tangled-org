@@ -5,11 +5,10 @@ use std::time::{Duration, Instant};
 use axum::extract::State;
 use bobbin_knot_proxy::KnotHost;
 use gix::ObjectId;
-use gix::bstr::{BStr, ByteSlice as _};
+use gix::bstr::ByteSlice as _;
 use gix::commitgraph::Graph;
 use gix::commitgraph::bloom::BloomKey;
 use gix::revision::plumbing::Spec as RevSpec;
-use gix::revision::walk::Sorting;
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
 use jacquard_common::ToSmolStr;
 use jacquard_common::deps::smol_str::SmolStr;
@@ -17,6 +16,9 @@ use jacquard_common::service_auth::ServiceAuthClaims;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::string::Datetime;
 use jacquard_identity::resolver::IdentityResolver as _;
+use knot_git::limits::{
+    ComparisonBudgetExceeded, Deadline, DeadlineObjects, allocation_limited, deadline_exceeded,
+};
 use knotmirror_git::repo_ext::{MergeError, RepositoryExt as _};
 use lexicons::org_tangled::temp::git::{
     delete_branch, list_commits, list_commits_by_ref, sync_fork,
@@ -30,8 +32,9 @@ use tangled_axum::atproto::{AtprotoService as _, ExtractAnyServiceAuth};
 use tokio::time::timeout;
 use tracing::{info, warn};
 
+use crate::canonical_path::CanonicalPath;
 use crate::did_ext::DidDocumentExt as _;
-use crate::history::merge_base_before;
+use crate::history::{merge_base_before, range_walk};
 use crate::routes::reads::{CommitRef, open_repos, record_repos};
 use crate::{
     AppState,
@@ -40,13 +43,11 @@ use crate::{
     error::XrpcError,
     last_commit,
 };
-use knot_git::limits::{
-    ComparisonBudgetExceeded, Deadline, DeadlineObjects, allocation_limited, deadline_exceeded,
-};
 use knotmirror_types::KnotRepoUrl as _;
 
-const DEFAULT_LIMIT: u32 = 50;
-const MAX_LIMIT: u32 = 100;
+const DEFAULT_LIMIT: i64 = 50;
+const MAX_LIMIT: i64 = 100;
+const LIST_COMMITS_BUDGET: Duration = last_commit::BUDGET;
 
 const AGENT: &str = concat!("knotmirror/", env!("CARGO_PKG_VERSION"));
 
@@ -615,10 +616,14 @@ pub(crate) async fn get_interdiff(
 fn commit_log_walk<'repo>(
     repo: &'repo gix::Repository,
     ranges: &[SmolStr],
-) -> Result<gix::revision::Walk<'repo>, XrpcError> {
+    deadline: Instant,
+) -> Result<crate::history::CommitWalk<'repo>, XrpcError> {
     let mut tips = Vec::new();
     let mut hidden = Vec::new();
     for range in ranges {
+        Deadline(deadline)
+            .check()
+            .map_err(|_| XrpcError::ListCommitsTimeout)?;
         match range.split_once("..") {
             Some((from, to)) => {
                 hidden.push(find_commit(repo, from)?);
@@ -628,126 +633,138 @@ fn commit_log_walk<'repo>(
         }
     }
 
-    repo.rev_walk(tips)
-        .sorting(Sorting::ByCommitTime(Default::default()))
-        .with_hidden(hidden)
-        .all()
-        .map_err(|e| XrpcError::Internal(e.to_string()))
+    range_walk(
+        repo,
+        &tips,
+        &hidden,
+        deadline,
+        XrpcError::ListCommitsTimeout,
+    )
 }
 
-fn path_entry(
-    repo: &gix::Repository,
-    commit: gix::ObjectId,
-    path: &str,
-) -> Result<Option<gix::ObjectId>, XrpcError> {
-    let internal = |e: &dyn ToString| XrpcError::Internal(e.to_string());
-    let tree = repo
-        .find_commit(commit)
-        .map_err(|e| internal(&e))?
-        .tree()
-        .map_err(|e| internal(&e))?;
-    let entry = tree.lookup_entry_by_path(path).map_err(|e| internal(&e))?;
-    Ok(entry.map(|entry| entry.object_id()))
-}
-
-// merges compare against their first parent only
-fn commit_touches(
-    repo: &gix::Repository,
-    commit: &gix::Commit<'_>,
-    path: &str,
-) -> Result<bool, XrpcError> {
-    let parent = match commit.parent_ids().next() {
-        Some(parent) => path_entry(repo, parent.detach(), path)?,
-        None => None,
-    };
-    Ok(path_entry(repo, commit.id, path)? != parent)
-}
-
-// a log of one path stops at its deadline and returns what it found so far
-struct PathLog<'a> {
-    path: &'a str,
-    deadline: Instant,
-    graph: Option<Graph>,
-    key: Option<BloomKey>,
+struct PathLog {
+    path: CanonicalPath,
+    filter: Option<(Graph, BloomKey)>,
     #[cfg(test)]
     scanned: std::cell::Cell<usize>,
 }
 
-impl<'a> PathLog<'a> {
-    fn new(repo: &gix::Repository, path: &'a str, deadline: Instant) -> Self {
-        let graph = repo.commit_graph_if_enabled().ok().flatten();
-        let key = graph
-            .as_ref()
-            .and_then(|graph| last_commit::bloom_key(graph, BStr::new(path)));
+impl PathLog {
+    fn new(repo: &gix::Repository, path: CanonicalPath) -> Self {
+        let filter = crate::history::commit_graph(repo).and_then(|graph| {
+            let settings = crate::history::bloom_settings(repo, &graph)?;
+            let key = BloomKey::from_path(path.as_str().as_bytes().as_bstr(), settings);
+            Some((graph, key))
+        });
         Self {
             path,
-            deadline,
-            graph,
-            key,
+            filter,
             #[cfg(test)]
             scanned: Default::default(),
         }
     }
 
-    fn expired(&self) -> bool {
-        Instant::now() >= self.deadline
-    }
-
     // a commit without a changed-path filter gets the full lookup
     fn ruled_out_by_filter(&self, id: ObjectId) -> bool {
-        let (Some(graph), Some(key)) = (&self.graph, &self.key) else {
+        let Some((graph, key)) = &self.filter else {
             return false;
         };
-        !last_commit::maybe_changed(graph.commit_by_id(id), [key])
+        graph
+            .commit_by_id(id)
+            .and_then(crate::history::bloom_filter)
+            .is_some_and(|filter| key.contains(filter) == Some(false))
     }
 
-    fn excludes(&self, repo: &gix::Repository, id: ObjectId) -> Result<bool, XrpcError> {
+    fn excludes(&self, repo: &gix::Repository, id: ObjectId) -> anyhow::Result<bool> {
         #[cfg(test)]
         self.scanned.set(self.scanned.get() + 1);
         if self.ruled_out_by_filter(id) {
             return Ok(true);
         }
-        let commit = repo
-            .find_commit(id)
-            .map_err(|e| XrpcError::Internal(e.to_string()))?;
-        Ok(!commit_touches(repo, &commit, self.path)?)
+        let commit = repo.find_commit(id)?;
+        let entry = |commit: &gix::Commit<'_>| -> anyhow::Result<_> {
+            Ok(commit
+                .tree()?
+                .lookup_entry_by_path(self.path.as_str())?
+                .map(|entry| entry.object_id()))
+        };
+        let parent = match commit.parent_ids().next() {
+            Some(id) => entry(&repo.find_commit(id)?)?,
+            None => None,
+        };
+        Ok(entry(&commit)? == parent)
+    }
+}
+
+struct CommitPage {
+    limit: usize,
+    skip: i64,
+    include_stats: bool,
+}
+
+impl CommitPage {
+    fn new(
+        limit: Option<i64>,
+        skip: Option<i64>,
+        include_stats: Option<bool>,
+    ) -> Result<Self, XrpcError> {
+        let limit = limit.unwrap_or(DEFAULT_LIMIT);
+        if !(1..=MAX_LIMIT).contains(&limit) {
+            return Err(XrpcError::InvalidRequest(format!(
+                "limit must be between 1 and {MAX_LIMIT}"
+            )));
+        }
+        let skip = skip.unwrap_or(0);
+        if skip < 0 {
+            return Err(XrpcError::InvalidRequest(
+                "skip must not be negative".to_owned(),
+            ));
+        }
+        Ok(Self {
+            limit: limit as usize,
+            skip,
+            include_stats: include_stats.unwrap_or(false),
+        })
     }
 }
 
 fn list_commits_inner(
     repo: &gix::Repository,
     stats: &diff::StatCache,
-    args: list_commits::ListCommits,
+    ranges: &[SmolStr],
+    page: CommitPage,
     path_log: Option<&PathLog>,
+    deadline: Instant,
 ) -> Result<Vec<list_commits::Commit>, XrpcError> {
-    let walk = commit_log_walk(repo, args.ranges.as_deref().unwrap_or_default())?;
-
-    let limit = args
-        .limit
-        .map(|limit| limit as u32)
-        .unwrap_or(DEFAULT_LIMIT);
-    if limit == 0 || limit > MAX_LIMIT {
-        return Err(XrpcError::InvalidRequest(format!(
-            "limit must be between 1 and {MAX_LIMIT}"
-        )));
-    }
-
-    let mut commits: Vec<list_commits::Commit> = Vec::with_capacity(limit as usize);
-    let mut skipped = 0usize;
-
-    for info in walk {
-        let info = info.map_err(|e| XrpcError::Internal(e.to_string()))?;
-        if let Some(path_log) = path_log {
-            if path_log.expired() {
-                break;
-            }
-            if path_log.excludes(repo, info.id)? {
-                continue;
-            }
+    let exhausted = |commits| {
+        if path_log.is_some() {
+            Ok(commits)
+        } else {
+            Err(XrpcError::ListCommitsTimeout)
         }
-
-        if (skipped as i64) < args.skip.unwrap_or(0) {
-            skipped += 1;
+    };
+    let mut walk = match commit_log_walk(repo, ranges, deadline) {
+        Err(XrpcError::ListCommitsTimeout) => return exhausted(Vec::new()),
+        result => result?,
+    };
+    let mut commits = Vec::with_capacity(page.limit);
+    let mut remaining_skip = page.skip;
+    loop {
+        let info = match walk.next() {
+            Ok(Some(info)) => info,
+            Ok(None) => return Ok(commits),
+            Err(XrpcError::ListCommitsTimeout) => return exhausted(commits),
+            Err(e) => return Err(e),
+        };
+        if let Some(path_log) = path_log
+            && path_log
+                .excludes(repo, info.id)
+                .map_err(|e| XrpcError::Internal(e.to_string()))?
+        {
+            continue;
+        }
+        if remaining_skip > 0 {
+            remaining_skip -= 1;
             continue;
         }
 
@@ -756,24 +773,21 @@ fn list_commits_inner(
             .map_err(|e| XrpcError::Internal(e.to_string()))?;
         let mut row = list_commits::Commit::try_from(GixCommit(&commit))
             .map_err(|e| XrpcError::Internal(e.to_string()))?;
-        if args.include_stats.unwrap_or(false) {
-            let stat = stats.commit(
-                repo,
-                &commit,
-                Deadline(Instant::now() + last_commit::BUDGET),
-            );
+        if page.include_stats {
+            let stat = stats.commit(repo, &commit, Deadline(deadline));
             row.stat = stat
                 .inspect_err(|error| warn!(oid = %commit.id, %error, "commit stat failed"))
                 .ok()
                 .map(Into::into);
         }
+        if Deadline(deadline).expired() {
+            return exhausted(commits);
+        }
         commits.push(row);
-        if commits.len() == limit as usize {
-            break;
+        if commits.len() == page.limit {
+            return Ok(commits);
         }
     }
-
-    Ok(commits)
 }
 
 #[axum::debug_handler]
@@ -781,12 +795,21 @@ pub(crate) async fn list_commits(
     State(state): State<AppState>,
     ExtractXrpc(args): ExtractXrpc<list_commits::ListCommitsRequest>,
 ) -> Result<XrpcResponse<list_commits::ListCommitsRequest>, XrpcError> {
+    let page = CommitPage::new(args.limit, args.skip, args.include_stats)?;
     record_repos(&args.repos)?;
     let layout = state.layout.clone();
     let stats = state.stats.clone();
     blocking(&state.blocking, BlockingKind::LongGit, move || {
+        let deadline = Instant::now() + LIST_COMMITS_BUDGET;
         let repo = open_repos(&layout, &args.repos)?;
-        list_commits_inner(&repo, &stats, args, None)
+        list_commits_inner(
+            &repo,
+            &stats,
+            args.ranges.as_deref().unwrap_or_default(),
+            page,
+            None,
+            deadline,
+        )
     })
     .await?
     .map(|commits| {
@@ -800,11 +823,15 @@ pub(crate) async fn list_commits(
 fn resolve_ref_ranges(
     repo: &gix::Repository,
     ranges: &[SmolStr],
+    deadline: Instant,
 ) -> Result<Vec<SmolStr>, XrpcError> {
     let peel = |id| -> anyhow::Result<ObjectId> { Ok(repo.find_object(id)?.peel_to_commit()?.id) };
     ranges
         .iter()
         .map(|range| {
+            Deadline(deadline)
+                .check()
+                .map_err(|_| XrpcError::ListCommitsTimeout)?;
             let resolve = || -> anyhow::Result<SmolStr> {
                 Ok(match repo.rev_parse(range.as_bytes().as_bstr())?.detach() {
                     RevSpec::Include(id) => peel(id)?.to_smolstr(),
@@ -820,33 +847,44 @@ fn resolve_ref_ranges(
         .collect()
 }
 
+fn list_commits_by_ref_inner(
+    repo: &gix::Repository,
+    stats: &diff::StatCache,
+    ranges: &[SmolStr],
+    page: CommitPage,
+    path: Option<&str>,
+    deadline: Instant,
+) -> Result<Vec<list_commits::Commit>, XrpcError> {
+    let ranges = match resolve_ref_ranges(repo, ranges, deadline) {
+        Err(XrpcError::ListCommitsTimeout) if path.is_some() => return Ok(Vec::new()),
+        result => result?,
+    };
+    let path_log = path
+        .map(CanonicalPath::new)
+        .transpose()?
+        .map(|path| PathLog::new(repo, path));
+    list_commits_inner(repo, stats, &ranges, page, path_log.as_ref(), deadline)
+}
+
 #[axum::debug_handler]
 pub(crate) async fn list_commits_by_ref(
     State(state): State<AppState>,
     ExtractXrpc(args): ExtractXrpc<list_commits_by_ref::ListCommitsByRefRequest>,
 ) -> Result<XrpcResponse<list_commits_by_ref::ListCommitsByRefRequest>, XrpcError> {
-    record_repos(std::slice::from_ref(&args.repo))?;
+    let page = CommitPage::new(args.limit, args.skip, args.include_stats)?;
+    tracing::Span::current().record("repo", args.repo.as_str());
     let layout = state.layout.clone();
     let stats = state.stats.clone();
     blocking(&state.blocking, BlockingKind::LongGit, move || {
-        let repo = open_repos(&layout, std::slice::from_ref(&args.repo))?;
-        let ranges = resolve_ref_ranges(&repo, args.ranges.as_deref().unwrap_or_default())?;
-        let deadline = Instant::now() + last_commit::BUDGET;
-        let path_log = args
-            .path
-            .as_deref()
-            .map(|path| PathLog::new(&repo, path, deadline));
-        list_commits_inner(
+        let deadline = Instant::now() + LIST_COMMITS_BUDGET;
+        let repo = layout.open(&args.repo)?;
+        list_commits_by_ref_inner(
             &repo,
             &stats,
-            list_commits::ListCommits {
-                repos: vec![args.repo],
-                ranges: Some(ranges),
-                limit: args.limit,
-                skip: args.skip,
-                include_stats: args.include_stats,
-            },
-            path_log.as_ref(),
+            args.ranges.as_deref().unwrap_or_default(),
+            page,
+            args.path.as_deref(),
+            deadline,
         )
     })
     .await?
@@ -866,18 +904,16 @@ pub(crate) async fn merge_check(
     let span = tracing::Span::current();
     span.record("repo", params.target_repo.as_str());
     span.record("base_repo", params.source_repo.as_str());
-    let scratch = state
-        .layout
-        .open_scratch(&[&params.target_repo, &params.source_repo])?;
-    let target = find_commit(&scratch, params.target_commit.as_ref())?;
-    let source = find_commit(&scratch, params.source_commit.as_ref())?;
-
+    let layout = state.layout.clone();
     blocking(&state.blocking, BlockingKind::LongGit, move || {
+        let scratch = layout.open_scratch(&[&params.target_repo, &params.source_repo])?;
+        let target = find_commit(&scratch, params.target_commit.as_ref())?;
+        let source = find_commit(&scratch, params.source_commit.as_ref())?;
         crate::merge::merge_check(&scratch, target, source)
+            .map(XrpcResponse)
+            .map_err(|e| XrpcError::Internal(e.to_string()))
     })
     .await?
-    .map(XrpcResponse)
-    .map_err(|e| XrpcError::Internal(e.to_string()))
 }
 
 #[axum::debug_handler]
@@ -897,12 +933,17 @@ pub(crate) async fn merge_commit(
     })?;
     let target_branch = head_ref(input.target.branch.as_str())?;
 
-    // 2. load target & source repos as scratch repo.
-    let scratch = state
-        .layout
-        .open_scratch(&[&input.target.repo, &input.source.repo])?;
-    let source_commit_id = find_commit(&scratch, input.source.commit.as_str())?;
-    let target_commit_id = find_commit(&scratch, input.target.commit.as_str())?;
+    let layout = state.layout.clone();
+    let repos = (input.target.repo.clone(), input.source.repo.clone());
+    let (target, source) = (input.target.commit, input.source.commit);
+    let (scratch, source_commit_id, target_commit_id) =
+        blocking(&state.blocking, BlockingKind::Git, move || {
+            let scratch = layout.open_scratch(&[&repos.0, &repos.1])?;
+            let source = find_commit(&scratch, source.as_str())?;
+            let target = find_commit(&scratch, target.as_str())?;
+            Ok::<_, XrpcError>((scratch, source, target))
+        })
+        .await??;
 
     // TODO(boltless): check knot reachability here
 
@@ -1457,14 +1498,10 @@ mod diff_tests {
         list_commits_inner(
             repo,
             &diff::StatCache::default(),
-            list_commits::ListCommits {
-                repos: vec![Did::raw(HEAD_DID.into()), Did::raw(BASE_DID.into())],
-                ranges: Some(vec![range.into()]),
-                include_stats: None,
-                limit: None,
-                skip: None,
-            },
+            &[range.into()],
+            CommitPage::new(None, None, None).unwrap(),
             None,
+            Instant::now() + Duration::from_secs(60),
         )
     }
 
@@ -1733,23 +1770,60 @@ mod stat_tests {
         range: &str,
         include_stats: bool,
     ) -> Vec<list_commits::Commit> {
-        list_commits_inner(
+        list_commits_by_ref_inner(
             repo,
             stats,
-            list_commits::ListCommits {
-                repos: vec![Did::raw("did:plc:log".into())],
-                ranges: Some(resolve_ref_ranges(repo, &[range.into()]).unwrap()),
-                include_stats: Some(include_stats),
-                limit: None,
-                skip: None,
-            },
+            &[range.into()],
+            CommitPage::new(None, None, Some(include_stats)).unwrap(),
             None,
+            far(),
         )
         .unwrap()
     }
 
     fn far() -> Instant {
         Instant::now() + Duration::from_secs(60)
+    }
+
+    #[test]
+    fn commit_page_rejects_invalid_limits_and_negative_skip() {
+        for limit in [i64::MIN, 0, MAX_LIMIT + 1, (1 << 32) + 1] {
+            assert!(matches!(
+                CommitPage::new(Some(limit), None, None),
+                Err(XrpcError::InvalidRequest(_))
+            ));
+        }
+        assert!(matches!(
+            CommitPage::new(None, Some(-1), None),
+            Err(XrpcError::InvalidRequest(_))
+        ));
+    }
+
+    #[test]
+    fn commit_listings_refuse_an_expired_skip_or_stats_request() {
+        let (_root, repo) = fixture();
+        let oid = repo.head_id().unwrap().detach();
+        let stats = diff::StatCache::default();
+        for (skip, include_stats) in [(Some(4500), false), (None, true)] {
+            let page = || CommitPage::new(None, skip, Some(include_stats)).unwrap();
+            let deadline = Instant::now();
+            assert!(matches!(
+                list_commits_inner(&repo, &stats, &[oid.to_smolstr()], page(), None, deadline),
+                Err(XrpcError::ListCommitsTimeout)
+            ));
+            assert!(matches!(
+                list_commits_by_ref_inner(&repo, &stats, &["HEAD".into()], page(), None, deadline),
+                Err(XrpcError::ListCommitsTimeout)
+            ));
+        }
+        let commit = repo.find_commit(oid).unwrap();
+        assert!(
+            stats
+                .commit(&repo, &commit, Deadline(Instant::now()))
+                .is_err()
+        );
+        assert!(stats.commits.get(&oid).is_none());
+        assert!(stats.commit(&repo, &commit, Deadline(far())).is_ok());
     }
 
     fn subjects(commits: Vec<list_commits::Commit>) -> Vec<String> {
@@ -1764,24 +1838,27 @@ mod stat_tests {
         log: &PathLog,
         skip: i64,
         limit: i64,
+        deadline: Instant,
     ) -> Vec<list_commits::Commit> {
         list_commits_inner(
             repo,
             &diff::StatCache::default(),
-            list_commits::ListCommits {
-                repos: vec![Did::raw("did:plc:log".into())],
-                ranges: Some(resolve_ref_ranges(repo, &["HEAD".into()]).unwrap()),
-                include_stats: None,
-                limit: Some(limit),
-                skip: Some(skip),
-            },
+            &[repo.head_id().unwrap().detach().to_smolstr()],
+            CommitPage::new(Some(limit), Some(skip), None).unwrap(),
             Some(log),
+            deadline,
         )
         .unwrap()
     }
 
     fn list_path(repo: &gix::Repository, path: &str, skip: i64) -> Vec<String> {
-        subjects(path_log(repo, &PathLog::new(repo, path, far()), skip, 50))
+        subjects(path_log(
+            repo,
+            &PathLog::new(repo, CanonicalPath::new(path).unwrap()),
+            skip,
+            50,
+            far(),
+        ))
     }
 
     fn counts(commits: &[list_commits::Commit]) -> Vec<Option<(i64, i64, i64)>> {
@@ -1803,11 +1880,11 @@ mod stat_tests {
         let parent = repo.rev_parse_single("HEAD~1").unwrap().detach();
 
         assert_eq!(
-            resolve_ref_ranges(&repo, &["main".into(), "HEAD~1..main".into()]).unwrap(),
+            resolve_ref_ranges(&repo, &["main".into(), "HEAD~1..main".into()], far()).unwrap(),
             [head.to_smolstr(), format!("{parent}..{head}").into()]
         );
         assert!(matches!(
-            resolve_ref_ranges(&repo, &["nope".into()]),
+            resolve_ref_ranges(&repo, &["nope".into()], far()),
             Err(XrpcError::RefNotFound { .. })
         ));
     }
@@ -1830,29 +1907,24 @@ mod stat_tests {
     #[test]
     fn a_path_log_stops_scanning_once_it_has_its_limit() {
         let (_root, repo) = fixture();
-        let log = PathLog::new(&repo, "a.txt", far());
+        let log = PathLog::new(&repo, CanonicalPath::new("a.txt").unwrap());
 
-        assert_eq!(subjects(path_log(&repo, &log, 0, 1)), ["edit"]);
+        assert_eq!(subjects(path_log(&repo, &log, 0, 1, far())), ["edit"]);
         assert_eq!(log.scanned.get(), 2);
     }
 
     #[test]
     fn a_path_log_past_its_deadline_returns_what_it_has() {
         let (_root, repo) = fixture();
-        let log = PathLog::new(&repo, "a.txt", Instant::now() - Duration::from_secs(1));
+        let log = PathLog::new(&repo, CanonicalPath::new("a.txt").unwrap());
 
-        assert!(path_log(&repo, &log, 0, 50).is_empty());
+        assert!(path_log(&repo, &log, 0, 50, Instant::now()).is_empty());
         assert_eq!(log.scanned.get(), 0);
     }
 
-    #[test]
-    fn a_changed_path_filter_does_not_change_a_path_log() {
-        let (root, repo) = fixture();
-        let paths = ["a.txt", "b.txt", "c.txt", "nope.txt"];
-        let without: Vec<_> = paths.map(|path| list_path(&repo, path, 0)).into();
-
+    fn write_commit_graph(work: &Path) -> gix::Repository {
         git(
-            &root.path().join("work"),
+            work,
             &[
                 "-c",
                 "commitGraph.changedPathsVersion=2",
@@ -1862,17 +1934,53 @@ mod stat_tests {
                 "--changed-paths",
             ],
         );
-        let repo = gix::open(root.path().join("work")).unwrap();
+        let repo = gix::open(work).unwrap();
         assert!(
             repo.commit_graph()
                 .unwrap()
                 .bloom_filter_settings()
                 .is_some()
         );
+        repo
+    }
 
-        let with: Vec<_> = paths.map(|path| list_path(&repo, path, 0)).into();
+    #[test]
+    fn a_changed_path_filter_does_not_change_a_path_log() {
+        let (root, repo) = fixture();
+        let work = root.path().join("work");
+        std::fs::create_dir(work.join("src")).unwrap();
+        git(&work, &["mv", "c.txt", "src/b"]);
+        git(&work, &["commit", "-qm", "nest"]);
+        let paths = ["a.txt", "b.txt", "c.txt", "nope.txt", "src/", "/src//b"];
+        let without = paths.map(|path| list_path(&repo, path, 0));
+
+        let repo = write_commit_graph(&work);
+        let with = paths.map(|path| list_path(&repo, path, 0));
         assert_eq!(with, without);
         assert_eq!(with[0], ["edit", "root"]);
+        assert_eq!(with[4], ["nest"]);
+        assert_eq!(with[5], ["nest"]);
+    }
+
+    #[test]
+    fn a_path_log_counts_tree_only_edits_with_a_changed_path_filter() {
+        let (root, _repo) = fixture();
+        let work = root.path().join("work");
+        let empty = git(&work, &["mktree"]);
+        let listing = git(&work, &["ls-tree", "HEAD"]);
+        let tree = git_stdin(
+            &work,
+            &["mktree"],
+            format!("{listing}\n040000 tree {empty}\tempty\n").as_bytes(),
+        );
+        let added = git(
+            &work,
+            &["commit-tree", &tree, "-p", "HEAD", "-m", "empty dir"],
+        );
+        git(&work, &["update-ref", "HEAD", &added]);
+
+        let repo = write_commit_graph(&work);
+        assert_eq!(list_path(&repo, "empty", 0), ["empty dir"]);
     }
 
     #[test]
@@ -1893,6 +2001,24 @@ mod stat_tests {
             counts(&list(&repo, &stats, "HEAD", true)),
             [Some((1, 0, 1)), Some((1, 1, 1)), Some((4, 0, 2))]
         );
+    }
+
+    #[test]
+    fn replaced_trees_bypass_cached_stats() {
+        let (root, repo) = fixture();
+        let stats = diff::StatCache::default();
+        let head_stat = |repo: &gix::Repository| {
+            stats
+                .commit(repo, &repo.head_commit().unwrap(), Deadline(far()))
+                .unwrap()
+        };
+        let original = head_stat(&repo);
+        assert_eq!(original.files_changed, 1);
+        let work = root.path().join("work");
+        git(&work, &["config", "core.useReplaceRefs", "false"]);
+        git(&work, &["replace", "HEAD^{tree}", "HEAD~1^{tree}"]);
+        assert_eq!(head_stat(&gix::open(work).unwrap()), diff::Stat::default());
+        assert_eq!(head_stat(&repo), original);
     }
 
     #[test]

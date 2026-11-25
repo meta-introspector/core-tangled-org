@@ -1,5 +1,6 @@
 mod archive;
 mod blocking;
+mod canonical_path;
 mod committers;
 mod did_ext;
 mod diff;
