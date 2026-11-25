@@ -31,7 +31,7 @@ use tokio::time::timeout;
 use tracing::{info, warn};
 
 use crate::did_ext::DidDocumentExt as _;
-use crate::routes::reads::open_repos;
+use crate::routes::reads::{open_repos, record_repos};
 use crate::{
     AppState,
     blocking::{BlockingKind, blocking},
@@ -876,9 +876,11 @@ pub(crate) async fn list_commits(
     State(state): State<AppState>,
     ExtractXrpc(args): ExtractXrpc<list_commits::ListCommitsRequest>,
 ) -> Result<XrpcResponse<list_commits::ListCommitsRequest>, XrpcError> {
-    let repo = open_repos(&state, &args.repos)?;
+    record_repos(&args.repos)?;
+    let layout = state.layout.clone();
     let stats = state.stats.clone();
     blocking(&state.blocking, BlockingKind::LongGit, move || {
+        let repo = open_repos(&layout, &args.repos)?;
         list_commits_inner(&repo, &stats, args, None)
     })
     .await?
@@ -918,9 +920,11 @@ pub(crate) async fn list_commits_by_ref(
     State(state): State<AppState>,
     ExtractXrpc(args): ExtractXrpc<list_commits_by_ref::ListCommitsByRefRequest>,
 ) -> Result<XrpcResponse<list_commits_by_ref::ListCommitsByRefRequest>, XrpcError> {
-    let repo = open_repos(&state, std::slice::from_ref(&args.repo))?;
+    record_repos(std::slice::from_ref(&args.repo))?;
+    let layout = state.layout.clone();
     let stats = state.stats.clone();
     blocking(&state.blocking, BlockingKind::LongGit, move || {
+        let repo = open_repos(&layout, std::slice::from_ref(&args.repo))?;
         let ranges = resolve_ref_ranges(&repo, args.ranges.as_deref().unwrap_or_default())?;
         let deadline = Instant::now() + last_commit::BUDGET;
         let path_log = args
@@ -1107,33 +1111,32 @@ pub(crate) async fn delete_branch(
     require_push_token(&auth)?;
     let refname = head_ref(input.branch.as_str())?;
 
-    let expected_old = {
-        let repo = state
-            .layout
-            .open(&input.repo)
-            .map_err(|e| XrpcError::RepoNotFound {
-                detail: e.to_string(),
-            })?;
+    let layout = state.layout.clone();
+    let (did, branch) = (input.repo.clone(), input.branch.clone());
+    let (expected_old, refname) = blocking(&state.blocking, BlockingKind::Git, move || {
+        let repo = layout.open(&did)?;
         let reference = repo
             .try_find_reference(refname.as_ref().as_partial_name())
             .map_err(|e| XrpcError::Internal(e.to_string()))?
             .ok_or_else(|| XrpcError::RefNotFound {
-                rev: input.branch.to_string(),
+                rev: branch.to_string(),
                 detail: "the mirror holds no such branch".to_owned(),
             })?;
         // Not peeled: `expected_old` is the value the knot holds for the ref itself, and peeling an
         // annotated tag would name something the knot never wrote there.
-        reference
+        let expected_old = reference
             .target()
             .try_id()
             .ok_or_else(|| {
                 XrpcError::InvalidRequest(format!(
                     "{:?} is a symbolic ref, not a branch",
-                    input.branch.as_str()
+                    branch.as_str()
                 ))
             })?
-            .to_owned()
-    };
+            .to_owned();
+        Ok::<_, XrpcError>((expected_old, refname))
+    })
+    .await??;
 
     let remote = push_remote(&state, &input.repo, &auth).await?;
     let http = state.http.clone();
@@ -1195,25 +1198,28 @@ pub(crate) async fn sync_fork(
     require_push_token(&auth)?;
     let refname = head_ref(input.branch.as_str())?;
 
-    let tip = {
-        let source = state
-            .layout
-            .open(&input.source)
-            .map_err(|e| XrpcError::RepoNotFound {
-                detail: e.to_string(),
-            })?;
-        source
+    let layout = state.layout.clone();
+    let (did, source_did, branch) = (
+        input.repo.clone(),
+        input.source.clone(),
+        input.branch.clone(),
+    );
+    let (tip, scratch, refname) = blocking(&state.blocking, BlockingKind::Git, move || {
+        let source = layout.open(&source_did)?;
+        let tip = source
             .try_find_reference(refname.as_ref().as_partial_name())
             .map_err(|e| XrpcError::Internal(e.to_string()))?
             .ok_or_else(|| XrpcError::RefNotFound {
-                rev: input.branch.to_string(),
+                rev: branch.to_string(),
                 detail: "the mirror holds no such branch on the upstream".to_owned(),
             })?
             .peel_to_commit()
             .map_err(|e| XrpcError::Internal(e.to_string()))?
-            .id
-    };
-    let scratch = state.layout.open_scratch(&[&input.repo, &input.source])?;
+            .id;
+        let scratch = layout.open_scratch(&[&did, &source_did])?;
+        Ok::<_, XrpcError>((tip, scratch, refname))
+    })
+    .await??;
 
     let remote = push_remote(&state, &input.repo, &auth).await?;
     let http = state.http.clone();
