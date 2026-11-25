@@ -367,7 +367,11 @@ type pushEnv struct {
 
 func newPushEnv(t *testing.T) *pushEnv {
 	t.Helper()
-	w := newWorld(t)
+	return makePushEnv(t, newWorld(t))
+}
+
+func makePushEnv(t *testing.T, w *world) *pushEnv {
+	t.Helper()
 	repo := w.serveGitRepo(testRepoDid)
 	n := w.boot()
 	w.seed(n, testBob)
