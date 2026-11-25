@@ -589,10 +589,11 @@ pub fn router(state: AppState) -> Router {
             "/xrpc/org.tangled.graph.countFollowsBy",
             get(count_follows_by),
         )
-        .route(
-            "/xrpc/org.tangled.repo.listCollaboratorInvitesBy",
-            get(list_collaborator_invites_by),
-        )
+        // TODO: bring this back once we have collaborator invite acceptance flow
+        // .route(
+        //     "/xrpc/org.tangled.repo.listCollaboratorInvitesBy",
+        //     get(list_collaborator_invites_by),
+        // )
         .route(
             "/xrpc/org.tangled.repo.listArtifactsBy",
             get(list_artifacts_by),
@@ -3760,6 +3761,7 @@ fn list_invites_by(
     }))
 }
 
+#[allow(dead_code)]
 async fn list_collaborator_invites_by(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<InvitesByQuery>,
