@@ -3751,6 +3751,10 @@ rec {
             packageId = "bobbin-knot-proxy";
           }
           {
+            name = "bobbin-types";
+            packageId = "bobbin-types";
+          }
+          {
             name = "futures";
             packageId = "futures";
           }
@@ -4468,6 +4472,14 @@ rec {
           {
             name = "cid";
             packageId = "cid";
+          }
+          {
+            name = "data-encoding";
+            packageId = "data-encoding";
+          }
+          {
+            name = "data-encoding-macro";
+            packageId = "data-encoding-macro";
           }
           {
             name = "jacquard-common";

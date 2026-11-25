@@ -924,6 +924,7 @@ version = "0.0.1"
 dependencies = [
  "backon",
  "bobbin-knot-proxy",
+ "bobbin-types",
  "futures",
  "gix-hash",
  "http",
@@ -1115,6 +1116,8 @@ dependencies = [
  "bobbin-testkit",
  "bytes",
  "cid",
+ "data-encoding",
+ "data-encoding-macro",
  "jacquard-common",
  "jacquard-lexicon",
  "lexicons",
