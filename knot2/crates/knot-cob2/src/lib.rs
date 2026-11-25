@@ -104,6 +104,7 @@ pub struct Version {
 
 pub struct Store {
     git: git::Repository,
+    chain: gix::refs::FullName,
 }
 
 pub(crate) fn datetime_from_git_time(time: gix::date::Time) -> Datetime {
@@ -117,12 +118,6 @@ pub(crate) fn chain_signature(time: &Datetime) -> gix::actor::Signature {
         email: "atproto@localhost".into(),
         time: gix::date::Time::new(time.as_ref().timestamp(), 0),
     }
-}
-
-pub(crate) fn chain_ref() -> &'static gix::refs::FullNameRef {
-    ATPROTO_REF
-        .try_into()
-        .expect("ATPROTO_REF is a valid full ref name")
 }
 
 pub fn dag_cbor_cid(bytes: &[u8]) -> Cid {
@@ -209,13 +204,23 @@ pub(crate) struct Catchup {
 
 impl Store {
     pub fn open(repo: gix::Repository) -> Self {
+        Self::open_at(
+            repo,
+            ATPROTO_REF
+                .try_into()
+                .expect("ATPROTO_REF is a valid full ref name"),
+        )
+    }
+
+    pub fn open_at(repo: gix::Repository, chain: gix::refs::FullName) -> Self {
         Self {
             git: git::Repository::open(repo),
+            chain,
         }
     }
 
     pub fn tip(&self) -> Result<Option<ObjectId>, Error> {
-        Ok(self.git.ref_target(chain_ref())?)
+        Ok(self.git.ref_target(self.chain.as_ref())?)
     }
 
     pub fn signed_tip(&self) -> Result<Option<(Cid, Tid)>, Error> {

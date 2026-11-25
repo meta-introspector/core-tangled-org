@@ -18,15 +18,13 @@ jacquard-common = { workspace = true }
 jacquard-repo = { workspace = true }
 serde_ipld_dagcbor = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
 chrono = { workspace = true }
 futures = { workspace = true }
 tokio = { workspace = true }
-tokio-util = { workspace = true }
-tempfile = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+tempfile = { workspace = true }
 proptest = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 

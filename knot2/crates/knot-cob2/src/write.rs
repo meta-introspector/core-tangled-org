@@ -225,7 +225,7 @@ impl Tx<'_> {
             .chain([(COMMIT_FILE.into(), Some(commit_oid))]);
         let id = store.git.commit_changes(
             &crate::chain_signature(time),
-            crate::chain_ref(),
+            store.chain.as_ref(),
             changes,
             parent.as_ref().map(|p| p.id),
         )?;

@@ -5873,10 +5873,8 @@ dependencies = [
  "proptest",
  "serde",
  "serde_ipld_dagcbor",
- "serde_json",
  "tempfile",
  "tokio",
- "tokio-util",
  "tracing",
 ]
 

@@ -19,7 +19,6 @@ const EDITOR: &str = "x-tngl-editor";
 pub(super) enum Planned {
     Put(Vec<u8>),
     Erase(Option<AccountDid>),
-    Delete,
 }
 
 pub(super) struct Pending {
@@ -30,58 +29,14 @@ pub(super) struct Pending {
 }
 
 impl Pending {
-    pub(super) fn cid(&self) -> Result<IpldCid, Failure> {
-        Ok(match &self.write {
+    pub(super) fn cid(&self) -> IpldCid {
+        match &self.write {
             Planned::Put(bytes) => knot_cob2::dag_cbor_cid(bytes),
             Planned::Erase(editor) => {
                 knot_cob2::dag_cbor_cid(RecordBody::tombstone(editor.as_ref()).as_bytes())
             }
-            Planned::Delete => {
-                return Err(format!("a hard delete of {} has no CID", self.address).into());
-            }
-        })
-    }
-}
-
-pub(super) fn unwritten(
-    store: &Store,
-    versions: Vec<Pending>,
-) -> Result<Option<Vec<Pending>>, Failure> {
-    let mut expected: BTreeMap<&Address, Vec<IpldCid>> = BTreeMap::new();
-    for version in &versions {
-        expected
-            .entry(&version.address)
-            .or_default()
-            .push(version.cid()?);
-    }
-    let mut written: BTreeMap<Address, usize> = BTreeMap::new();
-    for (address, cids) in expected {
-        // newest first
-        let history = store.list_record_versions(address)?;
-        if history.len() > cids.len()
-            || history
-                .iter()
-                .rev()
-                .zip(&cids)
-                .any(|(version, cid)| version.cid != *cid)
-        {
-            return Ok(None);
         }
-        written.insert(address.clone(), history.len());
     }
-    Ok(Some(
-        versions
-            .into_iter()
-            .filter(|version| match written.get_mut(&version.address) {
-                Some(0) => true,
-                Some(left) => {
-                    *left -= 1;
-                    false
-                }
-                None => true,
-            })
-            .collect(),
-    ))
 }
 
 pub(super) fn merged(queues: Vec<Vec<Pending>>) -> Vec<Pending> {
@@ -151,7 +106,6 @@ pub(super) async fn append(
                     RecordBody::tombstone(editor.as_ref()).as_bytes(),
                 )?;
             }
-            Planned::Delete => tx.delete(version.address, at)?,
         }
         let time = datetime(version.at)?;
         tx.commit(did, &signer, |prev| rev_at(prev, version.at), &time)?;
