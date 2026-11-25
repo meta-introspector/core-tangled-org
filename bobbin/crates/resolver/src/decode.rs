@@ -29,6 +29,13 @@ struct CreatedAt<'a> {
 }
 
 pub fn synthesize_created_at(bytes: &[u8], fallback_rfc3339: &str) -> Option<alloc::vec::Vec<u8>> {
+    synthesize_created_at_with(bytes, || Some(fallback_rfc3339))
+}
+
+pub fn synthesize_created_at_with<T: Into<alloc::string::String>>(
+    bytes: &[u8],
+    fallback: impl FnOnce() -> Option<T>,
+) -> Option<alloc::vec::Vec<u8>> {
     // a repeated or absent createdAt falls through to the full parse
     if let Ok(CreatedAt {
         created_at: Some(raw),
@@ -49,9 +56,11 @@ pub fn synthesize_created_at(bytes: &[u8], fallback_rfc3339: &str) -> Option<all
     }
     obj.insert(
         "createdAt".to_owned(),
-        serde_json::Value::String(fallback_rfc3339.to_owned()),
+        serde_json::Value::String(fallback()?.into()),
     );
-    serde_json::to_vec(&value).ok()
+    let mut patched = alloc::vec::Vec::with_capacity(bytes.len() + 48);
+    serde_json::to_writer(&mut patched, &value).ok()?;
+    Some(patched)
 }
 
 extern crate alloc;
@@ -130,6 +139,11 @@ mod tests {
     fn synthesize_returns_none_when_created_at_already_set() {
         let json = br#"{"$type":"sh.tangled.repo.issue","createdAt":"2026-05-01T00:00:00Z"}"#;
         assert!(synthesize_created_at(json, "2026-04-01T00:00:00Z").is_none());
+        assert!(
+            synthesize_created_at_with::<String>(json, || panic!("timestamp already set"))
+                .is_none()
+        );
+        assert!(synthesize_created_at_with::<String>(b"{}", || None).is_none());
     }
 
     #[test]

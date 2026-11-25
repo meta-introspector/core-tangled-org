@@ -1,11 +1,11 @@
-#![allow(clippy::obfuscated_if_else)]
-
 mod decode;
 mod hydrant;
 mod identity;
 mod normalize;
 
-pub use decode::{decode_record, normalize_record_fields, synthesize_created_at};
+pub use decode::{
+    decode_record, normalize_record_fields, synthesize_created_at, synthesize_created_at_with,
+};
 pub use hydrant::{HydrantClient, HydrantError, StreamChunk, StreamManifest};
 pub use identity::{
     IdentityResolveError, IdentityResolver, IdentityResolverStatsSnapshot, MiniDoc,
@@ -22,10 +22,12 @@ use bobbin_runtime::{Clock, RuntimeHasher};
 use bobbin_slingshot_client::{SlingshotClient, SlingshotError};
 use bobbin_types::ids::{RepoIdent, nsid_static};
 use jacquard_common::DefaultStr;
+use jacquard_common::deps::chrono::{DateTime, Utc};
 use jacquard_common::types::datetime::Datetime;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::recordkey::Rkey;
+use scc::hash_map::Entry;
 use scc::{HashMap as SccMap, HashSet as SccSet};
 use tokio::sync::OnceCell;
 use tracing::warn;
@@ -42,24 +44,9 @@ pub enum Resolution {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-enum AuthoritativeResolution {
-    Mapped(Did<DefaultStr>),
-    NoRepoDid,
-}
-
-impl AuthoritativeResolution {
-    fn from_repo_did(repo_did: Option<Did<DefaultStr>>) -> Self {
-        match repo_did {
-            Some(did) => Self::Mapped(did),
-            None => Self::NoRepoDid,
-        }
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
 struct RepoDidHolder {
     ident: RepoIdent,
-    created_at: Datetime,
+    created_at: DateTime<Utc>,
 }
 
 impl RepoDidHolder {
@@ -77,7 +64,7 @@ pub enum RepoClaim {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum CacheEntry {
-    Authoritative(AuthoritativeResolution),
+    Authoritative(Option<Did<DefaultStr>>),
     Provisional(Resolution),
     Transient { expires_at: Instant },
 }
@@ -85,8 +72,8 @@ enum CacheEntry {
 impl CacheEntry {
     fn into_resolution(self) -> Resolution {
         match self {
-            Self::Authoritative(AuthoritativeResolution::Mapped(did)) => Resolution::Mapped(did),
-            Self::Authoritative(AuthoritativeResolution::NoRepoDid) => Resolution::NoRepoDid,
+            Self::Authoritative(Some(did)) => Resolution::Mapped(did),
+            Self::Authoritative(None) => Resolution::NoRepoDid,
             Self::Provisional(r) => r,
             Self::Transient { .. } => Resolution::Unresolvable,
         }
@@ -195,7 +182,7 @@ pub struct RepoIdResolver {
     cache: SccMap<RepoIdent, CacheEntry, RuntimeHasher>,
     by_repo_did: SccMap<Did<DefaultStr>, RepoDidHolder, RuntimeHasher>,
     by_rkey: SccSet<RepoIdent, RuntimeHasher>,
-    by_name: SccMap<(Did<DefaultStr>, DefaultStr), RepoIdent, RuntimeHasher>,
+    by_name: SccMap<(Did<DefaultStr>, DefaultStr), Rkey<DefaultStr>, RuntimeHasher>,
     in_flight: SccMap<RepoIdent, Arc<OnceCell<Resolution>>, RuntimeHasher>,
     probe: Option<SlingshotProbe>,
     stats: ResolverStats,
@@ -265,12 +252,15 @@ impl RepoIdResolver {
                 return Some(self.current_record(ident).await);
             }
         }
-        let named = self
+        let rkey = self
             .by_name
             .get_async(&(owner.clone(), DefaultStr::from(name)))
             .await
             .map(|e| e.get().clone())?;
-        Some(self.current_record(named).await)
+        Some(
+            self.current_record(RepoIdent::new(owner.clone(), rkey))
+                .await,
+        )
     }
 
     // the names a rename leaves behind still have to answer with the repo as it stands
@@ -301,43 +291,35 @@ impl RepoIdResolver {
         if let Some(name) = name {
             let _ = self
                 .by_name
-                .insert_async((ident.owner.clone(), name), ident.clone())
+                .insert_async((ident.owner.clone(), name), ident.rkey.clone())
                 .await;
         }
-        let entry =
-            CacheEntry::Authoritative(AuthoritativeResolution::from_repo_did(repo_did.clone()));
-        self.cache
-            .entry_async(ident.clone())
-            .await
-            .and_modify(|existing| *existing = entry.clone())
-            .or_insert(entry);
+        let entry = CacheEntry::Authoritative(repo_did.clone());
+        self.cache.upsert_async(ident.clone(), entry).await;
 
         let Some(repo_did) = repo_did else {
             return RepoClaim::Current { displaced: None };
         };
         let incoming = RepoDidHolder {
             ident,
-            created_at: created_at.clone(),
+            created_at: created_at.as_ref().to_utc(),
         };
-        let mut outcome = RepoClaim::Current { displaced: None };
-        self.by_repo_did
-            .entry_async(repo_did)
-            .await
-            .and_modify(|held| {
-                let yields = held.yields_to(&incoming);
-                outcome = yields
-                    .then(|| RepoClaim::Current {
-                        displaced: (held.ident != incoming.ident).then(|| held.ident.clone()),
-                    })
-                    .unwrap_or_else(|| RepoClaim::Superseded {
-                        by: held.ident.clone(),
-                    });
-                if yields {
-                    *held = incoming.clone();
+        match self.by_repo_did.entry_async(repo_did).await {
+            Entry::Occupied(held) if !held.get().yields_to(&incoming) => RepoClaim::Superseded {
+                by: held.get().ident.clone(),
+            },
+            Entry::Occupied(mut held) => {
+                let changed = held.get().ident != incoming.ident;
+                let prior = held.insert(incoming);
+                RepoClaim::Current {
+                    displaced: changed.then_some(prior.ident),
                 }
-            })
-            .or_insert(incoming);
-        outcome
+            }
+            Entry::Vacant(slot) => {
+                slot.insert_entry(incoming);
+                RepoClaim::Current { displaced: None }
+            }
+        }
     }
 
     pub async fn forget(&self, owner: &Did<DefaultStr>, rkey: &Rkey<DefaultStr>) {
@@ -356,31 +338,23 @@ impl RepoIdResolver {
     }
 
     async fn fill_provisional(&self, key: RepoIdent, resolution: Resolution) {
-        let entry = CacheEntry::Provisional(resolution);
-        self.cache
-            .entry_async(key)
-            .await
-            .and_modify(|existing| {
-                if matches!(existing, CacheEntry::Authoritative(_)) {
-                    return;
-                }
-                *existing = entry.clone();
-            })
-            .or_insert(entry);
+        self.fill(key, CacheEntry::Provisional(resolution)).await;
     }
 
     async fn fill_transient(&self, key: RepoIdent, expires_at: Instant) {
-        let entry = CacheEntry::Transient { expires_at };
-        self.cache
-            .entry_async(key)
-            .await
-            .and_modify(|existing| {
-                if matches!(existing, CacheEntry::Authoritative(_)) {
-                    return;
-                }
-                *existing = entry.clone();
-            })
-            .or_insert(entry);
+        self.fill(key, CacheEntry::Transient { expires_at }).await;
+    }
+
+    async fn fill(&self, key: RepoIdent, entry: CacheEntry) {
+        match self.cache.entry_async(key).await {
+            Entry::Occupied(mut slot) if !matches!(slot.get(), CacheEntry::Authoritative(_)) => {
+                slot.insert(entry);
+            }
+            Entry::Vacant(slot) => {
+                slot.insert_entry(entry);
+            }
+            Entry::Occupied(_) => {}
+        }
     }
 
     pub async fn resolve(&self, owner: &Did<DefaultStr>, rkey: &Rkey<DefaultStr>) -> Resolution {
