@@ -17,6 +17,7 @@ mod error;
 #[cfg(feature = "instrument")]
 pub mod instrument;
 mod kv;
+pub mod limits;
 mod maintenance;
 mod objects;
 mod patch;
@@ -59,7 +60,7 @@ pub use patch_parse::{
     FileIntent, MailPatch, ParsedFile, PatchParseError, PatchPayload, is_format_patch,
     parse_mailbox, parse_mailbox_bounded, parse_patch, parse_patch_bounded,
 };
-pub use reads::BlameHunk;
+pub use reads::{BlameHunk, commit_graph, has_replacements};
 pub use repo::{
     Layout, PackfileUri, PackfileUrl, RefTxn, Repo, RepoRefs, is_branch, rename_updates, repo_shard,
 };

@@ -13,6 +13,7 @@ use jacquard_axum::{ExtractXrpc, XrpcResponse};
 use jacquard_common::ToSmolStr;
 use jacquard_common::deps::smol_str::SmolStr;
 use jacquard_common::types::did::Did;
+use knot_git::limits::allocation_limited;
 use knotmirror_git::layout::Layout;
 use lexicons::org_tangled;
 use lexicons::org_tangled::temp::git::{
@@ -23,7 +24,7 @@ use lexicons::sh_tangled::git::temp::{list_indexed_languages, list_languages};
 use sha2::{Digest as _, Sha256};
 use tracing::{error, warn};
 
-use crate::routes::git::{GixSignature, allocation_limited, find_commit};
+use crate::routes::git::{GixSignature, find_commit};
 use crate::{
     AppState, archive,
     blocking::{BlockingKind, BlockingPool, blocking},
@@ -136,31 +137,46 @@ fn open_capped(layout: &Layout, did: &Did, limit: u64) -> Result<gix::Repository
     )?)
 }
 
-fn resolve_commit(repo: &gix::Repository, refspec: &str) -> Result<ObjectId, XrpcError> {
-    if refspec.is_empty() || refspec.contains('\0') || refspec.starts_with('-') {
-        return Err(XrpcError::InvalidRequest(format!(
-            "invalid ref spec {refspec:?}"
-        )));
-    }
-    let not_found = |detail: String| XrpcError::RefNotFound {
-        rev: refspec.to_owned(),
-        detail,
-    };
-    let id = match repo.rev_parse_single(refspec.as_bytes()) {
-        Ok(id) => id,
-        Err(gix::revision::spec::parse::single::Error::RangedRev { spec }) => {
+pub(super) struct CommitRef<'a>(&'a str);
+
+impl<'a> CommitRef<'a> {
+    pub(super) fn new(refspec: &'a str) -> Result<Self, XrpcError> {
+        if refspec.is_empty() || refspec.contains('\0') || refspec.starts_with('-') {
             return Err(XrpcError::InvalidRequest(format!(
-                "ref must resolve to a single revision, got a range: {spec}"
+                "invalid ref spec {refspec:?}"
             )));
         }
-        Err(error) => return Err(not_found(error.to_string())),
-    };
-    id.object()
-        .and_then(|object| object.peel_tags_to_end())
-        .map_err(|e| not_found(e.to_string()))?
-        .try_into_commit()
-        .map(|commit| commit.id)
-        .map_err(|_| not_found("revision does not point at a commit".to_owned()))
+        Ok(Self(refspec))
+    }
+
+    pub(super) fn resolve<'repo>(
+        self,
+        repo: &'repo gix::Repository,
+    ) -> Result<gix::Commit<'repo>, XrpcError> {
+        let refspec = self.0;
+        let not_found = |detail: String| XrpcError::RefNotFound {
+            rev: refspec.to_owned(),
+            detail,
+        };
+        let id = match repo.rev_parse_single(refspec.as_bytes()) {
+            Ok(id) => id,
+            Err(gix::revision::spec::parse::single::Error::RangedRev { spec }) => {
+                return Err(XrpcError::InvalidRequest(format!(
+                    "ref must resolve to a single revision, got a range: {spec}"
+                )));
+            }
+            Err(error) => return Err(not_found(error.to_string())),
+        };
+        id.object()
+            .and_then(|object| object.peel_tags_to_end())
+            .map_err(|e| not_found(e.to_string()))?
+            .try_into_commit()
+            .map_err(|_| not_found("revision does not point at a commit".to_owned()))
+    }
+}
+
+fn resolve_commit(repo: &gix::Repository, refspec: &str) -> Result<ObjectId, XrpcError> {
+    Ok(CommitRef::new(refspec)?.resolve(repo)?.id)
 }
 
 fn mode_of(kind: EntryKind) -> String {

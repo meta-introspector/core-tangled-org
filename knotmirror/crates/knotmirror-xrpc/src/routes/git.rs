@@ -31,7 +31,7 @@ use tokio::time::timeout;
 use tracing::{info, warn};
 
 use crate::did_ext::DidDocumentExt as _;
-use crate::routes::reads::{open_repos, record_repos};
+use crate::routes::reads::{CommitRef, open_repos, record_repos};
 use crate::{
     AppState,
     blocking::{BlockingKind, blocking},
@@ -39,6 +39,7 @@ use crate::{
     error::XrpcError,
     last_commit,
 };
+use knot_git::limits::{Deadline, DeadlineObjects, allocation_limited, deadline_exceeded};
 use knotmirror_types::KnotRepoUrl as _;
 
 const DEFAULT_LIMIT: u32 = 50;
@@ -336,73 +337,8 @@ pub(crate) fn find_diff_base(
 
 // ── blame ──────────────────────────────────────────────────────────────
 
-#[derive(Debug, thiserror::Error)]
-#[error("blame computation deadline exceeded")]
-struct BlameDeadline {
-    source: BlameDeadlineMarker,
-}
-
-#[derive(Debug, thiserror::Error)]
-#[error("blame deadline marker")]
-struct BlameDeadlineMarker;
-
-struct DeadlineObjects<'a> {
-    git: &'a gix::Repository,
-    deadline: Instant,
-}
-
-impl DeadlineObjects<'_> {
-    fn check(&self) -> Result<(), gix::objs::find::Error> {
-        if Instant::now() >= self.deadline {
-            return Err(Box::new(BlameDeadline {
-                source: BlameDeadlineMarker,
-            }));
-        }
-        Ok(())
-    }
-}
-
-impl gix::objs::FindHeader for DeadlineObjects<'_> {
-    fn try_header(
-        &self,
-        id: &gix::hash::oid,
-    ) -> Result<Option<gix::objs::Header>, gix::objs::find::Error> {
-        self.check()?;
-        gix::objs::FindHeader::try_header(self.git, id)
-    }
-}
-
-impl gix::objs::Find for DeadlineObjects<'_> {
-    fn try_find<'a>(
-        &self,
-        id: &gix::hash::oid,
-        buffer: &'a mut Vec<u8>,
-    ) -> Result<Option<gix::objs::Data<'a>>, gix::objs::find::Error> {
-        self.check()?;
-        gix::objs::Find::try_find(self.git, id, buffer)
-    }
-}
-
-fn caused_by<T: std::error::Error + 'static>(
-    error: &(dyn std::error::Error + 'static),
-    predicate: fn(&T) -> bool,
-) -> bool {
-    error.downcast_ref::<T>().is_some_and(predicate)
-        || error
-            .source()
-            .is_some_and(|source| caused_by(source, predicate))
-}
-
-pub(crate) fn allocation_limited(error: &(dyn std::error::Error + 'static)) -> bool {
-    caused_by::<gix::odb::loose::find::Error>(error, |error| {
-        matches!(error, gix::odb::loose::find::Error::OutOfMemory { .. })
-    }) || caused_by::<gix::odb::pack::data::decode::Error>(error, |error| {
-        matches!(error, gix::odb::pack::data::decode::Error::OutOfMemory)
-    })
-}
-
 fn map_blame_error(error: &(dyn std::error::Error + 'static)) -> XrpcError {
-    if caused_by::<BlameDeadlineMarker>(error, |_| true) {
+    if deadline_exceeded(error) {
         XrpcError::BlameTimeout
     } else if allocation_limited(error) {
         XrpcError::BlameTooLarge
@@ -422,12 +358,7 @@ fn get_blame_inner(
             "missing path parameter".to_owned(),
         ));
     }
-    if refspec.is_empty() || refspec.contains('\0') || refspec.starts_with('-') {
-        return Err(XrpcError::InvalidRequest(format!(
-            "invalid ref spec {refspec:?}"
-        )));
-    }
-
+    let revision = CommitRef::new(refspec)?;
     let repo = gix::open_opts(
         repo_path,
         gix::open::Options::default().config_overrides([format!(
@@ -438,35 +369,8 @@ fn get_blame_inner(
         detail: e.to_string(),
     })?;
 
-    let id = match repo.rev_parse_single(refspec.as_bytes()) {
-        Ok(id) => id,
-        Err(gix::revision::spec::parse::single::Error::RangedRev { spec }) => {
-            return Err(XrpcError::InvalidRequest(format!(
-                "ref must resolve to a single revision, got a range: {spec}"
-            )));
-        }
-        Err(error) => {
-            return Err(XrpcError::RefNotFound {
-                rev: refspec.to_owned(),
-                detail: error.to_string(),
-            });
-        }
-    };
-    let peeled = id
-        .object()
-        .and_then(|object| object.peel_tags_to_end())
-        .map_err(|e| XrpcError::RefNotFound {
-            rev: refspec.to_owned(),
-            detail: e.to_string(),
-        })?;
-    let commit_oid = peeled.id;
-    let commit = peeled
-        .try_into_commit()
-        .map_err(|_| XrpcError::RefNotFound {
-            rev: refspec.to_owned(),
-            detail: "revision does not point at a commit".to_owned(),
-        })?;
-
+    let commit = revision.resolve(&repo)?;
+    let commit_oid = commit.id;
     let tree = commit
         .tree()
         .map_err(|e| XrpcError::Internal(e.to_string()))?;
@@ -493,9 +397,7 @@ fn get_blame_inner(
     }
 
     let file_path = path.as_bytes().as_bstr();
-    let cache = repo
-        .commit_graph_if_enabled()
-        .map_err(|e| XrpcError::Internal(e.to_string()))?;
+    let cache = knot_git::commit_graph(&repo).map_err(|e| XrpcError::Internal(e.to_string()))?;
     let mut resource_cache = repo
         .diff_resource_cache_for_tree_diff()
         .map_err(|e| XrpcError::Internal(e.to_string()))?;
@@ -507,10 +409,7 @@ fn get_blame_inner(
         ..Default::default()
     };
     let outcome = gix::blame::file(
-        DeadlineObjects {
-            git: &repo,
-            deadline,
-        },
+        DeadlineObjects::new(&repo, Deadline(deadline)),
         commit_oid,
         cache,
         &mut resource_cache,
@@ -535,9 +434,9 @@ fn get_blame_inner(
     let commits = commit_oids
         .into_iter()
         .map(|oid| -> Result<get_blame::Commit, XrpcError> {
-            if Instant::now() >= deadline {
-                return Err(XrpcError::BlameTimeout);
-            }
+            Deadline(deadline)
+                .check()
+                .map_err(|_| XrpcError::BlameTimeout)?;
             let commit = repo
                 .find_commit(oid)
                 .map_err(|e| XrpcError::Internal(e.to_string()))?;
