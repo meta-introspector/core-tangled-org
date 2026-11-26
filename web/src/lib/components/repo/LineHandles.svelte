@@ -30,6 +30,8 @@
 	let anchor: HTMLElement | undefined;
 	let observer: MutationObserver | undefined;
 	let observed: Element | undefined;
+	let grabbing: CSSStyleSheet | undefined;
+	let cursorRoots: (Document | ShadowRoot)[] = [];
 
 	let active = $state<Edge | undefined>();
 	let box = $state.raw<Rect | undefined>();
@@ -134,6 +136,25 @@
 		bottom = grips.bottom && last ? rect(last, frame) : undefined;
 	};
 
+	const showGrabbing = (cell: HTMLElement) => {
+		if (!grabbing) return;
+		const sheet = grabbing;
+		const root = cell.getRootNode();
+		cursorRoots = root instanceof ShadowRoot ? [document, root] : [document];
+		for (const target of cursorRoots) {
+			target.adoptedStyleSheets = [...target.adoptedStyleSheets, sheet];
+		}
+	};
+
+	const hideGrabbing = () => {
+		for (const target of cursorRoots) {
+			target.adoptedStyleSheets = target.adoptedStyleSheets.filter(
+				(sheet) => sheet !== grabbing
+			);
+		}
+		cursorRoots = [];
+	};
+
 	const replay = (
 		type: "pointerdown" | "pointermove" | "pointerup",
 		target: EventTarget,
@@ -191,6 +212,7 @@
 		current.started = true;
 		anchor = current.edge === "top" ? current.lower : current.upper;
 		active = current.edge;
+		showGrabbing(anchor);
 		replay("pointerdown", anchor, centre(anchor), event);
 		replay("pointermove", document, { x: event.clientX, y: event.clientY }, event);
 		measure();
@@ -201,6 +223,7 @@
 		if (!event.isTrusted || !current || event.pointerId !== current.pointerId) return;
 		press = anchor = undefined;
 		active = undefined;
+		hideGrabbing();
 		if (click && !current.started && current.origin?.isConnected) {
 			const at = centre(current.origin);
 			replay("pointerdown", current.origin, at, event);
@@ -213,6 +236,8 @@
 		const host = container;
 		if (!host) return;
 		observer = new MutationObserver(measure);
+		grabbing = new CSSStyleSheet();
+		grabbing.replaceSync("* { cursor: grabbing !important; }");
 		let frame = 0;
 		const sync = () => {
 			cancelAnimationFrame(frame);
@@ -244,6 +269,8 @@
 		window.addEventListener("resize", sync);
 		return () => {
 			cancelAnimationFrame(frame);
+			hideGrabbing();
+			grabbing = undefined;
 			observer?.disconnect();
 			observer = observed = undefined;
 			host.removeEventListener("pointermove", track);
@@ -264,7 +291,7 @@
 		aria-hidden="true"
 		class={[
 			"hit-area-y-1 absolute z-10 h-px -translate-y-1/2 rounded-xs transition-[opacity,background-color] duration-150 ease-out-strong starting:opacity-0",
-			active ? "pointer-events-none" : "cursor-grab hover:bg-alpha-dark-45",
+			active ? "pointer-events-none" : "cursor-pointer hover:bg-alpha-dark-45",
 			active === edge ? "bg-border-focus" : "bg-alpha-dark-20"
 		]}
 		style:top="{y}px"
