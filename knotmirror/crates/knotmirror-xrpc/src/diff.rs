@@ -102,17 +102,18 @@ impl StatCache {
         repo: &gix::Repository,
         commit: &gix::Commit<'_>,
         deadline: Deadline,
+        resources: &mut Option<gix::diff::blob::Platform>,
     ) -> anyhow::Result<Stat> {
         deadline.check()?;
         if knot_git::has_replacements(repo) {
-            return commit_stat(repo, commit, deadline);
+            return commit_stat(repo, commit, deadline, resources);
         }
         let remaining = deadline.0.saturating_duration_since(Instant::now());
         match self.commits.get_value_or_guard(&commit.id, Some(remaining)) {
             GuardResult::Value(stat) => Ok(stat),
             GuardResult::Guard(guard) => {
                 deadline.check()?;
-                let stat = commit_stat(repo, commit, deadline)?;
+                let stat = commit_stat(repo, commit, deadline, resources)?;
                 let _ = guard.insert(stat);
                 Ok(stat)
             }
@@ -142,29 +143,28 @@ fn commit_stat(
     repo: &gix::Repository,
     commit: &gix::Commit<'_>,
     deadline: Deadline,
+    resources: &mut Option<gix::diff::blob::Platform>,
 ) -> anyhow::Result<Stat> {
-    stat(
-        repo,
-        &parent_tree(repo, commit)?,
-        &commit_tree(commit)?,
-        deadline,
-    )
-}
-
-fn stat(
-    repo: &gix::Repository,
-    old_tree: &gix::Tree<'_>,
-    new_tree: &gix::Tree<'_>,
-    deadline: Deadline,
-) -> anyhow::Result<Stat> {
+    let old = parent_tree(repo, commit)?;
+    let new = commit_tree(commit)?;
+    deadline.check()?;
+    let cache = match resources {
+        Some(cache) => cache.clone(),
+        None => {
+            let cache = resource_cache(repo, deadline)?;
+            *resources = Some(cache.clone());
+            cache
+        }
+    };
     changes(
         repo,
-        old_tree,
-        new_tree,
+        &old,
+        &new,
         DiffLimits {
             files: MAX_DIFF_FILES,
             deadline,
         },
+        cache,
         build_stat,
     )?
     .try_fold(Stat::default(), |acc, s| {
@@ -190,6 +190,7 @@ pub(crate) fn diff<'repo>(
         old_tree,
         new_tree,
         limits,
+        resource_cache(repo, limits.deadline)?,
         move |repo, change, old, new, cache| {
             // Submodules (gitlinks) can't go through the blob pipeline — their commit lives in
             // another repo. Emit the commit oids directly for the caller to compare.
@@ -206,6 +207,7 @@ fn changes<'repo, T, F>(
     old_tree: &gix::Tree<'_>,
     new_tree: &gix::Tree<'_>,
     limits: DiffLimits,
+    mut cache: gix::diff::blob::Platform,
     build: F,
 ) -> anyhow::Result<ChangeIter<'repo, F>>
 where
@@ -217,7 +219,6 @@ where
         &mut gix::diff::blob::Platform,
     ) -> anyhow::Result<T>,
 {
-    let mut cache = resource_cache(repo, limits.deadline)?;
     let changes = changed_files(repo, old_tree, new_tree, &mut cache, limits, None)?;
     cache.filter.options.large_file_threshold_bytes = LARGE_FILE_THRESHOLD_BYTES;
     Ok(ChangeIter {

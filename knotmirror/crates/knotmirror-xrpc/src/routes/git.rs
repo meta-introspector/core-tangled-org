@@ -749,6 +749,7 @@ fn list_commits_inner(
     };
     let mut commits = Vec::with_capacity(page.limit);
     let mut remaining_skip = page.skip;
+    let mut stat_resources = None;
     loop {
         let info = match walk.next() {
             Ok(Some(info)) => info,
@@ -774,7 +775,7 @@ fn list_commits_inner(
         let mut row = list_commits::Commit::try_from(GixCommit(&commit))
             .map_err(|e| XrpcError::Internal(e.to_string()))?;
         if page.include_stats {
-            let stat = stats.commit(repo, &commit, Deadline(deadline));
+            let stat = stats.commit(repo, &commit, Deadline(deadline), &mut stat_resources);
             row.stat = stat
                 .inspect_err(|error| warn!(oid = %commit.id, %error, "commit stat failed"))
                 .ok()
@@ -1775,13 +1776,24 @@ mod stat_tests {
             ));
         }
         let commit = repo.find_commit(oid).unwrap();
+        let mut resources = None;
         assert!(
             stats
-                .commit(&repo, &commit, Deadline(Instant::now()))
+                .commit(&repo, &commit, Deadline(Instant::now()), &mut resources)
                 .is_err()
         );
         assert!(stats.commits.get(&oid).is_none());
-        assert!(stats.commit(&repo, &commit, Deadline(far())).is_ok());
+        assert!(resources.is_none());
+        let computed = stats
+            .commit(&repo, &commit, Deadline(far()), &mut resources)
+            .unwrap();
+        assert!(resources.is_some());
+        let mut resources = None;
+        let cached = stats
+            .commit(&repo, &commit, Deadline(far()), &mut resources)
+            .unwrap();
+        assert_eq!(computed, cached);
+        assert!(resources.is_none());
     }
 
     fn subjects(commits: Vec<list_commits::Commit>) -> Vec<String> {
@@ -1940,12 +1952,38 @@ mod stat_tests {
     }
 
     #[test]
+    fn stats_use_head_attributes_across_a_bare_repo_page() {
+        let (root, _) = fixture();
+        let work = root.path().join("work");
+        std::fs::write(work.join(".gitattributes"), "a.txt -diff\n").unwrap();
+        git(&work, &["add", ".gitattributes"]);
+        git(&work, &["commit", "-qm", "attributes"]);
+        git(root.path(), &["clone", "-q", "--bare", "work", "bare"]);
+        let repo = gix::open(root.path().join("bare")).unwrap();
+        let stats = diff::StatCache::default();
+        assert_eq!(
+            counts(&list(&repo, &stats, "HEAD", true)),
+            [
+                Some((1, 0, 1)),
+                Some((1, 0, 1)),
+                Some((0, 0, 1)),
+                Some((1, 0, 2))
+            ]
+        );
+    }
+
+    #[test]
     fn replaced_trees_bypass_cached_stats() {
         let (root, repo) = fixture();
         let stats = diff::StatCache::default();
         let head_stat = |repo: &gix::Repository| {
             stats
-                .commit(repo, &repo.head_commit().unwrap(), Deadline(far()))
+                .commit(
+                    repo,
+                    &repo.head_commit().unwrap(),
+                    Deadline(far()),
+                    &mut None,
+                )
                 .unwrap()
         };
         let original = head_stat(&repo);
