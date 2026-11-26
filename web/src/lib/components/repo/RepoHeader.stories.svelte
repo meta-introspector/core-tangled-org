@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
+	import { accessFor } from "#lib/api/access.ts";
 	import RepoHeader from "#lib/components/repo/RepoHeader.svelte";
 	import { repo as baseRepo } from "#fixtures/repo.ts";
 	import type { RepoInfo } from "#lib/components/repo/types.ts";
@@ -44,7 +45,18 @@
 		await canvas.findByRole("link", { name: repo.name });
 		await expect(canvas.queryAllByTitle("Starred by")).toEqual([]);
 		await expect(canvas.queryAllByTestId("watch")).toEqual([]);
-		await expect(canvas.queryAllByRole("link", { name: "Fork" })).toEqual([]);
+		await expect(canvas.queryAllByTitle("Forked by")).toEqual([]);
+	};
+
+	const privateWithoutFork = async (context: PlayContext) => {
+		await offersNoPublicRecord(context);
+		await expect(context.canvas.queryAllByRole("link", { name: "Fork" })).toEqual([]);
+	};
+
+	const privateWithFork = async (context: PlayContext) => {
+		const [fork] = await context.canvas.findAllByRole("link", { name: "Fork" });
+		await expect(fork).toHaveAttribute("href", "/alice.test/tangled/fork");
+		await offersNoPublicRecord(context);
 	};
 
 	const fullMetadata = async (context: PlayContext) => {
@@ -107,10 +119,22 @@
 	parameters={{ auth: true }}
 />
 <Story
-	name="Private, signed in"
-	args={{ repo: { ...repo, private: true }, viewerStarRkey: null, viewerSubscriptionRkey: null }}
+	name="Private, non-member"
+	args={{ repo: { ...repo, private: true }, access: accessFor("none") }}
 	parameters={{ auth: true }}
-	play={offersNoPublicRecord}
+	play={privateWithoutFork}
+/>
+<Story
+	name="Private, collaborator"
+	args={{ repo: { ...repo, private: true }, access: Promise.resolve(accessFor("collaborator")) }}
+	parameters={{ auth: true }}
+	play={privateWithFork}
+/>
+<Story
+	name="Private, owner without git"
+	args={{ repo: { ...repo, private: true, git: undefined }, access: accessFor("owner") }}
+	parameters={{ auth: true }}
+	play={privateWithoutFork}
 />
 <Story name="Knot needs an upgrade" args={{ knotInfo: { needsUpgrade: "foster-knot" } }} />
 <Story

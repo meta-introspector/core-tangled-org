@@ -34,7 +34,15 @@
 	const repo = $derived(await repoField);
 </script>
 
-<RepoHeader {repo} {counts} {viewerStarRkey} {viewerSubscriptionRkey} {source} {knotInfo} />
+<RepoHeader
+	{repo}
+	{counts}
+	{access}
+	{viewerStarRkey}
+	{viewerSubscriptionRkey}
+	{source}
+	{knotInfo}
+/>
 {#await syncing then still}
 	{#if still}
 		<p

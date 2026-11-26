@@ -14,19 +14,21 @@
 	import StarButton from "#lib/components/repo/StarButton.svelte";
 	import type { KnotInfo, RepoCounts, RepoInfo, RepoSource } from "#lib/components/repo/types.ts";
 	import SubscribeButton from "#lib/components/repo/SubscribeButton.svelte";
+	import type { RepoAccess } from "#lib/api/access.ts";
 	import { ifPublic } from "#lib/api/public.ts";
 	import { formatCount } from "#lib/format.ts";
 	import { safeHref } from "#lib/safeHref.ts";
 	interface Props {
 		repo: RepoInfo;
 		counts: RepoCounts | Promise<RepoCounts>;
+		access?: RepoAccess | Promise<RepoAccess>;
 		viewerStarRkey?: string | null | Promise<string | null>;
 		viewerSubscriptionRkey?: string | null | Promise<string | null>;
 		source?: RepoSource | null | Promise<RepoSource | null>;
 		knotInfo?: KnotInfo | Promise<KnotInfo>;
 	}
 
-	let { repo, counts, viewerStarRkey, viewerSubscriptionRkey, source, knotInfo }: Props =
+	let { repo, counts, access, viewerStarRkey, viewerSubscriptionRkey, source, knotInfo }: Props =
 		$props();
 
 	const base = $derived(`/${repo.ownerHandle}/${repo.name}`);
@@ -44,6 +46,19 @@
 	const topics = $derived([...new Set(repo.topics ?? [])]);
 </script>
 
+{#snippet forkButton(className: string)}
+	<Button
+		href={resolve(`${base}/fork` as "/")}
+		variant="default"
+		icon={GitFork}
+		disabled={!repo.git}
+		title={repo.git ? undefined : "This repository doesn't support git"}
+		class={className}
+	>
+		Fork
+	</Button>
+{/snippet}
+
 {#snippet repoActions(className: string, itemClass: string | undefined)}
 	<div class={className}>
 		{#if shared}
@@ -54,16 +69,7 @@
 				class={itemClass ?? "flex-1"}
 			/>
 			<ButtonGroup class={itemClass ?? "flex-1"}>
-				<Button
-					href={resolve(`${base}/fork` as "/")}
-					variant="default"
-					icon={GitFork}
-					disabled={!repo.git}
-					title={repo.git ? undefined : "This repository doesn't support git"}
-					class="flex-1 px-md!"
-				>
-					Fork
-				</Button>
+				{@render forkButton("flex-1 px-md!")}
 				<Button href={resolve(`${base}/forks` as "/")} variant="ghost" title="Forked by">
 					{#if typeof counts === "object" && counts !== null && "then" in counts}
 						<Pending>
@@ -81,6 +87,12 @@
 				</Button>
 			</ButtonGroup>
 			<SubscribeButton repo={shared} initialRkey={viewerSubscriptionRkey} class={itemClass} />
+		{:else if repo.git && access}
+			{#await access then viewerAccess}
+				{#if viewerAccess.canPush}
+					{@render forkButton(`${itemClass ?? "flex-1"} px-md!`)}
+				{/if}
+			{/await}
 		{/if}
 	</div>
 {/snippet}

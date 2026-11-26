@@ -50,6 +50,7 @@
 		<RepoCreationForm
 			class="p-xl"
 			initial={{ name: repo.name, description: repo.description ?? "" }}
+			privateForkKnot={repo.private ? repo.knot : undefined}
 			{delegationDid}
 			submitLabel="Fork repository"
 			pendingLabel="Forking repository…"

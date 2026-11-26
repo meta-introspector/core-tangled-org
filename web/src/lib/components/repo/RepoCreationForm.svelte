@@ -78,6 +78,7 @@
 		icon: Component<SvelteHTMLElements["svg"]>;
 		submit: RepoCreationSubmit;
 		canBePrivate?: boolean;
+		privateForkKnot?: string;
 		delegationDid?: string;
 		ownerHandle?: string;
 		class?: string;
@@ -90,6 +91,7 @@
 		icon,
 		submit,
 		canBePrivate = false,
+		privateForkKnot,
 		delegationDid,
 		ownerHandle,
 		class: className
@@ -149,6 +151,7 @@
 	$effect(() => {
 		const orgDid = ownerIsOrganization ? owner?.did : undefined;
 		const controllerDid = user?.did;
+		const preselectMembers = privateForkKnot === undefined;
 		let current = true;
 		members = [];
 		selectedMembers = [];
@@ -161,7 +164,7 @@
 				.then((list) => {
 					if (!current) return;
 					members = list;
-					selectedMembers = list.map((member) => member.did);
+					if (preselectMembers) selectedMembers = list.map((member) => member.did);
 				})
 				.catch((cause) => {
 					if (current)
@@ -209,7 +212,7 @@
 	let spindleChoice = $state("");
 	let spindleAddress = $state("");
 	let rememberSpindle = $state(true);
-	const selectedKnot = $derived(chosenHost(knotChoice, knotAddress));
+	const selectedKnot = $derived(privateForkKnot ?? chosenHost(knotChoice, knotAddress));
 	const selectedSpindle = $derived(chosenHost(spindleChoice, spindleAddress));
 	$effect(() => {
 		const did = owner?.did;
@@ -241,7 +244,8 @@
 		const controller = user;
 		const selectedOwner = owner;
 		if (!selectedOwner) throw new Error("Select a repository owner.");
-		const makePrivate = canBePrivate && visibility === "private";
+		const makePrivate =
+			privateForkKnot !== undefined || (canBePrivate && visibility === "private");
 		const agent = await agentForOwner(selectedOwner.did);
 		if (auth.currentUser?.did !== controller.did)
 			throw new Error("The active account changed. Try again.");
@@ -250,7 +254,8 @@
 			editSavedServices(ctx, kind, (hosts) =>
 				hosts.includes(host) ? hosts : [...hosts, host]
 			);
-		if (knotChoice === OTHER_SERVICE && rememberKnot) await remember("knots", selectedKnot);
+		if (privateForkKnot === undefined && knotChoice === OTHER_SERVICE && rememberKnot)
+			await remember("knots", selectedKnot);
 		const spindleHost = tryHostForKnot(selectedSpindle);
 		if (spindleChoice === OTHER_SERVICE && rememberSpindle && spindleHost)
 			await remember("spindles", spindleHost);
@@ -415,7 +420,13 @@
 				</Field>
 			{/if}
 
-			{#if canBePrivate}
+			{#if privateForkKnot !== undefined}
+				<Field label="Visibility" group>
+					<p class="typography-paragraph-small text-foreground-muted">
+						Forks of private repositories are private.
+					</p>
+				</Field>
+			{:else if canBePrivate}
 				<Field label="Visibility" group>
 					<div class="flex flex-col gap-2xs">
 						<div class="flex min-h-8 items-center">
@@ -439,21 +450,30 @@
 				</Field>
 			{/if}
 
-			<Field label="Select a knot" group>
-				<ServicePicker
-					kind="knot"
-					hosts={preferences.then((saved) => makeKnotList(saved.knots))}
-					official={page.data.publicConfig?.primaryKnotHostname ?? ""}
-					bind:choice={knotChoice}
-					bind:address={knotAddress}
-					bind:remember={rememberKnot}
-				/>
-				{#snippet subtitle()}
-					A knot hosts repository data and handles Git operations. You can also
-					<a href={resolve("/settings/knots")} class="underline">register your own knot</a
-					>.
-				{/snippet}
-			</Field>
+			{#if privateForkKnot !== undefined}
+				<Field label="Knot" group>
+					<p class="typography-paragraph-small text-foreground-muted">
+						{privateForkKnot}
+					</p>
+				</Field>
+			{:else}
+				<Field label="Select a knot" group>
+					<ServicePicker
+						kind="knot"
+						hosts={preferences.then((saved) => makeKnotList(saved.knots))}
+						official={page.data.publicConfig?.primaryKnotHostname ?? ""}
+						bind:choice={knotChoice}
+						bind:address={knotAddress}
+						bind:remember={rememberKnot}
+					/>
+					{#snippet subtitle()}
+						A knot hosts repository data and handles Git operations. You can also
+						<a href={resolve("/settings/knots")} class="underline"
+							>register your own knot</a
+						>.
+					{/snippet}
+				</Field>
+			{/if}
 		</div>
 	</FormStep>
 
