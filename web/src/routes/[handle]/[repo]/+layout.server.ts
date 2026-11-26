@@ -6,11 +6,13 @@ import { canonicalHandle, profileIdentifier } from "#lib/api/identity.ts";
 import { early, settle, stream, toHttpError } from "#lib/api/load.ts";
 import type { RepoViewData } from "#lib/api/repoView.ts";
 import { didFromUri } from "#lib/api/uri.ts";
-import type { KnotInfo, RepoInfo } from "#lib/components/repo/types.ts";
+import type { KnotInfo, RepoHeaderInfo } from "#lib/components/repo/types.ts";
 import { loadRepoView } from "#lib/server/repoViewCache.ts";
+import { renderInline } from "#lib/markup/inline.ts";
+import { markdownToText } from "#lib/markup/text.ts";
 import type { LayoutServerLoad } from "./$types";
 
-const toRepoInfo = ({ owner, repo }: RepoViewData): RepoInfo => {
+const toRepoInfo = ({ owner, repo }: RepoViewData): RepoHeaderInfo => {
 	const { uri, value, knot, git } = repo;
 	const { declaration, spindle, description, createdAt, website, topics, source } = value;
 	return {
@@ -24,6 +26,9 @@ const toRepoInfo = ({ owner, repo }: RepoViewData): RepoInfo => {
 		spindle: tryHostForKnot(spindle),
 		spindleNamed: spindle,
 		description,
+		displayDescription: description
+			? { html: renderInline(description), text: markdownToText(description.trim()) }
+			: null,
 		createdAt,
 		website,
 		topics,

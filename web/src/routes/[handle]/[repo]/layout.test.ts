@@ -81,6 +81,7 @@ describe("repository layout", () => {
 				ownerHandle: OWNER_HANDLE,
 				repoDid: REPO_DID,
 				knot: "knot.test",
+				displayDescription: null,
 				git: fixture.repo.git
 			},
 			counts: fixture.counts,
@@ -100,6 +101,20 @@ describe("repository layout", () => {
 			canonicalOnly: "true"
 		});
 		expect(init?.credentials).toBe("omit");
+	});
+
+	it("renders the description once for the header and the page meta", async () => {
+		const description = "a **bold** idea with `code` and <b>tags</b>";
+		const withDescription = { ...fixture.repo, value: { ...fixture.repo.value, description } };
+		const data = await result(caller({ ...fixture, repo: withDescription }));
+
+		expect(data.repo).toMatchObject({
+			description,
+			displayDescription: {
+				html: "a <strong>bold</strong> idea with <code>code</code> and &lt;b&gt;tags&lt;/b&gt;",
+				text: "a bold idea with code and tags"
+			}
+		});
 	});
 
 	it("does not share signed-in viewer state", async () => {

@@ -1,12 +1,14 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
+	import { renderInline } from "#lib/markup/inline.ts";
 	import { accessFor } from "#lib/api/access.ts";
 	import repoRepochromeSkeletonFixture from "#lib/bones/repo-repochrome--skeleton-fixture.bones.json";
 	import RepoChrome from "#lib/components/repo/RepoChrome.svelte";
-	import type { RepoCounts, RepoInfo, RepoSource } from "#lib/components/repo/types.ts";
+	import type { RepoCounts, RepoHeaderInfo, RepoSource } from "#lib/components/repo/types.ts";
 
-	const repo: RepoInfo = {
+	const description = "community maintained docker config for the knot server";
+	const repo: RepoHeaderInfo = {
 		uri: "at://did:plc:repo/sh.tangled.repo.repo/3jzrepo",
 		rkey: "3jzrepo",
 		name: "tangled",
@@ -14,11 +16,12 @@
 		ownerHandle: "alice.test",
 		repoDid: "did:plc:repo",
 		knot: "knot1.tangled.sh",
-		description: "community maintained docker config for the knot server",
+		description,
+		displayDescription: { html: renderInline(description), text: description },
 		topics: [],
 		git: { defaultBranch: "main", isEmpty: false }
 	};
-	const decoratedRepo: RepoInfo = {
+	const decoratedRepo: RepoHeaderInfo = {
 		...repo,
 		website: "https://tangled.org",
 		topics: ["atproto", "git", "svelte"]

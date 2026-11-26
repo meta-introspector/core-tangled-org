@@ -49,10 +49,10 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button", { name: /notifications/i }));
-		await waitFor(() =>
-			expect(canvas.getByRole("link", { name: /view 3 more/i })).toBeVisible()
-		);
-		expect(canvas.queryAllByTestId("notificationRow")).toHaveLength(5);
+		await waitFor(() => {
+			expect(canvas.getByRole("link", { name: /view 3 more/i })).toBeVisible();
+			expect(canvas.queryAllByTestId("notificationRow")).toHaveLength(5);
+		});
 	}}
 />
 

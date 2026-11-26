@@ -14,7 +14,6 @@
 		retainRows,
 		type Notifications
 	} from "#lib/notifications.svelte.ts";
-	import NotificationList from "#lib/components/notifications/NotificationList.svelte";
 	import notificationsPanelRowSkeletonFixture from "#lib/bones/notifications-notificationlist--panel-row-skeleton-fixture.bones.json";
 	import type { NotificationSummary } from "#lib/components/notifications/types.ts";
 
@@ -35,6 +34,9 @@
 
 	let rows = $state<NotificationSummary[]>([]);
 	let loading = $state(false);
+	let panel = $state.raw<Promise<
+		typeof import("#lib/components/notifications/NotificationList.svelte") | null
+	> | null>(null);
 	let session = 0;
 	let stop: (() => void) | undefined;
 
@@ -53,6 +55,7 @@
 	};
 
 	const openPanel = () => {
+		panel = import("#lib/components/notifications/NotificationList.svelte").catch(() => null);
 		const id = ++session;
 		loading = true;
 		stop = shared.watch(() => refresh(id));
@@ -68,6 +71,7 @@
 	};
 
 	const closePanel = () => {
+		panel = null;
 		session++;
 		stop?.();
 		stop = undefined;
@@ -122,17 +126,31 @@
 			<Bell class={buttonIcon({ size: "regular" })} aria-hidden="true" />
 		{/snippet}
 
-		{#if loading && visible.length === 0 && loadingRows > 0}
-			<div class="p-2xs">
-				<Bones capture={notificationsPanelRowSkeletonFixture} repeat={loadingRows} />
-			</div>
-		{:else}
-			<NotificationList
-				notifications={visible}
-				readFilter="unread"
-				border={false}
-				onToggleRead={shared.setRead}
-			/>
+		{#if panel}
+			{#snippet skeleton()}
+				<div class="p-2xs">
+					<Bones
+						capture={notificationsPanelRowSkeletonFixture}
+						repeat={loadingRows || 1}
+					/>
+				</div>
+			{/snippet}
+			{#await panel}
+				{@render skeleton()}
+			{:then list}
+				{#if !list}
+					<p class="p-xs text-foreground-muted">Could not load notifications.</p>
+				{:else if loading && visible.length === 0 && loadingRows > 0}
+					{@render skeleton()}
+				{:else}
+					<list.default
+						notifications={visible}
+						readFilter="unread"
+						border={false}
+						onToggleRead={shared.setRead}
+					/>
+				{/if}
+			{/await}
 		{/if}
 
 		<div class="flex items-center justify-between gap-xs p-xs">
