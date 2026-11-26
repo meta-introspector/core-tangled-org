@@ -219,6 +219,8 @@ pub async fn login_oauth(
     let client = flow
         .loopback(doc.did.as_str())
         .timeout(LOGIN_TIMEOUT)
+        .success_page(include_str!("login/done.html"))
+        .failure_page(include_str!("login/failed.html"))
         .on_url(move |url| {
             let _ = writeln!(
                 ui.stdout(),
