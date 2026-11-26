@@ -16,13 +16,22 @@ const (
 
 	starRepoType = "org.tangled.feed.star#repo"
 
+	mentionUserType = "org.tangled.markup.markdown#mentionUser"
+
 	ticketStateOpen      = "open"
 	ticketStateClosed    = "closed"
 	ticketStateCompleted = "completed"
 )
 
 type markdownText struct {
-	Text string `json:"text"`
+	Text     string            `json:"text"`
+	Mentions []markdownMention `json:"mentions"`
+}
+
+// a mentionRecord leaves did empty, mentionDids reads only mentionUser
+type markdownMention struct {
+	Type string `json:"$type"`
+	Did  string `json:"did"`
 }
 
 type repoDeclaration struct {

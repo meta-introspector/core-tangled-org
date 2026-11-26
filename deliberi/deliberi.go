@@ -43,7 +43,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	}
 
 	bobbin := newBobbinClient(cfg.BobbinApiUrl)
-	ingester := NewIngester(database, bobbin, resolver, cfg.JetstreamEndpoint, log.SubLogger(logger, "ingest"))
+	ingester := NewIngester(database, bobbin, cfg.JetstreamEndpoint, log.SubLogger(logger, "ingest"))
 	ingester.analytics = events
 	ingester.emailKV = emailKV
 	ingestDone := make(chan struct{})
