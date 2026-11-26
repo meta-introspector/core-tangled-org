@@ -19,7 +19,6 @@ pub struct Repo {
     pub knot: Option<String>,
     /// The DID of the spindle: the CI server of the repository. It is a
     /// `did:web`. See [`spindle_url`](Repo::spindle_url).
-    #[serde(default)]
     pub spindle: Option<String>,
     /// The description of the repository.
     pub description: Option<String>,
@@ -60,20 +59,8 @@ impl Repo {
 
     /// Returns the DID of the spindle, or `None` if the repository has no
     /// spindle.
-    ///
-    /// This is [`spindle`](Repo::spindle), or else the `spindle` field of the
-    /// [`manifest`](Repo::manifest). A `Repo` that a cache kept from an older
-    /// version of the SDK has only the manifest.
     pub fn spindle_did(&self) -> Option<&str> {
-        self.spindle
-            .as_deref()
-            .or_else(|| {
-                self.manifest
-                    .get("spindle")
-                    .and_then(serde_json::Value::as_str)
-            })
-            .map(str::trim)
-            .filter(|did| !did.is_empty())
+        self.spindle.as_deref().map(str::trim)
     }
 
     pub(crate) fn from_parts(
@@ -165,24 +152,6 @@ mod tests {
         ] {
             assert!(spindle_url(bad).is_err(), "{bad}");
         }
-    }
-
-    #[test]
-    fn an_old_cached_repo_finds_its_spindle_in_the_manifest() {
-        let cached = serde_json::json!({
-            "did": "did:plc:repo",
-            "owner": null,
-            "name": "core",
-            "uri": "at://did:plc:repo/org.tangled.repo.manifest/self",
-            "cid": null,
-            "knot": "knot.test",
-            "description": null,
-            "manifest": { "spindle": "did:web:spindle.test" }
-        });
-        let repo: Repo = serde_json::from_value(cached).unwrap();
-        assert_eq!(repo.spindle, None);
-        assert_eq!(repo.spindle_did(), Some("did:web:spindle.test"));
-        assert_eq!(repo.spindle_url().unwrap(), "https://spindle.test");
     }
 
     #[test]
