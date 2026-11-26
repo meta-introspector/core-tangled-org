@@ -43,21 +43,18 @@
 			const result = await count(ctx, "org.tangled.publicKey.countKeys", did);
 			return result.count > 0;
 		} catch {
-			return false;
+			return undefined;
 		}
 	});
 
-	const ownerHasKey = $derived(hasSshKey !== undefined ? hasSshKey : keyStatus.data);
-	const loadingKey = $derived(
-		hasSshKey === undefined && (keyStatus.loading || keyStatus.data === undefined)
-	);
+	const hasKey = $derived(hasSshKey ?? keyStatus.data);
 </script>
 
 {#snippet step(n: number, text: Snippet)}
-	<p class="flex items-center gap-xs">
+	<div class="flex items-center gap-xs">
 		<StepMarker>{n}</StepMarker>
 		<span class="min-w-0">{@render text()}</span>
-	</p>
+	</div>
 {/snippet}
 
 {#snippet codeBlock(lines: string[])}
@@ -68,73 +65,52 @@
 {/snippet}
 
 {#if canPush}
-	{#if loadingKey}
-		<div class="pt-md pb-xl" aria-hidden="true"></div>
-	{:else if ownerHasKey}
-		<div class="flex w-full place-content-center">
-			<div class="flex w-fit max-w-full min-w-0 flex-col gap-lg px-md pt-md pb-xl">
+	<div class="flex w-full place-content-center">
+		<div class="flex w-fit max-w-full min-w-0 flex-col gap-lg px-md pt-md pb-xl">
+			<div class="flex flex-col gap-xs">
+				{#if hasKey === false}
+					<p data-testid="emptyRepoKeyNote">
+						You need an SSH key to push.
+						<a
+							href="https://git-scm.com/book/en/v2/Git-on-the-Server-Generating-Your-SSH-Public-Key"
+							rel="noopener"
+							class="underline">Generate an SSH key pair</a
+						>, then
+						<a href={resolve("/settings/keys/new")} class="underline"
+							>add the public key to your account</a
+						>.
+					</p>
+				{/if}
 				<p data-testid="emptyRepoNote">This is an empty repository. You can either:</p>
-				{#snippet createNew()}
-					Create a new repository on the command line
-				{/snippet}
-				{#snippet pushExisting()}
-					Or push an existing repository from the command line
-				{/snippet}
-				<div class="flex flex-col gap-xs">
-					{@render step(1, createNew)}
-					{@render codeBlock([
-						`echo "# ${repo.name}" >> README.md`,
-						"git init",
-						"git add README.md",
-						'git commit -m "initial commit"',
-						`git branch -M ${resolvedBranch}`,
-						`git remote add origin ${remote}`,
-						`git push -u origin ${resolvedBranch}`
-					])}
-				</div>
-				<div class="flex flex-col gap-xs">
-					{@render step(2, pushExisting)}
-					{@render codeBlock([
-						`git remote add origin ${remote}`,
-						`git branch -M ${resolvedBranch}`,
-						`git push -u origin ${resolvedBranch}`
-					])}
-				</div>
+			</div>
+			{#snippet createNew()}
+				Create a new repository on the command line
+			{/snippet}
+			{#snippet pushExisting()}
+				Or push an existing repository from the command line
+			{/snippet}
+			<div class="flex flex-col gap-xs">
+				{@render step(1, createNew)}
+				{@render codeBlock([
+					`echo "# ${repo.name}" >> README.md`,
+					"git init",
+					"git add README.md",
+					'git commit -m "initial commit"',
+					`git branch -M ${resolvedBranch}`,
+					`git remote add origin ${remote}`,
+					`git push -u origin ${resolvedBranch}`
+				])}
+			</div>
+			<div class="flex flex-col gap-xs">
+				{@render step(2, pushExisting)}
+				{@render codeBlock([
+					`git remote add origin ${remote}`,
+					`git branch -M ${resolvedBranch}`,
+					`git push -u origin ${resolvedBranch}`
+				])}
 			</div>
 		</div>
-	{:else}
-		<div class="flex w-full place-content-center">
-			<div class="flex w-fit max-w-full min-w-0 flex-col gap-md px-md pt-md pb-xl">
-				<p data-testid="emptyRepoNote">This is an empty repository. To get started:</p>
-				{#snippet generateKey()}
-					First, generate a new
-					<a
-						href="https://git-scm.com/book/en/v2/Git-on-the-Server-Generating-Your-SSH-Public-Key"
-						rel="noopener"
-						class="underline">SSH key pair</a
-					>.
-				{/snippet}
-				{#snippet addKey()}
-					Then add the public key from the
-					<a href={resolve("/settings/keys")} class="underline">keys page</a> in your settings.
-				{/snippet}
-				{#snippet configureRemote()}
-					Configure your remote to
-					<code
-						class="rounded-md bg-background-inset px-2xs typography-monospace-regular break-all"
-						>{remote}</code
-					>
-				{/snippet}
-				{#snippet push()}
-					Push!
-				{/snippet}
-				{@render step(1, generateKey)}
-				{@render step(2, addKey)}
-				{@render step(3, configureRemote)}
-				{@render step(4, push)}
-			</div>
-		</div>
-	{/if}
+	</div>
 {:else}
 	<p data-testid="emptyRepoNote" class="py-xl text-center text-foreground-subtle">
 		This is an empty repository.
