@@ -1000,6 +1000,10 @@ async fn check_routes(claimed: bool) {
             "org.tangled.temp.git.syncFork",
             "a private repo can't be forked",
         )
+        .nothing_private(
+            "org.tangled.org.listMembers",
+            "lists an organization's accepted members, and no repo appears in it",
+        )
         .skip(
             "org.tangled.temp.search.searchCode",
             "code search is a separate service this world doesn't run",

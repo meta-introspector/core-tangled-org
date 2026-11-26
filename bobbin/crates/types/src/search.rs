@@ -104,7 +104,9 @@ impl SearchableRecord {
             | Record::Collaborator(_)
             | Record::Declaration(_)
             | Record::GitRefs(_)
-            | Record::Patch(_) => None,
+            | Record::Patch(_)
+            | Record::Member(_)
+            | Record::Acceptance(_) => None,
         }
     }
 

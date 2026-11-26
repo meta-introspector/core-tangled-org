@@ -2646,6 +2646,95 @@ async fn collaborator_lists_by_repo_and_by_subject() {
     }
 }
 
+fn index_record(h: &Harness, repo: &str, collection: &str, key: &str, value: Value) {
+    let col = nsid(collection);
+    let source = at(&format!("at://{repo}/{collection}/{key}"));
+    let edges = bobbin_types::edges::Record::from_json_value(&col, value)
+        .unwrap()
+        .extract_edges(&source)
+        .unwrap();
+    h.edges.upsert_source(&source, edges);
+}
+
+#[tokio::test]
+async fn list_members_lists_only_accepted_members() {
+    let h = Harness::new().await;
+    let org = did("did:plc:abalone");
+    let member = did("did:plc:nel");
+    let stranger = did("did:plc:squid");
+    let other_org = did("did:plc:urchin");
+
+    let member_collection = nsid("org.tangled.org.member");
+    let member_value = json!({
+        "$type": "org.tangled.org.member",
+        "createdAt": "2026-06-03T12:00:00Z",
+        "role": ["member"]
+    });
+    for (o, m) in [(&org, &member), (&org, &stranger), (&other_org, &member)] {
+        index_record(
+            &h,
+            o.as_ref(),
+            "org.tangled.org.member",
+            m.as_ref(),
+            member_value.clone(),
+        );
+        h.mount(
+            o,
+            &member_collection,
+            &rkey(m.as_ref()),
+            member_value.clone(),
+        )
+        .await;
+    }
+    index_record(
+        &h,
+        member.as_ref(),
+        "org.tangled.org.memberAcceptance",
+        org.as_ref(),
+        json!({
+            "$type": "org.tangled.org.memberAcceptance",
+            "createdAt": "2026-06-03T12:05:00Z"
+        }),
+    );
+    h.promote_ready(1, 1);
+
+    let (status, body) = json_response(
+        router(h.state.clone())
+            .oneshot(list_request(
+                "org.tangled.org.listMembers",
+                org.as_ref(),
+                &[],
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body["items"],
+        json!([{
+            "subject": member.as_ref(),
+            "role": ["member"],
+            "createdAt": "2026-06-03T12:00:00Z",
+            "uri": format!("at://{}/org.tangled.org.member/{}", org.as_ref(), member.as_ref()),
+            "cid": CID,
+        }])
+    );
+
+    let (_, body) = json_response(
+        router(h.state.clone())
+            .oneshot(list_request(
+                "org.tangled.org.listMembers",
+                other_org.as_ref(),
+                &[],
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(body["items"], json!([]));
+}
+
 #[tokio::test]
 async fn list_recipients_entity_subject_returns_subscriber_dids() {
     let h = Harness::new().await;

@@ -26,6 +26,8 @@ use crate::org_tangled::graph::follow::Follow;
 use crate::org_tangled::graph::vouch::Vouch;
 use crate::org_tangled::key::ssh_key::SshKey;
 use crate::org_tangled::label::definition::Definition as LabelDefinitionRecord;
+use crate::org_tangled::org::member::Member;
+use crate::org_tangled::org::member_acceptance::MemberAcceptance;
 use crate::org_tangled::repo::artifact::Artifact as RepoArtifact;
 use crate::org_tangled::repo::declaration::Declaration;
 use crate::org_tangled::repo::manifest::{Manifest, ManifestSource};
@@ -78,6 +80,8 @@ pub enum Record {
     Ticket(Ticket<DefaultStr>),
     Patch(Patch<DefaultStr>),
     SnippetString(SnippetString<DefaultStr>),
+    Member(Member<DefaultStr>),
+    Acceptance(MemberAcceptance<DefaultStr>),
 }
 
 pub fn normalize_legacy_titles(bytes: &[u8]) -> Option<Vec<u8>> {
@@ -152,6 +156,8 @@ impl Record {
             "org.tangled.track.ticket" => parse!(Ticket),
             "org.tangled.review.patch" => parse!(Patch),
             "org.tangled.snippet.string" => parse!(SnippetString),
+            "org.tangled.org.member" => parse!(Member),
+            "org.tangled.org.memberAcceptance" => parse!(Acceptance),
             other => Err(ExtractError::UnknownCollection(
                 Nsid::new_owned(other).expect("a validated NSID should revalidate"),
             )),
@@ -224,6 +230,8 @@ impl Record {
                 };
                 Ok(snippet.validate()?)
             }
+            Self::Member(r) => Ok(r.validate()?),
+            Self::Acceptance(r) => Ok(r.validate()?),
         }
     }
 
@@ -246,6 +254,8 @@ impl Record {
             Self::Ticket(_) => "org.tangled.track.ticket",
             Self::Patch(_) => "org.tangled.review.patch",
             Self::SnippetString(_) => "org.tangled.snippet.string",
+            Self::Member(_) => "org.tangled.org.member",
+            Self::Acceptance(_) => "org.tangled.org.memberAcceptance",
         };
         nsid_static(s)
     }
@@ -299,6 +309,8 @@ impl Record {
             Self::Ticket(r) => Some(&r.created_at),
             Self::Patch(r) => Some(&r.created_at),
             Self::SnippetString(r) => Some(&r.created_at),
+            Self::Member(r) => Some(&r.created_at),
+            Self::Acceptance(r) => Some(&r.created_at),
         }
     }
 
@@ -331,12 +343,16 @@ impl Record {
             Self::Repo(r) => Ok(repo_edges(source, r)),
             Self::SnippetString(_) => Ok(owner_self_edges("org.tangled.snippet.string", source)),
             Self::Vouch(r) => vouch_edges(source, r),
+            Self::Member(_) => Ok(owner_self_edges(ORG_MEMBER_KIND, source)),
+            Self::Acceptance(_) => Ok(owner_self_edges(ORG_ACCEPTANCE_KIND, source)),
             Self::Profile(_) | Self::Declaration(_) | Self::GitRefs(_) => Ok(Vec::new()),
         }
     }
 }
 
 pub const REPO_SOURCE_EDGE_KIND: &str = "sh.tangled.repo.source";
+pub const ORG_MEMBER_KIND: &str = "org.tangled.org.member";
+pub const ORG_ACCEPTANCE_KIND: &str = "org.tangled.org.memberAcceptance";
 
 fn validate_opt<T: LexiconSchema>(field: Option<&T>) -> Result<(), ConstraintError> {
     field.map_or(Ok(()), T::validate)
@@ -371,6 +387,16 @@ fn one_edge(kind: &'static str, subject: SubjectRef, source: &AtUri<DefaultStr>)
         source: source.clone(),
         sort_micros: 0,
     }]
+}
+
+fn rkey_did_edge(kind: &'static str, source: &AtUri<DefaultStr>) -> Vec<Edge> {
+    let Some(rkey) = source.rkey() else {
+        return Vec::new();
+    };
+    let Ok(subject) = Did::<DefaultStr>::new_owned(rkey.as_ref()) else {
+        return Vec::new();
+    };
+    one_edge(kind, SubjectRef::Did(subject), source)
 }
 
 const GLOBAL_KINDS: &[&str] = &[
@@ -515,17 +541,7 @@ fn follow_edges(
     source: &AtUri<DefaultStr>,
     _record: &Follow<DefaultStr>,
 ) -> Result<Vec<Edge>, ExtractError> {
-    let Some(rkey) = source.rkey() else {
-        return Ok(Vec::new());
-    };
-    let Ok(subject) = Did::<DefaultStr>::new_owned(rkey.as_ref()) else {
-        return Ok(Vec::new());
-    };
-    Ok(one_edge(
-        "org.tangled.graph.follow",
-        SubjectRef::Did(subject),
-        source,
-    ))
+    Ok(rkey_did_edge("org.tangled.graph.follow", source))
 }
 
 // owned by the repo, keyed by the collaborator's did
@@ -562,17 +578,7 @@ fn vouch_edges(
     source: &AtUri<DefaultStr>,
     _record: &Vouch<DefaultStr>,
 ) -> Result<Vec<Edge>, ExtractError> {
-    let Some(rkey) = source.rkey() else {
-        return Ok(Vec::new());
-    };
-    let Ok(vouchee) = Did::<DefaultStr>::new_owned(rkey.as_ref()) else {
-        return Ok(Vec::new());
-    };
-    Ok(one_edge(
-        "org.tangled.graph.vouch",
-        SubjectRef::Did(vouchee),
-        source,
-    ))
+    Ok(rkey_did_edge("org.tangled.graph.vouch", source))
 }
 
 pub const TICKET_ISSUE_KIND: &str = "org.tangled.track.ticket.issue";
@@ -709,6 +715,27 @@ mod tests {
                     &did_subj("did:plc:nel")
                 ),
             ]
+        );
+    }
+
+    #[test]
+    fn member_record_uses_org_repo_as_primary_key() {
+        let edges = extract_full(
+            "org.tangled.org.member",
+            "at://did:plc:abalone/org.tangled.org.member/did:plc:nel",
+            json!({
+                "$type": "org.tangled.org.member",
+                "createdAt": "2026-05-01T00:00:00Z",
+                "role": ["member"]
+            }),
+        );
+        let keys: Vec<(&str, &SubjectRef)> = edges
+            .iter()
+            .map(|e| (e.kind.as_ref(), &e.subject))
+            .collect();
+        assert_eq!(
+            keys,
+            vec![("org.tangled.org.member", &did_subj("did:plc:abalone"))]
         );
     }
 

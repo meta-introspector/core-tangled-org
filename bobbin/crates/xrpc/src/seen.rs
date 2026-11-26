@@ -202,6 +202,10 @@ impl Edges {
             .filter(|source| self.shows(source))
     }
 
+    pub(crate) fn has_source(&self, key: &EdgeKey, source: &AtUri<DefaultStr>) -> bool {
+        self.store_for(key).has_source(key, source) && self.shows(source)
+    }
+
     pub(crate) fn viewer_reactions(
         &self,
         keys: &[EdgeKey],

@@ -43,7 +43,7 @@ use bobbin_space_sync::{
     track_served, track_updating,
 };
 use bobbin_types::edges::{
-    REPO_SOURCE_EDGE_KIND, SUBSCRIPTION_IGNORE_KIND, normalize_legacy_titles,
+    ORG_ACCEPTANCE_KIND, REPO_SOURCE_EDGE_KIND, SUBSCRIPTION_IGNORE_KIND, normalize_legacy_titles,
 };
 use bobbin_types::edges::{TICKET_ISSUE_KIND, TICKET_PULL_KIND, ticket_editor};
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
@@ -62,6 +62,7 @@ use bobbin_types::org_tangled::key::ssh_key::{SshKey, SshKeyGetRecordOutput, Ssh
 use bobbin_types::org_tangled::label::definition::{
     Definition as LabelDefinition, DefinitionRecord as LabelDefinitionRecord,
 };
+use bobbin_types::org_tangled::org::member::{Member, MemberRecord};
 use bobbin_types::org_tangled::repo::artifact::{Artifact, ArtifactRecord, ArtifactSubject};
 use bobbin_types::org_tangled::repo::manifest::{
     Manifest, ManifestGetRecordOutput, ManifestRecord,
@@ -633,6 +634,7 @@ pub fn router_and_served(state: AppState) -> (Router, Vec<String>) {
         .route("/xrpc/org.tangled.graph.listFollows", get(list_follows))
         .route("/xrpc/org.tangled.graph.countFollows", get(count_follows))
         .route("/xrpc/org.tangled.graph.getFollow", get(get_follow))
+        .route("/xrpc/org.tangled.org.listMembers", get(list_members))
         .route("/xrpc/org.tangled.repo.listIssues", get(list_issues))
         .route("/xrpc/org.tangled.repo.countIssues", get(count_issues))
         .route("/xrpc/org.tangled.repo.listPulls", get(list_pulls))
@@ -1415,6 +1417,17 @@ struct CollaboratorListItem {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct MemberListItem {
+    subject: Did<DefaultStr>,
+    created_at: Datetime,
+    role: Vec<DefaultStr>,
+    uri: AtUri<DefaultStr>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cid: Option<Cid<DefaultStr>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct StatefulItem<V> {
     #[serde(flatten)]
     view: RecordView<V>,
@@ -1559,6 +1572,7 @@ edge_kinds! {
     "org.tangled.repo.manifest" => ManifestRecord, SubjectShape::BareDid;
     "org.tangled.repo.artifact" => ArtifactRecord, SubjectShape::BareDid, mirror ArtifactBy;
     "org.tangled.graph.collaborator" => CollaboratorRecord, SubjectShape::BareDid, mirror CollaboratorBy;
+    "org.tangled.org.member" => MemberRecord, SubjectShape::BareDid;
     "org.tangled.snippet.string" => SnippetStringRecord, SubjectShape::BareDid;
     "org.tangled.feed.subscription" => SubscriptionRecord, SubjectShape::BareDidOrAnyAtUri;
     "org.tangled.review.patch" => PatchRecord, SubjectShape::Collection("org.tangled.track.ticket");
@@ -2864,6 +2878,53 @@ async fn count_collaborators(
 ) -> Result<Json<CountResponse>, XrpcError> {
     let state = state.seen_by(auth_did(&auth).as_ref());
     count_for::<CollaboratorRecord>(&state, q).map(Json)
+}
+
+async fn list_members(
+    State(state): State<AppState>,
+    XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
+) -> Result<Response, XrpcError> {
+    let (page, nsid) = record_edge_page::<MemberRecord, NoFilter>(&state, &q)?;
+    let permit = state.heavy_permit()?;
+    let edges = state.edges.clone();
+    let views = hydrate_record_stream::<Member<DefaultStr>>(
+        &state,
+        nsid,
+        page.items,
+        HitProvenance::Indexed,
+    )
+    .try_filter_map(move |view| {
+        let item = member_list_item(&edges, view);
+        async move { Ok(item) }
+    });
+    Ok(json_stream::<MemberListItem, _>(
+        "items",
+        views,
+        paged_tail(page.next.map(PageToken::encode_token), None),
+        permit,
+    ))
+}
+
+fn member_list_item(
+    edges: &Edges,
+    view: RecordView<Member<DefaultStr>>,
+) -> Option<MemberListItem> {
+    let RecordView { uri, cid, value } = view;
+    let subject = rkey_did(&uri)?;
+    let org = authority_did(&uri)?;
+    let acceptance = AtUri::from_parts_owned(subject.as_str(), ORG_ACCEPTANCE_KIND, org.as_str())
+        .ok()?;
+    let key = EdgeKey::new(
+        nsid_static(ORG_ACCEPTANCE_KIND),
+        SubjectRef::Did(subject.clone()),
+    );
+    edges.has_source(&key, &acceptance).then_some(MemberListItem {
+        subject,
+        created_at: value.created_at,
+        role: value.role,
+        uri,
+        cid,
+    })
 }
 
 async fn list_repos(

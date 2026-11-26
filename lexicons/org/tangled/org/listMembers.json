@@ -1,0 +1,87 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.org.listMembers",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Listing an organization's public members. Should be semantically meaning that both org.tangled.org.member record exists on the org's PDS, *and* the member themselves have made an org.tangled.org.memberAcceptance record.",
+      "parameters": {
+        "type": "params",
+        "required": ["subject"],
+        "properties": {
+          "subject": {
+            "type": "string",
+            "format": "did",
+            "description": "Org DID that we should list the members of."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Pagination cursor"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Absolute offset for random-access pagination. Mutually exclusive with cursor."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "default": 50
+          },
+          "order": {
+            "type": "string",
+            "knownValues": ["asc", "desc"],
+            "default": "desc",
+            "description": "Sort direction by createdAt."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["items"],
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": { "type": "ref", "ref": "#listItem" }
+            },
+            "cursor": { "type": "string" }
+          }
+        }
+      }
+    },
+    "listItem": {
+      "type": "object",
+      "required": ["subject", "createdAt", "role", "uri"],
+      "properties": {
+        "subject": {
+          "type": "string",
+          "format": "did",
+          "description": "DID of a given member."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "datetime",
+          "description": "When the org instantiated membership."
+        },
+        "role": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Roles that the org has granted for the member, as written on the member record."
+        },
+        "uri": {
+          "type": "string",
+          "format": "at-uri",
+          "description": "AT-URI of the org's member record."
+        },
+        "cid": {
+          "type": "string",
+          "format": "cid",
+          "description": "CID of the org's member record."
+        }
+      }
+    }
+  }
+}
