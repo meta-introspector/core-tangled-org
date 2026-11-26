@@ -523,20 +523,24 @@ async fn published_space_retiring() {
     fixture.worker.round().await;
     assert!(fixture.index.contains(&did(REPO)));
 
-    fixture.claims.upsert_manifest(
-        &at(&format!("at://{REPO}/{MANIFEST}/self")),
-        &did(OWNER),
-        "shell-cove",
-        Vec::new(),
-    );
-    fixture.claims.upsert_declaration(
-        &at(&format!(
-            "at://{OWNER}/org.tangled.repo.declaration/shell-cove"
-        )),
-        &did(REPO),
-    );
-    fixture.worker.round().await;
-    assert!(!fixture.index.contains(&did(REPO)));
+    let declaration = at(&format!(
+        "at://{OWNER}/org.tangled.repo.declaration/shell-cove"
+    ));
+    fixture.claims.upsert_declaration(&declaration, &did(REPO));
+    for (source, still_private) in [(PEER, true), (REPO, false)] {
+        fixture.claims.upsert_manifest(
+            &at(&format!("at://{source}/{MANIFEST}/self")),
+            &did(OWNER),
+            "shell-cove",
+            Vec::new(),
+        );
+        fixture.worker.round().await;
+        assert_eq!(
+            fixture.index.contains(&did(REPO)),
+            still_private,
+            "manifest from {source}"
+        );
+    }
 }
 
 #[tokio::test]
