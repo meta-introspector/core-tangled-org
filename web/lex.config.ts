@@ -49,6 +49,8 @@ export default defineLexiconConfig({
 			"../lexicons/org/tangled/webhook/*.json",
 			"../lexicons/org/tangled/temp/actor/*.json",
 			"../lexicons/org/tangled/temp/git/*.json",
+			"../lexicons/org/tangled/temp/identity/*.json",
+			"../lexicons/org/tangled/temp/repo/getRepoByName.json",
 			"../lexicons/org/tangled/temp/server/*.json",
 			"../lexicons/org/tangled/temp/viewer/*.json",
 			"../lexicons/org/tangled/temp/webhook/*.json",

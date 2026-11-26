@@ -586,6 +586,10 @@ pub fn router_and_served(state: AppState) -> (Router, Vec<String>) {
             "/xrpc/org.tangled.temp.repo.getRepoByName",
             get(repo::get_repo_by_name),
         )
+        .route(
+            "/xrpc/org.tangled.temp.identity.resolveActor",
+            get(repo::resolve_actor),
+        )
         .route("/xrpc/org.tangled.actor.getProfile", get(get_profile))
         .route("/xrpc/org.tangled.actor.getProfiles", get(get_profiles))
         .route(
@@ -3948,12 +3952,16 @@ async fn resolve_mini_doc(
         .identity
         .resolve_minidoc(&q.identifier)
         .await
-        .map_err(|error| match error {
-            IdentityResolveError::NotFound => XrpcError::NotFound,
-            IdentityResolveError::Upstream(message) => XrpcError::UpstreamUnavailable(message),
-            IdentityResolveError::Decode(message) => XrpcError::InvalidRecord(message),
-        })?;
+        .map_err(identity_error)?;
     Ok(Json(doc).into_response())
+}
+
+fn identity_error(error: IdentityResolveError) -> XrpcError {
+    match error {
+        IdentityResolveError::NotFound => XrpcError::NotFound,
+        IdentityResolveError::Upstream(message) => XrpcError::UpstreamUnavailable(message),
+        IdentityResolveError::Decode(message) => XrpcError::InvalidRecord(message),
+    }
 }
 
 async fn get_ready(State(state): State<AppState>) -> (StatusCode, Json<CoverageEnvelope>) {
@@ -4312,9 +4320,20 @@ async fn private_for_viewer(
 }
 
 fn no_store(mut response: Response) -> Response {
-    response
-        .headers_mut()
-        .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if !response
+        .headers()
+        .get(CACHE_CONTROL)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            value
+                .split(',')
+                .any(|directive| directive.trim() == "no-store")
+        })
+    {
+        response
+            .headers_mut()
+            .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
     response
 }
 

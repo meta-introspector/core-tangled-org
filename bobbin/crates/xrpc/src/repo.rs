@@ -1,3 +1,12 @@
+use axum::{
+    Json,
+    response::{IntoResponse, Response},
+};
+use bobbin_resolver::MiniDoc;
+use http::{HeaderValue, header::CACHE_CONTROL};
+use jacquard_common::{DefaultStr, types::ident::AtIdentifier};
+use serde::Serialize;
+
 use crate::{
     AppState, Seen, XrpcError, authors, fetch,
     view::{self, build_profile_basic, build_repo_view_basic},
@@ -11,6 +20,7 @@ use bobbin_types::{
             Language,
             manifest::{Manifest, ManifestRecord},
         },
+        temp::identity::resolve_actor::ResolveActorRequest,
         temp::repo::get_repo_by_name::{self, GitInfo},
         track::{
             TicketViewDetailed, TicketViewDetailedBody, TicketViewDetailedTangledLabelsItem,
@@ -34,11 +44,19 @@ pub(crate) async fn get_repo_by_name(
         params.name.as_str(),
     )
     .ok_or(XrpcError::NotFound)?;
-    let (manifest_uri, refs_uri) = (view::manifest_uri(&repo_did), view::refs_uri(&repo_did));
+    let (repo, _) = repo_view(&state, &repo_did).await?;
+    Ok(XrpcResponse(repo))
+}
+
+async fn repo_view(
+    state: &AppState,
+    repo_did: &Did<DefaultStr>,
+) -> Result<(get_repo_by_name::GetRepoByNameOutput, Did<DefaultStr>), XrpcError> {
+    let (manifest_uri, refs_uri) = (view::manifest_uri(repo_did), view::refs_uri(repo_did));
     let (manifest, knot, refs) = tokio::join!(
-        fetch::<ManifestRecord, Manifest>(&state, &manifest_uri),
-        state.identity.repo_knot(&repo_did),
-        fetch::<RefsRecord, Refs>(&state, &refs_uri),
+        fetch::<ManifestRecord, Manifest>(state, &manifest_uri),
+        state.identity.repo_knot(repo_did),
+        fetch::<RefsRecord, Refs>(state, &refs_uri),
     );
     let (body, manifest) = manifest?;
     let refs = match refs {
@@ -46,19 +64,113 @@ pub(crate) async fn get_repo_by_name(
         Err(XrpcError::NotFound) => None,
         Err(e) => return Err(e),
     };
-    Ok(XrpcResponse(get_repo_by_name::GetRepoByNameOutput {
-        uri: body.uri.clone(),
-        cid: Some(body.cid.clone()),
-        value: to_data(&manifest).map_err(|e| XrpcError::Internal(e.to_string()))?,
-        knot: knot.map(Into::into),
-        git: refs.map(|refs| GitInfo {
-            default_branch: refs.default_branch,
-            is_empty: refs.refs.is_empty(),
-            languages: repo_languages(&state, &repo_did),
+    let owner = manifest.declaration.owner.clone();
+    Ok((
+        get_repo_by_name::GetRepoByNameOutput {
+            uri: body.uri.clone(),
+            cid: Some(body.cid.clone()),
+            value: to_data(&manifest).map_err(|e| XrpcError::Internal(e.to_string()))?,
+            knot: knot.map(Into::into),
+            git: refs.map(|refs| GitInfo {
+                default_branch: refs.default_branch,
+                is_empty: refs.refs.is_empty(),
+                languages: repo_languages(state, repo_did),
+                extra_data: Default::default(),
+            }),
             extra_data: Default::default(),
-        }),
-        extra_data: Default::default(),
-    }))
+        },
+        owner,
+    ))
+}
+
+#[derive(Serialize)]
+struct ResolvedActor {
+    actor: MiniDoc,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    repo: Option<get_repo_by_name::GetRepoByNameOutput>,
+}
+
+pub(crate) async fn resolve_actor(
+    Seen(state): Seen,
+    ExtractXrpc(params): ExtractXrpc<ResolveActorRequest>,
+) -> Result<Response, XrpcError> {
+    if let AtIdentifier::Did(did) = &params.identifier
+        && catalogued_repo(&state, did)
+    {
+        if params.name.is_some() {
+            return Err(XrpcError::NotFound);
+        }
+        let (repo, owner, private) = visible_repo_view(&state, did).await?;
+        let actor = actor_doc(&state, &AtIdentifier::Did(owner)).await?;
+        return Ok(actor_response(actor, Some(repo), private));
+    }
+
+    let actor = actor_doc(&state, &params.identifier).await?;
+    if catalogued_repo(&state, &actor.did) {
+        return Err(XrpcError::NotFound);
+    }
+    let Some(name) = params.name else {
+        // repo dids have no handle, so a handle-less did hydrant can't place counts as a repo
+        if actor.handle.as_str() == "handle.invalid"
+            && state.identity.is_repo_did(&actor.did).await != Some(false)
+        {
+            return Err(XrpcError::NotFound);
+        }
+        return Ok(actor_response(actor, None, false));
+    };
+    let did = crate::repo_did(&state.claims, &state.edges, &actor.did, name.as_str())
+        .ok_or(XrpcError::NotFound)?;
+    let (repo, _, private) = visible_repo_view(&state, &did).await?;
+    Ok(actor_response(actor, Some(repo), private))
+}
+
+async fn actor_doc(
+    state: &AppState,
+    identifier: &AtIdentifier<DefaultStr>,
+) -> Result<MiniDoc, XrpcError> {
+    state
+        .identity
+        .resolve_minidoc(identifier)
+        .await
+        .map_err(crate::identity_error)
+}
+
+fn catalogued_repo(state: &AppState, did: &Did<DefaultStr>) -> bool {
+    state.private.knot(did).is_some() || state.claims.is_claimed(&view::manifest_uri(did))
+}
+
+async fn visible_repo_view(
+    state: &AppState,
+    did: &Did<DefaultStr>,
+) -> Result<(get_repo_by_name::GetRepoByNameOutput, Did<DefaultStr>, bool), XrpcError> {
+    let private = state.private.knot(did).is_some();
+    let visible = if private {
+        state.private.permits(did, state.edges.viewer().as_ref())
+    } else {
+        state.claims.is_claimed(&view::manifest_uri(did))
+    };
+    if !visible {
+        return Err(XrpcError::NotFound);
+    }
+    let (repo, owner) = repo_view(state, did).await.map_err(|error| match error {
+        XrpcError::Refused => XrpcError::NotFound,
+        error => error,
+    })?;
+    Ok((repo, owner, private))
+}
+
+fn actor_response(
+    actor: MiniDoc,
+    repo: Option<get_repo_by_name::GetRepoByNameOutput>,
+    private: bool,
+) -> Response {
+    let mut response = Json(ResolvedActor { actor, repo }).into_response();
+    if private {
+        response
+            .headers_mut()
+            .insert(CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    }
+    response
 }
 
 fn repo_languages(state: &AppState, repo_did: &Did) -> Option<Vec<Language>> {

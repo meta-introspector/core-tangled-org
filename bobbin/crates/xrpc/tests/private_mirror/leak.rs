@@ -43,7 +43,7 @@ fn git_answer() -> String {
     .to_string()
 }
 
-/// stands in for knotmirror. only a token for this method that names the private repo gets the
+/// stands in for knotmirror. only a token for this method and that private repo gets the
 /// git content, everything else is answered the way knotmirror answers a repo it can't open
 fn mirror_answer(request: &wiremock::Request) -> ResponseTemplate {
     let get = request.method.as_str() == "GET";
@@ -151,6 +151,17 @@ async fn leaky() -> Leaky {
     seed_edge(&edges, "org.tangled.repo.manifest", OWNER, PUBLIC);
 
     let slingshot = MockServer::start().await;
+    for (did, handle) in [(OWNER, "owner.test"), (CRAB, "crab.test")] {
+        Mock::given(wiremock::matchers::path(
+            "/xrpc/blue.microcosm.identity.resolveMiniDoc",
+        ))
+        .and(wiremock::matchers::query_param("identifier", did))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "did": did, "handle": handle })),
+        )
+        .mount(&slingshot)
+        .await;
+    }
     public_record(
         &slingshot,
         &format!("at://{PUBLIC}/org.tangled.repo.manifest/self"),
@@ -293,7 +304,12 @@ async fn leaky() -> Leaky {
             ("plc", counted(&plc, |_| false).await),
             (
                 "slingshot",
-                counted(&slingshot, missing_ticket_lookup).await,
+                counted(&slingshot, |request| {
+                    // public identity lookups need not have the same timing as local acl refusals
+                    request.url.path() == "/xrpc/blue.microcosm.identity.resolveMiniDoc"
+                        || missing_ticket_lookup(request)
+                })
+                .await,
             ),
         ],
         _km: km,
@@ -480,7 +496,7 @@ fn link(request: &mut Request, token: &str, site: &str, referer: Option<&str>) {
     }
 }
 
-/// callers that name a viewer without a pds token. none of them may count as the owner
+/// callers that say who the viewer is without a pds token. none of them may count as the owner
 fn viewers(keys: &Arc<Keys>) -> Vec<Caller> {
     type Dress = fn(&Keys, &mut Request, &str);
     let dressed: [(&str, Dress); 26] = [
@@ -682,6 +698,16 @@ fn did_param() -> Value {
     json!({ "type": "string", "format": "did" })
 }
 
+fn probe_repo_name(did: &str) -> &'static str {
+    match did {
+        PRIVATE => "Shell-Cove",
+        TWIN => "Shell-Dune",
+        OWN => "Moss-Den",
+        PUBLIC => "kelp-forest",
+        _ => "no-such-repo",
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
     let w = leaky().await;
@@ -739,16 +765,7 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
         service = service.nothing_private(nsid, notice);
     }
     let report = service
-        .names(|did| {
-            match did {
-                PRIVATE => "Shell-Cove",
-                TWIN => "Shell-Dune",
-                OWN => "Moss-Den",
-                PUBLIC => "kelp-forest",
-                _ => "no-such-repo",
-            }
-            .to_owned()
-        })
+        .names(|did| probe_repo_name(did).to_owned())
         .lexicon(query("org.tangled.track.getTicket", json!({ "uri": uri })))
         .lexicon(query(
             "org.tangled.track.getTickets",
@@ -810,6 +827,7 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
         .user("viewer")
         .user("actors")
         .user("identifier")
+        .slot("org.tangled.temp.identity.resolveActor#name", "{name}")
         .user("org.tangled.graph.listFollows#subject")
         .user("org.tangled.graph.countFollows#subject")
         .user("org.tangled.graph.getFollow#subject")
@@ -856,6 +874,17 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
         .value("rev", json!("3jzfcijpj2z2a"))
         .value("ops", json!([]))
         .value("blocks", json!({ "$bytes": "" }))
+        .variant(
+            "org.tangled.temp.identity.resolveActor",
+            "by repo did",
+            |request| {
+                let name = request.query.iter().find(|(key, _)| key == "name").unwrap().1.as_str();
+                let did = [PRIVATE, TWIN, OWN, PUBLIC].into_iter().find(|did| probe_repo_name(did) == name).unwrap_or(UNKNOWN);
+                let mut asked = request.clone();
+                asked.query.retain(|(key, _)| key != "identifier" && key != "name");
+                with_param(&asked, "identifier", did)
+            },
+        )
         .variant(
             "org.tangled.search.query",
             "past the last page",

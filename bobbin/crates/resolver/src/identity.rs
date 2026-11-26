@@ -189,7 +189,7 @@ struct IdentityResolverStats {
 
 #[derive(Clone)]
 struct KnotEntry {
-    knot: Option<String>,
+    identity: crate::hydrant::KnotIdentity,
     expires: Option<Instant>,
 }
 
@@ -288,6 +288,14 @@ impl IdentityResolver {
 
     /// the knot host a repo did names, `None` when it names none or hydrant can't say
     pub async fn repo_knot(&self, did: &Did<DefaultStr>) -> Option<String> {
+        self.knot_identity(did).await?.host
+    }
+
+    pub async fn is_repo_did(&self, did: &Did<DefaultStr>) -> Option<bool> {
+        Some(self.knot_identity(did).await?.is_repo)
+    }
+
+    async fn knot_identity(&self, did: &Did<DefaultStr>) -> Option<crate::hydrant::KnotIdentity> {
         let now = self.clock.as_ref().map(|clock| clock.now_instant());
         let cached = self.knots.read_sync(did, |_, entry| entry.clone());
         if let Some(entry) = cached
@@ -296,12 +304,12 @@ impl IdentityResolver {
                 .zip(now)
                 .is_none_or(|(expires, now)| now < expires)
         {
-            return entry.knot;
+            return Some(entry.identity);
         }
-        let knot = self
+        let identity = self
             .hydrant
             .as_ref()?
-            .repo_knot(did)
+            .knot_identity(did)
             .await
             .inspect_err(|error| debug!(did = did.as_str(), %error, "knot lookup failed"))
             .ok()?;
@@ -309,11 +317,11 @@ impl IdentityResolver {
         self.knots.upsert_sync(
             did.clone(),
             KnotEntry {
-                knot: knot.clone(),
+                identity: identity.clone(),
                 expires,
             },
         );
-        knot
+        Some(identity)
     }
 
     fn enqueue(&self, did: &Did<DefaultStr>) {

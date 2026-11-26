@@ -69,16 +69,28 @@ struct DescribedService {
     endpoint: serde_json::Value,
 }
 
-fn knot_host(did: &Did<DefaultStr>, services: &[DescribedService]) -> Option<String> {
+#[derive(Clone)]
+pub(crate) struct KnotIdentity {
+    pub host: Option<String>,
+    pub is_repo: bool,
+}
+
+fn knot_identity(did: &Did<DefaultStr>, services: &[DescribedService]) -> KnotIdentity {
     let find = |id: &str| {
         services
             .iter()
             .find(|service| service.id == id || service.id.strip_prefix(did.as_str()) == Some(id))
     };
+    let knot = find("#tangled_knot");
     // TODO(post-1.0): remove legacy `#atproto_pds` fallback
-    let service = find("#tangled_knot").or_else(|| find("#atproto_pds"))?;
-    let url = Url::parse(service.endpoint.as_str()?).ok()?;
-    Some(url[url::Position::BeforeHost..url::Position::AfterPort].to_owned())
+    let host = knot.or_else(|| find("#atproto_pds")).and_then(|service| {
+        let url = Url::parse(service.endpoint.as_str()?).ok()?;
+        Some(url[url::Position::BeforeHost..url::Position::AfterPort].to_owned())
+    });
+    KnotIdentity {
+        host,
+        is_repo: knot.is_some(),
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -228,12 +240,19 @@ impl HydrantClient {
 
     /// the host in a did's `#tangled_knot` service, `None` when its doc names no knot
     pub async fn repo_knot(&self, did: &Did<DefaultStr>) -> Result<Option<String>, HydrantError> {
+        Ok(self.knot_identity(did).await?.host)
+    }
+
+    pub(crate) async fn knot_identity(
+        &self,
+        did: &Did<DefaultStr>,
+    ) -> Result<KnotIdentity, HydrantError> {
         // the only hydrant endpoint with the raw doc, the rest are minidocs without services
         let mut url = self.endpoint(["xrpc", "com.atproto.repo.describeRepo"])?;
         url.query_pairs_mut().append_pair("repo", did.as_str());
         let bytes = self.get(url, MAX_BODY_BYTES).await?;
         let described = serde_json::from_slice::<DescribedRepo>(&bytes)?;
-        Ok(knot_host(did, &described.did_doc.service))
+        Ok(knot_identity(did, &described.did_doc.service))
     }
 
     async fn get(&self, url: Url, limit: u64) -> Result<BytesMut, HydrantError> {

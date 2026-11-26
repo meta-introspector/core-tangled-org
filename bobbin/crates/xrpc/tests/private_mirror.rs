@@ -600,6 +600,261 @@ async fn snapshot(
 }
 
 #[tokio::test]
+async fn resolves_actors_without_revealing_hidden_repos() {
+    use bobbin_resolver::{HydrantClient, IdentityResolver};
+    use bobbin_runtime::ReqwestHttp;
+    use wiremock::matchers::{path, query_param};
+
+    const ROUTE: &str = "org.tangled.temp.identity.resolveActor";
+    const WEB_REPO: &str = "did:web:unindexed-knot.example:repo";
+    const HANDLELESS: &str = "did:plc:handleless";
+    const UNCLASSIFIED: &str = "did:plc:unclassified";
+    let hydrant = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(503))
+        .with_priority(100)
+        .mount(&hydrant)
+        .await;
+    let hydrant_url = Url::parse(&hydrant.uri()).unwrap();
+    let w = world_with(|state| {
+        let hydrant =
+            HydrantClient::new(hydrant_url, ReqwestHttp::shared(reqwest::Client::new())).unwrap();
+        let identity = IdentityResolver::with_slingshot(
+            state.slingshot.clone(),
+            Arc::new(SystemClock::new()),
+            RuntimeHasher::default(),
+        )
+        .with_hydrant(hydrant);
+        state.with_identity(Arc::new(identity))
+    })
+    .await;
+
+    for (identifier, did, handle, pds, is_repo) in [
+        ("nel.test", OWNER, "nel.test", "https://pds.example", false),
+        (OWNER, OWNER, "nel.test", "https://pds.example", false),
+        (
+            HANDLELESS,
+            HANDLELESS,
+            "handle.invalid",
+            "https://pds.example",
+            false,
+        ),
+        (
+            UNCLASSIFIED,
+            UNCLASSIFIED,
+            "handle.invalid",
+            "https://pds.example",
+            false,
+        ),
+        (
+            PRIVATE,
+            PRIVATE,
+            "handle.invalid",
+            "https://knot.example",
+            true,
+        ),
+        (
+            PUBLIC,
+            PUBLIC,
+            "handle.invalid",
+            "https://knot.example",
+            true,
+        ),
+        (
+            WEB_REPO,
+            WEB_REPO,
+            "handle.invalid",
+            "https://knot.example",
+            true,
+        ),
+    ] {
+        Mock::given(method("GET"))
+            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
+            .and(query_param("identifier", identifier))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({"did": did, "handle": handle, "pds": pds})),
+            )
+            .mount(&w.slingshot)
+            .await;
+        if identifier != did || matches!(did, OWNER | UNCLASSIFIED) {
+            continue;
+        }
+        let mut services = vec![json!({"id": "#atproto_pds", "serviceEndpoint": pds})];
+        if is_repo {
+            services.push(json!({"id": format!("{did}#tangled_knot"), "serviceEndpoint": pds}));
+        }
+        Mock::given(method("GET"))
+            .and(path("/xrpc/com.atproto.repo.describeRepo"))
+            .and(query_param("repo", did))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({"didDoc": {"id": did, "service": services}})),
+            )
+            .mount(&hydrant)
+            .await;
+    }
+    common::claim_in(&w.claims, PUBLIC, OWNER, "public-repo");
+    let public_uri = format!("at://{PUBLIC}/org.tangled.repo.manifest/self");
+    public_record(
+        &w.slingshot,
+        &public_uri,
+        json!({
+            "$type": "org.tangled.repo.manifest",
+            "declaration": {"owner": OWNER, "name": "public-repo"},
+            "createdAt": "2026-11-10T00:00:00Z"
+        }),
+    )
+    .await;
+
+    for (identifier, did) in [
+        ("nel.test", OWNER),
+        (OWNER, OWNER),
+        (HANDLELESS, HANDLELESS),
+    ] {
+        let answer = snapshot(
+            w.get(ROUTE, &format!("identifier={identifier}"), None)
+                .await,
+            UNKNOWN,
+        )
+        .await;
+        assert_eq!(answer.0, StatusCode::OK, "{identifier}: {answer:?}");
+        let body: Value = serde_json::from_str(&answer.2).unwrap();
+        assert_eq!(body["actor"]["did"], did);
+        assert!(body.get("repo").is_none());
+        assert!(
+            !answer
+                .1
+                .iter()
+                .any(|(name, value)| name == "cache-control" && value.contains("no-store"))
+        );
+    }
+
+    common::claim_in(&w.claims, PUBLIC_TOO, UNCLASSIFIED, "accessible");
+    public_record(
+        &w.slingshot,
+        &format!("at://{PUBLIC_TOO}/org.tangled.repo.manifest/self"),
+        json!({
+            "$type": "org.tangled.repo.manifest",
+            "declaration": {"owner": UNCLASSIFIED, "name": "accessible"},
+            "createdAt": "2026-11-10T00:00:00Z"
+        }),
+    )
+    .await;
+    let named = w
+        .get(
+            ROUTE,
+            &format!("identifier={UNCLASSIFIED}&name=accessible"),
+            None,
+        )
+        .await;
+    assert_eq!(
+        named.status(),
+        StatusCode::OK,
+        "the name lookup does not need a raw did doc"
+    );
+    let named: Value =
+        serde_json::from_slice(&to_bytes(named.into_body(), 1 << 20).await.unwrap()).unwrap();
+    assert_eq!(named["actor"]["did"], UNCLASSIFIED);
+    assert_eq!(named["repo"]["value"]["declaration"]["name"], "accessible");
+
+    let member = w.minted(&w.helper).await;
+    for (query, private) in [
+        (format!("identifier={PUBLIC}"), false),
+        (format!("identifier={OWNER}&name=public-repo"), false),
+        ("identifier=nel.test&name=public-repo".to_owned(), false),
+        (format!("identifier={PRIVATE}"), true),
+        (format!("identifier={OWNER}&name=Shell-Cove"), true),
+    ] {
+        let headers = if private {
+            vec![(VIEWER_HEADER, member.as_str())]
+        } else {
+            vec![]
+        };
+        let response = w.viewing(ROUTE, &query, &headers).await;
+        assert_eq!(response.status(), StatusCode::OK, "{query}");
+        if private {
+            assert_eq!(response.headers()["cache-control"], "private, no-store");
+        }
+        let body: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 1 << 20).await.unwrap())
+                .unwrap();
+        assert_eq!(body["actor"]["did"], OWNER);
+        let repo = if private { PRIVATE } else { PUBLIC };
+        assert_eq!(
+            body["repo"]["uri"],
+            format!("at://{repo}/org.tangled.repo.manifest/self")
+        );
+    }
+
+    let stranger = w.minted(&w.stranger).await;
+    for headers in [vec![], vec![(VIEWER_HEADER, stranger.as_str())]] {
+        let missing = snapshot(
+            w.viewing(ROUTE, &format!("identifier={UNKNOWN}"), &headers)
+                .await,
+            UNKNOWN,
+        )
+        .await;
+        assert_eq!(missing.0, StatusCode::NOT_FOUND);
+        assert_eq!(
+            serde_json::from_str::<Value>(&missing.2).unwrap()["error"],
+            "RecordNotFound"
+        );
+        for query in [
+            "identifier=unknown.test".to_owned(),
+            format!("identifier={PRIVATE}"),
+            format!("identifier={WEB_REPO}"),
+            format!("identifier={UNCLASSIFIED}"),
+            format!("identifier={OWNER}&name=Shell-Cove"),
+            format!("identifier={OWNER}&name=missing"),
+            format!("identifier={PUBLIC}&name=public-repo"),
+            format!("identifier={PRIVATE}&name=Shell-Cove"),
+        ] {
+            let answer = snapshot(w.viewing(ROUTE, &query, &headers).await, UNKNOWN).await;
+            assert_eq!(answer, missing, "{query}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn actor_resolution_preserves_upstream_errors() {
+    use wiremock::matchers::{path, query_param};
+
+    let w = world().await;
+    for (identifier, fixture, error) in [
+        (
+            "unavailable.test",
+            ResponseTemplate::new(503),
+            "UpstreamFailed",
+        ),
+        (
+            "invalid.test",
+            ResponseTemplate::new(200).set_body_json(json!({})),
+            "InvalidRecord",
+        ),
+    ] {
+        Mock::given(method("GET"))
+            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
+            .and(query_param("identifier", identifier))
+            .respond_with(fixture)
+            .mount(&w.slingshot)
+            .await;
+        let response = w
+            .get(
+                "org.tangled.temp.identity.resolveActor",
+                &format!("identifier={identifier}"),
+                None,
+            )
+            .await;
+        assert_eq!(response.status(), StatusCode::BAD_GATEWAY, "{identifier}");
+        let payload: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 1 << 20).await.unwrap())
+                .unwrap();
+        assert_eq!(payload["error"], error);
+    }
+}
+
+#[tokio::test]
 async fn a_private_archive_redirect_names_its_repo_and_ref_and_is_no_store() {
     let w = world().await;
     for rev in [COMMIT, "main"] {
