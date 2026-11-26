@@ -1,6 +1,7 @@
 package xrpc
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"path"
@@ -19,6 +20,8 @@ const TokenProtocol = "tangled.token"
 
 // no repo has this did, refused reads ask about it to get an unknown repo's answer
 const unknownRepo = "did:web:invalid"
+
+type privateReaderKey struct{}
 
 // pipeline ids are guessable tids. private repos need a read token the knot minted for this repo and method
 func (x *Xrpc) privateReads(next http.Handler) http.Handler {
@@ -41,31 +44,54 @@ func (x *Xrpc) privateReads(next http.Handler) http.Handler {
 			return
 		}
 
-		if err := x.verifyReader(r, repo); err != nil {
+		if actor, err := x.repoReadController(r, repo); err != nil {
 			// any error of our own here would show the repo is private
 			r = r.Clone(r.Context())
 			q := r.URL.Query()
 			q.Set("repo", unknownRepo)
 			r.URL.RawQuery = q.Encode()
+		} else {
+			r = r.WithContext(context.WithValue(r.Context(), privateReaderKey{}, actor))
 		}
 		next.ServeHTTP(w, r)
 	})
 }
 
-func (x *Xrpc) verifyReader(r *http.Request, repo syntax.DID) error {
+func (x *Xrpc) canReadPrivateHistory(r *http.Request, repo syntax.DID) bool {
+	ctx := r.Context()
+	actor, verified := ctx.Value(privateReaderKey{}).(syntax.DID)
+	if !verified {
+		// once the repo is public anyone can mint its read token, so it proves nothing about membership
+		actor, _ = x.repoReadController(r, repo)
+	}
+	if actor == "" {
+		return false
+	}
+	stored, err := x.Db.GetRepoByDid(repo)
+	if err != nil {
+		return false
+	}
+	allowed, err := x.privateMember(ctx, actor, stored)
+	return err == nil && allowed
+}
+
+func (x *Xrpc) repoReadController(r *http.Request, repo syntax.DID) (syntax.DID, error) {
 	token := tokenOf(r)
 	if claimed, ok := serviceauth.ClaimedIssuer(token); !ok || claimed != repo || x.ServiceAuth == nil {
-		return errors.New("no read token for this repo")
+		return "", errors.New("no read token for this repo")
 	}
 	lxm, err := syntax.ParseNSID(path.Base(r.URL.Path))
 	if err != nil {
-		return err
+		return "", err
 	}
-	issuer, err := x.ServiceAuth.VerifyHeld(r.Context(), token, lxm)
-	if err == nil && issuer != repo {
-		return errors.New("token is for another repo")
+	issuer, controller, err := x.ServiceAuth.VerifyHeldController(r.Context(), token, lxm)
+	if err != nil {
+		return "", err
 	}
-	return err
+	if issuer != repo {
+		return "", errors.New("token is for another repo")
+	}
+	return controller, nil
 }
 
 func tokenOf(r *http.Request) string {

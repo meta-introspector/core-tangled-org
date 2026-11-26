@@ -56,7 +56,7 @@ func (e *prPipelineEnv) patchAs(rkey, ticket, head string, editor syntax.DID) {
 
 func prPipelines(t *testing.T, n *node) []*models.PipelineRecord {
 	t.Helper()
-	records, _, _, err := n.s.db.QueryPipelines(context.Background(), testRepoDid.String(), nil, "", []string{"pull_request"}, 100)
+	records, _, _, err := n.s.db.QueryPipelines(context.Background(), testRepoDid.String(), nil, "", []string{"pull_request"}, 100, true)
 	if err != nil {
 		t.Fatal(err)
 	}

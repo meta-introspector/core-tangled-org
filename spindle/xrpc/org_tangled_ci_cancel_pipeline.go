@@ -47,7 +47,7 @@ func (x *Xrpc) handleOrgTangledCiCancelPipeline(w http.ResponseWriter, r *http.R
 	}
 	// the actor is only authorized against input.Repo, so make sure the
 	// pipeline actually belongs to it before cancelling anything
-	p, err := x.repoPipeline(r.Context(), repoDid, models.PipelineId(input.Pipeline))
+	p, err := x.repoPipeline(r.Context(), repoDid, models.PipelineId(input.Pipeline), true)
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(pipelineNotFound(fmt.Errorf("pipeline %s not found", input.Pipeline)))
 		return

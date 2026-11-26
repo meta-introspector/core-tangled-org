@@ -187,6 +187,7 @@ type StoredPipeline struct {
 	RepoDid    string
 	Spec       *workflow.PipelineSpec
 	SourceRepo *workflow.TriggerRepo
+	PrivateRun bool
 	// it was blocked when it was created, approved since or not
 	NeededApproval bool
 	// approving turns every blocked workflow pending at once. a cancel never does
@@ -198,8 +199,8 @@ func (d *DB) GetStoredPipeline(id models.PipelineId) (*StoredPipeline, error) {
 	var out StoredPipeline
 	var spec, sourceRepo sql.NullString
 	if err := d.QueryRow(
-		`select repo_did, spec, source_repo from pipelines where pipeline_id = ?`, id,
-	).Scan(&out.RepoDid, &spec, &sourceRepo); err != nil {
+		`select repo_did, spec, source_repo, private_run from pipelines where pipeline_id = ?`, id,
+	).Scan(&out.RepoDid, &spec, &sourceRepo, &out.PrivateRun); err != nil {
 		return nil, err
 	}
 	if spec.Valid {

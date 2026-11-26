@@ -20,7 +20,7 @@ func (x *Xrpc) handleOrgTangledCiGetPipeline(w http.ResponseWriter, r *http.Requ
 		writeError(w, invalidRequest(fmt.Errorf("pipeline is required")), http.StatusBadRequest)
 		return
 	}
-	p, err := x.repoPipeline(r.Context(), repo, models.PipelineId(pipeline))
+	p, err := x.repoPipeline(r.Context(), repo, models.PipelineId(pipeline), x.canReadPrivateHistory(r, repo))
 	if err != nil {
 		if err == sql.ErrNoRows {
 			writeError(w, pipelineNotFound(err), http.StatusNotFound)

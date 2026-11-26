@@ -685,7 +685,7 @@ func addTestSecret(t *testing.T, s *Spindle, repo syntax.DID) {
 
 func (n *node) pipelines(repo syntax.DID) int {
 	n.t.Helper()
-	records, _, _, err := n.s.db.QueryPipelines(context.Background(), repo.String(), nil, "", nil, 100)
+	records, _, _, err := n.s.db.QueryPipelines(context.Background(), repo.String(), nil, "", nil, 100, true)
 	if err != nil {
 		n.t.Fatal(err)
 	}

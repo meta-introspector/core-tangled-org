@@ -1421,6 +1421,15 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 	}); err != nil {
 		return err
 	}
+	if err := orm.RunMigration(conn, logger, "private-pipeline-runs", func(tx *sql.Tx) error {
+		if err := addColumnIfMissing(tx, "pipelines", "private_run", "integer not null default 0"); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`update pipelines set private_run = 1 where repo_did in (select repo_did from private_repos)`)
+		return err
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 

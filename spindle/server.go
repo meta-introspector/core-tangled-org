@@ -1642,6 +1642,7 @@ func (s *Spindle) RetryPipeline(ctx context.Context, actor, repoDid syntax.DID, 
 	if err != nil {
 		return "", fmt.Errorf("creating pipeline: %w", err)
 	}
+	record.PrivateRun = stored.PrivateRun
 	if err := s.processPipeline(ctx, repoDid, tpl, record, stored.SourceRepo, false); err != nil {
 		return "", err
 	}

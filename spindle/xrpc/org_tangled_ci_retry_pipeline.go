@@ -44,7 +44,7 @@ func (x *Xrpc) handleOrgTangledCiRetryPipeline(w http.ResponseWriter, r *http.Re
 	}
 	pipelineId := models.PipelineId(input.Pipeline)
 	// the actor is only authorized against input.Repo, so the pipeline has to belong to it
-	_, err := x.repoPipeline(r.Context(), repoDid, pipelineId)
+	_, err := x.repoPipeline(r.Context(), repoDid, pipelineId, true)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, pipelineNotFound(err), http.StatusNotFound)
 		return

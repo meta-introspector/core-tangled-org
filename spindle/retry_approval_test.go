@@ -2,6 +2,7 @@ package spindle
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,7 @@ import (
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/idresolver"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/workflow"
 )
 
 // calls the spindle's own xrpc router as the repo owner, signed like the web signs
@@ -91,4 +93,47 @@ func TestRetryNeedsTheRunToHaveBeenApproved(t *testing.T) {
 		t.Fatal(err)
 	}
 	ok("retrying a running run", org_tangled.CiRetryPipelineNSID, running.ID)
+}
+
+func TestRetryPipelinePrivacy(t *testing.T) {
+	e := newPushEnv(t)
+	s := e.n.s
+	ctx := context.Background()
+	sha := e.repo.commit(t)
+	inputs := []*workflow.TriggerPair{{Key: "build", Value: "test"}}
+
+	for _, tt := range []struct {
+		name            string
+		originalPrivate bool
+		targetPrivate   bool
+		wantPrivate     bool
+	}{
+		{name: "private run after publish", originalPrivate: true, wantPrivate: true},
+		{name: "public run now private", targetPrivate: true, wantPrivate: true},
+		{name: "public run still public"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := s.db.SetRepoPrivate(testRepoDid, tt.originalPrivate); err != nil {
+				t.Fatal(err)
+			}
+			original, err := s.TriggerManual(ctx, testOwner, testRepoDid, sha, "", nil, inputs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := s.db.PipelineRunPrivate(ctx, original); err != nil || got != tt.originalPrivate {
+				t.Fatalf("original private = %t, err = %v; want %t", got, err, tt.originalPrivate)
+			}
+
+			if err := s.db.SetRepoPrivate(testRepoDid, tt.targetPrivate); err != nil {
+				t.Fatal(err)
+			}
+			retry, err := s.RetryPipeline(ctx, testOwner, testRepoDid, original, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := s.db.PipelineRunPrivate(ctx, retry); err != nil || got != tt.wantPrivate {
+				t.Fatalf("retry private = %t, err = %v; want %t", got, err, tt.wantPrivate)
+			}
+		})
+	}
 }

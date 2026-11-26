@@ -225,8 +225,8 @@ func pipelineNotFound(err error) xrpcerr.XrpcError {
 }
 
 // pipeline ids are spindle-wide, so a pipeline of another repo reads as missing
-func (x *Xrpc) repoPipeline(ctx context.Context, repo syntax.DID, id models.PipelineId) (*models.PipelineRecord, error) {
-	p, err := x.Db.GetPipeline(ctx, id)
+func (x *Xrpc) repoPipeline(ctx context.Context, repo syntax.DID, id models.PipelineId, includePrivate bool) (*models.PipelineRecord, error) {
+	p, err := x.Db.GetVisiblePipeline(ctx, id, includePrivate)
 	if err != nil {
 		return nil, err
 	}

@@ -168,6 +168,10 @@ func (x *Xrpc) includePipelineVisibility(ctx context.Context, records ...*models
 	}
 	seen := make(map[string]struct{})
 	for _, p := range records {
+		if p != nil && p.PrivateRun {
+			observability.SetRequestVisibility(ctx, observability.VisibilityPrivate)
+			return
+		}
 		if p == nil || p.SourceRepo == nil || *p.SourceRepo == "" || *p.SourceRepo == p.RepoDID {
 			continue
 		}

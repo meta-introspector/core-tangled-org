@@ -29,7 +29,7 @@ func (x *Xrpc) handleOrgTangledCiQueryPipelines(w http.ResponseWriter, r *http.R
 		limit = parsed
 	}
 	cursor := q.Get("cursor")
-	pipelines, nextCursor, total, err := x.Db.QueryPipelines(r.Context(), repo.String(), q["commits"], cursor, normalizeOrgTriggerKinds(q["triggers"]), limit)
+	pipelines, nextCursor, total, err := x.Db.QueryPipelines(r.Context(), repo.String(), q["commits"], cursor, normalizeOrgTriggerKinds(q["triggers"]), limit, x.canReadPrivateHistory(r, repo))
 	if err != nil {
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return

@@ -12,12 +12,15 @@ import (
 	"tangled.org/core/spindle/models"
 )
 
-func (d *DB) QueryPipelines(ctx context.Context, repoDID string, commits []string, cursor string, kinds []string, limit int) ([]*models.PipelineRecord, string, int64, error) {
+func (d *DB) QueryPipelines(ctx context.Context, repoDID string, commits []string, cursor string, kinds []string, limit int, includePrivate bool) ([]*models.PipelineRecord, string, int64, error) {
 	if limit <= 0 {
 		limit = 30
 	}
 
 	filters := []orm.Filter{orm.FilterEq("repo_did", repoDID)}
+	if !includePrivate {
+		filters = append(filters, orm.FilterEq("private_run", false))
+	}
 	if len(commits) > 0 {
 		filters = append(filters, orm.FilterIn("commit_sha", commits))
 	}
@@ -33,7 +36,6 @@ func (d *DB) QueryPipelines(ctx context.Context, repoDID string, commits []strin
 	}
 	whereClause := " where " + strings.Join(conditions, " and ")
 
-	// later pages skip the count since the cursor carries the total
 	var total int64
 	counted := false
 	cursorID, hasCursor := int64(0), false
@@ -41,7 +43,8 @@ func (d *DB) QueryPipelines(ctx context.Context, repoDID string, commits []strin
 		idText, totalText, _ := strings.Cut(cursor, ":")
 		if value, err := strconv.ParseInt(idText, 10, 64); err == nil {
 			cursorID, hasCursor = value, true
-			if carried, err := strconv.ParseInt(totalText, 10, 64); err == nil {
+			totalText, public := strings.CutSuffix(totalText, ":public")
+			if carried, err := strconv.ParseInt(totalText, 10, 64); err == nil && public != includePrivate {
 				total, counted = carried, true
 			}
 		}
@@ -60,7 +63,7 @@ func (d *DB) QueryPipelines(ctx context.Context, repoDID string, commits []strin
 	args = append(args, limit)
 
 	rows, err := d.QueryContext(ctx,
-		`select id, payload from pipelines`+whereClause+` order by id desc limit ?`, args...)
+		`select id, payload, private_run from pipelines`+whereClause+` order by id desc limit ?`, args...)
 	if err != nil {
 		return nil, "", 0, err
 	}
@@ -72,12 +75,12 @@ func (d *DB) QueryPipelines(ctx context.Context, repoDID string, commits []strin
 	for rows.Next() {
 		var id int64
 		var payload string
-		if err := rows.Scan(&id, &payload); err != nil {
+		var record models.PipelineRecord
+		if err := rows.Scan(&id, &payload, &record.PrivateRun); err != nil {
 			return nil, "", 0, err
 		}
 		lastID = id
 		scanned++
-		var record models.PipelineRecord
 		if json.Unmarshal([]byte(payload), &record) != nil {
 			continue
 		}
@@ -93,19 +96,25 @@ func (d *DB) QueryPipelines(ctx context.Context, repoDID string, commits []strin
 	nextCursor := ""
 	if scanned == limit {
 		nextCursor = strconv.FormatInt(lastID, 10) + ":" + strconv.FormatInt(total, 10)
+		if !includePrivate {
+			nextCursor += ":public"
+		}
 	}
 	return records, nextCursor, total, nil
 }
 
 func (d *DB) GetPipeline(ctx context.Context, id models.PipelineId) (*models.PipelineRecord, error) {
+	return d.GetVisiblePipeline(ctx, id, true)
+}
+
+func (d *DB) GetVisiblePipeline(ctx context.Context, id models.PipelineId, includePrivate bool) (*models.PipelineRecord, error) {
+	var record models.PipelineRecord
 	var payload string
 	if err := d.QueryRowContext(ctx,
-		`select payload from pipelines where pipeline_id = ?`, id,
-	).Scan(&payload); err != nil {
+		`select payload, private_run from pipelines where pipeline_id = ? and (? or private_run = 0)`, id, includePrivate,
+	).Scan(&payload, &record.PrivateRun); err != nil {
 		return nil, err
 	}
-
-	var record models.PipelineRecord
 	if err := json.Unmarshal([]byte(payload), &record); err != nil {
 		return nil, err
 	}
@@ -129,8 +138,9 @@ func insertPipeline(q DBTX, record *models.PipelineRecord, spec, sourceRepo, pat
 		ref, oldSha = &push.Ref, &push.OldCommit
 	}
 	_, err = q.Exec(
-		`insert into pipelines (pipeline_id, repo_did, commit_sha, kind, payload, ref, old_sha, spec, source_repo, patch_uri) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		record.ID, record.RepoDID, record.Commit, record.Trigger.Kind, string(payload), ref, oldSha, spec, sourceRepo, patchURI,
+		`insert into pipelines (pipeline_id, repo_did, commit_sha, kind, payload, ref, old_sha, spec, source_repo, patch_uri, private_run)
+   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? or exists (select 1 from private_repos where repo_did = ?))`,
+		record.ID, record.RepoDID, record.Commit, record.Trigger.Kind, string(payload), ref, oldSha, spec, sourceRepo, patchURI, record.PrivateRun, record.RepoDID,
 	)
 	return err
 }

@@ -71,7 +71,7 @@ func TestQueryPipelines_FilterByKind(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		pipelines, _, total, err := d.QueryPipelines(ctx, repo, nil, "", tc.kinds, 30)
+		pipelines, _, total, err := d.QueryPipelines(ctx, repo, nil, "", tc.kinds, 30, true)
 		if err != nil {
 			t.Fatalf("kinds=%v: QueryPipelines: %v", tc.kinds, err)
 		}
@@ -96,7 +96,7 @@ func TestQueryPipelines_KindScopedToRepo(t *testing.T) {
 	seedPipeline(t, d, "a-push", "did:plc:alice", "push")
 	seedPipeline(t, d, "b-push", "did:plc:bob", "push")
 
-	pipelines, _, total, err := d.QueryPipelines(ctx, "did:plc:alice", nil, "", []string{"push"}, 30)
+	pipelines, _, total, err := d.QueryPipelines(ctx, "did:plc:alice", nil, "", []string{"push"}, 30, true)
 	if err != nil {
 		t.Fatalf("QueryPipelines: %v", err)
 	}
@@ -148,7 +148,7 @@ func TestQueryPipelines_WorkflowStatuses(t *testing.T) {
 		}
 	}
 
-	pipelines, _, total, err := d.QueryPipelines(ctx, repo, nil, "", nil, 30)
+	pipelines, _, total, err := d.QueryPipelines(ctx, repo, nil, "", nil, 30, true)
 	if err != nil {
 		t.Fatalf("QueryPipelines: %v", err)
 	}
@@ -276,14 +276,14 @@ func TestQueryPipelinesSkipsMalformedRowsAndAdvancesCursor(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	first, cursor, total, err := d.QueryPipelines(ctx, repo, nil, "", nil, 2)
+	first, cursor, total, err := d.QueryPipelines(ctx, repo, nil, "", nil, 2, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if total != 3 || len(first) != 1 || first[0].ID != "newest" || cursor == "" {
 		t.Fatalf("first page = (%+v, %q, %d)", first, cursor, total)
 	}
-	second, _, _, err := d.QueryPipelines(ctx, repo, nil, cursor, nil, 2)
+	second, _, _, err := d.QueryPipelines(ctx, repo, nil, cursor, nil, 2, true)
 	if err != nil {
 		t.Fatal(err)
 	}

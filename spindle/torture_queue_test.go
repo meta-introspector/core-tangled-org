@@ -796,7 +796,7 @@ func init() {
 		probe := func(repo *tortureRepo, elapsed time.Duration) {
 			query := func(kinds []string, limit int, early, late *latencies) {
 				start := time.Now()
-				if _, _, _, err := w.s.db.QueryPipelines(context.Background(), repo.did.String(), nil, "", kinds, limit); err != nil {
+				if _, _, _, err := w.s.db.QueryPipelines(context.Background(), repo.did.String(), nil, "", kinds, limit, true); err != nil {
 					r.count("query", 1)
 				}
 				switch {

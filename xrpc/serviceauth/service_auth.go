@@ -214,6 +214,15 @@ func (sa *ServiceAuth) VerifyHeld(ctx context.Context, token string, lxm syntax.
 	return s.Validate(ctx, token, &lxm)
 }
 
+func (sa *ServiceAuth) VerifyHeldController(ctx context.Context, token string, lxm syntax.NSID) (issuer, controller syntax.DID, err error) {
+	issuer, err = sa.VerifyHeld(ctx, token, lxm)
+	if err != nil {
+		return "", "", err
+	}
+	controller, _ = controllerOf(token)
+	return issuer, controller, nil
+}
+
 func (sa *ServiceAuth) VerifyServiceAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := r.Header.Get("Authorization")
