@@ -27,16 +27,34 @@ func newTestDB(t *testing.T) *db.DB {
 	return database
 }
 
-func hookJob(ctx context.Context, url string) deliveryJob {
-	hook := models.Webhook{Id: 1, Url: url, Active: true, Events: []string{"push"}}
-	return deliveryJob{ctx: ctx, webhook: hook, event: "push", userAgent: "test", payload: []byte("{}")}
+func addPushHook(t *testing.T, database *db.DB, name, url string) (*db.Repo, *models.Webhook) {
+	t.Helper()
+	repo := &db.Repo{Knot: "knot.test", Owner: "did:plc:owner", Rkey: syntax.RecordKey(name), RepoDid: syntax.DID("did:plc:" + name), Name: name}
+	if err := database.AddRepo(*repo); err != nil {
+		t.Fatal(err)
+	}
+	hook := &models.Webhook{RepoDid: repo.RepoDid, Url: url, Secret: "first", Active: true, Events: []string{"push"}}
+	if ok, err := database.AddWebhook(t.Context(), hook, 0, 0); err != nil || !ok {
+		t.Fatalf("AddWebhook = %v, %v", ok, err)
+	}
+	hook, err := database.GetWebhook(hook.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return repo, hook
+}
+
+func hookJob(ctx context.Context) deliveryJob {
+	return deliveryJob{ctx: ctx, event: "push", userAgent: "test", payload: []byte("{}")}
 }
 
 func TestDispatchWhileClosingDoesNotPanic(t *testing.T) {
 	const dispatchers = 8
-	s := New(newTestDB(t), true)
-	hook := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	t.Cleanup(hook.Close)
+	database := newTestDB(t)
+	s := New(database, true)
+	receiver := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	t.Cleanup(receiver.Close)
+	_, hook := addPushHook(t, database, "repo", receiver.URL)
 	ctx := context.Background()
 
 	var mu sync.Mutex
@@ -53,11 +71,11 @@ func TestDispatchWhileClosingDoesNotPanic(t *testing.T) {
 				}
 			}()
 			for range 300 {
-				s.dispatch(hookJob(ctx, hook.URL))
+				s.dispatch(*hook, hookJob(ctx))
 			}
 			<-closed
 			for range 50 {
-				s.dispatch(hookJob(ctx, hook.URL))
+				s.dispatch(*hook, hookJob(ctx))
 			}
 		})
 	}

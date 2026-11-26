@@ -341,11 +341,20 @@ func (x *Xrpc) WebhookRetryDelivery(w http.ResponseWriter, r *http.Request) {
 	}
 
 	err = x.Webhooks.Redeliver(context.WithoutCancel(r.Context()), *webhook, *delivery)
-	if errors.Is(err, webhookpkg.ErrPaused) {
+	switch {
+	case errors.Is(err, webhookpkg.ErrPaused):
 		writeOwnerPaused(w)
 		return
-	}
-	if err != nil {
+	case errors.Is(err, webhookpkg.ErrDeleted):
+		writeError(w, webhookNotFound(), http.StatusNotFound)
+		return
+	case errors.Is(err, webhookpkg.ErrDisabled):
+		writeError(w, xrpcerr.XrpcError{Tag: "WebhookDisabled", Message: err.Error()}, http.StatusConflict)
+		return
+	case errors.Is(err, webhookpkg.ErrUnsubscribed):
+		writeError(w, xrpcerr.XrpcError{Tag: "WebhookUnsubscribed", Message: err.Error()}, http.StatusConflict)
+		return
+	case err != nil:
 		x.Logger.ErrorContext(r.Context(), "failed to redeliver", "err", err)
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return

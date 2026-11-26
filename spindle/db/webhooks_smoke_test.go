@@ -2,6 +2,8 @@ package db
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"testing"
@@ -84,11 +86,41 @@ func TestWebhookSmoke(t *testing.T) {
 		t.Fatalf("delivery by id: %+v err=%v", byId, err)
 	}
 
-	// cascade: deleting the webhook removes its deliveries
 	if err := d.DeleteWebhook(wh.Id); err != nil {
 		t.Fatalf("delete webhook: %v", err)
 	}
-	if left, _ := d.GetWebhookDeliveriesForWebhooks(repoDid, []int64{wh.Id}, 10); len(left) != 0 {
-		t.Fatalf("expected deliveries cascade-deleted, got %d", len(left))
+	ids := []int64{wh.Id}
+	if left, err := d.GetWebhookDeliveriesForWebhooks(repoDid, ids, 10); err != nil || len(left) != 0 {
+		t.Fatalf("deliveries after delete: %+v, err=%v; want none", left, err)
+	}
+	if _, err := d.GetWebhook(wh.Id); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("get deleted hook: %v, want sql.ErrNoRows", err)
+	}
+	if list, err := d.GetWebhooksForRepo(repoDid); err != nil || len(list) != 0 {
+		t.Fatalf("list after delete: %+v, err=%v; want none", list, err)
+	}
+	replacement := *wh
+	if ok, err := d.AddWebhook(t.Context(), &replacement, 1, 1); err != nil || !ok || replacement.Id == wh.Id {
+		t.Fatalf("add replacement: ok=%v id=%d err=%v", ok, replacement.Id, err)
+	}
+
+	drop := &models.WebhookDelivery{WebhookId: wh.Id, Event: "push", DeliveryId: "drop", Url: wh.Url, RequestBody: "{}", ResponseBody: "webhook deleted"}
+	if err := d.AddDroppedWebhookDelivery(drop); err != nil || drop.Id == 0 {
+		t.Fatalf("record deleted hook drop: id=%d err=%v", drop.Id, err)
+	}
+	if err := d.DeleteWebhook(wh.Id); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.GetWebhookDelivery(drop.DeliveryId); err != nil || got.RequestBody != "" {
+		t.Fatalf("get drop after a repeated delete: %+v, err=%v; want the retained drop without payload", got, err)
+	}
+	if list, err := d.GetWebhookDeliveriesForWebhooks("did:plc:other", ids, 10); err != nil || len(list) != 0 {
+		t.Fatalf("query from other repo: %+v, err=%v; want none", list, err)
+	}
+	if err := d.DeleteWebhooksByRepo(repoDid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.GetWebhookDelivery(drop.DeliveryId); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("get drop after repo wipe: %v, want sql.ErrNoRows", err)
 	}
 }

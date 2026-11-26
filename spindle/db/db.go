@@ -1430,6 +1430,15 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 	}); err != nil {
 		return err
 	}
+	if err := orm.RunMigration(conn, logger, "deleted-webhooks", func(tx *sql.Tx) error {
+		if err := addColumnIfMissing(tx, "webhooks", "deleted", "integer not null default 0"); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`create index if not exists idx_webhooks_live_repo_did on webhooks(repo_did) where deleted = 0`)
+		return err
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 
