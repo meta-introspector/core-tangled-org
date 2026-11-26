@@ -2853,6 +2853,86 @@ async fn mint_link_path(
     format!("/xrpc/{path}")
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_git_link_reads_one_repo_and_never_writes() {
+    let rig = rig(Mode::Full, Depth::Rich).await;
+    let repo = &rig.hidden.did;
+    let input = json!({"repo": repo, "method": "org.tangled.git.uploadPack", "params": {}});
+    let (status, _, body) = oneshot(
+        &rig.router,
+        mint_link_request(repo, &helper(), input.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let minted: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let url = url::Url::parse(minted["url"].as_str().unwrap()).unwrap();
+    assert!(url.query().is_none());
+    let bearer = format!(
+        "Bearer {}",
+        url.fragment()
+            .unwrap()
+            .strip_prefix("tangled-read=")
+            .unwrap()
+    );
+    let use_link = |method, path: String, body: &'static str| {
+        let router = &rig.router;
+        let bearer = bearer.clone();
+        async move {
+            let mut req = request(method, &path, Some(&bearer), Some("application/json"), body);
+            req.extensions_mut().insert(ConnectInfo(next_peer()));
+            oneshot(router, req).await.0
+        }
+    };
+    let url = url.path();
+    let info = format!("{url}/info/refs?service=git-upload-pack");
+    assert_eq!(use_link("GET", info.clone(), "").await, StatusCode::OK);
+    let lfs = format!("{url}/info/lfs/objects/batch");
+    assert_eq!(
+        use_link(
+            "POST",
+            lfs.clone(),
+            r#"{"operation":"download","objects":[]}"#
+        )
+        .await,
+        StatusCode::OK
+    );
+    assert_ne!(
+        use_link("POST", lfs, r#"{"operation":"upload","objects":[]}"#).await,
+        StatusCode::OK
+    );
+    assert_ne!(
+        use_link(
+            "GET",
+            format!("{url}/info/refs?service=git-receive-pack"),
+            ""
+        )
+        .await,
+        StatusCode::OK
+    );
+    assert_ne!(
+        use_link(
+            "GET",
+            format!("/{}/info/refs?service=git-upload-pack", rig.open.did),
+            ""
+        )
+        .await,
+        StatusCode::OK
+    );
+    let (denied, _, body) = oneshot(
+        &rig.router,
+        mint_link_request(repo, &common::stranger(), input),
+    )
+    .await;
+    assert_eq!(
+        denied,
+        StatusCode::NOT_FOUND,
+        "{}",
+        String::from_utf8_lossy(&body)
+    );
+    rig.world.remove_collaborator(repo, &helper(), at(1_001));
+    assert_ne!(use_link("GET", info, "").await, StatusCode::OK);
+}
+
 fn tree_link() -> serde_json::Value {
     json!({ "repo": "{did}", "method": "org.tangled.git.getTree", "params": { "repo": "{did}" } })
 }

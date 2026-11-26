@@ -65,6 +65,13 @@ pub struct Pinned {
 }
 
 impl Pinned {
+    pub fn bearer(token: &str) -> Self {
+        Self {
+            token: token.to_owned(),
+            canonical: Canonical::from_pairs([]),
+        }
+    }
+
     pub fn token(&self) -> &str {
         &self.token
     }

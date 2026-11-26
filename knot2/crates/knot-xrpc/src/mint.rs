@@ -212,7 +212,13 @@ pub(crate) async fn mint_link<H: HttpTransport, C: Clock>(
         params,
         download,
     } = decode(&body)?;
-    if !LINKABLE.contains(&read.as_str()) {
+    let git = read.as_str() == link::GIT_METHOD;
+    if git && (!params.is_empty() || download.is_some()) {
+        return Err(XrpcError::invalid_request(
+            "a git read link takes no params or download name",
+        ));
+    }
+    if !git && !LINKABLE.contains(&read.as_str()) {
         return Err(XrpcError::invalid_request(format!(
             "{read} isn't a method a link can open."
         )));
@@ -244,6 +250,20 @@ pub(crate) async fn mint_link<H: HttpTransport, C: Clock>(
             now: now.get() as u64,
         },
     );
+    if git {
+        let url = format!(
+            "{}/{}#{}{token}",
+            state.knot_service_url.as_str().trim_end_matches('/'),
+            hosted.repo(),
+            link::GIT_FRAGMENT
+        );
+        let expires_at = datetime_of(now.saturating_add_secs(link::GIT_LIFETIME_SECS as i64));
+        return Ok((
+            [(http::header::CACHE_CONTROL, "no-store")],
+            Json(MintLinkOutput { url, expires_at }),
+        )
+            .into_response());
+    }
     let joined = match query.query().is_empty() {
         true => String::new(),
         false => format!("{}&", query.query()),

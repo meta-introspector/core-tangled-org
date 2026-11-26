@@ -32,6 +32,7 @@ impl ReadAuthenticator for Tokens {
     fn authenticate<'a>(
         &'a self,
         _target: &'a RepoTarget,
+        _kind: knot_pack::ReadKind,
         _peer: SocketPeer,
         headers: &'a HeaderMap,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Viewer, PackError>> + Send + 'a>>

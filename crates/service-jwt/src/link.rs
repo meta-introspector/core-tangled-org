@@ -13,6 +13,16 @@ pub use query::{Canonical, Opened, Pinned, Refused, canonical, open};
 /// not `JWT`, so a link never passes as a service token
 pub const TYP: &str = "tangled-link+jwt";
 pub const LIFETIME_SECS: u64 = 60;
+pub const GIT_METHOD: &str = "org.tangled.git.uploadPack";
+pub const GIT_LIFETIME_SECS: u64 = 15 * 60;
+pub const GIT_FRAGMENT: &str = "tangled-read=";
+
+fn lifetime(method: &str) -> u64 {
+    match method {
+        GIT_METHOD => GIT_LIFETIME_SECS,
+        _ => LIFETIME_SECS,
+    }
+}
 pub const DOWNLOAD_BYTES: usize = 255;
 
 pub struct Link<'a> {
@@ -54,7 +64,7 @@ pub fn mint(key: &dyn Sign, link: &Link) -> String {
         "aud": link.knot,
         "sub": link.member,
         "iat": link.now,
-        "exp": link.now + LIFETIME_SECS,
+        "exp": link.now + lifetime(link.method),
         REPOS: [link.repo],
         "method": link.method,
         "q": URL_SAFE_NO_PAD.encode(link.query.hash()),
@@ -75,7 +85,7 @@ pub fn verify(
 ) -> Option<Linked> {
     let token = Token::parse(pinned.token()).ok()?;
     let claims = token.unverified();
-    let lifetime = claims.exp.checked_sub(claims.iat)?;
+    let signed_lifetime = claims.exp.checked_sub(claims.iat)?;
     let for_this_query =
         token.bound("q")?.as_str()? == URL_SAFE_NO_PAD.encode(pinned.canonical().hash());
     let ours = token.header().typ == TYP
@@ -83,7 +93,7 @@ pub fn verify(
         && claims.aud == knot
         && claims.lxm.is_none()
         && claims.exp > now
-        && (0..=LIFETIME_SECS as i64).contains(&lifetime)
+        && (0..=lifetime(method) as i64).contains(&signed_lifetime)
         && token.bound("method")?.as_str()? == method
         && for_this_query;
     if !ours {

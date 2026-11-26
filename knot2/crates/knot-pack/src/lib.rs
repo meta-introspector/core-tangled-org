@@ -353,11 +353,18 @@ pub trait ReceiveAdvertiser: Send + Sync + 'static {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Response> + Send + '_>>;
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ReadKind {
+    Fetch,
+    Archive,
+}
+
 // the embedder checks the jwt here before the resolver ever runs
 pub trait ReadAuthenticator: Send + Sync + 'static {
     fn authenticate<'a>(
         &'a self,
         target: &'a RepoTarget,
+        kind: ReadKind,
         peer: knot_edge::SocketPeer,
         headers: &'a HeaderMap,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Viewer, PackError>> + Send + 'a>>;
@@ -589,6 +596,7 @@ fn conceal(error: PackError, headers: &HeaderMap) -> PackError {
 async fn read_grant(
     state: &PackState,
     target: Result<RepoTarget, PackError>,
+    kind: ReadKind,
     peer: knot_edge::SocketPeer,
     headers: &HeaderMap,
 ) -> Result<ReadGrant, PackError> {
@@ -596,7 +604,9 @@ async fn read_grant(
         let target = target?;
         let viewer = match &state.authenticator {
             Some(authenticator) if has_credentials(headers) => {
-                authenticator.authenticate(&target, peer, headers).await?
+                authenticator
+                    .authenticate(&target, kind, peer, headers)
+                    .await?
             }
             _ => Viewer::anonymous(),
         };
@@ -609,10 +619,11 @@ async fn read_grant(
 async fn open_target(
     state: &PackState,
     target: Result<RepoTarget, PackError>,
+    kind: ReadKind,
     peer: knot_edge::SocketPeer,
     headers: &HeaderMap,
 ) -> Result<Repo, PackError> {
-    let grant = read_grant(state, target, peer, headers).await?;
+    let grant = read_grant(state, target, kind, peer, headers).await?;
     state
         .repos
         .open(&grant)
@@ -646,7 +657,7 @@ async fn advertise(
 ) -> Result<Response, PackError> {
     match service {
         Some("git-upload-pack") => {
-            let repo = open_target(state, target, peer, &headers).await?;
+            let repo = open_target(state, target, ReadKind::Fetch, peer, &headers).await?;
             let body = if wants_v2(&headers) {
                 advertise_upload(&repo)?
             } else {
@@ -912,7 +923,7 @@ async fn upload_named(
     body: Bytes,
 ) -> Result<Response, PackError> {
     let target = named_target(&state, &did, &name).await;
-    let repo = open_target(&state, target, peer, &headers).await?;
+    let repo = open_target(&state, target, ReadKind::Fetch, peer, &headers).await?;
     upload_dispatch(&state, repo, &decode_request(&headers, body)?).await
 }
 
@@ -923,7 +934,7 @@ async fn upload_did(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, PackError> {
-    let repo = open_target(&state, did_target(&did), peer, &headers).await?;
+    let repo = open_target(&state, did_target(&did), ReadKind::Fetch, peer, &headers).await?;
     upload_dispatch(&state, repo, &decode_request(&headers, body)?).await
 }
 
@@ -969,7 +980,7 @@ async fn upload_archive_named(
     body: Bytes,
 ) -> Result<Response, PackError> {
     let target = named_target(&state, &did, &name).await;
-    let repo = open_target(&state, target, peer, &headers).await?;
+    let repo = open_target(&state, target, ReadKind::Archive, peer, &headers).await?;
     archive_dispatch(&state, repo, decode_request(&headers, body)?).await
 }
 
@@ -980,7 +991,7 @@ async fn upload_archive_did(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, PackError> {
-    let repo = open_target(&state, did_target(&did), peer, &headers).await?;
+    let repo = open_target(&state, did_target(&did), ReadKind::Archive, peer, &headers).await?;
     archive_dispatch(&state, repo, decode_request(&headers, body)?).await
 }
 

@@ -462,6 +462,7 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         socket: SocketPeer,
         headers: &HeaderMap,
         target: &GitTarget,
+        kind: knot_pack::ReadKind,
     ) -> Result<Viewer, XrpcError> {
         if !headers.contains_key(AUTHORIZATION) {
             return Ok(Viewer::anonymous());
@@ -469,6 +470,34 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         let peer = self.proxy_trust.client_peer(headers, socket.ip());
         let guard = admit_pre_auth(self, peer)?;
         let token = git_credential(headers)?;
+        if service_jwt::Token::parse(token.as_str())
+            .is_ok_and(|token| token.header().typ == service_jwt::link::TYP)
+        {
+            let denied = || XrpcError::auth_required("invalid git read link");
+            if kind != knot_pack::ReadKind::Fetch
+                || headers
+                    .get(AUTHORIZATION)
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(strip_bearer)
+                    .is_none()
+            {
+                return Err(denied());
+            }
+            let method = Nsid::new_owned(FETCH_NSID).expect("fetch NSID is valid");
+            let key = self.secrets.public_key(&self.knot_did)?;
+            let link = knot_atproto::verify_link(
+                &key,
+                knot_runtime::SignatureScheme::Secp256k1,
+                &service_jwt::link::Pinned::bearer(token.as_str()),
+                &self.knot_did,
+                &method,
+                self.now(),
+            )
+            .filter(|link| target.repo() == Some(&link.repo))
+            .ok_or_else(denied)?;
+            guard.refund();
+            return self.viewer_of(link.proof, &method, target.repo());
+        }
         // git sends the same token for fetch and push so a push token has to read too
         let method = knot_atproto::token_method(&token)
             .ok()

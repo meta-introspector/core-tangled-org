@@ -214,7 +214,12 @@ async fn readable_grant<H: HttpTransport, C: Clock>(
     headers: &HeaderMap,
 ) -> Result<ReadGrant, Box<Response>> {
     let viewer = state
-        .git_reader(peer, headers, &target.git_target(state).await)
+        .git_reader(
+            peer,
+            headers,
+            &target.git_target(state).await,
+            knot_pack::ReadKind::Fetch,
+        )
         .await
         .map_err(challenge)?;
     let anonymous = !headers.contains_key(header::AUTHORIZATION);
