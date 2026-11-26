@@ -186,7 +186,7 @@ impl CreatePull {
             .create(
                 &self.repo,
                 TICKET_COLLECTION,
-                tickets::record_value(TICKET_COLLECTION, &record)?,
+                tickets::record_value(&record)?,
             )
             .await?;
         let patch = patch_input(

@@ -150,7 +150,7 @@ impl CreateIssue {
         }
         .record(&self.client, &self.repo)
         .await?;
-        let value = tickets::record_value(TICKET_COLLECTION, &record)?;
+        let value = tickets::record_value(&record)?;
         writer.create(&self.repo, TICKET_COLLECTION, value).await
     }
 }

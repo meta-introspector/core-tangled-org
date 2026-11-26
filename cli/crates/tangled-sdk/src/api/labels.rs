@@ -252,12 +252,7 @@ impl CreateLabel {
             extra_data: None,
         };
         writer
-            .create_at(
-                &self.repo,
-                LABEL_COLLECTION,
-                &key,
-                record_value(LABEL_COLLECTION, &record)?,
-            )
+            .create_at(&self.repo, LABEL_COLLECTION, &key, record_value(&record)?)
             .await
     }
 }
@@ -313,7 +308,7 @@ impl UpdateLabel {
         if let Some(color) = self.color {
             record.color = (!color.is_empty()).then(|| jacquard_common::SmolStr::new(color));
         }
-        let next = record_value(LABEL_COLLECTION, &record)?;
+        let next = record_value(&record)?;
         writer.edit(&uri, Some(&current.cid), move |_| next).await
     }
 }

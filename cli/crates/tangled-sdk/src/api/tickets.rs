@@ -84,16 +84,11 @@ fn ticket_body(text: &str) -> lexicons::org_tangled::track::ticket::TicketBody {
     lexicons::org_tangled::track::ticket::TicketBody::Markdown(Box::new(markdown(text)))
 }
 
-pub(crate) fn record_value(
-    nsid: &'static str,
-    record: &impl serde::Serialize,
-) -> Result<serde_json::Value> {
-    let mut value =
-        serde_json::to_value(record).map_err(|error| Error::request(nsid, error.to_string()))?;
-    if let Some(fields) = value.as_object_mut() {
-        fields.insert("$type".into(), serde_json::Value::String(nsid.into()));
-    }
-    Ok(value)
+pub(crate) fn record_value<R>(record: &R) -> Result<serde_json::Value>
+where
+    R: serde::Serialize + jacquard_common::types::collection::Collection,
+{
+    serde_json::to_value(record).map_err(|error| Error::request(R::NSID, error.to_string()))
 }
 
 pub(crate) struct NewTicket<'a> {
@@ -459,7 +454,7 @@ pub(crate) async fn update(
     let current = writer.read(&uri).await?;
     let mut record: TicketRecord = decode(TICKET_COLLECTION, &current.value)?;
     changes.apply(&mut record, labels)?;
-    let next = record_value(TICKET_COLLECTION, &record)?;
+    let next = record_value(&record)?;
     writer.edit(&uri, Some(&current.cid), move |_| next).await
 }
 
@@ -508,11 +503,7 @@ pub(crate) async fn create_comment(
         extra_data: None,
     };
     writer
-        .create(
-            repo,
-            COMMENT_COLLECTION,
-            record_value(COMMENT_COLLECTION, &record)?,
-        )
+        .create(repo, COMMENT_COLLECTION, record_value(&record)?)
         .await
 }
 
@@ -851,3 +842,36 @@ impl UpdateTicket {
 }
 
 crate::handler::request!(UpdateTicketBuilder, update_ticket_builder, Written);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn records_serialize_with_their_type() {
+        let ticket = TicketRecord {
+            assignees: None,
+            body: Some(ticket_body("body")),
+            created_at: jacquard_common::types::datetime::Datetime::now(),
+            labels: None,
+            state: jacquard_common::SmolStr::new_static(TicketState::Open.as_str()),
+            tangled_labels: None,
+            target_branch: Some(jacquard_common::SmolStr::new_static("main")),
+            title: ticket_title("title"),
+            extra_data: None,
+        };
+        let value = record_value(&ticket).unwrap();
+        assert_eq!(value["$type"], TICKET_COLLECTION);
+        assert_eq!(value["targetBranch"], "main");
+        let label = crate::models::labels::LabelRecord {
+            color: None,
+            created_at: jacquard_common::types::datetime::Datetime::now(),
+            name: jacquard_common::SmolStr::new_static("bug"),
+            extra_data: None,
+        };
+        assert_eq!(
+            record_value(&label).unwrap()["$type"],
+            crate::models::labels::LABEL_COLLECTION
+        );
+    }
+}
