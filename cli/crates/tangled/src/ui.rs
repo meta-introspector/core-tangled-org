@@ -115,8 +115,16 @@ impl Ui {
         }
     }
 
+    pub fn paint(&self, labels: &[&str], text: &str) -> String {
+        self.styled(self.color, labels, text)
+    }
+
     fn heading(&self, labels: &[&str], text: &str) -> String {
-        if !self.stderr_color {
+        self.styled(self.stderr_color, labels, text)
+    }
+
+    fn styled(&self, color: bool, labels: &[&str], text: &str) -> String {
+        if !color {
             return text.to_owned();
         }
         let labels: Vec<Rc<str>> = labels.iter().copied().map(Rc::from).collect();

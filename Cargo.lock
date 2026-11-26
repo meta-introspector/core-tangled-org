@@ -10204,6 +10204,7 @@ dependencies = [
  "russh-config",
  "secrecy",
  "serde",
+ "serde_ipld_dagcbor",
  "serde_json",
  "shell-words",
  "tangled-remote",

@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use serde_json::json;
 use tangled_template::{Options, StyleSpec, Value, render};
 
+use crate::pipelines::{duration_text, overall_status};
 use crate::*;
 
 const DEFAULTS: &str = include_str!("../../tangled/src/config/defaults.toml");
@@ -139,10 +140,7 @@ fn default_list_colors_ids_and_label_chips() {
     let defaults = defaults();
     let text = list_text(&renderer(&defaults, "default", false), true);
     let first = text.lines().next().unwrap();
-    assert!(
-        first.starts_with("\x1b[36m14\x1b[0m  "),
-        "{first:?}"
-    );
+    assert!(first.starts_with("\x1b[36m14\x1b[0m  "), "{first:?}");
     assert!(
         first.contains("\x1b[38;2;255;255;255m\x1b[48;2;239;68;68m bug \x1b[0m"),
         "{first:?}"
@@ -360,4 +358,168 @@ fn rkeys_come_from_the_at_uri() {
     let raw =
         json!({ "uri": "at://did:plc:repo/org.tangled.track.ticket/42", "title": { "text": "t" } });
     assert_eq!(Ticket::from_value(&raw).unwrap().rkey(), "42");
+}
+
+fn sample_pipelines() -> Vec<Value> {
+    let created = jiff::Timestamp::now()
+        .checked_sub(jiff::SignedDuration::from_hours(3))
+        .unwrap()
+        .to_string();
+    let run = |name: &str, status: &str, secs: Option<u64>, error: &str| WorkflowFields {
+        name: name.into(),
+        status: status.into(),
+        duration_secs: secs,
+        error: error.into(),
+        path: format!(".tangled/workflows/{name}"),
+        url: String::new(),
+    };
+    let fields = [
+        PipelineFields {
+            id: "3n35vybsr2a22".into(),
+            commit: "555c58a4f00dfeed".into(),
+            trigger: "pull request".into(),
+            git_ref: "master".into(),
+            source: "alice.test/core:fix-lint".into(),
+            created: Some(created.clone()),
+            url: "https://tangled.org/tangled.org/core/pipelines/3n35vybsr2a22/workflow/fmt.yml"
+                .into(),
+            repo: "tangled.org/core".into(),
+            workflows: vec![
+                run("fmt.yml", "success", Some(32), ""),
+                run(
+                    "commit-lint.yml",
+                    "failed",
+                    Some(99),
+                    "The step exited with code 1.",
+                ),
+            ],
+            ..PipelineFields::default()
+        },
+        PipelineFields {
+            id: "3n35v5fyujt22".into(),
+            commit: "a54dca5f00000000".into(),
+            trigger: "push".into(),
+            git_ref: "master".into(),
+            created: Some(created),
+            repo: "tangled.org/core".into(),
+            workflows: vec![
+                run("test.yml", "running", None, ""),
+                run("fmt.yml", "success", Some(3700), ""),
+            ],
+            ..PipelineFields::default()
+        },
+    ];
+    pipelines(&fields)
+}
+
+fn pipeline_text(renderer: &Renderer, slot: Slot, color: bool) -> String {
+    let values = sample_pipelines();
+    let template = renderer.template(slot).unwrap().unwrap();
+    let document = match slot {
+        Slot::PipelineView => single(&template, &values[0]),
+        _ => {
+            let header = renderer.template(Slot::PipelineListHeader).unwrap();
+            let listing = listing("pipelines", values.len());
+            list(header.as_ref().map(|h| (h, &listing)), &template, &values)
+        }
+    };
+    render(
+        &document,
+        renderer.palette(),
+        &Options {
+            color: color && renderer.allows_color(),
+            ..Options::default()
+        },
+    )
+}
+
+#[test]
+fn overall_status_prefers_work_in_progress_then_failures() {
+    assert_eq!(overall_status(["success", "running", "failed"]), "running");
+    assert_eq!(overall_status(["success", "failed"]), "failed");
+    assert_eq!(overall_status(["success", "success"]), "success");
+    assert_eq!(overall_status(["success", "mystery"]), "success");
+    assert_eq!(overall_status(["mystery"]), "unknown");
+    assert_eq!(overall_status([]), "pending");
+}
+
+#[test]
+fn durations_read_like_a_clock() {
+    assert_eq!(duration_text(42), "42s");
+    assert_eq!(duration_text(99), "1m 39s");
+    assert_eq!(duration_text(3700), "1h 1m");
+}
+
+#[test]
+fn default_pipeline_list_is_a_table() {
+    let defaults = defaults();
+    assert_eq!(
+        pipeline_text(
+            &renderer(&defaults, "default", false),
+            Slot::PipelineList,
+            false
+        ),
+        "3n35vybsr2a22  1/2  ✗  failed   pull request  master  ← alice.test/core:fix-lint  555c58a4  3 hours ago\n\
+         3n35v5fyujt22  1/2  ●  running  push          master                              a54dca5f  3 hours ago\n"
+    );
+}
+
+#[test]
+fn default_pipeline_list_colors_statuses() {
+    let defaults = defaults();
+    let text = pipeline_text(
+        &renderer(&defaults, "default", false),
+        Slot::PipelineList,
+        true,
+    );
+    let first = text.lines().next().unwrap();
+    assert!(first.contains("\x1b[31m✗\x1b[0m"), "{first:?}");
+    assert!(first.contains("\x1b[31mfailed\x1b[0m"), "{first:?}");
+}
+
+#[test]
+fn default_pipeline_view_lists_workflows() {
+    let defaults = defaults();
+    let text = pipeline_text(
+        &renderer(&defaults, "default", false),
+        Slot::PipelineView,
+        false,
+    );
+    assert_eq!(
+        text,
+        "pipeline 3n35vybsr2a22 ✗ failed\n\
+         \n\
+         trigger  pull request\n\
+         ref      master\n\
+         source   alice.test/core:fix-lint\n\
+         commit   555c58a4f00dfeed\n\
+         created  3 hours ago\n\
+         \n\
+         ✓ success  fmt.yml          32s\n\
+         ✗ failed   commit-lint.yml  1m 39s  The step exited with code 1.\n\
+         \n\
+         view this pipeline on tangled: https://tangled.org/tangled.org/core/pipelines/3n35vybsr2a22/workflow/fmt.yml\n"
+    );
+}
+
+#[test]
+fn markdown_pipelines_are_tables() {
+    let defaults = defaults();
+    let markdown = renderer(&defaults, "markdown", false);
+    let list = pipeline_text(&markdown, Slot::PipelineList, true);
+    assert!(
+        list.starts_with("| id | passed | status | trigger |"),
+        "{list}"
+    );
+    assert!(
+        list.contains("| 3n35vybsr2a22 | 1/2 | failed | pull request | master | alice.test/core:fix-lint | 555c58a4 |"),
+        "{list}"
+    );
+    assert!(!list.contains('\x1b'), "{list}");
+    let view = pipeline_text(&markdown, Slot::PipelineView, true);
+    assert!(view.starts_with("# Pipeline 3n35vybsr2a22\n"), "{view}");
+    assert!(
+        view.contains("| commit-lint.yml | failed | 1m 39s | The step exited with code 1. |"),
+        "{view}"
+    );
 }

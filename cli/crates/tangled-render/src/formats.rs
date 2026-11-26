@@ -43,6 +43,9 @@ pub enum Slot {
     TicketListHeader,
     TicketView,
     RepoView,
+    PipelineList,
+    PipelineListHeader,
+    PipelineView,
 }
 
 impl Slot {
@@ -52,23 +55,35 @@ impl Slot {
             Self::TicketListHeader => "ticket_list_header",
             Self::TicketView => "ticket_view",
             Self::RepoView => "repo_view",
+            Self::PipelineList => "pipeline_list",
+            Self::PipelineListHeader => "pipeline_list_header",
+            Self::PipelineView => "pipeline_view",
         }
     }
 
     fn this(self) -> &'static str {
         match self {
             Self::TicketList | Self::TicketView => "Ticket",
-            Self::TicketListHeader => "Listing",
+            Self::TicketListHeader | Self::PipelineListHeader => "Listing",
             Self::RepoView => "Repo",
+            Self::PipelineList | Self::PipelineView => "Pipeline",
         }
     }
 
     fn is_header(self) -> bool {
-        matches!(self, Self::TicketListHeader)
+        matches!(self, Self::TicketListHeader | Self::PipelineListHeader)
     }
 }
 
-const DISPLAYS: &[&str] = &["id", "state", "handle", "label", "timestamp", "comment"];
+const DISPLAYS: &[&str] = &[
+    "id",
+    "state",
+    "handle",
+    "label",
+    "timestamp",
+    "comment",
+    "status",
+];
 
 #[derive(Debug)]
 pub enum SetupError {

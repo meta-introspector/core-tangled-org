@@ -104,6 +104,35 @@ pub const METHODS: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
+        "CommitId",
+        &[
+            (
+                "normal_hex()",
+                "the full id as hex; also how a CommitId prints",
+            ),
+            ("short([len])", "the first len characters, 12 by default"),
+            (
+                "shortest([min_len])",
+                "the shortest prefix that is unique among the ids shown, padded to min_len",
+            ),
+        ],
+    ),
+    (
+        "ShortestIdPrefix",
+        &[
+            (
+                "prefix()",
+                "the unique part; prints with the label `prefix`",
+            ),
+            (
+                "rest()",
+                "the characters after it; prints with the label `rest`",
+            ),
+            ("upper()", "the same prefix in upper case"),
+            ("lower()", "the same prefix in lower case"),
+        ],
+    ),
+    (
         "List",
         &[
             ("len()", "number of items"),

@@ -17,6 +17,20 @@ fn run(program: &str, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+pub fn commit_of(rev: &str) -> Option<String> {
+    let spec = format!("{rev}^{{commit}}");
+    run("git", &["rev-parse", "--verify", "--quiet", &spec])
+        .or_else(|| {
+            let jj_rev = if rev == "HEAD" { "@-" } else { rev };
+            run(
+                "jj",
+                &["log", "--no-graph", "-r", jj_rev, "-T", "commit_id"],
+            )
+        })
+        .map(|out| out.trim().to_owned())
+        .filter(|commit| !commit.is_empty() && commit.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}
+
 fn remotes() -> Vec<tangled_remote::Remote> {
     if let Some(listing) = run("git", &["remote", "-v"]) {
         let mut remotes = parse_git_remote_v(&listing);

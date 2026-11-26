@@ -3,11 +3,15 @@ mod auth;
 mod config;
 mod event;
 mod generate;
+mod pipelines;
 mod repo;
 mod ticket;
 mod write;
 
-use crate::cli::{AttestCommand, Cli, Command, EventCommand, IssueCommand, PrCommand, RepoCommand};
+use crate::cli::{
+    AttestCommand, Cli, Command, EventCommand, IssueCommand, PipelinesCommand, PrCommand,
+    RepoCommand,
+};
 use std::sync::Arc;
 
 use crate::context::Context;
@@ -84,6 +88,11 @@ pub async fn run(cli: Cli, ui: Arc<Ui>) -> anyhow::Result<()> {
         Command::Repo(args) => match args.command {
             RepoCommand::View(view) => repo::view(&context, &global, view).await,
             RepoCommand::SetDefault(set) => repo::set_default(&context, set),
+        },
+        Command::Pipelines(args) => match args.command {
+            PipelinesCommand::List(args) => pipelines::list(&context, &global, args).await,
+            PipelinesCommand::View(args) => pipelines::view(&context, &global, args).await,
+            PipelinesCommand::Logs(args) => pipelines::logs(&context, &global, args).await,
         },
         Command::Api(args) => api::run(&context, &global, args).await,
         Command::Event(args) => match args.command {

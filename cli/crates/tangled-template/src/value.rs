@@ -10,6 +10,8 @@ pub enum Value {
     Integer(i64),
     Boolean(bool),
     Timestamp(jiff::Timestamp),
+    CommitId(CommitId),
+    ShortestIdPrefix(ShortestIdPrefix),
     Template(Styled),
     List(Rc<[Value]>),
     Object(Rc<Object>),
@@ -24,6 +26,7 @@ impl Value {
         match self {
             Self::String(text) => text,
             Self::Object(object) => &object.text,
+            Self::CommitId(id) => id.hex(),
             _ => "",
         }
     }
@@ -42,6 +45,8 @@ impl Value {
             Self::List(items) => !items.is_empty(),
             Self::Template(styled) => !styled.is_empty(),
             Self::Object(object) => !object.text.is_empty(),
+            Self::CommitId(id) => !id.hex().is_empty(),
+            Self::ShortestIdPrefix(id) => !id.prefix.is_empty() || !id.rest.is_empty(),
             Self::Integer(_) | Self::Timestamp(_) => true,
         }
     }
@@ -66,6 +71,8 @@ impl Value {
             Self::Integer(value) => value.to_string(),
             Self::Boolean(value) => value.to_string(),
             Self::Timestamp(at) => at.to_string(),
+            Self::CommitId(id) => id.hex().to_owned(),
+            Self::ShortestIdPrefix(id) => format!("{}{}", id.prefix, id.rest),
             Self::Template(styled) => styled.plain(),
             Self::List(items) => items.iter().map(Value::plain).collect::<Vec<_>>().join(" "),
             Self::Object(object) => object.text.clone(),
@@ -78,6 +85,10 @@ impl Value {
             Self::Integer(value) => serde_json::Value::from(*value),
             Self::Boolean(value) => serde_json::Value::Bool(*value),
             Self::Timestamp(at) => serde_json::Value::String(at.to_string()),
+            Self::CommitId(id) => serde_json::Value::String(id.hex().to_owned()),
+            Self::ShortestIdPrefix(id) => {
+                serde_json::Value::String(format!("{}{}", id.prefix, id.rest))
+            }
             Self::Template(styled) => serde_json::Value::String(styled.plain()),
             Self::List(items) => {
                 serde_json::Value::Array(items.iter().map(Value::to_json).collect())
@@ -95,6 +106,74 @@ impl Value {
                 )
             }
         }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommitId {
+    hex: Rc<str>,
+    unique: usize,
+}
+
+impl CommitId {
+    pub fn new(hex: &str, unique: usize) -> Self {
+        let hex = hex.trim().to_ascii_lowercase();
+        let unique = unique.clamp(usize::from(!hex.is_empty()), hex.len());
+        Self {
+            hex: Rc::from(hex),
+            unique,
+        }
+    }
+
+    pub fn unique_among<'a>(hexes: impl IntoIterator<Item = &'a str>) -> Vec<Self> {
+        let hexes: Vec<String> = hexes
+            .into_iter()
+            .map(|hex| hex.trim().to_ascii_lowercase())
+            .collect();
+        let mut sorted: Vec<&str> = hexes.iter().map(String::as_str).collect();
+        sorted.sort_unstable();
+        sorted.dedup();
+        let common =
+            |a: &str, b: &str| a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count();
+        hexes
+            .iter()
+            .map(|hex| {
+                let at = sorted.binary_search(&hex.as_str()).unwrap_or(0);
+                let before = at
+                    .checked_sub(1)
+                    .map_or(0, |index| common(sorted[index], hex));
+                let after = sorted.get(at + 1).map_or(0, |next| common(next, hex));
+                Self::new(hex, before.max(after) + 1)
+            })
+            .collect()
+    }
+
+    pub fn hex(&self) -> &str {
+        &self.hex
+    }
+
+    pub fn short(&self, len: usize) -> String {
+        self.hex.chars().take(len).collect()
+    }
+
+    pub fn shortest(&self, min_len: usize) -> ShortestIdPrefix {
+        let end = self.unique.max(min_len).min(self.hex.len());
+        ShortestIdPrefix {
+            prefix: self.hex[..self.unique].to_owned(),
+            rest: self.hex[self.unique..end].to_owned(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ShortestIdPrefix {
+    pub prefix: String,
+    pub rest: String,
+}
+
+impl From<CommitId> for Value {
+    fn from(id: CommitId) -> Self {
+        Self::CommitId(id)
     }
 }
 

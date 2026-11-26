@@ -11,7 +11,8 @@ fn schema() -> Schema {
                 .field("labels", Type::list(Type::object("Label")), "")
                 .field("comments", Type::list(Type::String), "")
                 .field("count", Type::Integer, "")
-                .field("created", Type::Timestamp, ""),
+                .field("created", Type::Timestamp, "")
+                .field("commit", Type::CommitId, ""),
         )
         .with(ObjectType::new("Id", "").display("id"))
         .with(
@@ -59,6 +60,10 @@ fn ticket(id: &str, title: &str, author: &str, labels: Vec<Value>) -> Value {
             .with(
                 "created",
                 "2026-11-01T10:00:00Z".parse::<jiff::Timestamp>().unwrap(),
+            )
+            .with(
+                "commit",
+                CommitId::new("ae47abd582bb137cfbd234ab33332e4064efc98d", 3),
             ),
     )
 }
@@ -422,5 +427,90 @@ fn objects_compare_with_strings() {
     assert_eq!(
         plain(&engine, r#"if(state == "open", "yes", "no")"#, &sample()),
         "yes"
+    );
+}
+
+#[test]
+fn commit_ids_have_the_jj_methods() {
+    let engine = engine();
+    let value = sample();
+    assert_eq!(
+        plain(&engine, "commit", &value),
+        "ae47abd582bb137cfbd234ab33332e4064efc98d"
+    );
+    assert_eq!(
+        plain(&engine, "commit.normal_hex()", &value),
+        "ae47abd582bb137cfbd234ab33332e4064efc98d"
+    );
+    assert_eq!(plain(&engine, "commit.short()", &value), "ae47abd582bb");
+    assert_eq!(plain(&engine, "commit.short(4)", &value), "ae47");
+    assert_eq!(plain(&engine, "commit.shortest()", &value), "ae4");
+    assert_eq!(plain(&engine, "commit.shortest(8)", &value), "ae47abd5");
+    assert_eq!(plain(&engine, "commit.shortest(1)", &value), "ae4");
+    assert_eq!(plain(&engine, "commit.shortest(8).prefix()", &value), "ae4");
+    assert_eq!(plain(&engine, "commit.shortest(8).rest()", &value), "7abd5");
+    assert_eq!(
+        plain(&engine, "commit.shortest(6).upper()", &value),
+        "AE47AB"
+    );
+    assert_eq!(
+        plain(&engine, "commit.shortest(6).upper().lower()", &value),
+        "ae47ab"
+    );
+    assert_eq!(
+        plain(
+            &engine,
+            r#"if(commit == "ae47abd582bb137cfbd234ab33332e4064efc98d", "same")"#,
+            &value
+        ),
+        "same"
+    );
+    assert!(
+        error(&engine, "commit.longest()").contains("CommitId"),
+        "{}",
+        error(&engine, "commit.longest()")
+    );
+    assert!(error(&engine, r#"commit.short("x")"#).contains("Integer"));
+}
+
+#[test]
+fn shortest_prefixes_are_labelled_for_colors() {
+    let engine = engine();
+    let template = engine
+        .compile(&Source::new("commit.shortest(6)", "test"), Some("Ticket"))
+        .unwrap();
+    let mut palette = Palette::new();
+    palette
+        .rule("prefix", &StyleSpec::Color("blue".into()))
+        .unwrap();
+    palette
+        .rule("rest", &StyleSpec::Color("bright black".into()))
+        .unwrap();
+    let text = render(
+        &template.render(&sample()),
+        &palette,
+        &Options {
+            color: true,
+            ..Options::default()
+        },
+    );
+    assert_eq!(text, "\x1b[34mae4\x1b[0m\x1b[90m7ab\x1b[0m");
+}
+
+#[test]
+fn unique_prefixes_are_found_among_the_ids_given() {
+    let ids = CommitId::unique_among(["abc123", "abd456", "f00", "abc123", "ABC999"]);
+    let shortest: Vec<String> = ids
+        .iter()
+        .map(|id| {
+            let found = id.shortest(0);
+            format!("{}{}", found.prefix, found.rest)
+        })
+        .collect();
+    assert_eq!(shortest, ["abc1", "abd", "f", "abc1", "abc9"]);
+    assert_eq!(CommitId::unique_among(["only"])[0].shortest(0).prefix, "o");
+    assert_eq!(
+        CommitId::new("", 4).shortest(8),
+        ShortestIdPrefix::default()
     );
 }

@@ -27,6 +27,18 @@ pub const TEMPLATE_KEYS: &[(&str, &str, &str)] = &[
     ("label", "Label", "how a label prints"),
     ("timestamp", "Timestamp", "how a time prints"),
     ("repo_view", "Repo", "`repo view`"),
+    ("pipeline_list", "Pipeline", "one row of `pipelines list`"),
+    (
+        "pipeline_list_header",
+        "Listing",
+        "printed once above a pipeline list",
+    ),
+    ("pipeline_view", "Pipeline", "`pipelines view`"),
+    (
+        "status",
+        "Status",
+        "how a workflow or pipeline status prints",
+    ),
 ];
 
 const SECTIONS: &[&str] = &[

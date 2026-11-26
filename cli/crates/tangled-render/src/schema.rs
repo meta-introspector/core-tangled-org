@@ -93,11 +93,84 @@ pub fn schema() -> Schema {
                 .field("uri", Type::String, ""),
         )
         .with(
+            ObjectType::new("Pipeline", "a ci pipeline on the spindle")
+                .field("id", Type::String, "the pipeline id")
+                .field(
+                    "status",
+                    Type::object("Status"),
+                    "the status of the whole pipeline, from its workflows",
+                )
+                .field("passed", Type::Integer, "how many workflows succeeded")
+                .field("total", Type::Integer, "how many workflows it has")
+                .field(
+                    "commit",
+                    Type::CommitId,
+                    "the commit it runs on; its shortest prefix is unique among the pipelines shown",
+                )
+                .field(
+                    "trigger",
+                    Type::String,
+                    "`push`, `pull request`, `manual`, `schedule` or `unknown`",
+                )
+                .field(
+                    "ref",
+                    Type::String,
+                    "the branch or tag; for a pull request, the target branch",
+                )
+                .field(
+                    "source",
+                    Type::String,
+                    "the branch a pull request comes from; OWNER/NAME:BRANCH for a fork",
+                )
+                .field("created", Type::Timestamp, "when the spindle made it")
+                .field(
+                    "source_repo",
+                    Type::String,
+                    "the repository the commit came from, if it is a fork",
+                )
+                .field(
+                    "workflows",
+                    Type::list(Type::object("Workflow")),
+                    "the workflows of the pipeline",
+                )
+                .field("url", Type::String, "link on the web")
+                .field("repo", Type::String, "OWNER/NAME of the repository"),
+        )
+        .with(
+            ObjectType::new("Workflow", "a workflow of a pipeline")
+                .field("name", Type::String, "the workflow name, such as build.yml")
+                .field("status", Type::object("Status"), "")
+                .field(
+                    "duration",
+                    Type::String,
+                    "how long it ran, such as 1m 39s; empty until it finishes",
+                )
+                .field("duration_secs", Type::Integer, "the duration in seconds")
+                .field("error", Type::String, "why it failed, if the spindle says")
+                .field("path", Type::String, "the workflow file")
+                .field("url", Type::String, "link on the web"),
+        )
+        .with(
+            ObjectType::new("Status", "the status of a workflow or a pipeline")
+                .display("status")
+                .label_with_text()
+                .field(
+                    "name",
+                    Type::String,
+                    "pending, blocked, running, failed, timeout, cancelled or success",
+                )
+                .field("symbol", Type::String, "a one character mark, such as ✓")
+                .field("is_success", Type::Boolean, "")
+                .field("is_failed", Type::Boolean, "failed or timed out")
+                .field("is_running", Type::Boolean, "")
+                .field("is_finished", Type::Boolean, "it will not change again"),
+        )
+        .with(
             ObjectType::new("Listing", "the list being printed, for headers")
                 .field(
                     "kind",
                     Type::String,
-                    "`issues` or `pull requests`",
+                    "`issues`, `pull requests` or `pipelines`",
                 )
                 .field("count", Type::Integer, "number of items"),
         )

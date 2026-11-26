@@ -28,6 +28,15 @@ chip = { fg = "black", bg = "bright white" }
 id = "cyan"
 "state open" = "green"
 "state closed" = "red"
+prefix = { fg = "blue", bold = true }
+rest = "bright black"
+"status success" = "green"
+"status failed" = "red"
+"status timeout" = "red"
+"status running" = "yellow"
+"status blocked" = "magenta"
+"status pending" = { dim = true }
+"status cancelled" = { dim = true }
 
 [formats.default]
 id = 'self'
@@ -61,6 +70,31 @@ heading(slug) ++ "\n"
 ++ field("knot", coalesce(knot, "none"))
 ++ field("url", url)
 '''
+status = 'symbol ++ " " ++ name'
+pipeline_list = '''
+row(
+  id,
+  passed ++ "/" ++ total,
+  label("status " ++ status.name(), status.symbol()),
+  label("status " ++ status.name(), status.name()),
+  trigger,
+  dim(ref),
+  if(source, dim("← " ++ source)),
+  commit.shortest(8),
+  created,
+)
+'''
+pipeline_view = '''
+heading("pipeline " ++ id) ++ " " ++ status ++ "\n\n"
+++ field("trigger", trigger)
+++ if(ref, field("ref", ref))
+++ if(source, field("source", source))
+++ field("commit", commit.shortest(64))
+++ field("created", created)
+++ "\n"
+++ workflows.map(|w| row(w.status(), w.name(), dim(w.duration()), w.error())).join("")
+++ if(url, "\n" ++ dim("view this pipeline on tangled: " ++ url) ++ "\n")
+'''
 
 [formats.markdown]
 color = false
@@ -92,6 +126,26 @@ ticket_view = '''
 ++ "---\n\n# " ++ title ++ "\n\n"
 ++ coalesce(body, "no description provided") ++ "\n"
 ++ if(show_comments, if(comments, "\n## Comments\n" ++ comments.map(|c| "\n" ++ c).join("")))
+'''
+status = 'name'
+pipeline_list_header = '''
+"| id | passed | status | trigger | ref | source | commit | created |\n|---|---|---|---|---|---|---|---|\n"
+'''
+pipeline_list = '''
+"| " ++ id ++ " | " ++ passed ++ "/" ++ total ++ " | " ++ status ++ " | " ++ trigger ++ " | " ++ ref
+++ " | " ++ source ++ " | " ++ commit.shortest(8) ++ " | " ++ created ++ " |"
+'''
+pipeline_view = '''
+"# Pipeline " ++ id ++ "\n\n"
+++ "- status: " ++ status ++ "\n"
+++ "- trigger: " ++ trigger ++ "\n"
+++ if(ref, "- ref: " ++ ref ++ "\n")
+++ if(source, "- source: " ++ source ++ "\n")
+++ "- commit: " ++ commit ++ "\n"
+++ "- created: " ++ created ++ "\n"
+++ if(url, "- url: " ++ url ++ "\n")
+++ "\n| workflow | status | duration | error |\n|---|---|---|---|\n"
+++ workflows.map(|w| "| " ++ w.name() ++ " | " ++ w.status() ++ " | " ++ w.duration() ++ " | " ++ w.error().replace("|", "\\|") ++ " |\n").join("")
 '''
 repo_view = '''
 "# " ++ slug ++ "\n\n"

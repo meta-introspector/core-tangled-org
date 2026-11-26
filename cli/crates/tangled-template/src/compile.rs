@@ -10,7 +10,7 @@ use jj_dsl::template_parser::{
 };
 
 use crate::types::{Schema, Type};
-use crate::value::{Object, Styled, Value, pad};
+use crate::value::{CommitId, Object, ShortestIdPrefix, Styled, Value, pad};
 
 pub type Usage = BTreeSet<(String, String)>;
 
@@ -61,6 +61,8 @@ fn type_of(value: &Value) -> Type {
         Value::Integer(_) => Type::Integer,
         Value::Boolean(_) => Type::Boolean,
         Value::Timestamp(_) => Type::Timestamp,
+        Value::CommitId(_) => Type::CommitId,
+        Value::ShortestIdPrefix(_) => Type::ShortestIdPrefix,
         Value::Template(_) => Type::Template,
         Value::List(items) => Type::list(items.first().map_or(Type::String, type_of)),
         Value::Object(object) => Type::object(&object.ty),
@@ -73,6 +75,8 @@ fn default_value(ty: &Type) -> Value {
         Type::Integer => Value::Integer(0),
         Type::Boolean => Value::Boolean(false),
         Type::Timestamp => Value::Timestamp(jiff::Timestamp::UNIX_EPOCH),
+        Type::CommitId => Value::CommitId(CommitId::new("", 0)),
+        Type::ShortestIdPrefix => Value::ShortestIdPrefix(ShortestIdPrefix::default()),
         Type::Template => Value::Template(Styled::new()),
         Type::List(_) => Value::list([]),
         Type::Object(name) => Value::from(Object::new(name.as_ref(), "")),
@@ -327,6 +331,9 @@ const STRING_METHODS: &[&str] = &[
     "replace",
 ];
 const TIMESTAMP_METHODS: &[&str] = &["ago", "date", "format", "unix"];
+const COMMIT_ID_METHODS: &[&str] = &["normal_hex", "short", "shortest"];
+const SHORTEST_ID_METHODS: &[&str] = &["prefix", "rest", "upper", "lower"];
+const SHORT_LEN: i64 = 12;
 const LIST_METHODS: &[&str] = &[
     "len", "map", "filter", "any", "all", "join", "take", "skip", "first",
 ];
@@ -453,6 +460,24 @@ impl Ctx<'_> {
             Type::Template => Ok(Rc::new(|value| value.clone().into_styled())),
             Type::String | Type::Integer | Type::Boolean => {
                 Ok(Rc::new(|value| Styled::text(value.plain())))
+            }
+            Type::CommitId => {
+                let label: [Rc<str>; 1] = [Rc::from("commit_id")];
+                Ok(Rc::new(move |value| {
+                    Styled::text(value.plain()).labelled(&label)
+                }))
+            }
+            Type::ShortestIdPrefix => {
+                let prefix: [Rc<str>; 1] = [Rc::from("prefix")];
+                let rest: [Rc<str>; 1] = [Rc::from("rest")];
+                Ok(Rc::new(move |value| {
+                    let Value::ShortestIdPrefix(id) = value else {
+                        return Styled::text(value.plain());
+                    };
+                    let mut out = Styled::text(id.prefix.clone()).labelled(&prefix);
+                    out.push(Styled::text(id.rest.clone()).labelled(&rest));
+                    out
+                }))
             }
             Type::List(item) => {
                 let inner = self.style_fn(item)?;
@@ -619,8 +644,8 @@ impl Ctx<'_> {
                 let comparable = matches!(
                     (&left.ty, &right.ty),
                     (
-                        Type::String | Type::Object(_),
-                        Type::String | Type::Object(_)
+                        Type::String | Type::Object(_) | Type::CommitId,
+                        Type::String | Type::Object(_) | Type::CommitId
                     ) | (Type::Integer, Type::Integer)
                         | (Type::Boolean, Type::Boolean)
                         | (Type::Timestamp, Type::Timestamp)
@@ -981,6 +1006,10 @@ impl Ctx<'_> {
             }
             Type::String => self.string_method(object, function, &names(STRING_METHODS)),
             Type::Timestamp => self.timestamp_method(object, function, &names(TIMESTAMP_METHODS)),
+            Type::CommitId => self.commit_id_method(object, function, &names(COMMIT_ID_METHODS)),
+            Type::ShortestIdPrefix => {
+                self.shortest_id_method(object, function, &names(SHORTEST_ID_METHODS))
+            }
             Type::List(item) => self.list_method(object, item, function, &names(LIST_METHODS)),
             Type::Integer | Type::Boolean | Type::Template => {
                 Err(self.no_such_method(&ty, function, &[]))
@@ -1092,6 +1121,90 @@ impl Ctx<'_> {
                 }))
             }
             _ => Err(self.no_such_method(&Type::String, function, names)),
+        }
+    }
+
+    fn commit_id_method(
+        &mut self,
+        object: Compiled,
+        function: &FunctionCallNode<'_>,
+        names: &[String],
+    ) -> Result<Compiled> {
+        let this = object.eval;
+        let id = move |env: &mut Env<'_>| match this(env) {
+            Value::CommitId(id) => id,
+            other => CommitId::new(other.as_str(), 0),
+        };
+        let length = |eval: Option<Eval>, fallback: i64| {
+            move |env: &mut Env<'_>| {
+                let value = eval.as_ref().map_or(fallback, |eval| eval(env).as_int());
+                usize::try_from(value.max(0)).unwrap_or(0)
+            }
+        };
+        match function.name {
+            "normal_hex" => {
+                function.expect_no_arguments()?;
+                Ok(Compiled::new(Type::String, move |env| {
+                    Value::String(id(env).hex().to_owned())
+                }))
+            }
+            "short" => {
+                let ([], [len]) = function.expect_arguments()?;
+                let len = length(len.map(|node| self.integer(node)).transpose()?, SHORT_LEN);
+                Ok(Compiled::new(Type::String, move |env| {
+                    let len = len(env);
+                    Value::String(id(env).short(len))
+                }))
+            }
+            "shortest" => {
+                let ([], [min_len]) = function.expect_arguments()?;
+                let min_len = length(min_len.map(|node| self.integer(node)).transpose()?, 0);
+                Ok(Compiled::new(Type::ShortestIdPrefix, move |env| {
+                    let min_len = min_len(env);
+                    Value::ShortestIdPrefix(id(env).shortest(min_len))
+                }))
+            }
+            _ => Err(self.no_such_method(&Type::CommitId, function, names)),
+        }
+    }
+
+    fn shortest_id_method(
+        &mut self,
+        object: Compiled,
+        function: &FunctionCallNode<'_>,
+        names: &[String],
+    ) -> Result<Compiled> {
+        let this = object.eval;
+        let id = move |env: &mut Env<'_>| match this(env) {
+            Value::ShortestIdPrefix(id) => id,
+            _ => ShortestIdPrefix::default(),
+        };
+        function.expect_no_arguments()?;
+        match function.name {
+            "prefix" => Ok(Compiled::new(Type::String, move |env| {
+                Value::String(id(env).prefix)
+            })),
+            "rest" => Ok(Compiled::new(Type::String, move |env| {
+                Value::String(id(env).rest)
+            })),
+            "upper" | "lower" => {
+                let upper = function.name == "upper";
+                Ok(Compiled::new(Type::ShortestIdPrefix, move |env| {
+                    let id = id(env);
+                    let case = |text: String| {
+                        if upper {
+                            text.to_ascii_uppercase()
+                        } else {
+                            text.to_ascii_lowercase()
+                        }
+                    };
+                    Value::ShortestIdPrefix(ShortestIdPrefix {
+                        prefix: case(id.prefix),
+                        rest: case(id.rest),
+                    })
+                }))
+            }
+            _ => Err(self.no_such_method(&Type::ShortestIdPrefix, function, names)),
         }
     }
 

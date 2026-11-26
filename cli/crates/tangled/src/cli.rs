@@ -96,6 +96,16 @@ pub struct Global {
         long,
         global = true,
         hide = true,
+        env = "TANGLED_SPINDLE_URL",
+        value_name = "URL",
+        help = "Read pipelines from this spindle instead of the repository's spindle"
+    )]
+    pub spindle_url: Option<String>,
+
+    #[arg(
+        long,
+        global = true,
+        hide = true,
         env = "TANGLED_OAUTH_CLIENT_ID",
         value_name = "URL",
         help = "Oauth client id to log in with, or `loopback` for a development client"
@@ -155,6 +165,11 @@ pub enum Command {
     Attest(AttestArgs),
     #[command(about = "View the repository and choose which remote to use")]
     Repo(RepoArgs),
+    #[command(
+        about = "List ci pipelines, view one and stream its logs",
+        long_about = "List ci pipelines, view one and stream its logs.\n\nPipelines run on the spindle that the repository names."
+    )]
+    Pipelines(PipelinesArgs),
     #[command(about = "Call an xrpc method on the appview and print the json")]
     Api(ApiArgs),
     #[command(about = "Listen to repository and ticket record events")]
@@ -574,6 +589,110 @@ pub struct SetDefaultArgs {
     pub remote: Option<String>,
     #[arg(long, conflicts_with = "remote", help = "Forget the stored choice")]
     pub unset: bool,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct PipelinesArgs {
+    #[command(subcommand)]
+    pub command: PipelinesCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub enum PipelinesCommand {
+    #[command(about = "List the pipelines of the repository, newest first")]
+    List(PipelineListArgs),
+    #[command(about = "Show one pipeline and the status of its workflows")]
+    View(PipelineViewArgs),
+    #[command(
+        about = "Stream the logs of a pipeline until its workflows finish",
+        long_about = "Stream the logs of a pipeline until its workflows finish.\n\nThe spindle sends every line from the start, then follows the workflows while they run. With more than one workflow, each line starts with the name of its workflow."
+    )]
+    Logs(PipelineLogsArgs),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum TriggerArg {
+    Push,
+    #[value(alias = "pull", alias = "pr")]
+    PullRequest,
+    Manual,
+    Schedule,
+}
+
+impl TriggerArg {
+    pub fn kind(self) -> tangled::models::pipelines::TriggerKind {
+        match self {
+            Self::Push => tangled::models::pipelines::TriggerKind::Push,
+            Self::PullRequest => tangled::models::pipelines::TriggerKind::PullRequest,
+            Self::Manual => tangled::models::pipelines::TriggerKind::Manual,
+            Self::Schedule => tangled::models::pipelines::TriggerKind::Schedule,
+        }
+    }
+}
+
+#[derive(Debug, clap::Args)]
+pub struct PipelineListArgs {
+    #[arg(
+        short,
+        long,
+        value_name = "REV",
+        help = "Only pipelines on this commit; a sha, a branch or HEAD, resolved in this checkout"
+    )]
+    pub commit: Vec<String>,
+    #[arg(
+        short,
+        long,
+        value_enum,
+        value_delimiter = ',',
+        help = "Only pipelines started by these events; repeat or separate with commas"
+    )]
+    pub trigger: Vec<TriggerArg>,
+    #[arg(
+        short = 'L',
+        long,
+        default_value_t = 30,
+        help = "Maximum number of pipelines to show"
+    )]
+    pub limit: usize,
+    #[arg(
+        short = 'F',
+        long,
+        value_name = "FORMAT",
+        help = "Output format: default, json, markdown, a format from [formats] in the config, or a template [config: ui.format]"
+    )]
+    pub format: Option<String>,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct PipelineViewArgs {
+    #[arg(value_name = "ID", help = "Pipeline id, as `pipelines list` shows it")]
+    pub id: String,
+    #[arg(
+        short = 'F',
+        long,
+        value_name = "FORMAT",
+        help = "Output format: default, json, markdown, a format from [formats] in the config, or a template [config: ui.format]"
+    )]
+    pub format: Option<String>,
+    #[arg(short, long, help = "Open it in the browser instead")]
+    pub web: bool,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct PipelineLogsArgs {
+    #[arg(value_name = "ID", help = "Pipeline id, as `pipelines list` shows it")]
+    pub id: String,
+    #[arg(
+        short,
+        long,
+        value_name = "NAME",
+        help = "Only this workflow, such as build.yml; repeat for more"
+    )]
+    pub workflow: Vec<String>,
+    #[arg(long, help = "Print each log frame as one line of json")]
+    pub json: bool,
+    #[arg(long, help = "Exit with status 1 if a workflow did not succeed")]
+    pub exit_status: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
