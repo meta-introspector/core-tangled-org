@@ -1,11 +1,15 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
+	import { isDid, isHandle } from "@atcute/lexicons/syntax";
 	import { createAction } from "#lib/action.svelte.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { resolveMiniDoc } from "#lib/api/identity.ts";
 	import { addCollaborator } from "#lib/api/repoSettings.ts";
 	import type { ActorSuggestion } from "#lib/api/search.ts";
 	import { agentActingAs } from "#lib/api/actAs.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
+	import { normalizeHandle } from "#lib/handle.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ActorInput from "#lib/components/ui/ActorInput.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
@@ -23,12 +27,23 @@
 	const back = $derived(`/${repo.ownerHandle}/${repo.name}/settings/access`);
 
 	let actor = $state<ActorSuggestion>();
+	let value = $state("");
+	const identifier = $derived(normalizeHandle(value));
+	const valid = $derived(isDid(identifier) || isHandle(identifier));
+
+	const didOf = async (): Promise<string> => {
+		if (actor) return actor.did;
+		const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
+		const doc = await resolveMiniDoc(ctx, identifier).catch(() => undefined);
+		if (!doc) throw new Error(`No user found for ${identifier}.`);
+		return doc.did;
+	};
 
 	const invite = createAction(async () => {
 		const agent = await agentActingAs(auth.agent, data.actAs);
-		if (!agent || !actor) return;
+		if (!agent || (!actor && !valid)) return;
 		if (!repo.repoDid) throw new Error("This repository has no DID on its knot yet.");
-		await addCollaborator(agent, repo.knot, repo.repoDid, actor.did);
+		await addCollaborator(agent, repo.knot, repo.repoDid, await didOf());
 		await goto(resolve(back as "/"), { refreshAll: true });
 	});
 </script>
@@ -47,6 +62,7 @@
 				id="collaborator"
 				bobbinUrl={data.publicConfig.bobbinUrl}
 				bind:selected={actor}
+				bind:value
 				placeholder="user.tngl.sh"
 			/>
 		</FormRow>
@@ -57,7 +73,7 @@
 		<Button
 			variant="primary"
 			icon={Plus}
-			disabled={actor === undefined}
+			disabled={actor === undefined && !valid}
 			loading={invite.loading}
 			onclick={invite.run}>Add</Button
 		>
