@@ -453,7 +453,13 @@ pub(crate) async fn update(
     };
     let current = writer.read(&uri).await?;
     let mut record: TicketRecord = decode(TICKET_COLLECTION, &current.value)?;
+    let before = record.clone();
     changes.apply(&mut record, labels)?;
+    if record == before {
+        return Err(Error::Unchanged {
+            uri: uri.to_string(),
+        });
+    }
     let next = record_value(&record)?;
     writer.edit(&uri, Some(&current.cid), move |_| next).await
 }

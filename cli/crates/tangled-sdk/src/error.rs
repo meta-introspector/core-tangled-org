@@ -165,6 +165,13 @@ pub enum Error {
         /// The AT URI of the record.
         uri: String,
     },
+    /// The edit would not change the record, so the SDK did not send it.
+    /// For example, you closed a ticket that is already closed.
+    #[error("{uri} already has these values, so the edit was not made")]
+    Unchanged {
+        /// The AT URI of the record.
+        uri: String,
+    },
 }
 
 impl Error {
