@@ -10,7 +10,9 @@ use crate::error::{Error, Result};
 use crate::page::Page;
 use crate::resolve::{NameResolver, RepoDid};
 use crate::transport::{Http, Transport};
-use crate::write::{Observe, WritePolicy};
+#[cfg(feature = "testing")]
+use crate::write::Observe;
+use crate::write::WritePolicy;
 
 /// The appview that a default client uses.
 pub const DEFAULT_APPVIEW: &str = "https://api.tangled.org";
@@ -53,6 +55,7 @@ pub fn base_url(raw: &str) -> Result<String> {
 #[derive(Clone, Default)]
 pub(crate) struct Writes {
     pub policy: WritePolicy,
+    #[cfg(feature = "testing")]
     pub observe: Option<Arc<dyn Observe>>,
     pub knot: Option<String>,
     pub spindle: Option<String>,
@@ -212,6 +215,7 @@ impl TangledBuilder {
 
     /// Sets a value that receives the [`Event`](crate::write::Event)s of each
     /// write.
+    #[cfg(feature = "testing")]
     pub fn observe(mut self, observe: impl Observe + 'static) -> Self {
         self.writes.observe = Some(Arc::new(observe));
         self
@@ -335,6 +339,7 @@ impl Tangled {
 
     /// Returns a copy of this client with a value that receives the
     /// [`Event`](crate::write::Event)s of each write.
+    #[cfg(feature = "testing")]
     pub fn with_observer(&self, observe: impl Observe + 'static) -> Self {
         let mut next = self.clone();
         next.writes.observe = Some(Arc::new(observe));

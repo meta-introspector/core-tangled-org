@@ -10277,6 +10277,7 @@ dependencies = [
  "serde",
  "serde_ipld_dagcbor",
  "serde_json",
+ "tangled-sdk",
  "tangled-testkit",
  "tempfile",
  "thiserror 2.0.18",

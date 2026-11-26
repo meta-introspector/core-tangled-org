@@ -66,8 +66,10 @@
 pub mod policy;
 
 use std::hash::{BuildHasher, Hasher, RandomState};
+#[cfg(feature = "testing")]
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+#[cfg(feature = "testing")]
 use std::time::Duration;
 
 /// The patch of a `org.tangled.review.submitPatch` request, as the lexicon
@@ -119,6 +121,7 @@ impl Step {
 /// A thing that happened during a write.
 ///
 /// To receive these, give an [`Observe`] value to [`Writer::observed`].
+#[cfg(feature = "testing")]
 #[derive(Debug)]
 pub enum Event<'a> {
     /// The SDK started an attempt.
@@ -163,15 +166,18 @@ pub enum Event<'a> {
 ///     .observe(|event: tangled::write::Event<'_>| eprintln!("{event:?}"))
 ///     .build();
 /// ```
+#[cfg(feature = "testing")]
 pub trait Observe: Send + Sync {
     /// Receives one event.
     fn event(&self, event: Event<'_>);
 }
 
+#[cfg(feature = "testing")]
 impl Observe for () {
     fn event(&self, _: Event<'_>) {}
 }
 
+#[cfg(feature = "testing")]
 impl<F: Fn(Event<'_>) + Send + Sync> Observe for F {
     fn event(&self, event: Event<'_>) {
         self(event);
@@ -349,6 +355,7 @@ pub struct Writer<'a> {
     credentials: &'a Credentials,
     knot: String,
     policy: WritePolicy,
+    #[cfg(feature = "testing")]
     observe: Option<Arc<dyn Observe>>,
 }
 
@@ -376,6 +383,7 @@ impl Tangled {
             credentials: self.credentials()?,
             knot,
             policy: self.writes.policy,
+            #[cfg(feature = "testing")]
             observe: self.writes.observe.clone(),
         })
     }
@@ -389,11 +397,13 @@ impl Writer<'_> {
     }
 
     /// Returns the writer with an [`Observe`] value that receives the events.
+    #[cfg(feature = "testing")]
     pub fn observed(mut self, observe: impl Observe + 'static) -> Self {
         self.observe = Some(Arc::new(observe));
         self
     }
 
+    #[cfg(feature = "testing")]
     fn event(&self, event: Event<'_>) {
         if let Some(observe) = &self.observe {
             observe.event(event);
@@ -405,6 +415,7 @@ impl Writer<'_> {
         &self.knot
     }
 
+    #[cfg_attr(not(feature = "testing"), allow(unused_variables))]
     async fn step<T, F, Fut, S>(&self, step: Step, retry: &Retry, safe: S, mut op: F) -> Result<T>
     where
         F: FnMut(usize) -> Fut,
@@ -415,13 +426,21 @@ impl Writer<'_> {
         retry_with(
             retry,
             safe,
-            |delay| self.event(Event::Retrying { step, delay }),
+            |_delay| {
+                #[cfg(feature = "testing")]
+                self.event(Event::Retrying {
+                    step,
+                    delay: _delay,
+                });
+            },
             || {
                 let now = attempt.fetch_add(1, Ordering::Relaxed) + 1;
+                #[cfg(feature = "testing")]
                 self.event(Event::Attempt { step, attempt: now });
                 let fut = op(now);
                 async move {
                     let result = fut.await;
+                    #[cfg(feature = "testing")]
                     match &result {
                         Ok(_) => self.event(Event::Done { step, attempt: now }),
                         Err(error) => self.event(Event::Failed {

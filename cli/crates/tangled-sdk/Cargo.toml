@@ -12,6 +12,7 @@ name = "tangled"
 oauth = ["dep:jacquard-oauth", "dep:jacquard-identity"]
 loopback = ["oauth", "jacquard-oauth/loopback"]
 unstable = []
+testing = []
 events = ["dep:async-stream", "dep:rustls", "dep:serde_ipld_dagcbor", "dep:tokio-tungstenite-wasm", "jacquard-common/websocket"]
 
 [dependencies]
@@ -45,6 +46,7 @@ tempfile = { workspace = true }
 tokio = { workspace = true }
 tokio-tungstenite = { workspace = true }
 futures = { workspace = true, features = ["executor"] }
+tangled-sdk = { workspace = true, features = ["testing"] }
 tangled-testkit = { workspace = true }
 
 [[example]]
