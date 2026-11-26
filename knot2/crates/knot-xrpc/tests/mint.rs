@@ -35,15 +35,15 @@ fn spindle() -> DidService {
     DidService::new_owned("did:web:spindle.test").expect("the spindle fixture DID parses")
 }
 
-fn secret_method() -> Nsid {
-    Nsid::new_owned("org.tangled.secret.addSecret").expect("the secret method NSID parses")
+fn other_method() -> Nsid {
+    Nsid::new_owned("org.tangled.ci.example").expect("the unrelated NSID parses")
 }
 
 fn mint_body(repo: &RepoDid, exp: i64) -> serde_json::Value {
     serde_json::json!({
         "repo": repo,
         "aud": spindle(),
-        "lxm": secret_method(),
+        "lxm": other_method(),
         "exp": exp,
     })
 }
@@ -105,7 +105,7 @@ async fn owner_mint_should_be_signed_by_knot_key_for_repo() {
     let claims = claims_of(&token);
     assert_eq!(claims["iss"], repo.as_str());
     assert_eq!(claims["aud"], spindle().as_str());
-    assert_eq!(claims["lxm"], secret_method().as_str());
+    assert_eq!(claims["lxm"], other_method().as_str());
     assert_eq!(claims["iat"], 1_000);
     assert_eq!(claims["exp"], 1_030);
     assert_eq!(claims["act"]["sub"], owner().as_str());
@@ -208,7 +208,7 @@ async fn mint_for_unhosted_repo_should_return_404() {
     let body = serde_json::json!({
         "repo": foreign_repo(),
         "aud": spindle(),
-        "lxm": secret_method(),
+        "lxm": other_method(),
         "exp": 1_030,
     });
     let (status, response) = futures::executor::block_on(post_as(
@@ -227,6 +227,21 @@ const SPINDLE_READS: [&str; 5] = [
     "org.tangled.ci.listWorkflowDefinitions",
     "org.tangled.ci.queryPipelines",
     "org.tangled.ci.subscribePipelineLogs",
+];
+const SPINDLE_PUSH_METHODS: [&str; 13] = [
+    "org.tangled.ci.approvePipeline",
+    "org.tangled.ci.cancelPipeline",
+    "org.tangled.ci.retryPipeline",
+    "org.tangled.event.notifyEvent",
+    "org.tangled.secret.addSecret",
+    "org.tangled.secret.listSecrets",
+    "org.tangled.secret.removeSecret",
+    "org.tangled.webhook.createWebhook",
+    "org.tangled.webhook.deleteWebhook",
+    "org.tangled.webhook.listWebhookDeliveries",
+    "org.tangled.webhook.listWebhooks",
+    "org.tangled.webhook.retryWebhookDelivery",
+    "org.tangled.webhook.updateWebhook",
 ];
 const GET_PIPELINE: &str = "org.tangled.ci.getPipeline";
 const DESCRIBE_REPO: &str = "com.atproto.repo.describeRepo";
@@ -377,6 +392,34 @@ async fn a_read_token_only_goes_to_the_spindle_the_repo_names() {
     assert_eq!(status, StatusCode::FORBIDDEN, "{response}");
     let (status, response) = mint_for(&world, &unnamed, &owner(), &spindle(), GET_PIPELINE);
     assert_eq!(status, StatusCode::FORBIDDEN, "{response}");
+}
+
+#[tokio::test]
+async fn a_pusher_can_only_renew_ci_write_tokens_at_the_current_spindle() {
+    for lxm in SPINDLE_PUSH_METHODS {
+        let world = World::new();
+        let repo = read_repo(&world, "hidden", Visibility::Private);
+        let pusher = collaborator();
+        world.add_collaborator(&repo, &pusher, &owner(), UnixSeconds::new(1_000));
+        let old = spindle();
+        let new = AccountDid::new("did:web:new-spindle.test").unwrap();
+        let (status, _) = mint_for(&world, &repo, &pusher, &old, lxm);
+        assert_eq!(status, StatusCode::OK, "{lxm} at the original spindle");
+
+        name_spindle(&world, &repo, Some(&new));
+        let new = DidService::new_owned(new.as_str()).unwrap();
+        let (status, _) = mint_for(&world, &repo, &pusher, &old, lxm);
+        assert_eq!(status, StatusCode::FORBIDDEN, "{lxm} at the old spindle");
+        let (status, _) = mint_for(&world, &repo, &pusher, &new, lxm);
+        assert_eq!(status, StatusCode::OK, "{lxm} at the current spindle");
+        let answer = asked_as_missing(
+            &repo,
+            async |repo| mint_for(&world, repo, &stranger(), &old, lxm),
+            lxm,
+        )
+        .await;
+        assert_eq!(answer.0, StatusCode::NOT_FOUND);
+    }
 }
 
 #[tokio::test]

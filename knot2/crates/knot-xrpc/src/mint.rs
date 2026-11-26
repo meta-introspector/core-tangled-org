@@ -27,15 +27,30 @@ const MINT_DENIED: &str = "A repo token grants the same authority as a push, and
      you aren't on the roster; please ask the repo owner to add you as a collaborator, \
      or a knot admin to act for you.";
 
-const WRONG_SPINDLE: &str = "A read token only goes to the spindle this repo names.";
+const WRONG_SPINDLE: &str = "This token only goes to the spindle this repo names.";
 
-// spindle's routes that only read, listed by name because a prefix match would let a new write route in
 const SPINDLE_REPO_READS: &[&str] = &[
     "org.tangled.ci.getPipeline",
     "org.tangled.ci.getWorkflowDefinition",
     "org.tangled.ci.listWorkflowDefinitions",
     "org.tangled.ci.queryPipelines",
     "org.tangled.ci.subscribePipelineLogs",
+];
+
+const SPINDLE_REPO_PUSH_METHODS: &[&str] = &[
+    "org.tangled.ci.approvePipeline",
+    "org.tangled.ci.cancelPipeline",
+    "org.tangled.ci.retryPipeline",
+    "org.tangled.event.notifyEvent",
+    "org.tangled.secret.addSecret",
+    "org.tangled.secret.listSecrets",
+    "org.tangled.secret.removeSecret",
+    "org.tangled.webhook.createWebhook",
+    "org.tangled.webhook.deleteWebhook",
+    "org.tangled.webhook.listWebhookDeliveries",
+    "org.tangled.webhook.listWebhooks",
+    "org.tangled.webhook.retryWebhookDelivery",
+    "org.tangled.webhook.updateWebhook",
 ];
 
 #[derive(serde::Deserialize)]
@@ -66,23 +81,18 @@ async fn pusher<H: HttpTransport, C: Clock>(
     Ok((actor, hosted))
 }
 
-async fn reader_of_spindle<H: HttpTransport, C: Clock>(
+async fn reader<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     headers: &HeaderMap,
     method: &crate::Method,
     repo: RepoDid,
-    aud: &DidService,
     lxm: &Nsid,
 ) -> Result<(AccountDid, ReadGrant), XrpcError> {
     let (actor, viewer) = state
         .authenticate_reader_for_repo(headers, method, &repo, lxm)
         .await?;
     let hosted = require_hosted(state, repo, &viewer)?;
-    match state.index.spindle_of(hosted.repo()) {
-        Resolved::Ready(Some(named)) if named.as_str() == aud.as_str() => Ok((actor, hosted)),
-        Resolved::Ready(_) => Err(XrpcError::forbidden(WRONG_SPINDLE)),
-        Resolved::Warming => Err(warming()),
-    }
+    Ok((actor, hosted))
 }
 
 pub(crate) async fn mint_token<H: HttpTransport, C: Clock>(
@@ -97,12 +107,20 @@ pub(crate) async fn mint_token<H: HttpTransport, C: Clock>(
         lxm,
         exp,
     } = decode(&body)?;
-    let (actor, hosted) = if SPINDLE_REPO_READS.contains(&lxm.as_str()) {
-        reader_of_spindle(&state, &headers, &method, repo, &aud, &lxm).await?
+    let spindle_read = SPINDLE_REPO_READS.contains(&lxm.as_str());
+    let (actor, hosted) = if spindle_read {
+        reader(&state, &headers, &method, repo, &lxm).await?
     } else {
         pusher(&state, &headers, &method, repo).await?
     };
     let repo = hosted.repo();
+    if spindle_read || SPINDLE_REPO_PUSH_METHODS.contains(&lxm.as_str()) {
+        match state.index.spindle_of(repo) {
+            Resolved::Ready(Some(named)) if named.as_str() == aud.as_str() => {}
+            Resolved::Ready(_) => return Err(XrpcError::forbidden(WRONG_SPINDLE)),
+            Resolved::Warming => return Err(warming()),
+        }
+    }
 
     let now = state.now();
     let expires_at = RepoTokenExpiry::mint(exp, now)
