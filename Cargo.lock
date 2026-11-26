@@ -10279,6 +10279,7 @@ dependencies = [
  "jacquard-identity",
  "jacquard-oauth",
  "lexicons",
+ "moka",
  "reqwest 0.13.5",
  "rustls",
  "secrecy",

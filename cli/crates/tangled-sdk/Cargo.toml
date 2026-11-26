@@ -28,6 +28,7 @@ jacquard-common = { workspace = true }
 jacquard-identity = { workspace = true, optional = true }
 jacquard-oauth = { workspace = true, optional = true }
 lexicons = { workspace = true }
+moka = { workspace = true }
 reqwest = { workspace = true }
 rustls = { workspace = true, optional = true }
 secrecy = { workspace = true }

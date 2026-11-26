@@ -146,33 +146,53 @@ impl Cache for NoCache {
     }
 }
 
-/// A [`Cache`] in the memory of the process.
+/// A [`Cache`] in the memory of the process, on a [`moka`] cache.
 ///
-/// When the cache is full, it removes the expired values first, then the value
-/// that expires first.
+/// Each value expires after the time that the resolver gives it. When the
+/// cache is full, it removes the values that the resolver uses least.
 ///
 /// ```
 /// let cache = tangled::resolve::MemoryCache::new(10_000);
 /// ```
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct MemoryCache {
-    capacity: usize,
-    entries: Mutex<HashMap<CacheKey, (CacheValue, Instant)>>,
+    entries: moka::future::Cache<CacheKey, (CacheValue, Duration)>,
+}
+
+#[derive(Debug)]
+struct OwnTime;
+
+impl moka::Expiry<CacheKey, (CacheValue, Duration)> for OwnTime {
+    fn expire_after_create(
+        &self,
+        _key: &CacheKey,
+        value: &(CacheValue, Duration),
+        _created_at: Instant,
+    ) -> Option<Duration> {
+        Some(value.1)
+    }
+
+    fn expire_after_update(
+        &self,
+        _key: &CacheKey,
+        value: &(CacheValue, Duration),
+        _updated_at: Instant,
+        _duration_until_expiry: Option<Duration>,
+    ) -> Option<Duration> {
+        Some(value.1)
+    }
 }
 
 impl MemoryCache {
     /// Makes a cache that keeps at most `capacity` values.
     pub fn new(capacity: usize) -> Self {
+        let capacity = u64::try_from(capacity.max(1)).unwrap_or(u64::MAX);
         Self {
-            capacity: capacity.max(1),
-            entries: Mutex::new(HashMap::new()),
+            entries: moka::future::Cache::builder()
+                .max_capacity(capacity)
+                .expire_after(OwnTime)
+                .build(),
         }
-    }
-
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<CacheKey, (CacheValue, Instant)>> {
-        self.entries
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
 
@@ -184,42 +204,15 @@ impl Default for MemoryCache {
 
 impl Cache for MemoryCache {
     fn get<'a>(&'a self, key: &'a CacheKey) -> BoxFuture<'a, Option<CacheValue>> {
-        Box::pin(async move {
-            let mut entries = self.lock();
-            match entries.get(key) {
-                Some((value, expires)) if *expires > Instant::now() => Some(value.clone()),
-                Some(_) => {
-                    entries.remove(key);
-                    None
-                }
-                None => None,
-            }
-        })
+        Box::pin(async move { self.entries.get(key).await.map(|(value, _)| value) })
     }
 
     fn put(&self, key: CacheKey, value: CacheValue, ttl: Duration) -> BoxFuture<'_, ()> {
-        Box::pin(async move {
-            let now = Instant::now();
-            let mut entries = self.lock();
-            if entries.len() >= self.capacity && !entries.contains_key(&key) {
-                entries.retain(|_, (_, expires)| *expires > now);
-                if entries.len() >= self.capacity
-                    && let Some(first) = entries
-                        .iter()
-                        .min_by_key(|(_, (_, expires))| *expires)
-                        .map(|(key, _)| key.clone())
-                {
-                    entries.remove(&first);
-                }
-            }
-            entries.insert(key, (value, now + ttl));
-        })
+        Box::pin(async move { self.entries.insert(key, (value, ttl)).await })
     }
 
     fn purge<'a>(&'a self, key: &'a CacheKey) -> BoxFuture<'a, ()> {
-        Box::pin(async move {
-            self.lock().remove(key);
-        })
+        Box::pin(async move { self.entries.invalidate(key).await })
     }
 }
 
@@ -280,22 +273,35 @@ mod tests {
     }
 
     #[test]
-    fn a_full_cache_drops_the_first_to_expire() {
+    fn a_full_cache_keeps_its_capacity() {
         futures::executor::block_on(async {
             let cache = MemoryCache::new(2);
-            let key = |name: &str| CacheKey::Handle(name.into());
+            for name in ["a", "b", "c", "d"] {
+                cache
+                    .put(
+                        CacheKey::Handle(name.into()),
+                        CacheValue::Missing,
+                        Duration::from_secs(60),
+                    )
+                    .await;
+            }
+            cache.entries.run_pending_tasks().await;
+            assert!(cache.entries.entry_count() <= 2);
+        });
+    }
+
+    #[test]
+    fn a_new_value_gets_its_own_time() {
+        futures::executor::block_on(async {
+            let cache = MemoryCache::new(10);
+            let key = CacheKey::Handle("a.test".into());
             cache
-                .put(key("a"), CacheValue::Missing, Duration::from_secs(10))
+                .put(key.clone(), CacheValue::Missing, Duration::from_secs(60))
                 .await;
             cache
-                .put(key("b"), CacheValue::Missing, Duration::from_secs(60))
+                .put(key.clone(), CacheValue::Missing, Duration::ZERO)
                 .await;
-            cache
-                .put(key("c"), CacheValue::Missing, Duration::from_secs(60))
-                .await;
-            assert_eq!(cache.get(&key("a")).await, None);
-            assert!(cache.get(&key("b")).await.is_some());
-            assert!(cache.get(&key("c")).await.is_some());
+            assert_eq!(cache.get(&key).await, None);
         });
     }
 }
