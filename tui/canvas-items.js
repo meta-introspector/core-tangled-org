@@ -1,0 +1,35 @@
+const CANVAS_COL = 1060;
+const CANVAS_ROW = 720;
+const at = (col, row) => ({ x: col * CANVAS_COL, y: row * CANVAS_ROW });
+
+const CANVAS_ITEMS = [
+  { id: "issues", name: "Issues", screen: "issues", keys: [], ...at(0, 0) },
+  { id: "pulls", name: "Pull requests", screen: "pulls", keys: [], ...at(1, 0) },
+  { id: "notifications", name: "Notifications", screen: "notifications", keys: [], ...at(2, 0) },
+  { id: "issue", name: "Issue thread", screen: "issue", keys: [], ...at(0, 1) },
+  { id: "pull-page", name: "Pull request · one page", screen: "pull", view: { mode: "page" }, keys: [], ...at(1, 1) },
+  { id: "pull-tabs", name: "Pull request · tabs", screen: "pull", view: { mode: "tabs" }, keys: [], ...at(2, 1) },
+  { id: "pipelines", name: "Pipelines", screen: "pipelines", keys: [], ...at(0, 2) },
+  { id: "log", name: "Pipeline log", screen: "log", keys: [], ...at(1, 2) },
+  { id: "settings", name: "Settings", screen: "settings", keys: [], ...at(2, 2) },
+  { id: "palette", name: "Command palette · ctrl+p", screen: "pulls", keys: ["C-p"], ...at(0, 3) },
+  { id: "files", name: "Open a file · ctrl+t", screen: "pull", keys: ["C-t", "n", "o", "t"], ...at(1, 3) },
+  { id: "jump", name: "Jump mode · ctrl+o", screen: "pulls", keys: ["C-o"], ...at(2, 3) },
+  { id: "issues-all", name: "Issues · all states", screen: "issues", keys: ["]", "]", "]"], ...at(0, 4) },
+  { id: "issues-100", name: "Issues · 100 columns", screen: "issues", keys: [], W: 100, ...at(1, 4) },
+  { id: "issues-80", name: "Issues · 80 columns", screen: "issues", keys: [], W: 80, ...at(2, 4) },
+  { id: "issue-event", name: "Issue thread · an event selected", screen: "issue", keys: ["j", "j", "j", "j"], ...at(0, 6) },
+  { id: "issue-actions", name: "Issue thread · actions on a comment", screen: "issue", keys: ["j", "Enter"], ...at(1, 5) },
+  { id: "issue-reply", name: "Issue thread · replying", screen: "issue", keys: ["j", "j", "r", "t", "h", "a", "n", "k", "s"], ...at(2, 5) },
+  { id: "issue-react", name: "Issue thread · choosing a reaction", screen: "issue", keys: ["j", "Enter", "Enter"], ...at(1, 6) },
+  { id: "issue-mention", name: "Issue thread · mentioning someone", screen: "issue", keys: ["j", "j", "r", "t", "h", "a", "n", "k", "s", "Space", "@"], ...at(2, 6) },
+  { id: "issue-link", name: "Issue thread · linking an issue", screen: "issue", keys: ["c", "s", "e", "e", "Space", "#", "l", "o", "g"], ...at(0, 7) },
+  { id: "issue-refs", name: "Issue thread · references in a comment", screen: "issue", keys: ["G", "Enter", "Down", "Down", "Enter"], ...at(1, 7) },
+  { id: "settings-list", name: "Settings · moving through the list", screen: "settings", keys: ["j", "j", "j", "j", "j", "j", "j"], ...at(0, 10) },
+  { id: "pull-page-range", name: "Pull request · one page, selecting lines", screen: "pull", view: { mode: "page" }, keys: ["]", "j", "j", "S-Enter", "j", "j", "j", "j", "j"], ...at(0, 8) },
+  { id: "pull-page-comment", name: "Pull request · one page, commenting on lines", screen: "pull", view: { mode: "page" }, keys: ["]", "j", "j", "S-Enter", "j", "j", "j", "j", "j", "S-Enter"], ...at(1, 8) },
+  { id: "pull-tabs-files", name: "Pull request · tabs, files", screen: "pull", view: { mode: "tabs" }, keys: ["Tab", "Tab"], ...at(2, 8) },
+  { id: "pull-page-line", name: "Pull request · one page, a changed line selected", screen: "pull", view: { mode: "page" }, keys: ["]", "j", "j", "j", "j", "j", "j", "j"], ...at(0, 9) },
+  { id: "pull-page-collapsed", name: "Pull request · one page, a collapsed file", screen: "pull", view: { mode: "page" }, keys: ["]", "S-Enter"], ...at(1, 9) },
+  { id: "pulls-narrow", name: "Pull requests · 90 columns", screen: "pulls", keys: [], W: 90, ...at(0, 5) },
+];

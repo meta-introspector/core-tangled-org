@@ -1,0 +1,232 @@
+<title>Tangled TUI</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="theme.css">
+<style>
+* { box-sizing: border-box; }
+body { font: 15px/1.5 var(--sans); }
+.wrap { max-width: 1500px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+header.wrap { padding-block: 32px 8px; }
+h1 { font-size: 28px; margin: 0 0 4px; letter-spacing: -0.01em; }
+h2 { font-size: 19px; margin: 0 0 12px; text-wrap: balance; }
+h3 { font-size: 15px; margin: 0 0 6px; }
+p { margin: 0 0 8px; max-width: 72ch; }
+.lede { color: var(--muted); }
+.principles { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; padding: 0; margin: 16px 0 0; list-style: none; }
+.principles li { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; }
+.principles b { display: block; }
+.principles span { color: var(--muted); font-size: 14px; }
+.controls { display: flex; flex-wrap: wrap; gap: 12px 28px; padding-block: 20px 12px; align-items: flex-start; }
+.group { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.group-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.seg { display: flex; flex-wrap: wrap; gap: 4px; }
+button { font: inherit; color: inherit; }
+.seg button, .btn { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; font-size: 14px; }
+.seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+button:focus-visible, #term:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+.layout-desc { color: var(--muted); font-size: 14px; max-width: 70ch; }
+.stage { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; padding-block: 4px 32px; align-items: start; }
+@media (max-width: 1100px) { .stage { grid-template-columns: minmax(0, 1fr); } }
+.term-wrap { min-width: 0; }
+.term-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--term-bg); }
+#term { margin: 0; padding: 10px 12px; color: var(--term-fg); background: var(--term-bg); font-family: var(--mono); line-height: 1.22; white-space: pre; width: max-content; cursor: text; outline: none; }
+.term-hint { font-size: 13px; color: var(--muted); margin-top: 8px; display: flex; gap: 12px; flex-wrap: wrap; justify-content: space-between; }
+.focus-state { font-family: var(--mono); font-size: 12px; }
+aside#notes { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; min-width: 0; }
+aside#notes h3 { font-size: 17px; }
+.note-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 14px 0 4px; }
+.keys { width: 100%; border-collapse: collapse; font-size: 14px; }
+.keys td { padding: 3px 0; vertical-align: top; border-top: 1px solid var(--line); }
+.keys td:first-child { width: 1%; white-space: nowrap; padding-right: 10px; }
+kbd, .kchip { font-family: var(--mono); font-size: 12px; background: var(--chip); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; white-space: nowrap; }
+button.kchip { cursor: pointer; }
+.qs { padding-left: 18px; margin: 0; font-size: 14px; }
+.qs li { margin-bottom: 4px; }
+section.wrap { padding-block: 8px 32px; }
+.flows { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.flow { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.flow ol { margin: 0; padding-left: 20px; font-size: 14px; }
+.flow li { margin-bottom: 3px; }
+.flow .btn { align-self: flex-start; }
+.table-scroll { overflow-x: auto; }
+table.global { border-collapse: collapse; font-size: 14px; min-width: 520px; }
+table.global th, table.global td { text-align: left; padding: 5px 16px 5px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.global th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
+.open-qs { display: grid; gap: 10px; padding: 0; list-style: none; margin: 0; }
+.open-qs li { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; }
+.open-qs b { display: block; margin-bottom: 2px; }
+.open-qs span { color: var(--muted); font-size: 14px; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+
+<header class="wrap">
+  <h1>Tangled TUI</h1>
+  <p class="lede">Interactive wireframes for a terminal client of Tangled. Click the terminal and use the keyboard; the panel beside it describes the current screen. All data is example data.</p>
+  <ul class="principles">
+    <li><b>Every action has a key</b><span>Not only arrow keys: number and function keys switch sections, single letters run actions.</span></li>
+    <li><b>One purpose per screen</b><span>Each screen serves one flow, such as reading a diff or following a log.</span></li>
+    <li><b>A command menu everywhere</b><span><kbd>Ctrl K</kbd> opens a searchable list of every action and destination, with its key shown.</span></li>
+  </ul>
+</header>
+
+<div class="wrap controls">
+  <div class="group">
+    <span class="group-label" id="lbl-layout">Layout</span>
+    <div class="seg" role="group" aria-labelledby="lbl-layout" id="layout-seg">
+      <button id="layout-1" data-layout="1">1 · Side switcher</button>
+      <button id="layout-2" data-layout="2">2 · Top switcher</button>
+      <button id="layout-3" data-layout="3">3 · Side switcher and tabs</button>
+    </div>
+  </div>
+  <div class="group">
+    <span class="group-label" id="lbl-skin">Style</span>
+    <div class="seg" role="group" aria-labelledby="lbl-skin" id="skin-seg">
+      <button id="skin-wire" data-skin="wire">Wireframe</button>
+      <button id="skin-modern" data-skin="modern">Modern</button>
+    </div>
+  </div>
+  <div class="group">
+    <span class="group-label" id="lbl-size">Terminal size</span>
+    <div class="seg" role="group" aria-labelledby="lbl-size" id="size-seg">
+      <button id="size-100" data-size="100x30">100 × 30</button>
+      <button id="size-120" data-size="120x36">120 × 36</button>
+      <button id="size-160" data-size="160x45">160 × 45</button>
+    </div>
+  </div>
+  <div class="group">
+    <span class="group-label">Prototype</span>
+    <div class="seg"><button id="reset" class="btn">Reset example data</button></div>
+  </div>
+  <p class="layout-desc" id="layout-desc"></p>
+</div>
+
+<main class="wrap stage">
+  <div class="term-wrap">
+    <div class="term-scroll"><pre id="term" class="tui-term" tabindex="0" role="application" aria-label="Tangled terminal prototype. Focus it, then use the keyboard."></pre></div>
+    <div class="term-hint"><span>Click the terminal to give it the keyboard. On a touch screen, tap the keys in the panel.</span><span class="focus-state" id="focus-state">keyboard: not captured</span></div>
+  </div>
+  <aside id="notes" aria-live="polite"></aside>
+</main>
+
+<section class="wrap">
+  <h2>Workflows</h2>
+  <p class="lede">Each card starts the prototype at the first screen of one workflow. The key sequence is the shortest path through it.</p>
+  <div class="flows" id="flows"></div>
+</section>
+
+<section class="wrap">
+  <h2>Keys on every screen</h2>
+  <div class="table-scroll"><table class="global" id="global-keys"></table></div>
+</section>
+
+<section class="wrap">
+  <h2>Open questions</h2>
+  <ul class="open-qs" id="open-qs"></ul>
+</section>
+
+<script src="tui.js"></script>
+<script>
+const T = createTui({ onLayout: () => { save(); paint(); } });
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const term = document.getElementById("term");
+const notes = document.getElementById("notes");
+const scrollBox = term.parentElement;
+let lastNotesKey = "";
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function fit() {
+  const [W] = T.SIZES[T.S().size];
+  const probe = document.createElement("span");
+  probe.style.cssText = "position:absolute;visibility:hidden;font-family:var(--mono);font-size:100px;white-space:pre";
+  probe.textContent = "0".repeat(10);
+  document.body.appendChild(probe);
+  const ratio = probe.getBoundingClientRect().width / 1000;
+  probe.remove();
+  const avail = scrollBox.clientWidth - 26;
+  term.style.fontSize = clamp(Math.floor((avail / (W * ratio)) * 10) / 10, 9, 15) + "px";
+}
+function paint() {
+  term.innerHTML = T.render().html();
+  term.classList.toggle("skin-modern", T.S().skin === "modern");
+  for (const n of ["wire", "modern"]) document.getElementById("skin-" + n).setAttribute("aria-pressed", String(T.S().skin === n));
+  const v = T.cur(), scr = T.SCR[v.id];
+  const key = v.id + ":" + v.tab + ":" + (T.S().ov?.type || "") + ":" + T.S().layout;
+  if (key !== lastNotesKey) { lastNotesKey = key; drawNotes(); }
+  for (const n of [1, 2, 3]) document.getElementById("layout-" + n).setAttribute("aria-pressed", String(T.S().layout === n));
+  for (const [id, s] of [["size-100", "100x30"], ["size-120", "120x36"], ["size-160", "160x45"]]) document.getElementById(id).setAttribute("aria-pressed", String(T.S().size === s));
+  document.getElementById("layout-desc").textContent = T.LAYOUTS[T.S().layout];
+}
+function drawNotes() {
+  const v = T.cur(), scr = T.SCR[v.id];
+  const tabs = scr.tabs?.(v);
+  const ovName = T.S().ov ? { palette: "Command menu", help: "Keys panel", confirm: "Confirmation", pick: "Choice list", prompt: "Address prompt", compose: "Comment editor", clone: "Clone dialog" }[T.S().ov.type] : null;
+  const keyRows = T.screenKeys(v).map(([k, d]) => `<tr><td>${k.split(" ").map((x) => `<button class="kchip" data-key="${esc(chipKey(x))}">${esc(x)}</button>`).join(" ")}</td><td>${esc(d)}</td></tr>`).join("");
+  const ovNote = T.S().ov ? OV_NOTES[T.S().ov.type] : "";
+  notes.innerHTML = `
+    <div class="note-label">Current screen</div>
+    <h3>${esc(scr.name)}${tabs ? ` <span style="font-weight:400;color:var(--muted)">· ${esc(tabs[v.tab])} tab</span>` : ""}</h3>
+    ${ovName ? `<p><b>${esc(ovName)} is open.</b> ${esc(ovNote)}</p>` : ""}
+    <div class="note-label">Purpose</div><p>${esc(scr.notes.purpose)}</p>
+    <div class="note-label">How you get here</div><p>${esc(scr.notes.from)}</p>
+    <div class="note-label">Keys on this screen</div>
+    <table class="keys">${keyRows}</table>
+    <p style="font-size:13px;color:var(--muted);margin-top:8px">Tap a key to send it to the terminal. <button class="kchip" data-key="C-k">Ctrl+K</button> <button class="kchip" data-key="?">?</button> <button class="kchip" data-key="q">q</button> <button class="kchip" data-key="j">j</button> <button class="kchip" data-key="k">k</button> <button class="kchip" data-key="Tab">Tab</button> <button class="kchip" data-key="Enter">Enter</button> <button class="kchip" data-key="Esc">Esc</button></p>
+    <div class="note-label">Open questions</div>
+    <ul class="qs">${scr.notes.questions.map((q) => `<li>${esc(q)}</li>`).join("")}</ul>`;
+}
+const OV_NOTES = {
+  palette: "Type to search every action and destination. The key on the right of each row runs the same action directly, so the menu also teaches the keys.",
+  help: "Shows every key for the current screen, next to the keys that work everywhere.",
+  confirm: "Destructive or outward actions (merge, close, cancel) ask once. y confirms, n or Esc keeps things as they are.",
+  pick: "A short list of choices. j and k move, Enter chooses, Space toggles when several can be chosen.",
+  prompt: "Type an address such as @handle/repo. The client fetches the repository from its knot and opens it read-only.",
+  compose: "Write a comment. Esc keeps the text as a draft for this subject, so an accidental Esc loses nothing.",
+  clone: "Choose where the clone goes and how. The default folder follows ~/src/<handle>/<repo>.",
+};
+function chipKey(label) { return { "Ctrl+S": "C-s", "Ctrl+E": "C-e", "Shift+Tab": "S-Tab", "→": "Right", "←": "Left", "↓": "Down", "↑": "Up", "Ctrl+K": "C-k" }[label] || label; }
+function send(k) { if (T.handle(k)) paint(); }
+term.addEventListener("keydown", (e) => {
+  const k = tuiKeyName(e);
+  if (!k) return;
+  if (k === "C-c" || k === "C-v" || k === "C-r" || k === "C-l" || k === "C-t" || k === "C-w") return;
+  if (T.handle(k)) { e.preventDefault(); paint(); }
+  else if (k === "Tab" || k === "S-Tab" || /^F[1-5]$/.test(k) || k === "C-k") e.preventDefault();
+});
+const fs = document.getElementById("focus-state");
+term.addEventListener("focus", () => (fs.textContent = "keyboard: captured by the terminal"));
+term.addEventListener("blur", () => (fs.textContent = "keyboard: not captured"));
+notes.addEventListener("click", (e) => { const btn = e.target.closest("[data-key]"); if (btn) { send(btn.dataset.key); } });
+document.getElementById("layout-seg").addEventListener("click", (e) => { const n = e.target.closest("[data-layout]"); if (n) { T.setLayout(+n.dataset.layout); term.focus(); } });
+document.getElementById("skin-seg").addEventListener("click", (e) => { const n = e.target.closest("[data-skin]"); if (n) { T.setSkin(n.dataset.skin); term.focus(); } });
+document.getElementById("size-seg").addEventListener("click", (e) => { const n = e.target.closest("[data-size]"); if (n) { T.S().size = n.dataset.size; save(); fit(); paint(); term.focus(); } });
+document.getElementById("reset").addEventListener("click", () => { T.reset(); paint(); term.focus(); });
+function save() { try { localStorage.setItem("tui-prefs", JSON.stringify({ layout: T.S().layout, skin: T.S().skin, size: T.S().size })); } catch (e) {} }
+try { const p = JSON.parse(localStorage.getItem("tui-prefs") || "null"); if (p) { if (T.LAYOUTS[p.layout]) T.S().layout = p.layout; if (T.SIZES[p.size]) T.S().size = p.size; if (p.skin === "wire" || p.skin === "modern") T.S().skin = p.skin; } } catch (e) {}
+
+const FLOWS = [
+  { title: "Browse a repository without cloning it", start: () => { T.goSection("repos"); T.stack().length = 1; T.cur().tab = 3; }, steps: ["Explore tab of Repos is open.", "o opens the address prompt. Enter fetches the repository.", "j k move in the tree; l opens folders; Enter opens a file.", "c clones it when you decide to keep it."], keys: ["o", "Enter", "j", "Enter", "c"] },
+  { title: "Create an issue", start: () => { T.goSection("issues"); T.stack().length = 1; }, steps: ["Issues section is open.", "n starts a new issue on the selected repository.", "Tab moves between fields; Enter on Labels opens a list.", "Ctrl+S submits and opens the new issue."], keys: ["n", "Tab", "Ctrl+S"] },
+  { title: "Open a pull request", start: () => { T.goSection("pulls"); T.stack().length = 1; }, steps: ["Pulls section is open.", "n starts a new pull request.", "Tab to Source; ← → switches between branch, fork and patch file.", "Check the commits listed under the form, then Ctrl+S."], keys: ["n", "Tab", "→", "Ctrl+S"] },
+  { title: "Review a pull request", start: () => { T.goSection("notifs"); T.stack().length = 1; T.cur().tab = 0; T.cur().sel = 0; }, steps: ["Notifications are open on a new comment.", "Enter opens the pull on its diff.", "j k move by line, J K by file. c comments on the line.", "Tab moves to Checks; m merges after a confirmation."], keys: ["Enter", "j", "c", "Ctrl+S", "m"] },
+  { title: "Find out why a pipeline failed", start: () => { T.goSection("pipelines"); T.stack().length = 1; T.cur().tab = 1; T.cur().sel = 0; }, steps: ["Pipelines are open on the Failing tab.", "Enter opens the run at the failing workflow, with the failing step unfolded.", "/ searches the log, for example FAIL.", "r runs the workflow again."], keys: ["Enter", "/", "r"] },
+  { title: "Watch a running pipeline", start: () => { T.goSection("pipelines"); T.stack().length = 1; T.cur().tab = 2; T.cur().sel = 0; }, steps: ["Pipelines are open on the Running tab.", "Enter opens the run; new log lines arrive every second.", "f follows the end of the log. Any movement key stops following.", "x cancels the run after a confirmation."], keys: ["Enter", "f", "x"] },
+  { title: "Go through notifications", start: () => { T.goSection("notifs"); T.stack().length = 1; T.cur().tab = 0; }, steps: ["Unread notifications are open.", "Enter opens the subject inside this section and marks it read.", "q comes back to the list at the next item.", "m toggles read; M marks everything read."], keys: ["Enter", "q", "j", "M"] },
+];
+document.getElementById("flows").innerHTML = FLOWS.map((f, i) => `<div class="flow"><h3>${esc(f.title)}</h3><ol>${f.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol><div>${f.keys.map((k) => `<kbd>${esc(k)}</kbd>`).join(" ")}</div><button class="btn" data-flow="${i}">Start here</button></div>`).join("");
+document.getElementById("flows").addEventListener("click", (e) => { const b = e.target.closest("[data-flow]"); if (!b) return; T.S().ov = null; FLOWS[+b.dataset.flow].start(); paint(); term.focus({ preventScroll: true }); term.scrollIntoView({ block: "nearest", behavior: "smooth" }); });
+document.getElementById("global-keys").innerHTML = `<tr><th>Keys</th><th>Action</th></tr>` + T.GLOBAL_KEYS.map(([k, d]) => `<tr><td><kbd>${esc(k)}</kbd></td><td>${esc(d)}</td></tr>`).join("") + `<tr><td><kbd>Ctrl+C</kbd></td><td>Quit the client (not captured in this page)</td></tr>`;
+const QUESTIONS = [
+  ["Which layout?", "Option 1 keeps a tree of where you are visible but costs about 24 columns. Option 2 gives diffs and logs the full width. Option 3 sits between them. Try each at 100 × 30 to see the cost at small sizes."],
+  ["Number keys or function keys for sections?", "Some terminals take F1 (help) and F11 (full screen), and many laptop keyboards need Fn for F-keys. The prototype accepts both 1–5 and F1–F5."],
+  ["Global sections or repository first?", "The prototype starts in global sections. When you start the client inside a clone, it could open that repository directly instead."],
+  ["Colour", "The wireframes use only bold, dim and reverse video. A colour scheme, and whether to follow the terminal's own palette, is still open."],
+  ["Writing long text", "Typing edits inline; Ctrl+E hands the text to $EDITOR. Should one of the two be the only way?"],
+  ["Sign-in", "The client needs an AT Protocol session. A browser-based OAuth sign-in with a local callback is the likely path; an app password is the fallback for machines without a browser."],
+  ["Clone location and VCS", "Clones go to ~/src/<handle>/<repo> and can be jj colocated repositories. Both should come from a config file."],
+  ["Mouse support", "Off, optional, or on by default? Every action already has a key."],
+];
+document.getElementById("open-qs").innerHTML = QUESTIONS.map(([t, d]) => `<li><b>${esc(t)}</b><span>${esc(d)}</span></li>`).join("");
+
+window.addEventListener("resize", fit);
+setInterval(() => { if (T.tick()) paint(); }, 160);
+fit();
+paint();
+</script>

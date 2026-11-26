@@ -1,0 +1,60 @@
+:root {
+  --bg: #f4f4f3;
+  --panel: #ffffff;
+  --fg: #1b1b1a;
+  --muted: #5f5f5c;
+  --line: #d6d6d3;
+  --term-bg: #fbfbfa;
+  --term-fg: #1b1b1a;
+  --term-dim: #85857f;
+  --term-sel: #e4e4e1;
+  --chip: #ececea;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --m-page: #f5f5f5; --m-panel: #ffffff; --m-element: #f2f2f2; --m-fg: #0a0a0a; --m-muted: #6e6e6e;
+  --m-success: #00822a; --m-danger: #d4003e; --m-warning: #b85900; --m-info: #4338ca; --m-focus: #7c75e5;
+  --m-sel-bg: #e0e7ff; --m-sel-fg: #3730a3; --m-ins: #dcfce7; --m-del: #ffe4e6; --m-line: #d4d4d4;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #161615; --panel: #1e1e1d; --fg: #e8e8e5; --muted: #a2a29d; --line: #353533;
+    --term-bg: #111110; --term-fg: #e2e2df; --term-dim: #85857f; --term-sel: #2c2c2a; --chip: #2a2a28;
+    --m-page: #0a0a0a; --m-panel: #141414; --m-element: #1f1f1f; --m-fg: #fafafa; --m-muted: #a4a4a4;
+    --m-success: #4ade80; --m-danger: #fb7185; --m-warning: #fbbf24; --m-info: #a5acfb; --m-focus: #8b85f7;
+    --m-sel-bg: #2c2675; --m-sel-fg: #c7cffe; --m-ins: #14532d; --m-del: #4c0519; --m-line: #444444;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #161615; --panel: #1e1e1d; --fg: #e8e8e5; --muted: #a2a29d; --line: #353533;
+  --term-bg: #111110; --term-fg: #e2e2df; --term-dim: #85857f; --term-sel: #2c2c2a; --chip: #2a2a28;
+  --m-page: #0a0a0a; --m-panel: #141414; --m-element: #1f1f1f; --m-fg: #fafafa; --m-muted: #a4a4a4;
+  --m-success: #4ade80; --m-danger: #fb7185; --m-warning: #fbbf24; --m-info: #a5acfb; --m-focus: #8b85f7;
+  --m-sel-bg: #2c2675; --m-sel-fg: #c7cffe; --m-ins: #14532d; --m-del: #4c0519; --m-line: #444444;
+  color-scheme: dark;
+}
+body { background: var(--bg); color: var(--fg); }
+.tui-term { margin: 0; color: var(--m-fg); background: var(--m-page); font-family: var(--mono); line-height: 1.22; white-space: pre; width: max-content; }
+.tui-term span { display: inline-block; vertical-align: top; }
+.tui-term i { font-style: normal; display: inline-block; width: 1ch; text-align: center; overflow: visible; }
+.tui-term .sd { color: var(--m-muted); }
+.tui-term .sb { font-weight: 700; }
+.tui-term .su { text-decoration: underline; }
+.tui-term .sl { color: var(--m-line); }
+.tui-term .se { color: var(--m-element); }
+.tui-term .sP { background: var(--m-panel); }
+.tui-term .sE { background: var(--m-element); }
+.tui-term .sI { background: var(--m-ins); }
+.tui-term .sD { background: var(--m-del); }
+.tui-term .sS { background: var(--m-sel-bg); }
+.tui-term .sg { color: var(--m-success); }
+.tui-term .sx { color: var(--m-danger); }
+.tui-term .sy { color: var(--m-warning); }
+.tui-term .sa { color: var(--m-info); }
+.tui-term .sf { color: var(--m-focus); }
+.tui-term .sJ { background: var(--m-focus); color: var(--m-page); }
+.tui-term .sz { opacity: 0.4; }
+.tui-term .av { position: relative; }
+.tui-term .av svg { position: absolute; top: 0; left: 50%; height: calc(var(--r) * 1lh); aspect-ratio: 1; transform: translateX(-50%); clip-path: circle(50%); }
+.tui-term .av-bg { fill: var(--m-line); }
+.tui-term .av-fg { fill: var(--m-muted); }

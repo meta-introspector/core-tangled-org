@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tangled TUI wireframes</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
+body { font: 14px/1.4 var(--sans); }
+#viewport { position: fixed; inset: 0; overflow: hidden; overscroll-behavior: none; touch-action: none; cursor: default; outline: none; background: var(--bg); }
+#viewport:focus-visible { box-shadow: inset 0 0 0 2px var(--fg); }
+#viewport.space-pan .frame, #viewport.panning .frame { user-select: none; }
+#world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+#world.moving { will-change: transform; }
+.item { position: absolute; }
+.item-bar { display: flex; align-items: center; gap: 6px; height: 28px; white-space: nowrap; }
+.handle { cursor: default; border: 0; background: none; color: var(--muted); font: 16px/1 var(--mono); padding: 4px 4px; border-radius: 4px; touch-action: none; }
+.handle:hover { color: var(--fg); background: var(--chip); }
+.label { border: 0; background: none; padding: 2px 4px; margin: 0; font: 600 14px/1.3 var(--sans); color: var(--fg); cursor: pointer; border-radius: 4px; }
+.label:hover { text-decoration: underline; text-underline-offset: 3px; }
+.hint { display: none; color: var(--muted); font-size: 12px; }
+.label:hover + .hint, .label:focus-visible + .hint { display: inline; }
+.status { color: var(--muted); font-size: 12px; }
+.selectable { user-select: all; color: var(--fg); font-family: var(--mono); }
+.handle:focus-visible, .label:focus-visible, .preview-term:focus-visible, .controls button:focus-visible, .controls select:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+.frame { border: 1px solid var(--line); border-radius: 6px; background: var(--term-bg); cursor: auto; }
+.preview-term { font-size: 13px; padding: 10px 12px; outline: none; border-radius: 6px; }
+.controls { position: fixed; left: max(12px, env(safe-area-inset-left, 0px)); bottom: max(12px, env(safe-area-inset-bottom, 0px)); display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; z-index: 2; }
+.controls button, .controls select { font: 13px var(--sans); color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; cursor: pointer; }
+.controls .zoom { min-width: 3.5em; text-align: center; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+.controls label { color: var(--muted); font-size: 13px; padding-left: 6px; }
+.help { position: fixed; right: max(12px, env(safe-area-inset-right, 0px)); bottom: max(12px, env(safe-area-inset-bottom, 0px)); margin: 0; max-width: 38ch; color: var(--muted); font-size: 12px; text-align: right; pointer-events: none; z-index: 1; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 700px) { .help { display: none; } }
+</style>
+</head>
+<body>
+<div id="viewport" tabindex="0" role="application" aria-label="Canvas of Tangled terminal wireframes" aria-describedby="canvas-help">
+  <div id="world"></div>
+</div>
+<div class="controls" role="toolbar" aria-label="Canvas controls">
+  <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
+  <span id="zoom-level" class="zoom" aria-live="off">100%</span>
+  <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
+  <button id="fit-all" type="button">Fit all</button>
+  <button id="reset-camera" type="button">Reset camera</button>
+  <label for="theme">Theme</label>
+  <select id="theme">
+    <option value="dark">Dark</option>
+    <option value="light">Light</option>
+  </select>
+</div>
+<p id="canvas-help" class="help">Drag the background to pan. Space or middle button with drag pans anywhere. Ctrl and wheel, or pinch, zooms. With the canvas focused, arrows pan, + and − zoom, F fits all, 0 resets.</p>
+<p id="handle-help" class="sr-only">Drag to move this preview, or press the arrow keys. Shift with an arrow key moves it farther.</p>
+<p id="label-help" class="sr-only">Press to copy this preview's name.</p>
+<div id="announce" class="sr-only" aria-live="polite"></div>
+<script src="data.js"></script>
+<script src="tui.js"></script>
+<script src="screens.js"></script>
+<script src="canvas-items.js"></script>
+<script src="canvas-preview.js"></script>
+<script src="canvas.js"></script>
+</body>
+</html>

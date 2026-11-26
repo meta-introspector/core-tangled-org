@@ -1,0 +1,61 @@
+{
+  "id": "gum",
+  "name": "Gum",
+  "group": "named",
+  "version": "2.0.2",
+  "url": "https://github.com/charmbracelet/gum",
+  "summary": "A set of single-purpose prompt components (choose, filter, input, write, confirm, spin, table) for shell scripts.",
+  "praise": [
+    {
+      "quote": "It's intended to be used from a normal bash script and I've found it really quite pleasant to use.",
+      "source": "https://news.ycombinator.com/item?id=40321698"
+    }
+  ],
+  "notes": [
+    "Each component is one small, borderless block: a header in the accent colour, the control, and one dim line of key hints. The components feel like one family because they share these three parts.",
+    "Focus is shown with colour and one glyph only: > for the cursor in choose and input, a bullet in filter, a thick left rule in write, and a filled chip for the focused button in confirm.",
+    "The confirm buttons name their actions (Merge and Cancel here), and the hint line repeats the labels with their y and n shortcuts. A forge client could use this for merge, close and delete confirmations.",
+    "The spinner is a single line with a braille dot animation and a title. It is a good model for a pipeline-running state inside a list row.",
+    "The interactive table in version 2.0.2 showed only the header row and the hint bar in this test, with no data rows; the static --print mode rendered the table correctly with rounded borders.",
+    "These components are a ready-made vocabulary for small prompts in a forge client, such as choosing a branch, writing a pull request title and confirming a merge."
+  ],
+  "cols": 120,
+  "rows": 36,
+  "frames": [
+    {
+      "caption": "gum choose prints a header, a list with a > cursor on the current item and a one-line key hint, all without borders; the cursor row takes the accent colour.",
+      "keys": "Run gum choose, then Down once",
+      "ansi": "\u001b[38;5;99mPick a pull request state\u001b[39m     \n  open                        \n\u001b[38;5;212m> merged\u001b[39m                      \n  closed                      \n  draft                       \n  needs review                \n\n\n\u001b[38;5;241m←↓↑→\u001b[39m \u001b[38;5;239mnavigate\u001b[38;5;237m • \u001b[38;5;241menter\u001b[39m \u001b[38;5;239msubmit\u001b[39m  \n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+    },
+    {
+      "caption": "gum filter narrows a piped list as the user types, with the prompt on top, a bullet on the current match and the matched letters highlighted; the list stays pinned to the top of a full-height screen.",
+      "keys": "Enter, then type co, then Down",
+      "ansi": "\u001b[38;5;99mRepositories\u001b[39m                  \n\u001b[38;5;240m> \u001b[39mco                          \n  \u001b[38;5;212mco\u001b[39mre                        \n\u001b[38;5;212m•\u001b[39m \u001b[38;5;212mco\u001b[39mre/web                    \n  \u001b[38;5;212mco\u001b[39mre/spindle                \n  \u001b[38;5;212mco\u001b[39mre/appview                \n  \u001b[38;5;212mco\u001b[39mre/knotserver             \n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\u001b[38;5;241m↓↑\u001b[39m \u001b[38;5;239mnavigate\u001b[38;5;237m • \u001b[38;5;241mesc\u001b[39m \u001b[38;5;239mblur search\u001b[38;5;237m • \u001b[38;5;241menter\u001b[39m \u001b[38;5;239msubmit\u001b[39m                \n\n"
+    },
+    {
+      "caption": "gum input is a single prompt line under a header, with the typed text after a > and only one key hint, enter submit.",
+      "keys": "Enter, then type the title",
+      "ansi": "\u001b[38;5;240mPull request title\u001b[39m            \n> pipelines: show step durations\u001b[7m\u001b[38;5;212m \u001b[0m                           \n\n\u001b[38;5;241menter\u001b[39m \u001b[38;5;239msubmit\u001b[39m                  \n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+    },
+    {
+      "caption": "gum write shows a multi-line text area marked only by a thick left rule, one per available line, with hints for new line, external editor and submit.",
+      "keys": "Enter, type two lines with Ctrl+J between them",
+      "ansi": "\u001b[38;5;240mDescribe the change\u001b[39m           \n\u001b[37m┃ \u001b[39mAdds a duration column to each pipeline step.             \n\u001b[37m┃ \u001b[39mFixes the log view scroll.\u001b[7m\u001b[38;5;212m \u001b[0m \n\u001b[37m┃ \u001b[30m \u001b[39m                           \n\u001b[37m┃ \u001b[30m \u001b[39m                           \n\u001b[37m┃ \u001b[30m \u001b[39m                           \n\u001b[37m┃ \u001b[30m \u001b[39m                           \n\u001b[37m┃ \u001b[30m \u001b[39m                           \n\u001b[37m┃ \u001b[30m \u001b[39m                           \n\n\u001b[38;5;241mctrl+j\u001b[39m \u001b[38;5;239minsert newline\u001b[38;5;237m • \u001b[38;5;241mctrl+e\u001b[39m \u001b[38;5;239mopen editor\u001b[38;5;237m • \u001b[38;5;241menter\u001b[39m \u001b[38;5;239msubmit\u001b[39m   \n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+    },
+    {
+      "caption": "gum confirm draws two filled button chips; the focused chip (Cancel, after Right) has the accent background, and the hint bar names the y and n shortcuts using the custom button labels.",
+      "keys": "Enter, then Right",
+      "ansi": " \u001b[1m\u001b[38;5;99mMerge pull request #42 into master?\u001b[0m                        \n\n \u001b[48;5;235m   \u001b[38;5;254mMerge\u001b[39m   \u001b[49m  \u001b[48;5;212m   \u001b[38;5;230mCancel\u001b[39m   \u001b[49m    \n\n\u001b[38;5;241m←→\u001b[39m \u001b[38;5;239mtoggle\u001b[38;5;237m • \u001b[38;5;241menter\u001b[39m \u001b[38;5;239msubmit\u001b[38;5;237m • \u001b[38;5;241my\u001b[39m \u001b[38;5;239mMerge\u001b[38;5;237m • \u001b[38;5;241mn\u001b[39m \u001b[38;5;239mCancel\u001b[39m               \n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+    },
+    {
+      "caption": "gum spin shows a braille dot spinner and a title on a single line while a command runs, and returns when the command exits.",
+      "keys": "Enter on Cancel; the script then runs gum spin",
+      "ansi": "\u001b[38;5;212m⣯ \u001b[39m Running pipeline for #42...\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+    },
+    {
+      "caption": "gum table with --print renders a CSV file as a rounded, ruled table; the interactive mode of gum 2.0.2 showed only the header row and the hint bar in this test, so this frame shows the static mode.",
+      "keys": "Run gum table --file prs.csv --print",
+      "ansi": "╭────┬───────────────────────────────────┬───────────────┬────────┬─────────╮                                           \n│ No │ Title                             │ Author        │ Status │ CI      │                                           \n├────┼───────────────────────────────────┼───────────────┼────────┼─────────┤                                           \n│ \u001b[1m42\u001b[0m │ \u001b[1mpipelines: show step durations\u001b[0m    │ \u001b[1malice.example\u001b[0m │ \u001b[1mopen\u001b[0m   │ \u001b[1mpassed\u001b[0m  │                                           \n│ 41 │ knot: fix push over ssh for forks │ bob.example   │ open   │ failed  │                                           \n│ 40 │ appview: paginate the issue list  │ carol.example │ merged │ passed  │                                           \n│ 39 │ docs: describe the review rounds  │ dave.example  │ closed │ none    │                                           \n│ 38 │ spindle: cache nix store paths    │ erin.example  │ open   │ running │                                           \n╰────┴───────────────────────────────────┴───────────────┴────────┴─────────╯                                           \n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+    }
+  ]
+}
