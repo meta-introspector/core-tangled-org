@@ -1,18 +1,19 @@
-import { isDid, isHandle } from "@atcute/lexicons/syntax";
-import { error, redirect } from "@sveltejs/kit";
+import { isDid } from "@atcute/lexicons/syntax";
+import { redirect } from "@sveltejs/kit";
 import { tryHostForKnot } from "#lib/api/_request.ts";
 import { NO_ACCESS, resolveRepoAccess } from "#lib/api/access.ts";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { getStarRkey, getSubscriptionRkey } from "#lib/api/graph.ts";
 import { canonicalHandle, profileIdentifier, resolveMiniDoc } from "#lib/api/identity.ts";
 import { isPublicManifest } from "#lib/api/public.ts";
-import { early, hold, orNull, settle, stream, toHttpError } from "#lib/api/load.ts";
+import { early, hold, orNull, settle, stream } from "#lib/api/load.ts";
 import type { RepoRecord } from "#lib/api/records.ts";
-import { repoSyncing, resolveRepoByName, resolveRepoByRepoDid } from "#lib/api/repo.ts";
+import { repoSyncing, resolveRepoByRepoDid } from "#lib/api/repo.ts";
 import { loadRepoCounts } from "#lib/api/repoCounts.ts";
 import { didFromUri } from "#lib/api/uri.ts";
 import type { BobbinContext } from "#lib/api/client.ts";
 import type { KnotInfo, RepoCounts, RepoInfo, RepoSource } from "#lib/components/repo/types.ts";
+import { resolveRepoView } from "#lib/server/repo.ts";
 import type { LayoutServerLoad } from "./$types";
 
 const resolveSource = async (
@@ -32,11 +33,6 @@ export const load: LayoutServerLoad = async (event) => {
 	const identifier = decodeURIComponent(event.params.handle);
 	const name = decodeURIComponent(event.params.repo);
 
-	// rejects bare words so unrelated paths 404 instead of resolving as actors
-	if (!isDid(identifier) && !isHandle(identifier)) {
-		error(404, "Not found");
-	}
-
 	const ctx = createBobbinClient({
 		serviceUrl: parent.publicConfig.bobbinUrl,
 		fetch: event.fetch
@@ -45,13 +41,7 @@ export const load: LayoutServerLoad = async (event) => {
 
 	// server awaits for 404s and redirects, client navigation streams for instant commit
 	const resolved = (async () => {
-		const doc = await resolveMiniDoc(ctx, identifier).catch((cause) =>
-			toHttpError(cause, "Could not resolve user")
-		);
-		const view = await resolveRepoByName(ctx, doc.did, name).catch((cause) =>
-			toHttpError(cause, "Could not load repository")
-		);
-		if (!view) error(404, `${doc.handle}/${name} does not exist`);
+		const { doc, view } = await resolveRepoView(ctx, identifier, name);
 
 		const record = view.value;
 		const repoDid = didFromUri(view.uri);

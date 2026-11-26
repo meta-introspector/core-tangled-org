@@ -4,7 +4,7 @@ import {
 	importState,
 	refNamesByCommitHash,
 	resolveForkRepoLabels,
-	resolveRepoByName,
+	fetchRepoByName,
 	resolveRepoByRepoDid,
 	resolveRepoKnot,
 	repoSyncing,
@@ -222,7 +222,7 @@ describe("toTreeEntrySummary", () => {
 	});
 });
 
-describe("resolveRepoByName", () => {
+describe("fetchRepoByName", () => {
 	const owner = "did:plc:owner";
 
 	it("asks bobbin for the owner and name", async () => {
@@ -232,7 +232,7 @@ describe("resolveRepoByName", () => {
 				value: { $type: "sh.tangled.repo", knot: "knot.test", name: "infra" }
 			})
 		);
-		const view = await resolveRepoByName(makeCtx(fetchMock), owner, "infra");
+		const view = await fetchRepoByName(makeCtx(fetchMock), owner, "infra");
 		expect(view?.uri).toBe(`at://${owner}/sh.tangled.repo/3lzg6enurmo22`);
 		const url = new URL(String(fetchMock.mock.calls[0][0]));
 		expect(url.pathname).toBe("/xrpc/org.tangled.temp.repo.getRepoByName");
@@ -247,7 +247,7 @@ describe("resolveRepoByName", () => {
 				headers: { "content-type": "application/json" }
 			})
 		);
-		expect(await resolveRepoByName(makeCtx(fetchMock), owner, "missing")).toBeNull();
+		expect(await fetchRepoByName(makeCtx(fetchMock), owner, "missing")).toBeNull();
 	});
 
 	it("propagates anything that is not a miss", async () => {
@@ -257,7 +257,7 @@ describe("resolveRepoByName", () => {
 				headers: { "content-type": "application/json" }
 			})
 		);
-		await expect(resolveRepoByName(makeCtx(fetchMock), owner, "infra")).rejects.toBeInstanceOf(
+		await expect(fetchRepoByName(makeCtx(fetchMock), owner, "infra")).rejects.toBeInstanceOf(
 			ClientResponseError
 		);
 	});

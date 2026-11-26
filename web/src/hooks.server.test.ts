@@ -35,8 +35,8 @@ vi.mock("$app/env", async (original) => ({
 		return env.building;
 	}
 }));
-const repos = vi.hoisted(() => ({ resolveRepoByRepoDid: vi.fn() }));
-vi.mock("#lib/api/repo.ts", () => repos);
+const repos = vi.hoisted(() => ({ resolveActor: vi.fn() }));
+vi.mock("#lib/api/actorIdentity.ts", () => repos);
 
 const run = (
 	path: string,
@@ -72,7 +72,7 @@ const viewerJwt = (sub: string) =>
 
 beforeEach(() => {
 	config.sitemapUrl = "";
-	repos.resolveRepoByRepoDid.mockReset().mockResolvedValue(null);
+	repos.resolveActor.mockReset().mockResolvedValue(null);
 	vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 afterEach(() => {
@@ -134,8 +134,13 @@ describe("handle: repo did permalinks", () => {
 	};
 
 	beforeEach(() => {
-		repos.resolveRepoByRepoDid.mockImplementation(async (_, did: string) =>
-			did === repoDid ? { owner: "tangled.org", name: "core" } : null
+		repos.resolveActor.mockImplementation(async (_, did: string) =>
+			did === repoDid
+				? {
+						actor: { did: alice, handle: "tangled.org" },
+						repo: { value: { declaration: { name: "core" } } }
+					}
+				: null
 		);
 	});
 
@@ -163,7 +168,7 @@ describe("handle: repo did permalinks", () => {
 		const { res, resolve } = run(`/${repoDid}/info/refs`, undefined, "/[handle]/info/refs");
 		expect(await redirected(res)).toBeNull();
 		expect(resolve).toHaveBeenCalled();
-		expect(repos.resolveRepoByRepoDid).not.toHaveBeenCalled();
+		expect(repos.resolveActor).not.toHaveBeenCalled();
 	});
 
 	it("keeps a signed-in permalink out of caches, since a private repo's url is in it", async () => {
@@ -190,7 +195,7 @@ describe("handle: repo did permalinks", () => {
 	it("doesn't look up a handle", async () => {
 		const { res } = run("/tangled.org/core");
 		await res;
-		expect(repos.resolveRepoByRepoDid).not.toHaveBeenCalled();
+		expect(repos.resolveActor).not.toHaveBeenCalled();
 	});
 });
 
@@ -344,7 +349,10 @@ describe("handle: metrics", () => {
 	});
 
 	it("counts a thrown redirect with its own status", async () => {
-		repos.resolveRepoByRepoDid.mockResolvedValue({ owner: "tangled.org", name: "core" });
+		repos.resolveActor.mockResolvedValue({
+			actor: { did: alice, handle: "tangled.org" },
+			repo: { value: { declaration: { name: "core" } } }
+		});
 		const labels = { route_class: "unmatched", status_class: "3xx" };
 		const before = total("svfe.http.requests", labels);
 		const base = inFlight();

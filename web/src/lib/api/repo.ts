@@ -18,7 +18,6 @@ import type { $output as ImportStatusOutput } from "#lib/api/lexicons/types/org/
 import { httpStatusFor } from "#lib/api/load.ts";
 import { profileIdentifier } from "#lib/api/profileIdentifier.ts";
 import { didFromUri } from "#lib/api/uri.ts";
-import { didTag, lookups } from "#lib/api/lookupCache.ts";
 import type { RepoTreeEntry } from "#lib/api/knotmirror.ts";
 import type * as ListBranches from "#lib/api/lexicons/types/org/tangled/temp/git/listBranches.ts";
 import type * as ListTags from "#lib/api/lexicons/types/org/tangled/temp/git/listTags.ts";
@@ -74,20 +73,6 @@ export const fetchRepoByName = async (
 		throw cause;
 	}
 };
-
-// a miss isn't kept. a repo created a moment later has to show up
-export const resolveRepoByName = (
-	ctx: BobbinContext,
-	ownerDid: string,
-	name: string,
-	init?: XrpcRequestInit
-): Promise<RepoView | null> =>
-	lookups.lookup(
-		`repo:${ctx.serviceUrl}:${ownerDid}:${name.toLowerCase()}`,
-		[didTag(ownerDid)],
-		() => fetchRepoByName(ctx, ownerDid, name, init),
-		(view) => (view ? [didTag(didFromUri(view.uri))] : undefined)
-	);
 
 export const repoSyncing = async (
 	ctx: BobbinContext,

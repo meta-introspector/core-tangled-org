@@ -10,16 +10,16 @@ const json = (body: unknown): Response =>
 const event = (handle: string) => {
 	const fetchMock = vi.fn<Fetch>().mockImplementation(async (input) => {
 		const target = String(input);
-		if (target.includes("resolveMiniDoc")) {
-			return json({ did: OWNER_DID, handle: "handle.invalid" });
-		}
-		if (target.includes("getRepoByName")) {
+		if (target.includes("resolveActor")) {
 			return json({
-				uri: "at://did:plc:reef/org.tangled.repo.manifest/self",
-				value: {
-					$type: "org.tangled.repo.manifest",
-					declaration: { owner: OWNER_DID, name: "reef" },
-					createdAt: "2026-10-01T00:00:00Z"
+				actor: { did: OWNER_DID, handle: "handle.invalid" },
+				repo: {
+					uri: "at://did:plc:reef/org.tangled.repo.manifest/self",
+					value: {
+						$type: "org.tangled.repo.manifest",
+						declaration: { owner: OWNER_DID, name: "reef" },
+						createdAt: "2026-10-01T00:00:00Z"
+					}
 				}
 			});
 		}

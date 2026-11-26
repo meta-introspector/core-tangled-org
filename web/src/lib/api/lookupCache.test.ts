@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
 import { resolveMiniDoc, type MiniDoc } from "#lib/api/identity.ts";
 import { didTag, handleTag, lookups } from "#lib/api/lookupCache.ts";
-import { resolveRepoByName } from "#lib/api/repo.ts";
+import { resolveActor } from "#lib/api/actorIdentity.ts";
 import type { Fetch } from "#lib/fetch.ts";
 
 const ALICE: MiniDoc = {
@@ -101,18 +101,18 @@ describe("server lookups", () => {
 		const fetchMock = vi
 			.fn<Fetch>()
 			.mockResolvedValueOnce(json({ error: "NotFound" }, 404))
-			.mockImplementation(async () => json(REPO));
+			.mockImplementation(async () => json({ actor: ALICE, repo: REPO }));
 		const ctx = ctxWith(fetchMock);
 
-		await expect(resolveRepoByName(ctx, ALICE.did, "kernel")).resolves.toBeNull();
-		await expect(resolveRepoByName(ctx, ALICE.did, "kernel")).resolves.toMatchObject({
-			uri: REPO.uri
+		await expect(resolveActor(ctx, ALICE.did, "kernel")).rejects.toMatchObject({ status: 404 });
+		await expect(resolveActor(ctx, ALICE.did, "kernel")).resolves.toMatchObject({
+			repo: { uri: REPO.uri }
 		});
-		await resolveRepoByName(ctx, ALICE.did, "Kernel");
+		await resolveActor(ctx, ALICE.did, "Kernel");
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 
 		lookups.evict([didTag("did:plc:repo")]);
-		await resolveRepoByName(ctx, ALICE.did, "kernel");
+		await resolveActor(ctx, ALICE.did, "kernel");
 		expect(fetchMock).toHaveBeenCalledTimes(3);
 	});
 });

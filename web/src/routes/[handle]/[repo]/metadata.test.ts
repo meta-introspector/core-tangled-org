@@ -168,11 +168,11 @@ it("doesn't emit repository discovery tags in a stranger's 404", async () => {
 		parent: async () => ({ publicConfig: { bobbinUrl: "https://mirror.test" } }),
 		fetch: async (input: RequestInfo | URL) => {
 			const url = new URL(input instanceof Request ? input.url : input);
-			if (url.pathname.endsWith("blue.microcosm.identity.resolveMiniDoc")) {
-				return Response.json({ did: "did:plc:alice", handle: "alice.test" });
-			}
-			if (url.pathname.endsWith("org.tangled.temp.repo.getRepoByName")) {
-				return Response.json({ error: "RepoNotFound" }, { status: 404 });
+			if (url.pathname.endsWith("org.tangled.temp.identity.resolveActor")) {
+				return Response.json(
+					{ error: "RecordNotFound", message: "record not found" },
+					{ status: 404 }
+				);
 			}
 			throw new Error(`unexpected lookup ${url.pathname}`);
 		}
@@ -180,7 +180,7 @@ it("doesn't emit repository discovery tags in a stranger's 404", async () => {
 	const denial = await loadRepo(event).catch((cause: unknown) => cause);
 	expect(denial).toMatchObject({
 		status: 404,
-		body: { message: "alice.test/hidden-repo-marker does not exist" }
+		body: { message: "record not found" }
 	});
 	page.status = 404;
 	page.error = (denial as { body: { message: string } }).body;

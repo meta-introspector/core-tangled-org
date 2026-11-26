@@ -1,9 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import fc from "fast-check";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createBobbinClient } from "#lib/api/client.ts";
+import { ClientResponseError, createBobbinClient } from "#lib/api/client.ts";
 import { lookups } from "#lib/api/lookupCache.ts";
-import { resolveRepoByName } from "#lib/api/repo.ts";
+import { resolveActor } from "#lib/api/actorIdentity.ts";
 import { startLookups } from "#lib/server/lookupEvents.ts";
 import { regressions } from "#lib/testing/pbt.ts";
 import { handleFetch } from "./hooks.server";
@@ -26,6 +26,7 @@ requests.store = store;
 const alice = "did:plc:alice";
 const bob = "did:plc:bob";
 const repoDid = "did:plc:secretrepo";
+const actor = { did: alice, handle: "alice.test" };
 const viewerJwt = (sub: string) =>
 	[{ alg: "ES256K" }, { sub, iat: 1_700_000_000, exp: 4_000_000_000 }]
 		.map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
@@ -37,16 +38,22 @@ const bobbin = async (request: Request) => {
 	const name = new URL(request.url).searchParams.get("name");
 	if (name === "open")
 		return Response.json({
-			uri: "at://did:plc:openrepo/org.tangled.repo.declaration/self",
-			value: { declaration: { name, owner: alice } }
+			actor,
+			repo: {
+				uri: "at://did:plc:openrepo/org.tangled.repo.declaration/self",
+				value: { declaration: { name, owner: alice } }
+			}
 		});
 	if (request.headers.get("x-tangled-viewer") !== viewerJwt(alice)) {
 		return Response.json({ error: "RecordNotFound" }, { status: 404 });
 	}
 	return Response.json(
 		{
-			uri: `at://${repoDid}/org.tangled.repo.declaration/self`,
-			value: { declaration: { name: "secret", owner: alice }, visibility: "private" }
+			actor,
+			repo: {
+				uri: `at://${repoDid}/org.tangled.repo.declaration/self`,
+				value: { declaration: { name: "secret", owner: alice }, visibility: "private" }
+			}
 		},
 		{ headers: { "cache-control": "no-store" } }
 	);
@@ -74,7 +81,14 @@ const resolveAs = (cookies: Record<string, string>, name = "secret", upstream = 
 				fetch: upstream
 			} as unknown as Parameters<typeof handleFetch>[0])
 	});
-	return store.run(event, () => resolveRepoByName(ctx, alice, name));
+	return store.run(event, () =>
+		resolveActor(ctx, alice, name)
+			.then(({ repo }) => repo)
+			.catch((cause) => {
+				if (cause instanceof ClientResponseError && cause.status === 404) return null;
+				throw cause;
+			})
+	);
 };
 
 beforeEach(() => {

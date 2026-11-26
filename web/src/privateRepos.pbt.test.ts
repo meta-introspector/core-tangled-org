@@ -7,8 +7,7 @@ import type { WebConfig } from "#lib/server/config.ts";
 
 // a private repo must answer anyone without access exactly like a repo that doesn't
 // exist. each case runs one history twice, with alice's secret private and with nothing
-// by that name, and compares what every stranger got. repo dids resolve to nobody in
-// both worlds, which is fine because their plc docs are public anyway
+// by that name, and compares what every stranger got
 vi.mock("#lib/components/timeline/TimelineView.svelte", () => ({ default: () => null }));
 
 const requests = vi.hoisted(() => ({ store: undefined as unknown }));
@@ -160,9 +159,29 @@ const createBobbin = (repos: Repo[], anonymousCaching: string | undefined) => {
 		const ref = (name: string) => ({ ...COMMIT, name, totalCommits: 1 });
 		const file = { name: "README.md", mode: "100644", size: FILE.length };
 		switch (nsid) {
+			case "org.tangled.temp.identity.resolveActor": {
+				const identifier = params.get("identifier")?.toLowerCase();
+				const name = params.get("name")?.toLowerCase();
+				const knownRepo = repos.find((repo) => repo.did === identifier);
+				if (knownRepo) {
+					return !name && seen.includes(knownRepo)
+						? found({ actor: doc(alice), repo: view(knownRepo) }, [knownRepo])
+						: notFound();
+				}
+				const actor = USERS.find(
+					(user) => user.did === identifier || user.handle === identifier
+				);
+				if (!actor) return notFound();
+				if (!name) return found({ actor: doc(actor) });
+				const repo = seen.find((repo) => repo.name === name && actor.did === alice.did);
+				return repo ? found({ actor: doc(actor), repo: view(repo) }, [repo]) : notFound();
+			}
 			case "blue.microcosm.identity.resolveMiniDoc": {
 				const id = (params.get("identifier") ?? "").toLowerCase();
 				const user = USERS.find((u) => u.did === id || u.handle === id);
+				if (repos.some((repo) => repo.did === id)) {
+					return found({ did: id, handle: "handle.invalid", pds: `https://${KNOT}` });
+				}
 				return user
 					? found(doc(user))
 					: {
@@ -1085,8 +1104,11 @@ describe("private repo probe coverage", () => {
 			const privateSettings = probe.id.startsWith("/[handle]/[repo]/settings");
 			const testSteps = privateSettings ? [owner, { ...owner, data: true }] : [owner];
 			const stranger = { ...testSteps.at(-1)!, visitor: 4 };
-			const hidden = await runProbe("private", [...testSteps, stranger]);
-			const [missing] = await runProbe("missing", [stranger]);
+			const repoDidPage = probe.kind === "page" && path.startsWith("/did:plc:secretrepo");
+			const strangers = repoDidPage ? [stranger, stranger] : [stranger];
+			const hidden = await runProbe("private", [...testSteps, ...strangers]);
+			const missing = await runProbe("missing", strangers);
+			if (repoDidPage) expect(hidden[testSteps.length].status).toBe(404);
 			if (privateSettings) {
 				expect(hidden[0]).toMatchObject({ status: 200, body: "<shell>", calls: [] });
 			}
@@ -1101,7 +1123,7 @@ describe("private repo probe coverage", () => {
 				else expect(location).toMatch(witness.location);
 			}
 			expect(storable(member)).toBe(false);
-			expect(hidden.at(-1)).toEqual(missing);
+			expect(hidden.slice(testSteps.length)).toEqual(missing);
 			const publicBody = publicOnlyProbes.get(probe.id);
 			if (publicBody) {
 				expect(member.calls.join("\n")).not.toMatch(/listArtifacts|getBlob|queryPipelines/);

@@ -18,14 +18,17 @@ const loadEvent = (handle: string, visibility?: "private", syncing = false) => (
 	fetch: vi.fn<Fetch>().mockImplementation(async (input) => {
 		const url = String(input);
 		if (url.includes("resolveMiniDoc")) return json({ did: OWNER_DID, handle });
-		if (url.includes("getRepoByName")) {
+		if (url.includes("resolveActor")) {
 			return json({
-				uri: `at://did:plc:repo/org.tangled.repo.manifest/self`,
-				value: {
-					$type: "org.tangled.repo.manifest",
-					declaration: { owner: OWNER_DID, name: "proposal" },
-					visibility,
-					createdAt: "2026-10-01T00:00:00Z"
+				actor: { did: OWNER_DID, handle },
+				repo: {
+					uri: `at://did:plc:repo/org.tangled.repo.manifest/self`,
+					value: {
+						$type: "org.tangled.repo.manifest",
+						declaration: { owner: OWNER_DID, name: "proposal" },
+						visibility,
+						createdAt: "2026-10-01T00:00:00Z"
+					}
 				}
 			});
 		}
@@ -52,33 +55,9 @@ const loadEvent = (handle: string, visibility?: "private", syncing = false) => (
 });
 
 const loadRepo = async (handle: string) => {
-	const event = {
-		url: new URL(`http://web.test/${OWNER_DID}/proposal`),
-		params: { handle: OWNER_DID, repo: "proposal" },
-		isDataRequest: false,
-		request: new Request("http://web.test"),
-		fetch: vi.fn<Fetch>().mockImplementation(async (input) => {
-			const url = String(input);
-			if (url.includes("resolveMiniDoc")) return json({ did: OWNER_DID, handle });
-			if (url.includes("getRepoByName")) {
-				return json({
-					uri: `at://did:plc:repo/org.tangled.repo.manifest/self`,
-					value: {
-						$type: "org.tangled.repo.manifest",
-						declaration: { owner: OWNER_DID, name: "proposal" },
-						createdAt: "2026-10-01T00:00:00Z"
-					}
-				});
-			}
-			return json({}, 404);
-		}),
-		parent: async () => ({
-			publicConfig: { bobbinUrl: "https://bobbin.test" },
-			auth: null
-		}),
-		route: { id: "/[handle]/[repo]" }
-	} as never;
-	const data = (await load(event)) as unknown as { repo: { ownerHandle: string } };
+	const data = (await load(loadEvent(handle) as never)) as unknown as {
+		repo: { ownerHandle: string };
+	};
 	return data.repo;
 };
 

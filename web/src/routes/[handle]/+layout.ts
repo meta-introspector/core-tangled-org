@@ -1,7 +1,8 @@
 import { browser } from "$app/env";
 import { error, redirect } from "@sveltejs/kit";
 import { createBobbinClient } from "#lib/api/client.ts";
-import { canonicalHandle, type MiniDoc } from "#lib/api/identity.ts";
+import { canonicalHandle, profileIdentifier } from "#lib/api/identity.ts";
+import { RESOLVE_ACTOR, type ActorResolution } from "#lib/api/actorIdentity.ts";
 import { enrich, countOf, target, targetAll, viewerRkeyOf } from "#lib/api/enrich.ts";
 import {
 	ACCOUNT_MODERATION,
@@ -21,7 +22,6 @@ import {
 import { httpStatusFor, settle, stream, toHttpError } from "#lib/api/load.ts";
 import { isDid, isHandle } from "@atcute/lexicons/syntax";
 import { ClientResponseError } from "#lib/api/client.ts";
-import { resolveRepoByRepoDid } from "#lib/api/repo.ts";
 import type { ProfileCounts } from "#lib/components/profile/types.ts";
 import type { LayoutLoad } from "./$types";
 
@@ -51,24 +51,20 @@ export const load: LayoutLoad = async (event) => {
 
 	// server awaits for 404s and redirects, client navigation streams for instant commit
 	const resolved = (async () => {
-		const enriched = await enrich<MiniDoc>(ctx, {
-			xrpc: "blue.microcosm.identity.resolveMiniDoc",
+		const enriched = await enrich<ActorResolution>(ctx, {
+			xrpc: RESOLVE_ACTOR,
 			params: { identifier },
 			enrich: [
-				...targetAll([...PROFILE_COUNTS, FOLLOW_VIEWER], ["did"]),
-				target(ACCOUNT_MODERATION, ["did"])
+				...targetAll([...PROFILE_COUNTS, FOLLOW_VIEWER], ["actor.did"]),
+				target(ACCOUNT_MODERATION, ["actor.did"])
 			],
 			viewer: viewerDid
-		}).catch(async (cause) => {
-			if (isDid(identifier)) {
-				const repo = await resolveRepoByRepoDid(ctx, identifier);
-				if (repo) {
-					redirect(307, `/${repo.owner}/${repo.name}${event.url.search}`);
-				}
-			}
-			return toHttpError(cause, "Could not resolve user");
-		});
-		const doc = enriched.output;
+		}).catch((cause) => toHttpError(cause, "Could not resolve user"));
+		const { actor: doc, repo } = enriched.output;
+		if (repo) {
+			const owner = profileIdentifier(doc.handle, doc.did);
+			redirect(307, `/${owner}/${repo.value.declaration.name}${event.url.search}`);
+		}
 		const did = doc.did;
 
 		const counts: ProfileCounts = {

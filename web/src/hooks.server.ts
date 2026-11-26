@@ -5,7 +5,8 @@ import type { Handle, HandleFetch, HandleServerError, ServerInit } from "@svelte
 import { Agent, Client, Pool, setGlobalDispatcher } from "undici";
 import { ClientResponseError, createBobbinClient } from "#lib/api/client.ts";
 import { errorMessage, httpStatusFor } from "#lib/api/load.ts";
-import { resolveRepoByRepoDid } from "#lib/api/repo.ts";
+import { resolveActor } from "#lib/api/actorIdentity.ts";
+import { profileIdentifier } from "#lib/api/identity.ts";
 import { admit } from "#lib/server/admission.ts";
 import { signAvatarSrcs } from "#lib/server/avatar.ts";
 import { stampPage } from "#lib/server/page.ts";
@@ -94,10 +95,12 @@ const repoDidRedirect = async (event: RequestEvent): Promise<Response | undefine
 	const did = decodeOrEmpty(first);
 	// git clones the permalink, that route sends it to the knot in one hop
 	if (!isDid(did) || event.route.id === "/[handle]/info/refs") return;
+	if (event.route.id === "/[handle]" && !event.isDataRequest) return;
 	const ctx = createBobbinClient({ serviceUrl: getConfig().bobbinUrl, fetch: event.fetch });
-	const repo = await resolveRepoByRepoDid(ctx, did);
-	if (!repo) return;
-	const location = `/${repo.owner}/${repo.name}${rest}${event.url.search}`;
+	const resolved = await resolveActor(ctx, did).catch(() => null);
+	if (!resolved?.repo) return;
+	const owner = profileIdentifier(resolved.actor.handle, resolved.actor.did);
+	const location = `/${owner}/${resolved.repo.value.declaration.name}${rest}${event.url.search}`;
 	if (event.isDataRequest) redirect(307, location);
 	return new Response(null, { status: 307, headers: { location } });
 };
