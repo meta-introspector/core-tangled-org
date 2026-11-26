@@ -379,6 +379,8 @@ impl OAuthFlow {
             identifier: identifier.into(),
             timeout: Duration::from_secs(300),
             on_url: None,
+            success_page: None,
+            failure_page: None,
         }
     }
 }
@@ -394,6 +396,8 @@ pub struct LoopbackBuilder<'f> {
     identifier: String,
     timeout: Duration,
     on_url: Option<OnUrl<'f>>,
+    success_page: Option<std::borrow::Cow<'static, str>>,
+    failure_page: Option<std::borrow::Cow<'static, str>>,
 }
 
 #[cfg(feature = "loopback")]
@@ -407,6 +411,18 @@ impl<'f> LoopbackBuilder<'f> {
     /// Sets the function that shows the authorization URL to the user.
     pub fn on_url(mut self, on_url: impl FnOnce(&str) + Send + 'f) -> Self {
         self.on_url = Some(Box::new(on_url));
+        self
+    }
+
+    /// Sets the page that the browser shows when the login completes.
+    pub fn success_page(mut self, page: impl Into<std::borrow::Cow<'static, str>>) -> Self {
+        self.success_page = Some(page.into());
+        self
+    }
+
+    /// Sets the page that the browser shows when the login fails.
+    pub fn failure_page(mut self, page: impl Into<std::borrow::Cow<'static, str>>) -> Self {
+        self.failure_page = Some(page.into());
         self
     }
 
@@ -435,9 +451,12 @@ impl<'f> LoopbackBuilder<'f> {
         if let Some(on_url) = self.on_url {
             on_url(&url);
         }
+        let defaults = jacquard_oauth::loopback::LoopbackConfig::default();
         let config = jacquard_oauth::loopback::LoopbackConfig {
             timeout_ms: u64::try_from(self.timeout.as_millis()).unwrap_or(u64::MAX),
-            ..jacquard_oauth::loopback::LoopbackConfig::default()
+            success_page: self.success_page.unwrap_or(defaults.success_page.clone()),
+            failure_page: self.failure_page.unwrap_or(defaults.failure_page.clone()),
+            ..defaults
         };
         let session = handle_localhost_callback(callback, &client, &config)
             .await
