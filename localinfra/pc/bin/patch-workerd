@@ -5,5 +5,7 @@ set -eu
 [ -n "${TNGL_DYNAMIC_LINKER:-}" ] || exit 0
 for bin in "$1"/node_modules/.pnpm/@cloudflare+workerd-linux-*/node_modules/@cloudflare/workerd-linux-*/bin/workerd; do
 	[ -f "$bin" ] || continue
+	current=$(patchelf --print-interpreter "$bin" 2>/dev/null || true)
+	if [ "$current" = "$TNGL_DYNAMIC_LINKER" ]; then continue; fi
 	patchelf --set-interpreter "$TNGL_DYNAMIC_LINKER" --set-rpath "$TNGL_NIX_LIBS" "$bin"
 done

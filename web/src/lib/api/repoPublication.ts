@@ -10,7 +10,7 @@ import { viewerOwnsOrganization } from "#lib/api/organizations.ts";
 import type { RepoRecord } from "#lib/api/records.ts";
 import { cobTarget, fetchRepoByName, knotFor } from "#lib/api/repo.ts";
 import { editedManifest, type RenamedRepo } from "#lib/api/repoSettings.ts";
-import { atUriOf, recordKeyOf, type Rkey } from "#lib/api/syntax.ts";
+import { atUriOf, didOf, recordKeyOf, type Rkey } from "#lib/api/syntax.ts";
 import { didFromUri } from "#lib/api/uri.ts";
 import { knotOfRepoDid } from "#lib/auth.svelte.ts";
 import { pollUntil } from "#lib/sleep.ts";
@@ -25,8 +25,7 @@ interface PublicationAuthority {
 const publicationAgent = async (viewer: OAuthUserAgent, authority?: PublicationAuthority) => {
 	if (!authority || authority.ownerDid === viewer.sub) return viewer;
 	const { ownerDid, delegationDid } = authority;
-	if (!delegationDid || !(await viewerOwnsOrganization(viewer, delegationDid, ownerDid)))
-		return null;
+	if (!delegationDid || !(await viewerOwnsOrganization(viewer, didOf(ownerDid)))) return null;
 	return agentActingAs(viewer, ownerDid);
 };
 

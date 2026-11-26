@@ -16,7 +16,8 @@ export type NotificationType =
 	| "pull_reopen"
 	| "pull_assigned"
 	| "pull_unassigned"
-	| "user_mentioned";
+	| "user_mentioned"
+	| "org_member_invited";
 
 export type NotificationCategory = "work" | "social";
 

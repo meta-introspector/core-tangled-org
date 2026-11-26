@@ -72,11 +72,12 @@ beforeEach(() => {
 });
 
 describe("refreshSessionCandidates", () => {
-	it("excludes delegated organization sessions even when one was active", () => {
+	it("restores an explicitly signed-in org first and excludes other org sessions", () => {
 		const org = "did:plc:org" as Did;
 		const bob = "did:plc:bob" as Did;
 
-		expect(refreshSessionCandidates(org, org, [org, alice, bob], [org])).toEqual([alice, bob]);
+		expect(refreshSessionCandidates(org, org, [org, alice], [org])).toEqual([org, alice]);
+		expect(refreshSessionCandidates(alice, alice, [org, bob], [org])).toEqual([alice, bob]);
 	});
 
 	it("deduplicates personal session candidates in priority order", () => {

@@ -1,18 +1,31 @@
 #!/bin/sh
 set -eu
-data=$TNGL_STATE/data/tranquil
+data=${TRANQUIL_DATA_DIR:-$TNGL_STATE/data/tranquil}
 mkdir -p "$data/blobs" "$data/store"
 
 export FRONTEND_DIR=$TNGL_STATE/src/tranquil-pds/frontend/dist
 export SERVER_HOST=127.0.0.1
-export SERVER_PORT=$TNGL_TRANQUIL_PORT
-export PDS_HOSTNAME=tranquil.tngl.boltless.dev
+export SERVER_PORT=${SERVER_PORT:-$TNGL_TRANQUIL_PORT}
+export PDS_HOSTNAME=${PDS_HOSTNAME:-tranquil.tngl.boltless.dev}
 export SSL_CERT_FILE=$TNGL_CERTS/root.crt
-export DATABASE_URL=postgres://tnglr:tnglr@127.0.0.1:$TNGL_PG_PORT/tranquil
+DATABASE_NAME=${DATABASE_NAME:-tranquil}
+export DATABASE_URL=postgres://tnglr:tnglr@127.0.0.1:$TNGL_PG_PORT/$DATABASE_NAME
 export PLC_DIRECTORY_URL=$TNGL_PLC_URL
-export JWT_SECRET=ed7fb58467a19ac446743b9dafc89983face3a73f6ed2abe5fef29a12357c94d
-export DPOP_SECRET=bae499d35b7410afa1babc52020687281210a1bf2b8ee70e24c212fe136ce5ea
-export MASTER_KEY=f69f8047bb0418fff099092b380527a63885ca7ea16216b0f5894a040bc0fafa
+secrets=${TRANQUIL_SECRETS_DIR:-}
+if [ -n "$secrets" ]; then
+  umask 077
+  mkdir -p "$secrets"
+  [ -s "$secrets/jwt_secret" ] || openssl rand -hex 32 > "$secrets/jwt_secret"
+  [ -s "$secrets/dpop_secret" ] || openssl rand -hex 32 > "$secrets/dpop_secret"
+  [ -s "$secrets/master_key" ] || openssl rand -hex 32 > "$secrets/master_key"
+  export JWT_SECRET="$(cat "$secrets/jwt_secret")"
+  export DPOP_SECRET="$(cat "$secrets/dpop_secret")"
+  export MASTER_KEY="$(cat "$secrets/master_key")"
+else
+  export JWT_SECRET=ed7fb58467a19ac446743b9dafc89983face3a73f6ed2abe5fef29a12357c94d
+  export DPOP_SECRET=bae499d35b7410afa1babc52020687281210a1bf2b8ee70e24c212fe136ce5ea
+  export MASTER_KEY=f69f8047bb0418fff099092b380527a63885ca7ea16216b0f5894a040bc0fafa
+fi
 export TRANQUIL_PDS_ALLOW_INSECURE_SECRETS=true
 export INVITE_CODE_REQUIRED=false
 export ALLOW_HTTP_PROXY=true

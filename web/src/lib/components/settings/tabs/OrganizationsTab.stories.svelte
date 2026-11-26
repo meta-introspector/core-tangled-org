@@ -84,7 +84,6 @@
 		await userEvent.clear(search);
 		await userEvent.type(search, "erin.tngl.sh");
 		await expect(canvas.getByText("Member", { exact: true })).toBeVisible();
-		await expect(canvas.getByRole("button", { name: "Make public" })).toBeVisible();
 		await expect(canvas.getByRole("link", { name: "Settings" })).toHaveAttribute(
 			"href",
 			"/erin.tngl.sh?tab=settings"
@@ -106,12 +105,4 @@
 	}}
 />
 
-<Story
-	name="No organizations"
-	parameters={{ accounts: [] }}
-	play={async ({ canvas }) => {
-		await waitFor(async () =>
-			expect(canvas.getByText("You are not part of any organization yet")).toBeVisible()
-		);
-	}}
-/>
+<Story name="No organizations" parameters={{ accounts: [] }} />

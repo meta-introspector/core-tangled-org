@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+
+: "${TRANQUIL_BIN:?tranquil-farm runs our darling Tranquil PDS's binary, so services/tranquil has to be active too, check TNGL_SERVICES}"
+export TRANQUIL_DATA_DIR=$TNGL_STATE/data/tranquil-farm
+export TRANQUIL_SECRETS_DIR=$TNGL_STATE/secrets/tranquil-farm
+export SERVER_PORT=$TNGL_TRANQUIL_FARM_PORT
+export PDS_HOSTNAME=farm.tngl.boltless.dev
+export DATABASE_NAME=tranquil_farm
+export DATABASE_MIN_CONNECTIONS=2
+export CRAWLERS=
+[ -z "${TRANQUIL_FARM_CMD:-}" ] || export TRANQUIL_CMD=$TRANQUIL_FARM_CMD
+exec "$TNGL_PC/services/tranquil/run"

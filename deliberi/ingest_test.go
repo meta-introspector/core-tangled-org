@@ -1117,6 +1117,39 @@ func TestUndoingAStarOrFollowTakesTheNoticeBack(t *testing.T) {
 	}
 }
 
+func TestOrgInviteLifecycle(t *testing.T) {
+	i := newTestIngester(t, fakeBobbin{})
+	invite := func(op, rev, createdAt, role string) *jetstream.Event {
+		return frame(ownerDid, op, orgMemberNSID, editorDid, rev,
+			`{"$type":"org.tangled.org.member","createdAt":"`+createdAt+`","role":["`+role+`"]}`)
+	}
+
+	mustProcess(t, i, backfill(invite(jetstream.CommitOperationCreate, "r1", "2026-01-01T00:00:00Z", "member")))
+	if got := countFor(t, i, editorDid); got != 0 {
+		t.Fatalf("member rows = %d, want backfill silent", got)
+	}
+
+	mustProcess(t, i,
+		invite(jetstream.CommitOperationCreate, "r2", "2026-01-01T00:00:00Z", "member"),
+		invite(jetstream.CommitOperationUpdate, "r3", "2026-01-01T00:00:00Z", "owner"),
+	)
+	if n := onlyFor(t, i, editorDid); n.Type != models.NotificationTypeOrgMemberInvited || n.ActorDid != ownerDid ||
+		n.EntityAt != "at://"+ownerDid+"/"+orgMemberNSID+"/"+editorDid {
+		t.Errorf("notification = %+v", n)
+	}
+
+	mustProcess(t, i, invite(jetstream.CommitOperationUpdate, "r4", "2026-02-02T00:00:00Z", "owner"))
+	if got := countFor(t, i, editorDid); got != 2 {
+		t.Fatalf("member rows = %d, want re-invite to notify again", got)
+	}
+
+	mustProcess(t, i, frame(editorDid, jetstream.CommitOperationCreate, orgMemberAcceptanceNSID, ownerDid, "r5",
+		`{"$type":"org.tangled.org.memberAcceptance","createdAt":"2026-03-03T00:00:00Z"}`))
+	if got := countFor(t, i, editorDid); got != 0 {
+		t.Errorf("member rows = %d, want acceptance to clear both invites", got)
+	}
+}
+
 func TestPutEntityKeepsKnownFields(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
 	first := deldb.Entity{Title: "t1", RepoDid: repoDid, Kind: models.EntityKindPull, State: "open", Author: editorDid, Cid: "c1"}

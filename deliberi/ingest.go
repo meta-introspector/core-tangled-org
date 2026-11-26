@@ -47,9 +47,11 @@ var ingestCollections = []string{
 	subscriptionNSID,
 	starNSID,
 	followNSID,
+	orgMemberNSID,
+	orgMemberAcceptanceNSID,
 }
 
-// star and follow stay out, their handlers only notify on live creates
+// star, follow, and the org membership records stay out, their handlers are harmless to replay
 var revGuarded = []string{
 	repoManifestNSID,
 	ticketNSID,
@@ -229,6 +231,10 @@ func (i *Ingester) plan(ctx context.Context, e *jetstream.Event) writer {
 		write = i.planStar(ctx, e, uri, notify)
 	case followNSID:
 		write = i.planFollow(e, uri, notify)
+	case orgMemberNSID:
+		write = i.planOrgMember(e, uri, notify)
+	case orgMemberAcceptanceNSID:
+		write = i.planOrgMemberAcceptance(e)
 	}
 	if write == nil || !guarded {
 		return write
@@ -619,6 +625,44 @@ func (i *Ingester) planFollow(e *jetstream.Event, uri string, notify bool) write
 			ActorDid: e.Did,
 			Created:  time.UnixMicro(e.TimeUS).UTC(),
 		})
+	}
+}
+
+func (i *Ingester) planOrgMember(e *jetstream.Event, uri string, notify bool) writer {
+	if e.Commit.Operation == jetstream.CommitOperationDelete || !notify {
+		return nil
+	}
+	member, err := syntax.ParseDID(e.Commit.RKey)
+	if err != nil {
+		return nil
+	}
+	var rec orgMemberRecord
+	if err := json.Unmarshal(e.Commit.Record, &rec); err != nil {
+		i.logger.Warn("decoding org member record", "err", err, "uri", uri)
+		return nil
+	}
+	return func(x deldb.Execer) error {
+		return i.deliver(x, member.String(), models.Notification{
+			AtUri:    uri + "#" + rec.CreatedAt,
+			EntityAt: uri,
+			Type:     models.NotificationTypeOrgMemberInvited,
+			ActorDid: e.Did,
+			Created:  time.UnixMicro(e.TimeUS).UTC(),
+		})
+	}
+}
+
+func (i *Ingester) planOrgMemberAcceptance(e *jetstream.Event) writer {
+	if e.Commit.Operation == jetstream.CommitOperationDelete {
+		return nil
+	}
+	org, err := syntax.ParseDID(e.Commit.RKey)
+	if err != nil {
+		return nil
+	}
+	uri := fmt.Sprintf("at://%s/%s/%s", org.String(), orgMemberNSID, e.Did)
+	return func(x deldb.Execer) error {
+		return deldb.DeleteNotificationsAbout(x, uri)
 	}
 }
 

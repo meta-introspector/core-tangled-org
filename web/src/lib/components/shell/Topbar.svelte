@@ -90,9 +90,10 @@
 	interface Props {
 		variant: NonNullable<TopbarVariants["variant"]>;
 		onSignOut?: () => void | Promise<void>;
-		onSwitchAccount?: (did: AuthAccount["did"]) => void | Promise<void>;
+		onSwitchAccount?: (did: AuthAccount["did"], org?: boolean) => void | Promise<void>;
 		user: CurrentUser | null;
 		accounts?: readonly AuthAccount[];
+		organizations?: readonly AuthAccount[];
 		loginHref?: string;
 		loading?: boolean;
 	}
@@ -103,6 +104,7 @@
 		onSwitchAccount,
 		user,
 		accounts = [],
+		organizations = [],
 		loginHref = "/login",
 		loading = false
 	}: Props = $props();
@@ -143,7 +145,20 @@
 	const others = $derived(accounts.filter((account) => account.did !== user?.did));
 
 	const style = $derived(topbar({ variant }));
+	const orgOthers = $derived(
+		organizations.filter(
+			({ did }) => did !== user?.did && !accounts.some((signedIn) => signedIn.did === did)
+		)
+	);
 </script>
+
+{#snippet accountItems(items: readonly AuthAccount[], org?: boolean)}
+	{#each items as account (account.did)}
+		<DropdownItem onclick={() => onSwitchAccount?.(account.did, org)}>
+			<User did={account.did} handle={account.handle} />
+		</DropdownItem>
+	{/each}
+{/snippet}
 
 {#snippet aboutLinks()}
 	{#each siteLinkSections as section (section.title)}
@@ -299,12 +314,12 @@
 							)}
 							{#if others.length > 0}
 								<div class={style.switchHeader()}>Switch account</div>
-								{#each others as account (account.did)}
-									<DropdownItem onclick={() => onSwitchAccount?.(account.did)}>
-										<User did={account.did} handle={account.handle} />
-									</DropdownItem>
-								{/each}
 							{/if}
+							{@render accountItems(others)}
+							{#if orgOthers.length > 0}
+								<div class={style.switchHeader()}>Organizations</div>
+							{/if}
+							{@render accountItems(orgOthers, true)}
 							<DropdownItem data-testid="addAccount" href={appPath(loginHref)}>
 								<span class={style.addBall()}>
 									<Plus class="size-3" aria-hidden="true" />

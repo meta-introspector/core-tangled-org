@@ -6,7 +6,9 @@
 	import type { Snippet } from "svelte";
 	import Building2 from "$icon/building-2";
 	import { createLoad } from "#lib/action.svelte.ts";
-	import { viewerControlsOrganization } from "#lib/api/organizations.ts";
+	import { listPublicMembers, viewerControlsOrganization } from "#lib/api/organizations.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { didOf } from "#lib/api/syntax.ts";
 	import type { Moderation } from "#lib/api/moderationLabels.ts";
 	import type { ProfileRecord } from "#lib/api/records.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
@@ -32,28 +34,31 @@
 		profile: ProfileRecord;
 		counts: ProfileCounts;
 		viewerFollowRkey?: string | null;
-		delegationDid?: string;
 		activeTab: string;
 		moderation?: Moderation;
 		content: Snippet;
 	}
 
-	let {
-		identity,
-		profile,
-		counts,
-		viewerFollowRkey,
-		delegationDid = "",
-		activeTab,
-		moderation,
-		content
-	}: Props = $props();
+	let { identity, profile, counts, viewerFollowRkey, activeTab, moderation, content }: Props =
+		$props();
 
 	const auth = getAuth();
 	const controls = createLoad(async () => {
 		const agent = auth.agent;
-		if (!agent || !delegationDid) return false;
-		return viewerControlsOrganization(agent, delegationDid, identity.did);
+		if (!agent) return false;
+		return viewerControlsOrganization(agent, didOf(identity.did));
+	});
+
+	const settingsVisible = createLoad(async () => {
+		const agent = auth.agent;
+		if (!agent) return false;
+		if (await viewerControlsOrganization(agent, didOf(identity.did))) return true;
+		if (!profile?.isOrganization) return false;
+		const members = await listPublicMembers(
+			createBobbinClient({ serviceUrl: auth.bobbinUrl }),
+			didOf(identity.did)
+		);
+		return members.some((item) => item.subject === agent.sub);
 	});
 
 	const controlled = $derived(auth.currentDid === identity.did || controls.data === true);
@@ -95,7 +100,7 @@
 	active={activeTab}
 	{counts}
 	organization
-	settings={controls.data === true}
+	settings={controlled || settingsVisible.data === true}
 	layered={activeTab === "overview"}
 />
 {#if activeTab === "overview"}

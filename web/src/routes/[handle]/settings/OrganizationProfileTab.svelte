@@ -4,7 +4,6 @@
 	import { refreshAll } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import { getAuth } from "#lib/auth.svelte.ts";
-	import { createBobbinClient } from "#lib/api/client.ts";
 	import { saveOrganizationProfile } from "#lib/api/orgProfile.ts";
 	import type { ProfileRecord } from "#lib/api/records.ts";
 	import ProfileSettingsForm from "#lib/components/settings/ProfileSettingsForm.svelte";
@@ -25,9 +24,8 @@
 	const save = async (record: ProfileRecord) => {
 		const agent = auth.agent;
 		if (!agent) throw new Error("Your session is still loading. Try again.");
-		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
-		await saveOrganizationProfile(ctx, agent, identity.did as Did, record);
-		await refreshAll();
+		await saveOrganizationProfile(agent, identity.did, record);
+		void refreshAll();
 	};
 </script>
 

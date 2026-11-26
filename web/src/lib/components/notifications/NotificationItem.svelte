@@ -45,19 +45,28 @@
 			read: true
 		}
 	});
+
+	const outcomes = new Map<string, "accepted" | "declined">();
 </script>
 
 <script lang="ts">
+	import { createAction } from "#lib/action.svelte.ts";
 	import InlineMarkdown from "#lib/components/ui/InlineMarkdown.svelte";
-	import { flushSync } from "svelte";
+	import { flushSync, untrack } from "svelte";
 	import type { Attachment } from "svelte/attachments";
 	import Mail from "$icon/mail";
 	import MailOpen from "$icon/mail-open";
-	import { buttonIcon } from "#lib/components/ui/Button.svelte";
+	import Button, { buttonIcon } from "#lib/components/ui/Button.svelte";
+	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import { EXIT_DURATION, EXIT_EASING, POP_DURATION, POP_EASING } from "#lib/motion/spring.ts";
 	import { profileIdentifier } from "#lib/api/identity.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { getOrgAccounts } from "#lib/orgAccounts.svelte.ts";
+	import { putMemberAcceptance } from "#lib/api/membership.ts";
+	import { declineOrganizationInvitation } from "#lib/api/organizations.ts";
+	import { didOf } from "#lib/api/syntax.ts";
 	import {
 		notificationHref,
 		notificationIcon,
@@ -74,14 +83,53 @@
 
 	let { notification, onToggleRead }: Props = $props();
 
-	const single = $derived(!notification.subject);
+	const invite = $derived(notification.type === "org_member_invited");
+	const single = $derived(!notification.subject && !invite);
 	const style = $derived(notificationItem({ single, read: notification.read }));
 	const Icon = $derived(notificationIcon(notification.type));
 	// resolve() would mangle the raw at:// uri here (collapses "//"), so it's used as-is
 	const href = $derived(notificationHref(notification));
 	const actor = $derived(profileIdentifier(notification.actor.handle, notification.actor.did));
 	let includingOwner = $state(true);
+	let outcome = $state<"accepted" | "declined" | undefined>(
+		untrack(() => outcomes.get(notification.uri))
+	);
+	let declineOpen = $state(false);
+	let row = $state<HTMLDivElement>();
 	const target = $derived(notificationTarget(notification, includingOwner));
+
+	const auth = getAuth();
+	const orgAccounts = getOrgAccounts();
+
+	const settle = (result: "accepted" | "declined") => {
+		outcome = result;
+		outcomes.set(notification.uri, result);
+	};
+
+	const accept = createAction(async () => {
+		const agent = auth?.agent;
+		if (!agent) return;
+		onToggleRead?.(notification.uri, true);
+		await putMemberAcceptance(agent, didOf(notification.actor.did));
+		settle("accepted");
+		orgAccounts?.refresh();
+	});
+
+	const requestDecline = () => {
+		declineOpen = true;
+		const popover = row?.closest("[popover]");
+		if (popover instanceof HTMLElement) popover.hidePopover();
+	};
+
+	const decline = createAction(async () => {
+		const agent = auth?.agent;
+		if (!agent) return;
+		onToggleRead?.(notification.uri, true);
+		await declineOrganizationInvitation(agent, notification.actor.did);
+		settle("declined");
+		orgAccounts?.refresh();
+		declineOpen = false;
+	});
 
 	const truncates = (element: Element) =>
 		[...element.querySelectorAll("*")].some(
@@ -126,6 +174,7 @@
 	data-type={notification.type}
 	data-notification
 	class={style.root()}
+	bind:this={row}
 >
 	<div class={style.lead()}>
 		<Avatar
@@ -188,11 +237,61 @@
 		{/if}
 	</div>
 
-	{#if !single}
+	{#if !single && notification.repo}
 		<div class={style.subtitle()} {@attach notification.repo && fit}>
 			{@render summary()}
 		</div>
 	{/if}
 
+	{#if invite}
+		<div
+			class="relative z-10 col-start-2 row-start-2 flex min-w-0 flex-wrap items-center gap-xs"
+		>
+			{#if outcome}
+				<span
+					class="typography-paragraph-small text-foreground-muted"
+					data-testid="invitationOutcome"
+				>
+					{outcome === "accepted" ? "Accepted" : "Declined"}
+				</span>
+			{:else}
+				<Button
+					size="small"
+					variant="primary"
+					data-action="accept"
+					loading={accept.loading}
+					disabled={decline.loading}
+					onclick={() => accept.run()}
+				>
+					Accept
+				</Button>
+				<Button
+					size="small"
+					data-action="decline"
+					disabled={accept.loading}
+					onclick={requestDecline}
+				>
+					Decline
+				</Button>
+			{/if}
+			{#if accept.error ?? decline.error}
+				<span class="typography-paragraph-small text-foreground-danger" role="alert">
+					{accept.error ?? decline.error}
+				</span>
+			{/if}
+		</div>
+	{/if}
+
 	<TimeAgo value={notification.createdAt} class={style.time()} />
 </div>
+
+{#if invite}
+	<ConfirmModal
+		bind:open={declineOpen}
+		title="Decline invitation?"
+		description="You'll lose access to {actor}'s repositories and members."
+		confirmLabel="Decline"
+		loading={decline.loading}
+		onconfirm={() => decline.run()}
+	/>
+{/if}

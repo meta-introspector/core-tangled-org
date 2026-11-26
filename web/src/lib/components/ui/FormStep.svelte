@@ -56,7 +56,7 @@
 		spacing?: FormStepVariants["spacing"];
 		disabled?: boolean;
 		class?: string;
-		children: Snippet;
+		children?: Snippet;
 	}
 
 	let {
@@ -81,6 +81,6 @@
 		{#if description}
 			<p class={slot.description()}>{description}</p>
 		{/if}
-		{@render children()}
+		{#if children}{@render children()}{/if}
 	</div>
 </div>

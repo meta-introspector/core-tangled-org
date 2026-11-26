@@ -6,6 +6,7 @@ import { settle } from "#lib/api/load.ts";
 import { viewerOwnsOrganization } from "#lib/api/organizations.ts";
 import { getRepo } from "#lib/api/records.ts";
 import { type Auth, authFor } from "#lib/auth.svelte.ts";
+import { didOf } from "#lib/api/syntax.ts";
 import { loginWithReturn } from "#lib/auth/guards.ts";
 import type { LayoutLoad } from "./$types";
 
@@ -15,13 +16,12 @@ export const ssr = false;
 const ownsOrganization = async (
 	auth: Auth,
 	viewerDid: string | undefined,
-	orgDid: string,
-	serviceDid: string
+	orgDid: Did
 ): Promise<boolean> => {
-	if (!viewerDid || !serviceDid || viewerDid === orgDid) return false;
+	if (!viewerDid || viewerDid === orgDid) return false;
 	try {
 		const agent = await auth.agentFor(viewerDid as Did, { relogin: false });
-		return await viewerOwnsOrganization(agent, serviceDid, orgDid);
+		return await viewerOwnsOrganization(agent, didOf(orgDid));
 	} catch {
 		return false;
 	}
@@ -47,15 +47,10 @@ export const load: LayoutLoad = async (event) => {
 		const { ownerDid } = await parent.repo;
 		const auth = authFor(parent);
 		if (
-			await ownsOrganization(
-				auth,
-				parent.auth?.did,
-				ownerDid,
-				parent.publicConfig.delegationDid
-			)
+			await ownsOrganization(auth, parent.auth?.did, ownerDid)
 		) {
 			access = accessFor("owner");
-			actAs = ownerDid as Did;
+			actAs = ownerDid;
 		}
 	}
 	if (!access.canPush) {

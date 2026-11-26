@@ -1,3 +1,4 @@
+import "./plcDirectory.ts";
 import "#lib/twMergeConfig.ts";
 import type { Preview } from "@storybook/sveltekit";
 import { withThemeByDataAttribute } from "@storybook/addon-themes";

@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import type { Did, Handle } from "@atcute/lexicons/syntax";
 
+	export const MAX = 5;
 	export interface AvatarPerson {
 		did: Did;
 		handle?: Handle;
@@ -24,7 +25,6 @@
 
 	let { people, size = "regular", class: className, popover = true }: Props = $props();
 
-	const MAX = 5;
 	const Z = ["z-50", "z-40", "z-30", "z-20", "z-10"];
 
 	const shown = $derived(people.slice(0, MAX));

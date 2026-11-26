@@ -6,6 +6,7 @@ import { TYPE_COUNT, TYPE_MINIDOC, TYPE_REPO_VIEW, type Sidecar } from "#lib/api
 import {
 	fetchPeoplePage,
 	fetchForksPage,
+	fetchMembersPage,
 	fetchPinned,
 	fetchPinSuggestions,
 	fetchProfileActivity,
@@ -420,22 +421,60 @@ describe("fetchStarredPage", () => {
 
 	it.each([
 		["followers" as const, "items[].uri"],
-		["following" as const, "items[].subject"]
-	])("targets %s identities and stats", async (direction, expectedTarget) => {
+		["following" as const, "items[].subject"],
+		["members" as const, "items[].subject"]
+	])("targets %s identities and stats", async (kind, expectedTarget) => {
 		const fetchMock = vi.fn<Fetch>().mockResolvedValue(enriched());
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 
-		await fetchPeoplePage(ctx, {
-			did: "did:plc:alice",
-			viewerDid: "did:plc:viewer",
-			direction
-		});
+		if (kind === "members") {
+			await fetchMembersPage(ctx, { did: "did:plc:org", viewerDid: "did:plc:viewer" });
+		} else {
+			await fetchPeoplePage(ctx, {
+				did: "did:plc:nel",
+				viewerDid: "did:plc:viewer",
+				direction: kind
+			});
+		}
 
 		const body = requestBody(fetchMock);
 		expect(body.enrich).toHaveLength(4);
 		expect(body.enrich.every((descriptor) => descriptor.targets?.[0] === expectedTarget)).toBe(
 			true
 		);
+	});
+
+	it("resolves members from their subject, not the org-owned record uri", async () => {
+		const fetchMock = vi.fn<Fetch>().mockImplementation(async (input) => {
+			const url = new URL(String(input instanceof Request ? input.url : input));
+			if (url.pathname === "/xrpc/org.tangled.actor.getProfiles")
+				return Response.json({ items: [] });
+			return Response.json({
+				output: {
+					items: [
+						{
+							subject: "did:plc:nel",
+							createdAt: "2026-01-01T00:00:00Z",
+							role: ["member"],
+							uri: "at://did:plc:org/org.tangled.org.member/did:plc:nel"
+						}
+					]
+				},
+				data: {
+					"did:plc:nel": {
+						"org.tangled.org.member:.repo": {
+							[TYPE_MINIDOC]: { did: "did:plc:nel", handle: "member.test" }
+						}
+					}
+				}
+			});
+		});
+		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
+
+		const page = await fetchMembersPage(ctx, { did: "did:plc:org" });
+
+		expect(page.items).toHaveLength(1);
+		expect(page.items[0]).toMatchObject({ did: "did:plc:nel", handle: "member.test" });
 	});
 
 	it("does not retry missing enriched identities", async () => {

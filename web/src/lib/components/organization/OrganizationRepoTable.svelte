@@ -8,23 +8,20 @@
 
 	interface Props {
 		repos: readonly MemberCollaboration[];
-		selected: string[];
-		disabled?: boolean;
 	}
 
-	let { repos, selected = $bindable([]), disabled = false }: Props = $props();
+	let { repos }: Props = $props();
 </script>
 
 <SelectionTable
 	items={repos}
-	bind:selected
 	key={(repo) => repo.repoDid}
 	label={(repo) => repo.name}
-	grid="grid grid-cols-[auto_minmax(0,1fr)_2rem] md:grid-cols-[auto_minmax(8rem,1fr)_7rem_minmax(0,1.5fr)_minmax(0,10rem)_2rem]"
+	grid="grid grid-cols-[minmax(0,1fr)] md:grid-cols-[minmax(8rem,1fr)_7rem_minmax(0,1.5fr)_minmax(0,10rem)]"
 	searchSpan="md:col-span-4"
 	noun="repositories"
 	empty="This organization has no repositories yet."
-	{disabled}
+	selectable={false}
 >
 	{#snippet header()}
 		<span>Name</span>
@@ -50,6 +47,5 @@
 		<span class="hidden truncate text-foreground-muted md:block" title={repo.knot}>
 			{repo.knot}
 		</span>
-		<span></span>
 	{/snippet}
 </SelectionTable>

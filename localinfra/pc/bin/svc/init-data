@@ -30,6 +30,10 @@ if services | grep -qx tranquil; then
 	export TRANQUIL_URL=http://127.0.0.1:$TNGL_TRANQUIL_PORT
 	export TRANQUIL_HOSTNAME=tranquil.tngl.boltless.dev
 fi
+if [ -n "${TNGL_TRANQUIL_FARM_PORT:-}" ] && tcp-up 127.0.0.1 "$TNGL_TRANQUIL_FARM_PORT"; then
+	export TRANQUIL_FARM_URL=http://127.0.0.1:$TNGL_TRANQUIL_FARM_PORT
+	export TRANQUIL_FARM_HOSTNAME=farm.tngl.boltless.dev
+fi
 
 if services | grep -qx ozone; then
 	set -a

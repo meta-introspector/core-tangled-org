@@ -1,23 +1,25 @@
-import type { Did } from "@atcute/lexicons/syntax";
+import type { Did, Handle } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
-import {
-	deleteMemberRecord,
-	putMemberRecord,
-	reconcileMemberRecords
-} from "#lib/api/membership.ts";
+import type { BobbinContext } from "#lib/api/client.ts";
+import { deleteMemberRecord, listMemberRecords, putMemberRecord } from "#lib/api/membership.ts";
 import {
 	inviteOrganizationMembers,
 	listOrganizationMembers,
-	removeOrganizationMember
+	removeOrganizationMember,
+	revokeMemberCollaborations
 } from "#lib/api/orgMembers.ts";
+import { collect } from "#lib/api/pagination.ts";
+import { getRepoByRepoDid } from "#lib/api/records.ts";
 import { addCollaborator, removeCollaborator } from "#lib/api/repoSettings.ts";
+import { didOf, knotOf } from "#lib/api/syntax.ts";
 import {
 	addController,
 	getScopePresets,
 	listControllers,
-	removeController
+	removeController,
+	type ControllerInfo
 } from "#lib/api/tranquil.ts";
 
 vi.mock("#lib/api/actAs.ts", () => ({ getOrCreateDelegatedSession: vi.fn() }));
@@ -25,7 +27,15 @@ vi.mock("#lib/api/membership.ts", async (importOriginal) => ({
 	...(await importOriginal<typeof import("#lib/api/membership.ts")>()),
 	deleteMemberRecord: vi.fn(),
 	putMemberRecord: vi.fn(),
-	reconcileMemberRecords: vi.fn()
+	listMemberRecords: vi.fn()
+}));
+vi.mock("#lib/api/pagination.ts", async (importOriginal) => ({
+	...(await importOriginal<typeof import("#lib/api/pagination.ts")>()),
+	collect: vi.fn()
+}));
+vi.mock("#lib/api/records.ts", async (importOriginal) => ({
+	...(await importOriginal<typeof import("#lib/api/records.ts")>()),
+	getRepoByRepoDid: vi.fn()
 }));
 vi.mock("#lib/api/repoSettings.ts", () => ({
 	addCollaborator: vi.fn(),
@@ -44,10 +54,19 @@ const EDITOR_SCOPES = "atproto repo:*?action=create repo:*?action=update blob:*/
 
 const controller = { sub: "did:plc:controller" as Did } as OAuthUserAgent;
 const orgAgent = { sub: "did:plc:org" as Did } as OAuthUserAgent;
-const orgDid = "did:plc:org" as Did;
-const aliceDid = "did:plc:alice" as Did;
-const bobDid = "did:plc:bob" as Did;
-const nelDid = "did:plc:nel" as Did;
+const orgDid = didOf("did:plc:org");
+const baileyDid = didOf("did:plc:bailey");
+const olarenDid = didOf("did:plc:olaren");
+const nelDid = didOf("did:plc:nel");
+const ctx = {} as BobbinContext;
+
+const aController = (
+	did: Did,
+	handle: Handle | undefined,
+	grantedScopes: string,
+	grantedAt: string,
+	isActive = true
+): ControllerInfo => ({ did, handle, grantedScopes, grantedAt, isActive, isLocal: true });
 
 beforeEach(() => {
 	vi.resetAllMocks();
@@ -57,95 +76,85 @@ beforeEach(() => {
 		{ name: "editor", label: "Editor", description: "", scopes: EDITOR_SCOPES }
 	]);
 	vi.mocked(deleteMemberRecord).mockResolvedValue();
-	vi.mocked(reconcileMemberRecords).mockResolvedValue();
+	vi.mocked(listMemberRecords).mockResolvedValue([]);
 	vi.mocked(putMemberRecord).mockResolvedValue({} as never);
 });
 
 describe("listOrganizationMembers", () => {
 	it("lists the active controllers of the organization with their roles", async () => {
 		vi.mocked(listControllers).mockResolvedValue([
-			{
-				did: aliceDid,
-				handle: "alice.test",
-				grantedScopes: OWNER_SCOPES,
-				grantedAt: "2025-01-14T09:00:00.000Z",
-				isActive: true,
-				isLocal: true
-			},
-			{
-				did: bobDid,
-				grantedScopes: EDITOR_SCOPES,
-				grantedAt: "2025-03-02T09:00:00.000Z",
-				isActive: true,
-				isLocal: false
-			},
-			{
-				did: "did:plc:gone" as Did,
-				grantedScopes: EDITOR_SCOPES,
-				grantedAt: "2025-03-03T09:00:00.000Z",
-				isActive: false,
-				isLocal: false
-			}
+			aController(baileyDid, "bailey.test", OWNER_SCOPES, "2025-01-14T09:00:00.000Z"),
+			aController(olarenDid, undefined, EDITOR_SCOPES, "2025-03-02T09:00:00.000Z"),
+			aController("did:plc:gone", undefined, EDITOR_SCOPES, "2025-03-03T09:00:00.000Z", false)
+		]);
+		vi.mocked(listMemberRecords).mockResolvedValue([
+			{ memberDid: baileyDid, value: null },
+			{ memberDid: didOf("did:plc:gone"), value: null }
 		]);
 
 		const members = await listOrganizationMembers(controller, orgDid);
 
 		expect(getOrCreateDelegatedSession).toHaveBeenCalledWith(controller, orgDid);
 		expect(listControllers).toHaveBeenCalledWith(orgAgent);
-		expect(members).toEqual([
+		expect(members.members).toEqual([
 			{
-				did: aliceDid,
-				handle: "alice.test",
+				did: baileyDid,
+				handle: "bailey.test",
 				role: "owner",
 				grantedAt: "2025-01-14T09:00:00.000Z"
 			},
 			{
-				did: bobDid,
+				did: olarenDid,
 				handle: undefined,
 				role: "member",
 				grantedAt: "2025-03-02T09:00:00.000Z"
 			}
 		]);
-		const controllers = await vi.mocked(listControllers).mock.results[0].value;
-		expect(reconcileMemberRecords).toHaveBeenCalledWith(orgAgent, controllers);
+		expect(members.published).toBe(true);
+		expect(deleteMemberRecord).toHaveBeenCalledWith(orgAgent, didOf("did:plc:gone"));
+		expect(deleteMemberRecord).toHaveBeenCalledTimes(1);
 	});
 
-	it("still should list members when records can't be reconciled", async () => {
+	it("still lists members when the records can't be read", async () => {
 		vi.mocked(listControllers).mockResolvedValue([
-			{
-				did: nelDid,
-				grantedScopes: OWNER_SCOPES,
-				grantedAt: "",
-				isActive: true,
-				isLocal: true
-			}
+			aController(nelDid, undefined, OWNER_SCOPES, "2025-03-03T09:00:00.000Z")
 		]);
-		vi.mocked(reconcileMemberRecords).mockRejectedValue(new Error("read-only PDS"));
+		vi.mocked(listMemberRecords).mockRejectedValue(new Error("read-only PDS"));
 
 		const members = await listOrganizationMembers(controller, orgDid);
 
-		expect(members).toHaveLength(1);
+		expect(members.members).toHaveLength(1);
+		expect(members.published).toBeUndefined();
 	});
 });
 
 describe("inviteOrganizationMembers", () => {
 	it("ought to add every invitee as controller and create a member PDS record for each", async () => {
-		await inviteOrganizationMembers(controller, orgDid, [aliceDid, bobDid]);
+		vi.mocked(listMemberRecords).mockResolvedValue([{ memberDid: orgDid, value: null }]);
+
+		await inviteOrganizationMembers(controller, orgDid, [baileyDid, olarenDid]);
 
 		expect(getScopePresets).toHaveBeenCalledWith(orgAgent);
 		expect(vi.mocked(addController).mock.calls).toEqual([
-			[orgAgent, { controllerDid: aliceDid, grantedScopes: EDITOR_SCOPES }],
-			[orgAgent, { controllerDid: bobDid, grantedScopes: EDITOR_SCOPES }]
+			[orgAgent, { controllerDid: baileyDid, grantedScopes: EDITOR_SCOPES }],
+			[orgAgent, { controllerDid: olarenDid, grantedScopes: EDITOR_SCOPES }]
 		]);
 		expect(vi.mocked(putMemberRecord).mock.calls).toEqual([
-			[orgAgent, aliceDid, "member"],
-			[orgAgent, bobDid, "member"]
+			[orgAgent, baileyDid, "member"],
+			[orgAgent, olarenDid, "member"]
 		]);
 	});
 
+	it("skips member records when the organization is private", async () => {
+		await inviteOrganizationMembers(controller, orgDid, [baileyDid]);
+		expect(addController).toHaveBeenCalledTimes(1);
+		expect(putMemberRecord).not.toHaveBeenCalled();
+	});
+
 	it("should still add collaborators when PDS member record can't be written", async () => {
+		vi.mocked(listMemberRecords).mockResolvedValue([{ memberDid: orgDid, value: null }]);
 		vi.mocked(putMemberRecord).mockRejectedValue(new Error("InsufficientScope"));
-		const repo = { repoDid: "did:plc:repo" as Did, name: "repo", knot: "knot.test" };
+		const repo = { repoDid: didOf("did:plc:repo"), name: "repo", knot: knotOf("knot.test") };
 
 		const failed = await inviteOrganizationMembers(controller, orgDid, [nelDid], [repo]);
 
@@ -156,7 +165,7 @@ describe("inviteOrganizationMembers", () => {
 	it("shouldn't do anything if you don't have editor role on PDS", async () => {
 		vi.mocked(getScopePresets).mockResolvedValue([]);
 
-		await expect(inviteOrganizationMembers(controller, orgDid, [aliceDid])).rejects.toThrow(
+		await expect(inviteOrganizationMembers(controller, orgDid, [baileyDid])).rejects.toThrow(
 			/editor role/
 		);
 		expect(addController).not.toHaveBeenCalled();
@@ -165,28 +174,42 @@ describe("inviteOrganizationMembers", () => {
 });
 
 describe("removeOrganizationMember", () => {
-	it("removes the member's grant and member record as the org", async () => {
-		await removeOrganizationMember(controller, orgDid, bobDid);
+	it("removes the grant and record, revoking collaborations and reporting failures only when asked", async () => {
+		await expect(
+			removeOrganizationMember(controller, ctx, orgDid, "org.test", olarenDid, false)
+		).resolves.toEqual({ failedCollaborations: [], recordDeleted: true });
+		expect(removeController).toHaveBeenCalledWith(orgAgent, olarenDid);
+		expect(deleteMemberRecord).toHaveBeenCalledWith(orgAgent, olarenDid);
+		expect(collect).not.toHaveBeenCalled();
 
-		expect(removeController).toHaveBeenCalledWith(orgAgent, bobDid);
-		expect(deleteMemberRecord).toHaveBeenCalledWith(orgAgent, bobDid);
-		expect(removeCollaborator).not.toHaveBeenCalled();
-	});
+		const reefDid = didOf("did:plc:reef");
+		vi.mocked(collect)
+			.mockResolvedValueOnce([{ uri: `at://${reefDid}/x/y` }] as never)
+			.mockResolvedValueOnce([{ subject: nelDid }] as never);
+		vi.mocked(getRepoByRepoDid).mockResolvedValue({
+			knot: "knot.test",
+			value: { declaration: { name: "reef" } }
+		} as never);
+		vi.mocked(deleteMemberRecord).mockRejectedValue(new Error("pds is down"));
+		vi.mocked(removeCollaborator).mockRejectedValue(new Error("knot is down"));
 
-	it("removes the member as a collaborator and returns the repos that failed", async () => {
-		const kept = { repoDid: "did:plc:kept" as Did, name: "kept", knot: "knot.test" };
-		const failing = { repoDid: "did:plc:failing" as Did, name: "failing", knot: "knot.test" };
-		vi.mocked(removeCollaborator).mockImplementation(async (_agent, _knot, repoDid) => {
-			if (repoDid === failing.repoDid) throw new Error("knot unavailable");
+		await expect(
+			removeOrganizationMember(controller, ctx, orgDid, "org.test", nelDid, true)
+		).resolves.toEqual({
+			failedCollaborations: [{ repoDid: reefDid, name: "reef", knot: "knot.test" }],
+			recordDeleted: false
 		});
+		expect(removeCollaborator).toHaveBeenCalledWith(orgAgent, "knot.test", reefDid, nelDid);
+	});
+});
 
-		const failed = await removeOrganizationMember(controller, orgDid, bobDid, [kept, failing]);
+describe("revokeMemberCollaborations", () => {
+	it("throws when the collaboration listing fails instead of reading it as empty", async () => {
+		vi.mocked(collect).mockRejectedValue(new Error("index is down"));
 
-		expect(removeController).toHaveBeenCalledWith(orgAgent, bobDid);
-		expect(vi.mocked(removeCollaborator).mock.calls).toEqual([
-			[orgAgent, "knot.test", kept.repoDid, bobDid],
-			[orgAgent, "knot.test", failing.repoDid, bobDid]
-		]);
-		expect(failed).toEqual([failing]);
+		await expect(
+			revokeMemberCollaborations(orgAgent, ctx, orgDid, "org.test", nelDid)
+		).rejects.toThrow("Couldn't check your collaborator repositories on org.test.");
+		expect(removeCollaborator).not.toHaveBeenCalled();
 	});
 });

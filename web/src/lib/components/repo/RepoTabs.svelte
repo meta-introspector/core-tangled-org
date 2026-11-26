@@ -4,9 +4,9 @@
 	import GitPullRequest from "$icon/git-pull-request";
 	import Layers2 from "$icon/layers-2";
 	import Settings from "$icon/settings";
-	import { page } from "$app/state";
 	import { createLoad } from "#lib/action.svelte.ts";
 	import { viewerOwnsOrganization } from "#lib/api/organizations.ts";
+	import { didOf } from "#lib/api/syntax.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import Tabs, { type TabDef } from "#lib/components/ui/Tabs.svelte";
 	import type { RepoAccess } from "#lib/api/access.ts";
@@ -26,9 +26,8 @@
 	const auth = getAuth();
 	const ownsOrganization = createLoad(async () => {
 		const agent = auth.agent;
-		const serviceDid = page.data.publicConfig?.delegationDid;
-		if (access.canPush || !agent || !serviceDid) return false;
-		return viewerOwnsOrganization(agent, serviceDid, repo.ownerDid).catch(() => false);
+		if (access.canPush || !agent) return false;
+		return viewerOwnsOrganization(agent, didOf(repo.ownerDid)).catch(() => false);
 	});
 
 	const base = $derived(`/${repo.ownerHandle}/${repo.name}`);

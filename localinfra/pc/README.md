@@ -94,7 +94,7 @@ the knot already has.
 ## layout
 
 ```
-process-compose.yaml    dns, postgres, pg-init, plc, caddy, pds, init-data, knot2, hydrant
+process-compose.yaml    dns, postgres, pg-init, plc, caddy, pds, init-data, knot2, hydrant, tranquil-farm
 Caddyfile               shared config, each service adds its vhosts
 ports.env               host ports, and TNGL_FORWARD
 commands.env            *_BIN defaults of the core programs

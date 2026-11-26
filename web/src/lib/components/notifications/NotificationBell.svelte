@@ -34,6 +34,9 @@
 
 	let rows = $state<NotificationSummary[]>([]);
 	let loading = $state(false);
+	let panelModule: Promise<
+		typeof import("#lib/components/notifications/NotificationList.svelte")
+	> | null = null;
 	let panel = $state.raw<Promise<
 		typeof import("#lib/components/notifications/NotificationList.svelte") | null
 	> | null>(null);
@@ -56,7 +59,13 @@
 	};
 
 	const openPanel = () => {
-		panel = import("#lib/components/notifications/NotificationList.svelte").catch(() => null);
+		panelModule ??= import("#lib/components/notifications/NotificationList.svelte").catch(
+			(cause) => {
+				panelModule = null;
+				throw cause;
+			}
+		);
+		panel = panelModule.catch(() => null);
 		const id = ++session;
 		loading = true;
 		stop = shared.watch(() => refresh(id));

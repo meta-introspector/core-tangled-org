@@ -1,4 +1,4 @@
-import type { Did } from "@atcute/lexicons/syntax";
+import type { Did, Handle } from "@atcute/lexicons/syntax";
 import {
 	deleteStoredSession,
 	whileNoStoredSession,
@@ -12,15 +12,20 @@ import { listDelegatedAccounts } from "#lib/api/delegation.ts";
 import {
 	deleteMemberAcceptance,
 	deleteMemberRecord,
-	getMemberAcceptance
+	hasMemberRecord,
+	listMembershipAcceptances
 } from "#lib/api/membership.ts";
+import { listMemberCollaborations, revokeMemberCollaborations } from "#lib/api/orgMembers.ts";
+import { orgPdsSupportsDelegation, orgServiceDid } from "#lib/api/orgPds.ts";
 import {
+	declineOrganizationInvitation,
 	leaveOrganization,
 	listUserOrganizations,
 	viewerControlsOrganization
 } from "#lib/api/organizations.ts";
 import { getProfiles } from "#lib/api/records.ts";
-import { datetimeOf, didOf } from "#lib/api/syntax.ts";
+import { collect } from "#lib/api/pagination.ts";
+import { datetimeOf, didOf, knotOf } from "#lib/api/syntax.ts";
 import { removeController } from "#lib/api/tranquil.ts";
 import { forgetOrgDid } from "#lib/auth/accounts.ts";
 
@@ -34,10 +39,23 @@ vi.mock("#lib/api/membership.ts", async (importOriginal) => ({
 	...(await importOriginal<typeof import("#lib/api/membership.ts")>()),
 	deleteMemberAcceptance: vi.fn(),
 	deleteMemberRecord: vi.fn(),
-	getMemberAcceptance: vi.fn()
+	hasMemberRecord: vi.fn(),
+	listMembershipAcceptances: vi.fn()
 }));
 vi.mock("#lib/api/tranquil.ts", () => ({ removeController: vi.fn() }));
-vi.mock("#lib/auth/accounts.ts", () => ({ forgetOrgDid: vi.fn() }));
+vi.mock("#lib/api/orgMembers.ts", () => ({
+	revokeMemberCollaborations: vi.fn(),
+	listMemberCollaborations: vi.fn()
+}));
+vi.mock("#lib/api/orgPds.ts", () => ({
+	orgPdsSupportsDelegation: vi.fn(),
+	orgServiceDid: vi.fn()
+}));
+vi.mock("#lib/auth/accounts.ts", () => ({ MAX_ACCOUNTS: 20, forgetOrgDid: vi.fn() }));
+vi.mock("#lib/api/pagination.ts", async (importOriginal) => ({
+	...(await importOriginal<typeof import("#lib/api/pagination.ts")>()),
+	collect: vi.fn()
+}));
 vi.mock("#lib/api/records.ts", async (importOriginal) => ({
 	...(await importOriginal<typeof import("#lib/api/records.ts")>()),
 	getProfiles: vi.fn()
@@ -51,14 +69,27 @@ const OWNER_SCOPES =
 	"atproto repo:* blob:*/* rpc:* identity:* account:*?action=manage transition:generic";
 const EDITOR_SCOPES = "atproto repo:*?action=create blob:*/* rpc:*";
 
-const controllerDid = "did:plc:controller" as Did;
-const controller = { sub: controllerDid } as OAuthUserAgent;
+const controllerDid = didOf("did:plc:controller");
+const controller = { sub: "did:plc:controller" as Did } as OAuthUserAgent;
 const ctx = {} as BobbinContext;
-const tranquilDid = "did:web:tranquil.example";
+const tranquilDid = didOf("did:web:tranquil.example");
 const tangledDid = didOf("did:plc:tangled");
-const aliceDid = didOf("did:plc:alice");
+const jolaDid = didOf("did:plc:jola");
+const quillDid = didOf("did:plc:quill");
 
 const profileUri = (did: Did) => `at://${did}/org.tangled.actor.profile/self`;
+
+const delegated = (did: Did, handle: Handle, grantedScopes: string, grantedAt: string) => ({
+	did,
+	handle,
+	grantedScopes,
+	grantedAt
+});
+
+const orgProfile = (did: Did, isOrganization = true) => ({
+	uri: profileUri(did),
+	value: { $type: "org.tangled.actor.profile", isOrganization }
+});
 
 beforeEach(() => {
 	vi.resetAllMocks();
@@ -66,100 +97,79 @@ beforeEach(() => {
 		run();
 		return true;
 	});
-	vi.mocked(getMemberAcceptance).mockResolvedValue(null);
 	vi.mocked(deleteMemberAcceptance).mockResolvedValue();
+	vi.mocked(orgPdsSupportsDelegation).mockResolvedValue(true);
+	vi.mocked(orgServiceDid).mockResolvedValue(tranquilDid);
+	vi.mocked(listMemberCollaborations).mockResolvedValue([]);
+	vi.mocked(listMembershipAcceptances).mockResolvedValue([]);
+	vi.mocked(hasMemberRecord).mockResolvedValue(false);
 	vi.mocked(deleteMemberRecord).mockResolvedValue();
+	vi.mocked(revokeMemberCollaborations).mockResolvedValue([]);
 	vi.mocked(listDelegatedAccounts).mockResolvedValue([
-		{
-			did: tangledDid,
-			handle: "tangled.org",
-			grantedAt: "2025-01-14T09:00:00.000Z",
-			grantedScopes: OWNER_SCOPES
-		},
-		{
-			did: aliceDid,
-			handle: "alice.tngl.sh",
-			grantedAt: "2025-03-02T09:00:00.000Z",
-			grantedScopes: EDITOR_SCOPES
-		}
+		delegated(tangledDid, "tangled.org", OWNER_SCOPES, "2025-01-14T09:00:00.000Z"),
+		delegated(jolaDid, "jola.tngl.sh", EDITOR_SCOPES, "2025-03-02T09:00:00.000Z"),
+		delegated(quillDid, "quill.tngl.sh", "atproto", "2025-04-01T09:00:00.000Z")
 	]);
 	vi.mocked(getProfiles).mockResolvedValue({
-		items: [
-			{
-				uri: profileUri(tangledDid),
-				value: { $type: "org.tangled.actor.profile", isOrganization: true }
-			},
-			{
-				uri: profileUri(aliceDid),
-				value: { $type: "org.tangled.actor.profile", isOrganization: true }
-			}
-		]
+		items: [orgProfile(tangledDid), orgProfile(jolaDid), orgProfile(quillDid)]
 	} as never);
 });
 
 describe("listUserOrganizations", () => {
 	it("lists the controlled accounts with the viewer's role and acceptance", async () => {
-		vi.mocked(getMemberAcceptance).mockImplementation(async (_agent, did) =>
-			did === tangledDid ? datetimeOf("2025-06-01T09:00:00.000Z") : null
+		vi.mocked(listMembershipAcceptances).mockResolvedValue([
+			{ did: tangledDid, createdAt: datetimeOf("2025-06-01T09:00:00.000Z") }
+		]);
+		vi.mocked(getOrCreateDelegatedSession).mockImplementation(
+			async (_c, did) => ({ sub: did }) as never
 		);
+		vi.mocked(hasMemberRecord).mockImplementation(async (agent) => agent.sub === jolaDid);
 		const organizations = await listUserOrganizations(controller, ctx, tranquilDid);
 
-		expect(listDelegatedAccounts).toHaveBeenCalledWith(controller, tranquilDid);
 		expect(getProfiles).toHaveBeenCalledWith(
 			ctx,
-			[profileUri(tangledDid), profileUri(aliceDid)],
+			[profileUri(tangledDid), profileUri(jolaDid), profileUri(quillDid)],
 			undefined
 		);
-		expect(getMemberAcceptance).toHaveBeenCalledWith(controller, tangledDid);
 		expect(organizations).toEqual([
 			{
 				did: tangledDid,
 				handle: "tangled.org",
 				role: "owner",
 				joinedAt: "2025-01-14T09:00:00.000Z",
-				acceptedAt: "2025-06-01T09:00:00.000Z"
+				acceptedAt: "2025-06-01T09:00:00.000Z",
+				pending: false
 			},
 			{
-				did: aliceDid,
-				handle: "alice.tngl.sh",
+				did: jolaDid,
+				handle: "jola.tngl.sh",
 				role: "member",
 				joinedAt: "2025-03-02T09:00:00.000Z",
-				acceptedAt: null
+				acceptedAt: null,
+				pending: true
+			},
+			{
+				did: quillDid,
+				handle: "quill.tngl.sh",
+				role: "viewer",
+				joinedAt: "2025-04-01T09:00:00.000Z",
+				acceptedAt: null,
+				pending: false
 			}
 		]);
 	});
 
 	it("skips delegated accounts that aren't organizations", async () => {
 		vi.mocked(getProfiles).mockResolvedValue({
-			items: [
-				{
-					uri: profileUri(aliceDid),
-					value: {
-						$type: "org.tangled.actor.profile",
-						isOrganization: false
-					}
-				}
-			]
+			items: [orgProfile(jolaDid, false)]
 		} as never);
 
 		const organizations = await listUserOrganizations(controller, ctx, tranquilDid);
 
-		expect(organizations.map((organization) => organization.did)).toEqual([tangledDid]);
-	});
-
-	it("should correctly label viewer-scoped grant as viewer", async () => {
-		vi.mocked(listDelegatedAccounts).mockResolvedValue([
-			{
-				did: tangledDid,
-				handle: "tangled.org",
-				grantedAt: "2025-01-14T09:00:00.000Z",
-				grantedScopes: "atproto"
-			}
+		expect(organizations.map((organization) => organization.did)).toEqual([
+			tangledDid,
+			quillDid
 		]);
-
-		const organizations = await listUserOrganizations(controller, ctx, tranquilDid);
-
-		expect(organizations.map((organization) => organization.role)).toEqual(["viewer"]);
 	});
 
 	it("still lists the organizations when the appview is unreachable", async () => {
@@ -167,7 +177,7 @@ describe("listUserOrganizations", () => {
 
 		const organizations = await listUserOrganizations(controller, ctx, tranquilDid);
 
-		expect(organizations).toHaveLength(2);
+		expect(organizations).toHaveLength(3);
 		expect(organizations[0]).toMatchObject({ handle: "tangled.org", role: "owner" });
 	});
 
@@ -177,42 +187,66 @@ describe("listUserOrganizations", () => {
 
 		await expect(listUserOrganizations(controller, ctx, tranquilDid)).resolves.toEqual([]);
 		expect(getProfiles).not.toHaveBeenCalled();
-		expect(getMemberAcceptance).not.toHaveBeenCalled();
+	});
+
+	it("adds accepted orgs that list the viewer and drops stale acceptances", async () => {
+		vi.mocked(listDelegatedAccounts).mockResolvedValue([]);
+		vi.mocked(listMembershipAcceptances).mockResolvedValue([
+			{ did: tangledDid, createdAt: datetimeOf("2025-06-02T09:00:00.000Z") },
+			{ did: quillDid, createdAt: datetimeOf("2025-06-03T09:00:00.000Z") }
+		]);
+		vi.mocked(collect)
+			.mockResolvedValueOnce([
+				{
+					subject: controllerDid,
+					createdAt: "2025-06-01T09:00:00.000Z",
+					role: ["owner"],
+					uri: `at://${controllerDid}/org.tangled.org.member/${controllerDid}`
+				}
+			] as never)
+			.mockResolvedValueOnce([] as never);
+
+		await expect(listUserOrganizations(controller, ctx, tranquilDid)).resolves.toEqual([
+			{
+				did: tangledDid,
+				handle: tangledDid,
+				role: "owner",
+				joinedAt: "2025-06-01T09:00:00.000Z",
+				acceptedAt: "2025-06-02T09:00:00.000Z",
+				pending: false
+			}
+		]);
 	});
 });
 
 describe("viewerControlsOrganization", () => {
-	it("is true only for organizations tranquil lists for the viewer", async () => {
-		await expect(viewerControlsOrganization(controller, tranquilDid, tangledDid)).resolves.toBe(
-			true
-		);
+	it("is true only for tranquil-listed orgs and shares one controlled listing with the organizations list", async () => {
+		await expect(viewerControlsOrganization(controller, tangledDid)).resolves.toBe(true);
 		await expect(
-			viewerControlsOrganization(controller, tranquilDid, "did:plc:stranger")
+			viewerControlsOrganization(controller, didOf("did:plc:stranger"))
 		).resolves.toBe(false);
-		expect(listDelegatedAccounts).toHaveBeenCalledWith(controller, tranquilDid);
-	});
 
-	it("shares one cached listing with the organizations list", async () => {
 		await listUserOrganizations(controller, ctx, tranquilDid);
-		await viewerControlsOrganization(controller, tranquilDid, tangledDid);
 
 		const keys = vi.mocked(cached).mock.calls.map(([key]) => key);
-		expect(keys).toHaveLength(2);
-		expect(new Set(keys).size).toBe(1);
-		expect(keys[0]).toContain(controllerDid);
-		expect(keys[0]).toContain(tranquilDid);
+		const controlled = keys.filter((key) => key.startsWith("controlled:"));
+		expect(controlled).toHaveLength(3);
+		expect(new Set(controlled).size).toBe(1);
+		expect(keys).toContain(`user-organizations:${controllerDid}:${tranquilDid}`);
 	});
 
 	it("surfaces a failed listing instead of denying quietly", async () => {
 		vi.mocked(listDelegatedAccounts).mockRejectedValue(new Error("tranquil is down"));
 
-		await expect(
-			viewerControlsOrganization(controller, tranquilDid, tangledDid)
-		).rejects.toThrow("tranquil is down");
+		await expect(viewerControlsOrganization(controller, tangledDid)).rejects.toThrow(
+			"tranquil is down"
+		);
 	});
 });
 
 describe("leaveOrganization", () => {
+	const leave = () => leaveOrganization(controller, ctx, tangledDid, "tangled.org", tranquilDid);
+
 	it("deletes the membership records, revokes the viewer's grant, and forgets the organization", async () => {
 		const signOut = vi.fn().mockResolvedValue(undefined);
 		vi.mocked(getOrCreateDelegatedSession).mockResolvedValue({
@@ -223,7 +257,7 @@ describe("leaveOrganization", () => {
 		vi.mocked(deleteMemberRecord).mockRejectedValue(new Error("RecordNotFound"));
 		vi.mocked(deleteMemberAcceptance).mockRejectedValue(new Error("RecordNotFound"));
 
-		await leaveOrganization(controller, tangledDid, tranquilDid);
+		await expect(leave()).resolves.toEqual({ stillOn: [], delegating: true });
 
 		expect(getOrCreateDelegatedSession).toHaveBeenCalledWith(controller, tangledDid);
 		expect(deleteMemberRecord).toHaveBeenCalledWith(expect.anything(), controllerDid);
@@ -256,19 +290,17 @@ describe("leaveOrganization", () => {
 			} as unknown as OAuthUserAgent);
 			vi.mocked(removeController).mockResolvedValue({ success: true });
 
-			await leaveOrganization(controller, tangledDid, tranquilDid);
+			await leave();
 
 			expect(stored).toBe(replaced);
 			expect(forgetOrgDid).toHaveBeenCalledTimes(replaced ? 0 : 1);
 		}
 	);
 
-	it("deletes the acceptance even when the org session is dead", async () => {
+	it("surfaces a failed org session instead of a clean leave", async () => {
 		vi.mocked(getOrCreateDelegatedSession).mockRejectedValue(new Error("no grant"));
 
-		await expect(leaveOrganization(controller, tangledDid, tranquilDid)).rejects.toThrow(
-			"no grant"
-		);
+		await expect(leave()).rejects.toThrow("no grant");
 
 		expect(deleteMemberAcceptance).toHaveBeenCalledWith(controller, tangledDid);
 		expect(deleteMemberRecord).not.toHaveBeenCalled();
@@ -282,10 +314,60 @@ describe("leaveOrganization", () => {
 		} as unknown as OAuthUserAgent);
 		vi.mocked(removeController).mockRejectedValue(new Error("Forbidden"));
 
-		await expect(leaveOrganization(controller, tangledDid, tranquilDid)).rejects.toThrow(
-			"Forbidden"
-		);
+		await expect(leave()).rejects.toThrow("Forbidden");
 		expect(forgetOrgDid).not.toHaveBeenCalled();
 		expect(invalidate).not.toHaveBeenCalled();
 	});
+
+	it("leaves a self-hosted org through the acceptance alone", async () => {
+		vi.mocked(orgPdsSupportsDelegation).mockResolvedValue(false);
+		const leftover = {
+			repoDid: didOf("did:plc:reef"),
+			name: "reef",
+			knot: knotOf("knot.test")
+		};
+		vi.mocked(listMemberCollaborations).mockResolvedValue([leftover]);
+
+		const { stillOn, delegating } = await leave();
+
+		expect(stillOn).toEqual([leftover]);
+		expect(delegating).toBe(false);
+		expect(listMemberCollaborations).toHaveBeenCalledWith(
+			ctx,
+			tangledDid,
+			"tangled.org",
+			controllerDid
+		);
+		expect(revokeMemberCollaborations).not.toHaveBeenCalled();
+		expect(getOrCreateDelegatedSession).not.toHaveBeenCalled();
+		expect(deleteMemberRecord).not.toHaveBeenCalled();
+		expect(removeController).not.toHaveBeenCalled();
+		expect(forgetOrgDid).not.toHaveBeenCalled();
+	});
+
+	it("reports a failed grant listing instead of a clean leave", async () => {
+		vi.mocked(orgPdsSupportsDelegation).mockResolvedValue(false);
+		vi.mocked(listMemberCollaborations).mockRejectedValue(new Error("index is down"));
+
+		await expect(leave()).rejects.toThrow("index is down");
+
+		expect(deleteMemberAcceptance).toHaveBeenCalledWith(controller, tangledDid);
+		expect(getOrCreateDelegatedSession).not.toHaveBeenCalled();
+		expect(deleteMemberRecord).not.toHaveBeenCalled();
+	});
+});
+
+it("declineOrganizationInvitation revokes only the grant on a delegating pds and forgets otherwise", async () => {
+	vi.mocked(getOrCreateDelegatedSession).mockResolvedValue({ signOut: async () => {} } as never);
+	await declineOrganizationInvitation(controller, jolaDid);
+	expect(removeController).toHaveBeenCalledWith(expect.anything(), controllerDid);
+	expect(deleteMemberAcceptance).not.toHaveBeenCalled();
+	expect(deleteMemberRecord).not.toHaveBeenCalled();
+	expect(forgetOrgDid).toHaveBeenCalledWith(jolaDid);
+
+	vi.clearAllMocks();
+	vi.mocked(orgPdsSupportsDelegation).mockResolvedValue(false);
+	await declineOrganizationInvitation(controller, jolaDid);
+	expect(removeController).not.toHaveBeenCalled();
+	expect(forgetOrgDid).toHaveBeenCalledWith(jolaDid);
 });

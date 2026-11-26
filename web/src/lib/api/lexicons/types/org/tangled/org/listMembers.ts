@@ -1,0 +1,94 @@
+import type {} from "@atcute/lexicons";
+import * as v from "@atcute/lexicons/validations";
+import type {} from "@atcute/lexicons/ambient";
+
+const _listItemSchema = /*#__PURE__*/ v.object({
+  $type: /*#__PURE__*/ v.optional(
+    /*#__PURE__*/ v.literal("org.tangled.org.listMembers#listItem"),
+  ),
+  /**
+   * CID of the organization's member record
+   */
+  cid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.cidString()),
+  /**
+   * When the organization listed the member
+   */
+  createdAt: /*#__PURE__*/ v.datetimeString(),
+  /**
+   * Roles the organization granted the member, as written on the member record
+   */
+  role: /*#__PURE__*/ v.array(/*#__PURE__*/ v.string()),
+  /**
+   * DID of the member
+   */
+  subject: /*#__PURE__*/ v.didString(),
+  /**
+   * AT-URI of the organization's member record
+   */
+  uri: /*#__PURE__*/ v.resourceUriString(),
+});
+const _mainSchema = /*#__PURE__*/ v.query("org.tangled.org.listMembers", {
+  params: /*#__PURE__*/ v.object({
+    /**
+     * Pagination cursor
+     */
+    cursor: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
+    /**
+     * @minimum 1
+     * @maximum 1000
+     * @default 50
+     */
+    limit: /*#__PURE__*/ v.optional(
+      /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [
+        /*#__PURE__*/ v.integerRange(1, 1000),
+      ]),
+      50,
+    ),
+    /**
+     * Absolute offset for random-access pagination. Mutually exclusive with cursor; offsets drift under concurrent writes and under members dropping in and out, so follow up with the returned cursor.
+     * @minimum 0
+     */
+    offset: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+    /**
+     * Sort direction by createdAt.
+     * @default "desc"
+     */
+    order: /*#__PURE__*/ v.optional(
+      /*#__PURE__*/ v.string<"asc" | "desc" | (string & {})>(),
+      "desc",
+    ),
+    /**
+     * Organization DID whose members to list.
+     */
+    subject: /*#__PURE__*/ v.didString(),
+  }),
+  output: {
+    type: "lex",
+    schema: /*#__PURE__*/ v.object({
+      cursor: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
+      get items() {
+        return /*#__PURE__*/ v.array(listItemSchema);
+      },
+    }),
+  },
+});
+
+type listItem$schematype = typeof _listItemSchema;
+type main$schematype = typeof _mainSchema;
+
+export interface listItemSchema extends listItem$schematype {}
+export interface mainSchema extends main$schematype {}
+
+export const listItemSchema = _listItemSchema as listItemSchema;
+export const mainSchema = _mainSchema as mainSchema;
+
+export interface ListItem extends v.InferInput<typeof listItemSchema> {}
+
+export interface $params extends v.InferInput<mainSchema["params"]> {}
+export interface $output extends v.InferXRPCBodyInput<mainSchema["output"]> {}
+
+declare module "@atcute/lexicons/ambient" {
+  interface XRPCQueries {
+    "org.tangled.org.listMembers": mainSchema;
+  }
+}

@@ -19,7 +19,7 @@ const bobbin = (pages: Record<string, unknown>) => {
 };
 
 describe("listCollaborators", () => {
-	it("lists the owner first, then accepted collaborators", async () => {
+	it("lists the owner first, then valid collaborators", async () => {
 		const ctx = bobbin({
 			"/xrpc/org.tangled.repo.listCollaborators": {
 				items: [
@@ -29,6 +29,7 @@ describe("listCollaborators", () => {
 						createdAt: "a",
 						effectiveSince: "b"
 					},
+					{ subject: "friend.test", addedBy: owner, createdAt: "a", effectiveSince: "b" },
 					{ subject: owner, addedBy: owner, createdAt: "a", effectiveSince: "b" }
 				]
 			},

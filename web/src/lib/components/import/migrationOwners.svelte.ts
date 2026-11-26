@@ -4,6 +4,7 @@ import { getAuth, type AgentOptions, type AuthAccount } from "#lib/auth.svelte.t
 import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { listUserOrganizations, type UserOrganization } from "#lib/api/organizations.ts";
+import { didOf } from "#lib/api/syntax.ts";
 
 export const createMigrationOwners = (delegationDid: () => string | undefined) => {
 	const auth = getAuth();
@@ -23,7 +24,7 @@ export const createMigrationOwners = (delegationDid: () => string | undefined) =
 					listUserOrganizations(
 						agent,
 						createBobbinClient({ serviceUrl: auth.bobbinUrl }),
-						serviceDid
+						didOf(serviceDid)
 					)
 				)
 				.then((orgs) => {

@@ -5,17 +5,21 @@
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { resolveMiniDoc } from "#lib/api/identity.ts";
+	import { listPublicMembers } from "#lib/api/organizations.ts";
 	import { PROFILE_LIMITS } from "#lib/api/profile.ts";
+	import { didOf } from "#lib/api/syntax.ts";
 	import {
 		compactLinks,
 		formFromProfile,
 		normalizeProfileLink,
 		profileFromForm,
-		visibleLinkCount
+		visibleLinkCount,
+		type ProfileForm
 	} from "#lib/api/profileSettings.ts";
 	import type { ProfileRecord } from "#lib/api/records.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { guardUnsavedChanges } from "#lib/unsavedChanges.ts";
+	import { pluralize } from "#lib/format.ts";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
@@ -67,15 +71,23 @@
 		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
 		return (await resolveMiniDoc(ctx, did)).pds;
 	});
+	const listedMembers = createLoad(async () => {
+		if (!did || organization) return [];
+		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
+		return listPublicMembers(ctx, didOf(did));
+	});
 
 	const initial = $derived(formFromProfile(profile));
 	// eslint-disable-next-line svelte/prefer-writable-derived
 	let form = $state(formFromProfile(null));
+	let pin = $state.raw<{ did: Did | undefined; form: ProfileForm } | null>(null);
+	const pinned = $derived(pin !== null && pin.did === did);
+	const baseline = $derived($state.snapshot(pinned && pin ? pin.form : initial));
 	$effect(() => {
-		form = structuredClone(initial);
+		form = structuredClone(baseline);
 	});
 
-	const formDirty = $derived(JSON.stringify(form) !== JSON.stringify(initial));
+	const formDirty = $derived(JSON.stringify(form) !== JSON.stringify(baseline));
 	const dirty = $derived(formDirty || !!extra?.dirty);
 	guardUnsavedChanges(() => dirty);
 	let checkLinks = $state(false);
@@ -88,14 +100,31 @@
 		}
 	};
 	const reset = () => {
-		form = structuredClone(initial);
+		form = structuredClone(baseline);
 		checkLinks = false;
 		extra?.reset();
 	};
 	const save = createAction(async () => {
 		checkLinks = true;
-		if (formDirty) await onsave(profileFromForm($state.snapshot(form), profile));
+		if (formDirty) {
+			await onsave(profileFromForm($state.snapshot(form), profile));
+			pin = { did, form: $state.snapshot(form) };
+		}
 		if (extra?.dirty) await extra.save();
+	});
+	const memberRecordsNotice = $derived.by(() => {
+		const count = listedMembers.data?.length ?? 0;
+		if (count === 0) return undefined;
+		return `This account has ${pluralize(count, "member", "members")} but the profile doesn't actually say that it's an organization. Turn this on to show the members and be displayed properly.`;
+	});
+	const layoutDescription = $derived.by(() => {
+		const lines = [
+			baseline.isOrganization
+				? "This account is shown as an organization. By turning this off, you will hide the org's members page. However under the hood if you have private members via Tranquil PDS delegation, those will stay; this is just about appearing as an organization account on Tangled."
+				: "Show this account as an organization. By turning this on, you will give it the organization layout and a page to manage members."
+		];
+		if (!baseline.isOrganization && memberRecordsNotice) lines.push(memberRecordsNotice);
+		return lines;
 	});
 </script>
 
@@ -199,15 +228,9 @@
 		<SettingsRow title="Personal Data Server (PDS)" stack>
 			<CodeChip class="w-full break-all sm:w-auto">{pds.data ?? "…"}</CodeChip>
 		</SettingsRow>
-		{#if !organization}
-			<SettingsRow
-				title="Organization layout"
-				description="Show your profile as an organization instead of a personal profile."
-				stack
-			>
-				<Toggle bind:checked={form.isOrganization} aria-label="Organization layout" />
-			</SettingsRow>
-		{/if}
+		<SettingsRow title="Organization layout" description={layoutDescription} stack>
+			<Toggle bind:checked={form.isOrganization} aria-label="Organization layout" />
+		</SettingsRow>
 	</SettingsSection>
 
 	{@render children?.()}

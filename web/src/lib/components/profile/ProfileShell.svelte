@@ -18,7 +18,6 @@
 		viewerFollowRkey?: string | null | Promise<string | null | undefined>;
 		notJoined: boolean | Promise<boolean>;
 		bobbinUrl: string;
-		delegationDid?: string;
 		activeTab: string;
 		moderation?: Moderation | Promise<Moderation | undefined>;
 		content: Snippet;
@@ -31,7 +30,6 @@
 		viewerFollowRkey: viewerFollowRkeyProp,
 		notJoined: notJoinedProp,
 		bobbinUrl,
-		delegationDid,
 		activeTab,
 		moderation: moderationProp,
 		content
@@ -53,7 +51,6 @@
 	{viewerFollowRkey}
 	{notJoined}
 	{bobbinUrl}
-	{delegationDid}
 	{activeTab}
 	{moderation}
 	{content}

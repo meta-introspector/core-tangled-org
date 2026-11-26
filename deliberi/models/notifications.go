@@ -21,6 +21,7 @@ const (
 	NotificationTypeFollowed            NotificationType = "followed"
 	NotificationTypeUserMentioned       NotificationType = "user_mentioned"
 	NotificationTypeCollaboratorInvited NotificationType = "collaborator_invited"
+	NotificationTypeOrgMemberInvited    NotificationType = "org_member_invited"
 	NotificationTypeIssueClosed         NotificationType = "issue_closed"
 	NotificationTypeIssueReopen         NotificationType = "issue_reopen"
 	NotificationTypePullMerged          NotificationType = "pull_merged"
@@ -49,6 +50,7 @@ var WorkNotificationTypes = []NotificationType{
 	NotificationTypePullCommented,
 	NotificationTypeUserMentioned,
 	NotificationTypeCollaboratorInvited,
+	NotificationTypeOrgMemberInvited,
 	NotificationTypeIssueClosed,
 	NotificationTypeIssueReopen,
 	NotificationTypePullMerged,
@@ -208,6 +210,8 @@ func (prefs *NotificationPreferences) ShouldNotify(t NotificationType) bool {
 		return prefs.PullMerged
 	case NotificationTypePullReopen:
 		return prefs.PullCreated
+	case NotificationTypeOrgMemberInvited:
+		return true
 	default:
 		return false
 	}

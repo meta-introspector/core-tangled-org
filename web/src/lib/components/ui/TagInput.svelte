@@ -601,6 +601,7 @@
 						id={optionId(index)}
 						type="button"
 						role="option"
+						data-testid="option"
 						tabindex={-1}
 						class={slots.option()}
 						data-active={index === activeIndex || undefined}

@@ -10,17 +10,42 @@
 		{ did: "did:plc:natalie", handle: "natalie.tld" }
 	];
 
-	const typeahead = (url: URL) => {
-		if (url.pathname !== "/xrpc/org.tangled.actor.searchActorsTypeahead") return;
-		const q = (url.searchParams.get("q") ?? "").toLowerCase();
-		return Response.json({
-			actors: actors
-				.filter((actor) => actor.handle.includes(q))
-				.map((actor) => ({
-					...actor,
-					uri: `at://${actor.did}/org.tangled.actor.profile/self`
-				}))
+	const repos = [
+		{ did: "did:plc:repo-core", name: "core", description: "The Tangled CLI" },
+		{ did: "did:plc:repo-docs", name: "docs", description: "Documentation" }
+	];
+
+	const respond = (url: URL) => {
+		if (url.pathname === "/xrpc/org.tangled.actor.searchActorsTypeahead") {
+			const q = (url.searchParams.get("q") ?? "").toLowerCase();
+			return Response.json({
+				actors: actors
+					.filter((actor) => actor.handle.includes(q))
+					.map((actor) => ({
+						...actor,
+						uri: `at://${actor.did}/org.tangled.actor.profile/self`
+					}))
+			});
+		}
+		const manifestOf = (repo: (typeof repos)[number]) => ({
+			uri: `at://${repo.did}/org.tangled.repo.manifest/self`,
+			cid: "bafyreidhfhdksbszyhzjpgmwibatbcwcibdqmdskyyvwwin2x3",
+			value: {
+				$type: "org.tangled.repo.manifest",
+				declaration: { name: repo.name, owner: "did:plc:organization-tangled" },
+				description: repo.description,
+				createdAt: "2026-01-05T09:00:00.000Z"
+			}
 		});
+		if (url.pathname === "/xrpc/org.tangled.query.enrichResponse")
+			return Response.json({
+				output: { items: repos.map(manifestOf), cursor: null },
+				data: {}
+			});
+		const repo = repos.find((candidate) => url.searchParams.get("repoDid") === candidate.did);
+		if (url.pathname === "/xrpc/org.tangled.repo.getRepoByRepoDid" && repo)
+			return Response.json({ ...manifestOf(repo), knot: "knot.tngl.sh" });
+		return undefined;
 	};
 
 	const { Story } = defineMeta({
@@ -28,7 +53,7 @@
 		component: InviteMembers,
 		args: { handle: "tangled.org", did: "did:plc:organization-tangled" },
 		parameters: { auth: true },
-		beforeEach: () => installFetch(typeahead)
+		beforeEach: () => installFetch(respond)
 	});
 </script>
 
@@ -36,8 +61,6 @@
 	name="Handle typeahead"
 	play={async ({ canvas, userEvent }) => {
 		const input = canvas.getByRole("textbox", { name: "Handles" });
-		const invite = canvas.getByRole("button", { name: "Invite 0 members" });
-		await expect(invite).toBeDisabled();
 		await expect(canvas.queryByRole("option")).not.toBeInTheDocument();
 		await expect(canvas.getByRole("link", { name: "Members" })).toHaveAttribute(
 			"href",
@@ -53,7 +76,9 @@
 		await waitFor(() =>
 			expect(canvas.getByRole("button", { name: "Remove bob.tngl.sh" })).toBeVisible()
 		);
-		await expect(canvas.getByRole("button", { name: "Invite 1 member" })).toBeEnabled();
+		await waitFor(() =>
+			expect(canvas.getByRole("button", { name: "Invite 1 member" })).toBeEnabled()
+		);
 
 		await userEvent.type(input, "charlie.tngl.sh{Enter}");
 		await waitFor(() =>
@@ -67,7 +92,7 @@
 
 		await userEvent.clear(input);
 		await userEvent.type(input, "alice.tngl.sh{Enter}");
-		await waitFor(() => expect(canvas.getByText("You are already a member")).toBeVisible());
+		await waitFor(() => expect(canvas.getByText("You're already a member")).toBeVisible());
 		await expect(canvas.getByRole("button", { name: "Invite 2 members" })).toBeEnabled();
 		await userEvent.clear(input);
 

@@ -4,25 +4,21 @@ import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
 import { provisionDelegate } from "#lib/api/delegation.ts";
-import {
-	canChangeMembershipVisibility,
-	putMemberAcceptance,
-	putMemberRecord
-} from "#lib/api/membership.ts";
+import { canChangeMembershipVisibility, putMemberAcceptance } from "#lib/api/membership.ts";
 import { createOrg, createOrgAccount, ORG_PROFILE_MARKER } from "#lib/api/orgCreate.ts";
-import { ensureProfile } from "#lib/api/profile.ts";
-import { didOf } from "#lib/api/syntax.ts";
+import { ensureProfile, putProfile, readProfile } from "#lib/api/profile.ts";
 
 vi.mock("#lib/api/delegation.ts", () => ({ provisionDelegate: vi.fn() }));
 vi.mock("#lib/api/actAs.ts", () => ({ getOrCreateDelegatedSession: vi.fn() }));
 vi.mock("#lib/api/membership.ts", () => ({
 	canChangeMembershipVisibility: vi.fn(),
-	putMemberAcceptance: vi.fn(),
-	putMemberRecord: vi.fn()
+	putMemberAcceptance: vi.fn()
 }));
 vi.mock("#lib/api/profile.ts", () => ({
 	PROFILE_COLLECTION: "org.tangled.actor.profile",
-	ensureProfile: vi.fn()
+	ensureProfile: vi.fn(),
+	readProfile: vi.fn(),
+	putProfile: vi.fn()
 }));
 
 const service = { serviceUrl: "https://gate.example", handleDomain: "orgs.example" };
@@ -43,7 +39,7 @@ beforeEach(() => {
 	vi.mocked(getOrCreateDelegatedSession).mockResolvedValue(orgAgent);
 	vi.mocked(canChangeMembershipVisibility).mockReturnValue(true);
 	vi.mocked(putMemberAcceptance).mockResolvedValue({});
-	vi.mocked(putMemberRecord).mockResolvedValue({});
+	vi.mocked(readProfile).mockResolvedValue(null);
 });
 
 describe("createOrgAccount", () => {
@@ -159,10 +155,9 @@ describe("createOrg", () => {
 		expect(ensureProfile).toHaveBeenCalledWith(orgAgent, ORG_PROFILE_MARKER);
 	});
 
-	it("should create both founder's roster record *and* acceptance all in one go", async () => {
+	it("writes the founder's acceptance", async () => {
 		await createOrg(controller, orgLabel, service);
 
-		expect(putMemberRecord).toHaveBeenCalledWith(orgAgent, didOf(controllerDid), "owner");
 		expect(putMemberAcceptance).toHaveBeenCalledWith(controller, orgDid);
 	});
 
@@ -171,16 +166,27 @@ describe("createOrg", () => {
 
 		await createOrg(controller, orgLabel, service);
 
-		expect(putMemberRecord).toHaveBeenCalledTimes(1);
 		expect(putMemberAcceptance).not.toHaveBeenCalled();
 	});
 
 	it("best-effort on writing membership record stuff to PDS", async () => {
-		vi.mocked(putMemberRecord).mockRejectedValue(new Error("record write refused"));
 		vi.mocked(putMemberAcceptance).mockRejectedValue(new Error("record write refused"));
 
 		const org = await createOrg(controller, orgLabel, service);
 
 		expect(org).toEqual({ did: orgDid, handle: fullHandle, warnings: [] });
+	});
+
+	it("should mark an existing unmarked profile without rewriting an already-marked", async () => {
+		const existing = { $type: "org.tangled.actor.profile", displayName: "Loom" };
+		const marked = { ...existing, isOrganization: true };
+		vi.mocked(readProfile)
+			.mockResolvedValueOnce({ value: existing, written: null } as never)
+			.mockResolvedValueOnce({ value: marked, written: null } as never);
+		await createOrg(controller, orgLabel, service);
+		await createOrg(controller, orgLabel, service);
+		expect(putProfile).toHaveBeenCalledTimes(1);
+		expect(putProfile).toHaveBeenCalledWith(orgAgent, marked);
+		expect(ensureProfile).not.toHaveBeenCalled();
 	});
 });

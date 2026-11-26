@@ -42,13 +42,7 @@
 		await expect(
 			canvas.queryByRole("button", { name: "Delete organization" })
 		).not.toBeInTheDocument();
-		for (const removed of [
-			"Pronouns",
-			"Vanity stats",
-			"Punchcard",
-			"Organization layout",
-			"Interface"
-		]) {
+		for (const removed of ["Pronouns", "Vanity stats", "Punchcard", "Interface"]) {
 			await expect(canvas.queryByText(removed)).not.toBeInTheDocument();
 		}
 	}}
@@ -80,7 +74,6 @@
 		await expect(canvas.getByRole("textbox", { name: "Link 2" })).toHaveValue("");
 		await expect(canvas.getAllByText(identity.did)[0]).toBeVisible();
 		await expect(await canvas.findByText(pds)).toBeVisible();
-
 		const [save] = canvas.getAllByRole("button", { name: "Save" });
 		await expect(save).toBeDisabled();
 		await expect(canvas.queryByText("Unsaved changes")).not.toBeInTheDocument();

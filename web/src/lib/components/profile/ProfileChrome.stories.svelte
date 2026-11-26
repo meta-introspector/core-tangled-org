@@ -147,7 +147,6 @@
 	const organizationOverview = async ({ canvas }: PlayContext) => {
 		await expect(canvas.getByRole("heading", { name: identity.handle })).toBeVisible();
 		await expect(canvas.getByRole("link", { name: /Repositories/ })).toBeVisible();
-		await expect(canvas.queryByRole("link", { name: /Members/ })).not.toBeInTheDocument();
 		await expect(canvas.getByRole("heading", { name: "Pinned repositories" })).toBeVisible();
 	};
 	const organizationAsVisitor = async (context: PlayContext) => {
@@ -168,7 +167,6 @@
 		await expect(newRepo).toHaveAttribute("href", `/repo/new?owner=${identity.handle}`);
 	};
 
-	const tranquilDid = "did:web:tranquil.example";
 	const mintServiceAuth = (pathname: string) =>
 		pathname.startsWith("/xrpc/com.atproto.server.getServiceAuth")
 			? Response.json({ token: "service-jwt" })
@@ -185,6 +183,8 @@
 				const items = [subject, author].includes(identity.did) ? manifests : [];
 				return Response.json({ output: { items, hits: items }, data: {} });
 			}
+			if (new URL(url).pathname === "/xrpc/_delegation.getScopePresets")
+				return Response.json({ presets: [] });
 			if (url === "https://tranquil.example/xrpc/_delegation.listControlledAccounts")
 				return Response.json({
 					accounts: [
@@ -384,6 +384,7 @@
 {#snippet organizationContent()}
 	<OrganizationOverviewTab
 		pinned={repos.slice(0, 4)}
+		members={[]}
 		actor={identity.handle}
 		repos={counts.repos}
 	/>
@@ -524,7 +525,6 @@
 		viewerFollowRkey={null}
 		notJoined={false}
 		bobbinUrl="https://bobbin.example.test"
-		delegationDid={tranquilDid}
 		activeTab="overview"
 		content={organizationContent}
 	/>
@@ -543,7 +543,6 @@
 		viewerFollowRkey={null}
 		notJoined={false}
 		bobbinUrl="https://bobbin.example.test"
-		delegationDid={tranquilDid}
 		activeTab="overview"
 		content={organizationContent}
 	/>
@@ -630,6 +629,7 @@
 {#snippet worstCaseOrganizationContent()}
 	<OrganizationOverviewTab
 		pinned={worstCaseRepos.slice(0, 4)}
+		members={[]}
 		actor={worstCaseIdentity.handle}
 		repos={worstCaseCounts.repos}
 	/>
@@ -646,7 +646,12 @@
 {/snippet}
 
 {#snippet sparseOrganizationContent()}
-	<OrganizationOverviewTab pinned={[]} actor={sparseIdentity.handle} repos={sparseCounts.repos} />
+	<OrganizationOverviewTab
+		pinned={[]}
+		members={[]}
+		actor={sparseIdentity.handle}
+		repos={sparseCounts.repos}
+	/>
 {/snippet}
 
 {#snippet sparseContent()}
@@ -703,7 +708,6 @@
 		viewerFollowRkey={null}
 		notJoined={false}
 		bobbinUrl="https://bobbin.example.test"
-		delegationDid={tranquilDid}
 		activeTab="overview"
 		content={worstCaseOrganizationContent}
 	/>
@@ -721,7 +725,6 @@
 		viewerFollowRkey={null}
 		notJoined={false}
 		bobbinUrl="https://bobbin.example.test"
-		delegationDid={tranquilDid}
 		activeTab="overview"
 		content={worstCaseOrganizationContent}
 	/>
@@ -739,7 +742,6 @@
 		viewerFollowRkey={null}
 		notJoined={false}
 		bobbinUrl="https://bobbin.example.test"
-		delegationDid={tranquilDid}
 		activeTab="repos"
 		content={worstCaseReposContent}
 	/>
@@ -765,7 +767,6 @@
 		viewerFollowRkey={null}
 		notJoined={false}
 		bobbinUrl="https://bobbin.example.test"
-		delegationDid={tranquilDid}
 		activeTab="overview"
 		content={sparseOrganizationContent}
 	/>
@@ -779,7 +780,6 @@
 		viewerFollowRkey={null}
 		notJoined={false}
 		bobbinUrl="https://bobbin.example.test"
-		delegationDid={tranquilDid}
 		activeTab="overview"
 		content={worstCaseOrganizationContent}
 	/>
@@ -797,7 +797,6 @@
 		viewerFollowRkey={null}
 		notJoined={false}
 		bobbinUrl="https://bobbin.example.test"
-		delegationDid={tranquilDid}
 		activeTab="overview"
 		content={sparseOrganizationContent}
 	/>

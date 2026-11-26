@@ -64,6 +64,16 @@ export const provisionDelegate = async (
 		});
 	} catch (cause) {
 		if (cause instanceof ClientResponseError) {
+			if (
+				cause.status >= 400 &&
+				cause.status < 500 &&
+				/\b(?:lxm|aud)\b/i.test(`${cause.error} ${cause.description ?? ""}`)
+			) {
+				throw new Error(
+					"Organizations work via instances of Tranquil PDS, and that PDS isn't running Tranquil.",
+					{ cause }
+				);
+			}
 			throw new Error(
 				cause.status === 401 || cause.status === 403
 					? "Sign in again to grant Tangled permission to create organizations."

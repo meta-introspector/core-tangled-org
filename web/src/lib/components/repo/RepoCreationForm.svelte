@@ -40,11 +40,8 @@
 	import { listDelegatedAccounts } from "#lib/api/delegation.ts";
 	import { offeredKnots, requirePrivateRepos } from "#lib/api/knot.ts";
 	import { keepLeaseOn } from "#lib/api/leases.ts";
-	import {
-		addCollaborators,
-		listOrganizationMembers,
-		type OrganizationMember
-	} from "#lib/api/orgMembers.ts";
+	import { addCollaborators, listOrganizationMembers } from "#lib/api/orgMembers.ts";
+	import { knotOf } from "#lib/api/syntax.ts";
 	import {
 		BRANCH_NAME_MAX_BYTES,
 		awaitRepoShown,
@@ -60,7 +57,6 @@
 	} from "#lib/api/preferences.ts";
 	import { getAuth, type AuthAccount } from "#lib/auth.svelte.ts";
 	import AccountSelector from "#lib/components/auth/AccountSelector.svelte";
-	import OrganizationMemberTable from "#lib/components/organization/OrganizationMemberTable.svelte";
 	import ServicePicker, {
 		NO_PRIVATE_KNOTS,
 		OTHER_SERVICE,
@@ -153,40 +149,6 @@
 		};
 	});
 	const ownerIsOrganization = $derived(organizations.some((org) => org.did === owner?.did));
-	let members = $state<OrganizationMember[]>([]);
-	let selectedMembers = $state<string[]>([]);
-	let membersLoading = $state(false);
-	let membersError = $state<string | null>(null);
-	$effect(() => {
-		const orgDid = ownerIsOrganization ? owner?.did : undefined;
-		const controllerDid = user?.did;
-		const preselectMembers = privateSourceKnot === undefined;
-		let current = true;
-		members = [];
-		selectedMembers = [];
-		membersError = null;
-		membersLoading = Boolean(orgDid && controllerDid);
-		if (orgDid && controllerDid) {
-			void auth
-				.agentFor(controllerDid, { relogin: false })
-				.then((agent) => listOrganizationMembers(agent, orgDid as Did))
-				.then((list) => {
-					if (!current) return;
-					members = list;
-					if (preselectMembers) selectedMembers = list.map((member) => member.did);
-				})
-				.catch((cause) => {
-					if (current)
-						membersError = `Could not load members: ${cause instanceof Error ? cause.message : String(cause)}`;
-				})
-				.finally(() => {
-					if (current) membersLoading = false;
-				});
-		}
-		return () => {
-			current = false;
-		};
-	});
 	const agentForOwner = async (ownerDid: Did, options?: { relogin?: boolean }) => {
 		if (!user) throw new Error("Sign in to continue.");
 		if (ownerDid === user.did || auth.hasAccount(ownerDid))
@@ -311,14 +273,23 @@
 		);
 		const home = `/${repo.ownerHandle}/${repo.name.toLowerCase()}`;
 		const ownedByOrganization = organizations.some((org) => org.did === selectedOwner.did);
-		const collaborators = ownedByOrganization && !retryImport ? (selectedMembers as Did[]) : [];
-		// the repo exists by now, so a failed grant goes to access settings instead of failing the form
 		const destination =
-			collaborators.length > 0
-				? await addCollaborators(agent, knot, repo.repoDid, collaborators).then(
-						(failed) => (failed.length === 0 ? home : `${home}/settings/access`),
-						() => `${home}/settings/access`
-					)
+			ownedByOrganization && !retryImport
+				? await auth
+						.agentFor(controller.did, { relogin: false })
+						.then((orgAgent) => listOrganizationMembers(orgAgent, selectedOwner.did))
+						.then(({ members: list }) =>
+							addCollaborators(
+								agent,
+								knotOf(knot),
+								repo.repoDid,
+								list.map((member) => member.did)
+							)
+						)
+						.then(
+							(failed) => (failed.length === 0 ? home : `${home}/settings/access`),
+							() => `${home}/settings/access`
+						)
 				: home;
 		// org repos wait for the grants above before bobbin shows them to the controller
 		if (hidden && destination === home) {
@@ -355,7 +326,7 @@
 	const retrying = $derived(action.loading && action.args?.[0] === true);
 	const creating = $derived(action.loading && !retrying);
 	const submitDisabled = $derived(
-		!user || !selectedKnot || !!nameError || !!branchError || membersLoading || action.loading
+		!user || !selectedKnot || !!nameError || !!branchError || action.loading
 	);
 </script>
 
@@ -533,24 +504,8 @@
 		<FormStep
 			step={3}
 			title="Collaborators"
-			description="Members of the organization to add as collaborators on this repository."
-		>
-			{#if membersLoading}
-				<p
-					class="flex items-center gap-xs typography-paragraph-small text-foreground-muted"
-				>
-					<Spinner class="size-4" />
-					Loading members…
-				</p>
-			{:else}
-				<OrganizationMemberTable
-					{members}
-					bind:selected={selectedMembers}
-					disabled={action.loading}
-				/>
-			{/if}
-			<ErrorAlert label={membersError ?? undefined} />
-		</FormStep>
+			description="Every member of {owner?.handle} will become a collaborator on this repository. If you wish, you'll be able to remove individual collaborators afterwards from inside the access settings of the repository."
+		/>
 	{/if}
 
 	<FormStepDisclosure title="Advanced" last>

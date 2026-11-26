@@ -5,14 +5,16 @@ import "tangled.org/core/deliberi/models"
 // api/org_tangled has no bindings for these records yet, so decode only the
 // fields the ingester reads
 const (
-	repoManifestNSID = "org.tangled.repo.manifest"
-	ticketNSID       = "org.tangled.track.ticket"
-	commentNSID      = "org.tangled.feed.comment"
-	starNSID         = "org.tangled.feed.star"
-	followNSID       = "org.tangled.graph.follow"
-	collaboratorNSID = "org.tangled.graph.collaborator"
-	subscriptionNSID = "org.tangled.feed.subscription"
-	patchNSID        = "org.tangled.review.patch"
+	repoManifestNSID        = "org.tangled.repo.manifest"
+	ticketNSID              = "org.tangled.track.ticket"
+	commentNSID             = "org.tangled.feed.comment"
+	starNSID                = "org.tangled.feed.star"
+	followNSID              = "org.tangled.graph.follow"
+	collaboratorNSID        = "org.tangled.graph.collaborator"
+	subscriptionNSID        = "org.tangled.feed.subscription"
+	patchNSID               = "org.tangled.review.patch"
+	orgMemberNSID           = "org.tangled.org.member"
+	orgMemberAcceptanceNSID = "org.tangled.org.memberAcceptance"
 
 	starRepoType = "org.tangled.feed.star#repo"
 
@@ -113,6 +115,10 @@ type starRecord struct {
 		Type     string `json:"$type"`
 		Identity string `json:"identity"`
 	} `json:"subject"`
+}
+
+type orgMemberRecord struct {
+	CreatedAt string `json:"createdAt"`
 }
 
 func bodyText(m *markdownText) string {

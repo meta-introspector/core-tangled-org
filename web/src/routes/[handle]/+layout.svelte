@@ -15,17 +15,11 @@
 	import { profileCard } from "#lib/seo/og.ts";
 	import Bones from "#lib/components/ui/Bones.svelte";
 	import profileProfilechromeSkeletonFixture from "#lib/bones/profile-profilechrome--skeleton-fixture.bones.json";
+	import { normalizeTab } from "./tabs.ts";
 
 	let { children, data } = $props();
 
-	const tabParam = $derived(page.url.searchParams.get("tab") ?? "overview");
-	const activeTab = $derived(
-		["repos", "starred", "strings", "vouches", "followers", "following", "settings"].includes(
-			tabParam
-		)
-			? tabParam
-			: "overview"
-	);
+	const activeTab = $derived(normalizeTab(page.url.searchParams.get("tab")));
 
 	// bare data accesses can see mid-commit state across child reads, derived stays coherent
 	const identity = $derived(data.identity);
@@ -157,7 +151,6 @@
 				{notJoined}
 				moderation={data.moderation}
 				bobbinUrl={data.publicConfig.bobbinUrl}
-				delegationDid={data.publicConfig.delegationDid}
 				{activeTab}
 				content={children}
 			/>

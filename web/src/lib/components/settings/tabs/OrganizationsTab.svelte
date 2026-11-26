@@ -3,6 +3,7 @@
 	import { resolve } from "$app/paths";
 	import { isHandle } from "@atcute/lexicons/syntax";
 	import Building from "$icon/building-2";
+	import Check from "$icon/check";
 	import LogOut from "$icon/log-out";
 	import Plus from "$icon/plus";
 	import Search from "$icon/search";
@@ -10,17 +11,16 @@
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import {
+		invalidateUserOrganizations,
+		leftoverCollaboratorMessage,
 		leaveOrganization,
 		listUserOrganizations,
 		type UserOrganization
 	} from "#lib/api/organizations.ts";
-	import {
-		canChangeMembershipVisibility,
-		deleteMemberAcceptance,
-		MEMBERSHIP_ROLE_LABELS,
-		putMemberAcceptance
-	} from "#lib/api/membership.ts";
-	import { datetimeOf, type Datetime, type Did } from "#lib/api/syntax.ts";
+	import { MEMBERSHIP_ROLE_LABELS, putMemberAcceptance } from "#lib/api/membership.ts";
+	import { datetimeOf, didOf } from "#lib/api/syntax.ts";
+	import { getOrgAccounts } from "#lib/orgAccounts.svelte.ts";
+	import { hostForServiceDid } from "#lib/auth/agent.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import SettingsEmpty from "#lib/components/settings/SettingsEmpty.svelte";
@@ -38,54 +38,59 @@
 		delegationDid?: string;
 	}
 
-	let { delegationDid = "" }: Props = $props();
+	let { delegationDid }: Props = $props();
+
+	const serviceDid = $derived(delegationDid ? didOf(delegationDid) : undefined);
 
 	const auth = getAuth();
+	const orgAccounts = getOrgAccounts();
 
 	const loaded = createLoad(async (): Promise<UserOrganization[]> => {
 		const agent = auth.agent;
-		if (!agent) return [];
+		if (!agent || !serviceDid) return [];
 		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
-		return listUserOrganizations(agent, ctx, delegationDid);
+		return listUserOrganizations(agent, ctx, serviceDid);
 	});
 
+	const accept = createAction(async (organization: UserOrganization) => {
+		const agent = auth.agent;
+		if (!agent || !serviceDid) return;
+		await putMemberAcceptance(agent, organization.did);
+		invalidateUserOrganizations(agent, serviceDid);
+		loaded.update((organizations) =>
+			organizations.map((candidate) =>
+				candidate.did === organization.did
+					? {
+							...candidate,
+							acceptedAt: datetimeOf(new Date().toISOString()),
+							pending: false
+						}
+					: candidate
+			)
+		);
+		orgAccounts?.refresh();
+	});
+
+	let leftNotice = $state<string | null>(null);
 	const leave = createAction(async (organization: UserOrganization) => {
 		const agent = auth.agent;
 		if (!agent) return;
-		await leaveOrganization(agent, organization.did, delegationDid);
+		const { stillOn, delegating } = await leaveOrganization(
+			agent,
+			createBobbinClient({ serviceUrl: auth.bobbinUrl }),
+			organization.did,
+			organization.handle,
+			serviceDid
+		);
 		loaded.update((organizations) =>
 			organizations.filter((candidate) => candidate.did !== organization.did)
 		);
-	});
-	const publish = createAction(async (organization: UserOrganization) => {
-		const agent = auth.agent;
-		if (!agent) return;
-		await putMemberAcceptance(agent, organization.did);
-		setAcceptance(organization.did, datetimeOf(new Date().toISOString()));
-	});
-
-	const unpublish = createAction(async (organization: UserOrganization) => {
-		const agent = auth.agent;
-		if (!agent) return;
-		await deleteMemberAcceptance(agent, organization.did);
-		setAcceptance(organization.did, null);
-	});
-
-	const setAcceptance = (did: Did, acceptedAt: Datetime | null) =>
-		loaded.update((organizations) =>
-			organizations.map((organization) =>
-				organization.did === did ? { ...organization, acceptedAt } : organization
-			)
-		);
-
-	const toggleMembership = (organization: UserOrganization) =>
-		organization.acceptedAt ? void unpublish.run(organization) : void publish.run(organization);
-
-	const ungranted = $derived(auth.agent ? !canChangeMembershipVisibility(auth.agent) : false);
-
-	const reauthorize = createAction(async () => {
-		if (!auth.currentDid) return;
-		await auth.signIn(auth.currentDid, `${location.pathname}${location.search}`);
+		orgAccounts?.refresh();
+		leftNotice = null;
+		if (stillOn.length > 0)
+			throw new Error(leftoverCollaboratorMessage(organization.handle, stillOn));
+		if (!delegating)
+			leftNotice = `You left ${organization.handle}, but it still lists you as a member. Only the organization's own account can remove that. Contact the org if you want that gone too.`;
 	});
 
 	let leaveConfirmOpen = $state(false);
@@ -114,6 +119,8 @@
 			organization.handle.toLowerCase().includes(needle)
 		);
 	});
+	const tranquilHost = $derived(serviceDid ? hostForServiceDid(serviceDid) : null);
+	const emptyMessage = $derived(`No organizations on ${tranquilHost ?? "this instance"} yet.`);
 </script>
 
 <SettingsHeader
@@ -140,14 +147,15 @@
 
 	<ErrorAlert label={loaded.error} />
 	<ErrorAlert label={leave.error} />
-	<ErrorAlert label={publish.error} />
-	<ErrorAlert label={unpublish.error} />
-	<ErrorAlert label={reauthorize.error} />
+	<ErrorAlert label={accept.error} />
+	{#if leftNotice}
+		<p class="typography-paragraph-regular text-foreground-muted" role="status">{leftNotice}</p>
+	{/if}
 
 	{#if loaded.loading}
 		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
 	{:else if loaded.data?.length === 0}
-		<SettingsEmpty message="You are not part of any organization yet" />
+		<SettingsEmpty message={emptyMessage} />
 	{:else if filtered.length === 0}
 		<SettingsEmpty message="No organization matches your search" />
 	{:else}
@@ -162,19 +170,17 @@
 					icon={Building}
 					title={organization.handle}
 					href={`/${actor}`}
-					description={MEMBERSHIP_ROLE_LABELS[organization.role]}
+					description={organization.pending
+						? "Invitation pending"
+						: MEMBERSHIP_ROLE_LABELS[organization.role]}
 				>
-					{#if ungranted && !organization.acceptedAt}
+					{#if organization.pending}
 						<Button
-							variant="ghost"
-							loading={reauthorize.loading}
-							onclick={reauthorize.run}
+							icon={Check}
+							loading={accept.loading && accept.args?.[0] === organization}
+							onclick={() => accept.run(organization)}
 						>
-							Please sign in again to make this public
-						</Button>
-					{:else if !ungranted}
-						<Button variant="ghost" onclick={() => toggleMembership(organization)}>
-							{organization.acceptedAt ? "Unpublish" : "Make public"}
+							Accept
 						</Button>
 					{/if}
 					{#if organization.role !== "owner"}

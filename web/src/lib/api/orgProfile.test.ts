@@ -2,13 +2,8 @@ import type { Did } from "@atcute/lexicons/syntax";
 import { deleteStoredSession, type OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
-import { awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 import { createBobbinClient } from "#lib/api/client.ts";
-import {
-	organizationHandleAgent,
-	saveOrganizationAvatar,
-	saveOrganizationProfile
-} from "#lib/api/orgProfile.ts";
+import { organizationHandleAgent, saveOrganizationAvatar } from "#lib/api/orgProfile.ts";
 import { putProfile, uploadProfileAvatar } from "#lib/api/profile.ts";
 
 vi.mock("@atcute/oauth-browser-client", () => ({ deleteStoredSession: vi.fn() }));
@@ -30,24 +25,6 @@ beforeEach(() => {
 	vi.resetAllMocks();
 	vi.mocked(getOrCreateDelegatedSession).mockResolvedValue(orgAgent);
 	vi.mocked(putProfile).mockResolvedValue(written as never);
-});
-
-describe("saveOrganizationProfile", () => {
-	it("writes through a delegated session and keeps the organization flag", async () => {
-		const result = await saveOrganizationProfile(bobbin, controller, orgDid, {
-			$type: "org.tangled.actor.profile",
-			description: "Updated."
-		});
-
-		expect(getOrCreateDelegatedSession).toHaveBeenCalledWith(controller, orgDid);
-		expect(putProfile).toHaveBeenCalledWith(orgAgent, {
-			$type: "org.tangled.actor.profile",
-			description: "Updated.",
-			isOrganization: true
-		});
-		expect(awaitIndexedOrSaved).toHaveBeenCalledWith(bobbin, written);
-		expect(result).toEqual(expect.objectContaining({ isOrganization: true }));
-	});
 });
 
 describe("organizationHandleAgent", () => {

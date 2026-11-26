@@ -92,7 +92,7 @@ const didDocumentResolver = new CompositeDidDocumentResolver({
 		web: new WebDidDocumentResolver()
 	}
 });
-const identityResolver = new LocalActorResolver({ handleResolver, didDocumentResolver });
+export const identityResolver = new LocalActorResolver({ handleResolver, didDocumentResolver });
 
 export const knotOfRepoDid = async (did: Did): Promise<string> => {
 	if (!did.startsWith("did:plc:") && !did.startsWith("did:web:")) {
@@ -227,7 +227,11 @@ export const refreshSessionCandidates = (
 ): Did[] => {
 	const candidates: Did[] = [];
 	for (const candidate of [activeDid, currentDid, ...storedDids]) {
-		if (candidate && !orgDids.includes(candidate) && !candidates.includes(candidate)) {
+		if (
+			candidate &&
+			!candidates.includes(candidate) &&
+			(candidate === activeDid || candidate === currentDid || !orgDids.includes(candidate))
+		) {
 			candidates.push(candidate);
 		}
 	}

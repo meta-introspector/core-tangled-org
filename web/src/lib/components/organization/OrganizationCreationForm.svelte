@@ -77,6 +77,9 @@
 		serviceDid: page.data.publicConfig?.delegationDid as string | undefined,
 		handleDomain: page.data.publicConfig?.delegationHandleDomain as string | undefined
 	});
+	const delegationReady = $derived(
+		Boolean(delegation.serviceUrl) && Boolean(delegation.serviceDid)
+	);
 
 	let created = $state<CreatedOrg>();
 
@@ -221,10 +224,14 @@
 	novalidate
 	onsubmit={(event) => {
 		event.preventDefault();
-		submit();
+		if (delegationReady) submit();
 	}}
 >
-	{#if layout === "row"}
+	{#if !delegationReady}
+		<p class="typography-paragraph-regular text-foreground-muted" role="status">
+			Organization creation isn't set up on this server.
+		</p>
+	{:else if layout === "row"}
 		<div class="flex w-full flex-col gap-md">
 			<SettingsList padding="small">
 				<FormRow label="Organization name" for="organization-handle">

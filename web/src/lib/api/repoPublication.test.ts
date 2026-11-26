@@ -53,11 +53,17 @@ const services = vi.hoisted(() => ({
 	knotGet: vi.fn(),
 	index: vi.fn(),
 	bobbinRead: vi.fn(),
-	knotOfRepoDid: vi.fn()
+	knotOfRepoDid: vi.fn(),
+	orgPdsDelegating: vi.fn(),
+	orgServiceDid: vi.fn()
 }));
 vi.mock("./actAs.ts", () => ({
 	agentActingAs: services.actAs,
 	getOrCreateDelegatedSession: services.actAs
+}));
+vi.mock("./orgPds.ts", () => ({
+	orgPdsSupportsDelegation: services.orgPdsDelegating,
+	orgServiceDid: services.orgServiceDid
 }));
 vi.mock("./delegation.ts", () => ({ listDelegatedAccounts: services.listDelegatedAccounts }));
 vi.mock("./client.ts", async (original) => {
@@ -195,6 +201,8 @@ const world = (collision = false) => {
 			return { ...manifestRef, value: body };
 		})
 	);
+	services.orgPdsDelegating.mockImplementation(async () => true);
+	services.orgServiceDid.mockImplementation(async () => authority.delegationDid);
 	services.knotOfRepoDid.mockImplementation(async () => step("knotOfRepoDid", () => repo.knot));
 	services.pdsCreate.mockImplementation(async (agent, _collection, claim, slug) =>
 		step("pdsCreate", () => {

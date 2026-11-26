@@ -10,6 +10,8 @@
 	import { createNotifications, NOTIFICATIONS_KEY } from "#lib/notifications.svelte.ts";
 	import { registerRefreshWorker } from "#lib/auth/registerRefreshWorker.ts";
 	import { whenShown } from "#lib/visibility.ts";
+	import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
+	import { createOrgAccounts, ORG_ACCOUNTS_KEY } from "#lib/orgAccounts.svelte.ts";
 	import Topbar from "#lib/components/shell/Topbar.svelte";
 	import NavigationProgress from "#lib/components/shell/NavigationProgress.svelte";
 	import AttestationBanner from "#lib/components/attestations/AttestationBanner.svelte";
@@ -37,6 +39,9 @@
 		createNotifications(auth, data.publicConfig.deliberiUrl, data.publicConfig.bobbinUrl)
 	);
 	setContext(NOTIFICATIONS_KEY, notifications);
+
+	const orgAccounts = untrack(() => createOrgAccounts(auth, data.publicConfig.delegationDid));
+	setContext(ORG_ACCOUNTS_KEY, orgAccounts);
 
 	const resumed = untrack(() => resumeSignIn(auth, page.url.pathname));
 
@@ -86,10 +91,12 @@
 		return goto(resolve(`/login?${query}` as "/login"));
 	};
 
-	const switchAccount = async (did: Did) => {
+	const switchAccount = async (did: Did, org = false) => {
 		const returnTo = page.url.pathname + page.url.search;
 		const handle = auth.accounts.find((account) => account.did === did)?.handle ?? did;
 		try {
+			if (org && auth.agent)
+				await getOrCreateDelegatedSession(auth.agent, did).catch(() => undefined);
 			if (await auth.switchAccount(did, returnTo)) await refreshAll();
 		} catch {
 			await loginErrorRedirect("session", handle, returnTo);
@@ -155,6 +162,7 @@
 				<Topbar
 					user={auth.currentUser}
 					accounts={auth.accounts}
+					organizations={orgAccounts.accounts}
 					loginHref={`/login?return_url=${encodeURIComponent(page.url.pathname)}`}
 					variant="app"
 					loading={auth.resolving}

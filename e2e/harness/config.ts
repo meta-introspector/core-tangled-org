@@ -40,6 +40,8 @@ export const config = {
 	webUrl: process.env.E2E_WEB_URL ?? host("web"),
 	pocketServiceDid: process.env.E2E_POCKET_SERVICE_DID ?? "did:web:web.tngl.boltless.dev",
 	pdsUrl: process.env.E2E_PDS_URL ?? host("pds"),
+	tranquilUrl: process.env.E2E_TRANQUIL_URL ?? host("tranquil"),
+	delegatesUrl: process.env.E2E_DELEGATES_URL ?? host("delegates"),
 	knotUrl: process.env.E2E_KNOT_URL ?? host("knot2"),
 	hydrantUrl: process.env.E2E_HYDRANT_URL ?? host("hydrant"),
 	bobbinUrl: process.env.E2E_BOBBIN_URL ?? host("bobbin"),

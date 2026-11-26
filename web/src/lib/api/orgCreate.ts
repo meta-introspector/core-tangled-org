@@ -1,14 +1,10 @@
 import { ClientResponseError } from "@atcute/client";
-import type { Did } from "@atcute/lexicons/syntax";
+import type { Did, Handle } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
 import { provisionDelegate, type DelegationService } from "#lib/api/delegation.ts";
-import {
-	canChangeMembershipVisibility,
-	putMemberAcceptance,
-	putMemberRecord
-} from "#lib/api/membership.ts";
-import { ensureProfile, PROFILE_COLLECTION } from "#lib/api/profile.ts";
+import { canChangeMembershipVisibility, putMemberAcceptance } from "#lib/api/membership.ts";
+import { ensureProfile, PROFILE_COLLECTION, putProfile, readProfile } from "#lib/api/profile.ts";
 import type { ProfileRecord } from "#lib/api/records.ts";
 import { didOf } from "#lib/api/syntax.ts";
 import { isValidSubdomain, SUBDOMAIN_MAX_LENGTH, SUBDOMAIN_MIN_LENGTH } from "#lib/subdomain.ts";
@@ -20,14 +16,14 @@ export const ORG_PROFILE_MARKER: ProfileRecord = {
 
 export interface OrgAccount {
 	did: Did;
-	handle: string;
+	handle: Handle;
 }
 
 export interface CreatedOrg extends OrgAccount {
 	warnings: string[];
 }
 
-const validateOrgHandle = (raw: string, handleDomain: string | undefined): string => {
+const validateOrgHandle = (raw: string, handleDomain: string | undefined): Handle => {
 	if (!handleDomain) throw new Error("Organization creation isn't set up on this server.");
 	const label = raw.trim().toLowerCase();
 	if (label.length < SUBDOMAIN_MIN_LENGTH || label.length > SUBDOMAIN_MAX_LENGTH) {
@@ -82,8 +78,14 @@ export const createOrg = async (
 			getOrCreateDelegatedSession(controllerAgent, org.did)
 		);
 		step = "profile write";
-		await ensureProfile(orgAgent, ORG_PROFILE_MARKER);
-		await putMemberRecord(orgAgent, didOf(controllerAgent.sub), "owner").catch(() => undefined);
+		const existing = await readProfile(orgAgent);
+		if (existing) {
+			if (!existing.value.isOrganization) {
+				await putProfile(orgAgent, { ...existing.value, isOrganization: true });
+			}
+		} else {
+			await ensureProfile(orgAgent, ORG_PROFILE_MARKER);
+		}
 		if (canChangeMembershipVisibility(controllerAgent)) {
 			await putMemberAcceptance(controllerAgent, didOf(org.did)).catch(() => undefined);
 		}

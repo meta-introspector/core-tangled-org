@@ -2,20 +2,20 @@ import type { Did } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
 import { canChangeHandle } from "#lib/api/handle.ts";
-import { PROFILE_COLLECTION } from "#lib/api/profile.ts";
+import { PROFILE_COLLECTION, putProfile } from "#lib/api/profile.ts";
 import type { BobbinContext } from "#lib/api/client.ts";
-import { saveAvatar, writeProfile } from "#lib/api/profileSettings.ts";
+import { saveAvatar } from "#lib/api/profileSettings.ts";
 import type { ProfileRecord } from "#lib/api/records.ts";
 
 export const saveOrganizationProfile = async (
-	ctx: BobbinContext,
 	controllerAgent: OAuthUserAgent,
 	orgDid: Did,
 	record: ProfileRecord
 ): Promise<ProfileRecord> => {
-	const written: ProfileRecord = { ...record, isOrganization: true };
+	const written: ProfileRecord = { ...record };
 	const orgAgent = await getOrCreateDelegatedSession(controllerAgent, orgDid);
-	return writeProfile(ctx, orgAgent, written);
+	await putProfile(orgAgent, written);
+	return written;
 };
 
 // an organization session made before its owner allowed handle changes keeps the old scope

@@ -8,10 +8,12 @@
 	import { profileIdentifier, resolveMiniDoc } from "#lib/api/identity.ts";
 	import { inviteOrganizationMembers, listOrganizationRepos } from "#lib/api/orgMembers.ts";
 	import { searchActorsTypeahead } from "#lib/api/search.ts";
+	import { didOf } from "#lib/api/syntax.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import OrganizationRepoTable from "#lib/components/organization/OrganizationRepoTable.svelte";
 	import DrillDown from "#lib/components/settings/DrillDown.svelte";
 	import FormActions from "#lib/components/settings/FormActions.svelte";
+	import FormRow from "#lib/components/settings/FormRow.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import Field from "#lib/components/ui/Field.svelte";
@@ -22,6 +24,7 @@
 	import { plural } from "#lib/format.ts";
 	import { normalizeHandle } from "#lib/handle.ts";
 	import Plus from "$icon/plus";
+	import RefreshCw from "$icon/refresh-cw";
 	import X from "$icon/x";
 
 	interface Props {
@@ -36,7 +39,6 @@
 	const backHref = $derived(`/${profileIdentifier(handle, did)}?tab=settings&section=members`);
 
 	let tags = $state<InputTag[]>([]);
-	let selectedRepos = $state<string[]>([]);
 
 	const repos = createLoad(() => listOrganizationRepos(bobbin, did, handle));
 	let suggestions = $state<InputTag[]>([]);
@@ -83,7 +85,7 @@
 	const validate = (value: string) => {
 		const invitee = normalizeHandle(value);
 		if (!isHandle(invitee)) return "Not a valid handle";
-		if (invitee === self) return "You are already a member";
+		if (invitee === self) return "You're already a member";
 		return true;
 	};
 
@@ -93,22 +95,15 @@
 		const invitees = await Promise.all(
 			tags.map(async (tag) => {
 				const invitee = normalizeHandle(tag.value);
-				return dids[invitee] ?? ((await resolveMiniDoc(bobbin, invitee)).did as Did);
+				return dids[invitee] ?? didOf((await resolveMiniDoc(bobbin, invitee)).did);
 			})
 		);
-		if (invitees.includes(agent.sub as Did)) throw new Error("You are already a member.");
-		const chosen = new Set(selectedRepos);
-		const failed = await inviteOrganizationMembers(
-			agent,
-			did as Did,
-			invitees,
-			(repos.data ?? []).filter((repo) => chosen.has(repo.repoDid))
-		);
+		if (invitees.includes(didOf(agent.sub))) throw new Error("You're already a member.");
+		const failed = await inviteOrganizationMembers(agent, did, invitees, repos.data ?? []);
 		if (failed.length > 0) {
 			tags = [];
-			selectedRepos = [];
 			throw new Error(
-				`Members were invited, but could not be added as collaborators on ${failed.map((repo) => repo.name).join(", ")}. Add them in the access settings of each repository.`
+				`Members were invited, but couldn't be added as collaborators on ${failed.map((repo) => repo.name).join(", ")}. If that's a problem, please try to add them again from the access settings of each git repository.`
 			);
 		}
 		await goto(resolve(backHref as "/"));
@@ -124,50 +119,66 @@
 	backLabel="Members"
 	{backHref}
 	title="Add members"
-	description="Invite people to act on behalf of this organization."
+	description="Invite people to act on behalf of this organization. Each new member of the org will also be added as collaborators on the org's git repositories."
 >
-	<Input
-		rich
-		bind:tags
-		{suggestions}
-		{onSearch}
-		{validate}
-		loading={searching}
-		label="Handles"
-		placeholder="user.tngl.sh"
-		hint="Type a handle and press Enter, or pick a suggestion"
-		emptyLabel="No one found"
-	>
-		{#snippet tag(t)}
-			<User
-				handle={normalizeHandle(t.value)}
-				did={dids[normalizeHandle(t.value)]}
-				size="small"
-				avatarClass="size-4"
-			/>
-		{/snippet}
-		{#snippet suggestion(t)}
-			<User handle={t.value} did={dids[t.value]} size="regular" />
-		{/snippet}
-	</Input>
+	<FormRow label="Handles" for="handles">
+		<Input
+			id="handles"
+			rich
+			bind:tags
+			{suggestions}
+			{onSearch}
+			{validate}
+			loading={searching}
+			label="Handles"
+			placeholder="user.tngl.sh"
+			hint="Type a handle and press Enter, or pick a suggestion"
+			emptyLabel="No matching handles"
+		>
+			{#snippet tag(t)}
+				<User
+					handle={normalizeHandle(t.value)}
+					did={dids[normalizeHandle(t.value)]}
+					size="small"
+					avatarClass="size-4"
+				/>
+			{/snippet}
+			{#snippet suggestion(t)}
+				<User handle={t.value} did={dids[t.value]} size="regular" />
+			{/snippet}
+		</Input>
+	</FormRow>
 
 	<Field label="Repositories" group class="mt-lg">
-		<p class="typography-paragraph-small text-foreground-muted">
-			Add the new members as collaborators on these repositories.
-		</p>
 		{#if repos.loading}
 			<p class="flex items-center gap-xs typography-paragraph-small text-foreground-muted">
 				<Spinner class="size-4" />
-				Loading the repositories of this organization…
+				Loading this organization's repositories...
+			</p>
+		{:else if repos.error}
+			<ErrorAlert label="Couldn't load this organization's repositories. Please try again.">
+				{#snippet action()}
+					<Button
+						size="small"
+						variant="ghost"
+						icon={RefreshCw}
+						onclick={() => repos.run()}
+					>
+						Retry
+					</Button>
+				{/snippet}
+			</ErrorAlert>
+		{:else if (repos.data ?? []).length === 0}
+			<p class="typography-paragraph-small text-foreground-muted">
+				This organization hasn't got any repositories yet.
 			</p>
 		{:else}
-			<OrganizationRepoTable
-				repos={repos.data ?? []}
-				bind:selected={selectedRepos}
-				disabled={invite.loading}
-			/>
+			<p class="typography-paragraph-small text-foreground-muted">
+				The invited members will be added as collaborators on this organization's
+				{(repos.data ?? []).length} repositories:
+			</p>
+			<OrganizationRepoTable repos={repos.data ?? []} />
 		{/if}
-		<ErrorAlert label={repos.error} />
 	</Field>
 
 	<ErrorAlert label={invite.error} />
@@ -177,7 +188,7 @@
 		<Button
 			variant="primary"
 			icon={Plus}
-			disabled={tags.length === 0}
+			disabled={tags.length === 0 || repos.loading || repos.error !== undefined}
 			loading={invite.loading}
 			onclick={invite.run}
 		>

@@ -384,7 +384,22 @@ export const bobbin = {
 			xrpc(config.bobbinUrl, "org.tangled.repo.countForks", { subject })
 		);
 		return body.count as number;
-	}
+	},
+	listMembers: async (subject: string): Promise<{ subject: string; role: string[] }[]> =>
+		(await getOk(xrpc(config.bobbinUrl, "org.tangled.org.listMembers", { subject }))).items,
+	listCollaborators: async (subject: string): Promise<{ subject: string }[]> =>
+		(await getOk(xrpc(config.bobbinUrl, "org.tangled.repo.listCollaborators", { subject })))
+			.items,
+	hasMember: (orgDid: string, did: string, role: string | false = "member") =>
+		until(`bobbin member ${did}`, 30_000, async () => {
+			const row = (await bobbin.listMembers(orgDid)).find((m) => m.subject === did);
+			return [role === false ? !row : row?.role[0] === role, JSON.stringify(row ?? null)];
+		}),
+	hasCollaborator: (repoDid: string, did: string, wanted = true) =>
+		until(`bobbin collaborator ${did}`, 30_000, async () => {
+			const has = (await bobbin.listCollaborators(repoDid)).some((c) => c.subject === did);
+			return [has === wanted, String(has)];
+		})
 };
 
 interface Workflow {

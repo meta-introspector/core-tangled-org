@@ -2,3 +2,4 @@ CREATE DATABASE plc;
 CREATE DATABASE gitmirror;
 CREATE DATABASE tranquil;
 CREATE DATABASE ozone;
+CREATE DATABASE tranquil_farm;

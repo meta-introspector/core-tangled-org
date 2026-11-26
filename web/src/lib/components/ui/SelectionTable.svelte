@@ -12,7 +12,7 @@
 
 	interface Props {
 		items: readonly T[];
-		selected: string[];
+		selected?: string[];
 		key: (item: T) => string;
 		label: (item: T) => string;
 		grid: string;
@@ -20,6 +20,7 @@
 		searchSpan?: string;
 		empty?: string;
 		disabled?: boolean;
+		selectable?: boolean;
 		search?: (items: readonly T[], query: string) => readonly T[];
 		locked?: (item: T) => boolean;
 		editing?: (item: T) => boolean;
@@ -37,6 +38,7 @@
 		searchSpan = "",
 		empty = `No ${noun} found.`,
 		disabled = false,
+		selectable = true,
 		search,
 		locked = () => false,
 		editing = () => false,
@@ -114,7 +116,7 @@
 	};
 
 	const onRowClick = (event: MouseEvent, item: T) => {
-		if (disabled || locked(item) || editing(item)) return;
+		if (!selectable || disabled || locked(item) || editing(item)) return;
 		if ((event.target as Element).closest("button, label, input, a")) return;
 		toggle(item);
 	};
@@ -125,14 +127,16 @@
 		<div
 			class="{grid} min-h-10 items-center gap-x-3 px-3 py-1 typography-paragraph-regular text-foreground-muted"
 		>
-			<Checkbox
-				class="hit-area-x-3 hit-area-y-1.5"
-				checked={allSelected}
-				indeterminate={filteredSelectedCount > 0 && !allSelected}
-				{disabled}
-				onchange={toggleAll}
-				aria-label={allSelected ? `Deselect all ${noun}` : `Select all ${noun}`}
-			/>
+			{#if selectable}
+				<Checkbox
+					class="hit-area-x-3 hit-area-y-1.5"
+					checked={allSelected}
+					indeterminate={filteredSelectedCount > 0 && !allSelected}
+					{disabled}
+					onchange={toggleAll}
+					aria-label={allSelected ? `Deselect all ${noun}` : `Select all ${noun}`}
+				/>
+			{/if}
 			{#if searching}
 				<Input
 					bind:element={searchInput}
@@ -157,7 +161,7 @@
 					onclick={dismissSearch}
 				/>
 			{:else}
-				{#if selectedCount > 0}
+				{#if selectable && selectedCount > 0}
 					<span class="tabular-nums {searchSpan}"
 						>{selectedCount}/{items.length} selected</span
 					>
@@ -183,20 +187,22 @@
 			<div
 				class="{grid} min-h-11 items-center gap-x-3 gap-y-xs border-b border-border-default px-3 py-1.5 typography-paragraph-regular last:border-b-0 {editing(
 					item
-				)
+				) || !selectable
 					? ''
 					: off
 						? 'cursor-not-allowed text-foreground-disabled'
 						: 'cursor-pointer hover:bg-background-subtle'}"
 				onclick={(event) => onRowClick(event, item)}
 			>
-				<Checkbox
-					class="hit-area-3"
-					checked={chosen.has(key(item))}
-					disabled={off}
-					onchange={() => toggle(item)}
-					aria-label={`Select ${label(item)}`}
-				/>
+				{#if selectable}
+					<Checkbox
+						class="hit-area-3"
+						checked={chosen.has(key(item))}
+						disabled={off}
+						onchange={() => toggle(item)}
+						aria-label={`Select ${label(item)}`}
+					/>
+				{/if}
 				{@render row(item)}
 			</div>
 		{:else}

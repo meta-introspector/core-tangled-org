@@ -113,20 +113,6 @@ it("submits the hosted spindle by default with Advanced closed", async () => {
 		);
 });
 
-it("leaves organization members unchecked when forking a private repository", async () => {
-	openForm("source-knot.test");
-	const member = page.getByRole("checkbox", { name: "Select bob.test" });
-	await expect.element(member).not.toBeChecked();
-	await member.click();
-	await expect.element(member).toBeChecked();
-});
-
-it("still preselects organization members for ordinary private repository creation", async () => {
-	openForm();
-	await page.getByRole("radio", { name: "Private" }).click();
-	await expect.element(page.getByRole("checkbox", { name: "Select bob.test" })).toBeChecked();
-});
-
 it("defaults to the upstream knot but allows retrying a private fork on another knot", async () => {
 	const submit = openForm("source-knot.test");
 	await expect.element(page.getByRole("radio", { name: "source-knot.test" })).toBeChecked();

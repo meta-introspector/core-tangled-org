@@ -30,7 +30,6 @@
 		viewerFollowRkey?: string | null;
 		notJoined: boolean;
 		bobbinUrl: string;
-		delegationDid?: string;
 		activeTab: string;
 		moderation?: Moderation;
 		content: Snippet;
@@ -43,7 +42,6 @@
 		viewerFollowRkey,
 		notJoined,
 		bobbinUrl,
-		delegationDid,
 		activeTab,
 		moderation,
 		content
@@ -100,7 +98,6 @@
 			{profile}
 			{counts}
 			{viewerFollowRkey}
-			{delegationDid}
 			{activeTab}
 			{moderation}
 			{content}

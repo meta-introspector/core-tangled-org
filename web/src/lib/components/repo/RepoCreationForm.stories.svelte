@@ -132,18 +132,6 @@
 />
 
 <Story
-	name="Loading organization members"
-	args={{ ownerHandle: org.handle }}
-	parameters={{ loading: { members: "hang" } }}
-	play={async ({ canvas }) => {
-		await expect(await canvas.findByText("Loading members…")).toBeVisible();
-		await expect(
-			canvas.getByRole("button", { name: `Repository owner ${org.handle}` })
-		).toBeVisible();
-	}}
-/>
-
-<Story
 	name="Everything loaded"
 	play={async ({ canvas }) => {
 		await expect(

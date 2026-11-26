@@ -1,12 +1,13 @@
-import type { Did } from "@atcute/lexicons/syntax";
+import { isDid, type Did as RawDid } from "@atcute/lexicons/syntax";
 import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
 import { IdentityCache } from "#lib/api/identity.ts";
 import { collect } from "#lib/api/pagination.ts";
+import { didOf, type Did } from "#lib/api/syntax.ts";
 
 export type CollaboratorStanding = "owner" | "collaborator";
 
 export interface CollaboratorView {
-	did: string;
+	did: Did;
 	handle: string;
 	standing: CollaboratorStanding;
 	since?: string;
@@ -16,14 +17,15 @@ const MAX_COLLABORATORS = 200;
 
 export const listCollaborators = async (
 	ctx: BobbinContext,
-	repo: { ownerDid: string; repoDid?: string },
+	repo: { ownerDid: RawDid; repoDid?: string },
 	init?: XrpcRequestInit
 ): Promise<CollaboratorView[]> => {
 	const identities = new IdentityCache(ctx);
-	const rows: Omit<CollaboratorView, "handle">[] = [{ did: repo.ownerDid, standing: "owner" }];
+	const ownerDid = didOf(repo.ownerDid);
+	const rows: Omit<CollaboratorView, "handle">[] = [{ did: ownerDid, standing: "owner" }];
 
 	if (repo.repoDid) {
-		const subject = repo.repoDid as Did;
+		const subject = didOf(repo.repoDid);
 		const page = { ...init, max: MAX_COLLABORATORS };
 		const accepted = await collect(
 			ctx,
@@ -31,12 +33,14 @@ export const listCollaborators = async (
 			{ subject, limit: 100 },
 			page
 		);
-		const seen = new Set([repo.ownerDid]);
+		const seen = new Set([ownerDid]);
 		for (const item of accepted) {
-			if (seen.has(item.subject)) continue;
-			seen.add(item.subject);
+			if (!isDid(item.subject)) continue;
+			const did = didOf(item.subject);
+			if (seen.has(did)) continue;
+			seen.add(did);
 			rows.push({
-				did: item.subject,
+				did,
 				standing: "collaborator",
 				since: item.effectiveSince
 			});

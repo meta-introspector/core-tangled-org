@@ -3,6 +3,7 @@ import type { Component } from "svelte";
 import type { SvelteHTMLElements } from "svelte/elements";
 import AtSign from "$icon/at-sign";
 import Ban from "$icon/ban";
+import Building from "$icon/building-2";
 import CircleDot from "$icon/circle-dot";
 import GitMerge from "$icon/git-merge";
 import GitPullRequestClosed from "$icon/git-pull-request-closed";
@@ -37,7 +38,8 @@ const CATEGORIES: Record<NotificationType, NotificationCategory> = {
 	pull_reopen: "work",
 	pull_assigned: "work",
 	pull_unassigned: "work",
-	user_mentioned: "work"
+	user_mentioned: "work",
+	org_member_invited: "work"
 };
 
 const ICONS: Record<NotificationType, IconComponent> = {
@@ -56,7 +58,8 @@ const ICONS: Record<NotificationType, IconComponent> = {
 	pull_reopen: GitPullRequestCreate,
 	pull_assigned: UserRoundArrowForward,
 	pull_unassigned: UserRoundMinus,
-	user_mentioned: AtSign
+	user_mentioned: AtSign,
+	org_member_invited: Building
 };
 
 // the design system has no purple, and a merged pull already reads as info on
@@ -77,7 +80,8 @@ const TONES: Record<NotificationType, string> = {
 	pull_reopen: "text-foreground-success",
 	pull_assigned: "text-foreground-info",
 	pull_unassigned: "text-foreground-muted",
-	user_mentioned: "text-foreground-info"
+	user_mentioned: "text-foreground-info",
+	org_member_invited: "text-foreground-info"
 };
 
 const PHRASES: Record<NotificationType, string> = {
@@ -96,7 +100,8 @@ const PHRASES: Record<NotificationType, string> = {
 	pull_reopen: "reopened a PR",
 	pull_assigned: "assigned you to a PR",
 	pull_unassigned: "unassigned you from a PR",
-	user_mentioned: "mentioned you"
+	user_mentioned: "mentioned you",
+	org_member_invited: "invited you to join"
 };
 
 export const notificationCategory = (type: NotificationType): NotificationCategory =>
@@ -140,6 +145,8 @@ export const notificationTarget = (
 export const notificationHref = (notification: NotificationSummary): string => {
 	if (notification.type === "followed")
 		return `/${profileIdentifier(notification.actor.handle, notification.actor.did)}`;
+	if (notification.type === "org_member_invited")
+		return `/${profileIdentifier(notification.actor.handle, notification.actor.did)}?tab=settings`;
 	const repo = notification.repo;
 	if (!repo) return `/${profileIdentifier(notification.actor.handle, notification.actor.did)}`;
 	// did-addressed repos have no name to route on; the did is their address, and

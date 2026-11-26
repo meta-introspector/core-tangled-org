@@ -20,6 +20,7 @@ import {
 	FOLLOWING_COUNT,
 	FOLLOWING_DOCS,
 	FOLLOW_VIEWER,
+	MEMBER_DOCS,
 	PROFILE_ACTIVITY_COUNTS,
 	REPO_OWNER_DOCS,
 	REPO_VIEW,
@@ -61,6 +62,7 @@ import { didFromUri, rkeyFromUri } from "#lib/api/uri.ts";
 import type { VouchRecord } from "#lib/api/graph.ts";
 import type * as OrgTangledFeedStar from "#lib/api/lexicons/types/org/tangled/feed/star.ts";
 import type * as OrgTangledGraphListFollows from "#lib/api/lexicons/types/org/tangled/graph/listFollows.ts";
+import type * as OrgTangledOrgListMembers from "#lib/api/lexicons/types/org/tangled/org/listMembers.ts";
 import type {
 	RepoCardData,
 	StringCardData,
@@ -141,16 +143,17 @@ const toStringCard = (item: ListItem, ownerHandle: string): StringCardData => {
 };
 
 const resolvePeople = (
-	dids: string[],
+	dids: readonly string[],
 	data: Sidecar,
 	docs: DocDescriptor,
 	viewerDid?: string,
-	profiles?: Map<string, ProfileRecord>
+	profiles?: Map<Did, ProfileRecord>
 ): PersonData[] =>
 	[...new Set(dids)].map((did) => {
-		const profile = profiles?.get(did);
+		const subject = didOf(did);
+		const profile = profiles?.get(subject);
 		return {
-			did: didOf(did),
+			did: subject,
 			handle: handleOf(data, did, docs),
 			avatarCid: profiles && (isBlob(profile?.avatar) ? profile.avatar.ref.$link : null),
 			description: profile?.description,
@@ -353,7 +356,7 @@ export const fetchStringsPage = async (
 	{ did, handle, offset, limit = PROFILE_PAGE_LIMIT }: StringsPageOptions
 ): Promise<ListPage<StringCardData>> => {
 	const page = await fetchPage(ctx, "org.tangled.string.listStrings", {
-		subject: did as Did,
+		subject: didOf(did),
 		limit,
 		offset
 	});
@@ -449,6 +452,41 @@ export interface PeoplePageOptions {
 	limit?: number;
 }
 
+export interface MembersPageOptions {
+	did: string;
+	viewerDid?: string;
+	offset?: number;
+	limit?: number;
+}
+
+// the enrich minidocs give handles but not bio/pronouns, so pull the profile
+// records for the page's dids and merge them in. getProfiles takes the profile
+// record at-uris, not bare dids; undefined means the pull failed
+const profilesFor = async (
+	ctx: BobbinContext,
+	dids: readonly string[]
+): Promise<Map<Did, ProfileRecord> | undefined> => {
+	const profileUris = [...new Set(dids)].map((d) => `at://${d}/org.tangled.actor.profile/self`);
+	return profileUris.length === 0
+		? new Map<Did, ProfileRecord>()
+		: await getProfiles(ctx, profileUris)
+				.then(
+					(list) => new Map(list.items.map((item) => [didFromUri(item.uri), item.value]))
+				)
+				.catch(() => undefined);
+};
+
+const resolveProfilePage = async <O extends { cursor?: string }>(
+	ctx: BobbinContext,
+	enriched: Enriched<O>,
+	dids: readonly string[],
+	docs: DocDescriptor,
+	viewerDid?: string
+): Promise<ListPage<PersonData>> => ({
+	items: resolvePeople(dids, enriched.data, docs, viewerDid, await profilesFor(ctx, dids)),
+	cursor: enriched.output.cursor
+});
+
 export const fetchPeoplePage = async (
 	ctx: BobbinContext,
 	{ did, viewerDid, direction, offset, limit = PROFILE_PAGE_LIMIT }: PeoplePageOptions
@@ -468,24 +506,21 @@ export const fetchPeoplePage = async (
 		direction === "followers"
 			? enriched.output.items.map((item) => didFromUri(item.uri))
 			: enriched.output.items.map((item) => item.subject);
-	// the enrich minidocs give handles but not bio/pronouns, so pull the profile
-	// records for this page's dids and merge them in. getProfiles takes the profile
-	// record at-uris, not bare dids
-	const uniqueDids = [...new Set(dids)];
-	const profileUris = uniqueDids.map((d) => `at://${d}/org.tangled.actor.profile/self`);
-	const profiles =
-		profileUris.length > 0
-			? await getProfiles(ctx, profileUris)
-					.then(
-						(list) =>
-							new Map(list.items.map((item) => [didFromUri(item.uri), item.value]))
-					)
-					.catch(() => undefined)
-			: new Map<string, ProfileRecord>();
-	return {
-		items: resolvePeople(dids, enriched.data, docs, viewerDid, profiles),
-		cursor: enriched.output.cursor
-	};
+	return resolveProfilePage(ctx, enriched, dids, docs, viewerDid);
+};
+
+export const fetchMembersPage = async (
+	ctx: BobbinContext,
+	{ did, viewerDid, offset, limit = PROFILE_PAGE_LIMIT }: MembersPageOptions
+): Promise<ListPage<PersonData>> => {
+	const enriched = await enrich<OrgTangledOrgListMembers.$output>(ctx, {
+		xrpc: "org.tangled.org.listMembers",
+		params: { subject: did, limit, offset },
+		enrich: targetAll([...FOLLOW_STATS, MEMBER_DOCS], ["items[].subject"]),
+		viewer: viewerDid
+	});
+	const dids = enriched.output.items.map((item) => item.subject);
+	return resolveProfilePage(ctx, enriched, dids, MEMBER_DOCS, viewerDid);
 };
 
 export interface ProfileCardOptions {
@@ -609,7 +644,7 @@ export const fetchPinSuggestions = async (
 ): Promise<RepoCardData[]> => {
 	const [own, collaborations] = await Promise.all([
 		fetchReposPage(ctx, { did, handle, viewerDid, limit }),
-		fetchPage(ctx, "org.tangled.repo.listCollaboratorsBy", { subject: did as Did, limit })
+		fetchPage(ctx, "org.tangled.repo.listCollaboratorsBy", { subject: didOf(did), limit })
 	]);
 	const keys = [
 		...new Set(collaborations.items.flatMap((item) => (item.uri ? [didFromUri(item.uri)] : [])))

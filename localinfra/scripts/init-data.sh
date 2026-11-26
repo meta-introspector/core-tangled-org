@@ -55,11 +55,11 @@ put_record at://did:plc:mml747a2jdstcy6kq4dhvn44/org.tangled.key.sshKey/3lzg7k2s
 # tranquil-pds account helper: same shape as add-accounts.sh, but against
 # tranquil's own URL/hostname, password, and no invite code.
 ensure_tranquil_account() {
-  username="$1"
-  handle="${username}.${TRANQUIL_HOSTNAME}"
-  email="${username}@${TRANQUIL_HOSTNAME}"
+  username="$3"
+  handle="${username}.$2"
+  email="${username}@$2"
 
-  did=$(curl -fsS "${TRANQUIL_URL}/xrpc/com.atproto.identity.resolveHandle?handle=${handle}" \
+  did=$(curl -fsS "$1/xrpc/com.atproto.identity.resolveHandle?handle=${handle}" \
     | jq -er '.did' 2>/dev/null) || did=""
   if [ -n "$did" ]; then
     printf '[skip] %s = %s\n' "$handle" "$did" >&2
@@ -70,7 +70,7 @@ ensure_tranquil_account() {
   result=$(curl -fsS \
     -H "Content-Type: application/json" \
     -d "{\"email\":\"${email}\",\"handle\":\"${handle}\",\"password\":\"${TRANQUIL_PASSWORD}\"}" \
-    "${TRANQUIL_URL}/xrpc/com.atproto.server.createAccount")
+    "$1/xrpc/com.atproto.server.createAccount")
 
   did=$(printf '%s\n' "$result" | jq -er '.did')
   printf '[create] %s = %s (password: %s)\n' "$handle" "$did" "$TRANQUIL_PASSWORD" >&2
@@ -79,7 +79,99 @@ ensure_tranquil_account() {
 
 # tranquil-pds: basic account for org/delegation testing
 if [ -n "${TRANQUIL_URL:-}" ]; then
-  ensure_tranquil_account troy >/dev/null
+  ensure_tranquil_account "$TRANQUIL_URL" "$TRANQUIL_HOSTNAME" troy >/dev/null
+fi
+
+# tranquil_login URL ACCOUNT and then access JWT from tranquil
+tranquil_login() {
+  curl -fsS -H "Content-Type: application/json" \
+    -d "{\"identifier\":\"$2\",\"password\":\"${TRANQUIL_PASSWORD}\"}" \
+    "$1/xrpc/com.atproto.server.createSession" \
+    | jq -er '.accessJwt'
+}
+
+# put_member URL JWT ORG_DID MEMBER_DID ROLE
+put_member() {
+  pm_payload=$(jq -nc --arg repo "$3" --arg rkey "$4" --arg role "$5" --arg created "$CREATED_AT" \
+    '{repo:$repo, collection:"org.tangled.org.member", rkey:$rkey,
+      record:{"$type":"org.tangled.org.member", role:[$role], createdAt:$created}}')
+  curl -fsS -H "Content-Type: application/json" -H "Authorization: Bearer $2" \
+    -d "$pm_payload" "$1/xrpc/com.atproto.repo.putRecord" >/dev/null
+  printf '[record] at://%s/org.tangled.org.member/%s\n' "$3" "$4" >&2
+}
+
+# put_acceptance URL JWT MEMBER_DID ORG_DID
+put_acceptance() {
+  pa_payload=$(jq -nc --arg repo "$3" --arg rkey "$4" --arg created "$CREATED_AT" \
+    '{repo:$repo, collection:"org.tangled.org.memberAcceptance", rkey:$rkey,
+      record:{"$type":"org.tangled.org.memberAcceptance", createdAt:$created}}')
+  curl -fsS -H "Content-Type: application/json" -H "Authorization: Bearer $2" \
+    -d "$pa_payload" "$1/xrpc/com.atproto.repo.putRecord" >/dev/null
+  printf '[record] at://%s/org.tangled.org.memberAcceptance/%s\n' "$3" "$4" >&2
+}
+
+put_org_profile() {
+  pop_payload=$(jq -nc --arg repo "$3" --arg name "$4" --arg created "$CREATED_AT" \
+    '{repo:$repo, collection:"org.tangled.actor.profile", rkey:"self",
+      record:{"$type":"org.tangled.actor.profile", displayName:$name, isOrganization:true, createdAt:$created}}')
+  curl -fsS -H "Content-Type: application/json" -H "Authorization: Bearer $2" \
+    -d "$pop_payload" "$1/xrpc/com.atproto.repo.putRecord" >/dev/null
+  printf '[record] at://%s/org.tangled.actor.profile/self\n' "$3" >&2
+}
+
+# Having a controller declaration is the core of making the account an org, thus making the Tangled org settings page work properly. These scope string presets are the same as the invite flow on the frontend.
+OWNER_SCOPES="atproto repo:* blob:*/* rpc:* identity:* account:*?action=manage transition:generic transition:chat.bsky transition:email"
+MEMBER_SCOPES="atproto repo:*?action=create repo:*?action=update repo:*?action=delete blob:*/* rpc:*"
+declare_controller() {
+  granted=$(curl -fsS -H "Authorization: Bearer $2" \
+    "$1/xrpc/_delegation.listControllers" \
+    | jq -r --arg did "$4" '.controllers[]? | select(.did == $did) | if .isActive then "active" else "revoked" end' | head -1)
+  case "$granted" in
+    active) return 0 ;;
+    *)
+      curl -fsS -H "Content-Type: application/json" -H "Authorization: Bearer $2" \
+        -d "$(jq -nc --arg did "$4" --arg scopes "$5" \
+          '{controller_did:$did, granted_scopes:$scopes}')" \
+        "$1/xrpc/_delegation.addController" >/dev/null
+      printf '[delegate] %s controls %s\n' "$4" "$3" >&2
+      ;;
+  esac
+}
+
+# seed_org URL HOSTNAME LABEL DID:ROLE[:pending]...
+seed_org() {
+  url=$1
+  org_did=$(ensure_tranquil_account "$url" "$2" shellworks)
+  org_jwt=$(tranquil_login "$url" "$org_did")
+  put_org_profile "$url" "$org_jwt" "$org_did" "$3"
+  shift 3
+  for spec in "$@"; do
+    case "$spec" in
+      *:pending) spec=${spec%:pending}; pending=1 ;;
+      *) pending= ;;
+    esac
+    did=${spec%:*}
+    role=${spec##*:}
+    case "$role" in
+      owner) scopes=$OWNER_SCOPES ;;
+      *) scopes=$MEMBER_SCOPES ;;
+    esac
+    declare_controller "$url" "$org_jwt" "$org_did" "$did" "$scopes"
+    put_member "$url" "$org_jwt" "$org_did" "$did" "$role"
+    if [ -z "$pending" ]; then
+      put_acceptance "$PDS_URL" "$(login "$did")" "$did" "$org_did"
+    fi
+  done
+}
+
+if [ -n "${TRANQUIL_URL:-}" ]; then
+  seed_org "$TRANQUIL_URL" "$TRANQUIL_HOSTNAME" Shellworks \
+    "$ALICE_DID:owner" "$BOB_DID:member" "$CHARLIE_DID:member:pending"
+fi
+
+if [ -n "${TRANQUIL_FARM_URL:-}" ]; then
+  seed_org "$TRANQUIL_FARM_URL" "$TRANQUIL_FARM_HOSTNAME" "Shellworks Farm" \
+    "$ALICE_DID:owner" "$BOB_DID:member"
 fi
 
 # create_repo OWNER_DID TAG REPO_DID CREATE_JSON
