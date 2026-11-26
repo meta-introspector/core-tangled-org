@@ -1106,12 +1106,16 @@ fn legacy_admin_secret(
 
 fn foster_pull(
     config: &knot_config::Validated,
-) -> anyhow::Result<Option<knot_xrpc::handover::FosterKnot>> {
+) -> anyhow::Result<Option<(knot_xrpc::handover::FosterKnot, knot_atproto::Slingshot)>> {
     let raw = config.social.foster_url.trim();
-    (!raw.is_empty())
-        .then(|| knot_xrpc::handover::FosterKnot::new(raw))
-        .transpose()
-        .map_err(|error| anyhow::anyhow!(error).context("social.foster_url"))
+    if raw.is_empty() {
+        return Ok(None);
+    }
+    let foster = knot_xrpc::handover::FosterKnot::new(raw)
+        .map_err(|error| anyhow::anyhow!(error).context("social.foster_url"))?;
+    let slingshot = knot_atproto::Slingshot::new(config.atproto.slingshot_endpoint.clone())
+        .context("atproto.slingshot_endpoint isn't a valid slingshot base URL")?;
+    Ok(Some((foster, slingshot)))
 }
 
 fn liar_pull(
