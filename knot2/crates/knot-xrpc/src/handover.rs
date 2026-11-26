@@ -985,46 +985,125 @@ pub fn recover(state: &XrpcState<impl HttpTransport, impl Clock>) -> Vec<RepoDid
         .collect()
 }
 
-fn stage_all(state: &XrpcState<impl HttpTransport, impl Clock>, foster: &FosterKnot) -> usize {
+#[derive(PartialEq)]
+enum Staging {
+    Liar,
+    NotLiar,
+    Unknown,
+}
+
+async fn is_liar_account<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    slingshot: &knot_atproto::Slingshot,
+    foster: &FosterKnot,
+    repo: &RepoDid,
+) -> Result<bool, XrpcError> {
+    let mut url = crate::foster::origin_url(
+        slingshot.url(),
+        "xrpc/blue.microcosm.identity.resolveMiniDoc",
+    )?;
+    url.query_pairs_mut()
+        .append_pair("identifier", repo.as_str());
+    let doc = get_json(state.git_http.as_ref(), url, "slingshot").await?;
+    let pds = doc["pds"]
+        .as_str()
+        .and_then(|pds| Url::parse(pds).ok())
+        .ok_or_else(|| XrpcError::bad_gateway("slingshot resolved the repo without a pds"))?;
+    Ok(pds == foster.0)
+}
+
+async fn stage<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    slingshot: &knot_atproto::Slingshot,
+    foster: &FosterKnot,
+    repo: RepoDid,
+    kv: knot_git::SidecarKv,
+) -> Staging {
+    match is_liar_account(state, slingshot, foster, &repo).await {
+        Ok(true) => match HandoverJob::staged(repo.clone(), foster.clone(), state.now()).write(&kv)
+        {
+            Ok(()) => Staging::Liar,
+            Err(error) => {
+                tracing::error!(repo = %repo, %error, "couldn't queue the import");
+                Staging::Unknown
+            }
+        },
+        Ok(false) => match mark_settled(&kv) {
+            Ok(()) => Staging::NotLiar,
+            Err(error) => {
+                tracing::error!(repo = %repo, %error, "couldn't mark the repo as needing no import");
+                Staging::Unknown
+            }
+        },
+        Err(error) => {
+            tracing::warn!(
+                repo = %repo,
+                %error,
+                "slingshot didn't say whether the repo is a liar account, so it's asked again next boot"
+            );
+            Staging::Unknown
+        }
+    }
+}
+
+async fn stage_all<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    foster: &FosterKnot,
+    slingshot: &knot_atproto::Slingshot,
+    width: usize,
+) {
+    use futures::StreamExt as _;
     let hosted = match state.index.hosted_repos() {
         Ok(hosted) => hosted,
         Err(error) => {
-            tracing::error!(%error, "no handover staged");
-            return 0;
+            tracing::error!(%error, "no import queued");
+            return;
         }
     };
-    hosted
+    let unchecked: Vec<_> = hosted
         .into_iter()
         .filter_map(|repo| {
             let kv = state.repo_kv(&repo).ok()?;
             (!crate::has(&kv, RepoKvKey::HandoverJob) && !crate::has(&kv, RepoKvKey::HandoverDone))
                 .then_some((repo, kv))
         })
-        .filter(|(repo, kv)| {
-            HandoverJob::staged(repo.clone(), foster.clone(), state.now())
-                .write(kv)
-            .map_err(
-                |error| tracing::error!(repo = %repo, %error, "couldn't stage the handover job"),
-            )
-            .is_ok()
-        })
-        .count()
+        .collect();
+    if unchecked.is_empty() {
+        return;
+    }
+    let total = unchecked.len();
+    tracing::info!(
+        repos = total,
+        "asking slingshot which hosted repos need data import"
+    );
+    let outcomes: Vec<Staging> = futures::stream::iter(unchecked)
+        .map(|(repo, kv)| stage(state, slingshot, foster, repo, kv))
+        .buffer_unordered(width)
+        .collect()
+        .await;
+    let count = |wanted| {
+        outcomes
+            .iter()
+            .filter(|&outcome| *outcome == wanted)
+            .count()
+    };
+    tracing::info!(
+        repos = total,
+        liar = count(Staging::Liar),
+        not_liar = count(Staging::NotLiar),
+        unknown = count(Staging::Unknown),
+        "liar accounts are queued to import from the foster knot"
+    );
 }
 
 pub async fn run_boot<H: HttpTransport, C: Clock>(
     state: Arc<XrpcState<H, C>>,
     shutdown: CancellationToken,
-    auto: Option<FosterKnot>,
+    auto: Option<(FosterKnot, knot_atproto::Slingshot)>,
     boot_width: usize,
 ) {
-    if let Some(foster) = &auto {
-        let staged = stage_all(&state, foster);
-        if staged > 0 {
-            tracing::info!(
-                repos = staged,
-                "a configured foster knot means every hosted repo gets its shadowed records pulled home"
-            );
-        }
+    if let Some((foster, slingshot)) = &auto {
+        stage_all(&state, foster, slingshot, boot_width).await;
     }
     let pending = recover(&state);
     if pending.is_empty() {
