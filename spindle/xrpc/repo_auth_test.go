@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bluesky-social/indigo/atproto/atcrypto"
 	"github.com/bluesky-social/indigo/atproto/auth"
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
@@ -24,17 +25,22 @@ import (
 )
 
 type fakeSecretsKnot struct {
-	srv           *httptest.Server
-	owner         syntax.DID
-	owners        map[syntax.DID]syntax.DID // per repo, over owner
-	collaborators map[syntax.DID]bool
-	down          bool
+	owner          syntax.DID
+	owners         map[syntax.DID]syntax.DID // per repo, over owner
+	collaborators  map[syntax.DID]bool
+	down           bool
+	malformedGrant bool
+	spindle        string
 }
+
+type knotTestTransport func(*http.Request) (*http.Response, error)
+
+func (f knotTestTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func newFakeSecretsKnot(t *testing.T, owner syntax.DID, repoDids ...syntax.DID) (*fakeSecretsKnot, *knotclient.Client) {
 	t.Helper()
-	k := &fakeSecretsKnot{owner: owner, collaborators: map[syntax.DID]bool{}}
-	k.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	k := &fakeSecretsKnot{owner: owner, collaborators: map[syntax.DID]bool{}, spindle: bannedTestAudience}
+	serve := func(w http.ResponseWriter, r *http.Request) {
 		if k.down {
 			http.Error(w, "boom", http.StatusInternalServerError)
 			return
@@ -47,8 +53,12 @@ func newFakeSecretsKnot(t *testing.T, owner syntax.DID, repoDids ...syntax.DID) 
 			if !ok {
 				owner = k.owner
 			}
-			value = org_tangled.RepoManifest{Declaration: &org_tangled.RepoManifest_Declaration{Owner: owner.String(), Name: "repo"}}
+			value = org_tangled.RepoManifest{Spindle: &k.spindle, Declaration: &org_tangled.RepoManifest_Declaration{Owner: owner.String(), Name: "repo"}}
 		case org_tangled.GraphCollaboratorNSID:
+			if k.malformedGrant {
+				json.NewEncoder(w).Encode(map[string]any{"value": nil})
+				return
+			}
 			if k.collaborators[syntax.DID(q.Get("rkey"))] {
 				value = map[string]string{}
 			}
@@ -59,16 +69,28 @@ func newFakeSecretsKnot(t *testing.T, owner syntax.DID, repoDids ...syntax.DID) 
 			return
 		}
 		json.NewEncoder(w).Encode(map[string]any{"cid": "bafy", "value": value})
-	}))
-	t.Cleanup(k.srv.Close)
+	}
+	httpClient := &http.Client{Transport: knotTestTransport(func(r *http.Request) (*http.Response, error) {
+		w := httptest.NewRecorder()
+		serve(w, r)
+		return w.Result(), nil
+	})}
 	dir := identity.NewMockDirectory()
 	for _, repoDid := range repoDids {
 		dir.Insert(identity.Identity{
 			DID:      repoDid,
-			Services: map[string]identity.ServiceEndpoint{"tangled_knot": {Type: "TangledKnot", URL: k.srv.URL}},
+			Services: map[string]identity.ServiceEndpoint{"tangled_knot": {Type: "TangledKnot", URL: "https://knot.test"}},
 		})
 	}
-	return k, knotclient.New(dir, http.DefaultClient, true)
+	key, err := atcrypto.GeneratePrivateKeyP256()
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := serviceauth.NewSigner(bannedTestAudience, key.Multibase())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k, knotclient.New(dir, httpClient, true).SignedBy(signer)
 }
 
 type repoPrincipalFixture struct {

@@ -16,6 +16,7 @@ import (
 
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/rbac"
+	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
 )
 
@@ -58,7 +59,7 @@ func (s *Spindle) DebugKeyAllowed(ctx context.Context, repoDid syntax.DID, key g
 	}
 
 	want := key.Marshal()
-	for _, holder := range s.debugKeyHolders(l, repoDid, repo.Owner) {
+	for _, holder := range s.debugKeyHolders(ctx, l, repo) {
 		keys, err := s.sshKeysOf(ctx, holder)
 		if err != nil {
 			l.Warn("debug key holder skipped, reading their keys failed", "holder", holder, "err", err)
@@ -72,13 +73,26 @@ func (s *Spindle) DebugKeyAllowed(ctx context.Context, repoDid syntax.DID, key g
 }
 
 // owner first and a stable order, otherwise the cap could cut different collaborators each login
-func (s *Spindle) debugKeyHolders(l *slog.Logger, repoDid, owner syntax.DID) []syntax.DID {
+func (s *Spindle) debugKeyHolders(ctx context.Context, l *slog.Logger, repo *db.Repo) []syntax.DID {
+	private, err := s.db.IsRepoPrivate(repo.RepoDid)
+	if err != nil {
+		l.Warn("debug key refused, visibility lookup failed", "err", err)
+		return nil
+	}
+	owner := repo.Owner
+	if private {
+		owner, err = s.knots.PrivateRepoOwner(ctx, repo.RepoDid)
+		if err != nil {
+			l.Warn("debug key refused, reading the manifest failed", "err", err)
+			return nil
+		}
+	}
 	candidates := []string{owner.String()}
-	byRepo, err := s.e.GetCollaboratorsByRepo(rbac.ThisServer)
+	collaborators, err := s.debugCollaborators(ctx, repo.RepoDid, private)
 	if err != nil {
 		l.Warn("debug key holders limited to the owner, collaborator lookup failed", "err", err)
 	} else {
-		candidates = append(candidates, byRepo[repoDid.String()]...)
+		candidates = append(candidates, collaborators...)
 	}
 
 	var holders []syntax.DID
@@ -87,8 +101,10 @@ func (s *Spindle) debugKeyHolders(l *slog.Logger, repoDid, owner syntax.DID) []s
 		if err != nil || slices.Contains(holders, did) {
 			continue
 		}
-		if ok, err := s.e.IsPushAllowed(candidate, rbac.ThisServer, repoDid.String()); err != nil || !ok {
-			continue
+		if !private {
+			if ok, err := s.e.IsPushAllowed(candidate, rbac.ThisServer, repo.RepoDid.String()); err != nil || !ok {
+				continue
+			}
 		}
 		if ban, err := s.db.GetBan(did); err != nil || ban != nil {
 			continue
@@ -99,6 +115,14 @@ func (s *Spindle) debugKeyHolders(l *slog.Logger, repoDid, owner syntax.DID) []s
 		}
 	}
 	return holders
+}
+
+func (s *Spindle) debugCollaborators(ctx context.Context, repo syntax.DID, private bool) ([]string, error) {
+	if !private {
+		byRepo, err := s.e.GetCollaboratorsByRepo(rbac.ThisServer)
+		return byRepo[repo.String()], err
+	}
+	return s.knots.CollaboratorRoster(ctx, repo)
 }
 
 func (s *Spindle) sshKeysOf(ctx context.Context, did syntax.DID) ([][]byte, error) {

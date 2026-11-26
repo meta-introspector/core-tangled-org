@@ -9,8 +9,10 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/rbac"
+	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/observability"
 	xrpcerr "tangled.org/core/xrpc/errors"
+	"tangled.org/core/xrpc/serviceauth"
 )
 
 type principalPath string
@@ -20,14 +22,27 @@ const (
 	userTokenPath principalPath = "user-token"
 )
 
-type repoCheck func(ctx context.Context, actor, repo syntax.DID) (bool, error)
+type repoCheck func(ctx context.Context, actor syntax.DID, repo *db.Repo, private bool) (bool, error)
 
-func (x *Xrpc) pushCheck(_ context.Context, actor, repo syntax.DID) (bool, error) {
-	return x.Enforcer.IsPushAllowed(actor.String(), rbac.ThisServer, repo.String())
+func (x *Xrpc) pushCheck(ctx context.Context, actor syntax.DID, repo *db.Repo, private bool) (bool, error) {
+	if private {
+		return x.privateMember(ctx, actor, repo)
+	}
+	return x.Enforcer.IsPushAllowed(actor.String(), rbac.ThisServer, repo.RepoDid.String())
 }
 
-func (x *Xrpc) settingsCheck(_ context.Context, actor, repo syntax.DID) (bool, error) {
-	return x.Enforcer.IsSettingsAllowed(actor.String(), rbac.ThisServer, repo.String())
+func (x *Xrpc) settingsCheck(ctx context.Context, actor syntax.DID, repo *db.Repo, private bool) (bool, error) {
+	if private {
+		return x.privateMember(ctx, actor, repo)
+	}
+	return x.Enforcer.IsSettingsAllowed(actor.String(), rbac.ThisServer, repo.RepoDid.String())
+}
+
+func (x *Xrpc) privateMember(ctx context.Context, actor syntax.DID, repo *db.Repo) (bool, error) {
+	if x.Knots == nil {
+		return false, nil
+	}
+	return x.Knots.IsPrivateMember(ctx, repo.RepoDid, actor)
 }
 
 func repoDidOf(raw string) (syntax.DID, xrpcerr.XrpcError, bool) {
@@ -51,14 +66,19 @@ func (x *Xrpc) authorizeRepoPrincipal(r *http.Request, repoDid syntax.DID, check
 	}
 
 	repo, err := x.lookupRepo(r.Context(), repoDid)
-	visibility := observability.RepoVisibility(r.Context(), x.Db, repoDid)
+	privacy, privacyErr := x.Db.RepoPrivacy(r.Context(), repoDid)
+	visibility := observability.VisibilityFromPrivate(privacy)
+	private := visibility == observability.VisibilityPrivate
 	if err != nil {
-		if visibility == observability.VisibilityPrivate {
+		if private {
 			observability.SetRequestVisibility(r.Context(), visibility)
 		}
 		return x.lookupRefusal(r, path, actor, repoDid, err), false
 	}
 	observability.SetRequestVisibility(r.Context(), visibility)
+	if privacyErr != nil {
+		return xrpcerr.GenericError(privacyErr), false
+	}
 
 	if actor == repoDid {
 		ban, err := x.Db.IsBanned(repoDid, repo.Owner)
@@ -70,19 +90,38 @@ func (x *Xrpc) authorizeRepoPrincipal(r *http.Request, repoDid syntax.DID, check
 			x.Logger.WarnContext(r.Context(), "This repo is banned on this spindle: repo token rejected.", "authPath", path, "actor", actor, "repo", repoDid)
 			return xrpcerr.NewXrpcError(xrpcerr.WithTag("AccessControl"), xrpcerr.WithMessage("This repo is banned on this spindle.")), false
 		}
-	} else if allowed, err := check(r.Context(), actor, repoDid); err != nil {
-		x.Logger.ErrorContext(r.Context(), "User token rejected: the access check failed.", "authPath", path, "actor", actor, "repo", repoDid, "err", err)
-		return xrpcerr.GenericError(err), false
-	} else if !allowed {
-		x.Logger.WarnContext(r.Context(), "User token rejected: this actor has no access.", "authPath", path, "actor", actor, "repo", repoDid)
-		private, err := x.Db.IsRepoPrivate(repoDid)
-		if err != nil {
-			return xrpcerr.GenericError(err), false
+		controller, _ := serviceauth.Attribution(r, repoDid)
+		if controller != repoDid {
+			ban, err := x.Db.GetBan(controller)
+			if err != nil {
+				return xrpcerr.GenericError(err), false
+			}
+			if ban != nil {
+				return bannedDIDError, false
+			}
 		}
 		if private {
-			return x.lookupRefusal(r, path, actor, repoDid, x.asIfMissing(r.Context(), repoDid)), false
+			if controller == repoDid {
+				return x.lookupRefusal(r, path, actor, repoDid, x.asIfMissing(r.Context(), repoDid)), false
+			}
+			actor = controller
 		}
-		return xrpcerr.AccessControlError(actor.String()), false
+	}
+	if actor != repoDid {
+		allowed, err := check(r.Context(), actor, repo, private)
+		if err != nil {
+			x.Logger.ErrorContext(r.Context(), "repo access check failed", "authPath", path, "actor", actor, "repo", repoDid, "err", err)
+		}
+		if err != nil || !allowed {
+			x.Logger.WarnContext(r.Context(), "actor has no repo access", "authPath", path, "actor", actor, "repo", repoDid)
+			if private {
+				return x.lookupRefusal(r, path, actor, repoDid, x.asIfMissing(r.Context(), repoDid)), false
+			}
+			if err != nil {
+				return xrpcerr.GenericError(err), false
+			}
+			return xrpcerr.AccessControlError(actor.String()), false
+		}
 	}
 	x.Logger.InfoContext(r.Context(), "Repo request authorized.", "authPath", path, "actor", actor, "repo", repoDid)
 	return xrpcerr.XrpcError{}, true

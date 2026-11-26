@@ -3,6 +3,7 @@ package xrpc
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -10,13 +11,15 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/auth"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/go-chi/chi/v5"
+	"github.com/golang-jwt/jwt/v5"
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/rbac"
+	"tangled.org/core/spindle/db"
 	"tangled.org/core/xrpc/serviceauth"
 )
 
@@ -185,29 +188,190 @@ func TestAStrangerOnAPrivateRepoGetsWhatAMissingRepoGets(t *testing.T) {
 	}
 }
 
-func TestARemovedCollaboratorOnAPrivateRepoGetsWhatAMissingRepoGets(t *testing.T) {
-	const removed, ghost = syntax.DID("did:plc:removed"), syntax.DID("did:plc:zzzzzzzzzzzzzzzzzzzzzzzz")
+func TestPrivateCollaboratorRemovalIsRefusedLikeAMissingRepo(t *testing.T) {
 	f := newRepoPrincipalFixture(t)
 	if err := f.d.SetRepoPrivate(f.repoDid, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.x.Enforcer.AddCollaborator(removed.String(), rbac.ThisServer, f.repoDid.String()); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.x.Enforcer.RemoveCollaborator(removed.String(), rbac.ThisServer, f.repoDid.String()); err != nil {
-		t.Fatal(err)
-	}
-	router, sign := routerAs(t, f, removed)
-	classes := privacyClasses()
-	for _, route := range walkRoutes(t, router) {
-		class := classes[route.nsid]
-		if class.kind != repoPrincipal {
-			continue
+	const ghost = syntax.DID("did:plc:zzzzzzzzzzzzzzzzzzzzzzzz")
+	router, sign := routerAs(t, f, f.pusherDid)
+	synctest.Test(t, func(t *testing.T) {
+		route := walkedRoute{http.MethodPost, org_tangled.EventNotifyEventNSID}
+		classes := privacyClasses()
+		if got := f.answerAs(t, router, sign, route, classes[route.nsid], f.repoDid); !strings.HasPrefix(got, "200 ") {
+			t.Fatalf("member before removal: %s", got)
 		}
+		delete(f.knot.collaborators, f.pusherDid)
+		time.Sleep(time.Minute)
+
+		for _, route := range walkRoutes(t, router) {
+			class := classes[route.nsid]
+			if class.kind != repoPrincipal {
+				continue
+			}
+			want := f.answerAs(t, router, sign, route, class, ghost)
+			if got := f.answerAs(t, router, sign, route, class, f.repoDid); got != want {
+				t.Errorf("%s: removed collaborator got %s, missing gets %s", route.nsid, got, want)
+			}
+		}
+	})
+}
+
+func TestPrivateRepoTokenControllerLosesAccessAfterRemoval(t *testing.T) {
+	f := newRepoPrincipalFixture(t)
+	if err := f.d.SetRepoPrivate(f.repoDid, true); err != nil {
+		t.Fatal(err)
+	}
+	key, dir := newKeyDirectory(t, f.repoDid)
+	f.x.ServiceAuth = serviceauth.NewServiceAuth(f.x.Logger, dir, bannedTestAudience)
+	router := f.x.Router()
+	route := walkedRoute{http.MethodPost, org_tangled.EventNotifyEventNSID}
+	class := privacyClasses()[route.nsid]
+	synctest.Test(t, func(t *testing.T) {
+		claims := jwt.MapClaims{
+			"iss": f.repoDid.String(), "aud": bannedTestAudience, "lxm": route.nsid,
+			"exp": time.Now().Add(time.Minute).Unix(), "iat": time.Now().Unix(),
+			"act": map[string]string{"sub": f.pusherDid.String()},
+		}
+		token, err := jwt.NewWithClaims(jwt.GetSigningMethod("ES256"), claims).SignedString(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sign := func(string) string { return token }
+		if got := f.answerAs(t, router, sign, route, class, f.repoDid); !strings.HasPrefix(got, "200 ") {
+			t.Fatalf("member's repo token before removal: %s", got)
+		}
+		delete(f.knot.collaborators, f.pusherDid)
+		time.Sleep(31 * time.Second)
+		const ghost = syntax.DID("did:plc:zzzzzzzzzzzzzzzzzzzzzzzz")
 		want := f.answerAs(t, router, sign, route, class, ghost)
 		if got := f.answerAs(t, router, sign, route, class, f.repoDid); got != want {
-			t.Errorf("%s: a removed collaborator on a private repo got %s, a missing repo gets %s", route.nsid, got, want)
+			t.Errorf("removed controller's held repo token got %s, missing gets %s", got, want)
 		}
+	})
+}
+
+func TestBannedControllerCannotUseARepoToken(t *testing.T) {
+	for _, private := range []bool{false, true} {
+		t.Run(fmt.Sprintf("private=%v", private), func(t *testing.T) {
+			f := newRepoPrincipalFixture(t)
+			if err := f.d.SetRepoPrivate(f.repoDid, private); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.d.PutBan(db.BanEntry{SubjectDid: f.pusherDid}); err != nil {
+				t.Fatal(err)
+			}
+			key, dir := newKeyDirectory(t, f.repoDid)
+			f.x.ServiceAuth = serviceauth.NewServiceAuth(f.x.Logger, dir, bannedTestAudience)
+			route := walkedRoute{http.MethodPost, org_tangled.EventNotifyEventNSID}
+			sign := func(method string) string {
+				claims := jwt.MapClaims{"iss": f.repoDid.String(), "aud": bannedTestAudience, "lxm": method,
+					"exp": time.Now().Add(time.Minute).Unix(), "act": map[string]string{"sub": f.pusherDid.String()}}
+				token, err := jwt.NewWithClaims(jwt.GetSigningMethod("ES256"), claims).SignedString(key)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return token
+			}
+			if got := f.answerAs(t, f.x.Router(), sign, route, privacyClasses()[route.nsid], f.repoDid); !strings.HasPrefix(got, "403 ") {
+				t.Errorf("banned repo-token controller got %s, want 403", got)
+			}
+		})
+	}
+}
+
+func TestPrivateOwnerAuthorityFollowsTheKnot(t *testing.T) {
+	const newOwner = syntax.DID("did:plc:newowner")
+	for _, tc := range []struct {
+		name            string
+		change          func(*fakeSecretsKnot)
+		newOwnerAllowed bool
+	}{
+		{"owner changed", func(k *fakeSecretsKnot) { k.owner = newOwner }, true},
+		{"knot refused", func(k *fakeSecretsKnot) { k.down = true }, false},
+		{"another spindle", func(k *fakeSecretsKnot) { k.spindle = "did:web:other-spindle.test" }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newRepoPrincipalFixture(t)
+			if err := f.d.SetRepoPrivate(f.repoDid, true); err != nil {
+				t.Fatal(err)
+			}
+			route := walkedRoute{http.MethodPost, org_tangled.EventNotifyEventNSID}
+			class := privacyClasses()[route.nsid]
+			router, sign := routerAs(t, f, f.ownerDid)
+			newRouter, newSign := routerAs(t, f, newOwner)
+			synctest.Test(t, func(t *testing.T) {
+				if got := f.answerAs(t, router, sign, route, class, f.repoDid); !strings.HasPrefix(got, "200 ") {
+					t.Fatalf("owner before change got %s", got)
+				}
+				tc.change(f.knot)
+				time.Sleep(31 * time.Second)
+				const ghost = syntax.DID("did:plc:zzzzzzzzzzzzzzzzzzzzzzzz")
+				want := f.answerAs(t, router, sign, route, class, ghost)
+				if got := f.answerAs(t, router, sign, route, class, f.repoDid); got != want {
+					t.Errorf("old owner got %s, missing gets %s", got, want)
+				}
+				if got := f.answerAs(t, newRouter, newSign, route, class, f.repoDid); strings.HasPrefix(got, "200 ") != tc.newOwnerAllowed {
+					t.Errorf("new owner got %s, want access = %v", got, tc.newOwnerAllowed)
+				}
+			})
+		})
+	}
+}
+
+func TestPrivateCollaboratorAdditionDoesNotNeedARefresh(t *testing.T) {
+	f := newRepoPrincipalFixture(t)
+	if err := f.d.SetRepoPrivate(f.repoDid, true); err != nil {
+		t.Fatal(err)
+	}
+	const added = syntax.DID("did:plc:added")
+	f.knot.collaborators[added] = true
+	router, sign := routerAs(t, f, added)
+	route := walkedRoute{http.MethodPost, org_tangled.EventNotifyEventNSID}
+	if got := f.answerAs(t, router, sign, route, privacyClasses()[route.nsid], f.repoDid); !strings.HasPrefix(got, "200 ") {
+		t.Errorf("newly added member got %s, want 200", got)
+	}
+}
+
+func TestCollaboratorCheckWhenTheKnotIsDown(t *testing.T) {
+	for _, private := range []bool{true, false} {
+		t.Run(fmt.Sprintf("private=%v", private), func(t *testing.T) {
+			f := newRepoPrincipalFixture(t)
+			if err := f.d.SetRepoPrivate(f.repoDid, private); err != nil {
+				t.Fatal(err)
+			}
+			f.knot.down = true
+			refresher := &fakeRefresher{err: errors.New("knot down")}
+			f.x.Repos = refresher
+			router, sign := routerAs(t, f, f.pusherDid)
+			route := walkedRoute{http.MethodPost, org_tangled.EventNotifyEventNSID}
+			class := privacyClasses()[route.nsid]
+			got := f.answerAs(t, router, sign, route, class, f.repoDid)
+			if private {
+				const ghost = syntax.DID("did:plc:zzzzzzzzzzzzzzzzzzzzzzzz")
+				if want := f.answerAs(t, router, sign, route, class, ghost); got != want {
+					t.Errorf("knot down: private collaborator got %s, missing gets %s", got, want)
+				}
+			} else if !strings.HasPrefix(got, "200 ") {
+				t.Errorf("knot down: public collaborator got %s, want 200", got)
+			}
+		})
+	}
+}
+
+func TestPrivateCollaboratorNeedsAnActualKnotRecord(t *testing.T) {
+	f := newRepoPrincipalFixture(t)
+	if err := f.d.SetRepoPrivate(f.repoDid, true); err != nil {
+		t.Fatal(err)
+	}
+	f.knot.malformedGrant = true
+	router, sign := routerAs(t, f, f.pusherDid)
+	route := walkedRoute{http.MethodPost, org_tangled.EventNotifyEventNSID}
+	class := privacyClasses()[route.nsid]
+	const ghost = syntax.DID("did:plc:zzzzzzzzzzzzzzzzzzzzzzzz")
+	want := f.answerAs(t, router, sign, route, class, ghost)
+	if got := f.answerAs(t, router, sign, route, class, f.repoDid); got != want {
+		t.Errorf("knot returned no record: got %s, missing gets %s", got, want)
 	}
 }
 
@@ -284,6 +448,7 @@ func TestAStrangerOnAPrivateRepoIsBusyWhenAMissingRepoWouldBe(t *testing.T) {
 	release := make(chan struct{})
 	running := make(chan struct{}, lookupSlots)
 	f.x.Repos = blockingRefresher{running, release}
+	f.knot.down = true
 	r := withActor(httptest.NewRequest(http.MethodPost, "/", nil), syntax.DID("did:plc:stranger"))
 	done := make(chan struct{})
 	for i := range lookupSlots {

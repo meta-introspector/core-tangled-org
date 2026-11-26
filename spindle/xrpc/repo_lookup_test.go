@@ -42,7 +42,7 @@ func TestAuthorizeRepoPrincipalEnrollsAnUnknownRepoOnDemand(t *testing.T) {
 		"knot knows the repo":     {knotKnowsIt: true, wantRefreshs: 1},
 		"knot doesn't serve it":   {wantTag: "RepoNotFound", wantRefreshs: 1},
 		"repo names no knot":      {refreshErr: knotclient.ErrNoKnot, wantTag: "RepoNotFound", wantRefreshs: 1},
-		"knot can't be reached":   {refreshErr: errors.New("down"), wantTag: "Generic", wantRefreshs: 1},
+		"knot can't be reached":   {refreshErr: errors.New("down"), wantTag: "RepoNotFound", wantRefreshs: 1},
 		"no refresher configured": {noRefresher: true, wantTag: "RepoNotFound"},
 	}
 	for name, tt := range tests {

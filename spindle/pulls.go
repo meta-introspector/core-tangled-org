@@ -423,7 +423,7 @@ func (s *Spindle) triggerPullPipeline(ctx context.Context, repo *db.Repo, ev db.
 		l.Warn("dropping pull trigger for banned repo")
 		return nil
 	}
-	allowed, err := s.mayTriggerPull(repo.RepoDid, ev.Author, ev.Sender)
+	allowed, err := s.mayTriggerPull(ctx, repo, ev.Author, ev.Sender)
 	if err != nil {
 		return fmt.Errorf("authorizing pull-triggered pipeline: %w", err)
 	}
@@ -454,12 +454,22 @@ func (s *Spindle) triggerPullPipeline(ctx context.Context, repo *db.Repo, ev db.
 
 // random users' pipelines wait for approval, so running right away needs the author to
 // have push access, and whoever caused the event to be the author or have push access too
-func (s *Spindle) mayTriggerPull(repoDid, author, actor syntax.DID) (bool, error) {
-	allowed, err := s.e.IsPushAllowed(author.String(), rbac.ThisServer, repoDid.String())
+func (s *Spindle) mayTriggerPull(ctx context.Context, repo *db.Repo, author, actor syntax.DID) (bool, error) {
+	private, err := s.db.IsRepoPrivate(repo.RepoDid)
+	if err != nil {
+		return false, err
+	}
+	canPush := func(who syntax.DID) (bool, error) {
+		if !private {
+			return s.e.IsPushAllowed(who.String(), rbac.ThisServer, repo.RepoDid.String())
+		}
+		return s.knots.IsPrivateMember(ctx, repo.RepoDid, who)
+	}
+	allowed, err := canPush(author)
 	if err != nil || !allowed || actor == author {
 		return allowed, err
 	}
-	return s.e.IsPushAllowed(actor.String(), rbac.ThisServer, repoDid.String())
+	return canPush(actor)
 }
 
 // the head is always checked out from the target repo, and a fork's branch name

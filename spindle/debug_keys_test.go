@@ -85,6 +85,77 @@ func TestDebugKeyOfACollaboratorGetsIn(t *testing.T) {
 	}
 }
 
+func TestPrivateDebugKeysFollowTheKnot(t *testing.T) {
+	e := newDebugKeyEnv(t, testBob, testCarol)
+	e.privateManifest(e.spindleDid())
+	if err := e.s.DeclareRepo(context.Background(), testOwner, testRepoDid); err != nil {
+		t.Fatal(err)
+	}
+	e.revoke(testBob)
+	e.revoke(testCarol)
+	const added = syntax.DID("did:plc:added")
+	dir := e.s.res.Directory().(*identity.MockDirectory)
+	dir.Insert(identity.Identity{
+		DID: added,
+		Services: map[string]identity.ServiceEndpoint{
+			"atproto_pds": {Type: "AtprotoPersonalDataServer", URL: e.knot.srv.URL},
+		},
+	})
+	e.grant(added)
+	cases := []struct {
+		who  syntax.DID
+		want bool
+		key  gossh.PublicKey
+	}{{testOwner, true, newSSHKey(t)}, {testBob, false, newSSHKey(t)}, {added, true, newSSHKey(t)}}
+	for _, tc := range cases {
+		e.giveKey(tc.who, "k1", tc.key)
+	}
+	for _, tc := range cases {
+		if got := e.allowed(tc.key); got != tc.want {
+			t.Errorf("debug key for %s allowed = %v, want %v", tc.who, got, tc.want)
+		}
+	}
+}
+
+func TestPrivateDebugKeyOwnerComesFromTheManifest(t *testing.T) {
+	e := newDebugKeyEnv(t)
+	e.privateManifest(e.spindleDid())
+	if err := e.s.DeclareRepo(context.Background(), testOwner, testRepoDid); err != nil {
+		t.Fatal(err)
+	}
+	m := manifestRecord(testNewOwner, "secret", e.spindleDid())
+	e.knot.put(testRepoDid, org_tangled.RepoManifestNSID, "self", m)
+	oldKey, newKey := newSSHKey(t), newSSHKey(t)
+	e.giveKey(testOwner, "old", oldKey)
+	e.giveKey(testNewOwner, "new", newKey)
+	if e.allowed(oldKey) {
+		t.Error("the stored owner's key still got in")
+	}
+	if !e.allowed(newKey) {
+		t.Error("the current owner's key was refused")
+	}
+}
+
+func TestPrivateDebugKeyOffersReuseTheKnotRoster(t *testing.T) {
+	e := newDebugKeyEnv(t, testBob)
+	e.privateManifest(e.spindleDid())
+	if err := e.s.DeclareRepo(context.Background(), testOwner, testRepoDid); err != nil {
+		t.Fatal(err)
+	}
+	key := newSSHKey(t)
+	e.giveKey(testBob, "key", key)
+	if !e.allowed(key) {
+		t.Fatal("collaborator was refused")
+	}
+	before := e.knot.count()
+	if !e.allowed(key) {
+		t.Fatal("collaborator was refused on recheck")
+	}
+	if got := e.knot.count() - before; got != 0 {
+		t.Errorf("repeat cost %d knot requests, want none", got)
+	}
+}
+
 func TestDebugKeyOfAStrangerStaysOut(t *testing.T) {
 	e := newDebugKeyEnv(t, testBob)
 	key := newSSHKey(t)

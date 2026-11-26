@@ -4,14 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/hashicorp/golang-lru/v2/expirable"
 	"tangled.org/core/spindle/db"
-	"tangled.org/core/spindle/knotclient"
 	xrpcerr "tangled.org/core/xrpc/errors"
 )
 
@@ -69,10 +67,9 @@ func (x *Xrpc) askKnot(ctx context.Context, repoDid syntax.DID) error {
 		return errLookupBusy
 	}
 	if err := x.Repos.RefreshRepo(ctx, repoDid); err != nil {
-		if !errors.Is(err, knotclient.ErrNoKnot) {
-			return fmt.Errorf("reading %s from its knot: %w", repoDid, err)
-		}
-		x.Logger.WarnContext(ctx, "an unknown repo has no knot", "repo", repoDid, "err", err)
+		x.Logger.WarnContext(ctx, "repo refresh failed", "repo", repoDid, "err", err)
+		x.unknownRepos().Add(repoDid, struct{}{})
+		return sql.ErrNoRows
 	}
 	return nil
 }

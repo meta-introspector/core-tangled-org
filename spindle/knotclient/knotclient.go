@@ -15,6 +15,7 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
+	lru "github.com/hashicorp/golang-lru/v2"
 	"github.com/hashicorp/golang-lru/v2/expirable"
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/gitclient"
@@ -72,11 +73,14 @@ func (p Pds) base() string {
 }
 
 type Client struct {
-	dir       identity.Directory
-	http      *http.Client
-	dev       bool
-	refreshed *expirable.LRU[syntax.DID, struct{}]
-	signer    *serviceauth.Signer
+	dir           identity.Directory
+	http          *http.Client
+	dev           bool
+	refreshed     *expirable.LRU[syntax.DID, struct{}]
+	signer        *serviceauth.Signer
+	collaborators *lru.Cache[collaboratorKey, repoFact[bool]]
+	owners        *lru.Cache[repoFactKey, repoFact[syntax.DID]]
+	rosters       *lru.Cache[repoFactKey, repoFact[[]string]]
 }
 
 // a did doc can point at any host, internal ones included, so refuse special addresses unless dev
@@ -104,7 +108,13 @@ func HTTPClient(dev bool) *http.Client {
 }
 
 func New(dir identity.Directory, httpClient *http.Client, dev bool) *Client {
-	return &Client{dir: dir, http: httpClient, dev: dev, refreshed: expirable.NewLRU[syntax.DID, struct{}](refreshTracked, nil, refreshCooldown)}
+	collaborators, _ := lru.New[collaboratorKey, repoFact[bool]](4096)
+	owners, _ := lru.New[repoFactKey, repoFact[syntax.DID]](4096)
+	rosters, _ := lru.New[repoFactKey, repoFact[[]string]](64)
+	return &Client{
+		dir: dir, http: httpClient, dev: dev, collaborators: collaborators, owners: owners, rosters: rosters,
+		refreshed: expirable.NewLRU[syntax.DID, struct{}](refreshTracked, nil, refreshCooldown),
+	}
 }
 
 // KnotOfFresh drops a repo's cached doc once per cooldown when another knot notifies

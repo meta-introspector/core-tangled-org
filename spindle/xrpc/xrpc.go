@@ -62,6 +62,8 @@ func limitBody(next http.Handler) http.Handler {
 	})
 }
 
+var bannedDIDError = xrpcerr.NewXrpcError(xrpcerr.WithTag("AccessControl"), xrpcerr.WithMessage("This DID is banned on this spindle."))
+
 func (x *Xrpc) refuseBanned(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if actor, ok := r.Context().Value(ActorDid).(syntax.DID); ok {
@@ -72,7 +74,7 @@ func (x *Xrpc) refuseBanned(next http.Handler) http.Handler {
 			}
 			if ban != nil {
 				x.Logger.WarnContext(r.Context(), "refusing a banned did", "did", actor)
-				writeError(w, xrpcerr.NewXrpcError(xrpcerr.WithTag("AccessControl"), xrpcerr.WithMessage("This DID is banned on this spindle.")), http.StatusForbidden)
+				writeError(w, bannedDIDError, http.StatusForbidden)
 				return
 			}
 		}

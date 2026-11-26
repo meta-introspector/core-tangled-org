@@ -7,11 +7,13 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
 )
 
 // reads the knot, not the stored copy, so a revoked collaborator loses access right away
-func (x *Xrpc) secretsCheck(ctx context.Context, actor, repo syntax.DID) (bool, error) {
+func (x *Xrpc) secretsCheck(ctx context.Context, actor syntax.DID, stored *db.Repo, _ bool) (bool, error) {
+	repo := stored.RepoDid
 	knot, err := x.Knots.KnotOf(ctx, repo)
 	if err != nil {
 		return false, fmt.Errorf("finding the knot of %s: %w", repo, err)
