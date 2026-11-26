@@ -5,8 +5,8 @@ use anyhow::{Context as _, anyhow, bail};
 use serde_json::json;
 
 use crate::cli::{
-    BackoffArg, CommentArgs, CreateArgs, EditArgs, ExhaustedArg, FlushArgs, Global, StateArgs,
-    WriteArgs,
+    BackoffArg, CommentArgs, CreateArgs, EditArgs, ExhaustedArg, FlushArgs, Global, MergeArgs,
+    StateArgs, WriteArgs,
 };
 use crate::context::{Context, Target, rkey_of};
 use crate::session::{self, Opened};
@@ -16,8 +16,8 @@ use crate::ui::Ui;
 const MAX_WAIT: Duration = Duration::from_secs(30);
 const MAX_DELAY: Duration = Duration::from_secs(8);
 
-pub fn policy_of(args: &WriteArgs) -> tangled::write::WritePolicy {
-    let attempts = args.retries.max(1);
+pub fn policy_of(args: &WriteArgs, default_attempts: usize) -> tangled::write::WritePolicy {
+    let attempts = args.retries.unwrap_or(default_attempts).max(1);
     let delay = Duration::from_millis(args.retry_delay);
     let backoff = match args.backoff {
         BackoffArg::None => tangled::write::Backoff::None,
@@ -58,11 +58,37 @@ pub fn policy_of(args: &WriteArgs) -> tangled::write::WritePolicy {
 }
 
 fn writing(opened: &Opened, global: &Global, args: &WriteArgs) -> anyhow::Result<tangled::Tangled> {
-    let mut client = opened.client.with_write_policy(policy_of(args));
+    writing_with(opened, global, policy_of(args, 1))
+}
+
+fn writing_with(
+    opened: &Opened,
+    global: &Global,
+    policy: tangled::write::WritePolicy,
+) -> anyhow::Result<tangled::Tangled> {
+    let mut client = opened.client.with_write_policy(policy);
     if let Some(knot) = &global.knot_url {
         client = client.with_knot(knot)?;
     }
     Ok(client)
+}
+
+fn attestation_of(
+    opened: &Opened,
+    attestation: &tangled::write::Attestation,
+) -> anyhow::Result<serde_json::Value> {
+    Ok(match attestation {
+        tangled::write::Attestation::Attested { uri } => {
+            json!({ "state": "attested", "uri": uri })
+        }
+        tangled::write::Attestation::Unattested { cause } => {
+            json!({ "state": "missing", "error": cause.to_string() })
+        }
+        tangled::write::Attestation::Deferred(pending) => {
+            store::update_pending(opened.did(), |all| all.push(pending.clone()))?;
+            json!({ "state": "deferred", "rkey": pending.rkey })
+        }
+    })
 }
 
 fn finish(
@@ -74,22 +100,7 @@ fn finish(
     result: tangled::Result<tangled::write::Written>,
 ) -> anyhow::Result<()> {
     let written = result?;
-    let (attestation, pending) = match &written.attestation {
-        tangled::write::Attestation::Attested { uri } => {
-            (json!({ "state": "attested", "uri": uri }), None)
-        }
-        tangled::write::Attestation::Unattested { cause } => (
-            json!({ "state": "missing", "error": cause.to_string() }),
-            None,
-        ),
-        tangled::write::Attestation::Deferred(pending) => (
-            json!({ "state": "deferred", "rkey": pending.rkey }),
-            Some(pending.clone()),
-        ),
-    };
-    if let Some(pending) = pending {
-        store::update_pending(opened.did(), |all| all.push(pending))?;
-    }
+    let attestation = attestation_of(opened, &written.attestation)?;
     if args.json {
         let out = json!({
             "uri": written.uri,
@@ -229,6 +240,98 @@ pub async fn set_state(
     }
     let url = context.ticket_url(Some(&target), kind, &uri);
     finish(&context.ui, &opened, &args.write, state, url, result)
+}
+
+pub async fn merge(context: &Context, global: &Global, args: MergeArgs) -> anyhow::Result<()> {
+    let message = args
+        .message
+        .map(|body| body.text(&context.ui))
+        .transpose()?;
+    let opened = session::open(context, global).await?;
+    let (uri, target) = ticket_target(context, &args.id).await?;
+    let attempts = tangled::pulls::MERGE_POLICY.knot.max_attempts;
+    let client = writing_with(&opened, global, policy_of(&args.write, attempts))?;
+    let pulls = client.repo(&target.did).pulls();
+    let id = rkey(&uri)?;
+    let url = context.ticket_url(Some(&target), tangled_render::Kind::Pull, &uri);
+    if args.manual {
+        let result = pulls.mark_merged(&id).send().await;
+        if let Err(tangled::Error::Unchanged { .. }) = result {
+            bail!("{id} is already merged");
+        }
+        return finish(
+            &context.ui,
+            &opened,
+            &args.write,
+            "marked as merged",
+            url,
+            result,
+        );
+    }
+    let result = pulls
+        .merge(&id)
+        .style(args.style)
+        .maybe_message(message.filter(|message| !crate::stdin::is_blank(message)))
+        .maybe_author(args.author)
+        .send()
+        .await;
+    let merged = match result {
+        Ok(merged) => merged,
+        Err(error @ tangled::Error::MergedNotMarked { .. }) => {
+            writeln!(
+                context.ui.hint(),
+                "the code is on the target branch; to mark the pull request as merged, run `tangled pr merge {} --manual`",
+                args.id
+            )?;
+            return Err(error.into());
+        }
+        Err(error @ tangled::Error::MaybeWritten { .. }) => {
+            writeln!(
+                context.ui.hint(),
+                "the merge may have happened; look at the target branch before you run it again"
+            )?;
+            return Err(error.into());
+        }
+        Err(error) => return Err(error.into()),
+    };
+    if args.write.json {
+        let written = &merged.ticket;
+        let out = json!({
+            "style": merged.style,
+            "branch": merged.branch,
+            "target": merged.target.to_string(),
+            "head": merged.head.to_string(),
+            "version": merged.version,
+            "ticket": {
+                "uri": written.uri,
+                "cid": written.cid,
+                "attestation": attestation_of(&opened, &written.attestation)?,
+            },
+            "url": url,
+        });
+        writeln!(
+            context.ui.stdout(),
+            "{}",
+            serde_json::to_string_pretty(&out)?
+        )?;
+        return Ok(());
+    }
+    writeln!(
+        context.ui.stdout(),
+        "merged {} into {} with {}, on top of {}",
+        merged.head,
+        merged.branch,
+        merged.style,
+        merged.target
+    )?;
+    finish(
+        &context.ui,
+        &opened,
+        &args.write,
+        "marked as merged",
+        url,
+        Ok(merged.ticket),
+    )
 }
 
 pub async fn delete(context: &Context, global: &Global, args: StateArgs) -> anyhow::Result<()> {

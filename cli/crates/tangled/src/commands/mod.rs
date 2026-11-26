@@ -70,6 +70,7 @@ async fn run_pr(context: &Context, global: &Global, command: PrCommand) -> anyho
         PrCommand::Edit(args) => write::edit(context, global, kind, args).await,
         PrCommand::Close(args) => write::set_state(context, global, kind, "closed", args).await,
         PrCommand::Reopen(args) => write::set_state(context, global, kind, "open", args).await,
+        PrCommand::Merge(args) => write::merge(context, global, args).await,
     }
 }
 

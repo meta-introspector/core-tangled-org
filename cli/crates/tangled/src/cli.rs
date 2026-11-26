@@ -316,6 +316,8 @@ pub enum PrCommand {
     Close(StateArgs),
     #[command(about = "Reopen a closed pull request")]
     Reopen(StateArgs),
+    #[command(about = "Merge a pull request into its target branch")]
+    Merge(MergeArgs),
 }
 
 fn order_parser() -> impl clap::builder::TypedValueParser<Value = tangled::params::Direction> {
@@ -391,11 +393,10 @@ pub enum ExhaustedArg {
 pub struct WriteArgs {
     #[arg(
         long,
-        default_value_t = 1,
         value_name = "N",
-        help = "Attempts per step before giving up; 1 never retries"
+        help = "Attempts per step before giving up; 1 never retries [default: 1, or 4 for `pr merge`]"
     )]
-    pub retries: usize,
+    pub retries: Option<usize>,
     #[arg(long, value_enum, default_value_t = BackoffArg::Exponential, help = "How long to wait between attempts")]
     pub backoff: BackoffArg,
     #[arg(
@@ -463,6 +464,77 @@ pub struct StateArgs {
     pub id: String,
     #[command(flatten)]
     pub write: WriteArgs,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct MergeArgs {
+    #[arg(value_name = "ID", help = "Number, tangled url or at-uri")]
+    pub id: String,
+    #[arg(
+        short,
+        long,
+        value_parser = merge_style_parser(),
+        default_value = "rebase",
+        help = "How to put the commits on the target branch"
+    )]
+    pub style: tangled::models::MergeStyle,
+    #[arg(
+        short,
+        long,
+        help = "Message of the merge commit, or - to read from stdin [default: Merge pull request #ID, then the title]"
+    )]
+    pub message: Option<crate::stdin::Body>,
+    #[arg(
+        long,
+        value_name = "NAME <EMAIL>",
+        value_parser = author_parser,
+        help = "Author of the merge commit [default: the committer of the server]"
+    )]
+    pub author: Option<(String, String)>,
+    #[arg(
+        long,
+        conflicts_with_all = ["style", "message", "author"],
+        help = "Only mark the pull request as merged, for code that is already on the target branch"
+    )]
+    pub manual: bool,
+    #[command(flatten)]
+    pub write: WriteArgs,
+}
+
+fn merge_style_parser() -> impl clap::builder::TypedValueParser<Value = tangled::models::MergeStyle>
+{
+    let visible = tangled::models::MergeStyle::ALL.map(|style| {
+        let help = match style {
+            tangled::models::MergeStyle::Merge => "Make a merge commit",
+            _ => "Put the commits on top of the target branch",
+        };
+        clap::builder::PossibleValue::new(style.as_str()).help(help)
+    });
+    let hidden = [
+        "rebase-merge",
+        "squash-rebase",
+        "squash-rebase-merge",
+        "fast-forward-only",
+    ]
+    .map(|name| clap::builder::PossibleValue::new(name).hide(true));
+    clap::builder::PossibleValuesParser::new(visible.into_iter().chain(hidden))
+        .try_map(|style| style.parse::<tangled::models::MergeStyle>())
+}
+
+fn author_parser(raw: &str) -> Result<(String, String), String> {
+    let (name, rest) = raw
+        .trim()
+        .split_once('<')
+        .ok_or_else(|| "write the author as `Name <email>`".to_owned())?;
+    let email = rest
+        .strip_suffix('>')
+        .ok_or_else(|| "write the author as `Name <email>`".to_owned())?
+        .trim();
+    let name = name.trim();
+    if name.is_empty() || email.is_empty() {
+        return Err("write the author as `Name <email>`".to_owned());
+    }
+    Ok((name.to_owned(), email.to_owned()))
 }
 
 #[derive(Debug, clap::Args)]
