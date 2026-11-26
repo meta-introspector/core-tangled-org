@@ -44,11 +44,11 @@
 		text
 			? hydratable(`markup:${id}`, async () => {
 					if (!budget) return false;
-					serverHtml = await renderOnServer(budget, text.length, () => ({
+					serverHtml = await renderOnServer(budget, {
 						kind: "markup",
 						source: text,
 						ctx: options
-					}));
+					});
 					return serverHtml !== null;
 				})
 			: false

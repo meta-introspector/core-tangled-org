@@ -1,6 +1,6 @@
 import type { ResourceUri } from "@atcute/lexicons/syntax";
 import { createBobbinClient } from "#lib/api/client.ts";
-import { renderedInPage, type RepoBlobView } from "#lib/api/blob.ts";
+import type { RepoBlobView } from "#lib/api/blob.ts";
 import { count } from "#lib/api/count.ts";
 import { getStarRkey } from "#lib/api/graph.ts";
 import { orNull, settle, stream } from "#lib/api/load.ts";
@@ -12,6 +12,7 @@ import {
 	NO_COMMENTS,
 	type CommentPage
 } from "#lib/components/comment/comments.ts";
+import { highlightedInPage } from "#lib/components/repo/pierre.ts";
 import { loadStringBlob } from "#lib/server/blob.ts";
 import { stringPreview } from "#lib/seo/og.ts";
 import type { PageServerLoad } from "./$types";
@@ -60,7 +61,7 @@ export const load: PageServerLoad = async (event) => {
 			string: record.value,
 			preview: stringPreview(contents),
 			editContents: isOwner && event.url.searchParams.has("edit") ? contents : null,
-			blob: event.isDataRequest ? blob : renderedInPage(blob),
+			blob: event.isDataRequest ? blob : await highlightedInPage(blob),
 			comments,
 			isOwner
 		};

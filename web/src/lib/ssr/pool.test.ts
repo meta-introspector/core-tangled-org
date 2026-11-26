@@ -80,8 +80,8 @@ describe("render pool", () => {
 		const busy = Array.from({ length: 16 }, (_, i) => render(slow(`queue${i}-`), 60_000));
 		const task = markup("**waited too long**")();
 		expect(await render(task, 30, {})).toBeNull();
-		expect(await render(task, 60_000)).toContain("<strong>waited too long</strong>");
 		await Promise.all(busy);
+		expect(await render(task, 60_000)).toContain("<strong>waited too long</strong>");
 	});
 
 	it("gives up on a render no worker takes in time, however long its timeout", async () => {

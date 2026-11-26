@@ -2,10 +2,11 @@
 
 import type { FileDiffOptions, FileOptions, VirtualFileMetrics } from "@pierre/diffs";
 import { browser } from "$app/env";
-import { textCheck } from "#lib/api/blob.ts";
+import { canRenderInPage, renderedInPage, textCheck, type RepoBlobView } from "#lib/api/blob.ts";
 import diffShadowCSS from "#lib/components/repo/pierreDiff.css?raw";
 import { remToPx } from "#lib/rem.ts";
-import { renderOnServer, type SsrBudget } from "#lib/ssr/render.ts";
+import { baseName } from "#lib/components/repo/urls.ts";
+import { freshBudget, renderOnServer, type SsrBudget } from "#lib/ssr/render.ts";
 import { getSharedHighlighter, SYNTAX_THEME_NAME } from "#lib/syntax.ts";
 import type { WorkerPoolManager } from "@pierre/diffs/worker";
 import type { Fetch } from "#lib/fetch.ts";
@@ -84,12 +85,19 @@ export const prerenderFile = (
 ): Promise<string | null> =>
 	contents === null
 		? Promise.resolve(null)
-		: renderOnServer(budget, contents.length, () => ({
+		: renderOnServer(budget, {
 				kind: "file",
 				name,
 				contents,
 				options: pierreFileOptions(false)
-			}));
+			});
+
+// the page data drops the text, so mark a blob only when the server really highlighted it
+export const highlightedInPage = async (blob: RepoBlobView): Promise<RepoBlobView> => {
+	if (!canRenderInPage(blob)) return blob;
+	const html = await prerenderFile(freshBudget(), baseName(blob.path), blob.contents);
+	return html === null ? blob : renderedInPage(blob);
+};
 
 // lazy dynamic imports: pierre's worker bundle trips vite's dev dependency optimizer
 let workerPoolPromise: Promise<WorkerPoolManager | undefined> | undefined;
