@@ -17,12 +17,12 @@ const repo: RepoInfo = {
 	private: true
 };
 
-it("keeps private forks private and on the source knot", () => {
+it("offers a knot picker but no public visibility for private forks", () => {
 	const { body } = render(RepoForkForm, {
 		props: { repo, bobbinUrl: "https://bobbin.example" },
 		context: new Map([[AUTH_KEY, { accounts: [] } as unknown as Auth]])
 	});
 	expect(body).toContain("Forks of private repositories are private.");
-	expect(body).toContain("source.knot.example");
-	expect(body).not.toContain("Select a knot");
+	expect(body).toContain("Select a knot");
+	expect(body).not.toContain('name="visibility"');
 });

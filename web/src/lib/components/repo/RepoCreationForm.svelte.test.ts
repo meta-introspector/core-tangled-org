@@ -6,6 +6,9 @@ import { AUTH_KEY } from "#lib/auth.svelte.ts";
 import RepoCreationForm from "#lib/components/repo/RepoCreationForm.svelte";
 
 vi.mock("$app/state", () => ({ page: { data: {} } }));
+vi.mock("#lib/api/actAs.ts", () => ({
+	getOrCreateDelegatedSession: async () => ({ sub: "did:plc:org" })
+}));
 vi.mock("#lib/api/delegation.ts", () => ({
 	listDelegatedAccounts: async () => [
 		{ did: "did:plc:org", handle: "org.test", grantedAt: "2026-01-01T00:00:00Z" }
@@ -25,7 +28,7 @@ afterEach(async () => {
 	component = undefined;
 });
 
-const openForm = (privateForkKnot?: string) => {
+const openForm = (privateSourceKnot?: string) => {
 	const auth = {
 		currentUser: user,
 		accounts: [user],
@@ -33,6 +36,7 @@ const openForm = (privateForkKnot?: string) => {
 		hasAccount: () => false,
 		bobbinUrl: "https://bobbin.test"
 	};
+	const submit = vi.fn().mockRejectedValue(new Error("stop after submit"));
 	component = mount(RepoCreationForm, {
 		target: document.body,
 		context: new Map([[AUTH_KEY, auth]]),
@@ -40,14 +44,15 @@ const openForm = (privateForkKnot?: string) => {
 			initial: { name: "project", description: "" },
 			icon: GitFork,
 			canBePrivate: true,
-			privateForkKnot,
+			privateSourceKnot,
 			delegationDid: "did:web:delegation.test",
 			ownerHandle: "org.test",
-			submit: vi.fn(),
+			submit,
 			submitLabel: "Save repository",
 			pendingLabel: "Saving repository…"
 		}
 	});
+	return submit;
 };
 
 it("leaves organization members unchecked when forking a private repository", async () => {
@@ -62,4 +67,32 @@ it("still preselects organization members for ordinary private repository creati
 	openForm();
 	await page.getByRole("radio", { name: "Private" }).click();
 	await expect.element(page.getByRole("checkbox", { name: "Select bob.test" })).toBeChecked();
+});
+
+it("defaults to the upstream knot but allows retrying a private fork on another knot", async () => {
+	const submit = openForm("source-knot.test");
+	await expect.element(page.getByRole("radio", { name: "source-knot.test" })).toBeChecked();
+	const retry = page.getByRole("button", { name: "Retry import" });
+	await expect.element(retry).not.toBeInTheDocument();
+
+	await page.getByRole("textbox", { name: "Knot address" }).fill("target-knot.test");
+	await page.getByRole("checkbox", { name: "Remember this knot" }).click();
+	await expect.element(page.getByRole("radio", { name: "Public" })).not.toBeInTheDocument();
+	await page.getByRole("button", { name: "Save repository" }).click();
+	await expect
+		.poll(() => submit)
+		.toHaveBeenCalledWith(
+			expect.objectContaining({ knot: "target-knot.test", private: true }),
+			expect.objectContaining({ retryImport: false })
+		);
+	await retry.click();
+	await expect
+		.poll(() => submit)
+		.toHaveBeenLastCalledWith(
+			expect.objectContaining({ knot: "target-knot.test", private: true }),
+			expect.objectContaining({
+				retryImport: true,
+				controller: expect.objectContaining({ did: user.did })
+			})
+		);
 });

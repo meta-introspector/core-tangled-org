@@ -112,6 +112,10 @@ const load = async ({
 		return { uri: "at://did:plc:repo/org.tangled.repo.manifest/self" };
 	});
 	const pingIndexNow = vi.fn();
+	const mintLink = vi.fn(async () => ({
+		url: "https://source.test/did:plc:upstream#tangled-read=first"
+	}));
+	vi.doMock("#lib/api/knotLink.ts", () => ({ mintLink }));
 	const declareRepo = vi.fn(async () => {
 		events.push("spindle:declare");
 		if (spindleError) throw spindleError;
@@ -183,6 +187,7 @@ const load = async ({
 		leaseOnce,
 		getRepoByRepoDid,
 		pingIndexNow,
+		mintLink,
 		declareRepo
 	};
 };
@@ -260,7 +265,7 @@ describe("repository creation", () => {
 
 		await api.createRepo(agent, "https://bobbin.test", {
 			...input,
-			forkOf: "did:plc:upstream"
+			forkOf: { did: "did:plc:upstream" }
 		});
 
 		const forkReads = listBranches.mock.calls.filter(([, { repo }]) => repo === "did:plc:repo");
@@ -272,7 +277,7 @@ describe("repository creation", () => {
 
 		await api.createRepo(agent, "https://bobbin.test", {
 			...input,
-			forkOf: "did:plc:upstream"
+			forkOf: { did: "did:plc:upstream" }
 		});
 
 		const forkReads = listBranches.mock.calls.filter(([, { repo }]) => repo === "did:plc:repo");
@@ -345,7 +350,7 @@ describe("repository creation", () => {
 		await api.createRepo(agent, "https://bobbin.test", {
 			...input,
 			name: "fork",
-			forkOf: "did:plc:upstream"
+			forkOf: { did: "did:plc:upstream" }
 		});
 
 		expect(knotInputs[0]).toMatchObject({
@@ -640,5 +645,123 @@ describe("default branch names", () => {
 	])("rejects %j", async (branch) => {
 		const { api } = await load();
 		expect(api.branchNameProblem(branch)).toBeTypeOf("string");
+	});
+});
+
+describe("private forks", () => {
+	const forkOf = {
+		did: "did:plc:upstream" as Did,
+		privateSource: { knot: "source.test", agent: async () => agent }
+	};
+	const orgAgent = { sub: "did:plc:org" } as unknown as OAuthUserAgent;
+	const fork = {
+		...input,
+		ownerDid: "did:plc:org" as Did,
+		ownerHandle: "org.test",
+		spindle: undefined,
+		forkOf
+	};
+
+	it("uses the source reader to mint and the destination owner to create a private copy", async () => {
+		const { api, mintLink, knotInputs, knotAgents, pocketPut } = await load();
+		await api.createRepo(orgAgent, "https://bobbin.test", fork);
+
+		expect(mintLink).toHaveBeenCalledExactlyOnceWith(
+			agent,
+			"source.test",
+			forkOf.did,
+			"org.tangled.git.uploadPack",
+			{}
+		);
+		expect(knotAgents).toEqual([orgAgent]);
+		expect(knotInputs[0]).toMatchObject({
+			private: true,
+			source: {
+				$type: "org.tangled.repo.createRepo#sourceLink",
+				uri: "https://source.test/did:plc:upstream#tangled-read=first"
+			}
+		});
+		expect(knotInputs[0]).not.toHaveProperty("retryImport");
+		expect(pocketPut.mock.calls[0][3]).toEqual({
+			$type: "org.tangled.repo.declaration",
+			repo: "did:plc:repo",
+			createdAt: expect.any(String)
+		});
+	});
+
+	it("keeps private forks on the same knot on the tangled source flow", async () => {
+		const { api, mintLink, knotInputs } = await load();
+		await api.createRepo(orgAgent, "https://bobbin.test", {
+			...fork,
+			knot: "did:web:source.test"
+		});
+
+		expect(mintLink).not.toHaveBeenCalled();
+		expect(knotInputs[0]).toMatchObject({
+			private: true,
+			source: { $type: "org.tangled.repo.defs#sourceTangled", did: forkOf.did }
+		});
+	});
+
+	it("mints again on retry without checking the existing name or rewriting the declaration", async () => {
+		const { api, mintLink, getRepoByName, pocketRead, pocketPut, knotInputs, declareRepo } =
+			await load();
+		await api.createRepo(orgAgent, "https://bobbin.test", fork);
+		pocketRead.mockResolvedValue({ repo: "did:plc:repo" });
+		mintLink.mockResolvedValueOnce({
+			url: "https://source.test/did:plc:upstream#tangled-read=second"
+		});
+		await api.createRepo(orgAgent, "https://bobbin.test", {
+			...fork,
+			retryImport: true,
+			spindle: "spindle.test"
+		});
+
+		expect(mintLink).toHaveBeenCalledTimes(2);
+		expect(getRepoByName).toHaveBeenCalledTimes(1);
+		expect(pocketRead).toHaveBeenCalledTimes(1);
+		expect(pocketPut).toHaveBeenCalledTimes(1);
+		expect(declareRepo).not.toHaveBeenCalled();
+		expect(knotInputs[1]).toMatchObject({
+			name: knotInputs[0].name,
+			private: true,
+			retryImport: true,
+			source: {
+				$type: "org.tangled.repo.createRepo#sourceLink",
+				uri: "https://source.test/did:plc:upstream#tangled-read=second"
+			}
+		});
+	});
+
+	it("does not create a same-knot fork when the caller requests a retry", async () => {
+		const { api, mintLink, knotInputs } = await load();
+		await expect(
+			api.createRepo(orgAgent, "https://bobbin.test", {
+				...fork,
+				knot: "did:web:source.test",
+				retryImport: true
+			})
+		).rejects.toThrow("Only private forks on another knot can be retried here.");
+		expect(mintLink).not.toHaveBeenCalled();
+		expect(knotInputs).toEqual([]);
+	});
+
+	it("does not attempt a retry without the source reader's permission", async () => {
+		const { api, mintLink, knotInputs, pocketPut } = await load();
+		mintLink.mockRejectedValueOnce(new Error("no source access"));
+		await expect(
+			api.createRepo(orgAgent, "https://bobbin.test", { ...fork, retryImport: true })
+		).rejects.toThrow("Could not get read access from source.test.");
+		expect(knotInputs).toEqual([]);
+		expect(pocketPut).not.toHaveBeenCalled();
+	});
+
+	it("does not expose a credential echoed in a destination error", async () => {
+		const { api } = await load({ createError: new Error("#tangled-read=first") });
+		const result = await api
+			.createRepo(orgAgent, "https://bobbin.test", fork)
+			.catch((error: Error) => error);
+		expect(result).toEqual(new Error("knot.test could not start the private fork."));
+		expect(result).not.toHaveProperty("cause");
 	});
 });

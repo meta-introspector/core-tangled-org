@@ -1,9 +1,9 @@
 import { ClientResponseError, ok } from "@atcute/client";
 import type { Datetime, Did } from "@atcute/lexicons/syntax";
-import { didOf, recordKeyOf } from "#lib/api/syntax.ts";
+import { didOf, knotOf, nsidOf, recordKeyOf } from "#lib/api/syntax.ts";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitIndexedRecord } from "#lib/api/awaitRecord.ts";
-import { hostForKnot, serviceUrlFor, spindleHostFor } from "#lib/api/_request.ts";
+import { hostForKnot, serviceUrlFor, spindleHostFor, tryHostForKnot } from "#lib/api/_request.ts";
 import {
 	createAuthenticatedBobbinClient,
 	createBobbinClient,
@@ -11,8 +11,12 @@ import {
 } from "#lib/api/client.ts";
 import { getBrowserAuth } from "#lib/auth.svelte.ts";
 import { branches } from "#lib/api/knotmirror.ts";
+import { mintLink } from "#lib/api/knotLink.ts";
 import { declareRepo } from "#lib/api/pipelineActions.ts";
-import { mainSchema as createRepoSchema } from "#lib/api/lexicons/types/org/tangled/repo/createRepo.ts";
+import {
+	mainSchema as createRepoSchema,
+	type $input as CreateRepoKnotInput
+} from "#lib/api/lexicons/types/org/tangled/repo/createRepo.ts";
 import type { Main as DeclarationRecord } from "#lib/api/lexicons/types/org/tangled/repo/declaration.ts";
 import { mainSchema as deleteRepoSchema } from "#lib/api/lexicons/types/org/tangled/repo/deleteRepo.ts";
 import { createRecord, deleteRecord, type WrittenRecord } from "#lib/api/write.ts";
@@ -29,6 +33,7 @@ const MIRROR_BUDGET_MS = 30_000;
 const PRIVATE_VISIBILITY_BUDGET_MS = 75_000;
 const MIRROR_FIRST_POLL_MS = 250;
 const MIRROR_LAST_POLL_MS = 2_000;
+const UPLOAD_PACK = nsidOf("org.tangled.git.uploadPack");
 
 export interface RepoCreationInput {
 	ownerDid: Did;
@@ -38,8 +43,12 @@ export interface RepoCreationInput {
 	defaultBranch?: string;
 	knot: string;
 	spindle?: string;
-	forkOf?: Did;
+	forkOf?: {
+		did: Did;
+		privateSource?: { knot: string; agent: () => Promise<OAuthUserAgent> };
+	};
 	private?: boolean;
+	retryImport?: boolean;
 }
 
 export interface CreatedRepo {
@@ -179,13 +188,24 @@ const deleteKnotRepo = async (
 	return `the repository on ${knotHost} could not be reverted: ${lastError}`;
 };
 
+const forkKnotHost = (knot: string) => {
+	const host = tryHostForKnot(knot);
+	return host ? URL.parse(serviceUrlFor(host))?.host : undefined;
+};
+
+export const isCrossKnotFork = (source: string, target: string): boolean => {
+	const from = forkKnotHost(source);
+	const to = forkKnotHost(target);
+	return !!from && !!to && from !== to;
+};
+
 export const createRepo = async (
 	agent: OAuthUserAgent,
 	bobbinUrl: string,
 	input: RepoCreationInput
 ): Promise<CreatedRepo> => {
 	const name = validateRepoName(input.name);
-	const rkey = name.toLowerCase();
+	const rkey = recordKeyOf(name.toLowerCase());
 	const description = input.description?.trim() || undefined;
 	const spindleAddress = input.spindle?.trim();
 	const spindle = spindleAddress ? spindleHostFor(spindleAddress) : undefined;
@@ -199,20 +219,44 @@ export const createRepo = async (
 	if (!input.knot) throw new Error("Select a knot.");
 	if (agent.sub !== input.ownerDid) throw new Error("The active account changed. Try again.");
 
+	const knotHost = hostForKnot(input.knot);
+	const fork = input.forkOf;
+	const privateSource = fork?.privateSource;
+	const sourceHost = privateSource && forkKnotHost(privateSource.knot);
+	if (privateSource && !sourceHost) throw new Error("The source repository has no valid knot.");
+	const crossKnot = !!sourceHost && sourceHost !== forkKnotHost(knotHost);
+	const makePrivate = Boolean(input.private || privateSource);
+	if (input.retryImport && !crossKnot)
+		throw new Error("Only private forks on another knot can be retried here.");
+
 	const pocket = createAuthenticatedBobbinClient(
 		{ bobbinUrl, pocketServiceDid: getBrowserAuth()?.pocketServiceDid },
 		agent
 	);
-	if (await nameTaken(agent, pocket, recordKeyOf(rkey), Boolean(input.private)))
+	if (!input.retryImport && (await nameTaken(agent, pocket, rkey, makePrivate)))
 		throw new Error(
 			`A repository named "${name}" already exists in your account. Choose another name.`
 		);
 
 	const createdAt = new Date().toISOString() as Datetime;
-	const knot = createBobbinClient({
-		serviceUrl: serviceUrlFor(hostForKnot(input.knot)),
-		agent
-	});
+	const knot = createBobbinClient({ serviceUrl: serviceUrlFor(knotHost), agent });
+	let source: CreateRepoKnotInput["source"];
+	if (fork && privateSource && sourceHost && crossKnot) {
+		try {
+			const link = await mintLink(
+				await privateSource.agent(),
+				knotOf(sourceHost),
+				didOf(fork.did),
+				UPLOAD_PACK,
+				{}
+			);
+			source = { $type: "org.tangled.repo.createRepo#sourceLink", uri: link.url };
+		} catch {
+			throw new Error(`Could not get read access from ${sourceHost}.`);
+		}
+	} else if (fork) {
+		source = { $type: "org.tangled.repo.defs#sourceTangled", did: fork.did };
+	}
 	const created = await ok(
 		knot.xrpc.call(createRepoSchema, {
 			input: {
@@ -221,21 +265,21 @@ export const createRepo = async (
 				...(input.defaultBranch ? { defaultBranch: input.defaultBranch } : {}),
 				...(description ? { description } : {}),
 				...(spindle ? { spindle: serviceDidForHost(spindle) as Did } : {}),
-				...(input.private ? { private: true } : {}),
-				...(input.forkOf
-					? {
-							source: {
-								$type: "org.tangled.repo.defs#sourceTangled",
-								did: input.forkOf
-							}
-						}
-					: {})
+				...(makePrivate ? { private: true } : {}),
+				...(input.retryImport ? { retryImport: true } : {}),
+				...(source ? { source } : {})
 			}
 		})
 	).catch((cause: unknown) => {
+		if (crossKnot)
+			throw new Error(
+				input.retryImport
+					? `${knotHost} could not retry the import. Check that the failed fork uses this name and knot.`
+					: `${knotHost} could not start the private fork.`
+			);
 		if (cause instanceof ClientResponseError && cause.error === "InvalidRequest") {
 			throw new Error(
-				`${hostForKnot(input.knot)} rejected the repository settings. Check the name and default branch.`,
+				`${knotHost} rejected the repository settings. Check the name and default branch.`,
 				{ cause }
 			);
 		}
@@ -246,49 +290,50 @@ export const createRepo = async (
 		throw new Error("Knot failed to mint a repo DID. The knot may need to be upgraded.");
 	}
 
-	let written: WrittenRecord | undefined;
-	try {
-		const declaration: DeclarationRecord = {
-			$type: "org.tangled.repo.declaration",
-			repo: repoDid,
-			createdAt
-		};
-		if (input.private) {
-			await putPocketRecord(pocket, DECLARATION_COLLECTION, recordKeyOf(rkey), declaration);
-		} else {
-			written = await createRecord(
-				agent,
-				DECLARATION_COLLECTION,
-				declaration,
-				recordKeyOf(rkey)
+	if (!input.retryImport) {
+		let written: WrittenRecord | undefined;
+		try {
+			const declaration: DeclarationRecord = {
+				$type: "org.tangled.repo.declaration",
+				repo: repoDid,
+				createdAt
+			};
+			if (makePrivate) {
+				await putPocketRecord(pocket, DECLARATION_COLLECTION, rkey, declaration);
+			} else {
+				written = await createRecord(agent, DECLARATION_COLLECTION, declaration, rkey);
+				await awaitIndexedRecord(createBobbinClient({ serviceUrl: bobbinUrl }), written);
+			}
+		} catch (cause) {
+			const writtenCid = written?.cid;
+			const recordRollback = writtenCid
+				? await revertDeclaration(() =>
+						deleteRecord(agent, DECLARATION_COLLECTION, rkey, writtenCid)
+					)
+				: null;
+			// a failed putPocketRecord can still land and hold the name
+			const pocketRollback = makePrivate
+				? await revertDeclaration(() =>
+						deletePocketRecord(pocket, DECLARATION_COLLECTION, rkey)
+					)
+				: null;
+			const knotRollback = recordRollback
+				? null
+				: await deleteKnotRepo(agent, input, repoDid);
+			const rollback = [recordRollback, pocketRollback, knotRollback]
+				.filter(Boolean)
+				.join("; ");
+			throw new Error(
+				`Failed to create repository: ${messageOf(cause)}${rollback ? `. Also, ${rollback}.` : ""}`,
+				{ cause }
 			);
-			await awaitIndexedRecord(createBobbinClient({ serviceUrl: bobbinUrl }), written);
 		}
-	} catch (cause) {
-		const writtenCid = written?.cid;
-		const recordRollback = writtenCid
-			? await revertDeclaration(() =>
-					deleteRecord(agent, DECLARATION_COLLECTION, recordKeyOf(rkey), writtenCid)
-				)
-			: null;
-		// a failed putPocketRecord can still land and hold the name
-		const pocketRollback = input.private
-			? await revertDeclaration(() =>
-					deletePocketRecord(pocket, DECLARATION_COLLECTION, recordKeyOf(rkey))
-				)
-			: null;
-		const knotRollback = recordRollback ? null : await deleteKnotRepo(agent, input, repoDid);
-		const rollback = [recordRollback, pocketRollback, knotRollback].filter(Boolean).join("; ");
-		throw new Error(
-			`Failed to create repository: ${messageOf(cause)}${rollback ? `. Also, ${rollback}.` : ""}`,
-			{ cause }
-		);
 	}
 
 	let spindleError: string | undefined;
-	if (input.private) {
+	if (makePrivate) {
 		await leaseOnce(agent, { repoDid, knot: input.knot });
-		if (spindle) {
+		if (!input.retryImport && spindle) {
 			try {
 				await declareRepo(agent, new URL(serviceUrlFor(spindle)), didOf(repoDid));
 			} catch (cause) {
@@ -296,7 +341,7 @@ export const createRepo = async (
 			}
 		}
 	} else {
-		await awaitMirrored(bobbinUrl, repoDid, input.forkOf);
+		await awaitMirrored(bobbinUrl, repoDid, fork?.did);
 		pingIndexNow(`https://tangled.org/${input.ownerHandle}/${name}`);
 	}
 

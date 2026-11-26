@@ -2,6 +2,7 @@
 	import type { Did } from "@atcute/lexicons/syntax";
 	import GitFork from "$icon/git-fork";
 	import { createRepo } from "#lib/api/repoCreate.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
 	import Card from "#lib/components/ui/Card.svelte";
 	import RepoCreationForm, {
 		type RepoCreationSubmit
@@ -18,14 +19,21 @@
 		delegationDid?: string;
 	} = $props();
 
-	const submit: RepoCreationSubmit = async (values, { user, agent }) => {
+	const auth = getAuth();
+	const submit: RepoCreationSubmit = async (values, { user, agent, controller, retryImport }) => {
 		if (!repo.repoDid)
 			throw new Error("This repository has no repo DID and can't be forked yet.");
 		return createRepo(agent, bobbinUrl, {
 			ownerDid: user.did,
 			ownerHandle: user.handle,
 			...values,
-			forkOf: repo.repoDid as Did
+			forkOf: {
+				did: repo.repoDid as Did,
+				privateSource: repo.private
+					? { knot: repo.knot, agent: () => auth.agentFor(controller.did) }
+					: undefined
+			},
+			retryImport
 		});
 	};
 </script>
@@ -50,7 +58,7 @@
 		<RepoCreationForm
 			class="p-xl"
 			initial={{ name: repo.name, description: repo.description ?? "" }}
-			privateForkKnot={repo.private ? repo.knot : undefined}
+			privateSourceKnot={repo.private ? repo.knot : undefined}
 			{delegationDid}
 			submitLabel="Fork repository"
 			pendingLabel="Forking repository…"

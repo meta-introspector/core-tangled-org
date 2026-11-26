@@ -15,6 +15,8 @@
 	export interface RepoCreationContext {
 		user: CurrentUser;
 		agent: OAuthUserAgent;
+		controller: CurrentUser;
+		retryImport: boolean;
 	}
 
 	export type RepoCreationSubmit = (
@@ -46,6 +48,7 @@
 		BRANCH_NAME_MAX_BYTES,
 		awaitRepoShown,
 		branchNameProblem,
+		isCrossKnotFork,
 		validateRepoName
 	} from "#lib/api/repoCreate.ts";
 	import {
@@ -78,7 +81,7 @@
 		icon: Component<SvelteHTMLElements["svg"]>;
 		submit: RepoCreationSubmit;
 		canBePrivate?: boolean;
-		privateForkKnot?: string;
+		privateSourceKnot?: string;
 		delegationDid?: string;
 		ownerHandle?: string;
 		class?: string;
@@ -91,7 +94,7 @@
 		icon,
 		submit,
 		canBePrivate = false,
-		privateForkKnot,
+		privateSourceKnot,
 		delegationDid,
 		ownerHandle,
 		class: className
@@ -151,7 +154,7 @@
 	$effect(() => {
 		const orgDid = ownerIsOrganization ? owner?.did : undefined;
 		const controllerDid = user?.did;
-		const preselectMembers = privateForkKnot === undefined;
+		const preselectMembers = privateSourceKnot === undefined;
 		let current = true;
 		members = [];
 		selectedMembers = [];
@@ -206,13 +209,16 @@
 	const NOTHING_SAVED: Preferences = { knots: [], spindles: [], privateKnots: [] };
 
 	let preferences = $state<Promise<Preferences>>(Promise.resolve(NOTHING_SAVED));
-	let knotChoice = $state("");
+	let knotChoice = $state(untrack(() => privateSourceKnot ?? ""));
 	let knotAddress = $state("");
 	let rememberKnot = $state(true);
 	let spindleChoice = $state("");
 	let spindleAddress = $state("");
 	let rememberSpindle = $state(true);
-	const selectedKnot = $derived(privateForkKnot ?? chosenHost(knotChoice, knotAddress));
+	const selectedKnot = $derived(chosenHost(knotChoice, knotAddress));
+	const canRetryImport = $derived(
+		privateSourceKnot !== undefined && isCrossKnotFork(privateSourceKnot, selectedKnot)
+	);
 	const selectedSpindle = $derived(chosenHost(spindleChoice, spindleAddress));
 	$effect(() => {
 		const did = owner?.did;
@@ -239,13 +245,14 @@
 		};
 	});
 
-	const action = createAction(async () => {
+	const action = createAction(async (retryImport: boolean) => {
 		if (!user) throw new Error("Sign in to continue.");
 		const controller = user;
 		const selectedOwner = owner;
+		const knot = selectedKnot;
 		if (!selectedOwner) throw new Error("Select a repository owner.");
 		const makePrivate =
-			privateForkKnot !== undefined || (canBePrivate && visibility === "private");
+			privateSourceKnot !== undefined || (canBePrivate && visibility === "private");
 		const agent = await agentForOwner(selectedOwner.did);
 		if (auth.currentUser?.did !== controller.did)
 			throw new Error("The active account changed. Try again.");
@@ -254,8 +261,7 @@
 			editSavedServices(ctx, kind, (hosts) =>
 				hosts.includes(host) ? hosts : [...hosts, host]
 			);
-		if (privateForkKnot === undefined && knotChoice === OTHER_SERVICE && rememberKnot)
-			await remember("knots", selectedKnot);
+		if (knotChoice === OTHER_SERVICE && rememberKnot) await remember("knots", knot);
 		const spindleHost = tryHostForKnot(selectedSpindle);
 		if (spindleChoice === OTHER_SERVICE && rememberSpindle && spindleHost)
 			await remember("spindles", spindleHost);
@@ -263,20 +269,20 @@
 			{
 				name,
 				description,
-				knot: selectedKnot,
+				knot,
 				...(showDefaultBranch ? { defaultBranch: defaultBranch.trim() } : {}),
 				...(selectedSpindle ? { spindle: selectedSpindle } : {}),
 				...(makePrivate ? { private: true } : {})
 			},
-			{ user: selectedOwner, agent }
+			{ user: selectedOwner, agent, controller, retryImport }
 		);
 		const home = `/${repo.ownerHandle}/${repo.name.toLowerCase()}`;
 		const ownedByOrganization = organizations.some((org) => org.did === selectedOwner.did);
-		const collaborators = ownedByOrganization ? (selectedMembers as Did[]) : [];
+		const collaborators = ownedByOrganization && !retryImport ? (selectedMembers as Did[]) : [];
 		// the repo exists by now, so a failed grant goes to access settings instead of failing the form
 		const destination =
 			collaborators.length > 0
-				? await addCollaborators(agent, selectedKnot, repo.repoDid, collaborators).then(
+				? await addCollaborators(agent, knot, repo.repoDid, collaborators).then(
 						(failed) => (failed.length === 0 ? home : `${home}/settings/access`),
 						() => `${home}/settings/access`
 					)
@@ -285,7 +291,7 @@
 		if (makePrivate && destination === home) {
 			keepLeaseOn(await auth.agentFor(controller.did), {
 				repoDid: repo.repoDid,
-				knot: selectedKnot,
+				knot,
 				private: true
 			});
 			await awaitRepoShown(auth.bobbinUrl, repo.repoDid);
@@ -302,20 +308,33 @@
 	});
 
 	const makeKnotList = (knots: string[] = []): string[] => [
-		...new Set([page.data.publicConfig?.primaryKnotHostname ?? "", ...knots].filter(Boolean))
+		...new Set(
+			[
+				privateSourceKnot ?? "",
+				page.data.publicConfig?.primaryKnotHostname ?? "",
+				...knots
+			].filter(Boolean)
+		)
 	];
 	const makeSpindleList = (spindles: string[] = []): string[] => [
 		...new Set(
 			[page.data.publicConfig?.primarySpindleHostname ?? "", ...spindles].filter(Boolean)
 		)
 	];
+	const retrying = $derived(action.loading && action.args?.[0] === true);
+	const creating = $derived(action.loading && !retrying);
+	const submitDisabled = $derived(
+		!user || !selectedKnot || !!nameError || !!branchError || membersLoading || action.loading
+	);
 </script>
 
 <form
 	class={className}
 	onsubmit={(event) => {
 		event.preventDefault();
-		if (!action.loading) void action.run();
+		if (submitDisabled) return;
+		const retryImport = event.submitter?.getAttribute("value") === "retry-import";
+		if (!retryImport || canRetryImport) void action.run(retryImport);
 	}}
 >
 	<FormStep step={1} title="Details" description="Basic repository information.">
@@ -420,7 +439,7 @@
 				</Field>
 			{/if}
 
-			{#if privateForkKnot !== undefined}
+			{#if privateSourceKnot !== undefined}
 				<Field label="Visibility" group>
 					<p class="typography-paragraph-small text-foreground-muted">
 						Forks of private repositories are private.
@@ -450,30 +469,21 @@
 				</Field>
 			{/if}
 
-			{#if privateForkKnot !== undefined}
-				<Field label="Knot" group>
-					<p class="typography-paragraph-small text-foreground-muted">
-						{privateForkKnot}
-					</p>
-				</Field>
-			{:else}
-				<Field label="Select a knot" group>
-					<ServicePicker
-						kind="knot"
-						hosts={preferences.then((saved) => makeKnotList(saved.knots))}
-						official={page.data.publicConfig?.primaryKnotHostname ?? ""}
-						bind:choice={knotChoice}
-						bind:address={knotAddress}
-						bind:remember={rememberKnot}
-					/>
-					{#snippet subtitle()}
-						A knot hosts repository data and handles Git operations. You can also
-						<a href={resolve("/settings/knots")} class="underline"
-							>register your own knot</a
-						>.
-					{/snippet}
-				</Field>
-			{/if}
+			<Field label="Select a knot" group>
+				<ServicePicker
+					kind="knot"
+					hosts={preferences.then((saved) => makeKnotList(saved.knots))}
+					official={page.data.publicConfig?.primaryKnotHostname ?? ""}
+					bind:choice={knotChoice}
+					bind:address={knotAddress}
+					bind:remember={rememberKnot}
+				/>
+				{#snippet subtitle()}
+					A knot hosts repository data and handles Git operations. You can also
+					<a href={resolve("/settings/knots")} class="underline">register your own knot</a
+					>.
+				{/snippet}
+			</Field>
 		</div>
 	</FormStep>
 
@@ -523,24 +533,36 @@
 
 	<div class="mt-3xl flex flex-col items-end gap-md">
 		<ErrorAlert label={action.error} class="self-stretch" />
-		<Button
-			variant="primary"
-			type="submit"
-			icon={action.loading ? undefined : icon}
-			aria-busy={action.loading}
-			disabled={!user ||
-				!selectedKnot ||
-				!!nameError ||
-				!!branchError ||
-				membersLoading ||
-				action.loading}
-		>
-			{#if action.loading}
-				<Spinner class={buttonIcon()} />
-				{pendingLabel}
-			{:else}
-				{submitLabel}
+		{#if canRetryImport}
+			<p class="typography-paragraph-small text-foreground-muted">
+				To retry a failed import, use the same owner, name, and knot.
+			</p>
+		{/if}
+		<div class="flex flex-wrap justify-end gap-xs">
+			<Button
+				variant="primary"
+				type="submit"
+				icon={creating ? undefined : icon}
+				aria-busy={creating}
+				disabled={submitDisabled}
+			>
+				{#if creating}
+					<Spinner class={buttonIcon()} />
+					{pendingLabel}
+				{:else}
+					{submitLabel}
+				{/if}
+			</Button>
+			{#if canRetryImport}
+				<Button
+					type="submit"
+					value="retry-import"
+					disabled={submitDisabled}
+					loading={retrying}
+				>
+					Retry import
+				</Button>
 			{/if}
-		</Button>
+		</div>
 	</div>
 </form>
