@@ -4,6 +4,7 @@ use knot_types::{
 };
 use serde::{Deserialize, Serialize, Serializer};
 
+use crate::mention::Mention;
 use crate::ticket::MarkdownBody;
 use crate::{CidString, CreatedAt, RecordError, encoded};
 
@@ -49,18 +50,28 @@ impl CommentRef {
 pub struct CommentMarkup {
     text: MarkdownBody,
     attachments: Option<Vec<crate::attachment::Attachment>>,
+    mentions: Option<Vec<Mention>>,
 }
 
 impl CommentMarkup {
     pub fn new(
         text: MarkdownBody,
         attachments: Option<Vec<crate::attachment::Attachment>>,
+        mentions: Option<Vec<Mention>>,
     ) -> Self {
-        Self { text, attachments }
+        Self {
+            text,
+            attachments,
+            mentions,
+        }
     }
 
     pub fn attachments(&self) -> &[crate::attachment::Attachment] {
         self.attachments.as_deref().unwrap_or(&[])
+    }
+
+    pub fn mentions(&self) -> &[Mention] {
+        self.mentions.as_deref().unwrap_or(&[])
     }
 
     pub fn text(&self) -> &MarkdownBody {
@@ -129,16 +140,20 @@ pub(crate) struct MarkdownEncoding<'a> {
         serialize_with = "crate::attachment::embeds"
     )]
     blobs: &'a Option<Vec<crate::attachment::Attachment>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mentions: &'a Option<Vec<Mention>>,
 }
 
 pub(crate) fn markdown_encoding<'a>(
     text: &'a MarkdownBody,
     blobs: &'a Option<Vec<crate::attachment::Attachment>>,
+    mentions: &'a Option<Vec<Mention>>,
 ) -> MarkdownEncoding<'a> {
     MarkdownEncoding {
         markup_type: MARKDOWN_COLLECTION,
         text,
         blobs,
+        mentions,
     }
 }
 
@@ -178,7 +193,7 @@ impl Serialize for CommentRecord {
         CommentEncoding {
             record_type: comment_collection(),
             subject: ref_encoding(&self.subject, &self.repo),
-            body: markdown_encoding(&self.body.text, &self.body.attachments),
+            body: markdown_encoding(&self.body.text, &self.body.attachments, &self.body.mentions),
             created_at: &self.created_at,
             reply_to: self
                 .reply_to
@@ -210,7 +225,7 @@ mod tests {
         let record = CommentRecord::new(
             squid(),
             subject(),
-            CommentMarkup::new(MarkdownBody::new("kelp").unwrap(), None),
+            CommentMarkup::new(MarkdownBody::new("kelp").unwrap(), None, None),
             None,
             None,
             UnixSeconds::new(1),
@@ -258,7 +273,7 @@ mod tests {
         let record = CommentRecord::new(
             squid(),
             subject(),
-            CommentMarkup::new(MarkdownBody::new("kelp").unwrap(), None),
+            CommentMarkup::new(MarkdownBody::new("kelp").unwrap(), None, None),
             Some(reply.clone()),
             None,
             UnixSeconds::new(1),
@@ -289,7 +304,7 @@ mod tests {
         let record = CommentRecord::new(
             squid(),
             subject(),
-            CommentMarkup::new(MarkdownBody::new("kelp").unwrap(), None),
+            CommentMarkup::new(MarkdownBody::new("kelp").unwrap(), None, None),
             None,
             Some(oid),
             UnixSeconds::new(1),

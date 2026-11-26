@@ -6,6 +6,7 @@ use knot_types::{AccountDid, BranchName, RecordBody, RecordBodyError, RefName, U
 use serde::{Deserialize, Serialize, Serializer};
 
 use crate::comment::{MarkdownEncoding, markdown_encoding};
+use crate::mention::Mention;
 use crate::{CreatedAt, Prose, RecordError, encoded};
 
 pub const TICKET_COLLECTION: &str = "org.tangled.track.ticket";
@@ -170,6 +171,7 @@ pub struct TicketRecord {
     target_branch: Option<TargetBranch>,
     created_at: CreatedAt,
     attachments: Option<Vec<crate::attachment::Attachment>>,
+    mentions: Option<Vec<Mention>>,
     editor: AccountDid,
 }
 
@@ -182,6 +184,7 @@ impl TicketRecord {
         assignees: Option<Vec<AccountDid>>,
         target_branch: Option<TargetBranch>,
         attachments: Option<Vec<crate::attachment::Attachment>>,
+        mentions: Option<Vec<Mention>>,
         created_at: UnixSeconds,
         editor: AccountDid,
     ) -> Result<Self, RecordError> {
@@ -194,6 +197,7 @@ impl TicketRecord {
             target_branch,
             created_at: CreatedAt::at(created_at)?,
             attachments,
+            mentions,
             editor,
         })
     }
@@ -242,7 +246,7 @@ impl Serialize for TicketRecord {
             body: self
                 .body
                 .as_ref()
-                .map(|body| markdown_encoding(body, &self.attachments)),
+                .map(|body| markdown_encoding(body, &self.attachments, &self.mentions)),
             record_type: ticket_collection(),
             title: InlineEncoding {
                 markup_type: INLINE_MARKUP,
@@ -289,6 +293,7 @@ mod tests {
             None,
             None,
             None,
+            None,
             UnixSeconds::new(1_755_090_096),
             editor(),
         )
@@ -307,6 +312,7 @@ mod tests {
         let record = TicketRecord::new(
             sent,
             TicketState::Open,
+            None,
             None,
             None,
             None,

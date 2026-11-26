@@ -15,6 +15,7 @@ pub mod git_refs;
 pub mod grant;
 pub mod label;
 pub mod manifest;
+pub mod mention;
 pub mod mst;
 pub mod proof;
 pub mod pull;

@@ -139,6 +139,7 @@ mod stored_subject_tests {
         let markup = knot_record::comment::CommentMarkup::new(
             knot_record::ticket::MarkdownBody::new("kelp".to_owned()).unwrap(),
             None,
+            None,
         );
         let record = knot_record::comment::CommentRecord::new(
             repo,

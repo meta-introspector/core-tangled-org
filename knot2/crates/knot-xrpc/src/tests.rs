@@ -2559,6 +2559,148 @@ async fn a_served_ticket_round_trips_through_put_record() {
 }
 
 #[tokio::test]
+async fn markdown_mentions_survive_ticket_and_comment_writes() {
+    let (world, repo) = ticket_world().await;
+    let (subject, subject_cid) = Ticket::on(&world, &repo)
+        .opened(&world.stranger, "reference")
+        .await;
+    let mentions = json!([
+        { "$type": "org.tangled.markup.markdown#mentionUser", "handle": "Nel.Pet", "did": world.member.did },
+        { "$type": "org.tangled.markup.markdown#mentionRecord", "label": "issue/1", "record": { "uri": subject, "cid": subject_cid } }
+    ]);
+    for (collection, mut draft) in [
+        (TICKET, ticket_record(&repo, "mentions", "unused")),
+        (COMMENT, comment_record(&subject, &subject_cid, "unused")),
+    ] {
+        let collection = RecordCollection::new(collection).unwrap();
+        draft["body"] =
+            json!({ "$type": MARKUP, "text": "@Nel.Pet #issue/1", "mentions": mentions });
+        let created = ok(create_as(&world, &world.stranger, &repo, &collection, None, draft).await);
+        let uri = uri_of(&created);
+        let cid = cid_of(&created);
+        let served = ok(record_at(&world, &repo, &uri, None).await);
+        assert_eq!(
+            served["value"]["body"]["mentions"], mentions,
+            "create must keep both kinds of binding"
+        );
+
+        let mut edited = served["value"].clone();
+        edited["body"]["text"] = json!("still @Nel.Pet #issue/1");
+        let written = ok(put_as(
+            &world,
+            &world.stranger,
+            &repo,
+            &collection,
+            rkey_of(&uri),
+            json!({ "swapRecord": cid }),
+            edited,
+        )
+        .await);
+        let served = ok(record_at(&world, &repo, &uri, None).await);
+        assert_eq!(
+            served["value"]["body"]["mentions"], mentions,
+            "edits must keep the original DID, URI and CID"
+        );
+
+        let mut cleared = served["value"].clone();
+        cleared["body"]["text"] = json!("plain text");
+        cleared["body"]["mentions"] = json!([]);
+        ok(put_as(
+            &world,
+            &world.stranger,
+            &repo,
+            &collection,
+            rkey_of(&uri),
+            json!({ "swapRecord": cid_of(&written) }),
+            cleared,
+        )
+        .await);
+        let served = ok(record_at(&world, &repo, &uri, None).await);
+        assert!(
+            served["value"]["body"]["mentions"]
+                .as_array()
+                .is_none_or(Vec::is_empty),
+            "removed mentions must not be resurrected"
+        );
+    }
+}
+
+#[tokio::test]
+async fn malformed_markdown_mentions_are_rejected_for_tickets_and_comments() {
+    let (world, repo) = ticket_world().await;
+    let (subject, subject_cid) = Ticket::on(&world, &repo)
+        .opened(&world.stranger, "reference")
+        .await;
+    let record = json!({ "$type": "org.tangled.markup.markdown#mentionRecord", "label": "1", "record": { "uri": subject, "cid": subject_cid } });
+    let user = json!({ "$type": "org.tangled.markup.markdown#mentionUser", "handle": "nel.pet", "did": world.member.did });
+    let mut invalid = Vec::new();
+    let mut bad = user.clone();
+    bad["handle"] = json!("not a handle");
+    invalid.push(bad);
+    let mut bad = user.clone();
+    bad["did"] = json!("not a DID");
+    invalid.push(bad);
+    let mut bad = record.clone();
+    bad["label"] = json!("x".repeat(513));
+    invalid.push(bad);
+    let mut bad = record.clone();
+    bad["record"]["uri"] = json!("https://example.com");
+    invalid.push(bad);
+    let mut bad = record.clone();
+    bad["record"]["cid"] = json!("not-a-cid");
+    invalid.push(bad);
+    let mut bad = record.clone();
+    bad["record"]["cid"] = json!("bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku");
+    invalid.push(bad);
+    let mut bad = user.clone();
+    bad["$type"] = json!("org.tangled.markup.markdown#unknown");
+    invalid.push(bad);
+    let mut bad = record;
+    bad["reason"] = json!("will-close");
+    invalid.push(bad);
+    for (collection, draft) in [
+        (TICKET, ticket_record(&repo, "invalid", "unused")),
+        (COMMENT, comment_record(&subject, &subject_cid, "unused")),
+    ] {
+        let collection = RecordCollection::new(collection).unwrap();
+        for mention in &invalid {
+            let mut draft = draft.clone();
+            draft["body"] = json!({ "$type": MARKUP, "text": "a mention", "mentions": [mention] });
+            failed(
+                create_as(&world, &world.stranger, &repo, &collection, None, draft).await,
+                StatusCode::BAD_REQUEST,
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn markdown_mentions_are_capped_for_tickets_and_comments() {
+    let (world, repo) = ticket_world().await;
+    let (subject, subject_cid) = Ticket::on(&world, &repo)
+        .opened(&world.stranger, "reference")
+        .await;
+    let user = json!({ "$type": "org.tangled.markup.markdown#mentionUser", "handle": "nel.pet", "did": world.member.did });
+    for (collection, draft) in [
+        (TICKET, ticket_record(&repo, "mentions", "unused")),
+        (COMMENT, comment_record(&subject, &subject_cid, "unused")),
+    ] {
+        let collection = RecordCollection::new(collection).unwrap();
+        let mut at_cap = draft.clone();
+        at_cap["body"] =
+            json!({ "$type": MARKUP, "text": "@nel.pet", "mentions": vec![user.clone(); 256] });
+        ok(create_as(&world, &world.stranger, &repo, &collection, None, at_cap).await);
+        let mut over_cap = draft;
+        over_cap["body"] =
+            json!({ "$type": MARKUP, "text": "@nel.pet", "mentions": vec![user.clone(); 257] });
+        failed(
+            create_as(&world, &world.stranger, &repo, &collection, None, over_cap).await,
+            StatusCode::BAD_REQUEST,
+        );
+    }
+}
+
+#[tokio::test]
 async fn assignees_belong_to_a_maintainer_and_round_trip() {
     let (world, repo) = ticket_world().await;
     let ticket = Ticket::on(&world, &repo);
@@ -2782,6 +2924,7 @@ fn ticket_body_bytes(world: &World, actor: &Actor, title: &str, text: &str) -> u
     let record = knot_record::ticket::TicketRecord::new(
         prose,
         knot_record::ticket::TicketState::Open,
+        None,
         None,
         None,
         None,
