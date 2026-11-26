@@ -143,40 +143,118 @@ fn lists_pulls_with_one_request() {
     assert_eq!(http.calls().len(), 1);
 }
 
+fn patch_item(rkey: &str, head: char) -> serde_json::Value {
+    json!({
+        "uri": format!("at://did:plc:repo/org.tangled.review.patch/{rkey}"),
+        "cid": CID,
+        "value": {
+            "$type": "org.tangled.review.patch",
+            "ticket": "7",
+            "base": { "oid": "a".repeat(40) },
+            "head": { "oid": head.to_string().repeat(40) },
+            "source": { "repo": "did:plc:fork", "branch": "feature" },
+            "createdAt": "2026-11-01T10:00:00.000Z"
+        }
+    })
+}
+
+fn pull_with_patches(http: &tangled_testkit::FakeHttp, pages: &[serde_json::Value]) {
+    for page in pages {
+        http.reply(
+            "org.tangled.temp.review.listPatches",
+            tangled_testkit::Reply::json(page.clone()),
+        );
+    }
+}
+
+fn reads_no_ticket(http: &tangled_testkit::FakeHttp) {
+    assert!(http.calls_to("org.tangled.track.getTicketView").is_empty());
+    assert!(http.calls_to("org.tangled.feed.countComments").is_empty());
+}
+
+#[test]
+fn reads_the_latest_patch_with_one_list_call() {
+    let http = tangled_testkit::FakeHttp::new();
+    pull_with_patches(
+        &http,
+        &[json!({ "items": [patch_item("third", 'c')], "cursor": "next", "total": 3 })],
+    );
+    let patches = client(&http).repo(repo()).pulls().patches(7);
+    let latest = block_on(patches.latest().send()).unwrap();
+    assert_eq!(latest.version, 2);
+    assert_eq!(latest.head().unwrap().to_string(), "c".repeat(40));
+    assert_eq!(latest.source_branch(), Some("feature"));
+    assert_eq!(latest.head_repo().unwrap().as_str(), "did:plc:fork");
+    let calls = http.calls_to("org.tangled.temp.review.listPatches");
+    assert_eq!(calls.len(), 1);
+    assert_eq!(
+        calls[0].query.get("order").map(String::as_str),
+        Some("desc")
+    );
+    assert_eq!(calls[0].query.get("limit").map(String::as_str), Some("1"));
+    reads_no_ticket(&http);
+}
+
+#[test]
+fn reads_the_latest_patch_by_listing_when_the_server_sends_no_total() {
+    let http = tangled_testkit::FakeHttp::new();
+    pull_with_patches(
+        &http,
+        &[
+            json!({ "items": [patch_item("second", 'c')] }),
+            json!({ "items": [patch_item("first", 'b'), patch_item("second", 'c')] }),
+        ],
+    );
+    let patches = client(&http).repo(repo()).pulls().patches(7);
+    let latest = block_on(patches.read(tangled::patches::Version::Latest).send()).unwrap();
+    assert_eq!(latest.version, 1);
+    assert_eq!(latest.head().unwrap().to_string(), "c".repeat(40));
+    assert_eq!(
+        http.calls_to("org.tangled.temp.review.listPatches").len(),
+        2
+    );
+    reads_no_ticket(&http);
+}
+
+#[test]
+fn reads_a_patch_by_its_zero_based_version_with_one_call() {
+    let http = tangled_testkit::FakeHttp::new();
+    pull_with_patches(
+        &http,
+        &[
+            json!({ "items": [patch_item("second", 'c')], "total": 2 }),
+            json!({ "items": [], "total": 2 }),
+        ],
+    );
+    let patches = client(&http).repo(repo()).pulls().patches(7);
+    let second = block_on(patches.read(1).send()).unwrap();
+    assert_eq!(second.version, 1);
+    assert_eq!(second.head().unwrap().to_string(), "c".repeat(40));
+    let calls = http.calls_to("org.tangled.temp.review.listPatches");
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].query.get("order").map(String::as_str), Some("asc"));
+    assert_eq!(calls[0].query.get("offset").map(String::as_str), Some("1"));
+    assert_eq!(calls[0].query.get("limit").map(String::as_str), Some("1"));
+    assert!(block_on(patches.read(2).send()).unwrap_err().is_not_found());
+    reads_no_ticket(&http);
+}
+
 #[test]
 fn lists_the_patches_of_a_pull() {
     let http = tangled_testkit::FakeHttp::new();
-    http.reply(
-        "org.tangled.temp.review.listPatches",
-        tangled_testkit::Reply::json(json!({ "items": [{
-            "uri": "at://did:plc:repo/org.tangled.review.patch/bafypatch",
-            "cid": CID,
-            "value": {
-                "$type": "org.tangled.review.patch",
-                "ticket": "7",
-                "base": { "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
-                "head": { "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" },
-                "createdAt": "2026-11-01T10:00:00.000Z"
-            }
-        }] })),
-    )
-    .reply(
-        "org.tangled.track.getTicketView",
-        tangled_testkit::Reply::json(ticket_view(7, "did:plc:repo", Some("main"))),
-    )
-    .reply("org.tangled.feed.countComments", comment_count(0));
+    pull_with_patches(&http, &[json!({ "items": [patch_item("first", 'b')] })]);
     let patches = block_on(client(&http).repo(repo()).pulls().patches(7).list().send()).unwrap();
     let latest = patches.last().unwrap();
     assert_eq!(latest.version, 0);
-    assert_eq!(latest.target_branch(), Some("main"));
     assert_eq!(latest.base().unwrap().to_string(), "a".repeat(40));
     assert_eq!(latest.head().unwrap().to_string(), "b".repeat(40));
-    assert_eq!(latest.head_repo().unwrap().as_str(), "did:plc:repo");
+    assert_eq!(latest.head_repo().unwrap().as_str(), "did:plc:fork");
     let listed = &http.calls_to("org.tangled.temp.review.listPatches")[0];
     assert_eq!(
         listed.query.get("ticket").map(String::as_str),
         Some("at://did:plc:repo/org.tangled.track.ticket/7")
     );
+    reads_no_ticket(&http);
 }
 
 fn ticket_view(rkey: u32, repo: &str, target_branch: Option<&str>) -> serde_json::Value {

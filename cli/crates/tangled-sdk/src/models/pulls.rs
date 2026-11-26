@@ -46,9 +46,6 @@ pub struct Patch {
     /// patch.
     #[serde(default)]
     pub version: usize,
-    /// The target branch of the pull request.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub target_branch: Option<String>,
 }
 
 impl Patch {
@@ -70,11 +67,6 @@ impl Patch {
     /// or SHA-256 object ID.
     pub fn head(&self) -> Result<gix_hash::ObjectId> {
         crate::util::object_id("head object id", &self.record.head.oid)
-    }
-
-    /// Returns the target branch of the pull request.
-    pub fn target_branch(&self) -> Option<&str> {
-        self.target_branch.as_deref()
     }
 
     /// Returns the branch of the head commit, if the record has one.

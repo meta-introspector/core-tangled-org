@@ -8,11 +8,10 @@
 //! # async fn run(pulls: tangled::pulls::PullHandler) -> tangled::Result<()> {
 //! let patches = pulls.patches(17);
 //!
-//! let latest = patches.read(tangled::patches::Version::Latest).send().await?;
+//! let latest = patches.latest().send().await?;
 //! println!(
-//!     "{} -> {:?}: {}..{}",
+//!     "{}: {}..{}",
 //!     latest.source_branch().unwrap_or("?"),
-//!     latest.target_branch(),
 //!     latest.base()?,
 //!     latest.head()?,
 //! );
@@ -33,7 +32,6 @@ use crate::client::Tangled;
 use crate::error::{Error, Result};
 use crate::handler::{Collection, Handler, Request, Sealed};
 use crate::models::pulls::{FileDiff, PATCH_COLLECTION, Patch};
-use crate::models::tickets::TicketKind;
 use crate::page::Page;
 use crate::params::{Direction, Rkey};
 use crate::resolve::RepoDid;
@@ -54,7 +52,8 @@ use crate::util::decode;
 pub enum Version {
     /// The patch with this number. 0 is the first patch.
     Number(usize),
-    /// The newest patch.
+    /// The newest patch. Reading it gets only the newest patch from the
+    /// server, not all patches.
     Latest,
 }
 
@@ -94,13 +93,14 @@ impl Collection for Patches {
 
     fn read<'a>(handler: &'a Handler<Self>, key: &'a Version) -> BoxFuture<'a, Result<Patch>> {
         Box::pin(async move {
-            let mut all = list(&handler.client, &handler.scope).await?;
-            let index = match *key {
-                Version::Latest => all.len().checked_sub(1),
-                Version::Number(number) => (number < all.len()).then_some(number),
+            let found = match *key {
+                Version::Latest => latest(&handler.client, &handler.scope).await?,
+                Version::Number(number) => {
+                    numbered(&handler.client, &handler.scope, number).await?
+                }
             };
-            match index {
-                Some(index) => Ok(all.swap_remove(index)),
+            match found {
+                Some(patch) => Ok(patch),
                 None => Err(Error::NotFound {
                     item: format!(
                         "version {key} of pull request {} in {}",
@@ -120,6 +120,7 @@ impl Collection for Patches {
 /// | --- | --- |
 /// | [`list`](PatchHandler#method.list) | all [`Patch`]es, oldest first |
 /// | [`read`](PatchHandler#method.read) | one [`Patch`] |
+/// | [`latest`](PatchHandler#method.latest) | the newest [`Patch`] |
 /// | [`diff`](PatchHandler#method.diff) | the [`FileDiff`]s of one patch |
 pub type PatchHandler = Handler<Patches>;
 
@@ -129,6 +130,12 @@ impl Handler<Patches> {
         ListPatchesRequest {
             handler: self.clone(),
         }
+    }
+
+    /// Reads the newest patch. This is the same as
+    /// [`read(Version::Latest)`](Handler::read).
+    pub fn latest(&self) -> crate::handler::ReadRequest<Patches> {
+        self.read(Version::Latest)
     }
 
     /// Gets the diff of one patch: the change from its base to its head.
@@ -149,12 +156,8 @@ pub struct ListPatchesRequest {
 }
 
 impl ListPatchesRequest {
-    /// Sends the request.
-    ///
-    /// # Errors
-    ///
-    /// - [`Error::NotFound`] if the pull request does not exist.
-    /// - [`Error::WrongKind`] if the ticket is an issue.
+    /// Sends the request. The list is empty if the pull request does not
+    /// exist, or if the ticket is an issue.
     pub async fn send(self) -> Result<Vec<Patch>> {
         list(&self.handler.client, &self.handler.scope).await
     }
@@ -199,23 +202,66 @@ impl Request for DiffRequest {
 
 async fn list(client: &Tangled, scope: &Patches) -> Result<Vec<Patch>> {
     let ticket = crate::models::tickets::ticket_uri(&scope.repo, scope.pull.as_str())?;
-    let pull = crate::api::tickets::get(
-        client,
-        &scope.repo,
-        scope.pull.as_str(),
-        Some(TicketKind::Pull),
-    );
-    let patches = async {
-        let first = patches_page(client, ticket, None).await?;
-        first.into_stream(client).try_collect::<Vec<Patch>>().await
-    };
-    let (pull, mut patches) = futures::try_join!(pull, patches)?;
-    let target = pull.target_branch().map(str::to_owned);
+    let first = patches_page(client, ticket, None).await?;
+    let mut patches = first
+        .into_stream(client)
+        .try_collect::<Vec<Patch>>()
+        .await?;
     for (index, patch) in patches.iter_mut().enumerate() {
         patch.version = index;
-        patch.target_branch.clone_from(&target);
     }
     Ok(patches)
+}
+
+async fn one(
+    client: &Tangled,
+    scope: &Patches,
+    order: Direction,
+    offset: Option<i64>,
+) -> Result<(Option<Patch>, Option<i64>)> {
+    let request = lexicons::org_tangled::temp::review::list_patches::ListPatches {
+        ticket: crate::models::tickets::ticket_uri(&scope.repo, scope.pull.as_str())?,
+        cursor: None,
+        offset,
+        limit: Some(1),
+        order: Some(jacquard_common::SmolStr::new_static(order.as_str())),
+    };
+    let output = client.xrpc(&request).await?;
+    let patch = output.items.into_iter().next().map(patch_of).transpose()?;
+    Ok((patch, output.total))
+}
+
+async fn latest(client: &Tangled, scope: &Patches) -> Result<Option<Patch>> {
+    let (Some(mut patch), total) = one(client, scope, Direction::Descending, None).await? else {
+        return Ok(None);
+    };
+    match total.and_then(|total| usize::try_from(total).ok()) {
+        Some(count) => {
+            patch.version = count.saturating_sub(1);
+            Ok(Some(patch))
+        }
+        None => Ok(list(client, scope).await?.pop()),
+    }
+}
+
+async fn numbered(client: &Tangled, scope: &Patches, number: usize) -> Result<Option<Patch>> {
+    let Ok(offset) = i64::try_from(number) else {
+        return Ok(None);
+    };
+    let (patch, _) = one(client, scope, Direction::Ascending, Some(offset)).await?;
+    Ok(patch.map(|patch| Patch {
+        version: number,
+        ..patch
+    }))
+}
+
+fn patch_of(item: lexicons::org_tangled::temp::review::list_patches::ListItem) -> Result<Patch> {
+    Ok(Patch {
+        uri: item.uri,
+        cid: item.cid,
+        record: decode(PATCH_COLLECTION, &item.value)?,
+        version: 0,
+    })
 }
 
 async fn diff(client: &Tangled, patch: &Patch) -> Result<Vec<FileDiff>> {
@@ -252,15 +298,7 @@ fn patches_page(
         let items = output
             .items
             .into_iter()
-            .map(|item| {
-                Ok(Patch {
-                    uri: item.uri,
-                    cid: item.cid,
-                    record: decode(PATCH_COLLECTION, &item.value)?,
-                    version: 0,
-                    target_branch: None,
-                })
-            })
+            .map(patch_of)
             .collect::<Result<Vec<_>>>()?;
         let cursor = output.cursor.map(|cursor| cursor.to_string());
         Ok(Page::with_next(

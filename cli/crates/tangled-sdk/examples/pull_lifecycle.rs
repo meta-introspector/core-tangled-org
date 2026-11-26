@@ -77,10 +77,9 @@ async fn main() -> tangled::Result<()> {
             Ok(list) if !list.is_empty() => {
                 for patch in &list {
                     println!(
-                        "  version {}: {} into {}, {}..{}",
+                        "  version {}: {}, {}..{}",
                         patch.version,
                         patch.source_branch().unwrap_or("?"),
-                        patch.target_branch().unwrap_or("?"),
                         patch.base()?.to_hex_with_len(8),
                         patch.head()?.to_hex_with_len(8),
                     );

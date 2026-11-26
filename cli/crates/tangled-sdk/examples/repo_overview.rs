@@ -62,10 +62,7 @@ async fn main() -> tangled::Result<()> {
             pull.target_branch().unwrap_or("?"),
         );
         let patches = repo.pulls().patches(&pull);
-        let latest = patches
-            .read(tangled::patches::Version::Latest)
-            .send()
-            .await?;
+        let latest = patches.latest().send().await?;
         let files = patches.diff(latest.version).send().await?;
         println!(
             "    version {}: {}..{} changes {} files",
