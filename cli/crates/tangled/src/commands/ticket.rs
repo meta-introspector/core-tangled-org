@@ -357,18 +357,15 @@ async fn source_branch_of(context: &Context, uri: &tangled::AtUri) -> String {
     let Ok((repo, rkey)) = split(uri) else {
         return String::new();
     };
-    let Ok(patches) = context
+    let Ok(patch) = context
         .client
         .repo(repo)
         .pulls()
         .patches(rkey)
-        .list()
+        .latest()
         .send()
         .await
     else {
-        return String::new();
-    };
-    let Some(patch) = patches.last() else {
         return String::new();
     };
     let Some(branch) = patch.source_branch().filter(|branch| !branch.is_empty()) else {
