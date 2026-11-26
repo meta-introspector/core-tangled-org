@@ -182,10 +182,12 @@ pub struct CreateRecord {
     /// The DID of the repository.
     pub repo: jacquard_common::types::string::Did,
     /// The NSID of the collection.
-    pub collection: String,
+    pub collection: jacquard_common::types::string::Nsid,
     /// The record key. The server picks one if this is not set.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub rkey: Option<String>,
+    pub rkey: Option<
+        jacquard_common::types::recordkey::RecordKey<jacquard_common::types::recordkey::Rkey>,
+    >,
     /// The record.
     pub record: serde_json::Value,
 }
@@ -221,9 +223,9 @@ pub struct PutRecord {
     /// The DID of the repository.
     pub repo: jacquard_common::types::string::Did,
     /// The NSID of the collection.
-    pub collection: String,
+    pub collection: jacquard_common::types::string::Nsid,
     /// The record key.
-    pub rkey: String,
+    pub rkey: jacquard_common::types::recordkey::RecordKey<jacquard_common::types::recordkey::Rkey>,
     /// The new record.
     pub record: serde_json::Value,
     /// If this is set, the write fails when the CID of the current record is different.
@@ -246,9 +248,9 @@ pub struct DeleteRecord {
     /// The DID of the repository.
     pub repo: jacquard_common::types::string::Did,
     /// The NSID of the collection.
-    pub collection: String,
+    pub collection: jacquard_common::types::string::Nsid,
     /// The record key.
-    pub rkey: String,
+    pub rkey: jacquard_common::types::recordkey::RecordKey<jacquard_common::types::recordkey::Rkey>,
     /// If this is set, the delete fails when the CID of the current record is different.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub swap_record: Option<String>,
@@ -268,9 +270,9 @@ pub struct GetRecord {
     /// The DID of the repository.
     pub repo: jacquard_common::types::string::Did,
     /// The NSID of the collection.
-    pub collection: String,
+    pub collection: jacquard_common::types::string::Nsid,
     /// The record key.
-    pub rkey: String,
+    pub rkey: jacquard_common::types::recordkey::RecordKey<jacquard_common::types::recordkey::Rkey>,
 }
 
 /// The output of [`GetRecord`].

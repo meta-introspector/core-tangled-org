@@ -72,6 +72,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 #[cfg(feature = "testing")]
 use std::time::Duration;
 
+use jacquard_common::IntoStatic as _;
 /// The patch of a `org.tangled.review.submitPatch` request, as the lexicon
 /// generates it.
 pub use lexicons::org_tangled::review::submit_patch::Patch as SubmitPatchInput;
@@ -288,21 +289,47 @@ pub struct Current {
     pub value: serde_json::Value,
 }
 
-struct Address {
-    repo: jacquard_common::types::string::Did,
-    collection: String,
-    rkey: String,
+fn get_request(uri: &jacquard_common::types::string::AtUri) -> Result<GetRecord> {
+    let (Some(collection), Some(rkey)) = (uri.collection(), uri.rkey()) else {
+        return Err(Error::invalid("record at-uri", uri.as_str()));
+    };
+    Ok(GetRecord {
+        repo: crate::util::did_of(uri)?,
+        collection: collection.into_static(),
+        rkey: jacquard_common::types::recordkey::RecordKey(rkey.into_static()),
+    })
 }
 
-fn address_of(uri: &jacquard_common::types::string::AtUri) -> Result<Address> {
-    match (uri.collection(), uri.rkey()) {
-        (Some(collection), Some(rkey)) => Ok(Address {
-            repo: crate::util::did_of(uri)?,
-            collection: collection.as_str().to_owned(),
-            rkey: rkey.as_str().to_owned(),
-        }),
-        _ => Err(Error::invalid("record at-uri", uri.as_str())),
-    }
+fn put_request(from: &Current, record: &serde_json::Value) -> Result<PutRecord> {
+    let GetRecord {
+        repo,
+        collection,
+        rkey,
+    } = get_request(&from.uri)?;
+    Ok(PutRecord {
+        repo,
+        collection,
+        rkey,
+        record: record.clone(),
+        swap_record: Some(from.cid.to_string()),
+    })
+}
+
+fn delete_request(
+    uri: &jacquard_common::types::string::AtUri,
+    cid: &jacquard_common::types::cid::Cid,
+) -> Result<DeleteRecord> {
+    let GetRecord {
+        repo,
+        collection,
+        rkey,
+    } = get_request(uri)?;
+    Ok(DeleteRecord {
+        repo,
+        collection,
+        rkey,
+        swap_record: Some(cid.to_string()),
+    })
 }
 
 fn without_editor(mut value: serde_json::Value) -> serde_json::Value {
@@ -463,18 +490,9 @@ impl Writer<'_> {
     /// - [`Error::Invalid`] if `uri` is not the AT URI of a record.
     /// - [`Error::NotFound`] if the record does not exist.
     pub async fn read(&self, uri: &jacquard_common::types::string::AtUri) -> Result<Current> {
-        let address = address_of(uri)?;
         let view = self
             .client
-            .xrpc_at(
-                &self.knot,
-                &GetRecord {
-                    repo: address.repo,
-                    collection: address.collection,
-                    rkey: address.rkey,
-                },
-                &Default::default(),
-            )
+            .xrpc_at(&self.knot, &get_request(uri)?, &Default::default())
             .await
             .map_err(|error| {
                 if error.is_not_found() {
@@ -538,11 +556,19 @@ impl Writer<'_> {
         rkey: Option<&str>,
         record: serde_json::Value,
     ) -> Result<Written> {
+        let collection = jacquard_common::types::string::Nsid::new_owned(collection)
+            .map_err(|_| Error::invalid("collection", collection))?;
+        let rkey = rkey
+            .map(|rkey| {
+                jacquard_common::types::recordkey::RecordKey::any_owned(rkey)
+                    .map_err(|_| Error::invalid("record key", rkey))
+            })
+            .transpose()?;
         self.make(CREATE_RECORD, repo, |token| {
             let request = CreateRecord {
                 repo: repo.clone(),
-                collection: collection.to_owned(),
-                rkey: rkey.map(str::to_owned),
+                collection: collection.clone(),
+                rkey: rkey.clone(),
                 record: record.clone(),
             };
             async move { self.client.xrpc_authed(&self.knot, &request, &token).await }
@@ -637,12 +663,12 @@ impl Writer<'_> {
     }
 
     async fn put(&self, from: &Current, record: &serde_json::Value) -> Result<RecordWritten> {
-        let address = address_of(&from.uri)?;
+        let request = put_request(from, record)?;
         self.step(
             Step::Knot,
             &self.policy.knot,
             |_| true,
-            |attempt| self.put_once(&address, from, record, attempt),
+            |attempt| self.put_once(&request, &from.uri, attempt),
         )
         .await
         .map_err(|error| {
@@ -658,32 +684,18 @@ impl Writer<'_> {
 
     async fn put_once(
         &self,
-        address: &Address,
-        from: &Current,
-        record: &serde_json::Value,
+        request: &PutRecord,
+        uri: &jacquard_common::types::string::AtUri,
         attempt: usize,
     ) -> Result<RecordWritten> {
         let token = self
             .credentials
-            .service_token(self.client, address.repo.as_str(), PUT_RECORD)
+            .service_token(self.client, request.repo.as_str(), PUT_RECORD)
             .await?;
-        let written = self
-            .client
-            .xrpc_authed(
-                &self.knot,
-                &PutRecord {
-                    repo: address.repo.clone(),
-                    collection: address.collection.clone(),
-                    rkey: address.rkey.clone(),
-                    record: record.clone(),
-                    swap_record: Some(from.cid.to_string()),
-                },
-                &token,
-            )
-            .await;
+        let written = self.client.xrpc_authed(&self.knot, request, &token).await;
         match written {
             Err(error) if attempt > 1 && is_conflict(&error) => {
-                self.landed(&from.uri, record).await?.ok_or(error)
+                self.landed(uri, &request.record).await?.ok_or(error)
             }
             other => other,
         }
@@ -713,39 +725,22 @@ impl Writer<'_> {
         uri: &jacquard_common::types::string::AtUri,
         cid: &jacquard_common::types::cid::Cid,
     ) -> Result<()> {
-        let address = address_of(uri)?;
+        let request = delete_request(uri, cid)?;
         self.step(
             Step::Knot,
             &self.policy.knot,
             |_| true,
-            |attempt| self.delete(&address, cid, attempt),
+            |attempt| self.delete(&request, attempt),
         )
         .await
     }
 
-    async fn delete(
-        &self,
-        address: &Address,
-        cid: &jacquard_common::types::cid::Cid,
-        attempt: usize,
-    ) -> Result<()> {
+    async fn delete(&self, request: &DeleteRecord, attempt: usize) -> Result<()> {
         let token = self
             .credentials
-            .service_token(self.client, address.repo.as_str(), DELETE_RECORD)
+            .service_token(self.client, request.repo.as_str(), DELETE_RECORD)
             .await?;
-        let deleted = self
-            .client
-            .xrpc_authed(
-                &self.knot,
-                &DeleteRecord {
-                    repo: address.repo.clone(),
-                    collection: address.collection.clone(),
-                    rkey: address.rkey.clone(),
-                    swap_record: Some(cid.to_string()),
-                },
-                &token,
-            )
-            .await;
+        let deleted = self.client.xrpc_authed(&self.knot, request, &token).await;
         match deleted {
             Ok(_) => Ok(()),
             Err(error) if attempt > 1 && error.is_not_found() => Ok(()),
@@ -818,8 +813,12 @@ impl Writer<'_> {
                 self.client,
                 &PutRecord {
                     repo: self.credentials.did().clone(),
-                    collection: ATTESTATION_COLLECTION.to_owned(),
-                    rkey: pending.rkey.clone(),
+                    collection: jacquard_common::types::string::Nsid::new_static(
+                        ATTESTATION_COLLECTION,
+                    )
+                    .map_err(|_| Error::invalid("collection", ATTESTATION_COLLECTION))?,
+                    rkey: jacquard_common::types::recordkey::RecordKey::any_owned(&pending.rkey)
+                        .map_err(|_| Error::invalid("record key", pending.rkey.as_str()))?,
                     record: pending.record(),
                     swap_record: None,
                 },
@@ -855,33 +854,37 @@ impl Writer<'_> {
     }
 
     async fn roll_back(&self, saved: RecordWritten, undo: Undo, cause: Error) -> Error {
-        let address = match address_of(&saved.uri) {
-            Ok(address) => address,
-            Err(error) => return unrolled(saved, cause, error),
-        };
         let undone = match undo {
-            Undo::Erase => {
-                self.step(
-                    Step::Undo,
-                    &self.policy.undo,
-                    |_| true,
-                    |attempt| self.delete(&address, &saved.cid, attempt),
-                )
-                .await
-            }
+            Undo::Erase => match delete_request(&saved.uri, &saved.cid) {
+                Ok(request) => {
+                    self.step(
+                        Step::Undo,
+                        &self.policy.undo,
+                        |_| true,
+                        |attempt| self.delete(&request, attempt),
+                    )
+                    .await
+                }
+                Err(error) => Err(error),
+            },
             Undo::Restore(previous) => {
                 let from = Current {
                     uri: saved.uri.clone(),
                     cid: saved.cid.clone(),
                     value: previous,
                 };
-                self.step(
-                    Step::Undo,
-                    &self.policy.undo,
-                    |_| true,
-                    |attempt| self.restore(&address, &from, attempt),
-                )
-                .await
+                match put_request(&from, &from.value) {
+                    Ok(request) => {
+                        self.step(
+                            Step::Undo,
+                            &self.policy.undo,
+                            |_| true,
+                            |attempt| self.restore(&request, &from.uri, attempt),
+                        )
+                        .await
+                    }
+                    Err(error) => Err(error),
+                }
             }
         };
         match undone {
@@ -893,10 +896,13 @@ impl Writer<'_> {
         }
     }
 
-    async fn restore(&self, address: &Address, from: &Current, attempt: usize) -> Result<()> {
-        self.put_once(address, from, &from.value, attempt)
-            .await
-            .map(drop)
+    async fn restore(
+        &self,
+        request: &PutRecord,
+        uri: &jacquard_common::types::string::AtUri,
+        attempt: usize,
+    ) -> Result<()> {
+        self.put_once(request, uri, attempt).await.map(drop)
     }
 }
 
@@ -914,24 +920,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn addresses_come_from_valid_at_uris() {
+    fn record_requests_come_from_valid_at_uris() {
         let parse = |raw: &str| {
             jacquard_common::types::string::AtUri::new_owned(raw)
                 .map_err(|_| ())
-                .and_then(|uri| address_of(&uri).map_err(|_| ()))
+                .and_then(|uri| get_request(&uri).map_err(|_| ()))
         };
-        let address = parse("at://did:plc:abc/org.tangled.track.ticket/12").unwrap();
+        let request = parse("at://did:plc:abc/org.tangled.track.ticket/12").unwrap();
         assert_eq!(
             (
-                address.repo.as_str(),
-                address.collection.as_str(),
-                address.rkey.as_str()
+                request.repo.as_str(),
+                request.collection.as_str(),
+                request.rkey.as_ref()
             ),
             ("did:plc:abc", "org.tangled.track.ticket", "12")
         );
         for bad in [
             "at://did:plc:abc",
             "at://did:plc:abc/org.tangled.track.ticket",
+            "at://alice.test/org.tangled.track.ticket/12",
             "https://did:plc:abc/x/y",
             "at://did:plc:abc/not a nsid/1",
         ] {
