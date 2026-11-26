@@ -1,5 +1,4 @@
 use std::io::Write as _;
-use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context as _, anyhow, bail};
@@ -58,49 +57,8 @@ pub fn policy_of(args: &WriteArgs) -> tangled::write::WritePolicy {
     }
 }
 
-pub struct Reporter {
-    ui: Arc<Ui>,
-    verbose: bool,
-}
-
-impl tangled::write::Observe for Reporter {
-    fn event(&self, event: tangled::write::Event<'_>) {
-        if !self.verbose {
-            return;
-        }
-        let line = match event {
-            tangled::write::Event::Attempt { step, attempt } => {
-                format!("{}: attempt {attempt}", step.name())
-            }
-            tangled::write::Event::Failed {
-                step,
-                attempt,
-                error,
-            } => format!("{}: attempt {attempt} failed: {error}", step.name()),
-            tangled::write::Event::Retrying { step, delay } => {
-                format!("{}: retrying in {}ms", step.name(), delay.as_millis())
-            }
-            tangled::write::Event::Done { step, attempt } => {
-                format!("{}: done on attempt {attempt}", step.name())
-            }
-        };
-        let _ = writeln!(self.ui.status(), "{line}");
-    }
-}
-
-fn writing(
-    context: &Context,
-    opened: &Opened,
-    global: &Global,
-    args: &WriteArgs,
-) -> anyhow::Result<tangled::Tangled> {
-    let mut client = opened
-        .client
-        .with_write_policy(policy_of(args))
-        .with_observer(Reporter {
-            ui: Arc::clone(&context.ui),
-            verbose: args.verbose,
-        });
+fn writing(opened: &Opened, global: &Global, args: &WriteArgs) -> anyhow::Result<tangled::Tangled> {
+    let mut client = opened.client.with_write_policy(policy_of(args));
     if let Some(knot) = &global.knot_url {
         client = client.with_knot(knot)?;
     }
@@ -168,7 +126,7 @@ pub async fn create(context: &Context, global: &Global, args: CreateArgs) -> any
     let body = args.body.map(|body| body.text(&context.ui)).transpose()?;
     let opened = session::open(context, global).await?;
     let target = context.target().await?;
-    let client = writing(context, &opened, global, &args.write)?;
+    let client = writing(&opened, global, &args.write)?;
     let result = client
         .repo(&target.did)
         .issues()
@@ -210,7 +168,7 @@ pub async fn comment(
     }
     let opened = session::open(context, global).await?;
     let (uri, target) = ticket_target(context, &args.id).await?;
-    let client = writing(context, &opened, global, &args.write)?;
+    let client = writing(&opened, global, &args.write)?;
     let result = client
         .repo(&target.did)
         .issues()
@@ -232,7 +190,7 @@ pub async fn edit(
     let body = args.body.map(|body| body.text(&context.ui)).transpose()?;
     let opened = session::open(context, global).await?;
     let (uri, target) = ticket_target(context, &args.id).await?;
-    let client = writing(context, &opened, global, &args.write)?;
+    let client = writing(&opened, global, &args.write)?;
     let result = client
         .repo(&target.did)
         .issues()
@@ -254,7 +212,7 @@ pub async fn set_state(
 ) -> anyhow::Result<()> {
     let opened = session::open(context, global).await?;
     let (uri, target) = ticket_target(context, &args.id).await?;
-    let client = writing(context, &opened, global, &args.write)?;
+    let client = writing(&opened, global, &args.write)?;
     let at = tangled::AtUri::new_owned(&uri)?;
     let current = client
         .writer(target.repo.knot().unwrap_or_default())?
@@ -286,7 +244,7 @@ pub async fn set_state(
 pub async fn delete(context: &Context, global: &Global, args: StateArgs) -> anyhow::Result<()> {
     let opened = session::open(context, global).await?;
     let (uri, target) = ticket_target(context, &args.id).await?;
-    let client = writing(context, &opened, global, &args.write)?;
+    let client = writing(&opened, global, &args.write)?;
     client
         .repo(&target.did)
         .issues()
@@ -331,7 +289,7 @@ pub async fn flush(context: &Context, global: &Global, args: FlushArgs) -> anyho
         writeln!(ui.stdout(), "no attestations are waiting")?;
         return Ok(());
     }
-    let client = writing(context, &opened, global, &args.write)?;
+    let client = writing(&opened, global, &args.write)?;
     let writer = client.writer("unused.invalid")?;
     let mut sent = Vec::new();
     let mut failures = 0;

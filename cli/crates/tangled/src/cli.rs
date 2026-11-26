@@ -412,8 +412,6 @@ pub struct WriteArgs {
         help = "What to do when the attestation can not be written"
     )]
     pub on_attest_failure: ExhaustedArg,
-    #[arg(short, long, help = "Print each attempt of each step")]
-    pub verbose: bool,
     #[arg(long, help = "Print the result as json")]
     pub json: bool,
 }
