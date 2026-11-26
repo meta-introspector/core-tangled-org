@@ -165,6 +165,23 @@ pub enum Error {
         /// The AT URI of the record.
         uri: String,
     },
+    /// The server merged the pull request, but the SDK could not mark the
+    /// ticket as merged. The code is on the target branch and the ticket is
+    /// still open.
+    ///
+    /// Mark it as merged by hand with
+    /// [`PullHandler::mark_merged`](crate::pulls::PullHandler#method.mark_merged).
+    #[error(
+        "{uri} was merged into {branch}, but marking it as merged failed: {cause}. Mark it as merged by hand"
+    )]
+    MergedNotMarked {
+        /// The AT URI of the ticket.
+        uri: String,
+        /// The branch that the pull request was merged into.
+        branch: String,
+        /// The error from the write of the ticket.
+        cause: Box<Error>,
+    },
     /// The edit would not change the record, so the SDK did not send it.
     /// For example, you closed a ticket that is already closed.
     #[error("{uri} already has these values, so the edit was not made")]

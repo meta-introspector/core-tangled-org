@@ -54,7 +54,7 @@ pub fn base_url(raw: &str) -> Result<String> {
 
 #[derive(Clone, Default)]
 pub(crate) struct Writes {
-    pub policy: WritePolicy,
+    pub policy: Option<WritePolicy>,
     #[cfg(feature = "testing")]
     pub observe: Option<Arc<dyn Observe>>,
     pub knot: Option<String>,
@@ -209,7 +209,7 @@ impl TangledBuilder {
     /// Sets how the client writes records to a knot. The default is
     /// [`WritePolicy::strict`].
     pub fn write_policy(mut self, policy: WritePolicy) -> Self {
-        self.writes.policy = policy;
+        self.writes.policy = Some(policy);
         self
     }
 
@@ -333,7 +333,7 @@ impl Tangled {
     /// Returns a copy of this client with a different write policy.
     pub fn with_write_policy(&self, policy: WritePolicy) -> Self {
         let mut next = self.clone();
-        next.writes.policy = policy;
+        next.writes.policy = Some(policy);
         next
     }
 

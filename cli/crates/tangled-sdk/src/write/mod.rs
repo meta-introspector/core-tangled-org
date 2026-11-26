@@ -87,10 +87,12 @@ use crate::auth::Credentials;
 use crate::client::{Tangled, base_url};
 use crate::error::{Error, Result};
 use crate::xrpc::{
-    CREATE_RECORD, CreateRecord, DELETE_RECORD, DeleteRecord, GetRecord, PUT_RECORD, PutRecord,
-    RecordWritten,
+    CREATE_RECORD, CreateRecord, DELETE_RECORD, DeleteRecord, GetRecord, MergeCommit, PUT_RECORD,
+    PutRecord, RecordWritten,
 };
 
+const MERGE_COMMIT: &str = <MergeCommit as jacquard_common::xrpc::XrpcRequest>::NSID;
+const RECEIVE_PACK: &str = "org.tangled.git.receivePack";
 const SUBMIT_PATCH: &str = <lexicons::org_tangled::review::submit_patch::SubmitPatch as jacquard_common::xrpc::XrpcRequest>::NSID;
 
 /// The NSID of the attestation collection.
@@ -106,15 +108,18 @@ pub enum Step {
     Attest,
     /// The rollback of the write to the knot.
     Undo,
+    /// The merge of a pull request.
+    Merge,
 }
 
 impl Step {
     /// Returns a short name for the step, for a log or a progress message.
-    pub fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             Self::Knot => "knot write",
             Self::Attest => "attestation",
             Self::Undo => "rollback",
+            Self::Merge => "merge",
         }
     }
 }
@@ -348,6 +353,16 @@ pub(crate) fn knot_base(knot: &str) -> Result<String> {
     }
 }
 
+fn maybe_written(error: Error, lxm: &str) -> Error {
+    if error.nsid() == Some(lxm) && error.is_transient() && !error.never_reached_server() {
+        Error::MaybeWritten {
+            cause: Box::new(error),
+        }
+    } else {
+        error
+    }
+}
+
 fn clock_id() -> u32 {
     (RandomState::new().build_hasher().finish() % 1024) as u32
 }
@@ -409,7 +424,7 @@ impl Tangled {
             client: self,
             credentials: self.credentials()?,
             knot,
-            policy: self.writes.policy,
+            policy: self.writes.policy.unwrap_or_default(),
             #[cfg(feature = "testing")]
             observe: self.writes.observe.clone(),
         })
@@ -600,18 +615,7 @@ impl Writer<'_> {
                 },
             )
             .await
-            .map_err(|error| {
-                if error.nsid() == Some(lxm)
-                    && error.is_transient()
-                    && !error.never_reached_server()
-                {
-                    Error::MaybeWritten {
-                        cause: Box::new(error),
-                    }
-                } else {
-                    error
-                }
-            })?;
+            .map_err(|error| maybe_written(error, lxm))?;
         self.settle(saved, Undo::Erase).await
     }
 
@@ -658,8 +662,40 @@ impl Writer<'_> {
             });
         }
         let next = mutate(current.value.clone());
-        let saved = self.put(&current, &next).await?;
+        self.edit_from(current, &next).await
+    }
+
+    pub(crate) async fn edit_from(
+        &self,
+        current: Current,
+        next: &serde_json::Value,
+    ) -> Result<Written> {
+        let saved = self.put(&current, next).await?;
         self.settle(saved, Undo::Restore(current.value)).await
+    }
+
+    pub(crate) async fn merge_commit(
+        &self,
+        knot: &jacquard_common::types::string::Did,
+        request: &MergeCommit,
+    ) -> Result<()> {
+        self.step(
+            Step::Merge,
+            &self.policy.knot,
+            |error| error.nsid() != Some(MERGE_COMMIT) || error.never_reached_server(),
+            |_| async {
+                let token = self
+                    .credentials
+                    .service_token(self.client, knot.as_str(), RECEIVE_PACK)
+                    .await?;
+                self.client
+                    .xrpc_authed(self.client.appview(), request, &token)
+                    .await
+                    .map(drop)
+            },
+        )
+        .await
+        .map_err(|error| maybe_written(error, MERGE_COMMIT))
     }
 
     async fn put(&self, from: &Current, record: &serde_json::Value) -> Result<RecordWritten> {

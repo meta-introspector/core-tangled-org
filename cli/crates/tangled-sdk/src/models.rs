@@ -23,6 +23,6 @@ pub use labels::LabelDefinition;
 pub use pipelines::{
     LogFrame, Pipeline, PipelineId, WorkflowDefinition, WorkflowRun, WorkflowStatus,
 };
-pub use pulls::{Patch, Pull};
+pub use pulls::{MergeStyle, Patch, Pull};
 pub use repos::Repo;
 pub use tickets::{Author, Ticket, TicketKind, TicketRecord, TicketState};

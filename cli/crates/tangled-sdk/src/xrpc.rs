@@ -264,6 +264,22 @@ xrpc!(
     serde_json::Value
 );
 
+/// `sh.tangled.git.mergeCommit`: merge a commit into a branch.
+///
+/// The SDK reads any JSON response as success, because the lexicon has no
+/// output.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(transparent)]
+pub struct MergeCommit(pub lexicons::sh_tangled::git::merge_commit::MergeCommit);
+
+xrpc!(
+    MergeCommit,
+    MergeCommitResponse,
+    "sh.tangled.git.mergeCommit",
+    PROCEDURE,
+    serde_json::Value
+);
+
 /// `com.atproto.repo.getRecord`: read a record.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct GetRecord {

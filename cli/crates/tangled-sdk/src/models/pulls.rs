@@ -13,9 +13,11 @@
 //! If the head is in a fork, the `source` of the record has the DID of the
 //! fork.
 
+use std::fmt;
 use std::ops::Deref;
+use std::str::FromStr;
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::models::Ticket;
 
 /// The `org.tangled.review.patch` record, as the lexicon generates it.
@@ -121,5 +123,94 @@ impl Deref for Pull {
 impl From<Pull> for Ticket {
     fn from(pull: Pull) -> Self {
         pull.ticket
+    }
+}
+
+/// How [`PullHandler::merge`](crate::pulls::PullHandler#method.merge) puts the
+/// commits of a pull request on the target branch.
+///
+/// ```
+/// use tangled::models::MergeStyle;
+///
+/// assert_eq!(MergeStyle::default(), MergeStyle::Rebase);
+/// assert_eq!("merge".parse::<MergeStyle>().unwrap(), MergeStyle::Merge);
+/// assert_eq!(MergeStyle::Rebase.as_str(), "rebase");
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum MergeStyle {
+    /// Puts the commits of the pull request on top of the target branch, one by
+    /// one.
+    #[default]
+    Rebase,
+    /// Makes a merge commit that has the target branch and the head of the pull
+    /// request as its parents.
+    Merge,
+    #[doc(hidden)]
+    RebaseMerge,
+    #[doc(hidden)]
+    SquashRebase,
+    #[doc(hidden)]
+    SquashRebaseMerge,
+    #[doc(hidden)]
+    FastForwardOnly,
+}
+
+impl MergeStyle {
+    /// The styles that the server can do now.
+    pub const ALL: [Self; 2] = [Self::Rebase, Self::Merge];
+
+    /// Returns the value of the style in the `sh.tangled.git.mergeCommit`
+    /// request, for example `rebase`.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Rebase => "rebase",
+            Self::Merge => "merge",
+            Self::RebaseMerge => "rebase-merge",
+            Self::SquashRebase => "squash-rebase",
+            Self::SquashRebaseMerge => "squash-rebase-merge",
+            Self::FastForwardOnly => "fast-forward-only",
+        }
+    }
+}
+
+impl fmt::Display for MergeStyle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for MergeStyle {
+    type Err = Error;
+
+    fn from_str(value: &str) -> Result<Self> {
+        match value.to_ascii_lowercase().as_str() {
+            "rebase" => Ok(Self::Rebase),
+            "merge" => Ok(Self::Merge),
+            "rebase-merge" => Ok(Self::RebaseMerge),
+            "squash-rebase" => Ok(Self::SquashRebase),
+            "squash-rebase-merge" => Ok(Self::SquashRebaseMerge),
+            "fast-forward-only" => Ok(Self::FastForwardOnly),
+            _ => Err(Error::invalid("merge style", value)),
+        }
+    }
+}
+
+impl serde::Serialize for MergeStyle {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for MergeStyle {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        String::deserialize(deserializer)?
+            .parse()
+            .map_err(serde::de::Error::custom)
     }
 }

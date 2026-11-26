@@ -205,12 +205,7 @@ pub struct Ticket {
 impl Ticket {
     /// Returns the title.
     pub fn title(&self) -> &str {
-        match &self.record.title {
-            lexicons::org_tangled::track::ticket::TicketTitle::MarkdownInline(title) => {
-                title.text.as_str()
-            }
-            _ => "",
-        }
+        title_of(&self.record)
     }
 
     /// Returns the body, if the ticket has one.
@@ -339,6 +334,15 @@ pub fn ticket_uri(
 ) -> Result<jacquard_common::types::string::AtUri> {
     jacquard_common::types::string::AtUri::from_parts_owned(repo.as_str(), TICKET_COLLECTION, rkey)
         .map_err(|_| Error::invalid("ticket id", rkey))
+}
+
+pub(crate) fn title_of(record: &TicketRecord) -> &str {
+    match &record.title {
+        lexicons::org_tangled::track::ticket::TicketTitle::MarkdownInline(title) => {
+            title.text.as_str()
+        }
+        _ => "",
+    }
 }
 
 pub(crate) fn label_keys_of(record: &TicketRecord) -> Vec<String> {
