@@ -1440,6 +1440,14 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 	} else if repoDID != job.RepoDid {
 		visibility = visibility.Join(observability.RepoVisibility(jobCtx, s.db, syntax.DID(repoDID)))
 	}
+	if pipelineId != "" {
+		runPrivate, err := s.db.PipelineRunPrivate(jobCtx, pipelineId)
+		if err != nil {
+			visibility = visibility.Join(observability.VisibilityUnknown)
+		} else if runPrivate {
+			visibility = observability.VisibilityPrivate
+		}
+	}
 	jobCtx = observability.WithVisibility(jobCtx, visibility)
 	s.metrics.RecordJobQueueActivity(jobCtx, "dequeue")
 	if job.CreatedAtNs > 0 {
@@ -1555,7 +1563,7 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 		RepoDid:         syntax.DID(job.RepoDid),
 		Workflows:       workflows,
 		TrustedSource:   trustedSource,
-		RepoPrivate:     private != nil && *private,
+		RepoPrivate:     visibility == observability.VisibilityPrivate,
 		TriggerMetadata: job.Tpl.TriggerMetadata,
 		MintIDToken:     s.idTokenMinter(job, trustedSource, l.With(observability.VisibilityKey, visibility)),
 		GrantNixCache:   s.nixCacheGranter(job, trustedSource),

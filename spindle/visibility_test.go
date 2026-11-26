@@ -12,6 +12,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"tangled.org/core/spindle/db"
+	"tangled.org/core/spindle/models"
 	"tangled.org/core/workflow"
 )
 
@@ -32,25 +33,40 @@ func TestJobTelemetryRepoVisibility(t *testing.T) {
 	if err := d.SetRepoPrivate("did:plc:private", true); err != nil {
 		t.Fatal(err)
 	}
+	const privateRun = models.PipelineId("private-run")
+	if err := d.SetRepoPrivate("did:plc:public", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.CreatePipeline(&models.PipelineRecord{ID: privateRun, RepoDID: "did:plc:public"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SetRepoPrivate("did:plc:public", false); err != nil {
+		t.Fatal(err)
+	}
 	old := otel.GetTracerProvider()
 	exp := tracetest.NewInMemoryExporter()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp))
 	otel.SetTracerProvider(tp)
 	t.Cleanup(func() { otel.SetTracerProvider(old); tp.Shutdown(context.Background()) })
-	for _, tc := range []struct{ name, repo, source, want string }{
-		{"private", "did:plc:private", "", "private"},
-		{"public", "did:plc:public", "", "public"},
-		{"unknown", "did:plc:missing", "", "unknown"},
-		{"private source", "did:plc:public", "did:plc:private", "private"},
-		{"unknown source", "did:plc:public", "did:plc:missing", "unknown"},
-		{"private target", "did:plc:private", "did:plc:missing", "private"},
+	for _, tc := range []struct {
+		name, repo, source, want string
+		pipeline                 models.PipelineId
+	}{
+		{"private", "did:plc:private", "", "private", ""},
+		{"public", "did:plc:public", "", "public", ""},
+		{"unknown", "did:plc:missing", "", "unknown", ""},
+		{"private source", "did:plc:public", "did:plc:private", "private", ""},
+		{"unknown source", "did:plc:public", "did:plc:missing", "unknown", ""},
+		{"private target", "did:plc:private", "did:plc:missing", "private", ""},
+		{"private run after publish", "did:plc:public", "", "private", privateRun},
+		{"unknown run", "did:plc:public", "", "unknown", "missing"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			want := tc.want
 			exp.Reset()
 			var out bytes.Buffer
 			s := &Spindle{db: d, l: slog.New(slog.NewJSONHandler(&out, nil))}
-			job := &db.JobRow{RepoDid: tc.repo}
+			job := &db.JobRow{RepoDid: tc.repo, PipelineId: tc.pipeline}
 			if tc.source != "" {
 				job.SourceRepo = &workflow.TriggerRepo{RepoDid: &tc.source}
 			}

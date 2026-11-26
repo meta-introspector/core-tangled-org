@@ -406,7 +406,7 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 		return err
 	}
 	state.Substituter = substituter
-	uploadURL := e.workflowUploadURL(wf)
+	uploadURL := e.workflowUploadURL(ctx, wf)
 	atticGrant := e.atticPushGrant(wf)
 	if uploadURL != "" || atticGrant != nil {
 		if state.OwnerDID == "" || state.RepoDID == "" {
@@ -521,11 +521,12 @@ func stepEnvironment(w *models.Workflow, step models.Step, unlocked []secrets.Un
 	return env
 }
 
-func (e *Engine) workflowUploadURL(wf *models.Workflow) string {
+func (e *Engine) workflowUploadURL(ctx context.Context, wf *models.Workflow) string {
 	if !wf.TrustedSource {
 		return ""
 	}
-	return e.cfg.NixCache.UploadURLFor(wf.RepoPrivate)
+	private := wf.RepoPrivate || observability.VisibilityFromContext(ctx) != observability.VisibilityPublic
+	return e.cfg.NixCache.UploadURLFor(private)
 }
 
 func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.Workflow, idx int, secrets []secrets.UnlockedSecret, wfLogger models.WorkflowLogger) error {

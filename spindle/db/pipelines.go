@@ -124,6 +124,12 @@ func (d *DB) GetVisiblePipeline(ctx context.Context, id models.PipelineId, inclu
 	return &record, nil
 }
 
+func (d *DB) PipelineRunPrivate(ctx context.Context, id models.PipelineId) (bool, error) {
+	var private bool
+	err := d.QueryRowContext(ctx, `select private_run from pipelines where pipeline_id = ?`, id).Scan(&private)
+	return private, err
+}
+
 func (d *DB) CreatePipeline(record *models.PipelineRecord) error {
 	return insertPipeline(d, record, nil, nil, nil)
 }

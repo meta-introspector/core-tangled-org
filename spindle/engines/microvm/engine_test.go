@@ -13,6 +13,7 @@ import (
 
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/observability"
 	"tangled.org/core/workflow"
 )
 
@@ -70,22 +71,34 @@ func TestShouldCommitToplevel(t *testing.T) {
 	}
 }
 
-func TestWorkflowUploadURLOnlyForTrustedWorkflows(t *testing.T) {
+func TestWorkflowUploadURLRequiresTrustedPublicWorkflowsWithoutOptIn(t *testing.T) {
 	e := testEngine(t, t.TempDir())
 	e.cfg.NixCache.UploadURL = " ssh-ng://cache "
-
-	if got := e.workflowUploadURL(&models.Workflow{TrustedSource: true}); got != "ssh-ng://cache" {
-		t.Fatalf("trusted upload URL = %q, want ssh-ng://cache", got)
-	}
-	if got := e.workflowUploadURL(&models.Workflow{}); got != "" {
-		t.Fatalf("untrusted upload URL = %q, want none", got)
-	}
-	if got := e.workflowUploadURL(&models.Workflow{TrustedSource: true, RepoPrivate: true}); got != "" {
-		t.Fatalf("private repo upload URL = %q, want none until the operator shares private builds", got)
-	}
-	e.cfg.NixCache.SharePrivateBuilds = true
-	if got := e.workflowUploadURL(&models.Workflow{TrustedSource: true, RepoPrivate: true}); got != "ssh-ng://cache" {
-		t.Fatalf("shared private repo upload URL = %q, want ssh-ng://cache", got)
+	for _, tc := range []struct {
+		name                            string
+		visibility                      observability.Visibility
+		trusted, private, optIn, upload bool
+	}{
+		{name: "trusted public", visibility: observability.VisibilityPublic, trusted: true, upload: true},
+		{name: "untrusted public", visibility: observability.VisibilityPublic},
+		{name: "private target", visibility: observability.VisibilityPublic, trusted: true, private: true},
+		{name: "private source", visibility: observability.VisibilityPrivate, trusted: true},
+		{name: "unknown", visibility: observability.VisibilityUnknown, trusted: true},
+		{name: "private opt-in", visibility: observability.VisibilityPrivate, trusted: true, optIn: true, upload: true},
+		{name: "unknown opt-in", visibility: observability.VisibilityUnknown, trusted: true, optIn: true, upload: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e.cfg.NixCache.SharePrivateBuilds = tc.optIn
+			ctx := observability.WithVisibility(context.Background(), tc.visibility)
+			wf := &models.Workflow{TrustedSource: tc.trusted, RepoPrivate: tc.private}
+			want := ""
+			if tc.upload {
+				want = "ssh-ng://cache"
+			}
+			if got := e.workflowUploadURL(ctx, wf); got != want {
+				t.Errorf("upload URL = %q, want %q", got, want)
+			}
+		})
 	}
 }
 
