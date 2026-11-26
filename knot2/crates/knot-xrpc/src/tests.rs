@@ -6150,6 +6150,142 @@ mod fork_endpoints {
     }
 
     #[tokio::test]
+    async fn a_private_cross_knot_fork_fetches_without_recording_its_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("upstream.git");
+        let repo = Repo::create(&path).unwrap();
+        repo.set_head(&main_ref().branch_name().unwrap()).unwrap();
+        let data = b"private media";
+        let oid = knot_lfs::LfsOid::from_digest(knot_types::Sha256Digest::hash(data));
+        let tip = advance(
+            &repo,
+            &main_ref(),
+            "media.bin",
+            &format!(
+                "version https://git-lfs.github.com/spec/v1\noid sha256:{oid}\nsize {}\n",
+                data.len()
+            ),
+            1_000,
+        );
+        let remote = "https://barnacle.nel.pet/did:plc:source.git";
+        let calls = Arc::new(AtomicUsize::new(0));
+        let requests = Arc::clone(&calls);
+        let accepts = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let accepted = Arc::clone(&accepts);
+        let lfs_oid = oid.clone();
+        let transport = Arc::new(FakeHttp::new(move |request: &HttpRequest| {
+            requests.fetch_add(1, Ordering::SeqCst);
+            assert_eq!(request.url.host_str(), Some("barnacle.nel.pet"));
+            assert!(request.url.fragment().is_none());
+            let token = request.headers[http::header::AUTHORIZATION]
+                .to_str()
+                .unwrap();
+            assert!(matches!(
+                token,
+                "Bearer first.link.jwt" | "Bearer fresh.link.jwt"
+            ));
+            let (status, body) =
+                if token == "Bearer first.link.jwt" && !accepted.load(Ordering::SeqCst) {
+                    (StatusCode::UNAUTHORIZED, token.as_bytes().to_vec())
+                } else if request.url.path().ends_with("/info/refs") {
+                    (
+                        StatusCode::OK,
+                        knot_pack::advertise_upload(&Repo::open(&path).unwrap()).unwrap(),
+                    )
+                } else if request.url.path().ends_with("/git-upload-pack") {
+                    (
+                        StatusCode::OK,
+                        knot_pack::upload_pack(
+                            &Repo::open(&path).unwrap(),
+                            request.body.as_deref().unwrap(),
+                        )
+                        .unwrap(),
+                    )
+                } else if request.url.path().ends_with("/objects/batch") {
+                    (StatusCode::OK, serde_json::to_vec(&json!({"transfer":"basic","objects":[{
+                    "oid": lfs_oid,
+                    "size": data.len(),
+                    "actions":{"download":{"href":format!("{remote}/info/lfs/objects/{lfs_oid}")}},
+                }]})).unwrap())
+                } else {
+                    assert!(request.url.path().ends_with(lfs_oid.as_str()));
+                    (StatusCode::OK, data.to_vec())
+                };
+            Ok(HttpResponse {
+                status,
+                headers: HeaderMap::new(),
+                body: body.into(),
+            })
+        }));
+        let world = World::with_git_http(transport, knot_types::ObjectFormat::SHA1);
+        world.grandfather(MEMBER_HOST);
+        let target = &world;
+        let create = |private, fragment, retry| async move {
+            as_member(target, crate::repos::create_repo, &nsid(CREATE), json!({
+            "name": "copy",
+            "private": private,
+            "retryImport": retry,
+            "source": { "$type": "org.tangled.repo.createRepo#sourceLink", "uri": format!("{remote}#tangled-read={fragment}") },
+        })).await
+        };
+        assert_eq!(
+            create(false, "first.link.jwt", false).await.status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            create(true, "first.link.jwt", true).await.status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        let reply = create(true, "first.link.jwt", false).await;
+        assert_eq!(reply.status(), StatusCode::OK);
+        let data_out = json_of(reply).await;
+        let did = RepoDid::new(data_out["did"].as_str().unwrap()).unwrap();
+        let grant = knot_acl::ReadGrant::internal(did.clone());
+        accepts.store(false, Ordering::SeqCst);
+        crate::imports::run_one(&world.state, &grant).await;
+        let failed = read_job(&world, &did);
+        assert_eq!(failed.state, crate::imports::ImportState::Failed);
+        let failed_source = failed.source.as_ref().unwrap().as_str();
+        assert!(!failed_source.contains('#'));
+        assert!(!failed.error.as_deref().unwrap().contains("first.link.jwt"));
+        assert_eq!(
+            create(true, "fresh.link.jwt", true).await.status(),
+            StatusCode::OK
+        );
+        crate::imports::run_one(&world.state, &grant).await;
+        let job = read_job(&world, &did);
+        assert_eq!(job.state, crate::imports::ImportState::Present);
+        assert!(job.source.is_none());
+        let copy = world.layout.open(&did).unwrap();
+        assert_eq!(copy.find_ref(&main_ref()).unwrap(), Some(tip));
+        assert_eq!(copy.origin_url(), None);
+        let records = crate::atproto::records_in(
+            &crate::atproto::AtprotoRepo {
+                did,
+                repo: copy,
+                grant: Some(grant.clone()),
+            },
+            "org.tangled.repo.manifest",
+        )
+        .unwrap();
+        let [(_, manifest)] = records.as_slice() else {
+            panic!("expected one manifest: {records:?}");
+        };
+        assert!(manifest.get("source").is_none(), "{manifest}");
+        let mut media = world
+            .state
+            .lfs
+            .open(&grant)
+            .read(knot_lfs::Pool::Lfs, &oid)
+            .unwrap();
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut media, &mut bytes).unwrap();
+        assert_eq!(bytes, data);
+    }
+
+    #[tokio::test]
     async fn a_fork_over_http_takes_the_upstream_object_format() {
         let upstream_dir = tempfile::tempdir().unwrap();
         let upstream_path = upstream_dir.path().join("uni.git");

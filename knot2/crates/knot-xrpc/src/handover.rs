@@ -430,7 +430,7 @@ async fn handover<H: HttpTransport, C: Clock>(
         )));
     }
     let key = foster_key(state, foster, identities).await?;
-    let upstream = Upstream::Remote(url);
+    let upstream = Upstream::Remote(url, None);
     let grant = ReadGrant::internal(repo.clone());
 
     let repos = state.repos.clone();

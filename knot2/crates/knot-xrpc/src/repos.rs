@@ -42,9 +42,25 @@ struct CreateInput {
     description: Option<RepoDescription>,
     website: Option<url::Url>,
     topics: Option<RepoTopics>,
-    source: Option<ManifestSource>,
+    source: Option<CreateSource>,
+    #[serde(default, rename = "retryImport")]
+    retry_import: bool,
     #[serde(default)]
     private: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum CreateSource {
+    Manifest(ManifestSource),
+    Link(CreateLink),
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "$type")]
+enum CreateLink {
+    #[serde(rename = "org.tangled.repo.createRepo#sourceLink")]
+    Git { uri: crate::body::SourceUrl },
 }
 
 #[derive(Serialize)]
@@ -169,17 +185,42 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
     };
     let rkey = RepoRkey::from_repo_name(&input.name)
         .map_err(|error| XrpcError::invalid_request(error.to_string()))?;
-    let source = match &input.source {
-        Some(source) => Some(source_of(&state, source).await?),
-        None => None,
+    let (source, manifest_source) = match input.source {
+        Some(CreateSource::Manifest(source)) => {
+            (Some(source_of(&state, &source).await?), Some(source))
+        }
+        Some(CreateSource::Link(CreateLink::Git { uri })) => {
+            if visibility != Visibility::Private {
+                return Err(XrpcError::invalid_request(
+                    "a git read link can only seed a private repository",
+                ));
+            }
+            (
+                Some(crate::body::Source {
+                    url: uri,
+                    kind: crate::forks::SourceKind::Linked,
+                }),
+                None,
+            )
+        }
+        None => (None, None),
     };
+    if input.retry_import
+        && source
+            .as_ref()
+            .is_none_or(|source| source.kind != crate::forks::SourceKind::Linked)
+    {
+        return Err(XrpcError::invalid_request(
+            "retrying a private import needs a fresh git read link",
+        ));
+    }
     let mut meta = ManifestMeta {
         contribution_policy: Some(state.contribution_policy),
         spindle: input.spindle,
         description: input.description,
         website: input.website,
         topics: input.topics,
-        source: input.source,
+        source: manifest_source,
         visibility: input.private.then_some(Visibility::Private),
     };
 
@@ -221,6 +262,10 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
             ));
         }
         Resolved::Ready(None) => {}
+    }
+
+    if input.retry_import {
+        return Err(crate::reads::repo_not_found());
     }
 
     let fork = match &source {
@@ -543,6 +588,11 @@ pub(crate) async fn source_of<H: HttpTransport, C: Clock>(
         }
         ManifestSource::External { uri } => (uri.clone(), crate::forks::SourceKind::Import),
     };
+    if crate::linked_git::is_link(&url) {
+        return Err(XrpcError::invalid_request(
+            "a git read link has to use the private sourceLink input",
+        ));
+    }
     crate::body::SourceUrl::from_url(url)
         .map(|url| crate::body::Source { url, kind })
         .map_err(XrpcError::invalid_request)

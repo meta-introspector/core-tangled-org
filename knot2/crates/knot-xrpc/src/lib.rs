@@ -19,6 +19,7 @@ pub mod keep_sweep;
 mod leases;
 pub mod legacy_admin;
 mod lfs;
+mod linked_git;
 pub mod links;
 mod locks;
 pub mod materialize;

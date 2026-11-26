@@ -830,8 +830,12 @@ async fn mirror_fork_objects_inner<H: HttpTransport, C: Clock>(
             .await
             .map_err(|_| crate::XrpcError::internal("lfs fork copy task died"))?
         }
-        Upstream::Remote(url) => match remote_batch_url(url) {
+        Upstream::Remote(url, link) => match remote_batch_url(url) {
             Some(batch_url) => {
+                let http = link.as_ref().map_or_else(
+                    || Arc::clone(&state.git_http),
+                    |link| link.transport(Arc::clone(&state.git_http)),
+                );
                 use futures::StreamExt;
                 let chunks: Vec<Vec<(LfsOid, ClaimedSize)>> = needed
                     .chunks(REMOTE_BATCH_CHUNK)
@@ -840,7 +844,7 @@ async fn mirror_fork_objects_inner<H: HttpTransport, C: Clock>(
                 futures::stream::iter(chunks)
                     .then(|chunk| {
                         fetch_remote_chunk(
-                            Arc::clone(state),
+                            Arc::clone(&http),
                             writer.clone(),
                             batch_url.clone(),
                             chunk,
@@ -876,8 +880,8 @@ fn remote_batch_url(origin: &Url) -> Option<Url> {
     Url::parse(&format!("{base}/info/lfs/objects/batch")).ok()
 }
 
-async fn fetch_remote_chunk<H: HttpTransport, C: Clock>(
-    state: Arc<XrpcState<H, C>>,
+async fn fetch_remote_chunk(
+    http: Arc<dyn HttpTransport>,
     fork: RepoLfsWriter,
     batch_url: Url,
     chunk: Vec<(LfsOid, ClaimedSize)>,
@@ -909,7 +913,7 @@ async fn fetch_remote_chunk<H: HttpTransport, C: Clock>(
     request
         .headers
         .insert(header::ACCEPT, HeaderValue::from_static(BATCH_MEDIA_TYPE));
-    let response = match state.git_http.execute(request).await {
+    let response = match http.execute(request).await {
         Ok(response) if response.status.is_success() => response,
         Ok(response) => {
             tracing::warn!(
@@ -926,8 +930,8 @@ async fn fetch_remote_chunk<H: HttpTransport, C: Clock>(
     };
     let parsed: BatchResponse = match serde_json::from_slice(&response.body) {
         Ok(parsed) => parsed,
-        Err(fault) => {
-            tracing::warn!(url = batch_url.as_str(), %fault, "upstream lfs batch unparsable");
+        Err(_) => {
+            tracing::warn!(url = batch_url.as_str(), "upstream lfs batch unparsable");
             return all_missing();
         }
     };
@@ -944,7 +948,7 @@ async fn fetch_remote_chunk<H: HttpTransport, C: Clock>(
         })
         .collect();
     let failed: Vec<LfsOid> = futures::stream::iter(tagged)
-        .then(|(object, size)| fetch_remote_object(Arc::clone(&state), fork.clone(), object, size))
+        .then(|(object, size)| fetch_remote_object(Arc::clone(&http), fork.clone(), object, size))
         .filter_map(std::future::ready)
         .collect()
         .await;
@@ -974,8 +978,8 @@ fn href_is_fetchable(url: &Url) -> bool {
     scheme_ok && host_ok
 }
 
-async fn fetch_remote_object<H: HttpTransport, C: Clock>(
-    state: Arc<XrpcState<H, C>>,
+async fn fetch_remote_object(
+    http: Arc<dyn HttpTransport>,
     fork: RepoLfsWriter,
     object: BatchResponseObject,
     declared: ClaimedSize,
@@ -986,7 +990,6 @@ async fn fetch_remote_object<H: HttpTransport, C: Clock>(
     if !href_is_fetchable(&action.href) {
         tracing::warn!(
             oid = object.oid.as_str(),
-            href = action.href.as_str(),
             "lfs fork download href isn't a public http target"
         );
         return Some(object.oid);
@@ -998,8 +1001,7 @@ async fn fetch_remote_object<H: HttpTransport, C: Clock>(
             return Some(object.oid);
         }
     };
-    let streamed = match state
-        .git_http
+    let streamed = match http
         .execute_streamed(knot_runtime::HttpRequest::get(action.href))
         .await
     {

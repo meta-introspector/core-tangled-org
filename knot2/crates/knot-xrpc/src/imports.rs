@@ -19,7 +19,7 @@ use tokio::task::JoinSet;
 use crate::XrpcState;
 use crate::body::{Source, SourceUrl};
 use crate::error::XrpcError;
-use crate::forks::{ForkSource, SourceKind, Upstream, resolve_public_upstream};
+use crate::forks::{ForkSource, SourceKind, Upstream, resolve_linked, resolve_public_upstream};
 use crate::query::ValidatedQuery;
 use crate::reads::{json, repo_not_found};
 
@@ -188,11 +188,12 @@ pub(crate) async fn import_status<H: HttpTransport, C: Clock>(
     let out = StatusOut {
         status: job.as_ref().map(ImportJob::status),
         reason: job.and_then(|job| {
-            job.error
-                .map(|reason| match trusted && job.private_source.is_none() {
+            job.error.map(|reason| {
+                match trusted && job.private_source.is_none() && job.kind != SourceKind::Linked {
                     true => reason,
                     false => GENERIC_REASON.to_string(),
-                })
+                }
+            })
         }),
     };
     json(out, state.byte_limits.response)
@@ -257,10 +258,19 @@ enum ImportReplay {
 }
 
 fn replay_of(job: ImportJob, source: &Source) -> ImportReplay {
-    let same_source = job
-        .source
-        .as_ref()
-        .is_some_and(|url| url.same_remote(&source.url));
+    let same_source = job.source.as_ref().is_some_and(|url| {
+        if job.kind == SourceKind::Linked {
+            url.without_fragment()
+                .same_remote(&source.url.without_fragment())
+        } else {
+            url.same_remote(&source.url)
+        }
+    });
+    if (job.kind == SourceKind::Linked || source.kind == SourceKind::Linked)
+        && (job.kind != source.kind || !same_source)
+    {
+        return ImportReplay::Conflict;
+    }
     if job.private_source.is_some() && (source.kind != SourceKind::Fork || !same_source) {
         return ImportReplay::Conflict;
     }
@@ -301,6 +311,7 @@ pub(crate) async fn replay_import<H: HttpTransport, C: Clock>(
     };
     let upstream = match &private_source {
         Some(did) => private_upstream(state, did, grant).await?,
+        None if source.kind == SourceKind::Linked => resolve_linked(&source.url)?,
         None => resolve_public_upstream(state, &source.url)?,
     };
     let upstream = ForkSource::discover(state, &source.url, upstream)
@@ -363,6 +374,9 @@ fn persist(job: &ImportJob, kv: &dyn RepoKv) {
 }
 
 fn fail(kv: &dyn RepoKv, job: &mut ImportJob, reason: String, now: UnixSeconds) {
+    if job.kind == SourceKind::Linked {
+        job.source = job.source.as_ref().map(SourceUrl::without_fragment);
+    }
     job.state = ImportState::Failed;
     job.error = Some(reason);
     job.finished_at = Some(now);
@@ -438,7 +452,8 @@ pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
         }
         job
     };
-    let private_copy = job.private_source.is_some();
+    let linked = job.kind == SourceKind::Linked;
+    let private_copy = job.private_source.is_some() || linked;
     let outcome = async {
         let origin = job
             .source
@@ -446,6 +461,7 @@ pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
             .ok_or_else(|| XrpcError::internal("queued import has no source"))?;
         let upstream = match &job.private_source {
             Some(source) => private_upstream(state, source, grant).await?,
+            None if linked => resolve_linked(origin)?,
             None => resolve_public_upstream(state, origin)?,
         };
         let source = match job.refs.take() {
@@ -480,6 +496,9 @@ pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
                     job.private_source = None;
                 }
             } else {
+                if linked {
+                    job.source = job.source.as_ref().map(SourceUrl::without_fragment);
+                }
                 job.state = ImportState::Partial;
                 job.error = Some(format!("{} lfs objects are still missing", missing.len()));
             }
@@ -487,7 +506,7 @@ pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
             true
         }
         Err(error) => {
-            let error = if private_copy {
+            let error = if job.private_source.is_some() {
                 repo_not_found()
             } else {
                 error

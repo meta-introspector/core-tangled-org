@@ -21,7 +21,7 @@ use crate::{XrpcState, run_blocking};
 #[derive(Clone)]
 pub(crate) enum Upstream {
     Local(ReadGrant, Visibility),
-    Remote(Url),
+    Remote(Url, Option<Box<crate::linked_git::LinkedGit>>),
 }
 
 enum LocalPath {
@@ -111,7 +111,14 @@ fn resolve_upstream<H: HttpTransport, C: Clock>(
             .map_err(|reason| XrpcError::invalid_request(format!("fork source {reason}")))
             .and_then(|path| resolve_local(state, &path, viewer));
     }
-    Ok(Upstream::Remote(url.clone()))
+    Ok(Upstream::Remote(url.clone(), None))
+}
+
+pub(crate) fn resolve_linked(source: &SourceUrl) -> Result<Upstream, XrpcError> {
+    let link = crate::linked_git::LinkedGit::from_url(source.as_url()).ok_or_else(|| {
+        XrpcError::invalid_request("the private source needs a valid git read link")
+    })?;
+    Ok(Upstream::Remote(link.url().clone(), Some(Box::new(link))))
 }
 
 pub(crate) struct ForkSource {
@@ -130,6 +137,10 @@ impl ForkSource {
         let upstream = match source.kind {
             SourceKind::Fork => resolve_upstream(state, &source.url, viewer),
             SourceKind::Import => resolve_public_upstream(state, &source.url),
+            SourceKind::Linked if destination == Visibility::Private => resolve_linked(&source.url),
+            SourceKind::Linked => Err(XrpcError::invalid_request(
+                "a git read link can only seed a private repository",
+            )),
         }?;
         let private = matches!(&upstream, Upstream::Local(_, Visibility::Private));
         if private && destination != Visibility::Private {
@@ -187,6 +198,16 @@ fn pack_too_large(byte_limit: MaxWireBytes) -> XrpcError {
     ))
 }
 
+fn remote_fetch_error(linked: bool, error: FetchError) -> XrpcError {
+    if linked && !matches!(error, FetchError::PackTooLarge { .. }) {
+        XrpcError::bad_gateway(
+            "the private source link could not be read; mint a fresh link to retry",
+        )
+    } else {
+        map_fetch(error)
+    }
+}
+
 pub(crate) async fn upstream_refs<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     upstream: &Upstream,
@@ -203,11 +224,15 @@ pub(crate) async fn upstream_refs<H: HttpTransport, C: Clock>(
             })
             .await
         }
-        Upstream::Remote(url) => {
+        Upstream::Remote(url, link) => {
             let prefixes: Vec<&str> = prefixes.iter().map(String::as_str).collect();
-            knot_pack::remote_refs(state.git_http.as_ref(), url, &prefixes)
+            let http = link.as_ref().map_or_else(
+                || std::sync::Arc::clone(&state.git_http),
+                |link| link.transport(std::sync::Arc::clone(&state.git_http)),
+            );
+            knot_pack::remote_refs(http.as_ref(), url, &prefixes)
                 .await
-                .map_err(map_fetch)
+                .map_err(|error| remote_fetch_error(link.is_some(), error))
         }
     }
 }
@@ -240,11 +265,15 @@ pub(crate) async fn fetch_pack_into<H: HttpTransport, C: Clock>(
             })
             .await
         }
-        Upstream::Remote(url) => {
+        Upstream::Remote(url, link) => {
+            let http = link.as_ref().map_or_else(
+                || std::sync::Arc::clone(&state.git_http),
+                |link| link.transport(std::sync::Arc::clone(&state.git_http)),
+            );
             let mut out = std::fs::File::create(pack_path)
                 .map_err(|error| XrpcError::internal(error.to_string()))?;
             knot_pack::remote_pack_streamed(
-                state.git_http.as_ref(),
+                http.as_ref(),
                 url,
                 &wants,
                 &haves,
@@ -253,7 +282,7 @@ pub(crate) async fn fetch_pack_into<H: HttpTransport, C: Clock>(
                 &mut out,
             )
             .await
-            .map_err(map_fetch)
+            .map_err(|error| remote_fetch_error(link.is_some(), error))
         }
     }
 }
@@ -357,6 +386,7 @@ pub(crate) async fn fetch_commit<H: HttpTransport, C: Clock>(
 pub(crate) enum SourceKind {
     Fork,
     Import,
+    Linked,
 }
 
 pub(crate) fn apply_source_refs(

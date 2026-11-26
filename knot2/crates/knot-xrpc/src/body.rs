@@ -4,8 +4,14 @@ use serde::{Deserialize, Serialize};
 
 use url::{Position, Url};
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub(crate) struct SourceUrl(Url);
+
+impl std::fmt::Debug for SourceUrl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("SourceUrl").finish_non_exhaustive()
+    }
+}
 
 impl SourceUrl {
     pub(crate) fn from_url(url: Url) -> Result<Self, &'static str> {
@@ -21,6 +27,12 @@ impl SourceUrl {
 
     pub(crate) fn as_url(&self) -> &Url {
         &self.0
+    }
+
+    pub(crate) fn without_fragment(&self) -> Self {
+        let mut url = self.0.clone();
+        url.set_fragment(None);
+        Self(url)
     }
 
     pub(crate) fn same_remote(&self, other: &Self) -> bool {

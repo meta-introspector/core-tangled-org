@@ -2,6 +2,14 @@
   "lexicon": 1,
   "id": "org.tangled.repo.createRepo",
   "defs": {
+    "sourceLink": {
+      "type": "object",
+      "description": "A short-lived Git read link from org.tangled.repo.mintLink. Only allowed when private is true, and never stored in the manifest.",
+      "required": ["uri"],
+      "properties": {
+        "uri": { "type": "string", "format": "uri" }
+      }
+    },
     "main": {
       "type": "procedure",
       "description": "Create a new repository",
@@ -52,9 +60,14 @@
               "type": "union",
               "refs": [
                 "org.tangled.repo.defs#sourceTangled",
-                "org.tangled.repo.defs#sourceExternal"
+                "org.tangled.repo.defs#sourceExternal",
+                "#sourceLink"
               ],
               "description": "A source to clone from, populate this when forking or importing a repository."
+            },
+            "retryImport": {
+              "type": "boolean",
+              "description": "Retry a failed or partial #sourceLink import into an existing private repository with a new link. Never creates a repository."
             },
             "private": {
               "type": "boolean",

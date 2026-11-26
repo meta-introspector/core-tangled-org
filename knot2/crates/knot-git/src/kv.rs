@@ -64,7 +64,7 @@ fn backend(error: std::io::Error) -> StorageError {
 
 fn spec(key: RepoKvKey) -> (&'static str, FileMode) {
     match key {
-        RepoKvKey::ImportJob => ("tangled.import.json", FileMode::Inherited),
+        RepoKvKey::ImportJob => ("tangled.import.json", FileMode::Private),
         RepoKvKey::HandoverJob => ("tangled.handover.json", FileMode::Private),
         RepoKvKey::HandoverDone => ("tangled.handover.done", FileMode::Inherited),
         RepoKvKey::KeepFailed => ("tangled.keep.failed", FileMode::Inherited),
@@ -98,13 +98,13 @@ mod tests {
                 "bytes appear!"
             );
             #[cfg(unix)]
-            if key == RepoKvKey::HandoverJob {
+            if matches!(key, RepoKvKey::HandoverJob | RepoKvKey::ImportJob) {
                 use std::os::unix::fs::PermissionsExt;
                 let mode = std::fs::metadata(dir.path().join(name))
                     .unwrap()
                     .permissions()
                     .mode();
-                assert_eq!(mode & 0o777, 0o600, "foster knot URL is recorded");
+                assert_eq!(mode & 0o777, 0o600);
             }
         });
         assert_eq!(kv.keys().unwrap(), RepoKvKey::ALL.to_vec());
