@@ -15,7 +15,7 @@
 		type PinnedKey
 	} from "#lib/api/pinning.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
-	import { fetchPinnedByKey, fetchReposPage } from "#lib/components/profile/pages.ts";
+	import { fetchPinCandidates, fetchPinnedByKey } from "#lib/components/profile/pages.ts";
 	import { dropIndex, shiftFor, type Slot } from "#lib/components/profile/pinnedReorder.ts";
 	import type { RepoCardData } from "#lib/components/profile/types.ts";
 	import RepoCard from "#lib/components/repo/RepoCard.svelte";
@@ -87,7 +87,11 @@
 		results
 			.map((repo) => ({ repo, key: pinKeyOf(repo) }))
 			.filter(({ key }) => !keys.includes(key))
-			.map(({ repo, key }) => ({ value: key, label: repo.name, hint: repo.knot }))
+			.map(({ repo, key }) => ({
+				value: key,
+				label: repo.ownerHandle === handle ? repo.name : `${repo.ownerHandle}/${repo.name}`,
+				hint: repo.knot
+			}))
 	);
 
 	const search = (query: string) => {
@@ -97,14 +101,14 @@
 		timer = setTimeout(
 			async () => {
 				try {
-					const page = await fetchReposPage(ctx, {
+					const found = await fetchPinCandidates(ctx, {
 						did,
 						handle,
 						viewerDid: auth.currentDid ?? undefined,
 						q: query || undefined,
 						limit: SEARCH_LIMIT
 					});
-					if (id === latest) results = page.items;
+					if (id === latest) results = found;
 				} catch {
 					if (id === latest) results = [];
 				}
@@ -247,7 +251,7 @@
 					loading={searching}
 					trigger={tile}
 					label="Pin a repository"
-					searchPlaceholder="Search your repositories…"
+					searchPlaceholder="Search repositories…"
 					emptyLabel={searching ? "Searching…" : "No repositories found"}
 					class="h-full"
 					matchTriggerWidth
@@ -293,7 +297,7 @@
 					<RepoCard
 						repo={card}
 						starButton={false}
-						{showOwner}
+						showOwner={showOwner || card.ownerHandle !== handle}
 						uniformHeight
 						action={actions}
 						class="h-full"

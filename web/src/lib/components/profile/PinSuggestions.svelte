@@ -8,7 +8,7 @@
 	import { pinKeyOf, setRepositoryPinned, type PinnedKey } from "#lib/api/pinning.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import repoRepocardWithStarButton from "#lib/bones/repo-repocard--with-star-button.bones.json";
-	import { fetchPinSuggestions } from "#lib/components/profile/pages.ts";
+	import { fetchPinCandidates } from "#lib/components/profile/pages.ts";
 	import type { PinnedEdit } from "#lib/components/profile/pinnedEdit.svelte.ts";
 	import { repoKey, type RepoCardData } from "#lib/components/profile/types.ts";
 	import RepoCard from "#lib/components/repo/RepoCard.svelte";
@@ -29,7 +29,7 @@
 	const ctx = $derived(createBobbinClient({ serviceUrl: auth.bobbinUrl }));
 
 	const suggestions = createLoad(() =>
-		fetchPinSuggestions(ctx, {
+		fetchPinCandidates(ctx, {
 			did: edit.did,
 			handle: edit.handle,
 			viewerDid: auth.currentDid ?? undefined,

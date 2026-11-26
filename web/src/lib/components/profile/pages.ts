@@ -583,27 +583,37 @@ export const fetchPinned = async (ctx: BobbinContext, options: PinnedOptions) =>
 		.filter((card): card is RepoCardData => card !== undefined);
 };
 
-export interface PinSuggestionOptions {
+export interface PinCandidateOptions {
 	did: string;
 	handle: Handle;
 	viewerDid?: string;
+	q?: string;
 	limit: number;
 }
 
-export const fetchPinSuggestions = async (
+const COLLABORATION_SEARCH_LIMIT = 100;
+
+export const fetchPinCandidates = async (
 	ctx: BobbinContext,
-	{ did, handle, viewerDid, limit }: PinSuggestionOptions
+	{ did, handle, viewerDid, q, limit }: PinCandidateOptions
 ): Promise<RepoCardData[]> => {
 	const [own, collaborations] = await Promise.all([
-		fetchReposPage(ctx, { did, handle, viewerDid, limit }),
-		fetchPage(ctx, "org.tangled.repo.listCollaboratorsBy", { subject: did as Did, limit })
+		fetchReposPage(ctx, { did, handle, viewerDid, q, limit }),
+		fetchPage(ctx, "org.tangled.repo.listCollaboratorsBy", {
+			subject: did as Did,
+			limit: q ? COLLABORATION_SEARCH_LIMIT : limit
+		})
 	]);
 	const keys = [
 		...new Set(collaborations.items.flatMap((item) => (item.uri ? [didFromUri(item.uri)] : [])))
 	];
 	const shared = keys.length > 0 ? await fetchPinned(ctx, { keys, did, handle, viewerDid }) : [];
+	const needle = q?.toLowerCase();
+	const matching = needle
+		? shared.filter((card) => card.name.toLowerCase().includes(needle))
+		: shared;
 	const cards = new Map<string, RepoCardData>();
-	for (const card of [...own.items, ...shared]) cards.set(repoKey(card), card);
+	for (const card of [...own.items, ...matching]) cards.set(repoKey(card), card);
 	return [...cards.values()].slice(0, limit);
 };
 
