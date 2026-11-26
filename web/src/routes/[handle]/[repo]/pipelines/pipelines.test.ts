@@ -123,6 +123,25 @@ describe("pipelines load", () => {
 		expect(pipelines.map((p: PipelineSummary) => p.id)).toEqual(["3mrf4wqyxv22"]);
 	});
 
+	it("hides runs awaiting approval and leaves them out of the total", async () => {
+		const { event, fetchMock } = makeEvent();
+		const blocked = (id: string) =>
+			pushPipeline({
+				id,
+				workflows: [{ id: "build.yml", name: "build.yml", status: "blocked" }]
+			});
+		fetchMock.mockResolvedValue(
+			jsonResponse({
+				pipelines: [blocked("blocked-a"), pushPipeline(), blocked("blocked-b")],
+				total: 3
+			})
+		);
+		const data = await runLoad(event);
+		const pipelines = await data.pipelines;
+		expect(pipelines.map((p: PipelineSummary) => p.id)).toEqual(["3mrf4wqyxv22"]);
+		expect(await data.total).toBe(1);
+	});
+
 	it("narrows by the query and counts what survived, not the spindle total", async () => {
 		const { event, fetchMock } = makeEvent({ search: "?q=nope" });
 		fetchMock.mockResolvedValue(jsonResponse({ pipelines: [pushPipeline()], total: 5 }));

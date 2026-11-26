@@ -7,7 +7,11 @@ import {
 import { createBobbinClient } from "#lib/api/client.ts";
 import { resolveForkRepoLabels } from "#lib/api/repo.ts";
 import { settle, stream } from "#lib/api/load.ts";
-import { matchesQuery, type PipelineFilter } from "#lib/components/repo/pipelines/pipeline.ts";
+import {
+	aggregateStatus,
+	matchesQuery,
+	type PipelineFilter
+} from "#lib/components/repo/pipelines/pipeline.ts";
 import type { PipelineSummary } from "#lib/components/repo/types.ts";
 import { pageCount, pageParam } from "#lib/pagination.ts";
 import { ClientResponseError } from "@atcute/client";
@@ -54,7 +58,7 @@ export const load: PageLoad = async (event) => {
 
 	// the lexicon says pipelines is required, but the spindle sends null for an
 	// empty result
-	const pipelines = Promise.all([repo, queryResult]).then(([repo, result]) => {
+	const fetched = Promise.all([repo, queryResult]).then(([repo, result]) => {
 		const resultPage = result.page;
 		if (!resultPage || !repo.repoDid) return [] as PipelineSummary[];
 		return (
@@ -62,9 +66,18 @@ export const load: PageLoad = async (event) => {
 				// a spindle answering for a different repo is misconfigured or lying
 				.filter((pipeline) => pipeline.repo === repo.repoDid)
 				.map((pipeline) => toPipelineSummary(pipeline, repo.repoDid!))
-				.filter((pipeline) => matchesQuery(pipeline, query))
 		);
 	});
+
+	const blocked = fetched.then((list) =>
+		list.filter((pipeline) => aggregateStatus(pipeline) === "blocked")
+	);
+
+	const pipelines = fetched.then((list) =>
+		list.filter(
+			(pipeline) => aggregateStatus(pipeline) !== "blocked" && matchesQuery(pipeline, query)
+		)
+	);
 
 	const shown = pipelines.then((list) => {
 		const start = (page - 1) * PIPELINE_LIMIT;
@@ -95,19 +108,19 @@ export const load: PageLoad = async (event) => {
 		.catch(() => ({}));
 
 	// the spindle counts every run matching the tab, the query narrows here
-	const total = Promise.all([queryResult, pipelines]).then(([result, list]) => {
+	const total = Promise.all([queryResult, pipelines, blocked]).then(([result, list, blocked]) => {
 		const resultPage = result.page;
 		if (!resultPage) return 0;
-		return query === "" ? resultPage.total : list.length;
+		return query === "" ? Math.max(0, resultPage.total - blocked.length) : list.length;
 	});
 
 	const pages = total.then((t) =>
 		Math.min(Math.floor(MAX_FETCH / PIPELINE_LIMIT), pageCount(t, PIPELINE_LIMIT))
 	);
 
-	const filtered = queryResult.then(({ page }) => {
+	const filtered = Promise.all([queryResult, blocked]).then(([{ page }, blocked]) => {
 		if (!page) return filter !== "all" || query !== "";
-		return page.total > 0 || filter !== "all" || query !== "";
+		return page.total - blocked.length > 0 || filter !== "all" || query !== "";
 	});
 
 	const spindleError = queryResult.then(({ spindleError }) => spindleError);
