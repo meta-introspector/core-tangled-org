@@ -138,7 +138,11 @@ impl Http {
 
 impl Default for Http {
     fn default() -> Self {
-        Self::new(reqwest::Client::new())
+        let client = reqwest::Client::builder()
+            .user_agent(concat!("tangled-sdk/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .unwrap_or_default();
+        Self::new(client)
     }
 }
 
