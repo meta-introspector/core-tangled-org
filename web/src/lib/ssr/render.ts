@@ -27,7 +27,7 @@ export type RenderTask =
 	| {
 			kind: "markup";
 			source: string;
-			mentions: MarkdownMention[] | undefined;
+			mentions: MarkdownMention[];
 			ctx: MarkupContext;
 	  }
 	| { kind: "file"; name: string; contents: string; options: FileOptions<undefined, undefined> };

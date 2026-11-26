@@ -43,15 +43,8 @@ export const mentions = (md: MarkdownIt): void => {
 	});
 	md.renderer.rules.mention = (tokens, index, _options, env) => {
 		const text = tokens[index].content;
-		const bound: MarkdownMention | undefined = env.mentions?.get(mentionKey(text));
-		// file Markdown has no record metadata and keeps its existing handle links.
-		// so do records from before mentions were stored, and new records whose
-		// handles all failed to resolve, since an empty list isn't written
-		const href = bound
-			? mentionHref(bound)
-			: env.mentions === undefined && text.startsWith("@")
-				? `/${text.slice(1)}`
-				: undefined;
+		const bound: MarkdownMention | undefined = env.mentions.get(mentionKey(text));
+		const href = bound && mentionHref(bound);
 		return href
 			? `<a href="${md.utils.escapeHtml(href)}" class="mention">${md.utils.escapeHtml(text)}</a>`
 			: md.utils.escapeHtml(text);

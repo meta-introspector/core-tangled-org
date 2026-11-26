@@ -4,6 +4,6 @@ import { renderMarkdown } from "#lib/markup/markdown.ts";
 
 export const renderMarkup = async (
 	contents: string,
-	mentions: MarkdownMention[] | undefined,
+	mentions: MarkdownMention[],
 	ctx: MarkupContext
 ): Promise<string> => `<div data-markup>${await renderMarkdown(contents, mentions, ctx)}</div>`;

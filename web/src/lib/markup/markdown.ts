@@ -138,11 +138,11 @@ export const collectMentionLabels = (source: string): string[] => [
 
 export const renderMarkdown = async (
 	source: string,
-	bound: MarkdownMention[] | undefined,
+	bound: MarkdownMention[],
 	ctx: MarkupContext
 ): Promise<string> => {
 	const raw = rendererFor(ctx.host ?? "", !!ctx.sourceLines).render(source, {
-		mentions: bound && new Map(bound.map((mention) => [mentionLabel(mention), mention]))
+		mentions: new Map(bound.map((mention) => [mentionLabel(mention), mention]))
 	});
 	// sanitize before highlighting and drawing so the allowlist doesn't have to allow spans or svg
 	const clean = sanitizeMarkup(raw, ctx);

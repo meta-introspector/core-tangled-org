@@ -5,7 +5,7 @@ const ctx = { repo: "ada.test/infra", ref: "main" };
 const markup = (source: string): RenderTask => ({
 	kind: "markup",
 	source,
-	mentions: undefined,
+	mentions: [],
 	ctx
 });
 const file = (contents: string): RenderTask => ({

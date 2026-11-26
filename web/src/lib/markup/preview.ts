@@ -5,7 +5,7 @@ export const loadMarkup = () => import("#lib/markup/render.ts");
 
 export const renderPreview = async (
 	contents: string,
-	mentions: MarkdownMention[] | undefined,
+	mentions: MarkdownMention[],
 	ctx: MarkupContext
 ): Promise<string> => {
 	const { renderMarkup } = await loadMarkup();

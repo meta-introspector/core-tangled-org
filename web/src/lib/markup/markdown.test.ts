@@ -5,7 +5,7 @@ import type { MarkupContext } from "#lib/markup/paths.ts";
 
 const ctx: MarkupContext = { repo: "ada.test/infra", ref: "main", host: "tangled.org" };
 const render = (source: string, overrides: Partial<MarkupContext> = {}) =>
-	renderMarkdown(source, undefined, { ...ctx, ...overrides });
+	renderMarkdown(source, [], { ...ctx, ...overrides });
 
 describe("isMarkdownFile", () => {
 	it("knows the markdown extensions from the plain text ones", async () => {
@@ -133,12 +133,6 @@ describe("renderMarkdown", () => {
 				'href="https://example.com/a.png"'
 			);
 		});
-	});
-
-	it("keeps handle links in file Markdown without record metadata", async () => {
-		expect(await render("thanks @ada.test")).toContain(
-			'<a href="/ada.test" class="mention">@ada.test</a>'
-		);
 	});
 
 	it("links a bound handle to its original DID", async () => {

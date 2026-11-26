@@ -9,7 +9,7 @@ vi.mock(import("node:os"), () => ({ availableParallelism: () => 1 }));
 const markup = (source: string): RenderTask => ({
 	kind: "markup",
 	source,
-	mentions: undefined,
+	mentions: [],
 	ctx: { repo: "ada.test/infra", ref: "main" }
 });
 const file = (contents: string): RenderTask => ({

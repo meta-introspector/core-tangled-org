@@ -50,7 +50,7 @@
 					serverHtml = await renderOnServer(budget, {
 						kind: "markup",
 						source: text,
-						mentions,
+						mentions: mentions ?? [],
 						ctx: options
 					});
 					return serverHtml !== null;
@@ -83,7 +83,7 @@
 			(entries) => {
 				if (!entries.some((entry) => entry.isIntersecting)) return;
 				observer.disconnect();
-				renderPreview(from, bound, at).then(
+				renderPreview(from, bound ?? [], at).then(
 					(html) => (rendered = { source: from, mentions: bound, ctx: at, html }),
 					() => undefined
 				);
