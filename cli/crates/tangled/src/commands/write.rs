@@ -306,7 +306,7 @@ pub async fn delete(context: &Context, global: &Global, args: StateArgs) -> anyh
 }
 
 pub fn pending(context: &Context) -> anyhow::Result<()> {
-    let all = store::load_pending(&session::stored(&context.ui)?.did)?;
+    let all = store::load_pending(&session::stored()?.did)?;
     let mut out = context.ui.stdout();
     if all.is_empty() {
         writeln!(out, "no attestations are waiting")?;

@@ -8,11 +8,10 @@ use secrecy::ExposeSecret as _;
 use crate::cli::Global;
 use crate::context::Context;
 use crate::secrets::Storage;
-use crate::store::{dir, read_json, remove, state_dir, write_atomic};
+use crate::store::{remove, state_dir, write_atomic};
 use crate::ui::Ui;
 
 const ACCOUNT: &str = "account.json";
-const LEGACY_SESSION: &str = "session.json";
 const CLI_METADATA: &str = "oauth-cli-client-metadata.json";
 const WEB_METADATA: &str = "oauth-client-metadata.json";
 const MANAGE_ACCOUNT_SCOPE: &str = "account:*?action=manage";
@@ -66,12 +65,6 @@ fn password_key(did: &str) -> String {
 
 fn oauth_key(did: &str, session_id: &str) -> String {
     format!("oauth:{did}:{session_id}")
-}
-
-#[derive(serde::Serialize, serde::Deserialize)]
-struct Tokens {
-    access_jwt: String,
-    refresh_jwt: String,
 }
 
 fn store_password_tokens(
@@ -311,19 +304,7 @@ fn forget_secret(account: &StoredAccount) -> anyhow::Result<()> {
     account.storage.delete(&secret_key(account))
 }
 
-fn migrate_legacy(ui: &Ui) -> anyhow::Result<()> {
-    let path = dir()?.join(LEGACY_SESSION);
-    if let Some(legacy) = read_json::<tangled::auth::PasswordSession>(&path)? {
-        let storage = Storage::choose(false, ui)?;
-        store_password_tokens(storage, &legacy)?;
-        record_password_login(&legacy, storage)?;
-        remove(&path)?;
-    }
-    Ok(())
-}
-
 pub async fn open(context: &Context, global: &Global) -> anyhow::Result<Opened> {
-    migrate_legacy(&context.ui)?;
     let Some(account) = load_account()? else {
         bail!("not logged in; run `tangled auth login <handle>`");
     };
@@ -335,22 +316,11 @@ pub async fn open(context: &Context, global: &Global) -> anyhow::Result<Opened> 
             let Some(secret) = storage.get(&password_key(&account.did))? else {
                 bail!("the saved session is gone; run `tangled auth login` again");
             };
-            let saved =
-                serde_json::from_str::<tangled::auth::PasswordSession>(secret.expose_secret());
-            if saved.is_err() || global.pds_url.is_some() {
-                let tokens: Tokens = serde_json::from_str(secret.expose_secret())
-                    .context("the saved session is damaged; log in again")?;
-                let pds = global
-                    .pds_url
-                    .clone()
-                    .unwrap_or_else(|| account.pds.clone());
-                let session = tangled::auth::PasswordSession {
-                    did: did.clone(),
-                    handle: account.handle.clone(),
-                    pds: tangled::base_url(&pds)?,
-                    access_jwt: secrecy::SecretString::from(tokens.access_jwt),
-                    refresh_jwt: secrecy::SecretString::from(tokens.refresh_jwt),
-                };
+            if let Some(pds) = &global.pds_url {
+                let mut session: tangled::auth::PasswordSession =
+                    serde_json::from_str(secret.expose_secret())
+                        .context("the saved session is damaged; log in again")?;
+                session.pds = tangled::base_url(pds)?;
                 store_password_tokens(storage, &session)?;
             }
             let client = context
@@ -399,13 +369,8 @@ pub async fn logout(opened: Opened, ui: &Ui) -> anyhow::Result<()> {
     remove(&state_dir()?.join(ACCOUNT))
 }
 
-pub fn account(ui: &Ui) -> anyhow::Result<Option<StoredAccount>> {
-    migrate_legacy(ui)?;
-    load_account()
-}
-
-pub fn stored(ui: &Ui) -> anyhow::Result<StoredAccount> {
-    account(ui)?.ok_or_else(|| anyhow!("not logged in; run `tangled auth login <handle>`"))
+pub fn stored() -> anyhow::Result<StoredAccount> {
+    load_account()?.ok_or_else(|| anyhow!("not logged in; run `tangled auth login <handle>`"))
 }
 
 pub fn forget_without_pds() -> anyhow::Result<bool> {
