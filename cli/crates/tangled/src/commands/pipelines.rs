@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::io::Write as _;
 
 use anyhow::{Context as _, anyhow, bail};
@@ -281,48 +281,14 @@ fn fork_of(pipeline: &Pipeline) -> Option<&tangled::Did> {
 }
 
 async fn fork_labels(context: &Context, pipelines: &[Pipeline]) -> HashMap<String, String> {
-    let forks: BTreeSet<String> = pipelines
-        .iter()
-        .filter_map(fork_of)
-        .map(ToString::to_string)
-        .collect();
-    let lookups = forks.iter().map(|did| async move {
-        let repo = context
-            .client
-            .resolver()
-            .lookup_repo(&did.parse().ok()?)
-            .await
-            .ok()?;
-        Some((did.clone(), repo))
-    });
-    let repos: Vec<_> = futures::future::join_all(lookups)
-        .await
-        .into_iter()
-        .flatten()
-        .collect();
-    let handles = context
-        .handles(
-            repos
+    context
+        .repo_labels(
+            pipelines
                 .iter()
-                .filter_map(|(_, repo)| repo.owner.as_ref().map(ToString::to_string)),
+                .filter_map(fork_of)
+                .map(ToString::to_string),
         )
-        .await;
-    repos
-        .into_iter()
-        .map(|(did, repo)| {
-            let owner = repo
-                .owner
-                .as_ref()
-                .map(|owner| {
-                    handles
-                        .get(owner.as_str())
-                        .cloned()
-                        .unwrap_or_else(|| owner.to_string())
-                })
-                .unwrap_or_else(|| repo.did.to_string());
-            (did, format!("{owner}/{}", repo.name))
-        })
-        .collect()
+        .await
 }
 
 fn source_of(pipeline: &Pipeline, forks: &HashMap<String, String>) -> String {

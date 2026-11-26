@@ -176,6 +176,50 @@ impl Context {
             })
             .collect()
     }
+
+    pub async fn repo_labels(
+        &self,
+        dids: impl IntoIterator<Item = String>,
+    ) -> HashMap<String, String> {
+        let unique: BTreeSet<String> = dids.into_iter().collect();
+        let lookups = unique.iter().map(|did| async move {
+            let repo = self
+                .client
+                .resolver()
+                .lookup_repo(&did.parse().ok()?)
+                .await
+                .ok()?;
+            Some((did.clone(), repo))
+        });
+        let repos: Vec<_> = futures::future::join_all(lookups)
+            .await
+            .into_iter()
+            .flatten()
+            .collect();
+        let handles = self
+            .handles(
+                repos
+                    .iter()
+                    .filter_map(|(_, repo)| repo.owner.as_ref().map(ToString::to_string)),
+            )
+            .await;
+        repos
+            .into_iter()
+            .map(|(did, repo)| {
+                let owner = repo
+                    .owner
+                    .as_ref()
+                    .map(|owner| {
+                        handles
+                            .get(owner.as_str())
+                            .cloned()
+                            .unwrap_or_else(|| owner.to_string())
+                    })
+                    .unwrap_or_else(|| repo.did.to_string());
+                (did, format!("{owner}/{}", repo.name))
+            })
+            .collect()
+    }
 }
 
 pub fn rkey_of(uri: &str) -> Option<String> {
