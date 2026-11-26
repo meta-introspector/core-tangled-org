@@ -48,6 +48,15 @@ impl WalkKey {
             kind,
         })
     }
+
+    fn parent_tree(&self) -> Option<Self> {
+        (self.kind == WalkKind::Entry).then(|| Self {
+            repo: self.repo.clone(),
+            head: self.head,
+            path: self.path.parent(),
+            kind: WalkKind::Tree,
+        })
+    }
 }
 
 type Commits = Arc<HashMap<BString, Commit>>;
@@ -167,13 +176,22 @@ impl WalkCache {
         }
     }
 
+    fn cached_walk(&self, key: &WalkKey, parent: Option<&WalkKey>) -> Option<CompleteWalk> {
+        self.memo.get(key).or_else(|| {
+            self.memo
+                .get(parent?)
+                .filter(|walk| walk.commits.contains_key(key.path.as_str().as_bytes()))
+        })
+    }
+
     pub(crate) async fn get_or_walk(
         self: &Arc<Self>,
         key: WalkKey,
         deadline: Instant,
         walk: impl Future<Output = Outcome> + Send + 'static,
     ) -> Outcome {
-        if let Some(walk) = self.memo.get(&key) {
+        let parent = key.parent_tree();
+        if let Some(walk) = self.cached_walk(&key, parent.as_ref()) {
             return Ok(WalkResult::Complete(walk));
         }
         let _waiting = self
@@ -183,7 +201,7 @@ impl WalkCache {
         let flight = {
             let mut flights = self.flights();
             // a walk can finish between the memo lookup and this lock
-            if let Some(walk) = self.memo.get(&key) {
+            if let Some(walk) = self.cached_walk(&key, parent.as_ref()) {
                 return Ok(WalkResult::Complete(walk));
             }
             let at_capacity = flights.len() >= MAX_FLIGHTS;
@@ -262,6 +280,14 @@ mod tests {
         }
     }
 
+    fn commit() -> Commit {
+        let who = serde_json::json!({"name": "n", "email": "e", "when": "2024-01-01T00:00:00Z"});
+        serde_json::from_value(serde_json::json!({
+            "hash": "h", "tree": "t", "author": who, "committer": who, "message": "m",
+        }))
+        .unwrap()
+    }
+
     async fn complete() -> Outcome {
         Ok(WalkResult::new(HashMap::new(), true))
     }
@@ -292,6 +318,38 @@ mod tests {
             .unwrap();
         assert!(first.complete());
         assert!(Arc::ptr_eq(first.commits(), hit.commits()));
+    }
+
+    #[tokio::test]
+    async fn a_tree_walk_answers_entries_at_any_depth() {
+        let cache = cache();
+        let key_at = |path: &str, kind| WalkKey {
+            path: CanonicalPath::new(path).unwrap(),
+            kind,
+            ..key()
+        };
+        let walked = HashMap::from([(BString::from("a/b/c"), commit())]);
+        let tree = cache
+            .get_or_walk(key_at("a/b", WalkKind::Tree), deadline(), async move {
+                Ok(WalkResult::new(walked, true))
+            })
+            .await
+            .unwrap();
+        let hit = cache
+            .get_or_walk(
+                key_at("a/b/c", WalkKind::Entry),
+                deadline(),
+                unexpected_walk(),
+            )
+            .await
+            .unwrap();
+        assert!(Arc::ptr_eq(tree.commits(), hit.commits()));
+
+        let miss = cache
+            .get_or_walk(key_at("a/b/d", WalkKind::Entry), deadline(), complete())
+            .await
+            .unwrap();
+        assert!(!Arc::ptr_eq(tree.commits(), miss.commits()));
     }
 
     #[tokio::test]

@@ -1504,6 +1504,59 @@ mod format_patch_tests {
     }
 
     #[tokio::test]
+    async fn a_complete_tree_walk_answers_entry_history_at_the_same_commit() {
+        let mirror = mirror().await;
+        let tip = mirror.commits[2].as_str();
+        let odd = "odd \"na\\me\u{e9}.txt";
+        let mut trees = Vec::new();
+        for dir in ["dir", ""] {
+            let tree = mirror
+                .call(
+                    "org.tangled.temp.git.getTree",
+                    &[("repo", REPO), ("ref", tip), ("path", dir)],
+                )
+                .await;
+            assert_eq!(tree.headers()["cache-control"], super::IMMUTABLE);
+            trees.push(tree.json::<serde_json::Value>().await.unwrap());
+        }
+
+        let (release, wait) = tokio::sync::oneshot::channel::<()>();
+        let held = mirror
+            .blocking
+            .spawn(super::BlockingKind::LongGit, move || wait.blocking_recv())
+            .await
+            .unwrap();
+        let nested = format!("/dir//./{odd}");
+        for (tree, path, name) in [
+            (&trees[0], nested.as_str(), odd),
+            (&trees[1], "file.txt", "file.txt"),
+        ] {
+            for (rev, status) in [(tip, 200), (mirror.commits[1].as_str(), 429)] {
+                let entry = mirror
+                    .call(
+                        "org.tangled.temp.git.getEntry",
+                        &[("repo", REPO), ("ref", rev), ("path", path)],
+                    )
+                    .await;
+                assert_eq!(entry.status(), status);
+                if status == 200 {
+                    assert_eq!(entry.headers()["cache-control"], super::IMMUTABLE);
+                    let entry: serde_json::Value = entry.json().await.unwrap();
+                    let row = tree["entries"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|row| row["name"] == name)
+                        .unwrap();
+                    assert_eq!(entry["lastCommit"], row["lastCommit"]);
+                }
+            }
+        }
+        release.send(()).unwrap();
+        held.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
     async fn replacement_refs_bypass_cached_commit_history() {
         let mirror = mirror().await;
         let bare = mirror.root.path().join("repos").join(REPO);

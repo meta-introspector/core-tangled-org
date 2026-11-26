@@ -22,6 +22,10 @@ impl CanonicalPath {
             .map_err(|_| XrpcError::InvalidRequest("path is not allowed in a repository".into()))
     }
 
+    pub(crate) fn parent(&self) -> Self {
+        Self(self.0.as_deref().and_then(RepoPath::parent).map(Arc::new))
+    }
+
     pub(crate) fn as_str(&self) -> &str {
         self.0.as_deref().map_or("", RepoPath::as_str)
     }
@@ -37,5 +41,14 @@ mod tests {
         assert_eq!(CanonicalPath::new("/a//./..b/").unwrap().as_str(), "a/..b");
         assert!(CanonicalPath::new("a/../b").is_err());
         assert!(CanonicalPath::new("a\0b").is_err());
+    }
+
+    #[test]
+    fn parents_stop_at_the_root() {
+        let parent = |path: &str| CanonicalPath::new(path).unwrap().parent();
+        assert_eq!(parent("a/b/c"), CanonicalPath::new("a/b").unwrap());
+        assert_eq!(parent("a/b"), CanonicalPath::new("a").unwrap());
+        assert_eq!(parent("a"), CanonicalPath::new("").unwrap());
+        assert_eq!(parent(""), CanonicalPath::new("").unwrap());
     }
 }
