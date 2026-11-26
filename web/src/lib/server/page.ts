@@ -9,3 +9,31 @@ export const stampPage = (html: string, request: Request, { avatarUrl, camoUrl }
 		.replace("%tangled.theme%", themeAttribute(themeFromCookies(request.headers.get("cookie"))))
 		.replace("%tangled.avatar%", avatarUrl)
 		.replace("%tangled.camo%", camoUrl);
+
+const mediaQuality = (accept: string, type: string) => {
+	for (const range of accept.toLowerCase().split(",")) {
+		const [media, ...params] = range.split(";").map((part) => part.trim());
+		if (media !== type) continue;
+		const weight = params.find((param) => param.startsWith("q="));
+		return weight ? Number(weight.slice(2)) : 1;
+	}
+	return 0;
+};
+
+const escaped: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;" };
+
+export const errorPage = (template: string, request: Request, status: number, body: App.Error) => {
+	const accept = request.headers.get("accept") ?? "";
+	const headers = { vary: "accept" };
+	if (mediaQuality(accept, "application/json") > mediaQuality(accept, "text/html")) {
+		return Response.json(body, { status, headers });
+	}
+	const message = body.message.replace(/[&<>]/g, (char) => escaped[char]);
+	const html = template
+		.replaceAll("%sveltekit.status%", String(status))
+		.replaceAll("%sveltekit.error.message%", () => message);
+	return new Response(html, {
+		status,
+		headers: { ...headers, "content-type": "text/html; charset=utf-8" }
+	});
+};

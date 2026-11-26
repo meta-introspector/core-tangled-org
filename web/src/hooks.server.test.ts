@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSecureServer, type Http2Session } from "node:http2";
 import type { AddressInfo } from "node:net";
 import { Agent, fetch as undiciFetch } from "undici";
+import { ClientResponseError } from "#lib/api/client.ts";
 import { handle, handleFetch, upstreamPool } from "./hooks.server";
 import { points, total } from "#lib/server/metrics.testing.ts";
 import { fetchPublic, publicOnly } from "#lib/publicFetch.ts";
@@ -43,13 +44,18 @@ const run = (
 	binding?: (request: Request) => Promise<Response>,
 	routeId: string | null = null,
 	headers?: HeadersInit,
-	extra: { cookies?: ReturnType<typeof jar>; isDataRequest?: boolean } = {}
+	extra: {
+		cookies?: ReturnType<typeof jar>;
+		isDataRequest?: boolean;
+		params?: Record<string, string>;
+	} = {}
 ) => {
 	const resolve = vi.fn(async () => new Response("page"));
 	const url = new URL(`https://next.tangled.org${path}`);
 	const event = {
 		url,
 		route: { id: routeId },
+		params: extra.params ?? {},
 		fetch: vi.fn(),
 		request: new Request(url, { headers }),
 		platform: binding ? { env: { SITEMAP: { fetch: binding } } } : undefined,
@@ -195,6 +201,59 @@ describe("handle: repo did permalinks", () => {
 	it("doesn't look up a handle", async () => {
 		const { res } = run("/tangled.org/core");
 		await res;
+		expect(repos.resolveActor).not.toHaveBeenCalled();
+	});
+});
+
+describe("handle: repository settings", () => {
+	const request = (suffix = "", isDataRequest = false, accept?: string) =>
+		run(
+			`/alice.test/secret/settings${suffix}`,
+			undefined,
+			`/[handle]/[repo]/settings${suffix}`,
+			accept ? { accept } : undefined,
+			{
+				cookies: signedIn(alice),
+				params: { handle: "alice.test", repo: "secret" },
+				isDataRequest
+			}
+		);
+
+	it.each([
+		["", "text/html,application/xhtml+xml,*/*;q=0.8", "text/html"],
+		["/access/new", "*/*", "text/html"],
+		["/access", "text/html;q=0.8, application/json;q=0.3", "text/html"],
+		["/access", "application/json", "application/json"]
+	])("wraps the settings%s refusal for %s", async (suffix, accept, type) => {
+		repos.resolveActor.mockRejectedValue(
+			new ClientResponseError({
+				status: 404,
+				headers: new Headers(),
+				data: { error: "RecordNotFound", message: "record not found <&>" }
+			})
+		);
+		const { res, resolve } = request(suffix, false, accept);
+		const response = await res;
+		expect(response.status).toBe(404);
+		expect(response.headers.get("content-type")).toContain(type);
+		expect(response.headers.get("vary")).toBe("accept");
+		if (type === "text/html") {
+			expect(await response.text()).toMatch(
+				/<!doctype html>.*record not found &lt;&amp;&gt;/s
+			);
+		} else {
+			expect(await response.json()).toMatchObject({ message: "record not found <&>" });
+		}
+		expect(response.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
+		expect(response.headers.get("x-frame-options")).toBe("DENY");
+		expect(response.headers.get("cache-control")).toBe("private, no-store");
+		expect(resolve).not.toHaveBeenCalled();
+	});
+
+	it("leaves data requests to the repo layout", async () => {
+		const { res, resolve } = request("/access/new", true);
+		expect((await res).status).toBe(200);
+		expect(resolve).toHaveBeenCalledOnce();
 		expect(repos.resolveActor).not.toHaveBeenCalled();
 	});
 });

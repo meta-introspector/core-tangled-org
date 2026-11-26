@@ -1106,11 +1106,16 @@ describe("private repo probe coverage", () => {
 			const stranger = { ...testSteps.at(-1)!, visitor: 4 };
 			const repoDidPage = probe.kind === "page" && path.startsWith("/did:plc:secretrepo");
 			const strangers = repoDidPage ? [stranger, stranger] : [stranger];
+			if (privateSettings) strangers.unshift({ ...stranger, data: false });
 			const hidden = await runProbe("private", [...testSteps, ...strangers]);
 			const missing = await runProbe("missing", strangers);
 			if (repoDidPage) expect(hidden[testSteps.length].status).toBe(404);
 			if (privateSettings) {
-				expect(hidden[0]).toMatchObject({ status: 200, body: "<shell>", calls: [] });
+				expect(hidden[0]).toMatchObject({ status: 200, body: "<shell>" });
+				const refusal = hidden[testSteps.length];
+				expect(refusal.status).toBe(404);
+				expect(new Headers(refusal.headers).get("content-type")).toContain("text/html");
+				expect(refusal.body).toContain("<h1>404</h1>");
 			}
 			const member = hidden[testSteps.length - 1];
 			const witness = ownerWitness(probe, path);

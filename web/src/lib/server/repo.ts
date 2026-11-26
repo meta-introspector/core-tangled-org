@@ -30,8 +30,7 @@ export const resolveRepoView = async (ctx: BobbinContext, identifier: string, na
 	return { doc, view };
 };
 
-export const resolveRepoViewFromParams = async (event: RepoParamsEvent) => {
-	const config = getConfig();
+export const resolveRepoViewFromParams = async (event: RepoParamsEvent, config = getConfig()) => {
 	const ctx = createBobbinClient({ serviceUrl: config.bobbinUrl, fetch: event.fetch });
 	const result = await resolveRepoView(ctx, event.params.handle ?? "", event.params.repo ?? "");
 	return { ctx, ...result, config };

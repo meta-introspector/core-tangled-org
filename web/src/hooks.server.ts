@@ -1,4 +1,5 @@
 import { isDid, isHandle } from "@atcute/lexicons/syntax";
+import errorTemplate from "./error.html?raw";
 import { building } from "$app/env";
 import { isHttpError, isRedirect, redirect, type RequestEvent } from "@sveltejs/kit";
 import type { Handle, HandleFetch, HandleServerError, ServerInit } from "@sveltejs/kit/hooks";
@@ -9,8 +10,9 @@ import { resolveActor } from "#lib/api/actorIdentity.ts";
 import { profileIdentifier } from "#lib/api/identity.ts";
 import { admit } from "#lib/server/admission.ts";
 import { signAvatarSrcs } from "#lib/server/avatar.ts";
-import { stampPage } from "#lib/server/page.ts";
+import { errorPage, stampPage } from "#lib/server/page.ts";
 import { getConfig, type WebConfig } from "#lib/server/config.ts";
+import { resolveRepoViewFromParams } from "#lib/server/repo.ts";
 import { VIEWER_HEADER, viewerToken } from "#lib/server/viewer.ts";
 import { startLookups } from "#lib/server/lookupEvents.ts";
 import {
@@ -71,6 +73,9 @@ const withViewerCaching = (res: Response, event: RequestEvent): Response =>
 	event.locals.bobbinNoStore || (viewerToken(event) !== null && !res.headers.has("cache-control"))
 		? withHeaders(res, [["cache-control", "private, no-store"]])
 		: res;
+
+const pageResponse = (res: Response, event: RequestEvent): Response =>
+	withSecurityHeaders(withViewerCaching(res, event));
 
 const firstSegment = (url: URL) => /^\/([^/]*)(.*)$/.exec(url.pathname) ?? [];
 
@@ -246,7 +251,7 @@ const serve: Handle = async ({ event, resolve }) => {
 	if (legacy) return legacy;
 	// private repo redirects put the name in location and need no-store
 	const permalink = await repoDidRedirect(event);
-	if (permalink) return withSecurityHeaders(withViewerCaching(permalink, event));
+	if (permalink) return pageResponse(permalink, event);
 
 	// Keep bobbin off the public network. In Cloudflare this is a Worker
 	// service binding; the browser only ever sees the web origin.
@@ -275,6 +280,21 @@ const serve: Handle = async ({ event, resolve }) => {
 		console.warn("[hooks.server] no SITEMAP binding or SITEMAP_URL; sitemap request unhandled");
 	}
 
+	const route = event.route.id;
+	const repoSettings = "/[handle]/[repo]/settings";
+	// with ssr = false kit skips server loads for the html shell, but not for __data.json
+	if (!event.isDataRequest && (route === repoSettings || route?.startsWith(`${repoSettings}/`))) {
+		try {
+			await resolveRepoViewFromParams(event, getConfig(event.platform));
+		} catch (cause) {
+			if (!isHttpError(cause)) throw cause;
+			return pageResponse(
+				errorPage(errorTemplate, event.request, cause.status, cause.body),
+				event
+			);
+		}
+	}
+
 	const config = getConfig();
 
 	const response = await resolve(event, {
@@ -297,7 +317,7 @@ const serve: Handle = async ({ event, resolve }) => {
 			return name === "content-type" || name === "content-length";
 		}
 	});
-	return withSecurityHeaders(withViewerCaching(response, event));
+	return pageResponse(response, event);
 };
 
 // counted to the response, not to the end of its body
