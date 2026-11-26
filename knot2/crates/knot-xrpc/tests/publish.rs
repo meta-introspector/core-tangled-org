@@ -5,6 +5,8 @@ use std::time::Duration;
 use futures::StreamExt;
 use http::{HeaderMap, StatusCode};
 use ipld_core::ipld::Ipld;
+use jacquard_repo::commit::Commit;
+use jacquard_repo::mst::VerifiedWriteOp;
 use knot_types::{AccountDid, Did, Indexers, RepoDid, ServiceDid, UnixSeconds, Visibility};
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::Message;
@@ -104,6 +106,7 @@ struct Frame {
     kind: String,
     did: Option<String>,
     ops: Vec<String>,
+    payload: Ipld,
 }
 
 fn frame_of(bytes: &[u8]) -> Frame {
@@ -129,7 +132,49 @@ fn frame_of(bytes: &[u8]) -> Frame {
         kind: text(&header, "t").unwrap_or_default(),
         did: text(&payload, "did").or_else(|| text(&payload, "repo")),
         ops,
+        payload,
     }
+}
+
+async fn check_manifest_announcement(payload: Ipld) {
+    let Ipld::Map(payload) = payload else {
+        panic!("commit payload is not a map");
+    };
+    let (Ipld::Bytes(blocks), Ipld::Link(prev_data), Ipld::List(ops)) =
+        (&payload["blocks"], &payload["prevData"], &payload["ops"])
+    else {
+        panic!("missing commit proof");
+    };
+    let [Ipld::Map(op)] = &ops[..] else {
+        panic!("the manifest announcement should only touch the manifest");
+    };
+    let (Ipld::String(path), Ipld::Link(cid), Ipld::Link(prev)) =
+        (&op["path"], &op["cid"], &op["prev"])
+    else {
+        panic!("the manifest op is missing its path or CID");
+    };
+    assert_eq!(cid, prev);
+    let car = knot_record::car_blocks(blocks).unwrap();
+    let [root] = car.roots.as_slice() else {
+        panic!("the commit frame must carry one CAR root");
+    };
+    let commit = Commit::<String>::from_cbor(&car.blocks[root]).unwrap();
+    assert_eq!(payload["commit"], Ipld::Link(*root));
+    assert_eq!(payload["rev"], Ipld::String(commit.rev().to_string()));
+    let manifest: Value = serde_ipld_dagcbor::from_slice(&car.blocks[cid]).unwrap();
+    assert_eq!(manifest["visibility"], "public");
+    let root = knot_record::proof::cold_invert(
+        &car.blocks,
+        *commit.data(),
+        &[VerifiedWriteOp::Update {
+            key: path.as_str().into(),
+            cid: *cid,
+            prev: *prev,
+        }],
+    )
+    .await
+    .unwrap();
+    assert_eq!(root, *prev_data);
 }
 
 type Ws =
@@ -148,6 +193,9 @@ async fn subscribe(addr: std::net::SocketAddr, query: &str) -> Ws {
 async fn frames_until_published(ws: &mut Ws, repo: &RepoDid) -> Vec<String> {
     let erased = format!("delete {BLOCKS}/self");
     let mut kinds = Vec::new();
+    let changed_manifest = format!("update {MANIFEST}/self");
+    let mut saw_birth = false;
+    let mut saw_manifest = false;
     loop {
         let next = tokio::time::timeout(Duration::from_secs(10), ws.next())
             .await
@@ -161,8 +209,17 @@ async fn frames_until_published(ws: &mut Ws, repo: &RepoDid) -> Vec<String> {
         if frame.did.as_deref() != Some(repo.as_str()) {
             continue;
         }
+        saw_birth |= frame.kind == "#identity";
+        if saw_birth && frame.ops.contains(&changed_manifest) {
+            check_manifest_announcement(frame.payload).await;
+            saw_manifest = true;
+        }
         kinds.push(frame.kind);
         if frame.ops.contains(&erased) {
+            assert!(
+                saw_manifest,
+                "the public stream never announced the changed manifest: {kinds:?}"
+            );
             return kinds;
         }
     }
@@ -276,7 +333,14 @@ async fn setting_the_manifest_public_publishes_a_private_repo() {
     );
 
     // one commit per erased indexer record, the default entry and then the blocks
-    let birth = ["#identity", "#account", "#sync", "#commit", "#commit"];
+    let birth = [
+        "#identity",
+        "#account",
+        "#sync",
+        "#commit",
+        "#commit",
+        "#commit",
+    ];
     assert_eq!(frames_until_published(&mut live, &hidden).await, birth);
     let replayed = frames_until_published(&mut subscribe(addr, "?cursor=0").await, &hidden).await;
     let (private_era, tail) = replayed.split_at(replayed.len() - birth.len());

@@ -626,13 +626,16 @@ pub async fn settle(
 pub enum RecordOp {
     Create { record: RecordBody },
     Update { record: RecordBody, from: RecordCid },
+    Reaffirm { record: RecordBody },
     Delete { from: RecordCid },
 }
 
 impl RecordOp {
     fn record(&self) -> Option<&RecordBody> {
         match self {
-            Self::Create { record } | Self::Update { record, .. } => Some(record),
+            Self::Create { record } | Self::Update { record, .. } | Self::Reaffirm { record } => {
+                Some(record)
+            }
             Self::Delete { .. } => None,
         }
     }
@@ -652,6 +655,20 @@ fn write_op(
     op: &RecordOp,
     current: Option<Cid>,
 ) -> Result<Option<VerifiedWriteOp>, ChainError> {
+    let from = match op {
+        RecordOp::Create { .. } => None,
+        RecordOp::Update { from, .. } | RecordOp::Delete { from } => Some(*from),
+        RecordOp::Reaffirm { record } => Some(record.cid()),
+    };
+    if let Some((claimed, current)) = from.zip(current)
+        && claimed.cid() != current
+    {
+        return Err(ChainError::RecordMoved {
+            uri: address.at_uri(repo),
+            current: adopt(address, current)?,
+            claimed,
+        });
+    }
     match (op, current) {
         (RecordOp::Create { record }, None) => Ok(Some(VerifiedWriteOp::Create {
             key: key.as_str().into(),
@@ -661,28 +678,21 @@ fn write_op(
             uri: address.at_uri(repo),
             current: adopt(address, current)?,
         }),
-        (RecordOp::Update { .. } | RecordOp::Delete { .. }, None) => {
+        (RecordOp::Update { .. } | RecordOp::Reaffirm { .. } | RecordOp::Delete { .. }, None) => {
             Err(ChainError::RecordAbsent {
                 uri: address.at_uri(repo),
-            })
-        }
-        (RecordOp::Update { from, .. } | RecordOp::Delete { from }, Some(current))
-            if from.cid() != current =>
-        {
-            Err(ChainError::RecordMoved {
-                uri: address.at_uri(repo),
-                current: adopt(address, current)?,
-                claimed: *from,
             })
         }
         (RecordOp::Update { record, .. }, Some(current)) if record.cid().cid() == current => {
             Ok(None)
         }
-        (RecordOp::Update { record, .. }, Some(current)) => Ok(Some(VerifiedWriteOp::Update {
-            key: key.as_str().into(),
-            cid: record.cid().cid(),
-            prev: current,
-        })),
+        (RecordOp::Update { record, .. } | RecordOp::Reaffirm { record }, Some(current)) => {
+            Ok(Some(VerifiedWriteOp::Update {
+                key: key.as_str().into(),
+                cid: record.cid().cid(),
+                prev: current,
+            }))
+        }
         (RecordOp::Delete { .. }, Some(current)) => Ok(Some(VerifiedWriteOp::Delete {
             key: key.as_str().into(),
             prev: current,
@@ -938,6 +948,11 @@ async fn draft_chunk<S: BlockStore + Sync + 'static>(
         crate::proof::covering_blocks(&plan.tree, &applied.tree, &applied.diff).await?;
     for op in ops {
         let (key, cid) = match op {
+            VerifiedWriteOp::Update { key, cid, prev } if cid == prev => {
+                // the diff omits unchanged leaves, but a cold verifier still needs the path
+                applied.tree.blocks_for_path(key, &mut blocks).await?;
+                (key, cid)
+            }
             VerifiedWriteOp::Create { key, cid } | VerifiedWriteOp::Update { key, cid, .. } => {
                 (key, cid)
             }

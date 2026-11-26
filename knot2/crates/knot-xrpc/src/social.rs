@@ -887,7 +887,7 @@ impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
             ),
         };
         let adding = match &op {
-            RecordOp::Delete { .. } => None,
+            RecordOp::Delete { .. } | RecordOp::Reaffirm { .. } => None,
             RecordOp::Create { .. } | RecordOp::Update { .. } => Some(StructureBytes::new(
                 record.bytes().map_or(0, <[u8]>::len) as u64,
             )),
@@ -2565,7 +2565,7 @@ async fn grant_erase<H: HttpTransport, C: Clock>(
     Ok(crate::ok_empty())
 }
 
-// the legacy shared secret names the service owner with no token. that can't make a viewer
+// the legacy shared secret acts as the service owner with no token. that can't make a viewer
 // so it only reaches the knot's own member and block grants
 async fn knot_grant_actor<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
@@ -2970,7 +2970,7 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
         if let Some(reply) = reply {
             // a publish that died after writing the manifest still has to flip on the retry
             if effects.publish {
-                go_public(&ledger, &cx, &meta, &home)?;
+                go_public(&ledger, &cx, &meta, &home, &address, record)?;
             }
             return Ok(reply);
         }
@@ -3042,7 +3042,7 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
             },
         )?;
         if publish {
-            go_public(&ledger, &cx, &meta, &home)?;
+            go_public(&ledger, &cx, &meta, &home, &address, record)?;
         }
         state.index.refresh_registry().map_err(|error| {
             XrpcError::internal(format!(
@@ -3060,6 +3060,8 @@ fn go_public<H: HttpTransport, C: Clock>(
     cx: &WriteContext<'_>,
     meta: &Repo,
     home: &CobHome,
+    address: &RecordAddress,
+    record: RecordBody,
 ) -> Result<(), XrpcError> {
     let repo = ledger.repo();
     let index = &ledger.state.index;
@@ -3085,6 +3087,8 @@ fn go_public<H: HttpTransport, C: Clock>(
         let commit = chain::raw_commit_bytes(ledger.git, tip.git)?;
         feed.publish_sync(repo, &tip.rev, &commit, ledger.now);
     }
+    // hydrant skips #sync for repos it doesn't know and only picks them up from a manifest commit
+    ledger.publish(address, RecordOp::Reaffirm { record })?;
     indexers::erase_indexer_records(ledger, cx)
 }
 
