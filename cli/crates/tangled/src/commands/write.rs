@@ -213,22 +213,6 @@ pub async fn set_state(
     let opened = session::open(context, global).await?;
     let (uri, target) = ticket_target(context, &args.id).await?;
     let client = writing(&opened, global, &args.write)?;
-    let at = tangled::AtUri::new_owned(&uri)?;
-    let current = client
-        .writer(target.repo.knot().unwrap_or_default())?
-        .read(&at)
-        .await?;
-    let now = current
-        .value
-        .get("state")
-        .and_then(serde_json::Value::as_str)
-        .map(tangled_render::state_label);
-    if now == Some(state) {
-        bail!(
-            "{} is already {state}",
-            rkey_of(&uri).unwrap_or_else(|| uri.clone())
-        );
-    }
     let next: tangled::models::TicketState = state.parse()?;
     let result = client
         .repo(&target.did)
@@ -237,6 +221,12 @@ pub async fn set_state(
         .state(next)
         .send()
         .await;
+    if let Err(tangled::Error::Unchanged { .. }) = result {
+        bail!(
+            "{} is already {state}",
+            rkey_of(&uri).unwrap_or_else(|| uri.clone())
+        );
+    }
     let url = context.ticket_url(Some(&target), kind, &uri);
     finish(&context.ui, &opened, &args.write, state, url, result)
 }
