@@ -240,16 +240,19 @@ describe("handle: security headers", () => {
 });
 
 describe("handle: page head", () => {
-	it("preconnects to the configured avatar and camo services", async () => {
+	it("stamps the theme and preconnects without changing the body", async () => {
 		const url = new URL("https://next.tangled.org/someone/repo");
-		const event = { url, route: { id: null }, request: new Request(url), platform: undefined };
+		const request = new Request(url, { headers: { cookie: "theme=dark" } });
+		const event = { url, route: { id: null }, request, platform: undefined };
+		const body =
+			"<body><pre>%tangled.theme% %tangled.avatar% %tangled.camo%</pre></body></html>";
 		const resolve = vi.fn(async (_: unknown, opts: ResolveOptions) => {
-			const html = '<link href="%tangled.avatar%" /><link href="%tangled.camo%" />';
+			const html = `<html%tangled.theme%><head><link href="%tangled.avatar%" /><link href="%tangled.camo%" /></head>${body}`;
 			return new Response(await opts.transformPageChunk?.({ html, done: true }));
 		});
 		const res = await handle({ event, resolve } as unknown as Parameters<typeof handle>[0]);
 		await expect(res.text()).resolves.toBe(
-			'<link href="https://avatar.test" /><link href="https://camo.test" />'
+			`<html data-theme="dark"><head><link href="https://avatar.test" /><link href="https://camo.test" /></head>${body}`
 		);
 	});
 
