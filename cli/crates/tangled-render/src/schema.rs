@@ -31,6 +31,11 @@ pub fn schema() -> Schema {
                     Type::String,
                     "branch a pull request merges into",
                 )
+                .field(
+                    "source_branch",
+                    Type::String,
+                    "branch a pull request comes from; OWNER/NAME:BRANCH for a fork",
+                )
                 .field("repo", Type::String, "OWNER/NAME of the repository")
                 .field("uri", Type::String, "the at-uri of the record"),
         )

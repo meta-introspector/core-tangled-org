@@ -53,6 +53,7 @@ pub struct Extras<'a> {
     pub labels: &'a [LabelDef],
     pub comments: Option<&'a [Comment]>,
     pub handles: Option<&'a HashMap<String, String>>,
+    pub source_branch: &'a str,
 }
 
 pub fn ticket(kind: Kind, ticket: &Ticket, extras: Extras<'_>) -> Value {
@@ -108,6 +109,7 @@ pub fn ticket(kind: Kind, ticket: &Ticket, extras: Extras<'_>) -> Value {
             "target_branch",
             ticket.target_branch.clone().unwrap_or_default(),
         )
+        .with("source_branch", extras.source_branch)
         .with("repo", extras.repo)
         .with("uri", ticket.uri.clone());
     if let Some(comments) = extras.comments {

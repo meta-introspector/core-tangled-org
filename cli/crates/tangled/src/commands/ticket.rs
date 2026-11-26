@@ -144,6 +144,7 @@ async fn emit_rows(
                     labels: &labels,
                     comments: None,
                     handles: handles.as_ref(),
+                    source_branch: "",
                 },
             )
         })
@@ -328,6 +329,12 @@ pub async fn view(
         .as_ref()
         .map(|target| target.slug())
         .unwrap_or_default();
+    let source_branch =
+        if kind == tangled_render::Kind::Pull && template.uses("Ticket", "source_branch") {
+            source_branch_of(context, &uri).await
+        } else {
+            String::new()
+        };
     let value = tangled_render::ticket(
         kind,
         &ticket,
@@ -337,12 +344,47 @@ pub async fn view(
             labels: &labels,
             comments: wants_comments.then_some(comments.as_slice()),
             handles: handles.as_ref(),
+            source_branch: &source_branch,
         },
     );
     let document = tangled_render::single(&template, &value);
     context
         .ui
         .page(context.ui.render(&document, &renderer).as_bytes())
+}
+
+async fn source_branch_of(context: &Context, uri: &tangled::AtUri) -> String {
+    let Ok((repo, rkey)) = split(uri) else {
+        return String::new();
+    };
+    let Ok(patches) = context
+        .client
+        .repo(repo)
+        .pulls()
+        .patches(rkey)
+        .list()
+        .send()
+        .await
+    else {
+        return String::new();
+    };
+    let Some(patch) = patches.last() else {
+        return String::new();
+    };
+    let Some(branch) = patch.source_branch().filter(|branch| !branch.is_empty()) else {
+        return String::new();
+    };
+    let fork = match (patch.head_repo(), patch.repo()) {
+        (Ok(head), Ok(repo)) if head != repo => Some(head.to_string()),
+        _ => None,
+    };
+    let Some(fork) = fork else {
+        return branch.to_owned();
+    };
+    match context.repo_labels([fork.clone()]).await.remove(&fork) {
+        Some(label) => format!("{label}:{branch}"),
+        None => format!("{fork}:{branch}"),
+    }
 }
 
 fn open(url: &str) -> anyhow::Result<()> {
