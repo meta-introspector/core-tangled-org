@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock};
 
 use anyhow::{Context as _, anyhow};
 
-use crate::store::{dir, read_json, write_atomic};
+use crate::store::{read_json, state_dir, write_atomic};
 
 const KEYRING_SERVICE: &str = "tangled";
 const SECRETS: &str = "secrets.json";
@@ -132,7 +132,7 @@ fn entry(key: &str) -> anyhow::Result<keyring_core::Entry> {
 }
 
 fn file_lock() -> anyhow::Result<std::fs::File> {
-    let dir: PathBuf = dir()?;
+    let dir: PathBuf = state_dir()?;
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     let lock = OpenOptions::new()
         .create(true)
@@ -145,9 +145,9 @@ fn file_lock() -> anyhow::Result<std::fs::File> {
 }
 
 fn read_file() -> anyhow::Result<BTreeMap<String, String>> {
-    Ok(read_json(&dir()?.join(SECRETS))?.unwrap_or_default())
+    Ok(read_json(&state_dir()?.join(SECRETS))?.unwrap_or_default())
 }
 
 fn write_file(all: &BTreeMap<String, String>) -> anyhow::Result<()> {
-    write_atomic(&dir()?, SECRETS, &serde_json::to_vec_pretty(all)?)
+    write_atomic(&state_dir()?, SECRETS, &serde_json::to_vec_pretty(all)?)
 }

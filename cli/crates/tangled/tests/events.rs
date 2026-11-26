@@ -72,6 +72,7 @@ fn start(
         .env_remove("TANGLED_JETSTREAM")
         .env("TANGLED_CACHE_DIR", storage.path())
         .env("TANGLED_CONFIG_DIR", storage.path())
+        .env("TANGLED_STATE_DIR", storage.path())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true)

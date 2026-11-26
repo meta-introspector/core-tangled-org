@@ -103,7 +103,7 @@ async fn status(context: &Context, global: &Global) -> anyhow::Result<()> {
         "storage: {}",
         match account.storage {
             crate::secrets::Storage::Keyring => "system keyring",
-            crate::secrets::Storage::File => "file in the config directory",
+            crate::secrets::Storage::File => "file in the state directory",
         }
     )?;
     if opened.client.refreshed() {

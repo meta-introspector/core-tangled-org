@@ -506,7 +506,7 @@ pub struct LoginArgs {
     pub no_browser: bool,
     #[arg(
         long,
-        help = "Store the session in a file in the config directory instead of the system keyring"
+        help = "Store the session in a file in the state directory instead of the system keyring"
     )]
     pub insecure_storage: bool,
     #[arg(long, help = "Log in with an app password instead of oauth")]

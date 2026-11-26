@@ -23,6 +23,17 @@ pub fn dir() -> anyhow::Result<PathBuf> {
     Ok(base()?.config_dir().join("tangled"))
 }
 
+pub fn state_dir() -> anyhow::Result<PathBuf> {
+    if let Some(dir) = std::env::var_os("TANGLED_STATE_DIR") {
+        return Ok(PathBuf::from(dir));
+    }
+    let base = base()?;
+    Ok(base
+        .state_dir()
+        .unwrap_or_else(|| base.data_dir())
+        .join("tangled"))
+}
+
 pub fn cache_dir() -> anyhow::Result<PathBuf> {
     if let Some(dir) = std::env::var_os("TANGLED_CACHE_DIR") {
         return Ok(PathBuf::from(dir));
@@ -78,7 +89,7 @@ struct PendingQueue {
 
 impl PendingQueue {
     fn open() -> anyhow::Result<Self> {
-        let dir = dir()?;
+        let dir = state_dir()?;
         fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
         let lock = OpenOptions::new()
             .create(true)

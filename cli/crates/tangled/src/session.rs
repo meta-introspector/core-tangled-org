@@ -8,7 +8,7 @@ use secrecy::ExposeSecret as _;
 use crate::cli::Global;
 use crate::context::Context;
 use crate::secrets::Storage;
-use crate::store::{dir, read_json, remove, write_atomic};
+use crate::store::{dir, read_json, remove, state_dir, write_atomic};
 use crate::ui::Ui;
 
 const ACCOUNT: &str = "account.json";
@@ -42,7 +42,7 @@ pub struct StoredAccount {
 }
 
 fn load_account() -> anyhow::Result<Option<StoredAccount>> {
-    let path = dir()?.join(ACCOUNT);
+    let path = state_dir()?.join(ACCOUNT);
     let bytes = match std::fs::read(&path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -57,7 +57,7 @@ fn load_account() -> anyhow::Result<Option<StoredAccount>> {
 }
 
 fn save_account(account: &StoredAccount) -> anyhow::Result<()> {
-    write_atomic(&dir()?, ACCOUNT, &serde_json::to_vec_pretty(account)?)
+    write_atomic(&state_dir()?, ACCOUNT, &serde_json::to_vec_pretty(account)?)
 }
 
 fn password_key(did: &str) -> String {
@@ -396,7 +396,7 @@ pub async fn logout(opened: Opened, ui: &Ui) -> anyhow::Result<()> {
         writeln!(ui.warning(), "the pds did not end the session: {error:#}")?;
     }
     forget_secret(&opened.account)?;
-    remove(&dir()?.join(ACCOUNT))
+    remove(&state_dir()?.join(ACCOUNT))
 }
 
 pub fn account(ui: &Ui) -> anyhow::Result<Option<StoredAccount>> {
@@ -409,7 +409,7 @@ pub fn stored(ui: &Ui) -> anyhow::Result<StoredAccount> {
 }
 
 pub fn forget_without_pds() -> anyhow::Result<bool> {
-    let path = dir()?.join(ACCOUNT);
+    let path = state_dir()?.join(ACCOUNT);
     match load_account() {
         Ok(None) => return Ok(false),
         Ok(Some(account)) => forget_secret(&account)?,

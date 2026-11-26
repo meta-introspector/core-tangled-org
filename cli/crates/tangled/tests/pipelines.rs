@@ -219,6 +219,7 @@ async fn tangled(server: &Server, spindle: bool, args: &[&str]) -> std::process:
         .env_remove("TANGLED_SPINDLE_URL")
         .env("TANGLED_CACHE_DIR", storage.path())
         .env("TANGLED_CONFIG_DIR", storage.path())
+        .env("TANGLED_STATE_DIR", storage.path())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
