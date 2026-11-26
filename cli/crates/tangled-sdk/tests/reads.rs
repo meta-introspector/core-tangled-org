@@ -167,7 +167,7 @@ fn lists_the_patches_of_a_pull() {
     .reply("org.tangled.feed.countComments", comment_count(0));
     let patches = block_on(client(&http).repo(repo()).pulls().patches(7).list().send()).unwrap();
     let latest = patches.last().unwrap();
-    assert_eq!(latest.version, 1);
+    assert_eq!(latest.version, 0);
     assert_eq!(latest.target_branch(), Some("main"));
     assert_eq!(latest.base().unwrap().to_string(), "a".repeat(40));
     assert_eq!(latest.head().unwrap().to_string(), "b".repeat(40));

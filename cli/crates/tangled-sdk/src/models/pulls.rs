@@ -8,7 +8,7 @@
 //!
 //! A pull request gets a new patch each time the author pushes a new version.
 //! The patches never change. [`PatchHandler`](crate::patches::PatchHandler)
-//! lists and reads them. Version 1 is the first patch.
+//! lists and reads them. Version 0 is the first patch.
 //!
 //! If the head is in a fork, the `source` of the record has the DID of the
 //! fork.
@@ -42,7 +42,7 @@ pub struct Patch {
     /// The patch record.
     #[serde(rename = "value")]
     pub record: PatchRecord,
-    /// The version of the patch in its pull request. Version 1 is the first
+    /// The version of the patch in its pull request. Version 0 is the first
     /// patch.
     #[serde(default)]
     pub version: usize,

@@ -1,7 +1,7 @@
 //! The patch API.
 //!
 //! A pull request gets a new patch each time the author pushes a new version.
-//! The patches never change, so this API only lists and reads them. Version 1
+//! The patches never change, so this API only lists and reads them. Version 0
 //! is the first patch.
 //!
 //! ```no_run
@@ -45,14 +45,14 @@ use crate::util::decode;
 /// # async fn run(patches: tangled::patches::PatchHandler) -> tangled::Result<()> {
 /// use tangled::patches::Version;
 ///
-/// let first = patches.read(1).send().await?;
+/// let first = patches.read(0).send().await?;
 /// let latest = patches.read(Version::Latest).send().await?;
 /// # Ok(())
 /// # }
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Version {
-    /// The patch with this number. 1 is the first patch.
+    /// The patch with this number. 0 is the first patch.
     Number(usize),
     /// The newest patch.
     Latest,
@@ -97,7 +97,7 @@ impl Collection for Patches {
             let mut all = list(&handler.client, &handler.scope).await?;
             let index = match *key {
                 Version::Latest => all.len().checked_sub(1),
-                Version::Number(number) => number.checked_sub(1).filter(|index| *index < all.len()),
+                Version::Number(number) => (number < all.len()).then_some(number),
             };
             match index {
                 Some(index) => Ok(all.swap_remove(index)),
@@ -212,7 +212,7 @@ async fn list(client: &Tangled, scope: &Patches) -> Result<Vec<Patch>> {
     let (pull, mut patches) = futures::try_join!(pull, patches)?;
     let target = pull.target_branch().map(str::to_owned);
     for (index, patch) in patches.iter_mut().enumerate() {
-        patch.version = index + 1;
+        patch.version = index;
         patch.target_branch.clone_from(&target);
     }
     Ok(patches)
