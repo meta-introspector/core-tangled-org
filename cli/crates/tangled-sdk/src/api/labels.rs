@@ -18,10 +18,9 @@
 //! # async fn run(tangled: tangled::Tangled, core: tangled::RepoDid) -> tangled::Result<()> {
 //! let repo = tangled.repo(core);
 //!
-//! let first = repo.labels().list().send().await?;
-//! let definitions = tangled.all_pages(first).await?;
+//! let definitions = repo.labels().list().per_page(100).send().await?;
 //! let issue = repo.issues().read(42).send().await?;
-//! for label in issue.labels(&definitions) {
+//! for label in issue.labels(&definitions.items) {
 //!     println!("{} {:?}", label.name, label.color);
 //! }
 //! # Ok(())
@@ -77,7 +76,7 @@ impl Collection for Labels {
                 .into_iter()
                 .find(|label| label.key == key.trim())
                 .ok_or_else(|| Error::NotFound {
-                    what: format!("label `{key}`"),
+                    item: format!("label `{key}`"),
                 })
         })
     }
@@ -118,7 +117,9 @@ impl Handler<Labels> {
     /// ```no_run
     /// # async fn run(tangled: tangled::Tangled, labels: tangled::labels::LabelHandler) -> tangled::Result<()> {
     /// let first = labels.list().per_page(100).send().await?;
-    /// let all = tangled.all_pages(first).await?;
+    /// if let Some(second) = tangled.get_page(&first).await? {
+    ///     println!("{} more labels", second.items.len());
+    /// }
     /// # Ok(())
     /// # }
     /// ```
@@ -373,7 +374,7 @@ pub(crate) async fn definitions(client: &Tangled, repo: &RepoDid) -> Result<Vec<
         None,
     )
     .await?;
-    client.all_pages(first).await
+    Ok(first.items)
 }
 
 pub(crate) fn find<'d>(
@@ -399,7 +400,7 @@ pub(crate) fn keys_of(definitions: &[LabelDefinition], wanted: &[String]) -> Res
             find(definitions, wanted)
                 .map(|label| label.key.clone())
                 .ok_or_else(|| Error::NotFound {
-                    what: format!("label `{wanted}`"),
+                    item: format!("label `{wanted}`"),
                 })
         })
         .collect()

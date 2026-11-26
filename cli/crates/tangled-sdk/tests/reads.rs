@@ -74,12 +74,13 @@ fn lists_issues_across_pages() {
     let first = block_on(tangled.repo(repo()).issues().list().send()).unwrap();
     assert_eq!(first.items.len(), 2);
     assert_eq!(first.cursor.as_deref(), Some("c1"));
-    let items = block_on(tangled.all_pages(first)).unwrap();
-    assert_eq!(items.len(), 3);
-    assert_eq!(items[0].title(), "ticket 3");
-    assert_eq!(items[0].author.handle.as_deref(), Some("author.test"));
-    assert_eq!(items[0].state, tangled::models::TicketState::Open);
-    assert_eq!(items[0].comment_count, 2);
+    assert_eq!(first.items[0].title(), "ticket 3");
+    assert_eq!(first.items[0].author.handle.as_deref(), Some("author.test"));
+    assert_eq!(first.items[0].state, tangled::models::TicketState::Open);
+    assert_eq!(first.items[0].comment_count, 2);
+    let second = block_on(tangled.get_page(&first)).unwrap().unwrap();
+    assert_eq!(second.items.len(), 1);
+    assert!(block_on(tangled.get_page(&second)).unwrap().is_none());
 
     let calls = http.calls_to(ENRICH);
     assert_eq!(calls.len(), 2);

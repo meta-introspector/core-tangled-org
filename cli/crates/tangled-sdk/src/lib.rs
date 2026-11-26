@@ -78,7 +78,7 @@
 //! let core = tangled.resolve_repo("tangled.org", "core").await?;
 //!
 //! // The first page of all issues.
-//! let page = tangled
+//! let mut page = tangled
 //!     .repo(core)
 //!     .issues()
 //!     .list()
@@ -91,11 +91,24 @@
 //!     .send()
 //!     .await?;
 //!
-//! // All pages. This sends one request for each page.
-//! let issues: Vec<models::Issue> = tangled.all_pages(page).await?;
+//! // The next pages. Each page is one request.
+//! loop {
+//!     for issue in &page {
+//!         println!("#{} {}", issue.rkey(), issue.title());
+//!     }
+//!     match tangled.get_page(&page).await? {
+//!         Some(next) => page = next,
+//!         None => break,
+//!     }
+//! }
 //! # Ok(())
 //! # }
 //! ```
+//!
+//! The SDK does not get all pages for you. A list call returns one
+//! [`Page`]. Get the next page with [`Tangled::get_page`], or read the items
+//! page by page with [`Page::into_stream`]. See the `paginate_tickets`
+//! example.
 //!
 //! #### Reading a pull request and its patches
 //!

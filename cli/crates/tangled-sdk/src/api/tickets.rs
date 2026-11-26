@@ -343,7 +343,7 @@ pub(crate) async fn get(
             .map_err(|error| {
                 if error.is_not_found() {
                     Error::NotFound {
-                        what: uri.to_string(),
+                        item: uri.to_string(),
                     }
                 } else {
                     error

@@ -25,14 +25,13 @@ async fn main() -> tangled::Result<()> {
         println!("  {description}");
     }
 
-    let first = repo.labels().list().send().await?;
-    let definitions = tangled.all_pages(first).await?;
+    let definitions = repo.labels().list().per_page(100).send().await?;
 
     let issues = repo.issues().list().per_page(10).send().await?;
     println!("\nopen issues ({} in total):", issues.total.unwrap_or(0));
     for issue in &issues {
         let labels: Vec<String> = issue
-            .labels(&definitions)
+            .labels(&definitions.items)
             .into_iter()
             .map(|label| label.name)
             .collect();

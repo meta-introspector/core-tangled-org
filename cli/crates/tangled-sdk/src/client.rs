@@ -775,18 +775,6 @@ impl Tangled {
     pub async fn get_page<T>(&self, page: &Page<T>) -> Result<Option<Page<T>>> {
         page.next_page(self).await
     }
-
-    /// Gets all items from `page` to the last page.
-    ///
-    /// This sends one request for each page. Be careful with large lists.
-    pub async fn all_pages<T>(&self, mut page: Page<T>) -> Result<Vec<T>> {
-        let mut items = page.take_items();
-        while let Some(mut next) = self.get_page(&page).await? {
-            items.append(&mut next.take_items());
-            page = next;
-        }
-        Ok(items)
-    }
 }
 
 pub(crate) fn with_query<P: serde::Serialize + ?Sized>(

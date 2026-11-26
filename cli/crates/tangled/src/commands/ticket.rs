@@ -162,7 +162,12 @@ async fn emit_rows(
 async fn all_labels(context: &Context, repo: tangled::RepoDid) -> Vec<tangled_render::LabelDef> {
     let labels = context.client.repo(repo).labels();
     let found = match labels.list().per_page(1000).send().await {
-        Ok(first) => context.client.all_pages(first).await,
+        Ok(first) => {
+            first
+                .into_stream(&context.client)
+                .try_collect::<Vec<_>>()
+                .await
+        }
         Err(error) => Err(error),
     };
     match found {
@@ -180,7 +185,7 @@ async fn all_labels(context: &Context, repo: tangled::RepoDid) -> Vec<tangled_re
 fn split(uri: &tangled::AtUri) -> anyhow::Result<(tangled::RepoDid, String), tangled::Error> {
     let repo = uri.authority().as_str().parse()?;
     let rkey = crate::context::rkey_of(uri.as_str()).ok_or_else(|| tangled::Error::Invalid {
-        what: "ticket AT-URI",
+        item: "ticket AT-URI",
         input: uri.to_string(),
     })?;
     Ok((repo, rkey))
@@ -207,7 +212,7 @@ async fn comments_of(
         .list()
         .send()
         .await?;
-    Ok(context.client.all_pages(page).await?)
+    Ok(page.into_stream(&context.client).try_collect().await?)
 }
 
 async fn fetch(

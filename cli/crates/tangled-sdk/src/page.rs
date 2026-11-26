@@ -11,8 +11,10 @@ type Fetch<T> = dyn for<'c> Fn(&'c Tangled, String) -> futures::future::BoxFutur
 /// One page of results, and the way to get the next page.
 ///
 /// A list builder returns the first page from `send()`. Use
-/// [`Tangled::get_page`] for the next page, [`Tangled::all_pages`] for all
-/// pages, or [`into_stream`](Page::into_stream) for a stream of items.
+/// [`Tangled::get_page`] for the next page, or
+/// [`into_stream`](Page::into_stream) for a stream that gets each page when
+/// you read past the end of the one before. The SDK has no call that gets
+/// all pages at once.
 ///
 /// ```no_run
 /// # async fn run() -> tangled::Result<()> {

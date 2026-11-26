@@ -260,7 +260,7 @@ impl AppviewDirectory {
         .map_err(|error| {
             if error.is_not_found() || error.status().is_some_and(|s| s.as_u16() == 400) {
                 Error::NotFound {
-                    what: format!("identity `{identifier}`"),
+                    item: format!("identity `{identifier}`"),
                 }
             } else {
                 error
@@ -302,7 +302,7 @@ impl Shared {
     async fn through<T, F>(
         &self,
         key: CacheKey,
-        what: impl Fn() -> String,
+        item: impl Fn() -> String,
         fetch: F,
         wrap: impl FnOnce(&T) -> (CacheValue, Duration),
         unwrap: impl Fn(CacheValue) -> Option<T>,
@@ -311,7 +311,7 @@ impl Shared {
         F: Future<Output = Result<T>>,
     {
         let cached = |value: Option<CacheValue>| match value {
-            Some(CacheValue::Missing) => Some(Err(Error::NotFound { what: what() })),
+            Some(CacheValue::Missing) => Some(Err(Error::NotFound { item: item() })),
             Some(value) => unwrap(value).map(Ok),
             None => None,
         };
@@ -654,9 +654,9 @@ fn described(owner: &str, name: &str) -> String {
     format!("repository `{name}` of `{owner}`")
 }
 
-fn not_found(error: Error, what: String) -> Error {
+fn not_found(error: Error, item: String) -> Error {
     if error.is_not_found() {
-        Error::NotFound { what }
+        Error::NotFound { item }
     } else {
         error
     }
@@ -893,7 +893,7 @@ mod tests {
                 futures_timer::Delay::new(Duration::from_millis(20)).await;
                 match handle {
                     "gone.test" => Err(Error::NotFound {
-                        what: handle.to_owned(),
+                        item: handle.to_owned(),
                     }),
                     "flaky.test" => Err(Error::invalid("handle", handle)),
                     _ => Ok(did("did:plc:alice")),

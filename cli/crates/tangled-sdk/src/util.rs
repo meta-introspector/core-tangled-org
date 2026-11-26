@@ -23,6 +23,6 @@ pub(crate) fn rkey_of(uri: &jacquard_common::types::string::AtUri) -> Result<Str
         .ok_or_else(|| Error::invalid("record AT-URI", uri.as_str()))
 }
 
-pub(crate) fn object_id(what: &'static str, hex: &str) -> Result<gix_hash::ObjectId> {
-    gix_hash::ObjectId::from_hex(hex.as_bytes()).map_err(|_| Error::invalid(what, hex))
+pub(crate) fn object_id(item: &'static str, hex: &str) -> Result<gix_hash::ObjectId> {
+    gix_hash::ObjectId::from_hex(hex.as_bytes()).map_err(|_| Error::invalid(item, hex))
 }

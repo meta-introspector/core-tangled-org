@@ -102,7 +102,7 @@ impl Collection for Patches {
             match index {
                 Some(index) => Ok(all.swap_remove(index)),
                 None => Err(Error::NotFound {
-                    what: format!(
+                    item: format!(
                         "version {key} of pull request {} in {}",
                         handler.scope.pull, handler.scope.repo
                     ),

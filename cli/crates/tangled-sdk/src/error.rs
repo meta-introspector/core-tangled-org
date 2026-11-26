@@ -87,18 +87,18 @@ pub enum Error {
     #[error("this call needs an account; log in first")]
     Unauthenticated,
     /// An input value is not valid.
-    #[error("`{input}` is not a valid {what}")]
+    #[error("`{input}` is not a valid {item}")]
     Invalid {
         /// The kind of value, for example `did`.
-        what: &'static str,
+        item: &'static str,
         /// The value that is not valid.
         input: String,
     },
     /// The thing does not exist.
-    #[error("{what} was not found")]
+    #[error("{item} was not found")]
     NotFound {
         /// The thing that does not exist.
-        what: String,
+        item: String,
     },
     /// The repository has no knot.
     #[error("{repo} has no knot in its did document")]
@@ -176,9 +176,9 @@ impl Error {
         }
     }
 
-    pub(crate) fn invalid(what: &'static str, input: impl Into<String>) -> Self {
+    pub(crate) fn invalid(item: &'static str, input: impl Into<String>) -> Self {
         Self::Invalid {
-            what,
+            item,
             input: input.into(),
         }
     }
