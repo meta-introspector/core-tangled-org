@@ -1155,6 +1155,183 @@ async fn the_owner_reads_their_private_repo_through_enrich_like_directly() {
     }
 }
 
+const PRIVATE_FORK: &str = "did:plc:privatefork";
+const LIST_FORKS: &str = "org.tangled.repo.listForks";
+const COUNT_FORKS: &str = "org.tangled.repo.countForks";
+
+fn fork_manifest(owner: &str, name: &str, upstream: &str) -> Value {
+    json!({
+        "$type": "org.tangled.repo.manifest",
+        "declaration": {"owner": owner, "name": name},
+        "source": {"$type": "org.tangled.repo.defs#sourceTangled", "did": upstream},
+        "createdAt": "2026-11-11T00:00:00Z",
+    })
+}
+
+fn seed_private_fork(w: &World, repo: &str, owner: &str, name: &str, upstream: &str) {
+    let did = Did::new_owned(repo).unwrap();
+    w.private
+        .note_space(Url::parse("https://knot.oyster.cafe").unwrap(), &did, None);
+    let mut manifest = fork_manifest(owner, name, upstream);
+    manifest["visibility"] = json!("private");
+    put_private(
+        &w.private,
+        repo,
+        "org.tangled.repo.manifest",
+        "self",
+        manifest,
+    );
+    w.private
+        .claim(&did, Did::new_owned(owner).unwrap(), name.to_owned());
+}
+
+async fn seed_public_fork(w: &World, repo: &str, owner: &str, name: &str) {
+    common::claim_in(&w.claims, repo, owner, name);
+    seed_edge(&w.edges, "sh.tangled.repo.source", PUBLIC, repo);
+    let uri = format!("at://{repo}/org.tangled.repo.manifest/self");
+    public_record(&w.slingshot, &uri, fork_manifest(owner, name, PUBLIC)).await;
+}
+
+async fn forks(w: &World, route: &str, query: &str, viewer: Option<&ServiceSigner>) -> Value {
+    let response = w.get(route, query, viewer).await;
+    assert_eq!(response.status(), StatusCode::OK, "{route}?{query}");
+    serde_json::from_slice(&to_bytes(response.into_body(), 1 << 20).await.unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn count_forks_counts_each_visible_owner_only_once() {
+    let w = world().await;
+    common::claim_in(&w.claims, PUBLIC, OWNER, "kelp");
+    seed_private_fork(&w, PRIVATE_FORK, HELPER, "forked-cove", PUBLIC);
+    seed_private_fork(&w, "did:plc:privatefork2", HELPER, "other-cove", PUBLIC);
+    seed_private_fork(&w, "did:plc:sharedfork", STRANGER, "shared-cove", PUBLIC);
+    put_private(
+        &w.private,
+        "did:plc:sharedfork",
+        "org.tangled.graph.collaborator",
+        HELPER,
+        json!({
+            "$type": "org.tangled.graph.collaborator",
+            "createdAt": "2026-11-11T00:00:00Z",
+        }),
+    );
+    seed_public_fork(&w, "did:plc:forker", HELPER, "public-cove").await;
+    seed_public_fork(&w, "did:plc:forker2", HELPER, "public-shore").await;
+    seed_public_fork(&w, "did:plc:forker3", OWNER, "public-tide").await;
+
+    let query = format!("subject={PUBLIC}");
+    for (viewer, count, authors) in [
+        (Some(&w.helper), 6, 3),
+        (Some(&w.owner), 3, 2),
+        (None, 3, 2),
+    ] {
+        let body = forks(&w, COUNT_FORKS, &query, viewer).await;
+        assert_eq!(body, json!({ "count": count, "distinctAuthors": authors }));
+    }
+}
+
+#[tokio::test]
+async fn fork_pages_walk_the_visible_private_prefix_and_public_forks() {
+    let w = world().await;
+    let private = [PRIVATE_FORK, "did:plc:privatefork2", "did:plc:privatefork3"];
+    let public = ["did:plc:forker", "did:plc:forker2"];
+    common::claim_in(&w.claims, PUBLIC, OWNER, "kelp");
+    for (i, repo) in private.into_iter().enumerate() {
+        seed_private_fork(&w, repo, HELPER, &format!("private{i}"), PUBLIC);
+    }
+    for (i, repo) in public.into_iter().enumerate() {
+        seed_public_fork(&w, repo, OWNER, &format!("public{i}")).await;
+    }
+    seed_private_fork(&w, "did:plc:hiddenfork", STRANGER, "hidden-fork", PUBLIC);
+
+    let mut member_cursor = None;
+    for (viewer, prefix) in [(Some(&w.helper), private.as_slice()), (None, &[][..])] {
+        for order in ["asc", "desc"] {
+            let mut expected = prefix.to_vec();
+            if order == "asc" {
+                expected.extend(public);
+            } else {
+                expected.extend(public.into_iter().rev());
+            }
+            let query = format!("subject={PUBLIC}&order={order}&limit=2");
+            let mut cursor = None;
+            for (i, chunk) in expected.chunks(2).enumerate() {
+                let offset =
+                    forks(&w, LIST_FORKS, &format!("{query}&offset={}", i * 2), viewer).await;
+                let page = match cursor {
+                    None => forks(&w, LIST_FORKS, &query, viewer).await,
+                    Some(cursor) => {
+                        forks(&w, LIST_FORKS, &format!("{query}&cursor={cursor}"), viewer).await
+                    }
+                };
+                let uris = chunk
+                    .iter()
+                    .map(|did| format!("at://{did}/org.tangled.repo.manifest/self"))
+                    .collect::<Vec<_>>();
+                assert_eq!(page["total"], expected.len(), "{page}");
+                assert_eq!(page, offset);
+                assert_eq!(listed_uris(&page.to_string()), uris);
+                cursor = page["cursor"].as_str().map(str::to_owned);
+                if !prefix.is_empty() && i == 0 {
+                    member_cursor = cursor.clone();
+                }
+            }
+            assert!(cursor.is_none());
+            let beyond = forks(&w, LIST_FORKS, &format!("{query}&offset=10"), viewer).await;
+            assert_eq!(beyond, json!({ "items": [], "total": expected.len() }));
+        }
+    }
+
+    let last = w
+        .get(
+            LIST_FORKS,
+            &format!("subject={PUBLIC}&offset=4"),
+            Some(&w.helper),
+        )
+        .await;
+    assert_eq!(last.headers()["cache-control"], "no-store");
+
+    let cursor = member_cursor.unwrap();
+    let page = forks(
+        &w,
+        LIST_FORKS,
+        &format!("subject={PUBLIC}&limit=1&cursor={cursor}"),
+        None,
+    )
+    .await;
+    let public_page = forks(&w, LIST_FORKS, &format!("subject={PUBLIC}&limit=1"), None).await;
+    assert_eq!(page, public_page);
+
+    w.private.drop_space(&Did::new_owned(private[0]).unwrap());
+    let page = forks(
+        &w,
+        LIST_FORKS,
+        &format!("subject={PUBLIC}&limit=1&cursor={cursor}"),
+        Some(&w.helper),
+    )
+    .await;
+    assert_eq!(page["total"], 4);
+    assert_eq!(
+        page["items"][0]["uri"],
+        format!("at://{}/org.tangled.repo.manifest/self", private[2])
+    );
+}
+
+#[tokio::test]
+async fn a_private_repo_has_no_discoverable_fork_lineage() {
+    let w = world().await;
+    seed_private_fork(&w, HIDDEN, OWNER, "hidden-source", PUBLIC);
+    seed_private_fork(&w, PRIVATE_FORK, OWNER, "forked-cove", HIDDEN);
+    common::claim_in(&w.claims, HIDDEN, OWNER, "hidden-source");
+    let query = format!("subject={HIDDEN}");
+    for viewer in [Some(&w.owner), Some(&w.stranger), None] {
+        let list = forks(&w, LIST_FORKS, &query, viewer).await;
+        assert_eq!(list, json!({ "items": [], "total": 0 }));
+        let count = forks(&w, COUNT_FORKS, &query, viewer).await;
+        assert_eq!(count, json!({ "count": 0, "distinctAuthors": 0 }));
+    }
+}
+
 #[tokio::test]
 async fn a_source_inside_a_private_repo_shows_only_to_its_members() {
     let w = world().await;

@@ -31,6 +31,11 @@ pub enum PrivateHit {
     Missing,
 }
 
+pub struct PrivateFork {
+    pub repo: Did<DefaultStr>,
+    pub owner: Did<DefaultStr>,
+}
+
 type Derived = Arc<OnceLock<Arc<dyn Any + Send + Sync>>>;
 
 pub type Claims = Vec<(Did<DefaultStr>, (Did<DefaultStr>, String))>;
@@ -45,6 +50,7 @@ struct PrivateSpace {
     collaborators: BTreeSet<Did<DefaultStr>>,
     owner: Option<Did<DefaultStr>>,
     slug: Option<String>,
+    fork_source: Option<Did<DefaultStr>>,
     claimed: Option<(Did<DefaultStr>, String)>,
     listed: BTreeSet<Did<DefaultStr>>,
     derived: Derived,
@@ -61,6 +67,7 @@ impl PrivateSpace {
             collaborators: BTreeSet::new(),
             owner: None,
             slug: None,
+            fork_source: None,
             claimed: None,
             listed: BTreeSet::new(),
             derived: Derived::default(),
@@ -127,6 +134,14 @@ impl PrivateSpace {
                 self.slug = fields["declaration"]["name"]
                     .as_str()
                     .map(str::to_ascii_lowercase);
+                let source = &fields["source"];
+                self.fork_source = if source["$type"] == "org.tangled.repo.defs#sourceTangled" {
+                    source["did"]
+                        .as_str()
+                        .and_then(|did| Did::new_owned(did).ok())
+                } else {
+                    None
+                };
                 self.forget_stale_claim();
             }
         } else if collection == &nsid_static("org.tangled.graph.collaborator")
@@ -140,6 +155,7 @@ impl PrivateSpace {
         if is_manifest(collection, rkey) {
             self.owner = None;
             self.slug = None;
+            self.fork_source = None;
             self.claimed = None;
         } else if collection == &nsid_static("org.tangled.graph.collaborator")
             && let Some(collaborator) = Did::new_owned(rkey.as_ref()).ok()
@@ -355,7 +371,9 @@ impl PrivateIndex {
         viewer: &Did<DefaultStr>,
         owner: &Did<DefaultStr>,
     ) -> Vec<Did<DefaultStr>> {
-        self.member_repos(viewer, |space| space.owner.as_ref() == Some(owner))
+        self.member_repos(viewer, |repo, space| {
+            (space.owner.as_ref() == Some(owner)).then_some(repo)
+        })
     }
 
     pub fn shared_with(
@@ -363,24 +381,39 @@ impl PrivateIndex {
         viewer: &Did<DefaultStr>,
         subject: &Did<DefaultStr>,
     ) -> Vec<Did<DefaultStr>> {
-        self.member_repos(viewer, |space| space.collaborators.contains(subject))
+        self.member_repos(viewer, |repo, space| {
+            space.collaborators.contains(subject).then_some(repo)
+        })
     }
 
-    fn member_repos(
+    fn forks_of(&self, viewer: &Did<DefaultStr>, source: &Did<DefaultStr>) -> Vec<PrivateFork> {
+        self.member_repos(viewer, |repo, space| {
+            if space.fork_source.as_ref() != Some(source) {
+                return None;
+            }
+            Some(PrivateFork {
+                repo,
+                owner: space.owner.clone()?,
+            })
+        })
+    }
+
+    fn member_repos<T>(
         &self,
         viewer: &Did<DefaultStr>,
-        wanted: impl Fn(&PrivateSpace) -> bool,
-    ) -> Vec<Did<DefaultStr>> {
+        select: impl Fn(Did<DefaultStr>, &PrivateSpace) -> Option<T>,
+    ) -> Vec<T> {
         let Some(repos) = self.by_member.read().get(viewer).cloned() else {
             return Vec::new();
         };
         let spaces = self.spaces.read();
         repos
             .into_iter()
-            .filter(|repo| {
-                spaces
-                    .get(repo)
-                    .is_some_and(|space| wanted(space) && space.member(Some(viewer)).is_some())
+            .filter_map(|repo| {
+                let space = spaces.get(&repo)?;
+                let selected = select(repo, space)?;
+                space.member(Some(viewer))?;
+                Some(selected)
             })
             .collect()
     }
@@ -603,6 +636,10 @@ impl PrivateIndex {
 pub struct PrivateReader(Arc<PrivateIndex>);
 
 impl PrivateReader {
+    pub fn forks_of(&self, viewer: &Did<DefaultStr>, source: &Did<DefaultStr>) -> Vec<PrivateFork> {
+        self.0.forks_of(viewer, source)
+    }
+
     pub fn permits(&self, repo: &Did<DefaultStr>, viewer: Option<&Did<DefaultStr>>) -> bool {
         self.0.permits(repo, viewer)
     }

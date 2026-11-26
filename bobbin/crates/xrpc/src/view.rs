@@ -128,10 +128,12 @@ pub(crate) async fn build_repo_view_basic_from_record(
     let subject = SubjectRef::Did(repo_did.clone());
     let star_key = EdgeKey::new(nsid_static(StarRecord::NSID), subject.clone());
     let star_count = state.edges.count(&star_key) as i64;
+    let private_forks = crate::private_forks_of(state, &subject).len() as i64;
     let fork_count = state.edges.count(&EdgeKey::new(
         nsid_static(REPO_SOURCE_EDGE_KIND),
         subject.clone(),
-    )) as i64;
+    )) as i64
+        + private_forks;
     let open_count = |kind| {
         state
             .edges

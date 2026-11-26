@@ -39,7 +39,8 @@ use bobbin_runtime::{Clock, ReqwestHttp, UnixMicros};
 use bobbin_search::{ActorIndex, ActorIndexError, SearchReader};
 use bobbin_slingshot_client::{SlingshotClient, SlingshotError};
 use bobbin_space_sync::{
-    NotifyRegistration, PrivateHit, PrivateReader, ServedScope, ServiceSigner, track_served,
+    NotifyRegistration, PrivateFork, PrivateHit, PrivateReader, ServedScope, ServiceSigner,
+    track_served,
 };
 use bobbin_types::edges::{
     REPO_SOURCE_EDGE_KIND, SUBSCRIPTION_IGNORE_KIND, normalize_legacy_titles,
@@ -2372,13 +2373,27 @@ fn record_list_response<V>(
 where
     V: serde::de::DeserializeOwned + Serialize + NormalizeRepoRefs + Send + 'static,
 {
-    let permit = state.heavy_permit()?;
-    let views = hydrate_record_stream::<V>(state, nsid, page.items, HitProvenance::Indexed);
-    Ok(json_stream::<RecordView<V>, _>(
-        "items",
-        views,
+    record_list_response_with_tail::<V>(
+        state,
+        page.items,
+        nsid,
         paged_tail(page.next.map(PageToken::encode_token), page.total),
-        permit,
+    )
+}
+
+fn record_list_response_with_tail<V>(
+    state: &AppState,
+    items: Vec<EdgeItem>,
+    nsid: Nsid<DefaultStr>,
+    tail: Vec<u8>,
+) -> Result<Response, XrpcError>
+where
+    V: serde::de::DeserializeOwned + Serialize + NormalizeRepoRefs + Send + 'static,
+{
+    let permit = state.heavy_permit()?;
+    let views = hydrate_record_stream::<V>(state, nsid, items, HitProvenance::Indexed);
+    Ok(json_stream::<RecordView<V>, _>(
+        "items", views, tail, permit,
     ))
 }
 
@@ -2850,8 +2865,19 @@ async fn count_repos(
     count_for::<ManifestRecord>(&state, q).map(Json)
 }
 
-// forks are repo records pointing back at a repo, so they get their own edge
-// kind instead of a collection
+fn private_forks_of(state: &AppState, source: &SubjectRef) -> Vec<PrivateFork> {
+    let (Some(source), Some(viewer)) = (source.as_did(), state.edges.viewer()) else {
+        return Vec::new();
+    };
+    if !state.claims.is_claimed(&view::manifest_uri(source)) || state.private.refuses(source, None)
+    {
+        return Vec::new();
+    }
+    let mut forks = state.private.forks_of(&viewer, source);
+    forks.retain(|fork| !state.claims.is_claimed(&view::manifest_uri(&fork.repo)));
+    forks
+}
+
 async fn count_forks(
     State(state): State<AppState>,
     OptionalAuth(auth): OptionalAuth,
@@ -2859,12 +2885,25 @@ async fn count_forks(
 ) -> Result<Json<CountResponse>, XrpcError> {
     let state = state.seen_by(auth_did(&auth).as_ref());
     let subject = parse_subject(&q.subject, FORK_SUBJECT_SHAPE)?;
+    let private = private_forks_of(&state, &subject);
     let key = EdgeKey::new(nsid_static(REPO_SOURCE_EDGE_KIND), subject);
+    let public = state.edges.sources_for(&key);
+    let count = (public.len() + private.len()) as u64;
+    // the edge index counts a manifest's repo did as its author, not its owner
+    let distinct_authors = public
+        .iter()
+        .filter_map(authority_did)
+        .map(|repo| state.claims.repo(&repo).map_or(repo, |(owner, _)| owner))
+        .chain(private.into_iter().map(|fork| fork.owner))
+        .collect::<std::collections::HashSet<_>>()
+        .len() as u64;
     Ok(Json(CountResponse {
-        count: state.edges.count(&key),
-        distinct_authors: state.edges.count_distinct_authors(&key),
+        count,
+        distinct_authors,
     }))
 }
+
+const PRIVATE_FORK_CURSOR: &str = "private:";
 
 async fn list_forks(
     State(state): State<AppState>,
@@ -2872,9 +2911,72 @@ async fn list_forks(
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
 ) -> Result<Response, XrpcError> {
     let state = state.seen_by(auth_did(&auth).as_ref());
-    let (page, nsid) =
-        record_edge_page_of::<ManifestRecord, NoFilter>(&state, &q, REPO_SOURCE_EDGE_KIND)?;
-    record_list_response::<Manifest<DefaultStr>>(&state, page, nsid)
+    let subject = parse_subject(&q.subject, FORK_SUBJECT_SHAPE)?;
+    let key = EdgeKey::new(nsid_static(REPO_SOURCE_EDGE_KIND), subject);
+    let limit = parse_limit(q.limit)?;
+    let private = private_forks_of(&state, &key.subject);
+
+    let private_cursor = q
+        .cursor
+        .as_deref()
+        .and_then(|cursor| cursor.strip_prefix(PRIVATE_FORK_CURSOR));
+    let (skip_private, start_public) = match (private_cursor, q.offset) {
+        (Some(repo), None) => {
+            let repo = Did::new_owned(repo)
+                .map_err(|_| XrpcError::InvalidParams("cursor: invalid private fork DID".into()))?;
+            // forks come in did order, so a cursor naming a removed fork still finds its place
+            let skip = private.partition_point(|fork| fork.repo <= repo);
+            (skip, PageCursor::Start.into())
+        }
+        _ => match parse_start(q.cursor.as_deref(), q.offset)? {
+            start @ PageStart::Cursor(PageCursor::Start) => (0, start),
+            start @ PageStart::Cursor(PageCursor::After(_)) => (private.len(), start),
+            PageStart::Offset(offset) => {
+                let len = private.len() as u64;
+                let skip = offset.get().min(len) as usize;
+                (
+                    skip,
+                    PageOffset::new(offset.get().saturating_sub(len)).into(),
+                )
+            }
+        },
+    };
+    let private_end = (skip_private + limit.get() as usize).min(private.len());
+    let mut items = private[skip_private..private_end]
+        .iter()
+        .map(|fork| EdgeItem {
+            uri: view::manifest_uri(&fork.repo),
+            sort_micros: 0,
+            sort_source: 0,
+        })
+        .collect::<Vec<_>>();
+    let (public_total, cursor) = match PageLimit::new(limit.get() - items.len() as u32) {
+        Ok(remaining) => {
+            let page = state.edges.list(&key, start_public, remaining, q.dir());
+            items.extend(page.items);
+            (
+                page.total.unwrap_or_default().get(),
+                page.next.map(PageToken::encode_token),
+            )
+        }
+        Err(_) => {
+            let total = state.edges.count(&key);
+            let cursor = (private_end < private.len() || total > 0).then(|| {
+                format!(
+                    "{PRIVATE_FORK_CURSOR}{}",
+                    private[private_end - 1].repo.as_str()
+                )
+            });
+            (total, cursor)
+        }
+    };
+    let total = TotalCount::from(public_total + private.len() as u64);
+    record_list_response_with_tail::<Manifest<DefaultStr>>(
+        &state,
+        items,
+        nsid_static(ManifestRecord::NSID),
+        paged_tail(cursor, Some(total)),
+    )
 }
 
 async fn list_public_keys(

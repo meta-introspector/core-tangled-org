@@ -5,7 +5,7 @@ use axum::http::HeaderMap;
 use axum::http::request::Parts;
 use bobbin_edge_index::{ParsedCid, Watch};
 use bobbin_runtime::visibility::Visibility;
-use bobbin_space_sync::{PrivateHit, PrivateReader};
+use bobbin_space_sync::{PrivateFork, PrivateHit, PrivateReader};
 use jacquard_axum::service_auth::{ReplayKey, ServiceAuth as _};
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
@@ -114,6 +114,12 @@ impl Private {
     ) -> Vec<Did<DefaultStr>> {
         let repos =
             viewer.map_or_else(Vec::new, |viewer| self.0.shared_with(viewer.did(), subject));
+        mark_private_if(!repos.is_empty());
+        repos
+    }
+
+    pub(crate) fn forks_of(&self, viewer: &Verified, source: &Did<DefaultStr>) -> Vec<PrivateFork> {
+        let repos = self.0.forks_of(viewer.did(), source);
         mark_private_if(!repos.is_empty());
         repos
     }
