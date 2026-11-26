@@ -10282,6 +10282,7 @@ dependencies = [
  "rustls",
  "secrecy",
  "serde",
+ "serde_ipld_dagcbor",
  "serde_json",
  "tangled-testkit",
  "tempfile",

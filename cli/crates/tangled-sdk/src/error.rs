@@ -106,6 +106,12 @@ pub enum Error {
         /// The DID of the repository.
         repo: String,
     },
+    /// The repository names no spindle, so it has no CI.
+    #[error("{repo} has no spindle in its manifest")]
+    NoSpindle {
+        /// The DID of the repository.
+        repo: String,
+    },
     /// A create failed after the knot possibly wrote the record.
     ///
     /// The SDK does not send the create again, because this can make a second record.
@@ -330,13 +336,21 @@ impl Error {
     /// Returns `true` if the thing does not exist.
     ///
     /// This is `true` for [`Error::NotFound`], for HTTP status 404, and for the XRPC
-    /// errors `RecordNotFound`, `RepoNotFound` and `NotFound`.
+    /// errors `RecordNotFound`, `RepoNotFound`, `NotFound`, `PipelineNotFound`,
+    /// `WorkflowNotFound` and `RefNotFound`.
     pub fn is_not_found(&self) -> bool {
         matches!(self, Self::NotFound { .. })
             || self.status() == Some(http::StatusCode::NOT_FOUND)
             || matches!(
                 self.code(),
-                Some("RecordNotFound" | "RepoNotFound" | "NotFound")
+                Some(
+                    "RecordNotFound"
+                        | "RepoNotFound"
+                        | "NotFound"
+                        | "PipelineNotFound"
+                        | "WorkflowNotFound"
+                        | "RefNotFound"
+                )
             )
     }
 

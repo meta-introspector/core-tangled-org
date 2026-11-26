@@ -12,7 +12,7 @@ name = "tangled"
 oauth = ["dep:jacquard-oauth", "dep:jacquard-identity"]
 loopback = ["oauth", "jacquard-oauth/loopback"]
 unstable = []
-events = ["dep:async-stream", "dep:rustls", "dep:tokio-tungstenite-wasm", "jacquard-common/websocket"]
+events = ["dep:async-stream", "dep:rustls", "dep:serde_ipld_dagcbor", "dep:tokio-tungstenite-wasm", "jacquard-common/websocket"]
 
 [dependencies]
 async-stream = { version = "0.3", optional = true }
@@ -33,6 +33,7 @@ rustls = { workspace = true, optional = true }
 secrecy = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+serde_ipld_dagcbor = { workspace = true, optional = true }
 thiserror = { workspace = true }
 tokio-tungstenite-wasm = { version = "0.4", default-features = false, features = ["rustls-tls-native-roots"], optional = true }
 url = { workspace = true }
@@ -48,6 +49,10 @@ tangled-testkit = { workspace = true }
 [[example]]
 name = "oauth_loopback"
 required-features = ["loopback"]
+
+[[example]]
+name = "pipelines"
+required-features = ["events"]
 
 [package.metadata.docs.rs]
 all-features = true

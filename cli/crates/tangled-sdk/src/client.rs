@@ -55,6 +55,7 @@ pub(crate) struct Writes {
     pub policy: WritePolicy,
     pub observe: Option<Arc<dyn Observe>>,
     pub knot: Option<String>,
+    pub spindle: Option<String>,
 }
 
 /// The Tangled API client.
@@ -348,6 +349,27 @@ impl Tangled {
     pub fn with_knot(&self, knot: &str) -> Result<Self> {
         let mut next = self.clone();
         next.writes.knot = Some(crate::write::knot_base(knot)?);
+        Ok(next)
+    }
+
+    /// Returns a copy of this client that sends all pipeline calls to this
+    /// spindle, and not to the spindle that the repository names.
+    ///
+    /// Use it to test a spindle, or when the manifest of the repository names
+    /// a spindle that you cannot reach. `spindle` is a host name or a URL. A
+    /// host name gets `https://`.
+    ///
+    /// ```
+    /// let tangled = tangled::Tangled::default().with_spindle("http://localhost:6555")?;
+    /// # Ok::<(), tangled::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Invalid`] if `spindle` is not a valid host name or URL.
+    pub fn with_spindle(&self, spindle: &str) -> Result<Self> {
+        let mut next = self.clone();
+        next.writes.spindle = Some(crate::write::knot_base(spindle)?);
         Ok(next)
     }
 
@@ -822,7 +844,7 @@ pub(crate) fn with_query<P: serde::Serialize + ?Sized>(
     Ok(url.to_string())
 }
 
-fn read_json<R: serde::de::DeserializeOwned>(
+pub(crate) fn read_json<R: serde::de::DeserializeOwned>(
     nsid: &str,
     response: http::Response<Vec<u8>>,
 ) -> Result<R> {

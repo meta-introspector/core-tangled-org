@@ -30,6 +30,7 @@
 //! - [`patches`] for the patches of a pull request.
 //! - [`comments`] for the comments of an issue or a pull request.
 //! - [`labels`] for the label definitions of a repository.
+//! - [`pipelines`] for the CI pipelines of a repository, on its spindle.
 //! - [`tickets`] for the calls that issues and pull requests share.
 //! - [`users`] for an account.
 //! - [`search`] to search issues and pull requests.
@@ -146,6 +147,31 @@
 //!     .send()
 //!     .await?;
 //! println!("made {}", written.uri);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! #### Following a CI pipeline
+//!
+//! The pipelines of a repository are on its spindle, not on the appview. The
+//! SDK finds the spindle from the manifest of the repository. Streaming a log
+//! needs the `events` feature.
+//!
+//! ```no_run
+//! # #[cfg(feature = "events")]
+//! # async fn run() -> tangled::Result<()> {
+//! use futures::TryStreamExt as _;
+//!
+//! let tangled = tangled::instance();
+//! let pipelines = tangled.repo(tangled.resolve_repo("tangled.org", "core").await?).pipelines();
+//!
+//! let newest = pipelines.list().per_page(1).send().await?;
+//! if let Some(pipeline) = newest.items.first() {
+//!     let mut log = pipelines.workflows(pipeline).all_logs().send().await?;
+//!     while let Some(frame) = log.try_next().await? {
+//!         println!("{frame:?}");
+//!     }
+//! }
 //! # Ok(())
 //! # }
 //! ```
@@ -293,7 +319,7 @@
 //! | --- | --- |
 //! | `oauth` | [`oauth`]: log in with atproto OAuth. |
 //! | `loopback` | The loopback login of [`oauth`]. Also turns on `oauth`. |
-//! | `events` | [`events`] and the [`Events`] trait. |
+//! | `events` | [`events`], the [`Events`] trait, and the log streams of [`pipelines`]. |
 //! | `unstable` | Calls that are not done yet. They can panic. |
 //!
 //! ## Terms
@@ -349,6 +375,11 @@
 //!   `org.tangled.track.ticket` record.
 //! - **Attestation**: a record in your PDS that says you wrote a record on a
 //!   knot.
+//! - **Spindle**: the CI server of a repository. The manifest of the
+//!   repository names it as a `did:web`.
+//! - **Pipeline**: the workflows that one event, for example a push, started
+//!   on one commit, on the spindle.
+//! - **Workflow**: a file in `.tangled/workflows/` with steps to run.
 
 #![warn(missing_docs)]
 
@@ -373,7 +404,9 @@ pub mod xrpc;
 
 use std::sync::{Arc, LazyLock, RwLock};
 
-pub use api::{comments, current, issues, labels, patches, pulls, repos, search, tickets, users};
+pub use api::{
+    comments, current, issues, labels, patches, pipelines, pulls, repos, search, tickets, users,
+};
 pub use client::{DEFAULT_APPVIEW, Output, Tangled, TangledBuilder, base_url};
 pub use error::{Error, Result};
 pub use gix_hash::ObjectId;

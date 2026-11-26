@@ -78,6 +78,20 @@ impl Handler<Repo> {
         self.with(crate::labels::Labels::new(self.scope.did.clone()))
     }
 
+    /// Creates a [`PipelineHandler`](crate::pipelines::PipelineHandler) for
+    /// the CI pipelines of the repository. The calls go to the spindle that
+    /// the repository names.
+    ///
+    /// ```no_run
+    /// # async fn run(repo: tangled::repos::RepoHandler) -> tangled::Result<()> {
+    /// let newest = repo.pipelines().list().per_page(5).send().await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn pipelines(&self) -> crate::pipelines::PipelineHandler {
+        self.with(crate::pipelines::Pipelines::new(self.scope.did.clone()))
+    }
+
     /// Makes an event builder for the repository. Needs the `events` feature.
     ///
     /// ```no_run

@@ -3,6 +3,7 @@ pub mod current;
 pub mod issues;
 pub mod labels;
 pub mod patches;
+pub mod pipelines;
 pub mod pulls;
 pub mod repos;
 pub mod search;

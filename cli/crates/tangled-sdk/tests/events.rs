@@ -26,6 +26,7 @@ fn repo() -> tangled::models::Repo {
             .unwrap(),
         cid: None,
         knot: None,
+        spindle: None,
         description: None,
         manifest: serde_json::Value::Null,
     }
