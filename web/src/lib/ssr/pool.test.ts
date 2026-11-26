@@ -9,7 +9,12 @@ vi.mock(import("node:v8"), async (original) => ({
 }));
 
 const ctx = { repo: "ada.test/infra", ref: "main" };
-const markup = (source: string) => (): RenderTask => ({ kind: "markup", source, ctx });
+const markup = (source: string) => (): RenderTask => ({
+	kind: "markup",
+	source,
+	mentions: undefined,
+	ctx
+});
 
 describe("render pool", () => {
 	const slow = (tag: string) =>

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import InlineMarkdown from "#lib/components/ui/InlineMarkdown.svelte";
 	import { didOf, type KnotOrigin } from "#lib/api/syntax.ts";
+	import type { MarkdownMention } from "#lib/api/markupMentions.ts";
 	import type { Blob } from "@atcute/lexicons/interfaces";
 	import { uploadPending } from "#lib/api/markupBlobs.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
@@ -29,6 +30,7 @@
 			rkey: string;
 			title: string;
 			body: string;
+			mentions?: MarkdownMention[];
 			state: "open" | "closed" | "completed";
 			author: {
 				// profileViewBasic
@@ -56,6 +58,7 @@
 			body: string;
 			targetBranch?: string;
 			blobs: Blob[];
+			mentions: MarkdownMention[];
 		}) => Promise<void>;
 		ondelete?: () => Promise<void>;
 		canDelete?: boolean;
@@ -168,6 +171,7 @@
 		{/if}
 		{#if editing && onedit}
 			<TicketForm
+				mentions={ticket.mentions}
 				{markup}
 				{owner}
 				mode="edit"
@@ -197,7 +201,7 @@
 				oncancel={() => (editing = false)}
 			/>
 		{:else if ticket.body}
-			<TicketBody body={ticket.body} {markup} />
+			<TicketBody body={ticket.body} mentions={ticket.mentions} {markup} />
 		{/if}
 		{#if !editing && (showActionRow || actionTrail)}
 			<div class="flex flex-wrap items-center gap-xs">

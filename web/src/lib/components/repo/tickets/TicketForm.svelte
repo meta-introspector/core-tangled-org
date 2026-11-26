@@ -14,10 +14,12 @@
 	import type { Person } from "#lib/components/repo/tickets/TicketInfoBar.svelte";
 	import { type MarkupContext } from "#lib/markup/index.ts";
 	import { createAction } from "#lib/action.svelte.ts";
+	import type { MarkdownMention } from "#lib/api/markupMentions.ts";
 	import type { PendingImage } from "#lib/api/markupBlobs.ts";
 	import StaleReload from "#lib/components/ui/StaleReload.svelte";
 
 	interface Props {
+		mentions?: MarkdownMention[];
 		markup: MarkupContext;
 		owner?: string;
 		mode?: "create" | "edit";
@@ -37,11 +39,13 @@
 			targetBranch?: string;
 			assignees: Person[];
 			pending: PendingImage[];
+			mentions: MarkdownMention[];
 		}) => Promise<void>;
 		oncancel: () => void;
 	}
 
 	let {
+		mentions,
 		markup,
 		owner,
 		mode = "create",
@@ -62,6 +66,7 @@
 	let title = $state(untrack(() => initialTitle));
 	let body = $state(untrack(() => initialBody));
 	let pending = $state<PendingImage[]>([]);
+	let editor: ReturnType<typeof MarkdownEditor>;
 	let targetBranch = $state(untrack(() => initialTargetBranch));
 	let assignees = $state(untrack(() => initialAssignees));
 	const submitText = $derived(submitLabel ?? (mode === "edit" ? "Save" : "Create ticket"));
@@ -70,7 +75,14 @@
 	const save = createAction(async (event: SubmitEvent) => {
 		event.preventDefault();
 		if (title.trim() === "") return;
-		await onsubmit({ title, body, targetBranch, assignees, pending });
+		await onsubmit({
+			title,
+			body,
+			targetBranch,
+			assignees,
+			pending,
+			mentions: await editor.resolveMentions()
+		});
 	});
 	const canSubmit = $derived(title.trim() !== "" && !save.loading);
 </script>
@@ -120,10 +132,12 @@
 			<span class="typography-paragraph-small text-foreground-default">Body</span>
 
 			<MarkdownEditor
+				bind:this={editor}
 				id="ticket-body"
 				name="body"
 				rows={12}
 				placeholder={bodyPlaceholder}
+				{mentions}
 				{markup}
 				bind:value={body}
 				{owner}

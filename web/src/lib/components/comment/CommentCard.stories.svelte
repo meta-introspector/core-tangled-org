@@ -70,6 +70,11 @@
 	};
 
 	const thumbed = { ...sampleComments.erin, reactions: [thumbsUp] };
+	// written before records carried mentions: no field, so handles keep their old links
+	const legacyMentionThread = {
+		self: { ...sampleComments.erin, body: "thanks @ada.test", mentions: undefined },
+		replies: []
+	};
 
 	const { Story } = defineMeta({
 		title: "Comment/CommentCard",
@@ -92,6 +97,17 @@
 <!-- logged out: the reply affordance is a login prompt -->
 <Story name="Top level only" />
 <Story name="With replies" args={{ thread: sampleThread }} />
+
+<!-- a record from before mentions were stored still links its @handles -->
+<Story
+	name="Legacy handle mention"
+	args={{ thread: legacyMentionThread }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const link = await canvas.findByRole("link", { name: "@ada.test" });
+		expect(link).toHaveAttribute("href", "/ada.test");
+	}}
+/>
 
 <!-- logged in: the reply field is always there; its button only appears once there is text -->
 <Story

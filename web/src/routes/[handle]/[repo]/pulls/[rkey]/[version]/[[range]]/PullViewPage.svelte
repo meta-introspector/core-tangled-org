@@ -24,6 +24,7 @@
 	import { ClientResponseError, createBobbinClient } from "#lib/api/client.ts";
 	import { httpStatusFor } from "#lib/api/load.ts";
 	import { ensureEntitySubscription } from "#lib/api/graph.ts";
+	import type { MarkdownMention } from "#lib/api/markupMentions.ts";
 	import { createComment, editComment, eraseComment } from "#lib/api/comment.ts";
 	import { liveCommitStatuses } from "#lib/api/liveCommitStatuses.svelte.ts";
 	import { approvePipeline } from "#lib/api/pipelineActions.ts";
@@ -715,6 +716,7 @@
 
 	const insertComment = async (
 		body: string,
+		mentions: MarkdownMention[],
 		commit: string | undefined,
 		pending: PendingImage[]
 	) => {
@@ -736,16 +738,16 @@
 			commit && data.repo.repoDid
 				? { repo: didOf(data.repo.repoDid), commit: gitOidOf(commit) }
 				: undefined;
+		const bobbinUrl = data.publicConfig?.bobbinUrl;
+		const ctx = bobbinUrl ? createBobbinClient({ serviceUrl: bobbinUrl }) : undefined;
 		const saved = await createComment(agent, knot, {
 			subject: cobRefOf(pull),
 			text: body,
 			blobs,
+			mentions,
 			embed
 		});
-		if (data.publicConfig?.bobbinUrl) {
-			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
-			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
-		}
+		if (ctx) await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
 		// ensure, not create: repeat commenting must not stack subscriptions
 		const subscribeCtx = data.publicConfig?.bobbinUrl
 			? createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl })
@@ -763,6 +765,7 @@
 			authorHandle: user.handle,
 			createdAt,
 			embed,
+			mentions: saved.value.body.mentions,
 			body
 		});
 		if (commit) {
@@ -776,7 +779,14 @@
 		const agent = auth.agent;
 		const user = auth.currentUser;
 		if (!agent || !user) return;
-		const saved = await editComment(agent, knot, cobRefOf(edited), edited.body, blobs);
+		const saved = await editComment(
+			agent,
+			knot,
+			cobRefOf(edited),
+			edited.body,
+			blobs,
+			edited.mentions
+		);
 		if (data.publicConfig?.bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
@@ -800,12 +810,14 @@
 		title,
 		body,
 		targetBranch,
-		blobs
+		blobs,
+		mentions
 	}: {
 		title: string;
 		body: string;
 		targetBranch?: string;
 		blobs: Blob[];
+		mentions: MarkdownMention[];
 	}) => {
 		const agent = auth.agent;
 		if (!agent) return;
@@ -813,7 +825,8 @@
 			title,
 			body,
 			targetBranch,
-			blobs
+			blobs,
+			mentions
 		});
 		if (data.publicConfig?.bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
@@ -824,6 +837,7 @@
 			cid: saved.cid,
 			title,
 			body,
+			mentions: saved.value.body?.mentions,
 			targetBranch: targetBranch ?? pull.targetBranch
 		};
 		// mockTargetBranch = targetBranch === pull.targetBranch ? undefined : targetBranch;

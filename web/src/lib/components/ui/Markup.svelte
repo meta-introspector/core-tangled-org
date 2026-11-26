@@ -4,10 +4,12 @@
 	import { codeblockToolbars } from "#lib/components/ui/codeblockToolbars.ts";
 	import { mermaidDiagrams } from "#lib/components/ui/mermaidDiagrams.ts";
 	import { renderPreview, type MarkupContext } from "#lib/markup/index.ts";
+	import type { MarkdownMention } from "#lib/markup/mentions.ts";
 	import { getSsrBudget, PLAIN_PREVIEW_CHARS, renderOnServer } from "#lib/ssr/render.ts";
 
 	interface Props {
 		source: string;
+		mentions?: MarkdownMention[];
 		ctx: MarkupContext;
 		document?: boolean;
 		tag?: "article" | "div";
@@ -18,6 +20,7 @@
 
 	let {
 		source,
+		mentions,
 		ctx,
 		document = false,
 		tag = "div",
@@ -47,6 +50,7 @@
 					serverHtml = await renderOnServer(budget, {
 						kind: "markup",
 						source: text,
+						mentions,
 						ctx: options
 					});
 					return serverHtml !== null;
@@ -54,9 +58,13 @@
 			: false
 	);
 	const initial = browser ? (inPage ? SERVER_RENDERED : null) : serverHtml;
-	let rendered = $state.raw(untrack(() => ({ source: text, ctx: options, html: initial })));
+	let rendered = $state.raw(
+		untrack(() => ({ source: text, mentions, ctx: options, html: initial }))
+	);
 	const shown = $derived(
-		rendered.source === text && rendered.ctx === options ? rendered.html : null
+		rendered.source === text && rendered.mentions === mentions && rendered.ctx === options
+			? rendered.html
+			: null
 	);
 
 	const preview = $derived.by(() => {
@@ -69,13 +77,14 @@
 	$effect(() => {
 		if (shown !== null || !text || !plain) return;
 		const from = text;
+		const bound = mentions;
 		const at = options;
 		const observer = new IntersectionObserver(
 			(entries) => {
 				if (!entries.some((entry) => entry.isIntersecting)) return;
 				observer.disconnect();
-				renderPreview(from, at).then(
-					(html) => (rendered = { source: from, ctx: at, html }),
+				renderPreview(from, bound, at).then(
+					(html) => (rendered = { source: from, mentions: bound, ctx: at, html }),
 					() => undefined
 				);
 			},

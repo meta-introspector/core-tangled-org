@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import type { MarkdownMention } from "#lib/api/markupMentions.ts";
 	import type { Moderation } from "#lib/api/moderationLabels.ts";
 	import type { ReactionGroup } from "#lib/components/reaction/reactions.ts";
 	import type { Person } from "#lib/components/repo/tickets/TicketInfoBar.svelte";
@@ -9,6 +10,7 @@
 		rkey: string;
 		title: string;
 		body: string;
+		mentions?: MarkdownMention[];
 		state: "open" | "closed" | "completed";
 		authorDid: string;
 		authorHandle: string;
@@ -133,19 +135,26 @@
 	const updateIssue = async ({
 		title,
 		body,
-		blobs
+		blobs,
+		mentions
 	}: {
 		title: string;
 		body: string;
 		blobs: Blob[];
+		mentions: MarkdownMention[];
 	}) => {
 		const agent = auth.agent;
 		if (!agent) throw new Error("Sign in to edit this issue.");
-		const written = await editTicket(agent, knot, cobRefOf(issue), { title, body, blobs });
+		const written = await editTicket(agent, knot, cobRefOf(issue), {
+			title,
+			body,
+			blobs,
+			mentions
+		});
 		if (props.bobbinUrl) {
 			await awaitIndexedOrSaved(createBobbinClient({ serviceUrl: props.bobbinUrl }), written);
 		}
-		issue = { ...issue, cid: written.cid, title, body };
+		issue = { ...issue, cid: written.cid, title, body, mentions: written.value.body?.mentions };
 	};
 
 	let assigneeDraft = $derived(issue.assignees);
@@ -319,6 +328,7 @@
 						rkey: issue.rkey,
 						title: issue.title,
 						body: issue.body,
+						mentions: issue.mentions,
 						state: issue.state,
 						author: { did: issue.authorDid, handle: issue.authorHandle },
 						createdAt: issue.createdAt,

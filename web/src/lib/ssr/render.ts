@@ -1,6 +1,7 @@
 import { getContext, setContext } from "svelte";
 import type { FileOptions } from "@pierre/diffs";
 import type { MarkupContext } from "#lib/markup/paths.ts";
+import type { MarkdownMention } from "#lib/markup/mentions.ts";
 
 // past any of these limits the browser renders it instead
 // code highlighting gets slow well before its output fills the page budget
@@ -23,7 +24,12 @@ export const RENDER_CACHE_MAX_HEAP_SHARE = 0.7;
 export const FAILED_RENDER_TTL_MS = 10 * 60 * 1000;
 
 export type RenderTask =
-	| { kind: "markup"; source: string; ctx: MarkupContext }
+	| {
+			kind: "markup";
+			source: string;
+			mentions: MarkdownMention[] | undefined;
+			ctx: MarkupContext;
+	  }
 	| { kind: "file"; name: string; contents: string; options: FileOptions<undefined, undefined> };
 
 export interface SsrBudget {

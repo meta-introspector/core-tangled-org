@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import { renderOnServer, type RenderTask } from "#lib/ssr/render.ts";
 
 const ctx = { repo: "ada.test/infra", ref: "main" };
-const markup = (source: string): RenderTask => ({ kind: "markup", source, ctx });
+const markup = (source: string): RenderTask => ({
+	kind: "markup",
+	source,
+	mentions: undefined,
+	ctx
+});
 const file = (contents: string): RenderTask => ({
 	kind: "file",
 	name: "example.txt",

@@ -89,6 +89,23 @@ describe("ticket writes on the knot", () => {
 		expect(sent[0].record).not.toHaveProperty("body");
 	});
 
+	it("saves prepared mentions and clears them when the body no longer mentions anything", async () => {
+		const { ticket, sent } = await load();
+		const mention = {
+			$type: "org.tangled.markup.markdown#mentionUser" as const,
+			handle: "ada.test" as const,
+			did: "did:plc:original" as const
+		};
+		await ticket.editTicket(agent, knot, from, {
+			title: "kelp",
+			body: "@ada.test",
+			mentions: [mention]
+		});
+		await ticket.editTicket(agent, knot, from, { title: "kelp", body: "plain", mentions: [] });
+		expect(sent[0].record).toMatchObject({ body: { mentions: [mention] } });
+		expect((sent[1].record as { body: object }).body).not.toHaveProperty("mentions");
+	});
+
 	it("moves a pull to another target branch", async () => {
 		const { ticket, sent } = await load();
 

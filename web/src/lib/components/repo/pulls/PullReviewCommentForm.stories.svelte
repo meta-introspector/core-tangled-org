@@ -49,7 +49,7 @@
 		<div class="w-75 space-y-xs bg-background-default p-md">
 			<PullReviewCommentForm
 				{...args}
-				onsubmit={(body, commit) => {
+				onsubmit={(body, _, commit) => {
 					submitted.push(commit ? `${body} @${commit.slice(0, 8)}` : body);
 				}}
 			/>

@@ -9,7 +9,7 @@ export const WORKER_ROLE = "tangled-ssr-render";
 export const workerUrl = import.meta.url;
 
 const runTask = async (task: RenderTask): Promise<string> => {
-	if (task.kind === "markup") return renderMarkup(task.source, task.ctx);
+	if (task.kind === "markup") return renderMarkup(task.source, task.mentions, task.ctx);
 	await import("#lib/syntax.ts");
 	const { preloadFile } = await import("@pierre/diffs/ssr");
 	const { prerenderedHTML } = await preloadFile({

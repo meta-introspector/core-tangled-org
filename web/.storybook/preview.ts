@@ -4,6 +4,7 @@ import { withThemeByDataAttribute } from "@storybook/addon-themes";
 import MockAuth, { type MockAuthParam } from "./MockAuth.svelte";
 import MockNotifications, { type MockNotificationsParam } from "./MockNotifications.svelte";
 import BoneCaptureDecorator from "./BoneCaptureDecorator.svelte";
+import { STORYBOOK_BOBBIN_URL } from "./publicConfig.ts";
 
 // Load the app's global styles (Tailwind + theme tokens) so components
 // render with real styling inside Storybook.
@@ -33,6 +34,12 @@ const preview: Preview = {
 		}
 	],
 	parameters: {
+		// the root layout always serves publicConfig. stories that mock page state themselves
+		// (moderationPage) are deep-merged over this, so they keep the bobbin url
+		sveltekit_experimental: {
+			state: { page: { data: { publicConfig: { bobbinUrl: STORYBOOK_BOBBIN_URL } } } }
+		},
+
 		// the two swatches are --color-background-canvas in each mode, so the
 		// backdrop matches the app instead of Storybook's grey
 		backgrounds: {
