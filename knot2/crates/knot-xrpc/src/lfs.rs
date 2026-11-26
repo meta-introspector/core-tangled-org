@@ -795,7 +795,7 @@ async fn mirror_fork_objects_inner<H: HttpTransport, C: Clock>(
     }
 
     let missing = match upstream {
-        Upstream::Local(hosted) => {
+        Upstream::Local(hosted, _) => {
             let source = lfs.open(hosted);
             let store = writer.clone();
             tokio::task::spawn_blocking(move || {

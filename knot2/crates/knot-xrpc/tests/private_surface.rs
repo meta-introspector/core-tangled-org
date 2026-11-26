@@ -1535,7 +1535,7 @@ async fn an_indexer_that_is_also_a_collaborator_cant_refresh_or_read_its_way_to_
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn forking_or_importing_a_private_repo_on_the_same_knot_answers_like_a_missing_repo() {
+async fn nonmembers_cannot_fork_or_import_a_private_repo_on_the_same_knot() {
     let rig = rig(Mode::Full, Depth::Bare).await;
     let world = &rig.world;
     for did in [&rig.hidden.did, &ghost()] {
@@ -1546,11 +1546,10 @@ async fn forking_or_importing_a_private_repo_on_the_same_knot_answers_like_a_mis
     }
     let knot = common::knot_service_did();
     world.add_member(&common::stranger(), &owner(), at(1_000));
-    world.add_member(&owner(), &owner(), at(1_000));
     let create = nsid("org.tangled.repo.createRepo");
     let base = world.state.knot_service_url.as_str().trim_end_matches('/');
 
-    for (actor_idx, actor) in [common::stranger(), owner(), common::fencer()]
+    for (actor_idx, actor) in [common::stranger(), common::fencer()]
         .into_iter()
         .enumerate()
     {
@@ -1591,19 +1590,88 @@ async fn forking_or_importing_a_private_repo_on_the_same_knot_answers_like_a_mis
             hidden_body["name"] = json!(format!("fork-h-{actor_idx}-{idx}"));
             let mut ghost_body = ghost_src;
             ghost_body["name"] = json!(format!("fork-g-{actor_idx}-{idx}"));
-            let (h_status, h_val) = post_as(world, &create, &actor, &knot, hidden_body).await;
-            let (g_status, g_val) = post_as(world, &create, &actor, &knot, ghost_body).await;
-            assert_eq!(
-                h_status,
-                StatusCode::NOT_FOUND,
-                "{actor} source {idx}: {h_val}"
-            );
-            assert_eq!(
-                (h_status, h_val),
-                (g_status, g_val),
-                "{actor} source {idx} vs missing repo"
-            );
+            for private in [false, true] {
+                hidden_body["private"] = json!(private);
+                ghost_body["private"] = json!(private);
+                let (h_status, h_val) =
+                    post_as(world, &create, &actor, &knot, hidden_body.clone()).await;
+                let (g_status, g_val) =
+                    post_as(world, &create, &actor, &knot, ghost_body.clone()).await;
+                assert_eq!(
+                    h_status,
+                    StatusCode::NOT_FOUND,
+                    "{actor} source {idx}: {h_val}"
+                );
+                assert_eq!(
+                    (h_status, h_val),
+                    (g_status, g_val),
+                    "{actor} source {idx} vs missing repo"
+                );
+            }
         }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_member_can_fork_a_private_source_only_into_a_private_repo() {
+    let rig = rig(Mode::Full, Depth::Bare).await;
+    let world = &rig.world;
+    world.publish_plc_pds(
+        &knot_types::Did::new_owned(rig.hidden.did.as_str()).unwrap(),
+        &world.state.knot_service_url,
+    );
+    let actor = helper();
+    world.add_member(&actor, &owner(), at(1_000));
+    let knot = common::knot_service_did();
+    let create = nsid("org.tangled.repo.createRepo");
+    let mut body = json!({
+        "name": "private-fork",
+        "source": {"$type": "org.tangled.repo.defs#sourceTangled", "did": rig.hidden.did},
+    });
+    let (status, value) = post_as(world, &create, &actor, &knot, body.clone()).await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "public destination: {value}"
+    );
+    body["private"] = json!(true);
+    let before = world.state.imports.processed();
+    let (status, value) = post_as(world, &create, &actor, &knot, body).await;
+    assert_eq!(status, StatusCode::OK, "private destination: {value}");
+    let did = RepoDid::new(value["did"].as_str().unwrap()).unwrap();
+
+    let branch = knot_types::RefName::new("refs/heads/main").unwrap();
+    let source = world.layout.open(&rig.hidden.did).unwrap();
+    let tip = source.find_ref(&branch).unwrap().unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while world.state.imports.processed() == before {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the fork import finished");
+    let fork = world.layout.open(&did).unwrap();
+    assert_eq!(fork.find_ref(&branch).unwrap(), Some(tip));
+
+    world.remove_collaborator(&rig.hidden.did, &actor, at(1_001));
+    let list = ROUTES
+        .iter()
+        .find(|route| route.path.ends_with("listRefs"))
+        .unwrap();
+    let probe = probes_of(list, &rig.hidden.facts).remove(0);
+    let form = &forms_of(list)[0];
+    let lxm = list.lxm.unwrap();
+    let fork = Target::of(&did, "private-fork", "");
+    for (viewer, status) in [(actor, StatusCode::OK), (owner(), StatusCode::NOT_FOUND)] {
+        let reply = send(
+            &rig.router,
+            &probe,
+            form,
+            &fork,
+            Some(jwt(lxm, &viewer, &knot_audience(), LIVE)),
+        )
+        .await;
+        assert_eq!(reply.0, status, "{viewer}: {reply:?}");
     }
 }
 

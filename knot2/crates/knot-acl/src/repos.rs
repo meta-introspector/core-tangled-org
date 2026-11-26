@@ -156,6 +156,31 @@ fn reads_private(index: &Index, repo: &RepoDid, viewer: &Viewer) -> bool {
     }
 }
 
+pub fn fork_import_grant(
+    index: &Index,
+    source: RepoDid,
+    destination: &ReadGrant,
+) -> Resolved<Option<(ReadGrant, Visibility)>> {
+    index
+        .visibility_of(&source)
+        .map(|visibility| match visibility? {
+            Visibility::Public => Some((ReadGrant(source), Visibility::Public)),
+            Visibility::Private => {
+                if index.visibility_of(destination.repo())
+                    != Resolved::Ready(Some(Visibility::Private))
+                {
+                    return None;
+                }
+                let owner = index.owner_of(destination.repo()).ready_or_default()?;
+                matches!(
+                    index.can_access(&source, &AccountDid::from(owner)),
+                    Resolved::Ready(true)
+                )
+                .then_some((ReadGrant(source), Visibility::Private))
+            }
+        })
+}
+
 pub fn read_grant_by_path(
     index: &Index,
     owner: &OwnerDid,

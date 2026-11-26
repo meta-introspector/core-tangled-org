@@ -173,7 +173,7 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
         Some(source) => Some(source_of(&state, source).await?),
         None => None,
     };
-    let meta = ManifestMeta {
+    let mut meta = ManifestMeta {
         contribution_policy: Some(state.contribution_policy),
         spindle: input.spindle,
         description: input.description,
@@ -225,11 +225,18 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
 
     let fork = match &source {
         Some(source) => Some((
-            crate::forks::ForkSource::resolve(&state, &source.url, &viewer).await?,
+            crate::forks::ForkSource::resolve(&state, source, &viewer, visibility).await?,
             source.kind,
         )),
         None => None,
     };
+
+    if fork
+        .as_ref()
+        .is_some_and(|(source, _)| source.private_source().is_some())
+    {
+        meta.source = None;
+    }
 
     let (repo_did, provisioning) = provision_repo_did(&state, &actor, &rkey, input.did).await?;
     let now = state.now();
@@ -343,7 +350,7 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
     .await?;
 
     if let Some((fork, kind)) = &fork
-        && let Err(error) = crate::imports::stage(state, &created, &fork.origin, *kind, &fork.refs)
+        && let Err(error) = crate::imports::stage(state, &created, fork, *kind, None)
     {
         let repos = state.repos.clone();
         let placed = repo_did.clone();

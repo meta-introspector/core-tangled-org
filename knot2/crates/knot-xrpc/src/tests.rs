@@ -5340,7 +5340,7 @@ mod fork_endpoints {
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(json_of(response).await["did"], did.as_str());
         let job = read_job(&world, &did);
-        assert_eq!(job.source.as_str(), replacement);
+        assert_eq!(job.source.unwrap().as_str(), replacement);
         assert_eq!(job.state, crate::imports::ImportState::Queued);
     }
 
@@ -5708,6 +5708,280 @@ mod fork_endpoints {
             None,
             "an import must keep no upstream, or it reads as a fork everywhere"
         );
+    }
+
+    async fn private_fork_source(world: &World) -> (RepoDid, Oid) {
+        let did = create_private_repo_helper(world, "private-kelp").await;
+        world.publish_plc_doc(
+            &Did::new_owned(did.as_str()).unwrap(),
+            &world.state.knot_service_url,
+        );
+        let repo = world.layout.open(&did).unwrap();
+        let tip = advance(&repo, &main_ref(), "reef.txt", "kelp forest\n", 1_000);
+        (did, tip)
+    }
+
+    async fn create_fork_as(
+        world: &World,
+        actor: &Actor,
+        name: &str,
+        source: serde_json::Value,
+    ) -> Response {
+        call(
+            world,
+            crate::repos::create_repo,
+            actor,
+            &nsid(CREATE),
+            json!({ "name": name, "private": true, "source": source }),
+        )
+        .await
+    }
+
+    async fn queue_private_fork(
+        world: &World,
+        actor: &Actor,
+        name: &str,
+        source: &RepoDid,
+    ) -> RepoDid {
+        let response = create_fork_as(
+            world,
+            actor,
+            name,
+            tangled(&Did::new_owned(source.as_str()).unwrap()),
+        )
+        .await;
+        let status = response.status();
+        let value = json_of(response).await;
+        assert_eq!(status, StatusCode::OK, "{value}");
+        let did = RepoDid::new(value["did"].as_str().unwrap()).unwrap();
+        let job = read_job(world, &did);
+        assert_eq!(job.state, crate::imports::ImportState::Queued);
+        assert_eq!(
+            serde_json::to_value(job).unwrap()["private_source"],
+            json!(source)
+        );
+        did
+    }
+
+    async fn assert_private_copy(world: &World, actor: &Actor, did: &RepoDid, tip: Oid) {
+        let fork = world.layout.open(did).unwrap();
+        assert_eq!(fork.find_ref(&main_ref()).unwrap(), Some(tip));
+        assert_eq!(fork.origin_url(), None);
+        let (manifest, _) = manifest_as(world, actor, did).await;
+        assert!(manifest.get("source").is_none(), "{manifest}");
+        let job = read_job(world, did);
+        assert_eq!(job.state, crate::imports::ImportState::Present);
+        let job = serde_json::to_value(job).unwrap();
+        assert!(job.get("source").is_none(), "{job}");
+        assert!(job.get("private_source").is_none(), "{job}");
+        assert_eq!(
+            import_status_for(world, actor, did).await,
+            json!({"status": "present"})
+        );
+    }
+
+    #[tokio::test]
+    async fn an_owner_can_fork_their_own_private_repo_without_recording_the_source() {
+        let world = import_world();
+        let (source, tip) = private_fork_source(&world).await;
+        let actor = &world.member;
+        let did = queue_private_fork(&world, actor, "uni", &source).await;
+        crate::imports::run_one(&world.state, &knot_acl::ReadGrant::internal(did.clone())).await;
+        assert_private_copy(&world, actor, &did, tip).await;
+    }
+
+    #[tokio::test]
+    async fn queued_private_forks_fail_the_same_way_after_revocation_or_deletion() {
+        let world = import_world();
+        let (source, tip) = private_fork_source(&world).await;
+        let actor = &world.stranger;
+        world.grandfather(STRANGER_HOST);
+        world.grandfather_collaborator(&source, STRANGER_HOST);
+        let revoked = queue_private_fork(&world, actor, "revoked", &source).await;
+        let deleted = queue_private_fork(&world, actor, "deleted", &source).await;
+
+        assert_eq!(
+            revoke_collaborator(&world, &world.member, &source, &actor.did).await,
+            StatusCode::OK
+        );
+        crate::imports::run_one(
+            &world.state,
+            &knot_acl::ReadGrant::internal(revoked.clone()),
+        )
+        .await;
+        assert_eq!(
+            as_member(
+                &world,
+                crate::repos::delete_repo,
+                &nsid(DELETE),
+                json!({ "repo": source }),
+            )
+            .await
+            .status(),
+            StatusCode::OK
+        );
+        crate::imports::run_one(
+            &world.state,
+            &knot_acl::ReadGrant::internal(deleted.clone()),
+        )
+        .await;
+
+        for did in [revoked, deleted] {
+            let job = read_job(&world, &did);
+            assert_eq!(job.state, crate::imports::ImportState::Failed);
+            assert_eq!(job.error, Some(crate::reads::repo_not_found().to_string()));
+            assert_eq!(
+                import_status_for(&world, actor, &did).await,
+                json!({"status": "failed", "reason": crate::imports::GENERIC_REASON})
+            );
+            let repo = world.layout.open(&did).unwrap();
+            assert_eq!(repo.find_ref(&main_ref()).unwrap(), None);
+            assert!(!repo.contains(tip));
+        }
+    }
+
+    #[tokio::test]
+    async fn restart_recovers_a_queued_private_fork_and_a_sidecar_without_the_private_source_field()
+    {
+        let mut world = import_world();
+        let (private, tip) = private_fork_source(&world).await;
+        world.grandfather(STRANGER_HOST);
+        world.grandfather_collaborator(&private, STRANGER_HOST);
+        let fork = queue_private_fork(&world, &world.stranger, "private-fork", &private).await;
+        let (public, tips) = kelp_source(&world, &[("tide.txt", "rock pool\n")]).await;
+        let import = import_of(&world, &format!("https://{KNOT_HOST}/{public}")).await;
+        rewrite_sidecar(&world, &import, |job| {
+            assert!(
+                job.as_object_mut()
+                    .unwrap()
+                    .remove("private_source")
+                    .is_none()
+            );
+        });
+
+        let (index, social) =
+            Index::new(&world.state.meta_path, world.layout.clone()).split_social();
+        index.rebuild().unwrap();
+        assert_eq!(
+            index.can_access(&private, &world.stranger.did),
+            Resolved::Warming
+        );
+        let (imports, wake) = crate::imports::ImportQueue::channel();
+        let state = Arc::get_mut(&mut world.state).unwrap();
+        state.index = Arc::new(index);
+        state.social = knot_acl::Social::new(social);
+        state.imports = Arc::clone(&imports);
+        let (stop, shutdown) = tokio::sync::watch::channel(false);
+        let runner = tokio::spawn(crate::imports::run(
+            Arc::clone(&world.state),
+            wake,
+            shutdown,
+        ));
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while imports.processed() < 2 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("both queued jobs were recovered");
+        stop.send(true).unwrap();
+        runner.await.unwrap();
+
+        assert_private_copy(&world, &world.stranger, &fork, tip).await;
+        assert_eq!(
+            read_job(&world, &import).state,
+            crate::imports::ImportState::Present
+        );
+        assert_eq!(
+            world
+                .layout
+                .open(&import)
+                .unwrap()
+                .find_ref(&main_ref())
+                .unwrap(),
+            Some(tips[0])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_private_fork_restages_only_as_the_same_authorized_fork() {
+        let world = import_world();
+        let (source, tip) = private_fork_source(&world).await;
+        let actor = &world.stranger;
+        world.grandfather(STRANGER_HOST);
+        world.grandfather_collaborator(&source, STRANGER_HOST);
+        let did = queue_private_fork(&world, actor, "uni", &source).await;
+        let url = read_job(&world, &did).source.unwrap();
+        let fork = tangled(&Did::new_owned(source.as_str()).unwrap());
+
+        assert_eq!(
+            revoke_collaborator(&world, &world.member, &source, &actor.did).await,
+            StatusCode::OK
+        );
+        crate::imports::run_one(&world.state, &knot_acl::ReadGrant::internal(did.clone())).await;
+        assert_eq!(
+            read_job(&world, &did).state,
+            crate::imports::ImportState::Failed
+        );
+        let missing = plainly(crate::reads::repo_not_found().into_response()).await;
+        assert_eq!(
+            plainly(create_fork_as(&world, actor, "uni", fork.clone()).await).await,
+            missing
+        );
+
+        assert_eq!(
+            offer_collaborator_as(&world, &world.member, &source, &actor.did).await,
+            StatusCode::OK
+        );
+        let external = external(url.as_str());
+        assert_eq!(
+            create_fork_as(&world, actor, "uni", external.clone())
+                .await
+                .status(),
+            StatusCode::CONFLICT
+        );
+        assert_eq!(
+            plainly(create_fork_as(&world, actor, "other", external).await).await,
+            missing
+        );
+        assert_eq!(
+            read_job(&world, &did).state,
+            crate::imports::ImportState::Failed
+        );
+
+        let restaged = queue_private_fork(&world, actor, "uni", &source).await;
+        assert_eq!(restaged, did);
+        assert_eq!(
+            read_job(&world, &did).source.unwrap().as_str(),
+            url.as_str()
+        );
+        crate::imports::run_one(&world.state, &knot_acl::ReadGrant::internal(did.clone())).await;
+        assert_private_copy(&world, actor, &did, tip).await;
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_private_fork_source_answers_like_a_missing_repo() {
+        let world = import_world();
+        let (source, _) = private_fork_source(&world).await;
+        let actor = &world.member;
+        let did = queue_private_fork(&world, actor, "uni", &source).await;
+        world.layout.remove(&source).unwrap();
+
+        let response = create_fork_as(
+            &world,
+            actor,
+            "other",
+            tangled(&Did::new_owned(source.as_str()).unwrap()),
+        )
+        .await;
+        assert_eq!(
+            plainly(response).await,
+            plainly(crate::reads::repo_not_found().into_response()).await
+        );
+        crate::imports::run_one(&world.state, &knot_acl::ReadGrant::internal(did.clone())).await;
+        let job = read_job(&world, &did);
+        assert_eq!(job.state, crate::imports::ImportState::Failed);
+        assert_eq!(job.error, Some(crate::reads::repo_not_found().to_string()));
     }
 
     struct ForkWorld {

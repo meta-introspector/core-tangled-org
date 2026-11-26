@@ -7,6 +7,7 @@ use http::{HeaderMap, StatusCode};
 use ipld_core::ipld::Ipld;
 use jacquard_repo::commit::Commit;
 use jacquard_repo::mst::VerifiedWriteOp;
+use knot_storage::{RepoKv, RepoKvKey};
 use knot_types::{AccountDid, Did, Indexers, RepoDid, ServiceDid, UnixSeconds, Visibility};
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::Message;
@@ -424,4 +425,172 @@ async fn publishing_a_private_repo_serves_its_prior_record_versions_publicly() {
     assert_eq!(after_status, StatusCode::OK);
     let versions: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(versions["versions"][0]["cid"], cid);
+}
+
+async fn create_private_fork(world: &World, source: &RepoDid, name: &str) -> RepoDid {
+    world.publish_plc_pds(
+        &Did::new_owned(source.as_str()).unwrap(),
+        &world.state.knot_service_url,
+    );
+    let (status, answer) = post_authed(
+        world,
+        &nsid("org.tangled.repo.createRepo"),
+        &owner(),
+        json!({
+            "name": name,
+            "private": true,
+            "source": {"$type": "org.tangled.repo.defs#sourceTangled", "did": source},
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    RepoDid::new(answer["did"].as_str().unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn publishing_a_private_fork_never_exports_its_private_source() {
+    let world = world();
+    let source = create_repo(&world, "cove", true).await;
+    let processed = world.state.imports.processed();
+    let fork = create_private_fork(&world, &source, "fork").await;
+    let (_, manifest) = owners_record(&world, &fork, MANIFEST).await;
+    assert!(manifest["value"].get("source").is_none(), "{manifest}");
+    let first = manifest["cid"].as_str().unwrap();
+    let no_source = |body: &[u8]| {
+        assert!(
+            !body
+                .windows(source.as_str().len())
+                .any(|part| part == source.as_str().as_bytes())
+        )
+    };
+    let export_path = format!("/xrpc/com.atproto.sync.getRepo?did={fork}");
+    let auth = bearer_headers(
+        &nsid("com.atproto.sync.getRepo"),
+        &owner(),
+        &knot_service_did(),
+    );
+    let (status, _, car) = get_with_headers(&world, &export_path, auth).await;
+    assert_eq!(status, StatusCode::OK);
+    no_source(&car);
+
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while world.state.imports.processed() == processed {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the fork import finished");
+    assert_eq!(world.layout.open(&fork).unwrap().origin_url(), None);
+    let kv = knot_git::SidecarKv::new(world.layout.repo_path(&fork).unwrap());
+    let job: Value =
+        serde_json::from_slice(&kv.get(RepoKvKey::ImportJob).unwrap().unwrap()).unwrap();
+    assert!(
+        job.get("source").is_none() && job.get("private_source").is_none(),
+        "{job}"
+    );
+
+    let addr = common::serve(&world).await;
+    let (status, published) = put_manifest(&world, &owner(), &fork, |manifest| {
+        manifest["visibility"] = json!("public");
+    })
+    .await;
+    assert_eq!(status, StatusCode::OK, "{published}");
+
+    let (status, manifest) = record(&world, &fork, MANIFEST, HeaderMap::new()).await;
+    assert_eq!(status, StatusCode::OK, "{manifest}");
+    assert!(manifest["value"].get("source").is_none(), "{manifest}");
+    let versions = format!(
+        "/xrpc/org.tangled.repo.listRecordVersions?uri={}",
+        common::percent_encode(&format!("at://{fork}/{MANIFEST}/self"))
+    );
+    let (status, _, body) = get_with_headers(&world, &versions, HeaderMap::new()).await;
+    assert_eq!(status, StatusCode::OK);
+    let versions: Value = serde_json::from_slice(&body).unwrap();
+    let versions = versions["versions"].as_array().unwrap();
+    assert_eq!(versions.len(), 2);
+    let mut cids = Vec::new();
+    for version in versions {
+        cids.push(format!("cids={}", version["cid"].as_str().unwrap()));
+    }
+    let (status, _, blocks) = get_with_headers(
+        &world,
+        &format!(
+            "/xrpc/com.atproto.sync.getBlocks?did={fork}&{}",
+            cids.join("&")
+        ),
+        HeaderMap::new(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let blocks = knot_record::car_blocks(&blocks).unwrap();
+    assert!(blocks.blocks.keys().any(|cid| cid.to_string() == first));
+    for bytes in blocks.blocks.values() {
+        no_source(bytes);
+    }
+    for since in ["", "&since=2222222222222"] {
+        let (status, _, car) = get_with_headers(
+            &world,
+            &format!("/xrpc/com.atproto.sync.getRepo?did={fork}{since}"),
+            HeaderMap::new(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        no_source(&car);
+    }
+    let (status, _, car) = get_with_headers(
+        &world,
+        &format!("/xrpc/com.atproto.sync.getRecord?did={fork}&collection={MANIFEST}&rkey=self"),
+        HeaderMap::new(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    no_source(&car);
+
+    let status_path = format!("/xrpc/org.tangled.repo.getImportStatus?repo={fork}");
+    let (status, _, body) = get_with_headers(&world, &status_path, HeaderMap::new()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap(),
+        json!({"status": "present"})
+    );
+
+    let mut failed = job;
+    failed["state"] = json!("failed");
+    failed["source"] = json!(format!(
+        "{}/{source}",
+        world.state.knot_service_url.as_str().trim_end_matches('/')
+    ));
+    failed["private_source"] = json!(source);
+    failed["error"] = json!(format!("could not read {source}"));
+    kv.put(RepoKvKey::ImportJob, &serde_json::to_vec(&failed).unwrap())
+        .unwrap();
+    let auth = bearer_headers(
+        &nsid("org.tangled.repo.getImportStatus"),
+        &owner(),
+        &knot_service_did(),
+    );
+    for headers in [HeaderMap::new(), auth] {
+        let (status, _, body) = get_with_headers(&world, &status_path, headers).await;
+        assert_eq!(status, StatusCode::OK);
+        let value: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["status"], "failed");
+        no_source(&body);
+    }
+
+    let mut replay = subscribe(addr, "?cursor=0").await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while let Some(Ok(Message::Binary(bytes))) = replay.next().await {
+            let frame = frame_of(&bytes);
+            if frame.did.as_deref() != Some(fork.as_str()) {
+                continue;
+            }
+            no_source(&bytes);
+            if frame.ops.contains(&format!("delete {BLOCKS}/self")) {
+                return;
+            }
+        }
+        panic!("published fork never appeared on the replay");
+    })
+    .await
+    .expect("replay reached the end of publication");
 }

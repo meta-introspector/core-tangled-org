@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use axum::extract::State;
 use axum::response::Response;
 use http::HeaderMap;
-use knot_acl::{ReadGrant, Viewer};
+use knot_acl::ReadGrant;
 use knot_git::RefRecord;
 use knot_index::Resolved;
 use knot_pack::UpstreamRefs;
@@ -19,9 +19,9 @@ use tokio::task::JoinSet;
 use crate::XrpcState;
 use crate::body::{Source, SourceUrl};
 use crate::error::XrpcError;
-use crate::forks::{ForkSource, SourceKind};
+use crate::forks::{ForkSource, SourceKind, Upstream, resolve_public_upstream};
 use crate::query::ValidatedQuery;
-use crate::reads::json;
+use crate::reads::{json, repo_not_found};
 
 pub(crate) const STATUS_ROUTE: &str = "/xrpc/org.tangled.repo.getImportStatus";
 
@@ -114,10 +114,13 @@ impl From<StoredRefs> for UpstreamRefs {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub(crate) struct ImportJob {
     pub(crate) repo: RepoDid,
-    pub(crate) source: SourceUrl,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) source: Option<SourceUrl>,
     pub(crate) kind: SourceKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     refs: Option<StoredRefs>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    private_source: Option<RepoDid>,
     pub(crate) state: ImportState,
     pub(crate) queued_at: UnixSeconds,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -184,9 +187,12 @@ pub(crate) async fn import_status<H: HttpTransport, C: Clock>(
         .and_then(Result::ok);
     let out = StatusOut {
         status: job.as_ref().map(ImportJob::status),
-        reason: job.and_then(|job| job.error).map(|reason| match trusted {
-            true => reason,
-            false => GENERIC_REASON.to_string(),
+        reason: job.and_then(|job| {
+            job.error
+                .map(|reason| match trusted && job.private_source.is_none() {
+                    true => reason,
+                    false => GENERIC_REASON.to_string(),
+                })
         }),
     };
     json(out, state.byte_limits.response)
@@ -222,18 +228,19 @@ impl ImportQueue {
 pub(crate) fn stage(
     state: &XrpcState<impl HttpTransport, impl Clock>,
     grant: &ReadGrant,
-    source: &SourceUrl,
+    source: &ForkSource,
     kind: SourceKind,
-    refs: &UpstreamRefs,
+    prior_private_source: Option<RepoDid>,
 ) -> Result<(), crate::XrpcError> {
     let kv = state
         .repo_kv(grant)
         .map_err(|error| crate::XrpcError::internal(error.to_string()))?;
     let job = ImportJob {
         repo: grant.repo().clone(),
-        source: source.clone(),
+        source: Some(source.origin.clone()),
         kind,
-        refs: Some(StoredRefs::capture(refs)),
+        refs: Some(StoredRefs::capture(&source.refs)),
+        private_source: prior_private_source.or_else(|| source.private_source().cloned()),
         state: ImportState::Queued,
         queued_at: state.now(),
         finished_at: None,
@@ -246,16 +253,20 @@ pub(crate) fn stage(
 enum ImportReplay {
     Conflict,
     Keep,
-    Restage,
+    Restage(Option<RepoDid>),
 }
 
 fn replay_of(job: ImportJob, source: &Source) -> ImportReplay {
+    let same_source = job
+        .source
+        .as_ref()
+        .is_some_and(|url| url.same_remote(&source.url));
+    if job.private_source.is_some() && (source.kind != SourceKind::Fork || !same_source) {
+        return ImportReplay::Conflict;
+    }
     match job.state {
-        ImportState::Failed | ImportState::Partial => ImportReplay::Restage,
-        _ if source.kind == SourceKind::Import
-            && job.kind == SourceKind::Import
-            && job.source.same_remote(&source.url) =>
-        {
+        ImportState::Failed | ImportState::Partial => ImportReplay::Restage(job.private_source),
+        _ if source.kind == SourceKind::Import && job.kind == SourceKind::Import && same_source => {
             ImportReplay::Keep
         }
         _ => ImportReplay::Conflict,
@@ -280,21 +291,35 @@ pub(crate) async fn replay_import<H: HttpTransport, C: Clock>(
             .and_then(Result::ok)
             .map_or(ImportReplay::Conflict, |job| replay_of(job, source))
     };
-    {
+    let private_source = {
         let _guard = state.cob_locks.repo(repo);
         match replay() {
             ImportReplay::Conflict => return Ok(false),
             ImportReplay::Keep => return Ok(true),
-            ImportReplay::Restage => {}
+            ImportReplay::Restage(private_source) => private_source,
         }
-    }
-    let upstream = ForkSource::resolve(state, &source.url, &Viewer::anonymous()).await?;
+    };
+    let upstream = match &private_source {
+        Some(did) => private_upstream(state, did, grant).await?,
+        None => resolve_public_upstream(state, &source.url)?,
+    };
+    let upstream = ForkSource::discover(state, &source.url, upstream)
+        .await
+        .map_err(|error| {
+            if private_source.is_some() {
+                repo_not_found()
+            } else {
+                error
+            }
+        })?;
     {
         let _guard = state.cob_locks.repo(repo);
         match replay() {
-            ImportReplay::Conflict => return Ok(false),
+            ImportReplay::Restage(current) if current == private_source => {
+                stage(state, grant, &upstream, source.kind, current)?;
+            }
             ImportReplay::Keep => return Ok(true),
-            ImportReplay::Restage => stage(state, grant, &source.url, source.kind, &upstream.refs)?,
+            _ => return Ok(false),
         }
     }
     state.imports.wake(grant.clone());
@@ -348,6 +373,31 @@ pub(crate) fn hosted(state: &XrpcState<impl HttpTransport, impl Clock>, repo: &R
     matches!(state.index.owner_of(repo), Resolved::Ready(Some(_)))
 }
 
+async fn private_upstream<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    source: &RepoDid,
+    destination: &ReadGrant,
+) -> Result<Upstream, XrpcError> {
+    let state = Arc::clone(state);
+    let source = source.clone();
+    let destination = destination.clone();
+    crate::run_blocking(move || {
+        let _guard = state.cob_locks.repo(&source);
+        if hosted(&state, &source)
+            && knot_acl::read_grant(&state.index, source.clone(), &knot_acl::Viewer::anonymous())
+                .ready_or_default()
+                .is_none()
+        {
+            state.index.ensure_collaborators(&source)?;
+        }
+        Ok(knot_acl::fork_import_grant(&state.index, source, &destination).ready_or_default())
+    })
+    .await
+    .map_err(|_| repo_not_found())?
+    .map(|(read, visibility)| Upstream::Local(read, visibility))
+    .ok_or_else(repo_not_found)
+}
+
 pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     grant: &ReadGrant,
@@ -388,22 +438,32 @@ pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
         }
         job
     };
-    let source = job.source.clone();
-    let upstream =
-        match job.refs.take() {
-            Some(refs) => crate::forks::resolve_upstream(state, &source, &Viewer::anonymous()).map(
-                |upstream| ForkSource {
-                    origin: source.clone(),
-                    upstream,
-                    refs: refs.into(),
-                },
-            ),
-            None => ForkSource::resolve(state, &source, &Viewer::anonymous()).await,
+    let private_copy = job.private_source.is_some();
+    let outcome = async {
+        let origin = job
+            .source
+            .as_ref()
+            .ok_or_else(|| XrpcError::internal("queued import has no source"))?;
+        let upstream = match &job.private_source {
+            Some(source) => private_upstream(state, source, grant).await?,
+            None => resolve_public_upstream(state, origin)?,
         };
-    let outcome = match upstream {
-        Ok(upstream) => populate_from(state, grant, &upstream, job.kind).await,
-        Err(error) => Err(error),
-    };
+        let source = match job.refs.take() {
+            Some(refs) => ForkSource {
+                origin: origin.clone(),
+                upstream,
+                refs: refs.into(),
+            },
+            None => ForkSource::discover(state, origin, upstream).await?,
+        };
+        let kind = if private_copy {
+            SourceKind::Import
+        } else {
+            job.kind
+        };
+        populate_from(state, grant, &source, kind).await
+    }
+    .await;
     let _guard = state.cob_locks.repo(repo);
     if !hosted(state, repo) {
         return;
@@ -415,6 +475,10 @@ pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
             if missing.is_empty() {
                 job.state = ImportState::Present;
                 job.error = None;
+                if private_copy {
+                    job.source = None;
+                    job.private_source = None;
+                }
             } else {
                 job.state = ImportState::Partial;
                 job.error = Some(format!("{} lfs objects are still missing", missing.len()));
@@ -423,6 +487,11 @@ pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
             true
         }
         Err(error) => {
+            let error = if private_copy {
+                repo_not_found()
+            } else {
+                error
+            };
             fail(&kv, &mut job, error.to_string(), now);
             false
         }

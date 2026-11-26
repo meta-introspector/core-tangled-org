@@ -14,8 +14,8 @@ mod viewer;
 
 pub use lfs::{Lfs, RepoLfs, RepoLfsWriter};
 pub use repos::{
-    ContributeGrant, PushGrant, ReadGrant, Repos, Social, push_grant, read_grant,
-    read_grant_by_path,
+    ContributeGrant, PushGrant, ReadGrant, Repos, Social, fork_import_grant, push_grant,
+    read_grant, read_grant_by_path,
 };
 pub use viewer::{
     Admitted, IndexerRefused, ListedIndexer, Member, NamedSpindle, Viewer, knot_indexer,
@@ -995,6 +995,86 @@ mod tests {
                 Resolved::Ready(false),
                 "collaborators not loaded yet read as a stranger, never as warming"
             );
+        }
+
+        #[test]
+        fn a_private_fork_job_needs_a_private_destination_whose_owner_still_reads_the_source() {
+            use knot_types::Visibility::{Private, Public};
+
+            let (_dir, meta_path, layout, signer) = world();
+            let at = UnixSeconds::new;
+            let meta = Repo::open(&meta_path).unwrap();
+            let store = CobStore::new(&meta);
+            let source = repo("squid");
+            let private = repo("limpet");
+            let public = repo("snail");
+            let home = knot_home();
+            let registry = store
+                .create(
+                    &home,
+                    &RegistryChange::Register(
+                        registration("nel", "squid", &source, 1).with_visibility(Private),
+                    ),
+                    &signer,
+                    at(1),
+                )
+                .unwrap();
+            for registration in [
+                registration("lyna", "limpet", &private, 2).with_visibility(Private),
+                registration("lyna", "snail", &public, 3),
+            ] {
+                store
+                    .update(
+                        &home,
+                        registry.object,
+                        &RegistryChange::Register(registration),
+                        &signer,
+                        at(3),
+                    )
+                    .unwrap();
+            }
+            let git = layout.create(&source).unwrap();
+            let collaborators = CobStore::new(&git);
+            let home = CobHome::from(&source);
+            let roster = collaborators
+                .create(
+                    &home,
+                    &CollaboratorsChange::Add(grant("lyna", 1)),
+                    &signer,
+                    at(1),
+                )
+                .unwrap();
+            let index = Index::new(&meta_path, layout);
+            index.rebuild().unwrap();
+            index.ensure_collaborators(&source).unwrap();
+            let private_destination = ReadGrant::internal(private);
+            let public_destination = ReadGrant::internal(public.clone());
+            let grant = |source: &RepoDid, destination| {
+                fork_import_grant(&index, source.clone(), destination)
+            };
+            assert_eq!(
+                grant(&source, &private_destination),
+                Resolved::Ready(Some((ReadGrant::internal(source.clone()), Private)))
+            );
+            assert_eq!(grant(&source, &public_destination), Resolved::Ready(None));
+            assert_eq!(
+                grant(&public, &private_destination),
+                Resolved::Ready(Some((ReadGrant::internal(public.clone()), Public)))
+            );
+
+            collaborators
+                .update(
+                    &home,
+                    roster.object,
+                    &CollaboratorsChange::Remove(knot_cobs::Removal {
+                        subject: acc("lyna"),
+                    }),
+                    &signer,
+                    at(4),
+                )
+                .unwrap();
+            index.refresh_collaborators(&source).unwrap();
+            assert_eq!(grant(&source, &private_destination), Resolved::Ready(None));
         }
 
         #[tokio::test]
