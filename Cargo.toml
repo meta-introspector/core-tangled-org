@@ -275,14 +275,14 @@ gix-commitgraph = { path = "crates/gix-commitgraph" }
 gix-imara-diff = { path = "knot2/third_party/gix-imara-diff" }
 gix-pack = { path = "knot2/third_party/gix-pack" }
 
-jacquard = { git = "https://tangled.org/boltless.me/jacquard", rev = "30da0c1ebb0948a99050151e3ff3d3fb28b8d42a" }
-jacquard-api = { git = "https://tangled.org/boltless.me/jacquard", rev = "30da0c1ebb0948a99050151e3ff3d3fb28b8d42a" }
-jacquard-axum = { git = "https://tangled.org/boltless.me/jacquard", rev = "30da0c1ebb0948a99050151e3ff3d3fb28b8d42a" }
-jacquard-common = { git = "https://tangled.org/boltless.me/jacquard", rev = "30da0c1ebb0948a99050151e3ff3d3fb28b8d42a" }
-jacquard-derive = { git = "https://tangled.org/boltless.me/jacquard", rev = "30da0c1ebb0948a99050151e3ff3d3fb28b8d42a" }
-jacquard-identity = { git = "https://tangled.org/boltless.me/jacquard", rev = "30da0c1ebb0948a99050151e3ff3d3fb28b8d42a" }
-jacquard-lexicon = { git = "https://tangled.org/boltless.me/jacquard", rev = "30da0c1ebb0948a99050151e3ff3d3fb28b8d42a" }
-jacquard-oauth = { git = "https://tangled.org/boltless.me/jacquard", rev = "30da0c1ebb0948a99050151e3ff3d3fb28b8d42a" }
+jacquard = { path = "/Users/op/code/jacquard/crates/jacquard" }
+jacquard-api = { path = "/Users/op/code/jacquard/crates/jacquard-api" }
+jacquard-axum = { path = "/Users/op/code/jacquard/crates/jacquard-axum" }
+jacquard-common = { path = "/Users/op/code/jacquard/crates/jacquard-common" }
+jacquard-derive = { path = "/Users/op/code/jacquard/crates/jacquard-derive" }
+jacquard-identity = { path = "/Users/op/code/jacquard/crates/jacquard-identity" }
+jacquard-lexicon = { path = "/Users/op/code/jacquard/crates/jacquard-lexicon" }
+jacquard-oauth = { path = "/Users/op/code/jacquard/crates/jacquard-oauth" }
 
 [profile.dev]
 opt-level = 1
