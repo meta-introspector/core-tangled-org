@@ -144,7 +144,7 @@ async fn hydrate_repos(
             }
         }
     }))
-    .buffered(FETCH_CONCURRENCY)
+    .buffer_unordered(FETCH_CONCURRENCY)
     .filter_map(std::future::ready)
     .collect()
     .await
