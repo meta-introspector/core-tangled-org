@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -46,7 +47,11 @@ const (
 	accessAdmin        = syntax.DID("did:plc:accessadmin")
 	accessSlowRepo     = syntax.DID("did:plc:accessslowrepo")
 	accessSqueezer     = syntax.DID("did:plc:accesssqueezer")
+	accessRepoB        = syntax.DID("did:plc:accessrepob")
 )
+
+// the admin runs this spindle but holds no repo role, so every repo answers it as a stranger
+var accessPeople = []syntax.DID{testOwner, testNewOwner, testBob, testCarol, testDave, accessAdmin}
 
 type accessTransport func(*http.Request) (*http.Response, error)
 
@@ -66,13 +71,14 @@ type accessScenario struct {
 	vault        *accessVault
 	knotAuth     map[string]*serviceauth.ServiceAuth
 	declarer     syntax.DID
-	banned       bool
+	banned       map[syntax.DID]bool
+	seen         map[syntax.DID]publicView
+	runs         map[syntax.DID]*runCounts
+	ownerB       syntax.DID
 	sequence     int
 	clock        *modelClock
 	plc          *plcOutage
 	expiry       map[string]time.Time
-	privateRuns  int64
-	publicRuns   int64
 	pdsLeaks     int
 	bobKey       gossh.PublicKey
 	debugRenew   func(context.Context) (time.Time, error)
@@ -112,7 +118,7 @@ type plcOutage struct {
 }
 
 func (d *plcOutage) LookupDID(ctx context.Context, did syntax.DID) (*identity.Identity, error) {
-	if did == testRepoDid && d.down.Load() {
+	if (did == testRepoDid || did == accessRepoB) && d.down.Load() {
 		return nil, fmt.Errorf("resolving %s: %w", did, identity.ErrDIDResolutionFailed)
 	}
 	return d.Directory.LookupDID(ctx, did)
@@ -124,8 +130,18 @@ type slowKnot struct {
 	done    sync.WaitGroup
 }
 
+type runCounts struct{ private, public int64 }
+
+// what spindle may know of a public repo: the knot as of the last firehose event or refresh it applied
+type publicView struct {
+	served  bool
+	owner   syntax.DID
+	collabs map[syntax.DID]bool
+}
+
 type queuedRun struct {
 	id       models.PipelineId
+	repo     syntax.DID
 	actor    syntax.DID
 	coActor  syntax.DID
 	owner    syntax.DID
@@ -139,6 +155,7 @@ const (
 	runRefused runOutcome = iota
 	runDeferred
 	runAllowed
+	runRefusedOrDeferred
 )
 
 func newAccessScenario(t *testing.T) *accessScenario {
@@ -150,12 +167,14 @@ func newAccessScenario(t *testing.T) *accessScenario {
 	vault := &accessVault{Manager: e.s.vault}
 	e.s.vault = vault
 	m := &accessScenario{env: e, clock: &modelClock{t: time.Now()}, expiry: make(map[string]time.Time), owner: testOwner, spindle: e.spindleDid(), private: true,
-		keys: make(map[syntax.DID]atcrypto.PrivateKey), vault: vault, knotAuth: make(map[string]*serviceauth.ServiceAuth)}
+		keys: make(map[syntax.DID]atcrypto.PrivateKey), vault: vault, knotAuth: make(map[string]*serviceauth.ServiceAuth),
+		banned: make(map[syntax.DID]bool), seen: make(map[syntax.DID]publicView), ownerB: testOwner,
+		runs: map[syntax.DID]*runCounts{testRepoDid: {}, accessRepoB: {}}}
 	dir := e.s.res.Directory().(*identity.MockDirectory)
 	spindle := syntax.DID(e.spindleDid())
 	knot := serviceauth.DidWeb(e.knot.host())
 	var spindleKey string
-	for _, actor := range []syntax.DID{testOwner, testNewOwner, testBob, testRepoDid, accessMissingRepo, accessUnhostedRepo, accessAdmin, accessSqueezer, spindle, knot} {
+	for _, actor := range []syntax.DID{testOwner, testNewOwner, testBob, testCarol, testDave, testRepoDid, accessRepoB, accessMissingRepo, accessUnhostedRepo, accessAdmin, accessSqueezer, spindle, knot} {
 		key, err := atcrypto.GeneratePrivateKeyP256()
 		if err != nil {
 			t.Fatal(err)
@@ -178,7 +197,7 @@ func newAccessScenario(t *testing.T) *accessScenario {
 			}
 			ident.Services = owner.Services
 		}
-		if actor == accessMissingRepo || actor == accessUnhostedRepo {
+		if actor == accessMissingRepo || actor == accessUnhostedRepo || actor == accessRepoB {
 			repo, err := dir.LookupDID(context.Background(), testRepoDid)
 			if err != nil {
 				t.Fatal(err)
@@ -203,7 +222,7 @@ func newAccessScenario(t *testing.T) *accessScenario {
 		"tangled_knot": {Type: "TangledKnot", URL: "https://slow.test"},
 	}})
 	m.verifier = serviceauth.NewServiceAuth(e.s.l, dir, e.spindleDid())
-	for _, repo := range []syntax.DID{testRepoDid, accessMissingRepo, accessUnhostedRepo} {
+	for _, repo := range []syntax.DID{testRepoDid, accessRepoB, accessMissingRepo, accessUnhostedRepo} {
 		m.knotAuth[repo.String()] = serviceauth.NewServiceAuth(e.s.l, dir, repo.String())
 	}
 	m.bobKey = newSSHKey(t)
@@ -223,7 +242,37 @@ func newAccessScenario(t *testing.T) *accessScenario {
 	e.s.access = repoaccess.NewLive(e.s.db, e.s.knots, &e.s.cfg.Server, e.s, m.clock.now)
 	m.router = e.s.XrpcRouter()
 	m.writeManifest()
+	m.serveB(t)
 	return m
+}
+
+// the second repo is public from the start, so it reaches spindle through the firehose
+func (m *accessScenario) serveB(t accessTest) {
+	m.env.knot.put(accessRepoB, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, manifestRecord(m.ownerB, "other", m.env.spindleDid()))
+	m.env.knot.declare(m.ownerB, "other", accessRepoB)
+	m.env.knot.put(accessRepoB, org_tangled.GraphCollaboratorNSID, testBob.String(), map[string]string{"createdAt": "2026-01-01T00:00:00Z"})
+	m.backfill(t, accessRepoB)
+}
+
+func (m *accessScenario) backfill(t accessTest, repo syntax.DID) {
+	for _, rec := range m.env.knot.recordsOf(repo) {
+		if err := m.env.s.processEvent(context.Background(), tapc.Event{Type: tapc.EvtRecord, Record: &rec}); err != nil {
+			t.Fatalf("applying public firehose event %s: %v", rec.Collection, err)
+		}
+	}
+	m.observePublic(repo)
+}
+
+func (m *accessScenario) observePublic(repo syntax.DID) {
+	f := m.facts(repo)
+	m.seen[repo] = publicView{served: f.exists && !f.private && f.spindle == m.env.spindleDid(), owner: f.owner, collabs: m.collaborators(repo)}
+}
+
+func (m *accessScenario) ownerOf(repo syntax.DID) syntax.DID {
+	if repo == testRepoDid {
+		return m.owner
+	}
+	return m.ownerB
 }
 
 func (m *accessScenario) writeManifest() {
@@ -257,7 +306,7 @@ func (m *accessScenario) serveKnot(w http.ResponseWriter, r *http.Request) {
 	}
 	switch q.Get("collection") {
 	case org_tangled.RepoDeclarationNSID, org_tangled.KeySshKeyNSID:
-		if q.Get("collection") == org_tangled.RepoDeclarationNSID {
+		if q.Get("collection") == org_tangled.RepoDeclarationNSID && q.Get("rkey") == "secret" {
 			m.pdsReads++
 		}
 		if r.Header.Get("Authorization") != "" || strings.Contains(r.URL.String(), testRepoDid.String()) {
@@ -283,7 +332,7 @@ func (m *accessScenario) serveKnot(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "knot unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	if m.private && repo == testRepoDid.String() && m.spindle != issuer.String() {
+	if f := m.facts(syntax.DID(repo)); f.private && f.spindle != issuer.String() {
 		w.WriteHeader(http.StatusNotFound)
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": "RepoNotFound"})
 		return
@@ -314,10 +363,16 @@ func (m *accessScenario) mint(t accessTest, actor syntax.DID, method syntax.NSID
 }
 
 func (m *accessScenario) mintFor(t accessTest, actor syntax.DID, method syntax.NSID, ttl time.Duration) string {
-	if m.down || m.deleted || m.spindle != m.env.spindleDid() || (m.private && actor != m.owner && !m.collaborator(testRepoDid, actor)) {
+	return m.mintAt(t, testRepoDid, actor, method, ttl)
+}
+
+// the knot mints for a private repo's people only, and only towards the spindle its manifest names
+func (m *accessScenario) mintAt(t accessTest, repo, actor syntax.DID, method syntax.NSID, ttl time.Duration) string {
+	f := m.facts(repo)
+	if m.down || !f.exists || f.spindle != m.env.spindleDid() || (f.private && actor != f.owner && !m.collaborator(repo, actor)) {
 		return ""
 	}
-	return m.sign(t, m.keys[testRepoDid], jwt.MapClaims{"iss": testRepoDid.String(), "aud": m.spindle, "lxm": method.String(),
+	return m.sign(t, m.keys[repo], jwt.MapClaims{"iss": repo.String(), "aud": f.spindle, "lxm": method.String(),
 		"act": map[string]string{"sub": actor.String()}}, ttl)
 }
 
@@ -398,28 +453,57 @@ func (v *accessVault) AddSecret(ctx context.Context, s secrets.UnlockedSecret) e
 }
 
 func (m *accessScenario) seedRun(t accessTest) {
-	if err := m.pushRun(t, m.owner); err != nil {
+	if err := m.pushRun(t, testRepoDid, m.owner); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 }
 
-func (m *accessScenario) pushAllowed(actor syntax.DID) bool {
+// the knot only notifies pushes it accepted, so a public push needs no projected membership
+func (m *accessScenario) pushAllowed(repo, actor syntax.DID) bool {
 	// KnotNotice resolves the repo did even for public repos
-	if m.plc.down.Load() {
+	if m.plc.down.Load() || m.blockedActor(actor) {
 		return false
 	}
-	if m.blockedActor(actor) {
-		return false
+	if view, public := m.seen[repo]; public {
+		return view.served
 	}
-	return !m.private || m.member(actor)
+	return m.member(repo, actor)
 }
 
 func (m *accessScenario) collaborator(repo, actor syntax.DID) bool {
 	return m.env.knot.record(repo, org_tangled.GraphCollaboratorNSID, actor.String()) != nil
 }
 
+func (m *accessScenario) collaborators(repo syntax.DID) map[syntax.DID]bool {
+	out := make(map[syntax.DID]bool)
+	for _, actor := range accessPeople {
+		if m.collaborator(repo, actor) {
+			out[actor] = true
+		}
+	}
+	return out
+}
+
+type knotFacts struct {
+	exists, private bool
+	owner           syntax.DID
+	spindle         string
+}
+
+func (m *accessScenario) facts(repo syntax.DID) knotFacts {
+	manifest, ok := m.env.knot.record(repo, org_tangled.RepoManifestNSID, knotclient.ManifestRkey).(org_tangled.RepoManifest)
+	if !ok {
+		return knotFacts{}
+	}
+	f := knotFacts{exists: true, private: privateManifest(manifest), owner: syntax.DID(manifest.Declaration.Owner)}
+	if manifest.Spindle != nil {
+		f.spindle = *manifest.Spindle
+	}
+	return f
+}
+
 func (m *accessScenario) blockedActor(actor syntax.DID) bool {
-	return actor == testBob && m.banned
+	return m.banned[actor]
 }
 
 type knotService uint8
@@ -435,38 +519,55 @@ type knotView struct {
 	service knotService
 }
 
-func (m *accessScenario) privateKnotView() knotView {
+// declarer is the one spindle-side fact: who last declared the repo here
+func (m *accessScenario) privateKnotView(repo syntax.DID) knotView {
 	if m.unavailable() {
 		return knotView{service: noKnotAnswer}
 	}
-	manifest, exists := m.env.knot.record(testRepoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey).(org_tangled.RepoManifest)
-	if !exists || manifest.Spindle == nil || *manifest.Spindle != m.env.spindleDid() {
+	f := m.facts(repo)
+	if !f.private || f.spindle != m.env.spindleDid() || repo != testRepoDid || f.owner != m.declarer {
 		return knotView{}
 	}
-	owner := syntax.DID(manifest.Declaration.Owner)
-	if owner != m.declarer {
-		return knotView{}
-	}
-	return knotView{owner: owner, service: serving}
+	return knotView{owner: f.owner, service: serving}
 }
 
-func (m *accessScenario) member(actor syntax.DID) bool {
-	view := m.privateKnotView()
+func (m *accessScenario) member(repo, actor syntax.DID) bool {
+	view := m.privateKnotView(repo)
 	return view.service == serving && actor != "" && !m.blockedActor(actor) &&
-		(actor == view.owner || m.collaborator(testRepoDid, actor))
+		(actor == view.owner || m.collaborator(repo, actor))
 }
 
-func (m *accessScenario) enqueue(t accessTest, actor syntax.DID) {
-	if err := m.pushRun(t, actor); (err == nil) != m.pushAllowed(actor) {
-		t.Fatalf("push by %s: enqueued %v (%v)", actor, err == nil, err)
+func (m *accessScenario) projected(repo, actor syntax.DID) bool {
+	view, ok := m.seen[repo]
+	return ok && view.served && (actor == view.owner || view.collabs[actor])
+}
+
+// private-era history after publish needs a live knot answer, not the projection
+func (m *accessScenario) liveHistory(repo, actor syntax.DID) bool {
+	view, public := m.seen[repo]
+	if !public || !view.served || !m.everPrivate(repo) || m.unavailable() || m.blockedActor(actor) {
+		return false
+	}
+	f := m.facts(repo)
+	return f.exists && !f.private && f.spindle == m.env.spindleDid() && f.owner == view.owner &&
+		(actor == f.owner || m.collaborator(repo, actor))
+}
+
+func (m *accessScenario) everPrivate(repo syntax.DID) bool {
+	return repo == testRepoDid
+}
+
+func (m *accessScenario) enqueue(t accessTest, repo, actor syntax.DID) {
+	if err := m.pushRun(t, repo, actor); (err == nil) != m.pushAllowed(repo, actor) {
+		t.Fatalf("push by %s to %s: enqueued %v (%v)", actor, repo, err == nil, err)
 	}
 }
 
-func (m *accessScenario) newRun(t accessTest, actor syntax.DID) (models.PipelineId, workflow.PipelineSpec, *models.PipelineRecord) {
+func (m *accessScenario) newRun(t accessTest, repo, actor syntax.DID) (models.PipelineId, workflow.PipelineSpec, *models.PipelineRecord) {
 	m.sequence++
 	id := models.PipelineId(fmt.Sprintf("3m%011d", m.sequence))
 	sha := fmt.Sprintf("%040x", m.sequence)
-	pusher, owner, did := actor.String(), m.owner.String(), testRepoDid.String()
+	pusher, owner, did := actor.String(), m.ownerOf(repo).String(), repo.String()
 	tpl := workflow.PipelineSpec{
 		TriggerMetadata: &workflow.TriggerMetadata{
 			Kind: "push", Actor: &pusher,
@@ -482,25 +583,30 @@ func (m *accessScenario) newRun(t accessTest, actor syntax.DID) (models.Pipeline
 	return id, tpl, record
 }
 
-func (m *accessScenario) queued(id models.PipelineId, actor, coActor syntax.DID, blocked bool) {
-	if m.private {
-		m.privateRuns++
+func (m *accessScenario) repoPrivate(repo syntax.DID) bool {
+	return repo == testRepoDid && m.private
+}
+
+func (m *accessScenario) queued(id models.PipelineId, repo, actor, coActor syntax.DID, blocked bool) {
+	private := m.repoPrivate(repo)
+	if private {
+		m.runs[repo].private++
 	} else {
-		m.publicRuns++
+		m.runs[repo].public++
 	}
 	if blocked {
 		m.blocked = append(m.blocked, id)
 		return
 	}
-	m.queue = append(m.queue, queuedRun{id: id, actor: actor, coActor: coActor, owner: m.owner, private: m.private})
+	m.queue = append(m.queue, queuedRun{id: id, repo: repo, actor: actor, coActor: coActor, owner: m.ownerOf(repo), private: private})
 }
 
-func (m *accessScenario) pushRun(t accessTest, actor syntax.DID) error {
-	id, tpl, record := m.newRun(t, actor)
-	if err := m.notifyPush(context.Background(), t, tpl, record); err != nil {
+func (m *accessScenario) pushRun(t accessTest, repo, actor syntax.DID) error {
+	id, tpl, record := m.newRun(t, repo, actor)
+	if err := m.notifyPush(context.Background(), t, repo, tpl, record); err != nil {
 		return err
 	}
-	m.queued(id, actor, "", false)
+	m.queued(id, repo, actor, "", false)
 	return nil
 }
 
@@ -509,7 +615,7 @@ func (m *accessScenario) pull(t accessTest, sender, author syntax.DID) {
 		return
 	}
 	ctx := context.Background()
-	id, tpl, record := m.newRun(t, sender)
+	id, tpl, record := m.newRun(t, testRepoDid, sender)
 	res, err := m.env.s.db.Exec(`insert into pull_events (repo_did, ticket, event, author, sender, pull, rounds, head, source_repo, source_branch, patch, pipeline_id, due)
 		values (?, 'ticket', ?, ?, ?, '{}', 1, '', '', '', '', ?, 0)`, testRepoDid.String(), string(models.WebhookEventPullRequestCreated), author.String(), sender.String(), id.String())
 	if err != nil {
@@ -523,19 +629,19 @@ func (m *accessScenario) pull(t accessTest, sender, author syntax.DID) {
 	if err == nil {
 		err = m.env.s.enqueueRun(ctx, grant, tpl, record, tpl.TriggerMetadata.Repo, blocked)
 	}
-	runs := m.member(sender) && m.member(author)
-	waits := m.privateKnotView().service == serving && !runs && !m.blockedActor(sender) && !m.blockedActor(author)
+	runs := m.member(testRepoDid, sender) && m.member(testRepoDid, author)
+	waits := m.privateKnotView(testRepoDid).service == serving && !runs && !m.blockedActor(sender) && !m.blockedActor(author)
 	if (err == nil) != (runs || waits) || err == nil && blocked != waits {
 		t.Fatalf("pull from %s by %s: enqueued %v blocked %v, want run %v or approval %v (%v)", sender, author, err == nil, blocked, runs, waits, err)
 	}
 	if err == nil {
-		m.queued(id, sender, author, blocked)
+		m.queued(id, testRepoDid, sender, author, blocked)
 	}
 }
 
 func (m *accessScenario) schedule(t accessTest, claimed bool) {
 	ctx := context.Background()
-	id, tpl, record := m.newRun(t, m.owner)
+	id, tpl, record := m.newRun(t, testRepoDid, m.owner)
 	at := m.clock.now().Add(time.Duration(m.sequence) * time.Hour).Truncate(time.Second)
 	if claimed {
 		if ok, err := m.env.s.db.ClaimScheduleRun(ctx, testRepoDid.String(), "ci.yaml", at, time.Minute); err != nil || !ok {
@@ -546,15 +652,15 @@ func (m *accessScenario) schedule(t accessTest, claimed bool) {
 	if err == nil {
 		err = m.env.s.enqueueRun(ctx, grant, tpl, record, tpl.TriggerMetadata.Repo, false)
 	}
-	if want := claimed && (!m.private || m.privateKnotView().service == serving); (err == nil) != want {
+	if want := claimed && (!m.private || m.privateKnotView(testRepoDid).service == serving); (err == nil) != want {
 		t.Fatalf("scheduled run (claimed %v): enqueued %v, want %v (%v)", claimed, err == nil, want, err)
 	}
 	if err == nil {
-		m.queued(id, "", "", false)
+		m.queued(id, testRepoDid, "", "", false)
 	}
 }
 
-func (m *accessScenario) notifyPush(ctx context.Context, t accessTest, tpl workflow.PipelineSpec, record *models.PipelineRecord) error {
+func (m *accessScenario) notifyPush(ctx context.Context, t accessTest, repo syntax.DID, tpl workflow.PipelineSpec, record *models.PipelineRecord) error {
 	knot := serviceauth.DidWeb(m.env.knot.host())
 	const method = org_tangled.EventNotifyEventNSID
 	signed := m.sign(t, m.keys[knot], jwt.MapClaims{"iss": knot.String(), "aud": m.env.spindleDid(), "lxm": method}, time.Minute)
@@ -563,8 +669,8 @@ func (m *accessScenario) notifyPush(ctx context.Context, t accessTest, tpl workf
 		return err
 	}
 	tr := tpl.TriggerMetadata
-	notice, err := m.env.s.repoAccess().KnotNotice(ctx, testRepoDid, token, &org_tangled.EventPush{
-		Repo: testRepoDid.String(), Actor: tr.Actor, NewSha: tr.Push.NewSha, OldSha: tr.Push.OldSha, Ref: tr.Push.Ref,
+	notice, err := m.env.s.repoAccess().KnotNotice(ctx, repo, token, &org_tangled.EventPush{
+		Repo: repo.String(), Actor: tr.Actor, NewSha: tr.Push.NewSha, OldSha: tr.Push.OldSha, Ref: tr.Push.Ref,
 	})
 	if err != nil {
 		return err
@@ -616,7 +722,7 @@ func (m *accessScenario) approve(t accessTest, approver syntax.DID) {
 	}
 	id := m.blocked[0]
 	fields := map[string]any{"pipeline": id.String()}
-	if !m.member(approver) {
+	if !m.member(testRepoDid, approver) {
 		m.deny(t, method, token, fields)
 		return
 	}
@@ -624,14 +730,14 @@ func (m *accessScenario) approve(t accessTest, approver syntax.DID) {
 		t.Fatalf("approve by %s: %d %s", approver, w.Code, w.Body)
 	}
 	m.blocked = m.blocked[1:]
-	m.queue = append(m.queue, queuedRun{id: id, actor: approver, owner: m.owner, private: m.private})
+	m.queue = append(m.queue, queuedRun{id: id, repo: testRepoDid, actor: approver, owner: m.owner, private: m.private})
 }
 
 func (m *accessScenario) debugAllowed() bool {
 	if m.private {
-		return m.member(testBob)
+		return m.member(testRepoDid, testBob)
 	}
-	return !m.banned && m.collaborator(testRepoDid, testBob)
+	return !m.blockedActor(testBob) && m.collaborator(testRepoDid, testBob)
 }
 
 func (m *accessScenario) openDebug(t accessTest) {
@@ -639,8 +745,13 @@ func (m *accessScenario) openDebug(t accessTest) {
 	switch {
 	case m.running != nil:
 		run.Owner, run.Private = m.running.run.owner, m.running.run.private
-	case len(m.queue) > 0:
-		run.Owner, run.Private = m.queue[0].owner, m.queue[0].private
+	default:
+		for _, queued := range m.queue {
+			if queued.repo == testRepoDid {
+				run.Owner, run.Private = queued.owner, queued.private
+				break
+			}
+		}
 	}
 	renew, err := m.env.s.AuthorizeRunDebugKey(context.Background(), run, m.bobKey)
 	fenced := run.Private && (run.Owner != m.owner || !m.private) || m.private && !run.Private
@@ -673,24 +784,28 @@ func (m *accessScenario) claim(t accessTest) {
 	if len(m.queue) == 0 {
 		return
 	}
-	next := m.queue[0]
 	ctx := context.Background()
 	queued, err := m.env.s.repoAccess().NextJob(ctx, map[string]int{})
 	if err != nil || queued == nil {
-		t.Fatalf("next job = %+v, %v, want pipeline %s", queued, err, next.id)
+		t.Fatalf("next job = %+v, %v, want one of %d queued", queued, err, len(m.queue))
 	}
 	var pipeline models.PipelineId
-	if err := m.env.s.db.QueryRow(`select pipeline_id from jobs where id = ?`, queued.ID).Scan(&pipeline); err != nil || pipeline != next.id {
-		t.Fatalf("claimed pipeline %s (%v), want %s", pipeline, err, next.id)
+	if err := m.env.s.db.QueryRow(`select pipeline_id from jobs where id = ?`, queued.ID).Scan(&pipeline); err != nil {
+		t.Fatalf("reading claimed job %d: %v", queued.ID, err)
 	}
+	at := slices.IndexFunc(m.queue, func(q queuedRun) bool { return q.id == pipeline })
+	if at < 0 {
+		t.Fatalf("claimed pipeline %s, which the model never queued", pipeline)
+	}
+	next := m.queue[at]
 	want := m.expectedRun(next)
-	if want == runDeferred && next.attempts >= 7 {
+	if want != runAllowed && next.attempts >= 7 {
 		want = runRefused
 	}
 	unlocks := m.vault.unlocks
 	grant, err := m.env.s.startClaimedRun(ctx, queued.ID)
 	if (err == nil) != (want == runAllowed) {
-		t.Fatalf("claim of a run queued by %s: allowed %v, want outcome %d (%v)", next.actor, err == nil, want, err)
+		t.Fatalf("claim of a run on %s queued by %s: allowed %v, want outcome %d (%v)", next.repo, next.actor, err == nil, want, err)
 	}
 	if m.vault.unlocks != unlocks {
 		t.Fatalf("claiming a job unlocked the vault")
@@ -699,18 +814,19 @@ func (m *accessScenario) claim(t accessTest) {
 	if err := m.env.s.db.QueryRow(`select claimed, auth_retry_ns from jobs where id = ?`, queued.ID).Scan(&claimed, &retry); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("reading job %d: %v", queued.ID, err)
 	}
-	if deferred := claimed == 0 && retry > 0; deferred != (want == runDeferred) {
+	deferred := claimed == 0 && retry > 0
+	if deferred != (want == runDeferred) && !(want == runRefusedOrDeferred && err != nil) {
 		t.Fatalf("job of %s: deferred %v, want outcome %d", next.id, deferred, want)
 	}
-	if want == runDeferred {
-		m.queue[0].attempts++
+	if deferred {
+		m.queue[at].attempts++
 		// bypass retry backoff without advancing m.clock
 		if _, err := m.env.s.db.Exec(`update jobs set auth_retry_ns = 1 where id = ?`, queued.ID); err != nil {
 			t.Fatalf("making job %d due: %v", queued.ID, err)
 		}
 		return
 	}
-	m.queue = m.queue[1:]
+	m.queue = slices.Delete(m.queue, at, at+1)
 	if want == runAllowed {
 		m.running = &heldRun{grant: grant, run: next}
 		m.useRun(t)
@@ -718,18 +834,27 @@ func (m *accessScenario) claim(t accessTest) {
 }
 
 func (m *accessScenario) expectedRun(run queuedRun) runOutcome {
-	if m.blockedActor(run.actor) || m.blockedActor(run.coActor) || run.private != m.private {
+	if m.blockedActor(run.actor) || m.blockedActor(run.coActor) {
 		return runRefused
 	}
-	if !run.private {
+	if view, public := m.seen[run.repo]; public {
+		switch {
+		case run.private || view.served && run.owner != view.owner:
+			return runRefused
+		case !view.served && m.unavailable():
+			// a repo spindle forgot sends it back to the knot, which can't answer
+			return runRefusedOrDeferred
+		case !view.served:
+			return runRefused
+		}
 		return runAllowed
 	}
-	view := m.privateKnotView()
+	view := m.privateKnotView(run.repo)
 	if view.service == noKnotAnswer {
 		return runDeferred
 	}
-	if view.service == serving && run.owner == view.owner &&
-		(run.actor == "" || m.member(run.actor)) && (run.coActor == "" || m.member(run.coActor)) {
+	if view.service == serving && run.private && run.owner == view.owner &&
+		(run.actor == "" || m.member(run.repo, run.actor)) && (run.coActor == "" || m.member(run.repo, run.coActor)) {
 		return runAllowed
 	}
 	return runRefused
@@ -759,10 +884,25 @@ func (m *accessScenario) unavailable() bool {
 }
 
 func (m *accessScenario) deny(t accessTest, method syntax.NSID, token string, fields map[string]any) {
+	m.denyOn(t, testRepoDid, method, token, fields)
+}
+
+func copyFields(fields map[string]any) map[string]any {
+	if fields == nil {
+		return nil
+	}
+	out := make(map[string]any, len(fields))
+	for k, v := range fields {
+		out[k] = v
+	}
+	return out
+}
+
+func (m *accessScenario) denyOn(t accessTest, repo syntax.DID, method syntax.NSID, token string, fields map[string]any) {
 	writes := m.vault.writes
-	got := m.request(t, method, testRepoDid, token, fields)
-	assertAccessMissing(t, got, m.request(t, method, accessMissingRepo, token, fields))
-	unhosted := m.request(t, method, accessUnhostedRepo, token, fields)
+	got := m.request(t, method, repo, token, copyFields(fields))
+	assertAccessMissing(t, got, m.request(t, method, accessMissingRepo, token, copyFields(fields)))
+	unhosted := m.request(t, method, accessUnhostedRepo, token, copyFields(fields))
 	issuer, _ := serviceauth.ClaimedIssuer(token)
 	if method == org_tangled.CiDeclareRepoNSID && issuer == testOwner && !m.down {
 		if unhosted.Code != http.StatusBadRequest || !strings.Contains(unhosted.Body.String(), "OtherSpindle") {
@@ -777,37 +917,116 @@ func (m *accessScenario) deny(t accessTest, method syntax.NSID, token string, fi
 }
 
 func (m *accessScenario) probeRead(t accessTest, token string, allowed, history bool) {
+	m.probeReadOn(t, testRepoDid, token, allowed, history)
+}
+
+func (m *accessScenario) probeReadOn(t accessTest, repo syntax.DID, token string, allowed, history bool) {
 	const method = org_tangled.CiQueryPipelinesNSID
 	if !allowed {
-		m.deny(t, method, token, nil)
+		m.denyOn(t, repo, method, token, nil)
 		return
 	}
-	w := m.request(t, method, testRepoDid, token, nil)
+	w := m.request(t, method, repo, token, nil)
 	if w.Code != http.StatusOK {
-		t.Fatalf("read: %d %s", w.Code, w.Body)
+		t.Fatalf("read of %s: %d %s", repo, w.Code, w.Body)
 	}
 	var out org_tangled.CiQueryPipelines_Output
-	want := m.publicRuns
+	want := m.runs[repo].public
 	if history {
-		want += m.privateRuns
+		want += m.runs[repo].private
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.Total != want || int64(len(out.Pipelines)) != want {
-		t.Fatalf("read: wanted %d visible runs, got %s (%v)", want, w.Body, err)
+		t.Fatalf("read of %s: wanted %d visible runs, got %s (%v)", repo, want, w.Body, err)
 	}
 }
 
 func (m *accessScenario) probeSetting(t accessTest, token string, allowed bool) {
+	answer := refusedAsMissing
+	if allowed {
+		answer = answered
+	}
+	m.probeSettingOn(t, testRepoDid, token, answer)
+}
+
+type expected uint8
+
+const (
+	refusedAsMissing expected = iota
+	forbidden
+	answered
+)
+
+func (m *accessScenario) probeSettingOn(t accessTest, repo syntax.DID, token string, want expected) {
 	const method = org_tangled.SecretAddSecretNSID
 	m.sequence++
 	fields := map[string]any{"key": fmt.Sprintf("KEY_%d", m.sequence), "value": "secret value"}
-	if !allowed {
-		m.deny(t, method, token, fields)
+	before := m.vault.writes
+	switch want {
+	case refusedAsMissing:
+		m.denyOn(t, repo, method, token, fields)
+		return
+	case forbidden:
+		w := m.request(t, method, repo, token, fields)
+		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "AccessControl") || m.vault.writes != before {
+			t.Fatalf("a stranger's settings on public %s: %d %s, %d vault writes", repo, w.Code, w.Body, m.vault.writes-before)
+		}
 		return
 	}
-	before := m.vault.writes
-	w := m.request(t, method, testRepoDid, token, fields)
+	w := m.request(t, method, repo, token, fields)
 	if w.Code != http.StatusOK || m.vault.writes != before+1 {
-		t.Fatalf("authorized settings: %d %s, %d vault writes", w.Code, w.Body, m.vault.writes-before)
+		t.Fatalf("authorized settings on %s: %d %s, %d vault writes", repo, w.Code, w.Body, m.vault.writes-before)
+	}
+}
+
+// settings on a public repo: the projection decides membership, a stranger learns only that the repo exists
+func (m *accessScenario) publicSetting(repo, actor syntax.DID) expected {
+	view := m.seen[repo]
+	switch {
+	case !view.served || m.blockedActor(actor):
+		return refusedAsMissing
+	case !m.projected(repo, actor):
+		return forbidden
+	case m.everPrivate(repo) && !m.liveHistory(repo, actor):
+		return refusedAsMissing
+	}
+	return answered
+}
+
+// each repo answers this person by its own state, and one repo's minted tokens never reach the other
+func (m *accessScenario) probePerson(t accessTest, actor syntax.DID) {
+	const read = org_tangled.CiQueryPipelinesNSID
+	const setting = org_tangled.SecretAddSecretNSID
+	for _, repo := range []syntax.DID{testRepoDid, accessRepoB} {
+		view, public := m.seen[repo]
+		if !public {
+			m.probeReadOn(t, repo, m.userToken(t, actor, read), false, false)
+			if token := m.mintAt(t, repo, actor, read, time.Minute); token != "" {
+				m.probeReadOn(t, repo, token, m.member(repo, actor), true)
+			}
+			continue
+		}
+		m.probeReadOn(t, repo, m.userToken(t, actor, read), view.served && !m.blockedActor(actor), false)
+		if token := m.mintAt(t, repo, actor, read, time.Minute); token != "" {
+			m.probeReadOn(t, repo, token, view.served && !m.blockedActor(actor), m.liveHistory(repo, actor))
+		}
+		m.probeSettingOn(t, repo, m.userToken(t, actor, setting), m.publicSetting(repo, actor))
+	}
+	for _, pair := range [][2]syntax.DID{{testRepoDid, accessRepoB}, {accessRepoB, testRepoDid}} {
+		for _, method := range []syntax.NSID{read, setting} {
+			token := m.mintAt(t, pair[0], actor, method, time.Minute)
+			if token == "" {
+				continue
+			}
+			var fields map[string]any
+			if method == setting {
+				fields = map[string]any{"key": "CROSS", "value": "v"}
+			}
+			writes := m.vault.writes
+			assertAccessMissing(t, m.request(t, method, pair[1], token, copyFields(fields)), m.request(t, method, accessMissingRepo, token, copyFields(fields)))
+			if m.vault.writes != writes {
+				t.Fatalf("a token minted for %s wrote %s's vault", pair[0], pair[1])
+			}
+		}
 	}
 }
 
@@ -815,12 +1034,7 @@ func (m *accessScenario) publish(t accessTest) {
 	m.private = false
 	m.writeManifest()
 	m.env.knot.declare(m.owner, "secret", testRepoDid)
-	ctx := context.Background()
-	for _, rec := range m.env.knot.recordsOf(testRepoDid) {
-		if err := m.env.s.processEvent(ctx, tapc.Event{Type: tapc.EvtRecord, Record: &rec}); err != nil {
-			t.Fatalf("applying public firehose event %s: %v", rec.Collection, err)
-		}
-	}
+	m.backfill(t, testRepoDid)
 	m.seedRun(t)
 }
 
@@ -841,9 +1055,12 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 		}
 		m.declarer = m.owner
 		m.setMember(testBob, true)
-		m.enqueue(r, testBob)
+		m.setMember(testCarol, true)
+		m.enqueue(r, testRepoDid, testBob)
 		m.seedRun(r)
+		m.enqueue(r, accessRepoB, testBob)
 		heldRead, heldSetting := m.mint(r, testBob, read), m.mint(r, testBob, setting)
+		people := rapid.SampledFrom(accessPeople)
 		steps := rapid.IntRange(8, 20).Draw(r, "steps")
 		for range steps {
 			action := rapid.SampledFrom([]string{"declare", "member", "transfer", "ban", "outage", "switch", "clear", "delete", "publish", "mint", "advance", "read", "settings", "ssh", "claim", "seed", "secrets", "approve", "plc", "squeeze", "pull", "schedule"}).Draw(r, "action")
@@ -852,8 +1069,8 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 				if !m.private {
 					break
 				}
-				actor := rapid.SampledFrom([]syntax.DID{testOwner, testNewOwner, testBob}).Draw(r, "declarer")
-				if !m.unavailable() && !m.deleted && m.spindle == m.env.spindleDid() && actor == m.owner {
+				actor := people.Draw(r, "declarer")
+				if !m.unavailable() && !m.deleted && m.spindle == m.env.spindleDid() && actor == m.owner && !m.blockedActor(actor) {
 					if w := m.declare(r, actor); w.Code != http.StatusOK {
 						r.Fatalf("declare: %d %s", w.Code, w.Body)
 					}
@@ -862,8 +1079,9 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 					m.deny(r, org_tangled.CiDeclareRepoNSID, m.userToken(r, actor, org_tangled.CiDeclareRepoNSID), map[string]any{})
 				}
 			case "member":
+				who := rapid.SampledFrom([]syntax.DID{testBob, testCarol, testDave}).Draw(r, "collaborator")
 				if m.private && !m.deleted {
-					m.setMember(testBob, !m.collaborator(testRepoDid, testBob))
+					m.setMember(who, !m.collaborator(testRepoDid, who))
 				}
 			case "transfer":
 				if m.private && !m.deleted {
@@ -871,15 +1089,16 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 					m.writeManifest()
 				}
 			case "ban":
+				who := rapid.SampledFrom([]syntax.DID{testBob, testCarol}).Draw(r, "banned")
 				method := syntax.NSID(org_tangled.TempSpindleModerationBanNSID)
-				if m.banned {
+				if m.banned[who] {
 					method = org_tangled.TempSpindleModerationUnbanNSID
 				}
-				w := m.request(r, method, testRepoDid, m.userToken(r, accessAdmin, method), map[string]any{"did": testBob.String()})
+				w := m.request(r, method, testRepoDid, m.userToken(r, accessAdmin, method), map[string]any{"did": who.String()})
 				if w.Code != http.StatusOK {
 					r.Fatalf("moderation: %d %s", w.Code, w.Body)
 				}
-				m.banned = !m.banned
+				m.banned[who] = !m.banned[who]
 			case "advance":
 				m.clock.advance(rapid.SampledFrom([]time.Duration{time.Second, 11 * time.Second, 61 * time.Second}).Draw(r, "by"))
 			case "plc":
@@ -902,7 +1121,7 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 					m.deleted = true
 				}
 			case "publish":
-				if m.private && m.privateKnotView().service == serving {
+				if m.private && m.privateKnotView(testRepoDid).service == serving {
 					m.publish(r)
 				}
 			case "mint":
@@ -914,18 +1133,18 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 				}
 			case "read":
 				if m.private {
-					actor := rapid.SampledFrom([]syntax.DID{testOwner, testNewOwner}).Draw(r, "reader")
+					actor := people.Draw(r, "reader")
 					m.probeRead(r, m.userToken(r, actor, read), false, false)
-					m.probeRead(r, m.mint(r, actor, read), m.member(actor), true)
+					m.probeRead(r, m.mint(r, actor, read), m.member(testRepoDid, actor), true)
 				} else {
 					if !m.live(heldRead) {
 						heldRead = m.mint(r, testBob, read)
 					}
-					m.probeRead(r, heldRead, heldRead == "" || !m.banned, heldRead != "" && !m.unavailable() && m.collaborator(testRepoDid, testBob))
+					m.probeRead(r, heldRead, m.seen[testRepoDid].served && (heldRead == "" || !m.blockedActor(testBob)), heldRead != "" && m.liveHistory(testRepoDid, testBob))
 				}
 			case "settings":
 				if m.private {
-					m.probeSetting(r, heldSetting, m.member(testBob) && m.live(heldSetting))
+					m.probeSetting(r, heldSetting, m.member(testRepoDid, testBob) && m.live(heldSetting))
 				}
 			case "ssh":
 				m.openDebug(r)
@@ -934,24 +1153,26 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 			case "secrets":
 				m.useRun(r)
 			case "seed":
-				m.enqueue(r, rapid.SampledFrom([]syntax.DID{m.owner, testBob}).Draw(r, "pusher"))
+				repo := rapid.SampledFrom([]syntax.DID{testRepoDid, accessRepoB}).Draw(r, "pushed repo")
+				m.enqueue(r, repo, rapid.SampledFrom([]syntax.DID{m.ownerOf(repo), testBob, testCarol}).Draw(r, "pusher"))
 			case "pull":
-				people := []syntax.DID{m.owner, testBob, testNewOwner}
+				people := []syntax.DID{m.owner, testBob, testCarol, testNewOwner}
 				m.pull(r, rapid.SampledFrom(people).Draw(r, "sender"), rapid.SampledFrom(people).Draw(r, "author"))
 			case "schedule":
 				m.schedule(r, rapid.Bool().Draw(r, "claimed"))
 			case "approve":
-				m.approve(r, rapid.SampledFrom([]syntax.DID{m.owner, testBob}).Draw(r, "approver"))
+				m.approve(r, rapid.SampledFrom([]syntax.DID{m.owner, testBob, testCarol}).Draw(r, "approver"))
 			}
 			m.renewDebug(r)
+			m.probePerson(r, people.Draw(r, "probed"))
 			if m.private {
-				m.probeRead(r, heldRead, m.member(testBob) && m.live(heldRead), true)
-				m.probeSetting(r, m.userToken(r, m.owner, setting), m.privateKnotView().service == serving)
+				m.probeRead(r, heldRead, m.member(testRepoDid, testBob) && m.live(heldRead), true)
+				m.probeSetting(r, m.userToken(r, m.owner, setting), m.privateKnotView(testRepoDid).service == serving && !m.blockedActor(m.owner))
 				if len(m.env.knot.recordsOf(testRepoDid)) != 0 || m.pdsReads != 0 {
 					r.Fatalf("private repo entered firehose or PDS: %d PDS reads", m.pdsReads)
 				}
 			} else {
-				m.probeRead(r, "", true, false)
+				m.probeRead(r, "", m.seen[testRepoDid].served, false)
 			}
 			if m.badReads != 0 || m.pdsLeaks != 0 {
 				r.Fatalf("knot saw %d invalid tokens, a pds saw %d repo tokens or repo dids", m.badReads, m.pdsLeaks)
@@ -1063,29 +1284,5 @@ func TestRepoReadGrantIsBoundAndExpires(t *testing.T) {
 	m.writeManifest()
 	if _, err := g.Renew(t.Context()); !errors.Is(err, repoaccess.ErrRefused) {
 		t.Fatalf("expired grant renewed after switch: %v", err)
-	}
-}
-
-func TestRepoTokenIsNotAUserTokenForAnotherRepo(t *testing.T) {
-	m := newAccessScenario(t)
-	const other = accessUnhostedRepo
-	manifest := manifestRecord(m.owner, "another", m.spindle)
-	manifest.Visibility = ptr("private")
-	m.env.knot.put(other, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, manifest)
-	m.env.knot.put(other, org_tangled.GraphCollaboratorNSID, testRepoDid.String(), org_tangled.GraphCollaborator{CreatedAt: "2026-01-01T00:00:00Z"})
-	const declare = org_tangled.CiDeclareRepoNSID
-	if w := m.request(t, declare, other, m.userToken(t, m.owner, declare), map[string]any{}); w.Code != http.StatusOK {
-		t.Fatalf("declare other repo: %d %s", w.Code, w.Body)
-	}
-	const method = org_tangled.SecretAddSecretNSID
-	fields := map[string]any{"key": "KEY", "value": "v"}
-	m.setMember(testBob, true)
-	token := m.mint(t, testBob, method)
-	assertAccessMissing(t, m.request(t, method, other, token, fields), m.request(t, method, accessMissingRepo, token, fields))
-	if m.vault.writes != 0 {
-		t.Fatal("cross-repo token reached the vault")
-	}
-	if w := m.request(t, method, other, m.userToken(t, m.owner, method), fields); w.Code != http.StatusOK || m.vault.writes != 1 {
-		t.Fatalf("owner control: %d %s, %d vault writes", w.Code, w.Body, m.vault.writes)
 	}
 }
