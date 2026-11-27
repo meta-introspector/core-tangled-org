@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
@@ -31,6 +32,8 @@ import (
 	gossh "golang.org/x/crypto/ssh"
 	"pgregory.net/rapid"
 	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/jetstream"
+	"tangled.org/core/notifier"
 	"tangled.org/core/pbt"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/internal/authoritylease"
@@ -86,6 +89,7 @@ type accessScenario struct {
 	cronAt       time.Time
 	cronT        accessTest
 	cronRuns     []cronResult
+	newKnots     func() *knotclient.Client
 	sequence     int
 	clock        *modelClock
 	plc          *plcOutage
@@ -249,7 +253,8 @@ func newAccessScenario(t *testing.T) *accessScenario {
 		return w.Result(), nil
 	})}
 	m.plc = &plcOutage{Directory: dir}
-	e.s.knots = knotclient.New(m.plc, client, true).SignedBy(signer)
+	m.newKnots = func() *knotclient.Client { return knotclient.New(m.plc, client, true).SignedBy(signer) }
+	e.s.knots = m.newKnots()
 	e.s.access = repoaccess.NewLive(e.s.db, e.s.knots, &e.s.cfg.Server, e.s, m.clock.now)
 	m.hooks = newHookWorld(t, m)
 	e.s.cfg.Server.Dev = true
@@ -1230,7 +1235,7 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 		people := rapid.SampledFrom(accessPeople)
 		steps := rapid.IntRange(8, 20).Draw(r, "steps")
 		for range steps {
-			action := rapid.SampledFrom([]string{"declare", "member", "transfer", "ban", "outage", "switch", "clear", "delete", "publish", "reclaim", "mint", "advance", "read", "settings", "ssh", "claim", "seed", "secrets", "approve", "plc", "squeeze", "pull", "schedule", "deliver", "deliver", "drop", "refresh", "hook", "hook", "hookpush", "hookpush", "crossing", "release", "redeliver", "deliveries", "tick", "tick"}).Draw(r, "action")
+			action := rapid.SampledFrom([]string{"declare", "member", "transfer", "ban", "outage", "switch", "clear", "delete", "publish", "reclaim", "mint", "advance", "read", "settings", "ssh", "claim", "seed", "secrets", "approve", "plc", "squeeze", "pull", "schedule", "deliver", "deliver", "drop", "refresh", "hook", "hook", "hookpush", "hookpush", "crossing", "release", "redeliver", "deliveries", "tick", "tick", "restart"}).Draw(r, "action")
 			switch action {
 			case "declare":
 				if !m.private {
@@ -1268,6 +1273,8 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 				}
 			case "tick":
 				m.tick(r)
+			case "restart":
+				m.restart(r, rapid.Bool().Draw(r, "crash mid-claim"))
 			case "hook":
 				m.editHook(r, rapid.SampledFrom([]syntax.DID{testRepoDid, accessRepoB}).Draw(r, "hook repo"), false)
 			case "hookpush":
@@ -2091,6 +2098,53 @@ func (m *accessScenario) tick(t accessTest) {
 		}
 		if run.err == nil {
 			m.queued(run.id, run.repo, "", "", false)
+		}
+	}
+}
+
+// the process dies and comes back on the same database, so nothing it learned in memory survives;
+// a crash between claiming a job and starting it must give the job back
+func (m *accessScenario) restart(t accessTest, crashMidClaim bool) {
+	m.releaseHook(t)
+	if m.slow != nil {
+		m.squeeze(t)
+	}
+	ctx := context.Background()
+	old := m.env.s
+	if crashMidClaim && len(m.queue) > 0 {
+		if _, err := old.repoAccess().NextJob(ctx, map[string]int{}); err != nil {
+			t.Fatalf("claiming before the crash: %v", err)
+		}
+	}
+	if err := old.db.Close(); err != nil {
+		t.Fatalf("closing the old database: %v", err)
+	}
+	d, err := db.Make(ctx, filepath.Join(filepath.Dir(old.cfg.Server.RepoDir), "spindle.db"))
+	if err != nil {
+		t.Fatalf("reopening the database: %v", err)
+	}
+	jc, err := jetstream.NewJetstreamClient("", nil, nil, old.l, d, false, false)
+	if err != nil {
+		t.Fatalf("restarting jetstream: %v", err)
+	}
+	s := &Spindle{l: old.l, db: d, vault: old.vault, stores: old.stores, jc: jc, n: ptr(notifier.New()), engs: old.engs,
+		cfg: old.cfg, res: old.res, rootCtx: old.rootCtx, knots: m.newKnots()}
+	s.access = repoaccess.NewLive(d, s.knots, &s.cfg.Server, s, m.clock.now)
+	s.wh = s.newWebhooks()
+	m.env.s = s
+	if err := cleanupOrphanRepos(ctx, d, s.l); err != nil {
+		t.Fatalf("startup cleanup: %v", err)
+	}
+	if err := s.recoverStartup(ctx); err != nil {
+		t.Fatalf("startup recovery: %v", err)
+	}
+	m.router = s.XrpcRouter()
+	m.running, m.debugRenew = nil, nil
+	m.newCron()
+	for _, queued := range m.queue {
+		var claimed bool
+		if err := d.QueryRow(`select claimed from jobs where pipeline_id = ?`, queued.id).Scan(&claimed); err != nil || claimed {
+			t.Fatalf("run %s queued before the restart: claimed %v (%v), want it back on the queue", queued.id, claimed, err)
 		}
 	}
 }
