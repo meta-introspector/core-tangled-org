@@ -1,22 +1,144 @@
 //! The parts of the API that issues and pull requests share.
 //!
-//! Tangled keeps issues and pull requests in one record type, the ticket. The
-//! [`IssueHandler`](crate::issues::IssueHandler) and the
-//! [`PullHandler`](crate::pulls::PullHandler) have the same calls to list,
-//! change, close, reopen and comment on tickets. The builders of these calls
-//! are in this module.
+//! Tangled keeps issues and pull requests in one record type: the ticket. A
+//! ticket with no target branch is an issue. A ticket with a target branch is a
+//! pull request. See [`models::tickets`](crate::models::tickets).
+//!
+//! Thus the [`IssueHandler`](crate::issues::IssueHandler) and the
+//! [`PullHandler`](crate::pulls::PullHandler) have the same calls to read, list,
+//! change, close, reopen, delete and comment. The builders of these calls are in
+//! [`tickets`](crate::tickets).
+//!
+//! Each call below works the same on `issues()` and on `pulls()`.
+//!
+//! # List
+//!
+//! Filter the tickets by state, author, labels and text. Set `per_page` to get
+//! more tickets in one call.
 //!
 //! ```no_run
-//! # async fn run(tangled: tangled::Tangled, core: tangled::RepoDid) -> tangled::Result<()> {
-//! let issues = tangled.repo(core).issues();
+//! use tangled::params::Direction;
+//! use tangled::repos::RepoHandler;
 //!
-//! issues
-//!     .update(42)
-//!     .title("Crash on push")
-//!     .add_labels(["bug"])
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let bugs = repo
+//!     .issues()
+//!     .list()
+//!     .labels(["bug"])
+//!     .query("crash")
+//!     .direction(Direction::Ascending)
+//!     .per_page(50)
 //!     .send()
 //!     .await?;
-//! issues.close(42).send().await?;
+//! for issue in &bugs {
+//!     println!("#{} {}", issue.rkey(), issue.title());
+//! }
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Update
+//!
+//! Change the title and the body of a ticket. An update that changes nothing
+//! returns [`Error::Unchanged`](crate::Error::Unchanged) and writes nothing.
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let written = repo
+//!     .issues()
+//!     .update(42)
+//!     .title("Crash on push")
+//!     .body("Steps: push a branch.")
+//!     .send()
+//!     .await?;
+//! println!("changed {}", written.uri);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Labels and assignees
+//!
+//! Add and remove labels by key or by name, and set the people who work on the
+//! ticket.
+//!
+//! ```no_run
+//! use tangled::Did;
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler, alice: Did) -> tangled::Result<()> {
+//! let written = repo
+//!     .issues()
+//!     .update(42)
+//!     .add_labels(["bug"])
+//!     .remove_labels(["needs triage"])
+//!     .assignees([alice])
+//!     .send()
+//!     .await?;
+//! println!("changed {}", written.uri);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Close and reopen
+//!
+//! Close a ticket, or open it again. `close` and `reopen` are `update` with a
+//! state.
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! repo.issues().close(42).send().await?;
+//! let written = repo
+//!     .pulls()
+//!     .reopen(17)
+//!     .send()
+//!     .await?;
+//! println!("reopened {}", written.uri);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Comments
+//!
+//! List the comments of a ticket. To write, change or delete a comment, use
+//! [`RepoHandler::comments`](crate::repos::RepoHandler::comments).
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let comments = repo
+//!     .pulls()
+//!     .comments(17)
+//!     .list()
+//!     .send()
+//!     .await?;
+//! for comment in &comments {
+//!     println!("{} at {}", comment.uri, comment.created_at);
+//! }
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Search across repositories
+//!
+//! Search the tickets of all repositories with the syntax of the search box.
+//!
+//! ```no_run
+//! use tangled::Tangled;
+//!
+//! # async fn run(tangled: Tangled) -> tangled::Result<()> {
+//! let found = tangled
+//!     .search()
+//!     .tickets("crash")
+//!     .send()
+//!     .await?;
+//! for ticket in &found {
+//!     println!("{} {}", ticket.uri, ticket.title());
+//! }
 //! # Ok(())
 //! # }
 //! ```

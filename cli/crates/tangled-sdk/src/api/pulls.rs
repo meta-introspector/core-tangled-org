@@ -1,18 +1,233 @@
 //! The pull request API.
 //!
-//! A pull request is a [`Ticket`](crate::models::Ticket) with a target branch,
-//! plus its [`Patch`](crate::models::Patch)es. See
-//! [`models::pulls`](crate::models::pulls). The calls to list, change, close
-//! and reopen pull requests are in [`tickets`](crate::tickets).
+//! This page shows all the calls on the pull requests of a repository. Get a
+//! [`PullHandler`] with
+//! [`RepoHandler::pulls`](crate::repos::RepoHandler#method.pulls). The calls take
+//! the number or the record key of the pull request (see
+//! [`Rkey`](crate::params::Rkey)). The calls that write need an account (see
+//! [`auth`](crate::auth)).
+//!
+//! # Pull requests are tickets
+//!
+//! Tangled keeps issues and pull requests in one record type: the ticket. A
+//! ticket with no target branch is an issue. A ticket with a target branch is a
+//! pull request. See [`models::tickets`](crate::models::tickets).
+//!
+//! Thus the [`IssueHandler`](crate::issues::IssueHandler) and the
+//! [`PullHandler`](crate::pulls::PullHandler) have the same calls to read, list,
+//! change, close, reopen, delete and comment. The builders of these calls are in
+//! [`tickets`](crate::tickets).
+//!
+//! A pull request also has patches: one [`Patch`](crate::models::Patch) for each
+//! version of its code. See [`patches`](crate::patches).
+//!
+//! # Create
+//!
+//! Open a pull request from two commits. The SDK writes the ticket and its first
+//! patch. The result has both records.
 //!
 //! ```no_run
-//! # async fn run() -> tangled::Result<()> {
-//! let tangled = tangled::instance();
-//! let pulls = tangled.repo(tangled.resolve_repo("tangled.org", "core").await?).pulls();
+//! use tangled::ObjectId;
+//! use tangled::repos::RepoHandler;
 //!
-//! let pull = pulls.read(17).send().await?;
-//! let patches = pulls.patches(17).list().send().await?;
-//! println!("{}: {} versions", pull.title(), patches.len());
+//! # async fn run(repo: RepoHandler, base: ObjectId, head: ObjectId) -> tangled::Result<()> {
+//! let created = repo
+//!     .pulls()
+//!     .create()
+//!     .title("Fix the crash on push")
+//!     .target_branch("main")
+//!     .base(base)
+//!     .head(head)
+//!     .source_branch("fix-push")
+//!     .send()
+//!     .await?;
+//! println!("opened #{} with patch {}", created.ticket.rkey(), created.patch.uri);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Read
+//!
+//! Read one pull request by its number. The pull request has the fields of a
+//! ticket and its target branch.
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let pull = repo
+//!     .pulls()
+//!     .read(17)
+//!     .send()
+//!     .await?;
+//! println!("{} into {}", pull.title(), pull.target_branch().unwrap_or("?"));
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # List
+//!
+//! List the pull requests of the repository. The newest pull requests come
+//! first. Only open pull requests come back if you do not set `states`. To get
+//! the next page, use [`Tangled::get_page`](crate::Tangled::get_page).
+//!
+//! ```no_run
+//! use tangled::models::TicketState;
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let page = repo
+//!     .pulls()
+//!     .list()
+//!     .states([TicketState::Completed])
+//!     .per_page(20)
+//!     .send()
+//!     .await?;
+//! for pull in &page {
+//!     println!("#{} {}", pull.rkey(), pull.title());
+//! }
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Update
+//!
+//! Change the title, the body, the labels or the assignees of a pull request.
+//! To change the code, push a new patch.
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let written = repo
+//!     .pulls()
+//!     .update(17)
+//!     .title("Fix the crash on push")
+//!     .add_labels(["bug"])
+//!     .send()
+//!     .await?;
+//! println!("changed {}", written.uri);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Close and reopen
+//!
+//! Close a pull request that will not merge, and reopen it to work on it again.
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let pulls = repo.pulls();
+//! pulls.close(17).send().await?;
+//! let written = pulls
+//!     .reopen(17)
+//!     .send()
+//!     .await?;
+//! println!("reopened {}", written.uri);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Merge
+//!
+//! `merge` merges the newest patch on the knot, then marks the pull request as
+//! merged. `mark_merged` only marks it, for code that is already on the target
+//! branch.
+//!
+//! ```no_run
+//! use tangled::models::MergeStyle;
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let merged = repo
+//!     .pulls()
+//!     .merge(17)
+//!     .style(MergeStyle::Merge)
+//!     .send()
+//!     .await?;
+//! println!("{} is now at {}", merged.branch, merged.target);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Delete
+//!
+//! Remove a pull request from the knot. The SDK reads the pull request first,
+//! so it deletes the version that it read.
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! repo.pulls()
+//!     .delete(17)
+//!     .send()
+//!     .await?;
+//! println!("deleted pull request #17");
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Patches
+//!
+//! Read the versions of the code of a pull request, and the diff of one
+//! version. See [`patches`](crate::patches).
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let patches = repo.pulls().patches(17);
+//! let latest = patches.latest().send().await?;
+//! let files = patches
+//!     .diff(latest.version)
+//!     .send()
+//!     .await?;
+//! println!("version {} changes {} files", latest.version, files.len());
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Comments
+//!
+//! Write a comment with the [`CommentHandler`](crate::comments::CommentHandler)
+//! of the repository, and list the comments of the pull request. See
+//! [`comments`](crate::comments).
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! repo.comments().create(17).body("Looks good.").send().await?;
+//! let comments = repo
+//!     .pulls()
+//!     .comments(17)
+//!     .list()
+//!     .send()
+//!     .await?;
+//! println!("pull request #17 has {} comments", comments.items.len());
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Search
+//!
+//! Search the pull requests of all repositories. See [`search`](crate::search).
+//!
+//! ```no_run
+//! use tangled::Tangled;
+//!
+//! # async fn run(tangled: Tangled) -> tangled::Result<()> {
+//! let found = tangled
+//!     .search()
+//!     .pulls("crash is:open")
+//!     .send()
+//!     .await?;
+//! for pull in &found {
+//!     println!("{} {}", pull.uri, pull.title());
+//! }
 //! # Ok(())
 //! # }
 //! ```

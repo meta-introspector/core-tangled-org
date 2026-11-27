@@ -1,4 +1,72 @@
 //! The API for the account of the client.
+//!
+//! This page shows all the calls on the account that the client is logged in
+//! with. Get a [`CurrentAuthHandler`] with [`Tangled::current`]. All calls need
+//! an account (see [`auth`](crate::auth)).
+//!
+//! # Account
+//!
+//! Get the DID, the handle and the PDS of the account.
+//!
+//! ```no_run
+//! use tangled::Tangled;
+//!
+//! # async fn run(tangled: Tangled) -> tangled::Result<()> {
+//! let me = tangled
+//!     .current()
+//!     .user()
+//!     .await?;
+//! let pds = tangled.current().pds().await?;
+//! println!("{} ({}) on {pds}", me.handle, me.did);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Service auth tokens
+//!
+//! Get a short-lived token that lets one service act for the account on one
+//! method. Services accept a token for at most
+//! [`MAX_SERVICE_AUTH_LIFETIME`].
+//!
+//! ```no_run
+//! use std::time::Duration;
+//!
+//! use tangled::{Tangled, did_web};
+//!
+//! # async fn run(tangled: Tangled) -> tangled::Result<()> {
+//! let token = tangled
+//!     .current()
+//!     .service_auth_token()
+//!     .audience(did_web::from_host("knot.example.com")?)
+//!     .method("org.tangled.repo.mintToken".parse().expect("a valid nsid"))
+//!     .expires_in(Duration::from_secs(60))
+//!     .send()
+//!     .await?;
+//! println!("for {} until {:?}", token.audience, token.expires);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Push tokens
+//!
+//! Get a token that lets git push over HTTP to a knot. Give the host that git
+//! pushes to. A git credential helper gives the token to git as the password.
+//!
+//! ```no_run
+//! use secrecy::ExposeSecret as _;
+//! use tangled::Tangled;
+//!
+//! # async fn run(tangled: Tangled) -> tangled::Result<()> {
+//! let token = tangled
+//!     .current()
+//!     .push_token("knot1.tangled.sh")
+//!     .send()
+//!     .await?;
+//! println!("username=x-tangled-token");
+//! println!("password={}", token.token.expose_secret());
+//! # Ok(())
+//! # }
+//! ```
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 

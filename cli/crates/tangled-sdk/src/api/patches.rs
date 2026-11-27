@@ -1,22 +1,70 @@
 //! The patch API.
 //!
 //! A pull request gets a new patch each time the author pushes a new version.
-//! The patches never change, so this API only lists and reads them. Version 0
-//! is the first patch.
+//! The patches never change, so this API only reads them. Version 0 is the first
+//! patch.
+//!
+//! This page shows all the calls on the patches of a pull request. Get a
+//! [`PatchHandler`] with
+//! [`PullHandler::patches`](crate::pulls::PullHandler#method.patches).
+//!
+//! # Read
+//!
+//! Read one version of the code, or the newest version with `latest`. A patch
+//! names its base and head commits.
 //!
 //! ```no_run
-//! # async fn run(pulls: tangled::pulls::PullHandler) -> tangled::Result<()> {
-//! let patches = pulls.patches(17);
+//! use tangled::repos::RepoHandler;
 //!
-//! let latest = patches.latest().send().await?;
-//! println!(
-//!     "{}: {}..{}",
-//!     latest.source_branch().unwrap_or("?"),
-//!     latest.base()?,
-//!     latest.head()?,
-//! );
-//! for file in patches.diff(latest.version).send().await? {
-//!     println!("{file:?}");
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let latest = repo
+//!     .pulls()
+//!     .patches(17)
+//!     .latest()
+//!     .send()
+//!     .await?;
+//! println!("version {}: {}..{}", latest.version, latest.base()?, latest.head()?);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # List
+//!
+//! List all the versions of a pull request, oldest first.
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let versions = repo
+//!     .pulls()
+//!     .patches(17)
+//!     .list()
+//!     .send()
+//!     .await?;
+//! for patch in &versions {
+//!     println!("version {} from {:?}", patch.version, patch.source_branch());
+//! }
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Diff
+//!
+//! Get the changed files of one version from the knot.
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let files = repo
+//!     .pulls()
+//!     .patches(17)
+//!     .diff(1)
+//!     .send()
+//!     .await?;
+//! for file in &files {
+//!     println!("{} -> {}", file.lhs_src.path, file.rhs_src.path);
 //! }
 //! # Ok(())
 //! # }

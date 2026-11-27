@@ -11,47 +11,103 @@
 //!
 //! # Create
 //!
+//! Write a comment on an issue or a pull request. Give the number of the
+//! ticket. The body is markdown.
+//!
 //! ```no_run
-//! # async fn run(repo: tangled::repos::RepoHandler) -> tangled::Result<()> {
-//! repo.comments().create(42).body("Fixed in 1.2.").send().await?;
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let written = repo
+//!     .comments()
+//!     .create(42)
+//!     .body("Fixed in 1.2.")
+//!     .send()
+//!     .await?;
+//! println!("commented {}", written.uri);
 //! # Ok(())
 //! # }
 //! ```
 //!
 //! # Reply
 //!
+//! Reply to a comment. The reply is on the same ticket as the comment.
+//!
 //! ```no_run
-//! # async fn run(repo: tangled::repos::RepoHandler, comment: tangled::AtUri) -> tangled::Result<()> {
-//! repo.comments().create(42).body("Thanks!").reply_to(comment).send().await?;
+//! use tangled::AtUri;
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler, comment: AtUri) -> tangled::Result<()> {
+//! let written = repo
+//!     .comments()
+//!     .create(42)
+//!     .body("Thanks!")
+//!     .reply_to(comment)
+//!     .send()
+//!     .await?;
+//! println!("replied {}", written.uri);
 //! # Ok(())
 //! # }
 //! ```
 //!
 //! # List
 //!
-//! The oldest comments come first.
+//! List the comments of one ticket. The oldest comments come first.
 //!
 //! ```no_run
-//! # async fn run(repo: tangled::repos::RepoHandler) -> tangled::Result<()> {
-//! let comments = repo.pulls().comments(17).list().send().await?;
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let comments = repo
+//!     .pulls()
+//!     .comments(17)
+//!     .list()
+//!     .per_page(50)
+//!     .send()
+//!     .await?;
+//! for comment in &comments {
+//!     println!("{} at {}", comment.uri, comment.created_at);
+//! }
 //! # Ok(())
 //! # }
 //! ```
 //!
 //! # Update
 //!
+//! Change the body of a comment. Give its record key, or a comment from a list.
+//! The SDK keeps the images that the new body still refers to.
+//!
 //! ```no_run
-//! # async fn run(repo: tangled::repos::RepoHandler) -> tangled::Result<()> {
-//! repo.comments().update("3mabc").body("Fixed in 1.3.").send().await?;
+//! use tangled::models::Comment;
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler, comment: Comment) -> tangled::Result<()> {
+//! let written = repo
+//!     .comments()
+//!     .update(&comment)
+//!     .body("Fixed in 1.3.")
+//!     .send()
+//!     .await?;
+//! println!("changed {}", written.uri);
 //! # Ok(())
 //! # }
 //! ```
 //!
 //! # Delete
 //!
+//! Remove a comment from the knot. The SDK reads the comment first, so it
+//! deletes the version that it read.
+//!
 //! ```no_run
-//! # async fn run(repo: tangled::repos::RepoHandler) -> tangled::Result<()> {
-//! repo.comments().delete("3mabc").send().await?;
+//! use tangled::models::Comment;
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler, comment: Comment) -> tangled::Result<()> {
+//! repo.comments()
+//!     .delete(&comment)
+//!     .send()
+//!     .await?;
+//! println!("deleted {}", comment.uri);
 //! # Ok(())
 //! # }
 //! ```

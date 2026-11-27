@@ -5,50 +5,175 @@
 //! no CI data, so all calls here go to the spindle. See
 //! [`models::pipelines`](crate::models::pipelines) for the data.
 //!
-//! The calls that read need no account. [`cancel`](PipelineHandler#method.cancel),
-//! [`approve`](PipelineHandler#method.approve),
-//! [`retry`](PipelineHandler#method.retry) and
-//! [`trigger`](PipelineHandler#method.trigger) need an account with push
-//! access to the repository.
+//! This page shows all the calls on the pipelines of a repository. Get a
+//! [`PipelineHandler`] with
+//! [`RepoHandler::pipelines`](crate::repos::RepoHandler#method.pipelines). The
+//! calls that read need no account. The calls that change a pipeline need an
+//! account with push access to the repository.
+//!
+//! # List
+//!
+//! List the pipelines of the repository. The newest pipelines come first.
 //!
 //! ```no_run
-//! # async fn run() -> tangled::Result<()> {
-//! let tangled = tangled::instance();
-//! let pipelines = tangled.repo(tangled.resolve_repo("tangled.org", "core").await?).pipelines();
+//! use tangled::repos::RepoHandler;
 //!
-//! // The newest pipelines first.
-//! let page = pipelines.list().per_page(10).send().await?;
-//! for pipeline in &page {
-//!     println!("{} on {}", pipeline.id, pipeline.commit);
-//!     for run in &pipeline.workflows {
-//!         println!("  {}: {}", run.display_name(), run.status);
-//!     }
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let newest = repo
+//!     .pipelines()
+//!     .list()
+//!     .per_page(10)
+//!     .send()
+//!     .await?;
+//! for pipeline in &newest {
+//!     println!("{} on {}: success {}", pipeline.id, pipeline.commit, pipeline.is_success());
 //! }
+//! # Ok(())
+//! # }
+//! ```
 //!
-//! // One pipeline, with all its workflows.
-//! let pipeline = pipelines.read("3mabc2xyz").send().await?;
-//! if let Some(build) = pipeline.workflow("build") {
-//!     println!("build took {:?}", build.duration());
+//! # Read
+//!
+//! Read one pipeline by its id. A pipeline has one run for each workflow.
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let pipeline = repo
+//!     .pipelines()
+//!     .read("3mabc2xyz")
+//!     .send()
+//!     .await?;
+//! for run in &pipeline.workflows {
+//!     println!("{}: {:?}", run.display_name(), run.status);
 //! }
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Workflow definitions
+//!
+//! Get the workflows that the repository defines at a ref.
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let definitions = repo
+//!     .pipelines()
+//!     .definitions()
+//!     .git_ref("main")
+//!     .send()
+//!     .await?;
+//! for definition in &definitions {
+//!     println!("{}", definition.id);
+//! }
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Trigger
+//!
+//! Start a pipeline by hand on a commit. Only the workflows with the manual
+//! trigger can start by hand.
+//!
+//! ```no_run
+//! use tangled::ObjectId;
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler, head: ObjectId) -> tangled::Result<()> {
+//! let started = repo
+//!     .pipelines()
+//!     .trigger()
+//!     .commit(head)
+//!     .workflows(["deploy"])
+//!     .send()
+//!     .await?;
+//! println!("started {:?}", started.pipelines);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Cancel
+//!
+//! Stop a pipeline that is running.
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! repo.pipelines()
+//!     .cancel("3mabc2xyz")
+//!     .send()
+//!     .await?;
+//! println!("cancelled 3mabc2xyz");
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Approve
+//!
+//! Let a pipeline run that waits for approval, for example a pipeline of a pull
+//! request from a fork.
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! repo.pipelines()
+//!     .approve("3mabc2xyz")
+//!     .send()
+//!     .await?;
+//! println!("approved 3mabc2xyz");
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Retry
+//!
+//! Run the workflows of a pipeline again. The spindle makes a new pipeline.
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let rerun = repo
+//!     .pipelines()
+//!     .retry("3mabc2xyz")
+//!     .workflows(["test"])
+//!     .send()
+//!     .await?;
+//! println!("new pipeline {rerun}");
 //! # Ok(())
 //! # }
 //! ```
 //!
 //! # Logs
 //!
-//! With the `events` feature, [`workflows`](PipelineHandler#method.workflows)
-//! gives a [`WorkflowHandler`] that streams the log of a workflow:
+//! Follow the log of a workflow. This needs the `events` feature. The stream
+//! gives one [`LogFrame`](crate::models::pipelines::LogFrame) for each step and
+//! line.
 //!
 //! ```no_run
 //! # #[cfg(feature = "events")]
-//! # async fn run(pipelines: tangled::pipelines::PipelineHandler) -> tangled::Result<()> {
-//! use futures::TryStreamExt as _;
+//! use futures::StreamExt as _;
+//! # #[cfg(feature = "events")]
 //! use tangled::models::pipelines::LogFrame;
+//! # #[cfg(feature = "events")]
+//! use tangled::repos::RepoHandler;
 //!
-//! let mut log = pipelines.workflows("3mabc2xyz").logs("build").send().await?;
-//! while let Some(frame) = log.try_next().await? {
-//!     match frame {
-//!         LogFrame::Step(step) => println!("== step {}: {}", step.step, step.content),
+//! # #[cfg(feature = "events")]
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let mut log = repo
+//!     .pipelines()
+//!     .workflows("3mabc2xyz")
+//!     .logs("build")
+//!     .send()
+//!     .await?;
+//! while let Some(frame) = log.next().await {
+//!     match frame? {
+//!         LogFrame::Step(step) => println!("== {}", step.content),
 //!         LogFrame::Line(line) => println!("{}", line.content),
 //!         _ => {}
 //!     }

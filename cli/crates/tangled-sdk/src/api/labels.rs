@@ -3,21 +3,140 @@
 //! A repository defines its labels as records on its knot. A ticket refers to
 //! a label by the record key of its definition: the **label key**. The SDK
 //! makes the key from the name, for example `good first issue` has the key
-//! `good-first-issue`.
+//! `good-first-issue`. The calls that take labels accept a label key or a label
+//! name.
 //!
-//! [`LabelHandler`] lists, creates, reads, changes and deletes the label
-//! definitions of a repository. To change the labels of a ticket, use
-//! [`update`](crate::issues::IssueHandler#method.update) on the ticket. The calls
-//! that take labels accept a label key or a label name.
+//! This page shows all the calls on the label definitions of a repository. Get a
+//! [`LabelHandler`] with
+//! [`RepoHandler::labels`](crate::repos::RepoHandler#method.labels).
+//!
+//! # Create
+//!
+//! Define a new label for the repository. The name is required. The color is a
+//! hex color.
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let written = repo
+//!     .labels()
+//!     .create()
+//!     .name("good first issue")
+//!     .color("#2da44e")
+//!     .send()
+//!     .await?;
+//! println!("defined {}", written.rkey());
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Read
+//!
+//! Read one definition by its key or its name.
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let bug = repo
+//!     .labels()
+//!     .read("bug")
+//!     .send()
+//!     .await?;
+//! println!("{} has the color {:?}", bug.name, bug.color);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # List
+//!
+//! List all the definitions of the repository.
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let definitions = repo
+//!     .labels()
+//!     .list()
+//!     .per_page(100)
+//!     .send()
+//!     .await?;
+//! for label in &definitions {
+//!     println!("{} ({})", label.name, label.key);
+//! }
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Update
+//!
+//! Change the name or the color of a label. The key stays the same, so the
+//! tickets keep the label.
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let written = repo
+//!     .labels()
+//!     .update("bug")
+//!     .name("defect")
+//!     .color("#d73a4a")
+//!     .send()
+//!     .await?;
+//! println!("changed {}", written.uri);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Delete
+//!
+//! Remove a definition from the knot.
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! repo.labels()
+//!     .delete("bug")
+//!     .send()
+//!     .await?;
+//! println!("deleted the label bug");
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Labels on a ticket
+//!
+//! Change the labels of a ticket with `update` on the ticket.
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let written = repo
+//!     .issues()
+//!     .update(42)
+//!     .add_labels(["bug"])
+//!     .send()
+//!     .await?;
+//! println!("labelled {}", written.uri);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Show the labels of a ticket
 //!
 //! A ticket only has the keys of its labels. To show the names and the
 //! colors, get the definitions of the repository, then match them up with
 //! [`Ticket::labels`](crate::models::Ticket::labels):
 //!
 //! ```no_run
-//! # async fn run(tangled: tangled::Tangled, core: tangled::RepoDid) -> tangled::Result<()> {
-//! let repo = tangled.repo(core);
+//! use tangled::repos::RepoHandler;
 //!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
 //! let definitions = repo.labels().list().per_page(100).send().await?;
 //! let issue = repo.issues().read(42).send().await?;
 //! for label in issue.labels(&definitions.items) {

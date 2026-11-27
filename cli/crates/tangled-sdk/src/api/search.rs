@@ -1,4 +1,69 @@
 //! The search API.
+//!
+//! This page shows all the calls of search. Get a [`SearchHandler`] with
+//! [`Tangled::search`]. The query is free text plus `key:value` qualifiers, with
+//! the syntax of the search box of the Tangled web app. The builders have the same
+//! filters as [`IssueHandler::list`](crate::issues::IssueHandler#method.list).
+//!
+//! # Issues and pull requests
+//!
+//! Search all tickets: issues and pull requests together.
+//!
+//! ```no_run
+//! use tangled::Tangled;
+//!
+//! # async fn run(tangled: Tangled) -> tangled::Result<()> {
+//! let tickets = tangled
+//!     .search()
+//!     .tickets("crash")
+//!     .per_page(20)
+//!     .send()
+//!     .await?;
+//! for ticket in &tickets {
+//!     println!("{} {}", ticket.uri, ticket.title());
+//! }
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Issues
+//!
+//! Search only issues. Set `repo` to search in one repository.
+//!
+//! ```no_run
+//! use tangled::{RepoDid, Tangled};
+//!
+//! # async fn run(tangled: Tangled, core: RepoDid) -> tangled::Result<()> {
+//! let issues = tangled
+//!     .search()
+//!     .issues("crash label:bug")
+//!     .repo(core)
+//!     .send()
+//!     .await?;
+//! println!("{} issues match", issues.items.len());
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Pull requests
+//!
+//! Search only pull requests.
+//!
+//! ```no_run
+//! use tangled::Tangled;
+//!
+//! # async fn run(tangled: Tangled) -> tangled::Result<()> {
+//! let pulls = tangled
+//!     .search()
+//!     .pulls("crash is:open")
+//!     .send()
+//!     .await?;
+//! for pull in &pulls {
+//!     println!("{} into {:?}", pull.title(), pull.target_branch());
+//! }
+//! # Ok(())
+//! # }
+//! ```
 
 use crate::api::tickets::{ListTickets, ListTicketsBuilder, list_tickets_builder};
 use crate::client::Tangled;

@@ -1,15 +1,108 @@
 //! The repository API.
 //!
+//! This page shows all the calls on a repository. Get a [`RepoHandler`] with
+//! [`Tangled::repo`]. It takes the DID of the repository. To find the DID from the
+//! owner and the name, use [`Tangled::resolve_repo`].
+//!
+//! # Resolve
+//!
+//! Find the DID of a repository from its owner and its name, then get the
+//! handler of that repository.
+//!
 //! ```no_run
-//! # async fn run() -> tangled::Result<()> {
-//! let tangled = tangled::instance();
-//! let repo = tangled.repo(tangled.resolve_repo("tangled.org", "core").await?);
+//! use tangled::Tangled;
 //!
-//! let info = repo.get().send().await?;
-//! println!("{} is on the knot {}", info.name, info.knot()?);
+//! # async fn run(tangled: Tangled) -> tangled::Result<()> {
+//! let did = tangled
+//!     .resolve_repo("tangled.org", "core")
+//!     .await?;
+//! let repo = tangled.repo(did);
+//! println!("{repo:?}");
+//! # Ok(())
+//! # }
+//! ```
 //!
-//! let open = repo.issues().list().send().await?;
-//! let labels = repo.labels().list().send().await?;
+//! # Read
+//!
+//! Get the repository from the appview: its name, its knot, its spindle and its
+//! manifest.
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let info = repo
+//!     .get()
+//!     .send()
+//!     .await?;
+//! println!("{} on {}", info.name, info.knot()?);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Update
+//!
+//! Change the manifest of the repository. It needs the account of the owner. An
+//! empty value removes the field.
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let written = repo
+//!     .update()
+//!     .description("A git forge")
+//!     .website("https://tangled.org")
+//!     .add_topics(["git", "atproto"])
+//!     .send()
+//!     .await?;
+//! println!("changed {}", written.uri);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Issues, pull requests, comments, labels and pipelines
+//!
+//! A repository handler makes the handlers for the parts of the repository.
+//! Making a handler sends no request.
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let issues = repo.issues();
+//! let pulls = repo.pulls();
+//! let open = issues.list().send().await?;
+//! let merged = pulls
+//!     .list()
+//!     .states([tangled::models::TicketState::Completed])
+//!     .send()
+//!     .await?;
+//! println!("{} open issues, {} merged pulls", open.items.len(), merged.items.len());
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Events
+//!
+//! Follow the changes to the repository as they happen. This needs the `events`
+//! feature. See [`events`](crate::events).
+//!
+//! ```no_run
+//! # #[cfg(feature = "events")]
+//! use futures::StreamExt as _;
+//! # #[cfg(feature = "events")]
+//! use tangled::repos::RepoHandler;
+//!
+//! # #[cfg(feature = "events")]
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let mut stream = repo
+//!     .events()
+//!     .subscribe()
+//!     .await?;
+//! while let Some(event) = stream.next().await {
+//!     println!("{:?}", event?);
+//! }
 //! # Ok(())
 //! # }
 //! ```

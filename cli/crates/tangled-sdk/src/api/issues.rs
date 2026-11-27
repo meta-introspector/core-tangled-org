@@ -1,16 +1,188 @@
 //! The issue API.
 //!
-//! An issue is a [`Ticket`](crate::models::Ticket) with no target branch. See
-//! [`models::tickets`](crate::models::tickets) for what a ticket is. The calls
-//! to list, change, close and reopen issues are in [`tickets`](crate::tickets).
+//! This page shows all the calls on the issues of a repository. Get an
+//! [`IssueHandler`] with
+//! [`RepoHandler::issues`](crate::repos::RepoHandler#method.issues). The calls take
+//! the number or the record key of the issue (see
+//! [`Rkey`](crate::params::Rkey)). The calls that write need an account (see
+//! [`auth`](crate::auth)).
+//!
+//! # Issues are tickets
+//!
+//! Tangled keeps issues and pull requests in one record type: the ticket. A
+//! ticket with no target branch is an issue. A ticket with a target branch is a
+//! pull request. See [`models::tickets`](crate::models::tickets).
+//!
+//! Thus the [`IssueHandler`](crate::issues::IssueHandler) and the
+//! [`PullHandler`](crate::pulls::PullHandler) have the same calls to read, list,
+//! change, close, reopen, delete and comment. The builders of these calls are in
+//! [`tickets`](crate::tickets).
+//!
+//! # Create
+//!
+//! Write a new issue on the knot of the repository. The title is required. The
+//! result has the record key, which is also the number of the issue.
 //!
 //! ```no_run
-//! # async fn run() -> tangled::Result<()> {
-//! let tangled = tangled::instance();
-//! let issues = tangled.repo(tangled.resolve_repo("tangled.org", "core").await?).issues();
+//! use tangled::repos::RepoHandler;
 //!
-//! let issue = issues.read(42).send().await?;
-//! println!("{} by {}", issue.title(), issue.author.name());
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let written = repo
+//!     .issues()
+//!     .create()
+//!     .title("It crashes on push")
+//!     .body("Push a branch with a long name.")
+//!     .labels(["bug"])
+//!     .send()
+//!     .await?;
+//! println!("opened issue #{}", written.rkey());
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Read
+//!
+//! Read one issue by its number. The issue has the title, the body, the author
+//! and the state.
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let issue = repo
+//!     .issues()
+//!     .read(42)
+//!     .send()
+//!     .await?;
+//! println!("{} by {} ({:?})", issue.title(), issue.author.name(), issue.state);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # List
+//!
+//! List the issues of the repository. The newest issues come first. Only open
+//! issues come back if you do not set `states`. To get the next page, use
+//! [`Tangled::get_page`](crate::Tangled::get_page).
+//!
+//! ```no_run
+//! use tangled::models::TicketState;
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let page = repo
+//!     .issues()
+//!     .list()
+//!     .states([TicketState::Open, TicketState::Closed])
+//!     .labels(["bug"])
+//!     .per_page(20)
+//!     .send()
+//!     .await?;
+//! for issue in &page {
+//!     println!("#{} {}", issue.rkey(), issue.title());
+//! }
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Update
+//!
+//! Change the title, the body, the labels or the assignees of an issue. The
+//! fields that you do not set stay the same.
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let written = repo
+//!     .issues()
+//!     .update(42)
+//!     .title("Crash on push")
+//!     .add_labels(["bug"])
+//!     .remove_labels(["needs triage"])
+//!     .send()
+//!     .await?;
+//! println!("changed {}", written.uri);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Close and reopen
+//!
+//! Close an issue when the work is done, and reopen it if the problem comes
+//! back.
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! let issues = repo.issues();
+//! issues.close(42).send().await?;
+//! let written = issues
+//!     .reopen(42)
+//!     .send()
+//!     .await?;
+//! println!("reopened {}", written.uri);
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Delete
+//!
+//! Remove an issue from the knot. The SDK reads the issue first, so it deletes
+//! the version that it read.
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! repo.issues()
+//!     .delete(42)
+//!     .send()
+//!     .await?;
+//! println!("deleted issue #42");
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Comments
+//!
+//! Write a comment with the [`CommentHandler`](crate::comments::CommentHandler)
+//! of the repository, and list the comments of the issue. See
+//! [`comments`](crate::comments).
+//!
+//! ```no_run
+//! use tangled::repos::RepoHandler;
+//!
+//! # async fn run(repo: RepoHandler) -> tangled::Result<()> {
+//! repo.comments().create(42).body("Fixed in 1.2.").send().await?;
+//! let comments = repo
+//!     .issues()
+//!     .comments(42)
+//!     .list()
+//!     .send()
+//!     .await?;
+//! println!("issue #42 has {} comments", comments.items.len());
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Search
+//!
+//! Search the issues of all repositories. See [`search`](crate::search).
+//!
+//! ```no_run
+//! use tangled::Tangled;
+//!
+//! # async fn run(tangled: Tangled) -> tangled::Result<()> {
+//! let found = tangled
+//!     .search()
+//!     .issues("crash label:bug")
+//!     .send()
+//!     .await?;
+//! for issue in &found {
+//!     println!("{} {}", issue.uri, issue.title());
+//! }
 //! # Ok(())
 //! # }
 //! ```
