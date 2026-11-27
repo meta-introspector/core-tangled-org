@@ -42,6 +42,7 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
     let mut commits = 0;
     let mut failed = 0;
     let mut policies = 0;
+    let mut spindles = 0;
     {
         let _guard = state.cob_locks.meta();
         match state.repos.open_meta(&state.knot_did) {
@@ -75,6 +76,10 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
                         Ok(appended) => policies += usize::from(appended),
                         Err(()) => failed += 1,
                     }
+                    match reconcile_spindle(state, &git, &did, &signer) {
+                        Ok(appended) => spindles += usize::from(appended),
+                        Err(()) => failed += 1,
+                    }
                     crate::grants::noted(
                         crate::grants::sync_collaborators(state, &git, &did, None),
                         knot_record::grant::GrantCollection::Collaborator,
@@ -89,19 +94,25 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
             }
         }
     }
-    if policies > 0 {
+    if policies + spindles > 0 {
         match state.index.refresh_registry() {
             Ok(()) => {}
             Err(error) => {
                 tracing::warn!(
                     %error,
-                    "the registry projection wouldn't refresh after policy rows were reconciled"
+                    "the registry projection wouldn't refresh after policy or spindle rows were reconciled"
                 );
                 failed += 1;
             }
         }
     }
-    tracing::info!(commits, failed, policies, "atproto surfaces enabled");
+    tracing::info!(
+        commits,
+        failed,
+        policies,
+        spindles,
+        "atproto surfaces enabled"
+    );
     failed
 }
 
@@ -212,6 +223,72 @@ fn reconcile_policy<H: HttpTransport, C: Clock>(
                 repo = did.as_str(),
                 %error,
                 "the registry's contribution policy row wouldn't follow the manifest record"
+            );
+            Err(())
+        }
+    }
+}
+
+// the outbox only sends to the spindle the registry lists. the registry row has to
+// follow a manifest that points to a new one
+pub(crate) fn reconcile_spindle<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    git: &Repo,
+    did: &RepoDid,
+    signer: &dyn Signer,
+) -> Result<bool, ()> {
+    let declared = match crate::refrecords::get_repo_spindle(git) {
+        Ok(declared) => declared,
+        Err(error) => {
+            tracing::warn!(
+                repo = did.as_str(),
+                %error,
+                "the manifest record wouldn't read, so the registry's spindle row stays put"
+            );
+            return Ok(false);
+        }
+    };
+    let owner = match (state.index.owner_of(did), state.index.spindle_of(did)) {
+        (Resolved::Ready(Some(owner)), Resolved::Ready(current)) if current != declared => owner,
+        (Resolved::Ready(Some(_)), Resolved::Ready(_)) => return Ok(false),
+        _ => {
+            tracing::warn!(
+                repo = did.as_str(),
+                "the registry projection is warming or lost this repo, so its spindle row stays put"
+            );
+            return Ok(false);
+        }
+    };
+    let meta = state.repos.open_meta(&state.knot_did).map_err(|error| {
+        tracing::warn!(
+            repo = did.as_str(),
+            %error,
+            "the meta repo wouldn't open, so the spindle row stays put"
+        );
+    })?;
+    let _guard = state.cob_locks.meta();
+    let home = CobHome::from(&state.knot_did);
+    match crate::repos::set_spindle_in_registry(
+        &meta,
+        &home,
+        owner,
+        did,
+        declared,
+        signer,
+        state.now(),
+    ) {
+        Ok(()) => {
+            tracing::info!(
+                repo = did.as_str(),
+                "the registry's spindle row now follows the manifest record"
+            );
+            Ok(true)
+        }
+        Err(error) => {
+            tracing::warn!(
+                repo = did.as_str(),
+                %error,
+                "the registry's spindle row wouldn't follow the manifest record"
             );
             Err(())
         }

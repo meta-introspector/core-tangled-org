@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use knot_atproto::{Atproto, AtprotoError, PointerAuthorizer, ServiceAuth, SpindleAnswer};
+use knot_index::Resolved;
 use knot_resource::{FileMode, atomic_write_bytes};
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{RepoDid, ServiceDid, UnixSeconds};
@@ -285,6 +286,73 @@ impl Outbox {
             .retain(|spindle, _| spindles.contains(spindle));
     }
 
+    /// queued pushes for a deleted repo, or one that now points to another spindle, are dropped
+    pub(crate) fn drop_unnamed(&self, names: impl Fn(&RepoDid, &ServiceDid) -> Resolved<bool>) {
+        let mut inner = self.inner.lock().expect("outbox lock isn't poisoned");
+        let unnamed: HashSet<u64> = inner
+            .entries
+            .iter()
+            .filter(|entry| !inner.in_flight.contains_key(&entry.id))
+            .filter(|entry| names(&entry.repo, &entry.spindle) == Resolved::Ready(false))
+            .map(|entry| entry.id)
+            .collect();
+        self.drop_named(&mut inner, &unnamed);
+    }
+
+    /// a claimed entry only goes out while its repo still points to the spindle. an index that
+    /// can't say yet backs off without counting a failure
+    pub(crate) fn admit(&self, entry: &Entry, named: Resolved<bool>, now: Instant) -> bool {
+        if named == Resolved::Ready(true) {
+            return true;
+        }
+        let mut inner = self.inner.lock().expect("outbox lock isn't poisoned");
+        inner.in_flight.remove(&entry.id);
+        if named == Resolved::Ready(false) {
+            self.drop_named(&mut inner, &HashSet::from([entry.id]));
+            return false;
+        }
+        let (failures, since) = inner
+            .backoff
+            .get(&entry.id)
+            .map_or((0, now), |held| (held.failures, held.since));
+        let retry_at = now + self.limits.backoff_base;
+        inner.backoff.insert(
+            entry.id,
+            Backoff {
+                failures,
+                retry_at,
+                since,
+            },
+        );
+        false
+    }
+
+    fn drop_named(&self, inner: &mut Inner, unnamed: &HashSet<u64>) {
+        if unnamed.is_empty() {
+            return;
+        }
+        for entry in inner
+            .entries
+            .iter()
+            .filter(|entry| unnamed.contains(&entry.id))
+        {
+            tracing::warn!(
+                repo = entry.repo.as_str(),
+                ref_name = entry.ref_name.as_str(),
+                spindle = entry.spindle.as_str(),
+                "the repo no longer names this spindle, so its push event is dropped"
+            );
+        }
+        for id in unnamed {
+            if let Some(pusher) = inner.pushers.remove(id) {
+                let _ = pusher.send(None);
+            }
+        }
+        inner.entries.retain(|entry| !unnamed.contains(&entry.id));
+        Self::prune_backoff(inner);
+        self.persist(inner);
+    }
+
     fn drop_entry(&self, inner: &mut Inner, id: u64) {
         inner.entries.retain(|queued| queued.id != id);
         Self::prune_backoff(inner);
@@ -339,7 +407,7 @@ impl Outbox {
     }
 
     // only the oldest entry per lane goes out because a repo's events stay in order
-    fn claim_due(&self, now: Instant, wall: UnixSeconds) -> Vec<Entry> {
+    pub(crate) fn claim_due(&self, now: Instant, wall: UnixSeconds) -> Vec<Entry> {
         let mut inner = self.inner.lock().expect("outbox lock isn't poisoned");
         self.expire(&mut inner, wall);
         let mut busy: HashMap<&ServiceDid, usize> = HashMap::new();
@@ -516,7 +584,24 @@ async fn guarded(
     }
 }
 
-async fn attempt<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>, entry: Entry) {
+fn names<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    repo: &RepoDid,
+    spindle: &ServiceDid,
+) -> Resolved<bool> {
+    state
+        .index
+        .spindle_of(repo)
+        .map(|named| named.is_some_and(|named| named.as_str() == spindle.as_str()))
+}
+
+pub(crate) async fn attempt<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>, entry: Entry) {
+    // a switch or delete can land between the claim and this send
+    let named = names(&state, &entry.repo, &entry.spindle);
+    if !state.outbox.admit(&entry, named, Instant::now()) {
+        state.outbox.wake.notify_one();
+        return;
+    }
     let delivery = {
         let (state, entry) = (Arc::clone(&state), entry.clone());
         async move {
@@ -543,6 +628,7 @@ pub async fn run<H: HttpTransport, C: Clock>(
     let mut deliveries = JoinSet::new();
     loop {
         let (now, wall) = (Instant::now(), state.now());
+        outbox.drop_unnamed(|repo, spindle| names(&state, repo, spindle));
         for entry in outbox.claim_due(now, wall) {
             deliveries.spawn(attempt(Arc::clone(&state), entry));
         }
@@ -938,6 +1024,36 @@ mod tests {
         );
         let left = queued_refs(&outbox);
         assert_eq!(left, ["refs/heads/first", "refs/heads/second"]);
+    }
+
+    #[test]
+    fn a_claimed_event_waits_while_the_index_cant_say_who_its_spindle_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let outbox = outbox(dir.path());
+        enqueue(&outbox, SPINDLE, "refs/heads/main", START_SECS);
+        let (t0, wall) = (Instant::now(), UnixSeconds::new(START_SECS));
+        let claimed = outbox.claim_due(t0, wall).remove(0);
+        assert!(!outbox.admit(&claimed, Resolved::Warming, t0));
+        assert_eq!(queued_refs(&outbox), ["refs/heads/main"], "it stays queued");
+        assert!(
+            outbox.claim_due(t0, wall).is_empty(),
+            "and isn't claimed straight back"
+        );
+        let again = outbox.claim_due(t0 + limits().backoff_base, wall);
+        assert_eq!(refs(&again), ["refs/heads/main"]);
+        assert!(outbox.admit(&again[0], Resolved::Ready(true), t0));
+    }
+
+    #[test]
+    fn a_claimed_event_whose_repo_stopped_naming_its_spindle_is_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let outbox = outbox(dir.path());
+        enqueue(&outbox, SPINDLE, "refs/heads/main", START_SECS);
+        enqueue(&outbox, SPINDLE, "refs/heads/next", START_SECS);
+        let (t0, wall) = (Instant::now(), UnixSeconds::new(START_SECS));
+        let claimed = outbox.claim_due(t0, wall).remove(0);
+        assert!(!outbox.admit(&claimed, Resolved::Ready(false), t0));
+        assert_eq!(queued_refs(&outbox), ["refs/heads/next"]);
     }
 
     #[test]

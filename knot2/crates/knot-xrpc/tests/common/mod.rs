@@ -1574,7 +1574,11 @@ fn did_doc(
             "type": "TangledKnot", "serviceEndpoint": knot}));
     }
     services.extend(extra.iter().map(|(id, endpoint)| {
-        serde_json::json!({ "id": id, "type": "TangledIndexer", "serviceEndpoint": endpoint })
+        let kind = match id.as_str() {
+            "#tangled_spindle" => "TangledSpindle",
+            _ => "TangledIndexer",
+        };
+        serde_json::json!({ "id": id, "type": kind, "serviceEndpoint": endpoint })
     }));
     serde_json::json!({
         "id": did.as_str(),
@@ -1826,6 +1830,15 @@ pub fn committed_repo(
 }
 
 pub fn name_spindle(world: &World, repo: &RepoDid, spindle: Option<&AccountDid>) {
+    name_spindle_of(world, &owner(), repo, spindle)
+}
+
+pub fn name_spindle_of(
+    world: &World,
+    owner: &AccountDid,
+    repo: &RepoDid,
+    spindle: Option<&AccountDid>,
+) {
     let meta = Repo::open(&world.state.meta_path).unwrap();
     let store = CobStore::new(&meta);
     let object = store.list::<RepoRegistryCob>().unwrap()[0];
@@ -1835,7 +1848,7 @@ pub fn name_spindle(world: &World, repo: &RepoDid, spindle: Option<&AccountDid>)
         &CobHome::from(&world.state.knot_did),
         object,
         Spindle {
-            owner: OwnerDid::from(owner()),
+            owner: OwnerDid::from(owner.clone()),
             repo: repo.clone(),
             spindle: spindle.map(|did| ServiceDid::new(did.as_str()).unwrap()),
         },

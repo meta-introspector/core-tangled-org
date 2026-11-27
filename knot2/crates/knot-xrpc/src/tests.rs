@@ -4136,6 +4136,37 @@ async fn the_manifest_moves_a_repos_spindle_in_the_index() {
 }
 
 #[tokio::test]
+async fn a_push_event_claimed_before_a_spindle_switch_never_goes_out() {
+    let world = World::new();
+    world.grandfather(MEMBER_HOST);
+    let repo_did = create_registered_repo(&world, "mussel").await;
+    let spindle = |name: &str| ServiceDid::new(format!("did:web:{name}.test")).unwrap();
+    let name_spindle = |name: &'static str| {
+        put_manifest_as(&world, &world.member, &repo_did, move |record| {
+            record["spindle"] = json!(spindle(name))
+        })
+    };
+    assert_eq!(name_spindle("ci").await.0, StatusCode::OK);
+    let event = json!({"event": {"ref": "refs/heads/main"}});
+    let outbox = &world.state.outbox;
+    drop(outbox.enqueue_all(
+        &spindle("ci"),
+        &repo_did,
+        vec![("refs/heads/main".to_string(), event)],
+        world.state.now(),
+    ));
+    let claimed = outbox.claim_due(std::time::Instant::now(), world.state.now());
+    assert_eq!(claimed.len(), 1);
+
+    assert_eq!(name_spindle("other").await.0, StatusCode::OK);
+    crate::outbox::attempt(Arc::clone(&world.state), claimed[0].clone()).await;
+    assert!(
+        outbox.queued().is_empty(),
+        "the old spindle's event is dropped rather than delivered or retried"
+    );
+}
+
+#[tokio::test]
 async fn create_repo_registers_the_spindle_it_names() {
     let world = World::new();
     world.grandfather(MEMBER_HOST);

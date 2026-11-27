@@ -546,6 +546,7 @@ async fn seed_repo<H: HttpTransport, C: Clock>(
             .await?
         }
     };
+    follow_manifest_spindle(state, &repo_did).await?;
     let results = commit_seeded(state, &repo_did, records, deletes).await?;
     Ok((
         http::StatusCode::OK,
@@ -556,6 +557,25 @@ async fn seed_repo<H: HttpTransport, C: Clock>(
         }),
     )
         .into_response())
+}
+
+// a seeded manifest is written verbatim. its spindle never reaches the registry on its own
+async fn follow_manifest_spindle<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    repo: &RepoDid,
+) -> Result<(), XrpcError> {
+    let signer = state.secrets.signer(&state.knot_did)?;
+    let (state, grant) = (Arc::clone(state), ReadGrant::internal(repo.clone()));
+    run_blocking(move || {
+        let _guard = state.cob_locks.repo(grant.repo());
+        let git = state.repos.open(&grant)?;
+        // a failed reconcile doesn't fail the seed, the boot reconcile retries it
+        if crate::materialize::reconcile_spindle(&state, &git, grant.repo(), &signer) == Ok(true) {
+            state.index.refresh_registry()?;
+        }
+        Ok(())
+    })
+    .await
 }
 
 #[derive(Deserialize)]

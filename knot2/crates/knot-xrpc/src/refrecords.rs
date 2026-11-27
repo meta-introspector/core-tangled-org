@@ -235,7 +235,7 @@ fn push_event_body(
     serde_json::json!({ "repo": did, "event": event })
 }
 
-fn get_repo_spindle(repo: &Repo) -> Result<Option<ServiceDid>, String> {
+pub(crate) fn get_repo_spindle(repo: &Repo) -> Result<Option<ServiceDid>, String> {
     #[derive(serde::Deserialize)]
     struct Manifest {
         spindle: Option<ServiceDid>,
