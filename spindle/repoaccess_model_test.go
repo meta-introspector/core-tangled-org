@@ -90,6 +90,7 @@ type accessScenario struct {
 	cronT        accessTest
 	cronRuns     []cronResult
 	newKnots     func() *knotclient.Client
+	privateEra   []models.PipelineId
 	sequence     int
 	clock        *modelClock
 	plc          *plcOutage
@@ -758,6 +759,7 @@ func (m *accessScenario) repoPrivate(repo syntax.DID) bool {
 func (m *accessScenario) queued(id models.PipelineId, repo, actor, coActor syntax.DID, blocked bool) {
 	private := m.repoPrivate(repo)
 	if private {
+		m.privateEra = append(m.privateEra, id)
 		m.runs[repo].private++
 	} else {
 		m.runs[repo].public++
@@ -1197,6 +1199,7 @@ func (m *accessScenario) probePerson(t accessTest, actor syntax.DID) {
 			}
 		}
 	}
+	m.probeProvenance(t, actor)
 }
 
 func (m *accessScenario) publish(t accessTest) {
@@ -2145,6 +2148,45 @@ func (m *accessScenario) restart(t accessTest, crashMidClaim bool) {
 		var claimed bool
 		if err := d.QueryRow(`select claimed from jobs where pipeline_id = ?`, queued.id).Scan(&claimed); err != nil || claimed {
 			t.Fatalf("run %s queued before the restart: claimed %v (%v), want it back on the queue", queued.id, claimed, err)
+		}
+	}
+}
+
+// after publish a private-era run reads, to anyone but a live member, exactly like a run that never existed
+func (m *accessScenario) probeProvenance(t accessTest, actor syntax.DID) {
+	view, public := m.seen[testRepoDid]
+	if !public || !view.served || len(m.privateEra) == 0 {
+		return
+	}
+	const method = org_tangled.CiGetPipelineNSID
+	id := m.privateEra[m.sequence%len(m.privateEra)]
+	get := func(token string, pipeline models.PipelineId) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, "/"+method+"?"+url.Values{"repo": {testRepoDid.String()}, "pipeline": {pipeline.String()}}.Encode(), nil)
+		if token != "" {
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
+		w := httptest.NewRecorder()
+		m.router.ServeHTTP(w, r)
+		return w
+	}
+	tokens := map[string]bool{"": false, m.userToken(t, actor, method): false}
+	if minted := m.mintAt(t, testRepoDid, actor, method, time.Minute); minted != "" {
+		tokens[minted] = m.liveHistory(testRepoDid, actor)
+	}
+	for token, history := range tokens {
+		got := get(token, id)
+		if history {
+			if got.Code != http.StatusOK {
+				t.Fatalf("live member %s lost private-era run %s: %d %s", actor, id, got.Code, got.Body)
+			}
+			continue
+		}
+		if token != "" && m.blockedActor(actor) {
+			continue
+		}
+		missing := get(token, "3mzzzzzzzzzzz")
+		if missing.Code != http.StatusNotFound || got.Code != missing.Code || !reflect.DeepEqual(got.Header(), missing.Header()) || !bytes.Equal(got.Body.Bytes(), missing.Body.Bytes()) {
+			t.Fatalf("%s read private-era run %s after publish: %d %s; a missing run: %d %s", actor, id, got.Code, got.Body, missing.Code, missing.Body)
 		}
 	}
 }
