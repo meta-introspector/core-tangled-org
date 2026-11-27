@@ -569,6 +569,18 @@ impl Rig {
     }
 }
 
+fn knot_doc(name: &str, home: &TestKnot) -> Value {
+    json!({
+        "@context": ["https://www.w3.org/ns/did/v1"],
+        "id": plc(name),
+        "service": [{
+            "id": "#tangled_knot",
+            "type": "TangledKnot",
+            "serviceEndpoint": home.url,
+        }],
+    })
+}
+
 async fn world() -> Option<World> {
     world_at(Arc::new(SystemClock::new())).await
 }
@@ -618,18 +630,7 @@ async fn world_at_with_notify(
         ("foreign", &other_knot),
         ("drift", &other_knot),
     ] {
-        docs.lock().unwrap().insert(
-            plc(name),
-            json!({
-                "@context": ["https://www.w3.org/ns/did/v1"],
-                "id": plc(name),
-                "service": [{
-                    "id": "#tangled_knot",
-                    "type": "TangledKnot",
-                    "serviceEndpoint": home.url,
-                }],
-            }),
-        );
+        docs.lock().unwrap().insert(plc(name), knot_doc(name, home));
     }
     let hosts = Arc::new(Mutex::new(vec![knot.host(), other_knot.host()]));
     let host_outage = Arc::new(Outage::default());
@@ -780,6 +781,14 @@ impl World {
 
     fn knot_url(&self) -> String {
         format!("{}/", self.knot.url)
+    }
+
+    /// the repo's did doc names `home` from now on
+    fn move_to(&self, name: &str, home: &TestKnot) {
+        self.docs
+            .lock()
+            .unwrap()
+            .insert(plc(name), knot_doc(name, home));
     }
 
     async fn expire(&self, repo: &Did) {
@@ -1378,6 +1387,35 @@ async fn a_renewal_from_a_knot_the_repo_moved_off_takes_it_from_its_new_knot() {
     assert_eq!(held.len(), 1);
     assert_eq!(held[0].knot, format!("{}/", world.other_knot.url));
     assert_eq!(world.tip(&foreign, "refs/heads/main"), tip);
+}
+
+#[tokio::test]
+async fn a_host_round_doesnt_renew_a_repo_from_a_knot_it_moved_off() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (reef, ..) = world.leased("reef");
+    world.notify(changed("reef")).await;
+    world.synced().await;
+    let soon = DateTime::from_timestamp(Utc::now().timestamp() + 30, 0).unwrap();
+    world
+        .db
+        .renew_private_repo(&reef, &world.knot_url(), Some(soon))
+        .await
+        .unwrap();
+    world.layout.set_lease(&reef, Some(soon));
+    // the old knot keeps listing reef with a fresh lease after its did doc names the other knot
+    world.move_to("reef", &world.other_knot);
+
+    world.worker.shared.round().await;
+
+    let held = world.db.private_repos().await.unwrap();
+    assert_eq!(
+        held[0].lease_expires_at,
+        Some(soon),
+        "the old knot renewed reef"
+    );
+    assert!(!world.layout.leased(&reef, soon + TimeDelta::seconds(1)));
 }
 
 #[tokio::test]

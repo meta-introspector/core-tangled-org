@@ -802,6 +802,10 @@ impl Shared {
                 continue;
             }
             listed.insert(&space.did);
+            if held_here && self.moved_off(host, &space.did).await {
+                self.queue_moved(&space.did).await;
+                continue;
+            }
             self.hold(host, space, held_here, &run).await;
         }
         if complete {
@@ -829,6 +833,13 @@ impl Shared {
         knot_host(&self.directory, did, self.policy)
             .await
             .is_ok_and(|home| &home != host)
+    }
+
+    /// only the knot a repo's did doc names can renew it, sync_repo moves it there
+    async fn queue_moved(&self, did: &Did) {
+        if let Err(error) = self.db.queue_private_repo(did).await {
+            warn!(repo = %did, %error, "queueing a moved repo failed");
+        }
     }
 
     /// knots send no notice when a lease renews
@@ -884,11 +895,8 @@ impl Shared {
             match listed.get(&repo) {
                 Some(&expires_at) if expires_at.is_none_or(|expiry| expiry > now) => {
                     self.unreached().remove(&repo);
-                    // only the knot its did doc names can renew it, sync_repo moves it there
                     if self.moved_off(&host, &repo).await {
-                        if let Err(error) = self.db.queue_private_repo(&repo).await {
-                            warn!(%repo, %error, "queueing a moved repo failed");
-                        }
+                        self.queue_moved(&repo).await;
                         continue;
                     }
                     let _commit = self.commit.lock().await;
