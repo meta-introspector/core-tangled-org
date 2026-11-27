@@ -57,6 +57,7 @@ struct PrivateSpace {
     derived: Derived,
     noticed: u64,
     synced: u64,
+    synced_at: Option<DateTime<Utc>>,
     held: Vec<Settlement>,
 }
 
@@ -77,6 +78,7 @@ impl PrivateSpace {
             derived: Derived::default(),
             noticed: 0,
             synced: 0,
+            synced_at: None,
             held: Vec::new(),
         }
     }
@@ -624,8 +626,10 @@ impl PrivateIndex {
     }
 
     pub fn caught_up(&self, repo: &Did<DefaultStr>, noticed: u64) {
+        let now = self.now();
         if let Some(space) = self.spaces.write().get_mut(repo) {
             space.synced = space.synced.max(noticed);
+            space.synced_at = Some(now);
             if space.settled() {
                 space
                     .held
@@ -633,6 +637,15 @@ impl PrivateIndex {
                     .for_each(|settlement| self.settlements.settle(settlement));
             }
         }
+    }
+
+    pub fn synced_before(&self, at: DateTime<Utc>) -> Vec<Did<DefaultStr>> {
+        self.spaces
+            .read()
+            .iter()
+            .filter(|(_, space)| space.synced_at.is_none_or(|synced| synced <= at))
+            .map(|(repo, _)| repo.clone())
+            .collect()
     }
 
     pub fn unsettled(&self) -> Vec<Did<DefaultStr>> {

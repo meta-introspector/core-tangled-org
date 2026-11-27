@@ -887,6 +887,29 @@ async fn hits(server: &MockServer, endpoint: &str) -> usize {
 }
 
 #[tokio::test]
+async fn a_lease_granted_again_whose_notice_got_lost_is_taken_within_the_hour() {
+    // keep knot and pocket bound or wiremock's pool can hand one of them to mirror
+    let Fixture {
+        server: _knot,
+        worker,
+        index,
+        clock,
+        pocket: _pocket,
+        ..
+    } = fixture(json!({"spaces": []}), json!({"ops": []})).await;
+    let mirror = mirror_holding_the_space().await;
+    let worker = through(&mirror, worker);
+    worker.tick().await;
+    assert!(index.contains(&did(REPO)));
+
+    worker.handle(SpaceNotice::Gone(vec![did(REPO)])).await;
+    assert!(!index.contains(&did(REPO)));
+    clock.advance(Duration::from_secs(3_600));
+    worker.tick().await;
+    assert!(index.contains(&did(REPO)));
+}
+
+#[tokio::test]
 async fn a_change_to_a_known_space_reads_only_that_space() {
     let fixture = fixture(live_space(), json!({"ops": []})).await;
     seed(&fixture.server).await;
@@ -948,6 +971,26 @@ async fn an_expired_lease_stops_serving_before_the_next_tick() {
 
     fixture.clock.advance(Duration::from_secs(86_400 + 1));
     assert!(!viewed(|| fixture.index.permits(&repo, Some(&did(OWNER)))).await);
+}
+
+#[tokio::test]
+async fn a_change_whose_notice_got_lost_is_pulled_within_the_hour() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+    let repo = did(REPO);
+    assert!(viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await);
+
+    ops_page(
+        &fixture.server,
+        json!({"ops": [op("delete", COLLABORATOR, PEER)]}),
+        2,
+    )
+    .await;
+    fixture.clock.advance(Duration::from_secs(3_600));
+    fixture.worker.tick().await;
+    assert!(!viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await);
+    assert!(viewed(|| fixture.index.permits(&repo, Some(&did(OWNER)))).await);
 }
 
 #[tokio::test]

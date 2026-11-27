@@ -73,6 +73,8 @@ const REPROVE: Duration = NOT_DECLARED_MAX;
 // the index stops reading a space at its lease end, so a renewal must be seen before it
 const RENEW_AHEAD: TimeDelta = TimeDelta::minutes(10);
 const TICK: Duration = Duration::from_secs(60);
+// a lost notice is the only word of a write, so every space is pulled again this often
+const RESYNC: TimeDelta = TimeDelta::hours(1);
 const REGISTER_TIMEOUT: Duration = Duration::from_secs(15);
 const HOME_RETRY_FIRST: Duration = Duration::from_secs(1);
 const HOME_RETRY_MAX: Duration = Duration::from_secs(16);
@@ -338,7 +340,8 @@ pub struct SyncWorker {
     notices: mpsc::Sender<SpaceNotice>,
     inbox: Option<mpsc::Receiver<SpaceNotice>>,
     dirty: Mutex<HashMap<Did<DefaultStr>, Option<HomeRetry>>>,
-    recalled: AtomicBool,
+    /// when the mirror last listed what it holds. a grant whose notice got lost shows up there
+    recalled: Mutex<Option<DateTime<Utc>>>,
 }
 
 impl SyncWorker {
@@ -373,7 +376,7 @@ impl SyncWorker {
             notices,
             inbox: Some(inbox),
             dirty: Mutex::new(HashMap::new()),
-            recalled: AtomicBool::new(false),
+            recalled: Mutex::new(None),
         }
     }
 
@@ -495,13 +498,18 @@ impl SyncWorker {
     }
 
     pub async fn tick(&self) {
-        if self.register_with_mirror().await || !self.recalled.load(Ordering::Relaxed) {
+        let due = self
+            .recalled
+            .lock()
+            .is_none_or(|recalled| recalled <= self.now() - RESYNC);
+        if self.register_with_mirror().await || due {
             self.recall().await;
         }
         self.retire_published();
         self.refresh_expired().await;
         // a notice whose queue was full still locked its space
         self.mark_dirty(self.index.unsettled());
+        self.mark_dirty(self.index.synced_before(self.now() - RESYNC));
         self.catch_up().await;
     }
 
@@ -553,12 +561,12 @@ impl SyncWorker {
     pub async fn recall(&self) {
         match self.held_by_mirror().await {
             Ok(repos) => {
-                self.recalled.store(true, Ordering::Relaxed);
+                *self.recalled.lock() = Some(self.now());
                 self.note(SpaceNotice::Changed(repos));
                 self.catch_up().await;
             }
             Err(error) => {
-                self.recalled.store(false, Ordering::Relaxed);
+                *self.recalled.lock() = None;
                 warn!(%error, "the mirror didn't list its private repos, asking again next tick")
             }
         }
