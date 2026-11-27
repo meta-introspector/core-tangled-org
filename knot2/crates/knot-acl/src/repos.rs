@@ -198,7 +198,7 @@ pub fn read_grant_by_path(
 pub enum Recheck {
     Allowed,
     Revoked,
-    // the index couldn't say, which a fresh attempt would answer with a retryable failure too
+    // the index is still warming, and the client should retry instead of getting refused
     Unavailable,
 }
 
@@ -212,7 +212,15 @@ impl Recheck {
     }
 }
 
-// a push grant is taken before the body arrives, so this rereads it right before the refs move
+// owners don't depend on the collaborator list, which may not be readable
+pub fn owns(index: &Index, repo: &RepoDid, who: &AccountDid) -> bool {
+    index
+        .owner_of(repo)
+        .ready_or_default()
+        .is_some_and(|owner| AccountDid::from(owner) == *who)
+}
+
+// the grant is older than the body, and it gets checked again right before the refs move
 pub fn still_pushes(acl: &impl Acl, index: &Index, grant: &PushGrant) -> Recheck {
     let repo = grant.repo();
     let listed = index.ensure_collaborators(repo).is_ok();
@@ -221,13 +229,8 @@ pub fn still_pushes(acl: &impl Acl, index: &Index, grant: &PushGrant) -> Recheck
         Resolved::Ready(None) => return Recheck::Revoked,
         Resolved::Warming => return Recheck::Unavailable,
     }
-    // an owner's right doesn't come from the collaborator list, so it needn't be readable
-    let owns = index
-        .owner_of(repo)
-        .ready_or_default()
-        .is_some_and(|owner| AccountDid::from(owner) == *grant.pusher());
     match push_grant(acl, index, grant.read(), grant.pusher()) {
-        Some(_) if listed || owns => Recheck::Allowed,
+        Some(_) if listed || owns(index, repo, grant.pusher()) => Recheck::Allowed,
         _ if !listed => Recheck::Unavailable,
         _ => Recheck::Revoked,
     }

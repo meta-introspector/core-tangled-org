@@ -14,8 +14,8 @@ mod viewer;
 
 pub use lfs::{Lfs, RepoLfs, RepoLfsWriter, StillAllowed};
 pub use repos::{
-    ContributeGrant, PushGrant, ReadGrant, Repos, Social, fork_import_grant, push_grant,
-    Recheck, read_grant, read_grant_by_path, still_pushes,
+    ContributeGrant, PushGrant, ReadGrant, Recheck, Repos, Social, fork_import_grant, owns,
+    push_grant, read_grant, read_grant_by_path, still_pushes,
 };
 pub use viewer::{
     Admitted, IndexerRefused, ListedIndexer, Member, NamedSpindle, Viewer, knot_indexer,
@@ -899,7 +899,7 @@ mod tests {
             let held = |who: &str| push_grant(&warm_acl, &warm, &read, &acc(who)).unwrap();
             let (owner, collaborator) = (held("nel"), held("lyna"));
 
-            // a second roster makes the list unreadable until someone repairs it
+            // a second create on the roster makes the list unreadable to a cold index
             seed(
                 &roster,
                 &CobHome::from(&squid),

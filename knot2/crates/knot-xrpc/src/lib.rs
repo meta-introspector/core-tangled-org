@@ -1474,7 +1474,12 @@ pub(crate) async fn authorize_push<H: HttpTransport, C: Clock>(
     read: &ReadGrant,
     denied: &str,
 ) -> Result<PushGrant, XrpcError> {
-    project_collaborators(state, read.repo()).await?;
+    // a list that can't be read only stops those whose right comes from it
+    if let Err(error) = project_collaborators(state, read.repo()).await
+        && !knot_acl::owns(&state.index, read.repo(), actor)
+    {
+        return Err(error);
+    }
     let acl = knot_acl::KnotAcl::new(&state.admins, state.admission, &state.index);
     knot_acl::push_grant(&acl, &state.index, read, actor)
         .ok_or_else(|| XrpcError::forbidden(denied))
