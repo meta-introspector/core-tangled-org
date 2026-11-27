@@ -169,6 +169,22 @@ func (c *Client) CloneURL(k Knot, repo syntax.DID) string {
 	return fmt.Sprintf("%s/%s", c.base(k), repo)
 }
 
+func (c *Client) ReadManifest(ctx context.Context, primary Knot, repo syntax.DID, foster string) (org_tangled.RepoManifest, Knot, error) {
+	var manifest org_tangled.RepoManifest
+	err := c.GetRecord(ctx, primary, repo, org_tangled.RepoManifestNSID, ManifestRkey, &manifest)
+	if !errors.Is(err, ErrNotFound) || foster == "" {
+		return manifest, primary, err
+	}
+	u, parseErr := url.Parse(foster)
+	if parseErr != nil || u.Host == "" {
+		return manifest, primary, fmt.Errorf("foster knot %q isn't a usable url", foster)
+	}
+	fallback := Knot{Host: u.Host, Scheme: u.Scheme}
+	manifest = org_tangled.RepoManifest{}
+	err = c.GetRecord(ctx, fallback, repo, org_tangled.RepoManifestNSID, ManifestRkey, &manifest)
+	return manifest, fallback, err
+}
+
 func (c *Client) GetRecord(ctx context.Context, k Knot, repo syntax.DID, collection syntax.NSID, rkey string, out any) error {
 	return c.GetRecordAt(ctx, k, repo, collection, rkey, "", out)
 }

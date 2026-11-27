@@ -107,12 +107,12 @@ func refreshAfter(err error) bool {
 	return errors.Is(err, ErrRefused) && !errors.Is(err, ErrAuthorityUnavailable)
 }
 
-func (a *Access) observeManifest(ctx context.Context, did syntax.DID, anonymous bool) (knotclient.Knot, *db.Repo, bool, func(), error) {
+func (a *Access) observeManifest(ctx context.Context, did syntax.DID, anonymous, legacy bool) (knotclient.Knot, *db.Repo, bool, func(), error) {
 	knot, release, err := a.observeKnot(ctx, did, anonymous)
 	if err != nil {
 		return knotclient.Knot{}, nil, false, nil, err
 	}
-	repo, private, err := a.manifestAt(ctx, knot, did)
+	repo, private, err := a.manifestAtLegacy(ctx, knot, did, legacy)
 	if !anonymous && refreshAfter(err) {
 		next, resolveErr := a.knots.KnotOfFresh(ctx, did)
 		if resolveErr != nil {
@@ -126,7 +126,7 @@ func (a *Access) observeManifest(ctx context.Context, did syntax.DID, anonymous 
 			if err != nil {
 				return knotclient.Knot{}, nil, false, nil, err
 			}
-			repo, private, err = a.manifestAt(ctx, knot, did)
+			repo, private, err = a.manifestAtLegacy(ctx, knot, did, legacy)
 		}
 	}
 	if err != nil {

@@ -2,10 +2,10 @@ package spindle
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -43,17 +43,7 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 		return nil, nil
 	}
 
-	var manifest org_tangled.RepoManifest
-	src := k
-	err = s.knots.GetRecord(ctx, k, repoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, &manifest)
-	if errors.Is(err, knotclient.ErrNotFound) && s.cfg.Server.FosterKnot != "" {
-		foster, ok := knotAt(s.cfg.Server.FosterKnot)
-		if !ok {
-			return nil, fmt.Errorf("foster knot %q isn't a usable url", s.cfg.Server.FosterKnot)
-		}
-		src = foster
-		err = s.knots.GetRecord(ctx, foster, repoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, &manifest)
-	}
+	manifest, src, err := s.knots.ReadManifest(ctx, k, repoDid, s.cfg.Server.FosterKnot)
 	if errors.Is(err, knotclient.ErrNotFound) {
 		deleted, err := s.knots.RepoDeleted(ctx, k, repoDid)
 		if err != nil && !errors.Is(err, knotclient.ErrNotFound) {
@@ -89,6 +79,30 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 		return settle(func() (func() error, error) { return s.forgetRepo(ctx, repoDid, reason) })
 	}
 
+	retainPublic := func() (*db.Repo, error) {
+		if private {
+			return nil, nil
+		}
+		_, err := turn.apply(func() error {
+			stored, err := s.db.GetRepoByDid(repoDid)
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			marked, err := s.db.IsRepoPrivate(repoDid)
+			if err != nil {
+				return err
+			}
+			if marked || stored.Owner != owner || stored.Knot != k.Host {
+				return nil
+			}
+			return s.db.ConfirmPublicRepo(*stored)
+		})
+		return nil, err
+	}
+
 	// private repos have no pds declaration, the owner tells us with declareRepo
 	if private {
 		declarer, err := s.db.RepoDeclarer(repoDid)
@@ -105,7 +119,7 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 		case errors.Is(err, knotclient.ErrNotFound):
 			// a rename can leave no declaration for a bit, forgetting would lose the old name
 			l.Info("owner has no declaration for this repo yet, keeping it as it is", "owner", owner, "rkey", rkey)
-			return nil, nil
+			return retainPublic()
 		case err != nil:
 			return nil, fmt.Errorf("reading declaration %s/%s: %w", owner, rkey, err)
 		case declared != repoDid:
@@ -128,7 +142,7 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 	}
 	if !enrolled {
 		l.Warn("rejecting repo: owner isn't admitted", "owner", owner)
-		return nil, nil
+		return retainPublic()
 	}
 
 	repo = &db.Repo{Knot: k.Host, Owner: owner, Rkey: rkey, RepoDid: repoDid, Name: name, CreatedAt: manifest.CreatedAt}
@@ -361,14 +375,6 @@ func (s *Spindle) dropIfStoredKnot(ctx context.Context, k knotclient.Knot, repoD
 		return s.forgetRepo(ctx, repoDid, "manifest missing on the knot")
 	}
 	return s.claimWipeIfRows(ctx, repoDid, "repo deleted on the knot")
-}
-
-func knotAt(endpoint string) (knotclient.Knot, bool) {
-	u, err := url.Parse(endpoint)
-	if err != nil || u.Host == "" {
-		return knotclient.Knot{}, false
-	}
-	return knotclient.Knot{Host: u.Host, Scheme: u.Scheme}, true
 }
 
 // a missing declaration comes back as knotclient.ErrNotFound

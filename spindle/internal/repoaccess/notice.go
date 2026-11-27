@@ -35,6 +35,9 @@ func (a *Access) KnotNotice(ctx context.Context, did syntax.DID, token serviceau
 	ctx, cancel := context.WithTimeout(ctx, observationLimit)
 	defer cancel()
 	knot, err := a.knots.AuthorityKnot(ctx, did)
+	if err == nil && knot.Did != issuer {
+		knot, err = a.knots.KnotOfFresh(ctx, did)
+	}
 	if err != nil || knot.Did != issuer || !a.now().Before(token.ExpiresAt()) {
 		return KnotNotice{}, ErrRefused
 	}

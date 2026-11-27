@@ -343,7 +343,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 
 	spindle.res = idresolver.DefaultResolver(cfg.Server.PlcUrl)
 	guarded := knotclient.HTTPClient(cfg.Server.Dev)
-	spindle.knots = knotclient.New(idresolver.DocumentDirectory(cfg.Server.PlcUrl), guarded, cfg.Server.Dev).SignedBy(signer)
+	spindle.knots = knotclient.New(idresolver.AuthorityDirectory(cfg.Server.PlcUrl), guarded, cfg.Server.Dev).SignedBy(signer)
 	spindle.wh = webhook.New(d, cfg.Server.Dev, pauseGate(d, &cfg.Server), webhook.WithSendAuthority(spindle.repoAccess().DeliveryWebhook))
 	spindle.scheduler = newPipelineScheduler(spindle)
 

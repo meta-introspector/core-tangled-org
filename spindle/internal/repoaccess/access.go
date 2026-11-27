@@ -271,7 +271,7 @@ func (a *Access) observe(ctx context.Context, did, actor syntax.DID, requireMemb
 	if privacy != nil && *privacy && (!allowPrivate || anonymous) {
 		return refuse()
 	}
-	knot, repo, private, release, err := a.observeManifest(ctx, did, anonymous)
+	knot, repo, private, release, err := a.observeManifest(ctx, did, anonymous, privacy != nil && !*privacy)
 	if err != nil {
 		if service {
 			return scope{}, err
@@ -353,7 +353,7 @@ func (a *Access) liveKnownHistoryMember(ctx context.Context, did, actor, enrolle
 	}
 	ctx, cancel := context.WithTimeout(ctx, observationLimit)
 	defer cancel()
-	knot, repo, private, release, err := a.observeManifest(ctx, did, false)
+	knot, repo, private, release, err := a.observeManifest(ctx, did, false, false)
 	if err != nil {
 		return false
 	}
@@ -434,11 +434,22 @@ func (a *Access) manifest(ctx context.Context, did syntax.DID) (knotclient.Knot,
 }
 
 func (a *Access) manifestAt(ctx context.Context, knot knotclient.Knot, did syntax.DID) (*db.Repo, bool, error) {
-	var m org_tangled.RepoManifest
-	err := a.knots.GetRecord(ctx, knot, did, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, &m)
+	return a.manifestAtLegacy(ctx, knot, did, false)
+}
+
+func (a *Access) manifestAtLegacy(ctx context.Context, knot knotclient.Knot, did syntax.DID, legacy bool) (*db.Repo, bool, error) {
+	foster := ""
+	if legacy {
+		foster = a.server.FosterKnot
+	}
+	m, src, err := a.knots.ReadManifest(ctx, knot, did, foster)
 	if err != nil {
 		return nil, false, authorityFailure(err)
 	}
+	if src != knot && m.Visibility != nil && *m.Visibility == "private" {
+		return nil, false, ErrRefused
+	}
+
 	if m.Declaration == nil || m.Spindle == nil || *m.Spindle != a.server.Did().String() {
 		return nil, false, ErrRefused
 	}
