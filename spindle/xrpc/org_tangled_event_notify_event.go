@@ -56,7 +56,7 @@ func (x *Xrpc) handleOrgTangledEventNotifyEvent(w http.ResponseWriter, r *http.R
 
 	notice, err := x.Access.KnotNotice(r.Context(), repo, serviceauth.VerifiedFromContext(r.Context()), input.Event.EventPush)
 	if errors.Is(err, repoaccess.ErrAuthorityUnavailable) {
-		writeError(w, xrpcerr.XrpcError{Tag: "Unavailable", Message: "repo authority temporarily unavailable"}, http.StatusServiceUnavailable)
+		writeAuthorityUnavailable(w)
 		return
 	}
 	if err != nil {

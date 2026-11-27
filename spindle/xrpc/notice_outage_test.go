@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/bluesky-social/indigo/atproto/identity"
@@ -20,7 +21,10 @@ func (d brokenNoticeDirectory) LookupDID(context.Context, syntax.DID) (*identity
 func TestKnotNoticeDirectoryOutageIsRetryable(t *testing.T) {
 	f := newNotifyFixture(t)
 	f.x.Knots = knotclient.New(brokenNoticeDirectory{f.dir}, http.DefaultClient, false)
-	if w := f.post(t, f.goodToken(t), pushBody(notifyRepo)); w.Code != http.StatusServiceUnavailable || len(f.ev.calls) != 0 {
-		t.Fatalf("directory outage: %d %s (%d dispatches), want a retry without dispatch", w.Code, w.Body.String(), len(f.ev.calls))
+	w := f.post(t, f.goodToken(t), pushBody(notifyRepo))
+	if w.Code != http.StatusServiceUnavailable ||
+		!strings.Contains(w.Body.String(), `"error":"AuthorityUnavailable"`) ||
+		len(f.ev.calls) != 0 {
+		t.Fatalf("directory outage: %d %s (%d dispatches), want 503 AuthorityUnavailable without dispatch", w.Code, w.Body.String(), len(f.ev.calls))
 	}
 }

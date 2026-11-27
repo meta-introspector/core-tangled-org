@@ -352,8 +352,8 @@ func TestCollaboratorCheckWhenTheKnotIsDown(t *testing.T) {
 				switch {
 				case private && got != missing:
 					t.Errorf("knot down: %s got %s, missing gets %s", actor, got, missing)
-				case !private && (!strings.HasPrefix(got, "503 ") || !strings.Contains(got, "Unavailable")):
-					t.Errorf("knot down: %s got %s on a public repo, want a retryable 503", actor, got)
+				case !private && (!strings.HasPrefix(got, "503 ") || !strings.Contains(got, `"error":"AuthorityUnavailable"`)):
+					t.Errorf("knot down: %s got %s on a public repo, want 503 AuthorityUnavailable", actor, got)
 				}
 			}
 		})
