@@ -1439,6 +1439,11 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 	}); err != nil {
 		return err
 	}
+	if err := orm.RunMigration(conn, logger, "confirmed-public-enrollment", func(tx *sql.Tx) error {
+		return addColumnIfMissing(tx, "repos", "confirmed_public", "integer not null default 0")
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 

@@ -1,0 +1,305 @@
+package repoaccess
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/bluesky-social/indigo/atproto/syntax"
+	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/spindle/config"
+	"tangled.org/core/spindle/db"
+	"tangled.org/core/spindle/knotclient"
+	"tangled.org/core/spindle/observability"
+	"tangled.org/core/xrpc/serviceauth"
+)
+
+var (
+	ErrRefused      = errors.New("repo not found")
+	ErrPublicDenied = errors.New("access denied")
+)
+
+const observationLimit = 10 * time.Second
+
+type Principal struct{ token serviceauth.Verified }
+
+func VerifiedPrincipal(token serviceauth.Verified) Principal { return Principal{token: token} }
+
+func (p Principal) resolve(repo, aud syntax.DID, method syntax.NSID, now time.Time) (syntax.DID, error) {
+	issuer := p.token.Issuer()
+	if issuer == "" {
+		return "", nil
+	}
+	if p.token.Audience() != aud || p.token.Method() != method || !now.Before(p.token.ExpiresAt()) {
+		return "", ErrRefused
+	}
+	if issuer != repo {
+		return issuer, nil
+	}
+	person := p.token.Controller()
+	if person == "" || person == repo {
+		return "", ErrRefused
+	}
+	return person, nil
+}
+
+type ReadGrant struct {
+	scope     scope
+	principal Principal
+}
+type PushGrant struct{ scope scope }
+type SettingsGrant struct{ scope scope }
+type RunGrant struct{ scope scope }
+
+type scope struct {
+	access  *Access
+	repo    db.Repo
+	actor   syntax.DID
+	private bool
+	method  syntax.NSID
+	until   time.Time
+}
+
+type Refresher interface {
+	RefreshRepo(context.Context, syntax.DID) error
+}
+
+type Access struct {
+	db                         *db.DB
+	knots                      *knotclient.Client
+	server                     config.Server
+	now                        func() time.Time
+	refresh                    Refresher
+	privateSlots, unknownSlots chan struct{}
+}
+
+func New(d *db.DB, knots *knotclient.Client, server config.Server, refresh Refresher, now func() time.Time) *Access {
+	if now == nil {
+		now = time.Now
+	}
+	return &Access{db: d, knots: knots, server: server, now: now, refresh: refresh,
+		privateSlots: make(chan struct{}, 32), unknownSlots: make(chan struct{}, 2)}
+}
+
+func refuse() (scope, error) { return scope{}, ErrRefused }
+
+func (a *Access) scope(ctx context.Context, did syntax.DID, p Principal, method syntax.NSID, requireMember bool) (scope, error) {
+	if a == nil || a.db == nil {
+		return refuse()
+	}
+	actor, err := p.resolve(did, a.server.Did(), method, a.now())
+	if err != nil || (requireMember && actor == "") {
+		return refuse()
+	}
+	s, err := a.observe(ctx, did, actor, requireMember, false)
+	if err != nil {
+		return scope{}, err
+	}
+	s.method = method
+	if end := p.token.ExpiresAt(); !end.IsZero() && end.Before(s.until) {
+		s.until = end
+	}
+	if !a.now().Before(s.until) {
+		return refuse()
+	}
+	return s, nil
+}
+
+func (a *Access) Read(ctx context.Context, did syntax.DID, p Principal, method syntax.NSID) (ReadGrant, error) {
+	switch method {
+	case org_tangled.CiGetPipelineNSID, org_tangled.CiQueryPipelinesNSID, org_tangled.CiSubscribePipelineLogsNSID,
+		org_tangled.CiGetWorkflowDefinitionNSID, org_tangled.CiListWorkflowDefinitionsNSID:
+	default:
+		return ReadGrant{}, ErrRefused
+	}
+	s, err := a.scope(ctx, did, p, method, false)
+	return ReadGrant{scope: s, principal: p}, err
+}
+
+func (a *Access) Push(ctx context.Context, did syntax.DID, p Principal, method syntax.NSID) (PushGrant, error) {
+	switch method {
+	case org_tangled.EventNotifyEventNSID, org_tangled.CiApprovePipelineNSID, org_tangled.CiCancelPipelineNSID, org_tangled.CiRetryPipelineNSID:
+	default:
+		return PushGrant{}, ErrRefused
+	}
+	s, err := a.scope(ctx, did, p, method, true)
+	return PushGrant{scope: s}, err
+}
+
+func (a *Access) Settings(ctx context.Context, did syntax.DID, p Principal, method syntax.NSID) (SettingsGrant, error) {
+	switch method {
+	case org_tangled.SecretAddSecretNSID, org_tangled.SecretRemoveSecretNSID, org_tangled.SecretListSecretsNSID,
+		org_tangled.WebhookCreateWebhookNSID, org_tangled.WebhookUpdateWebhookNSID, org_tangled.WebhookDeleteWebhookNSID,
+		org_tangled.WebhookRetryWebhookDeliveryNSID, org_tangled.WebhookListWebhooksNSID, org_tangled.WebhookListWebhookDeliveriesNSID:
+	default:
+		return SettingsGrant{}, ErrRefused
+	}
+	s, err := a.scope(ctx, did, p, method, true)
+	return SettingsGrant{scope: s}, err
+}
+
+func (s scope) valid(a *Access, method syntax.NSID) bool {
+	return a != nil && s.access == a && s.repo.RepoDid != "" && s.method == method && a.now().Before(s.until)
+}
+
+func (g ReadGrant) Renew(ctx context.Context) (ReadGrant, error) {
+	old := g.scope
+	if old.access == nil {
+		return ReadGrant{}, ErrRefused
+	}
+	next, err := old.access.Read(ctx, old.repo.RepoDid, g.principal, old.method)
+	if err != nil || old.repo.Owner != next.scope.repo.Owner || old.private != next.scope.private || old.repo.Knot != next.scope.repo.Knot {
+		return ReadGrant{}, ErrRefused
+	}
+	return next, nil
+}
+
+func (a *Access) authority(ctx context.Context, did, actor syntax.DID, requireMember bool) (scope, error) {
+	return a.observe(ctx, did, actor, requireMember, true)
+}
+
+func (a *Access) observe(ctx context.Context, did, actor syntax.DID, requireMember, service bool) (scope, error) {
+	start := a.now()
+	ctx, cancel := context.WithTimeout(ctx, observationLimit)
+	defer cancel()
+	if actor != "" && !a.admitted(actor) {
+		return refuse()
+	}
+	repo, err := a.db.PublicRepo(ctx, did)
+	if err == nil {
+		return a.public(ctx, *repo, actor, requireMember, start)
+	}
+	if !errors.Is(err, sql.ErrNoRows) || a.knots == nil {
+		return refuse()
+	}
+	privacy, err := a.db.RepoPrivacy(ctx, did)
+	if err != nil {
+		return refuse()
+	}
+	slots := a.unknownSlots
+	if privacy != nil && *privacy {
+		slots = a.privateSlots
+		if actor == "" && !service {
+			return refuse()
+		}
+	}
+	select {
+	case slots <- struct{}{}:
+		defer func() { <-slots }()
+	default:
+		return refuse()
+	}
+
+	knot, repo, private, err := a.manifest(ctx, did)
+	if err != nil {
+		return refuse()
+	}
+	if !private {
+		if a.refresh == nil || a.refresh.RefreshRepo(ctx, did) != nil {
+			return refuse()
+		}
+		repo, err := a.db.PublicRepo(ctx, did)
+		if err != nil {
+			return refuse()
+		}
+		return a.public(ctx, *repo, actor, requireMember, start)
+	}
+
+	if actor == "" && !service {
+		return refuse()
+	}
+	stored, err := a.db.GetRepoByDid(did)
+	if err != nil || stored.Owner != repo.Owner {
+		return refuse()
+	}
+	declarer, err := a.db.RepoDeclarer(did)
+	if err != nil || declarer != repo.Owner {
+		return refuse()
+	}
+	if actor != "" && actor != repo.Owner {
+		var record *org_tangled.GraphCollaborator
+		if err := a.knots.GetRecord(ctx, knot, did, org_tangled.GraphCollaboratorNSID, actor.String(), &record); err != nil || record == nil {
+			return refuse()
+		}
+		if requireMember {
+			check, private, err := a.manifestAt(ctx, knot, did)
+			if err != nil || !private || check.Owner != repo.Owner || check.Rkey != repo.Rkey {
+				return refuse()
+			}
+		}
+	}
+	if !a.active(repo, actor) {
+		return refuse()
+	}
+	observability.SetRequestVisibility(ctx, observability.VisibilityPrivate)
+	return scope{access: a, repo: *repo, actor: actor, private: true, until: start.Add(observationLimit)}, nil
+}
+
+func (a *Access) public(ctx context.Context, repo db.Repo, actor syntax.DID, member bool, start time.Time) (scope, error) {
+	if !a.active(&repo, actor) {
+		return refuse()
+	}
+	if member && actor != repo.Owner {
+		ok, err := a.db.IsProjectedCollaborator(ctx, repo.RepoDid, actor)
+		if err != nil {
+			return refuse()
+		}
+		if !ok {
+			return scope{}, ErrPublicDenied
+		}
+	}
+	observability.SetRequestVisibility(ctx, observability.VisibilityPublic)
+	return scope{access: a, repo: repo, actor: actor, until: start.Add(observationLimit)}, nil
+}
+
+func (a *Access) admitted(person syntax.DID) bool {
+	ok, err := db.Enrolls(a.db, &a.server, person)
+	return err == nil && ok
+}
+
+func (a *Access) active(repo *db.Repo, actor syntax.DID) bool {
+	ban, err := a.db.IsBanned(repo.RepoDid, repo.Owner)
+	if err != nil || ban != nil {
+		return false
+	}
+	wiping, err := a.db.WipeExists(repo.RepoDid)
+	return err == nil && !wiping && a.admitted(repo.Owner) && (actor == "" || actor == repo.Owner || a.admitted(actor))
+}
+
+func (a *Access) manifest(ctx context.Context, did syntax.DID) (knotclient.Knot, *db.Repo, bool, error) {
+	knot, err := a.knots.AuthorityKnot(ctx, did)
+	if err != nil {
+		return knotclient.Knot{}, nil, false, ErrRefused
+	}
+	repo, private, err := a.manifestAt(ctx, knot, did)
+	return knot, repo, private, err
+}
+
+func (a *Access) manifestAt(ctx context.Context, knot knotclient.Knot, did syntax.DID) (*db.Repo, bool, error) {
+	var m org_tangled.RepoManifest
+	err := a.knots.GetRecord(ctx, knot, did, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, &m)
+	if err != nil || m.Declaration == nil || m.Spindle == nil || *m.Spindle != a.server.Did().String() {
+		return nil, false, ErrRefused
+	}
+	owner, err := syntax.ParseDID(m.Declaration.Owner)
+	if err != nil {
+		return nil, false, ErrRefused
+	}
+	rkey, err := syntax.ParseRecordKey(strings.ToLower(m.Declaration.Name))
+	if err != nil {
+		return nil, false, ErrRefused
+	}
+	private := false
+	if m.Visibility != nil {
+		switch *m.Visibility {
+		case "private":
+			private = true
+		case "public":
+		default:
+			return nil, false, ErrRefused
+		}
+	}
+	return &db.Repo{RepoDid: did, Owner: owner, Rkey: rkey, Name: m.Declaration.Name, Knot: knot.Host, CreatedAt: m.CreatedAt}, private, nil
+}

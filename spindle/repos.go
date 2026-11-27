@@ -70,9 +70,10 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 	visibility := observability.VisibilityFromPrivate(&private)
 	observability.SetRequestVisibility(ctx, visibility)
 	l = l.With(observability.VisibilityKey, visibility)
-	// before any forget below, a repo that moves away keeps its old runs closed
-	if err := s.db.SetRepoPrivate(repoDid, private); err != nil {
-		return nil, fmt.Errorf("recording visibility of %s: %w", repoDid, err)
+	if private {
+		if _, err := turn.apply(func() error { return s.db.SetRepoPrivate(repoDid, true) }); err != nil {
+			return nil, fmt.Errorf("recording visibility of %s: %w", repoDid, err)
+		}
 	}
 	if manifest.Spindle == nil || *manifest.Spindle != s.cfg.Server.Did().String() {
 		return settle(func() (func() error, error) { return s.forgetRepo(ctx, repoDid, "manifest names another spindle") })
@@ -154,7 +155,18 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 	if err != nil {
 		return repo, err
 	}
-	_, err = turn.apply(func() error { return s.applyCollaborators(repoDid, desired) })
+	_, err = turn.apply(func() error {
+		if err := s.applyCollaborators(repoDid, desired); err != nil {
+			return err
+		}
+		if private {
+			return nil
+		}
+		if err := s.db.ConfirmPublicRepo(*repo); err != nil {
+			return err
+		}
+		return s.db.SetRepoPrivate(repoDid, false)
+	})
 	return repo, err
 }
 

@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
@@ -114,4 +115,11 @@ func (d *DB) ListKnotCollaboratorsByRepoDid(repoDid syntax.DID) ([]RepoCollabora
 		return nil, err
 	}
 	return out, nil
+}
+
+func (d *DB) IsProjectedCollaborator(ctx context.Context, repo, actor syntax.DID) (bool, error) {
+	var allowed bool
+	err := d.QueryRowContext(ctx, `select exists(select 1 from repo_collaborators
+    where owner_did = ?1 and repo_did = ?1 and rkey = ?2 and subject = ?2)`, repo, actor).Scan(&allowed)
+	return allowed, err
 }

@@ -214,6 +214,50 @@ func (sa *ServiceAuth) VerifyHeld(ctx context.Context, token string, lxm syntax.
 	return s.Validate(ctx, token, &lxm)
 }
 
+type Verified struct {
+	issuer, controller, audience syntax.DID
+	method                       syntax.NSID
+	until                        time.Time
+}
+
+func (t Verified) Issuer() syntax.DID     { return t.issuer }
+func (t Verified) Controller() syntax.DID { return t.controller }
+func (t Verified) Audience() syntax.DID   { return t.audience }
+func (t Verified) Method() syntax.NSID    { return t.method }
+func (t Verified) ExpiresAt() time.Time   { return t.until }
+
+type verifiedKey struct{}
+
+func VerifiedFromContext(ctx context.Context) Verified {
+	verified, _ := ctx.Value(verifiedKey{}).(Verified)
+	return verified
+}
+
+func (sa *ServiceAuth) verifiedToken(token string, issuer syntax.DID, lxm syntax.NSID) (Verified, error) {
+	audience, err := matchingAudience(token, sa.audiences, time.Now())
+	if err != nil {
+		return Verified{}, err
+	}
+	claims := jwt.MapClaims{}
+	if _, _, err := jwt.NewParser().ParseUnverified(token, claims); err != nil {
+		return Verified{}, err
+	}
+	exp, err := claims.GetExpirationTime()
+	if err != nil || exp == nil {
+		return Verified{}, errors.New("token has no usable exp")
+	}
+	controller, _ := controllerOf(token)
+	return Verified{issuer: issuer, controller: controller, audience: syntax.DID(audience), method: lxm, until: exp.Time}, nil
+}
+
+func (sa *ServiceAuth) VerifyHeldToken(ctx context.Context, token string, lxm syntax.NSID) (Verified, error) {
+	issuer, err := sa.VerifyHeld(ctx, token, lxm)
+	if err != nil {
+		return Verified{}, err
+	}
+	return sa.verifiedToken(token, issuer, lxm)
+}
+
 func (sa *ServiceAuth) VerifyHeldController(ctx context.Context, token string, lxm syntax.NSID) (issuer, controller syntax.DID, err error) {
 	issuer, err = sa.VerifyHeld(ctx, token, lxm)
 	if err != nil {
@@ -246,9 +290,15 @@ func (sa *ServiceAuth) VerifyServiceAuth(next http.Handler) http.Handler {
 			return
 		}
 
+		verified, err := sa.verifiedToken(token, did, lxm)
+		if err != nil {
+			writeError(w, xrpcerr.AuthError(err), http.StatusForbidden)
+			return
+		}
 		ctx := context.WithValue(r.Context(), ActorDid, did)
-		if controller, ok := controllerOf(token); ok {
-			ctx = context.WithValue(ctx, controllerDid, controller)
+		ctx = context.WithValue(ctx, verifiedKey{}, verified)
+		if verified.controller != "" {
+			ctx = context.WithValue(ctx, controllerDid, verified.controller)
 		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

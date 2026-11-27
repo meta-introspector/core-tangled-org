@@ -132,6 +132,13 @@ func (c *Client) SignedBy(signer *serviceauth.Signer) *Client {
 	return c
 }
 
+func (c *Client) AuthorityKnot(ctx context.Context, repo syntax.DID) (Knot, error) {
+	if err := c.dir.Purge(ctx, repo.AtIdentifier()); err != nil {
+		return Knot{}, err
+	}
+	return c.KnotOf(ctx, repo)
+}
+
 func (c *Client) KnotOf(ctx context.Context, repo syntax.DID) (Knot, error) {
 	ident, err := c.dir.LookupDID(ctx, repo)
 	if err != nil {
