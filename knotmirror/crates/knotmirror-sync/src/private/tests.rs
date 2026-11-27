@@ -115,6 +115,8 @@ struct KnotState {
     register_reply_outage: Outage,
     /// pack requests fail only once the fetch gate lets them through
     fails_packs: AtomicBool,
+    /// every page of listSpaces says there's another one
+    endless: AtomicBool,
 }
 
 #[derive(Clone)]
@@ -333,7 +335,10 @@ async fn list_spaces(State(knot): State<Arc<KnotState>>, headers: HeaderMap) -> 
     spaces.sort_by_key(|space| space["uri"].as_str().unwrap().to_owned());
     knot.listings.send_modify(|count| *count += 1);
     let _ = knot.list_gate.subscribe().wait_for(|open| *open).await;
-    axum::Json(json!({ "spaces": spaces })).into_response()
+    match knot.endless.load(Ordering::SeqCst) {
+        true => axum::Json(json!({ "spaces": spaces, "cursor": "more" })).into_response(),
+        false => axum::Json(json!({ "spaces": spaces })).into_response(),
+    }
 }
 
 async fn get_record(
@@ -386,6 +391,7 @@ impl TestKnot {
             registration: tokio::sync::watch::channel(None).0,
             register_reply_outage: Outage::default(),
             fails_packs: AtomicBool::new(false),
+            endless: AtomicBool::new(false),
         });
         let router = Router::new()
             .route("/xrpc/org.tangled.knot.describeKnot", get(describe_knot))
@@ -1372,6 +1378,49 @@ async fn a_renewal_from_a_knot_the_repo_moved_off_takes_it_from_its_new_knot() {
     assert_eq!(held.len(), 1);
     assert_eq!(held[0].knot, format!("{}/", world.other_knot.url));
     assert_eq!(world.tip(&foreign, "refs/heads/main"), tip);
+}
+
+#[tokio::test]
+async fn a_listing_too_long_to_finish_still_renews_what_it_listed() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    world.worker.start().await;
+    world.worker.settled().await;
+    let (reef, ..) = world.leased("reef");
+    let (kelp, ..) = world.leased("kelp");
+    for name in ["reef", "kelp"] {
+        world.notify(changed(name)).await;
+    }
+    world.synced().await;
+    let soon = DateTime::from_timestamp(Utc::now().timestamp() + 30, 0).unwrap();
+    for repo in [&reef, &kelp] {
+        world
+            .db
+            .renew_private_repo(repo, &world.knot_url(), Some(soon))
+            .await
+            .unwrap();
+    }
+    // a truncated listing can't say whether kelp is gone, so kelp keeps its lease until it ends
+    world.knot.unlease(&plc("kelp"));
+    world.knot.state.endless.store(true, Ordering::SeqCst);
+
+    world.worker.tick().await;
+
+    let held: HashMap<Did, Option<DateTime<Utc>>> = world
+        .db
+        .private_repos()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|row| (row.did, row.lease_expires_at))
+        .collect();
+    assert!(
+        held[&reef].unwrap() > Utc::now() + TimeDelta::hours(12),
+        "the listed lease wasn't renewed: {held:?}"
+    );
+    assert_eq!(held[&kelp], Some(soon));
+    assert!(world.layout.open(&reef).is_ok() && world.layout.open(&kelp).is_ok());
 }
 
 #[tokio::test]

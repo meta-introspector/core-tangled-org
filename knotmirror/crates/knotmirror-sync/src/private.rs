@@ -99,6 +99,12 @@ struct Space {
     expires_at: Option<DateTime<Utc>>,
 }
 
+/// a listing cut off at `PAGE_LIMIT` pages says nothing about the repos it didn't reach
+struct Listing {
+    spaces: Vec<Space>,
+    complete: bool,
+}
+
 /// drops and notices that come after a listing began beat what the listing says
 #[derive(Default)]
 struct Listings {
@@ -678,8 +684,8 @@ impl Shared {
             debug!(knot = %host.url(), "the knot stayed busy, trying again next tick");
             return;
         };
-        let spaces = match self.list_spaces(&host).await {
-            Ok(spaces) => spaces,
+        let Listing { spaces, complete } = match self.list_spaces(&host).await {
+            Ok(listing) => listing,
             Err(error) => {
                 debug!(knot = %host.url(), %error, "no spaces listing, trying again next tick");
                 self.retire_unreachable(host.url().as_str(), &run).await;
@@ -690,6 +696,9 @@ impl Shared {
             if self.hold(&host, space, false, &run).await {
                 self.wanted().remove(&space.did);
             }
+        }
+        if !complete {
+            return;
         }
         let listed: HashSet<&Did> = spaces.iter().map(|space| &space.did).collect();
         let mut wanted = self.wanted();
@@ -746,8 +755,8 @@ impl Shared {
         held: &[PrivateRepoRow],
     ) -> Result<(), PrivateError> {
         let run = self.listings.begin_when_free(host.url().as_str()).await;
-        let spaces = match self.list_spaces(host).await {
-            Ok(spaces) => spaces,
+        let Listing { spaces, complete } = match self.list_spaces(host).await {
+            Ok(listing) => listing,
             Err(error) => {
                 self.retire_unreachable(host.url().as_str(), &run).await;
                 return Err(error);
@@ -768,9 +777,11 @@ impl Shared {
             listed.insert(&space.did);
             self.hold(host, space, held_here, &run).await;
         }
-        for repo in here.difference(&listed) {
-            debug!(repo = %repo, "the knot stopped listing the repo, dropping it");
-            self.retire_from(repo, host.url().as_str(), &run).await;
+        if complete {
+            for repo in here.difference(&listed) {
+                debug!(repo = %repo, "the knot stopped listing the repo, dropping it");
+                self.retire_from(repo, host.url().as_str(), &run).await;
+            }
         }
         Ok(())
     }
@@ -819,13 +830,13 @@ impl Shared {
             return;
         };
         let listing = match KnotHost::parse(&knot) {
-            Ok(host) => self.list_spaces(&host).await.map(|spaces| (host, spaces)),
+            Ok(host) => self.list_spaces(&host).await.map(|listing| (host, listing)),
             Err(error) => Err(PrivateError::Request {
                 url: knot.clone(),
                 error: error.to_string(),
             }),
         };
-        let (host, spaces) = match listing {
+        let (host, Listing { spaces, complete }) = match listing {
             Ok(listing) => listing,
             Err(error) => {
                 debug!(knot, %error, "no spaces listing for expired leases, trying again next tick");
@@ -857,6 +868,7 @@ impl Shared {
                         Err(error) => warn!(%repo, %error, "recording the renewed lease failed"),
                     }
                 }
+                None if !complete => {}
                 _ => {
                     debug!(%repo, "lease ran out and its knot didn't renew it, dropping the repo");
                     self.retire_from(&repo, &knot, &run).await;
@@ -950,7 +962,7 @@ impl Shared {
         Ok(record.value.default_branch)
     }
 
-    async fn list_spaces(&self, host: &KnotHost) -> Result<Vec<Space>, PrivateError> {
+    async fn list_spaces(&self, host: &KnotHost) -> Result<Listing, PrivateError> {
         #[derive(serde::Deserialize)]
         struct Page {
             #[serde(default)]
@@ -988,10 +1000,17 @@ impl Shared {
             }));
             cursor = page.cursor;
             if cursor.is_none() {
-                return Ok(spaces);
+                return Ok(Listing {
+                    spaces,
+                    complete: true,
+                });
             }
         }
-        Err(PrivateError::Truncated)
+        warn!(knot = %host.url(), "the spaces listing didn't end in {PAGE_LIMIT} pages, using what it named");
+        Ok(Listing {
+            spaces,
+            complete: false,
+        })
     }
 }
 
