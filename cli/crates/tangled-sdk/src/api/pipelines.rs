@@ -1007,7 +1007,7 @@ impl Spindle {
     async fn of(client: &Tangled, repo: &RepoDid) -> Result<Self> {
         if let Some(url) = &client.writes.spindle {
             return Ok(Self {
-                did: crate::models::repos::did_for_url(url)?,
+                did: crate::did_web::from_host(url)?.to_string(),
                 url: url.clone(),
             });
         }

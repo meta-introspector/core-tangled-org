@@ -389,6 +389,7 @@ mod page;
 mod util;
 
 pub mod auth;
+pub mod did_web;
 pub mod error;
 #[cfg(feature = "events")]
 pub mod events;

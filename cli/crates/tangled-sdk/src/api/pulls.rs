@@ -443,10 +443,7 @@ crate::handler::request!(MergePullBuilder, merge_pull_builder, Merged);
 
 async fn knot_did(client: &Tangled, repo: &RepoDid) -> Result<jacquard_common::types::string::Did> {
     let record = client.resolver().lookup_repo(repo).await?;
-    let knot = record.knot()?;
-    let did = crate::models::repos::did_for_url(&crate::write::knot_base(knot)?)?;
-    jacquard_common::types::string::Did::new_owned(&did)
-        .map_err(|_| Error::invalid("knot host name", knot))
+    crate::did_web::from_host(record.knot()?)
 }
 
 async fn target_tip(client: &Tangled, repo: &RepoDid, branch: &str) -> Result<gix_hash::ObjectId> {

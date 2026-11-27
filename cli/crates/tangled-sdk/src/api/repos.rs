@@ -187,8 +187,8 @@ pub(crate) struct UpdateRepo {
     description: Option<String>,
     /// Sets the website. An empty website removes it.
     website: Option<String>,
-    /// Sets the spindle: the CI server of the repository. It is a `did:web`
-    /// or the URL of the spindle. An empty spindle removes it.
+    /// Sets the spindle: the CI server of the repository. It is a `did:web`,
+    /// the host name of the spindle or its URL. An empty spindle removes it.
     spindle: Option<String>,
     /// Sets the topics. This removes the topics that are not in the list.
     #[builder(with = |topics: impl IntoIterator<Item = impl Into<String>>| {
@@ -294,12 +294,11 @@ fn website_uri(website: String) -> Result<jacquard_common::types::uri::UriValue>
 }
 
 fn spindle_did(spindle: String) -> Result<jacquard_common::types::string::Did> {
-    let did = match spindle.contains("://") {
-        true => crate::models::repos::did_for_url(&spindle)?,
-        false => spindle,
-    };
-    jacquard_common::types::string::Did::new_owned(&did)
-        .map_err(|_| Error::invalid("spindle did", did))
+    match spindle.starts_with("did:") {
+        true => jacquard_common::types::string::Did::new_owned(&spindle)
+            .map_err(|_| Error::invalid("spindle did", spindle)),
+        false => crate::did_web::from_host(&spindle),
+    }
 }
 
 pub(crate) async fn writer<'c>(

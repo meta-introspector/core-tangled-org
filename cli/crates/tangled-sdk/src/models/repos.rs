@@ -67,9 +67,8 @@ impl Repo {
 
     /// Returns the URL of the spindle, with no `/` at the end.
     ///
-    /// The SDK makes the URL from the `did:web` of the spindle. It does not
-    /// read the DID document: the spindle makes its own DID document, and its
-    /// endpoint is always the host of the DID. A host `localhost` gets
+    /// The SDK makes the URL from the `did:web` of the spindle with
+    /// [`did_web::to_url`](crate::did_web::to_url). A host `localhost` gets
     /// `http://`. All other hosts get `https://`.
     ///
     /// # Errors
@@ -81,7 +80,7 @@ impl Repo {
         let did = self.spindle_did().ok_or_else(|| Error::NoSpindle {
             repo: self.did.to_string(),
         })?;
-        spindle_url(did)
+        crate::did_web::to_url(did)
     }
 
     /// Returns the DID of the spindle, or `None` if the repository has no
@@ -121,75 +120,5 @@ impl Repo {
             description: text(Some(&manifest), "description"),
             manifest,
         })
-    }
-}
-
-pub(crate) fn spindle_url(did: &str) -> Result<String> {
-    let invalid = || Error::invalid("spindle did:web", did);
-    let encoded = did.trim().strip_prefix("did:web:").ok_or_else(invalid)?;
-    if encoded.is_empty() || encoded.contains([':', '/', '@', '?', '#']) {
-        return Err(invalid());
-    }
-    let host = encoded.replace("%3A", ":").replace("%3a", ":");
-    if host.contains('%') {
-        return Err(invalid());
-    }
-    let local = host == "localhost" || host.starts_with("localhost:");
-    let scheme = if local { "http" } else { "https" };
-    crate::client::base_url(&format!("{scheme}://{host}")).map_err(|_| invalid())
-}
-
-pub(crate) fn did_for_url(url: &str) -> Result<String> {
-    let parsed = url::Url::parse(url).map_err(|_| Error::invalid("spindle url", url))?;
-    let host = parsed
-        .host_str()
-        .ok_or_else(|| Error::invalid("spindle url", url))?;
-    Ok(match parsed.port() {
-        Some(port) => format!("did:web:{host}%3A{port}"),
-        None => format!("did:web:{host}"),
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn spindle_dids_become_urls() {
-        assert_eq!(
-            spindle_url("did:web:spindle.tangled.sh").unwrap(),
-            "https://spindle.tangled.sh"
-        );
-        assert_eq!(
-            spindle_url("did:web:localhost%3A6555").unwrap(),
-            "http://localhost:6555"
-        );
-        assert_eq!(
-            spindle_url("did:web:spindle.test%3A8443").unwrap(),
-            "https://spindle.test:8443"
-        );
-        for bad in [
-            "",
-            "did:plc:abc",
-            "did:web:",
-            "did:web:spindle.test:path",
-            "did:web:spindle.test/x",
-            "did:web:spindle%20test",
-            "https://spindle.test",
-        ] {
-            assert!(spindle_url(bad).is_err(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn spindle_urls_become_dids() {
-        assert_eq!(
-            did_for_url("https://spindle.tangled.sh").unwrap(),
-            "did:web:spindle.tangled.sh"
-        );
-        assert_eq!(
-            did_for_url("http://localhost:6555").unwrap(),
-            "did:web:localhost%3A6555"
-        );
     }
 }
