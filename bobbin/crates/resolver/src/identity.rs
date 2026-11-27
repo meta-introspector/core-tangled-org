@@ -542,6 +542,10 @@ impl IdentityResolver {
     }
 
     fn insert_by_handle(&self, did: Did<DefaultStr>, handle: Handle<DefaultStr>) {
+        // every did without a handle shares handle.invalid, which can't point back to one
+        if handle.as_str() == "handle.invalid" {
+            return;
+        }
         if let Some(displaced_did) = self
             .by_handle
             .upsert_sync(handle.clone(), did.clone())
@@ -931,6 +935,26 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(cached.did, second);
+    }
+
+    #[test]
+    fn dids_without_a_handle_dont_evict_each_other() {
+        let resolver = resolver();
+        let (repo, account) = (did("did:plc:reef"), did("did:plc:gone"));
+        resolver.observe(repo.clone(), handle("handle.invalid"));
+        resolver.observe(account.clone(), handle("handle.invalid"));
+
+        assert_eq!(resolver.get_by_did(&repo).unwrap().did, repo);
+        assert_eq!(resolver.get_by_did(&account).unwrap().did, account);
+        assert!(
+            resolver
+                .cached(
+                    &AtIdentifier::Handle(handle("handle.invalid")),
+                    IdentityState::doc
+                )
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]
