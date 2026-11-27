@@ -817,6 +817,43 @@ async fn resolves_actors_without_revealing_hidden_repos() {
 }
 
 #[tokio::test]
+async fn a_hidden_repo_resolves_like_a_repo_bobbin_cannot_place() {
+    use wiremock::matchers::{path, query_param};
+
+    const ROUTE: &str = "org.tangled.temp.identity.resolveActor";
+    // a deleted repo's did stays in plc and still resolves. same length as PRIVATE for content-length
+    const DELETED: &str = "did:plc:gone";
+    for healthy in [true, false] {
+        let w = world().await;
+        for did in [PRIVATE, DELETED] {
+            let doc =
+                json!({"did": did, "handle": "handle.invalid", "pds": "https://knot.example"});
+            let upstream = match healthy {
+                true => ResponseTemplate::new(200).set_body_json(doc),
+                false => ResponseTemplate::new(503),
+            };
+            Mock::given(method("GET"))
+                .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
+                .and(query_param("identifier", did))
+                .respond_with(upstream)
+                .mount(&w.slingshot)
+                .await;
+        }
+        for name in ["", "&name=Shell-Cove"] {
+            let query = |did: &str| format!("identifier={did}{name}");
+            let hidden = snapshot(w.get(ROUTE, &query(PRIVATE), None).await, PRIVATE).await;
+            let deleted = snapshot(w.get(ROUTE, &query(DELETED), None).await, DELETED).await;
+            let status = match healthy {
+                true => StatusCode::NOT_FOUND,
+                false => StatusCode::BAD_GATEWAY,
+            };
+            assert_eq!(deleted.0, status, "healthy={healthy} {name}");
+            assert_eq!(hidden, deleted, "healthy={healthy} {name}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn actor_resolution_preserves_upstream_errors() {
     use wiremock::matchers::{path, query_param};
 

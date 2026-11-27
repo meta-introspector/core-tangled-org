@@ -97,12 +97,15 @@ pub(crate) async fn resolve_actor(
     if let AtIdentifier::Did(did) = &params.identifier
         && catalogued_repo(&state, did)
     {
-        if params.name.is_some() {
-            return Err(XrpcError::NotFound);
+        if params.name.is_none() && shown(&state, did) {
+            let (repo, owner, private) = visible_repo_view(&state, did).await?;
+            let actor = actor_doc(&state, &AtIdentifier::Did(owner)).await?;
+            return Ok(actor_response(actor, Some(repo), private));
         }
-        let (repo, owner, private) = visible_repo_view(&state, did).await?;
-        let actor = actor_doc(&state, &AtIdentifier::Did(owner)).await?;
-        return Ok(actor_response(actor, Some(repo), private));
+        // a hidden repo still resolves its did first. an upstream outage
+        // errors out instead of saying not found
+        actor_doc(&state, &params.identifier).await?;
+        return Err(XrpcError::NotFound);
     }
 
     let actor = actor_doc(&state, &params.identifier).await?;
@@ -139,19 +142,21 @@ fn catalogued_repo(state: &AppState, did: &Did<DefaultStr>) -> bool {
     state.private.knot(did).is_some() || state.claims.is_claimed(&view::manifest_uri(did))
 }
 
+fn shown(state: &AppState, did: &Did<DefaultStr>) -> bool {
+    match state.private.knot(did) {
+        Some(_) => state.private.permits(did, state.edges.viewer().as_ref()),
+        None => state.claims.is_claimed(&view::manifest_uri(did)),
+    }
+}
+
 async fn visible_repo_view(
     state: &AppState,
     did: &Did<DefaultStr>,
 ) -> Result<(get_repo_by_name::GetRepoByNameOutput, Did<DefaultStr>, bool), XrpcError> {
-    let private = state.private.knot(did).is_some();
-    let visible = if private {
-        state.private.permits(did, state.edges.viewer().as_ref())
-    } else {
-        state.claims.is_claimed(&view::manifest_uri(did))
-    };
-    if !visible {
+    if !shown(state, did) {
         return Err(XrpcError::NotFound);
     }
+    let private = state.private.knot(did).is_some();
     let (repo, owner) = repo_view(state, did).await.map_err(|error| match error {
         XrpcError::Refused => XrpcError::NotFound,
         error => error,
