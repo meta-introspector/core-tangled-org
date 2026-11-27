@@ -271,6 +271,9 @@ struct Shared {
     wanted: Mutex<HashSet<Did>>,
     /// repos whose db row failed to drop, retried every tick
     dropping: Mutex<HashSet<Did>>,
+    /// repos a cut-off listing of their knot didn't reach, which ticks don't list it for again
+    /// until their lease ends or a notice names them
+    unreached: Mutex<HashSet<Did>>,
     hosts: tokio::sync::Mutex<HostRound>,
     notify: Option<Arc<NotifyUpstream>>,
     listings: Arc<Listings>,
@@ -303,6 +306,7 @@ impl PrivateWorker {
             commit: tokio::sync::Mutex::new(()),
             wanted: Mutex::new(HashSet::new()),
             dropping: Mutex::new(HashSet::new()),
+            unreached: Mutex::new(HashSet::new()),
             hosts: tokio::sync::Mutex::default(),
             notify: rt.notify,
             listings: Arc::new(Listings::with_patience(REQUEST_TIMEOUT)),
@@ -428,12 +432,17 @@ impl Shared {
         self.dropping.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    fn unreached(&self) -> std::sync::MutexGuard<'_, HashSet<Did>> {
+        self.unreached.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     async fn want(&self, repos: Vec<Did>) -> Vec<Did> {
         let mut unheld = Vec::new();
         for repo in repos {
             // a drop takes this same lock and can't land between the notice and the queue
             let _commit = self.commit.lock().await;
             self.listings.named(&repo);
+            self.unreached().remove(&repo);
             if self.dropping().remove(&repo) {
                 unheld.push(repo);
                 continue;
@@ -609,6 +618,7 @@ impl Shared {
             }
         }
         self.listings.dropped(did);
+        self.unreached().remove(did);
         match revoke {
             true => self.layout.set_lease(did, None),
             false => self.layout.release(did),
@@ -626,7 +636,11 @@ impl Shared {
     }
 
     async fn retire_unreachable(&self, knot: &str, run: &Run) {
-        let cutoff = self.now() - UNREACHABLE_GRACE;
+        self.retire_overdue(knot, self.now() - UNREACHABLE_GRACE, run)
+            .await;
+    }
+
+    async fn retire_overdue(&self, knot: &str, cutoff: DateTime<Utc>, run: &Run) {
         match self.db.overdue_private_repo_dids(knot, cutoff).await {
             Ok(repos) => {
                 for repo in repos {
@@ -647,6 +661,7 @@ impl Shared {
         match self.db.drop_private_repo_from(did, knot).await {
             Ok(true) => {
                 self.listings.dropped(did);
+                self.unreached().remove(did);
                 self.layout.set_lease(did, None);
                 self.remove_files(did);
             }
@@ -662,7 +677,8 @@ impl Shared {
     }
 
     async fn take_wanted(&self) {
-        let wanted: Vec<Did> = self.wanted().iter().cloned().collect();
+        let unreached = self.unreached().clone();
+        let wanted: Vec<Did> = self.wanted().difference(&unreached).cloned().collect();
         self.take(wanted).await;
     }
 
@@ -705,10 +721,12 @@ impl Shared {
                 self.wanted().remove(&space.did);
             }
         }
+        let listed: HashSet<&Did> = spaces.iter().map(|space| &space.did).collect();
         if !complete {
+            let unlisted = repos.iter().filter(|repo| !listed.contains(repo));
+            self.unreached().extend(unlisted.cloned());
             return;
         }
-        let listed: HashSet<&Did> = spaces.iter().map(|space| &space.did).collect();
         let mut wanted = self.wanted();
         repos
             .iter()
@@ -720,6 +738,7 @@ impl Shared {
 
     /// renewing instead of upserting keeps a repo that moved to another knot where it is
     async fn hold(&self, host: &KnotHost, space: &Space, held_here: bool, run: &Run) -> bool {
+        self.unreached().remove(&space.did);
         if space.expires_at.is_some_and(|expiry| expiry <= self.now()) {
             self.retire_from(&space.did, host.url().as_str(), run).await;
             return false;
@@ -790,6 +809,11 @@ impl Shared {
                 debug!(repo = %repo, "the knot stopped listing the repo, dropping it");
                 self.retire_from(repo, host.url().as_str(), &run).await;
             }
+        } else {
+            let unlisted = here.difference(&listed).map(|repo| (*repo).clone());
+            self.unreached().extend(unlisted);
+            self.retire_overdue(host.url().as_str(), self.now(), &run)
+                .await;
         }
         Ok(())
     }
@@ -817,12 +841,12 @@ impl Shared {
                 return;
             }
         };
+        let unreached = self.unreached().clone();
         let mut by_knot: HashMap<String, Vec<Did>> = HashMap::new();
         for row in rows {
-            if row
-                .lease_expires_at
-                .is_some_and(|expiry| expiry <= now + RENEW_AHEAD)
-            {
+            if row.lease_expires_at.is_some_and(|expiry| {
+                expiry <= now || expiry <= now + RENEW_AHEAD && !unreached.contains(&row.did)
+            }) {
                 by_knot.entry(row.knot).or_default().push(row.did);
             }
         }
@@ -859,6 +883,7 @@ impl Shared {
         for repo in repos {
             match listed.get(&repo) {
                 Some(&expires_at) if expires_at.is_none_or(|expiry| expiry > now) => {
+                    self.unreached().remove(&repo);
                     // only the knot its did doc names can renew it, sync_repo moves it there
                     if self.moved_off(&host, &repo).await {
                         if let Err(error) = self.db.queue_private_repo(&repo).await {
@@ -876,12 +901,17 @@ impl Shared {
                         Err(error) => warn!(%repo, %error, "recording the renewed lease failed"),
                     }
                 }
-                None if !complete => {}
+                None if !complete => {
+                    self.unreached().insert(repo);
+                }
                 _ => {
                     debug!(%repo, "lease ran out and its knot didn't renew it, dropping the repo");
                     self.retire_from(&repo, &knot, &run).await;
                 }
             }
+        }
+        if !complete {
+            self.retire_overdue(&knot, self.now(), &run).await;
         }
     }
 

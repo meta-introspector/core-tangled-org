@@ -1424,6 +1424,90 @@ async fn a_listing_too_long_to_finish_still_renews_what_it_listed() {
 }
 
 #[tokio::test]
+async fn a_listing_too_long_to_finish_drops_what_it_never_reached_once_its_lease_ends() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    world.worker.start().await;
+    world.worker.settled().await;
+    let (reef, ..) = world.leased("reef");
+    let (kelp, ..) = world.leased("kelp");
+    for name in ["reef", "kelp"] {
+        world.notify(changed(name)).await;
+    }
+    world.synced().await;
+    world.knot.unlease(&plc("kelp"));
+    world.knot.state.endless.store(true, Ordering::SeqCst);
+    let ended = Utc::now() - TimeDelta::minutes(1);
+    world
+        .db
+        .renew_private_repo(&kelp, &world.knot_url(), Some(ended))
+        .await
+        .unwrap();
+
+    world.worker.tick().await;
+
+    let held: Vec<Did> = world
+        .db
+        .private_repos()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|row| row.did)
+        .collect();
+    assert_eq!(held, vec![reef]);
+    assert!(
+        world.layout.open(&kelp).is_err(),
+        "kelp's copy outlived its lease"
+    );
+}
+
+#[tokio::test]
+async fn a_listing_too_long_to_finish_isnt_repeated_every_tick() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    world.worker.start().await;
+    world.worker.settled().await;
+    let (reef, ..) = world.leased("reef");
+    let (kelp, ..) = world.leased("kelp");
+    for name in ["reef", "kelp"] {
+        world.notify(changed(name)).await;
+    }
+    world.synced().await;
+    world.knot.unlease(&plc("kelp"));
+    world.knot.state.endless.store(true, Ordering::SeqCst);
+    let soon = Utc::now() + TimeDelta::minutes(2);
+    world
+        .db
+        .renew_private_repo(&kelp, &world.knot_url(), Some(soon))
+        .await
+        .unwrap();
+    world.worker.tick().await;
+
+    let seen = world.knot.listings();
+    world.worker.tick().await;
+    assert_eq!(
+        world.knot.listings(),
+        seen,
+        "a cut-off listing was repeated for a repo it never reaches"
+    );
+
+    let ended = Utc::now() - TimeDelta::minutes(1);
+    world
+        .db
+        .renew_private_repo(&kelp, &world.knot_url(), Some(ended))
+        .await
+        .unwrap();
+    world.worker.tick().await;
+    assert!(
+        world.layout.open(&kelp).is_err(),
+        "kelp's copy outlived its lease"
+    );
+    assert!(world.layout.open(&reef).is_ok());
+}
+
+#[tokio::test]
 async fn a_publish_lets_running_reads_finish_and_a_lapse_ends_them() {
     let Some(mut world) = world().await else {
         return;
