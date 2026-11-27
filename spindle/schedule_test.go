@@ -54,7 +54,7 @@ func mustCron(t *testing.T, expression, name string) scheduledWorkflow {
 
 func newTestScheduler(t *testing.T) *pipelineScheduler {
 	t.Helper()
-	d, _ := newTestSpindleDB(t)
+	d := newTestSpindleDB(t)
 	return &pipelineScheduler{
 		db:              d,
 		l:               slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -99,7 +99,7 @@ func TestPipelineSchedulerDueUsesUTCMinuteAndDeduplicatesWorkflows(t *testing.T)
 }
 
 func TestPipelineSchedulerDispatchDueClaimsOccurrenceOnce(t *testing.T) {
-	d, _ := newTestSpindleDB(t)
+	d := newTestSpindleDB(t)
 	entry := mustCron(t, "0 9 * * *", "build.yml")
 	at := time.Date(2026, time.August, 10, 9, 0, 0, 0, time.UTC)
 

@@ -14,7 +14,6 @@ import (
 	"tangled.org/core/jetstream"
 	"tangled.org/core/log"
 	"tangled.org/core/notifier"
-	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/artifactstore"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
@@ -32,11 +31,6 @@ func newWipeTestSpindle(t *testing.T) *Spindle {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-
-	e, err := rbac.NewEnforcer(filepath.Join(tmp, "rbac.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	vault, err := secrets.NewSQLiteManager(filepath.Join(tmp, "secrets.db"))
 	if err != nil {
@@ -58,7 +52,6 @@ func newWipeTestSpindle(t *testing.T) *Spindle {
 	return &Spindle{
 		l:      log.New("test"),
 		db:     d,
-		e:      e,
 		vault:  vault,
 		stores: stores,
 		jc:     jc,

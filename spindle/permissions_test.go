@@ -10,21 +10,15 @@ import (
 
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/jetstream"
-	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
 )
 
 const testNewOwner = syntax.DID("did:plc:newowner")
 
-// the same call manual triggers and pull request pipelines use
 func (e *ensureEnv) canPush(t *testing.T, who syntax.DID) bool {
 	t.Helper()
-	ok, err := e.s.e.IsPushAllowed(who.String(), rbac.ThisServer, testRepoDid.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return ok
+	return isOwner(t, e.s, testRepoDid, who) || isCollaborator(t, e.s, testRepoDid, who)
 }
 
 func (e *ensureEnv) grant(who syntax.DID) {
@@ -38,7 +32,7 @@ func (e *ensureEnv) revoke(who syntax.DID) {
 func (e *ensureEnv) wantPush(t *testing.T, who syntax.DID, want bool) {
 	t.Helper()
 	if got := e.canPush(t, who); got != want {
-		t.Errorf("IsPushAllowed(%s) = %v, want %v", who, got, want)
+		t.Errorf("push for %s = %v, want %v", who, got, want)
 	}
 }
 
@@ -230,6 +224,27 @@ func (e *ensureEnv) requireNewRepoStartsClean(t *testing.T) {
 	e.wantPush(t, testNewOwner, true)
 	e.wantNoPushFor(t, testOwner, testBob, testCarol)
 	e.wantNoCollaboratorRows(t)
+}
+
+func TestLegacyCollaboratorRowsGrantNothingAndHealFromTheKnot(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo", testBob)
+	for _, subject := range []syntax.DID{testBob, testCarol} {
+		legacy := db.RepoCollaborator{OwnerDid: testOwner, Rkey: syntax.RecordKey("3legacy" + subject.Identifier()), Subject: subject, RepoDid: testRepoDid}
+		if err := env.s.db.AddRepoCollaborator(legacy); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env.wantNoPushFor(t, testBob, testCarol)
+
+	env.ensure(t)
+	env.wantPush(t, testBob, true)
+	env.wantNoPushFor(t, testCarol)
+	for _, row := range env.collaboratorRows(t) {
+		if row.Subject == testCarol {
+			t.Errorf("an unlisted subject kept its legacy row %+v", row)
+		}
+	}
 }
 
 func TestEnsureRepoKeepsCollaboratorsWhenTheListIsPastThePageCap(t *testing.T) {

@@ -18,7 +18,6 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/golang-jwt/jwt/v5"
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
@@ -37,7 +36,6 @@ type fakeSecretsKnot struct {
 	dir            *outageDirectory
 }
 
-// a resolver that can lose plc for chosen dids, like a plc.directory blip
 type outageDirectory struct {
 	identity.Directory
 	down map[syntax.DID]bool
@@ -50,7 +48,7 @@ func (d *outageDirectory) LookupDID(ctx context.Context, did syntax.DID) (*ident
 	return d.Directory.LookupDID(ctx, did)
 }
 
-// the did document knot2 serves for itself (knot_did_document)
+// knot2 serves both services on its own did:web document
 func knotDocument(did syntax.DID, key atcrypto.PrivateKey, endpoint string) identity.Identity {
 	pub, _ := key.PublicKey()
 	return identity.Identity{DID: did, Keys: map[string]identity.VerificationMethod{
@@ -139,7 +137,7 @@ type repoPrincipalFixture struct {
 
 func newRepoPrincipalFixture(t *testing.T) *repoPrincipalFixture {
 	t.Helper()
-	d, e := newTestXrpcDB(t)
+	d := newTestXrpcDB(t)
 
 	ownerDid := syntax.DID("did:plc:repoowner")
 	pusherDid := syntax.DID("did:plc:pusher")
@@ -154,12 +152,6 @@ func newRepoPrincipalFixture(t *testing.T) *repoPrincipalFixture {
 		{otherDid, "repo-token-rkey-two"},
 	} {
 		addTestPublicRepo(t, d, db.Repo{Knot: "knot.test", Owner: ownerDid, Rkey: syntax.RecordKey(repo.rkey), RepoDid: repo.did})
-		if err := e.AddRepo(ownerDid.String(), rbac.ThisServer, repo.did.String()); err != nil {
-			t.Fatalf("AddRepo permissions: %v", err)
-		}
-	}
-	if err := e.AddCollaborator(pusherDid.String(), rbac.ThisServer, repoDid.String()); err != nil {
-		t.Fatalf("AddCollaborator: %v", err)
 	}
 
 	if err := d.AddKnotCollaborator(repoDid, pusherDid); err != nil {
@@ -180,7 +172,6 @@ func newRepoPrincipalFixture(t *testing.T) *repoPrincipalFixture {
 			Knots:      knots,
 			Logger:     slog.Default(),
 			Db:         d,
-			Enforcer:   e,
 			Config:     &config.Config{},
 			Trigger:    &mockTrigger{},
 			Vault:      vault,
@@ -261,7 +252,6 @@ func TestSecretsAreCheckedAgainstTheKnotNotTheStoredCollaborators(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	// casbin still has the pusher, the knot is what counts
 	delete(f.knot.collaborators, f.pusherDid)
 	if w := f.orgAddSecretKey(f.pusherDid, f.repoDid, "REVOKED"); w.Code != http.StatusNotFound {
 		t.Fatalf("revoked collaborator addSecret = %d: %s", w.Code, w.Body.String())
@@ -270,7 +260,6 @@ func TestSecretsAreCheckedAgainstTheKnotNotTheStoredCollaborators(t *testing.T) 
 		t.Fatalf("revoked collaborator listSecrets = %d: %s", w.Code, w.Body.String())
 	}
 
-	// the knot can grant someone casbin never saw
 	newMember := syntax.DID("did:plc:newmember")
 	f.knot.collaborators[newMember] = true
 	if w := f.orgAddSecretKey(newMember, f.repoDid, "NEW"); w.Code != http.StatusOK {

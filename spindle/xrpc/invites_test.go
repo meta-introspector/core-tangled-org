@@ -51,7 +51,7 @@ func inviteTag(t *testing.T, w *httptest.ResponseRecorder) string {
 }
 
 func TestAdminRoutesShouldRefuseNonAdminsAndAcceptListedAdmins(t *testing.T) {
-	x, d, _, _ := newAllowListXrpc(t)
+	x, d, _ := newAllowListXrpc(t)
 	x.Config.Server.Admins = []string{"did:plc:coadmin"}
 	x.QuotaStore = db.NewQuotaStore(d, quota.Defaults{})
 	x.Wiper = &fakeRepoWiper{}
@@ -95,7 +95,7 @@ func TestAdminRoutesShouldRefuseNonAdminsAndAcceptListedAdmins(t *testing.T) {
 }
 
 func TestInviteShouldAdmitAStrangerOnce(t *testing.T) {
-	x, d, _, owner := newAllowListXrpc(t)
+	x, d, owner := newAllowListXrpc(t)
 	f := &fakeBackfill{}
 	x.Backfill = f
 	x.Config.Server.Hostname = "spindle.example.com"
@@ -133,7 +133,7 @@ func TestInviteShouldAdmitAStrangerOnce(t *testing.T) {
 }
 
 func TestInviteShouldBeRefusedWhenUnknownOrExpired(t *testing.T) {
-	x, _, _, owner := newAllowListXrpc(t)
+	x, _, owner := newAllowListXrpc(t)
 	now := time.Unix(1_800_000_000, 0)
 	x.Now = func() time.Time { return now }
 	stranger := syntax.DID("did:plc:stranger")
@@ -164,7 +164,7 @@ func TestInviteShouldBeRefusedWhenUnknownOrExpired(t *testing.T) {
 }
 
 func TestInviteConcurrentRedeemsShouldHaveOneWinner(t *testing.T) {
-	x, d, _, owner := newAllowListXrpc(t)
+	x, d, owner := newAllowListXrpc(t)
 	invite := mint(t, x, owner)
 
 	const racers = 16
@@ -196,7 +196,7 @@ func TestInviteConcurrentRedeemsShouldHaveOneWinner(t *testing.T) {
 }
 
 func TestInviteShouldNotAdmitABannedCaller(t *testing.T) {
-	x, d, _, owner := newAllowListXrpc(t)
+	x, d, owner := newAllowListXrpc(t)
 	banned := syntax.DID("did:plc:banned")
 	if err := d.PutBan(db.BanEntry{SubjectDid: banned}); err != nil {
 		t.Fatal(err)
@@ -216,7 +216,7 @@ func TestInviteShouldNotAdmitABannedCaller(t *testing.T) {
 }
 
 func TestInviteShouldAcceptAnAlreadyAllowListedCaller(t *testing.T) {
-	x, d, _, owner := newAllowListXrpc(t)
+	x, d, owner := newAllowListXrpc(t)
 	squid := syntax.DID("did:plc:squid")
 	if err := db.AddToAllowlist(d, squid); err != nil {
 		t.Fatal(err)
@@ -232,7 +232,7 @@ func TestInviteShouldAcceptAnAlreadyAllowListedCaller(t *testing.T) {
 }
 
 func TestInviteShouldBeMintedByAdminsOnly(t *testing.T) {
-	x, d, _, _ := newAllowListXrpc(t)
+	x, d, _ := newAllowListXrpc(t)
 	w := allowListCall(x, x.CreateInviteCode, "did:plc:stranger", http.MethodPost, org_tangled.TempServerCreateInviteCodeNSID, []byte(`{"useCount":1}`))
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("stranger mint = %d: %s", w.Code, w.Body.String())

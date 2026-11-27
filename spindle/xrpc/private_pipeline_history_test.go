@@ -12,7 +12,6 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/golang-jwt/jwt/v5"
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/workflow"
 	"tangled.org/core/xrpc/serviceauth"
@@ -43,7 +42,7 @@ func TestPublishingDoesNotExposePrivatePipelineRuns(t *testing.T) {
 	}
 	createTestPipeline(t, f.d, publicRun, spec)
 	const removed = syntax.DID("did:plc:removed")
-	if err := f.x.Enforcer.AddCollaborator(removed.String(), rbac.ThisServer, repo); err != nil {
+	if err := f.d.AddKnotCollaborator(f.repoDid, removed); err != nil {
 		t.Fatal(err)
 	}
 

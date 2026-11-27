@@ -12,7 +12,6 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/observability"
@@ -226,9 +225,6 @@ func (s *Spindle) registerRepo(ctx context.Context, l *slog.Logger, repo *db.Rep
 	} else if ban != nil {
 		return errBanned
 	}
-	if err := s.e.AddRepo(repo.Owner.String(), rbac.ThisServer, repo.RepoDid.String()); err != nil {
-		return fmt.Errorf("add repo policy: %w", err)
-	}
 	if err := s.db.AddRepo(*repo); err != nil {
 		return fmt.Errorf("add repo: %w", err)
 	}
@@ -236,16 +232,12 @@ func (s *Spindle) registerRepo(ctx context.Context, l *slog.Logger, repo *db.Rep
 	// the migrations read the old rows, so the stale ones get deleted after
 	if !known {
 		migrateLegacyRepoSecrets(ctx, s.db, s.vault, l, repo.Owner, repo.Name, repo.Rkey, repo.RepoDid)
-		migrateLegacyRepoCasbin(ctx, s.db, s.e, l, repo.Owner, repo.Name, repo.Rkey, repo.RepoDid)
 	}
 	for _, r := range stale {
 		if err := s.db.DeleteRepoByOwnerRkey(r.Owner, r.Rkey); err != nil {
 			l.Warn("dropping stale repo row failed", "owner", r.Owner, "rkey", r.Rkey, "err", err)
 		}
 		if r.Owner != repo.Owner {
-			if err := s.e.RemoveRepo(r.Owner.String(), rbac.ThisServer, repo.RepoDid.String()); err != nil {
-				l.Warn("dropping stale owner policy failed", "owner", r.Owner, "err", err)
-			}
 			if err := s.releaseOwnerInterest(ctx, r.Owner); err != nil {
 				l.Warn("releasing stale owner interest failed", "owner", r.Owner, "err", err)
 			}
@@ -298,11 +290,14 @@ func (s *Spindle) applyCollaborators(repoDid syntax.DID, desired map[syntax.DID]
 	var errs []error
 	have := make(map[syntax.DID]struct{}, len(tracked))
 	for _, c := range tracked {
-		have[c.Subject] = struct{}{}
+		// legacy rows are keyed by the owner, only the did-keyed row grants anything
+		if c.OwnerDid == repoDid && c.Rkey.String() == c.Subject.String() {
+			have[c.Subject] = struct{}{}
+		}
 		if _, ok := desired[c.Subject]; ok {
 			continue
 		}
-		if err := s.untrackCollaborator(repoDid, c.Subject); err != nil {
+		if err := s.db.DeleteRepoCollaboratorBySubjectRepo(c.Subject, repoDid); err != nil {
 			errs = append(errs, fmt.Errorf("remove collaborator %s: %w", c.Subject, err))
 			continue
 		}
@@ -312,7 +307,7 @@ func (s *Spindle) applyCollaborators(repoDid syntax.DID, desired map[syntax.DID]
 		if _, ok := have[subject]; ok {
 			continue
 		}
-		if err := s.trackCollaborator(repoDid, subject); err != nil {
+		if err := s.db.AddKnotCollaborator(repoDid, subject); err != nil {
 			errs = append(errs, fmt.Errorf("add collaborator %s: %w", subject, err))
 			continue
 		}
@@ -333,7 +328,7 @@ func (s *Spindle) forgetRepo(ctx context.Context, repoDid syntax.DID, reason str
 	l := s.l.With("repo", repoDid, "reason", reason)
 	l.Warn("no longer serving repo, keeping its secrets and history")
 
-	if err := s.revokeRepoAccess(ctx, repoDid, rows); err != nil {
+	if err := s.revokeRepoAccess(ctx, repoDid); err != nil {
 		return nil, fmt.Errorf("forgetting %s: %w", repoDid, err)
 	}
 	if err := s.db.DeleteReposByDid(repoDid); err != nil {

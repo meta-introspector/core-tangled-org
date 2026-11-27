@@ -20,7 +20,6 @@ import (
 
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/idresolver"
-	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
@@ -342,8 +341,8 @@ func TestEnsureRepoServesAManifestNamingThisSpindle(t *testing.T) {
 	if len(rows) != 1 || rows[0].Owner != testOwner || rows[0].Rkey != "test-repo" {
 		t.Fatalf("rows = %+v", rows)
 	}
-	if ok, _ := env.s.e.IsRepoOwner(testOwner.String(), rbac.ThisServer, testRepoDid.String()); !ok {
-		t.Error("owner has no repo policy")
+	if !isOwner(t, env.s, testRepoDid, testOwner) {
+		t.Error("owner has no repo row")
 	}
 	if !env.collaborator(t, testBob) {
 		t.Error("bob is not a collaborator")
@@ -520,8 +519,8 @@ func TestEnsureRepoForgetsARepoThatMoved(t *testing.T) {
 	if env.collaborator(t, testBob) {
 		t.Error("collaborator acl outlived the repo")
 	}
-	if ok, _ := env.s.e.IsRepoOwner(testOwner.String(), rbac.ThisServer, testRepoDid.String()); ok {
-		t.Error("owner acl outlived the repo")
+	if isOwner(t, env.s, testRepoDid, testOwner) {
+		t.Error("owner row outlived the repo")
 	}
 	if env.secrets(t) != 1 {
 		t.Fatal("moving to another spindle dropped the secrets")
@@ -827,13 +826,13 @@ func TestEnsureRepoTransfersToTheDeclaredOwner(t *testing.T) {
 	if len(rows) != 1 || rows[0].Owner != testNewOwner {
 		t.Fatalf("rows = %+v", rows)
 	}
-	if ok, _ := env.s.e.IsRepoOwner(testOwner.String(), rbac.ThisServer, testRepoDid.String()); ok {
-		t.Error("previous owner kept the repo policy")
+	if isOwner(t, env.s, testRepoDid, testOwner) {
+		t.Error("previous owner kept the repo")
 	}
 }
 
 func TestBackfillOwnersBootstrapsConfiguredOwner(t *testing.T) {
-	d, _ := newTestSpindleDB(t)
+	d := newTestSpindleDB(t)
 	owner := syntax.DID("did:plc:spindleowner")
 
 	cfg := &config.Config{}
@@ -846,7 +845,7 @@ func TestBackfillOwnersBootstrapsConfiguredOwner(t *testing.T) {
 }
 
 func TestBackfillOwnersFailsWithoutTheWholeList(t *testing.T) {
-	d, _ := newTestSpindleDB(t)
+	d := newTestSpindleDB(t)
 	s := &Spindle{db: d, l: slog.Default(), cfg: &config.Config{}}
 	d.Close()
 	if dids, err := s.backfillOwners(); err == nil {

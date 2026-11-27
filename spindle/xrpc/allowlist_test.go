@@ -11,27 +11,19 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
 )
 
-func newAllowListXrpc(t *testing.T) (*testXrpc, *db.DB, *rbac.Enforcer, syntax.DID) {
+func newAllowListXrpc(t *testing.T) (*testXrpc, *db.DB, syntax.DID) {
 	t.Helper()
-	d, e := newTestXrpcDB(t)
+	d := newTestXrpcDB(t)
 	owner := syntax.DID("did:plc:instanceowner")
-	if err := e.AddSpindle(rbac.ThisServer); err != nil {
-		t.Fatalf("AddSpindle: %v", err)
-	}
-	if err := e.AddSpindleOwner(rbac.ThisServer, owner.String()); err != nil {
-		t.Fatalf("AddSpindleOwner: %v", err)
-	}
 	return &testXrpc{
-		Logger:   slog.Default(),
-		Db:       d,
-		Enforcer: e,
-		Config:   &config.Config{Server: config.Server{Owner: owner.String()}},
-	}, d, e, owner
+		Logger: slog.Default(),
+		Db:     d,
+		Config: &config.Config{Server: config.Server{Owner: owner.String()}},
+	}, d, owner
 }
 
 func allowListCall(x *testXrpc, handler func(http.ResponseWriter, *http.Request), actor syntax.DID, method, query string, body []byte) *httptest.ResponseRecorder {
@@ -43,7 +35,7 @@ func allowListCall(x *testXrpc, handler func(http.ResponseWriter, *http.Request)
 }
 
 func TestAllowListRoutesShouldBeOwnerOnly(t *testing.T) {
-	x, _, _, owner := newAllowListXrpc(t)
+	x, _, owner := newAllowListXrpc(t)
 	stranger := syntax.DID("did:plc:stranger")
 
 	for _, call := range []struct {
@@ -76,7 +68,7 @@ func TestAllowListRoutesShouldBeOwnerOnly(t *testing.T) {
 }
 
 func TestAllowListAddAndRemoveShouldRoundTrip(t *testing.T) {
-	x, d, _, owner := newAllowListXrpc(t)
+	x, d, owner := newAllowListXrpc(t)
 	nel := syntax.DID("did:plc:nel")
 	squid := syntax.DID("did:plc:squid")
 
@@ -120,7 +112,7 @@ func (f *fakeBackfill) Track(dids ...syntax.DID) { f.tracked = append(f.tracked,
 func (f *fakeBackfill) Untrack(did syntax.DID)   { f.untracked = append(f.untracked, did) }
 
 func TestAllowListChangesShouldReachTheBackfill(t *testing.T) {
-	x, _, _, owner := newAllowListXrpc(t)
+	x, _, owner := newAllowListXrpc(t)
 	f := &fakeBackfill{}
 	x.Backfill = f
 	nel := syntax.DID("did:plc:nel")

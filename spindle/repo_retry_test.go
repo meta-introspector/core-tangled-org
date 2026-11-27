@@ -22,7 +22,7 @@ func pendingRetries(t *testing.T, d *db.DB) []syntax.DID {
 }
 
 func TestRepoRetriesBackOffAndGiveUp(t *testing.T) {
-	d, _ := newTestSpindleDB(t)
+	d := newTestSpindleDB(t)
 	now := time.Unix(1000, 0)
 	r := &repoRetries{now: func() time.Time { return now }}
 	dueNow := func() []syntax.DID {
@@ -62,7 +62,7 @@ func TestRepoRetriesBackOffAndGiveUp(t *testing.T) {
 }
 
 func TestRepoRetriesSurviveARestart(t *testing.T) {
-	d, _ := newTestSpindleDB(t)
+	d := newTestSpindleDB(t)
 	now := time.Unix(1000, 0)
 	r := &repoRetries{now: func() time.Time { return now }}
 	r.fail(d, testRepoDid)

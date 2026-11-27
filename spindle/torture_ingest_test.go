@@ -16,7 +16,6 @@ import (
 
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/jetstream"
-	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
@@ -35,7 +34,7 @@ func (w *tortureWorld) isCollab(repo *tortureRepo, who syntax.DID) bool {
 	if s == nil {
 		return false
 	}
-	ok, err := s.e.IsRepoCollaborator(who.String(), rbac.ThisServer, repo.did.String())
+	ok, err := s.db.IsProjectedCollaborator(context.Background(), repo.did, who)
 	return err == nil && ok
 }
 
@@ -378,7 +377,7 @@ func init() {
 		}
 		w.boot()
 		w.seed([]*tortureRepo{repo}, 30*time.Second)
-		casbinMatches := func() bool {
+		subjectsMatch := func() bool {
 			for _, s := range subjects {
 				if w.isCollab(repo, s) != live[s] {
 					return false
@@ -398,7 +397,7 @@ func init() {
 			}
 			return true
 		}
-		if !r.waitFor(30*time.Second, casbinMatches) {
+		if !r.waitFor(30*time.Second, subjectsMatch) {
 			r.t.Fatal("the base collaborators never synced")
 		}
 
@@ -417,12 +416,12 @@ func init() {
 			}
 		}
 		consumed := w.consumed(last, 3*time.Minute)
-		settled := r.waitFor(30*time.Second, func() bool { return casbinMatches() && rowsMatch() })
+		settled := r.waitFor(30*time.Second, func() bool { return subjectsMatch() && rowsMatch() })
 
 		reqs := k.xrpc.Load() - reqBefore
 		r.metric("knot_requests", float64(reqs))
 		r.metric("knot_requests_per_event", float64(reqs)/float64(events))
-		r.check("ING-11 final casbin and db state equal the knot state", settled && consumed, "casbin match %v, rows match %v after the burst", casbinMatches(), rowsMatch())
+		r.check("ING-11 final collaborator state equals the knot state", settled && consumed, "subjects match %v, rows match %v after the burst", subjectsMatch(), rowsMatch())
 		r.check("ING-11 a burst of events coalesces into fewer refreshes", float64(reqs)/ingRequestsPerRefresh/float64(events) <= 0.5,
 			"%.2f refreshes per event (%d knot requests for %d events), want at most 0.5", float64(reqs)/ingRequestsPerRefresh/float64(events), reqs, events)
 

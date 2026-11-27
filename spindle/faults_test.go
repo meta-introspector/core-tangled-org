@@ -13,7 +13,6 @@ import (
 
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/jetstream"
-	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/models"
 )
@@ -97,9 +96,6 @@ func TestLongOutageCatchUpBringsBackWhatChangedWhileDown(t *testing.T) {
 				if isCollaborator(t, n.s, testRepoDid, testBob) {
 					return false
 				}
-				if ok, _ := n.s.e.IsSettingsAllowed(testBob.String(), rbac.ThisServer, testRepoDid.String()); ok {
-					t.Error("a removed collaborator can still reach the repo's secrets")
-				}
 				if secretCount(t, n.s, testRepoDid) != 1 {
 					t.Error("removing a collaborator dropped the secrets")
 				}
@@ -113,7 +109,7 @@ func TestLongOutageCatchUpBringsBackWhatChangedWhileDown(t *testing.T) {
 				if len(repoRows(t, n.s, testRepoDid)) != 0 {
 					return false
 				}
-				if ok, _ := n.s.e.IsRepoOwner(testOwner.String(), rbac.ThisServer, testRepoDid.String()); ok {
+				if isOwner(t, n.s, testRepoDid, testOwner) {
 					t.Error("the owner kept access to a repo this spindle forgot")
 				}
 				if isCollaborator(t, n.s, testRepoDid, testBob) {

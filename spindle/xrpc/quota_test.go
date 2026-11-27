@@ -12,7 +12,6 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/quota"
@@ -20,24 +19,16 @@ import (
 
 func setupQuotaTestXrpc(t *testing.T) (*testXrpc, syntax.DID, syntax.DID) {
 	t.Helper()
-	d, e := newTestXrpcDB(t)
+	d := newTestXrpcDB(t)
 
 	ownerDid := syntax.DID("did:plc:spindleowner")
 	nonOwnerDid := syntax.DID("did:plc:otheruser")
-
-	if err := e.AddSpindle(rbac.ThisServer); err != nil {
-		t.Fatalf("AddSpindle: %v", err)
-	}
-	if err := e.AddSpindleOwner(rbac.ThisServer, ownerDid.String()); err != nil {
-		t.Fatalf("AddSpindleOwner: %v", err)
-	}
 
 	qs := db.NewQuotaStore(d, quota.Defaults{})
 
 	x := &testXrpc{
 		Logger:     slog.Default(),
 		Db:         d,
-		Enforcer:   e,
 		Config:     &config.Config{Server: config.Server{Owner: ownerDid.String()}},
 		QuotaStore: qs,
 	}

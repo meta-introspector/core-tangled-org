@@ -14,7 +14,7 @@ import (
 func TestDeclareRepo(t *testing.T) {
 	const owner = syntax.DID("did:plc:owner")
 	const repo = syntax.DID("did:plc:secret")
-	d, _ := newTestXrpcDB(t)
+	d := newTestXrpcDB(t)
 	knot, knots := newFakeSecretsKnot(t, owner, repo)
 	refresher := &fakeRefresher{}
 	x := &testXrpc{Db: d, Knots: knots, Repos: refresher}

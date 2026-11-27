@@ -14,7 +14,7 @@ func TestEnrollsShouldFollowAdmission(t *testing.T) {
 	nel := syntax.DID("did:plc:nel")
 	squid := syntax.DID("did:plc:squid")
 
-	d, _ := newTestSpindleDB(t)
+	d := newTestSpindleDB(t)
 	srv := &config.Server{Owner: owner.String(), Admins: []string{admin.String()}}
 	enrolls := func(want bool, did syntax.DID) {
 		t.Helper()
@@ -52,7 +52,7 @@ func TestBanShouldBeatEveryAdmission(t *testing.T) {
 	squid := syntax.DID("did:plc:squid")
 	nel := syntax.DID("did:plc:nel")
 
-	d, _ := newTestSpindleDB(t)
+	d := newTestSpindleDB(t)
 	if err := db.AddToAllowlist(d, squid); err != nil {
 		t.Fatal(err)
 	}

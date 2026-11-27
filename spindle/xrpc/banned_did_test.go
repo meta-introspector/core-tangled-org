@@ -58,7 +58,7 @@ func serveRecovering(h http.Handler, req *http.Request) (rec *httptest.ResponseR
 func TestBannedDidIsRefusedOnEveryAuthedRoute(t *testing.T) {
 	banned := syntax.DID("did:plc:bannedactor")
 	priv, dir := newKeyDirectory(t, banned)
-	d, _ := newTestXrpcDB(t)
+	d := newTestXrpcDB(t)
 	if err := d.PutBan(db.BanEntry{SubjectDid: banned}); err != nil {
 		t.Fatal(err)
 	}

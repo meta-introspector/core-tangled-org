@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,7 +28,6 @@ import (
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/jetstream"
 	"tangled.org/core/log"
-	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
@@ -585,8 +585,7 @@ func (k *fakeKnot) recordsOf(did syntax.DID) []tapc.RecordEventData {
 	return out
 }
 
-// the one place the fakes decide privacy, whatever form a manifest was stored in. one that
-// doesn't decode counts as private, so a malformed fixture can't leak
+// a manifest that doesn't decode counts as private, so a malformed fixture can't leak
 func privateManifest(value any) bool {
 	raw, err := json.Marshal(value)
 	if err != nil {
@@ -740,11 +739,16 @@ func repoRows(t *testing.T, s *Spindle, repo syntax.DID) []db.Repo {
 
 func isCollaborator(t *testing.T, s *Spindle, repo, who syntax.DID) bool {
 	t.Helper()
-	ok, err := s.e.IsRepoCollaborator(who.String(), rbac.ThisServer, repo.String())
+	ok, err := s.db.IsProjectedCollaborator(context.Background(), repo, who)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return ok
+}
+
+func isOwner(t *testing.T, s *Spindle, repo, who syntax.DID) bool {
+	t.Helper()
+	return slices.ContainsFunc(repoRows(t, s, repo), func(r db.Repo) bool { return r.Owner == who })
 }
 
 func secretCount(t *testing.T, s *Spindle, repo syntax.DID) int {

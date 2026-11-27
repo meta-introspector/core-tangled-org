@@ -16,7 +16,6 @@ import (
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/idresolver"
 	"tangled.org/core/notifier"
-	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/artifactstore"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
@@ -40,7 +39,6 @@ type testTrigger interface {
 type testXrpc struct {
 	Logger         *slog.Logger
 	Db             *db.DB
-	Enforcer       *rbac.Enforcer
 	Engines        map[string]models.Engine
 	Config         *config.Config
 	ArtifactReader artifactstore.Reader

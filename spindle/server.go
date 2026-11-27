@@ -33,7 +33,6 @@ import (
 	"tangled.org/core/jetstream"
 	"tangled.org/core/log"
 	"tangled.org/core/notifier"
-	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/artifactstore"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
@@ -67,7 +66,6 @@ import (
 var defaultMotd []byte
 
 const (
-	rbacDomain              = "thisserver"
 	executorShutdownTimeout = 8 * time.Minute
 	serverShutdownTimeout   = 10 * time.Second
 	dequeueRetryDelay       = time.Second
@@ -89,7 +87,6 @@ type Spindle struct {
 	jc          *jetstream.JetstreamClient
 	backfill    *backfill
 	db          *db.DB
-	e           *rbac.Enforcer
 	l           *slog.Logger
 	n           *notifier.Notifier
 	wh          *webhook.Service
@@ -279,13 +276,6 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 		return spindle, nil
 	}
 
-	e, err := rbac.NewEnforcer(cfg.Server.DBPath)
-	if err != nil {
-		return nil, fmt.Errorf("failed to setup rbac enforcer: %w", err)
-	}
-	e.E.EnableAutoSave(true)
-	spindle.e = e
-
 	switch cfg.Server.Secrets.Provider {
 	case "openbao":
 		if cfg.Server.Secrets.OpenBao.ProxyAddr == "" {
@@ -357,16 +347,6 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 	spindle.wh = webhook.New(d, cfg.Server.Dev, pauseGate(d, &cfg.Server), webhook.WithSendAuthority(spindle.repoAccess().DeliveryWebhook))
 	spindle.scheduler = newPipelineScheduler(spindle)
 
-	err = e.AddSpindle(rbacDomain)
-	if err != nil {
-		return nil, fmt.Errorf("failed to set rbac domain: %w", err)
-	}
-	err = spindle.configureOwner()
-	if err != nil {
-		return nil, err
-	}
-	logger.Info("owner set", "did", cfg.Server.Owner)
-
 	spindle.backfill = newBackfill(spindle, log.SubLogger(logger, "backfill"), cfg.Server.Hydrant.Dir)
 	jc.SetGapHandler(func(context.Context) { spindle.backfill.CatchUpLater() })
 	err = jc.StartJetstream(lifecycleCtx, spindle.ingest())
@@ -376,10 +356,6 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 
 	keepLifecycle = true
 	return spindle, nil
-}
-
-func (s *Spindle) Enforcer() *rbac.Enforcer {
-	return s.e
 }
 
 func (s *Spindle) SetMotdContent(content []byte) {
@@ -1244,38 +1220,6 @@ func ensureGitVersion() error {
 		return fmt.Errorf("installed git version %q is not supported, Spindle requires git version >= %q", v, RequiredVersion)
 	}
 	return nil
-}
-
-func (s *Spindle) configureOwner() error {
-	cfgOwner := s.cfg.Server.Owner
-
-	existing, err := s.e.GetSpindleUsersByRole("server:owner", rbacDomain)
-	if err != nil {
-		return err
-	}
-
-	switch len(existing) {
-	case 0:
-		// no owner configured, continue
-	case 1:
-		// find existing owner
-		existingOwner := existing[0]
-
-		// no ownership change, this is okay
-		if existingOwner == s.cfg.Server.Owner {
-			break
-		}
-
-		// remove existing owner
-		err = s.e.RemoveSpindleOwner(rbacDomain, existingOwner)
-		if err != nil {
-			return nil
-		}
-	default:
-		return fmt.Errorf("more than one owner in DB, try deleting %q and starting over", s.cfg.Server.DBPath)
-	}
-
-	return s.e.AddSpindleOwner(rbacDomain, cfgOwner)
 }
 
 func (s *Spindle) StartJobWorkers(ctx context.Context) {

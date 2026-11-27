@@ -35,13 +35,10 @@ func isRawXrpcPrivilege(obj types.Object) bool {
 	}
 	path, name := obj.Pkg().Path(), obj.Name()
 	const spindle = "tangled.org/core/spindle/"
-	if strings.Contains(path, "/casbin/") {
-		return true
-	}
 	switch path {
 	case "database/sql":
 		return name != "ErrNoRows"
-	case "tangled.org/core/rbac", spindle + "artifactstore", spindle + "engine", spindle + "logview", "tangled.org/core/sqlite":
+	case spindle + "artifactstore", spindle + "engine", spindle + "logview", "tangled.org/core/sqlite":
 		return true
 	case spindle + "db":
 		switch name {
@@ -75,7 +72,7 @@ func isRawXrpcPrivilege(obj types.Object) bool {
 	return false
 }
 
-// a run grant is admitted and spent by the worker, transport only hands over typed notices
+// RunGrant and QueueClaim belong in the job worker, not xrpc
 func touchesRunGrant(obj types.Object) bool {
 	isRun := func(t types.Type) bool {
 		if p, ok := t.(*types.Pointer); ok {
@@ -101,8 +98,7 @@ func touchesRunGrant(obj types.Object) bool {
 	return false
 }
 
-// what transport may name in repoaccess: principals, the grant constructors that take one, and
-// operations on a grant. service entry points that take a bare did stay with the worker
+// bare-did worker entry points stay out because xrpc must pass a principal, notice, or grant
 var transportAccess = map[string]bool{
 	"Access":                    true,
 	"Active":                    true,
@@ -149,8 +145,6 @@ var transportAccess = map[string]bool{
 	"WebhookUpdate":             true,
 }
 
-// unlocking secrets and signing as the spindle for a repo belong in repoaccess. these read as the
-// spindle without a grant, listed so a new path gets reviewed
 var credentialCallers = map[string]string{
 	"tangled.org/core/spindle.Spindle.applyCollaboratorMark":     "rereads a collaborator record the firehose marked",
 	"tangled.org/core/spindle.Spindle.applyPatch":                "reads the patch record of a pull on a served repo",
@@ -216,13 +210,11 @@ func TestOnlyRepoaccessMintsRepoCredentials(t *testing.T) {
 }
 
 type sinkSet struct {
-	funcs map[*types.Func]bool
-	// what an interface method could dispatch to
+	funcs   map[*types.Func]bool
 	holders []types.Type
 }
 
-// knotclient methods sign with the spindle's key for every knot read, so a method counts when
-// anything it calls in the package does
+// knotclient signs every knot read with the spindle's key, so a method counts when anything it calls does
 func credentialSinks(t *testing.T, pkgs []*packages.Package) sinkSet {
 	t.Helper()
 	sinks := sinkSet{funcs: map[*types.Func]bool{}}

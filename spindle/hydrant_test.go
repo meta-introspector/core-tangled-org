@@ -342,7 +342,7 @@ func closedWhenDone(conn *websocket.Conn) <-chan struct{} {
 
 func newTestBackfill(t *testing.T, f *fakeHydrant) (*backfill, *[]int64) {
 	t.Helper()
-	d, _ := newTestSpindleDB(t)
+	d := newTestSpindleDB(t)
 	b := newBackfill(&Spindle{cfg: &config.Config{}, db: d}, slog.Default(), shortTempDir(t))
 	b.start = f.start
 	b.poll = 10 * time.Millisecond
@@ -945,7 +945,7 @@ func TestBackfillSettingsAllowPrivateNetworksOnlyInDev(t *testing.T) {
 func TestBackfillRunsEmbeddedHydrant(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Server.PlcUrl = "http://127.0.0.1:1"
-	d, _ := newTestSpindleDB(t)
+	d := newTestSpindleDB(t)
 	b := newBackfill(&Spindle{cfg: cfg, db: d}, slog.Default(), shortTempDir(t))
 	b.poll = 100 * time.Millisecond
 	b.handle = func(context.Context, tapc.Event) error { return nil }

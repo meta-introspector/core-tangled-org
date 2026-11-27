@@ -12,7 +12,6 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/config"
 )
 
@@ -38,25 +37,17 @@ func (f *fakeRepoWiper) WipeOwner(ctx context.Context, ownerDid syntax.DID, reas
 
 func setupBanTestXrpc(t *testing.T) (*testXrpc, *fakeRepoWiper, syntax.DID, syntax.DID) {
 	t.Helper()
-	d, e := newTestXrpcDB(t)
+	d := newTestXrpcDB(t)
 
 	ownerDid := syntax.DID("did:plc:spindleowner")
 	nonOwnerDid := syntax.DID("did:plc:otheruser")
 
-	if err := e.AddSpindle(rbac.ThisServer); err != nil {
-		t.Fatalf("AddSpindle: %v", err)
-	}
-	if err := e.AddSpindleOwner(rbac.ThisServer, ownerDid.String()); err != nil {
-		t.Fatalf("AddSpindleOwner: %v", err)
-	}
-
 	wiper := &fakeRepoWiper{}
 	x := &testXrpc{
-		Logger:   slog.Default(),
-		Db:       d,
-		Enforcer: e,
-		Config:   &config.Config{Server: config.Server{Owner: ownerDid.String()}},
-		Wiper:    wiper,
+		Logger: slog.Default(),
+		Db:     d,
+		Config: &config.Config{Server: config.Server{Owner: ownerDid.String()}},
+		Wiper:  wiper,
 	}
 
 	return x, wiper, ownerDid, nonOwnerDid

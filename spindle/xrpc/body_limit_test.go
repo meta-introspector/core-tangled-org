@@ -32,7 +32,7 @@ func (b *countingBody) Read(p []byte) (int, error) {
 func TestJSONEndpointsStopReadingAnOversizedBody(t *testing.T) {
 	actor := syntax.DID("did:plc:bigbody")
 	priv, dir := newKeyDirectory(t, actor)
-	d, _ := newTestXrpcDB(t)
+	d := newTestXrpcDB(t)
 	x := &testXrpc{
 		Logger:      slog.Default(),
 		Db:          d,

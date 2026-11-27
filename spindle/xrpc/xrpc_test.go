@@ -18,7 +18,6 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/idresolver"
-	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
@@ -72,7 +71,7 @@ func createTestPipeline(t *testing.T, database *db.DB, id models.PipelineId, raw
 	}
 }
 
-func newTestXrpcDB(t *testing.T) (*db.DB, *rbac.Enforcer) {
+func newTestXrpcDB(t *testing.T) *db.DB {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "spindle_xrpc.db")
 	d, err := db.Make(context.Background(), p)
@@ -80,16 +79,11 @@ func newTestXrpcDB(t *testing.T) (*db.DB, *rbac.Enforcer) {
 		t.Fatalf("db.Make: %v", err)
 	}
 	t.Cleanup(func() { d.Close() })
-	e, err := rbac.NewEnforcer(p)
-	if err != nil {
-		t.Fatalf("rbac.NewEnforcer: %v", err)
-	}
-	e.E.EnableAutoSave(true)
-	return d, e
+	return d
 }
 
 func TestTriggerPipeline_RBAC(t *testing.T) {
-	d, e := newTestXrpcDB(t)
+	d := newTestXrpcDB(t)
 
 	repoOwnerDid := syntax.DID("did:plc:repoowner")
 	nonPusherDid := syntax.DID("did:plc:nonpusher")
@@ -100,22 +94,13 @@ func TestTriggerPipeline_RBAC(t *testing.T) {
 	if err := d.AddKnotCollaborator(repoDid, pusherDid); err != nil {
 		t.Fatal(err)
 	}
-	err := e.AddRepo(repoOwnerDid.String(), rbac.ThisServer, repoDid.String())
-	if err != nil {
-		t.Fatalf("AddRepo permissions: %v", err)
-	}
-	err = e.AddCollaborator(pusherDid.String(), rbac.ThisServer, repoDid.String())
-	if err != nil {
-		t.Fatalf("AddCollaborator: %v", err)
-	}
 
 	trigger := &mockTrigger{}
 	x := &testXrpc{
-		Logger:   slog.Default(),
-		Db:       d,
-		Enforcer: e,
-		Config:   &config.Config{},
-		Trigger:  trigger,
+		Logger:  slog.Default(),
+		Db:      d,
+		Config:  &config.Config{},
+		Trigger: trigger,
 	}
 
 	sendReq := func(actor syntax.DID, input org_tangled.EventNotifyEvent_Input) (*httptest.ResponseRecorder, int) {
@@ -186,7 +171,7 @@ func TestTriggerPipeline_RBAC(t *testing.T) {
 }
 
 func TestCancelPipeline_RBAC(t *testing.T) {
-	d, e := newTestXrpcDB(t)
+	d := newTestXrpcDB(t)
 
 	repoOwnerDid := syntax.DID("did:plc:repoowner")
 	nonPusherDid := syntax.DID("did:plc:nonpusher")
@@ -196,14 +181,6 @@ func TestCancelPipeline_RBAC(t *testing.T) {
 	addTestPublicRepo(t, d, db.Repo{Knot: "knot.test", Owner: repoOwnerDid, Rkey: "test-repo-rkey", RepoDid: repoDid})
 	if err := d.AddKnotCollaborator(repoDid, pusherDid); err != nil {
 		t.Fatal(err)
-	}
-	err := e.AddRepo(repoOwnerDid.String(), rbac.ThisServer, repoDid.String())
-	if err != nil {
-		t.Fatalf("AddRepo permissions: %v", err)
-	}
-	err = e.AddCollaborator(pusherDid.String(), rbac.ThisServer, repoDid.String())
-	if err != nil {
-		t.Fatalf("AddCollaborator: %v", err)
 	}
 
 	pipelineTid := "3mrkp6iz6os2o"
@@ -227,11 +204,10 @@ func TestCancelPipeline_RBAC(t *testing.T) {
 	createTestPipeline(t, d, models.PipelineId(pipelineTid), tpl)
 
 	x := &testXrpc{
-		Logger:   slog.Default(),
-		Db:       d,
-		Enforcer: e,
-		Config:   &config.Config{},
-		Engines:  make(map[string]models.Engine),
+		Logger:  slog.Default(),
+		Db:      d,
+		Config:  &config.Config{},
+		Engines: make(map[string]models.Engine),
 	}
 
 	sendReq := func(actor syntax.DID, input org_tangled.CiCancelPipeline_Input) (*httptest.ResponseRecorder, int) {
@@ -265,7 +241,7 @@ func TestCancelPipeline_RBAC(t *testing.T) {
 }
 
 func TestSecrets_RBAC(t *testing.T) {
-	d, e := newTestXrpcDB(t)
+	d := newTestXrpcDB(t)
 
 	repoOwnerDid := syntax.DID("did:plc:repoowner")
 	nonPusherDid := syntax.DID("did:plc:nonpusher")
@@ -276,14 +252,6 @@ func TestSecrets_RBAC(t *testing.T) {
 	if err := d.AddKnotCollaborator(repoDid, pusherDid); err != nil {
 		t.Fatal(err)
 	}
-	err := e.AddRepo(repoOwnerDid.String(), rbac.ThisServer, repoDid.String())
-	if err != nil {
-		t.Fatalf("AddRepo permissions: %v", err)
-	}
-	err = e.AddCollaborator(pusherDid.String(), rbac.ThisServer, repoDid.String())
-	if err != nil {
-		t.Fatalf("AddCollaborator: %v", err)
-	}
 
 	vault, err := secrets.NewSQLiteManager(":memory:")
 	if err != nil {
@@ -293,12 +261,11 @@ func TestSecrets_RBAC(t *testing.T) {
 	knot, knots := newFakeSecretsKnot(t, repoOwnerDid, repoDid)
 	knot.collaborators[pusherDid] = true
 	x := &testXrpc{
-		Logger:   slog.Default(),
-		Db:       d,
-		Enforcer: e,
-		Config:   &config.Config{},
-		Vault:    vault,
-		Knots:    knots,
+		Logger: slog.Default(),
+		Db:     d,
+		Config: &config.Config{},
+		Vault:  vault,
+		Knots:  knots,
 	}
 
 	orgAdd := org_tangled.SecretAddSecret_Input{Repo: repoDid.String(), Key: "ORG_SECRET", Value: "value"}

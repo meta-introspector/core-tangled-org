@@ -41,7 +41,7 @@ func TestRefreshRequiresPublicProof(t *testing.T) {
 		{"undeclared private", false, true, nil, 0, http.StatusNotFound},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			d, _ := newTestXrpcDB(t)
+			d := newTestXrpcDB(t)
 			knot, knots := newFakeSecretsKnot(t, owner, did)
 			knot.down = test.down
 			knot.private = func(syntax.DID) bool { return test.private }
@@ -72,7 +72,7 @@ func (b blockingRefresher) RefreshRepo(context.Context, syntax.DID) error {
 }
 
 func TestLegacyPublicRepoServesItsFirstRequest(t *testing.T) {
-	d, _ := newTestXrpcDB(t)
+	d := newTestXrpcDB(t)
 	const did, owner = syntax.DID("did:plc:legacy"), syntax.DID("did:plc:owner")
 	repo := db.Repo{RepoDid: did, Owner: owner, Rkey: "repo", Knot: "knot.test"}
 	if err := d.AddRepo(repo); err != nil {
