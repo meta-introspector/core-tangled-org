@@ -1341,6 +1341,40 @@ async fn a_take_waits_for_a_lease_refresh_listing_the_same_knot() {
 }
 
 #[tokio::test]
+async fn a_renewal_from_a_knot_the_repo_moved_off_takes_it_from_its_new_knot() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    world.worker.start().await;
+    world.worker.settled().await;
+    // `foreign`'s did doc names the other knot, yet the old one still lists it with a fresh lease
+    let foreign = did("foreign");
+    let (dir, tip) = source_repo(world.sources.path(), "foreign");
+    world.knot.lease(&plc("foreign"), &dir, Some(&live_lease()));
+    world
+        .other_knot
+        .lease(&plc("foreign"), &dir, Some(&live_lease()));
+    let soon = Utc::now() + TimeDelta::seconds(30);
+    world
+        .db
+        .upsert_private_repo(&foreign, &world.knot_url(), Some(soon))
+        .await
+        .unwrap();
+    let row = world.db.private_repos().await.unwrap().remove(0);
+    world.db.mark_private_synced(&row, "main").await.unwrap();
+
+    for _ in 0..2 {
+        world.worker.tick().await;
+        world.synced().await;
+    }
+
+    let held = world.db.private_repos().await.unwrap();
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].knot, format!("{}/", world.other_knot.url));
+    assert_eq!(world.tip(&foreign, "refs/heads/main"), tip);
+}
+
+#[tokio::test]
 async fn the_layout_knows_a_held_repos_lease_until_it_is_dropped() {
     let Some(mut world) = world().await else {
         return;

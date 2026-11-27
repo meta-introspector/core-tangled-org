@@ -781,6 +781,13 @@ impl Shared {
             .is_ok_and(|home| &home == host)
     }
 
+    /// a did doc that can't be read right now doesn't count as a move
+    async fn moved_off(&self, host: &KnotHost, did: &Did) -> bool {
+        knot_host(&self.directory, did, self.policy)
+            .await
+            .is_ok_and(|home| &home != host)
+    }
+
     /// knots send no notice when a lease renews
     async fn refresh_expiring(&self) {
         let now = self.now();
@@ -812,14 +819,14 @@ impl Shared {
             return;
         };
         let listing = match KnotHost::parse(&knot) {
-            Ok(host) => self.list_spaces(&host).await,
+            Ok(host) => self.list_spaces(&host).await.map(|spaces| (host, spaces)),
             Err(error) => Err(PrivateError::Request {
                 url: knot.clone(),
                 error: error.to_string(),
             }),
         };
-        let spaces = match listing {
-            Ok(spaces) => spaces,
+        let (host, spaces) = match listing {
+            Ok(listing) => listing,
             Err(error) => {
                 debug!(knot, %error, "no spaces listing for expired leases, trying again next tick");
                 self.retire_unreachable(&knot, &run).await;
@@ -833,6 +840,13 @@ impl Shared {
         for repo in repos {
             match listed.get(&repo) {
                 Some(&expires_at) if expires_at.is_none_or(|expiry| expiry > now) => {
+                    // only the knot its did doc names can renew it, sync_repo moves it there
+                    if self.moved_off(&host, &repo).await {
+                        if let Err(error) = self.db.queue_private_repo(&repo).await {
+                            warn!(%repo, %error, "queueing a moved repo failed");
+                        }
+                        continue;
+                    }
                     let _commit = self.commit.lock().await;
                     if self.listings.dropped_since(&repo, run.started) {
                         continue;
