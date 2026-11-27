@@ -50,3 +50,10 @@ func (d *DB) PruneScheduleRuns(ctx context.Context, before time.Time) error {
 	_, err := d.ExecContext(ctx, `delete from schedule_runs where scheduled_at < ?`, before.Unix())
 	return err
 }
+
+func (d *DB) HasScheduleClaim(ctx context.Context, repo, workflow string, at time.Time) (bool, error) {
+	var pending bool
+	err := d.QueryRowContext(ctx, `select exists(select 1 from schedule_runs
+		where repo_did = ? and workflow = ? and scheduled_at = ? and pipeline_id is null)`, repo, workflow, at.Unix()).Scan(&pending)
+	return pending, err
+}

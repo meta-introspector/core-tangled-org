@@ -189,3 +189,35 @@ func TestDequeueJobPrefersTheOwnerWithFewerRunning(t *testing.T) {
 		t.Fatalf("dequeue order = %v, want %v", order, want)
 	}
 }
+
+func TestJobClaimCanBeRecoveredAndRefused(t *testing.T) {
+	ctx := context.Background()
+	d := newTestDB(t)
+	record := &models.PipelineRecord{ID: "claimed-run", RepoDID: "did:plc:repo"}
+	tpl := workflow.PipelineSpec{Workflows: []*workflow.WorkflowSpec{{Name: "build"}}}
+	intent := RunIntent{Owner: "did:plc:owner", Knot: "knot.example", Private: true, Actor: "did:plc:collab", RequireMember: true}
+	if err := d.EnqueueRun(ctx, record.RepoDID, record, nil, tpl, false, "", "", nil, intent); err != nil {
+		t.Fatal(err)
+	}
+	claim, err := d.ClaimJob(ctx, nil)
+	if err != nil || claim == nil {
+		t.Fatalf("claim = %v, %v", claim, err)
+	}
+	if found, err := d.ClaimJob(ctx, nil); err != nil || found != nil {
+		t.Fatalf("claimed job was also available: %v, %v", found, err)
+	}
+	if err := d.ResetJobClaims(ctx); err != nil {
+		t.Fatal(err)
+	}
+	resumed, err := d.ClaimJob(ctx, nil)
+	if err != nil || resumed == nil || resumed.Id != claim.Id || resumed.Intent != intent {
+		t.Fatalf("restored claim = %v, %v", resumed, err)
+	}
+	if err := d.FinishJobClaim(ctx, resumed.Id, "run authority unavailable", nil); err != nil {
+		t.Fatal(err)
+	}
+	wid := models.WorkflowId{PipelineId: record.ID, Name: "build"}
+	if status, err := d.GetStatus(wid); err != nil || status != models.StatusKindFailed {
+		t.Fatalf("refused workflow status = %v, %v", status, err)
+	}
+}

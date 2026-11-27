@@ -26,6 +26,24 @@ type JobRow struct {
 	Traceparent string
 	Tracestate  string
 	CreatedAtNs int64
+	Intent      RunIntent
+}
+
+type RunIntent struct {
+	Owner         syntax.DID
+	Knot          string
+	Private       bool
+	Actor         syntax.DID `json:",omitempty"`
+	CoActor       syntax.DID `json:",omitempty"`
+	RequireMember bool
+}
+
+func (i RunIntent) encode() string {
+	if i.Owner == "" {
+		return ""
+	}
+	raw, _ := json.Marshal(i)
+	return string(raw)
 }
 
 // the atomic check rejects a banned job before admission
@@ -91,6 +109,21 @@ func (d *DB) EnqueuePipeline(
 	n *notifier.Notifier,
 	guards ...EnqueueGuard,
 ) error {
+	return d.EnqueueRun(ctx, repoDid, record, sourceRepo, tpl, blocked, traceparent, tracestate, n, RunIntent{}, guards...)
+}
+
+func (d *DB) EnqueueRun(
+	ctx context.Context,
+	repoDid string,
+	record *models.PipelineRecord,
+	sourceRepo *workflow.TriggerRepo,
+	tpl workflow.PipelineSpec,
+	blocked bool,
+	traceparent, tracestate string,
+	n *notifier.Notifier,
+	intent RunIntent,
+	guards ...EnqueueGuard,
+) error {
 	tplJSON, err := json.Marshal(tpl)
 	if err != nil {
 		return err
@@ -126,10 +159,10 @@ func (d *DB) EnqueuePipeline(
 			if _, err = tx.ExecContext(ctx, `
 				insert into jobs (
 					repo_did, pipeline_id, source_repo, tpl,
-					traceparent, tracestate, created_at, created_at_ns
-				) values (?, ?, ?, ?, ?, ?, ?, ?)
+					traceparent, tracestate, created_at, created_at_ns, run_intent
+				) values (?, ?, ?, ?, ?, ?, ?, ?, ?)
 			`, repoDid, record.ID, sourceRepoValue, string(tplJSON),
-				traceparent, tracestate, time.Unix(0, createdAtNS).Unix(), createdAtNS,
+				traceparent, tracestate, time.Unix(0, createdAtNS).Unix(), createdAtNS, intent.encode(),
 			); err != nil {
 				return err
 			}
@@ -235,6 +268,18 @@ func (d *DB) ApprovePipeline(
 	n *notifier.Notifier,
 	guards ...EnqueueGuard,
 ) error {
+	return d.ApproveRun(ctx, repoDid, id, traceparent, tracestate, n, RunIntent{}, guards...)
+}
+
+func (d *DB) ApproveRun(
+	ctx context.Context,
+	repoDid string,
+	id models.PipelineId,
+	traceparent, tracestate string,
+	n *notifier.Notifier,
+	intent RunIntent,
+	guards ...EnqueueGuard,
+) error {
 	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -256,11 +301,11 @@ func (d *DB) ApprovePipeline(
 	res, err := tx.ExecContext(ctx, `
 		insert into jobs (
 			repo_did, pipeline_id, source_repo, tpl,
-			traceparent, tracestate, created_at, created_at_ns
+			traceparent, tracestate, created_at, created_at_ns, run_intent
 		)
-		select repo_did, pipeline_id, source_repo, json_replace(spec, '$.triggerMetadata.pullRequest.sourceBranch', ''), ?, ?, ?, ?
+		select repo_did, pipeline_id, source_repo, json_replace(spec, '$.triggerMetadata.pullRequest.sourceBranch', ''), ?, ?, ?, ?, ?
 		from pipelines where pipeline_id = ? and repo_did = ? and spec is not null
-	`, traceparent, tracestate, time.Unix(0, createdAtNS).Unix(), createdAtNS, id, repoDid)
+	`, traceparent, tracestate, time.Unix(0, createdAtNS).Unix(), createdAtNS, intent.encode(), id, repoDid)
 	if err != nil {
 		return err
 	}
@@ -286,23 +331,39 @@ func (d *DB) ApprovePipeline(
 // takes the oldest job of the owner with the fewest jobs running, so one
 // owner's burst of pipelines can't hold every job worker
 func (d *DB) DequeueJob(ctx context.Context, running map[string]int) (*JobRow, error) {
+	return d.takeJob(ctx, running, false)
+}
+
+func (d *DB) ClaimJob(ctx context.Context, running map[string]int) (*JobRow, error) {
+	return d.takeJob(ctx, running, true)
+}
+
+func (d *DB) takeJob(ctx context.Context, running map[string]int, claim bool) (*JobRow, error) {
 	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
 
+	if _, err := tx.ExecContext(ctx, `
+		update jobs set auth_retry_ns = 0 where id in (
+			select id from jobs where auth_retry_ns > 0 and auth_retry_ns <= ? order by auth_retry_ns limit 64
+		)
+	`, time.Now().UnixNano()); err != nil {
+		return nil, err
+	}
+
 	// one step per repo with queued work, not per job
 	rows, err := tx.QueryContext(ctx, `
 		with recursive queued(repo_did) as (
-			select min(repo_did) from jobs
+			select min(repo_did) from jobs where claimed = 0 and auth_retry_ns = 0
 			union all
-			select (select min(repo_did) from jobs where repo_did > queued.repo_did)
+			select (select min(repo_did) from jobs where claimed = 0 and auth_retry_ns = 0 and repo_did > queued.repo_did)
 			from queued where queued.repo_did is not null
 		)
 		select
 			coalesce((select r.owner from repos r where r.repo_did = queued.repo_did limit 1), queued.repo_did),
-			(select min(id) from jobs where repo_did = queued.repo_did)
+			(select min(id) from jobs where claimed = 0 and auth_retry_ns = 0 and repo_did = queued.repo_did)
 		from queued where queued.repo_did is not null
 	`)
 	if err != nil {
@@ -331,21 +392,25 @@ func (d *DB) DequeueJob(ctx context.Context, running map[string]int) (*JobRow, e
 
 	row := JobRow{Owner: owner}
 	var sourceRepoStr *string
-	var tplJson string
-	err = tx.QueryRowContext(ctx, `
-		delete from jobs where id = ?
-		returning id, repo_did, pipeline_id, source_repo, tpl, traceparent, tracestate, created_at_ns
-	`, id).Scan(&row.Id, &row.RepoDid, &row.PipelineId, &sourceRepoStr, &tplJson, &row.Traceparent, &row.Tracestate, &row.CreatedAtNs)
+	var spec, intent string
+	stmt := `delete from jobs where id = ?`
+	if claim {
+		stmt = `update jobs set claimed = 1 where id = ?`
+	}
+	err = tx.QueryRowContext(ctx, stmt+`
+		returning id, repo_did, pipeline_id, source_repo, tpl, traceparent, tracestate, created_at_ns, run_intent
+	`, id).Scan(&row.Id, &row.RepoDid, &row.PipelineId, &sourceRepoStr, &spec, &row.Traceparent, &row.Tracestate, &row.CreatedAtNs, &intent)
 	if err != nil {
 		return nil, err
 	}
 	// failing the pipeline has to commit with the delete, the job row is gone after
-	decodeErr := json.Unmarshal([]byte(tplJson), &row.Tpl)
-	if decodeErr == nil && sourceRepoStr != nil {
-		row.SourceRepo = &workflow.TriggerRepo{}
-		decodeErr = json.Unmarshal([]byte(*sourceRepoStr), row.SourceRepo)
-	}
+	decodeErr := decodeJob(&row, spec, sourceRepoStr, intent)
 	if decodeErr != nil {
+		if claim {
+			if _, err := tx.ExecContext(ctx, `delete from jobs where id = ?`, row.Id); err != nil {
+				return nil, err
+			}
+		}
 		if err := failPipelineTx(ctx, tx, string(row.PipelineId), "the queued job could not be read"); err != nil {
 			return nil, err
 		}
@@ -359,6 +424,67 @@ func (d *DB) DequeueJob(ctx context.Context, running map[string]int) (*JobRow, e
 	return &row, nil
 }
 
+func (d *DB) ReadJobClaim(ctx context.Context, id int64) (*JobRow, error) {
+	row := JobRow{Id: id}
+	var source *string
+	var spec, intent string
+	if err := d.QueryRowContext(ctx, `
+		select repo_did, pipeline_id, source_repo, tpl, traceparent, tracestate, created_at_ns, run_intent
+		from jobs where id = ? and claimed = 1
+	`, id).Scan(&row.RepoDid, &row.PipelineId, &source, &spec, &row.Traceparent, &row.Tracestate, &row.CreatedAtNs, &intent); err != nil {
+		return nil, err
+	}
+	if err := decodeJob(&row, spec, source, intent); err != nil {
+		return nil, err
+	}
+	return &row, nil
+}
+
+func decodeJob(row *JobRow, spec string, source *string, intent string) error {
+	if err := json.Unmarshal([]byte(spec), &row.Tpl); err != nil {
+		return err
+	}
+	if intent != "" {
+		if err := json.Unmarshal([]byte(intent), &row.Intent); err != nil {
+			return err
+		}
+	}
+	if source != nil {
+		row.SourceRepo = &workflow.TriggerRepo{}
+		return json.Unmarshal([]byte(*source), row.SourceRepo)
+	}
+	return nil
+}
+
+func (d *DB) FinishJobClaim(ctx context.Context, id int64, reason string, n *notifier.Notifier) error {
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var pipeline string
+	if err := tx.QueryRowContext(ctx, `delete from jobs where id = ? and claimed = 1 returning pipeline_id`, id).Scan(&pipeline); err != nil {
+		return err
+	}
+	if reason != "" {
+		if err := failPipelineTx(ctx, tx, pipeline, reason); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if reason != "" && n != nil {
+		n.NotifyAll()
+	}
+	return nil
+}
+
+func (d *DB) ResetJobClaims(ctx context.Context) error {
+	_, err := d.ExecContext(ctx, `update jobs set claimed = 0 where claimed = 1`)
+	return err
+}
+
 func sourceRepoJson(sr *workflow.TriggerRepo) []byte {
 	if sr == nil {
 		return nil
@@ -370,4 +496,24 @@ func sourceRepoJson(sr *workflow.TriggerRepo) []byte {
 func (d *DB) DeleteJobsByRepo(ctx context.Context, repoDid string) error {
 	_, err := d.ExecContext(ctx, `delete from jobs where repo_did = ?`, repoDid)
 	return err
+}
+
+func (d *DB) JobRetryState(ctx context.Context, id int64) (attempts int, firstNS int64, err error) {
+	err = d.QueryRowContext(ctx, `select auth_attempts, first_auth_failure_ns from jobs where id = ? and claimed = 1`, id).Scan(&attempts, &firstNS)
+	return
+}
+
+func (d *DB) DeferJobClaim(ctx context.Context, id int64, first, due time.Time) error {
+	_, err := d.ExecContext(ctx, `update jobs set claimed = 0, auth_attempts = auth_attempts + 1,
+		first_auth_failure_ns = ?, auth_retry_ns = ? where id = ? and claimed = 1`, first.UnixNano(), due.UnixNano(), id)
+	return err
+}
+
+func (d *DB) NextJobRetry(ctx context.Context) (time.Time, error) {
+	var retry sql.NullInt64
+	err := d.QueryRowContext(ctx, `select min(auth_retry_ns) from jobs where auth_retry_ns > 0`).Scan(&retry)
+	if !retry.Valid || err != nil {
+		return time.Time{}, err
+	}
+	return time.Unix(0, retry.Int64), nil
 }

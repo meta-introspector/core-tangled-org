@@ -1463,6 +1463,26 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 	}); err != nil {
 		return err
 	}
+	if err := orm.RunMigration(conn, logger, "job-claims", func(tx *sql.Tx) error {
+		if err := addColumnIfMissing(tx, "jobs", "claimed", "integer not null default 0"); err != nil {
+			return err
+		}
+		if err := addColumnIfMissing(tx, "jobs", "run_intent", "text not null default ''"); err != nil {
+			return err
+		}
+		for _, name := range []string{"auth_attempts", "auth_retry_ns", "first_auth_failure_ns"} {
+			if err := addColumnIfMissing(tx, "jobs", name, "integer not null default 0"); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(`
+			create index if not exists idx_jobs_unclaimed on jobs(repo_did, id) where claimed = 0 and auth_retry_ns = 0;
+			create index if not exists idx_jobs_auth_retry on jobs(auth_retry_ns) where auth_retry_ns > 0;
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 
