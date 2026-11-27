@@ -144,43 +144,63 @@ fn owner_unmoved(
     }
 }
 
+// one repo that fails doesn't stop the others. the ban is already committed,
+// and the cascade picks up what failed
 pub(crate) async fn remove_everywhere<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
-    subject: &AccountDid,
+    banned: Vec<AccountDid>,
 ) -> Result<(), XrpcError> {
     let index = Arc::clone(&state.index);
     let cob_locks = Arc::clone(&state.cob_locks);
-    let banned = subject.clone();
-    let collaborating = run_blocking(move || {
-        let mut collaborating = Vec::new();
+    let (collaborating, mut failed) = run_blocking(move || {
+        let (mut collaborating, mut failed) = (Vec::new(), None);
         for repo in index.hosted_repos() {
             // under the lock, an add that's halfway through is either visible here or will see the ban
             let _guard = cob_locks.repo(&repo);
-            index.ensure_collaborators(&repo)?;
-            match index.effective_collaborator(&repo, &banned) {
-                Resolved::Ready(true) => collaborating.push(repo),
-                Resolved::Ready(false) => {}
-                Resolved::Warming => return Err(crate::reads::warming_for("collaborators")),
+            if let Err(error) = index.ensure_collaborators(&repo) {
+                failed.get_or_insert(XrpcError::from(error));
+                continue;
+            }
+            for subject in &banned {
+                match index.effective_collaborator(&repo, subject) {
+                    Resolved::Ready(true) => collaborating.push((repo.clone(), subject.clone())),
+                    Resolved::Ready(false) => {}
+                    Resolved::Warming => {
+                        failed.get_or_insert(crate::reads::warming_for("collaborators"));
+                    }
+                }
             }
         }
-        Ok(collaborating)
+        Ok((collaborating, failed))
     })
     .await?;
-    for repo in collaborating {
-        let owner = registered_owner(state, &repo)?;
-        commit_collaborators(
-            state,
-            ReadGrant::internal(repo),
-            owner,
-            Authorized::by_decree(CollaboratorsChange::Remove(Removal {
-                subject: subject.clone(),
-            })),
-            Some(subject.clone()),
-            state.now(),
-        )
-        .await?;
+    for (repo, subject) in collaborating {
+        let removed = async {
+            let owner = registered_owner(state, &repo)?;
+            commit_collaborators(
+                state,
+                ReadGrant::internal(repo.clone()),
+                owner,
+                Authorized::by_decree(CollaboratorsChange::Remove(Removal {
+                    subject: subject.clone(),
+                })),
+                Some(subject.clone()),
+                state.now(),
+            )
+            .await
+        }
+        .await;
+        if let Err(error) = removed {
+            tracing::warn!(
+                repo = repo.as_str(),
+                subject = subject.as_str(),
+                %error,
+                "a banned collaborator wasn't removed yet, the ban cascade retries it"
+            );
+            failed.get_or_insert(error);
+        }
     }
-    Ok(())
+    failed.map_or(Ok(()), Err)
 }
 
 pub(crate) async fn collaborator_remove<H: HttpTransport, C: Clock>(

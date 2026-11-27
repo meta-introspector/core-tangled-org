@@ -4167,6 +4167,67 @@ async fn a_push_event_claimed_before_a_spindle_switch_never_goes_out() {
 }
 
 #[tokio::test]
+async fn a_ban_takes_its_account_off_every_repo_it_can_even_past_one_that_fails() {
+    let world = World::new();
+    world.grandfather(MEMBER_HOST);
+    let mut repos = Vec::new();
+    for name in ["kelp", "reef", "tide"] {
+        let repo = create_registered_repo(&world, name).await;
+        world.grandfather_collaborator(&repo, STRANGER_HOST);
+        repos.push(repo);
+    }
+    // the cascade goes in did order, so the first repo it reaches is the one that fails
+    repos.sort();
+    let broken = &repos[0];
+    let git = world.layout.open(broken).unwrap();
+    let signer = world.state.secrets.signer(&world.state.knot_did).unwrap();
+    knot_cob::CobStore::new(&git)
+        .create(
+            &knot_cob::CobHome::from(broken),
+            &CollaboratorsChange::Add(world.migrated(MEMBER_HOST)),
+            &signer,
+            UnixSeconds::new(1_000),
+        )
+        .unwrap();
+
+    let banned = account(STRANGER_HOST);
+    let ban = crate::blocklist::ban_account(&world.state, banned.clone(), world.admin.did.clone());
+    assert!(ban.await.is_err(), "the repo it couldn't write is reported");
+    for repo in &repos[1..] {
+        assert_eq!(
+            world.on_grant_list(Some(repo), &banned),
+            Resolved::Ready(false),
+            "a repo after the one that failed still loses the banned collaborator"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_ban_whose_cascade_never_ran_is_finished_later() {
+    let world = World::new();
+    world.grandfather(MEMBER_HOST);
+    let repo = create_registered_repo(&world, "kelp").await;
+    world.grandfather_collaborator(&repo, STRANGER_HOST);
+    let banned = account(STRANGER_HOST);
+    // what a restart between the blocklist commit and its removals leaves behind
+    world.append::<knot_cobs::BlocklistCob>(
+        None,
+        &knot_cobs::BlocklistChange::Add(world.migrated(STRANGER_HOST)),
+    );
+    world.state.index.refresh_blocklist().unwrap();
+    assert_eq!(
+        world.on_grant_list(Some(&repo), &banned),
+        Resolved::Ready(true)
+    );
+
+    crate::blocklist::finish_bans(&world.state).await.unwrap();
+    assert_eq!(
+        world.on_grant_list(Some(&repo), &banned),
+        Resolved::Ready(false)
+    );
+}
+
+#[tokio::test]
 async fn create_repo_registers_the_spindle_it_names() {
     let world = World::new();
     world.grandfather(MEMBER_HOST);

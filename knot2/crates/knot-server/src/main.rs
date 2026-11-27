@@ -897,6 +897,10 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         Arc::clone(&xrpc_state),
         shutdown.clone(),
     ));
+    tokio::spawn(knot_xrpc::blocklist::run_cascade(
+        Arc::clone(&xrpc_state),
+        shutdown.clone(),
+    ));
     tokio::spawn(knot_xrpc::plc::run_sweeper(
         Arc::clone(&xrpc_state),
         shutdown.clone(),

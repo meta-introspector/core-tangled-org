@@ -1,6 +1,6 @@
 mod atproto;
 mod blobs;
-mod blocklist;
+pub mod blocklist;
 mod body;
 mod branches;
 mod cob;
