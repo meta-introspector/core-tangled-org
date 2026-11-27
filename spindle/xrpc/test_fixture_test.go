@@ -58,6 +58,7 @@ type testXrpc struct {
 	Repos          repoaccess.Refresher
 	Now            func() time.Time
 	controller     syntax.DID
+	audience       string
 }
 
 func (x *testXrpc) configured() *Xrpc {
@@ -67,17 +68,24 @@ func (x *testXrpc) configured() *Xrpc {
 	}
 	server := cfg.Server
 	server.Hostname = strings.TrimPrefix(bannedTestAudience, "did:web:")
-	server.Admission = config.AdmissionOpen
+	if x.audience != "" {
+		server.Hostname = strings.TrimPrefix(x.audience, "did:web:")
+	}
+	if server.Admission == "" {
+		server.Admission = config.AdmissionOpen
+	}
 	ops := repoaccess.Operations{Vault: x.Vault, Artifacts: x.ArtifactReader, Notifier: x.Notifier, Engines: x.Engines,
 		Quota: x.QuotaStore, RepoWebhookLimit: cfg.Quota.Repo.Webhooks, OwnerWebhookLimit: cfg.Quota.User.Webhooks}
 	if x.Trigger != nil {
-		ops.Trigger = func(ctx context.Context, actor syntax.DID, repo db.Repo, sha, ref string, w []string, in []*workflow.TriggerPair) (models.PipelineId, error) {
-			return x.Trigger.TriggerManual(ctx, actor, repo.RepoDid, sha, ref, w, in)
+		ops.Trigger = func(ctx context.Context, grant repoaccess.RunGrant, sha, ref string, w []string, in []*workflow.TriggerPair) (models.PipelineId, error) {
+			return x.Trigger.TriggerManual(ctx, grant.Actor(), grant.Repo().RepoDid, sha, ref, w, in)
 		}
-		ops.Approve = func(ctx context.Context, actor, did syntax.DID, id models.PipelineId) error {
-			return x.Trigger.ApprovePipeline(ctx, did, id)
+		ops.Approve = func(ctx context.Context, grant repoaccess.RunGrant, id models.PipelineId) error {
+			return x.Trigger.ApprovePipeline(ctx, grant.Repo().RepoDid, id)
 		}
-		ops.Retry = x.Trigger.RetryPipeline
+		ops.Retry = func(ctx context.Context, grant repoaccess.RunGrant, id models.PipelineId, names []string) (models.PipelineId, error) {
+			return x.Trigger.RetryPipeline(ctx, grant.Actor(), grant.Repo().RepoDid, id, names)
+		}
 		ops.Definitions = func(ctx context.Context, repo db.Repo, ref string, private bool) ([]*models.WorkflowDefinition, error) {
 			return x.Trigger.ListWorkflowDefinitions(ctx, repo.RepoDid, ref)
 		}
@@ -98,7 +106,7 @@ func (x *testXrpc) configured() *Xrpc {
 		sa = serviceauth.NewServiceAuth(logger, identity.NewMockDirectory(), bannedTestAudience)
 	}
 	return &Xrpc{Logger: logger, Access: repoaccess.New(x.Db, x.Knots, server, x.Repos, nil).WithOperations(ops), Admin: x.Db,
-		Config: &cfg, ServiceAuth: sa, QuotaStore: qs, Wiper: x.Wiper, Backfill: x.Backfill, Knots: x.Knots, Events: x.Events, Now: x.Now}
+		Config: &cfg, ServiceAuth: sa, QuotaStore: qs, Wiper: x.Wiper, Backfill: x.Backfill, Events: x.Events, Now: x.Now}
 }
 
 func (x *testXrpc) Router() http.Handler { return x.configured().Router() }

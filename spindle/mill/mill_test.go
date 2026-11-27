@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -2151,5 +2152,21 @@ func TestAttachSessionRereadsDatabaseCursor(t *testing.T) {
 	replacement := newSession("node-1", "inc-1", nil, nopEncoder(), discardLogger())
 	if resume, ok := m.attachSession(replacement); !ok || resume != 28 {
 		t.Fatalf("attachSession resume after reset = %d, %v; want 28", resume, ok)
+	}
+}
+
+func TestBidChecksRunAuthorityOnceBeforeFanout(t *testing.T) {
+	m := New(discardLogger(), Config{TopK: 2, BidTimeout: time.Second})
+	addCandidateSession(t, m, "node-1", nil, 0, nil)
+	addCandidateSession(t, m, "node-2", nil, 0, nil)
+	wf := testWorkflow("build")
+	var checks atomic.Int32
+	refused := errors.New("authority refused")
+	wf.CheckAuthority = func(context.Context) error {
+		checks.Add(1)
+		return refused
+	}
+	if _, err := m.bid(t.Context(), "dummy", models.WorkflowId{}, wf); !errors.Is(err, refused) || checks.Load() != 1 {
+		t.Fatalf("bid authorization: %d checks, err = %v", checks.Load(), err)
 	}
 }

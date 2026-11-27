@@ -445,6 +445,7 @@ func TestPendingArtifactRecoveryCompletesWithoutDeadlock(t *testing.T) {
 		}),
 		maxOutboxBytes: 10 * 1024 * 1024,
 	}
+	permitArchiveRecovery(e)
 	if err := e.initOutbox(); err != nil {
 		t.Fatalf("initOutbox: %v", err)
 	}
@@ -506,6 +507,7 @@ func TestPendingArtifactRecoveryKeepsRowWhenLogIsMissing(t *testing.T) {
 		}),
 		maxOutboxBytes: 10 * 1024 * 1024,
 	}
+	permitArchiveRecovery(e)
 	if err := e.initOutbox(); err != nil {
 		t.Fatalf("initOutbox: %v", err)
 	}
@@ -569,6 +571,7 @@ func TestPendingArtifactRecoveryUsesAggregateDeadline(t *testing.T) {
 		}),
 		maxOutboxBytes: 10 * 1024 * 1024,
 	}
+	permitArchiveRecovery(e)
 	if err := e.initOutbox(); err != nil {
 		t.Fatalf("initOutbox: %v", err)
 	}
@@ -602,6 +605,7 @@ func TestHandleCommitPreservesPreauthorizedSecrets(t *testing.T) {
 		maxOutboxBytes: 10 * 1024 * 1024,
 		enc:            enc,
 	}
+	permitArchiveRecovery(e)
 	if err := e.initOutbox(); err != nil {
 		t.Fatal(err)
 	}
@@ -681,7 +685,7 @@ func TestConnectHandshakesWhilePendingArtifactRecoveryIsBlocked(t *testing.T) {
 			handshake <- errors.New("first executor message was not Hello")
 			return
 		}
-		if err := enc.Encode(&millproto.Message{Resume: &millv1.Resume{Epoch: hello.GetEpoch()}}); err != nil {
+		if err := enc.Encode(&millproto.Message{Resume: &millv1.Resume{Epoch: hello.GetEpoch(), AuthorizeArchiveRecovery: true}}); err != nil {
 			handshake <- err
 			return
 		}
@@ -696,14 +700,19 @@ func TestConnectHandshakesWhilePendingArtifactRecoveryIsBlocked(t *testing.T) {
 		}
 		handshake <- nil
 		for {
-			if _, err := dec.Decode(); err != nil {
+			msg, err := dec.Decode()
+			if err != nil {
 				return
+			}
+			if req := msg.GetAuthorizeArchiveReq(); req != nil && req.GetRecovery() {
+				_ = enc.Encode(&millproto.Message{AuthorizeArchiveResp: &millv1.AuthorizeArchiveResponse{RequestId: req.GetRequestId()}})
 			}
 		}
 	}))
 	t.Cleanup(srv.Close)
 
 	e := testSessionExecutor(t, "ws"+strings.TrimPrefix(srv.URL, "http"))
+	e.archiveAuth = newMillAsker[*millv1.AuthorizeArchiveResponse]()
 	n := notifier.New()
 	e.n = &n
 	logDir := t.TempDir()
@@ -1851,4 +1860,37 @@ func TestHandleCommitHandsTheRunItsRepoCacheTokens(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPendingArchiveCannotUploadWithoutCurrentProof(t *testing.T) {
+	d := testDB(t)
+	wid := models.WorkflowId{PipelineId: "private-or-unknown", Name: "build"}
+	logDir := t.TempDir()
+	if err := os.WriteFile(models.LogFilePath(logDir, wid), []byte("retained private output"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SavePendingArtifact("old-lease", wid, "success", "", 0, "logs/old.log", "", "", "", false); err != nil {
+		t.Fatal(err)
+	}
+	uploads := 0
+	e := &Executor{db: d, cfg: &config.Config{Server: config.Server{LogDir: logDir}}, l: slog.New(slog.DiscardHandler),
+		writer: artifactWriterFunc(func(context.Context, string, io.Reader) error { uploads++; return nil })}
+	if err := e.initOutbox(); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.recoverPendingArtifacts(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if uploads != 0 {
+		t.Fatalf("unproved archive was uploaded %d times", uploads)
+	}
+}
+
+func permitArchiveRecovery(e *Executor) {
+	e.archiveAuth = newMillAsker[*millv1.AuthorizeArchiveResponse]()
+	e.archiveAuth.SetSendFn(func(msg *millproto.Message) error {
+		req := msg.GetAuthorizeArchiveReq()
+		e.archiveAuth.HandleResponse(&millv1.AuthorizeArchiveResponse{RequestId: req.GetRequestId()})
+		return nil
+	})
 }

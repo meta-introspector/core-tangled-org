@@ -42,7 +42,7 @@ func TestQueuedWorkflowHasNoLogFileUntilItHoldsASlot(t *testing.T) {
 
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		StartWorkflows(slog.New(slog.NewTextHandler(os.Stderr, nil)), nil, cfg, nil, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
+		startTestWorkflows(slog.New(slog.NewTextHandler(os.Stderr, nil)), nil, cfg, nil, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
 	})
 
 	holder := <-started

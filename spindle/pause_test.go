@@ -59,7 +59,12 @@ func (e *pushEnv) disallow(t *testing.T) {
 
 func (e *pushEnv) pushNext(t *testing.T) string {
 	t.Helper()
-	uri, err := e.notify(e.n.s, e.firstPush(t))
+	event := e.firstPush(t)
+	if e.w.admission == config.AdmissionClosed {
+		owner := testOwner.String()
+		event.EventPush.Actor = &owner
+	}
+	uri, err := e.notify(e.n.s, event)
 	if err != nil {
 		t.Fatalf("notify: %v", err)
 	}

@@ -62,6 +62,10 @@ func (m *Mill) LiveQuotaReservationIDs() []string {
 	return ids
 }
 
+func (m *Mill) SetRunResumePolicy(allow func(context.Context, syntax.DID, models.PipelineId) bool) {
+	m.mayResumeRun = allow
+}
+
 func (m *Mill) RestoreState() error {
 	if m.db == nil {
 		return nil
@@ -84,6 +88,13 @@ func (m *Mill) RestoreState() error {
 		}
 	}
 
+	revoked := make(map[string]bool)
+	if m.mayResumeRun != nil {
+		for _, r := range rows {
+			revoked[r.LeaseID] = !m.mayResumeRun(context.Background(), syntax.DID(r.RepoDID), models.PipelineId(r.PipelineID))
+		}
+	}
+	var refused []*RemoteLease
 	m.mu.Lock()
 	for _, c := range cursors {
 		m.nodeSeqno[c.NodeID+"/"+c.Epoch] = c.AckedSeqno
@@ -108,10 +119,20 @@ func (m *Mill) RestoreState() error {
 		if r.State == leaseRowRunning {
 			lease.state = leaseRunning
 		}
+		if revoked[r.LeaseID] {
+			refused = append(refused, lease)
+			continue
+		}
 		m.leases[r.LeaseID] = lease
 	}
-	restored := len(rows)
+	restored := len(rows) - len(refused)
 	m.mu.Unlock()
+	for _, lease := range refused {
+		reason := "run authorization unavailable after restart"
+		if err := m.finishOrphan(lease, string(models.StatusKindCancelled), &reason, nil); err != nil {
+			return err
+		}
+	}
 
 	if restored > 0 {
 		m.l.Info("restored mill leases from previous run", "leases", restored, "cursors", len(cursors))

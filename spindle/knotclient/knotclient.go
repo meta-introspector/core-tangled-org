@@ -44,6 +44,7 @@ const (
 var (
 	ErrTooManyRecords = errors.New("more records than spindle pages through")
 	ErrNotFound       = errors.New("record not found on the knot")
+	ErrDenied         = errors.New("record access refused by knot")
 	ErrNoKnot         = errors.New("repo did document names no knot")
 )
 
@@ -440,6 +441,10 @@ func fetch(ctx context.Context, send doerFunc, base, method string, q url.Values
 	switch errorName(body) {
 	case "RecordNotFound", "RepoNotFound":
 		return nil, fmt.Errorf("%s: %w", method, ErrNotFound)
+	case "Forbidden", "Unauthorized", "AuthenticationRequired":
+		if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusUnauthorized {
+			return nil, fmt.Errorf("%s: %w", method, ErrDenied)
+		}
 	}
 	return nil, fmt.Errorf("%s on %s answered %s: %s", method, req.URL.Host, resp.Status, body)
 }

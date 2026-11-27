@@ -1,6 +1,7 @@
 package xrpc
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/workflow"
+	"tangled.org/core/xrpc/serviceauth"
 )
 
 func TestPipelineNeedsProvenSource(t *testing.T) {
@@ -23,12 +25,39 @@ func TestPipelineNeedsProvenSource(t *testing.T) {
 	}
 	createTestPipeline(t, x.Db, "unproven-run", spec)
 
+	owner := syntax.DID("did:plc:owner")
+	member := syntax.DID("did:plc:member")
+	if err := x.Db.AddKnotCollaborator(syntax.DID(target), member); err != nil {
+		t.Fatal(err)
+	}
+	key, dir := newKeyDirectory(t, owner, member)
+	x.ServiceAuth = serviceauth.NewServiceAuth(x.Logger, dir, bannedTestAudience)
+	x.Trigger = &mockTrigger{}
 	router := x.Router()
-	read := func(method, query string) *httptest.ResponseRecorder {
+	request := func(actor syntax.DID, method, query string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodGet, "/"+method+"?repo="+target+query, nil)
+		if actor != "" {
+			token, err := signTestPrincipal(key, actor, "", bannedTestAudience, syntax.NSID(method))
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.Header.Set("Authorization", "Bearer "+token)
+		}
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, r)
 		return w
+	}
+	read := func(method, query string) *httptest.ResponseRecorder { return request("", method, query) }
+	for _, actor := range []syntax.DID{owner, member} {
+		if got := request(actor, org_tangled.CiGetPipelineNSID, "&pipeline=unproven-run"); got.Code != http.StatusOK {
+			t.Errorf("%s get: %d %s", actor, got.Code, got.Body)
+		}
+		if got := request(actor, org_tangled.CiSubscribePipelineLogsNSID, "&pipeline=unproven-run"); got.Code != http.StatusBadRequest || got.Header().Get("Sec-WebSocket-Version") != "13" {
+			t.Errorf("%s stream: %d %s", actor, got.Code, got.Body)
+		}
+		if got := request(actor, org_tangled.CiQueryPipelinesNSID, "&limit=1"); got.Code != http.StatusOK || !strings.Contains(got.Body.String(), "unproven-run") {
+			t.Errorf("%s query: %d %s", actor, got.Code, got.Body)
+		}
 	}
 	for _, method := range []string{org_tangled.CiGetPipelineNSID, org_tangled.CiSubscribePipelineLogsNSID} {
 		got, absent := read(method, "&pipeline=unproven-run"), read(method, "&pipeline=absent")
@@ -41,6 +70,21 @@ func TestPipelineNeedsProvenSource(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &got); w.Code != http.StatusOK || err != nil || got.Total != 1 || len(got.Pipelines) != 1 || got.Pipelines[0].Id != public.String() {
 		t.Fatalf("query disclosed unproven source run: %d %s", w.Code, w.Body)
 	}
+	for _, method := range []string{org_tangled.CiApprovePipelineNSID, org_tangled.CiRetryPipelineNSID, org_tangled.CiCancelPipelineNSID} {
+		body, _ := json.Marshal(map[string]string{"repo": target, "pipeline": "unproven-run"})
+		token, err := signTestPrincipal(key, member, "", bannedTestAudience, syntax.NSID(method))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, "/"+method, bytes.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		result := httptest.NewRecorder()
+		router.ServeHTTP(result, req)
+		if result.Code != http.StatusOK {
+			t.Errorf("%s = %d %s", method, result.Code, result.Body)
+		}
+	}
+
 	addTestPublicRepo(t, x.Db, db.Repo{RepoDid: syntax.DID(source), Owner: "did:plc:owner", Rkey: "source", Knot: "knot.test"})
 	if got := read(org_tangled.CiGetPipelineNSID, "&pipeline=unproven-run"); got.Code != http.StatusOK {
 		t.Fatalf("confirmed public source run = %d %s", got.Code, got.Body)

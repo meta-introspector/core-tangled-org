@@ -24,9 +24,9 @@ import (
 )
 
 type Operations struct {
-	Trigger                             func(context.Context, syntax.DID, db.Repo, string, string, []string, []*workflow.TriggerPair) (models.PipelineId, error)
-	Retry                               func(context.Context, syntax.DID, syntax.DID, models.PipelineId, []string) (models.PipelineId, error)
-	Approve                             func(context.Context, syntax.DID, syntax.DID, models.PipelineId) error
+	Trigger                             func(context.Context, RunGrant, string, string, []string, []*workflow.TriggerPair) (models.PipelineId, error)
+	Retry                               func(context.Context, RunGrant, models.PipelineId, []string) (models.PipelineId, error)
+	Approve                             func(context.Context, RunGrant, models.PipelineId) error
 	Definitions                         func(context.Context, db.Repo, string, bool) ([]*models.WorkflowDefinition, error)
 	Redeliver                           func(context.Context, models.Webhook, models.WebhookDelivery) error
 	Vault                               secrets.Manager
@@ -53,8 +53,8 @@ func (a *Access) Declare(ctx context.Context, did syntax.DID, p Principal) error
 		return ErrRefused
 	}
 	select {
-	case a.unknownSlots <- struct{}{}:
-		defer func() { <-a.unknownSlots }()
+	case a.declareSlots <- struct{}{}:
+		defer func() { <-a.declareSlots }()
 	default:
 		return ErrRefused
 	}
@@ -86,7 +86,7 @@ func (a *Access) Pipeline(ctx context.Context, g ReadGrant, id models.PipelineId
 }
 
 func (a *Access) pipeline(ctx context.Context, s scope, id models.PipelineId) (*models.PipelineRecord, error) {
-	p, err := a.db.GetRepoPipeline(ctx, s.repo.RepoDid.String(), id, s.history)
+	p, err := a.db.GetRepoPipeline(ctx, s.repo.RepoDid.String(), id, s.history, s.sourceMember)
 	if err != nil {
 		return nil, err
 	}
@@ -103,7 +103,7 @@ func (a *Access) QueryPipelines(ctx context.Context, g ReadGrant, commits []stri
 	if !g.scope.valid(a, org_tangled.CiQueryPipelinesNSID) {
 		return nil, "", 0, ErrRefused
 	}
-	records, next, total, err := a.db.QueryRepoPipelines(ctx, g.scope.repo.RepoDid.String(), commits, cursor, kinds, limit, g.scope.history)
+	records, next, total, err := a.db.QueryRepoPipelines(ctx, g.scope.repo.RepoDid.String(), commits, cursor, kinds, limit, g.scope.history, g.scope.sourceMember)
 	for _, record := range records {
 		if record.PrivateRun {
 			observability.SetRequestVisibility(ctx, observability.VisibilityPrivate)
@@ -140,7 +140,11 @@ func (a *Access) Approve(ctx context.Context, g PushGrant, id models.PipelineId)
 	if _, err := a.pipeline(ctx, g.scope, id); err != nil {
 		return err
 	}
-	return a.ops.Approve(ctx, g.scope.actor, g.scope.repo.RepoDid, id)
+	run, err := a.RunFromPush(ctx, g)
+	if err != nil {
+		return err
+	}
+	return a.ops.Approve(ctx, run, id)
 }
 
 func (a *Access) Retry(ctx context.Context, g PushGrant, id models.PipelineId, workflows []string) (models.PipelineId, error) {
@@ -150,14 +154,22 @@ func (a *Access) Retry(ctx context.Context, g PushGrant, id models.PipelineId, w
 	if _, err := a.pipeline(ctx, g.scope, id); err != nil {
 		return "", err
 	}
-	return a.ops.Retry(ctx, g.scope.actor, g.scope.repo.RepoDid, id, workflows)
+	run, err := a.RunFromPush(ctx, g)
+	if err != nil {
+		return "", err
+	}
+	return a.ops.Retry(ctx, run, id, workflows)
 }
 
 func (a *Access) Trigger(ctx context.Context, g PushGrant, sha, ref string, workflows []string, inputs []*workflow.TriggerPair) (models.PipelineId, error) {
 	if !g.scope.valid(a, org_tangled.EventNotifyEventNSID) || a.ops.Trigger == nil {
 		return "", ErrRefused
 	}
-	return a.ops.Trigger(ctx, g.scope.actor, g.scope.repo, sha, ref, workflows, inputs)
+	run, err := a.RunFromPush(ctx, g)
+	if err != nil {
+		return "", err
+	}
+	return a.ops.Trigger(ctx, run, sha, ref, workflows, inputs)
 }
 
 func (a *Access) Cancel(ctx context.Context, g PushGrant, id models.PipelineId, requested []string) error {

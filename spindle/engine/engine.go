@@ -248,7 +248,7 @@ func truncateRunes(s string, n int) string {
 	return string(r[:n]) + "…"
 }
 
-func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, qm *quota.Manager, stores *artifactstore.Stores, db *db.DB, n *notifier.Notifier, cacheStore storage.Storage, cacheController CacheController, ctx context.Context, pipeline *models.Pipeline, pipelineId models.PipelineId) {
+func StartWorkflows(l *slog.Logger, cfg *config.Config, qm *quota.Manager, stores *artifactstore.Stores, db *db.DB, n *notifier.Notifier, cacheStore storage.Storage, cacheController CacheController, ctx context.Context, pipeline *models.Pipeline, pipelineId models.PipelineId) {
 	visibility := observability.VisibilityFromContext(ctx)
 	if pipeline.RepoPrivate {
 		visibility = observability.VisibilityPrivate
@@ -260,13 +260,18 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 
 	isTrustedRepo := pipeline.TrustedSource && pipeline.RepoDid != ""
 	var allSecrets []secrets.UnlockedSecret
-	// never pass secrets to pipelines that run untrusted (e.g. fork) code
-	if isTrustedRepo {
-		if res, err := vault.GetSecretsUnlocked(ctx, secrets.RepoIdentifier(pipeline.RepoDid.String())); err == nil {
-			allSecrets = res
+	if isTrustedRepo && pipeline.OpenSecrets != nil {
+		var err error
+		allSecrets, err = pipeline.OpenSecrets(ctx)
+		if err != nil {
+			for _, wfs := range pipeline.Workflows {
+				for _, wf := range wfs {
+					wid := models.WorkflowId{PipelineId: pipelineId, Name: wf.Name}
+					_ = db.StatusFailed(wid, "run inputs unavailable", -1, n)
+				}
+			}
+			return
 		}
-	} else if !pipeline.TrustedSource {
-		l.Info("skipping secrets for untrusted pipeline source", "pipeline", pipelineId)
 	}
 	cacheEnabled := cacheStore != nil && cacheController != nil && isTrustedRepo
 	if cacheStore != nil && !pipeline.TrustedSource {
@@ -493,7 +498,9 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 				var closeLog func()
 				defer func() {
 					if closeLog != nil {
-						archiveWorkflowLog(wl, stores, db, cfg.Server.LogDir, wid, repoDID)
+						if w.CheckAuthority == nil || w.CheckAuthority(ctx) == nil {
+							archiveWorkflowLog(wl, stores, db, cfg.Server.LogDir, wid, repoDID)
+						}
 					}
 				}()
 
@@ -562,6 +569,15 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					}
 				}
 
+				w.CheckAuthority = pipeline.CheckAuthority
+				w.MintCloneToken = pipeline.MintCloneToken
+				if w.CheckAuthority != nil {
+					if err := w.CheckAuthority(wfCtx); err != nil {
+						setTerminalError("authorizing workflow", err)
+						return
+					}
+				}
+
 				if a, ok := eng.(EngineIDTokenAudiencer); ok && pipeline.MintIDToken != nil && isTrustedRepo {
 					token, mintErr := pipeline.MintIDToken(workflowTimeout, a.EngineIDTokenAudience(), engineName(eng))
 					if mintErr != nil {
@@ -599,6 +615,14 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 						// nothing ran remotely, so the terminal metric is still ours to record
 						remoteExecutionStarted = false
 						setTerminalError("checking ci minutes", err)
+						return
+					}
+				}
+
+				if w.CheckAuthority != nil {
+					if err := w.CheckAuthority(wfCtx); err != nil {
+						remoteExecutionStarted = false
+						setTerminalError("authorizing workflow", err)
 						return
 					}
 				}
@@ -714,7 +738,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 
 				var bindings []models.CacheBinding
 				var trackedStore *trackedCacheStore
-				if cacheEnabled && len(w.Caches) > 0 {
+				if cacheEnabled && len(w.Caches) > 0 && (w.CheckAuthority == nil || w.CheckAuthority(wfCtx) == nil) {
 					bindings, err = cacheController.Plan(wfCtx, pipeline, &w)
 					if err != nil {
 						l.Warn("cache planning failed", "wid", wid, "err", err)
@@ -741,7 +765,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					}
 				}
 				saveCaches := func(ctx context.Context, failed bool) {
-					if trackedStore == nil || !cachesSupported {
+					if trackedStore == nil || !cachesSupported || (w.CheckAuthority != nil && w.CheckAuthority(ctx) != nil) {
 						return
 					}
 					toSave := make([]models.CacheBinding, 0, len(bindings))

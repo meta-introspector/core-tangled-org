@@ -148,7 +148,7 @@ func TestExecutorHostedStepsCarryTheRunIDToken(t *testing.T) {
 	runCtx, runCancel := context.WithTimeout(observability.WithMetrics(ctx, observability.NewMetrics()), 20*time.Second)
 	defer runCancel()
 	go engine.StartWorkflows(
-		l, noSecretsVault{}, &config.Config{}, testQuotaManager(t, bdb), nil, bdb, &bn, nil, nil,
+		l, &config.Config{}, testQuotaManager(t, bdb), nil, bdb, &bn, nil, nil,
 		runCtx,
 		&models.Pipeline{
 			RepoDid:       "did:plc:testrepo",

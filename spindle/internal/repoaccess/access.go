@@ -4,9 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"net/url"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/config"
@@ -20,6 +24,15 @@ var (
 	ErrRefused      = errors.New("repo not found")
 	ErrPublicDenied = errors.New("access denied")
 )
+
+var ErrAuthorityUnavailable = fmt.Errorf("temporary repository authorization failure: %w", ErrRefused)
+
+func authorityFailure(err error) error {
+	if errors.Is(err, knotclient.ErrNotFound) || errors.Is(err, knotclient.ErrDenied) || errors.Is(err, knotclient.ErrNoKnot) || errors.Is(err, identity.ErrDIDNotFound) {
+		return ErrRefused
+	}
+	return ErrAuthorityUnavailable
+}
 
 const observationLimit = 10 * time.Second
 
@@ -54,17 +67,17 @@ type ReadGrant struct {
 }
 type PushGrant struct{ scope scope }
 type SettingsGrant struct{ scope scope }
-type RunGrant struct{ scope scope }
 
 type scope struct {
-	access  *Access
-	repo    db.Repo
-	actor   syntax.DID
-	private bool
-	history bool
-	member  bool
-	method  syntax.NSID
-	until   time.Time
+	access       *Access
+	repo         db.Repo
+	actor        syntax.DID
+	private      bool
+	history      bool
+	sourceMember bool
+	member       bool
+	method       syntax.NSID
+	until        time.Time
 }
 
 type Refresher interface {
@@ -72,13 +85,31 @@ type Refresher interface {
 }
 
 type Access struct {
-	ops                        Operations
-	db                         *db.DB
-	knots                      *knotclient.Client
-	server                     *config.Server
-	now                        func() time.Time
-	refresh                    Refresher
-	privateSlots, unknownSlots chan struct{}
+	ops                                      Operations
+	db                                       *db.DB
+	knots                                    *knotclient.Client
+	server                                   *config.Server
+	now                                      func() time.Time
+	refresh                                  Refresher
+	privateSlots, unknownSlots, declareSlots chan struct{}
+	unknownHosts                             *hostLookups
+}
+
+type hostLookups struct {
+	mu     sync.Mutex
+	active map[string]bool
+}
+
+func (l *hostLookups) acquire(knot knotclient.Knot) (func(), bool) {
+	endpoint := url.URL{Host: knot.Host}
+	host := strings.ToLower(strings.TrimSuffix(endpoint.Hostname(), "."))
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.active[host] {
+		return nil, false
+	}
+	l.active[host] = true
+	return func() { l.mu.Lock(); delete(l.active, host); l.mu.Unlock() }, true
 }
 
 func New(d *db.DB, knots *knotclient.Client, server config.Server, refresh Refresher, now func() time.Time) *Access {
@@ -90,7 +121,7 @@ func NewLive(d *db.DB, knots *knotclient.Client, server *config.Server, refresh 
 		now = time.Now
 	}
 	return &Access{db: d, knots: knots, server: server, now: now, refresh: refresh,
-		privateSlots: make(chan struct{}, 32), unknownSlots: make(chan struct{}, 2)}
+		privateSlots: make(chan struct{}, 32), unknownSlots: make(chan struct{}, 2), declareSlots: make(chan struct{}, 2), unknownHosts: &hostLookups{active: make(map[string]bool)}}
 }
 
 func refuse() (scope, error) { return scope{}, ErrRefused }
@@ -108,9 +139,11 @@ func (a *Access) scope(ctx context.Context, did syntax.DID, p Principal, method 
 		return scope{}, err
 	}
 	if s.private {
-		s.history = true
+		s.history, s.sourceMember = true, true
 	} else if actor != "" && historyMethod(method) {
 		s.history = a.liveHistoryMember(ctx, did, actor, s.repo.Owner, requireMember)
+		projected, _ := a.db.IsProjectedCollaborator(ctx, did, actor)
+		s.sourceMember = s.history || requireMember || actor == s.repo.Owner || projected
 	}
 	s.method = method
 	s.member = requireMember
@@ -193,7 +226,7 @@ func (s scope) valid(a *Access, method syntax.NSID) bool {
 	if err != nil || public.Owner != s.repo.Owner || public.Knot != s.repo.Knot {
 		return false
 	}
-	if !s.member || s.actor == public.Owner {
+	if (!s.member && (!s.sourceMember || s.history)) || s.actor == public.Owner {
 		return true
 	}
 	projected, err := a.db.IsProjectedCollaborator(ctx, did, s.actor)
@@ -206,7 +239,7 @@ func (g ReadGrant) Renew(ctx context.Context) (ReadGrant, error) {
 		return ReadGrant{}, ErrRefused
 	}
 	next, err := old.access.Read(ctx, old.repo.RepoDid, g.principal, old.method)
-	if err != nil || old.repo.Owner != next.scope.repo.Owner || old.private != next.scope.private || old.history != next.scope.history || old.repo.Knot != next.scope.repo.Knot {
+	if err != nil || old.repo.Owner != next.scope.repo.Owner || old.private != next.scope.private || old.history != next.scope.history || old.sourceMember != next.scope.sourceMember || old.repo.Knot != next.scope.repo.Knot {
 		return ReadGrant{}, ErrRefused
 	}
 	return next, nil
@@ -220,7 +253,7 @@ func (a *Access) observe(ctx context.Context, did, actor syntax.DID, requireMemb
 	start := a.now()
 	ctx, cancel := context.WithTimeout(ctx, observationLimit)
 	defer cancel()
-	if actor != "" && !a.admitted(actor) {
+	if !actorClear(a.db, actor) {
 		return refuse()
 	}
 	repo, err := a.db.PublicRepo(ctx, did)
@@ -245,11 +278,37 @@ func (a *Access) observe(ctx context.Context, did, actor syntax.DID, requireMemb
 	case slots <- struct{}{}:
 		defer func() { <-slots }()
 	default:
+		if service {
+			return scope{}, ErrAuthorityUnavailable
+		}
 		return refuse()
 	}
 
-	knot, repo, private, err := a.manifest(ctx, did)
+	var knot knotclient.Knot
+	if privacy == nil && actor == "" && !service {
+		knot, err = a.knots.KnotOf(ctx, did)
+		if err != nil {
+			return refuse()
+		}
+		release, ok := a.unknownHosts.acquire(knot)
+		if !ok {
+			return refuse()
+		}
+		defer release()
+	} else {
+		knot, err = a.knots.AuthorityKnot(ctx, did)
+		if err != nil {
+			if service {
+				return scope{}, authorityFailure(err)
+			}
+			return refuse()
+		}
+	}
+	repo, private, err := a.manifestAt(ctx, knot, did)
 	if err != nil {
+		if service {
+			return scope{}, err
+		}
 		return refuse()
 	}
 	if !private {
@@ -274,8 +333,13 @@ func (a *Access) observe(ctx context.Context, did, actor syntax.DID, requireMemb
 	if err != nil || declarer != repo.Owner {
 		return refuse()
 	}
-	if actor != "" && actor != repo.Owner && !a.liveCollaborator(ctx, knot, repo, actor, true, requireMember) {
-		return refuse()
+	if actor != "" && actor != repo.Owner {
+		if err := a.checkCollaborator(ctx, knot, repo, actor, true, requireMember); err != nil {
+			if service {
+				return scope{}, err
+			}
+			return refuse()
+		}
 	}
 	if !a.active(repo, actor) {
 		return refuse()
@@ -338,20 +402,41 @@ func (a *Access) liveKnownHistoryMember(ctx context.Context, did, actor, enrolle
 }
 
 func (a *Access) liveCollaborator(ctx context.Context, knot knotclient.Knot, repo *db.Repo, actor syntax.DID, private, recheck bool) bool {
+	return a.checkCollaborator(ctx, knot, repo, actor, private, recheck) == nil
+}
+
+func (a *Access) checkCollaborator(ctx context.Context, knot knotclient.Knot, repo *db.Repo, actor syntax.DID, private, recheck bool) error {
 	var record *org_tangled.GraphCollaborator
-	if err := a.knots.GetRecord(ctx, knot, repo.RepoDid, org_tangled.GraphCollaboratorNSID, actor.String(), &record); err != nil || record == nil {
-		return false
+	if err := a.knots.GetRecord(ctx, knot, repo.RepoDid, org_tangled.GraphCollaboratorNSID, actor.String(), &record); err != nil {
+		return authorityFailure(err)
 	}
-	if !recheck {
-		return true
+	if record == nil {
+		return ErrRefused
 	}
-	check, visibility, err := a.manifestAt(ctx, knot, repo.RepoDid)
-	return err == nil && private == visibility && check.Owner == repo.Owner && check.Rkey == repo.Rkey
+	if recheck {
+		check, visibility, err := a.manifestAt(ctx, knot, repo.RepoDid)
+		if err != nil {
+			return err
+		}
+		if private != visibility || check.Owner != repo.Owner || check.Rkey != repo.Rkey {
+			return ErrRefused
+		}
+	}
+	return nil
 }
 
 func (a *Access) admitted(person syntax.DID) bool {
 	ok, err := db.Enrolls(a.db, a.server, person)
 	return err == nil && ok
+}
+
+func actorClear(q db.DBTX, actor syntax.DID) bool {
+	if actor == "" {
+		return true
+	}
+	var banned bool
+	err := q.QueryRow(`select exists(select 1 from bans where subject_did = ?)`, actor).Scan(&banned)
+	return err == nil && !banned
 }
 
 func (a *Access) active(repo *db.Repo, actor syntax.DID) bool {
@@ -360,13 +445,13 @@ func (a *Access) active(repo *db.Repo, actor syntax.DID) bool {
 		return false
 	}
 	wiping, err := a.db.WipeExists(repo.RepoDid)
-	return err == nil && !wiping && a.admitted(repo.Owner) && (actor == "" || actor == repo.Owner || a.admitted(actor))
+	return err == nil && !wiping && a.admitted(repo.Owner) && (actor == repo.Owner || actorClear(a.db, actor))
 }
 
 func (a *Access) manifest(ctx context.Context, did syntax.DID) (knotclient.Knot, *db.Repo, bool, error) {
 	knot, err := a.knots.AuthorityKnot(ctx, did)
 	if err != nil {
-		return knotclient.Knot{}, nil, false, ErrRefused
+		return knotclient.Knot{}, nil, false, authorityFailure(err)
 	}
 	repo, private, err := a.manifestAt(ctx, knot, did)
 	return knot, repo, private, err
@@ -375,7 +460,10 @@ func (a *Access) manifest(ctx context.Context, did syntax.DID) (knotclient.Knot,
 func (a *Access) manifestAt(ctx context.Context, knot knotclient.Knot, did syntax.DID) (*db.Repo, bool, error) {
 	var m org_tangled.RepoManifest
 	err := a.knots.GetRecord(ctx, knot, did, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, &m)
-	if err != nil || m.Declaration == nil || m.Spindle == nil || *m.Spindle != a.server.Did().String() {
+	if err != nil {
+		return nil, false, authorityFailure(err)
+	}
+	if m.Declaration == nil || m.Spindle == nil || *m.Spindle != a.server.Did().String() {
 		return nil, false, ErrRefused
 	}
 	owner, err := syntax.ParseDID(m.Declaration.Owner)

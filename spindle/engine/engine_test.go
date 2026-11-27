@@ -18,6 +18,8 @@ import (
 	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"tangled.org/core/notifier"
+	"tangled.org/core/spindle/artifactstore"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
@@ -181,7 +183,7 @@ func TestStartWorkflows_CollisionRejection(t *testing.T) {
 	}
 
 	cfg := &config.Config{Server: config.Server{LogDir: t.TempDir()}}
-	StartWorkflows(logger, nil, cfg, nil, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
+	startTestWorkflows(logger, nil, cfg, nil, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
 
 	eng.mu.Lock()
 	setupCalls := append([]models.WorkflowId(nil), eng.setupCalls...)
@@ -259,7 +261,7 @@ func TestCancelWorkflow_NotOverwritten(t *testing.T) {
 	cfg := &config.Config{Server: config.Server{LogDir: t.TempDir()}}
 	doneChan := make(chan struct{})
 	go func() {
-		StartWorkflows(logger, nil, cfg, nil, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
+		startTestWorkflows(logger, nil, cfg, nil, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
 		close(doneChan)
 	}()
 
@@ -316,7 +318,7 @@ func TestStartWorkflowsScopesSecretsToTrustedPipelineRepo(t *testing.T) {
 				engine: {{Name: "ci.yml", Steps: []models.Step{mockStep{name: "test"}}}},
 			},
 		}
-		StartWorkflows(slog.Default(), vault, &config.Config{Server: config.Server{LogDir: t.TempDir()}}, nil, nil, database, nil, nil, nil, context.Background(), pipeline, models.PipelineId("3mu2xwiorc2xl"))
+		startTestWorkflows(slog.Default(), vault, &config.Config{Server: config.Server{LogDir: t.TempDir()}}, nil, nil, database, nil, nil, nil, context.Background(), pipeline, models.PipelineId("3mu2xwiorc2xl"))
 		engine.mu.Lock()
 		defer engine.mu.Unlock()
 		return slices.Clone(engine.runStepSecrets)
@@ -357,7 +359,7 @@ func TestStartWorkflowsMarksOnlyTrustedWorkflowsTrusted(t *testing.T) {
 					eng: {{Name: "ci.yml", Steps: []models.Step{mockStep{name: "test"}}}},
 				},
 			}
-			StartWorkflows(slog.Default(), vault, &config.Config{Server: config.Server{LogDir: t.TempDir()}}, nil, nil, database, nil, nil, nil, context.Background(), pipeline, models.PipelineId("3mu2xwiorc2xl"))
+			startTestWorkflows(slog.Default(), vault, &config.Config{Server: config.Server{LogDir: t.TempDir()}}, nil, nil, database, nil, nil, nil, context.Background(), pipeline, models.PipelineId("3mu2xwiorc2xl"))
 			eng.mu.Lock()
 			defer eng.mu.Unlock()
 			if !slices.Equal(eng.setupTrusted, []bool{tc.want}) {
@@ -424,7 +426,7 @@ func TestStartWorkflows_FlushesLogBeforeTerminalStatus(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		StartWorkflows(logger, vault, cfg, nil, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
+		startTestWorkflows(logger, vault, cfg, nil, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
 		close(done)
 	}()
 
@@ -485,7 +487,7 @@ func TestStartWorkflows_EndLinesCarryStepOutcome(t *testing.T) {
 		},
 	}
 	cfg := &config.Config{Server: config.Server{LogDir: logDir}}
-	StartWorkflows(logger, emptyVault{}, cfg, nil, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
+	startTestWorkflows(logger, emptyVault{}, cfg, nil, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
 
 	raw, err := os.ReadFile(models.LogFilePath(logDir, wid))
 	if err != nil {
@@ -528,7 +530,7 @@ func TestStartWorkflowsCapsTheWorkflowTimeBudget(t *testing.T) {
 		eng: {{Name: "bounded", Steps: []models.Step{mockStep{name: "step"}}}},
 	}}
 
-	StartWorkflows(slog.Default(), nil, &config.Config{Server: config.Server{LogDir: t.TempDir()}}, nil, nil, newTestDB(t), nil, nil, nil, context.Background(), pipeline, "bounded")
+	startTestWorkflows(slog.Default(), nil, &config.Config{Server: config.Server{LogDir: t.TempDir()}}, nil, nil, newTestDB(t), nil, nil, nil, context.Background(), pipeline, "bounded")
 
 	remaining := time.Until(<-deadline)
 	if remaining > models.MaxWorkflowTimeBudget || remaining < models.MaxWorkflowTimeBudget-time.Minute {
@@ -561,7 +563,7 @@ func TestSetupTimeout_ReportsTimeout(t *testing.T) {
 	}
 
 	cfg := &config.Config{Server: config.Server{LogDir: t.TempDir()}}
-	StartWorkflows(logger, nil, cfg, nil, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
+	startTestWorkflows(logger, nil, cfg, nil, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
 
 	st, err := testDB.GetStatus(wid)
 	if err != nil {
@@ -657,7 +659,7 @@ func runCachedWorkflow(t *testing.T, pipelineID models.PipelineId, blockSave boo
 	}}
 	testDB := newTestDB(t)
 	cfg := &config.Config{Server: config.Server{LogDir: t.TempDir()}}
-	StartWorkflows(discardLogger, emptyVault{}, cfg, nil, nil, testDB, nil, &fakeStorage{objects: map[string][]byte{}}, controller, context.Background(), pipeline, pipelineID)
+	startTestWorkflows(discardLogger, emptyVault{}, cfg, nil, nil, testDB, nil, &fakeStorage{objects: map[string][]byte{}}, controller, context.Background(), pipeline, pipelineID)
 
 	status, err := testDB.GetStatus(wid)
 	if err != nil {
@@ -802,7 +804,7 @@ func TestStartWorkflows_SpanEnrichment(t *testing.T) {
 	}
 
 	cfg := &config.Config{Server: config.Server{LogDir: t.TempDir()}}
-	StartWorkflows(logger, nil, cfg, nil, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
+	startTestWorkflows(logger, nil, cfg, nil, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
 
 	spans := recorder.Ended()
 	var workflowRunSpan, stepRunSpan sdktrace.ReadOnlySpan
@@ -962,7 +964,7 @@ func TestStartWorkflows_ResourceTracking(t *testing.T) {
 	metrics := observability.NewMetrics()
 	ctx := observability.WithMetrics(context.Background(), metrics)
 
-	StartWorkflows(logger, nil, cfg, nil, nil, testDB, nil, nil, nil, ctx, pipeline, pipelineId)
+	startTestWorkflows(logger, nil, cfg, nil, nil, testDB, nil, nil, nil, ctx, pipeline, pipelineId)
 
 	handler.mu.Lock()
 	records = *handler.records
@@ -1120,7 +1122,7 @@ func TestStartWorkflowsPassesPlannedCacheBindingsToEngine(t *testing.T) {
 	cfg := &config.Config{Server: config.Server{LogDir: t.TempDir()}}
 	store := &fakeStorage{objects: make(map[string][]byte)}
 
-	StartWorkflows(
+	startTestWorkflows(
 		logger,
 		emptyVault{},
 		cfg,
@@ -1181,7 +1183,7 @@ func TestStartWorkflowsDestroysWorkflowWhenSetupIsCancelled(t *testing.T) {
 	cfg := &config.Config{Server: config.Server{LogDir: t.TempDir()}}
 	doneChan := make(chan struct{})
 	go func() {
-		StartWorkflows(logger, nil, cfg, nil, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
+		startTestWorkflows(logger, nil, cfg, nil, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
 		close(doneChan)
 	}()
 
@@ -1212,4 +1214,13 @@ func TestStartWorkflowsDestroysWorkflowWhenSetupIsCancelled(t *testing.T) {
 	if st != models.StatusKindCancelled {
 		t.Fatalf("expected status to be cancelled, got %s", st)
 	}
+}
+
+func startTestWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, qm *quota.Manager, stores *artifactstore.Stores, database *db.DB, n *notifier.Notifier, cacheStore storage.Storage, cacheController CacheController, ctx context.Context, pipeline *models.Pipeline, id models.PipelineId) {
+	if vault != nil {
+		pipeline.OpenSecrets = func(ctx context.Context) ([]secrets.UnlockedSecret, error) {
+			return vault.GetSecretsUnlocked(ctx, secrets.RepoIdentifier(pipeline.RepoDid.String()))
+		}
+	}
+	StartWorkflows(l, cfg, qm, stores, database, n, cacheStore, cacheController, ctx, pipeline, id)
 }

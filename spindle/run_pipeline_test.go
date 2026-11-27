@@ -28,7 +28,11 @@ func TestRunPipelineAnswersNoIdForAPipelineItFailedToEnqueue(t *testing.T) {
 	}
 	t.Cleanup(func() { d.Close() })
 	const repoDid = syntax.DID("did:plc:runpipeline")
-	if err := d.AddRepo(db.Repo{Knot: "knot.example.com", Owner: "did:plc:owner", Rkey: "repo", RepoDid: repoDid}); err != nil {
+	repo := db.Repo{Knot: "knot.example.com", Owner: "did:plc:owner", Rkey: "repo", RepoDid: repoDid}
+	if err := d.AddRepo(repo); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.ConfirmPublicRepo(repo); err != nil {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{}

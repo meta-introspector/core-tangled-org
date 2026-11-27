@@ -2,6 +2,7 @@ package spindle
 
 import (
 	"context"
+	"database/sql"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -453,6 +454,9 @@ func (s *Spindle) Start(ctx context.Context) error {
 	if s.cfg.Role != config.RoleExecutor {
 		s.resumeWipes(ctx)
 
+		if err := s.db.ResetJobClaims(ctx); err != nil {
+			return fmt.Errorf("resetting job claims: %w", err)
+		}
 		failed, err := s.db.FailOrphanedWorkflows(s.n)
 		if err != nil {
 			return fmt.Errorf("failing orphaned workflows: %w", err)
@@ -835,8 +839,8 @@ func Run(ctx context.Context) error {
 		m.AttachCache(s.cache)
 		s.mill = m
 		s.mill.SetDebugKeyChecker(s)
-		s.mill.SetGitTokenSigner(s)
 		s.mill.RegisterMetrics(s.metrics)
+		s.mill.SetRunResumePolicy(s.repoAccess().MayResumeRun)
 		if err := m.RestoreState(); err != nil {
 			return fmt.Errorf("restoring mill state: %w", err)
 		}
@@ -958,8 +962,8 @@ func (s *Spindle) XrpcRouter() http.Handler {
 	quotaStore := db.NewQuotaStore(s.db, quota.Defaults{})
 	access := s.repoAccess().WithOperations(repoaccess.Operations{
 		Trigger:           s.triggerManual,
-		Retry:             s.retryPipeline,
-		Approve:           s.approvePipeline,
+		Retry:             s.retryPipelineGranted,
+		Approve:           s.approvePipelineGranted,
 		Definitions:       s.scopedWorkflowDefinitions,
 		Redeliver:         s.wh.Redeliver,
 		Vault:             s.vault,
@@ -979,7 +983,6 @@ func (s *Spindle) XrpcRouter() http.Handler {
 		QuotaStore:  quotaStore,
 		Wiper:       s,
 		Backfill:    s.backfill,
-		Knots:       s.knots,
 		Events:      s,
 	}
 
@@ -1009,27 +1012,13 @@ func (s *Spindle) buildTriggerRepoFrom(ctx context.Context, knot, did, rkey, rep
 	}
 }
 
-func (s *Spindle) runPipeline(ctx context.Context, pipelineId models.PipelineId, repoDid syntax.DID, compiler *workflow.Compiler, repoCloneUri, repoPath, rev string, only []string, sourceRepo *workflow.TriggerRepo, blocked bool) (models.PipelineId, error) {
-	visibility := observability.RepoVisibility(ctx, s.db, repoDid)
-	if sourceRepo != nil {
-		sourceVisibility := observability.VisibilityUnknown
-		if sourceRepo.RepoDid != nil {
-			sourceVisibility = observability.RepoVisibility(ctx, s.db, syntax.DID(*sourceRepo.RepoDid))
-		}
-		visibility = visibility.Join(sourceVisibility)
-	}
+func (s *Spindle) runAuthorizedPipeline(ctx context.Context, grant repoaccess.RunGrant, pipelineId models.PipelineId, compiler *workflow.Compiler, repoCloneUri, repoPath, rev string, only []string, sourceRepo *workflow.TriggerRepo, blocked bool) (models.PipelineId, error) {
+	repoDid := grant.Repo().RepoDid
+	visibility := grant.Visibility()
 	observability.SetRequestVisibility(ctx, visibility)
 	ctx = observability.WithVisibility(ctx, visibility)
 	l := log.FromContext(ctx).With(observability.VisibilityKey, visibility)
 	ctx = log.IntoContext(ctx, l)
-
-	// all triggers go through this gate, not just pushes
-	if gate, err := s.db.Gate(&s.cfg.Server, repoDid); err != nil {
-		return "", fmt.Errorf("checking admission: %w", err)
-	} else if gate.Paused {
-		l.Info("owner isn't admitted, starting nothing for their repo", "repo", repoDid)
-		return "", nil
-	}
 
 	rawPipeline, _, err := s.loadPipeline(ctx, repoCloneUri, repoPath, rev)
 	if err != nil {
@@ -1059,7 +1048,11 @@ func (s *Spindle) runPipeline(ctx context.Context, pipelineId models.PipelineId,
 	if err != nil {
 		return "", fmt.Errorf("creating pipeline: %w", err)
 	}
-	err = s.processPipeline(ctx, repoDid, tpl, record, sourceRepo, blocked)
+	grant, err = grant.Renew(ctx)
+	if err != nil {
+		return "", err
+	}
+	err = s.enqueueRun(ctx, grant, tpl, record, sourceRepo, blocked)
 	// both errors mean nothing to enqueue, since a pause or wipe can land mid checkout
 	if errors.Is(err, db.ErrOwnerPaused) || errors.Is(err, db.ErrNotServed) {
 		l.Info("nothing enqueued, the owner is paused or the repo is gone", "repo", repoDid)
@@ -1088,21 +1081,8 @@ func filterWorkflows(workflows []*workflow.WorkflowSpec, only []string) []*workf
 	return filtered
 }
 
-func (s *Spindle) triggerManual(ctx context.Context, actor syntax.DID, repo db.Repo, sha, ref string, workflows []string, inputs []*workflow.TriggerPair) (models.PipelineId, error) {
-	repoDid := repo.RepoDid
-
-	if ban, err := s.db.IsBanned(repoDid, repo.Owner); err != nil {
-		return "", fmt.Errorf("checking bans: %w", err)
-	} else if ban != nil {
-		return "", fmt.Errorf("repo %s is banned", repoDid)
-	}
-	// checked before the checkout, otherwise a paused owner matches nothing instead of erroring
-	if gate, err := s.db.Gate(&s.cfg.Server, repoDid); err != nil {
-		return "", fmt.Errorf("checking admission: %w", err)
-	} else if gate.Paused {
-		return "", xrpc.ErrOwnerPaused
-	}
-
+func (s *Spindle) triggerManual(ctx context.Context, grant repoaccess.RunGrant, sha, ref string, workflows []string, inputs []*workflow.TriggerPair) (models.PipelineId, error) {
+	repo, actor := grant.Repo(), grant.Actor()
 	triggerRepo, err := s.buildTriggerRepo(ctx, &repo)
 	if err != nil {
 		return "", fmt.Errorf("building trigger repo: %w", err)
@@ -1137,7 +1117,7 @@ func (s *Spindle) triggerManual(ctx context.Context, actor syntax.DID, repo db.R
 		}
 	}
 
-	pipelineId, err := s.runPipeline(ctx, models.PipelineId(tid.TID()), repoDid, &workflow.Compiler{Trigger: trigger}, repoCloneUri, repoPath, sha, workflows, triggerRepo, false)
+	pipelineId, err := s.runAuthorizedPipeline(ctx, grant, models.PipelineId(tid.TID()), &workflow.Compiler{Trigger: trigger}, repoCloneUri, repoPath, sha, workflows, triggerRepo, false)
 	if err != nil {
 		return "", err
 	}
@@ -1311,8 +1291,12 @@ func (s *Spindle) StartJobWorkers(ctx context.Context) {
 				if job == nil {
 					// polls because a failed dequeue can leave jobs queued with nobody to wake us
 					var retry <-chan time.Time
-					if err != nil {
+					retryAt, retryErr := s.repoAccess().NextJobRetry(ctx)
+					switch {
+					case err != nil || retryErr != nil:
 						retry = time.After(dequeueRetryDelay)
+					case !retryAt.IsZero():
+						retry = time.After(time.Until(retryAt))
 					}
 					select {
 					case <-ctx.Done():
@@ -1322,16 +1306,21 @@ func (s *Spindle) StartJobWorkers(ctx context.Context) {
 					}
 					continue
 				}
-				if s.queuesItself(job) {
+				grant, err := s.startClaimedRun(ctx, job.Id)
+				if err != nil {
+					s.finishJob(job.Owner)
+					continue
+				}
+				if s.queuesItself(grant.Job()) {
 					s.finishJob(job.Owner)
 					s.jobWorkers.Add(1)
 					go func() {
 						defer s.jobWorkers.Done()
-						s.runJob(ctx, job)
+						s.runJob(ctx, grant)
 					}()
 					continue
 				}
-				s.runJob(ctx, job)
+				s.runJob(ctx, grant)
 				s.finishJob(job.Owner)
 			}
 		}()
@@ -1355,7 +1344,7 @@ func (s *Spindle) queuesItself(job *db.JobRow) bool {
 func (s *Spindle) dequeueJob(ctx context.Context) (*db.JobRow, error) {
 	s.jobsMu.Lock()
 	defer s.jobsMu.Unlock()
-	job, err := s.db.DequeueJob(ctx, s.jobsByOwner)
+	job, err := s.repoAccess().NextJob(ctx, s.jobsByOwner)
 	if job != nil {
 		if s.jobsByOwner == nil {
 			s.jobsByOwner = make(map[string]int)
@@ -1374,7 +1363,35 @@ func (s *Spindle) finishJob(owner string) {
 	}
 }
 
-func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
+func (s *Spindle) startClaimedRun(ctx context.Context, id int64) (repoaccess.RunGrant, error) {
+	a := s.repoAccess()
+	grant, err := a.ClaimRun(ctx, id)
+	if err == nil {
+		grant, err = grant.Start(ctx)
+	}
+	if err != nil && ctx.Err() == nil {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		var finishErr error
+		if errors.Is(err, repoaccess.ErrAuthorityUnavailable) {
+			finishErr = a.DeferClaim(cleanup, id, s.n)
+		} else {
+			finishErr = a.RefuseClaim(cleanup, id, s.n)
+		}
+		if finishErr != nil && !errors.Is(finishErr, sql.ErrNoRows) {
+			s.l.Error("failed to record job authorization result", "error", finishErr)
+		}
+	}
+	return grant, err
+}
+
+func (s *Spindle) runJob(ctx context.Context, grant repoaccess.RunGrant) {
+	job := grant.Job()
+	if job == nil {
+		return
+	}
+	ctx, stop := grant.Watch(ctx)
+	defer stop()
 	pipelineId := job.PipelineId
 	repoDID := job.RepoDid
 	if job.SourceRepo != nil && job.SourceRepo.RepoDid != nil && *job.SourceRepo.RepoDid != "" {
@@ -1382,21 +1399,7 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 	}
 
 	jobCtx := observability.ExtractFromTraceparentAndTracestate(ctx, job.Traceparent, job.Tracestate)
-	private, privacyErr := s.db.RepoPrivacy(jobCtx, syntax.DID(job.RepoDid))
-	visibility := observability.VisibilityFromPrivate(private)
-	if job.SourceRepo != nil && (job.SourceRepo.RepoDid == nil || *job.SourceRepo.RepoDid == "") {
-		visibility = visibility.Join(observability.VisibilityUnknown)
-	} else if repoDID != job.RepoDid {
-		visibility = visibility.Join(observability.RepoVisibility(jobCtx, s.db, syntax.DID(repoDID)))
-	}
-	if pipelineId != "" {
-		runPrivate, err := s.db.PipelineRunPrivate(jobCtx, pipelineId)
-		if err != nil {
-			visibility = visibility.Join(observability.VisibilityUnknown)
-		} else if runPrivate {
-			visibility = observability.VisibilityPrivate
-		}
-	}
+	visibility := grant.Visibility()
 	jobCtx = observability.WithVisibility(jobCtx, visibility)
 	s.metrics.RecordJobQueueActivity(jobCtx, "dequeue")
 	if job.CreatedAtNs > 0 {
@@ -1446,7 +1449,7 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 		tm.Repo = job.SourceRepo
 		initTpl.TriggerMetadata = &tm
 	}
-	trustedSource := models.TrustedPipelineSource(initTpl.TriggerMetadata, job.RepoDid)
+	trustedSource := job.Intent.LegacySource == "" && models.TrustedPipelineSource(initTpl.TriggerMetadata, job.RepoDid)
 
 	workflows := make(map[models.Engine][]models.Workflow)
 	for _, w := range job.Tpl.Workflows {
@@ -1505,25 +1508,43 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 		workflows[eng] = append(workflows[eng], *ewf)
 	}
 
-	if privacyErr != nil {
-		l.With(observability.VisibilityKey, visibility).ErrorContext(jobCtx, "checking whether a repo is private", "repo", job.RepoDid, "err", privacyErr)
+	var idToken func(time.Duration, string, string) (string, error)
+	if mint := s.idTokenMinter(job, trustedSource, l.With(observability.VisibilityKey, visibility)); mint != nil {
+		idToken = func(budget time.Duration, audience, engine string) (string, error) {
+			if err := grant.Check(jobCtx); err != nil {
+				return "", err
+			}
+			return mint(budget, audience, engine)
+		}
 	}
-	engine.StartWorkflows(l, s.vault, s.cfg, s.qm, s.stores, s.db, s.n, s.cache, s.cacheCtl, jobCtx, &models.Pipeline{
-		RepoDid:         syntax.DID(job.RepoDid),
+	cache, attic := s.cache, s.nixCacheGranter(job, trustedSource)
+	if !grant.AllowsRepoCache(jobCtx) {
+		cache, attic = nil, nil
+	}
+	if grant.Private() && !trustedSource {
+		attic = nil
+	}
+	if attic != nil {
+		mint := attic
+		attic = func(ctx context.Context, wid models.WorkflowId, budget time.Duration) (*models.NixCacheGrant, error) {
+			if !grant.AllowsRepoCache(ctx) {
+				return nil, repoaccess.ErrRefused
+			}
+			return mint(ctx, wid, budget)
+		}
+	}
+	engine.StartWorkflows(l, s.cfg, s.qm, s.stores, s.db, s.n, cache, s.cacheCtl, jobCtx, &models.Pipeline{
+		RepoDid:         grant.Repo().RepoDid,
 		Workflows:       workflows,
 		TrustedSource:   trustedSource,
-		RepoPrivate:     visibility == observability.VisibilityPrivate,
+		RepoPrivate:     grant.Private(),
 		TriggerMetadata: job.Tpl.TriggerMetadata,
-		MintIDToken:     s.idTokenMinter(job, trustedSource, l.With(observability.VisibilityKey, visibility)),
-		GrantNixCache:   s.nixCacheGranter(job, trustedSource),
-		MintCloneToken: func(context.Context) (string, error) {
-			return s.GitToken(syntax.DID(job.RepoDid))
-		},
+		OpenSecrets:     func(ctx context.Context) ([]secrets.UnlockedSecret, error) { return grant.OpenSecrets(ctx, s.vault) },
+		CheckAuthority:  grant.Check,
+		MintIDToken:     idToken,
+		GrantNixCache:   attic,
+		MintCloneToken:  grant.MintGitToken,
 	}, pipelineId)
-}
-
-func (s *Spindle) GitToken(repo syntax.DID) (string, error) {
-	return s.knots.GitToken(repo)
 }
 
 // only trusted source runs push to the repo's cache, and attic records the run as the uploader
@@ -1570,8 +1591,9 @@ func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool, l *slog.Logg
 
 // reruns the spec a pipeline was enqueued with under a new id, on behalf of actor. a pipeline
 // that was blocked has to be approved first, even once cancelled. a retry would skip the approval
-func (s *Spindle) retryPipeline(ctx context.Context, actor, repoDid syntax.DID, id models.PipelineId, workflows []string) (models.PipelineId, error) {
-	stored, err := s.db.GetStoredPipeline(id)
+func (s *Spindle) retryPipelineGranted(ctx context.Context, grant repoaccess.RunGrant, id models.PipelineId, workflows []string) (models.PipelineId, error) {
+	actor := grant.Actor()
+	stored, err := grant.StoredPipeline(id)
 	if err != nil {
 		return "", err
 	}
@@ -1600,18 +1622,18 @@ func (s *Spindle) retryPipeline(ctx context.Context, actor, repoDid syntax.DID, 
 		return "", fmt.Errorf("creating pipeline: %w", err)
 	}
 	record.PrivateRun = stored.PrivateRun
-	if err := s.processPipeline(ctx, repoDid, tpl, record, stored.SourceRepo, false); err != nil {
+	if err := s.enqueueRun(ctx, grant, tpl, record, stored.SourceRepo, false); err != nil {
 		return "", err
 	}
 	return retryId, nil
 }
 
 // the guards run again, an owner paused or banned since the pipeline was blocked stays blocked
-func (s *Spindle) approvePipeline(ctx context.Context, actor, repoDid syntax.DID, id models.PipelineId) error {
-	traceparent, tracestate := observability.InjectToTraceparentAndTracestate(ctx)
+
+func (s *Spindle) approvePipelineGranted(ctx context.Context, grant repoaccess.RunGrant, id models.PipelineId) error {
 	err := func() error {
-		defer s.lockRepo(repoDid).Unlock()
-		return s.db.ApprovePipeline(s.rootCtx, repoDid.String(), id, traceparent, tracestate, s.n, db.Admitted(&s.cfg.Server))
+		defer s.lockRepo(grant.Repo().RepoDid).Unlock()
+		return grant.Approve(context.WithoutCancel(ctx), id, s.n)
 	}()
 	if err != nil {
 		return err
@@ -1625,12 +1647,10 @@ func (s *Spindle) approvePipeline(ctx context.Context, actor, repoDid syntax.DID
 	return nil
 }
 
-func (s *Spindle) processPipeline(ctx context.Context, repoDid syntax.DID, tpl workflow.PipelineSpec, record *models.PipelineRecord, sourceRepo *workflow.TriggerRepo, blocked bool) error {
-	traceparent, tracestate := observability.InjectToTraceparentAndTracestate(ctx)
-	// only the insert holds the repo lock, which keeps a wipe from landing halfway through
+func (s *Spindle) enqueueRun(ctx context.Context, grant repoaccess.RunGrant, tpl workflow.PipelineSpec, record *models.PipelineRecord, sourceRepo *workflow.TriggerRepo, blocked bool) error {
 	err := func() error {
-		defer s.lockRepo(repoDid).Unlock()
-		return s.db.EnqueuePipeline(s.rootCtx, repoDid.String(), record, sourceRepo, tpl, blocked, traceparent, tracestate, s.n, db.Admitted(&s.cfg.Server))
+		defer s.lockRepo(grant.Repo().RepoDid).Unlock()
+		return grant.Enqueue(context.WithoutCancel(ctx), record, sourceRepo, tpl, blocked, s.n)
 	}()
 	if err != nil {
 		return fmt.Errorf("failed to enqueue durable job: %w", err)

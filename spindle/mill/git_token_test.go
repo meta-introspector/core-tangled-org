@@ -1,6 +1,7 @@
 package mill
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -35,7 +36,6 @@ func newGitTokenEnv(t *testing.T, clonesOwnRepo bool) *gitTokenEnv {
 	t.Helper()
 	e := &gitTokenEnv{signer: &fakeGitSigner{}}
 	e.m = New(slog.New(slog.NewTextHandler(io.Discard, nil)), Config{})
-	e.m.SetGitTokenSigner(e.signer)
 	e.sess = newSession("node-a", "epoch-a", nil, scriptedEncoder(func(msg *millproto.Message) error {
 		e.replies = append(e.replies, msg.GetGitTokenResp())
 		return nil
@@ -43,6 +43,9 @@ func newGitTokenEnv(t *testing.T, clonesOwnRepo bool) *gitTokenEnv {
 	lease := newLease("lease-1", "node-a", "epoch-a", "microvm")
 	lease.repoDID = "did:plc:leaserepo"
 	lease.clonesOwnRepo = clonesOwnRepo
+	lease.mintCloneToken = func(context.Context) (string, error) {
+		return e.signer.GitToken(syntax.DID(lease.repoDID))
+	}
 	e.m.leases["lease-1"] = lease
 	return e
 }

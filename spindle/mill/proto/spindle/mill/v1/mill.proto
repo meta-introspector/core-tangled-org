@@ -25,6 +25,7 @@ message Hello {
 message Resume {
   string epoch = 1 [(buf.validate.field).string.min_len = 1];
   uint64 ack_seqno = 2;
+  bool authorize_archive_recovery = 3;
 }
 
 // per-engine state of a node
@@ -113,6 +114,7 @@ message CommitLease {
   // old mills omit false on the wire and only explicit false means public
   optional bool repo_private = 9;
   string telemetry_visibility = 10;
+  bool authorize_private_archive = 11;
 }
 
 message NixCacheGrant {
@@ -253,7 +255,8 @@ message Message {
       "commit_lease", "committed", "release_lease", "cancel_attempt",
       "cancel_ack", "event_batch", "ack", "live_log",
       "quota_req", "quota_resp", "debug_key_req", "debug_key_resp",
-      "nix_cache_used", "git_token_req", "git_token_resp"
+      "nix_cache_used", "git_token_req", "git_token_resp",
+      "authorize_archive_req", "authorize_archive_resp"
     ],
     required: true
   };
@@ -284,6 +287,8 @@ message Message {
 
   GitTokenRequest git_token_req = 23;
   GitTokenResponse git_token_resp = 24;
+  AuthorizeArchiveRequest authorize_archive_req = 25;
+  AuthorizeArchiveResponse authorize_archive_resp = 26;
 }
 
 enum QuotaOperation {
@@ -370,4 +375,15 @@ message GitTokenResponse {
   string request_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
   string token = 2 [(buf.validate.field).string.max_bytes = 16384];
   string error = 3 [(buf.validate.field).string.max_bytes = 65536];
+}
+
+message AuthorizeArchiveRequest {
+  string request_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string lease_id = 2 [(buf.validate.field).string.min_len = 1];
+  bool recovery = 3;
+}
+
+message AuthorizeArchiveResponse {
+  string request_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string error = 2;
 }

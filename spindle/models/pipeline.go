@@ -6,6 +6,7 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 
+	"tangled.org/core/spindle/secrets"
 	"tangled.org/core/workflow"
 )
 
@@ -17,6 +18,8 @@ type Pipeline struct {
 	RepoPrivate   bool
 	// used to resolve cache hash files against the checkout the workflow builds
 	TriggerMetadata *workflow.TriggerMetadata
+	OpenSecrets     func(context.Context) ([]secrets.UnlockedSecret, error)
+	CheckAuthority  func(context.Context) error
 	// mint after slot acquisition, unrecordable runs return ("", nil), errors abort the workflow
 	MintIDToken func(workflowTimeBudget time.Duration, audience, engine string) (string, error)
 	// minted after the slot is taken, like MintIDToken. nil when the spindle has no attic
@@ -76,10 +79,12 @@ type Workflow struct {
 	Engine         string
 	Audience       string
 	// whether the code being run was checked out from RepoDID itself
-	TrustedSource bool
-	RepoPrivate   bool
-	NixCache      *NixCacheGrant
-	EngineIDToken string
+	TrustedSource  bool
+	RepoPrivate    bool
+	NixCache       *NixCacheGrant
+	EngineIDToken  string
+	CheckAuthority func(context.Context) error
+	MintCloneToken func(context.Context) (string, error)
 }
 
 type NixCacheGrant struct {

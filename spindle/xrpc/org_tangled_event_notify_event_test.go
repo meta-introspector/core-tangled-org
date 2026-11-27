@@ -20,6 +20,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/config"
+	"tangled.org/core/spindle/internal/repoaccess"
 	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/xrpc/serviceauth"
@@ -47,8 +48,8 @@ type fakeNotifier struct {
 	err      error
 }
 
-func (f *fakeNotifier) NotifyEvent(_ context.Context, knot knotclient.Knot, repo syntax.DID, event *org_tangled.EventNotifyEvent_Input_Event) (NotifyResult, error) {
-	f.calls = append(f.calls, notifyCall{knot, repo, event})
+func (f *fakeNotifier) NotifyKnot(_ context.Context, notice repoaccess.KnotNotice) (NotifyResult, error) {
+	f.calls = append(f.calls, notifyCall{notice.Knot(), notice.Repo(), &org_tangled.EventNotifyEvent_Input_Event{EventPush: notice.Push()}})
 	return NotifyResult{Pipeline: f.pipeline, Report: f.report}, f.err
 }
 
@@ -101,6 +102,7 @@ func newNotifyFixture(t *testing.T) *notifyFixture {
 			ServiceAuth: serviceauth.NewServiceAuth(logger, dir, notifySpindleDid),
 			Knots:       knotclient.New(dir, http.DefaultClient, false),
 			Events:      ev,
+			audience:    notifySpindleDid,
 		},
 		ev:   ev,
 		priv: priv,
@@ -133,7 +135,7 @@ func (f *notifyFixture) post(t *testing.T, token string, body any) *httptest.Res
 	if f.endpoint == nil {
 		f.endpoint = f.x.configured()
 	}
-	f.endpoint.Knots = f.x.Knots
+	f.endpoint.Access = f.x.configured().Access
 	f.endpoint.Router().ServeHTTP(w, req)
 	return w
 }
@@ -263,9 +265,9 @@ func TestNotifyEventRefusals(t *testing.T) {
 		{"audience is another service", f.token(t, notifyKnotDid, "did:web:elsewhere.test", org_tangled.EventNotifyEventNSID, time.Minute), pushBody(notifyRepo), http.StatusForbidden},
 		{"token minted for another method", f.token(t, notifyKnotDid, notifySpindleDid, org_tangled.SecretAddSecretNSID, time.Minute), pushBody(notifyRepo), http.StatusForbidden},
 		{"expired token", f.token(t, notifyKnotDid, notifySpindleDid, org_tangled.EventNotifyEventNSID, -time.Minute), pushBody(notifyRepo), http.StatusForbidden},
-		{"issuer is not the repo's knot", f.token(t, notifyOtherKnot, notifySpindleDid, org_tangled.EventNotifyEventNSID, time.Minute), pushBody(notifyRepo), http.StatusForbidden},
-		{"issuer is not a did:web", f.token(t, notifyPlcIssuer, notifySpindleDid, org_tangled.EventNotifyEventNSID, time.Minute), pushBody(notifyRepo), http.StatusForbidden},
-		{"repo has no knot yet", f.goodToken(t), pushBody(notifyUnhosted), http.StatusServiceUnavailable},
+		{"issuer is not the repo's knot", f.token(t, notifyOtherKnot, notifySpindleDid, org_tangled.EventNotifyEventNSID, time.Minute), pushBody(notifyRepo), http.StatusNotFound},
+		{"issuer is not a did:web", f.token(t, notifyPlcIssuer, notifySpindleDid, org_tangled.EventNotifyEventNSID, time.Minute), pushBody(notifyRepo), http.StatusNotFound},
+		{"repo has no knot yet", f.goodToken(t), pushBody(notifyUnhosted), http.StatusNotFound},
 		{"event names another repo", f.goodToken(t), mismatched, http.StatusBadRequest},
 		{"push names no actor", f.goodToken(t), anonymous, http.StatusBadRequest},
 		{"actor is not a did", f.goodToken(t), notADid, http.StatusBadRequest},
@@ -378,8 +380,8 @@ func TestNotifyEventFromANonKnotIssuerResolvesNothing(t *testing.T) {
 	f.x.Knots = knotclient.New(repoLookups, http.DefaultClient, false)
 
 	token := f.token(t, notifyPlcIssuer, notifySpindleDid, org_tangled.EventNotifyEventNSID, time.Minute)
-	if w := f.post(t, token, pushBody(notifyRepo)); w.Code != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403: %s", w.Code, w.Body.String())
+	if w := f.post(t, token, pushBody(notifyRepo)); w.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404: %s", w.Code, w.Body.String())
 	}
 	if repoLookups.lookups != 0 {
 		t.Fatalf("%d lookups of the named repo for an issuer that can't be a knot, want none", repoLookups.lookups)
@@ -487,4 +489,21 @@ func TestNotifyMessageStaysWithinWhatTheKnotPrints(t *testing.T) {
 			t.Errorf("message = %q, want the omitted note", *got)
 		}
 	})
+}
+
+func TestKnotDocumentWithItsOwnServiceCanNotify(t *testing.T) {
+	f := newNotifyFixture(t)
+	pub, err := f.priv.PublicKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := fmt.Sprintf(`{"id":%q,"verificationMethod":[{"id":%q,"type":"Multikey","controller":%q,"publicKeyMultibase":%q}],"service":[{"id":"#tangled_knot","type":"TangledKnot","serviceEndpoint":"https://knot.test"},{"id":"#atproto_pds","type":"AtprotoPersonalDataServer","serviceEndpoint":"https://knot.test"}]}`, notifyKnotDid, notifyKnotDid.String()+"#atproto", notifyKnotDid, pub.Multibase())
+	var doc identity.DIDDocument
+	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+		t.Fatal(err)
+	}
+	f.dir.Insert(identity.ParseIdentity(&doc))
+	if w := f.post(t, f.goodToken(t), pushBody(notifyRepo)); w.Code != http.StatusOK || len(f.ev.calls) != 1 {
+		t.Fatalf("hosting knot couldn't notify: %d %s (%d dispatches)", w.Code, w.Body.String(), len(f.ev.calls))
+	}
 }

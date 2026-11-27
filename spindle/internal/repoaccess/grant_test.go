@@ -36,7 +36,7 @@ func TestTriggerRejectsZeroExpiredAndWrongMethodGrants(t *testing.T) {
 	d, repo := projectedTestRepo(t)
 	now := time.Now()
 	calls := 0
-	a := New(d, nil, config.Server{Admission: config.AdmissionOpen}, nil, func() time.Time { return now }).WithOperations(Operations{Trigger: func(context.Context, syntax.DID, db.Repo, string, string, []string, []*workflow.TriggerPair) (models.PipelineId, error) {
+	a := New(d, nil, config.Server{Admission: config.AdmissionOpen}, nil, func() time.Time { return now }).WithOperations(Operations{Trigger: func(context.Context, RunGrant, string, string, []string, []*workflow.TriggerPair) (models.PipelineId, error) {
 		calls++
 		return "pipeline", nil
 	}})
@@ -65,7 +65,7 @@ func TestBanRevokesHeldPushGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := 0
-	a := New(d, nil, config.Server{Admission: config.AdmissionOpen}, nil, nil).WithOperations(Operations{Trigger: func(context.Context, syntax.DID, db.Repo, string, string, []string, []*workflow.TriggerPair) (models.PipelineId, error) {
+	a := New(d, nil, config.Server{Admission: config.AdmissionOpen}, nil, nil).WithOperations(Operations{Trigger: func(context.Context, RunGrant, string, string, []string, []*workflow.TriggerPair) (models.PipelineId, error) {
 		calls++
 		return "pipeline", nil
 	}})

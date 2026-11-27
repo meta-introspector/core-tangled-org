@@ -44,7 +44,7 @@ func runSlotEngine(t *testing.T, acquire func(ctx context.Context, wf *models.Wo
 			eng: {{Name: "build", Steps: []models.Step{mockStep{name: "step1"}}}},
 		},
 	}
-	StartWorkflows(slog.New(slog.DiscardHandler), emptyVault{}, &config.Config{Server: config.Server{LogDir: t.TempDir()}}, nil, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
+	startTestWorkflows(slog.New(slog.DiscardHandler), emptyVault{}, &config.Config{Server: config.Server{LogDir: t.TempDir()}}, nil, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
 	rows, err := testDB.GetEvents(0, 100)
 	if err != nil {
 		t.Fatal(err)

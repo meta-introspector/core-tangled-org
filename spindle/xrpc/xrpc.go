@@ -19,7 +19,6 @@ import (
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/internal/repoaccess"
-	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/quota"
@@ -84,13 +83,8 @@ type NotifyResult struct {
 	Report   []string
 }
 
-type NotifyKnotResolver interface {
-	KnotOf(context.Context, syntax.DID) (knotclient.Knot, error)
-	KnotOfFresh(context.Context, syntax.DID) (knotclient.Knot, error)
-}
-
 type EventNotifier interface {
-	NotifyEvent(ctx context.Context, knot knotclient.Knot, repoDid syntax.DID, event *org_tangled.EventNotifyEvent_Input_Event) (NotifyResult, error)
+	NotifyKnot(ctx context.Context, notice repoaccess.KnotNotice) (NotifyResult, error)
 }
 
 type RepoWiper interface {
@@ -119,7 +113,6 @@ type Xrpc struct {
 	QuotaStore   quota.Store
 	Wiper        RepoWiper
 	Backfill     OwnerBackfill
-	Knots        NotifyKnotResolver
 	Events       EventNotifier
 	Now          func() time.Time
 	notifyReplay serviceauth.ReplayGuard

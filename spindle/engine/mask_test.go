@@ -271,7 +271,7 @@ func startEchoPipelineRecords(eng models.Engine, pipeline *models.Pipeline, reco
 	}
 	pipeline.Workflows = workflows
 
-	StartWorkflows(
+	startTestWorkflows(
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		staticVault{secrets: []secrets.UnlockedSecret{{Key: "VAULT_SECRET", Value: "vault-value"}}},
 		cfg, nil, nil, d, &n, nil, nil, ctx, pipeline, pipelineId,

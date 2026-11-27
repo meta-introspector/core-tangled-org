@@ -16,8 +16,8 @@ func (d *DB) QueryPipelines(ctx context.Context, repoDID string, commits []strin
 	return d.queryPipelines(ctx, repoDID, commits, cursor, kinds, limit, includePrivate, false)
 }
 
-func (d *DB) QueryRepoPipelines(ctx context.Context, repoDID string, commits []string, cursor string, kinds []string, limit int, includePrivate bool) ([]*models.PipelineRecord, string, int64, error) {
-	return d.queryPipelines(ctx, repoDID, commits, cursor, kinds, limit, includePrivate, true)
+func (d *DB) QueryRepoPipelines(ctx context.Context, repoDID string, commits []string, cursor string, kinds []string, limit int, includePrivate, includeUnproven bool) ([]*models.PipelineRecord, string, int64, error) {
+	return d.queryPipelines(ctx, repoDID, commits, cursor, kinds, limit, includePrivate, !includeUnproven)
 }
 
 func (d *DB) queryPipelines(ctx context.Context, repoDID string, commits []string, cursor string, kinds []string, limit int, includePrivate, sourceProof bool) ([]*models.PipelineRecord, string, int64, error) {
@@ -54,8 +54,9 @@ func (d *DB) queryPipelines(ctx context.Context, repoDID string, commits []strin
 		idText, totalText, _ := strings.Cut(cursor, ":")
 		if value, err := strconv.ParseInt(idText, 10, 64); err == nil {
 			cursorID, hasCursor = value, true
+			totalText, proven := strings.CutSuffix(totalText, ":proven")
 			totalText, public := strings.CutSuffix(totalText, ":public")
-			if carried, err := strconv.ParseInt(totalText, 10, 64); err == nil && public != includePrivate {
+			if carried, err := strconv.ParseInt(totalText, 10, 64); err == nil && public != includePrivate && proven == sourceProof {
 				total, counted = carried, true
 			}
 		}
@@ -110,6 +111,9 @@ func (d *DB) queryPipelines(ctx context.Context, repoDID string, commits []strin
 		if !includePrivate {
 			nextCursor += ":public"
 		}
+		if sourceProof {
+			nextCursor += ":proven"
+		}
 	}
 	return records, nextCursor, total, nil
 }
@@ -122,10 +126,12 @@ func (d *DB) GetVisiblePipeline(ctx context.Context, id models.PipelineId, inclu
 	return d.visiblePipeline(ctx, d.QueryRowContext(ctx, `select payload, private_run from pipelines where pipeline_id = ? and (? or private_run = 0)`, id, includePrivate))
 }
 
-func (d *DB) GetRepoPipeline(ctx context.Context, repo string, id models.PipelineId, includePrivate bool) (*models.PipelineRecord, error) {
-	row := d.QueryRowContext(ctx, `select payload, private_run from pipelines
-        where repo_did = ? and pipeline_id = ? and (? or private_run = 0) and `+provedPipelineSources, repo, id, includePrivate)
-	return d.visiblePipeline(ctx, row)
+func (d *DB) GetRepoPipeline(ctx context.Context, repo string, id models.PipelineId, includePrivate, includeUnproven bool) (*models.PipelineRecord, error) {
+	query := `select payload, private_run from pipelines where repo_did = ? and pipeline_id = ? and (? or private_run = 0)`
+	if !includeUnproven {
+		query += ` and ` + provedPipelineSources
+	}
+	return d.visiblePipeline(ctx, d.QueryRowContext(ctx, query, repo, id, includePrivate))
 }
 
 const pipelineSourceDIDs = `

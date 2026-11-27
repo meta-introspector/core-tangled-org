@@ -260,7 +260,7 @@ func (e *Executor) recoverPendingArtifacts(parent context.Context) error {
 	defer cancel()
 	for _, p := range pending {
 		if p.Ref != "" {
-			if e.writer == nil {
+			if e.writer == nil || e.authorizeArchive(ctx, p.LeaseID, true) != nil {
 				continue
 			}
 			var logDir string

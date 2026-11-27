@@ -11,7 +11,6 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/workflow"
 	xrpcerr "tangled.org/core/xrpc/errors"
 	"tangled.org/core/xrpc/serviceauth"
@@ -54,29 +53,9 @@ func (x *Xrpc) handleOrgTangledEventNotifyEvent(w http.ResponseWriter, r *http.R
 		}
 	}
 
-	issuer, _ := r.Context().Value(ActorDid).(syntax.DID)
-	if issuer.Method() != "web" {
-		x.Logger.WarnContext(r.Context(), "refusing event from an issuer that isn't a knot", "issuer", issuer)
-		writeError(w, xrpcerr.AuthError(fmt.Errorf("%s is not a knot", issuer)), http.StatusForbidden)
-		return
-	}
-	knot, err := x.Knots.KnotOf(r.Context(), repo)
-	if err == nil && issuer != knot.Did {
-		knot, err = x.Knots.KnotOfFresh(r.Context(), repo)
-	}
+	notice, err := x.Access.KnotNotice(r.Context(), repo, serviceauth.VerifiedFromContext(r.Context()), input.Event.EventPush)
 	if err != nil {
-		x.Logger.WarnContext(r.Context(), "cannot find the knot of a notified repo", "repo", repo, "err", err)
-		// 503 lets the knot retry, while a 4xx makes it drop the event
-		if errors.Is(err, knotclient.ErrNoKnot) {
-			writeError(w, xrpcerr.GenericError(err), http.StatusServiceUnavailable)
-			return
-		}
-		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
-		return
-	}
-	if issuer != knot.Did {
-		x.Logger.WarnContext(r.Context(), "refusing event from a knot that does not host the repo", "repo", repo, "issuer", issuer, "knot", knot.Did)
-		writeError(w, xrpcerr.AuthError(fmt.Errorf("%s does not host %s", issuer, repo)), http.StatusForbidden)
+		writeRepoAccessError(w, err)
 		return
 	}
 
@@ -90,7 +69,7 @@ func (x *Xrpc) handleOrgTangledEventNotifyEvent(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	result, err := x.Events.NotifyEvent(r.Context(), knot, repo, input.Event)
+	result, err := x.Events.NotifyKnot(r.Context(), notice)
 	if errors.Is(err, ErrNotifyBusy) {
 		writeError(w, xrpcerr.GenericError(err), http.StatusServiceUnavailable)
 		return
@@ -101,7 +80,9 @@ func (x *Xrpc) handleOrgTangledEventNotifyEvent(w http.ResponseWriter, r *http.R
 		return
 	}
 	if err != nil {
-		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
+		if !writeRepoAccessError(w, err) {
+			writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
+		}
 		return
 	}
 	logsAddr := ""

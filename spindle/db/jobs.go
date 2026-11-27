@@ -36,6 +36,7 @@ type RunIntent struct {
 	Actor         syntax.DID `json:",omitempty"`
 	CoActor       syntax.DID `json:",omitempty"`
 	RequireMember bool
+	LegacySource  models.PipelineId `json:",omitempty"`
 }
 
 func (i RunIntent) encode() string {

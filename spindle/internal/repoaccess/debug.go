@@ -57,7 +57,7 @@ func (a *Access) debugKey(ctx context.Context, run models.DebugRun, fenced bool,
 			break
 		}
 		actor, err := syntax.ParseDID(candidate)
-		if err != nil || seen[actor] || !a.admitted(actor) {
+		if err != nil || seen[actor] || !actorClear(a.db, actor) {
 			continue
 		}
 		seen[actor] = true

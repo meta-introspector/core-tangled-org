@@ -60,6 +60,7 @@ type RemoteLease struct {
 	runBudget                  time.Duration
 	// only a commit sets this, so a lease restored after a restart never gets a clone token
 	clonesOwnRepo  bool
+	checkAuthority func(context.Context) error
 	mintCloneToken func(context.Context) (string, error)
 	debugGrants    map[[32]byte]func(context.Context) (time.Time, error)
 	// restored after a mill restart. no RunStep waits on it, so terminals

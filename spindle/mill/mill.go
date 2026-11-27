@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bluesky-social/indigo/atproto/syntax"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"tangled.org/core/notifier"
@@ -84,7 +85,7 @@ type Mill struct {
 	metrics          *observability.Metrics
 	qm               *quota.Manager
 	debugKeys        DebugKeyChecker
-	gitTokens        GitTokenSigner
+	mayResumeRun     func(context.Context, syntax.DID, models.PipelineId) bool
 	cache            storage.Storage
 	mu               sync.Mutex
 	quotaLifecycleMu sync.Mutex
@@ -705,6 +706,14 @@ func (m *Mill) bid(ctx context.Context, engineName string, wid models.WorkflowId
 		return nil, nil
 	}
 
+	if wf.CheckAuthority != nil {
+		checkCtx, cancel := context.WithTimeout(ctx, m.cfg.BidTimeout)
+		defer cancel()
+		if err := wf.CheckAuthority(checkCtx); err != nil {
+			return nil, err
+		}
+	}
+
 	type bidResult struct {
 		sess          *millSession
 		lease         *RemoteLease
@@ -1084,6 +1093,8 @@ func (m *Mill) commitAndWait(ctx context.Context, wf *models.Workflow, unlocked 
 	}
 	lease.mu.Lock()
 	lease.clonesOwnRepo = models.TrustedPipelineSource(st.RawPipeline.TriggerMetadata, wf.RepoDID)
+	lease.mintCloneToken = wf.MintCloneToken
+	lease.checkAuthority = wf.CheckAuthority
 	lease.mu.Unlock()
 
 	traceparent, tracestate := observability.InjectToTraceparentAndTracestate(ctx)
@@ -1102,6 +1113,7 @@ func (m *Mill) commitAndWait(ctx context.Context, wf *models.Workflow, unlocked 
 		AcceptsAttemptOutcome:      true,
 		NixCache:                   nixCacheToProto(wf.NixCache),
 		RepoPrivate:                repoPrivate,
+		AuthorizePrivateArchive:    wf.RepoPrivate && wf.CheckAuthority != nil,
 		TelemetryVisibility:        string(visibility),
 	}}
 
@@ -1124,6 +1136,11 @@ func (m *Mill) commitAndWait(ctx context.Context, wf *models.Workflow, unlocked 
 			continue
 		}
 
+		if wf.CheckAuthority != nil {
+			if err := wf.CheckAuthority(ctx); err != nil {
+				return err
+			}
+		}
 		reqCtx, cancel := context.WithTimeout(ctx, m.cfg.BidTimeout)
 		resp, err := sess.request(reqCtx, lease.id, commit)
 		cancel()

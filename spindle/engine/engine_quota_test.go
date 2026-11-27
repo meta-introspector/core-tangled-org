@@ -100,7 +100,7 @@ func TestStartWorkflows_NoDoubleAcquisitionByNoReporterEngine(t *testing.T) {
 	}
 	pipelineId := models.PipelineId("rkey")
 
-	StartWorkflows(logger, nil, cfg, qm, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
+	startTestWorkflows(logger, nil, cfg, qm, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
 
 	store.mu.Lock()
 	resCount := len(store.reserveCalls)
@@ -142,7 +142,7 @@ func TestStartWorkflows_QuotaAcquisitionAndIdentity(t *testing.T) {
 	}
 	pipelineId := models.PipelineId("rkey")
 
-	StartWorkflows(logger, nil, cfg, qm, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
+	startTestWorkflows(logger, nil, cfg, qm, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
 
 	store.mu.Lock()
 	resCount := len(store.reserveCalls)
@@ -191,7 +191,7 @@ func TestStartWorkflows_QuotaAcquisitionAndIdentity(t *testing.T) {
 			engNoDisk: {wf2},
 		},
 	}
-	StartWorkflows(logger, nil, cfg, qm, nil, testDB, nil, nil, nil, context.Background(), pipelineNoDisk, pipelineId)
+	startTestWorkflows(logger, nil, cfg, qm, nil, testDB, nil, nil, nil, context.Background(), pipelineNoDisk, pipelineId)
 
 	store.mu.Lock()
 	resCount2 := len(store.reserveCalls)
@@ -235,7 +235,7 @@ func TestStartWorkflows_QuotaFailureRecordsWorkflowFailure(t *testing.T) {
 	}
 	metrics := observability.NewMetrics()
 	ctx := observability.WithMetrics(context.Background(), metrics)
-	StartWorkflows(logger, nil, cfg, qm, nil, testDB, nil, nil, nil, ctx, pipeline, models.PipelineId("rkey"))
+	startTestWorkflows(logger, nil, cfg, qm, nil, testDB, nil, nil, nil, ctx, pipeline, models.PipelineId("rkey"))
 
 	families, err := metrics.Registry().Gather()
 	if err != nil {

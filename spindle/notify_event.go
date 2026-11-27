@@ -19,6 +19,7 @@ import (
 	"tangled.org/core/knotfeed"
 	"tangled.org/core/log"
 	"tangled.org/core/spindle/db"
+	"tangled.org/core/spindle/internal/repoaccess"
 	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/observability"
@@ -241,13 +242,11 @@ func (a *notifyAdmission) miss(did syntax.DID) {
 }
 
 // an error makes the knot retry, an empty pipeline means nothing ran
-func (s *Spindle) NotifyEvent(ctx context.Context, k knotclient.Knot, repoDid syntax.DID, event *org_tangled.EventNotifyEvent_Input_Event) (xrpc.NotifyResult, error) {
-	push := event.EventPush
-	if push == nil {
-		return xrpc.NotifyResult{}, errors.New("only push events come from a knot")
+func (s *Spindle) NotifyKnot(ctx context.Context, notice repoaccess.KnotNotice) (xrpc.NotifyResult, error) {
+	if !notice.Valid() {
+		return xrpc.NotifyResult{}, repoaccess.ErrRefused
 	}
-
-	key := fmt.Sprintf("%s %s %s %s", repoDid, push.Ref, push.OldSha, push.NewSha)
+	key := notice.EventKey()
 	// the work outlives a knot hanging up, so its retry joins it instead of redoing it
 	res := s.pushGroup.DoChan(key, func() (any, error) {
 		s.notifyWork.Add(1)
@@ -258,7 +257,7 @@ func (s *Spindle) NotifyEvent(ctx context.Context, k knotclient.Knot, repoDid sy
 		if s.rootCtx != nil {
 			defer context.AfterFunc(s.rootCtx, cancel)()
 		}
-		return s.runPush(work, k, repoDid, push)
+		return s.runPush(work, notice)
 	})
 	select {
 	case r := <-res:
@@ -293,7 +292,8 @@ func (s *Spindle) notifyLimits() slotLimits {
 	return slotLimits{pool: pool, reserve: slotReserve(pool), dedicated: dedicated, priority: s.notifyPriorityHosts}
 }
 
-func (s *Spindle) runPush(ctx context.Context, k knotclient.Knot, repoDid syntax.DID, push *org_tangled.EventPush) (result xrpc.NotifyResult, err error) {
+func (s *Spindle) runPush(ctx context.Context, notice repoaccess.KnotNotice) (result xrpc.NotifyResult, err error) {
+	k, repoDid, push := notice.Knot(), notice.Repo(), notice.Push()
 	defer func() {
 		if err != nil && !errors.Is(err, xrpc.ErrNotifyBusy) {
 			log.FromContext(ctx).ErrorContext(ctx, "notify event failed", "repo", repoDid, "err", err)
@@ -311,7 +311,7 @@ func (s *Spindle) runPush(ctx context.Context, k knotclient.Knot, repoDid syntax
 	}
 	defer release()
 
-	return s.handlePush(ctx, k, repo, push)
+	return s.handlePush(ctx, notice, repo, push)
 }
 
 // a miss asks the knot because db only holds repos that passed ensureRepo
@@ -345,13 +345,17 @@ func (s *Spindle) repoForPush(ctx context.Context, k knotclient.Knot, repoDid sy
 
 // the knot drops an event on any 4xx, keep those for refusals a retry can't fix
 func refusedAsStatus(err error) error {
+	if errors.Is(err, repoaccess.ErrAuthorityUnavailable) {
+		return xrpc.ErrNotifyBusy
+	}
 	if errors.Is(err, errRevRefused) || errors.Is(err, errTooManyWorkflowFiles) {
 		return notifyStatus{http.StatusUnprocessableEntity, err}
 	}
 	return err
 }
 
-func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Repo, push *org_tangled.EventPush) (xrpc.NotifyResult, error) {
+func (s *Spindle) handlePush(ctx context.Context, notice repoaccess.KnotNotice, repo *db.Repo, push *org_tangled.EventPush) (xrpc.NotifyResult, error) {
+	k := notice.Knot()
 	visibility := observability.VisibilityFromContext(ctx)
 	if visibility == observability.VisibilityUnknown {
 		visibility = observability.RepoVisibility(ctx, s.db, repo.RepoDid)
@@ -373,20 +377,15 @@ func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Re
 		l.Info("ref deleted, nothing to trigger")
 		return xrpc.NotifyResult{}, nil
 	}
-	// bans apply even when the repo isn't banned, because the knot names the pusher
-	if ban, err := s.db.GetBan(syntax.DID(*push.Actor)); err != nil {
-		return xrpc.NotifyResult{}, fmt.Errorf("checking bans: %w", err)
-	} else if ban != nil {
-		l.Warn("push by a banned user, running nothing", "actor", *push.Actor)
+	grant, err := notice.Run(ctx)
+	if errors.Is(err, repoaccess.ErrAuthorityUnavailable) {
+		return xrpc.NotifyResult{}, err
+	}
+	if err != nil || grant.Repo().Knot != k.Host {
 		return xrpc.NotifyResult{}, nil
 	}
-	// the ban check runs before the fetch, so a banned repo costs no git work
-	if gate, err := s.db.Gate(&s.cfg.Server, repo.RepoDid); err != nil {
-		return xrpc.NotifyResult{}, fmt.Errorf("checking admission: %w", err)
-	} else if gate.Banned || gate.Paused {
-		l.Info("repo is banned or its owner isn't admitted, running nothing for the push")
-		return xrpc.NotifyResult{}, nil
-	}
+	current := grant.Repo()
+	repo = &current
 
 	fire := func() {
 		s.wh.FirePush(context.WithoutCancel(ctx), repo, *push.Actor, push.Ref, oldSha.String(), newSha.String())
@@ -416,7 +415,7 @@ func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Re
 
 	trigger := pushTrigger(triggerRepo, push, oldSha, newSha)
 	compiler := &workflow.Compiler{Trigger: trigger, ChangedFiles: changedFiles}
-	pipelineId, err := s.runPipeline(ctx, models.PipelineId(tid.TID()), repo.RepoDid, compiler, repoCloneUri, repoPath, newSha.String(), nil, triggerRepo, false)
+	pipelineId, err := s.runAuthorizedPipeline(ctx, grant, models.PipelineId(tid.TID()), compiler, repoCloneUri, repoPath, newSha.String(), nil, triggerRepo, false)
 	if errors.Is(err, db.ErrBannedSubject) {
 		l.Warn("dropping push for banned repo")
 		return xrpc.NotifyResult{}, nil
