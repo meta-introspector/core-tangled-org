@@ -13,8 +13,11 @@ func (g ReadGrant) Watch(ctx context.Context) (context.Context, context.CancelFu
 		cancel()
 		return ctx, cancel
 	}
-	return authoritylease.Watch(ctx, g.scope.until, g.scope.access.now, func(ctx context.Context) (time.Time, error) {
+	return authoritylease.Watch(ctx, g.scope.leaseUntil, g.scope.access.now, func(ctx context.Context) (time.Time, error) {
 		next, err := g.Renew(ctx)
-		return next.scope.until, err
+		if err == nil {
+			g = next
+		}
+		return next.scope.leaseUntil, err
 	})
 }

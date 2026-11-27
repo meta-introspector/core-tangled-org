@@ -77,6 +77,7 @@ type scope struct {
 	member       bool
 	method       syntax.NSID
 	until        time.Time
+	leaseUntil   time.Time
 }
 
 type Refresher interface {
@@ -123,15 +124,10 @@ func (a *Access) scope(ctx context.Context, did syntax.DID, p Principal, method 
 	if err != nil {
 		return scope{}, err
 	}
-	if s.private {
-		s.history, s.sourceMember = true, true
-	} else if actor != "" && historyMethod(method) {
-		s.history = allowPrivate && a.liveHistoryMember(ctx, did, actor, s.repo.Owner, requireMember)
-		projected, _ := a.db.IsProjectedCollaborator(ctx, did, actor)
-		s.sourceMember = s.history || requireMember || actor == s.repo.Owner || projected
-	}
 	s.method = method
 	s.member = requireMember
+	s.leaseUntil = s.until
+	a.readHistory(ctx, &s, allowPrivate)
 	if end := p.token.ExpiresAt(); !end.IsZero() && end.Before(s.until) {
 		s.until = end
 	}
@@ -139,6 +135,16 @@ func (a *Access) scope(ctx context.Context, did syntax.DID, p Principal, method 
 		return refuse()
 	}
 	return s, nil
+}
+
+func (a *Access) readHistory(ctx context.Context, s *scope, allowPrivate bool) {
+	if s.private {
+		s.history, s.sourceMember = true, true
+	} else if s.actor != "" && historyMethod(s.method) {
+		s.history = allowPrivate && a.liveHistoryMember(ctx, s.repo.RepoDid, s.actor, s.repo.Owner, s.member)
+		projected, _ := a.db.IsProjectedCollaborator(ctx, s.repo.RepoDid, s.actor)
+		s.sourceMember = s.history || s.member || s.actor == s.repo.Owner || projected
+	}
 }
 
 type MethodClass uint8
@@ -236,14 +242,20 @@ func (s scope) valid(a *Access, method syntax.NSID) bool {
 
 func (g ReadGrant) Renew(ctx context.Context) (ReadGrant, error) {
 	old := g.scope
-	if old.access == nil {
+	if old.access == nil || old.method != org_tangled.CiSubscribePipelineLogsNSID || !old.access.now().Before(old.leaseUntil) {
 		return ReadGrant{}, ErrRefused
 	}
-	next, err := old.access.Read(ctx, old.repo.RepoDid, g.principal, old.method)
-	if err != nil || old.repo.Owner != next.scope.repo.Owner || old.private != next.scope.private || old.history != next.scope.history || old.sourceMember != next.scope.sourceMember || old.repo.Knot != next.scope.repo.Knot {
+	a := old.access
+	next, err := a.authority(ctx, old.repo.RepoDid, old.actor, old.member)
+	if err != nil {
+		return ReadGrant{}, err
+	}
+	next.method, next.member, next.leaseUntil = old.method, old.member, next.until
+	a.readHistory(ctx, &next, g.principal.token.Delegated())
+	if !sameAuthority(old, next) || old.history != next.history || old.sourceMember != next.sourceMember {
 		return ReadGrant{}, ErrRefused
 	}
-	return next, nil
+	return ReadGrant{scope: next, principal: g.principal}, nil
 }
 
 func (a *Access) authority(ctx context.Context, did, actor syntax.DID, requireMember bool) (scope, error) {

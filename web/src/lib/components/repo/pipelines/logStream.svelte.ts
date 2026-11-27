@@ -63,6 +63,7 @@ export class LogStream {
 					const name =
 						frame.kind === "control" ? frame.control.workflow : frame.data.workflow;
 					if (name !== workflow) return;
+					this.#attempt = 0;
 					this.#dirty = this.#accumulator.push(frame) || this.#dirty;
 					this.#schedule();
 				},
