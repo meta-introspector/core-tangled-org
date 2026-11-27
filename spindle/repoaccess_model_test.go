@@ -9,12 +9,14 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -36,6 +38,7 @@ import (
 	"tangled.org/core/spindle/models"
 	pipelinecodec "tangled.org/core/spindle/pipeline"
 	"tangled.org/core/spindle/secrets"
+	"tangled.org/core/spindle/webhook"
 	"tangled.org/core/tapc"
 	"tangled.org/core/workflow"
 	"tangled.org/core/xrpc/serviceauth"
@@ -77,6 +80,7 @@ type accessScenario struct {
 	ownerB       syntax.DID
 	spindleB     string
 	feed         []tapc.RecordEventData
+	hooks        *hookWorld
 	sequence     int
 	clock        *modelClock
 	plc          *plcOutage
@@ -242,6 +246,8 @@ func newAccessScenario(t *testing.T) *accessScenario {
 	m.plc = &plcOutage{Directory: dir}
 	e.s.knots = knotclient.New(m.plc, client, true).SignedBy(signer)
 	e.s.access = repoaccess.NewLive(e.s.db, e.s.knots, &e.s.cfg.Server, e.s, m.clock.now)
+	m.hooks = newHookWorld(t, m)
+	e.s.cfg.Server.Dev = true
 	m.router = e.s.XrpcRouter()
 	m.writeManifest()
 	m.serveB(t)
@@ -411,8 +417,11 @@ func (m *accessScenario) lookupRefreshes(repo syntax.DID) {
 func (m *accessScenario) observePublic(repo syntax.DID) {
 	f := m.facts(repo)
 	if !f.exists {
-		// a delete spindle saw wipes the repo's queued work
+		// a delete spindle saw wipes the repo's queued work and hooks
 		m.queue = slices.DeleteFunc(m.queue, func(q queuedRun) bool { return q.repo == repo })
+		m.hooks.mu.Lock()
+		maps.DeleteFunc(m.hooks.hooks, func(_ int64, h *modelHook) bool { return h.repo == repo })
+		m.hooks.mu.Unlock()
 	}
 	m.seen[repo] = publicView{served: f.exists && !f.private && f.spindle == m.env.spindleDid(), owner: f.owner, collabs: m.collaborators(repo)}
 }
@@ -1195,6 +1204,8 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 			if m.slow != nil {
 				m.squeeze(r)
 			}
+			m.hooks.release()
+			m.hooks.srv.Close()
 			m.env.knot.srv.Close()
 			_ = m.env.s.db.Close()
 		})
@@ -1213,7 +1224,7 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 		people := rapid.SampledFrom(accessPeople)
 		steps := rapid.IntRange(8, 20).Draw(r, "steps")
 		for range steps {
-			action := rapid.SampledFrom([]string{"declare", "member", "transfer", "ban", "outage", "switch", "clear", "delete", "publish", "reclaim", "mint", "advance", "read", "settings", "ssh", "claim", "seed", "secrets", "approve", "plc", "squeeze", "pull", "schedule", "deliver", "deliver", "drop", "refresh"}).Draw(r, "action")
+			action := rapid.SampledFrom([]string{"declare", "member", "transfer", "ban", "outage", "switch", "clear", "delete", "publish", "reclaim", "mint", "advance", "read", "settings", "ssh", "claim", "seed", "secrets", "approve", "plc", "squeeze", "pull", "schedule", "deliver", "deliver", "drop", "refresh", "hook", "hook", "hookpush", "hookpush", "crossing", "release", "redeliver", "deliveries"}).Draw(r, "action")
 			switch action {
 			case "declare":
 				if !m.private {
@@ -1249,6 +1260,18 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 				} else {
 					m.deliver(r, i)
 				}
+			case "hook":
+				m.editHook(r, rapid.SampledFrom([]syntax.DID{testRepoDid, accessRepoB}).Draw(r, "hook repo"), false)
+			case "hookpush":
+				m.hookPush(r, false)
+			case "crossing":
+				m.crossing(r)
+			case "release":
+				m.releaseHook(r)
+			case "redeliver":
+				m.redeliver(r)
+			case "deliveries":
+				m.listDeliveries(r)
 			case "refresh":
 				repo := rapid.SampledFrom([]syntax.DID{testRepoDid, accessRepoB}).Draw(r, "refreshed")
 				if _, public := m.seen[repo]; public {
@@ -1345,6 +1368,7 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 			} else {
 				m.probeRead(r, "", m.seen[testRepoDid].served, false)
 			}
+			m.hooks.check(r)
 			if m.badReads != 0 || m.pdsLeaks != 0 {
 				r.Fatalf("knot saw %d invalid tokens, a pds saw %d repo tokens or repo dids", m.badReads, m.pdsLeaks)
 			}
@@ -1455,5 +1479,543 @@ func TestRepoReadGrantIsBoundAndExpires(t *testing.T) {
 	m.writeManifest()
 	if _, err := g.Renew(t.Context()); !errors.Is(err, repoaccess.ErrRefused) {
 		t.Fatalf("expired grant renewed after switch: %v", err)
+	}
+}
+
+type modelHook struct {
+	repo   syntax.DID
+	path   string
+	active bool
+	push   bool
+}
+
+// the receiver checks each arrival while the model waits, so it sees the state the delivery went out in
+type hookWorld struct {
+	m          *accessScenario
+	srv        *httptest.Server
+	mu         sync.Mutex
+	hooks      map[int64]*modelHook
+	arrivals   map[int64]int
+	privateEra map[string]bool
+	wrong      []string
+	arrived    chan struct{}
+	failNext   bool
+	holdNext   bool
+	held       *heldDelivery
+	paths      int
+}
+
+// a queued delivery carries the owner and visibility it fired under, and spindle drops it if either changed
+type heldDelivery struct {
+	hook    int64
+	path    string
+	owner   syntax.DID
+	private bool
+	release chan struct{}
+	wh      *webhook.Service
+}
+
+func newHookWorld(t *testing.T, m *accessScenario) *hookWorld {
+	h := &hookWorld{m: m, hooks: make(map[int64]*modelHook), arrivals: make(map[int64]int), privateEra: make(map[string]bool), arrived: make(chan struct{}, 1024)}
+	h.srv = httptest.NewServer(http.HandlerFunc(h.receive))
+	t.Cleanup(func() {
+		h.release()
+		h.srv.Close()
+	})
+	return h
+}
+
+func (h *hookWorld) receive(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(r.Header.Get("X-Tangled-Hook-ID"), 10, 64)
+	event := r.Header.Get("X-Tangled-Event")
+	h.mu.Lock()
+	hook := h.hooks[id]
+	switch {
+	case hook == nil:
+		h.wrong = append(h.wrong, fmt.Sprintf("hook %d got %s after it was deleted", id, event))
+	case !hook.active:
+		h.wrong = append(h.wrong, fmt.Sprintf("disabled hook %d got %s", id, event))
+	case hook.path != r.URL.Path:
+		h.wrong = append(h.wrong, fmt.Sprintf("hook %d got %s at %s, its url is %s", id, event, r.URL.Path, hook.path))
+	case event == string(models.WebhookEventPush) && !hook.push:
+		h.wrong = append(h.wrong, fmt.Sprintf("hook %d got a push it unsubscribed from", id))
+	case !h.m.servedNow(hook.repo):
+		h.wrong = append(h.wrong, fmt.Sprintf("hook %d got %s for %s, which spindle doesn't serve", id, event, hook.repo))
+	}
+	h.arrivals[id]++
+	delivery := r.Header.Get("X-Tangled-Delivery")
+	body, _ := io.ReadAll(r.Body)
+	if _, seen := h.privateEra[delivery]; !seen {
+		h.privateEra[delivery] = bytes.Contains(body, []byte("refs/heads/private-"))
+	}
+	var hold chan struct{}
+	if h.holdNext {
+		h.holdNext = false
+		hold = make(chan struct{})
+		h.held = &heldDelivery{hook: id, path: r.URL.Path, release: hold}
+	}
+	fail := h.failNext
+	h.failNext = false
+	h.mu.Unlock()
+	h.arrived <- struct{}{}
+	if hold != nil {
+		<-hold
+		fail = true
+	}
+	if fail {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}
+}
+
+// the owner spindle would act for now: its projection for a public repo, the live knot for a private one
+func (m *accessScenario) ownerNow(repo syntax.DID) syntax.DID {
+	if view, public := m.seen[repo]; public {
+		return view.owner
+	}
+	return m.privateKnotView(repo).owner
+}
+
+func (h *hookWorld) check(t accessTest) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.wrong) > 0 {
+		t.Fatalf("webhook deliveries broke the model: %v", h.wrong)
+	}
+}
+
+// a held delivery fails once released, so its retry rechecks against whatever changed meanwhile
+func (h *hookWorld) release() int {
+	h.mu.Lock()
+	held := h.held
+	h.held = nil
+	h.mu.Unlock()
+	if held == nil {
+		return 0
+	}
+	before := h.count(held.hook)
+	close(held.release)
+	held.wh.Close(context.Background())
+	return h.count(held.hook) - before
+}
+
+func (h *hookWorld) count(id int64) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.arrivals[id]
+}
+
+func (h *hookWorld) total() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := 0
+	for _, c := range h.arrivals {
+		n += c
+	}
+	return n
+}
+
+func (m *accessScenario) settingsAnswer(repo, actor syntax.DID, method syntax.NSID) expected {
+	m.lookupRefreshes(repo)
+	if _, public := m.seen[repo]; !public {
+		if m.member(repo, actor) {
+			return answered
+		}
+		return refusedAsMissing
+	}
+	answer := m.publicSetting(repo, actor)
+	if answer == refusedAsMissing && m.seen[repo].served && !m.blockedActor(actor) && m.projected(repo, actor) &&
+		(method == org_tangled.WebhookListWebhookDeliveriesNSID || method == org_tangled.WebhookRetryWebhookDeliveryNSID) {
+		// delivery history is filtered per delivery instead
+		return answered
+	}
+	return answer
+}
+
+func (m *accessScenario) hookRequest(t accessTest, repo, actor syntax.DID, method syntax.NSID, fields map[string]any) (*httptest.ResponseRecorder, bool) {
+	token := m.userToken(t, actor, method)
+	switch m.settingsAnswer(repo, actor, method) {
+	case refusedAsMissing:
+		m.denyOn(t, repo, method, token, fields)
+		return nil, false
+	case forbidden:
+		w := m.request(t, method, repo, token, fields)
+		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "AccessControl") {
+			t.Fatalf("%s by a stranger on public %s: %d %s", method, repo, w.Code, w.Body)
+		}
+		return nil, false
+	}
+	return m.request(t, method, repo, token, fields), true
+}
+
+func (m *accessScenario) pickHook(t *rapid.T, held bool) int64 {
+	if h := m.hooks.held; h != nil && (held || rapid.Bool().Draw(t, "edit the held hook")) {
+		return h.hook
+	}
+	ids := []int64{999999}
+	for id := range m.hooks.hooks {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	return rapid.SampledFrom(ids).Draw(t, "hook")
+}
+
+func (m *accessScenario) createHook(t accessTest, repo, actor syntax.DID) {
+	h := m.hooks
+	h.paths++
+	path := fmt.Sprintf("/h/%d", h.paths)
+	const method = org_tangled.WebhookCreateWebhookNSID
+	w, ok := m.hookRequest(t, repo, actor, method, map[string]any{"url": h.srv.URL + path, "events": []string{"push"}})
+	if !ok {
+		return
+	}
+	var out org_tangled.WebhookCreateWebhook_Output
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil {
+		t.Fatalf("creating a hook on %s by %s: %d %s", repo, actor, w.Code, w.Body)
+	}
+	id, _ := strconv.ParseInt(out.Id, 10, 64)
+	h.mu.Lock()
+	h.hooks[id] = &modelHook{repo: repo, path: path, active: true, push: true}
+	h.mu.Unlock()
+}
+
+func (m *accessScenario) editHook(t *rapid.T, repo syntax.DID, held bool) {
+	actor := rapid.SampledFrom(accessPeople).Draw(t, "hook editor")
+	ops := []string{"create", "create", "retarget", "disable", "enable", "unsubscribe", "subscribe", "delete"}
+	if held {
+		// the held hook is active and subscribed, so only these change it
+		actor, ops = m.ownerOf(repo), []string{"retarget", "disable", "unsubscribe", "delete"}
+	}
+	op := rapid.SampledFrom(ops).Draw(t, "hook op")
+	h := m.hooks
+	if op == "create" {
+		m.createHook(t, repo, actor)
+		return
+	}
+	id := m.pickHook(t, held)
+	fields := map[string]any{"webhook": strconv.FormatInt(id, 10)}
+	method := syntax.NSID(org_tangled.WebhookUpdateWebhookNSID)
+	path := fmt.Sprintf("/h/%d", h.paths+1)
+	switch op {
+	case "retarget":
+		fields["url"] = h.srv.URL + path
+	case "disable", "enable":
+		fields["active"] = op == "enable"
+	case "unsubscribe":
+		fields["events"] = []string{string(models.WebhookEventRepoRenamed)}
+	case "subscribe":
+		fields["events"] = []string{string(models.WebhookEventPush)}
+	case "delete":
+		method = org_tangled.WebhookDeleteWebhookNSID
+	}
+	w, ok := m.hookRequest(t, repo, actor, method, fields)
+	if !ok {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	hook := h.hooks[id]
+	if hook == nil || hook.repo != repo {
+		if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "WebhookNotFound") {
+			t.Fatalf("%s of hook %d through %s: %d %s, want WebhookNotFound", op, id, repo, w.Code, w.Body)
+		}
+		return
+	}
+	if w.Code != http.StatusOK {
+		t.Fatalf("%s of hook %d on %s by %s: %d %s", op, id, repo, actor, w.Code, w.Body)
+	}
+	switch op {
+	case "retarget":
+		h.paths++
+		hook.path = path
+	case "disable", "enable":
+		hook.active = op == "enable"
+	case "unsubscribe", "subscribe":
+		hook.push = op == "subscribe"
+	case "delete":
+		delete(h.hooks, id)
+	}
+}
+
+// a fresh delivery service per firing step, closed to wait out its sends and retries
+func (m *accessScenario) freshWebhooks() *webhook.Service {
+	wh := m.env.s.newWebhooks()
+	m.env.s.wh = wh
+	m.router = m.env.s.XrpcRouter()
+	return wh
+}
+
+func (m *accessScenario) knotNotice(ctx context.Context, t accessTest, repo syntax.DID, push *org_tangled.EventPush) (repoaccess.KnotNotice, error) {
+	knot := serviceauth.DidWeb(m.env.knot.host())
+	const method = org_tangled.EventNotifyEventNSID
+	signed := m.sign(t, m.keys[knot], jwt.MapClaims{"iss": knot.String(), "aud": m.env.spindleDid(), "lxm": method}, time.Minute)
+	token, err := m.verifier.VerifyToken(ctx, signed, method)
+	if err != nil {
+		return repoaccess.KnotNotice{}, err
+	}
+	return m.env.s.repoAccess().KnotNotice(ctx, repo, token, push)
+}
+
+// a delivery held at the receiver while its hook or its repo changes: the retry must follow the change
+func (m *accessScenario) crossing(t *rapid.T) {
+	m.hookPush(t, true)
+	if held := m.hooks.held; held != nil {
+		repo := m.hooks.hooks[held.hook].repo
+		switch rapid.SampledFrom([]string{"edit", "edit", "delete", "switch"}).Draw(t, "while held") {
+		case "edit":
+			m.editHook(t, repo, true)
+		case "delete":
+			m.deleteRepo(repo)
+		case "switch":
+			m.setSpindle(repo, "did:web:other-spindle.example")
+		}
+		if _, public := m.seen[repo]; public && len(m.feed) > 0 {
+			m.deliver(t, len(m.feed)-1)
+		}
+	}
+	m.releaseHook(t)
+}
+
+// a push the knot accepted, run through spindle's own push path with ci skipped, so only its webhook fires
+func (m *accessScenario) hookPush(t *rapid.T, holdOne bool) {
+	repo := rapid.SampledFrom([]syntax.DID{testRepoDid, accessRepoB}).Draw(t, "pushed repo")
+	actor := rapid.SampledFrom(accessPeople).Draw(t, "pusher")
+	_, public := m.seen[repo]
+	if public && m.facts(repo).spindle != m.env.spindleDid() {
+		// the knot only notifies the spindle its manifest names
+		return
+	}
+	m.lookupRefreshes(repo)
+	m.releaseHook(t)
+	h := m.hooks
+	if !slices.ContainsFunc(slices.Collect(maps.Values(h.hooks)), func(hook *modelHook) bool { return hook.repo == repo }) {
+		m.createHook(t, repo, m.ownerOf(repo))
+	}
+	var want []int64
+	if m.pushAllowed(repo, actor) {
+		for id, hook := range h.hooks {
+			if hook.repo == repo && hook.active && hook.push {
+				want = append(want, id)
+			}
+		}
+	}
+	// each retry waits out the sender's one second backoff, so these stay rare
+	hold := len(want) > 0 && (holdOne || rapid.IntRange(0, 9).Draw(t, "hold a delivery") == 0)
+	fail := !hold && rapid.IntRange(0, 9).Draw(t, "first delivery fails") == 0
+	h.mu.Lock()
+	h.failNext, h.holdNext = fail, hold
+	h.mu.Unlock()
+	m.sequence++
+	era := "public"
+	if m.repoPrivate(repo) {
+		era = "private"
+	}
+	actorRef := actor.String()
+	push := &org_tangled.EventPush{Repo: repo.String(), Actor: &actorRef, OldSha: zeroSha, NewSha: fmt.Sprintf("%040x", m.sequence),
+		Ref: fmt.Sprintf("refs/heads/%s-%d", era, m.sequence), PushOptions: []string{"skip-ci"}}
+	ctx := context.Background()
+	wh := m.freshWebhooks()
+	before := h.total()
+	if notice, err := m.knotNotice(ctx, t, repo, push); err == nil {
+		_, _ = m.env.s.runPush(ctx, notice)
+	}
+	if hold {
+		for range want {
+			select {
+			case <-h.arrived:
+			case <-time.After(5 * time.Second):
+				t.Fatalf("held push on %s: deliveries never arrived", repo)
+			}
+		}
+	} else {
+		wh.Close(ctx)
+	}
+	h.mu.Lock()
+	h.holdNext = false
+	retried := fail && !h.failNext
+	h.failNext = false
+	if h.held != nil {
+		h.held.wh, h.held.owner, h.held.private = wh, m.ownerNow(repo), m.repoPrivate(repo)
+	}
+	h.mu.Unlock()
+	h.check(t)
+	got := h.total() - before
+	extra := 0
+	if retried {
+		extra = 1
+	}
+	if got != len(want)+extra {
+		t.Fatalf("push by %s to %s: %d deliveries, want %d to hooks %v (retry %d)", actor, repo, got, len(want), want, extra)
+	}
+	h.drain()
+	if got > 0 {
+		m.listDeliveriesOf(t, repo)
+	}
+}
+
+func (h *hookWorld) drain() {
+	for {
+		select {
+		case <-h.arrived:
+		default:
+			return
+		}
+	}
+}
+
+// the held delivery's retry goes out only if the hook and the repo still stand as they were
+func (m *accessScenario) releaseHook(t accessTest) {
+	h := m.hooks
+	h.mu.Lock()
+	held := h.held
+	var want int
+	if held != nil {
+		hook := h.hooks[held.hook]
+		if hook != nil && hook.active && hook.push && m.servedNow(hook.repo) && hook.path == held.path &&
+			m.ownerNow(hook.repo) == held.owner && m.repoPrivate(hook.repo) == held.private {
+			want = 1
+		}
+	}
+	h.mu.Unlock()
+	if held == nil {
+		return
+	}
+	if got := h.release(); got != want {
+		t.Fatalf("retry of held delivery to hook %d: %d arrivals, want %d", held.hook, got, want)
+	}
+	h.check(t)
+	h.drain()
+}
+
+func (m *accessScenario) redeliver(t *rapid.T) {
+	h := m.hooks
+	h.mu.Lock()
+	ids := slices.Sorted(maps.Keys(h.privateEra))
+	h.mu.Unlock()
+	if len(ids) == 0 {
+		return
+	}
+	delivery := rapid.SampledFrom(ids).Draw(t, "delivery")
+	stored, err := m.env.s.db.GetWebhookDelivery(delivery)
+	if err != nil {
+		// pruned, or wiped with its repo
+		return
+	}
+	hookID := stored.WebhookId
+	actor := rapid.SampledFrom(accessPeople).Draw(t, "redeliverer")
+	h.mu.Lock()
+	hook := h.hooks[hookID]
+	h.mu.Unlock()
+	repo := accessRepoB
+	if hook != nil {
+		repo = hook.repo
+	} else if rapid.Bool().Draw(t, "deleted hook through repo a") {
+		repo = testRepoDid
+	}
+	m.releaseHook(t)
+	wh := m.freshWebhooks()
+	before := h.total()
+	const method = org_tangled.WebhookRetryWebhookDeliveryNSID
+	w, ok := m.hookRequest(t, repo, actor, method, map[string]any{"webhook": strconv.FormatInt(hookID, 10), "delivery": delivery})
+	wh.Close(context.Background())
+	h.check(t)
+	if !ok {
+		if got := h.total() - before; got != 0 {
+			t.Fatalf("a refused redelivery sent %d requests", got)
+		}
+		return
+	}
+	h.mu.Lock()
+	private := h.privateEra[delivery]
+	h.mu.Unlock()
+	switch {
+	case hook == nil || hook.repo != repo:
+		if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "WebhookNotFound") {
+			t.Fatalf("redelivery to a hook %s doesn't have: %d %s", repo, w.Code, w.Body)
+		}
+	case private && !m.repoPrivate(repo) && !m.liveHistory(repo, actor):
+		if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "DeliveryNotFound") {
+			t.Fatalf("%s redelivered a private-era delivery of %s: %d %s", actor, repo, w.Code, w.Body)
+		}
+	case !hook.active:
+		if w.Code != http.StatusConflict {
+			t.Fatalf("redelivery to a disabled hook: %d %s", w.Code, w.Body)
+		}
+	case !hook.push:
+		if w.Code != http.StatusConflict {
+			t.Fatalf("redelivery to an unsubscribed hook: %d %s", w.Code, w.Body)
+		}
+	default:
+		if w.Code != http.StatusOK {
+			t.Fatalf("redelivery by %s on %s: %d %s", actor, repo, w.Code, w.Body)
+		}
+		if got := h.total() - before; got != 1 {
+			t.Fatalf("redelivery by %s on %s: %d requests, want 1", actor, repo, got)
+		}
+	}
+	h.drain()
+}
+
+// private-era delivery history stays members-only once the repo is public
+func (m *accessScenario) listDeliveries(t *rapid.T) {
+	m.listDeliveriesOf(t, rapid.SampledFrom([]syntax.DID{testRepoDid, accessRepoB}).Draw(t, "listed repo"))
+}
+
+func (m *accessScenario) listDeliveriesOf(t *rapid.T, repo syntax.DID) {
+	actor := rapid.SampledFrom(accessPeople).Draw(t, "lister")
+	h := m.hooks
+	h.mu.Lock()
+	var ids []string
+	for id, hook := range h.hooks {
+		if hook.repo == repo {
+			ids = append(ids, strconv.FormatInt(id, 10))
+		}
+	}
+	h.mu.Unlock()
+	if len(ids) == 0 {
+		return
+	}
+	const method = org_tangled.WebhookListWebhookDeliveriesNSID
+	token := m.userToken(t, actor, method)
+	get := func(repo syntax.DID) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, "/"+method+"?"+url.Values{"repo": {repo.String()}, "webhooks": ids, "limit": {"100"}}.Encode(), nil)
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		m.router.ServeHTTP(w, r)
+		return w
+	}
+	switch m.settingsAnswer(repo, actor, method) {
+	case refusedAsMissing:
+		assertAccessMissing(t, get(repo), get(accessMissingRepo))
+		return
+	case forbidden:
+		if w := get(repo); w.Code != http.StatusForbidden {
+			t.Fatalf("a stranger listed deliveries of public %s: %d %s", repo, w.Code, w.Body)
+		}
+		return
+	}
+	w := get(repo)
+	var out org_tangled.WebhookListWebhookDeliveries_Output
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil {
+		t.Fatalf("listing deliveries of %s by %s: %d %s", repo, actor, w.Code, w.Body)
+	}
+	history := m.repoPrivate(repo) || m.liveHistory(repo, actor)
+	listed := make(map[string]bool)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, d := range out.Deliveries {
+		if h.privateEra[d.Id] && !history {
+			t.Fatalf("%s saw private-era delivery %s of %s", actor, d.Id, repo)
+		}
+		listed[d.Id] = true
+	}
+	// and nothing the lister may see is missing: every arrival its hook still keeps
+	for delivery, private := range h.privateEra {
+		stored, err := m.env.s.db.GetWebhookDelivery(delivery)
+		if err != nil || !slices.Contains(ids, strconv.FormatInt(stored.WebhookId, 10)) || private && !history {
+			continue
+		}
+		if !listed[delivery] {
+			t.Fatalf("%s listing deliveries of %s missed %s", actor, repo, delivery)
+		}
 	}
 }
