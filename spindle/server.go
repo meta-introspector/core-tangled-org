@@ -344,7 +344,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 	spindle.res = idresolver.DefaultResolver(cfg.Server.PlcUrl)
 	guarded := knotclient.HTTPClient(cfg.Server.Dev)
 	spindle.knots = knotclient.New(idresolver.AuthorityDirectory(cfg.Server.PlcUrl), guarded, cfg.Server.Dev).SignedBy(signer)
-	spindle.wh = webhook.New(d, cfg.Server.Dev, pauseGate(d, &cfg.Server), webhook.WithSendAuthority(spindle.repoAccess().DeliveryWebhook))
+	spindle.wh = spindle.newWebhooks()
 	spindle.scheduler = newPipelineScheduler(spindle)
 
 	spindle.backfill = newBackfill(spindle, log.SubLogger(logger, "backfill"), cfg.Server.Hydrant.Dir)
@@ -1589,6 +1589,10 @@ func (s *Spindle) approvePipelineGranted(ctx context.Context, grant repoaccess.R
 	default:
 	}
 	return nil
+}
+
+func (s *Spindle) newWebhooks() *webhook.Service {
+	return webhook.New(s.db, s.cfg.Server.Dev, pauseGate(s.db, &s.cfg.Server), webhook.WithSendAuthority(s.repoAccess().DeliveryWebhook))
 }
 
 func (s *Spindle) enqueueRun(ctx context.Context, grant repoaccess.RunGrant, tpl workflow.PipelineSpec, record *models.PipelineRecord, sourceRepo *workflow.TriggerRepo, blocked bool) error {

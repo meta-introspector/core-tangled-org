@@ -59,7 +59,8 @@ type hookEnv struct {
 func newHookEnv(t *testing.T) *hookEnv {
 	t.Helper()
 	env := newEnsureEnv(t)
-	env.s.wh = webhook.New(env.s.db, true, pauseGate(env.s.db, &env.s.cfg.Server))
+	env.s.cfg.Server.Dev = true
+	env.s.wh = env.s.newWebhooks()
 	env.serve("repo")
 	if env.ensure(t) == nil {
 		t.Fatal("fixture repo not served")
@@ -557,7 +558,8 @@ func TestPrivateWebhookRetryStopsWhenRepoSwitchesSpindles(t *testing.T) {
 	if added, err := e.s.db.AddWebhook(ctx, hook, 0, 0); err != nil || !added {
 		t.Fatalf("adding webhook: %v, %v", added, err)
 	}
-	svc := webhook.New(e.s.db, true, webhook.WithSendAuthority(e.s.repoAccess().DeliveryWebhook))
+	e.s.cfg.Server.Dev = true
+	svc := e.s.newWebhooks()
 	svc.FirePush(ctx, repo, testOwner.String(), "refs/heads/main", testHexOld, testHexNew)
 	select {
 	case <-arrived:
@@ -587,7 +589,8 @@ func TestPublishedRepoCanReadNewPublicWebhookDeliveries(t *testing.T) {
 		t.Fatalf("adding webhook: %v, %v", ok, err)
 	}
 	a := e.s.repoAccess()
-	svc := webhook.New(e.s.db, true, webhook.WithSendAuthority(a.DeliveryWebhook))
+	e.s.cfg.Server.Dev = true
+	svc := e.s.newWebhooks()
 	svc.FirePush(ctx, repo, testOwner.String(), "refs/heads/main", testHexOld, testHexNew)
 	svc.Close(ctx)
 	const method = org_tangled.WebhookListWebhookDeliveriesNSID
@@ -630,7 +633,8 @@ func TestManualWebhookRetryStopsWhenRequesterLosesAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := e.s.repoAccess()
-	svc := webhook.New(e.s.db, true, webhook.WithSendAuthority(a.DeliveryWebhook))
+	e.s.cfg.Server.Dev = true
+	svc := e.s.newWebhooks()
 	a = a.WithOperations(repoaccess.Operations{Redeliver: svc.RedeliverAuthorized})
 	const method = org_tangled.WebhookRetryWebhookDeliveryNSID
 	tok, err := fixtureServiceToken(ctx, e.s, testBob, method)
