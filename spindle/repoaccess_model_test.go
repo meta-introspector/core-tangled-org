@@ -75,6 +75,7 @@ type accessScenario struct {
 	seen         map[syntax.DID]publicView
 	runs         map[syntax.DID]*runCounts
 	ownerB       syntax.DID
+	feed         []tapc.RecordEventData
 	sequence     int
 	clock        *modelClock
 	plc          *plcOutage
@@ -261,6 +262,88 @@ func (m *accessScenario) backfill(t accessTest, repo syntax.DID) {
 		}
 	}
 	m.observePublic(repo)
+}
+
+// a public repo's records go out on the firehose, which spindle may apply late, out of order, or never
+func (m *accessScenario) emit(repo syntax.DID, collection, rkey string, action tapc.RecordAction) {
+	if m.env.knot.repoPrivate(repo) {
+		panic("a private repo's record reached the firehose")
+	}
+	var raw []byte
+	if action != tapc.RecordDeleteAction {
+		var err error
+		if raw, err = json.Marshal(m.env.knot.record(repo, collection, rkey)); err != nil {
+			panic(err)
+		}
+	}
+	m.feed = append(m.feed, tapc.RecordEventData{Did: repo, Collection: syntax.NSID(collection), Rkey: syntax.RecordKey(rkey), Rev: "rev", Action: action, Record: raw, Live: true})
+}
+
+// each applied event makes spindle re-read the knot, so the promise is: the knot as of the last applied event or refresh
+func (m *accessScenario) deliver(t accessTest, i int) {
+	rec := m.feed[i]
+	m.feed = slices.Delete(m.feed, i, i+1)
+	known := m.seen[rec.Did].served
+	err := m.env.s.processEvent(context.Background(), tapc.Event{Type: tapc.EvtRecord, Record: &rec})
+	if !known && !m.namesThisSpindle(rec) {
+		if err != nil {
+			t.Fatalf("an event for a repo spindle doesn't serve failed: %v", err)
+		}
+		return
+	}
+	if m.unavailable() {
+		return
+	}
+	if err != nil {
+		t.Fatalf("applying %s for %s: %v", rec.Collection, rec.Did, err)
+	}
+	m.observePublic(rec.Did)
+	m.probePublicMembers(t)
+}
+
+func (m *accessScenario) namesThisSpindle(rec tapc.RecordEventData) bool {
+	if rec.Collection != org_tangled.RepoManifestNSID || rec.Action == tapc.RecordDeleteAction {
+		return false
+	}
+	var manifest org_tangled.RepoManifest
+	return json.Unmarshal(rec.Record, &manifest) == nil && manifest.Spindle != nil && *manifest.Spindle == m.env.spindleDid()
+}
+
+// what fixes a dropped event: the retry loop or a lookup refreshing the repo
+func (m *accessScenario) refresh(t accessTest, repo syntax.DID) {
+	err := m.env.s.RefreshRepo(context.Background(), repo)
+	if m.unavailable() {
+		return
+	}
+	if err != nil {
+		t.Fatalf("refreshing %s: %v", repo, err)
+	}
+	m.observePublic(repo)
+	m.probePublicMembers(t)
+}
+
+// every person against every public repo: the projection must match what spindle last applied
+func (m *accessScenario) probePublicMembers(t accessTest) {
+	const setting = org_tangled.SecretAddSecretNSID
+	for _, repo := range []syntax.DID{testRepoDid, accessRepoB} {
+		if _, public := m.seen[repo]; !public {
+			continue
+		}
+		for _, actor := range accessPeople {
+			m.probeSettingOn(t, repo, m.userToken(t, actor, setting), m.publicSetting(repo, actor))
+		}
+	}
+}
+
+func (m *accessScenario) setPublicMember(repo, actor syntax.DID, on bool) {
+	action := tapc.RecordCreateAction
+	if on {
+		m.env.knot.put(repo, org_tangled.GraphCollaboratorNSID, actor.String(), map[string]string{"createdAt": "2026-01-01T00:00:00Z"})
+	} else {
+		m.env.knot.erase(repo, org_tangled.GraphCollaboratorNSID, actor.String())
+		action = tapc.RecordDeleteAction
+	}
+	m.emit(repo, org_tangled.GraphCollaboratorNSID, actor.String(), action)
 }
 
 func (m *accessScenario) observePublic(repo syntax.DID) {
@@ -737,7 +820,7 @@ func (m *accessScenario) debugAllowed() bool {
 	if m.private {
 		return m.member(testRepoDid, testBob)
 	}
-	return !m.blockedActor(testBob) && m.collaborator(testRepoDid, testBob)
+	return !m.blockedActor(testBob) && m.projected(testRepoDid, testBob)
 }
 
 func (m *accessScenario) openDebug(t accessTest) {
@@ -1063,7 +1146,7 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 		people := rapid.SampledFrom(accessPeople)
 		steps := rapid.IntRange(8, 20).Draw(r, "steps")
 		for range steps {
-			action := rapid.SampledFrom([]string{"declare", "member", "transfer", "ban", "outage", "switch", "clear", "delete", "publish", "mint", "advance", "read", "settings", "ssh", "claim", "seed", "secrets", "approve", "plc", "squeeze", "pull", "schedule"}).Draw(r, "action")
+			action := rapid.SampledFrom([]string{"declare", "member", "transfer", "ban", "outage", "switch", "clear", "delete", "publish", "mint", "advance", "read", "settings", "ssh", "claim", "seed", "secrets", "approve", "plc", "squeeze", "pull", "schedule", "deliver", "deliver", "drop", "refresh"}).Draw(r, "action")
 			switch action {
 			case "declare":
 				if !m.private {
@@ -1079,9 +1162,30 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 					m.deny(r, org_tangled.CiDeclareRepoNSID, m.userToken(r, actor, org_tangled.CiDeclareRepoNSID), map[string]any{})
 				}
 			case "member":
+				repo := rapid.SampledFrom([]syntax.DID{testRepoDid, accessRepoB}).Draw(r, "repo of collaborator")
 				who := rapid.SampledFrom([]syntax.DID{testBob, testCarol, testDave}).Draw(r, "collaborator")
-				if m.private && !m.deleted {
+				switch _, public := m.seen[repo]; {
+				case !m.facts(repo).exists:
+				case public:
+					m.setPublicMember(repo, who, !m.collaborator(repo, who))
+					m.probePublicMembers(r)
+				default:
 					m.setMember(who, !m.collaborator(testRepoDid, who))
+				}
+			case "deliver", "drop":
+				if len(m.feed) == 0 {
+					break
+				}
+				i := rapid.IntRange(0, len(m.feed)-1).Draw(r, "event")
+				if action == "drop" {
+					m.feed = slices.Delete(m.feed, i, i+1)
+				} else {
+					m.deliver(r, i)
+				}
+			case "refresh":
+				repo := rapid.SampledFrom([]syntax.DID{testRepoDid, accessRepoB}).Draw(r, "refreshed")
+				if _, public := m.seen[repo]; public {
+					m.refresh(r, repo)
 				}
 			case "transfer":
 				if m.private && !m.deleted {
