@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -22,10 +23,12 @@ import (
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/gorilla/websocket"
 	gossh "golang.org/x/crypto/ssh"
 	"pgregory.net/rapid"
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/pbt"
+	"tangled.org/core/spindle/internal/authoritylease"
 	"tangled.org/core/spindle/internal/repoaccess"
 	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/models"
@@ -238,11 +241,15 @@ func (m *accessScenario) userToken(t accessTest, actor syntax.DID, method syntax
 }
 
 func (m *accessScenario) mint(t accessTest, actor syntax.DID, method syntax.NSID) string {
+	return m.mintFor(t, actor, method, time.Minute)
+}
+
+func (m *accessScenario) mintFor(t accessTest, actor syntax.DID, method syntax.NSID, ttl time.Duration) string {
 	if m.down || m.deleted || m.spindle != m.env.spindleDid() || (m.private && actor != m.owner && !m.members[actor]) {
 		return ""
 	}
 	claims := jwt.MapClaims{"iss": testRepoDid.String(), "aud": m.spindle, "lxm": method.String(),
-		"exp": time.Now().Add(time.Minute).Unix(), "act": map[string]string{"sub": actor.String()}}
+		"exp": time.Now().Add(ttl).Unix(), "act": map[string]string{"sub": actor.String()}}
 	token, err := jwt.NewWithClaims(jwt.GetSigningMethod("ES256"), claims).SignedString(m.keys[testRepoDid])
 	if err != nil {
 		t.Fatalf("minting repo token: %v", err)
@@ -736,6 +743,68 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestOpenPrivateLogStreamEndsWithMembership(t *testing.T) {
+	m := newAccessScenario(t)
+	m.env.s.access = repoaccess.NewLive(m.env.s.db, m.env.s.knots, &m.env.s.cfg.Server, m.env.s, nil)
+	m.router = m.env.s.XrpcRouter()
+	m.setMember(testBob, true)
+	if w := m.declare(t, testOwner); w.Code != http.StatusOK {
+		t.Fatalf("declare: %d %s", w.Code, w.Body)
+	}
+	m.seedRun(t)
+	wid := models.WorkflowId{PipelineId: models.PipelineId(fmt.Sprintf("3m%011d", m.sequence)), Name: "ci.yaml"}
+	logDir := m.env.s.cfg.Server.LogDir
+	if err := os.MkdirAll(logDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(models.LogFilePath(logDir, wid), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(m.router)
+	defer server.Close()
+
+	const method = syntax.NSID(org_tangled.CiSubscribePipelineLogsNSID)
+	follow := func(actor syntax.DID) <-chan time.Time {
+		query := url.Values{"repo": {testRepoDid.String()}, "pipeline": {wid.PipelineId.String()}}
+		header := http.Header{"Authorization": {"Bearer " + m.mintFor(t, actor, method, 3*time.Second)}}
+		conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http")+"/"+method.String()+"?"+query.Encode(), header)
+		if err != nil {
+			t.Fatalf("%s follows the logs: %v", actor, err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		closed := make(chan time.Time, 1)
+		go func() {
+			for {
+				if _, _, err := conn.ReadMessage(); err != nil {
+					closed <- time.Now()
+					return
+				}
+			}
+		}()
+		return closed
+	}
+	owner, member := follow(testOwner), follow(testBob)
+
+	select {
+	case <-owner:
+		t.Fatal("owner's stream closed at bearer expiry")
+	case <-member:
+		t.Fatal("member's stream closed at bearer expiry")
+	case <-time.After(4 * time.Second):
+	}
+	m.setMember(testBob, false)
+	select {
+	case <-member:
+	case <-time.After(authoritylease.Lifetime + 5*time.Second):
+		t.Fatal("a removed member's log stream stayed open")
+	}
+	select {
+	case <-owner:
+		t.Fatal("the owner's log stream closed with the member's")
+	case <-time.After(time.Second):
+	}
 }
 
 func TestRepoReadGrantIsBoundAndExpires(t *testing.T) {
