@@ -115,7 +115,7 @@ struct KnotState {
     register_reply_outage: Outage,
     /// pack requests fail only once the fetch gate lets them through
     fails_packs: AtomicBool,
-    /// every page of listSpaces says there's another one
+    /// every listSpaces page returns a cursor and the listing never ends
     endless: AtomicBool,
 }
 
@@ -532,7 +532,7 @@ struct World {
     _dirs: tempfile::TempDir,
 }
 
-/// what a worker is built from, kept so a test can boot another one over the same db and disk
+/// the parts a worker is built from, which lets a test boot another over the same db and disk
 struct Rig {
     db: Db,
     clock: Arc<dyn Clock>,
@@ -783,7 +783,6 @@ impl World {
         format!("{}/", self.knot.url)
     }
 
-    /// the repo's did doc names `home` from now on
     fn move_to(&self, name: &str, home: &TestKnot) {
         self.docs
             .lock()
@@ -1192,7 +1191,7 @@ async fn a_knot_can_only_lease_repos_its_did_document_gives_it() {
     let Some(mut world) = world().await else {
         return;
     };
-    // `foreign`'s did doc names the other knot, but this one leases it
+    // `foreign`'s did doc points to the other knot, but this one leases it
     let (dir, _) = source_repo(world.sources.path(), "foreign");
     world.knot.lease(&plc("foreign"), &dir, Some(&live_lease()));
 
@@ -1362,7 +1361,7 @@ async fn a_renewal_from_a_knot_the_repo_moved_off_takes_it_from_its_new_knot() {
     };
     world.worker.start().await;
     world.worker.settled().await;
-    // `foreign`'s did doc names the other knot, yet the old one still lists it with a fresh lease
+    // foreign's did doc already points to the other knot, but the old one still leases it
     let foreign = did("foreign");
     let (dir, tip) = source_repo(world.sources.path(), "foreign");
     world.knot.lease(&plc("foreign"), &dir, Some(&live_lease()));
@@ -1404,7 +1403,6 @@ async fn a_host_round_doesnt_renew_a_repo_from_a_knot_it_moved_off() {
         .await
         .unwrap();
     world.layout.set_lease(&reef, Some(soon));
-    // the old knot keeps listing reef with a fresh lease after its did doc names the other knot
     world.move_to("reef", &world.other_knot);
 
     world.worker.shared.round().await;
@@ -1439,7 +1437,7 @@ async fn a_listing_too_long_to_finish_still_renews_what_it_listed() {
             .await
             .unwrap();
     }
-    // a truncated listing can't say whether kelp is gone, so kelp keeps its lease until it ends
+    // kelp's lease runs out on its own because a listing that never ends can't say it's gone
     world.knot.unlease(&plc("kelp"));
     world.knot.state.endless.store(true, Ordering::SeqCst);
 
@@ -2041,12 +2039,35 @@ async fn a_notice_during_a_stale_listing_keeps_the_repo_for_a_fresh_round() {
 }
 
 #[tokio::test]
+async fn a_notice_takes_a_repo_an_earlier_take_left_wanted() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    world.worker.start().await;
+    world.worker.settled().await;
+    world.knot.state.listing_outage.set(true);
+    world.notify(changed("kelp")).await;
+    world.synced().await;
+
+    world.knot.state.listing_outage.set(false);
+    let (kelp, ..) = world.leased("kelp");
+    world.notify(changed("kelp")).await;
+    world.synced().await;
+    assert!(
+        world.layout.open(&kelp).is_ok(),
+        "a notice for a repo that was still wanted waited for a tick"
+    );
+}
+
+#[tokio::test]
 async fn a_notice_during_a_stale_take_listing_keeps_the_repo_wanted() {
     let Some(mut world) = world().await else {
         return;
     };
     let (reef, dir, tip) = world.leased("reef");
     world.knot.unlease(&plc("reef"));
+    // only the stale pickup can clear reef, because the second one gives up on the busy knot
+    world.worker.shared.listings.state().patience = Duration::ZERO;
     world.knot.hold_listings();
     let seen = world.knot.listings();
 
@@ -2055,6 +2076,7 @@ async fn a_notice_during_a_stale_take_listing_keeps_the_repo_wanted() {
 
     world.knot.lease(&plc("reef"), &dir, Some(&live_lease()));
     world.worker.handle(changed("reef")).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
     world.knot.release_listings();
     world.worker.settled().await;
 

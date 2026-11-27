@@ -99,7 +99,7 @@ struct Space {
     expires_at: Option<DateTime<Utc>>,
 }
 
-/// a listing cut off at `PAGE_LIMIT` pages says nothing about the repos it didn't reach
+/// a listing cut off by the page limit can't say the spaces it skipped are gone
 struct Listing {
     spaces: Vec<Space>,
     complete: bool,
@@ -114,7 +114,8 @@ struct Listings {
 
 #[derive(Default)]
 struct ListingState {
-    /// how long a take or a lease refresh waits for a knot another run is listing
+    /// how long picking up a repo or refreshing a lease waits on a busy knot,
+    /// the request timeout in production
     patience: Duration,
     seq: u64,
     dropped: HashMap<Did, u64>,
@@ -166,8 +167,7 @@ impl Listings {
         listings
     }
 
-    /// a run that gave up on a busy knot would leave its repos waiting for a tick that can
-    /// lose the same race again
+    /// giving up on a busy knot leaves its repos for a later tick, which can lose the race again
     async fn begin_within(self: &Arc<Self>, knot: &str, clock: &dyn Clock) -> Option<Run> {
         let patience = self.state().patience;
         tokio::select! {
@@ -267,12 +267,12 @@ struct Shared {
     signer: Arc<ServiceSigner>,
     /// a drop can't land between a sync's row check and its rename because both hold this
     commit: tokio::sync::Mutex<()>,
-    /// repos a notice named that we couldn't take yet, asked for again every tick
+    /// repos a notice lists that we couldn't pick up yet, asked for again every tick
     wanted: Mutex<HashSet<Did>>,
     /// repos whose db row failed to drop, retried every tick
     dropping: Mutex<HashSet<Did>>,
-    /// repos a cut-off listing of their knot didn't reach, which ticks don't list it for again
-    /// until their lease ends or a notice names them
+    /// repos a cut off listing missed, ticks skip them for early renewal and pickups
+    /// until the lease runs out or a notice lists them
     unreached: Mutex<HashSet<Did>>,
     hosts: tokio::sync::Mutex<HostRound>,
     notify: Option<Arc<NotifyUpstream>>,
@@ -456,8 +456,9 @@ impl Shared {
                 }
             }
         }
-        let mut wanted = self.wanted();
-        unheld.retain(|repo| wanted.insert(repo.clone()));
+        // a notice is news even for a repo already wanted, and every repo it lists without a row
+        // gets picked up
+        self.wanted().extend(unheld.iter().cloned());
         unheld
     }
 
@@ -605,7 +606,7 @@ impl Shared {
         self.drop_held(did, true).await;
     }
 
-    /// a publish doesn't revoke anything, so reads already running may finish
+    /// a publish lets running reads finish, only a retire revokes the lease
     async fn drop_held(&self, did: &Did, revoke: bool) {
         let _commit = self.commit.lock().await;
         match self.db.drop_private_repo(did).await {
@@ -651,7 +652,8 @@ impl Shared {
         }
     }
 
-    /// a repo named since the listing began gets asked for again, because the listing can be stale
+    /// a repo mentioned since the listing began gets asked for again, because the listing
+    /// can be stale
     async fn retire_from(&self, did: &Did, knot: &str, run: &Run) {
         let _commit = self.commit.lock().await;
         if self.listings.named_since(did, run.started) {
@@ -797,7 +799,8 @@ impl Shared {
         let mut listed = HashSet::new();
         for space in &spaces {
             let held_here = here.contains(&space.did);
-            // any knot can list any repo, but only the one its did doc names can hand us a new one
+            // any knot can list any repo, but only the one its did doc points to
+            // can hand us a new one
             if !held_here && !self.lives_on(host, &space.did).await {
                 continue;
             }
@@ -828,14 +831,14 @@ impl Shared {
             .is_ok_and(|home| &home == host)
     }
 
-    /// a did doc that can't be read right now doesn't count as a move
+    /// a did doc that can't be read counts as not moved
     async fn moved_off(&self, host: &KnotHost, did: &Did) -> bool {
         knot_host(&self.directory, did, self.policy)
             .await
             .is_ok_and(|home| &home != host)
     }
 
-    /// only the knot a repo's did doc names can renew it, sync_repo moves it there
+    /// the old knot can't renew a moved repo, which gets queued for its new knot
     async fn queue_moved(&self, did: &Did) {
         if let Err(error) = self.db.queue_private_repo(did).await {
             warn!(repo = %did, %error, "queueing a moved repo failed");
@@ -1029,7 +1032,7 @@ impl Shared {
             if let Some(cursor) = cursor.as_deref() {
                 query.push(("cursor", cursor));
             }
-            // the token audience is the knot's did because listSpaces names no repo
+            // the token audience is the knot's did because listSpaces isn't for any one repo
             let token = self
                 .signer
                 .token(knot.did.as_str(), LIST_SPACES, self.now_secs());
