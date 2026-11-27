@@ -32,6 +32,7 @@ import (
 	"pgregory.net/rapid"
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/pbt"
+	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/internal/authoritylease"
 	"tangled.org/core/spindle/internal/repoaccess"
 	"tangled.org/core/spindle/knotclient"
@@ -81,6 +82,10 @@ type accessScenario struct {
 	spindleB     string
 	feed         []tapc.RecordEventData
 	hooks        *hookWorld
+	cron         *pipelineScheduler
+	cronAt       time.Time
+	cronT        accessTest
+	cronRuns     []cronResult
 	sequence     int
 	clock        *modelClock
 	plc          *plcOutage
@@ -1215,6 +1220,7 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 			r.Fatalf("initial declare: %d %s", w.Code, w.Body)
 		}
 		m.declarer = m.owner
+		m.newCron()
 		m.setMember(testBob, true)
 		m.setMember(testCarol, true)
 		m.enqueue(r, testRepoDid, testBob)
@@ -1224,7 +1230,7 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 		people := rapid.SampledFrom(accessPeople)
 		steps := rapid.IntRange(8, 20).Draw(r, "steps")
 		for range steps {
-			action := rapid.SampledFrom([]string{"declare", "member", "transfer", "ban", "outage", "switch", "clear", "delete", "publish", "reclaim", "mint", "advance", "read", "settings", "ssh", "claim", "seed", "secrets", "approve", "plc", "squeeze", "pull", "schedule", "deliver", "deliver", "drop", "refresh", "hook", "hook", "hookpush", "hookpush", "crossing", "release", "redeliver", "deliveries"}).Draw(r, "action")
+			action := rapid.SampledFrom([]string{"declare", "member", "transfer", "ban", "outage", "switch", "clear", "delete", "publish", "reclaim", "mint", "advance", "read", "settings", "ssh", "claim", "seed", "secrets", "approve", "plc", "squeeze", "pull", "schedule", "deliver", "deliver", "drop", "refresh", "hook", "hook", "hookpush", "hookpush", "crossing", "release", "redeliver", "deliveries", "tick", "tick"}).Draw(r, "action")
 			switch action {
 			case "declare":
 				if !m.private {
@@ -1260,6 +1266,8 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 				} else {
 					m.deliver(r, i)
 				}
+			case "tick":
+				m.tick(r)
 			case "hook":
 				m.editHook(r, rapid.SampledFrom([]syntax.DID{testRepoDid, accessRepoB}).Draw(r, "hook repo"), false)
 			case "hookpush":
@@ -2016,6 +2024,73 @@ func (m *accessScenario) listDeliveriesOf(t *rapid.T, repo syntax.DID) {
 		}
 		if !listed[delivery] {
 			t.Fatalf("%s listing deliveries of %s missed %s", actor, repo, delivery)
+		}
+	}
+}
+
+// the real scheduler with cached entries whose repo snapshot is from when they were registered;
+// its dispatcher takes the same grant production does, then enqueues the model's spec instead of compiling git
+func (m *accessScenario) newCron() {
+	m.cron = &pipelineScheduler{db: m.env.s.db, l: slog.New(slog.DiscardHandler), byRepo: make(map[string][]*scheduledWorkflow),
+		minimumInterval: time.Minute, concurrency: 1, now: m.clock.now, dispatchTimeout: time.Minute, dispatch: m.cronDispatch}
+	if m.cronAt.IsZero() {
+		m.cronAt = m.clock.now().UTC().Truncate(time.Minute)
+	}
+	for _, repo := range []syntax.DID{testRepoDid, accessRepoB} {
+		stored, err := m.env.s.db.GetRepoByDid(repo)
+		if err != nil {
+			continue
+		}
+		schedule, err := workflow.ParseCron("* * * * *", "UTC", repo.String()+"\x00cron.yaml")
+		if err != nil {
+			panic(err)
+		}
+		m.cron.replaceCachedSchedules(repo.String(), []scheduledWorkflow{{
+			repo: *stored, scheduledRepo: db.ScheduledRepo{RepoDid: repo.String(), Branch: "main", SHA: zeroSha},
+			name: "cron.yaml", expression: "* * * * *", timezone: "UTC", schedule: schedule,
+		}}, m.cronAt)
+	}
+}
+
+type cronResult struct {
+	repo syntax.DID
+	id   models.PipelineId
+	err  error
+}
+
+func (m *accessScenario) cronDispatch(ctx context.Context, repo db.Repo, _ db.ScheduledRepo, workflows []string, at time.Time) (models.PipelineId, error) {
+	grant, err := m.env.s.repoAccess().ScheduleRun(ctx, repo.RepoDid, workflows, at)
+	if err != nil {
+		m.cronRuns = append(m.cronRuns, cronResult{repo: repo.RepoDid, err: err})
+		return "", err
+	}
+	id, tpl, record := m.newRun(m.cronT, repo.RepoDid, m.ownerOf(repo.RepoDid))
+	err = m.env.s.enqueueRun(ctx, grant, tpl, record, tpl.TriggerMetadata.Repo, false)
+	m.cronRuns = append(m.cronRuns, cronResult{repo: repo.RepoDid, id: id, err: err})
+	if err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+// every minute both repos fire; each run is admitted by the repo's state now, not by the snapshot the cache holds
+func (m *accessScenario) tick(t accessTest) {
+	m.cronAt = m.cronAt.Add(time.Minute)
+	m.cronT, m.cronRuns = t, nil
+	m.cron.dispatchDue(context.Background(), m.cronAt)
+	for _, run := range m.cronRuns {
+		served := m.servedNow(run.repo)
+		if (run.err == nil) != served {
+			t.Fatalf("scheduled run of %s at %s: enqueued %v, want %v (%v)", run.repo, m.cronAt, run.err == nil, served, run.err)
+		}
+		var pipeline sql.NullString
+		err := m.env.s.db.QueryRow(`select pipeline_id from schedule_runs where repo_did = ? and workflow = 'cron.yaml' and scheduled_at = ?`,
+			run.repo.String(), m.cronAt.Unix()).Scan(&pipeline)
+		if served && (err != nil || pipeline.String != run.id.String()) || !served && !errors.Is(err, sql.ErrNoRows) {
+			t.Fatalf("schedule occurrence of %s at %s: %v (%v), want completed by an enqueued run or released", run.repo, m.cronAt, pipeline, err)
+		}
+		if run.err == nil {
+			m.queued(run.id, run.repo, "", "", false)
 		}
 	}
 }
