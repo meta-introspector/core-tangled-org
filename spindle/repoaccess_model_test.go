@@ -104,6 +104,8 @@ type accessScenario struct {
 	blocked      []models.PipelineId
 	slow         *slowKnot
 	verifier     *serviceauth.ServiceAuth
+	// called on every knot request before it's answered, so a test can hold one
+	knotHook func(*http.Request)
 }
 
 type heldRun struct {
@@ -461,6 +463,9 @@ func (m *accessScenario) setMember(actor syntax.DID, on bool) {
 }
 
 func (m *accessScenario) serveKnot(w http.ResponseWriter, r *http.Request) {
+	if m.knotHook != nil {
+		m.knotHook(r)
+	}
 	q := r.URL.Query()
 	if slow := m.slow; slow != nil && q.Get("repo") == accessSlowRepo.String() {
 		slow.arrived.Add(1)

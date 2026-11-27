@@ -464,8 +464,21 @@ func (s *Spindle) declaredRepoAt(ctx context.Context, pds knotclient.Pds, owner 
 	return syntax.ParseDID(declaration.Repo)
 }
 
-// always reads from the knot, for xrpc calls the firehose hasn't caught up to
+// reads from the knot, since the firehose can lag behind an xrpc call. callers for the same repo
+// wait on one refresh instead of returning on a write that is still going
 func (s *Spindle) RefreshRepo(ctx context.Context, repoDid syntax.DID) error {
+	flight := s.refreshes.DoChan(repoDid.String(), func() (any, error) {
+		return nil, s.refreshRepo(context.WithoutCancel(ctx), repoDid)
+	})
+	select {
+	case done := <-flight:
+		return done.Err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (s *Spindle) refreshRepo(ctx context.Context, repoDid syntax.DID) error {
 	// a mark landing mid-refresh bumps the epoch, and clearAt only clears when it hasn't moved
 	epoch, err := s.db.RepoRetryEpoch(repoDid)
 	if err != nil {

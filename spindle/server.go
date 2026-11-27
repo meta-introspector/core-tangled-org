@@ -125,6 +125,7 @@ type Spindle struct {
 	knots     *knotclient.Client
 
 	pushGroup           singleflight.Group
+	refreshes           singleflight.Group
 	notifySlots         notifySlots
 	notifyWork          sync.WaitGroup
 	notifyPriorityOnce  sync.Once
@@ -358,7 +359,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 	return spindle, nil
 }
 
-// a crash can leave wipes half done, jobs claimed but never started, and workflows nobody runs
+// a crash can leave wipes half done, jobs claimed and never started, and workflows nobody runs
 func (s *Spindle) recoverStartup(ctx context.Context) error {
 	s.resumeWipes(ctx)
 	if err := s.db.ResetJobClaims(ctx); err != nil {
