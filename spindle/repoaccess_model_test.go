@@ -58,7 +58,6 @@ type accessScenario struct {
 	keys         map[syntax.DID]atcrypto.PrivateKey
 	owner        syntax.DID
 	spindle      string
-	members      map[syntax.DID]bool
 	private      bool
 	deleted      bool
 	down         bool
@@ -151,7 +150,7 @@ func newAccessScenario(t *testing.T) *accessScenario {
 	vault := &accessVault{Manager: e.s.vault}
 	e.s.vault = vault
 	m := &accessScenario{env: e, clock: &modelClock{t: time.Now()}, expiry: make(map[string]time.Time), owner: testOwner, spindle: e.spindleDid(), private: true,
-		keys: make(map[syntax.DID]atcrypto.PrivateKey), members: make(map[syntax.DID]bool), vault: vault, knotAuth: make(map[string]*serviceauth.ServiceAuth)}
+		keys: make(map[syntax.DID]atcrypto.PrivateKey), vault: vault, knotAuth: make(map[string]*serviceauth.ServiceAuth)}
 	dir := e.s.res.Directory().(*identity.MockDirectory)
 	spindle := syntax.DID(e.spindleDid())
 	knot := serviceauth.DidWeb(e.knot.host())
@@ -236,7 +235,6 @@ func (m *accessScenario) writeManifest() {
 }
 
 func (m *accessScenario) setMember(actor syntax.DID, on bool) {
-	m.members[actor] = on
 	if on {
 		m.env.knot.put(testRepoDid, org_tangled.GraphCollaboratorNSID, actor.String(), map[string]string{"createdAt": "2026-01-01T00:00:00Z"})
 	} else {
@@ -316,7 +314,7 @@ func (m *accessScenario) mint(t accessTest, actor syntax.DID, method syntax.NSID
 }
 
 func (m *accessScenario) mintFor(t accessTest, actor syntax.DID, method syntax.NSID, ttl time.Duration) string {
-	if m.down || m.deleted || m.spindle != m.env.spindleDid() || (m.private && actor != m.owner && !m.members[actor]) {
+	if m.down || m.deleted || m.spindle != m.env.spindleDid() || (m.private && actor != m.owner && !m.collaborator(testRepoDid, actor)) {
 		return ""
 	}
 	return m.sign(t, m.keys[testRepoDid], jwt.MapClaims{"iss": testRepoDid.String(), "aud": m.spindle, "lxm": method.String(),
@@ -410,14 +408,52 @@ func (m *accessScenario) pushAllowed(actor syntax.DID) bool {
 	if m.plc.down.Load() {
 		return false
 	}
-	if actor == testBob && m.banned {
+	if m.blockedActor(actor) {
 		return false
 	}
-	return !m.private || m.enrolled() && m.serves(actor)
+	return !m.private || m.member(actor)
 }
 
-func (m *accessScenario) serves(actor syntax.DID) bool {
-	return actor == "" || actor == m.owner || m.members[actor]
+func (m *accessScenario) collaborator(repo, actor syntax.DID) bool {
+	return m.env.knot.record(repo, org_tangled.GraphCollaboratorNSID, actor.String()) != nil
+}
+
+func (m *accessScenario) blockedActor(actor syntax.DID) bool {
+	return actor == testBob && m.banned
+}
+
+type knotService uint8
+
+const (
+	notServing knotService = iota
+	noKnotAnswer
+	serving
+)
+
+type knotView struct {
+	owner   syntax.DID
+	service knotService
+}
+
+func (m *accessScenario) privateKnotView() knotView {
+	if m.unavailable() {
+		return knotView{service: noKnotAnswer}
+	}
+	manifest, exists := m.env.knot.record(testRepoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey).(org_tangled.RepoManifest)
+	if !exists || manifest.Spindle == nil || *manifest.Spindle != m.env.spindleDid() {
+		return knotView{}
+	}
+	owner := syntax.DID(manifest.Declaration.Owner)
+	if owner != m.declarer {
+		return knotView{}
+	}
+	return knotView{owner: owner, service: serving}
+}
+
+func (m *accessScenario) member(actor syntax.DID) bool {
+	view := m.privateKnotView()
+	return view.service == serving && actor != "" && !m.blockedActor(actor) &&
+		(actor == view.owner || m.collaborator(testRepoDid, actor))
 }
 
 func (m *accessScenario) enqueue(t accessTest, actor syntax.DID) {
@@ -487,9 +523,8 @@ func (m *accessScenario) pull(t accessTest, sender, author syntax.DID) {
 	if err == nil {
 		err = m.env.s.enqueueRun(ctx, grant, tpl, record, tpl.TriggerMetadata.Repo, blocked)
 	}
-	banned := m.banned && (sender == testBob || author == testBob)
-	runs := !banned && m.enrolled() && m.serves(sender) && m.serves(author)
-	waits := !banned && !runs && m.enrolled()
+	runs := m.member(sender) && m.member(author)
+	waits := m.privateKnotView().service == serving && !runs && !m.blockedActor(sender) && !m.blockedActor(author)
 	if (err == nil) != (runs || waits) || err == nil && blocked != waits {
 		t.Fatalf("pull from %s by %s: enqueued %v blocked %v, want run %v or approval %v (%v)", sender, author, err == nil, blocked, runs, waits, err)
 	}
@@ -511,7 +546,7 @@ func (m *accessScenario) schedule(t accessTest, claimed bool) {
 	if err == nil {
 		err = m.env.s.enqueueRun(ctx, grant, tpl, record, tpl.TriggerMetadata.Repo, false)
 	}
-	if want := claimed && m.enrolled(); (err == nil) != want {
+	if want := claimed && (!m.private || m.privateKnotView().service == serving); (err == nil) != want {
 		t.Fatalf("scheduled run (claimed %v): enqueued %v, want %v (%v)", claimed, err == nil, want, err)
 	}
 	if err == nil {
@@ -581,7 +616,7 @@ func (m *accessScenario) approve(t accessTest, approver syntax.DID) {
 	}
 	id := m.blocked[0]
 	fields := map[string]any{"pipeline": id.String()}
-	if !m.privateRole(approver) {
+	if !m.member(approver) {
 		m.deny(t, method, token, fields)
 		return
 	}
@@ -594,9 +629,9 @@ func (m *accessScenario) approve(t accessTest, approver syntax.DID) {
 
 func (m *accessScenario) debugAllowed() bool {
 	if m.private {
-		return m.privateRole(testBob)
+		return m.member(testBob)
 	}
-	return !m.banned && m.members[testBob]
+	return !m.banned && m.collaborator(testRepoDid, testBob)
 }
 
 func (m *accessScenario) openDebug(t accessTest) {
@@ -648,7 +683,7 @@ func (m *accessScenario) claim(t accessTest) {
 	if err := m.env.s.db.QueryRow(`select pipeline_id from jobs where id = ?`, queued.ID).Scan(&pipeline); err != nil || pipeline != next.id {
 		t.Fatalf("claimed pipeline %s (%v), want %s", pipeline, err, next.id)
 	}
-	want := m.outcome(next)
+	want := m.expectedRun(next)
 	if want == runDeferred && next.attempts >= 7 {
 		want = runRefused
 	}
@@ -682,20 +717,22 @@ func (m *accessScenario) claim(t accessTest) {
 	}
 }
 
-func (m *accessScenario) outcome(run queuedRun) runOutcome {
-	switch {
-	case m.banned && (run.actor == testBob || run.coActor == testBob), run.private != m.private:
-		return runRefused
-	case !m.private:
-		return runAllowed
-	case m.unavailable():
-		return runDeferred
-	case m.deleted || m.spindle != m.env.spindleDid() || m.declarer != m.owner || run.owner != m.owner:
-		return runRefused
-	case !m.serves(run.actor) || !m.serves(run.coActor):
+func (m *accessScenario) expectedRun(run queuedRun) runOutcome {
+	if m.blockedActor(run.actor) || m.blockedActor(run.coActor) || run.private != m.private {
 		return runRefused
 	}
-	return runAllowed
+	if !run.private {
+		return runAllowed
+	}
+	view := m.privateKnotView()
+	if view.service == noKnotAnswer {
+		return runDeferred
+	}
+	if view.service == serving && run.owner == view.owner &&
+		(run.actor == "" || m.member(run.actor)) && (run.coActor == "" || m.member(run.coActor)) {
+		return runAllowed
+	}
+	return runRefused
 }
 
 // keep m.running after failure because RunGrant rechecks authority on every call
@@ -704,7 +741,7 @@ func (m *accessScenario) useRun(t accessTest) {
 		return
 	}
 	ctx := context.Background()
-	want := m.outcome(m.running.run) == runAllowed
+	want := m.expectedRun(m.running.run) == runAllowed
 	unlocks := m.vault.unlocks
 	if _, err := m.running.grant.OpenSecrets(ctx, m.env.s.vault); (err == nil) != want {
 		t.Fatalf("secrets for a running job: allowed %v, want %v (%v)", err == nil, want, err)
@@ -719,17 +756,6 @@ func (m *accessScenario) useRun(t accessTest) {
 
 func (m *accessScenario) unavailable() bool {
 	return m.down || m.plc.down.Load()
-}
-
-func (m *accessScenario) enrolled() bool {
-	if !m.private {
-		return true
-	}
-	return !m.deleted && !m.unavailable() && m.spindle == m.env.spindleDid() && m.owner == m.declarer
-}
-
-func (m *accessScenario) privateRole(actor syntax.DID) bool {
-	return m.enrolled() && (actor == m.owner || m.members[actor]) && !(actor == testBob && m.banned)
 }
 
 func (m *accessScenario) deny(t accessTest, method syntax.NSID, token string, fields map[string]any) {
@@ -837,7 +863,7 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 				}
 			case "member":
 				if m.private && !m.deleted {
-					m.setMember(testBob, !m.members[testBob])
+					m.setMember(testBob, !m.collaborator(testRepoDid, testBob))
 				}
 			case "transfer":
 				if m.private && !m.deleted {
@@ -876,7 +902,7 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 					m.deleted = true
 				}
 			case "publish":
-				if m.private && m.enrolled() {
+				if m.private && m.privateKnotView().service == serving {
 					m.publish(r)
 				}
 			case "mint":
@@ -890,16 +916,16 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 				if m.private {
 					actor := rapid.SampledFrom([]syntax.DID{testOwner, testNewOwner}).Draw(r, "reader")
 					m.probeRead(r, m.userToken(r, actor, read), false, false)
-					m.probeRead(r, m.mint(r, actor, read), m.privateRole(actor), true)
+					m.probeRead(r, m.mint(r, actor, read), m.member(actor), true)
 				} else {
 					if !m.live(heldRead) {
 						heldRead = m.mint(r, testBob, read)
 					}
-					m.probeRead(r, heldRead, heldRead == "" || !m.banned, heldRead != "" && !m.unavailable() && m.members[testBob])
+					m.probeRead(r, heldRead, heldRead == "" || !m.banned, heldRead != "" && !m.unavailable() && m.collaborator(testRepoDid, testBob))
 				}
 			case "settings":
 				if m.private {
-					m.probeSetting(r, heldSetting, m.privateRole(testBob) && m.live(heldSetting))
+					m.probeSetting(r, heldSetting, m.member(testBob) && m.live(heldSetting))
 				}
 			case "ssh":
 				m.openDebug(r)
@@ -919,8 +945,8 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 			}
 			m.renewDebug(r)
 			if m.private {
-				m.probeRead(r, heldRead, m.privateRole(testBob) && m.live(heldRead), true)
-				m.probeSetting(r, m.userToken(r, m.owner, setting), m.enrolled())
+				m.probeRead(r, heldRead, m.member(testBob) && m.live(heldRead), true)
+				m.probeSetting(r, m.userToken(r, m.owner, setting), m.privateKnotView().service == serving)
 				if len(m.env.knot.recordsOf(testRepoDid)) != 0 || m.pdsReads != 0 {
 					r.Fatalf("private repo entered firehose or PDS: %d PDS reads", m.pdsReads)
 				}
