@@ -1690,6 +1690,41 @@ async fn a_member_hears_a_private_record_land_and_anyone_else_waits_like_for_a_m
     assert_eq!(nobody, unknown);
 }
 
+#[tokio::test]
+async fn a_collaborator_removed_while_waiting_hears_nothing_like_for_a_missing_record() {
+    use bobbin_testkit::{did, nsid, rkey};
+
+    const ROUTE: &str = "org.tangled.bobbin.awaitRecord";
+    let w = world_with(|state| state.with_await_timeout(Duration::from_secs(1))).await;
+    let token = w.minted(&w.helper).await;
+    let headers = [(VIEWER_HEADER, token.as_str())];
+    let ask = |repo: &str| format!("uri=at://{repo}/org.tangled.track.ticket/3knew");
+    let (private, unknown) = (ask(PRIVATE), ask(UNKNOWN));
+    let (removed, missing, ()) = tokio::join!(
+        w.viewing(ROUTE, &private, &headers),
+        w.viewing(ROUTE, &unknown, &headers),
+        async {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            w.private.delete_record(
+                &did(PRIVATE),
+                &nsid("org.tangled.graph.collaborator"),
+                &rkey(HELPER),
+            );
+            let ticket = common::ticket(false);
+            put_private(
+                &w.private,
+                PRIVATE,
+                "org.tangled.track.ticket",
+                "3knew",
+                ticket,
+            );
+        },
+    );
+    let missing = snapshot(missing, UNKNOWN).await;
+    assert_eq!(missing.0, StatusCode::GATEWAY_TIMEOUT);
+    assert_eq!(snapshot(removed, PRIVATE).await, missing);
+}
+
 async fn awaited(w: &World, repo: &str, viewer: Option<&ServiceSigner>) -> Response<Body> {
     let query = format!("uri=at://{repo}/org.tangled.track.ticket/3knew");
     w.get("org.tangled.bobbin.awaitRecord", &query, viewer)

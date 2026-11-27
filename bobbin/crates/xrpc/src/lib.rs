@@ -4043,22 +4043,26 @@ async fn await_record(
     };
     // Drop releases the await slot when the handler returns
     let _awaiting = state.awaiting.try_enter()?;
+    let viewer = auth_did(&auth);
+    let deadline = tokio::time::Instant::now() + state.await_timeout;
     // non-members wait on the firehose to time out like a made up repo. private records aren't on it
-    let watch = state
-        .private
-        .watch(&repo, auth_did(&auth).as_ref(), &q.uri, q.cid)
-        .unwrap_or_else(|| state.settlements.watch(&q.uri, q.cid));
+    let private = state.private.watch(&repo, viewer.as_ref(), &q.uri, q.cid);
+    let watched_private = private.is_some();
+    let watch = private.unwrap_or_else(|| state.settlements.watch(&q.uri, q.cid));
     let settled = match watch {
         Watch::Settled(s) => s,
         // Drop removes the waiter from the list when the handler returns,
         // so a timeout won't leave a channel no one is waiting on
-        Watch::Waiting(_registration, rx) => {
-            match tokio::time::timeout(state.await_timeout, rx).await {
-                Ok(Ok(s)) => s,
-                Ok(Err(_)) | Err(_) => return Err(XrpcError::NotSettled),
-            }
-        }
+        Watch::Waiting(_registration, rx) => match tokio::time::timeout_at(deadline, rx).await {
+            Ok(Ok(s)) => s,
+            Ok(Err(_)) | Err(_) => return Err(XrpcError::NotSettled),
+        },
     };
+    // someone removed while waiting is owed what a made up repo gets
+    if watched_private && !state.private.permits(&repo, viewer.as_ref()) {
+        tokio::time::sleep_until(deadline).await;
+        return Err(XrpcError::NotSettled);
+    }
     // search commits in batches, so settled alone doesn't mean a listing sees it
     let _ = tokio::time::timeout(state.await_timeout, state.search.committed()).await;
     Ok(Json(settled.into()))

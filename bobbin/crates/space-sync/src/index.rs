@@ -85,13 +85,17 @@ impl PrivateSpace {
 
     // letting a viewer in marks the request, and a marked request is answered no-store
     fn member(&self, viewer: Option<&Did<DefaultStr>>, now: DateTime<Utc>) -> Option<Member<'_>> {
+        (self.readable(viewer, now) && admit()).then_some(Member(self))
+    }
+
+    fn readable(&self, viewer: Option<&Did<DefaultStr>>, now: DateTime<Utc>) -> bool {
         let permitted = match viewer.zip(self.owner.as_ref()) {
             Some((viewer, owner)) if viewer == owner => true,
             Some((viewer, _)) => self.collaborators.contains(viewer),
             None => false,
         };
         let live = self.expires_at.is_none_or(|expiry| expiry > now);
-        (permitted && live && self.claimed() && self.settled() && admit()).then_some(Member(self))
+        permitted && live && self.claimed() && self.settled()
     }
 
     // a change the knot told us of may be a removal, so nobody reads until a pull after it lands
@@ -365,6 +369,7 @@ impl PrivateIndex {
         )
     }
 
+    /// lets nobody in. ask [`Self::permits`] once it settles, rights can end while it waits
     pub fn watch(
         &self,
         repo: &Did<DefaultStr>,
@@ -377,9 +382,10 @@ impl PrivateIndex {
         let rkey = uri.rkey().map(|r| r.convert::<DefaultStr>())?;
         let held = {
             let spaces = self.spaces.read();
-            spaces
-                .get(repo)?
-                .member(viewer, now)?
+            let space = spaces
+                .get(repo)
+                .filter(|space| space.readable(viewer, now))?;
+            Member(space)
                 .record(&collection, &rkey)
                 .and_then(|body| body.cid.to_ipld().ok())
                 .map(ParsedCid::from)
