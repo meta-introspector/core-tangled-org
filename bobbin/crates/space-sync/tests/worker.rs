@@ -141,7 +141,7 @@ async fn fixture_using_clock(
     ] {
         mount(&server, path, key, body).await;
     }
-    // hydrant and the knot are one mock, and every did doc names it as the knot
+    // hydrant and the knot are one mock, and every did doc points to it as the knot
     over(
         &server,
         DESCRIBE_REPO,
@@ -367,6 +367,48 @@ async fn a_bootstrapping_space_knows_its_members_before_its_other_records() {
     seed(&fixture.server).await;
     slow_tickets(&fixture.server).await;
     assert!(permitted_while_syncing(&fixture).await);
+}
+
+#[tokio::test]
+async fn a_removal_in_a_pull_lands_before_the_records_pulled_with_it() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+    let repo = did(REPO);
+    // getRecord gives the record as it is now, which may already be past the removal
+    let ops = [
+        op("create", TICKET, REV),
+        op("create", TICKET, LATE_RKEY),
+        op("delete", COLLABORATOR, PEER),
+    ];
+    ops_page(&fixture.server, json!({ "ops": ops }), 3).await;
+    ticket(&fixture.server, REV).await;
+    Mock::given(method("GET"))
+        .and(path(GET_RECORD))
+        .and(query_param("rkey", LATE_RKEY))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({
+                    "uri": format!("at://{REPO}/{TICKET}/{LATE_RKEY}"),
+                    "cid": CID,
+                    "value": {"$type": TICKET, "title": "shell fell off", "state": "open"}
+                }))
+                .set_delay(Duration::from_millis(500)),
+        )
+        .with_priority(1)
+        .mount(&fixture.server)
+        .await;
+    let mid_pull = async {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        viewed(|| {
+            fixture
+                .index
+                .resolve(&repo, Some(&did(PEER)), &nsid(TICKET), &rkey(REV))
+        })
+        .await
+    };
+    let ((), read) = tokio::join!(fixture.worker.round(), mid_pull);
+    assert!(matches!(read, Some(PrivateHit::Deny)));
 }
 
 #[tokio::test]
@@ -889,7 +931,8 @@ async fn hits(server: &MockServer, endpoint: &str) -> usize {
 
 #[tokio::test]
 async fn a_lease_granted_again_whose_notice_got_lost_is_taken_within_the_hour() {
-    // keep knot and pocket bound or wiremock's pool can hand one of them to mirror
+    // a bare `_` would drop the knot or pocket server early, and wiremock's pool
+    // can hand it to the mirror
     let Fixture {
         server: _knot,
         worker,
@@ -963,7 +1006,8 @@ async fn a_known_change_denies_members_until_the_pull_succeeds() {
 
 #[tokio::test]
 async fn a_recall_after_a_registration_blip_leaves_members_reading() {
-    // keep pocket bound or wiremock's pool can hand it to mirror
+    // a bare `_` would drop the pocket server early, and wiremock's pool can hand it
+    // to the mirror
     let Fixture {
         server: knot,
         worker,

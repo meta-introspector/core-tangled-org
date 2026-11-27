@@ -70,10 +70,10 @@ const NOT_DECLARED_FIRST: Duration = Duration::from_secs(60);
 const NOT_DECLARED_MAX: Duration = Duration::from_secs(3600);
 // recheck proven claims this often because pocket doesn't push deletes
 const REPROVE: Duration = NOT_DECLARED_MAX;
-// the index stops reading a space at its lease end, so a renewal must be seen before it
+// a renewal has to be seen before the index stops reading a space at its lease end
 const RENEW_AHEAD: TimeDelta = TimeDelta::minutes(10);
 const TICK: Duration = Duration::from_secs(60);
-// a lost notice is the only word of a write, so every space is pulled again this often
+// every space is pulled again this often because a lost notice hides a write
 const RESYNC: TimeDelta = TimeDelta::hours(1);
 const REGISTER_TIMEOUT: Duration = Duration::from_secs(15);
 const HOME_RETRY_FIRST: Duration = Duration::from_secs(1);
@@ -279,18 +279,18 @@ struct Undeclared {
     backoff: Duration,
 }
 
-/// a knot notice the mirror passed on, by what it means for the spaces it names
+/// a knot notice the mirror passed on, by what it means for the spaces it mentions
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpaceNotice {
     Changed(Vec<Did<DefaultStr>>),
-    /// the commit at this rev touched the manifest or the collaborators. this and `Gone` lock the
-    /// space from the moment they're heard
+    /// a commit that touched the manifest or collaborators. this and `Gone` lock the space
+    /// as soon as they're heard
     Members(Vec<Did<DefaultStr>>, Option<Tid>),
     Gone(Vec<Did<DefaultStr>>),
 }
 
 impl SpaceNotice {
-    /// a commit whose ops can't be read counts as one that changed who may read
+    /// a commit whose ops can't be read counts as a membership change
     pub fn write(repos: Vec<Did<DefaultStr>>, body: &serde_json::Value) -> Self {
         let collections: Option<Vec<&str>> = body["ops"]
             .as_array()
@@ -307,8 +307,7 @@ impl SpaceNotice {
     }
 }
 
-/// where notices go in. a space stops being readable when its notice is heard, not when the
-/// worker gets to it
+/// a space stops being readable when its notice goes in, not when the worker gets to it
 #[derive(Clone)]
 pub struct Notices {
     inbox: mpsc::Sender<SpaceNotice>,
@@ -357,7 +356,7 @@ pub struct SyncWorker {
     notices: mpsc::Sender<SpaceNotice>,
     inbox: Option<mpsc::Receiver<SpaceNotice>>,
     dirty: Mutex<HashMap<Did<DefaultStr>, Option<HomeRetry>>>,
-    /// when the mirror last listed what it holds. a grant whose notice got lost shows up there
+    /// the last time the mirror listed its held repos, which catches a grant with a lost notice
     recalled: Mutex<Option<DateTime<Utc>>>,
 }
 
@@ -523,7 +522,7 @@ impl SyncWorker {
         }
         self.retire_published();
         self.refresh_expired().await;
-        // a notice whose queue was full still locked its space
+        // unsettled spaces get marked, because a notice dropped on a full queue still locked them
         self.mark_dirty(self.index.unsettled());
         self.mark_dirty(self.index.synced_before(self.now() - RESYNC));
         self.catch_up().await;
@@ -727,7 +726,7 @@ impl SyncWorker {
         false
     }
 
-    // a new space is only taken from the knot its did doc names
+    // bobbin only picks up a new space from the knot its did doc points to
     async fn take(&self, repos: Vec<Did<DefaultStr>>) -> Vec<Did<DefaultStr>> {
         let homes: Vec<_> = futures::stream::iter(repos)
             .map(|repo| async move {
@@ -820,7 +819,7 @@ impl SyncWorker {
                     .collect(),
                 Err(error) => {
                     debug!(origin = %origin, %error, "no spaces listing for expired leases, will try again next tick");
-                    // stays dirty so `catch_up` takes it back once the knot returns
+                    // stays dirty so `catch_up` picks it back up once the knot returns
                     repos
                         .iter()
                         .filter(|(_, expiry)| *expiry <= now)
@@ -1077,7 +1076,7 @@ impl SyncWorker {
         }
     }
 
-    // any knot can list any repo, but only the one its did doc names may fill or drop the space
+    // any knot can list any repo, but only the one its did doc points to may fill or drop the space
     async fn lives_on(&self, host: &KnotHost, repo: &Did<DefaultStr>) -> Option<bool> {
         let key = (host.clone(), repo.clone());
         let now = self.clock.now_instant();
@@ -1269,7 +1268,7 @@ impl SyncWorker {
             .watermark(repo)
             .expect("sync_space should throw in a watermark before pulling");
         let mut cursor: Option<String> = None;
-        let mut last_rev: Option<Tid> = None;
+        let mut ops: Vec<OpEntry> = Vec::new();
         let mut failure: Option<SyncError> = None;
         for _ in 0..PAGE_LIMIT {
             let mut query = vec![
@@ -1290,19 +1289,27 @@ impl SyncWorker {
                     break;
                 }
             };
-            for op in &page.ops {
-                if let Some(rev) = self.apply_op(knot, repo, op).await? {
-                    last_rev = Some(rev);
-                }
-            }
-            self.check_capacity(repo)?;
+            ops.extend(page.ops);
             cursor = page.cursor;
             if cursor.is_none() {
                 break;
             }
         }
-        if let Some(rev) = last_rev {
-            self.index.set_watermark(repo, rev);
+        // roster ops go first because getRecord returns records as they are now
+        let (roster, records): (Vec<&OpEntry>, Vec<&OpEntry>) = ops
+            .iter()
+            .partition(|op| MEMBERSHIP.contains(&op.collection.as_str()));
+        for op in roster {
+            self.apply_op(knot, repo, op).await?;
+        }
+        for page in records.chunks(1000) {
+            for op in page {
+                self.apply_op(knot, repo, op).await?;
+            }
+            self.check_capacity(repo)?;
+        }
+        if let Some(op) = ops.last() {
+            self.index.set_watermark(repo, op.rev.clone());
         }
         match failure {
             None if cursor.is_some() => {
@@ -1331,7 +1338,7 @@ impl SyncWorker {
         knot: &Knot,
         repo: &Did<DefaultStr>,
         op: &OpEntry,
-    ) -> Result<Option<Tid>, SyncError> {
+    ) -> Result<(), SyncError> {
         match op.action {
             Action::Create | Action::Update => {
                 self.fetch_record(knot, repo, &op.collection, &op.rkey)
@@ -1340,7 +1347,7 @@ impl SyncWorker {
             Action::Delete => self.index.delete_record(repo, &op.collection, &op.rkey),
             Action::Other => {}
         }
-        Ok(Some(op.rev.clone()))
+        Ok(())
     }
 
     async fn fetch_record(
