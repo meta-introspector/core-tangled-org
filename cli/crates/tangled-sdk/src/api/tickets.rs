@@ -461,7 +461,7 @@ pub(crate) async fn update(
         });
     }
     let next = record_value(&record)?;
-    writer.edit(&uri, Some(&current.cid), move |_| next).await
+    writer.edit_from(current, &next).await
 }
 
 pub(crate) async fn delete(client: &Tangled, repo: &RepoDid, rkey: &str) -> Result<()> {

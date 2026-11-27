@@ -439,5 +439,6 @@ fn mark_merged_only_writes_the_state() {
     block_on(pulls(&http).mark_merged(7).send()).unwrap();
 
     assert!(http.calls_to(MERGE).is_empty());
+    assert_eq!(http.calls_to(GET_RECORD).len(), 1);
     assert_eq!(knot_puts(&http)[0].json()["record"]["state"], "completed");
 }
