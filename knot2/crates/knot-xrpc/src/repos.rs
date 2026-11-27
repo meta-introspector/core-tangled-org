@@ -598,11 +598,18 @@ pub(crate) async fn source_of<H: HttpTransport, C: Clock>(
         .map_err(XrpcError::invalid_request)
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static BEFORE_ATTACH: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        std::cell::RefCell::new(None);
+}
+
 pub(crate) async fn populate<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     grant: &ReadGrant,
     fork: &crate::forks::ForkSource,
     kind: crate::forks::SourceKind,
+    still_allowed: impl FnOnce() -> Result<(), XrpcError> + Send + 'static,
 ) -> Result<Vec<knot_lfs::LfsOid>, XrpcError> {
     let repo_did = grant.repo();
     let tips = fork.refs.tips();
@@ -629,6 +636,8 @@ pub(crate) async fn populate<H: HttpTransport, C: Clock>(
             Some(pack)
         }
     };
+    #[cfg(test)]
+    BEFORE_ATTACH.with(|hook| hook.borrow_mut().take().map(|hook| hook()));
     let repos = state.repos.clone();
     let index = Arc::clone(&state.index);
     let cob_locks = Arc::clone(&state.cob_locks);
@@ -641,6 +650,7 @@ pub(crate) async fn populate<H: HttpTransport, C: Clock>(
         let Resolved::Ready(Some(owner)) = index.owner_of(placed.repo()) else {
             return Err(XrpcError::conflict("repository was deleted during import"));
         };
+        still_allowed()?;
         let repo = repos.open(&placed)?;
         if let Some(pack) = &pack {
             crate::forks::ingest_pack(&repo, pack.path(), &staged_tips, &[])?;

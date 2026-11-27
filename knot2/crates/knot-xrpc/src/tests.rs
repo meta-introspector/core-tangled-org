@@ -5840,6 +5840,122 @@ mod fork_endpoints {
         }
     }
 
+    fn before_attach(hook: impl FnOnce() + 'static) {
+        crate::repos::BEFORE_ATTACH.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
+    }
+
+    fn publish_now(state: &SharedState, repo: &RepoDid) {
+        let meta = Repo::open(&state.meta_path).unwrap();
+        let owner = state.index.owner_of(repo).ready_or_default().unwrap();
+        let signer = state.secrets.signer(&state.knot_did).unwrap();
+        let home = knot_cob::CobHome::from(&state.knot_did);
+        crate::repos::publish_in_registry(&meta, &home, owner, repo, &signer, state.now()).unwrap();
+        state.index.refresh_registry().unwrap();
+    }
+
+    fn remove_collaborator_now(state: &SharedState, repo: &RepoDid, subject: &AccountDid) {
+        let git = state
+            .repos
+            .open(&knot_acl::ReadGrant::internal(repo.clone()))
+            .unwrap();
+        let store = knot_cob::CobStore::new(&git);
+        let [object] = store.list::<CollaboratorsCob>().unwrap()[..] else {
+            panic!("one collaborator list per repo");
+        };
+        let removal = CollaboratorsChange::Remove(knot_cobs::Removal {
+            subject: subject.clone(),
+        });
+        let signer = state.secrets.signer(&state.knot_did).unwrap();
+        store
+            .update(
+                &knot_cob::CobHome::from(repo),
+                object,
+                &removal,
+                &signer,
+                state.now(),
+            )
+            .unwrap();
+        state.index.refresh_collaborators(repo).unwrap();
+    }
+
+    async fn assert_nothing_attached(world: &World, did: &RepoDid, tip: Oid) {
+        let job = read_job(world, did);
+        assert_eq!(job.state, crate::imports::ImportState::Failed);
+        let repo = world.layout.open(did).unwrap();
+        assert_eq!(repo.find_ref(&main_ref()).unwrap(), None);
+        assert!(!repo.contains(tip), "no private object lands in the fork");
+    }
+
+    #[tokio::test]
+    async fn a_private_fork_published_while_it_fetches_attaches_nothing() {
+        let world = import_world();
+        let (source, tip) = private_fork_source(&world).await;
+        let did = queue_private_fork(&world, &world.member, "published", &source).await;
+        let (state, fork) = (Arc::clone(&world.state), did.clone());
+        before_attach(move || publish_now(&state, &fork));
+        crate::imports::run_one(&world.state, &knot_acl::ReadGrant::internal(did.clone())).await;
+        assert_nothing_attached(&world, &did, tip).await;
+    }
+
+    #[tokio::test]
+    async fn a_cross_knot_private_fork_published_while_it_fetches_attaches_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("upstream.git");
+        let upstream = Repo::create(&path).unwrap();
+        upstream
+            .set_head(&main_ref().branch_name().unwrap())
+            .unwrap();
+        let tip = advance(&upstream, &main_ref(), "reef.txt", "kelp forest\n", 1_000);
+        let transport = Arc::new(FakeHttp::new(move |request: &HttpRequest| {
+            let repo = Repo::open(&path).unwrap();
+            let body = match request.url.path().ends_with("/info/refs") {
+                true => knot_pack::advertise_upload(&repo).unwrap(),
+                false => knot_pack::upload_pack(&repo, request.body.as_deref().unwrap()).unwrap(),
+            };
+            Ok(HttpResponse {
+                status: StatusCode::OK,
+                headers: HeaderMap::new(),
+                body: body.into(),
+            })
+        }));
+        let world = World::with_git_http(transport, knot_types::ObjectFormat::SHA1);
+        world.grandfather(MEMBER_HOST);
+        let reply = as_member(&world, crate::repos::create_repo, &nsid(CREATE), json!({
+            "name": "copy",
+            "private": true,
+            "source": {
+                "$type": "org.tangled.repo.createRepo#sourceLink",
+                "uri": "https://barnacle.nel.pet/did:plc:source.git#tangled-read=first.link.jwt",
+            },
+        }))
+        .await;
+        assert_eq!(reply.status(), StatusCode::OK);
+        let did = RepoDid::new(json_of(reply).await["did"].as_str().unwrap()).unwrap();
+        let (state, fork) = (Arc::clone(&world.state), did.clone());
+        before_attach(move || publish_now(&state, &fork));
+        crate::imports::run_one(&world.state, &knot_acl::ReadGrant::internal(did.clone())).await;
+        assert_nothing_attached(&world, &did, tip).await;
+    }
+
+    #[tokio::test]
+    async fn a_private_fork_whose_forker_is_removed_while_it_fetches_attaches_nothing() {
+        let world = import_world();
+        let (source, tip) = private_fork_source(&world).await;
+        let actor = &world.stranger;
+        world.grandfather(STRANGER_HOST);
+        world.grandfather_collaborator(&source, STRANGER_HOST);
+        let did = queue_private_fork(&world, actor, "removed", &source).await;
+        let (state, forker) = (Arc::clone(&world.state), actor.did.clone());
+        let from = source.clone();
+        before_attach(move || remove_collaborator_now(&state, &from, &forker));
+        crate::imports::run_one(&world.state, &knot_acl::ReadGrant::internal(did.clone())).await;
+        assert_nothing_attached(&world, &did, tip).await;
+        assert_eq!(
+            import_status_for(&world, actor, &did).await,
+            json!({"status": "failed", "reason": crate::imports::GENERIC_REASON})
+        );
+    }
+
     #[tokio::test]
     async fn restart_recovers_a_queued_private_fork_and_a_sidecar_without_the_private_source_field()
     {

@@ -342,6 +342,7 @@ async fn populate_from<H: HttpTransport, C: Clock>(
     grant: &ReadGrant,
     upstream: &ForkSource,
     kind: SourceKind,
+    still_allowed: impl FnOnce() -> Result<(), crate::XrpcError> + Send + 'static,
 ) -> Result<Vec<knot_lfs::LfsOid>, crate::XrpcError> {
     let repos = state.repos.clone();
     let placed = grant.clone();
@@ -358,7 +359,30 @@ async fn populate_from<H: HttpTransport, C: Clock>(
             "the source changed its object format after this repository was created",
         ));
     }
-    crate::repos::populate(state, grant, upstream, kind).await
+    crate::repos::populate(state, grant, upstream, kind, still_allowed).await
+}
+
+// a private copy is decided before the fetch, and the destination or the source's roster can
+// change while it runs
+fn attach_allowed(
+    index: &knot_index::Index,
+    destination: &ReadGrant,
+    private_source: Option<&RepoDid>,
+) -> Result<(), XrpcError> {
+    let private =
+        index.visibility_of(destination.repo()) == Resolved::Ready(Some(Visibility::Private));
+    let readable = private_source.is_none_or(|source| {
+        index.ensure_collaborators(source).is_ok()
+            && knot_acl::fork_import_grant(index, source.clone(), destination)
+                .ready_or_default()
+                .is_some()
+    });
+    match private && readable {
+        true => Ok(()),
+        false => Err(XrpcError::conflict(
+            "the repository or its source changed while it was being imported",
+        )),
+    }
 }
 
 // the job keeps its previous on-disk state when this write fails, so the log line is the
@@ -477,7 +501,16 @@ pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
         } else {
             job.kind
         };
-        populate_from(state, grant, &source, kind).await
+        let still_allowed = {
+            let index = Arc::clone(&state.index);
+            let destination = grant.clone();
+            let private_source = job.private_source.clone();
+            move || match private_copy {
+                true => attach_allowed(&index, &destination, private_source.as_ref()),
+                false => Ok(()),
+            }
+        };
+        populate_from(state, grant, &source, kind, still_allowed).await
     }
     .await;
     let _guard = state.cob_locks.repo(repo);
