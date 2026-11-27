@@ -75,6 +75,7 @@ type accessScenario struct {
 	seen         map[syntax.DID]publicView
 	runs         map[syntax.DID]*runCounts
 	ownerB       syntax.DID
+	spindleB     string
 	feed         []tapc.RecordEventData
 	sequence     int
 	clock        *modelClock
@@ -169,7 +170,7 @@ func newAccessScenario(t *testing.T) *accessScenario {
 	e.s.vault = vault
 	m := &accessScenario{env: e, clock: &modelClock{t: time.Now()}, expiry: make(map[string]time.Time), owner: testOwner, spindle: e.spindleDid(), private: true,
 		keys: make(map[syntax.DID]atcrypto.PrivateKey), vault: vault, knotAuth: make(map[string]*serviceauth.ServiceAuth),
-		banned: make(map[syntax.DID]bool), seen: make(map[syntax.DID]publicView), ownerB: testOwner,
+		banned: make(map[syntax.DID]bool), seen: make(map[syntax.DID]publicView), ownerB: testOwner, spindleB: e.spindleDid(),
 		runs: map[syntax.DID]*runCounts{testRepoDid: {}, accessRepoB: {}}}
 	dir := e.s.res.Directory().(*identity.MockDirectory)
 	spindle := syntax.DID(e.spindleDid())
@@ -249,7 +250,7 @@ func newAccessScenario(t *testing.T) *accessScenario {
 
 // the second repo is public from the start, so it reaches spindle through the firehose
 func (m *accessScenario) serveB(t accessTest) {
-	m.env.knot.put(accessRepoB, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, manifestRecord(m.ownerB, "other", m.env.spindleDid()))
+	m.env.knot.put(accessRepoB, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, manifestRecord(m.ownerB, "other", m.spindleB))
 	m.env.knot.declare(m.ownerB, "other", accessRepoB)
 	m.env.knot.put(accessRepoB, org_tangled.GraphCollaboratorNSID, testBob.String(), map[string]string{"createdAt": "2026-01-01T00:00:00Z"})
 	m.backfill(t, accessRepoB)
@@ -346,8 +347,73 @@ func (m *accessScenario) setPublicMember(repo, actor syntax.DID, on bool) {
 	m.emit(repo, org_tangled.GraphCollaboratorNSID, actor.String(), action)
 }
 
+// knot2 refuses owner changes today, so a public transfer stands for a foster or migration reaching spindle
+func (m *accessScenario) setPublicManifest(repo, owner syntax.DID, spindle string) {
+	name := "other"
+	if repo == testRepoDid {
+		m.owner, m.spindle, name = owner, spindle, "secret"
+		m.writeManifest()
+	} else {
+		m.ownerB, m.spindleB = owner, spindle
+		m.env.knot.put(repo, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, manifestRecord(owner, name, spindle))
+	}
+	m.env.knot.declare(owner, name, repo)
+	m.emit(repo, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, tapc.RecordUpdateAction)
+}
+
+func (m *accessScenario) setSpindle(repo syntax.DID, spindle string) {
+	switch _, public := m.seen[repo]; {
+	case !m.facts(repo).exists:
+	case public:
+		m.setPublicManifest(repo, m.facts(repo).owner, spindle)
+	default:
+		m.spindle = spindle
+		m.writeManifest()
+	}
+}
+
+func (m *accessScenario) deleteRepo(repo syntax.DID) {
+	switch _, public := m.seen[repo]; {
+	case !m.facts(repo).exists:
+	case public:
+		m.deletePublic(repo)
+	default:
+		m.env.knot.deleteRepo(testRepoDid)
+		m.deleted = true
+	}
+}
+
+func (m *accessScenario) deletePublic(repo syntax.DID) {
+	m.env.knot.deleteRepo(repo)
+	if repo == testRepoDid {
+		m.deleted = true
+	}
+	m.emit(repo, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, tapc.RecordDeleteAction)
+}
+
+func (m *accessScenario) servedNow(repo syntax.DID) bool {
+	if view, public := m.seen[repo]; public {
+		return view.served
+	}
+	return m.privateKnotView(repo).service == serving
+}
+
+// a request for a public repo spindle doesn't know makes it ask the knot, and learn the repo if it names this spindle
+func (m *accessScenario) lookupRefreshes(repo syntax.DID) {
+	if view, public := m.seen[repo]; !public || view.served || m.unavailable() {
+		return
+	}
+	if f := m.facts(repo); f.exists && !f.private && f.spindle == m.env.spindleDid() {
+		m.observePublic(repo)
+	}
+}
+
 func (m *accessScenario) observePublic(repo syntax.DID) {
 	f := m.facts(repo)
+	if !f.exists {
+		// a delete spindle saw wipes the repo's queued work
+		m.queue = slices.DeleteFunc(m.queue, func(q queuedRun) bool { return q.repo == repo })
+	}
 	m.seen[repo] = publicView{served: f.exists && !f.private && f.spindle == m.env.spindleDid(), owner: f.owner, collabs: m.collaborators(repo)}
 }
 
@@ -735,7 +801,7 @@ func (m *accessScenario) schedule(t accessTest, claimed bool) {
 	if err == nil {
 		err = m.env.s.enqueueRun(ctx, grant, tpl, record, tpl.TriggerMetadata.Repo, false)
 	}
-	if want := claimed && (!m.private || m.privateKnotView(testRepoDid).service == serving); (err == nil) != want {
+	if want := claimed && m.servedNow(testRepoDid); (err == nil) != want {
 		t.Fatalf("scheduled run (claimed %v): enqueued %v, want %v (%v)", claimed, err == nil, want, err)
 	}
 	if err == nil {
@@ -1080,6 +1146,7 @@ func (m *accessScenario) probePerson(t accessTest, actor syntax.DID) {
 	const read = org_tangled.CiQueryPipelinesNSID
 	const setting = org_tangled.SecretAddSecretNSID
 	for _, repo := range []syntax.DID{testRepoDid, accessRepoB} {
+		m.lookupRefreshes(repo)
 		view, public := m.seen[repo]
 		if !public {
 			m.probeReadOn(t, repo, m.userToken(t, actor, read), false, false)
@@ -1146,7 +1213,7 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 		people := rapid.SampledFrom(accessPeople)
 		steps := rapid.IntRange(8, 20).Draw(r, "steps")
 		for range steps {
-			action := rapid.SampledFrom([]string{"declare", "member", "transfer", "ban", "outage", "switch", "clear", "delete", "publish", "mint", "advance", "read", "settings", "ssh", "claim", "seed", "secrets", "approve", "plc", "squeeze", "pull", "schedule", "deliver", "deliver", "drop", "refresh"}).Draw(r, "action")
+			action := rapid.SampledFrom([]string{"declare", "member", "transfer", "ban", "outage", "switch", "clear", "delete", "publish", "reclaim", "mint", "advance", "read", "settings", "ssh", "claim", "seed", "secrets", "approve", "plc", "squeeze", "pull", "schedule", "deliver", "deliver", "drop", "refresh"}).Draw(r, "action")
 			switch action {
 			case "declare":
 				if !m.private {
@@ -1188,7 +1255,12 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 					m.refresh(r, repo)
 				}
 			case "transfer":
-				if m.private && !m.deleted {
+				repo := rapid.SampledFrom([]syntax.DID{testRepoDid, accessRepoB}).Draw(r, "transferred")
+				switch _, public := m.seen[repo]; {
+				case !m.facts(repo).exists:
+				case public:
+					m.setPublicManifest(repo, testNewOwner, m.facts(repo).spindle)
+				default:
 					m.owner = testNewOwner
 					m.writeManifest()
 				}
@@ -1211,19 +1283,11 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 				m.squeeze(r)
 			case "outage":
 				m.down = !m.down
-			case "switch", "clear":
-				if m.private && !m.deleted {
-					m.spindle = ""
-					if action == "switch" {
-						m.spindle = "did:web:other-spindle.example"
-					}
-					m.writeManifest()
-				}
+			case "switch", "clear", "reclaim":
+				repo := rapid.SampledFrom([]syntax.DID{testRepoDid, accessRepoB}).Draw(r, "repo of spindle")
+				m.setSpindle(repo, map[string]string{"switch": "did:web:other-spindle.example", "reclaim": m.env.spindleDid()}[action])
 			case "delete":
-				if m.private && !m.deleted {
-					m.env.knot.deleteRepo(testRepoDid)
-					m.deleted = true
-				}
+				m.deleteRepo(rapid.SampledFrom([]syntax.DID{testRepoDid, accessRepoB}).Draw(r, "deleted"))
 			case "publish":
 				if m.private && m.privateKnotView(testRepoDid).service == serving {
 					m.publish(r)
@@ -1241,6 +1305,7 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 					m.probeRead(r, m.userToken(r, actor, read), false, false)
 					m.probeRead(r, m.mint(r, actor, read), m.member(testRepoDid, actor), true)
 				} else {
+					m.lookupRefreshes(testRepoDid)
 					if !m.live(heldRead) {
 						heldRead = m.mint(r, testBob, read)
 					}
@@ -1268,6 +1333,8 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 				m.approve(r, rapid.SampledFrom([]syntax.DID{m.owner, testBob, testCarol}).Draw(r, "approver"))
 			}
 			m.renewDebug(r)
+			m.lookupRefreshes(testRepoDid)
+			m.lookupRefreshes(accessRepoB)
 			m.probePerson(r, people.Draw(r, "probed"))
 			if m.private {
 				m.probeRead(r, heldRead, m.member(testRepoDid, testBob) && m.live(heldRead), true)
