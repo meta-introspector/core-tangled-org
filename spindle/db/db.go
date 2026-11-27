@@ -1452,6 +1452,17 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 	}); err != nil {
 		return err
 	}
+	if err := orm.RunMigration(conn, logger, "pipeline-source-provenance", func(tx *sql.Tx) error {
+		if err := addColumnIfMissing(tx, "pipelines", "unproven_source", "integer not null default 0"); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`update pipelines set unproven_source = 1
+            where not json_valid(payload) or (source_repo is not null and not json_valid(source_repo))
+                or exists (select 1 ` + distinctPipelineSources + `)`)
+		return err
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 

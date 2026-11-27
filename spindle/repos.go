@@ -16,7 +16,6 @@ import (
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/observability"
-	"tangled.org/core/spindle/xrpc"
 	"tangled.org/core/tapc"
 )
 
@@ -400,33 +399,6 @@ func (s *Spindle) declaredRepoAt(ctx context.Context, pds knotclient.Pds, owner 
 		return "", err
 	}
 	return syntax.ParseDID(declaration.Repo)
-}
-
-// visibility isn't checked here, a declaration only counts while the repo is private
-func (s *Spindle) DeclareRepo(ctx context.Context, caller, repoDid syntax.DID) error {
-	k, err := s.knots.KnotOf(ctx, repoDid)
-	if err != nil {
-		return err
-	}
-	var manifest org_tangled.RepoManifest
-	if err := s.knots.GetRecord(ctx, k, repoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, &manifest); err != nil {
-		return err
-	}
-	owner, _, _, err := manifestIdentity(&manifest)
-	if err != nil {
-		return err
-	}
-	// strangers get the same not found as for no repo at all
-	if owner != caller {
-		return knotclient.ErrNotFound
-	}
-	if manifest.Spindle == nil || *manifest.Spindle != s.cfg.Server.Did().String() {
-		return xrpc.ErrOtherSpindle
-	}
-	if err := s.db.DeclareRepo(repoDid, owner); err != nil {
-		return err
-	}
-	return s.RefreshRepo(ctx, repoDid)
 }
 
 // always reads from the knot, for xrpc calls the firehose hasn't caught up to

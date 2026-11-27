@@ -127,7 +127,7 @@ func TestRetryPipelinePrivacy(t *testing.T) {
 			if err := s.db.SetRepoPrivate(testRepoDid, tt.targetPrivate); err != nil {
 				t.Fatal(err)
 			}
-			retry, err := s.RetryPipeline(ctx, testOwner, testRepoDid, original, nil)
+			retry, err := s.retryPipeline(ctx, testOwner, testRepoDid, original, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

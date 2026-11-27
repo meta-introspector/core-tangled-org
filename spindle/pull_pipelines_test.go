@@ -251,7 +251,7 @@ func TestRetryRerunsTheStoredSpec(t *testing.T) {
 	e.patchAs(patchOne, pullRkey, sha, testBob)
 	got := expectPRPipelines(t, e.n, 1)
 
-	retryId, err := e.n.s.RetryPipeline(ctx, testOwner, testRepoDid, got[0].ID, nil)
+	retryId, err := e.n.s.retryPipeline(ctx, testOwner, testRepoDid, got[0].ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +274,7 @@ func TestRetryRerunsTheStoredSpec(t *testing.T) {
 		t.Errorf("the retry links %d patches (%v), want the original's", patches, err)
 	}
 
-	if _, err := e.n.s.RetryPipeline(ctx, testOwner, testRepoDid, got[0].ID, []string{"nope.yaml"}); !errors.Is(err, xrpc.ErrNoMatchingWorkflows) {
+	if _, err := e.n.s.retryPipeline(ctx, testOwner, testRepoDid, got[0].ID, []string{"nope.yaml"}); !errors.Is(err, xrpc.ErrNoMatchingWorkflows) {
 		t.Errorf("retrying only an unknown workflow = %v, want ErrNoMatchingWorkflows", err)
 	}
 
@@ -282,13 +282,13 @@ func TestRetryRerunsTheStoredSpec(t *testing.T) {
 	e.ticketAs(otherPull, "open", testDave, opCreate)
 	e.patchAs("bafydavepatch", otherPull, sha, testDave)
 	got = expectPRPipelines(t, e.n, 3)
-	if _, err := e.n.s.RetryPipeline(ctx, testOwner, testRepoDid, got[2].ID, nil); !errors.Is(err, xrpc.ErrNotRetryable) {
+	if _, err := e.n.s.retryPipeline(ctx, testOwner, testRepoDid, got[2].ID, nil); !errors.Is(err, xrpc.ErrNotRetryable) {
 		t.Fatalf("retrying a blocked pipeline = %v, want ErrNotRetryable", err)
 	}
 	if err := e.n.s.ApprovePipeline(ctx, testRepoDid, got[2].ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.n.s.RetryPipeline(ctx, testOwner, testRepoDid, got[2].ID, nil); err != nil {
+	if _, err := e.n.s.retryPipeline(ctx, testOwner, testRepoDid, got[2].ID, nil); err != nil {
 		t.Fatalf("retrying an approved pipeline: %v", err)
 	}
 
@@ -296,7 +296,7 @@ func TestRetryRerunsTheStoredSpec(t *testing.T) {
 	if err := e.n.s.db.CreatePipeline(&models.PipelineRecord{ID: "legacy", RepoDID: testRepoDid.String()}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.n.s.RetryPipeline(ctx, testOwner, testRepoDid, "legacy", nil); !errors.Is(err, xrpc.ErrNotRetryable) {
+	if _, err := e.n.s.retryPipeline(ctx, testOwner, testRepoDid, "legacy", nil); !errors.Is(err, xrpc.ErrNotRetryable) {
 		t.Fatalf("retrying a pipeline without a spec = %v, want ErrNotRetryable", err)
 	}
 }

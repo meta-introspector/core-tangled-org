@@ -136,7 +136,7 @@ func (e *trustEnv) approve(t *testing.T, id models.PipelineId) {
 
 func (e *trustEnv) retry(t *testing.T, id models.PipelineId) models.PipelineId {
 	t.Helper()
-	retried, err := e.n.s.RetryPipeline(context.Background(), testOwner, testRepoDid, id, nil)
+	retried, err := e.n.s.retryPipeline(context.Background(), testOwner, testRepoDid, id, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

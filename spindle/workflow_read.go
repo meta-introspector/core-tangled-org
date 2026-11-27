@@ -7,8 +7,6 @@ import (
 	pathpkg "path"
 	"strings"
 
-	"github.com/bluesky-social/indigo/atproto/syntax"
-
 	"tangled.org/core/gitclient"
 	"tangled.org/core/gitutil"
 	"tangled.org/core/spindle/db"
@@ -17,14 +15,6 @@ import (
 )
 
 // no fetch here, it uses a clone that already has the commit or asks the knot
-func (s *Spindle) readWorkflowDir(ctx context.Context, repoDid syntax.DID, ref string) (workflow.RawPipeline, string, error) {
-	repo, err := s.db.GetRepoByDid(repoDid)
-	if err != nil {
-		return nil, "", fmt.Errorf("unknown repoDid %s: %w", repoDid, err)
-	}
-	return s.readWorkflowDirForRepo(ctx, *repo, ref, true)
-}
-
 func (s *Spindle) readWorkflowDirForRepo(ctx context.Context, repo db.Repo, ref string, allowLocal bool) (workflow.RawPipeline, string, error) {
 	repoDid := repo.RepoDid
 	// one client per read, so the knot is asked for its caps once

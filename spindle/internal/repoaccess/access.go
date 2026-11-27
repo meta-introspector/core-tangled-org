@@ -151,7 +151,19 @@ func (a *Access) Settings(ctx context.Context, did syntax.DID, p Principal, meth
 		return SettingsGrant{}, ErrRefused
 	}
 	s, err := a.scope(ctx, did, p, method, true)
-	return SettingsGrant{scope: s}, err
+	if err != nil {
+		return SettingsGrant{}, err
+	}
+	if !s.private {
+		wasPrivate, err := a.db.WasPrivate(ctx, did)
+		if err != nil || wasPrivate && !a.liveKnownHistoryMember(ctx, did, s.actor, s.repo.Owner, true) {
+			return SettingsGrant{}, ErrRefused
+		}
+	}
+	if !a.now().Before(s.until) {
+		return SettingsGrant{}, ErrRefused
+	}
+	return SettingsGrant{scope: s}, nil
 }
 
 func (s scope) valid(a *Access, method syntax.NSID) bool {
@@ -193,9 +205,9 @@ func (a *Access) observe(ctx context.Context, did, actor syntax.DID, requireMemb
 		return refuse()
 	}
 	slots := a.unknownSlots
-	if privacy != nil && *privacy {
+	if privacy != nil {
 		slots = a.privateSlots
-		if actor == "" && !service {
+		if *privacy && actor == "" && !service {
 			return refuse()
 		}
 	}
@@ -270,7 +282,11 @@ func historyMethod(method syntax.NSID) bool {
 
 func (a *Access) liveHistoryMember(ctx context.Context, did, actor, enrolledOwner syntax.DID, write bool) bool {
 	private, err := a.db.WasPrivate(ctx, did)
-	if err != nil || !private || a.knots == nil {
+	return err == nil && private && a.liveKnownHistoryMember(ctx, did, actor, enrolledOwner, write)
+}
+
+func (a *Access) liveKnownHistoryMember(ctx context.Context, did, actor, enrolledOwner syntax.DID, write bool) bool {
+	if a.knots == nil {
 		return false
 	}
 	select {

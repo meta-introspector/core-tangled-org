@@ -13,6 +13,14 @@ import (
 )
 
 func (d *DB) QueryPipelines(ctx context.Context, repoDID string, commits []string, cursor string, kinds []string, limit int, includePrivate bool) ([]*models.PipelineRecord, string, int64, error) {
+	return d.queryPipelines(ctx, repoDID, commits, cursor, kinds, limit, includePrivate, false)
+}
+
+func (d *DB) QueryRepoPipelines(ctx context.Context, repoDID string, commits []string, cursor string, kinds []string, limit int, includePrivate bool) ([]*models.PipelineRecord, string, int64, error) {
+	return d.queryPipelines(ctx, repoDID, commits, cursor, kinds, limit, includePrivate, true)
+}
+
+func (d *DB) queryPipelines(ctx context.Context, repoDID string, commits []string, cursor string, kinds []string, limit int, includePrivate, sourceProof bool) ([]*models.PipelineRecord, string, int64, error) {
 	if limit <= 0 {
 		limit = 30
 	}
@@ -33,6 +41,9 @@ func (d *DB) QueryPipelines(ctx context.Context, repoDID string, commits []strin
 	for _, filter := range filters {
 		conditions = append(conditions, filter.Condition())
 		args = append(args, filter.Arg()...)
+	}
+	if sourceProof {
+		conditions = append(conditions, provedPipelineSources)
 	}
 	whereClause := " where " + strings.Join(conditions, " and ")
 
@@ -112,8 +123,27 @@ func (d *DB) GetVisiblePipeline(ctx context.Context, id models.PipelineId, inclu
 }
 
 func (d *DB) GetRepoPipeline(ctx context.Context, repo string, id models.PipelineId, includePrivate bool) (*models.PipelineRecord, error) {
-	return d.visiblePipeline(ctx, d.QueryRowContext(ctx, `select payload, private_run from pipelines where repo_did = ? and pipeline_id = ? and (? or private_run = 0)`, repo, id, includePrivate))
+	row := d.QueryRowContext(ctx, `select payload, private_run from pipelines
+        where repo_did = ? and pipeline_id = ? and (? or private_run = 0) and `+provedPipelineSources, repo, id, includePrivate)
+	return d.visiblePipeline(ctx, row)
 }
+
+const pipelineSourceDIDs = `
+    select json_extract(case when json_valid(payload) then payload end, '$.sourceRepo') as did
+    union all select json_extract(case when json_valid(payload) then payload end, '$.trigger.manual.sourceRepo')
+    union all select json_extract(case when json_valid(payload) then payload end, '$.trigger.pullRequest.sourceRepo')
+    union all select json_extract(case when json_valid(source_repo) then source_repo end, '$.repoDid')`
+
+const distinctPipelineSources = `from (` + pipelineSourceDIDs + `) as sources
+    where sources.did <> '' and sources.did <> pipelines.repo_did`
+
+const provedPipelineSources = `(not unproven_source or (
+    json_valid(payload) and (source_repo is null or json_valid(source_repo)) and not exists (
+        select 1 ` + distinctPipelineSources + `
+          and (exists(select 1 from ever_private_repos where repo_did = sources.did)
+               or not exists(select 1 from repos where repo_did = sources.did and confirmed_public = 1))
+    )
+))`
 
 func (d *DB) visiblePipeline(ctx context.Context, row *sql.Row) (*models.PipelineRecord, error) {
 	var record models.PipelineRecord
@@ -149,12 +179,47 @@ func insertPipeline(q DBTX, record *models.PipelineRecord, spec, sourceRepo, pat
 	if push := record.Trigger.Push; push != nil {
 		ref, oldSha = &push.Ref, &push.OldCommit
 	}
+	unprovenSource, err := pipelineHasUnprovenSource(q, record, sourceRepo)
+	if err != nil {
+		return err
+	}
 	_, err = q.Exec(
-		`insert into pipelines (pipeline_id, repo_did, commit_sha, kind, payload, ref, old_sha, spec, source_repo, patch_uri, private_run)
-   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? or exists (select 1 from private_repos where repo_did = ?))`,
-		record.ID, record.RepoDID, record.Commit, record.Trigger.Kind, string(payload), ref, oldSha, spec, sourceRepo, patchURI, record.PrivateRun, record.RepoDID,
+		`insert into pipelines (pipeline_id, repo_did, commit_sha, kind, payload, ref, old_sha, spec, source_repo, patch_uri, private_run, unproven_source)
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? or exists (select 1 from private_repos where repo_did = ?), ?)`,
+		record.ID, record.RepoDID, record.Commit, record.Trigger.Kind, string(payload), ref, oldSha, spec, sourceRepo, patchURI, record.PrivateRun, record.RepoDID, unprovenSource,
 	)
 	return err
+}
+
+func pipelineHasUnprovenSource(q DBTX, record *models.PipelineRecord, sourceRepo any) (bool, error) {
+	sources := []*string{record.SourceRepo}
+	if t := record.Trigger.Manual; t != nil {
+		sources = append(sources, t.SourceRepo)
+	}
+	if t := record.Trigger.PullRequest; t != nil {
+		sources = append(sources, t.SourceRepo)
+	}
+	if value, ok := sourceRepo.(string); ok {
+		var source struct {
+			RepoDid *string `json:"repoDid"`
+		}
+		if err := json.Unmarshal([]byte(value), &source); err != nil {
+			return false, err
+		}
+		sources = append(sources, source.RepoDid)
+	}
+	for _, did := range sources {
+		if did == nil || *did == "" || *did == record.RepoDID {
+			continue
+		}
+		var public bool
+		err := q.QueryRow(`select exists(select 1 from repos where repo_did = ?1 and confirmed_public = 1)
+            and not exists(select 1 from ever_private_repos where repo_did = ?1)`, *did).Scan(&public)
+		if err != nil || !public {
+			return true, err
+		}
+	}
+	return false, nil
 }
 
 // a replayed notify lands here so the pipeline doesn't run twice

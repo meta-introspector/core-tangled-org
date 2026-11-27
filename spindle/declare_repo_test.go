@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -17,7 +16,6 @@ import (
 
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/knotclient"
-	"tangled.org/core/spindle/xrpc"
 )
 
 func (e *ensureEnv) privateManifest(spindle string) {
@@ -112,23 +110,10 @@ func TestAPrivateRepoIsServedOnlyOnceItsOwnerDeclaredIt(t *testing.T) {
 	}
 }
 
-func TestDeclaringARepoForAnotherSpindleStoresNothing(t *testing.T) {
-	env := newEnsureEnv(t)
-	env.privateManifest("did:web:other.spindle.example")
-	if err := env.s.DeclareRepo(context.Background(), testOwner, testRepoDid); !errors.Is(err, xrpc.ErrOtherSpindle) {
-		t.Fatalf("declare = %v, want ErrOtherSpindle", err)
-	}
-	if declarer, err := env.s.db.RepoDeclarer(testRepoDid); err != nil || declarer != "" {
-		t.Fatalf("declarer = %q (%v), want none", declarer, err)
-	}
-}
-
 func TestMovingAPrivateRepoAwayDropsItsDeclaration(t *testing.T) {
 	env := newEnsureEnv(t)
 	env.privateManifest(env.spindleDid())
-	if err := env.s.DeclareRepo(context.Background(), testOwner, testRepoDid); err != nil {
-		t.Fatal(err)
-	}
+	env.declarePrivateFixture(t)
 
 	env.privateManifest("did:web:other.spindle.example")
 	env.ensure(t)

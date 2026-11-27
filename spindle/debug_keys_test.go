@@ -88,9 +88,7 @@ func TestDebugKeyOfACollaboratorGetsIn(t *testing.T) {
 func TestPrivateDebugKeysFollowTheKnot(t *testing.T) {
 	e := newDebugKeyEnv(t, testBob, testCarol)
 	e.privateManifest(e.spindleDid())
-	if err := e.s.DeclareRepo(context.Background(), testOwner, testRepoDid); err != nil {
-		t.Fatal(err)
-	}
+	e.declarePrivateFixture(t)
 	e.revoke(testBob)
 	e.revoke(testCarol)
 	const added = syntax.DID("did:plc:added")
@@ -120,9 +118,7 @@ func TestPrivateDebugKeysFollowTheKnot(t *testing.T) {
 func TestPrivateDebugKeyOwnerComesFromTheManifest(t *testing.T) {
 	e := newDebugKeyEnv(t)
 	e.privateManifest(e.spindleDid())
-	if err := e.s.DeclareRepo(context.Background(), testOwner, testRepoDid); err != nil {
-		t.Fatal(err)
-	}
+	e.declarePrivateFixture(t)
 	m := manifestRecord(testNewOwner, "secret", e.spindleDid())
 	e.knot.put(testRepoDid, org_tangled.RepoManifestNSID, "self", m)
 	oldKey, newKey := newSSHKey(t), newSSHKey(t)
@@ -139,9 +135,7 @@ func TestPrivateDebugKeyOwnerComesFromTheManifest(t *testing.T) {
 func TestPrivateDebugKeyOffersReuseTheKnotRoster(t *testing.T) {
 	e := newDebugKeyEnv(t, testBob)
 	e.privateManifest(e.spindleDid())
-	if err := e.s.DeclareRepo(context.Background(), testOwner, testRepoDid); err != nil {
-		t.Fatal(err)
-	}
+	e.declarePrivateFixture(t)
 	key := newSSHKey(t)
 	e.giveKey(testBob, "key", key)
 	if !e.allowed(key) {

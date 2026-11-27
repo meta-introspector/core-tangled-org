@@ -377,22 +377,6 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 	return spindle, nil
 }
 
-func (s *Spindle) DB() *db.DB {
-	return s.db
-}
-
-func (s *Spindle) Engines() map[string]models.Engine {
-	return s.engs
-}
-
-func (s *Spindle) Vault() secrets.Manager {
-	return s.vault
-}
-
-func (s *Spindle) Notifier() *notifier.Notifier {
-	return s.n
-}
-
 func (s *Spindle) Enforcer() *rbac.Enforcer {
 	return s.e
 }
@@ -847,7 +831,7 @@ func Run(ctx context.Context) error {
 	if m != nil {
 		// the engines built above hold the mill, but the mill's db and
 		// notifier only exist after New, so attach them here
-		m.Attach(s.DB(), s.Notifier(), qm)
+		m.Attach(s.db, s.n, qm)
 		m.AttachCache(s.cache)
 		s.mill = m
 		s.mill.SetDebugKeyChecker(s)
@@ -903,7 +887,7 @@ func Run(ctx context.Context) error {
 		evictor.Start(ctx, cfg.Cache.PruneInterval)
 	}
 	if cfg.Role == config.RoleExecutor {
-		s.exec, err = executor.New(cfg, engines, s.DB(), s.Notifier(), log.SubLogger(logger, "executor"), s.store, s.cache)
+		s.exec, err = executor.New(cfg, engines, s.db, s.n, log.SubLogger(logger, "executor"), s.store, s.cache)
 		if err != nil {
 			return err
 		}
@@ -974,13 +958,13 @@ func (s *Spindle) XrpcRouter() http.Handler {
 	quotaStore := db.NewQuotaStore(s.db, quota.Defaults{})
 	access := s.repoAccess().WithOperations(repoaccess.Operations{
 		Trigger:           s.triggerManual,
-		Retry:             s.RetryPipeline,
+		Retry:             s.retryPipeline,
 		Approve:           s.approvePipeline,
 		Definitions:       s.scopedWorkflowDefinitions,
 		Redeliver:         s.wh.Redeliver,
 		Vault:             s.vault,
 		Artifacts:         s.reader,
-		Notifier:          s.Notifier(),
+		Notifier:          s.n,
 		Engines:           s.engs,
 		Quota:             quotaStore,
 		RepoWebhookLimit:  s.cfg.Quota.Repo.Webhooks,
@@ -1023,49 +1007,6 @@ func (s *Spindle) buildTriggerRepoFrom(ctx context.Context, knot, did, rkey, rep
 		RepoDid:       &repoDid,
 		DefaultBranch: defaultBranch,
 	}
-}
-
-func (s *Spindle) resolvePipelineSourceRepo(ctx context.Context, trigger *workflow.TriggerMetadata) (*workflow.TriggerRepo, error) {
-	if trigger == nil {
-		return nil, nil
-	}
-	if trigger.SourceRepo == nil || *trigger.SourceRepo == "" {
-		return trigger.Repo, nil
-	}
-	repoDid, err := syntax.ParseDID(*trigger.SourceRepo)
-	if err != nil {
-		return nil, fmt.Errorf("parse sourceRepo %s: %w", *trigger.SourceRepo, err)
-	}
-	return s.resolveSourceRepoInfo(ctx, repoDid)
-}
-
-func (s *Spindle) resolveSourceRepoInfo(ctx context.Context, repoDid syntax.DID) (*workflow.TriggerRepo, error) {
-	repo, err := s.db.GetRepoByDid(repoDid)
-	if err == nil {
-		return s.buildTriggerRepo(ctx, repo)
-	}
-
-	// the knot comes from the did doc, not the caller, or the source could point anywhere
-	k, err := s.knots.KnotOf(ctx, repoDid)
-	if err != nil {
-		return nil, fmt.Errorf("verify sourceRepo %s: %w", repoDid, err)
-	}
-	var manifest org_tangled.RepoManifest
-	if err := s.knots.GetRecord(ctx, k, repoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, &manifest); err != nil {
-		return nil, fmt.Errorf("verify sourceRepo %s: reading manifest: %w", repoDid, err)
-	}
-	owner, _, rkey, err := manifestIdentity(&manifest)
-	if err != nil {
-		return nil, fmt.Errorf("verify sourceRepo %s: %w", repoDid, err)
-	}
-	declared, err := s.pdsDeclaredRepo(ctx, owner, rkey.String())
-	if err != nil {
-		return nil, fmt.Errorf("verify sourceRepo %s: reading declaration %s/%s: %w", repoDid, owner, rkey, err)
-	}
-	if declared != repoDid {
-		return nil, fmt.Errorf("verify sourceRepo %s: %s/%s declares %s", repoDid, owner, rkey, declared)
-	}
-	return s.buildTriggerRepoFrom(ctx, k.Host, owner.String(), rkey.String(), repoDid.String()), nil
 }
 
 func (s *Spindle) runPipeline(ctx context.Context, pipelineId models.PipelineId, repoDid syntax.DID, compiler *workflow.Compiler, repoCloneUri, repoPath, rev string, only []string, sourceRepo *workflow.TriggerRepo, blocked bool) (models.PipelineId, error) {
@@ -1147,17 +1088,6 @@ func filterWorkflows(workflows []*workflow.WorkflowSpec, only []string) []*workf
 	return filtered
 }
 
-// TriggerManual dispatches a pipeline at sha, authorized against and recorded
-// under repoDid. sourceRepo, pull, and inputs are optional trigger payload.
-func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, sha, ref string, workflows []string, inputs []*workflow.TriggerPair) (models.PipelineId, error) {
-	repo, err := s.db.GetRepoByDid(repoDid)
-	if err != nil {
-		return "", fmt.Errorf("unknown repoDid %s: %w", repoDid, err)
-	}
-
-	return s.triggerManual(ctx, actor, *repo, sha, ref, workflows, inputs)
-}
-
 func (s *Spindle) triggerManual(ctx context.Context, actor syntax.DID, repo db.Repo, sha, ref string, workflows []string, inputs []*workflow.TriggerPair) (models.PipelineId, error) {
 	repoDid := repo.RepoDid
 
@@ -1223,23 +1153,6 @@ func (s *Spindle) resolveCheckout(repo *db.Repo) (cloneUri, repoPath string) {
 
 // resolves the workflow definition at sha without executing it
 // returns a deterministic fingerprint over the resolved files.
-func (s *Spindle) ListWorkflowDefinitions(ctx context.Context, repoDid syntax.DID, ref string) ([]*models.WorkflowDefinition, error) {
-	if ref == "" {
-		ref = "HEAD"
-	}
-	return s.workflowDefs.list(repoDid, ref, func() ([]*models.WorkflowDefinition, error) {
-		return s.loadWorkflowDefinitions(ctx, repoDid, ref)
-	})
-}
-
-func (s *Spindle) loadWorkflowDefinitions(ctx context.Context, repoDid syntax.DID, ref string) ([]*models.WorkflowDefinition, error) {
-	rawPipeline, commit, err := s.readWorkflowDir(ctx, repoDid, ref)
-	if err != nil {
-		return nil, fmt.Errorf("loading pipeline: %w", err)
-	}
-	return compileWorkflowDefinitions(rawPipeline, repoDid, commit)
-}
-
 func (s *Spindle) scopedWorkflowDefinitions(ctx context.Context, repo db.Repo, ref string, private bool) ([]*models.WorkflowDefinition, error) {
 	if ref == "" {
 		ref = "HEAD"
@@ -1657,7 +1570,7 @@ func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool, l *slog.Logg
 
 // reruns the spec a pipeline was enqueued with under a new id, on behalf of actor. a pipeline
 // that was blocked has to be approved first, even once cancelled. a retry would skip the approval
-func (s *Spindle) RetryPipeline(ctx context.Context, actor, repoDid syntax.DID, id models.PipelineId, workflows []string) (models.PipelineId, error) {
+func (s *Spindle) retryPipeline(ctx context.Context, actor, repoDid syntax.DID, id models.PipelineId, workflows []string) (models.PipelineId, error) {
 	stored, err := s.db.GetStoredPipeline(id)
 	if err != nil {
 		return "", err
@@ -1694,10 +1607,6 @@ func (s *Spindle) RetryPipeline(ctx context.Context, actor, repoDid syntax.DID, 
 }
 
 // the guards run again, an owner paused or banned since the pipeline was blocked stays blocked
-func (s *Spindle) ApprovePipeline(ctx context.Context, repoDid syntax.DID, id models.PipelineId) error {
-	return s.approvePipeline(ctx, "", repoDid, id)
-}
-
 func (s *Spindle) approvePipeline(ctx context.Context, actor, repoDid syntax.DID, id models.PipelineId) error {
 	traceparent, tracestate := observability.InjectToTraceparentAndTracestate(ctx)
 	err := func() error {

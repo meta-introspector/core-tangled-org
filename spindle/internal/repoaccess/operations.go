@@ -103,7 +103,14 @@ func (a *Access) QueryPipelines(ctx context.Context, g ReadGrant, commits []stri
 	if !g.scope.valid(a, org_tangled.CiQueryPipelinesNSID) {
 		return nil, "", 0, ErrRefused
 	}
-	return a.db.QueryPipelines(ctx, g.scope.repo.RepoDid.String(), commits, cursor, kinds, limit, g.scope.history)
+	records, next, total, err := a.db.QueryRepoPipelines(ctx, g.scope.repo.RepoDid.String(), commits, cursor, kinds, limit, g.scope.history)
+	for _, record := range records {
+		if record.PrivateRun {
+			observability.SetRequestVisibility(ctx, observability.VisibilityPrivate)
+			break
+		}
+	}
+	return records, next, total, err
 }
 
 func (a *Access) Definitions(ctx context.Context, g ReadGrant, ref string) ([]*models.WorkflowDefinition, error) {

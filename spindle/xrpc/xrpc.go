@@ -36,7 +36,6 @@ var (
 	ErrDefinitionsBusy = errors.New("too many workflow definition reads for this repo, try again shortly")
 	ErrOwnerPaused     = errors.New("this owner isn't admitted on this spindle right now, so nothing runs or is sent for their repos")
 	ErrNotRetryable    = errors.New("the pipeline was never approved or was stored without a spec to rerun")
-	ErrOtherSpindle    = errors.New("the repo's manifest names another spindle")
 )
 
 func writeOwnerPaused(w http.ResponseWriter) {
