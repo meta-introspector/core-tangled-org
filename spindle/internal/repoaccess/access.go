@@ -5,9 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"net/url"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/identity"
@@ -85,31 +83,14 @@ type Refresher interface {
 }
 
 type Access struct {
-	ops                                      Operations
-	db                                       *db.DB
-	knots                                    *knotclient.Client
-	server                                   *config.Server
-	now                                      func() time.Time
-	refresh                                  Refresher
-	privateSlots, unknownSlots, declareSlots chan struct{}
-	unknownHosts                             *hostLookups
-}
-
-type hostLookups struct {
-	mu     sync.Mutex
-	active map[string]bool
-}
-
-func (l *hostLookups) acquire(knot knotclient.Knot) (func(), bool) {
-	endpoint := url.URL{Host: knot.Host}
-	host := strings.ToLower(strings.TrimSuffix(endpoint.Hostname(), "."))
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.active[host] {
-		return nil, false
-	}
-	l.active[host] = true
-	return func() { l.mu.Lock(); delete(l.active, host); l.mu.Unlock() }, true
+	ops                             Operations
+	db                              *db.DB
+	knots                           *knotclient.Client
+	server                          *config.Server
+	now                             func() time.Time
+	refresh                         Refresher
+	interactive, anonymous, renewal *observationLane
+	declareSlots                    chan struct{}
 }
 
 func New(d *db.DB, knots *knotclient.Client, server config.Server, refresh Refresher, now func() time.Time) *Access {
@@ -121,7 +102,9 @@ func NewLive(d *db.DB, knots *knotclient.Client, server *config.Server, refresh 
 		now = time.Now
 	}
 	return &Access{db: d, knots: knots, server: server, now: now, refresh: refresh,
-		privateSlots: make(chan struct{}, 32), unknownSlots: make(chan struct{}, 2), declareSlots: make(chan struct{}, 2), unknownHosts: &hostLookups{active: make(map[string]bool)}}
+		interactive: newObservationLane(32, 4), anonymous: newObservationLane(2, 1), renewal: newObservationLane(32, 8),
+		declareSlots: make(chan struct{}, 2),
+	}
 }
 
 func refuse() (scope, error) { return scope{}, ErrRefused }
@@ -284,43 +267,18 @@ func (a *Access) observe(ctx context.Context, did, actor syntax.DID, requireMemb
 	if err != nil {
 		return refuse()
 	}
-	slots := a.unknownSlots
-	if privacy != nil {
-		slots = a.privateSlots
-		if *privacy && (!allowPrivate || actor == "" && !service) {
-			return refuse()
-		}
+	anonymous := actor == "" && !service
+	if privacy != nil && *privacy && (!allowPrivate || anonymous) {
+		return refuse()
 	}
-	select {
-	case slots <- struct{}{}:
-		defer func() { <-slots }()
-	default:
+	knot, release, err := a.observeKnot(ctx, did, anonymous)
+	if err != nil {
 		if service {
-			return scope{}, ErrAuthorityUnavailable
+			return scope{}, err
 		}
 		return refuse()
 	}
-
-	var knot knotclient.Knot
-	if privacy == nil && actor == "" && !service {
-		knot, err = a.knots.KnotOf(ctx, did)
-		if err != nil {
-			return refuse()
-		}
-		release, ok := a.unknownHosts.acquire(knot)
-		if !ok {
-			return refuse()
-		}
-		defer release()
-	} else {
-		knot, err = a.knots.AuthorityKnot(ctx, did)
-		if err != nil {
-			if service {
-				return scope{}, authorityFailure(err)
-			}
-			return refuse()
-		}
-	}
+	defer release()
 	repo, private, err := a.manifestAt(ctx, knot, did)
 	if err != nil {
 		if service {
@@ -400,15 +358,14 @@ func (a *Access) liveKnownHistoryMember(ctx context.Context, did, actor, enrolle
 	if a.knots == nil {
 		return false
 	}
-	select {
-	case a.privateSlots <- struct{}{}:
-		defer func() { <-a.privateSlots }()
-	default:
-		return false
-	}
 	ctx, cancel := context.WithTimeout(ctx, observationLimit)
 	defer cancel()
-	knot, repo, private, err := a.manifest(ctx, did)
+	knot, release, err := a.observeKnot(ctx, did, false)
+	if err != nil {
+		return false
+	}
+	defer release()
+	repo, private, err := a.manifestAt(ctx, knot, did)
 	if err != nil || private || repo.Owner != enrolledOwner {
 		return false
 	}
