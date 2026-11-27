@@ -52,6 +52,7 @@ tracing-subscriber = { workspace = true }
 bobbin-ingest = { workspace = true }
 bobbin-testkit = { workspace = true }
 leak-testkit = { workspace = true }
+proptest = { workspace = true }
 tokio-util = { workspace = true }
 http = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }

@@ -29,6 +29,8 @@ mod common;
 mod leak;
 #[path = "private_mirror/model.rs"]
 mod model;
+#[path = "private_mirror/sync_model.rs"]
+mod sync_model;
 use common::{
     TAGGED, now, plc_directory, private_index, put_private, seed_activity, seed_edge, signer,
 };

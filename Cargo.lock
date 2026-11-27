@@ -1163,6 +1163,7 @@ dependencies = [
  "opentelemetry",
  "opentelemetry-appender-tracing",
  "opentelemetry_sdk",
+ "proptest",
  "quick_cache",
  "reqwest 0.13.5",
  "scc",
