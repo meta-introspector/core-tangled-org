@@ -2,11 +2,13 @@ package repoaccess
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"strings"
 	"sync"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
+	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
 )
 
@@ -99,4 +101,37 @@ func (a *Access) observeKnot(ctx context.Context, did syntax.DID, anonymous bool
 	}
 	release, err := lane.acquire(ctx, knot, !anonymous)
 	return knot, release, err
+}
+
+func refreshAfter(err error) bool {
+	return errors.Is(err, ErrRefused) && !errors.Is(err, ErrAuthorityUnavailable)
+}
+
+func (a *Access) observeManifest(ctx context.Context, did syntax.DID, anonymous bool) (knotclient.Knot, *db.Repo, bool, func(), error) {
+	knot, release, err := a.observeKnot(ctx, did, anonymous)
+	if err != nil {
+		return knotclient.Knot{}, nil, false, nil, err
+	}
+	repo, private, err := a.manifestAt(ctx, knot, did)
+	if !anonymous && refreshAfter(err) {
+		next, resolveErr := a.knots.KnotOfFresh(ctx, did)
+		if resolveErr != nil {
+			release()
+			return knotclient.Knot{}, nil, false, nil, authorityFailure(resolveErr)
+		}
+		if next != knot {
+			release()
+			knot = next
+			release, err = a.observationLane(ctx, false).acquire(ctx, knot, true)
+			if err != nil {
+				return knotclient.Knot{}, nil, false, nil, err
+			}
+			repo, private, err = a.manifestAt(ctx, knot, did)
+		}
+	}
+	if err != nil {
+		release()
+		return knotclient.Knot{}, nil, false, nil, err
+	}
+	return knot, repo, private, release, nil
 }

@@ -271,7 +271,7 @@ func (a *Access) observe(ctx context.Context, did, actor syntax.DID, requireMemb
 	if privacy != nil && *privacy && (!allowPrivate || anonymous) {
 		return refuse()
 	}
-	knot, release, err := a.observeKnot(ctx, did, anonymous)
+	knot, repo, private, release, err := a.observeManifest(ctx, did, anonymous)
 	if err != nil {
 		if service {
 			return scope{}, err
@@ -279,13 +279,6 @@ func (a *Access) observe(ctx context.Context, did, actor syntax.DID, requireMemb
 		return refuse()
 	}
 	defer release()
-	repo, private, err := a.manifestAt(ctx, knot, did)
-	if err != nil {
-		if service {
-			return scope{}, err
-		}
-		return refuse()
-	}
 	if !private {
 		if a.refresh == nil || a.refresh.RefreshRepo(ctx, did) != nil {
 			return refuse()
@@ -360,13 +353,12 @@ func (a *Access) liveKnownHistoryMember(ctx context.Context, did, actor, enrolle
 	}
 	ctx, cancel := context.WithTimeout(ctx, observationLimit)
 	defer cancel()
-	knot, release, err := a.observeKnot(ctx, did, false)
+	knot, repo, private, release, err := a.observeManifest(ctx, did, false)
 	if err != nil {
 		return false
 	}
 	defer release()
-	repo, private, err := a.manifestAt(ctx, knot, did)
-	if err != nil || private || repo.Owner != enrolledOwner {
+	if private || repo.Owner != enrolledOwner {
 		return false
 	}
 	if actor != repo.Owner && !a.liveCollaborator(ctx, knot, repo, actor, false, write) {
@@ -428,6 +420,16 @@ func (a *Access) manifest(ctx context.Context, did syntax.DID) (knotclient.Knot,
 		return knotclient.Knot{}, nil, false, authorityFailure(err)
 	}
 	repo, private, err := a.manifestAt(ctx, knot, did)
+	if refreshAfter(err) {
+		next, resolveErr := a.knots.KnotOfFresh(ctx, did)
+		if resolveErr != nil {
+			return knotclient.Knot{}, nil, false, authorityFailure(resolveErr)
+		}
+		if next != knot {
+			knot = next
+			repo, private, err = a.manifestAt(ctx, knot, did)
+		}
+	}
 	return knot, repo, private, err
 }
 

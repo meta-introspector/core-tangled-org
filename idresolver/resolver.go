@@ -64,7 +64,7 @@ func DefaultResolver(plcUrl string) *Resolver {
 
 // handleless dids have no alsoKnownAs, which makes the stock cache treat them as invalid
 // handles and re-fetch every invalidHandleTTL
-const documentTTL = time.Hour
+const documentTTL = 10 * time.Second
 
 // DocumentDirectory holds did documents for documentTTL with handle verification off.
 // call LookupDID only.

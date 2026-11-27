@@ -378,3 +378,18 @@ func TestCloneURL(t *testing.T) {
 		}
 	}
 }
+
+func TestAuthorityKnotDoesNotPurgeOnHealthyResolution(t *testing.T) {
+	dir := identity.NewMockDirectory()
+	dir.Insert(identity.Identity{DID: testRepo, Services: map[string]identity.ServiceEndpoint{"tangled_knot": {Type: "TangledKnot", URL: "https://knot.test"}}})
+	counted := &purgeCounter{Directory: dir}
+	c := New(counted, nil, false)
+	for range 3 {
+		if _, err := c.AuthorityKnot(context.Background(), testRepo); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if counted.purged != 0 {
+		t.Fatalf("healthy lookups purged %d documents", counted.purged)
+	}
+}

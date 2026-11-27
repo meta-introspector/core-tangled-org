@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/identity"
@@ -78,6 +79,7 @@ type Client struct {
 	http          *http.Client
 	dev           bool
 	refreshed     *expirable.LRU[syntax.DID, struct{}]
+	refreshMu     sync.Mutex
 	signer        *serviceauth.Signer
 	collaborators *lru.Cache[collaboratorKey, repoFact[bool]]
 	owners        *lru.Cache[repoFactKey, repoFact[syntax.DID]]
@@ -120,9 +122,16 @@ func New(dir identity.Directory, httpClient *http.Client, dev bool) *Client {
 
 // KnotOfFresh drops a repo's cached doc once per cooldown when another knot notifies
 func (c *Client) KnotOfFresh(ctx context.Context, repo syntax.DID) (Knot, error) {
-	if !c.refreshed.Contains(repo) {
+	c.refreshMu.Lock()
+	refresh := !c.refreshed.Contains(repo)
+	if refresh {
 		c.refreshed.Add(repo, struct{}{})
-		c.dir.Purge(ctx, repo.AtIdentifier())
+	}
+	c.refreshMu.Unlock()
+	if refresh {
+		if err := c.dir.Purge(ctx, repo.AtIdentifier()); err != nil {
+			return Knot{}, err
+		}
 	}
 	return c.KnotOf(ctx, repo)
 }
@@ -134,9 +143,6 @@ func (c *Client) SignedBy(signer *serviceauth.Signer) *Client {
 }
 
 func (c *Client) AuthorityKnot(ctx context.Context, repo syntax.DID) (Knot, error) {
-	if err := c.dir.Purge(ctx, repo.AtIdentifier()); err != nil {
-		return Knot{}, err
-	}
 	return c.KnotOf(ctx, repo)
 }
 
