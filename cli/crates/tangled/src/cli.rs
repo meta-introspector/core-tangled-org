@@ -640,6 +640,73 @@ pub enum RepoCommand {
         long_about = "Choose which remote tangled uses in this checkout.\n\nThe choice is stored as remote.<name>.tangled-resolved in the git config. Without a remote name, the candidates are listed."
     )]
     SetDefault(SetDefaultArgs),
+    #[command(
+        about = "Change the description, website, spindle or topics of the repository",
+        long_about = "Change the description, website, spindle or topics of the repository.\n\nOnly the owner can change them. tangled reads the manifest from the knot, changes it, and writes it back."
+    )]
+    Edit(RepoEditArgs),
+}
+
+#[derive(Debug, clap::Args)]
+#[command(group(clap::ArgGroup::new("changes").required(true).multiple(true).args([
+    "description",
+    "no_description",
+    "website",
+    "no_website",
+    "spindle",
+    "no_spindle",
+    "topics",
+    "add_topics",
+    "remove_topics",
+    "no_topics",
+])))]
+pub struct RepoEditArgs {
+    #[arg(
+        short,
+        long,
+        conflicts_with = "no_description",
+        help = "New description, or - to read from stdin"
+    )]
+    pub description: Option<crate::stdin::Body>,
+    #[arg(long, help = "Remove the description")]
+    pub no_description: bool,
+    #[arg(
+        long,
+        value_name = "URL",
+        conflicts_with = "no_website",
+        help = "New website"
+    )]
+    pub website: Option<String>,
+    #[arg(long, help = "Remove the website")]
+    pub no_website: bool,
+    #[arg(
+        long,
+        value_name = "DID|URL",
+        conflicts_with = "no_spindle",
+        help = "New spindle, as a did:web or the url of the spindle"
+    )]
+    pub spindle: Option<String>,
+    #[arg(long, help = "Remove the spindle")]
+    pub no_spindle: bool,
+    #[arg(
+        long = "topic",
+        value_name = "TOPIC",
+        conflicts_with_all = ["add_topics", "remove_topics", "no_topics"],
+        help = "Set the topics; give it once for each topic"
+    )]
+    pub topics: Vec<String>,
+    #[arg(long = "add-topic", value_name = "TOPIC", help = "Add a topic")]
+    pub add_topics: Vec<String>,
+    #[arg(long = "remove-topic", value_name = "TOPIC", help = "Remove a topic")]
+    pub remove_topics: Vec<String>,
+    #[arg(
+        long,
+        conflicts_with_all = ["add_topics", "remove_topics"],
+        help = "Remove all the topics"
+    )]
+    pub no_topics: bool,
+    #[command(flatten)]
+    pub write: WriteArgs,
 }
 
 #[derive(Debug, clap::Args)]

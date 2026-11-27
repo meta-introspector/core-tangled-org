@@ -89,6 +89,7 @@ async fn run_repo(context: &Context, global: &Global, command: RepoCommand) -> a
     match command {
         RepoCommand::View(args) => repo::view(context, global, args).await,
         RepoCommand::SetDefault(args) => repo::set_default(context, args),
+        RepoCommand::Edit(args) => write::edit_repo(context, global, args).await,
     }
 }
 

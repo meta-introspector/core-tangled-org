@@ -6,7 +6,7 @@ use serde_json::json;
 
 use crate::cli::{
     BackoffArg, CommentArgs, CreateArgs, EditArgs, ExhaustedArg, FlushArgs, Global, MergeArgs,
-    StateArgs, WriteArgs,
+    RepoEditArgs, StateArgs, WriteArgs,
 };
 use crate::context::{Context, Target, rkey_of};
 use crate::session::{self, Opened};
@@ -332,6 +332,48 @@ pub async fn merge(context: &Context, global: &Global, args: MergeArgs) -> anyho
         url,
         Ok(merged.ticket),
     )
+}
+
+pub async fn edit_repo(
+    context: &Context,
+    global: &Global,
+    args: RepoEditArgs,
+) -> anyhow::Result<()> {
+    let description = args
+        .description
+        .map(|body| body.text(&context.ui))
+        .transpose()?;
+    let opened = session::open(context, global).await?;
+    let target = context.target().await?;
+    let client = writing(&opened, global, &args.write)?;
+    let cleared = |value: Option<String>, clear: bool| value.or_else(|| clear.then(String::new));
+    let listed = |topics: Vec<String>| (!topics.is_empty()).then_some(topics);
+    let result = client
+        .repo(&target.did)
+        .update()
+        .maybe_description(cleared(description, args.no_description))
+        .maybe_website(cleared(args.website, args.no_website))
+        .maybe_spindle(cleared(args.spindle, args.no_spindle))
+        .maybe_topics(listed(args.topics).or_else(|| args.no_topics.then(Vec::new)))
+        .maybe_add_topics(listed(args.add_topics))
+        .maybe_remove_topics(listed(args.remove_topics))
+        .send()
+        .await;
+    match &result {
+        Err(tangled::Error::Unchanged { .. }) => {
+            bail!("{} already has these settings", target.slug())
+        }
+        Err(error) if error.status() == Some(http::StatusCode::FORBIDDEN) => {
+            writeln!(
+                context.ui.hint(),
+                "only the owner of {} can change its settings",
+                target.slug()
+            )?;
+        }
+        _ => {}
+    }
+    let url = Some(target.url(&context.web));
+    finish(&context.ui, &opened, &args.write, "updated", url, result)
 }
 
 pub async fn delete(context: &Context, global: &Global, args: StateArgs) -> anyhow::Result<()> {
