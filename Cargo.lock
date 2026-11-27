@@ -5899,6 +5899,7 @@ dependencies = [
  "knot-storage",
  "knot-types",
  "parking_lot",
+ "percent-encoding",
  "proptest",
  "serde",
  "serde_bytes",
@@ -5916,6 +5917,7 @@ dependencies = [
  "tower",
  "tower-http 0.7.0",
  "tracing",
+ "tracing-subscriber",
  "url",
  "zeroize",
 ]

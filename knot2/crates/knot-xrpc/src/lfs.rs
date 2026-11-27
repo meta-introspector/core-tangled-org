@@ -206,7 +206,7 @@ impl Target<'_> {
     }
 }
 
-// a held upload that's refused answers like a fresh one would now, an index fault included
+// a refused held upload answers what a fresh request would now, index faults included
 async fn refused_now<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     target: Target<'_>,
@@ -872,7 +872,7 @@ async fn mirror_fork_objects_inner<H: HttpTransport, C: Clock>(
             .await
             .map_err(|_| crate::XrpcError::internal("lfs fork copy task died"))?
         }
-        Upstream::Remote(url, link) => match remote_batch_url(url) {
+        Upstream::Remote(url, link) => match remote_batch_url(url, link.is_none()) {
             Some(batch_url) => {
                 let http = link.as_ref().map_or_else(
                     || Arc::clone(&state.git_http),
@@ -910,12 +910,13 @@ async fn mirror_fork_objects_inner<H: HttpTransport, C: Clock>(
 
 const REMOTE_BATCH_CHUNK: usize = 100;
 
-fn remote_batch_url(origin: &Url) -> Option<Url> {
+fn remote_batch_url(origin: &Url, add_git_suffix: bool) -> Option<Url> {
     let mut origin = origin.clone();
     origin.set_query(None);
     origin.set_fragment(None);
     let base = origin.as_str().trim_end_matches('/');
-    let base = match base.ends_with(".git") {
+    // on other hosts /repo and /repo.git can be different repos. only add .git when asked
+    let base = match !add_git_suffix || base.ends_with(".git") {
         true => base.to_string(),
         false => format!("{base}.git"),
     };
@@ -1017,7 +1018,7 @@ fn href_is_fetchable(url: &Url) -> bool {
         Some(url::Host::Domain(_)) => true,
         None => false,
     };
-    scheme_ok && host_ok
+    scheme_ok && host_ok && !crate::git_credentials::has_userinfo(url)
 }
 
 async fn fetch_remote_object(
@@ -1115,22 +1116,26 @@ mod tests {
     fn the_remote_batch_endpoint_matches_git_lfs_derivation() {
         let plain = Url::parse("https://nel.pet/did:web:witchcraft.systems/anemone").unwrap();
         assert_eq!(
-            remote_batch_url(&plain).unwrap().as_str(),
+            remote_batch_url(&plain, true).unwrap().as_str(),
             "https://nel.pet/did:web:witchcraft.systems/anemone.git/info/lfs/objects/batch"
+        );
+        assert_eq!(
+            remote_batch_url(&plain, false).unwrap().as_str(),
+            "https://nel.pet/did:web:witchcraft.systems/anemone/info/lfs/objects/batch"
         );
         let suffixed = Url::parse("https://nel.pet/did:plc:cuttle.git").unwrap();
         assert_eq!(
-            remote_batch_url(&suffixed).unwrap().as_str(),
+            remote_batch_url(&suffixed, true).unwrap().as_str(),
             "https://nel.pet/did:plc:cuttle.git/info/lfs/objects/batch"
         );
         let trailing = Url::parse("https://nel.pet/did:plc:cuttle/").unwrap();
         assert_eq!(
-            remote_batch_url(&trailing).unwrap().as_str(),
+            remote_batch_url(&trailing, true).unwrap().as_str(),
             "https://nel.pet/did:plc:cuttle.git/info/lfs/objects/batch"
         );
         let decorated = Url::parse("https://nel.pet/did:plc:cuttle?ref=main#readme").unwrap();
         assert_eq!(
-            remote_batch_url(&decorated).unwrap().as_str(),
+            remote_batch_url(&decorated, true).unwrap().as_str(),
             "https://nel.pet/did:plc:cuttle.git/info/lfs/objects/batch"
         );
     }

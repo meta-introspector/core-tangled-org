@@ -36,16 +36,15 @@ const _mainSchema = /*#__PURE__*/ v.procedure("org.tangled.repo.createRepo", {
        */
       private: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.boolean(), false),
       /**
-       * Retry a failed or partial #sourceLink import into an existing private repository with a new link. Never creates a repository.
+       * Retry a failed or partial import into an existing private repository with fresh credentials. Never creates a repository.
        */
       retryImport: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.boolean()),
       /**
-       * A source to clone from, populate this when forking or importing a repository.
+       * A source to clone from. An external URL with credentials requires private: true and is not saved in the repository manifest.
        */
       get source() {
         return /*#__PURE__*/ v.optional(
           /*#__PURE__*/ v.variant([
-            sourceLinkSchema,
             OrgTangledRepoDefs.sourceExternalSchema,
             OrgTangledRepoDefs.sourceTangledSchema,
           ]),
@@ -83,23 +82,12 @@ const _mainSchema = /*#__PURE__*/ v.procedure("org.tangled.repo.createRepo", {
     }),
   },
 });
-const _sourceLinkSchema = /*#__PURE__*/ v.object({
-  $type: /*#__PURE__*/ v.optional(
-    /*#__PURE__*/ v.literal("org.tangled.repo.createRepo#sourceLink"),
-  ),
-  uri: /*#__PURE__*/ v.genericUriString(),
-});
 
 type main$schematype = typeof _mainSchema;
-type sourceLink$schematype = typeof _sourceLinkSchema;
 
 export interface mainSchema extends main$schematype {}
-export interface sourceLinkSchema extends sourceLink$schematype {}
 
 export const mainSchema = _mainSchema as mainSchema;
-export const sourceLinkSchema = _sourceLinkSchema as sourceLinkSchema;
-
-export interface SourceLink extends v.InferInput<typeof sourceLinkSchema> {}
 
 export interface $params {}
 export interface $input extends v.InferXRPCBodyInput<mainSchema["input"]> {}

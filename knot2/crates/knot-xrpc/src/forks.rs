@@ -14,6 +14,7 @@ use knot_types::{
 
 use crate::body::{Source, SourceUrl};
 use crate::error::XrpcError;
+use crate::git_credentials::GitCredentials;
 use crate::query::RepoArg;
 use crate::reads::{repo_not_found, require_hosted, resolve_repo, warming};
 use crate::{XrpcState, run_blocking};
@@ -21,7 +22,16 @@ use crate::{XrpcState, run_blocking};
 #[derive(Clone)]
 pub(crate) enum Upstream {
     Local(ReadGrant, Visibility),
-    Remote(Url, Option<Box<crate::linked_git::LinkedGit>>),
+    Remote(Url, Option<Box<GitCredentials>>),
+}
+
+impl Upstream {
+    pub(crate) fn into_credentials(self) -> Option<GitCredentials> {
+        match self {
+            Self::Remote(_, credentials) => credentials.map(|auth| *auth),
+            Self::Local(..) => None,
+        }
+    }
 }
 
 enum LocalPath {
@@ -114,11 +124,19 @@ fn resolve_upstream<H: HttpTransport, C: Clock>(
     Ok(Upstream::Remote(url.clone(), None))
 }
 
-pub(crate) fn resolve_linked(source: &SourceUrl) -> Result<Upstream, XrpcError> {
-    let link = crate::linked_git::LinkedGit::from_url(source.as_url()).ok_or_else(|| {
-        XrpcError::invalid_request("the private source needs a valid git read link")
-    })?;
-    Ok(Upstream::Remote(link.url().clone(), Some(Box::new(link))))
+pub(crate) fn authenticated_upstream(
+    source: &SourceUrl,
+    credentials: Option<GitCredentials>,
+) -> Result<Upstream, XrpcError> {
+    let auth = credentials
+        .filter(|auth| auth.is_for(source.as_url()))
+        .ok_or_else(|| {
+            XrpcError::invalid_request("the source needs a fresh git url with credentials")
+        })?;
+    Ok(Upstream::Remote(
+        source.as_url().clone(),
+        Some(Box::new(auth)),
+    ))
 }
 
 pub(crate) struct ForkSource {
@@ -137,9 +155,11 @@ impl ForkSource {
         let upstream = match source.kind {
             SourceKind::Fork => resolve_upstream(state, &source.url, viewer),
             SourceKind::Import => resolve_public_upstream(state, &source.url),
-            SourceKind::Linked if destination == Visibility::Private => resolve_linked(&source.url),
-            SourceKind::Linked => Err(XrpcError::invalid_request(
-                "a git read link can only seed a private repository",
+            SourceKind::Authenticated if destination == Visibility::Private => {
+                authenticated_upstream(&source.url, source.credentials.clone())
+            }
+            SourceKind::Authenticated => Err(XrpcError::invalid_request(
+                crate::repos::PRIVATE_CREDENTIALS_REQUIRED,
             )),
         }?;
         let private = matches!(&upstream, Upstream::Local(_, Visibility::Private));
@@ -198,10 +218,10 @@ fn pack_too_large(byte_limit: MaxWireBytes) -> XrpcError {
     ))
 }
 
-fn remote_fetch_error(linked: bool, error: FetchError) -> XrpcError {
-    if linked && !matches!(error, FetchError::PackTooLarge { .. }) {
+fn remote_fetch_error(credentialed: bool, error: FetchError) -> XrpcError {
+    if credentialed && !matches!(error, FetchError::PackTooLarge { .. }) {
         XrpcError::bad_gateway(
-            "the private source link could not be read; mint a fresh link to retry",
+            "the authenticated source could not be read; retry with fresh credentials",
         )
     } else {
         map_fetch(error)
@@ -224,15 +244,15 @@ pub(crate) async fn upstream_refs<H: HttpTransport, C: Clock>(
             })
             .await
         }
-        Upstream::Remote(url, link) => {
+        Upstream::Remote(url, credentials) => {
             let prefixes: Vec<&str> = prefixes.iter().map(String::as_str).collect();
-            let http = link.as_ref().map_or_else(
+            let http = credentials.as_ref().map_or_else(
                 || std::sync::Arc::clone(&state.git_http),
-                |link| link.transport(std::sync::Arc::clone(&state.git_http)),
+                |auth| auth.transport(std::sync::Arc::clone(&state.git_http)),
             );
             knot_pack::remote_refs(http.as_ref(), url, &prefixes)
                 .await
-                .map_err(|error| remote_fetch_error(link.is_some(), error))
+                .map_err(|error| remote_fetch_error(credentials.is_some(), error))
         }
     }
 }
@@ -265,10 +285,10 @@ pub(crate) async fn fetch_pack_into<H: HttpTransport, C: Clock>(
             })
             .await
         }
-        Upstream::Remote(url, link) => {
-            let http = link.as_ref().map_or_else(
+        Upstream::Remote(url, credentials) => {
+            let http = credentials.as_ref().map_or_else(
                 || std::sync::Arc::clone(&state.git_http),
-                |link| link.transport(std::sync::Arc::clone(&state.git_http)),
+                |auth| auth.transport(std::sync::Arc::clone(&state.git_http)),
             );
             let mut out = std::fs::File::create(pack_path)
                 .map_err(|error| XrpcError::internal(error.to_string()))?;
@@ -282,7 +302,7 @@ pub(crate) async fn fetch_pack_into<H: HttpTransport, C: Clock>(
                 &mut out,
             )
             .await
-            .map_err(|error| remote_fetch_error(link.is_some(), error))
+            .map_err(|error| remote_fetch_error(credentials.is_some(), error))
         }
     }
 }
@@ -386,7 +406,8 @@ pub(crate) async fn fetch_commit<H: HttpTransport, C: Clock>(
 pub(crate) enum SourceKind {
     Fork,
     Import,
-    Linked,
+    #[serde(alias = "linked")]
+    Authenticated,
 }
 
 pub(crate) fn apply_source_refs(

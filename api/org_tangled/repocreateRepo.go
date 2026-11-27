@@ -28,9 +28,9 @@ type RepoCreateRepo_Input struct {
 	Name string `json:"name" cborgen:"name"`
 	// private: Only the owner and collaborators can see a private repository. Can be made public later, not private again.
 	Private *bool `json:"private,omitempty" cborgen:"private,omitempty"`
-	// retryImport: Retry a failed or partial #sourceLink import into an existing private repository with a new link. Never creates a repository.
+	// retryImport: Retry a failed or partial import into an existing private repository with fresh credentials. Never creates a repository.
 	RetryImport *bool `json:"retryImport,omitempty" cborgen:"retryImport,omitempty"`
-	// source: A source to clone from, populate this when forking or importing a repository.
+	// source: A source to clone from. An external URL with credentials requires private: true and is not saved in the repository manifest.
 	Source  *RepoCreateRepo_Input_Source `json:"source,omitempty" cborgen:"source,omitempty"`
 	Spindle *string                      `json:"spindle,omitempty" cborgen:"spindle,omitempty"`
 	// topics: Topics related to the repo
@@ -39,11 +39,10 @@ type RepoCreateRepo_Input struct {
 	Website *string `json:"website,omitempty" cborgen:"website,omitempty"`
 }
 
-// A source to clone from, populate this when forking or importing a repository.
+// A source to clone from. An external URL with credentials requires private: true and is not saved in the repository manifest.
 type RepoCreateRepo_Input_Source struct {
-	RepoDefs_SourceTangled    *RepoDefs_SourceTangled
-	RepoDefs_SourceExternal   *RepoDefs_SourceExternal
-	RepoCreateRepo_SourceLink *RepoCreateRepo_SourceLink
+	RepoDefs_SourceTangled  *RepoDefs_SourceTangled
+	RepoDefs_SourceExternal *RepoDefs_SourceExternal
 }
 
 func (t *RepoCreateRepo_Input_Source) MarshalJSON() ([]byte, error) {
@@ -54,10 +53,6 @@ func (t *RepoCreateRepo_Input_Source) MarshalJSON() ([]byte, error) {
 	if t.RepoDefs_SourceExternal != nil {
 		t.RepoDefs_SourceExternal.LexiconTypeID = "org.tangled.repo.defs#sourceExternal"
 		return json.Marshal(t.RepoDefs_SourceExternal)
-	}
-	if t.RepoCreateRepo_SourceLink != nil {
-		t.RepoCreateRepo_SourceLink.LexiconTypeID = "org.tangled.repo.createRepo#sourceLink"
-		return json.Marshal(t.RepoCreateRepo_SourceLink)
 	}
 	return nil, fmt.Errorf("cannot marshal empty enum")
 }
@@ -74,9 +69,6 @@ func (t *RepoCreateRepo_Input_Source) UnmarshalJSON(b []byte) error {
 	case "org.tangled.repo.defs#sourceExternal":
 		t.RepoDefs_SourceExternal = new(RepoDefs_SourceExternal)
 		return json.Unmarshal(b, t.RepoDefs_SourceExternal)
-	case "org.tangled.repo.createRepo#sourceLink":
-		t.RepoCreateRepo_SourceLink = new(RepoCreateRepo_SourceLink)
-		return json.Unmarshal(b, t.RepoCreateRepo_SourceLink)
 
 	default:
 		return nil
@@ -88,16 +80,6 @@ type RepoCreateRepo_Output struct {
 	Did *string `json:"did,omitempty" cborgen:"did,omitempty"`
 	// key: Multibase-encoded public signing key the knot holds for this repository
 	Key *string `json:"key,omitempty" cborgen:"key,omitempty"`
-}
-
-// RepoCreateRepo_SourceLink is a "sourceLink" in the org.tangled.repo.createRepo schema.
-//
-// A short-lived Git read link from org.tangled.repo.mintLink. Only allowed when private is true, and never stored in the manifest.
-//
-// RECORDTYPE: RepoCreateRepo_SourceLink
-type RepoCreateRepo_SourceLink struct {
-	LexiconTypeID string `json:"$type,const=org.tangled.repo.createRepo#sourceLink" cborgen:"$type,const=org.tangled.repo.createRepo#sourceLink"`
-	Uri           string `json:"uri" cborgen:"uri"`
 }
 
 // RepoCreateRepo calls the XRPC method "org.tangled.repo.createRepo".

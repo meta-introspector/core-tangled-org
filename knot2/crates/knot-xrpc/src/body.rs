@@ -4,7 +4,9 @@ use serde::{Deserialize, Serialize};
 
 use url::{Position, Url};
 
-#[derive(Clone)]
+use crate::git_credentials::{GitCredentials, has_userinfo};
+
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct SourceUrl(Url);
 
 impl std::fmt::Debug for SourceUrl {
@@ -15,6 +17,9 @@ impl std::fmt::Debug for SourceUrl {
 
 impl SourceUrl {
     pub(crate) fn from_url(url: Url) -> Result<Self, &'static str> {
+        if has_userinfo(&url) {
+            return Err("stored source urls cannot have credentials");
+        }
         match url.scheme() == "https" && url.has_host() {
             true => Ok(Self(url)),
             false => Err("source must be an https url"),
@@ -29,10 +34,8 @@ impl SourceUrl {
         &self.0
     }
 
-    pub(crate) fn without_fragment(&self) -> Self {
-        let mut url = self.0.clone();
-        url.set_fragment(None);
-        Self(url)
+    pub(crate) fn clear_fragment(&mut self) {
+        self.0.set_fragment(None);
     }
 
     pub(crate) fn same_remote(&self, other: &Self) -> bool {
@@ -69,6 +72,7 @@ fn parse_source_url(raw: &str) -> Result<SourceUrl, &'static str> {
 pub(crate) struct Source {
     pub(crate) url: SourceUrl,
     pub(crate) kind: crate::forks::SourceKind,
+    pub(crate) credentials: Option<GitCredentials>,
 }
 
 knot_types::text_newtype! {

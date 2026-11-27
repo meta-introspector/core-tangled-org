@@ -15,7 +15,6 @@ pub const TYP: &str = "tangled-link+jwt";
 pub const LIFETIME_SECS: u64 = 60;
 pub const GIT_METHOD: &str = "org.tangled.git.uploadPack";
 pub const GIT_LIFETIME_SECS: u64 = 15 * 60;
-pub const GIT_FRAGMENT: &str = "tangled-read=";
 
 fn lifetime(method: &str) -> u64 {
     match method {

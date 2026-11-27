@@ -269,12 +269,14 @@ pub(crate) async fn mint_link<H: HttpTransport, C: Clock>(
         },
     );
     if git {
-        let url = format!(
-            "{}/{}#{}{token}",
-            state.knot_service_url.as_str().trim_end_matches('/'),
-            hosted.repo(),
-            link::GIT_FRAGMENT
-        );
+        let mut url =
+            url::Url::parse(state.knot_service_url.as_str()).expect("knot service url is valid");
+        url.set_path(hosted.repo().as_str());
+        url.set_username("x-access-token")
+            .expect("knot service url has a host");
+        url.set_password(Some(&token))
+            .expect("knot service url has a host");
+        let url = url.to_string();
         let expires_at = datetime_of(now.saturating_add_secs(link::GIT_LIFETIME_SECS as i64));
         return Ok((
             [(http::header::CACHE_CONTROL, "no-store")],

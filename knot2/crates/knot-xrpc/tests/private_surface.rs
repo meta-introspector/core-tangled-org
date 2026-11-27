@@ -2853,32 +2853,58 @@ async fn mint_link_path(
     format!("/xrpc/{path}")
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_git_link_reads_one_repo_and_never_writes() {
     let rig = rig(Mode::Full, Depth::Rich).await;
     let repo = &rig.hidden.did;
     let input = json!({"repo": repo, "method": "org.tangled.git.uploadPack", "params": {}});
-    let (status, _, body) = oneshot(
+    let (status, headers, body) = oneshot(
         &rig.router,
         mint_link_request(repo, &helper(), input.clone()),
     )
     .await;
-    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[http::header::CACHE_CONTROL], "no-store");
     let minted: serde_json::Value = serde_json::from_slice(&body).unwrap();
     let url = url::Url::parse(minted["url"].as_str().unwrap()).unwrap();
     assert!(url.query().is_none());
-    let bearer = format!(
-        "Bearer {}",
-        url.fragment()
+    assert!(url.fragment().is_none());
+    assert_eq!(url.username(), "x-access-token");
+    let auth = common::basic_auth(url.username(), url.password().unwrap());
+    let addr = common::serve_pushes(&rig.world).await;
+    let scratch = tempfile::tempdir().unwrap();
+    // only the host changes, the credential still rides in the url
+    let local = format!(
+        "http://{}:{}@{addr}{}",
+        url.username(),
+        url.password().unwrap(),
+        url.path()
+    );
+    let clone = |label: &str| {
+        std::process::Command::new("git")
+            .args(["-c", "credential.helper=", "clone", "-q", &local])
+            .arg(scratch.path().join(label))
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .output()
             .unwrap()
-            .strip_prefix("tangled-read=")
-            .unwrap()
+            .status
+            .success()
+    };
+    assert!(
+        clone("member"),
+        "plain git clone can read a minted git link"
     );
     let use_link = |method, path: String, body: &'static str| {
         let router = &rig.router;
-        let bearer = bearer.clone();
+        let auth = auth[http::header::AUTHORIZATION].clone();
         async move {
-            let mut req = request(method, &path, Some(&bearer), Some("application/json"), body);
+            let mut req = request(
+                method,
+                &path,
+                auth.to_str().ok(),
+                Some("application/json"),
+                body,
+            );
             req.extensions_mut().insert(ConnectInfo(next_peer()));
             oneshot(router, req).await.0
         }
@@ -2886,6 +2912,13 @@ async fn a_git_link_reads_one_repo_and_never_writes() {
     let url = url.path();
     let info = format!("{url}/info/refs?service=git-upload-pack");
     assert_eq!(use_link("GET", info.clone(), "").await, StatusCode::OK);
+    let bearer = format!(
+        "Bearer {}",
+        url::Url::parse(&local).unwrap().password().unwrap()
+    );
+    let mut req = request("GET", &info, Some(&bearer), None, "");
+    req.extensions_mut().insert(ConnectInfo(next_peer()));
+    assert_eq!(oneshot(&rig.router, req).await.0, StatusCode::OK);
     let lfs = format!("{url}/info/lfs/objects/batch");
     assert_eq!(
         use_link(
@@ -2931,6 +2964,12 @@ async fn a_git_link_reads_one_repo_and_never_writes() {
     );
     rig.world.remove_collaborator(repo, &helper(), at(1_001));
     assert_ne!(use_link("GET", info, "").await, StatusCode::OK);
+    assert!(!clone("removed"));
+    rig.world
+        .add_collaborator(repo, &helper(), &owner(), at(1_002));
+    assert!(clone("restored"));
+    rig.world.advance(std::time::Duration::from_secs(900));
+    assert!(!clone("expired"));
 }
 
 fn tree_link() -> serde_json::Value {

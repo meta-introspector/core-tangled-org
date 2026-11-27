@@ -57,6 +57,7 @@ sha2 = { workspace = true }
 subtle = { workspace = true }
 zeroize = { workspace = true }
 url = { workspace = true }
+percent-encoding = { workspace = true }
 [dev-dependencies]
 knot-index = { workspace = true, features = ["test-support"] }
 knot-fixtures = { workspace = true }
@@ -67,5 +68,6 @@ tokio-tungstenite = "0.29"
 tokio = { workspace = true, features = ["process", "test-util"] }
 parking_lot = { workspace = true }
 proptest = { workspace = true }
+tracing-subscriber = { workspace = true }
 [lints]
 workspace = true

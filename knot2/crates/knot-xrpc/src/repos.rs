@@ -24,13 +24,18 @@ use knot_types::{
     RepoName, RepoRkey, ServiceDid, UnixSeconds, Visibility,
 };
 
+use crate::body::{Source, SourceUrl};
 use crate::error::XrpcError;
+use crate::forks::SourceKind;
+use crate::git_credentials::{GitCredentials, has_userinfo};
 use crate::reservations::ReserveDecision;
 use crate::{XrpcState, decode, ok_empty, run_blocking};
 
 pub(crate) const CREATE_ROUTE: &str = "/xrpc/org.tangled.repo.createRepo";
 pub(crate) const DELETE_ROUTE: &str = "/xrpc/org.tangled.repo.deleteRepo";
 pub(crate) const RESERVE_ROUTE: &str = "/xrpc/org.tangled.repo.reserveKey";
+pub(crate) const PRIVATE_CREDENTIALS_REQUIRED: &str =
+    "a source url with credentials requires private: true";
 
 #[derive(Deserialize)]
 struct CreateInput {
@@ -42,25 +47,20 @@ struct CreateInput {
     description: Option<RepoDescription>,
     website: Option<url::Url>,
     topics: Option<RepoTopics>,
-    source: Option<CreateSource>,
+    #[serde(default, deserialize_with = "decode_source")]
+    source: Option<ManifestSource>,
     #[serde(default, rename = "retryImport")]
     retry_import: bool,
     #[serde(default)]
     private: bool,
 }
 
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum CreateSource {
-    Manifest(ManifestSource),
-    Link(CreateLink),
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "$type")]
-enum CreateLink {
-    #[serde(rename = "org.tangled.repo.createRepo#sourceLink")]
-    Git { uri: crate::body::SourceUrl },
+fn decode_source<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<ManifestSource>, D::Error> {
+    Option::deserialize(deserializer).map_err(|_| {
+        serde::de::Error::custom("source must be a Tangled repository or external URL")
+    })
 }
 
 #[derive(Serialize)]
@@ -186,32 +186,24 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
     let rkey = RepoRkey::from_repo_name(&input.name)
         .map_err(|error| XrpcError::invalid_request(error.to_string()))?;
     let (source, manifest_source) = match input.source {
-        Some(CreateSource::Manifest(source)) => {
-            (Some(source_of(&state, &source).await?), Some(source))
-        }
-        Some(CreateSource::Link(CreateLink::Git { uri })) => {
-            if visibility != Visibility::Private {
-                return Err(XrpcError::invalid_request(
-                    "a git read link can only seed a private repository",
-                ));
+        Some(manifest_source) => {
+            let credentialed = matches!(&manifest_source, ManifestSource::External { uri }
+                if has_userinfo(uri));
+            if credentialed && visibility != Visibility::Private {
+                return Err(XrpcError::invalid_request(PRIVATE_CREDENTIALS_REQUIRED));
             }
-            (
-                Some(crate::body::Source {
-                    url: uri,
-                    kind: crate::forks::SourceKind::Linked,
-                }),
-                None,
-            )
+            let source = source_of(&state, &manifest_source).await?;
+            (Some(source), (!credentialed).then_some(manifest_source))
         }
         None => (None, None),
     };
     if input.retry_import
         && source
             .as_ref()
-            .is_none_or(|source| source.kind != crate::forks::SourceKind::Linked)
+            .is_none_or(|source| source.kind != SourceKind::Authenticated)
     {
         return Err(XrpcError::invalid_request(
-            "retrying a private import needs a fresh git read link",
+            "retrying a private import needs a source url with fresh credentials",
         ));
     }
     let mut meta = ManifestMeta {
@@ -416,7 +408,6 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
         } => Some(entry.operation.clone()),
         _ => None,
     };
-    let queued_import = fork.is_some();
     let repos = state.repos.clone();
     let cob_locks = Arc::clone(&state.cob_locks);
     let knot = state.knot_did.clone();
@@ -556,8 +547,10 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
         Ok(())
     }
     .await;
-    if queued_import {
-        state.imports.wake(created);
+    if let Some((fork, _)) = fork {
+        state
+            .imports
+            .wake(created, fork.upstream.into_credentials());
     }
     outcome?;
 
@@ -567,8 +560,8 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
 pub(crate) async fn source_of<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     source: &ManifestSource,
-) -> Result<crate::body::Source, XrpcError> {
-    let (url, kind) = match source {
+) -> Result<Source, XrpcError> {
+    let (mut url, kind) = match source {
         ManifestSource::Tangled { did } => {
             // TODO: short-circuit to knot_service_url when the source DID is hosted on this knot
             let identity = state
@@ -584,17 +577,22 @@ pub(crate) async fn source_of<H: HttpTransport, C: Clock>(
                 .map_err(|()| XrpcError::invalid_request("source repo's knot url can't be a base"))?
                 .pop_if_empty()
                 .push(did.as_str());
-            (url, crate::forks::SourceKind::Fork)
+            (url, SourceKind::Fork)
         }
-        ManifestSource::External { uri } => (uri.clone(), crate::forks::SourceKind::Import),
+        ManifestSource::External { uri } => (uri.clone(), SourceKind::Import),
     };
-    if crate::linked_git::is_link(&url) {
-        return Err(XrpcError::invalid_request(
-            "a git read link has to use the private sourceLink input",
-        ));
-    }
-    crate::body::SourceUrl::from_url(url)
-        .map(|url| crate::body::Source { url, kind })
+    let (kind, credentials) = if kind == SourceKind::Import && has_userinfo(&url) {
+        let auth = GitCredentials::take(&mut url).map_err(XrpcError::invalid_request)?;
+        (SourceKind::Authenticated, Some(auth))
+    } else {
+        (kind, None)
+    };
+    SourceUrl::from_url(url)
+        .map(|url| Source {
+            url,
+            kind,
+            credentials,
+        })
         .map_err(XrpcError::invalid_request)
 }
 
@@ -606,7 +604,7 @@ thread_local! {
         std::cell::RefCell::new(None);
 }
 
-// asked before an import attaches anything, and again before each lfs object it copies
+// checked before the import attaches, and again before each lfs object is copied
 pub(crate) type StillAllowed = Arc<dyn Fn() -> Result<(), XrpcError> + Send + Sync>;
 
 pub(crate) async fn populate<H: HttpTransport, C: Clock>(
@@ -680,7 +678,7 @@ pub(crate) async fn populate<H: HttpTransport, C: Clock>(
         knot_pack::HaveOids::default(),
     )
     .await?;
-    // a copy refused partway stored nothing more, and the job fails the way a refused attach does
+    // a refused copy comes back as missing objects, and this check is what fails the job
     still_allowed()?;
     if !crate::imports::hosted(state, repo_did) {
         let _ = state.lfs.store().remove(repo_did);

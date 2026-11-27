@@ -10,7 +10,7 @@ vi.mock("#lib/api/knot.ts", () => ({
 	knotCapabilities: async () => advertised.capabilities as readonly Capability[] | null
 }));
 
-const { KnotLacksLinks, mintLink } = await import("#lib/api/knotLink.ts");
+const { GIT_READ_LINK_METHOD, KnotLacksLinks, mintLink } = await import("#lib/api/knotLink.ts");
 
 const BLOB_CID = "bafkreifqrrwn3ioqkrquhibb3csu6i3kogd76uk6ktptc7s5exim6rfu6u";
 const GET_BLOB = nsidOf("com.atproto.sync.getBlob");
@@ -98,6 +98,23 @@ describe("mintLink", () => {
 		await mintLink(agentWith().agent, knot, repoDid, GET_BLOB, params);
 
 		expect(fetch).toHaveBeenCalledOnce();
+	});
+
+	it("passes through a git url with its credentials intact", async () => {
+		const url = `https://x-access-token:jwt@knot.test/${repoDid}`;
+		minted(url);
+
+		const result = await mintLink(agentWith().agent, knot, repoDid, GIT_READ_LINK_METHOD, {});
+
+		expect(result.url).toBe(url);
+	});
+
+	it("won't pass an unauthenticated git url to an importing knot", async () => {
+		minted(`https://knot.test/${repoDid}#legacy`);
+
+		await expect(
+			mintLink(agentWith().agent, knot, repoDid, GIT_READ_LINK_METHOD, {})
+		).rejects.toThrow("didn't send an authenticated git url");
 	});
 
 	it.each([

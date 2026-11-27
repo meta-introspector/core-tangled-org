@@ -1,6 +1,6 @@
 import { ClientResponseError, ok } from "@atcute/client";
 import type { Datetime, Did } from "@atcute/lexicons/syntax";
-import { didOf, knotOf, nsidOf, recordKeyOf } from "#lib/api/syntax.ts";
+import { didOf, knotOf, recordKeyOf } from "#lib/api/syntax.ts";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitIndexedRecord } from "#lib/api/awaitRecord.ts";
 import { hostForKnot, serviceUrlFor, spindleHostFor, tryHostForKnot } from "#lib/api/_request.ts";
@@ -11,7 +11,7 @@ import {
 } from "#lib/api/client.ts";
 import { getBrowserAuth } from "#lib/auth.svelte.ts";
 import { branches } from "#lib/api/knotmirror.ts";
-import { mintLink } from "#lib/api/knotLink.ts";
+import { GIT_READ_LINK_METHOD, mintLink } from "#lib/api/knotLink.ts";
 import { declareRepo } from "#lib/api/pipelineActions.ts";
 import {
 	mainSchema as createRepoSchema,
@@ -33,7 +33,6 @@ const MIRROR_BUDGET_MS = 30_000;
 const PRIVATE_VISIBILITY_BUDGET_MS = 75_000;
 const MIRROR_FIRST_POLL_MS = 250;
 const MIRROR_LAST_POLL_MS = 2_000;
-const UPLOAD_PACK = nsidOf("org.tangled.git.uploadPack");
 
 export interface RepoCreationInput {
 	ownerDid: Did;
@@ -247,10 +246,10 @@ export const createRepo = async (
 				await privateSource.agent(),
 				knotOf(sourceHost),
 				didOf(fork.did),
-				UPLOAD_PACK,
+				GIT_READ_LINK_METHOD,
 				{}
 			);
-			source = { $type: "org.tangled.repo.createRepo#sourceLink", uri: link.url };
+			source = { $type: "org.tangled.repo.defs#sourceExternal", uri: link.url };
 		} catch {
 			throw new Error(`Could not get read access from ${sourceHost}.`);
 		}

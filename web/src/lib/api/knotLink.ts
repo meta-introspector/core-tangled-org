@@ -6,6 +6,8 @@ import { capabilityOf, nsidOf, type Did, type KnotOrigin, type Nsid } from "#lib
 
 export const KNOT_LINK_CAPABILITY = capabilityOf("knot-link");
 
+export const GIT_READ_LINK_METHOD = nsidOf("org.tangled.git.uploadPack");
+
 const MINT_LINK_NSID = nsidOf("org.tangled.repo.mintLink");
 
 type Scalar = string | number | boolean;
@@ -18,12 +20,14 @@ export class KnotLacksLinks extends Error {
 	}
 }
 
-const onKnot = (knot: KnotOrigin, url: string): boolean => {
+const onKnot = (knot: KnotOrigin, url: string): URL | undefined => {
 	try {
-		const { protocol, host } = new URL(url);
-		return protocol === "https:" && host === new URL(`https://${knot}`).host;
+		const target = new URL(url);
+		return target.protocol === "https:" && target.host === new URL(`https://${knot}`).host
+			? target
+			: undefined;
 	} catch {
-		return false;
+		return undefined;
 	}
 };
 
@@ -46,7 +50,9 @@ export const mintLink = async (
 		{ method, params, download },
 		{ signal: AbortSignal.timeout(10_000), invalidate: false }
 	);
-	if (!onKnot(knot, link.url))
-		throw new Error(`${knot} sent a link that doesn't point at itself.`);
+	const target = onKnot(knot, link.url);
+	if (!target) throw new Error(`${knot} sent a link that doesn't point at itself.`);
+	if (method === GIT_READ_LINK_METHOD && (!target.username || !target.password))
+		throw new Error(`${knot} didn't send an authenticated git url.`);
 	return link;
 };

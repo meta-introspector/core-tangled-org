@@ -113,9 +113,12 @@ const load = async ({
 	});
 	const pingIndexNow = vi.fn();
 	const mintLink = vi.fn(async () => ({
-		url: "https://source.test/did:plc:upstream#tangled-read=first"
+		url: "https://x-access-token:first@source.test/did:plc:upstream"
 	}));
-	vi.doMock("#lib/api/knotLink.ts", () => ({ mintLink }));
+	vi.doMock("#lib/api/knotLink.ts", () => ({
+		GIT_READ_LINK_METHOD: "org.tangled.git.uploadPack",
+		mintLink
+	}));
 	const declareRepo = vi.fn(async () => {
 		events.push("spindle:declare");
 		if (spindleError) throw spindleError;
@@ -677,8 +680,8 @@ describe("private forks", () => {
 		expect(knotInputs[0]).toMatchObject({
 			private: true,
 			source: {
-				$type: "org.tangled.repo.createRepo#sourceLink",
-				uri: "https://source.test/did:plc:upstream#tangled-read=first"
+				$type: "org.tangled.repo.defs#sourceExternal",
+				uri: "https://x-access-token:first@source.test/did:plc:upstream"
 			}
 		});
 		expect(knotInputs[0]).not.toHaveProperty("retryImport");
@@ -709,7 +712,7 @@ describe("private forks", () => {
 		await api.createRepo(orgAgent, "https://bobbin.test", fork);
 		pocketRead.mockResolvedValue({ repo: "did:plc:repo" });
 		mintLink.mockResolvedValueOnce({
-			url: "https://source.test/did:plc:upstream#tangled-read=second"
+			url: "https://x-access-token:second@source.test/did:plc:upstream"
 		});
 		await api.createRepo(orgAgent, "https://bobbin.test", {
 			...fork,
@@ -727,8 +730,8 @@ describe("private forks", () => {
 			private: true,
 			retryImport: true,
 			source: {
-				$type: "org.tangled.repo.createRepo#sourceLink",
-				uri: "https://source.test/did:plc:upstream#tangled-read=second"
+				$type: "org.tangled.repo.defs#sourceExternal",
+				uri: "https://x-access-token:second@source.test/did:plc:upstream"
 			}
 		});
 	});
@@ -757,7 +760,9 @@ describe("private forks", () => {
 	});
 
 	it("does not expose a credential echoed in a destination error", async () => {
-		const { api } = await load({ createError: new Error("#tangled-read=first") });
+		const { api } = await load({
+			createError: new Error("https://x-access-token:first@source.test/did:plc:upstream")
+		});
 		const result = await api
 			.createRepo(orgAgent, "https://bobbin.test", fork)
 			.catch((error: Error) => error);

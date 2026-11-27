@@ -10,6 +10,7 @@ mod firehose;
 mod forks;
 pub mod foster;
 mod git;
+mod git_credentials;
 mod gitauth;
 pub mod grants;
 pub mod handover;
@@ -19,7 +20,6 @@ pub mod keep_sweep;
 mod leases;
 pub mod legacy_admin;
 mod lfs;
-mod linked_git;
 pub mod links;
 mod locks;
 pub mod materialize;
@@ -475,13 +475,7 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
             .is_ok_and(|token| token.header().typ == service_jwt::link::TYP)
         {
             let denied = || XrpcError::auth_required("invalid git read link");
-            if kind != knot_pack::ReadKind::Fetch
-                || headers
-                    .get(AUTHORIZATION)
-                    .and_then(|value| value.to_str().ok())
-                    .and_then(strip_bearer)
-                    .is_none()
-            {
+            if kind != knot_pack::ReadKind::Fetch {
                 return Err(denied());
             }
             let method = Nsid::new_owned(FETCH_NSID).expect("fetch NSID is valid");
@@ -567,7 +561,7 @@ pub(crate) fn has(kv: &dyn RepoKv, key: RepoKvKey) -> bool {
 
 pub(crate) enum GitTarget {
     Did(RepoDid),
-    // owner/path urls take any audience because pinning one would let a prober map paths to dids
+    // owner/path urls accept any audience because pinning one would let a prober map paths to dids
     Path(Option<RepoDid>),
 }
 
@@ -1474,7 +1468,7 @@ pub(crate) async fn authorize_push<H: HttpTransport, C: Clock>(
     read: &ReadGrant,
     denied: &str,
 ) -> Result<PushGrant, XrpcError> {
-    // a list that can't be read only stops those whose right comes from it
+    // an unreadable list only stops whoever needs it, and owners go on without it
     if let Err(error) = project_collaborators(state, read.repo()).await
         && !knot_acl::owns(&state.index, read.repo(), actor)
     {

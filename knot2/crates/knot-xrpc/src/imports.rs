@@ -19,7 +19,10 @@ use tokio::task::JoinSet;
 use crate::XrpcState;
 use crate::body::{Source, SourceUrl};
 use crate::error::XrpcError;
-use crate::forks::{ForkSource, SourceKind, Upstream, resolve_linked, resolve_public_upstream};
+use crate::forks::{
+    ForkSource, SourceKind, Upstream, authenticated_upstream, resolve_public_upstream,
+};
+use crate::git_credentials::GitCredentials;
 use crate::query::ValidatedQuery;
 use crate::reads::{json, repo_not_found};
 
@@ -133,7 +136,17 @@ impl ImportJob {
     // the sidecar is written only by this module, so a sidecar that doesn't decode was
     // truncated or edited outside; callers log it instead of treating the job as absent
     pub(crate) fn read(kv: &dyn RepoKv) -> Option<Result<Self, serde_json::Error>> {
-        crate::read_json_sidecar(kv, RepoKvKey::ImportJob)
+        crate::read_json_sidecar(kv, RepoKvKey::ImportJob).map(|result| {
+            result.map(|mut job: Self| {
+                // a stored sidecar can still hold a token in the source fragment
+                if job.kind == SourceKind::Authenticated
+                    && let Some(source) = &mut job.source
+                {
+                    source.clear_fragment();
+                }
+                job
+            })
+        })
     }
 
     fn write(&self, kv: &dyn RepoKv) -> Result<(), StorageError> {
@@ -188,23 +201,28 @@ pub(crate) async fn import_status<H: HttpTransport, C: Clock>(
     let out = StatusOut {
         status: job.as_ref().map(ImportJob::status),
         reason: job.and_then(|job| {
-            job.error.map(|reason| {
-                match trusted && job.private_source.is_none() && job.kind != SourceKind::Linked {
+            job.error
+                .map(|reason| match trusted && job.private_source.is_none() {
                     true => reason,
                     false => GENERIC_REASON.to_string(),
-                }
-            })
+                })
         }),
     };
     json(out, state.byte_limits.response)
 }
+
+pub struct ImportWake {
+    grant: ReadGrant,
+    credentials: Option<GitCredentials>,
+}
+
 pub struct ImportQueue {
-    wake: mpsc::UnboundedSender<ReadGrant>,
+    wake: mpsc::UnboundedSender<ImportWake>,
     processed: AtomicUsize,
 }
 
 impl ImportQueue {
-    pub fn channel() -> (Arc<Self>, mpsc::UnboundedReceiver<ReadGrant>) {
+    pub fn channel() -> (Arc<Self>, mpsc::UnboundedReceiver<ImportWake>) {
         let (wake, jobs) = mpsc::unbounded_channel();
         (
             Arc::new(Self {
@@ -215,8 +233,8 @@ impl ImportQueue {
         )
     }
 
-    pub(crate) fn wake(&self, grant: ReadGrant) {
-        let _ = self.wake.send(grant);
+    pub(crate) fn wake(&self, grant: ReadGrant, credentials: Option<GitCredentials>) {
+        let _ = self.wake.send(ImportWake { grant, credentials });
     }
 
     // how many wakes the runner has finished processing; tests await this instead of
@@ -258,15 +276,11 @@ enum ImportReplay {
 }
 
 fn replay_of(job: ImportJob, source: &Source) -> ImportReplay {
-    let same_source = job.source.as_ref().is_some_and(|url| {
-        if job.kind == SourceKind::Linked {
-            url.without_fragment()
-                .same_remote(&source.url.without_fragment())
-        } else {
-            url.same_remote(&source.url)
-        }
+    let same_source = job.source.as_ref().is_some_and(|url| match job.kind {
+        SourceKind::Authenticated => url == &source.url,
+        _ => url.same_remote(&source.url),
     });
-    if (job.kind == SourceKind::Linked || source.kind == SourceKind::Linked)
+    if (job.kind == SourceKind::Authenticated || source.kind == SourceKind::Authenticated)
         && (job.kind != source.kind || !same_source)
     {
         return ImportReplay::Conflict;
@@ -311,7 +325,9 @@ pub(crate) async fn replay_import<H: HttpTransport, C: Clock>(
     };
     let upstream = match &private_source {
         Some(did) => private_upstream(state, did, grant).await?,
-        None if source.kind == SourceKind::Linked => resolve_linked(&source.url)?,
+        None if source.kind == SourceKind::Authenticated => {
+            authenticated_upstream(&source.url, source.credentials.clone())?
+        }
         None => resolve_public_upstream(state, &source.url)?,
     };
     let upstream = ForkSource::discover(state, &source.url, upstream)
@@ -333,7 +349,9 @@ pub(crate) async fn replay_import<H: HttpTransport, C: Clock>(
             _ => return Ok(false),
         }
     }
-    state.imports.wake(grant.clone());
+    state
+        .imports
+        .wake(grant.clone(), upstream.upstream.into_credentials());
     Ok(true)
 }
 
@@ -362,8 +380,8 @@ async fn populate_from<H: HttpTransport, C: Clock>(
     crate::repos::populate(state, grant, upstream, kind, still_allowed).await
 }
 
-// a private copy is decided before the fetch, and the destination or the source's roster can
-// change while it runs
+// the private copy is checked again at attach because the destination or
+// the source's roster can change during the fetch
 fn attach_allowed(
     index: &knot_index::Index,
     destination: &ReadGrant,
@@ -398,9 +416,6 @@ fn persist(job: &ImportJob, kv: &dyn RepoKv) {
 }
 
 fn fail(kv: &dyn RepoKv, job: &mut ImportJob, reason: String, now: UnixSeconds) {
-    if job.kind == SourceKind::Linked {
-        job.source = job.source.as_ref().map(SourceUrl::without_fragment);
-    }
     job.state = ImportState::Failed;
     job.error = Some(reason);
     job.finished_at = Some(now);
@@ -436,10 +451,26 @@ async fn private_upstream<H: HttpTransport, C: Clock>(
     .ok_or_else(repo_not_found)
 }
 
+#[cfg(test)]
 pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     grant: &ReadGrant,
 ) {
+    run_job(
+        state,
+        ImportWake {
+            grant: grant.clone(),
+            credentials: None,
+        },
+    )
+    .await;
+}
+
+pub(crate) async fn run_job<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    ImportWake { grant, credentials }: ImportWake,
+) {
+    let grant = &grant;
     let repo = grant.repo();
     let Ok(kv) = state.repo_kv(grant) else {
         return;
@@ -476,8 +507,8 @@ pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
         }
         job
     };
-    let linked = job.kind == SourceKind::Linked;
-    let private_copy = job.private_source.is_some() || linked;
+    let authenticated = job.kind == SourceKind::Authenticated;
+    let private_copy = job.private_source.is_some() || authenticated;
     let outcome = async {
         let origin = job
             .source
@@ -485,7 +516,7 @@ pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
             .ok_or_else(|| XrpcError::internal("queued import has no source"))?;
         let upstream = match &job.private_source {
             Some(source) => private_upstream(state, source, grant).await?,
-            None if linked => resolve_linked(origin)?,
+            None if authenticated => authenticated_upstream(origin, credentials)?,
             None => resolve_public_upstream(state, origin)?,
         };
         let source = match job.refs.take() {
@@ -529,9 +560,6 @@ pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
                     job.private_source = None;
                 }
             } else {
-                if linked {
-                    job.source = job.source.as_ref().map(SourceUrl::without_fragment);
-                }
                 job.state = ImportState::Partial;
                 job.error = Some(format!("{} lfs objects are still missing", missing.len()));
             }
@@ -594,6 +622,17 @@ pub(crate) fn recover_jobs(state: &XrpcState<impl HttpTransport, impl Clock>) ->
             None => continue,
         };
         match job.state {
+            // an authenticated import can't resume after a restart, the token is never stored
+            ImportState::Queued | ImportState::Fetching
+                if job.kind == SourceKind::Authenticated =>
+            {
+                fail(
+                    &kv,
+                    &mut job,
+                    "the knot restarted; retry the import with fresh credentials".to_string(),
+                    now,
+                )
+            }
             ImportState::Queued => queued.push(job.repo.clone()),
             ImportState::Fetching => fail(
                 &kv,
@@ -610,26 +649,26 @@ pub(crate) fn recover_jobs(state: &XrpcState<impl HttpTransport, impl Clock>) ->
 pub(crate) fn recover(state: &XrpcState<impl HttpTransport, impl Clock>) {
     recover_jobs(state)
         .into_iter()
-        .for_each(|repo| state.imports.wake(ReadGrant::internal(repo)));
+        .for_each(|repo| state.imports.wake(ReadGrant::internal(repo), None));
 }
 
 const MAX_CONCURRENT_IMPORTS: usize = 4;
 
 pub async fn run<H: HttpTransport, C: Clock>(
     state: Arc<XrpcState<H, C>>,
-    mut wake: mpsc::UnboundedReceiver<ReadGrant>,
+    mut wake: mpsc::UnboundedReceiver<ImportWake>,
     mut shutdown: watch::Receiver<bool>,
 ) {
     recover(&state);
     let mut workers = JoinSet::new();
     loop {
         tokio::select! {
-            grant = wake.recv(), if workers.len() < MAX_CONCURRENT_IMPORTS => match grant {
-                Some(grant) => {
+            job = wake.recv(), if workers.len() < MAX_CONCURRENT_IMPORTS => match job {
+                Some(job) => {
                     let state = Arc::clone(&state);
                     let queue = Arc::clone(&state.imports);
                     workers.spawn(async move {
-                        run_one(&state, &grant).await;
+                        run_job(&state, job).await;
                         queue.processed.fetch_add(1, Ordering::SeqCst);
                     });
                 }
