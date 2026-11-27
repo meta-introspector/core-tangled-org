@@ -323,7 +323,7 @@ impl Notices {
     pub fn send(&self, notice: SpaceNotice) -> Result<(), SpaceNotice> {
         match &notice {
             SpaceNotice::Members(repos, rev) => self.index.notice(repos, rev.as_ref()),
-            SpaceNotice::Gone(repos) => self.index.notice(repos, None),
+            SpaceNotice::Gone(repos) => self.index.gone(repos),
             SpaceNotice::Changed(_) => {}
         }
         self.inbox

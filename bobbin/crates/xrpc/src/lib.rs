@@ -40,7 +40,7 @@ use bobbin_search::{ActorIndex, ActorIndexError, SearchReader};
 use bobbin_slingshot_client::{SlingshotClient, SlingshotError};
 use bobbin_space_sync::{
     NotifyRegistration, PrivateFork, PrivateHit, PrivateReader, ServedScope, ServiceSigner,
-    track_served,
+    track_served, track_updating,
 };
 use bobbin_types::edges::{
     REPO_SOURCE_EDGE_KIND, SUBSCRIPTION_IGNORE_KIND, normalize_legacy_titles,
@@ -272,6 +272,7 @@ pub struct AppState {
     pub limiter: Option<Arc<HeavyLimiter>>,
     pub awaiting: Arc<AwaitLimiter>,
     await_timeout: Duration,
+    update_wait: Duration,
     pub client_address: Arc<ClientAddress>,
     pub settlements: Arc<Settlements>,
     pub invites: Arc<InviteIndex>,
@@ -330,6 +331,7 @@ impl AppState {
             limiter: None,
             awaiting: Arc::new(AwaitLimiter::new(MaxAwaiting::default())),
             await_timeout: AWAIT_RECORD_TIMEOUT,
+            update_wait: SPACE_UPDATE_WAIT,
             client_address: Arc::new(ClientAddress::default()),
             settlements: Arc::new(Settlements::new()),
             invites: Arc::new(InviteIndex::new()),
@@ -388,6 +390,11 @@ impl AppState {
 
     pub fn with_await_timeout(mut self, timeout: Duration) -> Self {
         self.await_timeout = timeout;
+        self
+    }
+
+    pub fn with_update_wait(mut self, wait: Duration) -> Self {
+        self.update_wait = wait;
         self
     }
 
@@ -783,6 +790,10 @@ pub fn router_and_served(state: AppState) -> (Router, Vec<String>) {
         .on_failure(LatencyFreeTrace);
     let router = routes
         .router
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            wait_for_roster,
+        ))
         .layer(middleware::from_fn(no_store_served))
         .layer(middleware::from_fn_with_state(
             state.clone(),
@@ -1248,6 +1259,8 @@ pub enum XrpcError {
     Warming,
     #[error("record has not been ingested yet")]
     NotSettled,
+    #[error("this repository is updating, try again")]
+    SpaceUpdating,
     #[error("not implemented: {0}")]
     NotImplemented(&'static str),
 }
@@ -1278,6 +1291,7 @@ impl IntoResponse for XrpcError {
             Self::Overloaded => (StatusCode::SERVICE_UNAVAILABLE, "Overloaded"),
             Self::Warming => (StatusCode::SERVICE_UNAVAILABLE, "Warming"),
             Self::NotSettled => (StatusCode::GATEWAY_TIMEOUT, "NotSettled"),
+            Self::SpaceUpdating => (StatusCode::SERVICE_UNAVAILABLE, "SpaceUpdating"),
             Self::NotImplemented(_) => (StatusCode::NOT_IMPLEMENTED, "MethodNotImplemented"),
         };
         let body = ErrorBody {
@@ -2096,6 +2110,7 @@ fn drop_unhydratable<V>(
             | XrpcError::Overloaded
             | XrpcError::Warming
             | XrpcError::NotSettled
+            | XrpcError::SpaceUpdating
             | XrpcError::AuthRequired(_)
             | XrpcError::NotImplemented(_)),
         ) => Err(err),
@@ -3988,6 +4003,8 @@ async fn get_coverage(State(state): State<AppState>) -> Json<CoverageEnvelope> {
 // enough for a write to travel pds -> relay -> indexer -> bobbin, plus slack
 // for a slow hop
 const AWAIT_RECORD_TIMEOUT: Duration = Duration::from_secs(5);
+/// how long a member waits for a pull to reach a change to who may read
+const SPACE_UPDATE_WAIT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Deserialize)]
 struct AwaitRecordQuery {
@@ -4308,6 +4325,34 @@ async fn track_visibility(request: Request, next: Next) -> Response {
 async fn no_store_served(request: Request, next: Next) -> Response {
     let (response, served) = track_served(next.run(request)).await;
     if served { no_store(response) } else { response }
+}
+
+// a member kept out of a space only while its roster changes is asked again once a pull reaches
+// the change, and answered from the new roster. a stranger is never kept waiting
+async fn wait_for_roster(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    if request.method() != Method::GET {
+        return next.run(request).await;
+    }
+    let (mut parts, body) = request.into_parts();
+    parts.extensions.insert(auth::Memo::default());
+    let again = Request::from_parts(parts.clone(), Body::empty());
+    let request = Request::from_parts(parts, body);
+    let (response, updating) = track_updating(next.clone().run(request)).await;
+    if updating.is_empty() {
+        return response;
+    }
+    let settled = updating
+        .iter()
+        .map(|(repo, viewer)| state.private.updated(repo, viewer));
+    let _ = tokio::time::timeout(state.update_wait, futures::future::join_all(settled)).await;
+    let (response, updating) = track_updating(next.run(again)).await;
+    match updating.is_empty() {
+        true => response,
+        false => {
+            Visibility::Private.resolve();
+            no_store(XrpcError::SpaceUpdating.into_response())
+        }
+    }
 }
 
 // shared caches skip requests with authorization but not ones naming the viewer another way.

@@ -93,6 +93,11 @@ enum Step {
     Check,
 }
 
+/// a 503 that tells a member the repo's roster is changing
+fn told_updating(answer: &(StatusCode, Vec<(String, String)>, String)) -> bool {
+    answer.0 == StatusCode::SERVICE_UNAVAILABLE && answer.2.contains("\"SpaceUpdating\"")
+}
+
 fn tid(n: u64) -> String {
     let value = (TID_BASE + n) << 10;
     (0..13)
@@ -155,6 +160,8 @@ struct Pull {
     live: bool,
     owner: Who,
     members: BTreeSet<&'static str>,
+    /// the knot changed while bobbin pulled, so its roster may hold either side of the change
+    raced: bool,
 }
 
 /// the knot, pocket and hydrant in one. the oracle reads only this
@@ -179,6 +186,7 @@ struct Knot {
     events: u64,
     pulled: Option<Pull>,
     heard_change: u64,
+    heard_gone: u64,
     /// the lease end bobbin last read from a listing
     seen_expiry: Option<u64>,
 }
@@ -242,6 +250,7 @@ impl Knot {
     /// bobbin drops the space and its claim, and has to ask pocket again if it takes it back
     fn told_gone(&mut self) {
         self.told_changed();
+        self.heard_gone = self.events;
         self.vouched = None;
     }
 
@@ -360,6 +369,7 @@ impl Knot {
                     live: self.live(),
                     owner: self.owner,
                     members: self.members(),
+                    raced: false,
                 });
                 let ops: Vec<_> = self
                     .log
@@ -505,6 +515,7 @@ impl Model {
             events: 0,
             pulled: None,
             heard_change: 0,
+            heard_gone: 0,
             seen_expiry: None,
         }));
         let (answers, at) = (Arc::clone(&knot), Arc::clone(&clock));
@@ -554,7 +565,10 @@ impl Model {
     ) -> Bobbin {
         let index = Arc::new(PrivateIndex::with_clock(Arc::clone(clock) as Arc<dyn Clock>));
         let reader = index.reader();
-        let world = world_with(move |state| state.with_private(reader)).await;
+        // a pull never lands while a route waits here, so the wait would only slow every case
+        let world =
+            world_with(move |state| state.with_private(reader).with_update_wait(Duration::ZERO))
+                .await;
         if published {
             common::claim_in(&world.claims, PRIVATE, OWNER, "shell-cove");
         }
@@ -698,6 +712,9 @@ impl Model {
             },
         );
         if let Some(landed) = landed {
+            if let Some(pull) = self.knot.lock().unwrap().pulled.as_mut() {
+                pull.raced = true;
+            }
             self.record(landed);
         }
     }
@@ -899,11 +916,46 @@ impl Model {
         }
     }
 
+    /// the owner and roster bobbin last pulled, when a roster change it heard of since keeps them
+    /// out only until a pull reaches it
+    fn updating(&self, held: bool) -> Option<(Who, BTreeSet<&'static str>)> {
+        let knot = self.knot.lock().unwrap();
+        let leased = knot.seen_expiry.is_some_and(|until| self.now() < until);
+        knot.pulled
+            .as_ref()
+            .filter(|pull| {
+                held && leased
+                    && pull.live
+                    && !pull.raced
+                    && knot.heard_gone < pull.at
+                    && pull.at < knot.heard_change
+                    && knot.vouched == Some(pull.owner)
+            })
+            .map(|pull| (pull.owner, pull.members.clone()))
+    }
+
+    /// someone bobbin may tell the repo is updating, because they were in the roster it pulled
+    fn knew(&self, who: Option<Who>) -> bool {
+        let Some(who) = who else { return false };
+        match &self.knot.lock().unwrap().pulled {
+            Some(pull) if !pull.raced => pull.members.contains(who.did()),
+            _ => self
+                .versions
+                .iter()
+                .any(|version| version.members.contains(who.did())),
+        }
+    }
+
     async fn check_routes(&self) {
         if self.published() {
             return;
         }
         let w = &self.bobbin.world;
+        let held = self
+            .bobbin
+            .index
+            .contains(&Did::new_owned(PRIVATE).unwrap());
+        let updating = self.updating(held);
         let slingshot_down = self
             .slingshot_down
             .load(std::sync::atomic::Ordering::SeqCst);
@@ -914,8 +966,14 @@ impl Model {
             Some(Who::Stranger),
         ] {
             let reads = self.reads(who).await;
+            let waits = who.is_some_and(|who| {
+                updating
+                    .as_ref()
+                    .is_some_and(|(_, roster)| roster.contains(who.did()))
+            });
+            let knew = self.knew(who);
             let signer = who.map(|who| who.signer(w));
-            let label = format!("{who:?} reads={reads}\n{}", self.trail());
+            let label = format!("{who:?} reads={reads} waits={waits}\n{}", self.trail());
 
             let repo = w.get(GET_REPO, &format!("repoDid={PRIVATE}"), signer).await;
             if reads {
@@ -926,12 +984,13 @@ impl Model {
                     "getRepo {label}"
                 );
             } else {
-                let missing = w.get(GET_REPO, &format!("repoDid={UNKNOWN}"), signer).await;
-                assert_eq!(
-                    snapshot(repo, PRIVATE).await,
-                    snapshot(missing, UNKNOWN).await,
-                    "getRepo {label}"
-                );
+                let repo = snapshot(repo, PRIVATE).await;
+                // in the old roster during a roster change: updating, never missing
+                assert!(!waits || told_updating(&repo), "getRepo is missing {label}");
+                if !(knew && told_updating(&repo)) {
+                    let missing = w.get(GET_REPO, &format!("repoDid={UNKNOWN}"), signer).await;
+                    assert_eq!(repo, snapshot(missing, UNKNOWN).await, "getRepo {label}");
+                }
             }
 
             let resolve = |did: &'static str| async move {
@@ -951,8 +1010,14 @@ impl Model {
                 let gone_first = resolve(GONE).await;
                 let hidden = resolve(PRIVATE).await;
                 let gone_after = resolve(GONE).await;
-                assert_eq!(hidden, gone_first, "resolveActor {label}");
-                assert_eq!(hidden, gone_after, "resolveActor {label}");
+                assert!(
+                    !waits || told_updating(&hidden),
+                    "resolveActor is missing {label}"
+                );
+                if !(knew && told_updating(&hidden)) {
+                    assert_eq!(hidden, gone_first, "resolveActor {label}");
+                    assert_eq!(hidden, gone_after, "resolveActor {label}");
+                }
             }
 
             let manifest = format!("at://{PRIVATE}/{MANIFEST}/self");
@@ -960,12 +1025,23 @@ impl Model {
                 let listed = w
                     .get(LIST_REPOS, &format!("subject={}", subject.did()), signer)
                     .await;
-                let body = to_bytes(listed.into_body(), 1 << 20).await.unwrap();
-                let body: Value = serde_json::from_slice(&body).unwrap();
+                let listed = snapshot(listed, PRIVATE).await;
+                let body: Value = serde_json::from_str(&listed.2).unwrap();
                 let shown = body["items"]
                     .as_array()
                     .is_some_and(|items| items.iter().any(|item| item["uri"] == manifest));
                 assert!(!shown || reads, "listRepos {subject:?} {label}");
+                assert!(
+                    knew || !told_updating(&listed),
+                    "listRepos {subject:?} {label}"
+                );
+                let owns = updating
+                    .as_ref()
+                    .is_some_and(|(owner, _)| *owner == subject);
+                assert!(
+                    !(waits && owns) || told_updating(&listed),
+                    "listRepos {subject:?} leaves it out {label}"
+                );
             }
 
             let Some(signer) = signer else { continue };

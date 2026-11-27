@@ -2,11 +2,18 @@ use std::future::Future;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
+use jacquard_common::DefaultStr;
+use jacquard_common::types::did::Did;
+use parking_lot::Mutex;
+
 const SERVED: u8 = 1;
 const SEALED: u8 = 2;
 
+pub type Updating = (Did<DefaultStr>, Did<DefaultStr>);
+
 tokio::task_local! {
     static SCOPE: Arc<AtomicU8>;
+    static UPDATING: Arc<Mutex<Vec<Updating>>>;
 }
 
 /// once `work` returns nobody is admitted unless `work` admitted someone. a lazy body or a
@@ -18,21 +25,42 @@ pub async fn track_served<F: Future>(work: F) -> (F::Output, bool) {
     (output, state & SERVED != 0)
 }
 
-/// the scope of the running request, taken while its handler runs
+/// members locked out only by a roster change, worth asking again once it settles
+pub async fn track_updating<F: Future>(work: F) -> (F::Output, Vec<Updating>) {
+    let updating = Arc::default();
+    let output = UPDATING.scope(Arc::clone(&updating), work).await;
+    let updating = std::mem::take(&mut *updating.lock());
+    (output, updating)
+}
+
+/// the scope of the running request, captured while its handler runs
 #[derive(Clone)]
-pub struct ServedScope(Option<Arc<AtomicU8>>);
+pub struct ServedScope(Option<Arc<AtomicU8>>, Option<Arc<Mutex<Vec<Updating>>>>);
 
 impl ServedScope {
     pub fn current() -> Self {
-        Self(SCOPE.try_with(Arc::clone).ok())
+        Self(
+            SCOPE.try_with(Arc::clone).ok(),
+            UPDATING.try_with(Arc::clone).ok(),
+        )
     }
 
     pub async fn carry<F: Future>(self, work: F) -> F::Output {
+        let work = async move {
+            match self.1 {
+                Some(updating) => UPDATING.scope(updating, work).await,
+                None => work.await,
+            }
+        };
         match self.0 {
             Some(scope) => SCOPE.scope(scope, work).await,
             None => work.await,
         }
     }
+}
+
+pub(crate) fn updating(repo: &Did<DefaultStr>, viewer: &Did<DefaultStr>) {
+    let _ = UPDATING.try_with(|updating| updating.lock().push((repo.clone(), viewer.clone())));
 }
 
 // once sealed the headers are out, only an answer that is already no-store lets anyone in

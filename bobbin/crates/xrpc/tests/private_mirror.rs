@@ -1762,6 +1762,90 @@ async fn a_member_waiting_while_a_change_is_pulled_hears_the_record() {
     }
 }
 
+/// the private reads, each asked the way the owner asks
+async fn reads_by(
+    w: &World,
+    viewer: &ServiceSigner,
+) -> Vec<(StatusCode, Vec<(String, String)>, String)> {
+    let reads = owner_reads();
+    let asks = reads.iter().map(|(route, query)| async move {
+        snapshot(w.get(route, query, Some(viewer)).await, PRIVATE).await
+    });
+    futures::future::join_all(asks).await
+}
+
+fn changing_roster(w: &World) -> Did<DefaultStr> {
+    let repo = Did::new_owned(PRIVATE).unwrap();
+    let rev = |rev: &str| jacquard_common::types::tid::Tid::new(rev).unwrap();
+    w.private.set_watermark(&repo, rev("3kzzzzzzzzzz2"));
+    w.private
+        .notice(std::slice::from_ref(&repo), Some(&rev("3lzzzzzzzzzz2")));
+    repo
+}
+
+fn pulled_past_the_change(w: &World, repo: &Did<DefaultStr>) {
+    let rev = jacquard_common::types::tid::Tid::new("3lzzzzzzzzzz2").unwrap();
+    w.private.set_watermark(repo, rev);
+}
+
+#[tokio::test]
+async fn a_member_asking_while_the_roster_changes_is_answered_once_the_pull_lands() {
+    let w = world().await;
+    let settled = reads_by(&w, &w.owner).await;
+    let repo = changing_roster(&w);
+    let (answers, ()) = tokio::join!(reads_by(&w, &w.owner), async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        pulled_past_the_change(&w, &repo);
+    });
+    for (((route, _), settled), answer) in owner_reads().iter().zip(&settled).zip(&answers) {
+        assert_ne!(answer.0, StatusCode::NOT_FOUND, "{route}");
+        assert_eq!(answer.0, settled.0, "{route}");
+    }
+}
+
+#[tokio::test]
+async fn a_member_removed_while_waiting_is_answered_like_a_stranger() {
+    let w = world().await;
+    let stranger = reads_by(&w, &w.stranger).await;
+    let repo = changing_roster(&w);
+    let (answers, ()) = tokio::join!(reads_by(&w, &w.helper), async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        w.private.delete_record(
+            &repo,
+            &bobbin_testkit::nsid("org.tangled.graph.collaborator"),
+            &bobbin_testkit::rkey(HELPER),
+        );
+        pulled_past_the_change(&w, &repo);
+    });
+    for (((route, _), stranger), answer) in owner_reads().iter().zip(&stranger).zip(&answers) {
+        assert_eq!(answer, stranger, "{route}");
+    }
+}
+
+#[tokio::test]
+async fn a_member_whose_pull_never_lands_hears_the_repo_is_updating() {
+    let w = world().await;
+    changing_roster(&w);
+    for (route, answer) in owner_reads().iter().zip(reads_by(&w, &w.owner).await) {
+        let body: Value = serde_json::from_str(&answer.2).unwrap();
+        assert_eq!(answer.0, StatusCode::SERVICE_UNAVAILABLE, "{route:?}");
+        assert_eq!(body["error"], "SpaceUpdating", "{route:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_stranger_hears_nothing_while_the_roster_changes() {
+    let w = world().await;
+    let settled = reads_by(&w, &w.stranger).await;
+    changing_roster(&w);
+    let started = Instant::now();
+    let answers = reads_by(&w, &w.stranger).await;
+    assert!(started.elapsed() < Duration::from_secs(1));
+    for (((route, _), settled), answer) in owner_reads().iter().zip(&settled).zip(&answers) {
+        assert_eq!(answer, settled, "{route}");
+    }
+}
+
 async fn awaited(w: &World, repo: &str, viewer: Option<&ServiceSigner>) -> Response<Body> {
     let query = format!("uri=at://{repo}/org.tangled.track.ticket/3knew");
     w.get("org.tangled.bobbin.awaitRecord", &query, viewer)

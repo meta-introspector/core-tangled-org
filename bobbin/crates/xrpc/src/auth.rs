@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use axum::extract::{FromRequestParts, MatchedPath};
 use axum::http::HeaderMap;
@@ -166,6 +166,10 @@ impl Private {
     pub(crate) async fn settles(&self, repo: &Did<DefaultStr>, viewer: Option<&Verified>) -> bool {
         self.0.settles(repo, viewer.map(Verified::did)).await
     }
+
+    pub(crate) async fn updated(&self, repo: &Did<DefaultStr>, viewer: &Did<DefaultStr>) {
+        self.0.updated(repo, viewer).await
+    }
 }
 
 fn mark_private<T>(result: Option<T>) -> Option<T> {
@@ -245,11 +249,19 @@ fn refused(why: impl std::fmt::Display) -> XrpcError {
     XrpcError::AuthRequired(why.to_string())
 }
 
+/// the verified caller is kept on the request because a retry would fail the jti replay check
+#[derive(Clone, Default)]
+pub(crate) struct Memo(Arc<OnceLock<Verified>>);
+
 // only a missing header reads as anonymous, a broken one is refused
 async fn service_auth(parts: &Parts, state: &AppState) -> Result<Option<Verified>, XrpcError> {
     let Some(bearer) = bearer_of(&parts.headers) else {
         return Ok(None);
     };
+    let memo = parts.extensions.get::<Memo>();
+    if let Some(caller) = memo.and_then(|memo| memo.0.get()) {
+        return Ok(Some(caller.clone()));
+    }
     let token = bearer.map_err(refused)?;
     let route = parts
         .extensions
@@ -288,5 +300,8 @@ async fn service_auth(parts: &Parts, state: &AppState) -> Result<Option<Verified
         .check_and_insert(ReplayKey::new(iss.clone(), aud, jti), passed.retain_until)
         .await
         .map_err(refused)?;
+    if let Some(memo) = memo {
+        let _ = memo.0.set(Verified(iss.clone()));
+    }
     Ok(Some(Verified(iss)))
 }

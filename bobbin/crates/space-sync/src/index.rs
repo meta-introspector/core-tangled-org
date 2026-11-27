@@ -17,7 +17,7 @@ use parking_lot::RwLock;
 use tokio::sync::Notify;
 use url::Url;
 
-use crate::served::admit;
+use crate::served::{self, admit};
 
 const MAX_RECORDS_PER_SPACE: usize = 10_000;
 const MAX_RECORDS_TOTAL: usize = 100_000;
@@ -44,6 +44,7 @@ pub type Claims = Vec<(Did<DefaultStr>, (Did<DefaultStr>, String))>;
 
 #[derive(Debug)]
 struct PrivateSpace {
+    repo: Did<DefaultStr>,
     origin: Url,
     expires_at: Option<DateTime<Utc>>,
     watermark: Option<Tid>,
@@ -58,15 +59,17 @@ struct PrivateSpace {
     derived: Derived,
     noticed: u64,
     synced: u64,
-    /// the newest commit the knot said changed who may read
     awaiting: Option<Tid>,
+    /// gone spaces are not waited on. they stay locked until the worker drops them
+    gone: bool,
     synced_at: Option<DateTime<Utc>>,
     held: Vec<Settlement>,
 }
 
 impl PrivateSpace {
-    fn new(origin: Url, expires_at: Option<DateTime<Utc>>) -> Self {
+    fn new(repo: Did<DefaultStr>, origin: Url, expires_at: Option<DateTime<Utc>>) -> Self {
         Self {
+            repo,
             origin,
             expires_at,
             watermark: None,
@@ -82,6 +85,7 @@ impl PrivateSpace {
             noticed: 0,
             synced: 0,
             awaiting: None,
+            gone: false,
             synced_at: None,
             held: Vec::new(),
         }
@@ -89,14 +93,22 @@ impl PrivateSpace {
 
     // letting a viewer in marks the request, and a marked request is answered no-store
     fn member(&self, viewer: Option<&Did<DefaultStr>>, now: DateTime<Utc>) -> Option<Member<'_>> {
+        if let Some(viewer) = viewer.filter(|_| self.updating(viewer, now)) {
+            served::updating(&self.repo, viewer);
+        }
         (self.readable(viewer, now) && admit()).then_some(Member(self))
+    }
+
+    /// a permitted viewer waits out a pending roster change, except on a gone space
+    fn updating(&self, viewer: Option<&Did<DefaultStr>>, now: DateTime<Utc>) -> bool {
+        self.may_wait(viewer, now) && !self.settled() && !self.gone
     }
 
     fn readable(&self, viewer: Option<&Did<DefaultStr>>, now: DateTime<Utc>) -> bool {
         self.may_wait(viewer, now) && self.settled()
     }
 
-    /// a member's rights as the index last read them, which a pending change can still take away
+    /// rights as the index last read them. a pending change can still take them away
     fn may_wait(&self, viewer: Option<&Did<DefaultStr>>, now: DateTime<Utc>) -> bool {
         let permitted = match viewer.zip(self.owner.as_ref()) {
             Some((viewer, owner)) if viewer == owner => true,
@@ -107,7 +119,7 @@ impl PrivateSpace {
         permitted && live && self.claimed()
     }
 
-    // a change to who may read could be a removal, so nobody reads until a pull gets past it
+    // a roster change might be a removal. nobody reads until a pull gets past it
     fn settled(&self) -> bool {
         self.noticed == self.synced && self.awaiting.as_ref().is_none_or(|rev| self.read_past(rev))
     }
@@ -120,6 +132,7 @@ impl PrivateSpace {
 
     fn release_held(&mut self, settlements: &Settlements, settled: &Notify) {
         if self.settled() {
+            self.gone = false;
             self.held
                 .drain(..)
                 .for_each(|settlement| settlements.settle(settlement));
@@ -134,7 +147,7 @@ impl PrivateSpace {
         }
     }
 
-    // a knot's manifest can name anyone as owner without their consent
+    // a knot's manifest can list anyone as owner without their consent
     fn claimed(&self) -> bool {
         match (&self.claimed, &self.owner, &self.slug) {
             (Some((owner, slug)), Some(manifest_owner), Some(manifest_slug)) => {
@@ -251,11 +264,11 @@ impl<'a> Member<'a> {
 }
 
 pub struct PrivateIndex {
-    // a lease ends on this clock even before the worker gets around to dropping its space
+    // leases expire on this clock. reads stop at expiry even before the sweep drops the space
     clock: Arc<dyn Clock>,
     spaces: RwLock<HashMap<Did<DefaultStr>, PrivateSpace>>,
     by_member: RwLock<HashMap<Did<DefaultStr>, BTreeSet<Did<DefaultStr>>>>,
-    /// kept off the shared `Settlements` because non-members watch it
+    /// separate from the shared `Settlements` because non-members watch it
     settlements: Arc<Settlements>,
     settled: Notify,
 }
@@ -395,8 +408,8 @@ impl PrivateIndex {
         )
     }
 
-    /// lets nobody in. once the record settles ask [`PrivateReader::settles`], rights can end
-    /// while it waits
+    /// a viewer without rights gets no watch. rights can also end while it waits, and
+    /// [`PrivateReader::settles`] has to be asked once the record lands
     pub fn watch(
         &self,
         repo: &Did<DefaultStr>,
@@ -528,7 +541,7 @@ impl PrivateIndex {
         space.listed = members;
     }
 
-    // a declaration names one repo, so proving one claim drops any other on its name
+    // a declaration is for one repo, so proving one claim drops any other on its name
     pub fn claim(&self, repo: &Did<DefaultStr>, owner: Did<DefaultStr>, slug: String) {
         let mut spaces = self.spaces.write();
         let name = (owner, slug);
@@ -576,7 +589,7 @@ impl PrivateIndex {
         let mut spaces = self.spaces.write();
         let space = spaces
             .entry(repo.clone())
-            .or_insert_with(|| PrivateSpace::new(origin.clone(), expires_at));
+            .or_insert_with(|| PrivateSpace::new(repo.clone(), origin.clone(), expires_at));
         space.origin = origin;
         space.expires_at = expires_at;
     }
@@ -642,8 +655,8 @@ impl PrivateIndex {
         }
     }
 
-    /// a change to who may read, made in `rev`. one without a rev waits for a pull that starts
-    /// after it
+    /// a change to who may read, made at `rev`. with no rev, a sync has to start after this
+    /// call and land first
     pub fn notice(&self, repos: &[Did<DefaultStr>], rev: Option<&Tid>) {
         let mut spaces = self.spaces.write();
         for repo in repos {
@@ -666,7 +679,19 @@ impl PrivateIndex {
         }
     }
 
-    /// what [`Self::caught_up`] takes once a sync started now has landed
+    /// locks these spaces for everyone until they're dropped
+    pub fn gone(&self, repos: &[Did<DefaultStr>]) {
+        let mut spaces = self.spaces.write();
+        for repo in repos {
+            if let Some(space) = spaces.get_mut(repo) {
+                space.noticed += 1;
+                space.gone = true;
+            }
+        }
+        self.settled.notify_waiters();
+    }
+
+    /// get this before a sync starts, then pass it to `caught_up` once the sync lands
     pub fn noticed(&self, repo: &Did<DefaultStr>) -> u64 {
         self.spaces
             .read()
@@ -705,6 +730,7 @@ impl PrivateIndex {
         if let Some(mut space) = self.spaces.write().remove(repo) {
             self.unlist(repo, &mut space);
         }
+        self.settled.notify_waiters();
     }
 
     pub fn origin(&self, repo: &Did<DefaultStr>) -> Option<Url> {
@@ -865,7 +891,7 @@ impl PrivateReader {
         self.0.watch(repo, viewer, uri, cid)
     }
 
-    /// whether the viewer may read once no change to who may read is pending. waits for that
+    /// waits out a pending roster change, then says whether the viewer may read
     pub async fn settles(&self, repo: &Did<DefaultStr>, viewer: Option<&Did<DefaultStr>>) -> bool {
         loop {
             let settled = self.0.settled.notified();
@@ -883,6 +909,24 @@ impl PrivateReader {
                 Some(false) => settled.await,
                 None => return false,
             }
+        }
+    }
+
+    pub async fn updated(&self, repo: &Did<DefaultStr>, viewer: &Did<DefaultStr>) {
+        loop {
+            let settled = self.0.settled.notified();
+            tokio::pin!(settled);
+            settled.as_mut().enable();
+            let updating = self
+                .0
+                .spaces
+                .read()
+                .get(repo)
+                .is_some_and(|space| space.updating(Some(viewer), self.0.now()));
+            if !updating {
+                return;
+            }
+            settled.await;
         }
     }
 
