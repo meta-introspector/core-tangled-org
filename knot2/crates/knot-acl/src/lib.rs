@@ -15,7 +15,7 @@ mod viewer;
 pub use lfs::{Lfs, RepoLfs, RepoLfsWriter};
 pub use repos::{
     ContributeGrant, PushGrant, ReadGrant, Repos, Social, fork_import_grant, push_grant,
-    read_grant, read_grant_by_path,
+    read_grant, read_grant_by_path, still_pushes,
 };
 pub use viewer::{
     Admitted, IndexerRefused, ListedIndexer, Member, NamedSpindle, Viewer, knot_indexer,

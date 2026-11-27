@@ -17,7 +17,7 @@ mod common;
 
 use common::{
     Accounts, OWNER_DID, OWNER_HANDLE, PRIVATE_DID, claim_ready, exec_offering_only, forever, git,
-    git_ssh, keygen, launch_naming_indexers, push, seed_work, ssh_exec_as, url,
+    git_ssh, held_receive, keygen, launch_naming_indexers, push, seed_work, ssh_exec_as, url,
 };
 
 const PUBLIC_DID: &str = "did:plc:squid";
@@ -49,6 +49,7 @@ struct Cove {
     index: Arc<Index>,
     signer: K256Signer,
     roster_cob: knot_types::CobId,
+    blocklist_cob: knot_types::CobId,
     owner_key: String,
     member_key: String,
     blocked_key: String,
@@ -133,7 +134,7 @@ async fn cove() -> Cove {
             at(1),
         )
         .unwrap();
-    store
+    let blocklist = store
         .create(
             &knot_home,
             &BlocklistChange::Add(grant(BLOCKED)),
@@ -257,6 +258,7 @@ async fn cove() -> Cove {
         index,
         signer,
         roster_cob: created.object,
+        blocklist_cob: blocklist.object,
         owner_key,
         member_key,
         blocked_key,
@@ -517,6 +519,110 @@ async fn removing_a_collaborator_immediately_turns_every_ssh_service_into_the_mi
             );
         }
     }
+}
+
+const ZERO_OID: &str = "0000000000000000000000000000000000000000";
+
+fn pkt(line: &str) -> Vec<u8> {
+    format!("{:04x}{line}", line.len() + 4).into_bytes()
+}
+
+impl Cove {
+    fn remove_member(&self) {
+        let private = RepoDid::new(PRIVATE_DID).unwrap();
+        CobStore::new(&self.layout.open(&private).unwrap())
+            .update(
+                &CobHome::from(&private),
+                self.roster_cob,
+                &CollaboratorsChange::Remove(Removal {
+                    subject: account(MEMBER),
+                }),
+                &self.signer,
+                UnixSeconds::new(10),
+            )
+            .unwrap();
+        self.index.refresh_collaborators(&private).unwrap();
+    }
+
+    fn ban_member(&self) {
+        let meta = Repo::open(self.scratch.path().join("meta")).unwrap();
+        CobStore::new(&meta)
+            .update(
+                &CobHome::from(&KnotId::new("did:web:nel.pet").unwrap()),
+                self.blocklist_cob,
+                &BlocklistChange::Add(Grant {
+                    subject: account(MEMBER),
+                    added_by: account(OWNER_DID),
+                    created_at: UnixSeconds::new(10),
+                }),
+                &self.signer,
+                UnixSeconds::new(10),
+            )
+            .unwrap();
+        self.index.refresh_blocklist().unwrap();
+    }
+
+    fn side(&self) -> Option<knot_types::Oid> {
+        let private = RepoDid::new(PRIVATE_DID).unwrap();
+        let side = knot_types::RefName::new("refs/heads/side").unwrap();
+        self.layout.open(&private).unwrap().find_ref(&side).unwrap()
+    }
+}
+
+// a held push lands nothing once its pusher lost the right, and answers like a fresh one would
+async fn assert_a_held_push_is_refused(revoke: impl FnOnce(&Cove)) {
+    let cove = cove().await;
+    let work = cove.scratch.path().join("work");
+    let head = cove.seed().await;
+    let (ok, out) = push(
+        &work,
+        &cove.url(PRIVATE_DID),
+        &cove.owner_key,
+        &["main:side"],
+    )
+    .await;
+    assert!(
+        ok,
+        "the owner makes a branch for the member to delete:\n{out}"
+    );
+    let command = format!("git-receive-pack '/{PRIVATE_DID}'");
+    let body = [
+        pkt(&format!(
+            "{head} {ZERO_OID} refs/heads/side\0report-status delete-refs\n"
+        )),
+        b"0000".to_vec(),
+    ]
+    .concat();
+    let held = held_receive(
+        &cove.member_key,
+        cove.port,
+        command.clone(),
+        || revoke(&cove),
+        body,
+    )
+    .await;
+
+    assert_eq!(
+        cove.side().map(|oid| oid.to_string()),
+        Some(head),
+        "the branch survives a push whose pusher lost the right while holding it"
+    );
+    let (code, _, stderr) = exec_offering_only("git", &cove.member_key, cove.port, command).await;
+    assert_eq!(
+        held,
+        (code, stderr),
+        "a held push is refused like a fresh one"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_push_held_at_the_advertisement_lands_nothing_after_its_pusher_is_removed() {
+    assert_a_held_push_is_refused(Cove::remove_member).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_push_held_at_the_advertisement_lands_nothing_after_its_pusher_is_banned() {
+    assert_a_held_push_is_refused(Cove::ban_member).await;
 }
 
 impl Cove {

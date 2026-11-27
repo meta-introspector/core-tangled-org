@@ -194,6 +194,15 @@ pub fn read_grant_by_path(
     }
 }
 
+// a push grant is taken before the body arrives, so this rereads it right before the refs move
+pub fn still_pushes(acl: &impl Acl, index: &Index, grant: &PushGrant) -> bool {
+    if index.ensure_collaborators(grant.repo()).is_err() {
+        return false;
+    }
+    matches!(index.visibility_of(grant.repo()), Resolved::Ready(Some(_)))
+        && push_grant(acl, index, grant.read(), grant.pusher()).is_some()
+}
+
 pub fn push_grant(
     acl: &impl Acl,
     index: &Index,

@@ -13,7 +13,7 @@ use futures::TryStreamExt;
 use knot_acl::{PushGrant, ReadGrant, Viewer};
 use knot_messages::{ErrorKey, HttpMessages};
 use knot_pack::{PackError, PackReceiver, ReceivedPack, RepoTarget, SocketPeer};
-use knot_receive::{Push, land};
+use knot_receive::{Landed, Push, land};
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{ActorId, ObjectFormat};
 use tokio_util::io::{StreamReader, SyncIoBridge};
@@ -62,8 +62,8 @@ async fn serve_advertisement<H: HttpTransport, C: Clock>(
     headers: &HeaderMap,
 ) -> Response {
     let resolve = |viewer: Viewer| async move { resolve_target(state, &target, &viewer) };
-    let pushing = match authorized_pusher(state, peer, headers, resolve).await {
-        Ok(pushing) => pushing,
+    let (pushing, _) = match authorized_pusher(state, peer, headers, resolve).await {
+        Ok(authorized) => authorized,
         Err(response) => return *response,
     };
     let repos = state.repos.clone();
@@ -133,7 +133,7 @@ async fn receive_did<H: HttpTransport, C: Clock>(
 
 async fn serve_receive<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
-    pushing: PushGrant,
+    (pushing, viewer): (PushGrant, Viewer),
     body: Body,
 ) -> Response {
     let knot_actor = match state.secrets.public_key(&state.knot_did) {
@@ -186,9 +186,14 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
         return git_response(RESULT, Vec::new());
     }
 
+    let live = Arc::clone(state);
     let landed = land(Push {
         repos: &state.repos,
         grant: &pushing,
+        still_pushes: Arc::new(move |grant: &PushGrant| {
+            let acl = knot_acl::KnotAcl::new(&live.admins, live.admission, &live.index);
+            knot_acl::still_pushes(&acl, &live.index, grant)
+        }),
         received,
         limits: state.pack_limits,
         knot_actor,
@@ -205,7 +210,20 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
     })
     .await;
     match landed {
-        Ok(framed) => git_response(RESULT, framed),
+        Ok(Landed::Report(framed)) => git_response(RESULT, framed),
+        Ok(Landed::Revoked) => {
+            tracing::warn!(
+                repo = pushing.repo().as_str(),
+                "HTTP push revoked while it was held"
+            );
+            let target = RepoTarget::Did(pushing.repo().clone());
+            match resolve_target(state, &target, &viewer) {
+                Ok(_) => {
+                    XrpcError::forbidden(state.catalog.http.push_denied.text()).into_response()
+                }
+                Err(error) => error.into_response(),
+            }
+        }
         Err(error) => {
             tracing::warn!(repo = pushing.repo().as_str(), %error, "HTTP receive-pack failed");
             error.into_response()
@@ -248,7 +266,7 @@ async fn authorized_pusher<H, C, F>(
     peer: SocketPeer,
     headers: &HeaderMap,
     resolve: impl FnOnce(Viewer) -> F,
-) -> Result<PushGrant, Box<Response>>
+) -> Result<(PushGrant, Viewer), Box<Response>>
 where
     H: HttpTransport,
     C: Clock,
@@ -257,12 +275,13 @@ where
     let (actor, viewer) = authenticate_pusher(state, peer, headers)
         .await
         .map_err(|error| Box::new(challenge(error)))?;
-    let read = resolve(viewer)
+    let read = resolve(viewer.clone())
         .await
         .map_err(|error| Box::new(error.into_response()))?;
     let denied = state.catalog.http.push_denied.text();
     authorize_push(state, &actor, &read, &denied)
         .await
+        .map(|pushing| (pushing, viewer))
         .map_err(|error| Box::new(error.into_response()))
 }
 

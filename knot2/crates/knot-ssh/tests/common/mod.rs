@@ -415,6 +415,50 @@ impl russh::client::Handler for TrustingClient {
     }
 }
 
+// reads the receive-pack advertisement, runs `between`, then sends `body`, the way a client
+// holding a push at the advertisement would
+pub async fn held_receive(
+    key_path: &str,
+    port: u16,
+    command: String,
+    between: impl FnOnce(),
+    body: Vec<u8>,
+) -> (Option<i32>, String) {
+    use russh::ChannelMsg;
+    let key = Arc::new(russh::keys::load_secret_key(key_path, None).unwrap());
+    let config = Arc::new(russh::client::Config::default());
+    let mut session = russh::client::connect(config, ("127.0.0.1", port), TrustingClient)
+        .await
+        .unwrap();
+    let auth = session
+        .authenticate_publickey("git", russh::keys::PrivateKeyWithHashAlg::new(key, None))
+        .await
+        .unwrap();
+    assert!(auth.success(), "the key logs in");
+    let mut channel = session.channel_open_session().await.unwrap();
+    channel.exec(true, command).await.unwrap();
+    let mut advert = Vec::new();
+    while !advert.ends_with(b"0000") {
+        match channel.wait().await {
+            Some(ChannelMsg::Data { data }) => advert.extend_from_slice(&data),
+            Some(_) => {}
+            None => panic!("the channel closed before the advertisement ended"),
+        }
+    }
+    between();
+    channel.data(&body[..]).await.unwrap();
+    let _ = channel.eof().await;
+    let (mut stderr, mut status) = (Vec::new(), None);
+    while let Some(message) = channel.wait().await {
+        match message {
+            ChannelMsg::ExtendedData { data, ext: 1 } => stderr.extend_from_slice(&data),
+            ChannelMsg::ExitStatus { exit_status } => status = Some(exit_status as i32),
+            _ => {}
+        }
+    }
+    (status, String::from_utf8_lossy(&stderr).into_owned())
+}
+
 // a local ssh client may offer its agent's keys first, and a warming knot takes whichever comes first
 pub async fn exec_offering_only(
     user: &str,

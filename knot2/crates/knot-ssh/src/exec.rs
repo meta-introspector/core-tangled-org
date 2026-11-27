@@ -694,9 +694,14 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
     }
 
     let _pack_permit = state.slots.pack.acquire().await;
+    let live = Arc::clone(&state);
     let landed = knot_receive::land(knot_receive::Push {
         repos: &state.repos,
         grant: &pushing,
+        still_pushes: Arc::new(move |grant: &PushGrant| {
+            let acl = KnotAcl::new(&live.admins, live.admission, &live.index);
+            knot_acl::still_pushes(&acl, &live.index, grant)
+        }),
         received: body,
         limits: state.limits,
         knot_actor: state.knot_actor.clone(),
@@ -711,10 +716,22 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
     })
     .await;
     match landed {
-        Ok(framed) => {
+        Ok(knot_receive::Landed::Report(framed)) => {
             let _ = writer.write_all(&framed).await;
             let _ = writer.flush().await;
             finish(channel, 0).await;
+        }
+        Ok(knot_receive::Landed::Revoked) => {
+            tracing::warn!(
+                repo = repo_did.as_str(),
+                "ssh push revoked while it was held"
+            );
+            let viewer = viewer_of(&state, &credential);
+            let message = match knot_acl::read_grant(&state.index, repo_did.clone(), &viewer) {
+                Resolved::Ready(Some(_)) => state.catalog.ssh.push_denied.text(),
+                _ => state.catalog.ssh.repo_not_found.text(),
+            };
+            fail(channel, &message).await;
         }
         Err(error) => {
             tracing::warn!(repo = repo_did.as_str(), %error, "receive-pack failed");

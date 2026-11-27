@@ -40,7 +40,7 @@
 //!
 //! *Figure 1: the tasks of a push.*
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -52,8 +52,8 @@ use knot_index::{Index, Resolved};
 use knot_maintenance::{MaintenanceHandle, PushBytes};
 use knot_messages::{Catalog, PushAckKey, count_refs};
 use knot_pack::{
-    PackError, PackLimits, PushGuard, ReceiveOutcome, ReceivedPack, frame_report,
-    receive_pack_guarded_streamed, receive_preflight,
+    PackError, PackLimits, PushGuard, ReceiveCommand, ReceiveGuard, ReceiveOutcome, ReceivedPack,
+    RefDecision, frame_report, receive_pack_guarded_streamed, receive_preflight,
 };
 use knot_postreceive::{Actor, OwnerLabel, PullLink, post_receive};
 use knot_resource::ResolveSlots;
@@ -82,9 +82,39 @@ pub trait RefSurface: Send + Sync {
     ) -> Vec<SpindleReply>;
 }
 
+pub type StillPushes = Arc<dyn Fn(&PushGrant) -> bool + Send + Sync>;
+
+pub enum Landed {
+    Report(Vec<u8>),
+    // the pusher lost the right while the body arrived, so no ref moved
+    Revoked,
+}
+
+struct Live<'a> {
+    guard: PushGuard,
+    grant: &'a PushGrant,
+    still_pushes: &'a StillPushes,
+    revoked: Cell<bool>,
+}
+
+impl ReceiveGuard for Live<'_> {
+    fn authorize(&self, staged: &Repo, commands: &[ReceiveCommand]) -> Vec<RefDecision> {
+        if (self.still_pushes)(self.grant) {
+            return self.guard.authorize(staged, commands);
+        }
+        self.revoked.set(true);
+        let refused = self.guard.messages.reject.authorization_unavailable.text();
+        commands
+            .iter()
+            .map(|_| RefDecision::Reject(refused.clone()))
+            .collect()
+    }
+}
+
 pub struct Push<'a, H: HttpTransport, C: Clock> {
     pub repos: &'a Repos,
     pub grant: &'a PushGrant,
+    pub still_pushes: StillPushes,
     pub received: ReceivedPack,
     pub limits: PackLimits,
     pub knot_actor: ActorId,
@@ -98,10 +128,11 @@ pub struct Push<'a, H: HttpTransport, C: Clock> {
     pub ref_surface: Option<Arc<dyn RefSurface>>,
 }
 
-pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<Vec<u8>, PackError> {
+pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<Landed, PackError> {
     let Push {
         repos,
         grant,
+        still_pushes,
         received,
         limits,
         knot_actor,
@@ -123,15 +154,21 @@ pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<Ve
 
     let receive = {
         let repos = repos.clone();
-        let opening = grant.read().clone();
+        let pushing = grant.clone();
+        let still_pushes = Arc::clone(&still_pushes);
         let catalog = Arc::clone(&catalog);
         tokio::task::spawn_blocking(
-            move || -> Result<(Repo, ReceiveOutcome, Applied), PackError> {
-                let repo = repos.open(&opening)?;
-                let guard = PushGuard {
-                    cob_authority: knot_actor,
-                    home,
-                    messages: Arc::clone(&catalog),
+            move || -> Result<(Repo, ReceiveOutcome, Applied, bool), PackError> {
+                let repo = repos.open(pushing.read())?;
+                let guard = Live {
+                    guard: PushGuard {
+                        cob_authority: knot_actor,
+                        home,
+                        messages: Arc::clone(&catalog),
+                    },
+                    grant: &pushing,
+                    still_pushes: &still_pushes,
+                    revoked: Cell::new(false),
                 };
                 let stash: RefCell<Applied> = RefCell::new(Vec::new());
                 let seal = |updates: &[RefUpdate]| {
@@ -147,7 +184,7 @@ pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<Ve
                     &seal,
                     &catalog.reject,
                 )?;
-                Ok((repo, outcome, stash.into_inner()))
+                Ok((repo, outcome, stash.into_inner(), guard.revoked.get()))
             },
         )
     };
@@ -159,7 +196,10 @@ pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<Ve
     };
     let (received, pull) = tokio::join!(receive, pull);
     let (repo, outcome, applied) = match received {
-        Ok(Ok(triple)) => triple,
+        Ok(Ok((_, _, _, true))) => return Ok(Landed::Revoked),
+        // a repo deleted under a held push fails to open or stage, and that answers like any refusal
+        Ok(Err(_)) if !still_pushes(grant) => return Ok(Landed::Revoked),
+        Ok(Ok((repo, outcome, applied, false))) => (repo, outcome, applied),
         Ok(Err(error)) => return Err(error),
         Err(_) => return Err(PackError::Pack("receive-pack task panicked".to_string())),
     };
@@ -209,7 +249,11 @@ pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<Ve
     };
     messages.extend(spindle_messages(replies).await);
     maintenance.note_push(repo_did, PushBytes::new(body_len as u64));
-    Ok(frame_report(&outcome.report, &messages, outcome.side_band))
+    Ok(Landed::Report(frame_report(
+        &outcome.report,
+        &messages,
+        outcome.side_band,
+    )))
 }
 
 /// a spindle can send anything, keep only plain printable lines before it reaches a terminal

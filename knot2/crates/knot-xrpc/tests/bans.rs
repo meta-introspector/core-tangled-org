@@ -2,12 +2,14 @@ mod common;
 
 use http::StatusCode;
 use knot_index::Resolved;
-use knot_types::{AccountDid, Did, Indexers, RecordCollection, RepoDid, ServiceDid, UnixSeconds};
+use knot_types::{
+    AccountDid, Did, Indexers, RecordCollection, RepoDid, ServiceDid, UnixSeconds, Visibility,
+};
 use serde_json::{Value, json};
 
 use common::{
-    World, collaborator_collection, declared, grant_body, grant_delete_body, nsid, owner, post_as,
-    post_authed,
+    World, collaborator_collection, committed_repo, declared, git_router, grant_body,
+    grant_delete_body, nsid, owner, post_as, post_authed, service_jwt, sh_git, squid,
 };
 
 const CREATE_RECORD: &str = "com.atproto.repo.createRecord";
@@ -142,4 +144,118 @@ async fn a_banned_account_cant_be_made_a_collaborator() {
     let (status, answer) = offer(&world, &vault, &limpet()).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
     assert!(collaborates(&world, &vault, &limpet()));
+}
+
+const ZERO_OID: &str = "0000000000000000000000000000000000000000";
+
+fn delete_side(head: &str) -> Vec<u8> {
+    let line = format!("{head} {ZERO_OID} refs/heads/side\0report-status delete-refs\n");
+    [
+        format!("{:04x}{line}", line.len() + 4).into_bytes(),
+        b"0000".to_vec(),
+    ]
+    .concat()
+}
+
+fn receive_request(
+    repo: &RepoDid,
+    pusher: &AccountDid,
+    body: axum::body::Body,
+) -> http::Request<axum::body::Body> {
+    use base64::Engine;
+    let token = service_jwt(&nsid("org.tangled.git.receivePack"), pusher);
+    let basic =
+        base64::engine::general_purpose::STANDARD.encode(format!("x-tangled-token:{token}"));
+    http::Request::builder()
+        .method("POST")
+        .uri(format!("/{repo}/git-receive-pack"))
+        .header(http::header::AUTHORIZATION, format!("Basic {basic}"))
+        .header(
+            http::header::CONTENT_TYPE,
+            "application/x-git-receive-pack-request",
+        )
+        .body(body)
+        .unwrap()
+}
+
+async fn answer(response: axum::response::Response) -> (StatusCode, axum::body::Bytes) {
+    let status = response.status();
+    (
+        status,
+        axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+}
+
+// the body only streams after the push was authorized, so its first poll is the held moment
+async fn assert_a_held_push_is_refused(revoke: impl FnOnce(&World, &RepoDid)) {
+    use tower::ServiceExt;
+    let world = world();
+    let (repo, _work, head) = committed_repo(&world, "reef", Visibility::Private);
+    sh_git(
+        &world.layout.repo_path(&repo).unwrap(),
+        &["update-ref", "refs/heads/side", &head],
+    );
+    world.add_collaborator(&repo, &squid(), &owner(), UnixSeconds::new(1_000));
+    let router = git_router(&world);
+
+    let (held, holding) = tokio::sync::oneshot::channel();
+    let (release, released) = tokio::sync::oneshot::channel::<()>();
+    let body = delete_side(&head);
+    let stream = futures::stream::once(async move {
+        let _ = held.send(());
+        let _ = released.await;
+        Ok::<_, std::io::Error>(axum::body::Bytes::from(body))
+    });
+    let pushing = tokio::spawn(router.clone().oneshot(receive_request(
+        &repo,
+        &squid(),
+        axum::body::Body::from_stream(stream),
+    )));
+    holding
+        .await
+        .expect("the push was authorized and asks for its body");
+    revoke(&world, &repo);
+    release.send(()).unwrap();
+    let held = answer(pushing.await.unwrap().unwrap()).await;
+
+    let side = knot_types::RefName::new("refs/heads/side").unwrap();
+    assert_eq!(
+        world
+            .layout
+            .open(&repo)
+            .unwrap()
+            .find_ref(&side)
+            .unwrap()
+            .map(|oid| oid.to_string()),
+        Some(head.clone()),
+        "the branch survives a push whose pusher lost the right while holding it"
+    );
+    let fresh = router
+        .oneshot(receive_request(
+            &repo,
+            &squid(),
+            axum::body::Body::from(delete_side(&head)),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        held,
+        answer(fresh).await,
+        "a held push is refused like a fresh one"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_http_push_held_before_its_body_lands_nothing_after_its_pusher_is_removed() {
+    assert_a_held_push_is_refused(|world, repo| {
+        world.remove_collaborator(repo, &squid(), UnixSeconds::new(1_000))
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_http_push_held_before_its_body_lands_nothing_after_its_pusher_is_banned() {
+    assert_a_held_push_is_refused(|world, _| world.ban(&squid(), UnixSeconds::new(1_000))).await;
 }
