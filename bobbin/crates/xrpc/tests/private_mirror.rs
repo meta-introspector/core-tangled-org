@@ -823,7 +823,8 @@ async fn a_hidden_repo_resolves_like_a_repo_bobbin_cannot_place() {
     use wiremock::matchers::{path, query_param};
 
     const ROUTE: &str = "org.tangled.temp.identity.resolveActor";
-    // a deleted repo's did stays in plc and still resolves. same length as PRIVATE for content-length
+    // a deleted repo's did still resolves in plc. same byte length as PRIVATE
+    // because snapshot compares content-length
     const DELETED: &str = "did:plc:gone";
     for healthy in [true, false] {
         let w = world().await;
@@ -1733,7 +1734,7 @@ async fn a_member_waiting_while_a_change_is_pulled_hears_the_record() {
     let repo = Did::new_owned(PRIVATE).unwrap();
     let rev = |rev: &str| jacquard_common::types::tid::Tid::new(rev).unwrap();
     w.private.set_watermark(&repo, rev("3kzzzzzzzzzz2"));
-    // a record the pull brings, and one that landed before the change
+    // each change makes the waiter wait again, even after an earlier one was pulled past
     for (rkey, changed) in [("3knew", "3lzzzzzzzzzz2"), ("i1", "3mzzzzzzzzzz2")] {
         w.private
             .notice(std::slice::from_ref(&repo), Some(&rev(changed)));
@@ -1762,7 +1763,6 @@ async fn a_member_waiting_while_a_change_is_pulled_hears_the_record() {
     }
 }
 
-/// the private reads, each asked the way the owner asks
 async fn reads_by(
     w: &World,
     viewer: &ServiceSigner,
@@ -1843,6 +1843,53 @@ async fn a_stranger_hears_nothing_while_the_roster_changes() {
     assert!(started.elapsed() < Duration::from_secs(1));
     for (((route, _), settled), answer) in owner_reads().iter().zip(&settled).zip(&answers) {
         assert_eq!(answer, settled, "{route}");
+    }
+}
+
+#[tokio::test]
+async fn a_member_writing_while_the_roster_changes_hears_the_repo_is_updating() {
+    let w = world().await;
+    changing_roster(&w);
+    let owner = push(&w.owner, PUSH, now());
+    let stranger = push(&w.stranger, PUSH, now());
+    let writes = [
+        (
+            MERGE,
+            merge_of(PRIVATE, PRIVATE),
+            merge_of(UNKNOWN, UNKNOWN),
+        ),
+        (DELETE, delete_of(PRIVATE), delete_of(UNKNOWN)),
+    ];
+    for (method, private, unknown) in &writes {
+        let asked = w.asked().await.len();
+        let started = Instant::now();
+        let answer = snapshot(w.post(method, "", private, Some(&owner)).await, PRIVATE).await;
+        assert!(started.elapsed() < Duration::from_secs(1), "{method}");
+        assert_eq!(answer.0, StatusCode::SERVICE_UNAVAILABLE, "{method}");
+        assert!(answer.2.contains("\"SpaceUpdating\""), "{method}");
+        assert_eq!(w.asked().await.len(), asked, "{method} reached the mirror");
+        let refused = w.post(method, "", private, Some(&stranger)).await;
+        let missing = w.post(method, "", unknown, Some(&stranger)).await;
+        assert_eq!(
+            snapshot(refused, PRIVATE).await,
+            snapshot(missing, UNKNOWN).await,
+            "{method}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_member_enriching_while_the_roster_changes_hears_the_repo_is_updating() {
+    let w = world_with(|state| state.with_update_wait(Duration::ZERO)).await;
+    changing_roster(&w);
+    let token = w.minted(&w.owner).await;
+    for (route, query) in owner_reads() {
+        let answer = w
+            .enriching(route, &query, &[(VIEWER_HEADER, token.as_str())])
+            .await;
+        let answer = snapshot(answer, PRIVATE).await;
+        assert_eq!(answer.0, StatusCode::SERVICE_UNAVAILABLE, "{route}");
+        assert!(answer.2.contains("\"SpaceUpdating\""), "{route}");
     }
 }
 

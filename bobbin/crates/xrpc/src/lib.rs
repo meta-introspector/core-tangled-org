@@ -563,7 +563,7 @@ fn cors_layer(origins: AllowOrigin) -> CorsLayer {
         .max_age(Duration::from_secs(86400))
 }
 
-/// the served list is built from the same routes as the router, which keeps it from going stale
+/// the served list is built from the same routes as the router, which stops it from going stale
 pub fn router_and_served(state: AppState) -> (Router, Vec<String>) {
     let cors = match &state.cors {
         Cors::Off => None,
@@ -2943,7 +2943,7 @@ async fn list_forks(
         (Some(repo), None) => {
             let repo = Did::new_owned(repo)
                 .map_err(|_| XrpcError::InvalidParams("cursor: invalid private fork DID".into()))?;
-            // forks come in did order, so a cursor naming a removed fork still finds its place
+            // forks come in did order, so a cursor pointing to a removed fork still finds its place
             let skip = private.partition_point(|fork| fork.repo <= repo);
             (skip, PageCursor::Start.into())
         }
@@ -4003,7 +4003,7 @@ async fn get_coverage(State(state): State<AppState>) -> Json<CoverageEnvelope> {
 // enough for a write to travel pds -> relay -> indexer -> bobbin, plus slack
 // for a slow hop
 const AWAIT_RECORD_TIMEOUT: Duration = Duration::from_secs(5);
-/// how long a member waits for a pull to reach a change to who may read
+/// how long a member waits for a pull to catch up with a roster change
 const SPACE_UPDATE_WAIT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Deserialize)]
@@ -4075,7 +4075,7 @@ async fn await_record(
             Ok(Err(_)) | Err(_) => return Err(XrpcError::NotSettled),
         },
     };
-    // someone removed while waiting is owed what a made up repo gets
+    // a viewer who lost access waits out the deadline, and timing can't tell it from an unknown repo
     if watched_private {
         let settles = state.private.settles(&repo, viewer.as_ref());
         let settled = tokio::time::timeout_at(deadline, settles).await;
@@ -4286,7 +4286,7 @@ fn all_repos_claimed(claims: &ClaimIndex, params: &ProxyParams) -> bool {
         && named.all(|value| Did::new_owned(value).is_ok_and(|repo| claims.repo(&repo).is_some()))
 }
 
-// a token can only name one repo. a request naming two different ones gets none
+// a token can only be for one repo. a request that asks for two different ones gets none
 fn sole_repo(repos: impl IntoIterator<Item = Did<DefaultStr>>) -> Option<Did<DefaultStr>> {
     let mut repos = repos.into_iter();
     let first = repos.next()?;
@@ -4298,7 +4298,7 @@ fn refuses_any_repo(
     repos: impl IntoIterator<Item = Did<DefaultStr>>,
     verified: Option<&Verified>,
 ) -> bool {
-    // no early stop, because a refusal must not keep permits from marking the repos after it
+    // no early stop, because a refusal must not stop permits from marking the repos after it
     repos.into_iter().fold(false, |refused, repo| {
         state.private.refuses(&repo, verified) | refused
     })
@@ -4327,8 +4327,8 @@ async fn no_store_served(request: Request, next: Next) -> Response {
     if served { no_store(response) } else { response }
 }
 
-// a member kept out of a space only while its roster changes is asked again once a pull reaches
-// the change, and answered from the new roster. a stranger is never kept waiting
+// a member locked out only by a roster change is asked again once a pull catches up
+// strangers never wait. a roster change only holds back members who could read before
 async fn wait_for_roster(State(state): State<AppState>, request: Request, next: Next) -> Response {
     if request.method() != Method::GET {
         return next.run(request).await;
@@ -4355,7 +4355,7 @@ async fn wait_for_roster(State(state): State<AppState>, request: Request, next: 
     }
 }
 
-// shared caches skip requests with authorization but not ones naming the viewer another way.
+// shared caches skip requests with authorization but not ones mentioning the viewer another way.
 // answers that set their own cache-control only use the viewer to pick no-store
 async fn private_for_viewer(
     State(state): State<AppState>,
@@ -4664,9 +4664,17 @@ async fn vouch_for_write(
     let repos = written_repos(body);
     // checked for an unknown repo too, otherwise the time it takes gives a private repo away
     let pusher = auth::pusher(state, headers, &repos).await;
-    if refuses_any_repo(state, repos.clone(), pusher.as_ref())
-        || !admits_any_repo(state, repos.clone(), pusher.as_ref())
-    {
+    let (refused, updating) = track_updating(async {
+        refuses_any_repo(state, repos.clone(), pusher.as_ref())
+            || !admits_any_repo(state, repos.clone(), pusher.as_ref())
+    })
+    .await;
+    // writes don't wait out a roster change the way reads do, they get SpaceUpdating right away
+    if !updating.is_empty() {
+        Visibility::Private.resolve();
+        return Err(XrpcError::SpaceUpdating);
+    }
+    if refused {
         return Ok(None);
     }
     sole_repo(repos)

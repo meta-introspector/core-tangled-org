@@ -859,6 +859,11 @@ async fn finish(resp: Response) -> Result<Value, XrpcError> {
                 None => XrpcError::InvalidParams(msg),
             },
             StatusCode::NOT_FOUND => XrpcError::NotFound,
+            StatusCode::SERVICE_UNAVAILABLE
+                if inner_error(&bytes).as_deref() == Some("SpaceUpdating") =>
+            {
+                XrpcError::SpaceUpdating
+            }
             StatusCode::SERVICE_UNAVAILABLE => XrpcError::Overloaded,
             _ => XrpcError::UpstreamUnavailable(format!("inner query ({status}): {msg}")),
         });
@@ -877,6 +882,12 @@ struct InnerError {
 fn invalid_query_message(body: &[u8]) -> Option<String> {
     let inner: InnerError = serde_json::from_slice(body).ok()?;
     (inner.error == "InvalidQuery").then_some(inner.message)
+}
+
+fn inner_error(body: &[u8]) -> Option<String> {
+    serde_json::from_slice::<InnerError>(body)
+        .ok()
+        .map(|inner| inner.error)
 }
 
 #[cfg(test)]

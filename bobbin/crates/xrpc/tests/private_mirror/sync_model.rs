@@ -18,13 +18,13 @@ const RESOLVE: &str = "org.tangled.temp.identity.resolveActor";
 const MANIFEST: &str = "org.tangled.repo.manifest";
 const COLLABORATOR: &str = "org.tangled.graph.collaborator";
 const TICKET: &str = "org.tangled.track.ticket";
-// plc still knows a deleted repo's did. same length as PRIVATE so the bodies can be compared
+// plc still knows the deleted repo. same length as PRIVATE so the two answers can be compared
 const GONE: &str = "did:plc:gone";
 const KNOT_DID: &str = "did:web:knot.example";
 const POCKET_DID: &str = "did:web:pocket.example";
-// the shortest lease a knot grants, so a case can outlive one
+// a lease short enough that a case can run past it
 const LEASE: u64 = 86_400;
-// what bobbin promises for a write whose notice got lost
+// a lost notice gets caught up by a tick once the write is this old
 const RESYNC: u64 = 3_600;
 const TID_BASE: u64 = 1_700_000_000_000_000;
 const S32: &[u8] = b"234567abcdefghijklmnopqrstuvwxyz";
@@ -56,7 +56,7 @@ impl Who {
     }
 }
 
-/// whether the knot's notice about a change reaches bobbin
+/// Never means the knot's notice is lost, and bobbin only learns of the change on a later pull
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Heard {
     Now,
@@ -69,22 +69,21 @@ type Notice = Box<dyn FnOnce(Vec<Did<DefaultStr>>) -> SpaceNotice>;
 enum Step {
     Add(Who, Heard),
     Remove(Who, Heard),
-    /// the knot bans an account. a collaborator is removed everywhere, an owner's repos stay as
-    /// they are on the knot
+    /// a ban removes a collaborator the same way a remove does, but an owner's repo stays up
     Ban(Who, Heard),
     Transfer(Who, Heard),
     Write(Heard),
-    /// the knot ends bobbin's lease, as when the repo stops listing it as an indexer
+    /// the repo stops listing bobbin as an indexer, and the notice says the space is gone
     Lapse(Heard),
     Renew(Heard),
     Delete(Heard),
     Publish(Heard),
     KnotDown(bool),
     SlingshotDown(bool),
-    /// hydrant can't place repos, so bobbin can't check which knot a space lives on
+    /// without hydrant, bobbin can't tell which knot holds the repo, and a tick can't catch up
     HydrantDown(bool),
     PocketDown(bool),
-    /// a roster change or a write lands on the knot, and maybe in bobbin, while bobbin pulls
+    /// the knot changes while bobbin pulls, and bobbin may or may not hear the change
     Racing(Box<Step>),
     Process,
     Tick,
@@ -93,7 +92,7 @@ enum Step {
     Check,
 }
 
-/// a 503 that tells a member the repo's roster is changing
+/// a 503 with the SpaceUpdating error, which members get while the roster changes
 fn told_updating(answer: &(StatusCode, Vec<(String, String)>, String)) -> bool {
     answer.0 == StatusCode::SERVICE_UNAVAILABLE && answer.2.contains("\"SpaceUpdating\"")
 }
@@ -113,7 +112,7 @@ fn untid(tid: &str) -> u64 {
     (value >> 10) - TID_BASE
 }
 
-/// a moment of the knot, as far as who may read the repo goes
+/// one point in the knot's history, and who could read the repo at that point
 #[derive(Clone, Debug)]
 struct Version {
     at: u64,
@@ -128,7 +127,6 @@ struct Op {
     rkey: String,
 }
 
-/// a change on the knot, and the notice bobbin got of it, if any
 struct Landed {
     version: Version,
     heard: Option<SpaceNotice>,
@@ -154,17 +152,17 @@ impl Landed {
     }
 }
 
-/// who the knot said may read when bobbin last pulled its ops
+/// who could read the repo when bobbin last pulled its ops
 struct Pull {
     at: u64,
     live: bool,
     owner: Who,
     members: BTreeSet<&'static str>,
-    /// the knot changed while bobbin pulled, so its roster may hold either side of the change
+    /// the knot changed during the pull, and the roster may be from either side of it
     raced: bool,
 }
 
-/// the knot, pocket and hydrant in one. the oracle reads only this
+/// one state behind the mock knot, pocket and hydrant. the checks treat it as ground truth
 struct Knot {
     owner: Who,
     collaborators: BTreeSet<Who>,
@@ -179,15 +177,13 @@ struct Knot {
     down: bool,
     hydrant_down: bool,
     pocket_down: bool,
-    /// the owner pocket last vouched for to bobbin
     vouched: Option<Who>,
     origin: String,
-    /// counts pulls served and changes to who may read that bobbin heard of, in order
+    /// pulls and heard changes share this counter, which puts them in order
     events: u64,
     pulled: Option<Pull>,
     heard_change: u64,
     heard_gone: u64,
-    /// the lease end bobbin last read from a listing
     seen_expiry: Option<u64>,
 }
 
@@ -206,7 +202,7 @@ impl Knot {
         members
     }
 
-    /// a change to who may read or a plain write, and what the knot would tell bobbin of it
+    /// None when nothing changes, like removing a collaborator who was never added
     fn edit(&mut self, step: &Step) -> Option<(Heard, Notice)> {
         if self.deleted || self.published {
             return None;
@@ -221,7 +217,7 @@ impl Knot {
                 Some((heard, self.members_changed()))
             }
             Step::Transfer(to, heard) if to != self.owner => {
-                // bobbin drops a claim once the manifest names someone else, and asks pocket again
+                // a manifest with a new owner makes bobbin drop its claim and ask pocket again
                 self.vouched = None;
                 self.owner = to;
                 self.declared.insert(to);
@@ -241,20 +237,19 @@ impl Knot {
         }
     }
 
-    /// bobbin heard who may read changed, so it may lock the space until it pulls
+    /// bobbin heard the read roster changed, and may hold the space locked until a pull
     fn told_changed(&mut self) {
         self.events += 1;
         self.heard_change = self.events;
     }
 
-    /// bobbin drops the space and its claim, and has to ask pocket again if it takes it back
+    /// bobbin drops the space and its claim on a gone notice, and asks pocket again to get it back
     fn told_gone(&mut self) {
         self.told_changed();
         self.heard_gone = self.events;
         self.vouched = None;
     }
 
-    /// what the knot tells indexers about its latest commit
     fn members_changed(&self) -> Notice {
         let rev = Tid::new(tid(self.rev)).unwrap();
         Box::new(move |spaces| SpaceNotice::Members(spaces, Some(rev)))
@@ -337,7 +332,7 @@ impl Knot {
                     .then(|| json!({"uri": PRIVATE, "expiresAt": expires}))
                     .into_iter()
                     .collect();
-                // bobbin dropped the space and its claim once the lease it last saw ran out
+                // bobbin drops its claim once the lease it last saw has run out
                 if self.seen_expiry.is_some_and(|until| now >= until) {
                     self.vouched = None;
                 }
@@ -480,7 +475,7 @@ struct Model {
     slingshot_down: Arc<AtomicBool>,
     bobbin: Bobbin,
     versions: Vec<Version>,
-    /// the oldest version bobbin may still answer from
+    /// index into versions. bobbin may still answer from this one or a newer one
     oldest: usize,
     granted: u64,
     pending: VecDeque<SpaceNotice>,
@@ -565,7 +560,7 @@ impl Model {
     ) -> Bobbin {
         let index = Arc::new(PrivateIndex::with_clock(Arc::clone(clock) as Arc<dyn Clock>));
         let reader = index.reader();
-        // a pull never lands while a route waits here, so the wait would only slow every case
+        // no update wait. a pull never lands while a route waits here, and waiting only slows cases
         let world =
             world_with(move |state| state.with_private(reader).with_update_wait(Duration::ZERO))
                 .await;
@@ -651,7 +646,6 @@ impl Model {
         self.clock.secs()
     }
 
-    /// a change on the knot, told to bobbin or not
     fn change(&mut self, heard: Heard, notice: Notice) {
         let landed = {
             let mut knot = self.knot.lock().unwrap();
@@ -666,7 +660,7 @@ impl Model {
         self.record(landed);
     }
 
-    /// a gone notice drops the space when it's handled, even if a pull since saw it leased again
+    /// bobbin drops the space once it handles a gone notice, even if a later pull saw a lease
     fn handled(&self, notice: &SpaceNotice) {
         if matches!(notice, SpaceNotice::Gone(_)) {
             self.knot.lock().unwrap().told_gone();
@@ -676,8 +670,8 @@ impl Model {
     fn record(&mut self, landed: Landed) {
         self.versions.push(landed.version);
         if let Some(notice) = landed.heard {
-            // a plain write isn't a change to who may read, so a removal bobbin missed before it
-            // still waits for a pull or the resync
+            // a plain write doesn't move oldest. a removal bobbin missed still counts
+            // until a pull or the resync
             if !matches!(notice, SpaceNotice::Changed(_)) {
                 self.oldest = self.versions.len() - 1;
             }
@@ -685,7 +679,7 @@ impl Model {
         }
     }
 
-    /// bobbin pulls, or works through a notice, while the knot changes under it
+    /// the knot changes while bobbin pulls or handles a notice, not before or after
     async fn race(&mut self, step: &Step) {
         let first = self.pending.pop_front();
         if let Some(notice) = &first {
@@ -732,7 +726,7 @@ impl Model {
                 }
             }
             Step::Tick => {
-                // the hourly pull needs hydrant to say the knot is still the repo's home
+                // the hourly pull only catches bobbin up when the knot and hydrant both answer
                 let down = {
                     let knot = self.knot.lock().unwrap();
                     knot.down || knot.hydrant_down
@@ -753,7 +747,7 @@ impl Model {
             Step::Restart => {
                 let published = self.published();
                 self.pending.clear();
-                // a new process remembers neither what it pulled nor what pocket vouched for
+                // a restarted bobbin forgets its last pull and what pocket vouched for
                 {
                     let mut knot = self.knot.lock().unwrap();
                     knot.pulled = None;
@@ -793,7 +787,7 @@ impl Model {
                 knot.lapsed = false;
                 knot.expires = now + LEASE;
                 self.granted = knot.expires;
-                // a renewal never reaches us, a lease granted again is announced
+                // a renewal of a lease still listed goes unannounced, a lapsed one is announced
                 (!was_listed).then(|| (heard, Box::new(SpaceNotice::Changed) as Notice))
             }
             Step::Delete(heard) if !ended => {
@@ -829,8 +823,7 @@ impl Model {
         self.knot.lock().unwrap().published
     }
 
-    /// who may read now: someone who was a member at a version bobbin may still answer from,
-    /// and never past a lease the knot granted
+    /// a member of a version bobbin may still answer from, and never past the granted lease
     fn may_read(&self, who: Who, now_micros: u64) -> bool {
         now_micros < self.granted * 1_000_000
             && self.versions[self.oldest..]
@@ -865,7 +858,8 @@ impl Model {
                 );
             }
         }
-        // with the knot up, writes, lost notices and errors never keep a member out past one pull
+        // with the knot up, writes, lost notices and errors can't leave a member locked out
+        // past a pull
         let held = self
             .bobbin
             .index
@@ -881,7 +875,7 @@ impl Model {
                 .filter(|pull| leased && pull.at > knot.heard_change)
                 .map(|pull| {
                     let vouched = knot.vouched == Some(pull.owner);
-                    // a pull still reading records can see changes that landed after its ops
+                    // records are read after the ops, and only members still on the knot count
                     let members: BTreeSet<_> = match pull.live {
                         true => pull
                             .members
@@ -896,7 +890,7 @@ impl Model {
         let Some((listed, vouched, members)) = expected else {
             return;
         };
-        // nothing told bobbin the space is gone, so an error is no reason to drop it
+        // an error alone never drops a space the knot still leases
         assert!(
             held || !listed,
             "a space the knot leases was dropped\n{}",
@@ -916,8 +910,7 @@ impl Model {
         }
     }
 
-    /// the owner and roster bobbin last pulled, when a roster change it heard of since keeps them
-    /// out only until a pull reaches it
+    /// the last pulled roster, held back while a roster change bobbin heard of waits for a pull
     fn updating(&self, held: bool) -> Option<(Who, BTreeSet<&'static str>)> {
         let knot = self.knot.lock().unwrap();
         let leased = knot.seen_expiry.is_some_and(|until| self.now() < until);
@@ -934,7 +927,7 @@ impl Model {
             .map(|pull| (pull.owner, pull.members.clone()))
     }
 
-    /// someone bobbin may tell the repo is updating, because they were in the roster it pulled
+    /// bobbin saw them in a roster, and may say updating instead of missing
     fn knew(&self, who: Option<Who>) -> bool {
         let Some(who) = who else { return false };
         match &self.knot.lock().unwrap().pulled {
@@ -985,7 +978,7 @@ impl Model {
                 );
             } else {
                 let repo = snapshot(repo, PRIVATE).await;
-                // in the old roster during a roster change: updating, never missing
+                // a member on the old roster gets updating during a roster change, never missing
                 assert!(!waits || told_updating(&repo), "getRepo is missing {label}");
                 if !(knew && told_updating(&repo)) {
                     let missing = w.get(GET_REPO, &format!("repoDid={UNKNOWN}"), signer).await;
@@ -1006,7 +999,7 @@ impl Model {
                     );
                 }
             } else {
-                // both orders, so neither answer leans on what the other left cached
+                // asked before and after, which stops a cached answer passing for the other
                 let gone_first = resolve(GONE).await;
                 let hidden = resolve(PRIVATE).await;
                 let gone_after = resolve(GONE).await;
@@ -1063,25 +1056,24 @@ impl Model {
             if reads {
                 assert_eq!(merge.status(), StatusCode::OK, "merge {label}");
             } else {
-                let missing = w
-                    .post(
-                        MERGE,
-                        "",
-                        &merge_of(UNKNOWN, UNKNOWN),
-                        Some(&pusher(UNKNOWN)),
-                    )
-                    .await;
-                assert_eq!(
-                    snapshot(merge, PRIVATE).await,
-                    snapshot(missing, UNKNOWN).await,
-                    "merge {label}"
-                );
+                let merge = snapshot(merge, PRIVATE).await;
+                assert!(!waits || told_updating(&merge), "merge is missing {label}");
+                if !(knew && told_updating(&merge)) {
+                    let missing = w
+                        .post(
+                            MERGE,
+                            "",
+                            &merge_of(UNKNOWN, UNKNOWN),
+                            Some(&pusher(UNKNOWN)),
+                        )
+                        .await;
+                    assert_eq!(merge, snapshot(missing, UNKNOWN).await, "merge {label}");
+                }
             }
         }
     }
 
-    /// once the knot answers again, every notice is handled and a lost one is due, bobbin agrees
-    /// with the knot
+    /// with the knot back, bobbin handles pending notices and does one pull, then must match it
     async fn settle(&mut self) {
         for step in [
             Step::KnotDown(false),
