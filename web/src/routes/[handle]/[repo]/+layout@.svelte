@@ -2,12 +2,11 @@
 	// the @ resets out of the profile shell, repo pages want their own header and
 	// tabs instead of the profile card
 	import { goto } from "$app/navigation";
-	import {
-		LANGUAGE_COLORS,
-		LANGUAGE_COLOR_FALLBACK
-	} from "#lib/components/repo/languageColors.ts";
+	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "#lib/components/repo/languageColors.ts";
 	import type { LanguageSlice } from "#lib/components/repo/types.ts";
 	import { resolve } from "$app/paths";
+	import { isSpaceUpdating } from "#lib/api/load.ts";
+	import ErrorPage from "#lib/components/shell/ErrorPage.svelte";
 	import { page } from "$app/state";
 	import RepoChrome from "#lib/components/repo/RepoChrome.svelte";
 	import Bones from "#lib/components/ui/Bones.svelte";
@@ -160,9 +159,7 @@
 
 	const activeTab = $derived.by(() => {
 		const segment = page.route.id?.split("/")[3] ?? "";
-		return ["issues", "pulls", "pipelines", "settings"].includes(segment)
-			? segment
-			: "overview";
+		return ["issues", "pulls", "pipelines", "settings"].includes(segment) ? segment : "overview";
 	});
 
 	// the pull page is full screen view
@@ -186,8 +183,7 @@
 	// rejections arrive as the plain { status, message } the server hook returned
 	const failureOf = (cause: unknown): { status?: number; message?: string } => {
 		if (typeof cause !== "object" || cause === null) return {};
-		const status =
-			"status" in cause && typeof cause.status === "number" ? cause.status : undefined;
+		const status = "status" in cause && typeof cause.status === "number" ? cause.status : undefined;
 		const httpMessage = (cause as { body?: { message?: unknown } }).body?.message;
 		if (typeof httpMessage === "string") return { status, message: httpMessage };
 		if ("message" in cause && typeof cause.message === "string") {
@@ -330,15 +326,19 @@
 			{@render children()}
 			{#snippet failed(cause: unknown, reset: () => void)}
 				{noteFailure(reset)}
-				<EmptyState
-					icon={OctagonAlert}
-					message="Couldn't load this page"
-					messageDirection="vertical"
-				>
-					<span class="typography-paragraph-regular text-foreground-muted"
-						>{failureReason(cause)}</span
+				{#if isSpaceUpdating(cause)}
+					<ErrorPage status={503} code="SpaceUpdating" />
+				{:else}
+					<EmptyState
+						icon={OctagonAlert}
+						message="Couldn't load this page"
+						messageDirection="vertical"
 					>
-				</EmptyState>
+						<span class="typography-paragraph-regular text-foreground-muted"
+							>{failureReason(cause)}</span
+						>
+					</EmptyState>
+				{/if}
 			{/snippet}
 		</svelte:boundary>
 	{/key}

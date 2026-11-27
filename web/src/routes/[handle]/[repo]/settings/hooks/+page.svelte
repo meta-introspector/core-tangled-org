@@ -90,7 +90,7 @@
 		{:else if hooks.loading}
 			<Bones capture={settingsSettingspanelContentSkeletonFixture} />
 		{:else if hooks.error}
-			<SettingsEmpty message="Couldn't reach {repo.spindle}" />
+			<Button onclick={hooks.run}>Try again</Button>
 		{:else if (hooks.data ?? []).length === 0}
 			<SettingsEmpty message="No webhooks yet" />
 		{:else}
@@ -125,17 +125,11 @@
 									void toggle.run(hook.id, !hook.active);
 								}}
 							/>
-							<div
-								class="flex w-full items-center justify-between gap-xs sm:w-auto sm:justify-end"
-							>
-								<Button
-									icon={Inbox}
-									href={path(`${base}/hooks/${hook.id}/deliveries`)}
+							<div class="flex w-full items-center justify-between gap-xs sm:w-auto sm:justify-end">
+								<Button icon={Inbox} href={path(`${base}/hooks/${hook.id}/deliveries`)}
 									>Deliveries</Button
 								>
-								<Button icon={Pencil} href={path(`${base}/hooks/${hook.id}`)}
-									>Edit</Button
-								>
+								<Button icon={Pencil} href={path(`${base}/hooks/${hook.id}`)}>Edit</Button>
 								<Button
 									variant="destructive"
 									icon={Trash}

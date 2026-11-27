@@ -13,7 +13,14 @@ import {
 	parseDiscussionWidth
 } from "#lib/components/repo/pulls/discussionWidth.ts";
 import { cookiePullPanels } from "#lib/components/repo/pulls/pullPanels.ts";
-import { early, httpStatusFor, settle, stream, toHttpError } from "#lib/api/load.ts";
+import {
+	early,
+	httpStatusFor,
+	settle,
+	stream,
+	toHttpError,
+	unlessSpaceUpdating
+} from "#lib/api/load.ts";
 import type { MarkupContext } from "#lib/markup/index.ts";
 import { summarize } from "#lib/markup/text.ts";
 import { loadCommentPage } from "#lib/components/comment/comments.ts";
@@ -51,10 +58,7 @@ export const load: LayoutServerLoad = async (event) => {
 	const ticket = enriched.output;
 	const targetBranch = ticket.targetBranch;
 	if (!targetBranch) {
-		redirect(
-			307,
-			`/${event.params.handle}/${event.params.repo}/issues/${rkey}${event.url.search}`
-		);
+		redirect(307, `/${event.params.handle}/${event.params.repo}/issues/${rkey}${event.url.search}`);
 	}
 	const reactions = reactionGroupsOf(enriched.data, uri);
 	const assignees = (ticket.assignees ?? []).map((did) => ({
@@ -75,7 +79,7 @@ export const load: LayoutServerLoad = async (event) => {
 				xrpc: "org.tangled.temp.review.listPatches",
 				params: { ticket: uri, order: "asc", limit: 500 },
 				enrich: [target(REPO_VIEW, ["items[].value.source.repo"])]
-			}).catch(() => null),
+			}).catch(unlessSpaceUpdating(null)),
 			loadCommentPage(ctx, uri, parent.auth?.did).catch(() => null)
 		]);
 		const patches = patchPage?.output ?? null;
@@ -108,8 +112,7 @@ export const load: LayoutServerLoad = async (event) => {
 					targetBranch,
 					source,
 					sourceFork:
-						fork &&
-						`${profileIdentifier(fork.owner.handle, fork.owner.did)}/${fork.slug}`,
+						fork && `${profileIdentifier(fork.owner.handle, fork.owner.did)}/${fork.slug}`,
 					// merging takes the patch uri, so each version keeps its own
 					versions: (patches?.items ?? []).map(({ uri, value }) => ({
 						uri,

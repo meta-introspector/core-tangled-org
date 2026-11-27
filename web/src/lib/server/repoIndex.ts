@@ -12,7 +12,14 @@ import {
 	tree as gitTree
 } from "#lib/api/gitclient.ts";
 import { toMirrorCommitSummary } from "#lib/api/knotmirror.ts";
-import { orNull, parallel, stream } from "#lib/api/load.ts";
+import {
+	isSpaceUpdating,
+	orNull,
+	parallel,
+	stream,
+	toHttpError,
+	unlessSpaceUpdating
+} from "#lib/api/load.ts";
 import {
 	branchSummaries,
 	importState,
@@ -93,6 +100,9 @@ export const loadRepoIndex = (
 			branches: attempt(gitBranches(git, REF_LIMIT)),
 			tags: attempt(gitTags(git, REF_LIMIT))
 		});
+
+		const updating = Object.values(results).find(({ error }) => isSpaceUpdating(error));
+		if (updating) toHttpError(updating.error);
 
 		const branches = results.branches.value ? branchSummaries(results.branches.value) : [];
 		const tags = (results.tags.value?.tags ?? []).map(toTagSummary);
@@ -175,7 +185,7 @@ export const loadRepoTree = (
 
 	const loaded = repoP.then(async (repo) => {
 		const git = gitTarget(parent.publicConfig, requireGit(repo), fetch);
-		const result = await orNull(gitTree(git, { ref, path }));
+		const result = await gitTree(git, { ref, path }).catch(unlessSpaceUpdating(null));
 		const files = sortTreeEntries((result?.files ?? []).map(toTreeEntrySummary));
 		// the mirror lists nothing for a file and git can't keep an empty dir, so empty means blob or nothing
 		if (result === null || files.length === 0) {

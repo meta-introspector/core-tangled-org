@@ -22,6 +22,7 @@ import {
 	type Flow,
 	flow,
 	link,
+	mergeButton,
 	not,
 	page,
 	patchId,
@@ -96,6 +97,8 @@ import {
 	workflowPath
 } from "../harness/shared";
 import { currentDidCookie } from "../harness/signin";
+
+const mergeCommitRoute = "**/xrpc/sh.tangled.git.mergeCommit";
 
 const contents = "only the owner reads this\n";
 const tag = "v1.0";
@@ -378,6 +381,13 @@ flow("a private repo is read with the viewer cookies by its owner and nobody els
 	.open(page.profile)
 	.step("signing in set both viewer cookies", holdsViewerCookies)
 	.use(readsItAll)
+	.step(
+		"bobbin refuses to merge while the roster is updating",
+		answerWith(mergeCommitRoute, 503, "SpaceUpdating", "this repository is updating, try again")
+	)
+	.click(mergeButton)
+	.sees(testid("errorAlert"), "Access to this repository is changing. Try again in a moment.")
+	.step("bobbin can merge again", (ctx) => ctx.page.unroute(mergeCommitRoute))
 	// tracing the knot and bobbin hops reads them as nobody, and a private repo refuses that
 	.use(mergesThrough(through()))
 	.step(

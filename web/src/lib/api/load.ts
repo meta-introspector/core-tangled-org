@@ -23,11 +23,46 @@ export const httpStatusFor = (cause: unknown): number => {
 	return 500;
 };
 
-export const errorMessage = (cause: unknown, fallbackMessage = "Request failed"): string =>
-	cause instanceof ClientResponseError ? (cause.description ?? cause.error) : fallbackMessage;
+export const isSpaceUpdating = (cause: unknown): boolean => {
+	if (cause instanceof ClientResponseError)
+		return cause.status === 503 && cause.error === "SpaceUpdating";
+	return (
+		typeof cause === "object" &&
+		cause !== null &&
+		"status" in cause &&
+		cause.status === 503 &&
+		"code" in cause &&
+		cause.code === "SpaceUpdating"
+	);
+};
 
-export const toHttpError = (cause: unknown, fallbackMessage = "Request failed"): never => {
-	throw error(httpStatusFor(cause), errorMessage(cause, fallbackMessage));
+export const spaceUpdatingTitle = "This repository is updating";
+
+export const spaceUpdatingMessage = "Access to this repository is changing. Try again in a moment.";
+
+export const repoAccessErrorMessage = (cause: unknown): string | undefined => {
+	if (isSpaceUpdating(cause)) return spaceUpdatingMessage;
+	if (
+		cause instanceof ClientResponseError &&
+		cause.status === 503 &&
+		cause.error === "AuthorityUnavailable"
+	) {
+		return "Couldn't confirm your access with the knot. Try again in a moment.";
+	}
+};
+
+export const errorMessage = (cause: unknown, fallbackMessage = "Request failed"): string =>
+	repoAccessErrorMessage(cause) ??
+	(cause instanceof ClientResponseError ? (cause.description ?? cause.error) : fallbackMessage);
+
+export const httpErrorBody = (cause: unknown, fallbackMessage?: string): App.Error =>
+	isSpaceUpdating(cause)
+		? { status: 503, code: "SpaceUpdating", message: spaceUpdatingMessage }
+		: { status: httpStatusFor(cause), message: errorMessage(cause, fallbackMessage) };
+
+export const toHttpError = (cause: unknown, fallbackMessage?: string): never => {
+	const { status, message, ...details } = httpErrorBody(cause, fallbackMessage);
+	throw error(status, message, details);
 };
 
 export const parallel = async <T extends Record<string, Promise<unknown>>>(
@@ -47,6 +82,13 @@ export const stream = <T>(promise: Promise<T>): Promise<T> => {
 	promise.catch(() => {});
 	return promise;
 };
+
+export const unlessSpaceUpdating =
+	<T>(fallback: T) =>
+	(cause: unknown): T => {
+		if (isSpaceUpdating(cause)) toHttpError(cause);
+		return fallback;
+	};
 
 export const orNull = <T>(promise: Promise<T>): Promise<T | null> => promise.catch(() => null);
 

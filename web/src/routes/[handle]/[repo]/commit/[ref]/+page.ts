@@ -11,7 +11,7 @@ import {
 } from "#lib/api/knotmirror.ts";
 import { getPatchStream } from "#lib/api/patchStream.ts";
 import { preferredDiffFold } from "#lib/components/repo/diffFold.svelte.ts";
-import { errorMessage, settle, stream, toHttpError } from "#lib/api/load.ts";
+import { errorMessage, isSpaceUpdating, settle, stream, toHttpError } from "#lib/api/load.ts";
 import {
 	cappedFetch,
 	isDiffTooLarge,
@@ -78,6 +78,7 @@ export const load: PageLoad = async (event) => {
 		try {
 			diff = await loadDiff(diffDeps, spec);
 		} catch (cause) {
+			if (isSpaceUpdating(cause)) toHttpError(cause);
 			if (isDiffTooLarge(cause)) diffSpec = spec;
 			else diffError = errorMessage(cause, "Could not load commit diff from the mirror");
 		}

@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
+	import { ClientResponseError } from "@atcute/client";
 	import { holdErrorReset } from "#storybook/holdErrorReset.ts";
 	import PipelineRetryButton from "#lib/components/repo/pipelines/PipelineRetryButton.svelte";
 
@@ -46,5 +47,29 @@
 		await waitFor(() => expect(retryButton(canvas)).toHaveAttribute("data-variant", "ghost"), {
 			timeout: 3000
 		});
+	}}
+/>
+
+<Story
+	name="Repository authority unavailable"
+	args={{
+		retry: () =>
+			Promise.reject(
+				new ClientResponseError({
+					status: 503,
+					data: { error: "AuthorityUnavailable" }
+				})
+			)
+	}}
+	beforeEach={holdErrorReset}
+	play={async ({ canvas }) => {
+		await userEvent.click(retryButton(canvas));
+		await waitFor(() => expect(retryButton(canvas)).toHaveAttribute("data-variant", "danger"));
+		await userEvent.hover(retryButton(canvas));
+		await waitFor(() =>
+			expect(screen.getByRole("tooltip")).toHaveTextContent(
+				"Couldn't confirm your access with the knot. Try again in a moment."
+			)
+		);
 	}}
 />

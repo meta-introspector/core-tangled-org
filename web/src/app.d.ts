@@ -3,6 +3,10 @@ import type { DiffFold } from "#lib/components/repo/diffFold.ts";
 
 declare global {
 	namespace App {
+		interface Error {
+			code?: "SpaceUpdating";
+		}
+
 		interface PageState {
 			spindleDeclarationError?: { repoDid: string; message: string };
 		}

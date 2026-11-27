@@ -51,9 +51,7 @@
 	let choice = $derived(current);
 	let address = $state("");
 	let remember = $state(true);
-	const chosen = $derived(
-		chosenHost(choice, address) || (choice === OTHER_SERVICE ? current : "")
-	);
+	const chosen = $derived(chosenHost(choice, address) || (choice === OTHER_SERVICE ? current : ""));
 	const dirty = $derived(chosen !== current);
 	const addressError = $derived(
 		repo.spindleNamed && !repo.spindle
@@ -108,11 +106,7 @@
 		}
 		// the manifest names the spindle by did, the picker by host
 		await editManifest(agent, data.publicConfig.bobbinUrl, repo, {
-			spindle: chosen
-				? chosen.startsWith("did:")
-					? chosen
-					: serviceDidForHost(chosen)
-				: undefined
+			spindle: chosen ? (chosen.startsWith("did:") ? chosen : serviceDidForHost(chosen)) : undefined
 		});
 		await refreshAll();
 		reset();
@@ -158,12 +152,7 @@
 	<SettingsHeader title="Pipelines">
 		{#snippet action()}
 			{#if owner}
-				<SettingsSaveBar
-					{dirty}
-					saving={save.loading}
-					onreset={reset}
-					onsave={requestSave}
-				/>
+				<SettingsSaveBar {dirty} saving={save.loading} onreset={reset} onsave={requestSave} />
 			{/if}
 		{/snippet}
 	</SettingsHeader>
@@ -202,9 +191,7 @@
 					</span>
 				{/if}
 				{#if owner && (declareError || declare.loading)}
-					<Button loading={declare.loading} onclick={() => declare.run()}>
-						Try again
-					</Button>
+					<Button loading={declare.loading} onclick={() => declare.run()}>Try again</Button>
 				{/if}
 			</SettingsRow>
 		</SettingsList>
@@ -243,7 +230,7 @@
 				{/each}
 			</SettingsList>
 		{:else if secrets.error}
-			<SettingsEmpty message="Couldn't reach {repo.spindle}" />
+			<Button onclick={secrets.run}>Try again</Button>
 		{:else if (secrets.data ?? []).length === 0}
 			<SettingsEmpty message="No secrets yet" />
 		{:else}

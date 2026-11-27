@@ -27,7 +27,6 @@
 	import Bones from "#lib/components/ui/Bones.svelte";
 	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import DrillDown from "#lib/components/settings/DrillDown.svelte";
-	import SettingsEmpty from "#lib/components/settings/SettingsEmpty.svelte";
 	import SettingsList from "#lib/components/settings/SettingsList.svelte";
 	import FormRow from "#lib/components/settings/FormRow.svelte";
 	import FormActions from "#lib/components/settings/FormActions.svelte";
@@ -80,9 +79,7 @@
 		};
 	});
 
-	const selected = $derived(
-		editor.kind === "editing" ? selectedWebhookEvents(editor.events) : []
-	);
+	const selected = $derived(editor.kind === "editing" ? selectedWebhookEvents(editor.events) : []);
 	const valid = $derived(
 		editor.kind === "editing" && isWebhookUrl(editor.url) && selected.length > 0
 	);
@@ -130,7 +127,7 @@
 	{#if webhook.loading}
 		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
 	{:else if webhook.error}
-		<SettingsEmpty message="Couldn't load this webhook" />
+		<Button onclick={webhook.run}>Try again</Button>
 	{:else if editor.kind === "editing"}
 		<SettingsList padding="small">
 			<FormRow

@@ -1,10 +1,13 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
+	import { spaceUpdatingMessage, spaceUpdatingTitle } from "#lib/api/load.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import NotFound from "#lib/components/landing/NotFound.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 
-	let { status, message }: { status: number; message?: string } = $props();
+	let { status, message, code }: { status: number; message?: string; code?: App.Error["code"] } =
+		$props();
+	const updating = $derived(status === 503 && code === "SpaceUpdating");
 
 	// signed out, the root layout hands the 404 its own shell, so it draws the landing navbar
 	const auth = getAuth();
@@ -32,9 +35,10 @@
 			case 503:
 				return {
 					status: "503",
-					title: "Service unavailable",
-					message:
-						"We were unable to reach the service backing this page. It may be temporarily unavailable.",
+					title: updating ? spaceUpdatingTitle : "Service unavailable",
+					message: updating
+						? spaceUpdatingMessage
+						: "We were unable to reach the service backing this page. It may be temporarily unavailable.",
 					mark: "503",
 					tone: "bg-background-info-subtle text-foreground-info"
 				};
@@ -78,11 +82,19 @@
 					data-status={copy.status}
 					class="typography-heading-3 font-bold text-foreground-default sm:typography-heading-2"
 				>
-					{copy.status} &mdash; {copy.title}
+					{#if updating}
+						{copy.title}
+					{:else}
+						{copy.status} &mdash; {copy.title}
+					{/if}
 				</h1>
 				<p data-testid="errorMessage" class="text-foreground-muted">{copy.message}</p>
 				<div class="mt-xl flex flex-col items-center justify-center gap-sm sm:flex-row">
-					<Button href={resolve("/")} variant="default">Back to home</Button>
+					{#if updating}
+						<Button variant="primary" onclick={() => location.reload()}>Try again</Button>
+					{:else}
+						<Button href={resolve("/")} variant="default">Back to home</Button>
+					{/if}
 				</div>
 			</div>
 		</div>

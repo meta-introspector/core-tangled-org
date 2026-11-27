@@ -5,7 +5,7 @@ import { isHttpError, isRedirect, redirect, type RequestEvent } from "@sveltejs/
 import type { Handle, HandleFetch, HandleServerError, ServerInit } from "@sveltejs/kit/hooks";
 import { Agent, Client, Pool, setGlobalDispatcher } from "undici";
 import { ClientResponseError, createBobbinClient } from "#lib/api/client.ts";
-import { errorMessage, httpStatusFor } from "#lib/api/load.ts";
+import { httpErrorBody } from "#lib/api/load.ts";
 import { resolveActor } from "#lib/api/actorIdentity.ts";
 import { profileIdentifier } from "#lib/api/identity.ts";
 import { admit } from "#lib/server/admission.ts";
@@ -87,8 +87,7 @@ const legacyRedirect = (url: URL): Response | undefined => {
 	const redirect = (status: number, handle: string) =>
 		new Response(null, { status, headers: { location: `/${handle}${rest}${url.search}` } });
 	if (segment === "tangled.sh" || segment === "@tangled.sh") return redirect(301, "tangled.org");
-	if (segment.startsWith("@") && isHandle(segment.slice(1)))
-		return redirect(302, segment.slice(1));
+	if (segment.startsWith("@") && isHandle(segment.slice(1))) return redirect(302, segment.slice(1));
 	return undefined;
 };
 
@@ -183,7 +182,7 @@ const boundedFetch = async (
 	}
 };
 
-// only our own server names the viewer, never a header the browser sent
+// only our own server says who the viewer is, never a header the browser sent
 const withViewer = (request: Request, token: string | null): Request => {
 	if (!token && !request.headers.has(VIEWER_HEADER)) return request;
 	const next = new Request(request);
@@ -211,9 +210,7 @@ export const handleFetch: HandleFetch = async (input) => {
 	if (publicOnly && url.origin !== input.event.url.origin && !request.headers.has("origin"))
 		request.headers.set("origin", input.event.url.origin);
 	const fetch =
-		publicOnly || (toBobbin && onSubdomain(url, input.event.url))
-			? globalThis.fetch
-			: input.fetch;
+		publicOnly || (toBobbin && onSubdomain(url, input.event.url)) ? globalThis.fetch : input.fetch;
 	let timedOut = false;
 	try {
 		const response = await boundedFetch({ ...input, request, fetch }, () => (timedOut = true));
@@ -235,7 +232,7 @@ export const handleError: HandleServerError = ({ kind, error, issues }) => {
 	if (kind !== "unknown") return;
 	console.error(error);
 	if (error instanceof ClientResponseError) {
-		return { status: httpStatusFor(error), message: errorMessage(error) };
+		return httpErrorBody(error);
 	}
 	if (error instanceof DOMException && error.name === "AbortError") {
 		return {
@@ -273,9 +270,7 @@ const serve: Handle = async ({ event, resolve }) => {
 		}
 		const { sitemapUrl } = getConfig();
 		if (sitemapUrl) {
-			return passThrough(
-				await fetch(`${sitemapUrl}${event.url.pathname}${event.url.search}`)
-			);
+			return passThrough(await fetch(`${sitemapUrl}${event.url.pathname}${event.url.search}`));
 		}
 		console.warn("[hooks.server] no SITEMAP binding or SITEMAP_URL; sitemap request unhandled");
 	}
@@ -288,10 +283,7 @@ const serve: Handle = async ({ event, resolve }) => {
 			await resolveRepoViewFromParams(event, getConfig(event.platform));
 		} catch (cause) {
 			if (!isHttpError(cause)) throw cause;
-			return pageResponse(
-				errorPage(errorTemplate, event.request, cause.status, cause.body),
-				event
-			);
+			return pageResponse(errorPage(errorTemplate, event.request, cause.status, cause.body), event);
 		}
 	}
 
