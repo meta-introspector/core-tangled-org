@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -96,8 +97,8 @@ func TestAPrivateRepoIsServedOnlyOnceItsOwnerDeclaredIt(t *testing.T) {
 		assertUndeclared()
 	}
 	other := declare(testOwner, testRepoDid)
-	if other.Code != missing.Code || other.Body.String() != missing.Body.String() {
-		t.Fatalf("owner declaration for another spindle = %d %q, want the absent response", other.Code, other.Body)
+	if other.Code != http.StatusBadRequest || !strings.Contains(other.Body.String(), "OtherSpindle") {
+		t.Fatalf("owner declaration for another spindle = %d %q, want OtherSpindle", other.Code, other.Body)
 	}
 	assertUndeclared()
 

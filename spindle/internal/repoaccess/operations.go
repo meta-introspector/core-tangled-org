@@ -3,6 +3,8 @@ package repoaccess
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -43,13 +45,36 @@ func (a *Access) WithOperations(ops Operations) *Access {
 	return &copy
 }
 
+var ErrDeclarationUnavailable = errors.New("declaration unavailable")
+
+type PendingDeclaration struct {
+	access *Access
+	repo   db.Repo
+	until  time.Time
+}
+
+func (p PendingDeclaration) Repo() (db.Repo, error) {
+	if p.access == nil || !p.access.now().Before(p.until) {
+		return db.Repo{}, ErrRefused
+	}
+	return p.repo, nil
+}
+
+type declarationRefresher interface {
+	ConfirmDeclaration(context.Context, PendingDeclaration) error
+}
+
 func (a *Access) Declare(ctx context.Context, did syntax.DID, p Principal) error {
 	method := syntax.NSID(org_tangled.CiDeclareRepoNSID)
-	if a == nil || a.knots == nil || a.refresh == nil || a.db == nil || p.token.Issuer() == did {
+	if a == nil || a.knots == nil || a.db == nil || p.token.Issuer() == did {
+		return ErrRefused
+	}
+	confirmer, ok := a.refresh.(declarationRefresher)
+	if !ok {
 		return ErrRefused
 	}
 	actor, err := p.resolve(did, a.server.Did(), method, a.now())
-	if err != nil || actor == "" || !a.admitted(actor) {
+	if err != nil || actor == "" || !actorClear(a.db, actor) {
 		return ErrRefused
 	}
 	select {
@@ -61,19 +86,26 @@ func (a *Access) Declare(ctx context.Context, did syntax.DID, p Principal) error
 	ctx, cancel := context.WithTimeout(ctx, observationLimit)
 	defer cancel()
 	_, repo, private, err := a.manifest(ctx, did)
-	if err != nil || repo.Owner != actor || !a.active(repo, actor) || !a.now().Before(p.token.ExpiresAt()) {
+	if repo == nil || repo.Owner != actor || !a.active(repo, actor) || !a.now().Before(p.token.ExpiresAt()) {
 		return ErrRefused
+	}
+	if err != nil {
+		return err
 	}
 	if private {
 		observability.SetRequestVisibility(ctx, observability.VisibilityPrivate)
 	} else {
 		observability.SetRequestVisibility(ctx, observability.VisibilityPublic)
 	}
-	if err := a.db.DeclareRepo(did, actor); err != nil {
-		return ErrRefused
+	if !a.admitted(actor) {
+		return db.ErrOwnerPaused
 	}
-	if err := a.refresh.RefreshRepo(ctx, did); err != nil {
-		return ErrRefused
+	proof := PendingDeclaration{access: a, repo: *repo, until: p.token.ExpiresAt()}
+	if err := confirmer.ConfirmDeclaration(ctx, proof); err != nil {
+		if errors.Is(err, ErrRefused) {
+			return ErrRefused
+		}
+		return fmt.Errorf("%w: %v", ErrDeclarationUnavailable, err)
 	}
 	return nil
 }

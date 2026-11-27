@@ -103,7 +103,11 @@ func (x *testXrpc) configured() *Xrpc {
 	if sa == nil {
 		sa = serviceauth.NewServiceAuth(logger, identity.NewMockDirectory(), bannedTestAudience)
 	}
-	return &Xrpc{Logger: logger, Access: repoaccess.New(x.Db, x.Knots, server, x.Repos, nil).WithOperations(ops), Admin: x.Db,
+	var refresh repoaccess.Refresher
+	if x.Repos != nil {
+		refresh = testDeclarationRefresher{x.Repos, x.Db}
+	}
+	return &Xrpc{Logger: logger, Access: repoaccess.New(x.Db, x.Knots, server, refresh, nil).WithOperations(ops), Admin: x.Db,
 		Config: &cfg, ServiceAuth: sa, QuotaStore: qs, Wiper: x.Wiper, Backfill: x.Backfill, Events: x.Events, Now: x.Now}
 }
 
@@ -294,4 +298,20 @@ func addTestPublicRepo(t *testing.T, d *db.DB, repo db.Repo) {
 
 func (x *testXrpc) refuseBanned(next http.Handler) http.Handler {
 	return x.configured().refuseBanned(next)
+}
+
+type testDeclarationRefresher struct {
+	repoaccess.Refresher
+	db *db.DB
+}
+
+func (f testDeclarationRefresher) ConfirmDeclaration(ctx context.Context, p repoaccess.PendingDeclaration) error {
+	repo, err := p.Repo()
+	if err != nil {
+		return err
+	}
+	if err := f.RefreshRepo(ctx, repo.RepoDid); err != nil {
+		return err
+	}
+	return f.db.DeclareRepo(repo.RepoDid, repo.Owner)
 }

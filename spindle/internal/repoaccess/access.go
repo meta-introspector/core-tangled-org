@@ -21,6 +21,7 @@ import (
 var (
 	ErrRefused      = errors.New("repo not found")
 	ErrPublicDenied = errors.New("access denied")
+	ErrOtherSpindle = fmt.Errorf("the repo names another spindle: %w", ErrRefused)
 )
 
 var ErrAuthorityUnavailable = fmt.Errorf("temporary repository authorization failure: %w", ErrRefused)
@@ -450,7 +451,7 @@ func (a *Access) manifestAtLegacy(ctx context.Context, knot knotclient.Knot, did
 		return nil, false, ErrRefused
 	}
 
-	if m.Declaration == nil || m.Spindle == nil || *m.Spindle != a.server.Did().String() {
+	if m.Declaration == nil {
 		return nil, false, ErrRefused
 	}
 	owner, err := syntax.ParseDID(m.Declaration.Owner)
@@ -471,5 +472,9 @@ func (a *Access) manifestAtLegacy(ctx context.Context, knot knotclient.Knot, did
 			return nil, false, ErrRefused
 		}
 	}
-	return &db.Repo{RepoDid: did, Owner: owner, Rkey: rkey, Name: m.Declaration.Name, Knot: knot.Host, CreatedAt: m.CreatedAt}, private, nil
+	repo := &db.Repo{RepoDid: did, Owner: owner, Rkey: rkey, Name: m.Declaration.Name, Knot: knot.Host, CreatedAt: m.CreatedAt}
+	if m.Spindle == nil || *m.Spindle != a.server.Did().String() {
+		return repo, private, ErrOtherSpindle
+	}
+	return repo, private, nil
 }

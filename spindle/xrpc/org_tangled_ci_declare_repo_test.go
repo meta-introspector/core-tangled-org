@@ -3,8 +3,10 @@ package xrpc
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
@@ -35,13 +37,24 @@ func TestDeclareRepo(t *testing.T) {
 	}
 	knot.down = false
 	knot.spindle = "did:web:elsewhere.example"
-	if !sameRouteResponse(declare(owner, repo), missing) {
-		t.Fatal("declare disclosed a repo on another spindle")
+	if !sameRouteResponse(declare("did:plc:other", repo), missing) {
+		t.Fatal("declare disclosed another spindle to a stranger")
+	}
+	if got := declare(owner, repo); got.Code != http.StatusBadRequest || !strings.Contains(got.Body.String(), "OtherSpindle") {
+		t.Fatalf("confirmed owner on another spindle: %d %s", got.Code, got.Body)
 	}
 	if refresher.calls != 0 {
 		t.Fatalf("a refused declaration caused %d refreshes", refresher.calls)
 	}
 	knot.spindle = bannedTestAudience
+	refresher.err = errors.New("knot went away after owner verification")
+	if got := declare(owner, repo); got.Code != http.StatusServiceUnavailable {
+		t.Errorf("owner outage: %d %s", got.Code, got.Body)
+	}
+	if got, err := d.RepoDeclarer(repo); err != nil || got != "" {
+		t.Fatalf("failed declaration changed owner: %s %v", got, err)
+	}
+	refresher.err = nil
 	if got := declare(owner, repo); got.Code != http.StatusOK {
 		t.Fatalf("owner declared: %d %s", got.Code, got.Body)
 	}

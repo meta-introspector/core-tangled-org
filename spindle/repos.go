@@ -13,13 +13,40 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/db"
+	"tangled.org/core/spindle/internal/repoaccess"
 	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/observability"
 	"tangled.org/core/tapc"
 )
 
 // knot and pds reads stay outside the lock, otherwise a hung knot blocks the repo
-func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syntax.DID) (repo *db.Repo, err error) {
+func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, did syntax.DID) (*db.Repo, error) {
+	return s.ensureRepoWithDeclaration(ctx, k, did, nil)
+}
+
+func (s *Spindle) ConfirmDeclaration(ctx context.Context, proof repoaccess.PendingDeclaration) error {
+	pending, err := proof.Repo()
+	if err != nil {
+		return err
+	}
+	k, err := s.knots.AuthorityKnot(ctx, pending.RepoDid)
+	if err != nil {
+		return err
+	}
+	if k.Host != pending.Knot {
+		return repoaccess.ErrRefused
+	}
+	repo, err := s.ensureRepoWithDeclaration(ctx, k, pending.RepoDid, &proof)
+	if err != nil {
+		return err
+	}
+	if repo == nil {
+		return repoaccess.ErrRefused
+	}
+	return nil
+}
+
+func (s *Spindle) ensureRepoWithDeclaration(ctx context.Context, k knotclient.Knot, repoDid syntax.DID, pending *repoaccess.PendingDeclaration) (repo *db.Repo, err error) {
 	turn := s.beginTurn(repoDid)
 	l := s.l.With("repo", repoDid, "knot", k.Host)
 
@@ -44,6 +71,18 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 	}
 
 	manifest, src, err := s.knots.ReadManifest(ctx, k, repoDid, s.cfg.Server.FosterKnot)
+	if pending != nil {
+		candidate, proofErr := pending.Repo()
+		if proofErr != nil {
+			return nil, proofErr
+		}
+		if err != nil {
+			return nil, err
+		}
+		if src != k || manifest.Spindle == nil || *manifest.Spindle != s.cfg.Server.Did().String() || manifest.Declaration == nil || manifest.Declaration.Owner != candidate.Owner.String() {
+			return nil, repoaccess.ErrRefused
+		}
+	}
 	if errors.Is(err, knotclient.ErrNotFound) {
 		deleted, err := s.knots.RepoDeleted(ctx, k, repoDid)
 		if err != nil && !errors.Is(err, knotclient.ErrNotFound) {
@@ -104,7 +143,7 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 	}
 
 	// private repos have no pds declaration, the owner tells us with declareRepo
-	if private {
+	if private && pending == nil {
 		declarer, err := s.db.RepoDeclarer(repoDid)
 		if err != nil {
 			return nil, fmt.Errorf("reading who declared %s: %w", repoDid, err)
@@ -113,7 +152,7 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 			l.Info("owner hasn't declared this private repo to us, keeping it as it is", "owner", owner, "declarer", declarer)
 			return nil, nil
 		}
-	} else {
+	} else if !private {
 		declared, err := s.pdsDeclaredRepo(ctx, owner, rkey.String())
 		switch {
 		case errors.Is(err, knotclient.ErrNotFound):
@@ -145,6 +184,13 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 		return retainPublic()
 	}
 
+	var desired map[syntax.DID]struct{}
+	if pending != nil {
+		desired, err = s.fetchCollaborators(ctx, src, repoDid)
+		if err != nil {
+			return nil, err
+		}
+	}
 	repo = &db.Repo{Knot: k.Host, Owner: owner, Rkey: rkey, RepoDid: repoDid, Name: name, CreatedAt: manifest.CreatedAt}
 	var banned bool
 	var wipe func() error
@@ -167,24 +213,40 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 		}
 		return nil, nil
 	case !applied:
+		if pending != nil {
+			return nil, repoaccess.ErrRefused
+		}
 		return s.servedRepo(repoDid)
 	}
-	desired, err := s.fetchCollaborators(ctx, src, repoDid)
-	if err != nil {
-		return repo, err
+	if pending == nil {
+		desired, err = s.fetchCollaborators(ctx, src, repoDid)
+		if err != nil {
+			return repo, err
+		}
 	}
-	_, err = turn.apply(func() error {
+	enrolledTurn, err := turn.apply(func() error {
 		if err := s.applyCollaborators(repoDid, desired); err != nil {
 			return err
 		}
-		if private {
-			return nil
+		if !private {
+			if err := s.db.ConfirmPublicRepo(*repo); err != nil {
+				return err
+			}
+			if err := s.db.SetRepoPrivate(repoDid, false); err != nil {
+				return err
+			}
 		}
-		if err := s.db.ConfirmPublicRepo(*repo); err != nil {
-			return err
+		if pending != nil {
+			if _, err := pending.Repo(); err != nil {
+				return err
+			}
+			return s.db.DeclareRepo(repoDid, owner)
 		}
-		return s.db.SetRepoPrivate(repoDid, false)
+		return nil
 	})
+	if pending != nil && !enrolledTurn && err == nil {
+		return nil, repoaccess.ErrRefused
+	}
 	return repo, err
 }
 
@@ -304,7 +366,7 @@ func (s *Spindle) applyCollaborators(repoDid syntax.DID, desired map[syntax.DID]
 	var errs []error
 	have := make(map[syntax.DID]struct{}, len(tracked))
 	for _, c := range tracked {
-		// legacy rows are keyed by the owner, only the did-keyed row grants anything
+		// skip owner-keyed rows because IsProjectedCollaborator only matches repo-keyed ones
 		if c.OwnerDid == repoDid && c.Rkey.String() == c.Subject.String() {
 			have[c.Subject] = struct{}{}
 		}
