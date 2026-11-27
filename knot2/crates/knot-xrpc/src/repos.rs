@@ -602,14 +602,19 @@ pub(crate) async fn source_of<H: HttpTransport, C: Clock>(
 thread_local! {
     pub(crate) static BEFORE_ATTACH: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
         std::cell::RefCell::new(None);
+    pub(crate) static BEFORE_LFS_COPY: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        std::cell::RefCell::new(None);
 }
+
+// asked before an import attaches anything, and again before each lfs object it copies
+pub(crate) type StillAllowed = Arc<dyn Fn() -> Result<(), XrpcError> + Send + Sync>;
 
 pub(crate) async fn populate<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     grant: &ReadGrant,
     fork: &crate::forks::ForkSource,
     kind: crate::forks::SourceKind,
-    still_allowed: impl FnOnce() -> Result<(), XrpcError> + Send + 'static,
+    still_allowed: StillAllowed,
 ) -> Result<Vec<knot_lfs::LfsOid>, XrpcError> {
     let repo_did = grant.repo();
     let tips = fork.refs.tips();
@@ -645,12 +650,13 @@ pub(crate) async fn populate<H: HttpTransport, C: Clock>(
     let origin = fork.origin.clone();
     let refs = fork.refs.clone();
     let staged_tips = tips.clone();
+    let attaching = Arc::clone(&still_allowed);
     let owner = run_blocking(move || {
         let _guard = cob_locks.repo(placed.repo());
         let Resolved::Ready(Some(owner)) = index.owner_of(placed.repo()) else {
             return Err(XrpcError::conflict("repository was deleted during import"));
         };
-        still_allowed()?;
+        attaching()?;
         let repo = repos.open(&placed)?;
         if let Some(pack) = &pack {
             crate::forks::ingest_pack(&repo, pack.path(), &staged_tips, &[])?;
@@ -662,14 +668,20 @@ pub(crate) async fn populate<H: HttpTransport, C: Clock>(
     let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
     let pushing = knot_acl::push_grant(&acl, &state.index, grant, &owner)
         .ok_or_else(|| XrpcError::forbidden("the repository owner can't push to it"))?;
+    #[cfg(test)]
+    BEFORE_LFS_COPY.with(|hook| hook.borrow_mut().take().map(|hook| hook()));
+    let copying = Arc::clone(&still_allowed);
     let missing = crate::lfs::mirror_fork_objects(
         Arc::clone(state),
         fork.upstream.clone(),
         pushing,
+        Arc::new(move || copying().map_err(|_| knot_lfs::LfsError::Revoked)),
         knot_pack::WantOids::new(tips),
         knot_pack::HaveOids::default(),
     )
     .await?;
+    // a copy refused partway stored nothing more, and the job fails the way a refused attach does
+    still_allowed()?;
     if !crate::imports::hosted(state, repo_did) {
         let _ = state.lfs.store().remove(repo_did);
         return Err(XrpcError::conflict("repository was deleted during import"));

@@ -12,10 +12,10 @@ mod lfs;
 mod repos;
 mod viewer;
 
-pub use lfs::{Lfs, RepoLfs, RepoLfsWriter};
+pub use lfs::{Lfs, RepoLfs, RepoLfsWriter, StillAllowed};
 pub use repos::{
     ContributeGrant, PushGrant, ReadGrant, Repos, Social, fork_import_grant, push_grant,
-    read_grant, read_grant_by_path, still_pushes,
+    Recheck, read_grant, read_grant_by_path, still_pushes,
 };
 pub use viewer::{
     Admitted, IndexerRefused, ListedIndexer, Member, NamedSpindle, Viewer, knot_indexer,
@@ -863,6 +863,66 @@ mod tests {
             assert_eq!(
                 creates(&cold, &cold_acl, &acc("olaren")).await,
                 Decision::Deny
+            );
+        }
+
+        #[tokio::test]
+        async fn a_held_push_over_a_roster_that_cant_be_read_is_unavailable_except_to_its_owner() {
+            let (_dir, meta_path, layout, signer) = world();
+            let at = UnixSeconds::new;
+            let squid = repo("squid");
+            seed(
+                &CobStore::new(&Repo::open(&meta_path).unwrap()),
+                &knot_home(),
+                &RegistryChange::Register(
+                    registration("nel", "anemone", &squid, 1)
+                        .with_visibility(knot_types::Visibility::Private),
+                ),
+                &signer,
+                at(1),
+            );
+            let git = layout.create(&squid).unwrap();
+            let roster = CobStore::new(&git);
+            seed(
+                &roster,
+                &CobHome::from(&squid),
+                &CollaboratorsChange::Add(grant("lyna", 1)),
+                &signer,
+                at(1),
+            );
+            let admins = BTreeSet::new();
+            let warm = Index::new(&meta_path, layout.clone());
+            warm.rebuild().unwrap();
+            warm.ensure_collaborators(&squid).unwrap();
+            let warm_acl = KnotAcl::new(&admins, AdmissionPolicy::Closed, &warm);
+            let read = ReadGrant::internal(squid.clone());
+            let held = |who: &str| push_grant(&warm_acl, &warm, &read, &acc(who)).unwrap();
+            let (owner, collaborator) = (held("nel"), held("lyna"));
+
+            // a second roster makes the list unreadable until someone repairs it
+            seed(
+                &roster,
+                &CobHome::from(&squid),
+                &CollaboratorsChange::Add(grant("teq", 1)),
+                &signer,
+                at(2),
+            );
+            let cold = Index::new(&meta_path, layout);
+            cold.rebuild().unwrap();
+            let cold_acl = KnotAcl::new(&admins, AdmissionPolicy::Closed, &cold);
+            assert_eq!(
+                still_pushes(&cold_acl, &cold, &owner),
+                Recheck::Allowed,
+                "an owner's push doesn't wait on the collaborator list"
+            );
+            assert_eq!(
+                still_pushes(&cold_acl, &cold, &collaborator),
+                Recheck::Unavailable,
+                "an unreadable list can't say a collaborator lost the right"
+            );
+            assert_eq!(
+                still_pushes(&warm_acl, &warm, &collaborator),
+                Recheck::Allowed
             );
         }
 

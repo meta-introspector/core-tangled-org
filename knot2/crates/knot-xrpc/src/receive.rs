@@ -211,23 +211,36 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
     .await;
     match landed {
         Ok(Landed::Report(framed)) => git_response(RESULT, framed),
-        Ok(Landed::Revoked) => {
+        Ok(Landed::Refused(recheck)) => {
             tracing::warn!(
                 repo = pushing.repo().as_str(),
-                "HTTP push revoked while it was held"
+                ?recheck,
+                "HTTP push refused while it was held"
             );
-            let target = RepoTarget::Did(pushing.repo().clone());
-            match resolve_target(state, &target, &viewer) {
-                Ok(_) => {
-                    XrpcError::forbidden(state.catalog.http.push_denied.text()).into_response()
-                }
-                Err(error) => error.into_response(),
-            }
+            refused_now(state, &pushing, &viewer).await.into_response()
         }
         Err(error) => {
             tracing::warn!(repo = pushing.repo().as_str(), %error, "HTTP receive-pack failed");
             error.into_response()
         }
+    }
+}
+
+// a refused held push answers what a fresh request would now, index faults included
+async fn refused_now<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    pushing: &PushGrant,
+    viewer: &Viewer,
+) -> XrpcError {
+    let target = RepoTarget::Did(pushing.repo().clone());
+    let read = match resolve_target(state, &target, viewer) {
+        Ok(read) => read,
+        Err(error) => return error,
+    };
+    let denied = state.catalog.http.push_denied.text();
+    match crate::authorize_push(state, pushing.pusher(), &read, &denied).await {
+        Err(error) => error,
+        Ok(_) => crate::reads::warming_for("collaborators"),
     }
 }
 

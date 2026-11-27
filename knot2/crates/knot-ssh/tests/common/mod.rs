@@ -415,8 +415,6 @@ impl russh::client::Handler for TrustingClient {
     }
 }
 
-// reads the receive-pack advertisement, runs `between`, then sends `body`, the way a client
-// holding a push at the advertisement would
 pub async fn held_receive(
     key_path: &str,
     port: u16,
@@ -424,6 +422,18 @@ pub async fn held_receive(
     between: impl FnOnce(),
     body: Vec<u8>,
 ) -> (Option<i32>, String) {
+    let (status, _, stderr) = held_session(key_path, port, command, between, body).await;
+    (status, stderr)
+}
+
+// `between` runs while a client holds its push at the advertisement, before the body goes out
+pub async fn held_session(
+    key_path: &str,
+    port: u16,
+    command: String,
+    between: impl FnOnce(),
+    body: Vec<u8>,
+) -> (Option<i32>, Vec<u8>, String) {
     use russh::ChannelMsg;
     let key = Arc::new(russh::keys::load_secret_key(key_path, None).unwrap());
     let config = Arc::new(russh::client::Config::default());
@@ -448,18 +458,24 @@ pub async fn held_receive(
     between();
     channel.data(&body[..]).await.unwrap();
     let _ = channel.eof().await;
-    let (mut stderr, mut status) = (Vec::new(), None);
+    let (mut stdout, mut stderr, mut status) = (Vec::new(), Vec::new(), None);
     while let Some(message) = channel.wait().await {
         match message {
+            ChannelMsg::Data { data } => stdout.extend_from_slice(&data),
             ChannelMsg::ExtendedData { data, ext: 1 } => stderr.extend_from_slice(&data),
             ChannelMsg::ExitStatus { exit_status } => status = Some(exit_status as i32),
             _ => {}
         }
     }
-    (status, String::from_utf8_lossy(&stderr).into_owned())
+    (
+        status,
+        stdout,
+        String::from_utf8_lossy(&stderr).into_owned(),
+    )
 }
 
-// a local ssh client may offer its agent's keys first, and a warming knot takes whichever comes first
+// a local ssh client may offer its agent's keys first, and a warming knot accepts
+// whichever comes first
 pub async fn exec_offering_only(
     user: &str,
     key_path: &str,

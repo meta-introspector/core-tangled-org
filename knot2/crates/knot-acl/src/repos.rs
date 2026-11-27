@@ -194,13 +194,43 @@ pub fn read_grant_by_path(
     }
 }
 
-// a push grant is taken before the body arrives, so this rereads it right before the refs move
-pub fn still_pushes(acl: &impl Acl, index: &Index, grant: &PushGrant) -> bool {
-    if index.ensure_collaborators(grant.repo()).is_err() {
-        return false;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Recheck {
+    Allowed,
+    Revoked,
+    // the index couldn't say, which a fresh attempt would answer with a retryable failure too
+    Unavailable,
+}
+
+impl Recheck {
+    pub fn lfs(self) -> Result<(), knot_lfs::LfsError> {
+        match self {
+            Recheck::Allowed => Ok(()),
+            Recheck::Revoked => Err(knot_lfs::LfsError::Revoked),
+            Recheck::Unavailable => Err(knot_lfs::LfsError::Unavailable),
+        }
     }
-    matches!(index.visibility_of(grant.repo()), Resolved::Ready(Some(_)))
-        && push_grant(acl, index, grant.read(), grant.pusher()).is_some()
+}
+
+// a push grant is taken before the body arrives, so this rereads it right before the refs move
+pub fn still_pushes(acl: &impl Acl, index: &Index, grant: &PushGrant) -> Recheck {
+    let repo = grant.repo();
+    let listed = index.ensure_collaborators(repo).is_ok();
+    match index.visibility_of(repo) {
+        Resolved::Ready(Some(_)) => {}
+        Resolved::Ready(None) => return Recheck::Revoked,
+        Resolved::Warming => return Recheck::Unavailable,
+    }
+    // an owner's right doesn't come from the collaborator list, so it needn't be readable
+    let owns = index
+        .owner_of(repo)
+        .ready_or_default()
+        .is_some_and(|owner| AccountDid::from(owner) == *grant.pusher());
+    match push_grant(acl, index, grant.read(), grant.pusher()) {
+        Some(_) if listed || owns => Recheck::Allowed,
+        _ if !listed => Recheck::Unavailable,
+        _ => Recheck::Revoked,
+    }
 }
 
 pub fn push_grant(

@@ -9,7 +9,7 @@ use axum::extract::{DefaultBodyLimit, Path, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use knot_acl::{Lfs, PushGrant, ReadGrant, RepoLfs, RepoLfsWriter, Viewer};
+use knot_acl::{Lfs, PushGrant, ReadGrant, RepoLfs, RepoLfsWriter, StillAllowed, Viewer};
 use knot_index::Resolved;
 use knot_lfs::{
     BATCH_MEDIA_TYPE, BatchAction, BatchActions, BatchObject, BatchObjectError, BatchOperation,
@@ -18,7 +18,7 @@ use knot_lfs::{
 };
 use knot_pack::{HaveOids, SocketPeer, WantOids};
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{ClonePath, HttpStatus, KnotServiceUrl, RepoDid, Visibility};
+use knot_types::{AccountDid, ClonePath, HttpStatus, KnotServiceUrl, RepoDid, Visibility};
 use serde_json::json;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tower::ServiceExt;
@@ -206,6 +206,23 @@ impl Target<'_> {
     }
 }
 
+// a held upload that's refused answers like a fresh one would now, an index fault included
+async fn refused_now<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    target: Target<'_>,
+    pusher: &AccountDid,
+    viewer: &Viewer,
+) -> crate::XrpcError {
+    let read = match target.resolve(state, viewer).await {
+        Ok(read) => read,
+        Err(error) => return error,
+    };
+    match crate::authorize_push(state, pusher, &read, PUSH_DENIED).await {
+        Err(error) => error,
+        Ok(_) => crate::reads::warming_for("collaborators"),
+    }
+}
+
 // anon gets the 401 challenge for a missing repo too so private ones can't be probed
 async fn readable_grant<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
@@ -238,14 +255,15 @@ async fn pushable_grant<H: HttpTransport, C: Clock>(
     target: Target<'_>,
     peer: SocketPeer,
     headers: &HeaderMap,
-) -> Result<PushGrant, Box<Response>> {
+) -> Result<(PushGrant, Viewer), Box<Response>> {
     let (actor, viewer) = crate::authenticate_pusher(state, peer, headers)
         .await
         .map_err(challenge)?;
     let read = target.resolve(state, &viewer).await.map_err(challenge)?;
-    crate::authorize_push(state, &actor, &read, PUSH_DENIED)
+    let pushing = crate::authorize_push(state, &actor, &read, PUSH_DENIED)
         .await
-        .map_err(challenge)
+        .map_err(challenge)?;
+    Ok((pushing, viewer))
 }
 
 #[derive(serde::Deserialize)]
@@ -342,7 +360,7 @@ async fn serve_batch<H: HttpTransport, C: Clock>(
     let grant = match request.operation {
         BatchOperation::Upload => pushable_grant(state, target, peer, headers)
             .await
-            .map(|pushing| pushing.read().clone()),
+            .map(|(pushing, _)| pushing.read().clone()),
         BatchOperation::Download => readable_grant(state, target, peer, headers).await,
     };
     let grant = match grant {
@@ -626,7 +644,7 @@ async fn object_upload_did<H: HttpTransport, C: Clock>(
 }
 
 async fn serve_object_upload<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
+    state: &Arc<XrpcState<H, C>>,
     target: Target<'_>,
     oid_raw: &OidSegment,
     peer: SocketPeer,
@@ -636,18 +654,26 @@ async fn serve_object_upload<H: HttpTransport, C: Clock>(
     let Ok(oid) = LfsOid::new(oid_raw.as_str()) else {
         return fail(StatusCode::NOT_FOUND, "object not found");
     };
-    let pushing = match pushable_grant(state, target, peer, request.headers()).await {
-        Ok(pushing) => pushing,
+    let (pushing, viewer) = match pushable_grant(state, target, peer, request.headers()).await {
+        Ok(granted) => granted,
         Err(response) => return *response,
     };
-    let repo = pushing.repo();
+    let repo = &pushing.repo().clone();
+    let pusher = pushing.pusher().clone();
     let Some(size) = content_length(request.headers()) else {
         return fail(
             StatusCode::LENGTH_REQUIRED,
             "content-length is required for an lfs object upload",
         );
     };
-    let store = lfs.store().open_for_push(&pushing);
+    let live = Arc::clone(state);
+    let store = lfs
+        .store()
+        .open_for_push(&pushing)
+        .rechecking(Arc::new(move || {
+            let acl = knot_acl::KnotAcl::new(&live.admins, live.admission, &live.index);
+            knot_acl::still_pushes(&acl, &live.index, &pushing).lfs()
+        }));
     let permit = match store.admit(size) {
         Ok(permit) => permit,
         Err(error) => return store_fault(repo, &oid, error),
@@ -678,6 +704,15 @@ async fn serve_object_upload<H: HttpTransport, C: Clock>(
                 "lfs object stored over http"
             );
             StatusCode::OK.into_response()
+        }
+        Ok(Err(refused)) if refused.refuses_session() => {
+            tracing::warn!(
+                repo = repo.as_str(),
+                oid = oid.as_str(),
+                %refused,
+                "lfs upload refused while it was held"
+            );
+            *challenge(refused_now(state, target, &pusher, &viewer).await)
         }
         Ok(Err(error)) => store_fault(repo, &oid, error),
         Err(_) => fail(StatusCode::INTERNAL_SERVER_ERROR, "upload task died"),
@@ -736,11 +771,17 @@ pub(crate) fn mirror_fork_objects<H: HttpTransport, C: Clock>(
     state: Arc<XrpcState<H, C>>,
     upstream: Upstream,
     fork: PushGrant,
+    still_allowed: StillAllowed,
     wants: WantOids,
     haves: HaveOids,
 ) -> futures::future::BoxFuture<'static, Result<Vec<LfsOid>, crate::XrpcError>> {
     Box::pin(mirror_fork_objects_inner(
-        state, upstream, fork, wants, haves,
+        state,
+        upstream,
+        fork,
+        still_allowed,
+        wants,
+        haves,
     ))
 }
 
@@ -748,6 +789,7 @@ async fn mirror_fork_objects_inner<H: HttpTransport, C: Clock>(
     state: Arc<XrpcState<H, C>>,
     upstream: Upstream,
     grant: PushGrant,
+    still_allowed: StillAllowed,
     wants: WantOids,
     haves: HaveOids,
 ) -> Result<Vec<LfsOid>, crate::XrpcError> {
@@ -756,7 +798,7 @@ async fn mirror_fork_objects_inner<H: HttpTransport, C: Clock>(
     let fork = grant.repo();
     let lfs = &state.lfs;
     let store = lfs.open(grant.read());
-    let writer = lfs.store().open_for_push(&grant);
+    let writer = lfs.store().open_for_push(&grant).rechecking(still_allowed);
 
     let needed = {
         let repos = state.repos.clone();

@@ -41,6 +41,10 @@ pub enum LfsError {
         #[source]
         source: std::io::Error,
     },
+    #[error("this session's right to the repo is gone")]
+    Revoked,
+    #[error("couldn't check this session's right to the repo, try again")]
+    Unavailable,
     #[error("{op} {path} failed")]
     Io {
         op: &'static str,
@@ -48,4 +52,11 @@ pub enum LfsError {
         #[source]
         source: std::io::Error,
     },
+}
+
+impl LfsError {
+    // a revoked right, or one that can't be checked right now, ends the session
+    pub fn refuses_session(&self) -> bool {
+        matches!(self, Self::Revoked | Self::Unavailable)
+    }
 }

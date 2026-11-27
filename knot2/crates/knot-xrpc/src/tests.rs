@@ -5875,6 +5875,10 @@ mod fork_endpoints {
         crate::repos::BEFORE_ATTACH.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
     }
 
+    fn before_lfs_copy(hook: impl FnOnce() + 'static) {
+        crate::repos::BEFORE_LFS_COPY.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
+    }
+
     fn publish_now(state: &SharedState, repo: &RepoDid) {
         let meta = Repo::open(&state.meta_path).unwrap();
         let owner = state.index.owner_of(repo).ready_or_default().unwrap();
@@ -5981,6 +5985,53 @@ mod fork_endpoints {
         before_attach(move || remove_collaborator_now(&state, &from, &forker));
         crate::imports::run_one(&world.state, &knot_acl::ReadGrant::internal(did.clone())).await;
         assert_nothing_attached(&world, &did, tip).await;
+        assert_eq!(
+            import_status_for(&world, actor, &did).await,
+            json!({"status": "failed", "reason": crate::imports::GENERIC_REASON})
+        );
+    }
+
+    #[tokio::test]
+    async fn a_private_fork_whose_forker_is_removed_before_its_lfs_copy_copies_nothing() {
+        let world = import_world();
+        let (source, _) = private_fork_source(&world).await;
+        let data = b"private media";
+        let oid = knot_lfs::LfsOid::from_digest(knot_types::Sha256Digest::hash(data));
+        let pointer = format!(
+            "version https://git-lfs.github.com/spec/v1\noid sha256:{oid}\nsize {}\n",
+            data.len()
+        );
+        let repo = world.layout.open(&source).unwrap();
+        advance(&repo, &main_ref(), "media.bin", &pointer, 1_001);
+        world
+            .state
+            .lfs
+            .store()
+            .open_internal(&knot_acl::ReadGrant::internal(source.clone()))
+            .put(
+                knot_lfs::Pool::Lfs,
+                &oid,
+                knot_lfs::ClaimedSize::new(data.len() as u64),
+                &mut &data[..],
+            )
+            .unwrap();
+        let actor = &world.stranger;
+        world.grandfather(STRANGER_HOST);
+        world.grandfather_collaborator(&source, STRANGER_HOST);
+        let did = queue_private_fork(&world, actor, "removed", &source).await;
+        let (state, forker) = (Arc::clone(&world.state), actor.did.clone());
+        let from = source.clone();
+        before_lfs_copy(move || remove_collaborator_now(&state, &from, &forker));
+        crate::imports::run_one(&world.state, &knot_acl::ReadGrant::internal(did.clone())).await;
+
+        let copied = world
+            .state
+            .lfs
+            .store()
+            .open(&knot_acl::ReadGrant::internal(did.clone()))
+            .probe(knot_lfs::Pool::Lfs, &oid)
+            .unwrap();
+        assert_eq!(copied, None, "no private lfs object lands in the fork");
         assert_eq!(
             import_status_for(&world, actor, &did).await,
             json!({"status": "failed", "reason": crate::imports::GENERIC_REASON})

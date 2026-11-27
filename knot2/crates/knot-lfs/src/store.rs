@@ -34,6 +34,76 @@ pub trait LfsStore: Send + Sync {
     fn touch(&self, pool: Pool, repo: &RepoDid, oid: &LfsOid) -> Result<Option<LfsSize>, LfsError>;
 }
 
+// a session is checked when it opens, then before each read, probe and touch,
+// and once an upload's body is all in, before the object is committed
+pub struct Rechecked<'a> {
+    pub store: &'a dyn LfsStore,
+    pub still_allowed: &'a (dyn Fn() -> Result<(), LfsError> + Sync),
+}
+
+struct RecheckedBody<'a> {
+    body: &'a mut dyn Read,
+    still_allowed: &'a (dyn Fn() -> Result<(), LfsError> + Sync),
+    refused: Option<LfsError>,
+}
+
+impl Read for RecheckedBody<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.body.read(buf)?;
+        if read == 0
+            && !buf.is_empty()
+            && let Err(refused) = (self.still_allowed)()
+        {
+            let error = std::io::Error::other(refused.to_string());
+            self.refused = Some(refused);
+            return Err(error);
+        }
+        Ok(read)
+    }
+}
+
+impl LfsStore for Rechecked<'_> {
+    fn put(
+        &self,
+        pool: Pool,
+        repo: &RepoDid,
+        oid: &LfsOid,
+        size: ClaimedSize,
+        body: &mut dyn Read,
+    ) -> Result<(), LfsError> {
+        let mut body = RecheckedBody {
+            body,
+            still_allowed: self.still_allowed,
+            refused: None,
+        };
+        let stored = self.store.put(pool, repo, oid, size, &mut body);
+        match body.refused {
+            Some(refused) => Err(refused),
+            None => stored,
+        }
+    }
+
+    fn read(
+        &self,
+        pool: Pool,
+        repo: &RepoDid,
+        oid: &LfsOid,
+    ) -> Result<Box<dyn Read + Send>, LfsError> {
+        (self.still_allowed)()?;
+        self.store.read(pool, repo, oid)
+    }
+
+    fn probe(&self, pool: Pool, repo: &RepoDid, oid: &LfsOid) -> Result<Option<LfsSize>, LfsError> {
+        (self.still_allowed)()?;
+        self.store.probe(pool, repo, oid)
+    }
+
+    fn touch(&self, pool: Pool, repo: &RepoDid, oid: &LfsOid) -> Result<Option<LfsSize>, LfsError> {
+        (self.still_allowed)()?;
+        self.store.touch(pool, repo, oid)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredObject {
     pub oid: LfsOid,

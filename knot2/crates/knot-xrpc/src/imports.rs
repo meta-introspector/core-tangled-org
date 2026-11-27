@@ -342,7 +342,7 @@ async fn populate_from<H: HttpTransport, C: Clock>(
     grant: &ReadGrant,
     upstream: &ForkSource,
     kind: SourceKind,
-    still_allowed: impl FnOnce() -> Result<(), crate::XrpcError> + Send + 'static,
+    still_allowed: crate::repos::StillAllowed,
 ) -> Result<Vec<knot_lfs::LfsOid>, crate::XrpcError> {
     let repos = state.repos.clone();
     let placed = grant.clone();
@@ -501,14 +501,14 @@ pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
         } else {
             job.kind
         };
-        let still_allowed = {
+        let still_allowed: crate::repos::StillAllowed = {
             let index = Arc::clone(&state.index);
             let destination = grant.clone();
             let private_source = job.private_source.clone();
-            move || match private_copy {
+            Arc::new(move || match private_copy {
                 true => attach_allowed(&index, &destination, private_source.as_ref()),
                 false => Ok(()),
-            }
+            })
         };
         populate_from(state, grant, &source, kind, still_allowed).await
     }

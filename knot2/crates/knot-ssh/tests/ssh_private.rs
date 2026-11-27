@@ -17,7 +17,8 @@ mod common;
 
 use common::{
     Accounts, OWNER_DID, OWNER_HANDLE, PRIVATE_DID, claim_ready, exec_offering_only, forever, git,
-    git_ssh, held_receive, keygen, launch_naming_indexers, push, seed_work, ssh_exec_as, url,
+    git_ssh, held_receive, held_session, keygen, launch_naming_indexers, push, seed_work,
+    ssh_exec_as, url,
 };
 
 const PUBLIC_DID: &str = "did:plc:squid";
@@ -569,7 +570,6 @@ impl Cove {
     }
 }
 
-// a held push lands nothing once its pusher lost the right, and answers like a fresh one would
 async fn assert_a_held_push_is_refused(revoke: impl FnOnce(&Cove)) {
     let cove = cove().await;
     let work = cove.scratch.path().join("work");
@@ -623,6 +623,139 @@ async fn a_push_held_at_the_advertisement_lands_nothing_after_its_pusher_is_remo
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_push_held_at_the_advertisement_lands_nothing_after_its_pusher_is_banned() {
     assert_a_held_push_is_refused(Cove::ban_member).await;
+}
+
+fn lfs_upload(data: &[u8]) -> (String, Vec<u8>) {
+    let oid = knot_lfs::LfsOid::from_digest(knot_types::Sha256Digest::hash(data)).to_string();
+    let body = [
+        pkt("version 1\n"),
+        b"0000".to_vec(),
+        pkt(&format!("put-object {oid}\n")),
+        pkt(&format!("size={}\n", data.len())),
+        b"0001".to_vec(),
+        [
+            format!("{:04x}", data.len() + 4).into_bytes(),
+            data.to_vec(),
+        ]
+        .concat(),
+        b"0000".to_vec(),
+        pkt("quit\n"),
+        b"0000".to_vec(),
+    ]
+    .concat();
+    (oid, body)
+}
+
+impl Cove {
+    fn stores_lfs(&self, oid: &str) -> bool {
+        fn holds(dir: &Path, name: &str) -> bool {
+            std::fs::read_dir(dir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .any(|entry| {
+                    entry.file_name() == name
+                        || (entry.path().is_dir() && holds(&entry.path(), name))
+                })
+        }
+        holds(&self.scratch.path().join("hostkey").join("lfs"), oid)
+    }
+}
+
+async fn assert_a_held_lfs_upload_is_refused(revoke: impl FnOnce(&Cove)) {
+    let cove = cove().await;
+    cove.seed().await;
+    let command = format!("git-lfs-transfer '/{PRIVATE_DID}' upload");
+    let (kept, body) = lfs_upload(b"uploaded while allowed");
+    held_receive(&cove.member_key, cove.port, command.clone(), || {}, body).await;
+    assert!(cove.stores_lfs(&kept), "a member's upload lands");
+
+    let (oid, body) = lfs_upload(b"uploaded after losing the right");
+    let held = held_receive(
+        &cove.member_key,
+        cove.port,
+        command.clone(),
+        || revoke(&cove),
+        body,
+    )
+    .await;
+    assert!(
+        !cove.stores_lfs(&oid),
+        "an upload whose uploader lost the right while holding it stores nothing"
+    );
+    let (code, _, stderr) = exec_offering_only("git", &cove.member_key, cove.port, command).await;
+    assert_eq!(
+        held,
+        (code, stderr),
+        "a held upload is refused like a fresh one"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_lfs_upload_held_at_the_advertisement_stores_nothing_after_its_uploader_is_removed() {
+    assert_a_held_lfs_upload_is_refused(Cove::remove_member).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_lfs_upload_held_at_the_advertisement_stores_nothing_after_its_uploader_is_banned() {
+    assert_a_held_lfs_upload_is_refused(Cove::ban_member).await;
+}
+
+fn lfs_download(oid: &str) -> Vec<u8> {
+    [
+        pkt("version 1\n"),
+        b"0000".to_vec(),
+        pkt(&format!("get-object {oid}\n")),
+        b"0000".to_vec(),
+        pkt("quit\n"),
+        b"0000".to_vec(),
+    ]
+    .concat()
+}
+
+async fn assert_a_held_lfs_download_is_refused(revoke: impl FnOnce(&Cove)) {
+    let cove = cove().await;
+    cove.seed().await;
+    let data: &[u8] = b"media only members may fetch";
+    let (oid, body) = lfs_upload(data);
+    let upload = format!("git-lfs-transfer '/{PRIVATE_DID}' upload");
+    held_receive(&cove.member_key, cove.port, upload, || {}, body).await;
+    let serves = |stdout: &[u8]| stdout.windows(data.len()).any(|window| window == data);
+
+    let download = format!("git-lfs-transfer '/{PRIVATE_DID}' download");
+    let (_, allowed, _) = held_session(
+        &cove.member_key,
+        cove.port,
+        download.clone(),
+        || {},
+        lfs_download(&oid),
+    )
+    .await;
+    assert!(serves(&allowed), "a member's download gets the object");
+
+    let (status, held, stderr) = held_session(
+        &cove.member_key,
+        cove.port,
+        download.clone(),
+        || revoke(&cove),
+        lfs_download(&oid),
+    )
+    .await;
+    assert!(
+        !serves(&held),
+        "a download whose reader lost the right while holding it serves nothing"
+    );
+    let (code, _, fresh) = exec_offering_only("git", &cove.member_key, cove.port, download).await;
+    assert_eq!(
+        (status, stderr),
+        (code, fresh),
+        "a held download is refused like a fresh one"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_lfs_download_held_at_the_advertisement_serves_nothing_after_its_reader_is_removed() {
+    assert_a_held_lfs_download_is_refused(Cove::remove_member).await;
 }
 
 impl Cove {

@@ -377,6 +377,7 @@ impl<R: Read, W: Write> Session<'_, R, W> {
                     .try_for_each(|line| write_text(&mut self.out, line))?;
                 write_flush(&mut self.out)?;
             }
+            Err(refused) if refused.refuses_session() => return Err(refused),
             Err(fault) => self.respond_fault(&fault)?,
         }
         Ok(Flow::Continue)
@@ -467,6 +468,7 @@ impl<R: Read, W: Write> Session<'_, R, W> {
             self.drain_to_flush(self.drain_budget())?;
         }
         match stored {
+            Err(refused) if refused.refuses_session() => return Err(refused),
             Ok(()) => {
                 tracing::info!(
                     repo = self.repo.as_str(),
@@ -511,6 +513,7 @@ impl<R: Read, W: Write> Session<'_, R, W> {
         });
         match verdict {
             Ok(()) => self.respond_ok(&[])?,
+            Err(refused) if refused.refuses_session() => return Err(refused),
             Err(fault) => self.respond_fault(&fault)?,
         }
         Ok(Flow::Continue)
@@ -533,6 +536,7 @@ impl<R: Read, W: Write> Session<'_, R, W> {
         });
         let (size, mut body) = match opened {
             Ok(found) => found,
+            Err(refused) if refused.refuses_session() => return Err(refused),
             Err(fault) => {
                 self.respond_fault(&fault)?;
                 return Ok(Flow::Continue);

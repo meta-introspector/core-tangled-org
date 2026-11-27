@@ -44,7 +44,7 @@ use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use std::time::Duration;
 
-use knot_acl::{PushGrant, Repos};
+use knot_acl::{PushGrant, Recheck, Repos};
 use knot_atproto::Atproto;
 use knot_cob::CobHome;
 use knot_git::{RefUpdate, Repo};
@@ -82,27 +82,28 @@ pub trait RefSurface: Send + Sync {
     ) -> Vec<SpindleReply>;
 }
 
-pub type StillPushes = Arc<dyn Fn(&PushGrant) -> bool + Send + Sync>;
+pub type StillPushes = Arc<dyn Fn(&PushGrant) -> Recheck + Send + Sync>;
 
 pub enum Landed {
     Report(Vec<u8>),
-    // the pusher lost the right while the body arrived, so no ref moved
-    Revoked,
+    // the pusher lost the right while the body came in, or the index can't say, and no ref moved
+    Refused(Recheck),
 }
 
 struct Live<'a> {
     guard: PushGuard,
     grant: &'a PushGrant,
     still_pushes: &'a StillPushes,
-    revoked: Cell<bool>,
+    refused: Cell<Option<Recheck>>,
 }
 
 impl ReceiveGuard for Live<'_> {
     fn authorize(&self, staged: &Repo, commands: &[ReceiveCommand]) -> Vec<RefDecision> {
-        if (self.still_pushes)(self.grant) {
+        let recheck = (self.still_pushes)(self.grant);
+        if recheck == Recheck::Allowed {
             return self.guard.authorize(staged, commands);
         }
-        self.revoked.set(true);
+        self.refused.set(Some(recheck));
         let refused = self.guard.messages.reject.authorization_unavailable.text();
         commands
             .iter()
@@ -158,7 +159,7 @@ pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<La
         let still_pushes = Arc::clone(&still_pushes);
         let catalog = Arc::clone(&catalog);
         tokio::task::spawn_blocking(
-            move || -> Result<(Repo, ReceiveOutcome, Applied, bool), PackError> {
+            move || -> Result<(Repo, ReceiveOutcome, Applied, Option<Recheck>), PackError> {
                 let repo = repos.open(pushing.read())?;
                 let guard = Live {
                     guard: PushGuard {
@@ -168,7 +169,7 @@ pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<La
                     },
                     grant: &pushing,
                     still_pushes: &still_pushes,
-                    revoked: Cell::new(false),
+                    refused: Cell::new(None),
                 };
                 let stash: RefCell<Applied> = RefCell::new(Vec::new());
                 let seal = |updates: &[RefUpdate]| {
@@ -184,7 +185,7 @@ pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<La
                     &seal,
                     &catalog.reject,
                 )?;
-                Ok((repo, outcome, stash.into_inner(), guard.revoked.get()))
+                Ok((repo, outcome, stash.into_inner(), guard.refused.get()))
             },
         )
     };
@@ -196,11 +197,13 @@ pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<La
     };
     let (received, pull) = tokio::join!(receive, pull);
     let (repo, outcome, applied) = match received {
-        Ok(Ok((_, _, _, true))) => return Ok(Landed::Revoked),
-        // a repo deleted under a held push fails to open or stage, and that answers like any refusal
-        Ok(Err(_)) if !still_pushes(grant) => return Ok(Landed::Revoked),
-        Ok(Ok((repo, outcome, applied, false))) => (repo, outcome, applied),
-        Ok(Err(error)) => return Err(error),
+        Ok(Ok((_, _, _, Some(refused)))) => return Ok(Landed::Refused(refused)),
+        Ok(Ok((repo, outcome, applied, None))) => (repo, outcome, applied),
+        // a deleted repo fails here, and only a push still allowed gets that failure back
+        Ok(Err(error)) => match still_pushes(grant) {
+            Recheck::Allowed => return Err(error),
+            refused => return Ok(Landed::Refused(refused)),
+        },
         Err(_) => return Err(PackError::Pack("receive-pack task panicked".to_string())),
     };
 

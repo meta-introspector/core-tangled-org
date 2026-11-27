@@ -188,7 +188,7 @@ async fn answer(response: axum::response::Response) -> (StatusCode, axum::body::
     )
 }
 
-// the body only streams after the push was authorized, so its first poll is the held moment
+// the body only gets polled after the push is authorized. that first poll is the held moment
 async fn assert_a_held_push_is_refused(revoke: impl FnOnce(&World, &RepoDid)) {
     use tower::ServiceExt;
     let world = world();
@@ -258,4 +258,109 @@ async fn an_http_push_held_before_its_body_lands_nothing_after_its_pusher_is_rem
 #[tokio::test(flavor = "multi_thread")]
 async fn an_http_push_held_before_its_body_lands_nothing_after_its_pusher_is_banned() {
     assert_a_held_push_is_refused(|world, _| world.ban(&squid(), UnixSeconds::new(1_000))).await;
+}
+
+fn lfs_put(
+    repo: &RepoDid,
+    pusher: &AccountDid,
+    oid: &knot_lfs::LfsOid,
+    len: usize,
+    body: axum::body::Body,
+) -> http::Request<axum::body::Body> {
+    use base64::Engine;
+    let token = service_jwt(&nsid("org.tangled.git.receivePack"), pusher);
+    let basic =
+        base64::engine::general_purpose::STANDARD.encode(format!("x-tangled-token:{token}"));
+    http::Request::builder()
+        .method("PUT")
+        .uri(format!("/{repo}/info/lfs/objects/{oid}"))
+        .header(http::header::AUTHORIZATION, format!("Basic {basic}"))
+        .header(http::header::CONTENT_LENGTH, len)
+        .body(body)
+        .unwrap()
+}
+
+fn lfs_oid(data: &[u8]) -> knot_lfs::LfsOid {
+    knot_lfs::LfsOid::from_digest(knot_types::Sha256Digest::hash(data))
+}
+
+// the body only gets polled after the upload is authorized. that first poll is the held moment
+async fn assert_a_held_lfs_upload_is_refused(revoke: impl FnOnce(&World, &RepoDid)) {
+    use knot_lfs::{LfsStore, Pool};
+    use tower::ServiceExt;
+    let world = world();
+    let (repo, _work, _) = committed_repo(&world, "reef", Visibility::Private);
+    world.add_collaborator(&repo, &squid(), &owner(), UnixSeconds::new(1_000));
+    let router = git_router(&world);
+
+    let allowed: &[u8] = b"uploaded while allowed";
+    let kept = lfs_oid(allowed);
+    let (status, _) = answer(
+        router
+            .clone()
+            .oneshot(lfs_put(
+                &repo,
+                &squid(),
+                &kept,
+                allowed.len(),
+                allowed.into(),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "a collaborator's upload lands");
+    assert!(world.lfs.probe(Pool::Lfs, &repo, &kept).unwrap().is_some());
+
+    let data: &'static [u8] = b"uploaded after losing the right";
+    let oid = lfs_oid(data);
+    let (held, holding) = tokio::sync::oneshot::channel();
+    let (release, released) = tokio::sync::oneshot::channel::<()>();
+    let stream = futures::stream::once(async move {
+        let _ = held.send(());
+        let _ = released.await;
+        Ok::<_, std::io::Error>(axum::body::Bytes::from_static(data))
+    });
+    let uploading = tokio::spawn(router.clone().oneshot(lfs_put(
+        &repo,
+        &squid(),
+        &oid,
+        data.len(),
+        axum::body::Body::from_stream(stream),
+    )));
+    holding
+        .await
+        .expect("the upload was authorized and asks for its body");
+    revoke(&world, &repo);
+    release.send(()).unwrap();
+    let held = answer(uploading.await.unwrap().unwrap()).await;
+
+    assert_eq!(
+        world.lfs.probe(Pool::Lfs, &repo, &oid).unwrap(),
+        None,
+        "an upload whose uploader lost the right while holding it stores nothing"
+    );
+    let fresh = router
+        .oneshot(lfs_put(&repo, &squid(), &oid, data.len(), data.into()))
+        .await
+        .unwrap();
+    assert_eq!(
+        held,
+        answer(fresh).await,
+        "a held upload is refused like a fresh one"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_http_lfs_upload_held_before_its_body_stores_nothing_after_its_uploader_is_removed() {
+    assert_a_held_lfs_upload_is_refused(|world, repo| {
+        world.remove_collaborator(repo, &squid(), UnixSeconds::new(1_000))
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_http_lfs_upload_held_before_its_body_stores_nothing_after_its_uploader_is_banned() {
+    assert_a_held_lfs_upload_is_refused(|world, _| world.ban(&squid(), UnixSeconds::new(1_000)))
+        .await;
 }

@@ -6,7 +6,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use futures::StreamExt;
-use knot_acl::{KnotAcl, PushGrant, ReadGrant, RepoLfs, RepoLfsWriter, Viewer, push_grant};
+use knot_acl::{
+    KnotAcl, PushGrant, ReadGrant, Recheck, RepoLfs, RepoLfsWriter, Viewer, push_grant,
+};
 use knot_atproto::AtprotoError;
 use knot_index::Resolved;
 use knot_lfs::{LfsError, TransferOp};
@@ -193,9 +195,26 @@ async fn serve_lfs<H: HttpTransport, C: Clock>(
     let repo_did = grant.repo();
     let lfs = state.lfs.clone();
     let transfer = match op {
-        TransferOp::Download => Transfer::Download(lfs.store.open(&grant)),
+        TransferOp::Download => {
+            let (live, viewer) = (Arc::clone(&state), viewer_of(&state, &credential));
+            let repo = repo_did.clone();
+            Transfer::Download(lfs.store.open(&grant).rechecking(Arc::new(move || {
+                match knot_acl::read_grant(&live.index, repo.clone(), &viewer) {
+                    Resolved::Ready(Some(_)) => Ok(()),
+                    Resolved::Ready(None) => Err(LfsError::Revoked),
+                    Resolved::Warming => Err(LfsError::Unavailable),
+                }
+            })))
+        }
         TransferOp::Upload => match authorize_push(&state, &credential, &grant, peer).await {
-            PushAuth::Allowed(pushing) => Transfer::Upload(lfs.store.open_for_push(&pushing)),
+            PushAuth::Allowed(pushing) => {
+                let writer = lfs.store.open_for_push(&pushing);
+                let live = Arc::clone(&state);
+                Transfer::Upload(writer.rechecking(Arc::new(move || {
+                    let acl = KnotAcl::new(&live.admins, live.admission, &live.index);
+                    knot_acl::still_pushes(&acl, &live.index, &pushing).lfs()
+                })))
+            }
             PushAuth::Refused { reason, message } => {
                 tracing::warn!(repo = repo_did.as_str(), reason, "ssh lfs upload denied");
                 return fail(channel, &message).await;
@@ -236,6 +255,19 @@ async fn serve_lfs<H: HttpTransport, C: Clock>(
                 "ssh lfs transfer finished"
             );
             0
+        }
+        Ok(Err(refused)) if refused.refuses_session() => {
+            tracing::warn!(repo = repo_did.as_str(), %refused, "ssh lfs session refused while it was held");
+            let recheck = match refused {
+                LfsError::Unavailable => Recheck::Unavailable,
+                _ => Recheck::Revoked,
+            };
+            let writing = op == TransferOp::Upload;
+            return fail(
+                channel,
+                &refused_now(&state, &credential, repo_did, recheck, writing),
+            )
+            .await;
         }
         Ok(Err(fault)) => {
             tracing::warn!(repo = repo_did.as_str(), %fault, "ssh lfs transfer failed");
@@ -721,22 +753,42 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
             let _ = writer.flush().await;
             finish(channel, 0).await;
         }
-        Ok(knot_receive::Landed::Revoked) => {
+        Ok(knot_receive::Landed::Refused(recheck)) => {
             tracing::warn!(
                 repo = repo_did.as_str(),
-                "ssh push revoked while it was held"
+                ?recheck,
+                "ssh push refused while it was held"
             );
-            let viewer = viewer_of(&state, &credential);
-            let message = match knot_acl::read_grant(&state.index, repo_did.clone(), &viewer) {
-                Resolved::Ready(Some(_)) => state.catalog.ssh.push_denied.text(),
-                _ => state.catalog.ssh.repo_not_found.text(),
-            };
-            fail(channel, &message).await;
+            fail(
+                channel,
+                &refused_now(&state, &credential, repo_did, recheck, true),
+            )
+            .await;
         }
         Err(error) => {
             tracing::warn!(repo = repo_did.as_str(), %error, "receive-pack failed");
             fail(channel, &state.catalog.ssh.receive_failed.text()).await;
         }
+    }
+}
+
+// checks access again now. a held session that's refused gets the answer a new one would
+// an index that can't say yet gets the same retry message a fresh lookup does
+fn refused_now<H: HttpTransport, C: Clock>(
+    state: &Arc<SshState<H, C>>,
+    credential: &Credential,
+    repo: &RepoDid,
+    recheck: Recheck,
+    writing: bool,
+) -> String {
+    if recheck == Recheck::Unavailable {
+        return state.catalog.ssh.index_warming.text();
+    }
+    let viewer = viewer_of(state, credential);
+    match knot_acl::read_grant(&state.index, repo.clone(), &viewer) {
+        Resolved::Ready(Some(_)) if writing => state.catalog.ssh.push_denied.text(),
+        Resolved::Ready(Some(_)) => state.catalog.ssh.index_warming.text(),
+        _ => state.catalog.ssh.repo_not_found.text(),
     }
 }
 
@@ -767,7 +819,7 @@ pub(crate) async fn run_greeting<H: HttpTransport, C: Clock>(
     finish(channel, 0).await;
 }
 
-// a key doesn't name an account so each repo asks its readers which of them published it
+// a key doesn't say which account it's for so each repo asks its readers which of them published it
 fn viewer_of<H: HttpTransport, C: Clock>(
     state: &Arc<SshState<H, C>>,
     credential: &Credential,

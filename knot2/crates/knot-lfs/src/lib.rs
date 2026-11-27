@@ -19,7 +19,7 @@ pub use gc::{GcError, GcReport, RootsDenied, collect_repo};
 pub use pointer::{LfsPointer, POINTER_MAX_BYTES, parse_pointer};
 pub use scan::scan_pointers;
 pub use store::{
-    DiskStore, LfsHandle, LfsStore, MemoryStore, OrphanSweep, Reclaimed, StoredObject,
+    DiskStore, LfsHandle, LfsStore, MemoryStore, OrphanSweep, Rechecked, Reclaimed, StoredObject,
 };
 pub use transfer::{TransferOp, serve_transfer};
 pub use types::{ClaimedSize, FreeSpaceFloor, LfsOid, LfsSize, LfsStorePath, ObjectRelPath, Pool};

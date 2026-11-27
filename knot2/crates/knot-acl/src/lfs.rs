@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use knot_lfs::{
-    ClaimedSize, DiskStore, LfsError, LfsHandle, LfsOid, LfsSize, LfsStore, Pool, StoreAdmission,
-    TransferOp, UploadAdmission, UploadPermit,
+    ClaimedSize, DiskStore, LfsError, LfsHandle, LfsOid, LfsSize, LfsStore, Pool, Rechecked,
+    StoreAdmission, TransferOp, UploadAdmission, UploadPermit,
 };
 use knot_messages::LfsMessages;
 use knot_types::RepoDid;
@@ -47,6 +47,7 @@ impl Lfs {
             store: Arc::clone(&self.store),
             admission: Arc::clone(&self.admission),
             repo: repo.clone(),
+            still_allowed: None,
         }
     }
 
@@ -63,14 +64,25 @@ impl Lfs {
     }
 }
 
+pub type StillAllowed = Arc<dyn Fn() -> Result<(), LfsError> + Send + Sync>;
+
 #[derive(Clone)]
 pub struct RepoLfs {
     store: Arc<DiskStore>,
     admission: Arc<StoreAdmission>,
     repo: RepoDid,
+    // every object checks again because a session can outlive the grant it opened with
+    still_allowed: Option<StillAllowed>,
 }
 
 impl RepoLfs {
+    pub fn rechecking(self, still_allowed: StillAllowed) -> Self {
+        Self {
+            still_allowed: Some(still_allowed),
+            ..self
+        }
+    }
+
     pub fn repo(&self) -> &RepoDid {
         &self.repo
     }
@@ -100,6 +112,16 @@ impl RepoLfs {
         self.serve(TransferOp::Download, messages, input, output)
     }
 
+    fn with_store<T>(&self, use_store: impl FnOnce(&dyn LfsStore) -> T) -> T {
+        match &self.still_allowed {
+            Some(still_allowed) => use_store(&Rechecked {
+                store: self.store.as_ref(),
+                still_allowed: still_allowed.as_ref(),
+            }),
+            None => use_store(self.store.as_ref()),
+        }
+    }
+
     fn serve(
         &self,
         op: TransferOp,
@@ -107,15 +129,17 @@ impl RepoLfs {
         input: impl Read,
         output: impl Write,
     ) -> Result<(), LfsError> {
-        knot_lfs::serve_transfer(
-            self.store.as_ref(),
-            self.admission.as_ref(),
-            &self.repo,
-            op,
-            messages,
-            input,
-            output,
-        )
+        self.with_store(|store| {
+            knot_lfs::serve_transfer(
+                store,
+                self.admission.as_ref(),
+                &self.repo,
+                op,
+                messages,
+                input,
+                output,
+            )
+        })
     }
 }
 
@@ -123,6 +147,10 @@ impl RepoLfs {
 pub struct RepoLfsWriter(RepoLfs);
 
 impl RepoLfsWriter {
+    pub fn rechecking(self, still_allowed: StillAllowed) -> Self {
+        Self(self.0.rechecking(still_allowed))
+    }
+
     pub fn repo(&self) -> &RepoDid {
         self.0.repo()
     }
@@ -142,7 +170,8 @@ impl RepoLfsWriter {
         size: ClaimedSize,
         body: &mut dyn Read,
     ) -> Result<(), LfsError> {
-        self.0.store.put(pool, &self.0.repo, oid, size, body)
+        self.0
+            .with_store(|store| store.put(pool, &self.0.repo, oid, size, body))
     }
 
     pub fn serve_upload(
