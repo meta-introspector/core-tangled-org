@@ -218,8 +218,17 @@ func (g RunGrant) Approve(ctx context.Context, id models.PipelineId, n *notifier
 	return g.scope.access.db.ApproveRun(ctx, g.scope.repo.RepoDid.String(), id, tp, ts, n, g.intent, g.enqueueGuard)
 }
 
-func (a *Access) NextJob(ctx context.Context, running map[string]int) (*db.JobRow, error) {
-	return a.db.ClaimJob(ctx, running)
+type QueueClaim struct {
+	ID    int64
+	Owner string
+}
+
+func (a *Access) NextJob(ctx context.Context, running map[string]int) (*QueueClaim, error) {
+	job, err := a.db.ClaimJob(ctx, running)
+	if err != nil || job == nil {
+		return nil, err
+	}
+	return &QueueClaim{ID: job.Id, Owner: job.Owner}, nil
 }
 
 func (a *Access) ClaimRun(ctx context.Context, id int64) (RunGrant, error) {

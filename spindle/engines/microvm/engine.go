@@ -527,8 +527,11 @@ func (e *Engine) workflowUploadURL(ctx context.Context, wf *models.Workflow) str
 	if !wf.TrustedSource {
 		return ""
 	}
-	private := wf.RepoPrivate || observability.VisibilityFromContext(ctx) != observability.VisibilityPublic
-	return e.cfg.NixCache.UploadURLFor(private)
+	visibility := observability.VisibilityFromContext(ctx)
+	if visibility == observability.VisibilityUnknown {
+		return ""
+	}
+	return e.cfg.NixCache.UploadURLFor(wf.RepoPrivate || visibility == observability.VisibilityPrivate)
 }
 
 func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.Workflow, idx int, secrets []secrets.UnlockedSecret, wfLogger models.WorkflowLogger) error {

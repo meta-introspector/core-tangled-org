@@ -1306,7 +1306,7 @@ func (s *Spindle) StartJobWorkers(ctx context.Context) {
 					}
 					continue
 				}
-				grant, err := s.startClaimedRun(ctx, job.Id)
+				grant, err := s.startClaimedRun(ctx, job.ID)
 				if err != nil {
 					s.finishJob(job.Owner)
 					continue
@@ -1341,7 +1341,7 @@ func (s *Spindle) queuesItself(job *db.JobRow) bool {
 	return queued
 }
 
-func (s *Spindle) dequeueJob(ctx context.Context) (*db.JobRow, error) {
+func (s *Spindle) dequeueJob(ctx context.Context) (*repoaccess.QueueClaim, error) {
 	s.jobsMu.Lock()
 	defer s.jobsMu.Unlock()
 	job, err := s.repoAccess().NextJob(ctx, s.jobsByOwner)

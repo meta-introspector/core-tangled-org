@@ -85,7 +85,7 @@ func TestWorkflowUploadURLRequiresTrustedPublicWorkflowsWithoutOptIn(t *testing.
 		{name: "private source", visibility: observability.VisibilityPrivate, trusted: true},
 		{name: "unknown", visibility: observability.VisibilityUnknown, trusted: true},
 		{name: "private opt-in", visibility: observability.VisibilityPrivate, trusted: true, optIn: true, upload: true},
-		{name: "unknown opt-in", visibility: observability.VisibilityUnknown, trusted: true, optIn: true, upload: true},
+		{name: "unknown opt-in", visibility: observability.VisibilityUnknown, trusted: true, optIn: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e.cfg.NixCache.SharePrivateBuilds = tc.optIn

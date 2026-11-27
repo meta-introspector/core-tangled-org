@@ -1061,6 +1061,9 @@ func (c *millWorkflowsCollector) Describe(ch chan<- *prometheus.Desc) {
 func (c *millWorkflowsCollector) Collect(ch chan<- prometheus.Metric) {
 	for _, w := range c.snapshot() {
 		visibility := ParseVisibility(string(w.Visibility))
+		if visibility != VisibilityPublic {
+			continue
+		}
 		ch <- prometheus.MustNewConstMetric(c.desc, prometheus.GaugeValue, float64(w.Count),
 			w.State, w.OwnerDID, w.RepoDID, w.Repo, string(visibility))
 	}

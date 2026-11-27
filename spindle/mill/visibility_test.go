@@ -39,7 +39,7 @@ func TestMillWorkflowMetricRepoVisibility(t *testing.T) {
 	req.Header.Set("Accept", "text/plain;version=1.0.0;escaping=allow-utf-8")
 	w := httptest.NewRecorder()
 	promhttp.HandlerFor(metrics.Registry(), promhttp.HandlerOpts{}).ServeHTTP(w, req)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"tangled.visibility"="private"`) {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"tangled.visibility"="public"`) {
 		t.Errorf("utf8 scrape did not retain the visibility label: code %d", w.Code)
 	}
 	families, err := metrics.Registry().Gather()
@@ -64,9 +64,7 @@ func TestMillWorkflowMetricRepoVisibility(t *testing.T) {
 			got[repo] = visibility
 		}
 	}
-	for _, want := range []string{"private", "public", "unknown"} {
-		if v := got["did:plc:"+want]; v != want {
-			t.Errorf("exported %s workflow metric visibility = %q, want %q", want, v, want)
-		}
+	if len(got) != 1 || got["did:plc:public"] != "public" {
+		t.Errorf("exported repo series = %v, want only the confirmed public series", got)
 	}
 }
