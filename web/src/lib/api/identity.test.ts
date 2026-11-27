@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
-import { IdentityCache, type MiniDoc } from "#lib/api/identity.ts";
+import { IdentityCache, INVALID_HANDLE, resolveMiniDoc, type MiniDoc } from "#lib/api/identity.ts";
+import { handleTag, lookups } from "#lib/api/lookupCache.ts";
 import type { Fetch } from "#lib/fetch.ts";
 
 const DOC: MiniDoc = {
@@ -120,5 +121,34 @@ describe("IdentityCache.prime & map selection", () => {
 		expect((fetchMock.mock.calls[0][0] as URL).searchParams.get("identifier")).toBe(
 			"did:plc:z"
 		);
+	});
+});
+
+describe("dids without a handle", () => {
+	const handleless = (did: string): MiniDoc => ({ ...DOC, did, handle: INVALID_HANDLE });
+
+	afterEach(() => lookups.configure(0));
+
+	it("stay out of the handle map", () => {
+		const cache = new IdentityCache(makeCtx(vi.fn<Fetch>()));
+		cache.prime(handleless("did:plc:reef"));
+		cache.prime(handleless("did:plc:kelp"));
+
+		expect(cache.didFor(INVALID_HANDLE)).toBeUndefined();
+		expect(cache.handleFor("did:plc:reef")).toBe(INVALID_HANDLE);
+		expect(cache.handleFor("did:plc:kelp")).toBe(INVALID_HANDLE);
+	});
+
+	it("aren't tagged with the shared handle", async () => {
+		lookups.configure(60_000);
+		const fetchMock = vi
+			.fn<Fetch>()
+			.mockResolvedValueOnce(docResponse(handleless("did:plc:reef")))
+			.mockResolvedValueOnce(docResponse(handleless("did:plc:kelp")));
+		const ctx = makeCtx(fetchMock);
+		await resolveMiniDoc(ctx, "did:plc:reef");
+		await resolveMiniDoc(ctx, "did:plc:kelp");
+
+		expect(lookups.evict([handleTag(INVALID_HANDLE)])).toBe(0);
 	});
 });
