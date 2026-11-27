@@ -14,7 +14,8 @@ import (
 func TestAuthorizedLegacyForeignSourceMayBeApprovedAndRetried(t *testing.T) {
 	ctx := context.Background()
 	d, repo := projectedTestRepo(t)
-	a := New(d, nil, config.Server{Admission: config.AdmissionOpen}, nil, nil)
+	srv := config.Server{Admission: config.AdmissionOpen}
+	a := New(d, agreeingKnot(repo, srv), srv, nil, nil)
 	target, foreign := repo.RepoDid.String(), "did:plc:other"
 	src := &workflow.TriggerRepo{RepoDid: &foreign, Knot: "source.test"}
 	tpl := workflow.PipelineSpec{TriggerMetadata: &workflow.TriggerMetadata{Repo: &workflow.TriggerRepo{RepoDid: &target}, SourceRepo: &foreign},

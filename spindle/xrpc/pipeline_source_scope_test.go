@@ -30,6 +30,9 @@ func TestPipelineNeedsProvenSource(t *testing.T) {
 	if err := x.Db.AddKnotCollaborator(syntax.DID(target), member); err != nil {
 		t.Fatal(err)
 	}
+	knot, knots := newFakeSecretsKnot(t, owner, syntax.DID(target))
+	knot.collaborators[member] = true
+	x.Knots = knots
 	key, dir := newKeyDirectory(t, owner, member)
 	x.ServiceAuth = serviceauth.NewServiceAuth(x.Logger, dir, bannedTestAudience)
 	x.Trigger = &mockTrigger{}
@@ -108,5 +111,47 @@ func TestPipelineNeedsProvenSource(t *testing.T) {
 	}
 	if got, want := read(org_tangled.CiGetPipelineNSID, "&pipeline=private-source-run"), read(org_tangled.CiGetPipelineNSID, "&pipeline=absent"); !sameRouteResponse(got, want) {
 		t.Fatalf("private source published after capture: %d %s", got.Code, got.Body)
+	}
+}
+
+// spindle still has member as a collaborator, but the knot doesn't list them anymore
+func TestRemovedCollaboratorReadsNoUnprovenSourceRun(t *testing.T) {
+	x, _, target := newOrgPipelineXrpc(t)
+	source := "did:plc:unproven-source"
+	spec := workflow.PipelineSpec{
+		TriggerMetadata: &workflow.TriggerMetadata{Kind: "push", Repo: &workflow.TriggerRepo{RepoDid: &target}, SourceRepo: &source,
+			Push: &workflow.PushTriggerData{NewSha: strings.Repeat("2", 40), Ref: "refs/heads/main"}},
+		Workflows: []*workflow.WorkflowSpec{{Name: "ci.yml"}},
+	}
+	createTestPipeline(t, x.Db, "unproven-run", spec)
+	owner, member := syntax.DID("did:plc:owner"), syntax.DID("did:plc:member")
+	if err := x.Db.AddKnotCollaborator(syntax.DID(target), member); err != nil {
+		t.Fatal(err)
+	}
+	_, knots := newFakeSecretsKnot(t, owner, syntax.DID(target))
+	x.Knots = knots
+	key, dir := newKeyDirectory(t, owner, member)
+	x.ServiceAuth = serviceauth.NewServiceAuth(x.Logger, dir, bannedTestAudience)
+	x.Trigger = &mockTrigger{}
+	router := x.Router()
+	request := func(verb, method, query string, body []byte) *httptest.ResponseRecorder {
+		token, err := signTestPrincipal(key, member, "", bannedTestAudience, syntax.NSID(method))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest(verb, "/"+method+query, bytes.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		return w
+	}
+	retry, _ := json.Marshal(map[string]string{"repo": target, "pipeline": "unproven-run"})
+	if got := request(http.MethodPost, org_tangled.CiRetryPipelineNSID, "", retry); got.Code != http.StatusForbidden {
+		t.Fatalf("a removed collaborator's retry: %d %s", got.Code, got.Body)
+	}
+	got := request(http.MethodGet, org_tangled.CiGetPipelineNSID, "?repo="+target+"&pipeline=unproven-run", nil)
+	absent := request(http.MethodGet, org_tangled.CiGetPipelineNSID, "?repo="+target+"&pipeline=absent", nil)
+	if !sameRouteResponse(got, absent) {
+		t.Fatalf("a removed collaborator read an unproven-source run: %d %s", got.Code, got.Body)
 	}
 }

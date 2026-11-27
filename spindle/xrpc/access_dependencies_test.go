@@ -114,6 +114,7 @@ var transportAccess = map[string]bool{
 	"ErrDeliveryNotFound":       true,
 	"ErrOtherSpindle":           true,
 	"ErrPublicDenied":           true,
+	"ErrPublicUnavailable":      true,
 	"ErrRefused":                true,
 	"ErrWebhookNotFound":        true,
 	"Events":                    true,

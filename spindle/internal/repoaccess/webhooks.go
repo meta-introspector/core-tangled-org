@@ -91,9 +91,10 @@ func (a *Access) ListWebhooks(g SettingsGrant) ([]models.Webhook, error) {
 	return hooks, err
 }
 
+// a settings grant on a public repo already asked the knot. this only reads local history
 func (a *Access) webhookHistory(ctx context.Context, s scope) (private, legacyPublic bool) {
 	wasPrivate, err := a.db.WasPrivate(ctx, s.repo.RepoDid)
-	return s.private || (err == nil && wasPrivate && a.liveKnownHistoryMember(ctx, s.repo.RepoDid, s.actor, s.repo.Owner, true)), err == nil && !wasPrivate
+	return s.private || err == nil && wasPrivate, err == nil && !wasPrivate
 }
 
 func (a *Access) WebhookDeliveries(g SettingsGrant, ids []int64, limit int) ([]models.WebhookDelivery, error) {
@@ -125,9 +126,6 @@ func (a *Access) RetryDelivery(ctx context.Context, g SettingsGrant, hookID int6
 	check := func(ctx context.Context) error {
 		current, err := a.authority(ctx, s.repo.RepoDid, s.actor, true)
 		if err != nil || !sameAuthority(s, current) {
-			return ErrRefused
-		}
-		if restricted && !current.private && !a.liveKnownHistoryMember(ctx, current.repo.RepoDid, current.actor, current.repo.Owner, true) {
 			return ErrRefused
 		}
 		return nil

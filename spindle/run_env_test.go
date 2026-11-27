@@ -278,6 +278,11 @@ func (e *recordingEngine) RunStep(_ context.Context, wid models.WorkflowId, w *m
 func TestRunJobCarriesTheDeclaredAudienceToTheEngine(t *testing.T) {
 	ctx := context.Background()
 	s := publicWorkerSpindle(t)
+	stored, err := s.db.GetRepoByDid(testRepoDid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.knots = agreeingKnot(s, *stored)
 	s.metrics = observability.NewMetrics()
 	rec := &recordingEngine{}
 	s.engs["record"] = rec

@@ -343,17 +343,18 @@ func TestCollaboratorCheckWhenTheKnotIsDown(t *testing.T) {
 			f.knot.down = true
 			refresher := &fakeRefresher{err: errors.New("knot down")}
 			f.x.Repos = refresher
-			router, sign := routerAs(t, f, f.pusherDid)
 			route := walkedRoute{http.MethodPost, org_tangled.EventNotifyEventNSID}
 			class := privacyClasses()[route.nsid]
-			got := f.answerAs(t, router, sign, route, class, f.repoDid)
-			if private {
+			for _, actor := range []syntax.DID{f.ownerDid, f.pusherDid} {
+				router, sign := routerAs(t, f, actor)
 				const ghost = syntax.DID("did:plc:zzzzzzzzzzzzzzzzzzzzzzzz")
-				if want := f.answerAs(t, router, sign, route, class, ghost); got != want {
-					t.Errorf("knot down: private collaborator got %s, missing gets %s", got, want)
+				got, missing := f.answerAs(t, router, sign, route, class, f.repoDid), f.answerAs(t, router, sign, route, class, ghost)
+				switch {
+				case private && got != missing:
+					t.Errorf("knot down: %s got %s, missing gets %s", actor, got, missing)
+				case !private && (!strings.HasPrefix(got, "503 ") || !strings.Contains(got, "Unavailable")):
+					t.Errorf("knot down: %s got %s on a public repo, want a retryable 503", actor, got)
 				}
-			} else if !strings.HasPrefix(got, "200 ") {
-				t.Errorf("knot down: public collaborator got %s, want 200", got)
 			}
 		})
 	}

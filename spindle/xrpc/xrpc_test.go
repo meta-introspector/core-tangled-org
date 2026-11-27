@@ -94,9 +94,12 @@ func TestTriggerPipeline_RBAC(t *testing.T) {
 	if err := d.AddKnotCollaborator(repoDid, pusherDid); err != nil {
 		t.Fatal(err)
 	}
+	knot, knots := newFakeSecretsKnot(t, repoOwnerDid, repoDid)
+	knot.collaborators[pusherDid] = true
 
 	trigger := &mockTrigger{}
 	x := &testXrpc{
+		Knots:   knots,
 		Logger:  slog.Default(),
 		Db:      d,
 		Config:  &config.Config{},
@@ -202,8 +205,11 @@ func TestCancelPipeline_RBAC(t *testing.T) {
 		},
 	}
 	createTestPipeline(t, d, models.PipelineId(pipelineTid), tpl)
+	knot, knots := newFakeSecretsKnot(t, repoOwnerDid, repoDid)
+	knot.collaborators[pusherDid] = true
 
 	x := &testXrpc{
+		Knots:   knots,
 		Logger:  slog.Default(),
 		Db:      d,
 		Config:  &config.Config{},

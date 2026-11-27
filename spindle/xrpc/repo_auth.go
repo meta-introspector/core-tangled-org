@@ -36,6 +36,8 @@ func writeRepoRequestError(w http.ResponseWriter, e xrpcerr.XrpcError) {
 
 func writeRepoAccessError(w http.ResponseWriter, err error) bool {
 	switch {
+	case errors.Is(err, repoaccess.ErrPublicUnavailable):
+		writeError(w, xrpcerr.XrpcError{Tag: "Unavailable", Message: "repo authority temporarily unavailable"}, http.StatusServiceUnavailable)
 	case errors.Is(err, repoaccess.ErrRefused):
 		writeError(w, xrpcerr.RepoNotFoundError, http.StatusNotFound)
 	case errors.Is(err, repoaccess.ErrPublicDenied):

@@ -28,6 +28,9 @@ var (
 
 var ErrAuthorityUnavailable = fmt.Errorf("%w: %w", authoritylease.ErrUnavailable, ErrRefused)
 
+// a public repo isn't secret. if its knot can't vouch for a privileged op, the answer is 503, not 404
+var ErrPublicUnavailable = fmt.Errorf("public repo: %w", ErrAuthorityUnavailable)
+
 func authorityFailure(err error) error {
 	if errors.Is(err, knotclient.ErrNotFound) || errors.Is(err, knotclient.ErrDenied) || errors.Is(err, knotclient.ErrNoKnot) || errors.Is(err, identity.ErrDIDNotFound) {
 		return ErrRefused
@@ -95,7 +98,9 @@ type Access struct {
 	now                             func() time.Time
 	refresh                         Refresher
 	interactive, anonymous, renewal *observationLane
-	declareSlots                    chan struct{}
+	// public privileged checks get their own lane, not the one private observations use
+	privileged   *observationLane
+	declareSlots chan struct{}
 }
 
 func New(d *db.DB, knots *knotclient.Client, server config.Server, refresh Refresher, now func() time.Time) *Access {
@@ -108,6 +113,7 @@ func NewLive(d *db.DB, knots *knotclient.Client, server *config.Server, refresh 
 	}
 	return &Access{renewals: new(singleflight.Group), db: d, knots: knots, server: server, now: now, refresh: refresh,
 		interactive: newObservationLane(32, 4), anonymous: newObservationLane(2, 1), renewal: newObservationLane(32, 8),
+		privileged:   newObservationLane(16, 2),
 		declareSlots: make(chan struct{}, 2),
 	}
 }
@@ -130,7 +136,8 @@ func (a *Access) scope(ctx context.Context, did syntax.DID, p Principal, method 
 	s.method = method
 	s.member = requireMember
 	s.leaseUntil = s.until
-	a.readHistory(ctx, &s, allowPrivate)
+	// a knot that can't answer costs the history, never the read
+	_ = a.readHistory(ctx, &s, allowPrivate)
 	if end := p.token.ExpiresAt(); !end.IsZero() && end.Before(s.until) {
 		s.until = end
 	}
@@ -140,14 +147,27 @@ func (a *Access) scope(ctx context.Context, did syntax.DID, p Principal, method 
 	return s, nil
 }
 
-func (a *Access) readHistory(ctx context.Context, s *scope, allowPrivate bool) {
+// a member already asked the knot, anyone else asks it here
+func (a *Access) readHistory(ctx context.Context, s *scope, allowPrivate bool) error {
 	if s.private {
 		s.history, s.sourceMember = true, true
-	} else if s.actor != "" && historyMethod(s.method) {
-		s.history = allowPrivate && a.liveHistoryMember(ctx, s.repo.RepoDid, s.actor, s.repo.Owner, s.member)
-		projected, _ := a.db.IsProjectedCollaborator(ctx, s.repo.RepoDid, s.actor)
-		s.sourceMember = s.history || s.member || s.actor == s.repo.Owner || projected
+		return nil
 	}
+	if s.actor == "" || !historyMethod(s.method) {
+		return nil
+	}
+	live := s.member
+	if !live {
+		err := a.publicAuthority(ctx, &s.repo, s.actor, nil)
+		if errors.Is(err, ErrAuthorityUnavailable) {
+			return err
+		}
+		live = err == nil
+	}
+	wasPrivate, err := a.db.WasPrivate(ctx, s.repo.RepoDid)
+	s.history = live && allowPrivate && err == nil && wasPrivate
+	s.sourceMember = live
+	return nil
 }
 
 type MethodClass uint8
@@ -199,12 +219,6 @@ func (a *Access) Settings(ctx context.Context, did syntax.DID, p Principal, meth
 	if err != nil {
 		return SettingsGrant{}, err
 	}
-	if !s.private && method != org_tangled.WebhookListWebhookDeliveriesNSID && method != org_tangled.WebhookRetryWebhookDeliveryNSID {
-		wasPrivate, err := a.db.WasPrivate(ctx, did)
-		if err != nil || wasPrivate && !a.liveKnownHistoryMember(ctx, did, s.actor, s.repo.Owner, true) {
-			return SettingsGrant{}, ErrRefused
-		}
-	}
 	if !a.now().Before(s.until) {
 		return SettingsGrant{}, ErrRefused
 	}
@@ -254,7 +268,9 @@ func (g ReadGrant) Renew(ctx context.Context) (ReadGrant, error) {
 		return ReadGrant{}, err
 	}
 	next.method, next.member, next.leaseUntil = old.method, old.member, next.until
-	a.readHistory(ctx, &next, g.principal.token.Delegated())
+	if err := a.readHistory(ctx, &next, g.principal.token.Delegated()); err != nil {
+		return ReadGrant{}, err
+	}
 	if !sameAuthority(old, next) || old.history != next.history || old.sourceMember != next.sourceMember {
 		return ReadGrant{}, ErrRefused
 	}
@@ -277,7 +293,7 @@ func (a *Access) observe(ctx context.Context, did, actor syntax.DID, requireMemb
 	}
 	repo, err := a.db.PublicRepo(ctx, did)
 	if err == nil {
-		return a.public(ctx, *repo, actor, requireMember, start)
+		return a.public(ctx, *repo, actor, requireMember, start, nil)
 	}
 	if !errors.Is(err, sql.ErrNoRows) || a.knots == nil {
 		return refuse()
@@ -302,11 +318,11 @@ func (a *Access) observe(ctx context.Context, did, actor syntax.DID, requireMemb
 		if a.refresh == nil || a.refresh.RefreshRepo(ctx, did) != nil {
 			return refuse()
 		}
-		repo, err := a.db.PublicRepo(ctx, did)
+		stored, err := a.db.PublicRepo(ctx, did)
 		if err != nil {
 			return refuse()
 		}
-		return a.public(ctx, *repo, actor, requireMember, start)
+		return a.public(ctx, *stored, actor, requireMember, start, &liveManifest{knot: knot, repo: repo})
 	}
 
 	if !allowPrivate || actor == "" && !service {
@@ -335,17 +351,13 @@ func (a *Access) observe(ctx context.Context, did, actor syntax.DID, requireMemb
 	return scope{access: a, repo: *repo, actor: actor, private: true, until: start.Add(observationLimit)}, nil
 }
 
-func (a *Access) public(ctx context.Context, repo db.Repo, actor syntax.DID, member bool, start time.Time) (scope, error) {
+func (a *Access) public(ctx context.Context, repo db.Repo, actor syntax.DID, member bool, start time.Time, live *liveManifest) (scope, error) {
 	if !a.active(&repo, actor) {
 		return refuse()
 	}
-	if member && actor != repo.Owner {
-		ok, err := a.db.IsProjectedCollaborator(ctx, repo.RepoDid, actor)
-		if err != nil {
-			return refuse()
-		}
-		if !ok {
-			return scope{}, ErrPublicDenied
+	if member {
+		if err := a.publicAuthority(ctx, &repo, actor, live); err != nil {
+			return scope{}, err
 		}
 	}
 	observability.SetRequestVisibility(ctx, observability.VisibilityPublic)
@@ -361,33 +373,60 @@ func historyMethod(method syntax.NSID) bool {
 	return false
 }
 
-func (a *Access) liveHistoryMember(ctx context.Context, did, actor, enrolledOwner syntax.DID, write bool) bool {
-	private, err := a.db.WasPrivate(ctx, did)
-	return err == nil && private && a.liveKnownHistoryMember(ctx, did, actor, enrolledOwner, write)
+// the knot's answer, read under the slot this request already holds
+type liveManifest struct {
+	knot knotclient.Knot
+	repo *db.Repo
 }
 
-func (a *Access) liveKnownHistoryMember(ctx context.Context, did, actor, enrolledOwner syntax.DID, write bool) bool {
+// the db projection can miss a dropped firehose event. the knot answers for the
+// manifest and the collaborator's record
+func (a *Access) publicAuthority(ctx context.Context, repo *db.Repo, actor syntax.DID, live *liveManifest) error {
+	if actor != repo.Owner {
+		projected, err := a.db.IsProjectedCollaborator(ctx, repo.RepoDid, actor)
+		if err != nil {
+			return ErrRefused
+		}
+		if !projected {
+			return ErrPublicDenied
+		}
+	}
 	if a.knots == nil {
-		return false
+		return ErrRefused
 	}
-	ctx, cancel := context.WithTimeout(ctx, observationLimit)
-	defer cancel()
-	knot, repo, private, release, err := a.observeManifest(ctx, did, false, false)
-	if err != nil {
-		return false
+	if live == nil {
+		knot, release, err := a.observeKnotIn(ctx, a.privileged, repo.RepoDid, false)
+		if err != nil {
+			return publicFailure(err)
+		}
+		defer release()
+		manifest, private, err := a.manifestAt(ctx, knot, repo.RepoDid)
+		if err != nil {
+			return publicFailure(err)
+		}
+		if private {
+			return ErrRefused
+		}
+		live = &liveManifest{knot: knot, repo: manifest}
 	}
-	defer release()
-	if private || repo.Owner != enrolledOwner {
-		return false
+	switch {
+	case live.repo.Owner != repo.Owner:
+		return ErrPublicUnavailable
+	case actor == live.repo.Owner:
+		return nil
 	}
-	if actor != repo.Owner && !a.liveCollaborator(ctx, knot, repo, actor, false, write) {
-		return false
+	err := a.checkCollaborator(ctx, live.knot, repo, actor, false, false)
+	if err != nil && !errors.Is(err, ErrAuthorityUnavailable) {
+		return ErrPublicDenied
 	}
-	return a.active(repo, actor)
+	return publicFailure(err)
 }
 
-func (a *Access) liveCollaborator(ctx context.Context, knot knotclient.Knot, repo *db.Repo, actor syntax.DID, private, recheck bool) bool {
-	return a.checkCollaborator(ctx, knot, repo, actor, private, recheck) == nil
+func publicFailure(err error) error {
+	if errors.Is(err, ErrAuthorityUnavailable) {
+		return ErrPublicUnavailable
+	}
+	return err
 }
 
 func (a *Access) checkCollaborator(ctx context.Context, knot knotclient.Knot, repo *db.Repo, actor syntax.DID, private, recheck bool) error {

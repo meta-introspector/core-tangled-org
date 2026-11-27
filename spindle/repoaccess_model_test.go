@@ -57,7 +57,7 @@ const (
 	accessRepoB        = syntax.DID("did:plc:accessrepob")
 )
 
-// the admin runs this spindle but holds no repo role, so every repo answers it as a stranger
+// the admin runs the spindle but has no repo role. every repo treats it as a stranger
 var accessPeople = []syntax.DID{testOwner, testNewOwner, testBob, testCarol, testDave, accessAdmin}
 
 type accessTransport func(*http.Request) (*http.Response, error)
@@ -98,13 +98,14 @@ type accessScenario struct {
 	pdsLeaks     int
 	bobKey       gossh.PublicKey
 	debugRenew   func(context.Context) (time.Time, error)
+	debugUntil   time.Time
 	debugPrivate bool
 	queue        []queuedRun
 	running      *heldRun
-	blocked      []models.PipelineId
+	blocked      []queuedRun
 	slow         *slowKnot
 	verifier     *serviceauth.ServiceAuth
-	// called on every knot request before it's answered, so a test can hold one
+	// a test can hold a knot request here, before it gets answered
 	knotHook func(*http.Request)
 }
 
@@ -150,7 +151,7 @@ type slowKnot struct {
 
 type runCounts struct{ private, public int64 }
 
-// what spindle may know of a public repo: the knot as of the last firehose event or refresh it applied
+// what spindle knows about a public repo, as of its last firehose event or refresh
 type publicView struct {
 	served  bool
 	owner   syntax.DID
@@ -158,12 +159,14 @@ type publicView struct {
 }
 
 type queuedRun struct {
-	id       models.PipelineId
-	repo     syntax.DID
-	actor    syntax.DID
-	coActor  syntax.DID
-	owner    syntax.DID
-	private  bool
+	id      models.PipelineId
+	repo    syntax.DID
+	actor   syntax.DID
+	coActor syntax.DID
+	owner   syntax.DID
+	private bool
+	// pulls and approvals get their people checked again when claimed, pushes don't
+	member   bool
 	attempts int
 }
 
@@ -267,7 +270,7 @@ func newAccessScenario(t *testing.T) *accessScenario {
 	return m
 }
 
-// the second repo is public from the start, so it reaches spindle through the firehose
+// the second repo starts out public, and spindle gets it through the firehose backfill
 func (m *accessScenario) serveB(t accessTest) {
 	m.env.knot.put(accessRepoB, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, manifestRecord(m.ownerB, "other", m.spindleB))
 	m.env.knot.declare(m.ownerB, "other", accessRepoB)
@@ -284,7 +287,7 @@ func (m *accessScenario) backfill(t accessTest, repo syntax.DID) {
 	m.observePublic(repo)
 }
 
-// a public repo's records go out on the firehose, which spindle may apply late, out of order, or never
+// only public repos go on the firehose, and spindle may apply those late, out of order, or never
 func (m *accessScenario) emit(repo syntax.DID, collection, rkey string, action tapc.RecordAction) {
 	if m.env.knot.repoPrivate(repo) {
 		panic("a private repo's record reached the firehose")
@@ -299,7 +302,7 @@ func (m *accessScenario) emit(repo syntax.DID, collection, rkey string, action t
 	m.feed = append(m.feed, tapc.RecordEventData{Did: repo, Collection: syntax.NSID(collection), Rkey: syntax.RecordKey(rkey), Rev: "rev", Action: action, Record: raw, Live: true})
 }
 
-// each applied event makes spindle re-read the knot, so the promise is: the knot as of the last applied event or refresh
+// each applied event makes spindle re-read the knot, and its view is only as fresh as the last event or refresh
 func (m *accessScenario) deliver(t accessTest, i int) {
 	rec := m.feed[i]
 	m.feed = slices.Delete(m.feed, i, i+1)
@@ -329,7 +332,7 @@ func (m *accessScenario) namesThisSpindle(rec tapc.RecordEventData) bool {
 	return json.Unmarshal(rec.Record, &manifest) == nil && manifest.Spindle != nil && *manifest.Spindle == m.env.spindleDid()
 }
 
-// what fixes a dropped event: the retry loop or a lookup refreshing the repo
+// a dropped event gets fixed later, by the retry loop or by a lookup like this one
 func (m *accessScenario) refresh(t accessTest, repo syntax.DID) {
 	err := m.env.s.RefreshRepo(context.Background(), repo)
 	if m.unavailable() {
@@ -342,7 +345,7 @@ func (m *accessScenario) refresh(t accessTest, repo syntax.DID) {
 	m.probePublicMembers(t)
 }
 
-// every person against every public repo: the projection must match what spindle last applied
+// every person on every public repo, checked against what spindle last applied
 func (m *accessScenario) probePublicMembers(t accessTest) {
 	const setting = org_tangled.SecretAddSecretNSID
 	for _, repo := range []syntax.DID{testRepoDid, accessRepoB} {
@@ -350,7 +353,7 @@ func (m *accessScenario) probePublicMembers(t accessTest) {
 			continue
 		}
 		for _, actor := range accessPeople {
-			m.probeSettingOn(t, repo, m.userToken(t, actor, setting), m.publicSetting(repo, actor))
+			m.probeSettingOn(t, repo, m.userToken(t, actor, setting), m.publicPrivileged(repo, actor))
 		}
 	}
 }
@@ -366,7 +369,7 @@ func (m *accessScenario) setPublicMember(repo, actor syntax.DID, on bool) {
 	m.emit(repo, org_tangled.GraphCollaboratorNSID, actor.String(), action)
 }
 
-// knot2 refuses owner changes today, so a public transfer stands for a foster or migration reaching spindle
+// a public transfer here stands in for a foster or migration, because the knot refuses owner changes
 func (m *accessScenario) setPublicManifest(repo, owner syntax.DID, spindle string) {
 	name := "other"
 	if repo == testRepoDid {
@@ -417,7 +420,7 @@ func (m *accessScenario) servedNow(repo syntax.DID) bool {
 	return m.privateKnotView(repo).service == serving
 }
 
-// a request for a public repo spindle doesn't know makes it ask the knot, and learn the repo if it names this spindle
+// an unserved public repo gets asked about on request, and kept only if its manifest points to this spindle
 func (m *accessScenario) lookupRefreshes(repo syntax.DID) {
 	if view, public := m.seen[repo]; !public || view.served || m.unavailable() {
 		return
@@ -430,7 +433,7 @@ func (m *accessScenario) lookupRefreshes(repo syntax.DID) {
 func (m *accessScenario) observePublic(repo syntax.DID) {
 	f := m.facts(repo)
 	if !f.exists {
-		// a delete spindle saw wipes the repo's queued work and hooks
+		// once spindle sees the repo gone, its queued runs and hooks go with it
 		m.queue = slices.DeleteFunc(m.queue, func(q queuedRun) bool { return q.repo == repo })
 		m.hooks.mu.Lock()
 		maps.DeleteFunc(m.hooks.hooks, func(_ int64, h *modelHook) bool { return h.repo == repo })
@@ -540,7 +543,7 @@ func (m *accessScenario) mintFor(t accessTest, actor syntax.DID, method syntax.N
 	return m.mintAt(t, testRepoDid, actor, method, ttl)
 }
 
-// the knot mints for a private repo's people only, and only towards the spindle its manifest names
+// a private repo's token goes only to its owner and collaborators, and only to the spindle its manifest points to
 func (m *accessScenario) mintAt(t accessTest, repo, actor syntax.DID, method syntax.NSID, ttl time.Duration) string {
 	f := m.facts(repo)
 	if m.down || !f.exists || f.spindle != m.env.spindleDid() || (f.private && actor != f.owner && !m.collaborator(repo, actor)) {
@@ -614,7 +617,7 @@ func (m *accessScenario) seedRun(t accessTest) {
 	}
 }
 
-// the knot only notifies pushes it accepted, so a public push needs no projected membership
+// the knot only sends notices for pushes it accepted, and a public push needs no membership check
 func (m *accessScenario) pushAllowed(repo, actor syntax.DID) bool {
 	// KnotNotice resolves the repo did even for public repos
 	if m.plc.down.Load() || m.blockedActor(actor) {
@@ -675,7 +678,7 @@ type knotView struct {
 	service knotService
 }
 
-// declarer is the one spindle-side fact: who last declared the repo here
+// the only spindle side fact kept for a private repo is who declared it here
 func (m *accessScenario) privateKnotView(repo syntax.DID) knotView {
 	if m.unavailable() {
 		return knotView{service: noKnotAnswer}
@@ -698,15 +701,10 @@ func (m *accessScenario) projected(repo, actor syntax.DID) bool {
 	return ok && view.served && (actor == view.owner || view.collabs[actor])
 }
 
-// private-era history after publish needs a live knot answer, not the projection
+// private-era history after publish is judged by the same live knot answer as a privileged op
 func (m *accessScenario) liveHistory(repo, actor syntax.DID) bool {
-	view, public := m.seen[repo]
-	if !public || !view.served || !m.everPrivate(repo) || m.unavailable() || m.blockedActor(actor) {
-		return false
-	}
-	f := m.facts(repo)
-	return f.exists && !f.private && f.spindle == m.env.spindleDid() && f.owner == view.owner &&
-		(actor == f.owner || m.collaborator(repo, actor))
+	_, public := m.seen[repo]
+	return public && m.everPrivate(repo) && m.publicPrivileged(repo, actor) == answered
 }
 
 func (m *accessScenario) everPrivate(repo syntax.DID) bool {
@@ -743,19 +741,19 @@ func (m *accessScenario) repoPrivate(repo syntax.DID) bool {
 	return repo == testRepoDid && m.private
 }
 
-func (m *accessScenario) queued(id models.PipelineId, repo, actor, coActor syntax.DID, blocked bool) {
-	private := m.repoPrivate(repo)
-	if private {
-		m.privateEra = append(m.privateEra, id)
-		m.runs[repo].private++
+func (m *accessScenario) queued(run queuedRun, blocked bool) {
+	run.owner, run.private = m.ownerOf(run.repo), m.repoPrivate(run.repo)
+	if run.private {
+		m.privateEra = append(m.privateEra, run.id)
+		m.runs[run.repo].private++
 	} else {
-		m.runs[repo].public++
+		m.runs[run.repo].public++
 	}
 	if blocked {
-		m.blocked = append(m.blocked, id)
+		m.blocked = append(m.blocked, queuedRun{id: run.id, repo: run.repo, private: run.private})
 		return
 	}
-	m.queue = append(m.queue, queuedRun{id: id, repo: repo, actor: actor, coActor: coActor, owner: m.ownerOf(repo), private: private})
+	m.queue = append(m.queue, run)
 }
 
 func (m *accessScenario) pushRun(t accessTest, repo, actor syntax.DID) error {
@@ -763,18 +761,15 @@ func (m *accessScenario) pushRun(t accessTest, repo, actor syntax.DID) error {
 	if err := m.notifyPush(context.Background(), t, repo, tpl, record); err != nil {
 		return err
 	}
-	m.queued(id, repo, actor, "", false)
+	m.queued(queuedRun{id: id, repo: repo, actor: actor}, false)
 	return nil
 }
 
-func (m *accessScenario) pull(t accessTest, sender, author syntax.DID) {
-	if !m.private {
-		return
-	}
+func (m *accessScenario) pull(t accessTest, repo, sender, author syntax.DID) {
 	ctx := context.Background()
-	id, tpl, record := m.newRun(t, testRepoDid, sender)
+	id, tpl, record := m.newRun(t, repo, sender)
 	res, err := m.env.s.db.Exec(`insert into pull_events (repo_did, ticket, event, author, sender, pull, rounds, head, source_repo, source_branch, patch, pipeline_id, due)
-		values (?, 'ticket', ?, ?, ?, '{}', 1, '', '', '', '', ?, 0)`, testRepoDid.String(), string(models.WebhookEventPullRequestCreated), author.String(), sender.String(), id.String())
+		values (?, 'ticket', ?, ?, ?, '{}', 1, '', '', '', '', ?, 0)`, repo.String(), string(models.WebhookEventPullRequestCreated), author.String(), sender.String(), id.String())
 	if err != nil {
 		t.Fatalf("storing pull event: %v", err)
 	}
@@ -786,14 +781,90 @@ func (m *accessScenario) pull(t accessTest, sender, author syntax.DID) {
 	if err == nil {
 		err = m.env.s.enqueueRun(ctx, grant, tpl, record, tpl.TriggerMetadata.Repo, blocked)
 	}
-	runs := m.member(testRepoDid, sender) && m.member(testRepoDid, author)
-	waits := m.privateKnotView(testRepoDid).service == serving && !runs && !m.blockedActor(sender) && !m.blockedActor(author)
+	runs, waits := m.pullOutcome(repo, sender, author)
 	if (err == nil) != (runs || waits) || err == nil && blocked != waits {
-		t.Fatalf("pull from %s by %s: enqueued %v blocked %v, want run %v or approval %v (%v)", sender, author, err == nil, blocked, runs, waits, err)
+		t.Fatalf("pull on %s from %s by %s: enqueued %v blocked %v, want run %v or approval %v (%v)", repo, sender, author, err == nil, blocked, runs, waits, err)
 	}
 	if err == nil {
-		m.queued(id, testRepoDid, sender, author, blocked)
+		m.queued(queuedRun{id: id, repo: repo, actor: sender, coActor: author, member: true}, blocked)
 	}
+}
+
+// the reads fire together on one knot, and a read queued behind another slot would look like a wrong answer
+func (m *accessScenario) crowd(t *rapid.T) {
+	type ask struct {
+		repo, actor syntax.DID
+		token       string
+		want        expected
+		got         *httptest.ResponseRecorder
+	}
+	const method = org_tangled.SecretListSecretsNSID
+	repo := rapid.SampledFrom([]syntax.DID{testRepoDid, accessRepoB}).Draw(t, "crowded repo")
+	// spindle drops the repo and never hears it come back, leaving every request to ask the knot
+	if view, public := m.seen[repo]; public && view.served && m.facts(repo).exists && !m.unavailable() && rapid.Bool().Draw(t, "missed the way back") {
+		owner := m.facts(repo).owner
+		m.setPublicManifest(repo, owner, "did:web:other-spindle.example")
+		m.deliver(t, len(m.feed)-1)
+		m.setPublicManifest(repo, owner, m.env.spindleDid())
+		m.feed = m.feed[:len(m.feed)-1]
+	}
+	people := append([]syntax.DID{testBob}, accessPeople...)
+	if owner := m.ownerOf(repo); owner != "" {
+		people = append(people, owner, owner)
+	}
+	asks := make([]ask, rapid.IntRange(4, 8).Draw(t, "crowd"))
+	for i := range asks {
+		actor := rapid.SampledFrom(people).Draw(t, "in the crowd")
+		asks[i] = ask{repo: repo, actor: actor, token: m.userToken(t, actor, method), want: m.settingsAnswer(repo, actor)}
+	}
+	var wg sync.WaitGroup
+	for i := range asks {
+		wg.Go(func() { asks[i].got = m.request(t, method, asks[i].repo, asks[i].token, nil) })
+	}
+	wg.Wait()
+	for _, a := range asks {
+		switch a.want {
+		case refusedAsMissing:
+			assertAccessMissing(t, a.got, m.request(t, method, accessMissingRepo, a.token, nil))
+		case forbidden:
+			if a.got.Code != http.StatusForbidden || !strings.Contains(a.got.Body.String(), "AccessControl") {
+				t.Fatalf("crowded settings of %s on %s: %d %s, want forbidden", a.actor, a.repo, a.got.Code, a.got.Body)
+			}
+		case unavailable:
+			if !retryable(a.got) {
+				t.Fatalf("crowded settings of %s on %s: %d %s, want a retry", a.actor, a.repo, a.got.Code, a.got.Body)
+			}
+		case answered:
+			if a.got.Code != http.StatusOK {
+				t.Fatalf("crowded settings of %s on %s: %d %s", a.actor, a.repo, a.got.Code, a.got.Body)
+			}
+		}
+	}
+}
+
+// a private pull runs when both people are members, otherwise it waits for approval while spindle serves the repo
+// on a public repo, a knot that can't vouch for one of them gets retried instead
+func (m *accessScenario) pullOutcome(repo, sender, author syntax.DID) (runs, waits bool) {
+	if m.blockedActor(sender) || m.blockedActor(author) {
+		return false, false
+	}
+	if view, public := m.seen[repo]; public {
+		if !view.served {
+			return false, false
+		}
+		for _, actor := range []syntax.DID{sender, author} {
+			switch m.publicPrivileged(repo, actor) {
+			case answered:
+			case unavailable:
+				return false, false
+			default:
+				return false, true
+			}
+		}
+		return true, false
+	}
+	runs = m.member(repo, sender) && m.member(repo, author)
+	return runs, m.privateKnotView(repo).service == serving && !runs
 }
 
 func (m *accessScenario) schedule(t accessTest, claimed bool) {
@@ -813,7 +884,7 @@ func (m *accessScenario) schedule(t accessTest, claimed bool) {
 		t.Fatalf("scheduled run (claimed %v): enqueued %v, want %v (%v)", claimed, err == nil, want, err)
 	}
 	if err == nil {
-		m.queued(id, testRepoDid, "", "", false)
+		m.queued(queuedRun{id: id, repo: testRepoDid}, false)
 	}
 }
 
@@ -869,32 +940,47 @@ func (m *accessScenario) squeeze(t accessTest) {
 }
 
 func (m *accessScenario) approve(t accessTest, approver syntax.DID) {
-	if !m.private || len(m.blocked) == 0 {
+	if len(m.blocked) == 0 {
+		return
+	}
+	run := m.blocked[0]
+	// skip runs that waited through a publish, the model doesn't cover those
+	if run.private != m.repoPrivate(run.repo) {
 		return
 	}
 	const method = org_tangled.CiApprovePipelineNSID
-	token := m.mint(t, approver, method)
-	if token == "" {
-		return
-	}
-	id := m.blocked[0]
-	fields := map[string]any{"pipeline": id.String()}
-	if !m.member(testRepoDid, approver) {
-		m.deny(t, method, token, fields)
-		return
-	}
-	if w := m.request(t, method, testRepoDid, token, fields); w.Code != http.StatusOK {
-		t.Fatalf("approve by %s: %d %s", approver, w.Code, w.Body)
+	fields := map[string]any{"pipeline": run.id.String()}
+	if run.private {
+		token := m.mintAt(t, run.repo, approver, method, time.Minute)
+		if token == "" {
+			return
+		}
+		if !m.member(run.repo, approver) {
+			m.denyOn(t, run.repo, method, token, fields)
+			return
+		}
+		if w := m.request(t, method, run.repo, token, fields); w.Code != http.StatusOK {
+			t.Fatalf("approve by %s: %d %s", approver, w.Code, w.Body)
+		}
+	} else {
+		w, ok := m.hookRequest(t, run.repo, approver, method, fields)
+		if !ok {
+			return
+		}
+		if w.Code != http.StatusOK {
+			t.Fatalf("approve on public %s by %s: %d %s", run.repo, approver, w.Code, w.Body)
+		}
 	}
 	m.blocked = m.blocked[1:]
-	m.queue = append(m.queue, queuedRun{id: id, repo: testRepoDid, actor: approver, owner: m.owner, private: m.private})
+	run.actor, run.owner, run.member = approver, m.ownerOf(run.repo), true
+	m.queue = append(m.queue, run)
 }
 
 func (m *accessScenario) debugAllowed() bool {
 	if m.private {
 		return m.member(testRepoDid, testBob)
 	}
-	return !m.blockedActor(testBob) && m.projected(testRepoDid, testBob)
+	return m.publicPrivileged(testRepoDid, testBob) == answered
 }
 
 func (m *accessScenario) openDebug(t accessTest) {
@@ -916,7 +1002,7 @@ func (m *accessScenario) openDebug(t accessTest) {
 		t.Fatalf("debug key for a run of %s (private %v): allowed %v, want %v (%v)", run.Owner, run.Private, err == nil, want, err)
 	}
 	if err == nil {
-		m.debugRenew, m.debugPrivate = renew, m.private
+		m.debugRenew, m.debugUntil, m.debugPrivate = renew, m.clock.now().Add(authoritylease.Lifetime), m.private
 	}
 }
 
@@ -924,7 +1010,7 @@ func (m *accessScenario) renewDebug(t accessTest) {
 	if m.debugRenew == nil {
 		return
 	}
-	_, err := m.debugRenew(context.Background())
+	until, err := m.debugRenew(context.Background())
 	want := m.debugAllowed()
 	if err == nil && !want {
 		t.Fatalf("an open debug session outlived its access")
@@ -932,7 +1018,12 @@ func (m *accessScenario) renewDebug(t accessTest) {
 	if err != nil && want && m.debugPrivate == m.private {
 		t.Fatalf("an allowed debug session lost its renewal: %v", err)
 	}
-	if err != nil {
+	switch {
+	case err == nil:
+		m.debugUntil = until
+	// the watcher keeps retrying a renewal the knot couldn't answer, until the lease runs out
+	case errors.Is(err, authoritylease.ErrUnavailable) && m.clock.now().Before(m.debugUntil):
+	default:
 		m.debugRenew = nil
 	}
 }
@@ -999,10 +1090,22 @@ func (m *accessScenario) expectedRun(run queuedRun) runOutcome {
 		case run.private || view.served && run.owner != view.owner:
 			return runRefused
 		case !view.served && m.unavailable():
-			// a repo spindle forgot sends it back to the knot, which can't answer
+			// with the knot down and spindle having forgotten the repo, the run is refused or deferred
 			return runRefusedOrDeferred
 		case !view.served:
 			return runRefused
+		}
+		for _, actor := range []syntax.DID{run.actor, run.coActor} {
+			if actor == "" || !run.member {
+				continue
+			}
+			switch m.publicPrivileged(run.repo, actor) {
+			case answered:
+			case unavailable:
+				return runDeferred
+			default:
+				return runRefused
+			}
 		}
 		return runAllowed
 	}
@@ -1110,6 +1213,7 @@ type expected uint8
 const (
 	refusedAsMissing expected = iota
 	forbidden
+	unavailable
 	answered
 )
 
@@ -1128,6 +1232,12 @@ func (m *accessScenario) probeSettingOn(t accessTest, repo syntax.DID, token str
 			t.Fatalf("a stranger's settings on public %s: %d %s, %d vault writes", repo, w.Code, w.Body, m.vault.writes-before)
 		}
 		return
+	case unavailable:
+		w := m.request(t, method, repo, token, fields)
+		if !retryable(w) || m.vault.writes != before {
+			t.Fatalf("settings on public %s the knot can't vouch for: %d %s, %d vault writes", repo, w.Code, w.Body, m.vault.writes-before)
+		}
+		return
 	}
 	w := m.request(t, method, repo, token, fields)
 	if w.Code != http.StatusOK || m.vault.writes != before+1 {
@@ -1135,21 +1245,31 @@ func (m *accessScenario) probeSettingOn(t accessTest, repo syntax.DID, token str
 	}
 }
 
-// settings on a public repo: the projection decides membership, a stranger learns only that the repo exists
-func (m *accessScenario) publicSetting(repo, actor syntax.DID) expected {
-	view := m.seen[repo]
+// strangers get the same answer as a missing repo
+// everyone else needs the manifest to point to this spindle and the owner, and to be that owner or a collaborator
+// a knot that can't say, or an owner the projection hasn't caught up with, gets retried
+func (m *accessScenario) publicPrivileged(repo, actor syntax.DID) expected {
+	view, f := m.seen[repo], m.facts(repo)
 	switch {
 	case !view.served || m.blockedActor(actor):
 		return refusedAsMissing
 	case !m.projected(repo, actor):
 		return forbidden
-	case m.everPrivate(repo) && !m.liveHistory(repo, actor):
+	case m.unavailable():
+		return unavailable
+	case !f.exists, f.private, f.spindle != m.env.spindleDid():
 		return refusedAsMissing
+	case f.owner != view.owner:
+		return unavailable
+	case actor == f.owner:
+		return answered
+	case !m.collaborator(repo, actor):
+		return forbidden
 	}
 	return answered
 }
 
-// each repo answers this person by its own state, and one repo's minted tokens never reach the other
+// each repo answers by its own state, and a token minted for one repo never works on the other
 func (m *accessScenario) probePerson(t accessTest, actor syntax.DID) {
 	const read = org_tangled.CiQueryPipelinesNSID
 	const setting = org_tangled.SecretAddSecretNSID
@@ -1167,7 +1287,7 @@ func (m *accessScenario) probePerson(t accessTest, actor syntax.DID) {
 		if token := m.mintAt(t, repo, actor, read, time.Minute); token != "" {
 			m.probeReadOn(t, repo, token, view.served && !m.blockedActor(actor), m.liveHistory(repo, actor))
 		}
-		m.probeSettingOn(t, repo, m.userToken(t, actor, setting), m.publicSetting(repo, actor))
+		m.probeSettingOn(t, repo, m.userToken(t, actor, setting), m.publicPrivileged(repo, actor))
 	}
 	for _, pair := range [][2]syntax.DID{{testRepoDid, accessRepoB}, {accessRepoB, testRepoDid}} {
 		for _, method := range []syntax.NSID{read, setting} {
@@ -1225,7 +1345,7 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 		people := rapid.SampledFrom(accessPeople)
 		steps := rapid.IntRange(8, 20).Draw(r, "steps")
 		for range steps {
-			action := rapid.SampledFrom([]string{"declare", "member", "transfer", "ban", "outage", "switch", "clear", "delete", "publish", "reclaim", "mint", "advance", "read", "settings", "ssh", "claim", "seed", "secrets", "approve", "plc", "squeeze", "pull", "schedule", "deliver", "deliver", "drop", "refresh", "hook", "hook", "hookpush", "hookpush", "crossing", "release", "redeliver", "deliveries", "tick", "tick", "restart"}).Draw(r, "action")
+			action := rapid.SampledFrom([]string{"declare", "member", "transfer", "ban", "outage", "switch", "clear", "delete", "publish", "reclaim", "mint", "advance", "read", "settings", "ssh", "claim", "seed", "secrets", "approve", "plc", "squeeze", "pull", "schedule", "deliver", "deliver", "drop", "refresh", "hook", "hook", "hookpush", "hookpush", "crossing", "release", "redeliver", "deliveries", "tick", "tick", "restart", "crowd"}).Draw(r, "action")
 			switch action {
 			case "declare":
 				if !m.private {
@@ -1353,12 +1473,18 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 				repo := rapid.SampledFrom([]syntax.DID{testRepoDid, accessRepoB}).Draw(r, "pushed repo")
 				m.enqueue(r, repo, rapid.SampledFrom([]syntax.DID{m.ownerOf(repo), testBob, testCarol}).Draw(r, "pusher"))
 			case "pull":
-				people := []syntax.DID{m.owner, testBob, testCarol, testNewOwner}
-				m.pull(r, rapid.SampledFrom(people).Draw(r, "sender"), rapid.SampledFrom(people).Draw(r, "author"))
+				repo := rapid.SampledFrom([]syntax.DID{testRepoDid, accessRepoB}).Draw(r, "pulled repo")
+				people := []syntax.DID{testBob, testCarol, testNewOwner}
+				if owner := m.ownerOf(repo); owner != "" {
+					people = append(people, owner)
+				}
+				m.pull(r, repo, rapid.SampledFrom(people).Draw(r, "sender"), rapid.SampledFrom(people).Draw(r, "author"))
 			case "schedule":
 				m.schedule(r, rapid.Bool().Draw(r, "claimed"))
+			case "crowd":
+				m.crowd(r)
 			case "approve":
-				m.approve(r, rapid.SampledFrom([]syntax.DID{m.owner, testBob, testCarol}).Draw(r, "approver"))
+				m.approve(r, rapid.SampledFrom([]syntax.DID{m.owner, m.ownerB, testBob, testCarol}).Draw(r, "approver"))
 			}
 			m.renewDebug(r)
 			m.lookupRefreshes(testRepoDid)
@@ -1379,6 +1505,59 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestDroppedRemovalStillEndsPublicCollaboratorPrivileges(t *testing.T) {
+	m := newAccessScenario(t)
+	const setting = org_tangled.SecretAddSecretNSID
+	run := models.DebugRun{Repo: accessRepoB, Owner: m.ownerB}
+	m.probeSettingOn(t, accessRepoB, m.userToken(t, testBob, setting), answered)
+	renew, err := m.env.s.AuthorizeRunDebugKey(context.Background(), run, m.bobKey)
+	if err != nil {
+		t.Fatalf("debug key before the removal: %v", err)
+	}
+	m.setPublicMember(accessRepoB, testBob, false)
+	m.feed = nil
+	if !m.projected(accessRepoB, testBob) {
+		t.Fatal("the dropped removal reached spindle")
+	}
+	m.probeSettingOn(t, accessRepoB, m.userToken(t, testBob, setting), forbidden)
+	if _, err := renew(context.Background()); err == nil {
+		t.Fatal("an open debug session outlived the removal")
+	}
+	if _, err := m.env.s.AuthorizeRunDebugKey(context.Background(), run, m.bobKey); err == nil {
+		t.Fatal("a removed collaborator opened debug ssh")
+	}
+}
+
+func TestDroppedSwitchAwayEndsPublicPrivileges(t *testing.T) {
+	m := newAccessScenario(t)
+	const setting = org_tangled.SecretAddSecretNSID
+	m.setSpindle(accessRepoB, "did:web:other-spindle.example")
+	m.feed = nil
+	if !m.seen[accessRepoB].served {
+		t.Fatal("the dropped switch reached spindle")
+	}
+	for _, actor := range []syntax.DID{m.ownerB, testBob} {
+		m.probeSettingOn(t, accessRepoB, m.userToken(t, actor, setting), refusedAsMissing)
+	}
+}
+
+// a knot blip makes the renewal retryable, and it works again once the knot is back
+func TestPublicDebugRenewalIsRetryableThroughAKnotBlip(t *testing.T) {
+	m := newAccessScenario(t)
+	renew, err := m.env.s.AuthorizeRunDebugKey(context.Background(), models.DebugRun{Repo: accessRepoB, Owner: m.ownerB}, m.bobKey)
+	if err != nil {
+		t.Fatalf("debug key: %v", err)
+	}
+	m.down = true
+	if _, err := renew(context.Background()); !errors.Is(err, authoritylease.ErrUnavailable) {
+		t.Fatalf("renewal while the knot is down: %v, want a retryable error", err)
+	}
+	m.down = false
+	if _, err := renew(context.Background()); err != nil {
+		t.Fatalf("renewal once the knot is back: %v", err)
+	}
 }
 
 func TestOpenPrivateLogStreamEndsWithMembership(t *testing.T) {
@@ -1494,7 +1673,7 @@ type modelHook struct {
 	push   bool
 }
 
-// the receiver checks each arrival while the model waits, so it sees the state the delivery went out in
+// the receiver checks each arrival right away, against the state the delivery was sent under
 type hookWorld struct {
 	m          *accessScenario
 	srv        *httptest.Server
@@ -1510,7 +1689,7 @@ type hookWorld struct {
 	paths      int
 }
 
-// a queued delivery carries the owner and visibility it fired under, and spindle drops it if either changed
+// keeps the owner and visibility from when it fired, and a retry can see if either changed
 type heldDelivery struct {
 	hook    int64
 	path    string
@@ -1572,7 +1751,7 @@ func (h *hookWorld) receive(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// the owner spindle would act for now: its projection for a public repo, the live knot for a private one
+// for a public repo the projection says who owns it, for a private one the live knot does
 func (m *accessScenario) ownerNow(repo syntax.DID) syntax.DID {
 	if view, public := m.seen[repo]; public {
 		return view.owner
@@ -1588,7 +1767,7 @@ func (h *hookWorld) check(t accessTest) {
 	}
 }
 
-// a held delivery fails once released, so its retry rechecks against whatever changed meanwhile
+// releasing fails the held delivery, and its retry looks at whatever changed in the meantime
 func (h *hookWorld) release() int {
 	h.mu.Lock()
 	held := h.held
@@ -1619,7 +1798,7 @@ func (h *hookWorld) total() int {
 	return n
 }
 
-func (m *accessScenario) settingsAnswer(repo, actor syntax.DID, method syntax.NSID) expected {
+func (m *accessScenario) settingsAnswer(repo, actor syntax.DID) expected {
 	m.lookupRefreshes(repo)
 	if _, public := m.seen[repo]; !public {
 		if m.member(repo, actor) {
@@ -1627,18 +1806,12 @@ func (m *accessScenario) settingsAnswer(repo, actor syntax.DID, method syntax.NS
 		}
 		return refusedAsMissing
 	}
-	answer := m.publicSetting(repo, actor)
-	if answer == refusedAsMissing && m.seen[repo].served && !m.blockedActor(actor) && m.projected(repo, actor) &&
-		(method == org_tangled.WebhookListWebhookDeliveriesNSID || method == org_tangled.WebhookRetryWebhookDeliveryNSID) {
-		// delivery history is filtered per delivery instead
-		return answered
-	}
-	return answer
+	return m.publicPrivileged(repo, actor)
 }
 
 func (m *accessScenario) hookRequest(t accessTest, repo, actor syntax.DID, method syntax.NSID, fields map[string]any) (*httptest.ResponseRecorder, bool) {
 	token := m.userToken(t, actor, method)
-	switch m.settingsAnswer(repo, actor, method) {
+	switch m.settingsAnswer(repo, actor) {
 	case refusedAsMissing:
 		m.denyOn(t, repo, method, token, fields)
 		return nil, false
@@ -1648,8 +1821,17 @@ func (m *accessScenario) hookRequest(t accessTest, repo, actor syntax.DID, metho
 			t.Fatalf("%s by a stranger on public %s: %d %s", method, repo, w.Code, w.Body)
 		}
 		return nil, false
+	case unavailable:
+		if w := m.request(t, method, repo, token, fields); !retryable(w) {
+			t.Fatalf("%s on public %s the knot can't vouch for: %d %s", method, repo, w.Code, w.Body)
+		}
+		return nil, false
 	}
 	return m.request(t, method, repo, token, fields), true
+}
+
+func retryable(w *httptest.ResponseRecorder) bool {
+	return w.Code == http.StatusServiceUnavailable && strings.Contains(w.Body.String(), "Unavailable")
 }
 
 func (m *accessScenario) pickHook(t *rapid.T, held bool) int64 {
@@ -1687,7 +1869,7 @@ func (m *accessScenario) editHook(t *rapid.T, repo syntax.DID, held bool) {
 	actor := rapid.SampledFrom(accessPeople).Draw(t, "hook editor")
 	ops := []string{"create", "create", "retarget", "disable", "enable", "unsubscribe", "subscribe", "delete"}
 	if held {
-		// the held hook is active and subscribed, so only these change it
+		// the held hook is already active and subscribed, and enable and subscribe would change nothing
 		actor, ops = m.ownerOf(repo), []string{"retarget", "disable", "unsubscribe", "delete"}
 	}
 	op := rapid.SampledFrom(ops).Draw(t, "hook op")
@@ -1741,7 +1923,7 @@ func (m *accessScenario) editHook(t *rapid.T, repo syntax.DID, held bool) {
 	}
 }
 
-// a fresh delivery service per firing step, closed to wait out its sends and retries
+// a new delivery service per firing, and closing it is what waits out its sends and retries
 func (m *accessScenario) freshWebhooks() *webhook.Service {
 	wh := m.env.s.newWebhooks()
 	m.env.s.wh = wh
@@ -1760,7 +1942,7 @@ func (m *accessScenario) knotNotice(ctx context.Context, t accessTest, repo synt
 	return m.env.s.repoAccess().KnotNotice(ctx, repo, token, push)
 }
 
-// a delivery held at the receiver while its hook or its repo changes: the retry must follow the change
+// the hook or the repo changes while a delivery is held, and the retry has to follow
 func (m *accessScenario) crossing(t *rapid.T) {
 	m.hookPush(t, true)
 	if held := m.hooks.held; held != nil {
@@ -1780,13 +1962,13 @@ func (m *accessScenario) crossing(t *rapid.T) {
 	m.releaseHook(t)
 }
 
-// a push the knot accepted, run through spindle's own push path with ci skipped, so only its webhook fires
+// skip-ci stops the push from starting a pipeline, and only the webhook fires
 func (m *accessScenario) hookPush(t *rapid.T, holdOne bool) {
 	repo := rapid.SampledFrom([]syntax.DID{testRepoDid, accessRepoB}).Draw(t, "pushed repo")
 	actor := rapid.SampledFrom(accessPeople).Draw(t, "pusher")
 	_, public := m.seen[repo]
 	if public && m.facts(repo).spindle != m.env.spindleDid() {
-		// the knot only notifies the spindle its manifest names
+		// the knot only notifies the spindle its manifest points to. no push reaches this one
 		return
 	}
 	m.lookupRefreshes(repo)
@@ -1803,7 +1985,7 @@ func (m *accessScenario) hookPush(t *rapid.T, holdOne bool) {
 			}
 		}
 	}
-	// each retry waits out the sender's one second backoff, so these stay rare
+	// a retry waits out the one second backoff, which keeps holds and failures rare
 	hold := len(want) > 0 && (holdOne || rapid.IntRange(0, 9).Draw(t, "hold a delivery") == 0)
 	fail := !hold && rapid.IntRange(0, 9).Draw(t, "first delivery fails") == 0
 	h.mu.Lock()
@@ -1867,7 +2049,7 @@ func (h *hookWorld) drain() {
 	}
 }
 
-// the held delivery's retry goes out only if the hook and the repo still stand as they were
+// the held retry only goes out if the hook and repo still match what it was held under
 func (m *accessScenario) releaseHook(t accessTest) {
 	h := m.hooks
 	h.mu.Lock()
@@ -1902,7 +2084,6 @@ func (m *accessScenario) redeliver(t *rapid.T) {
 	delivery := rapid.SampledFrom(ids).Draw(t, "delivery")
 	stored, err := m.env.s.db.GetWebhookDelivery(delivery)
 	if err != nil {
-		// pruned, or wiped with its repo
 		return
 	}
 	hookID := stored.WebhookId
@@ -1960,7 +2141,7 @@ func (m *accessScenario) redeliver(t *rapid.T) {
 	h.drain()
 }
 
-// private-era delivery history stays members-only once the repo is public
+// private-era deliveries stay with live members once the repo is public
 func (m *accessScenario) listDeliveries(t *rapid.T) {
 	m.listDeliveriesOf(t, rapid.SampledFrom([]syntax.DID{testRepoDid, accessRepoB}).Draw(t, "listed repo"))
 }
@@ -1988,13 +2169,18 @@ func (m *accessScenario) listDeliveriesOf(t *rapid.T, repo syntax.DID) {
 		m.router.ServeHTTP(w, r)
 		return w
 	}
-	switch m.settingsAnswer(repo, actor, method) {
+	switch m.settingsAnswer(repo, actor) {
 	case refusedAsMissing:
 		assertAccessMissing(t, get(repo), get(accessMissingRepo))
 		return
 	case forbidden:
 		if w := get(repo); w.Code != http.StatusForbidden {
 			t.Fatalf("a stranger listed deliveries of public %s: %d %s", repo, w.Code, w.Body)
+		}
+		return
+	case unavailable:
+		if w := get(repo); !retryable(w) {
+			t.Fatalf("listing deliveries of public %s the knot can't vouch for: %d %s", repo, w.Code, w.Body)
 		}
 		return
 	}
@@ -2013,7 +2199,7 @@ func (m *accessScenario) listDeliveriesOf(t *rapid.T, repo syntax.DID) {
 		}
 		listed[d.Id] = true
 	}
-	// and nothing the lister may see is missing: every arrival its hook still keeps
+	// the other way round, nothing the lister may see can go missing
 	for delivery, private := range h.privateEra {
 		stored, err := m.env.s.db.GetWebhookDelivery(delivery)
 		if err != nil || !slices.Contains(ids, strconv.FormatInt(stored.WebhookId, 10)) || private && !history {
@@ -2025,8 +2211,8 @@ func (m *accessScenario) listDeliveriesOf(t *rapid.T, repo syntax.DID) {
 	}
 }
 
-// the real scheduler with cached entries whose repo snapshot is from when they were registered;
-// its dispatcher takes the same grant production does, then enqueues the model's spec instead of compiling git
+// the real scheduler, with each repo's snapshot from when it was registered
+// dispatch asks for the same grant production does, then enqueues the model's spec instead of compiling git
 func (m *accessScenario) newCron() {
 	m.cron = &pipelineScheduler{db: m.env.s.db, l: slog.New(slog.DiscardHandler), byRepo: make(map[string][]*scheduledWorkflow),
 		minimumInterval: time.Minute, concurrency: 1, now: m.clock.now, dispatchTimeout: time.Minute, dispatch: m.cronDispatch}
@@ -2070,7 +2256,7 @@ func (m *accessScenario) cronDispatch(ctx context.Context, repo db.Repo, _ db.Sc
 	return id, nil
 }
 
-// every minute both repos fire; each run is admitted by the repo's state now, not by the snapshot the cache holds
+// both repos fire every minute, and each run is judged by the repo's state now, not the cached snapshot
 func (m *accessScenario) tick(t accessTest) {
 	m.cronAt = m.cronAt.Add(time.Minute)
 	m.cronT, m.cronRuns = t, nil
@@ -2087,13 +2273,13 @@ func (m *accessScenario) tick(t accessTest) {
 			t.Fatalf("schedule occurrence of %s at %s: %v (%v), want completed by an enqueued run or released", run.repo, m.cronAt, pipeline, err)
 		}
 		if run.err == nil {
-			m.queued(run.id, run.repo, "", "", false)
+			m.queued(queuedRun{id: run.id, repo: run.repo}, false)
 		}
 	}
 }
 
-// the process dies and comes back on the same database, so nothing it learned in memory survives;
-// a crash between claiming a job and starting it must give the job back
+// a restart keeps only the database, and nothing held in memory survives
+// a crash right after claiming a job has to hand it back to the queue
 func (m *accessScenario) restart(t accessTest, crashMidClaim bool) {
 	m.releaseHook(t)
 	if m.slow != nil {
@@ -2139,7 +2325,7 @@ func (m *accessScenario) restart(t accessTest, crashMidClaim bool) {
 	}
 }
 
-// after publish a private-era run reads, to anyone but a live member, exactly like a run that never existed
+// after publish, a private-era run reads back as missing for everyone but a live member
 func (m *accessScenario) probeProvenance(t accessTest, actor syntax.DID) {
 	view, public := m.seen[testRepoDid]
 	if !public || !view.served || len(m.privateEra) == 0 {

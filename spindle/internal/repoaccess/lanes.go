@@ -76,7 +76,10 @@ func (a *Access) observationLane(ctx context.Context, anonymous bool) *observati
 }
 
 func (a *Access) observeKnot(ctx context.Context, did syntax.DID, anonymous bool) (knotclient.Knot, func(), error) {
-	lane := a.observationLane(ctx, anonymous)
+	return a.observeKnotIn(ctx, a.observationLane(ctx, anonymous), did, anonymous)
+}
+
+func (a *Access) observeKnotIn(ctx context.Context, lane *observationLane, did syntax.DID, anonymous bool) (knotclient.Knot, func(), error) {
 	if anonymous {
 		select {
 		case lane.lookup <- struct{}{}:

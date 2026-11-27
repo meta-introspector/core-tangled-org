@@ -2,15 +2,20 @@ package repoaccess
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
+	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/workflow"
 )
@@ -32,11 +37,30 @@ func projectedTestRepo(t *testing.T) (*db.DB, db.Repo) {
 	return d, repo
 }
 
+// a knot that agrees with the projection. its manifest lists this spindle and the owner
+// every other record reads back empty
+func agreeingKnot(repo db.Repo, srv config.Server) *knotclient.Client {
+	dir := identity.NewMockDirectory()
+	dir.Insert(identity.Identity{DID: repo.RepoDid, Services: map[string]identity.ServiceEndpoint{"tangled_knot": {Type: "TangledKnot", URL: "https://knot.test"}}})
+	client := &http.Client{Transport: laneTransport(func(r *http.Request) (*http.Response, error) {
+		w := httptest.NewRecorder()
+		var value any = map[string]string{}
+		if r.URL.Query().Get("collection") == org_tangled.RepoManifestNSID {
+			spindle := srv.Did().String()
+			value = org_tangled.RepoManifest{Spindle: &spindle, Declaration: &org_tangled.RepoManifest_Declaration{Owner: repo.Owner.String(), Name: repo.Rkey.String()}}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"cid": "bafy", "value": value})
+		return w.Result(), nil
+	})}
+	return knotclient.New(dir, client, false)
+}
+
 func TestTriggerRejectsZeroExpiredAndWrongMethodGrants(t *testing.T) {
 	d, repo := projectedTestRepo(t)
 	now := time.Now()
 	calls := 0
-	a := New(d, nil, config.Server{Admission: config.AdmissionOpen}, nil, func() time.Time { return now }).WithOperations(Operations{Trigger: func(context.Context, RunGrant, string, string, []string, []*workflow.TriggerPair) (models.PipelineId, error) {
+	srv := config.Server{Admission: config.AdmissionOpen}
+	a := New(d, agreeingKnot(repo, srv), srv, nil, func() time.Time { return now }).WithOperations(Operations{Trigger: func(context.Context, RunGrant, string, string, []string, []*workflow.TriggerPair) (models.PipelineId, error) {
 		calls++
 		return "pipeline", nil
 	}})
@@ -65,7 +89,8 @@ func TestBanRevokesHeldPushGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := 0
-	a := New(d, nil, config.Server{Admission: config.AdmissionOpen}, nil, nil).WithOperations(Operations{Trigger: func(context.Context, RunGrant, string, string, []string, []*workflow.TriggerPair) (models.PipelineId, error) {
+	srv := config.Server{Admission: config.AdmissionOpen}
+	a := New(d, agreeingKnot(repo, srv), srv, nil, nil).WithOperations(Operations{Trigger: func(context.Context, RunGrant, string, string, []string, []*workflow.TriggerPair) (models.PipelineId, error) {
 		calls++
 		return "pipeline", nil
 	}})

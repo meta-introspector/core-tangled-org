@@ -224,14 +224,21 @@ func TestDebugKeysAreCachedPerDidForAMoment(t *testing.T) {
 	if !e.allowed(key) {
 		t.Fatal("the owner's key was refused")
 	}
-	before := e.knot.count()
+	// the owner's manifest is read from the knot every time and only key records are cached,
+	// which is why this counts key reads alone
+	var keyReads atomic.Int32
+	e.knot.beforeAnswer = func(r *http.Request) {
+		if r.URL.Query().Get("collection") == org_tangled.KeySshKeyNSID {
+			keyReads.Add(1)
+		}
+	}
 	for range 5 {
 		if !e.allowed(key) {
 			t.Fatal("the owner's key was refused on a repeat")
 		}
 	}
-	if got := e.knot.count(); got != before {
-		t.Fatalf("%d pds requests for repeats inside the cache window, want none", got-before)
+	if got := keyReads.Load(); got != 0 {
+		t.Fatalf("%d pds requests for repeats inside the cache window, want none", got)
 	}
 }
 
