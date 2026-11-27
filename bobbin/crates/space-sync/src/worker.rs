@@ -70,8 +70,8 @@ const NOT_DECLARED_FIRST: Duration = Duration::from_secs(60);
 const NOT_DECLARED_MAX: Duration = Duration::from_secs(3600);
 // recheck proven claims this often because pocket doesn't push deletes
 const REPROVE: Duration = NOT_DECLARED_MAX;
-// a knot blip shouldn't drop spaces, but a dead knot can't keep them long past their lease
-const UNREACHABLE_GRACE: TimeDelta = TimeDelta::hours(1);
+// the index stops reading a space at its lease end, so a renewal must be seen before it
+const RENEW_AHEAD: TimeDelta = TimeDelta::minutes(10);
 const TICK: Duration = Duration::from_secs(60);
 const REGISTER_TIMEOUT: Duration = Duration::from_secs(15);
 const HOME_RETRY_FIRST: Duration = Duration::from_secs(1);
@@ -781,7 +781,7 @@ impl SyncWorker {
         let now = self.now();
         type Lapsed = Vec<(Did<DefaultStr>, DateTime<Utc>)>;
         let mut by_origin: HashMap<Url, Lapsed> = HashMap::new();
-        for (repo, origin, expiry) in self.index.expired(now) {
+        for (repo, origin, expiry) in self.index.expired(now + RENEW_AHEAD) {
             by_origin.entry(origin).or_default().push((repo, expiry));
         }
         for (origin, repos) in by_origin {
@@ -799,7 +799,7 @@ impl SyncWorker {
                     // stays dirty so `catch_up` takes it back once the knot returns
                     repos
                         .iter()
-                        .filter(|(_, expiry)| *expiry + UNREACHABLE_GRACE <= now)
+                        .filter(|(_, expiry)| *expiry <= now)
                         .for_each(|(repo, _)| {
                             self.retire(repo);
                             self.dirty.lock().entry(repo.clone()).or_insert(None);

@@ -150,7 +150,9 @@ async fn fixture_using_clock(
         10,
     )
     .await;
-    let index = Arc::new(PrivateIndex::new());
+    let clock = Arc::new(SettableClock::new());
+    let worker_clock = clock_override.unwrap_or_else(|| Arc::clone(&clock) as Arc<dyn Clock>);
+    let index = Arc::new(PrivateIndex::with_clock(Arc::clone(&worker_clock)));
     let claims = Arc::new(ClaimIndex::new());
     let hydrant = HydrantClient::new(
         Url::parse(&server.uri()).unwrap(),
@@ -170,7 +172,6 @@ async fn fixture_using_clock(
         )
         .unwrap(),
     );
-    let clock = Arc::new(SettableClock::new());
     let pocket = MockServer::start().await;
     declare(&pocket, "shell-cove", REPO).await;
     let worker = SyncWorker::new(
@@ -179,7 +180,7 @@ async fn fixture_using_clock(
         Arc::new(signer()),
         Arc::clone(&index),
         Arc::clone(&claims),
-        clock_override.unwrap_or_else(|| Arc::clone(&clock) as Arc<dyn Clock>),
+        worker_clock,
         Duration::from_secs(60),
         Scheme::Http,
     );
@@ -639,7 +640,7 @@ async fn a_rebuild_that_failed_is_tried_again_instead_of_pulling_without_a_water
 }
 
 #[tokio::test]
-async fn an_unreachable_knot_keeps_its_expired_spaces_for_a_while() {
+async fn an_unreachable_knot_loses_its_spaces_at_their_lease_end() {
     let fixture = fixture(live_space(), json!({"ops": []})).await;
     seed(&fixture.server).await;
     fixture.worker.round().await;
@@ -654,19 +655,16 @@ async fn an_unreachable_knot_keeps_its_expired_spaces_for_a_while() {
         1,
     )
     .await;
-    fixture.clock.advance(Duration::from_secs(86_400 + 60));
+    fixture.clock.advance(Duration::from_secs(86_400 - 60));
     fixture.worker.tick().await;
     assert!(
-        fixture.index.contains(&repo),
-        "a knot blip shouldn't drop the space"
+        viewed(|| fixture.index.permits(&repo, Some(&did(OWNER)))).await,
+        "a knot blip before the lease ends doesn't drop the space"
     );
 
-    fixture.clock.advance(Duration::from_secs(3_600));
+    fixture.clock.advance(Duration::from_secs(120));
     fixture.worker.tick().await;
-    assert!(
-        !fixture.index.contains(&repo),
-        "an hour past its lease the space goes anyway"
-    );
+    assert!(!fixture.index.contains(&repo));
 }
 
 #[tokio::test]
@@ -938,6 +936,18 @@ async fn a_known_change_denies_members_until_the_pull_succeeds() {
     fixture.worker.tick().await;
     assert!(!viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await);
     assert!(viewed(|| fixture.index.permits(&repo, Some(&did(OWNER)))).await);
+}
+
+#[tokio::test]
+async fn an_expired_lease_stops_serving_before_the_next_tick() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+    let repo = did(REPO);
+    assert!(viewed(|| fixture.index.permits(&repo, Some(&did(OWNER)))).await);
+
+    fixture.clock.advance(Duration::from_secs(86_400 + 1));
+    assert!(!viewed(|| fixture.index.permits(&repo, Some(&did(OWNER)))).await);
 }
 
 #[tokio::test]

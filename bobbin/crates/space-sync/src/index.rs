@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, OnceLock};
 
 use bobbin_edge_index::{ParsedCid, RecordOutcome, Settlement, Settlements, Watch};
+use bobbin_runtime::{Clock, SystemClock};
 use bobbin_types::{ids::nsid_static, record::RecordBody};
 use chrono::{DateTime, Utc};
 use jacquard_common::DefaultStr;
@@ -81,13 +82,14 @@ impl PrivateSpace {
     }
 
     // letting a viewer in marks the request, and a marked request is answered no-store
-    fn member(&self, viewer: Option<&Did<DefaultStr>>) -> Option<Member<'_>> {
+    fn member(&self, viewer: Option<&Did<DefaultStr>>, now: DateTime<Utc>) -> Option<Member<'_>> {
         let permitted = match viewer.zip(self.owner.as_ref()) {
             Some((viewer, owner)) if viewer == owner => true,
             Some((viewer, _)) => self.collaborators.contains(viewer),
             None => false,
         };
-        (permitted && self.claimed() && self.settled() && admit()).then_some(Member(self))
+        let live = self.expires_at.is_none_or(|expiry| expiry > now);
+        (permitted && live && self.claimed() && self.settled() && admit()).then_some(Member(self))
     }
 
     // a change the knot told us of may be a removal, so nobody reads until a pull after it lands
@@ -218,17 +220,38 @@ impl<'a> Member<'a> {
     }
 }
 
-#[derive(Default)]
 pub struct PrivateIndex {
+    // a lease ends on this clock even before the worker gets around to dropping its space
+    clock: Arc<dyn Clock>,
     spaces: RwLock<HashMap<Did<DefaultStr>, PrivateSpace>>,
     by_member: RwLock<HashMap<Did<DefaultStr>, BTreeSet<Did<DefaultStr>>>>,
     /// kept off the shared `Settlements` because non-members watch it
     settlements: Arc<Settlements>,
 }
 
+impl Default for PrivateIndex {
+    fn default() -> Self {
+        Self::with_clock(Arc::new(SystemClock::new()))
+    }
+}
+
 impl PrivateIndex {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn with_clock(clock: Arc<dyn Clock>) -> Self {
+        Self {
+            clock,
+            spaces: RwLock::default(),
+            by_member: RwLock::default(),
+            settlements: Arc::default(),
+        }
+    }
+
+    fn now(&self) -> DateTime<Utc> {
+        DateTime::from_timestamp_micros(self.clock.now_unix_micros().raw() as i64)
+            .expect("unix micros should fit into a datetime")
     }
 
     pub fn reader(self: &Arc<Self>) -> PrivateReader {
@@ -240,17 +263,19 @@ impl PrivateIndex {
     }
 
     pub fn permits(&self, repo: &Did<DefaultStr>, viewer: Option<&Did<DefaultStr>>) -> bool {
+        let now = self.now();
         self.spaces
             .read()
             .get(repo)
-            .is_some_and(|space| space.member(viewer).is_some())
+            .is_some_and(|space| space.member(viewer, now).is_some())
     }
 
     pub fn syncing(&self, repo: &Did<DefaultStr>, viewer: Option<&Did<DefaultStr>>) -> bool {
+        let now = self.now();
         self.spaces
             .read()
             .get(repo)
-            .and_then(|space| space.member(viewer))
+            .and_then(|space| space.member(viewer, now))
             .is_some_and(|member| member.syncing())
     }
 
@@ -261,8 +286,9 @@ impl PrivateIndex {
         collection: &Nsid<DefaultStr>,
         rkey: &Rkey<DefaultStr>,
     ) -> Option<PrivateHit> {
+        let now = self.now();
         let spaces = self.spaces.read();
-        let Some(member) = spaces.get(repo)?.member(viewer) else {
+        let Some(member) = spaces.get(repo)?.member(viewer, now) else {
             return Some(PrivateHit::Deny);
         };
         Some(
@@ -279,13 +305,14 @@ impl PrivateIndex {
         slug: &str,
         viewer: Option<&Did<DefaultStr>>,
     ) -> Option<Did<DefaultStr>> {
+        let now = self.now();
         self.spaces
             .read()
             .iter()
             .filter(|(_, space)| {
                 space.owner.as_ref() == Some(owner) && space.slug.as_deref() == Some(slug)
             })
-            .find(|(_, space)| space.member(viewer).is_some())
+            .find(|(_, space)| space.member(viewer, now).is_some())
             .map(|(repo, _)| repo)
             .cloned()
     }
@@ -296,8 +323,9 @@ impl PrivateIndex {
         viewer: Option<&Did<DefaultStr>>,
         collection: &Nsid<DefaultStr>,
     ) -> Option<Vec<Arc<RecordBody>>> {
+        let now = self.now();
         let spaces = self.spaces.read();
-        let member = spaces.get(repo)?.member(viewer)?;
+        let member = spaces.get(repo)?.member(viewer, now)?;
         Some(
             member
                 .collection(collection)
@@ -317,9 +345,10 @@ impl PrivateIndex {
         viewer: Option<&Did<DefaultStr>>,
         build: impl FnOnce(Vec<Arc<RecordBody>>) -> T,
     ) -> Option<Arc<T>> {
+        let now = self.now();
         let (slot, records) = {
             let spaces = self.spaces.read();
-            let member = spaces.get(repo)?.member(viewer)?;
+            let member = spaces.get(repo)?.member(viewer, now)?;
             let records = match member.derived().get() {
                 Some(_) => Vec::new(),
                 None => member.records().cloned().collect(),
@@ -341,13 +370,14 @@ impl PrivateIndex {
         uri: &AtUri<DefaultStr>,
         cid: Option<ParsedCid>,
     ) -> Option<Watch> {
+        let now = self.now();
         let collection = uri.collection().map(Nsid::into_static)?;
         let rkey = uri.rkey().map(|r| r.convert::<DefaultStr>())?;
         let held = {
             let spaces = self.spaces.read();
             spaces
                 .get(repo)?
-                .member(viewer)?
+                .member(viewer, now)?
                 .record(&collection, &rkey)
                 .and_then(|body| body.cid.to_ipld().ok())
                 .map(ParsedCid::from)
@@ -421,6 +451,7 @@ impl PrivateIndex {
         viewer: &Did<DefaultStr>,
         select: impl Fn(Did<DefaultStr>, &PrivateSpace) -> Option<T>,
     ) -> Vec<T> {
+        let now = self.now();
         let Some(repos) = self.by_member.read().get(viewer).cloned() else {
             return Vec::new();
         };
@@ -430,7 +461,7 @@ impl PrivateIndex {
             .filter_map(|repo| {
                 let space = spaces.get(&repo)?;
                 let selected = select(repo, space)?;
-                space.member(Some(viewer))?;
+                space.member(Some(viewer), now)?;
                 Some(selected)
             })
             .collect()
@@ -706,11 +737,12 @@ impl PrivateReader {
     }
 
     pub fn refuses(&self, repo: &Did<DefaultStr>, viewer: Option<&Did<DefaultStr>>) -> bool {
+        let now = self.0.now();
         self.0
             .spaces
             .read()
             .get(repo)
-            .is_some_and(|space| space.member(viewer).is_none())
+            .is_some_and(|space| space.member(viewer, now).is_none())
     }
 
     pub fn resolve(

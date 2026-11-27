@@ -325,7 +325,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         }
     }
 
-    let private = Arc::new(PrivateIndex::new());
+    let private = Arc::new(PrivateIndex::with_clock(clock.clone()));
     let cancel = CancellationToken::new();
     let mut mirror_notices = None;
     let mut private_worker = None;
