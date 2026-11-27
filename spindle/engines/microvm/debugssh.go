@@ -13,6 +13,9 @@ import (
 	"path/filepath"
 	"time"
 
+	"tangled.org/core/spindle/internal/authoritylease"
+	"tangled.org/core/spindle/models"
+
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/gliderlabs/ssh"
 	gossh "golang.org/x/crypto/ssh"
@@ -105,13 +108,31 @@ func (e *Engine) debugHandle(sess ssh.Session) {
 	jobID := sess.User()
 	l := e.l.With("component", "debugssh", "job", jobID)
 
-	debug, err := e.OpenDebugSession(sess.Context(), jobID, ptyReq.Term, ptyReq.Window.Height, ptyReq.Window.Width)
+	key := sess.PublicKey()
+	if key == nil {
+		_ = sess.Exit(1)
+		return
+	}
+	started := time.Now()
+	check, err := e.debugSessionCheck(sess.Context(), jobID, key)
+	if err != nil {
+		_ = sess.Exit(1)
+		return
+	}
+	ctx, stop := authoritylease.Watch(sess.Context(), started.Add(authoritylease.Lifetime), time.Now, check)
+	defer stop()
+	debug, err := e.OpenDebugSession(ctx, jobID, ptyReq.Term, ptyReq.Window.Height, ptyReq.Window.Width)
 	if err != nil {
 		fmt.Fprintf(sess.Stderr(), "error: %v\n", err)
 		_ = sess.Exit(1)
 		return
 	}
 	defer debug.Close()
+	stopClose := context.AfterFunc(ctx, func() {
+		_ = sess.Close()
+		_ = debug.Close()
+	})
+	defer stopClose()
 	l.Info("debug shell opened")
 
 	go func() {
@@ -188,6 +209,36 @@ func (e *Engine) checkDebugAuth(ctx context.Context, jobID string, key ssh.Publi
 	return true
 }
 
+func (e *Engine) debugSessionCheck(ctx context.Context, jobID string, key gossh.PublicKey) (func(context.Context) (time.Time, error), error) {
+	target, ok := e.lookupDebugTarget(jobID)
+	if !ok || target.repoDid == "" {
+		return nil, fmt.Errorf("debug session unavailable")
+	}
+	ctx, cancel := context.WithTimeout(ctx, debugAuthTimeout)
+	defer cancel()
+	if target.keyCheck == nil {
+		if auth := e.debugAuth.Load(); auth != nil {
+			if binder, ok := (*auth).(interface {
+				AuthorizeRunDebugKey(context.Context, models.DebugRun, gossh.PublicKey) (func(context.Context) (time.Time, error), error)
+			}); ok {
+				return binder.AuthorizeRunDebugKey(ctx, target.provenance, key)
+			}
+		}
+	}
+	check := func(ctx context.Context) (time.Time, error) {
+		started := time.Now()
+		live, ok := e.lookupDebugTarget(jobID)
+		if !ok || live.agent != target.agent || !e.keyMayDebug(ctx, live, key) {
+			return time.Time{}, fmt.Errorf("debug session unavailable")
+		}
+		return started.Add(authoritylease.Lifetime), nil
+	}
+	if _, err := check(ctx); err != nil {
+		return nil, err
+	}
+	return check, nil
+}
+
 // a mill-bound check wins, otherwise the spindle that owns the repo rows decides
 func (e *Engine) keyMayDebug(ctx context.Context, target debugTarget, key ssh.PublicKey) bool {
 	if target.keyCheck != nil {
@@ -197,6 +248,12 @@ func (e *Engine) keyMayDebug(ctx context.Context, target debugTarget, key ssh.Pu
 	if authorizer == nil {
 		e.l.Warn("debug ssh: no authorizer wired, refusing")
 		return false
+	}
+	if binder, ok := (*authorizer).(interface {
+		AuthorizeRunDebugKey(context.Context, models.DebugRun, gossh.PublicKey) (func(context.Context) (time.Time, error), error)
+	}); ok {
+		_, err := binder.AuthorizeRunDebugKey(ctx, target.provenance, key)
+		return err == nil
 	}
 	did, err := syntax.ParseDID(target.repoDid)
 	if err != nil {

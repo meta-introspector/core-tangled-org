@@ -29,6 +29,7 @@ type debugTarget struct {
 	failedStep *agentv1.ExecStart
 	knot       string
 	repoDid    string
+	provenance models.DebugRun
 	maxAliveAt time.Time
 	connected  chan struct{} // closed when the user first ssh's in, ending the grace window
 	released   chan struct{} // closed when the user exits the debug shell, to tear down early

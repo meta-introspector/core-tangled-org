@@ -213,6 +213,10 @@ func (c *Client) RepoDeleted(ctx context.Context, k Knot, repo syntax.DID) (bool
 }
 
 func (c *Client) ListRecordKeys(ctx context.Context, k Knot, repo syntax.DID, collection syntax.NSID) ([]string, error) {
+	return c.SomeRecordKeys(ctx, k, repo, collection, 0)
+}
+
+func (c *Client) SomeRecordKeys(ctx context.Context, k Knot, repo syntax.DID, collection syntax.NSID, limit int) ([]string, error) {
 	var keys []string
 	cursor := ""
 	for page := 0; ; page++ {
@@ -222,7 +226,11 @@ func (c *Client) ListRecordKeys(ctx context.Context, k Knot, repo syntax.DID, co
 		q := url.Values{}
 		q.Set("repo", repo.String())
 		q.Set("collection", collection.String())
-		q.Set("limit", fmt.Sprint(pageSize))
+		limitPage := pageSize
+		if limit > 0 {
+			limitPage = min(pageSize, limit-len(keys))
+		}
+		q.Set("limit", fmt.Sprint(limitPage))
 		if cursor != "" {
 			q.Set("cursor", cursor)
 		}
@@ -237,6 +245,9 @@ func (c *Client) ListRecordKeys(ctx context.Context, k Knot, repo syntax.DID, co
 		}
 		for _, rec := range res.Records {
 			keys = append(keys, rec.Uri[strings.LastIndex(rec.Uri, "/")+1:])
+			if limit > 0 && len(keys) == limit {
+				return keys, nil
+			}
 		}
 		if res.Cursor == "" || len(res.Records) == 0 {
 			return keys, nil

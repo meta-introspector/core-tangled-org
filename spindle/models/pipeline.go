@@ -91,3 +91,8 @@ type NixCacheGrant struct {
 	// raw nar bytes the run may upload. zero means no cap
 	MaxUploadBytes int64
 }
+
+type DebugRun struct {
+	Repo, Owner syntax.DID
+	Private     bool
+}

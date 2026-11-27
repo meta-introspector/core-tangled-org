@@ -4,9 +4,11 @@ package microvm
 
 import (
 	"context"
+
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/bluesky-social/indigo/atproto/syntax"
 	"io"
 	"log/slog"
 	"net/http"
@@ -592,7 +594,8 @@ func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.W
 				agent:      state.Agent,
 				knot:       w.Environment["TANGLED_REPO_KNOT"],
 				failedStep: execStart,
-				repoDid:    w.Environment["TANGLED_REPO_REPO_DID"],
+				repoDid:    w.RepoDID,
+				provenance: models.DebugRun{Repo: syntax.DID(w.RepoDID), Owner: syntax.DID(w.OwnerDID), Private: w.RepoPrivate},
 				maxAliveAt: state.StartedAt.Add(e.WorkflowTimeout()),
 				connected:  make(chan struct{}),
 				released:   make(chan struct{}),

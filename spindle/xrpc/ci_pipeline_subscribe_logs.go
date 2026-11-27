@@ -62,7 +62,7 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, grant
 	}
 
 	// 3. upgrade to websocket
-	ctx, cancel := context.WithCancel(r.Context())
+	ctx, cancel := grant.Watch(r.Context())
 	defer cancel()
 
 	upgrader := wsUpgrader
@@ -76,6 +76,8 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, grant
 		return
 	}
 	defer conn.Close()
+	stopClose := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stopClose()
 	conn.SetReadLimit(logReadLimit)
 
 	lastWriteLk := sync.Mutex{}
@@ -225,6 +227,9 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, grant
 		case <-ctx.Done():
 			return
 		case evt, ok := <-eventsChan:
+			if ctx.Err() != nil {
+				return
+			}
 			if !ok {
 				deadline := time.Now().Add(5 * time.Second)
 				msg := websocket.FormatCloseMessage(websocket.CloseNormalClosure, "")

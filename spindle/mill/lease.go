@@ -1,6 +1,7 @@
 package mill
 
 import (
+	"context"
 	"log/slog"
 	"sync"
 	"time"
@@ -58,7 +59,9 @@ type RemoteLease struct {
 	millRecordsTerminalMetrics bool
 	runBudget                  time.Duration
 	// only a commit sets this, so a lease restored after a restart never gets a clone token
-	clonesOwnRepo bool
+	clonesOwnRepo  bool
+	mintCloneToken func(context.Context) (string, error)
+	debugGrants    map[[32]byte]func(context.Context) (time.Time, error)
 	// restored after a mill restart. no RunStep waits on it, so terminals
 	// and death are authored directly. set before publication, never mutated
 	orphaned     bool

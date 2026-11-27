@@ -57,3 +57,13 @@ func (e *ensureEnv) declarePrivateFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func declareRunFixture(t *testing.T, s *Spindle, owner syntax.DID) {
+	t.Helper()
+	if err := s.db.DeclareRepo(testRepoDid, owner); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RefreshRepo(context.Background(), testRepoDid); err != nil {
+		t.Fatal(err)
+	}
+}
