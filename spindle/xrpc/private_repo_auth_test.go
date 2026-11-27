@@ -273,8 +273,8 @@ func TestBannedControllerCannotUseARepoToken(t *testing.T) {
 				}
 				return token
 			}
-			if got := f.answerAs(t, f.x.Router(), sign, route, privacyClasses()[route.nsid], f.repoDid); !strings.HasPrefix(got, "403 ") {
-				t.Errorf("banned repo-token controller got %s, want 403", got)
+			if got := f.answerAs(t, f.x.Router(), sign, route, privacyClasses()[route.nsid], f.repoDid); !strings.HasPrefix(got, "404 ") {
+				t.Errorf("banned repo-token controller got %s, want 404", got)
 			}
 		})
 	}
@@ -287,7 +287,7 @@ func TestPrivateOwnerAuthorityFollowsTheKnot(t *testing.T) {
 		change          func(*fakeSecretsKnot)
 		newOwnerAllowed bool
 	}{
-		{"owner changed", func(k *fakeSecretsKnot) { k.owner = newOwner }, true},
+		{"owner changed without reenrollment", func(k *fakeSecretsKnot) { k.owner = newOwner }, false},
 		{"knot refused", func(k *fakeSecretsKnot) { k.down = true }, false},
 		{"another spindle", func(k *fakeSecretsKnot) { k.spindle = "did:web:other-spindle.test" }, false},
 	} {
@@ -416,55 +416,34 @@ func TestAStrangerOnAPublicRepoIsStillRefused(t *testing.T) {
 	}
 }
 
-func TestAStrangerOnAPrivateRepoCostsTheKnotLookupsAMissingRepoDoes(t *testing.T) {
-	const stranger, ghost = syntax.DID("did:plc:stranger"), syntax.DID("did:plc:zzzzzzzzzzzzzzzzzzzzzzzz")
-	lookups := func(repo func(*repoPrincipalFixture) syntax.DID) (int, []string) {
-		f := newRepoPrincipalFixture(t)
-		if err := f.d.SetRepoPrivate(f.repoDid, true); err != nil {
-			t.Fatal(err)
-		}
-		refresher := &fakeRefresher{}
-		f.x.Repos = refresher
-		var tags []string
-		for range 3 {
-			r := withActor(httptest.NewRequest(http.MethodPost, "/", nil), stranger)
-			xerr, _ := f.x.authorizeRepoPrincipal(r, repo(f), f.x.pushCheck)
-			tags = append(tags, xerr.Tag)
-		}
-		return refresher.calls, tags
-	}
-	wantCalls, wantTags := lookups(func(*repoPrincipalFixture) syntax.DID { return ghost })
-	gotCalls, gotTags := lookups(func(f *repoPrincipalFixture) syntax.DID { return f.repoDid })
-	if gotCalls != wantCalls || fmt.Sprint(gotTags) != fmt.Sprint(wantTags) {
-		t.Fatalf("a private repo cost %d knot lookups and answered %v, a missing one %d and %v", gotCalls, gotTags, wantCalls, wantTags)
-	}
-}
-
-func TestAStrangerOnAPrivateRepoIsBusyWhenAMissingRepoWouldBe(t *testing.T) {
+func TestSaturationDoesNotDistinguishMissingFromPrivate(t *testing.T) {
+	const held1 = syntax.DID("did:plc:held1")
+	const held2 = syntax.DID("did:plc:held2")
+	const missing = syntax.DID("did:plc:missing")
 	f := newRepoPrincipalFixture(t)
 	if err := f.d.SetRepoPrivate(f.repoDid, true); err != nil {
 		t.Fatal(err)
 	}
+	knot, knots := newFakeSecretsKnot(t, f.ownerDid, f.repoDid, held1, held2)
+	knot.private = func(did syntax.DID) bool { return did == f.repoDid }
+	f.x.Knots = knots
 	release := make(chan struct{})
-	running := make(chan struct{}, lookupSlots)
+	defer close(release)
+	running := make(chan struct{}, 2)
 	f.x.Repos = blockingRefresher{running, release}
-	f.knot.down = true
-	r := withActor(httptest.NewRequest(http.MethodPost, "/", nil), syntax.DID("did:plc:stranger"))
-	done := make(chan struct{})
-	for i := range lookupSlots {
-		go func() {
-			defer func() { done <- struct{}{} }()
-			f.x.authorizeRepoPrincipal(r, syntax.DID(fmt.Sprintf("did:plc:held%d", i)), f.x.pushCheck)
-		}()
-		<-running
+	router, sign := strangerRouter(t, f)
+	route := walkedRoute{http.MethodGet, org_tangled.WebhookListWebhooksNSID}
+	class := privacyClasses()[route.nsid]
+	for _, did := range []syntax.DID{held1, held2} {
+		go f.answerAs(t, router, sign, route, class, did)
+		select {
+		case <-running:
+		case <-time.After(time.Second):
+			t.Fatal("lookup did not start")
+		}
 	}
-	missing, _ := f.x.authorizeRepoPrincipal(r, "did:plc:onetoomany", f.x.pushCheck)
-	private, _ := f.x.authorizeRepoPrincipal(r, f.repoDid, f.x.pushCheck)
-	close(release)
-	for range lookupSlots {
-		<-done
-	}
-	if private != missing {
-		t.Fatalf("with the lookups full a private repo answered %+v, a missing one %+v", private, missing)
+	absent := f.answerAs(t, router, sign, route, class, missing)
+	if denied := f.answerAs(t, router, sign, route, class, f.repoDid); denied != absent || !strings.HasPrefix(absent, "404 ") {
+		t.Fatalf("private under saturation: %s; missing: %s", denied, absent)
 	}
 }

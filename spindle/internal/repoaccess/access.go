@@ -35,11 +35,14 @@ func (p Principal) resolve(repo, aud syntax.DID, method syntax.NSID, now time.Ti
 	if p.token.Audience() != aud || p.token.Method() != method || !now.Before(p.token.ExpiresAt()) {
 		return "", ErrRefused
 	}
-	if issuer != repo {
+	if !p.token.Delegated() {
+		if issuer == repo || p.token.RepoIssuer() {
+			return "", ErrRefused
+		}
 		return issuer, nil
 	}
 	person := p.token.Controller()
-	if person == "" || person == repo {
+	if issuer != repo || person == "" || person == repo {
 		return "", ErrRefused
 	}
 	return person, nil
@@ -58,6 +61,7 @@ type scope struct {
 	repo    db.Repo
 	actor   syntax.DID
 	private bool
+	history bool
 	method  syntax.NSID
 	until   time.Time
 }
@@ -67,15 +71,20 @@ type Refresher interface {
 }
 
 type Access struct {
+	ops                        Operations
 	db                         *db.DB
 	knots                      *knotclient.Client
-	server                     config.Server
+	server                     *config.Server
 	now                        func() time.Time
 	refresh                    Refresher
 	privateSlots, unknownSlots chan struct{}
 }
 
 func New(d *db.DB, knots *knotclient.Client, server config.Server, refresh Refresher, now func() time.Time) *Access {
+	return NewLive(d, knots, &server, refresh, now)
+}
+
+func NewLive(d *db.DB, knots *knotclient.Client, server *config.Server, refresh Refresher, now func() time.Time) *Access {
 	if now == nil {
 		now = time.Now
 	}
@@ -96,6 +105,11 @@ func (a *Access) scope(ctx context.Context, did syntax.DID, p Principal, method 
 	s, err := a.observe(ctx, did, actor, requireMember, false)
 	if err != nil {
 		return scope{}, err
+	}
+	if s.private {
+		s.history = true
+	} else if actor != "" && historyMethod(method) {
+		s.history = a.liveHistoryMember(ctx, did, actor, s.repo.Owner, requireMember)
 	}
 	s.method = method
 	if end := p.token.ExpiresAt(); !end.IsZero() && end.Before(s.until) {
@@ -150,7 +164,7 @@ func (g ReadGrant) Renew(ctx context.Context) (ReadGrant, error) {
 		return ReadGrant{}, ErrRefused
 	}
 	next, err := old.access.Read(ctx, old.repo.RepoDid, g.principal, old.method)
-	if err != nil || old.repo.Owner != next.scope.repo.Owner || old.private != next.scope.private || old.repo.Knot != next.scope.repo.Knot {
+	if err != nil || old.repo.Owner != next.scope.repo.Owner || old.private != next.scope.private || old.history != next.scope.history || old.repo.Knot != next.scope.repo.Knot {
 		return ReadGrant{}, ErrRefused
 	}
 	return next, nil
@@ -218,17 +232,8 @@ func (a *Access) observe(ctx context.Context, did, actor syntax.DID, requireMemb
 	if err != nil || declarer != repo.Owner {
 		return refuse()
 	}
-	if actor != "" && actor != repo.Owner {
-		var record *org_tangled.GraphCollaborator
-		if err := a.knots.GetRecord(ctx, knot, did, org_tangled.GraphCollaboratorNSID, actor.String(), &record); err != nil || record == nil {
-			return refuse()
-		}
-		if requireMember {
-			check, private, err := a.manifestAt(ctx, knot, did)
-			if err != nil || !private || check.Owner != repo.Owner || check.Rkey != repo.Rkey {
-				return refuse()
-			}
-		}
+	if actor != "" && actor != repo.Owner && !a.liveCollaborator(ctx, knot, repo, actor, true, requireMember) {
+		return refuse()
 	}
 	if !a.active(repo, actor) {
 		return refuse()
@@ -254,8 +259,52 @@ func (a *Access) public(ctx context.Context, repo db.Repo, actor syntax.DID, mem
 	return scope{access: a, repo: repo, actor: actor, until: start.Add(observationLimit)}, nil
 }
 
+func historyMethod(method syntax.NSID) bool {
+	switch method {
+	case org_tangled.CiGetPipelineNSID, org_tangled.CiQueryPipelinesNSID, org_tangled.CiSubscribePipelineLogsNSID,
+		org_tangled.CiCancelPipelineNSID, org_tangled.CiApprovePipelineNSID, org_tangled.CiRetryPipelineNSID:
+		return true
+	}
+	return false
+}
+
+func (a *Access) liveHistoryMember(ctx context.Context, did, actor, enrolledOwner syntax.DID, write bool) bool {
+	private, err := a.db.WasPrivate(ctx, did)
+	if err != nil || !private || a.knots == nil {
+		return false
+	}
+	select {
+	case a.privateSlots <- struct{}{}:
+		defer func() { <-a.privateSlots }()
+	default:
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, observationLimit)
+	defer cancel()
+	knot, repo, private, err := a.manifest(ctx, did)
+	if err != nil || private || repo.Owner != enrolledOwner {
+		return false
+	}
+	if actor != repo.Owner && !a.liveCollaborator(ctx, knot, repo, actor, false, write) {
+		return false
+	}
+	return a.active(repo, actor)
+}
+
+func (a *Access) liveCollaborator(ctx context.Context, knot knotclient.Knot, repo *db.Repo, actor syntax.DID, private, recheck bool) bool {
+	var record *org_tangled.GraphCollaborator
+	if err := a.knots.GetRecord(ctx, knot, repo.RepoDid, org_tangled.GraphCollaboratorNSID, actor.String(), &record); err != nil || record == nil {
+		return false
+	}
+	if !recheck {
+		return true
+	}
+	check, visibility, err := a.manifestAt(ctx, knot, repo.RepoDid)
+	return err == nil && private == visibility && check.Owner == repo.Owner && check.Rkey == repo.Rkey
+}
+
 func (a *Access) admitted(person syntax.DID) bool {
-	ok, err := db.Enrolls(a.db, &a.server, person)
+	ok, err := db.Enrolls(a.db, a.server, person)
 	return err == nil && ok
 }
 

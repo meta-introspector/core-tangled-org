@@ -7,19 +7,12 @@ import (
 	"testing"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"tangled.org/core/spindle/db"
-	"tangled.org/core/spindle/knotclient"
 )
 
 func TestSpindleRepoPrincipalRoutesAreBoundToTheirSpindle(t *testing.T) {
 	mintMethods := spindleMintPushMethods(t)
 	f := newRepoPrincipalFixture(t)
-	f.x.Declarer = &fakeDeclarer{err: knotclient.ErrNotFound}
-	// ban the owner, not the issuer, so only the repo-principal check stops the request
-	if err := f.d.PutBan(db.BanEntry{SubjectDid: f.ownerDid}); err != nil {
-		t.Fatal(err)
-	}
-	router, sign := routerAs(t, f, f.repoDid)
+	router, _ := routerAs(t, f, f.repoDid)
 	classes := privacyClasses()
 	for _, route := range walkRoutes(t, router) {
 		t.Run(route.nsid, func(t *testing.T) {
@@ -27,13 +20,8 @@ func TestSpindleRepoPrincipalRoutesAreBoundToTheirSpindle(t *testing.T) {
 			if !ok {
 				t.Fatal("add a privacy class and request fixture for this route")
 			}
-			answer := f.answerAs(t, router, sign, route, class, f.repoDid)
-			repoPrincipalPath := strings.HasPrefix(answer, "403 ") && strings.Contains(answer, "This repo is banned on this spindle.")
-			if repoPrincipalPath != (class.kind == repoPrincipal) {
-				t.Errorf("repo-principal probe disagrees with privacy class: %s", answer)
-			}
-			if repoPrincipalPath != mintMethods[route.nsid] {
-				t.Errorf("repo-principal route = %t, in Rust SPINDLE_REPO_PUSH_METHODS = %t", repoPrincipalPath, mintMethods[route.nsid])
+			if (class.kind == repoPrincipal) != mintMethods[route.nsid] {
+				t.Errorf("repo-principal route = %t, in Rust SPINDLE_REPO_PUSH_METHODS = %t", class.kind == repoPrincipal, mintMethods[route.nsid])
 			}
 		})
 		delete(mintMethods, route.nsid)

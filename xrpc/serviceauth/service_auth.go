@@ -19,15 +19,13 @@ import (
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/log"
+	"tangled.org/core/repoident"
 	xrpcerr "tangled.org/core/xrpc/errors"
 )
 
 type contextKey string
 
-const (
-	ActorDid      contextKey = "ActorDid"
-	controllerDid contextKey = "ControllerDid"
-)
+const ActorDid contextKey = "ActorDid"
 
 func DidWeb(hostname string) syntax.DID {
 	return syntax.DID("did:web:" + strings.ReplaceAll(hostname, ":", "%3A"))
@@ -166,12 +164,15 @@ func NewServiceAuth(logger *slog.Logger, dir identity.Directory, audienceDid str
 type reportingDir struct {
 	identity.Directory
 	failed *error
+	seen   **identity.Identity
 }
 
 func (d reportingDir) LookupDID(ctx context.Context, did syntax.DID) (*identity.Identity, error) {
 	ident, err := d.Directory.LookupDID(ctx, did)
 	if err != nil {
 		*d.failed = err
+	} else {
+		*d.seen = ident
 	}
 	return ident, err
 }
@@ -179,46 +180,52 @@ func (d reportingDir) LookupDID(ctx context.Context, did syntax.DID) (*identity.
 var ErrIssuerUnreachable = errors.New("couldn't resolve the token's issuer")
 
 func (sa *ServiceAuth) Verify(ctx context.Context, token string, lxm syntax.NSID) (syntax.DID, error) {
+	verified, err := sa.VerifyToken(ctx, token, lxm)
+	return verified.issuer, err
+}
+
+func (sa *ServiceAuth) VerifyToken(ctx context.Context, token string, lxm syntax.NSID) (Verified, error) {
 	audience, err := matchingAudience(token, sa.audiences, time.Now())
 	if err != nil {
 		sa.logger.Debug("token rejected before resolving its issuer", "err", err)
-		return "", err
+		return Verified{}, err
 	}
 
 	var lookupErr error
+	var ident *identity.Identity
 	s := auth.ServiceAuthValidator{
 		Audience: audience,
-		Dir:      reportingDir{sa.dir, &lookupErr},
+		Dir:      reportingDir{sa.dir, &lookupErr, &ident},
 	}
 	did, err := s.Validate(ctx, token, &lxm)
 	if err != nil && lookupErr != nil {
 		sa.logger.Warn("couldn't resolve the issuer", "err", lookupErr)
-		return "", fmt.Errorf("%w: %w", ErrIssuerUnreachable, err)
+		return Verified{}, fmt.Errorf("%w: %w", ErrIssuerUnreachable, err)
 	}
 	if err != nil {
 		sa.logger.Error("signature verification failed", "err", err)
-		return "", err
+		return Verified{}, err
 	}
 	sa.logger.Debug("valid signature", "did", did)
-	return did, nil
+	return verifiedToken(token, did, lxm, audience, ident)
 }
 
 // checks cached keys only because network lookups leak whether the issuer exists. dir must cache
 // in memory, and misses or bad signatures refresh in the background
 func (sa *ServiceAuth) VerifyHeld(ctx context.Context, token string, lxm syntax.NSID) (syntax.DID, error) {
-	audience, err := matchingAudience(token, sa.audiences, time.Now())
-	if err != nil {
-		return "", err
-	}
-	s := auth.ServiceAuthValidator{Audience: audience, Dir: &heldOnly{purgeLimited: sa.dir}}
-	return s.Validate(ctx, token, &lxm)
+	verified, err := sa.VerifyHeldToken(ctx, token, lxm)
+	return verified.issuer, err
 }
 
 type Verified struct {
 	issuer, controller, audience syntax.DID
 	method                       syntax.NSID
 	until                        time.Time
+	repoIssuer, delegated        bool
 }
+
+func (t Verified) RepoIssuer() bool { return t.repoIssuer }
+func (t Verified) Delegated() bool  { return t.delegated }
 
 func (t Verified) Issuer() syntax.DID     { return t.issuer }
 func (t Verified) Controller() syntax.DID { return t.controller }
@@ -233,11 +240,7 @@ func VerifiedFromContext(ctx context.Context) Verified {
 	return verified
 }
 
-func (sa *ServiceAuth) verifiedToken(token string, issuer syntax.DID, lxm syntax.NSID) (Verified, error) {
-	audience, err := matchingAudience(token, sa.audiences, time.Now())
-	if err != nil {
-		return Verified{}, err
-	}
+func verifiedToken(token string, issuer syntax.DID, lxm syntax.NSID, audience string, ident *identity.Identity) (Verified, error) {
 	claims := jwt.MapClaims{}
 	if _, _, err := jwt.NewParser().ParseUnverified(token, claims); err != nil {
 		return Verified{}, err
@@ -246,25 +249,26 @@ func (sa *ServiceAuth) verifiedToken(token string, issuer syntax.DID, lxm syntax
 	if err != nil || exp == nil {
 		return Verified{}, errors.New("token has no usable exp")
 	}
-	controller, _ := controllerOf(token)
-	return Verified{issuer: issuer, controller: controller, audience: syntax.DID(audience), method: lxm, until: exp.Time}, nil
+	act, _ := claims["act"].(map[string]any)
+	sub, _ := act["sub"].(string)
+	controller, _ := syntax.ParseDID(sub)
+	_, delegated := claims["act"]
+	repoIssuer := issuer.Method() == "plc" && ident != nil && ident.Services[repoident.KnotServiceID].Type == repoident.KnotServiceType
+	return Verified{issuer: issuer, controller: controller, audience: syntax.DID(audience), method: lxm, until: exp.Time, repoIssuer: repoIssuer, delegated: delegated}, nil
 }
 
 func (sa *ServiceAuth) VerifyHeldToken(ctx context.Context, token string, lxm syntax.NSID) (Verified, error) {
-	issuer, err := sa.VerifyHeld(ctx, token, lxm)
+	audience, err := matchingAudience(token, sa.audiences, time.Now())
 	if err != nil {
 		return Verified{}, err
 	}
-	return sa.verifiedToken(token, issuer, lxm)
-}
-
-func (sa *ServiceAuth) VerifyHeldController(ctx context.Context, token string, lxm syntax.NSID) (issuer, controller syntax.DID, err error) {
-	issuer, err = sa.VerifyHeld(ctx, token, lxm)
+	dir := &heldOnly{purgeLimited: sa.dir}
+	validator := auth.ServiceAuthValidator{Audience: audience, Dir: dir}
+	issuer, err := validator.Validate(ctx, token, &lxm)
 	if err != nil {
-		return "", "", err
+		return Verified{}, err
 	}
-	controller, _ = controllerOf(token)
-	return issuer, controller, nil
+	return verifiedToken(token, issuer, lxm, audience, dir.seen)
 }
 
 func (sa *ServiceAuth) VerifyServiceAuth(next http.Handler) http.Handler {
@@ -279,7 +283,7 @@ func (sa *ServiceAuth) VerifyServiceAuth(next http.Handler) http.Handler {
 			return
 		}
 
-		did, err := sa.Verify(r.Context(), token, lxm)
+		verified, err := sa.VerifyToken(r.Context(), token, lxm)
 		switch {
 		case errors.Is(err, ErrIssuerUnreachable):
 			// a 4xx makes the knot drop the event, a failed lookup gets a 503 instead
@@ -290,16 +294,8 @@ func (sa *ServiceAuth) VerifyServiceAuth(next http.Handler) http.Handler {
 			return
 		}
 
-		verified, err := sa.verifiedToken(token, did, lxm)
-		if err != nil {
-			writeError(w, xrpcerr.AuthError(err), http.StatusForbidden)
-			return
-		}
-		ctx := context.WithValue(r.Context(), ActorDid, did)
+		ctx := context.WithValue(r.Context(), ActorDid, verified.issuer)
 		ctx = context.WithValue(ctx, verifiedKey{}, verified)
-		if verified.controller != "" {
-			ctx = context.WithValue(ctx, controllerDid, verified.controller)
-		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
@@ -316,32 +312,6 @@ func ClaimedIssuer(token string) (syntax.DID, bool) {
 	}
 	did, err := syntax.ParseDID(iss)
 	return did, err == nil
-}
-
-func controllerOf(token string) (syntax.DID, bool) {
-	parsed, _, err := jwt.NewParser(jwt.WithoutClaimsValidation()).ParseUnverified(token, jwt.MapClaims{})
-	if err != nil {
-		return "", false
-	}
-	act, ok := parsed.Claims.(jwt.MapClaims)["act"].(map[string]any)
-	if !ok {
-		return "", false
-	}
-	sub, _ := act["sub"].(string)
-	did, err := syntax.ParseDID(sub)
-	return did, err == nil
-}
-
-// act is only the issuer's word for who's acting, believed when the repo itself signed the token
-func Attribution(r *http.Request, repo syntax.DID) (syntax.DID, bool) {
-	issuer, ok := r.Context().Value(ActorDid).(syntax.DID)
-	if !ok {
-		return "", false
-	}
-	if controller, ok := r.Context().Value(controllerDid).(syntax.DID); ok && issuer == repo {
-		return controller, true
-	}
-	return issuer, true
 }
 
 // this is slightly different from http_util::write_error to follow the spec:

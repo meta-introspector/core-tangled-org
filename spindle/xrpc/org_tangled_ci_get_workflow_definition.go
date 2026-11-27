@@ -12,9 +12,8 @@ import (
 
 func (x *Xrpc) handleOrgTangledCiGetWorkflowDefinition(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	repo, xerr, ok := x.resolveKnownRepoDid(q.Get("repo"))
+	grant, ok := x.readGrant(w, r, org_tangled.CiGetWorkflowDefinitionNSID)
 	if !ok {
-		writeKnownRepoError(w, xerr)
 		return
 	}
 	workflowID := q.Get("workflow")
@@ -22,7 +21,10 @@ func (x *Xrpc) handleOrgTangledCiGetWorkflowDefinition(w http.ResponseWriter, r 
 		writeError(w, invalidRequest(fmt.Errorf("workflow length must be between 1 and 128")), http.StatusBadRequest)
 		return
 	}
-	workflows, err := x.Trigger.ListWorkflowDefinitions(r.Context(), repo, "HEAD")
+	workflows, err := x.Access.Definitions(r.Context(), grant, "HEAD")
+	if writeRepoAccessError(w, err) {
+		return
+	}
 	if errors.Is(err, ErrDefinitionsBusy) {
 		writeError(w, xrpcerr.GenericError(err), http.StatusTooManyRequests)
 		return
@@ -47,9 +49,8 @@ func (x *Xrpc) handleOrgTangledCiGetWorkflowDefinition(w http.ResponseWriter, r 
 
 func (x *Xrpc) handleOrgTangledCiListWorkflowDefinitions(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	repo, xerr, ok := x.resolveKnownRepoDid(q.Get("repo"))
+	grant, ok := x.readGrant(w, r, org_tangled.CiListWorkflowDefinitionsNSID)
 	if !ok {
-		writeKnownRepoError(w, xerr)
 		return
 	}
 	ref := q.Get("ref")
@@ -57,7 +58,10 @@ func (x *Xrpc) handleOrgTangledCiListWorkflowDefinitions(w http.ResponseWriter, 
 		writeError(w, invalidRequest(fmt.Errorf("ref is too long")), http.StatusBadRequest)
 		return
 	}
-	workflows, err := x.Trigger.ListWorkflowDefinitions(r.Context(), repo, ref)
+	workflows, err := x.Access.Definitions(r.Context(), grant, ref)
+	if writeRepoAccessError(w, err) {
+		return
+	}
 	if errors.Is(err, ErrDefinitionsBusy) {
 		writeError(w, xrpcerr.GenericError(err), http.StatusTooManyRequests)
 		return

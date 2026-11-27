@@ -1,97 +1,35 @@
 package xrpc
 
 import (
-	"context"
-	"errors"
 	"net/http"
-	"path"
 	"slices"
 	"strings"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/gorilla/websocket"
-	"tangled.org/core/spindle/observability"
-	xrpcerr "tangled.org/core/xrpc/errors"
+	"tangled.org/core/spindle/internal/repoaccess"
 	"tangled.org/core/xrpc/serviceauth"
 )
 
-// browsers can't set websocket headers and urls end up in logs. the token rides in the subprotocol
 const TokenProtocol = "tangled.token"
 
-// no repo has this did, refused reads ask about it to get an unknown repo's answer
-const unknownRepo = "did:web:invalid"
-
-type privateReaderKey struct{}
-
-// pipeline ids are guessable tids. private repos need a read token the knot minted for this repo and method
-func (x *Xrpc) privateReads(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "private, no-store")
-		repo, err := syntax.ParseDID(r.URL.Query().Get("repo"))
-		if err != nil {
-			next.ServeHTTP(w, r)
-			return
-		}
-		privacy, err := x.Db.RepoPrivacy(r.Context(), repo)
-		if err != nil {
-			x.Logger.ErrorContext(r.Context(), "checking whether a repo is private", "repo", repo, "err", err)
-			writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
-			return
-		}
-		observability.SetRequestVisibility(r.Context(), observability.VisibilityFromPrivate(privacy))
-		if privacy == nil || !*privacy {
-			next.ServeHTTP(w, r)
-			return
-		}
-
-		if actor, err := x.repoReadController(r, repo); err != nil {
-			// any error of our own here would show the repo is private
-			r = r.Clone(r.Context())
-			q := r.URL.Query()
-			q.Set("repo", unknownRepo)
-			r.URL.RawQuery = q.Encode()
-		} else {
-			r = r.WithContext(context.WithValue(r.Context(), privateReaderKey{}, actor))
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
-func (x *Xrpc) canReadPrivateHistory(r *http.Request, repo syntax.DID) bool {
-	ctx := r.Context()
-	actor, verified := ctx.Value(privateReaderKey{}).(syntax.DID)
-	if !verified {
-		// once the repo is public anyone can mint its read token, so it proves nothing about membership
-		actor, _ = x.repoReadController(r, repo)
+func (x *Xrpc) readGrant(w http.ResponseWriter, r *http.Request, method syntax.NSID) (repoaccess.ReadGrant, bool) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	did, xerr, ok := repoDidOf(r.URL.Query().Get("repo"))
+	if !ok {
+		writeRepoRequestError(w, xerr)
+		return repoaccess.ReadGrant{}, false
 	}
-	if actor == "" {
-		return false
+	var verified serviceauth.Verified
+	if token := tokenOf(r); token != "" && x.ServiceAuth != nil {
+		verified, _ = x.ServiceAuth.VerifyHeldToken(r.Context(), token, method)
 	}
-	stored, err := x.Db.GetRepoByDid(repo)
+	g, err := x.Access.Read(r.Context(), did, repoaccess.VerifiedPrincipal(verified), method)
 	if err != nil {
-		return false
+		writeRepoAccessError(w, err)
+		return repoaccess.ReadGrant{}, false
 	}
-	allowed, err := x.privateMember(ctx, actor, stored)
-	return err == nil && allowed
-}
-
-func (x *Xrpc) repoReadController(r *http.Request, repo syntax.DID) (syntax.DID, error) {
-	token := tokenOf(r)
-	if claimed, ok := serviceauth.ClaimedIssuer(token); !ok || claimed != repo || x.ServiceAuth == nil {
-		return "", errors.New("no read token for this repo")
-	}
-	lxm, err := syntax.ParseNSID(path.Base(r.URL.Path))
-	if err != nil {
-		return "", err
-	}
-	issuer, controller, err := x.ServiceAuth.VerifyHeldController(r.Context(), token, lxm)
-	if err != nil {
-		return "", err
-	}
-	if issuer != repo {
-		return "", errors.New("token is for another repo")
-	}
-	return controller, nil
+	return g, true
 }
 
 func tokenOf(r *http.Request) string {

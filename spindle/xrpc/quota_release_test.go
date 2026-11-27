@@ -25,14 +25,14 @@ func sendReleaseNars(h http.HandlerFunc, actor syntax.DID, nars []string) *httpt
 	return w
 }
 
-func seedNixAllocation(t *testing.T, x *Xrpc, key string, amount int64) {
+func seedNixAllocation(t *testing.T, x *testXrpc, key string, amount int64) {
 	t.Helper()
 	if _, err := x.Db.Exec(`insert into quota_allocations (repo_did, resource, kind, key, amount) values ('did:plc:r', 'cache_storage_bytes', 'nix_cache', ?, ?)`, key, amount); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func allocationsLeft(t *testing.T, x *Xrpc) int {
+func allocationsLeft(t *testing.T, x *testXrpc) int {
 	t.Helper()
 	var left int
 	if err := x.Db.QueryRow(`select count(*) from quota_allocations`).Scan(&left); err != nil {

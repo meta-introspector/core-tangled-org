@@ -10,7 +10,6 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/quota"
 	xrpcerr "tangled.org/core/xrpc/errors"
 )
@@ -34,9 +33,6 @@ func (x *Xrpc) checkAdmin(r *http.Request) (syntax.DID, *xrpcerr.XrpcError, int)
 func (x *Xrpc) getQuotaStore() (quota.Store, error) {
 	if x.QuotaStore != nil {
 		return x.QuotaStore, nil
-	}
-	if x.Db != nil {
-		return db.NewQuotaStore(x.Db, quota.Defaults{}), nil
 	}
 	return nil, errors.New("quota store unavailable")
 }

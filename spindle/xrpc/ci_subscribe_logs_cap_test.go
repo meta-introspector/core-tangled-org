@@ -11,7 +11,7 @@ import (
 	"tangled.org/core/workflow"
 )
 
-func seedWideLogPipeline(t *testing.T, x *Xrpc, repo string, count int) (models.PipelineId, []string) {
+func seedWideLogPipeline(t *testing.T, x *testXrpc, repo string, count int) (models.PipelineId, []string) {
 	t.Helper()
 	wide := models.PipelineId("wide-pipeline")
 	var workflows []*workflow.WorkflowSpec

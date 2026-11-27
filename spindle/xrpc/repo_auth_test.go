@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,6 +32,7 @@ type fakeSecretsKnot struct {
 	down           bool
 	malformedGrant bool
 	spindle        string
+	private        func(syntax.DID) bool
 }
 
 type knotTestTransport func(*http.Request) (*http.Response, error)
@@ -53,7 +55,11 @@ func newFakeSecretsKnot(t *testing.T, owner syntax.DID, repoDids ...syntax.DID) 
 			if !ok {
 				owner = k.owner
 			}
-			value = org_tangled.RepoManifest{Spindle: &k.spindle, Declaration: &org_tangled.RepoManifest_Declaration{Owner: owner.String(), Name: "repo"}}
+			visibility := "public"
+			if k.private != nil && k.private(syntax.DID(q.Get("repo"))) {
+				visibility = "private"
+			}
+			value = org_tangled.RepoManifest{Spindle: &k.spindle, Visibility: &visibility, Declaration: &org_tangled.RepoManifest_Declaration{Owner: owner.String(), Name: "repo"}}
 		case org_tangled.GraphCollaboratorNSID:
 			if k.malformedGrant {
 				json.NewEncoder(w).Encode(map[string]any{"value": nil})
@@ -94,7 +100,7 @@ func newFakeSecretsKnot(t *testing.T, owner syntax.DID, repoDids ...syntax.DID) 
 }
 
 type repoPrincipalFixture struct {
-	x         *Xrpc
+	x         *testXrpc
 	knot      *fakeSecretsKnot
 	d         *db.DB
 	repoDid   syntax.DID
@@ -119,15 +125,7 @@ func newRepoPrincipalFixture(t *testing.T) *repoPrincipalFixture {
 		{repoDid, "repo-token-rkey-one"},
 		{otherDid, "repo-token-rkey-two"},
 	} {
-		if err := d.AddRepo(db.Repo{
-			Knot:      "knot.test",
-			Owner:     ownerDid,
-			Rkey:      syntax.RecordKey(repo.rkey),
-			RepoDid:   repo.did,
-			CreatedAt: time.Now().Format(time.RFC3339),
-		}); err != nil {
-			t.Fatalf("AddRepo: %v", err)
-		}
+		addTestPublicRepo(t, d, db.Repo{Knot: "knot.test", Owner: ownerDid, Rkey: syntax.RecordKey(repo.rkey), RepoDid: repo.did})
 		if err := e.AddRepo(ownerDid.String(), rbac.ThisServer, repo.did.String()); err != nil {
 			t.Fatalf("AddRepo permissions: %v", err)
 		}
@@ -136,6 +134,9 @@ func newRepoPrincipalFixture(t *testing.T) *repoPrincipalFixture {
 		t.Fatalf("AddCollaborator: %v", err)
 	}
 
+	if err := d.AddKnotCollaborator(repoDid, pusherDid); err != nil {
+		t.Fatal(err)
+	}
 	vault, err := secrets.NewSQLiteManager(":memory:")
 	if err != nil {
 		t.Fatalf("secrets.NewSQLiteManager: %v", err)
@@ -143,17 +144,19 @@ func newRepoPrincipalFixture(t *testing.T) *repoPrincipalFixture {
 
 	knot, knots := newFakeSecretsKnot(t, ownerDid, repoDid, otherDid)
 	knot.collaborators[pusherDid] = true
+	knot.private = func(did syntax.DID) bool { private, _ := d.IsRepoPrivate(did); return private }
 
 	return &repoPrincipalFixture{
 		knot: knot,
-		x: &Xrpc{
-			Knots:    knots,
-			Logger:   slog.Default(),
-			Db:       d,
-			Enforcer: e,
-			Config:   &config.Config{},
-			Trigger:  &mockTrigger{},
-			Vault:    vault,
+		x: &testXrpc{
+			Knots:      knots,
+			Logger:     slog.Default(),
+			Db:         d,
+			Enforcer:   e,
+			Config:     &config.Config{},
+			Trigger:    &mockTrigger{},
+			Vault:      vault,
+			controller: pusherDid,
 		},
 		d:         d,
 		repoDid:   repoDid,
@@ -226,42 +229,52 @@ func TestRepoTokenPrincipalShouldAuthorizeRepoRequests(t *testing.T) {
 
 func TestSecretsAreCheckedAgainstTheKnotNotTheStoredCollaborators(t *testing.T) {
 	f := newRepoPrincipalFixture(t)
+	if err := f.d.SetRepoPrivate(f.repoDid, true); err != nil {
+		t.Fatal(err)
+	}
 
 	// casbin still has the pusher, the knot is what counts
 	delete(f.knot.collaborators, f.pusherDid)
-	if w := f.orgAddSecretKey(f.pusherDid, f.repoDid, "REVOKED"); w.Code != http.StatusForbidden {
+	if w := f.orgAddSecretKey(f.pusherDid, f.repoDid, "REVOKED"); w.Code != http.StatusNotFound {
 		t.Fatalf("revoked collaborator addSecret = %d: %s", w.Code, w.Body.String())
 	}
-	if w := f.orgListSecrets(f.pusherDid, f.repoDid); w.Code != http.StatusForbidden {
+	if w := f.orgListSecrets(f.pusherDid, f.repoDid); w.Code != http.StatusNotFound {
 		t.Fatalf("revoked collaborator listSecrets = %d: %s", w.Code, w.Body.String())
 	}
 
 	// the knot can grant someone casbin never saw
-	f.knot.collaborators[f.otherDid] = true
-	if w := f.orgAddSecretKey(f.otherDid, f.repoDid, "NEW"); w.Code != http.StatusOK {
+	newMember := syntax.DID("did:plc:newmember")
+	f.knot.collaborators[newMember] = true
+	if w := f.orgAddSecretKey(newMember, f.repoDid, "NEW"); w.Code != http.StatusOK {
 		t.Fatalf("new collaborator addSecret = %d: %s", w.Code, w.Body.String())
 	}
 
 	f.knot.owner = f.otherDid
-	if w := f.orgAddSecretKey(f.ownerDid, f.repoDid, "OLD_OWNER"); w.Code != http.StatusForbidden {
+	if w := f.orgAddSecretKey(f.ownerDid, f.repoDid, "OLD_OWNER"); w.Code != http.StatusNotFound {
 		t.Fatalf("previous owner addSecret = %d: %s", w.Code, w.Body.String())
 	}
 }
 
 func TestSecretsFailClosedWhenTheKnotIsDown(t *testing.T) {
 	f := newRepoPrincipalFixture(t)
+	if err := f.d.SetRepoPrivate(f.repoDid, true); err != nil {
+		t.Fatal(err)
+	}
 	f.knot.down = true
 
-	if w := f.orgAddSecret(f.ownerDid, f.repoDid); w.Code != http.StatusInternalServerError {
+	if w := f.orgAddSecret(f.ownerDid, f.repoDid); w.Code != http.StatusNotFound {
 		t.Fatalf("addSecret with the knot down = %d: %s", w.Code, w.Body.String())
 	}
 }
 
-func TestRepoTokenOughtToServe403OffRepoAndBanned(t *testing.T) {
+func TestRepoTokenCannotAccessAnotherRepoOrABannedRepo(t *testing.T) {
 	f := newRepoPrincipalFixture(t)
+	if err := f.d.SetRepoPrivate(f.repoDid, true); err != nil {
+		t.Fatal(err)
+	}
 
 	w := f.orgAddSecret(f.repoDid, f.otherDid)
-	if w.Code != http.StatusForbidden {
+	if w.Code != http.StatusNotFound {
 		t.Fatalf("repo-token off its repo = %d: %s", w.Code, w.Body.String())
 	}
 
@@ -269,11 +282,8 @@ func TestRepoTokenOughtToServe403OffRepoAndBanned(t *testing.T) {
 		t.Fatalf("PutBan: %v", err)
 	}
 	w = f.orgAddSecret(f.repoDid, f.repoDid)
-	if w.Code != http.StatusForbidden {
+	if w.Code != http.StatusNotFound {
 		t.Fatalf("repo-token on a banned repo = %d: %s", w.Code, w.Body.String())
-	}
-	if !bytes.Contains(w.Body.Bytes(), []byte("banned")) {
-		t.Fatalf("This 403 references ban: %s", w.Body.String())
 	}
 }
 
@@ -318,13 +328,13 @@ func TestActClaimMustNeverAuthorize(t *testing.T) {
 		return routerRequest(http.MethodPost, org_tangled.SecretAddSecretNSID, actSecret(f.repoDid, key), "", signed(iss, controller, org_tangled.SecretAddSecretNSID))
 	}
 
-	if w := addSecretAs(f.ownerDid, f.pusherDid, "OWNER_ISS_FOREIGN_ACT"); w.Code != http.StatusOK {
+	if w := addSecretAs(f.ownerDid, f.pusherDid, "OWNER_ISS_FOREIGN_ACT"); w.Code != http.StatusNotFound {
 		t.Fatalf("owner iss with a foreign act = %d: %s", w.Code, w.Body.String())
 	}
-	if w := addSecretAs(f.pusherDid, f.ownerDid, "PUSHER_ISS_OWNER_ACT"); w.Code != http.StatusOK {
+	if w := addSecretAs(f.pusherDid, f.ownerDid, "PUSHER_ISS_OWNER_ACT"); w.Code != http.StatusNotFound {
 		t.Fatalf("collaborator iss with an owner act = %d: %s", w.Code, w.Body.String())
 	}
-	if w := addSecretAs(f.otherDid, f.ownerDid, "STRANGER_ISS_OWNER_ACT"); w.Code != http.StatusForbidden {
+	if w := addSecretAs(f.otherDid, f.ownerDid, "STRANGER_ISS_OWNER_ACT"); w.Code != http.StatusNotFound {
 		t.Fatalf("stranger iss with an owner act = %d: %s", w.Code, w.Body.String())
 	}
 	// act can name the user because the knot checks them before minting the repo token
@@ -346,8 +356,8 @@ func TestActClaimMustNeverAuthorize(t *testing.T) {
 	for _, secret := range out.Secrets {
 		byKey[secret.Key] = secret.CreatedBy
 	}
-	if byKey["PUSHER_ISS_OWNER_ACT"] != f.pusherDid.String() {
-		t.Fatalf("an act claim named the owner and the audit row recorded %q, want the verified issuer %s: %+v", byKey["PUSHER_ISS_OWNER_ACT"], f.pusherDid, byKey)
+	if _, exists := byKey["PUSHER_ISS_OWNER_ACT"]; exists {
+		t.Fatalf("unbound delegation wrote a secret: %+v", byKey)
 	}
 
 	if byKey["REPO_ISS_USER_ACT"] != f.pusherDid.String() {
@@ -367,10 +377,28 @@ func TestActClaimMustNeverAuthorize(t *testing.T) {
 	}
 
 	w = routerRequest(http.MethodPost, org_tangled.EventNotifyEventNSID, triggerInput(f.repoDid), "", signed(f.pusherDid, f.ownerDid, org_tangled.EventNotifyEventNSID))
-	if w.Code != http.StatusOK {
+	if w.Code != http.StatusNotFound {
 		t.Fatalf("trigger with a forged act claim = %d: %s", w.Code, w.Body.String())
 	}
 	if got := f.x.Trigger.(*mockTrigger).actor; got != f.pusherDid {
 		t.Fatalf("a pipeline was triggered as %s on the word of an act claim, want the verified issuer %s", got, f.pusherDid)
+	}
+}
+
+func TestPrivateOwnerCanUseAnOrdinaryPDSToken(t *testing.T) {
+	f := newRepoPrincipalFixture(t)
+	if err := f.d.SetRepoPrivate(f.repoDid, true); err != nil {
+		t.Fatal(err)
+	}
+	router, sign := routerAs(t, f, f.ownerDid)
+	route := walkedRoute{http.MethodGet, org_tangled.SecretListSecretsNSID}
+	class := privacyClasses()[route.nsid]
+	if got := f.answerAs(t, router, sign, route, class, f.repoDid); !strings.HasPrefix(got, "200 ") {
+		t.Fatalf("ordinary PDS token: %s", got)
+	}
+	f.knot.spindle = "did:web:somewhere.else"
+	absent := f.answerAs(t, router, sign, route, class, "did:plc:absent")
+	if got := f.answerAs(t, router, sign, route, class, f.repoDid); got != absent {
+		t.Fatalf("old spindle: %s; absent: %s", got, absent)
 	}
 }

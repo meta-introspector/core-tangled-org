@@ -98,8 +98,8 @@ func TestAPrivateRepoIsServedOnlyOnceItsOwnerDeclaredIt(t *testing.T) {
 		assertUndeclared()
 	}
 	other := declare(testOwner, testRepoDid)
-	if err := json.Unmarshal(other.Body.Bytes(), &answer); err != nil || other.Code != http.StatusBadRequest || answer.Error != "OtherSpindle" {
-		t.Fatalf("owner declaration for another spindle = %d %q, want 400 OtherSpindle", other.Code, other.Body)
+	if other.Code != missing.Code || other.Body.String() != missing.Body.String() {
+		t.Fatalf("owner declaration for another spindle = %d %q, want the absent response", other.Code, other.Body)
 	}
 	assertUndeclared()
 

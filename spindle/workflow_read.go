@@ -22,6 +22,11 @@ func (s *Spindle) readWorkflowDir(ctx context.Context, repoDid syntax.DID, ref s
 	if err != nil {
 		return nil, "", fmt.Errorf("unknown repoDid %s: %w", repoDid, err)
 	}
+	return s.readWorkflowDirForRepo(ctx, *repo, ref, true)
+}
+
+func (s *Spindle) readWorkflowDirForRepo(ctx context.Context, repo db.Repo, ref string, allowLocal bool) (workflow.RawPipeline, string, error) {
+	repoDid := repo.RepoDid
 	// one client per read, so the knot is asked for its caps once
 	git := s.knots.Git(knotclient.Knot{Host: repo.Knot}, repoDid)
 
@@ -35,23 +40,26 @@ func (s *Spindle) readWorkflowDir(ctx context.Context, repoDid syntax.DID, ref s
 	}
 
 	commit := ref
+	var err error
 	if !gitutil.Rev(ref).IsObjectID() {
 		if err := admit(); err != nil {
 			return nil, "", err
 		}
-		if commit, err = s.resolveWorkflowRef(ctx, git, *repo, ref); err != nil {
+		if commit, err = s.resolveWorkflowRef(ctx, git, repo, ref); err != nil {
 			return nil, "", err
 		}
 	}
 
-	raw, ok, err := s.readLocalWorkflows(ctx, s.newRepoPath(repoDid), commit)
-	if ok || err != nil {
-		return raw, commit, err
+	if allowLocal {
+		raw, ok, err := s.readLocalWorkflows(ctx, s.newRepoPath(repoDid), commit)
+		if ok || err != nil {
+			return raw, commit, err
+		}
 	}
 	if err := admit(); err != nil {
 		return nil, "", err
 	}
-	raw, err = s.readKnotWorkflows(ctx, git, commit)
+	raw, err := s.readKnotWorkflows(ctx, git, commit)
 	return raw, commit, err
 }
 

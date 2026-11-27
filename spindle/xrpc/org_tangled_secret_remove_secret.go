@@ -20,11 +20,15 @@ func (x *Xrpc) handleOrgTangledSecretRemoveSecret(w http.ResponseWriter, r *http
 		writeError(w, invalidRequest(err), http.StatusBadRequest)
 		return
 	}
-	_, repo, ok := x.authorizeOrgSecretRepo(w, r, input.Repo)
+	grant, ok := x.settingsGrant(w, r, input.Repo, org_tangled.SecretRemoveSecretNSID)
 	if !ok {
 		return
 	}
-	if err := x.Vault.RemoveSecret(r.Context(), secrets.Secret[any]{Repo: secrets.RepoIdentifier(repo.String()), Key: input.Key}); err != nil {
+	err := x.Access.RemoveSecret(r.Context(), grant, input.Key)
+	if writeRepoAccessError(w, err) {
+		return
+	}
+	if err != nil {
 		switch {
 		case errors.Is(err, secrets.ErrInvalidKeyIdent):
 			writeError(w, invalidRequest(err), http.StatusBadRequest)

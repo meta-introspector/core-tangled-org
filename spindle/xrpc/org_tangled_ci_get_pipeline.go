@@ -4,15 +4,15 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
+	"tangled.org/core/api/org_tangled"
 
 	"tangled.org/core/spindle/models"
 	xrpcerr "tangled.org/core/xrpc/errors"
 )
 
 func (x *Xrpc) handleOrgTangledCiGetPipeline(w http.ResponseWriter, r *http.Request) {
-	repo, xerr, ok := repoDidOf(r.URL.Query().Get("repo"))
+	grant, ok := x.readGrant(w, r, org_tangled.CiGetPipelineNSID)
 	if !ok {
-		writeRepoRequestError(w, xerr)
 		return
 	}
 	pipeline := r.URL.Query().Get("pipeline")
@@ -20,7 +20,10 @@ func (x *Xrpc) handleOrgTangledCiGetPipeline(w http.ResponseWriter, r *http.Requ
 		writeError(w, invalidRequest(fmt.Errorf("pipeline is required")), http.StatusBadRequest)
 		return
 	}
-	p, err := x.repoPipeline(r.Context(), repo, models.PipelineId(pipeline), x.canReadPrivateHistory(r, repo))
+	p, err := x.Access.Pipeline(r.Context(), grant, models.PipelineId(pipeline))
+	if writeRepoAccessError(w, err) {
+		return
+	}
 	if err != nil {
 		if err == sql.ErrNoRows {
 			writeError(w, pipelineNotFound(err), http.StatusNotFound)

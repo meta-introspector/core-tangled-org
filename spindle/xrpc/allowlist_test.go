@@ -16,7 +16,7 @@ import (
 	"tangled.org/core/spindle/db"
 )
 
-func newAllowListXrpc(t *testing.T) (*Xrpc, *db.DB, *rbac.Enforcer, syntax.DID) {
+func newAllowListXrpc(t *testing.T) (*testXrpc, *db.DB, *rbac.Enforcer, syntax.DID) {
 	t.Helper()
 	d, e := newTestXrpcDB(t)
 	owner := syntax.DID("did:plc:instanceowner")
@@ -26,7 +26,7 @@ func newAllowListXrpc(t *testing.T) (*Xrpc, *db.DB, *rbac.Enforcer, syntax.DID) 
 	if err := e.AddSpindleOwner(rbac.ThisServer, owner.String()); err != nil {
 		t.Fatalf("AddSpindleOwner: %v", err)
 	}
-	return &Xrpc{
+	return &testXrpc{
 		Logger:   slog.Default(),
 		Db:       d,
 		Enforcer: e,
@@ -34,7 +34,7 @@ func newAllowListXrpc(t *testing.T) (*Xrpc, *db.DB, *rbac.Enforcer, syntax.DID) 
 	}, d, e, owner
 }
 
-func allowListCall(x *Xrpc, handler func(http.ResponseWriter, *http.Request), actor syntax.DID, method, query string, body []byte) *httptest.ResponseRecorder {
+func allowListCall(x *testXrpc, handler func(http.ResponseWriter, *http.Request), actor syntax.DID, method, query string, body []byte) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, "/"+query, bytes.NewReader(body))
 	req = req.WithContext(context.WithValue(req.Context(), ActorDid, actor))
 	w := httptest.NewRecorder()

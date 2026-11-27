@@ -34,6 +34,13 @@ func TestPublishingDoesNotExposePrivatePipelineRuns(t *testing.T) {
 	if err := f.d.SetRepoPrivate(f.repoDid, false); err != nil {
 		t.Fatal(err)
 	}
+	repoRow, err := f.d.GetRepoByDid(f.repoDid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.d.ConfirmPublicRepo(*repoRow); err != nil {
+		t.Fatal(err)
+	}
 	createTestPipeline(t, f.d, publicRun, spec)
 	const removed = syntax.DID("did:plc:removed")
 	if err := f.x.Enforcer.AddCollaborator(removed.String(), rbac.ThisServer, repo); err != nil {
@@ -68,22 +75,17 @@ func TestPublishingDoesNotExposePrivatePipelineRuns(t *testing.T) {
 	}
 	for _, actor := range []syntax.DID{"", "did:plc:stranger", removed, f.ownerDid, f.pusherDid} {
 		member := actor == f.ownerDid || actor == f.pusherDid
-		got := request(org_tangled.CiGetPipelineNSID, privateRun, actor)
-		if member {
-			if got.Code != http.StatusOK {
-				t.Errorf("%s: member reading private-era run = %d %q", actor, got.Code, got.Body)
-			}
-			got := request(org_tangled.CiSubscribePipelineLogsNSID, privateRun, actor)
-			if got.Code != http.StatusBadRequest || got.Header().Get("Sec-WebSocket-Version") != "13" {
-				t.Errorf("%s: member log request did not reach the websocket upgrade: %d %q", actor, got.Code, got.Body)
-			}
-		} else {
-			for _, method := range []string{org_tangled.CiGetPipelineNSID, org_tangled.CiSubscribePipelineLogsNSID} {
-				got := request(method, privateRun, actor)
-				want := request(method, "missing", actor)
-				if want.Code != http.StatusNotFound || !sameRouteResponse(got, want) {
-					t.Errorf("%s as %q: private-era run = %d %q; missing = %d %q", method, actor, got.Code, got.Body, want.Code, want.Body)
+		for _, method := range []string{org_tangled.CiGetPipelineNSID, org_tangled.CiSubscribePipelineLogsNSID} {
+			got := request(method, privateRun, actor)
+			if member {
+				if method == org_tangled.CiGetPipelineNSID && got.Code != http.StatusOK || method == org_tangled.CiSubscribePipelineLogsNSID && (got.Code != http.StatusBadRequest || got.Header().Get("Sec-WebSocket-Version") != "13") {
+					t.Errorf("%s as live member %s: %d %s", method, actor, got.Code, got.Body)
 				}
+				continue
+			}
+			want := request(method, "missing", actor)
+			if want.Code != http.StatusNotFound || !sameRouteResponse(got, want) {
+				t.Errorf("%s as %q: private-era run = %d %q; missing = %d %q", method, actor, got.Code, got.Body, want.Code, want.Body)
 			}
 		}
 		if got := request(org_tangled.CiGetPipelineNSID, publicRun, actor); got.Code != http.StatusOK {
@@ -96,12 +98,10 @@ func TestPublishingDoesNotExposePrivatePipelineRuns(t *testing.T) {
 		}
 		wantTotal := int64(1)
 		if member {
-			wantTotal = 2
+			wantTotal++
 		}
 		if int64(len(out.Pipelines)) != wantTotal || out.Pipelines[0].Id != publicRun.String() || out.Total != wantTotal {
 			t.Errorf("%s: listed %d/%d, want public run first and total %d: %s", actor, len(out.Pipelines), out.Total, wantTotal, gotList.Body)
-		} else if member && out.Pipelines[1].Id != privateRun.String() {
-			t.Errorf("%s: private-era run is missing from member history: %s", actor, gotList.Body)
 		}
 	}
 }

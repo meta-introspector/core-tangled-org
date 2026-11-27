@@ -1,8 +1,6 @@
 package xrpc
 
 import (
-	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,46 +11,11 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/hostutil"
+	"tangled.org/core/spindle/internal/repoaccess"
 	"tangled.org/core/spindle/models"
-	"tangled.org/core/spindle/quota"
 	webhookpkg "tangled.org/core/spindle/webhook"
 	xrpcerr "tangled.org/core/xrpc/errors"
 )
-
-func (x *Xrpc) resolveSettingsRepo(r *http.Request, repoDidStr string) (syntax.DID, xrpcerr.XrpcError, int) {
-	repoDid, xerr, ok := repoDidOf(repoDidStr)
-	if !ok {
-		return "", xerr, http.StatusBadRequest
-	}
-	if xerr, ok := x.authorizeRepoPrincipal(r, repoDid, x.settingsCheck); !ok {
-		return "", xerr, repoRequestStatus(xerr)
-	}
-	return repoDid, xrpcerr.XrpcError{}, http.StatusOK
-}
-
-func (x *Xrpc) webhookLimit(ctx context.Context, did string, fallback int64) int64 {
-	if x.QuotaStore == nil {
-		return fallback
-	}
-	limit, err := x.QuotaStore.GetLimit(ctx, did, quota.ResourceWebhooks)
-	if err != nil {
-		x.Logger.WarnContext(ctx, "failed to read webhook limit", "did", did, "err", err)
-		return fallback
-	}
-	if limit == nil {
-		return fallback
-	}
-	return limit.Limit
-}
-
-func (x *Xrpc) webhookLimits(ctx context.Context, repoDid syntax.DID) (repoLimit, ownerLimit int64, err error) {
-	repo, err := x.Db.GetRepoByDid(repoDid)
-	if err != nil {
-		return 0, 0, err
-	}
-	return x.webhookLimit(ctx, repoDid.String(), x.Config.Quota.Repo.Webhooks),
-		x.webhookLimit(ctx, repo.Owner.String(), x.Config.Quota.User.Webhooks), nil
-}
 
 func validateWebhookEvents(events []string) ([]string, xrpcerr.XrpcError, bool) {
 	parsed, err := models.ParseWebhookEvents(events)
@@ -78,9 +41,8 @@ func (x *Xrpc) WebhookCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	repoDid, xerr, status := x.resolveSettingsRepo(r, input.Repo)
-	if status != http.StatusOK {
-		writeError(w, xerr, status)
+	grant, ok := x.settingsGrant(w, r, input.Repo, org_tangled.WebhookCreateWebhookNSID)
+	if !ok {
 		return
 	}
 
@@ -95,13 +57,6 @@ func (x *Xrpc) WebhookCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	repoLimit, ownerLimit, err := x.webhookLimits(r.Context(), repoDid)
-	if err != nil {
-		l.ErrorContext(r.Context(), "failed to resolve webhook limits", "err", err)
-		writeError(w, xrpcerr.RepoNotFoundError, http.StatusNotFound)
-		return
-	}
-
 	active := true
 	if input.Active != nil {
 		active = *input.Active
@@ -111,14 +66,10 @@ func (x *Xrpc) WebhookCreate(w http.ResponseWriter, r *http.Request) {
 		secret = strings.TrimSpace(*input.Secret)
 	}
 
-	webhook := &models.Webhook{
-		RepoDid: repoDid,
-		Url:     url,
-		Secret:  secret,
-		Active:  active,
-		Events:  events,
+	id, created, err := x.Access.CreateWebhook(r.Context(), grant, url, secret, active, events)
+	if writeRepoAccessError(w, err) {
+		return
 	}
-	created, err := x.Db.AddWebhook(r.Context(), webhook, repoLimit, ownerLimit)
 	if err != nil {
 		l.ErrorContext(r.Context(), "failed to add webhook", "err", err)
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
@@ -129,7 +80,7 @@ func (x *Xrpc) WebhookCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJson(w, http.StatusOK, org_tangled.WebhookCreateWebhook_Output{Id: strconv.FormatInt(webhook.Id, 10)})
+	writeJson(w, http.StatusOK, org_tangled.WebhookCreateWebhook_Output{Id: strconv.FormatInt(id, 10)})
 }
 
 func (x *Xrpc) WebhookUpdate(w http.ResponseWriter, r *http.Request) {
@@ -146,18 +97,12 @@ func (x *Xrpc) WebhookUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	repoDid, xerr, status := x.resolveSettingsRepo(r, input.Repo)
-	if status != http.StatusOK {
-		writeError(w, xerr, status)
+	grant, ok := x.settingsGrant(w, r, input.Repo, org_tangled.WebhookUpdateWebhookNSID)
+	if !ok {
 		return
 	}
 
-	webhook, err := x.Db.GetWebhook(webhookId)
-	if err != nil || webhook.RepoDid != repoDid {
-		writeError(w, webhookNotFound(), http.StatusNotFound)
-		return
-	}
-
+	update := repoaccess.WebhookUpdate{Active: input.Active}
 	if input.Url != nil {
 		url := strings.TrimSpace(*input.Url)
 		if url != "" {
@@ -165,14 +110,12 @@ func (x *Xrpc) WebhookUpdate(w http.ResponseWriter, r *http.Request) {
 				writeError(w, xrpcerr.GenericError(err), http.StatusBadRequest)
 				return
 			}
-			webhook.Url = url
+			update.URL = &url
 		}
 	}
 	if input.Secret != nil {
-		webhook.Secret = strings.TrimSpace(*input.Secret)
-	}
-	if input.Active != nil {
-		webhook.Active = *input.Active
+		secret := strings.TrimSpace(*input.Secret)
+		update.Secret = &secret
 	}
 	if len(input.Events) > 0 {
 		events, xerr, ok := validateWebhookEvents(derefSlice(input.Events))
@@ -180,10 +123,14 @@ func (x *Xrpc) WebhookUpdate(w http.ResponseWriter, r *http.Request) {
 			writeError(w, xerr, http.StatusBadRequest)
 			return
 		}
-		webhook.Events = events
+		update.Events = events
 	}
 
-	if err := x.Db.UpdateWebhook(webhook); err != nil {
+	err = x.Access.UpdateWebhook(grant, webhookId, update)
+	if writeWebhookAccessError(w, err) {
+		return
+	}
+	if err != nil {
 		l.ErrorContext(r.Context(), "failed to update webhook", "err", err)
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
@@ -206,19 +153,16 @@ func (x *Xrpc) WebhookDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	repoDid, xerr, status := x.resolveSettingsRepo(r, input.Repo)
-	if status != http.StatusOK {
-		writeError(w, xerr, status)
+	grant, ok := x.settingsGrant(w, r, input.Repo, org_tangled.WebhookDeleteWebhookNSID)
+	if !ok {
 		return
 	}
 
-	webhook, err := x.Db.GetWebhook(webhookId)
-	if err != nil || webhook.RepoDid != repoDid {
-		writeError(w, webhookNotFound(), http.StatusNotFound)
+	err = x.Access.DeleteWebhook(grant, webhookId)
+	if writeWebhookAccessError(w, err) {
 		return
 	}
-
-	if err := x.Db.DeleteWebhook(webhook.Id); err != nil {
+	if err != nil {
 		l.ErrorContext(r.Context(), "failed to delete webhook", "err", err)
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
@@ -231,13 +175,15 @@ func (x *Xrpc) WebhookList(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger.With("handler", "WebhookList")
 
 	q := r.URL.Query()
-	repoDid, xerr, status := x.resolveSettingsRepo(r, q.Get("repo"))
-	if status != http.StatusOK {
-		writeError(w, xerr, status)
+	grant, ok := x.settingsGrant(w, r, q.Get("repo"), org_tangled.WebhookListWebhooksNSID)
+	if !ok {
 		return
 	}
 
-	webhooks, err := x.Db.GetWebhooksForRepo(repoDid)
+	webhooks, err := x.Access.ListWebhooks(grant)
+	if writeRepoAccessError(w, err) {
+		return
+	}
 	if err != nil {
 		l.ErrorContext(r.Context(), "failed to get webhooks", "err", err)
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
@@ -256,9 +202,8 @@ func (x *Xrpc) WebhookGetDeliveriesForWebhooks(w http.ResponseWriter, r *http.Re
 	l := x.Logger.With("handler", "WebhookGetDeliveriesForWebhooks")
 
 	q := r.URL.Query()
-	repoDid, xerr, status := x.resolveSettingsRepo(r, q.Get("repo"))
-	if status != http.StatusOK {
-		writeError(w, xerr, status)
+	grant, ok := x.settingsGrant(w, r, q.Get("repo"), org_tangled.WebhookListWebhookDeliveriesNSID)
+	if !ok {
 		return
 	}
 
@@ -282,7 +227,10 @@ func (x *Xrpc) WebhookGetDeliveriesForWebhooks(w http.ResponseWriter, r *http.Re
 		ids = append(ids, id)
 	}
 
-	deliveries, err := x.Db.GetWebhookDeliveriesForWebhooks(repoDid, ids, webhookDeliveryLimit(q.Get("limit"), 5))
+	deliveries, err := x.Access.WebhookDeliveries(grant, ids, webhookDeliveryLimit(q.Get("limit"), 5))
+	if writeRepoAccessError(w, err) {
+		return
+	}
 	if err != nil {
 		l.ErrorContext(r.Context(), "failed to get webhook deliveries", "err", err)
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
@@ -319,28 +267,15 @@ func (x *Xrpc) WebhookRetryDelivery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	repoDid, xerr, status := x.resolveSettingsRepo(r, input.Repo)
-	if status != http.StatusOK {
-		writeError(w, xerr, status)
+	grant, ok := x.settingsGrant(w, r, input.Repo, org_tangled.WebhookRetryWebhookDeliveryNSID)
+	if !ok {
 		return
 	}
 
-	webhook, err := x.Db.GetWebhook(webhookId)
-	if err != nil || webhook.RepoDid != repoDid {
-		writeError(w, webhookNotFound(), http.StatusNotFound)
+	err = x.Access.RetryDelivery(r.Context(), grant, webhookId, input.Delivery)
+	if writeWebhookAccessError(w, err) {
 		return
 	}
-
-	delivery, err := x.Db.GetWebhookDelivery(input.Delivery)
-	if err != nil || delivery.WebhookId != webhook.Id {
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			x.Logger.ErrorContext(r.Context(), "failed to load delivery", "err", err)
-		}
-		writeError(w, xrpcerr.XrpcError{Tag: "DeliveryNotFound", Message: "delivery not found"}, http.StatusNotFound)
-		return
-	}
-
-	err = x.Webhooks.Redeliver(context.WithoutCancel(r.Context()), *webhook, *delivery)
 	switch {
 	case errors.Is(err, webhookpkg.ErrPaused):
 		writeOwnerPaused(w)
@@ -403,6 +338,18 @@ func deliveriesToXrpc(deliveries []models.WebhookDelivery) []*org_tangled.Webhoo
 		items = append(items, deliveryToXrpc(&deliveries[i]))
 	}
 	return items
+}
+
+func writeWebhookAccessError(w http.ResponseWriter, err error) bool {
+	switch {
+	case errors.Is(err, repoaccess.ErrWebhookNotFound):
+		writeError(w, webhookNotFound(), http.StatusNotFound)
+	case errors.Is(err, repoaccess.ErrDeliveryNotFound):
+		writeError(w, xrpcerr.XrpcError{Tag: "DeliveryNotFound", Message: "delivery not found"}, http.StatusNotFound)
+	default:
+		return writeRepoAccessError(w, err)
+	}
+	return true
 }
 
 func webhookNotFound() xrpcerr.XrpcError {

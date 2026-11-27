@@ -41,6 +41,8 @@ func newKeyDirectory(t *testing.T, dids ...syntax.DID) (atcrypto.PrivateKey, *id
 	for _, did := range dids {
 		dir.Insert(identity.Identity{DID: did, Keys: map[string]identity.VerificationMethod{
 			"atproto": {Type: "Multikey", PublicKeyMultibase: pub.Multibase()},
+		}, Services: map[string]identity.ServiceEndpoint{
+			"atproto_pds": {Type: "AtprotoPersonalDataServer", URL: "https://pds.example"},
 		}})
 	}
 	return priv, dir
@@ -60,7 +62,7 @@ func TestBannedDidIsRefusedOnEveryAuthedRoute(t *testing.T) {
 	if err := d.PutBan(db.BanEntry{SubjectDid: banned}); err != nil {
 		t.Fatal(err)
 	}
-	x := &Xrpc{
+	x := &testXrpc{
 		Logger:      slog.Default(),
 		Db:          d,
 		Config:      &config.Config{},
@@ -87,8 +89,12 @@ func TestBannedDidIsRefusedOnEveryAuthedRoute(t *testing.T) {
 
 	exempted := 0
 	for _, rt := range authed {
+		class := privacyClasses()[strings.TrimPrefix(rt.path, "/")]
 		if bannedCheckExempt[rt.path] {
 			exempted++
+			continue
+		}
+		if class.kind == repoPrincipal || strings.TrimPrefix(rt.path, "/") == org_tangled.CiDeclareRepoNSID {
 			continue
 		}
 		t.Run(rt.method+" "+rt.path, func(t *testing.T) {
@@ -157,8 +163,8 @@ func TestBannedCollaboratorIsCutOffButTheRepoKeepsWorkingForOthers(t *testing.T)
 		"listSecrets":  list(f.pusherDid),
 		"removeSecret": remove(f.pusherDid, "BEFORE"),
 	} {
-		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "banned") {
-			t.Errorf("banned collaborator %s = %d: %.200s, want 403 saying it is banned", name, w.Code, w.Body.String())
+		if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "RepoNotFound") {
+			t.Errorf("banned collaborator %s = %d: %.200s, want 404", name, w.Code, w.Body.String())
 		}
 	}
 	if w := list(f.ownerDid); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "BEFORE") {

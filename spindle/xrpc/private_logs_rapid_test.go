@@ -8,9 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/bluesky-social/indigo/atproto/auth"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"pgregory.net/rapid"
 	"tangled.org/core/api/org_tangled"
@@ -33,7 +31,7 @@ func TestDeniedPrivateLogSelectorsLookMissing(t *testing.T) {
 	x.ServiceAuth = serviceauth.NewServiceAuth(x.Logger, dir, bannedTestAudience)
 	sign := func(method syntax.NSID) string {
 		t.Helper()
-		token, err := auth.SignServiceAuth(syntax.DID(repo), bannedTestAudience, time.Minute, &method, key)
+		token, err := signTestPrincipal(key, syntax.DID(repo), "did:plc:owner", bannedTestAudience, method)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -70,8 +68,8 @@ func TestDeniedPrivateLogSelectorsLookMissing(t *testing.T) {
 			{"get-pipeline token", pipelineToken},
 		} {
 			want := request(absentRepo, denied.token)
-			if want.Code != http.StatusNotFound || !strings.Contains(want.Body.String(), "PipelineNotFound") {
-				t.Fatalf("missing logs returned %d %q, want 404 PipelineNotFound", want.Code, want.Body)
+			if want.Code != http.StatusNotFound || !strings.Contains(want.Body.String(), "RepoNotFound") {
+				t.Fatalf("missing logs returned %d %q, want 404 RepoNotFound", want.Code, want.Body)
 			}
 			got := request(repo, denied.token)
 			if !sameRouteResponse(got, want) {

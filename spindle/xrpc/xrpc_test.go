@@ -96,18 +96,11 @@ func TestTriggerPipeline_RBAC(t *testing.T) {
 	pusherDid := syntax.DID("did:plc:pusher")
 	repoDid := syntax.DID("did:plc:testrepo123")
 
-	err := d.AddRepo(db.Repo{
-		Knot:      "knot.test",
-		Owner:     repoOwnerDid,
-		Rkey:      "test-repo-rkey",
-		RepoDid:   repoDid,
-		CreatedAt: time.Now().Format(time.RFC3339),
-	})
-	if err != nil {
-		t.Fatalf("AddRepo: %v", err)
+	addTestPublicRepo(t, d, db.Repo{Knot: "knot.test", Owner: repoOwnerDid, Rkey: "test-repo-rkey", RepoDid: repoDid})
+	if err := d.AddKnotCollaborator(repoDid, pusherDid); err != nil {
+		t.Fatal(err)
 	}
-
-	err = e.AddRepo(repoOwnerDid.String(), rbac.ThisServer, repoDid.String())
+	err := e.AddRepo(repoOwnerDid.String(), rbac.ThisServer, repoDid.String())
 	if err != nil {
 		t.Fatalf("AddRepo permissions: %v", err)
 	}
@@ -117,7 +110,7 @@ func TestTriggerPipeline_RBAC(t *testing.T) {
 	}
 
 	trigger := &mockTrigger{}
-	x := &Xrpc{
+	x := &testXrpc{
 		Logger:   slog.Default(),
 		Db:       d,
 		Enforcer: e,
@@ -200,18 +193,11 @@ func TestCancelPipeline_RBAC(t *testing.T) {
 	pusherDid := syntax.DID("did:plc:pusher")
 	repoDid := syntax.DID("did:plc:testrepo123")
 
-	err := d.AddRepo(db.Repo{
-		Knot:      "knot.test",
-		Owner:     repoOwnerDid,
-		Rkey:      "test-repo-rkey",
-		RepoDid:   repoDid,
-		CreatedAt: time.Now().Format(time.RFC3339),
-	})
-	if err != nil {
-		t.Fatalf("AddRepo: %v", err)
+	addTestPublicRepo(t, d, db.Repo{Knot: "knot.test", Owner: repoOwnerDid, Rkey: "test-repo-rkey", RepoDid: repoDid})
+	if err := d.AddKnotCollaborator(repoDid, pusherDid); err != nil {
+		t.Fatal(err)
 	}
-
-	err = e.AddRepo(repoOwnerDid.String(), rbac.ThisServer, repoDid.String())
+	err := e.AddRepo(repoOwnerDid.String(), rbac.ThisServer, repoDid.String())
 	if err != nil {
 		t.Fatalf("AddRepo permissions: %v", err)
 	}
@@ -240,7 +226,7 @@ func TestCancelPipeline_RBAC(t *testing.T) {
 	}
 	createTestPipeline(t, d, models.PipelineId(pipelineTid), tpl)
 
-	x := &Xrpc{
+	x := &testXrpc{
 		Logger:   slog.Default(),
 		Db:       d,
 		Enforcer: e,
@@ -286,18 +272,11 @@ func TestSecrets_RBAC(t *testing.T) {
 	pusherDid := syntax.DID("did:plc:pusher")
 	repoDid := syntax.DID("did:plc:testrepo123")
 
-	err := d.AddRepo(db.Repo{
-		Knot:      "knot.test",
-		Owner:     repoOwnerDid,
-		Rkey:      "test-repo-rkey",
-		RepoDid:   repoDid,
-		CreatedAt: time.Now().Format(time.RFC3339),
-	})
-	if err != nil {
-		t.Fatalf("AddRepo: %v", err)
+	addTestPublicRepo(t, d, db.Repo{Knot: "knot.test", Owner: repoOwnerDid, Rkey: "test-repo-rkey", RepoDid: repoDid})
+	if err := d.AddKnotCollaborator(repoDid, pusherDid); err != nil {
+		t.Fatal(err)
 	}
-
-	err = e.AddRepo(repoOwnerDid.String(), rbac.ThisServer, repoDid.String())
+	err := e.AddRepo(repoOwnerDid.String(), rbac.ThisServer, repoDid.String())
 	if err != nil {
 		t.Fatalf("AddRepo permissions: %v", err)
 	}
@@ -313,7 +292,7 @@ func TestSecrets_RBAC(t *testing.T) {
 
 	knot, knots := newFakeSecretsKnot(t, repoOwnerDid, repoDid)
 	knot.collaborators[pusherDid] = true
-	x := &Xrpc{
+	x := &testXrpc{
 		Logger:   slog.Default(),
 		Db:       d,
 		Enforcer: e,

@@ -5,20 +5,23 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"tangled.org/core/api/org_tangled"
 
 	"tangled.org/core/spindle/models"
 	xrpcerr "tangled.org/core/xrpc/errors"
 )
 
 func (x *Xrpc) handleOrgTangledCiSubscribePipelineLogs(w http.ResponseWriter, r *http.Request) {
-	repo, xerr, ok := repoDidOf(r.URL.Query().Get("repo"))
+	grant, ok := x.readGrant(w, r, org_tangled.CiSubscribePipelineLogsNSID)
 	if !ok {
-		writeRepoRequestError(w, xerr)
 		return
 	}
 	pipeline := r.URL.Query().Get("pipeline")
 	pipelineID := models.PipelineId(pipeline)
-	stored, err := x.repoPipeline(r.Context(), repo, pipelineID, x.canReadPrivateHistory(r, repo))
+	logs, names, err := x.Access.PrepareLogs(r.Context(), grant, pipelineID)
+	if writeRepoAccessError(w, err) {
+		return
+	}
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			writeError(w, pipelineNotFound(err), http.StatusNotFound)
@@ -27,10 +30,13 @@ func (x *Xrpc) handleOrgTangledCiSubscribePipelineLogs(w http.ResponseWriter, r 
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
 	}
-	unique, missing := knownWorkflows(stored.Workflows, r.URL.Query()["workflows"])
+	unique, missing := knownWorkflows(names, r.URL.Query()["workflows"])
 	if missing != "" {
 		writeError(w, xrpcerr.NewXrpcError(xrpcerr.WithTag("WorkflowNotFound"), xrpcerr.WithError(fmt.Errorf("workflow %q is not part of pipeline %s", missing, pipeline))), http.StatusNotFound)
 		return
 	}
-	x.handleSubscribeLogs(w, r, pipelineID, unique)
+	if len(unique) == 0 {
+		unique = names
+	}
+	x.handleSubscribeLogs(w, r, grant, logs, pipelineID, unique)
 }

@@ -21,7 +21,7 @@ type inviteReply struct {
 	ExpiresAt string `json:"expiresAt"`
 }
 
-func mint(t *testing.T, x *Xrpc, actor syntax.DID) inviteReply {
+func mint(t *testing.T, x *testXrpc, actor syntax.DID) inviteReply {
 	t.Helper()
 	w := allowListCall(x, x.CreateInviteCode, actor, http.MethodPost, org_tangled.TempServerCreateInviteCodeNSID, []byte(`{"useCount":1}`))
 	if w.Code != http.StatusOK {
@@ -34,7 +34,7 @@ func mint(t *testing.T, x *Xrpc, actor syntax.DID) inviteReply {
 	return out
 }
 
-func redeem(x *Xrpc, actor syntax.DID, code string) *httptest.ResponseRecorder {
+func redeem(x *testXrpc, actor syntax.DID, code string) *httptest.ResponseRecorder {
 	body, _ := json.Marshal(org_tangled.TempServerRedeemInviteCode_Input{Code: code})
 	return allowListCall(x, x.RedeemInviteCode, actor, http.MethodPost, org_tangled.TempServerRedeemInviteCodeNSID, body)
 }

@@ -39,7 +39,11 @@ func newPrivateReadsServer(t *testing.T, private bool) (srv *httptest.Server, qu
 	sign = func(iss syntax.DID, lxm string) string {
 		t.Helper()
 		nsid := syntax.NSID(lxm)
-		token, err := auth.SignServiceAuth(iss, bannedTestAudience, time.Minute, &nsid, priv)
+		controller := syntax.DID("")
+		if iss.String() == repo {
+			controller = "did:plc:owner"
+		}
+		token, err := signTestPrincipal(priv, iss, controller, bannedTestAudience, nsid)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -313,7 +317,7 @@ func newCachedReadsServer(t *testing.T) (plc *plcDirectory, repo syntax.DID, rea
 	client := &http.Client{Timeout: 2 * time.Second}
 	read = func(priv atcrypto.PrivateKey) int {
 		t.Helper()
-		token, err := auth.SignServiceAuth(repo, bannedTestAudience, time.Minute, &get, priv)
+		token, err := signTestPrincipal(priv, repo, "did:plc:owner", bannedTestAudience, get)
 		if err != nil {
 			t.Fatal(err)
 		}

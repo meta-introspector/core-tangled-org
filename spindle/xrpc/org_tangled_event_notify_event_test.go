@@ -53,10 +53,11 @@ func (f *fakeNotifier) NotifyEvent(_ context.Context, knot knotclient.Knot, repo
 }
 
 type notifyFixture struct {
-	x    *Xrpc
-	ev   *fakeNotifier
-	priv atcrypto.PrivateKey
-	dir  *identity.MockDirectory
+	endpoint *Xrpc
+	x        *testXrpc
+	ev       *fakeNotifier
+	priv     atcrypto.PrivateKey
+	dir      *identity.MockDirectory
 }
 
 type countingDir struct {
@@ -95,7 +96,7 @@ func newNotifyFixture(t *testing.T) *notifyFixture {
 	logger := slog.New(slog.DiscardHandler)
 	ev := &fakeNotifier{}
 	return &notifyFixture{
-		x: &Xrpc{
+		x: &testXrpc{
 			Logger:      logger,
 			ServiceAuth: serviceauth.NewServiceAuth(logger, dir, notifySpindleDid),
 			Knots:       knotclient.New(dir, http.DefaultClient, false),
@@ -129,7 +130,11 @@ func (f *notifyFixture) post(t *testing.T, token string, body any) *httptest.Res
 	req := httptest.NewRequest(http.MethodPost, "/"+org_tangled.EventNotifyEventNSID, bytes.NewReader(raw))
 	req.Header.Set("Authorization", "Bearer "+token)
 	w := httptest.NewRecorder()
-	f.x.Router().ServeHTTP(w, req)
+	if f.endpoint == nil {
+		f.endpoint = f.x.configured()
+	}
+	f.endpoint.Knots = f.x.Knots
+	f.endpoint.Router().ServeHTTP(w, req)
 	return w
 }
 

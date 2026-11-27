@@ -5,16 +5,18 @@ import (
 	"time"
 
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/spindle/secrets"
 	xrpcerr "tangled.org/core/xrpc/errors"
 )
 
 func (x *Xrpc) handleOrgTangledSecretListSecrets(w http.ResponseWriter, r *http.Request) {
-	_, repo, ok := x.authorizeOrgSecretRepo(w, r, r.URL.Query().Get("repo"))
+	grant, ok := x.settingsGrant(w, r, r.URL.Query().Get("repo"), org_tangled.SecretListSecretsNSID)
 	if !ok {
 		return
 	}
-	locked, err := x.Vault.GetSecretsLocked(r.Context(), secrets.RepoIdentifier(repo.String()))
+	locked, err := x.Access.Secrets(r.Context(), grant)
+	if writeRepoAccessError(w, err) {
+		return
+	}
 	if err != nil {
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return

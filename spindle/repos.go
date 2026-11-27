@@ -66,7 +66,13 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 	if err != nil {
 		return nil, fmt.Errorf("reading manifest of %s: %w", repoDid, err)
 	}
+	if manifest.Visibility != nil && *manifest.Visibility != "public" && *manifest.Visibility != "private" {
+		return nil, errors.New("unknown manifest visibility")
+	}
 	private := isPrivate(&manifest)
+	if private && src != k {
+		return nil, knotclient.ErrNotFound
+	}
 	visibility := observability.VisibilityFromPrivate(&private)
 	observability.SetRequestVisibility(ctx, visibility)
 	l = l.With(observability.VisibilityKey, visibility)

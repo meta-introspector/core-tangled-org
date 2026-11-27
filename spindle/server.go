@@ -41,6 +41,7 @@ import (
 	"tangled.org/core/spindle/engines/namespace"
 	"tangled.org/core/spindle/engines/nixery"
 	"tangled.org/core/spindle/identity"
+	"tangled.org/core/spindle/internal/repoaccess"
 	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/mill"
 	"tangled.org/core/spindle/mill/executor"
@@ -94,6 +95,8 @@ type Spindle struct {
 	metrics     *observability.Metrics
 	engs        map[string]models.Engine
 	debugKeys   debugKeyCache
+	access      *repoaccess.Access
+	accessOnce  sync.Once
 	jobWake     chan struct{}
 	jobWorkers  sync.WaitGroup
 	jobsMu      sync.Mutex
@@ -968,26 +971,32 @@ func (s *Spindle) XrpcRouter() http.Handler {
 
 	l := log.SubLogger(s.l, "xrpc")
 
+	quotaStore := db.NewQuotaStore(s.db, quota.Defaults{})
+	access := s.repoAccess().WithOperations(repoaccess.Operations{
+		Trigger:           s.triggerManual,
+		Retry:             s.RetryPipeline,
+		Approve:           s.approvePipeline,
+		Definitions:       s.scopedWorkflowDefinitions,
+		Redeliver:         s.wh.Redeliver,
+		Vault:             s.vault,
+		Artifacts:         s.reader,
+		Notifier:          s.Notifier(),
+		Engines:           s.engs,
+		Quota:             quotaStore,
+		RepoWebhookLimit:  s.cfg.Quota.Repo.Webhooks,
+		OwnerWebhookLimit: s.cfg.Quota.User.Webhooks,
+	})
 	x := xrpc.Xrpc{
-		Logger:         l,
-		Db:             s.db,
-		Enforcer:       s.e,
-		Engines:        s.engs,
-		Config:         s.cfg,
-		ArtifactReader: s.reader,
-		Resolver:       s.res,
-		Vault:          s.vault,
-		Notifier:       s.Notifier(),
-		Webhooks:       s.wh,
-		ServiceAuth:    serviceAuth,
-		Trigger:        s,
-		QuotaStore:     db.NewQuotaStore(s.db, quota.Defaults{}),
-		Wiper:          s,
-		Backfill:       s.backfill,
-		Knots:          s.knots,
-		Events:         s,
-		Repos:          s,
-		Declarer:       s,
+		Logger:      l,
+		Access:      access,
+		Admin:       s.db,
+		Config:      s.cfg,
+		ServiceAuth: serviceAuth,
+		QuotaStore:  quotaStore,
+		Wiper:       s,
+		Backfill:    s.backfill,
+		Knots:       s.knots,
+		Events:      s,
 	}
 
 	return x.Router()
@@ -1146,6 +1155,12 @@ func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, 
 		return "", fmt.Errorf("unknown repoDid %s: %w", repoDid, err)
 	}
 
+	return s.triggerManual(ctx, actor, *repo, sha, ref, workflows, inputs)
+}
+
+func (s *Spindle) triggerManual(ctx context.Context, actor syntax.DID, repo db.Repo, sha, ref string, workflows []string, inputs []*workflow.TriggerPair) (models.PipelineId, error) {
+	repoDid := repo.RepoDid
+
 	if ban, err := s.db.IsBanned(repoDid, repo.Owner); err != nil {
 		return "", fmt.Errorf("checking bans: %w", err)
 	} else if ban != nil {
@@ -1158,7 +1173,7 @@ func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, 
 		return "", xrpc.ErrOwnerPaused
 	}
 
-	triggerRepo, err := s.buildTriggerRepo(ctx, repo)
+	triggerRepo, err := s.buildTriggerRepo(ctx, &repo)
 	if err != nil {
 		return "", fmt.Errorf("building trigger repo: %w", err)
 	}
@@ -1178,7 +1193,7 @@ func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, 
 		},
 	}
 
-	repoCloneUri, repoPath := s.resolveCheckout(repo)
+	repoCloneUri, repoPath := s.resolveCheckout(&repo)
 
 	// a manual ref only becomes a signable claim once the server has seen the
 	// sha inside the ref's history
@@ -1222,6 +1237,27 @@ func (s *Spindle) loadWorkflowDefinitions(ctx context.Context, repoDid syntax.DI
 	if err != nil {
 		return nil, fmt.Errorf("loading pipeline: %w", err)
 	}
+	return compileWorkflowDefinitions(rawPipeline, repoDid, commit)
+}
+
+func (s *Spindle) scopedWorkflowDefinitions(ctx context.Context, repo db.Repo, ref string, private bool) ([]*models.WorkflowDefinition, error) {
+	if ref == "" {
+		ref = "HEAD"
+	}
+	load := func() ([]*models.WorkflowDefinition, error) {
+		raw, commit, err := s.readWorkflowDirForRepo(ctx, repo, ref, !private)
+		if err != nil {
+			return nil, err
+		}
+		return compileWorkflowDefinitions(raw, repo.RepoDid, commit)
+	}
+	if private {
+		return load()
+	}
+	return s.workflowDefs.list(repo.RepoDid, ref, load)
+}
+
+func compileWorkflowDefinitions(rawPipeline workflow.RawPipeline, repoDid syntax.DID, commit string) ([]*models.WorkflowDefinition, error) {
 	expanded, diags := workflow.Expand(rawPipeline)
 	if diags.IsErr() {
 		return nil, fmt.Errorf("parsing workflows: %s", diags.Errors[0].String())
@@ -1659,6 +1695,10 @@ func (s *Spindle) RetryPipeline(ctx context.Context, actor, repoDid syntax.DID, 
 
 // the guards run again, an owner paused or banned since the pipeline was blocked stays blocked
 func (s *Spindle) ApprovePipeline(ctx context.Context, repoDid syntax.DID, id models.PipelineId) error {
+	return s.approvePipeline(ctx, "", repoDid, id)
+}
+
+func (s *Spindle) approvePipeline(ctx context.Context, actor, repoDid syntax.DID, id models.PipelineId) error {
 	traceparent, tracestate := observability.InjectToTraceparentAndTracestate(ctx)
 	err := func() error {
 		defer s.lockRepo(repoDid).Unlock()

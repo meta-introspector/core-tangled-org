@@ -36,7 +36,7 @@ func (f *fakeRepoWiper) WipeOwner(ctx context.Context, ownerDid syntax.DID, reas
 	return f.err
 }
 
-func setupBanTestXrpc(t *testing.T) (*Xrpc, *fakeRepoWiper, syntax.DID, syntax.DID) {
+func setupBanTestXrpc(t *testing.T) (*testXrpc, *fakeRepoWiper, syntax.DID, syntax.DID) {
 	t.Helper()
 	d, e := newTestXrpcDB(t)
 
@@ -51,7 +51,7 @@ func setupBanTestXrpc(t *testing.T) (*Xrpc, *fakeRepoWiper, syntax.DID, syntax.D
 	}
 
 	wiper := &fakeRepoWiper{}
-	x := &Xrpc{
+	x := &testXrpc{
 		Logger:   slog.Default(),
 		Db:       d,
 		Enforcer: e,
@@ -62,7 +62,7 @@ func setupBanTestXrpc(t *testing.T) (*Xrpc, *fakeRepoWiper, syntax.DID, syntax.D
 	return x, wiper, ownerDid, nonOwnerDid
 }
 
-func sendBan(x *Xrpc, actor syntax.DID, input org_tangled.TempSpindleModerationBan_Input) (*httptest.ResponseRecorder, int) {
+func sendBan(x *testXrpc, actor syntax.DID, input org_tangled.TempSpindleModerationBan_Input) (*httptest.ResponseRecorder, int) {
 	body, _ := json.Marshal(input)
 	req := httptest.NewRequest(http.MethodPost, "/"+org_tangled.TempSpindleModerationBanNSID, bytes.NewReader(body))
 	if actor != "" {
@@ -74,7 +74,7 @@ func sendBan(x *Xrpc, actor syntax.DID, input org_tangled.TempSpindleModerationB
 	return w, w.Code
 }
 
-func sendUnban(x *Xrpc, actor syntax.DID, input org_tangled.TempSpindleModerationUnban_Input) (*httptest.ResponseRecorder, int) {
+func sendUnban(x *testXrpc, actor syntax.DID, input org_tangled.TempSpindleModerationUnban_Input) (*httptest.ResponseRecorder, int) {
 	body, _ := json.Marshal(input)
 	req := httptest.NewRequest(http.MethodPost, "/"+org_tangled.TempSpindleModerationUnbanNSID, bytes.NewReader(body))
 	if actor != "" {
@@ -86,7 +86,7 @@ func sendUnban(x *Xrpc, actor syntax.DID, input org_tangled.TempSpindleModeratio
 	return w, w.Code
 }
 
-func sendListBans(x *Xrpc, actor syntax.DID) (*httptest.ResponseRecorder, int) {
+func sendListBans(x *testXrpc, actor syntax.DID) (*httptest.ResponseRecorder, int) {
 	req := httptest.NewRequest(http.MethodGet, "/"+org_tangled.TempSpindleModerationListBansNSID, nil)
 	if actor != "" {
 		ctx := context.WithValue(req.Context(), ActorDid, actor)
@@ -97,7 +97,7 @@ func sendListBans(x *Xrpc, actor syntax.DID) (*httptest.ResponseRecorder, int) {
 	return w, w.Code
 }
 
-func sendGetBan(x *Xrpc, actor syntax.DID, query string) (*httptest.ResponseRecorder, int) {
+func sendGetBan(x *testXrpc, actor syntax.DID, query string) (*httptest.ResponseRecorder, int) {
 	path := "/" + org_tangled.TempSpindleModerationGetBanNSID
 	if query != "" {
 		path += "?" + query

@@ -3,16 +3,13 @@ package xrpc
 import (
 	"context"
 	"errors"
-	"fmt"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"tangled.org/core/rbac"
+	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/db"
-	"tangled.org/core/spindle/knotclient"
 )
 
 type fakeRefresher struct {
@@ -29,95 +26,40 @@ func (f *fakeRefresher) RefreshRepo(context.Context, syntax.DID) error {
 	return f.err
 }
 
-func TestAuthorizeRepoPrincipalEnrollsAnUnknownRepoOnDemand(t *testing.T) {
-	const repoDid, owner = syntax.DID("did:plc:newrepo"), syntax.DID("did:plc:newowner")
-
-	tests := map[string]struct {
-		knotKnowsIt  bool
-		refreshErr   error
-		noRefresher  bool
-		wantTag      string
-		wantRefreshs int
+func TestRefreshRequiresPublicProof(t *testing.T) {
+	const did = syntax.DID("did:plc:newrepo")
+	const owner = syntax.DID("did:plc:owner")
+	for _, test := range []struct {
+		name          string
+		down, private bool
+		refreshErr    error
+		calls, code   int
 	}{
-		"knot knows the repo":     {knotKnowsIt: true, wantRefreshs: 1},
-		"knot doesn't serve it":   {wantTag: "RepoNotFound", wantRefreshs: 1},
-		"repo names no knot":      {refreshErr: knotclient.ErrNoKnot, wantTag: "RepoNotFound", wantRefreshs: 1},
-		"knot can't be reached":   {refreshErr: errors.New("down"), wantTag: "RepoNotFound", wantRefreshs: 1},
-		"no refresher configured": {noRefresher: true, wantTag: "RepoNotFound"},
-	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			d, e := newTestXrpcDB(t)
-			refresher := &fakeRefresher{err: tt.refreshErr}
-			if tt.knotKnowsIt {
-				refresher.do = func() {
-					if err := d.AddRepo(db.Repo{Knot: "knot.test", Owner: owner, Rkey: "new", RepoDid: repoDid}); err != nil {
-						t.Error(err)
-					}
-					if err := e.AddRepo(owner.String(), rbac.ThisServer, repoDid.String()); err != nil {
-						t.Error(err)
-					}
+		{"public", false, false, nil, 1, http.StatusOK},
+		{"refresh failed", false, false, errors.New("refresh failed"), 1, http.StatusNotFound},
+		{"unable to prove visibility", true, false, nil, 0, http.StatusNotFound},
+		{"undeclared private", false, true, nil, 0, http.StatusNotFound},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			d, _ := newTestXrpcDB(t)
+			knot, knots := newFakeSecretsKnot(t, owner, did)
+			knot.down = test.down
+			knot.private = func(syntax.DID) bool { return test.private }
+			refresh := &fakeRefresher{err: test.refreshErr, do: func() {
+				if test.refreshErr == nil {
+					addTestPublicRepo(t, d, db.Repo{RepoDid: did, Owner: owner, Knot: "knot.test", Rkey: "repo"})
 				}
-			}
-			x := &Xrpc{Logger: slog.Default(), Db: d, Enforcer: e}
-			if !tt.noRefresher {
-				x.Repos = refresher
-			}
-			r := httptest.NewRequest("POST", "/", nil)
-			r = withActor(r, owner)
-
-			xerr, ok := x.authorizeRepoPrincipal(r, repoDid, x.settingsCheck)
-			if ok != (tt.wantTag == "") || xerr.Tag != tt.wantTag {
-				t.Fatalf("authorize = %+v, %v; want tag %q", xerr, ok, tt.wantTag)
-			}
-			if refresher.calls != tt.wantRefreshs {
-				t.Fatalf("refresher called %d times, want %d", refresher.calls, tt.wantRefreshs)
+			}}
+			x := &testXrpc{Db: d, Knots: knots, Repos: refresh}
+			rec := httptest.NewRecorder()
+			x.WebhookList(rec, withActor(httptest.NewRequest(http.MethodGet, "/"+org_tangled.WebhookListWebhooksNSID+"?repo="+did.String(), nil), owner))
+			if refresh.calls != test.calls || rec.Code != test.code {
+				t.Fatalf("refreshes %d, response %d %q; want %d, %d", refresh.calls, rec.Code, rec.Body, test.calls, test.code)
 			}
 		})
 	}
 }
 
-func TestAuthorizeRepoPrincipalSkipsTheKnotForKnownRepos(t *testing.T) {
-	const repoDid, owner = syntax.DID("did:plc:knownrepo"), syntax.DID("did:plc:knownowner")
-	d, e := newTestXrpcDB(t)
-	if err := d.AddRepo(db.Repo{Knot: "knot.test", Owner: owner, Rkey: "known", RepoDid: repoDid}); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.AddRepo(owner.String(), rbac.ThisServer, repoDid.String()); err != nil {
-		t.Fatal(err)
-	}
-	refresher := &fakeRefresher{}
-	x := &Xrpc{Logger: slog.Default(), Db: d, Enforcer: e, Repos: refresher}
-	r := httptest.NewRequest("POST", "/", nil)
-	r = withActor(r, owner)
-
-	if xerr, ok := x.authorizeRepoPrincipal(r, repoDid, x.settingsCheck); !ok {
-		t.Fatalf("authorize = %+v", xerr)
-	}
-	if refresher.calls != 0 {
-		t.Fatalf("known repo cost %d knot lookups", refresher.calls)
-	}
-}
-
-func TestUnknownReposAreOnlyAskedAboutOncePerMinute(t *testing.T) {
-	const repoDid, actor = syntax.DID("did:plc:madeup"), syntax.DID("did:plc:caller")
-	d, e := newTestXrpcDB(t)
-	refresher := &fakeRefresher{}
-	x := &Xrpc{Logger: slog.Default(), Db: d, Enforcer: e, Repos: refresher}
-	r := httptest.NewRequest("POST", "/", nil)
-	r = withActor(r, actor)
-
-	for range 3 {
-		if xerr, ok := x.authorizeRepoPrincipal(r, repoDid, x.pushCheck); ok || xerr.Tag != "RepoNotFound" {
-			t.Fatalf("authorize = %+v, %v", xerr, ok)
-		}
-	}
-	if refresher.calls != 1 {
-		t.Fatalf("an unknown repo cost %d knot lookups, want 1", refresher.calls)
-	}
-}
-
-// fakeRefresher counts calls with no lock, and it races under parallel lookups
 type blockingRefresher struct {
 	running chan<- struct{}
 	release <-chan struct{}
@@ -129,33 +71,30 @@ func (b blockingRefresher) RefreshRepo(context.Context, syntax.DID) error {
 	return nil
 }
 
-func TestUnknownRepoLookupsRunOnlyAFewAtOnce(t *testing.T) {
-	const actor = syntax.DID("did:plc:caller")
-	d, e := newTestXrpcDB(t)
-	release := make(chan struct{})
-	running := make(chan struct{}, lookupSlots)
-	x := &Xrpc{Logger: slog.Default(), Db: d, Enforcer: e, Repos: blockingRefresher{running, release}}
-	r := httptest.NewRequest("POST", "/", nil)
-	r = withActor(r, actor)
-
-	done := make(chan struct{})
-	for i := range lookupSlots {
-		go func() {
-			defer func() { done <- struct{}{} }()
-			x.authorizeRepoPrincipal(r, syntax.DID(fmt.Sprintf("did:plc:held%d", i)), x.pushCheck)
-		}()
-		<-running
+func TestLegacyPublicRepoServesItsFirstRequest(t *testing.T) {
+	d, _ := newTestXrpcDB(t)
+	const did, owner = syntax.DID("did:plc:legacy"), syntax.DID("did:plc:owner")
+	repo := db.Repo{RepoDid: did, Owner: owner, Rkey: "repo", Knot: "knot.test"}
+	if err := d.AddRepo(repo); err != nil {
+		t.Fatal(err)
 	}
-
-	xerr, ok := x.authorizeRepoPrincipal(r, "did:plc:onetoomany", x.pushCheck)
-	if ok || xerr.Tag != "Busy" || repoRequestStatus(xerr) != http.StatusServiceUnavailable {
-		t.Fatalf("authorize = %+v, %v, want a 503 while %d lookups run", xerr, ok, lookupSlots)
+	_, knots := newFakeSecretsKnot(t, owner, did)
+	refresher := &fakeRefresher{do: func() {
+		if err := d.ConfirmPublicRepo(repo); err != nil {
+			t.Fatal(err)
+		}
+	}}
+	x := &testXrpc{Db: d, Knots: knots, Repos: refresher}
+	router := x.Router()
+	for range 2 {
+		result := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/"+org_tangled.CiQueryPipelinesNSID+"?repo="+did.String(), nil)
+		router.ServeHTTP(result, req)
+		if result.Code != http.StatusOK {
+			t.Fatalf("legacy public repo: %d %s", result.Code, result.Body)
+		}
 	}
-	close(release)
-	for range lookupSlots {
-		<-done
-	}
-	if xerr, ok := x.authorizeRepoPrincipal(r, "did:plc:afterwards", x.pushCheck); ok || xerr.Tag != "RepoNotFound" {
-		t.Fatalf("authorize = %+v, %v, want the slots free again", xerr, ok)
+	if refresher.calls != 1 {
+		t.Fatalf("refreshes = %d, want 1", refresher.calls)
 	}
 }

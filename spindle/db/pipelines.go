@@ -108,11 +108,17 @@ func (d *DB) GetPipeline(ctx context.Context, id models.PipelineId) (*models.Pip
 }
 
 func (d *DB) GetVisiblePipeline(ctx context.Context, id models.PipelineId, includePrivate bool) (*models.PipelineRecord, error) {
+	return d.visiblePipeline(ctx, d.QueryRowContext(ctx, `select payload, private_run from pipelines where pipeline_id = ? and (? or private_run = 0)`, id, includePrivate))
+}
+
+func (d *DB) GetRepoPipeline(ctx context.Context, repo string, id models.PipelineId, includePrivate bool) (*models.PipelineRecord, error) {
+	return d.visiblePipeline(ctx, d.QueryRowContext(ctx, `select payload, private_run from pipelines where repo_did = ? and pipeline_id = ? and (? or private_run = 0)`, repo, id, includePrivate))
+}
+
+func (d *DB) visiblePipeline(ctx context.Context, row *sql.Row) (*models.PipelineRecord, error) {
 	var record models.PipelineRecord
 	var payload string
-	if err := d.QueryRowContext(ctx,
-		`select payload, private_run from pipelines where pipeline_id = ? and (? or private_run = 0)`, id, includePrivate,
-	).Scan(&payload, &record.PrivateRun); err != nil {
+	if err := row.Scan(&payload, &record.PrivateRun); err != nil {
 		return nil, err
 	}
 	if err := json.Unmarshal([]byte(payload), &record); err != nil {

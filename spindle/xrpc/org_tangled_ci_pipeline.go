@@ -4,10 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/models"
-	"tangled.org/core/spindle/observability"
 	pipelinecodec "tangled.org/core/spindle/pipeline"
 	"tangled.org/core/workflow"
 )
@@ -158,34 +156,5 @@ func orgPipelineTrigger(record *models.PipelineRecord) (*org_tangled.CiDefs_Pipe
 		}}, nil
 	default:
 		return nil, fmt.Errorf("pipeline %s has no supported trigger", record.ID)
-	}
-}
-
-func (x *Xrpc) includePipelineVisibility(ctx context.Context, records ...*models.PipelineRecord) {
-	visibility := observability.VisibilityFromContext(ctx)
-	if visibility == observability.VisibilityPrivate {
-		return
-	}
-	seen := make(map[string]struct{})
-	for _, p := range records {
-		if p != nil && p.PrivateRun {
-			observability.SetRequestVisibility(ctx, observability.VisibilityPrivate)
-			return
-		}
-		if p == nil || p.SourceRepo == nil || *p.SourceRepo == "" || *p.SourceRepo == p.RepoDID {
-			continue
-		}
-		source := *p.SourceRepo
-		if _, ok := seen[source]; ok {
-			continue
-		}
-		seen[source] = struct{}{}
-		visibility = visibility.Join(observability.RepoVisibility(ctx, x.Db, syntax.DID(source)))
-		if visibility == observability.VisibilityPrivate {
-			break
-		}
-	}
-	if len(seen) != 0 {
-		observability.SetRequestVisibility(ctx, visibility)
 	}
 }

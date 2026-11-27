@@ -22,20 +22,22 @@ import (
 	"tangled.org/core/workflow"
 )
 
-func newOrgPipelineXrpc(t *testing.T) (*Xrpc, models.PipelineId, string) {
+func newOrgPipelineXrpc(t *testing.T) (*testXrpc, models.PipelineId, string) {
 	t.Helper()
 	d, e := newTestXrpcDB(t)
 	repoDid := syntax.DID("did:plc:orgpipelinerepo")
-	if err := d.AddRepo(db.Repo{Knot: "knot.test", Owner: "did:plc:owner", Rkey: "repo", RepoDid: repoDid}); err != nil {
-		t.Fatal(err)
-	}
+	const owner = syntax.DID("did:plc:owner")
+	addTestPublicRepo(t, d, db.Repo{Knot: "knot.test", Owner: owner, Rkey: "repo", RepoDid: repoDid})
+	knot, knots := newFakeSecretsKnot(t, owner, repoDid)
+	knot.private = func(did syntax.DID) bool { private, _ := d.IsRepoPrivate(did); return private }
+
 	id := models.PipelineId("pipeline_custom")
 	repo := repoDid.String()
 	createTestPipeline(t, d, id, workflow.PipelineSpec{
 		TriggerMetadata: &workflow.TriggerMetadata{Kind: "push", Repo: &workflow.TriggerRepo{Knot: "knot.test", RepoDid: &repo}, Push: &workflow.PushTriggerData{NewSha: "1111111111111111111111111111111111111111", Ref: "refs/heads/main"}},
 		Workflows:       []*workflow.WorkflowSpec{{Name: "ci.yml", Raw: "when:\n  - event: pull_request\n"}},
 	})
-	return &Xrpc{Logger: slog.Default(), Db: d, Enforcer: e}, id, repo
+	return &testXrpc{Logger: slog.Default(), Db: d, Enforcer: e, Knots: knots}, id, repo
 }
 
 func TestOrgCiGetAndQueryPipelines(t *testing.T) {
@@ -86,13 +88,11 @@ func TestOrgCiGetAndQueryPipelines(t *testing.T) {
 }
 
 // actor owns every repo, but rbac only grants repos[0]
-func newSecretsXrpc(t *testing.T, actor syntax.DID, repos ...syntax.DID) (*Xrpc, *fakeSecretsKnot) {
+func newSecretsXrpc(t *testing.T, actor syntax.DID, repos ...syntax.DID) (*testXrpc, *fakeSecretsKnot) {
 	t.Helper()
 	d, enforcer := newTestXrpcDB(t)
 	for i, repo := range repos {
-		if err := d.AddRepo(db.Repo{Knot: "knot.test", Owner: actor, Rkey: syntax.RecordKey(fmt.Sprintf("repo-%d", i)), RepoDid: repo}); err != nil {
-			t.Fatal(err)
-		}
+		addTestPublicRepo(t, d, db.Repo{Knot: "knot.test", Owner: actor, Rkey: syntax.RecordKey(fmt.Sprintf("repo-%d", i)), RepoDid: repo})
 	}
 	if err := enforcer.AddRepo(actor.String(), rbac.ThisServer, repos[0].String()); err != nil {
 		t.Fatal(err)
@@ -102,7 +102,7 @@ func newSecretsXrpc(t *testing.T, actor syntax.DID, repos ...syntax.DID) (*Xrpc,
 		t.Fatal(err)
 	}
 	knot, knots := newFakeSecretsKnot(t, actor, repos...)
-	return &Xrpc{Logger: slog.Default(), Db: d, Enforcer: enforcer, Vault: vault, Knots: knots}, knot
+	return &testXrpc{Logger: slog.Default(), Db: d, Enforcer: enforcer, Vault: vault, Knots: knots}, knot
 }
 
 func TestOrgSecretInputValidation(t *testing.T) {
@@ -211,6 +211,10 @@ func TestOrgSecretsAreIsolatedByResolvedRepo(t *testing.T) {
 	repoB := syntax.DID("did:plc:secretrepob")
 	x, knot := newSecretsXrpc(t, actor, repoA, repoB)
 	knot.owners = map[syntax.DID]syntax.DID{repoB: "did:plc:someoneelse"}
+	if err := x.Db.SetRepoPrivate(repoB, true); err != nil {
+		t.Fatal(err)
+	}
+	knot.private = func(did syntax.DID) bool { return did == repoB }
 	vault := x.Vault
 	for _, repo := range []syntax.DID{repoA, repoB} {
 		if err := vault.AddSecret(context.Background(), secrets.UnlockedSecret{Repo: secrets.RepoIdentifier(repo), Key: "SAME_KEY", Value: repo.String(), CreatedAt: time.Now(), CreatedBy: actor}); err != nil {
@@ -232,7 +236,7 @@ func TestOrgSecretsAreIsolatedByResolvedRepo(t *testing.T) {
 			t.Fatalf("repo A secrets = %+v, %v", listed.Secrets, err)
 		}
 	}
-	if w := request(repoB); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "AccessControl") {
+	if w := request(repoB); w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "RepoNotFound") {
 		t.Fatalf("repo B list = %d: %s", w.Code, w.Body.String())
 	}
 	removeBody, _ := json.Marshal(org_tangled.SecretRemoveSecret_Input{Repo: repoB.String(), Key: "SAME_KEY"})
@@ -240,7 +244,7 @@ func TestOrgSecretsAreIsolatedByResolvedRepo(t *testing.T) {
 	r = withActor(r, actor)
 	w := httptest.NewRecorder()
 	x.handleOrgTangledSecretRemoveSecret(w, r)
-	if w.Code != http.StatusForbidden {
+	if w.Code != http.StatusNotFound {
 		t.Fatalf("repo B remove = %d: %s", w.Code, w.Body.String())
 	}
 	remaining, err := vault.GetSecretsUnlocked(context.Background(), secrets.RepoIdentifier(repoB))
@@ -272,35 +276,13 @@ func TestOrgSubscribePipelineLogsValidatesPipelineAndWorkflows(t *testing.T) {
 	}
 }
 
-func TestResolveKnownRepoDidContract(t *testing.T) {
-	x, _, knownRepo := newOrgPipelineXrpc(t)
-	if got, xerr, ok := x.resolveKnownRepoDid(knownRepo); !ok || got.String() != knownRepo || xerr.Tag != "" {
-		t.Fatalf("known repo = %q, %+v, %v", got, xerr, ok)
-	}
-	for _, test := range []struct {
-		name, repo, tag string
-	}{
-		{"unknown", "did:plc:unknownrepo", "RepoNotFound"},
-		{"malformed", "not-a-did", "InvalidRequest"},
-		{"empty", "", "InvalidRequest"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			if _, xerr, ok := x.resolveKnownRepoDid(test.repo); ok || xerr.Tag != test.tag {
-				t.Fatalf("resolve = %+v, %v; want %s", xerr, ok, test.tag)
-			}
-		})
-	}
-}
-
-func TestAuthorizeOrgSecretRepoRequiresTypedActor(t *testing.T) {
+func TestSecretAccessRequiresAVerifiedPrincipal(t *testing.T) {
 	x, _, repo := newOrgPipelineXrpc(t)
-	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r := httptest.NewRequest(http.MethodGet, "/?repo="+repo, nil)
 	r = withActor(r, "did:plc:not-typed")
 	w := httptest.NewRecorder()
-	if _, _, ok := x.authorizeOrgSecretRepo(w, r, repo); ok {
-		t.Fatal("string actor unexpectedly authorized")
-	}
-	if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), "MissingActorDid") {
+	x.handleOrgTangledSecretListSecrets(w, r)
+	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "RepoNotFound") {
 		t.Fatalf("response = %d: %s", w.Code, w.Body.String())
 	}
 }
@@ -326,9 +308,7 @@ func TestOrgRepoScopedEndpointsReturnRepoNotFound(t *testing.T) {
 func TestOrgWorkflowDefinitionHandlers(t *testing.T) {
 	d, e := newTestXrpcDB(t)
 	repo := syntax.DID("did:plc:workflowrepo")
-	if err := d.AddRepo(db.Repo{Knot: "knot.test", Owner: "did:plc:owner", Rkey: "repo", RepoDid: repo}); err != nil {
-		t.Fatal(err)
-	}
+	addTestPublicRepo(t, d, db.Repo{Knot: "knot.test", Owner: "did:plc:owner", Rkey: "repo", RepoDid: repo})
 	name := "ci.yml"
 	definition := &models.WorkflowDefinition{
 		ID: name, Name: name,
@@ -337,7 +317,7 @@ func TestOrgWorkflowDefinitionHandlers(t *testing.T) {
 		}},
 		Triggers: []string{"org.tangled.event.push"},
 	}
-	x := &Xrpc{Logger: slog.Default(), Db: d, Enforcer: e, Trigger: &mockTrigger{workflowDefinitions: []*models.WorkflowDefinition{definition}}}
+	x := &testXrpc{Logger: slog.Default(), Db: d, Enforcer: e, Trigger: &mockTrigger{workflowDefinitions: []*models.WorkflowDefinition{definition}}}
 
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "/?repo="+repo.String()+"&workflow="+name, nil)

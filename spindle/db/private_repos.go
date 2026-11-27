@@ -11,8 +11,31 @@ import (
 // outlives the repo's rows, only a public manifest clears it
 func (d *DB) SetRepoPrivate(repoDid syntax.DID, private bool) error {
 	if private {
-		_, err := d.Exec(`insert or ignore into private_repos (repo_did) values (?)`, repoDid.String())
-		return err
+		tx, err := d.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if _, err := tx.Exec(`insert or ignore into private_repos (repo_did) values (?)`, repoDid); err != nil {
+			return err
+		}
+		result, err := tx.Exec(`insert or ignore into ever_private_repos (repo_did) values (?)`, repoDid)
+		if err != nil {
+			return err
+		}
+		changed, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if changed > 0 {
+			if _, err := tx.Exec(`update pipelines set private_run = 1 where repo_did = ?`, repoDid); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(`update repos set confirmed_public = 0 where repo_did = ?`, repoDid); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}
 	_, err := d.Exec(`delete from private_repos where repo_did = ?`, repoDid.String())
 	return err
@@ -44,4 +67,10 @@ func (d *DB) RepoPrivacy(ctx context.Context, did syntax.DID) (*bool, error) {
 		return nil, nil
 	}
 	return &private, nil
+}
+
+func (d *DB) WasPrivate(ctx context.Context, did syntax.DID) (bool, error) {
+	var private bool
+	err := d.QueryRowContext(ctx, `select exists (select 1 from ever_private_repos where repo_did = ?)`, did).Scan(&private)
+	return private, err
 }

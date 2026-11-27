@@ -10,9 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/bluesky-social/indigo/atproto/auth"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/models"
@@ -62,7 +60,11 @@ func TestPrivatePipelineReadRoutes(t *testing.T) {
 			sign := func(issuer syntax.DID, audience, method string) string {
 				t.Helper()
 				nsid := syntax.NSID(method)
-				token, err := auth.SignServiceAuth(issuer, audience, time.Minute, &nsid, key)
+				controller := syntax.DID("")
+				if issuer.String() == repo {
+					controller = "did:plc:owner"
+				}
+				token, err := signTestPrincipal(key, issuer, controller, audience, nsid)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -71,7 +73,7 @@ func TestPrivatePipelineReadRoutes(t *testing.T) {
 			for _, cred := range []struct{ name, token string }{
 				{"anonymous", ""},
 				{"other issuer", sign(other, bannedTestAudience, route.nsid)},
-				{"other method", sign(syntax.DID(repo), bannedTestAudience, org_tangled.CiSubscribePipelineLogsNSID)},
+				{"other method", sign(syntax.DID(repo), bannedTestAudience, org_tangled.CiDeclareRepoNSID)},
 				{"other audience", sign(syntax.DID(repo), "did:web:other.spindle.example", route.nsid)},
 			} {
 				missing := request(absent, cred.token)
@@ -135,8 +137,8 @@ func TestPrivatePipelineMutationRoutes(t *testing.T) {
 					t.Fatalf("stranger: private = %d %q, absent = %d %q; want the same RepoNotFound", denied.Code, denied.Body, missing.Code, missing.Body)
 				}
 			}
-			if refresher.calls != 2 {
-				t.Fatalf("refused requests refreshed %d times, want one refresh per repo", refresher.calls)
+			if refresher.calls != 0 {
+				t.Fatalf("refused requests refreshed %d times, want no enrollment side effects", refresher.calls)
 			}
 
 			owner, signOwner := routerAs(t, f, f.ownerDid)

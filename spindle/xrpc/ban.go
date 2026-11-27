@@ -42,7 +42,7 @@ func (x *Xrpc) Ban(w http.ResponseWriter, r *http.Request) {
 	ban := db.BanEntry{
 		SubjectDid: did,
 	}
-	if err := x.Db.PutBan(ban); err != nil {
+	if err := x.Admin.PutBan(ban); err != nil {
 		fail(xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
 	}
@@ -93,7 +93,7 @@ func (x *Xrpc) Unban(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	removed, err := x.Db.DeleteBan(did)
+	removed, err := x.Admin.DeleteBan(did)
 	if err != nil {
 		fail(xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
@@ -130,7 +130,7 @@ func (x *Xrpc) GetBan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ban, err := x.Db.GetBan(did)
+	ban, err := x.Admin.GetBan(did)
 	if err != nil {
 		fail(xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
@@ -168,7 +168,7 @@ func (x *Xrpc) ListBans(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	bans, err := x.Db.BanList()
+	bans, err := x.Admin.BanList()
 	if err != nil {
 		fail(xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return

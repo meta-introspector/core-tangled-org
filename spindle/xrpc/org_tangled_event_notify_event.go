@@ -12,7 +12,6 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/knotclient"
-	"tangled.org/core/spindle/observability"
 	"tangled.org/core/workflow"
 	xrpcerr "tangled.org/core/xrpc/errors"
 	"tangled.org/core/xrpc/serviceauth"
@@ -36,9 +35,7 @@ func (x *Xrpc) handleOrgTangledEventNotifyEvent(w http.ResponseWriter, r *http.R
 	}
 	// a manual trigger comes from a user, so it takes the user auth path instead of the knot's
 	if manual := input.Event.CiTriggerManual; manual != nil {
-		x.refuseBanned(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			x.notifyManual(w, r, input.Repo, manual)
-		})).ServeHTTP(w, r)
+		x.notifyManual(w, r, input.Repo, manual)
 		return
 	}
 	if push := input.Event.EventPush; push != nil {
@@ -94,9 +91,6 @@ func (x *Xrpc) handleOrgTangledEventNotifyEvent(w http.ResponseWriter, r *http.R
 	}
 
 	result, err := x.Events.NotifyEvent(r.Context(), knot, repo, input.Event)
-	if err == nil && observability.VisibilityFromContext(r.Context()) == observability.VisibilityUnknown {
-		observability.SetRequestVisibility(r.Context(), observability.RepoVisibility(r.Context(), x.Db, repo))
-	}
 	if errors.Is(err, ErrNotifyBusy) {
 		writeError(w, xrpcerr.GenericError(err), http.StatusServiceUnavailable)
 		return
@@ -206,9 +200,8 @@ func clipBytes(s string, n int) string {
 }
 
 func (x *Xrpc) notifyManual(w http.ResponseWriter, r *http.Request, repo string, manual *org_tangled.CiTriggerManual) {
-	repoDid, xerr, ok := x.resolveOwnedRepo(r, repo)
+	grant, ok := x.pushGrant(w, r, repo, org_tangled.EventNotifyEventNSID)
 	if !ok {
-		writeRepoRequestError(w, xerr)
 		return
 	}
 	// the trigger names a repo of its own and a mismatch would run one repo under another's auth
@@ -218,11 +211,6 @@ func (x *Xrpc) notifyManual(w http.ResponseWriter, r *http.Request, repo string,
 	}
 	if err := requireSha(manual.Commit); err != nil {
 		writeRepoRequestError(w, invalidRequest(err))
-		return
-	}
-	attribution, ok := serviceauth.Attribution(r, repoDid)
-	if !ok {
-		writeRepoRequestError(w, xrpcerr.MissingActorDidError)
 		return
 	}
 	ref := ""
@@ -236,7 +224,10 @@ func (x *Xrpc) notifyManual(w http.ResponseWriter, r *http.Request, repo string,
 		}
 	}
 
-	pipeline, err := x.Trigger.TriggerManual(r.Context(), attribution, repoDid, manual.Commit, ref, manual.Workflows, inputs)
+	pipeline, err := x.Access.Trigger(r.Context(), grant, manual.Commit, ref, manual.Workflows, inputs)
+	if writeRepoAccessError(w, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, ErrOwnerPaused):
 		writeOwnerPaused(w)

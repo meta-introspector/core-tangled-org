@@ -1444,6 +1444,14 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 	}); err != nil {
 		return err
 	}
+	if err := orm.RunMigration(conn, logger, "ever-private-repos", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`create table if not exists ever_private_repos (repo_did text primary key);
+            insert or ignore into ever_private_repos select repo_did from private_repos;
+            insert or ignore into ever_private_repos select distinct repo_did from pipelines where private_run = 1`)
+		return err
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 

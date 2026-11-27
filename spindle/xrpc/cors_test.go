@@ -14,7 +14,7 @@ import (
 func corsRouter(origins ...string) http.Handler {
 	cfg := &config.Config{}
 	cfg.Server.CorsOrigins = origins
-	x := &Xrpc{
+	x := &testXrpc{
 		Config:      cfg,
 		ServiceAuth: serviceauth.NewServiceAuth(slog.Default(), nil, "did:web:spindle.test"),
 	}

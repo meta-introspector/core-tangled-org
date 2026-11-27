@@ -43,8 +43,12 @@ func TestXRPCTelemetryRepoVisibility(t *testing.T) {
 						got = a.Value.AsString()
 					}
 				}
-				if got != want {
-					t.Errorf("exported xrpc span visibility = %q, want %q", got, want)
+				expected := want
+				if want == "private" {
+					expected = "unknown"
+				}
+				if got != expected {
+					t.Errorf("exported xrpc span visibility = %q, want %q", got, expected)
 				}
 			}
 			families, err := metrics.Registry().Gather()
@@ -64,8 +68,12 @@ func TestXRPCTelemetryRepoVisibility(t *testing.T) {
 					}
 				}
 			}
-			if got != want {
-				t.Errorf("exported xrpc metric visibility = %q, want %q", got, want)
+			expected := want
+			if want == "private" {
+				expected = "unknown"
+			}
+			if got != expected {
+				t.Errorf("exported xrpc metric visibility = %q, want %q", got, expected)
 			}
 		})
 	}
