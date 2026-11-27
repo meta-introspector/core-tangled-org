@@ -38,7 +38,10 @@ func (a *Access) KnotNotice(ctx context.Context, did syntax.DID, token serviceau
 	if err == nil && knot.Did != issuer {
 		knot, err = a.knots.KnotOfFresh(ctx, did)
 	}
-	if err != nil || knot.Did != issuer || !a.now().Before(token.ExpiresAt()) {
+	if err != nil {
+		return KnotNotice{}, authorityFailure(err)
+	}
+	if knot.Did != issuer || !a.now().Before(token.ExpiresAt()) {
 		return KnotNotice{}, ErrRefused
 	}
 	n := KnotNotice{access: a, did: did, knot: knot, push: *push, until: token.ExpiresAt()}

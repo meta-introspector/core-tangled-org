@@ -11,6 +11,7 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/spindle/internal/repoaccess"
 	"tangled.org/core/workflow"
 	xrpcerr "tangled.org/core/xrpc/errors"
 	"tangled.org/core/xrpc/serviceauth"
@@ -54,6 +55,10 @@ func (x *Xrpc) handleOrgTangledEventNotifyEvent(w http.ResponseWriter, r *http.R
 	}
 
 	notice, err := x.Access.KnotNotice(r.Context(), repo, serviceauth.VerifiedFromContext(r.Context()), input.Event.EventPush)
+	if errors.Is(err, repoaccess.ErrAuthorityUnavailable) {
+		writeError(w, xrpcerr.XrpcError{Tag: "Unavailable", Message: "repo authority temporarily unavailable"}, http.StatusServiceUnavailable)
+		return
+	}
 	if err != nil {
 		writeRepoAccessError(w, err)
 		return
