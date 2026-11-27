@@ -7,41 +7,54 @@ import (
 	"testing"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
+	"tangled.org/core/spindle/internal/repoaccess"
 )
 
-func TestSpindleRepoPrincipalRoutesAreBoundToTheirSpindle(t *testing.T) {
-	mintMethods := spindleMintPushMethods(t)
-	f := newRepoPrincipalFixture(t)
-	router, _ := routerAs(t, f, f.repoDid)
+func TestSpindleMintMethodsMatchRegisteredRoutes(t *testing.T) {
+	const readList, pushList = "SPINDLE_REPO_READS", "SPINDLE_REPO_PUSH_METHODS"
+	reads, writes := spindleMintMethods(t, readList), spindleMintMethods(t, pushList)
+	routes := walkRoutes(t, newRepoPrincipalFixture(t).x.Router())
 	classes := privacyClasses()
-	for _, route := range walkRoutes(t, router) {
-		t.Run(route.nsid, func(t *testing.T) {
-			class, ok := classes[route.nsid]
-			if !ok {
-				t.Fatal("add a privacy class and request fixture for this route")
-			}
-			if (class.kind == repoPrincipal) != mintMethods[route.nsid] {
-				t.Errorf("repo-principal route = %t, in Rust SPINDLE_REPO_PUSH_METHODS = %t", class.kind == repoPrincipal, mintMethods[route.nsid])
-			}
-		})
-		delete(mintMethods, route.nsid)
+	for _, route := range routes {
+		class, ok := classes[route.nsid]
+		if !ok {
+			t.Errorf("%s %s has no privacy class", route.method, route.nsid)
+			continue
+		}
+		method := repoaccess.ClassifyMethod(syntax.NSID(route.nsid))
+		readGrant := method == repoaccess.ReadMethod
+		writeGrant := method == repoaccess.PushMethod || method == repoaccess.SettingsMethod
+		if readGrant != (class.kind == privateRead) || writeGrant != (class.kind == repoPrincipal) {
+			t.Errorf("%s: route privacy class disagrees with grant class %d", route.nsid, method)
+		}
+		if reads[route.nsid] != readGrant {
+			t.Errorf("%s: read class differs from %s", route.nsid, readList)
+		}
+		if writes[route.nsid] != writeGrant {
+			t.Errorf("%s: write class differs from %s", route.nsid, pushList)
+		}
+		delete(reads, route.nsid)
+		delete(writes, route.nsid)
 	}
-	for nsid := range mintMethods {
-		t.Errorf("Rust SPINDLE_REPO_PUSH_METHODS lists %s, but spindle has no such route", nsid)
+	for nsid := range reads {
+		t.Errorf("%s lists unregistered route %s", readList, nsid)
+	}
+	for nsid := range writes {
+		t.Errorf("%s lists unregistered route %s", pushList, nsid)
 	}
 }
 
-func spindleMintPushMethods(t *testing.T) map[string]bool {
+func spindleMintMethods(t *testing.T, list string) map[string]bool {
 	t.Helper()
 	const path = "../../knot2/crates/knot-xrpc/src/mint.rs"
 	source, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, tail, found := strings.Cut(string(source), "const SPINDLE_REPO_PUSH_METHODS: &[&str] = &[")
+	_, tail, found := strings.Cut(string(source), "const "+list+": &[&str] = &[")
 	entries, _, closed := strings.Cut(tail, "];")
 	if !found || !closed {
-		t.Fatalf("could not read SPINDLE_REPO_PUSH_METHODS in %s", path)
+		t.Fatalf("could not read %s in %s", list, path)
 	}
 	methods := map[string]bool{}
 	for entry := range strings.SplitSeq(entries, ",") {

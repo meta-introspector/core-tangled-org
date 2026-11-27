@@ -134,14 +134,15 @@ func (a *Access) scope(ctx context.Context, did syntax.DID, p Principal, method 
 	if err != nil || (requireMember && actor == "") {
 		return refuse()
 	}
-	s, err := a.observe(ctx, did, actor, requireMember, false)
+	allowPrivate := ClassifyMethod(method) != ReadMethod || p.token.Delegated()
+	s, err := a.observe(ctx, did, actor, requireMember, false, allowPrivate)
 	if err != nil {
 		return scope{}, err
 	}
 	if s.private {
 		s.history, s.sourceMember = true, true
 	} else if actor != "" && historyMethod(method) {
-		s.history = a.liveHistoryMember(ctx, did, actor, s.repo.Owner, requireMember)
+		s.history = allowPrivate && a.liveHistoryMember(ctx, did, actor, s.repo.Owner, requireMember)
 		projected, _ := a.db.IsProjectedCollaborator(ctx, did, actor)
 		s.sourceMember = s.history || requireMember || actor == s.repo.Owner || projected
 	}
@@ -156,11 +157,33 @@ func (a *Access) scope(ctx context.Context, did syntax.DID, p Principal, method 
 	return s, nil
 }
 
-func (a *Access) Read(ctx context.Context, did syntax.DID, p Principal, method syntax.NSID) (ReadGrant, error) {
+type MethodClass uint8
+
+const (
+	UnscopedMethod MethodClass = iota
+	ReadMethod
+	PushMethod
+	SettingsMethod
+)
+
+func ClassifyMethod(method syntax.NSID) MethodClass {
 	switch method {
 	case org_tangled.CiGetPipelineNSID, org_tangled.CiQueryPipelinesNSID, org_tangled.CiSubscribePipelineLogsNSID,
 		org_tangled.CiGetWorkflowDefinitionNSID, org_tangled.CiListWorkflowDefinitionsNSID:
+		return ReadMethod
+	case org_tangled.EventNotifyEventNSID, org_tangled.CiApprovePipelineNSID, org_tangled.CiCancelPipelineNSID, org_tangled.CiRetryPipelineNSID:
+		return PushMethod
+	case org_tangled.SecretAddSecretNSID, org_tangled.SecretRemoveSecretNSID, org_tangled.SecretListSecretsNSID,
+		org_tangled.WebhookCreateWebhookNSID, org_tangled.WebhookUpdateWebhookNSID, org_tangled.WebhookDeleteWebhookNSID,
+		org_tangled.WebhookRetryWebhookDeliveryNSID, org_tangled.WebhookListWebhooksNSID, org_tangled.WebhookListWebhookDeliveriesNSID:
+		return SettingsMethod
 	default:
+		return UnscopedMethod
+	}
+}
+
+func (a *Access) Read(ctx context.Context, did syntax.DID, p Principal, method syntax.NSID) (ReadGrant, error) {
+	if ClassifyMethod(method) != ReadMethod {
 		return ReadGrant{}, ErrRefused
 	}
 	s, err := a.scope(ctx, did, p, method, false)
@@ -168,9 +191,7 @@ func (a *Access) Read(ctx context.Context, did syntax.DID, p Principal, method s
 }
 
 func (a *Access) Push(ctx context.Context, did syntax.DID, p Principal, method syntax.NSID) (PushGrant, error) {
-	switch method {
-	case org_tangled.EventNotifyEventNSID, org_tangled.CiApprovePipelineNSID, org_tangled.CiCancelPipelineNSID, org_tangled.CiRetryPipelineNSID:
-	default:
+	if ClassifyMethod(method) != PushMethod {
 		return PushGrant{}, ErrRefused
 	}
 	s, err := a.scope(ctx, did, p, method, true)
@@ -178,11 +199,7 @@ func (a *Access) Push(ctx context.Context, did syntax.DID, p Principal, method s
 }
 
 func (a *Access) Settings(ctx context.Context, did syntax.DID, p Principal, method syntax.NSID) (SettingsGrant, error) {
-	switch method {
-	case org_tangled.SecretAddSecretNSID, org_tangled.SecretRemoveSecretNSID, org_tangled.SecretListSecretsNSID,
-		org_tangled.WebhookCreateWebhookNSID, org_tangled.WebhookUpdateWebhookNSID, org_tangled.WebhookDeleteWebhookNSID,
-		org_tangled.WebhookRetryWebhookDeliveryNSID, org_tangled.WebhookListWebhooksNSID, org_tangled.WebhookListWebhookDeliveriesNSID:
-	default:
+	if ClassifyMethod(method) != SettingsMethod {
 		return SettingsGrant{}, ErrRefused
 	}
 	s, err := a.scope(ctx, did, p, method, true)
@@ -246,10 +263,10 @@ func (g ReadGrant) Renew(ctx context.Context) (ReadGrant, error) {
 }
 
 func (a *Access) authority(ctx context.Context, did, actor syntax.DID, requireMember bool) (scope, error) {
-	return a.observe(ctx, did, actor, requireMember, true)
+	return a.observe(ctx, did, actor, requireMember, true, true)
 }
 
-func (a *Access) observe(ctx context.Context, did, actor syntax.DID, requireMember, service bool) (scope, error) {
+func (a *Access) observe(ctx context.Context, did, actor syntax.DID, requireMember, service, allowPrivate bool) (scope, error) {
 	start := a.now()
 	ctx, cancel := context.WithTimeout(ctx, observationLimit)
 	defer cancel()
@@ -270,7 +287,7 @@ func (a *Access) observe(ctx context.Context, did, actor syntax.DID, requireMemb
 	slots := a.unknownSlots
 	if privacy != nil {
 		slots = a.privateSlots
-		if *privacy && actor == "" && !service {
+		if *privacy && (!allowPrivate || actor == "" && !service) {
 			return refuse()
 		}
 	}
@@ -322,7 +339,7 @@ func (a *Access) observe(ctx context.Context, did, actor syntax.DID, requireMemb
 		return a.public(ctx, *repo, actor, requireMember, start)
 	}
 
-	if actor == "" && !service {
+	if !allowPrivate || actor == "" && !service {
 		return refuse()
 	}
 	stored, err := a.db.GetRepoByDid(did)
