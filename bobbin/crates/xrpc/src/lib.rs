@@ -496,7 +496,7 @@ impl AppState {
         mut self,
         mirror: Did,
         registration: Arc<NotifyRegistration>,
-        notices: tokio::sync::mpsc::Sender<bobbin_space_sync::SpaceNotice>,
+        notices: bobbin_space_sync::Notices,
     ) -> Self {
         self.mirror_notices = Some(notices::MirrorNotices {
             mirror,

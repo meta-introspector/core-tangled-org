@@ -54,6 +54,9 @@ struct PrivateSpace {
     claimed: Option<(Did<DefaultStr>, String)>,
     listed: BTreeSet<Did<DefaultStr>>,
     derived: Derived,
+    noticed: u64,
+    synced: u64,
+    held: Vec<Settlement>,
 }
 
 impl PrivateSpace {
@@ -71,6 +74,9 @@ impl PrivateSpace {
             claimed: None,
             listed: BTreeSet::new(),
             derived: Derived::default(),
+            noticed: 0,
+            synced: 0,
+            held: Vec::new(),
         }
     }
 
@@ -81,7 +87,19 @@ impl PrivateSpace {
             Some((viewer, _)) => self.collaborators.contains(viewer),
             None => false,
         };
-        (permitted && self.claimed() && admit()).then_some(Member(self))
+        (permitted && self.claimed() && self.settled() && admit()).then_some(Member(self))
+    }
+
+    // a change the knot told us of may be a removal, so nobody reads until a pull after it lands
+    fn settled(&self) -> bool {
+        self.noticed == self.synced
+    }
+
+    fn settle(&mut self, settlements: &Settlements, settlement: Settlement) {
+        match self.settled() {
+            true => settlements.settle(settlement),
+            false => self.held.push(settlement),
+        }
     }
 
     // a knot's manifest can name anyone as owner without their consent
@@ -524,7 +542,7 @@ impl PrivateIndex {
             if membership {
                 self.relist(repo, space);
             }
-            self.settlements.settle(settlement);
+            space.settle(&self.settlements, settlement);
         }
     }
 
@@ -547,13 +565,52 @@ impl PrivateIndex {
                 self.relist(repo, space);
             }
             if let Ok(source) = source {
-                self.settlements.settle(Settlement {
+                let settlement = Settlement {
                     source,
                     cid: None,
                     outcome: RecordOutcome::Deleted,
-                });
+                };
+                space.settle(&self.settlements, settlement);
             }
         }
+    }
+
+    pub fn notice(&self, repos: &[Did<DefaultStr>]) {
+        let mut spaces = self.spaces.write();
+        for repo in repos {
+            if let Some(space) = spaces.get_mut(repo) {
+                space.noticed += 1;
+            }
+        }
+    }
+
+    /// what [`Self::caught_up`] takes once a sync started now has landed
+    pub fn noticed(&self, repo: &Did<DefaultStr>) -> u64 {
+        self.spaces
+            .read()
+            .get(repo)
+            .map_or(0, |space| space.noticed)
+    }
+
+    pub fn caught_up(&self, repo: &Did<DefaultStr>, noticed: u64) {
+        if let Some(space) = self.spaces.write().get_mut(repo) {
+            space.synced = space.synced.max(noticed);
+            if space.settled() {
+                space
+                    .held
+                    .drain(..)
+                    .for_each(|settlement| self.settlements.settle(settlement));
+            }
+        }
+    }
+
+    pub fn unsettled(&self) -> Vec<Did<DefaultStr>> {
+        self.spaces
+            .read()
+            .iter()
+            .filter(|(_, space)| !space.settled())
+            .map(|(repo, _)| repo.clone())
+            .collect()
     }
 
     pub fn drop_space(&self, repo: &Did<DefaultStr>) {

@@ -5,12 +5,11 @@ use axum::extract::State;
 use axum::routing::post;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bobbin_runtime::visibility::Visibility;
-use bobbin_space_sync::{NotifyRegistration, SpaceNotice};
+use bobbin_space_sync::{Notices, NotifyRegistration, SpaceNotice};
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
 
 use crate::auth::{Auth, Verified};
 use crate::{AppState, Routes, XrpcError};
@@ -28,7 +27,7 @@ const NOTICES: &[(&str, Kind)] = &[
 pub(crate) struct MirrorNotices {
     pub(crate) mirror: Did,
     pub(crate) registration: Arc<NotifyRegistration>,
-    pub(crate) notices: mpsc::Sender<SpaceNotice>,
+    pub(crate) notices: Notices,
 }
 
 pub(crate) fn routes() -> Routes {
@@ -107,7 +106,7 @@ async fn notice(
         Visibility::Private.resolve();
     }
     // a 502 here fails the knot's call through the mirror, and the knot resends lease notices
-    notices.notices.try_send(kind(spaces)).map_err(|_| {
+    notices.notices.send(kind(spaces)).map_err(|_| {
         XrpcError::UpstreamUnavailable("private sync is behind on notices".to_owned())
     })?;
     Ok(Json(json!({})))

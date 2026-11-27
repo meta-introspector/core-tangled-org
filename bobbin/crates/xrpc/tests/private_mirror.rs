@@ -9,7 +9,7 @@ use bobbin_resolver::RepoIdResolver;
 use bobbin_runtime::{OsEntropy, RuntimeHasher, SystemClock};
 use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
-use bobbin_space_sync::{NotifyRegistration, PrivateIndex, ServiceSigner};
+use bobbin_space_sync::{Notices, NotifyRegistration, PrivateIndex, ServiceSigner};
 use bobbin_types::edges::Record;
 use bobbin_xrpc::{AppState, CodeSearch, Cors, Directory, ViewerOrigins, router};
 use http::{Request, Response, StatusCode};
@@ -336,7 +336,7 @@ fn state(
             Url::parse("https://bobbin.example").unwrap(),
             &OsEntropy,
         )),
-        notices,
+        Notices::new(notices, private),
     )
     .with_cors(Cors::Any)
     .with_viewer_origins(ViewerOrigins::parse_env(&format!("{WEB},{DEV}")).unwrap())

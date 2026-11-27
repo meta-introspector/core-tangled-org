@@ -284,6 +284,35 @@ pub enum SpaceNotice {
     Gone(Vec<Did<DefaultStr>>),
 }
 
+impl SpaceNotice {
+    fn spaces(&self) -> &[Did<DefaultStr>] {
+        match self {
+            SpaceNotice::Changed(repos) | SpaceNotice::Gone(repos) => repos,
+        }
+    }
+}
+
+/// where notices go in. a space stops being readable when its notice is heard, not when the
+/// worker gets to it
+#[derive(Clone)]
+pub struct Notices {
+    inbox: mpsc::Sender<SpaceNotice>,
+    index: Arc<PrivateIndex>,
+}
+
+impl Notices {
+    pub fn new(inbox: mpsc::Sender<SpaceNotice>, index: Arc<PrivateIndex>) -> Self {
+        Self { inbox, index }
+    }
+
+    pub fn send(&self, notice: SpaceNotice) -> Result<(), SpaceNotice> {
+        self.index.notice(notice.spaces());
+        self.inbox
+            .try_send(notice)
+            .map_err(|error| error.into_inner())
+    }
+}
+
 #[derive(Clone, Copy)]
 struct HomeRetry {
     at: Instant,
@@ -383,8 +412,8 @@ impl SyncWorker {
         self
     }
 
-    pub fn notices(&self) -> mpsc::Sender<SpaceNotice> {
-        self.notices.clone()
+    pub fn notices(&self) -> Notices {
+        Notices::new(self.notices.clone(), Arc::clone(&self.index))
     }
 
     pub fn spawn(mut self, cancel: CancellationToken) -> JoinHandle<()> {
@@ -452,6 +481,7 @@ impl SyncWorker {
     }
 
     fn note(&self, notice: SpaceNotice) {
+        self.index.notice(notice.spaces());
         match notice {
             SpaceNotice::Changed(repos) => self
                 .dirty
@@ -470,7 +500,16 @@ impl SyncWorker {
         }
         self.retire_published();
         self.refresh_expired().await;
+        // a notice whose queue was full still locked its space
+        self.mark_dirty(self.index.unsettled());
         self.catch_up().await;
+    }
+
+    fn mark_dirty(&self, repos: Vec<Did<DefaultStr>>) {
+        let mut dirty = self.dirty.lock();
+        repos.into_iter().for_each(|repo| {
+            dirty.entry(repo).or_insert(None);
+        });
     }
 
     async fn register_with_mirror(&self) -> bool {
@@ -1081,10 +1120,13 @@ impl SyncWorker {
 
     // a SinceTooOld whose bootstrap failed leaves a space without a watermark
     async fn fill(&self, knot: &Knot, repo: &Did<DefaultStr>) -> Result<(), SyncError> {
+        let noticed = self.index.noticed(repo);
         if self.index.watermark(repo).is_none() {
             self.bootstrap_space(knot, repo).await?;
         }
-        self.pull_ops(knot, repo).await
+        self.pull_ops(knot, repo).await?;
+        self.index.caught_up(repo, noticed);
+        Ok(())
     }
 
     fn now(&self) -> DateTime<Utc> {

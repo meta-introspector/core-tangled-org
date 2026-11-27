@@ -7,7 +7,7 @@ use bobbin_resolver::RepoIdResolver;
 use bobbin_runtime::{OsEntropy, RuntimeHasher, SystemClock};
 use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
-use bobbin_space_sync::{NotifyRegistration, ServiceSigner, SpaceNotice};
+use bobbin_space_sync::{Notices, NotifyRegistration, PrivateIndex, ServiceSigner, SpaceNotice};
 use bobbin_xrpc::{AppState, router};
 use http::{Request, Response, StatusCode};
 use jacquard_common::types::did::Did;
@@ -63,7 +63,7 @@ async fn world() -> World {
     .with_mirror_notices(
         Did::new_owned(MIRROR).unwrap(),
         registration.clone(),
-        notices,
+        Notices::new(notices, Arc::new(PrivateIndex::new())),
     );
     World {
         app: router(state),

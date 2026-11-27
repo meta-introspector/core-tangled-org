@@ -907,6 +907,40 @@ async fn a_change_to_a_known_space_reads_only_that_space() {
 }
 
 #[tokio::test]
+async fn a_known_change_denies_members_until_the_pull_succeeds() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+    let repo = did(REPO);
+    assert!(viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await);
+
+    ops_page(
+        &fixture.server,
+        json!({"ops": [op("delete", COLLABORATOR, PEER)]}),
+        2,
+    )
+    .await;
+    Mock::given(method("GET"))
+        .and(path(LIST_OPS))
+        .respond_with(ResponseTemplate::new(503))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&fixture.server)
+        .await;
+    fixture
+        .worker
+        .handle(SpaceNotice::Changed(vec![repo.clone()]))
+        .await;
+    for viewer in [PEER, OWNER] {
+        assert!(!viewed(|| fixture.index.permits(&repo, Some(&did(viewer)))).await);
+    }
+
+    fixture.worker.tick().await;
+    assert!(!viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await);
+    assert!(viewed(|| fixture.index.permits(&repo, Some(&did(OWNER)))).await);
+}
+
+#[tokio::test]
 async fn a_gone_space_is_dropped() {
     let fixture = fixture(live_space(), json!({"ops": []})).await;
     seed(&fixture.server).await;
@@ -1079,7 +1113,6 @@ async fn a_lease_notice_recovers_from_a_home_miss_before_the_next_tick() {
     let repo = did(REPO);
     notices
         .send(SpaceNotice::Changed(vec![repo.clone()]))
-        .await
         .unwrap();
     let after_miss = next_sleep(&mut sleeps).await;
     assert_eq!(hits(&knot, DESCRIBE_REPO).await, 1);
