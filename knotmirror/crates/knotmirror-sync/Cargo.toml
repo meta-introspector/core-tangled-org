@@ -45,11 +45,12 @@ jacquard-axum = { workspace = true }
 k256 = { workspace = true }
 knotmirror-xrpc = { workspace = true }
 service-jwt = { workspace = true }
-# the insecure feature is for tests talking to a knot over plain http, keep it out of normal deps
+# the insecure feature is for tests talking to a knot over plain http. don't put it in normal deps
 gix-transport = { workspace = true, features = ["http-client-insecure-credentials"] }
 knotmirror-db = { workspace = true, features = ["test-support"] }
 proptest = { workspace = true }
 sqlx = { workspace = true }
+tower = { workspace = true }
 
 [lints]
 workspace = true

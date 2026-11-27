@@ -710,7 +710,7 @@ async fn notice(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::{HashMap, HashSet};
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::{Arc, Mutex};
@@ -751,14 +751,14 @@ mod tests {
             .as_secs()
     }
 
-    struct TestClock(AtomicU64);
+    pub(crate) struct TestClock(AtomicU64);
 
     impl TestClock {
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             Self(AtomicU64::new(SystemClock::new().now_unix_micros().raw()))
         }
 
-        fn advance(&self, seconds: u64) {
+        pub(crate) fn advance(&self, seconds: u64) {
             self.0.fetch_add(seconds * 1_000_000, Ordering::Relaxed);
         }
     }

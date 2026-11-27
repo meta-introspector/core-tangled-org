@@ -21,7 +21,7 @@ use lexicons::sh_tangled::git::temp::{list_indexed_languages, list_languages};
 use sha2::{Digest as _, Sha256};
 use tracing::{error, warn};
 
-use crate::gate::{Reader, Source};
+use crate::gate::{Reader, Source, Watch};
 use crate::routes::git::{GixSignature, allocation_limited, find_commit};
 use crate::{AppState, archive, error::XrpcError, last_commit, metrics::BlockingKind, sniff};
 
@@ -895,9 +895,10 @@ impl Write for ChannelWriter {
     }
 }
 
-/// a failure part way cuts the body short
+/// a write error or a lapsed lease ends the body early, with an error
 fn stream_body(
     what: &'static str,
+    watch: Option<Watch>,
     write: impl FnOnce(BufWriter<ChannelWriter>) -> anyhow::Result<()> + Send + 'static,
 ) -> Body {
     let (tx, rx) = tokio::sync::mpsc::channel(8);
@@ -917,9 +918,19 @@ fn stream_body(
             let _ = errors.send(Err(std::io::Error::other(error))).await;
         },
     ));
-    Body::from_stream(futures_lite::stream::unfold(rx, |mut rx| async move {
-        rx.recv().await.map(|chunk| (chunk, rx))
-    }))
+    // once the body is dropped, the writer's next chunk send fails and it stops
+    Body::from_stream(futures_lite::stream::unfold(
+        Some((rx, watch)),
+        |open| async move {
+            let (mut rx, watch) = open?;
+            let chunk = rx.recv().await?;
+            if watch.as_ref().is_some_and(|watch| !watch.live()) {
+                let ended = std::io::Error::other("the private repo's lease ended");
+                return Some((Err(ended), None));
+            }
+            Some((chunk, Some((rx, watch))))
+        },
+    ))
 }
 
 pub(crate) async fn get_archive(
@@ -933,6 +944,7 @@ pub(crate) async fn get_archive(
         .source_at(&state, &[&args.repo], Some(args.r#ref.as_ref()))
         .await;
     let repo = source.open(&args.repo)?;
+    let watch = source.watch(&args.repo, &state);
     let format = args.format.as_deref().unwrap_or("tar.gz").to_owned();
     if format != "tar.gz" && format != "zip" {
         return Err(XrpcError::InvalidRequest(format!(
@@ -982,7 +994,7 @@ pub(crate) async fn get_archive(
     };
     // TODO(boltless): serve a spooled file with `tower_http::services::ServeFile` for resumable archives
     let tree_prefix = prefix.clone();
-    let body = stream_body("archive", move |out| match format.as_str() {
+    let body = stream_body("archive", watch, move |out| match format.as_str() {
         "zip" => archive::write_zip(&repo, tree, &tree_prefix, time, limit, out),
         _ => archive::write_tar_gz(&repo, tree, &tree_prefix, time, limit, out),
     });
@@ -1010,6 +1022,7 @@ pub(crate) async fn format_patch(
     tracing::Span::current().record("repo", args.repo.as_str());
     let source = reader.source(&state, &[&args.repo]).await;
     let repo = source.open(&args.repo)?;
+    let watch = source.watch(&args.repo, &state);
     let (from, to) = (args.from.to_string(), args.to.to_string());
     let cache = cache_control(&[&from, &to]);
     let max_blob_bytes = state.max_blob_bytes;
@@ -1029,7 +1042,7 @@ pub(crate) async fn format_patch(
     .await
     .map_err(internal)??;
 
-    let body = stream_body("patch", move |mut out| {
+    let body = stream_body("patch", watch, move |mut out| {
         crate::format_patch::write_series(
             &repo,
             &commits,

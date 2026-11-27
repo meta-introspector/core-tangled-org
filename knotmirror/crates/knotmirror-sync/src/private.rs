@@ -588,11 +588,16 @@ impl Shared {
         };
         for repo in published {
             info!(%repo, "repo was published, dropping the copy held under a lease");
-            self.retire(&repo).await;
+            self.drop_held(&repo, false).await;
         }
     }
 
     async fn retire(&self, did: &Did) {
+        self.drop_held(did, true).await;
+    }
+
+    /// a publish doesn't revoke anything, so reads already running may finish
+    async fn drop_held(&self, did: &Did, revoke: bool) {
         let _commit = self.commit.lock().await;
         match self.db.drop_private_repo(did).await {
             Ok(_) => {
@@ -604,7 +609,10 @@ impl Shared {
             }
         }
         self.listings.dropped(did);
-        self.layout.set_lease(did, None);
+        match revoke {
+            true => self.layout.set_lease(did, None),
+            false => self.layout.release(did),
+        }
         self.remove_files(did);
     }
 

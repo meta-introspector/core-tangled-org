@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, RwLock};
 
 use chrono::{DateTime, Utc};
@@ -30,7 +31,28 @@ pub enum Error {
 #[derive(Debug, Clone)]
 pub struct PrivateLayout {
     root: PathBuf,
-    leases: Arc<RwLock<HashMap<Did, DateTime<Utc>>>>,
+    leases: Arc<RwLock<HashMap<Did, Lease>>>,
+}
+
+/// a read that outlives its request, like a streamed archive, keeps a clone and checks it
+/// as it goes. clones share state, and one revoke reaches all of them
+#[derive(Debug, Clone, Default)]
+pub struct Lease {
+    until_us: Arc<AtomicI64>,
+    revoked: Arc<AtomicBool>,
+}
+
+impl Lease {
+    pub fn ended() -> Self {
+        let lease = Self::default();
+        lease.revoked.store(true, Ordering::Release);
+        lease
+    }
+
+    pub fn live(&self, now: DateTime<Utc>) -> bool {
+        !self.revoked.load(Ordering::Acquire)
+            && now.timestamp_micros() < self.until_us.load(Ordering::Acquire)
+    }
 }
 
 impl PrivateLayout {
@@ -41,15 +63,40 @@ impl PrivateLayout {
         }
     }
 
+    /// `None` revokes, ending any read that still holds the lease
     pub fn set_lease(&self, repo: &Did, until: Option<DateTime<Utc>>) {
         let mut leases = self
             .leases
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         match until {
-            Some(until) => leases.insert(repo.clone(), until),
-            None => leases.remove(repo),
-        };
+            Some(until) => leases
+                .entry(repo.clone())
+                .or_default()
+                .until_us
+                .store(until.timestamp_micros(), Ordering::Release),
+            None => {
+                if let Some(lease) = leases.remove(repo) {
+                    lease.revoked.store(true, Ordering::Release);
+                }
+            }
+        }
+    }
+
+    /// stops new reads, while reads already running keep their lease until it expires
+    pub fn release(&self, repo: &Did) {
+        self.leases
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(repo);
+    }
+
+    pub fn lease(&self, repo: &Did) -> Option<Lease> {
+        self.leases
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(repo)
+            .cloned()
     }
 
     pub fn leased(&self, repo: &Did, now: DateTime<Utc>) -> bool {
@@ -57,7 +104,7 @@ impl PrivateLayout {
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .get(repo)
-            .is_some_and(|until| *until > now)
+            .is_some_and(|lease| lease.live(now))
     }
 
     pub fn root(&self) -> &Path {

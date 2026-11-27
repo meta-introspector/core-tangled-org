@@ -1424,6 +1424,47 @@ async fn a_listing_too_long_to_finish_still_renews_what_it_listed() {
 }
 
 #[tokio::test]
+async fn a_publish_lets_running_reads_finish_and_a_lapse_ends_them() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    let (reef, ..) = world.leased("reef");
+    let (kelp, ..) = world.leased("kelp");
+    for name in ["reef", "kelp"] {
+        world.notify(changed(name)).await;
+    }
+    world.synced().await;
+    let (reading_reef, reading_kelp) = (
+        world.layout.lease(&reef).unwrap(),
+        world.layout.lease(&kelp).unwrap(),
+    );
+    world
+        .db
+        .upsert_refs(RefsUpsert {
+            did: &reef,
+            refs_cid: "bafyrefs",
+            refs: &GitRefs {
+                default_branch: "main".into(),
+                refs: Default::default(),
+            },
+        })
+        .await
+        .unwrap();
+    world.worker.tick().await;
+    world.notify(gone("kelp")).await;
+
+    assert!(!world.layout.leased(&reef, Utc::now()));
+    assert!(
+        reading_reef.live(Utc::now()),
+        "a publish ended a running read"
+    );
+    assert!(
+        !reading_kelp.live(Utc::now()),
+        "a lapse left a running read going"
+    );
+}
+
+#[tokio::test]
 async fn the_layout_knows_a_held_repos_lease_until_it_is_dropped() {
     let Some(mut world) = world().await else {
         return;

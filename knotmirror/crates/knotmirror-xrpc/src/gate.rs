@@ -14,7 +14,7 @@ use axum::response::Response;
 use bobbin_runtime::visibility::Visibility;
 use chrono::DateTime;
 use jacquard_common::types::did::Did;
-use knotmirror_git::layout::{Layout, PrivateLayout};
+use knotmirror_git::layout::{Layout, Lease, PrivateLayout};
 use knotmirror_git::scratch::TempRepository;
 use service_jwt::{
     Audience, Checks, Expect, Malformed, MethodRule, Token, bearer_of, link_of, names,
@@ -97,7 +97,29 @@ fn not_found(detail: impl ToString) -> XrpcError {
     }
 }
 
+/// a private stream checks this between chunks, and a lapsed or revoked lease ends it
+pub(crate) struct Watch {
+    lease: Lease,
+    clock: Arc<dyn bobbin_runtime::Clock>,
+}
+
+impl Watch {
+    pub(crate) fn live(&self) -> bool {
+        self.lease.live(now(self.clock.as_ref()))
+    }
+}
+
 impl Source<'_> {
+    pub(crate) fn watch(&self, repo: &Did, state: &AppState) -> Option<Watch> {
+        match self {
+            Self::Public(_) => None,
+            Self::Private(layout) => Some(Watch {
+                lease: layout.lease(repo).unwrap_or_else(Lease::ended),
+                clock: state.clock.clone(),
+            }),
+        }
+    }
+
     pub(crate) fn repo_path(&self, repo: &Did) -> PathBuf {
         match self {
             Self::Public(layout) => layout.repo_path(repo),
@@ -236,7 +258,8 @@ impl Reader {
         self.source_at(state, repos, None).await
     }
 
-    /// an archive link is only tried with a rev, and must name that rev. a write link names none
+    /// an archive link is only tried with a rev, and must point to that rev.
+    /// a write link points to none
     pub(crate) async fn source_at<'a>(
         &self,
         state: &'a AppState,
@@ -360,7 +383,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
     use std::sync::{Arc, Mutex};
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     use axum::Router;
     use axum::body::Bytes;
@@ -979,6 +1002,166 @@ mod tests {
                 "public, max-age=31536000, immutable"
             );
         }
+    }
+
+    /// swaps the private repo for 24 MiB in two packs, more than any buffer on the way holds
+    /// the second pack comes from a fetch, like a copy the mirror pulled twice
+    fn big_private(w: &World) -> String {
+        let work = w._root.path().join("big");
+        std::fs::create_dir_all(&work).unwrap();
+        git(&work, &["init", "-q", "-b", "main"]);
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut noise = |name: &str| {
+            let bytes: Vec<u8> = (0..12 << 20)
+                .map(|_| {
+                    state ^= state << 13;
+                    state ^= state >> 7;
+                    state ^= state << 17;
+                    state as u8
+                })
+                .collect();
+            std::fs::write(work.join(name), bytes).unwrap();
+            git(&work, &["add", "."]);
+            git(&work, &["commit", "-q", "-m", name]);
+        };
+        noise("noise.bin");
+        let bare = w.private_root.join(PRIVATE);
+        std::fs::remove_dir_all(&bare).unwrap();
+        git(
+            w._root.path(),
+            &[
+                "clone",
+                "-q",
+                "--bare",
+                "--no-local",
+                work.to_str().unwrap(),
+                bare.to_str().unwrap(),
+            ],
+        );
+        noise("more.bin");
+        git(
+            &bare,
+            &[
+                "-c",
+                "fetch.unpackLimit=1",
+                "fetch",
+                "-q",
+                work.to_str().unwrap(),
+                "main:main",
+            ],
+        );
+        let packs = std::fs::read_dir(bare.join("objects/pack"))
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "pack"))
+            .count();
+        assert_eq!(packs, 2);
+        git(&work, &["rev-parse", "HEAD"])
+    }
+
+    async fn start_archive(w: &World, url: &str, head: &str) -> reqwest::Response {
+        let token = w.token(&w.bobbin, ARCHIVE, PRIVATE);
+        let url = reqwest::Url::parse_with_params(
+            &format!("{url}/xrpc/{ARCHIVE}"),
+            [("repo", PRIVATE), ("ref", head), ("prefix", "big")],
+        )
+        .unwrap();
+        let response = reqwest::Client::new()
+            .get(url)
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        response
+    }
+
+    async fn drain(response: reqwest::Response) -> (usize, bool) {
+        use futures::StreamExt as _;
+        let mut stream = response.bytes_stream();
+        let mut read = 0;
+        while let Some(chunk) = stream.next().await {
+            match chunk {
+                Ok(chunk) => read += chunk.len(),
+                Err(_) => return (read, true),
+            }
+        }
+        (read, false)
+    }
+
+    async fn big_archive_world() -> (World, String, String, usize) {
+        let w = world(true).await;
+        let head = big_private(&w);
+        let mut state = w.state.clone();
+        state.max_archive_bytes = 64 << 20;
+        let url = serve(crate::router(state)).await;
+        let (whole, cut) = drain(start_archive(&w, &url, &head).await).await;
+        assert!(
+            !cut && whole > 20 << 20,
+            "the whole archive is {whole} bytes"
+        );
+        (w, url, head, whole)
+    }
+
+    #[tokio::test]
+    async fn a_lapse_mid_archive_ends_the_stream() {
+        let (w, url, head, whole) = big_archive_world().await;
+        let mut response = start_archive(&w, &url, &head).await;
+        let first = response.chunk().await.unwrap().unwrap().len();
+        w.state
+            .private
+            .layout()
+            .unwrap()
+            .set_lease(&Did::new_owned(PRIVATE).unwrap(), None);
+        let (read, cut) = tokio::time::timeout(Duration::from_secs(20), drain(response))
+            .await
+            .expect("the stream outlived its lease");
+        let read = first + read;
+        assert!(
+            cut && read < whole,
+            "read {read} of {whole} bytes after the lapse"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_publish_mid_archive_lets_the_stream_finish() {
+        let (w, url, head, whole) = big_archive_world().await;
+        let mut response = start_archive(&w, &url, &head).await;
+        let first = response.chunk().await.unwrap().unwrap().len();
+        // a publish releases instead of revoking, which lets the running archive finish
+        let layout = w.state.private.layout().unwrap();
+        let did = Did::new_owned(PRIVATE).unwrap();
+        layout.release(&did);
+        layout.remove(&did).unwrap();
+        let (read, cut) = drain(response).await;
+        assert_eq!((first + read, cut), (whole, false));
+    }
+
+    #[tokio::test]
+    async fn an_archive_stream_ends_when_its_lease_runs_out() {
+        let (w, _, head, whole) = big_archive_world().await;
+        let clock = Arc::new(crate::routes::proxy::tests::TestClock::new());
+        let mut state = w.state.clone();
+        state.clock = clock.clone();
+        state.max_archive_bytes = 64 << 20;
+        let url = serve(crate::router(state)).await;
+        let until = super::now(clock.as_ref()) + chrono::TimeDelta::minutes(1);
+        w.state
+            .private
+            .layout()
+            .unwrap()
+            .set_lease(&Did::new_owned(PRIVATE).unwrap(), Some(until));
+        let mut response = start_archive(&w, &url, &head).await;
+        let first = response.chunk().await.unwrap().unwrap().len();
+        clock.advance(120);
+        let (read, cut) = tokio::time::timeout(Duration::from_secs(20), drain(response))
+            .await
+            .expect("the stream outlived its lease");
+        let read = first + read;
+        assert!(
+            cut && read < whole,
+            "read {read} of {whole} bytes past the lease"
+        );
     }
 
     fn archive_link(w: &World, edit: impl FnOnce(&mut Value)) -> String {
