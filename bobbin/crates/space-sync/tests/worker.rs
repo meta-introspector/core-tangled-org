@@ -15,6 +15,7 @@ use bobbin_space_sync::{
 };
 use bobbin_testkit::{at, did, nsid, rkey};
 use chrono::Utc;
+use jacquard_common::types::tid::Tid;
 use k256::ecdsa::SigningKey;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
@@ -948,10 +949,9 @@ async fn a_known_change_denies_members_until_the_pull_succeeds() {
         .with_priority(1)
         .mount(&fixture.server)
         .await;
-    fixture
-        .worker
-        .handle(SpaceNotice::Changed(vec![repo.clone()]))
-        .await;
+    let notice = SpaceNotice::Members(vec![repo.clone()], Some(Tid::new(REV).unwrap()));
+    fixture.worker.notices().send(notice.clone()).unwrap();
+    fixture.worker.handle(notice).await;
     for viewer in [PEER, OWNER] {
         assert!(!viewed(|| fixture.index.permits(&repo, Some(&did(viewer)))).await);
     }
@@ -959,6 +959,34 @@ async fn a_known_change_denies_members_until_the_pull_succeeds() {
     fixture.worker.tick().await;
     assert!(!viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await);
     assert!(viewed(|| fixture.index.permits(&repo, Some(&did(OWNER)))).await);
+}
+
+#[tokio::test]
+async fn a_recall_after_a_registration_blip_leaves_members_reading() {
+    // keep pocket bound or wiremock's pool can hand it to mirror
+    let Fixture {
+        server: knot,
+        worker,
+        index,
+        pocket: _pocket,
+        ..
+    } = fixture(live_space(), json!({"ops": []})).await;
+    seed(&knot).await;
+    worker.round().await;
+    let repo = did(REPO);
+    let mirror = mirror_holding_the_space().await;
+    Mock::given(method("GET"))
+        .and(path(LIST_OPS))
+        .respond_with(ResponseTemplate::new(503))
+        .with_priority(1)
+        .mount(&mirror)
+        .await;
+    let worker = through(&mirror, worker);
+
+    worker.recall().await;
+    for viewer in [PEER, OWNER] {
+        assert!(viewed(|| index.permits(&repo, Some(&did(viewer)))).await);
+    }
 }
 
 #[tokio::test]

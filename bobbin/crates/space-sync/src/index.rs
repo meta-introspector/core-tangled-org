@@ -57,6 +57,8 @@ struct PrivateSpace {
     derived: Derived,
     noticed: u64,
     synced: u64,
+    /// the newest commit the knot said changed who may read
+    awaiting: Option<Tid>,
     synced_at: Option<DateTime<Utc>>,
     held: Vec<Settlement>,
 }
@@ -78,6 +80,7 @@ impl PrivateSpace {
             derived: Derived::default(),
             noticed: 0,
             synced: 0,
+            awaiting: None,
             synced_at: None,
             held: Vec::new(),
         }
@@ -98,9 +101,23 @@ impl PrivateSpace {
         permitted && live && self.claimed() && self.settled()
     }
 
-    // a change the knot told us of may be a removal, so nobody reads until a pull after it lands
+    // a change to who may read could be a removal, so nobody reads until a pull gets past it
     fn settled(&self) -> bool {
-        self.noticed == self.synced
+        self.noticed == self.synced && self.awaiting.as_ref().is_none_or(|rev| self.read_past(rev))
+    }
+
+    fn read_past(&self, rev: &Tid) -> bool {
+        self.watermark
+            .as_ref()
+            .is_some_and(|watermark| !watermark.older_than(rev))
+    }
+
+    fn release_held(&mut self, settlements: &Settlements) {
+        if self.settled() {
+            self.held
+                .drain(..)
+                .for_each(|settlement| settlements.settle(settlement));
+        }
     }
 
     fn settle(&mut self, settlements: &Settlements, settlement: Settlement) {
@@ -536,6 +553,7 @@ impl PrivateIndex {
     pub fn set_watermark(&self, repo: &Did<DefaultStr>, rev: Tid) {
         if let Some(space) = self.spaces.write().get_mut(repo) {
             space.watermark = Some(rev);
+            space.release_held(&self.settlements);
         }
     }
 
@@ -614,11 +632,26 @@ impl PrivateIndex {
         }
     }
 
-    pub fn notice(&self, repos: &[Did<DefaultStr>]) {
+    /// a change to who may read, made in `rev`. one without a rev waits for a pull that starts
+    /// after it
+    pub fn notice(&self, repos: &[Did<DefaultStr>], rev: Option<&Tid>) {
         let mut spaces = self.spaces.write();
         for repo in repos {
-            if let Some(space) = spaces.get_mut(repo) {
-                space.noticed += 1;
+            let Some(space) = spaces.get_mut(repo) else {
+                continue;
+            };
+            match rev {
+                Some(rev) if space.read_past(rev) => {}
+                Some(rev) => {
+                    if space
+                        .awaiting
+                        .as_ref()
+                        .is_none_or(|awaiting| awaiting.older_than(rev))
+                    {
+                        space.awaiting = Some(rev.clone());
+                    }
+                }
+                None => space.noticed += 1,
             }
         }
     }
@@ -636,12 +669,7 @@ impl PrivateIndex {
         if let Some(space) = self.spaces.write().get_mut(repo) {
             space.synced = space.synced.max(noticed);
             space.synced_at = Some(now);
-            if space.settled() {
-                space
-                    .held
-                    .drain(..)
-                    .for_each(|settlement| self.settlements.settle(settlement));
-            }
+            space.release_held(&self.settlements);
         }
     }
 

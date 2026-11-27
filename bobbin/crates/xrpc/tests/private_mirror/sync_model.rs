@@ -7,6 +7,7 @@ use bobbin_resolver::HydrantClient;
 use bobbin_runtime::{Clock, ReqwestHttp, SleepFuture, UnixMicros};
 use bobbin_space_sync::{Notices, SpaceNotice, SyncWorker, track_served};
 use chrono::{DateTime, SecondsFormat};
+use jacquard_common::types::tid::Tid;
 use proptest::prelude::*;
 use proptest::test_runner::{Config, TestCaseError, TestRunner};
 
@@ -62,7 +63,7 @@ enum Heard {
     Never,
 }
 
-type Notice = fn(Vec<Did<DefaultStr>>) -> SpaceNotice;
+type Notice = Box<dyn FnOnce(Vec<Did<DefaultStr>>) -> SpaceNotice>;
 
 #[derive(Clone, Debug)]
 enum Step {
@@ -146,6 +147,12 @@ impl Knot {
         let mut members: BTreeSet<_> = self.collaborators.iter().map(|who| who.did()).collect();
         members.insert(self.owner.did());
         members
+    }
+
+    /// what the knot tells indexers about its latest commit
+    fn members_changed(&self) -> Notice {
+        let rev = Tid::new(tid(self.rev)).unwrap();
+        Box::new(move |spaces| SpaceNotice::Members(spaces, Some(rev)))
     }
 
     fn log(&mut self, action: &'static str, collection: &'static str, rkey: String) {
@@ -573,17 +580,17 @@ impl Model {
                 if !ended && who != knot.owner && knot.collaborators.insert(who) =>
             {
                 knot.log("create", COLLABORATOR, who.did().to_owned());
-                Some((heard, SpaceNotice::Changed))
+                Some((heard, knot.members_changed()))
             }
             Step::Remove(who, heard) | Step::Ban(who, heard)
                 if !ended && knot.collaborators.remove(&who) =>
             {
                 knot.log("delete", COLLABORATOR, who.did().to_owned());
-                Some((heard, SpaceNotice::Changed))
+                Some((heard, knot.members_changed()))
             }
             Step::Lapse(heard) if !ended && !knot.lapsed => {
                 knot.lapsed = true;
-                Some((heard, SpaceNotice::Gone))
+                Some((heard, Box::new(SpaceNotice::Gone)))
             }
             Step::Transfer(to, heard) if !ended && to != knot.owner => {
                 knot.owner = to;
@@ -592,13 +599,13 @@ impl Model {
                     knot.log("delete", COLLABORATOR, to.did().to_owned());
                 }
                 knot.log("update", MANIFEST, "self".to_owned());
-                Some((heard, SpaceNotice::Changed))
+                Some((heard, knot.members_changed()))
             }
             Step::Write(heard) if !ended => {
                 knot.tickets += 1;
                 let rkey = format!("t{}", knot.tickets);
                 knot.log("create", TICKET, rkey);
-                Some((heard, SpaceNotice::Changed))
+                Some((heard, Box::new(SpaceNotice::Changed)))
             }
             Step::Renew(heard) if !ended => {
                 let was_listed = knot.listed(now);
@@ -610,17 +617,17 @@ impl Model {
                     None
                 } else {
                     self.regrant_lost = heard == Heard::Never;
-                    Some((heard, SpaceNotice::Changed))
+                    Some((heard, Box::new(SpaceNotice::Changed)))
                 }
             }
             Step::Delete(heard) if !ended => {
                 knot.deleted = true;
-                Some((heard, SpaceNotice::Gone))
+                Some((heard, Box::new(SpaceNotice::Gone)))
             }
             Step::Publish(heard) if !ended => {
                 knot.published = true;
                 common::claim_in(&self.bobbin.world.claims, PRIVATE, OWNER, "shell-cove");
-                Some((heard, SpaceNotice::Gone))
+                Some((heard, Box::new(SpaceNotice::Gone)))
             }
             Step::KnotDown(down) => {
                 knot.down = down;

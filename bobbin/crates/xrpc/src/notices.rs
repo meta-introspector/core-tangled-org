@@ -14,13 +14,19 @@ use serde_json::{Value, json};
 use crate::auth::{Auth, Verified};
 use crate::{AppState, Routes, XrpcError};
 
-type Kind = fn(Vec<Did<DefaultStr>>) -> SpaceNotice;
+type Kind = fn(Vec<Did<DefaultStr>>, &Value) -> SpaceNotice;
 
 const NOTICES: &[(&str, Kind)] = &[
-    ("org.tangled.space.notifyWrite", SpaceNotice::Changed),
-    ("org.tangled.knot.notifyLeaseGranted", SpaceNotice::Changed),
-    ("org.tangled.space.notifySpaceDeleted", SpaceNotice::Gone),
-    ("org.tangled.knot.notifyLeaseLapsed", SpaceNotice::Gone),
+    ("org.tangled.space.notifyWrite", SpaceNotice::write),
+    ("org.tangled.knot.notifyLeaseGranted", |spaces, _| {
+        SpaceNotice::Changed(spaces)
+    }),
+    ("org.tangled.space.notifySpaceDeleted", |spaces, _| {
+        SpaceNotice::Gone(spaces)
+    }),
+    ("org.tangled.knot.notifyLeaseLapsed", |spaces, _| {
+        SpaceNotice::Gone(spaces)
+    }),
 ];
 
 #[derive(Clone)]
@@ -86,7 +92,7 @@ fn from_mirror<'a>(state: &'a AppState, auth: &Verified) -> Result<&'a MirrorNot
     Ok(notices)
 }
 
-// only the spaces a notice names are read, because records always come from the knot
+// only the spaces a notice mentions are read, because records always come from the knot
 async fn notice(
     state: AppState,
     kind: Kind,
@@ -106,7 +112,7 @@ async fn notice(
         Visibility::Private.resolve();
     }
     // a 502 here fails the knot's call through the mirror, and the knot resends lease notices
-    notices.notices.send(kind(spaces)).map_err(|_| {
+    notices.notices.send(kind(spaces, &body)).map_err(|_| {
         XrpcError::UpstreamUnavailable("private sync is behind on notices".to_owned())
     })?;
     Ok(Json(json!({})))

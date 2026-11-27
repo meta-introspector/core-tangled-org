@@ -283,13 +283,26 @@ struct Undeclared {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpaceNotice {
     Changed(Vec<Did<DefaultStr>>),
+    /// the commit at this rev touched the manifest or the collaborators. this and `Gone` lock the
+    /// space from the moment they're heard
+    Members(Vec<Did<DefaultStr>>, Option<Tid>),
     Gone(Vec<Did<DefaultStr>>),
 }
 
 impl SpaceNotice {
-    fn spaces(&self) -> &[Did<DefaultStr>] {
-        match self {
-            SpaceNotice::Changed(repos) | SpaceNotice::Gone(repos) => repos,
+    /// a commit whose ops can't be read counts as one that changed who may read
+    pub fn write(repos: Vec<Did<DefaultStr>>, body: &serde_json::Value) -> Self {
+        let collections: Option<Vec<&str>> = body["ops"]
+            .as_array()
+            .and_then(|ops| ops.iter().map(|op| op["collection"].as_str()).collect());
+        match collections {
+            Some(collections) if !collections.iter().any(|c| MEMBERSHIP.contains(c)) => {
+                SpaceNotice::Changed(repos)
+            }
+            _ => {
+                let rev = body["rev"].as_str().and_then(|rev| Tid::new(rev).ok());
+                SpaceNotice::Members(repos, rev)
+            }
         }
     }
 }
@@ -308,7 +321,11 @@ impl Notices {
     }
 
     pub fn send(&self, notice: SpaceNotice) -> Result<(), SpaceNotice> {
-        self.index.notice(notice.spaces());
+        match &notice {
+            SpaceNotice::Members(repos, rev) => self.index.notice(repos, rev.as_ref()),
+            SpaceNotice::Gone(repos) => self.index.notice(repos, None),
+            SpaceNotice::Changed(_) => {}
+        }
         self.inbox
             .try_send(notice)
             .map_err(|error| error.into_inner())
@@ -484,9 +501,8 @@ impl SyncWorker {
     }
 
     fn note(&self, notice: SpaceNotice) {
-        self.index.notice(notice.spaces());
         match notice {
-            SpaceNotice::Changed(repos) => self
+            SpaceNotice::Changed(repos) | SpaceNotice::Members(repos, _) => self
                 .dirty
                 .lock()
                 .extend(repos.into_iter().map(|repo| (repo, None))),

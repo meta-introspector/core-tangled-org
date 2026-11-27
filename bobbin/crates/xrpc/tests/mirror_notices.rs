@@ -7,11 +7,14 @@ use bobbin_resolver::RepoIdResolver;
 use bobbin_runtime::{OsEntropy, RuntimeHasher, SystemClock};
 use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
-use bobbin_space_sync::{Notices, NotifyRegistration, PrivateIndex, ServiceSigner, SpaceNotice};
+use bobbin_space_sync::{
+    Notices, NotifyRegistration, PrivateIndex, ServiceSigner, SpaceNotice, track_served,
+};
 use bobbin_xrpc::{AppState, router};
 use http::{Request, Response, StatusCode};
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
+use jacquard_common::types::tid::Tid;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tower::ServiceExt;
@@ -19,7 +22,7 @@ use url::Url;
 use wiremock::MockServer;
 
 mod common;
-use common::{now, plc_directory, signer};
+use common::{now, plc_directory, private_index, signer};
 
 const BOBBIN: &str = "did:web:bobbin.example";
 const MIRROR: &str = "did:plc:mirrorxxxxxxxxxxxxxxxxxx";
@@ -30,10 +33,13 @@ const LAPSED: &str = "org.tangled.knot.notifyLeaseLapsed";
 const CONFIRM: &str = "org.tangled.space.confirmNotify";
 const CHALLENGE: &str = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA";
 const REEF: &str = "did:plc:reef";
+const OWNER: &str = "did:plc:nel";
+const PEER: &str = "did:plc:squid";
 
 struct World {
     app: axum::Router,
     inbox: mpsc::Receiver<SpaceNotice>,
+    index: Arc<PrivateIndex>,
     mirror: ServiceSigner,
     stranger: ServiceSigner,
     registration: Arc<NotifyRegistration>,
@@ -49,6 +55,7 @@ async fn world() -> World {
         &OsEntropy,
     ));
     let (notices, inbox) = mpsc::channel(8);
+    let index = Arc::new(private_index(REEF, OWNER, PEER));
     let state = AppState::new(
         Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024))),
         SlingshotClient::with_default_http(base).unwrap(),
@@ -63,11 +70,12 @@ async fn world() -> World {
     .with_mirror_notices(
         Did::new_owned(MIRROR).unwrap(),
         registration.clone(),
-        Notices::new(notices, Arc::new(PrivateIndex::new())),
+        Notices::new(notices, index.clone()),
     );
     World {
         app: router(state),
         inbox,
+        index,
         mirror,
         stranger,
         registration,
@@ -123,6 +131,54 @@ async fn a_notice_from_the_mirror_reaches_the_private_sync() {
         StatusCode::OK
     );
     assert_eq!(world.heard(), Some(SpaceNotice::Gone(reef())));
+}
+
+#[tokio::test]
+async fn a_write_locks_its_space_only_when_it_changes_who_may_read() {
+    let world = world().await;
+    let reef = Did::new_owned(REEF).unwrap();
+    world
+        .index
+        .set_watermark(&reef, Tid::new("3kzzzzzzzzzz2").unwrap());
+    let write = |rev: &str, collection: &str, rkey: &str| {
+        json!({
+            "space": REEF,
+            "rev": rev,
+            "ops": [{"action": "create", "collection": collection, "rkey": rkey}],
+            "blocks": "",
+        })
+    };
+    let reads = || async {
+        track_served(async {
+            world
+                .index
+                .permits(&reef, Some(&Did::new_owned(OWNER).unwrap()))
+        })
+        .await
+        .0
+    };
+    for (rev, collection, rkey, locks) in [
+        ("3lzzzzzzzzzz2", "org.tangled.track.ticket", "t2", false),
+        // the last pull already read past 3j because it sits under the watermark
+        (
+            "3jzzzzzzzzzz2",
+            "org.tangled.graph.collaborator",
+            PEER,
+            false,
+        ),
+        (
+            "3mzzzzzzzzzz2",
+            "org.tangled.graph.collaborator",
+            PEER,
+            true,
+        ),
+    ] {
+        let response = world
+            .post_json(WRITE, &world.mirror, WRITE, write(rev, collection, rkey))
+            .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(reads().await, !locks, "{collection} at {rev}");
+    }
 }
 
 #[tokio::test]
