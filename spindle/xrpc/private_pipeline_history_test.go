@@ -102,6 +102,8 @@ func TestPublishingDoesNotExposePrivatePipelineRuns(t *testing.T) {
 		}
 		if int64(len(out.Pipelines)) != wantTotal || out.Pipelines[0].Id != publicRun.String() || out.Total != wantTotal {
 			t.Errorf("%s: listed %d/%d, want public run first and total %d: %s", actor, len(out.Pipelines), out.Total, wantTotal, gotList.Body)
+		} else if member && out.Pipelines[1].Id != privateRun.String() {
+			t.Errorf("%s: second run is %q, want %s", actor, out.Pipelines[1].Id, privateRun)
 		}
 	}
 }

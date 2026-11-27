@@ -62,6 +62,7 @@ type scope struct {
 	actor   syntax.DID
 	private bool
 	history bool
+	member  bool
 	method  syntax.NSID
 	until   time.Time
 }
@@ -112,6 +113,7 @@ func (a *Access) scope(ctx context.Context, did syntax.DID, p Principal, method 
 		s.history = a.liveHistoryMember(ctx, did, actor, s.repo.Owner, requireMember)
 	}
 	s.method = method
+	s.member = requireMember
 	if end := p.token.ExpiresAt(); !end.IsZero() && end.Before(s.until) {
 		s.until = end
 	}
@@ -166,8 +168,36 @@ func (a *Access) Settings(ctx context.Context, did syntax.DID, p Principal, meth
 	return SettingsGrant{scope: s}, nil
 }
 
-func (s scope) valid(a *Access, method syntax.NSID) bool {
+func (s scope) bound(a *Access, method syntax.NSID) bool {
 	return a != nil && s.access == a && s.repo.RepoDid != "" && s.method == method && a.now().Before(s.until)
+}
+
+func (s scope) valid(a *Access, method syntax.NSID) bool {
+	if !s.bound(a, method) || a.db == nil || !a.active(&s.repo, s.actor) {
+		return false
+	}
+	did := s.repo.RepoDid
+	ctx := context.Background()
+	public, err := a.db.PublicRepo(ctx, did)
+	if s.private {
+		if !errors.Is(err, sql.ErrNoRows) {
+			return false
+		}
+		enrolled, err := a.db.GetRepoByDid(did)
+		if err != nil || enrolled.Owner != s.repo.Owner {
+			return false
+		}
+		declarer, err := a.db.RepoDeclarer(did)
+		return err == nil && declarer == s.repo.Owner
+	}
+	if err != nil || public.Owner != s.repo.Owner || public.Knot != s.repo.Knot {
+		return false
+	}
+	if !s.member || s.actor == public.Owner {
+		return true
+	}
+	projected, err := a.db.IsProjectedCollaborator(ctx, did, s.actor)
+	return err == nil && projected
 }
 
 func (g ReadGrant) Renew(ctx context.Context) (ReadGrant, error) {
