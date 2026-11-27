@@ -15,11 +15,12 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/atcrypto"
-	"github.com/bluesky-social/indigo/atproto/auth"
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/golang-jwt/jwt/v5"
@@ -43,6 +44,8 @@ const (
 	accessMissingRepo  = syntax.DID("did:plc:accessmissingrepo")
 	accessUnhostedRepo = syntax.DID("did:plc:accessunhostedrepo")
 	accessAdmin        = syntax.DID("did:plc:accessadmin")
+	accessSlowRepo     = syntax.DID("did:plc:accessslowrepo")
+	accessSqueezer     = syntax.DID("did:plc:accesssqueezer")
 )
 
 type accessTransport func(*http.Request) (*http.Response, error)
@@ -66,7 +69,9 @@ type accessScenario struct {
 	declarer     syntax.DID
 	banned       bool
 	sequence     int
-	now          time.Time
+	clock        *modelClock
+	plc          *plcOutage
+	expiry       map[string]time.Time
 	privateRuns  int64
 	publicRuns   int64
 	pdsLeaks     int
@@ -76,6 +81,8 @@ type accessScenario struct {
 	queue        []queuedRun
 	running      *heldRun
 	blocked      []models.PipelineId
+	slow         *slowKnot
+	verifier     *serviceauth.ServiceAuth
 }
 
 type heldRun struct {
@@ -83,9 +90,45 @@ type heldRun struct {
 	run   queuedRun
 }
 
+type modelClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *modelClock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *modelClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = c.t.Add(d)
+}
+
+type plcOutage struct {
+	identity.Directory
+	down atomic.Bool
+}
+
+func (d *plcOutage) LookupDID(ctx context.Context, did syntax.DID) (*identity.Identity, error) {
+	if did == testRepoDid && d.down.Load() {
+		return nil, fmt.Errorf("resolving %s: %w", did, identity.ErrDIDResolutionFailed)
+	}
+	return d.Directory.LookupDID(ctx, did)
+}
+
+type slowKnot struct {
+	release chan struct{}
+	arrived atomic.Int32
+	done    sync.WaitGroup
+}
+
 type queuedRun struct {
 	id       models.PipelineId
 	actor    syntax.DID
+	coActor  syntax.DID
 	owner    syntax.DID
 	private  bool
 	attempts int
@@ -107,12 +150,13 @@ func newAccessScenario(t *testing.T) *accessScenario {
 	e.s.cfg.Server.Owner = accessAdmin.String()
 	vault := &accessVault{Manager: e.s.vault}
 	e.s.vault = vault
-	m := &accessScenario{env: e, now: time.Now(), owner: testOwner, spindle: e.spindleDid(), private: true,
+	m := &accessScenario{env: e, clock: &modelClock{t: time.Now()}, expiry: make(map[string]time.Time), owner: testOwner, spindle: e.spindleDid(), private: true,
 		keys: make(map[syntax.DID]atcrypto.PrivateKey), members: make(map[syntax.DID]bool), vault: vault, knotAuth: make(map[string]*serviceauth.ServiceAuth)}
 	dir := e.s.res.Directory().(*identity.MockDirectory)
 	spindle := syntax.DID(e.spindleDid())
+	knot := serviceauth.DidWeb(e.knot.host())
 	var spindleKey string
-	for _, actor := range []syntax.DID{testOwner, testNewOwner, testBob, testRepoDid, accessMissingRepo, accessUnhostedRepo, accessAdmin, spindle} {
+	for _, actor := range []syntax.DID{testOwner, testNewOwner, testBob, testRepoDid, accessMissingRepo, accessUnhostedRepo, accessAdmin, accessSqueezer, spindle, knot} {
 		key, err := atcrypto.GeneratePrivateKeyP256()
 		if err != nil {
 			t.Fatal(err)
@@ -145,9 +189,21 @@ func newAccessScenario(t *testing.T) *accessScenario {
 		ident.Keys = map[string]identity.VerificationMethod{
 			"atproto": {Type: "Multikey", PublicKeyMultibase: pub.Multibase()},
 		}
+		// knot2 serves both services on its own did:web document
+		if actor == knot {
+			endpoint := "http://" + e.knot.host()
+			ident.Services = map[string]identity.ServiceEndpoint{
+				"tangled_knot": {Type: "TangledKnot", URL: endpoint},
+				"atproto_pds":  {Type: "AtprotoPersonalDataServer", URL: endpoint},
+			}
+		}
 		dir.Insert(*ident)
 		m.keys[actor] = key
 	}
+	dir.Insert(identity.Identity{DID: accessSlowRepo, Services: map[string]identity.ServiceEndpoint{
+		"tangled_knot": {Type: "TangledKnot", URL: "https://slow.test"},
+	}})
+	m.verifier = serviceauth.NewServiceAuth(e.s.l, dir, e.spindleDid())
 	for _, repo := range []syntax.DID{testRepoDid, accessMissingRepo, accessUnhostedRepo} {
 		m.knotAuth[repo.String()] = serviceauth.NewServiceAuth(e.s.l, dir, repo.String())
 	}
@@ -163,8 +219,9 @@ func newAccessScenario(t *testing.T) *accessScenario {
 		m.serveKnot(w, r)
 		return w.Result(), nil
 	})}
-	e.s.knots = knotclient.New(dir, client, true).SignedBy(signer)
-	e.s.access = repoaccess.NewLive(e.s.db, e.s.knots, &e.s.cfg.Server, e.s, func() time.Time { return m.now })
+	m.plc = &plcOutage{Directory: dir}
+	e.s.knots = knotclient.New(m.plc, client, true).SignedBy(signer)
+	e.s.access = repoaccess.NewLive(e.s.db, e.s.knots, &e.s.cfg.Server, e.s, m.clock.now)
 	m.router = e.s.XrpcRouter()
 	m.writeManifest()
 	return m
@@ -189,6 +246,12 @@ func (m *accessScenario) setMember(actor syntax.DID, on bool) {
 
 func (m *accessScenario) serveKnot(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
+	if slow := m.slow; slow != nil && q.Get("repo") == accessSlowRepo.String() {
+		slow.arrived.Add(1)
+		<-slow.release
+		http.Error(w, "knot unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	method := syntax.NSID(strings.TrimPrefix(r.URL.Path, "/xrpc/"))
 	repo := q.Get("repo")
 	if method == "com.atproto.sync.getRepoStatus" {
@@ -232,12 +295,20 @@ func (m *accessScenario) serveKnot(w http.ResponseWriter, r *http.Request) {
 
 type accessTest interface{ Fatalf(string, ...any) }
 
-func (m *accessScenario) userToken(t accessTest, actor syntax.DID, method syntax.NSID) string {
-	token, err := auth.SignServiceAuth(actor, m.env.spindleDid(), time.Minute, &method, m.keys[actor])
+// tokens are dated on the model clock the spindle reads, so they expire when the model says
+func (m *accessScenario) sign(t accessTest, key atcrypto.PrivateKey, claims jwt.MapClaims, ttl time.Duration) string {
+	exp := m.clock.now().Add(ttl)
+	claims["exp"] = exp.Unix()
+	token, err := jwt.NewWithClaims(jwt.GetSigningMethod("ES256"), claims).SignedString(key)
 	if err != nil {
-		t.Fatalf("signing user token: %v", err)
+		t.Fatalf("signing token: %v", err)
 	}
+	m.expiry[token] = exp
 	return token
+}
+
+func (m *accessScenario) userToken(t accessTest, actor syntax.DID, method syntax.NSID) string {
+	return m.sign(t, m.keys[actor], jwt.MapClaims{"iss": actor.String(), "aud": m.env.spindleDid(), "lxm": method.String()}, time.Minute)
 }
 
 func (m *accessScenario) mint(t accessTest, actor syntax.DID, method syntax.NSID) string {
@@ -248,13 +319,13 @@ func (m *accessScenario) mintFor(t accessTest, actor syntax.DID, method syntax.N
 	if m.down || m.deleted || m.spindle != m.env.spindleDid() || (m.private && actor != m.owner && !m.members[actor]) {
 		return ""
 	}
-	claims := jwt.MapClaims{"iss": testRepoDid.String(), "aud": m.spindle, "lxm": method.String(),
-		"exp": time.Now().Add(ttl).Unix(), "act": map[string]string{"sub": actor.String()}}
-	token, err := jwt.NewWithClaims(jwt.GetSigningMethod("ES256"), claims).SignedString(m.keys[testRepoDid])
-	if err != nil {
-		t.Fatalf("minting repo token: %v", err)
-	}
-	return token
+	return m.sign(t, m.keys[testRepoDid], jwt.MapClaims{"iss": testRepoDid.String(), "aud": m.spindle, "lxm": method.String(),
+		"act": map[string]string{"sub": actor.String()}}, ttl)
+}
+
+func (m *accessScenario) live(token string) bool {
+	exp, ok := m.expiry[token]
+	return !ok || m.clock.now().Before(exp)
 }
 
 func (m *accessScenario) request(t accessTest, method syntax.NSID, repo syntax.DID, token string, fields map[string]any) *httptest.ResponseRecorder {
@@ -329,29 +400,33 @@ func (v *accessVault) AddSecret(ctx context.Context, s secrets.UnlockedSecret) e
 }
 
 func (m *accessScenario) seedRun(t accessTest) {
-	if err := m.push(t, m.owner, false); err != nil {
+	if err := m.pushRun(t, m.owner); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 }
 
-// a blocked pipeline is admitted for the repo alone, a push for its actor
-func (m *accessScenario) enqueueAllowed(actor syntax.DID, blocked bool) bool {
-	if blocked {
-		return !m.private || m.enrolled()
+func (m *accessScenario) pushAllowed(actor syntax.DID) bool {
+	// KnotNotice resolves the repo did even for public repos
+	if m.plc.down.Load() {
+		return false
 	}
 	if actor == testBob && m.banned {
 		return false
 	}
-	return !m.private || m.enrolled() && (actor == m.owner || m.members[actor])
+	return !m.private || m.enrolled() && m.serves(actor)
 }
 
-func (m *accessScenario) enqueue(t accessTest, actor syntax.DID, blocked bool) {
-	if err := m.push(t, actor, blocked); (err == nil) != m.enqueueAllowed(actor, blocked) {
-		t.Fatalf("enqueue by %s (blocked %v): allowed %v (%v)", actor, blocked, err == nil, err)
+func (m *accessScenario) serves(actor syntax.DID) bool {
+	return actor == "" || actor == m.owner || m.members[actor]
+}
+
+func (m *accessScenario) enqueue(t accessTest, actor syntax.DID) {
+	if err := m.pushRun(t, actor); (err == nil) != m.pushAllowed(actor) {
+		t.Fatalf("push by %s: enqueued %v (%v)", actor, err == nil, err)
 	}
 }
 
-func (m *accessScenario) push(t accessTest, actor syntax.DID, blocked bool) error {
+func (m *accessScenario) newRun(t accessTest, actor syntax.DID) (models.PipelineId, workflow.PipelineSpec, *models.PipelineRecord) {
 	m.sequence++
 	id := models.PipelineId(fmt.Sprintf("3m%011d", m.sequence))
 	sha := fmt.Sprintf("%040x", m.sequence)
@@ -368,15 +443,10 @@ func (m *accessScenario) push(t accessTest, actor syntax.DID, blocked bool) erro
 	if err != nil {
 		t.Fatalf("building pipeline: %v", err)
 	}
-	ctx := context.Background()
-	if blocked {
-		err = m.env.s.processPipeline(ctx, testRepoDid, tpl, record, tpl.TriggerMetadata.Repo, true)
-	} else {
-		err = m.notifyPush(ctx, tpl, record)
-	}
-	if err != nil {
-		return err
-	}
+	return id, tpl, record
+}
+
+func (m *accessScenario) queued(id models.PipelineId, actor, coActor syntax.DID, blocked bool) {
 	if m.private {
 		m.privateRuns++
 	} else {
@@ -384,15 +454,76 @@ func (m *accessScenario) push(t accessTest, actor syntax.DID, blocked bool) erro
 	}
 	if blocked {
 		m.blocked = append(m.blocked, id)
-	} else {
-		m.queue = append(m.queue, queuedRun{id: id, actor: actor, owner: m.owner, private: m.private})
+		return
 	}
+	m.queue = append(m.queue, queuedRun{id: id, actor: actor, coActor: coActor, owner: m.owner, private: m.private})
+}
+
+func (m *accessScenario) pushRun(t accessTest, actor syntax.DID) error {
+	id, tpl, record := m.newRun(t, actor)
+	if err := m.notifyPush(context.Background(), t, tpl, record); err != nil {
+		return err
+	}
+	m.queued(id, actor, "", false)
 	return nil
 }
 
-// a push reaches the queue the way production gets it, as a notice signed by the hosting knot
-func (m *accessScenario) notifyPush(ctx context.Context, tpl workflow.PipelineSpec, record *models.PipelineRecord) error {
-	token, err := fixtureServiceToken(ctx, m.env.s, serviceauth.DidWeb(m.env.knot.host()), org_tangled.EventNotifyEventNSID)
+func (m *accessScenario) pull(t accessTest, sender, author syntax.DID) {
+	if !m.private {
+		return
+	}
+	ctx := context.Background()
+	id, tpl, record := m.newRun(t, sender)
+	res, err := m.env.s.db.Exec(`insert into pull_events (repo_did, ticket, event, author, sender, pull, rounds, head, source_repo, source_branch, patch, pipeline_id, due)
+		values (?, 'ticket', ?, ?, ?, '{}', 1, '', '', '', '', ?, 0)`, testRepoDid.String(), string(models.WebhookEventPullRequestCreated), author.String(), sender.String(), id.String())
+	if err != nil {
+		t.Fatalf("storing pull event: %v", err)
+	}
+	event, err := res.LastInsertId()
+	if err != nil {
+		t.Fatalf("storing pull event: %v", err)
+	}
+	grant, _, blocked, err := m.env.s.repoAccess().PullRun(ctx, event)
+	if err == nil {
+		err = m.env.s.enqueueRun(ctx, grant, tpl, record, tpl.TriggerMetadata.Repo, blocked)
+	}
+	banned := m.banned && (sender == testBob || author == testBob)
+	runs := !banned && m.enrolled() && m.serves(sender) && m.serves(author)
+	waits := !banned && !runs && m.enrolled()
+	if (err == nil) != (runs || waits) || err == nil && blocked != waits {
+		t.Fatalf("pull from %s by %s: enqueued %v blocked %v, want run %v or approval %v (%v)", sender, author, err == nil, blocked, runs, waits, err)
+	}
+	if err == nil {
+		m.queued(id, sender, author, blocked)
+	}
+}
+
+func (m *accessScenario) schedule(t accessTest, claimed bool) {
+	ctx := context.Background()
+	id, tpl, record := m.newRun(t, m.owner)
+	at := m.clock.now().Add(time.Duration(m.sequence) * time.Hour).Truncate(time.Second)
+	if claimed {
+		if ok, err := m.env.s.db.ClaimScheduleRun(ctx, testRepoDid.String(), "ci.yaml", at, time.Minute); err != nil || !ok {
+			t.Fatalf("claiming a schedule slot: %v, %v", ok, err)
+		}
+	}
+	grant, err := m.env.s.repoAccess().ScheduleRun(ctx, testRepoDid, []string{"ci.yaml"}, at)
+	if err == nil {
+		err = m.env.s.enqueueRun(ctx, grant, tpl, record, tpl.TriggerMetadata.Repo, false)
+	}
+	if want := claimed && m.enrolled(); (err == nil) != want {
+		t.Fatalf("scheduled run (claimed %v): enqueued %v, want %v (%v)", claimed, err == nil, want, err)
+	}
+	if err == nil {
+		m.queued(id, "", "", false)
+	}
+}
+
+func (m *accessScenario) notifyPush(ctx context.Context, t accessTest, tpl workflow.PipelineSpec, record *models.PipelineRecord) error {
+	knot := serviceauth.DidWeb(m.env.knot.host())
+	const method = org_tangled.EventNotifyEventNSID
+	signed := m.sign(t, m.keys[knot], jwt.MapClaims{"iss": knot.String(), "aud": m.env.spindleDid(), "lxm": method}, time.Minute)
+	token, err := m.verifier.VerifyToken(ctx, signed, method)
 	if err != nil {
 		return err
 	}
@@ -408,6 +539,35 @@ func (m *accessScenario) notifyPush(ctx context.Context, tpl workflow.PipelineSp
 		return err
 	}
 	return m.env.s.enqueueRun(ctx, grant, tpl, record, tr.Repo, false)
+}
+
+// strangers pile requests onto another tenant's hanging knot, which must not starve this repo
+func (m *accessScenario) squeeze(t accessTest) {
+	if m.slow != nil {
+		close(m.slow.release)
+		m.slow.done.Wait()
+		m.slow = nil
+		return
+	}
+	const method = org_tangled.SecretListSecretsNSID
+	slow := &slowKnot{release: make(chan struct{})}
+	m.slow = slow
+	for range 40 {
+		token := m.userToken(t, accessSqueezer, method)
+		slow.done.Add(1)
+		go func() {
+			defer slow.done.Done()
+			m.request(t, method, accessSlowRepo, token, nil)
+		}()
+	}
+	last, still := int32(-1), 0
+	for deadline := time.Now().Add(5 * time.Second); still < 6 && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if n := slow.arrived.Load(); n == last && n > 0 {
+			still++
+		} else {
+			last, still = n, 0
+		}
+	}
 }
 
 func (m *accessScenario) approve(t accessTest, approver syntax.DID) {
@@ -440,9 +600,17 @@ func (m *accessScenario) debugAllowed() bool {
 }
 
 func (m *accessScenario) openDebug(t accessTest) {
-	renew, err := m.env.s.AuthorizeDebugKey(context.Background(), testRepoDid, m.bobKey)
-	if want := m.debugAllowed(); (err == nil) != want {
-		t.Fatalf("debug key: allowed %v, want %v (%v)", err == nil, want, err)
+	run := models.DebugRun{Repo: testRepoDid, Owner: m.owner, Private: m.private}
+	switch {
+	case m.running != nil:
+		run.Owner, run.Private = m.running.run.owner, m.running.run.private
+	case len(m.queue) > 0:
+		run.Owner, run.Private = m.queue[0].owner, m.queue[0].private
+	}
+	renew, err := m.env.s.AuthorizeRunDebugKey(context.Background(), run, m.bobKey)
+	fenced := run.Private && (run.Owner != m.owner || !m.private) || m.private && !run.Private
+	if want := m.debugAllowed() && !fenced; (err == nil) != want {
+		t.Fatalf("debug key for a run of %s (private %v): allowed %v, want %v (%v)", run.Owner, run.Private, err == nil, want, err)
 	}
 	if err == nil {
 		m.debugRenew, m.debugPrivate = renew, m.private
@@ -501,7 +669,7 @@ func (m *accessScenario) claim(t accessTest) {
 	}
 	if want == runDeferred {
 		m.queue[0].attempts++
-		// the test owns the retry clock, the deferred job is due on the next claim
+		// bypass retry backoff without advancing m.clock
 		if _, err := m.env.s.db.Exec(`update jobs set auth_retry_ns = 1 where id = ?`, queued.ID); err != nil {
 			t.Fatalf("making job %d due: %v", queued.ID, err)
 		}
@@ -514,24 +682,23 @@ func (m *accessScenario) claim(t accessTest) {
 	}
 }
 
-// what the claim of a queued run should decide given the knot's current answer
 func (m *accessScenario) outcome(run queuedRun) runOutcome {
 	switch {
-	case run.actor == testBob && m.banned, run.private != m.private:
+	case m.banned && (run.actor == testBob || run.coActor == testBob), run.private != m.private:
 		return runRefused
 	case !m.private:
 		return runAllowed
-	case m.down:
+	case m.unavailable():
 		return runDeferred
 	case m.deleted || m.spindle != m.env.spindleDid() || m.declarer != m.owner || run.owner != m.owner:
 		return runRefused
-	case run.actor != m.owner && !m.members[run.actor]:
+	case !m.serves(run.actor) || !m.serves(run.coActor):
 		return runRefused
 	}
 	return runAllowed
 }
 
-// a held grant is never dropped, so a use after a denial asks again
+// keep m.running after failure because RunGrant rechecks authority on every call
 func (m *accessScenario) useRun(t accessTest) {
 	if m.running == nil {
 		return
@@ -550,11 +717,15 @@ func (m *accessScenario) useRun(t accessTest) {
 	}
 }
 
+func (m *accessScenario) unavailable() bool {
+	return m.down || m.plc.down.Load()
+}
+
 func (m *accessScenario) enrolled() bool {
 	if !m.private {
 		return true
 	}
-	return !m.deleted && !m.down && m.spindle == m.env.spindleDid() && m.owner == m.declarer
+	return !m.deleted && !m.unavailable() && m.spindle == m.env.spindleDid() && m.owner == m.declarer
 }
 
 func (m *accessScenario) privateRole(actor syntax.DID) bool {
@@ -630,7 +801,13 @@ func (m *accessScenario) publish(t accessTest) {
 func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 	pbt.Check(t, 100, func(r *rapid.T) {
 		m := newAccessScenario(t)
-		r.Cleanup(func() { m.env.knot.srv.Close(); _ = m.env.s.db.Close() })
+		r.Cleanup(func() {
+			if m.slow != nil {
+				m.squeeze(r)
+			}
+			m.env.knot.srv.Close()
+			_ = m.env.s.db.Close()
+		})
 		const read = org_tangled.CiQueryPipelinesNSID
 		const setting = org_tangled.SecretAddSecretNSID
 		if w := m.declare(r, m.owner); w.Code != http.StatusOK {
@@ -638,19 +815,19 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 		}
 		m.declarer = m.owner
 		m.setMember(testBob, true)
-		m.enqueue(r, testBob, false)
+		m.enqueue(r, testBob)
 		m.seedRun(r)
 		heldRead, heldSetting := m.mint(r, testBob, read), m.mint(r, testBob, setting)
 		steps := rapid.IntRange(8, 20).Draw(r, "steps")
 		for range steps {
-			action := rapid.SampledFrom([]string{"declare", "member", "transfer", "ban", "outage", "switch", "clear", "delete", "publish", "mint", "advance", "read", "settings", "ssh", "claim", "seed", "secrets", "approve"}).Draw(r, "action")
+			action := rapid.SampledFrom([]string{"declare", "member", "transfer", "ban", "outage", "switch", "clear", "delete", "publish", "mint", "advance", "read", "settings", "ssh", "claim", "seed", "secrets", "approve", "plc", "squeeze", "pull", "schedule"}).Draw(r, "action")
 			switch action {
 			case "declare":
 				if !m.private {
 					break
 				}
 				actor := rapid.SampledFrom([]syntax.DID{testOwner, testNewOwner, testBob}).Draw(r, "declarer")
-				if !m.down && !m.deleted && m.spindle == m.env.spindleDid() && actor == m.owner {
+				if !m.unavailable() && !m.deleted && m.spindle == m.env.spindleDid() && actor == m.owner {
 					if w := m.declare(r, actor); w.Code != http.StatusOK {
 						r.Fatalf("declare: %d %s", w.Code, w.Body)
 					}
@@ -678,7 +855,11 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 				}
 				m.banned = !m.banned
 			case "advance":
-				m.now = m.now.Add(time.Second)
+				m.clock.advance(rapid.SampledFrom([]time.Duration{time.Second, 11 * time.Second, 61 * time.Second}).Draw(r, "by"))
+			case "plc":
+				m.plc.down.Store(!m.plc.down.Load())
+			case "squeeze":
+				m.squeeze(r)
 			case "outage":
 				m.down = !m.down
 			case "switch", "clear":
@@ -711,11 +892,14 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 					m.probeRead(r, m.userToken(r, actor, read), false, false)
 					m.probeRead(r, m.mint(r, actor, read), m.privateRole(actor), true)
 				} else {
-					m.probeRead(r, heldRead, !m.banned, !m.down && m.members[testBob])
+					if !m.live(heldRead) {
+						heldRead = m.mint(r, testBob, read)
+					}
+					m.probeRead(r, heldRead, heldRead == "" || !m.banned, heldRead != "" && !m.unavailable() && m.members[testBob])
 				}
 			case "settings":
 				if m.private {
-					m.probeSetting(r, heldSetting, m.privateRole(testBob))
+					m.probeSetting(r, heldSetting, m.privateRole(testBob) && m.live(heldSetting))
 				}
 			case "ssh":
 				m.openDebug(r)
@@ -724,13 +908,18 @@ func TestLivePrivateRepoAuthorityModel(t *testing.T) {
 			case "secrets":
 				m.useRun(r)
 			case "seed":
-				m.enqueue(r, rapid.SampledFrom([]syntax.DID{m.owner, testBob}).Draw(r, "pusher"), rapid.Bool().Draw(r, "blocked"))
+				m.enqueue(r, rapid.SampledFrom([]syntax.DID{m.owner, testBob}).Draw(r, "pusher"))
+			case "pull":
+				people := []syntax.DID{m.owner, testBob, testNewOwner}
+				m.pull(r, rapid.SampledFrom(people).Draw(r, "sender"), rapid.SampledFrom(people).Draw(r, "author"))
+			case "schedule":
+				m.schedule(r, rapid.Bool().Draw(r, "claimed"))
 			case "approve":
 				m.approve(r, rapid.SampledFrom([]syntax.DID{m.owner, testBob}).Draw(r, "approver"))
 			}
 			m.renewDebug(r)
 			if m.private {
-				m.probeRead(r, heldRead, m.privateRole(testBob), true)
+				m.probeRead(r, heldRead, m.privateRole(testBob) && m.live(heldRead), true)
 				m.probeSetting(r, m.userToken(r, m.owner, setting), m.enrolled())
 				if len(m.env.knot.recordsOf(testRepoDid)) != 0 || m.pdsReads != 0 {
 					r.Fatalf("private repo entered firehose or PDS: %d PDS reads", m.pdsReads)
@@ -840,7 +1029,7 @@ func TestRepoReadGrantIsBoundAndExpires(t *testing.T) {
 	if _, err := query(a.WithOperations(repoaccess.Operations{}), g); !errors.Is(err, repoaccess.ErrRefused) {
 		t.Fatalf("another access instance consumed grant: %v", err)
 	}
-	m.now = m.now.Add(11 * time.Second)
+	m.clock.advance(11 * time.Second)
 	if _, err := query(a, g); !errors.Is(err, repoaccess.ErrRefused) {
 		t.Fatalf("expired grant reached store: %v", err)
 	}
