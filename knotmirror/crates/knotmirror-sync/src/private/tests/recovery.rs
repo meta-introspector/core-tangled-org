@@ -417,6 +417,8 @@ async fn a_failed_wanted_listing_cannot_keep_a_copy_past_grace() {
         .await
         .unwrap();
 
+    // ticks wait this long for the hung listing before they give up on the knot
+    world.worker.shared.listings.state().patience = Duration::from_millis(100);
     let knot = world.knot.clone();
     let outage = &knot.state.listing_outage;
     outage.set(true);

@@ -108,6 +108,8 @@ struct Listings {
 
 #[derive(Default)]
 struct ListingState {
+    /// how long a take or a lease refresh waits for a knot another run is listing
+    patience: Duration,
     seq: u64,
     dropped: HashMap<Did, u64>,
     named: HashMap<Did, u64>,
@@ -149,6 +151,22 @@ impl Listings {
             listings: self.clone(),
             knot: None,
             started,
+        }
+    }
+
+    fn with_patience(patience: Duration) -> Self {
+        let listings = Self::default();
+        listings.state().patience = patience;
+        listings
+    }
+
+    /// a run that gave up on a busy knot would leave its repos waiting for a tick that can
+    /// lose the same race again
+    async fn begin_within(self: &Arc<Self>, knot: &str, clock: &dyn Clock) -> Option<Run> {
+        let patience = self.state().patience;
+        tokio::select! {
+            run = self.begin_when_free(knot) => Some(run),
+            () = clock.sleep(patience) => None,
         }
     }
 
@@ -281,7 +299,7 @@ impl PrivateWorker {
             dropping: Mutex::new(HashSet::new()),
             hosts: tokio::sync::Mutex::default(),
             notify: rt.notify,
-            listings: Arc::default(),
+            listings: Arc::new(Listings::with_patience(REQUEST_TIMEOUT)),
             jobs_done: Notify::new(),
         };
         let shared = Arc::new(shared);
@@ -652,8 +670,12 @@ impl Shared {
     }
 
     async fn take_from(&self, host: KnotHost, repos: Vec<Did>) {
-        let Some(run) = self.listings.begin(host.url().as_str()) else {
-            debug!(knot = %host.url(), "already listing the knot");
+        let Some(run) = self
+            .listings
+            .begin_within(host.url().as_str(), self.clock.as_ref())
+            .await
+        else {
+            debug!(knot = %host.url(), "the knot stayed busy, trying again next tick");
             return;
         };
         let spaces = match self.list_spaces(&host).await {
@@ -786,7 +808,7 @@ impl Shared {
     }
 
     async fn refresh_knot(&self, knot: String, repos: Vec<Did>, now: DateTime<Utc>) {
-        let Some(run) = self.listings.begin(&knot) else {
+        let Some(run) = self.listings.begin_within(&knot, self.clock.as_ref()).await else {
             return;
         };
         let listing = match KnotHost::parse(&knot) {

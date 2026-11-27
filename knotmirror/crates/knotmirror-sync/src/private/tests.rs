@@ -1256,6 +1256,51 @@ async fn a_lease_about_to_run_out_is_renewed_before_it_does() {
 }
 
 #[tokio::test]
+async fn a_take_waits_for_a_lease_refresh_listing_the_same_knot() {
+    let Some(mut world) = world().await else {
+        return;
+    };
+    world.worker.start().await;
+    world.worker.settled().await;
+    let (reef, ..) = world.leased("reef");
+    world.notify(changed("reef")).await;
+    world.synced().await;
+    let soon = Utc::now() + TimeDelta::seconds(30);
+    world
+        .db
+        .renew_private_repo(&reef, &world.knot_url(), Some(soon))
+        .await
+        .unwrap();
+    let (kelp, _, tip) = world.leased("kelp");
+    world.knot.hold_listings();
+    let seen = world.knot.listings();
+    let shared = world.worker.shared.clone();
+    let refreshing = tokio::spawn({
+        let shared = shared.clone();
+        async move { shared.refresh_expiring().await }
+    });
+    world.knot.listing_after(seen).await;
+
+    let take = shared.take(vec![kelp.clone()]);
+    tokio::pin!(take);
+    let gave_up = tokio::time::timeout(Duration::from_millis(500), &mut take)
+        .await
+        .is_ok();
+    world.knot.release_listings();
+    if !gave_up {
+        take.await;
+    }
+    refreshing.await.unwrap();
+    world.synced().await;
+
+    assert!(
+        !gave_up,
+        "the take gave up on a knot the refresh was listing"
+    );
+    assert_eq!(world.tip(&kelp, "refs/heads/main"), tip);
+}
+
+#[tokio::test]
 async fn the_layout_knows_a_held_repos_lease_until_it_is_dropped() {
     let Some(mut world) = world().await else {
         return;
