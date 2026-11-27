@@ -17,10 +17,11 @@
 use std::future::Future;
 
 use crate::client::Tangled;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::handler::{Handler, Request};
+use crate::models::repos::{MANIFEST_COLLECTION, ManifestRecord};
 use crate::resolve::RepoDid;
-use crate::write::{WritePolicy, Writer};
+use crate::write::{WritePolicy, Writer, Written};
 
 /// The scope of a [`RepoHandler`]: one repository.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,6 +59,27 @@ impl Handler<Repo> {
         GetRepoRequest {
             handler: self.clone(),
         }
+    }
+
+    /// Changes the manifest of the repository: its description, website,
+    /// spindle and topics. Only the owner can change it.
+    ///
+    /// The SDK reads the manifest from the knot, applies the changes, and
+    /// writes it back. Then it removes the repository record from the cache
+    /// of the resolver, so the next lookup gets the new manifest.
+    ///
+    /// ```no_run
+    /// # async fn run(repo: tangled::repos::RepoHandler) -> tangled::Result<()> {
+    /// repo.update()
+    ///     .description("A git forge on atproto")
+    ///     .add_topics(["git", "atproto"])
+    ///     .send()
+    ///     .await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn update(&self) -> UpdateRepoBuilder {
+        UpdateRepo::builder(self.client.clone(), self.scope.did.clone())
     }
 
     /// Creates an [`IssueHandler`](crate::issues::IssueHandler) for the issues
@@ -138,6 +160,146 @@ impl Request for GetRepoRequest {
     fn send(self) -> impl Future<Output = Result<crate::models::Repo>> + Send {
         GetRepoRequest::send(self)
     }
+}
+
+/// A request that changes the manifest of a repository. Get it from
+/// [`RepoHandler::update`](RepoHandler#method.update).
+///
+/// An empty string removes the description, the website or the spindle.
+#[derive(bon::Builder)]
+#[builder(
+    builder_type(vis = "pub", doc {
+        /// A builder for a change to the manifest of a repository. Set the
+        /// changes, then call `send()`. This needs the account of the owner.
+    }),
+    derive(Clone),
+    finish_fn(name = finish, vis = ""),
+    start_fn(vis = "pub(crate)"),
+    state_mod(vis = "pub"),
+    on(String, into),
+)]
+pub(crate) struct UpdateRepo {
+    #[builder(start_fn)]
+    client: Tangled,
+    #[builder(start_fn)]
+    repo: RepoDid,
+    /// Sets the description. An empty description removes it.
+    description: Option<String>,
+    /// Sets the website. An empty website removes it.
+    website: Option<String>,
+    /// Sets the spindle: the CI server of the repository. It is a `did:web`
+    /// or the URL of the spindle. An empty spindle removes it.
+    spindle: Option<String>,
+    /// Sets the topics. This removes the topics that are not in the list.
+    #[builder(with = |topics: impl IntoIterator<Item = impl Into<String>>| {
+        topics.into_iter().map(Into::into).collect()
+    })]
+    topics: Option<Vec<String>>,
+    /// Adds topics. A topic that the repository has already does not change.
+    #[builder(with = |topics: impl IntoIterator<Item = impl Into<String>>| {
+        topics.into_iter().map(Into::into).collect()
+    })]
+    add_topics: Option<Vec<String>>,
+    /// Removes topics.
+    #[builder(with = |topics: impl IntoIterator<Item = impl Into<String>>| {
+        topics.into_iter().map(Into::into).collect()
+    })]
+    remove_topics: Option<Vec<String>>,
+    /// Sets the write policy of this request. The default is the policy of
+    /// the client.
+    policy: Option<WritePolicy>,
+}
+
+impl UpdateRepo {
+    fn is_empty(&self) -> bool {
+        self.description.is_none()
+            && self.website.is_none()
+            && self.spindle.is_none()
+            && self.topics.is_none()
+            && self.add_topics.is_none()
+            && self.remove_topics.is_none()
+    }
+
+    async fn run(self) -> Result<Written> {
+        if self.is_empty() {
+            return Err(Error::request(MANIFEST_COLLECTION, "no changes requested"));
+        }
+        let writer = writer(&self.client, &self.repo, self.policy).await?;
+        let uri = crate::models::repos::manifest_uri(self.repo.as_did())?;
+        let current = writer.read(&uri).await?;
+        let mut record: ManifestRecord = crate::util::decode(MANIFEST_COLLECTION, &current.value)?;
+        crate::models::repos::without_default_branch(&mut record);
+        let before = record.clone();
+        self.apply(&mut record)?;
+        if record == before {
+            return Err(Error::Unchanged {
+                uri: uri.to_string(),
+            });
+        }
+        let next = crate::tickets::record_value(&record)?;
+        let written = writer.edit_from(current, &next).await;
+        self.client.resolver().purge_repo_record(&self.repo).await;
+        written
+    }
+
+    fn apply(&self, record: &mut ManifestRecord) -> Result<()> {
+        if let Some(description) = &self.description {
+            record.description = present(description).map(jacquard_common::SmolStr::from);
+        }
+        if let Some(website) = &self.website {
+            record.website = present(website).map(website_uri).transpose()?;
+        }
+        if let Some(spindle) = &self.spindle {
+            record.spindle = present(spindle).map(spindle_did).transpose()?;
+        }
+        let trimmed = |topic: &String| topic.trim().to_owned();
+        let mut topics: Vec<String> = match &self.topics {
+            Some(next) => next.iter().map(trimmed).collect(),
+            None => record
+                .topics
+                .take()
+                .into_iter()
+                .flatten()
+                .map(String::from)
+                .collect(),
+        };
+        topics.extend(self.add_topics.iter().flatten().map(trimmed));
+        if let Some(gone) = &self.remove_topics {
+            let gone: Vec<String> = gone.iter().map(trimmed).collect();
+            topics.retain(|topic| !gone.contains(&trimmed(topic)));
+        }
+        let mut seen = std::collections::HashSet::new();
+        topics.retain(|topic| !topic.trim().is_empty() && seen.insert(trimmed(topic)));
+        record.topics = (!topics.is_empty()).then(|| {
+            topics
+                .into_iter()
+                .map(jacquard_common::SmolStr::from)
+                .collect()
+        });
+        Ok(())
+    }
+}
+
+crate::handler::request!(UpdateRepoBuilder, update_repo_builder, Written);
+
+fn present(value: &str) -> Option<String> {
+    let value = value.trim();
+    (!value.is_empty()).then(|| value.to_owned())
+}
+
+fn website_uri(website: String) -> Result<jacquard_common::types::uri::UriValue> {
+    let website = url::Url::parse(&website).map_or(website, String::from);
+    jacquard_common::types::uri::UriValue::new_owned(&website)
+        .map_err(|_| Error::invalid("website", website))
+}
+
+fn spindle_did(spindle: String) -> Result<jacquard_common::types::string::Did> {
+    let did = match spindle.contains("://") {
+        true => crate::models::repos::did_for_url(&spindle)?,
+        false => spindle,
+    };
+    jacquard_common::types::string::Did::new_owned(&did)
+        .map_err(|_| Error::invalid("spindle did", did))
 }
 
 pub(crate) async fn writer<'c>(

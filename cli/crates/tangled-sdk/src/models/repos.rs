@@ -2,6 +2,33 @@
 
 use crate::error::{Error, Result};
 
+pub(crate) use lexicons::org_tangled::repo::manifest::Manifest as ManifestRecord;
+
+pub(crate) const MANIFEST_COLLECTION: &str =
+    <ManifestRecord as jacquard_common::types::collection::Collection>::NSID;
+
+const MANIFEST_RKEY: &str = "self";
+
+pub(crate) fn manifest_uri(
+    repo: &jacquard_common::types::string::Did,
+) -> Result<jacquard_common::types::string::AtUri> {
+    jacquard_common::types::string::AtUri::from_parts_owned(
+        repo.as_str(),
+        MANIFEST_COLLECTION,
+        MANIFEST_RKEY,
+    )
+    .map_err(|_| Error::invalid("repository did", repo.as_str()))
+}
+
+pub(crate) fn without_default_branch(record: &mut ManifestRecord) {
+    if let Some(extra) = &mut record.extra_data {
+        extra.remove("defaultBranch");
+        if extra.is_empty() {
+            record.extra_data = None;
+        }
+    }
+}
+
 /// A Tangled repository.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Repo {
