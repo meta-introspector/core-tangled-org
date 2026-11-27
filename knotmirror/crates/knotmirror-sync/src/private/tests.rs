@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 
 use super::*;
 
+mod model;
 mod recovery;
 
 const GET_RECORD_LXM: &str = "com.atproto.repo.getRecord";
@@ -515,11 +516,51 @@ struct World {
     other_knot: TestKnot,
     hosts: Arc<Mutex<Vec<String>>>,
     host_outage: Arc<Outage>,
+    plc_outage: Arc<Outage>,
     layout: PrivateLayout,
     mirror: String,
     sources: tempfile::TempDir,
     notices: mpsc::Sender<PrivateNotice>,
+    docs: Arc<Mutex<HashMap<String, Value>>>,
+    rig: Rig,
     _dirs: tempfile::TempDir,
+}
+
+/// what a worker is built from, kept so a test can boot another one over the same db and disk
+struct Rig {
+    db: Db,
+    clock: Arc<dyn Clock>,
+    http: reqwest::Client,
+    hydrant: Url,
+    directory: Arc<Directory>,
+    policy: KnotPolicy,
+    signer: Arc<ServiceSigner>,
+    upstream: Option<Arc<NotifyUpstream>>,
+}
+
+impl Rig {
+    fn worker(&self, layout: PrivateLayout) -> (PrivateWorker, mpsc::Sender<PrivateNotice>) {
+        let (notices, inbox) = mpsc::channel(16);
+        let worker = PrivateWorker::new(
+            PrivateRuntime {
+                db: self.db.clone(),
+                clock: self.clock.clone(),
+                cancel: CancellationToken::new(),
+                http: self.http.clone(),
+                ops: self.http.clone(),
+                hydrant: self.hydrant.clone(),
+                directory: self.directory.clone(),
+                layout,
+                knot_policy: self.policy,
+                knot_scheme: "http",
+                signer: self.signer.clone(),
+                notify: self.upstream.clone(),
+                notices: inbox,
+            },
+            SyncConfig::default(),
+        );
+        (worker, notices)
+    }
 }
 
 async fn world() -> Option<World> {
@@ -540,13 +581,17 @@ async fn world_at_with_notify(
     let other_knot = TestKnot::start(&mirror, &signer).await;
 
     let docs: Arc<Mutex<HashMap<String, Value>>> = Arc::default();
+    let plc_outage = Arc::new(Outage::default());
+    type Plc = (Arc<Mutex<HashMap<String, Value>>>, Arc<Outage>);
     let plc_url = serve(
         Router::new()
             .route(
                 "/{did}",
                 get(
-                    |State(docs): State<Arc<Mutex<HashMap<String, Value>>>>,
-                     UrlPath(did): UrlPath<String>| async move {
+                    |State((docs, outage)): State<Plc>, UrlPath(did): UrlPath<String>| async move {
+                        if outage.respond_down() {
+                            return Err(StatusCode::SERVICE_UNAVAILABLE);
+                        }
                         docs.lock()
                             .unwrap()
                             .get(&did)
@@ -556,7 +601,7 @@ async fn world_at_with_notify(
                     },
                 ),
             )
-            .with_state(docs.clone()),
+            .with_state((docs.clone(), plc_outage.clone())),
     )
     .await;
     for (name, home) in [
@@ -639,25 +684,17 @@ async fn world_at_with_notify(
             notify,
         })
     });
-    let (notices, inbox) = mpsc::channel(16);
-    let worker = PrivateWorker::new(
-        PrivateRuntime {
-            db: db.clone(),
-            clock,
-            cancel: CancellationToken::new(),
-            http: http.clone(),
-            ops: http,
-            hydrant,
-            directory,
-            layout: layout.clone(),
-            knot_policy: policy,
-            knot_scheme: "http",
-            signer,
-            notify: upstream,
-            notices: inbox,
-        },
-        SyncConfig::default(),
-    );
+    let rig = Rig {
+        db: db.clone(),
+        clock,
+        http,
+        hydrant,
+        directory,
+        policy,
+        signer,
+        upstream,
+    };
+    let (worker, notices) = rig.worker(layout.clone());
     Some(World {
         worker,
         db,
@@ -665,10 +702,13 @@ async fn world_at_with_notify(
         other_knot,
         hosts,
         host_outage,
+        plc_outage,
         layout,
         mirror,
         sources: tempfile::tempdir().unwrap(),
         notices,
+        docs,
+        rig,
         _dirs: dirs,
     })
 }

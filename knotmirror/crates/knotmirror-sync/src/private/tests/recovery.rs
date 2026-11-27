@@ -8,17 +8,17 @@ use tokio::time::{Instant, timeout};
 
 use super::*;
 
-const EPOCH: u64 = 1_800_000_000;
-const GRACE_SECS: u64 = 3_600;
+pub(super) const EPOCH: u64 = 1_800_000_000;
+pub(super) const GRACE_SECS: u64 = 3_600;
 
 #[derive(Default)]
-struct TestClock {
+pub(super) struct TestClock {
     elapsed_secs: AtomicU64,
     monotonic: SystemClock,
 }
 
 impl TestClock {
-    fn set(&self, elapsed: u64) {
+    pub(super) fn set(&self, elapsed: u64) {
         self.elapsed_secs.store(elapsed, Ordering::SeqCst);
     }
 }
@@ -41,21 +41,21 @@ impl Clock for TestClock {
     }
 }
 
-fn at(seconds: u64) -> DateTime<Utc> {
+pub(super) fn at(seconds: u64) -> DateTime<Utc> {
     DateTime::from_timestamp((EPOCH + seconds) as i64, 0).unwrap()
 }
 
-async fn sync_step(world: &mut World) {
+pub(super) async fn sync_step(world: &mut World) {
     world.worker.step_once().await;
     world.worker.idle().await;
 }
 
-async fn tick(world: &mut World) {
+pub(super) async fn tick(world: &mut World) {
     world.worker.tick().await;
     sync_step(world).await;
 }
 
-async fn dispatch_notice(world: &mut World, change: PrivateNotice) {
+pub(super) async fn dispatch_notice(world: &mut World, change: PrivateNotice) {
     let capacity = world.notices.capacity();
     world.notices.send(change).await.unwrap();
     while world.notices.capacity() != capacity {
@@ -63,7 +63,7 @@ async fn dispatch_notice(world: &mut World, change: PrivateNotice) {
     }
 }
 
-async fn notice(world: &mut World, change: PrivateNotice) {
+pub(super) async fn notice(world: &mut World, change: PrivateNotice) {
     dispatch_notice(world, change).await;
     world.worker.settled().await;
     sync_step(world).await;
@@ -313,7 +313,7 @@ async fn boot_case(failed_ticks: usize) -> TestCaseResult {
     Ok(())
 }
 
-fn run_case(case: impl Future<Output = TestCaseResult>) -> TestCaseResult {
+pub(super) fn run_case(case: impl Future<Output = TestCaseResult>) -> TestCaseResult {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -417,7 +417,7 @@ async fn a_failed_wanted_listing_cannot_keep_a_copy_past_grace() {
         .await
         .unwrap();
 
-    // ticks wait this long for the hung listing before they give up on the knot
+    // keep it short. ticks give up on the held listing instead of stalling
     world.worker.shared.listings.state().patience = Duration::from_millis(100);
     let knot = world.knot.clone();
     let outage = &knot.state.listing_outage;
