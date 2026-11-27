@@ -54,6 +54,7 @@ type fakeJetstream struct {
 	last    int64
 	cursors []int64
 	conns   map[*websocket.Conn]struct{}
+	private func(syntax.DID) bool
 }
 
 func newFakeJetstream(t *testing.T) *fakeJetstream {
@@ -87,6 +88,9 @@ func (j *fakeJetstream) add(e jetstream.Event) int64 {
 }
 
 func (j *fakeJetstream) commit(did syntax.DID, collection, rkey, op string, record any) int64 {
+	if j.private != nil && j.private(did) || collection == org_tangled.RepoManifestNSID && record != nil && privateManifest(record) {
+		panic(fmt.Sprintf("the fake firehose was handed a record of private repo %s", did))
+	}
 	commit := &jetstream.Commit{Rev: "rev", Operation: op, Collection: collection, RKey: rkey, CID: "bafy"}
 	if record != nil {
 		raw, err := json.Marshal(record)
@@ -338,6 +342,7 @@ func newWorld(t *testing.T) *world {
 	w.other = newFakeKnot(t)
 
 	w.knot = &fakeKnot{records: map[string]any{}}
+	w.js.private = func(did syntax.DID) bool { return w.knot.repoPrivate(did) || w.other.repoPrivate(did) }
 	w.knot.srv = httptest.NewServer(http.HandlerFunc(w.serveKnot))
 	t.Cleanup(w.knot.srv.Close)
 
@@ -561,6 +566,9 @@ func (k *fakeKnot) recordsOf(did syntax.DID) []tapc.RecordEventData {
 	var out []tapc.RecordEventData
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	if k.privateLocked(did) {
+		return nil
+	}
 	prefix := did.String() + "|"
 	for key, value := range k.records {
 		rest, ok := strings.CutPrefix(key, prefix)
@@ -575,6 +583,76 @@ func (k *fakeKnot) recordsOf(did syntax.DID) []tapc.RecordEventData {
 		out = append(out, tapc.RecordEventData{Did: did, Collection: syntax.NSID(collection), Rkey: syntax.RecordKey(rkey), Rev: "rev", Action: tapc.RecordCreateAction, Record: raw})
 	}
 	return out
+}
+
+// the one place the fakes decide privacy, whatever form a manifest was stored in. one that
+// doesn't decode counts as private, so a malformed fixture can't leak
+func privateManifest(value any) bool {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return true
+	}
+	var m struct {
+		Visibility *string `json:"visibility"`
+	}
+	return json.Unmarshal(raw, &m) != nil || m.Visibility != nil && *m.Visibility == "private"
+}
+
+func (k *fakeKnot) repoPrivate(did syntax.DID) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.privateLocked(did)
+}
+
+func (k *fakeKnot) privateLocked(did syntax.DID) bool {
+	manifest, ok := k.records[did.String()+"|"+org_tangled.RepoManifestNSID+"|"+knotclient.ManifestRkey]
+	return ok && privateManifest(manifest)
+}
+
+func TestFakeFeedsCannotCarryAPrivateRepo(t *testing.T) {
+	public := manifestRecord(testOwner, "repo", "")
+	private := public
+	private.Visibility = ptr("private")
+	forms := map[string]any{
+		"value":   private,
+		"pointer": &private,
+		"map":     map[string]any{"$type": org_tangled.RepoManifestNSID, "visibility": "private"},
+		"json":    json.RawMessage(`{"visibility":"private"}`),
+		"garbled": map[string]any{"visibility": 1},
+	}
+	for name, manifest := range forms {
+		t.Run(name, func(t *testing.T) {
+			k := newFakeKnot(t)
+			k.put(testRepoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, public)
+			k.put(testRepoDid, org_tangled.GraphCollaboratorNSID, testBob.String(), map[string]string{"createdAt": "2026-01-01T00:00:00Z"})
+			if got := k.recordsOf(testRepoDid); len(got) != 2 {
+				t.Fatalf("public backfill has %d records, want 2", len(got))
+			}
+			j := newFakeJetstream(t)
+			j.private = k.repoPrivate
+			j.collaborator(testRepoDid, testBob, opCreate)
+
+			k.put(testRepoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, manifest)
+			if got := k.recordsOf(testRepoDid); len(got) != 0 {
+				t.Fatalf("private backfill emitted %d records", len(got))
+			}
+			for emit, send := range map[string]func(){
+				"collaborator": func() { j.collaborator(testRepoDid, testBob, opCreate) },
+				"manifest":     func() { j.manifest(testRepoDid, public) },
+				"new manifest": func() { newFakeJetstream(t).manifest(testRepoDid, manifest) },
+			} {
+				if !panics(send) {
+					t.Errorf("the firehose carried a private repo's %s", emit)
+				}
+			}
+		})
+	}
+}
+
+func panics(f func()) (panicked bool) {
+	defer func() { panicked = recover() != nil }()
+	f()
+	return false
 }
 
 type node struct {

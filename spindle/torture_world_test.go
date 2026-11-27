@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -199,6 +200,9 @@ func newTortureWorld(r *tortureRun) *tortureWorld {
 		admission: config.AdmissionOpen,
 	}
 	w.js = newFakeJetstream(t)
+	w.js.private = func(did syntax.DID) bool {
+		return slices.ContainsFunc(w.knots, func(k *tortureKnot) bool { return k.repoPrivate(did) })
+	}
 	w.hyd = &fakeHydrant{}
 	w.hyd.onTrack = func(did syntax.DID) {
 		if w.hyd.repoStatus(did) != synced(did).Status {
