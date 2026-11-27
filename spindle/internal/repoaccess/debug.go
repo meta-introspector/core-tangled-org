@@ -30,7 +30,7 @@ func (a *Access) DebugKeyForRun(ctx context.Context, run models.DebugRun, key []
 func (a *Access) debugKey(ctx context.Context, run models.DebugRun, fenced bool, key []byte, keysOf func(context.Context, syntax.DID) ([][]byte, error)) (DebugGrant, error) {
 	did := run.Repo
 	s, err := a.authority(ctx, did, "", false)
-	if err != nil {
+	if err != nil || !a.admitted(s.repo.Owner) {
 		return DebugGrant{}, ErrRefused
 	}
 	if fenced && (run.Private && (run.Owner != s.repo.Owner || !s.private) || s.private && !run.Private) {
@@ -82,7 +82,7 @@ func (g DebugGrant) Renew(ctx context.Context) (time.Time, error) {
 		return time.Time{}, ErrRefused
 	}
 	member, err := s.access.authority(ctx, s.repo.RepoDid, s.actor, true)
-	if err != nil || !sameAuthority(s, member) || !s.access.now().Before(member.until) {
+	if err != nil || !s.access.admitted(member.repo.Owner) || !sameAuthority(s, member) || !s.access.now().Before(member.until) {
 		return time.Time{}, ErrRefused
 	}
 	return member.until, nil

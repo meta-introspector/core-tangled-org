@@ -50,6 +50,9 @@ func (a *Access) admitRun(ctx context.Context, did, actor, coActor syntax.DID, m
 	if err != nil {
 		return RunGrant{}, err
 	}
+	if !a.admitted(s.repo.Owner) {
+		return RunGrant{}, db.ErrOwnerPaused
+	}
 	if !a.now().Before(s.until) {
 		return RunGrant{}, ErrAuthorityUnavailable
 	}

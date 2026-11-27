@@ -91,18 +91,25 @@ func (a *Access) ListWebhooks(g SettingsGrant) ([]models.Webhook, error) {
 	return hooks, err
 }
 
+func (a *Access) webhookHistory(ctx context.Context, s scope) (private, legacyPublic bool) {
+	wasPrivate, err := a.db.WasPrivate(ctx, s.repo.RepoDid)
+	return s.private || (err == nil && wasPrivate && a.liveKnownHistoryMember(ctx, s.repo.RepoDid, s.actor, s.repo.Owner, true)), err == nil && !wasPrivate
+}
+
 func (a *Access) WebhookDeliveries(g SettingsGrant, ids []int64, limit int) ([]models.WebhookDelivery, error) {
 	if !g.scope.valid(a, org_tangled.WebhookListWebhookDeliveriesNSID) {
 		return nil, ErrRefused
 	}
-	return a.db.GetWebhookDeliveriesForWebhooks(g.scope.repo.RepoDid, ids, limit)
+	private, legacyPublic := a.webhookHistory(context.Background(), g.scope)
+	return a.db.GetScopedWebhookDeliveries(g.scope.repo.RepoDid, ids, limit, private, legacyPublic)
 }
 
 func (a *Access) RetryDelivery(ctx context.Context, g SettingsGrant, hookID int64, deliveryID string) error {
-	if !g.scope.valid(a, org_tangled.WebhookRetryWebhookDeliveryNSID) || a.ops.Redeliver == nil {
+	s := g.scope
+	if !s.valid(a, org_tangled.WebhookRetryWebhookDeliveryNSID) || a.ops.Redeliver == nil {
 		return ErrRefused
 	}
-	hook, err := a.webhook(g.scope, hookID)
+	hook, err := a.webhook(s, hookID)
 	if err != nil {
 		return err
 	}
@@ -110,5 +117,20 @@ func (a *Access) RetryDelivery(ctx context.Context, g SettingsGrant, hookID int6
 	if err != nil || delivery.WebhookId != hook.Id {
 		return ErrDeliveryNotFound
 	}
-	return a.ops.Redeliver(context.WithoutCancel(ctx), *hook, *delivery)
+	private, legacyPublic := a.webhookHistory(ctx, s)
+	restricted := delivery.PrivateCapture != nil && *delivery.PrivateCapture || delivery.PrivateCapture == nil && !legacyPublic
+	if restricted && !private {
+		return ErrDeliveryNotFound
+	}
+	check := func(ctx context.Context) error {
+		current, err := a.authority(ctx, s.repo.RepoDid, s.actor, true)
+		if err != nil || !sameAuthority(s, current) {
+			return ErrRefused
+		}
+		if restricted && !current.private && !a.liveKnownHistoryMember(ctx, current.repo.RepoDid, current.actor, current.repo.Owner, true) {
+			return ErrRefused
+		}
+		return nil
+	}
+	return a.ops.Redeliver(context.WithoutCancel(ctx), *hook, *delivery, check)
 }

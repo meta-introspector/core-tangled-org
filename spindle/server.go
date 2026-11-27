@@ -223,7 +223,6 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 		db:         d,
 		l:          logger,
 		n:          &n,
-		wh:         webhook.New(d, cfg.Server.Dev, pauseGate(d, &cfg.Server)),
 		metrics:    metrics,
 		engs:       engines,
 		cfg:        cfg,
@@ -355,6 +354,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 	spindle.res = idresolver.DefaultResolver(cfg.Server.PlcUrl)
 	guarded := knotclient.HTTPClient(cfg.Server.Dev)
 	spindle.knots = knotclient.New(idresolver.DocumentDirectory(cfg.Server.PlcUrl), guarded, cfg.Server.Dev).SignedBy(signer)
+	spindle.wh = webhook.New(d, cfg.Server.Dev, pauseGate(d, &cfg.Server), webhook.WithSendAuthority(spindle.repoAccess().DeliveryWebhook))
 	spindle.scheduler = newPipelineScheduler(spindle)
 
 	err = e.AddSpindle(rbacDomain)
@@ -965,7 +965,7 @@ func (s *Spindle) XrpcRouter() http.Handler {
 		Retry:             s.retryPipelineGranted,
 		Approve:           s.approvePipelineGranted,
 		Definitions:       s.scopedWorkflowDefinitions,
-		Redeliver:         s.wh.Redeliver,
+		Redeliver:         s.wh.RedeliverAuthorized,
 		Vault:             s.vault,
 		Artifacts:         s.reader,
 		Notifier:          s.n,

@@ -189,7 +189,7 @@ func (a *Access) Settings(ctx context.Context, did syntax.DID, p Principal, meth
 	if err != nil {
 		return SettingsGrant{}, err
 	}
-	if !s.private {
+	if !s.private && method != org_tangled.WebhookListWebhookDeliveriesNSID && method != org_tangled.WebhookRetryWebhookDeliveryNSID {
 		wasPrivate, err := a.db.WasPrivate(ctx, did)
 		if err != nil || wasPrivate && !a.liveKnownHistoryMember(ctx, did, s.actor, s.repo.Owner, true) {
 			return SettingsGrant{}, ErrRefused
@@ -445,7 +445,7 @@ func (a *Access) active(repo *db.Repo, actor syntax.DID) bool {
 		return false
 	}
 	wiping, err := a.db.WipeExists(repo.RepoDid)
-	return err == nil && !wiping && a.admitted(repo.Owner) && (actor == repo.Owner || actorClear(a.db, actor))
+	return err == nil && !wiping && (actor == repo.Owner || actorClear(a.db, actor))
 }
 
 func (a *Access) manifest(ctx context.Context, did syntax.DID) (knotclient.Knot, *db.Repo, bool, error) {

@@ -91,7 +91,7 @@ func (x *testXrpc) configured() *Xrpc {
 		}
 	}
 	if x.Webhooks != nil {
-		ops.Redeliver = x.Webhooks.Redeliver
+		ops.Redeliver = x.Webhooks.RedeliverAuthorized
 	}
 	qs := x.QuotaStore
 	if qs == nil && x.Db != nil {

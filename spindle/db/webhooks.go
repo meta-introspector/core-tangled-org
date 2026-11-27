@@ -221,9 +221,9 @@ func (d *DB) addWebhookDelivery(delivery *models.WebhookDelivery, dropped bool) 
 
 	result, err := d.Exec(
 		`insert into webhook_deliveries (
-			webhook_id, event, delivery_id, url, request_body, response_code, response_body, success
+			webhook_id, event, delivery_id, url, request_body, response_code, response_body, success, private_capture
 		 ) select id, :event, :delivery_id, :url, case when deleted = 0 then :request_body end,
-		          :response_code, :response_body, :success
+		          :response_code, :response_body, :success, :private_capture
 		   from webhooks where id = :webhook_id and (deleted = 0 or :dropped)`,
 		sql.Named("webhook_id", delivery.WebhookId),
 		sql.Named("event", delivery.Event),
@@ -233,6 +233,7 @@ func (d *DB) addWebhookDelivery(delivery *models.WebhookDelivery, dropped bool) 
 		sql.Named("response_code", delivery.ResponseCode),
 		sql.Named("response_body", delivery.ResponseBody),
 		sql.Named("success", success),
+		sql.Named("private_capture", delivery.PrivateCapture),
 		sql.Named("dropped", dropped),
 	)
 	if err != nil {
@@ -250,7 +251,7 @@ func (d *DB) addWebhookDelivery(delivery *models.WebhookDelivery, dropped bool) 
 	return nil
 }
 
-const deliveryColumns = `id, webhook_id, event, delivery_id, url, request_body, response_code, response_body, success, created_at`
+const deliveryColumns = `id, webhook_id, event, delivery_id, url, request_body, response_code, response_body, success, created_at, private_capture`
 
 func scanDelivery(row interface{ Scan(...any) error }) (*models.WebhookDelivery, error) {
 	var dv models.WebhookDelivery
@@ -270,6 +271,7 @@ func scanDelivery(row interface{ Scan(...any) error }) (*models.WebhookDelivery,
 		&responseBody,
 		&success,
 		&createdAt,
+		&dv.PrivateCapture,
 	); err != nil {
 		return nil, err
 	}
@@ -291,6 +293,10 @@ func scanDelivery(row interface{ Scan(...any) error }) (*models.WebhookDelivery,
 }
 
 func (d *DB) GetWebhookDeliveriesForWebhooks(repoDid syntax.DID, webhookIds []int64, perWebhook int) ([]models.WebhookDelivery, error) {
+	return d.GetScopedWebhookDeliveries(repoDid, webhookIds, perWebhook, true, true)
+}
+
+func (d *DB) GetScopedWebhookDeliveries(repoDid syntax.DID, webhookIds []int64, perWebhook int, private, legacyPublic bool) ([]models.WebhookDelivery, error) {
 	if len(webhookIds) == 0 {
 		return nil, nil
 	}
@@ -303,16 +309,17 @@ func (d *DB) GetWebhookDeliveriesForWebhooks(repoDid syntax.DID, webhookIds []in
 	for _, id := range webhookIds {
 		args = append(args, id)
 	}
-	args = append(args, perWebhook)
+	args = append(args, private, legacyPublic, perWebhook)
 
 	rows, err := d.Query(
 		`select `+deliveryColumns+` from (
 		   select d.id, d.webhook_id, d.event, d.delivery_id, d.url, d.request_body,
-		          d.response_code, d.response_body, d.success, d.created_at,
+		          d.response_code, d.response_body, d.success, d.created_at, d.private_capture,
 		          row_number() over (partition by d.webhook_id order by d.id desc) as rn
 		   from webhook_deliveries d
 		   join webhooks w on w.id = d.webhook_id
 		   where w.repo_did = ? and w.id in (`+placeholders+`)
+		     and (? or d.private_capture = 0 or (d.private_capture is null and ?))
 		 ) where rn <= ?
 		 order by webhook_id, id desc`,
 		args...,

@@ -61,16 +61,17 @@ func (w *Webhook) HasEvent(event WebhookEvent) bool {
 }
 
 type WebhookDelivery struct {
-	Id           int64
-	WebhookId    int64
-	Event        string
-	DeliveryId   string // UUID for tracking
-	Url          string
-	RequestBody  string
-	ResponseCode int
-	ResponseBody string
-	Success      bool
-	CreatedAt    time.Time
+	Id             int64
+	WebhookId      int64
+	Event          string
+	DeliveryId     string // UUID for tracking
+	Url            string
+	RequestBody    string
+	ResponseCode   int
+	ResponseBody   string
+	Success        bool
+	CreatedAt      time.Time
+	PrivateCapture *bool `json:"-"`
 }
 
 // WebhookPayload represents the webhook payload structure

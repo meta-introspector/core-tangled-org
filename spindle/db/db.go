@@ -1483,6 +1483,11 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 	}); err != nil {
 		return err
 	}
+	if err := orm.RunMigration(conn, logger, "webhook-delivery-provenance", func(tx *sql.Tx) error {
+		return addColumnIfMissing(tx, "webhook_deliveries", "private_capture", "integer")
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 

@@ -33,12 +33,12 @@ var (
 	ErrNotifyBusy          = errors.New("too many events in flight")
 	// anonymous reads can reach the knot, they're limited per repo for that
 	ErrDefinitionsBusy = errors.New("too many workflow definition reads for this repo, try again shortly")
-	ErrOwnerPaused     = errors.New("this owner isn't admitted on this spindle right now, so nothing runs or is sent for their repos")
+	ErrOwnerPaused     = db.ErrOwnerPaused
 	ErrNotRetryable    = errors.New("the pipeline was never approved or was stored without a spec to rerun")
 )
 
 func writeOwnerPaused(w http.ResponseWriter) {
-	writeError(w, xrpcerr.XrpcError{Tag: "OwnerPaused", Message: ErrOwnerPaused.Error()}, http.StatusForbidden)
+	writeError(w, xrpcerr.XrpcError{Tag: "OwnerPaused", Message: "this owner isn't admitted on this spindle right now, so nothing runs or is sent for their repos"}, http.StatusForbidden)
 }
 
 // the cap lives here because json handlers decode straight off the body

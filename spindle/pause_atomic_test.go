@@ -3,10 +3,10 @@ package spindle
 import (
 	"context"
 	"errors"
+	"tangled.org/core/spindle/db"
 	"testing"
 	"time"
 
-	"tangled.org/core/spindle/internal/repoaccess"
 	"tangled.org/core/spindle/models"
 	pipelinecodec "tangled.org/core/spindle/pipeline"
 	"tangled.org/core/workflow"
@@ -62,8 +62,8 @@ func TestPausedManualTriggerRefusesBeforeAnyCheckout(t *testing.T) {
 	fetches := e.w.gitFetches.Load()
 
 	_, err := e.n.s.TriggerManual(context.Background(), testBob, testRepoDid, sha, "", nil, nil)
-	if !errors.Is(err, repoaccess.ErrRefused) {
-		t.Fatalf("err = %v, want repository refusal", err)
+	if !errors.Is(err, db.ErrOwnerPaused) {
+		t.Fatalf("err = %v, want OwnerPaused", err)
 	}
 	if got := e.w.gitFetches.Load(); got != fetches {
 		t.Fatalf("%d git fetches for a paused manual trigger, want none", got-fetches)

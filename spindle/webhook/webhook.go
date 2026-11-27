@@ -64,13 +64,14 @@ type hostQueue struct {
 var ErrPaused = errors.New("the repo's owner is paused")
 
 type Service struct {
-	db     *db.DB
-	logger *slog.Logger
-	client *http.Client
-	limits deliveryLimits
-	send   func(deliveryJob)
-	paused func(syntax.DID) (bool, error)
-	wg     sync.WaitGroup
+	db        *db.DB
+	logger    *slog.Logger
+	client    *http.Client
+	limits    deliveryLimits
+	send      func(deliveryJob)
+	paused    func(syntax.DID) (bool, error)
+	authorize func(context.Context, syntax.DID, syntax.DID, string, bool, int64) (*models.Webhook, error)
+	wg        sync.WaitGroup
 
 	mu      sync.Mutex
 	hosts   map[string]*hostQueue
@@ -83,6 +84,10 @@ type Option func(*Service)
 
 func WithGate(paused func(syntax.DID) (bool, error)) Option {
 	return func(s *Service) { s.paused = paused }
+}
+
+func WithSendAuthority(check func(context.Context, syntax.DID, syntax.DID, string, bool, int64) (*models.Webhook, error)) Option {
+	return func(s *Service) { s.authorize = check }
 }
 
 func New(database *db.DB, dev bool, opts ...Option) *Service {
@@ -130,7 +135,7 @@ func (s *Service) FirePush(ctx context.Context, repo *db.Repo, committerDid, ref
 		userAgent = "Tangled-Hook/" + newSha[:7]
 	}
 	for _, webhook := range webhooks {
-		s.dispatch(webhook, deliveryJob{ctx: ctx, event: string(models.WebhookEventPush), repoFullName: payload.Repository.FullName, userAgent: userAgent, payload: payloadBytes})
+		s.dispatch(webhook, deliveryJob{ctx: ctx, owner: repo.Owner, knot: repo.Knot, event: string(models.WebhookEventPush), repoFullName: payload.Repository.FullName, userAgent: userAgent, payload: payloadBytes})
 	}
 }
 
@@ -154,7 +159,7 @@ func (s *Service) FireRename(ctx context.Context, actor syntax.DID, repo *db.Rep
 	}
 
 	for _, webhook := range webhooks {
-		s.dispatch(webhook, deliveryJob{ctx: ctx, event: string(models.WebhookEventRepoRenamed), repoFullName: payload.Repository.FullName, userAgent: "Tangled-Hook/rename", payload: payloadBytes})
+		s.dispatch(webhook, deliveryJob{ctx: ctx, owner: repo.Owner, knot: repo.Knot, event: string(models.WebhookEventRepoRenamed), repoFullName: payload.Repository.FullName, userAgent: "Tangled-Hook/rename", payload: payloadBytes})
 	}
 }
 
@@ -179,13 +184,17 @@ func (s *Service) FirePullRequest(ctx context.Context, event models.WebhookEvent
 	}
 
 	for _, webhook := range webhooks {
-		s.dispatch(webhook, deliveryJob{ctx: ctx, event: string(event), repoFullName: payload.Repository.FullName, userAgent: "Tangled-Hook/pull_request", payload: payloadBytes})
+		s.dispatch(webhook, deliveryJob{ctx: ctx, owner: repo.Owner, knot: repo.Knot, event: string(event), repoFullName: payload.Repository.FullName, userAgent: "Tangled-Hook/pull_request", payload: payloadBytes})
 	}
 }
 
 // Redeliver re-sends a stored delivery via the live send-and-record path,
 // signing with the webhook's current secret.
 func (s *Service) Redeliver(ctx context.Context, webhook models.Webhook, prev models.WebhookDelivery) error {
+	return s.RedeliverAuthorized(ctx, webhook, prev, nil)
+}
+
+func (s *Service) RedeliverAuthorized(ctx context.Context, webhook models.Webhook, prev models.WebhookDelivery, check func(context.Context) error) error {
 	if paused, err := s.isPaused(webhook.RepoDid); err != nil {
 		return err
 	} else if paused {
@@ -203,7 +212,7 @@ func (s *Service) Redeliver(ctx context.Context, webhook models.Webhook, prev mo
 	}
 	_ = json.Unmarshal([]byte(prev.RequestBody), &meta)
 
-	return s.dispatch(*current, deliveryJob{ctx: ctx, event: prev.Event, repoFullName: meta.Repository.FullName, userAgent: "Tangled-Hook/retry", payload: []byte(prev.RequestBody)})
+	return s.dispatch(*current, deliveryJob{ctx: ctx, event: prev.Event, repoFullName: meta.Repository.FullName, userAgent: "Tangled-Hook/retry", payload: []byte(prev.RequestBody), retry: true, capture: prev.PrivateCapture, check: check})
 }
 
 func (s *Service) liveWebhook(id int64, event models.WebhookEvent) (*models.Webhook, error) {
@@ -270,6 +279,13 @@ func buildRepository(repo *db.Repo) models.WebhookRepository {
 type deliveryJob struct {
 	ctx          context.Context
 	webhookID    int64
+	repo         syntax.DID
+	owner        syntax.DID
+	knot         string
+	private      bool
+	capture      *bool
+	retry        bool
+	check        func(context.Context) error
 	url          string
 	event        string
 	repoFullName string
@@ -287,6 +303,17 @@ func hostOf(raw string) string {
 
 func (s *Service) dispatch(webhook models.Webhook, job deliveryJob) error {
 	job.webhookID = webhook.Id
+	job.repo = webhook.RepoDid
+	if s.authorize != nil {
+		private, err := s.db.RepoPrivacy(job.ctx, webhook.RepoDid)
+		if err != nil || private == nil {
+			return errors.New("delivery authorization unavailable")
+		}
+		job.private = *private
+		if !job.retry {
+			job.capture = private
+		}
+	}
 	job.url = webhook.Url
 	// the caller's ctx dies on return, but a queued delivery still has to go out
 	job.ctx = context.WithoutCancel(job.ctx)
@@ -378,12 +405,35 @@ func (s *Service) Close(ctx context.Context) {
 
 func (job deliveryJob) delivery() *models.WebhookDelivery {
 	return &models.WebhookDelivery{
-		WebhookId:   job.webhookID,
-		Event:       job.event,
-		DeliveryId:  uuid.New().String(),
-		Url:         job.url,
-		RequestBody: string(job.payload),
+		WebhookId:      job.webhookID,
+		Event:          job.event,
+		DeliveryId:     uuid.New().String(),
+		Url:            job.url,
+		RequestBody:    string(job.payload),
+		PrivateCapture: job.capture,
 	}
+}
+
+func (s *Service) authorizedWebhook(job deliveryJob) (*models.Webhook, error) {
+	event := models.WebhookEvent(job.event)
+	ctx, cancel := context.WithTimeout(job.ctx, deliveryTimeout)
+	defer cancel()
+	if job.check != nil && job.check(ctx) != nil {
+		return nil, errors.New("delivery authorization unavailable")
+	}
+	if s.authorize == nil {
+		return s.liveWebhook(job.webhookID, event)
+	}
+	hook, err := s.authorize(ctx, job.repo, job.owner, job.knot, job.private, job.webhookID)
+	switch {
+	case err != nil || hook == nil:
+		return nil, errors.New("delivery authorization unavailable")
+	case !hook.Active:
+		return nil, ErrDisabled
+	case !hook.HasEvent(event):
+		return nil, ErrUnsubscribed
+	}
+	return hook, nil
 }
 
 func (s *Service) sendWebhook(job deliveryJob) {
@@ -404,7 +454,7 @@ func (s *Service) sendWebhook(job deliveryJob) {
 	}
 
 	err := retry.Do(func() error {
-		webhook, err := s.liveWebhook(job.webhookID, models.WebhookEvent(job.event))
+		webhook, err := s.authorizedWebhook(job)
 		if err != nil {
 			drop = err
 			return nil

@@ -309,7 +309,7 @@ func TestPullRequestPipelineSkipsBannedRepo(t *testing.T) {
 	}
 	e.ticketAs(pullRkey, "open", testBob, opCreate)
 	e.patchAs(patchOne, pullRkey, sha, testBob)
-	e.sink.expect(t, 1)
+	e.sink.expect(t, 0)
 	expectPRPipelines(t, e.n, 0)
 }
 

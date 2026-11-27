@@ -28,7 +28,7 @@ type Operations struct {
 	Retry                               func(context.Context, RunGrant, models.PipelineId, []string) (models.PipelineId, error)
 	Approve                             func(context.Context, RunGrant, models.PipelineId) error
 	Definitions                         func(context.Context, db.Repo, string, bool) ([]*models.WorkflowDefinition, error)
-	Redeliver                           func(context.Context, models.Webhook, models.WebhookDelivery) error
+	Redeliver                           func(context.Context, models.Webhook, models.WebhookDelivery, func(context.Context) error) error
 	Vault                               secrets.Manager
 	Artifacts                           artifactstore.Reader
 	Notifier                            *notifier.Notifier
