@@ -1195,7 +1195,7 @@ impl World {
             .unwrap()
             .body()
             .unwrap();
-        self.open_indexer_record(
+        self.open_social_record(
             repo,
             RecordAddress::new(blocks_collection(), RecordRkey::new(BLOCKS_RKEY).unwrap()),
             blocks,
@@ -1210,11 +1210,45 @@ impl World {
                 .unwrap();
             let address =
                 RecordAddress::new(allow_collection(), allow_rkey(indexer.did()).unwrap());
-            self.open_indexer_record(repo, address, body, IndexerAllow, editor, number as u32 + 1);
+            self.open_social_record(repo, address, body, IndexerAllow, editor, number as u32 + 1);
         }
     }
 
-    fn open_indexer_record<B: knot_cobs::SocialBody>(
+    // opens the manifest the way createRepo does, which lets a publish go through the real route
+    pub fn open_manifest(
+        &self,
+        repo: &RepoDid,
+        name: &str,
+        visibility: knot_types::Visibility,
+    ) -> String {
+        use knot_record::manifest::{
+            MANIFEST_RKEY, ManifestMeta, ManifestRecord, manifest_collection,
+        };
+
+        let meta = ManifestMeta {
+            visibility: Some(visibility),
+            ..ManifestMeta::default()
+        };
+        let body = ManifestRecord::new(
+            owner_did(),
+            RepoName::new(name).unwrap(),
+            meta,
+            UnixSeconds::new(1_000),
+            owner(),
+        )
+        .unwrap()
+        .body()
+        .unwrap();
+        let address = RecordAddress::new(
+            manifest_collection(),
+            RecordRkey::new(MANIFEST_RKEY).unwrap(),
+        );
+        let version = body.cid().to_string();
+        self.open_social_record(repo, address, body, knot_cobs::Manifest, &owner(), 1);
+        version
+    }
+
+    fn open_social_record<B: knot_cobs::SocialBody>(
         &self,
         repo: &RepoDid,
         address: RecordAddress,
@@ -2013,7 +2047,8 @@ pub type Answer = (StatusCode, Vec<(String, String)>, String);
 pub const NO_DATE: &[&str] = &["date"];
 pub const NO_DATE_OR_LENGTH: &[&str] = &["date", "content-length"];
 
-// swaps blank out what names the repo so a hidden repo's answer can be compared with a missing one
+// swaps blank out what mentions the repo, which lets a hidden repo's answer be compared
+// with a missing one
 pub fn answer_of(
     status: StatusCode,
     headers: &HeaderMap,
