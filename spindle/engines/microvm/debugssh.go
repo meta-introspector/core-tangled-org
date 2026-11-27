@@ -228,7 +228,14 @@ func (e *Engine) debugSessionCheck(ctx context.Context, jobID string, key gossh.
 	check := func(ctx context.Context) (time.Time, error) {
 		started := time.Now()
 		live, ok := e.lookupDebugTarget(jobID)
-		if !ok || live.agent != target.agent || !e.keyMayDebug(ctx, live, key) {
+		if !ok || live.agent != target.agent {
+			return time.Time{}, fmt.Errorf("debug session unavailable")
+		}
+		if live.keyCheck != nil {
+			if err := live.keyCheck(ctx, key.Marshal()); err != nil {
+				return time.Time{}, err
+			}
+		} else if !e.keyMayDebug(ctx, live, key) {
 			return time.Time{}, fmt.Errorf("debug session unavailable")
 		}
 		return started.Add(authoritylease.Lifetime), nil
@@ -242,7 +249,7 @@ func (e *Engine) debugSessionCheck(ctx context.Context, jobID string, key gossh.
 // a mill-bound check wins, otherwise the spindle that owns the repo rows decides
 func (e *Engine) keyMayDebug(ctx context.Context, target debugTarget, key ssh.PublicKey) bool {
 	if target.keyCheck != nil {
-		return target.keyCheck(ctx, key.Marshal())
+		return target.keyCheck(ctx, key.Marshal()) == nil
 	}
 	authorizer := e.debugAuth.Load()
 	if authorizer == nil {

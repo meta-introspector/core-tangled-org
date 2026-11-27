@@ -581,7 +581,7 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 		}
 	}
 	if binder, ok := realEngine.(engine.WorkflowDebugKeyBinder); ok && e.debugKeys != nil {
-		if err := binder.BindWorkflowDebugKeys(wf, e.debugKeys.ForLease(rs.GetLeaseId())); err != nil {
+		if err := binder.BindWorkflowDebugKeys(wf, e.debugKeys.LeaseCheck(rs.GetLeaseId())); err != nil {
 			rejectError("bind workflow debug keys: ", err, millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE)
 			return
 		}

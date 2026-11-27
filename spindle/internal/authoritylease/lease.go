@@ -2,6 +2,7 @@ package authoritylease
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -15,12 +16,17 @@ func Watch(parent context.Context, until time.Time, now func() time.Time, check 
 	}
 	go func() {
 		defer cancel()
+		var retry time.Duration
 		for ctx.Err() == nil {
 			remaining := until.Sub(now())
 			if remaining <= 0 {
 				return
 			}
-			timer := time.NewTimer(min(remaining/2, Lifetime/2))
+			delay := min(remaining/2, Lifetime/2)
+			if retry > 0 {
+				delay = min(remaining, retry)
+			}
+			timer := time.NewTimer(delay)
 			select {
 			case <-ctx.Done():
 				timer.Stop()
@@ -29,10 +35,17 @@ func Watch(parent context.Context, until time.Time, now func() time.Time, check 
 			}
 			deadline := time.AfterFunc(until.Sub(now()), cancel)
 			next, err := check(ctx)
-			if !deadline.Stop() || err != nil {
+			if !deadline.Stop() || !now().Before(until) {
 				return
 			}
-			until = next
+			if errors.Is(err, ErrUnavailable) {
+				retry = min(time.Second, max(100*time.Millisecond, retry*2))
+				continue
+			}
+			if err != nil {
+				return
+			}
+			retry, until = 0, next
 		}
 	}()
 	return ctx, cancel

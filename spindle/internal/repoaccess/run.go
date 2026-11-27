@@ -224,7 +224,7 @@ type QueueClaim struct {
 }
 
 func (a *Access) NextJob(ctx context.Context, running map[string]int) (*QueueClaim, error) {
-	job, err := a.db.ClaimJob(ctx, running)
+	job, err := a.db.ClaimJobAt(ctx, running, a.now())
 	if err != nil || job == nil {
 		return nil, err
 	}
@@ -285,7 +285,7 @@ func (g RunGrant) Job() *db.JobRow {
 func (g RunGrant) Watch(ctx context.Context) (context.Context, context.CancelFunc) {
 	if g.Private() {
 		return authoritylease.Watch(ctx, g.scope.until, g.scope.access.now, func(ctx context.Context) (time.Time, error) {
-			next, err := g.Renew(ctx)
+			next, err := g.Renew(leaseRenewal(ctx))
 			return next.scope.until, err
 		})
 	}
@@ -301,16 +301,16 @@ func (a *Access) DeferClaim(ctx context.Context, id int64, n *notifier.Notifier)
 	if err != nil {
 		return err
 	}
-	now := time.Now()
+	now := a.now()
 	first := now
 	if firstNS != 0 {
 		first = time.Unix(0, firstNS)
 	}
-	deadline := first.Add(2 * time.Minute)
-	if !now.Before(deadline) || attempts >= 7 {
+	deadline := first.Add(10 * time.Minute)
+	if !now.Before(deadline) {
 		return a.db.FinishJobClaim(ctx, id, "repository authorization unavailable after retries", n)
 	}
-	due := now.Add(time.Second << min(attempts, 5))
+	due := now.Add(time.Second << min(attempts, 6))
 	if due.After(deadline) {
 		due = deadline
 	}

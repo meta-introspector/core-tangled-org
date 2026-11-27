@@ -230,7 +230,7 @@ type workflowState struct {
 	Actor                        string // who pushed or triggered the run, can be empty on old records
 	QuotaStore                   quota.ReservationStore
 	// set on executors, where the mill judges the key
-	DebugKeys              func(ctx context.Context, key []byte) bool
+	DebugKeys              func(ctx context.Context, key []byte) error
 	StartedAt              time.Time // when the VM booted, for the max-lifetime cap
 	ResourceUsage          *engine.WorkflowResourceUsage
 	ResourceUsageAvailable bool

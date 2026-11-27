@@ -16,7 +16,7 @@ const debugKeyHolderCap = 20
 
 type DebugGrant struct {
 	scope   scope
-	matches func(context.Context) bool
+	matches func(context.Context) (bool, error)
 }
 
 func (a *Access) DebugKey(ctx context.Context, did syntax.DID, key []byte, keysOf func(context.Context, syntax.DID) ([][]byte, error)) (DebugGrant, error) {
@@ -29,16 +29,17 @@ func (a *Access) DebugKeyForRun(ctx context.Context, run models.DebugRun, key []
 
 func (a *Access) debugKey(ctx context.Context, run models.DebugRun, fenced bool, key []byte, keysOf func(context.Context, syntax.DID) ([][]byte, error)) (DebugGrant, error) {
 	did := run.Repo
-	s, err := a.authority(ctx, did, "", false)
-	if err != nil || !a.admitted(s.repo.Owner) {
+	repo, err := a.db.GetRepoByDid(did)
+	if err != nil {
 		return DebugGrant{}, ErrRefused
 	}
-	if fenced && (run.Private && (run.Owner != s.repo.Owner || !s.private) || s.private && !run.Private) {
+	private, err := a.db.IsRepoPrivate(did)
+	if err != nil {
 		return DebugGrant{}, ErrRefused
 	}
-	candidates := []string{s.repo.Owner.String()}
-	if s.private {
-		keys, err := a.knots.SomeRecordKeys(ctx, knotclient.Knot{Host: s.repo.Knot}, did, org_tangled.GraphCollaboratorNSID, debugKeyHolderCap)
+	candidates := []string{repo.Owner.String()}
+	if private {
+		keys, err := a.knots.SomeRecordKeys(ctx, knotclient.Knot{Host: repo.Knot}, did, org_tangled.GraphCollaboratorNSID, debugKeyHolderCap)
 		if err == nil {
 			candidates = append(candidates, keys...)
 		}
@@ -61,28 +62,45 @@ func (a *Access) debugKey(ctx context.Context, run models.DebugRun, fenced bool,
 			continue
 		}
 		seen[actor] = true
-		matches := func(ctx context.Context) bool {
+		matches := func(ctx context.Context) (bool, error) {
 			keys, err := keysOf(ctx, actor)
-			return err == nil && slices.ContainsFunc(keys, func(k []byte) bool { return bytes.Equal(k, key) })
+			if err != nil {
+				return false, err
+			}
+			return slices.ContainsFunc(keys, func(k []byte) bool { return bytes.Equal(k, key) }), nil
 		}
-		if !matches(ctx) {
+		if ok, _ := matches(ctx); !ok {
 			continue
 		}
 		member, err := a.authority(ctx, did, actor, true)
-		if err == nil && sameAuthority(s, member) && a.now().Before(member.until) {
-			return DebugGrant{scope: member, matches: matches}, nil
+		if err != nil || !a.admitted(member.repo.Owner) || !a.now().Before(member.until) {
+			continue
 		}
+		if fenced && (run.Private != member.private || run.Private && run.Owner != member.repo.Owner) {
+			return DebugGrant{}, ErrRefused
+		}
+		return DebugGrant{scope: member, matches: matches}, nil
 	}
 	return DebugGrant{}, ErrRefused
 }
 
 func (g DebugGrant) Renew(ctx context.Context) (time.Time, error) {
 	s := g.scope
-	if s.access == nil || g.matches == nil || !g.matches(ctx) {
+	if s.access == nil || g.matches == nil {
 		return time.Time{}, ErrRefused
 	}
-	member, err := s.access.authority(ctx, s.repo.RepoDid, s.actor, true)
-	if err != nil || !s.access.admitted(member.repo.Owner) || !sameAuthority(s, member) || !s.access.now().Before(member.until) {
+	ok, err := g.matches(ctx)
+	if err != nil {
+		return time.Time{}, authorityFailure(err)
+	}
+	if !ok {
+		return time.Time{}, ErrRefused
+	}
+	member, err := s.access.authority(leaseRenewal(ctx), s.repo.RepoDid, s.actor, true)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if !s.access.admitted(member.repo.Owner) || !sameAuthority(s, member) || !s.access.now().Before(member.until) {
 		return time.Time{}, ErrRefused
 	}
 	return member.until, nil

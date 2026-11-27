@@ -10,9 +10,11 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
+	"golang.org/x/sync/singleflight"
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
+	"tangled.org/core/spindle/internal/authoritylease"
 	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/observability"
 	"tangled.org/core/xrpc/serviceauth"
@@ -24,7 +26,7 @@ var (
 	ErrOtherSpindle = fmt.Errorf("the repo names another spindle: %w", ErrRefused)
 )
 
-var ErrAuthorityUnavailable = fmt.Errorf("temporary repository authorization failure: %w", ErrRefused)
+var ErrAuthorityUnavailable = fmt.Errorf("%w: %w", authoritylease.ErrUnavailable, ErrRefused)
 
 func authorityFailure(err error) error {
 	if errors.Is(err, knotclient.ErrNotFound) || errors.Is(err, knotclient.ErrDenied) || errors.Is(err, knotclient.ErrNoKnot) || errors.Is(err, identity.ErrDIDNotFound) {
@@ -85,6 +87,7 @@ type Refresher interface {
 }
 
 type Access struct {
+	renewals                        *singleflight.Group
 	ops                             Operations
 	db                              *db.DB
 	knots                           *knotclient.Client
@@ -103,7 +106,7 @@ func NewLive(d *db.DB, knots *knotclient.Client, server *config.Server, refresh 
 	if now == nil {
 		now = time.Now
 	}
-	return &Access{db: d, knots: knots, server: server, now: now, refresh: refresh,
+	return &Access{renewals: new(singleflight.Group), db: d, knots: knots, server: server, now: now, refresh: refresh,
 		interactive: newObservationLane(32, 4), anonymous: newObservationLane(2, 1), renewal: newObservationLane(32, 8),
 		declareSlots: make(chan struct{}, 2),
 	}
@@ -246,7 +249,7 @@ func (g ReadGrant) Renew(ctx context.Context) (ReadGrant, error) {
 		return ReadGrant{}, ErrRefused
 	}
 	a := old.access
-	next, err := a.authority(ctx, old.repo.RepoDid, old.actor, old.member)
+	next, err := a.authority(leaseRenewal(ctx), old.repo.RepoDid, old.actor, old.member)
 	if err != nil {
 		return ReadGrant{}, err
 	}
@@ -259,6 +262,9 @@ func (g ReadGrant) Renew(ctx context.Context) (ReadGrant, error) {
 }
 
 func (a *Access) authority(ctx context.Context, did, actor syntax.DID, requireMember bool) (scope, error) {
+	if ctx.Value(leaseRenewalKey{}) == true {
+		return a.renewAuthority(ctx, did, actor, requireMember)
+	}
 	return a.observe(ctx, did, actor, requireMember, true, true)
 }
 

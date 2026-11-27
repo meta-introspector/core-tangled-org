@@ -5,7 +5,9 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"fmt"
+	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/bluesky-social/indigo/atproto/identity"
@@ -281,5 +283,21 @@ func TestPrivateDebugRunDoesNotBecomePublic(t *testing.T) {
 	}
 	if _, err := e.s.AuthorizeRunDebugKey(t.Context(), run, key); err == nil {
 		t.Fatal("a formerly private run was reclassified as public")
+	}
+}
+
+func TestAnUnmatchedDebugKeyCannotStartAnAuthorityObservation(t *testing.T) {
+	e := newDebugKeyEnv(t, testBob)
+	e.privateManifest(e.spindleDid())
+	e.declarePrivateFixture(t)
+	e.giveKey(testBob, "bob", newSSHKey(t))
+	var reads atomic.Int32
+	e.knot.beforeAnswer = func(r *http.Request) {
+		if r.URL.Query().Get("collection") == org_tangled.RepoManifestNSID {
+			reads.Add(1)
+		}
+	}
+	if e.allowed(newSSHKey(t)) || reads.Load() != 0 {
+		t.Fatalf("unmatched key used %d manifest observations", reads.Load())
 	}
 }

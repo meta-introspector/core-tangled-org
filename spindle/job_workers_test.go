@@ -252,3 +252,40 @@ func TestPrivateJobHandoffBlipRetainsTheClaim(t *testing.T) {
 		t.Fatalf("start after recovery: %v", err)
 	}
 }
+
+func TestClaimDeferralUsesTheQueueClock(t *testing.T) {
+	s := publicWorkerSpindle(t)
+	now := time.Now().Add(time.Hour)
+	s.access = repoaccess.NewLive(s.db, s.knots, &s.cfg.Server, s, func() time.Time { return now })
+	a := s.repoAccess()
+	ctx := t.Context()
+	record := &models.PipelineRecord{ID: "retry-clock", RepoDID: testRepoDid.String()}
+	if err := s.db.EnqueuePipeline(ctx, record.RepoDID, record, nil, workflow.PipelineSpec{}, false, "", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	var jobID int64
+	if err := s.db.QueryRow(`select id from jobs where pipeline_id = ?`, record.ID).Scan(&jobID); err != nil {
+		t.Fatal(err)
+	}
+	claim, err := a.NextJob(ctx, nil)
+	if err != nil || claim == nil {
+		t.Fatalf("claim = %v, %v", claim, err)
+	}
+	if err := a.DeferClaim(ctx, jobID, s.n); err != nil {
+		t.Fatal(err)
+	}
+	if due, err := a.NextJobRetry(ctx); err != nil || !due.Equal(now.Add(time.Second)) {
+		t.Fatalf("retry due = %v, %v, want %v", due, err, now.Add(time.Second))
+	}
+	now = now.Add(3 * time.Minute)
+	claim, err = a.NextJob(ctx, nil)
+	if err != nil || claim == nil {
+		t.Fatalf("recovery claim = %v, %v", claim, err)
+	}
+	if err := a.DeferClaim(ctx, jobID, s.n); err != nil {
+		t.Fatal(err)
+	}
+	if due, err := a.NextJobRetry(ctx); err != nil || due.IsZero() {
+		t.Fatalf("outage after three minutes was not retried: %v, %v", due, err)
+	}
+}

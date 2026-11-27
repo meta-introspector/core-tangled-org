@@ -9,6 +9,7 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	gossh "golang.org/x/crypto/ssh"
+	"tangled.org/core/spindle/internal/authoritylease"
 
 	millproto "tangled.org/core/spindle/mill/proto"
 	millv1 "tangled.org/core/spindle/mill/proto/gen"
@@ -30,7 +31,9 @@ func (m *Mill) SetDebugKeyChecker(c DebugKeyChecker) {
 func (m *Mill) handleDebugKeyRequest(s *millSession, req *millv1.DebugKeyRequest) {
 	resp := &millv1.DebugKeyResponse{RequestId: req.GetRequestId()}
 	allowed, err := m.debugKeyAllowed(s, req)
-	if err != nil {
+	if errors.Is(err, authoritylease.ErrUnavailable) {
+		resp.Error = authoritylease.ErrUnavailable.Error()
+	} else if err != nil {
 		resp.Error = err.Error()
 	}
 	resp.Allowed = allowed && err == nil
@@ -77,6 +80,9 @@ func (m *Mill) debugKeyAllowed(s *millSession, req *millv1.DebugKeyRequest) (boo
 	lease.mu.Unlock()
 	if renew != nil {
 		_, err := renew(ctx)
+		if errors.Is(err, authoritylease.ErrUnavailable) {
+			return false, err
+		}
 		return err == nil, nil
 	}
 	lease.mu.Lock()

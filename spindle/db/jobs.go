@@ -332,14 +332,18 @@ func (d *DB) ApproveRun(
 // takes the oldest job of the owner with the fewest jobs running, so one
 // owner's burst of pipelines can't hold every job worker
 func (d *DB) DequeueJob(ctx context.Context, running map[string]int) (*JobRow, error) {
-	return d.takeJob(ctx, running, false)
+	return d.takeJob(ctx, running, time.Now(), false)
 }
 
 func (d *DB) ClaimJob(ctx context.Context, running map[string]int) (*JobRow, error) {
-	return d.takeJob(ctx, running, true)
+	return d.ClaimJobAt(ctx, running, time.Now())
 }
 
-func (d *DB) takeJob(ctx context.Context, running map[string]int, claim bool) (*JobRow, error) {
+func (d *DB) ClaimJobAt(ctx context.Context, running map[string]int, now time.Time) (*JobRow, error) {
+	return d.takeJob(ctx, running, now, true)
+}
+
+func (d *DB) takeJob(ctx context.Context, running map[string]int, now time.Time, claim bool) (*JobRow, error) {
 	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -350,7 +354,7 @@ func (d *DB) takeJob(ctx context.Context, running map[string]int, claim bool) (*
 		update jobs set auth_retry_ns = 0 where id in (
 			select id from jobs where auth_retry_ns > 0 and auth_retry_ns <= ? order by auth_retry_ns limit 64
 		)
-	`, time.Now().UnixNano()); err != nil {
+	`, now.UnixNano()); err != nil {
 		return nil, err
 	}
 

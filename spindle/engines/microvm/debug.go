@@ -37,7 +37,7 @@ type debugTarget struct {
 	holdRepo   string
 	actor      string
 	// asks the mill on executors, nil means the engine's own authorizer decides
-	keyCheck func(ctx context.Context, key []byte) bool
+	keyCheck func(ctx context.Context, key []byte) error
 }
 
 func (t debugTarget) sharesHoldWith(other debugTarget) bool {

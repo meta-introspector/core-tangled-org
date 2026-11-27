@@ -324,7 +324,7 @@ func (e *Engine) BindWorkflowQuotaStore(wf *models.Workflow, store quota.Reserva
 	return nil
 }
 
-func (e *Engine) BindWorkflowDebugKeys(wf *models.Workflow, check func(ctx context.Context, key []byte) bool) error {
+func (e *Engine) BindWorkflowDebugKeys(wf *models.Workflow, check func(ctx context.Context, key []byte) error) error {
 	state, ok := wf.Data.(*workflowState)
 	if !ok || state == nil {
 		return errors.New("workflow state is not initialized")
