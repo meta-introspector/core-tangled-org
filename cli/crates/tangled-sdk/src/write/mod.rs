@@ -92,7 +92,7 @@ use crate::xrpc::{
 };
 
 const MERGE_COMMIT: &str = <MergeCommit as jacquard_common::xrpc::XrpcRequest>::NSID;
-const RECEIVE_PACK: &str = "org.tangled.git.receivePack";
+pub(crate) const RECEIVE_PACK: &str = "org.tangled.git.receivePack";
 const SUBMIT_PATCH: &str = <lexicons::org_tangled::review::submit_patch::SubmitPatch as jacquard_common::xrpc::XrpcRequest>::NSID;
 
 /// The NSID of the attestation collection.

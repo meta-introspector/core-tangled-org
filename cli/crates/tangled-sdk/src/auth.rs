@@ -255,7 +255,7 @@ impl PasswordSession {
     }
 }
 
-fn expiry_of(jwt: &str) -> Option<SystemTime> {
+pub(crate) fn expiry_of(jwt: &str) -> Option<SystemTime> {
     #[derive(serde::Deserialize)]
     struct Claims {
         exp: u64,
@@ -390,10 +390,20 @@ impl Credentials {
         aud: &str,
         lxm: &str,
     ) -> Result<String> {
+        self.service_token_until(client, aud, lxm, None).await
+    }
+
+    pub(crate) async fn service_token_until(
+        &self,
+        client: &Tangled,
+        aud: &str,
+        lxm: &str,
+        exp: Option<i64>,
+    ) -> Result<String> {
         let request = GetServiceAuth {
             aud: aud.to_owned(),
             lxm: lxm.to_owned(),
-            exp: None,
+            exp,
         };
         self.call(client, &request).await.map(|out| out.token)
     }
