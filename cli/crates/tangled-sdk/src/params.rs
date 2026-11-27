@@ -28,7 +28,7 @@ impl Direction {
     }
 }
 
-/// The record key of a ticket.
+/// The record key of a ticket or a comment.
 ///
 /// The ticket calls take `impl Into<Rkey>`, so all of these work:
 ///
@@ -112,5 +112,11 @@ impl From<&crate::models::Issue> for Rkey {
 impl From<&crate::models::Pull> for Rkey {
     fn from(pull: &crate::models::Pull) -> Self {
         Self(pull.rkey())
+    }
+}
+
+impl From<&crate::models::Comment> for Rkey {
+    fn from(comment: &crate::models::Comment) -> Self {
+        Self(crate::util::rkey_of(&comment.uri).unwrap_or_default())
     }
 }

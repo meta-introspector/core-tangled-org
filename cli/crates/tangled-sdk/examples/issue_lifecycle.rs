@@ -27,7 +27,8 @@ async fn main() -> tangled::Result<()> {
     let repo = tangled
         .resolve_repo(&common::arg(1, "OWNER"), &common::arg(2, "NAME"))
         .await?;
-    let issues = tangled.repo(repo).issues();
+    let repo = tangled.repo(repo);
+    let issues = repo.issues();
     let written = issues
         .create()
         .title("An issue from the SDK example")
@@ -39,9 +40,9 @@ async fn main() -> tangled::Result<()> {
         println!("  attested by {uri}");
     }
 
-    let comment = issues
-        .comments(&written)
-        .create()
+    let comment = repo
+        .comments()
+        .create(&written)
         .body("A comment.")
         .send()
         .await?;

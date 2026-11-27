@@ -35,7 +35,8 @@ async fn main() -> tangled::Result<()> {
     let repo = tangled
         .resolve_repo(&common::arg(1, "OWNER"), &common::arg(2, "NAME"))
         .await?;
-    let pulls = tangled.repo(repo).pulls();
+    let repo = tangled.repo(repo);
+    let pulls = repo.pulls();
     let created = pulls
         .create()
         .title("A pull request from the SDK example")
@@ -53,9 +54,9 @@ async fn main() -> tangled::Result<()> {
         println!("  attested by {uri}");
     }
 
-    let comment = pulls
-        .comments(written)
-        .create()
+    let comment = repo
+        .comments()
+        .create(written)
         .body("A comment.")
         .send()
         .await?;

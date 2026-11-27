@@ -28,7 +28,7 @@
 //! - [`issues`] for the issues of a repository.
 //! - [`pulls`] for the pull requests of a repository.
 //! - [`patches`] for the patches of a pull request.
-//! - [`comments`] for the comments of an issue or a pull request.
+//! - [`comments`] for the comments of issues and pull requests.
 //! - [`labels`] for the label definitions of a repository.
 //! - [`pipelines`] for the CI pipelines of a repository, on its spindle.
 //! - [`tickets`] for the calls that issues and pull requests share.

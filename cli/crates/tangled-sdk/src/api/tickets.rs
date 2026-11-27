@@ -41,7 +41,7 @@ const SEARCH: &str = "org.tangled.search.query";
 const AUTHOR_SOURCE: &str = "org.tangled.track.ticket:.repo";
 const INVALID_HANDLE: &str = "handle.invalid";
 const INLINE: &str = "org.tangled.markup.markdown#inline";
-const MARKDOWN: &str = "org.tangled.markup.markdown";
+pub(crate) const MARKDOWN: &str = "org.tangled.markup.markdown";
 const LABEL_TOKEN: &str = "org.tangled.label.defs#labelToken";
 
 pub(crate) type Extra =
@@ -669,10 +669,10 @@ where
         self.update(rkey).state(TicketState::Open)
     }
 
-    /// Creates a [`CommentHandler`](crate::comments::CommentHandler) for the
-    /// comments of a ticket.
-    pub fn comments(&self, rkey: impl Into<Rkey>) -> crate::comments::CommentHandler {
-        self.with(crate::comments::Comments::new(
+    /// Creates a [`TicketCommentHandler`](crate::comments::TicketCommentHandler)
+    /// for the comments of a ticket.
+    pub fn comments(&self, rkey: impl Into<Rkey>) -> crate::comments::TicketCommentHandler {
+        self.with(crate::comments::TicketComments::new(
             self.scope.repo().clone(),
             rkey.into(),
         ))

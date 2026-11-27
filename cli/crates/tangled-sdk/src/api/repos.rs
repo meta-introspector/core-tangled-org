@@ -94,6 +94,13 @@ impl Handler<Repo> {
         self.with(crate::pulls::Pulls::new(self.scope.did.clone()))
     }
 
+    /// Creates a [`CommentHandler`](crate::comments::CommentHandler) for the
+    /// comments of the repository. To list the comments of a ticket, use
+    /// `comments()` on [`issues`](Self::issues) or [`pulls`](Self::pulls).
+    pub fn comments(&self) -> crate::comments::CommentHandler {
+        self.with(crate::comments::Comments::new(self.scope.did.clone()))
+    }
+
     /// Creates a [`LabelHandler`](crate::labels::LabelHandler) for the label
     /// definitions of the repository.
     pub fn labels(&self) -> crate::labels::LabelHandler {
