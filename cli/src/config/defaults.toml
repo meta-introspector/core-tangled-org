@@ -42,13 +42,13 @@ rest = "bright black"
 id = 'self'
 state = 'name'
 handle = 'if(handle, "@" ++ handle, did)'
-label = 'dim("(") ++ if(self.color(), color(self.color(), "·"), dim("·")) ++ " " ++ name ++ dim(")")'
+label = 'background(self.color(), chip(name))'
 timestamp = 'self.ago()'
 comment = '''
 heading(author) ++ " " ++ dim("·") ++ " " ++ created ++ "\n"
 ++ coalesce(body, dim("no text")) ++ "\n"
 '''
-ticket_list = 'row(id, title, truncate_end(12, author, "…"), labels.map(|l| background(l.color(), chip(l.name()))).join(" "))'
+ticket_list = 'row(id, title, truncate_end(12, author, "…"), labels.join(" "))'
 ticket_view = '''
 heading(title) ++ " " ++ id ++ "\n\n"
 ++ field("state", state)
@@ -56,7 +56,7 @@ heading(title) ++ " " ++ id ++ "\n\n"
 ++ field("opened", created)
 ++ if(target_branch, field("target", target_branch))
 ++ if(source_branch, field("source", source_branch))
-++ if(labels, field("labels", labels))
+++ if(labels, field("labels", labels.join(" ")))
 ++ if(assignees, field("assignees", assignees.join(", ")))
 ++ field("comments", comment_count)
 ++ "\n" ++ coalesce(body, dim("no description provided")) ++ "\n"

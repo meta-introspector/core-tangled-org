@@ -208,9 +208,9 @@ async fn comments_of(
     let page = context
         .client
         .repo(repo)
-        .issues()
-        .comments(rkey)
+        .comments()
         .list()
+        .on(rkey)
         .send()
         .await?;
     Ok(page.into_stream(&context.client).try_collect().await?)

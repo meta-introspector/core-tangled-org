@@ -1518,6 +1518,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6d43a04d8753f35258c91f8ec639f792891f748a1edbd759cf1dcea3382ad83c"
 
 [[package]]
+name = "cfb"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a347dcabdae9c31b0825fd6a8bed285ec9c2acb89c47827126d52fa4f59cece3"
+dependencies = [
+ "fnv",
+ "uuid",
+ "web-time",
+]
+
+[[package]]
 name = "cfg-if"
 version = "1.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4856,6 +4867,15 @@ dependencies = [
  "hashbrown 0.17.1",
  "serde",
  "serde_core",
+]
+
+[[package]]
+name = "infer"
+version = "0.22.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4200d433cbd5178df7797c9c2e75b348b728e39631cf14520d1e2fc424201f4"
+dependencies = [
+ "cfb",
 ]
 
 [[package]]
@@ -10243,6 +10263,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "tangled-lexicons"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "chrono",
+ "cid",
+ "jacquard-common",
+ "jacquard-derive",
+ "jacquard-lexicon",
+ "miette",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "walkdir",
+]
+
+[[package]]
 name = "tangled-remote"
 version = "0.0.1"
 dependencies = [
@@ -10275,10 +10313,10 @@ dependencies = [
  "gix-hash",
  "http",
  "httpdate",
+ "infer",
  "jacquard-common",
  "jacquard-identity",
  "jacquard-oauth",
- "lexicons",
  "moka",
  "reqwest 0.13.5",
  "rustls",
@@ -10286,12 +10324,8 @@ dependencies = [
  "serde",
  "serde_ipld_dagcbor",
  "serde_json",
- "tangled-sdk",
- "tangled-testkit",
- "tempfile",
+ "tangled-lexicons",
  "thiserror 2.0.18",
- "tokio",
- "tokio-tungstenite 0.29.0",
  "tokio-tungstenite-wasm",
  "url",
 ]
@@ -10308,17 +10342,6 @@ dependencies = [
  "serde_json",
  "timeago",
  "unicode-width 0.2.3",
-]
-
-[[package]]
-name = "tangled-testkit"
-version = "0.0.1"
-dependencies = [
- "futures",
- "http",
- "jacquard-common",
- "serde_json",
- "tangled-sdk",
 ]
 
 [[package]]

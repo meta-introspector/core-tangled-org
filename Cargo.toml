@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["bobbin/crates/*", "cli/crates/*", "crates/*", "shuttle", "knot2/crates/*", "knotmirror/crates/*", "netguard"]
-default-members = ["bobbin/crates/*", "cli/crates/*", "crates/*", "knot2/crates/*", "knotmirror/crates/*", "netguard"]
+members = ["bobbin/crates/*", "cli", "cli/crates/*", "crates/*", "shuttle", "knot2/crates/*", "knotmirror/crates/*", "netguard"]
+default-members = ["bobbin/crates/*", "cli", "cli/crates/*", "crates/*", "knot2/crates/*", "knotmirror/crates/*", "netguard"]
 exclude = ["sites"]
 
 [workspace.package]
@@ -30,7 +30,6 @@ print_stdout = "deny"
 print_stderr = "warn"
 
 [workspace.dependencies]
-bon = "3.9"
 knot-capability = { path = "crates/knot-capability" }
 leak-testkit = { path = "crates/leak-testkit" }
 lexicons = { path = "crates/lexicons" }
@@ -88,10 +87,9 @@ knot-bench = { path = "knot2/crates/knot-bench" }
 knot-maintenance = { path = "knot2/crates/knot-maintenance" }
 knot-edge = { path = "knot2/crates/knot-edge" }
 
-tangled-remote = { path = "cli/crates/tangled-remote" }
+tangled-remote = { path = "../../sdk-rust/crates/tangled-remote" }
 tangled-render = { path = "cli/crates/tangled-render" }
-tangled-sdk = { path = "cli/crates/tangled-sdk" }
-tangled-testkit = { path = "cli/crates/tangled-testkit" }
+tangled-sdk = { path = "../../sdk-rust/crates/tangled-sdk" }
 
 knotmirror-db = { path = "knotmirror/crates/knotmirror-db" }
 knotmirror-git = { path = "knotmirror/crates/knotmirror-git" }
@@ -257,7 +255,6 @@ rpassword = "7"
 secrecy = "0.10"
 shell-words = "1"
 etcetera = "0.11"
-gix-url = "0.36"
 jiff = "0.2"
 anstream = "1"
 anstyle = "1"

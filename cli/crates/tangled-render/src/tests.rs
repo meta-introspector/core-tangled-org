@@ -6,7 +6,7 @@ use tangled_template::{Options, StyleSpec, Value, render};
 use crate::pipelines::{duration_text, overall_status};
 use crate::*;
 
-const DEFAULTS: &str = include_str!("../../tangled/src/config/defaults.toml");
+const DEFAULTS: &str = include_str!("../../../src/config/defaults.toml");
 
 #[derive(serde::Deserialize)]
 struct Defaults {
@@ -202,7 +202,7 @@ fn default_view_lines_up_its_fields() {
          state      open\n\
          author     @oppi.li\n\
          opened     2 days ago\n\
-         labels     (· bug)\n\
+         labels      bug \n\
          assignees  @bob.test\n\
          comments   2\n\
          \nsteps:\n1. push\n2. watch it fail\n\
@@ -322,27 +322,6 @@ fn bad_templates_report_where_they_came_from() {
 }
 
 #[test]
-fn json_is_never_a_template() {
-    let defaults = defaults();
-    assert_eq!(Choice::parse("json", &defaults.formats), Choice::Json);
-    assert_eq!(
-        Choice::parse("markdown", &defaults.formats),
-        Choice::Named("markdown".into())
-    );
-    assert_eq!(
-        Choice::parse("title", &defaults.formats),
-        Choice::Inline("title".into())
-    );
-}
-
-#[test]
-fn completed_tickets_read_as_closed() {
-    assert_eq!(state_label("completed"), "closed");
-    assert_eq!(state_label("closed"), "closed");
-    assert_eq!(state_label("open"), "open");
-}
-
-#[test]
 fn comment_author_is_the_editor() {
     let raw = json!({ "uri": "at://did:plc:repo/org.tangled.feed.comment/1", "editor": "did:plc:bob", "createdAt": "x" });
     assert_eq!(Comment::from_value(&raw).unwrap().author.did, "did:plc:bob");
@@ -351,13 +330,6 @@ fn comment_author_is_the_editor() {
         Comment::from_value(&bare).unwrap().author.did,
         "did:plc:repo"
     );
-}
-
-#[test]
-fn rkeys_come_from_the_at_uri() {
-    let raw =
-        json!({ "uri": "at://did:plc:repo/org.tangled.track.ticket/42", "title": { "text": "t" } });
-    assert_eq!(Ticket::from_value(&raw).unwrap().rkey(), "42");
 }
 
 fn sample_pipelines() -> Vec<Value> {

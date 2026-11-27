@@ -183,7 +183,8 @@ pub async fn comment(
     let result = client
         .repo(&target.did)
         .comments()
-        .create(rkey(&uri)?)
+        .create()
+        .on(rkey(&uri)?)
         .body(body)
         .send()
         .await;
