@@ -358,6 +358,22 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 	return spindle, nil
 }
 
+// a crash can leave wipes half done, jobs claimed but never started, and workflows nobody runs
+func (s *Spindle) recoverStartup(ctx context.Context) error {
+	s.resumeWipes(ctx)
+	if err := s.db.ResetJobClaims(ctx); err != nil {
+		return fmt.Errorf("resetting job claims: %w", err)
+	}
+	failed, err := s.db.FailOrphanedWorkflows(s.n)
+	if err != nil {
+		return fmt.Errorf("failing orphaned workflows: %w", err)
+	}
+	if failed > 0 {
+		s.l.Warn("failed workflows a restart left behind", "count", failed)
+	}
+	return nil
+}
+
 func (s *Spindle) SetMotdContent(content []byte) {
 	s.motdMu.Lock()
 	defer s.motdMu.Unlock()
@@ -428,17 +444,8 @@ func (s *Spindle) Start(ctx context.Context) error {
 	}
 
 	if s.cfg.Role != config.RoleExecutor {
-		s.resumeWipes(ctx)
-
-		if err := s.db.ResetJobClaims(ctx); err != nil {
-			return fmt.Errorf("resetting job claims: %w", err)
-		}
-		failed, err := s.db.FailOrphanedWorkflows(s.n)
-		if err != nil {
-			return fmt.Errorf("failing orphaned workflows: %w", err)
-		}
-		if failed > 0 {
-			s.l.Warn("failed workflows a restart left behind", "count", failed)
+		if err := s.recoverStartup(ctx); err != nil {
+			return err
 		}
 
 		owners, err := s.backfillOwners()
