@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -33,6 +34,31 @@ type fakeSecretsKnot struct {
 	malformedGrant bool
 	spindle        string
 	private        func(syntax.DID) bool
+	dir            *outageDirectory
+}
+
+// a resolver that can lose plc for chosen dids, like a plc.directory blip
+type outageDirectory struct {
+	identity.Directory
+	down map[syntax.DID]bool
+}
+
+func (d *outageDirectory) LookupDID(ctx context.Context, did syntax.DID) (*identity.Identity, error) {
+	if d.down[did] {
+		return nil, fmt.Errorf("resolving %s: %w", did, identity.ErrDIDResolutionFailed)
+	}
+	return d.Directory.LookupDID(ctx, did)
+}
+
+// the did document knot2 serves for itself (knot_did_document)
+func knotDocument(did syntax.DID, key atcrypto.PrivateKey, endpoint string) identity.Identity {
+	pub, _ := key.PublicKey()
+	return identity.Identity{DID: did, Keys: map[string]identity.VerificationMethod{
+		"atproto": {Type: "Multikey", PublicKeyMultibase: pub.Multibase()},
+	}, Services: map[string]identity.ServiceEndpoint{
+		"tangled_knot": {Type: "TangledKnot", URL: endpoint},
+		"atproto_pds":  {Type: "AtprotoPersonalDataServer", URL: endpoint},
+	}}
 }
 
 type knotTestTransport func(*http.Request) (*http.Response, error)
@@ -82,6 +108,7 @@ func newFakeSecretsKnot(t *testing.T, owner syntax.DID, repoDids ...syntax.DID) 
 		return w.Result(), nil
 	})}
 	dir := identity.NewMockDirectory()
+	dir.Insert(identity.Identity{DID: notifyUnhosted})
 	for _, repoDid := range repoDids {
 		dir.Insert(identity.Identity{
 			DID:      repoDid,
@@ -96,7 +123,8 @@ func newFakeSecretsKnot(t *testing.T, owner syntax.DID, repoDids ...syntax.DID) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return k, knotclient.New(dir, httpClient, true).SignedBy(signer)
+	k.dir = &outageDirectory{Directory: dir, down: map[syntax.DID]bool{}}
+	return k, knotclient.New(k.dir, httpClient, true).SignedBy(signer)
 }
 
 type repoPrincipalFixture struct {
