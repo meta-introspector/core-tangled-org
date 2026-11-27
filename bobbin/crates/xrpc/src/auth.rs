@@ -162,6 +162,10 @@ impl Private {
     ) -> Option<Watch> {
         mark_private(self.0.watch(repo, viewer.map(Verified::did), uri, cid))
     }
+
+    pub(crate) async fn settles(&self, repo: &Did<DefaultStr>, viewer: Option<&Verified>) -> bool {
+        self.0.settles(repo, viewer.map(Verified::did)).await
+    }
 }
 
 fn mark_private<T>(result: Option<T>) -> Option<T> {

@@ -4059,9 +4059,13 @@ async fn await_record(
         },
     };
     // someone removed while waiting is owed what a made up repo gets
-    if watched_private && !state.private.permits(&repo, viewer.as_ref()) {
-        tokio::time::sleep_until(deadline).await;
-        return Err(XrpcError::NotSettled);
+    if watched_private {
+        let settles = state.private.settles(&repo, viewer.as_ref());
+        let settled = tokio::time::timeout_at(deadline, settles).await;
+        if !settled.unwrap_or(false) || !state.private.permits(&repo, viewer.as_ref()) {
+            tokio::time::sleep_until(deadline).await;
+            return Err(XrpcError::NotSettled);
+        }
     }
     // search commits in batches, so settled alone doesn't mean a listing sees it
     let _ = tokio::time::timeout(state.await_timeout, state.search.committed()).await;

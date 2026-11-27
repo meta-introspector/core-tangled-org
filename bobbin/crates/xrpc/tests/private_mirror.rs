@@ -1727,6 +1727,41 @@ async fn a_collaborator_removed_while_waiting_hears_nothing_like_for_a_missing_r
     assert_eq!(snapshot(removed, PRIVATE).await, missing);
 }
 
+#[tokio::test]
+async fn a_member_waiting_while_a_change_is_pulled_hears_the_record() {
+    let w = world_with(|state| state.with_await_timeout(Duration::from_secs(5))).await;
+    let repo = Did::new_owned(PRIVATE).unwrap();
+    let rev = |rev: &str| jacquard_common::types::tid::Tid::new(rev).unwrap();
+    w.private.set_watermark(&repo, rev("3kzzzzzzzzzz2"));
+    // a record the pull brings, and one that landed before the change
+    for (rkey, changed) in [("3knew", "3lzzzzzzzzzz2"), ("i1", "3mzzzzzzzzzz2")] {
+        w.private
+            .notice(std::slice::from_ref(&repo), Some(&rev(changed)));
+        let query = format!("uri=at://{PRIVATE}/org.tangled.track.ticket/{rkey}");
+        let started = Instant::now();
+        let (answer, ()) = tokio::join!(
+            w.get("org.tangled.bobbin.awaitRecord", &query, Some(&w.owner)),
+            async {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                let ticket = common::ticket(false);
+                put_private(
+                    &w.private,
+                    PRIVATE,
+                    "org.tangled.track.ticket",
+                    rkey,
+                    ticket,
+                );
+                w.private.set_watermark(&repo, rev(changed));
+            },
+        );
+        assert_eq!(answer.status(), StatusCode::OK, "{rkey}");
+        assert!(started.elapsed() < Duration::from_secs(5), "{rkey}");
+        let body = to_bytes(answer.into_body(), 1 << 20).await.unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["status"], "indexed", "{rkey}");
+    }
+}
+
 async fn awaited(w: &World, repo: &str, viewer: Option<&ServiceSigner>) -> Response<Body> {
     let query = format!("uri=at://{repo}/org.tangled.track.ticket/3knew");
     w.get("org.tangled.bobbin.awaitRecord", &query, viewer)

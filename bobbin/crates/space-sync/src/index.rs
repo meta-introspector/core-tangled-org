@@ -14,6 +14,7 @@ use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::types::string::AtUri;
 use jacquard_common::types::tid::Tid;
 use parking_lot::RwLock;
+use tokio::sync::Notify;
 use url::Url;
 
 use crate::served::admit;
@@ -92,13 +93,18 @@ impl PrivateSpace {
     }
 
     fn readable(&self, viewer: Option<&Did<DefaultStr>>, now: DateTime<Utc>) -> bool {
+        self.may_wait(viewer, now) && self.settled()
+    }
+
+    /// a member's rights as the index last read them, which a pending change can still take away
+    fn may_wait(&self, viewer: Option<&Did<DefaultStr>>, now: DateTime<Utc>) -> bool {
         let permitted = match viewer.zip(self.owner.as_ref()) {
             Some((viewer, owner)) if viewer == owner => true,
             Some((viewer, _)) => self.collaborators.contains(viewer),
             None => false,
         };
         let live = self.expires_at.is_none_or(|expiry| expiry > now);
-        permitted && live && self.claimed() && self.settled()
+        permitted && live && self.claimed()
     }
 
     // a change to who may read could be a removal, so nobody reads until a pull gets past it
@@ -112,11 +118,12 @@ impl PrivateSpace {
             .is_some_and(|watermark| !watermark.older_than(rev))
     }
 
-    fn release_held(&mut self, settlements: &Settlements) {
+    fn release_held(&mut self, settlements: &Settlements, settled: &Notify) {
         if self.settled() {
             self.held
                 .drain(..)
                 .for_each(|settlement| settlements.settle(settlement));
+            settled.notify_waiters();
         }
     }
 
@@ -250,6 +257,7 @@ pub struct PrivateIndex {
     by_member: RwLock<HashMap<Did<DefaultStr>, BTreeSet<Did<DefaultStr>>>>,
     /// kept off the shared `Settlements` because non-members watch it
     settlements: Arc<Settlements>,
+    settled: Notify,
 }
 
 impl Default for PrivateIndex {
@@ -269,6 +277,7 @@ impl PrivateIndex {
             spaces: RwLock::default(),
             by_member: RwLock::default(),
             settlements: Arc::default(),
+            settled: Notify::new(),
         }
     }
 
@@ -386,7 +395,8 @@ impl PrivateIndex {
         )
     }
 
-    /// lets nobody in. ask [`Self::permits`] once it settles, rights can end while it waits
+    /// lets nobody in. once the record settles ask [`PrivateReader::settles`], rights can end
+    /// while it waits
     pub fn watch(
         &self,
         repo: &Did<DefaultStr>,
@@ -401,7 +411,7 @@ impl PrivateIndex {
             let spaces = self.spaces.read();
             let space = spaces
                 .get(repo)
-                .filter(|space| space.readable(viewer, now))?;
+                .filter(|space| space.may_wait(viewer, now))?;
             Member(space)
                 .record(&collection, &rkey)
                 .and_then(|body| body.cid.to_ipld().ok())
@@ -553,7 +563,7 @@ impl PrivateIndex {
     pub fn set_watermark(&self, repo: &Did<DefaultStr>, rev: Tid) {
         if let Some(space) = self.spaces.write().get_mut(repo) {
             space.watermark = Some(rev);
-            space.release_held(&self.settlements);
+            space.release_held(&self.settlements, &self.settled);
         }
     }
 
@@ -669,7 +679,7 @@ impl PrivateIndex {
         if let Some(space) = self.spaces.write().get_mut(repo) {
             space.synced = space.synced.max(noticed);
             space.synced_at = Some(now);
-            space.release_held(&self.settlements);
+            space.release_held(&self.settlements, &self.settled);
         }
     }
 
@@ -853,6 +863,27 @@ impl PrivateReader {
         cid: Option<ParsedCid>,
     ) -> Option<Watch> {
         self.0.watch(repo, viewer, uri, cid)
+    }
+
+    /// whether the viewer may read once no change to who may read is pending. waits for that
+    pub async fn settles(&self, repo: &Did<DefaultStr>, viewer: Option<&Did<DefaultStr>>) -> bool {
+        loop {
+            let settled = self.0.settled.notified();
+            tokio::pin!(settled);
+            settled.as_mut().enable();
+            let space = {
+                let spaces = self.0.spaces.read();
+                spaces
+                    .get(repo)
+                    .filter(|space| space.may_wait(viewer, self.0.now()))
+                    .map(PrivateSpace::settled)
+            };
+            match space {
+                Some(true) => return true,
+                Some(false) => settled.await,
+                None => return false,
+            }
+        }
     }
 
     pub fn origin(&self, repo: &Did<DefaultStr>) -> Option<Url> {
