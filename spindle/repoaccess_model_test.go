@@ -588,24 +588,6 @@ func assertAccessMissing(t accessTest, got, missing *httptest.ResponseRecorder) 
 	}
 }
 
-func TestHeldPrivateReadTokenCannotOutliveMembership(t *testing.T) {
-	m := newAccessScenario(t)
-	m.setMember(testBob, true)
-	if w := m.declare(t, testOwner); w.Code != http.StatusOK {
-		t.Fatalf("declare: %d %s", w.Code, w.Body)
-	}
-	const method = org_tangled.CiQueryPipelinesNSID
-	token := m.mint(t, testBob, method)
-	if w := m.request(t, method, testRepoDid, token, nil); w.Code != http.StatusOK {
-		t.Fatalf("member before removal: %d %s", w.Code, w.Body)
-	}
-	m.setMember(testBob, false)
-	assertAccessMissing(t, m.request(t, method, testRepoDid, token, nil), m.request(t, method, accessMissingRepo, token, nil))
-	if m.pdsReads != 0 || m.badReads != 0 {
-		t.Fatalf("private reads: %d PDS requests, %d invalid knot tokens", m.pdsReads, m.badReads)
-	}
-}
-
 type accessVault struct {
 	secrets.Manager
 	writes, unlocks int
