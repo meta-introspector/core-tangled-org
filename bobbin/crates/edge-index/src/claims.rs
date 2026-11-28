@@ -267,6 +267,19 @@ impl ClaimIndex {
         delta
     }
 
+    pub fn declarations_by_owner(&self, did: &Did<DefaultStr>) -> Vec<AtUri<DefaultStr>> {
+        self.inner
+            .lock()
+            .declarations
+            .keys()
+            .filter(|ident| &ident.0 == did)
+            .map(|ident| {
+                AtUri::from_parts_owned(did, DECLARATION, &ident.1)
+                    .expect("validated did and declaration key")
+            })
+            .collect()
+    }
+
     pub fn delete(&self, source: &AtUri<DefaultStr>) -> ClaimDelta {
         let (AtIdentifier::Did(authority), Some(collection), Some(rkey)) =
             (source.authority(), source.collection(), source.rkey())

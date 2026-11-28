@@ -57,6 +57,15 @@ enum PackedSource {
     },
 }
 
+impl PackedSource {
+    fn author(&self) -> Option<AuthorId> {
+        match *self {
+            Self::Record { author, .. } => Some(author),
+            Self::Verbatim { author, .. } => author,
+        }
+    }
+}
+
 #[cfg(target_pointer_width = "64")]
 const _: () = assert!(size_of::<PackedSource>() == 16);
 
@@ -161,11 +170,26 @@ impl EdgeStore {
         table.sources.find(&packed, &self.hasher)
     }
 
+    pub fn sources_by_did(&self, did: &Did<DefaultStr>) -> Vec<AtUri<DefaultStr>> {
+        let Some(author) = self.lookup_did(did) else {
+            return Vec::new();
+        };
+        let ids: Vec<_> = self
+            .sources
+            .read()
+            .sources
+            .iter()
+            .enumerate()
+            .filter(|(_, source)| source.author() == Some(author))
+            .map(|(i, _)| SourceId::from_raw(i as u32))
+            .collect();
+        ids.into_iter()
+            .filter_map(|id| self.resolve_source(id))
+            .collect()
+    }
+
     pub(super) fn author_of(&self, source: SourceId) -> Option<AuthorId> {
-        match *self.sources.read().sources.get(source)? {
-            PackedSource::Record { author, .. } => Some(author),
-            PackedSource::Verbatim { author, .. } => author,
-        }
+        self.sources.read().sources.get(source)?.author()
     }
 
     pub(super) fn resolve_source(&self, source: SourceId) -> Option<AtUri<DefaultStr>> {

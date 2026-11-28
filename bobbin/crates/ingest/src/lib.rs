@@ -25,7 +25,6 @@ use bobbin_types::org_tangled::repo::manifest::Manifest;
 use bobbin_types::search::{SearchSink, SearchableRecord};
 use bytes::Bytes;
 use futures::StreamExt;
-use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::ident::AtIdentifier;
 use jacquard_common::types::nsid::Nsid;
@@ -33,6 +32,7 @@ use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::types::string::{AtStrError, AtUri, Cid};
 use jacquard_common::types::tid::Tid;
 use jacquard_common::xrpc::XrpcResp as _;
+use jacquard_common::{DefaultStr, IntoStatic};
 use thiserror::Error;
 use tokio::sync::broadcast;
 use tokio::time::Instant;
@@ -626,6 +626,7 @@ async fn flush_warming_buffer<S: SearchSink + 'static>(
     buffer: &WarmingBuffer,
     reason: FlushReason,
 ) {
+    let _drain = buffer.drain_lock.lock().await;
     let drained = buffer.drain_for_promote().await;
     if drained.is_empty() {
         return;
@@ -1232,13 +1233,16 @@ async fn claim_pending<S: SearchSink + 'static>(
 ) -> Pending {
     match &pending.op {
         PendingOp::Upsert(pieces) => {
-            let edge_free = pieces.edges.is_empty()
-                && matches!(
-                    pieces.parsed,
-                    Record::GitRefs(_) | Record::Profile(_) | Record::Declaration(_)
-                );
+            let implicit_source = match pieces.parsed {
+                Record::Declaration(_) => true,
+                Record::GitRefs(_) | Record::Profile(_) => pieces
+                    .source
+                    .rkey()
+                    .is_some_and(|rkey| rkey.as_ref() == "self"),
+                _ => false,
+            };
             // edge cursors break timestamp ties by source id in arrival order
-            if !edge_free {
+            if !implicit_source || !pieces.edges.is_empty() {
                 ctx.store.intern_source(&pieces.source);
             }
             evict_from_buffer(ctx.buffer, &pieces.source).await;
@@ -1250,12 +1254,7 @@ async fn claim_pending<S: SearchSink + 'static>(
         PendingOp::Rejected { source, .. } => evict_from_buffer(ctx.buffer, source).await,
         PendingOp::Delete { source, nsid, .. } => {
             evict_from_buffer(ctx.buffer, source).await;
-            if nsid.as_ref() == "org.tangled.repo.manifest"
-                && let Some(repo_did) = owner_did_from_aturi(source)
-                && let Some(ident) = ctx.resolver.lookup_by_repo_did(&repo_did).await
-            {
-                ctx.resolver.forget(&ident.owner, &ident.rkey).await;
-            }
+            forget_manifest_resolution(ctx.resolver, source, nsid).await;
         }
         PendingOp::Noop
         | PendingOp::Identity(_)
@@ -1289,7 +1288,8 @@ async fn claim_repo<S: SearchSink + 'static>(
             &repo.created_at,
         )
         .await;
-    if let Some(buffer) = ctx.buffer {
+    if let Some(buffer) = ctx.buffer.filter(|buffer| !buffer.is_sealed()) {
+        let _drain = buffer.drain_lock.lock().await;
         finalize_drained(ctx, buffer.take_observed(&ident.owner, &ident.rkey).await).await;
     }
 }
@@ -1693,10 +1693,8 @@ async fn commit_pending<S: SearchSink + 'static>(
     pending: Pending,
     ctx: &PipelineCtx<'_, S>,
 ) -> (Option<Settlement>, Vec<RepoTransition>) {
-    let store = ctx.store;
-    let claims = ctx.claims;
     let mut transitions = Vec::new();
-    let (coverage, search, records) = (ctx.coverage, ctx.search, ctx.records);
+    let (coverage, records) = (ctx.coverage, ctx.records);
     let identity = ctx.identity;
     let Pending {
         cursor,
@@ -1720,7 +1718,13 @@ async fn commit_pending<S: SearchSink + 'static>(
         PendingOp::Account(account) => {
             match account {
                 Some(account) if account.active => identity.reactivate(&account.did),
-                Some(account) => identity.deactivate(account.did),
+                Some(account) => {
+                    // hydrant keeps the records on temporary deactivation and may not send them again
+                    if account.status.as_deref() == Some("deleted") {
+                        delete_repo(ctx, &account.did).await;
+                    }
+                    identity.deactivate(account.did);
+                }
                 None => {}
             }
             None
@@ -1750,22 +1754,7 @@ async fn commit_pending<S: SearchSink + 'static>(
             Some(settled)
         }
         PendingOp::Delete { source, nsid, .. } => {
-            if let Some(heads) = ctx.heads
-                && nsid.as_str() == RefsRecord::NSID
-            {
-                observe_head(heads, &source, None);
-            }
-            if let Some(avatars) = ctx.avatars
-                && nsid.as_str() == ProfileRecord::NSID
-            {
-                observe_profile(avatars, &source, None);
-            }
-            delete_record_indexes(store, claims, &source, &nsid);
-            records.remove(&source);
-            match ctx.authorship {
-                Some(authorship) => authorship.remove(search, &source).await,
-                None => search.remove(&source).await,
-            }
+            delete_record(ctx, &source, &nsid).await;
             Some(Settlement {
                 source,
                 cid: None,
@@ -1783,6 +1772,67 @@ async fn commit_pending<S: SearchSink + 'static>(
         }
     });
     (settled, transitions)
+}
+
+async fn forget_manifest_resolution(
+    resolver: &RepoIdResolver,
+    source: &AtUri<DefaultStr>,
+    nsid: &Nsid<DefaultStr>,
+) {
+    if nsid.as_ref() == "org.tangled.repo.manifest"
+        && let Some(repo_did) = owner_did_from_aturi(source)
+        && let Some(ident) = resolver.lookup_by_repo_did(&repo_did).await
+    {
+        resolver.forget(&ident.owner, &ident.rkey).await;
+    }
+}
+
+async fn delete_repo<S: SearchSink + 'static>(ctx: &PipelineCtx<'_, S>, did: &Did<DefaultStr>) {
+    if let Some(buffer) = ctx.buffer {
+        let _drain = buffer.drain_lock.lock().await;
+        buffer.evict_repo(did).await;
+    }
+    let mut sources = ctx.store.sources_by_did(did);
+    sources.extend(ctx.claims.declarations_by_owner(did));
+    // canonical profiles and refs can be indexed without interning a source id
+    for nsid in [ProfileRecord::NSID, RefsRecord::NSID] {
+        let source = AtUri::from_parts_owned(did.as_str(), nsid, "self")
+            .expect("validated did and static record path");
+        if ctx.store.lookup_source(&source).is_none() {
+            sources.push(source);
+        }
+    }
+    for source in sources {
+        if let Some(nsid) = source.collection().map(IntoStatic::into_static) {
+            forget_manifest_resolution(ctx.resolver, &source, &nsid).await;
+            delete_record(ctx, &source, &nsid).await;
+        }
+    }
+    // xrpc can cache records that ingest never sees
+    ctx.records.remove_repo(did);
+}
+
+async fn delete_record<S: SearchSink + 'static>(
+    ctx: &PipelineCtx<'_, S>,
+    source: &AtUri<DefaultStr>,
+    nsid: &Nsid<DefaultStr>,
+) {
+    if let Some(heads) = ctx.heads
+        && nsid.as_str() == RefsRecord::NSID
+    {
+        observe_head(heads, source, None);
+    }
+    if let Some(avatars) = ctx.avatars
+        && nsid.as_str() == ProfileRecord::NSID
+    {
+        observe_profile(avatars, source, None);
+    }
+    delete_record_indexes(ctx.store, ctx.claims, source, nsid);
+    ctx.records.remove(source);
+    match ctx.authorship {
+        Some(authorship) => authorship.remove(ctx.search, source).await,
+        None => ctx.search.remove(source).await,
+    }
 }
 
 async fn commit_upsert<S: SearchSink + 'static>(
@@ -3580,6 +3630,198 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn account_delete_removes_only_records_from_that_did() {
+        use bobbin_types::edges::{REACTION_KIND, TICKET_ISSUE_KIND};
+        use bobbin_types::ids::{EdgeKey, nsid_static};
+
+        let (store, claims, coverage, resolver) = fresh();
+        let identity = detached_identity();
+        let records = LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024));
+        let search = LedgerSink::default();
+        let avatars = AvatarIndex::new(&store);
+        let ctx = PipelineCtx {
+            resolver: &resolver,
+            identity: &identity,
+            store: &store,
+            claims: &claims,
+            coverage: &coverage,
+            records: &records,
+            search: &search,
+            shadow: None,
+            buffer: None,
+            settlements: None,
+            analytics: None,
+            authorship: None,
+            identity_wait: None,
+            heads: None,
+            avatars: Some(&avatars),
+            validation: Validation::default(),
+        };
+        let apply = async |mut frame: HydrantFrame| {
+            frame.id = coverage.snapshot().last_cursor().raw() + 1;
+            let pending = claim_pending(prepare_frame(frame, &ctx, now()).await, &ctx).await;
+            let pending = resolve_pending(pending, &ctx, None).await;
+            commit_pending(pending, &ctx).await;
+        };
+        let nel = Did::new_static("did:plc:nel").unwrap();
+        let repo = Did::new_static("did:plc:abalone").unwrap();
+        let profile = at("at://did:plc:nel/org.tangled.actor.profile/self");
+        let manifest = at("at://did:plc:abalone/org.tangled.repo.manifest/self");
+        let ticket = at("at://did:plc:nel/org.tangled.track.ticket/1");
+        let repo_ticket = at("at://did:plc:abalone/org.tangled.track.ticket/1");
+        let star = at(STAR_URI);
+        let other_star = at("at://did:plc:nelind/org.tangled.feed.star/abcabcabcabcz");
+        let follow = at("at://did:plc:nel/org.tangled.graph.follow/did:plc:nelind");
+        let reaction = at("at://did:plc:nel/org.tangled.feed.reaction/abcabcabcabcz");
+        let declaration = at("at://did:plc:nel/org.tangled.repo.declaration/abalone");
+        let cached_only = at("at://did:plc:nel/example.extra.record/1");
+
+        let star_body = json!({
+            "$type": "org.tangled.feed.star",
+            "createdAt": "2026-05-01T00:00:00Z",
+            "subject": {"$type": "org.tangled.feed.star#repo", "identity": repo}
+        });
+        let create = |uri: &AtUri<DefaultStr>, body: serde_json::Value| {
+            parse_frame(json!({
+                "id": 1,
+                "type": "record",
+                "record": {
+                    "live": false,
+                    "did": owner_did_from_aturi(uri).unwrap(),
+                    "collection": uri.collection().unwrap(),
+                    "rkey": uri.rkey().unwrap(),
+                    "rev": fresh_tid().as_str(),
+                    "action": "create",
+                    "cid": VALID_CID,
+                    "record": body,
+                }
+            }))
+        };
+        for mut frame in [
+            manifest_frame(repo.as_str(), json!({})),
+            declaration_frame(nel.as_str(), "abalone", repo.as_str()),
+            ticket_frame(repo.as_str(), "1"),
+            ticket_frame(nel.as_str(), "1"),
+            create(
+                &profile,
+                json!({
+                    "$type": "org.tangled.actor.profile",
+                    "avatar": { "$type": "blob", "ref": {
+                        "$link": "bafkreigh2akiscaildc7gnvtklbsfhdgwz72eolmpckbqr5ej26byp3uli"
+                    }, "mimeType": "image/png", "size": 1234 }
+                }),
+            ),
+            create(
+                &follow,
+                json!({ "$type": "org.tangled.graph.follow", "createdAt": "2026-05-01T00:00:00Z" }),
+            ),
+            create(
+                &reaction,
+                json!({
+                    "$type": REACTION_KIND,
+                    "subject": { "uri": repo_ticket, "cid": VALID_CID },
+                    "reaction": "👍",
+                    "createdAt": "2026-05-01T00:00:00Z"
+                }),
+            ),
+        ] {
+            frame.record.as_mut().unwrap().cid = Some(VALID_CID.parse().unwrap());
+            apply(frame).await;
+        }
+        apply(create(&other_star, star_body.clone())).await;
+        apply(create(&star, star_body)).await;
+        records.put_packed(
+            cached_only.clone(),
+            PackedBody::pack(VALID_CID.parse().unwrap(), Bytes::from_static(b"{}")),
+        );
+
+        let star_key = EdgeKey::new(
+            nsid_static("org.tangled.feed.star"),
+            did_subj(repo.as_str()),
+        );
+        let follow_key = EdgeKey::new(
+            nsid_static("org.tangled.graph.follow"),
+            did_subj("did:plc:nelind"),
+        );
+        let follow_by = EdgeKey::new(
+            nsid_static("org.tangled.graph.follow.by"),
+            did_subj(nel.as_str()),
+        );
+        let reaction_key = EdgeKey::new(
+            nsid_static(REACTION_KIND),
+            SubjectRef::Uri(repo_ticket.clone()),
+        );
+        let issue_key = |did: &Did<DefaultStr>| {
+            EdgeKey::new(nsid_static(TICKET_ISSUE_KIND), did_subj(did.as_str()))
+        };
+        let issue_count = |did| {
+            store
+                .count_ticket_state(&issue_key(did), TicketStateKind::Open)
+                .count
+                .get()
+        };
+        let account = |active, status| {
+            parse_frame(json!({
+                "id": 1, "type": "account", "account": {"did": nel, "active": active, "status": status}
+            }))
+        };
+        let gone = [
+            &profile,
+            &ticket,
+            &star,
+            &follow,
+            &reaction,
+            &declaration,
+            &cached_only,
+        ];
+        let kept = [&other_star, &manifest, &repo_ticket];
+
+        apply(account(false, Some("deactivated"))).await;
+        apply(account(true, None)).await;
+        assert!(
+            gone.iter()
+                .chain(&kept)
+                .all(|uri| records.get(uri).is_some())
+        );
+        assert!(avatars.get(&nel).is_some());
+        assert!(claims.is_claimed(&manifest));
+        assert_eq!(store.count_distinct_authors(&star_key), 2);
+        assert_eq!(store.count(&follow_key), 1);
+        assert_eq!(store.count(&follow_by), 1);
+        assert_eq!(store.reaction_summaries(&reaction_key, 0).len(), 1);
+        assert_eq!(issue_count(&nel), 1);
+        assert_eq!(issue_count(&repo), 1);
+        let before = search.ops();
+        for uri in [&profile, &ticket, &manifest, &repo_ticket] {
+            assert!(
+                before
+                    .iter()
+                    .any(|op| matches!(op, IndexOp::Upsert { uri: indexed, .. } if indexed == uri))
+            );
+        }
+        assert!(!before.iter().any(|op| matches!(op, IndexOp::Remove(_))));
+
+        apply(account(false, Some("deleted"))).await;
+        assert!(gone.iter().all(|uri| records.get(uri).is_none()));
+        assert!(kept.iter().all(|uri| records.get(uri).is_some()));
+        assert!(avatars.get(&nel).is_none());
+        assert!(!claims.is_claimed(&manifest));
+        assert_eq!(store.count_distinct_authors(&star_key), 1);
+        assert_eq!(store.sources_for(&star_key), vec![other_star.clone()]);
+        assert_eq!(store.count(&follow_key), 0);
+        assert_eq!(store.count(&follow_by), 0);
+        assert!(store.reaction_summaries(&reaction_key, 0).is_empty());
+        assert_eq!(issue_count(&nel), 0);
+        assert_eq!(issue_count(&repo), 1);
+        let removed = search.ops();
+        for uri in [profile, ticket] {
+            assert!(removed.contains(&IndexOp::Remove(uri)));
+        }
+        assert!(removed.iter().all(|op| matches!(op, IndexOp::Remove(uri) if owner_did_from_aturi(uri).as_ref() == Some(&nel))));
+        assert_eq!(coverage.snapshot().last_cursor(), HydrantCursor::new(12));
+    }
+
+    #[tokio::test]
     async fn unknown_frame_kind_advances_cursor_without_panic() {
         let (store, claims, cov, resolver) = fresh();
         let frame: HydrantFrame = parse_frame(json!({"id": 8, "type": "future_event"}));
@@ -5067,6 +5309,7 @@ mod tests {
                 self.urls.lock().unwrap().push(uri);
             }
             fn remove(&self, _uri: &AtUri<DefaultStr>) {}
+            fn remove_repo(&self, _did: &Did<DefaultStr>) {}
         }
         let capturing = Arc::new(Capturing::default());
 

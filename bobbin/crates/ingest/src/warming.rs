@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use bobbin_runtime::RuntimeHasher;
-use bobbin_types::ids::RepoIdent;
+use bobbin_types::ids::{RepoIdent, owner_did_from_aturi};
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::recordkey::Rkey;
@@ -26,6 +26,8 @@ struct EntryState {
 type EntryHandle = Arc<Mutex<Option<EntryState>>>;
 
 pub struct WarmingBuffer {
+    // a drain must finish applying its writes before a repo can be purged
+    pub(super) drain_lock: tokio::sync::Mutex<()>,
     by_source: SccMap<AtUri<DefaultStr>, EntryHandle, RuntimeHasher>,
     by_key: SccMap<RepoIdent, Vec<EntryHandle>, RuntimeHasher>,
     hasher: RuntimeHasher,
@@ -60,6 +62,7 @@ pub struct WarmingBufferSnapshot {
 impl WarmingBuffer {
     pub fn new(hasher: RuntimeHasher) -> Self {
         Self {
+            drain_lock: tokio::sync::Mutex::new(()),
             by_source: SccMap::with_hasher(hasher.clone()),
             by_key: SccMap::with_hasher(hasher.clone()),
             hasher,
@@ -153,6 +156,21 @@ impl WarmingBuffer {
             return false;
         };
         self.evict(&handle).await
+    }
+
+    pub(super) async fn evict_repo(&self, did: &Did<DefaultStr>) {
+        let mut sources = Vec::new();
+        self.by_source
+            .iter_async(|source, _| {
+                if owner_did_from_aturi(source).as_ref() == Some(did) {
+                    sources.push(source.clone());
+                }
+                true
+            })
+            .await;
+        for source in sources {
+            self.evict_source(&source).await;
+        }
     }
 
     async fn evict(&self, handle: &EntryHandle) -> bool {
@@ -369,6 +387,21 @@ mod tests {
         let s = buf.snapshot();
         assert_eq!(s.current_entries, 0);
         assert_eq!(s.evicted_total, 1);
+    }
+
+    #[tokio::test]
+    async fn evict_repo_only_removes_records_from_that_did() {
+        let buf = WarmingBuffer::new(RuntimeHasher::default());
+        let dep = RepoIdent::new(did("did:plc:repo"), rkey("abcabcabcabcz"));
+        let kept = "at://did:plc:nelind/org.tangled.feed.star/zzzzzzzzzzzzz";
+        for source in ["at://did:plc:nel/org.tangled.feed.star/zzzzzzzzzzzzz", kept] {
+            buf.park(make_upsert(source), vec![dep.clone()]).await;
+        }
+        buf.evict_repo(&did("did:plc:nel")).await;
+        assert_eq!(buf.snapshot().current_entries, 1);
+        let drained = buf.take_observed(&dep.owner, &dep.rkey).await;
+        assert_eq!(drained.len(), 1);
+        assert_eq!(drained[0].pieces.source, at(kept));
     }
 
     #[tokio::test]

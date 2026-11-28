@@ -6,6 +6,7 @@ use bobbin_types::record::RecordBody;
 use bytes::Bytes;
 use jacquard_common::DefaultStr;
 use jacquard_common::types::cid::IpldCid;
+use jacquard_common::types::did::Did;
 use jacquard_common::types::string::{AtUri, Cid};
 use quick_cache::sync::Cache;
 use quick_cache::{OptionsBuilder, Weighter};
@@ -44,6 +45,7 @@ pub trait RecordStore: Send + Sync {
         }
     }
     fn remove(&self, uri: &AtUri<DefaultStr>);
+    fn remove_repo(&self, did: &Did<DefaultStr>);
     fn cache_stats(&self) -> Option<CacheStats> {
         None
     }
@@ -65,6 +67,7 @@ impl RecordStore for NoopRecordStore {
     fn put(&self, _uri: AtUri<DefaultStr>, _body: Arc<RecordBody>) {}
     fn put_packed(&self, _uri: AtUri<DefaultStr>, _body: PackedBody) {}
     fn remove(&self, _uri: &AtUri<DefaultStr>) {}
+    fn remove_repo(&self, _did: &Did<DefaultStr>) {}
 }
 
 #[derive(Clone, Debug)]
@@ -269,6 +272,11 @@ impl RecordStore for LruRecordStore {
 
     fn remove(&self, uri: &AtUri<DefaultStr>) {
         self.cache.remove(uri.as_str());
+    }
+
+    fn remove_repo(&self, did: &Did<DefaultStr>) {
+        let prefix = format!("at://{did}/");
+        self.cache.retain(|uri, _| !uri.starts_with(&prefix));
     }
 
     fn cache_stats(&self) -> Option<CacheStats> {
