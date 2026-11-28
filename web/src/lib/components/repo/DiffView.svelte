@@ -55,6 +55,7 @@
 
 	interface Props {
 		deps: RepoDiffDeps;
+		ssrHTML?: ReadonlyMap<string, string>;
 		// absent while loading and on an error
 		diff?: RepoDiff;
 		error?: string;
@@ -80,6 +81,7 @@
 
 	let {
 		deps,
+		ssrHTML,
 		diff,
 		error,
 		loading = false,
@@ -232,7 +234,7 @@
 		capture={treeOpen ? repoDiffviewSkeletonFixture : repoDiffviewSkeletonFixtureCollapsed}
 	/>
 {:else}
-	<div bind:this={shell} class:select-none={resizing}>
+	<div bind:this={shell} class="tngl-diff" class:select-none={resizing}>
 		<Card
 			padding="none"
 			rounded={!flush}
@@ -428,6 +430,7 @@
 							}}
 						>
 							<DiffFiles
+								{ssrHTML}
 								{deps}
 								{diff}
 								{blobUrl}

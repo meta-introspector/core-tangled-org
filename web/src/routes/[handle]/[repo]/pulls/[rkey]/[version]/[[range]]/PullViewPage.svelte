@@ -1,7 +1,7 @@
 <script lang="ts">
 	import InlineMarkdown from "#lib/components/ui/InlineMarkdown.svelte";
 	import { browser } from "$app/env";
-	import { tick, untrack } from "svelte";
+	import { tick, untrack, type Snippet } from "svelte";
 	import { on } from "svelte/events";
 	import { MediaQuery } from "svelte/reactivity";
 	import { prefersReducedMotion } from "svelte/motion";
@@ -26,6 +26,7 @@
 	import { ensureEntitySubscription } from "#lib/api/graph.ts";
 	import type { MarkdownMention } from "#lib/api/markupMentions.ts";
 	import { createComment, editComment, eraseComment } from "#lib/api/comment.ts";
+	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
 	import { liveCommitStatuses } from "#lib/api/liveCommitStatuses.svelte.ts";
 	import { approvePipeline } from "#lib/api/pipelineActions.ts";
 	import { serviceUrlFor } from "#lib/api/_request.ts";
@@ -138,17 +139,24 @@
 	import { plural } from "#lib/format.ts";
 	import { preferredDiffFold } from "#lib/components/repo/diffFold.svelte.ts";
 
-	type PullViewData = PageData &
+	type PullViewData = Pick<
+		PageData,
+		"counts" | "discussionWidth" | "labels" | "ogStat" | "panels" | "viewerAccess"
+	> &
 		Exclude<Awaited<PageData["page"]>, { redirectTo: string }> & {
 			view: PullRouteView;
 			uri: string;
+			publicConfig: Pick<PageData["publicConfig"], "bobbinUrl" | "fosterKnotUrl" | "ogreUrl">;
 		};
 
 	interface Props {
 		data: PullViewData | Promise<PullViewData>;
+		extraActions?: Snippet;
+		ssrStatuses?: CommitStatuses;
+		ssrDiff?: { diff: RepoDiff; html: ReadonlyMap<string, string> };
 	}
 
-	let { data: dataProp }: Props = $props();
+	let { data: dataProp, ssrDiff, ssrStatuses, extraActions: additionalActions }: Props = $props();
 	setMentionPeople(() => participants);
 	const data = $derived(await dataProp);
 
@@ -223,7 +231,7 @@
 
 	const fetchTargetRef = () => {
 		const repo = data.repo.repoDid;
-		if (!repo) return null;
+		if (!repo || ssrDiff) return null;
 		const bobbin = createBobbinClient({
 			serviceUrl: data.publicConfig.bobbinUrl,
 			fetch: globalThis.fetch
@@ -326,10 +334,11 @@
 		local.pull === data.uri && local.cursor !== undefined ? local.cursor : data.commentsCursor
 	);
 	let commits = $derived(data.commits);
-	const pipelineStatuses = liveCommitStatuses(() => {
+	const liveStatuses = liveCommitStatuses(() => {
 		const shas = commits.map((commit) => commit.hash);
 		return Promise.resolve(data.repo).then((repo) => ({ repo, shas }));
 	});
+	const pipelineStatuses = $derived(ssrStatuses ?? liveStatuses);
 
 	const participants = $derived.by(() => {
 		const people: { did: string; handle?: string }[] = [pull.author];
@@ -642,7 +651,7 @@
 		{ id: "commits", label: "Commits", icon: Layers },
 		{ id: "files", label: "Files", icon: FileDiff }
 	] as const;
-	let tab = $state<(typeof tabs)[number]["id"]>("comments");
+	let tab = $state<(typeof tabs)[number]["id"]>(untrack(() => (ssrDiff ? "files" : "comments")));
 	let versionSheetOpen = $state(false);
 
 	const versionLabel = $derived(
@@ -1357,6 +1366,7 @@
 					bind:deleteConfirmOpen={ticketDeleting}
 				>
 					{#snippet extraActions()}
+						{@render additionalActions?.()}
 						{#if !discussionOpen}
 							<Button
 								variant="ghost"
@@ -1470,7 +1480,8 @@
 			<div class={[tab !== "files" && "max-sm:hidden"]}>
 				<DiffView
 					deps={diffDeps}
-					diff={shownDiff?.diff}
+					diff={shownDiff?.diff ?? ssrDiff?.diff}
+					ssrHTML={ssrDiff?.html}
 					error={diff.error}
 					loading={diff.loading}
 					patchUrl={shownDiff ? shownDiff.patchUrl : patchUrl}
@@ -1513,14 +1524,14 @@
 					style:width={`${discussionWidth}px`}
 				>
 					<aside
-						class="flex h-full min-h-screen flex-col items-stretch rounded-l-md border-y border-l border-border-default bg-background-default text-foreground-default max-sm:min-h-0 max-sm:rounded-md max-sm:border"
+						class="tngl-discussion-panel flex h-full min-h-screen flex-col items-stretch rounded-l-md border-y border-l border-border-default bg-background-default text-foreground-default max-sm:min-h-0 max-sm:rounded-md max-sm:border"
 					>
 						<div
 							class="sticky top-0 flex h-screen flex-col max-sm:static max-sm:h-auto"
 							{@attach !narrow.current && fitToViewport}
 						>
 							<header
-								class="border-b border-border-default max-sm:hidden"
+								class="tngl-discussion-header border-b border-border-default max-sm:hidden"
 								style:height="{BAR_HEIGHT}px"
 							>
 								<div

@@ -11,15 +11,17 @@
 
 	interface Props {
 		changedWorkflows: string[];
-		approve: () => Promise<void>;
+		approve?: () => Promise<void>;
 	}
 
 	let { changedWorkflows, approve }: Props = $props();
 
+	const dialogId = $props.id();
 	let open = $state(false);
 	let approved = $state(false);
 
 	const run = createAction(async () => {
+		if (!approve) return;
 		await approve();
 		approved = true;
 	});
@@ -31,13 +33,17 @@
 	<Button
 		icon={Workflow}
 		title="Approve CI run from this pull request"
-		onclick={() => (open = true)}
+		command={approve ? undefined : "show-modal"}
+		commandfor={approve ? undefined : dialogId}
+		onclick={approve ? () => (open = true) : undefined}
 	>
 		Approve CI
 	</Button>
 {/if}
 
 <Modal
+	id={dialogId}
+	eager={!approve}
 	bind:open
 	title={approved ? "CI approved" : "Approve CI"}
 	titleIcon={approved ? ShieldCheck : TriangleAlert}
@@ -71,7 +77,14 @@
 		{#if approved}
 			<Button class="flex-1" onclick={() => (open = false)}>Close</Button>
 		{:else}
-			<Button class="flex-1" icon={X} disabled={run.loading} onclick={() => (open = false)}>
+			<Button
+				class="flex-1"
+				icon={X}
+				command={approve ? undefined : "close"}
+				commandfor={approve ? undefined : dialogId}
+				disabled={run.loading}
+				onclick={() => (open = false)}
+			>
 				Cancel
 			</Button>
 			<Button
@@ -79,6 +92,7 @@
 				class="flex-1"
 				icon={ShieldCheck}
 				loading={run.loading}
+				disabled={!approve}
 				onclick={() => run.run()}
 			>
 				Approve CI run

@@ -24,6 +24,7 @@
 
 	interface Props {
 		deps: RepoDiffDeps;
+		ssrHTML?: ReadonlyMap<string, string>;
 		diff: RepoDiff;
 		blobUrl?: (file: CodeViewFile) => string | undefined;
 		diffStyle?: DiffStyle;
@@ -46,6 +47,7 @@
 
 	let {
 		deps,
+		ssrHTML,
 		diff,
 		blobUrl,
 		diffStyle = "unified",
@@ -223,6 +225,7 @@
      always reaches the bottom of the card -->
 <div class="flex min-h-0 shrink grow basis-auto flex-col">
 	<DiffCodeView
+		{ssrHTML}
 		bind:this={view}
 		files={viewFiles}
 		entry={(key) => entries.get(key)}

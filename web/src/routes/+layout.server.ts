@@ -6,8 +6,12 @@ import { migrationPending } from "#lib/migration/status.ts";
 import { getPublicConfig } from "#lib/server/config.ts";
 import type { LayoutServerLoad } from "./$types";
 
-export const load: LayoutServerLoad = async ({ cookies, fetch, platform }) => {
-	const did = cookies.get("tangled.currentDid");
+export const load: LayoutServerLoad = async ({ cookies, fetch, platform, route }) => {
+	// sample pages render signed out, even for signed-in viewers
+	const did =
+		route.id === "/settings/appearance/preview/[view]"
+			? undefined
+			: cookies.get("tangled.currentDid");
 	const handle = cookies.get("tangled.currentHandle");
 	const publicConfig = getPublicConfig(platform);
 

@@ -21,13 +21,14 @@
 	import type { RepoCardData } from "#lib/components/profile/types.ts";
 	import OnboardingNudge from "#lib/components/welcome/OnboardingNudge.svelte";
 	import type { NotificationSummary } from "#lib/components/notifications/types.ts";
-	import type { BlogPost } from "#lib/components/timeline/types.ts";
+	import type { BlogPost, RecentItemData } from "#lib/components/timeline/types.ts";
 	import type * as OrgTangledFeedGetTimeline from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
 	import { loadRecents } from "#lib/components/timeline/recents.svelte.ts";
 
 	let {
 		feed,
 		trending = [],
+		recentItems,
 		announcements = [],
 		notifications,
 		followingOnly = false,
@@ -39,6 +40,7 @@
 		feed?:
 			| OrgTangledFeedGetTimeline.$output["feed"]
 			| Promise<OrgTangledFeedGetTimeline.$output["feed"]>;
+		recentItems?: RecentItemData[];
 		trending?: RepoCardData[] | Promise<RepoCardData[]>;
 		announcements?: BlogPost[] | Promise<BlogPost[]>;
 		notifications?: NotificationSummary[] | Promise<NotificationSummary[]>;
@@ -90,7 +92,7 @@
 		{/if}
 		<div class="contents max-md:hidden">
 			<NotificationsPreview {signedIn} {notifications} />
-			<RecentsPreview items={recents.items} />
+			<RecentsPreview items={recentItems ?? recents.items} />
 		</div>
 	</div>
 

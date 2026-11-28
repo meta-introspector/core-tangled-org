@@ -60,6 +60,7 @@
 
 	interface Props {
 		files: CodeViewFile[];
+		ssrHTML?: ReadonlyMap<string, string>;
 		entry: (key: string) => DiffEntry | undefined;
 		blobUrl?: (file: CodeViewFile) => string | undefined;
 		headerActions?: Snippet<[string]>;
@@ -82,6 +83,7 @@
 
 	let {
 		files,
+		ssrHTML,
 		entry,
 		blobUrl,
 		headerActions,
@@ -670,7 +672,20 @@
 	});
 </script>
 
-{#if initError}
+{#if import.meta.env.SSR && ssrHTML}
+	<div class="tngl-code codeview">
+		{#each files as file (file.key)}
+			{@const html = ssrHTML.get(file.key)}
+			{#if html}
+				<diffs-container class="diffs-container">
+					<!-- eslint-disable-next-line svelte/no-at-html-tags -- pierre escapes token text -->
+					<template shadowrootmode="open">{@html html}</template>
+					<div slot="header-custom"><DiffFileHeader {file} {openState} /></div>
+				</diffs-container>
+			{/if}
+		{/each}
+	</div>
+{:else if initError}
 	<div class="flex min-h-32 items-center justify-center p-md">
 		<span class="typography-paragraph-small text-foreground-danger">{initError}</span>
 	</div>
@@ -678,7 +693,7 @@
 	<div bind:this={frame} class="relative isolate flex min-h-0 shrink grow basis-auto flex-col">
 		<div
 			bind:this={root}
-			class="codeview relative min-h-0 w-full shrink grow basis-auto overflow-x-clip overflow-y-hidden will-change-scroll contain-strict"
+			class="tngl-code codeview relative min-h-0 w-full shrink grow basis-auto overflow-x-clip overflow-y-hidden will-change-scroll contain-strict"
 			style:height="{contentHeight}px"
 		></div>
 		{#if onLineSelected}

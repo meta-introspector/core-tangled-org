@@ -41,6 +41,8 @@
 	import { HOME, Motion } from "#lib/motion/value.svelte.ts";
 
 	interface Props {
+		id?: string;
+		eager?: boolean;
 		open?: boolean;
 		title?: string;
 		titleIcon?: Component<SvelteHTMLElements["svg"]>;
@@ -54,6 +56,8 @@
 	}
 
 	let {
+		id,
+		eager = false,
 		open = $bindable(false),
 		title,
 		description,
@@ -198,6 +202,7 @@
 </script>
 
 <dialog
+	{id}
 	bind:this={panel}
 	data-testid={testid}
 	closedby="any"
@@ -213,7 +218,7 @@
 		if (!exiting && !open) mounted = false;
 	})}
 >
-	{#if mounted}
+	{#if mounted || eager}
 		{#if sheet}
 			<div
 				aria-hidden="true"

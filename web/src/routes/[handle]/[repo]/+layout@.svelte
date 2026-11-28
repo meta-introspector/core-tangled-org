@@ -9,13 +9,9 @@
 	import type { LanguageSlice } from "#lib/components/repo/types.ts";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
-	import RepoChrome from "#lib/components/repo/RepoChrome.svelte";
-	import Bones from "#lib/components/ui/Bones.svelte";
-	import repoRepoheaderFullMetadata from "#lib/bones/repo-repoheader--full-metadata.bones.json";
-	import repoRepochromeSkeletonFixture from "#lib/bones/repo-repochrome--skeleton-fixture.bones.json";
+	import RepoFrame from "#lib/components/repo/RepoFrame.svelte";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import OctagonAlert from "$icon/octagon-alert";
-	import Pending from "#lib/components/ui/Pending.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { sentence } from "#lib/format.ts";
 	import { repoCard } from "#lib/seo/og.ts";
@@ -274,58 +270,35 @@
 	{/if}
 </svelte:head>
 
-<section
-	class={standalone
-		? "contents"
-		: fullWidth
-			? `w-full pt-xs ${bare ? "sm:pl-xs" : "flex min-h-0 grow flex-col pb-xs sm:px-xs"}`
-			: "mx-auto w-full max-w-page py-xl"}
-	data-flush-bottom={fullWidth && !bare ? "" : undefined}
-	data-fill-viewport={fillViewport ? "" : undefined}
+<RepoFrame
+	{repoKey}
+	{standalone}
+	{bare}
+	{fullWidth}
+	{fillViewport}
+	repo={data.repo}
+	{counts}
+	{viewerStarRkey}
+	{viewerSubscriptionRkey}
+	{source}
+	{knotInfo}
+	{access}
+	{activeTab}
 >
-	<!-- remount on navigation, svelte only paints a pending snippet when the boundary is new -->
-	{#key `${page.params.handle}/${page.params.repo}`}
-		{#if !standalone}
-			<Pending>
-				{#snippet skeleton()}
-					{#if bare}
-						<Bones capture={repoRepoheaderFullMetadata} />
-					{:else}
-						<Bones class="-mb-px" capture={repoRepochromeSkeletonFixture} />
-					{/if}
-				{/snippet}
-				<!-- header collapses on error, the boundary below shows the full failure -->
-				{#snippet failed(_error: unknown)}
-					<span class="hidden"></span>
-				{/snippet}
-				<RepoChrome
-					repo={data.repo}
-					{counts}
-					{viewerStarRkey}
-					{viewerSubscriptionRkey}
-					{source}
-					{knotInfo}
-					{access}
-					{activeTab}
-					showTabs={!bare}
-				/>
-			</Pending>
-		{/if}
-		<!-- streamed rejections can't reach +error.svelte after the commit, so they land here -->
-		<svelte:boundary>
-			{@render children()}
-			{#snippet failed(cause: unknown, reset: () => void)}
-				{noteFailure(reset)}
-				<EmptyState
-					icon={OctagonAlert}
-					message="Couldn't load this page"
-					messageDirection="vertical"
+	<!-- streamed rejections can't reach +error.svelte after the commit, so they land here -->
+	<svelte:boundary>
+		{@render children()}
+		{#snippet failed(cause: unknown, reset: () => void)}
+			{noteFailure(reset)}
+			<EmptyState
+				icon={OctagonAlert}
+				message="Couldn't load this page"
+				messageDirection="vertical"
+			>
+				<span class="typography-paragraph-regular text-foreground-muted"
+					>{failureReason(cause)}</span
 				>
-					<span class="typography-paragraph-regular text-foreground-muted"
-						>{failureReason(cause)}</span
-					>
-				</EmptyState>
-			{/snippet}
-		</svelte:boundary>
-	{/key}
-</section>
+			</EmptyState>
+		{/snippet}
+	</svelte:boundary>
+</RepoFrame>
