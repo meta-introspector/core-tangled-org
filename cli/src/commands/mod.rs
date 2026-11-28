@@ -1,5 +1,6 @@
 mod api;
 mod auth;
+mod comment;
 mod config;
 mod event;
 mod generate;
@@ -33,6 +34,7 @@ async fn run_with(context: &Context, global: &Global, command: Command) -> anyho
     match command {
         Command::Issue(args) => run_issue(context, global, args.command).await,
         Command::Pr(args) => run_pr(context, global, args.command).await,
+        Command::Comment(args) => comment::run(context, global, args.command).await,
         Command::Auth(args) => auth::run(context, global, args.command).await,
         Command::Attest(args) => run_attest(context, global, args.command).await,
         Command::Repo(args) => run_repo(context, global, args.command).await,
@@ -53,7 +55,6 @@ async fn run_issue(
         IssueCommand::List(args) => ticket::list_issues(context, global, args).await,
         IssueCommand::View(args) => ticket::view(context, global, kind, args).await,
         IssueCommand::Create(args) => write::create(context, global, args).await,
-        IssueCommand::Comment(args) => write::comment(context, global, kind, args).await,
         IssueCommand::Edit(args) => write::edit(context, global, kind, args).await,
         IssueCommand::Close(args) => write::set_state(context, global, kind, "closed", args).await,
         IssueCommand::Reopen(args) => write::set_state(context, global, kind, "open", args).await,
@@ -66,7 +67,6 @@ async fn run_pr(context: &Context, global: &Global, command: PrCommand) -> anyho
     match command {
         PrCommand::List(args) => ticket::list_pulls(context, global, args).await,
         PrCommand::View(args) => ticket::view(context, global, kind, args).await,
-        PrCommand::Comment(args) => write::comment(context, global, kind, args).await,
         PrCommand::Edit(args) => write::edit(context, global, kind, args).await,
         PrCommand::Close(args) => write::set_state(context, global, kind, "closed", args).await,
         PrCommand::Reopen(args) => write::set_state(context, global, kind, "open", args).await,

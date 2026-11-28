@@ -25,7 +25,7 @@ pub async fn list(
     let commits = args
         .commit
         .iter()
-        .map(|rev| commit(rev))
+        .map(|rev| detect::commit(rev))
         .collect::<anyhow::Result<Vec<_>>>()?;
     let per_page = u8::try_from(args.limit.clamp(1, MAX_PAGE)).unwrap_or(u8::MAX);
     let first = client
@@ -228,20 +228,6 @@ fn line(context: &Context, frame: &LogFrame, width: Option<usize>) -> Option<Str
     Some(format!("{prefix}{body}"))
 }
 
-fn commit(rev: &str) -> anyhow::Result<tangled::ObjectId> {
-    let rev = rev.trim();
-    let full = matches!(rev.len(), 40 | 64) && rev.bytes().all(|byte| byte.is_ascii_hexdigit());
-    let hex = if full {
-        rev.to_ascii_lowercase()
-    } else {
-        detect::commit_of(rev).ok_or_else(|| {
-            anyhow!("`{rev}` is not a commit in this checkout")
-                .hint("pass a full commit sha to look up a commit that is not here")
-        })?
-    };
-    tangled::ObjectId::from_hex(hex.as_bytes()).with_context(|| format!("reading the commit {hex}"))
-}
-
 fn client(context: &Context, global: &Global) -> anyhow::Result<tangled::Tangled> {
     Ok(match &global.spindle_url {
         Some(url) => context.client.with_spindle(url)?,
@@ -379,16 +365,5 @@ fn workflow_url(target: &Target, web: &str, pipeline: &str, workflow: &str) -> S
             url.to_string()
         }
         Err(_) => format!("{base}/pipelines/{pipeline}/workflow/{workflow}"),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn full_commits_need_no_checkout() {
-        let sha = "AE47ABD582BB137CFBD234AB33332E4064EFC98D";
-        assert_eq!(commit(sha).unwrap().to_string(), sha.to_ascii_lowercase());
     }
 }

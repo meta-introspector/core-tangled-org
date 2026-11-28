@@ -1,8 +1,9 @@
 use std::collections::HashMap;
 use std::process::{Command, Stdio};
 
+use crate::ui::Hint as _;
 use anyhow::Context as _;
-use anyhow::bail;
+use anyhow::{anyhow, bail};
 use tangled_remote::{
     candidates, parse_git_config_resolved, parse_git_remote_v, parse_jj_remote_list,
 };
@@ -29,6 +30,20 @@ pub fn commit_of(rev: &str) -> Option<String> {
         })
         .map(|out| out.trim().to_owned())
         .filter(|commit| !commit.is_empty() && commit.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}
+
+pub fn commit(rev: &str) -> anyhow::Result<tangled::ObjectId> {
+    let rev = rev.trim();
+    let full = matches!(rev.len(), 40 | 64) && rev.bytes().all(|byte| byte.is_ascii_hexdigit());
+    let hex = if full {
+        rev.to_ascii_lowercase()
+    } else {
+        commit_of(rev).ok_or_else(|| {
+            anyhow!("`{rev}` is not a commit in this checkout")
+                .hint("pass a full commit sha to look up a commit that is not here")
+        })?
+    };
+    tangled::ObjectId::from_hex(hex.as_bytes()).with_context(|| format!("reading the commit {hex}"))
 }
 
 fn remotes() -> Vec<tangled_remote::Remote> {
@@ -140,6 +155,12 @@ pub fn clear_default() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn full_commits_need_no_checkout() {
+        let sha = "AE47ABD582BB137CFBD234AB33332E4064EFC98D";
+        assert_eq!(commit(sha).unwrap().to_string(), sha.to_ascii_lowercase());
+    }
 
     #[test]
     fn reads_hostname_from_ssh_g() {

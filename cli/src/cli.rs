@@ -161,6 +161,8 @@ pub enum Command {
     Issue(IssueArgs),
     #[command(about = "Work with pull requests")]
     Pr(PrArgs),
+    #[command(about = "Comment on issues and pull requests, reply, edit and delete comments")]
+    Comment(CommentArgs),
     #[command(about = "Show and send attestations that were deferred")]
     Attest(AttestArgs),
     #[command(about = "View the repository and choose which remote to use")]
@@ -249,8 +251,6 @@ pub enum IssueCommand {
     View(ViewArgs),
     #[command(about = "Open a new issue")]
     Create(CreateArgs),
-    #[command(about = "Comment on an issue")]
-    Comment(CommentArgs),
     #[command(about = "Change the title or body of an issue")]
     Edit(EditArgs),
     #[command(about = "Close an issue")]
@@ -308,8 +308,6 @@ pub enum PrCommand {
     List(TicketListArgs),
     #[command(about = "Show one pull request")]
     View(ViewArgs),
-    #[command(about = "Comment on a pull request")]
-    Comment(CommentArgs),
     #[command(about = "Change the title or body of a pull request")]
     Edit(EditArgs),
     #[command(about = "Close a pull request")]
@@ -433,14 +431,104 @@ pub struct CreateArgs {
 
 #[derive(Debug, clap::Args)]
 pub struct CommentArgs {
-    #[arg(value_name = "ID", help = "Number, tangled url or at-uri")]
-    pub id: String,
+    #[command(subcommand)]
+    pub command: CommentCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub enum CommentCommand {
+    #[command(about = "Comment on an issue or a pull request")]
+    Create(CommentCreateArgs),
+    #[command(about = "Reply to a comment")]
+    Reply(CommentReplyArgs),
+    #[command(
+        about = "Change the body, the pin or the parent of a comment",
+        long_about = "Change the body, the pin or the parent of a comment.\n\nReplies are one level deep, and a reply can not be pinned to a commit."
+    )]
+    Edit(CommentEditArgs),
+    #[command(about = "Delete a comment")]
+    Delete(CommentDeleteArgs),
+}
+
+#[derive(Debug, clap::Args)]
+pub struct CommentCreateArgs {
+    #[arg(
+        value_name = "TICKET",
+        help = "Issue or pull request: an id such as 42, #42 or 3mzakfuhe2222, a tangled url, or an at-uri"
+    )]
+    pub ticket: String,
     #[arg(
         short,
         long,
         help = "Text of the comment, in markdown, or - to read from stdin"
     )]
     pub body: crate::stdin::Body,
+    #[arg(
+        long,
+        value_name = "REV",
+        help = "Pin the comment to a commit of the pull request: a full sha, or a revision in this checkout"
+    )]
+    pub commit: Option<String>,
+    #[command(flatten)]
+    pub write: WriteArgs,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct CommentReplyArgs {
+    #[arg(
+        value_name = "COMMENT",
+        help = "Comment to reply to: its record key, an at-uri, or a tangled url that ends in #comment-RKEY"
+    )]
+    pub comment: String,
+    #[arg(
+        short,
+        long,
+        help = "Text of the reply, in markdown, or - to read from stdin"
+    )]
+    pub body: crate::stdin::Body,
+    #[command(flatten)]
+    pub write: WriteArgs,
+}
+
+#[derive(Debug, clap::Args)]
+#[command(group(clap::ArgGroup::new("changes").required(true).multiple(true).args(["body", "commit", "unpin", "reply_to", "detach"])))]
+pub struct CommentEditArgs {
+    #[arg(
+        value_name = "COMMENT",
+        help = "Comment to change: its record key, an at-uri, or a tangled url that ends in #comment-RKEY"
+    )]
+    pub comment: String,
+    #[arg(short, long, help = "New body, in markdown, or - to read from stdin")]
+    pub body: Option<crate::stdin::Body>,
+    #[arg(
+        long,
+        value_name = "REV",
+        conflicts_with_all = ["unpin", "reply_to"],
+        help = "Pin the comment to a commit of the pull request, or move its pin"
+    )]
+    pub commit: Option<String>,
+    #[arg(long, help = "Remove the pin of the comment")]
+    pub unpin: bool,
+    #[arg(
+        long,
+        value_name = "COMMENT",
+        conflicts_with = "detach",
+        help = "Make the comment a reply to another comment on the same ticket"
+    )]
+    pub reply_to: Option<String>,
+    #[arg(long, help = "Make a reply a comment on the ticket")]
+    pub detach: bool,
+    #[command(flatten)]
+    pub write: WriteArgs,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct CommentDeleteArgs {
+    #[arg(
+        value_name = "COMMENT",
+        help = "Comment to delete: its record key, an at-uri, or a tangled url that ends in #comment-RKEY"
+    )]
+    pub comment: String,
     #[command(flatten)]
     pub write: WriteArgs,
 }
@@ -921,4 +1009,51 @@ pub struct ConfigGetArgs {
         help = "Name such as ui.color or formats.default.ticket_list"
     )]
     pub name: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::Parser as _;
+
+    fn parses(args: &[&str]) -> bool {
+        super::Cli::try_parse_from(std::iter::once("tangled").chain(args.iter().copied())).is_ok()
+    }
+
+    #[test]
+    fn comments_go_through_the_comment_command() {
+        assert!(parses(&["comment", "create", "42", "-b", "hi"]));
+        assert!(parses(&[
+            "comment", "create", "42", "-b", "hi", "--commit", "HEAD"
+        ]));
+        assert!(parses(&["comment", "reply", "3mzakfuhe2222", "-b", "hi"]));
+        assert!(parses(&["comment", "delete", "3mzakfuhe2222"]));
+        assert!(!parses(&["issue", "comment", "42", "-b", "hi"]));
+        assert!(!parses(&["pr", "comment", "42", "-b", "hi"]));
+        assert!(!parses(&[
+            "comment",
+            "reply",
+            "3mzakfuhe2222",
+            "-b",
+            "hi",
+            "--commit",
+            "HEAD"
+        ]));
+    }
+
+    #[test]
+    fn an_edit_takes_one_pin_and_one_parent() {
+        let edit = |flags: &[&str]| {
+            let mut args = vec!["comment", "edit", "3mzakfuhe2222"];
+            args.extend_from_slice(flags);
+            parses(&args)
+        };
+        assert!(edit(&["-b", "new"]));
+        assert!(edit(&["--unpin", "--detach"]));
+        assert!(edit(&["--commit", "HEAD", "--detach"]));
+        assert!(edit(&["--unpin", "--reply-to", "3mzbajvlbdm5j"]));
+        assert!(!edit(&[]));
+        assert!(!edit(&["--commit", "HEAD", "--unpin"]));
+        assert!(!edit(&["--reply-to", "3mzbajvlbdm5j", "--detach"]));
+        assert!(!edit(&["--commit", "HEAD", "--reply-to", "3mzbajvlbdm5j"]));
+    }
 }

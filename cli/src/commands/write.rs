@@ -5,8 +5,8 @@ use anyhow::{Context as _, anyhow, bail};
 use serde_json::json;
 
 use crate::cli::{
-    BackoffArg, CommentArgs, CreateArgs, EditArgs, ExhaustedArg, FlushArgs, Global, MergeArgs,
-    RepoEditArgs, StateArgs, WriteArgs,
+    BackoffArg, CreateArgs, EditArgs, ExhaustedArg, FlushArgs, Global, MergeArgs, RepoEditArgs,
+    StateArgs, WriteArgs,
 };
 use crate::context::{Context, Target, rkey_of};
 use crate::session::{self, Opened};
@@ -57,7 +57,11 @@ pub fn policy_of(args: &WriteArgs, default_attempts: usize) -> tangled::write::W
     }
 }
 
-fn writing(opened: &Opened, global: &Global, args: &WriteArgs) -> anyhow::Result<tangled::Tangled> {
+pub(super) fn writing(
+    opened: &Opened,
+    global: &Global,
+    args: &WriteArgs,
+) -> anyhow::Result<tangled::Tangled> {
     writing_with(opened, global, policy_of(args, 1))
 }
 
@@ -91,7 +95,7 @@ fn attestation_of(
     })
 }
 
-fn finish(
+pub(super) fn finish(
     ui: &Ui,
     opened: &Opened,
     args: &WriteArgs,
@@ -156,40 +160,15 @@ pub async fn create(context: &Context, global: &Global, args: CreateArgs) -> any
     finish(&context.ui, &opened, &args.write, "created", url, result)
 }
 
-async fn ticket_target(context: &Context, id: &str) -> anyhow::Result<(String, Target)> {
+pub(super) async fn ticket_target(context: &Context, id: &str) -> anyhow::Result<(String, Target)> {
     let (uri, target) = context.ticket(id).await?;
     let target =
         target.ok_or_else(|| anyhow!("could not find the repository of {}", uri.as_str()))?;
     Ok((uri.to_string(), target))
 }
 
-fn rkey(uri: &str) -> anyhow::Result<String> {
+pub(super) fn rkey(uri: &str) -> anyhow::Result<String> {
     rkey_of(uri).ok_or_else(|| anyhow!("`{uri}` has no record key"))
-}
-
-pub async fn comment(
-    context: &Context,
-    global: &Global,
-    kind: tangled_render::Kind,
-    args: CommentArgs,
-) -> anyhow::Result<()> {
-    let body = args.body.text(&context.ui)?;
-    if crate::stdin::is_blank(&body) {
-        bail!("comment body is empty");
-    }
-    let opened = session::open(context, global).await?;
-    let (uri, target) = ticket_target(context, &args.id).await?;
-    let client = writing(&opened, global, &args.write)?;
-    let result = client
-        .repo(&target.did)
-        .comments()
-        .create()
-        .on(rkey(&uri)?)
-        .body(body)
-        .send()
-        .await;
-    let url = context.ticket_url(Some(&target), kind, &uri);
-    finish(&context.ui, &opened, &args.write, "commented", url, result)
 }
 
 pub async fn edit(

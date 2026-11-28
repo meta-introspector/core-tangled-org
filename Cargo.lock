@@ -10314,6 +10314,7 @@ dependencies = [
  "http",
  "httpdate",
  "infer",
+ "jacquard-api",
  "jacquard-common",
  "jacquard-identity",
  "jacquard-oauth",

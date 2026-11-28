@@ -1,0 +1,285 @@
+use std::io::Write as _;
+
+use anyhow::{Context as _, anyhow, bail};
+
+use super::write::{finish, rkey, ticket_target, writing};
+use crate::cli::{
+    CommentCommand, CommentCreateArgs, CommentDeleteArgs, CommentEditArgs, CommentReplyArgs, Global,
+};
+use crate::context::{CommentTarget, Context};
+use crate::detect;
+use crate::session;
+use crate::ui::Hint as _;
+
+const COMMENT_COLLECTION: &str = tangled::models::comments::COMMENT_COLLECTION;
+
+pub async fn run(
+    context: &Context,
+    global: &Global,
+    command: CommentCommand,
+) -> anyhow::Result<()> {
+    match command {
+        CommentCommand::Create(args) => create(context, global, args).await,
+        CommentCommand::Reply(args) => reply(context, global, args).await,
+        CommentCommand::Edit(args) => edit(context, global, args).await,
+        CommentCommand::Delete(args) => delete(context, global, args).await,
+    }
+}
+
+fn body_of(context: &Context, body: crate::stdin::Body) -> anyhow::Result<String> {
+    let body = body.text(&context.ui)?;
+    if crate::stdin::is_blank(&body) {
+        bail!("comment body is empty");
+    }
+    Ok(body)
+}
+
+fn link(id: &str, written: &tangled::write::Written) -> Option<String> {
+    if !id.contains("://") || id.starts_with("at://") {
+        return None;
+    }
+    let mut url = url::Url::parse(id).ok()?;
+    url.set_fragment(Some(&format!("comment-{}", written.rkey())));
+    Some(url.to_string())
+}
+
+fn explain(error: tangled::Error, comment: &str) -> anyhow::Error {
+    let tangled::Error::Invalid { item, input } = &error else {
+        if error.is_not_found() {
+            return anyhow!(error).hint(format!(
+                "check that `{comment}` is a comment in this repository"
+            ));
+        }
+        return error.into();
+    };
+    if item.ends_with("because it is an issue") {
+        return anyhow!("{input} is an issue; --commit only works on a pull request");
+    }
+    if item.ends_with("because it is a reply") || item.ends_with("because it has replies") {
+        return anyhow!(error).hint("replies are one level deep");
+    }
+    error.into()
+}
+
+async fn create(context: &Context, global: &Global, args: CommentCreateArgs) -> anyhow::Result<()> {
+    let body = body_of(context, args.body)?;
+    let commit = args.commit.as_deref().map(detect::commit).transpose()?;
+    let opened = session::open(context, global).await?;
+    let (uri, target) = ticket_target(context, &args.ticket).await?;
+    let ticket = rkey(&uri)?;
+    let client = writing(&opened, global, &args.write)?;
+    let written = client
+        .repo(&target.did)
+        .comments()
+        .create()
+        .on(ticket.as_str())
+        .body(body)
+        .maybe_commit(commit)
+        .send()
+        .await
+        .map_err(|error| {
+            if error.is_not_found() {
+                anyhow!(error).hint(format!(
+                    "check that `{}` is an issue or a pull request; to reply to a comment, use `tangled comment reply`",
+                    args.ticket
+                ))
+            } else {
+                explain(error, &args.ticket)
+            }
+        })?;
+    let url = link(&args.ticket, &written);
+    finish(
+        &context.ui,
+        &opened,
+        &args.write,
+        "commented",
+        url,
+        Ok(written),
+    )
+}
+
+async fn reply(context: &Context, global: &Global, args: CommentReplyArgs) -> anyhow::Result<()> {
+    let body = body_of(context, args.body)?;
+    let opened = session::open(context, global).await?;
+    let comment = context.comment(&args.comment).await?;
+    let client = writing(&opened, global, &args.write)?;
+    let written = client
+        .repo(&comment.target.did)
+        .comments()
+        .reply(comment.rkey.as_str())
+        .body(body)
+        .send()
+        .await
+        .map_err(|error| explain(error, &comment.rkey))?;
+    let url = link(&args.comment, &written);
+    finish(
+        &context.ui,
+        &opened,
+        &args.write,
+        "replied",
+        url,
+        Ok(written),
+    )
+}
+
+enum Pin {
+    Commit(tangled::ObjectId),
+    Unpin,
+}
+
+enum Parent {
+    Reply(String),
+    Detach,
+}
+
+async fn edit(context: &Context, global: &Global, args: CommentEditArgs) -> anyhow::Result<()> {
+    let body = args.body.map(|body| body_of(context, body)).transpose()?;
+    let pin = match (&args.commit, args.unpin) {
+        (Some(rev), _) => Some(Pin::Commit(detect::commit(rev)?)),
+        (None, true) => Some(Pin::Unpin),
+        (None, false) => None,
+    };
+    let opened = session::open(context, global).await?;
+    let comment = context.comment(&args.comment).await?;
+    let parent = match &args.reply_to {
+        Some(id) => {
+            let parent = context.comment(id).await?;
+            if parent.target.did != comment.target.did {
+                bail!(
+                    "{} is in {}, and {} is in {}; a reply must be on the same ticket",
+                    parent.rkey,
+                    parent.target.slug(),
+                    comment.rkey,
+                    comment.target.slug()
+                );
+            }
+            Some(Parent::Reply(parent.rkey))
+        }
+        None if args.detach => Some(Parent::Detach),
+        None => None,
+    };
+    if matches!(pin, Some(Pin::Commit(_))) || matches!(parent, Some(Parent::Reply(_))) {
+        let current = read_comment(context, global, &comment).await?;
+        if matches!(pin, Some(Pin::Commit(_))) && current.get("replyTo").is_some() {
+            return Err(
+                anyhow!("{} is a reply, and a reply can not be pinned", comment.rkey)
+                    .hint("add --detach to make it a comment on the ticket"),
+            );
+        }
+        if matches!(parent, Some(Parent::Reply(_))) && current.get("embed").is_some() && !args.unpin
+        {
+            let commit = current
+                .pointer("/embed/commit/oid")
+                .and_then(serde_json::Value::as_str)
+                .map(|oid| format!(" to {}", &oid[..oid.len().min(7)]))
+                .unwrap_or_default();
+            return Err(anyhow!(
+                "{} is pinned{commit}, and a reply can not be pinned",
+                comment.rkey
+            )
+            .hint("add --unpin"));
+        }
+    }
+
+    let client = writing(&opened, global, &args.write)?;
+    let update = client
+        .repo(&comment.target.did)
+        .comments()
+        .update(comment.rkey.as_str())
+        .maybe_body(body);
+    macro_rules! send_with_parent {
+        ($builder:expr) => {
+            match &parent {
+                Some(Parent::Reply(rkey)) => $builder.reply_to(rkey.as_str()).send().await,
+                Some(Parent::Detach) => $builder.detach().send().await,
+                None => $builder.send().await,
+            }
+        };
+    }
+    let result = match pin {
+        Some(Pin::Commit(commit)) => send_with_parent!(update.commit(commit)),
+        Some(Pin::Unpin) => send_with_parent!(update.unpin()),
+        None => send_with_parent!(update),
+    };
+    let written = result.map_err(|error| match error {
+        tangled::Error::Unchanged { .. } => {
+            let state = match (args.unpin, args.detach) {
+                (true, false) => "is not pinned",
+                (false, true) => "is not a reply",
+                _ => "did not change",
+            };
+            anyhow!("{} {state}", comment.rkey)
+        }
+        error => explain(error, &comment.rkey),
+    })?;
+    let url = link(&args.comment, &written);
+    finish(
+        &context.ui,
+        &opened,
+        &args.write,
+        "edited",
+        url,
+        Ok(written),
+    )
+}
+
+async fn delete(context: &Context, global: &Global, args: CommentDeleteArgs) -> anyhow::Result<()> {
+    let opened = session::open(context, global).await?;
+    let comment = context.comment(&args.comment).await?;
+    let client = writing(&opened, global, &args.write)?;
+    client
+        .repo(&comment.target.did)
+        .comments()
+        .delete(comment.rkey.as_str())
+        .send()
+        .await
+        .map_err(|error| explain(error, &comment.rkey))?;
+    let uri = format!(
+        "at://{}/{COMMENT_COLLECTION}/{}",
+        comment.target.did.as_str(),
+        comment.rkey
+    );
+    if args.write.json {
+        writeln!(
+            context.ui.stdout(),
+            "{}",
+            serde_json::json!({ "uri": uri, "deleted": true })
+        )?;
+    } else {
+        writeln!(context.ui.stdout(), "deleted {uri}")?;
+    }
+    Ok(())
+}
+
+async fn read_comment(
+    context: &Context,
+    global: &Global,
+    comment: &CommentTarget,
+) -> anyhow::Result<serde_json::Value> {
+    let knot = match &global.knot_url {
+        Some(knot) => knot.clone(),
+        None => comment.target.repo.knot()?.to_owned(),
+    };
+    let base = if knot.contains("://") {
+        knot.trim_end_matches('/').to_owned()
+    } else {
+        format!("https://{}", knot.trim_end_matches('/'))
+    };
+    let mut url = url::Url::parse(&format!("{base}/xrpc/com.atproto.repo.getRecord"))
+        .with_context(|| format!("`{knot}` is not a valid knot"))?;
+    url.query_pairs_mut()
+        .append_pair("repo", comment.target.did.as_str())
+        .append_pair("collection", COMMENT_COLLECTION)
+        .append_pair("rkey", &comment.rkey);
+    let response = context.client._get(url.as_str()).await?;
+    let status = response.status();
+    let body: serde_json::Value = serde_json::from_slice(response.body()).unwrap_or_default();
+    if !status.is_success() {
+        let code = body["error"].as_str().unwrap_or_default();
+        if status == http::StatusCode::NOT_FOUND || code.ends_with("NotFound") {
+            bail!("no comment {} in {}", comment.rkey, comment.target.slug());
+        }
+        bail!("reading comment {}: {status} {code}", comment.rkey);
+    }
+    Ok(body["value"].clone())
+}
