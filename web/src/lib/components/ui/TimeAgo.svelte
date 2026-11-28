@@ -14,5 +14,6 @@
 </script>
 
 {#if text}
-	<time datetime={iso} title={formatDateTime(value)} class={className}>{text}</time>
+	<time datetime={iso} title={formatDateTime(value)} class={["tngl-time", className]}>{text}</time
+	>
 {/if}

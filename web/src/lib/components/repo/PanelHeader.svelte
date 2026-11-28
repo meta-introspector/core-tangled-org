@@ -28,13 +28,13 @@
 	<a
 		href={resolve(href as "/")}
 		aria-label={title}
-		class="hit-area-3 inline-flex items-center gap-2xs typography-paragraph-small font-bold text-foreground-default no-underline hover:underline"
+		class="tngl-section-title hit-area-3 inline-flex items-center gap-2xs typography-paragraph-small font-bold text-foreground-default no-underline hover:underline"
 	>
 		<Glyph class="size-3.5 shrink-0" aria-hidden="true" />
 		{formattedCount}
 	</a>
 {:else}
-	<span class="flex items-center gap-xs font-medium text-foreground-default">
+	<span class="tngl-section-title flex items-center gap-xs font-medium text-foreground-default">
 		<Glyph class="size-3.5 shrink-0" aria-hidden="true" />
 		<span class="group-hover:underline">{title}</span>
 		{#if count !== undefined}

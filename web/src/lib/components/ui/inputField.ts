@@ -24,7 +24,7 @@ export const TAG_COMMIT_CHARS: Record<TagCommitKey, string> = {
 };
 
 export const inputField = tv({
-	base: "flex items-center rounded-md bg-background-default edge-ring-inset transition-colors",
+	base: "tngl-input flex items-center rounded-md bg-background-default edge-ring-inset transition-colors",
 	variants: {
 		size: {
 			mini: "min-h-6 gap-2xs rounded-sm typography-paragraph-mini",

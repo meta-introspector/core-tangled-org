@@ -3,7 +3,7 @@
 
 	export const topbar = tv({
 		slots: {
-			nav: "min-h-10 w-full px-lg",
+			nav: "tngl-topbar min-h-10 w-full px-lg",
 			row: "flex min-h-[inherit] flex-wrap items-center justify-between gap-x-md",
 			brand: "flex shrink-0 items-center gap-xs",
 			logo: "flex shrink-0 items-center gap-xs text-foreground-default no-underline hover:no-underline",

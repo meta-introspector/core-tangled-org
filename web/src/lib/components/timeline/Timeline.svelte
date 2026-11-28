@@ -26,7 +26,7 @@
 </script>
 
 {#if entries.length > 0}
-	<div class="flex flex-col gap-md">
+	<div class="tngl-timeline flex flex-col gap-md">
 		{#each entries as entry, i (entry.key)}
 			<div class="relative">
 				<!-- connector bridging the gap up to the previous card -->

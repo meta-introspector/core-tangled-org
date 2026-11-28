@@ -3,7 +3,7 @@
 
 	export const comment = tv({
 		slots: {
-			root: "grid grid-cols-[auto_minmax(0,1fr)] gap-x-1.5",
+			root: "tngl-comment grid grid-cols-[auto_minmax(0,1fr)] gap-x-1.5",
 			avatar: "row-span-2 self-start",
 			meta: "flex min-w-0 items-start gap-xs text-foreground-muted",
 			byline: "flex min-h-6 min-w-0 flex-1 flex-wrap items-center gap-x-xs gap-y-2xs",
@@ -17,7 +17,7 @@
 		variants: {
 			variant: {
 				top: { root: "border-b border-border-default bg-background-default p-sm pb-lg" },
-				reply: { root: "pt-sm pr-md pb-md" }
+				reply: { root: "tngl-comment-reply pt-sm pr-md pb-md" }
 			},
 			deleted: {
 				true: { root: "block text-foreground-muted italic" }

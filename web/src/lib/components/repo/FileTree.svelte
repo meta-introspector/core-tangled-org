@@ -122,7 +122,10 @@
 {#snippet entryRow(entry: TreeEntrySummary)}
 	{@const Glyph = iconFor(entry)}
 	{@const href = resolve(linkFor(entry) as "/")}
-	<div class={["tree-entry", `tree-${entry.kind}`, row.root()]} data-kind={entry.kind}>
+	<div
+		class={["tngl-file-row tree-entry", `tree-${entry.kind}`, row.root()]}
+		data-kind={entry.kind}
+	>
 		<a {href} class={["tree-link", row.link()]}>
 			<span class={iconWrapClassFor(entry)}>
 				<Glyph class="tree-icon size-3.5 shrink-0" aria-hidden="true" />
@@ -160,7 +163,10 @@
 <!-- the divider belongs to whatever column the tree is sat in -->
 <div
 	bind:this={root}
-	class={["file-tree min-w-0", clamp && "md:relative md:h-full md:overflow-hidden"]}
+	class={[
+		"tngl-file-tree file-tree min-w-0",
+		clamp && "md:relative md:h-full md:overflow-hidden"
+	]}
 >
 	<div
 		class="[&:has(+details:not([open]))]:mask-[linear-gradient(to_bottom,black_calc(100%-4rem),transparent)]"

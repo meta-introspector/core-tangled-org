@@ -26,7 +26,7 @@
 	const encodedRef = $derived(encodeURIComponent(ref));
 </script>
 
-<div class="flex flex-wrap items-center justify-between gap-sm">
+<div class="tngl-repo-toolbar flex flex-wrap items-center justify-between gap-sm">
 	<RefSelector
 		ownerHandle={repo.ownerHandle}
 		repoName={repo.name}

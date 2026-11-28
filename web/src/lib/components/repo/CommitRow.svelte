@@ -16,7 +16,7 @@
 	import { tv } from "tailwind-variants";
 
 	const row = tv({
-		base: "relative hidden items-center px-4 hover:bg-background-subtle md:col-span-full md:grid md:grid-cols-subgrid md:grid-rows-[minmax(3rem,auto)]"
+		base: "tngl-commit relative hidden items-center px-4 hover:bg-background-subtle md:col-span-full md:grid md:grid-cols-subgrid md:grid-rows-[minmax(3rem,auto)]"
 	});
 
 	interface Props {
@@ -87,7 +87,7 @@
 	<span class="col-start-3 row-start-1 flex min-w-0 items-center gap-xs">
 		<a
 			href={commitHref}
-			class="truncate text-foreground-default no-underline after:absolute after:inset-0 hover:no-underline"
+			class="tngl-commit-subject truncate text-foreground-default no-underline after:absolute after:inset-0 hover:no-underline"
 			title={commit.subject}>{commit.subject}</a
 		>
 		{#if hasBody}

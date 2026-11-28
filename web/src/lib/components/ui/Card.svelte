@@ -2,7 +2,7 @@
 	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const card = tv({
-		base: "overflow-clip",
+		base: "tngl-card overflow-clip",
 		variants: {
 			rounded: {
 				true: "rounded-md",

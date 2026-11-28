@@ -137,7 +137,7 @@
 
 <ProfileTabs {actor} active={activeTab} {counts} layered={activeTab === "overview"} />
 {#if activeTab === "overview"}
-	<LayerCard as="section" class="relative text-foreground-default">
+	<LayerCard as="section" class="tngl-profile-overview relative text-foreground-default">
 		<div class="h-[calc(5.5625rem-var(--layer-gap)-1px)]"></div>
 		<LayerCardPrimary padding="none" class="static overflow-visible">
 			<div

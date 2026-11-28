@@ -13,7 +13,7 @@
 
 	export const button = tv({
 		base: [
-			"relative inline-flex min-h-(--btn-size) cursor-pointer items-center justify-center overflow-hidden rounded-l-(--btn-radius-l) rounded-r-(--btn-radius-r) text-center no-underline select-none [--btn-radius-l:var(--btn-radius)] [--btn-radius-r:var(--btn-radius)] [--btn-radius:var(--radius-md)]",
+			"tngl-button relative inline-flex min-h-(--btn-size) cursor-pointer items-center justify-center overflow-hidden rounded-l-(--btn-radius-l) rounded-r-(--btn-radius-r) text-center no-underline select-none [--btn-radius-l:var(--btn-radius)] [--btn-radius-r:var(--btn-radius)] [--btn-radius:var(--radius-md)]",
 			"hover:no-underline",
 			"transition-[scale,background-color,color,--tw-gradient-from] duration-150 ease-out-strong",
 			"active:scale-(--btn-press,0.97) motion-reduce:active:scale-100",

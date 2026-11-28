@@ -21,7 +21,7 @@
 
 <div class="@container flex flex-col gap-sm">
 	{#each branches as branch (branch.name)}
-		<div class="flex items-center gap-xs px-1.5">
+		<div class="tngl-branch-row flex items-center gap-xs px-1.5">
 			<div class="flex min-w-0 flex-1 items-center gap-xs">
 				<a
 					href={resolve(`${base}/tree/${encodeURIComponent(branch.name)}` as "/")}

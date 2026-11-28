@@ -31,7 +31,7 @@
 
 <section
 	class={[
-		"flex min-w-0 flex-col gap-sm p-md",
+		"tngl-repo-section flex min-w-0 flex-col gap-sm p-md",
 		clamp && "md:h-0 md:min-h-full md:has-[details[open]]:h-auto",
 		className
 	]}

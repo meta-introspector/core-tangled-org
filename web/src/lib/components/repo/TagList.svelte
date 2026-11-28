@@ -36,7 +36,7 @@
 
 <div class="@container flex flex-col gap-sm">
 	{#each shown as tag, index (tag.name)}
-		<div class="flex min-w-0 items-center gap-xs px-1.5">
+		<div class="tngl-tag-row flex min-w-0 items-center gap-xs px-1.5">
 			<a
 				href={tagHref(tag)}
 				class="truncate text-foreground-default no-underline hover:underline"

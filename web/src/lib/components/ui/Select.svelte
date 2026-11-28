@@ -123,7 +123,7 @@
 			{onchange}
 			aria-label={label}
 			aria-invalid={error}
-			class={field.box({ class: [nativeBox, Icon && "pl-7"] })}
+			class="tngl-select {field.box({ class: [nativeBox, Icon && 'pl-7'] })}"
 		>
 			{#if placeholder}
 				<option value="">{placeholder}</option>

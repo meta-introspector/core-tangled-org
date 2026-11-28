@@ -29,7 +29,7 @@
 </script>
 
 <div
-	class="group/subject relative line-clamp-2 wrap-break-word data-truncated:pr-8"
+	class="tngl-commit-subject group/subject relative line-clamp-2 wrap-break-word data-truncated:pr-8"
 	{@attach hasBody ? markTruncation : undefined}
 >
 	{#if hasBody}

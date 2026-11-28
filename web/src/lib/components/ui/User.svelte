@@ -4,8 +4,8 @@
 
 	export const user = tv({
 		slots: {
-			root: "inline-flex min-w-0 items-center",
-			handle: "min-w-0 truncate"
+			root: "tngl-user inline-flex min-w-0 items-center",
+			handle: "tngl-user-handle min-w-0 truncate"
 		},
 		variants: {
 			size: {

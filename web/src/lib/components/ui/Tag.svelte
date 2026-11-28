@@ -2,7 +2,7 @@
 	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const tag = tv({
-		base: "inline-flex w-fit max-w-full shrink-0 items-center gap-2xs rounded-full font-medium whitespace-nowrap select-none",
+		base: "tngl-badge inline-flex w-fit max-w-full shrink-0 items-center gap-2xs rounded-full font-medium whitespace-nowrap select-none",
 		variants: {
 			color: {
 				default: "bg-background-default text-foreground-default edge-ring-inset",
@@ -64,7 +64,7 @@
 	const iconSize = $derived(compact ? "size-3" : "size-3.5");
 </script>
 
-<span class={classes} {...rest}>
+<span class={classes} {...rest} data-color={color}>
 	{#if Icon}
 		<span class="flex h-lh shrink-0 items-center justify-center">
 			<Icon class="{iconSize} {iconClass}" aria-hidden="true" />

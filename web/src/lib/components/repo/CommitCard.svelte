@@ -38,7 +38,7 @@
 	const hasBody = $derived(commit.body.trim() !== "");
 </script>
 
-<div class={["px-1.5", className]}>
+<div class={["tngl-commit px-1.5", className]}>
 	<CommitSubject
 		href={resolve(`${base}/commit/${commit.hash}` as "/")}
 		subject={commit.subject}

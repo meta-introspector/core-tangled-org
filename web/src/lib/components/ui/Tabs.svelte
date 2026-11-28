@@ -3,19 +3,21 @@
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { tv, type VariantProps } from "tailwind-variants";
 
-	export interface TabDef {
+	interface Tab {
 		id: string;
 		label: string;
-		href: string;
 		icon?: Component<SvelteHTMLElements["svg"]>;
 		count?: number | Promise<number | undefined>;
 	}
+
+	export type TabDef = Tab & { href: string };
+	type LocalTab = Tab & { href?: never; select: () => void };
 
 	export const tabs = tv({
 		slots: {
 			nav: "isolate",
 			plate: "pointer-events-none absolute top-0 left-0 z-1 transition-[translate,width,height]",
-			item: "group/item relative flex items-center no-underline transition-colors *:relative *:z-2 hover:no-underline",
+			item: "tngl-tab group/item relative flex items-center no-underline transition-colors *:relative *:z-2 hover:no-underline",
 			icon: "size-3.5",
 			label: "",
 			ghost: "invisible h-0 overflow-hidden font-medium select-none",
@@ -127,7 +129,7 @@
 	import bonesLoadingprimitivesCount from "#lib/bones/bones-loadingprimitives--count.bones.json";
 
 	interface Props {
-		tabs: TabDef[];
+		tabs: TabDef[] | LocalTab[];
 		active: string;
 		label?: string;
 		vertical?: boolean;
@@ -147,13 +149,15 @@
 	const items = $derived(
 		defs.map((tab) => ({
 			...tab,
-			url: (tab.href.startsWith("/")
-				? resolve(tab.href as "/")
-				: tab.href) as ResolvedPathname
+			url: (tab.href?.startsWith("/") ? resolve(tab.href as "/") : tab.href) as
+				ResolvedPathname | undefined
 		}))
 	);
 
+	const local = $derived(defs[0] && "select" in defs[0]);
+	const groupName = $props.id();
 	const selected = $derived.by(() => {
+		if (local) return active;
 		// page.url can roll back in svelte 5 async boundary forks, so browser falls back to window.location
 		const target = navigating.to?.url ?? (browser ? new URL(window.location.href) : page.url);
 
@@ -161,7 +165,7 @@
 		// one of them, so the bare-path tab can't claim it; `active` resolves which
 		const claimed = items.some(
 			(item) =>
-				item.url.includes("?") &&
+				item.url?.includes("?") &&
 				[...new URL(item.url, target.href).searchParams.keys()].some((key) =>
 					target.searchParams.has(key)
 				)
@@ -171,7 +175,7 @@
 		let bestLength = -1;
 		for (const item of items) {
 			if (item.url === target.pathname + target.search) return item.id;
-			if (item.url.includes("?")) continue;
+			if (!item.url || item.url.includes("?")) continue;
 			if (claimed && target.pathname === item.url) continue;
 			const owns = target.pathname === item.url || target.pathname.startsWith(`${item.url}/`);
 			if (owns && item.url.length > bestLength) {
@@ -247,7 +251,13 @@
 	const style = $derived(tabs({ vertical, ready: box !== undefined, layered }));
 </script>
 
-<nav class={style.nav({ class: navClass })} aria-label={label} bind:this={nav}>
+<svelte:element
+	this={local ? "div" : "nav"}
+	role={local ? "radiogroup" : undefined}
+	class={style.nav({ class: navClass })}
+	aria-label={label}
+	bind:this={nav}
+>
 	<span
 		aria-hidden="true"
 		class={style.plate()}
@@ -263,15 +273,30 @@
 		{@const isSelected = (box ? shown : selected) === tab.id}
 		{@const arriving = moving && shown === tab.id}
 		{@const Glyph = tab.icon}
-		<a
+		<svelte:element
+			this={local ? "label" : "a"}
 			data-testid="tab"
 			data-tab={tab.id}
 			bind:this={nodes[i]}
 			href={tab.url}
-			aria-current={selected === tab.id ? "page" : undefined}
-			class={style.item({ selected: isSelected })}
+			aria-current={!local && selected === tab.id ? "page" : undefined}
+			class={style.item({
+				selected: isSelected,
+				class:
+					local &&
+					"cursor-pointer has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-border-focus"
+			})}
 			style:transition-duration="{arriving ? landing : 0}ms"
 		>
+			{#if "select" in tab}
+				<input
+					type="radio"
+					class="sr-only absolute!"
+					name={groupName}
+					checked={active === tab.id}
+					onchange={tab.select}
+				/>
+			{/if}
 			{#if Glyph}
 				<Glyph class={style.icon()} aria-hidden="true" />
 			{/if}
@@ -309,6 +334,6 @@
 					>
 				{/if}
 			{/if}
-		</a>
+		</svelte:element>
 	{/each}
-</nav>
+</svelte:element>

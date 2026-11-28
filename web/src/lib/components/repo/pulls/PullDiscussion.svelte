@@ -85,7 +85,7 @@
 			<div
 				data-testid="roundGroup"
 				data-version={group.version}
-				class="group/version space-y-xs"
+				class="tngl-review-round group/version space-y-xs"
 			>
 				{#if group.version !== undefined}
 					{@const isActive = group.version === currentVersion}

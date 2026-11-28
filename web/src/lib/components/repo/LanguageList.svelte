@@ -28,7 +28,7 @@
 </script>
 
 {#snippet row(name: string, color: string, share: number, percentage: number, muted = false)}
-	<li class="flex flex-col gap-2xs">
+	<li class="tngl-language-row flex flex-col gap-2xs">
 		<div class="flex items-center gap-xs typography-paragraph-small">
 			<ColorBall {color} class="size-2.5" />
 			<span

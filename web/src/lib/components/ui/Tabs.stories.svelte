@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import { expect, waitFor } from "storybook/test";
+	import { expect, userEvent, waitFor } from "storybook/test";
 	import Tabs from "#lib/components/ui/Tabs.svelte";
 	import BookMarked from "$icon/book-marked";
 	import Star from "$icon/star";
@@ -34,7 +34,29 @@
 	});
 </script>
 
+<script lang="ts">
+	let view = $state("overview");
+</script>
+
 <Story name="Default" />
+<Story
+	name="Local views"
+	asChild
+	play={async ({ canvas }) => {
+		const first = canvas.getByRole("radio", { name: "Overview" });
+		first.focus();
+		await userEvent.keyboard("{ArrowRight}");
+		await expect(canvas.getByRole("radio", { name: "Repositories" })).toBeChecked();
+		await expect(canvas.getByText("Showing repos")).toBeVisible();
+	}}
+>
+	<Tabs
+		active={view}
+		label="Preview page"
+		tabs={tabs.map(({ id, label, icon }) => ({ id, label, icon, select: () => (view = id) }))}
+	/>
+	<p>Showing {view}</p>
+</Story>
 <Story name="SecondActive" args={{ active: "repos" }} />
 <Story name="WithoutIcons" args={{ tabs: plainTabs, active: "open" }} />
 <Story

@@ -91,7 +91,21 @@
 
 <!-- logged out: the reply affordance is a login prompt -->
 <Story name="Top level only" />
-<Story name="With replies" args={{ thread: sampleThread }} />
+<Story
+	name="With replies"
+	args={{ thread: sampleThread }}
+	play={async ({ canvasElement }) => {
+		const parent = canvasElement.querySelector(`#comment-${sampleThread.self.rkey}`);
+		await expect(parent).toHaveClass("tngl-comment");
+		await expect(parent).not.toHaveClass("tngl-comment-reply");
+		for (const reply of sampleThread.replies) {
+			await expect(canvasElement.querySelector(`#comment-${reply.rkey}`)).toHaveClass(
+				"tngl-comment",
+				"tngl-comment-reply"
+			);
+		}
+	}}
+/>
 
 <!-- logged in: the reply field is always there; its button only appears once there is text -->
 <Story

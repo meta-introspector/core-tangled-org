@@ -10,7 +10,7 @@
 	};
 
 	export const avatar = tv({
-		base: "relative flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-border-default bg-background-canvas text-foreground-subtle",
+		base: "tngl-avatar relative flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-border-default bg-background-canvas text-foreground-subtle",
 		variants: {
 			size: avatarSizeClass
 		},

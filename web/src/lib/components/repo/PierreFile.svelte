@@ -161,7 +161,7 @@
 		data-testid="fileContents"
 		data-filename={name}
 		bind:this={element}
-		class="diffs-container [--diffs-gap-style:none] [--diffs-selection-base:var(--color-border-focus)]"
+		class="tngl-code diffs-container [--diffs-gap-style:none] [--diffs-selection-base:var(--color-border-focus)]"
 	>
 		{#if budget}
 			{@const prerenderedHTML = await prerenderFile(budget, name, contents)}

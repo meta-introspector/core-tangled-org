@@ -98,7 +98,7 @@
 {#if shown}
 	<svelte:element
 		this={tag}
-		class={className}
+		class={["tngl-markdown", className]}
 		{...attributes}
 		use:codeblockToolbars={shown}
 		use:mermaidDiagrams={shown}
