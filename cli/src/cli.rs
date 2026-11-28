@@ -163,6 +163,8 @@ pub enum Command {
     Pr(PrArgs),
     #[command(about = "Comment on issues and pull requests, reply, edit and delete comments")]
     Comment(CommentArgs),
+    #[command(about = "React to issues, pull requests and comments with an emoji")]
+    Reaction(ReactionArgs),
     #[command(about = "Show and send attestations that were deferred")]
     Attest(AttestArgs),
     #[command(about = "View the repository and choose which remote to use")]
@@ -529,6 +531,69 @@ pub struct CommentDeleteArgs {
         help = "Comment to delete: its record key, an at-uri, or a tangled url that ends in #comment-RKEY"
     )]
     pub comment: String,
+    #[command(flatten)]
+    pub write: WriteArgs,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct ReactionArgs {
+    #[command(subcommand)]
+    pub command: ReactionCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub enum ReactionCommand {
+    #[command(
+        about = "React to an issue, a pull request or a comment",
+        long_about = "React to an issue, a pull request or a comment.\n\nName the subject with --on for an issue or a pull request, or with --on-comment for a comment. A ticket id and a comment id can look the same, so tangled does not guess."
+    )]
+    Create(ReactionCreateArgs),
+    #[command(about = "Remove a reaction")]
+    Delete(ReactionDeleteArgs),
+}
+
+fn reaction_parser(raw: &str) -> Result<tangled::models::ReactionKind, String> {
+    raw.parse().map_err(|_| {
+        let kinds: Vec<String> = tangled::models::ReactionKind::ALL
+            .iter()
+            .map(|kind| format!("{} {}", kind.emoji(), kind.name()))
+            .collect();
+        format!("use one of: {}", kinds.join(", "))
+    })
+}
+
+#[derive(Debug, clap::Args)]
+#[command(group(clap::ArgGroup::new("subject").required(true).args(["on", "on_comment"])))]
+pub struct ReactionCreateArgs {
+    #[arg(
+        value_name = "REACTION",
+        value_parser = reaction_parser,
+        help = "The emoji or its name: 👍 thumbs_up, 👎 thumbs_down, 😆 laugh, 🎉 hooray, 🫤 confused, ❤️ heart, 🚀 rocket, 👀 eyes"
+    )]
+    pub reaction: tangled::models::ReactionKind,
+    #[arg(
+        long,
+        value_name = "TICKET",
+        help = "Issue or pull request: an id such as 42 or 3mzakfuhe2222, a tangled url, or an at-uri"
+    )]
+    pub on: Option<String>,
+    #[arg(
+        long,
+        value_name = "COMMENT",
+        help = "Comment: its record key, an at-uri, or a tangled url that ends in #comment-RKEY"
+    )]
+    pub on_comment: Option<String>,
+    #[command(flatten)]
+    pub write: WriteArgs,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct ReactionDeleteArgs {
+    #[arg(
+        value_name = "REACTION",
+        help = "Reaction to remove: its record key or at-uri, which `tangled reaction create` prints"
+    )]
+    pub reaction: String,
     #[command(flatten)]
     pub write: WriteArgs,
 }
@@ -1047,6 +1112,37 @@ mod tests {
             "--commit",
             "HEAD"
         ]));
+    }
+
+    #[test]
+    fn a_reaction_has_one_subject_and_a_known_kind() {
+        assert!(parses(&["reaction", "create", "🚀", "--on", "42"]));
+        assert!(parses(&[
+            "reaction",
+            "create",
+            "rocket",
+            "--on",
+            "3mzakfuhe2222"
+        ]));
+        assert!(parses(&[
+            "reaction",
+            "create",
+            "❤",
+            "--on-comment",
+            "3mzakfuhe2222"
+        ]));
+        assert!(parses(&["reaction", "delete", "3mzbajvlbdm5j"]));
+        assert!(!parses(&["reaction", "create", "rocket"]));
+        assert!(!parses(&[
+            "reaction",
+            "create",
+            "rocket",
+            "--on",
+            "42",
+            "--on-comment",
+            "3mz"
+        ]));
+        assert!(!parses(&["reaction", "create", "🙂", "--on", "42"]));
     }
 
     #[test]

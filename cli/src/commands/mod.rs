@@ -5,6 +5,7 @@ mod config;
 mod event;
 mod generate;
 mod pipelines;
+mod reaction;
 mod repo;
 mod ticket;
 mod write;
@@ -35,6 +36,7 @@ async fn run_with(context: &Context, global: &Global, command: Command) -> anyho
         Command::Issue(args) => run_issue(context, global, args.command).await,
         Command::Pr(args) => run_pr(context, global, args.command).await,
         Command::Comment(args) => comment::run(context, global, args.command).await,
+        Command::Reaction(args) => reaction::run(context, global, args.command).await,
         Command::Auth(args) => auth::run(context, global, args.command).await,
         Command::Attest(args) => run_attest(context, global, args.command).await,
         Command::Repo(args) => run_repo(context, global, args.command).await,

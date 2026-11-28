@@ -38,6 +38,11 @@ impl Target {
     }
 }
 
+pub struct RecordTarget {
+    pub target: Target,
+    pub rkey: String,
+}
+
 pub struct CommentTarget {
     pub target: Target,
     pub rkey: String,
@@ -179,6 +184,33 @@ impl Context {
             }
         };
         Ok(CommentTarget { target, rkey })
+    }
+
+    pub async fn reaction(&self, id: &str) -> anyhow::Result<RecordTarget> {
+        let id = id.trim();
+        if id.starts_with("at://") {
+            let uri =
+                tangled::AtUri::new(id).map_err(|_| anyhow!("`{id}` is not a valid at-uri"))?;
+            let collection = uri.collection().map(|nsid| nsid.as_str().to_owned());
+            let (Some(tangled::models::reactions::REACTION_COLLECTION), Some(rkey)) =
+                (collection.as_deref(), uri.rkey())
+            else {
+                bail!("`{id}` is not a reaction");
+            };
+            let rkey = rkey.as_str().to_owned();
+            let path = tangled_remote::RepoPath::Did(uri.authority().as_str().to_owned());
+            return Ok(RecordTarget {
+                target: self.load(path).await?,
+                rkey,
+            });
+        }
+        if !is_rkey(id) {
+            bail!("`{id}` is not a reaction id");
+        }
+        Ok(RecordTarget {
+            target: self.target().await?,
+            rkey: id.to_owned(),
+        })
     }
 
     pub fn ticket_url(
