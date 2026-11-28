@@ -5,7 +5,7 @@ pub fn schema() -> Schema {
     Schema::new()
         .with(
             ObjectType::new("Ticket", "an issue or a pull request")
-                .field("id", Type::object("Id"), "the ticket's number")
+                .field("id", Type::object("Id"), "the ticket's id, its record key")
                 .field("title", Type::String, "the title")
                 .field("body", Type::String, "the description, in markdown")
                 .field("state", Type::object("State"), "open or closed")
@@ -40,9 +40,9 @@ pub fn schema() -> Schema {
                 .field("uri", Type::String, "the at-uri of the record"),
         )
         .with(
-            ObjectType::new("Id", "a ticket number")
+            ObjectType::new("Id", "a ticket id: the record key, such as 42 or 3mzakfuhe2222")
                 .display("id")
-                .field("key", Type::String, "the number without decoration"),
+                .field("key", Type::String, "the id without decoration"),
         )
         .with(
             ObjectType::new("State", "a ticket state")

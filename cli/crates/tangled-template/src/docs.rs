@@ -35,7 +35,7 @@ pub const FUNCTIONS: &[(&str, &str)] = &[
     ),
     (
         "row(cell...)",
-        "one table row; consecutive rows are aligned into columns",
+        "one table row; consecutive rows are aligned into columns, and the first column is never cut",
     ),
     (
         "pad_start(width, content, [fill])",

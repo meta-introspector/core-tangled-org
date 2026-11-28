@@ -288,12 +288,13 @@ fn path_from_arg(arg: &str) -> anyhow::Result<tangled_remote::RepoPath> {
 }
 
 pub fn is_rkey(raw: &str) -> bool {
-    (1..=512).contains(&raw.len())
-        && raw != "."
-        && raw != ".."
-        && raw
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"._:~-".contains(&byte))
+    jacquard_common::types::recordkey::Rkey::new(raw).is_ok()
+}
+
+fn decoded(segment: &str) -> String {
+    percent_encoding::percent_decode_str(segment)
+        .decode_utf8_lossy()
+        .into_owned()
 }
 
 fn parse_comment_ref(id: &str) -> anyhow::Result<CommentRef> {
@@ -320,14 +321,15 @@ fn parse_comment_ref(id: &str) -> anyhow::Result<CommentRef> {
             .unwrap_or_default();
         let rkey = url
             .fragment()
-            .and_then(|fragment| fragment.strip_prefix("comment-"))
+            .map(decoded)
+            .and_then(|fragment| fragment.strip_prefix("comment-").map(str::to_owned))
             .filter(|rkey| is_rkey(rkey));
         if let ([owner, name, "issues" | "pulls", _, ..], Some(rkey)) = (segments.as_slice(), rkey)
         {
             return Ok(CommentRef::Url {
                 owner: owner.trim_start_matches('@').to_owned(),
                 name: (*name).to_owned(),
-                rkey: rkey.to_owned(),
+                rkey,
             });
         }
         return Err(anyhow!("`{id}` is not a link to a comment")
@@ -351,16 +353,20 @@ fn parse_ticket_ref(id: &str) -> anyhow::Result<TicketRef> {
             .map(|segments| segments.filter(|s| !s.is_empty()).collect())
             .unwrap_or_default();
         if let [owner, name, "issues" | "pulls", rkey, ..] = segments.as_slice() {
+            let rkey = decoded(rkey);
+            if !is_rkey(&rkey) {
+                bail!("`{id}` links to `{rkey}`, which is not an issue or pull request id");
+            }
             return Ok(TicketRef::Url {
                 owner: owner.trim_start_matches('@').to_owned(),
                 name: (*name).to_owned(),
-                rkey: (*rkey).to_owned(),
+                rkey,
             });
         }
         bail!("`{id}` is not a link to an issue or pull request");
     }
     let rkey = id.trim_start_matches('#');
-    if rkey.is_empty() || rkey.contains(['/', ':', ' ']) {
+    if !is_rkey(rkey) {
         bail!("`{id}` is not an issue or pull request id");
     }
     Ok(TicketRef::Rkey(rkey.to_owned()))
@@ -382,8 +388,34 @@ mod tests {
             parse_ticket_ref("at://did:plc:repo/org.tangled.track.ticket/9").unwrap(),
             TicketRef::Uri(_)
         ));
+        for rkey in ["3mzakfuhe2222", "self", "a-b_c.d:e~f", "did:plc:repo"] {
+            assert!(
+                matches!(parse_ticket_ref(rkey).unwrap(), TicketRef::Rkey(found) if found == rkey)
+            );
+            assert!(
+                matches!(parse_ticket_ref(&format!("#{rkey}")).unwrap(), TicketRef::Rkey(found) if found == rkey)
+            );
+        }
+        assert!(matches!(
+            parse_ticket_ref("https://tangled.org/tangled.org/core/pulls/a-b_c.d%3Ae~f").unwrap(),
+            TicketRef::Url { rkey, .. } if rkey == "a-b_c.d:e~f"
+        ));
         assert!(parse_ticket_ref("https://tangled.org/tangled.org/core").is_err());
-        assert!(parse_ticket_ref("a/b").is_err());
+        assert!(parse_ticket_ref("https://tangled.org/tangled.org/core/issues/a%2Fb").is_err());
+        for bad in [
+            "a/b",
+            "",
+            "#",
+            ".",
+            "..",
+            "a b",
+            "é",
+            "a@b",
+            &"a".repeat(513),
+        ] {
+            assert!(parse_ticket_ref(bad).is_err(), "{bad}");
+        }
+        assert!(parse_ticket_ref(&"a".repeat(512)).is_ok());
     }
 
     #[test]
@@ -402,6 +434,10 @@ mod tests {
         ));
         assert!(parse_comment_ref("at://did:plc:repo/org.tangled.track.ticket/42").is_err());
         assert!(parse_comment_ref("https://tangled.org/tangled.org/core/issues/42").is_err());
+        assert!(matches!(
+            parse_comment_ref("https://tangled.org/tangled.org/core/pulls/a-b_c.d:e~f#comment-x%3Ay").unwrap(),
+            CommentRef::Url { rkey, .. } if rkey == "x:y"
+        ));
         assert!(parse_comment_ref("a/b").is_err());
         assert!(parse_comment_ref("..").is_err());
     }

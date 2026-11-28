@@ -285,7 +285,8 @@ fn flush(out: &mut String, table: &mut Vec<&[Styled]>, palette: &Palette, option
             widths.iter().sum::<usize>() + options.gap * widths.len().saturating_sub(1)
         };
         while total(&widths) > limit {
-            let Some((widest, &width)) = widths.iter().enumerate().max_by_key(|(_, w)| **w) else {
+            let Some((widest, &width)) = widths.iter().enumerate().skip(1).max_by_key(|(_, w)| **w)
+            else {
                 break;
             };
             if width <= MIN_COLUMN {

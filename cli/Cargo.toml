@@ -26,6 +26,7 @@ jacquard-common = { workspace = true }
 jacquard-identity = { workspace = true }
 jacquard-oauth = { workspace = true, features = ["loopback"] }
 open = { workspace = true }
+percent-encoding = { workspace = true }
 reqwest = { workspace = true }
 rpassword = { workspace = true }
 russh-config = { workspace = true }

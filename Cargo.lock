@@ -10219,6 +10219,7 @@ dependencies = [
  "jiff",
  "keyring-core",
  "open",
+ "percent-encoding",
  "reqwest 0.13.5",
  "rpassword",
  "russh-config",

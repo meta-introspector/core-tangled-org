@@ -7,7 +7,7 @@ use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 const CID: &str = "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm";
 const COMMIT: &str = "ae47abd582bb137cfbd234ab33332e4064efc98d";
 const ISSUE: &str = "3mzissue22222";
-const PULL: &str = "3mzpull222222";
+const PULL: &str = "a-b_c.d:e~f";
 const COMMENT: &str = "3mzcomment222";
 const REPLY: &str = "3mzreply22222";
 const PINNED: &str = "3mzpinned2222";

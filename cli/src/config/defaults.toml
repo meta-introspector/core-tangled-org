@@ -115,16 +115,16 @@ comment = '''
 ++ coalesce(body, "no text") ++ "\n"
 '''
 ticket_list_header = '''
-"| # | state | title | author | comments | opened |\n|---|---|---|---|---|---|\n"
+"| id | state | title | author | comments | opened |\n|---|---|---|---|---|---|\n"
 '''
 ticket_list = '''
-"| " ++ id.key() ++ " | " ++ state ++ " | " ++ title.replace("|", "\\|") ++ " | " ++ author
+"| `" ++ id.key() ++ "` | " ++ state ++ " | " ++ title.replace("|", "\\|") ++ " | " ++ author
 ++ " | " ++ comment_count ++ " | " ++ created ++ " |"
 '''
 ticket_view = '''
 "---\n"
 ++ "kind: " ++ kind ++ "\n"
-++ "id: " ++ id.key() ++ "\n"
+++ "id: \"" ++ id.key() ++ "\"\n"
 ++ "state: " ++ state ++ "\n"
 ++ "author: " ++ author ++ "\n"
 ++ "created: " ++ created ++ "\n"

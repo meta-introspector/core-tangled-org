@@ -201,6 +201,29 @@ fn rows_shrink_to_the_terminal_width() {
 }
 
 #[test]
+fn the_first_column_is_never_cut() {
+    let engine = engine();
+    let template = engine
+        .compile(
+            &Source::new("row(id, title, author)", "test"),
+            Some("Ticket"),
+        )
+        .unwrap();
+    let value = ticket(
+        "3mzakfuhe2222",
+        "a title that is far too long to fit",
+        "al.test",
+        vec![],
+    );
+    let options = Options {
+        width: Some(30),
+        ..Options::default()
+    };
+    let text = render(&template.render(&value), &Palette::new(), &options);
+    assert!(text.starts_with("#3mzakfuhe2222  "), "{text}");
+}
+
+#[test]
 fn text_between_rows_starts_a_new_table() {
     let engine = engine();
     let rows = engine

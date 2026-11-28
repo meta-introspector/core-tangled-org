@@ -161,12 +161,12 @@ fn markdown_list_has_a_header_and_no_color() {
     let mut lines = text.lines();
     assert_eq!(
         lines.next(),
-        Some("| # | state | title | author | comments | opened |")
+        Some("| id | state | title | author | comments | opened |")
     );
     assert_eq!(lines.next(), Some("|---|---|---|---|---|---|"));
     let row = lines.next().unwrap();
     assert!(
-        row.starts_with("| 14 | open | Update the remote url if it changed | oppi.li | 2 | "),
+        row.starts_with("| `14` | open | Update the remote url if it changed | oppi.li | 2 | "),
         "{row}"
     );
     assert!(!text.contains('\x1b'));
@@ -567,5 +567,26 @@ fn replies_follow_their_parent_and_pins_show_the_commit() {
             })
             .collect();
         assert!(at.is_sorted(), "{format}: comments out of order in\n{text}");
+    }
+}
+
+#[test]
+fn markdown_front_matter_quotes_the_id() {
+    let defaults = defaults();
+    let renderer = renderer(&defaults, "markdown", false);
+    let template = renderer.template(Slot::TicketView).unwrap().unwrap();
+    for rkey in ["true", "42", "a-b_c.d:e~f"] {
+        let raw = raw_ticket(rkey, "Fix it", "oppi.li", &[], 0);
+        let value = ticket(
+            Kind::Issue,
+            &Ticket::from_value(&raw).unwrap(),
+            Extras::default(),
+        );
+        let text = render(
+            &single(&template, &value),
+            renderer.palette(),
+            &Options::default(),
+        );
+        assert!(text.contains(&format!("\nid: \"{rkey}\"\n")), "{text}");
     }
 }

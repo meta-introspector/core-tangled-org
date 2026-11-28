@@ -212,7 +212,7 @@ pub struct EventListenArgs {
     #[arg(
         long,
         value_name = "ID",
-        help = "Limit events to a ticket number, URL, or AT-URI"
+        help = "Limit events to a ticket: an id such as 42 or 3mzakfuhe2222, a URL, or an AT-URI"
     )]
     pub ticket: Option<String>,
     #[arg(
@@ -351,7 +351,7 @@ pub struct ListArgs {
 pub struct ViewArgs {
     #[arg(
         value_name = "ID",
-        help = "Number such as 42 or #42, a tangled url, or an at-uri"
+        help = "Id such as 42, #42 or 3mzakfuhe2222, a tangled url, or an at-uri"
     )]
     pub id: String,
     #[arg(short, long, help = "Include comments")]
@@ -536,7 +536,10 @@ pub struct CommentDeleteArgs {
 #[derive(Debug, clap::Args)]
 #[command(group(clap::ArgGroup::new("changes").required(true).multiple(true).args(["title", "body"])))]
 pub struct EditArgs {
-    #[arg(value_name = "ID", help = "Number, tangled url or at-uri")]
+    #[arg(
+        value_name = "ID",
+        help = "Id such as 42 or 3mzakfuhe2222, a tangled url, or an at-uri"
+    )]
     pub id: String,
     #[arg(short, long, help = "New title")]
     pub title: Option<String>,
@@ -548,7 +551,10 @@ pub struct EditArgs {
 
 #[derive(Debug, clap::Args)]
 pub struct StateArgs {
-    #[arg(value_name = "ID", help = "Number, tangled url or at-uri")]
+    #[arg(
+        value_name = "ID",
+        help = "Id such as 42 or 3mzakfuhe2222, a tangled url, or an at-uri"
+    )]
     pub id: String,
     #[command(flatten)]
     pub write: WriteArgs,
@@ -556,7 +562,10 @@ pub struct StateArgs {
 
 #[derive(Debug, clap::Args)]
 pub struct MergeArgs {
-    #[arg(value_name = "ID", help = "Number, tangled url or at-uri")]
+    #[arg(
+        value_name = "ID",
+        help = "Id such as 42 or 3mzakfuhe2222, a tangled url, or an at-uri"
+    )]
     pub id: String,
     #[arg(
         short,
