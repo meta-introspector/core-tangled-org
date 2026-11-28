@@ -99,6 +99,37 @@ export const putString = async (
 	return written;
 };
 
+interface TextString {
+	name: string;
+	description: string;
+	contents: string;
+	createdAt?: string;
+}
+
+export const putTextString = async (
+	agent: OAuthUserAgent,
+	bobbin: BobbinContext,
+	rkey: string,
+	{ name, description, contents, createdAt }: TextString,
+	swapRecord?: string
+): Promise<WrittenRecord> =>
+	putString(
+		agent,
+		bobbin,
+		rkey,
+		{
+			$type: "org.tangled.snippet.string",
+			snippet: {
+				$type: "org.tangled.snippet.string#textFile",
+				name,
+				content: await uploadStringContents(agent, contents)
+			},
+			description,
+			createdAt: createdAt ?? new Date().toISOString()
+		},
+		swapRecord
+	);
+
 export const deleteString = async (
 	agent: OAuthUserAgent,
 	bobbin: BobbinContext,

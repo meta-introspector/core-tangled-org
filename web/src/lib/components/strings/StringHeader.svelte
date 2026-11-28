@@ -1,5 +1,8 @@
 <script lang="ts">
 	import { stringHref } from "#lib/components/strings/urls.ts";
+	import { resolve } from "$app/paths";
+	import { isThemeFilename } from "#lib/components/strings/themeString.ts";
+	import Palette from "$icon/palette";
 	import Pencil from "$icon/pencil";
 	import Trash2 from "$icon/trash-2";
 	import Button from "#lib/components/ui/Button.svelte";
@@ -45,6 +48,17 @@
 
 {#snippet actions(className: string)}
 	<div class={className}>
+		{#if isThemeFilename(filename)}
+			<Button
+				size="small"
+				icon={Palette}
+				href={resolve(
+					`/settings/appearance?string=${encodeURIComponent(stringUri)}` as "/settings/appearance"
+				)}
+			>
+				Preview theme
+			</Button>
+		{/if}
 		<StarButton
 			subject={{ kind: "string", uri: stringUri, cid: stringCid }}
 			initialCount={initialStarCount}

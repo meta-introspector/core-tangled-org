@@ -14,8 +14,7 @@
 	import AccountSelector from "#lib/components/auth/AccountSelector.svelte";
 	import { contentStats } from "#lib/api/blob.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
-	import { putString, uploadStringContents } from "#lib/api/strings.ts";
-	import type { StringRecord } from "#lib/api/records.ts";
+	import { putTextString } from "#lib/api/strings.ts";
 	import { createAction } from "#lib/action.svelte.ts";
 	import Field from "#lib/components/ui/Field.svelte";
 	import PierreEditor from "#lib/components/editor/PierreEditor.svelte";
@@ -73,21 +72,16 @@
 		if (content.length === 0) throw new Error("Content is required");
 		const agent = await auth.agentFor(acting.did as Did);
 		const targetRkey = lastRkey ?? tidNow();
-		const record: StringRecord = {
-			$type: "org.tangled.snippet.string",
-			snippet: {
-				$type: "org.tangled.snippet.string#textFile",
-				name: filename.trim(),
-				content: await uploadStringContents(agent, content)
-			},
-			description: description.trim(),
-			createdAt: createdAt ?? new Date().toISOString()
-		};
-		const written = await putString(
+		const written = await putTextString(
 			agent,
 			createBobbinClient({ serviceUrl: bobbinUrl }),
 			targetRkey,
-			record,
+			{
+				name: filename.trim(),
+				description: description.trim(),
+				contents: content,
+				createdAt
+			},
 			lastCid
 		);
 		lastRkey = targetRkey;

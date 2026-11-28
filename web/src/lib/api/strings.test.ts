@@ -13,13 +13,14 @@ const BLOB = {
 
 const load = async () => {
 	vi.resetModules();
-	const writes: Record<string, unknown>[] = [];
+	const writes: unknown[] = [];
 	const waits: Record<string, unknown>[] = [];
 	vi.doMock("$app/env", () => ({ browser: true }));
 	vi.doMock("#lib/auth/agent.ts", () => ({
 		createClient: () => ({
-			call: async (_schema: unknown, options: { input: Record<string, unknown> }) => {
+			call: async (_schema: unknown, options: { input: unknown }) => {
 				writes.push(options.input);
+				if (options.input instanceof Blob) return { ok: true, data: { blob: BLOB } };
 				return {
 					ok: true,
 					data: {
@@ -86,6 +87,29 @@ describe("strings api", () => {
 				cid: "bafyreicu44j74asmgef6cyxrpe5ege6cmovaqx6dzckgtawb7m2odv24gu"
 			}
 		]);
+	});
+
+	it("round-trips a theme through its string blob, without a byte-order mark", async () => {
+		const { strings, writes, bobbin } = await load();
+		const { readThemeString, THEME_FILENAME } =
+			await import("#lib/components/strings/themeString.ts");
+		const css = "\uFEFF/* Violette – 紫 */\r\n:root {\r\n\t--ink: #906acd;\r\n}\r\n";
+		const { uri } = await strings.putTextString(agent, bobbin, "3l7abc", {
+			name: THEME_FILENAME,
+			description: "",
+			contents: css
+		});
+		expect(writes[0]).toBeInstanceOf(Blob);
+		expect(writes[1]).toMatchObject({
+			collection: "org.tangled.snippet.string",
+			record: { snippet: { name: "tangled-theme.css", content: BLOB }, description: "" }
+		});
+		const read = vi.fn(async () => new Response(writes[0] as Blob));
+		expect(await readThemeString(uri, read)).toBe(css.slice(1));
+		expect(read).toHaveBeenCalledWith(
+			"/strings/did%3Aplc%3Aalice/3l7abc/raw",
+			expect.objectContaining({ redirect: "error" })
+		);
 	});
 
 	it("surfaces a write the appview did not index", async () => {

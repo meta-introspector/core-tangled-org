@@ -50,7 +50,7 @@
 		type PreviewPage
 	} from "#routes/settings/appearance/previewPages.ts";
 	import ThemePreview from "#routes/settings/appearance/ThemePreview.svelte";
-
+	import ThemeStrings from "#routes/settings/appearance/ThemeStrings.svelte";
 	import { starters, template } from "#routes/settings/appearance/starters.ts";
 
 	const installed = browser ? readInstalledTheme() : null;
@@ -257,6 +257,7 @@
 				{#if notice}<Link href={resolve("/timeline")}>View timeline</Link>{/if}
 			</p>
 			<div class="flex shrink-0 items-center gap-xs">
+				<ThemeStrings css={draft} onimport={load} />
 				<ButtonGroup class="after:hidden">
 					<Button variant="primary" disabled={!!invalid} onclick={() => save(draft)}
 						>Apply theme</Button
