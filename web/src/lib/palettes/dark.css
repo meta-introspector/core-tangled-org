@@ -1,0 +1,119 @@
+/* unlayered, so the dark values beat the light @theme values wherever those
+   land: the theme layer in the app, unlayered in the docs */
+:root {
+	@variant dark {
+		--color-background-default: #141414;
+		--color-background-subtle: #1a1a1a;
+		--color-background-inset: #1f1f1f;
+		--color-background-muted: #2a2a2a;
+		--color-background-strong: #474747;
+		--color-background-canvas: #0a0a0a;
+		--color-background-highlight: #2c2675;
+		--color-background-success-subtle: #14532d;
+		--color-background-success-subtle-hover: #166534;
+		--color-background-success-emphasis: #15803d;
+		--color-background-success-emphasis-hover: #166534;
+		--color-background-danger-subtle: #4c0519;
+		--color-background-danger-subtle-hover: #881337;
+		--color-background-danger-emphasis: #be123c;
+		--color-background-danger-emphasis-hover: #9f1239;
+		--color-background-warning-subtle: #451a03;
+		--color-background-warning-subtle-hover: #78350f;
+		--color-background-warning-emphasis: #d97706;
+		--color-background-info-subtle: #323456;
+		--color-background-info-subtle-hover: #3c3f62;
+		--color-background-info-emphasis: #6a63f0;
+		--color-background-info-emphasis-hover: #6e67de;
+		--color-background-emphasis: #f5f5f5;
+
+		/* --- background / navigation (Dark) --- inverted vs light, see above */
+		--color-background-navigation-frame: #141414;
+		--color-background-navigation-item: #1f1f1f;
+
+		--color-foreground-default: #fafafa;
+		--color-foreground-muted: #c4c4c4;
+		--color-foreground-subtle: #a4a4a4;
+		--color-foreground-placeholder: #8d8d8d;
+		--color-foreground-disabled: #474747;
+		--color-foreground-on-emphasis: #ffffff;
+		--color-foreground-inverted: #0a0a0a;
+		--color-foreground-highlight: #c7cffe;
+		--color-foreground-success: #4ade80;
+		--color-foreground-success-strong: #bbf7d0;
+		--color-foreground-success-disabled: #15803d;
+		--color-foreground-danger: #fb7185;
+		--color-foreground-danger-strong: #fecdd3;
+		--color-foreground-danger-disabled: #9f1239;
+		--color-foreground-warning: #fbbf24;
+		--color-foreground-warning-strong: #fde68a;
+		--color-foreground-warning-disabled: #b45309;
+		--color-foreground-info: #a5acfb;
+		--color-foreground-info-strong: #c7cffe;
+		--color-foreground-link-default: #fafafa;
+		--color-foreground-link-hover: #a5acfb;
+		--color-foreground-link-disabled: #737373;
+		--color-foreground-link-danger: #fb7185;
+		--color-foreground-link-danger-hover: #f9ecec;
+		--color-foreground-link-success: #22c55e;
+		--color-foreground-link-success-hover: #e0f5e7;
+		--color-foreground-link-warning: #f59e0b;
+		--color-foreground-link-warning-hover: #fbbf24;
+		--color-foreground-link-info: #8b85f7;
+		--color-foreground-link-info-hover: #a5acfb;
+
+		--color-border-default: #2c2c2c;
+		--color-border-subtle: #222222;
+		--color-border-strong: #444444;
+		--color-border-disabled: #2a2a2a;
+		--color-border-focus: #8b85f7;
+		--color-border-range: #403ab3;
+		--color-border-focus-success: #22c55e;
+		--color-border-focus-danger: #f43f5e;
+		--color-border-success: #15803d;
+		--color-border-warning: #92400e;
+		--color-border-danger: #9f1239;
+		--color-border-navigation-item-active: #2a2a2a;
+
+		--color-shadow-inner-strong: #000000;
+		--color-shadow-inner-strong-hover: #141414;
+		--color-shadow-inner-subtle: #0a0a0a;
+		--color-shadow-ambient-strong: rgb(0 0 0 / 0.35);
+		--color-shadow-ambient-subtle: rgb(0 0 0 / 0.2);
+
+		--color-inverse-background: #ffffff;
+		--color-inverse-foreground: #171717;
+		--color-inverse-border: #e5e5e5;
+		--color-inverse-shadow-inner: #e5e5e5;
+
+		/* --- terminal (Dark) --- catppuccin macchiato */
+		--color-ansi-black: #a5adcb;
+		--color-ansi-red: #ed8796;
+		--color-ansi-green: #a6da95;
+		--color-ansi-yellow: #eed49f;
+		--color-ansi-blue: #8aadf4;
+		--color-ansi-magenta: #c6a0f6;
+		--color-ansi-cyan: #8bd5ca;
+		--color-ansi-white: #cad3f5;
+		--color-ansi-bright-black: #8087a2;
+		--color-ansi-bright-red: #f5bde6;
+		--color-ansi-bright-green: #a6da95;
+		--color-ansi-bright-yellow: #f5a97f;
+		--color-ansi-bright-blue: #7dc4e4;
+		--color-ansi-bright-magenta: #f4dbd6;
+		--color-ansi-bright-cyan: #91d7e3;
+		--color-ansi-bright-white: #f0c6c6;
+
+		--color-syntax-foreground: #cdd6f4;
+		--color-syntax-comment: #afb6cf;
+		--color-syntax-string: #a6e3a1;
+		--color-syntax-keyword: #cca7f8;
+		--color-syntax-function: #8cb8fe;
+		--color-syntax-constant: #fab387;
+		--color-syntax-parameter: #eda2ae;
+		--color-syntax-punctuation: #afb6cf;
+		--color-syntax-link: #8cb8fe;
+		--color-syntax-inserted: #a6e3a1;
+		--color-syntax-deleted: #ff98b5;
+		--color-syntax-changed: #f9e2af;
+	}
+}

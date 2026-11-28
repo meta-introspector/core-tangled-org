@@ -67,7 +67,7 @@
 		class={cn(
 			(variant === "primary" || variant === "destructive") && "after:hidden",
 			size === "small" && "rounded-sm after:rounded-sm",
-			size === "mini" && "rounded-[0.25rem] after:rounded-[0.25rem]",
+			size === "mini" && "rounded-(--radius) after:rounded-(--radius)",
 			className
 		)}
 		data-testid={testid}

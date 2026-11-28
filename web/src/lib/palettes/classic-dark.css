@@ -1,0 +1,38 @@
+:root:where([data-palette-dark="classic-dark"]) {
+	@variant dark {
+		--color-background-default: #1f2937;
+		--color-background-subtle: #243040;
+		--color-background-inset: #2b3544;
+		--color-background-muted: #374151;
+		--color-background-strong: #4b5563;
+		--color-background-canvas: #111827;
+		--color-background-emphasis: #f3f4f6;
+		--color-background-navigation-frame: #1f2937;
+		--color-background-navigation-item: #2b3544;
+
+		--color-foreground-default: #f3f4f6;
+		--color-foreground-muted: #d1d5db;
+		--color-foreground-subtle: #9ca3af;
+		--color-foreground-placeholder: #9197a3;
+		--color-foreground-disabled: #4b5563;
+		--color-foreground-inverted: #111827;
+		--color-foreground-link-default: #f3f4f6;
+		--color-foreground-link-disabled: #6b7280;
+
+		--color-border-default: #374151;
+		--color-border-subtle: #2b3544;
+		--color-border-strong: #4b5563;
+		--color-border-disabled: #374151;
+		--color-border-navigation-item-active: #374151;
+
+		--color-shadow-inner-strong: #030712;
+		--color-shadow-inner-strong-hover: #1f2937;
+		--color-shadow-inner-subtle: #111827;
+
+		--color-inverse-background: #f9fafb;
+		--color-inverse-foreground: #111827;
+		--color-inverse-border: #e5e7eb;
+		--color-inverse-shadow-inner: #e5e7eb;
+		--color-shadow-ring: var(--color-border-default);
+	}
+}

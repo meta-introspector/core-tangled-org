@@ -99,7 +99,7 @@
 				<Button
 					data-kind={kind}
 					variant="ghost"
-					class="[--btn-radius:0.25rem]"
+					class="[--btn-radius:var(--radius)]"
 					aria-label={`React with ${kind}`}
 					aria-pressed={groups.some((g) => g.kind === kind && g.isReacted)}
 					disabled={pick.loading}

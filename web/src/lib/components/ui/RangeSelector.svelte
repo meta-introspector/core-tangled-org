@@ -1,4 +1,10 @@
 <script module lang="ts">
+	export const rangePalette = {
+		resting:
+			"--range-accent: var(--color-foreground-placeholder); --range-fill: var(--color-background-inset); --range-mid: var(--color-background-strong); --range-line: var(--color-border-default)",
+		active: "--range-accent: var(--color-background-info-emphasis); --range-fill: var(--color-background-info-subtle); --range-mid: var(--color-background-info-subtle-hover); --range-line: var(--color-border-range)"
+	};
+
 	export type Range = { start: number; end: number };
 
 	export type RowActions = {
@@ -105,11 +111,7 @@
 		untrack(() => (explicit = false));
 	});
 
-	let palette = $derived(
-		!explicit && !interacting
-			? "--range-accent: var(--color-foreground-placeholder); --range-fill: var(--color-background-inset); --range-mid: var(--color-background-strong); --range-line: var(--color-border-default)"
-			: "--range-accent: var(--color-background-info-emphasis); --range-fill: var(--color-background-info-subtle); --range-mid: var(--color-background-info-subtle-hover); --range-line: light-dark(#dae3ff, #403ab3)"
-	);
+	let palette = $derived(!explicit && !interacting ? rangePalette.resting : rangePalette.active);
 
 	let list: HTMLDivElement;
 

@@ -1,0 +1,167 @@
+@theme {
+	--color-background-default: #ffffff;
+	--color-background-subtle: #fafafa;
+	--color-background-inset: #f2f2f2;
+	--color-background-muted: #e5e5e5;
+	--color-background-strong: #d4d4d4;
+	--color-background-canvas: #f5f5f5;
+	--color-background-highlight: #e0e7ff;
+	--color-background-success-subtle: #dcfce7;
+	--color-background-success-subtle-hover: #bbf7d0;
+	--color-background-success-emphasis: #008931;
+	--color-background-success-emphasis-hover: #15803d;
+	--color-background-destructive: var(--color-red-700);
+	--color-background-danger-subtle: #ffe4e6;
+	--color-background-danger-subtle-hover: #fecdd3;
+	--color-background-danger-emphasis: #fda4af;
+	--color-background-danger-emphasis-hover: #fb7185;
+	--color-background-warning-subtle: #fffbeb;
+	--color-background-warning-subtle-hover: #fef3c7;
+	--color-background-warning-emphasis: #f59e0b;
+	--color-background-info-subtle: #eef2ff;
+	--color-background-info-subtle-hover: #e0e7ff;
+	--color-background-info-emphasis: #5750f1;
+	--color-background-info-emphasis-hover: #4a41e0;
+	--color-background-emphasis: #0a0a0a;
+
+	/* --- background / navigation ---
+	   The settings sidebar aliases *invert* between modes, so these cannot be
+	   spelled as an existing pair: light recesses the frame (subtle) and raises
+	   the active item (default), dark does the exact opposite. */
+	--color-background-navigation-frame: #f5f5f5;
+	--color-background-navigation-item: #ffffff;
+
+	--color-foreground-default: #0a0a0a;
+	--color-foreground-muted: #525252;
+	--color-foreground-subtle: #6e6e6e;
+	--color-foreground-placeholder: #737373;
+	--color-foreground-disabled: #d4d4d4;
+	--color-foreground-on-emphasis: #ffffff;
+	--color-foreground-inverted: #f5f5f5;
+	--color-foreground-highlight: #3730a3;
+	--color-foreground-success: #00822a;
+	--color-foreground-success-strong: #166534;
+	--color-foreground-success-disabled: #16a34a80;
+	--color-foreground-danger: #d4003e;
+	--color-foreground-danger-strong: #9f1239;
+	--color-foreground-danger-subtle: #fb7185;
+	--color-foreground-danger-disabled: #fda4af;
+	--color-foreground-warning: #b85900;
+	--color-foreground-warning-strong: #92400e;
+	--color-foreground-warning-disabled: #fcd34d;
+	--color-foreground-info: #4338ca;
+	--color-foreground-info-strong: #3730a3;
+	--color-foreground-link-default: #0a0a0a;
+	--color-foreground-link-hover: #5750f1;
+	--color-foreground-link-disabled: #a3a3a3;
+	--color-foreground-link-danger: #d4003e;
+	--color-foreground-link-danger-hover: #a63f3f;
+	--color-foreground-link-success: #00822a;
+	--color-foreground-link-success-hover: #31814e;
+	--color-foreground-link-warning: #b85900;
+	--color-foreground-link-warning-hover: #b05e00;
+	--color-foreground-link-info: #5750f1;
+	--color-foreground-link-info-hover: #6d67f5;
+
+	--color-border-default: #e5e5e5;
+	--color-border-subtle: #f0f0f0;
+	--color-border-strong: #d4d4d4;
+	--color-border-disabled: #e5e5e5;
+	--color-border-focus: #7c75e5;
+	--color-border-range: #dae3ff;
+	--color-border-focus-success: #22c55e;
+	--color-border-focus-danger: #f43f5e;
+	--color-border-success: #15803d;
+	--color-border-warning: #fcd34d;
+	--color-border-danger: #fda4af;
+	--color-border-danger-subtle: #fecdd3;
+	--color-border-navigation-item-active: #e5e5e5;
+
+	--color-drawing-accent: #6d67f5;
+	--color-drawing-accent-recess: color-mix(in srgb, var(--color-drawing-accent), black 14%);
+	--color-drawing-accent-edge: color-mix(in srgb, var(--color-drawing-accent), black 38%);
+
+	--color-shadow-inner-strong: #d4d4d4;
+	--color-shadow-inner-strong-hover: #d4d4d4;
+	--color-shadow-inner-subtle: #e5e5e5;
+	--color-shadow-ambient-strong: rgb(0 0 0 / 0.08);
+	--color-shadow-ambient-subtle: rgb(0 0 0 / 0.04);
+	--color-shadow-ring: var(--color-alpha-dark-10);
+
+	--color-inverse-background: #262626;
+	--color-inverse-foreground: #f5f5f5;
+	--color-inverse-border: #404040;
+	--color-inverse-shadow-inner: #171717;
+
+	--color-alpha-light-5: color-mix(in srgb, var(--color-background-default) 5%, transparent);
+	--color-alpha-light-10: color-mix(in srgb, var(--color-background-default) 10%, transparent);
+	--color-alpha-light-15: color-mix(in srgb, var(--color-background-default) 15%, transparent);
+	--color-alpha-light-20: color-mix(in srgb, var(--color-background-default) 20%, transparent);
+	--color-alpha-light-25: color-mix(in srgb, var(--color-background-default) 25%, transparent);
+	--color-alpha-light-30: color-mix(in srgb, var(--color-background-default) 30%, transparent);
+	--color-alpha-light-35: color-mix(in srgb, var(--color-background-default) 35%, transparent);
+	--color-alpha-light-40: color-mix(in srgb, var(--color-background-default) 40%, transparent);
+	--color-alpha-light-45: color-mix(in srgb, var(--color-background-default) 45%, transparent);
+	--color-alpha-light-50: color-mix(in srgb, var(--color-background-default) 50%, transparent);
+	--color-alpha-light-55: color-mix(in srgb, var(--color-background-default) 55%, transparent);
+	--color-alpha-light-60: color-mix(in srgb, var(--color-background-default) 60%, transparent);
+	--color-alpha-light-65: color-mix(in srgb, var(--color-background-default) 65%, transparent);
+	--color-alpha-light-70: color-mix(in srgb, var(--color-background-default) 70%, transparent);
+	--color-alpha-light-75: color-mix(in srgb, var(--color-background-default) 75%, transparent);
+	--color-alpha-light-80: color-mix(in srgb, var(--color-background-default) 80%, transparent);
+	--color-alpha-light-85: color-mix(in srgb, var(--color-background-default) 85%, transparent);
+	--color-alpha-light-90: color-mix(in srgb, var(--color-background-default) 90%, transparent);
+	--color-alpha-light-95: color-mix(in srgb, var(--color-background-default) 95%, transparent);
+
+	--color-alpha-dark-5: color-mix(in srgb, var(--color-foreground-default) 5%, transparent);
+	--color-alpha-dark-10: color-mix(in srgb, var(--color-foreground-default) 10%, transparent);
+	--color-alpha-dark-15: color-mix(in srgb, var(--color-foreground-default) 15%, transparent);
+	--color-alpha-dark-20: color-mix(in srgb, var(--color-foreground-default) 20%, transparent);
+	--color-alpha-dark-25: color-mix(in srgb, var(--color-foreground-default) 25%, transparent);
+	--color-alpha-dark-30: color-mix(in srgb, var(--color-foreground-default) 30%, transparent);
+	--color-alpha-dark-35: color-mix(in srgb, var(--color-foreground-default) 35%, transparent);
+	--color-alpha-dark-40: color-mix(in srgb, var(--color-foreground-default) 40%, transparent);
+	--color-alpha-dark-45: color-mix(in srgb, var(--color-foreground-default) 45%, transparent);
+	--color-alpha-dark-50: color-mix(in srgb, var(--color-foreground-default) 50%, transparent);
+	--color-alpha-dark-55: color-mix(in srgb, var(--color-foreground-default) 55%, transparent);
+	--color-alpha-dark-60: color-mix(in srgb, var(--color-foreground-default) 60%, transparent);
+	--color-alpha-dark-65: color-mix(in srgb, var(--color-foreground-default) 65%, transparent);
+	--color-alpha-dark-70: color-mix(in srgb, var(--color-foreground-default) 70%, transparent);
+	--color-alpha-dark-75: color-mix(in srgb, var(--color-foreground-default) 75%, transparent);
+	--color-alpha-dark-80: color-mix(in srgb, var(--color-foreground-default) 80%, transparent);
+	--color-alpha-dark-85: color-mix(in srgb, var(--color-foreground-default) 85%, transparent);
+	--color-alpha-dark-90: color-mix(in srgb, var(--color-foreground-default) 90%, transparent);
+	--color-alpha-dark-95: color-mix(in srgb, var(--color-foreground-default) 95%, transparent);
+
+	/* --- terminal (pipeline logs) --- catppuccin latte, same values the
+	   appview's terminal-to-html palette uses. dark is macchiato, below. */
+	--color-ansi-black: #6c6f85;
+	--color-ansi-red: #d20f39;
+	--color-ansi-green: #218500;
+	--color-ansi-yellow: #ad6000;
+	--color-ansi-blue: #1e66f5;
+	--color-ansi-magenta: #8839ef;
+	--color-ansi-cyan: #008087;
+	--color-ansi-white: #4c4f69;
+	--color-ansi-bright-black: #6f7284;
+	--color-ansi-bright-red: #d63547;
+	--color-ansi-bright-green: #218500;
+	--color-ansi-bright-yellow: #8a703a;
+	--color-ansi-bright-blue: #007f95;
+	--color-ansi-bright-magenta: #b8489d;
+	--color-ansi-bright-cyan: #007ab7;
+	--color-ansi-bright-white: #70737e;
+
+	--color-syntax-foreground: #4c4f69;
+	--color-syntax-comment: #56586b;
+	--color-syntax-string: #006900;
+	--color-syntax-keyword: #781fdb;
+	--color-syntax-function: #004bd9;
+	--color-syntax-constant: #b41100;
+	--color-syntax-parameter: #b6002d;
+	--color-syntax-punctuation: #56586b;
+	--color-syntax-link: #004bd9;
+	--color-syntax-inserted: #006900;
+	--color-syntax-deleted: #b60023;
+	--color-syntax-changed: #904400;
+}

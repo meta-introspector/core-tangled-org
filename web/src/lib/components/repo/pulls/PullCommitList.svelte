@@ -4,6 +4,7 @@
 		type PullCommitSelection
 	} from "#lib/components/repo/pulls/pullCommitSelection.ts";
 	import RangeSelector, {
+		rangePalette,
 		type Range,
 		type RowActions
 	} from "#lib/components/ui/RangeSelector.svelte";
@@ -50,11 +51,7 @@
 	const authors = $derived(commits.map((commit) => commit.authorDid ?? commit.authorName));
 	const showAvatars = $derived(authors.some((author) => author !== authors[0]));
 
-	let palette = $derived(
-		allSelected
-			? "--range-accent: var(--color-foreground-placeholder); --range-fill: var(--color-background-inset); --range-mid: var(--color-background-strong); --range-line: var(--color-border-default)"
-			: "--range-accent: var(--color-background-info-emphasis); --range-fill: var(--color-background-info-subtle); --range-mid: var(--color-background-info-subtle-hover); --range-line: light-dark(#dae3ff, #403ab3)"
-	);
+	let palette = $derived(allSelected ? rangePalette.resting : rangePalette.active);
 </script>
 
 {#snippet rangeRow(_i: number, commit: CommitSummary, actions: RowActions)}

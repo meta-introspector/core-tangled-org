@@ -1,0 +1,38 @@
+:root:where([data-palette-light="classic-light"]) {
+	@variant light {
+		--color-background-default: #ffffff;
+		--color-background-subtle: #f9fafb;
+		--color-background-inset: #f3f4f6;
+		--color-background-muted: #e5e7eb;
+		--color-background-strong: #d1d5db;
+		--color-background-canvas: #f1f5f9;
+		--color-background-emphasis: #111827;
+		--color-background-navigation-frame: #f1f5f9;
+		--color-background-navigation-item: #ffffff;
+
+		--color-foreground-default: #111827;
+		--color-foreground-muted: #4b5563;
+		--color-foreground-subtle: #6b7280;
+		--color-foreground-placeholder: #6b7484;
+		--color-foreground-disabled: #d1d5db;
+		--color-foreground-inverted: #f3f4f6;
+		--color-foreground-link-default: #111827;
+		--color-foreground-link-disabled: #9ca3af;
+
+		--color-border-default: #e5e7eb;
+		--color-border-subtle: #f3f4f6;
+		--color-border-strong: #d1d5db;
+		--color-border-disabled: #e5e7eb;
+		--color-border-navigation-item-active: #e5e7eb;
+
+		--color-shadow-inner-strong: #d1d5db;
+		--color-shadow-inner-strong-hover: #d1d5db;
+		--color-shadow-inner-subtle: #e5e7eb;
+
+		--color-inverse-background: #1f2937;
+		--color-inverse-foreground: #f3f4f6;
+		--color-inverse-border: #374151;
+		--color-inverse-shadow-inner: #111827;
+		--color-shadow-ring: var(--color-border-default);
+	}
+}

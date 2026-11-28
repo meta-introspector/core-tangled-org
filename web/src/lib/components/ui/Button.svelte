@@ -4,7 +4,7 @@
 
 	const emphasis = [
 		"[--btn-from:color-mix(in_oklch,var(--btn-brand),white_15%)] [--btn-highlight:color-mix(in_oklch,var(--btn-brand),white_30%)] [--btn-ring:color-mix(in_oklch,var(--btn-brand),black_10%)] [--btn-ring-from:color-mix(in_oklch,var(--btn-from),black_10%)]",
-		"bg-(--btn-highlight) bg-linear-to-b from-(--btn-from) to-(--btn-brand) text-white text-shadow-2xs/25 [&_svg:not(.animate-spin)]:drop-shadow-[0_1px_0_rgb(0_0_0/0.25)] [&_[data-spinner]]:drop-shadow-[0_1px_0_rgb(0_0_0/0.25)] shadow-[inset_0_2px_0_0_var(--btn-highlight)] edge-ring-inset inset-ring-transparent",
+		"bg-(--btn-highlight) bg-linear-to-b from-(--btn-from) to-(--btn-brand) text-foreground-on-emphasis text-shadow-2xs/25 [&_svg:not(.animate-spin)]:drop-shadow-[0_1px_0_rgb(0_0_0/0.25)] [&_[data-spinner]]:drop-shadow-[0_1px_0_rgb(0_0_0/0.25)] shadow-[inset_0_2px_0_0_var(--btn-highlight)] edge-ring-inset inset-ring-transparent",
 		"after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:p-px after:bg-linear-to-b after:from-(--btn-ring-from) after:to-(--btn-ring) after:[mask:linear-gradient(#000_0_0)_content-box_exclude,linear-gradient(#000_0_0)] after:transition-[--tw-gradient-from] after:duration-150 after:ease-out-strong",
 		"hover:from-(--btn-highlight) hover:[--btn-ring-from:color-mix(in_oklch,var(--btn-highlight),black_10%)] aria-expanded:from-(--btn-highlight) aria-expanded:[--btn-ring-from:color-mix(in_oklch,var(--btn-highlight),black_10%)]",
 		"focus-visible:outline-(--btn-brand)",
@@ -13,7 +13,7 @@
 
 	export const button = tv({
 		base: [
-			"relative inline-flex cursor-pointer items-center justify-center overflow-hidden rounded-l-(--btn-radius-l) rounded-r-(--btn-radius-r) text-center no-underline select-none [--btn-radius-l:var(--btn-radius)] [--btn-radius-r:var(--btn-radius)] [--btn-radius:var(--radius-md)]",
+			"relative inline-flex min-h-(--btn-size) cursor-pointer items-center justify-center overflow-hidden rounded-l-(--btn-radius-l) rounded-r-(--btn-radius-r) text-center no-underline select-none [--btn-radius-l:var(--btn-radius)] [--btn-radius-r:var(--btn-radius)] [--btn-radius:var(--radius-md)]",
 			"hover:no-underline",
 			"transition-[scale,background-color,color,--tw-gradient-from] duration-150 ease-out-strong",
 			"active:scale-(--btn-press,0.97) motion-reduce:active:scale-100",
@@ -30,7 +30,7 @@
 					"aria-disabled:bg-background-subtle aria-disabled:text-foreground-subtle aria-disabled:inset-ring-transparent"
 				],
 				primary: ["[--btn-brand:var(--color-background-info-emphasis)]", ...emphasis],
-				destructive: ["[--btn-brand:var(--color-red-700)]", ...emphasis],
+				destructive: ["[--btn-brand:var(--color-background-destructive)]", ...emphasis],
 				ghost: [
 					"bg-transparent",
 					"hover:bg-background-inset aria-expanded:bg-background-inset",
@@ -57,11 +57,11 @@
 				]
 			},
 			size: {
-				mini: "min-h-[calc(1.5rem-var(--seg-inset,0px))] min-w-xl gap-2xs px-2xs py-3xs typography-paragraph-mini [--btn-radius:0.25rem]",
-				small: "min-h-[calc(1.75rem-var(--seg-inset,0px))] min-w-7 gap-2xs px-2 py-3xs typography-paragraph-small [--btn-radius:var(--radius-sm)]",
+				mini: "min-w-xl gap-2xs px-2xs py-3xs typography-paragraph-mini [--btn-radius:var(--radius)] [--btn-size:calc(var(--spacing)*6-var(--seg-inset,0px))]",
+				small: "min-w-7 gap-2xs px-2 py-3xs typography-paragraph-small [--btn-radius:var(--radius-sm)] [--btn-size:calc(var(--spacing)*7-var(--seg-inset,0px))]",
 				regular:
-					"min-h-[calc(2rem-var(--seg-inset,0px))] gap-1.5 px-sm py-3xs typography-paragraph-regular",
-				large: "min-h-[calc(2.25rem-var(--seg-inset,0px))] gap-xs px-sm py-3xs typography-paragraph-large"
+					"gap-1.5 px-sm py-3xs typography-paragraph-regular [--btn-size:calc(var(--spacing)*8-var(--seg-inset,0px))]",
+				large: "gap-xs px-sm py-3xs typography-paragraph-large [--btn-size:calc(var(--spacing)*9-var(--seg-inset,0px))]"
 			},
 			iconSide: {
 				left: "",
@@ -69,39 +69,15 @@
 				none: ""
 			},
 			square: {
-				true: "min-w-0 px-0",
+				true: "w-(--btn-size) min-w-0 px-0",
 				false: ""
 			},
 			hideLabelOnMobile: {
-				true: "mobile:min-w-0 mobile:px-0",
+				true: "mobile:w-(--btn-size) mobile:min-w-0 mobile:px-0",
 				false: ""
 			}
 		},
 		compoundVariants: [
-			{ square: true, size: "mini", class: "w-[calc(1.5rem-var(--seg-inset,0px))]" },
-			{ square: true, size: "small", class: "w-[calc(1.75rem-var(--seg-inset,0px))]" },
-			{ square: true, size: "regular", class: "w-[calc(2rem-var(--seg-inset,0px))]" },
-			{ square: true, size: "large", class: "w-[calc(2.25rem-var(--seg-inset,0px))]" },
-			{
-				hideLabelOnMobile: true,
-				size: "mini",
-				class: "mobile:w-[calc(1.5rem-var(--seg-inset,0px))]"
-			},
-			{
-				hideLabelOnMobile: true,
-				size: "small",
-				class: "mobile:w-[calc(1.75rem-var(--seg-inset,0px))]"
-			},
-			{
-				hideLabelOnMobile: true,
-				size: "regular",
-				class: "mobile:w-[calc(2rem-var(--seg-inset,0px))]"
-			},
-			{
-				hideLabelOnMobile: true,
-				size: "large",
-				class: "mobile:w-[calc(2.25rem-var(--seg-inset,0px))]"
-			},
 			{ size: "mini", iconSide: "left", class: "pl-1" },
 			{ size: "mini", iconSide: "right", class: "pr-1" },
 			{ size: "small", iconSide: "left", class: "pl-1.75" },
@@ -519,7 +495,7 @@
 			color-mix(in oklch, var(--btn-brand), black 10%)
 		);
 		box-shadow: inset 0 2px 0 0 color-mix(in oklch, var(--btn-highlight), black 5%);
-		color: white;
+		color: var(--color-foreground-on-emphasis);
 	}
 
 	.hold-button[data-variant="primary"] .hold-fill {

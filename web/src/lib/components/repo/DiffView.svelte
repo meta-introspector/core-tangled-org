@@ -1,6 +1,5 @@
 <script lang="ts">
-	const iconOnlyNarrow =
-		"@max-[42rem]/toolbar:w-[calc(1.75rem-var(--seg-inset,0px))] @max-[42rem]/toolbar:px-0";
+	const iconOnlyNarrow = "@max-[42rem]/toolbar:w-(--btn-size) @max-[42rem]/toolbar:px-0";
 	const pressedClass =
 		"bg-background-info-subtle text-foreground-info-strong inset-ring inset-ring-foreground-info hover:bg-background-info-subtle-hover hover:inset-ring-foreground-info-strong forced-colors:outline forced-colors:-outline-offset-1";
 	import FileDiff from "$icon/file-diff";
