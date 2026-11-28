@@ -11,6 +11,14 @@
 
 	const copy = $derived.by(() => {
 		switch (status) {
+			case 400:
+				return {
+					status: "400",
+					title: "Bad request",
+					message: message ?? "Check the URL and try again.",
+					mark: "?",
+					tone: "bg-background-warning-subtle text-foreground-warning"
+				};
 			case 404:
 				return {
 					status: "404",
