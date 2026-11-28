@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from "$app/state";
 	import { afterNavigate, goto, refreshAll } from "$app/navigation";
+	import { restoreTheme, watchThemeStorage } from "#lib/customThemeClient.ts";
 	import { endNavigation } from "#lib/api/load.ts";
 	import { resolve } from "$app/paths";
 	import type { Did } from "@atcute/lexicons/syntax";
@@ -49,6 +50,8 @@
 
 	// closing the window on commit gives the next navigation its own
 	afterNavigate(endNavigation);
+	afterNavigate(() => restoreTheme());
+	onMount(watchThemeStorage);
 
 	onMount(zoomMarkupImages);
 	onMount(restoreAvatarVersions);

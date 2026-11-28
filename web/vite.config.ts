@@ -8,6 +8,7 @@ import { defineConfig } from "vitest/config";
 import oauthMetadata, { loopbackClientId, loopbackScope } from "./src/lib/oauth-client-metadata.ts";
 import { testids } from "./scripts/testids.ts";
 import path from "node:path";
+import { buildSync } from "esbuild";
 import { storybookTest } from "@storybook/addon-vitest/vitest-plugin";
 import { playwright } from "@vitest/browser-playwright";
 
@@ -45,7 +46,16 @@ const useCloudflareAdapter = process.env.SVELTE_ADAPTER === "cloudflare";
 const injectTestIds = process.env.E2E_TESTIDS === "true";
 const wranglerConfig = process.env.WRANGLER_CONFIG ?? "wrangler.dev.jsonc";
 
+const themeHead = buildSync({
+	entryPoints: [path.join(dirname, "src/lib/themeHead.ts")],
+	bundle: true,
+	minify: true,
+	format: "iife",
+	write: false
+}).outputFiles[0].text;
+
 export default defineConfig({
+	define: { __THEME_HEAD__: JSON.stringify(themeHead) },
 	plugins: [
 		{
 			name: "oauth-env",

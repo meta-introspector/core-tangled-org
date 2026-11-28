@@ -20,14 +20,15 @@
 		<link rel="manifest" href="/pwa-manifest.json" />
 		<script>
 			const favicon = document.getElementById("favicon");
-			const applyFavicon = () => {
+			const syncAppearance = () => {
 				const theme = document.documentElement.dataset.theme;
 				const dark = theme ? theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+				document.documentElement.classList.toggle("dark", dark);
 				favicon.setAttribute("href", dark ? "/favicon-dark.svg" : "/favicon-light.svg");
 			};
-			applyFavicon();
-			matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyFavicon);
-			window.addEventListener("themechange", applyFavicon);
+			syncAppearance();
+			matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncAppearance);
+			window.addEventListener("themechange", syncAppearance);
 		</script>
 		<link rel="preconnect" href="%tangled.avatar%" />
 		<link rel="preconnect" href="%tangled.camo%" />
@@ -53,6 +54,7 @@
 			}
 		</script>
 		%sveltekit.head%
+		<script id="restore-custom-theme"></script>
 	</head>
 	<body data-sveltekit-preload-data="hover" class="flex min-h-screen flex-col">
 		<div style="display: contents">%sveltekit.body%</div>

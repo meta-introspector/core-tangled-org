@@ -46,6 +46,7 @@
 		"@types/textarea-caret": "^3.0.4",
 		"@vitest/browser-playwright": "5.1.1",
 		"@vitest/coverage-v8": "5.1.1",
+		"esbuild": "0.28.2",
 		"eslint": "^10.15.0",
 		"eslint-config-prettier": "^10.1.8",
 		"eslint-plugin-better-tailwindcss": "^4.11.0",
