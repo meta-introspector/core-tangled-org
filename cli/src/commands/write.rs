@@ -5,13 +5,13 @@ use anyhow::{Context as _, anyhow, bail};
 use serde_json::json;
 
 use crate::cli::{
-    BackoffArg, CreateArgs, EditArgs, ExhaustedArg, FlushArgs, Global, MergeArgs, RepoEditArgs,
-    StateArgs, WriteArgs,
+    BackoffArg, CreateArgs, EditArgs, ExhaustedArg, FlushArgs, Global, MergeArgs, PrCreateArgs,
+    RepoEditArgs, StateArgs, WriteArgs,
 };
 use crate::context::{Context, Target, rkey_of};
 use crate::session::{self, Opened};
 use crate::store;
-use crate::ui::Ui;
+use crate::ui::{Hint as _, Ui};
 
 const MAX_WAIT: Duration = Duration::from_secs(30);
 const MAX_DELAY: Duration = Duration::from_secs(8);
@@ -137,6 +137,77 @@ pub(super) fn finish(
     Ok(())
 }
 
+fn update(
+    client: &tangled::Tangled,
+    target: &Target,
+    kind: tangled_render::Kind,
+    uri: &str,
+) -> anyhow::Result<tangled::tickets::UpdateTicketBuilder> {
+    let repo = client.repo(&target.did);
+    Ok(match kind {
+        tangled_render::Kind::Issue => repo.issues().update(rkey(uri)?),
+        tangled_render::Kind::Pull => repo.pulls().update(rkey(uri)?),
+    })
+}
+
+fn of_kind<T>(
+    result: tangled::Result<T>,
+    kind: tangled_render::Kind,
+    command: &str,
+    id: &str,
+) -> anyhow::Result<T> {
+    match result {
+        Err(tangled::Error::WrongKind { .. }) => {
+            let (other, wanted, group) = match kind {
+                tangled_render::Kind::Issue => ("a pull request", "an issue", "pr"),
+                tangled_render::Kind::Pull => ("an issue", "a pull request", "issue"),
+            };
+            Err(anyhow!("{id} is {other}, not {wanted}")
+                .hint(format!("run `tangled {group} {command} {id}`")))
+        }
+        result => Ok(result?),
+    }
+}
+
+pub async fn create_pull(
+    context: &Context,
+    global: &Global,
+    args: PrCreateArgs,
+) -> anyhow::Result<()> {
+    let body = args.body.map(|body| body.text(&context.ui)).transpose()?;
+    let base = crate::detect::commit(&args.base)?;
+    let head = crate::detect::commit(&args.head)?;
+    let opened = session::open(context, global).await?;
+    let target = context.target().await?;
+    let client = writing(&opened, global, &args.write)?;
+    let created = client
+        .repo(&target.did)
+        .pulls()
+        .create()
+        .title(&args.title)
+        .maybe_body(body.filter(|body| !crate::stdin::is_blank(body)))
+        .target_branch(&args.target)
+        .base(base)
+        .head(head)
+        .maybe_source_branch(args.source_branch)
+        .labels(args.labels)
+        .send()
+        .await?;
+    let url = context.ticket_url(
+        Some(&target),
+        tangled_render::Kind::Pull,
+        created.ticket.uri.as_str(),
+    );
+    finish(
+        &context.ui,
+        &opened,
+        &args.write,
+        "opened",
+        url,
+        Ok(created.ticket),
+    )
+}
+
 pub async fn create(context: &Context, global: &Global, args: CreateArgs) -> anyhow::Result<()> {
     let body = args.body.map(|body| body.text(&context.ui)).transpose()?;
     let opened = session::open(context, global).await?;
@@ -181,16 +252,14 @@ pub async fn edit(
     let opened = session::open(context, global).await?;
     let (uri, target) = ticket_target(context, &args.id).await?;
     let client = writing(&opened, global, &args.write)?;
-    let result = client
-        .repo(&target.did)
-        .issues()
-        .update(rkey(&uri)?)
+    let result = update(&client, &target, kind, &uri)?
         .maybe_title(args.title)
         .maybe_body(body)
         .send()
         .await;
+    let result = of_kind(result, kind, "edit", &args.id)?;
     let url = context.ticket_url(Some(&target), kind, &uri);
-    finish(&context.ui, &opened, &args.write, "edited", url, result)
+    finish(&context.ui, &opened, &args.write, "edited", url, Ok(result))
 }
 
 pub async fn set_state(
@@ -204,10 +273,7 @@ pub async fn set_state(
     let (uri, target) = ticket_target(context, &args.id).await?;
     let client = writing(&opened, global, &args.write)?;
     let next: tangled::models::TicketState = state.parse()?;
-    let result = client
-        .repo(&target.did)
-        .issues()
-        .update(rkey(&uri)?)
+    let result = update(&client, &target, kind, &uri)?
         .state(next)
         .send()
         .await;
@@ -217,8 +283,13 @@ pub async fn set_state(
             rkey_of(&uri).unwrap_or_else(|| uri.clone())
         );
     }
+    let (command, verb) = match state {
+        "open" => ("reopen", "reopened"),
+        _ => ("close", "closed"),
+    };
+    let result = of_kind(result, kind, command, &args.id)?;
     let url = context.ticket_url(Some(&target), kind, &uri);
-    finish(&context.ui, &opened, &args.write, state, url, result)
+    finish(&context.ui, &opened, &args.write, verb, url, Ok(result))
 }
 
 pub async fn merge(context: &Context, global: &Global, args: MergeArgs) -> anyhow::Result<()> {
@@ -355,16 +426,34 @@ pub async fn edit_repo(
     finish(&context.ui, &opened, &args.write, "updated", url, result)
 }
 
-pub async fn delete(context: &Context, global: &Global, args: StateArgs) -> anyhow::Result<()> {
+pub async fn delete(
+    context: &Context,
+    global: &Global,
+    kind: tangled_render::Kind,
+    args: StateArgs,
+) -> anyhow::Result<()> {
     let opened = session::open(context, global).await?;
     let (uri, target) = ticket_target(context, &args.id).await?;
     let client = writing(&opened, global, &args.write)?;
-    client
-        .repo(&target.did)
-        .issues()
-        .delete(rkey(&uri)?)
-        .send()
-        .await?;
+    let repo = client.repo(&target.did);
+    let result = match kind {
+        tangled_render::Kind::Issue => repo.issues().delete(rkey(&uri)?).send().await,
+        tangled_render::Kind::Pull => repo.pulls().delete(rkey(&uri)?).send().await,
+    };
+    if let Err(error) = &result
+        && error.status() == Some(http::StatusCode::FORBIDDEN)
+    {
+        writeln!(
+            context.ui.hint(),
+            "only a collaborator of {} can delete {}",
+            target.slug(),
+            match kind {
+                tangled_render::Kind::Issue => "an issue",
+                tangled_render::Kind::Pull => "a pull request",
+            }
+        )?;
+    }
+    of_kind(result, kind, "delete", &args.id)?;
     if args.write.json {
         writeln!(
             context.ui.stdout(),

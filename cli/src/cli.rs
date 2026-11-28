@@ -310,6 +310,11 @@ pub enum PrCommand {
     List(TicketListArgs),
     #[command(about = "Show one pull request")]
     View(ViewArgs),
+    #[command(
+        about = "Open a pull request from two commits",
+        long_about = "Open a pull request from two commits.\n\nThe commits must be on the knot of the repository already. --base and --head take a full commit sha, or a revision in this checkout."
+    )]
+    Create(PrCreateArgs),
     #[command(about = "Change the title or body of a pull request")]
     Edit(EditArgs),
     #[command(about = "Close a pull request")]
@@ -318,6 +323,8 @@ pub enum PrCommand {
     Reopen(StateArgs),
     #[command(about = "Merge a pull request into its target branch")]
     Merge(MergeArgs),
+    #[command(about = "Delete a pull request")]
+    Delete(StateArgs),
 }
 
 fn order_parser() -> impl clap::builder::TypedValueParser<Value = tangled::params::Direction> {
@@ -427,6 +434,38 @@ pub struct CreateArgs {
         help = "Body of the issue, in markdown, or - to read from stdin"
     )]
     pub body: Option<crate::stdin::Body>,
+    #[command(flatten)]
+    pub write: WriteArgs,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct PrCreateArgs {
+    #[arg(short, long, help = "Title of the pull request")]
+    pub title: String,
+    #[arg(
+        short,
+        long,
+        help = "Body of the pull request, in markdown, or - to read from stdin"
+    )]
+    pub body: Option<crate::stdin::Body>,
+    #[arg(long, value_name = "BRANCH", help = "Branch to merge into")]
+    pub target: String,
+    #[arg(long, value_name = "REV", help = "Commit that the change starts from")]
+    pub base: String,
+    #[arg(long, value_name = "REV", help = "Last commit of the change")]
+    pub head: String,
+    #[arg(
+        long,
+        value_name = "BRANCH",
+        help = "Branch that holds the head commit"
+    )]
+    pub source_branch: Option<String>,
+    #[arg(
+        long = "label",
+        value_name = "LABEL",
+        help = "Add a label; give it once for each label"
+    )]
+    pub labels: Vec<String>,
     #[command(flatten)]
     pub write: WriteArgs,
 }

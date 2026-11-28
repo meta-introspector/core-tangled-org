@@ -60,7 +60,7 @@ async fn run_issue(
         IssueCommand::Edit(args) => write::edit(context, global, kind, args).await,
         IssueCommand::Close(args) => write::set_state(context, global, kind, "closed", args).await,
         IssueCommand::Reopen(args) => write::set_state(context, global, kind, "open", args).await,
-        IssueCommand::Delete(args) => write::delete(context, global, args).await,
+        IssueCommand::Delete(args) => write::delete(context, global, kind, args).await,
     }
 }
 
@@ -73,6 +73,8 @@ async fn run_pr(context: &Context, global: &Global, command: PrCommand) -> anyho
         PrCommand::Close(args) => write::set_state(context, global, kind, "closed", args).await,
         PrCommand::Reopen(args) => write::set_state(context, global, kind, "open", args).await,
         PrCommand::Merge(args) => write::merge(context, global, args).await,
+        PrCommand::Create(args) => write::create_pull(context, global, args).await,
+        PrCommand::Delete(args) => write::delete(context, global, kind, args).await,
     }
 }
 
