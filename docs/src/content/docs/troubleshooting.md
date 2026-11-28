@@ -38,6 +38,18 @@ same applies to "Deleted, but the appview has not caught up yet."
 
 If changes never appear, something is wrong on Tangled's side; report it.
 
+## A custom theme hides the controls
+
+Themes applied under **Settings → Appearance** affect only this browser.
+External styles, fonts and images are off by default. To allow them for a
+trusted theme, open the arrow next to **Apply theme** and choose **Allow external
+resources**. **Apply theme** saves that choice. Editing keeps it on. Loading a
+string or choosing a template turns it off.
+
+[Open the editor without custom CSS](https://tangled.org/settings/appearance?notheme=1)
+to bypass the theme without deleting it. To remove it, open the arrow next to
+**Apply theme** and choose **Reset custom CSS**.
+
 ## Push rejected
 
 The knot identifies you by matching the SSH key your client offers

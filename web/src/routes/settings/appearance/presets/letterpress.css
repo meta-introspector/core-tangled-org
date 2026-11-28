@@ -1,0 +1,53 @@
+/* Letterpress */
+:root {
+	--color-background-canvas: #ece6d6; /* page */
+	--color-background-default: #fff9e9; /* cards and fields */
+	--color-background-inset: #f3ecd9; /* inset surfaces */
+	--color-foreground-default: #322e28; /* text */
+	--color-foreground-muted: #635b50; /* secondary text */
+	--color-border-default: #c6bda7; /* borders */
+	--color-background-info-emphasis: #803a22; /* primary buttons */
+	--color-background-info-subtle: color-mix(
+		in srgb,
+		var(--color-background-info-emphasis) 10%,
+		var(--color-background-default)
+	);
+	--color-background-info-subtle-hover: color-mix(
+		in srgb,
+		var(--color-background-info-emphasis) 24%,
+		var(--color-background-default)
+	);
+	--color-foreground-link-default: var(--color-foreground-default);
+	--color-foreground-link-hover: var(--color-background-info-emphasis);
+	--color-foreground-on-emphasis: #fff9e9; /* button text */
+	--color-background-success-subtle: #e4ebcb; /* status badges */
+	--color-foreground-success-strong: #455222; /* badge text */
+	--color-border-focus: #98502f; /* focus rings */
+	--color-syntax-keyword: #914325; /* keywords */
+	--color-syntax-function: #764620; /* functions */
+	--color-syntax-string: #635d24; /* strings */
+	--radius-md: 0.125rem; /* corners */
+	--spacing: 0.225rem; /* base spacing unit */
+}
+
+.dark {
+	--color-background-canvas: #241f1a; /* page */
+	--color-background-default: #302923; /* cards and fields */
+	--color-background-inset: #3b342c; /* inset surfaces */
+	--color-foreground-default: #eee4d3; /* text */
+	--color-foreground-muted: #c2b39d; /* secondary text */
+	--color-border-default: #5d5146; /* borders */
+	--color-background-info-emphasis: #e4a47c; /* primary buttons */
+	--color-foreground-on-emphasis: #241f1a; /* button text */
+	--color-background-success-subtle: #39442d; /* status badges */
+	--color-foreground-success-strong: #d8e3a2; /* badge text */
+	--color-border-focus: #e4a47c; /* focus rings */
+	--color-syntax-keyword: #f2a983; /* keywords */
+	--color-syntax-function: #efc68c; /* functions */
+	--color-syntax-string: #c9ce87; /* strings */
+}
+
+h1,
+h2 {
+	font-family: Georgia, serif;
+}

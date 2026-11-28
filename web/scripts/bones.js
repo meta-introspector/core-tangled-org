@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn, spawnSync } from "node:child_process";
@@ -16,25 +17,15 @@ const rawArgs = process.argv.slice(2);
 const force = rawArgs.includes("--force");
 const args = rawArgs.filter((a) => a !== "--force");
 
-let urls = [];
-if (args.length > 0) {
-	const patterns = args.map((a) => a.toLowerCase());
-	const matched = [];
-	for (const [name, entry] of Object.entries(config.skeletons || {})) {
-		if (patterns.some((p) => name.toLowerCase().includes(p))) {
-			matched.push(name);
-			urls.push(`${base}${entry.route}`);
-		}
-	}
-	if (urls.length === 0) {
-		console.error(`boneyard: no skeletons matched '${args.join(", ")}'`);
-		process.exit(1);
-	}
-	console.log(`boneyard: scoping to ${urls.length} skeleton(s): ${matched.join(", ")}\n`);
-} else {
-	// For all skeletons, use explicit URLs so we can parallelize across workers
-	urls = Object.values(config.skeletons || {}).map((entry) => `${base}${entry.route}`);
+const patterns = args.map((arg) => arg.toLowerCase());
+const targets = Object.entries(config.skeletons).filter(
+	([name]) => !patterns.length || patterns.some((p) => name.toLowerCase().includes(p))
+);
+if (!targets.length) {
+	console.error(`boneyard: no skeletons matched '${args.join(", ")}'`);
+	process.exit(1);
 }
+const urls = targets.map(([, entry]) => `${base}${entry.route}`);
 
 const flags = force ? ["--force"] : [];
 const defaultConcurrency = Math.min(6, Math.max(1, os.cpus().length - 2));
@@ -95,6 +86,17 @@ async function run() {
 
 		const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
 		console.log(`\n💀 all workers completed in ${elapsed}s!`);
+	}
+
+	for (const [name] of targets) {
+		const path = resolve(root, config.out, `${name}.bones.json`);
+		const data = JSON.parse(readFileSync(path, "utf8"));
+		let previous;
+		for (const [width, shot] of Object.entries(data.breakpoints)) {
+			if (isDeepStrictEqual(shot, previous)) delete data.breakpoints[width];
+			previous = shot;
+		}
+		writeFileSync(path, JSON.stringify(data));
 	}
 
 	// Clean up unused registry and format

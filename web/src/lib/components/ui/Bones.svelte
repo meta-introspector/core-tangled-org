@@ -21,6 +21,7 @@
 		capture: BonesCapture;
 		class?: string;
 		repeat?: number;
+		intrinsicWidth?: boolean;
 		/** keep a fixed-width region pinned to the right while the main region stays fluid */
 		fixedRightWidth?: number;
 		/** space occupied by handles/gaps between the fluid and fixed regions */
@@ -31,6 +32,7 @@
 		capture,
 		class: className,
 		repeat = 1,
+		intrinsicWidth = false,
 		fixedRightWidth,
 		fixedRightGap = 0
 	}: Props = $props();
@@ -153,7 +155,11 @@
 </script>
 
 {#if shot}
-	<div class={className} aria-hidden="true">
+	<div
+		class={className}
+		style:width={intrinsicWidth ? `${shot.width}px` : undefined}
+		aria-hidden="true"
+	>
 		{#each Array(repeat).keys() as index (index)}
 			<div class="relative w-full" style="height:{shot.height}px">
 				{#each layers as layer, l (l)}

@@ -22,6 +22,9 @@
 		"bones-treeview--skeleton-fixture": {
 			"route": "/iframe.html?id=bones-treeview--skeleton-fixture&viewMode=story"
 		},
+		"editor-pierreeditor--skeleton-fixture": {
+			"route": "/iframe.html?id=editor-pierreeditor--skeleton-fixture&viewMode=story"
+		},
 		"profile-followcard--bordered": {
 			"route": "/iframe.html?id=profile-followcard--bordered&viewMode=story"
 		},

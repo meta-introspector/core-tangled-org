@@ -1,0 +1,40 @@
+/* Fern */
+:root {
+	--color-background-canvas: #e5ede6; /* page */
+	--color-background-default: #f6faf3; /* cards and fields */
+	--color-background-inset: #eaf1e5; /* inset surfaces */
+	--color-foreground-default: #273b32; /* text */
+	--color-foreground-muted: #4c6354; /* secondary text */
+	--color-border-default: #c0d1c0; /* borders */
+	--color-background-info-emphasis: #21593e; /* primary buttons */
+	--color-foreground-on-emphasis: #f6faf3; /* button text */
+	--color-background-success-subtle: #cdead2; /* status badges */
+	--color-foreground-success-strong: #265139; /* badge text */
+	--color-border-focus: #448160; /* focus rings */
+	--color-syntax-keyword: #884065; /* keywords */
+	--color-syntax-function: #346176; /* functions */
+	--color-syntax-string: #277451; /* strings */
+	--radius-md: 0.75rem; /* corners */
+	--spacing: 0.25rem; /* base spacing unit */
+}
+
+.dark {
+	--color-background-canvas: #17251e; /* page */
+	--color-background-default: #22332a; /* cards and fields */
+	--color-background-inset: #2a3c30; /* inset surfaces */
+	--color-foreground-default: #e0efdf; /* text */
+	--color-foreground-muted: #aec6ae; /* secondary text */
+	--color-border-default: #45614c; /* borders */
+	--color-background-info-emphasis: #89d6a0; /* primary buttons */
+	--color-foreground-on-emphasis: #17251e; /* button text */
+	--color-background-success-subtle: #2b4c36; /* status badges */
+	--color-foreground-success-strong: #aadaba; /* badge text */
+	--color-border-focus: #89d6a0; /* focus rings */
+	--color-syntax-keyword: #dea9c3; /* keywords */
+	--color-syntax-function: #9eced7; /* functions */
+	--color-syntax-string: #98d3a7; /* strings */
+}
+
+pre {
+	border-inline-start: 3px solid var(--color-border-focus);
+}

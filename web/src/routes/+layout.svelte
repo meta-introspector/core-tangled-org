@@ -121,7 +121,9 @@
 	const isShowcaseShell = $derived(page.url.pathname.startsWith("/dev/components"));
 	// a viewport-tall page measures against the visible area, not the window a phone hides
 	// its url bar inside
-	const viewportPage = $derived(fillsViewport(page.route.id));
+	const viewportPage = $derived(
+		page.route.id === "/settings/appearance" || fillsViewport(page.route.id)
+	);
 </script>
 
 <svelte:head>
@@ -141,7 +143,9 @@
 			? "flex min-h-screen flex-col bg-background-default text-foreground-default dark:bg-background-canvas"
 			: [
 					"flex flex-col bg-background-canvas text-foreground-default",
-					viewportPage ? "h-dvh" : "min-h-screen"
+					viewportPage
+						? "h-dvh"
+						: "min-h-screen lg:has-data-fill-viewport:h-dvh lg:has-data-fill-viewport:min-h-0"
 				]}
 	>
 		{#if !isBareShell && !isWelcomeShell && !migrating}

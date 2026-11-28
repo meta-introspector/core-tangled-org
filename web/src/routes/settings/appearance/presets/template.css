@@ -1,0 +1,42 @@
+/* Tangled */
+:root {
+	--color-background-canvas: #f5f5f5; /* page */
+	--color-background-default: #ffffff; /* cards and fields */
+	--color-background-inset: #f2f2f2; /* inset surfaces */
+	--color-foreground-default: #0a0a0a; /* text */
+	--color-foreground-muted: #525252; /* secondary text */
+	--color-border-default: #e5e5e5; /* borders */
+	--color-background-info-emphasis: #5750f1; /* primary buttons */
+	--color-foreground-on-emphasis: #ffffff; /* button text */
+	--color-background-success-subtle: #dcfce7; /* status badges */
+	--color-foreground-success-strong: #166534; /* badge text */
+	--color-border-focus: #7c75e5; /* focus rings */
+	--color-syntax-keyword: #781fdb; /* keywords */
+	--color-syntax-function: #004bd9; /* functions */
+	--color-syntax-string: #006900; /* strings */
+	--radius-md: 0.5rem; /* corners */
+	--spacing: 0.25rem; /* base spacing unit */
+}
+
+.dark {
+	--color-background-canvas: #0a0a0a; /* page */
+	--color-background-default: #141414; /* cards and fields */
+	--color-background-inset: #1f1f1f; /* inset surfaces */
+	--color-foreground-default: #fafafa; /* text */
+	--color-foreground-muted: #c4c4c4; /* secondary text */
+	--color-border-default: #2c2c2c; /* borders */
+	--color-background-info-emphasis: #6a63f0; /* primary buttons */
+	--color-foreground-on-emphasis: #ffffff; /* button text */
+	--color-background-success-subtle: #14532d; /* status badges */
+	--color-foreground-success-strong: #bbf7d0; /* badge text */
+	--color-border-focus: #8b85f7; /* focus rings */
+	--color-syntax-keyword: #cca7f8; /* keywords */
+	--color-syntax-function: #8cb8fe; /* functions */
+	--color-syntax-string: #a6e3a1; /* strings */
+}
+
+/* Component hooks: tint the light thread and round buttons in both modes.
+:root:not(.dark) .tngl-comment { --color-background-default: #fff5e9; }
+:root:not(.dark) .tngl-comment-reply { --color-foreground-muted: #735777; }
+.tngl-button { --btn-radius: 0.375rem; }
+*/
