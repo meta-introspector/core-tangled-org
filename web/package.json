@@ -81,6 +81,7 @@
 		"@atcute/oauth-browser-client": "^5.1.0",
 		"@atcute/repo": "^1.1.1",
 		"@atcute/tid": "^1.1.4",
+		"@eslint/css-tree": "4.1.3",
 		"@mdit/plugin-alert": "^1.0.1",
 		"@mdit/plugin-footnote": "^1.0.1",
 		"@mdit/plugin-tasklist": "^1.0.1",

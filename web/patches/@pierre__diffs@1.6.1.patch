@@ -79,3 +79,101 @@ index c68b3c518ca88a589802b2d354ecb990577a1648..8a41fe9d11fb9955c79833b23b3ebe63
  function tokenizeLine(grammar, colorMap, lineText, stateStack, timeLimit, collectBracketIgnoredRanges = true, resolveTokens = true) {
  	const result = grammar.tokenizeLine2(lineText, stateStack, timeLimit);
  	if (result.stoppedEarly) console.warn(`[diffs] Time limit reached when tokenizing line: ${lineText.substring(0, 100)}`);
+diff --git a/dist/editor/editor.js b/dist/editor/editor.js
+--- a/dist/editor/editor.js
++++ b/dist/editor/editor.js
+@@ -1773,6 +1773,8 @@
+ 		if (change !== void 0) this.#applyChange(change, nextSelections);
+ 	}
+ 	#handleLayoutResize = () => {
++		if (this.#contentElement === void 0) return;
++		const metricsChanged = this.#metrics.init(this.#contentElement);
+ 		const lineAnnotations = this.#lineAnnotations?.length ?? 0;
+ 		const prevGutterWidth = this.#gutterWidthCache;
+ 		const prevContentWidth = this.#contentWidthCache;
+@@ -1780,13 +1782,13 @@
+ 		this.#contentWidthCache = void 0;
+ 		const gutterWidthChanged = this.#getGutterWidth() !== prevGutterWidth;
+ 		const contentWidthChanged = this.#getContentWidth() !== prevContentWidth;
+-		if (!gutterWidthChanged && !contentWidthChanged) return;
++		if (!gutterWidthChanged && !contentWidthChanged && !metricsChanged) return;
+ 		this.#lineElementsCache.clear();
+ 		this.#lastAccessedCharX = void 0;
+ 		this.#metrics.clearTextWidthCache();
+-		if (contentWidthChanged) {
++		if (contentWidthChanged || metricsChanged) {
+ 			this.#wrapLineOffsetsCache.clear();
+-			if (this.#isWrap || lineAnnotations > 0) this.#lineYCache.clear();
++			if (metricsChanged || this.#isWrap || lineAnnotations > 0) this.#lineYCache.clear();
+ 		}
+ 		if (this.#selections !== void 0 || this.#matches !== void 0 || this.#markerRenderer !== void 0) {
+ 			this.#updateSelections(this.#selections ?? []);
+@@ -2938,11 +2940,9 @@
+ 					continue;
+ 				}
+ 			}
+-			let left = 0;
++			const left = this.#getCharX(line, startChar)[0];
+ 			let width = 0;
+ 			let paddingEnd = 0;
+-			if (startChar === 0) left = this.#getGutterWidth() + this.#metrics.ch + (this.#activeContentOffset?.left ?? 0);
+-			else left = this.#getCharX(line, startChar)[0];
+ 			if (!isLastLine && type === "selection") paddingEnd = this.#metrics.ch;
+ 			if (startChar === endChar) width = paddingEnd;
+ 			else width = this.#getCharX(line, endChar)[0] - left + paddingEnd;
+@@ -3542,6 +3542,22 @@
+ 		return y;
+ 	}
+ 	#getCharX(line, char) {
++		const lineElement = this.#getLineElement(line);
++		const content = this.#contentElement;
++		if (lineElement !== void 0 && content !== void 0) {
++			// Position the overlay from the same token boundary as the native selection.
++			const range = document.createRange();
++			range.setStart(...getSelectionAnchor(lineElement, char));
++			range.collapse(true);
++			const rect = range.getClientRects()[0];
++			if (rect !== void 0) {
++				const zoom = content.currentCSSZoom ?? 1;
++				const left = (rect.left - content.getBoundingClientRect().left) / zoom + content.offsetLeft;
++				if (!this.#isWrap) return [left, 0];
++				const centerY = rect.top + rect.height / 2 - lineElement.getBoundingClientRect().top;
++				return [left, Math.floor(centerY / (this.#metrics.lineHeight * zoom))];
++			}
++		}
+ 		if (this.#lastAccessedCharX !== void 0 && this.#lastAccessedCharX[0] === line && this.#lastAccessedCharX[1] === char) return [this.#lastAccessedCharX[2], this.#lastAccessedCharX[3]];
+ 		const lineText = this.#editSession?.document?.getLineText(line);
+ 		const offsetLeft = this.#getGutterWidth() + this.#metrics.ch;
+diff --git a/dist/editor/textMeasure.js b/dist/editor/textMeasure.js
+--- a/dist/editor/textMeasure.js
++++ b/dist/editor/textMeasure.js
+@@ -18,7 +18,8 @@
+ 	paddingTop = 0;
+ 	/** initialize the metrics */
+ 	init(root) {
+-		if (this.#root === root && this.#canvasCtx !== void 0 && this.ch !== -1) return;
++		const previousLineHeight = this.lineHeight;
++		const previousPaddingTop = this.paddingTop;
+ 		this.#root = root;
+ 		this.#canvas ??= h("canvas", { style: { display: "none" } });
+ 		this.#canvasCtx ??= this.#canvas.getContext("2d") ?? void 0;
+@@ -32,14 +33,17 @@
+ 		if (lineHeight.endsWith("px")) this.lineHeight = parseFloat(lineHeight.slice(0, -2));
+ 		else if (fontSize.endsWith("px")) this.lineHeight = round(parseFloat(fontSize.slice(0, -2)) * parseFloat(lineHeight));
+ 		const font = fontSize + " " + fontFamily;
+-		if (this.#font !== font || this.ch === -1) {
++		const fontChanged = this.#font !== font || this.ch === -1;
++		if (fontChanged) {
+ 			this.#font = font;
+ 			this.#setCanvasFont(font);
+ 			this.ch = this.canvasMeasureTextWidth("0");
+ 			this.clearTextWidthCache();
+ 		}
+ 		const nextTabSize = parseInt(tabSize, 10);
+-		if (!Number.isNaN(nextTabSize)) this.tabSize = nextTabSize;
++		const tabSizeChanged = !Number.isNaN(nextTabSize) && nextTabSize !== this.tabSize;
++		if (tabSizeChanged) this.tabSize = nextTabSize;
++		return fontChanged || tabSizeChanged || previousLineHeight !== this.lineHeight || previousPaddingTop !== this.paddingTop;
+ 	}
+ 	/**
+ 	* Re-measure the '0' character width against the font that is loaded right
