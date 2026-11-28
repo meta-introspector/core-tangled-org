@@ -139,8 +139,23 @@ pub struct Comment {
     pub created_at: String,
     #[serde(default)]
     pub editor: Option<String>,
+    #[serde(default)]
+    pub reply_to: Option<CommentParent>,
+    #[serde(default)]
+    pub embed: Option<CommentPin>,
     #[serde(skip_deserializing)]
     pub author: Profile,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CommentParent {
+    pub uri: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CommentPin {
+    #[serde(default)]
+    pub commit: String,
 }
 
 impl Comment {

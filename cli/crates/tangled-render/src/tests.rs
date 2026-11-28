@@ -495,3 +495,77 @@ fn markdown_pipelines_are_tables() {
         "{view}"
     );
 }
+
+fn raw_comment(rkey: &str, text: &str, extra: serde_json::Value) -> Comment {
+    let mut raw = json!({
+        "uri": format!("at://did:plc:repo/org.tangled.feed.comment/{rkey}"),
+        "body": { "text": text },
+        "editor": "did:plc:bob",
+        "createdAt": "2026-11-20T10:00:00Z",
+    });
+    raw.as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    Comment::from_value(&raw).unwrap()
+}
+
+#[test]
+fn replies_follow_their_parent_and_pins_show_the_commit() {
+    let defaults = defaults();
+    let comments = [
+        raw_comment("3mzfirst22222", "first", json!({})),
+        raw_comment(
+            "3mzpinned2222",
+            "pinned",
+            json!({ "embed": { "repo": "did:plc:repo", "commit": "ae47abd582bb137cfbd234ab33332e4064efc98d" } }),
+        ),
+        raw_comment(
+            "3mzreply22222",
+            "reply",
+            json!({ "replyTo": { "uri": "at://did:plc:repo/org.tangled.feed.comment/3mzfirst22222", "cid": "x" } }),
+        ),
+    ];
+    let raw = raw_ticket("a-b_c.d:e~f", "Fix it", "oppi.li", &[], 3);
+    let value = ticket(
+        Kind::Pull,
+        &Ticket::from_value(&raw).unwrap(),
+        Extras {
+            comments: Some(&comments),
+            ..Extras::default()
+        },
+    );
+    for (format, expected) in [
+        (
+            "default",
+            [
+                " 3mzfirst22222\nfirst\n",
+                "\n    did:plc:bob · ",
+                " · pinned to ae47abd 3mzpinned2222\npinned\n",
+            ],
+        ),
+        (
+            "markdown",
+            [
+                " · `3mzfirst22222`\n\nfirst\n",
+                "### ↳ did:plc:bob · ",
+                " · pinned to `ae47abd` · `3mzpinned2222`\n\npinned\n",
+            ],
+        ),
+    ] {
+        let renderer = renderer(&defaults, format, true);
+        let template = renderer.template(Slot::TicketView).unwrap().unwrap();
+        let text = render(
+            &single(&template, &value),
+            renderer.palette(),
+            &Options::default(),
+        );
+        let at: Vec<usize> = expected
+            .iter()
+            .map(|part| {
+                text.find(part)
+                    .unwrap_or_else(|| panic!("{format}: no {part:?} in\n{text}"))
+            })
+            .collect();
+        assert!(at.is_sorted(), "{format}: comments out of order in\n{text}");
+    }
+}

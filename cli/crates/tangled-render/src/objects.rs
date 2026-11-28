@@ -42,8 +42,48 @@ pub fn comment(comment: &Comment) -> Value {
             .with("id", id)
             .with("author", profile(&comment.author))
             .with("body", body)
-            .with("created", timestamp(&comment.created_at)),
+            .with("created", timestamp(&comment.created_at))
+            .with(
+                "reply_to",
+                comment
+                    .reply_to
+                    .as_ref()
+                    .map(|parent| parent.uri.rsplit('/').next().unwrap_or_default())
+                    .unwrap_or_default(),
+            )
+            .with(
+                "commit",
+                comment
+                    .embed
+                    .as_ref()
+                    .map(|pin| pin.commit.as_str())
+                    .unwrap_or_default(),
+            ),
     )
+}
+
+fn parent_of<'a>(comment: &'a Comment, comments: &[Comment]) -> Option<&'a str> {
+    comment
+        .reply_to
+        .as_ref()
+        .map(|parent| parent.uri.as_str())
+        .filter(|uri| comments.iter().any(|other| other.uri == *uri))
+}
+
+fn threaded(comments: &[Comment]) -> Vec<&Comment> {
+    let mut ordered = Vec::with_capacity(comments.len());
+    for top in comments
+        .iter()
+        .filter(|comment| parent_of(comment, comments).is_none())
+    {
+        ordered.push(top);
+        ordered.extend(
+            comments
+                .iter()
+                .filter(|comment| parent_of(comment, comments) == Some(top.uri.as_str())),
+        );
+    }
+    ordered
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -113,7 +153,10 @@ pub fn ticket(kind: Kind, ticket: &Ticket, extras: Extras<'_>) -> Value {
         .with("repo", extras.repo)
         .with("uri", ticket.uri.clone());
     if let Some(comments) = extras.comments {
-        object.set("comments", Value::list(comments.iter().map(comment)));
+        object.set(
+            "comments",
+            Value::list(threaded(comments).into_iter().map(comment)),
+        );
     }
     Value::from(object)
 }

@@ -84,7 +84,17 @@ pub fn schema() -> Schema {
                 .field("id", Type::String, "record key")
                 .field("author", handle(), "who wrote it")
                 .field("body", Type::String, "the text, in markdown")
-                .field("created", Type::Timestamp, "when it was written"),
+                .field("created", Type::Timestamp, "when it was written")
+                .field(
+                    "reply_to",
+                    Type::String,
+                    "record key of the comment it replies to, or empty",
+                )
+                .field(
+                    "commit",
+                    Type::String,
+                    "the commit it is pinned to, or empty",
+                ),
         )
         .with(
             ObjectType::new("Repo", "a repository")

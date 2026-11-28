@@ -45,8 +45,12 @@ handle = 'if(handle, "@" ++ handle, did)'
 label = 'background(self.color(), chip(name))'
 timestamp = 'self.ago()'
 comment = '''
-heading(author) ++ " " ++ dim("·") ++ " " ++ created ++ "\n"
-++ coalesce(body, dim("no text")) ++ "\n"
+indent(if(reply_to, "    ", ""),
+  heading(author) ++ " " ++ dim("·") ++ " " ++ created
+  ++ if(commit, " " ++ dim("·") ++ " " ++ dim("pinned to " ++ commit.substr(0, 7)))
+  ++ " " ++ dim(id) ++ "\n"
+  ++ coalesce(body, dim("no text")) ++ "\n"
+)
 '''
 ticket_list = 'row(id, title, truncate_end(12, author, "…"), labels.join(" "))'
 ticket_view = '''
@@ -104,7 +108,12 @@ state = 'name'
 handle = 'name'
 label = 'name'
 timestamp = 'self.format("%Y-%m-%d %H:%M")'
-comment = '"### " ++ author ++ " · " ++ created ++ "\n\n" ++ coalesce(body, "no text") ++ "\n"'
+comment = '''
+"### " ++ if(reply_to, "↳ ") ++ author ++ " · " ++ created
+++ if(commit, " · pinned to `" ++ commit.substr(0, 7) ++ "`")
+++ " · `" ++ id ++ "`\n\n"
+++ coalesce(body, "no text") ++ "\n"
+'''
 ticket_list_header = '''
 "| # | state | title | author | comments | opened |\n|---|---|---|---|---|---|\n"
 '''
