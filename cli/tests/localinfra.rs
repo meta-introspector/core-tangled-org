@@ -1,0 +1,1000 @@
+//! End-to-end tests of the CLI against the localinfra stack.
+//!
+//! The tests run the `tangled` binary as four accounts of the stack, on the
+//! seeded repository `alice/core`:
+//!
+//! | actor   | role on `core`                       |
+//! |---------|--------------------------------------|
+//! | alice   | owner                                |
+//! | bob     | collaborator, so a maintainer        |
+//! | charlie | third party, the author of new tickets |
+//! | david   | third party                          |
+//!
+//! Start the stack (`nix run .#localinfra`), then run:
+//!
+//! ```sh
+//! cargo test -p tangled --test localinfra -- --ignored
+//! ```
+//!
+//! Each actor logs in once per run, with an app password, into its own state
+//! directory. Every ticket that a test opens is deleted by bob when the test
+//! ends, also when it fails. The manifest test puts the old manifest back.
+//!
+//! Tests named `known_issue_*` assert what the stack should do but does not do
+//! yet. They return early unless `TANGLED_E2E_KNOWN_ISSUES=1` is set.
+
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::OnceLock;
+
+use serde_json::Value;
+
+const APPVIEW: &str = "https://bobbin.tngl.boltless.dev";
+const WEB: &str = "https://web.tngl.boltless.dev";
+const CORE: &str = "did:plc:2pt74ankjflp6tryyp7aloqe";
+const PASSWORD: &str = "password";
+const BASE: &str = "654c8cfe28c36ed5ab49a6de9dee332d2e41a79c";
+const HEAD: &str = "4a0de78658a52a12568619dc14c64f9556219fa8";
+const NOT_A_COMMIT: &str = "0000000000000000000000000000000000000001";
+
+struct Out {
+    code: Option<i32>,
+    stdout: String,
+    stderr: String,
+}
+
+impl Out {
+    fn json(&self) -> Value {
+        serde_json::from_str(&self.stdout)
+            .unwrap_or_else(|error| panic!("{error}: {}", self.stdout))
+    }
+
+    fn rkey(&self) -> String {
+        let uri = self.json()["uri"].as_str().unwrap().to_owned();
+        uri.rsplit('/').next().unwrap().to_owned()
+    }
+}
+
+struct Actor {
+    name: &'static str,
+    dir: PathBuf,
+}
+
+impl Actor {
+    fn command(&self, args: &[&str]) -> Command {
+        let cert = concat!(env!("CARGO_MANIFEST_DIR"), "/../localinfra/certs/root.crt");
+        let mut command = Command::new(env!("CARGO_BIN_EXE_tangled"));
+        command
+            .args([
+                "--appview",
+                APPVIEW,
+                "--web-url",
+                WEB,
+                "--no-pager",
+                "--color",
+                "never",
+                "--config",
+                "auth.storage=file",
+                "-R",
+                CORE,
+            ])
+            .args(args)
+            .env_remove("TANGLED_REPO")
+            .env_remove("TANGLED_KNOT_URL")
+            .env_remove("TANGLED_PDS_URL")
+            .current_dir(&self.dir)
+            .env("SSL_CERT_FILE", cert)
+            .env("TANGLED_STATE_DIR", &self.dir)
+            .env("TANGLED_CONFIG_DIR", &self.dir)
+            .env("TANGLED_CACHE_DIR", &self.dir);
+        command
+    }
+
+    /// Runs the CLI. The knot limits how fast one account writes, and the CLI
+    /// does not retry by default, so a write that gets 429 runs again after a
+    /// pause.
+    fn run(&self, args: &[&str]) -> Out {
+        let mut attempt = 0;
+        loop {
+            let output = self.command(args).output().unwrap();
+            let out = Out {
+                code: output.status.code(),
+                stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+                stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+            };
+            attempt += 1;
+            if attempt == 6 || !out.stderr.contains("429 Too Many Requests") {
+                return out;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(2 * attempt));
+        }
+    }
+
+    #[track_caller]
+    fn ok(&self, args: &[&str]) -> Out {
+        let out = self.run(args);
+        assert_eq!(
+            out.code,
+            Some(0),
+            "{} {args:?} failed:\n{}",
+            self.name,
+            out.stderr
+        );
+        out
+    }
+
+    #[track_caller]
+    fn fails(&self, args: &[&str], expected: &[&str]) -> String {
+        let out = self.run(args);
+        assert_ne!(
+            out.code,
+            Some(0),
+            "{} {args:?} should fail:\n{}",
+            self.name,
+            out.stdout
+        );
+        for part in expected {
+            assert!(
+                out.stderr.contains(part),
+                "{} {args:?}: no {part:?} in:\n{}",
+                self.name,
+                out.stderr
+            );
+        }
+        out.stderr
+    }
+
+    #[track_caller]
+    fn forbidden(&self, args: &[&str]) -> String {
+        self.fails(args, &["403 Forbidden"])
+    }
+}
+
+struct Actors {
+    alice: Actor,
+    bob: Actor,
+    charlie: Actor,
+    david: Actor,
+}
+
+fn actors() -> &'static Actors {
+    static ACTORS: OnceLock<Actors> = OnceLock::new();
+    ACTORS.get_or_init(|| {
+        let root = tempfile::tempdir().unwrap().keep();
+        let login = |name: &'static str| {
+            let actor = Actor {
+                name,
+                dir: root.join(name),
+            };
+            std::fs::create_dir_all(&actor.dir).unwrap();
+            let handle = format!("{name}.pds.tngl.boltless.dev");
+            actor.ok(&[
+                "auth",
+                "login",
+                "--app-password",
+                "--password",
+                PASSWORD,
+                "--insecure-storage",
+                &handle,
+            ]);
+            actor
+        };
+        Actors {
+            alice: login("alice"),
+            bob: login("bob"),
+            charlie: login("charlie"),
+            david: login("david"),
+        }
+    })
+}
+
+/// A ticket that bob deletes when the test ends.
+struct Ticket {
+    rkey: String,
+    group: &'static str,
+}
+
+impl Ticket {
+    fn issue(author: &Actor, title: &str) -> Self {
+        let rkey = author
+            .ok(&["issue", "create", "-t", title, "-b", "e2e", "--json"])
+            .rkey();
+        Self {
+            rkey,
+            group: "issue",
+        }
+    }
+
+    fn pull(author: &Actor, title: &str) -> Self {
+        let rkey = author
+            .ok(&[
+                "pr",
+                "create",
+                "-t",
+                title,
+                "--target",
+                "master",
+                "--base",
+                BASE,
+                "--head",
+                HEAD,
+                "--source-branch",
+                "add-migrations",
+                "--json",
+            ])
+            .rkey();
+        Self { rkey, group: "pr" }
+    }
+
+    fn id(&self) -> &str {
+        &self.rkey
+    }
+}
+
+impl Drop for Ticket {
+    fn drop(&mut self) {
+        let _ = actors().bob.run(&[self.group, "delete", &self.rkey]);
+    }
+}
+
+fn known_issues() -> bool {
+    std::env::var_os("TANGLED_E2E_KNOWN_ISSUES").is_some()
+}
+
+fn ticket_json(actor: &Actor, group: &str, id: &str) -> Value {
+    actor
+        .ok(&[group, "view", id, "-F", "json", "--comments"])
+        .json()
+}
+
+// The manifest of the repository.
+
+struct Manifest(Value);
+
+impl Drop for Manifest {
+    fn drop(&mut self) {
+        let field = |name: &str| self.0[name].as_str().map(str::to_owned);
+        let mut args: Vec<String> = vec!["repo".into(), "edit".into()];
+        match field("description") {
+            Some(description) => args.extend(["--description".into(), description]),
+            None => args.push("--no-description".into()),
+        }
+        match field("website") {
+            Some(website) => args.extend(["--website".into(), website]),
+            None => args.push("--no-website".into()),
+        }
+        match field("spindle") {
+            Some(spindle) => args.extend(["--spindle".into(), spindle]),
+            None => args.push("--no-spindle".into()),
+        }
+        let topics: Vec<String> = self.0["topics"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|topic| topic.as_str().map(str::to_owned))
+            .collect();
+        if topics.is_empty() {
+            args.push("--no-topics".into());
+        }
+        for topic in topics {
+            args.extend(["--topic".into(), topic]);
+        }
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let _ = actors().alice.run(&args);
+    }
+}
+
+fn manifest(actor: &Actor) -> Value {
+    actor.ok(&["repo", "view", "-F", "json"]).json()
+}
+
+#[test]
+#[ignore = "needs the localinfra stack"]
+fn the_owner_edits_the_manifest_and_everyone_sees_it_at_once() {
+    let Actors {
+        alice,
+        bob,
+        charlie,
+        ..
+    } = actors();
+    let _restore = Manifest(manifest(alice));
+    let before = manifest(charlie);
+
+    alice.ok(&[
+        "repo",
+        "edit",
+        "--description",
+        "e2e description",
+        "--website",
+        "https://e2e.example.test",
+        "--topic",
+        "e2e",
+        "--topic",
+        "cli",
+    ]);
+
+    for actor in [alice, charlie] {
+        let after = manifest(actor);
+        assert_eq!(after["description"], "e2e description", "{}", actor.name);
+        assert_eq!(after["website"], "https://e2e.example.test/");
+        assert_eq!(after["topics"], serde_json::json!(["e2e", "cli"]));
+        assert_eq!(after["spindle"], before["spindle"]);
+    }
+    let text = charlie.ok(&["repo", "view"]).stdout;
+    assert!(text.contains("e2e description"), "{text}");
+    assert!(
+        text.contains("website  https://e2e.example.test/"),
+        "{text}"
+    );
+    assert!(text.contains("topics   e2e, cli"), "{text}");
+
+    alice.ok(&[
+        "repo",
+        "edit",
+        "--add-topic",
+        "more",
+        "--remove-topic",
+        "cli",
+    ]);
+    assert_eq!(
+        manifest(charlie)["topics"],
+        serde_json::json!(["e2e", "more"])
+    );
+
+    alice.ok(&["repo", "edit", "--no-website", "--no-topics"]);
+    let cleared = manifest(charlie);
+    assert!(cleared["website"].is_null(), "{cleared}");
+    assert_eq!(cleared["topics"], serde_json::json!([]));
+
+    alice.fails(
+        &["repo", "edit", "--description", "e2e description"],
+        &["already has these settings"],
+    );
+    if let Some(spindle) = before["spindle"].as_str() {
+        let host = spindle.trim_start_matches("did:web:");
+        alice.fails(
+            &["repo", "edit", "--spindle", &format!("https://{host}")],
+            &["already has these settings"],
+        );
+        alice.ok(&["repo", "edit", "--no-spindle"]);
+        assert!(manifest(charlie)["spindle"].is_null());
+        alice.ok(&["repo", "edit", "--spindle", spindle]);
+        assert_eq!(manifest(charlie)["spindle"], spindle);
+    }
+
+    for actor in [bob, charlie] {
+        let stderr = actor.forbidden(&["repo", "edit", "--description", "not mine"]);
+        assert!(stderr.contains("only the owner"), "{stderr}");
+    }
+    alice.fails(&["repo", "edit", "--website", "not a url"], &["unusable"]);
+    alice.fails(
+        &["repo", "edit", "--topic", "a", "--remove-topic", "b"],
+        &["cannot be used with"],
+    );
+    assert_eq!(manifest(charlie)["description"], "e2e description");
+}
+
+// Issues.
+
+#[test]
+#[ignore = "needs the localinfra stack"]
+fn an_issue_is_edited_and_closed_by_its_author_and_the_maintainers() {
+    let Actors {
+        alice,
+        bob,
+        charlie,
+        david,
+    } = actors();
+    let issue = Ticket::issue(charlie, "e2e issue lifecycle");
+    let id = issue.id();
+
+    let viewed = ticket_json(david, "issue", id);
+    assert_eq!(viewed["value"]["title"]["text"], "e2e issue lifecycle");
+
+    charlie.ok(&["issue", "edit", id, "-t", "edited by the author"]);
+    bob.ok(&["issue", "edit", id, "-t", "edited by a collaborator"]);
+    alice.ok(&["issue", "edit", id, "-b", "edited by the owner"]);
+    david.forbidden(&["issue", "edit", id, "-t", "edited by a stranger"]);
+    let edited = ticket_json(david, "issue", id);
+    assert_eq!(edited["value"]["title"]["text"], "edited by a collaborator");
+    assert_eq!(edited["value"]["body"]["text"], "edited by the owner");
+
+    david.forbidden(&["issue", "close", id]);
+    let closed = charlie.ok(&["issue", "close", id]);
+    assert!(
+        closed.stdout.starts_with("closed at://"),
+        "{}",
+        closed.stdout
+    );
+    charlie.fails(&["issue", "close", id], &["is already closed"]);
+    david.forbidden(&["issue", "reopen", id]);
+    let reopened = bob.ok(&["issue", "reopen", id]);
+    assert!(
+        reopened.stdout.starts_with("reopened at://"),
+        "{}",
+        reopened.stdout
+    );
+    alice.fails(&["issue", "reopen", id], &["is already open"]);
+    alice.ok(&["issue", "close", id]);
+    charlie.ok(&["issue", "reopen", id]);
+    assert_eq!(ticket_json(david, "issue", id)["state"], "open");
+}
+
+#[test]
+#[ignore = "needs the localinfra stack"]
+fn only_a_collaborator_deletes_an_issue() {
+    let Actors {
+        alice,
+        bob,
+        charlie,
+        david,
+    } = actors();
+    let first = Ticket::issue(charlie, "e2e issue to delete");
+    let second = Ticket::issue(charlie, "e2e issue the owner deletes");
+
+    for actor in [charlie, david] {
+        let stderr = actor.forbidden(&["issue", "delete", first.id()]);
+        assert!(stderr.contains("only a collaborator"), "{stderr}");
+    }
+    let deleted = bob.ok(&["issue", "delete", first.id()]);
+    assert!(deleted.stdout.starts_with("deleted at://"));
+    alice.ok(&["issue", "delete", second.id(), "--json"]);
+    for id in [first.id(), second.id()] {
+        david.fails(&["issue", "view", id], &["was not found"]);
+        bob.fails(&["issue", "delete", id], &["was not found"]);
+    }
+}
+
+#[test]
+#[ignore = "needs the localinfra stack"]
+fn issue_commands_refuse_bad_ids_and_pull_requests() {
+    let Actors { alice, charlie, .. } = actors();
+    let pull = Ticket::pull(charlie, "e2e pull request, not an issue");
+    let id = pull.id();
+
+    for args in [
+        vec!["issue", "close", id],
+        vec!["issue", "reopen", id],
+        vec!["issue", "edit", id, "-t", "x"],
+        vec!["issue", "delete", id],
+    ] {
+        alice.fails(&args, &["is a pull request, not an issue", "tangled pr"]);
+    }
+    let unchanged = ticket_json(alice, "pr", id);
+    assert_eq!(
+        unchanged["value"]["title"]["text"],
+        "e2e pull request, not an issue"
+    );
+    assert_eq!(unchanged["state"], "open");
+    let viewed = alice.ok(&["issue", "view", id]);
+    assert!(
+        viewed.stderr.contains("is a pull request"),
+        "{}",
+        viewed.stderr
+    );
+
+    alice.fails(&["issue", "view", "999999999"], &["was not found"]);
+    alice.fails(&["issue", "close", "999999999"], &["was not found"]);
+    alice.fails(
+        &["issue", "view", "a/b"],
+        &["is not an issue or pull request id"],
+    );
+    alice.fails(
+        &["issue", "view", ".."],
+        &["is not an issue or pull request id"],
+    );
+    alice.fails(
+        &["issue", "view", "a-b_c.d:e~f"],
+        &["org.tangled.track.ticket/a-b_c.d:e~f was not found"],
+    );
+    alice.fails(&["issue", "create", "-t", ""], &["title"]);
+    alice.fails(&["issue", "create", "-t", "   "], &["title"]);
+}
+
+// Pull requests.
+
+#[test]
+#[ignore = "needs the localinfra stack"]
+fn a_pull_request_is_opened_edited_closed_and_deleted() {
+    let Actors {
+        alice,
+        bob,
+        charlie,
+        david,
+    } = actors();
+    let pull = Ticket::pull(charlie, "e2e pull lifecycle");
+    let id = pull.id();
+
+    let viewed = ticket_json(david, "pr", id);
+    assert_eq!(viewed["value"]["targetBranch"], "master");
+    let text = david.ok(&["pr", "view", id]).stdout;
+    assert!(text.contains("target    master"), "{text}");
+    assert!(text.contains("source    add-migrations"), "{text}");
+    let listed = david.ok(&["pr", "list", "-F", "json", "-L", "50"]).json();
+    assert!(
+        listed.as_array().unwrap().iter().any(|item| item["uri"]
+            .as_str()
+            .is_some_and(|uri| uri.ends_with(&format!("/{id}")))),
+        "{listed}"
+    );
+
+    charlie.ok(&["pr", "edit", id, "-b", "edited by the author"]);
+    bob.ok(&["pr", "edit", id, "-t", "edited by a collaborator"]);
+    alice.ok(&["pr", "edit", id, "-t", "edited by the owner"]);
+    david.forbidden(&["pr", "edit", id, "-t", "edited by a stranger"]);
+
+    david.forbidden(&["pr", "close", id]);
+    charlie.ok(&["pr", "close", id]);
+    charlie.fails(&["pr", "close", id], &["is already closed"]);
+    let reopened = bob.ok(&["pr", "reopen", id]);
+    assert!(reopened.stdout.starts_with("reopened at://"));
+
+    david.forbidden(&["pr", "merge", id, "--manual"]);
+    bob.ok(&["pr", "merge", id, "--manual"]);
+    assert_eq!(ticket_json(david, "pr", id)["state"], "completed");
+    alice.fails(&["pr", "merge", id, "--manual"], &["is already merged"]);
+    alice.ok(&["pr", "reopen", id]);
+
+    for actor in [charlie, david] {
+        let stderr = actor.forbidden(&["pr", "delete", id]);
+        assert!(stderr.contains("only a collaborator"), "{stderr}");
+    }
+    bob.ok(&["pr", "delete", id]);
+    david.fails(&["pr", "view", id], &["was not found"]);
+}
+
+#[test]
+#[ignore = "needs the localinfra stack"]
+fn pull_request_commands_refuse_bad_input_and_issues() {
+    let Actors {
+        alice,
+        bob,
+        charlie,
+        ..
+    } = actors();
+    let create = |title: &str, target: &str, base: &str, head: &str| {
+        vec![
+            "pr".to_owned(),
+            "create".to_owned(),
+            "-t".to_owned(),
+            title.to_owned(),
+            "--target".to_owned(),
+            target.to_owned(),
+            "--base".to_owned(),
+            base.to_owned(),
+            "--head".to_owned(),
+            head.to_owned(),
+        ]
+    };
+
+    charlie.fails(
+        &strs(&create("e2e bad target", "no-such-branch", BASE, HEAD)),
+        &["no-such-branch"],
+    );
+    charlie.fails(&strs(&create("", "master", BASE, HEAD)), &["title"]);
+    charlie.fails(
+        &strs(&create("e2e short sha", "master", "654c8cf", HEAD)),
+        &["is not a commit in this checkout", "full commit sha"],
+    );
+    let mut labelled = create("e2e unknown label", "master", BASE, HEAD);
+    labelled.extend(["--label".to_owned(), "no-such-label".to_owned()]);
+    charlie.fails(&strs(&labelled), &["no-such-label"]);
+
+    let title = "e2e head that is not a commit";
+    charlie.fails(
+        &strs(&create(title, "master", BASE, NOT_A_COMMIT)),
+        &["isn't a commit in this repository"],
+    );
+    let left: Vec<Value> = alice
+        .ok(&["pr", "list", "-s", "all", "-F", "json", "-L", "100"])
+        .json()
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| item["value"]["title"]["text"] == title)
+        .cloned()
+        .collect();
+    for item in &left {
+        assert_ne!(
+            item["state"], "open",
+            "the failed pull request stays open: {item}"
+        );
+        let rkey = item["uri"].as_str().unwrap().rsplit('/').next().unwrap();
+        bob.ok(&["pr", "delete", rkey]);
+    }
+
+    let issue = Ticket::issue(charlie, "e2e issue, not a pull request");
+    for args in [
+        vec!["pr", "close", issue.id()],
+        vec!["pr", "edit", issue.id(), "-t", "x"],
+        vec!["pr", "delete", issue.id()],
+    ] {
+        alice.fails(&args, &["is an issue, not a pull request", "tangled issue"]);
+    }
+    assert_eq!(ticket_json(alice, "issue", issue.id())["state"], "open");
+}
+
+fn strs(args: &[String]) -> Vec<&str> {
+    args.iter().map(String::as_str).collect()
+}
+
+// Comments.
+
+fn comment(actor: &Actor, args: &[&str]) -> String {
+    let mut all = vec!["comment"];
+    all.extend_from_slice(args);
+    all.push("--json");
+    actor.ok(&all).rkey()
+}
+
+fn comments_of(actor: &Actor, group: &str, id: &str) -> Vec<Value> {
+    ticket_json(actor, group, id)["comments"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn find<'a>(comments: &'a [Value], rkey: &str) -> &'a Value {
+    comments
+        .iter()
+        .find(|comment| {
+            comment["uri"]
+                .as_str()
+                .is_some_and(|uri| uri.ends_with(&format!("/{rkey}")))
+        })
+        .unwrap_or_else(|| panic!("no comment {rkey} in {comments:?}"))
+}
+
+#[test]
+#[ignore = "needs the localinfra stack"]
+fn comments_are_pinned_unpinned_and_replied_to() {
+    let Actors {
+        alice,
+        charlie,
+        david,
+        ..
+    } = actors();
+    let issue = Ticket::issue(charlie, "e2e comments on an issue");
+    let pull = Ticket::pull(charlie, "e2e comments on a pull request");
+
+    let top = comment(david, &["create", issue.id(), "-b", "top level"]);
+    david.fails(
+        &["comment", "create", issue.id(), "-b", "x", "--commit", HEAD],
+        &["is an issue; --commit only works on a pull request"],
+    );
+    let pinned = comment(
+        david,
+        &["create", pull.id(), "-b", "pinned", "--commit", HEAD],
+    );
+    let reply = comment(charlie, &["reply", &top, "-b", "a reply"]);
+
+    let on_issue = comments_of(alice, "issue", issue.id());
+    assert!(find(&on_issue, &top).get("replyTo").is_none());
+    assert!(
+        find(&on_issue, &reply)["replyTo"]["uri"]
+            .as_str()
+            .unwrap()
+            .ends_with(&top)
+    );
+    let on_pull = comments_of(alice, "pr", pull.id());
+    assert_eq!(find(&on_pull, &pinned)["embed"]["commit"], HEAD);
+    let text = alice.ok(&["issue", "view", issue.id(), "-c"]).stdout;
+    assert!(
+        text.contains("\n    @charlie.pds.tngl.boltless.dev · "),
+        "{text}"
+    );
+    assert!(text.contains(&reply), "{text}");
+    let text = alice.ok(&["pr", "view", pull.id(), "-c"]).stdout;
+    assert!(text.contains("pinned to 4a0de78"), "{text}");
+
+    david.ok(&["comment", "edit", &pinned, "--commit", BASE]);
+    assert_eq!(
+        find(&comments_of(alice, "pr", pull.id()), &pinned)["embed"]["commit"],
+        BASE
+    );
+    david.fails(
+        &["comment", "edit", &pinned, "--reply-to", &top],
+        &["is pinned to 654c8cf", "--unpin"],
+    );
+    david.ok(&["comment", "edit", &pinned, "--unpin"]);
+    assert!(
+        find(&comments_of(alice, "pr", pull.id()), &pinned)
+            .get("embed")
+            .is_none()
+    );
+    david.fails(&["comment", "edit", &pinned, "--unpin"], &["is not pinned"]);
+
+    david.fails(&["comment", "edit", &top, "--unpin"], &["is not pinned"]);
+    david.fails(&["comment", "edit", &top, "--detach"], &["is not a reply"]);
+    david.fails(
+        &["comment", "edit", &top, "--commit", HEAD],
+        &["is an issue; --commit only works on a pull request"],
+    );
+    charlie.fails(
+        &["comment", "edit", &reply, "--commit", HEAD],
+        &["is a reply, and a reply can not be pinned", "--detach"],
+    );
+    david.fails(
+        &["comment", "edit", &pinned, "--reply-to", &top],
+        &["not a valid parent of the comment"],
+    );
+    charlie.fails(
+        &["comment", "edit", &reply, "--reply-to", &reply],
+        &["not a valid parent of the comment"],
+    );
+    let other = comment(david, &["create", issue.id(), "-b", "another top level"]);
+    david.fails(
+        &["comment", "edit", &top, "--reply-to", &other],
+        &["because it has replies", "one level deep"],
+    );
+}
+
+#[test]
+#[ignore = "needs the localinfra stack"]
+fn comment_commands_refuse_bad_ids() {
+    let Actors { alice, charlie, .. } = actors();
+    let issue = Ticket::issue(charlie, "e2e comment ids");
+    let top = comment(charlie, &["create", issue.id(), "-b", "top level"]);
+    let reply = comment(alice, &["reply", &top, "-b", "a reply"]);
+
+    alice.fails(
+        &["comment", "reply", &reply, "-b", "x"],
+        &["because it is a reply", "replies are one level deep"],
+    );
+    alice.fails(
+        &["comment", "reply", "3mzzzzzzzzzzz", "-b", "x"],
+        &["was not found", "is a comment in this repository"],
+    );
+    alice.fails(
+        &["comment", "reply", issue.id(), "-b", "x"],
+        &["was not found", "is a comment in this repository"],
+    );
+    alice.fails(
+        &["comment", "reply", "a/b", "-b", "x"],
+        &["is not a comment id"],
+    );
+    alice.fails(
+        &[
+            "comment",
+            "reply",
+            &format!("at://{CORE}/org.tangled.track.ticket/{}", issue.id()),
+            "-b",
+            "x",
+        ],
+        &["is not a comment"],
+    );
+    alice.fails(
+        &["comment", "edit", "3mzzzzzzzzzzz", "-b", "x"],
+        &["was not found"],
+    );
+    alice.fails(
+        &["comment", "create", &top, "-b", "x"],
+        &["was not found", "tangled comment reply"],
+    );
+    alice.fails(
+        &["comment", "create", issue.id(), "-b", "  "],
+        &["comment body is empty"],
+    );
+    alice.fails(
+        &["comment", "edit", &top],
+        &["required arguments were not provided"],
+    );
+    alice.fails(
+        &[
+            "comment",
+            "edit",
+            &top,
+            "--commit",
+            HEAD,
+            "--reply-to",
+            &top,
+        ],
+        &["cannot be used with"],
+    );
+
+    let link = format!(
+        "{WEB}/alice.pds.tngl.boltless.dev/core/issues/{}#comment-{top}",
+        issue.id()
+    );
+    let replied = alice.ok(&["comment", "reply", &link, "-b", "by link"]);
+    assert!(replied.stdout.contains("#comment-"), "{}", replied.stdout);
+}
+
+#[test]
+#[ignore = "needs the localinfra stack"]
+fn comments_are_edited_and_deleted_by_their_author_and_the_maintainers() {
+    let Actors {
+        alice,
+        bob,
+        charlie,
+        david,
+    } = actors();
+    let issue = Ticket::issue(charlie, "e2e comment permissions");
+    let theirs = comment(david, &["create", issue.id(), "-b", "by david"]);
+
+    david.ok(&["comment", "edit", &theirs, "-b", "edited by the author"]);
+    alice.ok(&["comment", "edit", &theirs, "-b", "edited by the owner"]);
+    bob.ok(&["comment", "edit", &theirs, "-b", "edited by a collaborator"]);
+    charlie.forbidden(&[
+        "comment",
+        "edit",
+        &theirs,
+        "-b",
+        "edited by the ticket author",
+    ]);
+    assert_eq!(
+        find(&comments_of(charlie, "issue", issue.id()), &theirs)["body"]["text"],
+        "edited by a collaborator"
+    );
+    david.fails(
+        &["comment", "edit", &theirs, "-b", "edited by a collaborator"],
+        &["did not change"],
+    );
+
+    charlie.forbidden(&["comment", "delete", &theirs]);
+    let deleted = bob.ok(&["comment", "delete", &theirs, "--json"]).json();
+    assert_eq!(deleted["deleted"], true);
+    assert!(comments_of(charlie, "issue", issue.id()).is_empty());
+    bob.fails(&["comment", "delete", &theirs], &["was not found"]);
+}
+
+// Reactions.
+
+#[test]
+#[ignore = "needs the localinfra stack"]
+fn reactions_on_tickets_and_comments() {
+    let Actors {
+        alice,
+        charlie,
+        david,
+        ..
+    } = actors();
+    let issue = Ticket::issue(charlie, "e2e reactions");
+    let pull = Ticket::pull(charlie, "e2e reactions on a pull request");
+    let top = comment(charlie, &["create", issue.id(), "-b", "react to me"]);
+
+    let rocket = david
+        .ok(&["reaction", "create", "rocket", "--on", issue.id(), "--json"])
+        .rkey();
+    let again = david
+        .ok(&["reaction", "create", "🚀", "--on", issue.id(), "--json"])
+        .rkey();
+    assert_eq!(rocket, again, "the same reaction twice is one record");
+    let heart = david
+        .ok(&["reaction", "create", "❤", "--on-comment", &top, "--json"])
+        .rkey();
+    let eyes = david
+        .ok(&["reaction", "create", "eyes", "--on", pull.id(), "--json"])
+        .rkey();
+    let thumbs = charlie
+        .ok(&[
+            "reaction",
+            "create",
+            "thumbs_up",
+            "--on",
+            issue.id(),
+            "--json",
+        ])
+        .rkey();
+    assert_ne!(rocket, thumbs);
+
+    david.fails(
+        &["reaction", "create", "eyes", "--on", &top],
+        &["was not found", "--on-comment"],
+    );
+    david.fails(
+        &["reaction", "create", "eyes", "--on-comment", issue.id()],
+        &["was not found", "--on"],
+    );
+    david.fails(
+        &["reaction", "create", "🙂", "--on", issue.id()],
+        &["use one of", "rocket"],
+    );
+    david.fails(&["reaction", "create", "rocket"], &["--on"]);
+
+    charlie.forbidden(&["reaction", "delete", &rocket]);
+    david.ok(&["reaction", "delete", &rocket]);
+    david.fails(&["reaction", "delete", &rocket], &["was not found"]);
+    alice.ok(&["reaction", "delete", &heart]);
+    david.ok(&[
+        "reaction",
+        "delete",
+        &format!("at://{CORE}/org.tangled.feed.reaction/{eyes}"),
+    ]);
+    charlie.ok(&["reaction", "delete", &thumbs, "--json"]);
+    david.fails(
+        &[
+            "reaction",
+            "delete",
+            &format!("at://{CORE}/org.tangled.feed.comment/{top}"),
+        ],
+        &["is not a reaction"],
+    );
+    david.fails(&["reaction", "delete", "a/b"], &["is not a reaction id"]);
+}
+
+// Sessions.
+
+#[test]
+#[ignore = "needs the localinfra stack"]
+fn writes_need_a_login() {
+    let root = tempfile::tempdir().unwrap();
+    let nobody = Actor {
+        name: "nobody",
+        dir: root.path().to_owned(),
+    };
+    for args in [
+        vec!["issue", "create", "-t", "x"],
+        vec!["comment", "create", "1", "-b", "x"],
+        vec!["reaction", "create", "rocket", "--on", "1"],
+        vec!["repo", "edit", "--description", "x"],
+    ] {
+        nobody.fails(&args, &["not logged in", "tangled auth login"]);
+    }
+    let viewed = nobody.ok(&["repo", "view", "-F", "json"]).json();
+    assert_eq!(viewed["did"], CORE);
+}
+
+// Known issues of the stack: what should happen, but does not yet.
+
+#[test]
+#[ignore = "needs the localinfra stack"]
+fn known_issue_the_author_of_a_pull_request_can_not_mark_it_merged() {
+    if !known_issues() {
+        return;
+    }
+    let charlie = &actors().charlie;
+    let pull = Ticket::pull(charlie, "e2e author marks merged");
+    charlie.forbidden(&["pr", "merge", pull.id(), "--manual"]);
+}
+
+#[test]
+#[ignore = "needs the localinfra stack"]
+fn known_issue_a_pin_must_name_a_commit_of_the_repository() {
+    if !known_issues() {
+        return;
+    }
+    let Actors { charlie, david, .. } = actors();
+    let pull = Ticket::pull(charlie, "e2e pin to a foreign commit");
+    david.fails(
+        &[
+            "comment",
+            "create",
+            pull.id(),
+            "-b",
+            "x",
+            "--commit",
+            NOT_A_COMMIT,
+        ],
+        &["commit"],
+    );
+}
+
+#[test]
+#[ignore = "needs the localinfra stack"]
+fn known_issue_a_reply_can_be_detached() {
+    if !known_issues() {
+        return;
+    }
+    let Actors { alice, charlie, .. } = actors();
+    let issue = Ticket::issue(charlie, "e2e detach a reply");
+    let top = comment(charlie, &["create", issue.id(), "-b", "top"]);
+    let reply = comment(alice, &["reply", &top, "-b", "reply"]);
+    alice.ok(&["comment", "edit", &reply, "--detach"]);
+    assert!(
+        find(&comments_of(alice, "issue", issue.id()), &reply)
+            .get("replyTo")
+            .is_none()
+    );
+}
+
+#[test]
+#[ignore = "needs the localinfra stack"]
+fn known_issue_the_author_of_an_issue_can_delete_it() {
+    if !known_issues() {
+        return;
+    }
+    let charlie = &actors().charlie;
+    let issue = Ticket::issue(charlie, "e2e the author deletes");
+    charlie.ok(&["issue", "delete", issue.id()]);
+}
