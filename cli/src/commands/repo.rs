@@ -10,7 +10,19 @@ use crate::ui;
 
 pub async fn view(context: &Context, global: &Global, args: RepoViewArgs) -> anyhow::Result<()> {
     let target = context.target().await?;
-    let repo = &target.repo;
+    let repo = &context.client.repo(&target.did).get().send().await?;
+    let manifest = |field: &str| repo.manifest.get(field).and_then(serde_json::Value::as_str);
+    let topics: Vec<String> = repo
+        .manifest
+        .get("topics")
+        .and_then(serde_json::Value::as_array)
+        .map(|topics| {
+            topics
+                .iter()
+                .filter_map(|topic| topic.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
     let url = target.url(&context.web);
     let Some(renderer) = ui::renderer(global, args.format.as_deref(), &[])? else {
         let document = json!({
@@ -20,6 +32,9 @@ pub async fn view(context: &Context, global: &Global, args: RepoViewArgs) -> any
             "name": repo.name,
             "knot": repo.knot,
             "description": repo.description,
+            "website": manifest("website"),
+            "spindle": repo.spindle,
+            "topics": topics,
             "url": url,
             "uri": repo.uri,
             "manifest": repo.manifest,
@@ -41,6 +56,9 @@ pub async fn view(context: &Context, global: &Global, args: RepoViewArgs) -> any
         did: repo.did.as_str().to_owned(),
         knot: repo.knot.clone().unwrap_or_default(),
         description: repo.description.clone().unwrap_or_default(),
+        website: manifest("website").unwrap_or_default().to_owned(),
+        spindle: repo.spindle.clone().unwrap_or_default(),
+        topics,
         url,
         uri: repo.uri.to_string(),
     });

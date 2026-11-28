@@ -73,6 +73,9 @@ heading(slug) ++ "\n"
 ++ "\n"
 ++ field("did", did)
 ++ field("knot", coalesce(knot, "none"))
+++ if(spindle, field("spindle", spindle))
+++ if(website, field("website", website))
+++ if(topics, field("topics", topics.join(", ")))
 ++ field("url", url)
 '''
 status = 'symbol ++ " " ++ name'
@@ -162,5 +165,8 @@ repo_view = '''
 ++ if(description, description ++ "\n\n")
 ++ "- did: " ++ did ++ "\n"
 ++ "- knot: " ++ coalesce(knot, "none") ++ "\n"
+++ if(spindle, "- spindle: " ++ spindle ++ "\n")
+++ if(website, "- website: " ++ website ++ "\n")
+++ if(topics, "- topics: " ++ topics.join(", ") ++ "\n")
 ++ "- url: " ++ url ++ "\n"
 '''

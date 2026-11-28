@@ -170,6 +170,9 @@ pub struct RepoFields {
     pub did: String,
     pub knot: String,
     pub description: String,
+    pub website: String,
+    pub spindle: String,
+    pub topics: Vec<String>,
     pub url: String,
     pub uri: String,
 }
@@ -186,6 +189,12 @@ pub fn repo(fields: RepoFields) -> Value {
             .with("did", fields.did)
             .with("knot", fields.knot)
             .with("description", fields.description)
+            .with("website", fields.website)
+            .with("spindle", fields.spindle)
+            .with(
+                "topics",
+                Value::list(fields.topics.into_iter().map(Value::from)),
+            )
             .with("url", fields.url)
             .with("uri", fields.uri),
     )

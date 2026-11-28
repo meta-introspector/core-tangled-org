@@ -104,6 +104,9 @@ pub fn schema() -> Schema {
                 .field("did", Type::String, "the repository's did")
                 .field("knot", Type::String, "the knot that hosts it")
                 .field("description", Type::String, "")
+                .field("website", Type::String, "")
+                .field("spindle", Type::String, "the did of its ci server")
+                .field("topics", Type::list(Type::String), "")
                 .field("url", Type::String, "")
                 .field("uri", Type::String, ""),
         )
