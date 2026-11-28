@@ -39,8 +39,7 @@ const toRepoInfo = ({ owner, repo }: RepoViewData): RepoHeaderInfo => {
 
 export const load: LayoutServerLoad = async (event) => {
 	const { auth, publicConfig } = await event.parent();
-	const owner = decodeURIComponent(event.params.handle);
-	const name = decodeURIComponent(event.params.repo);
+	const { handle: owner, repo: name } = event.params;
 	if (!isDid(owner) && !isHandle(owner)) error(404, "Not found");
 
 	const canonicalOnly = !event.isDataRequest || isDid(owner);

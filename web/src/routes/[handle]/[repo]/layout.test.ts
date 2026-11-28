@@ -208,10 +208,12 @@ describe("repository layout", () => {
 	});
 
 	it("addresses the repo by did when the handle is invalid", async () => {
-		const fetch = caller({ ...fixture, owner: { did: OWNER_DID, handle: "handle.invalid" } });
-		expect(await (await result(fetch, { handle: OWNER_DID })).repo).toMatchObject({
-			ownerHandle: OWNER_DID
+		const did = "did:web:opensocial.group%3A444";
+		const fetch = caller({ ...fixture, owner: { did, handle: "handle.invalid" } });
+		expect(await (await result(fetch, { handle: did })).repo).toMatchObject({
+			ownerHandle: did
 		});
+		expect(new URL(String(fetch.mock.calls[0][0])).searchParams.get("owner")).toBe(did);
 	});
 
 	it.each([false, true])(
