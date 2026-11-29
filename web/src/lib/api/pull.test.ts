@@ -17,6 +17,7 @@ const load = async (responses: (() => Response)[]) => {
 	vi.resetModules();
 	const minted: string[] = [];
 	vi.doMock("$app/env", () => ({ browser: true }));
+	vi.doMock("#lib/api/knot.ts", () => ({ mentionsSupported: async () => true }));
 	vi.doMock("#lib/auth/agent.ts", () => ({
 		mintServiceAuth: async (_agent: unknown, { lxm }: { lxm: string }) => {
 			minted.push(lxm);

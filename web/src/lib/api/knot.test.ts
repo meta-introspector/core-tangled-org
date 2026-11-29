@@ -5,10 +5,9 @@ import { didOf, knotOf } from "#lib/api/syntax.ts";
 const ctx = { xrpc: {}, serviceUrl: "https://bobbin.test" } as unknown as BobbinContext;
 const repoDid = didOf("did:web:knot.test:repo");
 
-vi.mock("$app/env", () => ({ browser: true }));
+vi.mock("$app/env", () => ({ browser: false, dev: false }));
 
-const knotPage = (capabilities?: string[]) =>
-	({ ok: true, json: async () => ({ capabilities }) }) as unknown as Response;
+const knotPage = (capabilities?: string[]) => Response.json({ capabilities });
 
 const load = (knot: string | undefined) => {
 	vi.resetModules();
@@ -46,11 +45,36 @@ describe("knotCapabilities", () => {
 		for (const body of [null, { capabilities: 42 }, { capabilities: ["ok", 7] }, "nope"]) {
 			vi.stubGlobal(
 				"fetch",
-				vi.fn(async () => ({ ok: true, json: async () => body }) as unknown as Response)
+				vi.fn(async () => Response.json(body))
 			);
 			const served = await load("knot.test");
 			expect(await served.knotCapabilities(knotOf("knot.test"))).toBe(null);
 		}
+	});
+});
+
+describe("mentionsSupported", () => {
+	it.each([
+		["advertises tfm", () => knotPage(["tfm"]), true],
+		["lacks tfm", () => knotPage(["knot-social-writes"]), false],
+		["has no describeKnot", () => new Response(null, { status: 404 }), false],
+		["fails", () => new Response(null, { status: 500 }), false]
+	])("is %s → %s", async (_, page, expected) => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => page())
+		);
+		const served = await load("knot.test");
+		expect(await served.mentionsSupported(knotOf("knot.test"))).toBe(expected);
+	});
+
+	it("refuses private knot hosts without fetching", async () => {
+		const fetch = vi.fn(async () => knotPage(["tfm"]));
+		vi.stubGlobal("fetch", fetch);
+		const served = await load("knot.test");
+		expect(await served.mentionsSupported(knotOf("169.254.169.254"))).toBe(false);
+		expect(await served.mentionsSupported(knotOf("localhost:8080"))).toBe(false);
+		expect(fetch).not.toHaveBeenCalled();
 	});
 });
 

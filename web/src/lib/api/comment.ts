@@ -16,6 +16,7 @@ import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
 import { jsonGet } from "#lib/api/_request.ts";
 import { createCob, eraseCob, updateCob, type CobRecord, type CobRef } from "#lib/api/cob.ts";
+import { mentionsSupported } from "#lib/api/knot.ts";
 import { filterBlobsFromMarkdown } from "#lib/api/markupBlobs.ts";
 import type { MarkdownMention } from "#lib/api/markupMentions.ts";
 import type { Blob } from "@atcute/lexicons/interfaces";
@@ -85,7 +86,9 @@ export const createComment = async (
 	knot: KnotOrigin,
 	draft: CommentDraft
 ): Promise<CobRecord<CommentRecord>> => {
-	const record = commentRecord(draft);
+	const record = commentRecord(
+		(await mentionsSupported(knot)) ? draft : { ...draft, mentions: undefined }
+	);
 	const { repo } = parseCanonicalResourceUri(draft.subject.uri);
 	return {
 		...(await createCob(agent, knot, didOf(repo), COMMENT_COLLECTION, record)),
@@ -93,15 +96,16 @@ export const createComment = async (
 	};
 };
 
-export const editComment = (
+export const editComment = async (
 	agent: OAuthUserAgent,
 	knot: KnotOrigin,
 	from: CobRef,
 	text: string,
 	blobs?: readonly Blob[],
 	mentions?: MarkdownMention[]
-): Promise<CobRecord<CommentRecord>> =>
-	updateCob<CommentRecord>(agent, knot, from, (current) => ({
+): Promise<CobRecord<CommentRecord>> => {
+	if (!(await mentionsSupported(knot))) mentions = undefined;
+	return updateCob<CommentRecord>(agent, knot, from, (current) => ({
 		...current,
 		body: {
 			...current.body,
@@ -110,6 +114,7 @@ export const editComment = (
 			blobs: filterBlobsFromMarkdown(current.body.blobs, blobs, text)
 		}
 	}));
+};
 
 export const eraseComment = (
 	agent: OAuthUserAgent,

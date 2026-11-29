@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { atUriOf, cidOf, knotOf, labelKeyOf } from "#lib/api/syntax.ts";
+import { atUriOf, cidOf, didOf, knotOf, labelKeyOf } from "#lib/api/syntax.ts";
 import type { Blob } from "@atcute/lexicons/interfaces";
 import type * as Ticket from "#lib/api/ticket.ts";
 
@@ -33,8 +33,9 @@ const stored = {
 	"x-tngl-editor": "did:plc:limpet"
 };
 
-const load = async () => {
+const load = async (tfm = true) => {
 	vi.resetModules();
+	vi.doMock("#lib/api/knot.ts", () => ({ mentionsSupported: async () => tfm }));
 	vi.doMock("$app/env", () => ({ browser: true }));
 	vi.doMock("#lib/auth/agent.ts", () => ({ mintServiceAuth: async () => "token" }));
 	const ticket = (await import("#lib/api/ticket.ts")) as typeof Ticket;
@@ -104,6 +105,22 @@ describe("ticket writes on the knot", () => {
 		await ticket.editTicket(agent, knot, from, { title: "kelp", body: "plain", mentions: [] });
 		expect(sent[0].record).toMatchObject({ body: { mentions: [mention] } });
 		expect((sent[1].record as { body: object }).body).not.toHaveProperty("mentions");
+	});
+
+	it("leaves mentions out on a knot without tfm", async () => {
+		const { ticket, sent } = await load(false);
+		await ticket.createTicket(agent, knot, didOf("did:plc:barnacle"), {
+			title: "kelp",
+			body: "@ada.test",
+			mentions: [
+				{
+					$type: "org.tangled.markup.markdown#mentionUser",
+					handle: "ada.test",
+					did: "did:plc:original"
+				}
+			]
+		});
+		expect((sent[0].record as { body: object }).body).not.toHaveProperty("mentions");
 	});
 
 	it("moves a pull to another target branch", async () => {

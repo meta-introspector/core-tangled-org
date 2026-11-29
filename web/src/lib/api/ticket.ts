@@ -1,5 +1,6 @@
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { createCob, eraseCob, updateCob, type CobRecord, type CobRef } from "#lib/api/cob.ts";
+import { mentionsSupported } from "#lib/api/knot.ts";
 import { filterBlobsFromMarkdown } from "#lib/api/markupBlobs.ts";
 import type { MarkdownMention } from "#lib/api/markupMentions.ts";
 import type { Blob } from "@atcute/lexicons/interfaces";
@@ -51,6 +52,7 @@ export const createTicket = async (
 	repo: Did,
 	{ title, body, blobs, mentions, targetBranch, tangledLabels }: TicketProse
 ): Promise<CobRecord<TicketRecord>> => {
+	if (!(await mentionsSupported(knot))) mentions = undefined;
 	const record: TicketRecord = {
 		$type: "org.tangled.track.ticket",
 		title: titleOf(title),
@@ -64,19 +66,21 @@ export const createTicket = async (
 };
 
 // a put replaces everything, so start from the stored record
-export const editTicket = (
+export const editTicket = async (
 	agent: OAuthUserAgent,
 	knot: KnotOrigin,
 	from: CobRef,
 	{ title, body, blobs, mentions, targetBranch, tangledLabels }: TicketProse
-): Promise<CobRecord<TicketRecord>> =>
-	updateCob<TicketRecord>(agent, knot, from, (current) => ({
+): Promise<CobRecord<TicketRecord>> => {
+	if (!(await mentionsSupported(knot))) mentions = undefined;
+	return updateCob<TicketRecord>(agent, knot, from, (current) => ({
 		...current,
 		title: titleOf(title),
 		body: bodyOf(body, blobs, mentions, current.body),
 		targetBranch: targetBranch ?? current.targetBranch,
 		...(tangledLabels ? { tangledLabels: labelsOf(tangledLabels) } : {})
 	}));
+};
 
 export const setTicketState = (
 	agent: OAuthUserAgent,

@@ -8,6 +8,8 @@ vi.mock("#lib/api/cob.ts", () => ({
 	createCob: vi.fn(async () => from),
 	updateCob: vi.fn(async (_agent, _knot, _from, mutate) => ({ ...from, value: mutate(stored) }))
 }));
+let tfm = true;
+vi.mock("#lib/api/knot.ts", () => ({ mentionsSupported: vi.fn(async () => tfm) }));
 vi.mock("#lib/api/write.ts", () => ({ putRecord: vi.fn(async () => from) }));
 vi.mock("#lib/api/markupBlobs.ts", () => ({ filterBlobsFromMarkdown: vi.fn() }));
 
@@ -46,5 +48,16 @@ describe("comment mention writes", () => {
 			body: { text: "plain" }
 		});
 		expect(edited.value.body.mentions).toBeUndefined();
+	});
+
+	it("leaves mentions out on a knot without tfm", async () => {
+		tfm = false;
+		const saved = await createComment(agent, knot, {
+			subject: from,
+			text: "@ada.test",
+			mentions: [mention]
+		});
+		tfm = true;
+		expect(saved.value.body.mentions).toBeUndefined();
 	});
 });
