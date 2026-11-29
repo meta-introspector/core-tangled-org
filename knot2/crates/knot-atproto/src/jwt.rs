@@ -211,6 +211,28 @@ pub fn mint_service_jwt(
     )
 }
 
+pub fn mint_repo_service_jwt(
+    signer: &dyn Signer,
+    repo: &RepoDid,
+    audience: &ServiceDid,
+    method: &Nsid,
+    now_unix: UnixSeconds,
+) -> ServiceJwt {
+    let mut entropy = [0u8; 16];
+    OsEntropy.fill(&mut entropy);
+    let claims = ServiceAuthClaims {
+        iss: Did::new_owned(repo.as_str()).expect("repo DID parses as a DID"),
+        aud: DidService::new_owned(audience.as_str()).expect("service DID parses as a DID"),
+        exp: now_unix
+            .saturating_add_secs(SERVICE_TOKEN_LIFETIME_SECS)
+            .get(),
+        iat: now_unix.get(),
+        jti: Some(JwtNonce::from_entropy(entropy).as_str().into()),
+        lxm: Some(method.clone()),
+    };
+    sign_jwt(signer, &claims)
+}
+
 #[derive(Serialize)]
 struct ControllerClaim<'a> {
     sub: &'a AccountDid,

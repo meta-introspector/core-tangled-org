@@ -2,7 +2,7 @@ mod common;
 
 use std::sync::Arc;
 
-use common::{World, basic_auth, git_router, nsid, owner, post_authed, serve, serve_router};
+use common::{World, basic_auth, git_router, nsid, owner, post_authed, serve_router};
 use http::StatusCode;
 use knot_runtime::{HttpLimits, ReqwestHttp};
 use knot_types::{RepoDid, RepoName, RepoRkey};
@@ -87,13 +87,43 @@ fn versions_path(rkey: &str) -> String {
     )
 }
 
-fn upgrading() -> World {
+type Unmarked = Arc<std::sync::Mutex<Vec<serde_json::Value>>>;
+
+async fn serve_slingshot() -> (std::net::SocketAddr, Unmarked) {
+    let unmarked = Unmarked::default();
+    let seen = Arc::clone(&unmarked);
+    let addr = serve_router(axum::Router::new().route(
+        "/xrpc/org.tangled.foster.unmarkLiarAccount",
+        axum::routing::post(move |headers: http::HeaderMap| async move {
+            use base64::Engine as _;
+            let token = headers[http::header::AUTHORIZATION]
+                .to_str()
+                .unwrap()
+                .strip_prefix("Bearer ")
+                .unwrap();
+            let claims = base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(token.split('.').nth(1).unwrap())
+                .unwrap();
+            seen.lock()
+                .unwrap()
+                .push(serde_json::from_slice(&claims).unwrap());
+            axum::Json(serde_json::json!({ "unmarked": true }))
+        }),
+    ))
+    .await;
+    (addr, unmarked)
+}
+
+fn upgrading(slingshot: std::net::SocketAddr) -> World {
     let outbound = ReqwestHttp::new(HttpLimits {
         block_private_addresses: false,
         ..HttpLimits::default()
     })
     .unwrap();
-    let upgrade = World::pulling(Arc::new(outbound));
+    let upgrade = World::pulling(
+        Arc::new(outbound),
+        knot_atproto::Slingshot::new(format!("http://{slingshot}").parse().unwrap()).unwrap(),
+    );
     upgrade.layout.create(&repo_did()).unwrap();
     upgrade.register(
         &repo_did(),
@@ -157,9 +187,8 @@ async fn a_handover_replays_the_foster_chain_and_the_foster_keeps_hosting() {
     )
     .await;
 
-    let upgrade = upgrading();
-    let upgrade_addr = serve(&upgrade).await;
-    foster.publish_plc_knot(REPO, &format!("http://{upgrade_addr}"));
+    let (slingshot, unmarked) = serve_slingshot().await;
+    let upgrade = upgrading(slingshot);
     let foster_addr = serve_router(git_router(&foster)).await;
     let left = hand_over(&upgrade, foster_addr).await;
     assert!(left.is_none(), "the job finished: {left:?}");
@@ -192,6 +221,10 @@ async fn a_handover_replays_the_foster_chain_and_the_foster_keeps_hosting() {
             foster.state.index.owner_of(&repo_did()),
             knot_index::Resolved::Ready(Some(_))
         ),
-        "the foster still hosts the repo after the ack"
+        "the foster still hosts the repo after the import"
     );
+    let unmarked = unmarked.lock().unwrap();
+    assert_eq!(unmarked.len(), 1, "{unmarked:?}");
+    assert_eq!(unmarked[0]["iss"], REPO);
+    assert_eq!(unmarked[0]["lxm"], "org.tangled.foster.unmarkLiarAccount");
 }

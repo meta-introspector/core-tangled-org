@@ -368,7 +368,6 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     } else {
         foster_pull(&config)?
     };
-    let liar_hydrant = liar_pull(&config)?;
     let boot_width = config.social.foster_boot_width as usize;
     let sweep_width = config.atproto.plc_sweep_width as usize;
     let service_owner = config
@@ -670,8 +669,6 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         },
     };
     let ssh_proxy_protocol_from = config.ssh_proxy_protocol_from();
-    let foster_ack_skip_knot_service = config.social.foster_ack_skip_knot_service;
-    let foster_ack_skip_origin_checks = config.social.foster_ack_skip_origin_checks;
 
     let outbox = knot_xrpc::Outbox::open(
         &meta_path,
@@ -830,17 +827,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             route = knot_xrpc::foster::SEED_ROUTE,
             "serving the foster basic-auth seed route"
         );
-        if liar_hydrant.is_none() {
-            tracing::warn!(
-                "social.foster_liar_hydrant_url is empty, so every shadow this foster retires keeps the liar hydrant resolving these repos here"
-            );
-        }
-        knot_xrpc::foster::router(
-            Arc::clone(&xrpc_state),
-            foster_ack_skip_knot_service,
-            foster_ack_skip_origin_checks,
-            liar_hydrant.clone(),
-        )
+        knot_xrpc::foster::router(Arc::clone(&xrpc_state))
     });
     let base_router = write_routes
         .merge(knot_xrpc::router(Arc::clone(&xrpc_state)))
@@ -1106,26 +1093,12 @@ fn legacy_admin_secret(
 
 fn foster_pull(
     config: &knot_config::Validated,
-) -> anyhow::Result<Option<(knot_xrpc::handover::FosterKnot, knot_atproto::Slingshot)>> {
+) -> anyhow::Result<Option<knot_xrpc::handover::FosterKnot>> {
     let raw = config.social.foster_url.trim();
-    if raw.is_empty() {
-        return Ok(None);
-    }
-    let foster = knot_xrpc::handover::FosterKnot::new(raw)
-        .map_err(|error| anyhow::anyhow!(error).context("social.foster_url"))?;
-    let slingshot = knot_atproto::Slingshot::new(config.atproto.slingshot_endpoint.clone())
-        .context("atproto.slingshot_endpoint isn't a valid slingshot base URL")?;
-    Ok(Some((foster, slingshot)))
-}
-
-fn liar_pull(
-    config: &knot_config::Validated,
-) -> anyhow::Result<Option<knot_xrpc::foster::LiarHydrant>> {
-    let raw = config.social.foster_liar_hydrant_url.trim();
     (!raw.is_empty())
-        .then(|| knot_xrpc::foster::LiarHydrant::new(raw))
+        .then(|| knot_xrpc::handover::FosterKnot::new(raw))
         .transpose()
-        .map_err(|error| anyhow::anyhow!(error).context("social.foster_liar_hydrant_url"))
+        .map_err(|error| anyhow::anyhow!(error).context("social.foster_url"))
 }
 
 async fn request_crawls(
