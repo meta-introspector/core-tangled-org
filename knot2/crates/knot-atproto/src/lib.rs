@@ -14,7 +14,7 @@ pub use identity::{
 };
 pub use jwt::{
     JwtError, JwtNonce, MintExpiryError, RepoTokenExpiry, RepoTokenRequest, ServiceJwt,
-    mint_repo_token, mint_service_jwt, token_audience,
+    mint_repo_service_jwt, mint_repo_token, mint_service_jwt, token_audience,
 };
 pub use plc::{PDS_SERVICE_TYPE, RepoTarget, update_operation};
 pub use pointer::PointerReceipt;
@@ -319,6 +319,10 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
                 total: TotalQuota::new(MAX_SEEN_JTI),
             }),
         }
+    }
+
+    pub fn slingshot(&self) -> Option<&Slingshot> {
+        self.slingshot.as_ref()
     }
 
     pub fn with_dns(mut self, dns: Arc<dyn DnsTxtResolver>) -> Self {

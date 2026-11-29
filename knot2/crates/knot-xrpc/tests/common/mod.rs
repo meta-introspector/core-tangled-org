@@ -422,7 +422,7 @@ struct WorldSetup {
     policy: knot_types::ContributionPolicy,
     legacy_admin_secret: Option<knot_xrpc::legacy_admin::LegacyAdminSecret>,
     git_http: Option<Arc<dyn knot_runtime::HttpTransport>>,
-    liar: Option<knot_xrpc::foster::LiarHydrant>,
+    slingshot: knot_atproto::Slingshot,
     proxy_trust: knot_types::ProxyTrust,
 }
 
@@ -433,7 +433,10 @@ impl Default for WorldSetup {
             policy: knot_types::ContributionPolicy::Anyone,
             legacy_admin_secret: None,
             git_http: None,
-            liar: None,
+            slingshot: knot_atproto::Slingshot::new(
+                "https://index.tangled.network".parse().unwrap(),
+            )
+            .unwrap(),
             proxy_trust: knot_types::ProxyTrust::default(),
         }
     }
@@ -537,26 +540,14 @@ impl World {
         })
     }
 
-    pub fn fostering_liar(
-        secret: knot_xrpc::legacy_admin::LegacyAdminSecret,
-        liar: knot_xrpc::foster::LiarHydrant,
+    pub fn pulling(
+        git_http: Arc<dyn knot_runtime::HttpTransport>,
+        slingshot: knot_atproto::Slingshot,
     ) -> Self {
-        let limits = knot_runtime::HttpLimits {
-            block_private_addresses: false,
-            ..knot_runtime::HttpLimits::default()
-        };
-        Self::tailored(WorldSetup {
-            legacy_admin_secret: Some(secret),
-            git_http: Some(Arc::new(knot_runtime::ReqwestHttp::new(limits).unwrap())),
-            liar: Some(liar),
-            ..WorldSetup::default()
-        })
-    }
-
-    pub fn pulling(git_http: Arc<dyn knot_runtime::HttpTransport>) -> Self {
         Self::tailored(WorldSetup {
             admins: BTreeSet::from([owner()]),
             git_http: Some(git_http),
+            slingshot,
             ..WorldSetup::default()
         })
     }
@@ -609,7 +600,7 @@ impl World {
             policy,
             legacy_admin_secret,
             git_http,
-            liar,
+            slingshot,
             proxy_trust,
         } = setup;
         let dir = tempfile::tempdir().unwrap();
@@ -691,10 +682,7 @@ impl World {
             knot.clone(),
             knot_atproto::PlcDirectory::new(url::Url::parse("https://plc.directory/").unwrap())
                 .unwrap(),
-            Some(
-                knot_atproto::Slingshot::new("https://index.tangled.network".parse().unwrap())
-                    .unwrap(),
-            ),
+            Some(slingshot),
         ));
         let secrets = Arc::new(
             SealedStore::open(
@@ -807,12 +795,8 @@ impl World {
             &state.knot_service_url,
         );
         let router = match fostering {
-            true => knot_xrpc::router(Arc::clone(&state)).merge(knot_xrpc::foster::router(
-                Arc::clone(&state),
-                false,
-                false,
-                liar,
-            )),
+            true => knot_xrpc::router(Arc::clone(&state))
+                .merge(knot_xrpc::foster::router(Arc::clone(&state))),
             false => knot_xrpc::router(Arc::clone(&state)),
         }
         .route(
