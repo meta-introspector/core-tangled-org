@@ -179,7 +179,7 @@ impl SitesStore {
         }
     }
 
-    pub async fn select_claim_by_did(&self, did: &str) -> Result<Option<ClaimRow>, String> {
+    pub async fn select_active_claim_by_did(&self, did: &str) -> Result<Option<ClaimRow>, String> {
         match &self.inner {
             StoreInner::D1(db) => {
                 #[derive(serde::Deserialize)]
@@ -189,7 +189,7 @@ impl SitesStore {
                     deleted: Option<String>,
                 }
                 let stmt = db
-                    .prepare("SELECT did, domain, deleted FROM domain_claims WHERE did = ?")
+                    .prepare("SELECT did, domain, deleted FROM domain_claims WHERE did = ? AND deleted IS NULL")
                     .bind_refs(&[D1Type::Text(did)])
                     .map_err(|e| e.to_string())?;
                 Ok(stmt
@@ -207,7 +207,7 @@ impl SitesStore {
                     .lock()
                     .claims
                     .iter()
-                    .find(|c| c.did == did)
+                    .find(|c| c.did == did && c.deleted.is_none())
                     .map(|c| ClaimRow {
                         did: c.did.clone(),
                         domain: c.domain.clone(),
@@ -233,7 +233,7 @@ impl SitesStore {
                 if mem
                     .claims
                     .iter()
-                    .any(|c| c.did == did || c.domain == domain)
+                    .any(|c| (c.did == did && c.deleted.is_none()) || c.domain == domain)
                 {
                     return Err("UNIQUE constraint failed: domain_claims (did, domain)".to_string());
                 }
@@ -242,31 +242,6 @@ impl SitesStore {
                     domain: domain.into(),
                     deleted: None,
                 });
-                Ok(())
-            }
-        }
-    }
-
-    pub async fn undelete_claim(&self, did: &str, domain: &str) -> Result<(), String> {
-        match &self.inner {
-            StoreInner::D1(db) => {
-                db.prepare("UPDATE domain_claims SET deleted = NULL WHERE did = ? AND domain = ?")
-                    .bind_refs(&[D1Type::Text(did), D1Type::Text(domain)])
-                    .map_err(|e| e.to_string())?
-                    .run()
-                    .await
-                    .map_err(|e| e.to_string())?;
-                Ok(())
-            }
-            StoreInner::Mem(mem) => {
-                let mut mem = mem.lock();
-                if let Some(c) = mem
-                    .claims
-                    .iter_mut()
-                    .find(|c| c.did == did && c.domain == domain)
-                {
-                    c.deleted = None;
-                }
                 Ok(())
             }
         }
@@ -301,7 +276,7 @@ impl SitesStore {
         match &self.inner {
             StoreInner::D1(db) => {
                 let result = db
-                    .prepare("UPDATE domain_claims SET domain = ?, deleted = NULL WHERE did = ? AND domain = ?")
+                    .prepare("UPDATE domain_claims SET domain = ? WHERE did = ? AND domain = ? AND deleted IS NULL")
                     .bind_refs(&[D1Type::Text(domain), D1Type::Text(did), D1Type::Text(from)])
                     .map_err(|e| e.to_string())?
                     .run()
@@ -318,11 +293,10 @@ impl SitesStore {
                 match mem
                     .claims
                     .iter_mut()
-                    .find(|c| c.did == did && c.domain == from)
+                    .find(|c| c.did == did && c.domain == from && c.deleted.is_none())
                 {
                     Some(row) => {
                         row.domain = domain.into();
-                        row.deleted = None;
                         Ok(1)
                     }
                     None => Ok(0),
@@ -451,7 +425,7 @@ where
     }
     if !is_handle_domain(domain) {
         let rights = match store
-            .select_claim_by_did(did)
+            .select_active_claim_by_did(did)
             .await
             .map_err(ClaimError::Store)?
         {
@@ -474,7 +448,7 @@ where
 
     // a renamed account's leftover handle shouldn't block claiming their new one
     let rights = match store
-        .select_claim_by_did(did)
+        .select_active_claim_by_did(did)
         .await
         .map_err(ClaimError::Store)?
     {
@@ -689,21 +663,11 @@ async fn claim_once(
         .await
         .map_err(ClaimError::Store)?
     {
-        if domain_row.did == did {
-            match &domain_row.deleted {
-                None => return Ok(()),
-                Some(deleted) => {
-                    if now.signed_duration_since(parse_deleted(deleted)?) < cooldown {
-                        return Err(ClaimError::DomainCooldown);
-                    }
-                    store
-                        .undelete_claim(did, domain)
-                        .await
-                        .map_err(ClaimError::Store)?;
-                    return Ok(());
-                }
-            }
+        if domain_row.did == did && domain_row.deleted.is_none() {
+            return Ok(());
         }
+        // a released row is cleared the same way whoever released it, and the
+        // account's claim is then written fresh below
         match &domain_row.deleted {
             // clear squatted handle rows if the zone vouches for the caller
             None if !rights.vouched() => return Err(ClaimError::DomainTaken),
@@ -740,30 +704,13 @@ async fn claim_once(
     }
 
     if let Some(did_row) = store
-        .select_claim_by_did(did)
+        .select_active_claim_by_did(did)
         .await
         .map_err(ClaimError::Store)?
     {
-        // switching overwrites the tombstone, so cooldown has to finish first
-        let Some(released) = did_row.deleted.as_deref() else {
-            if rights.replaces_stale() {
-                if store
-                    .switch_claim(did, &did_row.domain, domain)
-                    .await
-                    .map_err(ClaimError::Store)?
-                    == 0
-                {
-                    return Err(ClaimError::Store(format!(
-                        "the row for {} changed while it was being replaced",
-                        did
-                    )));
-                }
-                return Ok(());
-            }
+        // released rows stay behind as tombstones, so only an active claim is in the way
+        if !rights.replaces_stale() {
             return Err(ClaimError::AlreadyClaimed);
-        };
-        if now.signed_duration_since(parse_deleted(released)?) < cooldown {
-            return Err(ClaimError::DomainCooldown);
         }
         if store
             .switch_claim(did, &did_row.domain, domain)
@@ -772,7 +719,7 @@ async fn claim_once(
             == 0
         {
             return Err(ClaimError::Store(format!(
-                "the row for {} changed while it was switching domains",
+                "the row for {} changed while it was being replaced",
                 did
             )));
         }
@@ -830,7 +777,7 @@ mod tests {
             .await
             .unwrap();
         let row = store
-            .select_claim_by_did("did:alice")
+            .select_active_claim_by_did("did:alice")
             .await
             .unwrap()
             .unwrap();
@@ -856,7 +803,7 @@ mod tests {
             .await
             .unwrap();
         let row = store
-            .select_claim_by_did("did:alice")
+            .select_active_claim_by_did("did:alice")
             .await
             .unwrap()
             .unwrap();
@@ -906,7 +853,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_release_inside_the_cooldown_keeps_the_released_domain_reserved() {
+    async fn a_release_puts_only_that_domain_on_cooldown() {
         let store = SitesStore::mem();
         claim_site_name(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io", TLDS)
             .await
@@ -917,22 +864,75 @@ mod tests {
                 .unwrap()
         );
 
-        let err = claim_site_name(&store, t(2026, 1, 3), "did:alice", "blog.tngl.io", TLDS)
+        claim_site_name(&store, t(2026, 1, 3), "did:alice", "blog.tngl.io", TLDS)
             .await
-            .unwrap_err();
-        assert_eq!(err, ClaimError::DomainCooldown);
-        let row = store
-            .select_claim_by_did("did:alice")
+            .unwrap();
+        assert_eq!(
+            active_domain(&store, "did:alice").await.as_deref(),
+            Some("blog.tngl.io")
+        );
+        let tombstone = store
+            .select_claim_by_domain("alice.tngl.io")
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(row.domain, "alice.tngl.io");
-        assert!(row.deleted.is_some());
+        assert_eq!(tombstone.did, "did:alice");
+        assert!(tombstone.deleted.is_some());
 
         let err = claim_site_name(&store, t(2026, 1, 3), "did:bob", "alice.tngl.io", TLDS)
             .await
             .unwrap_err();
         assert_eq!(err, ClaimError::DomainCooldown);
+        let err = claim_site_name(&store, t(2026, 1, 3), "did:alice", "alice.tngl.io", TLDS)
+            .await
+            .unwrap_err();
+        assert_eq!(err, ClaimError::DomainCooldown);
+    }
+
+    #[tokio::test]
+    async fn a_second_release_inside_the_cooldown_keeps_both_domains_reserved() {
+        let store = SitesStore::mem();
+        for (day, domain) in [(1, "one.tngl.io"), (2, "two.tngl.io")] {
+            claim_site_name(&store, t(2026, 1, day), "did:alice", domain, TLDS)
+                .await
+                .unwrap();
+            assert!(
+                release(&store, t(2026, 1, day), "did:alice", domain)
+                    .await
+                    .unwrap()
+            );
+        }
+        claim_site_name(&store, t(2026, 1, 3), "did:alice", "three.tngl.io", TLDS)
+            .await
+            .unwrap();
+        for domain in ["one.tngl.io", "two.tngl.io"] {
+            let err = claim_site_name(&store, t(2026, 1, 3), "did:bob", domain, TLDS)
+                .await
+                .unwrap_err();
+            assert_eq!(err, ClaimError::DomainCooldown);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_active_claim_still_blocks_a_second_one_after_an_old_release() {
+        let store = SitesStore::mem();
+        claim_site_name(&store, t(2026, 1, 1), "did:alice", "old.tngl.io", TLDS)
+            .await
+            .unwrap();
+        release(&store, t(2026, 1, 1), "did:alice", "old.tngl.io")
+            .await
+            .unwrap();
+        claim_site_name(&store, t(2026, 1, 2), "did:alice", "new.tngl.io", TLDS)
+            .await
+            .unwrap();
+        let err = claim_site_name(&store, t(2026, 1, 3), "did:alice", "other.tngl.io", TLDS)
+            .await
+            .unwrap_err();
+        assert_eq!(err, ClaimError::AlreadyClaimed);
+        let err = claim_site_name(&store, t(2026, 3, 1), "did:alice", "old.tngl.io", TLDS)
+            .await
+            .unwrap_err();
+        assert_eq!(err, ClaimError::AlreadyClaimed);
     }
 
     #[tokio::test]
@@ -950,7 +950,7 @@ mod tests {
             .await
             .unwrap();
         let row = store
-            .select_claim_by_did("did:alice")
+            .select_active_claim_by_did("did:alice")
             .await
             .unwrap()
             .unwrap();
@@ -1139,7 +1139,7 @@ mod tests {
         assert_eq!(row.did, "did:victim");
         assert_eq!(row.deleted, None);
         assert_eq!(
-            store.select_claim_by_did("did:squatter").await.unwrap(),
+            store.select_active_claim_by_did("did:squatter").await.unwrap(),
             None
         );
     }
@@ -1199,7 +1199,7 @@ mod tests {
         .unwrap();
 
         let row = store
-            .select_claim_by_did("did:alice")
+            .select_active_claim_by_did("did:alice")
             .await
             .unwrap()
             .unwrap();
@@ -1251,7 +1251,7 @@ mod tests {
         assert_eq!(err, ClaimError::AlreadyClaimed);
         assert_eq!(
             store
-                .select_claim_by_did("did:alice")
+                .select_active_claim_by_did("did:alice")
                 .await
                 .unwrap()
                 .unwrap()
@@ -1799,7 +1799,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(err, ClaimError::DomainPermanent);
         let row = store
-            .select_claim_by_did("did:alice")
+            .select_active_claim_by_did("did:alice")
             .await
             .unwrap()
             .unwrap();

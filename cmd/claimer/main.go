@@ -188,28 +188,22 @@ func main() {
 	}
 }
 
+// released rows stay behind as tombstones, so the INSERT OR IGNORE that
+// follows writes a fresh row whenever the account holds no active claim
 func writeClaimSQL(b *strings.Builder, did, handle string) {
 	cutoff := "strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-30 days')"
 	b.WriteString("UPDATE domain_claims SET deleted = NULL WHERE domain = ")
 	b.WriteString(emit.Esc(handle))
 	b.WriteString(" AND did = ")
 	b.WriteString(emit.Esc(did))
-	b.WriteString(" AND deleted IS NOT NULL;\n")
+	b.WriteString(" AND deleted IS NOT NULL AND NOT EXISTS (SELECT 1 FROM domain_claims WHERE did = ")
+	b.WriteString(emit.Esc(did))
+	b.WriteString(" AND deleted IS NULL);\n")
 
 	b.WriteString("DELETE FROM domain_claims WHERE domain = ")
 	b.WriteString(emit.Esc(handle))
 	b.WriteString(" AND did != ")
 	b.WriteString(emit.Esc(did))
-	b.WriteString(" AND deleted IS NOT NULL AND deleted < ")
-	b.WriteString(cutoff)
-	b.WriteString(";\n")
-
-	b.WriteString("UPDATE domain_claims SET domain = ")
-	b.WriteString(emit.Esc(handle))
-	b.WriteString(", deleted = NULL WHERE did = ")
-	b.WriteString(emit.Esc(did))
-	b.WriteString(" AND domain != ")
-	b.WriteString(emit.Esc(handle))
 	b.WriteString(" AND deleted IS NOT NULL AND deleted < ")
 	b.WriteString(cutoff)
 	b.WriteString(";\n")
