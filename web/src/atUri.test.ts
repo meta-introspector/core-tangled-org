@@ -31,6 +31,7 @@ const records: Record<string, object> = {
 		replyTo: ref(uri(repo, comment, "parent"))
 	},
 	[uri(actor, comment, "reply")]: { subject: ref(note) },
+	[uri(repo, comment, "bare")]: { subject: { uri: pull } },
 	[uri(actor, star, "repo")]: { subject: { $type: `${star}#repo`, identity: repo } },
 	[uri(actor, star, "note")]: { subject: { $type: `${star}#record`, record: ref(note) } }
 };
@@ -126,6 +127,7 @@ it.each([
 	[pull, `${base}/pulls/pull/latest`],
 	[uri(repo, patch, "v2"), `/${actor}/fern/pulls/pull/1`],
 	[uri(repo, comment, "reply"), `${base}/pulls/pull/latest#comment-reply`],
+	[uri(repo, comment, "bare"), `${base}/pulls/pull/latest#comment-bare`],
 	[uri(actor, comment, "reply"), `/strings/${actor}/note#comment-reply`],
 	[uri(actor, star, "note"), `/strings/${actor}/note`],
 	[uri(actor, star, "repo"), base]

@@ -160,10 +160,12 @@ const destination = async (
 			const path = repoPath(owner, name);
 			return version < 0 || !path ? null : `${path}/pulls/${record.ticket}/${version}`;
 		}
-		case "org.tangled.feed.comment":
-			return record.subject?.$type === "com.atproto.repo.strongRef"
-				? subjectPath(ctx, record.subject.uri, rkey)
+		case "org.tangled.feed.comment": {
+			const subject = record.subject as { $type?: string; uri?: unknown } | undefined;
+			return !subject?.$type || subject.$type === "com.atproto.repo.strongRef"
+				? subjectPath(ctx, subject?.uri, rkey)
 				: null;
+		}
 		default:
 			return null;
 	}
