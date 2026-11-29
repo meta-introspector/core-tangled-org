@@ -243,6 +243,7 @@ async fn foster_functionality_doesnt_activate_if_no_secret() {
             "atproto-firehose",
             "knot-repo-token-mint",
             "knot-social-writes",
+            "tfm",
         ]),
         "no foster secret means same capabilities as default knot"
     );
@@ -278,6 +279,7 @@ async fn a_fostering_knot_says_so_in_its_capabilities() {
             "atproto-firehose",
             "knot-repo-token-mint",
             "knot-social-writes",
+            "tfm",
             "knot-foster",
         ]),
         "foster secret set means knot-foster in capabilities"
