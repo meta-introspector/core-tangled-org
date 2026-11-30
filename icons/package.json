@@ -1,0 +1,17 @@
+{
+  "name": "@tangled/icons",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "files": [
+    "svg",
+    "manifest.json"
+  ],
+  "exports": {
+    "./svg/*": "./svg/*",
+    "./manifest.json": "./manifest.json"
+  },
+  "scripts": {
+    "build": "node build.mjs"
+  }
+}

@@ -1,0 +1,1988 @@
+[
+  {
+    "name": "archive",
+    "title": "Archive",
+    "tags": [
+      "archive",
+      "zip",
+      "tarball"
+    ]
+  },
+  {
+    "name": "arrow-down",
+    "title": "Move down",
+    "tags": [
+      "down",
+      "descend",
+      "load more"
+    ]
+  },
+  {
+    "name": "arrow-down-left",
+    "title": "Arrow down left",
+    "tags": [
+      "incoming",
+      "received",
+      "vouch direction"
+    ]
+  },
+  {
+    "name": "arrow-down-right",
+    "title": "Arrow down right",
+    "tags": [
+      "outgoing",
+      "given",
+      "agent direction"
+    ]
+  },
+  {
+    "name": "arrow-down-to-line",
+    "title": "Scroll to end",
+    "tags": [
+      "jump to end",
+      "latest",
+      "bottom of logs"
+    ]
+  },
+  {
+    "name": "arrow-left",
+    "title": "Back",
+    "tags": [
+      "back",
+      "return"
+    ]
+  },
+  {
+    "name": "arrow-right",
+    "title": "Go to",
+    "tags": [
+      "continue",
+      "go",
+      "next step",
+      "proceed"
+    ]
+  },
+  {
+    "name": "arrow-up",
+    "title": "Move up",
+    "tags": [
+      "up",
+      "ascend",
+      "scroll top"
+    ]
+  },
+  {
+    "name": "arrow-up-right",
+    "title": "Open external",
+    "tags": [
+      "external link",
+      "open in new tab",
+      "visit"
+    ]
+  },
+  {
+    "name": "at",
+    "title": "Mention",
+    "tags": [
+      "mention",
+      "handle",
+      "at"
+    ]
+  },
+  {
+    "name": "at-record",
+    "title": "AT record",
+    "tags": [
+      "at uri",
+      "record",
+      "atproto"
+    ]
+  },
+  {
+    "name": "attestation",
+    "title": "Attestation",
+    "tags": [
+      "attestation",
+      "provenance",
+      "signed build"
+    ]
+  },
+  {
+    "name": "bell",
+    "title": "Notification",
+    "tags": [
+      "notifications",
+      "alerts"
+    ]
+  },
+  {
+    "name": "bell-off",
+    "title": "Unsubscribe",
+    "tags": [
+      "unsubscribe",
+      "unwatch",
+      "mute"
+    ]
+  },
+  {
+    "name": "bell-plus",
+    "title": "Subscribe",
+    "tags": [
+      "subscribe",
+      "watch",
+      "follow thread"
+    ]
+  },
+  {
+    "name": "bluesky",
+    "title": "Bluesky",
+    "tags": [
+      "bluesky"
+    ],
+    "brand": true
+  },
+  {
+    "name": "bold",
+    "title": "Bold",
+    "tags": [
+      "bold",
+      "strong"
+    ]
+  },
+  {
+    "name": "book",
+    "title": "Repository",
+    "tags": [
+      "repository",
+      "repo",
+      "project"
+    ]
+  },
+  {
+    "name": "book-plus",
+    "title": "New repository",
+    "tags": [
+      "new repository",
+      "create repo"
+    ]
+  },
+  {
+    "name": "bot",
+    "title": "Bot",
+    "tags": [
+      "bot",
+      "automation",
+      "agent"
+    ]
+  },
+  {
+    "name": "branch",
+    "title": "Branch",
+    "tags": [
+      "branch",
+      "ref",
+      "git branch"
+    ]
+  },
+  {
+    "name": "building",
+    "title": "Organization",
+    "tags": [
+      "organization",
+      "org",
+      "team"
+    ]
+  },
+  {
+    "name": "calendar",
+    "title": "Calendar",
+    "tags": [
+      "date",
+      "day",
+      "scheduled"
+    ]
+  },
+  {
+    "name": "camera",
+    "title": "Camera",
+    "tags": [
+      "avatar",
+      "photo"
+    ]
+  },
+  {
+    "name": "check",
+    "title": "Confirm",
+    "tags": [
+      "check",
+      "done",
+      "confirm",
+      "select",
+      "ok"
+    ]
+  },
+  {
+    "name": "check-double",
+    "title": "Confirm all",
+    "tags": [
+      "read all",
+      "check all",
+      "mark all"
+    ]
+  },
+  {
+    "name": "chevron-down",
+    "title": "Expand",
+    "tags": [
+      "expand",
+      "open",
+      "dropdown",
+      "disclosure"
+    ]
+  },
+  {
+    "name": "chevron-left",
+    "title": "Previous",
+    "tags": [
+      "previous",
+      "back"
+    ]
+  },
+  {
+    "name": "chevron-right",
+    "title": "Next",
+    "tags": [
+      "next",
+      "forward",
+      "enter",
+      "disclosure"
+    ]
+  },
+  {
+    "name": "chevron-up",
+    "title": "Collapse",
+    "tags": [
+      "collapse",
+      "up",
+      "less"
+    ]
+  },
+  {
+    "name": "clock",
+    "title": "Time",
+    "tags": [
+      "time",
+      "duration",
+      "when"
+    ]
+  },
+  {
+    "name": "clone",
+    "title": "Clone",
+    "tags": [
+      "clone",
+      "checkout",
+      "get code"
+    ]
+  },
+  {
+    "name": "clone-drive",
+    "title": "Clone, drive",
+    "tags": [
+      "clone",
+      "download repository"
+    ],
+    "alternative": true
+  },
+  {
+    "name": "clone-folder",
+    "title": "Clone, folder",
+    "tags": [
+      "clone",
+      "download repository"
+    ],
+    "alternative": true
+  },
+  {
+    "name": "code",
+    "title": "Code",
+    "tags": [
+      "code",
+      "source",
+      "languages"
+    ]
+  },
+  {
+    "name": "codeberg",
+    "title": "Codeberg",
+    "tags": [
+      "codeberg",
+      "forgejo"
+    ],
+    "brand": true
+  },
+  {
+    "name": "commit",
+    "title": "Commit",
+    "tags": [
+      "commit",
+      "revision",
+      "sha"
+    ]
+  },
+  {
+    "name": "commits",
+    "title": "Commit log",
+    "tags": [
+      "commits",
+      "history",
+      "log"
+    ]
+  },
+  {
+    "name": "compare",
+    "title": "Compare",
+    "tags": [
+      "compare",
+      "diff two refs",
+      "interdiff"
+    ]
+  },
+  {
+    "name": "compass",
+    "title": "Explore",
+    "tags": [
+      "explore",
+      "discover"
+    ]
+  },
+  {
+    "name": "copy",
+    "title": "Copy",
+    "tags": [
+      "copy",
+      "duplicate",
+      "clipboard"
+    ]
+  },
+  {
+    "name": "cross",
+    "title": "Close",
+    "tags": [
+      "close",
+      "dismiss",
+      "cancel",
+      "clear",
+      "x"
+    ]
+  },
+  {
+    "name": "cross-small",
+    "title": "Remove from list",
+    "tags": [
+      "remove",
+      "unassign",
+      "detach",
+      "x"
+    ]
+  },
+  {
+    "name": "crosshair",
+    "title": "Crosshair",
+    "tags": [
+      "target",
+      "locate",
+      "focus"
+    ],
+    "alternative": true
+  },
+  {
+    "name": "default-branch",
+    "title": "Default branch",
+    "tags": [
+      "default branch",
+      "main branch"
+    ]
+  },
+  {
+    "name": "default-branch-line",
+    "title": "Default branch, line with star",
+    "tags": [
+      "default branch",
+      "main branch"
+    ],
+    "alternative": true
+  },
+  {
+    "name": "deploy",
+    "title": "Deploy",
+    "tags": [
+      "deploy",
+      "release",
+      "ship"
+    ]
+  },
+  {
+    "name": "diamond-alert",
+    "title": "Diamond",
+    "tags": [
+      "error",
+      "warning",
+      "alert"
+    ],
+    "alternative": true
+  },
+  {
+    "name": "diff",
+    "title": "Diff",
+    "tags": [
+      "diff",
+      "changes",
+      "files changed"
+    ]
+  },
+  {
+    "name": "diff-split",
+    "title": "Split diff",
+    "tags": [
+      "split view",
+      "side by side"
+    ]
+  },
+  {
+    "name": "diff-unified",
+    "title": "Unified diff",
+    "tags": [
+      "unified view",
+      "inline diff"
+    ]
+  },
+  {
+    "name": "dolly-check",
+    "title": "Dolly check",
+    "tags": [
+      "tangled verified"
+    ],
+    "brand": true
+  },
+  {
+    "name": "dolly-check-outline",
+    "title": "Dolly check outline",
+    "tags": [
+      "tangled verified",
+      "outline"
+    ],
+    "brand": true
+  },
+  {
+    "name": "dot-badge",
+    "title": "Unread",
+    "tags": [
+      "unread",
+      "new"
+    ]
+  },
+  {
+    "name": "download",
+    "title": "Download",
+    "tags": [
+      "download",
+      "save file",
+      "export"
+    ]
+  },
+  {
+    "name": "ellipsis",
+    "title": "More",
+    "tags": [
+      "more",
+      "menu",
+      "overflow",
+      "actions"
+    ]
+  },
+  {
+    "name": "ellipsis-vertical",
+    "title": "More vertical",
+    "tags": [
+      "more",
+      "row menu",
+      "overflow"
+    ]
+  },
+  {
+    "name": "envelope",
+    "title": "Email",
+    "tags": [
+      "email",
+      "mail",
+      "address"
+    ]
+  },
+  {
+    "name": "envelope-check",
+    "title": "Email verified",
+    "tags": [
+      "email verified",
+      "confirmed address"
+    ]
+  },
+  {
+    "name": "envelope-open",
+    "title": "Read message",
+    "tags": [
+      "mark as read",
+      "read"
+    ]
+  },
+  {
+    "name": "eye",
+    "title": "Show",
+    "tags": [
+      "view",
+      "preview",
+      "show",
+      "rendered"
+    ]
+  },
+  {
+    "name": "eye-active",
+    "title": "Show active",
+    "tags": [
+      "watching",
+      "preview on",
+      "shown"
+    ]
+  },
+  {
+    "name": "eye-off",
+    "title": "Hide",
+    "tags": [
+      "hide",
+      "hidden"
+    ]
+  },
+  {
+    "name": "file",
+    "title": "File",
+    "tags": [
+      "file",
+      "document"
+    ]
+  },
+  {
+    "name": "file-added",
+    "title": "File added",
+    "tags": [
+      "file added",
+      "new file",
+      "diff"
+    ]
+  },
+  {
+    "name": "file-changed",
+    "title": "File changed",
+    "tags": [
+      "file changed",
+      "modified",
+      "diff"
+    ]
+  },
+  {
+    "name": "file-code",
+    "title": "Code file",
+    "tags": [
+      "source file",
+      "code file"
+    ]
+  },
+  {
+    "name": "file-deleted",
+    "title": "File deleted",
+    "tags": [
+      "file deleted",
+      "removed file",
+      "diff"
+    ]
+  },
+  {
+    "name": "file-renamed",
+    "title": "File renamed",
+    "tags": [
+      "file renamed",
+      "moved file",
+      "diff"
+    ]
+  },
+  {
+    "name": "file-renamed-field",
+    "title": "File renamed, name field",
+    "tags": [
+      "file renamed",
+      "moved file",
+      "diff"
+    ],
+    "alternative": true
+  },
+  {
+    "name": "file-symlink",
+    "title": "Symbolic link",
+    "tags": [
+      "symlink",
+      "link to file"
+    ]
+  },
+  {
+    "name": "file-warning",
+    "title": "File warning",
+    "tags": [
+      "sensitive file",
+      "needs approval"
+    ]
+  },
+  {
+    "name": "filter",
+    "title": "Filter",
+    "tags": [
+      "filter",
+      "narrow",
+      "refine"
+    ]
+  },
+  {
+    "name": "flag",
+    "title": "Report",
+    "tags": [
+      "report",
+      "flag",
+      "moderation"
+    ]
+  },
+  {
+    "name": "floppy",
+    "title": "Save",
+    "tags": [
+      "save",
+      "store",
+      "keep"
+    ]
+  },
+  {
+    "name": "floppy-tilted",
+    "title": "Tilted save",
+    "tags": [
+      "save",
+      "store"
+    ],
+    "alternative": true
+  },
+  {
+    "name": "fold",
+    "title": "Fold",
+    "tags": [
+      "collapse lines",
+      "hide lines"
+    ]
+  },
+  {
+    "name": "folder",
+    "title": "Folder",
+    "tags": [
+      "folder",
+      "directory"
+    ]
+  },
+  {
+    "name": "folder-submodule",
+    "title": "Submodule",
+    "tags": [
+      "submodule",
+      "nested repository"
+    ]
+  },
+  {
+    "name": "fork",
+    "title": "Fork",
+    "tags": [
+      "fork",
+      "copy repository"
+    ]
+  },
+  {
+    "name": "gear",
+    "title": "Settings",
+    "tags": [
+      "settings",
+      "preferences",
+      "configure"
+    ]
+  },
+  {
+    "name": "github",
+    "title": "GitHub",
+    "tags": [
+      "github"
+    ],
+    "brand": true
+  },
+  {
+    "name": "gitlab",
+    "title": "GitLab",
+    "tags": [
+      "gitlab"
+    ],
+    "brand": true
+  },
+  {
+    "name": "globe",
+    "title": "Website",
+    "tags": [
+      "website",
+      "homepage",
+      "web"
+    ]
+  },
+  {
+    "name": "grid",
+    "title": "Grid view",
+    "tags": [
+      "grid",
+      "layout",
+      "cards"
+    ]
+  },
+  {
+    "name": "grip",
+    "title": "Drag",
+    "tags": [
+      "drag",
+      "reorder",
+      "handle"
+    ]
+  },
+  {
+    "name": "hammer",
+    "title": "Hammer",
+    "tags": [
+      "moderate",
+      "take action",
+      "ban"
+    ]
+  },
+  {
+    "name": "hash",
+    "title": "Hash",
+    "tags": [
+      "topic",
+      "hashtag",
+      "number"
+    ]
+  },
+  {
+    "name": "heading",
+    "title": "Heading",
+    "tags": [
+      "heading",
+      "title"
+    ]
+  },
+  {
+    "name": "heading-1",
+    "title": "Heading 1",
+    "tags": [
+      "heading level 1",
+      "title"
+    ]
+  },
+  {
+    "name": "heading-2",
+    "title": "Heading 2",
+    "tags": [
+      "heading level 2"
+    ]
+  },
+  {
+    "name": "heading-3",
+    "title": "Heading 3",
+    "tags": [
+      "heading level 3"
+    ]
+  },
+  {
+    "name": "history",
+    "title": "History",
+    "tags": [
+      "history",
+      "log",
+      "timeline of changes"
+    ]
+  },
+  {
+    "name": "home",
+    "title": "Home",
+    "tags": [
+      "home",
+      "landing"
+    ],
+    "alternative": true
+  },
+  {
+    "name": "identity",
+    "title": "Identity",
+    "tags": [
+      "identity",
+      "did",
+      "account"
+    ]
+  },
+  {
+    "name": "image",
+    "title": "Image",
+    "tags": [
+      "image",
+      "picture",
+      "media"
+    ]
+  },
+  {
+    "name": "image-plus",
+    "title": "Attach image",
+    "tags": [
+      "attach image",
+      "add picture"
+    ]
+  },
+  {
+    "name": "inbox",
+    "title": "Inbox",
+    "tags": [
+      "inbox",
+      "all caught up"
+    ]
+  },
+  {
+    "name": "info",
+    "title": "Info",
+    "tags": [
+      "info",
+      "about",
+      "details"
+    ]
+  },
+  {
+    "name": "issue",
+    "title": "Issue",
+    "tags": [
+      "issue",
+      "ticket",
+      "bug",
+      "open"
+    ]
+  },
+  {
+    "name": "issue-closed",
+    "title": "Issue closed",
+    "tags": [
+      "closed",
+      "not planned",
+      "won't fix"
+    ]
+  },
+  {
+    "name": "issue-done",
+    "title": "Issue completed",
+    "tags": [
+      "completed",
+      "resolved",
+      "fixed"
+    ]
+  },
+  {
+    "name": "italic",
+    "title": "Italic",
+    "tags": [
+      "italic",
+      "emphasis"
+    ]
+  },
+  {
+    "name": "key",
+    "title": "SSH key",
+    "tags": [
+      "ssh key",
+      "public key"
+    ]
+  },
+  {
+    "name": "knot",
+    "title": "Knot",
+    "tags": [
+      "knot",
+      "git server",
+      "host"
+    ]
+  },
+  {
+    "name": "knot-trefoil",
+    "title": "Knot, trefoil",
+    "tags": [
+      "knot",
+      "server",
+      "host"
+    ],
+    "alternative": true
+  },
+  {
+    "name": "label",
+    "title": "Label",
+    "tags": [
+      "label",
+      "category",
+      "issue label"
+    ]
+  },
+  {
+    "name": "label-plus",
+    "title": "Add label",
+    "tags": [
+      "add label",
+      "edit labels"
+    ]
+  },
+  {
+    "name": "link",
+    "title": "Link",
+    "tags": [
+      "link",
+      "url",
+      "permalink"
+    ]
+  },
+  {
+    "name": "link-broken",
+    "title": "Unlink",
+    "tags": [
+      "unlink",
+      "disconnect",
+      "detach"
+    ]
+  },
+  {
+    "name": "list",
+    "title": "List",
+    "tags": [
+      "list",
+      "bullets"
+    ]
+  },
+  {
+    "name": "list-ordered",
+    "title": "Ordered list",
+    "tags": [
+      "numbered list"
+    ]
+  },
+  {
+    "name": "list-todo",
+    "title": "Task list",
+    "tags": [
+      "task list",
+      "checklist"
+    ]
+  },
+  {
+    "name": "lock",
+    "title": "Private",
+    "tags": [
+      "private",
+      "locked",
+      "secure"
+    ]
+  },
+  {
+    "name": "magnifying-glass",
+    "title": "Search",
+    "tags": [
+      "search",
+      "find",
+      "lookup"
+    ]
+  },
+  {
+    "name": "magnifying-glass-code",
+    "title": "Search code",
+    "tags": [
+      "code search",
+      "grep"
+    ]
+  },
+  {
+    "name": "magnifying-glass-cross",
+    "title": "No results",
+    "tags": [
+      "no results",
+      "nothing found"
+    ]
+  },
+  {
+    "name": "map",
+    "title": "Folded map",
+    "tags": [
+      "map",
+      "location",
+      "directions"
+    ],
+    "alternative": true
+  },
+  {
+    "name": "map-pin",
+    "title": "Location",
+    "tags": [
+      "location",
+      "place"
+    ]
+  },
+  {
+    "name": "map-pin-shadow",
+    "title": "Pin and shadow",
+    "tags": [
+      "location",
+      "place"
+    ],
+    "alternative": true
+  },
+  {
+    "name": "mark-merged",
+    "title": "Mark as merged",
+    "tags": [
+      "mark as merged",
+      "merged manually"
+    ]
+  },
+  {
+    "name": "megaphone",
+    "title": "Announcement",
+    "tags": [
+      "announcement",
+      "news"
+    ]
+  },
+  {
+    "name": "menu",
+    "title": "Menu",
+    "tags": [
+      "menu",
+      "navigation",
+      "hamburger"
+    ]
+  },
+  {
+    "name": "merge",
+    "title": "Merge",
+    "tags": [
+      "merge",
+      "merged"
+    ]
+  },
+  {
+    "name": "merge-commit",
+    "title": "Merge commit",
+    "tags": [
+      "merge commit",
+      "merge"
+    ]
+  },
+  {
+    "name": "minus",
+    "title": "Subtract",
+    "tags": [
+      "minus",
+      "remove",
+      "decrease",
+      "collapse"
+    ]
+  },
+  {
+    "name": "monitor",
+    "title": "Theme system",
+    "tags": [
+      "system theme"
+    ]
+  },
+  {
+    "name": "moon",
+    "title": "Theme dark",
+    "tags": [
+      "dark theme"
+    ]
+  },
+  {
+    "name": "octagon-alert",
+    "title": "Error",
+    "tags": [
+      "error",
+      "failure",
+      "problem"
+    ]
+  },
+  {
+    "name": "octagon-alert-sharp",
+    "title": "Octagon, exclamation",
+    "tags": [
+      "error",
+      "stop",
+      "alert"
+    ],
+    "alternative": true
+  },
+  {
+    "name": "orbit-dot",
+    "title": "Dot above the orbit",
+    "tags": [
+      "string",
+      "snippet",
+      "orbit"
+    ],
+    "alternative": true
+  },
+  {
+    "name": "overview",
+    "title": "Overview",
+    "tags": [
+      "overview",
+      "summary",
+      "landing tab"
+    ]
+  },
+  {
+    "name": "owner",
+    "title": "Owner",
+    "tags": [
+      "owner",
+      "maintainer",
+      "admin"
+    ]
+  },
+  {
+    "name": "panel-bottom-close",
+    "title": "Panel bottom close",
+    "tags": [
+      "hide bottom panel"
+    ]
+  },
+  {
+    "name": "panel-bottom-open",
+    "title": "Panel bottom open",
+    "tags": [
+      "show bottom panel"
+    ]
+  },
+  {
+    "name": "panel-left-close",
+    "title": "Panel left close",
+    "tags": [
+      "hide sidebar"
+    ]
+  },
+  {
+    "name": "panel-left-open",
+    "title": "Panel left open",
+    "tags": [
+      "show sidebar",
+      "expand panel"
+    ]
+  },
+  {
+    "name": "panel-right-close",
+    "title": "Panel right close",
+    "tags": [
+      "hide details panel"
+    ]
+  },
+  {
+    "name": "panel-right-open",
+    "title": "Panel right open",
+    "tags": [
+      "show details panel"
+    ]
+  },
+  {
+    "name": "panel-top-close",
+    "title": "Panel top close",
+    "tags": [
+      "hide top panel"
+    ]
+  },
+  {
+    "name": "panel-top-open",
+    "title": "Panel top open",
+    "tags": [
+      "show top panel"
+    ]
+  },
+  {
+    "name": "password",
+    "title": "Password",
+    "tags": [
+      "password",
+      "secret phrase"
+    ]
+  },
+  {
+    "name": "patch",
+    "title": "Patch",
+    "tags": [
+      "patch",
+      "diff",
+      "change"
+    ]
+  },
+  {
+    "name": "pencil",
+    "title": "Edit",
+    "tags": [
+      "edit",
+      "rename",
+      "write",
+      "change"
+    ]
+  },
+  {
+    "name": "people",
+    "title": "Users",
+    "tags": [
+      "followers",
+      "members",
+      "group"
+    ]
+  },
+  {
+    "name": "person",
+    "title": "User",
+    "tags": [
+      "user",
+      "profile",
+      "account"
+    ]
+  },
+  {
+    "name": "person-arrow",
+    "title": "Assign",
+    "tags": [
+      "assign",
+      "assigned",
+      "hand over"
+    ]
+  },
+  {
+    "name": "person-minus",
+    "title": "Unfollow",
+    "tags": [
+      "unfollow",
+      "remove person"
+    ]
+  },
+  {
+    "name": "person-pencil",
+    "title": "Edit profile",
+    "tags": [
+      "edit profile",
+      "finish setup"
+    ]
+  },
+  {
+    "name": "person-plus",
+    "title": "Follow",
+    "tags": [
+      "follow",
+      "add person",
+      "invite"
+    ]
+  },
+  {
+    "name": "pin",
+    "title": "Pin",
+    "tags": [
+      "pin",
+      "keep on top"
+    ]
+  },
+  {
+    "name": "pin-fill",
+    "title": "Pin filled",
+    "tags": [
+      "pinned"
+    ]
+  },
+  {
+    "name": "pin-off",
+    "title": "Unpin",
+    "tags": [
+      "unpin"
+    ]
+  },
+  {
+    "name": "pipeline",
+    "title": "Pipeline",
+    "tags": [
+      "pipeline",
+      "ci",
+      "workflow runs"
+    ]
+  },
+  {
+    "name": "pipeline-layers",
+    "title": "Pipeline, three layers",
+    "tags": [
+      "pipeline",
+      "ci",
+      "layers",
+      "stack"
+    ],
+    "alternative": true
+  },
+  {
+    "name": "play",
+    "title": "Play",
+    "tags": [
+      "run",
+      "start",
+      "dispatch"
+    ]
+  },
+  {
+    "name": "plus",
+    "title": "Add",
+    "tags": [
+      "add",
+      "new",
+      "create",
+      "plus"
+    ]
+  },
+  {
+    "name": "pull",
+    "title": "Pull request",
+    "tags": [
+      "pull request",
+      "pr",
+      "patch",
+      "contribution"
+    ]
+  },
+  {
+    "name": "pull-closed",
+    "title": "Pull closed",
+    "tags": [
+      "closed pull",
+      "rejected"
+    ]
+  },
+  {
+    "name": "pull-draft",
+    "title": "Pull draft",
+    "tags": [
+      "draft pull"
+    ]
+  },
+  {
+    "name": "pull-plus",
+    "title": "New pull request",
+    "tags": [
+      "create pull request",
+      "open pull"
+    ]
+  },
+  {
+    "name": "question",
+    "title": "Help",
+    "tags": [
+      "help",
+      "question",
+      "unknown"
+    ]
+  },
+  {
+    "name": "quote",
+    "title": "Quote",
+    "tags": [
+      "quote",
+      "blockquote"
+    ]
+  },
+  {
+    "name": "rebase",
+    "title": "Rebase and merge",
+    "tags": [
+      "rebase",
+      "rebase and merge",
+      "linear history"
+    ]
+  },
+  {
+    "name": "rebase-across",
+    "title": "Rebase, commits moved across",
+    "tags": [
+      "rebase",
+      "linear history"
+    ],
+    "alternative": true
+  },
+  {
+    "name": "reload",
+    "title": "Reload",
+    "tags": [
+      "reload",
+      "refresh",
+      "try again",
+      "retry"
+    ]
+  },
+  {
+    "name": "reopen",
+    "title": "Reopen",
+    "tags": [
+      "reopen",
+      "open again"
+    ]
+  },
+  {
+    "name": "reply",
+    "title": "Reply",
+    "tags": [
+      "reply",
+      "respond"
+    ]
+  },
+  {
+    "name": "round",
+    "title": "Pull round",
+    "tags": [
+      "round",
+      "version",
+      "resubmission"
+    ]
+  },
+  {
+    "name": "rss",
+    "title": "Feed",
+    "tags": [
+      "rss",
+      "feed",
+      "subscribe"
+    ]
+  },
+  {
+    "name": "scales",
+    "title": "Legal scales",
+    "tags": [
+      "legal",
+      "license",
+      "terms"
+    ]
+  },
+  {
+    "name": "seal-check",
+    "title": "Signed",
+    "tags": [
+      "verified",
+      "signed",
+      "signature"
+    ]
+  },
+  {
+    "name": "secret",
+    "title": "Secret",
+    "tags": [
+      "secret",
+      "token",
+      "credential"
+    ]
+  },
+  {
+    "name": "self-hosted",
+    "title": "Self-hosted",
+    "tags": [
+      "self-hosted",
+      "own server",
+      "knot"
+    ]
+  },
+  {
+    "name": "send",
+    "title": "Send",
+    "tags": [
+      "send",
+      "submit",
+      "post"
+    ]
+  },
+  {
+    "name": "separator",
+    "title": "Separator",
+    "tags": [
+      "horizontal rule",
+      "divider"
+    ]
+  },
+  {
+    "name": "share",
+    "title": "Share",
+    "tags": [
+      "share",
+      "send to"
+    ]
+  },
+  {
+    "name": "shield",
+    "title": "Vouch",
+    "tags": [
+      "vouch",
+      "trust"
+    ]
+  },
+  {
+    "name": "shield-cross",
+    "title": "Denounce",
+    "tags": [
+      "denounce",
+      "distrust"
+    ]
+  },
+  {
+    "name": "shield-fill",
+    "title": "Vouch filled",
+    "tags": [
+      "direct vouch",
+      "direct denounce",
+      "mixed"
+    ]
+  },
+  {
+    "name": "shield-fill-left",
+    "title": "Vouch left half",
+    "tags": [
+      "indirect vouch"
+    ]
+  },
+  {
+    "name": "shield-fill-right",
+    "title": "Vouch right half",
+    "tags": [
+      "indirect denounce"
+    ]
+  },
+  {
+    "name": "shield-heart",
+    "title": "Shield, heart",
+    "tags": [
+      "favourite",
+      "loved",
+      "trusted"
+    ],
+    "alternative": true
+  },
+  {
+    "name": "shield-person",
+    "title": "Shield, person",
+    "tags": [
+      "verified user",
+      "account security"
+    ],
+    "alternative": true
+  },
+  {
+    "name": "shield-question",
+    "title": "Unknown vouch",
+    "tags": [
+      "unknown trust"
+    ]
+  },
+  {
+    "name": "shield-slash",
+    "title": "No vouch",
+    "tags": [
+      "no vouch",
+      "remove vouch"
+    ]
+  },
+  {
+    "name": "shield-star",
+    "title": "Shield, star",
+    "tags": [
+      "featured",
+      "trusted",
+      "starred"
+    ],
+    "alternative": true
+  },
+  {
+    "name": "sidebar",
+    "title": "Sidebar",
+    "tags": [
+      "panel",
+      "sidebar",
+      "toggle sidebar"
+    ]
+  },
+  {
+    "name": "sign-in",
+    "title": "Sign in",
+    "tags": [
+      "log in",
+      "sign in"
+    ]
+  },
+  {
+    "name": "sign-out",
+    "title": "Sign out",
+    "tags": [
+      "log out",
+      "sign out",
+      "leave"
+    ]
+  },
+  {
+    "name": "sliders",
+    "title": "Adjust",
+    "tags": [
+      "adjust",
+      "options",
+      "preferences"
+    ]
+  },
+  {
+    "name": "smile-plus",
+    "title": "Reaction",
+    "tags": [
+      "react",
+      "emoji"
+    ]
+  },
+  {
+    "name": "sort",
+    "title": "Sort",
+    "tags": [
+      "sort",
+      "order",
+      "chevrons up down"
+    ]
+  },
+  {
+    "name": "speech",
+    "title": "Comment",
+    "tags": [
+      "comment",
+      "reply",
+      "discussion"
+    ]
+  },
+  {
+    "name": "speech-plus",
+    "title": "New comment",
+    "tags": [
+      "add comment"
+    ]
+  },
+  {
+    "name": "speech-quote",
+    "title": "Bubble and quote marks",
+    "tags": [
+      "quote reply",
+      "citation",
+      "comment"
+    ],
+    "alternative": true
+  },
+  {
+    "name": "spindle",
+    "title": "Spindle",
+    "tags": [
+      "spindle",
+      "ci runner"
+    ]
+  },
+  {
+    "name": "spinner",
+    "title": "Loading",
+    "tags": [
+      "loading",
+      "working",
+      "pending"
+    ]
+  },
+  {
+    "name": "spool",
+    "title": "Spool in 3D",
+    "tags": [
+      "spindle",
+      "runner",
+      "ci"
+    ],
+    "alternative": true
+  },
+  {
+    "name": "star",
+    "title": "Star",
+    "tags": [
+      "star",
+      "favourite",
+      "like"
+    ]
+  },
+  {
+    "name": "star-fill",
+    "title": "Star filled",
+    "tags": [
+      "starred",
+      "favourite",
+      "star"
+    ]
+  },
+  {
+    "name": "status-blocked",
+    "title": "Pipeline blocked",
+    "tags": [
+      "blocked",
+      "waiting for approval"
+    ]
+  },
+  {
+    "name": "status-cancelled",
+    "title": "Pipeline cancelled",
+    "tags": [
+      "cancelled",
+      "stopped"
+    ]
+  },
+  {
+    "name": "status-failed",
+    "title": "Pipeline failed",
+    "tags": [
+      "failed",
+      "error"
+    ]
+  },
+  {
+    "name": "status-pending",
+    "title": "Pipeline pending",
+    "tags": [
+      "pending",
+      "queued"
+    ]
+  },
+  {
+    "name": "status-running",
+    "title": "Pipeline running",
+    "tags": [
+      "running",
+      "in progress"
+    ]
+  },
+  {
+    "name": "status-success",
+    "title": "Pipeline passed",
+    "tags": [
+      "passed",
+      "success"
+    ]
+  },
+  {
+    "name": "status-timeout",
+    "title": "Pipeline timed out",
+    "tags": [
+      "timed out"
+    ]
+  },
+  {
+    "name": "strikethrough",
+    "title": "Strikethrough",
+    "tags": [
+      "strikethrough"
+    ]
+  },
+  {
+    "name": "string",
+    "title": "String",
+    "tags": [
+      "string",
+      "snippet",
+      "gist"
+    ]
+  },
+  {
+    "name": "sun",
+    "title": "Theme light",
+    "tags": [
+      "light theme"
+    ]
+  },
+  {
+    "name": "swap",
+    "title": "Swap",
+    "tags": [
+      "swap",
+      "switch base and head",
+      "reverse"
+    ]
+  },
+  {
+    "name": "table",
+    "title": "Table",
+    "tags": [
+      "table",
+      "grid"
+    ]
+  },
+  {
+    "name": "tag",
+    "title": "Tag",
+    "tags": [
+      "git tag",
+      "release",
+      "version"
+    ]
+  },
+  {
+    "name": "tags",
+    "title": "Tags",
+    "tags": [
+      "git tags",
+      "releases",
+      "versions",
+      "labels"
+    ]
+  },
+  {
+    "name": "timeline",
+    "title": "Timeline",
+    "tags": [
+      "timeline",
+      "feed of activity",
+      "news"
+    ]
+  },
+  {
+    "name": "trash",
+    "title": "Delete",
+    "tags": [
+      "delete",
+      "trash",
+      "discard",
+      "destroy"
+    ]
+  },
+  {
+    "name": "tree",
+    "title": "File tree",
+    "tags": [
+      "file tree",
+      "outline"
+    ]
+  },
+  {
+    "name": "trending",
+    "title": "Trending",
+    "tags": [
+      "trending",
+      "popular"
+    ]
+  },
+  {
+    "name": "triangle-alert",
+    "title": "Warning",
+    "tags": [
+      "warning",
+      "caution",
+      "attention"
+    ]
+  },
+  {
+    "name": "undo",
+    "title": "Undo",
+    "tags": [
+      "reset",
+      "revert",
+      "undo"
+    ]
+  },
+  {
+    "name": "unfold",
+    "title": "Unfold",
+    "tags": [
+      "expand lines",
+      "show hidden lines",
+      "expand context"
+    ]
+  },
+  {
+    "name": "upload",
+    "title": "Upload",
+    "tags": [
+      "upload",
+      "attach",
+      "import file"
+    ]
+  },
+  {
+    "name": "webhook",
+    "title": "Webhook",
+    "tags": [
+      "webhook",
+      "hook",
+      "integration"
+    ]
+  },
+  {
+    "name": "webhook-ring",
+    "title": "Webhook, ring of nodes",
+    "tags": [
+      "webhook",
+      "integration",
+      "hook"
+    ],
+    "alternative": true
+  },
+  {
+    "name": "workflow",
+    "title": "Workflow",
+    "tags": [
+      "workflow",
+      "job"
+    ]
+  },
+  {
+    "name": "wrap",
+    "title": "Wrap lines",
+    "tags": [
+      "wrap lines",
+      "soft wrap"
+    ]
+  },
+  {
+    "name": "x",
+    "title": "X (Twitter)",
+    "tags": [
+      "x",
+      "twitter"
+    ],
+    "brand": true
+  },
+  {
+    "name": "zoom-in",
+    "title": "Zoom in",
+    "tags": [
+      "zoom",
+      "enlarge",
+      "magnify"
+    ]
+  },
+  {
+    "name": "zoom-out",
+    "title": "Zoom out",
+    "tags": [
+      "zoom",
+      "shrink"
+    ]
+  }
+]
