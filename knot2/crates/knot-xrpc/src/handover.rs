@@ -32,12 +32,12 @@ pub const CANCEL_ROUTE: &str = "/xrpc/org.tangled.temp.server.cancelHandover";
 
 /// Holds the fetched foster chain until the import is acked.
 const SCRATCH_REF: &str = "refs/hidden/handover";
-const FOSTER_DOWN_PARK_MIN_ATTEMPTS: usize = 20;
-const FOSTER_DOWN_PARK_DENOMINATOR: usize = 2;
+const UPSTREAM_DOWN_PARK_MIN_ATTEMPTS: usize = 20;
+const UPSTREAM_DOWN_PARK_DENOMINATOR: usize = 2;
 const QUARANTINE_AFTER_FAILURES: usize = 3;
 const RETRY_ROUNDS: usize = 200;
 const RETRY_PAUSE_SECS: u64 = 15;
-const FOSTER_DOWN_BACKOFF_SECS: [u64; 3] = [15, 60, 300];
+const UPSTREAM_DOWN_BACKOFF_SECS: [u64; 3] = [15, 60, 300];
 const UNMARK_LXM: &str = "org.tangled.foster.unmarkLiarAccount";
 
 #[derive(Default)]
@@ -125,6 +125,11 @@ impl RecordCount {
     pub const fn get(self) -> usize {
         self.0
     }
+}
+
+pub(crate) enum Imported {
+    Done(RecordCount),
+    AwaitingPlc,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -324,15 +329,16 @@ async fn drive<H: HttpTransport, C: Clock>(
     state: Arc<XrpcState<H, C>>,
     repo: RepoDid,
     lease: HandoverLease,
-) -> Result<RecordCount, XrpcError> {
+) -> Result<Imported, XrpcError> {
     tokio::select! {
         () = lease.token.cancelled() => {
             tracing::info!(repo = %repo, "the handover was canceled. its job is abandoned");
-            Ok(RecordCount::new(0))
+            Ok(Imported::Done(RecordCount::new(0)))
         }
         outcome = finish(&state, &repo) => {
             match &outcome {
-                Ok(records) => tracing::info!(repo = %repo, records = records.get(), "the handover finished. every fostered record of this repo is home"),
+                Ok(Imported::Done(records)) => tracing::info!(repo = %repo, records = records.get(), "the handover finished. every fostered record of this repo is home"),
+                Ok(Imported::AwaitingPlc) => tracing::info!(repo = %repo, "the records are home, but the repo's plc document doesn't point here yet, so the liar account stays marked until a replay"),
                 Err(error) => tracing::error!(repo = %repo, %error, "the handover didn't complete. its job stays for a replay"),
             };
             outcome
@@ -343,7 +349,7 @@ async fn drive<H: HttpTransport, C: Clock>(
 pub(crate) async fn finish<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     repo: &RepoDid,
-) -> Result<RecordCount, XrpcError> {
+) -> Result<Imported, XrpcError> {
     let kv = repo_kv(state, repo).map_err(|error| XrpcError::internal(error.to_string()))?;
     let job = match HandoverJob::read(&kv) {
         Some(Ok(job)) => job,
@@ -360,7 +366,8 @@ pub(crate) async fn finish<H: HttpTransport, C: Clock>(
     };
     let public = public_repo(state, repo)?;
     match handover(state, &public, &job).await {
-        Ok(records) => {
+        Ok(Imported::AwaitingPlc) => Ok(Imported::AwaitingPlc),
+        Ok(Imported::Done(records)) => {
             kv.delete(RepoKvKey::HandoverJob).map_err(|error| {
                 XrpcError::internal(format!("retiring the finished handover job: {error}"))
             })?;
@@ -372,7 +379,7 @@ pub(crate) async fn finish<H: HttpTransport, C: Clock>(
             tokio::spawn(async move {
                 crate::keep_sweep::sweep_repo(&state, &repo).await;
             });
-            Ok(records)
+            Ok(Imported::Done(records))
         }
         Err(error) => {
             let job = match HandoverJob::read(&kv) {
@@ -397,7 +404,7 @@ async fn handover<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     public: &PublicRepo,
     job: &HandoverJob,
-) -> Result<RecordCount, XrpcError> {
+) -> Result<Imported, XrpcError> {
     let repo = public.repo();
     let foster = &job.foster;
     let url = foster.url(repo.as_str());
@@ -414,8 +421,11 @@ async fn handover<H: HttpTransport, C: Clock>(
                 repo = %repo,
                 "the foster knot doesn't hold this repo, so there's nothing to import"
             );
+            if !plc_points_here(state, repo).await? {
+                return Ok(Imported::AwaitingPlc);
+            }
             unmark_liar_account(state, repo).await?;
-            return Ok(RecordCount::new(0));
+            return Ok(Imported::Done(RecordCount::new(0)));
         }
         Err(other) => return Err(forks::map_fetch(other)),
     };
@@ -464,6 +474,9 @@ async fn handover<H: HttpTransport, C: Clock>(
     let replayed = run_blocking(move || replay_foster_chain(&replaying, &target, job, tip)).await?;
     transfer_blobs(state, foster, repo, &replayed.records).await?;
     let records = RecordCount::new(replayed.records.len());
+    if !plc_points_here(state, repo).await? {
+        return Ok(Imported::AwaitingPlc);
+    }
     unmark_liar_account(state, repo).await?;
     let repos = state.repos.clone();
     let target = public.clone();
@@ -476,7 +489,23 @@ async fn handover<H: HttpTransport, C: Clock>(
         Ok(())
     })
     .await?;
-    Ok(records)
+    Ok(Imported::Done(records))
+}
+
+async fn plc_points_here<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    repo: &RepoDid,
+) -> Result<bool, XrpcError> {
+    if !repo.is_plc() {
+        return Ok(true);
+    }
+    let Some(last_op) = state.atproto.last_plc_operation(repo).await? else {
+        return Ok(false);
+    };
+    let knot_public = state.secrets.public_key(&state.knot_did)?;
+    knot_atproto::RepoTarget::new(&knot_public, &state.knot_service_url)
+        .satisfied_by(&last_op)
+        .map_err(|error| XrpcError::internal(error.to_string()))
 }
 
 fn scratch_ref() -> RefName {
@@ -1047,7 +1076,7 @@ pub async fn run_boot<H: HttpTransport, C: Clock>(
 #[derive(Default)]
 struct Drain {
     attempts: usize,
-    foster_down: usize,
+    upstream_down: usize,
     pauses: usize,
     rounds: usize,
     parked: bool,
@@ -1130,19 +1159,19 @@ async fn drain_batch<H: HttpTransport, C: Clock>(
         });
     let drain = Drain {
         attempts: drain.attempts + folded.attempts,
-        foster_down: drain.foster_down + folded.foster_down,
+        upstream_down: drain.upstream_down + folded.upstream_down,
         ..drain
     };
-    if drain.attempts < FOSTER_DOWN_PARK_MIN_ATTEMPTS
-        || drain.foster_down * FOSTER_DOWN_PARK_DENOMINATOR <= drain.attempts
+    if drain.attempts < UPSTREAM_DOWN_PARK_MIN_ATTEMPTS
+        || drain.upstream_down * UPSTREAM_DOWN_PARK_DENOMINATOR <= drain.attempts
     {
         return (folded.unfinished, drain);
     }
-    let Some(pause) = FOSTER_DOWN_BACKOFF_SECS.get(drain.pauses) else {
+    let Some(pause) = UPSTREAM_DOWN_BACKOFF_SECS.get(drain.pauses) else {
         tracing::error!(
             attempts = drain.attempts,
-            foster_down = drain.foster_down,
-            "the foster knot keeps answering with gateway errors, so the remaining handovers wait for the next boot"
+            upstream_down = drain.upstream_down,
+            "the foster knot or slingshot keeps answering with gateway errors, so the remaining handovers wait for the next boot"
         );
         return (
             folded.unfinished,
@@ -1154,9 +1183,9 @@ async fn drain_batch<H: HttpTransport, C: Clock>(
     };
     tracing::error!(
         attempts = drain.attempts,
-        foster_down = drain.foster_down,
+        upstream_down = drain.upstream_down,
         pause_secs = pause,
-        "the foster knot keeps answering with gateway errors; the handovers pause before they resume"
+        "the foster knot or slingshot keeps answering with gateway errors; the handovers pause before they resume"
     );
     tokio::select! {
         () = tokio::time::sleep(std::time::Duration::from_secs(*pause)) => {}
@@ -1177,20 +1206,24 @@ async fn drain_batch<H: HttpTransport, C: Clock>(
 struct BatchFold {
     unfinished: Vec<RepoDid>,
     attempts: usize,
-    foster_down: usize,
+    upstream_down: usize,
 }
 
 impl BatchFold {
     fn absorbing(
         mut self,
         repo: RepoDid,
-        outcome: Result<Result<RecordCount, XrpcError>, tokio::task::JoinError>,
+        outcome: Result<Result<Imported, XrpcError>, tokio::task::JoinError>,
     ) -> Self {
         match outcome {
-            Ok(Ok(_)) => self.attempts += 1,
+            Ok(Ok(Imported::Done(_))) => self.attempts += 1,
+            Ok(Ok(Imported::AwaitingPlc)) => {
+                self.attempts += 1;
+                self.unfinished.push(repo);
+            }
             Ok(Err(error)) => {
                 if error.status() == StatusCode::BAD_GATEWAY {
-                    self.foster_down += 1;
+                    self.upstream_down += 1;
                 }
                 self.attempts += 1;
                 self.unfinished.push(repo);
