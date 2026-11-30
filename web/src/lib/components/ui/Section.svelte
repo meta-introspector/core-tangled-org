@@ -26,15 +26,13 @@
 </script>
 
 <section>
-	{#if actions}
-		<div class="flex items-center justify-end gap-sm px-xs pb-md">
+	{#if title || actions}
+		<div class="box-content flex min-h-7 items-center justify-end gap-sm px-xs pb-md">
 			{#if title}
 				<h2 class="mr-auto typography-paragraph-large font-medium">{title}</h2>
 			{/if}
-			{@render actions()}
+			{@render actions?.()}
 		</div>
-	{:else if title}
-		<h2 class="px-xs pb-md typography-paragraph-large font-medium">{title}</h2>
 	{/if}
 	{@render header?.()}
 	{#if empty}
