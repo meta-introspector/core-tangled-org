@@ -126,13 +126,27 @@
 />
 <Story
 	name="Private, collaborator"
-	args={{ repo: { ...repo, private: true }, access: Promise.resolve(accessFor("collaborator")) }}
+	args={{
+		repo: { ...repo, private: true },
+		access: Promise.resolve(accessFor("collaborator")),
+		privateReposPreview: true
+	}}
 	parameters={{ auth: true }}
 	play={privateWithFork}
 />
 <Story
+	name="Private, collaborator without the preview"
+	args={{ repo: { ...repo, private: true }, access: accessFor("collaborator") }}
+	parameters={{ auth: true }}
+	play={privateWithoutFork}
+/>
+<Story
 	name="Private, owner without git"
-	args={{ repo: { ...repo, private: true, git: undefined }, access: accessFor("owner") }}
+	args={{
+		repo: { ...repo, private: true, git: undefined },
+		access: accessFor("owner"),
+		privateReposPreview: true
+	}}
 	parameters={{ auth: true }}
 	play={privateWithoutFork}
 />

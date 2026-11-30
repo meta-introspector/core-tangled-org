@@ -22,14 +22,23 @@
 		repo: RepoInfo;
 		counts: RepoCounts | Promise<RepoCounts>;
 		access?: RepoAccess | Promise<RepoAccess>;
+		privateReposPreview?: boolean;
 		viewerStarRkey?: string | null | Promise<string | null>;
 		viewerSubscriptionRkey?: string | null | Promise<string | null>;
 		source?: RepoSource | null | Promise<RepoSource | null>;
 		knotInfo?: KnotInfo | Promise<KnotInfo>;
 	}
 
-	let { repo, counts, access, viewerStarRkey, viewerSubscriptionRkey, source, knotInfo }: Props =
-		$props();
+	let {
+		repo,
+		counts,
+		access,
+		privateReposPreview,
+		viewerStarRkey,
+		viewerSubscriptionRkey,
+		source,
+		knotInfo
+	}: Props = $props();
 
 	const base = $derived(`/${repo.ownerHandle}/${repo.name}`);
 	const shared = $derived(
@@ -87,7 +96,7 @@
 				</Button>
 			</ButtonGroup>
 			<SubscribeButton repo={shared} initialRkey={viewerSubscriptionRkey} class={itemClass} />
-		{:else if repo.git && access}
+		{:else if repo.git && access && privateReposPreview}
 			{#await access then viewerAccess}
 				{#if viewerAccess.canPush}
 					{@render forkButton(`${itemClass ?? "flex-1"} px-md!`)}

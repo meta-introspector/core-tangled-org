@@ -17,6 +17,7 @@
 		account: GitHubAccount | null;
 		authorized?: boolean;
 		repos: GitHubRepo[];
+		canBePrivate: boolean;
 		drafts: Record<number, Draft>;
 		expanded: Set<number>;
 		migratableCount: number;
@@ -34,6 +35,7 @@
 		account,
 		authorized = false,
 		repos,
+		canBePrivate,
 		drafts,
 		expanded,
 		migratableCount,
@@ -93,7 +95,9 @@
 <FormStep
 	step={number}
 	title="Choose repositories"
-	description="Pick the repositories to migrate. Edit one to change its name, description, knot, or visibility. Private GitHub repositories are imported as private."
+	description={canBePrivate
+		? "Pick the repositories to migrate. Edit one to change its name, description, knot, or visibility. Private GitHub repositories are imported as private."
+		: "Pick the repositories to migrate. Edit one to change its name, description, or knot."}
 	disabled={stepDisabled}
 >
 	{#if account}
@@ -121,6 +125,7 @@
 				{@const draft = drafts[repo.id]}
 				<RepoRow
 					{repo}
+					{canBePrivate}
 					name={draft.name}
 					description={draft.description}
 					knot={draft.knot}

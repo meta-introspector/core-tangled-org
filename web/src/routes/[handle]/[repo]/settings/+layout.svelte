@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { hasPrivateRepos } from "#lib/featurePreviews.ts";
 	import { page } from "$app/state";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Bones from "#lib/components/ui/Bones.svelte";
@@ -19,7 +20,7 @@
 	const base = $derived(`/${data.repo.ownerHandle}/${data.repo.name}/settings`);
 	const items = $derived<SettingsNavItem[]>([
 		{ id: "general", label: "General", href: base, icon: SlidersHorizontal },
-		...(owner
+		...(owner && (!data.repo.private || hasPrivateRepos(data))
 			? [{ id: "access", label: "Access", href: `${base}/access`, icon: UsersRound }]
 			: []),
 		{ id: "pipelines", label: "Pipelines", href: `${base}/pipelines`, icon: Layers },

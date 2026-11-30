@@ -4,13 +4,17 @@ import { cookieDiffFold } from "#lib/components/repo/diffFold.ts";
 import { cookieDiffStyle } from "#lib/components/repo/diffStyle.ts";
 import { migrationPending } from "#lib/migration/status.ts";
 import { currentAccount } from "#lib/server/account.ts";
+import { viewerPreviews } from "#lib/server/featurePreviews.ts";
 import { getPublicConfig } from "#lib/server/config.ts";
 import { viewerClaims, viewerCookie } from "#lib/server/viewer.ts";
 import type { LayoutServerLoad } from "./$types";
 
-export const load: LayoutServerLoad = async ({ cookies, fetch, platform, url, request }) => {
-	const auth = currentAccount({ cookies, url, request });
+export const load: LayoutServerLoad = async (event) => {
+	const { cookies, fetch, platform, url, request } = event;
+	const auth = currentAccount(event);
 	const did = auth?.did;
+	const viewer = viewerClaims(cookies.get(viewerCookie({ url, request })));
+	const featurePreviews = viewerPreviews(viewer, did);
 	const publicConfig = getPublicConfig(platform);
 
 	// fail open, oauth writes go to the real pds either way
@@ -25,7 +29,8 @@ export const load: LayoutServerLoad = async ({ cookies, fetch, platform, url, re
 	return {
 		publicConfig,
 		auth,
-		viewer: viewerClaims(cookies.get(viewerCookie({ url, request }))),
+		featurePreviews,
+		viewer,
 		migrationPending: pending,
 		onboardingNudge: did !== undefined && cookies.get(NUDGE_COOKIE) === did,
 		diffStyle: cookieDiffStyle(cookies),

@@ -53,6 +53,10 @@ export const variables = defineEnvVars({
 	OTEL_RESOURCE_ATTRIBUTES: optional,
 	OAUTH_CLIENT_JWKS: optional,
 	OAUTH_PRIVATE_KEY_JWT: optional,
+	FEATURE_PREVIEWS: optional,
+	FEATURE_PREVIEWS_KV_ACCOUNT_ID: optional,
+	FEATURE_PREVIEWS_KV_NAMESPACE_ID: optional,
+	FEATURE_PREVIEWS_KV_TOKEN: optional,
 	// lib/server/github/env.ts
 	GITHUB_CLIENT_ID: optional,
 	GITHUB_CLIENT_SECRET: optional,

@@ -118,7 +118,7 @@ const head = async (surface: Surface, isPrivate: boolean, noindex: boolean, mark
 		surface.child && (await render(surface.child, { props: { data: data as never }, context }));
 	const { head } = await render(Layout, {
 		props: {
-			data: { repo, counts: null },
+			data: { repo, counts: null, featurePreviews: [] },
 			children: createRawSnippet(() => ({ render: () => "<div></div>" }))
 		},
 		context

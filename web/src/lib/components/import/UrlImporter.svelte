@@ -17,9 +17,10 @@
 		delegationDid?: string;
 		fetcher?: Fetch;
 		method?: Snippet;
+		canBePrivate?: boolean;
 	}
 
-	let { knots, migratorUrl, delegationDid, fetcher, method }: Props = $props();
+	let { knots, migratorUrl, delegationDid, fetcher, method, canBePrivate }: Props = $props();
 
 	const ownership = createMigrationOwners(() => delegationDid);
 	let migration = $state<UrlMigration>({ status: "idle" });
@@ -65,6 +66,7 @@
 		{knots}
 		{migratorUrl}
 		{fetcher}
+		{canBePrivate}
 		owner={ownership.target}
 		agentFor={ownership.agentFor}
 		bind:migration

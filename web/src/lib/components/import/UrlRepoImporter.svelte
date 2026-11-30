@@ -49,6 +49,7 @@
 	interface Props {
 		knots: readonly string[] | Promise<readonly string[]>;
 		migratorUrl: string;
+		canBePrivate?: boolean;
 		fetcher?: Fetch;
 		migration?: UrlMigration;
 		owner?: AuthAccount;
@@ -60,6 +61,7 @@
 	let {
 		knots,
 		migratorUrl,
+		canBePrivate = false,
 		fetcher = fetch,
 		migration = $bindable<UrlMigration>({ status: "idle" }),
 		owner,
@@ -74,6 +76,7 @@
 	let knotAddress = $state("");
 	let rememberKnot = $state(true);
 	let makePrivate = $state(false);
+	const privateDraftUnavailable = $derived(makePrivate && !canBePrivate);
 	const urlKnot = $derived(chosenHost(knotChoice, knotAddress));
 	let urlError = $state("");
 	let needsSignIn = $state(false);
@@ -101,7 +104,6 @@
 			urlError = "Authorization didn't complete. Authorize the migrator to continue.";
 		const raw = sessionStorage.getItem(URL_IMPORT_DRAFT);
 		if (raw) {
-			sessionStorage.removeItem(URL_IMPORT_DRAFT);
 			try {
 				const stashed = JSON.parse(raw) as {
 					url: string;
@@ -121,9 +123,12 @@
 				if (stashed.knotAddress) knotAddress = stashed.knotAddress;
 				rememberKnot = stashed.rememberKnot ?? true;
 				makePrivate = stashed.private ?? false;
+				if (!privateDraftUnavailable) sessionStorage.removeItem(URL_IMPORT_DRAFT);
 				fetched = stashed.fetched ?? Boolean(stashed.name);
 				defaultBranch = stashed.defaultBranch ?? "";
-			} catch {}
+			} catch {
+				sessionStorage.removeItem(URL_IMPORT_DRAFT);
+			}
 		}
 		const clean = returnPathFrom(page.url);
 		if (clean !== page.url.pathname + page.url.search)
@@ -295,9 +300,19 @@
 		}
 	};
 
+	const discardPrivateDraft = () => {
+		sessionStorage.removeItem(URL_IMPORT_DRAFT);
+		url = "";
+		urlName = "";
+		urlDescription = "";
+		defaultBranch = "";
+		makePrivate = false;
+		fetched = false;
+	};
+
 	const importUrl = async () => {
 		const user = auth.currentUser;
-		if (!user || running || migration.status === "success") return;
+		if (!user || running || privateDraftUnavailable || migration.status === "success") return;
 		const into = owner ?? { did: user.did, handle: user.handle, addedAt: 0 };
 		try {
 			const cloneUrl = urlSource(url);
@@ -400,14 +415,23 @@
 		onDescription={(v) => (urlDescription = v)}
 		disabled={!fetched || running || migration.status === "success"}
 	/>
-	<div class="mt-md flex flex-wrap items-center justify-between gap-sm">
-		<Toggle
-			bind:checked={makePrivate}
-			disabled={!fetched || running || migration.status === "success"}>Private</Toggle
-		>
+	<div class="mt-md flex flex-wrap items-center gap-sm">
+		{#if canBePrivate}
+			<Toggle
+				bind:checked={makePrivate}
+				disabled={!fetched || running || migration.status === "success"}>Private</Toggle
+			>
+		{:else if privateDraftUnavailable}
+			<p class="typography-paragraph-small text-foreground-muted">
+				This draft is unavailable. You can discard it and start again.
+			</p>
+			<Button onclick={discardPrivateDraft}>Discard draft</Button>
+		{/if}
 		<Button
 			variant="primary"
+			class="ml-auto"
 			disabled={running ||
+				privateDraftUnavailable ||
 				!fetched ||
 				!url ||
 				!urlName ||

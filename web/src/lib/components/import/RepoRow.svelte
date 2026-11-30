@@ -32,6 +32,7 @@
 
 	interface Props {
 		repo: GitHubRepo;
+		canBePrivate: boolean;
 		name: string;
 		description: string;
 		knot: string;
@@ -47,6 +48,7 @@
 
 	let {
 		repo,
+		canBePrivate,
 		name,
 		description,
 		knot,
@@ -101,7 +103,7 @@
 		{#if repo.private}
 			<Tag size="small" icon={Lock} title="Private on GitHub">Private</Tag>
 		{/if}
-		{#if visibility === "private"}
+		{#if canBePrivate && visibility === "private"}
 			<span title="Private on Tangled" class="shrink-0">
 				<Lock class="size-3.5" aria-hidden="true" />
 				<span class="sr-only">Private on Tangled</span>
@@ -178,11 +180,14 @@
 			onSelect={(value) => (edit.knot = value)}
 		/>
 	</div>
-	<Toggle
-		class="col-start-2 pb-xs"
-		size="small"
-		checked={edit.visibility === "private"}
-		onchange={(event) => (edit.visibility = event.currentTarget.checked ? "private" : "public")}
-		disabled={disabled || repo.private}>Private on Tangled</Toggle
-	>
+	{#if canBePrivate}
+		<Toggle
+			class="col-start-2 pb-xs"
+			size="small"
+			checked={edit.visibility === "private"}
+			onchange={(event) =>
+				(edit.visibility = event.currentTarget.checked ? "private" : "public")}
+			disabled={disabled || repo.private}>Private on Tangled</Toggle
+		>
+	{/if}
 {/if}

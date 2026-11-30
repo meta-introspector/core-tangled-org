@@ -1,8 +1,8 @@
 ---
 title: Importing repositories
 description:
-  Import a repository from a Git URL or from GitHub (including private
-  repositories), follow the import, and keep pushing to two hosts.
+  Import a repository from a Git URL or from GitHub, follow the import, and
+  keep pushing to two hosts.
 ---
 
 The [importer](https://tangled.org/repo/migrate) copies a repository's
@@ -27,7 +27,7 @@ directly.
 
 ## Importing from GitHub
 
-The GitHub importer handles public and private repositories:
+To import from GitHub:
 
 1. Head to the [importer](https://tangled.org/repo/migrate).
 2. Authorize the importer to grant read access to your GitHub account.

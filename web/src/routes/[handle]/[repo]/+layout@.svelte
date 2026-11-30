@@ -1,8 +1,12 @@
 <script lang="ts">
 	// the @ resets out of the profile shell, repo pages want their own header and
 	// tabs instead of the profile card
+	import { hasPrivateRepos } from "#lib/featurePreviews.ts";
 	import { goto } from "$app/navigation";
-	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "#lib/components/repo/languageColors.ts";
+	import {
+		LANGUAGE_COLORS,
+		LANGUAGE_COLOR_FALLBACK
+	} from "#lib/components/repo/languageColors.ts";
 	import type { LanguageSlice } from "#lib/components/repo/types.ts";
 	import { resolve } from "$app/paths";
 	import { isSpaceUpdating } from "#lib/api/load.ts";
@@ -159,7 +163,9 @@
 
 	const activeTab = $derived.by(() => {
 		const segment = page.route.id?.split("/")[3] ?? "";
-		return ["issues", "pulls", "pipelines", "settings"].includes(segment) ? segment : "overview";
+		return ["issues", "pulls", "pipelines", "settings"].includes(segment)
+			? segment
+			: "overview";
 	});
 
 	// the pull page is full screen view
@@ -183,7 +189,8 @@
 	// rejections arrive as the plain { status, message } the server hook returned
 	const failureOf = (cause: unknown): { status?: number; message?: string } => {
 		if (typeof cause !== "object" || cause === null) return {};
-		const status = "status" in cause && typeof cause.status === "number" ? cause.status : undefined;
+		const status =
+			"status" in cause && typeof cause.status === "number" ? cause.status : undefined;
 		const httpMessage = (cause as { body?: { message?: unknown } }).body?.message;
 		if (typeof httpMessage === "string") return { status, message: httpMessage };
 		if ("message" in cause && typeof cause.message === "string") {
@@ -315,6 +322,7 @@
 					{source}
 					{knotInfo}
 					{access}
+					privateReposPreview={hasPrivateRepos(data)}
 					{activeTab}
 					showTabs={!bare}
 					syncing={data.syncing}

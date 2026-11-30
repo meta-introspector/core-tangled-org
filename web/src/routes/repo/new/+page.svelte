@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { hasPrivateRepos } from "#lib/featurePreviews.ts";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
 	import Meta from "#lib/components/seo/Meta.svelte";
@@ -11,6 +12,7 @@
 	import type { PageData } from "./$types";
 
 	let { data }: { data: PageData } = $props();
+	const canBePrivate = $derived(hasPrivateRepos(data));
 	const submit: RepoCreationSubmit = (values, { user, agent }) =>
 		createRepo(agent, data.publicConfig.bobbinUrl, {
 			ownerDid: user.did,
@@ -28,8 +30,9 @@
 		</h1>
 		<span>
 			<p class="mb-2xs typography-paragraph-small text-foreground-subtle">
-				Repositories contain a project's files and version history. A repository is public
-				unless you make it private.
+				Repositories contain a project's files and version history.{#if canBePrivate}
+					A repository is public unless you make it private.
+				{/if}
 			</p>
 			<p class="typography-paragraph-small text-foreground-subtle">
 				You can also
@@ -46,7 +49,7 @@
 			initial={{ name: "", description: "", defaultBranch: "main" }}
 			delegationDid={data.publicConfig.delegationDid}
 			ownerHandle={page.url.searchParams.get("owner") ?? undefined}
-			canBePrivate
+			{canBePrivate}
 			submitLabel="Create repository"
 			pendingLabel="Creating repository…"
 			icon={BookPlus}

@@ -1,11 +1,15 @@
+import { PRIVATE_REPOS } from "#lib/featurePreviews.ts";
 import GitFork from "$icon/git-fork";
-import { mount, unmount } from "svelte";
+import { mount, unmount, type ComponentProps } from "svelte";
 import { afterEach, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { AUTH_KEY } from "#lib/auth.svelte.ts";
 import RepoCreationForm from "#lib/components/repo/RepoCreationForm.svelte";
+import NewRepo from "#routes/repo/new/+page.svelte";
 
-vi.mock("$app/state", () => ({ page: { data: {} } }));
+vi.mock("$app/state", () => ({
+	page: { data: {}, url: new URL("https://tangled.test/repo/new") }
+}));
 vi.mock("#lib/api/actAs.ts", () => ({
 	getOrCreateDelegatedSession: async () => ({ sub: "did:plc:org" })
 }));
@@ -28,14 +32,15 @@ afterEach(async () => {
 	component = undefined;
 });
 
+const auth = {
+	currentUser: user,
+	accounts: [user],
+	agentFor: async () => ({ sub: user.did }),
+	hasAccount: () => false,
+	bobbinUrl: "https://bobbin.test"
+};
+
 const openForm = (privateSourceKnot?: string) => {
-	const auth = {
-		currentUser: user,
-		accounts: [user],
-		agentFor: async () => ({ sub: user.did }),
-		hasAccount: () => false,
-		bobbinUrl: "https://bobbin.test"
-	};
 	const submit = vi.fn().mockRejectedValue(new Error("stop after submit"));
 	component = mount(RepoCreationForm, {
 		target: document.body,
@@ -95,4 +100,22 @@ it("defaults to the upstream knot but allows retrying a private fork on another 
 				controller: expect.objectContaining({ did: user.did })
 			})
 		);
+});
+
+it.each([false, true])("shows private creation only with the preview (%s)", async (enabled) => {
+	const data = {
+		publicConfig: { bobbinUrl: auth.bobbinUrl },
+		featurePreviews: enabled ? [PRIVATE_REPOS] : []
+	} as unknown as ComponentProps<typeof NewRepo>["data"];
+	component = mount(NewRepo, {
+		target: document.body,
+		context: new Map([[AUTH_KEY, auth]]),
+		props: { data }
+	});
+	const privateOption = page.getByRole("radio", { name: "Private" });
+	if (enabled) await expect.element(privateOption).toBeVisible();
+	else {
+		await expect.element(privateOption).not.toBeInTheDocument();
+		await expect.element(page.getByText(/unless you make it private/)).not.toBeInTheDocument();
+	}
 });

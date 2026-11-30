@@ -11,6 +11,7 @@ import { profileIdentifier } from "#lib/api/identity.ts";
 import { admit } from "#lib/server/admission.ts";
 import { signAvatarSrcs } from "#lib/server/avatar.ts";
 import { errorPage, stampPage } from "#lib/server/page.ts";
+import { startFeaturePreviews } from "#lib/server/featurePreviews.ts";
 import { getConfig, type WebConfig } from "#lib/server/config.ts";
 import { resolveRepoViewFromParams } from "#lib/server/repo.ts";
 import { VIEWER_HEADER, viewerToken } from "#lib/server/viewer.ts";
@@ -152,6 +153,7 @@ export const init: ServerInit = () => {
 	setGlobalDispatcher(new Agent({ factory: upstreamPool(ours) }));
 	startLookups(config);
 	startMetrics(config);
+	startFeaturePreviews();
 };
 
 // a stalled upstream would hold the page and an instance's request slot until cloud run

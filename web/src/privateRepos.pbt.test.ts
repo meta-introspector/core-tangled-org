@@ -3,6 +3,7 @@ import fc from "fast-check";
 import { isHttpError, isRedirect, type RequestEvent } from "@sveltejs/kit";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { knobs } from "#lib/testing/pbt.ts";
+import { startFeaturePreviews } from "#lib/server/featurePreviews.ts";
 import type { WebConfig } from "#lib/server/config.ts";
 
 // a private repo must answer anyone without access exactly like a repo that doesn't
@@ -17,6 +18,11 @@ vi.mock("$app/server", () => ({
 		if (!event) throw new Error("not in a request");
 		return event;
 	}
+}));
+
+vi.mock("$app/env/private", async (importOriginal) => ({
+	...(await importOriginal<typeof import("$app/env/private")>()),
+	FEATURE_PREVIEWS: '{"private-repos":["*"]}'
 }));
 
 const env = vi.hoisted(() => ({ values: {} as Record<string, string> }));
@@ -1029,6 +1035,8 @@ const runHistory = async (secret: Secret, { config, name, probes, steps }: Case)
 };
 
 const { sendsNoViewer } = await import("#lib/server/viewer.ts");
+
+beforeAll(startFeaturePreviews);
 
 beforeEach(() => {
 	vi.useFakeTimers({ toFake: ["Date"], now: NOW });

@@ -12,6 +12,7 @@ declare global {
 		}
 
 		interface PageData {
+			featurePreviews?: readonly string[];
 			// per-page og overrides; the repo layout merges these over its
 			// repo-level defaults and renders the one <Meta>
 			meta?: {

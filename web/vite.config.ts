@@ -105,7 +105,10 @@ export default defineConfig({
 	],
 	resolve: {
 		alias: {
-			"$icon/": "~icons/lucide/"
+			"$icon/": "~icons/lucide/",
+			...(useCloudflareAdapter
+				? {}
+				: { "cloudflare:workers": path.join(dirname, "src/lib/server/noWorker.ts") })
 		}
 	},
 	worker: { format: "es" },

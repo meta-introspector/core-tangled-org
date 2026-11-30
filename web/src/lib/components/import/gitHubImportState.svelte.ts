@@ -66,6 +66,7 @@ type Stash = (Pick<Draft, "name" | "description" | "knot"> & {
 
 interface GitHubImporterOptions {
 	knots: () => readonly string[] | Promise<readonly string[]>;
+	canBePrivate: () => boolean;
 	migratorUrl: () => string;
 	fetcher?: () => Fetch | undefined;
 	delegationDid?: () => string | undefined;
@@ -233,7 +234,16 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 	const agentForTarget = ownership.agentFor;
 
 	const repos = $derived(account?.repos ?? []);
-	const selected = $derived(repos.filter((repo) => drafts[repo.id]?.selected));
+	const selectableRepos = $derived(
+		options.canBePrivate() ? repos : repos.filter((repo) => !repo.private)
+	);
+	const selected = $derived(
+		selectableRepos.filter(
+			(repo) =>
+				drafts[repo.id]?.selected &&
+				(options.canBePrivate() || drafts[repo.id]?.visibility === "public")
+		)
+	);
 	const disabled = $derived(running || !user);
 
 	const migratable = $derived(
@@ -375,16 +385,17 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 		for (const picked of stash) {
 			const draft = next[picked.id];
 			const repo = reposById[picked.id];
-			if (repo && draft?.migration.status === "idle") {
-				next[picked.id] = {
-					...draft,
-					selected: true,
-					name: picked.name,
-					description: picked.description,
-					knot: picked.knot,
-					visibility: githubImportVisibility(repo, picked.visibility ?? draft.visibility)
-				};
-			}
+			if (!repo || draft?.migration.status !== "idle") continue;
+			const visibility = githubImportVisibility(repo, picked.visibility ?? draft.visibility);
+			if (!options.canBePrivate() && visibility === "private") continue;
+			next[picked.id] = {
+				...draft,
+				selected: true,
+				name: picked.name,
+				description: picked.description,
+				knot: picked.knot,
+				visibility
+			};
 		}
 		return next;
 	};
@@ -934,7 +945,7 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 		disconnect,
 
 		get repos() {
-			return repos;
+			return selectableRepos;
 		},
 		get drafts() {
 			return drafts;

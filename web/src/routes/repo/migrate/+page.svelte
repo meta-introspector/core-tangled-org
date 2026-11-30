@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { hasPrivateRepos } from "#lib/featurePreviews.ts";
 	import { onMount } from "svelte";
 	import { resolve } from "$app/paths";
 	import Meta from "#lib/components/seo/Meta.svelte";
@@ -14,6 +15,7 @@
 	import type { PageData } from "./$types";
 
 	let { data }: { data: PageData } = $props();
+	const canBePrivate = $derived(hasPrivateRepos(data));
 	let source = $state<"github" | "url">("github");
 	onMount(() => {
 		if (sessionStorage.getItem(URL_IMPORT_DRAFT)) source = "url";
@@ -62,6 +64,7 @@
 		{#if source === "github"}
 			<GitHubImporter
 				{knots}
+				{canBePrivate}
 				migratorUrl={data.publicConfig.migratorUrl}
 				delegationDid={data.publicConfig.delegationDid}
 				method={methodStep}
@@ -69,6 +72,7 @@
 		{:else}
 			<UrlImporter
 				{knots}
+				{canBePrivate}
 				migratorUrl={data.publicConfig.migratorUrl}
 				delegationDid={data.publicConfig.delegationDid}
 				method={methodStep}

@@ -14,6 +14,7 @@
 		knotInfo: Promise<KnotInfo> | KnotInfo;
 		access: RepoAccess | Promise<RepoAccess>;
 		activeTab: string;
+		privateReposPreview?: boolean;
 		showTabs?: boolean;
 		syncing?: Promise<boolean> | boolean;
 	}
@@ -27,6 +28,7 @@
 		knotInfo,
 		access,
 		activeTab,
+		privateReposPreview,
 		showTabs = true,
 		syncing = false
 	}: Props = $props();
@@ -38,6 +40,7 @@
 	{repo}
 	{counts}
 	{access}
+	{privateReposPreview}
 	{viewerStarRkey}
 	{viewerSubscriptionRkey}
 	{source}
