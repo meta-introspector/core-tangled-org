@@ -183,10 +183,19 @@ fn http_client(allow_private: bool) -> reqwest::Result<reqwest::Client> {
     }
 }
 
-fn directory(http: &reqwest::Client, plc_url: &str) -> anyhow::Result<Arc<Directory>> {
+/// local setups put did:web hosts on private addresses, which `allow_private` lets through
+fn directory(
+    http: &reqwest::Client,
+    plc_url: &str,
+    allow_private: bool,
+) -> anyhow::Result<Arc<Directory>> {
+    let mut http = ReqwestHttp::new(http.clone());
+    if !allow_private {
+        let plc = url::Url::parse(plc_url).with_context(|| format!("plc url {plc_url:?}"))?;
+        http = http.public_only(&[plc])?;
+    }
     Ok(Arc::new(
-        JacquardResolver::new(ReqwestHttp::new(http.clone()), Default::default())
-            .with_plc_source(plc_source(plc_url)?),
+        JacquardResolver::new(http, Default::default()).with_plc_source(plc_source(plc_url)?),
     ))
 }
 
@@ -201,7 +210,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
     tracing::info!(swept, "swept stale staging dirs");
 
     let http = http_client(cfg.knot.allow_private)?;
-    let directory = directory(&http, &cfg.identity.plc_url)?;
+    let directory = directory(&http, &cfg.identity.plc_url, cfg.knot.allow_private)?;
     let service_auth = ServiceAuthConfig::new(cfg.service_auth.did.clone(), directory.clone())
         .disable_replay_protection();
     let signer = cfg
@@ -514,5 +523,74 @@ mod tests {
         assert_eq!(base("https://plc.example"), "https://plc.example/");
         assert_eq!(base("https://plc.example/"), "https://plc.example/");
         assert!(plc_source("not a url").is_err());
+    }
+
+    /// a dial counts even when tls never starts
+    async fn counting_listener() -> (u16, Arc<std::sync::atomic::AtomicUsize>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let dials = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = dials.clone();
+        tokio::spawn(async move {
+            while let Ok((socket, _)) = listener.accept().await {
+                counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                drop(socket);
+            }
+        });
+        (port, dials)
+    }
+
+    fn guarded_directory() -> Arc<Directory> {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        directory(&http_client(false).unwrap(), "https://plc.invalid", false).unwrap()
+    }
+
+    // `GuardedResolver` only sees names: reqwest dials an IP literal without asking it
+    #[tokio::test]
+    async fn the_directory_never_dials_an_ip_literal_did_web_host() {
+        use jacquard_common::http_client::HttpClient as _;
+
+        let (port, dials) = counting_listener().await;
+        let directory = guarded_directory();
+        for host in ["127.0.0.1", "2130706433"] {
+            let url = format!("https://{host}:{port}/.well-known/did.json");
+            let request = axum::http::Request::get(url).body(Vec::new()).unwrap();
+            let _ = directory.send_http(request).await;
+        }
+        let dials = dials.load(std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(dials, 0, "127.0.0.1:{port} was dialed");
+    }
+
+    #[tokio::test]
+    async fn the_directory_refuses_private_ip_literals_without_dialing() {
+        use jacquard_common::http_client::HttpClient as _;
+
+        let directory = guarded_directory();
+        for host in [
+            "10.0.0.5",
+            "10.255.255.254",
+            "172.16.0.1",
+            "192.168.1.1",
+            "100.64.0.1",
+            "169.254.169.254",
+            "[fd00::1]",
+            "[::ffff:10.0.0.5]",
+        ] {
+            let url = format!("https://{host}/.well-known/did.json");
+            let request = axum::http::Request::get(url).body(Vec::new()).unwrap();
+            let fetched =
+                tokio::time::timeout(Duration::from_secs(2), directory.send_http(request)).await;
+            let Ok(Err(error)) = fetched else {
+                panic!("the directory dialed {host}: {fetched:?}");
+            };
+            let reasons: Vec<String> =
+                std::iter::successors(Some(&error as &dyn std::error::Error), |e| e.source())
+                    .map(ToString::to_string)
+                    .collect();
+            assert!(
+                reasons.iter().any(|reason| reason.contains("non-public")),
+                "{host} failed for another reason: {reasons:?}"
+            );
+        }
     }
 }
