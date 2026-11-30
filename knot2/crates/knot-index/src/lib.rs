@@ -597,6 +597,8 @@ impl Index {
 
     pub fn refresh_collaborators(&self, repo: &RepoDid) -> Result<(), IndexError> {
         let repo_key = self.interner.intern_repo(repo);
+        #[cfg(test)]
+        schedules::checkpoint(schedules::Point::BeforeCollaboratorsRead);
         let materialized = self.materialize_collaborators(repo, repo_key);
         // refresh_indexers still has to run if collaborators fail, which and_then would skip
         let materialized = materialized.and(self.refresh_indexers(repo));
@@ -604,9 +606,7 @@ impl Index {
             Ok(()) => {
                 self.unreadable.remove_sync(&repo_key);
             }
-            Err(_) => {
-                let _ = self.unreadable.insert_sync(repo_key);
-            }
+            Err(_) => self.flag_unreadable(repo, repo_key),
         }
         self.sync_readers(repo);
         materialized
@@ -641,7 +641,7 @@ impl Index {
         let (listed, result) = match read {
             Ok(listed) => (Some(listed), Ok(())),
             Err(error) => {
-                let _ = self.unreadable.insert_sync(repo_key);
+                self.flag_unreadable(repo, repo_key);
                 (None, Err(error))
             }
         };
@@ -652,6 +652,14 @@ impl Index {
                 .set(&self.interner, repo_key, ticket, listed);
         }
         result
+    }
+
+    // flag first, then check, because evacuation drops the record before it clears the flag
+    fn flag_unreadable(&self, repo: &RepoDid, repo_key: RepoKey) {
+        let _ = self.unreadable.insert_sync(repo_key);
+        if !self.hosts(repo) {
+            let _ = self.unreadable.remove_sync(&repo_key);
+        }
     }
 
     // warming counts as hosted, nothing has said the repo left

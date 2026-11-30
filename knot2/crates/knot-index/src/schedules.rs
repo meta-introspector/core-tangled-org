@@ -11,6 +11,7 @@ use crate::{Index, Resolved};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Point {
+    BeforeCollaboratorsRead,
     BeforeListRead,
     BeforeListPublish,
     ListPublished,
@@ -226,6 +227,50 @@ fn unreadable_retry_and_list_write_can_finish_in_either_order() {
         assert_written();
         assert!(!index.unreadable_repo(&repo));
     }
+}
+
+#[test]
+fn a_repo_deleted_during_an_unreadable_retry_stays_unflagged() {
+    let world = World::new();
+    let repo = repo_did("anemone");
+    world.seed_registry(&repo);
+    let index = world.index();
+    index.rebuild().unwrap();
+    assert!(index.refresh_collaborators(&repo).is_err());
+    assert!(index.unreadable_repo(&repo));
+
+    let (before, probe) = Pause::at(Point::BeforeCollaboratorsRead);
+    thread::scope(|scope| {
+        let retry = scope.spawn(|| {
+            arm([probe]);
+            index.retry_unreadable()
+        });
+        before.wait();
+        let meta = knot_git::Repo::open(&world.meta_path).unwrap();
+        let store = knot_cob::CobStore::new(&meta);
+        let [registry] = store.list::<knot_cobs::RepoRegistryCob>().unwrap()[..] else {
+            panic!("one registry");
+        };
+        knot_cobs::deregister_repo(
+            &store,
+            &crate::common::meta_home(),
+            registry,
+            knot_cobs::RepoRef {
+                owner: crate::common::own("nel"),
+                rkey: crate::common::rkey("anemone"),
+            },
+            repo.clone(),
+            &world.signer,
+            crate::common::at(2),
+        )
+        .unwrap();
+        index.refresh_registry().unwrap();
+        assert!(!index.unreadable_repo(&repo));
+        before.resume();
+        assert_eq!(retry.join().unwrap(), 1);
+    });
+    assert!(!index.unreadable_repo(&repo));
+    assert_eq!(index.retry_unreadable(), 0);
 }
 
 const INDEXERS: [&str; 2] = [FIRST, SECOND];
