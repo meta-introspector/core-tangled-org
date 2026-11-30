@@ -89,7 +89,7 @@ async fn status(context: &Context, global: &Global) -> anyhow::Result<()> {
         Method::Oauth {
             client_id, scope, ..
         } => {
-            writeln!(out, "method: oauth, client {client_id}")?;
+            writeln!(out, "method: OAuth, client {client_id}")?;
             writeln!(
                 out,
                 "scopes: {} requested",
@@ -127,7 +127,7 @@ async fn logout(context: &Context, global: &Global) -> anyhow::Result<()> {
             if session::forget_without_pds()? {
                 writeln!(
                     ui.warning(),
-                    "the session could not be opened ({error:#}); forgot it locally"
+                    "the session could not be opened ({error:#}), so tangled only deleted it from this machine"
                 )?;
                 writeln!(ui.stdout(), "logged out")?;
             } else {

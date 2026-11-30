@@ -171,10 +171,10 @@ async fn scope_of(context: &Context, global: &Global, client_id: &str) -> anyhow
         .send()
         .await
         .and_then(reqwest::Response::error_for_status)
-        .with_context(|| format!("fetching the oauth client metadata from {url}"))?
+        .with_context(|| format!("fetching the OAuth client metadata from {url}"))?
         .json()
         .await
-        .with_context(|| format!("reading the oauth client metadata from {url}"))?;
+        .with_context(|| format!("reading the OAuth client metadata from {url}"))?;
     Ok(metadata
         .scope
         .split_whitespace()
@@ -228,16 +228,16 @@ pub async fn login_oauth(
         })
         .send()
         .await
-        .context("logging in with oauth")?;
+        .context("logging in with OAuth")?;
     let did = client
         .did()
         .cloned()
-        .ok_or_else(|| anyhow!("the oauth login gave no account"))?;
+        .ok_or_else(|| anyhow!("the OAuth login returned no account"))?;
     if did != doc.did {
-        bail!("logged in as {did}, but {} was asked for", doc.did);
+        bail!("you logged in as {did}, but asked for {}", doc.did);
     }
     let Some(tangled::auth::Session::OAuth(session)) = client.session() else {
-        bail!("the oauth login gave no session");
+        bail!("the OAuth login returned no session");
     };
     let session_id = session.data.read().await.session_id.to_string();
     let account = StoredAccount {
@@ -312,7 +312,7 @@ pub async fn open(context: &Context, global: &Global) -> anyhow::Result<Opened> 
     match &account.method {
         Method::Password => {
             let did = tangled::Did::new_owned(&account.did)
-                .map_err(|_| anyhow!("`{}` is not a valid did", account.did))?;
+                .map_err(|_| anyhow!("`{}` is not a valid DID", account.did))?;
             let Some(secret) = storage.get(&password_key(&account.did))? else {
                 bail!("the saved session is gone; run `tangled auth login` again");
             };
@@ -341,11 +341,11 @@ pub async fn open(context: &Context, global: &Global) -> anyhow::Result<Opened> 
             if global.pds_url.is_some() {
                 writeln!(
                     context.ui.warning(),
-                    "--pds-url is ignored for oauth sessions: dpop proofs are bound to the pds url"
+                    "--pds-url does nothing for an OAuth session, because its DPoP proofs are bound to the URL of its PDS"
                 )?;
             }
             let did = tangled::Did::new_owned(&account.did)
-                .map_err(|_| anyhow!("`{}` is not a valid did", account.did))?;
+                .map_err(|_| anyhow!("`{}` is not a valid DID", account.did))?;
             let flow = context.client.oauth(oauth_config(
                 global,
                 storage,
@@ -354,7 +354,7 @@ pub async fn open(context: &Context, global: &Global) -> anyhow::Result<Opened> 
                 RESTORE_REDIRECT,
             ))?;
             let client = flow.restore(&did, session_id).await.map_err(|error| {
-                anyhow!("the oauth session could not be restored ({error}); run `tangled auth login` again")
+                anyhow!("the OAuth session could not be restored ({error}); run `tangled auth login` again")
             })?;
             Ok(Opened { client, account })
         }
@@ -363,7 +363,7 @@ pub async fn open(context: &Context, global: &Global) -> anyhow::Result<Opened> 
 
 pub async fn logout(opened: Opened, ui: &Ui) -> anyhow::Result<()> {
     if let Err(error) = opened.client.logout().await {
-        writeln!(ui.warning(), "the pds did not end the session: {error:#}")?;
+        writeln!(ui.warning(), "the PDS did not end the session: {error:#}")?;
     }
     forget_secret(&opened.account)?;
     remove(&state_dir()?.join(ACCOUNT))

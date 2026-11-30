@@ -7,7 +7,7 @@ pub fn schema() -> Schema {
             ObjectType::new("Ticket", "an issue or a pull request")
                 .field("id", Type::object("Id"), "the ticket's id, its record key")
                 .field("title", Type::String, "the title")
-                .field("body", Type::String, "the description, in markdown")
+                .field("body", Type::String, "the description, in Markdown")
                 .field("state", Type::object("State"), "open or closed")
                 .field("author", handle(), "who opened it")
                 .field(
@@ -37,7 +37,7 @@ pub fn schema() -> Schema {
                     "branch a pull request comes from; OWNER/NAME:BRANCH for a fork",
                 )
                 .field("repo", Type::String, "OWNER/NAME of the repository")
-                .field("uri", Type::String, "the at-uri of the record"),
+                .field("uri", Type::String, "the AT URI of the record"),
         )
         .with(
             ObjectType::new("Id", "a ticket id: the record key, such as 42 or 3mzakfuhe2222")
@@ -49,8 +49,8 @@ pub fn schema() -> Schema {
                 .display("state")
                 .label_with_text()
                 .field("name", Type::String, "open or closed; a merged pull request is closed")
-                .field("is_open", Type::Boolean, "")
-                .field("is_closed", Type::Boolean, ""),
+                .field("is_open", Type::Boolean, "true if the ticket is open")
+                .field("is_closed", Type::Boolean, "true if the ticket is closed or merged"),
         )
         .with(
             ObjectType::new("Handle", "an account")
@@ -58,7 +58,7 @@ pub fn schema() -> Schema {
                 .field(
                     "name",
                     Type::String,
-                    "the handle, or the did if the handle is unknown",
+                    "the handle, or the DID if the handle is unknown",
                 )
                 .field("handle", Type::String, "the handle, or empty")
                 .field("did", Type::String, "the did"),
@@ -89,7 +89,7 @@ pub fn schema() -> Schema {
                     "the issue or pull request it is on",
                 )
                 .field("author", handle(), "who wrote it")
-                .field("body", Type::String, "the text, in markdown")
+                .field("body", Type::String, "the text, in Markdown")
                 .field("created", Type::Timestamp, "when it was written")
                 .field(
                     "reply_to",
@@ -120,19 +120,19 @@ pub fn schema() -> Schema {
         .with(
             ObjectType::new("Repo", "a repository")
                 .field("slug", Type::String, "OWNER/NAME")
-                .field("name", Type::String, "")
-                .field("owner", handle(), "")
+                .field("name", Type::String, "the name of the repository")
+                .field("owner", handle(), "the account that owns it")
                 .field("did", Type::String, "the repository's did")
                 .field("knot", Type::String, "the knot that hosts it")
-                .field("description", Type::String, "")
-                .field("website", Type::String, "")
-                .field("spindle", Type::String, "the did of its ci server")
-                .field("topics", Type::list(Type::String), "")
-                .field("url", Type::String, "")
-                .field("uri", Type::String, ""),
+                .field("description", Type::String, "what the repository is about")
+                .field("website", Type::String, "its website, or empty")
+                .field("spindle", Type::String, "the DID of its spindle, the server that runs its CI")
+                .field("topics", Type::list(Type::String), "its topics")
+                .field("url", Type::String, "link on the web")
+                .field("uri", Type::String, "the AT URI of its manifest"),
         )
         .with(
-            ObjectType::new("Pipeline", "a ci pipeline on the spindle")
+            ObjectType::new("Pipeline", "a CI pipeline on the spindle")
                 .field("id", Type::String, "the pipeline id")
                 .field(
                     "status",
@@ -187,8 +187,8 @@ pub fn schema() -> Schema {
         )
         .with(
             ObjectType::new("Workflow", "a workflow of a pipeline")
-                .field("name", Type::String, "the workflow name, such as build.yml")
-                .field("status", Type::object("Status"), "")
+                .field("name", Type::String, "the name of the workflow, such as build.yml")
+                .field("status", Type::object("Status"), "the status of the workflow")
                 .field(
                     "duration",
                     Type::String,
@@ -209,10 +209,10 @@ pub fn schema() -> Schema {
                     "pending, blocked, running, failed, timeout, cancelled or success",
                 )
                 .field("symbol", Type::String, "a one character mark, such as ✓")
-                .field("is_success", Type::Boolean, "")
-                .field("is_failed", Type::Boolean, "failed or timed out")
-                .field("is_running", Type::Boolean, "")
-                .field("is_finished", Type::Boolean, "it will not change again"),
+                .field("is_success", Type::Boolean, "true if it succeeded")
+                .field("is_failed", Type::Boolean, "true if it failed or timed out")
+                .field("is_running", Type::Boolean, "true while it runs")
+                .field("is_finished", Type::Boolean, "true if it will not change again"),
         )
         .with(
             ObjectType::new("Listing", "the list being printed, for headers")
@@ -221,6 +221,6 @@ pub fn schema() -> Schema {
                     Type::String,
                     "`issues`, `pull requests`, `pipelines` or `secrets`",
                 )
-                .field("count", Type::Integer, "number of items"),
+                .field("count", Type::Integer, "how many items the list has"),
         )
 }

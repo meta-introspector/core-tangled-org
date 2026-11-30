@@ -577,7 +577,7 @@ fn pull_request_commands_refuse_bad_input_and_issues() {
     charlie.fails(&strs(&create("", "master", BASE, HEAD)), &["title"]);
     charlie.fails(
         &strs(&create("e2e short sha", "master", "654c8cf", HEAD)),
-        &["is not a commit in this checkout", "full commit sha"],
+        &["is not a commit in this checkout", "give its full hash"],
     );
     let mut labelled = create("e2e unknown label", "master", BASE, HEAD);
     labelled.extend(["--label".to_owned(), "no-such-label".to_owned()]);

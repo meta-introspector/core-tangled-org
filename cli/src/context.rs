@@ -160,7 +160,7 @@ impl Context {
             }
             TicketRef::Uri(raw) => {
                 let uri = tangled::AtUri::new_owned(&raw)
-                    .map_err(|_| anyhow!("`{raw}` is not a valid at-uri"))?;
+                    .map_err(|_| anyhow!("`{raw}` is not a valid AT URI"))?;
                 let authority = authority_of(&raw).unwrap_or_default();
                 let target = self
                     .load(tangled_remote::RepoPath::Did(authority))
@@ -190,7 +190,7 @@ impl Context {
         let id = id.trim();
         if id.starts_with("at://") {
             let uri =
-                tangled::AtUri::new(id).map_err(|_| anyhow!("`{id}` is not a valid at-uri"))?;
+                tangled::AtUri::new(id).map_err(|_| anyhow!("`{id}` is not a valid AT URI"))?;
             let collection = uri.collection().map(|nsid| nsid.as_str().to_owned());
             let (Some(tangled::models::reactions::REACTION_COLLECTION), Some(rkey)) =
                 (collection.as_deref(), uri.rkey())
@@ -315,7 +315,7 @@ fn path_from_arg(arg: &str) -> anyhow::Result<tangled_remote::RepoPath> {
                 name: name.to_owned(),
             })
         }
-        _ => bail!("`{arg}` is not a repository; use OWNER/NAME, a tangled url, or a repo did"),
+        _ => bail!("`{arg}` is not a repository; use OWNER/NAME, its Tangled URL, or its DID"),
     }
 }
 
@@ -332,7 +332,7 @@ fn decoded(segment: &str) -> String {
 fn parse_comment_ref(id: &str) -> anyhow::Result<CommentRef> {
     let id = id.trim();
     if id.starts_with("at://") {
-        let uri = tangled::AtUri::new(id).map_err(|_| anyhow!("`{id}` is not a valid at-uri"))?;
+        let uri = tangled::AtUri::new(id).map_err(|_| anyhow!("`{id}` is not a valid AT URI"))?;
         let collection = uri.collection().map(|nsid| nsid.as_str().to_owned());
         let rkey = uri.rkey().map(|rkey| rkey.as_str().to_owned());
         return match (collection.as_deref(), rkey) {

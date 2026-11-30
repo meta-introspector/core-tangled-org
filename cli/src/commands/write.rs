@@ -159,7 +159,7 @@ pub(super) async fn current_body(
     uri: &str,
 ) -> anyhow::Result<String> {
     let uri =
-        tangled::AtUri::new_owned(uri).map_err(|_| anyhow!("`{uri}` is not a valid at-uri"))?;
+        tangled::AtUri::new_owned(uri).map_err(|_| anyhow!("`{uri}` is not a valid AT URI"))?;
     let current = client.writer(target.repo.knot()?)?.read(&uri).await?;
     Ok(current
         .value
@@ -215,8 +215,12 @@ pub(super) fn finish_with(
             writeln!(out, "attestation: missing")?;
         }
         tangled::write::Attestation::Deferred(pending) => {
-            writeln!(ui.warning(), "attestation {} deferred", pending.rkey)?;
-            writeln!(ui.hint(), "run `tangled attest flush` to send it")?;
+            writeln!(
+                ui.warning(),
+                "the attestation {} is saved for later",
+                pending.rkey
+            )?;
+            writeln!(ui.hint(), "run `tangled attest flush` to write it")?;
             writeln!(out, "attestation: deferred")?;
         }
     }

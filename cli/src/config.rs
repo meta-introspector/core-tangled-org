@@ -271,7 +271,7 @@ pub fn user_path() -> anyhow::Result<(PathBuf, bool)> {
 fn parse_file(path: &Path) -> anyhow::Result<toml::Table> {
     let text =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    toml::from_str(&text).map_err(|error| anyhow!("{} is not valid toml:\n{error}", path.display()))
+    toml::from_str(&text).map_err(|error| anyhow!("{} is not valid TOML:\n{error}", path.display()))
 }
 
 fn set(table: &mut toml::Table, path: &[String], value: toml::Value) {

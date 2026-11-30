@@ -65,7 +65,7 @@ pub const FUNCTIONS: &[(&str, &str)] = &[
         "stringify(content)",
         "the plain text of the content, without colors",
     ),
-    ("json(value)", "the value as json"),
+    ("json(value)", "the value as JSON"),
 ];
 
 pub const METHODS: &[(&str, &[(&str, &str)])] = &[
@@ -108,7 +108,7 @@ pub const METHODS: &[(&str, &[(&str, &str)])] = &[
         &[
             (
                 "normal_hex()",
-                "the full id as hex; also how a CommitId prints",
+                "the full hash, in hex; this is also how a CommitId prints",
             ),
             ("short([len])", "the first len characters, 12 by default"),
             (

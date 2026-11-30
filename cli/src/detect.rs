@@ -40,7 +40,7 @@ pub fn commit(rev: &str) -> anyhow::Result<tangled::ObjectId> {
     } else {
         commit_of(rev).ok_or_else(|| {
             anyhow!("`{rev}` is not a commit in this checkout")
-                .hint("pass a full commit sha to look up a commit that is not here")
+                .hint("for a commit that is not in this checkout, give its full hash")
         })?
     };
     tangled::ObjectId::from_hex(hex.as_bytes()).with_context(|| format!("reading the commit {hex}"))

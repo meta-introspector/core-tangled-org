@@ -20,7 +20,10 @@ impl Body {
             Self::Stdin => {
                 let stdin = std::io::stdin();
                 if stdin.is_terminal() {
-                    writeln!(ui.status(), "reading body from stdin, end with ctrl-d")?;
+                    writeln!(
+                        ui.status(),
+                        "reading the body from stdin; end it with ctrl-d"
+                    )?;
                 }
                 read(stdin.lock())
             }

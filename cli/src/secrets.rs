@@ -46,7 +46,7 @@ impl Storage {
             Err(error) => {
                 writeln!(
                     ui.warning(),
-                    "{error:#}; storing the session in a file instead"
+                    "{error:#}; tangled keeps the session in a file instead"
                 )?;
                 Ok(Self::File)
             }

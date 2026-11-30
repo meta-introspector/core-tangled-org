@@ -171,7 +171,7 @@ async fn all_labels(context: &Context, repo: tangled::RepoDid) -> Vec<tangled_re
         Err(error) => {
             let _ = writeln!(
                 context.ui.warning(),
-                "could not get the label definitions ({error}); showing label keys"
+                "could not get the label definitions ({error}), so tangled shows the label keys"
             );
             Vec::new()
         }
@@ -245,7 +245,7 @@ pub async fn view(
             let raw = fetch(context, &uri, other).await?;
             writeln!(
                 context.ui.warning(),
-                "#{} is a {}, showing it anyway",
+                "#{} is a {}, but tangled shows it anyway",
                 crate::context::rkey_of(uri.as_str()).unwrap_or_default(),
                 other.noun()
             )?;
