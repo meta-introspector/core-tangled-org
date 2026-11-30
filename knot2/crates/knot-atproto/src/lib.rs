@@ -113,9 +113,6 @@ const PUBKEY_PAGE_LIMIT: u16 = 100;
 fn repo_collection() -> Nsid {
     Nsid::new_static("org.tangled.repo.declaration").expect("Literal NSID parses")
 }
-fn legacy_repo_collection() -> Nsid {
-    Nsid::new_static("sh.tangled.repo").expect("Literal NSID parses")
-}
 const PUBKEY_MAX_PAGES: usize = 8;
 const PUBKEY_TTL: Duration = Duration::from_secs(30);
 const MAX_PUBKEY_CACHE_BYTES: u64 = 1 << 20;
@@ -726,13 +723,18 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         rkey: &RepoRkey,
     ) -> Result<RecordPresence, AtprotoError> {
         let cached = self.identity(owner).await?;
-        let read = self.read_declared(&cached.value, owner, rkey).await?;
+        let read = self
+            .read_record(&cached.value, owner, &repo_collection(), rkey)
+            .await?;
         match read {
             RecordPresence::Absent if !cached.fresh => {
                 let current = self.fetch_identity(owner).await?;
                 match current.pds().ok() == cached.value.pds().ok() {
                     true => Ok(RecordPresence::Absent),
-                    false => self.read_declared(&current, owner, rkey).await,
+                    false => {
+                        self.read_record(&current, owner, &repo_collection(), rkey)
+                            .await
+                    }
                 }
             }
             settled => Ok(settled),
@@ -848,24 +850,6 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         };
         let identity = self.identity(&did).await?.value;
         Ok((did, identity.pds()?.clone()))
-    }
-
-    async fn read_declared(
-        &self,
-        identity: &Identity,
-        owner: &AccountDid,
-        rkey: &RepoRkey,
-    ) -> Result<RecordPresence, AtprotoError> {
-        match self
-            .read_record(identity, owner, &repo_collection(), rkey)
-            .await?
-        {
-            RecordPresence::Present => Ok(RecordPresence::Present),
-            RecordPresence::Absent => {
-                self.read_record(identity, owner, &legacy_repo_collection(), rkey)
-                    .await
-            }
-        }
     }
 
     async fn read_record(
@@ -2002,10 +1986,7 @@ mod tests {
                 return Ok(ok(squid_doc(&signing)));
             }
             assert!(request.url.path().ends_with("com.atproto.repo.getRecord"));
-            assert!(
-                request.url.query().unwrap().contains("repo.declaration")
-                    || request.url.query().unwrap().contains("sh.tangled.repo")
-            );
+            assert!(request.url.query().unwrap().contains("repo.declaration"));
             let collection = request
                 .url
                 .query_pairs()
@@ -2020,7 +2001,6 @@ mod tests {
                 .unwrap_or_default();
             let (st, body) = match (collection.as_str(), rkey.as_str()) {
                 (_, "boom") => (StatusCode::INTERNAL_SERVER_ERROR, Bytes::new()),
-                ("sh.tangled.repo", "legacy") => (StatusCode::OK, Bytes::new()),
                 ("org.tangled.repo.declaration", "present") => (StatusCode::OK, Bytes::new()),
                 _ => (
                     StatusCode::BAD_REQUEST,
@@ -2044,14 +2024,6 @@ mod tests {
                 .await
                 .unwrap(),
             RecordPresence::Absent
-        );
-        assert_eq!(
-            atproto
-                .repo_record_present(&owner, &RepoRkey::new("legacy").unwrap())
-                .await
-                .unwrap(),
-            RecordPresence::Present,
-            "a declaration the previous release wrote still counts as declared"
         );
         assert!(
             atproto
