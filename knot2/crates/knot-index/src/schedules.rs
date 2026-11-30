@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::Duration;
@@ -310,6 +311,7 @@ struct Truth {
     // only a refresh that started in this registration sets it
     loaded: [bool; 2],
     registration: [u32; 2],
+    changes: [u32; 2],
 }
 
 impl Truth {
@@ -338,8 +340,13 @@ impl Truth {
     }
 }
 
+static OVERTAKEN: AtomicUsize = AtomicUsize::new(0);
+static STARTED_AWAY: AtomicUsize = AtomicUsize::new(0);
+
 struct Flight<'scope> {
     repo: usize,
+    // how many changes the repo had seen when this read its lists
+    read_after: Option<u32>,
     // the registration it started in, none if the repo wasn't registered
     registration: Option<u32>,
     read: Option<Pause>,
@@ -348,10 +355,11 @@ struct Flight<'scope> {
 }
 
 impl Flight<'_> {
-    fn read(&mut self) {
+    fn read(&mut self, changes: u32) {
         if let Some(read) = self.read.take() {
             read.resume();
             self.publish.wait();
+            self.read_after = Some(changes);
         }
     }
 }
@@ -504,6 +512,7 @@ fn run_schedule(steps: &[Step]) {
         registered: [true, true],
         loaded: [true, true],
         registration: [0, 0],
+        changes: [0, 0],
     };
     check(&index, &repos, &truth, 0, &Step::Finish(0));
     thread::scope(|scope| {
@@ -578,6 +587,7 @@ fn run_schedule(steps: &[Step]) {
                     read.wait();
                     flights.push(Flight {
                         repo: n,
+                        read_after: None,
                         registration: truth.registered[n].then_some(truth.registration[n]),
                         read: Some(read),
                         publish,
@@ -586,7 +596,8 @@ fn run_schedule(steps: &[Step]) {
                 }
                 Step::Read(slot) => {
                     if let Some(slot) = slot.checked_rem(flights.len()) {
-                        flights[slot].read();
+                        let n = flights[slot].repo;
+                        flights[slot].read(truth.changes[n]);
                     }
                 }
                 Step::Finish(slot) => {
@@ -594,10 +605,16 @@ fn run_schedule(steps: &[Step]) {
                         continue;
                     };
                     let mut flight = flights.remove(slot);
-                    flight.read();
+                    let n = flight.repo;
+                    flight.read(truth.changes[n]);
                     flight.publish.resume();
                     flight.refresh.join().unwrap();
-                    let n = flight.repo;
+                    if flight.read_after < Some(truth.changes[n]) {
+                        OVERTAKEN.fetch_add(1, Ordering::Relaxed);
+                    }
+                    if flight.registration.is_none() {
+                        STARTED_AWAY.fetch_add(1, Ordering::Relaxed);
+                    }
                     if truth.registered[n] && flight.registration == Some(truth.registration[n]) {
                         truth.loaded[n] = true;
                     }
@@ -642,6 +659,14 @@ fn run_schedule(steps: &[Step]) {
                     truth.registration[n] += 1;
                 }
             }
+            if let Step::Allow(n, ..)
+            | Step::Disallow(n, _)
+            | Step::Block(n, _)
+            | Step::Deregister(n)
+            | Step::Register(n) = *step
+            {
+                truth.changes[n] += 1;
+            }
             // a write lands like a locked xrpc write: on disk, then refreshed before it answers.
             // a repo off the registry has nobody refreshing it, like one coming back changed
             if let Step::Allow(n, ..) | Step::Disallow(n, _) | Step::Block(n, _) = *step
@@ -653,7 +678,7 @@ fn run_schedule(steps: &[Step]) {
             check(&index, &repos, &truth, at + 1, step);
         }
         for mut flight in flights {
-            flight.read();
+            flight.read(0);
             flight.publish.resume();
             flight.refresh.join().unwrap();
         }
@@ -717,4 +742,48 @@ fn a_refresh_that_read_while_the_repo_was_away_publishes_nothing_after_it_return
         Step::Register(0),
         Step::Finish(0),
     ]);
+}
+
+const TTLS: [Option<u64>; 2] = [None, Some(7_200)];
+
+fn step() -> impl proptest::strategy::Strategy<Value = Step> {
+    use proptest::prelude::*;
+    let repo = || 0..NAMES.len();
+    let indexer = || 0..INDEXERS.len();
+    prop_oneof![
+        3 => (repo(), indexer(), proptest::sample::select(TTLS.to_vec()))
+            .prop_map(|(repo, indexer, ttl)| Step::Allow(repo, indexer, ttl)),
+        3 => (repo(), indexer()).prop_map(|(repo, indexer)| Step::Disallow(repo, indexer)),
+        1 => (repo(), any::<[bool; 2]>()).prop_map(|(repo, blocked)| Step::Block(repo, blocked)),
+        3 => (repo(), prop_oneof![Just(Refresher::Lists), Just(Refresher::Collaborators)])
+            .prop_map(|(repo, refresher)| Step::Begin(repo, refresher)),
+        2 => (0usize..2).prop_map(Step::Read),
+        3 => (0usize..2).prop_map(Step::Finish),
+        1 => repo().prop_map(Step::Deregister),
+        1 => repo().prop_map(Step::Register),
+    ]
+}
+
+#[test]
+fn lists_settle_on_what_was_written_whatever_order_refreshes_publish_in() {
+    let cases = std::env::var("KNOT_LIST_SCHEDULE_CASES")
+        .ok()
+        .and_then(|cases| cases.parse().ok())
+        .unwrap_or(64);
+    let mut runner = proptest::test_runner::TestRunner::new(proptest::test_runner::Config {
+        cases,
+        ..proptest::test_runner::Config::default()
+    });
+    runner
+        .run(&proptest::collection::vec(step(), 1..30), |steps| {
+            run_schedule(&steps);
+            Ok(())
+        })
+        .unwrap();
+    for (name, count) in [
+        ("publish overtaken by a change", &OVERTAKEN),
+        ("refresh started while the repo was away", &STARTED_AWAY),
+    ] {
+        assert!(count.load(Ordering::Relaxed) > 0, "no {name} ever happened");
+    }
 }
