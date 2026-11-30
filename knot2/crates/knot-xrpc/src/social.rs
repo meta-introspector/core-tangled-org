@@ -2997,11 +2997,14 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
                 crate::repos::set_policy_in_registry(
                     &meta,
                     &home,
-                    owner.clone(),
-                    &repo,
-                    policy,
+                    knot_cobs::Policy {
+                        owner: owner.clone(),
+                        repo: repo.clone(),
+                        policy,
+                    },
                     &signer,
                     now,
+                    None,
                 )?;
             }
             if let Some((rkey, name)) = rename {
@@ -3018,7 +3021,16 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
             }
             if let Some(spindle) = spindle {
                 crate::repos::set_spindle_in_registry(
-                    &meta, &home, owner, &repo, spindle, &signer, now,
+                    &meta,
+                    &home,
+                    knot_cobs::Spindle {
+                        owner,
+                        repo: repo.clone(),
+                        spindle,
+                    },
+                    &signer,
+                    now,
+                    None,
                 )?;
             }
         }

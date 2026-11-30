@@ -28,20 +28,33 @@ fn reconciled_policy(world: &World, did: &RepoDid) -> ContributionPolicy {
 async fn drifted_registry_rows_reopen_to_manifest_policy_at_boot() {
     let world = World::new();
     world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
-    let did = create_repo(&world, "anemone").await;
-
-    world.set_policy(&did, ContributionPolicy::Collaborators);
+    let mut repos = Vec::new();
+    for name in ["anemone", "limpet", "whelk"] {
+        let repo = create_repo(&world, name).await;
+        world.set_policy(&repo, ContributionPolicy::Collaborators);
+        repos.push(repo);
+    }
     let state = std::sync::Arc::clone(&world.state);
-    let failed =
-        tokio::task::spawn_blocking(move || knot_xrpc::materialize::enable_surfaces(&state))
-            .await
-            .unwrap();
+    let (failed, recoveries) = tokio::task::spawn_blocking(move || {
+        knot_cob::instrument::append_recoveries::measure(|| {
+            knot_xrpc::materialize::enable_surfaces(&state)
+        })
+    })
+    .await
+    .unwrap();
     assert_eq!(failed, 0, "boot pass reconciles state");
-
+    for repo in &repos {
+        assert_eq!(
+            reconciled_policy(&world, repo),
+            ContributionPolicy::Anyone,
+            "manifests that never narrowed reopen registry rows that wandered"
+        );
+    }
     assert_eq!(
-        reconciled_policy(&world, &did),
-        ContributionPolicy::Anyone,
-        "manifests that never narrowed reopen registry rows that wandered"
+        recoveries.get(),
+        1,
+        "one registry recovery for {} changes",
+        repos.len()
     );
 }
 
@@ -93,4 +106,47 @@ async fn deliberate_narrowing_in_manifests_survives_boot_reconcile() {
         ContributionPolicy::Members,
         "boot pass takes manifest's word for it and keeps owner's narrowing"
     );
+}
+
+#[tokio::test]
+async fn a_live_registry_write_is_visible_to_the_pass_writer() {
+    use knot_cob::{CheckpointedWriter, CobHome, CobStore};
+    use knot_cobs::{Policy, RepoRegistryCob, set_repo_policy};
+    use knot_types::OwnerDid;
+
+    let world = World::new();
+    world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
+    let did = create_repo(&world, "anemone").await;
+    let meta = world.state.repos.open_meta(&world.state.knot_did).unwrap();
+    let store = CobStore::new(&meta);
+    let home = CobHome::from(&world.state.knot_did);
+    let object = store.list::<RepoRegistryCob>().unwrap()[0];
+    let signer = world.state.secrets.signer(&world.state.knot_did).unwrap();
+    let write = |policy, writer: &mut CheckpointedWriter<RepoRegistryCob>| {
+        set_repo_policy(
+            &store,
+            &home,
+            object,
+            Policy {
+                owner: OwnerDid::from(owner()),
+                repo: did.clone(),
+                policy,
+            },
+            &signer,
+            world.state.now(),
+            Some(writer),
+        )
+        .unwrap()
+    };
+    let mut writer = CheckpointedWriter::default();
+    assert!(write(ContributionPolicy::Members, &mut writer).is_some());
+    world.set_policy(&did, ContributionPolicy::Collaborators);
+    let (appended, recoveries) = knot_cob::instrument::append_recoveries::measure(|| {
+        write(ContributionPolicy::Collaborators, &mut writer)
+    });
+    assert!(
+        appended.is_none(),
+        "the live writer already set that policy"
+    );
+    assert_eq!(recoveries.get(), 1, "the live write moved the tip");
 }

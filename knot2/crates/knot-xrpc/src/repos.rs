@@ -20,8 +20,8 @@ use knot_record::manifest::{
 };
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
-    AccountDid, ActorId, BranchName, CobId, ContributionPolicy, OwnerDid, RecordBody, RepoDid,
-    RepoName, RepoRkey, ServiceDid, UnixSeconds, Visibility,
+    AccountDid, ActorId, BranchName, CobId, OwnerDid, RecordBody, RepoDid, RepoName, RepoRkey,
+    ServiceDid, UnixSeconds, Visibility,
 };
 
 use crate::body::{Source, SourceUrl};
@@ -965,29 +965,17 @@ pub(crate) fn rename_in_registry(
 pub(crate) fn set_spindle_in_registry(
     meta: &Repo,
     home: &CobHome,
-    owner: OwnerDid,
-    repo: &RepoDid,
-    spindle: Option<ServiceDid>,
+    change: knot_cobs::Spindle,
     signer: &dyn Signer,
     now: UnixSeconds,
+    writer: Option<&mut knot_cob::CheckpointedWriter<RepoRegistryCob>>,
 ) -> Result<(), XrpcError> {
     let store = CobStore::new(meta);
     let object = registry_object(&store)?
         .ok_or_else(|| XrpcError::not_found("no repositories are registered on this knot"))?;
-    knot_cobs::set_repo_spindle(
-        &store,
-        home,
-        object,
-        knot_cobs::Spindle {
-            owner,
-            repo: repo.clone(),
-            spindle,
-        },
-        signer,
-        now,
-    )
-    .map(|_| ())
-    .map_err(XrpcError::from)
+    knot_cobs::set_repo_spindle(&store, home, object, change, signer, now, writer)
+        .map(|_| ())
+        .map_err(XrpcError::from)
 }
 
 pub(crate) fn publish_in_registry(
@@ -1019,27 +1007,15 @@ pub(crate) fn publish_in_registry(
 pub(crate) fn set_policy_in_registry(
     meta: &Repo,
     home: &CobHome,
-    owner: OwnerDid,
-    repo: &RepoDid,
-    policy: ContributionPolicy,
+    change: knot_cobs::Policy,
     signer: &dyn Signer,
     now: UnixSeconds,
+    writer: Option<&mut knot_cob::CheckpointedWriter<RepoRegistryCob>>,
 ) -> Result<(), XrpcError> {
     let store = CobStore::new(meta);
     let object = registry_object(&store)?
         .ok_or_else(|| XrpcError::not_found("no repositories are registered on this knot"))?;
-    knot_cobs::set_repo_policy(
-        &store,
-        home,
-        object,
-        knot_cobs::Policy {
-            owner,
-            repo: repo.clone(),
-            policy,
-        },
-        signer,
-        now,
-    )
-    .map(|_| ())
-    .map_err(XrpcError::from)
+    knot_cobs::set_repo_policy(&store, home, object, change, signer, now, writer)
+        .map(|_| ())
+        .map_err(XrpcError::from)
 }

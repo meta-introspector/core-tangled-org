@@ -1479,6 +1479,7 @@ impl World {
                     },
                     &signer,
                     UnixSeconds::new(1_000),
+                    None,
                 )
                 .unwrap();
             }
@@ -1939,6 +1940,7 @@ pub fn name_spindle_of(
         },
         &signer,
         UnixSeconds::new(1_000),
+        None,
     )
     .unwrap();
     world.state.index.refresh_registry().unwrap();

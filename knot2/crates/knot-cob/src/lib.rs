@@ -92,6 +92,16 @@ struct Recovered<S> {
     tail: Tail,
 }
 
+pub struct CheckpointedWriter<E: Evaluate> {
+    recovered: Option<(CobId, Recovered<E::State>)>,
+}
+
+impl<E: Evaluate> Default for CheckpointedWriter<E> {
+    fn default() -> Self {
+        Self { recovered: None }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Created {
     pub object: CobId,
@@ -272,7 +282,7 @@ impl<'r> CobStore<'r> {
         E::Change: ChangePayload + Authored + Clone,
     {
         let cx = approved.context();
-        self.retrying_append::<E, CobError>(home, object, signer, timestamp, |state| {
+        self.retrying_append::<E, CobError>(home, object, signer, timestamp, None, |state| {
             match E::may_append(cx, state, &approved.materialized.change) {
                 Append::Allow => Ok(Some(approved.materialized.clone())),
                 Append::Deny => Err(CobError::AppendRejected {
@@ -812,7 +822,25 @@ impl<'r> CobStore<'r> {
         E::State: Serialize + DeserializeOwned,
         D: From<CobError>,
     {
-        self.retrying_append::<E, D>(home, object, signer, timestamp, |state| {
+        self.update_maybe_checkpointed_using::<E, D>(home, object, signer, timestamp, None, decide)
+    }
+
+    pub fn update_maybe_checkpointed_using<E, D>(
+        &self,
+        home: &CobHome,
+        object: CobId,
+        signer: &dyn Signer,
+        timestamp: UnixSeconds,
+        writer: Option<&mut CheckpointedWriter<E>>,
+        decide: impl Fn(&E::State) -> Result<Option<E::Change>, D>,
+    ) -> Result<Option<ChangeId>, D>
+    where
+        E: Checkpoint,
+        E::Change: KnotAuthored,
+        E::State: Serialize + DeserializeOwned,
+        D: From<CobError>,
+    {
+        self.retrying_append::<E, D>(home, object, signer, timestamp, writer, |state| {
             decide(state).map(|change| change.map(Materialized::bare))
         })
     }
@@ -823,6 +851,7 @@ impl<'r> CobStore<'r> {
         object: CobId,
         signer: &dyn Signer,
         timestamp: UnixSeconds,
+        mut writer: Option<&mut CheckpointedWriter<E>>,
         decide: impl Fn(&E::State) -> Result<Option<Materialized<E::Change>>, D>,
     ) -> Result<Option<ChangeId>, D>
     where
@@ -831,15 +860,37 @@ impl<'r> CobStore<'r> {
         D: From<CobError>,
     {
         let type_name = E::Change::type_name();
-        let attempt = || -> Result<Option<Option<ChangeId>>, D> {
+        let mut attempt = || -> Result<Option<Option<ChangeId>>, D> {
+            let cached = writer
+                .as_deref_mut()
+                .and_then(|writer| writer.recovered.take());
+            let recovered = match cached {
+                Some((previous, recovered))
+                    if previous == object
+                        && recovered.tip == self.current_tip(&type_name, object)? =>
+                {
+                    recovered
+                }
+                _ => {
+                    #[cfg(feature = "instrument")]
+                    instrument::append_recoveries::record();
+                    self.checkpointed_state::<E>(object)?
+                }
+            };
+            let materialized = match decide(&recovered.state) {
+                Ok(Some(change)) => change,
+                other => {
+                    if let Some(writer) = writer.as_deref_mut() {
+                        writer.recovered = Some((object, recovered));
+                    }
+                    return other.map(|_| Some(None));
+                }
+            };
             let Recovered {
                 state,
                 tip: expected,
                 tail,
-            } = self.checkpointed_state::<E>(object)?;
-            let Some(materialized) = decide(&state)? else {
-                return Ok(Some(None));
-            };
+            } = recovered;
             match self.append_materialized(
                 home,
                 object,
@@ -851,22 +902,42 @@ impl<'r> CobStore<'r> {
             ) {
                 Ok(tip) => {
                     let stride = checkpoint_stride(E::SNAPSHOT_STRIDE, E::checkpoint_size(&state));
-                    if tail.after_append().reaches(stride) {
+                    let mut tail = tail.after_append();
+                    let checkpoint = tail.reaches(stride);
+                    if checkpoint || writer.is_some() {
                         let author = ActorId::from_secp256k1(signer.public_key().as_bytes());
-                        let applied = E::apply(state, materialized.change, &author);
-                        if let Err(error) = self.write_checkpoint::<E>(object, tip, &applied) {
-                            tracing::warn!(
-                                cob = type_name.as_str(),
-                                object = %object.oid().to_hex(),
-                                %error,
-                                "checkpoint write failed"
-                            );
+                        let state = E::apply(state, materialized.change, &author);
+                        if checkpoint {
+                            match self.write_checkpoint::<E>(object, tip, &state) {
+                                Ok(()) => tail = Tail(0),
+                                Err(error) => tracing::warn!(
+                                    cob = type_name.as_str(),
+                                    object = %object.oid().to_hex(),
+                                    %error,
+                                    "checkpoint write failed"
+                                ),
+                            }
+                        }
+                        if let Some(writer) = writer.as_deref_mut() {
+                            writer.recovered = Some((object, Recovered { state, tip, tail }));
                         }
                     }
                     Ok(Some(Some(tip)))
                 }
                 Err(CobError::StaleTip { .. }) => Ok(None),
-                Err(other) => Err(D::from(other)),
+                Err(other) => {
+                    if let Some(writer) = writer.as_deref_mut() {
+                        writer.recovered = Some((
+                            object,
+                            Recovered {
+                                state,
+                                tip: expected,
+                                tail,
+                            },
+                        ));
+                    }
+                    Err(D::from(other))
+                }
             }
         };
         (0..MAX_CAS_RETRIES)
@@ -1189,6 +1260,100 @@ mod tests {
             when,
             claim_unless_taken(who),
         ))
+    }
+
+    #[test]
+    fn checkpointed_writer_rechecks_the_state_after_a_live_write() {
+        let (_dir, repo) = fixture();
+        let store = CobStore::new(&repo);
+        let key = signer(7);
+        let home = cob_home();
+        let object = plain_history(&store, &key, 1);
+        let mut writer = CheckpointedWriter::<Names>::default();
+        appended(store.update_maybe_checkpointed_using::<Names, NameError>(
+            &home,
+            object,
+            &key,
+            at(1),
+            Some(&mut writer),
+            claim_unless_taken("first"),
+        ));
+        appended(claim(&store, object, &key, "picked live", at(2)));
+
+        let stale = store.update_maybe_checkpointed_using::<Names, NameError>(
+            &home,
+            object,
+            &key,
+            at(3),
+            Some(&mut writer),
+            claim_unless_taken("picked live"),
+        );
+        assert!(matches!(stale, Err(NameError::Taken)));
+        let (snapshot, _) = store.materialize::<Names>(object).unwrap();
+        assert_eq!(snapshot.len(), 3);
+    }
+
+    #[test]
+    fn checkpointed_writer_discards_the_snapshot_when_the_cas_loses() {
+        let (_dir, repo) = fixture();
+        let store = CobStore::new(&repo);
+        let key = signer(7);
+        let home = cob_home();
+        let object = plain_history(&store, &key, 1);
+        let mut writer = CheckpointedWriter::<Names>::default();
+        appended(store.update_maybe_checkpointed_using::<Names, NameError>(
+            &home,
+            object,
+            &key,
+            at(1),
+            Some(&mut writer),
+            claim_unless_taken("first"),
+        ));
+        let attempts = std::cell::Cell::new(0);
+        let wrote = || {
+            store.update_maybe_checkpointed_using::<Names, NameError>(
+                &home,
+                object,
+                &key,
+                at(3),
+                Some(&mut writer),
+                |snapshot| {
+                    let n = attempts.get();
+                    attempts.set(n + 1);
+                    if n == 0 {
+                        assert!(!snapshot.contains("winner"));
+                        store
+                            .update(
+                                &home,
+                                object,
+                                &NameChange::Claim("winner".into()),
+                                &key,
+                                at(2),
+                            )
+                            .unwrap();
+                        Ok(Some(NameChange::Claim("stale".into())))
+                    } else {
+                        assert!(snapshot.contains("winner"));
+                        Ok(Some(NameChange::Claim("fresh".into())))
+                    }
+                },
+            )
+        };
+        #[cfg(feature = "instrument")]
+        {
+            let (result, recoveries) = instrument::append_recoveries::measure(wrote);
+            appended(result);
+            assert_eq!(recoveries.get(), 1, "only the CAS miss reconstructs state");
+        }
+        #[cfg(not(feature = "instrument"))]
+        appended({
+            let mut write = wrote;
+            write()
+        });
+        assert_eq!(attempts.get(), 2);
+        let (snapshot, _) = store.materialize::<Names>(object).unwrap();
+        assert!(snapshot.contains("fresh"));
+        assert!(!snapshot.contains("stale"));
     }
 
     fn plain_history(store: &CobStore, key: &K256Signer, changes: usize) -> CobId {
@@ -2879,7 +3044,7 @@ mod tests {
         materialized: Materialized<NoteChange>,
         when: UnixSeconds,
     ) -> Result<Option<ChangeId>, CobError> {
-        store.retrying_append::<Notes, CobError>(&cob_home(), object, key, when, |_state| {
+        store.retrying_append::<Notes, CobError>(&cob_home(), object, key, when, None, |_state| {
             Ok(Some(materialized.clone()))
         })
     }

@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use knot_cob::{
-    ChangePayload, Checkpoint, CobError, CobHome, CobStore, Evaluate, HistoryModel, KnotAuthored,
-    SnapshotStride, StateSize,
+    ChangePayload, Checkpoint, CheckpointedWriter, CobError, CobHome, CobStore, Evaluate,
+    HistoryModel, KnotAuthored, SnapshotStride, StateSize,
 };
 use knot_runtime::Signer;
 use knot_types::{
@@ -618,12 +618,14 @@ pub fn set_repo_policy(
     change: Policy,
     signer: &dyn Signer,
     timestamp: UnixSeconds,
+    writer: Option<&mut CheckpointedWriter<RepoRegistryCob>>,
 ) -> Result<Option<ChangeId>, RegistryError> {
-    store.update_maybe_checkpointed::<RepoRegistryCob, RegistryError>(
+    store.update_maybe_checkpointed_using::<RepoRegistryCob, RegistryError>(
         home,
         object,
         signer,
         timestamp,
+        writer,
         |registry| {
             let record = owned_record(registry, &change.repo, &change.owner)?;
             if record.visibility == Visibility::Private {
@@ -666,12 +668,14 @@ pub fn set_repo_spindle(
     change: Spindle,
     signer: &dyn Signer,
     timestamp: UnixSeconds,
+    writer: Option<&mut CheckpointedWriter<RepoRegistryCob>>,
 ) -> Result<Option<ChangeId>, RegistryError> {
-    store.update_maybe_checkpointed::<RepoRegistryCob, RegistryError>(
+    store.update_maybe_checkpointed_using::<RepoRegistryCob, RegistryError>(
         home,
         object,
         signer,
         timestamp,
+        writer,
         |registry| {
             let record = owned_record(registry, &change.repo, &change.owner)?;
             Ok((record.spindle != change.spindle)

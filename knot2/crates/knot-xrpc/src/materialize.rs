@@ -2,8 +2,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use knot_acl::ReadGrant;
-use knot_cob::{CobHome, CobStore};
-use knot_cobs::ManifestCob;
+use knot_cob::{CheckpointedWriter, CobHome, CobStore};
+use knot_cobs::{ManifestCob, Policy, RepoRegistryCob, Spindle};
 use knot_git::Repo;
 use knot_index::{Coverage, Resolved};
 use knot_record::chain::{self, ChainError};
@@ -12,6 +12,8 @@ use knot_types::{RepoDid, ServiceDid, UnixSeconds};
 
 use crate::XrpcState;
 use crate::refrecords::SpindleManifest;
+
+type RegistryWriter = CheckpointedWriter<RepoRegistryCob>;
 
 fn announce_unframed<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
@@ -51,6 +53,7 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
     let knot_did = state.knot_repo.clone();
     let mut commits = 0;
     let mut policies = 0;
+    let mut policy_writer = RegistryWriter::default();
     {
         let _guard = state.cob_locks.meta();
         match state.repos.open_meta(&state.knot_did) {
@@ -83,7 +86,7 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
                     if failure == 0 && waiting.remove(&did) {
                         repaired.push(did.clone());
                     }
-                    match reconcile_policy(state, &git, &grant, &signer) {
+                    match reconcile_policy(state, &git, &grant, &signer, &mut policy_writer) {
                         Ok(appended) => policies += usize::from(appended),
                         Err(()) => failed += 1,
                     }
@@ -154,6 +157,7 @@ fn reconcile_spindles<H: HttpTransport, C: Clock>(
 ) -> Vec<RepoDid> {
     let mut appended = Vec::new();
     let mut waiting = Vec::new();
+    let mut writer = RegistryWriter::default();
     for did in repos {
         let _guard = state.cob_locks.repo(did);
         let grant = ReadGrant::internal(did.clone());
@@ -165,7 +169,7 @@ fn reconcile_spindles<H: HttpTransport, C: Clock>(
                 continue;
             }
         };
-        match reconcile_checked_spindle(state, &git, &grant, signer, pass) {
+        match reconcile_checked_spindle(state, &git, &grant, signer, pass, &mut writer) {
             Ok(true) => appended.push(did),
             Ok(false) => state.index.finish_spindle_backfill(did),
             Err(()) => waiting.push(did.clone()),
@@ -197,6 +201,7 @@ fn reconcile_checked_spindle<H: HttpTransport, C: Clock>(
     grant: &ReadGrant,
     signer: &dyn Signer,
     pass: SpindlePass,
+    writer: &mut RegistryWriter,
 ) -> Result<bool, ()> {
     let did = grant.repo();
     let mut manifest = spindle_manifest(git, did)?;
@@ -216,6 +221,7 @@ fn reconcile_checked_spindle<H: HttpTransport, C: Clock>(
         did,
         manifest.and_then(|manifest| manifest.spindle),
         signer,
+        Some(writer),
     )
 }
 
@@ -278,6 +284,7 @@ fn reconcile_policy<H: HttpTransport, C: Clock>(
     git: &Repo,
     grant: &ReadGrant,
     signer: &dyn Signer,
+    writer: &mut RegistryWriter,
 ) -> Result<bool, ()> {
     let did = grant.repo();
     let declared = match crate::social::declared_policy(state, git, grant, signer) {
@@ -330,11 +337,14 @@ fn reconcile_policy<H: HttpTransport, C: Clock>(
     match crate::repos::set_policy_in_registry(
         &meta,
         &CobHome::from(&state.knot_did),
-        owner,
-        did,
-        declared,
+        Policy {
+            owner,
+            repo: did.clone(),
+            policy: declared,
+        },
         signer,
         state.now(),
+        Some(writer),
     ) {
         Ok(()) => {
             tracing::info!(
@@ -365,7 +375,7 @@ pub(crate) fn reconcile_spindle<H: HttpTransport, C: Clock>(
     signer: &dyn Signer,
 ) -> Result<bool, ()> {
     let declared = spindle_manifest(git, did)?.and_then(|manifest| manifest.spindle);
-    reconcile_spindle_row(state, did, declared, signer)
+    reconcile_spindle_row(state, did, declared, signer, None)
 }
 
 fn spindle_manifest(git: &Repo, did: &RepoDid) -> Result<Option<SpindleManifest>, ()> {
@@ -379,6 +389,7 @@ fn reconcile_spindle_row<H: HttpTransport, C: Clock>(
     did: &RepoDid,
     declared: Option<ServiceDid>,
     signer: &dyn Signer,
+    writer: Option<&mut RegistryWriter>,
 ) -> Result<bool, ()> {
     let owner = match (
         state.index.owner_of(did),
@@ -402,11 +413,14 @@ fn reconcile_spindle_row<H: HttpTransport, C: Clock>(
     match crate::repos::set_spindle_in_registry(
         &meta,
         &home,
-        owner,
-        did,
-        declared,
+        Spindle {
+            owner,
+            repo: did.clone(),
+            spindle: declared,
+        },
         signer,
         state.now(),
+        writer,
     ) {
         Ok(()) => {
             tracing::info!(

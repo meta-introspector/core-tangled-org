@@ -448,3 +448,36 @@ async fn a_manifest_leaf_behind_its_cob_waits_for_social_repair() {
         Resolved::Ready(None)
     );
 }
+
+#[tokio::test]
+async fn a_spindle_pass_recovers_the_registry_once() {
+    let world = World::new();
+    world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
+    let mut repos = Vec::new();
+    for name in ["anemone", "conch", "limpet", "whelk"] {
+        let repo = create_repo_on_spindle(&world, name).await;
+        name_spindle(&world, &repo, None);
+        repos.push(repo);
+    }
+    let world = world.restarted().await;
+    world.state.index.defer_boot_spindles();
+    let state = std::sync::Arc::clone(&world.state);
+    let (pending, recoveries) = tokio::task::spawn_blocking(move || {
+        knot_cob::instrument::append_recoveries::measure(|| {
+            knot_xrpc::materialize::retry_spindles(&state)
+        })
+    })
+    .await
+    .unwrap();
+    assert!(!pending);
+    let spindle = Resolved::Ready(Some(ServiceDid::new(SPINDLE).unwrap()));
+    for repo in &repos {
+        assert_eq!(world.state.index.spindle_of(repo), spindle);
+    }
+    assert_eq!(
+        recoveries.get(),
+        1,
+        "one registry recovery for {} changes",
+        repos.len()
+    );
+}

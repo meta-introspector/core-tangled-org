@@ -59,6 +59,7 @@ zeroize = { workspace = true }
 url = { workspace = true }
 percent-encoding = { workspace = true }
 [dev-dependencies]
+knot-cob = { workspace = true, features = ["instrument"] }
 knot-index = { workspace = true, features = ["test-support"] }
 knot-fixtures = { workspace = true }
 knot-config = { workspace = true }
