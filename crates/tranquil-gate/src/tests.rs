@@ -379,3 +379,83 @@ async fn refuses_a_handle_any_pds_in_the_domain_already_holds() {
         .unwrap();
     assert_eq!(error.error, "UpstreamUnavailable");
 }
+
+fn gate_config() -> config::Config {
+    config::Config {
+        bind: "127.0.0.1:0".parse().unwrap(),
+        did: GATE.into(),
+        signing_key: base64::engine::general_purpose::STANDARD.encode([1u8; 32]),
+        tranquil_url: "https://tranquil.example".into(),
+        tranquil_did: "did:web:tranquil.example".into(),
+        handle_domain: "example.com".into(),
+        handle_peers: vec![],
+        deliberi_url: "https://deliberi.example".into(),
+        deliberi_did: "did:web:deliberi.example".into(),
+        plc_url: "https://plc.invalid".into(),
+        extra_ca_file: None,
+        require_verified_email: true,
+        log: config::LogConfig {
+            format: "text".into(),
+            filter: "info".into(),
+        },
+    }
+}
+
+// the issuer of a createAccount token names its own did:web host
+#[tokio::test]
+async fn the_directory_never_dials_a_private_did_web_host() {
+    use jacquard_common::http_client::HttpClient as _;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let dials = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = dials.clone();
+    tokio::spawn(async move {
+        while let Ok((socket, _)) = listener.accept().await {
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            drop(socket);
+        }
+    });
+
+    let app = App::new(&gate_config()).unwrap();
+    for host in ["127.0.0.1", "localhost", "2130706433"] {
+        let url = format!("https://{host}:{port}/.well-known/did.json");
+        let _ = app
+            .resolver()
+            .send_http(Request::get(url).body(Vec::new()).unwrap())
+            .await;
+    }
+    let dials = dials.load(std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(dials, 0, "127.0.0.1:{port} was dialed");
+}
+
+#[tokio::test]
+async fn the_directory_refuses_private_addresses_without_dialing() {
+    use jacquard_common::http_client::HttpClient as _;
+
+    let app = App::new(&gate_config()).unwrap();
+    for host in [
+        "10.0.0.5",
+        "172.16.0.1",
+        "192.168.1.1",
+        "100.64.0.1",
+        "169.254.169.254",
+        "[fd00::1]",
+    ] {
+        let url = format!("https://{host}/.well-known/did.json");
+        let request = Request::get(url).body(Vec::new()).unwrap();
+        let fetched =
+            tokio::time::timeout(Duration::from_secs(2), app.resolver().send_http(request)).await;
+        let Ok(Err(error)) = fetched else {
+            panic!("the directory dialed {host}: {fetched:?}");
+        };
+        let reasons: Vec<String> =
+            std::iter::successors(Some(&error as &dyn std::error::Error), |e| e.source())
+                .map(ToString::to_string)
+                .collect();
+        assert!(
+            reasons.iter().any(|reason| reason.contains("non-public")),
+            "{host} failed for another reason: {reasons:?}"
+        );
+    }
+}

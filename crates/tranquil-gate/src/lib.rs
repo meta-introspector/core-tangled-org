@@ -57,11 +57,14 @@ impl App {
         }
         let http = http.build()?;
         let plc = format!("{}/", config.plc_url.trim_end_matches('/'));
+        let resolver_http =
+            ReqwestHttp::new(http.clone()).public_only(&[reqwest::Url::parse(&plc)?])?;
         let directory = Arc::new(
-            JacquardResolver::new(ReqwestHttp::new(http.clone()), Default::default())
-                .with_plc_source(PlcSource::PlcDirectory {
+            JacquardResolver::new(resolver_http, Default::default()).with_plc_source(
+                PlcSource::PlcDirectory {
                     base: Uri::parse(plc.as_str())?.to_owned(),
-                }),
+                },
+            ),
         );
         let signing_key = config.signing_key()?;
         let gate = Gate::builder(
