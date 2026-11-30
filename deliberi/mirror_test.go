@@ -44,12 +44,13 @@ type mirrorCall struct {
 }
 
 type fakeMirror struct {
-	t      *testing.T
-	auth   *serviceauth.ServiceAuth
-	mu     sync.Mutex
-	calls  []mirrorCall
-	status int
-	body   map[string]string
+	t          *testing.T
+	auth       *serviceauth.ServiceAuth
+	mu         sync.Mutex
+	calls      []mirrorCall
+	status     int
+	statusOnce int
+	body       map[string]string
 }
 
 func (m *fakeMirror) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -68,8 +69,15 @@ func (m *fakeMirror) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		nsid: nsid, proxy: r.Header.Get("atproto-proxy"), query: r.URL.Query(),
 		iss: iss, method: r.Method, body: body,
 	})
+	statusOnce := m.statusOnce
+	m.statusOnce = 0
 	m.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
+	if statusOnce != 0 {
+		w.WriteHeader(statusOnce)
+		fmt.Fprint(w, `{"error":"Unavailable"}`)
+		return
+	}
 	if m.status != 0 {
 		w.WriteHeader(m.status)
 	}
@@ -84,6 +92,27 @@ func (m *fakeMirror) only(t *testing.T) mirrorCall {
 		t.Fatalf("mirror saw %d calls, want 1: %+v", len(m.calls), m.calls)
 	}
 	return m.calls[0]
+}
+
+func TestPrivateMirrorRetriesOneTransientRead(t *testing.T) {
+	const method = "com.atproto.sync.getLatestCommit"
+	for _, status := range []int{http.StatusServiceUnavailable, http.StatusTooManyRequests} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			client, fake, _ := newTestMirrorClient(t, map[string]string{method: `{"rev":"the-tip"}`})
+			fake.mu.Lock()
+			fake.statusOnce = status
+			fake.mu.Unlock()
+			got, err := client.Tip(t.Context(), testKnotDid, testSpace)
+			if err != nil || got != "the-tip" {
+				t.Fatalf("Tip = %q, %v; want the-tip, nil", got, err)
+			}
+			fake.mu.Lock()
+			defer fake.mu.Unlock()
+			if len(fake.calls) != 2 || fake.calls[0].nsid != method || fake.calls[1].nsid != method {
+				t.Fatalf("want two tip reads, got %+v", fake.calls)
+			}
+		})
+	}
 }
 
 func newTestSigner(t *testing.T) (*serviceauth.Signer, *identity.MockDirectory) {

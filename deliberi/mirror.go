@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/bluesky-social/indigo/api/atproto"
 	"github.com/bluesky-social/indigo/atproto/atdata"
@@ -129,6 +131,40 @@ type viaKnot struct {
 }
 
 func (v viaKnot) LexDo(ctx context.Context, kind, inputEncoding, method string, params map[string]any, body, out any) error {
+	err := v.call(ctx, kind, inputEncoding, method, params, body, out)
+	if v.knot == "" || kind != util.Query || !retryablePrivateRead(err) {
+		return err
+	}
+
+	retryCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	for _, delay := range []time.Duration{150 * time.Millisecond, 400 * time.Millisecond} {
+		select {
+		case <-retryCtx.Done():
+			return err
+		case <-time.After(delay):
+		}
+		if blocks, ok := out.(*bytes.Buffer); ok {
+			blocks.Reset()
+		}
+		err = v.call(retryCtx, kind, inputEncoding, method, params, body, out)
+		if !retryablePrivateRead(err) {
+			break
+		}
+	}
+	return err
+}
+
+func retryablePrivateRead(err error) bool {
+	var xe *indigoxrpc.Error
+	if errors.As(err, &xe) {
+		return xe.StatusCode == http.StatusServiceUnavailable || xe.StatusCode == http.StatusTooManyRequests
+	}
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
+}
+
+func (v viaKnot) call(ctx context.Context, kind, inputEncoding, method string, params map[string]any, body, out any) error {
 	token, err := v.c.signer.Sign(v.c.did, syntax.NSID(method))
 	if err != nil {
 		return fmt.Errorf("signing %s for the mirror: %w", method, err)
