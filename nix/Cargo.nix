@@ -4029,6 +4029,10 @@ rec {
             packageId = "jacquard-common";
           }
           {
+            name = "netguard";
+            packageId = "netguard";
+          }
+          {
             name = "reqwest";
             packageId = "reqwest 0.13.5";
             usesDefaultFeatures = false;

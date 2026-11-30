@@ -29,7 +29,7 @@ use bobbin_slingshot_client::SlingshotClient;
 use bobbin_slingshot_client::{default_http_client, http_client};
 use bobbin_space_sync::{PrivateIndex, ServiceSigner, SyncWorker};
 use bobbin_xrpc::{
-    AppState, CodeSearch, HeavyLimiter, MaxInFlight, PerRequestAnonBytes, PocketProxy,
+    AppState, CodeSearch, Directory, HeavyLimiter, MaxInFlight, PerRequestAnonBytes, PocketProxy,
     ReservedFloor, router,
 };
 use clap::{Parser, Subcommand};
@@ -225,24 +225,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
             .with_hydrant(hydrant.clone())
             .with_sink(actors.clone()),
     );
-    let resolver_opts = ResolverOptions {
-        // NOTE: see https://tangled.org/nonbinary.computer/jacquard/issues/39.
-        did_order: vec![
-            DidStep::DidWebHttps,
-            // DidStep::PlcHttp,
-            DidStep::PdsResolveDid,
-        ],
-        ..Default::default()
-    };
-    let directory = Arc::new(
-        JacquardResolver::new(ReqwestHttp::new(default_http_client()?), resolver_opts)
-            .with_plc_source(PlcSource::Slingshot {
-                base: Uri::parse(cfg.slingshot.url.as_str())
-                    .context("slingshot url is not a valid URI")?
-                    .to_owned(),
-            })
-            .with_cache(),
-    );
+    let directory = Arc::new(identity_directory(&cfg.slingshot.url)?);
     let resolver = Arc::new(RepoIdResolver::with_slingshot(
         slingshot.clone(),
         clock.clone(),
@@ -751,6 +734,27 @@ async fn wait_for_shutdown() {
     }
 }
 
+fn identity_directory(slingshot: &url::Url) -> anyhow::Result<Directory> {
+    let resolver_opts = ResolverOptions {
+        // NOTE: see https://tangled.org/nonbinary.computer/jacquard/issues/39.
+        did_order: vec![
+            DidStep::DidWebHttps,
+            // DidStep::PlcHttp,
+            DidStep::PdsResolveDid,
+        ],
+        ..Default::default()
+    };
+    let http =
+        ReqwestHttp::new(default_http_client()?).public_only(std::slice::from_ref(slingshot))?;
+    Ok(JacquardResolver::new(http, resolver_opts)
+        .with_plc_source(PlcSource::Slingshot {
+            base: Uri::parse(slingshot.as_str())
+                .context("slingshot url is not a valid URI")?
+                .to_owned(),
+        })
+        .with_cache())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -803,5 +807,97 @@ mod tests {
         let filter = format!("{},{}", LevelFilter::INFO, "warn");
         let parsed = EnvFilter::try_new(&filter).expect("filter parses");
         assert_eq!(parsed.to_string(), "warn");
+    }
+
+    /// a dial counts even when tls never starts
+    async fn counting_listener() -> (u16, Arc<std::sync::atomic::AtomicUsize>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let dials = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = dials.clone();
+        tokio::spawn(async move {
+            while let Ok((socket, _)) = listener.accept().await {
+                counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                drop(socket);
+            }
+        });
+        (port, dials)
+    }
+
+    /// the error comes back as its chain of messages
+    async fn fetch(
+        directory: &Directory,
+        url: &str,
+    ) -> Result<axum::http::Response<Vec<u8>>, Vec<String>> {
+        use jacquard_common::http_client::HttpClient as _;
+        let request = axum::http::Request::get(url).body(Vec::new()).unwrap();
+        directory.send_http(request).await.map_err(|error| {
+            std::iter::successors(Some(&error as &dyn std::error::Error), |e| e.source())
+                .map(ToString::to_string)
+                .collect()
+        })
+    }
+
+    fn directory_for(slingshot: &str) -> Directory {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        identity_directory(&url::Url::parse(slingshot).unwrap()).unwrap()
+    }
+
+    // any bearer token makes bobbin resolve its issuer, and a did:web issuer picks its own host
+    #[tokio::test]
+    async fn the_identity_directory_never_dials_a_loopback_host() {
+        let (port, dials) = counting_listener().await;
+        let directory = directory_for("http://slingshot.invalid/");
+        for host in ["127.0.0.1", "localhost", "2130706433"] {
+            let _ = fetch(
+                &directory,
+                &format!("https://{host}:{port}/.well-known/did.json"),
+            )
+            .await;
+        }
+        let dials = dials.load(std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(dials, 0, "the directory dialed 127.0.0.1:{port}");
+    }
+
+    #[tokio::test]
+    async fn the_identity_directory_refuses_private_addresses_without_dialing() {
+        let directory = directory_for("http://slingshot.invalid/");
+        for host in [
+            "10.0.0.5",
+            "172.16.0.1",
+            "192.168.1.1",
+            "100.64.0.1",
+            "169.254.169.254",
+            "[fd00::1]",
+        ] {
+            let url = format!("https://{host}/.well-known/did.json");
+            let fetched =
+                tokio::time::timeout(Duration::from_secs(2), fetch(&directory, &url)).await;
+            let Ok(Err(reasons)) = fetched else {
+                panic!("the directory dialed {host}: {fetched:?}");
+            };
+            assert!(
+                reasons.iter().any(|reason| reason.contains("non-public")),
+                "{host} failed for another reason: {reasons:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn the_identity_directory_still_reaches_slingshot_on_loopback() {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let _ = socket.read(&mut [0; 4096]).await;
+            let _ = socket
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}")
+                .await;
+        });
+        let directory = directory_for(&format!("http://{addr}/"));
+        let url = format!("http://{addr}/xrpc/blue.microcosm.identity.resolveMiniDoc");
+        let response = fetch(&directory, &url).await.unwrap();
+        assert_eq!(response.status(), 200);
     }
 }

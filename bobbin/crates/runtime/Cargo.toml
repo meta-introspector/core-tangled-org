@@ -12,6 +12,7 @@ futures = { workspace = true }
 getrandom = { workspace = true }
 http = { workspace = true }
 jacquard-common = { workspace = true }
+netguard = { workspace = true }
 reqwest = { workspace = true }
 rustls = { workspace = true }
 rustls-native-certs = { workspace = true }

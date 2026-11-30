@@ -2,6 +2,7 @@ use std::future::Future;
 use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 
 use bytes::Bytes;
 use futures::stream::{Stream, StreamExt};
@@ -51,14 +52,46 @@ pub trait HttpTransport: Send + Sync + 'static {
     fn execute(&self, request: HttpRequest) -> HttpResponseFuture;
 }
 
+/// did documents and handles are small, and jacquard caches whole responses
+const MAX_IDENTITY_BYTES: u64 = 64 * 1024;
+
 #[derive(Clone, Debug)]
 pub struct ReqwestHttp {
     client: reqwest::Client,
+    public_only: Option<PublicOnly>,
+}
+
+#[derive(Clone, Debug)]
+struct PublicOnly {
+    client: reqwest::Client,
+    trusted: Vec<url::Origin>,
 }
 
 impl ReqwestHttp {
     pub fn new(client: reqwest::Client) -> Self {
-        Self { client }
+        Self {
+            client,
+            public_only: None,
+        }
+    }
+
+    /// a did:web or a handle picks its own host. only `trusted` origins go through `client`, and
+    /// every other url goes to public addresses with no redirects
+    pub fn public_only(self, trusted: &[Url]) -> reqwest::Result<Self> {
+        let client = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(10))
+            .redirect(reqwest::redirect::Policy::none())
+            .no_proxy()
+            .dns_resolver(Arc::new(netguard::GuardedResolver))
+            .build()?;
+        Ok(Self {
+            public_only: Some(PublicOnly {
+                client,
+                trusted: trusted.iter().map(Url::origin).collect(),
+            }),
+            ..self
+        })
     }
 
     pub fn shared(client: reqwest::Client) -> Arc<dyn HttpTransport> {
@@ -96,27 +129,53 @@ impl HttpTransport for ReqwestHttp {
 /// Lets jacquard resolve identities over the workspace reqwest (0.13); jacquard's own
 /// `HttpClient` impl is against reqwest 0.12, which is built here without TLS.
 impl jacquard_common::http_client::HttpClient for ReqwestHttp {
-    type Error = reqwest::Error;
+    type Error = NetworkError;
 
     async fn send_http(
         &self,
         request: http::Request<Vec<u8>>,
-    ) -> Result<http::Response<Vec<u8>>, reqwest::Error> {
+    ) -> Result<http::Response<Vec<u8>>, NetworkError> {
         let (parts, body) = request.into_parts();
-        let mut req = self
-            .client
-            .request(parts.method, parts.uri.to_string())
-            .body(body);
+        let url = Url::parse(&parts.uri.to_string())
+            .map_err(|e| NetworkError::Transport(format!("{}: {e}", parts.uri)))?;
+        let client = match &self.public_only {
+            Some(public) if !public.trusted.contains(&url.origin()) => {
+                if let Some(host) = netguard::blocked_literal(&url) {
+                    return Err(NetworkError::Connect(format!(
+                        "refusing to reach non-public address {host}"
+                    )));
+                }
+                &public.client
+            }
+            _ => &self.client,
+        };
+        let mut req = client.request(parts.method, url).body(body);
         for (name, value) in parts.headers.iter() {
             req = req.header(name, value);
         }
 
-        let resp = req.send().await?;
+        let resp = req.send().await.map_err(map_reqwest)?;
         let mut builder = http::Response::builder().status(resp.status());
         for (name, value) in resp.headers().iter() {
             builder = builder.header(name, value);
         }
-        let body = resp.bytes().await?.to_vec();
+        let too_large =
+            || NetworkError::Body(format!("response exceeds {MAX_IDENTITY_BYTES} bytes"));
+        if resp
+            .content_length()
+            .is_some_and(|len| len > MAX_IDENTITY_BYTES)
+        {
+            return Err(too_large());
+        }
+        let mut body = Vec::new();
+        let mut chunks = resp.bytes_stream();
+        while let Some(chunk) = chunks.next().await {
+            let chunk = chunk.map_err(|e| NetworkError::Body(with_causes(&e)))?;
+            if (body.len() + chunk.len()) as u64 > MAX_IDENTITY_BYTES {
+                return Err(too_large());
+            }
+            body.extend_from_slice(&chunk);
+        }
         Ok(builder
             .body(body)
             .expect("response parts came from reqwest"))
@@ -415,5 +474,41 @@ mod tests {
             }),
             "plain",
         );
+    }
+
+    // did:web fetches come through here, and the issuer picks the body size
+    #[tokio::test]
+    async fn send_http_does_not_buffer_a_body_of_any_size() {
+        use jacquard_common::http_client::HttpClient as _;
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        const SENT: usize = 64 * 1024 * 1024;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
+            let _ = socket.read(&mut [0; 4096]).await;
+            let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {SENT}\r\n\r\n");
+            let chunk = vec![b' '; 64 * 1024];
+            if socket.write_all(head.as_bytes()).await.is_err() {
+                return;
+            }
+            for _ in 0..SENT / chunk.len() {
+                if socket.write_all(&chunk).await.is_err() {
+                    return;
+                }
+            }
+        });
+
+        let http = super::ReqwestHttp::new(reqwest::Client::new());
+        let url = format!("http://{addr}/.well-known/did.json");
+        let request = http::Request::get(url).body(Vec::new()).unwrap();
+        let read = http
+            .send_http(request)
+            .await
+            .map_or(0, |response| response.body().len());
+        assert!(read < SENT, "send_http buffered all {read} bytes");
     }
 }

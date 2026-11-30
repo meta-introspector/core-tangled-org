@@ -995,6 +995,7 @@ dependencies = [
  "getrandom 0.4.3",
  "http",
  "jacquard-common",
+ "netguard",
  "reqwest 0.13.5",
  "rustls",
  "rustls-native-certs",
