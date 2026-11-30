@@ -6,9 +6,9 @@ use futures::TryStreamExt as _;
 use tangled::Events as _;
 
 use crate::cli::EventListenArgs;
-use crate::context::Context;
+use crate::context::{Collection, Context};
 
-pub async fn run(context: &Context, args: EventListenArgs) -> anyhow::Result<()> {
+pub async fn run(context: Context, args: EventListenArgs) -> anyhow::Result<()> {
     let listening = listen(context, &args);
     tokio::select! {
         result = async {
@@ -22,13 +22,14 @@ pub async fn run(context: &Context, args: EventListenArgs) -> anyhow::Result<()>
     }
 }
 
-async fn listen(context: &Context, args: &EventListenArgs) -> anyhow::Result<()> {
+async fn listen(context: Context, args: &EventListenArgs) -> anyhow::Result<()> {
+    let ui = std::sync::Arc::clone(&context.ui);
     let mut events = match &args.ticket {
         Some(id) => {
-            let (uri, _) = context.ticket(id).await?;
-            tangled::events::Events::for_ticket(&uri)?
+            let ticket = context.with_collection(Collection::Tickets).at(id).await?;
+            tangled::events::Events::for_ticket(&ticket.uri()?)?
         }
-        None => context.target().await?.repo.events(),
+        None => context.with_repo().await?.repo()?.repo.events(),
     };
     if let Some(endpoint) = &args.jetstream {
         events = events.endpoint(endpoint)?;
@@ -40,7 +41,7 @@ async fn listen(context: &Context, args: &EventListenArgs) -> anyhow::Result<()>
         events = events.collections(args.collection.iter().copied());
     }
     let mut stream = events.reconnect(!args.no_reconnect).subscribe().await?;
-    writeln!(context.ui.status(), "listening for events")?;
+    writeln!(ui.status(), "listening for events")?;
     let mut remaining = (!args.follow).then_some(args.count.unwrap_or(1));
     while let Some(event) = stream.try_next().await? {
         let mut json = if args.pretty {
@@ -50,7 +51,7 @@ async fn listen(context: &Context, args: &EventListenArgs) -> anyhow::Result<()>
         }
         .context("encoding event")?;
         json.push(b'\n');
-        let mut stdout = context.ui.stdout();
+        let mut stdout = ui.stdout();
         stdout.write_all(&json)?;
         stdout.flush()?;
         if let Some(count) = &mut remaining {

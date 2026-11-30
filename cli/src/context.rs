@@ -3,7 +3,9 @@ use std::io::Write as _;
 use std::sync::Arc;
 
 use anyhow::{Context as _, anyhow, bail};
-use tangled::models::tickets::ticket_uri;
+use tangled::models::comments::COMMENT_COLLECTION;
+use tangled::models::reactions::REACTION_COLLECTION;
+use tangled::models::tickets::TICKET_COLLECTION;
 use tangled_remote::{parse_remote_url, select};
 
 use crate::cli::Global;
@@ -14,12 +16,16 @@ use crate::ui::{Hint as _, Ui};
 
 const INVALID_HANDLE: &str = "handle.invalid";
 
+#[derive(Clone)]
 pub struct Context {
     pub ui: Arc<Ui>,
     pub client: tangled::Tangled,
     pub http: Http,
     pub web: String,
     repo_arg: Option<String>,
+    repo: Option<Arc<Target>>,
+    collection: Option<Collection>,
+    rkey: Option<String>,
 }
 
 pub struct Target {
@@ -36,39 +42,47 @@ impl Target {
     pub fn slug(&self) -> String {
         format!("{}/{}", self.owner, self.repo.name)
     }
+
+    pub fn ticket_url(&self, web: &str, kind: tangled_render::Kind, rkey: &str) -> String {
+        format!("{}/{}/{rkey}", self.url(web), kind.path())
+    }
 }
 
-pub struct RecordTarget {
-    pub target: Target,
-    pub rkey: String,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Collection {
+    Issues,
+    Pulls,
+    Tickets,
+    Comments,
+    Reactions,
 }
 
-pub struct CommentTarget {
-    pub target: Target,
-    pub rkey: String,
-}
+impl Collection {
+    pub fn nsid(self) -> &'static str {
+        match self {
+            Self::Issues | Self::Pulls | Self::Tickets => TICKET_COLLECTION,
+            Self::Comments => COMMENT_COLLECTION,
+            Self::Reactions => REACTION_COLLECTION,
+        }
+    }
 
-enum CommentRef {
-    Rkey(String),
-    Url {
-        owner: String,
-        name: String,
-        rkey: String,
-    },
-    Uri {
-        repo: String,
-        rkey: String,
-    },
-}
+    pub fn kind(self) -> Option<tangled_render::Kind> {
+        match self {
+            Self::Issues => Some(tangled_render::Kind::Issue),
+            Self::Pulls => Some(tangled_render::Kind::Pull),
+            _ => None,
+        }
+    }
 
-enum TicketRef {
-    Rkey(String),
-    Url {
-        owner: String,
-        name: String,
-        rkey: String,
-    },
-    Uri(String),
+    fn noun(self) -> &'static str {
+        match self {
+            Self::Issues => "an issue",
+            Self::Pulls => "a pull request",
+            Self::Tickets => "an issue or a pull request",
+            Self::Comments => "a comment",
+            Self::Reactions => "a reaction",
+        }
+    }
 }
 
 impl Context {
@@ -91,15 +105,74 @@ impl Context {
             http,
             web: tangled::base_url(&global.settings.config.web.url)?,
             repo_arg: global.repo.clone(),
+            repo: None,
+            collection: None,
+            rkey: None,
         })
     }
 
-    pub async fn target(&self) -> anyhow::Result<Target> {
-        let path = match &self.repo_arg {
-            Some(arg) => path_from_arg(arg)?,
-            None => self.path_from_remotes()?,
+    pub fn with_collection(mut self, collection: Collection) -> Self {
+        self.collection = Some(collection);
+        self.rkey = None;
+        self
+    }
+
+    pub async fn with_repo(mut self) -> anyhow::Result<Self> {
+        if self.repo.is_none() {
+            let path = match &self.repo_arg {
+                Some(arg) => path_from_arg(arg)?,
+                None => self.path_from_remotes()?,
+            };
+            self.repo = Some(Arc::new(self.load(path).await?));
+        }
+        Ok(self)
+    }
+
+    pub async fn at(mut self, id: &str) -> anyhow::Result<Self> {
+        let collection = self.collection()?;
+        let (path, rkey) = parse_id(collection, id)?;
+        let mut context = match path {
+            Some(path) => {
+                self.repo = Some(Arc::new(self.load(path).await?));
+                self
+            }
+            None => self.with_repo().await?,
         };
-        self.load(path).await
+        context.rkey = Some(rkey);
+        Ok(context)
+    }
+
+    pub fn repo(&self) -> anyhow::Result<&Target> {
+        self.repo
+            .as_deref()
+            .ok_or_else(|| anyhow!("this command has no repository"))
+    }
+
+    pub fn collection(&self) -> anyhow::Result<Collection> {
+        self.collection
+            .ok_or_else(|| anyhow!("this command has no collection"))
+    }
+
+    pub fn kind(&self) -> anyhow::Result<tangled_render::Kind> {
+        self.collection()?
+            .kind()
+            .ok_or_else(|| anyhow!("this command is not on issues or pull requests"))
+    }
+
+    pub fn rkey(&self) -> anyhow::Result<&str> {
+        self.rkey
+            .as_deref()
+            .ok_or_else(|| anyhow!("this command has no record"))
+    }
+
+    pub fn uri(&self) -> anyhow::Result<tangled::AtUri> {
+        let (repo, nsid, rkey) = (self.repo()?, self.collection()?.nsid(), self.rkey()?);
+        tangled::AtUri::from_parts_owned(repo.did.as_str(), nsid, rkey)
+            .map_err(|_| anyhow!("`{rkey}` is not a record key"))
+    }
+
+    pub fn web_url(&self, kind: tangled_render::Kind) -> anyhow::Result<String> {
+        Ok(self.repo()?.ticket_url(&self.web, kind, self.rkey()?))
     }
 
     fn path_from_remotes(&self) -> anyhow::Result<tangled_remote::RepoPath> {
@@ -125,7 +198,7 @@ impl Context {
         }
     }
 
-    pub async fn load(&self, path: tangled_remote::RepoPath) -> anyhow::Result<Target> {
+    async fn load(&self, path: tangled_remote::RepoPath) -> anyhow::Result<Target> {
         let did = match path {
             tangled_remote::RepoPath::Named { owner, name } => {
                 self.client.resolve_repo(&owner, &name).await?
@@ -142,86 +215,6 @@ impl Context {
             None => repo.did.to_string(),
         };
         Ok(Target { did, repo, owner })
-    }
-
-    pub async fn ticket(&self, id: &str) -> anyhow::Result<(tangled::AtUri, Option<Target>)> {
-        match parse_ticket_ref(id)? {
-            TicketRef::Rkey(rkey) => {
-                let target = self.target().await?;
-                let uri = ticket_uri(&target.repo.did, &rkey)?;
-                Ok((uri, Some(target)))
-            }
-            TicketRef::Url { owner, name, rkey } => {
-                let target = self
-                    .load(tangled_remote::RepoPath::Named { owner, name })
-                    .await?;
-                let uri = ticket_uri(&target.repo.did, &rkey)?;
-                Ok((uri, Some(target)))
-            }
-            TicketRef::Uri(raw) => {
-                let uri = tangled::AtUri::new_owned(&raw)
-                    .map_err(|_| anyhow!("`{raw}` is not a valid AT URI"))?;
-                let authority = authority_of(&raw).unwrap_or_default();
-                let target = self
-                    .load(tangled_remote::RepoPath::Did(authority))
-                    .await
-                    .ok();
-                Ok((uri, target))
-            }
-        }
-    }
-
-    pub async fn comment(&self, id: &str) -> anyhow::Result<CommentTarget> {
-        let (target, rkey) = match parse_comment_ref(id)? {
-            CommentRef::Rkey(rkey) => (self.target().await?, rkey),
-            CommentRef::Url { owner, name, rkey } => {
-                let path = tangled_remote::RepoPath::Named { owner, name };
-                (self.load(path).await?, rkey)
-            }
-            CommentRef::Uri { repo, rkey } => {
-                let path = tangled_remote::RepoPath::Did(repo);
-                (self.load(path).await?, rkey)
-            }
-        };
-        Ok(CommentTarget { target, rkey })
-    }
-
-    pub async fn reaction(&self, id: &str) -> anyhow::Result<RecordTarget> {
-        let id = id.trim();
-        if id.starts_with("at://") {
-            let uri =
-                tangled::AtUri::new(id).map_err(|_| anyhow!("`{id}` is not a valid AT URI"))?;
-            let collection = uri.collection().map(|nsid| nsid.as_str().to_owned());
-            let (Some(tangled::models::reactions::REACTION_COLLECTION), Some(rkey)) =
-                (collection.as_deref(), uri.rkey())
-            else {
-                bail!("`{id}` is not a reaction");
-            };
-            let rkey = rkey.as_str().to_owned();
-            let path = tangled_remote::RepoPath::Did(uri.authority().as_str().to_owned());
-            return Ok(RecordTarget {
-                target: self.load(path).await?,
-                rkey,
-            });
-        }
-        if !is_rkey(id) {
-            bail!("`{id}` is not a reaction id");
-        }
-        Ok(RecordTarget {
-            target: self.target().await?,
-            rkey: id.to_owned(),
-        })
-    }
-
-    pub fn ticket_url(
-        &self,
-        target: Option<&Target>,
-        kind: tangled_render::Kind,
-        uri: &str,
-    ) -> Option<String> {
-        let target = target?;
-        let rkey = rkey_of(uri)?;
-        Some(format!("{}/{}/{rkey}", target.url(&self.web), kind.path()))
     }
 
     pub async fn handles(&self, dids: impl IntoIterator<Item = String>) -> HashMap<String, String> {
@@ -287,17 +280,6 @@ impl Context {
     }
 }
 
-pub fn rkey_of(uri: &str) -> Option<String> {
-    let parsed = tangled::AtUri::new(uri).ok()?;
-    parsed.rkey().map(|rkey| rkey.as_str().to_owned())
-}
-
-fn authority_of(uri: &str) -> Option<String> {
-    tangled::AtUri::new(uri)
-        .ok()
-        .map(|parsed| parsed.authority().as_str().to_owned())
-}
-
 fn path_from_arg(arg: &str) -> anyhow::Result<tangled_remote::RepoPath> {
     let arg = arg.trim();
     if arg.starts_with("did:") {
@@ -329,20 +311,22 @@ fn decoded(segment: &str) -> String {
         .into_owned()
 }
 
-fn parse_comment_ref(id: &str) -> anyhow::Result<CommentRef> {
+fn parse_id(
+    collection: Collection,
+    id: &str,
+) -> anyhow::Result<(Option<tangled_remote::RepoPath>, String)> {
     let id = id.trim();
+    let noun = collection.noun();
     if id.starts_with("at://") {
         let uri = tangled::AtUri::new(id).map_err(|_| anyhow!("`{id}` is not a valid AT URI"))?;
-        let collection = uri.collection().map(|nsid| nsid.as_str().to_owned());
-        let rkey = uri.rkey().map(|rkey| rkey.as_str().to_owned());
-        return match (collection.as_deref(), rkey) {
-            (Some(tangled::models::comments::COMMENT_COLLECTION), Some(rkey)) => {
-                Ok(CommentRef::Uri {
-                    repo: uri.authority().as_str().to_owned(),
-                    rkey,
-                })
-            }
-            _ => bail!("`{id}` is not a comment"),
+        return match (uri.collection(), uri.rkey()) {
+            (Some(nsid), Some(rkey)) if nsid.as_str() == collection.nsid() => Ok((
+                Some(tangled_remote::RepoPath::Did(
+                    uri.authority().as_str().to_owned(),
+                )),
+                rkey.as_str().to_owned(),
+            )),
+            _ => bail!("`{id}` is not the AT URI of {noun}"),
         };
     }
     if id.contains("://") {
@@ -351,89 +335,103 @@ fn parse_comment_ref(id: &str) -> anyhow::Result<CommentRef> {
             .path_segments()
             .map(|segments| segments.filter(|s| !s.is_empty()).collect())
             .unwrap_or_default();
-        let rkey = url
-            .fragment()
-            .map(decoded)
-            .and_then(|fragment| fragment.strip_prefix("comment-").map(str::to_owned))
-            .filter(|rkey| is_rkey(rkey));
-        if let ([owner, name, "issues" | "pulls", _, ..], Some(rkey)) = (segments.as_slice(), rkey)
-        {
-            return Ok(CommentRef::Url {
-                owner: owner.trim_start_matches('@').to_owned(),
-                name: (*name).to_owned(),
-                rkey,
-            });
+        let [owner, name, "issues" | "pulls", ticket, ..] = segments.as_slice() else {
+            bail!("`{id}` is not a link to {noun}");
+        };
+        let rkey = match collection {
+            Collection::Comments => match url.fragment().map(decoded) {
+                Some(fragment) if fragment.starts_with("comment-") => {
+                    fragment["comment-".len()..].to_owned()
+                }
+                _ => {
+                    return Err(anyhow!("`{id}` is not a link to a comment")
+                        .hint("copy the link of the comment, which ends in #comment-RKEY"));
+                }
+            },
+            Collection::Reactions => bail!("`{id}` is not {noun}; give its record key"),
+            _ => decoded(ticket),
+        };
+        if !is_rkey(&rkey) {
+            bail!("`{id}` links to `{rkey}`, which is not the id of {noun}");
         }
-        return Err(anyhow!("`{id}` is not a link to a comment")
-            .hint("copy the link of the comment, which ends in #comment-RKEY"));
+        let path = tangled_remote::RepoPath::Named {
+            owner: owner.trim_start_matches('@').to_owned(),
+            name: (*name).to_owned(),
+        };
+        return Ok((Some(path), rkey));
     }
-    if !is_rkey(id) {
-        bail!("`{id}` is not a comment id");
-    }
-    Ok(CommentRef::Rkey(id.to_owned()))
-}
-
-fn parse_ticket_ref(id: &str) -> anyhow::Result<TicketRef> {
-    let id = id.trim();
-    if id.starts_with("at://") {
-        return Ok(TicketRef::Uri(id.to_owned()));
-    }
-    if id.contains("://") {
-        let url = url::Url::parse(id).with_context(|| format!("`{id}` is not a valid link"))?;
-        let segments: Vec<&str> = url
-            .path_segments()
-            .map(|segments| segments.filter(|s| !s.is_empty()).collect())
-            .unwrap_or_default();
-        if let [owner, name, "issues" | "pulls", rkey, ..] = segments.as_slice() {
-            let rkey = decoded(rkey);
-            if !is_rkey(&rkey) {
-                bail!("`{id}` links to `{rkey}`, which is not an issue or pull request id");
-            }
-            return Ok(TicketRef::Url {
-                owner: owner.trim_start_matches('@').to_owned(),
-                name: (*name).to_owned(),
-                rkey,
-            });
-        }
-        bail!("`{id}` is not a link to an issue or pull request");
-    }
-    let rkey = id.trim_start_matches('#');
+    let rkey = match collection {
+        Collection::Comments | Collection::Reactions => id,
+        _ => id.trim_start_matches('#'),
+    };
     if !is_rkey(rkey) {
-        bail!("`{id}` is not an issue or pull request id");
+        bail!("`{id}` is not the id of {noun}");
     }
-    Ok(TicketRef::Rkey(rkey.to_owned()))
+    Ok((None, rkey.to_owned()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn ticket_refs() {
-        assert!(matches!(parse_ticket_ref("#42").unwrap(), TicketRef::Rkey(rkey) if rkey == "42"));
-        assert!(matches!(parse_ticket_ref("42").unwrap(), TicketRef::Rkey(rkey) if rkey == "42"));
-        assert!(matches!(
-            parse_ticket_ref("https://tangled.org/tangled.org/core/issues/7/latest").unwrap(),
-            TicketRef::Url { owner, name, rkey } if owner == "tangled.org" && name == "core" && rkey == "7"
-        ));
-        assert!(matches!(
-            parse_ticket_ref("at://did:plc:repo/org.tangled.track.ticket/9").unwrap(),
-            TicketRef::Uri(_)
-        ));
-        for rkey in ["3mzakfuhe2222", "self", "a-b_c.d:e~f", "did:plc:repo"] {
-            assert!(
-                matches!(parse_ticket_ref(rkey).unwrap(), TicketRef::Rkey(found) if found == rkey)
-            );
-            assert!(
-                matches!(parse_ticket_ref(&format!("#{rkey}")).unwrap(), TicketRef::Rkey(found) if found == rkey)
-            );
+    fn key(collection: Collection, id: &str) -> String {
+        let (path, rkey) = parse_id(collection, id).unwrap();
+        assert!(path.is_none(), "{id}");
+        rkey
+    }
+
+    fn linked(collection: Collection, id: &str) -> (tangled_remote::RepoPath, String) {
+        let (path, rkey) = parse_id(collection, id).unwrap();
+        (path.unwrap(), rkey)
+    }
+
+    fn core() -> tangled_remote::RepoPath {
+        tangled_remote::RepoPath::Named {
+            owner: "tangled.org".into(),
+            name: "core".into(),
         }
-        assert!(matches!(
-            parse_ticket_ref("https://tangled.org/tangled.org/core/pulls/a-b_c.d%3Ae~f").unwrap(),
-            TicketRef::Url { rkey, .. } if rkey == "a-b_c.d:e~f"
-        ));
-        assert!(parse_ticket_ref("https://tangled.org/tangled.org/core").is_err());
-        assert!(parse_ticket_ref("https://tangled.org/tangled.org/core/issues/a%2Fb").is_err());
+    }
+
+    #[test]
+    fn ticket_ids() {
+        assert_eq!(key(Collection::Issues, "#42"), "42");
+        assert_eq!(key(Collection::Issues, "42"), "42");
+        assert_eq!(
+            linked(
+                Collection::Issues,
+                "https://tangled.org/tangled.org/core/issues/7/latest"
+            ),
+            (core(), "7".into())
+        );
+        assert_eq!(
+            linked(
+                Collection::Tickets,
+                "at://did:plc:repo/org.tangled.track.ticket/9"
+            ),
+            (
+                tangled_remote::RepoPath::Did("did:plc:repo".into()),
+                "9".into()
+            )
+        );
+        for rkey in ["3mzakfuhe2222", "self", "a-b_c.d:e~f", "did:plc:repo"] {
+            assert_eq!(key(Collection::Pulls, rkey), rkey);
+            assert_eq!(key(Collection::Pulls, &format!("#{rkey}")), rkey);
+        }
+        assert_eq!(
+            linked(
+                Collection::Pulls,
+                "https://tangled.org/tangled.org/core/pulls/a-b_c.d%3Ae~f"
+            )
+            .1,
+            "a-b_c.d:e~f"
+        );
+        for bad in [
+            "https://tangled.org/tangled.org/core",
+            "https://tangled.org/tangled.org/core/issues/a%2Fb",
+            "at://did:plc:repo/org.tangled.feed.comment/9",
+        ] {
+            assert!(parse_id(Collection::Tickets, bad).is_err(), "{bad}");
+        }
         for bad in [
             "a/b",
             "",
@@ -445,33 +443,48 @@ mod tests {
             "a@b",
             &"a".repeat(513),
         ] {
-            assert!(parse_ticket_ref(bad).is_err(), "{bad}");
+            assert!(parse_id(Collection::Issues, bad).is_err(), "{bad}");
         }
-        assert!(parse_ticket_ref(&"a".repeat(512)).is_ok());
+        assert!(parse_id(Collection::Issues, &"a".repeat(512)).is_ok());
     }
 
     #[test]
-    fn comment_refs() {
-        assert!(matches!(
-            parse_comment_ref("3mzakfuhe2222").unwrap(),
-            CommentRef::Rkey(rkey) if rkey == "3mzakfuhe2222"
-        ));
-        assert!(matches!(
-            parse_comment_ref("https://tangled.org/tangled.org/core/issues/3mzbaaaaaaa22#comment-3mzakfuhe2222").unwrap(),
-            CommentRef::Url { owner, name, rkey } if owner == "tangled.org" && name == "core" && rkey == "3mzakfuhe2222"
-        ));
-        assert!(matches!(
-            parse_comment_ref("at://did:plc:repo/org.tangled.feed.comment/3mzakfuhe2222").unwrap(),
-            CommentRef::Uri { repo, rkey } if repo == "did:plc:repo" && rkey == "3mzakfuhe2222"
-        ));
-        assert!(parse_comment_ref("at://did:plc:repo/org.tangled.track.ticket/42").is_err());
-        assert!(parse_comment_ref("https://tangled.org/tangled.org/core/issues/42").is_err());
-        assert!(matches!(
-            parse_comment_ref("https://tangled.org/tangled.org/core/pulls/a-b_c.d:e~f#comment-x%3Ay").unwrap(),
-            CommentRef::Url { rkey, .. } if rkey == "x:y"
-        ));
-        assert!(parse_comment_ref("a/b").is_err());
-        assert!(parse_comment_ref("..").is_err());
+    fn comment_ids() {
+        assert_eq!(key(Collection::Comments, "3mzakfuhe2222"), "3mzakfuhe2222");
+        assert_eq!(
+            linked(
+                Collection::Comments,
+                "https://tangled.org/tangled.org/core/issues/3mzbaaaaaaa22#comment-3mzakfuhe2222"
+            ),
+            (core(), "3mzakfuhe2222".into())
+        );
+        assert_eq!(
+            linked(
+                Collection::Comments,
+                "at://did:plc:repo/org.tangled.feed.comment/3mzakfuhe2222"
+            ),
+            (
+                tangled_remote::RepoPath::Did("did:plc:repo".into()),
+                "3mzakfuhe2222".into()
+            )
+        );
+        assert_eq!(
+            linked(
+                Collection::Comments,
+                "https://tangled.org/tangled.org/core/pulls/a-b_c.d:e~f#comment-x%3Ay"
+            )
+            .1,
+            "x:y"
+        );
+        for bad in [
+            "at://did:plc:repo/org.tangled.track.ticket/42",
+            "https://tangled.org/tangled.org/core/issues/42",
+            "#3mzakfuhe2222",
+            "a/b",
+            "..",
+        ] {
+            assert!(parse_id(Collection::Comments, bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

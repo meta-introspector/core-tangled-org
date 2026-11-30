@@ -2,23 +2,17 @@ use std::io::Write as _;
 
 use anyhow::{Context as _, anyhow, bail};
 
-use super::write::{Draft, current_body, finish_with, rkey, ticket_target, writing};
+use super::write::{Draft, current_body, finish_with, writing};
 use crate::cli::{
     CommentCommand, CommentCreateArgs, CommentDeleteArgs, CommentEditArgs, CommentReplyArgs,
     CommentViewArgs, Global,
 };
-use crate::context::{CommentTarget, Context};
+use crate::context::{Collection, Context};
 use crate::detect;
 use crate::session;
 use crate::ui::Hint as _;
 
-const COMMENT_COLLECTION: &str = tangled::models::comments::COMMENT_COLLECTION;
-
-pub async fn run(
-    context: &Context,
-    global: &Global,
-    command: CommentCommand,
-) -> anyhow::Result<()> {
+pub async fn run(context: Context, global: &Global, command: CommentCommand) -> anyhow::Result<()> {
     match command {
         CommentCommand::Create(args) => create(context, global, args).await,
         CommentCommand::Reply(args) => reply(context, global, args).await,
@@ -68,7 +62,7 @@ async fn refuse_pull_reply(
         Some(_) => true,
         None => matches!(
             ticket_of(context, &current.subject.uri).await?,
-            Some((tangled_render::Kind::Pull, _))
+            Some((tangled_render::Kind::Pull, ..))
         ),
     };
     if pull {
@@ -101,23 +95,24 @@ fn explain(error: tangled::Error, comment: &str) -> anyhow::Error {
     error.into()
 }
 
-async fn create(context: &Context, global: &Global, args: CommentCreateArgs) -> anyhow::Result<()> {
-    let draft = draft_of(context, args.body, &args.attach)?;
+async fn create(context: Context, global: &Global, args: CommentCreateArgs) -> anyhow::Result<()> {
+    let draft = draft_of(&context, args.body, &args.attach)?;
     let commit = args.commit.as_deref().map(detect::commit).transpose()?;
-    let opened = session::open(context, global).await?;
-    let (uri, target) = ticket_target(context, &args.ticket).await?;
-    let ticket = rkey(&uri)?;
-    let client = writing(&opened, global, &args.write)?;
-    let composed = draft
-        .compose(&context.ui, &client, &target.did, None)
+    let opened = session::open(&context, global).await?;
+    let ticket = context
+        .with_collection(Collection::Tickets)
+        .at(&args.ticket)
         .await?;
+    let repo = &ticket.repo()?.did;
+    let client = writing(&opened, global, &args.write)?;
+    let composed = draft.compose(&ticket.ui, &client, repo, None).await?;
     let attachments = composed.attachments.clone();
     let body = body_in(composed)?;
     let written = client
-        .repo(&target.did)
+        .repo(repo)
         .comments()
         .create()
-        .on(ticket.as_str())
+        .on(ticket.rkey()?)
         .body(body)
         .maybe_commit(commit)
         .send()
@@ -134,7 +129,7 @@ async fn create(context: &Context, global: &Global, args: CommentCreateArgs) -> 
         })?;
     let url = link(&args.ticket, &written);
     finish_with(
-        &context.ui,
+        &ticket.ui,
         &opened,
         &args.write,
         "commented",
@@ -144,26 +139,25 @@ async fn create(context: &Context, global: &Global, args: CommentCreateArgs) -> 
     )
 }
 
-async fn reply(context: &Context, global: &Global, args: CommentReplyArgs) -> anyhow::Result<()> {
-    let draft = draft_of(context, args.body, &args.attach)?;
-    let opened = session::open(context, global).await?;
-    let comment = context.comment(&args.comment).await?;
-    let parent = read_comment(context, global, &comment).await?;
-    refuse_pull_reply(context, &parent, &comment.rkey).await?;
+async fn reply(context: Context, global: &Global, args: CommentReplyArgs) -> anyhow::Result<()> {
+    let draft = draft_of(&context, args.body, &args.attach)?;
+    let opened = session::open(&context, global).await?;
+    let context = context.at(&args.comment).await?;
+    let (repo, rkey) = (&context.repo()?.did, context.rkey()?);
+    let parent = read_comment(&context, global).await?;
+    refuse_pull_reply(&context, &parent, rkey).await?;
     let client = writing(&opened, global, &args.write)?;
-    let composed = draft
-        .compose(&context.ui, &client, &comment.target.did, None)
-        .await?;
+    let composed = draft.compose(&context.ui, &client, repo, None).await?;
     let attachments = composed.attachments.clone();
     let body = body_in(composed)?;
     let written = client
-        .repo(&comment.target.did)
+        .repo(repo)
         .comments()
-        .reply(comment.rkey.as_str())
+        .reply(rkey)
         .body(body)
         .send()
         .await
-        .map_err(|error| explain(error, &comment.rkey))?;
+        .map_err(|error| explain(error, rkey))?;
     let url = link(&args.comment, &written);
     finish_with(
         &context.ui,
@@ -186,57 +180,51 @@ enum Parent {
     Detach,
 }
 
-async fn edit(context: &Context, global: &Global, args: CommentEditArgs) -> anyhow::Result<()> {
-    let draft = draft_of(context, args.body, &args.attach)?;
+async fn edit(context: Context, global: &Global, args: CommentEditArgs) -> anyhow::Result<()> {
+    let draft = draft_of(&context, args.body, &args.attach)?;
     let pin = match (&args.commit, args.unpin) {
         (Some(rev), _) => Some(Pin::Commit(detect::commit(rev)?)),
         (None, true) => Some(Pin::Unpin),
         (None, false) => None,
     };
-    let opened = session::open(context, global).await?;
-    let comment = context.comment(&args.comment).await?;
+    let opened = session::open(&context, global).await?;
+    let comment = context.clone().at(&args.comment).await?;
+    let (repo, rkey) = (comment.repo()?, comment.rkey()?);
     let parent = match &args.reply_to {
         Some(id) => {
-            let parent = context.comment(id).await?;
-            if parent.target.did != comment.target.did {
+            let parent = context.at(id).await?;
+            let other = parent.repo()?;
+            if other.did != repo.did {
                 bail!(
-                    "{} is in {}, and {} is in {}; a reply must be on the same ticket",
-                    parent.rkey,
-                    parent.target.slug(),
-                    comment.rkey,
-                    comment.target.slug()
+                    "{} is in {}, and {rkey} is in {}; a reply must be on the same ticket",
+                    parent.rkey()?,
+                    other.slug(),
+                    repo.slug()
                 );
             }
-            Some(Parent::Reply(parent.rkey))
+            Some(Parent::Reply(parent.rkey()?.to_owned()))
         }
         None if args.detach => Some(Parent::Detach),
         None => None,
     };
     if matches!(parent, Some(Parent::Reply(_))) {
-        let current = read_comment(context, global, &comment).await?;
-        refuse_pull_reply(context, &current, &comment.rkey).await?;
+        let current = read_comment(&comment, global).await?;
+        refuse_pull_reply(&comment, &current, rkey).await?;
     }
 
     let client = writing(&opened, global, &args.write)?;
     let current = match draft.needs_current() {
-        true => {
-            let uri = format!(
-                "at://{}/{COMMENT_COLLECTION}/{}",
-                comment.target.did.as_str(),
-                comment.rkey
-            );
-            Some(current_body(&client, &comment.target, &uri).await?)
-        }
+        true => Some(current_body(&client, &comment).await?),
         false => None,
     };
     let composed = draft
-        .compose(&context.ui, &client, &comment.target.did, current)
+        .compose(&comment.ui, &client, &repo.did, current)
         .await?;
     let attachments = composed.attachments.clone();
     let update = client
-        .repo(&comment.target.did)
+        .repo(&repo.did)
         .comments()
-        .update(comment.rkey.as_str())
+        .update(rkey)
         .maybe_body(composed.body);
     macro_rules! send_with_parent {
         ($builder:expr) => {
@@ -259,13 +247,13 @@ async fn edit(context: &Context, global: &Global, args: CommentEditArgs) -> anyh
                 (false, true) => "is not a reply",
                 _ => "did not change",
             };
-            anyhow!("{} {state}", comment.rkey)
+            anyhow!("{rkey} {state}")
         }
-        error => explain(error, &comment.rkey),
+        error => explain(error, rkey),
     })?;
     let url = link(&args.comment, &written);
     finish_with(
-        &context.ui,
+        &comment.ui,
         &opened,
         &args.write,
         "edited",
@@ -275,22 +263,19 @@ async fn edit(context: &Context, global: &Global, args: CommentEditArgs) -> anyh
     )
 }
 
-async fn delete(context: &Context, global: &Global, args: CommentDeleteArgs) -> anyhow::Result<()> {
-    let opened = session::open(context, global).await?;
-    let comment = context.comment(&args.comment).await?;
+async fn delete(context: Context, global: &Global, args: CommentDeleteArgs) -> anyhow::Result<()> {
+    let opened = session::open(&context, global).await?;
+    let context = context.at(&args.comment).await?;
+    let rkey = context.rkey()?;
     let client = writing(&opened, global, &args.write)?;
     client
-        .repo(&comment.target.did)
+        .repo(&context.repo()?.did)
         .comments()
-        .delete(comment.rkey.as_str())
+        .delete(rkey)
         .send()
         .await
-        .map_err(|error| explain(error, &comment.rkey))?;
-    let uri = format!(
-        "at://{}/{COMMENT_COLLECTION}/{}",
-        comment.target.did.as_str(),
-        comment.rkey
-    );
+        .map_err(|error| explain(error, rkey))?;
+    let uri = context.uri()?;
     if args.write.json {
         writeln!(
             context.ui.stdout(),
@@ -306,23 +291,22 @@ async fn delete(context: &Context, global: &Global, args: CommentDeleteArgs) -> 
 async fn read_comment(
     context: &Context,
     global: &Global,
-    comment: &CommentTarget,
 ) -> anyhow::Result<tangled::models::Comment> {
     let client = match &global.knot_url {
         Some(knot) => context.client.with_knot(knot)?,
         None => context.client.clone(),
     };
+    let (repo, rkey) = (context.repo()?, context.rkey()?);
     client
-        .repo(&comment.target.did)
+        .repo(&repo.did)
         .comments()
-        .read(comment.rkey.as_str())
+        .read(rkey)
         .send()
         .await
         .map_err(|error| {
             if error.is_not_found() {
-                anyhow!("no comment {} in {}", comment.rkey, comment.target.slug()).hint(format!(
-                    "check that `{}` is a comment in this repository",
-                    comment.rkey
+                anyhow!("no comment {rkey} in {}", repo.slug()).hint(format!(
+                    "check that `{rkey}` is a comment in this repository"
                 ))
             } else {
                 error.into()
@@ -333,12 +317,18 @@ async fn read_comment(
 async fn ticket_of(
     context: &Context,
     subject: &tangled::AtUri,
-) -> anyhow::Result<Option<(tangled_render::Kind, tangled_render::Ticket)>> {
-    let mut result = super::ticket::fetch(context, subject, tangled_render::Kind::Issue)
+) -> anyhow::Result<Option<(tangled_render::Kind, tangled_render::Ticket, String)>> {
+    let ticket = context
+        .clone()
+        .with_collection(Collection::Tickets)
+        .at(subject.as_str())
+        .await?;
+    let (repo, rkey) = (&ticket.repo()?.did, ticket.rkey()?);
+    let mut result = super::ticket::fetch(&ticket, repo, rkey, tangled_render::Kind::Issue)
         .await
         .map(|raw| (tangled_render::Kind::Issue, raw));
     if let Err(tangled::Error::WrongKind { .. }) = result {
-        result = super::ticket::fetch(context, subject, tangled_render::Kind::Pull)
+        result = super::ticket::fetch(&ticket, repo, rkey, tangled_render::Kind::Pull)
             .await
             .map(|raw| (tangled_render::Kind::Pull, raw));
     }
@@ -346,15 +336,16 @@ async fn ticket_of(
         Ok((kind, raw)) => Ok(Some((
             kind,
             tangled_render::Ticket::from_value(&raw).context("reading ticket")?,
+            ticket.web_url(kind)?,
         ))),
         Err(error) if error.is_not_found() => Ok(None),
         Err(error) => Err(error.into()),
     }
 }
 
-async fn view(context: &Context, global: &Global, args: CommentViewArgs) -> anyhow::Result<()> {
-    let comment = context.comment(&args.comment).await?;
-    let read = read_comment(context, global, &comment).await?;
+async fn view(context: Context, global: &Global, args: CommentViewArgs) -> anyhow::Result<()> {
+    let context = context.at(&args.comment).await?;
+    let read = read_comment(&context, global).await?;
     let renderer = crate::ui::renderer(global, args.format.as_deref(), &[])?;
     let template = match &renderer {
         Some(renderer) => Some(renderer.required(tangled_render::Slot::CommentView)?),
@@ -377,13 +368,12 @@ async fn view(context: &Context, global: &Global, args: CommentViewArgs) -> anyh
                 .any(|field| template.uses("Comment", field))
         });
     let ticket = match needs_ticket {
-        true => ticket_of(context, &read.subject.uri).await?,
+        true => ticket_of(&context, &read.subject.uri).await?,
         false => None,
     };
-    let url = ticket.as_ref().and_then(|(kind, _)| {
-        let url = context.ticket_url(Some(&comment.target), *kind, read.subject.uri.as_str())?;
-        Some(format!("{url}#comment-{}", comment.rkey))
-    });
+    let url = ticket
+        .as_ref()
+        .map(|(_, _, url)| format!("{url}#comment-{}", context.rkey().unwrap_or_default()));
     if args.web {
         let Some(url) = url else {
             bail!("could not work out a web link for {}", read.uri.as_str());
@@ -400,10 +390,10 @@ async fn view(context: &Context, global: &Global, args: CommentViewArgs) -> anyh
     let value = tangled_render::comment_view(
         &shown,
         tangled_render::CommentExtras {
-            kind: ticket.as_ref().map(|(kind, _)| *kind),
+            kind: ticket.as_ref().map(|(kind, ..)| *kind),
             ticket_title: ticket
                 .as_ref()
-                .map(|(_, ticket)| ticket.title.text.as_str())
+                .map(|(_, ticket, _)| ticket.title.text.as_str())
                 .unwrap_or_default(),
             url: url.as_deref(),
         },

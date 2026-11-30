@@ -2,16 +2,14 @@ use std::io::Write as _;
 
 use anyhow::anyhow;
 
-use super::write::{finish, rkey, ticket_target, writing};
+use super::write::{finish, writing};
 use crate::cli::{Global, ReactionCommand, ReactionCreateArgs, ReactionDeleteArgs};
-use crate::context::Context;
+use crate::context::{Collection, Context};
 use crate::session;
 use crate::ui::Hint as _;
 
-const REACTION_COLLECTION: &str = tangled::models::reactions::REACTION_COLLECTION;
-
 pub async fn run(
-    context: &Context,
+    context: Context,
     global: &Global,
     command: ReactionCommand,
 ) -> anyhow::Result<()> {
@@ -21,21 +19,21 @@ pub async fn run(
     }
 }
 
-async fn create(
-    context: &Context,
-    global: &Global,
-    args: ReactionCreateArgs,
-) -> anyhow::Result<()> {
-    let opened = session::open(context, global).await?;
+async fn create(context: Context, global: &Global, args: ReactionCreateArgs) -> anyhow::Result<()> {
+    let opened = session::open(&context, global).await?;
     let client = writing(&opened, global, &args.write)?;
+    let ui = std::sync::Arc::clone(&context.ui);
     let result = match (&args.on, &args.on_comment) {
         (Some(ticket), _) => {
-            let (uri, target) = ticket_target(context, ticket).await?;
+            let subject = context
+                .with_collection(Collection::Tickets)
+                .at(ticket)
+                .await?;
             client
-                .repo(&target.did)
+                .repo(&subject.repo()?.did)
                 .reactions()
                 .create(args.reaction)
-                .on(rkey(&uri)?)
+                .on(subject.rkey()?)
                 .send()
                 .await
                 .map_err(|error| {
@@ -43,26 +41,22 @@ async fn create(
                 })
         }
         (None, Some(comment)) => {
-            let comment_target = context.comment(comment).await?;
+            let subject = context
+                .with_collection(Collection::Comments)
+                .at(comment)
+                .await?;
             client
-                .repo(&comment_target.target.did)
+                .repo(&subject.repo()?.did)
                 .reactions()
                 .create(args.reaction)
-                .on_comment(comment_target.rkey.as_str())
+                .on_comment(subject.rkey()?)
                 .send()
                 .await
                 .map_err(|error| missing(error, comment, "a comment", "--on"))
         }
         (None, None) => unreachable!("clap requires --on or --on-comment"),
     };
-    finish(
-        &context.ui,
-        &opened,
-        &args.write,
-        "reacted",
-        None,
-        Ok(result?),
-    )
+    finish(&ui, &opened, &args.write, "reacted", None, Ok(result?))
 }
 
 fn missing(error: tangled::Error, id: &str, what: &str, other: &str) -> anyhow::Error {
@@ -75,25 +69,17 @@ fn missing(error: tangled::Error, id: &str, what: &str, other: &str) -> anyhow::
     }
 }
 
-async fn delete(
-    context: &Context,
-    global: &Global,
-    args: ReactionDeleteArgs,
-) -> anyhow::Result<()> {
-    let opened = session::open(context, global).await?;
-    let reaction = context.reaction(&args.reaction).await?;
+async fn delete(context: Context, global: &Global, args: ReactionDeleteArgs) -> anyhow::Result<()> {
+    let opened = session::open(&context, global).await?;
+    let context = context.at(&args.reaction).await?;
     let client = writing(&opened, global, &args.write)?;
     client
-        .repo(&reaction.target.did)
+        .repo(&context.repo()?.did)
         .reactions()
-        .delete(reaction.rkey.as_str())
+        .delete(context.rkey()?)
         .send()
         .await?;
-    let uri = format!(
-        "at://{}/{REACTION_COLLECTION}/{}",
-        reaction.target.did.as_str(),
-        reaction.rkey
-    );
+    let uri = context.uri()?;
     if args.write.json {
         writeln!(
             context.ui.stdout(),

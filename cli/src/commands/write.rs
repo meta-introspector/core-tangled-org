@@ -8,7 +8,7 @@ use crate::cli::{
     BackoffArg, CreateArgs, EditArgs, ExhaustedArg, FlushArgs, Global, MergeArgs, PrCreateArgs,
     RepoEditArgs, StateArgs, WriteArgs,
 };
-use crate::context::{Context, Target, rkey_of};
+use crate::context::Context;
 use crate::session::{self, Opened};
 use crate::store;
 use crate::ui::{Hint as _, Ui};
@@ -155,12 +155,10 @@ impl Draft {
 
 pub(super) async fn current_body(
     client: &tangled::Tangled<tangled::Authenticated>,
-    target: &Target,
-    uri: &str,
+    context: &Context,
 ) -> anyhow::Result<String> {
-    let uri =
-        tangled::AtUri::new_owned(uri).map_err(|_| anyhow!("`{uri}` is not a valid AT URI"))?;
-    let current = client.writer(target.repo.knot()?)?.read(&uri).await?;
+    let knot = context.repo()?.repo.knot()?;
+    let current = client.writer(knot)?.read(&context.uri()?).await?;
     Ok(current
         .value
         .pointer("/body/text")
@@ -232,14 +230,13 @@ pub(super) fn finish_with(
 
 fn update(
     client: &tangled::Tangled<tangled::Authenticated>,
-    target: &Target,
-    kind: tangled_render::Kind,
-    uri: &str,
+    context: &Context,
 ) -> anyhow::Result<tangled::tickets::UpdateTicketBuilder> {
-    let repo = client.repo(&target.did);
-    Ok(match kind {
-        tangled_render::Kind::Issue => repo.issues().update(rkey(uri)?),
-        tangled_render::Kind::Pull => repo.pulls().update(rkey(uri)?),
+    let repo = client.repo(&context.repo()?.did);
+    let rkey = context.rkey()?;
+    Ok(match context.kind()? {
+        tangled_render::Kind::Issue => repo.issues().update(rkey),
+        tangled_render::Kind::Pull => repo.pulls().update(rkey),
     })
 }
 
@@ -263,15 +260,16 @@ fn of_kind<T>(
 }
 
 pub async fn create_pull(
-    context: &Context,
+    context: Context,
     global: &Global,
     args: PrCreateArgs,
 ) -> anyhow::Result<()> {
     let draft = Draft::new(&context.ui, args.body, &args.attach)?;
     let base = crate::detect::commit(&args.base)?;
     let head = crate::detect::commit(&args.head)?;
-    let opened = session::open(context, global).await?;
-    let target = context.target().await?;
+    let opened = session::open(&context, global).await?;
+    let context = context.with_repo().await?;
+    let target = context.repo()?;
     let client = writing(&opened, global, &args.write)?;
     let composed = draft
         .compose(&context.ui, &client, &target.did, None)
@@ -293,11 +291,11 @@ pub async fn create_pull(
         .labels(args.labels)
         .send()
         .await?;
-    let url = context.ticket_url(
-        Some(&target),
+    let url = Some(target.ticket_url(
+        &context.web,
         tangled_render::Kind::Pull,
-        created.ticket.uri.as_str(),
-    );
+        &created.ticket.rkey(),
+    ));
     finish_with(
         &context.ui,
         &opened,
@@ -309,10 +307,11 @@ pub async fn create_pull(
     )
 }
 
-pub async fn create(context: &Context, global: &Global, args: CreateArgs) -> anyhow::Result<()> {
+pub async fn create(context: Context, global: &Global, args: CreateArgs) -> anyhow::Result<()> {
     let draft = Draft::new(&context.ui, args.body, &args.attach)?;
-    let opened = session::open(context, global).await?;
-    let target = context.target().await?;
+    let opened = session::open(&context, global).await?;
+    let context = context.with_repo().await?;
+    let target = context.repo()?;
     let client = writing(&opened, global, &args.write)?;
     let composed = draft
         .compose(&context.ui, &client, &target.did, None)
@@ -329,12 +328,8 @@ pub async fn create(context: &Context, global: &Global, args: CreateArgs) -> any
         )
         .send()
         .await;
-    let url = result.as_ref().ok().and_then(|written| {
-        context.ticket_url(
-            Some(&target),
-            tangled_render::Kind::Issue,
-            written.uri.as_str(),
-        )
+    let url = result.as_ref().ok().map(|written| {
+        target.ticket_url(&context.web, tangled_render::Kind::Issue, &written.rkey())
     });
     finish_with(
         &context.ui,
@@ -347,41 +342,26 @@ pub async fn create(context: &Context, global: &Global, args: CreateArgs) -> any
     )
 }
 
-pub(super) async fn ticket_target(context: &Context, id: &str) -> anyhow::Result<(String, Target)> {
-    let (uri, target) = context.ticket(id).await?;
-    let target =
-        target.ok_or_else(|| anyhow!("could not find the repository of {}", uri.as_str()))?;
-    Ok((uri.to_string(), target))
-}
-
-pub(super) fn rkey(uri: &str) -> anyhow::Result<String> {
-    rkey_of(uri).ok_or_else(|| anyhow!("`{uri}` has no record key"))
-}
-
-pub async fn edit(
-    context: &Context,
-    global: &Global,
-    kind: tangled_render::Kind,
-    args: EditArgs,
-) -> anyhow::Result<()> {
+pub async fn edit(context: Context, global: &Global, args: EditArgs) -> anyhow::Result<()> {
     let draft = Draft::new(&context.ui, args.body, &args.attach)?;
-    let opened = session::open(context, global).await?;
-    let (uri, target) = ticket_target(context, &args.id).await?;
+    let opened = session::open(&context, global).await?;
+    let kind = context.kind()?;
+    let context = context.at(&args.id).await?;
     let client = writing(&opened, global, &args.write)?;
     let current = match draft.needs_current() {
-        true => Some(current_body(&client, &target, &uri).await?),
+        true => Some(current_body(&client, &context).await?),
         false => None,
     };
     let composed = draft
-        .compose(&context.ui, &client, &target.did, current)
+        .compose(&context.ui, &client, &context.repo()?.did, current)
         .await?;
-    let result = update(&client, &target, kind, &uri)?
+    let result = update(&client, &context)?
         .maybe_title(args.title)
         .maybe_body(composed.body)
         .send()
         .await;
     let result = of_kind(result, kind, "edit", &args.id)?;
-    let url = context.ticket_url(Some(&target), kind, &uri);
+    let url = Some(context.web_url(kind)?);
     finish_with(
         &context.ui,
         &opened,
@@ -394,49 +374,43 @@ pub async fn edit(
 }
 
 pub async fn set_state(
-    context: &Context,
+    context: Context,
     global: &Global,
-    kind: tangled_render::Kind,
     state: &'static str,
     args: StateArgs,
 ) -> anyhow::Result<()> {
-    let opened = session::open(context, global).await?;
-    let (uri, target) = ticket_target(context, &args.id).await?;
+    let opened = session::open(&context, global).await?;
+    let kind = context.kind()?;
+    let context = context.at(&args.id).await?;
     let client = writing(&opened, global, &args.write)?;
     let next: tangled::models::TicketState = state.parse()?;
-    let result = update(&client, &target, kind, &uri)?
-        .state(next)
-        .send()
-        .await;
+    let result = update(&client, &context)?.state(next).send().await;
     if let Err(tangled::Error::Unchanged { .. }) = result {
-        bail!(
-            "{} is already {state}",
-            rkey_of(&uri).unwrap_or_else(|| uri.clone())
-        );
+        bail!("{} is already {state}", context.rkey()?);
     }
     let (command, verb) = match state {
         "open" => ("reopen", "reopened"),
         _ => ("close", "closed"),
     };
     let result = of_kind(result, kind, command, &args.id)?;
-    let url = context.ticket_url(Some(&target), kind, &uri);
+    let url = Some(context.web_url(kind)?);
     finish(&context.ui, &opened, &args.write, verb, url, Ok(result))
 }
 
-pub async fn merge(context: &Context, global: &Global, args: MergeArgs) -> anyhow::Result<()> {
+pub async fn merge(context: Context, global: &Global, args: MergeArgs) -> anyhow::Result<()> {
     let message = args
         .message
         .map(|body| body.text(&context.ui))
         .transpose()?;
-    let opened = session::open(context, global).await?;
-    let (uri, target) = ticket_target(context, &args.id).await?;
+    let opened = session::open(&context, global).await?;
+    let context = context.at(&args.id).await?;
     let attempts = tangled::pulls::MERGE_POLICY.knot.max_attempts;
     let client = writing_with(&opened, global, policy_of(&args.write, attempts))?;
-    let pulls = client.repo(&target.did).pulls();
-    let id = rkey(&uri)?;
-    let url = context.ticket_url(Some(&target), tangled_render::Kind::Pull, &uri);
+    let pulls = client.repo(&context.repo()?.did).pulls();
+    let id = context.rkey()?;
+    let url = Some(context.web_url(tangled_render::Kind::Pull)?);
     if args.manual {
-        let result = pulls.mark_merged(&id).send().await;
+        let result = pulls.mark_merged(id).send().await;
         if let Err(tangled::Error::Unchanged { .. }) = result {
             bail!("{id} is already merged");
         }
@@ -450,7 +424,7 @@ pub async fn merge(context: &Context, global: &Global, args: MergeArgs) -> anyho
         );
     }
     let result = pulls
-        .merge(&id)
+        .merge(id)
         .style(args.style)
         .maybe_message(message.filter(|message| !crate::stdin::is_blank(message)))
         .maybe_author(args.author)
@@ -516,7 +490,7 @@ pub async fn merge(context: &Context, global: &Global, args: MergeArgs) -> anyho
 }
 
 pub async fn edit_repo(
-    context: &Context,
+    context: Context,
     global: &Global,
     args: RepoEditArgs,
 ) -> anyhow::Result<()> {
@@ -524,8 +498,9 @@ pub async fn edit_repo(
         .description
         .map(|body| body.text(&context.ui))
         .transpose()?;
-    let opened = session::open(context, global).await?;
-    let target = context.target().await?;
+    let opened = session::open(&context, global).await?;
+    let context = context.with_repo().await?;
+    let target = context.repo()?;
     let client = writing(&opened, global, &args.write)?;
     let cleared = |value: Option<String>, clear: bool| value.or_else(|| clear.then(String::new));
     let listed = |topics: Vec<String>| (!topics.is_empty()).then_some(topics);
@@ -557,19 +532,17 @@ pub async fn edit_repo(
     finish(&context.ui, &opened, &args.write, "updated", url, result)
 }
 
-pub async fn delete(
-    context: &Context,
-    global: &Global,
-    kind: tangled_render::Kind,
-    args: StateArgs,
-) -> anyhow::Result<()> {
-    let opened = session::open(context, global).await?;
-    let (uri, target) = ticket_target(context, &args.id).await?;
+pub async fn delete(context: Context, global: &Global, args: StateArgs) -> anyhow::Result<()> {
+    let opened = session::open(&context, global).await?;
+    let kind = context.kind()?;
+    let context = context.at(&args.id).await?;
     let client = writing(&opened, global, &args.write)?;
+    let target = context.repo()?;
     let repo = client.repo(&target.did);
+    let rkey = context.rkey()?;
     let result = match kind {
-        tangled_render::Kind::Issue => repo.issues().delete(rkey(&uri)?).send().await,
-        tangled_render::Kind::Pull => repo.pulls().delete(rkey(&uri)?).send().await,
+        tangled_render::Kind::Issue => repo.issues().delete(rkey).send().await,
+        tangled_render::Kind::Pull => repo.pulls().delete(rkey).send().await,
     };
     if let Err(error) = &result
         && error.status() == Some(http::StatusCode::FORBIDDEN)
@@ -585,6 +558,7 @@ pub async fn delete(
         )?;
     }
     of_kind(result, kind, "delete", &args.id)?;
+    let uri = context.uri()?;
     if args.write.json {
         writeln!(
             context.ui.stdout(),

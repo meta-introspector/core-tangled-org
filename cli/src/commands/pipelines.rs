@@ -15,13 +15,10 @@ use crate::ui::{self, Hint as _};
 
 const MAX_PAGE: usize = 250;
 
-pub async fn list(
-    context: &Context,
-    global: &Global,
-    args: PipelineListArgs,
-) -> anyhow::Result<()> {
-    let target = context.target().await?;
-    let client = client(context, global)?;
+pub async fn list(context: Context, global: &Global, args: PipelineListArgs) -> anyhow::Result<()> {
+    let context = context.with_repo().await?;
+    let target = context.repo()?;
+    let client = client(&context, global)?;
     let commits = args
         .commit
         .iter()
@@ -56,10 +53,10 @@ pub async fn list(
     }
     let item = renderer.required(tangled_render::Slot::PipelineList)?;
     let header = renderer.template(tangled_render::Slot::PipelineListHeader)?;
-    let forks = fork_labels(context, &items).await;
+    let forks = fork_labels(&context, &items).await;
     let fields: Vec<_> = items
         .iter()
-        .map(|pipeline| fields(pipeline, &target, &context.web, &forks))
+        .map(|pipeline| fields(pipeline, target, &context.web, &forks))
         .collect();
     let values = tangled_render::pipelines(&fields);
     let listing = tangled_render::listing("pipelines", values.len());
@@ -73,13 +70,10 @@ pub async fn list(
         .page(context.ui.render(&document, &renderer).as_bytes())
 }
 
-pub async fn view(
-    context: &Context,
-    global: &Global,
-    args: PipelineViewArgs,
-) -> anyhow::Result<()> {
-    let client = client(context, global)?;
-    let target = context.target().await?;
+pub async fn view(context: Context, global: &Global, args: PipelineViewArgs) -> anyhow::Result<()> {
+    let context = context.with_repo().await?;
+    let client = client(&context, global)?;
+    let target = context.repo()?;
     let pipeline = client
         .repo(&target.did)
         .pipelines()
@@ -87,8 +81,8 @@ pub async fn view(
         .send()
         .await
         .map_err(spindle_error)?;
-    let forks = fork_labels(context, std::slice::from_ref(&pipeline)).await;
-    let fields = fields(&pipeline, &target, &context.web, &forks);
+    let forks = fork_labels(&context, std::slice::from_ref(&pipeline)).await;
+    let fields = fields(&pipeline, target, &context.web, &forks);
 
     if args.web {
         let url = &fields.url;
@@ -107,13 +101,10 @@ pub async fn view(
         .page(context.ui.render(&document, &renderer).as_bytes())
 }
 
-pub async fn logs(
-    context: &Context,
-    global: &Global,
-    args: PipelineLogsArgs,
-) -> anyhow::Result<()> {
-    let client = client(context, global)?;
-    let target = context.target().await?;
+pub async fn logs(context: Context, global: &Global, args: PipelineLogsArgs) -> anyhow::Result<()> {
+    let context = context.with_repo().await?;
+    let client = client(&context, global)?;
+    let target = context.repo()?;
     let pipelines = client.repo(&target.did).pipelines();
     let pipeline = pipelines
         .read(args.id.trim())
@@ -159,7 +150,7 @@ pub async fn logs(
             let mut stdout = context.ui.stdout();
             if args.json {
                 writeln!(stdout, "{}", serde_json::to_string(&frame)?)?;
-            } else if let Some(line) = line(context, &frame, prefixed.then_some(width)) {
+            } else if let Some(line) = line(&context, &frame, prefixed.then_some(width)) {
                 writeln!(stdout, "{line}")?;
             }
             stdout.flush()?;

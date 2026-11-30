@@ -8,8 +8,9 @@ use crate::context::Context;
 use crate::detect;
 use crate::ui;
 
-pub async fn view(context: &Context, global: &Global, args: RepoViewArgs) -> anyhow::Result<()> {
-    let target = context.target().await?;
+pub async fn view(context: Context, global: &Global, args: RepoViewArgs) -> anyhow::Result<()> {
+    let context = context.with_repo().await?;
+    let target = context.repo()?;
     let repo = &context.client.repo(&target.did).get().send().await?;
     let manifest = |field: &str| repo.manifest.get(field).and_then(serde_json::Value::as_str);
     let topics: Vec<String> = repo

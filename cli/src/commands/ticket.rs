@@ -1,4 +1,4 @@
-use anyhow::{Context as _, bail};
+use anyhow::Context as _;
 use futures::StreamExt as _;
 use futures::TryStreamExt as _;
 use std::io::Write as _;
@@ -20,78 +20,56 @@ fn to_values<T: serde::Serialize>(items: &[T]) -> anyhow::Result<Vec<serde_json:
         .collect()
 }
 
-pub async fn list_issues(
-    context: &Context,
-    global: &Global,
-    args: TicketListArgs,
-) -> anyhow::Result<()> {
-    let target = context.target().await?;
-    let client = &context.client;
-    let page = client
-        .repo(&target.did)
-        .issues()
-        .list()
-        .states(args.state.states().iter().copied())
-        .direction(args.list.order)
-        .per_page(page_size(&args.list))
-        .send()
-        .await?;
-    let items: Vec<_> = page
-        .into_stream()
-        .take(args.list.limit)
-        .try_collect()
-        .await?;
-    emit_rows(
-        context,
-        &target,
-        global,
-        tangled_render::Kind::Issue,
-        to_values(&items)?,
-        &args.list,
-    )
-    .await
-}
-
-pub async fn list_pulls(
-    context: &Context,
-    global: &Global,
-    args: TicketListArgs,
-) -> anyhow::Result<()> {
-    let target = context.target().await?;
-    let client = &context.client;
-    let page = client
-        .repo(&target.did)
-        .pulls()
-        .list()
-        .states(args.state.states().iter().copied())
-        .direction(args.list.order)
-        .per_page(page_size(&args.list))
-        .send()
-        .await?;
-    let items: Vec<_> = page
-        .into_stream()
-        .take(args.list.limit)
-        .try_collect()
-        .await?;
-    emit_rows(
-        context,
-        &target,
-        global,
-        tangled_render::Kind::Pull,
-        to_values(&items)?,
-        &args.list,
-    )
-    .await
+pub async fn list(context: Context, global: &Global, args: TicketListArgs) -> anyhow::Result<()> {
+    let context = context.with_repo().await?;
+    let kind = context.kind()?;
+    let repo = context.client.repo(&context.repo()?.did);
+    let states = args.state.states().iter().copied();
+    let raw = match kind {
+        tangled_render::Kind::Issue => {
+            let page = repo
+                .issues()
+                .list()
+                .states(states)
+                .direction(args.list.order)
+                .per_page(page_size(&args.list))
+                .send()
+                .await?;
+            let items: Vec<_> = page
+                .into_stream()
+                .take(args.list.limit)
+                .try_collect()
+                .await?;
+            to_values(&items)?
+        }
+        tangled_render::Kind::Pull => {
+            let page = repo
+                .pulls()
+                .list()
+                .states(states)
+                .direction(args.list.order)
+                .per_page(page_size(&args.list))
+                .send()
+                .await?;
+            let items: Vec<_> = page
+                .into_stream()
+                .take(args.list.limit)
+                .try_collect()
+                .await?;
+            to_values(&items)?
+        }
+    };
+    emit_rows(&context, global, kind, raw, &args.list).await
 }
 
 async fn emit_rows(
     context: &Context,
-    target: &crate::context::Target,
     global: &Global,
     kind: tangled_render::Kind,
     raw: Vec<serde_json::Value>,
     list: &ListArgs,
 ) -> anyhow::Result<()> {
+    let target = context.repo()?;
     let show = [("show_comments", tangled_template::Value::Boolean(false))];
     let Some(renderer) = ui::renderer(global, list.format.as_deref(), &show)? else {
         let text = serde_json::to_string_pretty(&serde_json::Value::Array(raw))?;
@@ -134,12 +112,12 @@ async fn emit_rows(
     let values: Vec<_> = tickets
         .iter()
         .map(|ticket| {
-            let url = context.ticket_url(Some(target), kind, &ticket.uri);
+            let url = target.ticket_url(&context.web, kind, ticket.rkey());
             tangled_render::ticket(
                 kind,
                 ticket,
                 tangled_render::Extras {
-                    url: url.as_deref(),
+                    url: Some(&url),
                     repo: &repo,
                     labels: &labels,
                     comments: None,
@@ -178,15 +156,6 @@ async fn all_labels(context: &Context, repo: tangled::RepoDid) -> Vec<tangled_re
     }
 }
 
-fn split(uri: &tangled::AtUri) -> anyhow::Result<(tangled::RepoDid, String), tangled::Error> {
-    let repo = uri.authority().as_str().parse()?;
-    let rkey = crate::context::rkey_of(uri.as_str()).ok_or_else(|| tangled::Error::Invalid {
-        item: "ticket AT-URI",
-        input: uri.to_string(),
-    })?;
-    Ok((repo, rkey))
-}
-
 fn label_def(label: tangled::models::LabelDefinition) -> tangled_render::LabelDef {
     tangled_render::LabelDef {
         color: label.rgb(),
@@ -195,17 +164,13 @@ fn label_def(label: tangled::models::LabelDefinition) -> tangled_render::LabelDe
     }
 }
 
-async fn comments_of(
-    context: &Context,
-    uri: &tangled::AtUri,
-) -> anyhow::Result<Vec<tangled::models::Comment>> {
-    let (repo, rkey) = split(uri)?;
+async fn comments_of(context: &Context) -> anyhow::Result<Vec<tangled::models::Comment>> {
     let page = context
         .client
-        .repo(repo)
+        .repo(&context.repo()?.did)
         .comments()
         .list()
-        .on(rkey)
+        .on(context.rkey()?)
         .send()
         .await?;
     Ok(page.into_stream().try_collect().await?)
@@ -213,10 +178,10 @@ async fn comments_of(
 
 pub(super) async fn fetch(
     context: &Context,
-    uri: &tangled::AtUri,
+    repo: &tangled::RepoDid,
+    rkey: &str,
     kind: tangled_render::Kind,
 ) -> anyhow::Result<serde_json::Value, tangled::Error> {
-    let (repo, rkey) = split(uri)?;
     let repo = context.client.repo(repo);
     let value = match kind {
         tangled_render::Kind::Issue => serde_json::to_value(repo.issues().read(rkey).send().await?),
@@ -228,25 +193,21 @@ pub(super) async fn fetch(
     })
 }
 
-pub async fn view(
-    context: &Context,
-    global: &Global,
-    asked: tangled_render::Kind,
-    args: ViewArgs,
-) -> anyhow::Result<()> {
-    let (uri, target) = context.ticket(&args.id).await?;
-    let (kind, raw) = match fetch(context, &uri, asked).await {
+pub async fn view(context: Context, global: &Global, args: ViewArgs) -> anyhow::Result<()> {
+    let asked = context.kind()?;
+    let context = context.at(&args.id).await?;
+    let (repo, rkey) = (&context.repo()?.did, context.rkey()?);
+    let (kind, raw) = match fetch(&context, repo, rkey, asked).await {
         Ok(raw) => (asked, raw),
         Err(tangled::Error::WrongKind { .. }) => {
             let other = match asked {
                 tangled_render::Kind::Issue => tangled_render::Kind::Pull,
                 tangled_render::Kind::Pull => tangled_render::Kind::Issue,
             };
-            let raw = fetch(context, &uri, other).await?;
+            let raw = fetch(&context, repo, rkey, other).await?;
             writeln!(
                 context.ui.warning(),
-                "#{} is a {}, but tangled shows it anyway",
-                crate::context::rkey_of(uri.as_str()).unwrap_or_default(),
+                "#{rkey} is a {}, but tangled shows it anyway",
                 other.noun()
             )?;
             (other, raw)
@@ -254,12 +215,9 @@ pub async fn view(
         Err(error) => return Err(error.into()),
     };
     let ticket = tangled_render::Ticket::from_value(&raw).context("reading ticket")?;
-    let url = context.ticket_url(target.as_ref(), kind, uri.as_str());
+    let url = context.web_url(kind)?;
 
     if args.web {
-        let Some(url) = url else {
-            bail!("could not work out a web link for {}", uri.as_str());
-        };
         return open(&url);
     }
 
@@ -276,7 +234,7 @@ pub async fn view(
         template.uses("Ticket", "comments")
     });
     let (comments, raw_comments) = if wants_comments {
-        let items = comments_of(context, &uri).await?;
+        let items = comments_of(&context).await?;
         let raw_comments = to_values(&items)?;
         let mut comments = raw_comments
             .iter()
@@ -308,10 +266,7 @@ pub async fn view(
     let labels = if (template.uses("Label", "name") || template.uses("Label", "color"))
         && !ticket.tangled_labels.is_empty()
     {
-        match uri.authority().as_str().parse() {
-            Ok(did) => all_labels(context, did).await,
-            Err(_) => Vec::new(),
-        }
+        all_labels(&context, repo.clone()).await
     } else {
         Vec::new()
     };
@@ -320,13 +275,10 @@ pub async fn view(
     } else {
         None
     };
-    let repo = target
-        .as_ref()
-        .map(|target| target.slug())
-        .unwrap_or_default();
+    let slug = context.repo()?.slug();
     let source_branch =
         if kind == tangled_render::Kind::Pull && template.uses("Ticket", "source_branch") {
-            source_branch_of(context, &uri).await
+            source_branch_of(&context).await
         } else {
             String::new()
         };
@@ -334,8 +286,8 @@ pub async fn view(
         kind,
         &ticket,
         tangled_render::Extras {
-            url: url.as_deref(),
-            repo: &repo,
+            url: Some(&url),
+            repo: &slug,
             labels: &labels,
             comments: wants_comments.then_some(comments.as_slice()),
             handles: handles.as_ref(),
@@ -348,13 +300,13 @@ pub async fn view(
         .page(context.ui.render(&document, &renderer).as_bytes())
 }
 
-async fn source_branch_of(context: &Context, uri: &tangled::AtUri) -> String {
-    let Ok((repo, rkey)) = split(uri) else {
+async fn source_branch_of(context: &Context) -> String {
+    let (Ok(repo), Ok(rkey)) = (context.repo(), context.rkey()) else {
         return String::new();
     };
     let Ok(patch) = context
         .client
-        .repo(repo)
+        .repo(&repo.did)
         .pulls()
         .patches(rkey)
         .latest()

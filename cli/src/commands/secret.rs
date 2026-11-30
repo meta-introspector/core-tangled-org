@@ -8,15 +8,12 @@ use crate::context::Context;
 use crate::session;
 use crate::ui::{self, Hint as _};
 
-pub async fn run(
-    context: &Context,
-    global: &Global,
-    command: SecretsCommand,
-) -> anyhow::Result<()> {
+pub async fn run(context: Context, global: &Global, command: SecretsCommand) -> anyhow::Result<()> {
+    let context = context.with_repo().await?;
     match command {
-        SecretsCommand::List(args) => list(context, global, args).await,
-        SecretsCommand::Add(args) => add(context, global, args).await,
-        SecretsCommand::Delete(args) => delete(context, global, args).await,
+        SecretsCommand::List(args) => list(&context, global, args).await,
+        SecretsCommand::Add(args) => add(&context, global, args).await,
+        SecretsCommand::Delete(args) => delete(&context, global, args).await,
     }
 }
 
@@ -28,7 +25,7 @@ async fn secrets(
     String,
 )> {
     let opened = session::open(context, global).await?;
-    let target = context.target().await?;
+    let target = context.repo()?;
     let mut client = opened.client;
     if let Some(url) = &global.spindle_url {
         client = client.with_spindle(url)?;

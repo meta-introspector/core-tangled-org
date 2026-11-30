@@ -478,14 +478,8 @@ fn issue_commands_refuse_bad_ids_and_pull_requests() {
 
     alice.fails(&["issue", "view", "999999999"], &["was not found"]);
     alice.fails(&["issue", "close", "999999999"], &["was not found"]);
-    alice.fails(
-        &["issue", "view", "a/b"],
-        &["is not an issue or pull request id"],
-    );
-    alice.fails(
-        &["issue", "view", ".."],
-        &["is not an issue or pull request id"],
-    );
+    alice.fails(&["issue", "view", "a/b"], &["is not the id of an issue"]);
+    alice.fails(&["issue", "view", ".."], &["is not the id of an issue"]);
     alice.fails(
         &["issue", "view", "a-b_c.d:e~f"],
         &["org.tangled.track.ticket/a-b_c.d:e~f was not found"],
@@ -754,7 +748,7 @@ fn comment_commands_refuse_bad_ids() {
     );
     alice.fails(
         &["comment", "reply", "a/b", "-b", "x"],
-        &["is not a comment id"],
+        &["is not the id of a comment"],
     );
     alice.fails(
         &[
@@ -764,7 +758,7 @@ fn comment_commands_refuse_bad_ids() {
             "-b",
             "x",
         ],
-        &["is not a comment"],
+        &["is not the AT URI of a comment"],
     );
     alice.fails(
         &["comment", "edit", "3mzzzzzzzzzzz", "-b", "x"],
@@ -911,9 +905,12 @@ fn reactions_on_tickets_and_comments() {
             "delete",
             &format!("at://{CORE}/org.tangled.feed.comment/{top}"),
         ],
-        &["is not a reaction"],
+        &["is not the AT URI of a reaction"],
     );
-    david.fails(&["reaction", "delete", "a/b"], &["is not a reaction id"]);
+    david.fails(
+        &["reaction", "delete", "a/b"],
+        &["is not the id of a reaction"],
+    );
 }
 
 // Sessions.
