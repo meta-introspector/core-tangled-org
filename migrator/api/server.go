@@ -38,6 +38,8 @@ const (
 	maxListLimit     = 100
 )
 
+const privateGitHubImportOnly = "Private GitHub repositories must be imported as private."
+
 type GrantChecker interface {
 	HasSession(context.Context, string) bool
 }
@@ -211,6 +213,10 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 				s.writeError(w, invalidRequest(fmt.Sprintf("job %d: %v", i, err)), http.StatusBadRequest)
 				return
 			}
+			if !privateDestination(job) {
+				s.writeError(w, invalidRequest(privateGitHubImportOnly), http.StatusBadRequest)
+				return
+			}
 			hasPrivate = true
 		} else if err := ValidateSourceURL(job.SourceUrl); err != nil {
 			s.writeError(w, invalidRequest(fmt.Sprintf("job %d: invalid sourceUrl: %v", i, err)), http.StatusBadRequest)
@@ -376,6 +382,10 @@ func (s *Server) handleRetryJob(w http.ResponseWriter, r *http.Request) {
 	}
 	if !job.Status.CanRetry() {
 		s.writeError(w, jobNotRetryable(job.Status), http.StatusBadRequest)
+		return
+	}
+	if job.Private && !job.PrivateTarget {
+		s.writeError(w, invalidRequest(privateGitHubImportOnly+" Start a new import."), http.StatusBadRequest)
 		return
 	}
 	if !s.requireGrant(w, r, owner) {

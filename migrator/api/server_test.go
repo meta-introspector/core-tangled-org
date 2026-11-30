@@ -145,12 +145,17 @@ func setupTestServer(t *testing.T) *testServer {
 }
 
 func job(name string, private bool) *org_tangled.TempMigratorDefs_NewJob {
-	return &org_tangled.TempMigratorDefs_NewJob{
+	j := &org_tangled.TempMigratorDefs_NewJob{
 		Name:      name,
 		KnotDid:   "did:web:knot.example.com",
 		SourceUrl: "https://github.com/alice/" + name + ".git",
 		Private:   &private,
 	}
+	if private {
+		visibility := "private"
+		j.Visibility = &visibility
+	}
+	return j
 }
 
 func decodeTask(t *testing.T, rec *httptest.ResponseRecorder) *org_tangled.TempMigratorDefs_Task {
@@ -761,6 +766,50 @@ func TestCreateTaskPrivateDestination(t *testing.T) {
 	if rec := create(); rec.Code != http.StatusAccepted ||
 		!strings.Contains(rec.Body.String(), `"visibility":"private"`) || !strings.Contains(rec.Body.String(), `"private":true`) {
 		t.Fatalf("private github source and private destination: want 202, got %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCreateTaskRejectsPublicDestinationForPrivateSource(t *testing.T) {
+	ts := setupTestServer(t)
+	token := ts.token(t, ts.alice, org_tangled.TempMigratorCreateTaskNSID)
+	ghToken := "github-token"
+	public := "public"
+	for _, tc := range []struct {
+		name       string
+		visibility *string
+	}{
+		{"explicit public", &public},
+		{"omitted visibility", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			j := job("hidden", true)
+			j.Visibility = tc.visibility
+			rec := ts.do(t, http.MethodPost, "/xrpc/"+org_tangled.TempMigratorCreateTaskNSID, token,
+				&org_tangled.TempMigratorCreateTask_Input{RequestId: tc.name, GithubToken: &ghToken, Jobs: []*org_tangled.TempMigratorDefs_NewJob{j}})
+			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"error":"InvalidRequest"`) {
+				t.Fatalf("want InvalidRequest, got %d %s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestRetryJobRejectsPublicDestinationForPrivateSource(t *testing.T) {
+	ts := setupTestServer(t)
+	ghToken := "github-token"
+	j := job("hidden", true)
+	create := ts.do(t, http.MethodPost, "/xrpc/"+org_tangled.TempMigratorCreateTaskNSID, ts.token(t, ts.alice, org_tangled.TempMigratorCreateTaskNSID),
+		&org_tangled.TempMigratorCreateTask_Input{RequestId: "legacy", GithubToken: &ghToken, Jobs: []*org_tangled.TempMigratorDefs_NewJob{j}})
+	if create.Code != http.StatusAccepted {
+		t.Fatalf("create: %d %s", create.Code, create.Body.String())
+	}
+	task := decodeTask(t, create)
+	if _, err := ts.db.Exec(`update jobs set status = 'failed', private_target = 0 where batch_id = ?`, task.Id); err != nil {
+		t.Fatal(err)
+	}
+	retry := ts.do(t, http.MethodPost, "/xrpc/"+org_tangled.TempMigratorRetryJobNSID, ts.token(t, ts.alice, org_tangled.TempMigratorRetryJobNSID),
+		&org_tangled.TempMigratorRetryJob_Input{TaskId: task.Id, JobId: task.Jobs[0].Id, GithubToken: &ghToken})
+	if retry.Code != http.StatusBadRequest || !strings.Contains(retry.Body.String(), `"error":"InvalidRequest"`) {
+		t.Fatalf("want InvalidRequest, got %d %s", retry.Code, retry.Body.String())
 	}
 }
 

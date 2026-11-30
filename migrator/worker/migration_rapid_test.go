@@ -596,7 +596,10 @@ func (w *migratorWorld) createTask(t *rapid.T) {
 	anyPrivate := false
 	for _, name := range names {
 		private := rapid.Bool().Draw(t, "private")
-		visibility := rapid.SampledFrom([]string{"", "public", "private"}).Draw(t, "visibility")
+		visibility := "private"
+		if !private {
+			visibility = rapid.SampledFrom([]string{"", "public", "private"}).Draw(t, "visibility")
+		}
 		fork := rapid.SampledFrom([]string{"", "-fork"}).Draw(t, "fork")
 		source := fmt.Sprintf("https://github.com/%s%s/%s.git", strings.TrimPrefix(owner, "did:plc:"), fork, name)
 		in := &org_tangled.TempMigratorDefs_NewJob{Name: name, KnotDid: w.net.knotDid, SourceUrl: source, Private: &private}
