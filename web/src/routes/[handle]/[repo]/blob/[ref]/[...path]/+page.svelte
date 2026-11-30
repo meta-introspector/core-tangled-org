@@ -53,6 +53,7 @@
 		title="{blob.path} at {blob.ref} · {repo.ownerHandle}/{repo.name} · Tangled"
 		description={`${blob.path} in ${repo.ownerHandle}/${repo.name} on Tangled.`}
 		image={fileCard(repo, blob, data.publicConfig.ogreUrl)}
+		noindex={FULL_HASH_RE.test(blob.ref)}
 	/>
 	<BlobView
 		ownerHandle={repo.ownerHandle}

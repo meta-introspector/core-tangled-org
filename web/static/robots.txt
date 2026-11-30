@@ -10,23 +10,47 @@ User-agent: PerplexityBot
 User-agent: Google-Extended
 User-agent: CCBot
 Allow: /
+Disallow: /login
+Disallow: /_internal/
 Disallow: /settings
 Disallow: /*/settings
 Disallow: /*/compare
 Disallow: /*/fork
 Disallow: /search
 Disallow: /*/search
+Disallow: /*/tree/
+Disallow: /*/raw/
+Disallow: /*/commit/
+Disallow: /*/commits/
+Disallow: /*/history/
+Disallow: /*/archive/
+Disallow: /*/artifacts/
+Disallow: /*/feed.atom
+Disallow: /*.diff$
+Disallow: /*.patch$
 Crawl-delay: 1
 
 # Default crawler rules
 User-agent: *
 Allow: /
+Disallow: /login
+Disallow: /_internal/
 Disallow: /settings
 Disallow: /*/settings
 Disallow: /*/compare
 Disallow: /*/fork
 Disallow: /search
 Disallow: /*/search
+Disallow: /*/tree/
+Disallow: /*/raw/
+Disallow: /*/commit/
+Disallow: /*/commits/
+Disallow: /*/history/
+Disallow: /*/archive/
+Disallow: /*/artifacts/
+Disallow: /*/feed.atom
+Disallow: /*.diff$
+Disallow: /*.patch$
 Crawl-delay: 1
 
 Sitemap: https://tangled.org/sitemap.xml

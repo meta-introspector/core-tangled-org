@@ -687,3 +687,33 @@ describe("upstreamPool", () => {
 		}
 	});
 });
+
+describe("handle: pinned commit robots header", () => {
+	const sha = "a".repeat(40);
+	const sha256 = "b".repeat(64);
+
+	it.each([
+		`/alice.test/core/blob/${sha}/README.md`,
+		`/alice.test/core/blob/${sha256}/src/main.rs`,
+		`/alice.test/core/tree/${sha}/src`,
+		`/alice.test/core/raw/${sha}/README.md`,
+		`/alice.test/core/commit/${sha}`,
+		`/alice.test/core/commit/${sha}.diff`,
+		`/alice.test/core/commits/${sha}`,
+		`/alice.test/core/history/${sha}/README.md`
+	])("marks %s noindex, nofollow", async (path) => {
+		const out = await run(path).res;
+		expect(out.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+	});
+
+	it.each([
+		"/alice.test/core",
+		"/alice.test/core/blob/main/README.md",
+		"/alice.test/core/blob/v1.0.0/README.md",
+		"/alice.test/core/tree/main/src",
+		"/alice.test/core/issues/123"
+	])("leaves %s indexable", async (path) => {
+		const out = await run(path).res;
+		expect(out.headers.get("x-robots-tag")).toBeNull();
+	});
+});

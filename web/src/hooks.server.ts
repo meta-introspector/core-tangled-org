@@ -5,6 +5,7 @@ import type { Handle, HandleFetch, HandleServerError, ServerInit } from "@svelte
 import { Agent, Client, Pool, setGlobalDispatcher } from "undici";
 import { ClientResponseError, createBobbinClient } from "#lib/api/client.ts";
 import { errorMessage, httpStatusFor } from "#lib/api/load.ts";
+import { FULL_HASH_RE } from "#lib/api/rawCommit.ts";
 import { resolveRepoByRepoDid } from "#lib/api/repo.ts";
 import { admit } from "#lib/server/admission.ts";
 import { signAvatarSrcs } from "#lib/server/avatar.ts";
@@ -43,8 +44,21 @@ const SECURITY_HEADERS: [string, string][] = [
 	["content-security-policy", "frame-ancestors 'none'"]
 ];
 
-const withSecurityHeaders = (res: Response): Response => {
-	const missing = SECURITY_HEADERS.filter(([name]) => !res.headers.has(name));
+const SHA_REF_ROUTE_RE =
+	/^\/[^/]+\/[^/]+\/(?:blob|tree|raw|commit|commits|history)\/([^/]+)(?:\/|$)/;
+
+const isPinnedCommitPath = (pathname: string): boolean => {
+	const match = SHA_REF_ROUTE_RE.exec(pathname);
+	if (!match) return false;
+	const ref = decodeOrEmpty(match[1]).replace(/\.(?:diff|patch)$/, "");
+	return FULL_HASH_RE.test(ref);
+};
+
+const withResponseHeaders = (res: Response, pathname: string): Response => {
+	const extra: [string, string][] = isPinnedCommitPath(pathname)
+		? [...SECURITY_HEADERS, ["x-robots-tag", "noindex, nofollow"]]
+		: SECURITY_HEADERS;
+	const missing = extra.filter(([name]) => !res.headers.has(name));
 	if (missing.length === 0) return res;
 	try {
 		for (const [name, value] of missing) res.headers.set(name, value);
@@ -250,7 +264,7 @@ const serve: Handle = async ({ event, resolve }) => {
 			return name === "content-type" || name === "content-length";
 		}
 	});
-	return withSecurityHeaders(response);
+	return withResponseHeaders(response, event.url.pathname);
 };
 
 // counted to the response, not to the end of its body
