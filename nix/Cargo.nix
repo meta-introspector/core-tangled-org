@@ -4461,7 +4461,7 @@ rec {
           {
             name = "tokio";
             packageId = "tokio";
-            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "macros" "rt" "time" ];
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "macros" "rt" "sync" "time" ];
           }
           {
             name = "tokio-util";
@@ -4781,6 +4781,10 @@ rec {
             packageId = "opentelemetry_sdk";
             usesDefaultFeatures = false;
             features = [ "logs" "metrics" "testing" ];
+          }
+          {
+            name = "proptest";
+            packageId = "proptest";
           }
           {
             name = "tokio";
@@ -21369,6 +21373,10 @@ rec {
             packageId = "knot-types";
           }
           {
+            name = "percent-encoding";
+            packageId = "percent-encoding";
+          }
+          {
             name = "serde";
             packageId = "serde";
             features = [ "derive" ];
@@ -21485,6 +21493,11 @@ rec {
           {
             name = "tokio-tungstenite";
             packageId = "tokio-tungstenite 0.29.0";
+          }
+          {
+            name = "tracing-subscriber";
+            packageId = "tracing-subscriber";
+            features = [ "env-filter" "fmt" "json" ];
           }
         ];
 
@@ -22150,19 +22163,41 @@ rec {
             features = [ "http-client-insecure-credentials" ];
           }
           {
+            name = "jacquard-axum";
+            packageId = "jacquard-axum";
+          }
+          {
+            name = "k256";
+            packageId = "k256";
+            features = [ "ecdsa" ];
+          }
+          {
             name = "knotmirror-db";
             packageId = "knotmirror-db";
             features = [ "test-support" ];
+          }
+          {
+            name = "knotmirror-xrpc";
+            packageId = "knotmirror-xrpc";
           }
           {
             name = "proptest";
             packageId = "proptest";
           }
           {
+            name = "service-jwt";
+            packageId = "service-jwt";
+          }
+          {
             name = "sqlx";
             packageId = "sqlx";
             usesDefaultFeatures = false;
             features = [ "runtime-tokio" "tls-rustls-aws-lc-rs" "postgres" "chrono" "macros" "migrate" ];
+          }
+          {
+            name = "tower";
+            packageId = "tower";
+            features = [ "util" "limit" "load-shed" ];
           }
         ];
 
