@@ -85,6 +85,10 @@ knot_types::scalar_newtype! {
 pub trait Checkpoint: Evaluate {
     const SNAPSHOT_STRIDE: SnapshotStride;
     fn checkpoint_size(state: &Self::State) -> StateSize;
+
+    fn can_checkpoint(_state: &Self::State) -> bool {
+        true
+    }
 }
 
 pub(crate) fn apply_changes<E: Evaluate>(

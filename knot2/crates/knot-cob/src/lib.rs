@@ -854,7 +854,9 @@ impl<'r> CobStore<'r> {
                     if tail.after_append().reaches(stride) {
                         let author = ActorId::from_secp256k1(signer.public_key().as_bytes());
                         let applied = E::apply(state, materialized.change, &author);
-                        if let Err(error) = self.write_checkpoint::<E>(object, tip, &applied) {
+                        if E::can_checkpoint(&applied)
+                            && let Err(error) = self.write_checkpoint::<E>(object, tip, &applied)
+                        {
                             tracing::warn!(
                                 cob = type_name.as_str(),
                                 object = %object.oid().to_hex(),
@@ -944,7 +946,7 @@ impl<'r> CobStore<'r> {
             state: object::evaluate::<E>(graph, &type_name)?.0,
         };
         let stride = checkpoint_stride(E::SNAPSHOT_STRIDE, E::checkpoint_size(&replay.state));
-        if !replay.tail.reaches(stride) {
+        if !replay.tail.reaches(stride) || !E::can_checkpoint(&replay.state) {
             return Ok(replay);
         }
         match self.write_checkpoint::<E>(object, replay.tip, &replay.state) {

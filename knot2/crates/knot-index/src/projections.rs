@@ -4,7 +4,7 @@ use std::marker::PhantomData;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use knot_cob::{Change, ChangePayload, Checkpoint, CobStore, Evaluate};
+use knot_cob::{Change, ChangePayload, Checkpoint, CobStore, Evaluate, cob_ref_name};
 use knot_cobs::{
     CollaboratorsChange, CollaboratorsCob, Effect, Entry, Grant, GrantChange, GrantList, Policy,
     Registration, Registry, RegistryChange, Rename, RepoRef, RepoRegistryCob,
@@ -676,6 +676,12 @@ impl RegistryProjection {
         store: &CobStore,
         object: CobId,
     ) -> Result<Vec<RepoDid>, IndexError> {
+        let private_registry = || {
+            cob_ref_name(&RegistryChange::type_name(), object)
+                .map_or_else(IndexError::from, |reference| {
+                    IndexError::PrivateReposRegistered { reference }
+                })
+        };
         let mut tip = self
             .tip
             .lock()
@@ -685,6 +691,9 @@ impl RegistryProjection {
                 let (registry, seeded) = store
                     .materialize::<RepoRegistryCob>(object)
                     .inspect_err(|_| self.coverage.set(Coverage::Warming))?;
+                if registry.has_private_repos() {
+                    return Err(private_registry());
+                }
                 self.seed(interner, &registry);
                 *tip = Some(seeded);
                 self.coverage.set(Coverage::Ready);
@@ -696,6 +705,14 @@ impl RegistryProjection {
                     .inspect_err(|_| self.coverage.set(Coverage::Warming))?;
                 let decoded = decode_delta::<RegistryChange>(&delta.changes)
                     .inspect_err(|_| self.coverage.set(Coverage::Warming))?;
+                if decoded.iter().any(|change| {
+                    matches!(change, RegistryChange::RegisterFromLine(row) if !row.is_public())
+                }) {
+                    // firehose replay reads hosted repos even when the registry is warming.
+                    self.seed(interner, &Registry::default());
+                    *tip = None;
+                    return Err(private_registry());
+                }
                 let displaced = self.apply_delta(interner, decoded);
                 *tip = Some(delta.tip);
                 self.coverage.set(Coverage::Ready);
@@ -763,12 +780,17 @@ impl RegistryProjection {
                 RegistryChange::Register(registration) => {
                     self.apply_register(interner, registration, displaced)
                 }
+                RegistryChange::RegisterFromLine(row) => {
+                    self.apply_register(interner, row.registration, displaced)
+                }
                 RegistryChange::Rename(rename) => self.apply_rename(interner, rename, displaced),
                 RegistryChange::Deregister(target) => {
                     self.apply_deregister(interner, target, displaced)
                 }
                 RegistryChange::SetPolicy(policy) => self.apply_policy(interner, policy, displaced),
-                RegistryChange::Retired(_) => displaced,
+                RegistryChange::Retired(_)
+                | RegistryChange::SetSpindle(_)
+                | RegistryChange::Publish(_) => displaced,
             })
     }
 

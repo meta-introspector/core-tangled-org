@@ -8,7 +8,7 @@ use knot_cob::{
 use knot_runtime::Signer;
 use knot_types::{
     ActorId, ChangeId, CobId, ContributionPolicy, OwnerDid, RepoDid, RepoName, RepoRkey,
-    UnixSeconds,
+    ServiceDid, UnixSeconds,
 };
 use serde::{Deserialize, Serialize};
 
@@ -101,13 +101,94 @@ pub struct Retired {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "op", content = "data", rename_all = "snake_case")]
+pub struct Spindle {
+    owner: OwnerDid,
+    repo: RepoDid,
+    spindle: Option<ServiceDid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Publish {
+    owner: OwnerDid,
+    repo: RepoDid,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Visibility {
+    #[default]
+    Public,
+    Private,
+}
+
+impl Visibility {
+    fn is_public(&self) -> bool {
+        *self == Self::Public
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LineRegistration {
+    #[serde(flatten)]
+    pub registration: Registration,
+    #[serde(default)]
+    visibility: Visibility,
+    #[serde(default)]
+    spindle: Option<ServiceDid>,
+}
+
+impl LineRegistration {
+    pub fn is_public(&self) -> bool {
+        self.visibility.is_public()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "op",
+    content = "data",
+    rename_all = "snake_case",
+    from = "WireChange"
+)]
 pub enum RegistryChange {
     Register(Registration),
+    #[serde(rename = "register")]
+    RegisterFromLine(LineRegistration),
     Rename(Rename),
     Deregister(RepoRef),
     SetPolicy(Policy),
     Retired(Retired),
+    SetSpindle(Spindle),
+    Publish(Publish),
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "op", content = "data", rename_all = "snake_case")]
+enum WireChange {
+    Register(LineRegistration),
+    Rename(Rename),
+    Deregister(RepoRef),
+    SetPolicy(Policy),
+    Retired(Retired),
+    SetSpindle(Spindle),
+    Publish(Publish),
+}
+
+impl From<WireChange> for RegistryChange {
+    fn from(wire: WireChange) -> Self {
+        match wire {
+            WireChange::Register(row) if row.is_public() && row.spindle.is_none() => {
+                Self::Register(row.registration)
+            }
+            WireChange::Register(row) => Self::RegisterFromLine(row),
+            WireChange::Rename(change) => Self::Rename(change),
+            WireChange::Deregister(change) => Self::Deregister(change),
+            WireChange::SetPolicy(change) => Self::SetPolicy(change),
+            WireChange::Retired(change) => Self::Retired(change),
+            WireChange::SetSpindle(change) => Self::SetSpindle(change),
+            WireChange::Publish(change) => Self::Publish(change),
+        }
+    }
 }
 
 impl ChangePayload for RegistryChange {
@@ -128,6 +209,10 @@ pub struct RepoRecord {
     pub fostered: bool,
     #[serde(default)]
     pub retired_at: Option<UnixSeconds>,
+    #[serde(default, skip_serializing_if = "Visibility::is_public")]
+    visibility: Visibility,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spindle: Option<ServiceDid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -161,6 +246,12 @@ impl Registry {
         self.records.iter()
     }
 
+    pub fn has_private_repos(&self) -> bool {
+        self.records
+            .values()
+            .any(|record| !record.visibility.is_public())
+    }
+
     pub fn aliases(&self) -> impl Iterator<Item = (&OwnerDid, &RepoRkey, &RepoDid)> {
         self.aliases
             .iter()
@@ -175,7 +266,12 @@ impl Registry {
             .map(|_| holder)
     }
 
-    fn register(mut self, registration: Registration) -> Self {
+    fn register(
+        mut self,
+        registration: Registration,
+        visibility: Visibility,
+        spindle: Option<ServiceDid>,
+    ) -> Self {
         self = self.drop_repo(&registration.repo);
         self = self.steal_alias(&registration.owner, &registration.rkey, &registration.repo);
         self.aliases
@@ -189,9 +285,14 @@ impl Registry {
                 rkey: registration.rkey,
                 name: registration.name,
                 created_at: registration.created_at,
-                policy: registration.policy,
+                policy: match visibility {
+                    Visibility::Public => registration.policy,
+                    Visibility::Private => ContributionPolicy::Collaborators,
+                },
                 fostered: registration.fostered,
                 retired_at: registration.retired_at,
+                visibility,
+                spindle,
             },
         );
         self
@@ -221,11 +322,30 @@ impl Registry {
         }
     }
 
+    fn owned_record_mut(&mut self, owner: &OwnerDid, repo: &RepoDid) -> Option<&mut RepoRecord> {
+        self.records
+            .get_mut(repo)
+            .filter(|record| record.owner == *owner)
+    }
+
+    fn set_spindle(mut self, change: Spindle) -> Self {
+        if let Some(record) = self.owned_record_mut(&change.owner, &change.repo) {
+            record.spindle = change.spindle;
+        }
+        self
+    }
+
+    fn publish(mut self, change: Publish) -> Self {
+        if let Some(record) = self.owned_record_mut(&change.owner, &change.repo) {
+            record.visibility = Visibility::Public;
+        }
+        self
+    }
+
     fn set_policy(mut self, change: Policy) -> Self {
         if let Some(record) = self
-            .records
-            .get_mut(&change.repo)
-            .filter(|record| record.owner == change.owner)
+            .owned_record_mut(&change.owner, &change.repo)
+            .filter(|record| record.visibility.is_public())
         {
             record.policy = change.policy;
         }
@@ -295,11 +415,18 @@ impl Evaluate for RepoRegistryCob {
 
     fn apply(state: Self::State, change: Self::Change, _author: &ActorId) -> Self::State {
         match change {
-            RegistryChange::Register(registration) => state.register(registration),
+            RegistryChange::Register(registration) => {
+                state.register(registration, Visibility::Public, None)
+            }
+            RegistryChange::RegisterFromLine(row) => {
+                state.register(row.registration, row.visibility, row.spindle)
+            }
             RegistryChange::Rename(rename) => state.rename(rename),
             RegistryChange::Deregister(target) => state.deregister(target),
             RegistryChange::SetPolicy(policy) => state.set_policy(policy),
             RegistryChange::Retired(change) => state.retire(change),
+            RegistryChange::SetSpindle(change) => state.set_spindle(change),
+            RegistryChange::Publish(change) => state.publish(change),
         }
     }
 }
@@ -308,6 +435,10 @@ impl Checkpoint for RepoRegistryCob {
     const SNAPSHOT_STRIDE: SnapshotStride = SnapshotStride::new(256);
     fn checkpoint_size(state: &Self::State) -> StateSize {
         StateSize::new(state.len())
+    }
+
+    fn can_checkpoint(state: &Self::State) -> bool {
+        !state.has_private_repos()
     }
 }
 
