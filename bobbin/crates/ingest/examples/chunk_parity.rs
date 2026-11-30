@@ -141,6 +141,7 @@ async fn main() {
         warming_shadow: None,
         warming_buffer: Some(Arc::new(WarmingBuffer::new(hasher.clone()))),
         settlements: None,
+        on_repo_claimed: None,
         analytics: None,
         ticket_authorship: Some(TicketAuthorship::new(
             authors.clone(),

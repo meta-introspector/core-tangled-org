@@ -1259,6 +1259,64 @@ async fn a_lease_notice_recovers_from_a_home_miss_before_the_next_tick() {
 }
 
 #[tokio::test]
+async fn a_public_claim_retires_a_space_on_notice_without_waiting_for_tick() {
+    let (clock, mut sleeps) = frozen_clock();
+    let Fixture {
+        server: _knot,
+        worker,
+        index,
+        claims,
+        pocket: _pocket,
+        ..
+    } = fixture_using_clock(
+        json!({"spaces": []}),
+        json!({"ops": []}),
+        true,
+        Some(clock.clone()),
+    )
+    .await;
+    let mirror = mirror_holding_the_space().await;
+    let worker = through(&mirror, worker);
+    let notices = worker.notices();
+    let stop = CancellationToken::new();
+    let _stop_on_panic = stop.clone().drop_guard();
+    let task = worker.spawn(stop.clone());
+    let tick = next_sleep(&mut sleeps).await;
+    let repo = did(REPO);
+    assert!(index.contains(&repo));
+
+    claims.upsert_declaration(
+        &at(&format!(
+            "at://{OWNER}/org.tangled.repo.declaration/shell-cove"
+        )),
+        &repo,
+    );
+    claims.upsert_manifest(
+        &at(&format!("at://{REPO}/{MANIFEST}/self")),
+        &did(OWNER),
+        "shell-cove",
+        Vec::new(),
+    );
+    notices.public_claimed(&repo);
+    assert_eq!(next_sleep(&mut sleeps).await, tick);
+    assert!(
+        !index.contains(&repo),
+        "the claim should retire the private copy"
+    );
+
+    notices
+        .send(SpaceNotice::Changed(vec![repo.clone()]))
+        .unwrap();
+    assert_eq!(next_sleep(&mut sleeps).await, tick);
+    assert!(
+        !index.contains(&repo),
+        "a late notice must not restore a public repo to the private index"
+    );
+    stop.cancel();
+    task.await.unwrap();
+}
+
+#[tokio::test]
 async fn another_space_notice_retries_a_home_lookup_without_waiting_for_tick() {
     let fixture = fixture(live_space(), json!({"ops": []})).await;
     seed(&fixture.server).await;

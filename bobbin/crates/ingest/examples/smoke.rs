@@ -52,6 +52,7 @@ async fn main() {
         warming_shadow: None,
         warming_buffer: None,
         settlements: None,
+        on_repo_claimed: None,
         analytics: None,
         ticket_authorship: None,
         identity_wait: None,

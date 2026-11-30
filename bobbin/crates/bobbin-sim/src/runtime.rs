@@ -126,6 +126,7 @@ impl Sim {
             warming_shadow: Some(warming_shadow.clone()),
             warming_buffer: warming_buffer_enabled.then(|| warming_buffer.clone()),
             settlements: None,
+            on_repo_claimed: None,
             analytics: None,
             ticket_authorship: None,
             identity_wait: None,

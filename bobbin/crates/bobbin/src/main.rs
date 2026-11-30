@@ -556,6 +556,12 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         warming_shadow: None,
         warming_buffer: Some(warming_buffer),
         settlements: Some(settlements.clone()),
+        on_repo_claimed: mirror_notices.as_ref().map(|(_, _, notices)| {
+            let notices = notices.clone();
+            let wake: Arc<bobbin_ingest::RepoClaimedHook> =
+                Arc::new(move |repo| notices.public_claimed(repo));
+            wake
+        }),
         analytics,
         ticket_authorship: Some(TicketAuthorship::new(
             ticket_authors.clone(),

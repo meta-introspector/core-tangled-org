@@ -293,6 +293,8 @@ struct SessionEnd {
     error: Option<IngestError>,
 }
 
+pub type RepoClaimedHook = dyn Fn(&Did<DefaultStr>) + Send + Sync;
+
 pub struct IngestRuntime<S: SearchSink + 'static> {
     pub store: Arc<EdgeStore>,
     pub claims: Arc<ClaimIndex>,
@@ -311,6 +313,7 @@ pub struct IngestRuntime<S: SearchSink + 'static> {
     pub warming_shadow: Option<Arc<WarmingShadowBuffer>>,
     pub warming_buffer: Option<Arc<WarmingBuffer>>,
     pub settlements: Option<Arc<Settlements>>,
+    pub on_repo_claimed: Option<Arc<RepoClaimedHook>>,
     pub analytics: Option<Arc<Analytics>>,
     pub ticket_authorship: Option<Arc<TicketAuthorship>>,
     pub identity_wait: Option<Arc<IdentityWait>>,
@@ -339,6 +342,7 @@ impl<S: SearchSink + 'static> Clone for IngestRuntime<S> {
             warming_shadow: self.warming_shadow.clone(),
             warming_buffer: self.warming_buffer.clone(),
             settlements: self.settlements.clone(),
+            on_repo_claimed: self.on_repo_claimed.clone(),
             analytics: self.analytics.clone(),
             ticket_authorship: self.ticket_authorship.clone(),
             identity_wait: self.identity_wait.clone(),
@@ -1362,6 +1366,11 @@ async fn commit_stage<S: SearchSink + 'static>(
         }
     }
     let (settled, transitions) = commit_pending(pending, &rt.pipeline_ctx()).await;
+    if let Some(on_claimed) = &rt.on_repo_claimed {
+        for transition in &transitions {
+            on_claimed(&transition.repo);
+        }
+    }
     if let Some((analytics, (version, rev))) = analytics.zip(repo_event_version) {
         for transition in &transitions {
             analytics.observe_repo(transition, &version, &rev);
@@ -3695,6 +3704,7 @@ mod tests {
             warming_shadow: None,
             warming_buffer: None,
             settlements: None,
+            on_repo_claimed: None,
             analytics: None,
             ticket_authorship: None,
             identity_wait: None,
@@ -5161,6 +5171,7 @@ mod tests {
             warming_shadow: None,
             warming_buffer: None,
             settlements: None,
+            on_repo_claimed: None,
             analytics: None,
             ticket_authorship: None,
             identity_wait: None,
@@ -5255,6 +5266,36 @@ mod tests {
         let staged = claim_stage(staged, rt.clone()).await;
         let staged = resolve_stage(staged, rt.clone(), None).await;
         commit_stage(staged, rt.clone(), 1, None).await;
+    }
+
+    #[tokio::test]
+    async fn public_claim_notifies_after_indexing_in_either_arrival_order() {
+        let owner = Did::new_owned("did:plc:nel").unwrap();
+        let repo = Did::new_owned("did:plc:abalone").unwrap();
+        for manifest_first in [false, true] {
+            let mut runtime = fresh_runtime(CancellationToken::new());
+            let claims = runtime.claims.clone();
+            let claimed = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let heard = claimed.clone();
+            let owner = owner.clone();
+            runtime.on_repo_claimed = Some(Arc::new(move |did| {
+                assert_eq!(claims.repo_by_name(&owner, "abalone").as_ref(), Some(did));
+                heard.lock().unwrap().push(did.clone());
+            }));
+            let manifest = manifest_frame("did:plc:abalone", json!({ "visibility": "public" }));
+            let declaration = declaration_frame("did:plc:nel", "abalone", "did:plc:abalone");
+            let [mut first, mut second] = if manifest_first {
+                [manifest, declaration]
+            } else {
+                [declaration, manifest]
+            };
+            first.id = 1;
+            second.id = 2;
+            run_stages(first, &runtime).await;
+            assert!(claimed.lock().unwrap().is_empty());
+            run_stages(second, &runtime).await;
+            assert_eq!(*claimed.lock().unwrap(), std::slice::from_ref(&repo));
+        }
     }
 
     fn published(watch: &Arc<Settlements>, uri: &str) -> Option<RecordOutcome> {
@@ -5670,6 +5711,7 @@ mod tests {
                 warming_shadow: None,
                 warming_buffer: None,
                 settlements: None,
+                on_repo_claimed: None,
                 analytics: None,
                 ticket_authorship: Some(TicketAuthorship::new(
                     authors.clone(),

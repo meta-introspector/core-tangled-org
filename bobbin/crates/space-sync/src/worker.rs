@@ -319,6 +319,12 @@ impl Notices {
         Self { inbox, index }
     }
 
+    pub fn public_claimed(&self, repo: &Did<DefaultStr>) {
+        if self.index.contains(repo) {
+            let _ = self.send(SpaceNotice::Gone(vec![repo.clone()]));
+        }
+    }
+
     pub fn send(&self, notice: SpaceNotice) -> Result<(), SpaceNotice> {
         match &notice {
             SpaceNotice::Members(repos, rev) => self.index.notice(repos, rev.as_ref()),
@@ -1138,6 +1144,11 @@ impl SyncWorker {
         }
         self.index
             .note_space(knot.host.url().clone(), repo, space.expires_at);
+        // a public claim can land before the space does, so check for it here
+        if self.claims.repo(repo).is_some() {
+            self.retire(repo);
+            return Ok(());
+        }
         self.fill(knot, repo).await
     }
 
