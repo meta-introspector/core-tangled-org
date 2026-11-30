@@ -1,6 +1,6 @@
 use tangled_template::{CommitId, Object, Value};
 
-use crate::objects::timestamp;
+use crate::objects::{handle, timestamp};
 
 #[derive(Debug, Clone, Default)]
 pub struct WorkflowFields {
@@ -140,5 +140,14 @@ fn pipeline_with(fields: &PipelineFields, commit: CommitId) -> Value {
             )
             .with("url", fields.url.clone())
             .with("repo", fields.repo.clone()),
+    )
+}
+
+pub fn secret(key: &str, created: &str, by: &str, by_handle: Option<&str>) -> Value {
+    Value::from(
+        Object::new("Secret", key)
+            .with("key", key)
+            .with("created", timestamp(created))
+            .with("created_by", handle(by, by_handle)),
     )
 }

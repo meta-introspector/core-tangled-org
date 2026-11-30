@@ -7,6 +7,7 @@ mod generate;
 mod pipelines;
 mod reaction;
 mod repo;
+mod secret;
 mod ticket;
 mod write;
 
@@ -41,6 +42,7 @@ async fn run_with(context: &Context, global: &Global, command: Command) -> anyho
         Command::Attest(args) => run_attest(context, global, args.command).await,
         Command::Repo(args) => run_repo(context, global, args.command).await,
         Command::Pipelines(args) => run_pipelines(context, global, args.command).await,
+        Command::Secrets(args) => secret::run(context, global, args.command).await,
         Command::Api(args) => api::run(context, global, args).await,
         Command::Event(args) => run_event(context, args.command).await,
         Command::Generate(_) | Command::Config(_) => Ok(()),

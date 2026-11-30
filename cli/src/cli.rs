@@ -174,6 +174,11 @@ pub enum Command {
         long_about = "List ci pipelines, view one and stream its logs.\n\nPipelines run on the spindle that the repository names."
     )]
     Pipelines(PipelinesArgs),
+    #[command(
+        about = "Add, delete and list the CI secrets of the repository",
+        long_about = "Add, delete and list the CI secrets of the repository.\n\nSecrets are values that your workflows need but that must not be in the repository, such as the token of a deployment. The spindle of the repository keeps them, and gives each one to every step of a workflow as the environment variable with the same name as its key.\n\nRequires a login as the owner or a collaborator of the repository, also to list the secrets. Nobody can read a value back, not even the account that added it.\n\nExamples:\n\n    # tangled asks for the value, and does not show what you type\n    tangled secrets add DEPLOY_TOKEN\n\n    # or pipe it in\n    cat token.txt | tangled secrets add DEPLOY_TOKEN\n\n    tangled secrets list\n    tangled secrets delete DEPLOY_TOKEN"
+    )]
+    Secrets(SecretsArgs),
     #[command(about = "Call an xrpc method on the appview and print the json")]
     Api(ApiArgs),
     #[command(about = "Listen to repository and ticket record events")]
@@ -1076,6 +1081,70 @@ pub struct PipelineLogsArgs {
     pub json: bool,
     #[arg(long, help = "Exit with status 1 if a workflow did not succeed")]
     pub exit_status: bool,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct SecretsArgs {
+    #[command(subcommand)]
+    pub command: SecretsCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub enum SecretsCommand {
+    #[command(about = "List the keys of the secrets, never their values")]
+    List(SecretListArgs),
+    #[command(
+        about = "Add a secret",
+        long_about = "Add a secret.\n\ntangled reads the value from --value, else from stdin. On a terminal, it asks for the value and does not show what you type. From a pipe, it removes one line ending at the end, so `echo token | tangled secrets add KEY` stores `token`.\n\nA secret can not be changed. To give it a new value, delete it, then add it again."
+    )]
+    Add(SecretAddArgs),
+    #[command(about = "Delete a secret")]
+    Delete(SecretDeleteArgs),
+}
+
+fn secret_key(raw: &str) -> Result<String, String> {
+    let mut chars = raw.chars();
+    let starts = chars
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_');
+    if starts && chars.all(|c| c.is_ascii_alphanumeric() || c == '_') && raw.len() <= 50 {
+        Ok(raw.to_owned())
+    } else {
+        Err("use letters, digits and `_`, not a digit first, at most 50 bytes".to_owned())
+    }
+}
+
+#[derive(Debug, clap::Args)]
+pub struct SecretListArgs {
+    #[arg(
+        short = 'F',
+        long,
+        value_name = "FORMAT",
+        help = "Output format: default, json, markdown, a format from [formats] in the config, or a template [config: ui.format]"
+    )]
+    pub format: Option<String>,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct SecretAddArgs {
+    #[arg(
+        value_name = "KEY",
+        value_parser = secret_key,
+        help = "Name of the environment variable, such as DEPLOY_TOKEN"
+    )]
+    pub key: String,
+    #[arg(
+        long,
+        value_name = "VALUE",
+        help = "The value; other programs on this machine can see the arguments of a command, so prefer stdin"
+    )]
+    pub value: Option<String>,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct SecretDeleteArgs {
+    #[arg(value_name = "KEY", value_parser = secret_key, help = "Key of the secret")]
+    pub key: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]

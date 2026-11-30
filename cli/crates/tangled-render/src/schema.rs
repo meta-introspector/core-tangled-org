@@ -176,6 +176,16 @@ pub fn schema() -> Schema {
                 .field("repo", Type::String, "OWNER/NAME of the repository"),
         )
         .with(
+            ObjectType::new("Secret", "a CI secret of the repository, without its value")
+                .field(
+                    "key",
+                    Type::String,
+                    "the name of the environment variable",
+                )
+                .field("created", Type::Timestamp, "when it was added")
+                .field("created_by", Type::object("Handle"), "who added it"),
+        )
+        .with(
             ObjectType::new("Workflow", "a workflow of a pipeline")
                 .field("name", Type::String, "the workflow name, such as build.yml")
                 .field("status", Type::object("Status"), "")
@@ -209,7 +219,7 @@ pub fn schema() -> Schema {
                 .field(
                     "kind",
                     Type::String,
-                    "`issues`, `pull requests` or `pipelines`",
+                    "`issues`, `pull requests`, `pipelines` or `secrets`",
                 )
                 .field("count", Type::Integer, "number of items"),
         )

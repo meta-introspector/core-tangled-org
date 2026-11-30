@@ -113,6 +113,7 @@ heading("pipeline " ++ id) ++ " " ++ status ++ "\n\n"
 ++ workflows.map(|w| row(w.status(), w.name(), dim(w.duration()), w.error())).join("")
 ++ if(url, "\n" ++ dim("view this pipeline on tangled: " ++ url) ++ "\n")
 '''
+secret_list = 'row(key, created_by, created)'
 
 [formats.markdown]
 color = false
@@ -194,3 +195,7 @@ repo_view = '''
 ++ if(topics, "- topics: " ++ topics.join(", ") ++ "\n")
 ++ "- url: " ++ url ++ "\n"
 '''
+secret_list_header = '''
+"| key | added by | added |\n|---|---|---|\n"
+'''
+secret_list = '"| `" ++ key ++ "` | " ++ created_by ++ " | " ++ created ++ " |"'

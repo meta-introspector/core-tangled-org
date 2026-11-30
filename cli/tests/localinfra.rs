@@ -16,6 +16,9 @@
 //! cargo test -p tangled --test localinfra -- --ignored
 //! ```
 //!
+//! The secrets test also needs the spindle of `core`. The stack runs it with
+//! `--profile spindle`. To use another spindle, set `TANGLED_SPINDLE_URL`.
+//!
 //! Each actor logs in once per run, with an app password, into its own state
 //! directory. Every ticket that a test opens is deleted by bob when the test
 //! ends, also when it fails. The manifest test puts the old manifest back.
@@ -933,6 +936,61 @@ fn writes_need_a_login() {
     }
     let viewed = nobody.ok(&["repo", "view", "-F", "json"]).json();
     assert_eq!(viewed["did"], CORE);
+}
+
+// Secrets.
+
+fn secret_keys(actor: &Actor) -> Vec<String> {
+    let listed = actor.ok(&["secrets", "list", "-F", "json"]).json();
+    listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|secret| secret["key"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+#[ignore = "needs the localinfra stack and its spindle"]
+fn the_owner_and_the_collaborators_manage_the_secrets() {
+    let Actors {
+        alice,
+        bob,
+        charlie,
+        ..
+    } = actors();
+    let key = format!("E2E_{}", std::process::id());
+    let piped = alice
+        .command(&["secrets", "add", &key])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .and_then(|mut child| {
+            use std::io::Write as _;
+            child.stdin.take().unwrap().write_all(b"hunter2\n")?;
+            child.wait()
+        })
+        .unwrap();
+    assert!(piped.success());
+    assert!(secret_keys(bob).contains(&key));
+
+    alice.fails(
+        &["secrets", "add", &key, "--value", "again"],
+        &["SecretAlreadyExists", "delete it, then add it again"],
+    );
+    charlie.fails(&["secrets", "add", "E2E_CHARLIE", "--value", "x"], &[]);
+    charlie.fails(&["secrets", "delete", &key], &[]);
+    assert!(!secret_keys(bob).contains(&"E2E_CHARLIE".to_owned()));
+
+    bob.ok(&["secrets", "delete", &key]);
+    assert!(!secret_keys(alice).contains(&key));
+    alice.fails(
+        &["secrets", "delete", &key],
+        &["SecretNotFound", "tangled secrets list"],
+    );
+    alice.fails(
+        &["secrets", "add", "1_BAD", "--value", "x"],
+        &["not a digit first"],
+    );
 }
 
 // Known issues of the stack: what should happen, but does not yet.

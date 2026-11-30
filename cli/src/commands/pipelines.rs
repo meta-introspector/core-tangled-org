@@ -235,17 +235,15 @@ fn client(context: &Context, global: &Global) -> anyhow::Result<tangled::Tangled
     })
 }
 
-fn spindle_error(error: tangled::Error) -> anyhow::Error {
+pub(super) fn spindle_error(error: tangled::Error) -> anyhow::Error {
     let hint = match &error {
         tangled::Error::NoSpindle { .. } => {
-            Some("set a spindle in the repository settings on the web to run pipelines")
+            Some("set a spindle in the repository settings on the web")
         }
-        tangled::Error::Xrpc { nsid, error, .. }
-            if error == "RepoNotFound" && nsid.starts_with("org.tangled.ci.") =>
-        {
+        tangled::Error::Xrpc { nsid, error, .. } if error == "RepoNotFound" && on_spindle(nsid) => {
             Some("the spindle has not indexed this repository yet")
         }
-        tangled::Error::Transport { nsid, .. } if nsid.starts_with("org.tangled.ci.") => {
+        tangled::Error::Transport { nsid, .. } if on_spindle(nsid) => {
             Some("the spindle of this repository could not be reached")
         }
         _ => None,
@@ -254,6 +252,10 @@ fn spindle_error(error: tangled::Error) -> anyhow::Error {
         Some(hint) => anyhow::Error::new(error).hint(hint),
         None => error.into(),
     }
+}
+
+fn on_spindle(nsid: &str) -> bool {
+    nsid.starts_with("org.tangled.ci.") || nsid.starts_with("org.tangled.secret.")
 }
 
 fn fork_of(pipeline: &Pipeline) -> Option<&tangled::Did> {

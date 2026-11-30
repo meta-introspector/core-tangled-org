@@ -35,6 +35,12 @@ pub const TEMPLATE_KEYS: &[(&str, &str, &str)] = &[
         "printed once above a pipeline list",
     ),
     ("pipeline_view", "Pipeline", "`pipelines view`"),
+    ("secret_list", "Secret", "one row of `secrets list`"),
+    (
+        "secret_list_header",
+        "Listing",
+        "printed once above a secret list",
+    ),
     (
         "status",
         "Status",
