@@ -6945,7 +6945,7 @@ mod legacy_admin_route {
     #[test]
     fn every_wire_copy_of_an_embedded_payload_fits_a_quarter_of_the_response() {
         let limits = crate::ByteLimits::default();
-        assert_eq!(limits.response.get(), 5 * 1024 * 1024);
+        assert_eq!(limits.response.get(), 10 * 1024 * 1024);
         let response = limits.response.get() as u64;
         assert_eq!(
             limits.binary_patch(),

@@ -324,7 +324,7 @@ pub struct XrpcConfig {
     #[config(env = "KNOT_XRPC_MAX_BODY_BYTES", default = 65_536)]
     pub max_body_bytes: u64,
 
-    #[config(env = "KNOT_XRPC_MAX_RESPONSE_BYTES", default = 5_242_880)]
+    #[config(env = "KNOT_XRPC_MAX_RESPONSE_BYTES", default = 10_485_760)]
     pub max_response_bytes: u64,
 
     /// Upper bound on bytes that a single archive spools,
@@ -1525,7 +1525,7 @@ mod tests {
             },
             xrpc: XrpcConfig {
                 max_body_bytes: 65_536,
-                max_response_bytes: 5_242_880,
+                max_response_bytes: 10_485_760,
                 max_archive_bytes: 1_073_741_824,
                 tree_last_commit_budget_ms: 300,
                 blob_last_commit_budget_ms: 2_000,

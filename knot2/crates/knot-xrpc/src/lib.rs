@@ -158,7 +158,7 @@ impl Default for ByteLimits {
             body: BodyLimit::new(64 * 1024),
             patch: PatchLimit::new(16 * 1024 * 1024),
             patch_decompressed: PatchDecompressedLimit::new(128 * 1024 * 1024),
-            response: ResponseLimit::new(5 * 1024 * 1024),
+            response: ResponseLimit::new(10 * 1024 * 1024),
             archive: ArchiveLimit::default(),
             fork_pack: ForkPackLimit::new(1024 * 1024 * 1024),
             import_pack: ImportPackLimit::new(256 * 1024 * 1024),

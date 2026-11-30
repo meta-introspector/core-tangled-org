@@ -367,7 +367,7 @@ XRPC request body limit.
 XRPC response size limit.
 
 - Env var: `KNOT_XRPC_MAX_RESPONSE_BYTES`
-- Default: `5242880`
+- Default: `10485760`
 
 ### `xrpc.max_archive_bytes`
 
