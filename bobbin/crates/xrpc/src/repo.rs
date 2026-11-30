@@ -1,5 +1,7 @@
 use crate::{
-    AppState, XrpcError, authors, fetch,
+    AppState, XrpcError,
+    auth::ExtractOptionalServiceAuth,
+    authors, fetch,
     view::{self, build_profile_basic, build_repo_view_basic},
 };
 use axum::extract::State;
@@ -21,7 +23,6 @@ use bobbin_types::{
         },
     },
 };
-use jacquard_axum::service_auth::ExtractOptionalServiceAuth;
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
 use jacquard_common::types::did::Did;
 use jacquard_common::types::value::to_data;

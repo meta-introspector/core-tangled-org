@@ -70,9 +70,7 @@ use bobbin_types::record::RecordBody;
 
 use futures::Stream;
 use futures::stream::{self, StreamExt, TryStreamExt};
-use jacquard_axum::service_auth::{
-    self, ExtractOptionalServiceAuth, ServiceAuthConfig, VerifiedServiceAuth,
-};
+use jacquard_axum::service_auth::{self, ServiceAuthConfig, VerifiedServiceAuth};
 use jacquard_common::types::datetime::Datetime;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::handle::Handle;
@@ -95,6 +93,7 @@ use tower_http::trace::{DefaultMakeSpan, OnFailure, OnResponse, TraceLayer};
 use tracing::{Level, Span};
 
 mod actor;
+mod auth;
 mod authors;
 mod backpressure;
 mod change_ids;
@@ -113,6 +112,7 @@ mod repo_view;
 mod search;
 mod view;
 
+use auth::ExtractOptionalServiceAuth;
 pub use backpressure::{
     AwaitLimiter, AwaitPermit, HeavyLimiter, HeavyPermit, MaxAwaiting, MaxInFlight,
     PerRequestAnonBytes, PressureVerdict, ReservedFloor,

@@ -22,11 +22,11 @@ use bobbin_types::org_tangled::feed::star::{Star, StarRecord, StarSubject};
 use bobbin_types::org_tangled::feed::{CommentView, CommentViewBody, CommentViewEmbed};
 use bobbin_types::org_tangled::graph::follow::{Follow, FollowRecord};
 use bobbin_types::org_tangled::repo::manifest::{Manifest, ManifestRecord, ManifestSource};
-use jacquard_axum::service_auth::ExtractOptionalServiceAuth;
 use jacquard_common::types::string::{AtUri, Datetime, Did, Handle};
 use jacquard_common::xrpc::XrpcResp;
 use jacquard_common::{DefaultStr, IntoStatic as _};
 
+use crate::auth::ExtractOptionalServiceAuth;
 use crate::view::{avatar_cid, build_repo_view_basic, build_repo_view_basic_from_record};
 use crate::{
     AppState, HasSubject, HitProvenance, RecordView, SubjectQuery, XrpcError, XrpcQuery, fetch,

@@ -17,7 +17,6 @@ use bobbin_types::{
         track::ticket::{Ticket, TicketRecord},
     },
 };
-use jacquard_axum::service_auth::ExtractOptionalServiceAuth;
 use jacquard_common::{
     types::{did::Did, handle::Handle, ident::AtIdentifier, string::AtUri},
     xrpc::XrpcResp,
@@ -26,7 +25,9 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::{
-    AppState, SubjectQuery, XrpcError, XrpcQuery, auth_did, deserialize_record, fetch, records,
+    AppState, SubjectQuery, XrpcError, XrpcQuery,
+    auth::ExtractOptionalServiceAuth,
+    auth_did, deserialize_record, fetch, records,
     repo::repo_name_output,
     repo_did, subscription_for_actor,
     view::{manifest_uri, refs_uri},
