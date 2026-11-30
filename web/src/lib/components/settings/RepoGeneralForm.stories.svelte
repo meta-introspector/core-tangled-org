@@ -22,11 +22,10 @@
 		await userEvent.click(await canvas.findByRole("button", { name: "Make public" }));
 		const dialog = await screen.findByRole("dialog", { name: "Make this repository public?" });
 		await waitFor(async () => {
-			await expect(
-				within(dialog).getByText(
-					"Anyone will be able to read this repository and its full history, git and social data both."
-				)
-			).toBeVisible();
+			const warning = within(dialog).getByText(/full history/);
+			await expect(warning).toBeVisible();
+			await expect(warning).toHaveTextContent(/deleted issues and comments/);
+			await expect(warning).toHaveTextContent(/earlier versions/);
 			await expect(within(dialog).getByText("This cannot be undone.")).toBeVisible();
 		});
 		await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));

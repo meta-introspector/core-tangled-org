@@ -918,9 +918,9 @@ for (const recovery of ["repo name", "owner profile"] as const) {
 		.step("the owner confirms publication", async (ctx) => {
 			await ctx.page.getByRole("button", { name: "Make public" }).click();
 			const dialog = ctx.page.getByRole("dialog", { name: "Make this repository public?" });
-			await expect(dialog).toContainText(
-				"Anyone will be able to read this repository and its full history, git and social data both."
-			);
+			await expect(dialog).toContainText(/full history/);
+			await expect(dialog).toContainText(/deleted issues and comments/);
+			await expect(dialog).toContainText(/earlier versions/);
 			await dialog.getByRole("button", { name: "Make public" }).click();
 		})
 		.accepted(manifestId)

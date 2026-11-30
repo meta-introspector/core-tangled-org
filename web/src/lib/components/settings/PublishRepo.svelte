@@ -31,7 +31,7 @@
 <Modal
 	bind:open
 	title="Make this repository public?"
-	description="Anyone will be able to read this repository and its full history, git and social data both."
+	description="Anyone will be able to read this repository and its full history, git and social data both. That includes deleted issues and comments, and earlier versions of edited content."
 >
 	<p class="px-3xs text-foreground-muted">This cannot be undone.</p>
 	<Error label={publish.error} />
