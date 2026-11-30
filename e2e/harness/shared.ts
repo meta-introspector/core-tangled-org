@@ -31,7 +31,9 @@ import {
 	manifestId,
 	link,
 	mergeButton,
+	mergeStyle,
 	mergeSubmit,
+	type MergeStyle,
 	moreActions,
 	not,
 	page,
@@ -511,6 +513,15 @@ export const mergesThrough = (hops: Hop[]) => (flow: Flow) =>
 		.sees(testid("ticketStatePill", { state: "completed" }));
 
 export const merges = mergesThrough(through(knot, hydrant, bobbin));
+
+export const mergesAs = (style: MergeStyle) => (flow: Flow) =>
+	flow
+		.click(mergeButton)
+		.click(mergeStyle(style, true))
+		.click(mergeSubmit)
+		.sends(pullId, knot, replacing(pullId, { state: "completed" }), "put")
+		.trace(pullId, through(knot, hydrant, bobbin))
+		.sees(testid("ticketStatePill", { state: "completed" }));
 
 export const targetIsAt =
 	(branch: string, who = (ctx: Ctx) => ctx.actor) =>

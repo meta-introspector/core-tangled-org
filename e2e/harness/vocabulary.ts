@@ -148,7 +148,8 @@ export const replacing = (slot: Slot, record?: Lazy<Record<string, unknown>>) =>
 
 export const mergeButton = testid("merge");
 export const mergeSubmit = testid("mergeSubmit");
-export const mergeStyle = (style: "rebase" | "merge" | "squash", usable: boolean) =>
+export type MergeStyle = "rebase" | "merge" | "squash" | "manual";
+export const mergeStyle = (style: MergeStyle, usable: boolean) =>
 	target(`the ${usable ? "usable" : "blocked"} ${style} merge style`, (tab) =>
 		tab
 			.locator(
