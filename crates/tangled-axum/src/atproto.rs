@@ -130,6 +130,17 @@ impl<'a, R: IdentityResolver> From<&'a ServiceAuthConfig<R>> for ClaimsPolicy<'a
     }
 }
 
+/// jacquard panics building a url for a percent-encoded did:web host
+pub fn check_issuer(iss: &Did) -> Result<(), ServiceAuthError> {
+    if iss.as_str().starts_with("did:web:") && iss.as_str().contains('%') {
+        return Err(ServiceAuthError::DidResolutionFailed {
+            did: iss.clone().into_static(),
+            source: "a percent-encoded did:web has no host to fetch".into(),
+        });
+    }
+    Ok(())
+}
+
 pub async fn resolve_signing_key<R>(
     resolver: &R,
     iss: &Did,
@@ -137,6 +148,7 @@ pub async fn resolve_signing_key<R>(
 where
     R: IdentityResolver + Sync,
 {
+    check_issuer(iss)?;
     let doc = resolver.resolve_did_doc_owned(iss).await.map_err(|e| {
         ServiceAuthError::DidResolutionFailed {
             did: iss.clone().into_static(),
@@ -252,8 +264,12 @@ mod tests {
 
     /// a token whose signature is never checked, from an issuer with no document
     fn token(aud: &str, lxm: &str, exp: i64) -> String {
+        token_from("did:web:issuer.test", aud, lxm, exp)
+    }
+
+    fn token_from(iss: &str, aud: &str, lxm: &str, exp: i64) -> String {
         let claims = format!(
-            r#"{{"iss":"did:web:issuer.test","aud":"{aud}","lxm":"{lxm}","iat":900,"exp":{exp},"jti":"j"}}"#
+            r#"{{"iss":"{iss}","aud":"{aud}","lxm":"{lxm}","iat":900,"exp":{exp},"jti":"j"}}"#
         );
         format!(
             "{}.{}.AAAA",
@@ -293,6 +309,13 @@ mod tests {
     #[tokio::test]
     async fn an_expired_token_never_reaches_the_resolver() {
         assert_eq!(fetches_for(&token(SERVICE, READ, 900)).await, 0);
+    }
+
+    // jacquard panics building a url for an encoded host
+    #[tokio::test]
+    async fn a_percent_encoded_did_web_issuer_is_refused() {
+        let encoded = token_from("did:web:127.0.0.1%3A6060", SERVICE, READ, 1_100);
+        assert_eq!(fetches_for(&encoded).await, 0);
     }
 
     #[tokio::test]
