@@ -3,6 +3,7 @@ when:
     branch: master
     paths:
       - web/**
+      - icons/**
       - flake.nix
       - flake.lock
       - nix/pkgs/web-static-files.nix

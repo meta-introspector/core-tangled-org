@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Button from "#lib/components/ui/Button.svelte";
-	import MailCheck from "$icon/mail-check";
-	import Settings from "$icon/settings";
+	import EnvelopeCheck from "$icon/envelope-check";
+	import Gear from "$icon/gear";
 	import TriangleAlert from "$icon/triangle-alert";
 
 	type VerifyEmailState =
@@ -24,7 +24,7 @@
 			>Verifying your email address…</span
 		>
 	{:else if state.kind === "done"}
-		<MailCheck class="size-8 text-foreground-success" aria-hidden="true" />
+		<EnvelopeCheck class="size-8 text-foreground-success" aria-hidden="true" />
 		<h1 class="typography-heading-2 text-foreground-default">Email verified</h1>
 		<p class="typography-paragraph-regular text-foreground-muted">
 			<span class="font-medium wrap-anywhere text-foreground-default">{state.email}</span> is now
@@ -47,6 +47,6 @@
 		>
 			{state.message}
 		</p>
-		<Button icon={Settings} href="/settings/emails">Go to email settings</Button>
+		<Button icon={Gear} href="/settings/emails">Go to email settings</Button>
 	{/if}
 </div>

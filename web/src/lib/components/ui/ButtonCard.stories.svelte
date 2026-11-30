@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import Settings from "$icon/settings";
+	import Gear from "$icon/gear";
 	import ButtonCard from "#lib/components/ui/ButtonCard.svelte";
 
 	const { Story } = defineMeta({
@@ -29,7 +29,7 @@
 
 <Story name="Default" />
 <Story name="Ghost" args={{ variant: "ghost" }} />
-<Story name="With icon" args={{ icon: Settings }} />
+<Story name="With icon" args={{ icon: Gear }} />
 <Story name="Disabled" args={{ disabled: true }} />
-<Story name="Href" args={{ href: "/", icon: Settings }} />
-<Story name="Inset shadow" args={{ insetShadow: true, icon: Settings }} />
+<Story name="Href" args={{ href: "/", icon: Gear }} />
+<Story name="Inset shadow" args={{ insetShadow: true, icon: Gear }} />

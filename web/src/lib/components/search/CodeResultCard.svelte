@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import BookMarked from "$icon/book-marked";
-	import GitBranch from "$icon/git-branch";
+	import Book from "$icon/book";
+	import Branch from "$icon/branch";
 	import Star from "$icon/star";
 	import type { FileResult } from "#lib/api/lexicons/types/org/tangled/temp/search/searchCode.ts";
 	import { profileIdentifier } from "#lib/api/identity.ts";
@@ -28,7 +28,7 @@
 >
 	<div class="flex items-center gap-2xs px-2xs">
 		<div class="flex min-w-0 items-center gap-1.5 font-medium">
-			<BookMarked class="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
+			<Book class="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
 			<!-- prettier-ignore -->
 			<a href={repoHref} class="min-w-0 truncate text-foreground-default no-underline hover:underline"
 			>{owner}/{result.repo.slug}</a
@@ -38,7 +38,7 @@
 			{#each branches as branch (branch)}
 				<Tag
 					color="inset"
-					icon={GitBranch}
+					icon={Branch}
 					title={branch}
 					truncate
 					class="mr-sm max-w-48 typography-monospace-small font-normal">{branch}</Tag

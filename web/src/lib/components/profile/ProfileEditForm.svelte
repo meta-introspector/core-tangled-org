@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from "svelte";
-	import Link from "$icon/link";
+	import LinkIcon from "$icon/link";
 	import MapPin from "$icon/map-pin";
 	import Field from "#lib/components/ui/Field.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
@@ -138,7 +138,7 @@
 					<Input
 						data-testid="socialLink"
 						data-index={index}
-						iconLeft={Link}
+						iconLeft={LinkIcon}
 						placeholder={`Social link ${index + 1}`}
 						label={`Social link ${index + 1}`}
 						error={!!link.error}

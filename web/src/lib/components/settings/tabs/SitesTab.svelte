@@ -21,7 +21,7 @@
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
 	import Globe from "$icon/globe";
 	import Check from "$icon/check";
-	import Unlink from "$icon/unlink";
+	import LinkBroken from "$icon/link-broken";
 	import Plus from "$icon/plus";
 
 	const auth = getAuth();
@@ -126,7 +126,9 @@
 					{/if}
 				{/snippet}
 				{#if !isPermanent}
-					<Button variant="danger" icon={Unlink} onclick={confirmRelease}>Release</Button>
+					<Button variant="danger" icon={LinkBroken} onclick={confirmRelease}
+						>Release</Button
+					>
 				{/if}
 			</SettingsRow>
 		</SettingsList>

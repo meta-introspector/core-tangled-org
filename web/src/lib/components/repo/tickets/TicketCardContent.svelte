@@ -4,7 +4,7 @@
 	import TicketInfoBar from "#lib/components/repo/tickets/TicketInfoBar.svelte";
 	import type { IssueSummary, PipelineSummary, PullSummary } from "#lib/components/repo/types.ts";
 	import PipelineWorkflows from "#lib/components/repo/pipelines/PipelineWorkflows.svelte";
-	import MessageSquare from "$icon/message-square";
+	import Speech from "$icon/speech";
 	import { formatCount, plural } from "#lib/format.ts";
 
 	interface Props {
@@ -69,7 +69,7 @@
 			{formatCount(ticket.commentCount)}<span class="sr-only"
 				>{` ${plural(ticket.commentCount, "comment", "comments")}`}</span
 			>
-			<MessageSquare class="size-3.5" aria-hidden="true" />
+			<Speech class="size-3.5" aria-hidden="true" />
 		</span>
 	{/if}
 </div>

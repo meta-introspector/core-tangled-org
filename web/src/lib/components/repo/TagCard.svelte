@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import { resolve } from "$app/paths";
-	import GitCommitHorizontal from "$icon/git-commit-horizontal";
+	import Commit from "$icon/commit";
 	import TagIcon from "$icon/tag";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
@@ -43,7 +43,7 @@
 			href={commitHref}
 			class="flex items-center gap-xs typography-monospace-small text-foreground-muted no-underline hover:underline"
 		>
-			<GitCommitHorizontal class="size-3.5 shrink-0" aria-hidden="true" />
+			<Commit class="size-3.5 shrink-0" aria-hidden="true" />
 			{shortHash}
 		</a>
 		{#if tag.taggerName}

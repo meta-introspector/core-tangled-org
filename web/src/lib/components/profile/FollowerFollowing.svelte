@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import Users from "$icon/users";
+	import People from "$icon/people";
 	import { formatCount, plural } from "#lib/format.ts";
 
 	interface Props {
@@ -16,7 +16,7 @@
 <div
 	class="my-xs flex max-w-full items-center gap-sm truncate typography-paragraph-small {className}"
 >
-	<span class="shrink-0"><Users class="size-3.5" aria-hidden="true" /></span>
+	<span class="shrink-0"><People class="size-3.5" aria-hidden="true" /></span>
 	<span>
 		<a
 			href={resolve(`/${actor}?tab=followers` as "/")}

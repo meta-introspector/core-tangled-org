@@ -1,7 +1,7 @@
 <script lang="ts">
-	import MessageSquare from "$icon/message-square";
-	import RotateCcw from "$icon/rotate-ccw";
-	import GitCompareArrows from "$icon/git-compare-arrows";
+	import Speech from "$icon/speech";
+	import Undo from "$icon/undo";
+	import CompareIcon from "$icon/compare";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Modal from "#lib/components/ui/Modal.svelte";
 	import Separator from "#lib/components/ui/Separator.svelte";
@@ -63,7 +63,7 @@
 		</span>
 		<span class="flex items-center gap-xs px-2xs text-foreground-muted">
 			{counts.get(index) ?? 0}
-			<MessageSquare class="size-4" aria-hidden="true" />
+			<Speech class="size-4" aria-hidden="true" />
 		</span>
 	</button>
 {/snippet}
@@ -86,7 +86,7 @@
 	/>
 	<Separator />
 	{#snippet footer()}
-		<Button icon={RotateCcw} onclick={reset}>Reset</Button>
-		<Button icon={GitCompareArrows} class="flex-1" onclick={compare}>Compare versions</Button>
+		<Button icon={Undo} onclick={reset}>Reset</Button>
+		<Button icon={CompareIcon} class="flex-1" onclick={compare}>Compare versions</Button>
 	{/snippet}
 </Modal>

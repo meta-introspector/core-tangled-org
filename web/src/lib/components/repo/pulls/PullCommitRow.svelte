@@ -2,7 +2,7 @@
 	import RevIdButton from "#lib/components/repo/pulls/RevIdButton.svelte";
 	import CommitBodyToggle from "#lib/components/repo/CommitBodyToggle.svelte";
 	import DiffStatPill from "#lib/components/repo/DiffStatPill.svelte";
-	import MessageSquare from "$icon/message-square";
+	import Speech from "$icon/speech";
 	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
 	import ProfilePopover from "#lib/components/profile/ProfilePopover.svelte";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
@@ -120,7 +120,7 @@
 		{#if commit.commentCount}
 			<div class="flex items-center gap-2xs text-foreground-muted">
 				<span>{commit.commentCount}</span>
-				<MessageSquare class="size-3.5" />
+				<Speech class="size-3.5" />
 			</div>
 		{/if}
 		{#if commit.stat}

@@ -20,7 +20,7 @@
 		type Theme
 	} from "#lib/theme.ts";
 	import Key from "$icon/key";
-	import Trash from "$icon/trash-2";
+	import Trash from "$icon/trash";
 
 	const auth = getAuth();
 	const user = $derived(auth.currentUser);

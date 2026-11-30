@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import GitPullRequest from "$icon/git-pull-request";
+	import PullIcon from "$icon/pull";
 	import type { PipelineSummary } from "#lib/components/repo/types.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 
@@ -28,7 +28,7 @@
 {#if pipeline.trigger.kind === "pull_request" && pipeline.trigger.pullPath}
 	<Button
 		href={resolve(pipeline.trigger.pullPath as "/")}
-		icon={GitPullRequest}
+		icon={PullIcon}
 		size="small"
 		variant="ghost">Open PR</Button
 	>

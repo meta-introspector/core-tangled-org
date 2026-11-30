@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
-	import Users from "$icon/users";
+	import People from "$icon/people";
 	import FollowButton from "#lib/components/profile/FollowButton.svelte";
 	import type { FollowChange, PersonData } from "#lib/components/profile/types.ts";
 	import { createOptimisticCount } from "#lib/optimistic.svelte.ts";
@@ -75,7 +75,7 @@
 				</p>
 			{/if}
 			<div class="my-xs flex max-w-full items-center gap-sm truncate text-foreground-subtle">
-				<Users class="size-3.5 shrink-0" />
+				<People class="size-3.5 shrink-0" />
 				<span>
 					<a
 						href={resolve(`${profilePath}?tab=followers` as "/")}

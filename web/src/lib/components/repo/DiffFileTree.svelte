@@ -60,7 +60,7 @@
 </script>
 
 <script lang="ts">
-	import File from "$icon/file";
+	import FileIcon from "$icon/file";
 	import { fileAnchor } from "#lib/components/repo/fileAnchor.svelte.ts";
 	import ChevronRight from "$icon/chevron-right";
 	import { prefersReducedMotion } from "svelte/motion";
@@ -126,7 +126,7 @@
 						}
 					: undefined}
 			>
-				<File class={file.icon()} aria-hidden="true" />
+				<FileIcon class={file.icon()} aria-hidden="true" />
 				<span class={file.name()}>{node.name}</span>
 			</a>
 			<!-- eslint-enable svelte/no-navigation-without-resolve -->

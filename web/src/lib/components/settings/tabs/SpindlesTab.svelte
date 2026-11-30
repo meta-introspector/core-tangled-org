@@ -14,8 +14,8 @@
 	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
 	import DocsButton from "#lib/components/settings/DocsButton.svelte";
 	import Plus from "$icon/plus";
-	import Trash from "$icon/trash-2";
-	import Spool from "$icon/spool";
+	import Trash from "$icon/trash";
+	import Spindle from "$icon/spindle";
 
 	const auth = getAuth();
 
@@ -62,7 +62,7 @@
 	{:else if loaded.data}
 		<SettingsList>
 			{#each loaded.data as spindle (spindle)}
-				<SettingsRow icon={Spool} title={spindle} stack>
+				<SettingsRow icon={Spindle} title={spindle} stack>
 					<Button
 						data-host={spindle}
 						variant="destructive"

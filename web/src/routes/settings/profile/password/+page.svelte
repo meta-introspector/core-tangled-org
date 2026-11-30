@@ -12,8 +12,8 @@
 	import FormActions from "#lib/components/settings/FormActions.svelte";
 	import Check from "$icon/check";
 	import Key from "$icon/key";
-	import Mail from "$icon/mail";
-	import X from "$icon/x";
+	import Envelope from "$icon/envelope";
+	import Cross from "$icon/cross";
 
 	const auth = getAuth();
 
@@ -125,11 +125,11 @@
 			<ErrorAlert label={send.error ?? reset.error} />
 
 			<FormActions>
-				<Button href="/settings" icon={X}>Cancel</Button>
+				<Button href="/settings" icon={Cross}>Cancel</Button>
 				{#if codeSent}
 					<Button
 						type="button"
-						icon={Mail}
+						icon={Envelope}
 						disabled={!canSend}
 						loading={send.loading}
 						onclick={send.run}>Resend code</Button

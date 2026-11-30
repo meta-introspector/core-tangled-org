@@ -19,7 +19,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import { getAuth } from "#lib/auth.svelte.ts";
-	import Layers2 from "$icon/layers-2";
+	import Pipeline from "$icon/pipeline";
 	import StepMarker from "#lib/components/ui/StepMarker.svelte";
 	import type { Snippet } from "svelte";
 
@@ -45,7 +45,7 @@
 {/snippet}
 
 <div class={classes.root()}>
-	<Layers2 class={classes.icon()} aria-hidden="true" />
+	<Pipeline class={classes.icon()} aria-hidden="true" />
 
 	<div class={classes.intro()}>
 		<p class={classes.heading()}>No pipelines have been run yet.</p>

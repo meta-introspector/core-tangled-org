@@ -1,5 +1,5 @@
 <script lang="ts">
-	import BellMinus from "$icon/bell-minus";
+	import BellOff from "$icon/bell-off";
 	import BellPlus from "$icon/bell-plus";
 	import TriangleAlert from "$icon/triangle-alert";
 	import type { Public } from "#lib/api/public.ts";
@@ -105,7 +105,7 @@
 
 {#if auth.currentDid && variant === "menuitem"}
 	<DropdownItem
-		icon={error ? TriangleAlert : subscribed ? BellMinus : BellPlus}
+		icon={error ? TriangleAlert : subscribed ? BellOff : BellPlus}
 		danger={Boolean(error)}
 		disabled={!known || toggling}
 		onclick={toggle}
@@ -142,7 +142,7 @@
 					<BellPlus class={cls} />
 				{/snippet}
 				{#snippet onIcon(cls)}
-					<BellMinus class={cls} />
+					<BellOff class={cls} />
 				{/snippet}
 				{#snippet err(cls)}
 					<TriangleAlert class={cls} />

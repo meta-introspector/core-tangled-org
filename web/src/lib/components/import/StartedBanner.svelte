@@ -1,6 +1,6 @@
 <script lang="ts">
 	import Lock from "$icon/lock";
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 	import Button from "#lib/components/ui/Button.svelte";
 
 	interface Props {
@@ -27,7 +27,7 @@
 		variant="ghost"
 		size="mini"
 		square
-		icon={X}
+		icon={Cross}
 		aria-label="Dismiss"
 		class="shrink-0"
 		onclick={onDismiss}

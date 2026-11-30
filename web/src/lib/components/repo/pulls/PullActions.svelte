@@ -9,10 +9,10 @@
 </script>
 
 <script lang="ts">
-	import Trash2 from "$icon/trash-2";
-	import GitMerge from "$icon/git-merge";
-	import GitPullRequest from "$icon/git-pull-request";
-	import GitPullRequestClosed from "$icon/git-pull-request-closed";
+	import Trash from "$icon/trash";
+	import MergeIcon from "$icon/merge";
+	import Pull from "$icon/pull";
+	import PullClosed from "$icon/pull-closed";
 	import Button, { type ButtonVariants } from "#lib/components/ui/Button.svelte";
 	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
 	import { mobile } from "#lib/mobile.svelte.ts";
@@ -88,7 +88,7 @@
 		MERGE_STYLES.map((option) => {
 			const blocked = option.style !== "manual" && !!blockedReason;
 			return {
-				icon: GitMerge,
+				icon: MergeIcon,
 				label: option.label,
 				description: blocked ? blockedReason : undefined,
 				disabled: blocked,
@@ -101,8 +101,7 @@
 <div class="flex gap-xs">
 	{#if pullState === "open"}
 		{#if canChangeState}
-			<Button icon={GitPullRequestClosed} {size} disabled={loading} onclick={requestClose}
-				>Close</Button
+			<Button icon={PullClosed} {size} disabled={loading} onclick={requestClose}>Close</Button
 			>
 		{/if}
 		{#if canMerge}
@@ -120,7 +119,7 @@
 		{#if pullState === "closed" && canChangeState}
 			<Button
 				class="grow"
-				icon={GitPullRequest}
+				icon={Pull}
 				{size}
 				disabled={loading}
 				onclick={() => onChangeState?.("open")}
@@ -132,7 +131,7 @@
 			<Button
 				variant="destructive"
 				class="grow"
-				icon={Trash2}
+				icon={Trash}
 				{size}
 				{loading}
 				onclick={() => (deleteConfirmOpen = true)}

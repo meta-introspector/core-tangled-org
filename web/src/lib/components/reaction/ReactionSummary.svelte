@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 	import { formatCount, pluralize } from "#lib/format.ts";
 	import { profileIdentifier } from "#lib/api/identity.ts";
 	import {
@@ -88,7 +88,7 @@
 								<span class="typography-paragraph-large leading-none"
 									>{group.kind}</span
 								>
-								<X class="size-3" />
+								<Cross class="size-3" />
 							</Button>
 						{/each}
 					</div>

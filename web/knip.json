@@ -7,7 +7,7 @@
 		"src/fontsBase.mjs",
 		".storybook/mocks/*.ts"
 	],
-	"ignore": ["src/lib/api/lexicons/**", "src/lib/components/icons/DollyCheck.svelte"],
+	"ignore": ["src/lib/api/lexicons/**"],
 	"ignoreIssues": { "tsconfig.json": ["unlisted"] },
 	"ignoreUnresolved": ["^\\$icon/", "^#lib/components/repo/(server|router|logger)$"]
 }

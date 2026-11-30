@@ -1,9 +1,9 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import CircleDot from "$icon/circle-dot";
-	import Ban from "$icon/ban";
-	import LayoutGrid from "$icon/layout-grid";
-	import List from "$icon/list";
+	import Issue from "$icon/issue";
+	import IssueClosed from "$icon/issue-closed";
+	import Grid from "$icon/grid";
+	import ListIcon from "$icon/list";
 	import Segment from "#lib/components/ui/Segment.svelte";
 	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
 
@@ -31,22 +31,22 @@
 
 <Story name="Icons" asChild>
 	<SegmentedControl bind:value={ticketState} label="State">
-		<Segment value="open" icon={CircleDot}>Open</Segment>
-		<Segment value="closed" icon={Ban}>Closed</Segment>
+		<Segment value="open" icon={Issue}>Open</Segment>
+		<Segment value="closed" icon={IssueClosed}>Closed</Segment>
 	</SegmentedControl>
 </Story>
 
 <Story name="Collapsible" asChild>
 	<SegmentedControl bind:value={ticketState} label="State">
-		<Segment value="open" collapsible icon={CircleDot}>Open</Segment>
-		<Segment value="closed" collapsible icon={Ban}>Closed</Segment>
+		<Segment value="open" collapsible icon={Issue}>Open</Segment>
+		<Segment value="closed" collapsible icon={IssueClosed}>Closed</Segment>
 	</SegmentedControl>
 </Story>
 
 <Story name="Icon only" asChild>
 	<SegmentedControl bind:value={layout} label="Layout">
-		<Segment value="cards" size="small" icon={LayoutGrid} aria-label="Cards view" />
-		<Segment value="list" size="small" icon={List} aria-label="List view" />
+		<Segment value="cards" size="small" icon={Grid} aria-label="Cards view" />
+		<Segment value="list" size="small" icon={ListIcon} aria-label="List view" />
 	</SegmentedControl>
 </Story>
 

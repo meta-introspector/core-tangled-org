@@ -7,7 +7,7 @@
 
 <script lang="ts">
 	import { onDestroy } from "svelte";
-	import ChevronsUpDown from "$icon/chevrons-up-down";
+	import Sort from "$icon/sort";
 	import { page } from "$app/state";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { listCollaborators } from "#lib/api/collaborators.ts";
@@ -157,7 +157,7 @@
 			{:else}
 				<span class={combobox({ placeholder: true }).value()}>Select assignees</span>
 			{/if}
-			<ChevronsUpDown class={field.chevron({ class: "size-3.5" })} aria-hidden="true" />
+			<Sort class={field.chevron({ class: "size-3.5" })} aria-hidden="true" />
 		</button>
 	{/snippet}
 	{#snippet option(item)}

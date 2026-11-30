@@ -1,6 +1,6 @@
 <script lang="ts">
-	import RotateCcw from "$icon/rotate-ccw";
-	import UserKey from "$icon/user-key";
+	import Undo from "$icon/undo";
+	import Identity from "$icon/identity";
 	import Button from "#lib/components/ui/Button.svelte";
 	import FormStep from "#lib/components/ui/FormStep.svelte";
 	import StatusText from "#lib/components/ui/StatusText.svelte";
@@ -43,7 +43,7 @@
 <FormStep step={number} title="Authorize the migrator" {description} disabled={gated}>
 	{#if auto && failure}
 		<p class="mb-sm typography-paragraph-small text-foreground-danger">{failure}</p>
-		<Button variant="ghost" icon={RotateCcw} onclick={onAuthorize}>Try again</Button>
+		<Button variant="ghost" icon={Undo} onclick={onAuthorize}>Try again</Button>
 	{:else if auto}
 		<StatusText state={authorized ? "done" : "pending"}>
 			{authorized ? "Migrator authorized" : "Authorizing the migrator…"}
@@ -60,7 +60,7 @@
 				disabled={disabled || authorized}
 				loading={pending}
 				onclick={onAuthorize}
-				icon={UserKey}
+				icon={Identity}
 			>
 				Authorize the migrator
 			</Button>

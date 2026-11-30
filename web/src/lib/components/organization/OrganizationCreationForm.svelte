@@ -3,9 +3,9 @@
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
 	import ArrowRight from "$icon/arrow-right";
-	import Building from "$icon/building-2";
+	import Building from "$icon/building";
 	import TriangleAlert from "$icon/triangle-alert";
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 	import { createAction } from "#lib/action.svelte.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { createOrg, type CreatedOrg } from "#lib/api/orgCreate.ts";
@@ -239,7 +239,7 @@
 			{@render feedback()}
 			<FormActions>
 				{#if cancelHref}
-					<Button href={resolve(cancelHref as "/")} icon={X}>Cancel</Button>
+					<Button href={resolve(cancelHref as "/")} icon={Cross}>Cancel</Button>
 				{/if}
 				{#if created}
 					<Button type="button" onclick={proceed} disabled={action.loading}>

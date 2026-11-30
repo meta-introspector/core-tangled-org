@@ -13,7 +13,7 @@
 	import FormRow from "#lib/components/settings/FormRow.svelte";
 	import FormActions from "#lib/components/settings/FormActions.svelte";
 	import Plus from "$icon/plus";
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 
 	const auth = getAuth();
 
@@ -48,7 +48,7 @@
 	</SettingsList>
 
 	<FormActions>
-		<Button href="/settings/knots" icon={X}>Cancel</Button>
+		<Button href="/settings/knots" icon={Cross}>Cancel</Button>
 		<Button
 			variant="primary"
 			icon={Plus}

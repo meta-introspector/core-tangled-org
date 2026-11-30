@@ -4,7 +4,7 @@
 	import type { Snippet } from "svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Logo from "#lib/components/ui/Logo.svelte";
-	import CircleCheck from "$icon/circle-check";
+	import IssueDone from "$icon/issue-done";
 
 	interface Props {
 		title: string;
@@ -38,7 +38,7 @@
 		<div
 			class="mx-auto flex w-full max-w-compact flex-col items-center gap-4 rounded-md border border-border-default bg-background-default p-8 text-center"
 		>
-			<CircleCheck class="size-8 text-foreground-success" aria-hidden="true" />
+			<IssueDone class="size-8 text-foreground-success" aria-hidden="true" />
 			<h1
 				id="account-farewell-heading"
 				data-testid={testid}

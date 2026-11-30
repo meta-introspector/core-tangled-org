@@ -9,7 +9,7 @@
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import ArrowUp from "$icon/arrow-up";
 	import Check from "$icon/check";
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import AccountSelector from "#lib/components/auth/AccountSelector.svelte";
 	import { contentStats } from "#lib/api/blob.ts";
@@ -150,7 +150,7 @@
 					<Button
 						type="button"
 						variant="default"
-						icon={X}
+						icon={Cross}
 						disabled={publish.loading}
 						onclick={oncancel}
 					>

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import Box from "$icon/box";
+	import Archive from "$icon/archive";
 	import { formatBytes } from "#lib/api/blob.ts";
 	import { rkeyFromUri } from "#lib/api/uri.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
@@ -73,7 +73,7 @@
 						title={artifact.name}
 						class="group flex min-w-0 items-center gap-xs px-1.5 py-2xs text-foreground-default no-underline hover:no-underline"
 					>
-						<Box class="size-4 shrink-0 text-foreground-muted" aria-hidden="true" />
+						<Archive class="size-4 shrink-0 text-foreground-muted" aria-hidden="true" />
 						<span class="flex min-w-0 flex-1 group-hover:underline">
 							<span class="truncate">{head}</span>
 							<span class="max-w-2/3 shrink-0 truncate whitespace-pre">{tail}</span>

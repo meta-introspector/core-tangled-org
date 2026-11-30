@@ -4,14 +4,20 @@ import { sveltekit } from "@sveltejs/kit/vite";
 import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import tailwindcss from "@tailwindcss/vite";
 import Icons from "unplugin-icons/vite";
+import { FileSystemIconLoader } from "unplugin-icons/loaders";
 import { defineConfig } from "vitest/config";
 import oauthMetadata from "./src/lib/oauth-client-metadata.ts";
 import { testids } from "./scripts/testids.ts";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { storybookTest } from "@storybook/addon-vitest/vitest-plugin";
 import { playwright } from "@vitest/browser-playwright";
 
 const dirname = import.meta.dirname;
+const iconDir = path.join(
+	path.dirname(createRequire(import.meta.url).resolve("@tangled/icons/manifest.json")),
+	"svg"
+);
 
 const chromiumBrowser = {
 	enabled: true,
@@ -67,7 +73,10 @@ export default defineConfig({
 			}
 		},
 		tailwindcss(),
-		Icons({ compiler: "svelte" }),
+		Icons({
+			compiler: "svelte",
+			customCollections: { tangled: FileSystemIconLoader(iconDir) }
+		}),
 		sveltekit({
 			preprocess: [vitePreprocess(), ...(injectTestIds ? [testids()] : [])],
 			compilerOptions: {
@@ -105,7 +114,7 @@ export default defineConfig({
 	],
 	resolve: {
 		alias: {
-			"$icon/": "~icons/lucide/",
+			"$icon/": "~icons/tangled/",
 			...(useCloudflareAdapter
 				? {}
 				: { "cloudflare:workers": path.join(dirname, "src/lib/server/noWorker.ts") })

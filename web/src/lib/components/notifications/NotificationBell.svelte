@@ -3,7 +3,7 @@
 	import { resolve } from "$app/paths";
 	import ArrowRight from "$icon/arrow-right";
 	import Bell from "$icon/bell";
-	import CheckCheck from "$icon/check-check";
+	import CheckDouble from "$icon/check-double";
 	import Button, { buttonIcon } from "#lib/components/ui/Button.svelte";
 	import Dropdown from "#lib/components/ui/Dropdown.svelte";
 	import Bones from "#lib/components/ui/Bones.svelte";
@@ -171,7 +171,7 @@
 			{#if shared.unread > 0}
 				<Button
 					variant="ghost"
-					icon={CheckCheck}
+					icon={CheckDouble}
 					onclick={() => shared.markAllRead()}
 					aria-label="Mark all read"
 				>

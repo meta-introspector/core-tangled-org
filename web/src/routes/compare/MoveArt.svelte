@@ -4,7 +4,7 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 -->
 
 <script lang="ts">
-	import GitBranch from "$icon/git-branch";
+	import Branch from "$icon/branch";
 	import Github from "$icon/github";
 	import Logo from "#lib/components/ui/Logo.svelte";
 
@@ -87,7 +87,7 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 				style:offset-path="path('{chip.path}')"
 				style:--delay="{chip.delay}s"
 			>
-				<GitBranch />
+				<Branch />
 				{chip.repo}
 			</span>
 		{/each}

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Did } from "@atcute/lexicons/syntax";
-	import GitFork from "$icon/git-fork";
+	import ForkIcon from "$icon/fork";
 	import { createRepo } from "#lib/api/repoCreate.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import Card from "#lib/components/ui/Card.svelte";
@@ -41,7 +41,7 @@
 <div class="mx-auto w-full max-w-medium px-md py-4xl">
 	<div class="px-xl py-xs">
 		<h1 class="flex flex-wrap items-center gap-xs typography-heading-4 text-foreground-default">
-			<GitFork class="size-5 shrink-0" aria-hidden="true" />
+			<ForkIcon class="size-5 shrink-0" aria-hidden="true" />
 			Fork
 			<span class="min-w-0 font-normal wrap-anywhere">{repo.ownerHandle}/{repo.name}</span>
 		</h1>
@@ -62,7 +62,7 @@
 			{delegationDid}
 			submitLabel="Fork repository"
 			pendingLabel="Forking repository…"
-			icon={GitFork}
+			icon={ForkIcon}
 			{submit}
 		/>
 	</Card>

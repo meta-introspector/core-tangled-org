@@ -1,9 +1,9 @@
 <script lang="ts">
-	import SquareChartGantt from "$icon/square-chart-gantt";
-	import CircleDot from "$icon/circle-dot";
-	import GitPullRequest from "$icon/git-pull-request";
-	import Layers2 from "$icon/layers-2";
-	import Settings from "$icon/settings";
+	import OverviewIcon from "$icon/overview";
+	import Issue from "$icon/issue";
+	import Pull from "$icon/pull";
+	import Pipeline from "$icon/pipeline";
+	import Gear from "$icon/gear";
 	import { page } from "$app/state";
 	import { createLoad } from "#lib/action.svelte.ts";
 	import { viewerOwnsOrganization } from "#lib/api/organizations.ts";
@@ -41,24 +41,24 @@
 	};
 
 	const tabs = $derived<TabDef[]>([
-		{ id: "overview", label: "Overview", icon: SquareChartGantt, href: base },
+		{ id: "overview", label: "Overview", icon: OverviewIcon, href: base },
 		{
 			id: "issues",
 			label: "Issues",
-			icon: CircleDot,
+			icon: Issue,
 			count: countFor("issues"),
 			href: `${base}/issues`
 		},
 		{
 			id: "pulls",
 			label: "Pulls",
-			icon: GitPullRequest,
+			icon: Pull,
 			count: countFor("pulls"),
 			href: `${base}/pulls`
 		},
-		{ id: "pipelines", label: "Pipelines", icon: Layers2, href: `${base}/pipelines` },
+		{ id: "pipelines", label: "Pipelines", icon: Pipeline, href: `${base}/pipelines` },
 		...(access.canPush || ownsOrganization.data === true
-			? [{ id: "settings", label: "Settings", icon: Settings, href: `${base}/settings` }]
+			? [{ id: "settings", label: "Settings", icon: Gear, href: `${base}/settings` }]
 			: [])
 	]);
 </script>

@@ -2,13 +2,13 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor } from "storybook/test";
 	import Tabs from "#lib/components/ui/Tabs.svelte";
-	import BookMarked from "$icon/book-marked";
+	import Book from "$icon/book";
 	import Star from "$icon/star";
-	import SquareChartGantt from "$icon/square-chart-gantt";
+	import OverviewIcon from "$icon/overview";
 
 	const tabs = [
-		{ id: "overview", label: "Overview", icon: SquareChartGantt, href: "#" },
-		{ id: "repos", label: "Repositories", icon: BookMarked, count: 12, href: "#" },
+		{ id: "overview", label: "Overview", icon: OverviewIcon, href: "#" },
+		{ id: "repos", label: "Repositories", icon: Book, count: 12, href: "#" },
 		{ id: "starred", label: "Starred", icon: Star, count: 3, href: "#" }
 	];
 

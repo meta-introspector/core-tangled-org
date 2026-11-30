@@ -5,7 +5,7 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import XIcon from "$icon/x";
+	import CrossIcon from "$icon/cross";
 	import Logo from "#lib/components/ui/Logo.svelte";
 	import SiteLink from "#lib/components/landing/shell/SiteLink.svelte";
 	import { LOGIN, NAV, SIGNUP } from "#lib/components/landing/shell/links.ts";
@@ -58,7 +58,7 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 			</a>
 			<Button
 				size="large"
-				icon={XIcon}
+				icon={CrossIcon}
 				aria-label="Close menu"
 				bind:ref={closeButton}
 				onclick={() => (open = false)}

@@ -5,8 +5,8 @@
 <script lang="ts">
 	import { page } from "$app/state";
 	import { onDestroy, onMount } from "svelte";
-	import RefreshCw from "$icon/refresh-cw";
-	import UserKey from "$icon/user-key";
+	import ReloadIcon from "$icon/reload";
+	import Identity from "$icon/identity";
 	import type { Did } from "@atcute/lexicons/syntax";
 	import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 	import { getAuth, type AgentOptions, type AuthAccount } from "#lib/auth.svelte.ts";
@@ -376,7 +376,7 @@
 		{/snippet}
 	</Field>
 	<Button
-		icon={RefreshCw}
+		icon={ReloadIcon}
 		disabled={running || !url || migration.status === "success"}
 		onclick={fetchDetails}
 	>
@@ -396,7 +396,7 @@
 <ErrorAlert label={urlError} class="mt-xs" />
 {#if grantUrl}
 	<div class="mt-xs">
-		<Button data-testid="authorizeMigrator" size="small" icon={UserKey} onclick={grant}
+		<Button data-testid="authorizeMigrator" size="small" icon={Identity} onclick={grant}
 			>Authorize the migrator</Button
 		>
 	</div>

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import ListTree from "$icon/list-tree";
+	import Tree from "$icon/tree";
 	import PanelLeftClose from "$icon/panel-left-close";
 	import PanelLeftOpen from "$icon/panel-left-open";
 	import TriangleAlert from "$icon/triangle-alert";
@@ -134,7 +134,7 @@
 				{/if}
 				<Button
 					variant="ghost"
-					icon={ListTree}
+					icon={Tree}
 					class="-my-1.5 ml-auto shrink-0 sm:hidden"
 					onclick={() => (listSheetOpen = true)}
 				>

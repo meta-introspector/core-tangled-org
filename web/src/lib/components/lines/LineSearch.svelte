@@ -1,8 +1,8 @@
 <script lang="ts">
 	import ChevronDown from "$icon/chevron-down";
 	import ChevronUp from "$icon/chevron-up";
-	import Search from "$icon/search";
-	import X from "$icon/x";
+	import MagnifyingGlass from "$icon/magnifying-glass";
+	import Cross from "$icon/cross";
 	import type { HTMLAttributes } from "svelte/elements";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
@@ -56,7 +56,7 @@
 		bind:value={query}
 		bind:element={input}
 		type="search"
-		iconLeft={Search}
+		iconLeft={MagnifyingGlass}
 		suffix={count}
 		{label}
 		placeholder="Find"
@@ -81,6 +81,6 @@
 		onclick={() => onstep(1)}
 	/>
 	{#if onclose}
-		<Button variant="ghost" icon={X} aria-label="Close search" onclick={onclose} />
+		<Button variant="ghost" icon={Cross} aria-label="Close search" onclick={onclose} />
 	{/if}
 </search>

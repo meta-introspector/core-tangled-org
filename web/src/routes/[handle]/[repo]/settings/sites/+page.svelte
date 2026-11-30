@@ -33,9 +33,9 @@
 	import SettingsSaveBar from "#lib/components/settings/SettingsSaveBar.svelte";
 	import CodeChip from "#lib/components/settings/CodeChip.svelte";
 	import Check from "$icon/check";
-	import CircleX from "$icon/circle-x";
-	import ExternalLink from "$icon/external-link";
-	import Unlink from "$icon/unlink";
+	import StatusFailed from "$icon/status-failed";
+	import ArrowUpRight from "$icon/arrow-up-right";
+	import LinkBroken from "$icon/link-broken";
 	import Modal from "#lib/components/ui/Modal.svelte";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
 
@@ -246,7 +246,7 @@
 				message="Claim a subdomain for this account before assigning it to repositories."
 			/>
 			<div class="w-fit">
-				<Button href="/settings/sites" icon={ExternalLink}>Claim a domain</Button>
+				<Button href="/settings/sites" icon={ArrowUpRight}>Claim a domain</Button>
 			</div>
 		</div>
 	{:else}
@@ -334,7 +334,7 @@
 					>
 						<Button
 							variant="danger"
-							icon={Unlink}
+							icon={LinkBroken}
 							loading={disable.loading}
 							disabled={busy}
 							onclick={confirmDisable}
@@ -366,7 +366,7 @@
 														aria-hidden="true"
 													/>
 												{:else}
-													<CircleX
+													<StatusFailed
 														class="size-3.5 shrink-0 text-foreground-danger-strong"
 														aria-hidden="true"
 													/>
@@ -403,7 +403,7 @@
 	{/if}
 </Pending>
 
-<Modal bind:open={disableConfirmOpen} title="Disable this site?" titleIcon={Unlink}>
+<Modal bind:open={disableConfirmOpen} title="Disable this site?" titleIcon={LinkBroken}>
 	<p class="text-foreground-muted">
 		This removes the deployed files and the site will no longer be served from
 		{loaded.data?.domain}.
@@ -421,7 +421,7 @@
 		<Button
 			data-testid="disableSite"
 			variant="danger"
-			icon={Unlink}
+			icon={LinkBroken}
 			class="flex-1"
 			loading={disable.loading}
 			onclick={async () => {

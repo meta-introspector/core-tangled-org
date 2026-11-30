@@ -1,5 +1,5 @@
 <script lang="ts">
-	import MessageSquarePlus from "$icon/message-square-plus";
+	import SpeechPlus from "$icon/speech-plus";
 	import type { Home } from "#lib/api/cob.ts";
 	import Reply from "$icon/reply";
 	import { type MarkupContext } from "#lib/markup/index.ts";
@@ -50,7 +50,7 @@
 			? "Leave a reply..."
 			: "Add to the discussion. Markdown is supported."}
 		submitLabel={isThread ? "Reply" : "Comment"}
-		submitIcon={isThread ? Reply : MessageSquarePlus}
+		submitIcon={isThread ? Reply : SpeechPlus}
 		compact={isThread}
 		layered={!isThread}
 		{onsubmitted}

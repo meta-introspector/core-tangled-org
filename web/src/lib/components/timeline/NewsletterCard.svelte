@@ -2,8 +2,8 @@
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
 	import Check from "$icon/check";
-	import Mail from "$icon/mail";
-	import X from "$icon/x";
+	import Envelope from "$icon/envelope";
+	import Cross from "$icon/cross";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
 	import { ClientResponseError } from "#lib/api/client.ts";
 	import { createDeliberiClient } from "#lib/api/deliberi.ts";
@@ -58,13 +58,13 @@
 
 {#if status.data === "unset" && !dismissed}
 	<div data-testid="newsletterCard">
-		<PreviewCard title="Newsletter" icon={Mail}>
+		<PreviewCard title="Newsletter" icon={Envelope}>
 			{#snippet action()}
 				<Button
 					variant="ghost"
 					size="small"
 					square
-					icon={X}
+					icon={Cross}
 					aria-label="Dismiss"
 					class="self-stretch [--btn-radius:var(--radius-md)]"
 					onclick={dismiss}

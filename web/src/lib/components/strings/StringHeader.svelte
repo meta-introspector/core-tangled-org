@@ -2,7 +2,7 @@
 	import { stringHref } from "#lib/components/strings/urls.ts";
 	import Info from "$icon/info";
 	import Pencil from "$icon/pencil";
-	import Trash2 from "$icon/trash-2";
+	import Trash from "$icon/trash";
 	import Button, { button } from "#lib/components/ui/Button.svelte";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
 	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
@@ -57,7 +57,7 @@
 			buttonVariant="default"
 			disabled={deleting}
 		>
-			<DropdownItem icon={Trash2} danger onclick={ondelete} disabled={deleting}>
+			<DropdownItem icon={Trash} danger onclick={ondelete} disabled={deleting}>
 				Delete
 			</DropdownItem>
 		</MoreMenu>

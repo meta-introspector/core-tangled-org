@@ -5,7 +5,7 @@
 	import Tag from "#lib/components/ui/Tag.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import type { BranchSummary } from "#lib/components/repo/types.ts";
-	import GitBranch from "$icon/git-branch";
+	import Branch from "$icon/branch";
 
 	interface Props {
 		ownerHandle: string;
@@ -32,7 +32,7 @@
 		<h2
 			class="flex flex-wrap items-center gap-xs p-md typography-paragraph-regular font-medium"
 		>
-			<GitBranch class="size-3.5 shrink-0" aria-hidden="true" />
+			<Branch class="size-3.5 shrink-0" aria-hidden="true" />
 			Branches
 		</h2>
 

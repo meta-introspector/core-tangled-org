@@ -1,8 +1,8 @@
 <script lang="ts">
 	import InlineMarkdown from "#lib/components/ui/InlineMarkdown.svelte";
 	import { resolve } from "$app/paths";
-	import Ban from "$icon/ban";
-	import MessageSquare from "$icon/message-square";
+	import IssueClosed from "$icon/issue-closed";
+	import Speech from "$icon/speech";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Hovercard from "#lib/components/ui/Hovercard.svelte";
@@ -29,7 +29,7 @@
 			: ticket.state === "completed"
 				? { Icon: icons.completed, color: "text-foreground-info" }
 				: kind === "issues"
-					? { Icon: Ban, color: "text-foreground-subtle" }
+					? { Icon: IssueClosed, color: "text-foreground-subtle" }
 					: { Icon: icons.closed, color: "text-foreground-muted" }
 	);
 	const href = $derived(resolve(`${repoPath(ticket.repo)}/${kind}/${ticket.rkey}` as "/"));
@@ -82,7 +82,7 @@
 				<TimeAgo value={ticket.createdAt} class="shrink-0" />
 				{#if ticket.commentCount > 0}
 					<span class="flex shrink-0 items-center gap-2xs">
-						<MessageSquare class="size-3" aria-hidden="true" />
+						<Speech class="size-3" aria-hidden="true" />
 						{formatCount(ticket.commentCount)}<span class="sr-only"
 							>{` ${plural(ticket.commentCount, "comment", "comments")}`}</span
 						>

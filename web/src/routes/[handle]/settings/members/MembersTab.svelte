@@ -31,10 +31,10 @@
 	import SettingsToolbar from "#lib/components/settings/SettingsToolbar.svelte";
 	import SettingsList from "#lib/components/settings/SettingsList.svelte";
 	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
-	import LogOut from "$icon/log-out";
+	import SignOut from "$icon/sign-out";
 	import Plus from "$icon/plus";
-	import Search from "$icon/search";
-	import Trash from "$icon/trash-2";
+	import MagnifyingGlass from "$icon/magnifying-glass";
+	import Trash from "$icon/trash";
 
 	interface Props {
 		handle: Handle;
@@ -133,7 +133,7 @@
 				type="search"
 				label="Search members"
 				placeholder="Search members"
-				iconLeft={Search}
+				iconLeft={MagnifyingGlass}
 				class="min-w-0 flex-1"
 			/>
 		{/snippet}
@@ -171,7 +171,7 @@
 							<Button
 								variant="ghost"
 								class="text-foreground-danger"
-								icon={LogOut}
+								icon={SignOut}
 								onclick={() => (leaveConfirmOpen = true)}
 							>
 								Leave

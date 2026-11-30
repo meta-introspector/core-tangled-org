@@ -1,7 +1,7 @@
 <script lang="ts">
 	import InlineMarkup from "#lib/components/ui/InlineMarkup.svelte";
 	import { resolve } from "$app/paths";
-	import GitFork from "$icon/git-fork";
+	import ForkIcon from "$icon/fork";
 	import Globe from "$icon/globe";
 	import Lock from "$icon/lock";
 	import Tooltip from "#lib/components/ui/Tooltip.svelte";
@@ -75,7 +75,7 @@
 	<Button
 		href={resolve(`${base}/fork` as "/")}
 		variant="default"
-		icon={GitFork}
+		icon={ForkIcon}
 		disabled={!repo.git}
 		title={repo.git ? undefined : "This repository is still syncing"}
 		class={className}
@@ -155,7 +155,7 @@
 				{@const resolvedSource = await (source ?? repo.source)}
 				{#if resolvedSource}
 					<span class="flex min-w-0 items-center gap-2xs">
-						<GitFork class="size-3.5 shrink-0" aria-hidden="true" />
+						<ForkIcon class="size-3.5 shrink-0" aria-hidden="true" />
 						<span data-testid="forkedFromPrefix" class="shrink-0">forked from</span>
 						<a
 							href={resolve(

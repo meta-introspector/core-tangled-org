@@ -33,10 +33,10 @@
 	import { resolve } from "$app/paths";
 	import { MediaQuery } from "svelte/reactivity";
 	import ChevronDown from "$icon/chevron-down";
-	import File from "$icon/file";
+	import FileIcon from "$icon/file";
 	import FileSymlink from "$icon/file-symlink";
 	import Folder from "$icon/folder";
-	import FolderInput from "$icon/folder-input";
+	import FolderSubmodule from "$icon/folder-submodule";
 	import { splitMessage } from "#lib/api/repo.ts";
 	import { button } from "#lib/components/ui/Button.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
@@ -97,24 +97,16 @@
 		return `${base}/${kind}/${encodedRef}/${encodePathSegments(target)}`;
 	};
 
-	// lucide puts fill="none" on the path itself, which beats anything inherited
-	// from the svg, so the class has to reach the path, and only the last svg so
-	// icon extensions that copy its classes onto an icon put before it keep their fills
-	const iconWrapClassFor = (entry: TreeEntrySummary) =>
-		entry.kind === "directory"
-			? [row.icon(), "[&>svg:last-child_path]:fill-current"]
-			: row.icon();
-
 	const iconFor = (entry: TreeEntrySummary) => {
 		switch (entry.kind) {
 			case "directory":
 				return Folder;
 			case "submodule":
-				return FolderInput;
+				return FolderSubmodule;
 			case "symlink":
 				return FileSymlink;
 			default:
-				return File;
+				return FileIcon;
 		}
 	};
 </script>
@@ -124,7 +116,7 @@
 	{@const href = resolve(linkFor(entry) as "/")}
 	<div class={["tree-entry", `tree-${entry.kind}`, row.root()]} data-kind={entry.kind}>
 		<a {href} class={["tree-link", row.link()]}>
-			<span class={iconWrapClassFor(entry)}>
+			<span class={row.icon()}>
 				<Glyph class="tree-icon size-3.5 shrink-0" aria-hidden="true" />
 			</span>
 			<span class="tree-name truncate">{entry.name}</span>

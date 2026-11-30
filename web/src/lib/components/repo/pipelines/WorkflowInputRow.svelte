@@ -1,5 +1,5 @@
 <script lang="ts">
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
 	import { envName } from "#lib/components/repo/pipelines/runWorkflow.ts";
@@ -56,7 +56,7 @@
 		<Button
 			variant="ghost"
 			square
-			icon={X}
+			icon={Cross}
 			aria-label="Remove input"
 			{disabled}
 			onclick={onremove}

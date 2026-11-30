@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
-	import GitCompare from "$icon/git-compare";
-	import SearchCode from "$icon/search-code";
+	import CompareIcon from "$icon/compare";
+	import MagnifyingGlassCode from "$icon/magnifying-glass-code";
 	import { branchOptions } from "#lib/components/repo/branchOptions.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Select from "#lib/components/ui/Select.svelte";
@@ -85,7 +85,7 @@
 		title="Compare branches or tags"
 		aria-label="Compare branches or tags"
 	>
-		<GitCompare class="size-3.5" aria-hidden="true" />
+		<CompareIcon class="size-3.5" aria-hidden="true" />
 	</a>
 	{#if search}
 		<a
@@ -94,7 +94,7 @@
 			title="Search this repository"
 			aria-label="Search this repository"
 		>
-			<SearchCode class="size-3.5" aria-hidden="true" />
+			<MagnifyingGlassCode class="size-3.5" aria-hidden="true" />
 		</a>
 	{/if}
 </div>

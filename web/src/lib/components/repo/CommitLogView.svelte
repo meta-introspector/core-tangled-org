@@ -6,7 +6,7 @@
 	import CommitRow from "#lib/components/repo/CommitRow.svelte";
 	import type { CommitSummary } from "#lib/components/repo/types.ts";
 	import Card from "#lib/components/ui/Card.svelte";
-	import GitCommitVertical from "$icon/git-commit-vertical";
+	import CommitsIcon from "$icon/commits";
 
 	interface Props {
 		ownerHandle: string;
@@ -42,7 +42,7 @@
 		<h2
 			class="flex flex-wrap items-center gap-xs p-md typography-paragraph-regular font-medium"
 		>
-			<GitCommitVertical class="size-3.5 shrink-0" aria-hidden="true" />
+			<CommitsIcon class="size-3.5 shrink-0" aria-hidden="true" />
 			Commits on
 			<span
 				class="flex min-w-0 rounded-md bg-background-inset px-2xs typography-monospace-regular font-normal text-foreground-default"

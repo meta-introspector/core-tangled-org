@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import GitCompare from "$icon/git-compare";
+	import CompareIcon from "$icon/compare";
 	import { comparePath } from "#lib/api/repoCompare.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Tag from "#lib/components/ui/Tag.svelte";
@@ -45,7 +45,7 @@
 					data-testid="compareBranch"
 					variant="ghost"
 					size="small"
-					icon={GitCompare}
+					icon={CompareIcon}
 					class="-my-1 shrink-0"
 					href={resolve(comparePath(base, currentRef, branch.name) as "/")}
 					aria-label={`Compare ${branch.name} with ${currentRef}`}

@@ -1,9 +1,9 @@
 <script lang="ts">
 	import Button, { buttonIcon } from "#lib/components/ui/Button.svelte";
-	import FileDiff from "$icon/file-diff";
+	import Diff from "$icon/diff";
 	import ChevronDown from "$icon/chevron-down";
 	import ArrowRight from "$icon/arrow-right";
-	import RotateCcw from "$icon/rotate-ccw";
+	import Undo from "$icon/undo";
 	import Dropdown from "#lib/components/ui/Dropdown.svelte";
 	import RangeSelector, {
 		type Range,
@@ -57,7 +57,7 @@
 
 <Dropdown id={menuId} variant="button" buttonVariant="default" align="right" menuClass="w-fit p-0">
 	{#snippet trigger()}
-		<FileDiff class={triggerIcon} />
+		<Diff class={triggerIcon} />
 		{#if range.end !== range.start}
 			<span>v<NumberFlip value={range.start} /></span>
 			<ArrowRight class={triggerIcon} aria-hidden="true" />
@@ -73,7 +73,7 @@
 				<Button
 					variant="ghost"
 					size="small"
-					icon={RotateCcw}
+					icon={Undo}
 					title="Back to the latest version"
 					onclick={reset}
 				>

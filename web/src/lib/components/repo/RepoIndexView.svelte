@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { invalidate } from "$app/navigation";
 	import { untrack } from "svelte";
-	import Code from "$icon/code";
-	import FolderTree from "$icon/folder-tree";
-	import GitBranch from "$icon/git-branch";
-	import Logs from "$icon/logs";
+	import CodeIcon from "$icon/code";
+	import Tree from "$icon/tree";
+	import Branch from "$icon/branch";
+	import CommitsIcon from "$icon/commits";
 	import Tags from "$icon/tags";
 	import TriangleAlert from "$icon/triangle-alert";
 	import BranchList from "#lib/components/repo/BranchList.svelte";
@@ -173,7 +173,7 @@
 				<RepoIndexSection
 					class="pb-2 md:border-r md:border-border-default"
 					title="Files"
-					icon={FolderTree}
+					icon={Tree}
 					section={content.files}
 					headerClass="max-md:hidden"
 					bodyClass="-mx-1.5"
@@ -193,7 +193,7 @@
 				<div class="flex flex-col divide-y divide-border-default">
 					<RepoIndexSection
 						title="Commits"
-						icon={Logs}
+						icon={CommitsIcon}
 						href={`${base}/commits/${encodeURIComponent(content.ref)}`}
 						bodyClass="-mx-1.5"
 						count={content.totalCommits}
@@ -214,7 +214,7 @@
 
 					<RepoIndexSection
 						title="Branches"
-						icon={GitBranch}
+						icon={Branch}
 						href={`${base}/branches`}
 						bodyClass="-mx-1.5"
 						count={content.totalBranches}
@@ -258,7 +258,7 @@
 							<RepoSection
 								class="max-md:hidden"
 								title="Languages"
-								icon={Code}
+								icon={CodeIcon}
 								href={`${base}/languages`}
 							>
 								<LanguageList {languages} />

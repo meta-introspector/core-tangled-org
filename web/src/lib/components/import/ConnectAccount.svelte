@@ -1,6 +1,6 @@
 <script lang="ts">
 	import Github from "$icon/github";
-	import LogOut from "$icon/log-out";
+	import SignOut from "$icon/sign-out";
 	import Button from "#lib/components/ui/Button.svelte";
 	import StatusText from "#lib/components/ui/StatusText.svelte";
 
@@ -31,6 +31,6 @@
 		{/if}
 	</div>
 	{#if connected}
-		<Button variant="ghost" icon={LogOut} onclick={onDisconnect}>Disconnect account</Button>
+		<Button variant="ghost" icon={SignOut} onclick={onDisconnect}>Disconnect account</Button>
 	{/if}
 </div>

@@ -2,8 +2,7 @@
 	import { dev } from "$app/env";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
-	import BookBookmark from "$icon/book-bookmark";
-	import BookMarked from "$icon/book-marked";
+	import Book from "$icon/book";
 	import { getPinnedEdit } from "#lib/components/profile/pinnedEdit.svelte.ts";
 	import PinnedRepositories from "#lib/components/profile/PinnedRepositories.svelte";
 	import type { RepoCardData } from "#lib/components/profile/types.ts";
@@ -35,7 +34,7 @@
 		<Button
 			variant="primary"
 			size="small"
-			icon={BookBookmark}
+			icon={Book}
 			href={resolve(`/repo/new?${new URLSearchParams({ owner: edit.handle })}` as "/")}
 			>New repository</Button
 		>
@@ -48,7 +47,7 @@
 	<div class="md:col-span-2">
 		{#if repos === 0}
 			<EmptyState
-				icon={BookMarked}
+				icon={Book}
 				message="No repositories yet."
 				messageDirection="vertical"
 				border={false}

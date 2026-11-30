@@ -8,8 +8,8 @@
 	import Button from "#lib/components/ui/Button.svelte";
 	import ActorInput from "#lib/components/ui/ActorInput.svelte";
 	import Field from "#lib/components/ui/Field.svelte";
-	import CircleAlert from "$icon/circle-alert";
-	import LogIn from "$icon/log-in";
+	import OctagonAlert from "$icon/octagon-alert";
+	import SignIn from "$icon/sign-in";
 	import { onMount } from "svelte";
 	import { SvelteURL } from "svelte/reactivity";
 
@@ -104,7 +104,7 @@
 				role="alert"
 				class="flex gap-xs rounded-md border border-border-danger bg-background-danger-subtle px-sm py-xs text-foreground-danger"
 			>
-				<span class="py-2xs" aria-hidden="true"><CircleAlert class="size-3.5" /></span>
+				<span class="py-2xs" aria-hidden="true"><OctagonAlert class="size-3.5" /></span>
 				<div>
 					<h5 data-testid="loginErrorHeading" class="font-medium">
 						{canceled ? "Sign in canceled" : "Unable to sign in"}
@@ -120,7 +120,7 @@
 			<Button
 				type="submit"
 				variant="primary"
-				icon={LogIn}
+				icon={SignIn}
 				loading={login.loading}
 				spinnerClass="size-4"
 				aria-label={login.loading ? "Logging in" : undefined}

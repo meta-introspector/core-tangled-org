@@ -4,7 +4,7 @@
 	import { goto, refreshAll } from "$app/navigation";
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
-	import LineSquiggle from "$icon/line-squiggle";
+	import StringIcon from "$icon/string";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { deleteString } from "#lib/api/strings.ts";
@@ -102,7 +102,7 @@
 			<h1
 				class="inline-flex items-center gap-xs typography-heading-4 text-foreground-default"
 			>
-				<LineSquiggle />
+				<StringIcon />
 				Edit string
 			</h1>
 			<p class="text-foreground-muted">Editing {loaded.string.snippet.name}</p>

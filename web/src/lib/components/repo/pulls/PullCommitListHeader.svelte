@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import Layers from "$icon/layers";
-	import RotateCcw from "$icon/rotate-ccw";
+	import Pipeline from "$icon/pipeline";
+	import Undo from "$icon/undo";
 	import type { CommitSummary } from "#lib/components/repo/types.ts";
 	import Tag from "#lib/components/ui/Tag.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
@@ -33,12 +33,12 @@
 <div class="flex justify-between">
 	<div class="flex items-center gap-2xs">
 		<div class="flex items-center gap-xs px-sm py-2xs">
-			<Layers class="size-3.5" />
+			<Pipeline class="size-3.5" />
 			<span>Commits</span>
 			<Tag color="inset">{commits.length}</Tag>
 		</div>
 		{#if selection && !selectsAll(selection, commits)}
-			<Button size="small" icon={RotateCcw} onclick={() => selectAll(selection, commits)}>
+			<Button size="small" icon={Undo} onclick={() => selectAll(selection, commits)}>
 				Show all changes
 			</Button>
 		{/if}

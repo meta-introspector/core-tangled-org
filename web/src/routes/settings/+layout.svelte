@@ -3,35 +3,35 @@
 	import { page } from "$app/state";
 	import type { SettingsNavItem } from "#lib/components/settings/SettingsNav.svelte";
 	import SettingsPanel from "#lib/components/settings/SettingsPanel.svelte";
-	import User from "$icon/user-round";
+	import Person from "$icon/person";
 	import Key from "$icon/key";
-	import Mail from "$icon/mail";
+	import Envelope from "$icon/envelope";
 	import Bell from "$icon/bell";
-	import Volleyball from "$icon/volleyball";
-	import Spool from "$icon/spool";
+	import Knot from "$icon/knot";
+	import Spindle from "$icon/spindle";
 	import Globe from "$icon/globe";
-	import Building2 from "$icon/building-2";
+	import Building from "$icon/building";
 
 	let { children } = $props();
 
 	const items: SettingsNavItem[] = [
-		{ id: "profile", label: "Profile", href: "/settings", icon: User },
+		{ id: "profile", label: "Profile", href: "/settings", icon: Person },
 		{
 			id: "organizations",
 			label: "Organizations",
 			href: "/settings/organizations",
-			icon: Building2
+			icon: Building
 		},
 		{ id: "keys", label: "Keys", href: "/settings/keys", icon: Key },
-		{ id: "emails", label: "Emails", href: "/settings/emails", icon: Mail },
+		{ id: "emails", label: "Emails", href: "/settings/emails", icon: Envelope },
 		{
 			id: "notifications",
 			label: "Notifications",
 			href: "/settings/notifications",
 			icon: Bell
 		},
-		{ id: "knots", label: "Knots", href: "/settings/knots", icon: Volleyball },
-		{ id: "spindles", label: "Spindles", href: "/settings/spindles", icon: Spool },
+		{ id: "knots", label: "Knots", href: "/settings/knots", icon: Knot },
+		{ id: "spindles", label: "Spindles", href: "/settings/spindles", icon: Spindle },
 		{ id: "sites", label: "Sites", href: "/settings/sites", icon: Globe }
 	];
 

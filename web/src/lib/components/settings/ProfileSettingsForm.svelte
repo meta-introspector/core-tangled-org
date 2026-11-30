@@ -29,7 +29,7 @@
 	import SettingsSaveBar from "#lib/components/settings/SettingsSaveBar.svelte";
 	import CodeChip from "#lib/components/settings/CodeChip.svelte";
 	import PinnedReposEditor from "#lib/components/profile/PinnedReposEditor.svelte";
-	import Link from "$icon/link";
+	import LinkIcon from "$icon/link";
 	import MapPin from "$icon/map-pin";
 	import Pencil from "$icon/pencil";
 
@@ -166,7 +166,7 @@
 										data-index={i}
 										bind:value={form.links[i]}
 										error={checkLinks && invalidLink(form.links[i])}
-										iconLeft={Link}
+										iconLeft={LinkIcon}
 										label="Link {i + 1}"
 										placeholder={form.links[i] === "" && i > 0
 											? "Click to add another link"

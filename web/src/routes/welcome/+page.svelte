@@ -6,7 +6,7 @@
 	import { onDestroy, untrack } from "svelte";
 	import { page } from "$app/state";
 	import type { ResolvedPathname } from "$app/types";
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 	import Github from "$icon/github";
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 	import {
@@ -507,7 +507,7 @@
 			<div class="mt-md flex justify-center">
 				<Button
 					variant="ghost"
-					icon={X}
+					icon={Cross}
 					loading={savingProfile}
 					onclick={() => void leave()}
 				>

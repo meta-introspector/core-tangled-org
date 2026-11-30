@@ -9,9 +9,9 @@
 
 <script lang="ts">
 	import Plus from "$icon/plus";
-	import Trash from "$icon/trash-2";
+	import Trash from "$icon/trash";
 	import KeyIcon from "$icon/key";
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
@@ -130,7 +130,7 @@
 				</Field>
 
 				<div class="flex items-center justify-end gap-2">
-					<Button variant="ghost" icon={X} disabled={adding} onclick={closeForm}>
+					<Button variant="ghost" icon={Cross} disabled={adding} onclick={closeForm}>
 						Cancel
 					</Button>
 					<Button

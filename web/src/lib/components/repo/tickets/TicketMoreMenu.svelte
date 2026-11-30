@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import Pencil from "$icon/pencil";
-	import Trash2 from "$icon/trash-2";
+	import Trash from "$icon/trash";
 	import Globe from "$icon/globe";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
 	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
@@ -65,7 +65,7 @@
 	{#if canDelete}
 		<Separator />
 		<DropdownItem
-			icon={Trash2}
+			icon={Trash}
 			danger={true}
 			aria-label="Delete"
 			disabled={deleting}

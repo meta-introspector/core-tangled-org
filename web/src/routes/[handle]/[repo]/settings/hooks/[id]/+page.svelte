@@ -30,8 +30,8 @@
 	import SettingsList from "#lib/components/settings/SettingsList.svelte";
 	import FormRow from "#lib/components/settings/FormRow.svelte";
 	import FormActions from "#lib/components/settings/FormActions.svelte";
-	import Save from "$icon/save";
-	import X from "$icon/x";
+	import Floppy from "$icon/floppy";
+	import Cross from "$icon/cross";
 
 	let { data } = $props();
 
@@ -179,10 +179,10 @@
 		</SettingsList>
 
 		<FormActions>
-			<Button href={resolve(back as "/")} icon={X}>Cancel</Button>
+			<Button href={resolve(back as "/")} icon={Cross}>Cancel</Button>
 			<Button
 				variant="primary"
-				icon={Save}
+				icon={Floppy}
 				disabled={!valid}
 				loading={save.loading}
 				onclick={save.run}>Save</Button

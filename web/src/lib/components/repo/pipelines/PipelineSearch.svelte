@@ -22,8 +22,8 @@
 
 <script lang="ts">
 	import { page } from "$app/state";
-	import Search from "$icon/search";
-	import X from "$icon/x";
+	import MagnifyingGlass from "$icon/magnifying-glass";
+	import Cross from "$icon/cross";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
 	import type { PipelineFilter } from "#lib/components/repo/pipelines/pipeline.ts";
@@ -57,14 +57,14 @@
 			name="q"
 			placeholder="Search pipelines..."
 			aria-label="Search pipelines"
-			iconLeft={Search}
+			iconLeft={MagnifyingGlass}
 			class={classes.input()}
 		/>
 		{#if value}
 			<Button
 				type="button"
 				variant="ghost"
-				icon={X}
+				icon={Cross}
 				onclick={clear}
 				aria-label="Clear search"
 				class={classes.clear()}

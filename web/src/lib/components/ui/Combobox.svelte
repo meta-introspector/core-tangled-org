@@ -35,8 +35,8 @@
 
 <script lang="ts">
 	import Check from "$icon/check";
-	import ChevronsUpDown from "$icon/chevrons-up-down";
-	import Search from "$icon/search";
+	import Sort from "$icon/sort";
+	import MagnifyingGlass from "$icon/magnifying-glass";
 	import type { Component, Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { onMount, tick } from "svelte";
@@ -367,7 +367,7 @@
 				<Icon class="size-3.5 shrink-0 text-foreground-default" aria-hidden="true" />
 			{/if}
 			<span class={classes.value()}>{triggerLabel === "" ? placeholder : triggerLabel}</span>
-			<ChevronsUpDown class={field.chevron({ class: "size-3.5" })} aria-hidden="true" />
+			<Sort class={field.chevron({ class: "size-3.5" })} aria-hidden="true" />
 		</button>
 	{/if}
 
@@ -400,7 +400,7 @@
 					oninput={onSearchInput}
 					onkeydown={onSearchKeydown}
 					placeholder={searchPlaceholder}
-					iconLeft={Search}
+					iconLeft={MagnifyingGlass}
 					{loading}
 					autocomplete="off"
 					spellcheck="false"

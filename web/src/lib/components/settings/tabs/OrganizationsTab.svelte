@@ -2,11 +2,11 @@
 	import { profileIdentifier } from "#lib/api/identity.ts";
 	import { resolve } from "$app/paths";
 	import { isHandle, type Did } from "@atcute/lexicons/syntax";
-	import Building from "$icon/building-2";
-	import LogOut from "$icon/log-out";
+	import Building from "$icon/building";
+	import SignOut from "$icon/sign-out";
 	import Plus from "$icon/plus";
-	import Search from "$icon/search";
-	import SettingsIcon from "$icon/settings";
+	import MagnifyingGlass from "$icon/magnifying-glass";
+	import GearIcon from "$icon/gear";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import {
@@ -92,7 +92,7 @@
 				type="search"
 				placeholder="Search organizations"
 				aria-label="Search organizations"
-				iconLeft={Search}
+				iconLeft={MagnifyingGlass}
 				class="min-w-0 flex-1"
 			/>
 		{/snippet}
@@ -128,7 +128,7 @@
 						<Button
 							variant="ghost"
 							class="text-foreground-danger"
-							icon={LogOut}
+							icon={SignOut}
 							onclick={() => confirmLeave(organization)}
 						>
 							Leave
@@ -137,7 +137,7 @@
 					<Button
 						variant="ghost"
 						href={resolve(`/${actor}?tab=settings` as "/")}
-						icon={SettingsIcon}
+						icon={GearIcon}
 					>
 						Settings
 					</Button>

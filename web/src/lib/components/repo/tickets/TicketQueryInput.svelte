@@ -46,8 +46,8 @@
 
 <script lang="ts">
 	import { tick } from "svelte";
-	import Search from "$icon/search";
-	import X from "$icon/x";
+	import MagnifyingGlass from "$icon/magnifying-glass";
+	import Cross from "$icon/cross";
 	import User from "#lib/components/ui/User.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import { inputField } from "#lib/components/ui/inputField.ts";
@@ -273,7 +273,7 @@
 		bind:this={fieldEl}
 		class={inputField({ size: "regular", error: !!error, class: "relative pr-8" })}
 	>
-		<Search class="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
+		<MagnifyingGlass class="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
 		<div class={classes.text()}>
 			<div class={classes.mirror()} aria-hidden="true" data-query-mirror>
 				<span class="block" style:transform="translateX({-scroll}px)"
@@ -328,7 +328,7 @@
 				type="button"
 				variant="ghost"
 				size="small"
-				icon={X}
+				icon={Cross}
 				onclick={clear}
 				aria-label="Clear search"
 				class="absolute top-1/2 right-1 -translate-y-1/2"

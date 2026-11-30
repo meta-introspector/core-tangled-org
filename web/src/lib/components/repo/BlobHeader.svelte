@@ -1,10 +1,10 @@
 <script lang="ts">
-	import CodeXml from "$icon/code-xml";
+	import CodeIcon from "$icon/code";
 	import Download from "$icon/download";
-	import ExternalLink from "$icon/external-link";
+	import ArrowUpRight from "$icon/arrow-up-right";
 	import Eye from "$icon/eye";
-	import History from "$icon/history";
-	import Search from "$icon/search";
+	import HistoryIcon from "$icon/history";
+	import MagnifyingGlass from "$icon/magnifying-glass";
 	import type { ResolvedPathname } from "$app/types";
 	import {
 		hasRenderedView,
@@ -136,7 +136,7 @@
 			<div class="ms-auto flex shrink-0 items-center gap-xs">
 				{#if hasRenderedView(kind)}
 					<SegmentedControl bind:value={view} label="View">
-						<Segment value="code" size="small" icon={CodeXml} title="View source" />
+						<Segment value="code" size="small" icon={CodeIcon} title="View source" />
 						<Segment value="rendered" size="small" icon={Eye} title="View rendered" />
 					</SegmentedControl>
 				{/if}
@@ -148,7 +148,7 @@
 							size="small"
 							title="Find in file"
 							aria-label="Find in file"
-							icon={Search}
+							icon={MagnifyingGlass}
 							onclick={onsearch}
 						/>
 					{/if}
@@ -175,7 +175,7 @@
 						target="_blank"
 						title="Open raw file"
 						aria-label="Open raw file"
-						icon={ExternalLink}
+						icon={ArrowUpRight}
 						iconSide="right"
 						class="max-md:hidden"
 					/>
@@ -185,7 +185,7 @@
 							href={historyHref}
 							title="File history"
 							aria-label="File history"
-							icon={History}
+							icon={HistoryIcon}
 						/>
 					{/if}
 					<!-- narrow screens have no room for download and raw, so they join the toggles -->
@@ -225,7 +225,7 @@
 						<DropdownItem
 							href={rawHref}
 							target="_blank"
-							icon={ExternalLink}
+							icon={ArrowUpRight}
 							class="md:hidden"
 						>
 							Open raw file

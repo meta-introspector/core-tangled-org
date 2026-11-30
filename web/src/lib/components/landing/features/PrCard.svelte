@@ -9,7 +9,7 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 	import { tick } from "svelte";
 	import { on } from "svelte/events";
 	import ChevronDown from "$icon/chevron-down";
-	import FileDiff from "$icon/file-diff";
+	import Diff from "$icon/diff";
 	import Minus from "$icon/minus";
 	import Plus from "$icon/plus";
 	import { getGuest } from "#lib/components/landing/guest.svelte.ts";
@@ -127,7 +127,7 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 					aria-label="Version {current.label}"
 					onclick={(event) => toggle(event.detail === 0)}
 				>
-					<FileDiff class="pr-file" aria-hidden="true" />
+					<Diff class="pr-file" aria-hidden="true" />
 					<span>{current.label}</span>
 					<ChevronDown class="pr-caret" aria-hidden="true" />
 				</button>

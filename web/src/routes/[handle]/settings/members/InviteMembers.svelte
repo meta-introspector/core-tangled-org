@@ -22,7 +22,7 @@
 	import { plural } from "#lib/format.ts";
 	import { normalizeHandle } from "#lib/handle.ts";
 	import Plus from "$icon/plus";
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 
 	interface Props {
 		handle: Handle;
@@ -173,7 +173,7 @@
 	<ErrorAlert label={invite.error} />
 
 	<FormActions>
-		<Button href={resolve(backHref as "/")} icon={X}>Cancel</Button>
+		<Button href={resolve(backHref as "/")} icon={Cross}>Cancel</Button>
 		<Button
 			variant="primary"
 			icon={Plus}

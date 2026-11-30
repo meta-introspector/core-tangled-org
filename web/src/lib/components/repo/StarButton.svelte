@@ -2,6 +2,7 @@
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
 	import Star from "$icon/star";
+	import StarFill from "$icon/star-fill";
 	import TriangleAlert from "$icon/triangle-alert";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { loginHrefFor } from "#lib/auth/guards.ts";
@@ -197,7 +198,7 @@
 						<Star class={cls} />
 					{/snippet}
 					{#snippet onIcon(cls)}
-						<Star class={[cls, "[&_path]:fill-current"]} />
+						<StarFill class={cls} />
 					{/snippet}
 					{#snippet err(cls)}
 						<TriangleAlert class={cls} />

@@ -168,9 +168,6 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 		width: 12px;
 		height: 12px;
 	}
-	.vc-shield path {
-		fill: currentColor;
-	}
 	.vc-sys {
 		margin: 0;
 		font-size: 0.75rem;

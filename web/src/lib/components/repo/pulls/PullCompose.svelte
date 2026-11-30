@@ -5,7 +5,7 @@
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import type { Did } from "@atcute/lexicons/syntax";
-	import GitPullRequestCreate from "$icon/git-pull-request-create";
+	import PullPlus from "$icon/pull-plus";
 	import TriangleAlert from "$icon/triangle-alert";
 	import { awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
@@ -410,7 +410,7 @@
 							<Button
 								type="submit"
 								variant="primary"
-								icon={save.loading ? Spinner : GitPullRequestCreate}
+								icon={save.loading ? Spinner : PullPlus}
 								disabled={!canSubmit}
 							>
 								Create pull request

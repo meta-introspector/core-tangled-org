@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import CheckCheck from "$icon/check-check";
-	import Cog from "$icon/cog";
-	import Glasses from "$icon/glasses";
+	import CheckDouble from "$icon/check-double";
+	import Gear from "$icon/gear";
+	import DotBadge from "$icon/dot-badge";
 	import Inbox from "$icon/inbox";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Segment from "#lib/components/ui/Segment.svelte";
@@ -42,7 +42,7 @@
 			<Segment value="inbox" icon={Inbox} onclick={() => onReadFilter?.("inbox")}
 				>Inbox</Segment
 			>
-			<Segment value="unread" icon={Glasses} onclick={() => onReadFilter?.("unread")}
+			<Segment value="unread" icon={DotBadge} onclick={() => onReadFilter?.("unread")}
 				>Unread</Segment
 			>
 		</SegmentedControl>
@@ -50,7 +50,7 @@
 		{#if hasNotifications}
 			<Button
 				variant="ghost"
-				icon={CheckCheck}
+				icon={CheckDouble}
 				onclick={() => onMarkAllRead?.()}
 				aria-label="Mark all read"
 				children={markAllReadLabel}
@@ -61,7 +61,7 @@
 	{#if preferences}
 		<Button
 			variant="ghost"
-			icon={Cog}
+			icon={Gear}
 			href={resolve("/settings/notifications" as "/")}
 			aria-label="Preferences"
 		>

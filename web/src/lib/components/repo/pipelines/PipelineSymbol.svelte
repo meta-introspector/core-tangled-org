@@ -24,7 +24,7 @@
 </script>
 
 <script lang="ts">
-	import Hourglass from "$icon/hourglass";
+	import StatusPending from "$icon/status-pending";
 	import type { PipelineSummary } from "#lib/components/repo/types.ts";
 	import { statusCounts, STATUS_ORDER } from "#lib/components/repo/pipelines/pipeline.ts";
 	import PipelineStatusIcon from "#lib/components/repo/pipelines/PipelineStatusIcon.svelte";
@@ -61,7 +61,10 @@
 </script>
 
 {#if arcs.length === 0}
-	<Hourglass class={classes.waiting({ class: [iconClasses, className] })} aria-hidden="true" />
+	<StatusPending
+		class={classes.waiting({ class: [iconClasses, className] })}
+		aria-hidden="true"
+	/>
 {:else if arcs.length === 1}
 	<PipelineStatusIcon status={arcs[0].status} colored {size} class={className} />
 {:else}

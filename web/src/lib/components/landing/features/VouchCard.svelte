@@ -9,9 +9,9 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 	import { untrack } from "svelte";
 	import { prefersReducedMotion } from "svelte/motion";
 	import { fade } from "svelte/transition";
-	import GitPullRequest from "$icon/git-pull-request";
-	import GitPullRequestClosed from "$icon/git-pull-request-closed";
-	import Shield from "$icon/shield";
+	import Pull from "$icon/pull";
+	import PullClosed from "$icon/pull-closed";
+	import ShieldFill from "$icon/shield-fill";
 	import { getGuest } from "#lib/components/landing/guest.svelte.ts";
 	import { Live } from "#lib/components/landing/live.svelte.ts";
 
@@ -100,7 +100,7 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 		>
 			{#if step >= 1}
 				<div class="vc-at at" style:--x="162px" style:--i={7} style:--y="5.6px">
-					<GitPullRequest class="vc-sys composite" aria-hidden="true" />
+					<Pull class="vc-sys composite" aria-hidden="true" />
 				</div>
 				<div class="vc-at at" style:--x="244.9px" style:--i={6} style:--y="34.5px">
 					<div class="vc-sys composite"><b>oppi.li</b> opened a pull request</div>
@@ -138,7 +138,7 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 							role="img"
 							aria-label={verdict}
 						>
-							<Shield aria-hidden="true" />
+							<ShieldFill aria-hidden="true" />
 						</span>
 					</div>
 				{/if}
@@ -170,7 +170,7 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 			{/if}
 			{#if verdict === "denounced"}
 				<div class="vc-at at" style:--x="65.7px" style:--i={2} style:--y="171.4px">
-					<GitPullRequestClosed class="vc-sys composite" aria-hidden="true" />
+					<PullClosed class="vc-sys composite" aria-hidden="true" />
 				</div>
 				<div class="vc-at at" style:--x="146.7px" style:--i={1} style:--y="199.7px">
 					<div class="vc-sys composite"><b>You</b> closed this pull request</div>

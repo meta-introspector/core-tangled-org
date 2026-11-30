@@ -12,7 +12,7 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import type { Attachment } from "svelte/attachments";
-	import TagPlus from "$icon/tag-plus";
+	import LabelPlus from "$icon/label-plus";
 	import ColorBall from "#lib/components/ui/ColorBall.svelte";
 	import Link from "#lib/components/ui/Link.svelte";
 	import { formatCount, plural } from "#lib/format.ts";
@@ -73,7 +73,7 @@
 	</span>
 	{#if addable}
 		<span data-fit="all" class="hidden {addIcon}">
-			<TagPlus class="size-3.5" aria-hidden="true" />
+			<LabelPlus class="size-3.5" aria-hidden="true" />
 		</span>
 	{/if}
 {/snippet}

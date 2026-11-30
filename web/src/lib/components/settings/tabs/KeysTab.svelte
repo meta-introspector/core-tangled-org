@@ -25,7 +25,7 @@
 	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
 	import Plus from "$icon/plus";
-	import Trash from "$icon/trash-2";
+	import Trash from "$icon/trash";
 	import Key from "$icon/key";
 	import Pencil from "$icon/pencil";
 

@@ -3,8 +3,8 @@
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import ChevronDown from "$icon/chevron-down";
 	import Pencil from "$icon/pencil";
-	import Settings from "$icon/settings";
-	import LogOut from "$icon/log-out";
+	import Gear from "$icon/gear";
+	import SignOut from "$icon/sign-out";
 	import Dropdown from "#lib/components/ui/Dropdown.svelte";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
 	import DropdownSubmenu from "#lib/components/ui/DropdownSubmenu.svelte";
@@ -34,15 +34,15 @@
 <Story name="Plain trigger" asChild>
 	<Dropdown trigger={menuTrigger} label="Menu">
 		<DropdownItem icon={Pencil}>Edit</DropdownItem>
-		<DropdownItem icon={Settings}>Settings</DropdownItem>
-		<DropdownItem icon={LogOut} danger>Sign out</DropdownItem>
+		<DropdownItem icon={Gear}>Settings</DropdownItem>
+		<DropdownItem icon={SignOut} danger>Sign out</DropdownItem>
 	</Dropdown>
 </Story>
 
 <Story name="Button trigger" asChild>
 	<Dropdown variant="button" trigger={actionsTrigger} label="Actions">
 		<DropdownItem icon={Pencil}>Edit</DropdownItem>
-		<DropdownItem icon={Settings}>Settings</DropdownItem>
+		<DropdownItem icon={Gear}>Settings</DropdownItem>
 	</Dropdown>
 </Story>
 
@@ -52,15 +52,15 @@
 	<div class="flex items-center gap-sm">
 		<Dropdown variant="button" size="small" trigger={actionsTrigger} label="Actions">
 			<DropdownItem icon={Pencil}>Edit</DropdownItem>
-			<DropdownItem icon={Settings}>Settings</DropdownItem>
+			<DropdownItem icon={Gear}>Settings</DropdownItem>
 		</Dropdown>
 		<Dropdown variant="button" size="regular" trigger={actionsTrigger} label="Actions">
 			<DropdownItem icon={Pencil}>Edit</DropdownItem>
-			<DropdownItem icon={Settings}>Settings</DropdownItem>
+			<DropdownItem icon={Gear}>Settings</DropdownItem>
 		</Dropdown>
 		<Dropdown variant="button" size="large" trigger={actionsTrigger} label="Actions">
 			<DropdownItem icon={Pencil}>Edit</DropdownItem>
-			<DropdownItem icon={Settings}>Settings</DropdownItem>
+			<DropdownItem icon={Gear}>Settings</DropdownItem>
 		</Dropdown>
 	</div>
 </Story>
@@ -71,7 +71,7 @@
 	<div class="flex justify-end">
 		<Dropdown align="right" trigger={menuTrigger} label="Menu">
 			<DropdownItem icon={Pencil}>Edit</DropdownItem>
-			<DropdownItem icon={Settings}>Settings</DropdownItem>
+			<DropdownItem icon={Gear}>Settings</DropdownItem>
 		</Dropdown>
 	</div>
 </Story>
@@ -79,9 +79,9 @@
 <Story name="Item states" asChild>
 	<Dropdown trigger={menuTrigger} label="Menu">
 		<DropdownItem>Plain item</DropdownItem>
-		<DropdownItem icon={Settings}>With icon</DropdownItem>
+		<DropdownItem icon={Gear}>With icon</DropdownItem>
 		<DropdownItem href="/">Link item</DropdownItem>
-		<DropdownItem icon={LogOut} danger>Danger item</DropdownItem>
+		<DropdownItem icon={SignOut} danger>Danger item</DropdownItem>
 	</Dropdown>
 </Story>
 
@@ -134,7 +134,7 @@
 >
 	<div class="flex justify-end">
 		<Dropdown align="right" trigger={menuTrigger} label="Menu" id="submenu-story">
-			<DropdownItem icon={Settings}>Settings</DropdownItem>
+			<DropdownItem icon={Gear}>Settings</DropdownItem>
 			<DropdownSubmenu label="About" icon={Info}>
 				<DropdownGroup label="Resources">
 					<DropdownItem>Blog</DropdownItem>
@@ -145,7 +145,7 @@
 					<DropdownItem>Privacy</DropdownItem>
 				</DropdownGroup>
 			</DropdownSubmenu>
-			<DropdownItem icon={LogOut} danger>Sign out</DropdownItem>
+			<DropdownItem icon={SignOut} danger>Sign out</DropdownItem>
 		</Dropdown>
 	</div>
 </Story>

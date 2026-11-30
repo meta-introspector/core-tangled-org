@@ -51,8 +51,8 @@
 	import InlineMarkdown from "#lib/components/ui/InlineMarkdown.svelte";
 	import { flushSync } from "svelte";
 	import type { Attachment } from "svelte/attachments";
-	import Mail from "$icon/mail";
-	import MailOpen from "$icon/mail-open";
+	import Envelope from "$icon/envelope";
+	import EnvelopeOpen from "$icon/envelope-open";
 	import { buttonIcon } from "#lib/components/ui/Button.svelte";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
@@ -180,9 +180,9 @@
 				onclick={toggle}
 			>
 				{#if notification.read}
-					<Mail class={buttonIcon({ size: "small" })} aria-hidden="true" />
+					<Envelope class={buttonIcon({ size: "small" })} aria-hidden="true" />
 				{:else}
-					<MailOpen class={buttonIcon({ size: "small" })} aria-hidden="true" />
+					<EnvelopeOpen class={buttonIcon({ size: "small" })} aria-hidden="true" />
 				{/if}
 			</button>
 		{/if}

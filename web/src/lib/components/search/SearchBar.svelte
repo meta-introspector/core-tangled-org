@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Search from "$icon/search";
+	import MagnifyingGlass from "$icon/magnifying-glass";
 	import Input from "#lib/components/ui/Input.svelte";
 
 	interface Props {
@@ -21,7 +21,7 @@
 		type="search"
 		bind:value={query}
 		{placeholder}
-		iconLeft={Search}
+		iconLeft={MagnifyingGlass}
 		class={mono ? "w-full typography-monospace-regular" : "w-full"}
 	/>
 </form>

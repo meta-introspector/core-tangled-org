@@ -1,5 +1,5 @@
 <script lang="ts">
-	import GitBranch from "$icon/git-branch";
+	import Branch from "$icon/branch";
 	import Github from "$icon/github";
 
 	interface Props {
@@ -18,7 +18,7 @@
 		},
 		{
 			value: "url",
-			icon: GitBranch,
+			icon: Branch,
 			title: "Git URL",
 			description: "Import any Git repository from an URL to your Tangled account."
 		}

@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import GitMerge from "$icon/git-merge";
-	import CircleCheck from "$icon/circle-check";
-	import Trash2 from "$icon/trash-2";
+	import Merge from "$icon/merge";
+	import IssueDone from "$icon/issue-done";
+	import Trash from "$icon/trash";
 	import SplitButton from "#lib/components/ui/SplitButton.svelte";
 
 	const { Story } = defineMeta({
@@ -11,8 +11,8 @@
 		tags: ["autodocs"],
 		args: {
 			options: [
-				{ label: "Rebase & merge", icon: GitMerge },
-				{ label: "Manually mark as merged", icon: CircleCheck }
+				{ label: "Rebase & merge", icon: Merge },
+				{ label: "Manually mark as merged", icon: IssueDone }
 			]
 		}
 	});
@@ -34,8 +34,8 @@
 	name="With a danger option"
 	args={{
 		options: [
-			{ label: "Rebase & merge", icon: GitMerge },
-			{ label: "Close without merging", icon: Trash2, danger: true }
+			{ label: "Rebase & merge", icon: Merge },
+			{ label: "Close without merging", icon: Trash, danger: true }
 		]
 	}}
 />

@@ -22,7 +22,7 @@
 <script lang="ts">
 	import { onMount, untrack } from "svelte";
 	import Check from "$icon/check";
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 	import Spinner from "#lib/components/ui/Spinner.svelte";
 	import { POP_DURATION, POP_EASING } from "#lib/motion/spring.ts";
 	import type { StepStatus } from "#lib/components/repo/pipelines/logs.ts";
@@ -66,7 +66,7 @@
 			style:--pop-duration="{POP_DURATION}ms"
 			style:--pop-easing={POP_EASING}
 		>
-			<X class="size-3.25" aria-hidden="true" />
+			<Cross class="size-3.25" aria-hidden="true" />
 		</span>
 	{:else if status === "active"}
 		<Spinner class={slots.spinner()} />

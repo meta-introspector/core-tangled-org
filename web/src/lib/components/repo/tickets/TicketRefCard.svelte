@@ -6,7 +6,7 @@
 	import Tag from "#lib/components/ui/Tag.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import User from "#lib/components/ui/User.svelte";
-	import MessageSquare from "$icon/message-square";
+	import Speech from "$icon/speech";
 	import { formatCount, plural } from "#lib/format.ts";
 
 	interface Props {
@@ -67,7 +67,7 @@
 				class="flex shrink-0 items-center gap-2xs typography-paragraph-regular text-foreground-muted"
 			>
 				{formatCount(ref.commentCount)}
-				<MessageSquare class="size-3" aria-hidden="true" />
+				<Speech class="size-3" aria-hidden="true" />
 				<span class="sr-only">{plural(ref.commentCount, "comment", "comments")}</span>
 			</span>
 		</span>

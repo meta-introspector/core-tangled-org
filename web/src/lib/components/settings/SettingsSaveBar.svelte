@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Button from "#lib/components/ui/Button.svelte";
-	import Save from "$icon/save";
-	import RotateCcw from "$icon/rotate-ccw";
+	import Floppy from "$icon/floppy";
+	import Undo from "$icon/undo";
 
 	interface Props {
 		dirty: boolean;
@@ -18,7 +18,7 @@
 		<div
 			class="order-last flex w-full items-center justify-between gap-md sm:order-0 sm:w-auto"
 		>
-			<Button icon={RotateCcw} onclick={onreset}>Reset</Button>
+			<Button icon={Undo} onclick={onreset}>Reset</Button>
 			<span
 				data-testid="unsavedChanges"
 				class="typography-paragraph-regular text-foreground-muted">Unsaved changes</span
@@ -27,7 +27,7 @@
 	{/if}
 	<Button
 		variant="primary"
-		icon={Save}
+		icon={Floppy}
 		disabled={!dirty || saving}
 		loading={saving}
 		onclick={onsave}>Save</Button

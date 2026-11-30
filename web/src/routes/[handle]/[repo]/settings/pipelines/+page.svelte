@@ -36,7 +36,7 @@
 	import SettingsSaveBar from "#lib/components/settings/SettingsSaveBar.svelte";
 	import DocsButton from "#lib/components/settings/DocsButton.svelte";
 	import Plus from "$icon/plus";
-	import Trash from "$icon/trash-2";
+	import Trash from "$icon/trash";
 
 	let { data } = $props();
 

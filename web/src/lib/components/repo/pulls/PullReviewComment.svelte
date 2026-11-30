@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Globe from "$icon/globe";
 	import Pencil from "$icon/pencil";
-	import Trash2 from "$icon/trash-2";
+	import Trash from "$icon/trash";
 	import type { Home } from "#lib/api/cob.ts";
 	import { didOf } from "#lib/api/syntax.ts";
 	import type { MarkdownMention } from "#lib/api/markupMentions.ts";
@@ -189,7 +189,7 @@
 							>Edit comment</DropdownItem
 						>
 						<DropdownItem
-							icon={Trash2}
+							icon={Trash}
 							danger={true}
 							disabled={deleting}
 							onclick={() => (deleteOpen = true)}

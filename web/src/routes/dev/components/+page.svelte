@@ -2,22 +2,23 @@
 	import type { Snippet } from "svelte";
 	import { resolve } from "$app/paths";
 	import ArrowRight from "$icon/arrow-right";
-	import BookMarked from "$icon/book-marked";
+	import Book from "$icon/book";
 	import ChevronDown from "$icon/chevron-down";
-	import CircleCheck from "$icon/circle-check";
-	import GitFork from "$icon/git-fork";
-	import GitMerge from "$icon/git-merge";
+	import IssueDone from "$icon/issue-done";
+	import ForkIcon from "$icon/fork";
+	import Merge from "$icon/merge";
 	import Hash from "$icon/hash";
 	import Inbox from "$icon/inbox";
-	import LogOut from "$icon/log-out";
+	import SignOut from "$icon/sign-out";
 	import Pencil from "$icon/pencil";
 	import Plus from "$icon/plus";
 	import Rss from "$icon/rss";
-	import Search from "$icon/search";
-	import Settings from "$icon/settings";
-	import SquareChartGantt from "$icon/square-chart-gantt";
+	import MagnifyingGlass from "$icon/magnifying-glass";
+	import Gear from "$icon/gear";
+	import OverviewIcon from "$icon/overview";
 	import Star from "$icon/star";
-	import Trash2 from "$icon/trash-2";
+	import StarFill from "$icon/star-fill";
+	import Trash from "$icon/trash";
 	import TriangleAlert from "$icon/triangle-alert";
 	import bonesRadioLoadingRow from "#lib/bones/bones-radio--loading-row.bones.json";
 	import ActorInput from "#lib/components/ui/ActorInput.svelte";
@@ -98,8 +99,8 @@
 	];
 
 	const tabs = [
-		{ id: "overview", label: "Overview", icon: SquareChartGantt, href: "#tabs" },
-		{ id: "repos", label: "Repositories", icon: BookMarked, count: 12, href: "#tabs" },
+		{ id: "overview", label: "Overview", icon: OverviewIcon, href: "#tabs" },
+		{ id: "repos", label: "Repositories", icon: Book, count: 12, href: "#tabs" },
 		{ id: "starred", label: "Starred", icon: Star, count: 3, href: "#tabs" }
 	];
 
@@ -225,7 +226,7 @@
 {#snippet button()}
 	<div class="grid gap-sm">
 		<Button>Create repository</Button>
-		<Button variant="primary" icon={GitFork}>Fork</Button>
+		<Button variant="primary" icon={ForkIcon}>Fork</Button>
 		<Button variant="ghost" icon={Star}>Star</Button>
 	</div>
 {/snippet}
@@ -298,7 +299,7 @@
 			<Button icon={Plus} aria-label="New issue" />
 		</Tooltip>
 		<Tooltip content="Settings" side="bottom">
-			<Button icon={Settings} aria-label="Settings" />
+			<Button icon={Gear} aria-label="Settings" />
 		</Tooltip>
 	</div>
 {/snippet}
@@ -311,8 +312,8 @@
 {#snippet dropdown()}
 	<Dropdown variant="button" trigger={actionsTrigger} label="Actions">
 		<DropdownItem icon={Pencil}>Edit</DropdownItem>
-		<DropdownItem icon={Settings}>Settings</DropdownItem>
-		<DropdownItem icon={LogOut} danger>Sign out</DropdownItem>
+		<DropdownItem icon={Gear}>Settings</DropdownItem>
+		<DropdownItem icon={SignOut} danger>Sign out</DropdownItem>
 	</Dropdown>
 {/snippet}
 
@@ -475,9 +476,9 @@
 	<SplitButton
 		variant="primary"
 		options={[
-			{ label: "Rebase & merge", icon: GitMerge },
-			{ label: "Manually mark as merged", icon: CircleCheck },
-			{ label: "Close without merging", icon: Trash2, danger: true }
+			{ label: "Rebase & merge", icon: Merge },
+			{ label: "Manually mark as merged", icon: IssueDone },
+			{ label: "Close without merging", icon: Trash, danger: true }
 		]}
 	/>
 {/snippet}
@@ -629,7 +630,7 @@
 				<Star class={cls} />
 			{/snippet}
 			{#snippet onIcon(cls)}
-				<Star class={[cls, "[&_path]:fill-current"]} />
+				<StarFill class={cls} />
 			{/snippet}
 			{#snippet err(cls)}
 				<TriangleAlert class={cls} />
@@ -709,10 +710,10 @@
 
 {#snippet buttonCard()}
 	<div class="grid w-full gap-xs">
-		<ButtonCard icon={Settings} title="Settings" description="Manage this repository" />
+		<ButtonCard icon={Gear} title="Settings" description="Manage this repository" />
 		<ButtonCard
 			variant="ghost"
-			icon={GitFork}
+			icon={ForkIcon}
 			title="Fork"
 			description="Copy to your account"
 		/>
@@ -720,7 +721,7 @@
 {/snippet}
 
 {#snippet listSearch()}
-	<Input size="small" iconLeft={Search} placeholder="Filter" class="w-full" />
+	<Input size="small" iconLeft={MagnifyingGlass} placeholder="Filter" class="w-full" />
 {/snippet}
 
 {#snippet listTrailing()}

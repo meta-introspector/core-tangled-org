@@ -2,7 +2,7 @@
 	import type { Did } from "@atcute/lexicons/syntax";
 	import Globe from "$icon/globe";
 	import Pencil from "$icon/pencil";
-	import Trash2 from "$icon/trash-2";
+	import Trash from "$icon/trash";
 	import { deleteComment, eraseComment } from "#lib/api/comment.ts";
 	import { cobRefOf, PDS, type Home } from "#lib/api/cob.ts";
 	import { atUriOf, recordKeyOf } from "#lib/api/syntax.ts";
@@ -138,7 +138,7 @@
 					Edit {noun}
 				</DropdownItem>
 				<DropdownItem
-					icon={Trash2}
+					icon={Trash}
 					danger={true}
 					disabled={deleteSelected.loading &&
 						deleteSelected.args?.[0].uri === comment.uri}

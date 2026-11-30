@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import Search from "$icon/search";
-	import Mail from "$icon/mail";
+	import MagnifyingGlass from "$icon/magnifying-glass";
+	import Envelope from "$icon/envelope";
 	import Tag from "$icon/tag";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
@@ -66,8 +66,8 @@
 <Story name="Error" args={{ error: true, value: "Invalid value" }} />
 <Story name="Disabled" args={{ disabled: true, value: "Can't edit this" }} />
 <Story name="Loading" args={{ loading: true, value: "Checking..." }} />
-<Story name="With left icon" args={{ iconLeft: Search, placeholder: "Search" }} />
-<Story name="With right icon" args={{ iconRight: Mail, placeholder: "you@example.com" }} />
+<Story name="With left icon" args={{ iconLeft: MagnifyingGlass, placeholder: "Search" }} />
+<Story name="With right icon" args={{ iconRight: Envelope, placeholder: "you@example.com" }} />
 
 <Story name="Sizes" asChild>
 	<div class="flex items-center gap-sm">
@@ -80,9 +80,9 @@
 <!-- the icon rides the size variant's gap, as in Button. -->
 <Story name="Icon sizes" asChild>
 	<div class="flex items-center gap-sm">
-		<Input size="small" iconLeft={Search} placeholder="Small" />
-		<Input size="regular" iconLeft={Search} placeholder="Regular" />
-		<Input size="large" iconLeft={Search} placeholder="Large" />
+		<Input size="small" iconLeft={MagnifyingGlass} placeholder="Small" />
+		<Input size="regular" iconLeft={MagnifyingGlass} placeholder="Regular" />
+		<Input size="large" iconLeft={MagnifyingGlass} placeholder="Large" />
 	</div>
 </Story>
 
@@ -118,7 +118,7 @@
 		<Input
 			rich
 			bind:tags={filters}
-			iconLeft={Search}
+			iconLeft={MagnifyingGlass}
 			label="Filters"
 			placeholder="Filter issues"
 			commitOn={["enter", "comma"]}

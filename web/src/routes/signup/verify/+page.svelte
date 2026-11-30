@@ -15,9 +15,9 @@
 	import Input from "#lib/components/ui/Input.svelte";
 	import Field from "#lib/components/ui/Field.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
-	import LogIn from "$icon/log-in";
-	import UserPlus from "$icon/user-plus";
-	import Link from "$icon/link";
+	import SignIn from "$icon/sign-in";
+	import PersonPlus from "$icon/person-plus";
+	import LinkIcon from "$icon/link";
 	import { pingIndexNow } from "#lib/api/indexnow.ts";
 	import { getAuth, handleResolver } from "#lib/auth.svelte.ts";
 	import { DidNotFoundError } from "@atcute/identity-resolver";
@@ -250,7 +250,7 @@
 				<ErrorAlert label={signIn.error} />
 				<Button
 					onclick={() => done && signIn.run({ did: done.did, handle: done.handle })}
-					icon={LogIn}
+					icon={SignIn}
 					loading={signIn.loading}
 					class="w-full typography-paragraph-large"
 				>
@@ -273,7 +273,7 @@
 			<Button
 				href={appPath("/signup")}
 				variant="primary"
-				icon={Link}
+				icon={LinkIcon}
 				class="w-full typography-paragraph-large"
 			>
 				Get a new link
@@ -358,7 +358,7 @@
 				<Button
 					type="submit"
 					variant="primary"
-					icon={UserPlus}
+					icon={PersonPlus}
 					loading={submit.loading}
 					spinnerClass="size-4"
 					aria-label={submit.loading ? "Creating account" : undefined}

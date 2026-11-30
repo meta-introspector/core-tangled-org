@@ -19,11 +19,11 @@
 	import OrganizationAvatar from "#routes/[handle]/settings/OrganizationAvatar.svelte";
 	import OrganizationHandle from "#routes/[handle]/settings/OrganizationHandle.svelte";
 	import OrganizationProfileTab from "#routes/[handle]/settings/OrganizationProfileTab.svelte";
-	import User from "$icon/user-round";
-	import Volleyball from "$icon/volleyball";
-	import Spool from "$icon/spool";
+	import Person from "$icon/person";
+	import Knot from "$icon/knot";
+	import Spindle from "$icon/spindle";
 	import Globe from "$icon/globe";
-	import Users from "$icon/users";
+	import People from "$icon/people";
 
 	interface Props {
 		identity: { did: Did; handle: Handle };
@@ -47,11 +47,11 @@
 
 	const base = $derived(`/${profileIdentifier(identity.handle, identity.did)}?tab=settings`);
 	const items: SettingsNavItem[] = $derived([
-		{ id: "profile", label: "Profile", href: base, icon: User },
-		{ id: "knots", label: "Knots", href: `${base}&section=knots`, icon: Volleyball },
-		{ id: "spindles", label: "Spindles", href: `${base}&section=spindles`, icon: Spool },
+		{ id: "profile", label: "Profile", href: base, icon: Person },
+		{ id: "knots", label: "Knots", href: `${base}&section=knots`, icon: Knot },
+		{ id: "spindles", label: "Spindles", href: `${base}&section=spindles`, icon: Spindle },
 		{ id: "sites", label: "Sites", href: `${base}&section=sites`, icon: Globe },
-		{ id: "members", label: "Members", href: `${base}&section=members`, icon: Users }
+		{ id: "members", label: "Members", href: `${base}&section=members`, icon: People }
 	]);
 
 	const section = $derived(page.url.searchParams.get("section") ?? "profile");

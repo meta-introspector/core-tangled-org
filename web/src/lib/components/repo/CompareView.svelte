@@ -4,8 +4,8 @@
 	import { resolve } from "$app/paths";
 	import type { Did } from "@atcute/lexicons/syntax";
 	import ArrowLeft from "$icon/arrow-left";
-	import ArrowLeftRight from "$icon/arrow-left-right";
-	import GitPullRequestCreate from "$icon/git-pull-request-create";
+	import SwapIcon from "$icon/swap";
+	import PullPlus from "$icon/pull-plus";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { gitTarget } from "#lib/api/gitclient.ts";
 	import { formatPatchUrl } from "#lib/api/knotmirror.ts";
@@ -175,18 +175,14 @@
 			<div class="flex h-8 items-center gap-xs sm:ml-auto">
 				<Button
 					variant="ghost"
-					icon={ArrowLeftRight}
+					icon={SwapIcon}
 					disabled={!compare.base || !compare.head}
 					onclick={() => navigate(compare.head, compare.base)}
 				>
 					Swap
 				</Button>
 				{#if pullHref}
-					<Button
-						variant="primary"
-						icon={GitPullRequestCreate}
-						href={resolve(pullHref as "/")}
-					>
+					<Button variant="primary" icon={PullPlus} href={resolve(pullHref as "/")}>
 						Create pull request
 					</Button>
 				{/if}

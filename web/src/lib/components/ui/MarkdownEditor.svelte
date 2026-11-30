@@ -73,7 +73,7 @@
 		KeyboardEventHandler
 	} from "svelte/elements";
 	import ChevronDown from "$icon/chevron-down";
-	import List from "$icon/list";
+	import ListIcon from "$icon/list";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Dropdown from "#lib/components/ui/Dropdown.svelte";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
@@ -520,7 +520,7 @@
 									onOpenChange={(open) => (listOpen = open)}
 								>
 									{#snippet trigger()}
-										<List class="size-3 shrink-0" aria-hidden="true" />
+										<ListIcon class="size-3 shrink-0" aria-hidden="true" />
 										<ChevronDown class="size-3 shrink-0" aria-hidden="true" />
 									{/snippet}
 									{@render listItems()}

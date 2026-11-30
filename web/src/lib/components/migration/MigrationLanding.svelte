@@ -2,10 +2,10 @@
 	import { refreshAll } from "$app/navigation";
 	import { page } from "$app/state";
 	import ArrowRight from "$icon/arrow-right";
-	import LogIn from "$icon/log-in";
-	import LogOut from "$icon/log-out";
-	import RotateCcw from "$icon/rotate-ccw";
-	import X from "$icon/x";
+	import SignIn from "$icon/sign-in";
+	import SignOut from "$icon/sign-out";
+	import Undo from "$icon/undo";
+	import Cross from "$icon/cross";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { createAction } from "#lib/action.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
@@ -164,7 +164,7 @@
 			{#if needsGrant}
 				<Button
 					variant="primary"
-					icon={LogIn}
+					icon={SignIn}
 					loading={reauthorize.loading}
 					onclick={reauthorize.run}
 				>
@@ -173,7 +173,7 @@
 			{:else}
 				<Button
 					variant={migrate.error ? "danger" : "primary"}
-					icon={migrate.error ? RotateCcw : ArrowRight}
+					icon={migrate.error ? Undo : ArrowRight}
 					loading={migrate.loading}
 					disabled={!auth.agent}
 					onclick={() => migrate.run()}
@@ -183,13 +183,13 @@
 			{/if}
 			<Button
 				variant="ghost"
-				icon={X}
+				icon={Cross}
 				disabled={!auth.agent || migrate.loading}
 				onclick={() => (confirmSkip = true)}
 			>
 				Skip migration
 			</Button>
-			<Button variant="ghost" icon={LogOut} disabled={migrate.loading} onclick={onSignOut}>
+			<Button variant="ghost" icon={SignOut} disabled={migrate.loading} onclick={onSignOut}>
 				Sign out
 			</Button>
 		</div>

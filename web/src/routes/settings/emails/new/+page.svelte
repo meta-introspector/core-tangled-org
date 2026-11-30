@@ -12,7 +12,7 @@
 	import FormRow from "#lib/components/settings/FormRow.svelte";
 	import FormActions from "#lib/components/settings/FormActions.svelte";
 	import Send from "$icon/send";
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 	import Check from "$icon/check";
 
 	const auth = getAuth();
@@ -68,7 +68,7 @@
 		<ErrorAlert label={send.error} />
 
 		<FormActions>
-			<Button href="/settings/emails" icon={X}>Cancel</Button>
+			<Button href="/settings/emails" icon={Cross}>Cancel</Button>
 			<Button
 				variant="primary"
 				icon={Send}

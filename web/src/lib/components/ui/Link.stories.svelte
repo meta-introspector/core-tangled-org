@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import ArrowRight from "$icon/arrow-right";
-	import ExternalLink from "$icon/external-link";
+	import ArrowUpRight from "$icon/arrow-up-right";
 	import Link from "#lib/components/ui/Link.svelte";
 
 	const { Story } = defineMeta({
@@ -34,7 +34,7 @@
 <Story name="Small" args={{ size: "small" }}>Small link</Story>
 <Story name="Disabled" args={{ disabled: true }}>Link</Story>
 
-<Story name="Icon left" args={{ iconLeft: ExternalLink }}>Open in new tab</Story>
+<Story name="Icon left" args={{ iconLeft: ArrowUpRight }}>Open in new tab</Story>
 <Story name="Icon right" args={{ iconRight: ArrowRight }}>Continue</Story>
 
 <Story name="Href" args={{ href: "/" }}>Go home</Story>

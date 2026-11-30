@@ -17,14 +17,14 @@
 
 <script lang="ts">
 	import { onMount } from "svelte";
-	import Code from "$icon/code";
+	import CodeIcon from "$icon/code";
 	import ArrowUp from "$icon/arrow-up";
 	import Eye from "$icon/eye";
 	import Pin from "$icon/pin";
-	import EyeFilled from "#lib/components/icons/EyeFilled.svelte";
-	import PinFilled from "#lib/components/icons/PinFilled.svelte";
+	import EyeActive from "$icon/eye-active";
+	import PinFill from "$icon/pin-fill";
 	import ImagePlus from "$icon/image-plus";
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 	import type { PendingImage } from "#lib/api/markupBlobs.ts";
 	import type { MarkdownMention } from "#lib/api/markupMentions.ts";
 	import { applyEdit, insertInline } from "#lib/components/ui/markdownFormat.ts";
@@ -150,7 +150,7 @@
 {#snippet pin()}
 	{@render toggle(
 		Pin,
-		PinFilled,
+		PinFill,
 		pinLabel,
 		pinToCommit,
 		() => (pinToCommit = !pinToCommit),
@@ -163,7 +163,7 @@
 		<div class="flex shrink-0 items-center gap-3xs">
 			{@render toggle(
 				Eye,
-				EyeFilled,
+				EyeActive,
 				"Preview",
 				preview,
 				() => (preview = !preview),
@@ -251,7 +251,10 @@
 				{#each references as reference (reference.key)}
 					{@const range = referenceRange(reference.lines)}
 					<li class="flex h-10 items-center gap-xs px-1.5 typography-paragraph-small">
-						<Code class="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
+						<CodeIcon
+							class="size-3.5 shrink-0 text-foreground-subtle"
+							aria-hidden="true"
+						/>
 						<span class="min-w-0 truncate text-foreground-default">
 							{reference.path}
 						</span>
@@ -262,7 +265,7 @@
 							<Button
 								variant="ghost"
 								size="small"
-								icon={X}
+								icon={Cross}
 								class="ml-auto size-9 text-foreground-muted"
 								aria-label="Remove {reference.path}"
 								{disabled}

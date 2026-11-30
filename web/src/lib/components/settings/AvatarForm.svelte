@@ -10,10 +10,10 @@
 	import SettingsList from "#lib/components/settings/SettingsList.svelte";
 	import FormRow from "#lib/components/settings/FormRow.svelte";
 	import FormActions from "#lib/components/settings/FormActions.svelte";
-	import Image from "$icon/image";
+	import ImageIcon from "$icon/image";
 	import Upload from "$icon/upload";
-	import Trash from "$icon/trash-2";
-	import X from "$icon/x";
+	import Trash from "$icon/trash";
+	import Cross from "$icon/cross";
 
 	interface Props {
 		backHref: string;
@@ -73,7 +73,7 @@
 					class="hidden"
 					onchange={(e) => (file = e.currentTarget.files?.[0] ?? null)}
 				/>
-				<Button icon={Image} onclick={() => input?.click()}>Browse…</Button>
+				<Button icon={ImageIcon} onclick={() => input?.click()}>Browse…</Button>
 			</div>
 		</FormRow>
 	</SettingsList>
@@ -90,7 +90,7 @@
 				Remove avatar
 			</Button>
 		{/snippet}
-		<Button href={resolve(backHref as "/")} icon={X}>Cancel</Button>
+		<Button href={resolve(backHref as "/")} icon={Cross}>Cancel</Button>
 		<Button
 			data-testid="uploadAvatar"
 			variant="primary"

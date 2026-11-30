@@ -1,5 +1,5 @@
 <script lang="ts">
-	import ShieldCheck from "$icon/shield-check";
+	import SealCheck from "$icon/seal-check";
 	import type { VerifiedSignature } from "#lib/components/repo/commitSignature.ts";
 	import CopyButton from "#lib/components/ui/CopyButton.svelte";
 	import Tooltip from "#lib/components/ui/Tooltip.svelte";
@@ -48,7 +48,7 @@
 	>
 		<span class="flex items-center gap-2xs">
 			{#if signature}
-				<ShieldCheck class="size-3.5 shrink-0" aria-hidden="true" />
+				<SealCheck class="size-3.5 shrink-0" aria-hidden="true" />
 			{/if}
 			{#if shortChangeId && changeId}
 				<RevId id={changeId} kind="change-id" ids={changeIds} />

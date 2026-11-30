@@ -1,6 +1,6 @@
 <script lang="ts">
 	import Inbox from "$icon/inbox";
-	import GitPullRequest from "$icon/git-pull-request";
+	import Pull from "$icon/pull";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import { listRows } from "#lib/components/ui/ListPanel.svelte";
 	import TicketCard from "#lib/components/repo/tickets/TicketCard.svelte";
@@ -35,7 +35,7 @@
 </script>
 
 {#if tickets.length === 0}
-	<EmptyState message={emptyMessage} icon={isPull ? GitPullRequest : Inbox} border={false} />
+	<EmptyState message={emptyMessage} icon={isPull ? Pull : Inbox} border={false} />
 {:else}
 	<div class={listRows}>
 		{#each tickets as ticket (ticket.rkey)}

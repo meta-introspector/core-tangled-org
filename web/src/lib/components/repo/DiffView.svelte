@@ -3,17 +3,17 @@
 		"@max-[42rem]/toolbar:w-[calc(1.75rem-var(--seg-inset,0px))] @max-[42rem]/toolbar:px-0";
 	const pressedClass =
 		"bg-background-info-subtle text-foreground-info-strong inset-ring inset-ring-foreground-info hover:bg-background-info-subtle-hover hover:inset-ring-foreground-info-strong forced-colors:outline forced-colors:-outline-offset-1";
-	import FileDiff from "$icon/file-diff";
+	import DiffIcon from "$icon/diff";
 	import FileCode from "$icon/file-code";
-	import FileDown from "$icon/file-down";
+	import DownloadIcon from "$icon/download";
 	import PanelLeftClose from "$icon/panel-left-close";
-	import ListTree from "$icon/list-tree";
-	import LoaderCircle from "$icon/loader-circle";
-	import SquareSplitHorizontal from "$icon/square-split-horizontal";
-	import SquareSplitVertical from "$icon/square-split-vertical";
-	import FoldVertical from "$icon/fold-vertical";
-	import UnfoldVertical from "$icon/unfold-vertical";
-	import Search from "$icon/search";
+	import TreeIcon from "$icon/tree";
+	import Spinner from "$icon/spinner";
+	import DiffSplit from "$icon/diff-split";
+	import DiffUnified from "$icon/diff-unified";
+	import Fold from "$icon/fold";
+	import Unfold from "$icon/unfold";
+	import MagnifyingGlass from "$icon/magnifying-glass";
 	import { prefersReducedMotion } from "svelte/motion";
 	import { MediaQuery } from "svelte/reactivity";
 	import { fade } from "svelte/transition";
@@ -30,7 +30,7 @@
 	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
 	import Modal from "#lib/components/ui/Modal.svelte";
-	import TextWrap from "$icon/text-wrap";
+	import WrapIcon from "$icon/wrap";
 	import DiffFileTree from "#lib/components/repo/DiffFileTree.svelte";
 	import DiffStatPill from "#lib/components/repo/DiffStatPill.svelte";
 	import DiffFiles from "#lib/components/repo/DiffFiles.svelte";
@@ -157,13 +157,13 @@
 			triggerClass={iconOnlyNarrow}
 		>
 			{#snippet trigger()}
-				<FileDown class={buttonIcon({ size })} aria-hidden="true" />
+				<DownloadIcon class={buttonIcon({ size })} aria-hidden="true" />
 				<span class="hidden @min-[42rem]/toolbar:inline">Download commit</span>
 			{/snippet}
 			<DropdownItem href={downloadUrls.patch as "/"} data-sveltekit-reload icon={FileCode}
 				>As a patch file</DropdownItem
 			>
-			<DropdownItem href={downloadUrls.diff as "/"} data-sveltekit-reload icon={FileDiff}
+			<DropdownItem href={downloadUrls.diff as "/"} data-sveltekit-reload icon={DiffIcon}
 				>As a diff file</DropdownItem
 			>
 		</Dropdown>
@@ -179,7 +179,7 @@
 		{#each ["unified", "split"] as const as style (style)}
 			<Segment
 				value={style}
-				icon={style === "split" ? SquareSplitHorizontal : SquareSplitVertical}
+				icon={style === "split" ? DiffSplit : DiffUnified}
 				title="{style === 'split' ? 'Split' : 'Unified'} diff"
 				data-sveltekit-replacestate
 				data-sveltekit-reset="false"
@@ -283,7 +283,7 @@
 						<div class="flex items-center gap-xs">
 							{@render download("regular")}
 							<Button
-								icon={ListTree}
+								icon={TreeIcon}
 								disabled={!diff}
 								onclick={() => (treeSheetOpen = true)}
 							>
@@ -294,19 +294,19 @@
 					<div class="flex items-center gap-xs">
 						{@render styleSwitch("regular", "")}
 						<Button
-							icon={allOpen ? FoldVertical : UnfoldVertical}
+							icon={allOpen ? Fold : Unfold}
 							title={allOpen ? "Collapse all" : "Expand all"}
 							onclick={() => setAllOpen(!allOpen)}
 						/>
 						{#if searchable}
 							<Button
-								icon={Search}
+								icon={MagnifyingGlass}
 								title="Find in diff"
 								onclick={() => finder.show()}
 							/>
 						{/if}
 						<Button
-							icon={TextWrap}
+							icon={WrapIcon}
 							title="Wrap lines"
 							aria-pressed={wrap}
 							class={wrap ? `ml-auto ${pressedClass}` : "ml-auto"}
@@ -324,7 +324,7 @@
 						{#if !treeOpen}
 							<Button
 								title="Expand file tree"
-								icon={ListTree}
+								icon={TreeIcon}
 								onclick={() => (treeOpen = true)}
 								variant="ghost"
 								size="small"
@@ -348,7 +348,7 @@
 					</div>
 					<div class="flex items-center gap-xs">
 						<Button
-							icon={allOpen ? FoldVertical : UnfoldVertical}
+							icon={allOpen ? Fold : Unfold}
 							title={allOpen ? "Collapse lines" : "Expand lines"}
 							onclick={() => setAllOpen(!allOpen)}
 							variant="ghost"
@@ -361,7 +361,7 @@
 						</Button>
 						{@render download("small")}
 						<Button
-							icon={TextWrap}
+							icon={WrapIcon}
 							title="Wrap lines"
 							aria-pressed={wrap}
 							onclick={() => (wrap = !wrap)}
@@ -434,7 +434,7 @@
 					<div
 						class="mb-xs flex min-h-32 items-center justify-center text-foreground-subtle"
 					>
-						<LoaderCircle class="inline-flex size-4 animate-spin" aria-hidden="true" />
+						<Spinner class="inline-flex size-4 animate-spin" aria-hidden="true" />
 					</div>
 				{/if}
 			</div>

@@ -14,8 +14,8 @@
 	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
 	import DocsButton from "#lib/components/settings/DocsButton.svelte";
 	import Plus from "$icon/plus";
-	import Trash from "$icon/trash-2";
-	import Server from "$icon/server";
+	import Trash from "$icon/trash";
+	import Knot from "$icon/knot";
 
 	const auth = getAuth();
 
@@ -63,7 +63,7 @@
 	{:else if loaded.data}
 		<SettingsList>
 			{#each loaded.data as knot (knot)}
-				<SettingsRow icon={Server} title={knot} stack>
+				<SettingsRow icon={Knot} title={knot} stack>
 					<Button
 						data-host={knot}
 						variant="destructive"

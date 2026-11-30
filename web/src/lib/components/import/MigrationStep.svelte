@@ -18,9 +18,9 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import ArrowRight from "$icon/arrow-right";
-	import CircleUserRound from "$icon/circle-user-round";
-	import RotateCcw from "$icon/rotate-ccw";
-	import UserKey from "$icon/user-key";
+	import Person from "$icon/person";
+	import Undo from "$icon/undo";
+	import Identity from "$icon/identity";
 	import { grantRefused, migrationRunning } from "#lib/api/migrator.ts";
 	import { plural } from "#lib/format.ts";
 	import Button from "#lib/components/ui/Button.svelte";
@@ -161,7 +161,7 @@
 						{#if needsGrant(item) && onAuthorize}
 							<Button
 								size="small"
-								icon={UserKey}
+								icon={Identity}
 								aria-describedby={errorId}
 								onclick={onAuthorize}
 							>
@@ -170,7 +170,7 @@
 						{:else if failed && onRetry}
 							<Button
 								size="small"
-								icon={RotateCcw}
+								icon={Undo}
 								disabled={submitting}
 								aria-describedby={errorId}
 								onclick={() => onRetry(item)}
@@ -184,13 +184,13 @@
 		</div>
 		<div class="mt-md flex flex-wrap justify-end gap-xs">
 			{#if onAuthorize && !rowAuthorize}
-				<Button icon={UserKey} onclick={onAuthorize}>Authorize the migrator</Button>
+				<Button icon={Identity} onclick={onAuthorize}>Authorize the migrator</Button>
 			{/if}
 			<Button
 				href={userHandle
 					? (resolve(`/${userHandle}?tab=repos` as "/") as `/${string}`)
 					: undefined}
-				icon={CircleUserRound}
+				icon={Person}
 			>
 				All my repositories<ArrowRight class="size-4" aria-hidden="true" />
 			</Button>

@@ -4,7 +4,7 @@
 	import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 	import { installFetch } from "#storybook/installFetch.ts";
 	import { knotOf } from "#lib/api/syntax.ts";
-	import MessageSquarePlus from "$icon/message-square-plus";
+	import SpeechPlus from "$icon/speech-plus";
 	import Pencil from "$icon/pencil";
 	import CommentEditor from "#lib/components/comment/CommentEditor.svelte";
 	import {
@@ -79,7 +79,7 @@
 			rows: 4,
 			placeholder: "Add to the discussion. Markdown is supported.",
 			submitLabel: "Comment",
-			submitIcon: MessageSquarePlus,
+			submitIcon: SpeechPlus,
 			target: PDS
 		}
 	});

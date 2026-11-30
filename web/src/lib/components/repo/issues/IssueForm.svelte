@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import type { Did } from "@atcute/lexicons/syntax";
-	import CirclePlus from "$icon/circle-plus";
+	import Plus from "$icon/plus";
 	import Pencil from "$icon/pencil";
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 	import { page } from "$app/state";
 	import { createTicket, editTicket } from "#lib/api/ticket.ts";
 	import { cobTarget } from "#lib/api/repo.ts";
@@ -84,7 +84,7 @@
 	let pending = $state<PendingImage[]>([]);
 	let editor: ReturnType<typeof MarkdownEditor>;
 	const submitText = $derived(submitLabel ?? (mode === "edit" ? "Save" : "Create issue"));
-	const submitIcon = $derived(mode === "edit" ? Pencil : CirclePlus);
+	const submitIcon = $derived(mode === "edit" ? Pencil : Plus);
 
 	// the knot can save the issue while bobbin times out, so a retry edits instead of creating
 	let created: { saved: CobRecord<TicketRecord>; title: string; body: string } | undefined;
@@ -185,7 +185,13 @@
 				class="mr-auto"
 			/>
 		{/if}
-		<Button type="button" variant="default" icon={X} disabled={save.loading} onclick={oncancel}>
+		<Button
+			type="button"
+			variant="default"
+			icon={Cross}
+			disabled={save.loading}
+			onclick={oncancel}
+		>
 			Cancel
 		</Button>
 		<Button

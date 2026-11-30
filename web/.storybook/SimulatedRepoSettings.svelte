@@ -8,9 +8,9 @@
 	import Bones from "#lib/components/ui/Bones.svelte";
 	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import { settle, stream, endNavigation } from "#lib/api/load.ts";
-	import SlidersHorizontal from "$icon/sliders-horizontal";
-	import UsersRound from "$icon/users-round";
-	import Layers from "$icon/layers";
+	import Sliders from "$icon/sliders";
+	import People from "$icon/people";
+	import Pipeline from "$icon/pipeline";
 
 	let activeTab = $state("general");
 	let loadDelay = $state(600); // ms
@@ -28,9 +28,9 @@
 	});
 
 	const items = [
-		{ id: "general", label: "General", href: "#general", icon: SlidersHorizontal },
-		{ id: "access", label: "Access", href: "#access", icon: UsersRound },
-		{ id: "pipelines", label: "Pipelines", href: "#pipelines", icon: Layers }
+		{ id: "general", label: "General", href: "#general", icon: Sliders },
+		{ id: "access", label: "Access", href: "#access", icon: People },
+		{ id: "pipelines", label: "Pipelines", href: "#pipelines", icon: Pipeline }
 	];
 
 	function log(msg: string) {

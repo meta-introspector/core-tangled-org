@@ -1,9 +1,9 @@
 <script lang="ts">
 	import FileWarning from "$icon/file-warning";
-	import ShieldCheck from "$icon/shield-check";
+	import SealCheck from "$icon/seal-check";
 	import TriangleAlert from "$icon/triangle-alert";
 	import Workflow from "$icon/workflow";
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 	import { createAction } from "#lib/action.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
@@ -40,7 +40,7 @@
 <Modal
 	bind:open
 	title={approved ? "CI approved" : "Approve CI"}
-	titleIcon={approved ? ShieldCheck : TriangleAlert}
+	titleIcon={approved ? SealCheck : TriangleAlert}
 	description={approved
 		? "The pipeline is starting. Its status shows on the pull's commits."
 		: changed
@@ -71,13 +71,18 @@
 		{#if approved}
 			<Button class="flex-1" onclick={() => (open = false)}>Close</Button>
 		{:else}
-			<Button class="flex-1" icon={X} disabled={run.loading} onclick={() => (open = false)}>
+			<Button
+				class="flex-1"
+				icon={Cross}
+				disabled={run.loading}
+				onclick={() => (open = false)}
+			>
 				Cancel
 			</Button>
 			<Button
 				variant="primary"
 				class="flex-1"
-				icon={ShieldCheck}
+				icon={SealCheck}
 				loading={run.loading}
 				onclick={() => run.run()}
 			>

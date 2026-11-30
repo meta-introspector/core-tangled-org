@@ -13,14 +13,14 @@
 	import { resolve } from "$app/paths";
 	import ChevronUp from "$icon/chevron-up";
 	import ChevronDown from "$icon/chevron-down";
-	import FileDiff from "$icon/file-diff";
-	import Layers from "$icon/layers";
+	import DiffIcon from "$icon/diff";
+	import Pipeline from "$icon/pipeline";
 	import TriangleAlert from "$icon/triangle-alert";
 	import ArrowDown from "$icon/arrow-down";
-	import IterationCcw from "$icon/iteration-ccw";
+	import Round from "$icon/round";
 	import PanelRightClose from "$icon/panel-right-close";
-	import PanelTop from "$icon/panel-top";
-	import MessagesSquare from "$icon/messages-square";
+	import PanelTopOpen from "$icon/panel-top-open";
+	import Speech from "$icon/speech";
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 	import { ClientResponseError, createBobbinClient } from "#lib/api/client.ts";
 	import { httpStatusFor } from "#lib/api/load.ts";
@@ -79,13 +79,13 @@
 	import { uploadPending, type PendingImage } from "#lib/api/markupBlobs.ts";
 	import OlderComments from "#lib/components/comment/OlderComments.svelte";
 	import type { CommentPage, CommentView } from "#lib/components/comment/comments.ts";
-	import RotateCcw from "$icon/rotate-ccw";
+	import Undo from "$icon/undo";
 	import Button, { buttonIcon } from "#lib/components/ui/Button.svelte";
 	import Dropdown from "#lib/components/ui/Dropdown.svelte";
 	import Toggle from "#lib/components/ui/Toggle.svelte";
 	import SettingsList from "#lib/components/settings/SettingsList.svelte";
 	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
-	import ListFilter from "$icon/list-filter";
+	import FilterIcon from "$icon/filter";
 	import Segment from "#lib/components/ui/Segment.svelte";
 	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
 	import EntitySubscribeButton from "#lib/components/repo/EntitySubscribeButton.svelte";
@@ -641,9 +641,9 @@
 	const barOffset = $derived(barShown ? BAR_HEIGHT : 0);
 	const panelDuration = $derived(prefersReducedMotion.current ? 0 : RAIL_DURATION);
 	const tabs = [
-		{ id: "comments", label: "Comments", icon: MessagesSquare },
-		{ id: "commits", label: "Commits", icon: Layers },
-		{ id: "files", label: "Files", icon: FileDiff }
+		{ id: "comments", label: "Comments", icon: Speech },
+		{ id: "commits", label: "Commits", icon: Pipeline },
+		{ id: "files", label: "Files", icon: DiffIcon }
 	] as const;
 	let tab = $state<(typeof tabs)[number]["id"]>("comments");
 	let versionSheetOpen = $state(false);
@@ -1140,7 +1140,7 @@
 
 {#snippet pullMenuItems()}
 	<DropdownToggle
-		icon={PanelTop}
+		icon={PanelTopOpen}
 		class="max-sm:hidden"
 		bind:checked={() => stickyBar, setStickyBar}
 	>
@@ -1159,7 +1159,7 @@
 {#snippet commitActions()}
 	{#if isAuthor && pullState === "open" && pull.source && canResubmit}
 		<Button
-			icon={IterationCcw}
+			icon={Round}
 			title="Resubmit pull request"
 			disabled={resubmit.loading}
 			loading={resubmit.loading}
@@ -1317,7 +1317,7 @@
 							<Button
 								variant="ghost"
 								size="small"
-								icon={MessagesSquare}
+								icon={Speech}
 								aria-label="Show comments"
 								onclick={() => setDiscussionOpen(true)}
 							/>
@@ -1375,7 +1375,7 @@
 						{#if !discussionOpen}
 							<Button
 								variant="ghost"
-								icon={MessagesSquare}
+								icon={Speech}
 								class="max-sm:hidden"
 								aria-label="Show comments"
 								onclick={() => setDiscussionOpen(true)}
@@ -1416,14 +1416,14 @@
 							{@render commitActions()}
 							{#if !selectsAll(commitSelection, commits)}
 								<Button
-									icon={RotateCcw}
+									icon={Undo}
 									onclick={() => selectAll(commitSelection, commits)}
 								>
 									Show all changes
 								</Button>
 							{/if}
 							<Button
-								icon={FileDiff}
+								icon={DiffIcon}
 								iconSide="left"
 								class="flex-1"
 								onclick={() => (versionSheetOpen = true)}
@@ -1467,7 +1467,7 @@
 						to attach one.
 					</p>
 					<Button
-						icon={IterationCcw}
+						icon={Round}
 						title="Submit a pull request"
 						disabled={!canResubmit || resubmit.loading}
 						loading={resubmit.loading}
@@ -1541,10 +1541,7 @@
 									<h2
 										class="flex items-center gap-xs px-1.75 typography-paragraph-small"
 									>
-										<MessagesSquare
-											class="size-3.5 shrink-0"
-											aria-hidden="true"
-										/>
+										<Speech class="size-3.5 shrink-0" aria-hidden="true" />
 										Comments
 									</h2>
 									<Dropdown
@@ -1562,7 +1559,7 @@
 											: ''}"
 									>
 										{#snippet trigger()}
-											<ListFilter
+											<FilterIcon
 												class={buttonIcon({ size: "small" })}
 												aria-hidden="true"
 											/>

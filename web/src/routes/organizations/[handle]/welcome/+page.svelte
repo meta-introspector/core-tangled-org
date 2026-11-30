@@ -3,7 +3,7 @@
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 	import OrganizationFinishStep from "#lib/components/organization/welcome/OrganizationFinishStep.svelte";
 	import OrganizationProfileStep, {
 		type OrganizationProfileDraft
@@ -79,7 +79,9 @@
 
 		{#if step < LAST}
 			<div class="mt-md flex justify-center">
-				<Button variant="ghost" icon={X} onclick={() => void leave()}>Skip for now</Button>
+				<Button variant="ghost" icon={Cross} onclick={() => void leave()}
+					>Skip for now</Button
+				>
 			</div>
 		{/if}
 	</main>

@@ -1,6 +1,5 @@
 <script lang="ts">
 	import Megaphone from "$icon/megaphone";
-	import MegaphoneOff from "$icon/megaphone-off";
 	import { formatCalendarDate } from "#lib/format.ts";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import PreviewCard from "#lib/components/timeline/PreviewCard.svelte";
@@ -45,7 +44,7 @@
 			{/each}
 		</div>
 	{:else}
-		<PreviewEmpty icon={MegaphoneOff}>
+		<PreviewEmpty icon={Megaphone}>
 			<EmptyState size="inline" message="No announcements yet." class="justify-center" />
 		</PreviewEmpty>
 	{/if}

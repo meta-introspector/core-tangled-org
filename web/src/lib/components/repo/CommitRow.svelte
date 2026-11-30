@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import FolderCode from "$icon/folder-code";
+	import Folder from "$icon/folder";
 	import CommitAuthor from "#lib/components/repo/CommitAuthor.svelte";
 	import CommitBodyToggle from "#lib/components/repo/CommitBodyToggle.svelte";
 	import CommitCard from "#lib/components/repo/CommitCard.svelte";
@@ -73,7 +73,7 @@
 			href={treeHref}
 			title="Browse repository at this commit"
 			aria-label="Browse repository at this commit"
-			icon={FolderCode}
+			icon={Folder}
 			class="fill-foreground-muted stroke-foreground-muted text-foreground-muted"
 		/>
 		<CommitShaButton

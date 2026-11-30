@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { untrack } from "svelte";
-	import CirclePlus from "$icon/circle-plus";
-	import Save from "$icon/save";
-	import X from "$icon/x";
+	import Plus from "$icon/plus";
+	import Floppy from "$icon/floppy";
+	import Cross from "$icon/cross";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import Field from "#lib/components/ui/Field.svelte";
@@ -160,7 +160,7 @@
 			<Button
 				type="button"
 				variant={editing ? "ghost" : "default"}
-				icon={editing ? undefined : X}
+				icon={editing ? undefined : Cross}
 				disabled={save.loading}
 				onclick={oncancel}
 			>
@@ -169,7 +169,7 @@
 			<Button
 				type="submit"
 				variant={editing ? "default" : "primary"}
-				icon={save.loading ? Spinner : editing ? Save : CirclePlus}
+				icon={save.loading ? Spinner : editing ? Floppy : Plus}
 				disabled={!canSubmit}
 			>
 				{submitText}

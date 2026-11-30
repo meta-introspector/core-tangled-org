@@ -34,9 +34,9 @@
 	import SettingsSaveBar from "#lib/components/settings/SettingsSaveBar.svelte";
 	import SettingsSection from "#lib/components/settings/SettingsSection.svelte";
 	import Plus from "$icon/plus";
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 	import Pencil from "$icon/pencil";
-	import Trash from "$icon/trash-2";
+	import Trash from "$icon/trash";
 
 	interface Props {
 		repo: RepoInfo;
@@ -356,7 +356,7 @@
 	<ErrorAlert label={destroy.error} />
 	<Input bind:value={confirmName} placeholder={repo.name} autocomplete="off" />
 	{#snippet footer()}
-		<Button icon={X} onclick={() => (confirmDelete = false)}>Cancel</Button>
+		<Button icon={Cross} onclick={() => (confirmDelete = false)}>Cancel</Button>
 		<Button
 			variant="destructive"
 			icon={Trash}

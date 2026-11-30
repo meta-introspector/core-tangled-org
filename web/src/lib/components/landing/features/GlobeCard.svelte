@@ -7,7 +7,7 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 	import "#lib/components/landing/features/globe.css";
 	import { on } from "svelte/events";
 	import type { COBEOptions, Globe } from "cobe";
-	import Server from "$icon/server";
+	import Knot from "$icon/knot";
 	import { SpinningGlobe } from "#lib/components/landing/motion/spinning-globe.svelte.ts";
 	import { getGuest } from "#lib/components/landing/guest.svelte.ts";
 	import { Live } from "#lib/components/landing/live.svelte.ts";
@@ -180,7 +180,7 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 						style:opacity={m.facing}
 						style:translate="-50% calc(-100% - 10px + {(1 - m.facing) * 4}px)"
 					>
-						<Server aria-hidden="true" />{m.host}
+						<Knot aria-hidden="true" />{m.host}
 					</span>
 				</div>
 			{/each}

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import Newspaper from "$icon/newspaper";
+	import Timeline from "$icon/timeline";
 	import Compass from "$icon/compass";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import FollowCard from "#lib/components/profile/FollowCard.svelte";
@@ -51,8 +51,7 @@
 		{/if}
 	{:else}
 		<EmptyState icon={Compass} message="No suggestions yet." messageDirection="vertical">
-			<Button href={timelineHref} icon={Newspaper} variant="ghost">Browse the timeline</Button
-			>
+			<Button href={timelineHref} icon={Timeline} variant="ghost">Browse the timeline</Button>
 		</EmptyState>
 	{/if}
 </div>

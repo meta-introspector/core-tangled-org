@@ -1,5 +1,5 @@
 <script lang="ts">
-	import RotateCcw from "$icon/rotate-ccw";
+	import Undo from "$icon/undo";
 	import TriangleAlert from "$icon/triangle-alert";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Tooltip from "#lib/components/ui/Tooltip.svelte";
@@ -41,7 +41,7 @@
 		data-testid="retryPipeline"
 		size="small"
 		variant={failure ? "danger" : "ghost"}
-		icon={failure ? TriangleAlert : RotateCcw}
+		icon={failure ? TriangleAlert : Undo}
 		disabled={retrying}
 		loading={retrying}
 		onclick={run}

@@ -91,7 +91,7 @@
 </script>
 
 <script lang="ts">
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 	import { tick, untrack, type Component, type Snippet } from "svelte";
 	import { flip } from "svelte/animate";
 	import { cubicIn, cubicOut } from "svelte/easing";
@@ -531,7 +531,7 @@
 								variant="ghost"
 								size="mini"
 							>
-								<X class={glyphSize} aria-hidden="true" />
+								<Cross class={glyphSize} aria-hidden="true" />
 							</Button>
 						{/if}
 					</Tag>

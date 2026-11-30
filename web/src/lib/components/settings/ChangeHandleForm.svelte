@@ -18,7 +18,7 @@
 	import FormRow from "#lib/components/settings/FormRow.svelte";
 	import FormActions from "#lib/components/settings/FormActions.svelte";
 	import Check from "$icon/check";
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 
 	interface Props {
 		agent: OAuthUserAgent | null;
@@ -182,7 +182,7 @@
 			<ErrorAlert label={domains.error ?? save.error} />
 
 			<FormActions>
-				<Button href={resolve(backHref as "/")} icon={X}>Cancel</Button>
+				<Button href={resolve(backHref as "/")} icon={Cross}>Cancel</Button>
 				<Button
 					type="submit"
 					variant="primary"

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import Meta from "#lib/components/seo/Meta.svelte";
-	import LineSquiggle from "$icon/line-squiggle";
+	import StringIcon from "$icon/string";
 	import { goto } from "$app/navigation";
 	import type { ResolvedPathname } from "$app/types";
 	import StringForm from "#lib/components/strings/StringForm.svelte";
@@ -19,7 +19,7 @@
 <div class="mx-auto w-full max-w-page px-md py-4xl">
 	<div class="flex flex-col gap-xs p-xs">
 		<h1 class="inline-flex items-center gap-xs typography-heading-4 text-foreground-default">
-			<LineSquiggle />
+			<StringIcon />
 			Create a new string
 		</h1>
 		<p class="text-foreground-muted">Store and share code snippets with ease.</p>

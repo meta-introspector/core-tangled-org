@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from "$app/state";
 	import Eye from "$icon/eye";
-	import EyeFilled from "#lib/components/icons/EyeFilled.svelte";
+	import EyeActive from "$icon/eye-active";
 	import TriangleAlert from "$icon/triangle-alert";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { loginHrefFor } from "#lib/auth/guards.ts";
@@ -103,7 +103,7 @@
 					<Eye class={cls} />
 				{/snippet}
 				{#snippet onIcon(cls)}
-					<EyeFilled class={cls} />
+					<EyeActive class={cls} />
 				{/snippet}
 				{#snippet err(cls)}
 					<TriangleAlert class={cls} />

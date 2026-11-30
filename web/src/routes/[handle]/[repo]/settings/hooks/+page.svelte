@@ -21,7 +21,7 @@
 	import Plus from "$icon/plus";
 	import Eye from "$icon/eye";
 	import Pencil from "$icon/pencil";
-	import Trash from "$icon/trash-2";
+	import Trash from "$icon/trash";
 	import Inbox from "$icon/inbox";
 
 	let { data } = $props();

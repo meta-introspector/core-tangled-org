@@ -7,9 +7,9 @@
 	import { resolve } from "$app/paths";
 	import { MediaQuery } from "svelte/reactivity";
 	import BookPlus from "$icon/book-plus";
-	import CircleDot from "$icon/circle-dot";
-	import GitCommit from "$icon/git-commit-horizontal";
-	import GitPullRequest from "$icon/git-pull-request";
+	import Issue from "$icon/issue";
+	import Commit from "$icon/commit";
+	import Pull from "$icon/pull";
 	import Button from "#lib/components/ui/Button.svelte";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import ActivityMonthPanel from "#lib/components/profile/ActivityMonthPanel.svelte";
@@ -59,10 +59,10 @@
 	const monthName = (monthsAgo: number) => formatMonth(monthsAgo, { month: "long" });
 	const monthKey = (monthsAgo: number) => monthStart(monthsAgo).toISOString().slice(0, 7);
 	const metrics: { key: ActivityMetric; label: string; singular: string; icon: Icon }[] = [
-		{ key: "pulls", label: "pull requests", singular: "pull request", icon: GitPullRequest },
-		{ key: "commits", label: "commits", singular: "commit", icon: GitCommit },
+		{ key: "pulls", label: "pull requests", singular: "pull request", icon: Pull },
+		{ key: "commits", label: "commits", singular: "commit", icon: Commit },
 		{ key: "repos", label: "new repositories", singular: "new repository", icon: BookPlus },
-		{ key: "issues", label: "issues", singular: "issue", icon: CircleDot }
+		{ key: "issues", label: "issues", singular: "issue", icon: Issue }
 	];
 	const valueOf = (month: ProfileActivityMonth, key: ActivityMetric) =>
 		key === "commits" ? month.commits : month[key].length;

@@ -1,21 +1,20 @@
 import type { Component } from "svelte";
 import type { SvelteHTMLElements } from "svelte/elements";
 import Bold from "$icon/bold";
-import Code from "$icon/code";
+import CodeIcon from "$icon/code";
 import Heading1 from "$icon/heading-1";
 import Heading2 from "$icon/heading-2";
 import Heading3 from "$icon/heading-3";
-import Image from "$icon/image";
+import ImageIcon from "$icon/image";
 import Italic from "$icon/italic";
-import Link from "$icon/link";
-import List from "$icon/list";
+import LinkIcon from "$icon/link";
+import ListIcon from "$icon/list";
 import ListOrdered from "$icon/list-ordered";
 import ListTodo from "$icon/list-todo";
-import SeparatorHorizontal from "$icon/separator-horizontal";
-import SquareCode from "$icon/square-code";
+import SeparatorIcon from "$icon/separator";
 import Strikethrough from "$icon/strikethrough";
-import Table from "$icon/table";
-import TextQuote from "$icon/text-quote";
+import TableIcon from "$icon/table";
+import QuoteIcon from "$icon/quote";
 import {
 	code,
 	codeBlock,
@@ -41,7 +40,7 @@ export interface Tool {
 	aliases?: string[];
 }
 
-const IMAGE: Tool = { label: "Image", icon: Image, format: image, pick: true };
+const IMAGE: Tool = { label: "Image", icon: ImageIcon, format: image, pick: true };
 
 export const INLINE_TOOLS: Tool[] = [
 	{ label: "Bold", icon: Bold, key: "b", format: (s) => wrap(s, "**") },
@@ -53,19 +52,19 @@ export const INLINE_TOOLS: Tool[] = [
 		shift: true,
 		format: (s) => wrap(s, "~~")
 	},
-	{ label: "Code", icon: Code, key: "e", format: code },
-	{ label: "Link", icon: Link, key: "k", format: link },
+	{ label: "Code", icon: CodeIcon, key: "e", format: code },
+	{ label: "Link", icon: LinkIcon, key: "k", format: link },
 	IMAGE
 ];
 
 export const SELECTION_TOOLS = INLINE_TOOLS.filter((tool) => !tool.pick);
 
 export const BLOCK_TOOLS: Tool[] = [
-	{ label: "Code block", icon: SquareCode, format: codeBlock, aliases: ["pre", "fence"] },
-	{ label: "Table", icon: Table, format: table },
+	{ label: "Code block", icon: CodeIcon, format: codeBlock, aliases: ["pre", "fence"] },
+	{ label: "Table", icon: TableIcon, format: table },
 	{
 		label: "Separator",
-		icon: SeparatorHorizontal,
+		icon: SeparatorIcon,
 		format: separator,
 		aliases: ["divider", "hr", "rule"]
 	}
@@ -74,7 +73,7 @@ export const BLOCK_TOOLS: Tool[] = [
 export const LIST_TOOLS: Tool[] = [
 	{
 		label: "Bulleted list",
-		icon: List,
+		icon: ListIcon,
 		format: (s) => list(s, "bullet"),
 		aliases: ["ul", "unordered"]
 	},
@@ -94,7 +93,7 @@ export const LIST_TOOLS: Tool[] = [
 
 export const QUOTE: Tool = {
 	label: "Quote",
-	icon: TextQuote,
+	icon: QuoteIcon,
 	format: quote,
 	aliases: ["blockquote"]
 };

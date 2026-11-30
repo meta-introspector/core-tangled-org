@@ -33,7 +33,7 @@
 </script>
 
 <script lang="ts">
-	import UserRound from "$icon/user-round";
+	import Person from "$icon/person";
 	import { avatarUrl, avatarWidthFor } from "#lib/avatar.ts";
 	import { gradientCss } from "#lib/avatarGradient.ts";
 	import type { Moderation } from "#lib/api/moderationLabels.ts";
@@ -102,7 +102,7 @@
 >
 	<span class="absolute inset-px rounded-full" style:background-image={placeholder}></span>
 	{#if !placeholder}
-		<UserRound class="size-1/2" />
+		<Person class="size-1/2" />
 	{/if}
 	{#if source}
 		<img

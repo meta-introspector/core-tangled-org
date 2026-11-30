@@ -3,12 +3,12 @@
 	import { resolve } from "$app/paths";
 	import { ifPublic } from "#lib/api/public.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
-	import BookMarked from "$icon/book-marked";
+	import Book from "$icon/book";
 	import Lock from "$icon/lock";
 	import Star from "$icon/star";
-	import GitFork from "$icon/git-fork";
-	import CircleDot from "$icon/circle-dot";
-	import GitPullRequest from "$icon/git-pull-request";
+	import Fork from "$icon/fork";
+	import Issue from "$icon/issue";
+	import Pull from "$icon/pull";
 	import ColorBall from "#lib/components/ui/ColorBall.svelte";
 	import StarButton from "#lib/components/repo/StarButton.svelte";
 	import {
@@ -57,9 +57,9 @@
 	const stats = $derived(
 		[
 			{ value: repo.stars === undefined ? undefined : starCount.value, Icon: Star },
-			{ value: repo.forks, Icon: GitFork },
-			{ value: repo.issues, Icon: CircleDot },
-			{ value: repo.pulls, Icon: GitPullRequest }
+			{ value: repo.forks, Icon: Fork },
+			{ value: repo.issues, Icon: Issue },
+			{ value: repo.pulls, Icon: Pull }
 		].filter((s) => s.value !== undefined && s.value > 0)
 	);
 </script>
@@ -83,10 +83,7 @@
 			]}
 			data-vt="move"
 		>
-			<BookMarked
-				class="mr-1.5 size-3.5 shrink-0 text-foreground-subtle"
-				aria-hidden="true"
-			/>
+			<Book class="mr-1.5 size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
 			{#if links}
 				<a
 					href={resolve(`/${repo.ownerHandle}/${repo.name}` as "/")}

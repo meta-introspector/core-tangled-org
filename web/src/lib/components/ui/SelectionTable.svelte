@@ -1,8 +1,8 @@
 <script lang="ts" generics="T">
 	import type { Snippet } from "svelte";
 	import { tick } from "svelte";
-	import Search from "$icon/search";
-	import X from "$icon/x";
+	import MagnifyingGlass from "$icon/magnifying-glass";
+	import Cross from "$icon/cross";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Checkbox from "#lib/components/ui/Checkbox.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
@@ -137,7 +137,7 @@
 				<Input
 					bind:element={searchInput}
 					class="-mr-2xs {searchSpan}"
-					iconLeft={Search}
+					iconLeft={MagnifyingGlass}
 					value={query}
 					placeholder="Search {noun}"
 					aria-label="Search {noun}"
@@ -152,7 +152,7 @@
 				<Button
 					variant="ghost"
 					square
-					icon={X}
+					icon={Cross}
 					aria-label="Clear search"
 					onclick={dismissSearch}
 				/>
@@ -167,7 +167,7 @@
 				<Button
 					variant="ghost"
 					square
-					icon={Search}
+					icon={MagnifyingGlass}
 					aria-label="Search {noun}"
 					bind:ref={searchButton}
 					{disabled}

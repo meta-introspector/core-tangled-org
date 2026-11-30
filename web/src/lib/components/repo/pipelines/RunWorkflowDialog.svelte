@@ -3,8 +3,8 @@
 	import { resolve } from "$app/paths";
 	import { untrack } from "svelte";
 	import Play from "$icon/play";
-	import RefreshCw from "$icon/refresh-cw";
-	import X from "$icon/x";
+	import Reload from "$icon/reload";
+	import Cross from "$icon/cross";
 	import { createAction } from "#lib/action.svelte.ts";
 	import { serviceUrlFor } from "#lib/api/_request.ts";
 	import { triggerManualPipeline } from "#lib/api/pipelineActions.ts";
@@ -195,7 +195,7 @@
 					<Button
 						size="small"
 						variant="ghost"
-						icon={RefreshCw}
+						icon={Reload}
 						onclick={() => branchList.run()}>Retry</Button
 					>
 				{/snippet}
@@ -252,7 +252,7 @@
 					<Button
 						size="small"
 						variant="ghost"
-						icon={RefreshCw}
+						icon={Reload}
 						onclick={() => definitions.run(branch)}>Retry</Button
 					>
 				{/snippet}
@@ -264,7 +264,7 @@
 					<Button
 						size="small"
 						variant="ghost"
-						icon={RefreshCw}
+						icon={Reload}
 						onclick={() => definitions.run(branch)}>Retry</Button
 					>
 				{/snippet}
@@ -287,7 +287,7 @@
 					<Button
 						size="small"
 						variant="ghost"
-						icon={RefreshCw}
+						icon={Reload}
 						onclick={() => definitions.run(branch)}>Retry</Button
 					>
 				{/snippet}
@@ -300,7 +300,12 @@
 	</form>
 
 	{#snippet footer()}
-		<Button class="flex-1" icon={X} disabled={submit.loading} onclick={() => (open = false)}>
+		<Button
+			class="flex-1"
+			icon={Cross}
+			disabled={submit.loading}
+			onclick={() => (open = false)}
+		>
 			Cancel
 		</Button>
 		<Button

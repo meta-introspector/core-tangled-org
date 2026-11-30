@@ -3,7 +3,7 @@
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { now as tidNow } from "@atcute/tid";
 	import type { Did } from "@atcute/lexicons/syntax";
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 	import { page } from "$app/state";
 	import { createComment, editComment, putComment } from "#lib/api/comment.ts";
 	import { cobRefOf, PDS, type Home } from "#lib/api/cob.ts";
@@ -236,7 +236,7 @@
 						<Button
 							type="button"
 							variant={editing ? "ghost" : "default"}
-							icon={editing ? undefined : X}
+							icon={editing ? undefined : Cross}
 							disabled={publish.loading}
 							onclick={oncancel}
 						>

@@ -24,9 +24,9 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import ArrowLeft from "$icon/arrow-left";
-	import CirclePlay from "$icon/circle-play";
-	import GitCommitHorizontal from "$icon/git-commit-horizontal";
-	import GitPullRequest from "$icon/git-pull-request";
+	import Play from "$icon/play";
+	import Commit from "$icon/commit";
+	import PullIcon from "$icon/pull";
 	import type { PipelineSummary } from "#lib/components/repo/types.ts";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Bones from "#lib/components/ui/Bones.svelte";
@@ -55,11 +55,11 @@
 
 {#snippet label()}
 	{#if pipeline.trigger.kind === "push"}
-		<GitCommitHorizontal class={classes.icon()} aria-hidden="true" />
+		<Commit class={classes.icon()} aria-hidden="true" />
 		<span class={classes.verb()}>Push to</span>
 		<span class={classes.ref()}>{pipeline.trigger.targetRef}</span>
 	{:else if pipeline.trigger.kind === "pull_request"}
-		<GitPullRequest class={classes.icon()} aria-hidden="true" />
+		<PullIcon class={classes.icon()} aria-hidden="true" />
 		<span class={classes.verb()}>Pull request</span>
 		<span class={classes.ref()}>{pipeline.trigger.targetRef}</span>
 		<ArrowLeft class={classes.arrow()} aria-hidden="true" />
@@ -82,7 +82,7 @@
 			<span class={classes.ref()}>{pipeline.trigger.sourceLabel}</span>
 		{/if}
 	{:else}
-		<CirclePlay class={classes.icon()} aria-hidden="true" />
+		<Play class={classes.icon()} aria-hidden="true" />
 		<span class={classes.verb()}>
 			Manual dispatch{#if pipeline.trigger.targetRef}&nbsp;on{/if}
 		</span>

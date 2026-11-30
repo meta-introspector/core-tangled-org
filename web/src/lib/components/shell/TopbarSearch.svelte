@@ -2,8 +2,8 @@
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import ArrowRight from "$icon/arrow-right";
-	import Search from "$icon/search";
-	import SearchX from "$icon/search-x";
+	import MagnifyingGlass from "$icon/magnifying-glass";
+	import MagnifyingGlassCross from "$icon/magnifying-glass-cross";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { repoKey, type RepoCardData } from "#lib/components/profile/types.ts";
@@ -140,7 +140,7 @@
 		type="search"
 		placeholder="Search"
 		label="Search"
-		iconLeft={Search}
+		iconLeft={MagnifyingGlass}
 		{loading}
 		class={sheet ? "w-full" : "w-80"}
 		size={sheet ? "regular" : "small"}
@@ -223,7 +223,7 @@
 					{#if outcome.result.error}
 						{outcome.result.error}
 					{:else}
-						<SearchX
+						<MagnifyingGlassCross
 							class="mx-auto mb-sm size-10 text-foreground-disabled"
 							aria-hidden="true"
 						/>

@@ -30,7 +30,7 @@
 	import Button from "#lib/components/ui/Button.svelte";
 	import ChevronLeft from "$icon/chevron-left";
 	import ChevronRight from "$icon/chevron-right";
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 	import ZoomIn from "$icon/zoom-in";
 	import ZoomOut from "$icon/zoom-out";
 	import { CELL, HOME, Motion, VEIL } from "#lib/motion/value.svelte.ts";
@@ -530,7 +530,12 @@
 					aria-label={zoomed ? "Zoom out" : "Zoom in"}
 					onclick={toggleZoom}
 				/>
-				<Button class={classes.button()} icon={X} aria-label="Close" onclick={onClose} />
+				<Button
+					class={classes.button()}
+					icon={Cross}
+					aria-label="Close"
+					onclick={onClose}
+				/>
 			</div>
 		</div>
 

@@ -5,9 +5,9 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import Circle from "$icon/circle";
-	import CircleCheck from "$icon/circle-check";
-	import LoaderCircle from "$icon/loader-circle";
+	import StatusPending from "$icon/status-pending";
+	import IssueDone from "$icon/issue-done";
+	import Spinner from "$icon/spinner";
 	import type { StepState } from "#lib/components/landing/features/ci.svelte.ts";
 
 	/*
@@ -27,7 +27,7 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 
 	let { name, state, class: className, i, children }: Props = $props();
 
-	const Mark = $derived({ "": Circle, run: LoaderCircle, ok: CircleCheck }[state]);
+	const Mark = $derived({ "": StatusPending, run: Spinner, ok: IssueDone }[state]);
 </script>
 
 <span class={["ci-step", state, className]} style:--i={i}>

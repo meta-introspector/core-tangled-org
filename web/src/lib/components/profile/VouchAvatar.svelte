@@ -4,11 +4,9 @@
 		avatarSizePx,
 		type AvatarSize
 	} from "#lib/components/ui/Avatar.svelte";
-	import ShieldDirectVouch from "#lib/components/icons/ShieldDirectVouch.svelte";
-	import ShieldDirectDenounce from "#lib/components/icons/ShieldDirectDenounce.svelte";
-	import ShieldMixed from "#lib/components/icons/ShieldMixed.svelte";
-	import ShieldIndirectVouch from "#lib/components/icons/ShieldIndirectVouch.svelte";
-	import ShieldIndirectDenounce from "#lib/components/icons/ShieldIndirectDenounce.svelte";
+	import ShieldFill from "$icon/shield-fill";
+	import ShieldFillLeft from "$icon/shield-fill-left";
+	import ShieldFillRight from "$icon/shield-fill-right";
 	import { createVouchBadge } from "#lib/components/profile/vouchBadge.svelte.ts";
 	import type { NetworkVouchItem } from "#lib/api/graph.ts";
 	import { POP_DURATION, popEasing } from "#lib/motion/spring.ts";
@@ -47,11 +45,11 @@
 	);
 	const shown = $derived.by(() => {
 		const states = {
-			"direct-vouch": [ShieldDirectVouch, "Directly vouched"],
-			"direct-denounce": [ShieldDirectDenounce, "Directly denounced"],
-			mixed: [ShieldMixed, "Mixed network vouches"],
-			"indirect-vouch": [ShieldIndirectVouch, "Vouched by your network"],
-			"indirect-denounce": [ShieldIndirectDenounce, "Denounced by your network"]
+			"direct-vouch": [ShieldFill, "text-green-500", "Directly vouched"],
+			"direct-denounce": [ShieldFill, "text-red-500", "Directly denounced"],
+			mixed: [ShieldFill, "text-amber-400", "Mixed network vouches"],
+			"indirect-vouch": [ShieldFillLeft, "text-green-500", "Vouched by your network"],
+			"indirect-denounce": [ShieldFillRight, "text-red-500", "Denounced by your network"]
 		} as const;
 		return !badge.loading && badge.state ? states[badge.state] : null;
 	});
@@ -77,10 +75,11 @@
 		<span
 			class="pointer-events-none absolute -right-0.5 -bottom-0.5 size-1/2 text-white dark:text-gray-900"
 			role="img"
-			aria-label={shown[1]}
+			aria-label={shown[2]}
 			in:arrive
 		>
-			<Icon class="size-full" aria-hidden="true" />
+			<ShieldFill class="absolute inset-0 size-full" aria-hidden="true" />
+			<Icon class={cn("relative size-full", shown[1])} aria-hidden="true" />
 		</span>
 	{/if}
 </span>

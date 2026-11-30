@@ -10,9 +10,9 @@
 	import FormRow from "#lib/components/settings/FormRow.svelte";
 	import FormActions from "#lib/components/settings/FormActions.svelte";
 	import AccountFarewell from "#lib/components/settings/AccountFarewell.svelte";
-	import Mail from "$icon/mail";
+	import Envelope from "$icon/envelope";
 	import Trash from "$icon/trash";
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 
 	const CONFIRMATION = "delete my account";
 
@@ -110,11 +110,11 @@
 		<ErrorAlert label={send.error ?? remove.error} />
 
 		<FormActions>
-			<Button href="/settings" icon={X}>Cancel</Button>
+			<Button href="/settings" icon={Cross}>Cancel</Button>
 			{#if codeSent}
 				<Button
 					type="button"
-					icon={Mail}
+					icon={Envelope}
 					disabled={!canSend}
 					loading={send.loading}
 					onclick={send.run}>Resend code</Button
@@ -132,7 +132,7 @@
 					data-testid="sendDeletionCodeButton"
 					type="submit"
 					variant="destructive"
-					icon={Mail}
+					icon={Envelope}
 					disabled={!canSend}
 					loading={send.loading}>Send deletion code</Button
 				>

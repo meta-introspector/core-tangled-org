@@ -64,14 +64,18 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 		<span class="cl-row" aria-hidden="true">
 			<svg
 				class={["cl-icon swap-layer", !copied && "swap-icon-out"]}
-				viewBox="0 0 24 24"
+				viewBox="0 0 16 16"
 				fill="none"
 				stroke="currentColor"
-				stroke-width="2"
+				stroke-width="1"
 				stroke-linecap="round"
 				stroke-linejoin="round"
 			>
-				<path class="cl-check" pathLength="1" d="M4 12l5 5L20 6" />
+				<path
+					class="cl-check"
+					pathLength="1"
+					d="M3 8.33 5.6 10.94C6.02 11.36 6.62 11.36 7.04 10.92L13 4.66"
+				/>
 			</svg>
 			<span class={["swap-layer", !copied && "swap-label-out"]}>Email address copied</span>
 		</span>

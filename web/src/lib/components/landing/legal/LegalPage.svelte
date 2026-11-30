@@ -18,7 +18,7 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 	import "#lib/components/landing/material.css";
 	import { onMount } from "svelte";
 	import { SvelteSet } from "svelte/reactivity";
-	import CircleAlert from "$icon/circle-alert";
+	import OctagonAlert from "$icon/octagon-alert";
 	import EmbossFilter from "#lib/components/landing/EmbossFilter.svelte";
 	import Footer from "#lib/components/landing/shell/Footer.svelte";
 	import Navbar from "#lib/components/landing/shell/Navbar.svelte";
@@ -104,7 +104,7 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 
 				{#if note}
 					<aside class="lg-note">
-						<CircleAlert aria-hidden="true" />
+						<OctagonAlert aria-hidden="true" />
 						<div>{@render note()}</div>
 					</aside>
 				{/if}

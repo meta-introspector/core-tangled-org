@@ -2,7 +2,7 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import type { ComponentProps } from "svelte";
 	import PullCommitListHeader from "#lib/components/repo/pulls/PullCommitListHeader.svelte";
-	import IterationCcw from "$icon/iteration-ccw";
+	import Round from "$icon/round";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
 	import { commitRows } from "#fixtures/pullCommitRows.ts";
@@ -56,7 +56,7 @@
 		<Card padding="small" class="w-150 space-y-xs">
 			<PullCommitListHeader {...args}>
 				{#snippet actions()}
-					<Button icon={IterationCcw} title="Resubmit pull request">Resubmit</Button>
+					<Button icon={Round} title="Resubmit pull request">Resubmit</Button>
 				{/snippet}
 			</PullCommitListHeader>
 		</Card>

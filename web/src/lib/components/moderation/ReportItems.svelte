@@ -1,7 +1,6 @@
 <script lang="ts">
 	import TriangleAlert from "$icon/triangle-alert";
-	import MessageSquareWarning from "$icon/message-square-warning";
-	import UserX from "$icon/user-x";
+	import Flag from "$icon/flag";
 	import type { ReportSubject } from "#lib/api/moderation.ts";
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
@@ -51,7 +50,7 @@
 				return TriangleAlert;
 			case "comment":
 			case "reply":
-				return MessageSquareWarning;
+				return Flag;
 		}
 	});
 
@@ -71,7 +70,7 @@
 		</DropdownItem>
 	{/if}
 	<DropdownItem
-		icon={UserX}
+		icon={Flag}
 		onclick={() => openWith({ kind: "account", did: authorDid }, `@${authorHandle}`)}
 		danger={true}
 	>

@@ -1,11 +1,11 @@
 <script module lang="ts">
 	import { tv, type VariantProps } from "tailwind-variants";
-	import CircleDot from "$icon/circle-dot";
-	import CircleX from "$icon/circle-x";
-	import CircleCheck from "$icon/circle-check";
-	import GitMerge from "$icon/git-merge";
-	import GitPullRequest from "$icon/git-pull-request";
-	import GitPullRequestClosed from "$icon/git-pull-request-closed";
+	import Issue from "$icon/issue";
+	import StatusFailed from "$icon/status-failed";
+	import IssueDone from "$icon/issue-done";
+	import Merge from "$icon/merge";
+	import Pull from "$icon/pull";
+	import PullClosed from "$icon/pull-closed";
 
 	export const statePill = tv({
 		slots: {
@@ -55,14 +55,14 @@
 
 	export const TICKET_STATE_ICONS = {
 		issue: {
-			open: CircleDot,
-			closed: CircleX,
-			completed: CircleCheck
+			open: Issue,
+			closed: StatusFailed,
+			completed: IssueDone
 		},
 		pull: {
-			open: GitPullRequest,
-			closed: GitPullRequestClosed,
-			completed: GitMerge
+			open: Pull,
+			closed: PullClosed,
+			completed: Merge
 		}
 	} as const;
 

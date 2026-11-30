@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import { navigating, page } from "$app/state";
-	import GalleryVertical from "$icon/gallery-vertical";
+	import TimelineIcon from "$icon/timeline";
 	import Globe from "$icon/globe";
-	import UserRoundGroup from "$icon/user-round-group";
+	import People from "$icon/people";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
-	import RefreshCw from "$icon/refresh-cw";
+	import Reload from "$icon/reload";
 	import Segment from "#lib/components/ui/Segment.svelte";
 	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
 	import Announcements from "#lib/components/timeline/Announcements.svelte";
@@ -103,7 +103,7 @@
 	>
 		<div class="flex flex-wrap items-center justify-between gap-xs">
 			<h1 class="flex items-center gap-xs pl-xs typography-heading-4">
-				<GalleryVertical class="size-lg" aria-hidden="true" />
+				<TimelineIcon class="size-lg" aria-hidden="true" />
 				<span class="max-[24rem]:sr-only">Timeline</span>
 			</h1>
 			{#if signedIn}
@@ -112,11 +112,7 @@
 					href={(value) => toggleHref(value === "following")}
 					label="Timeline"
 				>
-					<Segment
-						value="following"
-						onclick={refreshIfActive(true)}
-						icon={UserRoundGroup}
-					>
+					<Segment value="following" onclick={refreshIfActive(true)} icon={People}>
 						Following
 					</Segment>
 					<Segment value="global" onclick={refreshIfActive(false)} icon={Globe}>
@@ -146,7 +142,7 @@
 								: "Could not load the timeline."}
 						/>
 						{#if onRefresh}
-							<Button icon={RefreshCw} onclick={onRefresh}>Try again</Button>
+							<Button icon={Reload} onclick={onRefresh}>Try again</Button>
 						{/if}
 					</div>
 				{/snippet}

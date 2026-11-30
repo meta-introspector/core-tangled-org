@@ -4,7 +4,7 @@
 	import { dev } from "$app/env";
 	import { page } from "$app/state";
 	import type { Snippet } from "svelte";
-	import Building2 from "$icon/building-2";
+	import Building from "$icon/building";
 	import { createLoad } from "#lib/action.svelte.ts";
 	import { viewerControlsOrganization } from "#lib/api/organizations.ts";
 	import type { Moderation } from "#lib/api/moderationLabels.ts";
@@ -141,7 +141,7 @@
 				<div class="flex flex-col items-center gap-md">
 					<h1 class="typography-heading-4 wrap-anywhere">
 						<span class="whitespace-nowrap"
-							><Building2
+							><Building
 								class="mr-xs inline-block size-5 align-[-0.125em] text-foreground-subtle"
 								aria-hidden="true"
 							/>{identity.handle.slice(0, 1)}</span

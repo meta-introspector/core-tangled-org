@@ -16,8 +16,8 @@
 	import SettingsHeader from "#lib/components/settings/SettingsHeader.svelte";
 	import SettingsList from "#lib/components/settings/SettingsList.svelte";
 	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
-	import UserRoundPlus from "$icon/user-round-plus";
-	import UserRoundMinus from "$icon/user-round-minus";
+	import PersonPlus from "$icon/person-plus";
+	import PersonMinus from "$icon/person-minus";
 
 	let { data } = $props();
 
@@ -60,7 +60,7 @@
 		{#snippet action()}
 			<Button
 				data-testid="addCollaborator"
-				icon={UserRoundPlus}
+				icon={PersonPlus}
 				href={path(`${base}/access/new`)}>Add collaborator</Button
 			>
 		{/snippet}
@@ -89,7 +89,7 @@
 							data-handle={person.handle}
 							data-standing={person.standing}
 							variant="destructive"
-							icon={UserRoundMinus}
+							icon={PersonMinus}
 							loading={remove.loading && remove.args?.[0] === person.did}
 							onclick={() => remove.run(person.did)}
 						>

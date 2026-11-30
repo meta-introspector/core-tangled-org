@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { onDestroy, tick } from "svelte";
-	import GripVertical from "$icon/grip-vertical";
+	import Grip from "$icon/grip";
 	import Plus from "$icon/plus";
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import type { Did, Handle } from "@atcute/lexicons/syntax";
 	import {
@@ -286,13 +286,13 @@
 							onpointerdown={(event) => onGripPointerdown(event, index)}
 							onkeydown={(event) => onGripKeydown(event, index)}
 						>
-							<GripVertical class="size-3.5" aria-hidden="true" />
+							<Grip class="size-3.5" aria-hidden="true" />
 						</button>
 						<Button
 							data-testid="unpin"
 							variant="ghost"
 							size="small"
-							icon={X}
+							icon={Cross}
 							aria-label="Unpin {labelOf(key)}"
 							onclick={() => (keys = removePinned(keys, key))}
 						/>

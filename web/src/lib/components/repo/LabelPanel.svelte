@@ -24,7 +24,7 @@
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import Pencil from "$icon/pencil";
-	import TagPlus from "$icon/tag-plus";
+	import LabelPlus from "$icon/label-plus";
 	import Plus from "$icon/plus";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ColorBall from "#lib/components/ui/ColorBall.svelte";
@@ -161,7 +161,7 @@
 					data-testid="editLabels"
 					variant="ghost"
 					size="small"
-					icon={TagPlus}>Add label</Button
+					icon={LabelPlus}>Add label</Button
 				>
 			{:else}
 				<Button
@@ -169,7 +169,7 @@
 					data-testid="editLabels"
 					variant="ghost"
 					size="small"
-					icon={TagPlus}
+					icon={LabelPlus}
 					aria-label="Edit labels"
 				/>
 			{/if}
@@ -253,7 +253,7 @@
 							variant="ghost"
 							size="small"
 							onclick={() => (expanded = true)}
-							icon={TagPlus}
+							icon={LabelPlus}
 						>
 							Display all {labels.length}
 							{plural(labels.length, "label", "labels")}

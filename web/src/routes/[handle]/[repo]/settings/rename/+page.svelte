@@ -17,7 +17,7 @@
 	import FormRow from "#lib/components/settings/FormRow.svelte";
 	import FormActions from "#lib/components/settings/FormActions.svelte";
 	import Pencil from "$icon/pencil";
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 
 	let { data } = $props();
 
@@ -86,7 +86,7 @@
 	</SettingsList>
 
 	<FormActions>
-		<Button href={resolve(back as "/")} icon={X}>Cancel</Button>
+		<Button href={resolve(back as "/")} icon={Cross}>Cancel</Button>
 		<Button
 			variant="primary"
 			icon={Pencil}

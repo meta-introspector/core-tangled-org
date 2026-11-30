@@ -14,7 +14,7 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 	import Github from "$icon/github";
 	import Gitlab from "$icon/gitlab";
 	import Minus from "$icon/minus";
-	import Mountain from "$icon/mountain";
+	import CodebergIcon from "$icon/codeberg";
 	import EmbossFilter from "#lib/components/landing/EmbossFilter.svelte";
 	import Footer from "#lib/components/landing/shell/Footer.svelte";
 	import Navbar from "#lib/components/landing/shell/Navbar.svelte";
@@ -45,7 +45,7 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 		{ name: "Tangled", note: "Git forge on the AT Protocol" },
 		{ name: "GitHub", note: "Hosted, proprietary", icon: Github },
 		{ name: "GitLab", note: "Hosted or self-managed, open core", icon: Gitlab },
-		{ name: "Codeberg / Forgejo", note: "Community-run, open source", icon: Mountain }
+		{ name: "Codeberg / Forgejo", note: "Community-run, open source", icon: CodebergIcon }
 	];
 
 	const GROUPS: { title: string; rows: Row[] }[] = [
@@ -462,7 +462,6 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 		:global(svg) {
 			width: 12px;
 			height: 12px;
-			stroke-width: 3;
 		}
 	}
 	.cmp-yes {

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import CircleQuestionMark from "$icon/circle-question-mark";
+	import Question from "$icon/question";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
 	import LayerCard from "#lib/components/ui/LayerCard.svelte";
 	import LayerCardPrimary from "#lib/components/ui/LayerCardPrimary.svelte";
@@ -32,7 +32,7 @@
 		<p
 			class="flex min-h-16 items-center gap-xs px-xl pt-sm pb-xl typography-paragraph-regular text-pretty text-foreground-muted sm:ml-39 sm:px-md sm:py-sm"
 		>
-			<CircleQuestionMark class="size-4 shrink-0" aria-hidden="true" />
+			<Question class="size-4 shrink-0" aria-hidden="true" />
 			This user doesn't exist.
 		</p>
 	</LayerCardPrimary>

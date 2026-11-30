@@ -36,14 +36,14 @@
 	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import Plus from "$icon/plus";
-	import Trash from "$icon/trash-2";
-	import Mail from "$icon/mail";
+	import Trash from "$icon/trash";
+	import Envelope from "$icon/envelope";
 	import Star from "$icon/star";
 	import Check from "$icon/check";
-	import RefreshCw from "$icon/refresh-cw";
-	import Hourglass from "$icon/hourglass";
+	import Reload from "$icon/reload";
+	import StatusPending from "$icon/status-pending";
 	import Send from "$icon/send";
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 	import {
 		hasUnverifiedEmails,
 		recheckUnverifiedEmails
@@ -211,7 +211,7 @@
 					<div class="flex items-center gap-2">
 						<Button
 							variant="ghost"
-							icon={X}
+							icon={Cross}
 							disabled={addOne.loading}
 							onclick={() => {
 								addingEmail = false;
@@ -257,12 +257,12 @@
 	{:else if !load.error}
 		<SettingsList>
 			{#each emails as email (email.address)}
-				<SettingsRow icon={Mail} title={email.address} stack>
+				<SettingsRow icon={Envelope} title={email.address} stack>
 					{#snippet tags()}
 						{#if email.verified}
 							<Tag color="success" icon={Check}>Verified</Tag>
 						{:else}
-							<Tag color="warning" icon={Hourglass}>Unverified</Tag>
+							<Tag color="warning" icon={StatusPending}>Unverified</Tag>
 						{/if}
 						{#if email.primary}
 							<Tag color="info" icon={Star}>Primary</Tag>
@@ -288,7 +288,7 @@
 					{/if}
 					{#if !email.verified}
 						<Button
-							icon={RefreshCw}
+							icon={Reload}
 							disabled={resendOne.loading}
 							onclick={() => resendOne.run(email.address)}
 						>

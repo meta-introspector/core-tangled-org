@@ -24,8 +24,8 @@
 	import { resolve } from "$app/paths";
 	import ArrowRight from "$icon/arrow-right";
 	import BookPlus from "$icon/book-plus";
-	import Layers2 from "$icon/layers-2";
-	import Server from "$icon/server";
+	import Pipeline from "$icon/pipeline";
+	import Knot from "$icon/knot";
 	import StepHeader from "#lib/components/welcome/StepHeader.svelte";
 
 	let { handle }: { handle: string } = $props();
@@ -54,13 +54,13 @@
 		href: string;
 	}[] = [
 		{
-			icon: Server,
+			icon: Knot,
 			title: "Host your own knot",
 			body: "Host repositories on your own infrastructure with knots.",
 			href: "https://docs.tangled.org/knots/self-hosting/"
 		},
 		{
-			icon: Layers2,
+			icon: Pipeline,
 			title: "Host your own spindle",
 			body: "Run CI jobs on your own infrastructure using spindles.",
 			href: "https://docs.tangled.org/spindles/self-hosting/"

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import Box from "$icon/box";
-	import Trash from "$icon/trash-2";
+	import Archive from "$icon/archive";
+	import Trash from "$icon/trash";
 	import Upload from "$icon/upload";
 	import { createAction } from "#lib/action.svelte.ts";
 	import {
@@ -166,7 +166,7 @@
 								title={artifact.name}
 								class="group flex min-w-0 flex-1 items-center gap-xs self-stretch text-foreground-default no-underline hover:no-underline"
 							>
-								<Box
+								<Archive
 									class="size-3.5 shrink-0 text-foreground-muted"
 									aria-hidden="true"
 								/>

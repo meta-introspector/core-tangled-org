@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import Ban from "$icon/ban";
-	import CircleCheck from "$icon/circle-check";
-	import CircleDot from "$icon/circle-dot";
-	import GitMerge from "$icon/git-merge";
-	import GitPullRequest from "$icon/git-pull-request";
-	import GitPullRequestClosed from "$icon/git-pull-request-closed";
+	import IssueClosed from "$icon/issue-closed";
+	import IssueDone from "$icon/issue-done";
+	import Issue from "$icon/issue";
+	import Merge from "$icon/merge";
+	import Pull from "$icon/pull";
+	import PullClosed from "$icon/pull-closed";
 	import Plus from "$icon/plus";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Segment from "#lib/components/ui/Segment.svelte";
@@ -74,15 +74,15 @@
 
 	{#snippet filters()}
 		<SegmentedControl value={active} href={tabHref} label="State">
-			<Segment value="open" collapsible icon={isPull ? GitPullRequest : CircleDot}>
+			<Segment value="open" collapsible icon={isPull ? Pull : Issue}>
 				<span class="hidden sm:inline">{@render pendingCount(openCount)}</span>
 				Open
 			</Segment>
-			<Segment value="completed" collapsible icon={isPull ? GitMerge : CircleCheck}>
+			<Segment value="completed" collapsible icon={isPull ? Merge : IssueDone}>
 				<span class="hidden sm:inline">{@render pendingCount(completedCount ?? 0)}</span>
 				{isPull ? "Merged" : "Completed"}
 			</Segment>
-			<Segment value="closed" collapsible icon={isPull ? GitPullRequestClosed : Ban}>
+			<Segment value="closed" collapsible icon={isPull ? PullClosed : IssueClosed}>
 				<span class="hidden sm:inline">{@render pendingCount(closedCount)}</span>
 				Closed
 			</Segment>

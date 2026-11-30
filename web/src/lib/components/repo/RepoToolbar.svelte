@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import GitBranch from "$icon/git-branch";
-	import GitCommitHorizontal from "$icon/git-commit-horizontal";
-	import SearchCode from "$icon/search-code";
+	import Branch from "$icon/branch";
+	import Commit from "$icon/commit";
+	import MagnifyingGlassCode from "$icon/magnifying-glass-code";
 	import Tags from "$icon/tags";
 	import Input from "#lib/components/ui/Input.svelte";
 	import CloneDropdown from "#lib/components/repo/CloneDropdown.svelte";
@@ -49,7 +49,7 @@
 				name="q"
 				placeholder="Find files or code..."
 				aria-label="Search this repository"
-				iconLeft={SearchCode}
+				iconLeft={MagnifyingGlassCode}
 			/>
 		</form>
 	{/if}
@@ -59,14 +59,14 @@
 			<PanelHeader
 				compact
 				title="Commits"
-				icon={GitCommitHorizontal}
+				icon={Commit}
 				href={`${base}/commits/${encodedRef}`}
 				count={totalCommits}
 			/>
 			<PanelHeader
 				compact
 				title="Branches"
-				icon={GitBranch}
+				icon={Branch}
 				href={`${base}/branches`}
 				count={totalBranches}
 			/>

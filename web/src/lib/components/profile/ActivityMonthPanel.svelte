@@ -5,11 +5,11 @@
 	import { resolve } from "$app/paths";
 	import BookPlus from "$icon/book-plus";
 	import ChevronRight from "$icon/chevron-right";
-	import CircleDot from "$icon/circle-dot";
-	import CirclePlus from "$icon/circle-plus";
-	import GitCommit from "$icon/git-commit-horizontal";
-	import GitFork from "$icon/git-fork";
-	import GitPullRequest from "$icon/git-pull-request";
+	import Issue from "$icon/issue";
+	import Plus from "$icon/plus";
+	import Commit from "$icon/commit";
+	import Fork from "$icon/fork";
+	import Pull from "$icon/pull";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
@@ -133,10 +133,10 @@
 						{@render repoName(repo)}
 						<span class="flex shrink-0 items-center gap-2xs text-foreground-muted">
 							{#if repo.forked}
-								<GitFork class="size-3.5" aria-hidden="true" />
+								<Fork class="size-3.5" aria-hidden="true" />
 								Forked
 							{:else}
-								<CirclePlus class="size-3.5" aria-hidden="true" />
+								<Plus class="size-3.5" aria-hidden="true" />
 								Created
 							{/if}
 						</span>
@@ -195,7 +195,7 @@
 										variant="ghost"
 										class="-mx-xs flex min-h-0 max-w-[calc(100%+2*var(--spacing-xs))] min-w-0 justify-start gap-xs px-xs py-2xs text-foreground-default"
 									>
-										<GitCommit
+										<Commit
 											class="size-3.5 shrink-0 text-foreground-muted"
 											aria-hidden="true"
 										/>
@@ -236,7 +236,7 @@
 			},
 			{
 				key: "pulls",
-				icon: GitPullRequest,
+				icon: Pull,
 				label: inRepos(
 					pluralize(current.pulls.length, "pull request", "pull requests"),
 					pullGroups.length
@@ -245,7 +245,7 @@
 			},
 			{
 				key: "issues",
-				icon: CircleDot,
+				icon: Issue,
 				label: inRepos(
 					pluralize(current.issues.length, "issue", "issues"),
 					issueGroups.length
@@ -254,7 +254,7 @@
 			},
 			{
 				key: "commits",
-				icon: GitCommit,
+				icon: Commit,
 				label:
 					current.commitRepoCount > 0
 						? inRepos(

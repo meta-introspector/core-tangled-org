@@ -5,7 +5,7 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 
 <script lang="ts">
 	import { prefersReducedMotion } from "svelte/motion";
-	import RotateCcw from "$icon/rotate-ccw";
+	import Undo from "$icon/undo";
 	import Corners from "#lib/components/landing/hackable/Corners.svelte";
 	import {
 		DOLLY,
@@ -171,7 +171,7 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 >
 	<div class="flex h-9 items-center justify-between border-b border-border-default pr-1 pl-sm">
 		<span class="font-mono text-foreground-default">dolly.svg</span>
-		<Button variant="ghost" size="mini" icon={RotateCcw} disabled={!edited} onclick={reset}>
+		<Button variant="ghost" size="mini" icon={Undo} disabled={!edited} onclick={reset}>
 			Reset
 		</Button>
 	</div>

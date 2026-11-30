@@ -6,9 +6,9 @@
 	import ProfileSettingsForm from "#lib/components/settings/ProfileSettingsForm.svelte";
 	import SettingsPanel from "#lib/components/settings/SettingsPanel.svelte";
 	import type { SettingsNavItem } from "#lib/components/settings/SettingsNav.svelte";
-	import User from "$icon/user-round";
+	import Person from "$icon/person";
 	import Key from "$icon/key";
-	import Mail from "$icon/mail";
+	import Envelope from "$icon/envelope";
 
 	const identity = { did: "did:plc:alice", handle: "alice.test" } as const;
 	const pds = "https://tranquil.example";
@@ -42,9 +42,9 @@
 	};
 
 	const navItems: SettingsNavItem[] = [
-		{ id: "profile", label: "Profile", href: "/settings", icon: User },
+		{ id: "profile", label: "Profile", href: "/settings", icon: Person },
 		{ id: "keys", label: "Keys", href: "/settings/keys", icon: Key },
-		{ id: "emails", label: "Emails", href: "/settings/emails", icon: Mail }
+		{ id: "emails", label: "Emails", href: "/settings/emails", icon: Envelope }
 	];
 
 	const installFetchMock = () =>

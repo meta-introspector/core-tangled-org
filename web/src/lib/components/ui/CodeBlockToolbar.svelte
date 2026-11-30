@@ -1,7 +1,7 @@
 <script lang="ts">
-	import ExternalLink from "$icon/external-link";
-	import FoldVertical from "$icon/fold-vertical";
-	import UnfoldVertical from "$icon/unfold-vertical";
+	import ArrowUpRight from "$icon/arrow-up-right";
+	import Fold from "$icon/fold";
+	import Unfold from "$icon/unfold";
 	import { MediaQuery } from "svelte/reactivity";
 	import Button from "#lib/components/ui/Button.svelte";
 	import CopyButton from "#lib/components/ui/CopyButton.svelte";
@@ -42,7 +42,7 @@
 <div class="flex flex-wrap items-center justify-between gap-xs">
 	<div class="flex items-center gap-sm">
 		<Button
-			icon={expanded ? FoldVertical : UnfoldVertical}
+			icon={expanded ? Fold : Unfold}
 			aria-label={toggleLabel}
 			onclick={toggle}
 			children={narrow.current ? undefined : toggleText}
@@ -62,7 +62,7 @@
 			size="regular"
 		/>
 		<Button
-			icon={ExternalLink}
+			icon={ArrowUpRight}
 			iconSide="right"
 			aria-label="Open raw in new tab"
 			onclick={openRaw}

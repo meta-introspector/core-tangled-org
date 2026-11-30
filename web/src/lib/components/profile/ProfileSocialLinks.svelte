@@ -5,7 +5,7 @@
 	import { resolve } from "$app/paths";
 	import LinkIcon from "$icon/link";
 	import MapPin from "$icon/map-pin";
-	import UsersRound from "$icon/users-round";
+	import People from "$icon/people";
 	import type { ProfileRecord } from "#lib/api/records.ts";
 	import Link from "#lib/components/ui/Link.svelte";
 	import Dropdown from "#lib/components/ui/Dropdown.svelte";
@@ -56,7 +56,7 @@
 	)}
 >
 	<div class="flex items-center gap-sm px-xs py-2xs">
-		<UsersRound class="size-3.5 shrink-0" aria-hidden="true" />
+		<People class="size-3.5 shrink-0" aria-hidden="true" />
 		<Link
 			data-testid="followersCount"
 			data-count={followers}

@@ -3,22 +3,22 @@
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { tv } from "tailwind-variants";
 	import Check from "$icon/check";
-	import CircleDashed from "$icon/circle-dashed";
-	import CirclePause from "$icon/circle-pause";
-	import CircleSlash from "$icon/circle-slash";
-	import ClockAlert from "$icon/clock-alert";
-	import RefreshCw from "$icon/refresh-cw";
-	import X from "$icon/x";
+	import StatusPending from "$icon/status-pending";
+	import StatusBlocked from "$icon/status-blocked";
+	import StatusCancelled from "$icon/status-cancelled";
+	import StatusTimeout from "$icon/status-timeout";
+	import Reload from "$icon/reload";
+	import Cross from "$icon/cross";
 	import type { PipelineStatus } from "#lib/components/repo/types.ts";
 
 	export const STATUS_ICONS: Record<PipelineStatus, Component<SvelteHTMLElements["svg"]>> = {
-		blocked: CirclePause,
-		pending: CircleDashed,
-		running: RefreshCw,
+		blocked: StatusBlocked,
+		pending: StatusPending,
+		running: Reload,
 		success: Check,
-		failed: X,
-		timeout: ClockAlert,
-		cancelled: CircleSlash
+		failed: Cross,
+		timeout: StatusTimeout,
+		cancelled: StatusCancelled
 	};
 
 	export const pipelineStatusIcon = tv({

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import FileText from "$icon/file-text";
+	import FileIcon from "$icon/file";
 	import PanelHeader from "#lib/components/repo/PanelHeader.svelte";
 	import LayerCard from "#lib/components/ui/LayerCard.svelte";
 	import LayerCardPrimary from "#lib/components/ui/LayerCardPrimary.svelte";
@@ -19,7 +19,7 @@
 
 <LayerCard class="mt-md w-full defer-render-256">
 	<LayerCardSecondary class="min-h-[calc(2.5rem-2*var(--layer-gap))] py-0">
-		<PanelHeader title={filename} icon={FileText} />
+		<PanelHeader title={filename} icon={FileIcon} />
 	</LayerCardSecondary>
 	<LayerCardPrimary padding="none">
 		{#if isMarkdownFile(filename)}

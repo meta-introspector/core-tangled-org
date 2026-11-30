@@ -1,12 +1,12 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import ChevronDown from "$icon/chevron-down";
-	import Menu from "$icon/menu";
+	import MenuIcon from "$icon/menu";
 	import Monitor from "$icon/monitor";
 	import Moon from "$icon/moon";
-	import Search from "$icon/search";
+	import MagnifyingGlass from "$icon/magnifying-glass";
 	import Sun from "$icon/sun";
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
 	import Logo from "#lib/components/ui/Logo.svelte";
@@ -62,7 +62,7 @@
 
 {#snippet nav()}
 	<div class="mb-sm">
-		<Input size="small" iconLeft={Search} placeholder="Search..." bind:value={query} />
+		<Input size="small" iconLeft={MagnifyingGlass} placeholder="Search..." bind:value={query} />
 	</div>
 	<ul class="flex flex-col gap-px">
 		<li>
@@ -116,7 +116,7 @@
 	>
 		<Button
 			variant="ghost"
-			icon={Menu}
+			icon={MenuIcon}
 			aria-label="Open navigation"
 			onclick={() => (drawerOpen = true)}
 		/>
@@ -144,7 +144,7 @@
 			<h1 class="typography-paragraph-regular font-medium">{title}</h1>
 			<Button
 				variant="ghost"
-				icon={X}
+				icon={Cross}
 				aria-label="Close navigation"
 				onclick={() => (drawerOpen = false)}
 			/>

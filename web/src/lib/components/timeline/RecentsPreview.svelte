@@ -1,6 +1,5 @@
 <script lang="ts">
-	import History from "$icon/history";
-	import RouteOff from "$icon/route-off";
+	import HistoryIcon from "$icon/history";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import PreviewCard from "#lib/components/timeline/PreviewCard.svelte";
@@ -23,13 +22,13 @@
 			{/each}
 		</div>
 	{:else}
-		<PreviewEmpty icon={RouteOff}>
+		<PreviewEmpty icon={HistoryIcon}>
 			<EmptyState size="inline" message="No recent pages yet." class="justify-center" />
 		</PreviewEmpty>
 	{/if}
 {/snippet}
 
-<PreviewCard title="Recents" icon={History}>
+<PreviewCard title="Recents" icon={HistoryIcon}>
 	{#if items === undefined}
 		<Bones capture={timelineRecentspreviewSkeletonFixture} />
 	{:else if items instanceof Promise}

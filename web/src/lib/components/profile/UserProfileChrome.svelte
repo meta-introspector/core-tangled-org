@@ -6,7 +6,7 @@
 	import Camera from "$icon/camera";
 	import Check from "$icon/check";
 	import Pencil from "$icon/pencil";
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 	import { createAction } from "#lib/action.svelte.ts";
 	import type { Moderation } from "#lib/api/moderationLabels.ts";
 	import type { ProfileRecord } from "#lib/api/records.ts";
@@ -218,7 +218,7 @@
 						]}
 					>
 						{#if isSelf && editing}
-							<Button icon={X} disabled={save.loading} onclick={stopEditing}
+							<Button icon={Cross} disabled={save.loading} onclick={stopEditing}
 								>Cancel</Button
 							>
 							<Button

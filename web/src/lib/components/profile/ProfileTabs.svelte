@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { dev } from "$app/env";
 	import { page } from "$app/state";
-	import SquareChartGantt from "$icon/square-chart-gantt";
-	import BookMarked from "$icon/book-marked";
+	import OverviewIcon from "$icon/overview";
+	import Book from "$icon/book";
 	import Star from "$icon/star";
-	import LineSquiggle from "$icon/line-squiggle";
+	import StringIcon from "$icon/string";
 	import Shield from "$icon/shield";
-	import Settings from "$icon/settings";
+	import Gear from "$icon/gear";
 	import Tabs, { type TabDef } from "#lib/components/ui/Tabs.svelte";
 	import type { ProfileCounts } from "#lib/components/profile/types.ts";
 
@@ -44,13 +44,13 @@
 					{
 						id: "overview",
 						label: "Overview",
-						icon: SquareChartGantt,
+						icon: OverviewIcon,
 						href: hrefFor("overview")
 					},
 					{
 						id: "repos",
 						label: "Repositories",
-						icon: BookMarked,
+						icon: Book,
 						count: counts.repos,
 						href: hrefFor("repos")
 					},
@@ -59,7 +59,7 @@
 								{
 									id: "settings",
 									label: "Settings",
-									icon: Settings,
+									icon: Gear,
 									href: hrefFor("settings")
 								}
 							]
@@ -69,13 +69,13 @@
 					{
 						id: "overview",
 						label: "Overview",
-						icon: SquareChartGantt,
+						icon: OverviewIcon,
 						href: hrefFor("overview")
 					},
 					{
 						id: "repos",
 						label: "Repositories",
-						icon: BookMarked,
+						icon: Book,
 						count: counts.repos,
 						href: hrefFor("repos")
 					},
@@ -89,7 +89,7 @@
 					{
 						id: "strings",
 						label: "Strings",
-						icon: LineSquiggle,
+						icon: StringIcon,
 						count: counts.strings,
 						href: hrefFor("strings")
 					},

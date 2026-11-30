@@ -2,11 +2,10 @@
 	import type { Snippet } from "svelte";
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
-	import GitCommitHorizontal from "$icon/git-commit-horizontal";
-	import GitPullRequest from "$icon/git-pull-request";
-	import CirclePlay from "$icon/circle-play";
-	import Play from "$icon/play";
-	import Layers2 from "$icon/layers-2";
+	import Commit from "$icon/commit";
+	import PullIcon from "$icon/pull";
+	import PlayIcon from "$icon/play";
+	import Pipeline from "$icon/pipeline";
 	import Segment from "#lib/components/ui/Segment.svelte";
 	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
 	import ListToolbar from "#lib/components/ui/ListToolbar.svelte";
@@ -46,13 +45,13 @@
 
 	{#snippet filters()}
 		<SegmentedControl value={filter} href={segmentHref} label="Trigger">
-			<Segment value="all" collapsible icon={Layers2}>All</Segment>
-			<Segment value="push" collapsible icon={GitCommitHorizontal}>Push</Segment>
-			<Segment value="pull_request" collapsible icon={GitPullRequest}>
+			<Segment value="all" collapsible icon={Pipeline}>All</Segment>
+			<Segment value="push" collapsible icon={Commit}>Push</Segment>
+			<Segment value="pull_request" collapsible icon={PullIcon}>
 				<!-- nbsp: a plain space between the spans gets collapsed away -->
 				Pull<span class="hidden sm:inline">&nbsp;request</span>
 			</Segment>
-			<Segment value="manual" collapsible icon={CirclePlay}>Manual</Segment>
+			<Segment value="manual" collapsible icon={PlayIcon}>Manual</Segment>
 		</SegmentedControl>
 	{/snippet}
 
@@ -60,7 +59,7 @@
 		<Pending>
 			{#snippet skeleton()}
 				<span class={count}>
-					<Play class="size-3.5 shrink-0" aria-hidden="true" />
+					<PlayIcon class="size-3.5 shrink-0" aria-hidden="true" />
 					<Bones
 						capture={bonesLoadingprimitivesCount}
 						class="inline-block w-5 align-middle"
@@ -71,7 +70,7 @@
 			{@const value = await total}
 			{#if value > 0}
 				<span class={count}>
-					<Play class="size-3.5 shrink-0" aria-hidden="true" />
+					<PlayIcon class="size-3.5 shrink-0" aria-hidden="true" />
 					{formatCount(value)} pipeline {plural(value, "run", "runs")}
 				</span>
 			{/if}

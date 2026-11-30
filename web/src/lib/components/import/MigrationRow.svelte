@@ -16,8 +16,7 @@
 	import Check from "$icon/check";
 	import Download from "$icon/download";
 	import Lock from "$icon/lock";
-	import ExternalLink from "$icon/external-link";
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Spinner from "#lib/components/ui/Spinner.svelte";
 
@@ -60,7 +59,7 @@
 			{:else if state === "done"}
 				<Check class="size-4 shrink-0 text-foreground-success" aria-hidden="true" />
 			{:else}
-				<X class="size-4 shrink-0 text-foreground-danger" aria-hidden="true" />
+				<Cross class="size-4 shrink-0 text-foreground-danger" aria-hidden="true" />
 			{/if}
 			<strong class="min-w-0 wrap-anywhere">{label}</strong>
 			{#if hidden}
@@ -90,7 +89,7 @@
 				<span class="text-foreground-danger">Failed</span>
 				{#if logsHref}
 					<a class="flex items-center gap-1 text-foreground-danger" href={logsHref}>
-						View import logs<ExternalLink class="size-3.5" aria-hidden="true" />
+						View import logs<ArrowUpRight class="size-3.5" aria-hidden="true" />
 					</a>
 				{/if}
 			{/if}

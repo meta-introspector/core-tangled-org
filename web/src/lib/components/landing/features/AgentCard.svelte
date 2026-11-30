@@ -12,10 +12,10 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 	import ArrowDownRight from "$icon/arrow-down-right";
 	import ArrowUpRight from "$icon/arrow-up-right";
 	import Bot from "$icon/bot";
-	import GitCommit from "$icon/git-commit-horizontal";
-	import GitPullRequest from "$icon/git-pull-request";
-	import ShieldCheck from "$icon/shield-check";
-	import UserRound from "$icon/user-round";
+	import Commit from "$icon/commit";
+	import Pull from "$icon/pull";
+	import SealCheck from "$icon/seal-check";
+	import Person from "$icon/person";
 	import { Live } from "#lib/components/landing/live.svelte.ts";
 
 	/*
@@ -36,8 +36,8 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 	}
 
 	const METRICS: Metric[] = [
-		{ icon: GitCommit, label: "commits", band: [12, 36] },
-		{ icon: GitPullRequest, label: "pull requests", band: [50, 72] }
+		{ icon: Commit, label: "commits", band: [12, 36] },
+		{ icon: Pull, label: "pull requests", band: [50, 72] }
 	];
 
 	const PROFILES = [
@@ -142,7 +142,7 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 				>
 					<header class="ag-head">
 						<span class="ag-av" aria-hidden="true">
-							{#if chart.kind === "agent"}<Bot />{:else}<UserRound />{/if}
+							{#if chart.kind === "agent"}<Bot />{:else}<Person />{/if}
 						</span>
 						<span class="ag-who" aria-hidden="true"><i></i><i></i></span>
 						<span class="ag-title">Activity</span>
@@ -219,7 +219,7 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 					mask="url(#{reveal})"
 				/>
 			</svg>
-			<span class="ag-knot" role="img" aria-label="vouched for"><ShieldCheck /></span>
+			<span class="ag-knot" role="img" aria-label="vouched for"><SealCheck /></span>
 		</div>
 	</div>
 </div>

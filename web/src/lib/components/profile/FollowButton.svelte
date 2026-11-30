@@ -2,8 +2,8 @@
 	import Button from "#lib/components/ui/Button.svelte";
 	import ToggleFaces from "#lib/components/ui/ToggleFaces.svelte";
 	import Tooltip from "#lib/components/ui/Tooltip.svelte";
-	import UserRoundPlus from "$icon/user-round-plus";
-	import UserRoundMinus from "$icon/user-round-minus";
+	import PersonPlus from "$icon/person-plus";
+	import PersonMinus from "$icon/person-minus";
 	import TriangleAlert from "$icon/triangle-alert";
 	import { page } from "$app/state";
 	import { getAuth } from "#lib/auth.svelte.ts";
@@ -98,7 +98,7 @@
 			href={loginHrefFor(page.url)}
 			variant="default"
 			class="w-full gap-xs"
-			icon={UserRoundPlus}
+			icon={PersonPlus}
 		>
 			Follow
 		</Button>
@@ -121,10 +121,10 @@
 					onLabel="Unfollow"
 				>
 					{#snippet off(cls)}
-						<UserRoundPlus class={cls} />
+						<PersonPlus class={cls} />
 					{/snippet}
 					{#snippet onIcon(cls)}
-						<UserRoundMinus class={cls} />
+						<PersonMinus class={cls} />
 					{/snippet}
 					{#snippet err(cls)}
 						<TriangleAlert class={cls} />

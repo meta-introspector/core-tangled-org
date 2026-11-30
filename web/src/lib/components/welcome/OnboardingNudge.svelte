@@ -2,7 +2,7 @@
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
 	import ArrowRight from "$icon/arrow-right";
-	import UserRoundPen from "$icon/user-round-pen";
+	import PersonPencil from "$icon/person-pencil";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
 	import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
 	import {
@@ -56,7 +56,7 @@
 				<h2
 					class="flex items-center gap-xs typography-paragraph-regular font-medium text-foreground-default"
 				>
-					<UserRoundPen class="size-4 shrink-0" aria-hidden="true" />
+					<PersonPencil class="size-4 shrink-0" aria-hidden="true" />
 					Finish setting up your account
 				</h2>
 				<p class="typography-paragraph-small text-foreground-muted">

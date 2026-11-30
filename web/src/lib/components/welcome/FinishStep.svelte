@@ -45,14 +45,14 @@
 	import { resolve } from "$app/paths";
 	import ArrowRight from "$icon/arrow-right";
 	import Check from "$icon/check";
-	import BookMarked from "$icon/book-marked";
+	import Book from "$icon/book";
 	import Download from "$icon/download";
-	import GitPullRequest from "$icon/git-pull-request";
-	import Layers2 from "$icon/layers-2";
-	import MessageCircle from "$icon/message-circle";
-	import Server from "$icon/server";
-	import Twitter from "$icon/twitter";
-	import Bluesky from "#lib/components/icons/Bluesky.svelte";
+	import Pull from "$icon/pull";
+	import Pipeline from "$icon/pipeline";
+	import Speech from "$icon/speech";
+	import Knot from "$icon/knot";
+	import XIcon from "$icon/x";
+	import Bluesky from "$icon/bluesky";
 	import StepHeader from "#lib/components/welcome/StepHeader.svelte";
 	import { pluralize } from "#lib/format.ts";
 
@@ -80,13 +80,13 @@
 		href: string;
 	}[] = [
 		{
-			icon: Server,
+			icon: Knot,
 			title: "Host your own knot",
 			body: "Host repositories on your own infrastructure with knots.",
 			href: "https://docs.tangled.org/knots/self-hosting/"
 		},
 		{
-			icon: Layers2,
+			icon: Pipeline,
 			title: "Host your own spindle",
 			body: "Run CI jobs on your own infrastructure using spindles.",
 			href: "https://docs.tangled.org/spindles/self-hosting/"
@@ -106,13 +106,13 @@
 			href: "https://bsky.app/profile/tangled.org"
 		},
 		{
-			icon: MessageCircle,
+			icon: Speech,
 			title: "Discord",
 			body: "Chat with the community.",
 			href: "https://chat.tangled.org"
 		},
 		{
-			icon: Twitter,
+			icon: XIcon,
 			title: "X (Twitter)",
 			body: "Follow @tangled_org for updates.",
 			href: "https://x.com/tangled_org"
@@ -146,7 +146,7 @@
 			</div>
 
 			<div class={slot.root()} in:fly={tileTransition(1)}>
-				{@render heading(BookMarked, "Create a repository")}
+				{@render heading(Book, "Create a repository")}
 				<p class={slot.body()}>Kick things off by creating your first repository.</p>
 				<a href={newRepoHref} class={slot.action()}>
 					Create
@@ -155,7 +155,7 @@
 			</div>
 
 			<div class={tile({ span: "tall" }).root()} in:fly={tileTransition(1)}>
-				{@render heading(GitPullRequest, "Contribute to the Tangled project")}
+				{@render heading(Pull, "Contribute to the Tangled project")}
 				<p class={slot.body()}>
 					Tangled is fully open-source: open a feature request, or submit a bug-fix!
 					<br /><br />

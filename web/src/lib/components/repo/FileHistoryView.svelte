@@ -1,5 +1,5 @@
 <script lang="ts">
-	import History from "$icon/history";
+	import HistoryIcon from "$icon/history";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import Pagination from "#lib/components/ui/Pagination.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
@@ -51,7 +51,7 @@
 	<h2
 		class="flex flex-wrap items-center gap-xs p-md pb-2xl typography-paragraph-regular font-medium md:pb-md"
 	>
-		<History class="size-3.5 shrink-0" aria-hidden="true" />
+		<HistoryIcon class="size-3.5 shrink-0" aria-hidden="true" />
 		Version history of
 		<a
 			href={blobHref(ownerHandle, repoName, ref, path)}

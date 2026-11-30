@@ -40,12 +40,12 @@
 	import { profileIdentifier } from "#lib/api/identity.ts";
 	import { loginHrefFor } from "#lib/auth/guards.ts";
 	import Button from "#lib/components/ui/Button.svelte";
-	import ShieldCheck from "$icon/shield-check";
-	import ShieldBan from "$icon/shield-ban";
-	import ShieldOff from "$icon/shield-off";
-	import ShieldQuestionMark from "$icon/shield-question-mark";
+	import SealCheck from "$icon/seal-check";
+	import ShieldCross from "$icon/shield-cross";
+	import ShieldSlash from "$icon/shield-slash";
+	import ShieldQuestion from "$icon/shield-question";
 	import ArrowRight from "$icon/arrow-right";
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 	import Check from "$icon/check";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import Modal from "#lib/components/ui/Modal.svelte";
@@ -100,13 +100,13 @@
 	const trigger = $derived.by(() => {
 		const look = {
 			vouch: {
-				icon: ShieldCheck,
+				icon: SealCheck,
 				text: "Vouched",
 				variant: "success",
 				color: "text-foreground-success"
 			},
 			denounce: {
-				icon: ShieldOff,
+				icon: ShieldSlash,
 				text: "Denounced",
 				variant: "danger",
 				color: "text-foreground-danger"
@@ -118,7 +118,7 @@
 				: current?.kind === "denounce"
 					? look.denounce
 					: ({
-							icon: ShieldQuestionMark,
+							icon: ShieldQuestion,
 							text: "Vouch",
 							variant: "default",
 							color: ""
@@ -139,10 +139,10 @@
 		open = true;
 	};
 
-	const choices: { value: Choice; icon: typeof ShieldCheck; text: string }[] = [
-		{ value: "vouch", icon: ShieldCheck, text: "Vouch" },
-		{ value: "denounce", icon: ShieldBan, text: "Denounce" },
-		{ value: "none", icon: ShieldOff, text: "None" }
+	const choices: { value: Choice; icon: typeof SealCheck; text: string }[] = [
+		{ value: "vouch", icon: SealCheck, text: "Vouch" },
+		{ value: "denounce", icon: ShieldCross, text: "Denounce" },
+		{ value: "none", icon: ShieldSlash, text: "None" }
 	];
 
 	const save = createAction(async () => {
@@ -271,7 +271,7 @@
 			<Button
 				variant="default"
 				class="flex-1 gap-xs"
-				icon={X}
+				icon={Cross}
 				disabled={save.loading}
 				onclick={() => (open = false)}
 			>

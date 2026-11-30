@@ -26,10 +26,10 @@
 	import { MediaQuery } from "svelte/reactivity";
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
-	import Ban from "$icon/ban";
+	import IssueClosed from "$icon/issue-closed";
 	import ChevronDown from "$icon/chevron-down";
-	import CircleCheck from "$icon/circle-check";
-	import CircleDot from "$icon/circle-dot";
+	import IssueDone from "$icon/issue-done";
+	import IssueIcon from "$icon/issue";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { cobRefOf, PDS } from "#lib/api/cob.ts";
 	import type { Blob } from "@atcute/lexicons/interfaces";
@@ -263,7 +263,7 @@
 			<ButtonGroup class={full ? "w-full" : "shrink-0"}>
 				<Button
 					class="flex-1"
-					icon={Ban}
+					icon={IssueClosed}
 					disabled={changeState.loading}
 					loading={changeState.loading}
 					onclick={() => requestClose("closed")}
@@ -274,14 +274,14 @@
 					{#snippet trigger()}
 						<ChevronDown class={buttonIcon()} />
 					{/snippet}
-					<DropdownItem icon={CircleCheck} onclick={() => requestClose("completed")}>
+					<DropdownItem icon={IssueDone} onclick={() => requestClose("completed")}>
 						Mark as completed
 					</DropdownItem>
 				</Dropdown>
 			</ButtonGroup>
 		{:else}
 			<Button
-				icon={changeState.loading ? Spinner : CircleDot}
+				icon={changeState.loading ? Spinner : IssueIcon}
 				disabled={changeState.loading}
 				onclick={() => changeState.run("open")}
 				class={full ? "w-full" : "shrink-0"}

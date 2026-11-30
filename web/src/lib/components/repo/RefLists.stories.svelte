@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import GitBranch from "$icon/git-branch";
+	import Branch from "$icon/branch";
 	import Tags from "$icon/tags";
 	import BranchList from "#lib/components/repo/BranchList.svelte";
 	import RepoSection from "#lib/components/repo/RepoSection.svelte";
@@ -191,7 +191,7 @@
 			<div class="flex flex-col border border-border-default" style:width={`${width}px`}>
 				<RepoSection
 					title="Branches"
-					icon={GitBranch}
+					icon={Branch}
 					href="/alice/tangled/branches"
 					bodyClass="-mx-1.5"
 					count={data.branches.length}

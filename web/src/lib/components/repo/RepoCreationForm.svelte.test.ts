@@ -1,5 +1,5 @@
 import { PRIVATE_REPOS } from "#lib/featurePreviews.ts";
-import GitFork from "$icon/git-fork";
+import ForkIcon from "$icon/fork";
 import { mount, unmount, type ComponentProps } from "svelte";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
@@ -89,7 +89,7 @@ const openForm = (privateSourceKnot?: string, ownerHandle = "org.test") => {
 		context: new Map([[AUTH_KEY, auth]]),
 		props: {
 			initial: { name: "project", description: "" },
-			icon: GitFork,
+			icon: ForkIcon,
 			canBePrivate: true,
 			privateSourceKnot,
 			delegationDid: "did:web:delegation.test",

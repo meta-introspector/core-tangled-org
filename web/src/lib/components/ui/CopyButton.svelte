@@ -7,7 +7,7 @@
 	import type { Component } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import Copy from "$icon/copy";
-	import X from "$icon/x";
+	import Cross from "$icon/cross";
 	import {
 		CROSSFADE_DURATION,
 		CROSSFADE_EASING,
@@ -96,23 +96,25 @@
 	<span class="cell {iconSize} grid shrink-0" data-status={status} aria-hidden="true">
 		<Icon class={layer("idle")} />
 		{@render check()}
-		<X class={layer("error")} />
+		<Cross class={layer("error")} />
 	</span>
 {/snippet}
 
 {#snippet check()}
-	<!-- lucide's check reversed, so the stroke draws from the short leg up to the
-	     tip the way a hand would write it. pathLength normalises the dash to 1. -->
 	<svg
 		class={layer("copied")}
-		viewBox="0 0 24 24"
+		viewBox="0 0 16 16"
 		fill="none"
 		stroke="currentColor"
-		stroke-width="2"
+		stroke-width="1"
 		stroke-linecap="round"
 		stroke-linejoin="round"
 	>
-		<path class="check" pathLength="1" d="M4 12l5 5L20 6" />
+		<path
+			class="check"
+			pathLength="1"
+			d="M3 8.33 5.6 10.94C6.02 11.36 6.62 11.36 7.04 10.92L13 4.66"
+		/>
 	</svg>
 {/snippet}
 
@@ -142,7 +144,7 @@
 				<span class="flex overflow-hidden">
 					<span class="cell {iconSize} mr-2xs grid shrink-0" data-status={status}>
 						{@render check()}
-						<X class={layer("error")} />
+						<Cross class={layer("error")} />
 					</span>
 				</span>
 			</span>

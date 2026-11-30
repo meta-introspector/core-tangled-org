@@ -13,25 +13,25 @@
 	import Button from "#lib/components/ui/Button.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
 	import Toggle from "#lib/components/ui/Toggle.svelte";
-	import User from "$icon/user-round";
+	import Person from "$icon/person";
 	import Key from "$icon/key";
-	import Mail from "$icon/mail";
-	import SlidersHorizontal from "$icon/sliders-horizontal";
-	import UsersRound from "$icon/users-round";
+	import Envelope from "$icon/envelope";
+	import Sliders from "$icon/sliders";
+	import People from "$icon/people";
 	import Plus from "$icon/plus";
-	import Trash from "$icon/trash-2";
-	import UserRoundPlus from "$icon/user-round-plus";
-	import UserRoundMinus from "$icon/user-round-minus";
+	import Trash from "$icon/trash";
+	import PersonPlus from "$icon/person-plus";
+	import PersonMinus from "$icon/person-minus";
 
 	const userItems: SettingsNavItem[] = [
-		{ id: "profile", label: "Profile", href: "/settings", icon: User },
+		{ id: "profile", label: "Profile", href: "/settings", icon: Person },
 		{ id: "keys", label: "Keys", href: "/settings/keys", icon: Key },
-		{ id: "emails", label: "Emails", href: "/settings/emails", icon: Mail }
+		{ id: "emails", label: "Emails", href: "/settings/emails", icon: Envelope }
 	];
 
 	const repoItems: SettingsNavItem[] = [
-		{ id: "general", label: "General", href: "/settings", icon: SlidersHorizontal },
-		{ id: "access", label: "Access", href: "/settings/access", icon: UsersRound }
+		{ id: "general", label: "General", href: "/settings", icon: Sliders },
+		{ id: "access", label: "Access", href: "/settings/access", icon: People }
 	];
 
 	const { Story } = defineMeta({
@@ -90,7 +90,7 @@
 			separator
 		>
 			{#snippet action()}
-				<Button icon={UserRoundPlus}>Add collaborator</Button>
+				<Button icon={PersonPlus}>Add collaborator</Button>
 			{/snippet}
 			<SettingsList>
 				<SettingsRow stack>
@@ -116,7 +116,7 @@
 							>
 						</span>
 					{/snippet}
-					<Button icon={UserRoundMinus}>Remove collaborator</Button>
+					<Button icon={PersonMinus}>Remove collaborator</Button>
 				</SettingsRow>
 			</SettingsList>
 		</SettingsBlock>

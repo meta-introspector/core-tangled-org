@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import Ban from "$icon/ban";
-	import CircleDot from "$icon/circle-dot";
-	import GitMerge from "$icon/git-merge";
-	import GitPullRequest from "$icon/git-pull-request";
-	import GitPullRequestClosed from "$icon/git-pull-request-closed";
+	import IssueClosed from "$icon/issue-closed";
+	import Issue from "$icon/issue";
+	import Merge from "$icon/merge";
+	import Pull from "$icon/pull";
+	import PullClosed from "$icon/pull-closed";
 	import { tv } from "tailwind-variants";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
@@ -46,21 +46,21 @@
 		switch (item.kind) {
 			case "issue":
 				return {
-					Icon: item.open ? CircleDot : Ban,
+					Icon: item.open ? Issue : IssueClosed,
 					color: badgeColor({ kind: "issue", open: item.open })
 				};
 			case "pull":
 				return {
 					Icon:
 						item.state === "open"
-							? GitPullRequest
+							? Pull
 							: item.state === "completed"
-								? GitMerge
-								: GitPullRequestClosed,
+								? Merge
+								: PullClosed,
 					color: badgeColor({ kind: "pull", state: item.state })
 				};
 			default:
-				return { Icon: CircleDot, color: badgeColor({ kind: "repo" }) };
+				return { Icon: Issue, color: badgeColor({ kind: "repo" }) };
 		}
 	});
 </script>

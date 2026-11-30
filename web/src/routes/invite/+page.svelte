@@ -14,7 +14,7 @@
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import Check from "$icon/check";
 	import TriangleAlert from "$icon/triangle-alert";
-	import Settings from "$icon/settings";
+	import Gear from "$icon/gear";
 	import type { Did, Nsid } from "@atcute/lexicons/syntax";
 	import Card from "#lib/components/ui/Card.svelte";
 
@@ -80,7 +80,7 @@
 				<span class="font-medium text-foreground-default">{knot}</span>, and it's saved to
 				your knots.
 			</p>
-			<Button variant="primary" icon={Settings} href="/settings/knots">Your knots</Button>
+			<Button variant="primary" icon={Gear} href="/settings/knots">Your knots</Button>
 		{:else}
 			<h1
 				data-testid="joinHeading"

@@ -53,17 +53,16 @@
 	import DropdownSubmenu from "#lib/components/ui/DropdownSubmenu.svelte";
 	import DropdownGroup from "#lib/components/ui/DropdownGroup.svelte";
 	import ArrowRight from "$icon/arrow-right";
-	import BookMarked from "$icon/book-marked";
-	import BookBookmark from "$icon/book-bookmark";
-	import Building2 from "$icon/building-2";
+	import Book from "$icon/book";
+	import Building from "$icon/building";
 	import Download from "$icon/download";
-	import Cog from "$icon/cog";
+	import Gear from "$icon/gear";
 	import Info from "$icon/info";
-	import LineSquiggle from "$icon/line-squiggle";
-	import LogOut from "$icon/log-out";
+	import StringIcon from "$icon/string";
+	import SignOut from "$icon/sign-out";
 	import Plus from "$icon/plus";
-	import Search from "$icon/search";
-	import UserIcon from "$icon/user";
+	import MagnifyingGlass from "$icon/magnifying-glass";
+	import PersonIcon from "$icon/person";
 	import Spinner from "#lib/components/ui/Spinner.svelte";
 	import Logo from "#lib/components/ui/Logo.svelte";
 	import User from "#lib/components/ui/User.svelte";
@@ -188,18 +187,18 @@
 
 					<div class={style.action({ class: "order-1 md:order-3" })}>
 						{#snippet newItems()}
-							<DropdownItem href={resolve("/repo/new")} icon={BookBookmark}
+							<DropdownItem href={resolve("/repo/new")} icon={Book}
 								>New repository</DropdownItem
 							>
 							<DropdownItem href={appPath("/repo/new?import=github")} icon={Download}
 								>Import repository</DropdownItem
 							>
 							<Separator />
-							<DropdownItem href={resolve("/strings/new")} icon={LineSquiggle}
+							<DropdownItem href={resolve("/strings/new")} icon={StringIcon}
 								>New string</DropdownItem
 							>
 							<Separator />
-							<DropdownItem href={resolve("/organizations/new")} icon={Building2}
+							<DropdownItem href={resolve("/organizations/new")} icon={Building}
 								>New organization</DropdownItem
 							>
 						{/snippet}
@@ -241,7 +240,7 @@
 					<div class="order-3 md:hidden">
 						<Button
 							variant="ghost"
-							icon={Search}
+							icon={MagnifyingGlass}
 							size="small"
 							aria-label="Search"
 							aria-haspopup="dialog"
@@ -287,26 +286,23 @@
 								Add account
 							</DropdownItem>
 							<Separator />
-							<DropdownItem href={appPath(`/${actor}`)} icon={UserIcon}
+							<DropdownItem href={appPath(`/${actor}`)} icon={PersonIcon}
 								>Profile</DropdownItem
 							>
-							<DropdownItem href={appPath(`/${actor}?tab=repos`)} icon={BookMarked}>
+							<DropdownItem href={appPath(`/${actor}?tab=repos`)} icon={Book}>
 								Repositories
 							</DropdownItem>
-							<DropdownItem
-								href={appPath(`/${actor}?tab=strings`)}
-								icon={LineSquiggle}
-							>
+							<DropdownItem href={appPath(`/${actor}?tab=strings`)} icon={StringIcon}>
 								Strings
 							</DropdownItem>
-							<DropdownItem href={resolve("/settings/organizations")} icon={Building2}
+							<DropdownItem href={resolve("/settings/organizations")} icon={Building}
 								>Organizations</DropdownItem
 							>
-							<DropdownItem href={resolve("/settings")} icon={Cog}
+							<DropdownItem href={resolve("/settings")} icon={Gear}
 								>Settings</DropdownItem
 							>
 							{@render about()}
-							<DropdownItem danger icon={LogOut} onclick={onSignOut}
+							<DropdownItem danger icon={SignOut} onclick={onSignOut}
 								>Sign out</DropdownItem
 							>
 						{/snippet}

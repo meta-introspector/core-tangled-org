@@ -18,16 +18,16 @@
 	import SettingsHeader from "#lib/components/settings/SettingsHeader.svelte";
 	import SettingsList from "#lib/components/settings/SettingsList.svelte";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
-	import Save from "$icon/save";
+	import Floppy from "$icon/floppy";
 	import Star from "$icon/star";
-	import CircleDot from "$icon/circle-dot";
-	import MessageSquare from "$icon/message-square";
-	import CircleSlash from "$icon/circle-slash";
-	import GitPullRequest from "$icon/git-pull-request";
-	import GitMerge from "$icon/git-merge";
-	import UserRound from "$icon/user-round";
-	import AtSign from "$icon/at-sign";
-	import Mail from "$icon/mail";
+	import IssueIcon from "$icon/issue";
+	import Speech from "$icon/speech";
+	import StatusCancelled from "$icon/status-cancelled";
+	import PullIcon from "$icon/pull";
+	import Merge from "$icon/merge";
+	import Person from "$icon/person";
+	import At from "$icon/at";
+	import Envelope from "$icon/envelope";
 
 	type PrefKey = keyof NotificationPreferences;
 
@@ -53,63 +53,63 @@
 		},
 		{
 			key: "issueCreated",
-			icon: CircleDot,
+			icon: IssueIcon,
 			label: "New issues",
 			description: "When someone creates an issue on your repository.",
 			enabled: false
 		},
 		{
 			key: "issueCommented",
-			icon: MessageSquare,
+			icon: Speech,
 			label: "Issue comments",
 			description: "When someone comments on an issue you're involved with.",
 			enabled: false
 		},
 		{
 			key: "issueClosed",
-			icon: CircleSlash,
+			icon: StatusCancelled,
 			label: "Issue closed",
 			description: "When an issue on your repository is closed.",
 			enabled: false
 		},
 		{
 			key: "pullCreated",
-			icon: GitPullRequest,
+			icon: PullIcon,
 			label: "New pull requests",
 			description: "When someone creates a pull request on your repository.",
 			enabled: false
 		},
 		{
 			key: "pullCommented",
-			icon: MessageSquare,
+			icon: Speech,
 			label: "Pull request comments",
 			description: "When someone comments on a pull request you're involved with.",
 			enabled: false
 		},
 		{
 			key: "pullMerged",
-			icon: GitMerge,
+			icon: Merge,
 			label: "Pull request merged",
 			description: "When your pull request is merged.",
 			enabled: false
 		},
 		{
 			key: "followed",
-			icon: UserRound,
+			icon: Person,
 			label: "New followers",
 			description: "When someone follows you.",
 			enabled: false
 		},
 		{
 			key: "userMentioned",
-			icon: AtSign,
+			icon: At,
 			label: "Mentions",
 			description: "When someone mentions you.",
 			enabled: false
 		},
 		{
 			key: "emailNotifications",
-			icon: Mail,
+			icon: Envelope,
 			label: "Email notifications",
 			description:
 				"Receive emails for issue and pull request activity, one thread per issue or pull request.",
@@ -117,7 +117,7 @@
 		}
 	]);
 
-	// last-saved values; Save lights up when the toggles drift from these.
+	// last-saved values; Floppy lights up when the toggles drift from these.
 	let baseline = $state<NotificationPreferences | null>(null);
 
 	const dirty = $derived(baseline !== null && prefs.some((p) => p.enabled !== baseline![p.key]));
@@ -153,7 +153,12 @@
 	description="Choose which notifications you want to receive when activity happens on your repositories and profile."
 >
 	{#snippet action()}
-		<Button variant="primary" icon={Save} disabled={!dirty || save.loading} onclick={save.run}>
+		<Button
+			variant="primary"
+			icon={Floppy}
+			disabled={!dirty || save.loading}
+			onclick={save.run}
+		>
 			Save
 		</Button>
 	{/snippet}

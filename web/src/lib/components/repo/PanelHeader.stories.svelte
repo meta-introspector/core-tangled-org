@@ -1,13 +1,18 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import Logs from "$icon/logs";
+	import CommitsIcon from "$icon/commits";
 	import PanelHeader from "#lib/components/repo/PanelHeader.svelte";
 
 	const { Story } = defineMeta({
 		title: "Repo/PanelHeader",
 		component: PanelHeader,
 		tags: ["autodocs"],
-		args: { title: "Commits", href: "/alice/tangled/commits/main", icon: Logs, count: 42 }
+		args: {
+			title: "Commits",
+			href: "/alice/tangled/commits/main",
+			icon: CommitsIcon,
+			count: 42
+		}
 	});
 </script>
 

@@ -1,17 +1,17 @@
 import { isDid } from "@atcute/lexicons/syntax";
 import type { Component } from "svelte";
 import type { SvelteHTMLElements } from "svelte/elements";
-import AtSign from "$icon/at-sign";
-import Ban from "$icon/ban";
-import CircleDot from "$icon/circle-dot";
-import GitMerge from "$icon/git-merge";
-import GitPullRequestClosed from "$icon/git-pull-request-closed";
-import GitPullRequestCreate from "$icon/git-pull-request-create";
-import MessageSquare from "$icon/message-square";
+import At from "$icon/at";
+import IssueClosed from "$icon/issue-closed";
+import Issue from "$icon/issue";
+import Merge from "$icon/merge";
+import PullClosed from "$icon/pull-closed";
+import PullPlus from "$icon/pull-plus";
+import Speech from "$icon/speech";
 import Star from "$icon/star";
-import UserPlus from "$icon/user-plus";
-import UserRoundMinus from "$icon/user-round-minus";
-import UserRoundArrowForward from "#lib/components/icons/UserRoundArrowForward.svelte";
+import PersonPlus from "$icon/person-plus";
+import PersonMinus from "$icon/person-minus";
+import PersonArrow from "$icon/person-arrow";
 import { profileIdentifier } from "#lib/api/identity.ts";
 import type {
 	NotificationCategory,
@@ -42,21 +42,21 @@ const CATEGORIES: Record<NotificationType, NotificationCategory> = {
 
 const ICONS: Record<NotificationType, IconComponent> = {
 	repo_starred: Star,
-	followed: UserPlus,
-	issue_created: CircleDot,
-	issue_commented: MessageSquare,
-	issue_closed: Ban,
-	issue_reopen: CircleDot,
-	issue_assigned: UserRoundArrowForward,
-	issue_unassigned: UserRoundMinus,
-	pull_created: GitPullRequestCreate,
-	pull_commented: MessageSquare,
-	pull_merged: GitMerge,
-	pull_closed: GitPullRequestClosed,
-	pull_reopen: GitPullRequestCreate,
-	pull_assigned: UserRoundArrowForward,
-	pull_unassigned: UserRoundMinus,
-	user_mentioned: AtSign
+	followed: PersonPlus,
+	issue_created: Issue,
+	issue_commented: Speech,
+	issue_closed: IssueClosed,
+	issue_reopen: Issue,
+	issue_assigned: PersonArrow,
+	issue_unassigned: PersonMinus,
+	pull_created: PullPlus,
+	pull_commented: Speech,
+	pull_merged: Merge,
+	pull_closed: PullClosed,
+	pull_reopen: PullPlus,
+	pull_assigned: PersonArrow,
+	pull_unassigned: PersonMinus,
+	user_mentioned: At
 };
 
 // the design system has no purple, and a merged pull already reads as info on

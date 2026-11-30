@@ -12,9 +12,9 @@
 	import Turnstile from "#lib/components/ui/Turnstile.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import Tooltip from "#lib/components/ui/Tooltip.svelte";
-	import RefreshCw from "$icon/refresh-cw";
+	import Reload from "$icon/reload";
 	import Pencil from "$icon/pencil";
-	import Mail from "$icon/mail";
+	import Envelope from "$icon/envelope";
 
 	const appPath = (path: string) => resolve(path as "/");
 	const deliberiUrl = $derived(page.data.publicConfig?.deliberiUrl as string | undefined);
@@ -140,7 +140,7 @@
 				<ErrorAlert label={resend.error} />
 				<div class="flex flex-col gap-xs sm:flex-row">
 					<Button
-						icon={RefreshCw}
+						icon={Reload}
 						loading={resend.loading}
 						disabled={cooldown > 0}
 						aria-label={resend.loading ? "Resending" : undefined}
@@ -215,7 +215,7 @@
 					<Button
 						type="submit"
 						variant="primary"
-						icon={Mail}
+						icon={Envelope}
 						loading={submit.loading}
 						disabled={blockedReason !== null}
 						spinnerClass="size-4"
