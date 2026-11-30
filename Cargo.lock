@@ -5255,6 +5255,7 @@ dependencies = [
  "jacquard-common",
  "jacquard-repo",
  "k256",
+ "knot-resource",
  "serde",
  "serde_bytes",
  "serde_ipld_dagcbor",
