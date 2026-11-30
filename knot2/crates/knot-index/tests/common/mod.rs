@@ -408,6 +408,36 @@ impl World {
         produces
     }
 
+    pub fn disallow_indexer(
+        &self,
+        repo: &RepoDid,
+        object: CobId,
+        editor: &str,
+        from: RecordCid,
+        seconds: i64,
+    ) {
+        let editor = acc(editor);
+        let change: knot_cobs::IndexerAllowChange = erased(&editor, from, at(seconds));
+        let git = self.layout.open(repo).unwrap();
+        let cx = as_owner(&editor, repo);
+        CobStore::new(&git)
+            .append_approved::<knot_cobs::IndexerAllowCob>(
+                &CobHome::from(repo),
+                object,
+                &Approved::signed_by(
+                    &cx,
+                    Materialized {
+                        change,
+                        record: Record::Tombstone,
+                    },
+                )
+                .unwrap(),
+                &self.signer,
+                at(seconds),
+            )
+            .unwrap();
+    }
+
     pub fn block_indexers(
         &self,
         repo: &RepoDid,

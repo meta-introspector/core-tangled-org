@@ -1,5 +1,6 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use knot_cob::{ChangePayload, CobStore, HistoryModel};
 use knot_cobs::{
@@ -132,7 +133,8 @@ pub(crate) fn read_indexers(git: &Repo) -> Result<RepoIndexers, IndexError> {
 pub(crate) struct IndexerLists {
     repos: scc::HashMap<RepoKey, RepoIndexers>,
     listed_on: scc::HashMap<AccountKey, BTreeSet<RepoKey>>,
-    writing: Mutex<()>,
+    writing: Mutex<HashMap<RepoKey, u64>>,
+    tickets: AtomicU64,
 }
 
 impl IndexerLists {
@@ -140,8 +142,14 @@ impl IndexerLists {
         Self {
             repos: scc::HashMap::new(),
             listed_on: scc::HashMap::new(),
-            writing: Mutex::new(()),
+            writing: Mutex::new(HashMap::new()),
+            tickets: AtomicU64::new(0),
         }
+    }
+
+    // take the ticket before reading the disk, or a stale read can win with a newer ticket
+    pub(crate) fn ticket(&self) -> u64 {
+        self.tickets.fetch_add(1, Ordering::AcqRel)
     }
 
     pub(crate) fn contains(&self, repo: RepoKey) -> bool {
@@ -163,11 +171,21 @@ impl IndexerLists {
         })
     }
 
-    pub(crate) fn set(&self, interner: &Interner, repo: RepoKey, lists: Option<RepoIndexers>) {
-        let _guard = self
+    pub(crate) fn set(
+        &self,
+        interner: &Interner,
+        repo: RepoKey,
+        ticket: u64,
+        lists: Option<RepoIndexers>,
+    ) {
+        let mut newest = self
             .writing
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if newest.get(&repo).is_some_and(|newest| *newest > ticket) {
+            return;
+        }
+        newest.insert(repo, ticket);
         let keys = |lists: &RepoIndexers| -> BTreeSet<AccountKey> {
             lists
                 .entries

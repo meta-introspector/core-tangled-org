@@ -227,3 +227,449 @@ fn unreadable_retry_and_list_write_can_finish_in_either_order() {
         assert!(!index.unreadable_repo(&repo));
     }
 }
+
+const INDEXERS: [&str; 2] = [FIRST, SECOND];
+const NAMES: [&str; 2] = ["anemone", "kelp"];
+
+#[derive(Debug, Clone, Copy)]
+enum Refresher {
+    Lists,
+    Collaborators,
+}
+
+#[derive(Debug, Clone)]
+enum Step {
+    Allow(usize, usize, Option<u64>),
+    Disallow(usize, usize),
+    Block(usize, [bool; 2]),
+    // a refresh outside the repo's write lock starts and stops before reading the lists
+    Begin(usize, Refresher),
+    // a started refresh reads the lists and stops before publishing them
+    Read(usize),
+    Finish(usize),
+    Deregister(usize),
+    Register(usize),
+}
+
+struct Written {
+    object: knot_types::CobId,
+    version: knot_types::RecordCid,
+    ttl: Option<u64>,
+}
+
+// what was written to the repos and registry, not what the index says
+struct Truth {
+    entries: [[Option<Written>; 2]; 2],
+    blocks: [(knot_types::CobId, knot_types::RecordCid, [bool; 2]); 2],
+    registered: [bool; 2],
+    // only a refresh that started in this registration sets it
+    loaded: [bool; 2],
+    registration: [u32; 2],
+}
+
+impl Truth {
+    fn allowed(&self, repo: usize) -> Vec<(String, Option<u64>)> {
+        (0..INDEXERS.len())
+            .filter_map(|indexer| {
+                let written = self.entries[repo][indexer].as_ref()?;
+                Some((INDEXERS[indexer].to_owned(), written.ttl))
+            })
+            .collect()
+    }
+
+    fn blocked(&self, repo: usize) -> Vec<String> {
+        (0..INDEXERS.len())
+            .filter(|indexer| self.blocks[repo].2[*indexer])
+            .map(|indexer| INDEXERS[indexer].to_owned())
+            .collect()
+    }
+
+    fn counting(&self, repo: usize) -> Vec<(String, Option<u64>)> {
+        let blocked = self.blocked(repo);
+        self.allowed(repo)
+            .into_iter()
+            .filter(|(did, _)| !blocked.contains(did))
+            .collect()
+    }
+}
+
+struct Flight<'scope> {
+    repo: usize,
+    // the registration it started in, none if the repo wasn't registered
+    registration: Option<u32>,
+    read: Option<Pause>,
+    publish: Pause,
+    refresh: thread::ScopedJoinHandle<'scope, ()>,
+}
+
+impl Flight<'_> {
+    fn read(&mut self) {
+        if let Some(read) = self.read.take() {
+            read.resume();
+            self.publish.wait();
+        }
+    }
+}
+
+fn registered_private(repo: &RepoDid, name: &str, seconds: i64) -> knot_cobs::Registration {
+    knot_cobs::Registration::new(
+        crate::common::own("nel"),
+        crate::common::rkey(name),
+        knot_types::RepoName::new(name).unwrap(),
+        repo.clone(),
+        crate::common::at(seconds),
+        knot_types::ContributionPolicy::default(),
+        knot_types::Visibility::Private,
+        None,
+    )
+}
+
+fn seen(entries: Resolved<Vec<knot_types::Indexer>>) -> Resolved<Vec<(String, Option<u64>)>> {
+    entries.map(|entries| {
+        entries
+            .iter()
+            .map(|entry| {
+                let ttl = entry.ttl().map(|ttl| ttl.as_secs());
+                (entry.did().as_str().to_owned(), ttl)
+            })
+            .collect()
+    })
+}
+
+fn check(index: &Index, repos: &[RepoDid; 2], truth: &Truth, step: usize, at: &Step) {
+    for (n, repo) in repos.iter().enumerate() {
+        let listing: Vec<bool> = INDEXERS
+            .iter()
+            .map(|did| index.repos_listing(&account(did)).contains(repo))
+            .collect();
+        if !truth.registered[n] {
+            assert_eq!(
+                index.indexer_entries(repo),
+                Resolved::Warming,
+                "step {step} {at:?}: repo {n} left the registry but its list stayed",
+            );
+            assert_eq!(
+                listing,
+                [false, false],
+                "step {step} {at:?}: repo {n} still listed"
+            );
+            continue;
+        }
+        let entries = seen(index.indexer_entries(repo));
+        let blocked: Resolved<Vec<String>> = index
+            .blocked_indexers(repo)
+            .map(|blocked| blocked.iter().map(|did| did.as_str().to_owned()).collect());
+        let counting = seen(
+            index
+                .indexers_of(repo)
+                .map(|indexers| indexers.iter().cloned().collect()),
+        );
+        let allowed = truth.allowed(n);
+        match (&entries, &blocked) {
+            (Resolved::Warming, Resolved::Warming) => {
+                assert!(
+                    !truth.loaded[n],
+                    "step {step} {at:?}: repo {n} was refreshed but its list is warming",
+                );
+                assert_eq!(
+                    listing,
+                    [false, false],
+                    "step {step} {at:?}: repo {n} warming but listed"
+                );
+            }
+            _ => {
+                assert_eq!(
+                    entries,
+                    Resolved::Ready(allowed.clone()),
+                    "step {step} {at:?}: repo {n} allow list"
+                );
+                assert_eq!(
+                    blocked,
+                    Resolved::Ready(truth.blocked(n)),
+                    "step {step} {at:?}: repo {n} blocks"
+                );
+                assert_eq!(
+                    counting,
+                    Resolved::Ready(truth.counting(n)),
+                    "step {step} {at:?}: repo {n} counting"
+                );
+                let wanted: Vec<bool> = INDEXERS
+                    .iter()
+                    .map(|did| allowed.iter().any(|(listed, _)| listed == did))
+                    .collect();
+                assert_eq!(listing, wanted, "step {step} {at:?}: repo {n} listing");
+            }
+        }
+    }
+}
+
+fn run_schedule(steps: &[Step]) {
+    let world = World::new();
+    let repos = [repo_did("anemone"), repo_did("kelp")];
+    let meta = knot_git::Repo::open(&world.meta_path).unwrap();
+    let store = knot_cob::CobStore::new(&meta);
+    let home = crate::common::meta_home();
+    let registry = store
+        .create(
+            &home,
+            &knot_cobs::RegistryChange::Register(registered_private(&repos[0], NAMES[0], 1)),
+            &world.signer,
+            crate::common::at(1),
+        )
+        .unwrap()
+        .object;
+    knot_cobs::register_repo(
+        &store,
+        &home,
+        registry,
+        registered_private(&repos[1], NAMES[1], 1),
+        &world.signer,
+        crate::common::at(1),
+    )
+    .unwrap();
+    let mut seconds = 10;
+    let mut number = 0;
+    let mut entry = |repo: &RepoDid, indexer: usize, ttl: Option<u64>, seconds: i64| {
+        number += 1;
+        let entry = Entry {
+            did: INDEXERS[indexer],
+            lxm: METHODS,
+            ttl,
+        };
+        let (object, version) = world.allow_indexer(repo, "nel", entry, number, seconds);
+        Written {
+            object,
+            version,
+            ttl,
+        }
+    };
+    let entries = [0, 1].map(|n| [Some(entry(&repos[n], 0, None, 2)), None]);
+    let blocks = [0, 1].map(|n| {
+        let (object, version) = world.block_indexers(&repos[n], "nel", &[], 3);
+        (object, version, [false, false])
+    });
+    let index = world.index();
+    index.rebuild().unwrap();
+    for repo in &repos {
+        index.refresh_collaborators(repo).unwrap();
+    }
+    let mut truth = Truth {
+        entries,
+        blocks,
+        registered: [true, true],
+        loaded: [true, true],
+        registration: [0, 0],
+    };
+    check(&index, &repos, &truth, 0, &Step::Finish(0));
+    thread::scope(|scope| {
+        let mut flights: Vec<Flight<'_>> = Vec::new();
+        for (at, step) in steps.iter().enumerate() {
+            seconds += 1;
+            match *step {
+                Step::Allow(n, indexer, ttl) => {
+                    let repo = &repos[n];
+                    let written = match truth.entries[n][indexer].take() {
+                        None => entry(repo, indexer, ttl, seconds),
+                        Some(written) => {
+                            let entry = Entry {
+                                did: INDEXERS[indexer],
+                                lxm: METHODS,
+                                ttl,
+                            };
+                            let version = world.reallow_indexer(
+                                repo,
+                                written.object,
+                                "nel",
+                                written.version,
+                                entry,
+                                seconds,
+                            );
+                            Written {
+                                version,
+                                ttl,
+                                ..written
+                            }
+                        }
+                    };
+                    truth.entries[n][indexer] = Some(written);
+                }
+                Step::Disallow(n, indexer) => {
+                    let Some(written) = truth.entries[n][indexer].take() else {
+                        continue;
+                    };
+                    world.disallow_indexer(
+                        &repos[n],
+                        written.object,
+                        "nel",
+                        written.version,
+                        seconds,
+                    );
+                }
+                Step::Block(n, blocked) => {
+                    let (object, from, _) = truth.blocks[n];
+                    let dids: Vec<&str> = (0..INDEXERS.len())
+                        .filter(|indexer| blocked[*indexer])
+                        .map(|indexer| INDEXERS[indexer])
+                        .collect();
+                    let version =
+                        world.reblock_indexers(&repos[n], object, "nel", from, &dids, seconds);
+                    truth.blocks[n] = (object, version, blocked);
+                }
+                Step::Begin(n, refresher) => {
+                    if flights.len() == 2 {
+                        continue;
+                    }
+                    let (read, read_probe) = Pause::at(Point::BeforeListRead);
+                    let (publish, publish_probe) = Pause::at(Point::BeforeListPublish);
+                    let (index, repo) = (&index, &repos[n]);
+                    let refresh = scope.spawn(move || {
+                        arm([read_probe, publish_probe]);
+                        let refreshed = match refresher {
+                            Refresher::Lists => index.refresh_indexers(repo),
+                            Refresher::Collaborators => index.refresh_collaborators(repo),
+                        };
+                        refreshed.unwrap();
+                    });
+                    read.wait();
+                    flights.push(Flight {
+                        repo: n,
+                        registration: truth.registered[n].then_some(truth.registration[n]),
+                        read: Some(read),
+                        publish,
+                        refresh,
+                    });
+                }
+                Step::Read(slot) => {
+                    if let Some(slot) = slot.checked_rem(flights.len()) {
+                        flights[slot].read();
+                    }
+                }
+                Step::Finish(slot) => {
+                    let Some(slot) = slot.checked_rem(flights.len()) else {
+                        continue;
+                    };
+                    let mut flight = flights.remove(slot);
+                    flight.read();
+                    flight.publish.resume();
+                    flight.refresh.join().unwrap();
+                    let n = flight.repo;
+                    if truth.registered[n] && flight.registration == Some(truth.registration[n]) {
+                        truth.loaded[n] = true;
+                    }
+                }
+                Step::Deregister(n) => {
+                    if !truth.registered[n] {
+                        continue;
+                    }
+                    knot_cobs::deregister_repo(
+                        &store,
+                        &home,
+                        registry,
+                        knot_cobs::RepoRef {
+                            owner: crate::common::own("nel"),
+                            rkey: crate::common::rkey(NAMES[n]),
+                        },
+                        repos[n].clone(),
+                        &world.signer,
+                        crate::common::at(seconds),
+                    )
+                    .unwrap();
+                    index.refresh_registry().unwrap();
+                    truth.registered[n] = false;
+                    truth.loaded[n] = false;
+                    truth.registration[n] += 1;
+                }
+                Step::Register(n) => {
+                    if truth.registered[n] {
+                        continue;
+                    }
+                    knot_cobs::register_repo(
+                        &store,
+                        &home,
+                        registry,
+                        registered_private(&repos[n], NAMES[n], seconds),
+                        &world.signer,
+                        crate::common::at(seconds),
+                    )
+                    .unwrap();
+                    index.refresh_registry().unwrap();
+                    truth.registered[n] = true;
+                    truth.registration[n] += 1;
+                }
+            }
+            // a write lands like a locked xrpc write: on disk, then refreshed before it answers.
+            // a repo off the registry has nobody refreshing it, like one coming back changed
+            if let Step::Allow(n, ..) | Step::Disallow(n, _) | Step::Block(n, _) = *step
+                && truth.registered[n]
+            {
+                index.refresh_indexers(&repos[n]).unwrap();
+                truth.loaded[n] = true;
+            }
+            check(&index, &repos, &truth, at + 1, step);
+        }
+        for mut flight in flights {
+            flight.read();
+            flight.publish.resume();
+            flight.refresh.join().unwrap();
+        }
+    });
+}
+
+#[test]
+fn a_refresh_that_read_before_a_write_publishes_nothing_after_it() {
+    run_schedule(&[
+        Step::Begin(0, Refresher::Lists),
+        Step::Read(0),
+        Step::Disallow(0, 0),
+        Step::Finish(0),
+    ]);
+    run_schedule(&[
+        Step::Begin(0, Refresher::Collaborators),
+        Step::Read(0),
+        Step::Block(0, [true, false]),
+        Step::Finish(0),
+    ]);
+}
+
+#[test]
+fn a_refresh_that_started_late_but_read_early_publishes_nothing_after_a_write() {
+    run_schedule(&[
+        Step::Begin(0, Refresher::Lists),
+        Step::Begin(0, Refresher::Lists),
+        Step::Read(1),
+        Step::Allow(0, 1, None),
+        Step::Read(0),
+        Step::Finish(1),
+        Step::Finish(0),
+    ]);
+}
+
+#[test]
+fn a_refresh_that_read_before_an_evacuation_publishes_nothing_after_it() {
+    run_schedule(&[
+        Step::Begin(0, Refresher::Collaborators),
+        Step::Read(0),
+        Step::Deregister(0),
+        Step::Finish(0),
+    ]);
+    run_schedule(&[
+        Step::Begin(0, Refresher::Lists),
+        Step::Read(0),
+        Step::Deregister(0),
+        Step::Disallow(0, 0),
+        Step::Register(0),
+        Step::Finish(0),
+    ]);
+}
+
+#[test]
+fn a_refresh_that_read_while_the_repo_was_away_publishes_nothing_after_it_returns() {
+    run_schedule(&[
+        Step::Deregister(0),
+        Step::Begin(0, Refresher::Lists),
+        Step::Read(0),
+        Step::Disallow(0, 0),
+        Step::Register(0),
+        Step::Finish(0),
+    ]);
+}

@@ -567,7 +567,8 @@ impl Index {
             if let Some(key) = self.interner.repo(repo) {
                 self.collaborators.drop_repo(key);
                 self.social.drop_repo(key);
-                self.indexer_lists.set(&self.interner, key, None);
+                let ticket = self.indexer_lists.ticket();
+                self.indexer_lists.set(&self.interner, key, ticket, None);
                 self.leases.drop_repo(key);
                 self.readers.drop_repo(key);
                 self.unreadable.remove_sync(&key);
@@ -628,6 +629,8 @@ impl Index {
     // a removed indexer
     pub fn refresh_indexers(&self, repo: &RepoDid) -> Result<(), IndexError> {
         let repo_key = self.interner.intern_repo(repo);
+        let ticket = self.indexer_lists.ticket();
+        let hosted = self.hosts(repo);
         #[cfg(test)]
         schedules::checkpoint(schedules::Point::BeforeListRead);
         let read = self
@@ -644,8 +647,16 @@ impl Index {
         };
         #[cfg(test)]
         schedules::checkpoint(schedules::Point::BeforeListPublish);
-        self.indexer_lists.set(&self.interner, repo_key, listed);
+        if hosted {
+            self.indexer_lists
+                .set(&self.interner, repo_key, ticket, listed);
+        }
         result
+    }
+
+    // warming counts as hosted, nothing has said the repo left
+    fn hosts(&self, repo: &RepoDid) -> bool {
+        self.visibility_of(repo) != Resolved::Ready(None)
     }
 
     // the indexers that count: allowed, not blocked, and added by someone who still has access
