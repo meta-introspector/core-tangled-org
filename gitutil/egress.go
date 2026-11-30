@@ -10,11 +10,11 @@ import (
 type guardedKey struct{}
 
 var egressProxy = sync.OnceValues(func() (string, error) {
-	return netutil.NewSafeConnectProxy(nil, nil, false).Start()
+	return netutil.NewSafeConnectProxy(nil, nil, false).AnyPort().Start()
 })
 
 // Guarded makes git under the returned context reach the network only through a proxy
-// that dials public addresses on 443, and follow no redirects. the proxy checks the address
+// that only dials public addresses, and follow no redirects. the proxy checks the address
 // it really dials, which covers dns rebinding too
 func Guarded(ctx context.Context) context.Context {
 	return context.WithValue(ctx, guardedKey{}, true)
