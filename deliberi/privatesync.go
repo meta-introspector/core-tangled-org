@@ -76,8 +76,10 @@ func newPrivateSync(ing *Ingester, mirror spaceMirror, pocket declarations) *pri
 }
 
 const (
-	tickEvery   = time.Minute
-	goneRecheck = time.Hour
+	tickEvery    = time.Minute
+	goneRecheck  = time.Hour
+	fillBudget   = 128 << 20
+	fillDeadline = 10 * time.Minute
 )
 
 func (s *privateSync) Run(ctx context.Context) {
@@ -148,6 +150,8 @@ func (s *privateSync) work(ctx context.Context) {
 
 // the sync goroutine has no recover of its own, so a panic here would kill deliberi
 func (s *privateSync) fillOne(ctx context.Context, space syntax.DID) (err error) {
+	ctx, cancel := context.WithTimeout(withBudget(ctx, fillBudget), fillDeadline)
+	defer cancel()
 	defer func() {
 		if p := recover(); p != nil {
 			err = fmt.Errorf("panicked: %v\n%s", p, debug.Stack())

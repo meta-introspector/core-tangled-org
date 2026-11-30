@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/bluesky-social/indigo/api/atproto"
 	"github.com/bluesky-social/indigo/atproto/atdata"
@@ -37,6 +38,7 @@ var (
 	errSinceTooOld    = errors.New("the knot's oplog no longer reaches back that far")
 	errRecordNotFound = errors.New("no such record")
 	errTooLarge       = errors.New("response too large")
+	errBudgetSpent    = errors.New("the sync's byte budget is spent")
 )
 
 type mirrorRecord struct {
@@ -89,7 +91,8 @@ type cappedTransport struct {
 func (t cappedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp, err := t.RoundTripper.RoundTrip(req)
 	if err == nil {
-		resp.Body = &cappedBody{ReadCloser: resp.Body, limit: t.limit}
+		left, _ := req.Context().Value(budgetKey{}).(*atomic.Int64)
+		resp.Body = &cappedBody{ReadCloser: resp.Body, limit: t.limit, left: left}
 	}
 	return resp, err
 }
@@ -97,6 +100,7 @@ func (t cappedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 type cappedBody struct {
 	io.ReadCloser
 	limit, read int64
+	left        *atomic.Int64
 }
 
 func (b *cappedBody) Read(p []byte) (int, error) {
@@ -104,7 +108,19 @@ func (b *cappedBody) Read(p []byte) (int, error) {
 	if b.read += int64(n); b.read > b.limit {
 		return 0, errTooLarge
 	}
+	if b.left != nil && b.left.Add(-int64(n)) < 0 {
+		return 0, errBudgetSpent
+	}
 	return n, err
+}
+
+type budgetKey struct{}
+
+// only response bodies read through cappedTransport count, not requests
+func withBudget(ctx context.Context, bytes int64) context.Context {
+	left := new(atomic.Int64)
+	left.Store(bytes)
+	return context.WithValue(ctx, budgetKey{}, left)
 }
 
 type viaKnot struct {
