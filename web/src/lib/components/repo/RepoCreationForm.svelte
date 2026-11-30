@@ -72,6 +72,8 @@
 	import FormStepDisclosure from "#lib/components/ui/FormStepDisclosure.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
 	import Radio from "#lib/components/ui/Radio.svelte";
+	import Globe from "$icon/globe";
+	import Lock from "$icon/lock";
 	import Spinner from "#lib/components/ui/Spinner.svelte";
 
 	interface Props {
@@ -192,6 +194,16 @@
 	let description = $state(untrack(() => initial.description));
 	let defaultBranch = $state(untrack(() => initial.defaultBranch ?? "main"));
 	let visibility = $state<"public" | "private">("public");
+	const visibilityId = $props.id();
+	const visibilityOptions = [
+		{ value: "public", label: "Public", icon: Globe, hint: "Anyone can see it." },
+		{
+			value: "private",
+			label: "Private",
+			icon: Lock,
+			hint: "Only you and the collaborators you add can see it."
+		}
+	] as const;
 	const nameLength = $derived([...name].length);
 	const nameError = $derived.by(() => {
 		if (!name) return undefined;
@@ -441,31 +453,42 @@
 
 			{#if privateSourceKnot !== undefined}
 				<Field label="Visibility" group>
-					<p class="typography-paragraph-small text-foreground-muted">
+					<p
+						class="flex items-center gap-2xs typography-paragraph-small text-foreground-muted"
+					>
+						<Lock class="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
 						Forks of private repositories are private.
 					</p>
 				</Field>
 			{:else if canBePrivate}
 				<Field label="Visibility" group>
 					<div class="flex flex-col gap-2xs">
-						<div class="flex min-h-8 items-center">
-							<Radio value="public" bind:group={visibility} name="visibility">
-								Public
-							</Radio>
-						</div>
-						<div class="flex min-h-8 items-center">
-							<Radio value="private" bind:group={visibility} name="visibility">
-								Private
-							</Radio>
-						</div>
+						{#each visibilityOptions as option (option.value)}
+							<div class="flex min-h-8 flex-wrap items-center gap-x-xs pl-6">
+								<Radio
+									value={option.value}
+									bind:group={visibility}
+									name="visibility"
+									aria-describedby="{visibilityId}-{option.value}"
+									class="-ml-6"
+								>
+									<span class="inline-flex items-center gap-2xs">
+										<option.icon
+											class="size-3.5 shrink-0 text-foreground-subtle"
+											aria-hidden="true"
+										/>
+										{option.label}
+									</span>
+								</Radio>
+								<span
+									id="{visibilityId}-{option.value}"
+									class="typography-paragraph-regular text-foreground-subtle"
+								>
+									{option.hint}
+								</span>
+							</div>
+						{/each}
 					</div>
-					{#snippet subtitle()}
-						{#if visibility === "private"}
-							Only you and the collaborators you add can see it.
-						{:else}
-							Anyone can see it.
-						{/if}
-					{/snippet}
 				</Field>
 			{/if}
 
