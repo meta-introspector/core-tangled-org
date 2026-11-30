@@ -122,6 +122,7 @@ struct Version {
 
 struct Op {
     n: u64,
+    value: Option<Value>,
     action: &'static str,
     collection: &'static str,
     rkey: String,
@@ -259,8 +260,16 @@ impl Knot {
     fn log(&mut self, action: &'static str, collection: &'static str, rkey: String) {
         self.rev += 1;
         let n = self.rev;
+        let value = (action != "delete").then(|| {
+            self.records(collection)
+                .into_iter()
+                .find(|(key, _)| key == &rkey)
+                .unwrap()
+                .1
+        });
         self.log.push(Op {
             n,
+            value,
             action,
             collection,
             rkey,
@@ -367,12 +376,16 @@ impl Knot {
                     members: self.members(),
                     raced: false,
                 });
+                let mut blocks = bobbin_testkit::car::Blocks::new();
                 let ops: Vec<_> = self
                     .log
                     .iter()
                     .filter(|op| op.n > since)
                     .map(|op| {
-                        json!({"rev": tid(op.n), "action": op.action, "collection": op.collection, "rkey": op.rkey})
+                        let cid = op.value.as_ref().map(|value| {
+                            bobbin_testkit::car::block(&mut blocks, value).to_string()
+                        });
+                        json!({"rev": tid(op.n), "action": op.action, "collection": op.collection, "rkey": op.rkey, "cid": cid})
                     })
                     .collect();
                 ok(json!({ "ops": ops }))
@@ -385,6 +398,25 @@ impl Knot {
                     .map(|(rkey, value)| Self::record(&collection, &rkey, value))
                     .collect();
                 ok(json!({ "records": records }))
+            }
+            "com.atproto.sync.getRepo" => {
+                let since = param("since").map_or(0, |since| untid(&since));
+                let mut blocks = bobbin_testkit::car::Blocks::new();
+                let data = bobbin_testkit::car::block(&mut blocks, &json!({"l": null, "e": []}));
+                for value in self
+                    .log
+                    .iter()
+                    .filter(|op| op.n > since)
+                    .filter_map(|op| op.value.as_ref())
+                {
+                    bobbin_testkit::car::block(&mut blocks, value);
+                }
+                ResponseTemplate::new(200).set_body_bytes(bobbin_testkit::car::commit_car(
+                    blocks,
+                    PRIVATE,
+                    &tid(self.rev),
+                    data,
+                ))
             }
             "com.atproto.repo.getRecord" => {
                 let (collection, rkey) = (param("collection").unwrap_or_default(), param("rkey"));

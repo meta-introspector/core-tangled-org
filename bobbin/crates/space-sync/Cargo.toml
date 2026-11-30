@@ -35,7 +35,6 @@ unsigned-varint = "0.8"
 url = { workspace = true }
 
 [dev-dependencies]
-iroh-car = { workspace = true }
 bobbin-testkit = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
 wiremock = { workspace = true }

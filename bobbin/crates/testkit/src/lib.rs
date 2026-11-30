@@ -1,3 +1,5 @@
+pub mod car;
+
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::handle::Handle;

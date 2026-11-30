@@ -1093,7 +1093,6 @@ dependencies = [
  "cid",
  "futures",
  "http",
- "iroh-car",
  "jacquard-common",
  "k256",
  "parking_lot",
@@ -1116,7 +1115,13 @@ dependencies = [
 name = "bobbin-testkit"
 version = "0.0.1"
 dependencies = [
+ "cid",
+ "iroh-car",
  "jacquard-common",
+ "serde",
+ "serde_ipld_dagcbor",
+ "sha2 0.11.0",
+ "unsigned-varint 0.8.0",
 ]
 
 [[package]]

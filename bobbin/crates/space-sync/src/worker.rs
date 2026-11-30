@@ -53,7 +53,7 @@ const DESCRIBE_KNOT: &str = "org.tangled.knot.describeKnot";
 const DESCRIBE_REPO: &str = "com.atproto.repo.describeRepo";
 const LIST_RECORDS: &str = "com.atproto.repo.listRecords";
 const GET_LATEST_COMMIT: &str = "com.atproto.sync.getLatestCommit";
-const GET_RECORD: &str = "com.atproto.repo.getRecord";
+const GET_REPO: &str = "com.atproto.sync.getRepo";
 const LIST_PRIVATE_REPOS: &str = "org.tangled.temp.repo.listPrivateRepos";
 const PAGE_LIMIT: usize = 100;
 const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
@@ -147,16 +147,15 @@ struct SpaceView {
 struct OpsPage {
     #[serde(default)]
     ops: Vec<OpEntry>,
-    cursor: Option<String>,
+    cursor: Option<Tid>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct OpEntry {
     rev: Tid,
-    action: Action,
-    collection: Nsid<DefaultStr>,
-    rkey: Rkey<DefaultStr>,
+    #[serde(flatten)]
+    change: Change,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -327,6 +326,10 @@ struct Change {
 }
 
 impl Change {
+    fn membership(&self) -> bool {
+        MEMBERSHIP.contains(&self.collection.as_str())
+    }
+
     fn prepare(
         self,
         repo: &Did<DefaultStr>,
@@ -1476,121 +1479,140 @@ impl SyncWorker {
             .index
             .watermark(repo)
             .expect("sync_space should throw in a watermark before pulling");
-        let mut cursor: Option<String> = None;
-        let mut ops: Vec<OpEntry> = Vec::new();
-        let mut failure: Option<SyncError> = None;
+        let (mut ops, truncated) = match self.list_ops(knot, repo, &since).await {
+            Ok(listed) => listed,
+            Err(error) if error.error_name() == Some("SpaceNotFound") => {
+                debug!(%repo, "the knot doesn't list this space anymore, thus dropping it");
+                self.retire(repo);
+                return Err(error);
+            }
+            Err(error) if error.error_name() == Some("SinceTooOld") => {
+                return self.rebootstrap(knot, repo).await;
+            }
+            Err(error) => return Err(error),
+        };
+        if let Some(rev) = ops.last().map(|op| op.rev.clone()) {
+            ops.retain(|op| op.change.action != Action::Other);
+            if let Some(roster) = ops.iter().rfind(|op| op.change.membership()) {
+                self.index
+                    .notice(std::slice::from_ref(repo), Some(&roster.rev));
+            }
+            let mut mutations = Vec::new();
+            if ops
+                .iter()
+                .any(|op| matches!(op.change.action, Action::Create | Action::Update))
+            {
+                let bytes = match self.get_repo(knot, repo, Some(&since)).await {
+                    Ok(bytes) => bytes,
+                    // the export window can move past `since` between listRepoOps and getRepo
+                    Err(error)
+                        if matches!(error.error_name(), Some("InvalidRequest" | "SinceTooOld")) =>
+                    {
+                        return self.rebootstrap(knot, repo).await;
+                    }
+                    Err(error) => return Err(error),
+                };
+                let car = Car::read(&bytes)?;
+                if car.commit(repo)?.rev.older_than(&rev) {
+                    return Err(CarError::Commit.into());
+                }
+                let mut records = car.records();
+                for op in ops {
+                    mutations.push(op.change.prepare(repo, &mut records)?);
+                }
+            } else {
+                for op in ops {
+                    let Change {
+                        action,
+                        collection,
+                        rkey,
+                        ..
+                    } = op.change;
+                    if matches!(action, Action::Delete) {
+                        mutations.push(Mutation {
+                            collection,
+                            rkey,
+                            body: None,
+                        });
+                    }
+                }
+            }
+            self.apply_batch(repo, rev, mutations)?;
+        }
+        if truncated {
+            warn!(%repo, "oplog didn't end in one sync, pulling the rest next time");
+            return Err(SyncError::Truncated(PAGE_LIMIT));
+        }
+        Ok(())
+    }
+
+    async fn rebootstrap(&self, knot: &Knot, repo: &Did<DefaultStr>) -> Result<(), SyncError> {
+        warn!(%repo, "oplog further ahead than the knot's window, re-bootstrapping");
+        self.index.reset_space(repo);
+        self.bootstrap_space(knot, repo).await
+    }
+
+    async fn list_ops(
+        &self,
+        knot: &Knot,
+        repo: &Did<DefaultStr>,
+        since: &Tid,
+    ) -> Result<(Vec<OpEntry>, bool), SyncError> {
+        let mut cursor: Option<Tid> = None;
+        let mut ops = Vec::new();
+        let mut remaining = MAX_BODY_BYTES;
         for _ in 0..PAGE_LIMIT {
             let mut query = vec![
                 ("space", repo.as_str()),
                 ("since", since.as_ref()),
                 ("limit", "1000"),
             ];
-            if let Some(cursor) = cursor.as_deref() {
-                query.push(("cursor", cursor));
+            if let Some(cursor) = cursor.as_ref() {
+                query.push(("cursor", cursor.as_ref()));
             }
-            let page = match self
-                .call_json::<OpsPage>(&knot.host, LIST_REPO_OPS, Some(knot.auth(repo)), &query)
-                .await
+            let body = self
+                .call_body(&knot.host, LIST_REPO_OPS, Some(knot.auth(repo)), &query)
+                .await?;
+            remaining = remaining
+                .checked_sub(body.len())
+                .ok_or(SyncError::TooLarge)?;
+            let page: OpsPage = decode_json(&body)?;
+            let start = cursor.as_ref().unwrap_or(since);
+            if page.ops.iter().any(|op| !op.rev.newer_than(start))
+                || page
+                    .ops
+                    .windows(2)
+                    .any(|ops| ops[1].rev.older_than(&ops[0].rev))
             {
-                Ok(page) => page,
-                Err(error) => {
-                    failure = Some(error);
-                    break;
-                }
-            };
+                return Err(SyncError::Decode(
+                    "out-of-order revisions in oplog".to_owned(),
+                ));
+            }
             ops.extend(page.ops);
-            cursor = page.cursor;
-            if cursor.is_none() {
-                break;
-            }
-        }
-        // roster ops go first because getRecord returns records as they are now
-        let (roster, records): (Vec<&OpEntry>, Vec<&OpEntry>) = ops
-            .iter()
-            .partition(|op| MEMBERSHIP.contains(&op.collection.as_str()));
-        for op in roster {
-            self.apply_op(knot, repo, op).await?;
-        }
-        for page in records.chunks(1000) {
-            for op in page {
-                self.apply_op(knot, repo, op).await?;
-            }
-            self.check_capacity(repo)?;
-        }
-        if let Some(op) = ops.last() {
-            self.index.set_watermark(repo, op.rev.clone());
-        }
-        match failure {
-            None if cursor.is_some() => {
-                warn!(repo = %repo, "oplog didn't end in one sync, pulling the rest next time");
-                Err(SyncError::Truncated(PAGE_LIMIT))
-            }
-            None => Ok(()),
-            Some(error) => match error.error_name() {
-                Some("SpaceNotFound") => {
-                    debug!(repo = %repo, "the knot doesn't list this space anymore, thus dropping it");
-                    self.retire(repo);
-                    Err(error)
+            if let Some(next) = page.cursor {
+                if !ops.last().is_some_and(|op| op.rev == next) || !next.newer_than(start) {
+                    return Err(SyncError::Decode("invalid oplog cursor".to_owned()));
                 }
-                Some("SinceTooOld") => {
-                    warn!(repo = %repo, "oplog further ahead than the knot's window, re-bootstrapping");
-                    self.index.reset_space(repo);
-                    self.bootstrap_space(knot, repo).await
-                }
-                _ => Err(error),
-            },
+                cursor = Some(next);
+            } else {
+                return Ok((ops, false));
+            }
         }
+        Ok((ops, true))
     }
 
-    async fn apply_op(
+    async fn get_repo(
         &self,
         knot: &Knot,
         repo: &Did<DefaultStr>,
-        op: &OpEntry,
-    ) -> Result<(), SyncError> {
-        match op.action {
-            Action::Create | Action::Update => {
-                self.fetch_record(knot, repo, &op.collection, &op.rkey)
-                    .await?
-            }
-            Action::Delete => self.index.delete_record(repo, &op.collection, &op.rkey),
-            Action::Other => {}
+        since: Option<&Tid>,
+    ) -> Result<Vec<u8>, SyncError> {
+        let mut query = vec![("did", repo.as_str())];
+        if let Some(since) = since {
+            query.push(("since", since.as_ref()));
         }
-        Ok(())
-    }
-
-    async fn fetch_record(
-        &self,
-        knot: &Knot,
-        repo: &Did<DefaultStr>,
-        collection: &Nsid<DefaultStr>,
-        rkey: &Rkey<DefaultStr>,
-    ) -> Result<(), SyncError> {
-        let query = [
-            ("repo", repo.as_str()),
-            ("collection", collection.as_str()),
-            ("rkey", rkey.as_str()),
-        ];
-        match self
-            .call_json::<RecordEntry>(&knot.host, GET_RECORD, Some(knot.auth(repo)), &query)
+        self.call_body(&knot.host, GET_REPO, Some(knot.auth(repo)), &query)
             .await
-        {
-            Ok(entry) => {
-                if let Some(body) = record_body(&entry.uri, &entry.cid, &entry.value) {
-                    self.index.put_record(repo, body);
-                }
-                Ok(())
-            }
-            Err(error) if error.error_name() == Some("RecordNotFound") => {
-                debug!(
-                    repo = %repo,
-                    rkey = rkey.as_str(),
-                    "dangly record left between the oplog and fetch, skipping"
-                );
-                Ok(())
-            }
-            Err(error) => Err(error),
-        }
     }
 
     async fn list_spaces(&self, knot: &Knot) -> Result<Vec<SpaceView>, SyncError> {
@@ -1672,6 +1694,16 @@ impl SyncWorker {
         auth: Option<Auth<'_>>,
         query: &[(&str, &str)],
     ) -> Result<T, SyncError> {
+        decode_json(&self.call_body(host, nsid, auth, query).await?)
+    }
+
+    async fn call_body(
+        &self,
+        host: &KnotHost,
+        nsid: &str,
+        auth: Option<Auth<'_>>,
+        query: &[(&str, &str)],
+    ) -> Result<Vec<u8>, SyncError> {
         let nsid =
             Nsid::<DefaultStr>::new_owned(nsid).map_err(|e| SyncError::Decode(e.to_string()))?;
         let mut headers = HeaderMap::new();
@@ -1696,7 +1728,7 @@ impl SyncWorker {
                 mirror.proxy.forward_raw(&nsid, query, headers).await?
             }
         };
-        self.read_json(response).await
+        self.read_body(response).await
     }
 
     fn bearer(
@@ -1716,15 +1748,19 @@ impl SyncWorker {
         &self,
         response: ProxyResponse,
     ) -> Result<T, SyncError> {
+        decode_json(&self.read_body(response).await?)
+    }
+
+    async fn read_body(&self, response: ProxyResponse) -> Result<Vec<u8>, SyncError> {
         let status = response.status();
         let mut stream = response.into_body_stream();
         let mut body = Vec::new();
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.map_err(|e| SyncError::Read(e.to_string()))?;
-            body.extend_from_slice(&chunk);
-            if body.len() > MAX_BODY_BYTES {
+            if chunk.len() > MAX_BODY_BYTES - body.len() {
                 return Err(SyncError::TooLarge);
             }
+            body.extend_from_slice(&chunk);
         }
         if !status.is_success() {
             let error = serde_json::from_slice::<ErrorBody>(&body)
@@ -1732,8 +1768,12 @@ impl SyncWorker {
                 .map(|known| known.error);
             return Err(SyncError::Upstream { status, error });
         }
-        serde_json::from_slice(&body).map_err(|e| SyncError::Decode(e.to_string()))
+        Ok(body)
     }
+}
+
+fn decode_json<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T, SyncError> {
+    serde_json::from_slice(body).map_err(|error| SyncError::Decode(error.to_string()))
 }
 
 fn header_value(value: String) -> Result<http::HeaderValue, SyncError> {

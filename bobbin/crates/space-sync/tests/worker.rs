@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -14,12 +14,12 @@ use bobbin_space_sync::{
     NotifyRegistration, PrivateHit, PrivateIndex, ServiceSigner, SpaceNotice, SyncWorker,
     track_served,
 };
+use bobbin_testkit::car::{Blocks, block, commit_car};
 use bobbin_testkit::{at, did, nsid, rkey};
 use chrono::Utc;
 use jacquard_common::types::tid::Tid;
 use k256::ecdsa::SigningKey;
 use serde_json::{Value, json};
-use sha2::{Digest as _, Sha256};
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, timeout};
 use tokio_util::sync::CancellationToken;
@@ -44,6 +44,7 @@ const LIST_OPS: &str = "/xrpc/org.tangled.space.listRepoOps";
 const DESCRIBE_REPO: &str = "/xrpc/com.atproto.repo.describeRepo";
 const LIST_RECORDS: &str = "/xrpc/com.atproto.repo.listRecords";
 const GET_RECORD: &str = "/xrpc/com.atproto.repo.getRecord";
+const GET_REPO: &str = "/xrpc/com.atproto.sync.getRepo";
 const LIST_HOSTS: &str = "/xrpc/com.atproto.sync.listHosts";
 const LIST_PRIVATE: &str = "/xrpc/org.tangled.temp.repo.listPrivateRepos";
 const NOTIFY_ENDPOINT: &str = "https://indexer.oyster.cafe/";
@@ -294,66 +295,23 @@ async fn declare(pocket: &MockServer, slug: &str, repo: &str) {
     .await;
 }
 
-async fn ticket(server: &MockServer, rkey: &str) {
-    mount(
-        server,
-        GET_RECORD,
-        Some(("rkey", rkey)),
-        json!({
-            "uri": format!("at://{REPO}/{TICKET}/{rkey}"),
-            "cid": CID,
-            "value": {"$type": TICKET, "title": "shell fell off", "state": "open"}
-        }),
-    )
-    .await;
+fn ticket_value() -> Value {
+    json!({"$type": TICKET, "title": "shell fell off", "state": "open"})
+}
+
+fn ticket_diff(rev: &str) -> Vec<u8> {
+    let mut blocks = Blocks::new();
+    let data = block(&mut blocks, &ticket_value());
+    commit_car(blocks, REPO, rev, data)
 }
 
 fn op(action: &str, collection: &str, rkey: &str) -> Value {
-    json!({"rev": REV, "action": action, "collection": collection, "rkey": rkey})
-}
-
-fn block<T: serde::Serialize>(blocks: &mut BTreeMap<cid::Cid, Vec<u8>>, data: &T) -> cid::Cid {
-    let bytes = serde_ipld_dagcbor::to_vec(data).unwrap();
-    let hash = cid::multihash::Multihash::wrap(0x12, &Sha256::digest(&bytes)).unwrap();
-    let cid = cid::Cid::new_v1(0x71, hash);
-    blocks.insert(cid, bytes);
-    cid
-}
-
-fn commit_car(mut blocks: BTreeMap<cid::Cid, Vec<u8>>, rev: &str, data: cid::Cid) -> Vec<u8> {
-    #[derive(serde::Serialize)]
-    struct Commit<'a> {
-        did: &'a str,
-        rev: &'a str,
-        version: u64,
-        data: cid::Cid,
+    let mut op = json!({"rev": REV, "action": action, "collection": collection, "rkey": rkey});
+    if collection == TICKET && action != "delete" {
+        let cid = block(&mut Blocks::new(), &ticket_value());
+        op["cid"] = json!(cid.to_string());
     }
-    let root = block(
-        &mut blocks,
-        &Commit {
-            did: REPO,
-            rev,
-            version: 3,
-            data,
-        },
-    );
-    let mut car = Vec::new();
-    frame(
-        &mut car,
-        &iroh_car::CarHeader::new_v1(vec![root]).encode().unwrap(),
-    );
-    for (cid, value) in blocks {
-        let mut section = cid.to_bytes();
-        section.extend(value);
-        frame(&mut car, &section);
-    }
-    car
-}
-
-fn frame(car: &mut Vec<u8>, bytes: &[u8]) {
-    let mut varint = unsigned_varint::encode::usize_buffer();
-    car.extend(unsigned_varint::encode::usize(bytes.len(), &mut varint));
-    car.extend(bytes);
+    op
 }
 
 #[tokio::test]
@@ -363,12 +321,12 @@ async fn contiguous_notice_applies_without_a_knot_read() {
     fixture.worker.round().await;
     let repo = did(REPO);
     let before = fixture.server.received_requests().await.unwrap().len();
-    let mut blocks = BTreeMap::new();
+    let mut blocks = Blocks::new();
     let cid = block(
         &mut blocks,
         &json!({"$type": TICKET, "title": "from the CAR"}),
     );
-    let car = commit_car(blocks, REV, cid);
+    let car = commit_car(blocks, REPO, REV, cid);
     let mut create = op("create", TICKET, REV);
     create["cid"] = json!(cid.to_string());
     create["value"] = json!({"$type": TICKET, "title": "not the record"});
@@ -402,9 +360,9 @@ async fn a_notice_without_the_cached_origin_falls_back_to_the_gap_path() {
     seed(&fixture.server).await;
     fixture.worker.round().await;
     let repo = did(REPO);
-    let mut blocks = BTreeMap::new();
+    let mut blocks = Blocks::new();
     let cid = block(&mut blocks, &json!({"$type": TICKET}));
-    let car = commit_car(blocks, REV, cid);
+    let car = commit_car(blocks, REPO, REV, cid);
     let mut create = op("create", TICKET, REV);
     create["cid"] = json!(cid.to_string());
     let body = json!({
@@ -418,6 +376,112 @@ async fn a_notice_without_the_cached_origin_falls_back_to_the_gap_path() {
         assert_eq!(hits(&fixture.server, LIST_OPS).await, before + 1);
         assert_eq!(fixture.index.watermark(&repo), Some(Tid::new(TIP).unwrap()));
     }
+}
+
+async fn mount_car(server: &MockServer, since: Option<&str>, car: Vec<u8>, priority: u8) {
+    let mut mock = Mock::given(method("GET")).and(path(GET_REPO));
+    if let Some(since) = since {
+        mock = mock.and(query_param("since", since));
+    }
+    mock.respond_with(ResponseTemplate::new(200).set_body_bytes(car))
+        .with_priority(priority)
+        .mount(server)
+        .await;
+}
+
+#[tokio::test]
+#[allow(clippy::print_stderr)]
+async fn a_large_gap_uses_one_car_and_no_individual_record_reads() {
+    const N: usize = 5000;
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+    let before = fixture.server.received_requests().await.unwrap().len();
+    let mut blocks = Blocks::new();
+    let mut ops = Vec::new();
+    for n in 0..N {
+        let rev = Tid::from_time(Tid::new(TIP).unwrap().timestamp() + 1 + n as u64, 0);
+        let key = format!("ticket-{n:04}");
+        let value = json!({"$type": TICKET, "title": format!("ticket {n}")});
+        let cid = block(&mut blocks, &value);
+        ops.push(json!({"rev": rev.as_ref(), "action": "create", "collection": TICKET, "rkey": key, "cid": cid.to_string()}));
+    }
+    for (n, page) in ops.chunks(1000).enumerate() {
+        let mut body = json!({"ops": page});
+        if n + 1 < N / 1000 {
+            body["cursor"] = page.last().unwrap()["rev"].clone();
+        }
+        let key = if n == 0 {
+            ("since", TIP)
+        } else {
+            ("cursor", ops[n * 1000 - 1]["rev"].as_str().unwrap())
+        };
+        over(
+            &fixture.server,
+            LIST_OPS,
+            Some(key),
+            200,
+            body,
+            if n == 0 { 2 } else { 1 },
+        )
+        .await;
+    }
+    let rev = ops.last().unwrap()["rev"].as_str().unwrap();
+    let data = *blocks.first_key_value().unwrap().0;
+    mount_car(
+        &fixture.server,
+        Some(TIP),
+        commit_car(blocks, REPO, rev, data),
+        1,
+    )
+    .await;
+    Mock::given(method("GET"))
+        .and(path(GET_RECORD))
+        .respond_with(|request: &wiremock::Request| {
+            let key = request
+                .url
+                .query_pairs()
+                .find(|(field, _)| field == "rkey")
+                .unwrap()
+                .1;
+            let n: usize = key.trim_start_matches("ticket-").parse().unwrap();
+            ResponseTemplate::new(200).set_body_json(json!({
+                "uri": format!("at://{REPO}/{TICKET}/{key}"), "cid": CID,
+                "value": {"$type": TICKET, "title": format!("ticket {n}")},
+            }))
+        })
+        .mount(&fixture.server)
+        .await;
+    let started = std::time::Instant::now();
+    fixture.worker.round().await;
+    let elapsed = started.elapsed();
+    let requests = fixture.server.received_requests().await.unwrap();
+    let count = |path| {
+        requests[before..]
+            .iter()
+            .filter(|request| request.url.path() == path)
+            .count()
+    };
+    eprintln!(
+        "gap {N}: {:?}, {} listRepoOps, {} getRepo, {} getRecord",
+        elapsed,
+        count(LIST_OPS),
+        count(GET_REPO),
+        count(GET_RECORD)
+    );
+    let records = viewed(|| {
+        fixture
+            .index
+            .records(&did(REPO), Some(&did(OWNER)), &nsid(TICKET))
+    })
+    .await
+    .unwrap();
+    assert_eq!(records.len(), N);
+    assert_eq!(fixture.index.watermark(&did(REPO)).unwrap().as_ref(), rev);
+    assert_eq!(
+        (count(LIST_OPS), count(GET_REPO), count(GET_RECORD)),
+        (5, 1, 0)
+    );
 }
 
 fn doc(knot: &str) -> Value {
@@ -485,27 +549,20 @@ async fn a_removal_in_a_pull_lands_before_the_records_pulled_with_it() {
     seed(&fixture.server).await;
     fixture.worker.round().await;
     let repo = did(REPO);
-    // getRecord gives the record as it is now, which may already be past the removal
     let ops = [
         op("create", TICKET, REV),
         op("create", TICKET, LATE_RKEY),
         op("delete", COLLABORATOR, PEER),
     ];
     ops_page(&fixture.server, json!({ "ops": ops }), 3).await;
-    ticket(&fixture.server, REV).await;
     Mock::given(method("GET"))
-        .and(path(GET_RECORD))
-        .and(query_param("rkey", LATE_RKEY))
+        .and(path(GET_REPO))
+        .and(query_param("since", TIP))
         .respond_with(
             ResponseTemplate::new(200)
-                .set_body_json(json!({
-                    "uri": format!("at://{REPO}/{TICKET}/{LATE_RKEY}"),
-                    "cid": CID,
-                    "value": {"$type": TICKET, "title": "shell fell off", "state": "open"}
-                }))
+                .set_body_bytes(ticket_diff(REV))
                 .set_delay(Duration::from_millis(500)),
         )
-        .with_priority(1)
         .mount(&fixture.server)
         .await;
     let mid_pull = async {
@@ -519,6 +576,36 @@ async fn a_removal_in_a_pull_lands_before_the_records_pulled_with_it() {
     };
     let ((), read) = tokio::join!(fixture.worker.round(), mid_pull);
     assert!(matches!(read, Some(PrivateHit::Deny)));
+}
+
+#[tokio::test]
+async fn an_op_with_an_unknown_action_doesnt_hold_up_the_rest_of_a_pull() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+    let mut odd = op("frobnicate", TICKET, LATE_RKEY);
+    odd["rev"] = json!("3zzzzzzzzzzz3");
+    ops_page(
+        &fixture.server,
+        json!({"ops": [op("create", TICKET, REV), odd]}),
+        1,
+    )
+    .await;
+    mount_car(&fixture.server, Some(TIP), ticket_diff("3zzzzzzzzzzz3"), 1).await;
+    fixture.worker.round().await;
+    let repo = did(REPO);
+    assert_eq!(
+        fixture.index.watermark(&repo).unwrap().as_ref(),
+        "3zzzzzzzzzzz3"
+    );
+    let tickets = viewed(|| {
+        fixture
+            .index
+            .records(&repo, Some(&did(OWNER)), &nsid(TICKET))
+    })
+    .await
+    .unwrap();
+    assert_eq!(tickets.len(), 1);
 }
 
 #[tokio::test]
@@ -579,8 +666,7 @@ async fn bootstrap_space_w_applied_ops() {
         3,
     )
     .await;
-    ticket(&fixture.server, REV).await;
-    ticket(&fixture.server, LATE_RKEY).await;
+    mount_car(&fixture.server, Some(TIP), ticket_diff(REV), 1).await;
     fixture.worker.round().await;
     let tickets = viewed(|| {
         fixture
@@ -596,21 +682,12 @@ async fn bootstrap_space_w_applied_ops() {
     );
     assert_eq!(fixture.index.watermark(&repo).unwrap().as_ref(), REV);
 
-    ops_page(
-        &fixture.server,
-        json!({"ops": [op("create", TICKET, GONE_RKEY)]}),
-        2,
-    )
-    .await;
-    over(
-        &fixture.server,
-        GET_RECORD,
-        Some(("rkey", GONE_RKEY)),
-        400,
-        json!({"error": "RecordNotFound"}),
-        1,
-    )
-    .await;
+    let later = "3zzzzzzzzzzz3";
+    let mut missing = op("create", TICKET, GONE_RKEY);
+    missing["rev"] = json!(later);
+    missing["cid"] = json!(block(&mut Blocks::new(), &json!({"title": "absent"})).to_string());
+    ops_page(&fixture.server, json!({"ops": [missing]}), 2).await;
+    mount_car(&fixture.server, Some(REV), ticket_diff(later), 1).await;
     fixture.worker.round().await;
     assert_eq!(
         viewed(|| fixture
@@ -623,12 +700,9 @@ async fn bootstrap_space_w_applied_ops() {
     );
     assert_eq!(fixture.index.watermark(&repo).unwrap().as_ref(), REV);
 
-    ops_page(
-        &fixture.server,
-        json!({"ops": [op("delete", COLLABORATOR, PEER)]}),
-        1,
-    )
-    .await;
+    let mut remove = op("delete", COLLABORATOR, PEER);
+    remove["rev"] = json!(later);
+    ops_page(&fixture.server, json!({"ops": [remove]}), 1).await;
     fixture.worker.round().await;
     assert!(!viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await);
     assert!(viewed(|| fixture.index.permits(&repo, Some(&did(OWNER)))).await);
@@ -877,18 +951,31 @@ async fn an_oplog_longer_than_a_sync_is_pulled_on_from_where_it_stopped() {
     fixture.worker.round().await;
     let repo = did(REPO);
 
-    ticket(&fixture.server, REV).await;
-    ops_page(
-        &fixture.server,
-        json!({"ops": [op("create", TICKET, REV)], "cursor": REV}),
-        2,
-    )
-    .await;
+    let start = Tid::new(TIP).unwrap().timestamp();
+    Mock::given(method("GET"))
+        .and(path(LIST_OPS))
+        .respond_with(move |request: &wiremock::Request| {
+            let cursor = request
+                .url
+                .query_pairs()
+                .find(|(key, _)| key == "cursor")
+                .map(|(_, rev)| Tid::new(rev).unwrap().timestamp())
+                .unwrap_or(start);
+            let next = Tid::from_time(cursor + 1, 0);
+            let mut put = op("create", TICKET, REV);
+            put["rev"] = json!(next.as_ref());
+            ResponseTemplate::new(200).set_body_json(json!({"ops": [put], "cursor": next.as_ref()}))
+        })
+        .with_priority(2)
+        .mount(&fixture.server)
+        .await;
+    let last = Tid::from_time(start + 100, 0);
+    mount_car(&fixture.server, Some(TIP), ticket_diff(last.as_ref()), 1).await;
     fixture
         .worker
         .handle(SpaceNotice::Changed(vec![repo.clone()]))
         .await;
-    assert_eq!(fixture.index.watermark(&repo).unwrap().as_ref(), REV);
+    assert_eq!(fixture.index.watermark(&repo), Some(last));
 
     ops_page(&fixture.server, json!({"ops": []}), 1).await;
     let pulled = hits(&fixture.server, LIST_OPS).await;
@@ -1668,25 +1755,21 @@ async fn a_rename_asks_pocket_about_the_new_name() {
     fixture.worker.round().await;
     members_get_in(&fixture).await;
 
-    over(
+    let mut blocks = Blocks::new();
+    let cid = block(
+        &mut blocks,
+        &json!({"$type": MANIFEST, "declaration": {"owner": OWNER, "name": "Reef-Den"}}),
+    );
+    let mut update = op("update", MANIFEST, "self");
+    update["cid"] = json!(cid.to_string());
+    mount_car(
         &fixture.server,
-        GET_RECORD,
-        Some(("rkey", "self")),
-        200,
-        json!({
-            "uri": format!("at://{REPO}/{MANIFEST}/self"),
-            "cid": CID,
-            "value": {"$type": MANIFEST, "declaration": {"owner": OWNER, "name": "Reef-Den"}},
-        }),
-        3,
+        Some(TIP),
+        commit_car(blocks, REPO, REV, cid),
+        1,
     )
     .await;
-    ops_page(
-        &fixture.server,
-        json!({"ops": [op("update", MANIFEST, "self")]}),
-        3,
-    )
-    .await;
+    ops_page(&fixture.server, json!({"ops": [update]}), 3).await;
     fixture.worker.round().await;
     nobody_gets_in(&fixture).await;
     let asked = fixture.pocket.received_requests().await.unwrap();
