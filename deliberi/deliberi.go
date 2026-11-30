@@ -66,6 +66,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 		Logger:      log.SubLogger(logger, "xrpc"),
 		ServiceAuth: serviceAuth,
 		IdResolver:  resolver,
+		PdsProbe:    delxrpc.NewPdsProbe(cfg.Dev),
 		Sender:      sender,
 		Invites:     NewInviteSync(database, bobbin, log.SubLogger(logger, "invites")),
 		Analytics:   events,
