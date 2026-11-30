@@ -334,7 +334,10 @@ pub(crate) async fn sync_get_blocks<H: HttpTransport, C: Clock>(
     let wanted = params.cids;
     run_blocking(move || {
         let (store, snapshot) = required_snapshot(&state.index, &found)?;
-        let records = RecordIndex::caught_up(found.repo.path(), &store)?;
+        let records = {
+            let _guard = state.cob_locks.record_index(&found.did);
+            RecordIndex::caught_up(found.repo.path(), &store)?
+        };
         let bytes = store.blocks_car(&snapshot, &records, &wanted)?;
         car(state.byte_limits.response, bytes)
     })
