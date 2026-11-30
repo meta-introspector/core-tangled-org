@@ -89,25 +89,7 @@ impl RepositoryExt for gix::Repository {
         template: CommitTemplate,
         signing_key: Option<&ssh_key::PrivateKey>,
     ) -> Result<gix::ObjectId, MergeError> {
-        let treat_as_unresolved = gix::merge::tree::TreatAsUnresolved::git();
-        let options: gix::merge::commit::Options = gix::merge::tree::Options::default()
-            .with_fail_on_conflict(Some(treat_as_unresolved))
-            .into();
-        let mut outcome = self
-            .merge_commits(target, source, Default::default(), options)
-            .map_err(Box::new)?;
-        let unresolved: Vec<_> = outcome
-            .tree_merge
-            .conflicts
-            .iter()
-            .filter(|conflict| conflict.is_unresolved(treat_as_unresolved))
-            .map(|conflict| conflict.changes_in_resolution().1.location().to_string())
-            .collect();
-        if !unresolved.is_empty() {
-            return Err(MergeError::Conflicts(unresolved));
-        }
-
-        let tree = outcome.tree_merge.tree.write()?.detach();
+        let tree = merge_tree(self, source, target)?;
         let CommitTemplate {
             author,
             committer,
@@ -180,8 +162,51 @@ impl RepositoryExt for gix::Repository {
         template: CommitTemplate,
         signing_key: Option<&ssh_key::PrivateKey>,
     ) -> Result<gix::ObjectId, MergeError> {
-        unimplemented!()
+        let tree = merge_tree(self, source, target)?;
+        let CommitTemplate {
+            author,
+            committer,
+            message,
+        } = template;
+        let mut commit = gix::objs::Commit {
+            tree,
+            parents: [target][..].into(),
+            author,
+            committer,
+            encoding: None,
+            message,
+            extra_headers: Vec::new(),
+        };
+        if let Some(key) = signing_key {
+            sign_commit(&mut commit, key).map_err(MergeError::Sign)?;
+        }
+        Ok(self.write_object(&commit)?.detach())
     }
+}
+
+fn merge_tree(
+    repo: &gix::Repository,
+    source: gix::ObjectId,
+    target: gix::ObjectId,
+) -> Result<gix::ObjectId, MergeError> {
+    let treat_as_unresolved = gix::merge::tree::TreatAsUnresolved::git();
+    let options: gix::merge::commit::Options = gix::merge::tree::Options::default()
+        .with_fail_on_conflict(Some(treat_as_unresolved))
+        .into();
+    let mut outcome = repo
+        .merge_commits(target, source, Default::default(), options)
+        .map_err(Box::new)?;
+    let unresolved: Vec<_> = outcome
+        .tree_merge
+        .conflicts
+        .iter()
+        .filter(|conflict| conflict.is_unresolved(treat_as_unresolved))
+        .map(|conflict| conflict.changes_in_resolution().1.location().to_string())
+        .collect();
+    if !unresolved.is_empty() {
+        return Err(MergeError::Conflicts(unresolved));
+    }
+    Ok(outcome.tree_merge.tree.write()?.detach())
 }
 
 /// The commits [`RepositoryExt::rebase`] replays, oldest first: everything reachable from `source`
