@@ -104,7 +104,7 @@ impl AtprotoService for App {
     async fn verify_claims(
         &self,
         claims: &ServiceAuthClaims,
-    ) -> Result<Verified, ServiceAuthError> {
+    ) -> Result<Verified<'_>, ServiceAuthError> {
         if claims.lxm.as_ref().map(|v| v.as_str()) != Some("farm.tranquil.delegation.createAccount")
         {
             return Err(ServiceAuthError::MethodBindingRequired);

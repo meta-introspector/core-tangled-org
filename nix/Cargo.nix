@@ -33954,6 +33954,10 @@ rec {
         ];
         devDependencies = [
           {
+            name = "base64";
+            packageId = "base64 0.22.1";
+          }
+          {
             name = "tokio";
             packageId = "tokio";
             features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "macros" "rt" ];

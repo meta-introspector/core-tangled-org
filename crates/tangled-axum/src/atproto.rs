@@ -22,12 +22,24 @@ pub trait AtprotoService: Send + Sync {
     fn verify_claims(
         &self,
         claims: &service_auth::ServiceAuthClaims,
-    ) -> impl Future<Output = Result<Verified, ServiceAuthError>> + Send;
+    ) -> impl Future<Output = Result<Verified<'_>, ServiceAuthError>> + Send;
 }
 
-/// Proof that claims passed a [`ClaimsPolicy`].
-#[derive(Debug)]
-pub struct Verified(());
+/// Proof that claims passed a [`ClaimsPolicy`]. the replay check waits for [`Verified::record`]
+/// because a forged token mustn't fill the replay store
+pub struct Verified<'a> {
+    replay: Option<(&'a dyn ReplayStore, ReplayKey, i64)>,
+}
+
+impl Verified<'_> {
+    /// call once the signature is good
+    pub async fn record(self) -> Result<(), ServiceAuthError> {
+        if let Some((store, key, exp)) = self.replay {
+            store.check_and_insert(key, exp).await?;
+        }
+        Ok(())
+    }
+}
 
 pub struct ClaimsPolicy<'a> {
     audience: Option<Did<&'a str>>,
@@ -51,7 +63,7 @@ impl<'a> ClaimsPolicy<'a> {
         &self,
         claims: &service_auth::ServiceAuthClaims,
         now: UnixMicros,
-    ) -> Result<Verified, ServiceAuthError> {
+    ) -> Result<Verified<'a>, ServiceAuthError> {
         if let Some(expected) = self.audience.as_ref() {
             if claims.aud.audience().as_str() != expected.as_str() {
                 return Err(service_auth::ServiceAuthError::AudienceMismatch {
@@ -89,17 +101,20 @@ impl<'a> ClaimsPolicy<'a> {
             return Err(ServiceAuthError::MethodBindingRequired);
         }
 
-        if let Some(store) = self.replay {
-            let jti = claims.jti.as_ref().ok_or(ServiceAuthError::MissingJti)?;
-            let key = ReplayKey::new(
-                claims.iss.clone().into_static(),
-                claims.aud.clone().into_static(),
-                jti.clone(),
-            );
-            store.check_and_insert(key, claims.exp).await?;
-        }
+        let replay = match self.replay {
+            Some(store) => {
+                let jti = claims.jti.as_ref().ok_or(ServiceAuthError::MissingJti)?;
+                let key = ReplayKey::new(
+                    claims.iss.clone().into_static(),
+                    claims.aud.clone().into_static(),
+                    jti.clone(),
+                );
+                Some((store, key, claims.exp))
+            }
+            None => None,
+        };
 
-        Ok(Verified(()))
+        Ok(Verified { replay })
     }
 }
 
@@ -154,11 +169,11 @@ impl<S: AtprotoService> FromRequestParts<S> for ExtractAnyServiceAuth {
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         let token = bearer_token_from_parts(parts)?.ok_or(ServiceAuthError::MissingAuthHeader)?;
         let parsed = service_auth::parse_jwt(token)?;
+        let verified = state.verify_claims(parsed.claims()).await?;
 
         let signing_key = resolve_signing_key(state.resolver(), &parsed.claims().iss).await?;
         service_auth::verify_signature(&parsed, &signing_key)?;
-
-        let Verified(()) = state.verify_claims(parsed.claims()).await?;
+        verified.record().await?;
 
         Ok(Self(parsed.into_claims(), token.to_owned()))
     }
@@ -176,4 +191,156 @@ fn bearer_token_from_parts(parts: &Parts) -> Result<Option<&str>, ServiceAuthErr
         .strip_prefix("Bearer ")
         .ok_or(ServiceAuthError::InvalidAuthHeader)?;
     Ok(Some(token))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use axum::http::{Request, Response, StatusCode};
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use jacquard_identity::JacquardResolver;
+
+    use super::*;
+
+    const SERVICE: &str = "did:web:service.test";
+    const READ: &str = "com.example.read";
+
+    /// answers every did document fetch with a 404 and counts them
+    #[derive(Clone, Default)]
+    struct CountingHttp(Arc<AtomicUsize>);
+
+    impl jacquard_common::http_client::HttpClient for CountingHttp {
+        type Error = std::convert::Infallible;
+
+        async fn send_http(
+            &self,
+            _request: Request<Vec<u8>>,
+        ) -> Result<Response<Vec<u8>>, Self::Error> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(Response::builder()
+                .status(StatusCode::NOT_FOUND)
+                .body(Vec::new())
+                .unwrap())
+        }
+    }
+
+    struct Service {
+        auth: ServiceAuthConfig<JacquardResolver<CountingHttp>>,
+    }
+
+    impl AtprotoService for Service {
+        type Resolver = JacquardResolver<CountingHttp>;
+
+        fn resolver(&self) -> &Self::Resolver {
+            self.auth.resolver()
+        }
+
+        async fn verify_claims(
+            &self,
+            claims: &service_auth::ServiceAuthClaims,
+        ) -> Result<Verified<'_>, ServiceAuthError> {
+            if claims.lxm.as_ref().map(|lxm| lxm.as_str()) != Some(READ) {
+                return Err(ServiceAuthError::MethodBindingRequired);
+            }
+            ClaimsPolicy::from(&self.auth)
+                .check(claims, bobbin_runtime::UnixMicros::new(1_000 * 1_000_000))
+                .await
+        }
+    }
+
+    /// a token whose signature is never checked, from an issuer with no document
+    fn token(aud: &str, lxm: &str, exp: i64) -> String {
+        let claims = format!(
+            r#"{{"iss":"did:web:issuer.test","aud":"{aud}","lxm":"{lxm}","iat":900,"exp":{exp},"jti":"j"}}"#
+        );
+        format!(
+            "{}.{}.AAAA",
+            URL_SAFE_NO_PAD.encode(br#"{"alg":"ES256K","typ":"JWT"}"#),
+            URL_SAFE_NO_PAD.encode(claims),
+        )
+    }
+
+    async fn fetches_for(token: &str) -> usize {
+        let http = CountingHttp::default();
+        let resolver = JacquardResolver::new(http.clone(), Default::default());
+        let service = Service {
+            auth: ServiceAuthConfig::new(Did::new_owned(SERVICE).unwrap(), resolver),
+        };
+        let (mut parts, ()) = Request::builder()
+            .uri(format!("/xrpc/{READ}"))
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(())
+            .unwrap()
+            .into_parts();
+        let extracted = ExtractAnyServiceAuth::from_request_parts(&mut parts, &service).await;
+        assert!(extracted.is_err(), "the issuer has no document");
+        http.0.load(Ordering::SeqCst)
+    }
+
+    #[tokio::test]
+    async fn a_token_with_good_claims_resolves_its_issuer() {
+        assert_eq!(fetches_for(&token(SERVICE, READ, 1_100)).await, 1);
+    }
+
+    #[tokio::test]
+    async fn a_token_for_another_audience_never_reaches_the_resolver() {
+        let other = token("did:web:other.test", READ, 1_100);
+        assert_eq!(fetches_for(&other).await, 0);
+    }
+
+    #[tokio::test]
+    async fn an_expired_token_never_reaches_the_resolver() {
+        assert_eq!(fetches_for(&token(SERVICE, READ, 900)).await, 0);
+    }
+
+    #[tokio::test]
+    async fn a_token_for_another_method_never_reaches_the_resolver() {
+        let write = token(SERVICE, "com.example.write", 1_100);
+        assert_eq!(fetches_for(&write).await, 0);
+    }
+
+    #[derive(Clone, Default)]
+    struct CountingReplays(Arc<AtomicUsize>);
+
+    impl ReplayStore for CountingReplays {
+        fn check_and_insert(
+            &self,
+            _key: ReplayKey,
+            _expires_at: i64,
+        ) -> std::pin::Pin<
+            Box<
+                dyn Future<Output = Result<(), jacquard_axum::service_auth::ReplayStoreError>>
+                    + Send
+                    + '_,
+            >,
+        > {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    // the store is bounded and forged jtis would push out real ones
+    #[tokio::test]
+    async fn a_token_whose_issuer_never_resolves_leaves_no_replay_record() {
+        let replays = CountingReplays::default();
+        let resolver = JacquardResolver::new(CountingHttp::default(), Default::default());
+        let service = Service {
+            auth: ServiceAuthConfig::new(Did::new_owned(SERVICE).unwrap(), resolver)
+                .with_replay_store(replays.clone()),
+        };
+        let (mut parts, ()) = Request::builder()
+            .uri(format!("/xrpc/{READ}"))
+            .header(
+                header::AUTHORIZATION,
+                format!("Bearer {}", token(SERVICE, READ, 1_100)),
+            )
+            .body(())
+            .unwrap()
+            .into_parts();
+        let extracted = ExtractAnyServiceAuth::from_request_parts(&mut parts, &service).await;
+        assert!(extracted.is_err(), "the issuer has no document");
+        assert_eq!(replays.0.load(Ordering::SeqCst), 0);
+    }
 }

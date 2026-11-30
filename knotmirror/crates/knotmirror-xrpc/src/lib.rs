@@ -119,7 +119,7 @@ impl AtprotoService for AppState {
     async fn verify_claims(
         &self,
         claims: &ServiceAuthClaims,
-    ) -> Result<Verified, ServiceAuthError> {
+    ) -> Result<Verified<'_>, ServiceAuthError> {
         ClaimsPolicy::from(&self.service_auth)
             .skip_audience()
             .check(claims, self.clock.now_unix_micros())
