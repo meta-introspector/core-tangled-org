@@ -465,7 +465,7 @@ pub struct PrivateSyncConfig {
     #[config(env = "BOBBIN_PRIVATE_SYNC_SCHEME", default = "https")]
     pub scheme: Scheme,
 
-    /// For localinfra; allowing local knot hosts.
+    /// For localinfra; allows knots and did:web issuers on private hosts.
     #[config(env = "BOBBIN_PRIVATE_SYNC_ALLOW_PRIVATE_HOSTS", default = false)]
     pub allow_private_hosts: bool,
 

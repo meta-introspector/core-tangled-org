@@ -236,7 +236,7 @@
 # Default value: "https"
 #scheme = "https"
 
-# For localinfra; allowing local knot hosts.
+# For localinfra; allows knots and did:web issuers on private hosts.
 #
 # Can also be specified via environment variable `BOBBIN_PRIVATE_SYNC_ALLOW_PRIVATE_HOSTS`.
 #

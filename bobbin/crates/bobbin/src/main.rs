@@ -267,7 +267,10 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
             .with_hydrant(hydrant.clone())
             .with_sink(actors.clone()),
     );
-    let directory = Arc::new(identity_directory(&cfg.slingshot.url)?);
+    let directory = Arc::new(identity_directory(
+        &cfg.slingshot.url,
+        cfg.private_sync.allow_private_hosts,
+    )?);
     let resolver = Arc::new(RepoIdResolver::with_slingshot(
         slingshot.clone(),
         clock.clone(),
@@ -803,7 +806,8 @@ async fn wait_for_shutdown() {
     }
 }
 
-fn identity_directory(slingshot: &url::Url) -> anyhow::Result<Directory> {
+/// local setups use private addresses for did:web, so `allow_private` skips the public check
+fn identity_directory(slingshot: &url::Url, allow_private: bool) -> anyhow::Result<Directory> {
     let resolver_opts = ResolverOptions {
         // NOTE: see https://tangled.org/nonbinary.computer/jacquard/issues/39.
         did_order: vec![
@@ -813,8 +817,10 @@ fn identity_directory(slingshot: &url::Url) -> anyhow::Result<Directory> {
         ],
         ..Default::default()
     };
-    let http =
-        ReqwestHttp::new(default_http_client()?).public_only(std::slice::from_ref(slingshot))?;
+    let mut http = ReqwestHttp::new(default_http_client()?);
+    if !allow_private {
+        http = http.public_only(std::slice::from_ref(slingshot))?;
+    }
     Ok(JacquardResolver::new(http, resolver_opts)
         .with_plc_source(PlcSource::Slingshot {
             base: Uri::parse(slingshot.as_str())
@@ -1000,16 +1006,16 @@ service_endpoint = "{service_endpoint}"
         })
     }
 
-    fn directory_for(slingshot: &str) -> Directory {
+    fn directory_for(slingshot: &str, allow_private: bool) -> Directory {
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-        identity_directory(&url::Url::parse(slingshot).unwrap()).unwrap()
+        identity_directory(&url::Url::parse(slingshot).unwrap(), allow_private).unwrap()
     }
 
     // any bearer token makes bobbin resolve its issuer, and a did:web issuer picks its own host
     #[tokio::test]
     async fn the_identity_directory_never_dials_a_loopback_host() {
         let (port, dials) = counting_listener().await;
-        let directory = directory_for("http://slingshot.invalid/");
+        let directory = directory_for("http://slingshot.invalid/", false);
         for host in ["127.0.0.1", "localhost", "2130706433"] {
             let _ = fetch(
                 &directory,
@@ -1023,7 +1029,7 @@ service_endpoint = "{service_endpoint}"
 
     #[tokio::test]
     async fn the_identity_directory_refuses_private_addresses_without_dialing() {
-        let directory = directory_for("http://slingshot.invalid/");
+        let directory = directory_for("http://slingshot.invalid/", false);
         for host in [
             "10.0.0.5",
             "172.16.0.1",
@@ -1057,9 +1063,19 @@ service_endpoint = "{service_endpoint}"
                 .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}")
                 .await;
         });
-        let directory = directory_for(&format!("http://{addr}/"));
+        let directory = directory_for(&format!("http://{addr}/"), false);
         let url = format!("http://{addr}/xrpc/blue.microcosm.identity.resolveMiniDoc");
         let response = fetch(&directory, &url).await.unwrap();
         assert_eq!(response.status(), 200);
+    }
+
+    #[tokio::test]
+    async fn the_identity_directory_dials_a_loopback_host_when_private_hosts_are_allowed() {
+        let (port, dials) = counting_listener().await;
+        let directory = directory_for("http://slingshot.invalid/", true);
+        let url = format!("https://127.0.0.1:{port}/.well-known/did.json");
+        let _ = fetch(&directory, &url).await;
+        let dials = dials.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(dials > 0, "the directory never dialed 127.0.0.1:{port}");
     }
 }
