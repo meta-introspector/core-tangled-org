@@ -12,7 +12,7 @@ use bobbin_knot_proxy::KnotHost;
 use bobbin_runtime::visibility::Visibility;
 use bobbin_runtime::{Clock, OsEntropy};
 use chrono::{DateTime, SecondsFormat};
-use futures::StreamExt as _;
+use futures::{StreamExt as _, TryStreamExt as _};
 use jacquard_axum::service_auth::ServiceAuthConfig;
 use jacquard_common::types::did::Did;
 use knotmirror_db::{NotifyRegistration, NotifySave};
@@ -23,7 +23,9 @@ use knotmirror_types::{
 use serde_json::{Value, json};
 use service_jwt::Token;
 use sha2::{Digest as _, Sha256};
-use tangled_axum::atproto::{ClaimsPolicy, ExtractAnyServiceAuth, Method};
+use tangled_axum::atproto::{
+    ClaimsPolicy, ExtractAnyServiceAuth, Method, transient_identity_error,
+};
 use tracing::warn;
 
 use crate::did_ext::DidDocumentExt as _;
@@ -182,7 +184,14 @@ impl Proxy {
     async fn knot_of(&self, did: &Did) -> Result<KnotHost, XrpcError> {
         let document = tangled_axum::atproto::resolve_did_doc(self.auth.resolver(), did)
             .await
-            .map_err(|e| XrpcError::InvalidRequest(format!("could not resolve {did}: {e}")))?;
+            .map_err(|error| {
+                let message = format!("could not resolve {did}: {error}");
+                if transient_identity_error(&error) {
+                    XrpcError::Unavailable(message)
+                } else {
+                    XrpcError::InvalidRequest(message)
+                }
+            })?;
         let endpoint = document
             .knot_endpoint()
             .ok_or_else(|| XrpcError::InvalidRequest(format!("{did} declares no knot service")))?;
@@ -191,15 +200,18 @@ impl Proxy {
             .map_err(|reason| XrpcError::InvalidRequest(format!("{did}'s knot service {reason}")))
     }
 
-    async fn hosted_on(&self, knot: &KnotHost, spaces: Vec<Did>) -> Vec<Did> {
+    async fn hosted_on(&self, knot: &KnotHost, spaces: Vec<Did>) -> Result<Vec<Did>, XrpcError> {
         futures::stream::iter(spaces)
             .map(|space| async move {
-                let hosted = self.knot_of(&space).await.is_ok_and(|host| &host == knot);
-                hosted.then_some(space)
+                match self.knot_of(&space).await {
+                    Ok(host) if &host == knot => Some(Ok(space)),
+                    Err(error @ XrpcError::Unavailable(_)) => Some(Err(error)),
+                    _ => None,
+                }
             })
             .buffered(RESOLVE_CONCURRENCY)
             .filter_map(std::future::ready)
-            .collect()
+            .try_collect()
             .await
     }
 
@@ -650,7 +662,7 @@ async fn notice(
         .await
         .map_err(|_| {
             XrpcError::Unavailable("resolving the notice's repos took too long".to_owned())
-        })?;
+        })??;
     if matches!(kind(Vec::new()), PrivateNotice::Gone(_)) {
         let unhosted: Vec<Did> = named
             .into_iter()
@@ -932,6 +944,7 @@ pub(crate) mod tests {
     struct World {
         url: String,
         slow: Arc<Mutex<HashSet<String>>>,
+        limited: Arc<Mutex<HashMap<String, usize>>>,
         clock: Arc<TestClock>,
         mirror: Actor,
         bobbin: Actor,
@@ -974,16 +987,24 @@ pub(crate) mod tests {
     async fn world_on(db: Option<knotmirror_db::Db>, private_sync: bool) -> World {
         let docs: Arc<Mutex<HashMap<String, Value>>> = Arc::default();
         let slow: Arc<Mutex<HashSet<String>>> = Arc::default();
+        let limited: Arc<Mutex<HashMap<String, usize>>> = Arc::default();
         type Plc = (
             Arc<Mutex<HashMap<String, Value>>>,
             Arc<Mutex<HashSet<String>>>,
+            Arc<Mutex<HashMap<String, usize>>>,
         );
         let plc_url = serve(
             Router::new()
                 .route(
                     "/{did}",
                     get(
-                        |State((docs, slow)): State<Plc>, Path(did): Path<String>| async move {
+                        |State((docs, slow, limited)): State<Plc>, Path(did): Path<String>| async move {
+                            if let Some(left) = limited.lock().unwrap().get_mut(&did) {
+                                if *left == 0 {
+                                    return Err(StatusCode::TOO_MANY_REQUESTS);
+                                }
+                                *left -= 1;
+                            }
                             if slow.lock().unwrap().contains(&did) {
                                 tokio::time::sleep(Duration::from_secs(3)).await;
                             }
@@ -996,7 +1017,7 @@ pub(crate) mod tests {
                         },
                     ),
                 )
-                .with_state((docs.clone(), slow.clone())),
+                .with_state((docs.clone(), slow.clone(), limited.clone())),
         )
         .await;
         let (mirror, bobbin, knot) = (
@@ -1107,6 +1128,7 @@ pub(crate) mod tests {
         World {
             url: serve(crate::router(state)).await,
             slow,
+            limited,
             clock,
             mirror,
             bobbin,
@@ -1661,6 +1683,34 @@ pub(crate) mod tests {
         );
         assert!(world.bobbin_heard.take().is_empty());
         assert!(world.queued().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_notice_with_a_throttled_did_lookup_stays_owed() {
+        let world = world().await;
+        for (did, successful_lookups) in [
+            (&world.knot.did, 0),
+            (&world.knot.did, 1),
+            (&world.hosted, 0),
+        ] {
+            {
+                let mut limited = world.limited.lock().unwrap();
+                limited.clear();
+                limited.insert(did.to_owned(), successful_lookups);
+            }
+            assert_eq!(
+                world
+                    .notify_with(
+                        "org.tangled.space.notifyWrite",
+                        &world.knot,
+                        &[&world.hosted]
+                    )
+                    .await,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "DID {did} after {successful_lookups} successful lookups"
+            );
+            assert!(world.queued().is_empty());
+        }
     }
 
     #[tokio::test]

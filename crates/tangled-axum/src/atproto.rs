@@ -14,7 +14,7 @@ use jacquard_common::service_auth;
 use jacquard_common::types::crypto::KeyCodec;
 use jacquard_common::types::did_doc::DidDocument;
 use jacquard_common::types::string::{Did, DidService};
-use jacquard_identity::resolver::{IdentityError, IdentityResolver};
+use jacquard_identity::resolver::{IdentityError, IdentityErrorKind, IdentityResolver};
 use service_jwt::{Audience, CheckError, Checks, JtiRule, Malformed, MethodRule, Token};
 
 pub trait AtprotoService: Send + Sync {
@@ -52,14 +52,21 @@ pub enum AuthError {
 
 impl IntoResponse for AuthError {
     fn into_response(self) -> Response {
-        let code = match self {
-            Self::MissingHeader | Self::InvalidHeader => "AuthMissing",
-            _ => "AuthenticationRequired",
+        let (status, code) = match &self {
+            Self::MissingHeader | Self::InvalidHeader => (StatusCode::UNAUTHORIZED, "AuthMissing"),
+            Self::Key(ServiceAuthError::DidResolutionFailed { source, .. })
+                if source
+                    .downcast_ref::<IdentityError>()
+                    .is_some_and(transient_identity_error) =>
+            {
+                (StatusCode::SERVICE_UNAVAILABLE, "Unavailable")
+            }
+            _ => (StatusCode::UNAUTHORIZED, "AuthenticationRequired"),
         };
         let message = self.to_string();
         tracing::warn!("Service auth failed: {message}");
         (
-            StatusCode::UNAUTHORIZED,
+            status,
             [(
                 header::CONTENT_TYPE,
                 HeaderValue::from_static("application/json"),
@@ -146,6 +153,16 @@ impl<'a, R: IdentityResolver> From<&'a ServiceAuthConfig<R>> for ClaimsPolicy<'a
             replay: ServiceAuth::replay_protection_enabled(config)
                 .then(|| ServiceAuth::replay_store(config)),
         }
+    }
+}
+
+pub fn transient_identity_error(error: &IdentityError) -> bool {
+    match error.kind() {
+        IdentityErrorKind::Timeout | IdentityErrorKind::Transport(_) => true,
+        IdentityErrorKind::HttpStatus(status) => {
+            *status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error()
+        }
+        _ => false,
     }
 }
 
