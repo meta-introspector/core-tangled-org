@@ -91,11 +91,27 @@ const collaboratorWrite = (label: string) => (ctx: Ctx) => ({
 	rkey: recall(ctx, label).did
 });
 
+const waitsForActorSuggestion = (label: string) => async (ctx: Ctx) => {
+	const { did, handle } = recall(ctx, label);
+	const url = xrpc(config.bobbinUrl, "org.tangled.actor.searchActorsTypeahead", {
+		q: handle,
+		limit: "8"
+	});
+	await until(`bobbin should suggest ${handle}`, 30_000, async () => {
+		const { status, body } = await get(url);
+		return [
+			status === 200 && body.actors.some((actor: { did: string }) => actor.did === did),
+			`typeahead answered ${status}: ${JSON.stringify(body)}`
+		];
+	});
+};
+
 export const addsCollaborator = (label: string) => (flow: Flow) =>
 	flow
 		.open(access)
 		.click(testid("addCollaborator"))
 		.at(addCollaboratorForm)
+		.step("bobbin can suggest the collaborator", waitsForActorSuggestion(label))
 		.fill(testid("collaborator"), (ctx) => recall(ctx, label).handle)
 		.click(suggested(label))
 		.click(testid("invite"))
