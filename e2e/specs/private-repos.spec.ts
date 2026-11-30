@@ -566,11 +566,26 @@ flow("a private repo's collaborator reads it like its owner until the owner remo
 const nowhere = "did:plc:e2enotarepoanywhereaaaaa";
 const GET_PIPELINE = "org.tangled.ci.getPipeline";
 
+const opensPrivateWorkflow = async (ctx: Ctx) => {
+	const { pipeline } = finishedRunOf(ctx);
+	const logs = ctx.page
+		.waitForEvent("websocket", (socket) => {
+			const url = new URL(socket.url());
+			return (
+				url.pathname === "/xrpc/org.tangled.ci.subscribePipelineLogs" &&
+				url.searchParams.get("repo") === ctx.repo.did &&
+				url.searchParams.get("pipeline") === pipeline
+			);
+		})
+		.then((socket) => socket.waitForEvent("framereceived"));
+	await Promise.all([logs, rendersPrivately(finishedWorkflow)(ctx)]);
+};
+
 const seesItsPipelines = (flow: Flow) =>
 	flow
 		.step("the pipelines page renders privately", rendersPrivately(pipelinesPage))
 		.sees(pushedPipeline)
-		.step("the workflow page renders privately", rendersPrivately(finishedWorkflow))
+		.step("the workflow page renders privately and receives its logs", opensPrivateWorkflow)
 		.sees(loggedCommand);
 
 const answeredAlike = (hidden: Reply, missing: Reply) =>
