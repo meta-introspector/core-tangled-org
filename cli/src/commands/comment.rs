@@ -56,6 +56,30 @@ fn link(id: &str, written: &tangled::write::Written) -> Option<String> {
     Some(url.to_string())
 }
 
+const PULL_THREAD: &str =
+    "to continue a thread on a pull request, pin the comment to the same commit";
+
+async fn refuse_pull_reply(
+    context: &Context,
+    current: &tangled::models::Comment,
+    rkey: &str,
+) -> anyhow::Result<()> {
+    let pull = match current.embed {
+        Some(_) => true,
+        None => matches!(
+            ticket_of(context, &current.subject.uri).await?,
+            Some((tangled_render::Kind::Pull, _))
+        ),
+    };
+    if pull {
+        return Err(anyhow!(
+            "{rkey} is on a pull request, and comments on a pull request take no replies"
+        )
+        .hint(PULL_THREAD));
+    }
+    Ok(())
+}
+
 fn explain(error: tangled::Error, comment: &str) -> anyhow::Error {
     let tangled::Error::Invalid { item, input } = &error else {
         if error.is_not_found() {
@@ -67,6 +91,9 @@ fn explain(error: tangled::Error, comment: &str) -> anyhow::Error {
     };
     if item.ends_with("because it is an issue") {
         return anyhow!("{input} is an issue; --commit only works on a pull request");
+    }
+    if item.ends_with("because it is a pull request") {
+        return anyhow!("comments on pull request {input} take no replies").hint(PULL_THREAD);
     }
     if item.ends_with("because it is a reply") || item.ends_with("because it has replies") {
         return anyhow!(error).hint("replies are one level deep");
@@ -121,6 +148,8 @@ async fn reply(context: &Context, global: &Global, args: CommentReplyArgs) -> an
     let draft = draft_of(context, args.body, &args.attach)?;
     let opened = session::open(context, global).await?;
     let comment = context.comment(&args.comment).await?;
+    let parent = read_comment(context, global, &comment).await?;
+    refuse_pull_reply(context, &parent, &comment.rkey).await?;
     let client = writing(&opened, global, &args.write)?;
     let composed = draft
         .compose(&context.ui, &client, &comment.target.did, None)
@@ -183,24 +212,9 @@ async fn edit(context: &Context, global: &Global, args: CommentEditArgs) -> anyh
         None if args.detach => Some(Parent::Detach),
         None => None,
     };
-    if matches!(pin, Some(Pin::Commit(_))) || matches!(parent, Some(Parent::Reply(_))) {
+    if matches!(parent, Some(Parent::Reply(_))) {
         let current = read_comment(context, global, &comment).await?;
-        if matches!(pin, Some(Pin::Commit(_))) && current.reply_to.is_some() {
-            return Err(
-                anyhow!("{} is a reply, and a reply can not be pinned", comment.rkey)
-                    .hint("add --detach to make it a comment on the ticket"),
-            );
-        }
-        if matches!(parent, Some(Parent::Reply(_))) && current.embed.is_some() && !args.unpin {
-            let commit = pinned_commit(&current)
-                .map(|oid| format!(" to {}", &oid[..oid.len().min(7)]))
-                .unwrap_or_default();
-            return Err(anyhow!(
-                "{} is pinned{commit}, and a reply can not be pinned",
-                comment.rkey
-            )
-            .hint("add --unpin"));
-        }
+        refuse_pull_reply(context, &current, &comment.rkey).await?;
     }
 
     let client = writing(&opened, global, &args.write)?;
@@ -306,16 +320,14 @@ async fn read_comment(
         .await
         .map_err(|error| {
             if error.is_not_found() {
-                anyhow!("no comment {} in {}", comment.rkey, comment.target.slug())
+                anyhow!("no comment {} in {}", comment.rkey, comment.target.slug()).hint(format!(
+                    "check that `{}` is a comment in this repository",
+                    comment.rkey
+                ))
             } else {
                 error.into()
             }
         })
-}
-
-fn pinned_commit(comment: &tangled::models::Comment) -> Option<String> {
-    let embed = serde_json::to_value(comment.embed.as_ref()?).ok()?;
-    embed["commit"].as_str().map(str::to_owned)
 }
 
 async fn ticket_of(

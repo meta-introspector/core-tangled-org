@@ -495,11 +495,11 @@ pub struct CommentArgs {
 pub enum CommentCommand {
     #[command(about = "Comment on an issue or a pull request")]
     Create(CommentCreateArgs),
-    #[command(about = "Reply to a comment")]
+    #[command(about = "Reply to a comment on an issue")]
     Reply(CommentReplyArgs),
     #[command(
         about = "Change the body, the pin or the parent of a comment",
-        long_about = "Change the body, the pin or the parent of a comment.\n\nReplies are one level deep, and a reply can not be pinned to a commit."
+        long_about = "Change the body, the pin or the parent of a comment.\n\nReplies are one level deep, and only comments on issues take replies. To continue a thread on a pull request, pin the comment to the same commit."
     )]
     Edit(CommentEditArgs),
     #[command(about = "Delete a comment")]
@@ -579,7 +579,7 @@ pub struct CommentEditArgs {
         long,
         value_name = "COMMENT",
         conflicts_with = "detach",
-        help = "Make the comment a reply to another comment on the same ticket"
+        help = "Make the comment a reply to another comment on the same issue"
     )]
     pub reply_to: Option<String>,
     #[arg(long, help = "Make a reply a comment on the ticket")]

@@ -45,13 +45,13 @@ pub fn record(collection: &str, rkey: &str) -> Option<Value> {
         }),
         ("org.tangled.feed.comment", COMMENT) => json!({
             "$type": "org.tangled.feed.comment",
-            "subject": on(PULL),
+            "subject": on(ISSUE),
             "body": markdown,
             "createdAt": created
         }),
         ("org.tangled.feed.comment", REPLY) => json!({
             "$type": "org.tangled.feed.comment",
-            "subject": on(PULL),
+            "subject": on(ISSUE),
             "replyTo": { "uri": comment(COMMENT), "cid": CID },
             "body": markdown,
             "createdAt": created

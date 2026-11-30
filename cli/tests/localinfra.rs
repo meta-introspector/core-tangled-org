@@ -694,7 +694,7 @@ fn comments_are_pinned_unpinned_and_replied_to() {
     );
     david.fails(
         &["comment", "edit", &pinned, "--reply-to", &top],
-        &["is pinned to 654c8cf", "--unpin"],
+        &["take no replies", "pin the comment to the same commit"],
     );
     david.ok(&["comment", "edit", &pinned, "--unpin"]);
     assert!(
@@ -712,11 +712,11 @@ fn comments_are_pinned_unpinned_and_replied_to() {
     );
     charlie.fails(
         &["comment", "edit", &reply, "--commit", HEAD],
-        &["is a reply, and a reply can not be pinned", "--detach"],
+        &["is an issue; --commit only works on a pull request"],
     );
     david.fails(
-        &["comment", "edit", &pinned, "--reply-to", &top],
-        &["not a valid parent of the comment"],
+        &["comment", "reply", &pinned, "-b", "a reply"],
+        &["take no replies", "pin the comment to the same commit"],
     );
     charlie.fails(
         &["comment", "edit", &reply, "--reply-to", &reply],
@@ -743,11 +743,11 @@ fn comment_commands_refuse_bad_ids() {
     );
     alice.fails(
         &["comment", "reply", "3mzzzzzzzzzzz", "-b", "x"],
-        &["was not found", "is a comment in this repository"],
+        &["no comment", "is a comment in this repository"],
     );
     alice.fails(
         &["comment", "reply", issue.id(), "-b", "x"],
-        &["was not found", "is a comment in this repository"],
+        &["no comment", "is a comment in this repository"],
     );
     alice.fails(
         &["comment", "reply", "a/b", "-b", "x"],

@@ -37,35 +37,31 @@ async fn a_pin_on_an_issue_is_refused() {
 }
 
 #[tokio::test]
-async fn a_reply_can_not_be_pinned() {
+async fn a_comment_on_a_pull_takes_no_replies() {
     let env = Env::new().await;
+    let image = env.file("shot.png", common::PNG);
 
-    let output = env
-        .run(&["comment", "edit", REPLY, "--commit", COMMIT])
+    let reply = env
+        .run(&["comment", "reply", PINNED, "-b", "hi", "-a", &image])
+        .await;
+    let moved = env
+        .run(&["comment", "edit", PINNED, "--unpin", "--reply-to", COMMENT])
         .await;
 
-    assert!(!output.status.success());
-    let stderr = text(&output.stderr);
-    assert!(
-        stderr.contains("is a reply, and a reply can not be pinned"),
-        "{stderr}"
-    );
-    assert!(stderr.contains("--detach"), "{stderr}");
-    assert!(env.writes("com.atproto.repo.putRecord").await.is_empty());
-}
-
-#[tokio::test]
-async fn a_pinned_comment_can_not_become_a_reply() {
-    let env = Env::new().await;
-
-    let output = env
-        .run(&["comment", "edit", PINNED, "--reply-to", COMMENT])
-        .await;
-
-    assert!(!output.status.success());
-    let stderr = text(&output.stderr);
-    assert!(stderr.contains("is pinned to ae47abd"), "{stderr}");
-    assert!(stderr.contains("--unpin"), "{stderr}");
+    for output in [reply, moved] {
+        assert!(!output.status.success());
+        let stderr = text(&output.stderr);
+        assert!(
+            stderr.contains("comments on a pull request take no replies"),
+            "{stderr}"
+        );
+        assert!(
+            stderr.contains("pin the comment to the same commit"),
+            "{stderr}"
+        );
+    }
+    assert_eq!(env.calls("com.atproto.repo.uploadBlob").await, 0);
+    assert!(env.writes("com.atproto.repo.createRecord").await.is_empty());
     assert!(env.writes("com.atproto.repo.putRecord").await.is_empty());
 }
 
@@ -120,7 +116,7 @@ async fn a_comment_view_shows_the_comment_and_its_parent() {
         stdout.starts_with(&format!("comment {REPLY}\n")),
         "{stdout}"
     );
-    assert!(stdout.contains(&format!(" {PULL}\n")), "{stdout}");
+    assert!(stdout.contains(&format!(" {ISSUE}\n")), "{stdout}");
     assert!(stdout.contains(&format!(" {COMMENT}\n")), "{stdout}");
     assert!(stdout.ends_with("\nhello\n"), "{stdout}");
 }
