@@ -47,7 +47,7 @@ pub(crate) const READS: &[&str] = &[
 type Kind = fn(Vec<Did>) -> PrivateNotice;
 
 const NOTICES: &[(&str, Kind)] = &[
-    ("org.tangled.space.notifyWrite", PrivateNotice::Changed),
+    (NOTIFY_WRITE, PrivateNotice::Changed),
     ("org.tangled.space.notifySpaceDeleted", PrivateNotice::Gone),
     ("org.tangled.knot.notifyLeaseLapsed", PrivateNotice::Gone),
     (
@@ -59,6 +59,8 @@ const NOTICES: &[(&str, Kind)] = &[
 const LIST_PRIVATE_REPOS: &str = "org.tangled.temp.repo.listPrivateRepos";
 const DESCRIBE_KNOT: &str = "org.tangled.knot.describeKnot";
 const PROXY_HEADER: &str = "atproto-proxy";
+const KNOT_ORIGIN_HEADER: &str = "x-tangled-knot-origin";
+const NOTIFY_WRITE: &str = "org.tangled.space.notifyWrite";
 const KNOT_SERVICE: &str = "tangled_knot";
 // both run in series inside the knot's 10s notice timeout
 const DESCRIBE_TIMEOUT: Duration = Duration::from_secs(3);
@@ -207,12 +209,15 @@ impl Proxy {
         endpoint: &OpsEndpoint,
         method: &str,
         body: Bytes,
+        origin: Option<&str>,
     ) -> Result<reqwest::Response, String> {
         self.knot_policy.safe_knot_host(endpoint.as_str())?;
         let url = endpoint.xrpc(method);
-        let response = self
-            .knots
-            .post(&url)
+        let mut request = self.knots.post(&url);
+        if let Some(origin) = origin {
+            request = request.header(KNOT_ORIGIN_HEADER, origin);
+        }
+        let response = request
             .bearer_auth(self.signer.token(did, method, self.now_secs()))
             .header(header::CONTENT_TYPE, "application/json")
             .body(body)
@@ -229,7 +234,10 @@ impl Proxy {
     async fn confirm_endpoint(&self, did: &str, endpoint: &OpsEndpoint, token: &str) -> bool {
         let challenge = random_notify_value(&OsEntropy);
         let body = Bytes::from(json!({ "token": token, "challenge": challenge }).to_string());
-        let Ok(mut response) = self.post_to(did, endpoint, CONFIRM_NOTIFY, body).await else {
+        let Ok(mut response) = self
+            .post_to(did, endpoint, CONFIRM_NOTIFY, body, None)
+            .await
+        else {
             return false;
         };
         let mut body = Vec::new();
@@ -251,10 +259,11 @@ impl Proxy {
         registration: NotifyRegistration,
         method: &str,
         body: Bytes,
+        origin: Option<&str>,
     ) -> Result<(), String> {
         let result = match OpsEndpoint::parse(&registration.endpoint) {
             Ok(endpoint) => self
-                .post_to(&registration.did, &endpoint, method, body)
+                .post_to(&registration.did, &endpoint, method, body, origin)
                 .await
                 .map(|_| ()),
             Err(error) => Err(error),
@@ -693,10 +702,11 @@ async fn notice(
         .notify_registrations(&services)
         .await
         .map_err(|error| XrpcError::Upstream(error.to_string()))?;
+    let origin = (method == NOTIFY_WRITE).then(|| knot.url().as_str());
     let failed: Vec<_> = futures::future::join_all(
         registrations
             .into_iter()
-            .map(|registration| proxy.tell(&state.db, registration, method, body.clone())),
+            .map(|registration| proxy.tell(&state.db, registration, method, body.clone(), origin)),
     )
     .await
     .into_iter()
@@ -824,7 +834,10 @@ pub(crate) mod tests {
     }
 
     #[derive(Clone, Default)]
-    struct Heard(Arc<Mutex<Vec<(String, String, Value)>>>);
+    struct Heard(
+        Arc<Mutex<Vec<(String, String, Value)>>>,
+        Arc<Mutex<Vec<String>>>,
+    );
 
     impl Heard {
         fn take(&self) -> Vec<(String, String, Value)> {
@@ -844,6 +857,13 @@ pub(crate) mod tests {
             .and_then(|value| value.strip_prefix("Bearer "))
             .unwrap_or_default()
             .to_owned();
+        for origin in headers.get_all("x-tangled-knot-origin") {
+            heard
+                .1
+                .lock()
+                .unwrap()
+                .push(origin.to_str().unwrap().to_owned());
+        }
         let body = serde_json::from_str(&body).unwrap_or(Value::Null);
         heard.0.lock().unwrap().push((uri.to_string(), token, body));
         (
@@ -1523,6 +1543,25 @@ pub(crate) mod tests {
         );
         let hosted = Did::new_owned(world.hosted.as_str()).unwrap();
         assert_eq!(world.queued(), vec![PrivateNotice::Changed(vec![hosted])]);
+    }
+
+    #[tokio::test]
+    async fn a_relayed_write_names_the_verified_knot_not_the_input_header() {
+        let Some(world) = notify_world(false).await else {
+            return;
+        };
+        let method = "org.tangled.space.notifyWrite";
+        let status = reqwest::Client::new()
+            .post(format!("{}/xrpc/{method}", world.url))
+            .bearer_auth(world.knot.token(&world.mirror.did, method))
+            .header("x-tangled-knot-origin", "https://not-the-knot.example/")
+            .json(&json!({"space": world.hosted}))
+            .send()
+            .await
+            .unwrap()
+            .status();
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(*world.bobbin_heard.1.lock().unwrap(), [world.knot_url]);
     }
 
     #[tokio::test]
