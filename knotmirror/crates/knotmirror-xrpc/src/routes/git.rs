@@ -2410,6 +2410,60 @@ mod merge_commit_tests {
         );
         drop(fixture.root);
     }
+
+    #[test]
+    fn a_squash_is_one_commit_on_the_target_with_the_merged_tree() {
+        let fixture = two_mirrors("line1\nline2\nTARGET\n", "SOURCE\nline2\nline3\n");
+        let repo = scratch(&fixture);
+        let author = gix::actor::Signature {
+            name: "A".into(),
+            email: "a@example.com".into(),
+            time: gix::date::Time::new(1700000000, 0),
+        };
+        let tip = repo
+            .squash(
+                fixture.source,
+                fixture.onto,
+                CommitTemplate {
+                    author,
+                    committer: committer(),
+                    message: "squashed\n".into(),
+                },
+                None,
+            )
+            .expect("a clean squash");
+        let commit = repo.find_commit(tip).unwrap();
+        let decoded = commit.decode().unwrap();
+        assert_eq!(decoded.parents().collect::<Vec<_>>(), [fixture.onto]);
+        assert_eq!(decoded.tree(), fixture.expected_tree);
+        assert_eq!(decoded.author().unwrap().email, "a@example.com");
+        assert_eq!(decoded.committer().unwrap().email, COMMITTER_EMAIL);
+        assert_eq!(decoded.message, "squashed\n");
+        drop(fixture.root);
+    }
+
+    #[test]
+    fn a_conflicting_squash_names_the_path() {
+        let fixture = two_mirrors("line1\nTARGET\nline3\n", "line1\nSOURCE\nline3\n");
+        let repo = scratch(&fixture);
+        let err = repo
+            .squash(
+                fixture.source,
+                fixture.onto,
+                CommitTemplate {
+                    author: committer(),
+                    committer: committer(),
+                    message: "squashed\n".into(),
+                },
+                None,
+            )
+            .expect_err("a conflict");
+        assert!(
+            matches!(err, MergeError::Conflicts(ref paths) if *paths == ["a.txt"]),
+            "{err:?}"
+        );
+        drop(fixture.root);
+    }
 }
 
 #[cfg(test)]
