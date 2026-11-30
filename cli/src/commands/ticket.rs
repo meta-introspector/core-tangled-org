@@ -37,7 +37,7 @@ pub async fn list_issues(
         .send()
         .await?;
     let items: Vec<_> = page
-        .into_stream(client)
+        .into_stream()
         .take(args.list.limit)
         .try_collect()
         .await?;
@@ -69,7 +69,7 @@ pub async fn list_pulls(
         .send()
         .await?;
     let items: Vec<_> = page
-        .into_stream(client)
+        .into_stream()
         .take(args.list.limit)
         .try_collect()
         .await?;
@@ -163,12 +163,7 @@ async fn emit_rows(
 async fn all_labels(context: &Context, repo: tangled::RepoDid) -> Vec<tangled_render::LabelDef> {
     let labels = context.client.repo(repo).labels();
     let found = match labels.list().per_page(1000).send().await {
-        Ok(first) => {
-            first
-                .into_stream(&context.client)
-                .try_collect::<Vec<_>>()
-                .await
-        }
+        Ok(first) => first.into_stream().try_collect::<Vec<_>>().await,
         Err(error) => Err(error),
     };
     match found {
@@ -213,7 +208,7 @@ async fn comments_of(
         .on(rkey)
         .send()
         .await?;
-    Ok(page.into_stream(&context.client).try_collect().await?)
+    Ok(page.into_stream().try_collect().await?)
 }
 
 pub(super) async fn fetch(

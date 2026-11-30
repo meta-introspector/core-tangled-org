@@ -39,7 +39,7 @@ pub async fn list(
         .await
         .map_err(spindle_error)?;
     let items: Vec<Pipeline> = first
-        .into_stream(&client)
+        .into_stream()
         .take(args.limit)
         .try_collect()
         .await
