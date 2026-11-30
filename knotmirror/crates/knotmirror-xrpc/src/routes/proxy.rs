@@ -15,6 +15,7 @@ use chrono::{DateTime, SecondsFormat};
 use futures::{StreamExt as _, TryStreamExt as _};
 use jacquard_axum::service_auth::ServiceAuthConfig;
 use jacquard_common::types::did::Did;
+use jacquard_common::types::did_doc::DidDocument;
 use knotmirror_db::{NotifyRegistration, NotifySave};
 use knotmirror_types::{
     CONFIRM_NOTIFY, KnotPolicy, NotifyClient, OpsEndpoint, PrivateNotice, ProxiedService,
@@ -24,7 +25,8 @@ use serde_json::{Value, json};
 use service_jwt::Token;
 use sha2::{Digest as _, Sha256};
 use tangled_axum::atproto::{
-    ClaimsPolicy, ExtractAnyServiceAuth, Method, transient_identity_error,
+    ClaimsPolicy, ExtractAnyServiceAuth, ExtractServiceAuthDocument, Method,
+    transient_identity_error,
 };
 use tracing::warn;
 
@@ -192,6 +194,10 @@ impl Proxy {
                     XrpcError::InvalidRequest(message)
                 }
             })?;
+        self.knot_host(did, &document)
+    }
+
+    fn knot_host(&self, did: &Did, document: &DidDocument) -> Result<KnotHost, XrpcError> {
         let endpoint = document
             .knot_endpoint()
             .ok_or_else(|| XrpcError::InvalidRequest(format!("{did} declares no knot service")))?;
@@ -354,9 +360,9 @@ pub(crate) fn routes(router: Router<AppState>) -> Router<AppState> {
         router.route(
             &format!("/xrpc/{method}"),
             post(
-                move |State(state): State<AppState>, auth: ExtractAnyServiceAuth, body: Bytes| {
-                    notice(state, method, kind, auth, body)
-                },
+                move |State(state): State<AppState>,
+                      auth: ExtractServiceAuthDocument,
+                      body: Bytes| { notice(state, method, kind, auth, body) },
             ),
         )
     })
@@ -618,7 +624,7 @@ async fn notice(
     state: AppState,
     method: &'static str,
     kind: Kind,
-    ExtractAnyServiceAuth(token): ExtractAnyServiceAuth,
+    ExtractServiceAuthDocument(token, document): ExtractServiceAuthDocument,
     body: Bytes,
 ) -> Result<Json<Value>, XrpcError> {
     let proxy = proxy(&state)?;
@@ -626,7 +632,7 @@ async fn notice(
     let claims = token.unverified();
     let iss = Did::new_owned(&claims.iss)
         .map_err(|e| XrpcError::Unauthorized(format!("{} isn't a did: {e}", claims.iss)))?;
-    let knot = proxy.knot_of(&iss).await?;
+    let knot = proxy.knot_host(&iss, &document)?;
     if proxy.describe_knot_did(&knot).await.as_deref() != Ok(iss.as_str()) {
         return Err(XrpcError::Unauthorized(format!(
             "{} hosts none of the repos the notice names",
@@ -1686,13 +1692,32 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn a_write_notice_fetches_the_issuer_document_once() {
+        let Some(world) = notify_world(false).await else {
+            return;
+        };
+        world
+            .limited
+            .lock()
+            .unwrap()
+            .insert(world.knot.did.clone(), 2);
+        assert_eq!(
+            world
+                .notify_with(
+                    "org.tangled.space.notifyWrite",
+                    &world.knot,
+                    &[&world.hosted]
+                )
+                .await,
+            StatusCode::OK
+        );
+        assert_eq!(2 - world.limited.lock().unwrap()[&world.knot.did], 1);
+    }
+
+    #[tokio::test]
     async fn a_notice_with_a_throttled_did_lookup_stays_owed() {
         let world = world().await;
-        for (did, successful_lookups) in [
-            (&world.knot.did, 0),
-            (&world.knot.did, 1),
-            (&world.hosted, 0),
-        ] {
+        for (did, successful_lookups) in [(&world.knot.did, 0), (&world.hosted, 0)] {
             {
                 let mut limited = world.limited.lock().unwrap();
                 limited.clear();

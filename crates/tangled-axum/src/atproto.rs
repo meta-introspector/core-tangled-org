@@ -198,13 +198,29 @@ pub async fn resolve_signing_key<R>(
 where
     R: IdentityResolver + Sync,
 {
-    let doc = resolve_did_doc(resolver, iss).await.map_err(|e| {
-        ServiceAuthError::DidResolutionFailed {
+    let doc = resolve_issuer_document(resolver, iss).await?;
+    signing_key_of(&doc, iss)
+}
+
+async fn resolve_issuer_document<R>(
+    resolver: &R,
+    iss: &Did,
+) -> Result<DidDocument, ServiceAuthError>
+where
+    R: IdentityResolver + Sync,
+{
+    resolve_did_doc(resolver, iss)
+        .await
+        .map_err(|e| ServiceAuthError::DidResolutionFailed {
             did: iss.clone().into_static(),
             source: e,
-        }
-    })?;
+        })
+}
 
+fn signing_key_of(
+    doc: &DidDocument,
+    iss: &Did,
+) -> Result<service_auth::PublicKey, ServiceAuthError> {
     let signing_key = doc
         .atproto_public_key()
         .map_err(|e| ServiceAuthError::InvalidKey(e.to_string()))?
@@ -228,6 +244,18 @@ impl<S: AtprotoService> FromRequestParts<S> for ExtractAnyServiceAuth {
     type Rejection = AuthError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let ExtractServiceAuthDocument(token, _) =
+            ExtractServiceAuthDocument::from_request_parts(parts, state).await?;
+        Ok(Self(token))
+    }
+}
+
+pub struct ExtractServiceAuthDocument(pub Token, pub DidDocument);
+
+impl<S: AtprotoService> FromRequestParts<S> for ExtractServiceAuthDocument {
+    type Rejection = AuthError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         let token = service_jwt::bearer_of(&parts.headers)
             .ok_or(AuthError::MissingHeader)?
             .map_err(|malformed| match malformed {
@@ -236,14 +264,15 @@ impl<S: AtprotoService> FromRequestParts<S> for ExtractAnyServiceAuth {
             })?;
         let iss = Did::new_owned(&token.unverified().iss).map_err(|_| Malformed::Claim("iss"))?;
 
-        let signing_key = resolve_signing_key(state.resolver(), &iss).await?;
+        let document = resolve_issuer_document(state.resolver(), &iss).await?;
+        let signing_key = signing_key_of(&document, &iss)?;
         token
             .verify(&signing_key)
             .map_err(|_| AuthError::InvalidSignature)?;
 
         let Verified(()) = state.verify_claims(&token).await?;
 
-        Ok(Self(token))
+        Ok(Self(token, document))
     }
 }
 
