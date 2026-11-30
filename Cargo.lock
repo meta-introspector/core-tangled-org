@@ -5649,6 +5649,7 @@ dependencies = [
  "http",
  "k256",
  "knot-types",
+ "netguard",
  "reqwest 0.13.5",
  "serde",
  "thiserror 2.0.18",
@@ -6654,6 +6655,15 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-time",
+]
+
+[[package]]
+name = "netguard"
+version = "0.0.1"
+dependencies = [
+ "reqwest 0.13.5",
+ "tokio",
+ "url",
 ]
 
 [[package]]

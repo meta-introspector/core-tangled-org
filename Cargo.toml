@@ -32,6 +32,7 @@ print_stderr = "warn"
 [workspace.dependencies]
 knot-capability = { path = "crates/knot-capability" }
 lexicons = { path = "crates/lexicons" }
+netguard = { path = "crates/netguard" }
 tangled-axum = { path = "crates/tangled-axum" }
 trusted-proxies = { path = "crates/trusted-proxies" }
 gix-rebase = { path = "crates/gix-rebase" }

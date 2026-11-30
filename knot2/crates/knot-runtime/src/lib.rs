@@ -8,9 +8,10 @@ pub use clock::{Clock, ManualClock, SystemClock, UnixMicros};
 pub use dns::{DnsFuture, DnsTxtResolver, FakeDns, SystemDns};
 pub use entropy::{Entropy, OsEntropy, SeededEntropy};
 pub use http::{
-    ByteStream, FakeHttp, GuardedResolver, HttpFuture, HttpLimits, HttpRequest, HttpResponse,
-    HttpTransport, NetworkError, ReqwestHttp, StreamFuture, StreamedResponse, is_blocked_ip,
+    ByteStream, FakeHttp, HttpFuture, HttpLimits, HttpRequest, HttpResponse, HttpTransport,
+    NetworkError, ReqwestHttp, StreamFuture, StreamedResponse,
 };
+pub use netguard::{GuardedResolver, is_blocked_ip};
 pub use signer::{
     K256Signer, MAX_SCALAR_ATTEMPTS, PublicKeyBytes, Signature, SignatureScheme, Signer,
     SignerError, verify,

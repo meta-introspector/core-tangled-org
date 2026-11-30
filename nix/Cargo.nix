@@ -693,6 +693,16 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
+    "netguard" = rec {
+      packageId = "netguard";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "netguard";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
     "shuttle" = rec {
       packageId = "shuttle";
       build = internal.buildRustCrateWithFeatures {
@@ -20355,6 +20365,10 @@ rec {
             packageId = "knot-types";
           }
           {
+            name = "netguard";
+            packageId = "netguard";
+          }
+          {
             name = "reqwest";
             packageId = "reqwest 0.13.5";
             usesDefaultFeatures = false;
@@ -23827,6 +23841,31 @@ rec {
           {
             name = "cfg_aliases";
             packageId = "cfg_aliases";
+          }
+        ];
+
+      };
+      "netguard" = rec {
+        crateName = "netguard";
+        version = "0.0.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../crates/netguard; };
+        dependencies = [
+          {
+            name = "reqwest";
+            packageId = "reqwest 0.13.5";
+            usesDefaultFeatures = false;
+            features = [ "rustls" "http2" "json" "gzip" "stream" ];
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
+          }
+          {
+            name = "url";
+            packageId = "url";
+            features = [ "serde" ];
           }
         ];
 
