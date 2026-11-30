@@ -191,9 +191,11 @@ pub(crate) fn load_sidecar<T: DeserializeOwned>(path: &Path) -> Result<T, Error>
 }
 
 pub(crate) fn save_sidecar<T: Serialize>(path: &Path, value: &T) -> Result<(), Error> {
-    let staged = path.with_added_extension("tmp");
-    std::fs::write(&staged, serde_ipld_dagcbor::to_vec(value)?)?;
-    Ok(std::fs::rename(staged, path)?)
+    Ok(knot_resource::atomic_write_bytes(
+        path,
+        &serde_ipld_dagcbor::to_vec(value)?,
+        knot_resource::FileMode::Inherited,
+    )?)
 }
 
 pub(crate) struct Catchup {

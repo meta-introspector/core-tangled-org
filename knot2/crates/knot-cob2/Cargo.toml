@@ -16,6 +16,7 @@ serde_bytes = { workspace = true }
 chrono = { workspace = true }
 serde = { workspace = true }
 serde_ipld_dagcbor = { workspace = true }
+knot-resource = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
