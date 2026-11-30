@@ -1156,7 +1156,7 @@ func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, 
 	// a manual ref only becomes a signable claim once the server has seen the
 	// sha inside the ref's history
 	if refPtr != nil {
-		contains, err := gitutil.RefContainsCommit(ctx, repoCloneUri, ref, sha)
+		contains, err := gitutil.RefContainsCommit(s.gitContext(ctx), repoCloneUri, ref, sha)
 		if err != nil {
 			return "", fmt.Errorf("checking ref %s: %w", ref, err)
 		}
@@ -1210,8 +1210,6 @@ func (s *Spindle) loadWorkflowDefinitions(ctx context.Context, repoDid syntax.DI
 	return out, nil
 }
 
-// the host comes from a did doc the repo owner controls and git dials it unguarded, so
-// every knot fetch comes through here and git's stderr only goes to the log
 func (s *Spindle) syncRepo(ctx context.Context, cloneUri, repoPath, rev string) error {
 	err := s.guardedSync(ctx, cloneUri, repoPath, rev)
 	if err != nil {
@@ -1256,10 +1254,20 @@ func (s *Spindle) guardedSync(ctx context.Context, cloneUri, repoPath, rev strin
 			return err
 		}
 	}
-	return gitutil.SparseSync(ctx, cloneUri, repoPath, rev, sparseWorkflowDir)
+	return gitutil.SparseSync(s.gitContext(ctx), cloneUri, repoPath, rev, sparseWorkflowDir)
+}
+
+// the knot's host comes from a did doc the repo owner controls, and a partial clone can fetch
+// from it again on any later git command
+func (s *Spindle) gitContext(ctx context.Context) context.Context {
+	if s.cfg != nil && s.cfg.Server.Dev {
+		return ctx
+	}
+	return gitutil.Guarded(ctx)
 }
 
 func (s *Spindle) loadPipeline(ctx context.Context, repoUri, repoPath, rev string) (workflow.RawPipeline, string, error) {
+	ctx = s.gitContext(ctx)
 	if err := s.syncRepo(ctx, repoUri, repoPath, rev); err != nil {
 		return nil, "", err
 	}

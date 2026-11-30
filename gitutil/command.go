@@ -19,7 +19,7 @@ const WaitDelay = 10 * time.Second
 // LC_ALL=C keeps git's messages in english, callers match on its stderr
 func Command(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	cmd.Env = append(append(os.Environ(), "LC_ALL=C"), egressEnv(ctx)...)
 	return Contain(cmd)
 }
 
