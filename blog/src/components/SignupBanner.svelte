@@ -7,7 +7,7 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 	import { resolve } from "$app/paths";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
-	import ArrowRight from "~icons/lucide/arrow-right";
+	import ArrowRight from "$icon/arrow-right";
 </script>
 
 <Card padding="none" class="relative isolate mt-3xl flex flex-col items-center gap-lg px-lg py-2xl text-center bg-background-subtle/50 dark:bg-background-subtle">

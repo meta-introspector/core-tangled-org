@@ -161,7 +161,7 @@
         mkSiteSrc = dir:
           pkgs.lib.fileset.toSource {
             root = ./.;
-            fileset = pkgs.lib.fileset.unions [(./. + "/${dir}") ./web/src ./web/tsconfig.json];
+            fileset = pkgs.lib.fileset.unions [(./. + "/${dir}") ./web/src ./web/tsconfig.json ./icons/svg];
           };
         mkGoSrc = import ./nix/go-src.nix {
           inherit (pkgs) lib;

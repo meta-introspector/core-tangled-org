@@ -4,8 +4,8 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 -->
 
 <script lang="ts">
-	import Building from "$icon/building-2";
-	import Settings from "$icon/settings";
+	import Building from "$icon/building";
+	import Gear from "$icon/gear";
 	import Reveal from "./Reveal.svelte";
 
 	/*
@@ -33,7 +33,7 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 				{/each}
 				{#if organization.joins}<span class="av new"></span>{/if}
 			</span>
-			<span class="button"><Settings /><span class="bar w-10"></span></span>
+			<span class="button"><Gear /><span class="bar w-10"></span></span>
 		</div>
 	{/each}
 </Reveal>

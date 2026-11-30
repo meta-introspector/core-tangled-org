@@ -5,6 +5,7 @@ when:
       - blog/**
       - cmd/blog/**
       - web/src/**
+      - icons/svg/**
       - nix/pkgs/blog.nix
 
 engine: microvm

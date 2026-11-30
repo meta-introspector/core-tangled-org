@@ -10,6 +10,7 @@ import sitemap from "@astrojs/sitemap";
 import svelte from "@astrojs/svelte";
 import tailwindcss from "@tailwindcss/vite";
 import Icons from "unplugin-icons/vite";
+import { FileSystemIconLoader } from "unplugin-icons/loaders";
 import { dashes } from "./src/dashes.mjs";
 import { tangledDark, tangledLight } from "./src/tangled.theme.mjs";
 import { fontsBase } from "../web/src/fontsBase.mjs";
@@ -17,6 +18,7 @@ import { fontsBase } from "../web/src/fontsBase.mjs";
 // the ui components are shared with the web app, imported straight from its
 // source rather than published as a package
 const webLib = fileURLToPath(new URL("../web/src/lib", import.meta.url));
+const iconDir = fileURLToPath(new URL("../icons/svg", import.meta.url));
 const base = "/blog";
 
 export default defineConfig({
@@ -43,7 +45,11 @@ export default defineConfig({
 		}),
 	},
 	vite: {
-		plugins: [tailwindcss(), Icons({ compiler: "svelte" }), fontsBase(base)],
+		plugins: [
+			tailwindcss(),
+			Icons({ compiler: "svelte", customCollections: { tangled: FileSystemIconLoader(iconDir) } }),
+			fontsBase(base),
+		],
 		// web/tsconfig.json extends .svelte-kit/tsconfig.json, which only exists
 		// after `svelte-kit sync`. pointing vite at the blog's own tsconfig keeps it
 		// from looking that one up for the shared .ts files ($lib/avatar)
@@ -54,7 +60,7 @@ export default defineConfig({
 				$lib: webLib,
 				// the web app's subpath import for the same directory (web/package.json "imports")
 				"#lib": webLib,
-				"$icon/": "~icons/lucide/",
+				"$icon/": "~icons/tangled/",
 				// routing and the environment are sveltekit-only; components that build
 				// hrefs or check for the browser import them
 				"$app/paths": fileURLToPath(new URL("./src/stubs/app-paths.ts", import.meta.url)),

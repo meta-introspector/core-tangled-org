@@ -23,7 +23,6 @@
     "tailwindcss": "^4.3.3"
   },
   "devDependencies": {
-    "@iconify-json/lucide": "^1.2.140",
     "typescript": "^6.0.3",
     "unplugin-icons": "^24.0.0"
   }

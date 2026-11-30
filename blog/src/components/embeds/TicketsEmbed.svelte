@@ -4,10 +4,10 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 -->
 
 <script lang="ts">
-	import CircleDot from "$icon/circle-dot";
-	import GitMerge from "$icon/git-merge";
-	import GitPullRequest from "$icon/git-pull-request";
-	import ShieldCheck from "$icon/shield-check";
+	import Issue from "$icon/issue";
+	import Merge from "$icon/merge";
+	import Pull from "$icon/pull";
+	import SealCheck from "$icon/seal-check";
 	import Reveal from "./Reveal.svelte";
 
 	/*
@@ -31,16 +31,16 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 				<span class={["pill", ticket.merges && "merges"]}>
 					<span class="glyphs">
 						<span class="open">
-							{#if ticket.kind === "issue"}<CircleDot />{:else}<GitPullRequest />{/if}
+							{#if ticket.kind === "issue"}<Issue />{:else}<Pull />{/if}
 						</span>
-						{#if ticket.merges}<span class="merged"><GitMerge /></span>{/if}
+						{#if ticket.merges}<span class="merged"><Merge /></span>{/if}
 					</span>
 					<span class="bar pill-bar"></span>
 				</span>
 				<span class="av"></span>
 				<span class="bar w-12"></span>
 				<span class="bar w-8 dim"></span>
-				<span class="shield" title="attested"><ShieldCheck /></span>
+				<span class="shield" title="attested"><SealCheck /></span>
 			</span>
 		</div>
 	{/each}
