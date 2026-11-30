@@ -107,6 +107,7 @@ fn a_concurrent_reader_never_sees_a_net_absent_subject() {
 fn a_concurrent_reader_never_sees_a_collaborator_grant_list_emptied_mid_refresh() {
     let world = World::new();
     let repo = repo_did("squid");
+    world.seed_registry(&repo);
     let git = world.layout.create(&repo).unwrap();
     let store = CobStore::new(&git);
     let object = store
@@ -175,6 +176,7 @@ fn cob_ref(type_name: &str, object: CobId) -> RefName {
 fn a_diverged_collaborators_tip_purges_the_grant_list_instead_of_serving_it_stale() {
     let world = World::new();
     let repo = repo_did("squid");
+    world.seed_registry(&repo);
     let git = world.layout.create(&repo).unwrap();
     let store = CobStore::new(&git);
     let created = store

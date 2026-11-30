@@ -144,6 +144,7 @@ proptest! {
     ) {
         let world = World::seeded(8);
         let repo = repo_did(0);
+        world.seed_registry(&repo);
         let git = world.layout.create(&repo).unwrap();
         let store = CobStore::new(&git);
 

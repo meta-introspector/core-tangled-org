@@ -343,29 +343,35 @@ impl CollaboratorsProjection {
         self.rows(interner, repo, |did, _| did)
     }
 
-    pub(crate) fn mark_repo_empty(&self, repo: RepoKey) {
-        let lock = self.repo_lock(repo);
-        let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        self.install(
-            repo,
-            RepoGrantList {
-                tip: None,
-                entries: BTreeMap::new(),
-            },
-        );
-    }
-
+    // the roster read sits under the lock, so an older read can't replace a newer one
+    // hosted is checked under the lock too, so a refresh after an evacuation installs nothing
     pub(crate) fn refresh_repo(
         &self,
         interner: &Interner,
         store: &CobStore,
         repo: RepoKey,
-        object: CobId,
+        hosted: impl FnOnce() -> bool,
     ) -> Result<(), IndexError> {
         let lock = self.repo_lock(repo);
         let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        self.materialize_repo(interner, store, repo, object)
-            .inspect_err(|_| self.purge_repo(repo))
+        if !hosted() {
+            return Ok(());
+        }
+        match crate::Index::sole_cob::<CollaboratorsCob>(store)? {
+            None => {
+                self.install(
+                    repo,
+                    RepoGrantList {
+                        tip: None,
+                        entries: BTreeMap::new(),
+                    },
+                );
+                Ok(())
+            }
+            Some(object) => self
+                .materialize_repo(interner, store, repo, object)
+                .inspect_err(|_| self.purge_repo(repo)),
+        }
     }
 
     fn materialize_repo(

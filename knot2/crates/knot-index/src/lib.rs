@@ -31,7 +31,7 @@ use std::time::Duration;
 
 use knot_cob::{ChangePayload, CobStore, Evaluate};
 pub use knot_cobs::Entry;
-use knot_cobs::{BlocklistCob, CollaboratorsCob, MembersCob, RepoRef, RepoRegistryCob};
+use knot_cobs::{BlocklistCob, MembersCob, RepoRef, RepoRegistryCob};
 use knot_git::{Layout, Repo};
 use knot_types::{
     AccountDid, ClonePath, Indexer, Indexers, OfferedKey, OwnerDid, RepoDid, RepoPolicy, RepoRkey,
@@ -798,14 +798,12 @@ impl Index {
         repo_key: RepoKey,
     ) -> Result<(), IndexError> {
         let git = self.layout.open(repo)?;
-        let store = CobStore::new(&git);
-        match Self::sole_cob::<CollaboratorsCob>(&store)? {
-            None => self.collaborators.mark_repo_empty(repo_key),
-            Some(object) => {
-                self.collaborators
-                    .refresh_repo(&self.interner, &store, repo_key, object)?
-            }
-        }
+        #[cfg(test)]
+        schedules::checkpoint(schedules::Point::BeforeRosterRefresh);
+        self.collaborators
+            .refresh_repo(&self.interner, &CobStore::new(&git), repo_key, || {
+                self.hosts(repo)
+            })?;
         changed(&self.generations, Changed::Collaborators);
         Ok(())
     }

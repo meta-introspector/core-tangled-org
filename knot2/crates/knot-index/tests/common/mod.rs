@@ -233,7 +233,10 @@ impl World {
     }
 
     pub fn seed_collaborator(&self, repo: &RepoDid, subject: &str) -> CobId {
-        let git = self.layout.create(repo).unwrap();
+        let git = self
+            .layout
+            .open(repo)
+            .unwrap_or_else(|_| self.layout.create(repo).unwrap());
         let store = CobStore::new(&git);
         store
             .create(

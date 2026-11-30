@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
@@ -13,6 +13,7 @@ use crate::{Index, Resolved};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Point {
     BeforeCollaboratorsRead,
+    BeforeRosterRefresh,
     BeforeListRead,
     BeforeListPublish,
     ListPublished,
@@ -316,11 +317,14 @@ fn a_lease_granted_while_its_indexer_is_blocked_goes_with_the_block() {
 
 const INDEXERS: [&str; 2] = [FIRST, SECOND];
 const NAMES: [&str; 2] = ["anemone", "kelp"];
+const PEOPLE: [&str; 2] = ["urchin", "limpet"];
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Refresher {
     Lists,
+    // refresh_collaborators reads the roster first, then the lists
     Collaborators,
+    Roster,
 }
 
 #[derive(Debug, Clone)]
@@ -328,9 +332,10 @@ enum Step {
     Allow(usize, usize, Option<u64>),
     Disallow(usize, usize),
     Block(usize, [bool; 2]),
-    // a refresh outside the repo's write lock starts and stops before reading the lists
+    Grant(usize, usize),
+    Revoke(usize, usize),
+    // refreshes take no write lock, so a write can land while one reads
     Begin(usize, Refresher),
-    // a started refresh reads the lists and stops before publishing them
     Read(usize),
     Finish(usize),
     Deregister(usize),
@@ -347,9 +352,11 @@ struct Written {
 struct Truth {
     entries: [[Option<Written>; 2]; 2],
     blocks: [(knot_types::CobId, knot_types::RecordCid, [bool; 2]); 2],
+    roster: [(Option<knot_types::CobId>, BTreeSet<usize>); 2],
     registered: [bool; 2],
     // only a refresh that started in this registration sets it
     loaded: [bool; 2],
+    roster_loaded: [bool; 2],
     registration: [u32; 2],
     changes: [u32; 2],
 }
@@ -385,6 +392,7 @@ static STARTED_AWAY: AtomicUsize = AtomicUsize::new(0);
 
 struct Flight<'scope> {
     repo: usize,
+    refresher: Refresher,
     // how many changes the repo had seen when this read its lists
     read_after: Option<u32>,
     // the registration it started in, none if the repo wasn't registered
@@ -435,7 +443,23 @@ fn check(index: &Index, repos: &[RepoDid; 2], truth: &Truth, step: usize, at: &S
             .iter()
             .map(|did| index.repos_listing(&account(did)).contains(repo))
             .collect();
+        let roster: Resolved<Vec<String>> = index
+            .effective_collaborators(repo)
+            .map(|roster| roster.iter().map(|did| did.as_str().to_owned()).collect());
+        let access: Vec<Resolved<bool>> = PEOPLE
+            .iter()
+            .map(|who| index.can_access(repo, &crate::common::acc(who)))
+            .collect();
         if !truth.registered[n] {
+            assert_eq!(
+                roster,
+                Resolved::Warming,
+                "step {step} {at:?}: repo {n} left the registry but its roster stayed",
+            );
+            assert!(
+                !access.contains(&Resolved::Ready(true)),
+                "step {step} {at:?}: someone can still read repo {n} after it left: {access:?}",
+            );
             assert_eq!(
                 index.indexer_entries(repo),
                 Resolved::Warming,
@@ -447,6 +471,30 @@ fn check(index: &Index, repos: &[RepoDid; 2], truth: &Truth, step: usize, at: &S
                 "step {step} {at:?}: repo {n} still listed"
             );
             continue;
+        }
+        assert_eq!(
+            index.can_access(repo, &crate::common::acc("nel")),
+            Resolved::Ready(true),
+            "step {step} {at:?}: the owner of repo {n} can't read it",
+        );
+        let mut on_disk: Vec<String> = truth.roster[n]
+            .1
+            .iter()
+            .map(|who| crate::common::acc(PEOPLE[*who]).as_str().to_owned())
+            .collect();
+        on_disk.sort();
+        match &roster {
+            Resolved::Warming => assert!(
+                !truth.roster_loaded[n],
+                "step {step} {at:?}: repo {n} was refreshed but its roster is warming",
+            ),
+            Resolved::Ready(roster) => {
+                assert_eq!(*roster, on_disk, "step {step} {at:?}: repo {n} roster");
+                let wanted: Vec<Resolved<bool>> = (0..PEOPLE.len())
+                    .map(|who| Resolved::Ready(truth.roster[n].1.contains(&who)))
+                    .collect();
+                assert_eq!(access, wanted, "step {step} {at:?}: repo {n} access");
+            }
         }
         let entries = seen(index.indexer_entries(repo));
         let blocked: Resolved<Vec<String>> = index
@@ -549,8 +597,10 @@ fn run_schedule(steps: &[Step]) {
     let mut truth = Truth {
         entries,
         blocks,
+        roster: [(None, BTreeSet::new()), (None, BTreeSet::new())],
         registered: [true, true],
         loaded: [true, true],
+        roster_loaded: [true, true],
         registration: [0, 0],
         changes: [0, 0],
     };
@@ -609,24 +659,63 @@ fn run_schedule(steps: &[Step]) {
                         world.reblock_indexers(&repos[n], object, "nel", from, &dids, seconds);
                     truth.blocks[n] = (object, version, blocked);
                 }
+                Step::Grant(n, who) => {
+                    let (object, roster) = &mut truth.roster[n];
+                    if !roster.insert(who) {
+                        continue;
+                    }
+                    match *object {
+                        None => *object = Some(world.seed_collaborator(&repos[n], PEOPLE[who])),
+                        Some(object) => world.on_repo(
+                            &repos[n],
+                            object,
+                            &knot_cobs::CollaboratorsChange::Add(crate::common::grant(
+                                PEOPLE[who],
+                                "nel",
+                                seconds,
+                            )),
+                            seconds,
+                        ),
+                    }
+                }
+                Step::Revoke(n, who) => {
+                    let (Some(object), roster) = &mut truth.roster[n] else {
+                        continue;
+                    };
+                    if !roster.remove(&who) {
+                        continue;
+                    }
+                    world.remove_collaborator(&repos[n], *object, PEOPLE[who], seconds);
+                }
                 Step::Begin(n, refresher) => {
                     if flights.len() == 2 {
                         continue;
                     }
-                    let (read, read_probe) = Pause::at(Point::BeforeListRead);
-                    let (publish, publish_probe) = Pause::at(Point::BeforeListPublish);
+                    let (started, reading) = match refresher {
+                        Refresher::Roster => {
+                            (Point::BeforeCollaboratorsRead, Point::BeforeRosterRefresh)
+                        }
+                        Refresher::Lists | Refresher::Collaborators => {
+                            (Point::BeforeListRead, Point::BeforeListPublish)
+                        }
+                    };
+                    let (read, read_probe) = Pause::at(started);
+                    let (publish, publish_probe) = Pause::at(reading);
                     let (index, repo) = (&index, &repos[n]);
                     let refresh = scope.spawn(move || {
                         arm([read_probe, publish_probe]);
                         let refreshed = match refresher {
                             Refresher::Lists => index.refresh_indexers(repo),
-                            Refresher::Collaborators => index.refresh_collaborators(repo),
+                            Refresher::Collaborators | Refresher::Roster => {
+                                index.refresh_collaborators(repo)
+                            }
                         };
                         refreshed.unwrap();
                     });
                     read.wait();
                     flights.push(Flight {
                         repo: n,
+                        refresher,
                         read_after: None,
                         registration: truth.registered[n].then_some(truth.registration[n]),
                         read: Some(read),
@@ -657,6 +746,7 @@ fn run_schedule(steps: &[Step]) {
                     }
                     if truth.registered[n] && flight.registration == Some(truth.registration[n]) {
                         truth.loaded[n] = true;
+                        truth.roster_loaded[n] |= flight.refresher != Refresher::Lists;
                     }
                 }
                 Step::Deregister(n) => {
@@ -679,6 +769,7 @@ fn run_schedule(steps: &[Step]) {
                     index.refresh_registry().unwrap();
                     truth.registered[n] = false;
                     truth.loaded[n] = false;
+                    truth.roster_loaded[n] = false;
                     truth.registration[n] += 1;
                 }
                 Step::Register(n) => {
@@ -702,6 +793,8 @@ fn run_schedule(steps: &[Step]) {
             if let Step::Allow(n, ..)
             | Step::Disallow(n, _)
             | Step::Block(n, _)
+            | Step::Grant(n, _)
+            | Step::Revoke(n, _)
             | Step::Deregister(n)
             | Step::Register(n) = *step
             {
@@ -714,6 +807,14 @@ fn run_schedule(steps: &[Step]) {
             {
                 index.refresh_indexers(&repos[n]).unwrap();
                 truth.loaded[n] = true;
+            }
+            // grants also refresh the roster, like commit_collaborators
+            if let Step::Grant(n, _) | Step::Revoke(n, _) = *step
+                && truth.registered[n]
+            {
+                index.refresh_collaborators(&repos[n]).unwrap();
+                truth.loaded[n] = true;
+                truth.roster_loaded[n] = true;
             }
             check(&index, &repos, &truth, at + 1, step);
         }
@@ -784,6 +885,40 @@ fn a_refresh_that_read_while_the_repo_was_away_publishes_nothing_after_it_return
     ]);
 }
 
+#[test]
+fn a_roster_refresh_that_read_before_the_first_add_installs_nothing_after_it() {
+    run_schedule(&[
+        Step::Begin(0, Refresher::Roster),
+        Step::Read(0),
+        Step::Grant(0, 0),
+        Step::Finish(0),
+    ]);
+}
+
+#[test]
+fn a_roster_refresh_that_read_before_an_evacuation_installs_nothing_after_it() {
+    run_schedule(&[
+        Step::Begin(0, Refresher::Roster),
+        Step::Read(0),
+        Step::Deregister(0),
+        Step::Finish(0),
+    ]);
+    run_schedule(&[
+        Step::Begin(0, Refresher::Roster),
+        Step::Read(0),
+        Step::Deregister(0),
+        Step::Grant(0, 0),
+        Step::Register(0),
+        Step::Finish(0),
+    ]);
+    run_schedule(&[
+        Step::Deregister(0),
+        Step::Begin(0, Refresher::Roster),
+        Step::Read(0),
+        Step::Finish(0),
+    ]);
+}
+
 const TTLS: [Option<u64>; 2] = [None, Some(7_200)];
 
 fn step() -> impl proptest::strategy::Strategy<Value = Step> {
@@ -795,7 +930,16 @@ fn step() -> impl proptest::strategy::Strategy<Value = Step> {
             .prop_map(|(repo, indexer, ttl)| Step::Allow(repo, indexer, ttl)),
         3 => (repo(), indexer()).prop_map(|(repo, indexer)| Step::Disallow(repo, indexer)),
         1 => (repo(), any::<[bool; 2]>()).prop_map(|(repo, blocked)| Step::Block(repo, blocked)),
-        3 => (repo(), prop_oneof![Just(Refresher::Lists), Just(Refresher::Collaborators)])
+        2 => (repo(), 0..PEOPLE.len()).prop_map(|(repo, who)| Step::Grant(repo, who)),
+        2 => (repo(), 0..PEOPLE.len()).prop_map(|(repo, who)| Step::Revoke(repo, who)),
+        3 => (
+            repo(),
+            prop_oneof![
+                Just(Refresher::Lists),
+                Just(Refresher::Collaborators),
+                Just(Refresher::Roster),
+            ],
+        )
             .prop_map(|(repo, refresher)| Step::Begin(repo, refresher)),
         2 => (0usize..2).prop_map(Step::Read),
         3 => (0usize..2).prop_map(Step::Finish),
