@@ -200,7 +200,10 @@ impl Db {
     }
 
     pub async fn migrate(&self) -> Result<(), DbError> {
-        sqlx::migrate!("./migrations").run(&self.0).await?;
+        sqlx::migrate!("./migrations")
+            .set_ignore_missing(true)
+            .run(&self.0)
+            .await?;
         Ok(())
     }
 
