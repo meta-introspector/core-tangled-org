@@ -216,7 +216,7 @@ async fn comments_of(
     Ok(page.into_stream(&context.client).try_collect().await?)
 }
 
-async fn fetch(
+pub(super) async fn fetch(
     context: &Context,
     uri: &tangled::AtUri,
     kind: tangled_render::Kind,
@@ -384,6 +384,6 @@ async fn source_branch_of(context: &Context, uri: &tangled::AtUri) -> String {
     }
 }
 
-fn open(url: &str) -> anyhow::Result<()> {
+pub(super) fn open(url: &str) -> anyhow::Result<()> {
     open::that(url).with_context(|| format!("opening {url} in the browser"))
 }

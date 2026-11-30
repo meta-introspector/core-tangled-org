@@ -21,6 +21,7 @@ pub const TEMPLATE_KEYS: &[(&str, &str, &str)] = &[
     ),
     ("ticket_view", "Ticket", "`issue view` and `pr view`"),
     ("comment", "Comment", "how a comment prints"),
+    ("comment_view", "Comment", "`comment view`"),
     ("id", "Id", "how a ticket id prints"),
     ("state", "State", "how a ticket state prints"),
     ("handle", "Handle", "how an account prints"),

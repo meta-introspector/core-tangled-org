@@ -140,7 +140,9 @@ pub struct Comment {
     #[serde(default)]
     pub editor: Option<String>,
     #[serde(default)]
-    pub reply_to: Option<CommentParent>,
+    pub subject: Option<RecordRef>,
+    #[serde(default)]
+    pub reply_to: Option<RecordRef>,
     #[serde(default)]
     pub embed: Option<CommentPin>,
     #[serde(skip_deserializing)]
@@ -148,7 +150,7 @@ pub struct Comment {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct CommentParent {
+pub struct RecordRef {
     pub uri: String,
 }
 

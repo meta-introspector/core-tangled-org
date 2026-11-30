@@ -30,36 +30,63 @@ fn profile(profile: &Profile) -> Object {
     handle(&profile.did, profile.handle.as_deref())
 }
 
-pub fn comment(comment: &Comment) -> Value {
+fn rkey_in(uri: &str) -> &str {
+    uri.rsplit('/').next().unwrap_or_default()
+}
+
+fn comment_object(comment: &Comment) -> Object {
     let body = comment
         .body
         .as_ref()
         .map(|b| b.text.trim().to_owned())
         .unwrap_or_default();
-    let id = comment.uri.rsplit('/').next().unwrap_or_default();
-    Value::from(
-        Object::new("Comment", body.clone())
-            .with("id", id)
-            .with("author", profile(&comment.author))
-            .with("body", body)
-            .with("created", timestamp(&comment.created_at))
-            .with(
-                "reply_to",
-                comment
-                    .reply_to
-                    .as_ref()
-                    .map(|parent| parent.uri.rsplit('/').next().unwrap_or_default())
-                    .unwrap_or_default(),
-            )
-            .with(
-                "commit",
-                comment
-                    .embed
-                    .as_ref()
-                    .map(|pin| pin.commit.as_str())
-                    .unwrap_or_default(),
-            ),
-    )
+    let ticket = comment
+        .subject
+        .as_ref()
+        .map(|subject| rkey_in(&subject.uri))
+        .unwrap_or_default();
+    Object::new("Comment", body.clone())
+        .with("id", rkey_in(&comment.uri))
+        .with("uri", comment.uri.as_str())
+        .with("ticket", Object::new("Id", ticket).with("key", ticket))
+        .with("author", profile(&comment.author))
+        .with("body", body)
+        .with("created", timestamp(&comment.created_at))
+        .with(
+            "reply_to",
+            comment
+                .reply_to
+                .as_ref()
+                .map(|parent| rkey_in(&parent.uri))
+                .unwrap_or_default(),
+        )
+        .with(
+            "commit",
+            comment
+                .embed
+                .as_ref()
+                .map(|pin| pin.commit.as_str())
+                .unwrap_or_default(),
+        )
+}
+
+pub fn comment(comment: &Comment) -> Value {
+    Value::from(comment_object(comment))
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CommentExtras<'a> {
+    pub kind: Option<Kind>,
+    pub ticket_title: &'a str,
+    pub url: Option<&'a str>,
+}
+
+pub fn comment_view(comment: &Comment, extras: CommentExtras<'_>) -> Value {
+    let mut object = comment_object(comment);
+    object.set("kind", extras.kind.map(Kind::noun).unwrap_or_default());
+    object.set("ticket_title", extras.ticket_title);
+    object.set("url", extras.url.unwrap_or_default());
+    Value::from(object)
 }
 
 fn parent_of<'a>(comment: &'a Comment, comments: &[Comment]) -> Option<&'a str> {

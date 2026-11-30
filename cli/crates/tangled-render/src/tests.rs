@@ -590,3 +590,83 @@ fn markdown_front_matter_quotes_the_id() {
         assert!(text.contains(&format!("\nid: \"{rkey}\"\n")), "{text}");
     }
 }
+
+#[test]
+fn comment_view_shows_the_ticket_the_pin_and_the_link() {
+    let defaults = defaults();
+    let mut comment = raw_comment(
+        "3mzpinned2222",
+        "looks good",
+        json!({
+            "subject": { "uri": "at://did:plc:repo/org.tangled.track.ticket/17", "cid": "x" },
+            "embed": { "repo": "did:plc:repo", "commit": "ae47abd582bb137cfbd234ab33332e4064efc98d" },
+        }),
+    );
+    comment.author.handle = Some("bob.test".to_owned());
+    let value = comment_view(
+        &comment,
+        CommentExtras {
+            kind: Some(Kind::Pull),
+            ticket_title: "Fix the push",
+            url: Some("https://tangled.org/x/y/pulls/17#comment-3mzpinned2222"),
+        },
+    );
+    let text = |format: &str| {
+        let renderer = renderer(&defaults, format, false);
+        let template = renderer.template(Slot::CommentView).unwrap().unwrap();
+        render(
+            &single(&template, &value),
+            renderer.palette(),
+            &Options::default(),
+        )
+    };
+
+    let default = text("default");
+    assert!(
+        default.starts_with("comment 3mzpinned2222\n\non         17 Fix the push\n"),
+        "{default}"
+    );
+    assert!(default.contains("\nauthor     @bob.test\n"), "{default}");
+    assert!(default.contains("\npinned to  ae47abd\n"), "{default}");
+    assert!(!default.contains("reply to"), "{default}");
+    assert!(
+        default.ends_with(
+            "\nlooks good\n\nview this comment on tangled: https://tangled.org/x/y/pulls/17#comment-3mzpinned2222\n"
+        ),
+        "{default}"
+    );
+
+    let markdown = text("markdown");
+    for line in [
+        "---\nid: \"3mzpinned2222\"\n",
+        "\nticket: \"17\"\nkind: pull request\nauthor: bob.test\n",
+        "\ncommit: ae47abd582bb137cfbd234ab33332e4064efc98d\n",
+        "\nuri: at://did:plc:repo/org.tangled.feed.comment/3mzpinned2222\n---\n\nlooks good\n",
+    ] {
+        assert!(markdown.contains(line), "no {line:?} in\n{markdown}");
+    }
+}
+
+#[test]
+fn comment_view_without_its_ticket_shows_the_id_alone() {
+    let defaults = defaults();
+    let comment = raw_comment(
+        "3mzreply22222",
+        "",
+        json!({
+            "subject": { "uri": "at://did:plc:repo/org.tangled.track.ticket/42", "cid": "x" },
+            "replyTo": { "uri": "at://did:plc:repo/org.tangled.feed.comment/3mzfirst22222", "cid": "x" },
+        }),
+    );
+    let value = comment_view(&comment, CommentExtras::default());
+    let renderer = renderer(&defaults, "default", false);
+    let template = renderer.template(Slot::CommentView).unwrap().unwrap();
+    let text = render(
+        &single(&template, &value),
+        renderer.palette(),
+        &Options::default(),
+    );
+    assert!(text.contains("\non        42\n"), "{text}");
+    assert!(text.contains("\nreply to  3mzfirst22222\n"), "{text}");
+    assert!(text.ends_with("\nno text\n"), "{text}");
+}

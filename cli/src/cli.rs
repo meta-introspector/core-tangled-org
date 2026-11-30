@@ -489,6 +489,8 @@ pub enum CommentCommand {
     Edit(CommentEditArgs),
     #[command(about = "Delete a comment")]
     Delete(CommentDeleteArgs),
+    #[command(about = "Show a comment")]
+    View(CommentViewArgs),
 }
 
 #[derive(Debug, clap::Args)]
@@ -572,6 +574,24 @@ pub struct CommentDeleteArgs {
     pub comment: String,
     #[command(flatten)]
     pub write: WriteArgs,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct CommentViewArgs {
+    #[arg(
+        value_name = "COMMENT",
+        help = "Comment to show: its record key, an at-uri, or a tangled url that ends in #comment-RKEY"
+    )]
+    pub comment: String,
+    #[arg(
+        short = 'F',
+        long,
+        value_name = "FORMAT",
+        help = "Output format: default, json, markdown, a format from [formats] in the config, or a template [config: ui.format]"
+    )]
+    pub format: Option<String>,
+    #[arg(short, long, help = "Open it in the browser instead")]
+    pub web: bool,
 }
 
 #[derive(Debug, clap::Args)]

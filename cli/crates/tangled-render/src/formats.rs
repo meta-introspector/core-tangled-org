@@ -42,6 +42,7 @@ pub enum Slot {
     TicketList,
     TicketListHeader,
     TicketView,
+    CommentView,
     RepoView,
     PipelineList,
     PipelineListHeader,
@@ -54,6 +55,7 @@ impl Slot {
             Self::TicketList => "ticket_list",
             Self::TicketListHeader => "ticket_list_header",
             Self::TicketView => "ticket_view",
+            Self::CommentView => "comment_view",
             Self::RepoView => "repo_view",
             Self::PipelineList => "pipeline_list",
             Self::PipelineListHeader => "pipeline_list_header",
@@ -65,6 +67,7 @@ impl Slot {
         match self {
             Self::TicketList | Self::TicketView => "Ticket",
             Self::TicketListHeader | Self::PipelineListHeader => "Listing",
+            Self::CommentView => "Comment",
             Self::RepoView => "Repo",
             Self::PipelineList | Self::PipelineView => "Pipeline",
         }

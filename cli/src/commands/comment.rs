@@ -4,7 +4,8 @@ use anyhow::{Context as _, anyhow, bail};
 
 use super::write::{finish, rkey, ticket_target, writing};
 use crate::cli::{
-    CommentCommand, CommentCreateArgs, CommentDeleteArgs, CommentEditArgs, CommentReplyArgs, Global,
+    CommentCommand, CommentCreateArgs, CommentDeleteArgs, CommentEditArgs, CommentReplyArgs,
+    CommentViewArgs, Global,
 };
 use crate::context::{CommentTarget, Context};
 use crate::detect;
@@ -23,6 +24,7 @@ pub async fn run(
         CommentCommand::Reply(args) => reply(context, global, args).await,
         CommentCommand::Edit(args) => edit(context, global, args).await,
         CommentCommand::Delete(args) => delete(context, global, args).await,
+        CommentCommand::View(args) => view(context, global, args).await,
     }
 }
 
@@ -160,17 +162,14 @@ async fn edit(context: &Context, global: &Global, args: CommentEditArgs) -> anyh
     };
     if matches!(pin, Some(Pin::Commit(_))) || matches!(parent, Some(Parent::Reply(_))) {
         let current = read_comment(context, global, &comment).await?;
-        if matches!(pin, Some(Pin::Commit(_))) && current.get("replyTo").is_some() {
+        if matches!(pin, Some(Pin::Commit(_))) && current.reply_to.is_some() {
             return Err(
                 anyhow!("{} is a reply, and a reply can not be pinned", comment.rkey)
                     .hint("add --detach to make it a comment on the ticket"),
             );
         }
-        if matches!(parent, Some(Parent::Reply(_))) && current.get("embed").is_some() && !args.unpin
-        {
-            let commit = current
-                .pointer("/embed/commit/oid")
-                .and_then(serde_json::Value::as_str)
+        if matches!(parent, Some(Parent::Reply(_))) && current.embed.is_some() && !args.unpin {
+            let commit = pinned_commit(&current)
                 .map(|oid| format!(" to {}", &oid[..oid.len().min(7)]))
                 .unwrap_or_default();
             return Err(anyhow!(
@@ -255,31 +254,111 @@ async fn read_comment(
     context: &Context,
     global: &Global,
     comment: &CommentTarget,
-) -> anyhow::Result<serde_json::Value> {
-    let knot = match &global.knot_url {
-        Some(knot) => knot.clone(),
-        None => comment.target.repo.knot()?.to_owned(),
+) -> anyhow::Result<tangled::models::Comment> {
+    let client = match &global.knot_url {
+        Some(knot) => context.client.with_knot(knot)?,
+        None => context.client.clone(),
     };
-    let base = if knot.contains("://") {
-        knot.trim_end_matches('/').to_owned()
-    } else {
-        format!("https://{}", knot.trim_end_matches('/'))
-    };
-    let mut url = url::Url::parse(&format!("{base}/xrpc/com.atproto.repo.getRecord"))
-        .with_context(|| format!("`{knot}` is not a valid knot"))?;
-    url.query_pairs_mut()
-        .append_pair("repo", comment.target.did.as_str())
-        .append_pair("collection", COMMENT_COLLECTION)
-        .append_pair("rkey", &comment.rkey);
-    let response = context.client._get(url.as_str()).await?;
-    let status = response.status();
-    let body: serde_json::Value = serde_json::from_slice(response.body()).unwrap_or_default();
-    if !status.is_success() {
-        let code = body["error"].as_str().unwrap_or_default();
-        if status == http::StatusCode::NOT_FOUND || code.ends_with("NotFound") {
-            bail!("no comment {} in {}", comment.rkey, comment.target.slug());
-        }
-        bail!("reading comment {}: {status} {code}", comment.rkey);
+    client
+        .repo(&comment.target.did)
+        .comments()
+        .read(comment.rkey.as_str())
+        .send()
+        .await
+        .map_err(|error| {
+            if error.is_not_found() {
+                anyhow!("no comment {} in {}", comment.rkey, comment.target.slug())
+            } else {
+                error.into()
+            }
+        })
+}
+
+fn pinned_commit(comment: &tangled::models::Comment) -> Option<String> {
+    let embed = serde_json::to_value(comment.embed.as_ref()?).ok()?;
+    embed["commit"].as_str().map(str::to_owned)
+}
+
+async fn ticket_of(
+    context: &Context,
+    subject: &tangled::AtUri,
+) -> anyhow::Result<Option<(tangled_render::Kind, tangled_render::Ticket)>> {
+    let mut result = super::ticket::fetch(context, subject, tangled_render::Kind::Issue)
+        .await
+        .map(|raw| (tangled_render::Kind::Issue, raw));
+    if let Err(tangled::Error::WrongKind { .. }) = result {
+        result = super::ticket::fetch(context, subject, tangled_render::Kind::Pull)
+            .await
+            .map(|raw| (tangled_render::Kind::Pull, raw));
     }
-    Ok(body["value"].clone())
+    match result {
+        Ok((kind, raw)) => Ok(Some((
+            kind,
+            tangled_render::Ticket::from_value(&raw).context("reading ticket")?,
+        ))),
+        Err(error) if error.is_not_found() => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+async fn view(context: &Context, global: &Global, args: CommentViewArgs) -> anyhow::Result<()> {
+    let comment = context.comment(&args.comment).await?;
+    let read = read_comment(context, global, &comment).await?;
+    let renderer = crate::ui::renderer(global, args.format.as_deref(), &[])?;
+    let template = match &renderer {
+        Some(renderer) => Some(renderer.required(tangled_render::Slot::CommentView)?),
+        None => None,
+    };
+    let raw = serde_json::to_value(&read)?;
+    if template.is_none() && !args.web {
+        writeln!(
+            context.ui.stdout(),
+            "{}",
+            serde_json::to_string_pretty(&raw)?
+        )?;
+        return Ok(());
+    }
+
+    let needs_ticket = args.web
+        || template.as_ref().is_some_and(|template| {
+            ["url", "ticket_title", "kind"]
+                .iter()
+                .any(|field| template.uses("Comment", field))
+        });
+    let ticket = match needs_ticket {
+        true => ticket_of(context, &read.subject.uri).await?,
+        false => None,
+    };
+    let url = ticket.as_ref().and_then(|(kind, _)| {
+        let url = context.ticket_url(Some(&comment.target), *kind, read.subject.uri.as_str())?;
+        Some(format!("{url}#comment-{}", comment.rkey))
+    });
+    if args.web {
+        let Some(url) = url else {
+            bail!("could not work out a web link for {}", read.uri.as_str());
+        };
+        return super::ticket::open(&url);
+    }
+    let (Some(renderer), Some(template)) = (renderer, template) else {
+        return Ok(());
+    };
+
+    let mut shown = tangled_render::Comment::from_value(&raw).context("reading comment")?;
+    let handles = context.handles([shown.author.did.clone()]).await;
+    shown.author.handle = handles.get(&shown.author.did).cloned();
+    let value = tangled_render::comment_view(
+        &shown,
+        tangled_render::CommentExtras {
+            kind: ticket.as_ref().map(|(kind, _)| *kind),
+            ticket_title: ticket
+                .as_ref()
+                .map(|(_, ticket)| ticket.title.text.as_str())
+                .unwrap_or_default(),
+            url: url.as_deref(),
+        },
+    );
+    let document = tangled_render::single(&template, &value);
+    context
+        .ui
+        .page(context.ui.render(&document, &renderer).as_bytes())
 }

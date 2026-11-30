@@ -67,6 +67,16 @@ heading(title) ++ " " ++ id ++ "\n\n"
 ++ if(show_comments, comments.map(|c| "\n" ++ c).join(""))
 ++ if(url, "\n" ++ dim("view this " ++ kind ++ " on tangled: " ++ url) ++ "\n")
 '''
+comment_view = '''
+heading("comment " ++ id) ++ "\n\n"
+++ field("on", if(ticket_title, ticket ++ " " ++ ticket_title, ticket))
+++ field("author", author)
+++ field("written", created)
+++ if(reply_to, field("reply to", reply_to))
+++ if(commit, field("pinned to", commit.substr(0, 7)))
+++ "\n" ++ coalesce(body, dim("no text")) ++ "\n"
+++ if(url, "\n" ++ dim("view this comment on tangled: " ++ url) ++ "\n")
+'''
 repo_view = '''
 heading(slug) ++ "\n"
 ++ if(description, description ++ "\n")
@@ -139,6 +149,20 @@ ticket_view = '''
 ++ "---\n\n# " ++ title ++ "\n\n"
 ++ coalesce(body, "no description provided") ++ "\n"
 ++ if(show_comments, if(comments, "\n## Comments\n" ++ comments.map(|c| "\n" ++ c).join("")))
+'''
+comment_view = '''
+"---\n"
+++ "id: \"" ++ id ++ "\"\n"
+++ "ticket: \"" ++ ticket.key() ++ "\"\n"
+++ if(kind, "kind: " ++ kind ++ "\n")
+++ "author: " ++ author ++ "\n"
+++ "created: " ++ created ++ "\n"
+++ if(reply_to, "reply_to: \"" ++ reply_to ++ "\"\n")
+++ if(commit, "commit: " ++ commit ++ "\n")
+++ if(url, "url: " ++ url ++ "\n")
+++ "uri: " ++ uri ++ "\n"
+++ "---\n\n"
+++ coalesce(body, "no text") ++ "\n"
 '''
 status = 'name'
 pipeline_list_header = '''

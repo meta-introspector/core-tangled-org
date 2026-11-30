@@ -82,6 +82,12 @@ pub fn schema() -> Schema {
             ObjectType::new("Comment", "a comment on a ticket")
                 .display("comment")
                 .field("id", Type::String, "record key")
+                .field("uri", Type::String, "the at-uri of the record")
+                .field(
+                    "ticket",
+                    Type::object("Id"),
+                    "the issue or pull request it is on",
+                )
                 .field("author", handle(), "who wrote it")
                 .field("body", Type::String, "the text, in markdown")
                 .field("created", Type::Timestamp, "when it was written")
@@ -94,6 +100,21 @@ pub fn schema() -> Schema {
                     "commit",
                     Type::String,
                     "the commit it is pinned to, or empty",
+                )
+                .field(
+                    "ticket_title",
+                    Type::String,
+                    "the title of the ticket; set only in comment view",
+                )
+                .field(
+                    "kind",
+                    Type::String,
+                    "`issue` or `pull request`; set only in comment view",
+                )
+                .field(
+                    "url",
+                    Type::String,
+                    "link on the web; set only in comment view",
                 ),
         )
         .with(
