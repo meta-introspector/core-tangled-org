@@ -3,6 +3,8 @@
 	import { resolve } from "$app/paths";
 	import GitFork from "$icon/git-fork";
 	import Globe from "$icon/globe";
+	import Lock from "$icon/lock";
+	import Tooltip from "#lib/components/ui/Tooltip.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ButtonGroup from "#lib/components/ui/ButtonGroup.svelte";
 	import OwnerTitle from "#lib/components/repo/OwnerTitle.svelte";
@@ -59,6 +61,15 @@
 	const trimScheme = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 	const topics = $derived([...new Set(repo.topics ?? [])]);
 </script>
+
+{#snippet privateBadge()}
+	<Tooltip content="Private repository">
+		<span class="inline-flex shrink-0 text-foreground-subtle">
+			<Lock class="size-3.5" aria-hidden="true" />
+			<span class="sr-only">Private repository</span>
+		</span>
+	</Tooltip>
+{/snippet}
 
 {#snippet forkButton(className: string)}
 	<Button
@@ -119,6 +130,7 @@
 				ownerHandle={repo.ownerHandle}
 				name={repo.name}
 				href={resolve(`/${repo.ownerHandle}/${repo.name}` as "/")}
+				badge={repo.private ? privateBadge : undefined}
 			>
 				{#await knotInfo then info}
 					{#if info?.needsUpgrade}
