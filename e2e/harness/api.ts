@@ -140,13 +140,13 @@ export const mirrorMerge = async (
 	target: string,
 	source: string
 ) =>
-	request(xrpc(config.bobbinUrl, "sh.tangled.git.mergeCommit"), {
+	request(xrpc(config.bobbinUrl, "org.tangled.temp.git.mergeCommit"), {
 		method: "POST",
 		token: await tokenFor(who, config.knotDid, "org.tangled.git.receivePack"),
 		json: {
-			target: { $type: "sh.tangled.git.mergeCommit#target", repo, branch, commit: target },
-			source: { $type: "sh.tangled.git.mergeCommit#source", repo, commit: source },
-			style: "rebase"
+			target: { $type: "org.tangled.temp.git.mergeCommit#target", repo, branch, commit: target },
+			source: { $type: "org.tangled.temp.git.mergeCommit#source", repo, commit: source },
+			style: { $type: "org.tangled.temp.git.mergeCommit#mergeStyleRebase" }
 		}
 	});
 

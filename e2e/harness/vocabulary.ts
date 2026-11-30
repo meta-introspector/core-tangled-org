@@ -146,7 +146,16 @@ export const replacing = (slot: Slot, record?: Lazy<Record<string, unknown>>) =>
 	...(record ? { record: resolve(record, ctx) } : {})
 });
 
-export const mergeButton = within(testid("splitButton"), testid("primaryAction"));
+export const mergeButton = testid("merge");
+export const mergeSubmit = testid("mergeSubmit");
+export const mergeStyle = (style: "rebase" | "merge" | "squash", usable: boolean) =>
+	target(`the ${usable ? "usable" : "blocked"} ${style} merge style`, (tab) =>
+		tab
+			.locator(
+				`[data-testid="mergeStyle"][data-style="${style}"]:${usable ? "enabled" : "disabled"}`
+			)
+			.filter({ visible: true })
+	);
 
 // an open issue offers to close it, a closed one to reopen it
 export const issueStateButton = (state: "open" | "closed") =>

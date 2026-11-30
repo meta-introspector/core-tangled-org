@@ -31,6 +31,7 @@ import {
 	manifestId,
 	link,
 	mergeButton,
+	mergeSubmit,
 	moreActions,
 	not,
 	page,
@@ -504,6 +505,7 @@ export const opensForkPull = (title: string) => (flow: Flow) =>
 export const mergesThrough = (hops: Hop[]) => (flow: Flow) =>
 	flow
 		.click(mergeButton)
+		.click(mergeSubmit)
 		.sends(pullId, knot, replacing(pullId, { state: "completed" }), "put")
 		.trace(pullId, hops)
 		.sees(testid("ticketStatePill", { state: "completed" }));

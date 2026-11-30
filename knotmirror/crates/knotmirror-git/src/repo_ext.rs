@@ -48,14 +48,18 @@ pub fn sign_commit(
     Ok(())
 }
 
+pub struct CommitTemplate {
+    pub author: gix::actor::Signature,
+    pub committer: gix::actor::Signature,
+    pub message: gix::bstr::BString,
+}
+
 pub trait RepositoryExt {
     fn merge(
         &self,
         source: gix::ObjectId,
         target: gix::ObjectId,
-        author: gix::actor::Signature,
-        committer: gix::actor::Signature,
-        message: gix::bstr::BString,
+        template: CommitTemplate,
         signing_key: Option<&ssh_key::PrivateKey>,
     ) -> Result<gix::ObjectId, MergeError>;
 
@@ -67,6 +71,14 @@ pub trait RepositoryExt {
         committer: gix::actor::Signature,
         signing_key: Option<&ssh_key::PrivateKey>,
     ) -> Result<gix::ObjectId, MergeError>;
+
+    fn squash(
+        &self,
+        source: gix::ObjectId,
+        target: gix::ObjectId,
+        template: CommitTemplate,
+        signing_key: Option<&ssh_key::PrivateKey>,
+    ) -> Result<gix::ObjectId, MergeError>;
 }
 
 impl RepositoryExt for gix::Repository {
@@ -74,9 +86,7 @@ impl RepositoryExt for gix::Repository {
         &self,
         source: gix::ObjectId,
         target: gix::ObjectId,
-        author: gix::actor::Signature,
-        committer: gix::actor::Signature,
-        message: gix::bstr::BString,
+        template: CommitTemplate,
         signing_key: Option<&ssh_key::PrivateKey>,
     ) -> Result<gix::ObjectId, MergeError> {
         let treat_as_unresolved = gix::merge::tree::TreatAsUnresolved::git();
@@ -98,6 +108,11 @@ impl RepositoryExt for gix::Repository {
         }
 
         let tree = outcome.tree_merge.tree.write()?.detach();
+        let CommitTemplate {
+            author,
+            committer,
+            message,
+        } = template;
         let mut commit = gix::objs::Commit {
             tree,
             parents: [target, source][..].into(),
@@ -156,6 +171,16 @@ impl RepositoryExt for gix::Repository {
                     .collect(),
             )),
         }
+    }
+
+    fn squash(
+        &self,
+        source: gix::ObjectId,
+        target: gix::ObjectId,
+        template: CommitTemplate,
+        signing_key: Option<&ssh_key::PrivateKey>,
+    ) -> Result<gix::ObjectId, MergeError> {
+        unimplemented!()
     }
 }
 

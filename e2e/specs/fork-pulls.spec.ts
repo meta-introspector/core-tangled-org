@@ -6,6 +6,8 @@ import {
 	type Ctx,
 	link,
 	mergeButton,
+	mergeStyle,
+	mergeSubmit,
 	not,
 	pullId,
 	target,
@@ -58,7 +60,7 @@ forkedAhead("merging a fork pull request moves the upstream's target to the fork
 
 // the mirror misses a fork's head for well under a second, too short to hit on purpose
 const mergeCheckRoute = "**/xrpc/sh.tangled.git.temp2.mergeCheck*";
-const mergeCommitRoute = "**/xrpc/sh.tangled.git.mergeCommit";
+const mergeCommitRoute = "**/xrpc/org.tangled.temp.git.mergeCommit";
 const lacksTheHead = (route: string) => (ctx: Ctx) =>
 	answerWith(route, 404, "RevisionNotFound", `commit not found: ${forkHead(ctx)}`)(ctx);
 const mirrorWait = testid("mirrorWait");
@@ -71,15 +73,15 @@ forkedAhead("a fork pull request waits to merge until the mirror has the fork's 
 	.step("the mirror doesn't have the fork's head yet", lacksTheHead(mergeCheckRoute))
 	.reload()
 	.sees(testid("mirrorWait", { state: "waiting" }))
-	.step("the merge waits for the mirror", (ctx) =>
-		expect(mergeButton.locate(ctx.page, ctx)).toBeDisabled()
-	)
+	.click(mergeButton)
+	.sees(mergeStyle("rebase", false))
 	.step("the mirror catches up", (ctx) => ctx.page.unroute(mergeCheckRoute))
 	.step("the check tries again by itself", (ctx) =>
 		expect(mirrorWait.locate(ctx.page, ctx)).toHaveCount(0, { timeout: 10_000 })
 	)
+	.click(mergeStyle("rebase", true))
 	.step("the merge loses the race once", lacksTheHead(mergeCommitRoute))
-	.click(mergeButton)
+	.click(mergeSubmit)
 	.sees(
 		testid("errorAlert"),
 		"The mirror hasn't caught up with this pull yet, try again in a moment."
