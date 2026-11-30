@@ -14,7 +14,7 @@ use bobbin_space_sync::{
     NotifyRegistration, PrivateHit, PrivateIndex, ServiceSigner, SpaceNotice, SyncWorker,
     track_served,
 };
-use bobbin_testkit::car::{Blocks, block, commit_car};
+use bobbin_testkit::car::{Blocks, Entry, Node, block, commit_car, snapshot_car};
 use bobbin_testkit::{at, did, nsid, rkey};
 use chrono::Utc;
 use jacquard_common::types::tid::Tid;
@@ -24,7 +24,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, timeout};
 use tokio_util::sync::CancellationToken;
 use url::Url;
-use wiremock::matchers::{method, path, query_param};
+use wiremock::matchers::{method, path, query_param, query_param_is_missing};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const OWNER: &str = "did:plc:nel";
@@ -260,14 +260,7 @@ async fn seed(server: &MockServer) {
         json!({"did": REPO, "collections": [MANIFEST, COLLABORATOR], "didDoc": doc(&server.uri())}),
     )
     .await;
-    for (collection, rkey, value) in [
-        (
-            MANIFEST,
-            "self",
-            json!({"$type": MANIFEST, "declaration": {"owner": OWNER, "name": "Shell-Cove"}}),
-        ),
-        (COLLABORATOR, PEER, json!({"$type": COLLABORATOR})),
-    ] {
+    for (collection, rkey, value) in roster() {
         mount(
             server,
             LIST_RECORDS,
@@ -280,6 +273,30 @@ async fn seed(server: &MockServer) {
         )
         .await;
     }
+    mount_car(server, None, snapshot(roster(), TIP), 5).await;
+}
+
+fn roster() -> [(&'static str, &'static str, Value); 2] {
+    [
+        (
+            MANIFEST,
+            "self",
+            json!({"$type": MANIFEST, "declaration": {"owner": OWNER, "name": "Shell-Cove"}}),
+        ),
+        (COLLABORATOR, PEER, json!({"$type": COLLABORATOR})),
+    ]
+}
+
+fn snapshot<'a>(
+    records: impl IntoIterator<Item = (&'a str, &'a str, Value)>,
+    rev: &str,
+) -> Vec<u8> {
+    let mut blocks = Blocks::new();
+    let leaves = records
+        .into_iter()
+        .map(|(collection, key, value)| (format!("{collection}/{key}"), block(&mut blocks, &value)))
+        .collect();
+    snapshot_car(blocks, REPO, rev, leaves)
 }
 
 async fn declare(pocket: &MockServer, slug: &str, repo: &str) {
@@ -380,9 +397,10 @@ async fn a_notice_without_the_cached_origin_falls_back_to_the_gap_path() {
 
 async fn mount_car(server: &MockServer, since: Option<&str>, car: Vec<u8>, priority: u8) {
     let mut mock = Mock::given(method("GET")).and(path(GET_REPO));
-    if let Some(since) = since {
-        mock = mock.and(query_param("since", since));
-    }
+    mock = match since {
+        Some(since) => mock.and(query_param("since", since)),
+        None => mock.and(query_param_is_missing("since")),
+    };
     mock.respond_with(ResponseTemplate::new(200).set_body_bytes(car))
         .with_priority(priority)
         .mount(server)
@@ -484,6 +502,149 @@ async fn a_large_gap_uses_one_car_and_no_individual_record_reads() {
     );
 }
 
+#[tokio::test]
+#[allow(clippy::print_stderr)]
+async fn a_large_bootstrap_reads_the_roster_and_one_snapshot() {
+    const N: usize = 5000;
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    let mut blocks = Blocks::new();
+    let mut leaves = Vec::new();
+    for (collection, rkey, value) in roster() {
+        leaves.push((format!("{collection}/{rkey}"), block(&mut blocks, &value)));
+    }
+    for n in 0..N {
+        let value = json!({"$type": TICKET, "title": format!("ticket {n}")});
+        leaves.push((
+            format!("{TICKET}/ticket-{n:04}"),
+            block(&mut blocks, &value),
+        ));
+    }
+    mount_car(
+        &fixture.server,
+        None,
+        snapshot_car(blocks, REPO, TIP, leaves),
+        1,
+    )
+    .await;
+    over(&fixture.server, DESCRIBE_REPO, Some(("repo", REPO)), 200, json!({"collections": [MANIFEST, COLLABORATOR, TICKET], "didDoc": doc(&fixture.server.uri())}), 1).await;
+    Mock::given(method("GET"))
+        .and(path(LIST_RECORDS))
+        .and(query_param("collection", TICKET))
+        .respond_with(|request: &wiremock::Request| {
+            let start: usize = request
+                .url
+                .query_pairs()
+                .find(|(field, _)| field == "cursor")
+                .map(|(_, number)| number.parse().unwrap())
+                .unwrap_or(0);
+            let end = (start + 100).min(N);
+            let entries: Vec<_> = (start..end)
+                .map(|n| {
+                    json!({
+                        "uri": format!("at://{REPO}/{TICKET}/ticket-{n:04}"), "cid": CID,
+                        "value": {"$type": TICKET, "title": format!("ticket {n}")},
+                    })
+                })
+                .collect();
+            let mut response = json!({"records": entries});
+            if end < N {
+                response["cursor"] = json!(end.to_string());
+            }
+            ResponseTemplate::new(200).set_body_json(response)
+        })
+        .mount(&fixture.server)
+        .await;
+    let started = std::time::Instant::now();
+    fixture.worker.round().await;
+    let elapsed = started.elapsed();
+    let (listings, cars, tips) = (
+        hits(&fixture.server, LIST_RECORDS).await,
+        hits(&fixture.server, GET_REPO).await,
+        hits(&fixture.server, LATEST_COMMIT).await,
+    );
+    eprintln!(
+        "bootstrap {N}: {elapsed:?}, {listings} listRecords, {cars} getRepo, {tips} getLatestCommit"
+    );
+    let records = viewed(|| {
+        fixture
+            .index
+            .records(&did(REPO), Some(&did(PEER)), &nsid(TICKET))
+    })
+    .await
+    .unwrap();
+    assert_eq!(records.len(), N);
+    assert_eq!((listings, cars, tips), (2, 1, 0));
+}
+
+#[tokio::test]
+async fn a_malformed_snapshot_doesnt_advance_or_put_records_and_retries_its_roster() {
+    for prefix in [2, 99] {
+        let fixture = fixture(live_space(), json!({"ops": []})).await;
+        seed(&fixture.server).await;
+        let mut blocks = Blocks::new();
+        let value = block(&mut blocks, &json!({"title": "not yet visible"}));
+        let root = block(
+            &mut blocks,
+            &Node {
+                l: None,
+                e: vec![
+                    Entry {
+                        p: 0,
+                        k: "xé".as_bytes(),
+                        t: None,
+                        v: value,
+                    },
+                    Entry {
+                        p: prefix,
+                        k: b"y",
+                        t: None,
+                        v: value,
+                    },
+                ],
+            },
+        );
+        mount_car(
+            &fixture.server,
+            None,
+            commit_car(blocks, REPO, TIP, root),
+            2,
+        )
+        .await;
+        fixture.worker.round().await;
+        let repo = did(REPO);
+        assert!(viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await);
+        assert!(fixture.index.watermark(&repo).is_none());
+        assert!(
+            viewed(|| fixture
+                .index
+                .records(&repo, Some(&did(PEER)), &nsid(TICKET)))
+            .await
+            .unwrap()
+            .is_empty()
+        );
+
+        // the listing still has the collaborator but the car leaves them out
+        let rows = roster()
+            .into_iter()
+            .take(1)
+            .chain([(TICKET, REV, ticket_value())]);
+        mount_car(&fixture.server, None, snapshot(rows, TIP), 1).await;
+        fixture.worker.round().await;
+        assert_eq!(fixture.index.watermark(&repo), Some(Tid::new(TIP).unwrap()));
+        assert!(!viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await);
+        assert_eq!(
+            viewed(|| fixture
+                .index
+                .records(&repo, Some(&did(OWNER)), &nsid(TICKET)))
+            .await
+            .unwrap()
+            .len(),
+            1
+        );
+    }
+}
+
 fn doc(knot: &str) -> Value {
     json!({"service": [{"id": "#tangled_knot", "type": "TangledKnot", "serviceEndpoint": knot}]})
 }
@@ -502,23 +663,12 @@ fn future(secs: u64) -> String {
 }
 
 async fn slow_tickets(server: &MockServer) {
-    let collections = [TICKET, MANIFEST, COLLABORATOR];
-    let described = json!({"did": REPO, "collections": collections, "didDoc": doc(&server.uri())});
-    over(
-        server,
-        DESCRIBE_REPO,
-        Some(("repo", REPO)),
-        200,
-        described,
-        1,
-    )
-    .await;
     Mock::given(method("GET"))
-        .and(path(LIST_RECORDS))
-        .and(query_param("collection", TICKET))
+        .and(path(GET_REPO))
+        .and(query_param_is_missing("since"))
         .respond_with(
             ResponseTemplate::new(200)
-                .set_body_json(json!({"records": []}))
+                .set_body_bytes(snapshot(roster(), TIP))
                 .set_delay(Duration::from_millis(500)),
         )
         .with_priority(1)
@@ -813,6 +963,13 @@ async fn since_being_too_old_should_not_rebuild_w_records_that_were_deleted_duri
     assert!(viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await);
 
     listing(&fixture.server, COLLABORATOR, json!({"records": []}), 2).await;
+    mount_car(
+        &fixture.server,
+        None,
+        snapshot(roster().into_iter().take(1), TIP),
+        1,
+    )
+    .await;
     over(
         &fixture.server,
         LIST_OPS,
@@ -1835,6 +1992,9 @@ async fn a_name_that_cant_be_a_record_key_never_reaches_pocket() {
     seed(&fixture.server).await;
     let manifest =
         json!({"$type": MANIFEST, "declaration": {"owner": OWNER, "name": "Shell/Cove"}});
+    let mut rows = roster();
+    rows[0].2 = manifest.clone();
+    mount_car(&fixture.server, None, snapshot(rows, TIP), 1).await;
     listing(
         &fixture.server,
         MANIFEST,

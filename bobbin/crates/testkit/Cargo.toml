@@ -10,6 +10,7 @@ cid = { workspace = true }
 iroh-car = { workspace = true }
 jacquard-common = { workspace = true }
 serde = { workspace = true }
+serde_bytes = { workspace = true }
 serde_ipld_dagcbor = { workspace = true }
 sha2 = { workspace = true }
 unsigned-varint = "0.8"

@@ -19,7 +19,7 @@ use url::Url;
 
 use crate::served::{self, admit};
 
-const MAX_RECORDS_PER_SPACE: usize = 10_000;
+pub(crate) const MAX_RECORDS_PER_SPACE: usize = 10_000;
 const MAX_RECORDS_TOTAL: usize = 100_000;
 pub(crate) const MEMBERSHIP: [&str; 2] = [
     "org.tangled.repo.manifest",
@@ -791,6 +791,8 @@ impl PrivateIndex {
             space.owner = None;
             space.slug = None;
             space.claimed = None;
+            space.fork_source = None;
+            space.held.clear();
             space.watermark = None;
             space.derived = Derived::default();
             self.relist(repo, space);

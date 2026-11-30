@@ -400,8 +400,20 @@ impl Knot {
                 ok(json!({ "records": records }))
             }
             "com.atproto.sync.getRepo" => {
-                let since = param("since").map_or(0, |since| untid(&since));
                 let mut blocks = bobbin_testkit::car::Blocks::new();
+                let Some(since) = param("since") else {
+                    let mut leaves = Vec::new();
+                    for collection in [MANIFEST, COLLABORATOR, TICKET] {
+                        for (key, value) in self.records(collection) {
+                            let cid = bobbin_testkit::car::block(&mut blocks, &value);
+                            leaves.push((format!("{collection}/{key}"), cid));
+                        }
+                    }
+                    return ResponseTemplate::new(200).set_body_bytes(
+                        bobbin_testkit::car::snapshot_car(blocks, PRIVATE, &tid(self.rev), leaves),
+                    );
+                };
+                let since = untid(&since);
                 let data = bobbin_testkit::car::block(&mut blocks, &json!({"l": null, "e": []}));
                 for value in self
                     .log

@@ -49,3 +49,70 @@ pub fn frame(car: &mut Vec<u8>, bytes: &[u8]) {
     car.extend(unsigned_varint::encode::usize(bytes.len(), &mut varint));
     car.extend(bytes);
 }
+
+pub fn snapshot_car(
+    blocks: Blocks,
+    did: &str,
+    rev: &str,
+    mut leaves: Vec<(String, Cid)>,
+) -> Vec<u8> {
+    let mut blocks = blocks;
+    leaves.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+    let root = node(&mut blocks, &leaves);
+    commit_car(blocks, did, rev, root)
+}
+
+#[derive(Serialize)]
+pub struct Node<'a> {
+    pub l: Option<Cid>,
+    pub e: Vec<Entry<'a>>,
+}
+
+#[derive(Serialize)]
+pub struct Entry<'a> {
+    pub p: usize,
+    #[serde(with = "serde_bytes")]
+    pub k: &'a [u8],
+    pub t: Option<Cid>,
+    pub v: Cid,
+}
+
+fn node(blocks: &mut Blocks, leaves: &[(String, Cid)]) -> Cid {
+    if leaves.len() > 8 {
+        let mid = leaves.len() / 2;
+        let left = node(blocks, &leaves[..mid]);
+        let right = node(blocks, &leaves[mid + 1..]);
+        let (key, cid) = &leaves[mid];
+        return block(
+            blocks,
+            &Node {
+                l: Some(left),
+                e: vec![Entry {
+                    p: 0,
+                    k: key.as_bytes(),
+                    t: Some(right),
+                    v: *cid,
+                }],
+            },
+        );
+    }
+    let mut previous = "";
+    let e = leaves
+        .iter()
+        .map(|(key, cid)| {
+            let p = previous
+                .bytes()
+                .zip(key.bytes())
+                .take_while(|(a, b)| a == b)
+                .count();
+            previous = key;
+            Entry {
+                p,
+                k: &key.as_bytes()[p..],
+                t: None,
+                v: *cid,
+            }
+        })
+        .collect();
+    block(blocks, &Node { l: None, e })
+}
