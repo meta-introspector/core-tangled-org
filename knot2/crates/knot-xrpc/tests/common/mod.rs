@@ -492,6 +492,7 @@ pub struct World {
     notify_tokens: Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>,
     held: Arc<Held>,
     sent: Arc<std::sync::Mutex<Vec<Sent>>>,
+    limits: LimitConfig,
 }
 
 #[derive(Default)]
@@ -642,6 +643,7 @@ impl World {
         };
         let now = knot_runtime::Clock::now_unix_micros(&*self.clock);
         let services = self.services.lock().unwrap().clone();
+        let limits = self.limits;
         let dir = {
             let old = self;
             let World { _dir, .. } = old;
@@ -651,7 +653,7 @@ impl World {
             true,
             ByteLimits::default(),
             ObjectFormat::SHA1,
-            LimitConfig::default(),
+            limits,
             setup,
             Some((dir, now)),
         );
@@ -822,6 +824,22 @@ impl World {
             indexers,
             ..WorldSetup::default()
         })
+    }
+
+    // the pre-auth limiter would shed racing requests
+    pub fn declaring_unmetered(indexers: Indexers) -> Self {
+        Self::assemble(
+            true,
+            ByteLimits::default(),
+            ObjectFormat::SHA1,
+            LimitConfig::unmetered(),
+            WorldSetup {
+                admins: BTreeSet::from([owner()]),
+                indexers,
+                ..WorldSetup::default()
+            },
+            None,
+        )
     }
 
     fn build(rebuilt: bool, byte_limits: ByteLimits, object_format: ObjectFormat) -> Self {
@@ -1146,6 +1164,7 @@ impl World {
             notify_tokens,
             held,
             sent,
+            limits,
         }
     }
 
