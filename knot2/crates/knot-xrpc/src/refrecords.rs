@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use cid::Cid;
 use jacquard_repo::storage::BlockStore;
 use knot_acl::ReadGrant;
 use knot_git::{RefClass, RefUpdate, Repo};
@@ -235,11 +236,21 @@ fn push_event_body(
     serde_json::json!({ "repo": did, "event": event })
 }
 
+#[derive(serde::Deserialize)]
+struct Manifest {
+    spindle: Option<ServiceDid>,
+}
+
+pub(crate) struct SpindleManifest {
+    pub(crate) cid: Cid,
+    pub(crate) spindle: Option<ServiceDid>,
+}
+
 pub(crate) fn get_repo_spindle(repo: &Repo) -> Result<Option<ServiceDid>, String> {
-    #[derive(serde::Deserialize)]
-    struct Manifest {
-        spindle: Option<ServiceDid>,
-    }
+    Ok(read_spindle_manifest(repo)?.and_then(|manifest| manifest.spindle))
+}
+
+pub(crate) fn read_spindle_manifest(repo: &Repo) -> Result<Option<SpindleManifest>, String> {
     let Some(tip) = chain::tip(repo).map_err(|error| error.to_string())? else {
         return Ok(None);
     };
@@ -252,15 +263,18 @@ pub(crate) fn get_repo_spindle(repo: &Repo) -> Result<Option<ServiceDid>, String
         else {
             return Ok(None);
         };
-        let Some(bytes) = GitBlocks::at(repo, tip.blocks)
+        let bytes = GitBlocks::at(repo, tip.blocks)
             .get(&cid)
             .await
             .map_err(|error| error.to_string())?
-        else {
-            return Ok(None);
-        };
+            .ok_or_else(|| format!("manifest block {cid} is missing"))?;
         serde_ipld_dagcbor::from_slice::<Manifest>(&bytes)
-            .map(|manifest| manifest.spindle)
+            .map(|manifest| {
+                Some(SpindleManifest {
+                    cid,
+                    spindle: manifest.spindle,
+                })
+            })
             .map_err(|error| error.to_string())
     })
 }

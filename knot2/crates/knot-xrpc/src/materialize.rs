@@ -1,14 +1,17 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use knot_acl::ReadGrant;
-use knot_cob::CobHome;
+use knot_cob::{CobHome, CobStore};
+use knot_cobs::ManifestCob;
 use knot_git::Repo;
-use knot_index::Resolved;
+use knot_index::{Coverage, Resolved};
 use knot_record::chain::{self, ChainError};
 use knot_runtime::{Clock, HttpTransport, Signer};
-use knot_types::{RepoDid, UnixSeconds};
+use knot_types::{RepoDid, ServiceDid, UnixSeconds};
 
 use crate::XrpcState;
+use crate::refrecords::SpindleManifest;
 
 fn announce_unframed<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
@@ -30,7 +33,6 @@ fn announce_unframed<H: HttpTransport, C: Clock>(
 }
 
 pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>) -> usize {
-    let now = state.now();
     let signer = match state.secrets.signer(&state.knot_did) {
         Ok(signer) => signer,
         Err(error) => {
@@ -38,11 +40,17 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
             return 1;
         }
     };
+    let repos = state.index.hosted_repos();
+    let mut waiting: HashSet<_> = reconcile_spindles(state, &repos, &signer, SpindlePass::Boot)
+        .into_iter()
+        .collect();
+    let mut repaired = Vec::new();
+    let mut failed = 0;
+
+    let now = state.now();
     let knot_did = state.knot_repo.clone();
     let mut commits = 0;
-    let mut failed = 0;
     let mut policies = 0;
-    let mut spindles = 0;
     {
         let _guard = state.cob_locks.meta();
         match state.repos.open_meta(&state.knot_did) {
@@ -63,7 +71,7 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
             }
         }
     }
-    for did in state.index.hosted_repos() {
+    for did in repos {
         let grant = ReadGrant::internal(did.clone());
         match state.repos.open(&grant) {
             Ok(git) => {
@@ -72,12 +80,11 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
                     let (round, failure) = reconcile_social(state, &git, &grant, &signer, now);
                     commits += round;
                     failed += failure;
+                    if failure == 0 && waiting.remove(&did) {
+                        repaired.push(did.clone());
+                    }
                     match reconcile_policy(state, &git, &grant, &signer) {
                         Ok(appended) => policies += usize::from(appended),
-                        Err(()) => failed += 1,
-                    }
-                    match reconcile_spindle(state, &git, &did, &signer) {
-                        Ok(appended) => spindles += usize::from(appended),
                         Err(()) => failed += 1,
                     }
                     crate::grants::noted(
@@ -94,26 +101,146 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
             }
         }
     }
-    if policies + spindles > 0 {
-        match state.index.refresh_registry() {
-            Ok(()) => {}
+    if policies > 0 && !refresh_registry(state) {
+        failed += 1;
+    }
+    failed += waiting.len();
+    failed += reconcile_spindles(state, &repaired, &signer, SpindlePass::Repaired).len();
+    tracing::info!(commits, failed, policies, "atproto surfaces enabled");
+    failed
+}
+
+fn refresh_registry<H: HttpTransport, C: Clock>(state: &XrpcState<H, C>) -> bool {
+    let _guard = state.cob_locks.meta();
+    state
+        .index
+        .refresh_registry()
+        .inspect_err(|error| {
+            tracing::warn!(%error, "the reconciled registry rows wouldn't refresh");
+        })
+        .is_ok()
+}
+
+pub fn retry_spindles<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>) -> bool {
+    let pending = state.index.pending_spindles();
+    if pending.is_empty() {
+        return false;
+    }
+    if state.index.coverage().registry == Coverage::Warming && !refresh_registry(state) {
+        return true;
+    }
+    let signer = match state.secrets.signer(&state.knot_did) {
+        Ok(signer) => signer,
+        Err(error) => {
+            tracing::warn!(%error, "the signing key wouldn't load for the spindle retry");
+            return true;
+        }
+    };
+    !reconcile_spindles(state, &pending, &signer, SpindlePass::Retry).is_empty()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SpindlePass {
+    Boot,
+    Repaired,
+    Retry,
+}
+
+fn reconcile_spindles<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    repos: &[RepoDid],
+    signer: &dyn Signer,
+    pass: SpindlePass,
+) -> Vec<RepoDid> {
+    let mut appended = Vec::new();
+    let mut waiting = Vec::new();
+    for did in repos {
+        let _guard = state.cob_locks.repo(did);
+        let grant = ReadGrant::internal(did.clone());
+        let git = match state.repos.open(&grant) {
+            Ok(git) => git,
             Err(error) => {
-                tracing::warn!(
-                    %error,
-                    "the registry projection wouldn't refresh after policy or spindle rows were reconciled"
-                );
-                failed += 1;
+                tracing::warn!(repo = %did, %error, "the repo wouldn't open for spindle reconciliation");
+                waiting.push(did.clone());
+                continue;
             }
+        };
+        match reconcile_checked_spindle(state, &git, &grant, signer, pass) {
+            Ok(true) => appended.push(did),
+            Ok(false) => state.index.finish_spindle_backfill(did),
+            Err(()) => waiting.push(did.clone()),
         }
     }
-    tracing::info!(
-        commits,
-        failed,
-        policies,
-        spindles,
-        "atproto surfaces enabled"
-    );
-    failed
+    if !appended.is_empty() {
+        if refresh_registry(state) {
+            for did in &appended {
+                state.index.finish_spindle_backfill(did);
+            }
+        } else {
+            waiting.extend(appended.iter().map(|did| (*did).clone()));
+        }
+    }
+    if !repos.is_empty() {
+        tracing::info!(
+            repos = repos.len(),
+            rows = appended.len(),
+            pending = waiting.len(),
+            "spindles reconciled"
+        );
+    }
+    waiting
+}
+
+fn reconcile_checked_spindle<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    git: &Repo,
+    grant: &ReadGrant,
+    signer: &dyn Signer,
+    pass: SpindlePass,
+) -> Result<bool, ()> {
+    let did = grant.repo();
+    let mut manifest = spindle_manifest(git, did)?;
+    if !manifest_agrees(git, did, manifest.as_ref(), pass == SpindlePass::Repaired)? {
+        if pass != SpindlePass::Retry
+            || reconcile_social(state, git, grant, signer, state.now()).1 != 0
+        {
+            return Err(());
+        }
+        manifest = spindle_manifest(git, did)?;
+        if !manifest_agrees(git, did, manifest.as_ref(), true)? {
+            return Err(());
+        }
+    }
+    reconcile_spindle_row(
+        state,
+        did,
+        manifest.and_then(|manifest| manifest.spindle),
+        signer,
+    )
+}
+
+fn manifest_agrees(
+    git: &Repo,
+    did: &RepoDid,
+    leaf: Option<&SpindleManifest>,
+    repaired: bool,
+) -> Result<bool, ()> {
+    let agrees = || {
+        let store = CobStore::new(git);
+        let objects = store.list::<ManifestCob>()?;
+        Ok::<_, knot_cob::CobError>(match objects.as_slice() {
+            [] => leaf.is_none() || repaired,
+            [object] => {
+                let (manifest, _) = store.materialize::<ManifestCob>(*object)?;
+                let version = manifest.object().and_then(|object| object.version());
+                version.map(|version| version.cid()) == leaf.map(|leaf| leaf.cid)
+            }
+            _ => false,
+        })
+    };
+    agrees().map_err(|error| {
+        tracing::warn!(repo = %did, %error, "the manifest cob wouldn't read for spindle reconciliation");
+    })
 }
 
 fn reconcile_social<H: HttpTransport, C: Clock>(
@@ -237,27 +364,31 @@ pub(crate) fn reconcile_spindle<H: HttpTransport, C: Clock>(
     did: &RepoDid,
     signer: &dyn Signer,
 ) -> Result<bool, ()> {
-    let declared = match crate::refrecords::get_repo_spindle(git) {
-        Ok(declared) => declared,
-        Err(error) => {
-            tracing::warn!(
-                repo = did.as_str(),
-                %error,
-                "the manifest record wouldn't read, so the registry's spindle row stays put"
-            );
-            return Ok(false);
-        }
-    };
-    let owner = match (state.index.owner_of(did), state.index.spindle_of(did)) {
+    let declared = spindle_manifest(git, did)?.and_then(|manifest| manifest.spindle);
+    reconcile_spindle_row(state, did, declared, signer)
+}
+
+fn spindle_manifest(git: &Repo, did: &RepoDid) -> Result<Option<SpindleManifest>, ()> {
+    crate::refrecords::read_spindle_manifest(git).map_err(|error| {
+        tracing::warn!(repo = %did, %error, "the manifest record wouldn't read for spindle reconciliation");
+    })
+}
+
+fn reconcile_spindle_row<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    did: &RepoDid,
+    declared: Option<ServiceDid>,
+    signer: &dyn Signer,
+) -> Result<bool, ()> {
+    let owner = match (
+        state.index.owner_of(did),
+        state.index.registry_spindle_of(did),
+    ) {
         (Resolved::Ready(Some(owner)), Resolved::Ready(current)) if current != declared => owner,
-        (Resolved::Ready(Some(_)), Resolved::Ready(_)) => return Ok(false),
-        _ => {
-            tracing::warn!(
-                repo = did.as_str(),
-                "the registry projection is warming or lost this repo, so its spindle row stays put"
-            );
+        (Resolved::Ready(Some(_)), Resolved::Ready(_)) | (Resolved::Ready(None), _) => {
             return Ok(false);
         }
+        _ => return Err(()),
     };
     let meta = state.repos.open_meta(&state.knot_did).map_err(|error| {
         tracing::warn!(

@@ -2980,7 +2980,8 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
             spindle,
             publish,
         } = effects;
-        if rename.is_some() || policy.is_some() || spindle.is_some() {
+        let spindle_updated = spindle.is_some();
+        if rename.is_some() || policy.is_some() || spindle_updated {
             let owner = match state.index.owner_of(&repo) {
                 Resolved::Ready(Some(owner)) => owner,
                 Resolved::Ready(None) => {
@@ -3049,6 +3050,9 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
                 "repo {repo} took new settings but registry projection refresh failed: {error}"
             ))
         })?;
+        if spindle_updated {
+            state.index.finish_spindle_backfill(&repo);
+        }
         Ok(wrote(&repo, &address, produces, &head))
     })
     .await?;

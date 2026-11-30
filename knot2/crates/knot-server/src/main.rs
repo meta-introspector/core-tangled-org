@@ -102,6 +102,22 @@ async fn retry_unreadable(index: Arc<Index>) {
     }
 }
 
+async fn materialize_surfaces<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) {
+    let boot = Arc::clone(&state);
+    let _ =
+        tokio::task::spawn_blocking(move || knot_xrpc::materialize::enable_surfaces(&boot)).await;
+    loop {
+        tokio::time::sleep(UNREADABLE_RETRY).await;
+        let retry = Arc::clone(&state);
+        if let Ok(false) =
+            tokio::task::spawn_blocking(move || knot_xrpc::materialize::retry_spindles(&retry))
+                .await
+        {
+            return;
+        }
+    }
+}
+
 fn persist_durable<H: HttpTransport, C: Clock>(state: &XrpcState<H, C>) {
     knot_xrpc::persist_seq(&state.firehose, &state.repos, &state.knot_did);
     knot_xrpc::persist_leases(&state.index, &state.repos, &state.knot_did, state.now());
@@ -742,10 +758,8 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             tracing::info!(swept, "legacy sh.tangled refs and records swept on boot");
         }
     }
-    {
-        let state = Arc::clone(&xrpc_state);
-        tokio::task::spawn_blocking(move || knot_xrpc::materialize::enable_surfaces(&state));
-    }
+    index.defer_boot_spindles();
+    tokio::spawn(materialize_surfaces(Arc::clone(&xrpc_state)));
     let seq_state = Arc::clone(&xrpc_state);
     knot_xrpc::load_leases(
         &index,

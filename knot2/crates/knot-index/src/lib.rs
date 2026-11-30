@@ -411,6 +411,7 @@ pub struct Index {
     blocklist: GrantSetProjection<BlocklistCob>,
     collaborators: CollaboratorsProjection,
     registry: RegistryProjection,
+    pending_spindles: scc::HashSet<RepoKey>,
     social: Arc<social::SocialProjection>,
     keys: KeyProjection,
     leases: ReadLeases,
@@ -436,6 +437,7 @@ impl Index {
             blocklist: GrantSetProjection::new(),
             collaborators: CollaboratorsProjection::new(),
             registry: RegistryProjection::new(),
+            pending_spindles: scc::HashSet::new(),
             social: Arc::new(social::SocialProjection::new(config.social_residency)),
             keys: KeyProjection::new(config.key_budget),
             leases: ReadLeases::new(config.lease_ttl.get().max(config.lease_bounds.max.get())),
@@ -572,6 +574,7 @@ impl Index {
                 self.leases.drop_repo(key);
                 self.readers.drop_repo(key);
                 self.unreadable.remove_sync(&key);
+                self.pending_spindles.remove_sync(&key);
             }
         });
         match turn.touched {
@@ -945,7 +948,39 @@ impl Index {
     }
 
     pub fn spindle_of(&self, repo: &RepoDid) -> Resolved<Option<ServiceDid>> {
-        self.registry.spindle_of(&self.interner, repo)
+        let key = self.interner.repo(repo);
+        if key.is_some_and(|key| self.pending_spindles.contains_sync(&key)) {
+            return Resolved::Warming;
+        }
+        self.registry.spindle_of(key)
+    }
+
+    /// skips the pending spindle gate, so the stored row shows while warming
+    pub fn registry_spindle_of(&self, repo: &RepoDid) -> Resolved<Option<ServiceDid>> {
+        self.registry.spindle_of(self.interner.repo(repo))
+    }
+
+    pub fn defer_boot_spindles(&self) {
+        for repo in self.hosted_repos() {
+            let _ = self
+                .pending_spindles
+                .insert_sync(self.interner.intern_repo(&repo));
+        }
+    }
+
+    pub fn pending_spindles(&self) -> Vec<RepoDid> {
+        let mut pending = Vec::new();
+        self.pending_spindles.iter_sync(|key| {
+            pending.push(self.interner.resolve_repo(*key));
+            true
+        });
+        pending
+    }
+
+    pub fn finish_spindle_backfill(&self, repo: &RepoDid) {
+        if let Some(key) = self.interner.repo(repo) {
+            self.pending_spindles.remove_sync(&key);
+        }
     }
 
     pub fn lease_bounds(&self) -> LeaseBounds {

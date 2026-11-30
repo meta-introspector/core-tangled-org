@@ -639,18 +639,12 @@ impl RegistryProjection {
         self.slot_of(interner, repo, |slot| slot.visibility)
     }
 
-    pub(crate) fn spindle_of(
-        &self,
-        interner: &Interner,
-        repo: &RepoDid,
-    ) -> Resolved<Option<ServiceDid>> {
+    pub(crate) fn spindle_of(&self, repo: Option<RepoKey>) -> Resolved<Option<ServiceDid>> {
         if self.coverage.get() == Coverage::Warming {
             return Resolved::Warming;
         }
         Resolved::Ready(
-            interner
-                .repo(repo)
-                .and_then(|repo| self.spindles.read_sync(&repo, |_, spindle| spindle.clone())),
+            repo.and_then(|repo| self.spindles.read_sync(&repo, |_, spindle| spindle.clone())),
         )
     }
 

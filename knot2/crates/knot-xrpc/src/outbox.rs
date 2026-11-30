@@ -1034,6 +1034,10 @@ mod tests {
         let (t0, wall) = (Instant::now(), UnixSeconds::new(START_SECS));
         let claimed = outbox.claim_due(t0, wall).remove(0);
         assert!(!outbox.admit(&claimed, Resolved::Warming, t0));
+        assert_eq!(
+            outbox.inner.lock().unwrap().backoff[&claimed.id].failures,
+            0
+        );
         assert_eq!(queued_refs(&outbox), ["refs/heads/main"], "it stays queued");
         assert!(
             outbox.claim_due(t0, wall).is_empty(),
