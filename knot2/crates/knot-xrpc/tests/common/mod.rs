@@ -412,6 +412,7 @@ pub struct World {
     clock: Arc<ManualClock>,
     plc_pds: Arc<std::sync::Mutex<std::collections::HashMap<Did, KnotServiceUrl>>>,
     plc_knots: Arc<std::sync::Mutex<std::collections::HashMap<Did, String>>>,
+    plc_last_ops: Arc<std::sync::Mutex<std::collections::HashMap<Did, serde_json::Value>>>,
     declarations: Declarations,
 }
 
@@ -455,6 +456,21 @@ impl World {
             .lock()
             .unwrap()
             .insert(Did::new_owned(did).unwrap(), knot.to_string());
+    }
+
+    pub fn settle_plc(&self, did: &RepoDid) {
+        let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
+        let nonce = knot_atproto::MintNonce::mint(
+            &OsEntropy,
+            &OwnerDid::new("did:plc:boltfulboy").unwrap(),
+            &RepoRkey::new("settled").unwrap(),
+        );
+        let prepared =
+            knot_atproto::prepare_repo_did(&signer, &self.state.knot_service_url, &nonce).unwrap();
+        self.plc_last_ops.lock().unwrap().insert(
+            Did::new_owned(did.as_str()).unwrap(),
+            prepared.operation().clone(),
+        );
     }
 
     pub fn advance(&self, delta: std::time::Duration) {
@@ -622,6 +638,11 @@ impl World {
         let plc_knots = Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
         let pds_of = Arc::clone(&plc_pds);
         let knots_of = Arc::clone(&plc_knots);
+        let plc_last_ops = Arc::new(std::sync::Mutex::new(std::collections::HashMap::<
+            Did,
+            serde_json::Value,
+        >::new()));
+        let last_ops_of = Arc::clone(&plc_last_ops);
         let declarations = Declarations::default();
         let declared_by = Arc::clone(&declarations);
         let responder: Responder = Box::new(move |request| {
@@ -637,6 +658,25 @@ impl World {
                         status: StatusCode::OK,
                         headers: http::HeaderMap::new(),
                         body: Bytes::from(format!(r#"{{"value":{{"repo":"{repo}"}}}}"#)),
+                    },
+                    None => HttpResponse {
+                        status: StatusCode::NOT_FOUND,
+                        headers: http::HeaderMap::new(),
+                        body: Bytes::new(),
+                    },
+                });
+            }
+            if host == "plc.directory"
+                && let Some(did) = request.url.path().strip_suffix("/log/last")
+            {
+                let last_op = Did::new_owned(did.trim_start_matches('/'))
+                    .ok()
+                    .and_then(|did| last_ops_of.lock().unwrap().get(&did).cloned());
+                return Ok(match last_op {
+                    Some(op) => HttpResponse {
+                        status: StatusCode::OK,
+                        headers: http::HeaderMap::new(),
+                        body: Bytes::from(op.to_string()),
                     },
                     None => HttpResponse {
                         status: StatusCode::NOT_FOUND,
@@ -816,6 +856,7 @@ impl World {
             clock,
             plc_pds,
             plc_knots,
+            plc_last_ops,
             declarations,
         }
     }

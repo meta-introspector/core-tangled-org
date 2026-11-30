@@ -159,7 +159,7 @@ async fn hand_over(upgrade: &World, foster: std::net::SocketAddr) -> Option<serd
             .handover_sessions
             .acquire(&repo_did())
             .is_some();
-        if read().is_none_or(|job| idle && !job["error"].is_null()) {
+        if idle {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(25)).await;
@@ -190,6 +190,14 @@ async fn a_handover_replays_the_foster_chain_and_the_foster_keeps_hosting() {
     let (slingshot, unmarked) = serve_slingshot().await;
     let upgrade = upgrading(slingshot);
     let foster_addr = serve_router(pack_edge(&foster)).await;
+    let left = hand_over(&upgrade, foster_addr).await;
+    assert!(left.is_some(), "the job waits for the plc document");
+    assert!(
+        unmarked.lock().unwrap().is_empty(),
+        "nothing unmarks before plc points here"
+    );
+
+    upgrade.settle_plc(&repo_did());
     let left = hand_over(&upgrade, foster_addr).await;
     assert!(left.is_none(), "the job finished: {left:?}");
 
