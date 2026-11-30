@@ -22,6 +22,7 @@ import {
 	knotCopy,
 	link,
 	manifestId,
+	mergeButton,
 	not,
 	page,
 	patchId,
@@ -261,7 +262,7 @@ onBranches("a collaborator merges the owner's pull request")
 	.use(withHelper)
 	.actor("helper")
 	.open(page.pull(pullId))
-	.sees(testid("splitButton"))
+	.sees(mergeButton)
 	.use(merges)
 	.knotStored(pullId, "completed")
 	.step(
@@ -281,14 +282,14 @@ onBranches("a stranger sees no close, merge or label controls on a pull and the 
 	.pull(pullId, patchId, { ...branches, title: strangersPull })
 	.open(page.pull(pullId))
 	.sees(testid("requestClose"))
-	.sees(testid("splitButton"))
+	.sees(mergeButton)
 	.sees(testid("editLabels"))
 
 	.actor(seeded.charlie)
 	.open(page.pull(pullId))
 	.sees(within(testid("ticketTitle"), text(strangersPull)))
 	.sees(not(testid("requestClose")))
-	.sees(not(testid("splitButton")))
+	.sees(not(mergeButton))
 	.sees(not(testid("editLabels")))
 	.rejects(
 		"charlie merging the pull",

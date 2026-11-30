@@ -9,6 +9,8 @@ import {
 	knot,
 	link,
 	mergeButton,
+	mergeStyle,
+	mergeSubmit,
 	not,
 	page,
 	patchId,
@@ -171,11 +173,6 @@ forkedAhead("opening a pull request from a fork to the upstream")
 	.step("the diff shows up", reloadsUntil(testid("diffFileName", { path: "e2e/fork.txt" })))
 	.sees(testid("diffFileName", { path: "e2e/fork.txt" }));
 
-const mergeDisabled = target("the disabled merge button", (tab) =>
-	tab
-		.locator('[data-testid="splitButton"] [data-testid="primaryAction"]:disabled')
-		.filter({ visible: true })
-);
 const conflictsSummary = testid("conflictsSummary");
 const conflictedFile = testid("conflictedFile", { filename: "e2e/conflict.txt" });
 
@@ -204,9 +201,10 @@ flow("a pull whose branches conflict can't be merged and the page says which fil
 
 	.open(page.pull(pullId))
 	.sees(conflictsSummary)
-	.sees(mergeDisabled)
 	.click(conflictsSummary)
 	.sees(conflictedFile)
+	.click(mergeButton)
+	.sees(mergeStyle("rebase", false))
 	.rejects("merging the conflicting pull", rejectMerge, 409)
 	.knotStored(pullId, "open")
 	.step("the target branch didn't move", targetIsAt(branches.into));
@@ -223,7 +221,8 @@ flow("a pull merges when the target gained another file in the same folder")
 	.step("open the pull", openFromForkPoint())
 
 	.open(page.pull(pullId))
-	.sees(not(mergeDisabled))
+	.click(mergeButton)
+	.sees(mergeStyle("rebase", true))
 	.use(merges)
 	.knotStored(pullId, "completed");
 
@@ -298,6 +297,7 @@ const mergedInAnotherWindow = (name: string) =>
 		.use(merges)
 		.window()
 		.click(mergeButton)
+		.click(mergeSubmit)
 		.sees(staleEdit)
 		.sendsNothing(refusedTicketId);
 
@@ -311,6 +311,7 @@ const closedInAnotherWindow = (name: string) =>
 		.changeState(pullId, "closed", testid("requestClose"), testid("changeState"))
 		.window()
 		.click(mergeButton)
+		.click(mergeSubmit)
 		.sees(staleEdit)
 		.sendsNothing(refusedTicketId);
 

@@ -233,7 +233,7 @@ impl AtprotoService for AppState {
         let route = route.ok_or(AuthError::InvalidHeader)?;
         let policy = ClaimsPolicy::from(&self.service_auth);
         let (policy, method) = match route {
-            "sh.tangled.git.mergeCommit"
+            "org.tangled.temp.git.mergeCommit"
             | "org.tangled.temp.git.deleteBranch"
             | "org.tangled.temp.git.syncFork" => {
                 DidService::new(token.unverified().aud.as_str())
@@ -270,12 +270,12 @@ fn xrpc_routes() -> Vec<(&'static str, MethodRouter<AppState>)> {
         ("sh.tangled.git.temp2.getDiff", get(git::get_diff)),
         ("sh.tangled.git.temp2.getInterdiff", get(git::get_interdiff)),
         ("sh.tangled.git.temp2.mergeCheck", get(git::merge_check)),
-        ("sh.tangled.git.mergeCommit", post(git::merge_commit)),
         ("sh.tangled.git.temp.listIndexedLanguages", get(reads::list_indexed_languages)),
         ("sh.tangled.git.temp.listLanguages", get(reads::list_languages)),
         ("sh.tangled.repo.listCobVersions", get(cob::list_cob_versions)),
         ("org.tangled.temp.repo.listRecordOrigins", get(cob::list_record_origins)),
         ("org.tangled.temp.git.deleteBranch", post(git::delete_branch)),
+        ("org.tangled.temp.git.mergeCommit", post(git::merge_commit)),
         ("org.tangled.temp.git.formatPatch", get(reads::format_patch)),
         ("org.tangled.temp.git.getArchive", get(reads::get_archive)),
         ("org.tangled.temp.git.getBlob", get(reads::get_blob)),

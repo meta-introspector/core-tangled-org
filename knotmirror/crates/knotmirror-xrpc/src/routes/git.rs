@@ -15,14 +15,12 @@ use jacquard_common::types::string::Datetime;
 use knot_git::limits::{
     ComparisonBudgetExceeded, Deadline, DeadlineObjects, allocation_limited, deadline_exceeded,
 };
-use knotmirror_git::repo_ext::{MergeError, RepositoryExt as _};
+use knotmirror_git::repo_ext::{CommitTemplate, MergeError, RepositoryExt as _};
+use lexicons::org_tangled::temp::git::merge_commit::CommitContent;
 use lexicons::org_tangled::temp::git::{
-    delete_branch, list_commits, list_commits_by_ref, sync_fork,
+    delete_branch, list_commits, list_commits_by_ref, merge_commit, sync_fork,
 };
-use lexicons::sh_tangled::git::{
-    merge_commit,
-    temp2::{get_blame, get_diff, get_interdiff, merge_check},
-};
+use lexicons::sh_tangled::git::temp2::{get_blame, get_diff, get_interdiff, merge_check};
 use lexicons::{org_tangled, sh_tangled};
 use service_jwt::Token;
 use tangled_axum::atproto::{AtprotoService as _, ExtractAnyServiceAuth};
@@ -91,23 +89,36 @@ fn collect_diffs(
         .collect()
 }
 
-enum MergeStyle {
-    Rebase,
-    Merge,
-    // TODO(post-1.0): support more merge strategies
-    // RebaseMerge,
-    // SquashRebase,
-    // SquashRebaseMerge,
-    // FastForwardOnly,
-}
-
-impl MergeStyle {
-    fn parse(style: &str) -> Option<Self> {
-        match style {
-            "rebase" => Some(Self::Rebase),
-            "merge" => Some(Self::Merge),
-            _ => None,
-        }
+fn commit_template(
+    content: CommitContent,
+    committer: gix::actor::Signature,
+    source: ObjectId,
+) -> CommitTemplate {
+    let author = content.author.map_or_else(
+        || committer.clone(),
+        |author| {
+            let when = author.when.as_ref();
+            gix::actor::Signature {
+                name: author.name.as_str().into(),
+                email: author.email.as_str().into(),
+                time: gix::date::Time::new(when.timestamp(), when.offset().local_minus_utc()),
+            }
+        },
+    );
+    let message = content.message.map_or_else(
+        || format!("Merge commit '{source}'\n"),
+        |message| {
+            let mut message = message.to_string();
+            if !message.ends_with('\n') {
+                message.push('\n');
+            }
+            message
+        },
+    );
+    CommitTemplate {
+        author,
+        committer,
+        message: message.into(),
     }
 }
 
@@ -890,9 +901,6 @@ pub(crate) async fn merge_commit(
     ExtractXrpc(input): ExtractXrpc<merge_commit::MergeCommitRequest>,
 ) -> Result<XrpcResponse<merge_commit::MergeCommitRequest>, XrpcError> {
     // 1. validate inputs
-    let merge_style = MergeStyle::parse(input.style.as_str()).ok_or_else(|| {
-        XrpcError::InvalidRequest(format!("unknown merge style: {:?}", input.style.as_str()))
-    })?;
     let target_branch = head_ref(input.target.branch.as_str())?;
 
     let source = reader
@@ -928,22 +936,6 @@ pub(crate) async fn merge_commit(
         email: COMMITTER_EMAIL.into(),
         time: gix::date::Time::new(chrono::Utc::now().timestamp(), 0),
     };
-    let content = input.merge_commit.unwrap_or_default();
-    let author = content.author.map(|author| {
-        let when = author.when.as_ref();
-        gix::actor::Signature {
-            name: author.name.as_str().into(),
-            email: author.email.as_str().into(),
-            time: gix::date::Time::new(when.timestamp(), when.offset().local_minus_utc()),
-        }
-    });
-    let mut message = content.message.map_or_else(
-        || format!("Merge commit '{source_commit_id}'"),
-        |m| m.to_string(),
-    );
-    if !message.ends_with('\n') {
-        message.push('\n');
-    }
     // NOTE: gix's async traits doesn't implement `Send`, so we should basically do a blocking IO
     // while pushing. Not using `gix_transport::blocking_io` because that one is for one-shot and
     // loose connection between handshake & git-receive-pack calls.
@@ -952,22 +944,22 @@ pub(crate) async fn merge_commit(
     let job = BlockingOp::MergeCommitPush.on(key);
     let statuses = blocking(&state.blocking, job, move || {
         // 3. merge
-        let merged = match merge_style {
-            MergeStyle::Rebase => scratch.rebase(
+        let merged = match input.style {
+            merge_commit::MergeCommitStyle::MergeStyleRebase(_style) => {
+                scratch.rebase(source_commit_id, target_commit_id, committer, signing_key.as_deref())
+            }
+            merge_commit::MergeCommitStyle::MergeStyleMerge(style) => scratch.merge(
                 source_commit_id,
                 target_commit_id,
-                committer,
+                commit_template(style.commit, committer, source_commit_id),
                 signing_key.as_deref(),
             ),
-            MergeStyle::Merge => scratch.merge(
+            merge_commit::MergeCommitStyle::MergeStyleSquash(style) => scratch.squash(
                 source_commit_id,
                 target_commit_id,
-                author.unwrap_or_else(|| committer.clone()),
-                committer,
-                message.into(),
+                commit_template(style.commit, committer, source_commit_id),
                 signing_key.as_deref(),
             ),
-            // TODO(post-1.0): support more merge strategies
         }
         .map_err(|e| match e {
             MergeError::Conflicts(paths) => XrpcError::MergeConflict(paths),
@@ -2135,9 +2127,11 @@ mod merge_commit_tests {
             .merge(
                 fixture.source,
                 fixture.onto,
-                committer(),
-                committer(),
-                "merge\n".into(),
+                CommitTemplate {
+                    author: committer(),
+                    committer: committer(),
+                    message: "merge\n".into(),
+                },
                 Some(&key),
             )
             .expect("a clean merge");
