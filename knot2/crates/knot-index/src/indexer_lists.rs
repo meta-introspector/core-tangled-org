@@ -223,6 +223,15 @@ impl IndexerLists {
         });
     }
 
+    // `_newest` has to live until `work` returns, or a set can land mid check
+    pub(crate) fn unchanged<T>(&self, work: impl FnOnce() -> T) -> T {
+        let _newest = self
+            .writing
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        work()
+    }
+
     pub(crate) fn repos_listing(&self, account: AccountKey) -> Vec<RepoKey> {
         self.listed_on
             .read_sync(&account, |_, repos| repos.iter().copied().collect())

@@ -16,6 +16,7 @@ pub(crate) enum Point {
     BeforeListRead,
     BeforeListPublish,
     ListPublished,
+    BeforeLeaseRecord,
 }
 
 const WAIT: Duration = Duration::from_secs(15);
@@ -272,6 +273,45 @@ fn a_repo_deleted_during_an_unreadable_retry_stays_unflagged() {
     });
     assert!(!index.unreadable_repo(&repo));
     assert_eq!(index.retry_unreadable(), 0);
+}
+
+#[test]
+fn a_lease_granted_while_its_indexer_is_blocked_goes_with_the_block() {
+    let world = World::new();
+    let repo = repo_did("anemone");
+    world.seed_registry(&repo);
+    let (blocks, from) = world.list_indexers(&repo, "nel", &[(FIRST, METHODS)], 2);
+    let index = world.index();
+    index.rebuild().unwrap();
+    index.refresh_indexers(&repo).unwrap();
+    let first = ServiceDid::new(FIRST).unwrap();
+    let now = crate::common::at(100);
+
+    let (granting, probe) = Pause::at(Point::BeforeLeaseRecord);
+    let blocked = thread::scope(|scope| {
+        let grant = scope.spawn(|| {
+            arm([probe]);
+            index.refresh_lease(&repo, &first, now)
+        });
+        granting.wait();
+        let (done, finished) = mpsc::channel();
+        let (world, index, repo, first) = (&world, &index, &repo, &first);
+        let block = scope.spawn(move || {
+            let blocked = world.reblock_indexers(repo, blocks, "nel", from, &[FIRST], 4);
+            index.refresh_indexers(repo).unwrap();
+            index.drop_lease(repo, first);
+            let _ = done.send(());
+            blocked
+        });
+        // the block should stall on the grant, so timing out here is the good outcome
+        let _ = finished.recv_timeout(Duration::from_millis(500));
+        granting.resume();
+        grant.join().unwrap();
+        block.join().unwrap()
+    });
+    world.reblock_indexers(&repo, blocks, "nel", blocked, &[], 5);
+    index.refresh_indexers(&repo).unwrap();
+    assert_eq!(index.lease_expiry(&repo, &first, now), None);
 }
 
 const INDEXERS: [&str; 2] = [FIRST, SECOND];

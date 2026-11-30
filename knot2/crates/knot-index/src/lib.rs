@@ -965,11 +965,17 @@ impl Index {
         indexer: &ServiceDid,
         now: UnixSeconds,
     ) -> Option<UnixSeconds> {
-        let Resolved::Ready(Some(entry)) = self.indexer_on(repo, &AccountDid::from(indexer)) else {
-            return None;
-        };
-        let renewed_at = self.leases.refresh(self.pair(repo, indexer), now);
-        Some(self.expiry_after(renewed_at, &entry))
+        // a block or going public drops leases after publishing, so check and grant can't split
+        self.indexer_lists.unchanged(|| {
+            let Resolved::Ready(Some(entry)) = self.indexer_on(repo, &AccountDid::from(indexer))
+            else {
+                return None;
+            };
+            #[cfg(test)]
+            schedules::checkpoint(schedules::Point::BeforeLeaseRecord);
+            let renewed_at = self.leases.refresh(self.pair(repo, indexer), now);
+            Some(self.expiry_after(renewed_at, &entry))
+        })
     }
 
     pub fn drop_lease(&self, repo: &RepoDid, indexer: &ServiceDid) -> bool {
