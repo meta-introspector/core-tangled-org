@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -134,7 +135,7 @@ func (s *privateSync) work(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if err := s.fill(ctx, space); err != nil {
+		if err := s.fillOne(ctx, space); err != nil {
 			s.logger.Warn("filling a private repo", "err", err, "repoDid", space)
 			s.failed.Insert(space)
 			count := s.failures[space].count + 1
@@ -143,6 +144,16 @@ func (s *privateSync) work(ctx context.Context) {
 			s.forgive(space)
 		}
 	}
+}
+
+// the sync goroutine has no recover of its own, so a panic here would kill deliberi
+func (s *privateSync) fillOne(ctx context.Context, space syntax.DID) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("panicked: %v\n%s", p, debug.Stack())
+		}
+	}()
+	return s.fill(ctx, space)
 }
 
 func (s *privateSync) register(ctx context.Context) bool {
@@ -417,7 +428,7 @@ func (s *privateSync) pull(ctx context.Context, space syntax.DID, since string) 
 		}
 	}
 	for cursor := ""; ; {
-		page, err := s.mirror.Ops(ctx, knot, space, since, cursor)
+		page, err := s.ops(ctx, knot, space, since, cursor)
 		if err != nil {
 			return fmt.Errorf("listing the ops of %s since %s: %w", space, since, err)
 		}
@@ -540,7 +551,7 @@ func (s *privateSync) checkClaims(ctx context.Context) {
 func (s *privateSync) createdSince(ctx context.Context, knot, space syntax.DID, tip string) ([]string, error) {
 	var uris []string
 	for cursor := ""; ; {
-		page, err := s.mirror.Ops(ctx, knot, space, tip, cursor)
+		page, err := s.ops(ctx, knot, space, tip, cursor)
 		if err != nil {
 			return nil, fmt.Errorf("listing the ops of %s since its tip: %w", space, err)
 		}
@@ -554,6 +565,18 @@ func (s *privateSync) createdSince(ctx context.Context, knot, space syntax.DID, 
 		}
 		cursor = *page.Cursor
 	}
+}
+
+// a knot can send `{"ops":[null]}`, which decodes to a nil op
+func (s *privateSync) ops(ctx context.Context, knot, space syntax.DID, since, cursor string) (*org_tangled.SpaceListRepoOps_Output, error) {
+	page, err := s.mirror.Ops(ctx, knot, space, since, cursor)
+	if err != nil {
+		return nil, err
+	}
+	if slices.Contains(page.Ops, nil) {
+		return nil, errors.New("the knot listed a null op")
+	}
+	return page, nil
 }
 
 func (s *privateSync) list(ctx context.Context, knot, space syntax.DID, collection, tip string, listed sets.Set[string]) error {
