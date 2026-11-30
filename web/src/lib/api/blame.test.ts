@@ -4,6 +4,8 @@ import { blameFor, hydrateBlameAuthors } from "#lib/api/blame.ts";
 import { createBobbinClient } from "#lib/api/client.ts";
 import type { Fetch } from "#lib/fetch.ts";
 
+vi.mock("#email-did", () => import("#lib/api/emailDid.ts"));
+
 const REPO_DID = "did:plc:repo" as Did;
 
 const jsonResponse = (body: unknown): Response =>

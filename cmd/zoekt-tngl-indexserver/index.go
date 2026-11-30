@@ -19,6 +19,7 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/samber/lo"
 	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/gitutil"
 	"tangled.org/core/netutil"
 	"tangled.org/core/repoident"
 )
@@ -42,7 +43,7 @@ func gitIndex(ctx context.Context, cfg *Config, dir identity.Directory, req inde
 	}
 	defer os.RemoveAll(gitDir) // best-effort cleanup
 
-	if err := fetchRepo(ctx, gitDir, repo.CloneURL(), req.Branches); err != nil {
+	if err := fetchRepo(ctx, gitDir, repo.CloneURL(), req.Branches, cfg.AllowPrivateNetworks); err != nil {
 		return err
 	}
 
@@ -93,7 +94,8 @@ func loadRepo(ctx context.Context, cfg *Config, dir identity.Directory, repoDID 
 	}, nil
 }
 
-func fetchRepo(ctx context.Context, gitDir, cloneUrl string, branches []indexBranch) error {
+// the knot url comes from a did doc anyone can publish
+func fetchRepo(ctx context.Context, gitDir, cloneUrl string, branches []indexBranch, allowPrivate bool) error {
 	// Create a repo to fetch into
 	if err := executeCmd(ctx,
 		"git",
@@ -119,7 +121,11 @@ func fetchRepo(ctx context.Context, gitDir, cloneUrl string, branches []indexBra
 		cloneUrl,
 	}, lo.Map(branches, func(b indexBranch, _ int) string { return string(b.Version) })...)
 
-	if err := executeCmd(ctx, "git", fetchArgs...); err != nil {
+	fetchCtx := ctx
+	if !allowPrivate {
+		fetchCtx = gitutil.Guarded(ctx)
+	}
+	if err := loggedRun(gitutil.Command(fetchCtx, fetchArgs...)); err != nil {
 		return err
 	}
 

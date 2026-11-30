@@ -37,6 +37,8 @@ type Xrpc struct {
 	noticeReplay serviceauth.ReplayGuard
 	// nil when analytics is off
 	Analytics *analytics.Client
+	// asks an email owner's pds whether it is deleted, nil keeps those emails held
+	PdsProbe *http.Client
 }
 
 type InviteReconciler interface {

@@ -25,7 +25,7 @@ use serde_json::{Value, json};
 use service_jwt::Token;
 use sha2::{Digest as _, Sha256};
 use tangled_axum::atproto::{
-    ClaimsPolicy, ExtractAnyServiceAuth, ExtractServiceAuthDocument, Method,
+    AuthError, ClaimsPolicy, ExtractAnyServiceAuth, ExtractServiceAuthDocument, Method, Verified,
     transient_identity_error,
 };
 use tracing::warn;
@@ -139,14 +139,24 @@ impl Proxy {
         self.clock.now_unix_micros().raw() / 1_000_000
     }
 
-    // the extractor doesn't check aud, but private reads need a token for us, for this method,
-    // used once
-    pub(crate) async fn admit(&self, token: &Token, method: &str) -> Result<(), XrpcError> {
+    pub(crate) async fn check_claims(
+        &self,
+        token: &Token,
+        method: &str,
+    ) -> Result<Verified<'_>, AuthError> {
         ClaimsPolicy::from(&self.auth)
             .check(token, Method::Is(method), self.clock.now_unix_micros())
             .await
-            .map(|_| ())
-            .map_err(|error| XrpcError::Unauthorized(error.to_string()))
+    }
+
+    async fn admit(&self, token: &Token, method: &str) -> Result<(), XrpcError> {
+        let unauthorized = |error: AuthError| XrpcError::Unauthorized(error.to_string());
+        self.check_claims(token, method)
+            .await
+            .map_err(unauthorized)?
+            .record()
+            .await
+            .map_err(unauthorized)
     }
 
     async fn describe_knot_did(&self, knot: &KnotHost) -> Result<String, String> {

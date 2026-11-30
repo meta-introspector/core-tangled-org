@@ -1,6 +1,6 @@
 import { error } from "@sveltejs/kit";
-import { renderedInPage } from "#lib/api/blob.ts";
 import { early, settle, stream } from "#lib/api/load.ts";
+import { highlightedInPage } from "#lib/components/repo/pierre.ts";
 import { loadRepoBlob } from "#lib/server/blob.ts";
 import type { PageServerLoad } from "./$types";
 
@@ -14,7 +14,7 @@ export const load: PageServerLoad = async (event) => {
 	// client navs skip the page render and have no markup to read the text back from
 	const blob = stream(
 		loadRepoBlob(event, parent, event.params.ref, event.params.path).then((view) =>
-			event.isDataRequest ? view : renderedInPage(view)
+			event.isDataRequest ? view : highlightedInPage(view)
 		)
 	);
 	await early(event, blob);

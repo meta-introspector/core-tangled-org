@@ -1257,11 +1257,12 @@ impl RepoObjects {
         }
     }
 
-    fn handle(&self) -> gix::OdbHandleArc {
-        self.objects
+    fn with_handle<R>(&self, read: impl FnOnce(&gix::OdbHandleArc) -> R) -> R {
+        let handle = self
+            .objects
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        read(&handle)
     }
 
     fn loose_body(
@@ -1298,8 +1299,7 @@ impl RepoObjects {
 
 impl ObjectStore for RepoObjects {
     fn header(&self, oid: &Oid) -> Result<Option<(ObjectType, u64)>, StorageError> {
-        self.handle()
-            .try_header(&oid.object_id())
+        self.with_handle(|handle| handle.try_header(&oid.object_id()))
             .map(|found| found.map(|header| (object_type(header.kind), header.size)))
             .map_err(|error| StorageError::Corruption {
                 oid: *oid,
@@ -1321,8 +1321,7 @@ impl ObjectStore for RepoObjects {
         buffer: &mut Vec<u8>,
     ) -> Result<Option<ObjectType>, StorageError> {
         buffer.clear();
-        self.handle()
-            .try_find(&oid.object_id(), buffer)
+        self.with_handle(|handle| handle.try_find(&oid.object_id(), buffer))
             .map_err(|error| StorageError::Corruption {
                 oid: *oid,
                 message: error.to_string(),
@@ -1362,7 +1361,7 @@ impl ObjectStore for RepoObjects {
     }
 
     fn put(&self, kind: ObjectType, bytes: &[u8]) -> Result<Oid, StorageError> {
-        self.handle()
+        self.with_handle(Clone::clone)
             .write_buf(object_kind(kind), bytes)
             .map(Oid::from)
             .map_err(|error| StorageError::Backend(error.to_string()))

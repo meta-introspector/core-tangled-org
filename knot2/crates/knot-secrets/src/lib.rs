@@ -665,6 +665,10 @@ mod tests {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
     }
 
+    #[allow(
+        clippy::print_stderr,
+        reason = "the skip prints why fault injection didn't run"
+    )]
     #[cfg(unix)]
     fn make_read_only(dir: &Path) -> bool {
         set_mode(dir, 0o555);

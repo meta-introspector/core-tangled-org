@@ -24,6 +24,7 @@ import (
 	"github.com/sourcegraph/zoekt/gitindex"
 	"github.com/sourcegraph/zoekt/index"
 	"github.com/urfave/cli/v3"
+	"tangled.org/core/netutil"
 	"tangled.org/core/repoident"
 )
 
@@ -124,7 +125,7 @@ func run(args []string) error {
 				},
 				&cli.BoolFlag{
 					Name:    "allow-private-networks",
-					Usage:   "reach PDSes on private or loopback addresses.",
+					Usage:   "reach PDSes, knots and did:web hosts on private or loopback addresses.",
 					Sources: cli.EnvVars("TANGLED_ZOEKT_ALLOW_PRIVATE_NETWORKS"),
 				},
 				&cli.StringFlag{
@@ -311,17 +312,17 @@ func marshalBool(b bool) string {
 	return "0"
 }
 
-func baseDir(plc string) identity.Directory {
+// a did:web picks its own host
+func baseDir(plc string, allowPrivate bool) identity.Directory {
+	transport := netutil.SSRFTransport(allowPrivate)
+	// would want this around 100ms for services doing lots of handle resolution. Impacts PLC connections as well, but not too bad.
+	transport.IdleConnTimeout = time.Millisecond * 1000
+	transport.MaxIdleConns = 100
 	base := identity.BaseDirectory{
 		PLCURL: plc,
 		HTTPClient: http.Client{
-			Timeout: time.Second * 10,
-			Transport: &http.Transport{
-				Proxy: http.ProxyFromEnvironment,
-				// would want this around 100ms for services doing lots of handle resolution. Impacts PLC connections as well, but not too bad.
-				IdleConnTimeout: time.Millisecond * 1000,
-				MaxIdleConns:    100,
-			},
+			Timeout:   time.Second * 10,
+			Transport: transport,
 		},
 		Resolver: net.Resolver{
 			Dial: func(ctx context.Context, network, address string) (net.Conn, error) {

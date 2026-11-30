@@ -109,34 +109,36 @@ impl Repo {
         limit: ArchiveLimit,
         out: impl std::io::Write + std::io::Seek,
     ) -> Result<(), GitError> {
-        self.bound_archive_source(tree.object_id(), limit, MAX_TREE_DEPTH, &mut 0)?;
-        let (stream, _index) = self
-            .git()
-            .worktree_stream(tree.object_id())
-            .map_err(backend)?;
-        let interrupt = AtomicBool::new(false);
-        let mut spool = BoundedSpool {
-            inner: out,
-            position: 0,
-            limit,
-            overflowed: false,
-        };
-        let written = self.git().worktree_archive(
-            stream,
-            &mut spool,
-            gix::progress::Discard,
-            &interrupt,
-            gix_archive::Options {
-                format: format.gix(),
-                tree_prefix: prefix.map(|prefix| BString::from(prefix.as_str())),
-                modification_time: 0,
-            },
-        );
-        match (written, spool.overflowed) {
-            (_, true) => Err(GitError::ArchiveTooLarge { limit }),
-            (Ok(()), false) => Ok(()),
-            (Err(error), false) => Err(backend(error)),
-        }
+        let mut out = BoundedSpool::new(out, limit);
+        let result = self.write_archive_at(tree.object_id(), format, prefix, 0, &mut out);
+        out.finish()
+            .map_err(|limit| GitError::ArchiveTooLarge { limit })?;
+        result
+    }
+
+    pub fn write_archive_at<W: Write + Seek>(
+        &self,
+        tree: gix::ObjectId,
+        format: ArchiveFormat,
+        prefix: Option<&TreePrefix>,
+        modification_time: i64,
+        out: &mut BoundedSpool<W>,
+    ) -> Result<(), GitError> {
+        self.bound_archive_source(tree, out.limit, MAX_TREE_DEPTH, &mut out.limit.get())?;
+        let (stream, _index) = self.git().worktree_stream(tree).map_err(backend)?;
+        self.git()
+            .worktree_archive(
+                stream,
+                out,
+                gix::progress::Discard,
+                &AtomicBool::new(false),
+                gix_archive::Options {
+                    format: format.gix(),
+                    tree_prefix: prefix.map(|prefix| BString::from(prefix.as_str())),
+                    modification_time,
+                },
+            )
+            .map_err(backend)
     }
 
     fn bound_archive_source(
@@ -144,7 +146,7 @@ impl Repo {
         tree: gix::ObjectId,
         limit: ArchiveLimit,
         nesting: usize,
-        spooled: &mut u64,
+        remaining: &mut u64,
     ) -> Result<(), GitError> {
         if nesting == 0 {
             return Err(GitError::DepthExceeded("tree nesting"));
@@ -152,37 +154,57 @@ impl Repo {
         if tree == gix::ObjectId::empty_tree(self.git().object_hash()) {
             return Ok(());
         }
-        let object = self.git().find_tree(tree).map_err(backend)?;
-        let decoded = object
-            .decode()
-            .map_err(|error| GitError::Decode(error.to_string()))?;
-        decoded.entries.iter().try_for_each(|entry| {
-            let oid = entry.oid.to_owned();
-            *spooled = spooled.saturating_add(TAR_BLOCK);
-            match entry.mode.kind() {
-                _ if *spooled > limit.get() => Err(GitError::ArchiveTooLarge { limit }),
-                gix::objs::tree::EntryKind::Commit => Ok(()),
+        let too_large = || GitError::ArchiveTooLarge { limit };
+        if self.git().find_header(tree).map_err(backend)?.size() > limit.get() {
+            return Err(too_large());
+        }
+        let tree = self.git().find_tree(tree).map_err(backend)?;
+        for entry in tree.iter() {
+            let entry = entry.map_err(|e| GitError::Decode(e.to_string()))?;
+            *remaining = remaining.checked_sub(TAR_BLOCK).ok_or_else(too_large)?;
+            let oid = entry.object_id();
+            match entry.kind() {
+                gix::objs::tree::EntryKind::Commit => {}
                 gix::objs::tree::EntryKind::Tree => {
-                    self.bound_archive_source(oid, limit, nesting - 1, spooled)
+                    self.bound_archive_source(oid, limit, nesting - 1, remaining)?
                 }
                 _ => {
-                    let content = self.blob_size(Oid::from(oid))?;
-                    *spooled = spooled.saturating_add(content.next_multiple_of(TAR_BLOCK));
-                    match *spooled > limit.get() {
-                        true => Err(GitError::ArchiveTooLarge { limit }),
-                        false => Ok(()),
-                    }
+                    let bytes = self
+                        .blob_size(Oid::from(oid))?
+                        .checked_next_multiple_of(TAR_BLOCK)
+                        .ok_or_else(too_large)?;
+                    *remaining = remaining.checked_sub(bytes).ok_or_else(too_large)?;
                 }
             }
-        })
+        }
+        Ok(())
     }
 }
 
-struct BoundedSpool<W> {
+pub struct BoundedSpool<W> {
     inner: W,
     position: u64,
     limit: ArchiveLimit,
     overflowed: bool,
+}
+
+impl<W> BoundedSpool<W> {
+    pub fn new(inner: W, limit: ArchiveLimit) -> Self {
+        Self {
+            inner,
+            limit,
+            position: 0,
+            overflowed: false,
+        }
+    }
+
+    pub fn finish(self) -> Result<W, ArchiveLimit> {
+        if self.overflowed {
+            Err(self.limit)
+        } else {
+            Ok(self.inner)
+        }
+    }
 }
 
 impl<W: Write> Write for BoundedSpool<W> {
@@ -216,12 +238,7 @@ mod tests {
     use std::io::{Seek, SeekFrom, Write};
 
     fn spool(limit: u64) -> BoundedSpool<std::io::Cursor<Vec<u8>>> {
-        BoundedSpool {
-            inner: std::io::Cursor::new(Vec::new()),
-            position: 0,
-            limit: ArchiveLimit::new(limit),
-            overflowed: false,
-        }
+        BoundedSpool::new(std::io::Cursor::new(Vec::new()), ArchiveLimit::new(limit))
     }
 
     #[test]

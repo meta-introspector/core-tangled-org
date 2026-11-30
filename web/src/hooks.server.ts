@@ -8,6 +8,7 @@ import { ClientResponseError, createBobbinClient } from "#lib/api/client.ts";
 import { httpErrorBody } from "#lib/api/load.ts";
 import { resolveActor } from "#lib/api/actorIdentity.ts";
 import { profileIdentifier } from "#lib/api/identity.ts";
+import { FULL_HASH_RE } from "#lib/api/rawCommit.ts";
 import { admit } from "#lib/server/admission.ts";
 import { signAvatarSrcs } from "#lib/server/avatar.ts";
 import { errorPage, stampPage } from "#lib/server/page.ts";
@@ -49,6 +50,16 @@ const SECURITY_HEADERS: [string, string][] = [
 	["content-security-policy", "frame-ancestors 'none'"]
 ];
 
+const SHA_REF_ROUTE_RE =
+	/^\/[^/]+\/[^/]+\/(?:blob|tree|raw|commit|commits|history)\/([^/]+)(?:\/|$)/;
+
+const isPinnedCommitPath = (pathname: string): boolean => {
+	const match = SHA_REF_ROUTE_RE.exec(pathname);
+	if (!match) return false;
+	const ref = decodeOrEmpty(match[1]).replace(/\.(?:diff|patch)$/, "");
+	return FULL_HASH_RE.test(ref);
+};
+
 const withHeaders = (res: Response, headers: [string, string][]): Response => {
 	if (headers.length === 0) return res;
 	try {
@@ -62,11 +73,15 @@ const withHeaders = (res: Response, headers: [string, string][]): Response => {
 	}
 };
 
-const withSecurityHeaders = (res: Response): Response =>
-	withHeaders(
+const withResponseHeaders = (res: Response, pathname: string): Response => {
+	const extra: [string, string][] = isPinnedCommitPath(pathname)
+		? [...SECURITY_HEADERS, ["x-robots-tag", "noindex, nofollow"]]
+		: SECURITY_HEADERS;
+	return withHeaders(
 		res,
-		SECURITY_HEADERS.filter(([name]) => !res.headers.has(name))
+		extra.filter(([name]) => !res.headers.has(name))
 	);
+};
 
 // a signed-in page may show private repos, some of them streamed in after the headers
 // went out. a route that set its own caching keeps it unless bobbin said it was personal
@@ -76,7 +91,7 @@ const withViewerCaching = (res: Response, event: RequestEvent): Response =>
 		: res;
 
 const pageResponse = (res: Response, event: RequestEvent): Response =>
-	withSecurityHeaders(withViewerCaching(res, event));
+	withResponseHeaders(withViewerCaching(res, event), event.url.pathname);
 
 const firstSegment = (url: URL) => /^\/([^/]*)(.*)$/.exec(url.pathname) ?? [];
 
@@ -88,7 +103,8 @@ const legacyRedirect = (url: URL): Response | undefined => {
 	const redirect = (status: number, handle: string) =>
 		new Response(null, { status, headers: { location: `/${handle}${rest}${url.search}` } });
 	if (segment === "tangled.sh" || segment === "@tangled.sh") return redirect(301, "tangled.org");
-	if (segment.startsWith("@") && isHandle(segment.slice(1))) return redirect(302, segment.slice(1));
+	if (segment.startsWith("@") && isHandle(segment.slice(1)))
+		return redirect(302, segment.slice(1));
 	return undefined;
 };
 
@@ -159,10 +175,15 @@ export const init: ServerInit = () => {
 // a stalled upstream would hold the page and an instance's request slot until cloud run
 // gives up at 300 s. only the wait for headers is bounded. big bodies still stream
 const boundedFetch = async (
-	{ request, fetch }: Parameters<HandleFetch>[0],
+	{ event, request, fetch }: Parameters<HandleFetch>[0],
 	onTimeout: () => void
 ) => {
 	const { upstreamTimeoutMs } = getConfig();
+	if (new URL(request.url).origin !== event.url.origin) {
+		// kit adds visitor cookies to subdomain requests after this hook
+		request = new Request(request, { credentials: "omit" });
+		request.headers.delete("cookie");
+	}
 	if (request.method !== "GET" || upstreamTimeoutMs === 0) return fetch(request);
 	const timeout = new AbortController();
 	const timer = setTimeout(() => timeout.abort(), upstreamTimeoutMs);
@@ -212,7 +233,9 @@ export const handleFetch: HandleFetch = async (input) => {
 	if (publicOnly && url.origin !== input.event.url.origin && !request.headers.has("origin"))
 		request.headers.set("origin", input.event.url.origin);
 	const fetch =
-		publicOnly || (toBobbin && onSubdomain(url, input.event.url)) ? globalThis.fetch : input.fetch;
+		publicOnly || (toBobbin && onSubdomain(url, input.event.url))
+			? globalThis.fetch
+			: input.fetch;
 	let timedOut = false;
 	try {
 		const response = await boundedFetch({ ...input, request, fetch }, () => (timedOut = true));
@@ -272,7 +295,9 @@ const serve: Handle = async ({ event, resolve }) => {
 		}
 		const { sitemapUrl } = getConfig();
 		if (sitemapUrl) {
-			return passThrough(await fetch(`${sitemapUrl}${event.url.pathname}${event.url.search}`));
+			return passThrough(
+				await fetch(`${sitemapUrl}${event.url.pathname}${event.url.search}`)
+			);
 		}
 		console.warn("[hooks.server] no SITEMAP binding or SITEMAP_URL; sitemap request unhandled");
 	}
@@ -285,7 +310,10 @@ const serve: Handle = async ({ event, resolve }) => {
 			await resolveRepoViewFromParams(event, getConfig(event.platform));
 		} catch (cause) {
 			if (!isHttpError(cause)) throw cause;
-			return pageResponse(errorPage(errorTemplate, event.request, cause.status, cause.body), event);
+			return pageResponse(
+				errorPage(errorTemplate, event.request, cause.status, cause.body),
+				event
+			);
 		}
 	}
 

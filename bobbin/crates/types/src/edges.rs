@@ -251,8 +251,11 @@ impl Record {
     }
 
     pub fn extract_edges(&self, source: &AtUri<DefaultStr>) -> Result<Vec<Edge>, ExtractError> {
-        let sort_micros = self.sort_micros_for(source);
         let mut primary = self.primary_edges(source)?;
+        if primary.is_empty() {
+            return Ok(primary);
+        }
+        let sort_micros = self.sort_micros_for(source);
         primary.iter_mut().for_each(|e| e.sort_micros = sort_micros);
         let globals = global_edges(&primary);
         let author = self

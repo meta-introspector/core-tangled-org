@@ -100,7 +100,7 @@ func newTestIngester(t *testing.T, b bobbinLookup) *Ingester {
 		t.Fatalf("make db: %v", err)
 	}
 	t.Cleanup(func() { database.Close() })
-	i := NewIngester(database, b, nil, "ws://hydrant/subscribe", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	i := NewIngester(database, b, "ws://hydrant/subscribe", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err := deldb.PutRepoName(i.db, repoDid, ownerDid, "my-repo"); err != nil {
 		t.Fatalf("seed repo: %v", err)
 	}
@@ -963,6 +963,50 @@ func TestMentionStillReachesAMutedThread(t *testing.T) {
 	}
 	if got := onlyFor(t, i, otherDid); got.Type != models.NotificationTypeUserMentioned {
 		t.Errorf("type = %q", got.Type)
+	}
+}
+
+func mentionBody(text string, dids ...string) string {
+	var mentions []string
+	for _, did := range dids {
+		mentions = append(mentions, `{"$type":"org.tangled.markup.markdown#mentionUser","handle":"someone.test","did":"`+did+`"}`)
+	}
+	return `"body":{"$type":"org.tangled.markup.markdown","text":"` + text + `","mentions":[` + strings.Join(mentions, ",") + `]},`
+}
+
+func TestOpenedTicketMentionsItsBoundUsers(t *testing.T) {
+	i := newTestIngester(t, fakeBobbin{})
+	mustProcess(t, i, ticketFrame(jetstream.CommitOperationCreate, "r1", "open", editorDid,
+		mentionBody("cc @dave.test and me @alice.test", otherDid, editorDid)))
+
+	if got := onlyFor(t, i, otherDid); got.Type != models.NotificationTypeUserMentioned {
+		t.Errorf("mentioned user got %q", got.Type)
+	}
+	if got := countFor(t, i, editorDid); got != 0 {
+		t.Errorf("author got %d notifications for mentioning themselves", got)
+	}
+}
+
+func TestCommentMentionsItsBoundUsers(t *testing.T) {
+	i := newTestIngester(t, fakeBobbin{})
+	mustProcess(t, i, ticketFrame(jetstream.CommitOperationCreate, "r1", "open", editorDid, ""))
+	comment := strings.Replace(commentJSON(ticketUri, "", collabDid),
+		`"body":{"$type":"org.tangled.markup.markdown","text":"looks good"},`,
+		mentionBody("@dave.test can you look", otherDid), 1)
+	mustProcess(t, i, frame(repoDid, jetstream.CommitOperationCreate, commentNSID, "c1", "r2", comment))
+
+	if got := onlyFor(t, i, otherDid); got.Type != models.NotificationTypeUserMentioned || got.EntityAt != ticketUri {
+		t.Errorf("mentioned user got %+v", got)
+	}
+}
+
+func TestUnboundHandleInTextIsNotAMention(t *testing.T) {
+	i := newTestIngester(t, fakeBobbin{})
+	mustProcess(t, i, ticketFrame(jetstream.CommitOperationCreate, "r1", "open", editorDid,
+		`"body":{"$type":"org.tangled.markup.markdown","text":"cc @dave.test"},`))
+
+	if got := countFor(t, i, otherDid); got != 0 {
+		t.Errorf("%s was notified for a handle the writer never bound", otherDid)
 	}
 }
 

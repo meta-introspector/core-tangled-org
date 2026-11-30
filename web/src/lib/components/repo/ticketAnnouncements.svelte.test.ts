@@ -16,7 +16,9 @@ const { createTicket, openPull, goto } = vi.hoisted(() => ({
 }));
 vi.mock("$app/state", () => ({ page: { data: {} } }));
 vi.mock("$app/navigation", () => ({ goto, afterNavigate: () => {} }));
-vi.mock("#lib/components/ui/MarkdownEditor.svelte", () => ({ default: () => ({}) }));
+vi.mock("#lib/components/ui/MarkdownEditor.svelte", () => ({
+	default: () => ({ resolveMentions: async () => mentions })
+}));
 vi.mock("#lib/components/repo/DiffView.svelte", () => ({ default: () => ({}) }));
 vi.mock("#lib/api/ticket.ts", async (original) => ({
 	...(await original<typeof import("#lib/api/ticket.ts")>()),
@@ -35,6 +37,9 @@ const cid = "bafkreifqrrwn3ioqkrquhibb3csu6i3kogd76uk6ktptc7s5exim6rfu6u";
 const did = "did:plc:repoproof";
 const actor = "did:plc:alice";
 const bobbinUrl = "https://bobbin.test";
+const mentions = [
+	{ $type: "org.tangled.markup.markdown#mentionUser", handle: "ada.test", did: "did:plc:ada" }
+];
 const markup = { repo: "alice.test/core", ref: "main", host: "tangled.test" };
 const compose: ComposeData = {
 	commits: [],
@@ -134,6 +139,8 @@ const submit = async (kind: "issues" | "pulls", isPrivate: boolean, rkey: string
 			}
 		);
 		expect(write).toHaveBeenCalledOnce();
+		expect(write.mock.lastCall?.[1]).toEqual({ knot: repo.knot, private: isPrivate });
+		expect(write.mock.lastCall?.[3]).toMatchObject({ mentions });
 		if (isPrivate) {
 			expect(pds, "private subscription write").not.toHaveBeenCalled();
 			expect(fetch, "private IndexNow request").not.toHaveBeenCalled();

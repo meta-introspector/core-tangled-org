@@ -44,9 +44,11 @@ export class LookupCache {
 		key: string,
 		tags: readonly string[],
 		load: () => Promise<T>,
-		tagsOf: (value: T) => readonly string[] | undefined
+		tagsOf: (value: T) => readonly string[] | undefined,
+		maxAgeMs = Infinity
 	): Promise<T> {
-		if (this.#ttlMs <= 0) return load();
+		const ttlMs = Math.min(this.#ttlMs, maxAgeMs);
+		if (ttlMs <= 0) return load();
 		const now = Date.now();
 		const shareable = this.#shareable();
 		const hit = this.#entries.get(key);
@@ -62,7 +64,7 @@ export class LookupCache {
 		if (!shareable) return load();
 
 		const value = load();
-		const entry: Entry = { value, expires: now + this.#ttlMs, tags: new Set(), settled: false };
+		const entry: Entry = { value, expires: now + ttlMs, tags: new Set(), settled: false };
 		this.#entries.set(key, entry);
 		for (const tag of tags) this.#tag(key, entry, tag);
 		if (this.#entries.size > MAX_ENTRIES) {
@@ -74,11 +76,9 @@ export class LookupCache {
 			(loaded) => {
 				if (this.#entries.get(key) !== entry) return;
 				const more = tagsOf(loaded);
-				if (more === undefined) this.#drop(key);
-				else {
-					for (const tag of more) this.#tag(key, entry, tag);
-					entry.settled = true;
-				}
+				if (more === undefined) return this.#drop(key);
+				for (const tag of more) this.#tag(key, entry, tag);
+				entry.settled = true;
 			},
 			() => {
 				if (this.#entries.get(key) === entry) this.#drop(key);

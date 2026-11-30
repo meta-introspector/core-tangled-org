@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Tangled-Brand
 
 import type { APIRoute } from "astro";
+import { postHtml } from "../lib/feed";
 import { getPosts, postAuthors, withBase } from "../lib/posts";
 
 // json feed 1.1, as the go generator wrote it: the web app's timeline reads the
@@ -15,22 +16,27 @@ export const GET: APIRoute = async ({ site }) => {
 		title: "The Tangled Blog",
 		home_page_url: base,
 		feed_url: `${base}/feed.json`,
+		icon: `${base}/logos/dolly.png`,
 		authors: [{ name: "Tangled" }],
-		items: posts.map((post) => {
-			const { slug, title, subtitle, image, ogImage, date, announce } = post.data;
-			const url = `${base}/${slug}`;
-			return {
-				id: url,
-				url,
-				title,
-				summary: subtitle,
-				content_text: subtitle,
-				image: ogImage ?? image,
-				date_published: date.toISOString(),
-				authors: postAuthors(post),
-				tags: announce ? ["announcement"] : undefined,
-			};
-		}),
+		language: "en",
+		items: await Promise.all(
+			posts.map(async (post) => {
+				const { slug, title, subtitle, image, ogImage, date, announce } =
+					post.data;
+				const url = `${base}/${slug}`;
+				return {
+					id: url,
+					url,
+					title,
+					summary: subtitle || undefined,
+					content_html: await postHtml(post, site!),
+					image: ogImage ?? image,
+					date_published: date.toISOString(),
+					authors: postAuthors(post),
+					tags: announce ? ["announcement"] : undefined,
+				};
+			}),
+		),
 	};
 	return new Response(JSON.stringify(feed), {
 		headers: { "content-type": "application/feed+json; charset=utf-8" },

@@ -62,24 +62,16 @@ func TestOnlyMembersGetAPrivateRepoByEmailWithItsContent(t *testing.T) {
 }
 
 func TestMentionsInAPrivateRepoAreCountedAfterTheMemberFilter(t *testing.T) {
-	names := identity.NewMockDirectory()
-	handles := map[string]string{ownerDid: "bob.example", collabDid: "carol.example"}
-	var text []string
+	var dids []string
 	// 9 mentions exceeds maxMentions (8) unless non-members are dropped first
 	for n := range 7 {
-		did, handle := "did:plc:s"+string(rune('a'+n)), "s"+string(rune('a'+n))+".example"
-		handles[did] = handle
-		text = append(text, "@"+handle)
-	}
-	for did, handle := range handles {
-		names.Insert(identity.Identity{DID: syntax.DID(did), Handle: syntax.Handle(handle)})
+		dids = append(dids, "did:plc:s"+string(rune('a'+n)))
 	}
 	i := newTestIngester(t, fakeBobbin{})
-	i.idResolver = idresolver.NewMockResolver(names)
 	markPrivate(t, i)
 	mustProcess(t, i, collaboratorFrame(jetstream.CommitOperationCreate, "r1", collabDid))
 
-	body := `"body":{"$type":"org.tangled.markup.markdown","text":"` + strings.Join(text, " ") + ` @carol.example @bob.example"},`
+	body := mentionBody("cc @carol.example and @bob.example", append(dids, collabDid, ownerDid)...)
 	mustProcess(t, i, ticketFrame(jetstream.CommitOperationCreate, "r2", "open", editorDid, body))
 
 	if n := onlyFor(t, i, collabDid); n.Type != models.NotificationTypeUserMentioned {

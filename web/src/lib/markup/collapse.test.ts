@@ -36,11 +36,11 @@ describe("collapseCodeblocks", () => {
 
 describe("render", () => {
 	it("collapses tall code in bodies", async () => {
-		expect(await renderMarkup(fence(40), ctx)).toContain('data-codeblock="40"');
+		expect(await renderMarkup(fence(40), [], ctx)).toContain('data-codeblock="40"');
 	});
 
 	it("keeps tall code in documents expanded", async () => {
-		expect(await renderMarkup(fence(40), { ...ctx, collapseCode: false })).not.toContain(
+		expect(await renderMarkup(fence(40), [], { ...ctx, collapseCode: false })).not.toContain(
 			"data-codeblock"
 		);
 	});
@@ -52,13 +52,13 @@ describe("render", () => {
 			...Array.from({ length: 40 }, (_, i) => `  n${i} --> n${i + 1}`),
 			"```"
 		].join("\n");
-		const html = await renderMarkup(diagram, ctx);
+		const html = await renderMarkup(diagram, [], ctx);
 		expect(html).toContain("<svg ");
 		expect(html).not.toContain("data-codeblock");
 	});
 
 	it("drops a data-codeblock written in the source", async () => {
-		expect(await renderMarkup('<div data-codeblock="99">x</div>', ctx)).not.toContain(
+		expect(await renderMarkup('<div data-codeblock="99">x</div>', [], ctx)).not.toContain(
 			"data-codeblock"
 		);
 	});

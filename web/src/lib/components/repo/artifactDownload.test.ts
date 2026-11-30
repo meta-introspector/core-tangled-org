@@ -34,7 +34,9 @@ const knot = (
 	capabilities = ["knot-link"]
 ) => {
 	const fetch = vi.fn(async (input: RequestInfo | URL) =>
-		String(input).endsWith("describeKnot") ? Response.json({ capabilities }) : response
+		(input instanceof Request ? input.url : String(input)).endsWith("describeKnot")
+			? Response.json({ capabilities })
+			: response
 	);
 	vi.stubGlobal("fetch", fetch);
 	const assign = vi.fn();

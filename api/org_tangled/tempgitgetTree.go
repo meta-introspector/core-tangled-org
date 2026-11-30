@@ -33,13 +33,17 @@ type TempGitGetTree_TreeEntry struct {
 
 // TempGitGetTree calls the XRPC method "org.tangled.temp.git.getTree".
 //
+// includeLastCommit: Include last-commit metadata
 // path: Path within the repository tree
 // ref: Git revision (branch, tag, or commit id)
 // repo: DID of the repository
-func TempGitGetTree(ctx context.Context, c util.LexClient, path string, ref string, repo string) (*TempGitGetTree_Output, error) {
+func TempGitGetTree(ctx context.Context, c util.LexClient, path string, ref string, repo string, includeLastCommit ...bool) (*TempGitGetTree_Output, error) {
 	var out TempGitGetTree_Output
 
 	params := map[string]interface{}{}
+	if len(includeLastCommit) > 0 {
+		params["includeLastCommit"] = includeLastCommit[0]
+	}
 	if path != "" {
 		params["path"] = path
 	}

@@ -22,6 +22,7 @@
 	import MarkdownEditor from "#lib/components/ui/MarkdownEditor.svelte";
 	import Spinner from "#lib/components/ui/Spinner.svelte";
 	import type { MarkupContext } from "#lib/markup/index.ts";
+	import type { MarkdownMention } from "#lib/markup/mentions.ts";
 	import { createAction } from "#lib/action.svelte.ts";
 	import type { ThreadInput } from "#lib/components/comment/comments.ts";
 
@@ -38,6 +39,7 @@
 		cid?: string;
 		createdAt?: string;
 		body?: string;
+		mentions?: MarkdownMention[];
 		markup: MarkupContext;
 		rows?: number;
 		placeholder?: string;
@@ -62,6 +64,7 @@
 		cid,
 		createdAt,
 		body: initialBody = "",
+		mentions: savedMentions,
 		markup,
 		rows = 6,
 		placeholder,
@@ -95,6 +98,7 @@
 	let body = $state(untrack(() => initialBody));
 	let preview = $state(false);
 	let pending = $state<PendingImage[]>([]);
+	let editor: ReturnType<typeof MarkdownEditor>;
 	// whose account the comment lives in: the repo's on a ticket, the author's on a string
 	const owner = $derived(
 		didOf(uri ? didFromUri(uri) : target === PDS ? acting.did : didFromUri(subjectUri))
@@ -114,17 +118,19 @@
 			pending,
 			body
 		);
+		const mentions = await editor.resolveMentions();
 		const createdAtValue = datetimeOf(createdAt ?? new Date().toISOString());
 		const subject = { uri: subjectUri, cid: subjectCid };
 		const replyTo = replyToUri && replyToCid ? { uri: replyToUri, cid: replyToCid } : undefined;
 		const write = () => {
 			if (target !== PDS && uri)
-				return editComment(agent, target, cobRefOf({ uri, cid }), body, blobs);
+				return editComment(agent, target, cobRefOf({ uri, cid }), body, blobs, mentions);
 			const draft = {
 				subject: cobRefOf(subject),
 				replyTo: replyTo && cobRefOf(replyTo),
 				text: body,
-				blobs
+				blobs,
+				mentions
 			};
 			if (target !== PDS) return createComment(agent, target, draft);
 			return putComment(agent, recordKeyOf(rkey || tidNow()), draft, createdAtValue);
@@ -151,7 +157,8 @@
 				authorDid: acting.did,
 				authorHandle: acting.handle,
 				createdAt: createdAtValue,
-				body
+				body,
+				mentions: saved.value.body.mentions
 			},
 			replyTo: replyToUri ?? null
 		});
@@ -189,9 +196,11 @@
 	class="flex flex-col gap-xs"
 >
 	<MarkdownEditor
+		bind:this={editor}
 		name="body"
 		{rows}
 		{placeholder}
+		mentions={savedMentions}
 		{markup}
 		{autofocus}
 		transparent

@@ -1,5 +1,4 @@
 <script lang="ts">
-	import Separator from "#lib/components/ui/Separator.svelte";
 	import RefChip from "#lib/components/repo/RefChip.svelte";
 	import RepoCrumbs from "#lib/components/repo/RepoCrumbs.svelte";
 	import type { TreeEntrySummary } from "#lib/components/repo/types.ts";
@@ -26,13 +25,10 @@
 		<RepoCrumbs {ownerHandle} {repoName} {ref} {path} />
 
 		<div
-			class="flex shrink-0 items-center gap-xs typography-paragraph-small whitespace-nowrap text-foreground-muted"
+			class="flex shrink-0 items-center gap-md typography-paragraph-small whitespace-nowrap text-foreground-muted"
 		>
 			{#if folders > 0}
 				<span>{folders} {plural(folders, "folder", "folders")}</span>
-			{/if}
-			{#if folders > 0 && files > 0}
-				<Separator variant="dot" />
 			{/if}
 			{#if files > 0}
 				<span>{files} {plural(files, "file", "files")}</span>

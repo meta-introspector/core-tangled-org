@@ -1,5 +1,7 @@
 import { Worker } from "node:worker_threads";
+import { getFiletypeFromFileName } from "@pierre/diffs";
 import { describe, expect, it } from "vitest";
+import { getSharedHighlighter, SYNTAX_THEME_NAME } from "#lib/syntax.ts";
 
 // shiki's js regex engine backtracks without end on this go struct literal. on the
 // server each blob page with it pinned an instance's event loop for good; highlights'
@@ -44,5 +46,35 @@ const tokenizesWithin = (code: string, ms: number): Promise<boolean> =>
 describe("shared highlighter on the server", () => {
 	it("tokenizes the backtracking go literal with highlights", async () => {
 		expect(await tokenizesWithin(BACKTRACKING_GO, 10_000)).toBe(true);
+	}, 15_000);
+});
+
+describe("janet", () => {
+	it("maps .janet files to the custom language", () => {
+		expect(getFiletypeFromFileName("src/main.janet")).toBe("janet");
+	});
+
+	it("tokenizes janet source with the custom grammar", async () => {
+		const highlighter = await getSharedHighlighter({
+			themes: [SYNTAX_THEME_NAME],
+			langs: ["janet"]
+		});
+		expect(highlighter.hasLoadedLanguages(["janet"])).toBe(true);
+
+		const code = "(defn add [a b] (+ a b)) # sum";
+		const janet = highlighter.codeToTokens(code, {
+			lang: "janet",
+			theme: SYNTAX_THEME_NAME
+		}).tokens[0];
+		const plain = highlighter.codeToTokens(code, {
+			lang: "text",
+			theme: SYNTAX_THEME_NAME
+		}).tokens[0];
+		// Compare Janet against plain text and assert token boundaries
+		expect(plain).toHaveLength(1);
+		expect(janet.length).toBeGreaterThan(plain.length);
+		expect(janet.map((token) => token.content)).toEqual(
+			expect.arrayContaining(["defn", "# sum"])
+		);
 	}, 15_000);
 });

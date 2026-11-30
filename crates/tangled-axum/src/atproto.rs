@@ -1,6 +1,6 @@
 use std::future::Future;
 
-use axum::extract::FromRequestParts;
+use axum::extract::{FromRequestParts, MatchedPath};
 use axum::http::request::Parts;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -22,15 +22,30 @@ pub trait AtprotoService: Send + Sync {
 
     fn resolver(&self) -> &Self::Resolver;
 
+    /// `route` is the matched xrpc method, for binding the token's lxm before the issuer resolves
     fn verify_claims(
         &self,
         token: &Token,
-    ) -> impl Future<Output = Result<Verified, AuthError>> + Send;
+        route: Option<&str>,
+    ) -> impl Future<Output = Result<Verified<'_>, AuthError>> + Send;
 }
 
-/// Proof that claims passed a [`ClaimsPolicy`].
-#[derive(Debug)]
-pub struct Verified(());
+/// Proof that claims passed a [`ClaimsPolicy`]. the replay check waits for [`Verified::record`]
+/// because a forged token mustn't fill the replay store
+#[must_use = "the jti is only remembered once `record` runs"]
+pub struct Verified<'a> {
+    replay: Option<(&'a dyn ReplayStore, ReplayKey, i64)>,
+}
+
+impl Verified<'_> {
+    /// call once the signature is good
+    pub async fn record(self) -> Result<(), AuthError> {
+        if let Some((store, key, retain_until)) = self.replay {
+            store.check_and_insert(key, retain_until).await?;
+        }
+        Ok(())
+    }
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum AuthError {
@@ -106,7 +121,7 @@ impl<'a> ClaimsPolicy<'a> {
         token: &Token,
         method: Method<'_>,
         now: UnixMicros,
-    ) -> Result<Verified, AuthError> {
+    ) -> Result<Verified<'a>, AuthError> {
         let services: Vec<&str> = self.allowed_services.iter().map(SmolStr::as_str).collect();
         let audience = match &self.audience {
             Some(did) => Audience::Exact {
@@ -130,17 +145,20 @@ impl<'a> ClaimsPolicy<'a> {
         let now = i64::try_from(now.raw() / 1_000_000).unwrap_or(i64::MAX);
         let passed = checks.check(token, now)?;
 
-        if let (Some(store), Some(jti)) = (self.replay, passed.jti) {
-            let claims = token.unverified();
-            let key = ReplayKey::new(
-                Did::new_owned(&claims.iss).map_err(|_| Malformed::Claim("iss"))?,
-                DidService::new_owned(&claims.aud).map_err(|_| Malformed::Claim("aud"))?,
-                jti,
-            );
-            store.check_and_insert(key, passed.retain_until).await?;
-        }
+        let replay = match (self.replay, passed.jti) {
+            (Some(store), Some(jti)) => {
+                let claims = token.unverified();
+                let key = ReplayKey::new(
+                    Did::new_owned(&claims.iss).map_err(|_| Malformed::Claim("iss"))?,
+                    DidService::new_owned(&claims.aud).map_err(|_| Malformed::Claim("aud"))?,
+                    jti,
+                );
+                Some((store, key, passed.retain_until))
+            }
+            _ => None,
+        };
 
-        Ok(Verified(()))
+        Ok(Verified { replay })
     }
 }
 
@@ -166,7 +184,8 @@ pub fn transient_identity_error(error: &IdentityError) -> bool {
     }
 }
 
-// jacquard unwraps `http::Request::get` on the raw did:web host and panics on %3A ports
+// jacquard panics building the request for a did:web host with an encoded port, so any
+// percent-encoded host is refused, even where the uri would parse
 pub async fn resolve_did_doc<R>(resolver: &R, did: &Did) -> Result<DidDocument, Box<IdentityError>>
 where
     R: IdentityResolver + Sync,
@@ -183,6 +202,9 @@ fn fetchable(did: &Did) -> bool {
     let Some(rest) = did.as_str().strip_prefix("did:web:") else {
         return true;
     };
+    if rest.contains('%') {
+        return false;
+    }
     let mut parts = rest.split(':');
     let host = parts.next().unwrap_or_default();
     let path: String = parts.map(|segment| format!("{segment}/")).collect();
@@ -263,14 +285,19 @@ impl<S: AtprotoService> FromRequestParts<S> for ExtractServiceAuthDocument {
                 malformed => malformed.into(),
             })?;
         let iss = Did::new_owned(&token.unverified().iss).map_err(|_| Malformed::Claim("iss"))?;
+        let route = parts.extensions.get::<MatchedPath>().map(|path| {
+            path.as_str()
+                .strip_prefix("/xrpc/")
+                .unwrap_or(path.as_str())
+        });
+        let verified = state.verify_claims(&token, route).await?;
 
         let document = resolve_issuer_document(state.resolver(), &iss).await?;
         let signing_key = signing_key_of(&document, &iss)?;
         token
             .verify(&signing_key)
             .map_err(|_| AuthError::InvalidSignature)?;
-
-        let Verified(()) = state.verify_claims(&token).await?;
+        verified.record().await?;
 
         Ok(Self(token, document))
     }
@@ -278,10 +305,16 @@ impl<S: AtprotoService> FromRequestParts<S> for ExtractServiceAuthDocument {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use axum::http::{Request, Response};
     use jacquard_axum::service_auth::InMemoryReplayStore;
+    use jacquard_identity::JacquardResolver;
     use k256::ecdsa::SigningKey;
     use service_jwt::{Bound, Claims, mint};
+
+    use super::*;
 
     const SERVICE: &str = "did:web:service.example";
 
@@ -292,9 +325,13 @@ mod tests {
     }
 
     fn issued(aud: &str, lxm: Option<&str>, iat: u64, exp: u64) -> Token {
+        issued_by("did:web:caller.example", aud, lxm, iat, exp)
+    }
+
+    fn issued_by(iss: &str, aud: &str, lxm: Option<&str>, iat: u64, exp: u64) -> Token {
         let key = SigningKey::from_slice(&[7u8; 32]).unwrap();
         let claims = Claims {
-            iss: "did:web:caller.example",
+            iss,
             aud,
             sub: None,
             lxm,
@@ -389,9 +426,10 @@ mod tests {
         let now = UnixMicros::new(u64::try_from(chrono::Utc::now().timestamp_micros()).unwrap());
         let exp = u64::try_from(chrono::Utc::now().timestamp()).unwrap() - 30;
         let token = issued(SERVICE, Some(READ), exp - 60, exp);
-        assert!(policy.check(&token, Method::Any, now).await.is_ok());
+        let check = || async { policy.check(&token, Method::Any, now).await?.record().await };
+        assert!(check().await.is_ok());
         assert!(matches!(
-            policy.check(&token, Method::Any, now).await,
+            check().await,
             Err(AuthError::Replay(ReplayStoreError::Replayed))
         ));
     }
@@ -418,5 +456,130 @@ mod tests {
         );
         let skipped = policy().skip_audience();
         assert!(skipped.check(&other, Method::Any, now(1_000)).await.is_ok());
+    }
+
+    /// answers every did document fetch with a 404 and counts them
+    #[derive(Clone, Default)]
+    struct CountingHttp(Arc<AtomicUsize>);
+
+    impl jacquard_common::http_client::HttpClient for CountingHttp {
+        type Error = std::convert::Infallible;
+
+        async fn send_http(
+            &self,
+            _request: Request<Vec<u8>>,
+        ) -> Result<Response<Vec<u8>>, Self::Error> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(Response::builder()
+                .status(StatusCode::NOT_FOUND)
+                .body(Vec::new())
+                .unwrap())
+        }
+    }
+
+    struct Service {
+        auth: ServiceAuthConfig<JacquardResolver<CountingHttp>>,
+    }
+
+    impl AtprotoService for Service {
+        type Resolver = JacquardResolver<CountingHttp>;
+
+        fn resolver(&self) -> &Self::Resolver {
+            self.auth.resolver()
+        }
+
+        async fn verify_claims(
+            &self,
+            token: &Token,
+            _route: Option<&str>,
+        ) -> Result<Verified<'_>, AuthError> {
+            ClaimsPolicy::from(&self.auth)
+                .check(token, Method::Is(READ), now(1_000))
+                .await
+        }
+    }
+
+    fn service(http: CountingHttp) -> Service {
+        let resolver = JacquardResolver::new(http, Default::default());
+        Service {
+            auth: ServiceAuthConfig::new(Did::new_owned(SERVICE).unwrap(), resolver),
+        }
+    }
+
+    async fn extract(service: &Service, token: &Token) -> Result<ExtractAnyServiceAuth, AuthError> {
+        let (mut parts, ()) = Request::builder()
+            .uri(format!("/xrpc/{READ}"))
+            .header(header::AUTHORIZATION, format!("Bearer {}", token.raw()))
+            .body(())
+            .unwrap()
+            .into_parts();
+        ExtractAnyServiceAuth::from_request_parts(&mut parts, service).await
+    }
+
+    async fn fetches_for(token: &Token) -> usize {
+        let http = CountingHttp::default();
+        let extracted = extract(&service(http.clone()), token).await;
+        assert!(extracted.is_err(), "the issuer has no document");
+        http.0.load(Ordering::SeqCst)
+    }
+
+    #[tokio::test]
+    async fn a_token_with_good_claims_resolves_its_issuer() {
+        assert_eq!(fetches_for(&token(SERVICE, Some(READ), 1_100)).await, 1);
+    }
+
+    #[tokio::test]
+    async fn a_token_for_another_audience_never_reaches_the_resolver() {
+        let other = token("did:web:other.example", Some(READ), 1_100);
+        assert_eq!(fetches_for(&other).await, 0);
+    }
+
+    #[tokio::test]
+    async fn an_expired_token_never_reaches_the_resolver() {
+        assert_eq!(fetches_for(&issued(SERVICE, Some(READ), 840, 900)).await, 0);
+    }
+
+    #[tokio::test]
+    async fn a_token_for_another_method_never_reaches_the_resolver() {
+        let write = token(SERVICE, Some("com.example.write"), 1_100);
+        assert_eq!(fetches_for(&write).await, 0);
+    }
+
+    #[tokio::test]
+    async fn a_percent_encoded_did_web_issuer_is_refused() {
+        let encoded = issued_by(
+            "did:web:127.0.0.1%3A6060",
+            SERVICE,
+            Some(READ),
+            1_000,
+            1_100,
+        );
+        assert_eq!(fetches_for(&encoded).await, 0);
+    }
+
+    #[derive(Clone, Default)]
+    struct CountingReplays(Arc<AtomicUsize>);
+
+    impl ReplayStore for CountingReplays {
+        fn check_and_insert(
+            &self,
+            _key: ReplayKey,
+            _expires_at: i64,
+        ) -> std::pin::Pin<Box<dyn Future<Output = Result<(), ReplayStoreError>> + Send + '_>>
+        {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    // the store is bounded and forged jtis would push out real ones
+    #[tokio::test]
+    async fn a_token_whose_issuer_never_resolves_leaves_no_replay_record() {
+        let replays = CountingReplays::default();
+        let mut service = service(CountingHttp::default());
+        service.auth = service.auth.with_replay_store(replays.clone());
+        let extracted = extract(&service, &token(SERVICE, Some(READ), 1_100)).await;
+        assert!(extracted.is_err(), "the issuer has no document");
+        assert_eq!(replays.0.load(Ordering::SeqCst), 0);
     }
 }

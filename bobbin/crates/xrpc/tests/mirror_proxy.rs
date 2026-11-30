@@ -10,7 +10,7 @@ use bobbin_resolver::RepoIdResolver;
 use bobbin_runtime::{RuntimeHasher, SystemClock};
 use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
-use bobbin_xrpc::{AppState, router};
+use bobbin_xrpc::{AppState, Cors, router};
 use http::{Request, StatusCode};
 use serde_json::json;
 use tower::ServiceExt;
@@ -44,16 +44,23 @@ struct Harness {
 
 impl Harness {
     async fn new() -> Self {
+        Self::with_public_url(None).await
+    }
+
+    async fn with_public_url(public: Option<&str>) -> Self {
         let mirror = MockServer::start().await;
         let clock = Arc::new(SystemClock::new());
-        let mirror_proxy = Arc::new(
-            MirrorProxy::new(
-                &Url::parse(&mirror.uri()).unwrap(),
-                clock.clone(),
-                RuntimeHasher::default(),
-            )
-            .unwrap(),
-        );
+        let proxy = MirrorProxy::new(
+            &Url::parse(&mirror.uri()).unwrap(),
+            clock.clone(),
+            RuntimeHasher::default(),
+        )
+        .unwrap();
+        let proxy = match public {
+            Some(url) => proxy.with_public_hsot_url(&Url::parse(url).unwrap()).unwrap(),
+            None => proxy,
+        };
+        let mirror_proxy = Arc::new(proxy);
         let state = AppState::new(
             Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024))),
             SlingshotClient::with_default_http(Url::parse("http://127.0.0.1:9/").unwrap()).unwrap(),
@@ -166,6 +173,22 @@ async fn an_archive_redirects_to_the_mirror_without_passing_through() {
 }
 
 #[tokio::test]
+async fn an_archive_redirects_to_the_public_mirror_while_reads_use_the_internal_one() {
+    let h = Harness::with_public_url(Some("https://mirror.tangled.network")).await;
+    let resp = get_archive(&h, "main").await;
+    assert_eq!(resp.status(), StatusCode::FOUND);
+    let location = resp.headers()["location"].to_str().unwrap();
+    assert!(
+        location.starts_with("https://mirror.tangled.network/xrpc/org.tangled.temp.git.getArchive?"),
+        "{location}"
+    );
+    assert_eq!(
+        h.state.mirror.as_ref().unwrap().host().url().as_str(),
+        Url::parse(&h.mirror.uri()).unwrap().as_str(),
+    );
+}
+
+#[tokio::test]
 async fn a_cross_repo_mirror_query_forwards_every_repo() {
     let h = Harness::new().await;
     Mock::given(method("GET"))
@@ -196,6 +219,38 @@ async fn a_cross_repo_mirror_query_forwards_every_repo() {
         .map(|(_, value)| value.into_owned())
         .collect();
     assert_eq!(repos, ["did:plc:fork", "did:plc:upstream"]);
+}
+
+#[tokio::test]
+async fn a_busy_mirror_forwards_its_retry_delay() {
+    let h = Harness::new().await;
+    Mock::given(method("GET"))
+        .and(path("/xrpc/org.tangled.temp.git.getTree"))
+        .respond_with(ResponseTemplate::new(429).insert_header("retry-after", "3"))
+        .mount(&h.mirror)
+        .await;
+
+    let resp = router(h.state.with_cors(Cors::Any))
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/xrpc/org.tangled.temp.git.getTree?repo={REPO_DID}"
+                ))
+                .extension(ConnectInfo(SOCKET))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .expect("router infallible");
+    assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(resp.headers()["retry-after"], "3");
+    assert!(
+        resp.headers()["access-control-expose-headers"]
+            .to_str()
+            .unwrap()
+            .split(',')
+            .any(|header| header.trim() == "retry-after")
+    );
 }
 
 #[tokio::test]

@@ -19,9 +19,28 @@ const WaitDelay = 10 * time.Second
 // LC_ALL=C keeps git's messages in english, callers match on its stderr
 func Command(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Env = append(append(os.Environ(), httpHeaderEnv(ctx)...), "LC_ALL=C")
+	cmd.Env = os.Environ()
+	config := egressConfig(ctx)
+	if len(config) != 0 {
+		// curl skips the proxy for hosts in these
+		cmd.Env = append(cmd.Env, "NO_PROXY=", "no_proxy=")
+	}
+	if header, ok := httpHeaderConfig(ctx); ok {
+		config = append(config, header)
+	}
+	if len(config) != 0 {
+		cmd.Env = append(cmd.Env, fmt.Sprintf("GIT_CONFIG_COUNT=%d", len(config)))
+		for n, entry := range config {
+			cmd.Env = append(cmd.Env,
+				fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", n, entry.key),
+				fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", n, entry.value))
+		}
+	}
+	cmd.Env = append(cmd.Env, "LC_ALL=C")
 	return Contain(cmd)
 }
+
+type configEntry struct{ key, value string }
 
 type httpHeaderKey struct{}
 
@@ -36,20 +55,16 @@ func WithHTTPHeader(ctx context.Context, url string, header func() string) conte
 	return context.WithValue(ctx, httpHeaderKey{}, httpHeader{url, header})
 }
 
-func httpHeaderEnv(ctx context.Context) []string {
+func httpHeaderConfig(ctx context.Context) (configEntry, bool) {
 	h, ok := ctx.Value(httpHeaderKey{}).(httpHeader)
 	if !ok {
-		return nil
+		return configEntry{}, false
 	}
 	value := h.header()
 	if value == "" {
-		return nil
+		return configEntry{}, false
 	}
-	return []string{
-		"GIT_CONFIG_COUNT=1",
-		"GIT_CONFIG_KEY_0=http." + h.url + ".extraHeader",
-		"GIT_CONFIG_VALUE_0=" + value,
-	}
+	return configEntry{"http." + h.url + ".extraHeader", value}, true
 }
 
 // Contain is for sandbox-rebuilt commands and direct git binaries

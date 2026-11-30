@@ -67,6 +67,24 @@ func TestCommandSendsTheHeaderOnlyToItsURL(t *testing.T) {
 	}
 }
 
+func TestGuardedCommandAlsoConfiguresItsHeader(t *testing.T) {
+	url := "https://knot.test/did:plc:repo"
+	ctx := WithHTTPHeader(Guarded(context.Background()), url, func() string { return "Authorization: Bearer token" })
+	out, err := Output(ctx, "config", "--list")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"http.proxy=http://127.0.0.1:",
+		"http.followredirects=false",
+		"http." + url + ".extraheader=Authorization: Bearer token",
+	} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("git config lacks %q", want)
+		}
+	}
+}
+
 func TestGitSendsTheHeaderToTheRemote(t *testing.T) {
 	got := make(chan string, 4)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

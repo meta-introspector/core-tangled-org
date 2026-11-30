@@ -14,6 +14,7 @@ patchedDependencies:
   '@sveltejs/adapter-bun@1.0.0': 6f0cc268f23e2ba0d39a30f09962dc0059c5f8e1326f8f37b661de5b64c8788e
   boneyard-js@1.9.0: e9bda6b0720bed34eefee605bd041784ac2849ae4d27120d9815663d342f694f
   cobe@2.0.1: 3b6a4b0984026f2dc3a5794e2542b83b483af86b03ee6531f396e9d6fd62e62d
+  devalue@5.9.4: 69ede0c9257da8fc6a5cbdea5512ebc35367a3c6f4e0f3fe16a856e9590aa8ff
   svelte@5.57.2: ea4cd117072ee1f738eef9403b73710aff64ede205564fb5b70173803dddb117
 
 importers:
@@ -5194,7 +5195,7 @@ snapshots:
       '@standard-schema/spec': 1.1.0
       '@sveltejs/vite-plugin-svelte': 7.3.1(svelte@5.57.2(patch_hash=ea4cd117072ee1f738eef9403b73710aff64ede205564fb5b70173803dddb117)(@typescript-eslint/types@8.73.0))(vite@8.3.8(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.0))
       cookie: 2.0.2
-      devalue: 5.9.4
+      devalue: 5.9.4(patch_hash=69ede0c9257da8fc6a5cbdea5512ebc35367a3c6f4e0f3fe16a856e9590aa8ff)
       esm-env: 1.2.2
       magic-string: 1.4.5
       mrmime: 2.0.1
@@ -5758,7 +5759,7 @@ snapshots:
 
   detect-libc@2.1.2: {}
 
-  devalue@5.9.4: {}
+  devalue@5.9.4(patch_hash=69ede0c9257da8fc6a5cbdea5512ebc35367a3c6f4e0f3fe16a856e9590aa8ff): {}
 
   devlop@1.1.0:
     dependencies:
@@ -6820,7 +6821,7 @@ snapshots:
       aria-query: 5.3.2
       axobject-query: 4.1.0
       clsx: 2.1.1
-      devalue: 5.9.4
+      devalue: 5.9.4(patch_hash=69ede0c9257da8fc6a5cbdea5512ebc35367a3c6f4e0f3fe16a856e9590aa8ff)
       esm-env: 1.2.2
       esrap: 2.4.0(@typescript-eslint/types@8.73.0)
       is-reference: 3.0.3

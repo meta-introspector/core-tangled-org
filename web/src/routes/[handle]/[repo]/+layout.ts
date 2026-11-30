@@ -1,11 +1,12 @@
 import { browser } from "$app/env";
-import { createBobbinClient } from "#lib/api/client.ts";
 import { stream } from "#lib/api/load.ts";
+import { isDid } from "@atcute/lexicons/syntax";
+import { createBobbinClient } from "#lib/api/client.ts";
 import { repoSyncing } from "#lib/api/repo.ts";
-import { loadRepoCounts } from "#lib/api/repoCounts.ts";
+import { getRepoView } from "#lib/api/repoView.ts";
 import type { LayoutLoad } from "./$types";
 
-// a server run gives a new data object, a reused one is a tab switch that refetches
+// kit reuses the layout data object across tab switches
 const seen = new WeakSet<object>();
 
 export const load: LayoutLoad = async (event) => {
@@ -16,11 +17,22 @@ export const load: LayoutLoad = async (event) => {
 		return data;
 	}
 	const { publicConfig, auth } = await event.parent();
-	const ctx = createBobbinClient({ serviceUrl: publicConfig.bobbinUrl, fetch: event.fetch });
 	const repo = Promise.resolve(data.repo);
+	const viewer = auth && isDid(auth.did) ? auth.did : undefined;
+	const counts = repo
+		.then(({ ownerDid, name, private: isPrivate }) =>
+			getRepoView(publicConfig.bobbinUrl, event.fetch, {
+				owner: ownerDid,
+				name,
+				...(isPrivate && { viewer })
+			})
+		)
+		.then((view) => ("redirect" in view ? data.counts : view.counts))
+		.catch(() => data.counts);
+	const ctx = createBobbinClient({ serviceUrl: publicConfig.bobbinUrl, fetch: event.fetch });
 	return {
 		...data,
-		counts: stream(repo.then((resolved) => loadRepoCounts(ctx, resolved.repoDid))),
-		syncing: stream(repo.then((resolved) => repoSyncing(ctx, resolved, auth?.did)))
+		counts: stream(counts),
+		syncing: stream(repo.then((resolved) => repoSyncing(ctx, resolved, viewer)))
 	};
 };

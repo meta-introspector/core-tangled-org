@@ -1,3 +1,4 @@
+#![allow(clippy::print_stderr, reason = "tests allowed to print to stderr")]
 #![cfg(target_os = "linux")]
 
 use std::collections::BTreeMap;

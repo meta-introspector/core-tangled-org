@@ -349,23 +349,26 @@ describe("handle: security headers", () => {
 });
 
 describe("handle: page head", () => {
-	it("preconnects to the configured avatar and camo services", async () => {
+	it("stamps the theme and preconnects without changing the body", async () => {
 		const url = new URL("https://next.tangled.org/someone/repo");
+		const request = new Request(url, { headers: { cookie: "theme=dark" } });
 		const event = {
 			url,
 			route: { id: null },
-			request: new Request(url),
+			request,
 			platform: undefined,
 			locals: {},
 			cookies: jar({})
 		};
+		const body =
+			"<body><pre>%tangled.theme% %tangled.avatar% %tangled.camo%</pre></body></html>";
 		const resolve = vi.fn(async (_: unknown, opts: ResolveOptions) => {
-			const html = '<link href="%tangled.avatar%" /><link href="%tangled.camo%" />';
+			const html = `<html%tangled.theme%><head><link href="%tangled.avatar%" /><link href="%tangled.camo%" /></head>${body}`;
 			return new Response(await opts.transformPageChunk?.({ html, done: true }));
 		});
 		const res = await handle({ event, resolve } as unknown as Parameters<typeof handle>[0]);
 		await expect(res.text()).resolves.toBe(
-			'<link href="https://avatar.test" /><link href="https://camo.test" />'
+			`<html data-theme="dark"><head><link href="https://avatar.test" /><link href="https://camo.test" /></head>${body}`
 		);
 	});
 
@@ -637,6 +640,37 @@ describe("handleFetch", () => {
 			request.signal.addEventListener("abort", () => reject(request.signal.reason))
 		);
 	};
+
+	it.each(["GET", "POST"])(
+		"omits visitor cookies but keeps service auth on a cross-origin %s",
+		async (method) => {
+			const request = new Request("https://api.tangled.test/xrpc/x", {
+				method,
+				credentials: "include",
+				headers: { cookie: "session=visitor", authorization: "Bearer service" },
+				body: method === "POST" ? "payload" : undefined
+			});
+			await call(request, async (upstream) => {
+				expect(upstream.credentials).toBe("omit");
+				expect(upstream.headers.has("cookie")).toBe(false);
+				expect(upstream.headers.get("authorization")).toBe("Bearer service");
+				if (method === "POST") expect(await upstream.text()).toBe("payload");
+				return new Response();
+			});
+		}
+	);
+
+	it("keeps same-origin credentials", async () => {
+		const request = new Request("https://next.tangled.org/internal", {
+			credentials: "include",
+			headers: { cookie: "session=visitor" }
+		});
+		await call(request, async (internal) => {
+			expect(internal.credentials).toBe("include");
+			expect(internal.headers.get("cookie")).toBe("session=visitor");
+			return new Response();
+		});
+	});
 
 	it("gives up on a get that has no answer in time", async () => {
 		const out = call(new Request("https://bobbin.test/xrpc/x"), hanging);
@@ -991,5 +1025,35 @@ describe("upstreamPool", () => {
 			await agent.close();
 			server.close();
 		}
+	});
+});
+
+describe("handle: pinned commit robots header", () => {
+	const sha = "a".repeat(40);
+	const sha256 = "b".repeat(64);
+
+	it.each([
+		`/alice.test/core/blob/${sha}/README.md`,
+		`/alice.test/core/blob/${sha256}/src/main.rs`,
+		`/alice.test/core/tree/${sha}/src`,
+		`/alice.test/core/raw/${sha}/README.md`,
+		`/alice.test/core/commit/${sha}`,
+		`/alice.test/core/commit/${sha}.diff`,
+		`/alice.test/core/commits/${sha}`,
+		`/alice.test/core/history/${sha}/README.md`
+	])("marks %s noindex, nofollow", async (path) => {
+		const out = await run(path).res;
+		expect(out.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+	});
+
+	it.each([
+		"/alice.test/core",
+		"/alice.test/core/blob/main/README.md",
+		"/alice.test/core/blob/v1.0.0/README.md",
+		"/alice.test/core/tree/main/src",
+		"/alice.test/core/issues/123"
+	])("leaves %s indexable", async (path) => {
+		const out = await run(path).res;
+		expect(out.headers.get("x-robots-tag")).toBeNull();
 	});
 });

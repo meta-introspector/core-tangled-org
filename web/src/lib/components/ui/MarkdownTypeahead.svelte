@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { onDestroy, tick } from "svelte";
 	import getCaretCoordinates from "textarea-caret";
-	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { listCollaborators } from "#lib/api/collaborators.ts";
@@ -95,8 +94,7 @@
 	const ticketList = () => {
 		tickets ??= Promise.resolve(repo).then((info) => {
 			if (!info?.repoDid || !bobbin) return [];
-			const url = `${page.url.origin}${resolve(`/${info.ownerHandle}/${info.name}` as "/")}`;
-			return loadTickets(bobbin, { did: info.repoDid, url });
+			return loadTickets(bobbin, { did: info.repoDid });
 		});
 		tickets.catch(() => {
 			tickets = undefined;

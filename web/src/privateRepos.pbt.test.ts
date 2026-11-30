@@ -165,6 +165,32 @@ const createBobbin = (repos: Repo[], anonymousCaching: string | undefined) => {
 		const ref = (name: string) => ({ ...COMMIT, name, totalCommits: 1 });
 		const file = { name: "README.md", mode: "100644", size: FILE.length };
 		switch (nsid) {
+			case "org.tangled.temp.repo.getRepoView": {
+				const owner = params.get("owner")?.toLowerCase();
+				const name = params.get("name")?.toLowerCase();
+				const repo = seen.find(
+					(repo) => repo.name === name && (owner === alice.did || owner === alice.handle)
+				);
+				if (!repo) return notFound();
+				if (params.get("canonicalOnly") === "true" && owner !== alice.handle) {
+					return found({ redirect: alice.handle }, [repo]);
+				}
+				const requested = params.get("viewer");
+				return found(
+					{
+						owner: doc(alice),
+						repo: view(repo),
+						counts: { stars: 0, issues: 0, pulls: 0, forks: 0 },
+						public: !repo.private,
+						complete: true,
+						viewer:
+							requested && (!repo.private || requested === viewer)
+								? { role: requested === alice.did ? "owner" : "collaborator" }
+								: undefined
+					},
+					[repo]
+				);
+			}
 			case "org.tangled.temp.identity.resolveActor": {
 				const identifier = params.get("identifier")?.toLowerCase();
 				const name = params.get("name")?.toLowerCase();

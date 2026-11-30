@@ -17,7 +17,6 @@ import (
 	deldb "tangled.org/core/deliberi/db"
 	models "tangled.org/core/deliberi/models"
 	delxrpc "tangled.org/core/deliberi/xrpc"
-	"tangled.org/core/idresolver"
 	"tangled.org/core/jetstream"
 	"tangled.org/core/xrpc/serviceauth"
 )
@@ -102,16 +101,10 @@ func giveStrangerANotice(t *testing.T, i *Ingester) {
 
 func TestAStrangerHearsNothingOfAPrivateRepoOverHTTP(t *testing.T) {
 	people := newViewers(t, strangerDid, ownerDid)
-	names := identity.NewMockDirectory()
-	for did, handle := range map[string]string{ownerDid: "bob.example", collabDid: "carol.example", strangerDid: "stranger.example"} {
-		names.Insert(identity.Identity{DID: syntax.DID(did), Handle: syntax.Handle(handle)})
-	}
-
 	withRepo := newTestIngester(t, fakeBobbin{})
-	withRepo.idResolver = idresolver.NewMockResolver(names)
 	markPrivate(t, withRepo)
 	giveStrangerANotice(t, withRepo)
-	body := `"body":{"$type":"org.tangled.markup.markdown","text":"cc @stranger.example"},`
+	body := mentionBody("cc @stranger.example", strangerDid)
 	mustProcess(t, withRepo,
 		collaboratorFrame(jetstream.CommitOperationCreate, "r1", collabDid),
 		subscribe(strangerDid, "s1", repoSubject(repoDid), false),

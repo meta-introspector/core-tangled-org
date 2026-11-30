@@ -34,6 +34,7 @@ use knot_record::manifest::{
     MANIFEST_RKEY, ManifestMeta, ManifestRecord, ManifestSource, RepoDescription, RepoTopics,
     manifest_collection,
 };
+use knot_record::mention::{MAX_MENTIONS, Mention};
 use knot_record::pull::{PatchRecord, PatchSource, patch_collection};
 use knot_record::reaction::{ReactionKind, ReactionRecord, reaction_collection};
 use knot_record::ticket::{
@@ -277,6 +278,7 @@ struct ParsedTicket {
     assignees: Option<Vec<AccountDid>>,
     target_branch: Option<TargetBranch>,
     blobs: Option<Vec<knot_record::attachment::Attachment>>,
+    mentions: Option<Vec<Mention>>,
 }
 
 impl TicketDraft {
@@ -308,15 +310,16 @@ impl TicketDraft {
                 return Err(XrpcError::invalid_request("assignees lists someone twice"));
             }
         }
-        let (body, blobs) = match self.body {
-            Some(TicketBody::Text(text)) => (Some(text), None),
+        let (body, blobs, mentions) = match self.body {
+            Some(TicketBody::Text(text)) => (Some(text), None, None),
             Some(TicketBody::Markup(markup)) => {
                 let markup = markup.parse("Ticket body's")?;
                 let attachments = markup.attachments();
                 let blobs = (!attachments.is_empty()).then(|| attachments.to_vec());
-                (Some(markup.text().as_str().to_owned()), blobs)
+                let mentions = (!markup.mentions().is_empty()).then(|| markup.mentions().to_vec());
+                (Some(markup.text().as_str().to_owned()), blobs, mentions)
             }
-            None => (None, None),
+            None => (None, None, None),
         };
         Ok(ParsedTicket {
             prose: prose(title, body)?,
@@ -325,6 +328,7 @@ impl TicketDraft {
             assignees,
             target_branch,
             blobs,
+            mentions,
         })
     }
 }
@@ -371,6 +375,8 @@ struct MarkupInput {
     text: String,
     #[serde(default)]
     blobs: Option<Vec<knot_record::attachment::Attachment>>,
+    #[serde(default)]
+    mentions: Option<Vec<Mention>>,
 }
 
 impl MarkupInput {
@@ -389,8 +395,16 @@ impl MarkupInput {
                 "{whose} text is unusable: empty, with no attachments"
             )));
         }
+        if let Some(mentions) = &self.mentions
+            && mentions.len() > MAX_MENTIONS
+        {
+            return Err(XrpcError::invalid_request(format!(
+                "{whose} mentions are unusable: {} mentions are over the {MAX_MENTIONS} limit",
+                mentions.len()
+            )));
+        }
         let text = MarkdownBody::new(self.text).map_err(unusable("text"))?;
-        Ok(CommentMarkup::new(text, self.blobs))
+        Ok(CommentMarkup::new(text, self.blobs, self.mentions))
     }
 }
 
@@ -1779,6 +1793,7 @@ fn ticket_body_of(
     assignees: Option<Vec<AccountDid>>,
     target_branch: Option<TargetBranch>,
     blobs: Option<Vec<knot_record::attachment::Attachment>>,
+    mentions: Option<Vec<Mention>>,
     created_at: UnixSeconds,
     editor: AccountDid,
 ) -> Result<(RecordBody, Ticket), XrpcError> {
@@ -1792,6 +1807,7 @@ fn ticket_body_of(
         assignees.clone(),
         target_branch,
         blobs,
+        mentions,
         created_at,
         editor,
     )?
@@ -1839,6 +1855,7 @@ async fn ticket_open<H: HttpTransport, C: Clock>(
         parsed.assignees,
         parsed.target_branch,
         parsed.blobs,
+        parsed.mentions,
         session.now,
         session.actor.clone(),
     )?;
@@ -2265,6 +2282,7 @@ async fn ticket_put<H: HttpTransport, C: Clock>(
             parsed.assignees,
             parsed.target_branch,
             parsed.blobs,
+            parsed.mentions,
             live.created_at(),
             cx.actor().clone(),
         )?;

@@ -63,6 +63,10 @@
 </script>
 
 <script lang="ts">
+	import { page } from "$app/state";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { resolveMarkdownMentions, type MarkdownMention } from "#lib/api/markupMentions.ts";
+	import type { RepoInfo } from "#lib/components/repo/types.ts";
 	import { onMount, untrack, type Snippet } from "svelte";
 	import type { Attachment } from "svelte/attachments";
 	import type {
@@ -134,6 +138,7 @@
 
 	interface Props {
 		value?: string;
+		mentions?: MarkdownMention[];
 		markup: MarkupContext;
 		preview?: boolean;
 		toolbar?: boolean | "selection";
@@ -158,6 +163,7 @@
 
 	let {
 		value = $bindable(""),
+		mentions: saved = [],
 		markup,
 		preview = $bindable(false),
 		toolbar = true,
@@ -254,12 +260,42 @@
 
 	const hasContent = $derived(value.trim() !== "");
 
-	const rendered = $derived(
-		// same options Markup uses for a posted comment
-		preview && hasContent
-			? renderPreview(value, { ...markup, sourceLines: true, collapseCode: true })
-			: null
-	);
+	let knownMentions = untrack(() => saved);
+	$effect(() => {
+		if (value === "") knownMentions = saved;
+	});
+
+	let resolving:
+		{ text: string; pending: ReturnType<typeof resolveMarkdownMentions> } | undefined;
+	export const resolveMentions = () => {
+		const text = value;
+		if (resolving?.text === text) return resolving.pending;
+		const pending = resolveBodyMentions(text).finally(() => {
+			if (resolving?.pending === pending) resolving = undefined;
+		});
+		resolving = { text, pending };
+		return pending;
+	};
+
+	const resolveBodyMentions = async (text: string) => {
+		const repo = await (page.data.repo as Promise<RepoInfo> | RepoInfo | undefined);
+		const url = page.data.publicConfig?.bobbinUrl as string | undefined;
+		const resolved = await resolveMarkdownMentions(
+			url ? createBobbinClient({ serviceUrl: url }) : undefined,
+			repo?.repoDid,
+			text,
+			knownMentions
+		);
+		if (text === value) knownMentions = resolved;
+		return resolved;
+	};
+
+	const render = async (text: string, ctx: MarkupContext) => {
+		const mentions = await resolveMentions();
+		return renderPreview(text, mentions, { ...ctx, sourceLines: true, collapseCode: true });
+	};
+
+	const rendered = $derived(preview && hasContent ? render(value, markup) : null);
 
 	const shortcutKeys = (tool: Tool): string[] =>
 		tool.key

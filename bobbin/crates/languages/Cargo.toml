@@ -8,6 +8,7 @@ rust-version.workspace = true
 [dependencies]
 backon = { workspace = true }
 bobbin-knot-proxy = { workspace = true }
+bobbin-types = { workspace = true }
 futures = { workspace = true }
 gix-hash = { workspace = true }
 http = { workspace = true }

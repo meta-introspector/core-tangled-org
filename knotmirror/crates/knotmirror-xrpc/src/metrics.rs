@@ -7,7 +7,7 @@ use axum::{
     routing::get,
 };
 use bobbin_runtime::visibility::{KEY as VISIBILITY, Scope as VisibilityScope, Visibility};
-use metrics::{counter, gauge, histogram};
+use metrics::{Gauge, counter, gauge, histogram};
 use metrics_exporter_prometheus::{Matcher, PrometheusBuilder, PrometheusHandle};
 use std::sync::OnceLock;
 use std::time::Instant;
@@ -18,8 +18,8 @@ use crate::error::ErrorKind;
 static PROMETHEUS_HANDLE: OnceLock<PrometheusHandle> = OnceLock::new();
 
 const XRPC_DURATION_BUCKETS: &[f64] = &[
-    0.00025, 0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0,
-    30.0, 60.0,
+    0.00025, 0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 1.0, 1.05,
+    1.25, 1.5, 2.0, 2.5, 5.0, 10.0, 30.0, 60.0,
 ];
 
 const BLOCKING_WAIT_BUCKETS: &[f64] = &[
@@ -70,6 +70,10 @@ fn describe_metrics() {
         "gitmirror_xrpc_requests_total",
         "Total number of XRPC requests"
     );
+    metrics::describe_counter!(
+        "gitmirror_xrpc_rejected_total",
+        "XRPC requests refused at capacity"
+    );
     metrics::describe_histogram!(
         "gitmirror_xrpc_duration_seconds",
         "XRPC request duration in seconds"
@@ -80,7 +84,7 @@ fn describe_metrics() {
     );
     metrics::describe_gauge!(
         "gitmirror_blocking_queued",
-        "Tasks waiting for a thread on the blocking pool"
+        "Tasks waiting for a blocking pool slot or thread"
     );
     metrics::describe_gauge!(
         "gitmirror_blocking_running",
@@ -88,7 +92,7 @@ fn describe_metrics() {
     );
     metrics::describe_histogram!(
         "gitmirror_blocking_queue_wait_seconds",
-        "Time a task spent waiting for a blocking-pool thread"
+        "Time from joining the blocking queue to starting work"
     );
     metrics::describe_gauge!(
         "gitmirror_sync_repos",
@@ -177,73 +181,6 @@ fn record_memory() {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::field;
-
-    #[test]
-    fn field_matches_whole_key() {
-        let stat = "anon_thp 7\nanon 4096\nfile 8\n";
-        assert_eq!(field(stat, "anon"), Some(4096.0));
-        assert_eq!(field("RssAnon:\t  123 kB\n", "RssAnon:"), Some(123.0));
-        assert_eq!(field(stat, "shmem"), None);
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum BlockingKind {
-    Git,
-    Transport,
-}
-
-impl BlockingKind {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Git => "git",
-            Self::Transport => "transport",
-        }
-    }
-}
-
-struct RunningGuard(metrics::Gauge);
-
-impl Drop for RunningGuard {
-    fn drop(&mut self) {
-        self.0.decrement(1);
-    }
-}
-
-pub(crate) async fn blocking<T>(
-    kind: BlockingKind,
-    f: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, tokio::task::JoinError>
-where
-    T: Send + 'static,
-{
-    let kind = kind.as_str();
-    let queued_at = Instant::now();
-    let visibility = Visibility::current().as_str();
-    let queued = gauge!("gitmirror_blocking_queued", "kind" => kind, VISIBILITY => visibility);
-    queued.increment(1);
-
-    #[allow(clippy::disallowed_methods)]
-    tokio::task::spawn_blocking(VisibilityScope::carry_blocking(move || {
-        queued.decrement(1);
-        histogram!(
-            "gitmirror_blocking_queue_wait_seconds",
-            "kind" => kind,
-            VISIBILITY => visibility
-        )
-        .record(queued_at.elapsed().as_secs_f64());
-        let running =
-            gauge!("gitmirror_blocking_running", "kind" => kind, VISIBILITY => visibility);
-        running.increment(1);
-        let _running = RunningGuard(running);
-        f()
-    }))
-    .await
-}
-
 pub fn router() -> Router {
     Router::new().route("/metrics", get(metrics_handler))
 }
@@ -267,20 +204,18 @@ pub async fn metrics_handler() -> impl IntoResponse {
     }
 }
 
-struct InFlightGuard {
-    method: &'static str,
-    path: String,
+pub(crate) struct GaugeGuard(Gauge);
+
+impl GaugeGuard {
+    pub(crate) fn enter(gauge: Gauge) -> Self {
+        gauge.increment(1);
+        Self(gauge)
+    }
 }
 
-impl Drop for InFlightGuard {
+impl Drop for GaugeGuard {
     fn drop(&mut self) {
-        gauge!(
-            "gitmirror_xrpc_in_flight",
-            "method" => self.method,
-            "path" => self.path.clone(),
-            VISIBILITY => Visibility::Unknown.as_str()
-        )
-        .decrement(1);
+        self.0.decrement(1);
     }
 }
 
@@ -294,24 +229,19 @@ pub async fn metrics_middleware(request: Request<axum::body::Body>, next: Next) 
         method = %method,
         path = %path,
         repo = tracing::field::Empty,
-        base_repo = tracing::field::Empty,
         tangled.visibility = tracing::field::Empty,
+        base_repo = tracing::field::Empty,
         status = tracing::field::Empty,
         error = tracing::field::Empty,
         duration_ms = tracing::field::Empty,
     );
 
-    gauge!(
+    let _in_flight = GaugeGuard::enter(gauge!(
         "gitmirror_xrpc_in_flight",
         "method" => method,
         "path" => path.clone(),
         VISIBILITY => Visibility::Unknown.as_str()
-    )
-    .increment(1);
-    let _in_flight = InFlightGuard {
-        method,
-        path: path.clone(),
-    };
+    ));
 
     let scope = VisibilityScope::new(span.clone());
     let response = scope.run(next.run(request).instrument(span.clone())).await;
@@ -365,4 +295,17 @@ fn normalize_path(request: &Request<axum::body::Body>) -> String {
         .get::<MatchedPath>()
         .map(|matched| matched.as_str().to_string())
         .unwrap_or_else(|| "unknown".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::field;
+
+    #[test]
+    fn field_matches_whole_key() {
+        let stat = "anon_thp 7\nanon 4096\nfile 8\n";
+        assert_eq!(field(stat, "anon"), Some(4096.0));
+        assert_eq!(field("RssAnon:\t  123 kB\n", "RssAnon:"), Some(123.0));
+        assert_eq!(field(stat, "shmem"), None);
+    }
 }

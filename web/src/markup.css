@@ -179,6 +179,14 @@
 		@apply cursor-auto;
 	}
 
+	.markup-ticket img {
+		@apply max-h-[36rem] max-w-[min(100%,48rem)] object-contain object-left;
+	}
+
+	.markup-ticket img[height] {
+		@apply w-auto;
+	}
+
 	.markup table {
 		@apply block w-max max-w-full border-collapse overflow-x-auto;
 	}

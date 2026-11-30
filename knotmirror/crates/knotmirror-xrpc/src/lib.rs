@@ -1,4 +1,5 @@
-mod archive;
+mod blocking;
+mod canonical_path;
 mod committers;
 mod did_ext;
 mod diff;
@@ -6,28 +7,38 @@ mod error;
 mod format_patch;
 mod gate;
 mod git_transport;
+mod history;
 mod last_commit;
 mod merge;
 pub mod metrics;
 mod routes;
 mod sniff;
+#[cfg(test)]
+mod test_git;
+mod walk_cache;
 
 use std::{path::PathBuf, sync::Arc};
 
 use axum::{
     Router,
+    extract::{Request, State},
+    middleware::Next,
+    response::{IntoResponse as _, Response},
     routing::{MethodRouter, get, post},
 };
 use bobbin_runtime::{Clock, ReqwestHttp};
 use jacquard_axum::service_auth;
+use jacquard_common::types::string::DidService;
 use jacquard_identity::JacquardResolver;
 use knotmirror_git::layout::{Layout, PrivateLayout};
-use service_jwt::Token;
+use service_jwt::{Malformed, Token};
 use tangled_axum::atproto::{AtprotoService, AuthError, ClaimsPolicy, Method, Verified};
-use tokio::sync::mpsc;
+use tokio::sync::{Semaphore, mpsc};
 
+use crate::blocking::BlockingPool;
 use crate::committers::Committers;
 pub use crate::committers::Deliberi;
+use crate::error::XrpcError;
 use crate::routes::proxy::Proxy;
 pub use knotmirror_types::ServiceSigner;
 use knotmirror_types::{NotifyClient, PrivateNotice};
@@ -36,6 +47,9 @@ pub(crate) type Directory = JacquardResolver<ReqwestHttp>;
 
 #[derive(Clone)]
 pub struct AppState {
+    requests: Arc<Semaphore>,
+    spools: Arc<Semaphore>,
+    pub(crate) blocking: BlockingPool,
     pub(crate) db: knotmirror_db::Db,
     pub(crate) layout: Arc<Layout>,
     pub(crate) private: gate::PrivateRepos,
@@ -44,6 +58,7 @@ pub struct AppState {
     pub(crate) knot_policy: KnotPolicy,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) stats: Arc<diff::StatCache>,
+    pub(crate) walks: Arc<walk_cache::WalkCache>,
     #[allow(unused)]
     pub(crate) redis: Option<deadpool_redis::Pool>,
     pub(crate) max_blob_bytes: u64,
@@ -68,7 +83,11 @@ impl AppState {
         max_archive_bytes: u64,
     ) -> Self {
         let layout = Arc::new(Layout::new((*repo_base).clone()));
+        let cores = std::thread::available_parallelism().map_or(1, usize::from);
         Self {
+            requests: Arc::new(Semaphore::new(2 * cores)),
+            spools: Arc::new(Semaphore::new(8)),
+            blocking: BlockingPool::new(cores + cores.div_ceil(2)),
             db,
             layout,
             private: gate::PrivateRepos::default(),
@@ -77,6 +96,8 @@ impl AppState {
             knot_policy,
             clock,
             stats: Arc::default(),
+            // reserve half the request slots for reads that don't wait on a walk
+            walks: Arc::new(walk_cache::WalkCache::new(cores)),
             redis,
             max_blob_bytes,
             max_archive_bytes,
@@ -140,13 +161,34 @@ impl AtprotoService for AppState {
         self.service_auth.resolver()
     }
 
-    async fn verify_claims(&self, token: &Token) -> Result<Verified, AuthError> {
-        // handlers check aud and lxm because git writes use knot-aimed push tokens
-        ClaimsPolicy::from(&self.service_auth)
-            .skip_audience()
-            .check(token, Method::Any, self.clock.now_unix_micros())
+    async fn verify_claims(
+        &self,
+        token: &Token,
+        route: Option<&str>,
+    ) -> Result<Verified<'_>, AuthError> {
+        let route = route.ok_or(AuthError::InvalidHeader)?;
+        let policy = ClaimsPolicy::from(&self.service_auth);
+        let (policy, method) = match route {
+            "sh.tangled.git.mergeCommit"
+            | "org.tangled.temp.git.deleteBranch"
+            | "org.tangled.temp.git.syncFork" => {
+                DidService::new(token.unverified().aud.as_str())
+                    .map_err(|_| Malformed::Claim("aud"))?;
+                (policy.skip_audience(), routes::git::PUSH_NSID)
+            }
+            _ => (policy, route),
+        };
+        policy
+            .check(token, Method::Is(method), self.clock.now_unix_micros())
             .await
     }
+}
+
+async fn admit(State(slots): State<Arc<Semaphore>>, request: Request, next: Next) -> Response {
+    let Ok(_slot) = slots.try_acquire() else {
+        return XrpcError::Busy("requests").into_response();
+    };
+    next.run(request).await
 }
 
 #[rustfmt::skip]
@@ -180,15 +222,21 @@ fn xrpc_routes() -> Vec<(&'static str, MethodRouter<AppState>)> {
 }
 
 pub fn router(state: AppState) -> Router {
-    let router = xrpc_routes().into_iter().fold(
-        Router::new().route("/.well-known/did.json", get(routes::activity::did_document)),
-        |router, (nsid, handler)| router.route(&format!("/xrpc/{nsid}"), handler),
-    );
+    let router = xrpc_routes()
+        .into_iter()
+        .fold(Router::new(), |router, (nsid, handler)| {
+            router.route(&format!("/xrpc/{nsid}"), handler)
+        });
     let router = match state.proxy {
         Some(_) => routes::proxy::routes(router),
         None => router,
     };
     router
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.requests.clone(),
+            admit,
+        ))
+        .route("/.well-known/did.json", get(routes::activity::did_document))
         .layer(axum::middleware::from_fn(gate::no_store_private))
         .layer(axum::middleware::from_fn(metrics::metrics_middleware))
         .with_state(state)

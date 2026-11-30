@@ -115,13 +115,12 @@ impl File {
         }
 
         let window = (self.data_len() - pack_offset).min(self.hash_len + 32);
-        let mut header = vec![0u8; window];
-        self.read_exact_at(pack_offset, &mut header).map_err(|_| {
-            data::entry::decode::Error::Corrupt {
+        let mut header = [0u8; 32 + 32];
+        self.read_exact_at(pack_offset, &mut header[..window])
+            .map_err(|_| data::entry::decode::Error::Corrupt {
                 message: "failed to read entry header from pack data",
-            }
-        })?;
-        data::Entry::from_bytes(&header, offset, self.hash_len)
+            })?;
+        data::Entry::from_bytes(&header[..window], offset, self.hash_len)
     }
 
     /// Decompress the object expected at the given data offset, sans pack header. This information is only

@@ -86,9 +86,26 @@ impl std::ops::Deref for Repo {
     }
 }
 
-pub(crate) enum Source<'a> {
-    Public(&'a Layout),
-    Private(&'a PrivateLayout),
+#[derive(Clone)]
+pub(crate) enum Source {
+    Public(Arc<Layout>),
+    Private(PrivateSource),
+}
+
+#[derive(Clone)]
+pub(crate) struct PrivateSource {
+    layout: Arc<PrivateLayout>,
+    repo: Did,
+    watch: Watch,
+}
+
+impl PrivateSource {
+    fn layout_for(&self, repo: &Did) -> Result<&PrivateLayout, XrpcError> {
+        if &self.repo != repo || !self.watch.live() {
+            return Err(not_found("no such repo"));
+        }
+        Ok(&self.layout)
+    }
 }
 
 fn not_found(detail: impl ToString) -> XrpcError {
@@ -98,6 +115,7 @@ fn not_found(detail: impl ToString) -> XrpcError {
 }
 
 /// a private stream checks this between chunks, and a lapsed or revoked lease ends it
+#[derive(Clone)]
 pub(crate) struct Watch {
     lease: Lease,
     clock: Arc<dyn bobbin_runtime::Clock>,
@@ -109,43 +127,48 @@ impl Watch {
     }
 }
 
-impl Source<'_> {
-    pub(crate) fn watch(&self, repo: &Did, state: &AppState) -> Option<Watch> {
+impl Source {
+    pub(crate) fn watch(&self) -> Option<Watch> {
         match self {
             Self::Public(_) => None,
-            Self::Private(layout) => Some(Watch {
-                lease: layout.lease(repo).unwrap_or_else(Lease::ended),
-                clock: state.clock.clone(),
-            }),
+            Self::Private(source) => Some(source.watch.clone()),
         }
     }
 
-    pub(crate) fn repo_path(&self, repo: &Did) -> PathBuf {
-        match self {
+    pub(crate) fn repo_path(&self, repo: &Did) -> Result<PathBuf, XrpcError> {
+        Ok(match self {
             Self::Public(layout) => layout.repo_path(repo),
-            Self::Private(layout) => layout.repo_path(repo),
+            Self::Private(source) => source.layout_for(repo)?.repo_path(repo),
+        })
+    }
+
+    pub(crate) fn open_knot(&self, repo: &Did) -> Result<knot_git::Repo, XrpcError> {
+        knot_git::Repo::open(self.repo_path(repo)?)
+            .inspect(|_| self.resolve_visibility())
+            .map_err(not_found)
+    }
+
+    fn resolve_visibility(&self) {
+        if matches!(self, Self::Public(_)) {
+            Visibility::Public.resolve();
         }
     }
 
     pub(crate) fn open(&self, repo: &Did) -> Result<gix::Repository, XrpcError> {
         match self {
             Self::Public(layout) => layout.open(repo).inspect(|_| Visibility::Public.resolve()),
-            Self::Private(layout) => layout.open(repo),
+            Self::Private(source) => source.layout_for(repo)?.open(repo),
         }
         .map_err(not_found)
     }
 
     pub(crate) fn open_capped(&self, repo: &Did, limit: u64) -> Result<gix::Repository, XrpcError> {
         gix::open_opts(
-            self.repo_path(repo),
+            self.repo_path(repo)?,
             gix::open::Options::default()
                 .config_overrides([format!("gitoxide.objects.allocLimit={limit}")]),
         )
-        .inspect(|_| {
-            if matches!(self, Self::Public(_)) {
-                Visibility::Public.resolve();
-            }
-        })
+        .inspect(|_| self.resolve_visibility())
         .map_err(not_found)
     }
 
@@ -156,33 +179,21 @@ impl Source<'_> {
                 Visibility::Public.resolve();
                 Ok(scratch)
             }
-            (Self::Private(layout), [repo, rest @ ..])
+            (Self::Private(source), [repo, rest @ ..])
                 if rest.iter().all(|other| other == repo) =>
             {
-                Ok(layout.open_scratch(repo)?)
+                Ok(source.layout_for(repo)?.open_scratch(repo)?)
             }
             (Self::Private(_), _) => Err(not_found("no such repo")),
         }
     }
 
     pub(crate) fn open_repos(&self, repos: &[&Did]) -> Result<Repo, XrpcError> {
-        let span = tracing::Span::current();
         match (self, repos) {
-            (_, [repo]) => {
-                span.record("repo", repo.as_str());
-                self.open(repo).map(Repo::Plain)
-            }
-            (Self::Private(_), [repo, other]) if repo == other => {
-                span.record("repo", repo.as_str());
-                self.open(repo).map(Repo::Plain)
-            }
-            // the gate never gives a private source two different repos
+            (_, [repo]) => self.open(repo).map(Repo::Plain),
+            (Self::Private(_), [repo, other]) if repo == other => self.open(repo).map(Repo::Plain),
             (Self::Private(_), _) => Err(not_found("no such repo")),
-            (Self::Public(_), [repo, other]) => {
-                span.record("repo", repo.as_str());
-                span.record("base_repo", other.as_str());
-                self.open_scratch(repos).map(Repo::Scratch)
-            }
+            (Self::Public(_), [_, _]) => self.open_scratch(repos).map(Repo::Scratch),
             (Self::Public(_), _) => Err(XrpcError::InvalidRequest(
                 "repos must name one or two repositories".to_owned(),
             )),
@@ -254,38 +265,47 @@ impl FromRequestParts<AppState> for Reader {
 }
 
 impl Reader {
-    pub(crate) async fn source<'a>(&self, state: &'a AppState, repos: &[&Did]) -> Source<'a> {
+    pub(crate) async fn source(&self, state: &AppState, repos: &[&Did]) -> Source {
         self.source_at(state, repos, None).await
     }
 
     /// an archive link is only tried with a rev, and must point to that rev.
     /// a write link points to none
-    pub(crate) async fn source_at<'a>(
+    pub(crate) async fn source_at(
         &self,
-        state: &'a AppState,
+        state: &AppState,
         repos: &[&Did],
         rev: Option<&str>,
-    ) -> Source<'a> {
+    ) -> Source {
         // a mixed pair reads from the public layout, where a private repo is missing
-        let Some((repo, private)) = (match (repos, state.private.layout()) {
+        let Some((repo, private)) = (match (repos, state.private.0.as_ref()) {
             ([repo, rest @ ..], Some(private)) if rest.iter().all(|other| other == repo) => {
                 Some((*repo, private))
             }
             _ => None,
         }) else {
-            return Source::Public(&state.layout);
+            return Source::Public(state.layout.clone());
         };
         // check tokens before leased/exists so private and missing repos spend the same work
         let Some(touched) = self.admitted(state, repo, rev).await else {
-            return Source::Public(&state.layout);
+            return Source::Public(state.layout.clone());
         };
-        if private.leased(repo, now(state.clock.as_ref())) {
+        if let Some(lease) = private.lease(repo)
+            && lease.live(now(state.clock.as_ref()))
+        {
             Visibility::Private.resolve();
             if private.repo_path(repo).exists() && touched.touch() {
-                return Source::Private(private);
+                return Source::Private(PrivateSource {
+                    layout: private.clone(),
+                    repo: repo.clone(),
+                    watch: Watch {
+                        lease,
+                        clock: state.clock.clone(),
+                    },
+                });
             }
         }
-        Source::Public(&state.layout)
+        Source::Public(state.layout.clone())
     }
 
     // nobody gets in without the marker, because the answer couldn't be made no-store
@@ -341,23 +361,23 @@ async fn accepts(
     if !bound_to(token, now, needs_ref, repo, rev) {
         return false;
     }
+    let admission = if WRITES.contains(&method) {
+        proxy.check_claims(token, method).await
+    } else {
+        ClaimsPolicy::from(&state.service_auth)
+            .check(token, Method::Is(method), state.clock.now_unix_micros())
+            .await
+    };
+    let Ok(admission) = admission else {
+        return false;
+    };
     let Ok(issuer) = Did::new_owned(&claims.iss) else {
         return false;
     };
     let Ok(key) = resolve_signing_key(state.resolver(), &issuer).await else {
         return false;
     };
-    if token.verify(&key).is_err() {
-        return false;
-    }
-    // proxy.admit checks jti once on writes. reads skip replay because browsers retry archive links
-    match WRITES.contains(&method) {
-        true => proxy.admit(token, method).await.is_ok(),
-        false => ClaimsPolicy::from(&state.service_auth)
-            .check(token, Method::Is(method), state.clock.now_unix_micros())
-            .await
-            .is_ok(),
-    }
+    token.verify(&key).is_ok() && admission.record().await.is_ok()
 }
 
 fn bound_to(token: &Token, now: i64, needs_ref: bool, repo: &Did, rev: Option<&str>) -> bool {
@@ -904,6 +924,85 @@ mod tests {
                 "{label}: {rendered}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn overload_refuses_public_reads_and_private_proxy_routes_before_auth() {
+        let blob = "org.tangled.temp.git.getBlob";
+        let proxy = "com.atproto.repo.getRecord";
+        let w = world_listing(true, &[blob, proxy]).await;
+        let proxy_token = w.bobbin.sign(&w.bobbin.claims(&w.mirror.did, proxy));
+        let private_token = w.token(&w.bobbin, blob, PRIVATE);
+        let public_params = [("repo", PUBLIC.into()), ("path", "file.txt".into())];
+        let private_params = [("repo", PRIVATE.into()), ("path", "file.txt".into())];
+        let mut slots = Vec::new();
+        while let Ok(slot) = w.state.requests.try_acquire() {
+            slots.push(slot);
+        }
+        for (method, params, token) in [
+            (blob, public_params.as_slice(), None),
+            (
+                blob,
+                private_params.as_slice(),
+                Some(private_token.as_str()),
+            ),
+            (proxy, [].as_slice(), Some(proxy_token.as_str())),
+        ] {
+            let response = w.ask(method, params, token).await;
+            assert_eq!(
+                response.status,
+                StatusCode::TOO_MANY_REQUESTS,
+                "{method}: {response:?}"
+            );
+            assert_eq!(
+                response.headers.get("retry-after").map(String::as_str),
+                Some("2")
+            );
+        }
+        assert_eq!(w.plc_lookups.load(Ordering::SeqCst), 0);
+        drop(slots);
+        assert_eq!(
+            w.ask(blob, &public_params, None).await.status,
+            StatusCode::OK
+        );
+        let private = w.ask(blob, &private_params, Some(&private_token)).await;
+        assert_eq!(private.status, StatusCode::OK);
+        assert!(private.no_store());
+        let forwarded = w.ask(proxy, &[], Some(&proxy_token)).await;
+        assert_eq!(forwarded.status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn invalid_claims_do_not_resolve_the_issuer() {
+        let w = world(true).await;
+        let blob = "org.tangled.temp.git.getBlob";
+        let gated = [("repo", PRIVATE.into()), ("path", "file.txt".into())];
+        for (audience, method, expired) in [
+            (&w.stranger.did, blob, false),
+            (&w.mirror.did, "com.atproto.repo.getRecord", false),
+            (&w.mirror.did, blob, true),
+        ] {
+            let mut claims = w.bobbin.claims(audience, method);
+            if expired {
+                claims["exp"] = json!(now() - 1);
+            }
+            claims[names::REPOS] = json!([PRIVATE]);
+            let token = w.bobbin.sign(&claims);
+            assert_eq!(
+                w.ask(blob, &gated, Some(&token)).await.status,
+                StatusCode::NOT_FOUND
+            );
+        }
+        for route in [MERGE, DELETE, "org.tangled.temp.git.syncFork"] {
+            for (aud, method) in [(w.mirror.did.as_str(), route), ("bad-audience", PUSH)] {
+                let token = w.owner.sign(&w.owner.claims(aud, method));
+                assert_eq!(
+                    post(&w, route, &json!({}), &token, None).await.status,
+                    StatusCode::UNAUTHORIZED
+                );
+            }
+        }
+        assert_eq!(w.plc_lookups.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test]

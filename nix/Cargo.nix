@@ -703,6 +703,16 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
+    "netguard" = rec {
+      packageId = "netguard";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "netguard";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
     "service-jwt" = rec {
       packageId = "service-jwt";
       build = internal.buildRustCrateWithFeatures {
@@ -3427,6 +3437,11 @@ rec {
             packageId = "ftree";
           }
           {
+            name = "hashbrown";
+            packageId = "hashbrown 0.17.1";
+            usesDefaultFeatures = false;
+          }
+          {
             name = "itertools";
             packageId = "itertools 0.14.0";
           }
@@ -3781,6 +3796,10 @@ rec {
             packageId = "bobbin-knot-proxy";
           }
           {
+            name = "bobbin-types";
+            packageId = "bobbin-types";
+          }
+          {
             name = "futures";
             packageId = "futures";
           }
@@ -4040,6 +4059,10 @@ rec {
             packageId = "jacquard-common";
           }
           {
+            name = "netguard";
+            packageId = "netguard";
+          }
+          {
             name = "opentelemetry";
             packageId = "opentelemetry";
             optional = true;
@@ -4142,6 +4165,7 @@ rec {
           {
             name = "tantivy";
             packageId = "tantivy";
+            features = [ "zstd-compression" ];
           }
           {
             name = "tantivy-fst";
@@ -4178,6 +4202,10 @@ rec {
             name = "gix-hash";
             packageId = "gix-hash";
             features = [ "sha1" "sha256" ];
+          }
+          {
+            name = "tempfile";
+            packageId = "tempfile";
           }
           {
             name = "tokio";
@@ -4414,6 +4442,10 @@ rec {
             features = [ "serde" ];
           }
           {
+            name = "cid";
+            packageId = "cid";
+          }
+          {
             name = "futures";
             packageId = "futures";
           }
@@ -4446,6 +4478,14 @@ rec {
             features = [ "derive" ];
           }
           {
+            name = "serde_bytes";
+            packageId = "serde_bytes";
+          }
+          {
+            name = "serde_ipld_dagcbor";
+            packageId = "serde_ipld_dagcbor";
+          }
+          {
             name = "serde_json";
             packageId = "serde_json";
             features = [ "raw_value" ];
@@ -4453,6 +4493,10 @@ rec {
           {
             name = "service-jwt";
             packageId = "service-jwt";
+          }
+          {
+            name = "sha2";
+            packageId = "sha2 0.11.0";
           }
           {
             name = "thiserror";
@@ -4471,6 +4515,10 @@ rec {
           {
             name = "tracing";
             packageId = "tracing";
+          }
+          {
+            name = "unsigned-varint";
+            packageId = "unsigned-varint 0.8.0";
           }
           {
             name = "url";
@@ -4503,8 +4551,37 @@ rec {
         libName = "bobbin_testkit";
         dependencies = [
           {
+            name = "cid";
+            packageId = "cid";
+          }
+          {
+            name = "iroh-car";
+            packageId = "iroh-car";
+          }
+          {
             name = "jacquard-common";
             packageId = "jacquard-common";
+          }
+          {
+            name = "serde";
+            packageId = "serde";
+            features = [ "derive" ];
+          }
+          {
+            name = "serde_bytes";
+            packageId = "serde_bytes";
+          }
+          {
+            name = "serde_ipld_dagcbor";
+            packageId = "serde_ipld_dagcbor";
+          }
+          {
+            name = "sha2";
+            packageId = "sha2 0.11.0";
+          }
+          {
+            name = "unsigned-varint";
+            packageId = "unsigned-varint 0.8.0";
           }
         ];
 
@@ -4523,6 +4600,14 @@ rec {
           {
             name = "cid";
             packageId = "cid";
+          }
+          {
+            name = "data-encoding";
+            packageId = "data-encoding";
+          }
+          {
+            name = "data-encoding-macro";
+            packageId = "data-encoding-macro";
           }
           {
             name = "jacquard-common";
@@ -18670,6 +18755,10 @@ rec {
             packageId = "http";
           }
           {
+            name = "httpdate";
+            packageId = "httpdate";
+          }
+          {
             name = "k256";
             packageId = "k256";
             features = [ "ecdsa" ];
@@ -20170,6 +20259,10 @@ rec {
         libName = "knot_reads";
         dependencies = [
           {
+            name = "fixedbitset";
+            packageId = "fixedbitset";
+          }
+          {
             name = "gix-actor";
             packageId = "gix-actor";
           }
@@ -20460,6 +20553,10 @@ rec {
           {
             name = "knot-types";
             packageId = "knot-types";
+          }
+          {
+            name = "netguard";
+            packageId = "netguard";
           }
           {
             name = "reqwest";
@@ -21461,6 +21558,11 @@ rec {
             features = [ "ecdsa" ];
           }
           {
+            name = "knot-cob";
+            packageId = "knot-cob";
+            features = [ "instrument" ];
+          }
+          {
             name = "knot-config";
             packageId = "knot-config";
           }
@@ -22323,10 +22425,6 @@ rec {
             features = [ "parallel" "blob-diff" "blame" "merge" "sha1" "sha256" "revision" "tree-editor" "worktree-stream" ];
           }
           {
-            name = "gix-archive";
-            packageId = "gix-archive";
-          }
-          {
             name = "gix-pack";
             packageId = "gix-pack";
             usesDefaultFeatures = false;
@@ -22374,6 +22472,10 @@ rec {
           {
             name = "knot-langs";
             packageId = "knot-langs";
+          }
+          {
+            name = "knot-reads";
+            packageId = "knot-reads";
           }
           {
             name = "knot-types";
@@ -22461,7 +22563,12 @@ rec {
           {
             name = "tokio";
             packageId = "tokio";
-            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "net" "rt-multi-thread" "sync" "time" ];
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "fs" "net" "rt-multi-thread" "sync" "time" ];
+          }
+          {
+            name = "tokio-util";
+            packageId = "tokio-util";
+            features = [ "rt" "io" ];
           }
           {
             name = "tracing";
@@ -24205,6 +24312,31 @@ rec {
           {
             name = "cfg_aliases";
             packageId = "cfg_aliases";
+          }
+        ];
+
+      };
+      "netguard" = rec {
+        crateName = "netguard";
+        version = "0.0.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../crates/netguard; };
+        dependencies = [
+          {
+            name = "reqwest";
+            packageId = "reqwest 0.13.5";
+            usesDefaultFeatures = false;
+            features = [ "rustls" "http2" "json" "gzip" "stream" ];
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
+          }
+          {
+            name = "url";
+            packageId = "url";
+            features = [ "serde" ];
           }
         ];
 
@@ -34385,6 +34517,10 @@ rec {
         ];
         devDependencies = [
           {
+            name = "base64";
+            packageId = "base64 0.22.1";
+          }
+          {
             name = "chrono";
             packageId = "chrono";
             features = [ "serde" ];
@@ -34617,6 +34753,12 @@ rec {
             packageId = "winapi";
             target = { target, features }: (target."windows" or false);
           }
+          {
+            name = "zstd";
+            packageId = "zstd";
+            optional = true;
+            usesDefaultFeatures = false;
+          }
         ];
         devDependencies = [
           {
@@ -34646,7 +34788,7 @@ rec {
           "zstd" = [ "dep:zstd" ];
           "zstd-compression" = [ "zstd" ];
         };
-        resolvedDefaultFeatures = [ "columnar-zstd-compression" "default" "fs4" "lz4-compression" "lz4_flex" "memmap2" "mmap" "rust-stemmers" "stemmer" "stopwords" "tempfile" ];
+        resolvedDefaultFeatures = [ "columnar-zstd-compression" "default" "fs4" "lz4-compression" "lz4_flex" "memmap2" "mmap" "rust-stemmers" "stemmer" "stopwords" "tempfile" "zstd" "zstd-compression" ];
       };
       "tantivy-bitpacker" = rec {
         crateName = "tantivy-bitpacker";

@@ -29,6 +29,7 @@
 	import { setContext, type Snippet } from "svelte";
 	import { AUTH_KEY, type Auth } from "#lib/auth.svelte.ts";
 	import oauthMetadata from "#lib/oauth-client-metadata.ts";
+	import { STORYBOOK_BOBBIN_URL } from "./publicConfig.ts";
 
 	interface Props {
 		auth?: MockAuthParam;
@@ -38,7 +39,7 @@
 	let { auth: param, children }: Props = $props();
 
 	const failWith = "MockAuth: network request failed, this error is intentional.";
-	const bobbinUrl = "https://bobbin.example.test";
+	const bobbinUrl = STORYBOOK_BOBBIN_URL;
 
 	// the parameter is fixed for this story's lifetime, so a one-time snapshot is intended
 	// svelte-ignore state_referenced_locally

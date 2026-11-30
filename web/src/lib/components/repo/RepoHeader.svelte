@@ -1,5 +1,5 @@
 <script lang="ts">
-	import InlineMarkdown from "#lib/components/ui/InlineMarkdown.svelte";
+	import InlineMarkup from "#lib/components/ui/InlineMarkup.svelte";
 	import { resolve } from "$app/paths";
 	import GitFork from "$icon/git-fork";
 	import Globe from "$icon/globe";
@@ -12,14 +12,19 @@
 	import Bones from "#lib/components/ui/Bones.svelte";
 	import bonesLoadingprimitivesCount from "#lib/bones/bones-loadingprimitives--count.bones.json";
 	import StarButton from "#lib/components/repo/StarButton.svelte";
-	import type { KnotInfo, RepoCounts, RepoInfo, RepoSource } from "#lib/components/repo/types.ts";
+	import type {
+		KnotInfo,
+		RepoCounts,
+		RepoHeaderInfo,
+		RepoSource
+	} from "#lib/components/repo/types.ts";
 	import SubscribeButton from "#lib/components/repo/SubscribeButton.svelte";
 	import type { RepoAccess } from "#lib/api/access.ts";
 	import { ifPublic } from "#lib/api/public.ts";
 	import { formatCount } from "#lib/format.ts";
 	import { safeHref } from "#lib/safeHref.ts";
 	interface Props {
-		repo: RepoInfo;
+		repo: RepoHeaderInfo;
 		counts: RepoCounts | Promise<RepoCounts>;
 		access?: RepoAccess | Promise<RepoAccess>;
 		privateReposPreview?: boolean;
@@ -128,9 +133,9 @@
 
 	<div class="flex flex-col gap-xs">
 		<div class="flex flex-wrap items-center gap-x-md gap-y-2xs text-foreground-muted">
-			{#if repo.description}
+			{#if repo.displayDescription}
 				<span data-testid="repoDescription" class="wrap-anywhere"
-					><InlineMarkdown text={repo.description} /></span
+					><InlineMarkup html={repo.displayDescription.html} /></span
 				>
 			{/if}
 

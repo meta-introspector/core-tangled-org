@@ -1,5 +1,6 @@
 use axum::{
     Json,
+    http::{HeaderValue, header},
     response::{IntoResponse, Response},
 };
 use reqwest::StatusCode;
@@ -9,8 +10,9 @@ use tracing::error;
 #[derive(Clone, Copy)]
 pub(crate) struct ErrorKind(pub(crate) &'static str);
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum XrpcError {
+    Busy(&'static str),
     InvalidRequest(String),
     NotFound(String),
     RepoNotFound { detail: String },
@@ -19,6 +21,7 @@ pub(crate) enum XrpcError {
     NotIndexed { commit: String },
     EntryNotFound { path: String },
     PathNotFound { path: String },
+    NotATree { path: String },
     NoMergeBase { base: String, head: String },
     CompareError(String),
     FileNotFound { path: String },
@@ -26,9 +29,14 @@ pub(crate) enum XrpcError {
     BlobTooLarge { limit: u64 },
     ArchiveTooLarge { limit: u64 },
     PatchTooLarge { limit: usize },
+    PatchBytesTooLarge { limit: u64 },
     DiffTooLarge { limit: usize },
+    ComparisonTooLarge,
     BlameTimeout,
     DiffTimeout,
+    ListCommitsTimeout,
+    MergeBaseTimeout,
+    PatchTimeout,
     MergeConflict(Vec<String>),
     PushRejected(String),
     Unauthorized(String),
@@ -40,6 +48,14 @@ pub(crate) enum XrpcError {
 impl IntoResponse for XrpcError {
     fn into_response(self) -> Response {
         let (status, error, message) = match self {
+            Self::Busy(reason) => {
+                metrics::counter!("gitmirror_xrpc_rejected_total", "reason" => reason).increment(1);
+                (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "RateLimitExceeded",
+                    "mirror is busy, try again in a moment".to_owned(),
+                )
+            }
             Self::InvalidRequest(m) => (StatusCode::BAD_REQUEST, "InvalidRequest", m),
             Self::NotFound(m) => (StatusCode::NOT_FOUND, "NotFound", m),
             Self::RepoNotFound { detail } => {
@@ -78,6 +94,11 @@ impl IntoResponse for XrpcError {
                 "PathNotFound",
                 format!("path not found: {path}"),
             ),
+            Self::NotATree { path } => (
+                StatusCode::NOT_FOUND,
+                "NotATree",
+                format!("not a directory: {path}"),
+            ),
             Self::NoMergeBase { base, head } => (
                 StatusCode::NOT_FOUND,
                 "NoMergeBase",
@@ -111,6 +132,16 @@ impl IntoResponse for XrpcError {
                 "PatchTooLarge",
                 format!("patch is too large to serve, limit is {limit} commits"),
             ),
+            Self::PatchBytesTooLarge { limit } => (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "PatchTooLarge",
+                format!("patch is larger than {limit} bytes"),
+            ),
+            Self::ComparisonTooLarge => (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "DiffTooLarge",
+                "diff is too large to compare".into(),
+            ),
             Self::DiffTooLarge { limit } => (
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "DiffTooLarge",
@@ -130,6 +161,21 @@ impl IntoResponse for XrpcError {
                 StatusCode::GATEWAY_TIMEOUT,
                 "DiffTimeout",
                 "diff took too long to compute".to_owned(),
+            ),
+            Self::ListCommitsTimeout => (
+                StatusCode::GATEWAY_TIMEOUT,
+                "ListCommitsTimeout",
+                "listing commits took too long".to_owned(),
+            ),
+            Self::MergeBaseTimeout => (
+                StatusCode::GATEWAY_TIMEOUT,
+                "MergeBaseTimeout",
+                "finding the merge base took too long".to_owned(),
+            ),
+            Self::PatchTimeout => (
+                StatusCode::GATEWAY_TIMEOUT,
+                "PatchTimeout",
+                "creating the patch took too long".to_owned(),
             ),
             Self::MergeConflict(paths) => (
                 StatusCode::CONFLICT,
@@ -164,8 +210,21 @@ impl IntoResponse for XrpcError {
         };
         let mut response =
             (status, Json(json!({ "error": error, "message": message }))).into_response();
+        if status == StatusCode::TOO_MANY_REQUESTS {
+            let headers = response.headers_mut();
+            headers.insert(header::RETRY_AFTER, HeaderValue::from_static("2"));
+            headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        }
         response.extensions_mut().insert(ErrorKind(error));
         response
+    }
+}
+
+impl From<gix::open::Error> for XrpcError {
+    fn from(error: gix::open::Error) -> Self {
+        Self::RepoNotFound {
+            detail: error.to_string(),
+        }
     }
 }
 

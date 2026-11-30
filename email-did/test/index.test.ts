@@ -53,15 +53,30 @@ describe("email-did", () => {
     expect(kv.get).toHaveBeenCalledTimes(1);
   });
 
-  it("answers null for a store error instead of failing the batch", async () => {
+  it("reads only email keys within the normalized KV byte limit", async () => {
+    const max = `${"İ".repeat(170)}@x`;
+    const query = new URLSearchParams();
+    for (const key of ["__primary:a@b", "no-at", max, `${max}y`]) query.append("emails", key);
+    const { res, kv } = call(`?${query}`);
+    await expect((await res).json()).resolves.toEqual({ [max]: null });
+    expect(kv.get.mock.calls).toEqual([[max.toLowerCase()]]);
+  });
+
+  it("omits a failed lookup without losing authoritative misses or hits", async () => {
     const env = {
-      EMAIL_DID: { get: async () => { throw new Error("kv down"); } },
+      EMAIL_DID: {
+        get: async (key: string) => {
+          if (key === "a@b.com") throw new Error("kv down");
+          return key === "c@b.com" ? "did:plc:c" : null;
+        },
+      },
       EMAIL_DID_TOKEN: "s3cret",
     } as unknown as Env;
-    const request = new Request("https://x.test/?emails=a%40b.com&emails=c%40b.com", {
+    const request = new Request("https://x.test/?emails=a%40b.com&emails=c%40b.com&emails=d%40b.com", {
       headers: { authorization: "Bearer s3cret" },
     }) as Parameters<typeof worker.fetch>[0];
     const res = await worker.fetch(request, env);
-    await expect(res.json()).resolves.toEqual({ "a@b.com": null, "c@b.com": null });
+    expect(res.headers.get("x-email-did-authoritative-misses")).toBe("1");
+    await expect(res.json()).resolves.toEqual({ "c@b.com": "did:plc:c", "d@b.com": null });
   });
 });

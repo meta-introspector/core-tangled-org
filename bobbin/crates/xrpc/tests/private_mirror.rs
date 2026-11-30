@@ -924,6 +924,105 @@ async fn a_private_archive_redirect_names_its_repo_and_ref_and_is_no_store() {
 }
 
 #[tokio::test]
+async fn the_repo_view_of_a_private_repo_is_each_members_own() {
+    use wiremock::matchers::{path, query_param};
+
+    const REPO_VIEW: &str = "org.tangled.temp.repo.getRepoView";
+    const FORK: &str = "did:plc:spray";
+    let w = world().await;
+    for (did, handle) in [(OWNER, "nel.test"), (STRANGER, "squid.test")] {
+        Mock::given(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
+            .and(query_param("identifier", did))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({ "did": did, "handle": handle })),
+            )
+            .mount(&w.slingshot)
+            .await;
+    }
+    // the stranger's private fork of the private repo, shared with the private repo's owner
+    w.private.note_space(
+        Url::parse("https://knot.oyster.cafe").unwrap(),
+        &Did::new_owned(FORK).unwrap(),
+        None,
+    );
+    let manifest = "org.tangled.repo.manifest";
+    let collaborator = "org.tangled.graph.collaborator";
+    put_private(
+        &w.private,
+        FORK,
+        manifest,
+        "self",
+        json!({
+            "$type": manifest,
+            "declaration": { "owner": STRANGER, "name": "Rock-Pool" },
+            "source": { "$type": "org.tangled.repo.defs#sourceTangled", "did": PRIVATE },
+            "createdAt": "2026-11-10T00:00:00Z",
+        }),
+    );
+    put_private(
+        &w.private,
+        FORK,
+        collaborator,
+        OWNER,
+        json!({ "$type": collaborator, "createdAt": "2026-11-10T00:00:00Z" }),
+    );
+    w.private.claim(
+        &Did::new_owned(FORK).unwrap(),
+        Did::new_owned(STRANGER).unwrap(),
+        "rock-pool".into(),
+    );
+    async fn view(w: &World, viewer: &ServiceSigner) -> Value {
+        let query = format!(
+            "owner={STRANGER}&name=rock-pool&viewer={}",
+            viewer.did().as_str()
+        );
+        let response = w.get(REPO_VIEW, &query, Some(viewer)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        serde_json::from_slice(&body).unwrap()
+    }
+
+    let member = view(&w, &w.owner).await;
+    assert_eq!(member["public"], json!(false), "{member}");
+    assert_eq!(member["complete"], json!(true), "{member}");
+    assert_eq!(member["viewer"]["role"], json!("collaborator"), "{member}");
+    assert_eq!(
+        member["source"],
+        json!({ "ownerHandle": "nel.test", "name": "Shell-Cove" })
+    );
+
+    let fork_owner = view(&w, &w.stranger).await;
+    assert_eq!(fork_owner["viewer"]["role"], json!("owner"), "{fork_owner}");
+    assert_eq!(fork_owner["complete"], json!(true), "{fork_owner}");
+    assert!(fork_owner.get("source").is_none(), "{fork_owner}");
+
+    let source = w
+        .get(
+            REPO_VIEW,
+            &format!("owner={OWNER}&name=shell-cove&viewer={HELPER}"),
+            Some(&w.owner),
+        )
+        .await;
+    let body = to_bytes(source.into_body(), 1 << 20).await.unwrap();
+    let source: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(
+        source["counts"],
+        json!({ "stars": 0, "issues": 1, "pulls": 1, "forks": 1 }),
+        "{source}"
+    );
+    assert!(source.get("viewer").is_none(), "{source}");
+
+    let unknown = w
+        .get(REPO_VIEW, &format!("owner={STRANGER}&name=nope"), None)
+        .await;
+    let hidden = w
+        .get(REPO_VIEW, &format!("owner={STRANGER}&name=rock-pool"), None)
+        .await;
+    assert_eq!(hidden.status(), StatusCode::NOT_FOUND);
+    assert_eq!(snapshot(hidden, FORK).await, snapshot(unknown, FORK).await);
+}
+
+#[tokio::test]
 async fn a_public_archive_redirect_carries_no_token() {
     let w = world().await;
     let query = format!("repo={PUBLIC}&ref={COMMIT}&prefix=x");

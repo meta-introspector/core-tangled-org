@@ -52,6 +52,7 @@ type SafeConnectProxy struct {
 	resolver     IPResolver
 	dialer       OutboundDialer
 	allowPrivate bool
+	anyPort      bool
 	server       *http.Server
 	listener     net.Listener
 	addr         string
@@ -75,6 +76,13 @@ func NewSafeConnectProxy(resolver IPResolver, dialer OutboundDialer, allowPrivat
 		allowPrivate: allowPrivate,
 		active:       make(map[net.Conn]struct{}),
 	}
+	return p
+}
+
+// AnyPort lets it dial any port on a public address. the migrator keeps 443 because its
+// sources are forges, but a self-hosted knot can serve https anywhere
+func (p *SafeConnectProxy) AnyPort() *SafeConnectProxy {
+	p.anyPort = true
 	return p
 }
 
@@ -155,7 +163,7 @@ func (p *SafeConnectProxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		port = "443"
 	}
 
-	if port != "443" {
+	if port != "443" && !p.anyPort {
 		http.Error(w, "Forbidden: only port 443 is permitted", http.StatusForbidden)
 		return
 	}

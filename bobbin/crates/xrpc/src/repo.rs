@@ -11,6 +11,7 @@ use crate::{
     AppState, Seen, XrpcError, authors, fetch,
     view::{self, build_profile_basic, build_repo_view_basic},
 };
+use bobbin_types::record::RecordBody;
 use bobbin_types::{
     edges::ticket_editor,
     ids::owner_did_from_aturi,
@@ -66,21 +67,32 @@ async fn repo_view(
     };
     let owner = manifest.declaration.owner.clone();
     Ok((
-        get_repo_by_name::GetRepoByNameOutput {
-            uri: body.uri.clone(),
-            cid: Some(body.cid.clone()),
-            value: to_data(&manifest).map_err(|e| XrpcError::Internal(e.to_string()))?,
-            knot: knot.map(Into::into),
-            git: refs.map(|refs| GitInfo {
-                default_branch: refs.default_branch,
-                is_empty: refs.refs.is_empty(),
-                languages: repo_languages(state, repo_did),
-                extra_data: Default::default(),
-            }),
-            extra_data: Default::default(),
-        },
+        repo_name_output(state, repo_did, &body, &manifest, knot, refs)?,
         owner,
     ))
+}
+
+pub(super) fn repo_name_output(
+    state: &AppState,
+    repo_did: &Did,
+    body: &RecordBody,
+    manifest: &Manifest,
+    knot: Option<String>,
+    refs: Option<Refs>,
+) -> Result<get_repo_by_name::GetRepoByNameOutput, XrpcError> {
+    Ok(get_repo_by_name::GetRepoByNameOutput {
+        uri: body.uri.clone(),
+        cid: Some(body.cid.clone()),
+        value: to_data(manifest).map_err(|e| XrpcError::Internal(e.to_string()))?,
+        knot: knot.map(Into::into),
+        git: refs.map(|refs| GitInfo {
+            default_branch: refs.default_branch,
+            is_empty: refs.refs.is_empty(),
+            languages: repo_languages(state, repo_did),
+            extra_data: Default::default(),
+        }),
+        extra_data: Default::default(),
+    })
 }
 
 #[derive(Serialize)]
@@ -135,7 +147,7 @@ async fn actor_doc(
         .identity
         .resolve_minidoc(identifier)
         .await
-        .map_err(crate::identity_error)
+        .map_err(XrpcError::from)
 }
 
 fn catalogued_repo(state: &AppState, did: &Did<DefaultStr>) -> bool {

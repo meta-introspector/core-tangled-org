@@ -7,7 +7,6 @@
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { repoKey, type RepoCardData } from "#lib/components/profile/types.ts";
-	import RepoCard from "#lib/components/repo/RepoCard.svelte";
 	import { searchRepos, type RepoSearchOutcome } from "#lib/components/search/repoSearch.ts";
 	import {
 		QUICK_SEARCH_DELAY,
@@ -37,6 +36,8 @@
 	let activeIndex = $state(-1);
 	let outcome = $state<{ query: string; result: RepoSearchOutcome } | null>(null);
 	let input = $state<HTMLInputElement>();
+	let repoCard =
+		$state.raw<Promise<typeof import("#lib/components/repo/RepoCard.svelte") | null>>();
 
 	const query = $derived(value.trim());
 	const items = $derived(outcome?.result.result?.items ?? []);
@@ -58,6 +59,10 @@
 		loading = true;
 		let stale = false;
 		const timer = setTimeout(async () => {
+			repoCard ??= import("#lib/components/repo/RepoCard.svelte").catch(() => {
+				repoCard = undefined;
+				return null;
+			});
 			const result = await searchRepos(createBobbinClient({ serviceUrl: auth.bobbinUrl }), {
 				q,
 				viewerDid: auth.currentDid ?? undefined,
@@ -177,15 +182,23 @@
 							{onkeydown}
 							onpointermove={() => (activeIndex = index)}
 						>
-							<RepoCard
-								{repo}
-								starButton={false}
-								links={false}
-								border={false}
-								background={false}
-								padding="none"
-								class="w-full"
-							/>
+							{#await repoCard}
+								{repo.ownerHandle}/{repo.name}
+							{:then card}
+								{#if card}
+									<card.default
+										{repo}
+										starButton={false}
+										links={false}
+										border={false}
+										background={false}
+										padding="none"
+										class="w-full"
+									/>
+								{:else}
+									{repo.ownerHandle}/{repo.name}
+								{/if}
+							{/await}
 						</div>
 					{/each}
 				</div>

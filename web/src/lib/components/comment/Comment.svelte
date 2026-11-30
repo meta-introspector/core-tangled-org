@@ -55,6 +55,7 @@
 	import Reactions from "#lib/components/reaction/Reactions.svelte";
 	import Markup from "#lib/components/ui/Markup.svelte";
 	import type { MarkupContext } from "#lib/markup/paths.ts";
+	import type { MarkdownMention } from "#lib/markup/mentions.ts";
 	import type { ReactionGroup } from "#lib/components/reaction/reactions.ts";
 
 	interface Props {
@@ -65,6 +66,7 @@
 		createdAt: string;
 		anchor?: string;
 		body: string;
+		mentions?: MarkdownMention[];
 		markup: MarkupContext;
 		variant?: CommentVariants["variant"];
 		deleted?: boolean;
@@ -86,6 +88,7 @@
 		createdAt,
 		anchor,
 		body,
+		mentions,
 		markup,
 		variant = "top",
 		deleted = false,
@@ -172,6 +175,7 @@
 			{:else}
 				<Markup
 					source={body}
+					{mentions}
 					ctx={markup}
 					tag="article"
 					data-testid="commentBody"

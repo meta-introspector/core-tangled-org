@@ -3,8 +3,11 @@ import { regressions } from "#lib/testing/pbt.ts";
 import { createRawSnippet, type Component } from "svelte";
 import { render } from "svelte/server";
 import { expect, it, vi } from "vitest";
+import { NO_ACCESS } from "#lib/api/access.ts";
+import { getPublicConfig } from "#lib/server/config.ts";
 import { AUTH_KEY, type Auth } from "#lib/auth.svelte.ts";
-import type { RepoInfo } from "#lib/components/repo/types.ts";
+import type { RepoHeaderInfo } from "#lib/components/repo/types.ts";
+import { renderInline } from "#lib/markup/inline.ts";
 import RootError from "#routes/+error.svelte";
 import { load as loadRepo } from "./+layout.server.ts";
 import Layout from "./+layout@.svelte";
@@ -99,13 +102,19 @@ const head = async (surface: Surface, isPrivate: boolean, noindex: boolean, mark
 		description: `${marker} child summary`,
 		image: `https://ogre.test/${marker}-child-card`
 	};
-	const repo = {
+	const description = `${marker} notes`;
+	const repo: RepoHeaderInfo = {
+		uri: "at://did:plc:repoproof/org.tangled.repo.manifest/self",
+		rkey: marker,
+		ownerDid: "did:plc:alice",
 		ownerHandle: "alice.test",
+		knot: "knot.test",
 		name: marker,
-		description: `${marker} notes`,
+		description,
+		displayDescription: { html: renderInline(description), text: description },
 		repoDid: "did:plc:repoproof",
 		private: isPrivate
-	} satisfies Partial<RepoInfo>;
+	};
 	const context = new Map([[AUTH_KEY, { agent: null } as unknown as Auth]]);
 	const data = {
 		repo,
@@ -118,7 +127,24 @@ const head = async (surface: Surface, isPrivate: boolean, noindex: boolean, mark
 		surface.child && (await render(surface.child, { props: { data: data as never }, context }));
 	const { head } = await render(Layout, {
 		props: {
-			data: { repo, counts: null, featurePreviews: [] },
+			data: {
+				repo,
+				counts: { stars: 0, issues: 0, pulls: 0, forks: 0 },
+				publicConfig: getPublicConfig(),
+				featurePreviews: [],
+				viewer: null,
+				auth: null,
+				viewerAccess: NO_ACCESS,
+				viewerStarRkey: null,
+				viewerSubscriptionRkey: null,
+				source: null,
+				knotInfo: { needsUpgrade: null },
+				syncing: false,
+				migrationPending: false,
+				onboardingNudge: false,
+				diffStyle: undefined,
+				diffFold: undefined
+			},
 			children: createRawSnippet(() => ({ render: () => "<div></div>" }))
 		},
 		context
@@ -168,7 +194,7 @@ it("doesn't emit repository discovery tags in a stranger's 404", async () => {
 		parent: async () => ({ publicConfig: { bobbinUrl: "https://mirror.test" } }),
 		fetch: async (input: RequestInfo | URL) => {
 			const url = new URL(input instanceof Request ? input.url : input);
-			if (url.pathname.endsWith("org.tangled.temp.identity.resolveActor")) {
+			if (url.pathname.endsWith("org.tangled.temp.repo.getRepoView")) {
 				return Response.json(
 					{ error: "RecordNotFound", message: "record not found" },
 					{ status: 404 }
@@ -177,7 +203,7 @@ it("doesn't emit repository discovery tags in a stranger's 404", async () => {
 			throw new Error(`unexpected lookup ${url.pathname}`);
 		}
 	} as unknown as Parameters<typeof loadRepo>[0];
-	const denial = await loadRepo(event).catch((cause: unknown) => cause);
+	const denial = await Promise.resolve(loadRepo(event)).catch((cause: unknown) => cause);
 	expect(denial).toMatchObject({
 		status: 404,
 		body: { message: "record not found" }

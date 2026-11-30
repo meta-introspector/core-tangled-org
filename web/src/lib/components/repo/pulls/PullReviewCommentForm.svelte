@@ -26,6 +26,7 @@
 	import ImagePlus from "$icon/image-plus";
 	import X from "$icon/x";
 	import type { PendingImage } from "#lib/api/markupBlobs.ts";
+	import type { MarkdownMention } from "#lib/api/markupMentions.ts";
 	import { applyEdit, insertInline } from "#lib/components/ui/markdownFormat.ts";
 	import { createAction } from "#lib/action.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
@@ -52,6 +53,7 @@
 		owner?: string;
 		onsubmit?: (
 			body: string,
+			mentions: MarkdownMention[],
 			commit: string | undefined,
 			pending: PendingImage[]
 		) => void | Promise<void>;
@@ -75,7 +77,12 @@
 		event.preventDefault();
 		const body = value.trim();
 		if (!body) return;
-		await onsubmit?.(body, pinToCommit ? currentCommit : undefined, pending);
+		await onsubmit?.(
+			body,
+			await editor!.resolveMentions(),
+			pinToCommit ? currentCommit : undefined,
+			pending
+		);
 		// cleared only once the handler resolves, so a failed write doesn't eat what was typed
 		value = "";
 		pending = [];

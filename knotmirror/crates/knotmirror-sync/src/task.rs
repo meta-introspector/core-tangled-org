@@ -1,10 +1,11 @@
+use std::io::{BufRead, Cursor, Read};
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
+use std::time::{Duration, Instant};
 
 use gix::refs::FullName;
 use gix_hash::ObjectId;
 use jacquard_common::types::did::Did;
-use jacquard_identity::resolver::IdentityResolver as _;
 use knotmirror_db::RepoRow;
 use knotmirror_git::layout::Layout;
 use knotmirror_types::jacquard_ext::DidDocumentExt as _;
@@ -16,6 +17,12 @@ use crate::Directory;
 use crate::admission::BackfillAdmission;
 
 const AGENT: &str = concat!("knotmirror/", env!("CARGO_PKG_VERSION"));
+/// a knot is anyone's server, and gix sizes its index by the object count in the pack header
+const PACK_LIMITS: PackLimits = PackLimits {
+    time: Duration::from_secs(30 * 60),
+    max_bytes: 8 << 30,
+    max_objects: 20_000_000,
+};
 const LISTED_PREFIXES: [&str; 4] = ["refs/heads/", "refs/tags/", "refs/cobs/", "refs/tngl/keep/"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,16 +63,16 @@ pub enum BackfillGitError {
     DecodeTag(#[from] gix_object::decode::Error),
     #[error("connect host: {0}")]
     Connect(#[from] gix_transport::client::blocking_io::connect::Error),
+    #[error("configure transport: {0}")]
+    Configure(String),
+    #[error("authenticate: {0}")]
+    Authenticate(#[from] gix_transport::client::Error),
     #[error("handshake host: {0}")]
     Handshake(#[from] gix_protocol::handshake::Error),
     #[error("list cob refs: {0}")]
     LsRefs(#[from] gix_protocol::ls_refs::Error),
     #[error("fetch repo: {0}")]
     Fetch(#[from] gix_protocol::fetch::Error),
-    #[error("authenticate: {0}")]
-    Authenticate(#[from] gix_transport::client::Error),
-    #[error("configure transport: {0}")]
-    Configure(Box<dyn std::error::Error + Send + Sync>),
     #[error("unsupported object format: {0}")]
     ObjectFormat(String),
     #[error("object format mismatch: local {local}, knot {remote}")]
@@ -124,8 +131,7 @@ pub(crate) async fn knot_host(
     did: &Did,
     policy: KnotPolicy,
 ) -> Result<KnotHost, BackfillError> {
-    let document = directory
-        .resolve_did_doc_owned(did)
+    let document = tangled_axum::atproto::resolve_did_doc(directory, did)
         .await
         .map_err(|e| BackfillError::Resolve(did.clone(), e.to_string()))?;
 
@@ -175,6 +181,18 @@ pub(crate) fn fetch_into(
     default_branch: FullName,
     token: Option<&str>,
 ) -> Result<Option<ObjectId>, BackfillError> {
+    fetch_into_with_limits(url, path, refs, default_branch, token, &PACK_LIMITS)
+}
+
+fn fetch_into_with_limits(
+    url: &str,
+    path: &Path,
+    refs: Option<&[u8]>,
+    default_branch: FullName,
+    token: Option<&str>,
+    limits: &PackLimits,
+) -> Result<Option<ObjectId>, BackfillError> {
+    let started = Instant::now();
     let mut transport = gix_transport::client::blocking_io::connect::connect(
         url,
         gix_transport::client::blocking_io::connect::Options {
@@ -184,9 +202,37 @@ pub(crate) fn fetch_into(
         },
     )
     .map_err(BackfillGitError::from)?;
+    // a private knot never asks for credentials, so the token goes with the first request
     if let Some(token) = token {
-        authenticate(&mut transport, token)?;
+        transport
+            .set_identity(gix_transport::client::Account {
+                username: "knotmirror".into(),
+                password: token.into(),
+                oauth_refresh_token: None,
+            })
+            .map_err(BackfillGitError::from)?;
     }
+    // reqwest's own timeout restarts on every read, and a knot that keeps sending progress
+    // would hold the fetch forever
+    let deadline = started + limits.time;
+    let configure_request: Box<
+        gix_transport::client::blocking_io::http::reqwest::ConfigureRequestFn,
+    > = Box::new(move |request| {
+        *request.timeout_mut() = Some(deadline.saturating_duration_since(Instant::now()));
+        Ok(())
+    });
+    transport
+        .configure(&gix_transport::client::blocking_io::http::Options {
+            follow_redirects:
+                gix_transport::client::blocking_io::http::options::FollowRedirects::None,
+            backend: Some(std::sync::Arc::new(std::sync::Mutex::new(
+                gix_transport::client::blocking_io::http::reqwest::Options {
+                    configure_request: Some(configure_request),
+                },
+            ))),
+            ..Default::default()
+        })
+        .map_err(|e| BackfillGitError::Configure(e.to_string()))?;
 
     let mut progress = gix::progress::Discard;
     let should_interrupt = AtomicBool::new(false);
@@ -284,8 +330,9 @@ pub(crate) fn fetch_into(
     gix_protocol::fetch(
         &mut negotiate,
         |pack, progress, should_interrupt| {
+            let mut pack = LimitedPack::new(pack, limits, started)?;
             gix_pack::Bundle::write_to_directory(
-                pack,
+                &mut pack,
                 Some(&pack_dir),
                 progress,
                 should_interrupt,
@@ -296,6 +343,7 @@ pub(crate) fn fetch_into(
                 },
             )
             .map(|_| true)
+            .map_err(Into::<Box<dyn std::error::Error + Send + Sync>>::into)
         },
         &mut progress,
         &should_interrupt,
@@ -329,27 +377,78 @@ pub(crate) fn fetch_into(
     Ok(default_branch_commit)
 }
 
-/// knots never challenge for a private repo, which is why the token goes with the first request.
-/// redirects stay off or the token follows them to another host
-fn authenticate(
-    transport: &mut impl gix_transport::client::TransportWithoutIO,
-    token: &str,
-) -> Result<(), BackfillGitError> {
-    use gix_transport::client::blocking_io::http;
+struct PackLimits {
+    time: Duration,
+    max_bytes: u64,
+    max_objects: u32,
+}
 
-    transport.set_identity(gix_transport::client::Account {
-        username: "knotmirror".into(),
-        password: token.into(),
-        oauth_refresh_token: None,
-    })?;
-    let options = http::Options {
-        follow_redirects: http::options::FollowRedirects::None,
-        ..Default::default()
-    };
-    transport
-        .configure(&options)
-        .map_err(BackfillGitError::Configure)?;
-    Ok(())
+struct LimitedPack<'a> {
+    inner: std::io::Chain<Cursor<[u8; 12]>, &'a mut dyn BufRead>,
+    read: u64,
+    max_bytes: u64,
+    deadline: Instant,
+}
+
+impl<'a> LimitedPack<'a> {
+    fn new(
+        pack: &'a mut dyn BufRead,
+        limits: &PackLimits,
+        started: Instant,
+    ) -> std::io::Result<Self> {
+        let mut header = [0; 12];
+        pack.read_exact(&mut header)?;
+        let objects = u32::from_be_bytes([header[8], header[9], header[10], header[11]]);
+        if objects > limits.max_objects {
+            return Err(std::io::Error::other(format!(
+                "the pack claims {objects} objects, more than {}",
+                limits.max_objects
+            )));
+        }
+        Ok(Self {
+            inner: Cursor::new(header).chain(pack),
+            read: 0,
+            max_bytes: limits.max_bytes,
+            deadline: started + limits.time,
+        })
+    }
+
+    fn check(&self) -> std::io::Result<()> {
+        if Instant::now() >= self.deadline {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "the knot took too long to send its pack",
+            ));
+        }
+        if self.read > self.max_bytes {
+            return Err(std::io::Error::other(format!(
+                "the pack is over {} bytes",
+                self.max_bytes
+            )));
+        }
+        Ok(())
+    }
+}
+
+impl Read for LimitedPack<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.check()?;
+        let read = self.inner.read(buf)?;
+        self.read += read as u64;
+        Ok(read)
+    }
+}
+
+impl BufRead for LimitedPack<'_> {
+    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+        self.check()?;
+        self.inner.fill_buf()
+    }
+
+    fn consume(&mut self, amount: usize) {
+        self.read += amount as u64;
+        self.inner.consume(amount);
+    }
 }
 
 fn packed_refs(
@@ -461,5 +560,234 @@ impl gix_protocol::fetch::Negotiate for StoredRefs<'_, '_> {
             arguments,
             previous_response,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{BufReader, Write as _};
+    use std::net::{TcpListener, TcpStream};
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    const TIP: &str = "1111111111111111111111111111111111111111";
+
+    fn pkt(line: &[u8]) -> Vec<u8> {
+        let mut out = format!("{:04x}", line.len() + 4).into_bytes();
+        out.extend_from_slice(line);
+        out
+    }
+
+    /// a v2 smart-http knot that answers a fetch with `pack`, after a `packfile` section header
+    fn knot(pack: impl Fn(&mut TcpStream) + Send + Sync + 'static) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let pack = std::sync::Arc::new(pack);
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let pack = pack.clone();
+                std::thread::spawn(move || answer(&mut stream, &*pack));
+            }
+        });
+        format!("http://{addr}/did:plc:limpet")
+    }
+
+    fn answer(stream: &mut TcpStream, pack: &dyn Fn(&mut TcpStream)) {
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut head = String::new();
+        let mut length = 0;
+        let mut chunked = false;
+        loop {
+            let mut line = String::new();
+            if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                return;
+            }
+            let lower = line.to_ascii_lowercase();
+            if let Some(value) = lower.strip_prefix("content-length:") {
+                length = value.trim().parse().unwrap();
+            }
+            chunked |= lower.starts_with("transfer-encoding:") && lower.contains("chunked");
+            if line == "\r\n" {
+                break;
+            }
+            head.push_str(&line);
+        }
+        let mut body = Vec::new();
+        if chunked {
+            loop {
+                let mut size = String::new();
+                reader.read_line(&mut size).unwrap();
+                let size = usize::from_str_radix(size.trim(), 16).unwrap();
+                let mut chunk = vec![0; size + 2];
+                reader.read_exact(&mut chunk).unwrap();
+                body.extend_from_slice(&chunk[..size]);
+                if size == 0 {
+                    break;
+                }
+            }
+        } else {
+            body.resize(length, 0);
+            reader.read_exact(&mut body).unwrap();
+        }
+        let body = String::from_utf8_lossy(&body);
+        let (kind, reply) = if head.starts_with("GET") {
+            let mut reply = pkt(b"# service=git-upload-pack\n");
+            reply.extend_from_slice(b"0000");
+            for line in [
+                "version 2\n",
+                "agent=fake\n",
+                "ls-refs\n",
+                "fetch\n",
+                "object-format=sha1\n",
+            ] {
+                reply.extend(pkt(line.as_bytes()));
+            }
+            reply.extend_from_slice(b"0000");
+            ("advertisement", reply)
+        } else if body.contains("command=ls-refs") {
+            let mut reply = pkt(format!("{TIP} refs/heads/main\n").as_bytes());
+            reply.extend_from_slice(b"0000");
+            ("result", reply)
+        } else {
+            let head = "HTTP/1.1 200 OK\r\ncontent-type: application/x-git-upload-pack-result\r\nconnection: close\r\n\r\n";
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(&pkt(b"packfile\n"));
+            pack(stream);
+            return;
+        };
+        let head = format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: application/x-git-upload-pack-{kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+            reply.len()
+        );
+        let _ = stream.write_all(head.as_bytes());
+        let _ = stream.write_all(&reply);
+    }
+
+    /// pack bytes on sideband 1
+    fn band(bytes: &[u8]) -> Vec<u8> {
+        let mut line = vec![1];
+        line.extend_from_slice(bytes);
+        pkt(&line)
+    }
+
+    fn fetch(url: &str) -> Result<Option<ObjectId>, BackfillError> {
+        fetch_within(url, PACK_LIMITS.time)
+    }
+
+    fn fetch_within(url: &str, time: Duration) -> Result<Option<ObjectId>, BackfillError> {
+        let dir = tempfile::tempdir().unwrap();
+        let main = FullName::try_from("refs/heads/main".to_owned()).unwrap();
+        let limits = PackLimits {
+            time,
+            ..PACK_LIMITS
+        };
+        fetch_into_with_limits(
+            url,
+            &dir.path().join("limpet.git"),
+            None,
+            main,
+            Some("test-token"),
+            &limits,
+        )
+    }
+
+    const CHILD: &str = "KNOTMIRROR_SYNC_FETCH_CHILD";
+
+    // an allocation failure aborts the process and no test can catch that. the fetch runs in a
+    // child copy of this test
+    #[test]
+    fn a_pack_claiming_four_billion_objects_is_an_error_not_an_abort() {
+        if let Ok(url) = std::env::var(CHILD) {
+            assert!(fetch(&url).is_err());
+            return;
+        }
+        let url = knot(|stream| {
+            let mut header = b"PACK".to_vec();
+            header.extend_from_slice(&2u32.to_be_bytes());
+            header.extend_from_slice(&u32::MAX.to_be_bytes());
+            let _ = stream.write_all(&band(&header));
+            let _ = stream.write_all(b"0000");
+        });
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "task::tests::a_pack_claiming_four_billion_objects_is_an_error_not_an_abort",
+                "--nocapture",
+            ])
+            .env(CHILD, url)
+            .output()
+            .unwrap();
+        assert!(
+            child.status.success(),
+            "the fetch ended with {:?}: {}",
+            child.status,
+            String::from_utf8_lossy(&child.stderr)
+        );
+    }
+
+    #[test]
+    fn a_knot_that_never_finishes_its_pack_is_given_up_on() {
+        let url = knot(|stream| {
+            let mut header = b"PACK".to_vec();
+            header.extend_from_slice(&2u32.to_be_bytes());
+            header.extend_from_slice(&1u32.to_be_bytes());
+            let _ = stream.write_all(&band(&header));
+            while stream.write_all(&pkt(&[2, b'.'])).is_ok() {
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        });
+        let started = Instant::now();
+        assert!(fetch_within(&url, Duration::from_secs(5)).is_err());
+        assert!(
+            started.elapsed() < Duration::from_secs(120),
+            "gave up after {:?}",
+            started.elapsed()
+        );
+    }
+
+    fn pack_with(objects: u32, body: &[u8]) -> Vec<u8> {
+        let mut pack = b"PACK".to_vec();
+        pack.extend_from_slice(&2u32.to_be_bytes());
+        pack.extend_from_slice(&objects.to_be_bytes());
+        pack.extend_from_slice(body);
+        pack
+    }
+
+    fn limits(max_bytes: u64, max_objects: u32) -> PackLimits {
+        PackLimits {
+            time: Duration::from_secs(60),
+            max_bytes,
+            max_objects,
+        }
+    }
+
+    #[test]
+    fn a_limited_pack_passes_a_pack_within_its_limits_through_whole() {
+        let bytes = pack_with(3, &[7; 100]);
+        let mut source: &[u8] = &bytes;
+        let mut pack = LimitedPack::new(&mut source, &limits(1024, 3), Instant::now()).unwrap();
+        let mut read = Vec::new();
+        pack.read_to_end(&mut read).unwrap();
+        assert_eq!(read, bytes);
+    }
+
+    #[test]
+    fn a_limited_pack_stops_at_its_byte_limit() {
+        let bytes = pack_with(1, &[7; 4096]);
+        let mut source: &[u8] = &bytes;
+        let mut pack = LimitedPack::new(&mut source, &limits(64, 1), Instant::now()).unwrap();
+        assert!(pack.read_to_end(&mut Vec::new()).is_err());
+    }
+
+    #[test]
+    fn a_limited_pack_stops_at_its_deadline() {
+        let bytes = pack_with(1, &[7; 64]);
+        let mut source: &[u8] = &bytes;
+        let long_ago = Instant::now() - Duration::from_secs(120);
+        let mut pack = LimitedPack::new(&mut source, &limits(1024, 1), long_ago).unwrap();
+        let error = pack.read_to_end(&mut Vec::new()).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
     }
 }

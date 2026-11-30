@@ -1,3 +1,4 @@
+use std::io::{self, Write};
 use std::path::PathBuf;
 
 use clap::Parser;
@@ -22,7 +23,7 @@ async fn main() -> anyhow::Result<()> {
     telemetry::init(&config.log)?;
     let app = App::new(&config)?;
     if cli.check_config {
-        println!("configuration is valid");
+        writeln!(io::stdout(), "configuration is valid")?;
         return Ok(());
     }
     let listener = tokio::net::TcpListener::bind(config.bind).await?;

@@ -2,7 +2,6 @@
 	import { resolve } from "$app/paths";
 	import Card from "#lib/components/ui/Card.svelte";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
-	import Separator from "#lib/components/ui/Separator.svelte";
 	import Tag from "#lib/components/ui/Tag.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import type { BranchSummary } from "#lib/components/repo/types.ts";
@@ -109,7 +108,7 @@
 						{/if}
 					</div>
 					<div
-						class="mt-2xs flex items-center gap-2xs typography-paragraph-small text-foreground-muted"
+						class="mt-2xs flex items-center gap-md typography-paragraph-small text-foreground-muted"
 					>
 						<a
 							href={logHref(branch.name)}
@@ -118,7 +117,6 @@
 							{branch.hash.slice(0, 8)}
 						</a>
 						{#if branch.when}
-							<Separator variant="dot" />
 							<TimeAgo value={branch.when} />
 						{/if}
 					</div>

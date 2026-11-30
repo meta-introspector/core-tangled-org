@@ -60,7 +60,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	}
 
 	bobbin := newBobbinClient(cfg.BobbinApiUrl)
-	ingester := NewIngester(database, bobbin, resolver, cfg.JetstreamEndpoint, log.SubLogger(logger, "ingest"))
+	ingester := NewIngester(database, bobbin, cfg.JetstreamEndpoint, log.SubLogger(logger, "ingest"))
 	ingester.analytics = events
 	ingester.emailKV = emailKV
 	ingestDone := make(chan struct{})
@@ -91,6 +91,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 		Logger:      log.SubLogger(logger, "xrpc"),
 		ServiceAuth: serviceAuth,
 		IdResolver:  resolver,
+		PdsProbe:    delxrpc.NewPdsProbe(cfg.Dev),
 		Sender:      sender,
 		Invites:     NewInviteSync(database, bobbin, log.SubLogger(logger, "invites")),
 		Analytics:   events,

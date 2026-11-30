@@ -284,6 +284,72 @@ fn upload_pack_serves_a_tngl_keep_tip() {
     assert!(fork.contains(kept), "pack contains the refs/tngl tip");
 }
 
+#[test]
+fn cloning_to_index_with_multiple_packs_does_get_objs_included_in_both_packs() {
+    let (_dir, layout, did, first) = seed(ObjectFormat::SHA1);
+    let writer = layout.open(&did).unwrap();
+    let bare = layout.repo_path(&did).unwrap();
+    let kind = writer.object_format().kind();
+    let commits = [&b"anemone\n"[..], &b"urchin\n"[..]]
+        .into_iter()
+        .scan(first, |parent, contents| {
+            *parent = commit_blob(&writer, "reef.txt", contents, vec![*parent]);
+            Some(*parent)
+        })
+        .collect::<Vec<_>>();
+    let tip = commits[1];
+    create_ref(&writer, "refs/heads/reef", tip);
+    common::must(&bare, &["-c", "pack.writeBitmaps=false", "repack", "-adq"]);
+
+    let head = commit_blob(&writer, "kelp.txt", b"kelp\n", vec![tip]);
+    create_ref(&writer, "refs/heads/kelp", head);
+    let shared = [first, commits[0]]
+        .into_iter()
+        .chain(
+            std::iter::once(first)
+                .chain(commits)
+                .map(|commit| tree_and_blob(&writer, commit).0),
+        )
+        .collect::<Vec<_>>();
+    let mut oids = writer
+        .select_pack_objects_filtered(
+            knot_git::Wants::new(&[head]),
+            knot_git::Haves::new(&[tip]),
+            knot_git::Filter::None,
+            knot_git::PackBudget::unbounded(),
+        )
+        .unwrap()
+        .send;
+    oids.extend_from_slice(&shared);
+    let mut pack = Vec::new();
+    knot_pack::write_pack(&writer.objects_dir(), oids, None, &mut pack, kind).unwrap();
+    ingest_pack(&writer.objects_dir(), &pack, &PackLimits::default(), kind).unwrap();
+    let pack_dir = writer.objects_dir().join("pack");
+    let indices = std::fs::read_dir(&pack_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "idx"))
+        .collect::<Vec<_>>();
+    let file = std::fs::File::create(pack_dir.join("multi-pack-index")).unwrap();
+    let mut index = std::io::BufWriter::new(file);
+    gix_pack::multi_index::write_from_index_paths(
+        indices,
+        &mut index,
+        &mut gix::progress::Discard,
+        &std::sync::atomic::AtomicBool::new(false),
+        gix_pack::multi_index::write::Options { object_hash: kind },
+    )
+    .unwrap();
+    std::io::Write::flush(&mut index).unwrap();
+
+    let repo = layout.open(&did).unwrap();
+    let served = knot_pack::upload_pack(&repo, &v2_fetch_body(head, false)).unwrap();
+    assert!(
+        common::index_into_bare(&[], &common::unsideband(&served)),
+        "git index-pack should accept this clone"
+    );
+}
+
 #[tokio::test]
 async fn the_pack_cache_replays_then_invalidates_when_a_ref_is_hidden() {
     let (dir, layout, did, tip) = seed(ObjectFormat::SHA1);

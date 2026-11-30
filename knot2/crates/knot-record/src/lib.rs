@@ -16,6 +16,7 @@ pub mod grant;
 pub mod indexers;
 pub mod label;
 pub mod manifest;
+pub mod mention;
 pub mod mst;
 pub mod proof;
 pub mod pull;

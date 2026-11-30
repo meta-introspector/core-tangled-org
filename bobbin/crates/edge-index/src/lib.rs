@@ -1,10 +1,7 @@
 #![allow(clippy::obfuscated_if_else)]
 
 use std::collections::{HashMap, HashSet};
-use std::marker::PhantomData;
-use std::num::NonZeroU32;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use bobbin_runtime::RuntimeHasher;
 use bobbin_types::edges::{
@@ -19,9 +16,9 @@ use jacquard_common::types::did::Did;
 use jacquard_common::types::ident::AtIdentifier;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::string::AtUri;
-use lasso::{Key, Spur, ThreadedRodeo};
+use lasso::{Rodeo, Spur, ThreadedRodeo};
+use parking_lot::RwLock;
 use scc::HashMap as SccMap;
-use scc::hash_map::Entry;
 use smallvec::SmallVec;
 use thiserror::Error;
 
@@ -72,61 +69,43 @@ impl BucketKey {
 pub mod avatars;
 pub mod claims;
 pub mod coverage;
+mod dense;
 pub mod invites;
 pub mod labels;
 mod reactions;
 pub mod settle;
 mod sorted_blocks;
+mod source_table;
 pub mod state_index;
 mod state_view;
 pub mod stream;
 pub use avatars::{AvatarCid, AvatarIndex};
 pub use claims::{ClaimDelta, ClaimIndex, RepoTransition, Rewrite};
 pub use coverage::{Coverage, CoverageWatch, HydrantCursor, PromotionSignal};
+use dense::DenseInterner;
+pub use dense::Interned;
 pub use invites::{InviteIndex, InviteScope, Offer};
 pub use labels::{
     IncomingLabel, LabelEntry, LabelIndex, LabelTarget, LabelVal, ModerationLabel,
     UnsupportedTarget,
 };
-use reactions::ReactionIndex;
 pub use reactions::ReactionKind;
+use reactions::{ReactionIndex, ReactionInner};
 pub use settle::{ParsedCid, RecordOutcome, Rejection, Settlement, Settlements, Watch};
-use sorted_blocks::{PageKey, SortedBlocks};
+use sorted_blocks::{PageKey, SortedBlocks, directed_slice, resolve_start};
+use source_table::SourceTable;
 pub use state_index::{StateKind, TicketStateKind};
-use state_view::{ProjectedState, StateViewIndex};
+use state_view::{ProjectedState, StateViewIndex, ViewPage};
 pub use stream::{StreamHealth, StreamHealthSnapshot, StreamState};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct SourceTag;
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-struct AuthorTag;
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-struct CollectionTag;
-
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct Interned<T>(u32, PhantomData<T>);
-
-impl<T: Copy> Interned<T> {
-    fn from_spur(spur: Spur) -> Self {
-        Self(spur.into_usize() as u32, PhantomData)
-    }
-
-    fn from_raw(raw: u32) -> Self {
-        Self(raw, PhantomData)
-    }
-
-    fn index(self) -> u32 {
-        self.0
-    }
-
-    fn to_spur(self) -> Option<Spur> {
-        Spur::try_from_usize(self.0 as usize)
-    }
-}
+pub(crate) struct AuthorId(Spur);
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+struct CollectionId(Spur);
 
 pub type SourceId = Interned<SourceTag>;
-pub(crate) type AuthorId = Interned<AuthorTag>;
-type CollectionId = Interned<CollectionTag>;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct PageToken {
@@ -332,7 +311,7 @@ pub enum SortDir {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Error)]
 pub enum CursorParseError {
-    #[error("cursor token must be a valid TID")]
+    #[error("cursor token must be 24 hexadecimal digits")]
     Malformed,
 }
 
@@ -500,38 +479,67 @@ impl EdgeMemReport {
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub(crate) struct EdgeKeyId(u32);
+pub(crate) enum EdgeKeyTag {}
+pub(crate) type EdgeKeyId = Interned<EdgeKeyTag>;
 
-pub(crate) fn bump_author(
-    authors: &mut HashMap<AuthorId, NonZeroU32, RuntimeHasher>,
-    author: AuthorId,
-) {
-    authors
-        .entry(author)
-        .and_modify(|c| *c = c.saturating_add(1))
-        .or_insert(NonZeroU32::MIN);
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+enum CompactSubject {
+    Did(AuthorId),
+    Uri(Spur),
+    Global,
 }
 
-pub(crate) fn drop_author(
-    authors: &mut HashMap<AuthorId, NonZeroU32, RuntimeHasher>,
-    author: AuthorId,
-) {
-    match authors.get(&author).map(|c| c.get() - 1) {
-        Some(0) | None => {
-            authors.remove(&author);
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+struct CompactEdgeKey {
+    kind: CollectionId,
+    subject: CompactSubject,
+}
+
+struct ForwardIndex {
+    buckets: DenseInterner<CompactEdgeKey, EdgeKeyTag, Sources>,
+    occupied: usize,
+    // uri subjects must not allocate source ids before their records arrive
+    uris: Rodeo<Spur, RuntimeHasher>,
+}
+
+impl ForwardIndex {
+    fn new(hasher: RuntimeHasher) -> Self {
+        Self {
+            buckets: DenseInterner::new(),
+            occupied: 0,
+            uris: Rodeo::with_hasher(hasher),
         }
-        Some(next) => {
-            authors.insert(author, NonZeroU32::new(next).unwrap());
-        }
+    }
+
+    fn key(&self, id: EdgeKeyId) -> CompactEdgeKey {
+        *self.buckets.get(id).expect("interned edge key")
+    }
+
+    fn sources(&self, id: EdgeKeyId) -> Option<&Sources> {
+        let sources = self.buckets.value(id);
+        (!sources.is_empty()).then_some(sources)
+    }
+
+    fn heap_bytes(&self) -> u64 {
+        let uri_slots = std::mem::size_of::<&str>() + std::mem::size_of::<Spur>() + 1;
+        (self.buckets.heap_bytes()
+            + self.uris.capacity() * uri_slots
+            + self.uris.current_memory_usage()) as u64
     }
 }
 
-enum AuthorHistory {
+enum InlineKeys {
     Small(SmallVec<[BucketKey; 4]>),
     Large(BlockStore),
 }
 
-impl AuthorHistory {
+impl Default for InlineKeys {
+    fn default() -> Self {
+        Self::Small(SmallVec::new())
+    }
+}
+
+impl InlineKeys {
     fn pair(left: BucketKey, right: BucketKey) -> Self {
         let mut keys = SmallVec::from_slice(&[left, right]);
         keys.sort_unstable();
@@ -591,9 +599,24 @@ impl AuthorHistory {
         }
     }
 
+    fn directed(&self, cursor: PageCursor, dir: SortDir) -> impl Iterator<Item = BucketKey> + '_ {
+        match self {
+            Self::Small(keys) => Either::Left(directed_slice(keys, cursor, dir)),
+            Self::Large(keys) => Either::Right(keys.directed(cursor, dir)),
+        }
+    }
+
+    fn resolve_start(&self, start: PageStart, dir: SortDir) -> Option<PageCursor> {
+        match self {
+            Self::Small(keys) => {
+                resolve_start(keys.len(), start, dir, |rank| keys.get(rank.get()).copied())
+            }
+            Self::Large(keys) => keys.resolve_start(start, dir),
+        }
+    }
+
     fn heap_bytes(&self) -> u64 {
         match self {
-            Self::Small(keys) if keys.spilled() => keys.capacity() as u64 * BUCKET_KEY_BYTES,
             Self::Small(_) => 0,
             Self::Large(keys) => keys.heap_bytes(),
         }
@@ -607,7 +630,7 @@ fn estimated_hashmap_heap_bytes<K, V, S>(map: &HashMap<K, V, S>) -> u64 {
 
 struct AuthorIndex {
     newest: HashMap<AuthorId, BucketKey, RuntimeHasher>,
-    histories: HashMap<AuthorId, Box<AuthorHistory>, RuntimeHasher>,
+    histories: HashMap<AuthorId, Box<InlineKeys>, RuntimeHasher>,
     representatives: BlockStore,
 }
 
@@ -659,7 +682,7 @@ impl AuthorIndex {
             Some(history) => history.insert(key),
             None => {
                 self.histories
-                    .insert(author, Box::new(AuthorHistory::pair(previous, key)));
+                    .insert(author, Box::new(InlineKeys::pair(previous, key)));
                 true
             }
         };
@@ -701,7 +724,7 @@ impl AuthorIndex {
             + self
                 .histories
                 .values()
-                .map(|history| std::mem::size_of::<AuthorHistory>() as u64 + history.heap_bytes())
+                .map(|history| std::mem::size_of::<InlineKeys>() as u64 + history.heap_bytes())
                 .sum::<u64>()
     }
 }
@@ -748,22 +771,29 @@ impl PageKey for BucketKey {
     }
 }
 
+#[derive(Default)]
 enum Sources {
-    Small(SmallVec<[BucketKey; 2]>),
+    #[default]
+    Empty,
+    One(BucketKey),
+    Small(Box<SmallVec<[BucketKey; 4]>>),
     Large(Box<LargeBucket>),
 }
 
-impl Default for Sources {
-    fn default() -> Self {
-        Self::Small(SmallVec::new())
-    }
-}
-
 impl Sources {
+    fn small_keys(&self) -> &[BucketKey] {
+        match self {
+            Self::Empty => &[],
+            Self::One(key) => std::slice::from_ref(key),
+            Self::Small(keys) => keys,
+            Self::Large(_) => unreachable!(),
+        }
+    }
+
     fn len(&self) -> usize {
         match self {
-            Self::Small(v) => v.len(),
             Self::Large(big) => big.keys.len(),
+            _ => self.small_keys().len(),
         }
     }
 
@@ -773,10 +803,21 @@ impl Sources {
 
     fn insert(&mut self, key: BucketKey, author: Option<AuthorId>) -> bool {
         match self {
-            Self::Small(v) => match v.binary_search(&key) {
+            Self::Empty => {
+                *self = Self::One(key);
+                true
+            }
+            Self::One(previous) if *previous == key => false,
+            Self::One(previous) => {
+                let mut keys = SmallVec::from_slice(&[*previous, key]);
+                keys.sort_unstable();
+                *self = Self::Small(Box::new(keys));
+                true
+            }
+            Self::Small(keys) => match keys.binary_search(&key) {
                 Ok(_) => false,
                 Err(pos) => {
-                    v.insert(pos, key);
+                    keys.insert(pos, key);
                     true
                 }
             },
@@ -786,64 +827,56 @@ impl Sources {
 
     fn remove(&mut self, key: &BucketKey, author: Option<AuthorId>) {
         match self {
-            Self::Small(v) => {
-                if let Ok(pos) = v.binary_search(key) {
-                    v.remove(pos);
+            Self::One(previous) if previous == key => *self = Self::Empty,
+            Self::Small(keys) => {
+                if let Ok(pos) = keys.binary_search(key) {
+                    keys.remove(pos);
+                    if keys.len() == 1 {
+                        *self = Self::One(keys[0]);
+                    }
                 }
             }
             Self::Large(big) => {
                 big.remove(key, author);
             }
+            _ => {}
         }
     }
 
-    fn directed(
-        &self,
-        cursor: PageCursor,
-        dir: SortDir,
-    ) -> Box<dyn Iterator<Item = BucketKey> + '_> {
+    fn directed(&self, cursor: PageCursor, dir: SortDir) -> impl Iterator<Item = BucketKey> + '_ {
         match self {
-            Self::Small(v) => Box::new(directed_slice(v, cursor, dir)),
-            Self::Large(big) => big.keys.directed(cursor, dir),
+            Self::Large(big) => Either::Right(big.keys.directed(cursor, dir)),
+            _ => Either::Left(directed_slice(self.small_keys(), cursor, dir)),
         }
     }
 
     fn select(&self, rank: PageRank) -> Option<BucketKey> {
         match self {
-            Self::Small(v) => v.get(rank.get()).copied(),
             Self::Large(big) => big.keys.select(rank),
+            _ => self.small_keys().get(rank.get()).copied(),
         }
     }
 
     fn resolve_start(&self, start: PageStart, dir: SortDir) -> Option<PageCursor> {
-        match start {
-            PageStart::Cursor(c) => Some(c),
-            PageStart::Offset(o) if o.get() == 0 => Some(PageCursor::Start),
-            PageStart::Offset(o) => {
-                let len = self.len() as u64;
-                let o = o.get();
-                if o >= len {
-                    return None;
-                }
-                let pred_rank = match dir {
-                    SortDir::Asc => o - 1,
-                    SortDir::Desc => len - o,
-                };
-                self.select(PageRank::new(pred_rank as usize))
-                    .map(|k| PageCursor::After(k.token()))
-            }
-        }
+        resolve_start(self.len(), start, dir, |rank| self.select(rank))
     }
 
     fn heap_bytes(&self) -> u64 {
         match self {
-            Self::Small(v) if v.spilled() => v.capacity() as u64 * BUCKET_KEY_BYTES,
-            Self::Small(_) => 0,
+            Self::Small(keys) => {
+                std::mem::size_of_val(keys.as_ref()) as u64
+                    + if keys.spilled() {
+                        keys.capacity() as u64 * BUCKET_KEY_BYTES
+                    } else {
+                        0
+                    }
+            }
             Self::Large(big) => {
                 std::mem::size_of::<LargeBucket>() as u64
                     + big.keys.heap_bytes()
                     + big.authors.heap_bytes()
             }
+            _ => 0,
         }
     }
 }
@@ -854,15 +887,104 @@ struct ReverseEntry {
     sort_micros: SortMicros,
 }
 
+#[derive(Default)]
+enum ReverseSlot {
+    #[default]
+    Empty,
+    One(ReverseEntry),
+    Many(Box<SmallVec<[ReverseEntry; 2]>>),
+}
+
+impl ReverseSlot {
+    fn entries(&self) -> &[ReverseEntry] {
+        match self {
+            Self::Empty => &[],
+            Self::One(entry) => std::slice::from_ref(entry),
+            Self::Many(entries) => entries.as_slice(),
+        }
+    }
+
+    fn push(&mut self, entry: ReverseEntry) {
+        match self {
+            Self::Empty => *self = Self::One(entry),
+            Self::One(previous) => {
+                *self = Self::Many(Box::new(SmallVec::from_slice(&[*previous, entry])));
+            }
+            Self::Many(entries) => entries.push(entry),
+        }
+    }
+
+    fn heap_bytes(&self) -> u64 {
+        match self {
+            Self::Many(entries) => {
+                let spilled = if entries.spilled() {
+                    entries.capacity() * std::mem::size_of::<ReverseEntry>()
+                } else {
+                    0
+                };
+                (std::mem::size_of_val(entries.as_ref()) + spilled) as u64
+            }
+            _ => 0,
+        }
+    }
+}
+
+#[derive(Default)]
+struct ReverseIndex {
+    slots: Vec<ReverseSlot>,
+    occupied: usize,
+}
+
+impl ReverseIndex {
+    fn entries(&self, source: SourceId) -> &[ReverseEntry] {
+        self.slots
+            .get(source.index() as usize)
+            .map(ReverseSlot::entries)
+            .unwrap_or_default()
+    }
+
+    fn take(&mut self, source: SourceId) -> ReverseSlot {
+        let slot = self
+            .slots
+            .get_mut(source.index() as usize)
+            .map(std::mem::take)
+            .unwrap_or_default();
+        self.occupied -= usize::from(!slot.entries().is_empty());
+        slot
+    }
+
+    fn push(&mut self, source: SourceId, entry: ReverseEntry) {
+        let index = source.index() as usize;
+        let capacity = self.slots.capacity();
+        if index >= capacity {
+            let capacity = (capacity + capacity / 2).max(index + 1).max(64);
+            self.slots.reserve_exact(capacity - self.slots.len());
+        }
+        if index >= self.slots.len() {
+            self.slots.resize_with(index + 1, ReverseSlot::default);
+        }
+        let slot = &mut self.slots[index];
+        self.occupied += usize::from(slot.entries().is_empty());
+        slot.push(entry);
+    }
+
+    fn heap_bytes(&self) -> u64 {
+        (self.slots.capacity() * std::mem::size_of::<ReverseSlot>()) as u64
+    }
+}
+
 #[cfg(target_pointer_width = "64")]
 const _: () = {
     assert!(std::mem::size_of::<SortMicros>() == 8);
     assert!(std::mem::align_of::<SortMicros>() == 4);
     assert!(std::mem::size_of::<BucketKey>() == 12);
+    assert!(std::mem::size_of::<Sources>() == 16);
+    assert!(std::mem::size_of::<CompactEdgeKey>() == 12);
     assert!(std::mem::align_of::<BucketKey>() == 4);
     assert!(std::mem::size_of::<ReverseEntry>() == 12);
+    assert!(std::mem::size_of::<ReverseSlot>() == 16);
     assert!(std::mem::size_of::<(AuthorId, BucketKey)>() == 16);
-    assert!(std::mem::size_of::<(AuthorId, Box<AuthorHistory>)>() == 16);
+    assert!(std::mem::size_of::<(AuthorId, Box<InlineKeys>)>() == 16);
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -876,15 +998,12 @@ pub struct ReactionSummary {
 const REACTOR_SCAN: usize = 500;
 
 pub struct EdgeStore {
-    source_interner: Arc<ThreadedRodeo<Spur, RuntimeHasher>>,
+    sources: RwLock<SourceTable>,
     did_interner: Arc<ThreadedRodeo<Spur, RuntimeHasher>>,
     collection_interner: Arc<ThreadedRodeo<Spur, RuntimeHasher>>,
-    key_ids: SccMap<EdgeKey, EdgeKeyId, RuntimeHasher>,
-    keys: SccMap<EdgeKeyId, EdgeKey, RuntimeHasher>,
-    next_key_id: AtomicU32,
-    forward: SccMap<EdgeKeyId, Sources, RuntimeHasher>,
-    reverse: SccMap<SourceId, SmallVec<[ReverseEntry; 1]>, RuntimeHasher>,
-    source_collections: SccMap<SourceId, Vec<Nsid<DefaultStr>>, RuntimeHasher>,
+    forward: RwLock<ForwardIndex>,
+    reverse: RwLock<ReverseIndex>,
+    source_collections: SccMap<SourceId, SmallVec<[CollectionId; 2]>, RuntimeHasher>,
     ticket_states: StateViewIndex<TicketStateKind>,
     reactions: ReactionIndex,
     hasher: RuntimeHasher,
@@ -894,14 +1013,11 @@ pub struct EdgeStore {
 impl EdgeStore {
     pub fn new(hasher: RuntimeHasher) -> Self {
         Self {
-            source_interner: Arc::new(ThreadedRodeo::with_hasher(hasher.clone())),
+            sources: RwLock::new(SourceTable::new()),
             did_interner: Arc::new(ThreadedRodeo::with_hasher(hasher.clone())),
             collection_interner: Arc::new(ThreadedRodeo::with_hasher(hasher.clone())),
-            key_ids: SccMap::with_hasher(hasher.clone()),
-            keys: SccMap::with_hasher(hasher.clone()),
-            next_key_id: AtomicU32::new(0),
-            forward: SccMap::with_hasher(hasher.clone()),
-            reverse: SccMap::with_hasher(hasher.clone()),
+            forward: RwLock::new(ForwardIndex::new(hasher.clone())),
+            reverse: RwLock::default(),
             source_collections: SccMap::with_hasher(hasher.clone()),
             ticket_states: StateViewIndex::new(hasher.clone()),
             reactions: ReactionIndex::new(hasher.clone()),
@@ -910,103 +1026,102 @@ impl EdgeStore {
         }
     }
 
-    fn intern_key(&self, key: EdgeKey) -> EdgeKeyId {
-        match self.key_ids.entry_sync(key.clone()) {
-            Entry::Occupied(e) => *e.get(),
-            Entry::Vacant(e) => {
-                let id = EdgeKeyId(self.next_key_id.fetch_add(1, Ordering::Relaxed));
-                e.insert_entry(id);
-                let _ = self.keys.insert_sync(id, key);
-                id
-            }
-        }
+    fn intern_key(
+        &self,
+        forward: &mut ForwardIndex,
+        kind: &Nsid<DefaultStr>,
+        subject: &SubjectRef,
+    ) -> EdgeKeyId {
+        let kind = self.intern_collection(kind.as_ref());
+        let subject = match subject {
+            SubjectRef::Did(did) => CompactSubject::Did(self.intern_did(did)),
+            SubjectRef::Uri(uri) => CompactSubject::Uri(forward.uris.get_or_intern(uri.as_ref())),
+            SubjectRef::Global => CompactSubject::Global,
+        };
+        let key = CompactEdgeKey { kind, subject };
+        forward.buckets.intern(&key, &self.hasher, |k| *k)
     }
 
     fn lookup_key(&self, key: &EdgeKey) -> Option<EdgeKeyId> {
-        self.key_ids.read_sync(key, |_, id| *id)
+        let kind = self.lookup_collection(key.kind.as_ref())?;
+        let keys = self.forward.read();
+        let subject = match &key.subject {
+            SubjectRef::Did(did) => CompactSubject::Did(self.lookup_did(did)?),
+            SubjectRef::Uri(uri) => CompactSubject::Uri(keys.uris.get(uri.as_ref())?),
+            SubjectRef::Global => CompactSubject::Global,
+        };
+        keys.buckets
+            .find(&CompactEdgeKey { kind, subject }, &self.hasher)
+    }
+
+    fn intern_collection(&self, collection: &str) -> CollectionId {
+        CollectionId(self.collection_interner.get_or_intern(collection))
+    }
+
+    fn lookup_collection(&self, collection: &str) -> Option<CollectionId> {
+        self.collection_interner.get(collection).map(CollectionId)
+    }
+
+    fn resolve_collection(&self, id: CollectionId) -> &str {
+        self.collection_interner.resolve(&id.0)
+    }
+
+    fn resolve_did(&self, id: AuthorId) -> Did<DefaultStr> {
+        let did = self.did_interner.resolve(&id.0);
+        Did::new_owned(did).expect("interned DID")
+    }
+
+    fn write(&self) -> EdgeWriter<'_> {
+        EdgeWriter {
+            store: self,
+            _guard: self
+                .writer
+                .lock()
+                .expect("edge-store writer mutex poisoned"),
+        }
     }
 
     pub fn add(&self, edge: Edge) {
-        let _w = self
-            .writer
-            .lock()
-            .expect("edge-store writer mutex poisoned");
-        self.add_locked(edge);
+        self.write().add(edge);
     }
 
-    pub fn intern_source(&self, source: &AtUri<DefaultStr>) -> SourceId {
-        let author = self.intern_author(source);
-        SourceId::from_spur(
-            self.source_interner
-                .get_or_intern(self.source_key(source, author)),
-        )
-    }
-
-    /// a source's id without interning anything, `None` if the index never saw it
-    pub fn lookup_source(&self, source: &AtUri<DefaultStr>) -> Option<SourceId> {
-        let key = match (
-            source.collection(),
-            source.rkey(),
-            source_authority_did(source),
-        ) {
-            (Some(collection), Some(rkey), Some(did)) => {
-                let author = self.lookup_did(&did)?;
-                let collection =
-                    CollectionId::from_spur(self.collection_interner.get(collection.as_ref())?);
-                format!(
-                    "{}/{}/{}",
-                    author.index(),
-                    collection.index(),
-                    rkey.as_ref()
-                )
-            }
-            _ => source.as_ref().to_owned(),
-        };
-        self.source_interner.get(key).map(SourceId::from_spur)
-    }
     pub(crate) fn intern_did<S: BosStr>(&self, did: &Did<S>) -> AuthorId {
-        AuthorId::from_spur(self.did_interner.get_or_intern(did.as_str()))
+        AuthorId(self.did_interner.get_or_intern(did.as_str()))
     }
 
     pub(crate) fn lookup_did<S: BosStr>(&self, did: &Did<S>) -> Option<AuthorId> {
-        self.did_interner.get(did.as_str()).map(AuthorId::from_spur)
+        self.did_interner.get(did.as_str()).map(AuthorId)
     }
 
     pub fn upsert_source(&self, source: &AtUri<DefaultStr>, edges: Vec<Edge>) {
-        let _w = self
-            .writer
-            .lock()
-            .expect("edge-store writer mutex poisoned");
-        self.clear_source_locked(source);
-        edges.into_iter().for_each(|e| self.add_locked(e));
+        self.write().replace(source, edges, None);
     }
 
     pub fn remove_source(&self, source: &AtUri<DefaultStr>) {
-        let _w = self
-            .writer
-            .lock()
-            .expect("edge-store writer mutex poisoned");
-        self.clear_source_locked(source);
+        self.write().remove(source);
     }
 
-    /// Store collection filters for a source. None or empty = all collections (removes entry).
-    /// Call only after the source has been interned via add/upsert_source.
+    /// none or empty means all collections
     pub fn set_source_collections(
         &self,
         source: &AtUri<DefaultStr>,
         collections: Option<Vec<Nsid<DefaultStr>>>,
     ) {
-        let author = source_authority_did(source)
-            .and_then(|s| self.did_interner.get(s))
-            .map(AuthorId::from_spur);
-        let Some(spur) = self.source_interner.get(self.source_key(source, author)) else {
+        let writer = self.write();
+        let Some(id) = self.lookup_source(source) else {
             return;
         };
-        let id = SourceId::from_spur(spur);
+        if !writer.has_edges(id) {
+            return;
+        }
         if let Some(cols) = collections
             && !cols.is_empty()
         {
-            let _ = self.source_collections.insert_sync(id, cols);
+            let cols = cols
+                .iter()
+                .map(|col| self.intern_collection(col.as_ref()))
+                .collect();
+            self.source_collections.upsert_sync(id, cols);
         } else {
             self.source_collections.remove_sync(&id);
         }
@@ -1017,123 +1132,20 @@ impl EdgeStore {
         &self,
         source: &AtUri<DefaultStr>,
     ) -> Option<Vec<Nsid<DefaultStr>>> {
-        let author = source_authority_did(source)
-            .and_then(|s| self.did_interner.get(s))
-            .map(AuthorId::from_spur);
-        let spur = self.source_interner.get(self.source_key(source, author))?;
-        let id = SourceId::from_spur(spur);
-        self.source_collections
-            .read_sync(&id, |_, cols| cols.clone())
-    }
-    fn add_locked(&self, edge: Edge) {
-        let author = self.intern_author(&edge.source);
-        let source_key = self.source_key(&edge.source, author);
-        let id = SourceId::from_spur(self.source_interner.get_or_intern(source_key));
-        let sort_micros = edge.sort_micros;
-        let key_id = self.intern_key(EdgeKey::new(edge.kind, edge.subject));
-
-        let key = BucketKey::new(sort_micros, id);
-        let mut entry = self.forward.entry_sync(key_id).or_default();
-        let inserted = entry.get_mut().insert(key, author);
-        let promote_keys = match entry.get() {
-            Sources::Small(v) if v.len() > BUCKET_PROMOTE_AT => {
-                Some(v.iter().copied().collect::<Vec<_>>())
-            }
-            _ => None,
-        };
-        drop(entry);
-
-        if let Some(keys) = promote_keys {
-            let authors = self.build_author_index(&keys);
-            let large = LargeBucket {
-                keys: BlockStore::from_sorted(keys),
-                authors,
-            };
-            if let Entry::Occupied(mut e) = self.forward.entry_sync(key_id) {
-                *e.get_mut() = Sources::Large(Box::new(large));
-            }
-        }
-
-        if inserted {
-            let mut rev = self.reverse.entry_sync(id).or_default();
-            rev.get_mut().push(ReverseEntry {
-                key_id,
-                sort_micros: SortMicros::new(sort_micros),
-            });
-        }
+        let id = self.lookup_source(source)?;
+        self.source_collections.read_sync(&id, |_, cols| {
+            cols.iter()
+                .map(|&id| Nsid::new_owned(self.resolve_collection(id)).expect("interned NSID"))
+                .collect()
+        })
     }
 
-    fn clear_source_locked(&self, source: &AtUri<DefaultStr>) {
-        let author = source_authority_did(source)
-            .and_then(|did| self.did_interner.get(did.as_str()))
-            .map(AuthorId::from_spur);
-        let Some(source_spur) = self.source_interner.get(self.source_key(source, author)) else {
-            return;
-        };
-        let id = SourceId::from_spur(source_spur);
-        self.source_collections.remove_sync(&id);
-        // deletes, rewrites and evictions all drop a reaction's count here and nowhere else
-        self.reactions.write().forget(id);
-        let Some((_, entries)) = self.reverse.remove_sync(&id) else {
-            return;
-        };
-        entries.into_iter().for_each(
-            |ReverseEntry {
-                 key_id,
-                 sort_micros,
-             }| {
-                self.forward.update_sync(&key_id, |_, sources| {
-                    sources.remove(&BucketKey::new(sort_micros.get(), id), author);
-                });
-                self.forward
-                    .remove_if_sync(&key_id, |sources| sources.is_empty());
-            },
-        );
-    }
-
-    fn intern_author(&self, source: &AtUri<DefaultStr>) -> Option<AuthorId> {
-        let did = source_authority_did(source)?;
-        Some(AuthorId::from_spur(
-            self.did_interner.get_or_intern(did.as_str()),
-        ))
-    }
-
-    fn source_key(&self, source: &AtUri<DefaultStr>, author: Option<AuthorId>) -> String {
-        match (source.collection(), source.rkey(), author) {
-            (Some(collection), Some(rkey), Some(author)) => {
-                let collection = CollectionId::from_spur(
-                    self.collection_interner.get_or_intern(collection.as_ref()),
-                );
-                format!(
-                    "{}/{}/{}",
-                    author.index(),
-                    collection.index(),
-                    rkey.as_ref()
-                )
-            }
-            _ => source.as_ref().to_owned(),
-        }
-    }
-
-    fn decode_source(&self, stored: &str) -> Option<AtUri<DefaultStr>> {
-        if stored.starts_with("at://") {
-            return AtUri::new_owned(stored).ok();
-        }
-        let mut parts = stored.splitn(3, '/');
-        let author = AuthorId::from_raw(parts.next()?.parse().ok()?);
-        let collection = CollectionId::from_raw(parts.next()?.parse().ok()?);
-        let rkey = parts.next()?;
-        let did = self.did_interner.try_resolve(&author.to_spur()?)?;
-        let collection = self
-            .collection_interner
-            .try_resolve(&collection.to_spur()?)?;
-        AtUri::from_parts_owned(did, collection, rkey).ok()
+    fn read_sources<T>(&self, id: EdgeKeyId, read: impl FnOnce(&Sources) -> T) -> Option<T> {
+        self.forward.read().sources(id).map(read)
     }
 
     fn edge_item(&self, key: BucketKey) -> Option<EdgeItem> {
-        let spur = key.source.to_spur()?;
-        let stored = self.source_interner.try_resolve(&spur)?;
-        let uri = self.decode_source(stored)?;
+        let uri = self.resolve_source(key.source)?;
         Some(EdgeItem {
             uri,
             sort_micros: key.micros.get(),
@@ -1141,49 +1153,28 @@ impl EdgeStore {
         })
     }
 
-    fn edge_page(
+    fn materialize_page(
         &self,
-        total: usize,
-        keys: impl Iterator<Item = BucketKey>,
-        limit: PageLimit,
+        page: Option<ViewPage>,
+        empty_total: Option<TotalCount>,
     ) -> EdgePage {
-        let limit = limit.get() as usize;
-        let entries = keys.take(limit + 1).collect::<Vec<_>>();
-        let has_more = entries.len() > limit;
-        let page = &entries[..entries.len().min(limit)];
-        let items = page.iter().filter_map(|&key| self.edge_item(key)).collect();
-        let next = has_more
-            .then(|| page.last().copied())
-            .flatten()
-            .map(BucketKey::token);
+        let Some(page) = page else {
+            return EdgePage {
+                items: Vec::new(),
+                next: None,
+                total: empty_total,
+            };
+        };
+        let items = page
+            .keys
+            .into_iter()
+            .filter_map(|key| self.edge_item(key))
+            .collect();
         EdgePage {
             items,
-            next,
-            total: Some(TotalCount::from(total)),
+            next: page.next,
+            total: Some(page.total),
         }
-    }
-
-    fn author_of_stored(&self, stored: &str) -> Option<AuthorId> {
-        match stored.strip_prefix("at://") {
-            Some(_) => {
-                let uri = AtUri::new_owned(stored).ok()?;
-                source_authority_did(&uri)
-                    .and_then(|did| self.did_interner.get(did.as_str()))
-                    .map(AuthorId::from_spur)
-            }
-            None => stored
-                .split('/')
-                .next()?
-                .parse::<u32>()
-                .ok()
-                .map(AuthorId::from_raw),
-        }
-    }
-
-    fn author_of(&self, source: SourceId) -> Option<AuthorId> {
-        let spur = source.to_spur()?;
-        let stored = self.source_interner.try_resolve(&spur)?;
-        self.author_of_stored(stored)
     }
 
     fn distinct_authors_small(&self, keys: &[BucketKey]) -> u64 {
@@ -1206,7 +1197,7 @@ impl EdgeStore {
     fn distinct_authors(&self, sources: &Sources) -> u64 {
         match sources {
             Sources::Large(big) => big.authors.len() as u64,
-            Sources::Small(keys) => self.distinct_authors_small(keys),
+            _ => self.distinct_authors_small(sources.small_keys()),
         }
     }
 
@@ -1225,26 +1216,28 @@ impl EdgeStore {
         since_micros: Option<u64>,
         limit: usize,
     ) -> Vec<Did> {
-        let mut ranked = Vec::with_capacity(self.forward.len());
-        self.forward.iter_sync(|key_id, sources| {
-            let Some(key) = self.keys.read_sync(key_id, |_, key| key.clone()) else {
-                return true;
-            };
-            let SubjectRef::Did(did) = key.subject else {
-                return true;
-            };
-            if &key.kind != kind {
-                return true;
+        let Some(kind) = self.lookup_collection(kind.as_ref()) else {
+            return Vec::new();
+        };
+        let mut ranked = Vec::new();
+        {
+            let forward = self.forward.read();
+            for (key, sources) in forward.buckets.entries() {
+                let CompactSubject::Did(did) = key.subject else {
+                    continue;
+                };
+                if key.kind != kind || sources.is_empty() {
+                    continue;
+                }
+                let count = since_micros.map_or_else(
+                    || self.distinct_authors(sources),
+                    |since| self.distinct_authors_since(sources, since),
+                );
+                if count > 0 {
+                    ranked.push((count, self.resolve_did(did)));
+                }
             }
-            let count = since_micros.map_or_else(
-                || self.distinct_authors(sources),
-                |since| self.distinct_authors_since(sources, since),
-            );
-            if count > 0 {
-                ranked.push((count, did));
-            }
-            true
-        });
+        }
         ranked.sort_unstable_by(|(left_count, left_did), (right_count, right_did)| {
             right_count
                 .cmp(left_count)
@@ -1267,35 +1260,26 @@ impl EdgeStore {
 
     pub fn count(&self, key: &EdgeKey) -> u64 {
         self.lookup_key(key)
-            .and_then(|id| {
-                self.forward
-                    .read_sync(&id, |_, sources| sources.len() as u64)
-            })
+            .and_then(|id| self.read_sources(id, |sources| sources.len() as u64))
             .unwrap_or(0)
     }
 
     pub fn count_distinct_authors(&self, key: &EdgeKey) -> u64 {
         self.lookup_key(key)
-            .and_then(|id| {
-                self.forward
-                    .read_sync(&id, |_, sources| self.distinct_authors(sources))
-            })
+            .and_then(|id| self.read_sources(id, |sources| self.distinct_authors(sources)))
             .unwrap_or(0)
     }
 
     pub fn count_by_author(&self, key: &EdgeKey, author: &Did<DefaultStr>) -> u64 {
-        let Some(author) = self
-            .did_interner
-            .get(author.as_ref())
-            .map(AuthorId::from_spur)
-        else {
+        let Some(author) = self.lookup_did(author) else {
             return 0;
         };
         self.lookup_key(key)
             .and_then(|id| {
-                self.forward.read_sync(&id, |_, sources| match sources {
+                self.read_sources(id, |sources| match sources {
                     Sources::Large(big) => big.authors.count(&author) as u64,
-                    Sources::Small(keys) => keys
+                    _ => sources
+                        .small_keys()
                         .iter()
                         .filter(|key| self.author_of(key.source) == Some(author))
                         .count() as u64,
@@ -1304,48 +1288,20 @@ impl EdgeStore {
             .unwrap_or(0)
     }
 
-    /// copies the entries out so no map lock is held while the caller iterates
-    fn source_keys(&self, source: SourceId) -> impl Iterator<Item = (ReverseEntry, EdgeKey)> + '_ {
-        self.reverse
-            .read_sync(&source, |_, entries| entries.clone())
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|entry| {
-                Some((
-                    entry,
-                    self.keys.read_sync(&entry.key_id, |_, key| key.clone())?,
-                ))
-            })
+    // drop the reverse lock before callers take keys
+    fn source_entries(&self, source: SourceId) -> SmallVec<[ReverseEntry; 1]> {
+        SmallVec::from_slice(self.reverse.read().entries(source))
     }
 
     pub fn refresh_ticket_counts(&self, entity: &AtUri<DefaultStr>, kind: TicketStateKind) {
-        // compute under the write lock so concurrent updates dont write a stale projection
-        let mut inner = self.ticket_states.write_inner();
-        let source = self.intern_source(entity);
-        let author = self.author_of(source);
-        let current = self
-            .source_keys(source)
-            .filter_map(|(entry, key)| {
-                [TICKET_ISSUE_KIND, TICKET_PULL_KIND]
-                    .contains(&key.kind.as_ref())
-                    .then(|| ProjectedState {
-                        key: entry.key_id,
-                        kind,
-                        author,
-                        micros: entry.sort_micros.get(),
-                        // tickets are authored by the repo, so author sub-views would mirror the bucket
-                        by_bucket: true,
-                    })
-            })
-            .collect();
-        StateViewIndex::apply_projection(&mut inner, source, &current);
+        self.write().refresh_ticket_counts(entity, kind);
     }
 
     pub fn count_ticket_state(&self, key: &EdgeKey, kind: TicketStateKind) -> FilteredCount {
         let Some(key) = self.lookup_key(key) else {
             return FilteredCount::default();
         };
-        let (count, distinct) = self.ticket_states.counts(key, kind, None);
+        let (count, distinct) = self.ticket_states.counts(key, kind);
         FilteredCount::new(count, distinct)
     }
 
@@ -1359,49 +1315,36 @@ impl EdgeStore {
     ) -> EdgePage {
         let page = self.lookup_key(key).and_then(|key_id| {
             self.ticket_states
-                .page(key_id, Some(kind), start.into(), limit, dir, None)
+                .page(key_id, kind, start.into(), limit, dir)
         });
-        let Some(page) = page else {
-            return EdgePage {
-                items: Vec::new(),
-                next: None,
-                total: Some(TotalCount::ZERO),
-            };
-        };
-        let items = page
-            .keys
-            .iter()
-            .filter_map(|&key| self.edge_item(key))
-            .collect();
-        EdgePage {
-            items,
-            next: page.next,
-            total: Some(page.total),
-        }
+        self.materialize_page(page, Some(TotalCount::ZERO))
     }
 
-    /// an emoji outside the lexicon counts in the subject's total but not under any emoji
     pub fn refresh_reaction(&self, source: &AtUri<DefaultStr>, kind: Option<ReactionKind>) {
-        // relies on upsert_source having already dropped this source's old reaction
-        let (Some(kind), Some(id)) = (kind, self.lookup_source(source)) else {
-            return;
-        };
-        let subject = self
-            .source_keys(id)
-            .find(|(_, key)| key.kind.as_ref() == REACTION_KIND);
-        if let Some((entry, _)) = subject {
-            self.reactions.write().add(id, entry.key_id, kind);
+        let writer = self.write();
+        let mut reactions = self.reactions.write();
+        if let Some(id) = self.lookup_source(source) {
+            reactions.forget(id);
+            if let Some(kind) = kind {
+                writer.index_reaction(&mut reactions, id, kind);
+            }
         }
     }
 
     /// knot reaction uris name the repo. the author mirror has the real writer
-    fn reactor_of(&self, source: SourceId) -> Option<Did<DefaultStr>> {
-        self.source_keys(source).find_map(|(_, key)| match key {
-            EdgeKey {
-                kind,
-                subject: SubjectRef::Did(did),
-            } if kind.as_ref() == REACTION_BY_KIND => Some(did),
-            _ => None,
+    fn reactor_of(
+        &self,
+        keys: &ForwardIndex,
+        source: SourceId,
+        collection: CollectionId,
+    ) -> Option<Did<DefaultStr>> {
+        let entries = self.source_entries(source);
+        entries.into_iter().find_map(|entry| {
+            let key = keys.key(entry.key_id);
+            match key.subject {
+                CompactSubject::Did(did) if key.kind == collection => Some(self.resolve_did(did)),
+                _ => None,
+            }
         })
     }
 
@@ -1430,7 +1373,11 @@ impl EdgeStore {
         if missing == 0 {
             return summaries;
         }
-        self.forward.read_sync(&key_id, |_, sources| {
+        let Some(by_kind) = self.lookup_collection(REACTION_BY_KIND) else {
+            return summaries;
+        };
+        let forward = self.forward.read();
+        if let Some(sources) = forward.sources(key_id) {
             for bucket in sources
                 .directed(PageCursor::Start, SortDir::Desc)
                 .take(REACTOR_SCAN)
@@ -1445,7 +1392,7 @@ impl EdgeStore {
                 if summary.reactors.len() >= reactors {
                     continue;
                 }
-                if let Some(did) = self.reactor_of(bucket.source) {
+                if let Some(did) = self.reactor_of(&forward, bucket.source, by_kind) {
                     summary.reactors.push(did);
                     missing -= 1;
                     if missing == 0 {
@@ -1453,7 +1400,7 @@ impl EdgeStore {
                     }
                 }
             }
-        });
+        }
         summaries
     }
 
@@ -1479,7 +1426,7 @@ impl EdgeStore {
             return found;
         }
         let reactions = self.reactions.read();
-        self.forward.read_sync(&by_id, |_, sources| {
+        self.read_sources(by_id, |sources| {
             for bucket in sources.directed(PageCursor::Start, SortDir::Desc) {
                 let Some((key_id, kind)) = reactions.kind_of(bucket.source) else {
                     continue;
@@ -1504,44 +1451,41 @@ impl EdgeStore {
         key: &EdgeKey,
         viewer: &Did<DefaultStr>,
     ) -> Option<AtUri<DefaultStr>> {
-        let author_spur = self.did_interner.get(viewer.as_str())?;
-        let author_id = AuthorId::from_spur(author_spur);
+        let author_id = self.lookup_did(viewer)?;
         let key_id = self.lookup_key(key)?;
+        let source = self.read_sources(key_id, |sources| {
+            if let Sources::Large(big) = sources
+                && !big.authors.contains(&author_id)
+            {
+                return None;
+            }
+            sources
+                .directed(PageCursor::Start, SortDir::Desc)
+                .find(|bucket| self.author_of(bucket.source) == Some(author_id))
+                .map(|bucket| bucket.source)
+        })??;
+        self.resolve_source(source)
+    }
 
-        self.forward
-            .read_sync(&key_id, |_, sources| {
-                // large buckets track authors, so a missing author fast-fails the scan
-                if let Sources::Large(big) = sources
-                    && !big.authors.contains(&author_id)
-                {
-                    return None;
-                }
-                sources
-                    .directed(PageCursor::Start, SortDir::Desc)
-                    .find_map(|bucket| {
-                        let spur = bucket.source.to_spur()?;
-                        let stored = self.source_interner.try_resolve(&spur)?;
-                        let uri = self.decode_source(stored)?;
-                        (source_authority_did(&uri)
-                            .is_some_and(|did| did.as_str() == viewer.as_str()))
-                        .then_some(uri)
-                    })
-            })
-            .flatten()
+    pub fn has_source(&self, key: &EdgeKey, source: &AtUri<DefaultStr>) -> bool {
+        let (Some(key), Some(source)) = (self.lookup_key(key), self.lookup_source(source)) else {
+            return false;
+        };
+        self.reverse
+            .read()
+            .entries(source)
+            .iter()
+            .any(|entry| entry.key_id == key)
     }
 
     pub fn sources_for(&self, key: &EdgeKey) -> Vec<AtUri<DefaultStr>> {
         self.lookup_key(key)
             .and_then(|id| {
-                self.forward.read_sync(&id, |_, sources| {
+                self.read_sources(id, |sources| {
                     sources
                         .directed(PageCursor::Start, SortDir::Desc)
-                        .filter_map(|bucket| {
-                            let spur = bucket.source.to_spur()?;
-                            let stored = self.source_interner.try_resolve(&spur)?;
-                            AtUri::new_owned(self.decode_source(stored)?).ok()
-                        })
-                        .collect::<Vec<_>>()
+                        .filter_map(|bucket| self.resolve_source(bucket.source))
+                        .collect()
                 })
             })
             .unwrap_or_default()
@@ -1555,25 +1499,16 @@ impl EdgeStore {
         dir: SortDir,
     ) -> EdgePage {
         let start = start.into();
-        self.lookup_key(key)
-            .and_then(|id| {
-                self.forward.read_sync(&id, |_, sources| {
-                    let total = sources.len();
-                    let Some(cursor) = sources.resolve_start(start, dir) else {
-                        return EdgePage {
-                            items: Vec::new(),
-                            next: None,
-                            total: Some(TotalCount::from(total)),
-                        };
-                    };
-                    self.edge_page(total, sources.directed(cursor, dir), limit)
-                })
+        let page = self.lookup_key(key).and_then(|id| {
+            self.read_sources(id, |sources| {
+                let keys = sources
+                    .resolve_start(start, dir)
+                    .into_iter()
+                    .flat_map(|cursor| sources.directed(cursor, dir));
+                ViewPage::collect(sources.len(), keys, limit)
             })
-            .unwrap_or(EdgePage {
-                items: Vec::new(),
-                next: None,
-                total: None,
-            })
+        });
+        self.materialize_page(page, None)
     }
 
     pub fn list_distinct_authors(
@@ -1584,56 +1519,42 @@ impl EdgeStore {
         dir: SortDir,
     ) -> EdgePage {
         let start = start.into();
-        self.lookup_key(key)
-            .and_then(|id| {
-                self.forward.read_sync(&id, |_, sources| match sources {
-                    Sources::Small(keys) => {
-                        let mut seen = HashSet::with_hasher(self.hasher.clone());
-                        let mut representatives = keys
-                            .iter()
-                            .rev()
-                            .filter(|key| {
-                                self.author_of(key.source)
-                                    .is_some_and(|author| seen.insert(author))
-                            })
-                            .copied()
-                            .collect::<SmallVec<[BucketKey; 2]>>();
-                        representatives.reverse();
-                        let representatives = Sources::Small(representatives);
-                        let total = representatives.len();
-                        let Some(cursor) = representatives.resolve_start(start, dir) else {
-                            return EdgePage {
-                                items: Vec::new(),
-                                next: None,
-                                total: Some(TotalCount::from(total)),
-                            };
-                        };
-                        self.edge_page(total, representatives.directed(cursor, dir), limit)
-                    }
-                    Sources::Large(big) => {
-                        let total = big.authors.representatives.len();
-                        debug_assert_eq!(total, big.authors.len());
-                        let Some(cursor) = big.authors.representatives.resolve_start(start, dir)
-                        else {
-                            return EdgePage {
-                                items: Vec::new(),
-                                next: None,
-                                total: Some(TotalCount::from(total)),
-                            };
-                        };
-                        self.edge_page(
-                            total,
-                            big.authors.representatives.directed(cursor, dir),
-                            limit,
-                        )
-                    }
-                })
+        let page = self.lookup_key(key).and_then(|id| {
+            self.read_sources(id, |sources| match sources {
+                Sources::Large(big) => {
+                    let representatives = &big.authors.representatives;
+                    let total = representatives.len();
+                    debug_assert_eq!(total, big.authors.len());
+                    let keys = representatives
+                        .resolve_start(start, dir)
+                        .into_iter()
+                        .flat_map(|cursor| representatives.directed(cursor, dir));
+                    ViewPage::collect(total, keys, limit)
+                }
+                _ => {
+                    let mut seen = HashSet::with_hasher(self.hasher.clone());
+                    let mut representatives = sources
+                        .small_keys()
+                        .iter()
+                        .rev()
+                        .filter(|key| {
+                            self.author_of(key.source)
+                                .is_some_and(|author| seen.insert(author))
+                        })
+                        .copied()
+                        .collect::<SmallVec<[BucketKey; 2]>>();
+                    representatives.reverse();
+                    let total = representatives.len();
+                    let keys = resolve_start(total, start, dir, |rank| {
+                        representatives.get(rank.get()).copied()
+                    })
+                    .into_iter()
+                    .flat_map(|cursor| directed_slice(&representatives, cursor, dir));
+                    ViewPage::collect(total, keys, limit)
+                }
             })
-            .unwrap_or(EdgePage {
-                items: Vec::new(),
-                next: None,
-                total: None,
-            })
+        });
+        self.materialize_page(page, None)
     }
 
     /// Merge a page across many buckets in one global time order.
@@ -1655,8 +1576,7 @@ impl EdgeStore {
                 continue;
             };
             let bucket: Vec<BucketKey> = self
-                .forward
-                .read_sync(&id, |_, sources| {
+                .read_sources(id, |sources| {
                     sources.directed(cursor, dir).take(n).collect()
                 })
                 .unwrap_or_default();
@@ -1683,67 +1603,91 @@ impl EdgeStore {
     }
 
     pub fn edge_keys(&self) -> Vec<EdgeKey> {
-        let mut keys = Vec::new();
-        self.keys.iter_sync(|_, key| {
-            keys.push(key.clone());
-            true
-        });
-        keys
+        let keys = self.forward.read();
+        keys.buckets
+            .iter()
+            .map(|key| {
+                let kind =
+                    Nsid::new_owned(self.resolve_collection(key.kind)).expect("interned NSID");
+                let subject = match key.subject {
+                    CompactSubject::Did(did) => SubjectRef::Did(self.resolve_did(did)),
+                    CompactSubject::Uri(uri) => SubjectRef::Uri(
+                        AtUri::new_owned(keys.uris.resolve(&uri)).expect("interned AT URI"),
+                    ),
+                    CompactSubject::Global => SubjectRef::Global,
+                };
+                EdgeKey::new(kind, subject)
+            })
+            .collect()
     }
 
     pub fn key_count(&self) -> usize {
-        self.forward.len()
+        self.forward.read().occupied
     }
 
     pub fn source_count(&self) -> usize {
-        self.reverse.len()
+        self.reverse.read().occupied
     }
 
     pub fn mem_report(&self) -> EdgeMemReport {
         const SCC_SLOT: u64 = 32;
-        let edge_key = std::mem::size_of::<EdgeKey>() as u64;
-        let rev_entry = std::mem::size_of::<ReverseEntry>() as u64;
-        let rev_smallvec = std::mem::size_of::<SmallVec<[ReverseEntry; 1]>>() as u64;
         let bucket_struct = std::mem::size_of::<Sources>() as u64;
-
         let mut edges_total = 0u64;
         let mut author_refs_total = 0u64;
         let mut forward_struct_bytes =
             self.ticket_states.heap_bytes() + self.reactions.read().heap_bytes();
         let mut max_bucket = 0u64;
         let mut bucket_size_classes = [0u64; BUCKET_CLASS_COUNT];
-        self.forward.iter_sync(|_, sources| {
-            let bucket_len = sources.len() as u64;
-            edges_total += bucket_len;
-            max_bucket = max_bucket.max(bucket_len);
-            bucket_size_classes[bucket_class(bucket_len)] += 1;
-            if let Sources::Large(big) = sources {
-                author_refs_total += big.authors.len() as u64;
+        let (key_count, key_interner_bytes) = {
+            let forward = self.forward.read();
+            let slots = forward.buckets.value_heap_bytes() as u64;
+            forward_struct_bytes += slots;
+            for (_, sources) in forward.buckets.entries() {
+                let bucket_len = sources.len() as u64;
+                if bucket_len == 0 {
+                    continue;
+                }
+                edges_total += bucket_len;
+                max_bucket = max_bucket.max(bucket_len);
+                bucket_size_classes[bucket_class(bucket_len)] += 1;
+                if let Sources::Large(big) = sources {
+                    author_refs_total += big.authors.len() as u64;
+                }
+                forward_struct_bytes += sources.heap_bytes();
             }
-            forward_struct_bytes += SCC_SLOT + bucket_struct + sources.heap_bytes();
-            true
-        });
-        let key_interner_bytes = self.key_ids.len() as u64
-            * (edge_key + std::mem::size_of::<EdgeKeyId>() as u64 + SCC_SLOT)
-            + self.keys.len() as u64
-                * (edge_key + std::mem::size_of::<EdgeKeyId>() as u64 + SCC_SLOT);
+            (forward.occupied as u64, forward.heap_bytes() - slots)
+        };
 
         let mut reverse_entries = 0u64;
         let mut reverse_cap = 0u64;
-        let mut reverse_struct_bytes = 0u64;
-        self.reverse.iter_sync(|_, refs| {
-            let cap = refs.capacity() as u64;
-            reverse_entries += refs.len() as u64;
-            reverse_cap += cap;
-            let heap = if refs.spilled() { cap * rev_entry } else { 0 };
-            reverse_struct_bytes += SCC_SLOT + rev_smallvec + heap;
+        let reverse = self.reverse.read();
+        let source_count = reverse.occupied as u64;
+        let mut reverse_struct_bytes = reverse.heap_bytes();
+        for slot in &reverse.slots {
+            reverse_entries += slot.entries().len() as u64;
+            reverse_cap += match slot {
+                ReverseSlot::Many(entries) => entries.capacity() as u64,
+                ReverseSlot::One(_) => 1,
+                ReverseSlot::Empty => 0,
+            };
+            reverse_struct_bytes += slot.heap_bytes();
+        }
+        drop(reverse);
+
+        self.source_collections.iter_sync(|_, cols| {
+            reverse_struct_bytes +=
+                SCC_SLOT + std::mem::size_of::<(SourceId, SmallVec<[CollectionId; 2]>)>() as u64;
+            if cols.spilled() {
+                reverse_struct_bytes +=
+                    (cols.capacity() * std::mem::size_of::<CollectionId>()) as u64;
+            }
             true
         });
 
         EdgeMemReport {
-            key_count: self.forward.len() as u64,
-            source_count: self.reverse.len() as u64,
-            source_interner_bytes: self.source_interner.current_memory_usage() as u64,
+            key_count,
+            source_count,
+            source_interner_bytes: self.sources.read().heap_bytes(),
             did_interner_bytes: self.did_interner.current_memory_usage() as u64,
             collection_interner_bytes: self.collection_interner.current_memory_usage() as u64,
             key_interner_bytes,
@@ -1760,6 +1704,172 @@ impl EdgeStore {
     }
 }
 
+struct EdgeWriter<'a> {
+    store: &'a EdgeStore,
+    _guard: MutexGuard<'a, ()>,
+}
+
+impl EdgeWriter<'_> {
+    fn add(&self, edge: Edge) {
+        let (id, author) = self.store.intern_source_with_author(&edge.source);
+        let sort_micros = edge.sort_micros;
+
+        let key = BucketKey::new(sort_micros, id);
+        let (key_id, inserted, promote_keys) = {
+            let mut forward = self.store.forward.write();
+            let key_id = self
+                .store
+                .intern_key(&mut forward, &edge.kind, &edge.subject);
+            let sources = forward.buckets.value_mut(key_id);
+            let was_empty = sources.is_empty();
+            let inserted = sources.insert(key, author);
+            let promote_keys = match sources {
+                Sources::Small(v) if v.len() > BUCKET_PROMOTE_AT => Some(v.to_vec()),
+                _ => None,
+            };
+            if was_empty && inserted {
+                forward.occupied += 1;
+            }
+            (key_id, inserted, promote_keys)
+        };
+
+        if let Some(keys) = promote_keys {
+            let authors = self.store.build_author_index(&keys);
+            let large = LargeBucket {
+                keys: BlockStore::from_sorted(keys),
+                authors,
+            };
+            *self.store.forward.write().buckets.value_mut(key_id) = Sources::Large(Box::new(large));
+        }
+
+        if inserted {
+            self.store.reverse.write().push(
+                id,
+                ReverseEntry {
+                    key_id,
+                    sort_micros: SortMicros::new(sort_micros),
+                },
+            );
+        }
+    }
+
+    fn clear_edges(&self, id: SourceId) {
+        let author = self.store.author_of(id);
+        self.store.source_collections.remove_sync(&id);
+        let entries = self.store.reverse.write().take(id);
+        if entries.entries().is_empty() {
+            return;
+        }
+        let mut forward = self.store.forward.write();
+        for &ReverseEntry {
+            key_id,
+            sort_micros,
+        } in entries.entries()
+        {
+            let sources = forward.buckets.value_mut(key_id);
+            sources.remove(&BucketKey::new(sort_micros.get(), id), author);
+            if sources.is_empty() {
+                *sources = Sources::Empty;
+                forward.occupied -= 1;
+            }
+        }
+    }
+
+    fn replace(
+        &self,
+        source: &AtUri<DefaultStr>,
+        edges: Vec<Edge>,
+        reaction: Option<ReactionKind>,
+    ) {
+        let mut reaction = reaction.map(|kind| (kind, self.store.reactions.write()));
+        if let Some(id) = self.store.lookup_source(source) {
+            match &mut reaction {
+                Some((_, reactions)) => reactions.forget(id),
+                None => self.store.reactions.write().forget(id),
+            }
+            self.clear_edges(id);
+        }
+        for edge in edges {
+            self.add(edge);
+        }
+        if let Some((kind, mut reactions)) = reaction
+            && let Some(id) = self.store.lookup_source(source)
+        {
+            self.index_reaction(&mut reactions, id, kind);
+        }
+    }
+
+    fn remove(&self, source: &AtUri<DefaultStr>) {
+        if let Some(id) = self.store.lookup_source(source) {
+            self.store.reactions.write().forget(id);
+            self.clear_edges(id);
+            if source
+                .collection()
+                .is_some_and(|c| c.as_str() == "org.tangled.track.ticket")
+            {
+                self.store
+                    .ticket_states
+                    .apply_projection(id, SmallVec::new());
+            }
+        }
+    }
+
+    fn has_edges(&self, id: SourceId) -> bool {
+        !self.store.reverse.read().entries(id).is_empty()
+    }
+
+    fn refresh_ticket_counts(&self, entity: &AtUri<DefaultStr>, kind: TicketStateKind) {
+        let Some(source) = self.store.lookup_source(entity) else {
+            return;
+        };
+        let author = self.store.author_of(source);
+        let ticket_kinds =
+            [TICKET_ISSUE_KIND, TICKET_PULL_KIND].map(|kind| self.store.lookup_collection(kind));
+        let current = {
+            let entries = self.store.source_entries(source);
+            let keys = self.store.forward.read();
+            entries
+                .into_iter()
+                .filter_map(|entry| {
+                    let key = keys.key(entry.key_id);
+                    ticket_kinds
+                        .contains(&Some(key.kind))
+                        .then_some(ProjectedState {
+                            key: entry.key_id,
+                            kind,
+                            author,
+                            micros: entry.sort_micros.get(),
+                        })
+                })
+                .collect()
+        };
+        self.store.ticket_states.apply_projection(source, current);
+    }
+
+    fn index_reaction(&self, reactions: &mut ReactionInner, id: SourceId, kind: ReactionKind) {
+        let Some(collection) = self.store.lookup_collection(REACTION_KIND) else {
+            return;
+        };
+        let subject = {
+            let entries = self.store.source_entries(id);
+            let keys = self.store.forward.read();
+            entries
+                .into_iter()
+                .find(|entry| keys.key(entry.key_id).kind == collection)
+        };
+        if let Some(entry) = subject {
+            reactions.add(id, entry.key_id, kind);
+        }
+    }
+
+    fn apply_claims(&self, delta: ClaimDelta) -> Vec<RepoTransition> {
+        for rewrite in delta.rewrites {
+            self.replace(&rewrite.source, rewrite.edges, None);
+        }
+        delta.transitions
+    }
+}
+
 pub fn upsert_record_indexes(
     edges: &EdgeStore,
     claims: &ClaimIndex,
@@ -1767,41 +1877,34 @@ pub fn upsert_record_indexes(
     record_edges: Vec<Edge>,
     record: &Record,
 ) -> Vec<RepoTransition> {
-    // manifests only get their edges once claimed, and a declaration can flip a manifest it points at
-    let transitions = match record {
-        Record::Repo(m) => apply_claims(
-            edges,
-            claims.upsert_manifest(
+    let writer = edges.write();
+    match record {
+        Record::Repo(m) => {
+            return writer.apply_claims(claims.upsert_manifest(
                 source,
                 &m.declaration.owner,
                 m.declaration.name.0.as_str(),
                 record_edges,
-            ),
-        ),
-        Record::Declaration(d) => apply_claims(edges, claims.upsert_declaration(source, &d.repo)),
-        _ => {
-            edges.upsert_source(source, record_edges);
-            Vec::new()
+            ));
         }
-    };
-    if let Record::Reaction(r) = record {
-        edges.refresh_reaction(source, ReactionKind::from_wire(r.reaction.as_ref()));
-    }
-    if let Record::Ticket(t) = record {
-        // an unknown ticket state counts as open
-        edges.refresh_ticket_counts(
+        Record::Declaration(d) => {
+            return writer.apply_claims(claims.upsert_declaration(source, &d.repo));
+        }
+        Record::Reaction(r) => writer.replace(
             source,
-            TicketStateKind::from_ticket(t.state.as_ref()).unwrap_or_default(),
-        );
+            record_edges,
+            ReactionKind::from_wire(r.reaction.as_ref()),
+        ),
+        Record::Ticket(t) => {
+            writer.replace(source, record_edges, None);
+            writer.refresh_ticket_counts(
+                source,
+                TicketStateKind::from_ticket(t.state.as_ref()).unwrap_or_default(),
+            );
+        }
+        _ => writer.replace(source, record_edges, None),
     }
-    transitions
-}
-
-fn apply_claims(edges: &EdgeStore, delta: ClaimDelta) -> Vec<RepoTransition> {
-    for rewrite in delta.rewrites {
-        edges.upsert_source(&rewrite.source, rewrite.edges);
-    }
-    delta.transitions
+    Vec::new()
 }
 
 pub fn delete_record_indexes(
@@ -1810,40 +1913,13 @@ pub fn delete_record_indexes(
     source: &AtUri<DefaultStr>,
     nsid: &Nsid<DefaultStr>,
 ) {
-    edges.remove_source(source);
-    match nsid.as_ref() {
-        "org.tangled.repo.manifest" | "org.tangled.repo.declaration" => {
-            apply_claims(edges, claims.delete(source));
-        }
-        "org.tangled.track.ticket" => edges.refresh_ticket_counts(source, TicketStateKind::Open),
-        _ => {}
-    }
-}
-
-fn directed_slice(
-    sources: &[BucketKey],
-    cursor: PageCursor,
-    dir: SortDir,
-) -> impl Iterator<Item = BucketKey> + '_ {
-    match dir {
-        SortDir::Asc => {
-            let start = match cursor {
-                PageCursor::Start => 0,
-                PageCursor::After(tok) => {
-                    sources.partition_point(|k| *k <= BucketKey::from_token(tok))
-                }
-            };
-            Either::Left(sources[start..].iter().copied())
-        }
-        SortDir::Desc => {
-            let end = match cursor {
-                PageCursor::Start => sources.len(),
-                PageCursor::After(tok) => {
-                    sources.partition_point(|k| *k < BucketKey::from_token(tok))
-                }
-            };
-            Either::Right(sources[..end].iter().rev().copied())
-        }
+    let writer = edges.write();
+    writer.remove(source);
+    if matches!(
+        nsid.as_ref(),
+        "org.tangled.repo.manifest" | "org.tangled.repo.declaration"
+    ) {
+        writer.apply_claims(claims.delete(source));
     }
 }
 
@@ -2654,6 +2730,85 @@ mod tests {
     }
 
     #[test]
+    fn reverse_slots_follow_source_rewrites() {
+        let store = store();
+        let source = at("at://did:plc:nel/org.tangled.feed.star/2222222222222");
+        let edge_a = star_edge_at(source.clone(), did("did:plc:teq"), 1);
+        let edge_b = star_edge_at(source.clone(), did("did:plc:lyna"), 1);
+        let key_a = EdgeKey::new(edge_a.kind.clone(), edge_a.subject.clone());
+        let key_b = EdgeKey::new(edge_b.kind.clone(), edge_b.subject.clone());
+        let id = store.intern_source(&source);
+        let state = || {
+            let slot = match store.reverse.read().slots.get(id.index() as usize) {
+                None => "absent",
+                Some(ReverseSlot::Empty) => "empty",
+                Some(ReverseSlot::One(_)) => "one",
+                Some(ReverseSlot::Many(_)) => "many",
+            };
+            (
+                slot,
+                store.source_count(),
+                store.key_count(),
+                store.mem_report().reverse_entries,
+            )
+        };
+        assert!(store.source_entries(id).is_empty());
+        assert_eq!(state(), ("absent", 0, 0, 0));
+
+        store.add(edge_a.clone());
+        assert_eq!(state(), ("one", 1, 1, 1));
+
+        store.add(edge_b);
+        assert_eq!(state(), ("many", 1, 2, 2));
+        assert!(store.has_source(&key_a, &source) && store.has_source(&key_b, &source));
+
+        store.upsert_source(&source, vec![edge_a]);
+        assert_eq!(state(), ("one", 1, 1, 1));
+        assert!(store.has_source(&key_a, &source) && !store.has_source(&key_b, &source));
+
+        store.remove_source(&source);
+        assert_eq!(state(), ("empty", 0, 0, 0));
+        assert_eq!(store.lookup_source(&source), Some(id));
+    }
+
+    #[test]
+    fn dense_slots_allow_concurrent_reads_and_writes() {
+        let store = store();
+        let subject = did("did:plc:teq");
+        let stable = at("at://did:plc:nel/org.tangled.feed.star/2222222222222");
+        let edge = star_edge_at(stable.clone(), subject.clone(), 0);
+        let key = EdgeKey::new(edge.kind.clone(), edge.subject.clone());
+        store.add(edge);
+        let barrier = std::sync::Barrier::new(3);
+        std::thread::scope(|scope| {
+            let _ = scope.spawn(|| {
+                barrier.wait();
+                for i in 0..128 {
+                    let source = at(&format!("at://did:plc:nel/org.tangled.feed.star/key-{i}"));
+                    store.add(star_edge_at(source.clone(), subject.clone(), i + 1));
+                    store.add(star_edge_at(source.clone(), did("did:plc:lyna"), i + 1));
+                    store.remove_source(&source);
+                }
+            });
+            for _ in 0..2 {
+                let _ = scope.spawn(|| {
+                    barrier.wait();
+                    for _ in 0..128 {
+                        assert!(store.has_source(&key, &stable));
+                        assert!((1..=2).contains(&store.count(&key)));
+                        let page = store.list(&key, PageCursor::Start, limit(1), SortDir::Asc);
+                        assert_eq!(page.items[0].uri, stable);
+                        assert_eq!(store.count_distinct_authors(&key), 1);
+                    }
+                });
+            }
+        });
+        assert_eq!(store.key_count(), 1);
+        assert_eq!(store.source_count(), 1);
+        assert_eq!(store.count(&key), 1);
+    }
+
+    #[test]
     fn add_then_count() {
         let store = store();
         let key = EdgeKey::new(nsid("org.tangled.feed.star"), did_subj("did:plc:abalone"));
@@ -2847,9 +3002,6 @@ mod tests {
 
     #[test]
     fn state_view_offset_desc_matches_cursor_desc() {
-        // views resolve offsets through SortedBlocks::resolve_start directly:
-        // issues i1..i5 ascending page as i5 i4 i3 i2 i1 descending, offset 2
-        // starts at i3
         let store = store();
         let key = EdgeKey::new(
             nsid(TICKET_ISSUE_KIND),
@@ -2874,6 +3026,7 @@ mod tests {
             "desc offset starts at the third-newest",
         );
 
+        store.refresh_ticket_counts(&issues[4], TicketStateKind::Closed);
         let tail = store.page_ticket_state(
             &key,
             TicketStateKind::Open,
@@ -2890,6 +3043,20 @@ mod tests {
             "cursor continuation finishes the desc walk",
         );
         assert!(tail.next.is_none());
+    }
+
+    #[test]
+    fn deleting_unseen_ticket_does_not_intern_source() {
+        let store = store();
+        let ticket = at("at://did:plc:limpet/org.tangled.track.ticket/unseen");
+        delete_record_indexes(
+            &store,
+            &ClaimIndex::new(),
+            &ticket,
+            &nsid("org.tangled.track.ticket"),
+        );
+        assert!(store.lookup_source(&ticket).is_none());
+        assert!(store.reverse.read().slots.is_empty());
     }
 
     #[test]
@@ -2921,6 +3088,42 @@ mod tests {
 
         delete_record_indexes(&store, &ClaimIndex::new(), &ticket, &nsid_ticket);
         assert_eq!(count(&pulls, Completed), 0);
+
+        upsert("closed", "");
+        store.remove_source(&ticket);
+        assert_eq!(count(&issues, Closed), 0);
+    }
+
+    #[test]
+    fn reaction_replacement_keeps_one_count() {
+        let store = store();
+        let source = at("at://did:plc:limpet/org.tangled.feed.reaction/r1");
+        let key = EdgeKey::new(nsid(REACTION_KIND), did_subj("did:plc:repo"));
+        let replace = |kind| {
+            let edge = Edge {
+                source: source.clone(),
+                subject: key.subject.clone(),
+                kind: key.kind.clone(),
+                sort_micros: 1,
+            };
+            store.write().replace(&source, vec![edge], Some(kind));
+        };
+        replace(ReactionKind::Heart);
+        let barrier = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            let _ = scope.spawn(|| {
+                barrier.wait();
+                for kind in ReactionKind::ALL.into_iter().cycle().take(128) {
+                    replace(kind);
+                }
+            });
+            barrier.wait();
+            for _ in 0..128 {
+                let counts = store.reaction_summaries(&key, 0);
+                assert_eq!(counts.len(), 1);
+                assert_eq!(counts[0].count, 1);
+            }
+        });
     }
 
     #[test]
@@ -3102,7 +3305,7 @@ mod tests {
 
     #[test]
     fn author_index_separates_and_rejoins_history() {
-        let author = AuthorId::from_raw(1);
+        let author = AuthorId(Spur::default());
         let older = BucketKey::new(10, SourceId::from_raw(10));
         let middle = BucketKey::new(20, SourceId::from_raw(20));
         let newest = BucketKey::new(30, SourceId::from_raw(30));
@@ -3510,6 +3713,40 @@ mod tests {
     }
 
     #[test]
+    fn compact_keys_round_trip_without_reserving_subject_source_ids() {
+        let store = store();
+        let source = at("at://did:plc:bob/org.tangled.feed.comment/source");
+        let target = at("at://did:plc:repo/org.tangled.track.ticket/target");
+        let kind = nsid("org.tangled.feed.comment");
+        let subjects = [
+            did_subj("did:plc:repo"),
+            SubjectRef::Uri(at("at://did:plc:repo")),
+            SubjectRef::Uri(at("at://alice.tangled.sh/org.tangled.track.ticket/target")),
+            SubjectRef::Uri(target.clone()),
+            SubjectRef::Global,
+        ];
+        let expected: HashSet<_> = subjects
+            .into_iter()
+            .map(|subject| {
+                store.add(Edge {
+                    kind: kind.clone(),
+                    subject: subject.clone(),
+                    source: source.clone(),
+                    sort_micros: 1,
+                });
+                EdgeKey::new(kind.clone(), subject)
+            })
+            .collect();
+        let keys = || store.edge_keys().into_iter().collect::<HashSet<_>>();
+        assert_eq!(store.lookup_source(&target), None);
+        assert_eq!(keys(), expected);
+        assert!(expected.iter().all(|key| store.count(key) == 1));
+        store.remove_source(&source);
+        assert_eq!(keys(), expected);
+        assert!(expected.iter().all(|key| store.count(key) == 0));
+    }
+
+    #[test]
     fn source_collections_set_and_clear() {
         let store = store();
         let source = at("at://did:plc:bob/org.tangled.feed.subscription/r1");
@@ -3521,24 +3758,23 @@ mod tests {
         };
         store.add(edge);
 
-        // Initially no filter
         assert_eq!(store.source_collections_for(&source), None);
 
-        // Set a filter
-        store.set_source_collections(&source, Some(vec![nsid("sh.tangled.repo.issue")]));
-        let stored = store.source_collections_for(&source).unwrap();
-        assert_eq!(stored, vec![nsid("sh.tangled.repo.issue")]);
+        let collections = vec![
+            nsid("sh.tangled.repo.pull"),
+            nsid("sh.tangled.repo.issue"),
+            nsid("sh.tangled.feed.comment"),
+        ];
+        store.set_source_collections(&source, Some(collections.clone()));
+        assert_eq!(store.source_collections_for(&source), Some(collections));
 
-        // Update to empty = unrestricted
-        store.set_source_collections(&source, Some(vec![]));
-        assert_eq!(store.source_collections_for(&source), None);
-
-        // Set a different filter
         store.set_source_collections(&source, Some(vec![nsid("sh.tangled.repo.pull")]));
         let stored = store.source_collections_for(&source).unwrap();
         assert_eq!(stored, vec![nsid("sh.tangled.repo.pull")]);
 
-        // Set to None = unrestricted
+        store.set_source_collections(&source, Some(vec![]));
+        assert_eq!(store.source_collections_for(&source), None);
+        store.set_source_collections(&source, Some(vec![nsid("sh.tangled.repo.issue")]));
         store.set_source_collections(&source, None);
         assert_eq!(store.source_collections_for(&source), None);
     }
@@ -3558,6 +3794,7 @@ mod tests {
         assert!(store.source_collections_for(&source).is_some());
 
         store.remove_source(&source);
+        store.set_source_collections(&source, Some(vec![nsid("sh.tangled.repo.issue")]));
         assert_eq!(store.source_collections_for(&source), None);
     }
 }

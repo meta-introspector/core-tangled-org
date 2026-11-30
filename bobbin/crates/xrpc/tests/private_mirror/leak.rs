@@ -796,6 +796,11 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
         .slot("org.tangled.repo.getRepoByName#name", "{name}")
         .user("org.tangled.temp.repo.getRepoByName#owner")
         .slot("org.tangled.temp.repo.getRepoByName#name", "{name}")
+        .user("org.tangled.temp.repo.getRepoView#owner")
+        .slot("org.tangled.temp.repo.getRepoView#name", "{name}")
+        // each member gets their own viewer block, and
+        // `the_repo_view_of_a_private_repo_is_each_members_own` checks who gets which
+        .omit("org.tangled.temp.repo.getRepoView#viewer")
         .slot("org.tangled.actor.getProfile#actor", "at://{user}/sh.tangled.actor.profile/self")
         .slot("org.tangled.actor.getProfiles#actors", "at://{user}/sh.tangled.actor.profile/self")
         .slot("uri", "at://{repo}/org.tangled.track.ticket/i1")

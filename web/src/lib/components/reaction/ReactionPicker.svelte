@@ -41,6 +41,10 @@
 
 	const auth = getAuth();
 
+	const reacted = $derived(
+		new Set(groups.filter((group) => group.isReacted).map((group) => group.kind))
+	);
+
 	let dropdown = $state<ReturnType<typeof Dropdown>>();
 	let failed = $state(false);
 
@@ -85,7 +89,7 @@
 		size="small"
 		label="React"
 		title="React"
-		menuClass="w-fit"
+		menuClass="w-fit rounded-[calc(var(--radius-md)+0.375rem)] p-1.5"
 		align={dropdownAlign}
 		origin={dropdownOrigin}
 		{triggerClass}
@@ -94,18 +98,21 @@
 			<SmilePlus class="size-3.5" />
 		{/snippet}
 
-		<div class="grid grid-cols-4">
+		<div class="grid grid-cols-4 gap-2xs">
 			{#each ORDERED_REACTION_KINDS as kind (kind)}
 				<Button
 					data-kind={kind}
 					variant="ghost"
-					class="[--btn-radius:0.25rem]"
+					square
+					class={reacted.has(kind)
+						? "hit-area-0.5 overflow-visible bg-background-info-subtle hover:bg-background-info-subtle-hover"
+						: "hit-area-0.5 overflow-visible"}
 					aria-label={`React with ${kind}`}
-					aria-pressed={groups.some((g) => g.kind === kind && g.isReacted)}
+					aria-pressed={reacted.has(kind)}
 					disabled={pick.loading}
 					onclick={() => handlePick(kind)}
 				>
-					<span class="typography-paragraph-regular leading-none">{kind}</span>
+					<span class="typography-paragraph-large leading-none">{kind}</span>
 				</Button>
 			{/each}
 		</div>

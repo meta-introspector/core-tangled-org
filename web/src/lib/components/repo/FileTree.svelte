@@ -66,6 +66,7 @@
 	const wide = new MediaQuery("min-width: 48rem");
 	let root = $state<HTMLDivElement>();
 	let fit = $state<number>();
+	let expanded = $state(false);
 	const cut = $derived(
 		clamp && wide.current && fit !== undefined && fit < entries.length ? fit : undefined
 	);
@@ -161,19 +162,15 @@
 	bind:this={root}
 	class={["file-tree min-w-0", clamp && "md:relative md:h-full md:overflow-hidden"]}
 >
-	{#if cut === undefined}
-		{#each entries as entry (entry.name)}
+	<div
+		class="[&:has(+details:not([open]))]:mask-[linear-gradient(to_bottom,black_calc(100%-4rem),transparent)]"
+	>
+		{#each cut === undefined ? entries : entries.slice(0, cut) as entry (entry.name)}
 			{@render entryRow(entry)}
 		{/each}
-	{:else}
-		<div
-			class="[&:has(+details:not([open]))]:mask-[linear-gradient(to_bottom,black_calc(100%-4rem),transparent)]"
-		>
-			{#each entries.slice(0, cut) as entry (entry.name)}
-				{@render entryRow(entry)}
-			{/each}
-		</div>
-		<details class="group">
+	</div>
+	{#if cut !== undefined}
+		<details class="group" bind:open={expanded}>
 			<summary
 				class={button({
 					variant: "ghost",
@@ -184,9 +181,11 @@
 				<ChevronDown class="size-3.5" aria-hidden="true" />
 				Show all
 			</summary>
-			{#each entries.slice(cut) as entry (entry.name)}
-				{@render entryRow(entry)}
-			{/each}
+			{#if expanded}
+				{#each entries.slice(cut) as entry (entry.name)}
+					{@render entryRow(entry)}
+				{/each}
+			{/if}
 		</details>
 	{/if}
 </div>

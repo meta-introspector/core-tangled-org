@@ -1,0 +1,16 @@
+diff --git a/src/utils.js b/src/utils.js
+--- a/src/utils.js
++++ b/src/utils.js
+@@ -90,6 +90,12 @@
+ 
+ /** @param {string} str */
+ export function stringify_string(str) {
++	// json escaping is much faster on big strings
++	// lone surrogates keep the loop below because json writes them as \udXXX instead of raw
++	if (str.length >= 1024 && !/[\ud800-\udfff]/u.test(str)) {
++		return JSON.stringify(str).replace(/[<\u2028\u2029]/g, get_escaped_char);
++	}
++
+ 	let result = '';
+ 	let last_pos = 0;
+ 	const len = str.length;

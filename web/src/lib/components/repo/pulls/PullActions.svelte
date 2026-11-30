@@ -119,7 +119,7 @@
 	{:else}
 		{#if pullState === "closed" && canChangeState}
 			<Button
-				class="flex-1"
+				class="grow"
 				icon={GitPullRequest}
 				{size}
 				disabled={loading}
@@ -131,7 +131,7 @@
 		{#if canDeleteBranch}
 			<Button
 				variant="destructive"
-				class="flex-1"
+				class="grow"
 				icon={Trash2}
 				{size}
 				{loading}

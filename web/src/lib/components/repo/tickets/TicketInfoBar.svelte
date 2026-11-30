@@ -18,7 +18,6 @@
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import Tag from "#lib/components/ui/Tag.svelte";
 	import Link from "#lib/components/ui/Link.svelte";
-	import Separator from "#lib/components/ui/Separator.svelte";
 	import TicketLabels from "#lib/components/repo/tickets/TicketLabels.svelte";
 	import type { Label } from "#lib/components/repo/LabelPanel.svelte";
 
@@ -142,10 +141,10 @@
 
 <div
 	class={[
-		"flex flex-wrap items-center gap-x-xs gap-y-1.5 text-foreground-muted",
+		"flex flex-wrap items-center gap-y-1.5 text-foreground-muted",
 		compact
-			? "max-sm:@min-[20rem]:flex-nowrap"
-			: "max-sm:flex-col max-sm:items-start max-sm:gap-y-sm",
+			? "gap-x-sm max-sm:@min-[20rem]:flex-nowrap"
+			: "gap-x-xs max-sm:flex-col max-sm:items-start max-sm:gap-y-sm",
 		stacked && "max-sm:hidden"
 	]}
 >
@@ -182,19 +181,16 @@
 	{/if}
 
 	<span class={row}>
-		{#if compact}<Separator variant="dot" class="shrink-0" />{/if}
 		<TimeAgo value={createdAt} class="shrink-0 whitespace-nowrap" />
 
 		{@render branches()}
 
 		{#if extraInfo}
-			{#if compact}<Separator variant="dot" class="shrink-0" />{/if}
 			{@render extraInfo()}
 		{/if}
 	</span>
 
 	{#if labels.length > 0}
-		{#if compact}<Separator variant="dot" class="shrink-0 max-sm:@max-[20rem]:hidden" />{/if}
 		<TicketLabels {labels} {compact} />
 	{/if}
 </div>

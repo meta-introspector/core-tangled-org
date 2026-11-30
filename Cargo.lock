@@ -844,6 +844,7 @@ dependencies = [
  "divan",
  "either",
  "ftree",
+ "hashbrown 0.17.1",
  "itertools 0.14.0",
  "jacquard-common",
  "lasso",
@@ -926,6 +927,7 @@ version = "0.0.1"
 dependencies = [
  "backon",
  "bobbin-knot-proxy",
+ "bobbin-types",
  "futures",
  "gix-hash",
  "http",
@@ -995,6 +997,7 @@ dependencies = [
  "getrandom 0.4.3",
  "http",
  "jacquard-common",
+ "netguard",
  "opentelemetry",
  "opentelemetry_sdk",
  "reqwest 0.13.5",
@@ -1024,6 +1027,7 @@ dependencies = [
  "parking_lot",
  "tantivy",
  "tantivy-fst",
+ "tempfile",
  "thiserror 2.0.18",
  "tokio",
  "tracing",
@@ -1133,6 +1137,8 @@ dependencies = [
  "bobbin-testkit",
  "bytes",
  "cid",
+ "data-encoding",
+ "data-encoding-macro",
  "jacquard-common",
  "jacquard-lexicon",
  "lexicons",
@@ -5597,6 +5603,7 @@ dependencies = [
 name = "knot-reads"
 version = "1.20.1"
 dependencies = [
+ "fixedbitset",
  "gix-actor",
  "gix-commitgraph",
  "gix-diff",
@@ -5679,6 +5686,7 @@ dependencies = [
  "http",
  "k256",
  "knot-types",
+ "netguard",
  "proptest",
  "reqwest 0.13.5",
  "serde",
@@ -6141,7 +6149,6 @@ dependencies = [
  "futures",
  "futures-lite",
  "gix",
- "gix-archive",
  "gix-pack",
  "gix-receive-pack",
  "gix-transport",
@@ -6154,6 +6161,7 @@ dependencies = [
  "knot-cobs",
  "knot-git",
  "knot-langs",
+ "knot-reads",
  "knot-record",
  "knot-runtime",
  "knot-types",
@@ -6182,6 +6190,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
+ "tokio-util",
  "tower",
  "tracing",
  "tracing-subscriber",
@@ -6735,6 +6744,15 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-time",
+]
+
+[[package]]
+name = "netguard"
+version = "0.0.1"
+dependencies = [
+ "reqwest 0.13.5",
+ "tokio",
+ "url",
 ]
 
 [[package]]
@@ -9552,6 +9570,7 @@ name = "tangled-axum"
 version = "0.0.1"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "bobbin-runtime",
  "chrono",
  "jacquard-axum",
@@ -9617,6 +9636,7 @@ dependencies = [
  "typetag",
  "uuid",
  "winapi",
+ "zstd",
 ]
 
 [[package]]

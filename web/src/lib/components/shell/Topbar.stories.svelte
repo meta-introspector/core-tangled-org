@@ -112,6 +112,9 @@
 			"aria-activedescendant",
 			options[1].id
 		);
+		await expect(
+			await within(options[0]).findByText("Weaving tools for the AT Protocol.")
+		).toBeVisible();
 		await expect(canvas.getByText("Showing 5 of 24")).toBeInTheDocument();
 	}}
 />

@@ -30,6 +30,10 @@ export interface RepoInfo {
 	git?: GitInfo;
 }
 
+export type RepoHeaderInfo = RepoInfo & {
+	displayDescription: { html: string; text: string } | null;
+};
+
 export type GitRepoInfo = RepoInfo & { git: GitInfo };
 
 /** the repo this one was forked from */

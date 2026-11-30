@@ -41,21 +41,23 @@ const makeMockFetch = () =>
 	});
 
 describe("/[handle] canonical navigation", () => {
+	const did = "did:web:tangled.org%3A444";
 	it.each(["", "/some-repo", "/some-repo/issues"])(
 		"preserves the %s suffix and search parameters",
 		async (suffix) => {
+			const fetch = vi.fn<Fetch>(async (_input, init) => {
+				if (String(init?.body).includes("resolveActor")) {
+					return jsonResponse({
+						output: { actor: { did, handle: "tangled.org" } },
+						data: {}
+					});
+				}
+				return jsonResponse({}, 404);
+			});
 			const event = {
-				url: new URL(`http://web.test/${OWNER_DID}${suffix}?test=value`),
-				params: { handle: OWNER_DID },
-				fetch: vi.fn<Fetch>().mockImplementation(async (_input, init) => {
-					if (String(init?.body).includes("resolveActor")) {
-						return jsonResponse({
-							output: { actor: { did: OWNER_DID, handle: "tangled.org" } },
-							data: {}
-						});
-					}
-					return jsonResponse({}, 404);
-				}),
+				url: new URL(`http://web.test/${encodeURIComponent(did)}${suffix}?test=value`),
+				params: { handle: did },
+				fetch,
 				parent: async () => ({
 					publicConfig: { bobbinUrl: "https://bobbin.test" },
 					auth: null
@@ -67,6 +69,7 @@ describe("/[handle] canonical navigation", () => {
 				status: 307,
 				location: `/tangled.org${suffix}?test=value`
 			});
+			expect(JSON.parse(String(fetch.mock.calls[0][1]?.body)).params.identifier).toBe(did);
 		}
 	);
 });

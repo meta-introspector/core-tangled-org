@@ -5,14 +5,18 @@ use std::time::{Duration, Instant};
 use bobbin_runtime::visibility::{KEY as VISIBILITY, Visibility};
 use fixedbitset::FixedBitSet;
 use gix::ObjectId;
-use gix::bstr::{BStr, BString, ByteSlice as _};
+use gix::bstr::{BStr, BString, ByteSlice};
 use gix::commitgraph::bloom::BloomKey;
-use gix::commitgraph::file::Commit as GraphCommit;
 use gix::commitgraph::{BloomFilterSettings, Graph};
-use gix::objs::tree::EntryRef;
-use itertools::Itertools as _;
+use gix::objs::tree::{EntryMode, EntryRef};
+use gix::objs::{Find as _, Kind, TreeRefIter};
+use knot_git::limits::{Deadline, DeadlineExceeded};
+use knot_reads::{ComparedEntry, TreeEntries};
 use metrics::{counter, gauge, histogram};
 use tracing::warn;
+
+use crate::canonical_path::CanonicalPath;
+use crate::history::{bloom_filter, bloom_settings, commit_graph};
 
 pub(crate) const BUDGET: Duration = Duration::from_secs(1);
 
@@ -26,31 +30,23 @@ pub(crate) fn join(dir: impl AsRef<BStr>, name: impl AsRef<BStr>) -> BString {
     out
 }
 
-fn is_dir_prefix(path: &BStr, prefix: &BStr) -> bool {
-    path.strip_prefix(prefix.as_bytes())
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with_str("/"))
-}
-
-fn within_depth(name: &BStr, depth: usize, max_depth: usize) -> bool {
-    depth + name.find_iter("/").count() <= max_depth
-}
-
-struct Node {
+struct Node<'g> {
     id: ObjectId,
     generation: u32,
     time: i64,
     tree: ObjectId,
     parents: Vec<ObjectId>,
+    filter: Option<&'g [u8]>,
 }
 
-impl Node {
+impl Node<'_> {
     /// Newest generation first, then newest commit time.
     fn queue_key(&self) -> (u32, i64, ObjectId) {
         (self.generation, self.time, self.id)
     }
 }
 
-fn node(repo: &gix::Repository, graph: Option<&Graph>, id: ObjectId) -> Option<Node> {
+fn node<'g>(repo: &gix::Repository, graph: Option<&'g Graph>, id: ObjectId) -> Option<Node<'g>> {
     if let Some(graph) = graph
         && let Some(commit) = graph.commit_by_id(id)
     {
@@ -64,6 +60,7 @@ fn node(repo: &gix::Repository, graph: Option<&Graph>, id: ObjectId) -> Option<N
                 .map(|parent| parent.map(|pos| graph.id_at(pos).to_owned()))
                 .collect::<Result<_, _>>()
                 .ok()?,
+            filter: bloom_filter(commit),
         });
     }
     let commit = repo.find_commit(id).ok()?;
@@ -73,160 +70,353 @@ fn node(repo: &gix::Repository, graph: Option<&Graph>, id: ObjectId) -> Option<N
         time: commit.time().ok()?.seconds,
         tree: commit.tree_id().ok()?.detach(),
         parents: commit.parent_ids().map(|id| id.detach()).collect(),
+        filter: None,
     })
 }
 
 /// A queued commit and the paths it may still be credited with.
-struct Active {
-    node: Node,
+struct Active<'g> {
+    node: Node<'g>,
     pending: FixedBitSet,
 }
 
-struct TreeDiff<'a> {
-    repo: &'a gix::Repository,
-    pathspec: Option<&'a BStr>,
-    /// `None` recurses without limit.
-    max_depth: Option<usize>,
-    /// Also emit the trees that are recursed into.
-    show_trees: bool,
+enum Stopped {
+    Deadline,
+    Object,
 }
 
-impl TreeDiff<'_> {
-    /// `path` is inside the pathspec, or a directory leading to it.
-    fn interesting(&self, path: &BStr, is_dir: bool) -> bool {
-        self.pathspec
-            .is_none_or(|ps| is_dir_prefix(path, ps) || (is_dir && is_dir_prefix(ps, path)))
-    }
+type Step<T> = Result<T, Stopped>;
 
-    fn should_recurse(&self, path: &BStr) -> bool {
-        let Some(max_depth) = self.max_depth else {
-            return true;
-        };
-        match self.pathspec {
-            None => within_depth(path, 1, max_depth),
-            Some(ps) if path.len() >= ps.len() => {
-                is_dir_prefix(path, ps) && within_depth(path[ps.len()..].as_bstr(), 1, max_depth)
-            }
-            Some(ps) => is_dir_prefix(ps, path),
-        }
-    }
-
-    /// The paths that differ between the trees `old` and `new`; `None` is the empty tree.
-    fn changed_paths(&self, old: Option<ObjectId>, new: Option<ObjectId>) -> Vec<BString> {
-        let mut out = Vec::new();
-        let mut stack = vec![(BString::default(), old, new)];
-        while let Some((base, old, new)) = stack.pop() {
-            let tree = |id: Option<ObjectId>| id.and_then(|id| self.repo.find_tree(id).ok());
-            let (old, new) = (tree(old), tree(new));
-            // Entries are sorted by `EntryRef`'s order, where a tree and a blob of the same
-            // name differ.
-            for pair in entries(old.as_ref()).merge_join_by(entries(new.as_ref()), Ord::cmp) {
-                let entry = pair.clone().reduce(|_, new| new);
-                let (old, new) = pair.left_and_right();
-                let path = join(&base, entry.filename);
-                if old == new || !self.interesting(path.as_bstr(), entry.mode.is_tree()) {
-                    continue;
-                }
-                if entry.mode.is_tree() && self.should_recurse(path.as_bstr()) {
-                    if self.show_trees {
-                        out.push(path.clone());
-                    }
-                    let id = |side: Option<EntryRef>| side.map(|e| e.oid.to_owned());
-                    stack.push((path, id(old), id(new)));
-                } else {
-                    out.push(path);
-                }
-            }
-        }
-        out
+impl From<DeadlineExceeded> for Stopped {
+    fn from(_: DeadlineExceeded) -> Self {
+        Self::Deadline
     }
 }
 
-/// `None` and unreadable trees have no entries.
-fn entries<'a>(tree: Option<&'a gix::Tree<'_>>) -> impl Iterator<Item = EntryRef<'a>> {
-    tree.and_then(|tree| tree.decode().ok())
-        .into_iter()
-        .flat_map(|tree| tree.entries)
-}
-
-/// The paths to resolve; a path's index is its bit in every bitset.
-struct Paths {
+struct Paths<'a, 'names> {
+    components: Vec<&'a BStr>,
+    directory: bool,
+    // child bits come first, then the directory and its leading trees (or just the single entry)
+    children: HashMap<&'names BStr, usize>,
     paths: Vec<BString>,
-    index: HashMap<BString, usize>,
-    /// `None` without Bloom filters.
     keys: Option<Vec<BloomKey>>,
 }
 
-impl Paths {
-    fn new(diff: &TreeDiff, head_tree: ObjectId, bloom: Option<BloomFilterSettings>) -> Self {
-        let paths = diff.changed_paths(None, Some(head_tree));
-        Self {
-            index: paths.iter().cloned().zip(0..).collect(),
-            keys: bloom.map(|settings| {
+impl<'a, 'names> Paths<'a, 'names> {
+    fn new(
+        path: &'a CanonicalPath,
+        names: Option<impl Iterator<Item = &'names BStr>>,
+        bloom: Option<BloomFilterSettings>,
+        deadline: Deadline,
+    ) -> Step<Self> {
+        let path = path.as_str();
+        let directory = names.is_some();
+        let width = names.as_ref().map_or(0, |names| names.size_hint().0);
+        let mut children = HashMap::with_capacity(width);
+        let mut paths = Vec::with_capacity(width + 1);
+        if let Some(names) = names {
+            for (i, name) in names.enumerate() {
+                deadline.checkpoint(i)?;
+                children.insert(name, paths.len());
+                paths.push(join(path, name));
+            }
+            for (i, (end, _)) in path.match_indices('/').enumerate() {
+                deadline.checkpoint(i)?;
+                paths.push(path[..end].into());
+            }
+        }
+        if !path.is_empty() {
+            paths.push(path.into());
+        }
+        let keys = bloom
+            .map(|settings| {
                 paths
                     .iter()
-                    .map(|path| BloomKey::from_path(path.as_bstr(), settings))
+                    .enumerate()
+                    .map(|(i, path)| {
+                        deadline.checkpoint(i)?;
+                        Ok(BloomKey::from_path(path.as_bstr(), settings))
+                    })
+                    .collect::<Step<Vec<_>>>()
+            })
+            .transpose()?;
+        Ok(Self {
+            components: if path.is_empty() {
+                Vec::new()
+            } else {
+                path.as_bytes()
+                    .split(|&b| b == b'/')
+                    .map(ByteSlice::as_bstr)
                     .collect()
-            }),
+            },
+            directory,
+            children,
             paths,
+            keys,
+        })
+    }
+
+    fn maybe_changed(
+        &self,
+        filter: Option<&[u8]>,
+        pending: &FixedBitSet,
+        deadline: Deadline,
+    ) -> Step<bool> {
+        let Some((filter, keys)) = filter.zip(self.keys.as_ref()) else {
+            return Ok(true);
+        };
+        let prefix_count = if self.directory {
+            self.components.len()
+        } else {
+            0
+        };
+        let first_prefix = keys.len() - prefix_count;
+        let mut prefix_maybe_changed = false;
+        let mut descendants_ruled_out = false;
+        // a bloom miss rules out deeper paths, but a sibling can still change a leading tree
+        for (i, bit) in (first_prefix..keys.len()).rev().enumerate() {
+            deadline.checkpoint(i)?;
+            if keys[bit].contains(filter) == Some(false) {
+                descendants_ruled_out = true;
+                prefix_maybe_changed = false;
+            } else if pending.contains(bit) {
+                prefix_maybe_changed = true;
+            }
+        }
+        if prefix_maybe_changed || descendants_ruled_out {
+            return Ok(prefix_maybe_changed);
+        }
+        for (i, bit) in pending
+            .ones()
+            .take_while(|&bit| bit < first_prefix)
+            .enumerate()
+        {
+            deadline.checkpoint(i)?;
+            if keys[bit].contains(filter) != Some(false) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Identity {
+    mode: EntryMode,
+    oid: ObjectId,
+}
+
+struct Trees<'a> {
+    repo: &'a gix::Repository,
+    deadline: Deadline,
+    scratch: Vec<u8>,
+    here: Side,
+    parent: Side,
+}
+
+#[derive(Clone, Copy)]
+struct KeptParent {
+    id: ObjectId,
+    root: ObjectId,
+    dir: Option<ObjectId>,
+}
+
+#[derive(Default)]
+struct Side {
+    kept: Option<KeptParent>,
+    spine: Vec<Identity>,
+    loaded: Option<ObjectId>,
+    buf: Vec<u8>,
+}
+
+impl Side {
+    fn is_for(&self, node: &Node<'_>) -> bool {
+        self.kept
+            .is_some_and(|kept| kept.id == node.id && kept.root == node.tree)
+    }
+
+    fn invalidate(&mut self) {
+        self.kept = None;
+        self.loaded = None;
+    }
+
+    fn locate(
+        &mut self,
+        repo: &gix::Repository,
+        node: &Node<'_>,
+        components: &[&BStr],
+        scratch: &mut Vec<u8>,
+        deadline: Deadline,
+    ) -> Step<Option<ObjectId>> {
+        if let Some(kept) = self.kept.filter(|_| self.is_for(node)) {
+            return Ok(kept.dir);
+        }
+        self.invalidate();
+        self.spine.clear();
+        let mut dir = Some(node.tree);
+        for (i, name) in components.iter().enumerate() {
+            let Some(tree) = dir else {
+                break;
+            };
+            let entry = find_entry(repo, tree, name, scratch, deadline)?;
+            dir = entry
+                .filter(|entry| entry.mode.is_tree())
+                .map(|entry| entry.oid);
+            if let Some(entry) = entry.filter(|_| i + 1 == components.len() || dir.is_some()) {
+                self.spine.push(entry);
+            }
+        }
+        self.kept = Some(KeptParent {
+            id: node.id,
+            root: node.tree,
+            dir,
+        });
+        Ok(dir)
+    }
+
+    fn bytes(
+        &mut self,
+        repo: &gix::Repository,
+        dir: Option<ObjectId>,
+        deadline: Deadline,
+    ) -> Step<&[u8]> {
+        let Some(dir) = dir else {
+            return Ok(&[]);
+        };
+        if self.loaded != Some(dir) {
+            load_tree(repo, dir, &mut self.buf, deadline)?;
+            self.loaded = Some(dir);
+        }
+        Ok(&self.buf)
+    }
+
+    fn at(&self, i: usize) -> Option<Identity> {
+        self.spine.get(i).copied()
+    }
+}
+
+fn load_tree(
+    repo: &gix::Repository,
+    tree: ObjectId,
+    buf: &mut Vec<u8>,
+    deadline: Deadline,
+) -> Step<()> {
+    deadline.check()?;
+    let data = repo
+        .try_find(&tree, buf)
+        .map_err(|_| Stopped::Object)?
+        .ok_or(Stopped::Object)?;
+    if data.kind != Kind::Tree {
+        return Err(Stopped::Object);
+    }
+    Ok(())
+}
+
+fn find_entry(
+    repo: &gix::Repository,
+    tree: ObjectId,
+    name: &BStr,
+    scratch: &mut Vec<u8>,
+    deadline: Deadline,
+) -> Step<Option<Identity>> {
+    load_tree(repo, tree, scratch, deadline)?;
+    for (i, entry) in TreeRefIter::from_bytes(scratch, repo.object_hash()).enumerate() {
+        deadline.checkpoint(i)?;
+        let entry = entry.map_err(|_| Stopped::Object)?;
+        if entry.filename == name {
+            return Ok(Some(Identity {
+                mode: entry.mode,
+                oid: entry.oid.to_owned(),
+            }));
         }
     }
+    Ok(None)
+}
 
-    /// `false` only if the Bloom filter rules out every active path.
-    fn maybe_changed(&self, commit: Option<GraphCommit<'_>>, active: &FixedBitSet) -> bool {
-        let Some(keys) = &self.keys else {
-            return true;
+impl Trees<'_> {
+    fn keep_parent(&mut self) {
+        if self.parent.kept.and_then(|kept| kept.dir) == self.here.loaded
+            && self.here.loaded.is_some()
+        {
+            std::mem::swap(&mut self.here.buf, &mut self.parent.buf);
+            std::mem::swap(&mut self.here.loaded, &mut self.parent.loaded);
+        }
+        std::mem::swap(&mut self.here, &mut self.parent);
+    }
+
+    fn compare(
+        &mut self,
+        commit: &Node<'_>,
+        parent: &Node<'_>,
+        paths: &Paths<'_, '_>,
+        pending: &FixedBitSet,
+    ) -> Step<Option<FixedBitSet>> {
+        let here = self.here.locate(
+            self.repo,
+            commit,
+            &paths.components,
+            &mut self.scratch,
+            self.deadline,
+        )?;
+        let parent = self.parent.locate(
+            self.repo,
+            parent,
+            &paths.components,
+            &mut self.scratch,
+            self.deadline,
+        )?;
+        let mut same = None;
+        let mut changed = |bit| {
+            if pending.contains(bit) {
+                same.get_or_insert_with(|| pending.clone()).set(bit, false);
+            }
         };
-        maybe_changed(commit, active.ones().map(|k| &keys[k]))
+        if paths.directory {
+            let child_count = paths.paths.len() - paths.components.len();
+            for i in 0..paths.components.len() {
+                self.deadline.checkpoint(i)?;
+                if self.here.at(i) != self.parent.at(i) {
+                    changed(child_count + i);
+                }
+            }
+            if here != parent && pending.minimum().is_some_and(|bit| bit < child_count) {
+                let here = self.here.bytes(self.repo, here, self.deadline)?;
+                let parent = self.parent.bytes(self.repo, parent, self.deadline)?;
+                compare_children(
+                    here,
+                    parent,
+                    self.repo.object_hash(),
+                    self.deadline,
+                    |entry| {
+                        if let Some(&bit) = paths.children.get(entry.filename) {
+                            changed(bit);
+                        }
+                    },
+                )?;
+            }
+        } else if let Some(i) = paths.components.len().checked_sub(1)
+            && self.here.at(i) != self.parent.at(i)
+        {
+            changed(0);
+        }
+        Ok(same)
     }
 }
 
-/// the bloom key of `path`, or `None` when the graph has no filters
-pub(crate) fn bloom_key(graph: &Graph, path: &BStr) -> Option<BloomKey> {
-    graph
-        .bloom_filter_settings()
-        .map(|settings| BloomKey::from_path(path, settings))
-}
-
-/// `false` only if the commit's bloom filter rules out every key
-pub(crate) fn maybe_changed<'a>(
-    commit: Option<GraphCommit<'_>>,
-    keys: impl IntoIterator<Item = &'a BloomKey>,
-) -> bool {
-    let Some(commit) = commit else {
-        return true;
-    };
-    // `maybe_contains_all_keys` treats an empty filter as a miss.
-    if commit.maybe_contains_path(BStr::new("")).is_none() {
-        return true;
+fn compare_children(
+    here: &[u8],
+    parent: &[u8],
+    hash: gix::hash::Kind,
+    deadline: Deadline,
+    mut changed: impl FnMut(EntryRef<'_>),
+) -> Step<()> {
+    for (i, entry) in TreeEntries::Both.compare(here, parent, hash).enumerate() {
+        deadline.checkpoint(i)?;
+        if let ComparedEntry::Changed(entry) = entry.map_err(|_| Stopped::Object)? {
+            changed(entry);
+        }
     }
-    keys.into_iter()
-        .any(|key| commit.maybe_contains_all_keys(std::slice::from_ref(key)) != Some(false))
-}
-
-/// Moves the paths unchanged from `parent_tree` out of `pending` and returns them.
-fn process_parent(
-    diff: &TreeDiff,
-    paths: &Paths,
-    graph: Option<&Graph>,
-    commit: &Node,
-    pending: &mut FixedBitSet,
-    parent_i: usize,
-    parent_tree: ObjectId,
-) -> FixedBitSet {
-    let mut changed = FixedBitSet::with_capacity(paths.paths.len());
-    let graph_commit = || graph.and_then(|graph| graph.commit_by_id(commit.id));
-    if parent_i > 0 || paths.maybe_changed(graph_commit(), pending) {
-        changed.extend(
-            diff.changed_paths(Some(parent_tree), Some(commit.tree))
-                .iter()
-                .filter_map(|path| paths.index.get(path).copied()),
-        );
-    }
-    let mut same = pending.clone();
-    same.difference_with(&changed);
-    pending.difference_with(&same);
-    same
+    Ok(())
 }
 
 struct WalkGuard {
@@ -265,73 +455,141 @@ impl Drop for WalkGuard {
     }
 }
 
-/// The last commit to change each path under `pathspec` ("" for the whole tree).
-pub(crate) fn walk(
+#[derive(Default)]
+pub(crate) struct Walk {
+    pub(crate) commits: HashMap<BString, ObjectId>,
+    pub(crate) complete: bool,
+}
+
+pub(crate) fn walk_entry(
     repo: &gix::Repository,
     head: ObjectId,
-    pathspec: &str,
-    max_depth: Option<usize>,
-    show_trees: bool,
+    path: &CanonicalPath,
     deadline: Instant,
-) -> HashMap<BString, ObjectId> {
-    let mut out = HashMap::new();
+) -> Walk {
+    walk(repo, head, path, None::<std::iter::Empty<&BStr>>, deadline)
+}
+
+pub(crate) fn walk_tree<'a>(
+    repo: &gix::Repository,
+    head: ObjectId,
+    path: &CanonicalPath,
+    names: impl Iterator<Item = &'a BStr>,
+    deadline: Instant,
+) -> Walk {
+    walk(repo, head, path, Some(names), deadline)
+}
+
+fn walk<'a>(
+    repo: &gix::Repository,
+    head: ObjectId,
+    path: &CanonicalPath,
+    names: Option<impl Iterator<Item = &'a BStr>>,
+    deadline: Instant,
+) -> Walk {
+    let mut out = Walk::default();
     let mut stats = WalkGuard::new();
-
-    let graph = repo.commit_graph_if_enabled().ok().flatten();
-    let graph = graph.as_ref();
-    let Some(head_node) = node(repo, graph, head) else {
-        warn!(%head, "last-commit walk could not start");
-        return out;
+    let deadline = Deadline(deadline);
+    let result = (|| {
+        deadline.check()?;
+        let graph = commit_graph(repo);
+        let graph = graph.as_ref();
+        let head_node = node(repo, graph, head).ok_or_else(|| {
+            warn!(%head, "last-commit walk could not start");
+            Stopped::Object
+        })?;
+        let bloom = graph.and_then(|graph| bloom_settings(repo, graph));
+        let paths = Paths::new(path, names, bloom, deadline)?;
+        walk_paths(
+            repo, graph, head_node, &paths, deadline, &mut out, &mut stats,
+        )?;
+        Ok(())
+    })();
+    stats.outcome = match result {
+        Ok(()) if out.complete => "resolved",
+        Err(Stopped::Deadline) => "deadline",
+        _ => "error",
     };
+    out
+}
 
-    let pathspec = pathspec.trim_matches('/');
-    let diff = TreeDiff {
-        repo,
-        pathspec: (!pathspec.is_empty()).then(|| pathspec.into()),
-        max_depth,
-        show_trees,
-    };
-    let paths = Paths::new(
-        &diff,
-        head_node.tree,
-        graph.and_then(Graph::bloom_filter_settings),
-    );
-
+fn walk_paths<'g>(
+    repo: &gix::Repository,
+    graph: Option<&'g Graph>,
+    head: Node<'g>,
+    paths: &Paths<'_, '_>,
+    deadline: Deadline,
+    out: &mut Walk,
+    stats: &mut WalkGuard,
+) -> Step<()> {
+    deadline.check()?;
+    if paths.paths.is_empty() {
+        out.complete = true;
+        return Ok(());
+    }
     let mut all = FixedBitSet::with_capacity(paths.paths.len());
     all.insert_range(..);
-    let mut queue = BinaryHeap::from([head_node.queue_key()]);
+    let mut queue = BinaryHeap::from([head.queue_key()]);
     let mut active = HashMap::from([(
-        head,
+        head.id,
         Active {
-            node: head_node,
+            node: head,
             pending: all,
         },
     )]);
+    let mut trees = Trees {
+        repo,
+        deadline,
+        scratch: Vec::new(),
+        here: Side::default(),
+        parent: Side::default(),
+    };
 
     while let Some((_, _, id)) = queue.pop() {
-        if Instant::now() >= deadline {
-            stats.outcome = "deadline";
-            break;
-        }
+        deadline.check()?;
         stats.commits += 1;
         let Active {
             node: commit,
             mut pending,
         } = active.remove(&id).expect("queued commits are active");
+        if !trees.here.is_for(&commit) {
+            trees.here.invalidate();
+        }
+        trees.parent.invalidate();
+        let mut kept = None;
 
-        for (i, &parent) in commit.parents.iter().enumerate() {
-            if pending.is_clear() {
-                break;
-            }
-            let Some(parent) = node(repo, graph, parent) else {
-                warn!(%id, %parent, "last-commit parent unavailable");
-                continue;
+        for (i, &parent_id) in commit.parents.iter().enumerate() {
+            deadline.check()?;
+            let parent = node(repo, graph, parent_id).ok_or_else(|| {
+                warn!(%id, parent = %parent_id, "last-commit parent unavailable");
+                Stopped::Object
+            })?;
+
+            let same = if commit.tree == parent.tree {
+                if let Some(here) = &mut trees.here.kept {
+                    here.id = parent.id;
+                }
+                kept = None;
+                None
+            } else if i == 0 && !paths.maybe_changed(commit.filter, &pending, deadline)? {
+                // a bloom miss only rules out pending paths, not changes elsewhere in the tree
+                None
+            } else {
+                let same = trees.compare(&commit, &parent, paths, &pending)?;
+                kept = Some(parent.id);
+                same
             };
-
-            let same = process_parent(&diff, &paths, graph, &commit, &mut pending, i, parent.tree);
-            if same.is_clear() {
-                continue;
-            }
+            let follows_all = same.is_none();
+            let same = match same {
+                None => std::mem::take(&mut pending),
+                Some(same) => {
+                    if same.is_clear() {
+                        continue;
+                    }
+                    pending.difference_with(&same);
+                    same
+                }
+            };
 
             match active.entry(parent.id) {
                 Entry::Occupied(mut entry) => entry.get_mut().pending.union_with(&same),
@@ -343,39 +601,30 @@ pub(crate) fn walk(
                     });
                 }
             }
+            if follows_all {
+                break;
+            }
         }
-
-        for k in pending.ones() {
-            out.insert(paths.paths[k].clone(), id);
+        if kept.is_some() && queue.peek().map(|entry| entry.2) == kept {
+            trees.keep_parent();
+        }
+        for (i, bit) in pending.ones().enumerate() {
+            deadline.checkpoint(i)?;
+            out.commits.insert(paths.paths[bit].clone(), id);
         }
     }
 
-    if out.len() == paths.paths.len() {
-        stats.outcome = "resolved";
-    }
-    out
+    deadline.check()?;
+    out.complete = out.commits.len() == paths.paths.len();
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_git::{self, git, git_stdin};
     use gix::bstr::B;
     use std::path::Path;
-    use std::process::Command;
-
-    fn git(dir: &Path, args: &[&str]) -> String {
-        let out = Command::new("git")
-            .args(args)
-            .current_dir(dir)
-            .env("GIT_AUTHOR_NAME", "t")
-            .env("GIT_AUTHOR_EMAIL", "t@t")
-            .env("GIT_COMMITTER_NAME", "t")
-            .env("GIT_COMMITTER_EMAIL", "t@t")
-            .output()
-            .expect("run git");
-        assert!(out.status.success(), "git {args:?} failed");
-        String::from_utf8(out.stdout).unwrap().trim().to_owned()
-    }
 
     fn commit(dir: &Path, file: &str, content: &str) -> ObjectId {
         let path = dir.join(file);
@@ -390,47 +639,43 @@ mod tests {
         ObjectId::from_hex(git(dir, &["rev-parse", "HEAD"]).as_bytes()).unwrap()
     }
 
-    /// `(pathspec, max_depth, show_trees, expected)`
-    type Case<'a, K> = (&'a str, Option<usize>, bool, Vec<(K, ObjectId)>);
+    type Case<'a, K> = (Option<&'a str>, &'a str, Vec<(K, ObjectId)>);
 
     fn assert_walks<K: AsRef<[u8]>>(dir: &Path, cases: &[Case<K>]) {
         let head = head(dir);
-        let deadline = Instant::now() + BUDGET;
         let check = |repo: &gix::Repository| {
-            for (pathspec, max_depth, show_trees, expected) in cases {
+            for (entry, dir, expected) in cases {
                 let expected: HashMap<BString, ObjectId> = expected
                     .iter()
                     .map(|(path, id)| (path.as_ref().into(), *id))
                     .collect();
-                assert_eq!(
-                    walk(repo, head, pathspec, *max_depth, *show_trees, deadline),
-                    expected,
-                    "{pathspec:?} {max_depth:?} {show_trees}"
-                );
+                let deadline = Instant::now() + BUDGET;
+                let walk = if let Some(path) = entry {
+                    walk_entry(repo, head, &CanonicalPath::new(path).unwrap(), deadline)
+                } else {
+                    let root = repo.find_commit(head).unwrap().tree().unwrap();
+                    let tree = if dir.is_empty() {
+                        root
+                    } else {
+                        let oid = root.lookup_entry_by_path(dir).unwrap().unwrap().object_id();
+                        repo.find_tree(oid).unwrap()
+                    };
+                    let entries = tree.decode().unwrap().entries;
+                    walk_tree(
+                        repo,
+                        head,
+                        &CanonicalPath::new(dir).unwrap(),
+                        entries.iter().map(|entry| entry.filename),
+                        deadline,
+                    )
+                };
+                assert!(walk.complete, "{entry:?} {dir:?}");
+                assert_eq!(walk.commits, expected, "{entry:?} {dir:?}");
             }
         };
 
         check(&gix::open(dir).unwrap());
-
-        git(
-            dir,
-            &[
-                "-c",
-                "commitGraph.changedPathsVersion=2",
-                "commit-graph",
-                "write",
-                "--reachable",
-                "--changed-paths",
-            ],
-        );
-        let repo = gix::open(dir).unwrap();
-        assert!(
-            repo.commit_graph()
-                .unwrap()
-                .bloom_filter_settings()
-                .is_some()
-        );
-        check(&repo);
+        check(&test_git::write_commit_graph(dir));
     }
 
     #[test]
@@ -441,51 +686,27 @@ mod tests {
         let a = commit(p, "src/a", "1");
         commit(p, "docs/x", "1");
         let b = commit(p, "src/lib/b", "1");
-        let x2 = commit(p, "docs/x", "2");
+        commit(p, "docs/x", "2");
         let c = commit(p, "src/c", "1");
         let head = commit(p, "docs/y", "1");
 
-        let files: [(&str, _); 5] = [
-            ("src/a", a),
-            ("src/lib/b", b),
-            ("src/c", c),
-            ("docs/x", x2),
-            ("docs/y", head),
-        ];
-        let trees = [("src", c), ("src/lib", b), ("docs", head)];
         assert_walks(
             p,
             &[
                 (
+                    None,
                     "src",
-                    Some(1),
-                    true,
                     vec![("src", c), ("src/a", a), ("src/lib", b), ("src/c", c)],
                 ),
-                ("", Some(0), false, vec![("src", c), ("docs", head)]),
-                ("src", Some(0), false, vec![("src", c)]),
-                ("src/a", Some(0), false, vec![("src/a", a)]),
+                (None, "", vec![("src", c), ("docs", head)]),
+                (Some("src"), "", vec![("src", c)]),
+                (Some("src/a"), "", vec![("src/a", a)]),
+                (Some("/src//lib/./b/"), "", vec![("src/lib/b", b)]),
                 (
+                    None,
                     "src/lib",
-                    Some(1),
-                    true,
                     vec![("src", c), ("src/lib", b), ("src/lib/b", b)],
                 ),
-                (
-                    "",
-                    Some(1),
-                    false,
-                    vec![
-                        ("src/a", a),
-                        ("src/lib", b),
-                        ("src/c", c),
-                        ("docs/x", x2),
-                        ("docs/y", head),
-                    ],
-                ),
-                ("", None, false, files.to_vec()),
-                ("", None, true, [&files[..], &trees[..]].concat()),
-                ("nope", None, true, vec![]),
             ],
         );
     }
@@ -508,12 +729,78 @@ mod tests {
             p,
             &[
                 (
+                    None,
                     "src",
-                    Some(1),
-                    true,
                     vec![("src", merge), ("src/a", a), ("src/s", s), ("src/m", m)],
                 ),
-                ("", Some(0), false, vec![("src", merge), ("docs", d)]),
+                (None, "", vec![("src", merge), ("docs", d)]),
+            ],
+        );
+    }
+
+    fn mktree(dir: &Path, listing: &[u8]) -> String {
+        git_stdin(dir, &["mktree"], listing)
+    }
+
+    #[test]
+    fn walk_directory_bloom_matches_without_graph_across_merges_and_empty_trees() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        git(p, &["init", "-q", "-b", "main"]);
+        let a = commit(p, "wide/a", "1");
+        git(p, &["branch", "side"]);
+        let b = commit(p, "wide/b", "2");
+        let main = commit(p, "main.txt", "3");
+
+        git(p, &["switch", "-q", "side"]);
+        let side = commit(p, "side.txt", "4");
+        git(p, &["switch", "-q", "main"]);
+        git(p, &["merge", "-q", "--no-ff", "-m", "merge", "side"]);
+        assert_walks(
+            p,
+            &[(
+                None,
+                "wide",
+                vec![("wide", b), ("wide/a", a), ("wide/b", b)],
+            )],
+        );
+        std::fs::remove_file(p.join(".git/objects/info/commit-graph")).unwrap();
+
+        let empty = mktree(p, b"");
+        let listing = git(p, &["ls-tree", "HEAD:wide"]);
+        let wide = mktree(
+            p,
+            format!("{listing}\n040000 tree {empty}\tempty\n").as_bytes(),
+        );
+        let rest = git(p, &["ls-tree", "HEAD", "--", "main.txt", "side.txt"]);
+        let listing = format!("{rest}\n040000 tree {wide}\twide\n040000 tree {empty}\tempty\n");
+        let added = commit_tree(p, &mktree(p, listing.as_bytes()), &[head(p)], 2_000_000_000);
+        git(p, &["update-ref", "HEAD", &added.to_string()]);
+        assert_walks(
+            p,
+            &[
+                (
+                    None,
+                    "wide",
+                    vec![
+                        ("wide", added),
+                        ("wide/a", a),
+                        ("wide/b", b),
+                        ("wide/empty", added),
+                    ],
+                ),
+                (
+                    None,
+                    "",
+                    vec![
+                        ("empty", added),
+                        ("wide", added),
+                        ("main.txt", main),
+                        ("side.txt", side),
+                    ],
+                ),
+                (Some("wide/empty"), "", vec![("wide/empty", added)]),
+                (Some("wide"), "", vec![("wide", added)]),
             ],
         );
     }
@@ -530,19 +817,10 @@ mod tests {
         let mut listing = git(p, &["ls-tree", "HEAD"]).into_bytes();
         listing.extend_from_slice(format!("\n100644 blob {blob}\t").as_bytes());
         listing.extend_from_slice(b"\xff\n");
-        let mut mktree = Command::new("git")
-            .arg("mktree")
-            .current_dir(p)
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
-        std::io::Write::write_all(&mut mktree.stdin.take().unwrap(), &listing).unwrap();
-        let tree = String::from_utf8(mktree.wait_with_output().unwrap().stdout).unwrap();
-        let tree = tree.trim();
+        let tree = mktree(p, &listing);
         let added = git(
             p,
-            &["commit-tree", tree, "-p", &first.to_string(), "-m", "ff"],
+            &["commit-tree", &tree, "-p", &first.to_string(), "-m", "ff"],
         );
         git(p, &["update-ref", "HEAD", &added]);
         git(p, &["reset", "-q"]);
@@ -553,15 +831,7 @@ mod tests {
         git(p, &["commit", "-q", "-m", "a"]);
         let last = head(p);
 
-        assert_walks(
-            p,
-            &[(
-                "",
-                Some(0),
-                false,
-                vec![(B("a"), last), (B(b"\xff"), added)],
-            )],
-        );
+        assert_walks(p, &[(None, "", vec![(B("a"), last), (B(b"\xff"), added)])]);
     }
 
     #[test]
@@ -581,6 +851,141 @@ mod tests {
         git(p, &["add", "file"]);
         git(p, &["commit", "-q", "-m", "merge"]);
 
-        assert_walks(p, &[("", None, false, vec![("file2", b5), ("file", b2)])]);
+        assert_walks(p, &[(None, "", vec![("file2", b5), ("file", b2)])]);
+    }
+
+    fn commit_tree(dir: &Path, tree: &str, parents: &[ObjectId], stamp: i64) -> ObjectId {
+        let mut cmd = test_git::command(dir, &["commit-tree", tree, "-m", "plumbing"]);
+        let date = format!("@{stamp} +0000");
+        cmd.env("GIT_AUTHOR_DATE", &date)
+            .env("GIT_COMMITTER_DATE", date);
+        for parent in parents {
+            cmd.arg("-p").arg(parent.to_string());
+        }
+        ObjectId::from_hex(test_git::stdout(&mut cmd, b"").trim_ascii()).unwrap()
+    }
+
+    #[test]
+    fn walk_criss_cross_with_skewed_timestamps() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        git(p, &["init", "-q", "-b", "main"]);
+        commit(p, "src/f", "base");
+        commit(p, "src/g", "base");
+        let base = commit(p, "src/shared", "base");
+        commit(p, "src/f", "a");
+        let a_tree = git(p, &["write-tree"]);
+        let a = commit_tree(p, &a_tree, &[base], 200_000);
+        git(p, &["reset", "-q", "--hard", &base.to_string()]);
+        commit(p, "src/g", "b");
+        let b_tree = git(p, &["write-tree"]);
+        let b = commit_tree(p, &b_tree, &[base], 100_000);
+        let ab = commit_tree(p, &a_tree, &[a, b], 75_000);
+        let ba = commit_tree(p, &b_tree, &[b, a], 300_000);
+
+        git(p, &["checkout", &a.to_string(), "--", "src/f"]);
+        let tip_tree = git(p, &["write-tree"]);
+        let tip = commit_tree(p, &tip_tree, &[ab, ba], 150_000);
+        git(p, &["update-ref", "HEAD", &tip.to_string()]);
+        assert_walks(
+            p,
+            &[
+                (
+                    None,
+                    "src",
+                    vec![
+                        ("src", tip),
+                        ("src/f", a),
+                        ("src/g", b),
+                        ("src/shared", base),
+                    ],
+                ),
+                (Some("src/f"), "", vec![("src/f", a)]),
+                (Some("src/g"), "", vec![("src/g", b)]),
+            ],
+        );
+    }
+
+    #[test]
+    fn walk_modes_kinds_and_rename_then_readd() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        git(p, &["init", "-q", "-b", "main"]);
+        let submodule_commit = commit(p, "src/exec", "same contents");
+        commit(p, "src/tree", "blob");
+        commit(p, "src/link/child", "nested");
+        let sibling = commit(p, "src/a.txt", "always here");
+
+        git(p, &["rm", "-qf", "src/tree"]);
+        let tree = commit(p, "src/tree/child", "nested");
+
+        commit(p, "src/readded", "same contents");
+        git(p, &["mv", "src/readded", "src/moved"]);
+        git(p, &["commit", "-qm", "rename"]);
+        let moved = head(p);
+        let readded = commit(p, "src/readded", "same contents");
+
+        git(p, &["update-index", "--chmod=+x", "src/exec"]);
+        git(p, &["commit", "-qm", "mode only"]);
+        let executable = head(p);
+
+        git(p, &["rm", "-qr", "src/link"]);
+        git(
+            p,
+            &[
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                &format!("160000,{submodule_commit},src/link"),
+            ],
+        );
+        git(p, &["commit", "-qm", "gitlink"]);
+        let link = head(p);
+        git(p, &["commit", "--allow-empty", "-qm", "unchanged root"]);
+
+        assert_walks(
+            p,
+            &[
+                (
+                    None,
+                    "src",
+                    vec![
+                        ("src", link),
+                        ("src/a.txt", sibling),
+                        ("src/exec", executable),
+                        ("src/link", link),
+                        ("src/moved", moved),
+                        ("src/readded", readded),
+                        ("src/tree", tree),
+                    ],
+                ),
+                (Some("src/exec"), "", vec![("src/exec", executable)]),
+                (Some("src/tree/child"), "", vec![("src/tree/child", tree)]),
+                (Some("src/link"), "", vec![("src/link", link)]),
+                (Some("src/readded"), "", vec![("src/readded", readded)]),
+            ],
+        );
+    }
+
+    #[test]
+    fn expired_walk_is_incomplete() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        git(p, &["init", "-q", "-b", "main"]);
+        let head = commit(p, "a", "1");
+        let repo = gix::open(p).unwrap();
+        let deadline = Instant::now();
+        let entry = walk_entry(&repo, head, &CanonicalPath::new("a").unwrap(), deadline);
+        let tree = walk_tree(
+            &repo,
+            head,
+            &CanonicalPath::new("").unwrap(),
+            [BStr::new("a")].into_iter(),
+            deadline,
+        );
+        for result in [entry, tree] {
+            assert!(!result.complete);
+            assert!(result.commits.is_empty());
+        }
     }
 }

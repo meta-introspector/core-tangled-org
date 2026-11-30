@@ -50,6 +50,7 @@
 		<!-- the ref lives in the url so navigation updates it, no two way binding -->
 		<Select
 			rich
+			deferOptions
 			{options}
 			value={current}
 			{onSelect}

@@ -25,6 +25,7 @@
 	import { httpStatusFor } from "#lib/api/load.ts";
 	import { ensureEntitySubscription } from "#lib/api/graph.ts";
 	import { ifPublic } from "#lib/api/public.ts";
+	import type { MarkdownMention } from "#lib/api/markupMentions.ts";
 	import { createComment, editComment, eraseComment } from "#lib/api/comment.ts";
 	import { liveCommitStatuses } from "#lib/api/liveCommitStatuses.svelte.ts";
 	import { approvePipeline } from "#lib/api/pipelineActions.ts";
@@ -719,6 +720,7 @@
 
 	const insertComment = async (
 		body: string,
+		mentions: MarkdownMention[],
 		commit: string | undefined,
 		pending: PendingImage[]
 	) => {
@@ -744,19 +746,16 @@
 			subject: cobRefOf(pull),
 			text: body,
 			blobs,
+			mentions,
 			embed
 		});
-		if (data.publicConfig?.bobbinUrl) {
-			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
-			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
-		}
+		const bobbinUrl = data.publicConfig?.bobbinUrl;
+		const ctx = bobbinUrl ? createBobbinClient({ serviceUrl: bobbinUrl }) : undefined;
+		if (ctx) await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
 		// ensure, not create: repeat commenting must not stack subscriptions
-		const subscribeCtx = data.publicConfig?.bobbinUrl
-			? createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl })
-			: null;
 		const thread = ifPublic({ uri: data.uri, private: data.repo.private });
-		if (subscribeCtx && thread) {
-			ensureEntitySubscription(agent, subscribeCtx, user.did, thread).catch((err) => {
+		if (ctx && thread) {
+			ensureEntitySubscription(agent, ctx, user.did, thread).catch((err) => {
 				console.error("Failed to auto-subscribe via PR comment:", err);
 			});
 		}
@@ -768,6 +767,7 @@
 			authorHandle: user.handle,
 			createdAt,
 			embed,
+			mentions: saved.value.body.mentions,
 			body
 		});
 		if (commit) {
@@ -781,12 +781,23 @@
 		const agent = auth.agent;
 		const user = auth.currentUser;
 		if (!agent || !user) return;
-		const saved = await editComment(agent, repoTarget, cobRefOf(edited), edited.body, blobs);
+		const saved = await editComment(
+			agent,
+			repoTarget,
+			cobRefOf(edited),
+			edited.body,
+			blobs,
+			edited.mentions
+		);
 		if (data.publicConfig?.bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
 		}
-		ownLocal().changed[edited.uri] = { ...edited, cid: saved.cid };
+		ownLocal().changed[edited.uri] = {
+			...edited,
+			cid: saved.cid,
+			mentions: saved.value.body.mentions
+		};
 	};
 
 	// comments live on the knot, so erasing goes through it whoever wrote the comment
@@ -805,12 +816,14 @@
 		title,
 		body,
 		targetBranch,
-		blobs
+		blobs,
+		mentions
 	}: {
 		title: string;
 		body: string;
 		targetBranch?: string;
 		blobs: Blob[];
+		mentions: MarkdownMention[];
 	}) => {
 		const agent = auth.agent;
 		if (!agent) return;
@@ -818,7 +831,8 @@
 			title,
 			body,
 			targetBranch,
-			blobs
+			blobs,
+			mentions
 		});
 		if (data.publicConfig?.bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
@@ -829,6 +843,7 @@
 			cid: saved.cid,
 			title,
 			body,
+			mentions: saved.value.body?.mentions,
 			targetBranch: targetBranch ?? pull.targetBranch
 		};
 		// mockTargetBranch = targetBranch === pull.targetBranch ? undefined : targetBranch;

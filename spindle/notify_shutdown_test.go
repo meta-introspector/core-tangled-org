@@ -6,7 +6,8 @@ import (
 )
 
 func TestShutdownEndsAPushFetchInFlight(t *testing.T) {
-	e := newPushEnv(t)
+	// don't queue this clone behind the other parallel git tests
+	e := makePushEnv(t, makeWorld(t))
 	push := e.firstPush(t)
 	release := e.w.holdGit()
 	defer release(false)

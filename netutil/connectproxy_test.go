@@ -90,6 +90,46 @@ func TestProxyRejectsBadPort(t *testing.T) {
 	}
 }
 
+func TestProxyWithAnyPortStillGuardsTheAddress(t *testing.T) {
+	public := netip.MustParseAddr("140.82.112.4")
+	res := &mockResolver{
+		ips: map[string][]netip.Addr{
+			"knot.example.com":     {public},
+			"internal.example.com": {netip.MustParseAddr("10.0.0.5")},
+		},
+	}
+	dialer := &mockDialer{}
+	p := NewSafeConnectProxy(res, dialer, false).AnyPort()
+	addr, err := p.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+
+	for target, want := range map[string]int{
+		"knot.example.com:8443":     http.StatusOK,
+		"internal.example.com:8443": http.StatusForbidden,
+		"127.0.0.1:8443":            http.StatusForbidden,
+	} {
+		conn, err := net.Dial("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", target, target)
+		resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		conn.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != want {
+			t.Fatalf("%s: status = %d, want %d", target, resp.StatusCode, want)
+		}
+	}
+	if dialer.dialedAddr != public.String()+":8443" {
+		t.Fatalf("dialed %q, want %s:8443", dialer.dialedAddr, public)
+	}
+}
+
 func TestProxyRejectsDirectPrivateIP(t *testing.T) {
 	p := NewSafeConnectProxy(nil, nil, false)
 	addr, err := p.Start()

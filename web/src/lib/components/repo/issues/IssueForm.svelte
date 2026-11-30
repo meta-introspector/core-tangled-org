@@ -82,6 +82,7 @@
 	let title = $state(untrack(() => initialTitle));
 	let body = $state(untrack(() => initialBody));
 	let pending = $state<PendingImage[]>([]);
+	let editor: ReturnType<typeof MarkdownEditor>;
 	const submitText = $derived(submitLabel ?? (mode === "edit" ? "Save" : "Create issue"));
 	const submitIcon = $derived(mode === "edit" ? Pencil : CirclePlus);
 
@@ -105,6 +106,7 @@
 				pending,
 				body
 			);
+		const mentions = await editor.resolveMentions();
 		const saved =
 			created && created.title === title && created.body === body
 				? created.saved
@@ -112,11 +114,13 @@
 					? await editTicket(agent, target, editing, {
 							title,
 							body,
+							mentions,
 							blobs: await upload()
 						})
 					: await createTicket(agent, target, didOf(repoDid), {
 							title,
 							body,
+							mentions,
 							blobs: await upload()
 						});
 		if (!uri) created = { saved, title, body };
@@ -153,6 +157,7 @@
 
 	<Field label="Body" for="issue-body">
 		<MarkdownEditor
+			bind:this={editor}
 			id="issue-body"
 			name="body"
 			rows={12}

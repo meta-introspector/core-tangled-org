@@ -6,6 +6,14 @@ import * as OrgTangledGitDefs from "../../git/defs.js";
 const _mainSchema = /*#__PURE__*/ v.query("org.tangled.temp.git.getTree", {
   params: /*#__PURE__*/ v.object({
     /**
+     * Include last-commit metadata
+     * @default true
+     */
+    includeLastCommit: /*#__PURE__*/ v.optional(
+      /*#__PURE__*/ v.boolean(),
+      true,
+    ),
+    /**
      * Path within the repository tree
      * @default ""
      */

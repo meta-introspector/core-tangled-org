@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { isMarkdownFile } from "#lib/markup/format.ts";
-import { renderMarkdown } from "#lib/markup/markdown.ts";
+import { collectMentionLabels, renderMarkdown } from "#lib/markup/markdown.ts";
 import type { MarkupContext } from "#lib/markup/paths.ts";
 
 const ctx: MarkupContext = { repo: "ada.test/infra", ref: "main", host: "tangled.org" };
 const render = (source: string, overrides: Partial<MarkupContext> = {}) =>
-	renderMarkdown(source, { ...ctx, ...overrides });
+	renderMarkdown(source, [], { ...ctx, ...overrides });
 
 describe("isMarkdownFile", () => {
 	it("knows the markdown extensions from the plain text ones", async () => {
@@ -28,6 +28,10 @@ describe("renderMarkdown", () => {
 		const html = await render("## Hello, World!");
 		expect(html).toContain('id="hello-world"');
 		expect(html).toContain('<a class="anchor" href="#hello-world">#</a>');
+	});
+
+	it("keeps a mention's text in its heading's slug", async () => {
+		expect(await render("## fixes #12")).toContain('id="fixes-12"');
 	});
 
 	it("points relative links at the file browser", async () => {
@@ -137,9 +141,66 @@ describe("renderMarkdown", () => {
 		});
 	});
 
-	it("links a bare handle to its profile", async () => {
-		const html = await render("thanks @ada.test for the fix");
-		expect(html).toContain('<a href="/ada.test" class="mention">@ada.test</a>');
+	it("links a bound handle to its original DID", async () => {
+		const html = await renderMarkdown(
+			"thanks @ada.test for the fix",
+			[
+				{
+					$type: "org.tangled.markup.markdown#mentionUser",
+					handle: "ada.test",
+					did: "did:plc:original"
+				}
+			],
+			ctx
+		);
+		expect(html).toContain('<a href="/did%3Aplc%3Aoriginal" class="mention">@ada.test</a>');
+	});
+
+	it("leaves unresolved mentions as plain text", async () => {
+		const html = await renderMarkdown("@example.com #123", [], ctx);
+		expect(html).toContain("@example.com #123");
+		expect(html).not.toContain("<a");
+	});
+
+	it("links a record label through its repo DID, independent of the label", async () => {
+		const html = await renderMarkdown(
+			"see #issue/123",
+			[
+				{
+					$type: "org.tangled.markup.markdown#mentionRecord",
+					label: "issue/123",
+					record: {
+						uri: "at://did:plc:repo/org.tangled.track.ticket/456",
+						cid: "bafyref"
+					}
+				}
+			],
+			ctx
+		);
+		expect(html).toContain(
+			'<a href="/did%3Aplc%3Arepo/issues/456" class="mention">#issue/123</a>'
+		);
+	});
+
+	it("collects mentions using Markdown syntax, including nested formatting and footnotes", () => {
+		const text = [
+			"@ada.test **#12** (#issue/34), #tangled.org/core/56.",
+			"`@code.test #78` \\@escaped.test \\#90",
+			"[ask @linked.test #11](https://example.com) ![@image.test #22](image.png)",
+			"https://example.com/#33 <https://example.com/#44> ada@email.test",
+			'<a href="/somewhere">@html.test #55</a>',
+			"a footnote[^1]\n\n[^1]: @footnote.test #66",
+			"\n```\n@fenced.test #77\n```",
+			"\n    @indented.test #88"
+		].join("\n\n");
+		expect(collectMentionLabels(text)).toEqual([
+			"@ada.test",
+			"#12",
+			"#issue/34",
+			"#tangled.org/core/56",
+			"@footnote.test",
+			"#66"
+		]);
 	});
 
 	it("leaves a handle inside a link label as text", async () => {

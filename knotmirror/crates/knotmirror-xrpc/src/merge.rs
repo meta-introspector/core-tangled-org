@@ -85,49 +85,19 @@ fn conflict_reason(conflict: &Conflict) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_git::git;
     use std::path::Path;
-    use std::process::Command;
-
-    fn git(dir: &Path, args: &[&str]) {
-        let status = Command::new("git")
-            .args(args)
-            .current_dir(dir)
-            .env("GIT_AUTHOR_NAME", "t")
-            .env("GIT_AUTHOR_EMAIL", "t@t")
-            .env("GIT_COMMITTER_NAME", "t")
-            .env("GIT_COMMITTER_EMAIL", "t@t")
-            .status()
-            .expect("run git");
-        assert!(status.success(), "git {args:?} failed");
-    }
 
     fn write(dir: &Path, name: &str, content: &str) {
         std::fs::write(dir.join(name), content).unwrap();
     }
 
     fn rev_parse(dir: &Path, rev: &str) -> gix::ObjectId {
-        let out = Command::new("git")
-            .args(["rev-parse", rev])
-            .current_dir(dir)
-            .output()
-            .expect("rev-parse");
-        let hex = String::from_utf8(out.stdout).unwrap();
-        gix::ObjectId::from_hex(hex.trim().as_bytes()).unwrap()
+        gix::ObjectId::from_hex(git(dir, &["rev-parse", rev]).as_bytes()).unwrap()
     }
 
-    /// Count loose object files under `<repo>/.git/objects`, ignoring `info` and `pack`.
     fn count_loose_objects(git_dir: &Path) -> usize {
-        let objects = git_dir.join(".git").join("objects");
-        let mut n = 0;
-        for shard in std::fs::read_dir(&objects).unwrap() {
-            let shard = shard.unwrap();
-            let name = shard.file_name();
-            if name == "info" || name == "pack" || !shard.file_type().unwrap().is_dir() {
-                continue;
-            }
-            n += std::fs::read_dir(shard.path()).unwrap().count();
-        }
-        n
+        crate::test_git::count_loose_objects(&git_dir.join(".git/objects"))
     }
 
     /// Build a repo with a shared base commit, a `main` (target/ours) tip, and a `source`

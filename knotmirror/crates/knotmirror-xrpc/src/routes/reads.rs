@@ -1,17 +1,22 @@
+mod spool;
+
 use std::collections::HashMap;
-use std::io::{BufWriter, Write};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::body::Body;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{AppendHeaders, IntoResponse as _, Response};
+use bobbin_runtime::visibility::Scope as VisibilityScope;
+use futures_lite::StreamExt as _;
 use gix::ObjectId;
 use gix::bstr::{BString, ByteSlice as _};
 use gix::objs::tree::EntryKind;
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
 use jacquard_common::ToSmolStr;
 use jacquard_common::deps::smol_str::SmolStr;
+use jacquard_common::types::did::Did;
 use lexicons::org_tangled;
 use lexicons::org_tangled::temp::git::{
     format_patch, get_archive, get_blob, get_entry, get_merge_base, get_ref, get_tree,
@@ -21,9 +26,21 @@ use lexicons::sh_tangled::git::temp::{list_indexed_languages, list_languages};
 use sha2::{Digest as _, Sha256};
 use tracing::{error, warn};
 
-use crate::gate::{Reader, Source, Watch};
-use crate::routes::git::{GixSignature, allocation_limited, find_commit};
-use crate::{AppState, archive, error::XrpcError, last_commit, metrics::BlockingKind, sniff};
+use crate::history::merge_base_before;
+use crate::routes::git::{GixSignature, find_commit};
+use crate::{
+    AppState,
+    blocking::{BlockingKind, blocking},
+    canonical_path::CanonicalPath,
+    error::XrpcError,
+    gate::{Reader, Source, Watch},
+    last_commit, sniff,
+    walk_cache::{WalkKey, WalkKind, WalkResult},
+};
+use knot_git::limits::allocation_limited;
+
+#[cfg(test)]
+use crate::blocking::BlockingPool;
 
 const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 const MUTABLE: &str = "private, no-store";
@@ -32,9 +49,10 @@ const BLOB_ETAG_DOMAIN: &str = "knotmirror.blob.v1";
 const LARGE_BLOB: u64 = 1024 * 1024;
 
 const ARCHIVE_ETAG_DOMAIN: &str = "gitutil.archive.v1";
-const STREAM_CHUNK: usize = 64 * 1024;
 
 const PATCH_SIGNATURE: &str = concat!("knotmirror ", env!("CARGO_PKG_VERSION"));
+
+const MERGE_BASE_BUDGET: Duration = Duration::from_secs(5);
 
 const LANGUAGES_BUDGET: Duration = Duration::from_secs(1);
 const TOTAL_COMMITS_BUDGET: Duration = Duration::from_secs(1);
@@ -73,39 +91,107 @@ fn pinned(refs: &[&str]) -> bool {
             .all(|r| ObjectId::from_hex(r.as_bytes()).is_ok())
 }
 
-fn cache_control(refs: &[&str]) -> &'static str {
-    if pinned(refs) { IMMUTABLE } else { MUTABLE }
+fn cache_control(immutable: bool) -> &'static str {
+    if immutable { IMMUTABLE } else { MUTABLE }
 }
 
 fn cache_header(value: &'static str) -> [(header::HeaderName, &'static str); 1] {
     [(header::CACHE_CONTROL, value)]
 }
 
-fn resolve_commit(repo: &gix::Repository, refspec: &str) -> Result<ObjectId, XrpcError> {
-    if refspec.is_empty() || refspec.contains('\0') || refspec.starts_with('-') {
-        return Err(XrpcError::InvalidRequest(format!(
-            "invalid ref spec {refspec:?}"
-        )));
-    }
-    let not_found = |detail: String| XrpcError::RefNotFound {
-        rev: refspec.to_owned(),
-        detail,
+pub(super) fn record_repos(repos: &[Did]) -> Result<(), XrpcError> {
+    let (repo, base_repo) = match repos {
+        [repo] => (repo, None),
+        [repo, base_repo] => (repo, Some(base_repo)),
+        _ => return Err(invalid_repos()),
     };
-    let id = match repo.rev_parse_single(refspec.as_bytes()) {
-        Ok(id) => id,
-        Err(gix::revision::spec::parse::single::Error::RangedRev { spec }) => {
+    let span = tracing::Span::current();
+    span.record("repo", repo.as_str());
+    if let Some(base_repo) = base_repo {
+        span.record("base_repo", base_repo.as_str());
+    }
+    Ok(())
+}
+
+fn invalid_repos() -> XrpcError {
+    XrpcError::InvalidRequest("repos must name one or two repositories".to_owned())
+}
+
+struct CappedBlobs {
+    repo: gix::Repository,
+    limit: u64,
+}
+
+impl CappedBlobs {
+    fn open(source: &Source, did: &Did, limit: u64) -> Result<Self, XrpcError> {
+        let repo = source.open_capped(did, limit)?;
+        Ok(Self { repo, limit })
+    }
+
+    fn read(&self, oid: ObjectId) -> Result<Vec<u8>, XrpcError> {
+        if blob_size(&self.repo, oid)? > self.limit {
+            return Err(XrpcError::BlobTooLarge { limit: self.limit });
+        }
+        self.repo
+            .find_object(oid)
+            .map(|object| object.detach().data)
+            .map_err(|e| self.error(e))
+    }
+
+    fn error(&self, e: impl std::error::Error + 'static) -> XrpcError {
+        if allocation_limited(&e) {
+            XrpcError::BlobTooLarge { limit: self.limit }
+        } else {
+            internal(e)
+        }
+    }
+}
+
+pub(super) struct CommitRef<'a>(&'a str);
+
+impl<'a> CommitRef<'a> {
+    pub(super) fn new(refspec: &'a str) -> Result<Self, XrpcError> {
+        if refspec.is_empty() || refspec.contains('\0') || refspec.starts_with('-') {
             return Err(XrpcError::InvalidRequest(format!(
-                "ref must resolve to a single revision, got a range: {spec}"
+                "invalid ref spec {refspec:?}"
             )));
         }
-        Err(error) => return Err(not_found(error.to_string())),
-    };
-    id.object()
-        .and_then(|object| object.peel_tags_to_end())
-        .map_err(|e| not_found(e.to_string()))?
-        .try_into_commit()
-        .map(|commit| commit.id)
-        .map_err(|_| not_found("revision does not point at a commit".to_owned()))
+        Ok(Self(refspec))
+    }
+
+    pub(super) fn resolve<'repo>(
+        self,
+        repo: &'repo gix::Repository,
+    ) -> Result<gix::Commit<'repo>, XrpcError> {
+        let refspec = self.0;
+        let not_found = |detail: String| XrpcError::RefNotFound {
+            rev: refspec.to_owned(),
+            detail,
+        };
+        let id = match repo.rev_parse_single(refspec.as_bytes()) {
+            Ok(id) => id,
+            Err(gix::revision::spec::parse::single::Error::RangedRev { spec }) => {
+                return Err(XrpcError::InvalidRequest(format!(
+                    "ref must resolve to a single revision, got a range: {spec}"
+                )));
+            }
+            Err(error) => return Err(not_found(error.to_string())),
+        };
+        id.object()
+            .and_then(|object| object.peel_tags_to_end())
+            .map_err(|e| not_found(e.to_string()))?
+            .try_into_commit()
+            .map_err(|_| not_found("revision does not point at a commit".to_owned()))
+    }
+
+    fn tree(self, repo: &gix::Repository) -> Result<(ObjectId, gix::Tree<'_>), XrpcError> {
+        let commit = self.resolve(repo)?;
+        Ok((commit.id, commit.tree().map_err(internal)?))
+    }
+}
+
+fn resolve_commit(repo: &gix::Repository, refspec: &str) -> Result<ObjectId, XrpcError> {
+    Ok(CommitRef::new(refspec)?.resolve(repo)?.id)
 }
 
 fn mode_of(kind: EntryKind) -> String {
@@ -118,69 +204,88 @@ fn blob_size(repo: &gix::Repository, oid: ObjectId) -> Result<u64, XrpcError> {
         .map_err(|e| XrpcError::Internal(e.to_string()))
 }
 
-fn hydrate(repo: &gix::Repository, oid: ObjectId) -> Result<org_tangled::git::Commit, XrpcError> {
-    let internal = |e: &dyn std::fmt::Display| XrpcError::Internal(e.to_string());
-    let commit = repo.find_commit(oid).map_err(|e| internal(&e))?;
-    let decoded = commit.decode().map_err(|e| internal(&e))?;
+fn hydrate(repo: &gix::Repository, oid: ObjectId) -> anyhow::Result<org_tangled::git::Commit> {
+    let commit = repo.find_commit(oid)?;
+    let decoded = commit.decode()?;
     Ok(org_tangled::git::Commit {
         hash: oid.to_smolstr(),
         tree: decoded.tree.to_smolstr(),
-        author: GixSignature(decoded.author().map_err(|e| internal(&e))?)
-            .try_into()
-            .map_err(|e: anyhow::Error| internal(&e))?,
-        committer: GixSignature(decoded.committer().map_err(|e| internal(&e))?)
-            .try_into()
-            .map_err(|e: anyhow::Error| internal(&e))?,
+        author: GixSignature(decoded.author()?).try_into()?,
+        committer: GixSignature(decoded.committer()?).try_into()?,
         message: decoded.message.to_smolstr(),
         extra_data: Default::default(),
     })
 }
 
-fn hydrate_all(
-    repo: &gix::Repository,
-    found: &HashMap<BString, ObjectId>,
-) -> HashMap<BString, org_tangled::git::Commit> {
+fn hydrate_all(repo: &gix::Repository, walk: last_commit::Walk, deadline: Instant) -> WalkResult {
     let mut commits: HashMap<ObjectId, org_tangled::git::Commit> = HashMap::new();
-    found
-        .iter()
+    let count = walk.commits.len();
+    let rows: HashMap<_, _> = walk
+        .commits
+        .into_iter()
+        .take_while(|_| Instant::now() < deadline)
         .filter_map(|(name, oid)| {
-            let commit = match commits.get(oid) {
+            let commit = match commits.get(&oid) {
                 Some(commit) => commit.clone(),
                 None => {
-                    let commit = hydrate(repo, *oid)
+                    let commit = hydrate(repo, oid)
                         .inspect_err(|error| warn!(?error, "could not read last commit"))
                         .ok()?;
-                    commits.insert(*oid, commit.clone());
+                    commits.insert(oid, commit.clone());
                     commit
                 }
             };
-            Some((name.clone(), commit))
+            Some((name, commit))
         })
-        .collect()
+        .collect();
+    let complete = walk.complete && rows.len() == count && Instant::now() < deadline;
+    WalkResult::new(rows, complete)
 }
 
 async fn last_commits(
+    state: &AppState,
     repo: gix::Repository,
+    cache_repo: Option<Did>,
     head: ObjectId,
-    pathspec: String,
-    max_depth: usize,
-    show_trees: bool,
-) -> Result<HashMap<BString, org_tangled::git::Commit>, XrpcError> {
+    path: &CanonicalPath,
+    names: Option<Arc<Vec<BString>>>,
+) -> Result<WalkResult, XrpcError> {
     let deadline = Instant::now() + last_commit::BUDGET;
-    crate::metrics::blocking(BlockingKind::Git, move || {
-        let found = last_commit::walk(
-            &repo,
-            head,
-            &pathspec,
-            Some(max_depth),
-            show_trees,
-            deadline,
-        );
-        hydrate_all(&repo, &found)
-    })
-    .await
-    .map_err(|e| XrpcError::Internal(e.to_string()))
+    let pool = state.blocking.clone();
+    let kind = if names.is_some() {
+        WalkKind::Tree
+    } else {
+        WalkKind::Entry
+    };
+    // the same did and tip can be present in both layouts
+    let key = cache_repo.and_then(|did| WalkKey::new(&repo, did, head, path, kind));
+    let path = path.clone();
+    let compute = async move {
+        blocking(&pool, BlockingKind::LongGit, move || {
+            let found = match names {
+                Some(names) => last_commit::walk_tree(
+                    &repo,
+                    head,
+                    &path,
+                    names.iter().map(|name| name.as_bstr()),
+                    deadline,
+                ),
+                None => last_commit::walk_entry(&repo, head, &path, deadline),
+            };
+            hydrate_all(&repo, found, deadline)
+        })
+        .await
+    };
+    if let Some(key) = key {
+        state
+            .walks
+            .get_or_walk(key, deadline, VisibilityScope::carry_future(compute))
+            .await
+    } else {
+        compute.await
+    }
 }
+
 pub(crate) async fn get_merge_base(
     State(state): State<AppState>,
     reader: Reader,
@@ -192,15 +297,20 @@ pub(crate) async fn get_merge_base(
     ),
     XrpcError,
 > {
-    let repos: Vec<_> = args.repos.iter().collect();
-    let source = reader.source(&state, &repos).await;
-    let repo = source.open_repos(&repos)?;
-    let (base, head) = (args.base.to_string(), args.head.to_string());
-    let commit = crate::metrics::blocking(BlockingKind::Git, move || {
-        merge_base_inner(&repo, &base, &head)
-    })
-    .await
-    .map_err(|e| XrpcError::Internal(e.to_string()))??;
+    record_repos(&args.repos)?;
+    let source = reader
+        .source(&state, &args.repos.iter().collect::<Vec<_>>())
+        .await;
+    let deadline = Instant::now() + MERGE_BASE_BUDGET;
+    let task = blocking(&state.blocking, BlockingKind::LongGit, move || {
+        let repos: Vec<_> = args.repos.iter().collect();
+        let repo = source.open_repos(&repos)?;
+        merge_base_inner(&repo, &args.base, &args.head, deadline)
+    });
+    let commit = tokio::time::timeout_at(deadline.into(), task)
+        .await
+        .map_err(|_| XrpcError::MergeBaseTimeout)?
+        .flatten()?;
 
     Ok((
         cache_header(IMMUTABLE),
@@ -215,51 +325,34 @@ pub(super) fn merge_base_inner(
     repo: &gix::Repository,
     base: &str,
     head: &str,
+    deadline: Instant,
 ) -> Result<SmolStr, XrpcError> {
     let base_id = find_commit(repo, base)?;
     let head_id = find_commit(repo, head)?;
-    match repo.merge_base(head_id, base_id) {
-        Ok(id) => Ok(id.detach().to_smolstr()),
-        Err(gix::repository::merge_base::Error::NotFound { .. }) => Err(XrpcError::NoMergeBase {
+    merge_base_before(repo, base_id, head_id, deadline)?
+        .map(|oid| oid.to_smolstr())
+        .ok_or_else(|| XrpcError::NoMergeBase {
             base: base.to_owned(),
             head: head.to_owned(),
-        }),
-        Err(error) => Err(XrpcError::Internal(error.to_string())),
-    }
-}
-
-fn split_path(path: &str) -> (String, String) {
-    match path.rsplit_once('/') {
-        Some((dir, name)) => (dir.to_owned(), name.to_owned()),
-        None => (String::new(), path.to_owned()),
-    }
+        })
 }
 
 fn submodule_at(
-    repo: &gix::Repository,
-    commit: ObjectId,
+    tree: &gix::Tree<'_>,
+    blobs: &CappedBlobs,
     path: &str,
 ) -> Result<Option<org_tangled::git::Submodule>, XrpcError> {
-    let Some(entry) = repo
-        .find_commit(commit)
-        .ok()
-        .and_then(|commit| commit.tree().ok())
-        .and_then(|tree| tree.lookup_entry_by_path(".gitmodules").ok().flatten())
-    else {
+    let Some(entry) = tree.lookup_entry_by_path(".gitmodules").map_err(internal)? else {
         return Ok(None);
     };
     if !entry.mode().is_blob() {
         return Ok(None);
     }
-    let object = entry
-        .object()
-        .map_err(|e| XrpcError::Internal(e.to_string()))?;
-    let modules = gix::submodule::File::from_bytes(&object.data, None, &Default::default())
-        .map_err(|e| XrpcError::Internal(e.to_string()))?;
+    let data = blobs.read(entry.object_id())?;
+    let modules =
+        gix::submodule::File::from_bytes(&data, None, &Default::default()).map_err(internal)?;
 
-    let names: Vec<_> = modules.names().map(ToOwned::to_owned).collect();
-    for name in names {
-        let name = name.as_bstr();
+    for name in modules.names() {
         let matches = modules
             .path(name)
             .ok()
@@ -267,15 +360,12 @@ fn submodule_at(
         if !matches {
             continue;
         }
-        let url = modules
-            .url(name)
-            .map_err(|e| XrpcError::Internal(e.to_string()))?;
+        let url = modules.url(name).map_err(internal)?;
         let branch = match modules.branch(name).ok().flatten() {
             Some(gix::submodule::config::Branch::Name(name)) => {
                 Some(name.to_str_lossy().as_ref().into())
             }
-            Some(gix::submodule::config::Branch::CurrentInSuperproject) => None,
-            None => None,
+            _ => None,
         };
         return Ok(Some(org_tangled::git::Submodule {
             name: name.to_str_lossy().as_ref().into(),
@@ -299,44 +389,48 @@ pub(crate) async fn get_entry(
     XrpcError,
 > {
     tracing::Span::current().record("repo", args.repo.as_str());
-    let source = reader.source(&state, &[&args.repo]).await;
-    let repo = source.open(&args.repo)?;
     let refspec = args.r#ref.as_deref().unwrap_or("HEAD").to_owned();
-    let cache = cache_control(&[&refspec]);
-    let path = args.path.to_string();
-    if path.is_empty() {
+    let pinned = pinned(&[&refspec]);
+    let entry_path = CanonicalPath::new(&args.path)?;
+    if entry_path.as_str().is_empty() {
         return Err(XrpcError::InvalidRequest(
             "missing path parameter".to_owned(),
         ));
     }
 
-    let (repo, head, mut output) = crate::metrics::blocking(BlockingKind::Git, move || {
-        let head = resolve_commit(&repo, &refspec)?;
-        let (kind, oid) = {
-            let entry = repo
-                .find_commit(head)
-                .map_err(|e| XrpcError::Internal(e.to_string()))?
-                .tree()
-                .map_err(|e| XrpcError::Internal(e.to_string()))?
-                .lookup_entry_by_path(&path)
-                .map_err(|e| XrpcError::Internal(e.to_string()))?
-                .ok_or_else(|| XrpcError::EntryNotFound { path: path.clone() })?;
-            (entry.mode().kind(), entry.object_id())
-        };
+    let source = reader.source(&state, &[&args.repo]).await;
+    let did = args.repo;
+    let cache_repo = matches!(source, Source::Public(_)).then(|| did.clone());
+    let limit = state.max_blob_bytes;
+    let path = entry_path.clone();
+    let (repo, head, mut output) = blocking(&state.blocking, BlockingKind::Git, move || {
+        let repo = source.open(&did)?;
+        let (head, tree) = CommitRef::new(&refspec)?.tree(&repo)?;
+        let path = path.as_str();
+        let entry = tree
+            .lookup_entry_by_path(path)
+            .map_err(internal)?
+            .ok_or_else(|| XrpcError::EntryNotFound {
+                path: path.to_owned(),
+            })?;
+        let (kind, oid) = (entry.mode().kind(), entry.object_id());
         let size = match kind {
             EntryKind::Tree | EntryKind::Commit => 0,
             _ => blob_size(&repo, oid)? as i64,
         };
         let submodule = match kind {
-            EntryKind::Commit => submodule_at(&repo, head, &path)?,
+            EntryKind::Commit => {
+                submodule_at(&tree, &CappedBlobs::open(&source, &did, limit)?, path)?
+            }
             _ => None,
         };
 
+        drop(tree);
         Ok::<_, XrpcError>((
             repo,
             head,
             get_entry::GetEntryOutput {
-                name: split_path(&path).1.as_str().into(),
+                name: path.rsplit('/').next().unwrap_or(path).into(),
                 mode: mode_of(kind).as_str().into(),
                 oid: oid.to_smolstr(),
                 size,
@@ -346,15 +440,21 @@ pub(crate) async fn get_entry(
             },
         ))
     })
-    .await
-    .map_err(|e| XrpcError::Internal(e.to_string()))??;
+    .await??;
 
-    let path = args.path.trim_matches('/').to_owned();
-    output.last_commit = last_commits(repo, head, path.clone(), 0, false)
-        .await?
-        .remove(path.as_bytes().as_bstr());
+    let pinned = pinned && !knot_git::has_replacements(&repo);
+    let complete = if args.include_last_commit.unwrap_or(true) {
+        let found = last_commits(&state, repo, cache_repo, head, &entry_path, None).await?;
+        output.last_commit = found.get(entry_path.as_str());
+        found.complete() && output.last_commit.is_some()
+    } else {
+        true
+    };
 
-    Ok((cache_header(cache), XrpcResponse(output)))
+    Ok((
+        cache_header(cache_control(pinned && complete)),
+        XrpcResponse(output),
+    ))
 }
 
 pub(crate) async fn get_tree(
@@ -369,83 +469,98 @@ pub(crate) async fn get_tree(
     XrpcError,
 > {
     tracing::Span::current().record("repo", args.repo.as_str());
-    let source = reader.source(&state, &[&args.repo]).await;
-    let repo = source.open(&args.repo)?;
     let refspec = args.r#ref.as_deref().unwrap_or("HEAD").to_owned();
-    let cache = cache_control(&[&refspec]);
-    let tree_path = args
-        .path
-        .as_deref()
-        .unwrap_or("")
-        .trim_matches('/')
-        .to_owned();
+    let pinned = pinned(&[&refspec]);
+    let tree_path = CanonicalPath::new(args.path.as_deref().unwrap_or(""))?;
+    let include_last_commit = args.include_last_commit.unwrap_or(true);
 
     let path = tree_path.clone();
-    let (repo, head, entries) = crate::metrics::blocking(BlockingKind::Git, move || {
-        let head = resolve_commit(&repo, &refspec)?;
-        let entries = {
-            let root = repo
-                .find_commit(head)
-                .map_err(|e| XrpcError::Internal(e.to_string()))?
-                .tree()
-                .map_err(|e| XrpcError::Internal(e.to_string()))?;
+    let source = reader.source(&state, &[&args.repo]).await;
+    let did = args.repo;
+    let cache_repo = matches!(source, Source::Public(_)).then(|| did.clone());
+    let (repo, head, tree) = blocking(&state.blocking, BlockingKind::Git, move || {
+        let repo = source.open(&did)?;
+        let (head, tree) = {
+            let (head, root) = CommitRef::new(&refspec)?.tree(&repo)?;
+            let path = path.as_str();
             let subtree = if path.is_empty() {
                 root
             } else {
                 let entry = root
-                    .lookup_entry_by_path(&path)
-                    .map_err(|e| XrpcError::Internal(e.to_string()))?
-                    .filter(|entry| entry.mode().is_tree())
-                    .ok_or_else(|| XrpcError::PathNotFound { path: path.clone() })?;
+                    .lookup_entry_by_path(path)
+                    .map_err(internal)?
+                    .ok_or_else(|| XrpcError::PathNotFound {
+                        path: path.to_owned(),
+                    })?;
+                if !entry.mode().is_tree() {
+                    return Err(XrpcError::NotATree {
+                        path: path.to_owned(),
+                    });
+                }
                 repo.find_tree(entry.object_id())
-                    .map_err(|_| XrpcError::PathNotFound { path: path.clone() })?
+                    .map_err(|_| XrpcError::PathNotFound {
+                        path: path.to_owned(),
+                    })?
             };
 
             let mut entries = Vec::new();
+            let mut names = Vec::new();
             for entry in subtree.iter() {
-                let entry = entry.map_err(|e| XrpcError::Internal(e.to_string()))?;
+                let entry = entry.map_err(internal)?;
                 let kind = entry.mode().kind();
                 let size = match kind {
                     EntryKind::Tree | EntryKind::Commit => 0,
                     _ => blob_size(&repo, entry.object_id())? as i64,
                 };
-                let name = entry.filename().to_owned();
-                entries.push((
-                    get_tree::TreeEntry {
-                        name: name.to_str_lossy().as_ref().into(),
-                        mode: mode_of(kind).as_str().into(),
-                        size,
-                        last_commit: None,
-                        extra_data: Default::default(),
-                    },
-                    name,
-                ));
+                let name = entry.filename();
+                entries.push(get_tree::TreeEntry {
+                    name: name.to_str_lossy().as_ref().into(),
+                    mode: mode_of(kind).as_str().into(),
+                    size,
+                    last_commit: None,
+                    extra_data: Default::default(),
+                });
+                if include_last_commit {
+                    names.push(name.to_owned());
+                }
             }
-            entries
+            (head, (entries, names))
         };
-        Ok::<_, XrpcError>((repo, head, entries))
+        Ok::<_, XrpcError>((repo, head, tree))
     })
-    .await
-    .map_err(|e| XrpcError::Internal(e.to_string()))??;
+    .await??;
 
-    // `git last-modified -t --max-depth=1 -- <dir>`; without a pathspec git counts depth from the
-    // top-level entries, so the root is `--max-depth=0` and reports no commit for itself.
-    let max_depth = if tree_path.is_empty() { 0 } else { 1 };
-    let mut found = last_commits(repo, head, tree_path.clone(), max_depth, true).await?;
-
-    let entries = entries
-        .into_iter()
-        .map(|(mut entry, name)| {
-            entry.last_commit = found.remove(&last_commit::join(tree_path.as_str(), name));
-            entry
-        })
-        .collect();
+    let pinned = pinned && !knot_git::has_replacements(&repo);
+    let (mut entries, names) = tree;
+    let (last_commit, complete) = if include_last_commit {
+        let names = Arc::new(names);
+        let found = last_commits(
+            &state,
+            repo,
+            cache_repo,
+            head,
+            &tree_path,
+            Some(names.clone()),
+        )
+        .await?;
+        let tree_path = tree_path.as_str();
+        let mut complete = found.complete();
+        for (entry, name) in entries.iter_mut().zip(names.iter()) {
+            entry.last_commit = found.get(last_commit::join(tree_path, name));
+            complete &= entry.last_commit.is_some();
+        }
+        let last_commit = found.get(tree_path);
+        complete &= tree_path.is_empty() || last_commit.is_some();
+        (last_commit, complete)
+    } else {
+        (None, true)
+    };
 
     Ok((
-        cache_header(cache),
+        cache_header(cache_control(pinned && complete)),
         XrpcResponse(get_tree::GetTreeOutput {
             entries,
-            last_commit: found.remove(tree_path.as_bytes().as_bstr()),
+            last_commit,
             extra_data: Default::default(),
         }),
     ))
@@ -485,10 +600,8 @@ pub(crate) async fn get_blob(
 ) -> Result<Response, XrpcError> {
     tracing::Span::current().record("repo", args.repo.as_str());
     let limit = state.max_blob_bytes;
-    let source = reader.source(&state, &[&args.repo]).await;
-    let repo = source.open_capped(&args.repo, limit)?;
     let refspec = args.r#ref.as_deref().unwrap_or("HEAD").to_owned();
-    let cache = cache_control(&[&refspec]);
+    let cache = cache_control(pinned(&[&refspec]));
     let path = args.path.to_string();
     if path.is_empty() {
         return Err(XrpcError::InvalidRequest(
@@ -501,36 +614,25 @@ pub(crate) async fn get_blob(
         .unwrap_or(false)
         .then(|| content_disposition(path.rsplit('/').next().unwrap_or(&path)));
     let lookup = path.clone();
-    let contents = crate::metrics::blocking(BlockingKind::Git, move || {
-        let head = resolve_commit(&repo, &refspec)?;
-        let entry = repo
-            .find_commit(head)
-            .map_err(|e| XrpcError::Internal(e.to_string()))?
+    let source = reader.source(&state, &[&args.repo]).await;
+    let did = args.repo;
+    let contents = blocking(&state.blocking, BlockingKind::Git, move || {
+        let blobs = CappedBlobs::open(&source, &did, limit)?;
+        let repo = &blobs.repo;
+        let entry = CommitRef::new(&refspec)?
+            .resolve(repo)?
             .tree()
-            .map_err(|e| XrpcError::Internal(e.to_string()))?
+            .map_err(|e| blobs.error(e))?
             .lookup_entry_by_path(&lookup)
-            .map_err(|e| XrpcError::Internal(e.to_string()))?
+            .map_err(|e| blobs.error(e))?
             .filter(|entry| entry.mode().is_blob_or_symlink())
             .ok_or_else(|| XrpcError::FileNotFound {
                 path: lookup.clone(),
             })?;
 
-        let oid = entry.object_id();
-        if blob_size(&repo, oid)? > limit {
-            return Err(XrpcError::BlobTooLarge { limit });
-        }
-        repo.find_object(oid)
-            .map(|object| object.data.clone())
-            .map_err(|error| {
-                if allocation_limited(&error) {
-                    XrpcError::BlobTooLarge { limit }
-                } else {
-                    XrpcError::Internal(error.to_string())
-                }
-            })
+        blobs.read(entry.object_id())
     })
-    .await
-    .map_err(|e| XrpcError::Internal(e.to_string()))??;
+    .await??;
 
     let disposition = disposition.map(|value| (header::CONTENT_DISPOSITION, value));
     if contents.len() as u64 > LARGE_BLOB {
@@ -598,7 +700,7 @@ fn paginate<T>(
     mut rows: Vec<(i64, String, T)>,
     offset: usize,
     limit: usize,
-) -> (Vec<T>, Option<SmolStr>) {
+) -> (Vec<(String, T)>, Option<SmolStr>) {
     rows.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
     let next = offset.saturating_add(limit);
     let cursor = (next < rows.len()).then(|| next.to_smolstr());
@@ -606,7 +708,7 @@ fn paginate<T>(
         .into_iter()
         .skip(offset)
         .take(limit)
-        .map(|(_, _, row)| row)
+        .map(|(_, name, row)| (name, row))
         .collect();
     (rows, cursor)
 }
@@ -627,11 +729,12 @@ pub(crate) async fn list_branches(
     ExtractXrpc(args): ExtractXrpc<list_branches::ListBranchesRequest>,
 ) -> Result<XrpcResponse<list_branches::ListBranchesRequest>, XrpcError> {
     tracing::Span::current().record("repo", args.repo.as_str());
-    let source = reader.source(&state, &[&args.repo]).await;
-    let repo = source.open(&args.repo)?;
     let (offset, limit) = page(args.limit, args.cursor.as_deref())?;
 
-    crate::metrics::blocking(BlockingKind::Git, move || {
+    let source = reader.source(&state, &[&args.repo]).await;
+    let did = args.repo;
+    blocking(&state.blocking, BlockingKind::LongGit, move || {
+        let repo = source.open(&did)?;
         let platform = repo.references().map_err(internal)?;
         let mut rows = Vec::new();
         let mut total = 0;
@@ -643,7 +746,7 @@ pub(crate) async fn list_branches(
             };
             let time = commit.time().map_err(internal)?.seconds;
             let name = reference.name().shorten().to_str_lossy().into_owned();
-            rows.push((time, name.clone(), (name, commit.id)));
+            rows.push((time, name, commit.id));
         }
         let default_branch = repo.head_name().map_err(internal)?.and_then(|name| {
             match name.category_and_short_name() {
@@ -680,41 +783,34 @@ pub(crate) async fn list_branches(
             extra_data: Default::default(),
         })
     })
-    .await
-    .map_err(internal)?
+    .await?
     .map(XrpcResponse)
 }
 
-fn tag_info(
+struct TagTarget {
+    commit: ObjectId,
+    annotation: Option<ObjectId>,
+}
+
+fn tag_target(
     repo: &gix::Repository,
     reference: &gix::Reference<'_>,
-) -> Result<Option<(i64, list_tags::TagInfo)>, XrpcError> {
+) -> Result<Option<(i64, TagTarget)>, XrpcError> {
     let Some(target) = reference.try_id() else {
         return Ok(None);
     };
+    let target = target.detach();
     let object = repo.find_object(target).map_err(internal)?;
-    let (annotation, tagged_at) = match object.kind {
-        gix::object::Kind::Tag => {
-            let tag = object.clone().into_tag();
-            let decoded = tag.decode().map_err(internal)?;
-            let tagger = decoded.tagger().map_err(internal)?;
-            let tagged_at = tagger
-                .map(|tagger| tagger.time().map(|time| time.seconds))
-                .transpose()
-                .map_err(internal)?;
-            let tagger = tagger
-                .map(|tagger| GixSignature(tagger).try_into())
-                .transpose()
-                .map_err(|e: anyhow::Error| internal(e))?;
-            let annotation = list_tags::Annotation {
-                message: decoded.message.to_smolstr(),
-                oid: Some(target.to_smolstr()),
-                tagger,
-                extra_data: Default::default(),
-            };
-            (Some(annotation), tagged_at)
-        }
-        _ => (None, None),
+    let (annotation, tagged_at) = if let Some(tag) = object.try_to_tag_ref_iter() {
+        let time = tag
+            .tagger()
+            .map_err(internal)?
+            .map(|tagger| tagger.time().map(|time| time.seconds))
+            .transpose()
+            .map_err(internal)?;
+        (Some(target), time)
+    } else {
+        (None, None)
     };
     let Ok(commit) = object
         .peel_tags_to_end()
@@ -727,19 +823,50 @@ fn tag_info(
         Some(time) => time,
         None => commit.time().map_err(internal)?.seconds,
     };
-    let (oid, message, author) = summarize(&commit)?;
     Ok(Some((
         time,
-        list_tags::TagInfo {
-            name: reference.name().shorten().to_str_lossy().as_ref().into(),
-            oid: oid.to_smolstr(),
-            message,
-            author,
+        TagTarget {
+            commit: commit.id,
             annotation,
-            artifacts: None,
-            extra_data: Default::default(),
         },
     )))
+}
+
+fn tag_info(
+    repo: &gix::Repository,
+    name: SmolStr,
+    target: TagTarget,
+) -> Result<list_tags::TagInfo, XrpcError> {
+    let annotation = target
+        .annotation
+        .map(|oid| {
+            let tag = repo.find_tag(oid).map_err(internal)?;
+            let decoded = tag.decode().map_err(internal)?;
+            let tagger = decoded
+                .tagger()
+                .map_err(internal)?
+                .map(|tagger| GixSignature(tagger).try_into())
+                .transpose()
+                .map_err(internal)?;
+            Ok::<_, XrpcError>(list_tags::Annotation {
+                message: decoded.message.to_smolstr(),
+                oid: Some(oid.to_smolstr()),
+                tagger,
+                extra_data: Default::default(),
+            })
+        })
+        .transpose()?;
+    let commit = repo.find_commit(target.commit).map_err(internal)?;
+    let (oid, message, author) = summarize(&commit)?;
+    Ok(list_tags::TagInfo {
+        name,
+        oid: oid.to_smolstr(),
+        message,
+        author,
+        annotation,
+        artifacts: None,
+        extra_data: Default::default(),
+    })
 }
 
 pub(crate) async fn list_tags(
@@ -748,60 +875,75 @@ pub(crate) async fn list_tags(
     ExtractXrpc(args): ExtractXrpc<list_tags::ListTagsRequest>,
 ) -> Result<XrpcResponse<list_tags::ListTagsRequest>, XrpcError> {
     tracing::Span::current().record("repo", args.repo.as_str());
-    let source = reader.source(&state, &[&args.repo]).await;
-    let repo = source.open(&args.repo)?;
     let (offset, limit) = page(args.limit, args.cursor.as_deref())?;
 
-    crate::metrics::blocking(BlockingKind::Git, move || {
-        let platform = repo.references().map_err(internal)?;
-        let mut rows = Vec::new();
-        let mut total = 0;
-        for reference in platform.tags().map_err(internal)? {
-            let reference = reference.map_err(internal)?;
-            total += 1;
-            if let Some((time, tag)) = tag_info(&repo, &reference)? {
-                rows.push((time, tag.name.to_string(), tag));
-            }
-        }
-        let (tags, cursor) = paginate(rows, offset, limit);
-        Ok(list_tags::ListTagsOutput {
-            tags,
-            cursor,
-            total,
-            extra_data: Default::default(),
-        })
+    let source = reader.source(&state, &[&args.repo]).await;
+    blocking(&state.blocking, BlockingKind::LongGit, move || {
+        let repo = source.open(&args.repo)?;
+        list_tags_inner(&repo, offset, limit).map(XrpcResponse)
     })
-    .await
-    .map_err(internal)?
-    .map(XrpcResponse)
+    .await?
 }
 
-#[axum::debug_handler]
+fn list_tags_inner(
+    repo: &gix::Repository,
+    offset: usize,
+    limit: usize,
+) -> Result<list_tags::ListTagsOutput, XrpcError> {
+    let platform = repo.references().map_err(internal)?;
+    let mut rows = Vec::new();
+    let mut total = 0;
+    for reference in platform.tags().map_err(internal)? {
+        let reference = reference.map_err(internal)?;
+        total += 1;
+        if let Some((time, target)) = tag_target(repo, &reference)? {
+            let name = reference.name().shorten().to_str_lossy().into_owned();
+            rows.push((time, name, target));
+        }
+    }
+    let (rows, cursor) = paginate(rows, offset, limit);
+    let tags = rows
+        .into_iter()
+        .map(|(name, target)| tag_info(repo, name.into(), target))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(list_tags::ListTagsOutput {
+        tags,
+        cursor,
+        total,
+        extra_data: Default::default(),
+    })
+}
+
 pub(crate) async fn get_ref(
     State(state): State<AppState>,
     reader: Reader,
     ExtractXrpc(args): ExtractXrpc<get_ref::GetRefRequest>,
 ) -> Result<XrpcResponse<get_ref::GetRefRequest>, XrpcError> {
     tracing::Span::current().record("repo", args.repo.as_str());
-    let source = reader.source(&state, &[&args.repo]).await;
-    let repo = source.open(&args.repo)?;
-    let path = source.repo_path(&args.repo);
     let name = args.r#ref.to_string();
 
-    crate::metrics::blocking(BlockingKind::Git, move || {
+    let source = reader.source(&state, &[&args.repo]).await;
+    let did = args.repo;
+    blocking(&state.blocking, BlockingKind::LongGit, move || {
+        let repo = source.open(&did)?;
         let not_found = |detail: &str| XrpcError::RefNotFound {
             rev: name.clone(),
             detail: detail.to_owned(),
         };
-        let mut reference = repo
+        let reference = repo
             .try_find_reference(name.as_str())
             .map_err(|e| not_found(&e.to_string()))?
             .ok_or_else(|| not_found("the mirror holds no such reference"))?;
-        let (_, info) = tag_info(&repo, &reference)?
+        let (_, target) = tag_target(&repo, &reference)?
             .ok_or_else(|| not_found("reference does not point at a commit"))?;
-        let tip = reference.peel_to_commit().map_err(internal)?.id;
+        let tip = target.commit;
+        let info = tag_info(
+            &repo,
+            reference.name().shorten().to_str_lossy().as_ref().into(),
+            target,
+        )?;
         let counted = knot_git::count_commits(
-            &knot_git::Repo::open(path).map_err(internal)?,
+            &source.open_knot(&did)?,
             knot_types::Oid::from(tip),
             Instant::now() + TOTAL_COMMITS_BUDGET,
         )
@@ -827,8 +969,7 @@ pub(crate) async fn get_ref(
             extra_data: Default::default(),
         })
     })
-    .await
-    .map_err(internal)?
+    .await?
     .map(XrpcResponse)
 }
 
@@ -880,55 +1021,20 @@ fn content_disposition(filename: &str) -> String {
     format!("attachment; filename=\"{fallback}\"; filename*=utf-8''{encoded}")
 }
 
-struct ChannelWriter(tokio::sync::mpsc::Sender<std::io::Result<Vec<u8>>>);
-
-impl Write for ChannelWriter {
-    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
-        self.0
-            .blocking_send(Ok(data.to_vec()))
-            .map_err(|_| std::io::Error::from(std::io::ErrorKind::BrokenPipe))?;
-        Ok(data.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-/// a write error or a lapsed lease ends the body early, with an error
-fn stream_body(
-    what: &'static str,
-    watch: Option<Watch>,
-    write: impl FnOnce(BufWriter<ChannelWriter>) -> anyhow::Result<()> + Send + 'static,
-) -> Body {
-    let (tx, rx) = tokio::sync::mpsc::channel(8);
-    let errors = tx.clone();
-    tokio::spawn(bobbin_runtime::visibility::Scope::carry_future(
-        async move {
-            let written = crate::metrics::blocking(BlockingKind::Git, move || {
-                write(BufWriter::with_capacity(STREAM_CHUNK, ChannelWriter(tx)))
-            })
-            .await;
-            let error = match written {
-                Ok(Ok(())) => return,
-                Ok(Err(error)) => error.to_string(),
-                Err(error) => error.to_string(),
-            };
-            warn!(%error, what, "response stream failed");
-            let _ = errors.send(Err(std::io::Error::other(error))).await;
-        },
-    ));
-    // once the body is dropped, the writer's next chunk send fails and it stops
+fn lease_body(body: Body, watch: Option<Watch>) -> Body {
+    let Some(watch) = watch else {
+        return body;
+    };
     Body::from_stream(futures_lite::stream::unfold(
-        Some((rx, watch)),
-        |open| async move {
-            let (mut rx, watch) = open?;
-            let chunk = rx.recv().await?;
-            if watch.as_ref().is_some_and(|watch| !watch.live()) {
-                let ended = std::io::Error::other("the private repo's lease ended");
-                return Some((Err(ended), None));
+        Some((body.into_data_stream(), watch)),
+        |state| async move {
+            let (mut stream, watch) = state?;
+            let chunk = stream.next().await?;
+            if !watch.live() {
+                let expired = std::io::Error::other("private repo lease ended");
+                return Some((Err(axum::Error::new(expired)), None));
             }
-            Some((chunk, Some((rx, watch))))
+            Some((chunk, Some((stream, watch))))
         },
     ))
 }
@@ -939,79 +1045,103 @@ pub(crate) async fn get_archive(
     headers: HeaderMap,
     ExtractXrpc(args): ExtractXrpc<get_archive::GetArchiveRequest>,
 ) -> Result<Response, XrpcError> {
+    use knot_git::{ArchiveFormat, ArchivePrefix, GitError};
+
     tracing::Span::current().record("repo", args.repo.as_str());
-    let source = reader
-        .source_at(&state, &[&args.repo], Some(args.r#ref.as_ref()))
-        .await;
-    let repo = source.open(&args.repo)?;
-    let watch = source.watch(&args.repo, &state);
-    let format = args.format.as_deref().unwrap_or("tar.gz").to_owned();
-    if format != "tar.gz" && format != "zip" {
-        return Err(XrpcError::InvalidRequest(format!(
-            "unsupported archive format {format:?}"
-        )));
+
+    let ext = args.format.as_deref().unwrap_or("tar.gz").to_owned();
+    let (format, content_type) = match ext.as_str() {
+        "tar.gz" => (ArchiveFormat::TarGz, "application/gzip"),
+        "zip" => (ArchiveFormat::Zip, "application/zip"),
+        _ => {
+            return Err(XrpcError::InvalidRequest(format!(
+                "unsupported archive format {ext:?}"
+            )));
+        }
+    };
+    let invalid_prefix =
+        || XrpcError::InvalidRequest(format!("invalid archive prefix {:?}", args.prefix.as_str()));
+    if args.prefix.is_empty() {
+        return Err(invalid_prefix());
     }
-    let prefix = args.prefix.to_string();
-    archive::validate_prefix(&prefix)?;
+    let prefix = ArchivePrefix::new(args.prefix.to_string()).map_err(|_| invalid_prefix())?;
     let refspec = args.r#ref.to_string();
-    // a commit never changes. a branch revalidates against the etag
     let cache = if pinned(&[&refspec]) {
         IMMUTABLE
     } else {
         "no-cache"
     };
     let limit = state.max_archive_bytes;
-
-    let (repo, commit, tree, time) = crate::metrics::blocking(BlockingKind::Git, move || {
-        let commit = resolve_commit(&repo, &refspec)?;
-        let (tree, time) = {
-            let found = repo.find_commit(commit).map_err(internal)?;
-            let tree = found.tree_id().map_err(internal)?.detach();
-            (tree, found.time().map_err(internal)?.seconds)
-        };
-        archive::bound_source(&repo, tree, limit)?;
-        Ok::<_, XrpcError>((repo, commit, tree, time))
-    })
-    .await
-    .map_err(internal)??;
-
-    let etag = archive_etag(args.repo.as_str(), commit, &format, &prefix);
-    if etag_matches(&headers, &etag) {
-        return Ok((
-            StatusCode::NOT_MODIFIED,
+    let filename = format!("{}.{ext}", prefix.as_str().replace(['/', '\\'], "-"));
+    let did = args.repo;
+    let source = reader.source_at(&state, &[&did], Some(&refspec)).await;
+    let watch = source.watch();
+    spool::spooled(&state.blocking, state.spools, limit, move |spool| {
+        let repo = source.open_knot(&did)?;
+        let commit = CommitRef::new(&refspec)?.resolve(repo.git())?;
+        let etag = archive_etag(did.as_str(), commit.id, &ext, prefix.as_str());
+        if etag_matches(&headers, &etag) {
+            return Ok((
+                StatusCode::NOT_MODIFIED,
+                [
+                    (header::ETAG, etag),
+                    (header::CACHE_CONTROL, cache.to_owned()),
+                ],
+            )
+                .into_response());
+        }
+        let body = spool.write(
+            |limit| XrpcError::ArchiveTooLarge { limit },
+            |out| {
+                let tree = commit.tree_id().map_err(internal)?.detach();
+                let time = commit.time().map_err(internal)?.seconds;
+                repo.write_archive_at(tree, format, Some(&prefix.into_tree_prefix()), time, out)
+                    .map_err(|error| match error {
+                        GitError::ArchiveTooLarge { limit } => {
+                            XrpcError::ArchiveTooLarge { limit: limit.get() }
+                        }
+                        GitError::DepthExceeded(_) => {
+                            XrpcError::InvalidRequest("tree nesting is too deep to archive".into())
+                        }
+                        error => internal(error),
+                    })
+            },
+        )?;
+        Ok((
+            StatusCode::OK,
             [
+                (header::CONTENT_TYPE, content_type.to_owned()),
+                (header::CONTENT_DISPOSITION, content_disposition(&filename)),
                 (header::ETAG, etag),
                 (header::CACHE_CONTROL, cache.to_owned()),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
+                (header::CONTENT_SECURITY_POLICY, SANDBOX_CSP.to_owned()),
             ],
+            lease_body(body, watch),
         )
-            .into_response());
+            .into_response())
+    })
+    .await
+}
+
+fn patch_write_error(error: anyhow::Error, max_blob_bytes: u64) -> XrpcError {
+    for cause in error.chain() {
+        if cause.is::<knot_git::limits::DeadlineExceeded>() {
+            return XrpcError::PatchTimeout;
+        }
+        if cause.is::<knot_git::limits::ComparisonBudgetExceeded>() {
+            return XrpcError::ComparisonTooLarge;
+        }
+        if let Some(limit) = cause.downcast_ref::<crate::diff::ChangeLimitExceeded>() {
+            return XrpcError::DiffTooLarge { limit: limit.0 };
+        }
     }
-
-    let filename = format!("{}.{format}", prefix.replace(['/', '\\'], "-"));
-    let content_type = match format.as_str() {
-        "zip" => "application/zip",
-        _ => "application/gzip",
-    };
-    // TODO(boltless): serve a spooled file with `tower_http::services::ServeFile` for resumable archives
-    let tree_prefix = prefix.clone();
-    let body = stream_body("archive", watch, move |out| match format.as_str() {
-        "zip" => archive::write_zip(&repo, tree, &tree_prefix, time, limit, out),
-        _ => archive::write_tar_gz(&repo, tree, &tree_prefix, time, limit, out),
-    });
-
-    Ok((
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, content_type.to_owned()),
-            (header::CONTENT_DISPOSITION, content_disposition(&filename)),
-            (header::ETAG, etag),
-            (header::CACHE_CONTROL, cache.to_owned()),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
-            (header::CONTENT_SECURITY_POLICY, SANDBOX_CSP.to_owned()),
-        ],
-        body,
-    )
-        .into_response())
+    if allocation_limited(error.as_ref()) {
+        return XrpcError::BlobTooLarge {
+            limit: max_blob_bytes,
+        };
+    }
+    internal(error)
 }
 
 pub(crate) async fn format_patch(
@@ -1020,45 +1150,56 @@ pub(crate) async fn format_patch(
     ExtractXrpc(args): ExtractXrpc<format_patch::FormatPatchRequest>,
 ) -> Result<Response, XrpcError> {
     tracing::Span::current().record("repo", args.repo.as_str());
-    let source = reader.source(&state, &[&args.repo]).await;
-    let repo = source.open(&args.repo)?;
-    let watch = source.watch(&args.repo, &state);
     let (from, to) = (args.from.to_string(), args.to.to_string());
-    let cache = cache_control(&[&from, &to]);
+    let cache = cache_control(pinned(&[&from, &to]));
     let max_blob_bytes = state.max_blob_bytes;
-
-    let (repo, commits) = crate::metrics::blocking(BlockingKind::Git, move || {
-        let revision = |rev: &str| {
-            resolve_commit(&repo, rev).map_err(|error| match error {
-                XrpcError::RefNotFound { rev, .. } => XrpcError::RevisionNotFound { rev },
-                error => error,
-            })
-        };
-        let (from, to) = (revision(&from)?, revision(&to)?);
-        let commits =
-            crate::format_patch::series(&repo, from, to, crate::format_patch::MAX_PATCH_COMMITS)?;
-        Ok::<_, XrpcError>((repo, commits))
-    })
-    .await
-    .map_err(internal)??;
-
-    let body = stream_body("patch", watch, move |mut out| {
-        crate::format_patch::write_series(
-            &repo,
-            &commits,
-            PATCH_SIGNATURE,
-            max_blob_bytes,
-            &mut out,
-        )?;
-        Ok(out.flush()?)
+    let limit = state.max_archive_bytes;
+    let did = args.repo;
+    let source = reader.source(&state, &[&did]).await;
+    let watch = source.watch();
+    let deadline = Instant::now() + crate::format_patch::PATCH_RANGE_BUDGET;
+    let task = spool::spooled(&state.blocking, state.spools, limit, move |spool| {
+        spool.write(
+            |limit| XrpcError::PatchBytesTooLarge { limit },
+            |out| {
+                let blobs = CappedBlobs::open(&source, &did, max_blob_bytes)?;
+                let repo = &blobs.repo;
+                let revision = |rev: &str| {
+                    resolve_commit(repo, rev).map_err(|error| match error {
+                        XrpcError::RefNotFound { rev, .. } => XrpcError::RevisionNotFound { rev },
+                        error => error,
+                    })
+                };
+                let (from, to) = (revision(&from)?, revision(&to)?);
+                let commits = crate::format_patch::series(
+                    repo,
+                    from,
+                    to,
+                    crate::format_patch::MAX_PATCH_COMMITS,
+                    deadline,
+                )?;
+                crate::format_patch::write_series(
+                    repo,
+                    &commits,
+                    PATCH_SIGNATURE,
+                    max_blob_bytes,
+                    deadline,
+                    out,
+                )
+                .map_err(|error| patch_write_error(error, max_blob_bytes))
+            },
+        )
     });
+    let body = tokio::time::timeout_at(deadline.into(), task)
+        .await
+        .map_err(|_| XrpcError::PatchTimeout)??;
     Ok((
         StatusCode::OK,
         [
             (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
             (header::CACHE_CONTROL, cache),
         ],
-        body,
+        lease_body(body, watch),
     )
         .into_response())
 }
@@ -1068,13 +1209,17 @@ pub(crate) async fn list_languages(
     ExtractXrpc(args): ExtractXrpc<list_languages::ListLanguagesRequest>,
 ) -> Result<XrpcResponse<list_languages::ListLanguagesRequest>, XrpcError> {
     tracing::Span::current().record("repo", args.repo.as_str());
-    let repo = Source::Public(&state.layout).open(&args.repo)?;
     let refspec = args.r#ref.as_deref().unwrap_or("HEAD").to_owned();
 
     let spec = refspec.clone();
-    let commit = crate::metrics::blocking(BlockingKind::Git, move || resolve_commit(&repo, &spec))
-        .await
-        .map_err(internal)??;
+    let source = Source::Public(state.layout.clone());
+    let language_source = source.clone();
+    let did = args.repo.clone();
+    let commit = blocking(&state.blocking, BlockingKind::Git, move || {
+        let repo = source.open(&did)?;
+        resolve_commit(&repo, &spec)
+    })
+    .await??;
 
     let did = args.repo;
     let commit_hex = commit.to_string();
@@ -1089,9 +1234,8 @@ pub(crate) async fn list_languages(
             return Err(XrpcError::NotIndexed { commit: commit_hex });
         }
         None => {
-            let path = state.layout.repo_path(&did);
-            crate::metrics::blocking(BlockingKind::Git, move || {
-                let repo = knot_git::Repo::open(path).map_err(internal)?;
+            blocking(&state.blocking, BlockingKind::LongGit, move || {
+                let repo = language_source.open_knot(&did)?;
                 let sizes = knot_langs::analyze(
                     repo.reads(),
                     knot_types::Oid::from(commit),
@@ -1110,8 +1254,7 @@ pub(crate) async fn list_languages(
                         .collect::<Vec<_>>(),
                 )
             })
-            .await
-            .map_err(internal)??
+            .await??
         }
     };
 
@@ -1173,8 +1316,8 @@ fn language_list(mut sizes: Vec<(String, i64)>) -> Vec<list_languages::Language>
 
 #[cfg(test)]
 mod format_patch_tests {
+    use crate::test_git;
     use std::path::Path;
-    use std::process::Command;
     use std::sync::Arc;
 
     use bobbin_runtime::{ReqwestHttp, SystemClock};
@@ -1189,23 +1332,20 @@ mod format_patch_tests {
         "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>";
 
     fn git(dir: &Path, args: &[&str]) -> String {
-        let out = Command::new("git")
-            .args(args)
-            .current_dir(dir)
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_AUTHOR_NAME", "t")
-            .env("GIT_AUTHOR_EMAIL", "t@t")
-            .env("GIT_COMMITTER_NAME", "t")
-            .env("GIT_COMMITTER_EMAIL", "t@t")
-            .output()
-            .expect("run git");
-        assert!(out.status.success(), "git {args:?} failed");
-        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+        git_at(dir, args, "2000-01-01T00:00:00Z")
+    }
+
+    fn git_at(dir: &Path, args: &[&str], date: &str) -> String {
+        test_git::text(
+            test_git::command(dir, args).env("GIT_COMMITTER_DATE", date),
+            b"",
+        )
     }
 
     struct Mirror {
-        _root: tempfile::TempDir,
+        blocking: super::BlockingPool,
+        requests: Arc<tokio::sync::Semaphore>,
+        root: tempfile::TempDir,
         url: String,
         commits: Vec<String>,
     }
@@ -1249,7 +1389,7 @@ mod format_patch_tests {
         let pool = sqlx::postgres::PgPoolOptions::new()
             .connect_lazy("postgres://localhost/unused")
             .unwrap();
-        let state = AppState::new(
+        let mut state = AppState::new(
             knotmirror_db::Db::from_pool(pool),
             Arc::new(repos),
             http,
@@ -1266,11 +1406,16 @@ mod format_patch_tests {
             1 << 20,
             1 << 20,
         );
+        let blocking = super::BlockingPool::new(2);
+        state.blocking = blocking.clone();
+        let requests = state.requests.clone();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, crate::router(state)).await });
         Mirror {
-            _root: root,
+            blocking,
+            requests,
+            root,
             url,
             commits,
         }
@@ -1304,9 +1449,294 @@ mod format_patch_tests {
         }
     }
 
+    #[tokio::test]
+    async fn a_full_mirror_refuses_xrpc_but_still_answers_for_its_did() {
+        let mirror = mirror().await;
+        let slots = mirror.requests.available_permits().try_into().unwrap();
+        let held = mirror.requests.try_acquire_many(slots).unwrap();
+        let response = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            mirror.blob("file.txt", None),
+        )
+        .await
+        .expect("a full mirror should not wait for a slot");
+        assert_eq!(response.status(), 429);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        assert_eq!(response.headers()["retry-after"], "2");
+        assert_eq!(error_name(response).await, "RateLimitExceeded");
+
+        let did = reqwest::get(format!("{}/.well-known/did.json", mirror.url))
+            .await
+            .unwrap();
+        assert_eq!(did.status(), 404);
+        drop(held);
+        assert_eq!(mirror.blob("file.txt", None).await.status(), 200);
+    }
+
     async fn error_name(response: reqwest::Response) -> String {
         let body: serde_json::Value = response.json().await.unwrap();
         body["error"].as_str().unwrap().to_owned()
+    }
+
+    #[tokio::test]
+    async fn snapshots_do_not_need_a_long_job() {
+        let mirror = mirror().await;
+        let (release, wait) = tokio::sync::oneshot::channel::<()>();
+        let held = mirror
+            .blocking
+            .spawn(super::BlockingKind::LongGit, move || wait.blocking_recv())
+            .await
+            .unwrap();
+        for (method, path) in [
+            ("org.tangled.temp.git.getTree", "dir"),
+            ("org.tangled.temp.git.getEntry", "file.txt"),
+        ] {
+            let mut params = vec![
+                ("repo", REPO),
+                ("ref", mirror.commits[2].as_str()),
+                ("path", path),
+            ];
+            let full = mirror.call(method, &params).await;
+            assert_eq!(full.status(), 429);
+            params.push(("includeLastCommit", "false"));
+            let light = mirror.call(method, &params).await;
+            assert_eq!(light.status(), 200);
+            assert_eq!(light.headers()["cache-control"], super::IMMUTABLE);
+            let body: serde_json::Value = light.json().await.unwrap();
+            assert!(body.get("lastCommit").is_none());
+            if let Some(entries) = body.get("entries") {
+                assert_eq!(entries.as_array().unwrap().len(), 1);
+                assert!(entries[0].get("lastCommit").is_none());
+            } else {
+                assert_eq!(body["name"], "file.txt");
+            }
+        }
+        release.send(()).unwrap();
+        held.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_complete_tree_walk_answers_entry_history_at_the_same_commit() {
+        let mirror = mirror().await;
+        let tip = mirror.commits[2].as_str();
+        let odd = "odd \"na\\me\u{e9}.txt";
+        let mut trees = Vec::new();
+        for dir in ["dir", ""] {
+            let tree = mirror
+                .call(
+                    "org.tangled.temp.git.getTree",
+                    &[("repo", REPO), ("ref", tip), ("path", dir)],
+                )
+                .await;
+            assert_eq!(tree.headers()["cache-control"], super::IMMUTABLE);
+            trees.push(tree.json::<serde_json::Value>().await.unwrap());
+        }
+
+        let (release, wait) = tokio::sync::oneshot::channel::<()>();
+        let held = mirror
+            .blocking
+            .spawn(super::BlockingKind::LongGit, move || wait.blocking_recv())
+            .await
+            .unwrap();
+        let nested = format!("/dir//./{odd}");
+        for (tree, path, name) in [
+            (&trees[0], nested.as_str(), odd),
+            (&trees[1], "file.txt", "file.txt"),
+        ] {
+            for (rev, status) in [(tip, 200), (mirror.commits[1].as_str(), 429)] {
+                let entry = mirror
+                    .call(
+                        "org.tangled.temp.git.getEntry",
+                        &[("repo", REPO), ("ref", rev), ("path", path)],
+                    )
+                    .await;
+                assert_eq!(entry.status(), status);
+                if status == 200 {
+                    assert_eq!(entry.headers()["cache-control"], super::IMMUTABLE);
+                    let entry: serde_json::Value = entry.json().await.unwrap();
+                    let row = tree["entries"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|row| row["name"] == name)
+                        .unwrap();
+                    assert_eq!(entry["lastCommit"], row["lastCommit"]);
+                }
+            }
+        }
+        release.send(()).unwrap();
+        held.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn replacement_refs_bypass_cached_commit_history() {
+        let mirror = mirror().await;
+        let bare = mirror.root.path().join("repos").join(REPO);
+        let tip = &mirror.commits[2];
+        let params = [("repo", REPO), ("ref", tip.as_str()), ("path", "file.txt")];
+        let read = || mirror.call("org.tangled.temp.git.getEntry", &params);
+        let first = read().await;
+        assert_eq!(first.headers()["cache-control"], super::IMMUTABLE);
+        let body: serde_json::Value = first.json().await.unwrap();
+        assert_eq!(body["lastCommit"]["message"], "third change\n");
+        git(
+            &bare,
+            &["commit-graph", "write", "--reachable", "--changed-paths"],
+        );
+        git(&bare, &["config", "core.useReplaceRefs", "false"]);
+        git(
+            &bare,
+            &[
+                "update-ref",
+                &format!("refs/replace/{tip}"),
+                &mirror.commits[0],
+            ],
+        );
+        let replaced = read().await;
+        assert_eq!(replaced.headers()["cache-control"], super::MUTABLE);
+        let body: serde_json::Value = replaced.json().await.unwrap();
+        assert_eq!(body["lastCommit"]["message"], "first\n");
+    }
+
+    #[tokio::test]
+    async fn root_history_is_complete_without_a_root_commit() {
+        let mirror = mirror().await;
+        for (rev, cache) in [
+            (mirror.commits[2].as_str(), super::IMMUTABLE),
+            ("main", super::MUTABLE),
+        ] {
+            let response = mirror
+                .call(
+                    "org.tangled.temp.git.getTree",
+                    &[("repo", REPO), ("ref", rev)],
+                )
+                .await;
+            assert_eq!(response.headers()["cache-control"], cache);
+            let body: serde_json::Value = response.json().await.unwrap();
+            assert!(body.get("lastCommit").is_none());
+            let entries = body["entries"].as_array().unwrap();
+            assert_eq!(entries.len(), 3);
+            assert!(
+                entries
+                    .iter()
+                    .all(|entry| entry["lastCommit"]["hash"].is_string())
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn walk_hits_bypass_long_slots_but_resolve_moving_refs() {
+        let mirror = mirror().await;
+        let methods = [
+            ("org.tangled.temp.git.getTree", ""),
+            ("org.tangled.temp.git.getEntry", "file.txt"),
+        ];
+        for (method, path) in methods {
+            let response = mirror
+                .call(method, &[("repo", REPO), ("ref", "main"), ("path", path)])
+                .await;
+            assert_eq!(response.status(), 200);
+            assert_eq!(response.headers()["cache-control"], super::MUTABLE);
+        }
+
+        let (release, wait) = tokio::sync::oneshot::channel::<()>();
+        let held = mirror
+            .blocking
+            .spawn(super::BlockingKind::LongGit, move || wait.blocking_recv())
+            .await
+            .unwrap();
+        for (method, path) in methods {
+            let alias = format!("/./{path}//");
+            let params = [
+                ("repo", REPO),
+                ("ref", mirror.commits[2].as_str()),
+                ("path", alias.as_str()),
+            ];
+            let response = mirror.call(method, &params).await;
+            assert_eq!(response.status(), 200);
+            assert_eq!(response.headers()["cache-control"], super::IMMUTABLE);
+        }
+        git(
+            &mirror.root.path().join("repos").join(REPO),
+            &["update-ref", "refs/heads/main", &mirror.commits[0]],
+        );
+        for (method, path) in methods {
+            let response = mirror
+                .call(method, &[("repo", REPO), ("ref", "main"), ("path", path)])
+                .await;
+            assert_eq!(response.status(), 429);
+        }
+        release.send(()).unwrap();
+        held.await.unwrap().unwrap();
+
+        let response = mirror
+            .call(
+                methods[1].0,
+                &[("repo", REPO), ("ref", "main"), ("path", "file.txt")],
+            )
+            .await;
+        let body: serde_json::Value = response.json().await.unwrap();
+        assert_eq!(body["lastCommit"]["hash"], mirror.commits[0]);
+    }
+
+    #[tokio::test]
+    async fn a_missing_parent_does_not_make_partial_history_immutable() {
+        let mirror = mirror().await;
+        let params = [
+            ("repo", REPO),
+            ("ref", mirror.commits[2].as_str()),
+            ("path", "dir"),
+        ];
+        let methods = [
+            "org.tangled.temp.git.getTree",
+            "org.tangled.temp.git.getEntry",
+        ];
+        let (prefix, rest) = mirror.commits[1].split_at(2);
+        let parent = mirror
+            .root
+            .path()
+            .join("repos")
+            .join(REPO)
+            .join("objects")
+            .join(prefix)
+            .join(rest);
+        let object = std::fs::read(&parent).unwrap();
+        std::fs::remove_file(&parent).unwrap();
+        for method in methods {
+            let response = mirror.call(method, &params).await;
+            assert_eq!(response.status(), 200);
+            assert_eq!(response.headers()["cache-control"], super::MUTABLE);
+            let body: serde_json::Value = response.json().await.unwrap();
+            assert!(body.get("lastCommit").is_none());
+        }
+
+        std::fs::write(parent, object).unwrap();
+        for method in methods {
+            let response = mirror.call(method, &params).await;
+            assert_eq!(response.status(), 200);
+            assert_eq!(response.headers()["cache-control"], super::IMMUTABLE);
+            let body: serde_json::Value = response.json().await.unwrap();
+            assert_eq!(body["lastCommit"]["hash"], mirror.commits[0]);
+        }
+    }
+
+    #[tokio::test]
+    async fn tree_errors_distinguish_a_file_from_a_missing_path_or_ref() {
+        let mirror = mirror().await;
+        for (rev, path, error) in [
+            ("main", "file.txt", "NotATree"),
+            ("main", "absent", "PathNotFound"),
+            ("absent", "dir", "RefNotFound"),
+        ] {
+            let response = mirror
+                .call(
+                    "org.tangled.temp.git.getTree",
+                    &[("repo", REPO), ("ref", rev), ("path", path)],
+                )
+                .await;
+            assert_eq!(response.status(), 404);
+            assert_eq!(error_name(response).await, error);
+        }
     }
 
     #[tokio::test]
@@ -1359,11 +1789,29 @@ mod format_patch_tests {
     async fn an_unknown_repo_or_revision_is_not_found() {
         let mirror = mirror().await;
         let first = &mirror.commits[0];
-        let response = mirror
-            .get(&[("repo", "did:plc:nobody"), ("from", first), ("to", first)])
-            .await;
-        assert_eq!(response.status(), 404);
-        assert_eq!(error_name(response).await, "RepoNotFound");
+        for (nsid, params) in [
+            (
+                "org.tangled.temp.git.formatPatch",
+                vec![("repo", "did:plc:nobody"), ("from", first), ("to", first)],
+            ),
+            (
+                "org.tangled.temp.git.getTree",
+                vec![("repo", "did:plc:nobody")],
+            ),
+            (
+                "org.tangled.temp.git.getMergeBase",
+                vec![
+                    ("repos", "did:plc:nobody"),
+                    ("repos", REPO),
+                    ("base", first),
+                    ("head", first),
+                ],
+            ),
+        ] {
+            let response = mirror.call(nsid, &params).await;
+            assert_eq!(response.status(), 404, "{nsid}");
+            assert_eq!(error_name(response).await, "RepoNotFound", "{nsid}");
+        }
 
         for (from, to) in [
             (first.as_str(), "nope"),
@@ -1375,21 +1823,306 @@ mod format_patch_tests {
         }
     }
 
+    #[test]
+    fn tag_order_keeps_signed_commit_times_with_a_commit_graph() {
+        use gix::objs::Write as _;
+
+        let root = tempfile::tempdir().unwrap();
+        let bare = root.path().join("repo.git");
+        git(
+            root.path(),
+            &["init", "--bare", "-q", bare.to_str().unwrap()],
+        );
+        let repo = gix::open(&bare).unwrap();
+        let tree = repo
+            .write_object(gix::objs::Tree::empty())
+            .unwrap()
+            .detach();
+        for (name, seconds) in [("a", -2), ("z", -1), ("epoch", 0)] {
+            let raw = format!(
+                "tree {tree}\nauthor t <t@t> 0 +0000\ncommitter t <t@t> {seconds} +0000\n\n{name}\n"
+            );
+            let oid = repo
+                .write_buf(gix::objs::Kind::Commit, raw.as_bytes())
+                .unwrap();
+            git(
+                &bare,
+                &["update-ref", &format!("refs/tags/{name}"), &oid.to_string()],
+            );
+        }
+        let check_page = || {
+            let page = super::list_tags_inner(&gix::open(&bare).unwrap(), 1, 1).unwrap();
+            assert_eq!(page.tags[0].name.as_str(), "z");
+        };
+        check_page();
+        git(&bare, &["commit-graph", "write", "--reachable"]);
+        assert!(gix::open(&bare).unwrap().commit_graph().is_ok());
+        check_page();
+    }
+
+    #[tokio::test]
+    async fn tag_pages_keep_order_total_and_outer_annotations_with_or_without_graph() {
+        let mirror = mirror().await;
+        let bare = mirror.root.path().join("repos").join(REPO);
+        let tip = &mirror.commits[2];
+        git(&bare, &["tag", "light-b", tip]);
+        git(&bare, &["tag", "light-a", tip]);
+        git_at(
+            &bare,
+            &["tag", "-a", "inner", "-m", "inner text", tip],
+            "2001-01-01T00:00:00Z",
+        );
+        git_at(
+            &bare,
+            &["tag", "-a", "outer", "-m", "outer text", "inner"],
+            "2002-01-01T00:00:00Z",
+        );
+        let blob = git(&bare, &["rev-parse", "HEAD:file.txt"]);
+        git_at(
+            &bare,
+            &["tag", "-a", "blob-tag", "-m", "not a commit", &blob],
+            "2003-01-01T00:00:00Z",
+        );
+
+        let read_pages = || {
+            let repo = gix::open(&bare).unwrap();
+            (
+                super::list_tags_inner(&repo, 0, 2).unwrap(),
+                super::list_tags_inner(&repo, 2, 2).unwrap(),
+            )
+        };
+        let (first, second) = read_pages();
+        assert_eq!(first.total, 5);
+        assert_eq!(second.total, 5);
+        assert_eq!(first.cursor.as_deref(), Some("2"));
+        assert_eq!(second.cursor, None);
+        assert_eq!(
+            first
+                .tags
+                .iter()
+                .map(|tag| tag.name.as_str())
+                .collect::<Vec<_>>(),
+            ["outer", "inner"]
+        );
+        assert_eq!(
+            second
+                .tags
+                .iter()
+                .map(|tag| tag.name.as_str())
+                .collect::<Vec<_>>(),
+            ["light-a", "light-b"]
+        );
+        let outer = &first.tags[0];
+        assert_eq!(outer.oid.as_str(), tip);
+        let annotation = outer.annotation.as_ref().unwrap();
+        assert_eq!(annotation.message.trim(), "outer text");
+        assert_eq!(
+            annotation.oid.as_deref(),
+            Some(git(&bare, &["rev-parse", "outer"]).as_str())
+        );
+        assert!(annotation.tagger.is_some());
+        assert!(second.tags.iter().all(|tag| tag.annotation.is_none()));
+
+        git(&bare, &["commit-graph", "write", "--reachable"]);
+        assert!(gix::open(&bare).unwrap().commit_graph().is_ok());
+        let (graph_first, graph_second) = read_pages();
+        assert_eq!(
+            serde_json::to_value((&first, &second)).unwrap(),
+            serde_json::to_value((&graph_first, &graph_second)).unwrap()
+        );
+    }
+
+    fn request_store_fixture() -> (
+        tempfile::TempDir,
+        std::path::PathBuf,
+        impl Fn() -> [gix::Repository; 2],
+    ) {
+        let root = tempfile::tempdir().unwrap();
+        git(root.path(), &["init", "--bare", "-q", REPO]);
+        let layout = Arc::new(knotmirror_git::layout::Layout::new(root.path().to_owned()));
+        let did = super::Did::raw(REPO.into());
+        let bare = layout.repo_path(&did);
+        let open = move || {
+            [
+                layout.open(&did).unwrap(),
+                super::CappedBlobs::open(&super::Source::Public(layout.clone()), &did, 1 << 20)
+                    .unwrap()
+                    .repo,
+            ]
+        };
+        (root, bare, open)
+    }
+
+    #[test]
+    fn request_scoped_stores_resize_for_new_packs() {
+        let (_root, bare, open) = request_store_fixture();
+        let blobs: Vec<_> = {
+            let repo = gix::open(&bare).unwrap();
+            (0..33)
+                .map(|n| repo.write_blob([n]).unwrap().detach())
+                .collect()
+        };
+        for (i, id) in blobs.iter().enumerate() {
+            git(&bare, &["update-ref", "refs/tags/blob", &id.to_string()]);
+            git(&bare, &["repack", "-q"]);
+            if i == 0 || i == 32 {
+                git(&bare, &["prune-packed"]);
+                let count = format!("packs: {}", i + 1);
+                assert!(
+                    git(&bare, &["count-objects", "-v"])
+                        .lines()
+                        .any(|line| line == count)
+                );
+                for repo in open() {
+                    for (n, id) in blobs[..=i].iter().enumerate() {
+                        assert_eq!(repo.find_blob(*id).unwrap().data, [n as u8]);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn request_scoped_stores_refresh_refs_and_release_pack_files() {
+        use gix::objs::Write as _;
+
+        let (_root, bare, open) = request_store_fixture();
+        let commits = {
+            let repo = gix::open(&bare).unwrap();
+            let tree = repo
+                .write_object(gix::objs::Tree::empty())
+                .unwrap()
+                .detach();
+            let write_commit = |parent: Option<gix::ObjectId>, msg: &str| {
+                let mut raw = format!("tree {tree}\n");
+                if let Some(p) = parent {
+                    raw.push_str(&format!("parent {p}\n"));
+                }
+                raw.push_str(&format!(
+                    "author t <t@t> 0 +0000\ncommitter t <t@t> 0 +0000\n\n{msg}\n"
+                ));
+                repo.write_buf(gix::objs::Kind::Commit, raw.as_bytes())
+                    .unwrap()
+            };
+            let first = write_commit(None, "first");
+            let second = write_commit(Some(first), "second");
+            [first, second]
+        };
+        git(
+            &bare,
+            &["update-ref", "refs/heads/main", &commits[1].to_string()],
+        );
+        git(&bare, &["symbolic-ref", "HEAD", "refs/heads/main"]);
+        git(&bare, &["gc", "--quiet"]);
+        let packed = bare.join("packed-refs");
+        let mtime = packed.metadata().unwrap().modified().unwrap();
+        for expected in [commits[1], commits[0]] {
+            for repo in open() {
+                assert_eq!(repo.head_commit().unwrap().id, expected);
+                let store = Arc::downgrade(&gix::ThreadSafeRepository::from(repo).objects);
+                assert!(store.upgrade().is_none());
+            }
+            std::fs::write(&packed, format!("{} refs/heads/main\n", commits[0])).unwrap();
+            std::fs::File::open(&packed)
+                .unwrap()
+                .set_modified(mtime)
+                .unwrap();
+        }
+
+        // gix 0.84 tests this boolean as `is_disabled` when opening its replacement table
+        git(&bare, &["config", "core.useReplaceRefs", "false"]);
+        let base = "refs/replace/nested/";
+        git(&bare, &["config", "gitoxide.objects.replaceRefBase", base]);
+        let [first, second, third] = {
+            let repo = gix::open(&bare).unwrap();
+            [0, 1, 2].map(|n| repo.write_blob([n]).unwrap().detach())
+        };
+        let name = format!("{base}{first}");
+        for (replacement, expected) in [(second, 1), (third, 2)] {
+            git(&bare, &["update-ref", &name, &replacement.to_string()]);
+            for repo in open() {
+                assert_eq!(repo.find_blob(first).unwrap().data, [expected]);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn gitlink_metadata_respects_the_blob_limit() {
+        let mirror = mirror().await;
+        let work = mirror.root.path().join("work");
+        std::fs::write(work.join(".gitmodules"), vec![b' '; (1 << 20) + 1]).unwrap();
+        git(&work, &["add", ".gitmodules"]);
+        git(
+            &work,
+            &[
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                &format!("160000,{},sub", mirror.commits[0]),
+            ],
+        );
+        git(&work, &["commit", "-qm", "gitlink"]);
+        git(
+            &work,
+            &[
+                "push",
+                mirror
+                    .root
+                    .path()
+                    .join("repos")
+                    .join(REPO)
+                    .to_str()
+                    .unwrap(),
+                "HEAD:main",
+            ],
+        );
+        let response = mirror
+            .call(
+                "org.tangled.temp.git.getEntry",
+                &[("repo", REPO), ("ref", "main"), ("path", "sub")],
+            )
+            .await;
+        assert_eq!(response.status(), 413);
+        assert_eq!(error_name(response).await, "BlobTooLarge");
+    }
+
     #[tokio::test]
     async fn an_archive_of_a_commit_is_immutable_and_of_a_branch_revalidates() {
         let mirror = mirror().await;
-        for (rev, cache) in [
-            (
-                mirror.commits[2].as_str(),
-                "public, max-age=31536000, immutable",
-            ),
-            ("main", "no-cache"),
-        ] {
-            let response = mirror.archive(rev).await;
-            assert_eq!(response.status(), 200);
-            assert_eq!(response.headers()["cache-control"], cache, "{rev}");
-            assert_eq!(response.headers()["content-type"], "application/gzip");
-        }
+        let pinned = mirror.archive(mirror.commits[2].as_str()).await;
+        assert_eq!(pinned.status(), 200);
+        assert_eq!(pinned.headers()["cache-control"], super::IMMUTABLE);
+        assert_eq!(pinned.headers()["content-type"], "application/gzip");
+        assert!(pinned.bytes().await.unwrap().starts_with(b"\x1f\x8b"));
+
+        let branch = mirror.archive("main").await;
+        assert_eq!(branch.status(), 200);
+        assert_eq!(branch.headers()["cache-control"], "no-cache");
+        assert_eq!(branch.headers()["content-type"], "application/gzip");
+        let fresh = reqwest::Client::new()
+            .get(branch.url().clone())
+            .header("if-none-match", branch.headers()["etag"].clone())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(fresh.status(), 304);
+        assert_eq!(fresh.headers()["etag"], branch.headers()["etag"]);
+        assert!(branch.bytes().await.unwrap().starts_with(b"\x1f\x8b"));
+
+        let zip = mirror
+            .call(
+                "org.tangled.temp.git.getArchive",
+                &[
+                    ("repo", REPO),
+                    ("ref", "main"),
+                    ("prefix", "src"),
+                    ("format", "zip"),
+                ],
+            )
+            .await;
+        assert_eq!(zip.status(), 200);
+        assert_eq!(zip.headers()["content-type"], "application/zip");
+        assert!(zip.bytes().await.unwrap().starts_with(b"PK\x03\x04"));
     }
 
     #[tokio::test]

@@ -20,12 +20,12 @@
 	import OctagonAlert from "$icon/octagon-alert";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
+	import { sentence } from "#lib/format.ts";
 	import { repoCard } from "#lib/seo/og.ts";
 	import { ifPublic } from "#lib/api/public.ts";
-	import { markdownToText } from "#lib/markup/text.ts";
 	import { toLanguageSlices } from "#lib/api/repoIndex.ts";
 	import { fillsViewport } from "#lib/components/repo/pipelines/fillViewport.ts";
-	import type { RepoCounts, RepoInfo } from "#lib/components/repo/types.ts";
+	import type { RepoCounts, RepoHeaderInfo } from "#lib/components/repo/types.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { keepLeaseOn } from "#lib/api/leases.ts";
 
@@ -64,7 +64,7 @@
 	const access = $derived(data.viewerAccess);
 
 	const synchronousRepo = $derived(data.repo instanceof Promise ? null : data.repo);
-	let asyncRepo = $state<{ source: Promise<RepoInfo>; repo: RepoInfo } | null>(null);
+	let asyncRepo = $state<{ source: Promise<RepoHeaderInfo>; repo: RepoHeaderInfo } | null>(null);
 	$effect(() => {
 		const source = data.repo;
 		if (!(source instanceof Promise)) return;
@@ -105,9 +105,7 @@
 	);
 
 	// head tags render from params on client nav so streaming never blocks the commit
-	const paramFullName = $derived(
-		`${decodeURIComponent(page.params.handle ?? "")}/${decodeURIComponent(page.params.repo ?? "")}`
-	);
+	const paramFullName = $derived(`${page.params.handle ?? ""}/${page.params.repo ?? ""}`);
 	const repoMeta = $derived(data.repo instanceof Promise ? null : data.repo);
 	const metaFullName = $derived(
 		repoMeta ? `${repoMeta.ownerHandle}/${repoMeta.name}` : paramFullName
@@ -115,13 +113,9 @@
 	const metaUrl = $derived(`${page.url.origin}/${metaFullName}`);
 	const metaFullNameWithoutAt = $derived(metaFullName.replace(/^@/, ""));
 
-	const repoOwner = $derived(
-		resolvedRepo?.ownerHandle ?? decodeURIComponent(page.params.handle ?? "")
-	);
-	const repoName = $derived(resolvedRepo?.name ?? decodeURIComponent(page.params.repo ?? ""));
-	const repoDesc = $derived(
-		markdownToText(resolvedRepo?.description?.trim() || repoMeta?.description?.trim() || "")
-	);
+	const repoOwner = $derived(resolvedRepo?.ownerHandle ?? page.params.handle ?? "");
+	const repoName = $derived(resolvedRepo?.name ?? page.params.repo ?? "");
+	const repoDesc = $derived(resolvedRepo?.displayDescription?.text ?? "");
 	const repoTitle = $derived(`${repoName} by ${repoOwner} · Tangled`);
 	const repoDescription = $derived(
 		repoDesc && repoDesc.length > 0
@@ -203,7 +197,7 @@
 		const { status, message } = failureOf(cause);
 		// a bare xrpc error code like "UpstreamFailed" means nothing to a reader
 		if (message && message !== GENERIC_MESSAGE && !/^[A-Z][A-Za-z]*$/.test(message)) {
-			return message;
+			return sentence(message);
 		}
 		switch (status) {
 			case 502:
@@ -233,7 +227,7 @@
 
 	// client navigation settles repo data, so the canonical redirect happens here once it lands
 	$effect(() => {
-		const identifier = decodeURIComponent(page.params.handle ?? "");
+		const identifier = page.params.handle ?? "";
 		const suffix = page.url.pathname.split("/").slice(2).join("/");
 		const search = page.url.search;
 		void Promise.resolve(data.repo)

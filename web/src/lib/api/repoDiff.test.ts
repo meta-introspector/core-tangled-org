@@ -66,7 +66,7 @@ const harness = (diffs: MirrorFileDiff[], contents: Record<string, string>) => {
 		{ uri: "at://did:plc:alice/sh.tangled.repo/core", repoDid: "did:plc:repo" },
 		fetchMock
 	);
-	return { deps: { ...deps, git }, calls };
+	return { deps: { ...deps, git }, calls, fetchMock };
 };
 
 const interdiffSpec = {
@@ -218,7 +218,7 @@ describe("loadDiff", () => {
 
 describe("fetchSides", () => {
 	it("reads both sides of a plain diff, and only the ones that exist", async () => {
-		const { deps, calls } = harness(
+		const { deps, calls, fetchMock } = harness(
 			[
 				{
 					lhsSrc: src("a.ts"),
@@ -252,6 +252,17 @@ describe("fetchSides", () => {
 		// two for the changed file, one for the added file's right side: the absent
 		// side is never fetched, it would 404
 		expect(blobCalls(calls)).toHaveLength(3);
+		const urls = fetchMock.mock.calls.map(([input]) => new URL(String(input)));
+		expect(
+			urls
+				.filter((url) => url.pathname.endsWith("getEntry"))
+				.map((url) => url.searchParams.get("includeLastCommit"))
+		).toEqual(["false", "false", "false"]);
+		expect(
+			urls
+				.filter((url) => url.pathname.endsWith("getBlob"))
+				.every((url) => !url.searchParams.has("includeLastCommit"))
+		).toBe(true);
 	});
 
 	it("diffs a root commit against the empty tree and reads only the new side", async () => {

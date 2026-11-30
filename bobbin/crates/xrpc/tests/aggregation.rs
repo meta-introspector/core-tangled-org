@@ -2869,6 +2869,7 @@ async fn invites_body(h: &Harness, endpoint: &str, subject: &str) -> (StatusCode
 }
 
 #[tokio::test]
+#[ignore = "listCollaboratorInvitesBy is unrouted until the invite index has a feeder"]
 async fn the_listing_serves_an_invitee_their_standing_offers() {
     let h = Harness::new().await;
     h.invites.all_knots_discovered();
@@ -2896,6 +2897,7 @@ async fn the_listing_serves_an_invitee_their_standing_offers() {
 }
 
 #[tokio::test]
+#[ignore = "listCollaboratorInvitesBy is unrouted until the invite index has a feeder"]
 async fn index_still_finding_its_knots_answers_warming() {
     let h = Harness::new().await;
 
@@ -2909,6 +2911,7 @@ async fn index_still_finding_its_knots_answers_warming() {
 }
 
 #[tokio::test]
+#[ignore = "listCollaboratorInvitesBy is unrouted until the invite index has a feeder"]
 async fn unread_knot_goes_into_pending_and_answer_still_serves() {
     let h = Harness::new().await;
     h.invites.all_knots_discovered();
@@ -2936,6 +2939,7 @@ async fn unread_knot_goes_into_pending_and_answer_still_serves() {
 }
 
 #[tokio::test]
+#[ignore = "listCollaboratorInvitesBy is unrouted until the invite index has a feeder"]
 async fn flood_of_offers_is_limited_and_says_so() {
     let h = Harness::new().await;
     h.invites.all_knots_discovered();

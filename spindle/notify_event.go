@@ -401,7 +401,8 @@ func (s *Spindle) handlePush(ctx context.Context, notice repoaccess.KnotNotice, 
 	}
 	l.Info("synced git repo")
 
-	changedFiles, _ := changedFilesUnderBudget(s.knots.SignGit(ctx, repoCloneUri), l, repoPath, oldSha, newSha)
+	gitCtx := s.knots.SignGit(s.gitContext(ctx), repoCloneUri)
+	changedFiles, _ := changedFilesUnderBudget(gitCtx, l, repoPath, oldSha, newSha)
 
 	triggerRepo, err := s.buildTriggerRepo(ctx, repo)
 	if err != nil {

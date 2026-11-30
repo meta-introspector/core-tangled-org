@@ -32,6 +32,7 @@ pub struct IdentityFrame {
 pub struct AccountFrame {
     pub did: Did<DefaultStr>,
     pub active: bool,
+    pub status: Option<DefaultStr>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

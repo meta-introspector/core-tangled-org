@@ -513,6 +513,7 @@ fn ticket_body(owner: &AccountDid, revision: Revision) -> knot_types::RecordBody
         None,
         None,
         None,
+        None,
         UnixSeconds::new(GENESIS_SECONDS),
         owner.clone(),
     )

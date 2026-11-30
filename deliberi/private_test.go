@@ -7,12 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
-
-	"github.com/bluesky-social/indigo/atproto/identity"
-	"github.com/bluesky-social/indigo/atproto/syntax"
-	"tangled.org/core/idresolver"
 
 	deldb "tangled.org/core/deliberi/db"
 	models "tangled.org/core/deliberi/models"
@@ -113,39 +108,21 @@ func TestStarOfAPrivateRepoIsIgnored(t *testing.T) {
 	wantRecipients(t, i)
 }
 
-type spyDirectory struct {
-	*identity.MockDirectory
-	mu    sync.Mutex
-	asked []string
-}
-
-func (d *spyDirectory) Lookup(ctx context.Context, a syntax.AtIdentifier) (*identity.Identity, error) {
-	d.mu.Lock()
-	d.asked = append(d.asked, a.String())
-	d.mu.Unlock()
-	return d.MockDirectory.Lookup(ctx, a)
-}
-
-func TestPrivateMentionsOnlyReachMembersAndNeverResolveStrangers(t *testing.T) {
-	dir := &spyDirectory{MockDirectory: identity.NewMockDirectory()}
-	for did, handle := range map[string]string{ownerDid: "bob.example", collabDid: "carol.example", otherDid: "stranger.example"} {
-		dir.Insert(identity.Identity{DID: syntax.DID(did), Handle: syntax.Handle(handle)})
-	}
+func TestPrivateMentionsOnlyReachBoundMembers(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
-	i.idResolver = idresolver.NewMockResolver(dir)
 	markPrivate(t, i)
 	mustProcess(t, i, collaboratorFrame(jetstream.CommitOperationCreate, "r1", collabDid))
 
-	body := `"body":{"$type":"org.tangled.markup.markdown","text":"cc @Carol.example and @stranger.example"},`
+	body := mentionBody("cc @Carol.example, @stranger.example and unbound @bob.example", collabDid, otherDid)
 	mustProcess(t, i, ticketFrame(jetstream.CommitOperationCreate, "r2", "open", editorDid, body))
 
 	if n := onlyFor(t, i, collabDid); n.Type != models.NotificationTypeUserMentioned {
 		t.Errorf("member got %q, want a mention", n.Type)
 	}
-	wantRecipients(t, i, ownerDid, collabDid)
-	if slices.Contains(dir.asked, "stranger.example") {
-		t.Errorf("resolver was asked for a stranger's handle: %v", dir.asked)
+	if n := onlyFor(t, i, ownerDid); n.Type != models.NotificationTypeIssueCreated {
+		t.Errorf("unbound owner got %q, want a new issue notice", n.Type)
 	}
+	wantRecipients(t, i, ownerDid, collabDid)
 }
 
 func manifestJSON(owner string) string {

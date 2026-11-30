@@ -74,7 +74,7 @@ pub async fn run_live(
 }
 
 fn schedule(index: &LanguageIndex, heads: &RepoHeads, jobs: &mut HashMap<Did, Job>, now: Instant) {
-    for (repo, head) in heads.take() {
+    for (repo, head) in heads.drain() {
         match head {
             None => {
                 jobs.remove(&repo);

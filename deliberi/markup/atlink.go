@@ -110,8 +110,6 @@ type atExt struct {
 	baseURL string
 }
 
-var AtExt = NewAtExt("")
-
 // links each handle to baseURL/handle: relative on a page, absolute in an email
 func NewAtExt(baseURL string) goldmark.Extender {
 	return &atExt{baseURL: baseURL}

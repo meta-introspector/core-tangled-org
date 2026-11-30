@@ -22,7 +22,9 @@ import {
 	type CobRef,
 	type CobTarget
 } from "#lib/api/cob.ts";
+import { mentionsSupported } from "#lib/api/knot.ts";
 import { filterBlobsFromMarkdown } from "#lib/api/markupBlobs.ts";
+import type { MarkdownMention } from "#lib/api/markupMentions.ts";
 import type { Blob } from "@atcute/lexicons/interfaces";
 import type { RecordView } from "#lib/api/records.ts";
 import { deleteRecord, putRecord } from "#lib/api/write.ts";
@@ -39,11 +41,12 @@ export interface CommentDraft {
 	replyTo?: CobRef;
 	text: string;
 	blobs?: readonly Blob[];
+	mentions?: MarkdownMention[];
 	embed?: { repo: Did; commit: GitOid };
 }
 
 const commentRecord = (
-	{ subject, replyTo, text, blobs, embed }: CommentDraft,
+	{ subject, replyTo, text, blobs, mentions, embed }: CommentDraft,
 	createdAt = datetimeOf(new Date().toISOString())
 ): CommentRecord => ({
 	$type: "org.tangled.feed.comment",
@@ -52,6 +55,7 @@ const commentRecord = (
 	body: {
 		$type: "org.tangled.markup.markdown",
 		text,
+		mentions: mentions?.length ? mentions : undefined,
 		blobs: filterBlobsFromMarkdown(undefined, blobs, text)
 	},
 	...(embed
@@ -88,7 +92,9 @@ export const createComment = async (
 	target: CobTarget,
 	draft: CommentDraft
 ): Promise<CobRecord<CommentRecord>> => {
-	const record = commentRecord(draft);
+	const record = commentRecord(
+		(await mentionsSupported(target.knot)) ? draft : { ...draft, mentions: undefined }
+	);
 	const { repo } = parseCanonicalResourceUri(draft.subject.uri);
 	return {
 		...(await createCob(agent, target, didOf(repo), COMMENT_COLLECTION, record)),
@@ -96,21 +102,25 @@ export const createComment = async (
 	};
 };
 
-export const editComment = (
+export const editComment = async (
 	agent: OAuthUserAgent,
 	target: CobTarget,
 	from: CobRef,
 	text: string,
-	blobs?: readonly Blob[]
-): Promise<CobRecord<CommentRecord>> =>
-	updateCob<CommentRecord>(agent, target, from, (current) => ({
+	blobs?: readonly Blob[],
+	mentions?: MarkdownMention[]
+): Promise<CobRecord<CommentRecord>> => {
+	if (!(await mentionsSupported(target.knot))) mentions = undefined;
+	return updateCob<CommentRecord>(agent, target, from, (current) => ({
 		...current,
 		body: {
 			...current.body,
 			text,
+			...(mentions ? { mentions: mentions.length ? mentions : undefined } : {}),
 			blobs: filterBlobsFromMarkdown(current.body.blobs, blobs, text)
 		}
 	}));
+};
 
 export const eraseComment = (
 	agent: OAuthUserAgent,

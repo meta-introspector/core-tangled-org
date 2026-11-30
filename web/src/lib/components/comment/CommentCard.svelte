@@ -180,6 +180,7 @@
 		cid={comment.cid}
 		createdAt={comment.createdAt}
 		body={comment.body}
+		mentions={comment.mentions}
 		{markup}
 		{target}
 		rows={4}
@@ -218,6 +219,7 @@
 			createdAt={thread.self.createdAt}
 			anchor={thread.self.rkey}
 			body={thread.self.body}
+			mentions={thread.self.mentions}
 			{markup}
 			variant="top"
 			deleted={thread.self.deleted}
@@ -253,6 +255,7 @@
 						createdAt={reply.createdAt}
 						anchor={reply.rkey}
 						body={reply.body}
+						mentions={reply.mentions}
 						{markup}
 						variant="reply"
 						reactions={held.of(reply.uri)}

@@ -70,6 +70,7 @@ const loadThread = async (
 				rkey: rkeyFromUri(record.uri),
 				title: record.title.text,
 				body,
+				mentions: record.body?.mentions,
 				state: record.state,
 				authorDid: record.author.did,
 				authorHandle: record.author.handle ?? INVALID_HANDLE,

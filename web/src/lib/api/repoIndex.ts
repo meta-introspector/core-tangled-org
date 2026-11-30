@@ -1,5 +1,5 @@
 import { type BobbinContext, ClientResponseError, createBobbinClient } from "#lib/api/client.ts";
-import { resolveEmailToDid } from "#lib/api/emailDid.ts";
+import { resolveEmailToDid } from "#email-did";
 import { resolveMiniDoc } from "#lib/api/identity.ts";
 import { branches as gitBranches, type GitTarget } from "#lib/api/gitclient.ts";
 import { orNull } from "#lib/api/load.ts";

@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -29,7 +28,7 @@ import (
 	"tangled.org/core/pbt"
 )
 
-func privateDeliveryWorld(t *rapid.T, path string) (*Ingester, *spyDirectory) {
+func privateDeliveryWorld(t *rapid.T, path string) (*Ingester, *identity.MockDirectory) {
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	db, err := deldb.Make(log.IntoContext(context.Background(), logger), path)
@@ -38,8 +37,8 @@ func privateDeliveryWorld(t *rapid.T, path string) (*Ingester, *spyDirectory) {
 		deliveryOK(t, db.Close())
 		deliveryOK(t, os.Remove(path))
 	})
-	dir := &spyDirectory{MockDirectory: identity.NewMockDirectory()}
-	return NewIngester(db, fakeBobbin{}, idresolver.NewMockResolver(dir), "", logger), dir
+	dir := identity.NewMockDirectory()
+	return NewIngester(db, fakeBobbin{}, "", logger), dir
 }
 
 func deliveryOK(t *rapid.T, err error) {
@@ -56,9 +55,9 @@ func privateDeliveryRepo(t *rapid.T, i *Ingester, repo string) {
 	deliveryOK(t, deldb.SaveClaim(i.db, repo, ownerDid, "my-repo"))
 }
 
-func deliveryOpen(repo, key, body string) *jetstream.Event {
+func deliveryOpen(repo, key, body string, dids ...string) *jetstream.Event {
 	e := frame(repo, jetstream.CommitOperationCreate, ticketNSID, key, "r2", ticketJSON("open", editorDid,
-		`"body":{"$type":"org.tangled.markup.markdown","text":`+strconv.Quote(body)+`},`))
+		mentionBody(body, dids...)))
 	e.TimeUS = time.Now().UnixMicro()
 	return e
 }
@@ -154,7 +153,7 @@ func assertDeliveryMail(t *rapid.T, s *sentMail, bodies []string, want ...delive
 	s.sent = nil
 }
 
-func (p deliveryPerson) register(t *rapid.T, i *Ingester, dir *spyDirectory) {
+func (p deliveryPerson) register(t *rapid.T, i *Ingester, dir *identity.MockDirectory) {
 	t.Helper()
 	did := syntax.DID(p.did)
 	dir.Insert(identity.Identity{DID: did, Handle: syntax.Handle(p.handle + ".example")})
@@ -164,7 +163,7 @@ func (p deliveryPerson) register(t *rapid.T, i *Ingester, dir *spyDirectory) {
 	deliveryOK(t, deldb.UpsertNotificationPreferences(i.db, prefs))
 }
 
-func privateDeliveryCheck(t *testing.T, checks int, check func(*rapid.T, *Ingester, *spyDirectory)) {
+func privateDeliveryCheck(t *testing.T, checks int, check func(*rapid.T, *Ingester, *identity.MockDirectory)) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "delivery.db")
 	pbt.Check(t, checks, func(t *rapid.T) {
@@ -176,7 +175,7 @@ func privateDeliveryCheck(t *testing.T, checks int, check func(*rapid.T, *Ingest
 }
 
 func TestPrivateIssueRecipientsMatchModel(t *testing.T) {
-	privateDeliveryCheck(t, 30, func(t *rapid.T, i *Ingester, dir *spyDirectory) {
+	privateDeliveryCheck(t, 30, func(t *rapid.T, i *Ingester, dir *identity.MockDirectory) {
 		sub := rapid.SampledFrom([]string{"", "watch", "mute"})
 		people := []deliveryPerson{
 			{did: ownerDid, handle: "owner", member: true, open: true, email: true, verified: true},
@@ -193,7 +192,7 @@ func TestPrivateIssueRecipientsMatchModel(t *testing.T) {
 		ctx := context.Background()
 		privateDeliveryRepo(t, i, repoDid)
 		const marker = "fixture-opening"
-		var handles []string
+		var handles, dids []string
 		rows := make(map[string]models.NotificationType)
 		var mail []deliveryMail
 		for _, p := range people {
@@ -209,6 +208,7 @@ func TestPrivateIssueRecipientsMatchModel(t *testing.T) {
 			}
 			if p.mentioned {
 				handles = append(handles, "@"+p.handle+".example")
+				dids = append(dids, p.did)
 			}
 			if kind := p.notice(); kind != "" {
 				rows[p.did] = kind
@@ -217,22 +217,15 @@ func TestPrivateIssueRecipientsMatchModel(t *testing.T) {
 				}
 			}
 		}
-		deliveryOK(t, i.applyPrivate(ctx, deliveryOpen(repoDid, "1", marker+" "+strings.Join(handles, " ")), nil))
+		deliveryOK(t, i.applyPrivate(ctx, deliveryOpen(repoDid, "1", marker+" "+strings.Join(handles, " "), dids...), nil))
 		assertDeliveryRows(t, i, ticketUri, rows)
-		for _, asked := range dir.asked {
-			if !slices.ContainsFunc(people, func(p deliveryPerson) bool {
-				return p.member && p.did == asked
-			}) {
-				t.Fatalf("private mention resolved %q instead of a member DID", asked)
-			}
-		}
 		for _, p := range people {
 			if p.read {
 				deliveryOK(t, deldb.MarkRead(i.db, p.did, ticketUri, true))
 			}
 		}
 		sender := &sentMail{}
-		d := NewDispatcher(i.db, sender, config.ResendConfig{}, "https://tangled.test", i.idResolver, i.logger, true)
+		d := NewDispatcher(i.db, sender, config.ResendConfig{}, "https://tangled.test", idresolver.NewMockResolver(dir), i.logger, true)
 		d.dispatch(ctx)
 		assertDeliveryMail(t, sender, []string{marker})
 		time.Sleep(time.Minute)
@@ -242,7 +235,7 @@ func TestPrivateIssueRecipientsMatchModel(t *testing.T) {
 }
 
 func TestPrivatePendingDigestMatchesModel(t *testing.T) {
-	privateDeliveryCheck(t, 30, func(t *rapid.T, i *Ingester, dir *spyDirectory) {
+	privateDeliveryCheck(t, 30, func(t *rapid.T, i *Ingester, dir *identity.MockDirectory) {
 		change := rapid.SampledFrom([]string{"remove", "delete", "lapse then delete"}).Draw(t, "change")
 		repos := []string{repoDid, repoDid + "2"}
 		if rapid.Bool().Draw(t, "reverse repos") {
@@ -300,7 +293,7 @@ func TestPrivatePendingDigestMatchesModel(t *testing.T) {
 
 		failed := deliveryMail{people[0].address(), bodies[1]}
 		sender := &deliveryProbe{reject: failed}
-		d := NewDispatcher(i.db, sender, config.ResendConfig{}, "https://tangled.test", i.idResolver, i.logger, true)
+		d := NewDispatcher(i.db, sender, config.ResendConfig{}, "https://tangled.test", idresolver.NewMockResolver(dir), i.logger, true)
 		var first []deliveryMail
 		for _, p := range people {
 			if p.did != ownerDid {

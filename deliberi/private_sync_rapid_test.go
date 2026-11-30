@@ -410,7 +410,7 @@ func startModel(t *rapid.T, path string) *modelWorld {
 	}
 	mw.listing(rapid.SampledFrom([]string{"listed", "unlisted", "broken"}).Draw(t, "listing"))
 
-	ing := NewIngester(db, fakeBobbin{}, nil, "ws://hydrant/subscribe", discard)
+	ing := NewIngester(db, fakeBobbin{}, "ws://hydrant/subscribe", discard)
 	mw.w = newPrivateSync(ing, mw.mirror, mw.pocket)
 	mw.w.notices = mw.notices
 	m.recalled = m.recall(true)

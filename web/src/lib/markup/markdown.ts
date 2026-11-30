@@ -8,6 +8,7 @@ import { collapseCodeblocks } from "#lib/markup/collapse.ts";
 import { highlightCodeblocks } from "#lib/markup/highlight.ts";
 import { renderMermaidBlocks } from "#lib/markup/mermaid.ts";
 import { sanitizeMarkup } from "#lib/markup/sanitize.ts";
+import { mentions, mentionLabel, type MarkdownMention } from "#lib/markup/mentions.ts";
 import type { MarkupContext } from "#lib/markup/paths.ts";
 
 // github's heading slugs, that is what fragment links in a readme are written
@@ -18,34 +19,6 @@ const slugify = (text: string): string =>
 		.toLowerCase()
 		.replace(/[^\p{L}\p{N}\p{M}\s_-]+/gu, "")
 		.replace(/\s+/g, "-");
-
-// the dotted dns handle deliberi/markup/atlink.go matches
-const MENTION = /^@(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z][a-zA-Z0-9-]*\b/;
-
-const mentions = (md: MarkdownIt): void => {
-	md.inline.ruler.before("link", "mention", (state, silent) => {
-		// inside a link label a mention would nest an anchor in an anchor. markdown-it
-		// tracks this but its published types leave the field out
-		if ((state as unknown as { linkLevel: number }).linkLevel > 0) return false;
-		if (state.src.charCodeAt(state.pos) !== 0x40) return false;
-		const before = state.pos === 0 ? " " : state.src[state.pos - 1];
-		if (before !== " " && before !== "\n" && before !== "(") return false;
-		const match = MENTION.exec(state.src.slice(state.pos, state.posMax));
-		if (!match) return false;
-
-		if (!silent) {
-			const open = state.push("link_open", "a", 1);
-			open.attrs = [
-				["href", `/${match[0].slice(1)}`],
-				["class", "mention"]
-			];
-			state.push("text", "", 0).content = match[0];
-			state.push("link_close", "a", -1);
-		}
-		state.pos += match[0].length;
-		return true;
-	});
-};
 
 const SHA = /^[0-9a-f]{7,40}$/;
 
@@ -118,6 +91,12 @@ const build = (host: string, lines: boolean): MarkdownIt => {
 	})
 		.use(anchor, {
 			slugify,
+			// the default reads only text and code, which would drop `#12` from `## fixes #12`
+			getTokensText: (tokens) =>
+				tokens
+					.filter((t) => ["text", "code_inline", "mention"].includes(t.type))
+					.map((t) => t.content)
+					.join(""),
 			permalink: anchor.permalink.linkInsideHeader({ class: "anchor", symbol: "#" })
 		})
 		.use(footnote)
@@ -145,8 +124,26 @@ const rendererFor = (host: string, lines: boolean): MarkdownIt => {
 	return md;
 };
 
-export const renderMarkdown = async (source: string, ctx: MarkupContext): Promise<string> => {
-	const raw = rendererFor(ctx.host ?? "", !!ctx.sourceLines).render(source);
+export const collectMentionLabels = (source: string): string[] => [
+	...new Set(
+		rendererFor("", false)
+			.parse(source, {})
+			.flatMap((token) =>
+				(token.type === "inline" ? (token.children ?? []) : [])
+					.filter((child) => child.type === "mention")
+					.map((child) => child.content)
+			)
+	)
+];
+
+export const renderMarkdown = async (
+	source: string,
+	bound: MarkdownMention[],
+	ctx: MarkupContext
+): Promise<string> => {
+	const raw = rendererFor(ctx.host ?? "", !!ctx.sourceLines).render(source, {
+		mentions: new Map(bound.map((mention) => [mentionLabel(mention), mention]))
+	});
 	// sanitize before highlighting and drawing so the allowlist doesn't have to allow spans or svg
 	const clean = sanitizeMarkup(raw, ctx);
 	return highlightCodeblocks(

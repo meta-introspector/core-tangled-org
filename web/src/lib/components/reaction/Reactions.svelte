@@ -142,19 +142,20 @@
 		</div>
 	{/if}
 	{#if summarize}
-		<div class={["flex", summarize !== "always" && "sm:hidden", className]}>
+		<div
+			class={["flex items-center gap-2xs", summarize !== "always" && "sm:hidden", className]}
+		>
+			{#if canReact && showPicker}
+				{@render picker()}
+			{/if}
 			{#if groups.length}
 				<ReactionSummary
 					reactions={listed}
 					viewerDid={auth.currentUser?.did}
-					ontoggle={canReact ? toggle : undefined}
+					onremove={canReact ? toggle : undefined}
 					{pending}
-					{failed}
-					canAdd={canReact && showPicker}
 					onopen={openReactors}
 				/>
-			{:else if canReact && showPicker}
-				{@render picker()}
 			{/if}
 		</div>
 	{/if}

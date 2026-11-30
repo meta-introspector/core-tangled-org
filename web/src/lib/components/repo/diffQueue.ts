@@ -1,3 +1,4 @@
+import { ClientResponseError } from "#lib/api/client.ts";
 import type { FileDiffMetadata } from "@pierre/diffs";
 import {
 	fetchSides,
@@ -34,6 +35,19 @@ export interface DiffQueue {
 }
 
 const CONCURRENCY = 6;
+const MAX_WAIT_MS = 30_000;
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+const retryAfterMs = (value: string | null) => {
+	let delay = 2000;
+	if (value && /^\d+$/.test(value)) delay = Number(value) * 1000;
+	else if (value) {
+		const date = new Date(value);
+		if (Number.isFinite(date.getTime()) && date.toUTCString() === value)
+			delay = date.getTime() - Date.now();
+	}
+	return Math.min(MAX_WAIT_MS, Math.max(1000, delay));
+};
 
 export const createDiffQueue = (host: DiffQueueHost): DiffQueue => {
 	let running = 0;
@@ -42,6 +56,7 @@ export const createDiffQueue = (host: DiffQueueHost): DiffQueue => {
 	const inFlight = new Set<string>();
 	const replacing = new Set<string>();
 	const tried = new Set<string>();
+	const retryAt = new Map<string, number>();
 	// file order is monotonic down the page, so index distance stands in for
 	// pixels
 	let focusIndex = 0;
@@ -59,6 +74,9 @@ export const createDiffQueue = (host: DiffQueueHost): DiffQueue => {
 			};
 		return indexed.byKey;
 	};
+
+	const canReadSides = (key: string) =>
+		(retryAt.get(key) ?? 0) <= Date.now() && byKey().get(key)?.file.sides;
 
 	const nextKey = (): string | undefined => {
 		const index = byKey();
@@ -89,21 +107,38 @@ export const createDiffQueue = (host: DiffQueueHost): DiffQueue => {
 		}
 	};
 
-	// the mirror rate-limits bursts, and a fling scroll is exactly a burst. a
-	// retried file lands a moment later instead of showing a permanent error
-	const RETRIES = 3;
-	const backoff = (attempt: number) =>
-		new Promise((resolve) => setTimeout(resolve, 300 * 3 ** attempt + Math.random() * 200));
-
-	const fetchWithRetry = async (file: RepoDiffFile) => {
-		for (let attempt = 0; ; attempt++) {
+	let pausedUntil = 0;
+	let destroyed = false;
+	const readSide = async (load: () => Promise<string | null>) => {
+		const deadline = Date.now() + MAX_WAIT_MS;
+		let rateRetries = 0;
+		let errorRetries = 0;
+		while (!destroyed) {
+			const wait = pausedUntil - Date.now();
+			if (wait > 0) {
+				if (pausedUntil > deadline) return undefined;
+				await sleep(wait + Math.random() * 500);
+				continue;
+			}
 			try {
-				return await fetchSides(host.deps(), host.diff().contents, file);
+				return await load();
 			} catch (cause) {
-				if (attempt >= RETRIES) throw cause;
-				await backoff(attempt);
+				if (cause instanceof ClientResponseError && cause.status === 429) {
+					const delay = retryAfterMs(cause.headers.get("retry-after"));
+					pausedUntil = Math.max(pausedUntil, Date.now() + delay);
+					if (rateRetries++ >= 2) return undefined;
+					continue;
+				}
+				const transient =
+					cause instanceof ClientResponseError
+						? cause.status >= 500
+						: cause instanceof TypeError;
+				if (!transient) return null;
+				if (errorRetries >= 3) return undefined;
+				await sleep(300 * 3 ** errorRetries++ + Math.random() * 200);
 			}
 		}
+		return undefined;
 	};
 
 	const fill = async (file: RepoDiffFile) => {
@@ -111,7 +146,14 @@ export const createDiffQueue = (host: DiffQueueHost): DiffQueue => {
 		inFlight.add(file.key);
 		try {
 			if (host.entry(file.key) && !replacing.has(file.key)) return;
-			const contents = await fetchWithRetry(file);
+			const contents = await fetchSides(host.deps(), host.diff().contents, file, readSide);
+			if (destroyed) return;
+			if (!contents) {
+				retryAt.set(file.key, Date.now() + MAX_WAIT_MS);
+				tried.delete(file.key);
+				return;
+			}
+			retryAt.delete(file.key);
 			if (!("oldFile" in contents)) {
 				host.put({ [file.key]: { note: contents.note } });
 			} else {
@@ -145,6 +187,7 @@ export const createDiffQueue = (host: DiffQueueHost): DiffQueue => {
 
 	return {
 		destroy: () => {
+			destroyed = true;
 			pending.clear();
 			urgent.clear();
 		},
@@ -152,21 +195,20 @@ export const createDiffQueue = (host: DiffQueueHost): DiffQueue => {
 			focusIndex = byKey().get(key)?.index ?? focusIndex;
 		},
 		want: (key) => {
-			if (host.entry(key) || pending.has(key) || inFlight.has(key)) return;
-			if (!byKey().get(key)?.file.sides) return;
+			if (host.entry(key) || pending.has(key) || inFlight.has(key) || !canReadSides(key))
+				return;
 			pending.add(key);
 			pump();
 		},
 		prioritize: (key) => {
-			if (host.entry(key) || inFlight.has(key)) return;
-			if (!byKey().get(key)?.file.sides) return;
+			if (host.entry(key) || inFlight.has(key) || !canReadSides(key)) return;
 			urgent.add(key);
 			pump();
 		},
 		drain: () => pump(),
 		whole: (key) => {
 			if (tried.has(key)) return pending.has(key) || inFlight.has(key);
-			if (!byKey().get(key)?.file.sides) return false;
+			if (!canReadSides(key)) return false;
 			tried.add(key);
 			replacing.add(key);
 			pending.add(key);

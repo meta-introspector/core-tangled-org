@@ -59,6 +59,24 @@ describe("server lookups", () => {
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 	});
 
+	it("expires a pending lookup at its maximum age", async () => {
+		vi.useFakeTimers();
+		const first = Promise.withResolvers<string>();
+		const load = vi.fn(async () => "fresh").mockReturnValueOnce(first.promise);
+		const lookup = () => lookups.lookup("slow", [], load, (value) => [value], 5_000);
+
+		const pending = lookup();
+		vi.advanceTimersByTime(4_999);
+		expect(lookup()).toBe(pending);
+		vi.advanceTimersByTime(1);
+		expect(await lookup()).toBe("fresh");
+		first.resolve("stale");
+		expect(await pending).toBe("stale");
+		expect(lookups.evict(["stale"])).toBe(0);
+		expect(await lookup()).toBe("fresh");
+		expect(load).toHaveBeenCalledTimes(2);
+	});
+
 	it("never keeps an error", async () => {
 		const fetchMock = vi
 			.fn<Fetch>()

@@ -68,6 +68,11 @@ describe("blobTransport", () => {
 		expect(blobTransport.encode(blob())).toBe(false);
 	});
 
+	it("keeps the text of files that are too large to highlight on the server", () => {
+		const contents = "x".repeat(16 * 1024 + 1);
+		expect(blobTransport.encode(renderedInPage(blob({ contents })))).toBe(false);
+	});
+
 	it("keeps the text when the page renders markup instead", () => {
 		const markup = blob({ kind: "markup", defaultView: "rendered" });
 		expect(blobTransport.encode(renderedInPage(markup))).toBe(false);

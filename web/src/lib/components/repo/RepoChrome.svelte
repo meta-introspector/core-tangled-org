@@ -1,12 +1,17 @@
 <script lang="ts">
 	import type { RepoAccess } from "#lib/api/access.ts";
-	import type { KnotInfo, RepoCounts, RepoInfo, RepoSource } from "#lib/components/repo/types.ts";
+	import type {
+		KnotInfo,
+		RepoCounts,
+		RepoHeaderInfo,
+		RepoSource
+	} from "#lib/components/repo/types.ts";
 	import RepoHeader from "#lib/components/repo/RepoHeader.svelte";
 	import RepoTabs from "#lib/components/repo/RepoTabs.svelte";
 
 	interface Props {
 		// awaited here, below the layout's boundary, so the navigation is never held
-		repo: RepoInfo | Promise<RepoInfo>;
+		repo: RepoHeaderInfo | Promise<RepoHeaderInfo>;
 		counts: Promise<RepoCounts> | RepoCounts;
 		viewerStarRkey: Promise<string | null> | string | null;
 		viewerSubscriptionRkey: Promise<string | null> | string | null;

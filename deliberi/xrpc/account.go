@@ -193,6 +193,7 @@ func (x *Xrpc) AccountAddEmail(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errInternal, http.StatusInternalServerError)
 		return
 	}
+	insert := !existsAtAll
 	if existsAtAll {
 		existsForDid, err := db.CheckEmailExists(x.DB, did, addr)
 		if err != nil {
@@ -217,10 +218,21 @@ func (x *Xrpc) AccountAddEmail(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		} else {
-			writeError(w, xrpcErrorTag("EmailAlreadyRegistered", "an account already exists for this email"), http.StatusConflict)
-			return
+			reclaimed, err := x.reclaimDeletedOwner(r.Context(), l, addr)
+			if err != nil {
+				l.Error("failed to reclaim email", "err", err)
+				writeError(w, errInternal, http.StatusInternalServerError)
+				return
+			}
+			if !reclaimed {
+				writeError(w, xrpcErrorTag("EmailAlreadyRegistered", "an account already exists for this email"), http.StatusConflict)
+				return
+			}
+			insert = true
 		}
-	} else {
+	}
+	if insert {
+		// two requests racing for a reclaimed address: the unique index picks the winner
 		if err := db.InsertUnverifiedEmail(x.DB, did, addr, token); err != nil {
 			if db.IsUniqueConstraintErr(err) {
 				writeError(w, xrpcErrorTag("EmailAlreadyRegistered", "an account already exists for this email"), http.StatusConflict)
