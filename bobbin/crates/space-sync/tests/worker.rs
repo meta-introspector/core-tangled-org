@@ -1,8 +1,9 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use base64::{Engine as _, engine::general_purpose::STANDARD_NO_PAD};
 use bobbin_edge_index::ClaimIndex;
 use bobbin_knot_proxy::{KnotHttpConfig, KnotProxy, KnotProxyConfig, MirrorProxy, Scheme};
 use bobbin_resolver::HydrantClient;
@@ -18,6 +19,7 @@ use chrono::Utc;
 use jacquard_common::types::tid::Tid;
 use k256::ecdsa::SigningKey;
 use serde_json::{Value, json};
+use sha2::{Digest as _, Sha256};
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, timeout};
 use tokio_util::sync::CancellationToken;
@@ -308,6 +310,114 @@ async fn ticket(server: &MockServer, rkey: &str) {
 
 fn op(action: &str, collection: &str, rkey: &str) -> Value {
     json!({"rev": REV, "action": action, "collection": collection, "rkey": rkey})
+}
+
+fn block<T: serde::Serialize>(blocks: &mut BTreeMap<cid::Cid, Vec<u8>>, data: &T) -> cid::Cid {
+    let bytes = serde_ipld_dagcbor::to_vec(data).unwrap();
+    let hash = cid::multihash::Multihash::wrap(0x12, &Sha256::digest(&bytes)).unwrap();
+    let cid = cid::Cid::new_v1(0x71, hash);
+    blocks.insert(cid, bytes);
+    cid
+}
+
+fn commit_car(mut blocks: BTreeMap<cid::Cid, Vec<u8>>, rev: &str, data: cid::Cid) -> Vec<u8> {
+    #[derive(serde::Serialize)]
+    struct Commit<'a> {
+        did: &'a str,
+        rev: &'a str,
+        version: u64,
+        data: cid::Cid,
+    }
+    let root = block(
+        &mut blocks,
+        &Commit {
+            did: REPO,
+            rev,
+            version: 3,
+            data,
+        },
+    );
+    let mut car = Vec::new();
+    frame(
+        &mut car,
+        &iroh_car::CarHeader::new_v1(vec![root]).encode().unwrap(),
+    );
+    for (cid, value) in blocks {
+        let mut section = cid.to_bytes();
+        section.extend(value);
+        frame(&mut car, &section);
+    }
+    car
+}
+
+fn frame(car: &mut Vec<u8>, bytes: &[u8]) {
+    let mut varint = unsigned_varint::encode::usize_buffer();
+    car.extend(unsigned_varint::encode::usize(bytes.len(), &mut varint));
+    car.extend(bytes);
+}
+
+#[tokio::test]
+async fn contiguous_notice_applies_without_a_knot_read() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+    let repo = did(REPO);
+    let before = fixture.server.received_requests().await.unwrap().len();
+    let mut blocks = BTreeMap::new();
+    let cid = block(
+        &mut blocks,
+        &json!({"$type": TICKET, "title": "from the CAR"}),
+    );
+    let car = commit_car(blocks, REV, cid);
+    let mut create = op("create", TICKET, REV);
+    create["cid"] = json!(cid.to_string());
+    create["value"] = json!({"$type": TICKET, "title": "not the record"});
+    fixture.worker.handle(SpaceNotice::write(vec![repo.clone()], &json!({
+        "space": REPO, "prevRev": TIP, "rev": REV, "blocks": {"$bytes": STANDARD_NO_PAD.encode(car)},
+        "ops": [create]
+    }), Some(&fixture.server.uri()))).await;
+    assert_eq!(
+        fixture.server.received_requests().await.unwrap().len(),
+        before
+    );
+    assert_eq!(fixture.index.watermark(&repo), Some(Tid::new(REV).unwrap()));
+    let Some(PrivateHit::Serve(record)) = viewed(|| {
+        fixture
+            .index
+            .resolve(&repo, Some(&did(PEER)), &nsid(TICKET), &rkey(REV))
+    })
+    .await
+    else {
+        panic!("notice record missing")
+    };
+    assert_eq!(
+        serde_json::from_slice::<Value>(&record.value).unwrap()["title"],
+        "from the CAR"
+    );
+}
+
+#[tokio::test]
+async fn a_notice_without_the_cached_origin_falls_back_to_the_gap_path() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+    let repo = did(REPO);
+    let mut blocks = BTreeMap::new();
+    let cid = block(&mut blocks, &json!({"$type": TICKET}));
+    let car = commit_car(blocks, REV, cid);
+    let mut create = op("create", TICKET, REV);
+    create["cid"] = json!(cid.to_string());
+    let body = json!({
+        "space": REPO, "prevRev": TIP, "rev": REV,
+        "blocks": {"$bytes": STANDARD_NO_PAD.encode(car)}, "ops": [create],
+    });
+    for origin in [None, Some("not a URL"), Some("https://moved.example/")] {
+        let before = hits(&fixture.server, LIST_OPS).await;
+        let notice = SpaceNotice::write(vec![repo.clone()], &body, origin);
+        fixture.worker.handle(notice).await;
+        assert_eq!(hits(&fixture.server, LIST_OPS).await, before + 1);
+        assert_eq!(fixture.index.watermark(&repo), Some(Tid::new(TIP).unwrap()));
+    }
 }
 
 fn doc(knot: &str) -> Value {

@@ -15,22 +15,27 @@ bobbin-types = { workspace = true }
 bs58 = { workspace = true }
 bytes = { workspace = true }
 chrono = { workspace = true }
+cid = { workspace = true }
 futures = { workspace = true }
 http = { workspace = true }
 jacquard-common = { workspace = true }
 k256 = { workspace = true }
 parking_lot = { workspace = true }
 reqwest = { workspace = true }
-service-jwt = { workspace = true }
 serde = { workspace = true }
+serde_ipld_dagcbor = { workspace = true }
 serde_json = { workspace = true }
+service-jwt = { workspace = true }
+sha2 = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
+unsigned-varint = "0.8"
 url = { workspace = true }
 
 [dev-dependencies]
+iroh-car = { workspace = true }
 bobbin-testkit = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
 wiremock = { workspace = true }

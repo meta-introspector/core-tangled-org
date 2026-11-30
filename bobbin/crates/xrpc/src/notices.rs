@@ -14,17 +14,18 @@ use serde_json::{Value, json};
 use crate::auth::{Auth, Verified};
 use crate::{AppState, Routes, XrpcError};
 
-type Kind = fn(Vec<Did<DefaultStr>>, &Value) -> SpaceNotice;
+type Kind = fn(Vec<Did<DefaultStr>>, &Value, Option<&str>) -> SpaceNotice;
+const KNOT_ORIGIN_HEADER: &str = "x-tangled-knot-origin";
 
 const NOTICES: &[(&str, Kind)] = &[
     ("org.tangled.space.notifyWrite", SpaceNotice::write),
-    ("org.tangled.knot.notifyLeaseGranted", |spaces, _| {
+    ("org.tangled.knot.notifyLeaseGranted", |spaces, _, _| {
         SpaceNotice::Changed(spaces)
     }),
-    ("org.tangled.space.notifySpaceDeleted", |spaces, _| {
+    ("org.tangled.space.notifySpaceDeleted", |spaces, _, _| {
         SpaceNotice::Gone(spaces)
     }),
-    ("org.tangled.knot.notifyLeaseLapsed", |spaces, _| {
+    ("org.tangled.knot.notifyLeaseLapsed", |spaces, _, _| {
         SpaceNotice::Gone(spaces)
     }),
 ];
@@ -42,8 +43,11 @@ pub(crate) fn routes() -> Routes {
         router.route(
             &format!("/xrpc/{method}"),
             post(
-                move |State(state): State<AppState>, Auth(auth): Auth, Json(body): Json<Value>| {
-                    notice(state, kind, auth, body)
+                move |State(state): State<AppState>,
+                      Auth(auth): Auth,
+                      headers: axum::http::HeaderMap,
+                      Json(body): Json<Value>| {
+                    notice(state, kind, auth, headers, body)
                 },
             ),
         )
@@ -92,11 +96,11 @@ fn from_mirror<'a>(state: &'a AppState, auth: &Verified) -> Result<&'a MirrorNot
     Ok(notices)
 }
 
-// only the spaces a notice mentions are read, because records always come from the knot
 async fn notice(
     state: AppState,
     kind: Kind,
     auth: Verified,
+    headers: axum::http::HeaderMap,
     body: Value,
 ) -> Result<Json<Value>, XrpcError> {
     let notices = from_mirror(&state, &auth)?;
@@ -112,8 +116,14 @@ async fn notice(
         Visibility::Private.resolve();
     }
     // a 502 here fails the knot's call through the mirror, and the knot resends lease notices
-    notices.notices.send(kind(spaces, &body)).map_err(|_| {
-        XrpcError::UpstreamUnavailable("private sync is behind on notices".to_owned())
-    })?;
+    let origin = headers
+        .get(KNOT_ORIGIN_HEADER)
+        .and_then(|value| value.to_str().ok());
+    notices
+        .notices
+        .send(kind(spaces, &body, origin))
+        .map_err(|_| {
+            XrpcError::UpstreamUnavailable("private sync is behind on notices".to_owned())
+        })?;
     Ok(Json(json!({})))
 }

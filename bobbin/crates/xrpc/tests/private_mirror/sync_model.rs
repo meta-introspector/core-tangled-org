@@ -145,6 +145,7 @@ impl Landed {
                 SpaceNotice::Changed(_) => {}
                 SpaceNotice::Members(..) => knot.told_changed(),
                 SpaceNotice::Gone(_) => knot.told_gone(),
+                SpaceNotice::Write(_) => unreachable!("model injects wake notices"),
             }
             let _ = notices.send(notice.clone());
         }

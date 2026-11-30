@@ -3,7 +3,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use base64::{
+    Engine as _,
+    engine::general_purpose::{STANDARD_NO_PAD, URL_SAFE_NO_PAD},
+};
 use bobbin_edge_index::ClaimIndex;
 use bobbin_knot_proxy::KnotHost;
 use bobbin_knot_proxy::KnotProxy;
@@ -39,6 +42,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{Instrument as _, debug, info, warn};
 use url::Url;
 
+use crate::car::{Car, CarError, Records};
 use crate::index::{Claims, MEMBERSHIP, PrivateIndex};
 use crate::signer::ServiceSigner;
 
@@ -61,6 +65,8 @@ const NOT_HERE_FIRST: Duration = Duration::from_secs(600);
 const NOT_HERE_MAX: Duration = Duration::from_secs(3600);
 const PROXY_HEADER: &str = "atproto-proxy";
 const NOTICE_QUEUE: usize = 1024;
+const MAX_NOTICE_PAYLOAD_BYTES: usize = 64 * 1024;
+const MAX_NOTICE_OPS: usize = 1024;
 const LOOKUP_CONCURRENCY: usize = 16;
 const POCKET_GET_RECORD: &str = "com.bad-example.pocket.getRecord";
 const DECLARATION: &str = "org.tangled.repo.declaration";
@@ -102,6 +108,8 @@ enum SyncError {
     HomeUnknown,
     #[error(transparent)]
     Proxy(#[from] KnotProxyError),
+    #[error(transparent)]
+    Car(#[from] CarError),
 }
 
 impl SyncError {
@@ -151,7 +159,7 @@ struct OpEntry {
     rkey: Rkey<DefaultStr>,
 }
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Action {
     Create,
@@ -287,22 +295,125 @@ pub enum SpaceNotice {
     /// as soon as they're heard
     Members(Vec<Did<DefaultStr>>, Option<Tid>),
     Gone(Vec<Did<DefaultStr>>),
+    Write(Box<WriteNotice>),
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct WriteNotice {
+    repo: Did<DefaultStr>,
+    origin: Url,
+    rev: Tid,
+    prev_rev: Tid,
+    ops: Vec<Change>,
+    encoded_car: String,
+    membership: bool,
+}
+
+impl std::fmt::Debug for WriteNotice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WriteNotice")
+            .field("repo", &self.repo)
+            .field("rev", &self.rev)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+struct Change {
+    action: Action,
+    collection: Nsid<DefaultStr>,
+    rkey: Rkey<DefaultStr>,
+    cid: Option<Cid<DefaultStr>>,
+}
+
+impl Change {
+    fn prepare(
+        self,
+        repo: &Did<DefaultStr>,
+        records: &mut Records<'_, '_>,
+    ) -> Result<Mutation, SyncError> {
+        let body = match self.action {
+            Action::Create | Action::Update => {
+                let cid = self
+                    .cid
+                    .and_then(|cid| cid.to_ipld().ok())
+                    .ok_or_else(|| SyncError::Decode("write op has no valid CID".to_owned()))?;
+                Some(records.record(repo, &self.collection, &self.rkey, cid)?)
+            }
+            Action::Delete => None,
+            Action::Other => return Err(SyncError::Decode("unknown write action".to_owned())),
+        };
+        Ok(Mutation {
+            collection: self.collection,
+            rkey: self.rkey,
+            body,
+        })
+    }
+}
+
+struct Mutation {
+    collection: Nsid<DefaultStr>,
+    rkey: Rkey<DefaultStr>,
+    body: Option<RecordBody>,
+}
+
+impl Mutation {
+    fn membership(&self) -> bool {
+        MEMBERSHIP.contains(&self.collection.as_str())
+    }
 }
 
 impl SpaceNotice {
     /// a commit whose ops can't be read counts as a membership change
-    pub fn write(repos: Vec<Did<DefaultStr>>, body: &serde_json::Value) -> Self {
-        let collections: Option<Vec<&str>> = body["ops"]
-            .as_array()
-            .and_then(|ops| ops.iter().map(|op| op["collection"].as_str()).collect());
-        match collections {
-            Some(collections) if !collections.iter().any(|c| MEMBERSHIP.contains(c)) => {
-                SpaceNotice::Changed(repos)
+    pub fn write(repos: Vec<Did<DefaultStr>>, body: &Value, origin: Option<&str>) -> Self {
+        let membership = !body["ops"].as_array().is_some_and(|ops| {
+            ops.iter().all(|op| {
+                op["collection"]
+                    .as_str()
+                    .is_some_and(|c| !MEMBERSHIP.contains(&c))
+            })
+        });
+        let rev = body["rev"].as_str().and_then(|rev| Tid::new(rev).ok());
+        let write = (|| {
+            let [repo] = repos.as_slice() else {
+                return None;
+            };
+            // the mirror checked the knot signed this, so only the space gets checked here
+            if body["space"].as_str() != Some(repo.as_str()) || !body["spaces"].is_null() {
+                return None;
             }
-            _ => {
-                let rev = body["rev"].as_str().and_then(|rev| Tid::new(rev).ok());
-                SpaceNotice::Members(repos, rev)
+            let origin = Url::parse(origin?).ok()?;
+            let rev = rev.clone()?;
+            let prev_rev = Tid::new(body["prevRev"].as_str()?).ok()?;
+            if !prev_rev.older_than(&rev) {
+                return None;
             }
+            let encoded_car = body["blocks"]["$bytes"].as_str()?;
+            let raw_ops = body["ops"].as_array()?;
+            if raw_ops.len() > MAX_NOTICE_OPS {
+                return None;
+            }
+            let mut left = MAX_NOTICE_PAYLOAD_BYTES.checked_sub(encoded_car.len())?;
+            for op in raw_ops {
+                for field in ["collection", "rkey", "cid", "action"] {
+                    left = left.checked_sub(op[field].as_str().map_or(0, str::len))?;
+                }
+            }
+            let ops = Vec::<Change>::deserialize(&body["ops"]).ok()?;
+            Some(WriteNotice {
+                repo: repo.clone(),
+                origin,
+                rev,
+                prev_rev,
+                ops,
+                encoded_car: encoded_car.to_owned(),
+                membership,
+            })
+        })();
+        match write {
+            Some(write) => Self::Write(Box::new(write)),
+            None if membership => Self::Members(repos, rev),
+            None => Self::Changed(repos),
         }
     }
 }
@@ -328,8 +439,12 @@ impl Notices {
     pub fn send(&self, notice: SpaceNotice) -> Result<(), SpaceNotice> {
         match &notice {
             SpaceNotice::Members(repos, rev) => self.index.notice(repos, rev.as_ref()),
+            SpaceNotice::Write(write) if write.membership => {
+                self.index
+                    .notice(std::slice::from_ref(&write.repo), Some(&write.rev));
+            }
             SpaceNotice::Gone(repos) => self.index.gone(repos),
-            SpaceNotice::Changed(_) => {}
+            SpaceNotice::Changed(_) | SpaceNotice::Write(_) => {}
         }
         self.inbox
             .try_send(notice)
@@ -511,11 +626,94 @@ impl SyncWorker {
                 .dirty
                 .lock()
                 .extend(repos.into_iter().map(|repo| (repo, None))),
+            SpaceNotice::Write(write) => {
+                let repo = write.repo.clone();
+                if !self.try_write(*write) {
+                    self.dirty.lock().insert(repo, None);
+                }
+            }
             SpaceNotice::Gone(repos) => repos.iter().for_each(|repo| {
                 self.dirty.lock().remove(repo);
                 self.retire(repo);
             }),
         }
+    }
+
+    fn try_write(&self, write: WriteNotice) -> bool {
+        let WriteNotice {
+            repo,
+            origin,
+            rev,
+            prev_rev,
+            ops,
+            encoded_car,
+            ..
+        } = write;
+        if self.claims.repo(&repo).is_some() {
+            self.retire(&repo);
+            return true;
+        }
+        if self.dirty.lock().contains_key(&repo) || self.backing_off(&repo) {
+            return false;
+        }
+        let Some(noticed) = self.index.notice_base(&repo, &origin, &prev_rev) else {
+            return false;
+        };
+        let applied = (|| {
+            let bytes = STANDARD_NO_PAD
+                .decode(encoded_car)
+                .map_err(|error| SyncError::Decode(error.to_string()))?;
+            let car = Car::read(&bytes)?;
+            if car.commit(&repo)?.rev != rev {
+                return Err(CarError::Commit.into());
+            }
+            let mut records = car.records();
+            let mutations = ops
+                .into_iter()
+                .map(|op| op.prepare(&repo, &mut records))
+                .collect::<Result<Vec<_>, _>>()?;
+            self.apply_batch(&repo, rev, mutations)
+        })();
+        match applied {
+            Ok(()) => {
+                self.index.caught_up(&repo, noticed);
+                true
+            }
+            Err(error) => {
+                debug!(%repo, %error, "couldn't apply write notice, pulling instead");
+                false
+            }
+        }
+    }
+
+    fn apply_batch(
+        &self,
+        repo: &Did<DefaultStr>,
+        rev: Tid,
+        mut mutations: Vec<Mutation>,
+    ) -> Result<(), SyncError> {
+        if self.claims.repo(repo).is_some() {
+            self.retire(repo);
+            return Ok(());
+        }
+        if mutations.iter().any(Mutation::membership) {
+            self.index.notice(std::slice::from_ref(repo), Some(&rev));
+        }
+        mutations.sort_by_key(|mutation| !mutation.membership());
+        for (i, mutation) in mutations.into_iter().enumerate() {
+            if i.is_multiple_of(1000) {
+                self.check_capacity(repo)?;
+            }
+            match mutation.body {
+                Some(body) => self.index.put_record(repo, body),
+                None => self
+                    .index
+                    .delete_record(repo, &mutation.collection, &mutation.rkey),
+            }
+        }
+        self.check_capacity(repo)?;
+        self.index.set_watermark(repo, rev);
+        Ok(())
     }
 
     pub async fn tick(&self) {

@@ -442,6 +442,23 @@ impl PrivateIndex {
         })
     }
 
+    pub(crate) fn notice_base(
+        &self,
+        repo: &Did<DefaultStr>,
+        origin: &Url,
+        prev_rev: &Tid,
+    ) -> Option<u64> {
+        let now = self.now();
+        let spaces = self.spaces.read();
+        let space = spaces.get(repo)?;
+        (!space.gone
+            && &space.origin == origin
+            && space.noticed == space.synced
+            && space.expires_at.is_none_or(|expiry| now < expiry)
+            && space.watermark.as_ref() == Some(prev_rev))
+        .then_some(space.noticed)
+    }
+
     pub fn watermark(&self, repo: &Did<DefaultStr>) -> Option<Tid> {
         self.spaces
             .read()
