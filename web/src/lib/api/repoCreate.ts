@@ -25,14 +25,12 @@ import { leaseOnce } from "#lib/api/leases.ts";
 import { DECLARATION_COLLECTION, nameTaken } from "#lib/api/declaration.ts";
 import { deletePocketRecord, putPocketRecord } from "#lib/api/pocket.ts";
 import { getRepoByRepoDid } from "#lib/api/records.ts";
-import { sleep } from "#lib/sleep.ts";
+import { pollUntil, sleep } from "#lib/sleep.ts";
 import { serviceDidForHost } from "#lib/auth/agent.ts";
 
 const MIRROR_BUDGET_MS = 30_000;
 // bobbin backs off 60s when it checks pocket before putPocketRecord lands
 const PRIVATE_VISIBILITY_BUDGET_MS = 75_000;
-const MIRROR_FIRST_POLL_MS = 250;
-const MIRROR_LAST_POLL_MS = 2_000;
 
 export interface RepoCreationInput {
 	ownerDid: Did;
@@ -128,12 +126,12 @@ const awaitMirrored = async (bobbinUrl: string, repoDid: Did, forkOf?: Did): Pro
 	const mirror = createBobbinClient({ serviceUrl: bobbinUrl });
 	// the mirror knows a fork before the upstream's commits reach it, and that page reads as empty
 	const needBranches = forkOf ? await isMirrored(mirror, forkOf, true) : false;
-	await pollUntil(() => isMirrored(mirror, repoDid, needBranches));
+	await pollUntil(() => isMirrored(mirror, repoDid, needBranches), MIRROR_BUDGET_MS);
 };
 
-export const awaitRepoShown = (bobbinUrl: string, repoDid: Did): Promise<void> => {
+export const awaitRepoShown = async (bobbinUrl: string, repoDid: Did): Promise<void> => {
 	const bobbin = createBobbinClient({ serviceUrl: bobbinUrl });
-	return pollUntil(
+	await pollUntil(
 		() =>
 			getRepoByRepoDid(bobbin, repoDid).then(
 				() => true,
@@ -141,18 +139,6 @@ export const awaitRepoShown = (bobbinUrl: string, repoDid: Did): Promise<void> =
 			),
 		PRIVATE_VISIBILITY_BUDGET_MS
 	);
-};
-
-const pollUntil = async (
-	ready: () => Promise<boolean>,
-	budgetMs = MIRROR_BUDGET_MS
-): Promise<void> => {
-	const deadline = Date.now() + budgetMs;
-	let delay = MIRROR_FIRST_POLL_MS;
-	while (!(await ready()) && Date.now() + delay < deadline) {
-		await sleep(delay);
-		delay = Math.min(delay * 2, MIRROR_LAST_POLL_MS);
-	}
 };
 
 const revertDeclaration = async (remove: () => Promise<unknown>): Promise<string | null> => {

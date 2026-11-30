@@ -25,6 +25,7 @@
 	import Select from "#lib/components/ui/Select.svelte";
 	import Toggle from "#lib/components/ui/Toggle.svelte";
 	import Separator from "#lib/components/ui/Separator.svelte";
+	import PublishRepo from "#lib/components/settings/PublishRepo.svelte";
 	import SettingsBlock from "#lib/components/settings/SettingsBlock.svelte";
 	import SettingsEmpty from "#lib/components/settings/SettingsEmpty.svelte";
 	import SettingsHeader from "#lib/components/settings/SettingsHeader.svelte";
@@ -45,9 +46,11 @@
 		owner: boolean;
 		bobbinUrl: string;
 		actAs?: Did | null;
+		privateReposPreview?: boolean;
 	}
 
-	let { repo, record, branches, labels, owner, bobbinUrl, actAs }: Props = $props();
+	let { repo, record, branches, labels, owner, bobbinUrl, actAs, privateReposPreview }: Props =
+		$props();
 
 	const auth = getAuth();
 	const base = $derived(`/${repo.ownerHandle}/${repo.name}/settings`);
@@ -301,6 +304,9 @@
 		<Separator />
 
 		<SettingsSection name="danger" title="Danger zone" headingGap="4">
+			{#if privateReposPreview && repo.private && !actAs && ownerProfile.data !== undefined && !ownerProfile.data?.isOrganization}
+				<PublishRepo {repo} {bobbinUrl} />
+			{/if}
 			<SettingsRow title="Rename">
 				<Button icon={Pencil} href={path(`${base}/rename`)}>Rename repository</Button>
 			</SettingsRow>

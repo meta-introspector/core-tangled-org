@@ -83,15 +83,26 @@ let clientAssertion = false;
 
 export const handleResolver = handleResolverFor(HANDLE_RESOLVER_URLS, () => handleBobbinUrl);
 
-const identityResolver = new LocalActorResolver({
-	handleResolver,
-	didDocumentResolver: new CompositeDidDocumentResolver({
-		methods: {
-			plc: new PlcDidDocumentResolver(PLC_DIRECTORY_URL ? { apiUrl: PLC_DIRECTORY_URL } : {}),
-			web: new WebDidDocumentResolver()
-		}
-	})
+const didDocumentResolver = new CompositeDidDocumentResolver({
+	methods: {
+		plc: new PlcDidDocumentResolver(PLC_DIRECTORY_URL ? { apiUrl: PLC_DIRECTORY_URL } : {}),
+		web: new WebDidDocumentResolver()
+	}
 });
+const identityResolver = new LocalActorResolver({ handleResolver, didDocumentResolver });
+
+export const knotOfRepoDid = async (did: Did): Promise<string> => {
+	if (!did.startsWith("did:plc:") && !did.startsWith("did:web:")) {
+		throw new Error("This repository doesn't have a supported DID.");
+	}
+	const doc = await didDocumentResolver.resolve(did as Did<"plc" | "web">);
+	const endpoint = doc.service?.find(
+		(service) => service.id === "#tangled_knot" || service.id === `${did}#tangled_knot`
+	)?.serviceEndpoint;
+	const url = typeof endpoint === "string" ? URL.parse(endpoint) : null;
+	if (url?.protocol !== "https:") throw new Error("This repository doesn't have a knot yet.");
+	return url.host;
+};
 
 let configured = false;
 

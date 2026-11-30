@@ -13,15 +13,18 @@ import { config, seeded, type Account } from "../harness/config";
 import {
 	artifactId,
 	bobbin,
+	button,
 	branchesTab,
 	commentId,
 	component,
 	type Ctx,
+	declarationId,
 	discussion,
 	exactLink,
 	type Flow,
 	flow,
 	link,
+	manifestId,
 	mergeButton,
 	not,
 	page,
@@ -870,6 +873,98 @@ const listsTheRepo =
 			}
 		);
 	};
+
+const repoSettings = where("the repository settings", (ctx) => `${ctx.repo.path}/settings`);
+const finishPublishing = button("Finish publishing");
+const publicDeclarationWrite = `${new URL(config.pdsUrl).origin}/xrpc/com.atproto.repo.createRecord`;
+
+for (const recovery of ["repo name", "owner profile"] as const) {
+	const interrupted = flow(`an owner can finish publishing a private repo from the ${recovery}`)
+		.step("leave room for the public mirror and social index", async () => {
+			test.setTimeout(test.info().timeout + 120_000);
+		})
+		.actor("owner")
+		.step("remember the owner", remember("owner"))
+		.open(page.profile)
+		.step(
+			"the owner has a private repo with a file, a tag and an issue",
+			ownsPrivateRepo({ files: { "secret.txt": contents }, tag, issue: issueTitle })
+		)
+		.actor(seeded.charlie)
+		.open(page.profile)
+		.step("a stranger gets a missing repo", missing(page.repo))
+		.actor("owner")
+		.open(repoSettings)
+		.step(
+			"the PDS refuses the public declaration",
+			answerWith(publicDeclarationWrite, 502, "UpstreamFailure", "the PDS is down")
+		)
+		.step("the owner confirms publication", async (ctx) => {
+			await ctx.page.getByRole("button", { name: "Make public" }).click();
+			const dialog = ctx.page.getByRole("dialog", { name: "Make this repository public?" });
+			await expect(dialog).toContainText(
+				"Anyone will be able to read this repository and its full history, git and social data both."
+			);
+			await dialog.getByRole("button", { name: "Make public" }).click();
+		})
+		.accepted(manifestId)
+		.step("the owner sees that the knot published but the name is not listed", async (ctx) => {
+			await expect(ctx.page.getByText(/already public/i)).toBeVisible();
+		})
+		.actor(seeded.charlie)
+		.step("the public name is still missing before the PDS declaration", missing(page.repo))
+		.actor("owner");
+
+	if (recovery === "repo name") {
+		interrupted
+			.step("bobbin shows the owner the published manifest", (ctx) =>
+				until("the owner's repo page should see public visibility", 60_000, async () => {
+					const { status, body } = await bobbinAs(
+						ctx.actor,
+						"org.tangled.temp.repo.getRepoByName",
+						{ owner: ctx.actor.did, name: ctx.repo.name }
+					);
+					return [
+						status === 200 && body?.value?.visibility === "public",
+						`getRepoByName answered ${status} ${JSON.stringify(body)}`
+					];
+				})
+			)
+			.device("reopened");
+	} else interrupted.window("reopened");
+
+	interrupted.open(recovery === "repo name" ? page.repo : ownersRepos);
+	if (recovery === "repo name") {
+		interrupted.step("the new device writes the public declaration", async (ctx) => {
+			const [response] = await Promise.all([
+				ctx.page.waitForResponse(
+					(response) =>
+						response.url() === publicDeclarationWrite &&
+						response.request().postDataJSON()?.collection === declarationId.nsid
+				),
+				finishPublishing.locate(ctx.page, ctx).click()
+			]);
+			expect(response.ok(), `createRecord answered ${response.status()}`).toBe(true);
+			ctx.adopt(declarationId, await response.json());
+		});
+	} else {
+		interrupted.click(finishPublishing).trace(declarationId, through(pds));
+	}
+	interrupted
+		.step("pocket no longer holds the private declaration", (ctx) =>
+			expect(() => pocketNameIsFree(ctx)).toPass({ timeout: 75_000 })
+		)
+		.sees(not(finishPublishing))
+		.window()
+		.actor(seeded.charlie)
+		.open(page.repo)
+		.step("the stranger reads the old file by name", reloadsUntil(link("secret.txt")))
+		.open(page.issues)
+		.step("the stranger reads the old issue", reloadsUntil(link(issueTitle)))
+		.open(ownersRepos)
+		.step("the stranger sees the repo on the owner's profile", reloadsUntil(repoLink))
+		.sees(not(lock));
+}
 
 flow("a private repo made in the form is listed with a lock to its members and to nobody else")
 	.step("leave room for four readers", async () => {

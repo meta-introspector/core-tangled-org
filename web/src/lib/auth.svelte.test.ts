@@ -1,9 +1,10 @@
+import { PlcDidDocumentResolver } from "@atcute/identity-resolver";
 import type { Did } from "@atcute/lexicons/syntax";
 import type { ConfigureOAuthOptions, Session } from "@atcute/oauth-browser-client";
 import { finalizeAuthorization, getSession } from "@atcute/oauth-browser-client";
 import { flushSync } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createAuth, type Auth } from "#lib/auth.svelte.ts";
+import { createAuth, knotOfRepoDid, type Auth } from "#lib/auth.svelte.ts";
 import { MANAGE_ACCOUNT_SCOPE } from "#lib/oauth-client-metadata.ts";
 
 const oauth = vi.hoisted(() => ({ options: undefined as ConfigureOAuthOptions | undefined }));
@@ -83,6 +84,30 @@ it("registers the configured Pocket audience in the loopback client ID", async (
 		"rpc:com.bad-example.pocket.putPreferences?aud=did:web:pocket.dev.test%253A4443%23tangled_pocket"
 	);
 	expect(clientId.searchParams.get("scope")).toBe(`${auth.oauthScope} ${MANAGE_ACCOUNT_SCOPE}`);
+});
+
+it("takes the knot host from a repository DID service endpoint with a repo path", async () => {
+	const did = "did:plc:repopublication";
+	const resolve = vi.spyOn(PlcDidDocumentResolver.prototype, "resolve").mockResolvedValue({
+		id: did,
+		service: [
+			{
+				id: "#atproto_pds",
+				type: "AtprotoPersonalDataServer",
+				serviceEndpoint: "https://a-different-host.test"
+			},
+			{
+				id: "#tangled_knot",
+				type: "TangledKnot",
+				serviceEndpoint: "https://knot.test:8443/repo/wn7c4d77uippqbvmqnaxkkqqru"
+			}
+		]
+	});
+	try {
+		await expect(knotOfRepoDid(did)).resolves.toBe("knot.test:8443");
+	} finally {
+		resolve.mockRestore();
+	}
 });
 
 describe("auth readers", () => {
