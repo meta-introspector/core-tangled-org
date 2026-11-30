@@ -1407,7 +1407,13 @@ async fn a_knot_the_did_doc_doesnt_name_cant_fill_a_space() {
         .await
         .unwrap()
         .iter()
-        .filter(|request| request.url.path() == DESCRIBE_REPO)
+        .filter(|request| {
+            request.url.path() == DESCRIBE_REPO
+                && request
+                    .url
+                    .query_pairs()
+                    .any(|(key, value)| key == "repo" && value == REPO)
+        })
         .count();
     assert_eq!(
         lookups, 1,
@@ -1733,16 +1739,18 @@ async fn a_space_that_moved_is_taken_from_its_new_knot_while_the_old_one_still_l
     mount(&moved, LIST_SPACES, None, live_space()).await;
     mount(&moved, LIST_OPS, Some(("space", REPO)), json!({"ops": []})).await;
     seed(&moved).await;
-    let elsewhere = json!({"did": REPO, "didDoc": doc(&moved.uri())});
-    over(
-        &fixture.server,
-        DESCRIBE_REPO,
-        Some(("repo", REPO)),
-        200,
-        elsewhere,
-        1,
-    )
-    .await;
+    for subject in [REPO, "did:web:moved"] {
+        let elsewhere = json!({"did": subject, "didDoc": doc(&moved.uri())});
+        over(
+            &fixture.server,
+            DESCRIBE_REPO,
+            Some(("repo", subject)),
+            200,
+            elsewhere,
+            1,
+        )
+        .await;
+    }
     fixture
         .worker
         .handle(SpaceNotice::Changed(vec![repo.clone()]))
@@ -1798,5 +1806,48 @@ async fn a_space_dropped_while_its_knot_was_unreachable_is_taken_back_once_it_an
     assert!(
         fixture.index.contains(&repo),
         "the knot still leases the space, so it's taken back"
+    );
+}
+
+#[tokio::test]
+async fn polling_never_hands_a_host_a_token_for_a_knot_its_did_doc_doesnt_name() {
+    const VICTIM_KNOT: &str = "did:web:knot.victim.example";
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    over(
+        &fixture.server,
+        "/xrpc/org.tangled.knot.describeKnot",
+        None,
+        200,
+        json!({"did": VICTIM_KNOT}),
+        1,
+    )
+    .await;
+    over(
+        &fixture.server,
+        DESCRIBE_REPO,
+        Some(("repo", VICTIM_KNOT)),
+        200,
+        json!({"did": VICTIM_KNOT, "didDoc": doc("https://knot.victim.example")}),
+        1,
+    )
+    .await;
+
+    fixture.worker.round().await;
+
+    let leaked: Vec<String> = fixture
+        .server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|request| request.headers.contains_key("authorization"))
+        .filter(|request| audience(request) == VICTIM_KNOT)
+        .map(|request| request.url.path().to_owned())
+        .collect();
+    assert!(
+        leaked.is_empty(),
+        "bobbin sent {} tokens with aud {VICTIM_KNOT}, whose did doc names another host: {leaked:?}",
+        fixture.server.uri(),
     );
 }

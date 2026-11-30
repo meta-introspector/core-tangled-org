@@ -1435,20 +1435,36 @@ impl SyncWorker {
         {
             Ok(described) => described,
             Err(error) => {
-                let retry_at = UnixMicros::new(
-                    self.clock.now_unix_micros().raw() + KNOT_RETRY_TTL.as_micros() as u64,
-                );
-                self.knot_dids
-                    .lock()
-                    .insert(host.clone(), KnotIdentity::RefusedUntil(retry_at));
+                self.refuse_knot(host);
                 return Err(error);
             }
         };
         let did = described.did;
+        if !self.names(&did, host).await {
+            warn!(knot = %host.url(), did = %did, "the host claims a knot did whose doc points to another host, skipping it");
+            self.refuse_knot(host);
+            return Err(SyncError::KnotRefused);
+        }
         self.knot_dids
             .lock()
             .insert(host.clone(), KnotIdentity::Known(did.clone()));
         Ok(did)
+    }
+
+    // a host that gets the token can replay it, so send it only where the did doc points
+    async fn names(&self, did: &Did<DefaultStr>, host: &KnotHost) -> bool {
+        matches!(
+            self.hydrant.repo_knot(did).await,
+            Ok(Some(home)) if KnotHost::from_parts(self.scheme, &home).is_ok_and(|home| &home == host)
+        )
+    }
+
+    fn refuse_knot(&self, host: &KnotHost) {
+        let retry_at =
+            UnixMicros::new(self.clock.now_unix_micros().raw() + KNOT_RETRY_TTL.as_micros() as u64);
+        self.knot_dids
+            .lock()
+            .insert(host.clone(), KnotIdentity::RefusedUntil(retry_at));
     }
 
     async fn call_json<T: serde::de::DeserializeOwned>(
