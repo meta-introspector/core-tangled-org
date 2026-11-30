@@ -61,7 +61,7 @@ pub(super) fn writing(
     opened: &Opened,
     global: &Global,
     args: &WriteArgs,
-) -> anyhow::Result<tangled::Tangled> {
+) -> anyhow::Result<tangled::Tangled<tangled::Authenticated>> {
     writing_with(opened, global, policy_of(args, 1))
 }
 
@@ -69,7 +69,7 @@ fn writing_with(
     opened: &Opened,
     global: &Global,
     policy: tangled::write::WritePolicy,
-) -> anyhow::Result<tangled::Tangled> {
+) -> anyhow::Result<tangled::Tangled<tangled::Authenticated>> {
     let mut client = opened.client.with_write_policy(policy);
     if let Some(knot) = &global.knot_url {
         client = client.with_knot(knot)?;
@@ -138,7 +138,7 @@ pub(super) fn finish(
 }
 
 fn update(
-    client: &tangled::Tangled,
+    client: &tangled::Tangled<tangled::Authenticated>,
     target: &Target,
     kind: tangled_render::Kind,
     uri: &str,
