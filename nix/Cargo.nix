@@ -4665,6 +4665,10 @@ rec {
             features = [ "raw_value" ];
           }
           {
+            name = "tangled-axum";
+            packageId = "tangled-axum";
+          }
+          {
             name = "thiserror";
             packageId = "thiserror 2.0.18";
           }

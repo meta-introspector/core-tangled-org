@@ -27,11 +27,15 @@ const GET_REPO: &str = "org.tangled.repo.getRepoByRepoDid";
 const SEARCH_CODE: &str = "org.tangled.temp.search.searchCode";
 
 fn caller() -> ServiceSigner {
+    signer_for(CALLER)
+}
+
+fn signer_for(issuer: &str) -> ServiceSigner {
     let key = SigningKey::from_slice(&[9u8; 32]).unwrap();
     let mut bytes = vec![0x81, 0x26];
     bytes.extend_from_slice(&key.to_bytes());
     ServiceSigner::new(
-        did(CALLER),
+        did(issuer),
         &format!("z{}", bs58::encode(bytes).into_string()),
         None,
         &OsEntropy,
@@ -156,4 +160,14 @@ async fn a_token_minted_for_another_method_is_refused_on_every_route() {
         );
         assert_eq!(resolutions(&plc).await, 0, "{route}: {body}");
     }
+}
+
+// jacquard panics building a url for an encoded host
+#[tokio::test]
+async fn a_percent_encoded_did_web_issuer_is_refused() {
+    let plc = MockServer::start().await;
+    let signer = signer_for("did:web:127.0.0.1%3A6060");
+    let token = signer.token(&did(BOBBIN), &nsid(GET_REPO), now());
+    let (status, body) = call(app(&plc, &caller()).await, GET_REPO, &token).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
 }

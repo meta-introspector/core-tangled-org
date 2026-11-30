@@ -54,6 +54,8 @@ fn check_claims(parts: &Parts, state: &AppState) -> Result<(), XrpcError> {
     claims
         .validate(&state.service_did(), state.allowed_services())
         .map_err(refused)?;
+    tangled_axum::atproto::check_issuer(&claims.iss)
+        .map_err(|e| XrpcError::AuthRequired(e.to_string()))?;
     let method = parts.uri.path().strip_prefix("/xrpc/").unwrap_or_default();
     match claims.lxm.as_ref().map(|lxm| lxm.as_str()) {
         Some(lxm) if lxm == method => Ok(()),
