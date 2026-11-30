@@ -101,7 +101,8 @@ impl NotifyUpstream {
         let request = self.http.post(url.clone()).bearer_auth(auth).json(
             &serde_json::json!({ "endpoint": self.notify.endpoint(), "token": self.notify.token(did) }),
         );
-        let response: Registered = read_json(request, url.as_str()).await?;
+        let mut unlimited = usize::MAX;
+        let response: Registered = read_json(request, url.as_str(), &mut unlimited).await?;
         Ok(response.created)
     }
 }
@@ -167,7 +168,8 @@ pub(super) async fn list_hosts(
                 pairs.append_pair("cursor", cursor);
             }
         }
-        let page: Page = read_json(ops.get(url.clone()), url.as_str()).await?;
+        let mut unlimited = usize::MAX;
+        let page: Page = read_json(ops.get(url.clone()), url.as_str(), &mut unlimited).await?;
         hosts.extend(
             page.hosts
                 .into_iter()
@@ -189,6 +191,18 @@ pub(super) async fn get_json<T: DeserializeOwned>(
     query: &[(&str, &str)],
     token: Option<String>,
 ) -> Result<T, PrivateError> {
+    let mut unlimited = usize::MAX;
+    get_json_within(http, host, nsid, query, token, &mut unlimited).await
+}
+
+pub(super) async fn get_json_within<T: DeserializeOwned>(
+    http: &reqwest::Client,
+    host: &KnotHost,
+    nsid: &str,
+    query: &[(&str, &str)],
+    token: Option<String>,
+    budget: &mut usize,
+) -> Result<T, PrivateError> {
     let mut url = host.url().clone();
     url.set_path(&format!("/xrpc/{nsid}"));
     if !query.is_empty() {
@@ -198,12 +212,13 @@ pub(super) async fn get_json<T: DeserializeOwned>(
     if let Some(token) = token {
         request = request.bearer_auth(token);
     }
-    read_json(request, url.as_str()).await
+    read_json(request, url.as_str(), budget).await
 }
 
 async fn read_json<T: DeserializeOwned>(
     request: reqwest::RequestBuilder,
     url: &str,
+    budget: &mut usize,
 ) -> Result<T, PrivateError> {
     let request_error = |error: reqwest::Error| PrivateError::Request {
         url: url.to_owned(),
@@ -221,6 +236,9 @@ async fn read_json<T: DeserializeOwned>(
         if body.len() > MAX_BODY_BYTES {
             return Err(PrivateError::TooLarge(url.to_owned()));
         }
+        *budget = budget
+            .checked_sub(chunk.len())
+            .ok_or_else(|| PrivateError::OverBudget(url.to_owned()))?;
     }
     if !status.is_success() {
         return Err(PrivateError::Status {

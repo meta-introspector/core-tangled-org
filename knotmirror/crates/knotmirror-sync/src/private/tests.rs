@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 
 use super::*;
 
+mod budget;
 mod deputy;
 mod model;
 mod recovery;
@@ -118,6 +119,8 @@ struct KnotState {
     fails_packs: AtomicBool,
     /// every listSpaces page returns a cursor and the listing never ends
     endless: AtomicBool,
+    extra_spaces: AtomicUsize,
+    padding: AtomicUsize,
 }
 
 #[derive(Clone)]
@@ -334,12 +337,20 @@ async fn list_spaces(State(knot): State<Arc<KnotState>>, headers: HeaderMap) -> 
         })
         .collect();
     spaces.sort_by_key(|space| space["uri"].as_str().unwrap().to_owned());
+    spaces.extend((0..knot.extra_spaces.load(Ordering::SeqCst)).map(
+        |n| json!({ "uri": format!("did:plc:pad{n:021}"), "expiresAt": "2999-01-01T00:00:00Z" }),
+    ));
     knot.listings.send_modify(|count| *count += 1);
     let _ = knot.list_gate.subscribe().wait_for(|open| *open).await;
-    match knot.endless.load(Ordering::SeqCst) {
-        true => axum::Json(json!({ "spaces": spaces, "cursor": "more" })).into_response(),
-        false => axum::Json(json!({ "spaces": spaces })).into_response(),
+    let mut page = json!({ "spaces": spaces });
+    if knot.endless.load(Ordering::SeqCst) {
+        page["cursor"] = json!("more");
     }
+    let padding = knot.padding.load(Ordering::SeqCst);
+    if padding > 0 {
+        page["padding"] = json!("a".repeat(padding));
+    }
+    axum::Json(page).into_response()
 }
 
 async fn get_record(
@@ -393,6 +404,8 @@ impl TestKnot {
             register_reply_outage: Outage::default(),
             fails_packs: AtomicBool::new(false),
             endless: AtomicBool::new(false),
+            extra_spaces: AtomicUsize::new(0),
+            padding: AtomicUsize::new(0),
         });
         let router = Router::new()
             .route("/xrpc/org.tangled.knot.describeKnot", get(describe_knot))

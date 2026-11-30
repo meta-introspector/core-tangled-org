@@ -26,7 +26,7 @@ use crate::{Directory, SyncConfig};
 mod host;
 
 pub use self::host::NotifyUpstream;
-use self::host::{Registration, get_json, list_hosts, safe_host, vouched_knot};
+use self::host::{Registration, get_json, get_json_within, list_hosts, safe_host, vouched_knot};
 
 const DESCRIBE_KNOT: &str = "org.tangled.knot.describeKnot";
 const LIST_SPACES: &str = "org.tangled.space.listSpaces";
@@ -39,6 +39,9 @@ const HOST_CONCURRENCY: usize = 4;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
 const PAGE_LIMIT: usize = 100;
+const SPACES_PER_PAGE: usize = 100;
+const LISTING_BUDGET: usize = 64 * 1024 * 1024;
+const LISTING_DEADLINE: TimeDelta = TimeDelta::minutes(2);
 const TICK: Duration = Duration::from_secs(60);
 // a knot that won't answer keeps repos past the lease, because one blip shouldn't drop them
 const UNREACHABLE_GRACE: TimeDelta = TimeDelta::hours(1);
@@ -58,6 +61,8 @@ enum PrivateError {
     },
     #[error("{0} sent more than {MAX_BODY_BYTES} bytes")]
     TooLarge(String),
+    #[error("{0} ran the listing past {LISTING_BUDGET} bytes")]
+    OverBudget(String),
     #[error("decode {url}: {error}")]
     Decode { url: String, error: String },
     #[error("a listing didn't end in {PAGE_LIMIT} pages")]
@@ -1025,10 +1030,13 @@ impl Shared {
             expires_at: Option<String>,
         }
         let knot = vouched_knot(&self.http, &self.directory, self.policy, host).await?;
+        let deadline = self.now() + LISTING_DEADLINE;
+        let limit = SPACES_PER_PAGE.to_string();
+        let mut budget = LISTING_BUDGET;
         let mut spaces = Vec::new();
         let mut cursor: Option<String> = None;
         for _ in 0..PAGE_LIMIT {
-            let mut query = vec![("limit", "100")];
+            let mut query = vec![("limit", limit.as_str())];
             if let Some(cursor) = cursor.as_deref() {
                 query.push(("cursor", cursor));
             }
@@ -1036,7 +1044,24 @@ impl Shared {
             let token = self
                 .signer
                 .token(knot.as_str(), LIST_SPACES, self.now_secs());
-            let page: Page = get_json(&self.http, host, LIST_SPACES, &query, Some(token)).await?;
+            let page: Page = get_json_within(
+                &self.http,
+                host,
+                LIST_SPACES,
+                &query,
+                Some(token),
+                &mut budget,
+            )
+            .await?;
+            if page.spaces.len() > SPACES_PER_PAGE {
+                return Err(PrivateError::Decode {
+                    url: host.url().to_string(),
+                    error: format!(
+                        "{} spaces in a page of {SPACES_PER_PAGE}",
+                        page.spaces.len()
+                    ),
+                });
+            }
             spaces.extend(page.spaces.into_iter().filter_map(|view| {
                 let did = Did::new_owned(&view.uri).ok()?;
                 let expires_at = DateTime::parse_from_rfc3339(view.expires_at.as_deref()?)
@@ -1052,6 +1077,13 @@ impl Shared {
                 return Ok(Listing {
                     spaces,
                     complete: true,
+                });
+            }
+            if self.now() > deadline {
+                warn!(knot = %host.url(), "the spaces listing ran past {LISTING_DEADLINE}, keeping what it listed");
+                return Ok(Listing {
+                    spaces,
+                    complete: false,
                 });
             }
         }
