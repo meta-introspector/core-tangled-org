@@ -645,6 +645,100 @@ async fn a_malformed_snapshot_doesnt_advance_or_put_records_and_retries_its_rost
     }
 }
 
+#[tokio::test]
+async fn a_size_refused_diff_falls_back_to_record_reads() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+    let ops = [op("create", TICKET, REV), op("create", TICKET, LATE_RKEY)];
+    ops_page(&fixture.server, json!({"ops": ops}), 1).await;
+    over(
+        &fixture.server,
+        GET_REPO,
+        Some(("since", TIP)),
+        413,
+        json!({"error": "RequestTooLarge"}),
+        1,
+    )
+    .await;
+    for key in [REV, LATE_RKEY] {
+        mount(
+            &fixture.server,
+            GET_RECORD,
+            Some(("rkey", key)),
+            json!({
+                "uri": format!("at://{REPO}/{TICKET}/{key}"), "cid": CID, "value": ticket_value(),
+            }),
+        )
+        .await;
+    }
+    fixture.worker.round().await;
+    assert_eq!(hits(&fixture.server, GET_RECORD).await, 2);
+    assert_eq!(
+        fixture.index.watermark(&did(REPO)),
+        Some(Tid::new(REV).unwrap())
+    );
+    assert_eq!(
+        viewed(|| fixture
+            .index
+            .records(&did(REPO), Some(&did(PEER)), &nsid(TICKET)))
+        .await
+        .unwrap()
+        .len(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn a_size_refused_snapshot_falls_back_to_paged_records() {
+    let refusals = [
+        ResponseTemplate::new(413).set_body_json(json!({"error": "RequestTooLarge"})),
+        ResponseTemplate::new(200).set_body_bytes(vec![0u8; 10 * 1024 * 1024 + 1]),
+    ];
+    for refusal in refusals {
+        let fixture = fixture(live_space(), json!({"ops": []})).await;
+        seed(&fixture.server).await;
+        Mock::given(method("GET"))
+            .and(path(GET_REPO))
+            .respond_with(refusal)
+            .with_priority(1)
+            .mount(&fixture.server)
+            .await;
+        let described = json!({
+            "collections": [MANIFEST, COLLABORATOR, TICKET],
+            "didDoc": doc(&fixture.server.uri()),
+        });
+        over(
+            &fixture.server,
+            DESCRIBE_REPO,
+            Some(("repo", REPO)),
+            200,
+            described,
+            1,
+        )
+        .await;
+        let tickets = json!({"records": [{
+            "uri": format!("at://{REPO}/{TICKET}/{REV}"), "cid": CID, "value": ticket_value(),
+        }]});
+        listing(&fixture.server, TICKET, tickets, 1).await;
+        fixture.worker.round().await;
+        assert_eq!(hits(&fixture.server, GET_REPO).await, 1);
+        assert_eq!(hits(&fixture.server, LIST_RECORDS).await, 5);
+        assert_eq!(
+            fixture.index.watermark(&did(REPO)),
+            Some(Tid::new(TIP).unwrap())
+        );
+        let tickets = viewed(|| {
+            fixture
+                .index
+                .records(&did(REPO), Some(&did(PEER)), &nsid(TICKET))
+        })
+        .await
+        .unwrap();
+        assert_eq!(tickets.len(), 1);
+    }
+}
+
 fn doc(knot: &str) -> Value {
     json!({"service": [{"id": "#tangled_knot", "type": "TangledKnot", "serviceEndpoint": knot}]})
 }

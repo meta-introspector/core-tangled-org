@@ -42,7 +42,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{Instrument as _, debug, info, warn};
 use url::Url;
 
-use crate::car::{Car, CarError, Records};
+use crate::car::{Car, CarError, MAX_CAR_BYTES, Records};
 use crate::index::{Claims, MEMBERSHIP, PrivateIndex};
 use crate::signer::ServiceSigner;
 
@@ -51,7 +51,11 @@ const LIST_SPACES: &str = "org.tangled.space.listSpaces";
 const LIST_REPO_OPS: &str = "org.tangled.space.listRepoOps";
 const DESCRIBE_KNOT: &str = "org.tangled.knot.describeKnot";
 const LIST_RECORDS: &str = "com.atproto.repo.listRecords";
+const DESCRIBE_REPO: &str = "com.atproto.repo.describeRepo";
+const GET_LATEST_COMMIT: &str = "com.atproto.sync.getLatestCommit";
 const GET_REPO: &str = "com.atproto.sync.getRepo";
+const GET_RECORD: &str = "com.atproto.repo.getRecord";
+const RECORD_FETCH_CONCURRENCY: usize = 8;
 const LIST_PRIVATE_REPOS: &str = "org.tangled.temp.repo.listPrivateRepos";
 const PAGE_LIMIT: usize = 100;
 const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
@@ -111,6 +115,10 @@ enum SyncError {
 }
 
 impl SyncError {
+    fn repo_size_refused(&self) -> bool {
+        matches!(self, Self::TooLarge) || self.error_name() == Some("RequestTooLarge")
+    }
+
     fn error_name(&self) -> Option<&str> {
         match self {
             SyncError::Upstream { error, .. } => error.as_deref(),
@@ -164,6 +172,16 @@ enum Action {
     Delete,
     #[serde(other)]
     Other,
+}
+
+#[derive(Deserialize)]
+struct LatestCommit {
+    rev: Tid,
+}
+
+#[derive(Deserialize)]
+struct DescribedRepo {
+    collections: Vec<Nsid<DefaultStr>>,
 }
 
 #[derive(Deserialize)]
@@ -697,15 +715,27 @@ impl SyncWorker {
             if i.is_multiple_of(1000) {
                 self.check_capacity(repo)?;
             }
-            match mutation.body {
-                Some(body) => self.index.put_record(repo, body),
-                None => self
-                    .index
-                    .delete_record(repo, &mutation.collection, &mutation.rkey),
-            }
+            self.apply_mutation(repo, mutation);
         }
+        self.finish_batch(repo, rev)
+    }
+
+    fn apply_mutation(&self, repo: &Did<DefaultStr>, mutation: Mutation) {
+        match mutation.body {
+            Some(body) => self.index.put_record(repo, body),
+            None => self
+                .index
+                .delete_record(repo, &mutation.collection, &mutation.rkey),
+        }
+    }
+
+    fn finish_batch(&self, repo: &Did<DefaultStr>, rev: Tid) -> Result<(), SyncError> {
         self.check_capacity(repo)?;
-        self.index.set_watermark(repo, rev);
+        if self.claims.repo(repo).is_some() {
+            self.retire(repo);
+        } else {
+            self.index.set_watermark(repo, rev);
+        }
         Ok(())
     }
 
@@ -1428,7 +1458,13 @@ impl SyncWorker {
         let mut roster = self.bootstrap_roster(knot, repo).await?;
         self.prove_prelude(repo).await;
 
-        let bytes = self.get_repo(knot, repo, None).await?;
+        let bytes = match self.get_repo(knot, repo, None).await {
+            Ok(bytes) => bytes,
+            Err(error) if error.repo_size_refused() => {
+                return self.bootstrap_paged(knot, repo, roster).await;
+            }
+            Err(error) => return Err(error),
+        };
         let car = Car::read(&bytes)?;
         let commit = car.commit(repo)?;
         let leaves = match car.leaves(commit.data) {
@@ -1463,6 +1499,42 @@ impl SyncWorker {
         Ok(())
     }
 
+    async fn bootstrap_paged(
+        &self,
+        knot: &Knot,
+        repo: &Did<DefaultStr>,
+        previous_roster: HashSet<(Nsid<DefaultStr>, Rkey<DefaultStr>)>,
+    ) -> Result<(), SyncError> {
+        let tip: LatestCommit = self
+            .call_json(
+                &knot.host,
+                GET_LATEST_COMMIT,
+                Some(knot.auth(repo)),
+                &[("did", repo.as_str())],
+            )
+            .await?;
+        let described: DescribedRepo = self
+            .call_json(
+                &knot.host,
+                DESCRIBE_REPO,
+                Some(knot.auth(repo)),
+                &[("repo", repo.as_str())],
+            )
+            .await?;
+        let roster = self.bootstrap_roster(knot, repo).await?;
+        for (collection, rkey) in previous_roster.difference(&roster) {
+            self.index.delete_record(repo, collection, rkey);
+        }
+        self.prove_prelude(repo).await;
+        for collection in described.collections {
+            if !MEMBERSHIP.contains(&collection.as_str()) {
+                self.list_collection(knot, repo, collection.as_str(), |_, _| {})
+                    .await?;
+            }
+        }
+        self.finish_batch(repo, tip.rev)
+    }
+
     // read first so members get in while a big car is still downloading
     async fn bootstrap_roster(
         &self,
@@ -1471,55 +1543,60 @@ impl SyncWorker {
     ) -> Result<HashSet<(Nsid<DefaultStr>, Rkey<DefaultStr>)>, SyncError> {
         let mut roster = HashSet::new();
         for collection in MEMBERSHIP {
-            let mut cursor: Option<String> = None;
-            for _ in 0..PAGE_LIMIT {
-                let mut query = vec![
-                    ("repo", repo.as_str()),
-                    ("collection", collection),
-                    ("limit", "100"),
-                ];
-                if let Some(cursor) = cursor.as_deref() {
-                    query.push(("cursor", cursor));
-                }
-                let page = self
-                    .call_json::<RecordsPage>(
-                        &knot.host,
-                        LIST_RECORDS,
-                        Some(knot.auth(repo)),
-                        &query,
-                    )
-                    .await?;
-                for entry in &page.records {
-                    let Some(nsid) = entry
-                        .uri
-                        .collection()
-                        .filter(|nsid| nsid.as_str() == collection)
-                    else {
-                        continue;
-                    };
-                    let Some(rkey) = entry.uri.rkey().map(|rkey| rkey.convert::<DefaultStr>())
-                    else {
-                        continue;
-                    };
-                    if entry.uri.authority().as_str() != repo.as_str() {
-                        continue;
-                    }
-                    if let Some(body) = record_body(&entry.uri, &entry.cid, &entry.value) {
-                        self.index.put_record(repo, body);
-                        roster.insert((nsid.into_static(), rkey));
-                    }
-                }
-                self.check_capacity(repo)?;
-                cursor = page.cursor;
-                if cursor.is_none() {
-                    break;
-                }
-            }
-            if cursor.is_some() {
-                return Err(self.over_capacity(repo));
-            }
+            self.list_collection(knot, repo, collection, |nsid, rkey| {
+                roster.insert((nsid, rkey));
+            })
+            .await?;
         }
         Ok(roster)
+    }
+
+    async fn list_collection(
+        &self,
+        knot: &Knot,
+        repo: &Did<DefaultStr>,
+        collection: &str,
+        mut seen: impl FnMut(Nsid<DefaultStr>, Rkey<DefaultStr>),
+    ) -> Result<(), SyncError> {
+        let mut cursor: Option<String> = None;
+        for _ in 0..PAGE_LIMIT {
+            let mut query = vec![
+                ("repo", repo.as_str()),
+                ("collection", collection),
+                ("limit", "100"),
+            ];
+            if let Some(cursor) = cursor.as_deref() {
+                query.push(("cursor", cursor));
+            }
+            let page = self
+                .call_json::<RecordsPage>(&knot.host, LIST_RECORDS, Some(knot.auth(repo)), &query)
+                .await?;
+            for entry in &page.records {
+                let Some(nsid) = entry
+                    .uri
+                    .collection()
+                    .filter(|nsid| nsid.as_str() == collection)
+                else {
+                    continue;
+                };
+                let Some(rkey) = entry.uri.rkey().map(|rkey| rkey.convert::<DefaultStr>()) else {
+                    continue;
+                };
+                if entry.uri.authority().as_str() != repo.as_str() {
+                    continue;
+                }
+                if let Some(body) = record_body(&entry.uri, &entry.cid, &entry.value) {
+                    self.index.put_record(repo, body);
+                    seen(nsid.into_static(), rkey);
+                }
+            }
+            self.check_capacity(repo)?;
+            cursor = page.cursor;
+            if cursor.is_none() {
+                return Ok(());
+            }
+        }
+        Err(self.over_capacity(repo))
     }
 
     async fn pull_ops(&self, knot: &Knot, repo: &Did<DefaultStr>) -> Result<(), SyncError> {
@@ -1558,6 +1635,10 @@ impl SyncWorker {
                     {
                         return self.rebootstrap(knot, repo).await;
                     }
+                    Err(error) if error.repo_size_refused() => {
+                        self.pull_records(knot, repo, rev, ops).await?;
+                        return Self::ops_finished(repo, truncated);
+                    }
                     Err(error) => return Err(error),
                 };
                 let car = Car::read(&bytes)?;
@@ -1587,11 +1668,81 @@ impl SyncWorker {
             }
             self.apply_batch(repo, rev, mutations)?;
         }
+        Self::ops_finished(repo, truncated)
+    }
+
+    fn ops_finished(repo: &Did<DefaultStr>, truncated: bool) -> Result<(), SyncError> {
         if truncated {
             warn!(%repo, "oplog didn't end in one sync, pulling the rest next time");
             return Err(SyncError::Truncated(PAGE_LIMIT));
         }
         Ok(())
+    }
+
+    async fn pull_records(
+        &self,
+        knot: &Knot,
+        repo: &Did<DefaultStr>,
+        rev: Tid,
+        mut ops: Vec<OpEntry>,
+    ) -> Result<(), SyncError> {
+        ops.sort_by_key(|op| !op.change.membership());
+        let mut changes = futures::stream::iter(ops)
+            .map(|op| self.fetch_record(knot, repo, op.change))
+            .buffered(RECORD_FETCH_CONCURRENCY);
+        let mut applied = 0usize;
+        while let Some(mutation) = changes.try_next().await? {
+            if let Some(mutation) = mutation {
+                self.apply_mutation(repo, mutation);
+                applied += 1;
+                if applied.is_multiple_of(1000) {
+                    self.check_capacity(repo)?;
+                }
+            }
+        }
+        self.finish_batch(repo, rev)
+    }
+
+    async fn fetch_record(
+        &self,
+        knot: &Knot,
+        repo: &Did<DefaultStr>,
+        change: Change,
+    ) -> Result<Option<Mutation>, SyncError> {
+        let Change {
+            action,
+            collection,
+            rkey,
+            ..
+        } = change;
+        let body = match action {
+            Action::Create | Action::Update => {
+                let query = [
+                    ("repo", repo.as_str()),
+                    ("collection", collection.as_str()),
+                    ("rkey", rkey.as_str()),
+                ];
+                match self
+                    .call_json::<RecordEntry>(&knot.host, GET_RECORD, Some(knot.auth(repo)), &query)
+                    .await
+                {
+                    Ok(entry) => {
+                        let uri = AtUri::from_parts_owned(repo, &collection, &rkey)
+                            .map_err(|error| SyncError::Decode(error.to_string()))?;
+                        record_body(&uri, &entry.cid, &entry.value)
+                    }
+                    Err(error) if error.error_name() == Some("RecordNotFound") => return Ok(None),
+                    Err(error) => return Err(error),
+                }
+            }
+            Action::Delete => None,
+            Action::Other => return Ok(None),
+        };
+        Ok(Some(Mutation {
+            collection,
+            rkey,
+            body,
+        }))
     }
 
     async fn rebootstrap(&self, knot: &Knot, repo: &Did<DefaultStr>) -> Result<(), SyncError> {
@@ -1658,8 +1809,13 @@ impl SyncWorker {
         if let Some(since) = since {
             query.push(("since", since.as_ref()));
         }
-        self.call_body(&knot.host, GET_REPO, Some(knot.auth(repo)), &query)
-            .await
+        let bytes = self
+            .call_body(&knot.host, GET_REPO, Some(knot.auth(repo)), &query)
+            .await?;
+        if bytes.len() > MAX_CAR_BYTES {
+            return Err(SyncError::TooLarge);
+        }
+        Ok(bytes)
     }
 
     async fn list_spaces(&self, knot: &Knot) -> Result<Vec<SpaceView>, SyncError> {
