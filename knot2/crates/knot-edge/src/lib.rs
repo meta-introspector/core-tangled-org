@@ -31,8 +31,8 @@ pub use peer::SocketPeer;
 pub use protocol::NegotiatedProtocol;
 pub use quic::EndpointError;
 pub use robustness::{
-    BodyInactivityTimeout, BurstSize, EdgeGuards, MaxInflightRequests, RequestTimeout,
-    RequestsPerSecond, WriteRequestTimeout,
+    BodyInactivityTimeout, BurstSize, DID_DOCUMENT_PATH, EdgeGuards, MaxInflightRequests,
+    RequestTimeout, RequestsPerSecond, WriteRequestTimeout,
 };
 pub use tls::{ReloadableCertResolver, SpkiPin, TlsError, load_certified_key};
 pub use zerortt::{EarlyData, RequiresFullHandshake, ZeroRttRoutes, ZeroRttSafe};

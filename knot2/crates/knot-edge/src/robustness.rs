@@ -15,7 +15,7 @@ use knot_types::ProxyTrust;
 use tokio_util::sync::CancellationToken;
 use tower::limit::GlobalConcurrencyLimitLayer;
 use tower::load_shed::LoadShedLayer;
-use tower::{BoxError, ServiceBuilder};
+use tower::{BoxError, Layer, ServiceBuilder, ServiceExt as _};
 use tower_governor::GovernorLayer;
 use tower_governor::errors::GovernorError;
 use tower_governor::governor::{GovernorConfig, GovernorConfigBuilder};
@@ -25,6 +25,9 @@ use tower_http::timeout::{RequestBodyTimeoutLayer, TimeoutBody};
 
 const NANOS_PER_SECOND: u64 = 1_000_000_000;
 const CLEANUP_INTERVAL: Duration = Duration::from_secs(60);
+pub const DID_DOCUMENT_PATH: &str = "/.well-known/did.json";
+const DID_DOCUMENT_RATE: RequestsPerSecond = RequestsPerSecond(NonZeroU32::new(30).unwrap());
+const DID_DOCUMENT_BURST: BurstSize = BurstSize(NonZeroU32::new(64).unwrap());
 
 #[derive(Debug, Clone, Copy)]
 pub struct RequestsPerSecond(NonZeroU32);
@@ -103,10 +106,20 @@ impl EdgeGuards {
     }
 
     pub(crate) fn prepare(self, shutdown: &CancellationToken) -> GuardLayers {
-        let governor = build_governor(self.rate, self.burst, self.proxy_trust);
-        spawn_state_cleanup(Arc::clone(&governor), shutdown.clone());
+        let key = ProxyAwareIp {
+            trust: self.proxy_trust,
+            ignored_header: IgnoredHeaderNotice::default(),
+        };
+        let general = build_governor(self.rate, self.burst, key.clone());
+        let did_document = build_governor(DID_DOCUMENT_RATE, DID_DOCUMENT_BURST, key);
+        for governor in [&general, &did_document] {
+            spawn_state_cleanup(Arc::clone(governor), shutdown.clone());
+        }
         GuardLayers {
-            governor,
+            rates: RateBuckets {
+                general,
+                did_document,
+            },
             max_inflight: self.max_inflight.0.get() as usize,
             body_timeout: self.body_timeout.0,
             timeout: TimeoutBudget {
@@ -119,8 +132,14 @@ impl EdgeGuards {
 
 type GuardGovernor = GovernorConfig<ProxyAwareIp, NoOpMiddleware>;
 
+#[derive(Clone)]
+struct RateBuckets {
+    general: Arc<GuardGovernor>,
+    did_document: Arc<GuardGovernor>,
+}
+
 pub(crate) struct GuardLayers {
-    governor: Arc<GuardGovernor>,
+    rates: RateBuckets,
     max_inflight: usize,
     body_timeout: Duration,
     timeout: TimeoutBudget,
@@ -171,15 +190,12 @@ impl KeyExtractor for ProxyAwareIp {
 fn build_governor(
     rate: RequestsPerSecond,
     burst: BurstSize,
-    proxy_trust: ProxyTrust,
+    key: ProxyAwareIp,
 ) -> Arc<GuardGovernor> {
     let mut builder = GovernorConfigBuilder::default();
     builder.period(rate.period()).burst_size(burst.0.get());
     let config = builder
-        .key_extractor(ProxyAwareIp {
-            trust: proxy_trust,
-            ignored_header: IgnoredHeaderNotice::default(),
-        })
+        .key_extractor(key)
         .finish()
         .expect("a non-zero rate period and burst size always yield a governor config");
     Arc::new(config)
@@ -230,15 +246,32 @@ fn rewrap_body(body: TimeoutBody<axum::body::Body>) -> axum::body::Body {
     axum::body::Body::new(body)
 }
 
+async fn apply_rate_limit(
+    State(buckets): State<RateBuckets>,
+    request: Request<Body>,
+    next: Next,
+) -> Response {
+    let governor = if matches!(*request.method(), Method::GET | Method::HEAD)
+        && request.uri().path() == DID_DOCUMENT_PATH
+    {
+        buckets.did_document
+    } else {
+        buckets.general
+    };
+    GovernorLayer::<_, _, Body>::new(governor)
+        .layer(next)
+        .oneshot(request)
+        .await
+        .unwrap_or_else(|never| match never {})
+}
+
 pub(crate) fn apply(router: Router, layers: GuardLayers) -> Router {
     let GuardLayers {
-        governor,
+        rates,
         max_inflight,
         body_timeout,
         timeout,
     } = layers;
-    let rate_limit: GovernorLayer<ProxyAwareIp, NoOpMiddleware, axum::body::Body> =
-        GovernorLayer::new(governor);
     router
         .layer(
             ServiceBuilder::new()
@@ -252,7 +285,7 @@ pub(crate) fn apply(router: Router, layers: GuardLayers) -> Router {
                 .layer(LoadShedLayer::new())
                 .layer(GlobalConcurrencyLimitLayer::new(max_inflight)),
         )
-        .layer(rate_limit)
+        .layer(from_fn_with_state(rates, apply_rate_limit))
 }
 
 #[cfg(test)]
@@ -542,6 +575,53 @@ mod tests {
             other_ip,
             StatusCode::OK,
             "a different IP keeps its own independent quota"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_did_document_has_its_own_bounded_per_ip_budget() {
+        let path = "/.well-known/did.json";
+        let app = guarded_router(
+            Router::new()
+                .route("/", get(|| async { "ok" }))
+                .route(path, get(|| async { "doc" })),
+            guards(1, 1, 1_024, 60_000, 30_000, ProxyTrust::default()),
+        );
+        let ask = |method, path, peer| {
+            let request = Request::builder()
+                .method(method)
+                .uri(path)
+                .body(Body::empty())
+                .unwrap();
+            app.clone().oneshot(from_peer(request, peer))
+        };
+        assert_eq!(
+            ask(Method::GET, "/", 7).await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            ask(Method::GET, "/", 7).await.unwrap().status(),
+            StatusCode::TOO_MANY_REQUESTS,
+        );
+        assert_eq!(
+            ask(Method::GET, path, 7).await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            ask(Method::HEAD, path, 7).await.unwrap().status(),
+            StatusCode::OK
+        );
+        let mut limited = false;
+        for _ in 0..100 {
+            if ask(Method::GET, path, 7).await.unwrap().status() == StatusCode::TOO_MANY_REQUESTS {
+                limited = true;
+                break;
+            }
+        }
+        assert!(limited, "the did document is not unlimited");
+        assert_eq!(
+            ask(Method::GET, path, 8).await.unwrap().status(),
+            StatusCode::OK
         );
     }
 

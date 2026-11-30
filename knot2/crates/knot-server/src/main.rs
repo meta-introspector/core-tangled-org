@@ -796,7 +796,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     let base_router = write_routes
         .merge(knot_xrpc::router(Arc::clone(&xrpc_state)))
         .route(
-            "/.well-known/did.json",
+            knot_edge::DID_DOCUMENT_PATH,
             get(move || {
                 let document = did_document.clone();
                 async move { Json(document) }
