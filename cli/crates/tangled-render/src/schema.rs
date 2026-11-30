@@ -17,7 +17,6 @@ pub fn schema() -> Schema {
                 )
                 .field("assignees", Type::list(handle()), "assigned accounts")
                 .field("created", Type::Timestamp, "when it was opened")
-                .field("comment_count", Type::Integer, "number of comments")
                 .field(
                     "comments",
                     Type::list(Type::object("Comment")),

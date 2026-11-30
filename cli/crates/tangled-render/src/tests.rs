@@ -35,18 +35,11 @@ fn renderer(defaults: &Defaults, format: &str, show_comments: bool) -> Renderer 
     .unwrap_or_else(|error| panic!("{error}"))
 }
 
-fn raw_ticket(
-    rkey: &str,
-    title: &str,
-    handle: &str,
-    labels: &[&str],
-    comments: i64,
-) -> serde_json::Value {
+fn raw_ticket(rkey: &str, title: &str, handle: &str, labels: &[&str]) -> serde_json::Value {
     json!({
         "uri": format!("at://did:plc:repo/org.tangled.track.ticket/{rkey}"),
         "author": { "did": format!("did:plc:{handle}"), "handle": handle },
         "state": "open",
-        "commentCount": comments,
         "value": {
             "title": { "text": title },
             "body": { "text": "steps:\n1. push\n2. watch it fail" },
@@ -80,15 +73,13 @@ fn tickets() -> Vec<Value> {
             "Update the remote url if it changed",
             "oppi.li",
             &["bug"],
-            2,
         ),
-        raw_ticket("13", "Support for GitHub Enterprise", "alice.test", &[], 0),
+        raw_ticket("13", "Support for GitHub Enterprise", "alice.test", &[]),
         raw_ticket(
             "8",
             "Add an easier upgrade command",
             "bob.example.com",
             &["bug", "enhancement"],
-            1,
         ),
     ]
     .iter()
@@ -161,12 +152,12 @@ fn markdown_list_has_a_header_and_no_color() {
     let mut lines = text.lines();
     assert_eq!(
         lines.next(),
-        Some("| id | state | title | author | comments | opened |")
+        Some("| id | state | title | author | opened |")
     );
-    assert_eq!(lines.next(), Some("|---|---|---|---|---|---|"));
+    assert_eq!(lines.next(), Some("|---|---|---|---|---|"));
     let row = lines.next().unwrap();
     assert!(
-        row.starts_with("| `14` | open | Update the remote url if it changed | oppi.li | 2 | "),
+        row.starts_with("| `14` | open | Update the remote url if it changed | oppi.li | "),
         "{row}"
     );
     assert!(!text.contains('\x1b'));
@@ -179,7 +170,7 @@ fn default_view_lines_up_its_fields() {
     let template = renderer.template(Slot::TicketView).unwrap().unwrap();
     let mut handles = std::collections::HashMap::new();
     handles.insert("did:plc:bob".to_owned(), "bob.test".to_owned());
-    let raw = raw_ticket("14", "Update the remote url", "oppi.li", &["bug"], 2);
+    let raw = raw_ticket("14", "Update the remote url", "oppi.li", &["bug"]);
     let value = ticket(
         Kind::Issue,
         &Ticket::from_value(&raw).unwrap(),
@@ -204,7 +195,6 @@ fn default_view_lines_up_its_fields() {
          opened     2 days ago\n\
          labels      bug \n\
          assignees  @bob.test\n\
-         comments   2\n\
          \nsteps:\n1. push\n2. watch it fail\n\
          \n\
          view this issue on tangled: https://tangled.org/x/y/issues/14\n"
@@ -525,7 +515,7 @@ fn replies_follow_their_parent_and_pins_show_the_commit() {
             json!({ "replyTo": { "uri": "at://did:plc:repo/org.tangled.feed.comment/3mzfirst22222", "cid": "x" } }),
         ),
     ];
-    let raw = raw_ticket("a-b_c.d:e~f", "Fix it", "oppi.li", &[], 3);
+    let raw = raw_ticket("a-b_c.d:e~f", "Fix it", "oppi.li", &[]);
     let value = ticket(
         Kind::Pull,
         &Ticket::from_value(&raw).unwrap(),
@@ -576,7 +566,7 @@ fn markdown_front_matter_quotes_the_id() {
     let renderer = renderer(&defaults, "markdown", false);
     let template = renderer.template(Slot::TicketView).unwrap().unwrap();
     for rkey in ["true", "42", "a-b_c.d:e~f"] {
-        let raw = raw_ticket(rkey, "Fix it", "oppi.li", &[], 0);
+        let raw = raw_ticket(rkey, "Fix it", "oppi.li", &[]);
         let value = ticket(
             Kind::Issue,
             &Ticket::from_value(&raw).unwrap(),

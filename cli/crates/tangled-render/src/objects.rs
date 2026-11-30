@@ -168,7 +168,6 @@ pub fn ticket(kind: Kind, ticket: &Ticket, extras: Extras<'_>) -> Value {
         .with("labels", Value::list(labels))
         .with("assignees", Value::list(assignees))
         .with("created", timestamp(&ticket.created_at))
-        .with("comment_count", ticket.comment_count.unwrap_or_default())
         .with("url", extras.url.unwrap_or_default())
         .with("kind", kind.noun())
         .with("is_pull", kind == Kind::Pull)

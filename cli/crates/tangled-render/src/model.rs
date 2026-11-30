@@ -82,8 +82,6 @@ struct TicketWire {
     #[serde(default)]
     state: String,
     #[serde(default)]
-    comment_count: Option<i64>,
-    #[serde(default)]
     value: TicketValue,
 }
 
@@ -100,7 +98,6 @@ pub struct Ticket {
     pub assignees: Vec<String>,
     pub target_branch: Option<String>,
     pub created_at: String,
-    pub comment_count: Option<i64>,
     #[serde(skip)]
     rkey: String,
 }
@@ -120,7 +117,6 @@ impl Ticket {
             assignees: wire.value.assignees,
             target_branch: wire.value.target_branch,
             created_at: wire.value.created_at,
-            comment_count: wire.comment_count,
         })
     }
 

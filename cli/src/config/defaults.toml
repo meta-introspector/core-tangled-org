@@ -62,7 +62,6 @@ heading(title) ++ " " ++ id ++ "\n\n"
 ++ if(source_branch, field("source", source_branch))
 ++ if(labels, field("labels", labels.join(" ")))
 ++ if(assignees, field("assignees", assignees.join(", ")))
-++ field("comments", comment_count)
 ++ "\n" ++ coalesce(body, dim("no description provided")) ++ "\n"
 ++ if(show_comments, comments.map(|c| "\n" ++ c).join(""))
 ++ if(url, "\n" ++ dim("view this " ++ kind ++ " on tangled: " ++ url) ++ "\n")
@@ -129,11 +128,11 @@ comment = '''
 ++ coalesce(body, "no text") ++ "\n"
 '''
 ticket_list_header = '''
-"| id | state | title | author | comments | opened |\n|---|---|---|---|---|---|\n"
+"| id | state | title | author | opened |\n|---|---|---|---|---|\n"
 '''
 ticket_list = '''
 "| `" ++ id.key() ++ "` | " ++ state ++ " | " ++ title.replace("|", "\\|") ++ " | " ++ author
-++ " | " ++ comment_count ++ " | " ++ created ++ " |"
+++ " | " ++ created ++ " |"
 '''
 ticket_view = '''
 "---\n"
