@@ -1,4 +1,9 @@
-import { mirrorMerge, pulls } from "../harness/api";
+import { createHash } from "node:crypto";
+import { expect } from "@playwright/test";
+import { getOk, mirrorMerge, pulls } from "../harness/api";
+import { config, handleOf } from "../harness/config";
+import { lsRemote } from "../harness/git";
+import { get, until, xrpc } from "../harness/net";
 import {
 	bobbin,
 	button,
@@ -35,6 +40,7 @@ import {
 	forkedAhead,
 	mergedTip,
 	merges,
+	mergesAs,
 	onBranches,
 	opensForkPull,
 	pipelineFor,
@@ -337,3 +343,124 @@ closedInAnotherWindow("a stale window shows the pull as closed once the knot ref
 	.sees(not(mergeButton))
 	.reload()
 	.sees(testid("changeState"));
+
+type Commit = {
+	oid: string;
+	parents: string[];
+	tree: string;
+	message: string;
+	committer: { email: string };
+	signature?: { fingerprint: string };
+};
+
+const commitAt = (ctx: Ctx, oid: string) =>
+	until<Commit>(`the mirror should have ${oid}`, 30_000, async () => {
+		const { status, body } = await get(
+			xrpc(config.bobbinUrl, "org.tangled.temp.git.listCommits", {
+				repos: ctx.repo.did,
+				ranges: oid,
+				limit: "1"
+			})
+		);
+		const commit = (body?.commits as Commit[] | undefined)?.find((c) => c.oid === oid);
+		return [status === 200 && !!commit, `${status} ${JSON.stringify(body)}`, commit];
+	});
+
+const targetTip = async (ctx: Ctx) =>
+	(await lsRemote(ctx.actor, ctx.repo.did))[`refs/heads/${branches.into}`];
+
+const oneCommitOnTheTarget =
+	({ parents }: { parents: (ctx: Ctx) => string[] }) =>
+	async (ctx: Ctx) => {
+		const tip = await targetTip(ctx);
+		expect(tip, "the target branch didn't move").not.toBe(ctx.repo.heads[branches.into]);
+		const [merged, feature] = [
+			await commitAt(ctx, tip),
+			await commitAt(ctx, ctx.repo.heads[branches.from])
+		];
+		expect(merged.parents).toEqual(parents(ctx));
+		expect(merged.tree).toBe(feature.tree);
+		expect(merged.message).toMatch(/^Merge pull request #/);
+	};
+
+const sshFingerprint = (publicKey: string) =>
+	`SHA256:${createHash("sha256")
+		.update(Buffer.from(publicKey.split(" ")[1], "base64"))
+		.digest("base64")
+		.replace(/=+$/, "")}`;
+
+const signingKeysOf = async (handle: string) => {
+	const { did } = await getOk(
+		xrpc(config.pdsUrl, "com.atproto.identity.resolveHandle", { handle })
+	);
+	const { records } = await getOk(
+		xrpc(config.pdsUrl, "com.atproto.repo.listRecords", {
+			repo: did,
+			collection: "org.tangled.key.sshKey"
+		})
+	);
+	return (records as { value: { publicKey: string; usages?: string[] } }[])
+		.filter(({ value }) => !value.usages || value.usages.includes("sign"))
+		.map(({ value }) => sshFingerprint(value.publicKey));
+};
+
+const tangled = handleOf("tangled");
+
+const signedByTangled = async (ctx: Ctx) => {
+	const keys = await signingKeysOf(tangled);
+	expect(keys, `${tangled} has no signing key`).not.toEqual([]);
+	const head = ctx.repo.heads[branches.from];
+	const tip = await targetTip(ctx);
+	const { commits } = await getOk(
+		xrpc(config.bobbinUrl, "org.tangled.temp.git.listCommits", {
+			repos: ctx.repo.did,
+			ranges: `${head}..${tip}`
+		})
+	);
+	expect(commits, "the merge added no commits").not.toEqual([]);
+	for (const commit of commits as Commit[]) {
+		expect(commit.committer.email, `${commit.oid}'s committer`).toBe("noreply@tangled.sh");
+		expect(keys, `${commit.oid} is signed by ${tangled}`).toContain(
+			commit.signature?.fingerprint
+		);
+	}
+};
+
+onBranches("merging a pull with a merge commit")
+	.pull(pullId, patchId, branches)
+	.open(page.pull(pullId))
+	.use(mergesAs("merge"))
+	.knotStored(pullId, "completed")
+	.step(
+		"the target branch took a merge commit of both tips",
+		oneCommitOnTheTarget({
+			parents: (ctx) => [ctx.repo.heads[branches.into], ctx.repo.heads[branches.from]]
+		})
+	)
+	.step(`the merge commit is signed by ${tangled}`, signedByTangled);
+
+onBranches("merging a pull by rebasing it")
+	.pull(pullId, patchId, branches)
+	.open(page.pull(pullId))
+	.use(mergesAs("rebase"))
+	.knotStored(pullId, "completed")
+	.step("the target branch took the feature's commit", targetTookTheFeature())
+	.step(`every rebased commit is signed by ${tangled}`, signedByTangled);
+
+onBranches("merging a pull by squashing it")
+	.pull(pullId, patchId, branches)
+	.open(page.pull(pullId))
+	.use(mergesAs("squash"))
+	.knotStored(pullId, "completed")
+	.step(
+		"the target branch took one squashed commit",
+		oneCommitOnTheTarget({ parents: (ctx) => [ctx.repo.heads[branches.into]] })
+	)
+	.step(`the squashed commit is signed by ${tangled}`, signedByTangled);
+
+onBranches("marking a pull as merged by hand")
+	.pull(pullId, patchId, branches)
+	.open(page.pull(pullId))
+	.use(mergesAs("manual"))
+	.knotStored(pullId, "completed")
+	.step("the target branch didn't move", targetIsAt(branches.into));
