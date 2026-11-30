@@ -2,7 +2,7 @@ use std::io::Write as _;
 
 use anyhow::{Context as _, anyhow, bail};
 
-use super::write::{finish, rkey, ticket_target, writing};
+use super::write::{Draft, current_body, finish_with, rkey, ticket_target, writing};
 use crate::cli::{
     CommentCommand, CommentCreateArgs, CommentDeleteArgs, CommentEditArgs, CommentReplyArgs,
     CommentViewArgs, Global,
@@ -28,12 +28,23 @@ pub async fn run(
     }
 }
 
-fn body_of(context: &Context, body: crate::stdin::Body) -> anyhow::Result<String> {
-    let body = body.text(&context.ui)?;
-    if crate::stdin::is_blank(&body) {
+fn draft_of(
+    context: &Context,
+    body: Option<crate::stdin::Body>,
+    attach: &crate::cli::AttachArgs,
+) -> anyhow::Result<Draft> {
+    let given = body.is_some();
+    let draft = Draft::new(&context.ui, body, attach)?;
+    if given && draft.is_blank() {
         bail!("comment body is empty");
     }
-    Ok(body)
+    Ok(draft)
+}
+
+fn body_in(composed: super::write::Composed) -> anyhow::Result<tangled::markdown::Markdown> {
+    composed
+        .body
+        .ok_or_else(|| anyhow!("comment body is empty"))
 }
 
 fn link(id: &str, written: &tangled::write::Written) -> Option<String> {
@@ -64,12 +75,17 @@ fn explain(error: tangled::Error, comment: &str) -> anyhow::Error {
 }
 
 async fn create(context: &Context, global: &Global, args: CommentCreateArgs) -> anyhow::Result<()> {
-    let body = body_of(context, args.body)?;
+    let draft = draft_of(context, args.body, &args.attach)?;
     let commit = args.commit.as_deref().map(detect::commit).transpose()?;
     let opened = session::open(context, global).await?;
     let (uri, target) = ticket_target(context, &args.ticket).await?;
     let ticket = rkey(&uri)?;
     let client = writing(&opened, global, &args.write)?;
+    let composed = draft
+        .compose(&context.ui, &client, &target.did, None)
+        .await?;
+    let attachments = composed.attachments.clone();
+    let body = body_in(composed)?;
     let written = client
         .repo(&target.did)
         .comments()
@@ -90,21 +106,27 @@ async fn create(context: &Context, global: &Global, args: CommentCreateArgs) -> 
             }
         })?;
     let url = link(&args.ticket, &written);
-    finish(
+    finish_with(
         &context.ui,
         &opened,
         &args.write,
         "commented",
         url,
         Ok(written),
+        attachments,
     )
 }
 
 async fn reply(context: &Context, global: &Global, args: CommentReplyArgs) -> anyhow::Result<()> {
-    let body = body_of(context, args.body)?;
+    let draft = draft_of(context, args.body, &args.attach)?;
     let opened = session::open(context, global).await?;
     let comment = context.comment(&args.comment).await?;
     let client = writing(&opened, global, &args.write)?;
+    let composed = draft
+        .compose(&context.ui, &client, &comment.target.did, None)
+        .await?;
+    let attachments = composed.attachments.clone();
+    let body = body_in(composed)?;
     let written = client
         .repo(&comment.target.did)
         .comments()
@@ -114,13 +136,14 @@ async fn reply(context: &Context, global: &Global, args: CommentReplyArgs) -> an
         .await
         .map_err(|error| explain(error, &comment.rkey))?;
     let url = link(&args.comment, &written);
-    finish(
+    finish_with(
         &context.ui,
         &opened,
         &args.write,
         "replied",
         url,
         Ok(written),
+        attachments,
     )
 }
 
@@ -135,7 +158,7 @@ enum Parent {
 }
 
 async fn edit(context: &Context, global: &Global, args: CommentEditArgs) -> anyhow::Result<()> {
-    let body = args.body.map(|body| body_of(context, body)).transpose()?;
+    let draft = draft_of(context, args.body, &args.attach)?;
     let pin = match (&args.commit, args.unpin) {
         (Some(rev), _) => Some(Pin::Commit(detect::commit(rev)?)),
         (None, true) => Some(Pin::Unpin),
@@ -181,11 +204,26 @@ async fn edit(context: &Context, global: &Global, args: CommentEditArgs) -> anyh
     }
 
     let client = writing(&opened, global, &args.write)?;
+    let current = match draft.needs_current() {
+        true => {
+            let uri = format!(
+                "at://{}/{COMMENT_COLLECTION}/{}",
+                comment.target.did.as_str(),
+                comment.rkey
+            );
+            Some(current_body(&client, &comment.target, &uri).await?)
+        }
+        false => None,
+    };
+    let composed = draft
+        .compose(&context.ui, &client, &comment.target.did, current)
+        .await?;
+    let attachments = composed.attachments.clone();
     let update = client
         .repo(&comment.target.did)
         .comments()
         .update(comment.rkey.as_str())
-        .maybe_body(body);
+        .maybe_body(composed.body);
     macro_rules! send_with_parent {
         ($builder:expr) => {
             match &parent {
@@ -212,13 +250,14 @@ async fn edit(context: &Context, global: &Global, args: CommentEditArgs) -> anyh
         error => explain(error, &comment.rkey),
     })?;
     let url = link(&args.comment, &written);
-    finish(
+    finish_with(
         &context.ui,
         &opened,
         &args.write,
         "edited",
         url,
         Ok(written),
+        attachments,
     )
 }
 

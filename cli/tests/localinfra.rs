@@ -998,3 +998,243 @@ fn known_issue_the_author_of_an_issue_can_delete_it() {
     let issue = Ticket::issue(charlie, "e2e the author deletes");
     charlie.ok(&["issue", "delete", issue.id()]);
 }
+
+// Attachments.
+
+fn files(actor: &Actor) {
+    for (index, name) in ["a.png", "b.png", "c.png", "d.png", "e.png"]
+        .iter()
+        .enumerate()
+    {
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        png.extend(format!("{name} {index} {:?}", std::time::SystemTime::now()).bytes());
+        std::fs::write(actor.dir.join(name), png).unwrap();
+    }
+    std::fs::write(
+        actor.dir.join("clip.mp4"),
+        b"\0\0\0\x18ftypmp42\0\0\0\0mp42isom",
+    )
+    .unwrap();
+    std::fs::write(actor.dir.join("notes.txt"), "plain words").unwrap();
+}
+
+fn cids(written: &Out) -> Vec<String> {
+    written.json()["attachments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["cid"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+fn link(cid: &str) -> String {
+    format!("https://tangled.org/blob/{CORE}/{cid}")
+}
+
+fn listed(body: &Value) -> Vec<String> {
+    let mut all: Vec<String> = body["blobs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|item| {
+            let blob = item.get("image").or_else(|| item.get("video")).unwrap();
+            blob["ref"]["$link"].as_str().unwrap().to_owned()
+        })
+        .collect();
+    all.sort();
+    all
+}
+
+fn sorted(cids: &[&String]) -> Vec<String> {
+    let mut all: Vec<String> = cids.iter().map(|cid| (*cid).clone()).collect();
+    all.sort();
+    all.dedup();
+    all
+}
+
+fn comment_body(actor: &Actor, rkey: &str) -> Value {
+    actor.ok(&["comment", "view", rkey, "-F", "json"]).json()["body"].clone()
+}
+
+#[test]
+#[ignore = "needs the localinfra stack"]
+fn attachments_go_where_the_body_shows_them_and_follow_edits() {
+    let Actors { alice, david, .. } = actors();
+    files(david);
+
+    let body = "| state | shot |\n| --- | --- |\n| before | ![before](./a.png) |\n\n- step ![step](b.png)\n\n```\n![kept](a.png)\n```\n\n![clip](clip.mp4)";
+    let created = david.ok(&[
+        "issue",
+        "create",
+        "-t",
+        "e2e attachments",
+        "-b",
+        body,
+        "-a",
+        "a.png",
+        "-a",
+        "b.png",
+        "-a",
+        "clip.mp4",
+        "-a",
+        "c.png",
+        "--json",
+    ]);
+    let issue = Ticket {
+        rkey: created.rkey(),
+        group: "issue",
+    };
+    let [a, b, clip, c] = <[String; 4]>::try_from(cids(&created)).unwrap();
+    let shown = &ticket_json(alice, "issue", issue.id())["value"]["body"];
+    assert_eq!(
+        shown["text"],
+        format!(
+            "| state | shot |\n| --- | --- |\n| before | ![before]({}) |\n\n- step ![step]({})\n\n```\n![kept](a.png)\n```\n\n<video src=\"{}\" controls></video>\n\n![c.png]({})",
+            link(&a),
+            link(&b),
+            link(&clip),
+            link(&c)
+        )
+    );
+    assert_eq!(listed(shown), sorted(&[&a, &b, &clip, &c]));
+
+    let text = shown["text"].as_str().unwrap();
+    let edited = text
+        .replace(&format!("![before]({})", link(&a)), "![before](d.png)")
+        .replace(&format!("- step ![step]({})", link(&b)), "- step");
+    let out = david.ok(&[
+        "issue",
+        "edit",
+        issue.id(),
+        "-b",
+        &edited,
+        "-a",
+        "d.png",
+        "--json",
+    ]);
+    let [d] = <[String; 1]>::try_from(cids(&out)).unwrap();
+    let shown = &ticket_json(alice, "issue", issue.id())["value"]["body"];
+    let text = shown["text"].as_str().unwrap();
+    assert!(
+        text.contains(&format!("| before | ![before]({}) |", link(&d))),
+        "{text}"
+    );
+    assert!(
+        !text.contains(&b) && !text.contains(&format!("({})", link(&a))),
+        "{text}"
+    );
+    assert_eq!(listed(shown), sorted(&[&d, &clip, &c]));
+
+    let out = david.ok(&["issue", "edit", issue.id(), "-a", "e.png", "--json"]);
+    let [e] = <[String; 1]>::try_from(cids(&out)).unwrap();
+    let shown = &ticket_json(alice, "issue", issue.id())["value"]["body"];
+    assert!(
+        shown["text"]
+            .as_str()
+            .unwrap()
+            .ends_with(&format!("\n\n![e.png]({})", link(&e))),
+        "{shown}"
+    );
+    assert_eq!(listed(shown), sorted(&[&d, &clip, &c, &e]));
+
+    david.ok(&["issue", "edit", issue.id(), "-b", "no images"]);
+    let shown = &ticket_json(alice, "issue", issue.id())["value"]["body"];
+    assert_eq!(shown["text"], "no images");
+    assert!(listed(shown).is_empty());
+
+    david.fails(
+        &[
+            "comment",
+            "create",
+            issue.id(),
+            "-b",
+            "x",
+            "-a",
+            "a.png",
+            "-a",
+            "notes.txt",
+        ],
+        &["only images and mp4 videos can be attached"],
+    );
+    let top = comment(david, &["create", issue.id(), "-a", "a.png"]);
+    assert_eq!(
+        comment_body(alice, &top)["text"],
+        format!("![a.png]({})", link(&a))
+    );
+    let reply = comment(
+        david,
+        &[
+            "reply",
+            &top,
+            "-b",
+            "1. first ![one](b.png)\n2. second",
+            "-a",
+            "b.png",
+        ],
+    );
+    let shown = comment_body(alice, &reply);
+    assert_eq!(
+        shown["text"],
+        format!("1. first ![one]({})\n2. second", link(&b))
+    );
+    assert_eq!(listed(&shown), std::slice::from_ref(&b));
+    comment(david, &["edit", &reply, "-a", "c.png"]);
+    let shown = comment_body(alice, &reply);
+    assert!(
+        shown["text"]
+            .as_str()
+            .unwrap()
+            .ends_with(&format!("2. second\n\n![c.png]({})", link(&c))),
+        "{shown}"
+    );
+    assert_eq!(listed(&shown), sorted(&[&b, &c]));
+    comment(david, &["edit", &reply, "-b", "only text"]);
+    assert!(listed(&comment_body(alice, &reply)).is_empty());
+
+    let opened = david.ok(&[
+        "pr",
+        "create",
+        "-t",
+        "e2e attachments",
+        "--target",
+        "master",
+        "--base",
+        BASE,
+        "--head",
+        HEAD,
+        "--source-branch",
+        "add-migrations",
+        "-b",
+        "| before | after |\n| --- | --- |\n| ![](a.png) | ![](b.png) |",
+        "-a",
+        "a.png",
+        "-a",
+        "b.png",
+        "--json",
+    ]);
+    let pull = Ticket {
+        rkey: opened.rkey(),
+        group: "pr",
+    };
+    let shown = &ticket_json(alice, "pr", pull.id())["value"]["body"];
+    assert_eq!(
+        shown["text"],
+        format!(
+            "| before | after |\n| --- | --- |\n| ![a.png]({}) | ![b.png]({}) |",
+            link(&a),
+            link(&b)
+        )
+    );
+    let text = shown["text"].as_str().unwrap().replace(&link(&b), "e.png");
+    david.ok(&["pr", "edit", pull.id(), "-b", &text, "-a", "e.png"]);
+    let shown = &ticket_json(alice, "pr", pull.id())["value"]["body"];
+    assert_eq!(
+        shown["text"],
+        format!(
+            "| before | after |\n| --- | --- |\n| ![a.png]({}) | ![b.png]({}) |",
+            link(&a),
+            link(&e)
+        )
+    );
+    assert_eq!(listed(shown), sorted(&[&a, &e]));
+}

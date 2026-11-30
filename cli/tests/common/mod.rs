@@ -14,6 +14,8 @@ pub const COMMENT: &str = "3mzcomment222";
 pub const REPLY: &str = "3mzreply22222";
 pub const PINNED: &str = "3mzpinned2222";
 pub const REACTION: &str = "3mzreaction22";
+pub const BLOB: &str = "bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy";
+pub const PNG: &[u8] = b"\x89PNG\r\n\x1a\n0000";
 
 pub fn ticket(rkey: &str) -> String {
     format!("at://did:plc:repo/org.tangled.track.ticket/{rkey}")
@@ -134,6 +136,21 @@ impl Respond for Router {
                 ok(json!({ "uri": format!("at://did:plc:repo/{collection}/{rkey}"), "cid": CID }))
             }
             "com.atproto.repo.deleteRecord" => ok(json!({})),
+            "com.atproto.repo.uploadBlob" => {
+                let mime = request
+                    .headers
+                    .get("content-type")
+                    .and_then(|value| value.to_str().ok())
+                    .unwrap_or("application/octet-stream");
+                ok(json!({
+                    "blob": {
+                        "$type": "blob",
+                        "ref": { "$link": BLOB },
+                        "mimeType": mime,
+                        "size": request.body.len()
+                    }
+                }))
+            }
             other => ResponseTemplate::new(404)
                 .set_body_json(json!({ "error": "NotFound", "message": other })),
         }
@@ -205,6 +222,22 @@ impl Env {
             .output()
             .await
             .unwrap()
+    }
+
+    pub fn file(&self, name: &str, bytes: &[u8]) -> String {
+        let path = self.dir.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path.display().to_string()
+    }
+
+    pub async fn calls(&self, nsid: &str) -> usize {
+        self.server
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .iter()
+            .filter(|request| request.url.path() == format!("/xrpc/{nsid}"))
+            .count()
     }
 
     pub async fn writes(&self, nsid: &str) -> Vec<Value> {

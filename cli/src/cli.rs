@@ -424,6 +424,17 @@ pub struct WriteArgs {
     pub json: bool,
 }
 
+#[derive(Debug, Clone, Default, clap::Args)]
+pub struct AttachArgs {
+    #[arg(
+        short = 'a',
+        long = "attach",
+        value_name = "FILE",
+        help = "Attach an image or an mp4 video; give it once for each file. Show it in the body with ![alt](FILE), or it goes at the end"
+    )]
+    pub files: Vec<std::path::PathBuf>,
+}
+
 #[derive(Debug, clap::Args)]
 pub struct CreateArgs {
     #[arg(short, long, help = "Title of the issue")]
@@ -434,6 +445,8 @@ pub struct CreateArgs {
         help = "Body of the issue, in markdown, or - to read from stdin"
     )]
     pub body: Option<crate::stdin::Body>,
+    #[command(flatten)]
+    pub attach: AttachArgs,
     #[command(flatten)]
     pub write: WriteArgs,
 }
@@ -448,6 +461,8 @@ pub struct PrCreateArgs {
         help = "Body of the pull request, in markdown, or - to read from stdin"
     )]
     pub body: Option<crate::stdin::Body>,
+    #[command(flatten)]
+    pub attach: AttachArgs,
     #[arg(long, value_name = "BRANCH", help = "Branch to merge into")]
     pub target: String,
     #[arg(long, value_name = "REV", help = "Commit that the change starts from")]
@@ -494,6 +509,7 @@ pub enum CommentCommand {
 }
 
 #[derive(Debug, clap::Args)]
+#[command(group(clap::ArgGroup::new("content").required(true).multiple(true).args(["body", "files"])))]
 pub struct CommentCreateArgs {
     #[arg(
         value_name = "TICKET",
@@ -505,7 +521,9 @@ pub struct CommentCreateArgs {
         long,
         help = "Text of the comment, in markdown, or - to read from stdin"
     )]
-    pub body: crate::stdin::Body,
+    pub body: Option<crate::stdin::Body>,
+    #[command(flatten)]
+    pub attach: AttachArgs,
     #[arg(
         long,
         value_name = "REV",
@@ -517,6 +535,7 @@ pub struct CommentCreateArgs {
 }
 
 #[derive(Debug, clap::Args)]
+#[command(group(clap::ArgGroup::new("content").required(true).multiple(true).args(["body", "files"])))]
 pub struct CommentReplyArgs {
     #[arg(
         value_name = "COMMENT",
@@ -528,13 +547,15 @@ pub struct CommentReplyArgs {
         long,
         help = "Text of the reply, in markdown, or - to read from stdin"
     )]
-    pub body: crate::stdin::Body,
+    pub body: Option<crate::stdin::Body>,
+    #[command(flatten)]
+    pub attach: AttachArgs,
     #[command(flatten)]
     pub write: WriteArgs,
 }
 
 #[derive(Debug, clap::Args)]
-#[command(group(clap::ArgGroup::new("changes").required(true).multiple(true).args(["body", "commit", "unpin", "reply_to", "detach"])))]
+#[command(group(clap::ArgGroup::new("changes").required(true).multiple(true).args(["body", "files", "commit", "unpin", "reply_to", "detach"])))]
 pub struct CommentEditArgs {
     #[arg(
         value_name = "COMMENT",
@@ -543,6 +564,8 @@ pub struct CommentEditArgs {
     pub comment: String,
     #[arg(short, long, help = "New body, in markdown, or - to read from stdin")]
     pub body: Option<crate::stdin::Body>,
+    #[command(flatten)]
+    pub attach: AttachArgs,
     #[arg(
         long,
         value_name = "REV",
@@ -658,7 +681,7 @@ pub struct ReactionDeleteArgs {
 }
 
 #[derive(Debug, clap::Args)]
-#[command(group(clap::ArgGroup::new("changes").required(true).multiple(true).args(["title", "body"])))]
+#[command(group(clap::ArgGroup::new("changes").required(true).multiple(true).args(["title", "body", "files"])))]
 pub struct EditArgs {
     #[arg(
         value_name = "ID",
@@ -669,6 +692,8 @@ pub struct EditArgs {
     pub title: Option<String>,
     #[arg(short, long, help = "New body, in markdown, or - to read from stdin")]
     pub body: Option<crate::stdin::Body>,
+    #[command(flatten)]
+    pub attach: AttachArgs,
     #[command(flatten)]
     pub write: WriteArgs,
 }

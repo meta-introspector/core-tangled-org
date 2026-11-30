@@ -245,6 +245,7 @@ clap = { version = "4", features = ["derive", "env"] }
 clap_complete = "4"
 clap_mangen = "0.2"
 clap-markdown = "0.1"
+comrak = { version = "1.2", default-features = false }
 open = "5"
 keyring-core = "1"
 apple-native-keyring-store = { version = "1", features = ["keychain"] }

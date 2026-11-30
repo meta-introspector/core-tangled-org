@@ -95,6 +95,80 @@ fn attestation_of(
     })
 }
 
+pub(super) struct Draft {
+    text: Option<String>,
+    attachments: Vec<crate::attach::Attachment>,
+}
+
+pub(super) struct Composed {
+    pub body: Option<tangled::markdown::Markdown>,
+    pub attachments: serde_json::Value,
+}
+
+impl Draft {
+    pub(super) fn new(
+        ui: &Ui,
+        body: Option<crate::stdin::Body>,
+        attach: &crate::cli::AttachArgs,
+    ) -> anyhow::Result<Self> {
+        let text = body.map(|body| body.text(ui)).transpose()?;
+        let attachments = crate::attach::load(&attach.files)?;
+        if let Some(text) = &text
+            && !attachments.is_empty()
+        {
+            let plan = crate::attach::plan(text, &attachments, &std::env::current_dir()?);
+            crate::attach::hint(ui, &plan)?;
+        }
+        Ok(Self { text, attachments })
+    }
+
+    pub(super) fn is_blank(&self) -> bool {
+        self.attachments.is_empty() && self.text.as_deref().is_none_or(crate::stdin::is_blank)
+    }
+
+    pub(super) fn needs_current(&self) -> bool {
+        self.text.is_none() && !self.attachments.is_empty()
+    }
+
+    pub(super) async fn compose(
+        self,
+        ui: &Ui,
+        client: &tangled::Tangled<tangled::Authenticated>,
+        repo: &tangled::RepoDid,
+        current: Option<String>,
+    ) -> anyhow::Result<Composed> {
+        if self.attachments.is_empty() {
+            return Ok(Composed {
+                body: self.text.map(Into::into),
+                attachments: serde_json::Value::Null,
+            });
+        }
+        let text = self.text.or(current).unwrap_or_default();
+        let plan = crate::attach::plan(&text, &self.attachments, &std::env::current_dir()?);
+        let blobs = crate::attach::upload(ui, client, repo, &self.attachments).await?;
+        Ok(Composed {
+            body: Some(crate::attach::build(&plan, &self.attachments, &blobs)),
+            attachments: crate::attach::summary(&self.attachments, &blobs),
+        })
+    }
+}
+
+pub(super) async fn current_body(
+    client: &tangled::Tangled<tangled::Authenticated>,
+    target: &Target,
+    uri: &str,
+) -> anyhow::Result<String> {
+    let uri =
+        tangled::AtUri::new_owned(uri).map_err(|_| anyhow!("`{uri}` is not a valid at-uri"))?;
+    let current = client.writer(target.repo.knot()?)?.read(&uri).await?;
+    Ok(current
+        .value
+        .pointer("/body/text")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_owned())
+}
+
 pub(super) fn finish(
     ui: &Ui,
     opened: &Opened,
@@ -103,16 +177,31 @@ pub(super) fn finish(
     url: Option<String>,
     result: tangled::Result<tangled::write::Written>,
 ) -> anyhow::Result<()> {
+    finish_with(ui, opened, args, verb, url, result, serde_json::Value::Null)
+}
+
+pub(super) fn finish_with(
+    ui: &Ui,
+    opened: &Opened,
+    args: &WriteArgs,
+    verb: &str,
+    url: Option<String>,
+    result: tangled::Result<tangled::write::Written>,
+    attachments: serde_json::Value,
+) -> anyhow::Result<()> {
     let written = result?;
     let attestation = attestation_of(opened, &written.attestation)?;
     if args.json {
-        let out = json!({
+        let mut out = json!({
             "uri": written.uri,
             "cid": written.cid,
             "change": written.change,
             "attestation": attestation,
             "url": url,
         });
+        if !attachments.is_null() {
+            out["attachments"] = attachments;
+        }
         writeln!(ui.stdout(), "{}", serde_json::to_string_pretty(&out)?)?;
         return Ok(());
     }
@@ -174,18 +263,25 @@ pub async fn create_pull(
     global: &Global,
     args: PrCreateArgs,
 ) -> anyhow::Result<()> {
-    let body = args.body.map(|body| body.text(&context.ui)).transpose()?;
+    let draft = Draft::new(&context.ui, args.body, &args.attach)?;
     let base = crate::detect::commit(&args.base)?;
     let head = crate::detect::commit(&args.head)?;
     let opened = session::open(context, global).await?;
     let target = context.target().await?;
     let client = writing(&opened, global, &args.write)?;
+    let composed = draft
+        .compose(&context.ui, &client, &target.did, None)
+        .await?;
     let created = client
         .repo(&target.did)
         .pulls()
         .create()
         .title(&args.title)
-        .maybe_body(body.filter(|body| !crate::stdin::is_blank(body)))
+        .maybe_body(
+            composed
+                .body
+                .filter(|body| !crate::stdin::is_blank(body.text())),
+        )
         .target_branch(&args.target)
         .base(base)
         .head(head)
@@ -198,27 +294,35 @@ pub async fn create_pull(
         tangled_render::Kind::Pull,
         created.ticket.uri.as_str(),
     );
-    finish(
+    finish_with(
         &context.ui,
         &opened,
         &args.write,
         "opened",
         url,
         Ok(created.ticket),
+        composed.attachments,
     )
 }
 
 pub async fn create(context: &Context, global: &Global, args: CreateArgs) -> anyhow::Result<()> {
-    let body = args.body.map(|body| body.text(&context.ui)).transpose()?;
+    let draft = Draft::new(&context.ui, args.body, &args.attach)?;
     let opened = session::open(context, global).await?;
     let target = context.target().await?;
     let client = writing(&opened, global, &args.write)?;
+    let composed = draft
+        .compose(&context.ui, &client, &target.did, None)
+        .await?;
     let result = client
         .repo(&target.did)
         .issues()
         .create()
         .title(&args.title)
-        .maybe_body(body.filter(|body| !crate::stdin::is_blank(body)))
+        .maybe_body(
+            composed
+                .body
+                .filter(|body| !crate::stdin::is_blank(body.text())),
+        )
         .send()
         .await;
     let url = result.as_ref().ok().and_then(|written| {
@@ -228,7 +332,15 @@ pub async fn create(context: &Context, global: &Global, args: CreateArgs) -> any
             written.uri.as_str(),
         )
     });
-    finish(&context.ui, &opened, &args.write, "created", url, result)
+    finish_with(
+        &context.ui,
+        &opened,
+        &args.write,
+        "created",
+        url,
+        result,
+        composed.attachments,
+    )
 }
 
 pub(super) async fn ticket_target(context: &Context, id: &str) -> anyhow::Result<(String, Target)> {
@@ -248,18 +360,33 @@ pub async fn edit(
     kind: tangled_render::Kind,
     args: EditArgs,
 ) -> anyhow::Result<()> {
-    let body = args.body.map(|body| body.text(&context.ui)).transpose()?;
+    let draft = Draft::new(&context.ui, args.body, &args.attach)?;
     let opened = session::open(context, global).await?;
     let (uri, target) = ticket_target(context, &args.id).await?;
     let client = writing(&opened, global, &args.write)?;
+    let current = match draft.needs_current() {
+        true => Some(current_body(&client, &target, &uri).await?),
+        false => None,
+    };
+    let composed = draft
+        .compose(&context.ui, &client, &target.did, current)
+        .await?;
     let result = update(&client, &target, kind, &uri)?
         .maybe_title(args.title)
-        .maybe_body(body)
+        .maybe_body(composed.body)
         .send()
         .await;
     let result = of_kind(result, kind, "edit", &args.id)?;
     let url = context.ticket_url(Some(&target), kind, &uri);
-    finish(&context.ui, &opened, &args.write, "edited", url, Ok(result))
+    finish_with(
+        &context.ui,
+        &opened,
+        &args.write,
+        "edited",
+        url,
+        Ok(result),
+        composed.attachments,
+    )
 }
 
 pub async fn set_state(
