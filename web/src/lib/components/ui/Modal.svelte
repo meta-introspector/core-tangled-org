@@ -16,7 +16,8 @@
 		variants: {
 			size: {
 				regular: { panel: "md:w-96" },
-				wide: { panel: "md:w-narrow" }
+				wide: { panel: "md:w-narrow" },
+				wider: { panel: "md:w-wide" }
 			},
 			drawer: {
 				true: {

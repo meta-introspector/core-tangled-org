@@ -2,6 +2,8 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import PullActions from "#lib/components/repo/pulls/PullActions.svelte";
 	import type { TicketState } from "#lib/api/records.ts";
+	import { didOf } from "#lib/api/syntax.ts";
+	import { MergeDraft } from "#lib/components/repo/pulls/mergeDraft.svelte.ts";
 
 	const { Story } = defineMeta({
 		title: "Repo/Pulls/PullActions",
@@ -10,16 +12,15 @@
 		args: {
 			pullState: "open" as TicketState,
 			canChangeState: true,
-			canMerge: true
+			canMerge: true,
+			draft: new MergeDraft(didOf("did:plc:story"), "Merge pull request #1", () => undefined)
 		}
 	});
 </script>
 
 <script lang="ts">
-	import type { MergeStyle } from "#lib/components/repo/pulls/PullActions.svelte";
-
 	// the story is the owner: it holds the pull's state and only moves it when a
-	// callback fires, same shape as the real page's setStatus/doMerge actions
+	// callback fires, same shape as the real page's setStatus action
 	let pullState = $state<TicketState>("open");
 	let calls = $state<string[]>([]);
 </script>
@@ -33,9 +34,6 @@
 </Story>
 
 <Story name="Open, can merge (rebase armed)" />
-
-<!-- the merge check found conflicts, so the merge is blocked -->
-<Story name="Merge conflict blocks rebase" args={{ conflicted: true }} />
 
 <!-- the mirror hasn't fetched the fork's head yet, so the rebase waits and the check retries -->
 <Story name="Waiting for the mirror" args={{ waitingForMirror: "waiting" }} />
@@ -89,10 +87,6 @@
 				onChangeState={(next) => {
 					pullState = next;
 					calls.push(`state -> ${next}`);
-				}}
-				onMerge={(style: MergeStyle) => {
-					pullState = "completed";
-					calls.push(`merge (${style})`);
 				}}
 			/>
 			<output class="block space-y-2xs typography-monospace-small">

@@ -12,6 +12,7 @@ import { createTicket, eraseTicket, type TicketProse } from "#lib/api/ticket.ts"
 import { didOf, nsidOf, type AtUri, type Did, type GitOid, type Nsid } from "#lib/api/syntax.ts";
 import { buildUrl, toResponseError } from "#lib/api/_request.ts";
 import type { Fetch } from "#lib/fetch.ts";
+import type * as MergeCommit from "#lib/api/lexicons/types/org/tangled/temp/git/mergeCommit.ts";
 
 export interface PatchRange {
 	base: GitOid;
@@ -69,19 +70,9 @@ export const openPull = async (
 	return ticket;
 };
 
-const MERGE_COMMIT_NSID = nsidOf("sh.tangled.git.mergeCommit");
+const MERGE_COMMIT_NSID = nsidOf("org.tangled.temp.git.mergeCommit");
 const DELETE_BRANCH_NSID = nsidOf("org.tangled.temp.git.deleteBranch");
 const PUSH_NSID = nsidOf("org.tangled.git.receivePack");
-
-export interface MergeCommitInput {
-	/** the repo and branch being merged into */
-	target: { repo: string; branch: string; commit: string };
-	/** the repo the head commit lives in, and the commit itself */
-	source: { repo: string; commit: string };
-	style: "rebase" | "merge";
-	/** used when a merge commit is created */
-	mergeCommit?: { message?: string };
-}
 
 const mirrorPush = async (
 	agent: OAuthUserAgent,
@@ -111,7 +102,7 @@ const mirrorPush = async (
 export const mergeCommit = (
 	agent: OAuthUserAgent,
 	bobbin: string,
-	input: MergeCommitInput,
+	input: MergeCommit.$input,
 	fetch: Fetch = globalThis.fetch
 ): Promise<void> =>
 	mirrorPush(
@@ -120,13 +111,9 @@ export const mergeCommit = (
 		input.target.repo,
 		MERGE_COMMIT_NSID,
 		{
+			...input,
 			target: { $type: `${MERGE_COMMIT_NSID}#target`, ...input.target },
-			source: { $type: `${MERGE_COMMIT_NSID}#source`, ...input.source },
-			style: input.style,
-			mergeCommit: input.mergeCommit && {
-				$type: `${MERGE_COMMIT_NSID}#mergeCommitContent`,
-				...input.mergeCommit
-			}
+			source: { $type: `${MERGE_COMMIT_NSID}#source`, ...input.source }
 		},
 		fetch
 	);

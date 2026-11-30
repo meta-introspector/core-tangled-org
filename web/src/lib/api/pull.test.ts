@@ -46,19 +46,19 @@ describe("pull writes on the knot", () => {
 		await pull.mergeCommit(agent, bobbin, {
 			target: { repo, branch: "main", commit: range.base },
 			source: { repo, commit: range.head },
-			style: "rebase"
+			style: { $type: "org.tangled.temp.git.mergeCommit#mergeStyleRebase" }
 		});
 
-		expect(calls[0].url).toBe(`${bobbin}/xrpc/sh.tangled.git.mergeCommit`);
+		expect(calls[0].url).toBe(`${bobbin}/xrpc/org.tangled.temp.git.mergeCommit`);
 		expect(calls[0].body).toEqual({
 			target: {
-				$type: "sh.tangled.git.mergeCommit#target",
+				$type: "org.tangled.temp.git.mergeCommit#target",
 				repo,
 				branch: "main",
 				commit: range.base
 			},
-			source: { $type: "sh.tangled.git.mergeCommit#source", repo, commit: range.head },
-			style: "rebase"
+			source: { $type: "org.tangled.temp.git.mergeCommit#source", repo, commit: range.head },
+			style: { $type: "org.tangled.temp.git.mergeCommit#mergeStyleRebase" }
 		});
 		expect(minted).toEqual([{ aud: repo, lxm: "org.tangled.git.receivePack" }]);
 		const wanted = [
