@@ -29,7 +29,7 @@ type IndexServer struct {
 func NewIndexServer(cfg *Config) *IndexServer {
 	return &IndexServer{
 		cfg:   cfg,
-		dir:   baseDir(cfg.PlcUrl),
+		dir:   baseDir(cfg.PlcUrl, cfg.AllowPrivateNetworks),
 		queue: NewQueue(cfg.IndexQueueSize),
 	}
 }
