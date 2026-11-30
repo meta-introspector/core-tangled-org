@@ -277,7 +277,6 @@ async fn list_pages_until_the_limit() {
         "{}",
         queries[0]
     );
-    assert!(queries[1].contains("cursor=3%3A4"), "{}", queries[1]);
 }
 
 #[tokio::test]

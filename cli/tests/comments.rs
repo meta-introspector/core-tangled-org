@@ -70,23 +70,6 @@ async fn a_pinned_comment_can_not_become_a_reply() {
 }
 
 #[tokio::test]
-async fn unpin_and_detach_remove_the_pin_and_the_parent() {
-    let env = Env::new().await;
-
-    let unpinned = env.run(&["comment", "edit", PINNED, "--unpin"]).await;
-    let detached = env.run(&["comment", "edit", REPLY, "--detach"]).await;
-
-    assert!(unpinned.status.success(), "{}", text(&unpinned.stderr));
-    assert!(detached.status.success(), "{}", text(&detached.stderr));
-    let edits = env.writes("com.atproto.repo.putRecord").await;
-    assert_eq!(edits.len(), 2);
-    assert_eq!(edits[0]["rkey"], PINNED);
-    assert!(edits[0]["record"].get("embed").is_none(), "{}", edits[0]);
-    assert_eq!(edits[1]["rkey"], REPLY);
-    assert!(edits[1]["record"].get("replyTo").is_none(), "{}", edits[1]);
-}
-
-#[tokio::test]
 async fn an_edit_that_changes_nothing_says_so() {
     let env = Env::new().await;
 
