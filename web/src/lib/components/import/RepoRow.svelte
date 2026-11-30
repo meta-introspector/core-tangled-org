@@ -183,6 +183,6 @@
 		size="small"
 		checked={edit.visibility === "private"}
 		onchange={(event) => (edit.visibility = event.currentTarget.checked ? "private" : "public")}
-		{disabled}>Private on Tangled</Toggle
+		disabled={disabled || repo.private}>Private on Tangled</Toggle
 	>
 {/if}

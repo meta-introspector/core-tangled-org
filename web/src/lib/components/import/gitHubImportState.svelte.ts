@@ -307,6 +307,10 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 	const updateDraft = (id: number, patch: Partial<Draft>) => {
 		const next = { ...patch };
 		if (patch.name !== undefined && patch.rkey === undefined) next.rkey = repoRkey(patch.name);
+		if (patch.visibility !== undefined) {
+			const repo = repos.find((repo) => repo.id === id);
+			if (repo) next.visibility = githubImportVisibility(repo, patch.visibility);
+		}
 		drafts[id] = { ...drafts[id], ...next };
 	};
 
@@ -348,24 +352,37 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 
 	const draftsFor = (nextRepos: GitHubRepo[], knot: string) =>
 		Object.fromEntries(
-			nextRepos.map((repo) => [repo.id, drafts[repo.id] ?? freshDraft(repo, knot)])
+			nextRepos.map((repo) => {
+				const draft = drafts[repo.id];
+				return [
+					repo.id,
+					draft
+						? { ...draft, visibility: githubImportVisibility(repo, draft.visibility) }
+						: freshDraft(repo, knot)
+				];
+			})
 		);
 
 	// the migrator round trip reloads the page, so the rows picked before the redirect are restored
 	// once, then forgotten
-	const restoreStashedPicks = (next: Record<number, Draft>): Record<number, Draft> => {
+	const restoreStashedPicks = (
+		next: Record<number, Draft>,
+		nextRepos: GitHubRepo[]
+	): Record<number, Draft> => {
 		if (!stash || restoredFromStash) return next;
 		restoredFromStash = true;
+		const reposById = Object.fromEntries(nextRepos.map((repo) => [repo.id, repo]));
 		for (const picked of stash) {
 			const draft = next[picked.id];
-			if (draft?.migration.status === "idle") {
+			const repo = reposById[picked.id];
+			if (repo && draft?.migration.status === "idle") {
 				next[picked.id] = {
 					...draft,
 					selected: true,
 					name: picked.name,
 					description: picked.description,
 					knot: picked.knot,
-					visibility: picked.visibility ?? draft.visibility
+					visibility: githubImportVisibility(repo, picked.visibility ?? draft.visibility)
 				};
 			}
 		}
@@ -373,7 +390,7 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 	};
 
 	const resetDrafts = (nextRepos: GitHubRepo[], initialKnot?: string) => {
-		drafts = restoreStashedPicks(draftsFor(nextRepos, initialKnot || defaultKnot));
+		drafts = restoreStashedPicks(draftsFor(nextRepos, initialKnot || defaultKnot), nextRepos);
 		syncTasksToDrafts(loadedTasks);
 	};
 

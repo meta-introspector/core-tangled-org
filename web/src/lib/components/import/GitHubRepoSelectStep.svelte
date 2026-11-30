@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import Download from "$icon/download";
-	import Lock from "$icon/lock";
 	import Fuse from "fuse.js";
 	import type { GitHubAccount, GitHubRepo } from "#lib/github.ts";
 	import type { Draft } from "#lib/components/import/gitHubImportState.svelte.ts";
@@ -75,16 +74,6 @@
 		}
 	};
 
-	const madePublic = $derived(
-		repos.filter(
-			(repo) =>
-				repo.private &&
-				drafts[repo.id]?.selected &&
-				drafts[repo.id]?.visibility === "public" &&
-				isMigratable(drafts[repo.id]?.migration)
-		).length
-	);
-
 	const stepDisabled = $derived(isRepoSelectGated({ account, authorized, disabled }));
 	const editsPending = $derived(
 		repos.some((repo) => drafts[repo.id]?.selected && expanded.has(repo.id))
@@ -104,7 +93,7 @@
 <FormStep
 	step={number}
 	title="Choose repositories"
-	description="Pick the repositories to migrate. Edit one to change its name, description, knot, or visibility."
+	description="Pick the repositories to migrate. Edit one to change its name, description, knot, or visibility. Private GitHub repositories are imported as private."
 	disabled={stepDisabled}
 >
 	{#if account}
@@ -159,18 +148,6 @@
 			No knots are available yet. <a class="underline" href={resolve("/settings/knots")}
 				>Manage your knots</a
 			>.
-		</p>
-	{/if}
-	{#if madePublic > 0}
-		<p
-			class="mt-md flex items-center justify-end gap-xs typography-paragraph-small text-foreground-muted"
-		>
-			<Lock class="size-3.5 shrink-0" aria-hidden="true" />
-			{plural(
-				madePublic,
-				"1 private repository will be public on Tangled, and anyone can read it.",
-				`${madePublic} private repositories will be public on Tangled, and anyone can read them.`
-			)}
 		</p>
 	{/if}
 	<div class="mt-md flex flex-wrap items-center justify-end gap-sm">

@@ -72,7 +72,7 @@
 />
 
 <Story
-	name="Private sources stay private unless switched to public"
+	name="Private sources stay private"
 	args={{ repos: [{ ...alpha, private: true }] }}
 	parameters={{ auth: { respond } }}
 	play={async ({ canvasElement }) => {
@@ -80,15 +80,40 @@
 		const checkbox = () => canvas.getByRole("checkbox", { name: `Select ${alpha.fullName}` });
 		await waitFor(() => expect(checkbox()).toBeEnabled());
 		await userEvent.click(checkbox());
-		await expect(canvas.queryByText(/will be public on Tangled/)).not.toBeInTheDocument();
 		await userEvent.click(canvas.getByRole("button", { name: `Edit ${alpha.fullName}` }));
 		const visibility = canvas.getByRole("switch", { name: "Private on Tangled" });
 		await expect(visibility).toBeChecked();
+		await expect(visibility).toBeDisabled();
 		await userEvent.click(visibility);
 		await userEvent.click(canvas.getByRole("button", { name: `Save ${alpha.fullName}` }));
-		await expect(
-			canvas.getByText(/1 private repository will be public on Tangled/)
-		).toBeVisible();
+		await expect(canvas.getByText("Private on Tangled")).toBeInTheDocument();
+	}}
+/>
+
+<Story
+	name="A saved public choice cannot override a private source"
+	args={{ repos: [{ ...alpha, private: true }] }}
+	parameters={{ auth: { respond } }}
+	beforeEach={() => {
+		const key = "tangled.import.github";
+		sessionStorage.setItem(
+			key,
+			JSON.stringify([
+				{
+					id: alpha.id,
+					name: "restored-alpha",
+					description: "",
+					knot: githubImportDatasets.demo.knots[0],
+					visibility: "public"
+				}
+			])
+		);
+		return () => sessionStorage.removeItem(key);
+	}}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(await canvas.findByText("restored-alpha")).toBeVisible();
+		await expect(canvas.getByText("Private on Tangled")).toBeInTheDocument();
 	}}
 />
 

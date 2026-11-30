@@ -56,7 +56,7 @@ const fixture = () => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("defaults a private github source to a private destination, but preserves a public override", async () => {
+it("forces a private destination for private GitHub sources and preserves public-source choices", async () => {
 	const { agent, opts, jobs } = fixture();
 	await importGitHubRepos(
 		agent,
@@ -67,17 +67,19 @@ it("defaults a private github source to a private destination, but preserves a p
 			{
 				...destination,
 				repo: { ...repo, private: true },
-				name: "PublicCopy",
+				name: "PrivateCopy",
 				visibility: "public"
 			},
-			{ ...destination, repo, name: "PublicSource" }
+			{ ...destination, repo, name: "PublicSource" },
+			{ ...destination, repo, name: "HiddenPublicSource", visibility: "private" }
 		],
 		opts
 	);
 	expect(jobs()).toMatchObject([
 		{ name: repo.name, private: true, visibility: "private" },
-		{ name: "PublicCopy", private: true, visibility: "public" },
-		{ name: "PublicSource", visibility: "public" }
+		{ name: "PrivateCopy", private: true, visibility: "private" },
+		{ name: "PublicSource", visibility: "public" },
+		{ name: "HiddenPublicSource", visibility: "private" }
 	]);
 	expect(jobs()[2]).not.toHaveProperty("private");
 });

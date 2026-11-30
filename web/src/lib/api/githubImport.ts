@@ -169,8 +169,10 @@ export const findRepoCollisions = <T extends string | { name: string }>(
 
 export type ImportVisibility = "public" | "private";
 
-export const githubImportVisibility = (repo: GitHubRepo): ImportVisibility =>
-	repo.private ? "private" : "public";
+export const githubImportVisibility = (
+	repo: GitHubRepo,
+	visibility: ImportVisibility = "public"
+): ImportVisibility => (repo.private ? "private" : visibility);
 
 interface ImportGitHubRepoInput {
 	ownerDid: Did;
@@ -312,7 +314,7 @@ export const importGitHubRepos = async (
 			name,
 			knotDid: knotDidOf(input.knot),
 			sourceUrl: validateUrlSource(cloneUrl),
-			visibility: input.visibility ?? githubImportVisibility(input.repo),
+			visibility: githubImportVisibility(input.repo, input.visibility),
 			...(input.repo.private === true ? { private: true } : {}),
 			...(description !== undefined ? { description } : {})
 		};

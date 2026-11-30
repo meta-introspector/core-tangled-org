@@ -294,7 +294,7 @@ describe("importGitHubRepos", () => {
 		]);
 	});
 
-	it("batches multiple repositories, marking private jobs, preserving knot DIDs, and normalising names", async () => {
+	it("batches multiple repositories, preserving knot DIDs and normalising names", async () => {
 		const task = await importGitHubRepos(
 			testAgent,
 			"https://migrator.test",
@@ -304,8 +304,7 @@ describe("importGitHubRepos", () => {
 					ownerDid: "did:plc:alice" as Did,
 					ownerHandle: "alice.tangled.org",
 					knot: "knot.test",
-					repo: { ...baseRepo, private: true },
-					visibility: "public"
+					repo: baseRepo
 				},
 				{
 					ownerDid: "did:plc:alice" as Did,
@@ -330,7 +329,7 @@ describe("importGitHubRepos", () => {
 		expect(jobs[0]).toMatchObject({
 			name: "sample-repo",
 			knotDid: "did:web:knot.test",
-			private: true
+			visibility: "public"
 		});
 		expect(jobs[1]).toMatchObject({
 			name: "second-repo.git",
