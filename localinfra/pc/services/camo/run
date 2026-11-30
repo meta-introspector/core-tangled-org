@@ -5,6 +5,11 @@ export WRANGLER_SEND_METRICS=false
 export SSL_CERT_FILE=$TNGL_CERTS/root.crt
 export NODE_EXTRA_CA_CERTS=$TNGL_CERTS/root.crt
 
+# a registry of its own: other wrangler dev servers delete entries that are
+# stale after a sleep, and wrangler then crashes on its next heartbeat
+export WRANGLER_REGISTRY_PATH="$TNGL_STATE/data/camo/wrangler-registry"
+mkdir -p "$WRANGLER_REGISTRY_PATH"
+
 # wrangler keeps its state in the project dir, so the cd has to come first
 default='cd "$TNGL_ROOT/camo" && exec "$CAMO_BIN" dev --ip 127.0.0.1 --port "$TNGL_CAMO_PORT" --inspector-port "$TNGL_CAMO_INSPECTOR_PORT" --var "CAMO_SHARED_SECRET:$CAMO_SHARED_SECRET"'
 exec sh -c "${CAMO_CMD:-$default}"
