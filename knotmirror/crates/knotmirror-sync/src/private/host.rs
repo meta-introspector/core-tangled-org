@@ -12,7 +12,7 @@ use tracing::{debug, warn};
 use url::Url;
 
 use super::{
-    BackfillError, DESCRIBE_KNOT, Described, Directory, HOST_CONCURRENCY, MAX_BODY_BYTES,
+    BackfillError, DESCRIBE_KNOT, Described, Did, Directory, HOST_CONCURRENCY, MAX_BODY_BYTES,
     PAGE_LIMIT, PrivateError, REQUEST_TIMEOUT, TICK, error_name,
 };
 
@@ -89,22 +89,10 @@ impl NotifyUpstream {
         struct Registered {
             created: bool,
         }
-        let knot: Described = get_json(&self.http, host, DESCRIBE_KNOT, &[], None).await?;
-        let document = tangled_axum::atproto::resolve_did_doc(self.directory.as_ref(), &knot.did)
-            .await
-            .map_err(|error| BackfillError::Resolve(knot.did.clone(), error.to_string()))?;
-        let declared = document
-            .knot_endpoint()
-            .and_then(|endpoint| self.policy.safe_knot_host(endpoint.as_str()).ok());
-        if declared.as_ref() != Some(host) {
-            return Err(PrivateError::Request {
-                url: host.url().to_string(),
-                error: "the knot's did doesn't name this endpoint".to_owned(),
-            });
-        }
+        let knot = vouched_knot(&self.http, &self.directory, self.policy, host).await?;
         let mut url = host.url().clone();
         url.set_path(&format!("/xrpc/{REGISTER_NOTIFY}"));
-        let did = knot.did.as_str();
+        let did = knot.as_str();
         let auth = self.signer.token(
             did,
             REGISTER_NOTIFY,
@@ -116,6 +104,30 @@ impl NotifyUpstream {
         let response: Registered = read_json(request, url.as_str()).await?;
         Ok(response.created)
     }
+}
+
+/// any host can claim a knot's did, so check the did doc points back here
+pub(super) async fn vouched_knot(
+    http: &reqwest::Client,
+    directory: &Directory,
+    policy: KnotPolicy,
+    host: &KnotHost,
+) -> Result<Did, PrivateError> {
+    let knot: Described = get_json(http, host, DESCRIBE_KNOT, &[], None).await?;
+    let document = tangled_axum::atproto::resolve_did_doc(directory, &knot.did)
+        .await
+        .map_err(|error| BackfillError::Resolve(knot.did.clone(), error.to_string()))?;
+    let declared = document
+        .knot_endpoint()
+        .and_then(|endpoint| policy.safe_knot_host(endpoint.as_str()).ok());
+    if declared.as_ref() != Some(host) {
+        warn!(knot = %host.url(), did = %knot.did, "the host claims a knot did whose doc points to another host, skipping it");
+        return Err(PrivateError::Request {
+            url: host.url().to_string(),
+            error: "the knot's did doesn't name this endpoint".to_owned(),
+        });
+    }
+    Ok(knot.did)
 }
 
 pub(super) fn safe_host(policy: KnotPolicy, scheme: &str, hostname: &str) -> Option<KnotHost> {

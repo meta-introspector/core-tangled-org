@@ -26,7 +26,7 @@ use crate::{Directory, SyncConfig};
 mod host;
 
 pub use self::host::NotifyUpstream;
-use self::host::{Registration, get_json, list_hosts, safe_host};
+use self::host::{Registration, get_json, list_hosts, safe_host, vouched_knot};
 
 const DESCRIBE_KNOT: &str = "org.tangled.knot.describeKnot";
 const LIST_SPACES: &str = "org.tangled.space.listSpaces";
@@ -1024,7 +1024,7 @@ impl Shared {
             #[serde(rename = "expiresAt")]
             expires_at: Option<String>,
         }
-        let knot: Described = get_json(&self.http, host, DESCRIBE_KNOT, &[], None).await?;
+        let knot = vouched_knot(&self.http, &self.directory, self.policy, host).await?;
         let mut spaces = Vec::new();
         let mut cursor: Option<String> = None;
         for _ in 0..PAGE_LIMIT {
@@ -1035,7 +1035,7 @@ impl Shared {
             // the token audience is the knot's did because listSpaces isn't for any one repo
             let token = self
                 .signer
-                .token(knot.did.as_str(), LIST_SPACES, self.now_secs());
+                .token(knot.as_str(), LIST_SPACES, self.now_secs());
             let page: Page = get_json(&self.http, host, LIST_SPACES, &query, Some(token)).await?;
             spaces.extend(page.spaces.into_iter().filter_map(|view| {
                 let did = Did::new_owned(&view.uri).ok()?;

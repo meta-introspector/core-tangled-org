@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 
 use super::*;
 
+mod deputy;
 mod model;
 mod recovery;
 
@@ -366,7 +367,7 @@ async fn get_record(
 }
 
 impl TestKnot {
-    async fn start(mirror_did: &str, mirror: &ServiceSigner) -> Self {
+    async fn start(name: &str, mirror_did: &str, mirror: &ServiceSigner) -> Self {
         let document = mirror.did_document();
         let multikey = document["verificationMethod"][0]["publicKeyMultibase"]
             .as_str()
@@ -377,7 +378,7 @@ impl TestKnot {
         let mirror_key =
             PublicKey::from_k256_bytes(bytes.strip_prefix(&[0xe7, 0x01]).unwrap()).unwrap();
         let state = Arc::new(KnotState {
-            did: plc("knot"),
+            did: plc(name),
             mirror_did: mirror_did.to_owned(),
             mirror_key,
             repos: Mutex::default(),
@@ -595,8 +596,8 @@ async fn world_at_with_notify(
 ) -> Option<World> {
     let db = test_db().await?;
     let (mirror, signer) = signer("mirror", 1);
-    let knot = TestKnot::start(&mirror, &signer).await;
-    let other_knot = TestKnot::start(&mirror, &signer).await;
+    let knot = TestKnot::start("knot", &mirror, &signer).await;
+    let other_knot = TestKnot::start("other", &mirror, &signer).await;
 
     let docs: Arc<Mutex<HashMap<String, Value>>> = Arc::default();
     let plc_outage = Arc::new(Outage::default());
@@ -624,6 +625,7 @@ async fn world_at_with_notify(
     .await;
     for (name, home) in [
         ("knot", &knot),
+        ("other", &other_knot),
         ("reef", &knot),
         ("kelp", &knot),
         ("tide", &knot),
