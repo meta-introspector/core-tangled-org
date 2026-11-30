@@ -72,6 +72,7 @@ import {
 	watchExternalRequests
 } from "../harness/private";
 import {
+	BOBBIN_INDEX_BUDGET,
 	aboutOf,
 	deliberiHolds,
 	noticeBookOf,
@@ -1005,7 +1006,7 @@ flow("a private repo made in the form is listed with a lock to its members and t
 	.fill(within(component("IssueForm"), testid("title")), issueTitle)
 	.click(within(component("IssueForm"), testid("submit")))
 	.trace(ticketId, through())
-	.at(page.issues)
+	.at(page.issues, BOBBIN_INDEX_BUDGET)
 	.sees(link(issueTitle))
 	.step("pocket kept the issue attestation", pocketAttested(ticketId))
 	.step("the owner pushes two private branches", pushesPrivateBranches)

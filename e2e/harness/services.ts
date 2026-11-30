@@ -298,10 +298,12 @@ const said = (body: { status?: string; reason?: string; detail?: string }) =>
 		: JSON.stringify(body);
 
 // parallel workers can push pds to hydrant to bobbin past 15 s, hence 30 s
+export const BOBBIN_INDEX_BUDGET = 30_000;
+
 const indexed = (written: Written) =>
 	until(
 		`bobbin should have indexed ${written.uri} at ${written.cid}`,
-		30_000,
+		BOBBIN_INDEX_BUDGET,
 		async () => {
 			const body = await awaitRecord(written);
 			// a rejected record never gets indexed, so throw instead of polling
