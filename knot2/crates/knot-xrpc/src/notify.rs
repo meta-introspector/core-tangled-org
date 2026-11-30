@@ -8,12 +8,13 @@ use bytes::Bytes;
 use jacquard_common::types::tid::Tid;
 use knot_index::Resolved;
 use knot_record::chain::{CommitChunk, Op};
-use knot_runtime::{Clock, HttpTransport};
+use knot_runtime::{Clock, HttpTransport, NetworkError};
 use knot_types::{AccountDid, Nsid, RefName, RepoDid, ServiceDid, UnixSeconds, Visibility};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
@@ -35,6 +36,7 @@ fn covered_ref() -> RefName {
 }
 const SWEEP_INTERVAL: Duration = Duration::from_secs(60);
 const DELIVERY_TIMEOUT: Duration = Duration::from_secs(10);
+const WRITE_RETRIES: [Duration; 2] = [Duration::from_millis(250), Duration::from_millis(500)];
 const LANE_DEPTH: usize = 256;
 const MAX_SPACES_PER_NOTICE: usize = 1_000;
 
@@ -398,12 +400,33 @@ enum PostError {
     Transport(#[from] knot_atproto::AtprotoError),
 }
 
+impl PostError {
+    fn write_retry_delay(&self, backoff: Duration) -> Option<Duration> {
+        use knot_atproto::AtprotoError;
+
+        match self {
+            Self::Transport(AtprotoError::IndexerRefused {
+                status,
+                retry_after,
+                ..
+            }) if matches!(status.get(), 429 | 500..=599) => {
+                Some(backoff.max(retry_after.unwrap_or_default()))
+            }
+            Self::Timeout | Self::Transport(AtprotoError::Network(NetworkError::Timeout(_))) => {
+                Some(backoff)
+            }
+            _ => None,
+        }
+    }
+}
+
 async fn post<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     indexer: &ServiceDid,
     endpoint: &Url,
     method: &Nsid,
     body: Bytes,
+    timeout: Duration,
 ) -> Result<Bytes, PostError> {
     let signer = state
         .secrets
@@ -413,7 +436,7 @@ async fn post<H: HttpTransport, C: Clock>(
     let sent = state
         .atproto
         .post_to_indexer(&auth, indexer, endpoint, method, body);
-    tokio::time::timeout(DELIVERY_TIMEOUT, sent)
+    tokio::time::timeout(timeout, sent)
         .await
         .map_err(|_| PostError::Timeout)?
         .map_err(PostError::from)
@@ -425,19 +448,43 @@ async fn deliver<H: HttpTransport, C: Clock>(
     delivery: &Delivery,
 ) -> Delivered {
     let registry = &state.notify.registrations;
-    let endpoint = match registry.endpoint(state, recipient).await {
-        Ok(Some(endpoint)) => endpoint,
-        Ok(None) => return Delivered::No,
-        Err(error) => {
-            tracing::warn!(%error, "notify registrations wouldn't read");
+    let indexer = &recipient.indexer;
+    let retries: &[Duration] = if matches!(&delivery.guard, SendGuard::Write(_)) {
+        &WRITE_RETRIES
+    } else {
+        &[]
+    };
+    let mut retries = retries.iter().copied();
+    let mut deadline = None;
+    let (endpoint, sent, delivered) = loop {
+        let endpoint = match registry.endpoint(state, recipient).await {
+            Ok(Some(endpoint)) => endpoint,
+            Ok(None) => return Delivered::No,
+            Err(error) => {
+                tracing::warn!(%error, "notify registrations wouldn't read");
+                return Delivered::No;
+            }
+        };
+        let Some((body, delivered)) = delivery.body_for(state, indexer) else {
             return Delivered::No;
+        };
+        let deadline = *deadline.get_or_insert_with(|| Instant::now() + DELIVERY_TIMEOUT);
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let sent = if remaining.is_zero() {
+            Err(PostError::Timeout)
+        } else {
+            post(state, indexer, &endpoint, &delivery.method, body, remaining).await
+        };
+        if let Err(error) = &sent
+            && let Some(backoff) = retries.next()
+            && let Some(delay) = error.write_retry_delay(backoff)
+            && delay < deadline.saturating_duration_since(Instant::now())
+        {
+            tokio::time::sleep(delay).await;
+        } else {
+            break (endpoint, sent, delivered);
         }
     };
-    let indexer = &recipient.indexer;
-    let Some((body, delivered)) = delivery.body_for(state, indexer) else {
-        return Delivered::No;
-    };
-    let sent = post(state, indexer, &endpoint, &delivery.method, body).await;
     if let Err(error) = &sent {
         tracing::warn!(%indexer, %endpoint, method = %delivery.method, %error, "an indexer wasn't notified");
     }

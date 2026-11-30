@@ -474,6 +474,8 @@ pub struct Sent {
 
 type Published = std::collections::HashMap<Did, Vec<(String, String)>>;
 
+type WriteReplies = std::collections::VecDeque<(StatusCode, Option<&'static str>)>;
+
 pub struct World {
     _dir: tempfile::TempDir,
     // keeps the import runner's shutdown sender alive for as long as the world is
@@ -490,6 +492,7 @@ pub struct World {
     services: Arc<std::sync::Mutex<Published>>,
     down: Arc<std::sync::Mutex<BTreeSet<String>>>,
     notify_tokens: Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>,
+    write_replies: Arc<std::sync::Mutex<WriteReplies>>,
     held: Arc<Held>,
     sent: Arc<std::sync::Mutex<Vec<Sent>>>,
     limits: LimitConfig,
@@ -573,6 +576,13 @@ impl World {
             .lock()
             .unwrap()
             .retain(|sent| sent.url.path() != "/xrpc/org.tangled.space.confirmNotify");
+    }
+
+    pub fn reply_to_writes(
+        &self,
+        replies: impl IntoIterator<Item = (StatusCode, Option<&'static str>)>,
+    ) {
+        self.write_replies.lock().unwrap().extend(replies);
     }
 
     pub fn notify_token(&self, host: &str, token: &str) {
@@ -919,6 +929,11 @@ impl World {
         let held_of = Arc::clone(&held);
         let sent = Arc::new(std::sync::Mutex::new(Vec::new()));
         let sent_of = Arc::clone(&sent);
+        let write_replies = Arc::new(std::sync::Mutex::new(std::collections::VecDeque::<(
+            StatusCode,
+            Option<&'static str>,
+        )>::new()));
+        let replies = Arc::clone(&write_replies);
         let responder: Responder = Box::new(move |request| {
             let host = request.url.host_str().unwrap_or_default();
             if request.method == http::Method::POST {
@@ -949,6 +964,22 @@ impl World {
                         .as_ref()
                         .and_then(|body| serde_json::from_slice(body).ok())
                         .unwrap_or_default(),
+                });
+            }
+            if request.url.path() == "/xrpc/org.tangled.space.notifyWrite"
+                && let Some((status, retry_after)) = replies.lock().unwrap().pop_front()
+            {
+                let mut headers = http::HeaderMap::new();
+                if let Some(retry_after) = retry_after {
+                    headers.insert(
+                        header::RETRY_AFTER,
+                        http::HeaderValue::from_static(retry_after),
+                    );
+                }
+                return Ok(HttpResponse {
+                    status,
+                    headers,
+                    body: bytes::Bytes::from_static(b"{}"),
                 });
             }
             if request.url.path() == "/xrpc/org.tangled.space.confirmNotify" {
@@ -1162,6 +1193,7 @@ impl World {
             services,
             down,
             notify_tokens,
+            write_replies,
             held,
             sent,
             limits,

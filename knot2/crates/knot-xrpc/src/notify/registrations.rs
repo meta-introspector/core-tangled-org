@@ -340,12 +340,19 @@ pub(crate) async fn register<H: HttpTransport, C: Clock>(
         .expect("confirmation contains only JSON strings")
         .into();
     let refused = || XrpcError::invalid_request("the endpoint didn't confirm the notify token");
-    let answer = post(&state, &did, &endpoint, &method(CONFIRM), confirm)
-        .await
-        .map_err(|error| match error {
-            PostError::Signer(error) => XrpcError::internal(error),
-            _ => refused(),
-        })?;
+    let answer = post(
+        &state,
+        &did,
+        &endpoint,
+        &method(CONFIRM),
+        confirm,
+        super::DELIVERY_TIMEOUT,
+    )
+    .await
+    .map_err(|error| match error {
+        PostError::Signer(error) => XrpcError::internal(error),
+        _ => refused(),
+    })?;
     if !serde_json::from_slice::<Confirmed>(&answer)
         .is_ok_and(|answer| answer.challenge == challenge)
     {

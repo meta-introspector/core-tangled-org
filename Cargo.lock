@@ -5200,6 +5200,7 @@ dependencies = [
  "cid",
  "futures",
  "http",
+ "httpdate",
  "k256",
  "knot-cache",
  "knot-lexicons",

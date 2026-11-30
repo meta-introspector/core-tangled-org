@@ -879,6 +879,63 @@ async fn a_failed_write_is_retried_on_the_next_sweep() {
     lapsed_to_bobbin(&fence(&world).await, &[&hidden]);
 }
 
+#[tokio::test(start_paused = true)]
+async fn write_notice_retries_a_transient_response_with_fresh_auth() {
+    use http::StatusCode;
+
+    let world = world_with(&[&bobbin()]).await;
+    let hidden = private_repo(&world, "hidden");
+    cover(&world, &hidden);
+    world.reply_to_writes([
+        (StatusCode::SERVICE_UNAVAILABLE, None),
+        (StatusCode::TOO_MANY_REQUESTS, Some("2")),
+    ]);
+    let start = tokio::time::Instant::now();
+    write(&world, &hidden, &["reef"], 1_000);
+    settled(&world, 1).await;
+
+    let sent = world.sent();
+    assert_eq!(sent.len(), 3);
+    assert!(sent.iter().all(|notice| notice.body == sent[0].body));
+    let tokens: std::collections::BTreeSet<_> = sent.iter().map(|s| &s.authorization).collect();
+    assert_eq!(tokens.len(), sent.len(), "each attempt has a fresh token");
+    assert!(
+        start.elapsed() >= Duration::from_secs(2),
+        "honors Retry-After"
+    );
+    assert_eq!(world.state.notify.settled(), 1, "one logical outcome");
+}
+
+#[tokio::test(start_paused = true)]
+async fn write_notice_does_not_retry_a_permanent_refusal() {
+    let world = world_with(&[&bobbin()]).await;
+    let hidden = private_repo(&world, "hidden");
+    cover(&world, &hidden);
+    world.reply_to_writes([(http::StatusCode::BAD_REQUEST, None)]);
+    write(&world, &hidden, &["reef"], 1_000);
+    settled(&world, 1).await;
+    assert_eq!(world.sent().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn write_notice_does_not_retry_after_the_lease_has_lapsed() {
+    let world = world_with(&[&bobbin()]).await;
+    let hidden = private_repo(&world, "hidden");
+    cover(&world, &hidden);
+    world.reply_to_writes([(http::StatusCode::SERVICE_UNAVAILABLE, Some("1"))]);
+    write(&world, &hidden, &["reef"], 1_000);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while world.sent().is_empty() {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .unwrap();
+    revoke(&world, &hidden);
+    settled(&world, 1).await;
+    assert!(world.sent().is_empty());
+}
+
 fn claims_of(sent: &Sent) -> (serde_json::Value, String, Vec<u8>) {
     let token = sent
         .authorization

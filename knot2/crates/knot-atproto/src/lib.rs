@@ -22,6 +22,14 @@ pub use pointer::PointerReceipt;
 pub use pubkeys::{KeyParseError, parse_authorized_key};
 pub use resolve::{Identity, PdsEndpoint, PlcDirectory, ResolveError};
 
+fn retry_after_delay(value: &str, now: UnixMicros) -> Option<Duration> {
+    value.parse().ok().map(Duration::from_secs).or_else(|| {
+        let date = httpdate::parse_http_date(value).ok()?;
+        let now = UNIX_EPOCH + Duration::from_micros(now.get());
+        Some(date.duration_since(now).unwrap_or_default())
+    })
+}
+
 #[doc(hidden)]
 pub mod fuzz {
     pub fn pubkey(data: &[u8]) {
@@ -79,7 +87,7 @@ pub enum ReplayGuard {
 }
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 use futures::stream::{self, TryStreamExt};
 use http::StatusCode;
@@ -146,6 +154,7 @@ pub enum AtprotoError {
     IndexerRefused {
         did: knot_types::ServiceDid,
         status: HttpStatus,
+        retry_after: Option<Duration>,
     },
     #[error("PLC submission for {did} returned HTTP {status}")]
     PlcSubmit { did: RepoDid, status: HttpStatus },
@@ -559,6 +568,11 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
             return Err(AtprotoError::IndexerRefused {
                 did: indexer.clone(),
                 status: HttpStatus::from(response.status),
+                retry_after: response
+                    .headers
+                    .get(http::header::RETRY_AFTER)
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(|value| retry_after_delay(value, self.now())),
             });
         }
         Ok(response.body)
