@@ -24,6 +24,8 @@
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 	import { ClientResponseError, createBobbinClient } from "#lib/api/client.ts";
 	import { httpStatusFor } from "#lib/api/load.ts";
+	import { readTargetFor } from "#lib/api/knot.ts";
+	import type { $input as MergeCommitInput } from "#lib/api/lexicons/types/org/tangled/temp/git/mergeCommit.ts";
 	import { ensureEntitySubscription } from "#lib/api/graph.ts";
 	import { ifPublic } from "#lib/api/public.ts";
 	import type { MarkdownMention } from "#lib/api/markupMentions.ts";
@@ -42,7 +44,6 @@
 		setTicketState
 	} from "#lib/api/ticket.ts";
 	import { gitTarget, hasGit } from "#lib/api/gitclient.ts";
-	import { readTargetFor } from "#lib/api/knot.ts";
 	import { repoBranches } from "#lib/api/repoIndex.ts";
 	import { getPatchStream } from "#lib/api/patchStream.ts";
 	import { cobTarget, knotFor, resolveRepoByRepoDid, resolveRepoKnot } from "#lib/api/repo.ts";
@@ -99,6 +100,10 @@
 	} from "#lib/components/repo/pulls/PullReviewCommentForm.svelte";
 	import type { Range } from "#lib/components/ui/RangeSelector.svelte";
 	import PullActions from "#lib/components/repo/pulls/PullActions.svelte";
+	import Modal from "#lib/components/ui/Modal.svelte";
+	import GitMerge from "$icon/git-merge";
+	import MergeCompose from "#lib/components/repo/pulls/MergeCompose.svelte";
+	import { MergeDraft } from "#lib/components/repo/pulls/mergeDraft.svelte.ts";
 	import {
 		DISCUSSION_MAX_WIDTH,
 		DISCUSSION_MIN_WIDTH,
@@ -708,6 +713,23 @@
 		});
 	};
 
+	let merging = $state(false);
+	const mergeMessage = $derived(
+		pull.title
+			? `Merge pull request #${pull.rkey}\n\n${pull.title}`
+			: `Merge pull request #${pull.rkey}`
+	);
+	const mergeDraft = $derived(
+		new MergeDraft(didOf(data.repo.repoDid ?? ""), mergeMessage, () => mergeBlockedReason)
+	);
+	const mergeBlockedReason = $derived(
+		check.data?.isConflicted
+			? "Conflicts with the target branch. Rebase and resubmit the pull request to merge."
+			: waitingForMirror
+				? "Available once this pull is prepared."
+				: undefined
+	);
+
 	const jumpToBottom = () =>
 		window.scrollTo({
 			top: document.documentElement.scrollHeight,
@@ -904,7 +926,7 @@
 		pull = { ...pull, state, cid: saved.cid };
 	});
 
-	const doMerge = createAction(async (style: "rebase" | "merge") => {
+	const doMerge = createAction(async (style: MergeCommitInput["style"]) => {
 		const agent = auth.agent;
 		const repoDid = data.repo instanceof Promise ? undefined : data.repo.repoDid;
 		if (!agent || !head || !repoDid) return;
@@ -935,16 +957,9 @@
 			ref: `refs/heads/${pull.targetBranch}`
 		});
 		await mergeCommit(agent, data.publicConfig.bobbinUrl, data.repo.knot, {
-			target: { repo: repoDid, branch: pull.targetBranch, commit: target.oid },
-			source: { repo: repoDid, commit: head },
-			style,
-			mergeCommit: (() => {
-				if (style === "merge") {
-					const subject = `Merge pull request #${pull.rkey}`;
-					return { message: pull.title ? `${subject}\n\n${pull.title}` : subject };
-				}
-				return undefined;
-			})()
+			target: { repo: didOf(repoDid), branch: pull.targetBranch, commit: target.oid },
+			source: { repo: didOf(repoDid), commit: head },
+			style
 		}).catch((cause: unknown) => {
 			// a fresh target lookup reruns the check
 			if (isMirrorBehind(cause)) targetRef = fetchTargetRef();
@@ -1107,28 +1122,25 @@
 		/>
 	{/if}
 	<div class="ml-auto flex flex-col items-end gap-xs max-sm:hidden" {@attach watchActions}>
-		{@render pullActions("bottom")}
+		{@render pullActions()}
 	</div>
 {/snippet}
 
-{#snippet pullActions(
-	side: "top" | "bottom",
-	notices = true,
-	size: "small" | "regular" = "regular"
-)}
+{#snippet pullActions(notices = true, size: "small" | "regular" = "regular")}
 	<PullActions
 		pullState={pull.state}
-		menuSide={side}
 		{notices}
 		{size}
-		conflicted={check.data?.isConflicted ?? false}
 		{waitingForMirror}
 		canChangeState={isAuthor || canPush}
 		canMerge={canPush && !!head && !(doMerge.cause instanceof StaleEditError)}
 		{canDeleteBranch}
 		branch={pull.source?.branch}
+		draft={mergeDraft}
+		onStartMerge={() => (merging = true)}
+		onMerge={doMerge.run}
+		onMarkMerged={() => setStatus.run("completed")}
 		onChangeState={setStatus.run}
-		onMerge={(style) => (style === "manual" ? setStatus.run("completed") : doMerge.run(style))}
 		onDeleteBranch={deleteSourceBranch.run}
 		loading={setStatus.loading || doMerge.loading || deleteSourceBranch.loading}
 		error={setStatus.error ?? doMerge.error ?? deleteSourceBranch.error}
@@ -1287,7 +1299,7 @@
 	{/if}
 
 	{#if slot === "dock"}
-		{@render pullActions("top")}
+		{@render pullActions()}
 	{/if}
 {/snippet}
 
@@ -1312,7 +1324,7 @@
 						>
 					</span>
 					<div class="ml-auto flex shrink-0 items-center gap-xs">
-						{@render pullActions("bottom", false, "small")}
+						{@render pullActions(false, "small")}
 						{#if !discussionOpen}
 							<Button
 								variant="ghost"
@@ -1385,6 +1397,20 @@
 				</Ticket>
 			</Card>
 		</div>
+		{#if pull.state === "open"}
+			<Modal bind:open={merging} title="Merge pull request" titleIcon={GitMerge} size="wider">
+				<MergeCompose
+					draft={mergeDraft}
+					targetBranch={pull.targetBranch}
+					pullId={pull.rkey}
+					loading={setStatus.loading || doMerge.loading}
+					error={setStatus.error ?? doMerge.error}
+					onMerge={doMerge.run}
+					onMarkMerged={() => setStatus.run("completed")}
+					oncancel={() => (merging = false)}
+				/>
+			</Modal>
+		{/if}
 		<SegmentedControl bind:value={tab} label="Section" class="flex w-full sm:hidden">
 			{#each tabs as { id, label, icon } (id)}
 				<Segment value={id} {icon} class="flex-1">
