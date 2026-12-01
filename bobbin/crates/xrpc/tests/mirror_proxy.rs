@@ -57,7 +57,9 @@ impl Harness {
         )
         .unwrap();
         let proxy = match public {
-            Some(url) => proxy.with_public_hsot_url(&Url::parse(url).unwrap()).unwrap(),
+            Some(url) => proxy
+                .with_public_hsot_url(&Url::parse(url).unwrap())
+                .unwrap(),
             None => proxy,
         };
         let mirror_proxy = Arc::new(proxy);
@@ -179,7 +181,8 @@ async fn an_archive_redirects_to_the_public_mirror_while_reads_use_the_internal_
     assert_eq!(resp.status(), StatusCode::FOUND);
     let location = resp.headers()["location"].to_str().unwrap();
     assert!(
-        location.starts_with("https://mirror.tangled.network/xrpc/org.tangled.temp.git.getArchive?"),
+        location
+            .starts_with("https://mirror.tangled.network/xrpc/org.tangled.temp.git.getArchive?"),
         "{location}"
     );
     assert_eq!(
