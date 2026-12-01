@@ -127,6 +127,10 @@ pub fn schema() -> Schema {
                 .field("website", Type::String, "its website, or empty")
                 .field("spindle", Type::String, "the DID of its spindle, the server that runs its CI")
                 .field("topics", Type::list(Type::String), "its topics")
+                .field("default_branch", Type::String, "the branch that HEAD points at")
+                .field("object_format", Type::String, "sha1 or sha256, or empty before the first push")
+                .field("source", Type::String, "the DID or the URL it was forked or imported from")
+                .field("contribution_policy", Type::String, "who can open issues and pull requests")
                 .field("url", Type::String, "link on the web")
                 .field("uri", Type::String, "the AT URI of its manifest"),
         )

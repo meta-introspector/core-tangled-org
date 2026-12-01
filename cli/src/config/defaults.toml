@@ -85,6 +85,10 @@ heading(slug) ++ "\n"
 ++ if(spindle, field("spindle", spindle))
 ++ if(website, field("website", website))
 ++ if(topics, field("topics", topics.join(", ")))
+++ if(default_branch, field("branch", default_branch))
+++ if(object_format, field("format", object_format))
+++ if(source, field("source", source))
+++ if(contribution_policy, field("policy", contribution_policy))
 ++ field("url", url)
 '''
 status = 'symbol ++ " " ++ name'
@@ -192,6 +196,10 @@ repo_view = '''
 ++ if(spindle, "- spindle: " ++ spindle ++ "\n")
 ++ if(website, "- website: " ++ website ++ "\n")
 ++ if(topics, "- topics: " ++ topics.join(", ") ++ "\n")
+++ if(default_branch, "- branch: " ++ default_branch ++ "\n")
+++ if(object_format, "- format: " ++ object_format ++ "\n")
+++ if(source, "- source: " ++ source ++ "\n")
+++ if(contribution_policy, "- policy: " ++ contribution_policy ++ "\n")
 ++ "- url: " ++ url ++ "\n"
 '''
 secret_list_header = '''

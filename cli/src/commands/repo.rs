@@ -12,18 +12,20 @@ pub async fn view(context: Context, global: &Global, args: RepoViewArgs) -> anyh
     let context = context.with_repo().await?;
     let target = context.repo()?;
     let repo = &context.client.repo(&target.did).get().send().await?;
-    let manifest = |field: &str| repo.manifest.get(field).and_then(serde_json::Value::as_str);
-    let topics: Vec<String> = repo
-        .manifest
-        .get("topics")
-        .and_then(serde_json::Value::as_array)
-        .map(|topics| {
-            topics
-                .iter()
-                .filter_map(|topic| topic.as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default();
+    let refs = repo.refs.as_ref();
+    let default_branch = refs.map(|refs| refs.default_branch.clone());
+    let object_format = refs
+        .and_then(|refs| refs.object_format)
+        .map(|format| format.as_str().to_owned());
+    let source = repo.source.as_ref().map(|source| match source {
+        tangled::models::repos::Source::Tangled { did } => did.clone(),
+        tangled::models::repos::Source::External { uri } => uri.clone(),
+        _ => String::new(),
+    });
+    let policy = repo
+        .contribution_policy
+        .as_ref()
+        .map(|policy| policy.as_str().to_owned());
     let url = target.url(&context.web);
     let Some(renderer) = ui::renderer(global, args.format.as_deref(), &[])? else {
         let document = json!({
@@ -33,9 +35,14 @@ pub async fn view(context: Context, global: &Global, args: RepoViewArgs) -> anyh
             "name": repo.name,
             "knot": repo.knot,
             "description": repo.description,
-            "website": manifest("website"),
+            "website": repo.website,
             "spindle": repo.spindle,
-            "topics": topics,
+            "topics": repo.topics,
+            "defaultBranch": default_branch,
+            "objectFormat": object_format,
+            "source": source,
+            "contributionPolicy": policy,
+            "createdAt": repo.created_at,
             "url": url,
             "uri": repo.uri,
             "manifest": repo.manifest,
@@ -57,9 +64,13 @@ pub async fn view(context: Context, global: &Global, args: RepoViewArgs) -> anyh
         did: repo.did.as_str().to_owned(),
         knot: repo.knot.clone().unwrap_or_default(),
         description: repo.description.clone().unwrap_or_default(),
-        website: manifest("website").unwrap_or_default().to_owned(),
+        website: repo.website.clone().unwrap_or_default(),
         spindle: repo.spindle.clone().unwrap_or_default(),
-        topics,
+        topics: repo.topics.clone(),
+        default_branch: default_branch.unwrap_or_default(),
+        object_format: object_format.unwrap_or_default(),
+        source: source.unwrap_or_default(),
+        contribution_policy: policy.unwrap_or_default(),
         url,
         uri: repo.uri.to_string(),
     });

@@ -199,6 +199,10 @@ pub struct RepoFields {
     pub website: String,
     pub spindle: String,
     pub topics: Vec<String>,
+    pub default_branch: String,
+    pub object_format: String,
+    pub source: String,
+    pub contribution_policy: String,
     pub url: String,
     pub uri: String,
 }
@@ -221,6 +225,10 @@ pub fn repo(fields: RepoFields) -> Value {
                 "topics",
                 Value::list(fields.topics.into_iter().map(Value::from)),
             )
+            .with("default_branch", fields.default_branch)
+            .with("object_format", fields.object_format)
+            .with("source", fields.source)
+            .with("contribution_policy", fields.contribution_policy)
             .with("url", fields.url)
             .with("uri", fields.uri),
     )
