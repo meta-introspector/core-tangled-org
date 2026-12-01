@@ -217,9 +217,11 @@ const answers = (status: number, at: Where) => async (ctx: Ctx) => {
 	return response!;
 };
 
+// settles like .open(), so a check after it sees what the page fetched once it hydrated
 const rendersPrivately = (at: Where) => async (ctx: Ctx) => {
 	const response = await answers(200, at)(ctx);
 	expect(response.headers()["cache-control"]).toBe("private, no-store");
+	await ctx.settle();
 };
 
 const browsesTo = (at: Where, nsid: string) => async (ctx: Ctx) => {
