@@ -231,10 +231,6 @@ struct RepoTokenClaims<'a> {
 pub enum MintExpiryError {
     #[error("Exp must be in the future.")]
     NotAfterMint,
-    #[error(
-        "Exp is {lifespan} seconds after minting, past the {REPO_TOKEN_MAX_LIFETIME_SECS}-second limit."
-    )]
-    TooLong { lifespan: i64 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -242,14 +238,11 @@ pub struct RepoTokenExpiry(UnixSeconds);
 
 impl RepoTokenExpiry {
     pub fn mint(exp: i64, now: UnixSeconds) -> Result<Self, MintExpiryError> {
-        let requested = UnixSeconds::new(exp);
-        match requested.get().saturating_sub(now.get()) {
-            lifespan if lifespan <= 0 => Err(MintExpiryError::NotAfterMint),
-            lifespan if lifespan > REPO_TOKEN_MAX_LIFETIME_SECS => {
-                Err(MintExpiryError::TooLong { lifespan })
-            }
-            _ => Ok(Self(requested)),
+        if exp <= now.get() {
+            return Err(MintExpiryError::NotAfterMint);
         }
+        let ceiling = now.saturating_add_secs(REPO_TOKEN_MAX_LIFETIME_SECS);
+        Ok(Self(UnixSeconds::new(exp).min(ceiling)))
     }
 
     pub fn get(self) -> UnixSeconds {
@@ -690,10 +683,10 @@ mod tests {
             RepoTokenExpiry::mint(999, now),
             Err(MintExpiryError::NotAfterMint)
         ));
-        assert!(matches!(
-            RepoTokenExpiry::mint(1_061, now),
-            Err(MintExpiryError::TooLong { lifespan: 61 })
-        ));
+        assert_eq!(
+            RepoTokenExpiry::mint(1_061, now).unwrap().get(),
+            UnixSeconds::new(1_060)
+        );
     }
 
     #[test]

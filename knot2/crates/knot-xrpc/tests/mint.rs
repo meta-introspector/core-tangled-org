@@ -156,16 +156,14 @@ async fn freshly_revoked_collaborator_must_not_be_able_to_mint() {
 }
 
 #[tokio::test]
-async fn out_of_bounds_exp_should_be_refused() {
+async fn an_exp_already_past_is_refused() {
     let world = World::new();
     let (repo, _bare, _work) = empty_repo(&world, &RepoName::new("kelp").unwrap());
 
-    for (exp, want) in [(999, "future"), (1_100, "60")] {
-        let (status, response) = mint_as(&world, &repo, &owner(), exp);
-        assert_eq!(status, StatusCode::BAD_REQUEST, "{response}");
-        let message = response["message"].as_str().unwrap_or_default();
-        assert!(message.contains(want), "exp {exp}: {message}");
-    }
+    let (status, response) = mint_as(&world, &repo, &owner(), 999);
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{response}");
+    let message = response["message"].as_str().unwrap_or_default();
+    assert!(message.contains("future"), "{message}");
 }
 
 #[tokio::test]
@@ -258,7 +256,18 @@ fn mint_for(
     aud: &DidService,
     lxm: &str,
 ) -> (StatusCode, serde_json::Value) {
-    let body = serde_json::json!({ "repo": repo, "aud": aud, "lxm": lxm, "exp": 1_030 });
+    mint_for_exp(world, repo, actor, aud, lxm, 1_030)
+}
+
+fn mint_for_exp(
+    world: &World,
+    repo: &RepoDid,
+    actor: &AccountDid,
+    aud: &DidService,
+    lxm: &str,
+    exp: i64,
+) -> (StatusCode, serde_json::Value) {
+    let body = serde_json::json!({ "repo": repo, "aud": aud, "lxm": lxm, "exp": exp });
     futures::executor::block_on(post_as(
         world,
         &mint_method(),
@@ -298,13 +307,31 @@ async fn an_account_that_cant_push_mints_every_spindle_read_for_a_public_repo() 
 }
 
 #[tokio::test]
-async fn a_collaborator_mints_a_spindle_read_for_a_private_repo() {
+async fn an_exp_past_the_knots_ceiling_is_signed_at_the_ceiling() {
     let world = World::new();
     let repo = read_repo(&world, "hidden", Visibility::Private);
-    world.add_collaborator(&repo, &collaborator(), &owner(), UnixSeconds::new(1_000));
+    let actor = collaborator();
+    world.add_collaborator(&repo, &actor, &owner(), UnixSeconds::new(1_000));
 
-    let (status, response) = mint_for(&world, &repo, &collaborator(), &spindle(), GET_PIPELINE);
+    let browser_now = 1_006;
+    let (status, response) = mint_for_exp(
+        &world,
+        &repo,
+        &actor,
+        &spindle(),
+        GET_PIPELINE,
+        browser_now + 55,
+    );
     assert_eq!(status, StatusCode::OK, "{response}");
+    let token = token_in(&response);
+    let signer = world.state.secrets.signer(&world.state.knot_did).unwrap();
+    let key = PublicKey::from_k256_bytes(knot_runtime::Signer::public_key(&signer).as_bytes())
+        .expect("The knot key converts to a verifying key.");
+    verify_signature(&parse_jwt(token.as_str()).unwrap(), &key)
+        .expect("This repo token verifies under the knot's key.");
+    let claims = claims_of(&token);
+    assert_eq!(claims["iat"], 1_000);
+    assert_eq!(claims["exp"], 1_060);
 }
 
 #[tokio::test]

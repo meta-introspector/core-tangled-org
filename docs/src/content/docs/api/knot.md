@@ -506,7 +506,7 @@ Input:
 - `repo` (string, did, required): DID of the repo that becomes the token's issuer. Must be the audience of a given calling session.
 - `aud` (string, did, required): Audience of the minted token, a DID service ref for the service, that the token is addressed to.
 - `lxm` (string, nsid, required): Lexicon method to which minted token binds.
-- `exp` (integer, required): Unix seconds. Must be in the future, and at most 60s after mint time.
+- `exp` (integer, required): Unix seconds. Must be in the future; the knot caps it at 60s after mint time.
 
 Output:
 

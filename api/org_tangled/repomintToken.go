@@ -18,7 +18,7 @@ const (
 type RepoMintToken_Input struct {
 	// aud: Audience of the minted token, a DID service ref for the service, that the token is addressed to.
 	Aud string `json:"aud" cborgen:"aud"`
-	// exp: Unix seconds. Must be in the future, and at most 60s after mint time.
+	// exp: Unix seconds. Must be in the future; the knot caps it at 60s after mint time.
 	Exp int64 `json:"exp" cborgen:"exp"`
 	// lxm: Lexicon method to which minted token binds.
 	Lxm string `json:"lxm" cborgen:"lxm"`
