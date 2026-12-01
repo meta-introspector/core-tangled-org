@@ -37,10 +37,10 @@
 		authorHandle: author?.handle
 	} satisfies CommitDetail}
 	{@const patchPreload =
-		commitPage.diffSpec && commitPage.parent
+		commitPage.diffSpec && commitPage.parents[0]
 			? formatPatchUrl(data.publicConfig.bobbinUrl, {
 					repo: commitPage.repoDid,
-					from: commitPage.parent,
+					from: commitPage.parents[0],
 					to: data.ref
 				})
 			: undefined}
@@ -84,7 +84,7 @@
 		repoDid={commitPage.repoDid}
 		ref={data.ref}
 		{commit}
-		parent={commitPage.parent}
+		parents={commitPage.parents}
 		changeId={commitPage.changeId}
 		{mirror}
 		{diffStyle}

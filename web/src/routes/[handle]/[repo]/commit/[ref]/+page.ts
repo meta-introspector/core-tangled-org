@@ -84,7 +84,7 @@ export const load: PageLoad = async (event) => {
 		return {
 			repoDid,
 			commit: toMirrorCommitDetail(wire),
-			parent: parentRef ?? "",
+			parents: wire.parents,
 			changeId: mirrorChangeId(wire) ?? "",
 			diff,
 			diffSpec,

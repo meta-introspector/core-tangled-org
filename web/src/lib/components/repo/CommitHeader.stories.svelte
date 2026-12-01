@@ -91,6 +91,18 @@
 		).toEqual(["Copy SHA abcdef01"]);
 	};
 
+	const showsEveryParent = async ({ canvas }: PlayContext) => {
+		await expect(canvas.getAllByText("Parent")).toHaveLength(2);
+		await expect(canvas.getByRole("link", { name: /^abcdef01/ })).toHaveAttribute(
+			"href",
+			"/alice/tangled/commit/abcdef0123456789abcdef0123456789abcdef01"
+		);
+		await expect(canvas.getByRole("link", { name: /^fedcba98/ })).toHaveAttribute(
+			"href",
+			"/alice/tangled/commit/fedcba9876543210fedcba9876543210fedcba98"
+		);
+	};
+
 	const namesStayWithoutMailto = async ({ canvas }: PlayContext) => {
 		await expect(canvas.getByText("alice")).toBeVisible();
 		await expect(canvas.queryByRole("link", { name: "alice" })).toBeNull();
@@ -104,7 +116,7 @@
 			ownerHandle: "alice",
 			repoName: "tangled",
 			commit: fullCommit,
-			parent: "abcdef0123456789abcdef0123456789abcdef01",
+			parents: ["abcdef0123456789abcdef0123456789abcdef01"],
 			changeId: "kqpuwoxzrnvs"
 		}
 	});
@@ -122,13 +134,24 @@
 <Story name="Refs" args={{ refNames: Promise.resolve(["main", "v1.0.0"]) }} play={showsRefs} />
 
 <Story
+	name="Merge commit"
+	args={{
+		parents: [
+			"abcdef0123456789abcdef0123456789abcdef01",
+			"fedcba9876543210fedcba9876543210fedcba98"
+		]
+	}}
+	play={showsEveryParent}
+/>
+
+<Story
 	name="Minimal commit"
-	args={{ commit: minimalCommit, parent: "", changeId: "" }}
+	args={{ commit: minimalCommit, parents: [], changeId: "" }}
 	play={hidesAbsentRows}
 />
 
 <Story
 	name="No emails"
-	args={{ commit: noEmails, parent: "", changeId: "" }}
+	args={{ commit: noEmails, parents: [], changeId: "" }}
 	play={namesStayWithoutMailto}
 />

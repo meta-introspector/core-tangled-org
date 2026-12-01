@@ -36,8 +36,7 @@
 		ownerHandle: string;
 		repoName: string;
 		commit: CommitDetail;
-		// empty for a root commit
-		parent?: string;
+		parents?: string[];
 		changeId?: string;
 		pipelineStatuses?: CommitStatuses;
 		refNames?: string[] | Promise<string[]>;
@@ -47,7 +46,7 @@
 		ownerHandle,
 		repoName,
 		commit,
-		parent = "",
+		parents = [],
 		changeId = "",
 		pipelineStatuses,
 		refNames
@@ -58,7 +57,6 @@
 	const showCommitter = $derived(
 		commit.committerEmail !== "" && commit.committerEmail !== commit.authorEmail
 	);
-	const parentShort = $derived(parent.slice(0, 8));
 	const changeIdShort = $derived(changeId.slice(0, 8));
 
 	const absoluteTime = $derived(formatDateTime(commit.committerWhen));
@@ -179,7 +177,7 @@
 			{/if}
 		{/if}
 
-		{#if parent}
+		{#each parents as parent (parent)}
 			<span class={styles.commitDetailsRow()}>
 				<span class={styles.commitDetailsTitle()}>Parent</span>
 				<Button
@@ -188,11 +186,11 @@
 					href={resolve(`${base}/commit/${parent}` as "/")}
 					class="-ml-2 typography-monospace-regular"
 				>
-					<span class="sm:hidden">{parentShort}</span>
+					<span class="sm:hidden">{parent.slice(0, 8)}</span>
 					<span class="hidden sm:inline">{parent}</span>
 				</Button>
 			</span>
-		{/if}
+		{/each}
 
 		{#if changeId}
 			{@render copyId("Change ID", "Copy change ID", changeId, changeIdShort)}

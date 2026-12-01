@@ -33,8 +33,8 @@
 		// the ref the page was loaded with. raw downloads only work for full hashes
 		ref: string;
 		commit: CommitDetail;
-		// hex of the first parent, empty for a root commit
-		parent?: string;
+		// empty for a root commit, more than one for a merge
+		parents?: string[];
 		changeId?: string;
 		// the commit diff always comes from the mirror. pendingSpec: the payload was
 		// too big to buffer through ssr, so the browser fetches it on mount
@@ -56,7 +56,7 @@
 		repoDid,
 		ref,
 		commit,
-		parent = "",
+		parents = [],
 		changeId = "",
 		mirror,
 		diffStyle = "unified",
@@ -114,10 +114,10 @@
 			: undefined
 	);
 	const patchUrl = $derived(
-		repoDid && parent
+		repoDid && parents[0]
 			? formatPatchUrl(mirror.deps.git.ctx.serviceUrl, {
 					repo: repoDid,
-					from: parent,
+					from: parents[0],
 					to: ref
 				})
 			: undefined
@@ -137,7 +137,7 @@
 			{ownerHandle}
 			{repoName}
 			{commit}
-			{parent}
+			{parents}
 			{changeId}
 			{pipelineStatuses}
 			{refNames}

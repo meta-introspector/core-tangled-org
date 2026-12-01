@@ -133,7 +133,7 @@ export const palette: Palette = {
 			repoName: "tangled",
 			ref: "0123456789abcdef0123456789abcdef01234567",
 			commit: toMirrorCommitDetail(commit),
-			parent: commit.parents[0] ?? "",
+			parents: commit.parents,
 			changeId: mirrorChangeId(commit) ?? "",
 			mirror
 		}
