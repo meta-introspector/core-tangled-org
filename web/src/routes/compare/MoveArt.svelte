@@ -5,7 +5,7 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 
 <script lang="ts">
 	import GitBranch from "$icon/git-branch";
-	import Github from "$icon/github";
+	import GitHubMark from "#lib/components/icons/GitHubMark.svelte";
 	import Logo from "#lib/components/ui/Logo.svelte";
 
 	/*
@@ -79,7 +79,7 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 
 		<span class="mv-halo mv-halo-from"></span>
 		<span class="mv-halo mv-halo-to"></span>
-		<Github class="mv-github" />
+		<GitHubMark class="mv-github" />
 		<span class="mv-dolly-wrap"><Logo class="mv-dolly" /></span>
 
 		{#each CHIPS as chip (chip.repo)}
@@ -182,12 +182,11 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 
 	.mv :global(.mv-github) {
 		position: absolute;
-		left: 62px;
-		top: 112px;
-		width: 56px;
-		height: 56px;
-		color: var(--muted);
-		stroke-width: 1.4;
+		left: 66px;
+		top: 116px;
+		width: 48px;
+		height: 48px;
+		color: var(--text);
 		filter: url(#l-emboss);
 	}
 	.mv-dolly-wrap {
